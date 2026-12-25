@@ -120,7 +120,7 @@ export async function install(w: World, id: string): Promise<string> {
   const { shown } = await look(w, id);
   const done = await w.store.install(id, CLICK, { shown, agreed: true });
   if (done.step !== 'done') throw new Error('It showed the first step again.');
-  return (done as StoreDone).plugin.id;
+  return (done as StoreDone).plugin;
 }
 
 /** The plugins folder as it lies there, hidden folders of the store's own too. */

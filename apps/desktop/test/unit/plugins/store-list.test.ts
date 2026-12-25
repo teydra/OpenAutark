@@ -108,12 +108,12 @@ test('nothing is asked for without a reason: not at the start, not by the list o
   s.put('ada.one', FILES);
   await w.plugins.list();
   await w.store.tick();
-  assert.deepEqual(s.asked, [], 'without a plugin of the store there is no daily look');
+  assert.equal(s.asked.length, 0, 'without a plugin of the store there is no daily look');
   await install(w, 'ada.one');
   w.state.ahead += 25 * 3_600_000;
   s.asked.length = 0;
   await w.plugins.list();
-  assert.deepEqual(s.asked, []);
+  assert.equal(s.asked.length, 0);
   await w.store.tick();
   assert.deepEqual([...s.asked].sort(), [LIST, OUT].sort());
   await w.store.tick();

@@ -37,7 +37,7 @@ export interface PluginStoreDeps {
   dataDir: string;
   kv: Pick<KvRepo, 'get' | 'set' | 'delete' | 'list'>;
   now(): number;
-  plugins(): Pick<Plugins, 'get' | 'changed' | 'replace'>;
+  plugins(): Pick<Plugins, 'get' | 'title' | 'changed' | 'replace'>;
   /** The programs' runner, once there is one. */
   code(): Pick<PluginRunner, 'touched' | 'allow'> | undefined;
   /** Trust AI: a program runs without a yes. */
@@ -47,6 +47,8 @@ export interface PluginStoreDeps {
   forgetChoice?(name: string): void;
   /** One row that counts a use or gives stars. */
   signal?(row: { t: 'use' | 'rate'; entry: string; stars?: number }): Promise<void>;
+  /** Tells the person of this PC, wherever they are: a plugin of theirs was switched off. `id` is its folder. */
+  tell?(notice: { id: string; title: string; body: string }): void;
   log?: Pick<Logger, 'warn'>;
   /** Tests: see Placer. */
   step?: PlacerDeps['step'];
@@ -132,11 +134,17 @@ export class PluginStore {
     this.deps.plugins().changed();
   }
 
-  /** Switches off what is taken out by now. */
+  /** Switches off what is taken out by now, and says so once for each. */
   private takeOut(): void {
     const news = this.records.takeOut((id) => this.lists.takenOut(id));
     for (const name of news) void this.deps.code()?.touched(name, 0);
     if (news.length) this.deps.plugins().changed();
+    for (const name of news) this.deps.tell?.({ id: name, title: `“${this.deps.plugins().title(name)}” is switched off`, body: this.offBecause(name) });
+  }
+
+  private offBecause(name: string): string {
+    const why = this.records.get(name)?.out?.why ?? 'other';
+    return `The store took this plugin out ${WHY[why]}.${why === 'harmful' ? ' Autark cannot undo what it did before.' : ''}`;
   }
 
   // ---- what the list of plugins asks ----
@@ -150,7 +158,7 @@ export class PluginStore {
     if (!record) return undefined;
     const off = this.records.isOff(record);
     const entry = this.lists.entry(record.id);
-    const ended = !entry && !record.out && this.lists.list() !== undefined;
+    const ended = !off && !entry && this.lists.list() !== undefined; // also one that was taken out and is on again: no update comes
     return {
       id: record.id, owner: ownerOf(record.repo), url: treeUrl(record), since: record.since,
       ...(record.stars === undefined ? {} : { stars: record.stars }),
@@ -237,7 +245,7 @@ export class PluginStore {
     this.sides.taken(id);
     this.deps.plugins().changed();
     if (caller.person && caller.click && said.agreed === true && access.program && !own) await this.yes(name, side.files);
-    return { step: 'done', plugin: await this.deps.plugins().get(name) };
+    return { step: 'done', plugin: name };
   }
 
   /** What this caller was shown of it, as long as that holds. */

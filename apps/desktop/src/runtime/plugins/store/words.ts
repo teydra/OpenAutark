@@ -52,7 +52,7 @@ export function foundText(found: { total: number; plugins: StorePlugin[] }, quer
 }
 
 export function installText(answer: StoreLook | StoreDone): string {
-  if (answer.step === 'done') return `Installed. Its folder is ${JSON.stringify(`plugins/${answer.plugin.id}`)}; Settings, Plugins shows it and how it runs.`;
+  if (answer.step === 'done') return `Installed. Its folder is ${JSON.stringify(`plugins/${answer.plugin}`)}; Settings, Plugins shows it and how it runs.`;
   const { update } = answer;
   return [
     `Nothing is ${update ? 'updated' : 'installed'} yet. ${answer.id}, by ${answer.owner} on GitHub, the version of ${answer.since}: ${answer.files} ${answer.files === 1 ? 'file' : 'files'}, ${sizeOf(answer.bytes)}. No person has read its code for the store; its files: ${answer.url}`,

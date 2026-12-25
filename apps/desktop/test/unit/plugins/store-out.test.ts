@@ -21,7 +21,8 @@ const nextDay = async (w: World): Promise<void> => { w.state.ahead += DAY; await
 const opens = (w: World, name = 'dice'): Promise<boolean> => w.plugins.open(name).then(() => true, (error: { code?: string }) => { assert.equal(error.code, 'forbidden'); return false; });
 
 test('taken out: its program ends, its dashboard does not open, and a click switches both on again', { timeout: 300_000 }, async (t) => {
-  const { s, w } = await market(t);
+  const told: Array<{ id: string; title: string; body: string }> = [];
+  const { s, w } = await market(t, { store: { tell: (notice) => { told.push(notice); } } });
   s.put('ada.dice', FILES);
   await install(w, 'ada.dice');
   await until('it runs', () => w.tools.has(TOOL));
@@ -29,7 +30,7 @@ test('taken out: its program ends, its dashboard does not open, and a click swit
 
   s.out([TAKEN]);
   await nextDay(w);
-  assert.equal((await storeOf(w))?.out, 'harmful');
+  assert.deepEqual([(await storeOf(w))?.out, (await storeOf(w))?.ended], ['harmful', undefined]);
   assert.equal(await opens(w), false);
   await until('its program ended', () => w.up() === 0 && w.tools.size === 0);
   assert.equal(alive(w.ran()[0].pid), false);
@@ -44,10 +45,13 @@ test('taken out: its program ends, its dashboard does not open, and a click swit
   await until('it runs again', () => w.tools.has(TOOL));
   await nextDay(w);
   assert.equal((await storeOf(w))?.out, undefined, 'the same reason does not switch it off twice');
+  const title = '“Dice” is switched off';
+  assert.deepEqual(told, [{ id: 'dice', title, body: 'The store took this plugin out because it does harm. Autark cannot undo what it did before.' }], 'the person hears it once');
 
   s.out([{ ...TAKEN, why: 'broken', since: '2026-12-27' }]);
   await nextDay(w);
   assert.equal((await storeOf(w))?.out, 'broken', 'a new one does');
+  assert.deepEqual(told.slice(1), [{ id: 'dice', title, body: 'The store took this plugin out because it does not work.' }]);
   assert.equal(await opens(w), false);
 });
 
@@ -97,7 +101,7 @@ test('switched on again, it is offered no version of a plugin that stays taken o
   await nextDay(w);
   await w.store.again('ada.dice');
   const store = await storeOf(w);
-  assert.deepEqual([store?.out, store?.update], [undefined, undefined]);
+  assert.deepEqual([store?.out, store?.update, store?.ended], [undefined, undefined, true], 'its row says that no update comes');
   await assert.rejects(w.store.install('ada.dice', CLICK), refused('forbidden', /because it does harm/));
 });
 

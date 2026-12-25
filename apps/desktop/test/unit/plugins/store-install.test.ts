@@ -35,7 +35,8 @@ test('two steps install exactly the files of the list, a picture and a WASM file
   assert.deepEqual(await w.plugins.list(), [], 'nothing is installed by looking');
 
   const done = await w.store.install('maria-k.my-day', CLICK, { shown: first.shown });
-  assert.deepEqual([done.step, done.step === 'done' && done.plugin.id, done.step === 'done' && done.plugin.store?.id], ['done', 'my-day', 'maria-k.my-day']);
+  assert.deepEqual(done, { step: 'done', plugin: 'my-day' });
+  assert.equal((await w.plugins.get('my-day')).store?.id, 'maria-k.my-day');
   assert.deepEqual(inPlugins(w), ['my-day']);
   for (const [file, bytes] of Object.entries(files)) assert.deepEqual(read(w, 'my-day', ...file.split('/')), Buffer.from(bytes as string), file);
   const [info] = await w.plugins.list();

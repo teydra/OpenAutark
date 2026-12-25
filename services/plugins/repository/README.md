@@ -4,7 +4,7 @@ This is the list behind the plugin store in [Autark](https://openautark.com). A 
 Autark: a dashboard, a new tool for the agents, an answer to something that happens. Each file in [`plugins`](plugins)
 names one plugin and the public GitHub repository it comes from. The plugin itself stays in its author's repository.
 
-**You want to install one?** In Autark, open Settings › Plugins › From the store.
+**You want to install one?** In Autark, open Settings › Plugins and go to "Search the store".
 
 **Nobody reads the code of these plugins.** A program compares each folder with the rules below, and that is all.
 [What that means for you](#can-i-trust-a-plugin)

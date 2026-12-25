@@ -32,6 +32,8 @@ export function createPlugins(s: RuntimeServices): Plugins {
   const store: PluginStore = new PluginStore({
     dataDir: s.paths.data, kv: new KvRepo(s.db), now: () => s.clock.now(), plugins: () => plugins, code: () => runners.get(store),
     trusts: () => modeOf(s.security) === 'trust', trash, forgetChoice, signal: (row) => sendSignal(s, row), log: s.log,
+    // a to-do's kind: it always arrives, and waits for the morning in quiet hours
+    tell: ({ id, title, body }) => s.notifications?.notify({ kind: 'todo', title, body, route: `#/settings/plugins/${encodeURIComponent(id)}`, tag: `plugin-off:${id}` }),
   });
   const plugins: Plugins = new Plugins({
     dataDir: s.paths.data, root: s.rootWatcher, bus: s.bus, log: s.log, paused: () => s.settings.get().plugins?.paused ?? [],

@@ -64,7 +64,7 @@ ${pageHero({
 
         ${h2('install')}
         <ol>
-          <li>Open Settings › Plugins and look under “From the store”.</li>
+          <li>Open Settings › Plugins and go to “Search the store”. The newest plugins stand there, and you can say what one should do.</li>
           <li>Pick a plugin and press “Install”. Nothing is installed yet: ${site.name} first shows what the plugin can access and who wrote it.</li>
           <li>If it has a program or uses the internet, you tick that you agree to this. Then press “Install” again.</li>
         </ol>
@@ -89,7 +89,7 @@ ${pageHero({
           <li><strong>Time.</strong> A new version is offered 7 days after the store first saw it. That helps when somebody finds a bad one within these days, and only then. A plugin’s first version has no such wait.</li>
           <li><strong>Not the numbers.</strong> Installs and stars are not checked, and anybody can make them up.</li>
         </ul>
-        <p>Teydra Lab can take a plugin out of the store. ${site.name} looks for this once a day while it runs. It then switches the plugin off on your PC and tells you why. It cannot undo what the plugin did before.</p>
+        <p>Teydra Lab can take a plugin out of the store. ${site.name} looks for this once a day while it runs. It then switches the plugin off on your PC and sends you a notice that says why. It cannot undo what the plugin did before.</p>
 
         ${h2('list')}
         <p>Tell your agent: “Put my plugin into the store.” You need a GitHub account of your own that is at least 30 days old. Before anything goes out, know this: all files of the plugin become public under your GitHub name, and others can copy them for good.</p>
