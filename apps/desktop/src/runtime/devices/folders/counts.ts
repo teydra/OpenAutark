@@ -3,7 +3,7 @@
 // counted in one go for every question, that kept a whole company from answering (6.1.42). So:
 // - a folder is counted a stretch at a time, and everything else has its turn in between.
 // - who asks while a folder is counted gets that count. A count of many stretches stays the answer for REST times as long as it
-//   took, so an open page costs a small share of the time; a small folder is counted anew for everyone who asks.
+//   took, two minutes at most, so an open page costs a small share of the time; a small folder is counted anew for everyone who asks.
 // Owns: these counts. Never: writes anything, or decides a conflict.
 
 import { givingWay } from '../basics.ts';
@@ -13,6 +13,8 @@ import type { FolderStore } from './store.ts';
 /** How many conflicts are named one by one. */
 export const SHOWN = 100;
 const REST = 20;
+/** The longest a count is the answer: one that took very long (a busy PC, or one that slept meanwhile) must not stand for hours. */
+const REST_MS = 2 * 60_000;
 
 export interface Count {
   /** By member: the files it holds, and those that still have to come. */
@@ -42,7 +44,7 @@ export class Counts {
     const next: Kept = {
       who, until: Infinity,
       count: this.count(folder, members).then(({ count, stretches }) => {
-        next.until = stretches > 1 ? now() + REST * (now() - began) : 0;
+        next.until = stretches > 1 ? now() + Math.min(REST * (now() - began), REST_MS) : 0;
         return count;
       }, (error: unknown) => { next.until = 0; throw error; }),
     };

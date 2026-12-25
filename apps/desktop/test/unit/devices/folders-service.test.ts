@@ -58,6 +58,25 @@ test('edits on both sides while apart: after the reconnect both hold the same, o
   assert.ok(readdirSync(b.file(`${OWN}/trash`), { recursive: true, withFileTypes: true }).some((one) => one.isFile() && readFileSync(path.join(one.parentPath, one.name), 'utf8') === 'from b'));
 });
 
+test('a conflict that changed since it was shown is refused once: the next look shows it anew, also in a folder whose count is kept', async (t) => {
+  const { all: [a, b] } = mesh(t, 'a', 'b');
+  a.write('plan.md', 'from a');
+  b.write('plan.md', 'from b');
+  const id = await a.folders.set({ name: 'Notes', places: places(a, b) });
+  await calm(a, b);
+  const [old] = (await a.folders.one(id))!.conflicts;
+  a.folders['counts']['kept'].get(id)!.until = Infinity; // as in a folder too big to be counted for every look
+  b.write('plan.md', 'from b, later');
+  await calm(a, b);
+  assert.equal((await a.folders.one(id))!.conflicts[0].shown, old.shown);
+  const keep = old.versions.find((one) => one.devices[0] === 'a')!.keep;
+  await assert.rejects(a.folders.settle({ folder: id, path: 'plan.md', shown: old.shown, keep }), code('conflict'));
+  const [anew] = (await a.folders.one(id))!.conflicts;
+  assert.notEqual(anew.shown, old.shown);
+  await a.folders.settle({ folder: id, path: 'plan.md', shown: anew.shown, keep });
+  await calm(a, b);
+  assert.equal(b.read('plan.md'), 'from a');
+});
 test('devices of one name are told apart by their number, wherever one picks between them', async (t) => {
   const { net, all: [a, b, c] } = mesh(t, 'a', 'b', 'c');
   a.write('both.md', 'common');

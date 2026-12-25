@@ -129,3 +129,18 @@ test('a small folder is counted anew for everyone who asks; a count that failed 
   db.all = all;
   assert.equal((await counts.of(F, ['a', 'b'])).files.get('b'), 2);
 });
+
+test('however long a count took, it is the answer for two minutes at most', async (t) => {
+  const { store, write } = setup(t, ['a', 'b']);
+  write(waiting(2000));
+  let time = 0;
+  t.mock.method(performance, 'now', () => time);
+  const { standing } = store;
+  store.standing = function* (...ask) { for (const one of standing.apply(store, ask)) { time += 60 * 60_000; yield one; } }; // the PC slept in between
+  const counts = new Counts(store);
+  const first = await counts.of(F, ['a', 'b']);
+  time += 2 * 60_000 - 1;
+  assert.equal(await counts.of(F, ['a', 'b']), first);
+  time += 1;
+  assert.notEqual(await counts.of(F, ['a', 'b']), first);
+});
