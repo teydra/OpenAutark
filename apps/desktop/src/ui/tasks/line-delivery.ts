@@ -39,7 +39,8 @@ export async function storable(body: DraftBody<Attachment>): Promise<{ held: Dra
       if (localId) await saveLocalFile(localId);
       attachments.push(file);
     } catch (error) {
-      lost ||= !(error instanceof UploadRefused); // an unreadable one leaves the field with its own note
+      // Lost is only what lies nowhere else; an unreadable one leaves the field with its own note.
+      lost ||= localId === file.fileId && !(error instanceof UploadRefused);
       const { localId: _gone, ...onPc } = file as Attachment & { localId?: string };
       if (localId !== file.fileId) attachments.push(onPc);
     }
