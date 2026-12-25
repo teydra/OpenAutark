@@ -2,7 +2,7 @@
 // only the fresh answer on this link may take it to a PC.
 // Owns: the shared field, its recording hooks and the active LineSync. Never: routing or retries.
 
-import { batch, effect, untracked } from '@preact/signals';
+import { batch, effect } from '@preact/signals';
 import { newId } from '../../shared/ids.ts';
 import type { Attachment } from '../../shared/model/chat.ts';
 import { DRAFT_FILES_MAX, DRAFT_TEXT_MAX } from '../../shared/model/task-draft.ts';
@@ -21,7 +21,7 @@ import { LineSync } from './line-engine.ts';
 import { LineOutbox } from './line-outbox.ts';
 import { clearLineTakes, keepLineTake } from './line-takes.ts';
 import { clearLine, lineOf, micKey, waitingLines, type Line } from './page-state.ts';
-import { bubbleDropped, bubbleLines, sendingLine, startBubbleTasks, tellDropped, tellTook } from './unsent-tasks.ts';
+import { bubbleLines, sendingLine, startBubbleTasks, tellTook } from './unsent-tasks.ts';
 import { joinSaid } from './when-text.ts';
 
 export { isKeptLine, type KeptLine } from './line-drafts.ts';
@@ -45,8 +45,6 @@ export function startLineSync(): void {
   startBubbleTasks(() => sync);
   rpc.on('task.draft', (event) => sync?.news(event));
   rpc.onOpen(() => sync?.news());
-  effect(() => { if (rpc.status.value !== 'open') untracked(() => sync?.bubble()); }); // without the PC the two sides of the phone tell each other
-  globalThis.document?.addEventListener('visibilitychange', () => { if (document.hidden) sync?.rest(); });
   let identity: string | undefined;
   effect(() => {
     const who = session.value;
@@ -85,8 +83,7 @@ function makeSync(line: Line, scope: string, localOnly: boolean): LineSync {
     save: (draft) => rpc.call('tasks.saveDraft', draft),
     open: () => rpc.status.peek() === 'open' && sessionConfirmed() && pickedScope() === scope && can(localOnly ? 'tasks.addLine' : 'tasks.saveDraft'),
     id: () => newId('up'), zone: () => dayZone.peek(),
-    took: tellTook, taken: bubbleLines, dropped: tellDropped, droppedThere: bubbleDropped,
-    sending: (id) => { if (sync === own) sendingLine.value = id; },
+    took: tellTook, taken: bubbleLines, sending: (id) => { if (sync === own) sendingLine.value = id; },
     gone: (files) => pushToast({ title: 'No longer on your PC', body: files.map((file) => file.name || 'File').join(', '), tone: 'error' }, 10_000),
     tooBig: (what) => pushToast({ title: 'Not saved on your PC', body: what === 'words' ? `More than ${DRAFT_TEXT_MAX.toLocaleString('en')} characters` : `More than ${DRAFT_FILES_MAX} files`, tone: 'error' }, 10_000),
   });

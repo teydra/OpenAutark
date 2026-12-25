@@ -1,0 +1,27 @@
+name: Page tests without the fix (throwaway)
+on:
+  push:
+    branches: ['ci/tasks-delete-offline-red']
+permissions:
+  contents: read
+env:
+  AUTARK_NO_COUNT: '1'
+jobs:
+  red:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    defaults:
+      run:
+        working-directory: apps/desktop
+        shell: bash
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
+        with:
+          node-version: '24.22.2'
+          cache: npm
+          cache-dependency-path: apps/desktop/package-lock.json
+      - run: npm ci --no-fund --no-audit
+      - run: node --test --test-concurrency=1 --test-reporter=spec test/unit/tasks-page/line-delete-offline.test.ts test/unit/tasks-page/unsent-tasks.test.ts

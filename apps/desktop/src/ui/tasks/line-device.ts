@@ -10,7 +10,7 @@ import { choiceAfterEdit, type PhraseChoice } from '../../shared/model/task-line
 import { withPickedLock } from '../lib/local-file-store.ts';
 import { dropLocalFile } from '../lib/local-files.ts';
 import type { Outbox } from '../lib/outbox.ts';
-import { agreedId, blank, heardIn, NOTHING, same, sameFiles, type Agreed, type Body, type Dropped } from './line-base.ts';
+import { agreedId, blank, heardIn, NOTHING, same, sameFiles, type Agreed, type Body } from './line-base.ts';
 import { refusedRows, source, storable, type PendingLine } from './line-delivery.ts';
 import { DraftRetry, type KeptLine, type LineDrafts, type Sent } from './line-drafts.ts';
 import type { LineOutbox } from './line-outbox.ts';
@@ -36,10 +36,6 @@ export interface LineSyncDeps {
   took?(state: DraftState): boolean;
   /** The agreed lines the bubble holds as tasks of its own. */
   taken?(): readonly DraftState[];
-  /** Tells the bubble what he deleted of the agreed line while the PC is away; false: no bubble listens now. */
-  dropped?(what: Dropped): boolean;
-  /** What he deleted of an agreed line in the bubble. */
-  droppedThere?(): Dropped | undefined;
   /** The entry on its way to the PC now. */
   sending?(id: string | undefined): void;
 }
@@ -60,8 +56,8 @@ export abstract class LineOnDevice {
 
   protected current(): Body { return { text: this.d.line.text.peek(), attachments: this.d.line.files.peek() }; }
 
-  /** After the agreed line went out, or its words were cleared, the PC still has it, also when the very same words stand here again. */
-  protected dirty(): boolean { return !!this.base.given || !!this.base.cleared || !same(this.current(), this.base.body); }
+  /** After the agreed line went out the PC still has it, also when the very same words stand here again. */
+  protected dirty(): boolean { return !!this.base.given || !same(this.current(), this.base.body); }
 
   protected show(shown: Body): void {
     const { text, choice, files } = this.d.line;
