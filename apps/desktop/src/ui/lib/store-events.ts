@@ -25,6 +25,7 @@ import {
 import { dropTask, putTask, taskViews } from './task-map.ts';
 import { openWork } from './working.ts';
 import { nextListChange } from '../tasks/todo-time.ts';
+import type { EventMap } from '../../shared/api/events.ts';
 import type { Topic } from '../../shared/api/protocol.ts';
 import { navigate, roomOpensTask, type Route } from './router.ts';
 import { dismissToastsWhere, settleStartNotice, toastNotification, toastStartNotice, type StartedPc } from './toasts.ts';
@@ -99,6 +100,18 @@ function wireTodoClock(): void {
   });
 }
 
+/**
+ * A runtime notification reaches this window. OS notifications and their sound are main's job; in-window we show a toast
+ * for what matters (a to-do, a blocker or an important message stays until Open or Dismiss, see below). The runtime's
+ * `toast` flag follows the chat's notification level (C3). `clear` with a tag: it ended elsewhere, its toast goes (11.1.30).
+ */
+export function hearNotice(note: EventMap['notify']): void {
+  if (note.clear) { if (note.tag) dismissToastsWhere((shown) => shown.tag === note.tag); return; }
+  if (!note.toast) return;
+  if (atToastTarget(note) && document.hasFocus()) return; // the person sees it already
+  toastNotification(note);
+}
+
 export function wireEvents(): void {
   rpc.subscribe(['chats', 'tasks', 'org', 'providers', 'system']);
   rpc.onOpen(() => { openWork.value = []; void loadAll(); }); // who has work open is heard again after each connect (runtime/rpc/server.ts)
@@ -139,15 +152,7 @@ export function wireEvents(): void {
   // system
   rpc.on('settings.updated', receiveSettings);
   rpc.on('update.state', (state) => { updateState.value = state; }); // also right after every (re)connect's subscribe (runtime/rpc/server.ts KEPT): a phone has no other way to read it
-  rpc.on('notify', (note) => {
-    // OS notifications and their sound are main's job; in-window we show a toast for what matters (a to-do, a
-    // blocker or an important message stays until Open or Dismiss, see below). The
-    // runtime's `toast` flag follows the chat's notification level (C3). `clear` with a tag: it ended elsewhere.
-    if (note.clear) { if (note.tag) dismissToastsWhere((shown) => shown.tag === note.tag); return; }
-    if (!note.toast) return;
-    if (atToastTarget(note) && document.hasFocus()) return; // the person sees it already
-    toastNotification(note);
-  });
+  rpc.on('notify', hearNotice);
 
   // RC1: the start notice ("Updated to X · N tasks continued") once per start, also after a reload. F25: one saying an
   // update did not install stays until Dismiss or until that PC says something else.
