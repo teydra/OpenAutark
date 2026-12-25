@@ -805,6 +805,11 @@ anywhere else in the Linux.
   it, the examples of the agents' page about `phone.script` run as they stand there, and code that goes for the app's files, databases,
   screens, services, providers or notifications is refused (`code-attacks.mjs`). Its Wi-Fi is off and mobile data carries it: the emulator's own
   Wi-Fi ends by itself now and then, and a phone that changes its network in the middle proves something else;
+- on Android 16, a device that asks to join (`asks.mjs`): a throwaway company with two PCs of one person, the phone listens to one of them, and
+  a further runtime asks at the other PC, then at the phone's own. With the app behind the home screen Android shows the request's
+  notification either way, and it goes with the answer, given once on the PC that holds the request and once on the other. With the app
+  in front there is no notification: the page says it, as a row in Settings › Devices and elsewhere as a toast. How often Android
+  called for attention is only reported;
 - runs the app's own `LinuxHome` on an x86_64 and an arm64 Linux machine (`test/phonepc/LinuxHomeTest.java`): killed in every step of the
   installation, healed, rebuilt around people's work, removed, and set up on a disk that fills up on the way – and then the same turn in it.
 
