@@ -27,11 +27,12 @@ type Pc = Device & { mesh: DeviceMesh; n: number };
 const open: Array<() => void> = [];
 after(() => { for (const close of open) close(); });
 
-/** Stan's two PCs, Max's PC and Stan's phone, which only the lists know. The PCs are not linked yet. */
-async function company(): Promise<{ world: World; first: Pc; second: Pc; max: Pc }> {
+/** Stan's two PCs (`alone`: only the first), Max's PC and Stan's phone, which only the lists know. The PCs are not linked yet. */
+async function company(alone = false): Promise<{ world: World; first: Pc; second: Pc; max: Pc }> {
   const world = new World();
   const pcs: Pc[] = [];
   for (const [n, name] of [[FIRST, 'First'], [SECOND, 'Second'], [MAXS, 'Max'] ] as const) {
+    if (alone && n === SECOND) continue;
     const db = memoryDb();
     const clock = new ManualClock();
     const identity = await DeviceIdentity.load({ db, host: fakeHost(), clock, name });
@@ -43,8 +44,8 @@ async function company(): Promise<{ world: World; first: Pc; second: Pc; max: Pc
   const devices: DeviceEntry[] = pcs.map(({ id, n, repo }) => ({ n, user: n === MAXS ? MAX : STAN, kind: 'pc', name: repo.self()!.name, key: repo.self()!.publicKey!, commOnly: false, addedAt: 100 + n, ref: id }));
   devices.push({ n: PHONE, user: STAN, kind: 'phone', name: 'SM-S918B', key: 'key_phone', commOnly: false, addedAt: 104, ref: 'phone' });
   for (const pc of pcs) pc.numbers.join({ users: PEOPLE, devices }, { user: pc.n === MAXS ? MAX : STAN, device: pc.n });
-  const [first, second, max] = pcs as [Pc, Pc, Pc];
-  return { world, first, second, max };
+  const at = (n: number) => pcs.find((pc) => pc.n === n)!;
+  return { world, first: at(FIRST), second: at(SECOND), max: at(MAXS) };
 }
 
 /** Every one of `pcs` has a link to every other one, and takes what is new there. */
@@ -165,6 +166,24 @@ test('names an earlier app kept to itself are told once, after the first look at
   sayRowsOnce(first.core);
   await link(world, first, second, max);
   assert.equal(names(PHONE, second)[0], 'Stan\'s phone', 'one time only');
+});
+
+test('the only CEO\'s PC tells the names it kept to itself at its start, before a member\'s PC says its own row again', async () => {
+  const { world, first, max } = await company(true);
+  await link(world, first, max);
+  first.numbers.put({ list: 'devices', entry: { ...first.numbers.device(MAXS)!, name: 'Desk' } }); // so the row Max's PC holds is the first PC's version
+  await quiet(world);
+  first.repo.patch('phone', { name: 'Stan\'s phone' });
+  first.repo.patch(max.id, { name: 'Reception' });
+  max.h.db.run('UPDATE devices SET security = ? WHERE n = ?', [JSON.stringify(SAID[MAXS]), MAXS]);
+  await max.core.touch('devices', String(MAXS), false, true);
+
+  for (const pc of [first, max]) sayRowsOnce(pc.core);
+  await link(world, first, max);
+  assert.deepEqual(names(PHONE, first, max), ['Stan\'s phone', 'Stan\'s phone']);
+  assert.deepEqual(names(MAXS, first, max), ['Reception', 'Reception']);
+  assert.deepEqual([first, max].map((pc) => pc.numbers.device(MAXS)!.security), [SAID[MAXS], SAID[MAXS]]);
+  for (const n of [MAXS, PHONE]) await atRest(world, n, first, max);
 });
 
 test('a mode an earlier app left untold is told once, by the PC it belongs to', async () => {
