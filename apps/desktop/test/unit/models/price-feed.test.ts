@@ -128,7 +128,7 @@ test('13.1.5: a Claude model has our note, tier and score also under a gateway\'
   assert.equal(shipped.forModel('qwen3-8b'), undefined);
 });
 
-test('refreshFeed: every six hours at most, a failure is logged and skipped (the stored list stays), retried after 6 h', async () => {
+test('refreshFeed: every six hours at most, a failure is logged and skipped (the stored list stays), retried after 1 h', async () => {
   const db = memoryDb();
   const time = clock();
   const log = new MemoryLogger();
@@ -147,10 +147,17 @@ test('refreshFeed: every six hours at most, a failure is logged and skipped (the
   assert.equal(storedFeed(db).size, 3, 'the stored list stays');
   assert.equal(storedFeed(db).get('mistral-large-3')?.released, '2026-12-23', 'with its days and descriptions');
   assert.equal(feedDue(db, time.now()), false, 'a failure waits');
-  time.advance(6 * 60 * 60_000);
+  time.advance(60 * 60_000);
   assert.equal(feedDue(db, time.now()), true);
   answer = async () => { throw new Error('offline'); };
   assert.equal(await refreshFeed(deps), false, 'a thrown fetch never throws on');
+});
+
+test('13.1.5: the list may take two minutes: a busy runtime reads it slowly, and nobody waits for it', async (t) => {
+  const limits: number[] = [];
+  t.mock.method(AbortSignal, 'timeout', (ms: number) => { limits.push(ms); return new AbortController().signal; });
+  await refreshFeed({ db: memoryDb(), clock: clock(), log: new MemoryLogger(), fetch: async () => ({ ok: true, status: 200, json: async () => FEED }) });
+  assert.deepEqual(limits, [120_000]);
 });
 
 test('13.1.5: a list an older app stored has prices alone: it still prices, and is fetched again at once', () => {

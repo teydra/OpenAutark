@@ -14,14 +14,15 @@ import { PIECE, Pace, hashFile, pullPiece } from '../files/index.ts';
 import { allowanceOf, limited, type Allowance } from '../folders/allowance.ts';
 import { linkLost } from '../send-resume.ts';
 import type { Wire } from './kinds/kind.ts';
+import { fileActivity } from './lane-activity.ts';
+import { tunnelAt, visitFiles, watchVisits, type Visit } from './lane-visit.ts';
+import { candidates, miss, source, type Sources, type Want } from './lane-sources.ts';
+export type { Want } from './lane-sources.ts';
 import type { DeviceSync } from './pull.ts';
 
 const NS = 'sync.lane';
 /** The largest piece over the tunnel. */
 const FAR_PIECE = 256 * 1024;
-/** With more than this to come a file waits so long for a straight way before it may come over the tunnel at all. */
-const LARGE = 5 * 1024 * 1024;
-const PATIENCE_MS = 24 * 60 * 60_000;
 /** What is here of an older version is worth asking about from this size on. */
 const WORTH = 4 * 1024;
 /** After a piece that failed for its file (not for the link). */
@@ -36,46 +37,28 @@ const SWEEP_MS = 5 * 60_000;
 const SHOWN_MS = 60_000;
 const TELL_MS = 30_000;
 
-/** A file a kind's write needs, as another device is asked for it. */
-export interface Want {
-  readonly kind: string;
-  /** The key of its thing (Wire.id). */
-  readonly id: string;
-  readonly sha: string;
-  readonly size?: number;
-  /** What 'sync.file' is asked with, besides the offset. */
-  readonly ask: Readonly<Record<string, unknown>>;
-  /** The devices that may have it, the first asked first. */
-  readonly peers: readonly string[];
-  /** The older version on this disk, and its size: the new one may go on from it. */
-  readonly base?: string;
-  readonly old?: number;
-  /** Its bytes never touch the disk. */
-  readonly sealed?: true;
-}
-
 /** A waiting file as STATUS.md names it, and what is still to come of it. `failed`: at its last try something else than the way was wrong (a full disk, another file there). */
 export interface WaitingFile { name: string; left: number; failed?: true }
 
 /** What is kept of a waiting file: its line to apply again (a kind without `arrived`) and where that came from, and the version the bytes here belong to. */
-interface Kept { want: Want; wire?: Wire; from?: string; at: number; since: number; of?: string }
+interface Kept extends Sources { wire?: Wire; from?: string; at: number; since: number; of?: string; plain?: true }
 interface Item extends Kept {
   /** The bytes here (of the version `of`), a sealed one's themselves, and the file's size as its holder says it. */
   have: number;
   held?: Buffer;
   size?: number;
-  /** What was put together from an older version was wrong: from the start, then. */
-  plain?: true;
   /** Its holder said that a version did not go on from the older one: the next ones will not either. */
   rewritten?: true;
   /** What it took so far: a file that changes faster than it comes steps back behind the others. */
   spent: number;
+  /** Only a transfer from offset zero from one PC tells us whose bytes were wrong. */
+  sole?: string;
+  mixed?: boolean;
   tries: number;
   next: number;
-  /** See WaitingFile; the next piece that comes takes it off. */
-  failed?: true;
 }
 interface Next { item: Item; peer?: string; far: boolean }
+class MixedBytes extends Error {}
 
 const keyOf = (want: Pick<Want, 'kind' | 'id'>): string => `${want.kind}/${want.id}`;
 const newer = (a: Pick<Wire, 'l' | 'at' | 'by'>, b: Pick<Wire, 'l' | 'at' | 'by'>): boolean => (a.l !== b.l ? a.l > b.l : a.at !== b.at ? a.at > b.at : a.by > b.by);
@@ -112,6 +95,8 @@ export class Lane {
   private toldAt = 0;
   private sweptAt = -Infinity;
   private turn = 0;
+  /** The moment the last look at what waits went by: what was not due then gets the next timer, also when it is due by now. */
+  private looked = { now: 0, clock: 0 };
   private busy = false;
   private stopped = false;
   private timer?: ReturnType<typeof setTimeout>;
@@ -124,7 +109,9 @@ export class Lane {
     this.allowance = allowanceOf(this.s);
     for (const { key, value } of this.kv.list<Kept>(NS)) this.items.set(key, { ...value, ...(value.want.sealed ? { of: undefined } : {}), have: 0, spent: 0, tries: 0, next: 0 });
     this.loaded = this.load();
-    this.off = this.s.bus.on('device.upserted', (device) => this.reached(device.id, device.status === 'online' ? device.via ?? 'direct' : ''));
+    const off = this.s.bus.on('device.upserted', (device) => this.reached(device.id, device.status === 'online' ? device.via ?? 'direct' : ''));
+    const unwatch = watchVisits(this.s, () => this.wake());
+    this.off = () => { off(); unwatch(); };
     this.wake();
   }
 
@@ -132,6 +119,20 @@ export class Lane {
     this.stopped = true;
     this.off();
     clearTimeout(this.timer);
+  }
+
+  get transferring(): boolean { return this.busy; }
+
+  filesAt(): number | undefined { return this.items.size ? visitFiles(this.s, this.visits(), false, this.looked.clock) : undefined; }
+
+  private *visits(): Iterable<Visit> {
+    for (const item of this.items.values()) {
+      if (whole(item)) continue;
+      const peers = candidates(item);
+      if (!peers.length) continue;
+      const rest = restOf(item);
+      yield { peers, at: tunnelAt(item, rest), rest, settled: () => this.settled(item) };
+    }
   }
 
   /** Whether exactly this version waits here. */
@@ -146,7 +147,11 @@ export class Lane {
     const same = old !== undefined && old.want.sha === want.sha;
     const peers = same ? [...new Set([...old.want.peers, ...want.peers])] : want.peers;
     const known = same && peers.length === old.want.peers.length && (!wire || old.wire?.l === wire.l);
-    if (!same) Object.assign(item, { at: now, tries: 0, next: 0, plain: undefined, size: undefined, failed: undefined });
+    if (!same) Object.assign(item, { at: now, tries: 0, next: 0, plain: undefined, size: undefined, failed: undefined, missed: undefined, mixed: undefined, prefer: undefined });
+    else if (peers.length > item.want.peers.length) {
+      if (item.failed && !item.missed && item.want.peers.length === 1) item.missed = [...item.want.peers];
+      Object.assign(item, { failed: undefined, tries: 0, next: 0 });
+    }
     item.want = { ...want, peers };
     if (wire) Object.assign(item, { wire, from });
     this.items.set(keyOf(want), item);
@@ -217,7 +222,7 @@ export class Lane {
         try {
           if (this.settled(item)) { await this.forget(item); continue; }
           if (!whole(item)) await this.fetch(item, want, peer!, far);
-          if (!this.stopped && whole(item)) await this.deliver(item, item.want);
+          if (!this.stopped && whole(item)) { await this.deliver(item, item.want); fileActivity(this.s); }
         } catch (error) {
           if (!this.stopped) await this.failed(item, want, peer, error);
         }
@@ -233,6 +238,7 @@ export class Lane {
   /** What comes next: one whose bytes are here; else sign-ins, then a straight way before the tunnel, there what the day's share allows. */
   private pick(): Next | undefined {
     const [now, clock] = [performance.now(), this.s.clock.now()];
+    this.looked = { now, clock };
     const devices = this.s.devices.list();
     const ways = new Map<string, 'near' | 'far' | undefined>();
     const wayTo = (id: string) => {
@@ -243,16 +249,15 @@ export class Lane {
     const oldest = ++this.turn % 4 === 0;
     let best: { next: Next; rank: number[] } | undefined;
     for (const item of this.items.values()) {
-      if (item.next > now) continue;
+      const retry = item.next <= now;
+      if (!retry && (whole(item) || item.failed || item.mixed || !item.missed?.length)) continue;
       if (whole(item)) return { item, far: false };
       const rest = restOf(item);
-      const near = item.want.peers.find((id) => wayTo(id)(rest) === 'near');
-      const patient = !item.want.sealed && rest > LARGE && clock - item.since < PATIENCE_MS;
-      const peer = near ?? (!patient && this.allowance.room(rest) ? item.want.peers.find((id) => wayTo(id)(rest) === 'far') : undefined);
-      if (!peer) continue;
+      const chosen = source(item, (id) => wayTo(id)(rest), () => clock >= tunnelAt(item, rest) && this.allowance.room(rest), retry);
+      if (!chosen) continue;
       const size = Math.ceil(Math.log2(Math.max(1, (rest + item.spent) / (64 * 1024))));
-      const rank = [item.want.sealed ? 0 : 1, near ? 0 : 1, item.held ? 0 : 1, ...(oldest ? [item.since] : [size, -item.at])]; // a sealed one that began is finished first: it stands in memory
-      if (!best || before(rank, best.rank)) best = { next: { item, peer, far: !near }, rank };
+      const rank = [item.want.sealed ? 0 : 1, chosen.far ? 1 : 0, item.held ? 0 : 1, ...(oldest ? [item.since] : [size, -item.at])]; // a sealed one that began is finished first: it stands in memory
+      if (!best || before(rank, best.rank)) best = { next: { item, ...chosen }, rank };
     }
     return best?.next;
   }
@@ -288,10 +293,11 @@ export class Lane {
       }
       await appendFile(part, bytes);
     }
+    fileActivity(this.s);
+    item.sole = piece.at === 0 || (goesOn && item.sole === peer) ? peer : undefined;
     item.have = piece.at + bytes.length;
-    item.failed = undefined;
     if (item.want.sha === want.sha) item.size = size;
-    if (goesOn) return;
+    if (goesOn) return; // one piece does not prove a previously missing copy is good
     item.of = want.sha;
     this.save(item);
   }
@@ -320,24 +326,32 @@ export class Lane {
     if (this.settled(item)) return this.forget(item);
     if ((item.held ? shaOf(item.held) : await hashFile(this.partOf(want))) !== want.sha) {
       Object.assign(item, { have: 0, held: undefined, of: undefined, plain: true });
+      if (!item.sole) throw new MixedBytes('other bytes arrived from several sources');
       throw new Error('other bytes arrived');
     }
     if (left) throw new Error('it could not be put in place yet');
     await this.forget(item); // nothing here wants it any more
   }
 
-  /** A dropped link and a used-up share rest their device; any other failure its file, once each device that has it was asked. */
+  /** A lost link or a full tunnel pauses the device. A failure only counts against the PC we actually asked. */
   private async failed(item: Item, want: Want, peer: string | undefined, error: unknown): Promise<void> {
     const now = performance.now();
     if (peer && linkLost(error)) { this.pauses.set(peer, { until: now + LOST_MS, rest: 0 }); return; }
     if (peer && limited(error)) { this.pauses.set(peer, { until: now + LIMITED_MS, rest: restOf(item) }); return; }
     if (item.want.sha !== want.sha) return;
     if (!want.sealed && item.have) item.have = (await stat(this.partOf(want)).catch(() => undefined))?.size ?? 0;
-    const [first, ...others] = item.want.peers;
-    item.want = { ...item.want, peers: [...others, first] };
-    item.tries++;
-    if (item.tries % item.want.peers.length) return;
-    Object.assign(item, { failed: true, next: now + againIn(item.tries / item.want.peers.length, AGAIN) });
+    if (item.want.sha !== want.sha) return;
+    item.mixed = error instanceof MixedBytes;
+    if (item.mixed) {
+      // Even a PC that had no copy before has just sent the tail. Give it a clean turn.
+      item.prefer = peer;
+      if (peer) {
+        item.missed = item.missed?.filter((id) => id !== peer);
+        item.failed = undefined;
+      }
+    } else miss(item, peer);
+    this.save(item);
+    item.next = now + againIn(++item.tries, AGAIN); // pick still lets an untried source through
     this.s.log.info('waiting file not taken', { kind: want.kind, error: errorText(error) });
   }
 
@@ -379,7 +393,7 @@ export class Lane {
     }
   }
 
-  private save({ want, wire, from, at, since, of }: Item): void { this.kv.set(NS, keyOf(want), { want, wire, from, at, since, of } satisfies Kept, this.s.clock.now()); }
+  private save({ want, wire, from, at, since, of, failed, missed, plain, prefer }: Item): void { this.kv.set(NS, keyOf(want), { want, wire, from, at, since, of, failed, missed, plain, prefer } satisfies Kept, this.s.clock.now()); }
 
   private partOf(want: Want): string { return path.join(this.dir, nameOf(keyOf(want))); }
 
@@ -407,9 +421,11 @@ export class Lane {
     if (this.stopped || !this.items.size) return;
     const [now, clock] = [performance.now(), this.s.clock.now()];
     let ms = LOOK_MS;
-    for (const { until } of this.pauses.values()) if (until > now) ms = Math.min(ms, until - now);
+    try { ms = Math.min(ms, (visitFiles(this.s, this.visits(), true, this.looked.clock) ?? Infinity) - clock); }
+    catch (error) { this.s.log.info('file visit deferred', { error: errorText(error) }); } // keep normal retries
+    for (const { until } of this.pauses.values()) if (until > this.looked.now) ms = Math.min(ms, until - now);
     for (const { next, since } of this.items.values()) {
-      if (next > now) ms = Math.min(ms, next - now);
+      if (next > this.looked.now) ms = Math.min(ms, next - now);
       if (clock - since < SHOWN_MS) ms = Math.min(ms, SHOWN_MS);
     }
     this.timer = unref(setTimeout(() => this.wake(), Math.max(1000, ms)));

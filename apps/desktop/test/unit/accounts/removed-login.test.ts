@@ -164,3 +164,23 @@ test('declining a default login keeps its address beside another active plan, Us
   assert.equal(h.repo.list().length, 2);
   assert.deepEqual(await offers(h), []);
 });
+
+test('a removal another PC sent is written before the call gives way to anything else; a person\'s own says who made it', async (t) => {
+  const accounts = temp(t);
+  const me = { n: 1, kind: 'human', role: 'ceo', ref: 'human', status: 'active' };
+  const numbers = { self: () => ({ user: 1, device: 1 }), users: () => [me], user: () => me, userOf: () => me } as unknown as NonNullable<Parameters<typeof harness>[0]>['numbers'];
+  for (const synced of [true, false]) {
+    const id = synced ? 'acc_one' : 'acc_two';
+    claudeHome(accounts, id);
+    const h = company(accounts, { numbers });
+    const account = await h.service.useFound((await offers(h))[0].key);
+    await h.settle();
+    h.db.run("INSERT INTO feed (kind, id, seq, l, at, by, gone, h) VALUES ('accounts', ?, 1, 1, 1, 'dev_here', 1, '')", [account.id]); // the line of its removal, as the list keeps it
+    const done = h.service.remove(account.id, { synced });
+    if (synced) assert.equal(h.repo.get(account.id), undefined, 'the sync\'s own write is still open');
+    await done;
+    assert.equal(h.repo.get(account.id), undefined);
+    assert.equal(h.db.get<{ h: string }>("SELECT h FROM feed WHERE kind = 'accounts' AND id = ?", [account.id])?.h, synced ? '' : 'by:human');
+    rmSync(path.join(accounts, 'claude', id), { recursive: true, force: true, maxRetries: 3 });
+  }
+});

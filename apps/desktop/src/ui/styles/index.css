@@ -4,6 +4,7 @@
 
 @import "./tokens.css";
 @import "./base.css";
+@import "./loader.css"; /* the one loading sign, the Autark A drawn by its dot (lib/ui.tsx Spinner) */
 @import "./shell.css";
 @import "./my-id.css"; /* My ID in the profile menu (shell/my-id) */
 @import "./header.css"; /* B-044: one header for every zone (lib/header.tsx) and the notice band */
@@ -45,7 +46,17 @@
 @import "./workspace-browser.css";
 @import "./workspace-chrome.css"; /* B-055: the person's browser like Chrome, named cursors */
 @import "./workspace-tabs.css"; /* the pane's app tabs (Notes, Media, Video, Screen) and find in page */
+@import "./long-text.css"; /* a text file of any length in the Media tab */
 @import "./file-tab.css"; /* the pane's file tab, the memory tree of Settings › Skills & memory */
+@import "./file-view.css"; /* the Media tab's views of documents (workspace/file-view) */
+@import "./file-view-pdf.css"; /* a PDF's pages there */
+@import "./file-view-word.css"; /* flowing documents */
+@import "./file-view-sheet.css"; /* tables and workbooks */
+@import "./file-view-slides.css"; /* presentations */
+@import "./file-view-mail.css"; /* mail and its attachments */
+@import "./file-view-cards.css"; /* contacts and invitations */
+@import "./file-view-picture.css"; /* photographs and scans */
+@import "./file-view-book.css"; /* books, compressed files and fonts */
 @import "./notes.css"; /* Chat details › Notes row */
 @import "./splits.css"; /* B-057: split rows, the sidebar's split rows, a split's page */
 @import "./remote.css";

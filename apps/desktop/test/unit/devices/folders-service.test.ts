@@ -43,14 +43,14 @@ test('edits on both sides while apart: after the reconnect both hold the same, o
   assert.equal(pieces(net).length, 3, 'plan.md, new-a.txt and new-b.txt; the big file stayed where it was');
 
   for (const device of [a, b]) {
-    const [folder] = device.folders.list();
+    const [folder] = await device.folders.list();
     assert.equal(folder.id, id);
     assert.equal(folder.conflictCount, 1);
     assert.deepEqual(folder.conflicts[0].versions.map((one) => [one.devices, one.size]).sort(), [[['a'], 6], [['b'], 6]]);
     assert.deepEqual(folder.members.map((one) => [one.name, one.waiting, one.hold]).sort(), [['a', 0, undefined], ['b', 0, undefined]]);
   }
   // b decides for a's version: a does it, b's own goes to its trash.
-  const [shown] = b.folders.list()[0].conflicts;
+  const [shown] = (await b.folders.list())[0].conflicts;
   await b.folders.settle({ folder: id, path: 'both.md', shown: shown.shown, keep: shown.versions.find((one) => one.devices[0] === 'a')!.keep });
   await calm(a, b);
   assert.deepEqual(a.tree(), b.tree());
@@ -58,6 +58,25 @@ test('edits on both sides while apart: after the reconnect both hold the same, o
   assert.ok(readdirSync(b.file(`${OWN}/trash`), { recursive: true, withFileTypes: true }).some((one) => one.isFile() && readFileSync(path.join(one.parentPath, one.name), 'utf8') === 'from b'));
 });
 
+test('a conflict that changed since it was shown is refused once: the next look shows it anew, also in a folder whose count is kept', async (t) => {
+  const { all: [a, b] } = mesh(t, 'a', 'b');
+  a.write('plan.md', 'from a');
+  b.write('plan.md', 'from b');
+  const id = await a.folders.set({ name: 'Notes', places: places(a, b) });
+  await calm(a, b);
+  const [old] = (await a.folders.one(id))!.conflicts;
+  a.folders['counts']['kept'].get(id)!.until = Infinity; // as in a folder too big to be counted for every look
+  b.write('plan.md', 'from b, later');
+  await calm(a, b);
+  assert.equal((await a.folders.one(id))!.conflicts[0].shown, old.shown);
+  const keep = old.versions.find((one) => one.devices[0] === 'a')!.keep;
+  await assert.rejects(a.folders.settle({ folder: id, path: 'plan.md', shown: old.shown, keep }), code('conflict'));
+  const [anew] = (await a.folders.one(id))!.conflicts;
+  assert.notEqual(anew.shown, old.shown);
+  await a.folders.settle({ folder: id, path: 'plan.md', shown: anew.shown, keep });
+  await calm(a, b);
+  assert.equal(b.read('plan.md'), 'from a');
+});
 test('devices of one name are told apart by their number, wherever one picks between them', async (t) => {
   const { net, all: [a, b, c] } = mesh(t, 'a', 'b', 'c');
   a.write('both.md', 'common');
@@ -70,7 +89,7 @@ test('devices of one name are told apart by their number, wherever one picks bet
   up(net);
   await calm(a, b, c);
   for (const device of [a, b, c]) {
-    const [folder] = device.folders.list();
+    const [folder] = await device.folders.list();
     assert.deepEqual(folder.members.map((one) => one.name).sort(), ['Laptop (21)', 'Laptop (22)', 'c'], device.id);
     const sizes = Object.fromEntries(folder.conflicts[0].versions.map((one) => [one.devices.join(), one.size]));
     assert.equal(sizes['Laptop (22)'], 14, JSON.stringify(sizes));
@@ -159,8 +178,8 @@ test('three devices: two decide differently while apart, and it is a conflict ag
   assert.deepEqual([a.conflicts(), b.conflicts(), c.conflicts()], [['plan.md'], ['plan.md'], ['plan.md']]);
   assert.equal(c.read('plan.md'), 'common', 'a third one keeps what it has until it is decided');
 
-  const keep = (device: Device, whose: string) => { const [one] = device.folders.list()[0].conflicts; return { folder: id, path: one.path, shown: one.shown, keep: one.versions.find((version) => version.devices.includes(whose))!.keep }; };
-  const [forA, forB] = [keep(a, 'a'), keep(b, 'b')];
+  const keep = async (device: Device, whose: string) => { const [one] = (await device.folders.list())[0].conflicts; return { folder: id, path: one.path, shown: one.shown, keep: one.versions.find((version) => version.devices.includes(whose))!.keep }; };
+  const [forA, forB] = [await keep(a, 'a'), await keep(b, 'b')];
   down(net);
   await a.folders.settle(forA);
   await b.folders.settle(forB);
@@ -172,7 +191,7 @@ test('three devices: two decide differently while apart, and it is a conflict ag
   // What was shown before counts no more, and says so.
   await assert.rejects(c.folders.settle({ ...forA }), code('conflict'));
   // c decides for both: the second gets a name of its own, everywhere.
-  await c.folders.settle({ ...keep(c, 'a'), keep: 'both' });
+  await c.folders.settle({ ...await keep(c, 'a'), keep: 'both' });
   await calm(a, b, c);
   assert.deepEqual([b.tree(), c.tree()], [a.tree(), a.tree()]);
   assert.equal(Object.keys(a.tree()).length, 2);
@@ -200,7 +219,7 @@ test('a place is refused where nothing may be synced, and then nothing is made a
   await assert.rejects(set(b.root), code('unavailable'));
   net.up = true;
   assert.ok(!existsSync(a.root) && !existsSync(b.root));
-  assert.deepEqual(a.folders.list(), []);
+  assert.deepEqual(await a.folders.list(), []);
 
   await set(b.root);
   await calm(a, b);
@@ -208,7 +227,7 @@ test('a place is refused where nothing may be synced, and then nothing is made a
   mkdirSync(path.join(a.dir, 'other'));
   mkdirSync(b.file('in'));
   for (const at of [b.root, b.file('in')]) await assert.rejects(a.folders.set({ name: 'Other', places: [{ device: 'a', path: path.join(a.dir, 'other') }, { device: 'b', path: at }] }), code('bad_request'), at);
-  assert.equal(a.folders.list().length, 1);
+  assert.equal((await a.folders.list()).length, 1);
 });
 
 test('ending leaves every file: one device goes and the others go on, below two the folder ends; set up again, nothing is lost', async (t) => {
@@ -218,7 +237,7 @@ test('ending leaves every file: one device goes and the others go on, below two 
   await calm(a, b, c);
   await a.folders.end(id, 'c');
   await calm(a, b, c);
-  for (const device of [a, b, c]) assert.deepEqual(device.folders.list()[0].members.map((one) => one.name).sort(), ['a', 'b'], 'c still shows the folder of the other two');
+  for (const device of [a, b, c]) assert.deepEqual((await device.folders.list())[0].members.map((one) => one.name).sort(), ['a', 'b'], 'c still shows the folder of the other two');
   assert.equal(c.engines.length, 0);
   a.write('plan.md', 'two').remove('old.md');
   c.write('plan.md', 'on its own');
@@ -238,7 +257,7 @@ test('ending leaves every file: one device goes and the others go on, below two 
   await c.folders.end(id, 'a');
   await calm(a, b, c);
   for (const device of [a, b, c]) {
-    assert.deepEqual(device.folders.list(), []);
+    assert.deepEqual(await device.folders.list(), []);
     assert.equal(device.engines.length, 0);
     assert.equal(Object.keys(device.tree()).length, 2);
     assert.equal(device.pc.h.db.get<{ n: number }>('SELECT COUNT(*) AS n FROM folder_files')!.n, 0);
@@ -255,7 +274,7 @@ test('an app that learns synced folders later gets all of them, and one that was
   c.update();
   relink(net);
   await calm(a, b, c);
-  assert.deepEqual(c.folders.list().map((folder) => [folder.id, folder.members.map((one) => one.files)]), [[id, [1, 1]]]);
+  assert.deepEqual((await c.folders.list()).map((folder) => [folder.id, folder.members.map((one) => one.files)]), [[id, [1, 1]]]);
   await c.folders.set({ folder: id, places: places(c) });
   await calm(a, b, c);
   assert.equal(c.read('plan.md'), 'one');
@@ -341,7 +360,7 @@ test('a place that came over the sync is checked like one named here: a path tha
     await calm(a, b, c);
     assert.equal(a.engines.length, 0);
     for (const device of [a, b]) {
-      const holds = device.folders.list()[0].members.filter((one) => one.device === 'a').map((one) => one.hold);
+      const holds = (await device.folders.list())[0].members.filter((one) => one.device === 'a').map((one) => one.hold);
       assert.deepEqual(holds, [`${given} is no whole path of a folder on a.`], device.id);
     }
   }
@@ -358,7 +377,7 @@ test('a device that leaves the company leaves its folders; its files stay, and t
   }
   a.write('plan.md', 'two').write('new.md', 'new');
   await calm(a, b);
-  assert.deepEqual(a.folders.list()[0].members.map((one) => one.name).sort(), ['a', 'b']);
+  assert.deepEqual((await a.folders.list())[0].members.map((one) => one.name).sort(), ['a', 'b']);
   assert.deepEqual([b.read('plan.md'), b.read('new.md')], ['two', 'new']);
   assert.deepEqual(a.conflicts(), []);
   assert.equal(c.read('plan.md'), 'one');
@@ -373,15 +392,15 @@ test('what a folder holds goes only to a device with a part in it, and to nobody
   a.write('plan.md', 'one');
   const id = await a.folders.set({ name: 'Notes', places: places(a, b) });
   await calm(a, b);
-  const member = a.folders.list()[0].members.find((one) => one.device === 'a')!.id;
+  const member = (await a.folders.list())[0].members.find((one) => one.device === 'a')!.id;
   const ask = { op: 'piece', folder: id, member, sha: a.tree()['plan.md'], offset: 0, size: 3 };
   assert.equal(Buffer.from((await b.pc.h.services.devices.call('a', FOLDER_METHOD, ask) as { data: string }).data, 'base64').toString(), 'one');
   for (const from of [c, other]) for (const op of [ask, { op: 'settle', folder: id, path: 'plan.md', shown: 'x', keep: 'both' }]) await assert.rejects(from.pc.h.services.devices.call('a', FOLDER_METHOD, op), code('forbidden'));
   await assert.rejects(other.pc.h.services.devices.call('a', FOLDER_METHOD, { op: 'root', folder: id, path: path.join(a.dir, 'x'), make: true }), code('forbidden'));
   await assert.rejects(b.pc.h.services.devices.call('a', FOLDER_METHOD, { ...ask, sha: '../../secret' }), code('bad_request'));
   await settle();
-  assert.deepEqual(other.folders.list(), [], 'another person\'s PC hears nothing of it');
-  assert.equal(c.folders.list().length, 1, 'the person\'s own PC shows it');
+  assert.deepEqual(await other.folders.list(), [], 'another person\'s PC hears nothing of it');
+  assert.equal((await c.folders.list()).length, 1, 'the person\'s own PC shows it');
 });
 
 test('two set-ups at once that give one device two places: one of them stays, on every device the same', async (t) => {
@@ -395,7 +414,7 @@ test('two set-ups at once that give one device two places: one of them stays, on
   net.together(a.pc, b.pc);
   relink(net);
   await calm(a, b, c);
-  for (const device of [a, b, c]) assert.deepEqual(device.folders.list()[0].members.map((one) => one.name).sort(), ['a', 'b', 'c'], device.id);
+  for (const device of [a, b, c]) assert.deepEqual((await device.folders.list())[0].members.map((one) => one.name).sort(), ['a', 'b', 'c'], device.id);
   assert.equal(c.engines.length, 1);
   assert.equal(c.read('plan.md'), 'one');
   b.write('plan.md', 'two');
@@ -411,7 +430,7 @@ test('two companies that sync the same folder: the one set up later has it, the 
   await calm(a, b);
   await x.folders.set({ name: 'Theirs', places: [{ device: 'x', path: a.root }, ...places(y)] });
   await calm(a, b, x, y);
-  assert.equal(a.folders.list()[0].members.find((one) => one.device === 'a')!.hold, SAID.other);
+  assert.equal((await a.folders.list())[0].members.find((one) => one.device === 'a')!.hold, SAID.other);
   assert.equal(y.read('plan.md'), 'one');
   y.remove('plan.md').write('new.md', 'from y');
   await calm(a, b, x, y);

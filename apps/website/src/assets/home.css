@@ -131,12 +131,11 @@
 .ntask__s { width: 16px; height: 16px; border-radius: 50%; border: 1.5px solid var(--night-line-2); display: grid; place-items: center; transition: background-color .3s, border-color .3s; }
 .ntask__s svg { width: 11px; height: 11px; color: var(--night); opacity: 0; }
 .ntask.is-run { color: var(--moon); }
-.ntask.is-run .ntask__s { border-color: var(--signal); border-top-color: transparent; animation: spin 1s linear infinite; }
+.ntask.is-run .ntask__s { border-color: var(--signal); }
 .ntask.is-done { color: var(--moon-2); }
 .ntask.is-done .ntask__s { background: var(--ok); border-color: var(--ok); }
 .ntask.is-done .ntask__s svg { opacity: 1; }
 .ntask.is-ask .ntask__s { background: var(--ask); border-color: var(--ask); }
-@keyframes spin { to { transform: rotate(360deg); } }
 .brief {
   justify-self: end; width: min(100%, 440px); padding: 24px; border-radius: var(--r-lg); background: var(--moon); color: var(--ink);
   opacity: 0; transform: translateY(24px) scale(.98); transition: opacity .7s var(--ease), transform .8s var(--ease); --line: rgba(11, 11, 12, .11);

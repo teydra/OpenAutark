@@ -22,6 +22,7 @@
 import { microphoneConstraints, openCapture } from '../shared/voice/capture.ts';
 import { pcm16Bytes, pcm16Wav, resample } from '../shared/voice/wav.ts';
 import { BUBBLE_BG, markSvg } from '../shared/brand/autark-mark.ts';
+import { loaderHtml } from '../shared/brand/loader.ts';
 import { QUICK_WORDS } from './float-quick.ts';
 
 /** The longest take: hearing decodes 20 minutes of a file (AUDIO_DECODE_LIMITS.maxMs); the page ends one before that. */
@@ -29,6 +30,9 @@ export const TAKE_MS = 19 * 60_000;
 
 /** The dot is the Autark mark on the phone's round colour, as on the phone (owner 15.12.2026: no box with a tick). */
 const MARK = markSvg(22).replace('<svg ', '<svg class="mark" ');
+
+/** In a line of the area, as lib/ui.tsx's inline Spinner. */
+const LOADING = loaderHtml(14).replace('class="spinner"', 'class="spinner in-line"');
 
 const ICONS: Record<string, string> = {
   shot: '<path d="M4 8a2 2 0 0 1 2-2h2l2-2h4l2 2h2a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2z"/><circle cx="12" cy="12.5" r="3.5"/>',
@@ -45,7 +49,7 @@ const ICONS: Record<string, string> = {
 // CEO 17.12.2026 ("immer noch dieses alte Design"): the app's own tokens (ui/styles/tokens.css, light and dark) – the
 // panel and the pill are the composer's surface, line and round send button; the theme follows the app (nativeTheme).
 const STYLE = `
-:root { color-scheme: light; --surface: #fff; --text: #1a1c1f; --muted: #72767c; --line: #dadcde; --hover: #e9eaec; --field: #f3f3f3; --danger: #c94a4a; --success: #2f9e5f; }
+:root { color-scheme: light; --surface: #fff; --text: #1a1c1f; --muted: #72767c; --line: #dadcde; --hover: #e9eaec; --field: #f3f3f3; --danger: #c94a4a; --success: #2f9e5f; --signal: #ff4f00; }
 @media (prefers-color-scheme: dark) { :root { color-scheme: dark; --surface: #2b2b2b; --text: #ececec; --muted: #aaa; --line: #454545; --hover: #343434; --field: #343434; --danger: #e07a7a; --success: #6cc08f; } }
 * { box-sizing: border-box; }
 html, body { margin: 0; height: 100%; background: transparent; overflow: hidden; font: 13px/1.3 "Segoe UI", -apple-system, system-ui, sans-serif; color: var(--text); user-select: none; }
@@ -80,6 +84,9 @@ button.end:hover { background: var(--danger); opacity: .86; }
 #quick { flex: 1; min-height: 0; overflow-y: auto; font-size: 12px; cursor: default; }
 #quick > div { padding: 1px 6px; border-radius: 6px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 #quick .q-head { font-size: 11px; color: var(--muted); }
+#quick .q-wait { color: var(--text); }
+.spinner svg { stroke: none; }
+@media (prefers-reduced-motion: reduce) { .spinner * { animation: none !important; } }
 #quick [data-go] { cursor: pointer; }
 #quick [data-go]:hover { background: var(--hover); }
 textarea { all: unset; flex: 1; height: 34px; padding: 7px 10px; border-radius: 17px; background: var(--field); white-space: pre-wrap; overflow-y: auto; user-select: text; font: inherit; cursor: text; }
@@ -149,6 +156,7 @@ function render(next) {
   for (const line of quick || []) {
     const row = document.createElement('div');
     row.className = 'q-' + line.kind; row.textContent = line.text;
+    if (line.kind === 'wait') { row.innerHTML = LOADER; row.setAttribute('role', 'status'); row.setAttribute('aria-label', line.text); } // the app's one loading sign
     if (line.go) { row.dataset.go = line.go; row.setAttribute('role', 'button'); row.onclick = () => act({ act: 'go', to: line.go }); }
     $('quick').append(row);
   }
@@ -356,11 +364,12 @@ const BODY = `
   <div id="quick" role="list" hidden></div>
 </div>`;
 
-/** The whole page (CSP: only its own inline style and script, fetches to its own origin, images from data: URLs). */
-export function floatPage(): string {
+/** The whole page (CSP: only its own inline style and script, fetches to its own origin, images from data: URLs).
+ *  `loaderCss`: the app's loader.css, so that the loader moves here as everywhere (scripts/build.mjs puts it beside main). */
+export function floatPage(loaderCss = ''): string {
   const csp = "default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src data:; connect-src wf-file://float";
   // The page imports nothing: the shared capture and WAV writer come in as their own source (each is self-contained, see their files).
   const shared = [['openCapture', openCapture], ['microphoneConstraints', microphoneConstraints], ['resample', resample], ['pcm16Bytes', pcm16Bytes], ['pcm16Wav', pcm16Wav]] as const;
   const carried = shared.map(([name, fn]) => `const ${name} = ${fn.toString()};`).join('\n');
-  return `<!doctype html><html><head><meta charset="utf-8"><meta http-equiv="Content-Security-Policy" content="${csp}"><title>To-do</title><style>${STYLE}</style></head><body>${BODY}<script>const ICONS = ${JSON.stringify(ICONS)};\nconst WORDS = ${JSON.stringify(QUICK_WORDS)};\n${carried}\n${SCRIPT}</script></body></html>`;
+  return `<!doctype html><html><head><meta charset="utf-8"><meta http-equiv="Content-Security-Policy" content="${csp}"><title>To-do</title><style>${loaderCss}${STYLE}</style></head><body>${BODY}<script>const ICONS = ${JSON.stringify(ICONS)};\nconst WORDS = ${JSON.stringify(QUICK_WORDS)};\nconst LOADER = ${JSON.stringify(LOADING)};\n${carried}\n${SCRIPT}</script></body></html>`;
 }

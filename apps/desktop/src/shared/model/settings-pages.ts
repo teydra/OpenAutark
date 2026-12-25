@@ -57,21 +57,21 @@ export const PAGE_INFO: Readonly<Record<SettingsPage, SettingsPageInfo>> = {
   },
   security: {
     title: 'Security', scope: 'pc', about: 'Trust AI or Secure mode, its switches and agreements, requests, history (in Trust AI an agent changes an agreement with security.saveTrustAgreement; the mode, the switches, the answers and Full Autark stay the person\'s in every mode)',
-    file: SETTINGS_FILE, keys: ['security', 'profile.deviceUse'],
+    file: SETTINGS_FILE, keys: ['security', 'profile.deviceUse', 'profile.companyNote'],
     methods: [
       'security.topics', 'security.saveTopic', 'security.saveTrustAgreement', 'security.apps', 'security.requests', 'security.answer', 'settings.securityLog',
       'security.fullAutark', 'security.signFullAutark', 'security.endFullAutark', 'devices.setSecurity', // 2.1.83: a CEO sets a member's PC's mode
     ],
   },
   devices: {
-    title: 'Devices', scope: 'device', about: 'linked PCs, phones and browsers: connect, rename, remove, wake, agents on or off, who a device belongs to, synced folders, the person\'s companies on their other devices; the Claude cloud machine',
+    title: 'Devices', scope: 'device', about: 'linked PCs, phones and browsers: connect, rename, remove, wake, agents on or off, who a device belongs to, synced folders; the Claude cloud machine',
     file: SETTINGS_FILE, keys: ['devices', 'pwa'],
     methods: [
-      'devices.list', 'devices.rename', 'devices.revoke', 'devices.wake', 'devices.waiting', 'devices.commOnly', 'devices.given', 'devices.give', 'devices.giveBack',
+      'devices.list', 'devices.rename', 'devices.revoke', 'devices.elsewhere', 'devices.wake', 'devices.waiting', 'devices.commOnly', 'devices.given', 'devices.give', 'devices.giveBack',
       'remote.state', 'remote.qr', 'remote.relay', 'remote.connect', 'remote.joinAs', 'remote.confirm', 'remote.cancel', 'remote.decide',
       'remote.invite', 'remote.invites', 'remote.revokeInvite', // 2.1.87: join codes for cloud PCs
       'folders.list', 'folders.settle', 'folders.end', // 2.1.121: the synced folders
-      'companies.offers', 'companies.addHere', 'companies.open', 'profiles.createCompany', // 23.12.2026: Companies (CompaniesField.tsx)
+      'companies.offers', 'companies.addHere', 'companies.open', 'profiles.createCompany', // 23.12.2026: the profile menu's tiles (company-offers.ts), on no page
       'cloud.list', 'cloud.start', 'cloud.check', 'cloud.rename', 'cloud.remove', // 2.1.107: the Claude cloud machines, no devices
     ],
   },

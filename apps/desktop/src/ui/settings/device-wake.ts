@@ -88,21 +88,24 @@ export const wakesFromHere = (open: boolean, own: OwnWay | undefined): boolean =
 
 /**
  * Wakes `device`: through the connected PC first; when it cannot ('unavailable' – no meeting server there, or the
- * connection went), got no answer in time or no PC answers, through the phone's own link. Returns the way it went; rejects with a sentence.
+ * connection went), got no answer in time or no PC answers, through the phone's own link. Returns the way it went; rejects with a sentence:
+ * the PC's own when all my PCs tried and the phone could not either (`tried`, runtime/devices/sync/wake-near.ts), for it says more.
  */
 export async function wakePc(device: Device, deps: WakeDeps = liveDeps()): Promise<'pc' | OwnWay> {
   const key = device.caps.wakeKey;
   const own = key ? deps.own : undefined;
+  let tried: RpcError | undefined;
   if (deps.open()) {
     try {
       await deps.call(device.id);
       return 'pc';
     } catch (error) {
       if (!own || !(error instanceof RpcError && (error.code === 'unavailable' || error.code === 'timeout'))) throw error;
+      if (error.data.details?.tried === true) tried = error;
     }
   }
   if (!own || !key) throw new Error(`${device.name} can be started from here only while one of your PCs is reachable.`);
-  await deps.android(device, key);
+  try { await deps.android(device, key); } catch (error) { throw tried ?? error; }
   return own;
 }
 

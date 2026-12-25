@@ -8,6 +8,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readdirSync, readFileSync } from 'node:fs';
 import path from 'node:path';
+import { prefersViewer } from '../../../src/ui/workspace/file-view/view-file.ts';
 import { textKind, viewKind } from '../../../src/ui/workspace/media-facts.ts';
 import { HTML_PAGE_CSP, PAGE_STRIP } from '../../../src/shared/files/html-page.ts';
 import { rpc } from '../../../src/ui/lib/rpc.ts';
@@ -27,15 +28,18 @@ test('an HTML file is a page by its type or its name, never plain text', () => {
 });
 
 test('a click on an .html attachment opens the pane on the desktop too; both tabs show the one sandboxed frame', () => {
-  assert.match(read('src/ui/chat/Attachments.tsx'), /if \(desktop\) return .*\|\| textKind\(attachment\.mime, attachment\.name\) === 'html';/);
+  assert.match(read('src/ui/chat/Attachments.tsx'), /prefersViewer\(attachment\.mime, attachment\.name\)/);
+  assert.equal(prefersViewer('text/html', 'attachment'), true);
+  assert.equal(prefersViewer('application/octet-stream', 'letter.html'), true);
   const frame = read('src/ui/workspace/HtmlPage.tsx');
   assert.match(frame, /<iframe class="pane-html" sandbox="" srcdoc=\{pageDoc\(props\.html\)\}/);
   assert.match(frame, /import \{ pageDoc \} from '\.\/page-doc\.ts'/);
   assert.doesNotMatch(frame.replace(/^\/\/.*$/gm, ''), /allow-/, 'no script, no origin');
   const media = read('src/ui/workspace/MediaView.tsx');
   assert.match(media, /if \(kind === 'html'\) return <HtmlPage /);
-  assert.match(media, /file\.textPreview && kind !== 'html' \? <pre/, 'a large page is not shown as its code either');
+  assert.match(media, /return kind === 'html' \? <LongPage /, 'a large page is not shown as its code either');
   assert.match(read('src/ui/workspace/FileView.tsx'), /html \? <HtmlPage html=\{doc\.text\}/);
+  assert.match(read('src/ui/workspace/FileView.tsx'), /<LongFile [^>]*page=\{html\}/, 'nor in the file tab');
 });
 
 test('the frame\'s page is parsed, not patched: PAGE_STRIP names every target and hint, the policy is the printer\'s one (window test: file-tab-window)', () => {

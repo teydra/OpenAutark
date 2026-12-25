@@ -2,6 +2,7 @@
 // of its own on a phone in an emulator, and a person at that phone who allows it with a finger or the PIN and answers Android's questions.
 // The examples of the agents' page about phone.script (resources/skills/devices/phone-script.md) run as they stand there.
 // The position is a made-up one in a well-known city, sent to the emulator again and again as a receiver would.
+// The phone is on mobile data, its Wi-Fi off: nothing here needs Wi-Fi, and the emulator's own comes and goes by itself (onMobileData).
 // Owns: the order of the steps and what must hold after each. Never: a real company, account, model, phone or place of anybody.
 // Run: node code.mjs --runtime <folder with app/> --relay <services/remote-relay> --out <empty folder> --apk <apk>, with probe/build.sh's apps
 // in the folder "probe" beside the APK
@@ -40,6 +41,20 @@ const WHERE = 'return autark.location({ seconds: 30 });';
 const asks = globalThis.fetch;
 globalThis.fetch = (url, more) => asks(url, /\/json\/list$/.test(String(url)) ? { signal: AbortSignal.timeout(5000), ...more } : more);
 
+/** Off before the phone is linked: the emulator lost its simulated Wi-Fi in the middle of the proof and had it back 4 s later, two changes of
+ *  network that ended the phone's link under a running step (24.12.2026, Android 16). Ready is the network Android itself uses and has checked. */
+async function onMobileData() {
+  await shell('svc wifi disable');
+  const used = async () => {
+    const text = await shell('dumpsys connectivity'), id = /Active default network: (\w+)/.exec(text)?.[1];
+    const line = text.split('\n').find((one) => one.includes('NetworkAgentInfo') && one.includes(`network{${id}}`));
+    return `network ${id}: ${/Transports: \S+ Capabilities: \S+/.exec(line)?.[0] ?? 'nothing more is said of it'}`;
+  };
+  const ready = (text) => /Transports: CELLULAR Capabilities: /.test(text) && ['INTERNET', 'VALIDATED'].every((one) => text.split(/[ &]/).includes(one));
+  await until(used, (text) => typeof text === 'string' && ready(text), 'mobile data to carry the phone, its Wi-Fi off', 90_000, 1000);
+  fact('Wi-Fi is off, mobile data carries the phone');
+}
+
 async function main() {
   const relay = await meetingServer(relayDir);
   cleanup.push(() => relay.child.kill());
@@ -70,6 +85,7 @@ async function main() {
   // Google's search app hangs on an old emulator and holds up every broadcast behind it for a minute, this proof's own too.
   if (api < 30) log(`Google's search app: ${await look('pm disable-user --user 0 com.google.android.googlequicksearchbox 2>&1')}`);
   await phone.install(apk, model.port);
+  await onMobileData();
   await phone.pair(pc);
   const row = await until(async () => (await pc.devices()).find((device) => device.kind === 'phone'), Boolean, 'the phone in the PC’s list');
   const usable = () => until(() => pc.devices(), (list) => list.some?.((device) => device.self && device.caps?.appPhones?.includes(row.id)), 'the app’s phone use at the PC', 90_000);

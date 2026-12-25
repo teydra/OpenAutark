@@ -5,8 +5,15 @@
 // - What cannot be read counts as busy: no answer, an unreadable time, a look that came too late (the PC slept).
 // - `mark` is the runtime's pulse: it changes with everything that happened between two looks, so a short piece of work
 //   that began and ended unseen starts the time again as well.
-// Owns: the rule and its times. Never: collects the facts (runtime/compose/rest-readiness.ts, main/company-rest.ts) or
-// ends anything.
+// - resting (24.12.2026): it ended itself this way, so what needs it may start it – a wake another PC sends by itself
+//   (devices/sleeper-main.ts), a call of another company on this PC (root/companies.ts). After any other end only a person's does.
+// Owns: the rule, its times and how a company that rests is told from one that was closed. Never: collects the facts
+// (runtime/compose/rest-readiness.ts, main/company-rest.ts) or ends anything.
+
+import type { RunState } from './launch.ts';
+
+/** The company ended itself because it stood still, and no person closed it since (its run-state.json). */
+export const resting = (state: Partial<RunState> | null | undefined): boolean => state?.state === 'quit' && state.by === 'rest';
 
 /** So long nothing may have happened before a company rests. */
 export const REST_AFTER_MS = 30 * 60_000;

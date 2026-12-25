@@ -16,12 +16,14 @@ import { WorkforceError } from '../../shared/errors.ts';
 import { keepWakeFile } from './wake-keeper.ts';
 import { connectNotice, nudgesMeeting } from './connect-signals.ts';
 import { localGone, watchNetwork } from './net-change.ts';
+import { phoneNets } from './phone-nets.ts';
 import { cutSockets } from '../http/keepalive.ts';
 import { createCompany, createLeaving } from '../company/compose.ts';
 import type { Leaving } from '../company/leaving.ts';
 import { parcelsDir, parcelsFor, phoneHeard } from '../company/parcels.ts';
 import { admitByRow } from '../company/trust.ts';
 import type { Company } from '../company/index.ts';
+import { OwnRemovals } from '../company/own-removals.ts';
 import { removedHere } from './removed-here.ts';
 import { grantFor } from '../remote/accept.ts';
 import { alreadyHere } from '../remote/already-here.ts';
@@ -29,6 +31,7 @@ import { KvRepo } from '../store/kv.ts';
 import type { CompanyStart } from '../../shared/model/companies.ts';
 import type { RemoteIncoming } from '../../shared/model/remote.ts';
 import type { PairingHttp, RpcAttach } from '../http/types.ts';
+import { Door } from '../http/door.ts';
 import { LINKING_WINDOW_MS, PeerServer, hasLinkedPc, rememberedPeerPort, type PeerMode } from '../http/peer-server.ts';
 import { Pinhole } from '../http/pinhole.ts';
 import { peerPortMap } from '../http/portmap.ts';
@@ -58,6 +61,7 @@ import { loopbackOnly } from '../root/test-network.ts';
 import type { DeviceIdentity } from './identity.ts';
 import { zoneToHand, zoneToTake } from './join-zone.ts';
 import type { DeviceMesh } from './mesh.ts';
+import { postPair } from './pair-post.ts';
 import { fail } from './pair-proof.ts';
 import { Meeting, RELAY_PREFIX } from './rendezvous/service.ts';
 import { PhoneBridge, hasRelayPhone } from './rendezvous/phone.ts';
@@ -80,7 +84,8 @@ import { modeOf } from '../security/policy.ts';
 import { systemEnvironment } from '../settings/defaults.ts';
 import { dropHandedCode, handedCode, madeToJoin } from '../root/profiles.ts';
 import { AccountOffers } from '../remote/company-offers.ts';
-import { addingHere, useByHand } from '../remote/profile-pc.ts';
+import { RemoveElsewhere } from '../remote/remove-elsewhere.ts';
+import { addingHere, proven, useByHand } from '../remote/profile-pc.ts';
 import { PlanOffers } from '../remote/plan-offers.ts';
 
 import { deviceTools, localCaps, registerDeviceHandlers } from './tools.ts';
@@ -99,7 +104,8 @@ export interface DevicesInput {
   rpc(): RpcAttach;
   /**
    * Peer listener mode of this process (the headless CLI's `--peer`); default settings.devices.peer. 'self' (23.12.2026): only
-   * this device dials it – it listens on 127.0.0.1, and no address or port of it goes out; others come through the meeting server.
+   * this device dials it – it listens on 127.0.0.1; others come through the meeting server, and a phone of the company also through
+   * the port it asked for there, open for seconds (`door`).
    */
   peerMode?: PeerMode | 'self';
   /** 2.1.87: the meeting server of this process (the headless CLI's `--relay`, AUTARK_RELAY; '' = off); default settings.devices.relay. */
@@ -111,33 +117,29 @@ export interface Devices {
   push: PushService;
   /** The company island: key, codes, certificates, removals, communication only (runtime/company). */
   company: Company & { /** Has this very PC removed by another one (company/remove-self.ts). */ removeSelf(): Promise<void> };
+  /** 24.12.2026: which devices their own person took out; those come back with one tap (company/own-removals.ts). */
+  ownRemovals: OwnRemovals;
   /** 21.12.2026: leaving the company on all my devices, and what a leave from elsewhere does here (company/leaving.ts). */
   leaving: Leaving;
   /** 22.12.2026: which device is behind a key, so that one device is one entry (devices/marks.ts). */
   marks: DeviceMarks;
   /** 23.12.2026: the companies the person has on their other devices, for "Add to this device" (remote/company-offers.ts). */
   offers: AccountOffers;
+  /** 24.12.2026: a device the person removes here leaves their other companies on this PC too. */
+  elsewhere: RemoveElsewhere;
   /** Pairing devices – PCs and phones – to the company (one flow, two codes). */
   remote: RemoteService;
   meeting: Meeting;
   /** The listener other PCs dial (started by main.ts, closed on shutdown). */
   peer: PeerServer;
+  /** 24.12.2026: the port this runtime opens on a phone for another phone of the company (http/door.ts). */
+  door: Door;
   /** What /peer/pair and /.well-known/workforce serve (the HTTP server and the peer listener). */
   http: PairingHttp;
   /** What this PC offers linked PCs (computer use, browser), announced once at start. */
   announceCaps(): Promise<void>;
   /** Shutdown: the meeting server connection and the LAN answers end. */
   stop(): void;
-}
-
-const JSON_HEADERS = { 'content-type': 'application/json' };
-
-/** POST JSON to `<address>/peer/pair` (a pairing request step). */
-async function postJson(address: string, body: unknown, options: { timeoutMs: number; signal?: AbortSignal }): Promise<unknown> {
-  const timeout = AbortSignal.timeout(options.timeoutMs);
-  const signal = options.signal ? AbortSignal.any([options.signal, timeout]) : timeout;
-  const response = await fetch(new URL('/peer/pair', address), { method: 'POST', headers: JSON_HEADERS, body: JSON.stringify(body), redirect: 'error', signal });
-  return response.json();
 }
 
 /**
@@ -250,13 +252,15 @@ export function createDevices(input: DevicesInput): Devices {
   let meeting: Meeting | undefined;
   let peer: PeerServer | undefined;
   const post = (address: string, body: unknown, options: { timeoutMs: number; signal?: AbortSignal }) =>
-    address.startsWith(RELAY_PREFIX) && meeting ? meeting.post(address, body, options) : postJson(address, body, options);
+    address.startsWith(RELAY_PREFIX) && meeting ? meeting.post(address, body, options) : postPair(address, body, options);
   const notify = (view: RemoteIncoming) => s.notifications.notify(connectNotice(view));
   // One that left is ended here: its access, its push address, its link (devices/removals.ts)
   const endHere = (record: { id: string; kind: string }) => { if (record.kind === 'pc') mesh.revoke(record.id); else void pwa.revoke(record.id); };
   const company = createCompany({ s, identity, mesh, setUp: () => isSetUp(s), removePhone: (deviceId, at) => { void pwa.revoke(deviceId, undefined, at); }, mergedAway: (key) => entries.marks.mergedAway(key) });
   const devicesRepo = new DevicesRepo(s.db);
   const entries = oneEntry({ s, selfKey: company.selfKey, mesh, company, repo: devicesRepo, end: endHere }); // one device is one entry
+  const ownRemovals = new OwnRemovals({ db: s.db, clock: s.clock, log: s.log, bus: s.bus, numbers: () => s.numbers, company, mesh, person: (ref) => s.people?.get(ref), proven: (key) => proven({ db: s.db, numbers: s.numbers }, 'pc', key) }); // which devices their own person took out
+  ownRemovals.start();
   const remote = new RemoteService({
     db: s.db, identity, clock: s.clock, bus: s.bus, log: s.log, company, numbers: () => s.numbers, mesh, findable, post, responder, notify,
     trustAi: () => modeOf(s.security) === 'trust', // 2.1.82: in Secure mode an agent's Accept is refused here, also from a linked PC
@@ -267,7 +271,7 @@ export function createDevices(input: DevicesInput): Devices {
     adding: () => addingHere(s.host.app), byHand: () => useByHand(s.host.app), // 23.12.2026: a folder "Add to this device" made
     removed: () => { const mark = removedHere(s.db), company = mark && explicitCompanyName(s.settings.get().profile?.company); return mark && { at: mark.at, ...(company ? { company } : {}) }; },
     addPhone: (phone) => entries.paired(phone.publicKey, pwa.pairPhone(phone)), endPhones: entries.end, twins: (name) => pwa.twinsOf(name),
-    mark: (key, mark) => entries.marks.says(key, mark), isDevice: (key, mark) => entries.marks.isDevice(key, mark), mergedAway: (key) => entries.marks.mergedAway(key),
+    mark: (key, mark) => entries.marks.says(key, mark), isDevice: (key, mark) => entries.marks.isDevice(key, mark), mergedAway: (key) => entries.marks.mergedAway(key), ownRemoval: (row) => ownRemovals.by(row),
     linked: (note) => s.notifications.notify({ kind: 'important', ...note }),
     companyName: () => companyName(s),
     timezone: () => zoneToHand(s.settings.get().profile?.timezone, systemEnvironment().timezone),
@@ -370,6 +374,8 @@ export function createDevices(input: DevicesInput): Devices {
       : loopbackOnly() ? { hosts: () => ['127.0.0.1'], advertise: (port: number) => [`http://127.0.0.1:${port}`] } : {}),
   });
   peer = listener;
+  // 24.12.2026: this runtime on a phone opens a port for the phone app that asks, beside the listener and in every peer mode
+  const door = new Door({ phones: bridge, pairing: http, nets: phoneNets, keepAwake: (reason) => s.host.keepAwake(reason), log: () => s.log });
   const meet = new Meeting({
     db: s.db, bus: s.bus, log: s.log, clock: s.clock, identity, mesh,
     remote: { handle: (body, from) => remote.handle(body, from), wellKnown: () => remote.wellKnown(), kinds: REMOTE_KINDS },
@@ -421,6 +427,7 @@ export function createDevices(input: DevicesInput): Devices {
   const phone = Object.assign(screens.phone, { overPrompt: promptOverAdb({ phones: screens.phone, app: appPhones, adb: adbPhone, jar: unpackedPath(path.join(s.paths.resources, 'phone-display', 'autark-display.jar')), log: s.log }) });
   s.phones = { useOf: (deviceId) => appPhones.useOf(deviceId), here: () => phone.here(), adbInstalled: () => phone.adbInstalled(), inputs: appPhones.inputs, files: (deviceId, args, limitMs) => appPhones.fileStep(deviceId, args, undefined, limitMs), notices: (deviceId, since, signal) => phone.notices(deviceId, since, { signal }) }; // phone use, the phones on this PC and adb here (contracts/phones.ts)
   const removal = { list: () => s.devices.list(), keyOf: (id: string) => devicesRepo.get(id)?.publicKey, everywhere: (key: string) => company.remove(key), phone: (id: string) => pwa.revoke(id), pc: (id: string) => mesh.revoke(id) };
+  const elsewhere = new RemoveElsewhere({ here: () => ({ app: s.host.app, db: s.db, numbers: s.numbers }), selfKey: company.selfKey, log: s.log, mark: (key) => entries.marks.saidBy(key), marked: (key) => entries.marks.marked(key), isDevice: (key, mark) => entries.marks.isDevice(key, mark), mergedAway: (key) => entries.marks.mergedAway(key), away: async () => (await offers.forThisPc()).map(({ name }) => name), removal: { ...removal, everywhere: (key) => ownRemovals.remove(key) } });
   for (const tool of deviceTools({ computer: input.computer, browser: input.browser, phone, link: { remote, meeting: meet }, removal })) s.tools.register(tool);
   registerDeviceHandlers(mesh, { services: () => s, computer: input.computer });
   s.browserRead = browserReader(input.browser); // B-080: web.fetch's way past a bot check, in every mode
@@ -433,8 +440,8 @@ export function createDevices(input: DevicesInput): Devices {
   void adbPhone.firstLook().then(() => announceCaps()).catch(() => undefined);
 
   return {
-    pwa, push, company, leaving, marks: entries.marks, remote, offers, meeting: meet, peer: listener, http,
+    pwa, push, company, ownRemovals, leaving, marks: entries.marks, remote, offers, elsewhere, meeting: meet, peer: listener, door, http,
     announceCaps,
-    stop: () => { offers.stop(); card.stop(); offSettings(); offWakeFile(); offPower(); offNet(); offPeoplePush(); offReadClear(); offPhones(); screens.stop(); void shell.stop(); appPhones.stop(); adbPhone.stop(); bridge.closeAll(); offPlans(); offScopes(); offLinks(); entries.stop(); links.closeAll(); mesh.setPhones(undefined); mesh.setWaker(undefined); meet.stop(); remote.stop(); leaving.stop(); courier.stop(); company.stop(); mesh.setCompany(undefined); responder.close(); },
+    stop: () => { void door.stop(); offers.stop(); card.stop(); offSettings(); offWakeFile(); offPower(); offNet(); offPeoplePush(); offReadClear(); offPhones(); screens.stop(); void shell.stop(); appPhones.stop(); adbPhone.stop(); bridge.closeAll(); offPlans(); offScopes(); offLinks(); entries.stop(); links.closeAll(); mesh.setPhones(undefined); mesh.setWaker(undefined); meet.stop(); remote.stop(); leaving.stop(); courier.stop(); ownRemovals.stop(); company.stop(); mesh.setCompany(undefined); responder.close(); },
   };
 }

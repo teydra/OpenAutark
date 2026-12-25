@@ -197,8 +197,12 @@ public final class TodoTest {
         check(button.split("\\.cancel\\(\\)", -1).length > 1 && !part(button, "void close() {", "\n    }\n").contains("take.cancel"));
         // the take goes only after the draft (or the outbox) has its words and its recordings
         String dictated = part(button, "private void dictated(", "\n    }\n");
-        check(dictated.contains("attach(take.kept());") && dictated.indexOf("attach(take.kept());") < dictated.indexOf("afterDraft(take::taken);")
-                && dictated.indexOf("afterDraft(take::taken);") > dictated.lastIndexOf("setText(put.text, put.start);"));
+        String order = part(dictated, "if (order != null) {", "\n        }");
+        check(order.contains("putWords(order.text);") && order.indexOf("putWords(order.text);") < order.indexOf("afterDraft(take::taken);"));
+        String plain = dictated.substring(dictated.indexOf("if (!text.isEmpty()) putWords(text);"));
+        check(plain.indexOf("putWords(text);") < plain.indexOf("attach(take.kept());")
+                && plain.indexOf("attach(take.kept());") < plain.indexOf("afterDraft(take::taken);"));
+        check(part(button, "private void putWords(", "\n    }\n").contains("setText(put.text, put.start);"));
         // a start clears what was half written before anything records, then brings the left takes and recordings into the draft
         String start = part(button, "void start() {", "\n    }\n");
         check(start.contains("sound.clean();") && start.indexOf("sound.clean();") < start.indexOf("recoverTakes();"));
@@ -360,7 +364,7 @@ public final class TodoTest {
     }
 
     /** Rebuild tasks P7 in the outbox's send (Outbox.deliver): the entry goes from the phone with its client id; a refusal
-     *  for good stays one, sent once. */
+     *  for good is sent once and waits for the person. */
     private static void outboxSend() throws Exception {
         java.io.File folder = Files.createTempDirectory("todo-outbox").toFile();
         try {
@@ -377,7 +381,7 @@ public final class TodoTest {
             outbox.put("place", "Schrauben bestellen", new ArrayList<>(), 2L);
             sends.clear();
             Outbox.Round refused = outbox.round((method, params) -> { sends.add(params); throw new Outbox.Refused("Invalid parameter \"params.text\": expected text."); }, "place");
-            check(refused.refused.size() == 1 && refused.sent.isEmpty() && sends.size() == 1 && outbox.size() == 0);
+            check(refused.held.size() == 1 && refused.refused.isEmpty() && refused.sent.isEmpty() && sends.size() == 1 && outbox.waiting("place").size() == 1);
         } finally {
             java.io.File[] left = folder.listFiles();
             if (left != null) for (java.io.File dir : left) { java.io.File[] in = dir.listFiles(); if (in != null) for (java.io.File file : in) file.delete(); dir.delete(); }
@@ -391,13 +395,13 @@ public final class TodoTest {
             throw new AssertionError("Hold must start the recorder without taking a screenshot.");
         }
         check(pressStart.contains("take.start()"));
-        check(pressStart.indexOf("TodoHold.blocked(sending, outbox, company())") >= 0 && pressStart.indexOf("TodoHold.blocked(sending, outbox, company())") < pressStart.indexOf("take.start()")
+        check(pressStart.indexOf("TodoHold.blocked(sending)") >= 0 && pressStart.indexOf("TodoHold.blocked(sending)") < pressStart.indexOf("take.start()")
                 && pressStart.contains("BubbleCapture.Route.DENY") && pressStart.indexOf("BubbleCapture.Route.DENY") < pressStart.indexOf("take.start()"));
         String quickSend = button.substring(button.indexOf("private void holdDone()"), button.indexOf("private void holdSent()"));
         check(quickSend.indexOf("requiredPicture(picture)") >= 0 && quickSend.indexOf("requiredPicture(picture)") < quickSend.indexOf("synchronized (outbox)")
                 && quickSend.contains("if (closed || epoch != draftEpoch) { if (ended != null) ended.leave(recover); return; }") && quickSend.contains("\"Not sent. Check phone storage.\"")
                 && quickSend.indexOf("entry = put(") < quickSend.indexOf("if (ended != null) ended.taken();") // the take goes only once the outbox has it
-                && quickSend.contains("error instanceof NoPicture") && !quickSend.contains("show(Look.PANEL)"));
+                && quickSend.contains("recoverHold(text, voice, ended, error.getMessage(), said);") && !quickSend.contains("show(Look.PANEL)"));
         String pressEnd = button.substring(button.indexOf("void holdRelease()"), button.indexOf("void finishHoldTake()"));
         check(pressEnd.contains("captureAtSend()") && pressEnd.indexOf("captureAtSend()") < pressEnd.indexOf("finishHoldTake()"));
         check(button.contains("if (held) holdCut();"));
@@ -405,7 +409,7 @@ public final class TodoTest {
         check(!panelOpen.contains("shoot()") && !panelOpen.contains("captureAtSend()"));
         String sendTap = button.substring(button.indexOf("private void submit()"), button.indexOf("private void submit(String"));
         check(sendTap.contains("captureAtSend()") && sendTap.indexOf("captureAtSend()") < sendTap.indexOf("finishDictation()"));
-        check(button.contains("put(company, text, post, page, new ArrayList<>(), marks, to, at)")
+        check(button.contains("put(company, text, post, page, new ArrayList<>(), marks, to, at, state, same)")
                 && button.contains("put(company, text, said, page, voice, marks, null, 0)")
                 && button.contains("NoPicture(ShotFail why) { super(why.atSend()); }"));
         check(button.contains("if (!aiTap() && withoutScreenshot.isShown()) submit(true);")
@@ -434,8 +438,8 @@ public final class TodoTest {
                 && source("app/src/main/java/com/teydralab/autark/android/phoneuse/UseBubble.java").contains("view.setId(R.id.autark_ai_bar);"));
         // Collapsed it never takes key focus or touches outside itself.
         check(button.contains("FLAG_NOT_FOCUSABLE | WindowManager.LayoutParams.FLAG_NOT_TOUCH_MODAL"));
-        // A panel that goes takes its typing with it, and is no longer the one the spoken words opened (wakePanel).
-        check(button.contains("if (next != Look.PANEL) {\n            wakePanel = false;\n            endTyping();\n            BubbleTyping.end(host);"));
+        // A panel that goes takes its typing with it, holds no spoken draft (micDraft), and is no longer the one the spoken words opened (wakePanel).
+        check(button.contains("if (next != Look.PANEL) {\n            micDraft = null;\n            wakePanel = false;\n            endTyping();\n            BubbleTyping.end(host);"));
         // Owner 20.11.2026 (Home and Back vanished with the keyboard): the overlay never takes key focus; the words come
         // through BubbleTyping, an app window, so the keyboard stays below the navigation bar.
         check(!button.contains("&= ~WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE") && button.contains("BubbleTyping.begin(service, host);"));
@@ -445,13 +449,13 @@ public final class TodoTest {
         // Einfach-Runde 2 point 26: a Send is an outbox entry; the outbox's tasks.addLine carries its client id (Outbox.deliver),
         // from the phone (rebuild tasks P7) (outboxSend)
         String outboxSource = source("app/src/main/java/com/teydralab/autark/android/phoneuse/Outbox.java");
-        check(button.contains("entry = put(company, text, post, page, new ArrayList<>(), marks, to, at);")
+        check(button.contains("entry = put(company, text, post, page, new ArrayList<>(), marks, to, at, state, same);")
                 && outboxSource.contains("BubbleChat.addLine(text, entry.clientId, attachments(entry, wire))")
                 && !outboxSource.contains("olderPc"));
         // Einfach-Runde 29.11.2026: a send is a task through tasks.addLine – no chat line, no chat lookup, no quickCreate for it;
         // the toast names the task and who got it (rebuild tasks P7: its agent owner, else the assistant that sorts it)
         String sendPath = button.substring(button.indexOf("private void submit(String text,"), button.indexOf("private Outbox.Wire wire("));
-        check(sendPath.contains("chat = to == null ? null : BubbleNow.to(to);") && sendPath.contains("outbox.putAll(company, body, parts, System.currentTimeMillis(), chat)") && sendPath.contains("outbox.round(wire(link), link.origin())")
+        check(sendPath.contains("chat = to == null ? null : BubbleNow.to(to);") && sendPath.contains("outbox.putAll(company, body, parts, System.currentTimeMillis(), chat, state, exact)") && sendPath.contains("outbox.round(wire(link), link.origin())")
                 && sendPath.contains("BubbleChat.receiverId(result)") && sendPath.contains("agentName(link, receiver)") && sendPath.contains("BubbleChat.taskTitle(result)"));
         check(!sendPath.contains("messages.send") && !sendPath.contains("ui.state") && !sendPath.contains("chats.get") && !sendPath.contains("chatTarget(") && !sendPath.contains("lastChatId"));
         check(!button.contains("tasks.quickCreate\"") && !button.contains("\"chats.direct\""));
@@ -643,7 +647,11 @@ public final class TodoTest {
         String rows = button.substring(button.indexOf("private void renderSettings()"), button.indexOf("private void togglePhoneAudio()"));
         check(!rows.contains("Hide bubble") && button.contains("place.edit().putBoolean(HIDDEN, true).apply();") && button.contains("TodoPlace.overBin(") && button.contains("new DropBin("));
         // a picture that did not come: its reason is said and kept for the PC's log, never only "failed"
-        String shoot = button.substring(button.indexOf("private void shoot()"), button.indexOf("private Bitmap shot("));
+        String shoot = button.substring(button.indexOf("private void shoot()"), button.indexOf("private Bitmap small("));
+        check(shoot.contains("PickTarget target = new PickTarget();") && shoot.indexOf("new PickTarget()") < shoot.indexOf("sendCapture.execute(")
+                && shoot.contains("BubblePick.pasted(service, name, \"image/jpeg\", jpeg)") && shoot.contains("joinTaken(file, target);")
+                && shoot.contains("target.session == lockSession") && !shoot.contains("post.add("),
+                "manual screenshots enter the same durable scoped draft as files; only the automatic page stays transient");
         check(shoot.contains("shotFailed(why); say(why.say());") && shoot.contains("catch (ShotFail error)") && button.contains("report(company, \"shot.failed\", Json.map(\"reason\", fail.log()"));
         check(!button.contains("No safe screenshot"));
         String menu = button.substring(button.indexOf("private LinearLayout makeMenu()"), button.indexOf("private ImageView menuItem("));
@@ -653,7 +661,13 @@ public final class TodoTest {
         check(menu.contains("fillShelf(BubbleShelf.PICTURES)") && button.contains("if (BubbleMedia.SHEET.equals(BubbleFiles.access(service))) { showMenu(false); pickFiles(); }"));
         check(button.contains("if (window == null || !window.hasWindowFocus()) { pastePicture(); return; }"));
         String pasted = button.substring(button.indexOf("private void pastePicture()"), button.indexOf("private void picked("));
-        check(pasted.contains("pick(BubblePick::clipboard)") && pasted.contains("picked(got, problem)") && pasted.contains("epoch != draftEpoch"));
+        check(button.contains("kept.commitPick(currentText()") && button.contains("outbox.pick(one.file)")
+                && button.contains("shared.picks(outbox, company(), openRow, locked())")
+                && button.contains("!item.fits(to == null ? \"\" : to.id, to != null && to.task, locked(), lockSession)"));
+        check(button.contains("if (!visiblePick(item)) continue;") && button.contains("busy || !visiblePick(item)")
+                && button.contains("shared.park(item);") && button.contains("target.resume()")
+                && button.contains("enter(row, place);") && button.contains("rowChoice != choice"));
+        check(pasted.contains("pick(BubblePick::clipboard)") && pasted.contains("picked(got, problem, target)") && pasted.contains("epoch != draftEpoch"));
         // audio is sent as audio: neither the recorder nor its path in the button transcribes
         String audio = button.substring(button.indexOf("private void recordAudio()"), button.indexOf("/** Open the draft without"));
         check(audio.contains("new AudioNote(service, sound,") && audio.contains("attach(take.parts);"));
@@ -683,7 +697,7 @@ public final class TodoTest {
         String hold = button.substring(button.indexOf(" holdStart() {"), button.indexOf("void holdRelease()"));
         check(hold.contains("look != Look.DOT") && !hold.contains("AudioNote") && !hold.contains("BubblePick"));
         // the photo and the files come through the invisible activity, which phone use passes over like the typing window
-        check(button.contains("pick(BubblePick::photo)") && button.contains("pick(BubblePick::files)") && button.contains("picker.pick(service, dp(THUMB_DP), pickResult())"));
+        check(button.contains("pick(BubblePick::photo)") && button.contains("pick(BubblePick::files)") && button.contains("BubblePick.Done done = pickResult();") && button.contains("picker.pick(service, dp(THUMB_DP), done)"));
         check(pick.contains("at.width = SIZE;") && pick.contains("Intent.ACTION_OPEN_DOCUMENT")
                 && pick.contains("ask.add(Manifest.permission.CAMERA)") && pick.contains("requestPermissions(rights, ASK)") && pick.contains("TodoPost.FILE_MAX_BYTES"));
         // Stanislaus 20.12.2026: the camera is the bubble's own preview, never the camera app; the mark records while it is open

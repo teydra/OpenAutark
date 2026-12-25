@@ -68,7 +68,11 @@ test('the profile menu: one menu for the PC and the phone', { timeout: 420_000 }
           for (const entry of fixture.companies) if (entry.current) entry.profile = { ...entry.profile, ...params };
           settings.value = { ...settings.value, profile: { ...settings.value.profile, ...params } };
         }
-        if (method === 'companies.offers') return { offers: fixture.offers };
+        if (method === 'companies.offers') {
+          if (fixture.looking) await new Promise((done) => { fixture.found = done; });
+          if (fixture.lookFails) throw new Error(fixture.lookFails);
+          return { offers: fixture.offers };
+        }
         if (method === 'companies.addHere') {
           if (fixture.hold) await new Promise((done) => { fixture.release = done; });
           if (fixture.refusal) throw new Error(fixture.refusal);
@@ -77,6 +81,10 @@ test('the profile menu: one menu for the PC and the phone', { timeout: 420_000 }
           fixture.offers = fixture.offers.filter((offer) => offer !== row);
           fixture.companies = [...fixture.companies, { id: 'c-added', label: row.name, folder: 'company-9', current: false, role: 'owner', linkedPcs: [], logo: row.icon, profile: { id: 'p-me', name: 'Test Person' } }];
           return { ok: true, id: 'c-added' };
+        }
+        if (method === 'devices.elsewhere') {
+          if (fixture.asking) await new Promise((done) => { fixture.answered = done; });
+          return fixture.elsewhere ?? { companies: [], maybe: [] };
         }
         if (method === 'devices.revoke') fixture.devices = fixture.devices.filter((one) => one.id !== params.id);
         return { ok: true };
@@ -181,7 +189,7 @@ test('the profile menu: one menu for the PC and the phone', { timeout: 420_000 }
     assert.doesNotMatch(text, /@/, 'without the @name');
     assert.equal(await page.getByRole('menuitemcheckbox', { name: /Northlight Studio/ }).getAttribute('title'), 'Kim Berger · @kim.berger', 'which the row says when pointed at');
     assert.doesNotMatch(text, /online|PCs/, 'no count of devices');
-    assert.doesNotMatch(text, /other devices/, 'nothing to add: no heading');
+    assert.match(text, /On your other devices\s+No other companies found\./, 'nothing to add: one line says so');
     assert.equal(await menu.locator('.company-tile').count(), 0, 'and no tiles');
     assert.equal(await menu.locator('.profile-pair').first().locator('.company-pic').count(), 2, 'the company’s and the person’s picture side by side');
     await shoot('pc-list');
@@ -319,7 +327,9 @@ test('the profile menu: one menu for the PC and the phone', { timeout: 420_000 }
     assert.equal(await account.getByRole('button', { name: /^Remove / }).count(), 3, 'this device too');
     await button('Remove Laptop').click();
     const question = account.getByRole('alert');
-    assert.match(await question.innerText(), /^Remove Laptop\? It leaves the company on every device at once\. It comes back only after Accept/);
+    await account.getByText('It comes back with one tap only from another company of yours that still has it. Otherwise it has to be let in again.').waitFor({ timeout: 5000 });
+    assert.match(await question.innerText(), /^Remove Laptop\? It leaves the company on every device at once\. It comes back with one tap only/);
+    assert.equal(await account.getByRole('checkbox').count(), 0, 'no other company here has it');
     await account.getByRole('button', { name: 'Cancel', exact: true }).click();
     assert.deepEqual(await calls('devices.revoke'), [], 'Cancel removes nothing');
     // Escape is Cancel here: only the question goes, and the focus is back on its button. The next one leaves the account.
@@ -350,6 +360,62 @@ test('the profile menu: one menu for the PC and the phone', { timeout: 420_000 }
     await account.getByRole('button', { name: 'Remove', exact: true }).click();
     await page.waitForFunction(() => window.rpcCalls.some(({ method }) => method === 'devices.revoke'), undefined, { timeout: 5000 });
     assert.deepEqual(await calls('devices.revoke'), [{ method: 'devices.revoke', params: { id: 'pc-2' } }]);
+    assert.deepEqual(errors, [], 'no page errors');
+  });
+
+  await t.test('the PC: Remove names the other companies that have the device, and only the ticked box takes it out of them too', async () => {
+    const { page, errors, account, button, gear, calls, open, shoot } = await start(false, pcFixture, { devices: pcDevices() });
+    await page.evaluate(() => { window.fixture.elsewhere = { companies: [{ folder: 'company-2', name: 'Northlight Studio' }, { folder: 'company-3', name: 'Fieldnotes' }], maybe: [] }; });
+    await open();
+    await gear.click();
+    const box = account.getByRole('checkbox', { name: /^Also remove it from these companies/ });
+    const yes = account.getByRole('button', { name: 'Remove', exact: true });
+    const revoked = (count) => page.waitForFunction((want) => window.rpcCalls.filter(({ method }) => method === 'devices.revoke').length === want, count, { timeout: 5000 });
+    await button('Remove Laptop').click();
+    await account.getByText('This PC is still in Northlight Studio and Fieldnotes. From there it can come back with one tap.').waitFor({ timeout: 5000 });
+    assert.equal(await box.isChecked(), false, 'not ticked');
+    assert.match(await account.locator('.remove-also').innerText(), /Northlight Studio, Fieldnotes$/);
+    assert.deepEqual(await inside(page), [], 'nothing runs out of the menu');
+    await shoot('pc-remove-also');
+    await yes.click();
+    await revoked(1);
+    await button('Remove Laptop').waitFor({ state: 'detached', timeout: 5000 });
+    await button('Remove Test Phone').click();
+    await account.getByText('This phone is still in Northlight Studio and Fieldnotes.').waitFor({ timeout: 5000 });
+    await box.check();
+    await account.getByText('This phone is still in').waitFor({ state: 'detached', timeout: 5000 });
+    await account.getByText('A company you have only on another PC keeps it until you remove it there.').waitFor({ timeout: 5000 });
+    assert.deepEqual(await inside(page), [], 'nor with the box ticked');
+    await yes.click();
+    await revoked(2);
+    assert.deepEqual((await calls('devices.revoke')).map(({ params }) => params), [{ id: 'pc-2' }, { id: 'ph-1', companies: ['company-2', 'company-3'] }]);
+    assert.deepEqual(errors, [], 'no page errors');
+  });
+
+  await t.test('the PC: Remove can be pressed once the other companies have answered, or after 8 s without an answer; Cancel at any time', async () => {
+    const { page, errors, account, button, gear, calls, open } = await start(false, pcFixture, { devices: pcDevices() });
+    await page.evaluate(() => { window.fixture.asking = true; window.fixture.elsewhere = { companies: [{ folder: 'company-2', name: 'Northlight Studio' }], maybe: ['Fieldnotes'] }; });
+    await open();
+    await gear.click();
+    const yes = account.getByRole('button', { name: 'Remove', exact: true });
+    const cancel = account.getByRole('button', { name: 'Cancel', exact: true });
+    const checking = account.getByText('Checking your other companies');
+    await button('Remove Laptop').click();
+    await checking.waitFor({ timeout: 5000 });
+    assert.deepEqual([await yes.isEnabled(), await cancel.isEnabled()], [false, true], 'while they are asked');
+    await page.evaluate(() => window.fixture.answered());
+    await account.getByText('This PC is still in Northlight Studio. From there it can come back with one tap. It may be in Fieldnotes too.').waitFor({ timeout: 5000 });
+    assert.equal(await yes.isEnabled(), true, 'they answered');
+    await cancel.click();
+    await button('Remove Test Phone').click();
+    await checking.waitFor({ timeout: 5000 });
+    assert.equal(await yes.isEnabled(), false, 'asked again');
+    await checking.waitFor({ state: 'detached', timeout: 12_000 });
+    assert.equal(await yes.isEnabled(), true, 'no company answered');
+    assert.deepEqual(await calls('devices.revoke'), []);
+    await yes.click();
+    await button('Remove Test Phone').waitFor({ state: 'detached', timeout: 5000 });
+    assert.deepEqual((await calls('devices.revoke')).map(({ params }) => params), [{ id: 'ph-1' }]);
     assert.deepEqual(errors, [], 'no page errors');
   });
 
@@ -435,7 +501,7 @@ test('the profile menu: one menu for the PC and the phone', { timeout: 420_000 }
     await failed.page.getByRole('menuitem', { name: /^New company/ }).waitFor({ timeout: 5000 });
   });
 
-  const OWNER = ['devices.list', 'devices.revoke', 'files.upload', 'files.uploadChunk', 'profiles.save', 'remote.state', 'settings.update', 'usage.list'];
+  const OWNER = ['devices.elsewhere', 'devices.list', 'devices.revoke', 'files.upload', 'files.uploadChunk', 'profiles.save', 'remote.state', 'settings.update', 'usage.list'];
   const phoneFixture = ({ devices, methods, plans, name = 'Test Person', list = 3, offers, older }) => {
     const { portrait, logo, app, fixture } = window;
     app.session.value = { kind: 'device', secure: true, device: 'ph-1', allowedMethods: methods };
@@ -628,7 +694,7 @@ test('the profile menu: one menu for the PC and the phone', { timeout: 420_000 }
     await tap(1);
     assert.deepEqual(await opened(), [1], 'one at a time');
     assert.equal(await strip.count(), 1);
-    assert.equal((await strip.innerText()).trim(), 'Office PC is offline. Turn it on to add Side Shop.');
+    assert.equal((await strip.innerText()).trim(), 'Offline now. Turn on Office PC to add Side Shop.');
     assert.equal(await strip.getByRole('menuitem').count(), 0, 'nothing to press');
     await shoot('pc-tiles-offline');
     await shoot('pc-tiles-offline-dark', 'dark');
@@ -755,6 +821,44 @@ test('the profile menu: one menu for the PC and the phone', { timeout: 420_000 }
     assert.equal(await tiles(other).looks(), 0, 'and nothing was asked');
   });
 
+  await t.test('without a tile one line says how it stands: looking, none found, or why the look failed; it looks again by itself', async () => {
+    const view = await start(false, pcFixture, { devices: pcDevices() });
+    const { page, errors, menu, open, shoot } = view;
+    const { all } = tiles(view);
+    const line = menu.locator('.company-tiles-none');
+    const says = (text) => line.getByText(text, { exact: true }).waitFor({ timeout: 5000 });
+    await page.clock.install();
+    await page.evaluate(() => { window.fixture.looking = true; });
+    await open();
+    await says('Looking on your other devices');
+    assert.equal(await line.getAttribute('role'), 'status', 'a screen reader hears it change');
+    await page.clock.runFor(200); // the timer is set just after a paint, which this clock drives too
+    await page.evaluate(() => { window.fixture.looking = false; window.fixture.lookFails = 'This PC is starting. Try again in a moment.'; window.fixture.found(); });
+    await says('This PC is starting. Try again in a moment.');
+    assert.deepEqual(await inside(page), [], 'nothing runs out of the menu');
+    await shoot('pc-tiles-look-failed');
+    await page.evaluate(() => { window.fixture.lookFails = ''; });
+    await page.clock.fastForward(20_000);
+    await says('No other companies found.');
+    await shoot('pc-tiles-none');
+    await shoot('pc-tiles-none-dark', 'dark');
+    await page.evaluate((offers) => { window.fixture.offers = offers; }, [{ key: 'mill', name: 'Old Mill', on: 'Laptop' }]);
+    await page.clock.fastForward(20_000);
+    await all.first().getByText('Old Mill').waitFor({ timeout: 5000 });
+    assert.equal(await line.count(), 0, 'a tile takes its place');
+    assert.deepEqual(errors, [], 'no page errors');
+
+    const phone = await start(true, phoneFixture, { devices: pcDevices(), methods: OWNER, plans });
+    const quiet = phone.menu.locator('.company-tiles-none');
+    await phone.open();
+    await quiet.getByText('Looking on your other devices', { exact: true }).waitFor({ timeout: 5000 });
+    await phone.page.evaluate(() => window.toPage({ t: 'offers', list: [] }));
+    await quiet.getByText('No other companies found.', { exact: true }).waitFor({ timeout: 5000 });
+    assert.deepEqual(await inside(phone.page), [], 'nothing runs out of the sheet');
+    await phone.shoot('phone-tiles-none');
+    assert.deepEqual(phone.errors, []);
+  });
+
   await t.test('the phone: the same tiles between the companies and the rings; the app adds, one at a time; an older app shows none', async () => {
     const view = await start(true, phoneFixture, { devices: pcDevices(), methods: OWNER, plans, offers: OFFERS });
     const { page, errors, menu, open, shoot } = view;
@@ -778,7 +882,7 @@ test('the profile menu: one menu for the PC and the phone', { timeout: 420_000 }
     await shoot('phone-tiles-open');
     await shoot('phone-tiles-open-dark', 'dark');
     await tap(1);
-    assert.equal((await strip.innerText()).trim(), 'Office PC is offline. Turn it on to add Side Shop.');
+    assert.equal((await strip.innerText()).trim(), 'Offline now. Turn on Office PC to add Side Shop.');
     assert.equal(await strip.getByRole('menuitem').count(), 0);
     await shoot('phone-tiles-offline');
     await shoot('phone-tiles-offline-dark', 'dark');
@@ -796,8 +900,8 @@ test('the profile menu: one menu for the PC and the phone', { timeout: 420_000 }
     await tap(2);
     assert.equal(await add.isDisabled(), true, 'one at a time');
     await tap(4);
-    await say({ t: 'offerAdded', key: 'wine', asking: true });
-    await strip.getByText(`Press Accept on one of your devices that is in ${LONG_COMPANY}.`, { exact: true }).waitFor({ timeout: 5000 });
+    await say({ t: 'offerAdded', key: 'wine', asking: true, digits: '0472' });
+    await strip.getByText(`Press Accept on one of your devices that is in ${LONG_COMPANY}. It shows the same code: 0472`, { exact: true }).waitFor({ timeout: 5000 });
     assert.equal(await strip.getByRole('menuitem').count(), 0, 'waiting: only the line');
     await shoot('phone-tiles-asking');
 
@@ -806,7 +910,7 @@ test('the profile menu: one menu for the PC and the phone', { timeout: 420_000 }
     await settle();
     await add.click();
     await say({ t: 'offerAdded', key: 'twin-1', off: true, on: 'Kitchen PC' });
-    await strip.getByText('Kitchen PC is offline. Turn it on to add Twin Oaks.', { exact: true }).waitFor({ timeout: 5000 });
+    await strip.getByText('Offline now. Turn on Kitchen PC to add Twin Oaks.', { exact: true }).waitFor({ timeout: 5000 });
     await tap(3);
     await settle();
     await add.click();

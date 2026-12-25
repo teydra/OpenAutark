@@ -107,7 +107,8 @@ export class FakeNumbers implements Numbers {
     return out;
   }
 
-  join(theirs: { users: UserEntry[]; devices: DeviceEntry[] }, me: { user: number; device: number }): Renumbered {
+  join(theirs: { users: UserEntry[]; devices: DeviceEntry[] }, me: { user: number; device: number }, along?: () => void): Renumbered {
+    along?.();
     this.people.clear();
     for (const user of theirs.users) this.people.set(user.n, { ...user, status: 'active' });
     const self = this.repo().self()!;

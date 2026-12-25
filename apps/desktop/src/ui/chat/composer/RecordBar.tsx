@@ -25,6 +25,7 @@ import { confirm } from '../../lib/dialog.tsx';
 import { Button, Icon, IconButton } from '../../lib/ui.tsx';
 import { pushToast, toastError } from '../../lib/toasts.ts';
 import { pickFiles } from '../../lib/field/pick-files.ts';
+import { pickedScope } from '../../lib/local-file-store.ts';
 import { attachTake, attachingIn, attachingTake, holdsTake, phoneCamera, photoName, recordKey } from './record-take.ts';
 import type { RecordKind } from './record-take.ts';
 
@@ -196,7 +197,11 @@ export function useRecordSlot(conversationId: string, addPhotos: (files: File[])
 
   /** The camera app (photo, a phone's video) or, where nothing records live, the system's recorder or picker. */
   const capture = (what: 'image' | RecordKind) => {
-    void pickFiles({ accept: `${what}/*`, ...(what === 'audio' ? {} : { capture: 'environment' as const }) }).then(([file]) => picked(what, file));
+    const owner = pickedScope(); // the camera can stay open while this page changes to another person or company
+    void pickFiles({ accept: `${what}/*`, ...(what === 'audio' ? {} : { capture: 'environment' as const }) }).then(([file]) => {
+      if (what === 'image' || pickedScope() === owner) picked(what, file); // a photo: Composer's addFiles decides
+      else if (file) pushToast({ title: 'Not added: the connection changed in the meantime. Please add it again.', tone: 'info' }, 5000);
+    });
   };
   const start = (mode: RecordKind) => {
     if (holdsTake(conversationId)) {

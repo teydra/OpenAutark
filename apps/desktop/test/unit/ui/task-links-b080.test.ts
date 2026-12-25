@@ -37,7 +37,7 @@ test('a message\'s files come first in its menu: Open <name>, and on the desktop
   assert.match(actions, /return files\.length \? \[\{ items: files \}, \{ items \}\] : \[\{ items \}\];/);
   const attachments = source('chat/Attachments.tsx');
   assert.match(attachments, /export function openAttachment\(/);
-  assert.match(attachments, /export function showAttachment\(attachment: Attachment\): void \{\s*rpc\.call\('files\.open', \{ id: attachment\.fileId, reveal: true \}\)\.catch/);
+  assert.match(attachments, /export function showAttachment\(attachment: Attachment\): void \{\s*if \(isLocalFile\(attachment\.fileId\)\) return;\s*rpc\.call\('files\.open', \{ id: attachment\.fileId, reveal: true \}\)\.catch/);
 });
 
 test('the pane\'s file tab wraps a long line and keeps in step by fraction', () => {

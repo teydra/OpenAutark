@@ -105,6 +105,8 @@ export interface Device {
   security?: PcSecurity;
   /** 2.1.83: the device's user is a member, not a CEO – read when the row goes out (devices/mesh.ts view), never stored. */
   member?: true;
+  /** This PC is a member's and nothing but their seat: its company note is a CEO's word – read when the row goes out, never stored. */
+  seat?: true;
   name: string; // "Laptop Küche"
   kind: DeviceKind;
   role: DeviceRole;
@@ -144,6 +146,13 @@ export interface Device {
   /** 16.1.4: with `via` tunnel, the files still to come from it and what is left of them (runtime/devices/sync/lane.ts). Read with the view, never stored. */
   waiting?: { files: number; bytes: number };
 }
+
+/**
+ * Where else a device is (devices.elsewhere, runtime/remote/remove-elsewhere.ts): the person's other companies on this PC that
+ * have it now, by folder and name, and the names of those that may have it: closed here, only on another device, or unable to
+ * tell whether one of their devices is this one.
+ */
+export interface DeviceElsewhere { companies: { folder: string; name: string }[]; maybe: string[] }
 
 export interface PwaState {
   enabled: boolean;

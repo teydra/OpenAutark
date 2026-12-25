@@ -15,10 +15,10 @@ const LATER = 'run_later';
 
 /** The origin's main turn LATER runs; what it is told is read (`take`) or left lying. */
 function atWork(w: World) {
-  const offered: Array<{ runId: string; read: () => string; take: () => void }> = [];
+  const offered: Array<{ runId: string; read: () => string; take: () => void | (() => void) }> = [];
   Object.assign(w.lanes, {
     activity: (): AgentActivity[] => [{ agentId: 'ag_ava', runId: LATER, conversationId: CHAT, note: '', startedAt: 0 }],
-    tell: async (_agentId: string, runId: string, text: string | (() => string), _onLost?: () => void, onTold?: () => void) => {
+    tell: async (_agentId: string, runId: string, text: string | (() => string), _onLost?: () => void, onTold?: () => void | (() => void)) => {
       offered.push({ runId, read: () => (typeof text === 'string' ? text : text()), take: () => onTold?.() });
       return 'all';
     },
@@ -92,6 +92,19 @@ test('what a turn was offered and did not read, or read and failed, is in the ne
     w.splits.afterParentTurn(LATER, read ? 'failed' : 'done');
     assert.deepEqual(w.splits.pendingResults('ag_ava', CHAT)?.splitIds, [short], read ? 'its turn failed' : 'never read');
   }
+});
+
+test('6.1.39: a turn that was told a result and went on in a session that never had it leaves it to the next one', () => {
+  const w = world();
+  splitAndEnd(w, [part('Short'), part('Long')]);
+  const [short] = w.lanes.started;
+  const offered = atWork(w);
+  w.lanes.end(short, 'done', { answer: 'The short one is done.' });
+  const unread = offered[0].take() as () => void;
+  assert.equal(offered[0].read(), '');
+  unread(); // turn.ts bindTurn
+  w.splits.afterParentTurn(LATER, 'done');
+  assert.deepEqual(w.splits.pendingResults('ag_ava', CHAT)?.splitIds, [short]);
 });
 
 test('a turn that compacted leaves the result to the next one, which starts from its handover', () => {

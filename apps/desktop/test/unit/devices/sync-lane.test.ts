@@ -11,12 +11,12 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { randomBytes } from 'node:crypto';
-import { mkdir, readFile, readdir, rm, writeFile } from 'node:fs/promises';
+import { appendFile, mkdir, readFile, readdir, rm, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import { inflateRawSync } from 'node:zlib';
 import type { Device } from '../../../src/shared/model/devices.ts';
 import type { DeviceRecord } from '../../../src/runtime/devices/repo.ts';
-import type { Piece } from '../../../src/runtime/devices/files/index.ts';
+import { Guard, type Piece } from '../../../src/runtime/devices/files/index.ts';
 import { Allowance, allowanceOf } from '../../../src/runtime/devices/folders/allowance.ts';
 import { syncHealth, waitsOf } from '../../../src/runtime/devices/sync/health.ts';
 import { waitingFiles, waitingOf } from '../../../src/runtime/devices/sync/lane.ts';
@@ -32,6 +32,8 @@ const MB = 1024 * KB;
 const HOUR = 60 * 60_000;
 /** Bytes of files that leave only about 100 KB of a day's share. */
 const NEARLY_ALL = 49_600_000;
+/** Shorter than the 30 seconds after which a failed try is repeated anyway: what a new way starts at once must be there by then. */
+const SOON_MS = 25_000;
 
 type Way = 'tunnel' | 'direct' | 'none';
 /** `bytes` is what a piece weighed on the way. Text travels packed, so only `last` says that the file ends with it. */
@@ -133,8 +135,9 @@ test('a file that only grew sends its new end; the same edit in the middle sends
   assert.ok(before >= log.length && before < log.length + 100, `each byte came once: ${before}`);
   let grown = log;
   for (let i = 1; i <= 3; i++) {
-    grown = Buffer.concat([grown, randomBytes(20 * KB)]);
-    await put(a.root, 'run.log', grown);
+    const end = randomBytes(20 * KB);
+    grown = Buffer.concat([grown, end]);
+    await appendFile(path.join(a.root, 'run.log'), end); // written anew it would be empty for a moment, and A looks on its own too
     await a.changed('run.log');
     await until(() => has(b, 'run.log', grown), `the log's new end ${i} on B`);
   }
@@ -146,6 +149,32 @@ test('a file that only grew sends its new end; the same edit in the middle sends
   await until(() => has(b, 'run.log', edited), 'the edited log on B');
   const whole = rig.sum('run.log') - before - added;
   assert.ok(whole >= edited.length && whole < edited.length + 100, `whole and once: ${whole}`);
+});
+
+test('a log that grows while its device looks at it sends its new end only', async (t) => {
+  const [log, first, second] = [randomBytes(900 * KB), randomBytes(20 * KB), randomBytes(20 * KB)];
+  const rig = await pair('tunnel', { 'run.log': log });
+  const { a, b } = rig;
+  await until(() => has(b, 'run.log', log), 'the log on B');
+  const before = rig.sum('run.log');
+  const { ok } = Guard.prototype;
+  t.after(() => { Guard.prototype.ok = ok; });
+  let grows = false;
+  Guard.prototype.ok = async function (this: Guard, rel: string) { // a look asks it between the file's size and its hash
+    if (grows && this.root === a.root && rel === 'run.log') { grows = false; await appendFile(path.join(a.root, rel), second); }
+    return ok.call(this, rel);
+  };
+  await appendFile(path.join(a.root, 'run.log'), first);
+  grows = true;
+  await a.changed('run.log');
+  assert.equal(grows, false, 'it grew during the look');
+  await until(() => rig.sum('run.log') > before, 'the new end on its way');
+  await calm();
+  assert.deepEqual(failures(b), []);
+  await a.changed('run.log');
+  await until(() => has(b, 'run.log', Buffer.concat([log, first, second])), 'the whole log on B');
+  const added = rig.sum('run.log') - before;
+  assert.ok(added >= 40 * KB && added < 41 * KB, `40 KB were added, ${added} bytes came`);
 });
 
 test('a dropped link and a restart start nothing over, also for a file that began on a straight way', async () => {
@@ -162,12 +191,12 @@ test('a dropped link and a restart start nothing over, also for a file that bega
   await put(a.root, 'film.bin', film);
   await a.changed('film.bin');
   for (let round = 1; round <= 3; round++) {
-    await until(() => cuts === round, `cut ${round}`);
+    await until(() => cuts === round, `cut ${round}`, SOON_MS);
     await calm();
     if (round === 2) b.again();
     reach('tunnel');
   }
-  await until(() => has(b, 'film.bin', film), 'the film on B');
+  await until(() => has(b, 'film.bin', film), 'the film on B', SOON_MS);
   const over = served.filter(({ what }) => what === 'film.bin').slice(1); // the straight way's first piece went with its pull
   assert.equal(over[0].at, 0);
   const twice = over.reduce((all, one) => all + one.bytes, 0) - film.length;
@@ -472,10 +501,10 @@ test('a file its holder cannot give rests before it is asked for again, and is n
   await new Promise((resolve) => setTimeout(resolve, 1000)); // a count is kept for a second
   assert.equal(waitingOf(b.h.db, 'A'), undefined, 'Settings count only what waits for its way');
   reach('direct');
-  await until(() => asked > 1, 'a new way is tried at once');
+  await until(() => asked > 1, 'a new way is tried at once', SOON_MS);
   await calm();
   assert.deepEqual(syncHealth(b.h.services)[0].waiting?.map(({ failed }) => failed), [true], 'on a direct link too');
   broken = false;
   reach('tunnel');
-  await until(() => has(b, 'film.bin', film), 'the film when its holder can give it');
+  await until(() => has(b, 'film.bin', film), 'the film when its holder can give it', SOON_MS);
 });

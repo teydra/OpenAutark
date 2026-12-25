@@ -49,6 +49,10 @@ final class PageBridge: NSObject, WKNavigationDelegate, WKUIDelegate, WKScriptMe
     """
 
     let webView: WKWebView
+    /// Autark's loader in the pull-to-refresh, in place of the system's: the whole logo while pulled, moving while the page loads.
+    private let pullMark = UIHostingController(rootView: AutarkLoader(moves: false))
+    private var pullWatch: NSKeyValueObservation?
+    private var refreshing = false
     private(set) var origin: String?
     private var lastCompanies: String?
     private(set) var lastOffers: String?
@@ -115,11 +119,39 @@ final class PageBridge: NSObject, WKNavigationDelegate, WKUIDelegate, WKScriptMe
         webView.scrollView.bounces = true
         webView.isOpaque = true
         let refresh = UIRefreshControl()
+        refresh.layer.mask = CALayer() // nothing of the system's spinner is drawn: a clear tint colour did not hide it
         refresh.addTarget(self, action: #selector(pullToRefresh(_:)), for: .valueChanged)
         webView.scrollView.refreshControl = refresh
+        addPullMark()
         #if DEBUG
         if #available(iOS 16.4, *) { webView.isInspectable = true }
         #endif
+    }
+
+    /// The mark is the web view's own child, under the safe area: the refresh control sits at the very top of the screen, behind
+    /// the status bar or Dynamic Island, because the page draws edge to edge.
+    private func addPullMark() {
+        guard let mark = pullMark.view else { return }
+        mark.backgroundColor = .clear
+        mark.isUserInteractionEnabled = false
+        mark.alpha = 0
+        mark.translatesAutoresizingMaskIntoConstraints = false
+        webView.addSubview(mark)
+        NSLayoutConstraint.activate([
+            mark.topAnchor.constraint(equalTo: webView.safeAreaLayoutGuide.topAnchor),
+            mark.centerXAnchor.constraint(equalTo: webView.centerXAnchor),
+            mark.widthAnchor.constraint(equalToConstant: 60),
+            mark.heightAnchor.constraint(equalToConstant: 60),
+        ])
+        // It comes once the pulled page has moved out of its way (from 40 of the control's 60 points) and goes as the page returns.
+        pullWatch = webView.scrollView.observe(\.contentOffset) { [weak self] _, _ in
+            MainActor.assumeIsolated { self?.showPullMark() }
+        }
+    }
+
+    /// While it refreshes the mark stays: a new page starts at its top at once, often before the dot has landed.
+    private func showPullMark() {
+        pullMark.view?.alpha = refreshing ? 1 : min(1, max(0, (-webView.scrollView.contentOffset.y - 40) / 20))
     }
 
     /// " AutarkIOS/0.1.0 (iOS 26.1; iPhone15,2)" – the model sits in the user agent because Safari's own hides it and a
@@ -180,8 +212,20 @@ final class PageBridge: NSObject, WKNavigationDelegate, WKUIDelegate, WKScriptMe
     }
 
     @objc private func pullToRefresh(_ control: UIRefreshControl) {
+        pullMark.rootView = AutarkLoader(moves: true, since: Date()) // the round starts with the 1.7 s below
+        refreshing = true
         reload()
-        DispatchQueue.main.asyncAfter(deadline: .now() + 0.6) { MainActor.assumeIsolated { control.endRefreshing() } }
+        // The refresh ends here and nowhere else: a page that is back sooner would take the mark away half drawn.
+        // 1.7 s: the dot has drawn the A and landed in its middle, so the mark stops as the whole logo (LoaderMotion, 60 % of a round)
+        DispatchQueue.main.asyncAfter(deadline: .now() + 1.7) { [weak self] in
+            MainActor.assumeIsolated {
+                guard let self = self else { return }
+                self.refreshing = false
+                control.endRefreshing()
+                self.pullMark.rootView = AutarkLoader(moves: false)
+                UIView.animate(withDuration: 0.2) { self.showPullMark() } // a new page is at its top already: no scroll takes the mark away
+            }
+        }
     }
 
     // MARK: app → page
@@ -385,9 +429,8 @@ final class PageBridge: NSObject, WKNavigationDelegate, WKUIDelegate, WKScriptMe
     func webView(_ webView: WKWebView, didFinish navigation: WKNavigation!) {
         guard ConnectionAddress.sameOrigin(origin, webView.url?.absoluteString) else { return }
         if let path = webView.url?.path, path.hasPrefix("/files/") { return } // a stored file opened as the page: the person's content, no port
-        if mainFrameRefused { webView.scrollView.refreshControl?.endRefreshing(); return } // an error answer stays an error, the page is not "online"
+        if mainFrameRefused { return } // an error answer stays an error, the page is not "online"
         onOffline?(nil)
-        webView.scrollView.refreshControl?.endRefreshing()
         startHello()
         attachPage()
         if let route = pendingRoute { open(url: route) }
