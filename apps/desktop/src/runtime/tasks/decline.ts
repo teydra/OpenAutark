@@ -13,6 +13,7 @@
 import { HUMAN_ID } from '../../shared/ids.ts';
 import { WorkforceError } from '../../shared/errors.ts';
 import { excerpt } from '../../shared/text/chat-names.ts';
+import { saidTitle } from '../../shared/text/plugin-label.ts';
 import type { Message } from '../../shared/model/chat.ts';
 import { isPluginAuthor } from '../../shared/model/external-contacts.ts';
 import { isFinished, type DeclineAnswer, type Task, type TaskView } from '../../shared/model/tasks.ts';
@@ -89,7 +90,7 @@ export function declineTodo(t: TaskServiceImpl, at: DeclineContext, decline: Dec
 function markParent(t: TaskServiceImpl, todo: Task, decline: DeclineAnswer, by: string): void {
   const parent = todo.parentId ? t.repo.get(todo.parentId) : undefined;
   if (!parent || parent.assigneeKind === 'human' || isFinished(parent.status)) return;
-  const fact = `The person declined "${excerpt(todo.title, 80)}"${decline.reason ? `: ${excerpt(decline.reason, 200)}` : ''}. I find a way without them.`;
+  const fact = `The person declined ${saidTitle(todo.createdBy, todo.title, 80)}${decline.reason ? `: ${excerpt(decline.reason, 200)}` : ''}. I find a way without them.`;
   t.update(parent.id, { fact }, by);
 }
 

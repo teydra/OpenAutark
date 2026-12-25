@@ -5,7 +5,8 @@
 // size; 'people' names who is in the call (live/speakers.ts callParticipants), so the transcript can name who speaks.
 // Owns: that text and its budget. Never: sends it.
 
-import { pluginLineLabel, wordsOf } from '../../../shared/text/plugin-label.ts';
+import { pluginLineLabel, saidTitle, wordsOf } from '../../../shared/text/plugin-label.ts';
+import { isPluginAuthor } from '../../../shared/model/external-contacts.ts';
 import { SHORT_CALL_WHY } from '../../../shared/model/call.ts';
 import { SHARED_VOICE } from '../../../shared/model/call-live.ts';
 import type { RuntimeServices } from '../../contracts.ts';
@@ -90,7 +91,7 @@ export function voiceBrief(hub: CallLive, entry: LiveEntry, key: string = SHARED
     return [
       `### ${agent.name}`,
       agent.agentId === self ? '' : roleOf(s, agent.agentId), // my own is in the first section
-      tasks.length ? `Open tasks: ${tasks.map((task) => `"${task.title.slice(0, 100)}"${task.status === 'waiting' ? ' (waiting)' : ''}`).join('; ')}` : 'Open tasks: none.',
+      tasks.length ? `Open tasks: ${tasks.map((task) => `${isPluginAuthor(task.createdBy) ? saidTitle(task.createdBy, task.title, 100) : `"${task.title.slice(0, 100)}"`}${task.status === 'waiting' ? ' (waiting)' : ''}`).join('; ')}` : 'Open tasks: none.',
       `Now: ${digest?.line(agent.agentId, agent.name) ?? `${agent.name} is not working right now.`}`,
     ].filter(Boolean).join('\n');
   }).join('\n\n').slice(0, PACK_TOKENS * 2); // the chat keeps its room

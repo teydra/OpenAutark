@@ -184,7 +184,7 @@ export async function pickOwner(t: TaskServiceImpl, task: Pick<Task, 'title' | '
     purpose: 'route', type: 'choice', timeoutMs: PICK_TIMEOUT_MS, explain: true, contextChars: ROUTE_CONTEXT_CHARS,
     question: keep ? KEEP_QUESTION : PICK_QUESTION, instructions: routerInstructions(s),
     options: offered.map((target) => target.label),
-    context: routeContext(s, { id: task.id, title: task.title, notes: task.notes, files: task.files, from: fromLine(s, by) }, offered, picture),
+    context: routeContext(s, { id: task.id, createdBy: task.createdBy, title: task.title, notes: task.notes, files: task.files, from: fromLine(s, by) }, offered, picture),
     ...(task.files?.length ? { files: task.files.map((file) => file.fileId) } : {}),
     ...(avoid.length ? { avoid } : {}),
   });

@@ -11,6 +11,7 @@
 
 import { HUMAN_ID, SYSTEM_ID } from '../../shared/ids.ts';
 import { excerpt } from '../../shared/text/chat-names.ts';
+import { saidTitle } from '../../shared/text/plugin-label.ts';
 import type { Message } from '../../shared/model/chat.ts';
 import type { Agent } from '../../shared/model/org.ts';
 import { isFinished, isPaused, pausedWait, type Task } from '../../shared/model/tasks.ts';
@@ -140,7 +141,7 @@ export function resumeTask(t: TaskServiceImpl, id: string, by: string): Task | u
   goesOn(t, task);
   t.line(task, { type: 'note', text: `Resumed: ${excerpt(task.title, 60)}`, details: { taskId: id, status: task.status } }, by);
   if (task.status === 'open' && task.assigneeKind === 'agent' && task.assigneeId && by !== task.assigneeId) {
-    tell(t.s, task.assigneeId, { reason: 'task', taskId: id, note: `${nameOf(t.s, by)} resumed my task "${excerpt(task.title, 120)}".` });
+    tell(t.s, task.assigneeId, { reason: 'task', taskId: id, note: `${nameOf(t.s, by)} resumed my task ${saidTitle(task.createdBy, task.title, 120)}.` });
   }
   return task;
 }

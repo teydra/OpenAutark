@@ -17,9 +17,11 @@
 
 import type { RuntimeServices } from '../contracts.ts';
 import { HUMAN_ID } from '../../shared/ids.ts';
-import { externalMemberLabel } from '../../shared/model/external-contacts.ts';
+import { externalMemberLabel, isPluginAuthor } from '../../shared/model/external-contacts.ts';
 import { isPersonId } from '../../shared/model/people.ts';
 import { excerpt } from '../../shared/text/chat-names.ts';
+import { said, saidTitle } from '../../shared/text/plugin-label.ts';
+import type { Task, TaskResult } from '../../shared/model/tasks.ts';
 
 export type DigestInputDeps = Pick<RuntimeServices, 'db'> & Partial<Pick<RuntimeServices, 'settings' | 'secrets'>>;
 
@@ -88,6 +90,11 @@ function reading(db: DigestInputDeps['db']) {
 /** One message as one line of plain words: no code or UI blocks, no line breaks. */
 export function plainLine(body: string, max: number): string {
   return excerpt(body.replace(/```[\s\S]*?(```|$)/g, ' [block] ').replace(/\s+/g, ' ').trim(), max);
+}
+
+/** A stored JSON value; undefined when it is none. */
+function parsed<T>(stored: string): Partial<T> | undefined {
+  try { return JSON.parse(stored) as Partial<T> ?? undefined; } catch { return undefined; }
 }
 
 /** Lines that fit `cap` characters, taken from the newest, given oldest first; `left`: how many older ones did not. */
@@ -177,8 +184,8 @@ export function collectDigestInput(s: DigestInputDeps, since: number, now: numbe
   }
 
   const titleOf = (id: string): string => {
-    const task = db.get<{ title: string; assignee_id: string | null; assignee_kind: string }>('SELECT title, assignee_id, assignee_kind FROM tasks WHERE id = ?', [id]);
-    if (task) return `Task "${excerpt(String(task.title), 90)}"${task.assignee_kind === 'agent' ? ` (owner ${nameOf(task.assignee_id)})` : ''}`;
+    const task = db.get<{ title: string; created_by: string; assignee_id: string | null; assignee_kind: string }>('SELECT title, created_by, assignee_id, assignee_kind FROM tasks WHERE id = ?', [id]);
+    if (task) return `Task ${saidTitle(task.created_by, String(task.title), 90)}${task.assignee_kind === 'agent' ? ` (owner ${nameOf(task.assignee_id)})` : ''}`;
     const chat = db.get<{ title: string; title_named: number }>('SELECT title, title_named FROM conversations WHERE id = ?', [id]);
     if (chat && Number(chat.title_named) === 1 && chat.title.trim()) return `Chat "${excerpt(chat.title, 90)}"`;
     const members = db.all<{ member_id: string }>('SELECT member_id FROM members WHERE conversation_id = ? AND left_at IS NULL LIMIT 6', [id]);
@@ -206,10 +213,21 @@ export function collectDigestInput(s: DigestInputDeps, since: number, now: numbe
      WHERE (created_at > ?1 AND created_at <= ?2) OR (completed_at > ?1 AND completed_at <= ?2) OR (status = 'waiting' AND updated_at > ?1 AND updated_at <= ?2)
      ORDER BY updated_at DESC LIMIT 80`, [since, through]).filter((task) => !read.hiddenTasks.has(task.id));
   const holder = (task: TaskRow): string => (task.assignee_kind === 'team' ? 'nobody yet' : nameOf(task.assignee_id));
+  // the stored values as they are; only where they hold a plugin's words: a result as those, an "After: <titles>" by its ids
+  const resultOf = (stored: string): string => {
+    const result = parsed<TaskResult>(stored);
+    return result?.plugin ? said(result.plugin, result.summary ?? '', 140) : plainLine(stored, 140);
+  };
+  const waitOf = (stored: string): string => {
+    const wait = parsed<NonNullable<Task['waitingOn']>>(stored);
+    const ids = wait?.on === 'task' && wait.why?.startsWith('After: ') ? wait.ids ?? [] : [];
+    const theirs = ids.some((id) => isPluginAuthor(db.get<{ created_by: string }>('SELECT created_by FROM tasks WHERE id = ?', [id])?.created_by));
+    return theirs ? `After: ${ids.join(', ')}` : plainLine(stored, 80);
+  };
   const changeLine = (task: TaskRow): string => {
-    const title = `"${excerpt(task.title, 110)}" – ${holder(task)}`;
-    if (task.completed_at !== null && Number(task.completed_at) > since) return `- ${task.status === 'done' ? 'done' : task.status}: ${title}${task.result ? `: ${plainLine(task.result, 140)}` : ''}`;
-    if (task.status === 'waiting') return `- waiting: ${title}${task.waiting_on ? ` (on ${plainLine(task.waiting_on, 80)})` : ''}`;
+    const title = `${saidTitle(task.created_by, task.title, 110)} – ${holder(task)}`;
+    if (task.completed_at !== null && Number(task.completed_at) > since) return `- ${task.status === 'done' ? 'done' : task.status}: ${title}${task.result ? `: ${resultOf(task.result)}` : ''}`;
+    if (task.status === 'waiting') return `- waiting: ${title}${task.waiting_on ? ` (on ${waitOf(task.waiting_on)})` : ''}`;
     return `- new: ${title} (from ${nameOf(task.created_by)})`;
   };
   const changes = firstFitting(changedRows.map(changeLine), DIGEST_LIMITS.changes);
@@ -220,7 +238,7 @@ export function collectDigestInput(s: DigestInputDeps, since: number, now: numbe
     `SELECT id, title, status, assignee_kind, assignee_id, created_by, waiting_on, result, created_at, completed_at FROM tasks
      WHERE status IN ('open', 'waiting') AND (created_by = ?1 OR assignee_kind = 'human') ORDER BY updated_at DESC LIMIT 30`, [HUMAN_ID])
     .filter((task) => !read.hiddenTasks.has(task.id))
-    .map((task) => `- "${excerpt(task.title, 110)}" – ${task.assignee_kind === 'human' ? `waits on ${nameOf(task.assignee_id)}` : `with ${holder(task)}`}`), DIGEST_LIMITS.asks);
+    .map((task) => `- ${saidTitle(task.created_by, task.title, 110)} – ${task.assignee_kind === 'human' ? `waits on ${nameOf(task.assignee_id)}` : `with ${holder(task)}`}`), DIGEST_LIMITS.asks);
   const team = firstFitting(read.agents.map((agent) => `- ${agent.name}${agent.role.trim() ? ` – ${excerpt(agent.role.trim(), 70)}` : ''}`), DIGEST_LIMITS.team);
 
   const text = [

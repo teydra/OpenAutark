@@ -11,6 +11,7 @@
 
 import { HUMAN_ID, SYSTEM_ID } from '../../shared/ids.ts';
 import { excerpt } from '../../shared/text/chat-names.ts';
+import { saidTitle } from '../../shared/text/plugin-label.ts';
 import { isPluginAuthor } from '../../shared/model/external-contacts.ts';
 import { isHumanActor } from '../../shared/model/people.ts';
 import type { Message } from '../../shared/model/chat.ts';
@@ -91,7 +92,7 @@ export function postAnswer(s: ReceiptDeps, post: AnswerPost): void {
   const parent = top && s.tasks ? taskInRoom({ tasks: s.tasks }, top, author) ?? top : top;
   if (!chat) {
     const about = post.task?.title ?? post.question;
-    const title = about ? ` "${excerpt(about, 120)}"` : '';
+    const title = about ? ` ${saidTitle(post.task?.createdBy, about, 120)}` : '';
     s.wakes.wake({
       agentId: author, reason: 'answer', taskId: parent ?? post.task?.id,
       note: `Reply to my to-do${title}:\n${answerLines(post.text, post.files)}`, coalesceKey: `answer:${post.blockKey}`,
