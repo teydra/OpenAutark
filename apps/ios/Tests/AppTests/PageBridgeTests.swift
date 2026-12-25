@@ -59,7 +59,8 @@ final class PageBridgeTests: XCTestCase {
         window.rootViewController?.view.addSubview(bridge.webView)
     }
 
-    private func waitFor(_ what: String, seconds: Double = 15, _ condition: () -> Bool) async {
+    /// Long, because a busy build Mac has needed 18 s just to start the web page's process; it ends as soon as the condition holds.
+    private func waitFor(_ what: String, seconds: Double = 60, _ condition: () -> Bool) async {
         let end = Date().addingTimeInterval(seconds)
         while Date() < end {
             if condition() { return }

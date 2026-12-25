@@ -55,7 +55,7 @@ struct AutarkTalkActivity: Widget {
     var body: some WidgetConfiguration {
         ActivityConfiguration(for: TalkActivityAttributes.self) { context in
             let state = context.state.seen(stale: context.isStale)
-            TalkLockView(state: state)
+            TalkBanner(state: state)
                 .activityBackgroundTint(Color.black.opacity(0.55))
                 .activitySystemActionForegroundColor(.white)
                 .widgetURL(TalkLook.link(state.phase))
@@ -63,13 +63,13 @@ struct AutarkTalkActivity: Widget {
             let state = context.state.seen(stale: context.isStale)
             return DynamicIsland {
                 DynamicIslandExpandedRegion(.leading) { TalkBadge(phase: state.phase, size: 32) }
-                DynamicIslandExpandedRegion(.trailing) { if state.phase == .listening { TalkClock(since: state.since) } }
-                DynamicIslandExpandedRegion(.center) { Text(TalkWords.title(state.phase)).font(.subheadline.weight(.semibold)) }
+                DynamicIslandExpandedRegion(.trailing) { if state.phase == .listening { TalkClock(since: state.since).dynamicTypeSize(...TalkLook.largestText) } }
+                DynamicIslandExpandedRegion(.center) { Text(TalkWords.title(state.phase)).font(.subheadline.weight(.semibold)).dynamicTypeSize(...TalkLook.largestText) }
                 DynamicIslandExpandedRegion(.bottom) { TalkExpandedBottom(state: state) }
             } compactLeading: {
                 TalkBadge(phase: state.phase)
             } compactTrailing: {
-                if state.phase == .listening { TalkClock(since: state.since) }
+                if state.phase == .listening { TalkClock(since: state.since).dynamicTypeSize(...TalkLook.largestText) }
             } minimal: {
                 TalkBadge(phase: state.phase)
             }

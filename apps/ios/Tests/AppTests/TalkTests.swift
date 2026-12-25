@@ -143,7 +143,9 @@ final class TalkTests: XCTestCase {
     }
 
     func testWithoutACompanyItSaysSoFirst() async {
-        let missing = await TalkCenter.shared.missing(AppModel(store: MemoryStore(), connector: FakeRelay()))
+        let model = AppModel(store: MemoryStore(), connector: FakeRelay())
+        defer { model.closeConnection(); model.teller.front(false); model.bridge.unload() }
+        let missing = await TalkCenter.shared.missing(model)
         XCTAssertEqual(missing, .company)
     }
 
@@ -153,6 +155,7 @@ final class TalkTests: XCTestCase {
 
     func testThePageOpensTheSetup() {
         let model = AppModel(store: MemoryStore(), connector: FakeRelay())
+        defer { model.closeConnection(); model.teller.front(false); model.bridge.unload() }
         model.start(arguments: ["Autark", "-AutarkScreen", "hey"])
         XCTAssertEqual(model.showingHeyAutark, AppModel.hasHeyAutark)
         model.closeHeyAutark()

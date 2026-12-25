@@ -97,6 +97,10 @@ enum TalkLook {
     static let offerSeconds = 600.0
     /// The sound of its notice, a file in the app's Library/Sounds (TalkMic.layTapSound).
     static let tapSound = "autark-tap-to-talk.wav"
+    /// iOS cuts a Live Activity off below this height, and its lowest row are Done and Discard …
+    static let tallest: CGFloat = 160
+    /// … so its text grows with the person's text size only this far (LiveRenderTests measures every state). The app's own bar has no limit.
+    static let largestText = DynamicTypeSize.xxLarge
 
     static func tint(_ phase: TalkPhase) -> Color {
         switch phase {
@@ -181,6 +185,14 @@ struct TalkLockView: View {
     }
 }
 
+/// The Lock Screen and the banner: every state fits the height iOS gives, whatever text size the person has set.
+struct TalkBanner: View {
+    let state: TalkActivityAttributes.ContentState
+    var german = TalkWords.german
+
+    var body: some View { TalkLockView(state: state, german: german).dynamicTypeSize(...TalkLook.largestText) }
+}
+
 struct TalkClock: View {
     let since: Date
     /// A running clock takes all the width it gets, so it has its own; it grows with the text.
@@ -202,6 +214,7 @@ struct TalkExpandedBottom: View {
             if state.phase == .listening { TalkButtons(german: german) }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
+        .dynamicTypeSize(...TalkLook.largestText)
     }
 }
 
@@ -231,5 +244,6 @@ struct TalkIslandPreview: View {
         }
         .foregroundStyle(.white)
         .environment(\.colorScheme, .dark)
+        .dynamicTypeSize(...TalkLook.largestText)
     }
 }
