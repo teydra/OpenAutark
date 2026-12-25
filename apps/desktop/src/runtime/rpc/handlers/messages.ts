@@ -68,6 +68,7 @@ function mayChange(ctx: HandlerContext, who: Actor, messageId: string): void {
     return;
   }
   if (!message) notFound('Message', { messageId });
+  who.mayAct(message.conversationId);
   if (message.authorKind === 'human' && isPersonId(message.authorId)) {
     throw new WorkforceError('forbidden', 'Only the person who wrote this message can change it.', { details: { messageId } });
   }
@@ -160,6 +161,7 @@ export function registerMessages(table: HandlerTable): void {
     const conversationId = id(o, 'conversationId');
     const chat = chatOrThrow(ctx.services, conversationId);
     if (ctx.scope.kind === 'owner' && ctx.scope.agentId) return sendAsAgent(ctx, ctx.scope.agentId, conversationId, o); // B-085: an agent's own wf
+    actorOf(ctx).mayAct(conversationId);
     const body = text(o, 'body', { max: MAX_BODY, allowEmpty: true, multiline: true });
     const attachments = attachmentsOf(ctx.services, o.attachments);
     const secrets = attachedSecrets(ctx.services, conversationId, o.secrets);
@@ -222,6 +224,7 @@ export function registerMessages(table: HandlerTable): void {
     const o = input(params);
     const who = actorOf(ctx);
     const conversationId = who.reads(id(o, 'conversationId')).chat.id;
+    who.mayAct(conversationId);
     await stopInChat(ctx.services, conversationId, optId(o, 'agentId'), who.id);
     return { ok: true };
   });
@@ -229,6 +232,7 @@ export function registerMessages(table: HandlerTable): void {
     const messageId = id(input(params), 'messageId');
     const { chats, org, wakes } = ctx.services;
     const message = chats.message(messageId) ?? notFound('Message', { messageId });
+    actorOf(ctx).mayAct(message.conversationId);
     const by = ctx.services.settings.get().profile.name.trim() || 'The person';
     if (takeUpHeld(ctx.services, message, by)) return { ok: true }; // 3.1.37: the line about a turn that no longer starts by itself
     if (message.authorKind !== 'agent') bad('messageId', 'an answer written by an agent');

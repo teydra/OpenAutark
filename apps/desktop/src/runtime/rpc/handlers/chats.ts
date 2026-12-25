@@ -87,7 +87,7 @@ function searchCaller(ctx: HandlerContext): Actor | { kind: 'agent'; id: string 
   if (scope?.kind === 'person' || scope?.kind === 'device') {
     if (isIdLike(scope.deviceId) && !('agentId' in scope)) return actorOf(ctx);
   } else if (scope?.kind === 'owner') {
-    if (isPersonScope(scope) || scope.page) return actorOf(ctx); // a page's scope is the runtime's own (rpc/page-client.ts); it reads every chat, as with messages.list
+    if (isPersonScope(scope) || scope.page) return actorOf(ctx); // a page's scope is the runtime's own (rpc/page-client.ts); it finds what its window finds
     const id = scope.agentId;
     if (!scope.person && !scope.main && !scope.desktop && isIdLike(id) && !isHumanActor(id) && !id.startsWith('ext:')) {
       const agent = ctx.services.org.get(id);
@@ -112,7 +112,7 @@ export function register(table: HandlerTable): void {
     const o = input(params);
     const who = actorOf(ctx);
     const chats = who.person ? personChats(ctx.services, who.person) // their chats with their counts, never an app-owned one
-      : ctx.services.chats.list({ includeHidden: optBool(o, 'includeHidden'), search: optText(o, 'search', { max: 200, allowEmpty: true }) });
+      : who.listed(ctx.services.chats.list({ includeHidden: optBool(o, 'includeHidden'), search: optText(o, 'search', { max: 200, allowEmpty: true }) }));
     return chats.map((chat) => named(ctx.services, who, chat));
   });
   table.add('chats.get', { ...PEOPLE, params: { type: 'object', properties: { id: { type: ['string', 'null'], maxLength: 128 } } } }, (params, ctx) => {
@@ -163,6 +163,7 @@ export function register(table: HandlerTable): void {
     const settings = settingsOf(o.settings);
     checkDeviceSettings(ctx, settings);
     const conversationId = id(o);
+    actorOf(ctx).mayAct(conversationId);
     if (settings && 'parentId' in settings) { // B-078: checked and written by chat/children.ts, never as a plain setting
       setParent(ctx.services, conversationId, settings.parentId ?? null, HUMAN_ID);
       delete settings.parentId;
@@ -193,34 +194,38 @@ export function register(table: HandlerTable): void {
     const who = actorOf(ctx);
     if (who.person) return personMembers(ctx, who, o).map(who.member); // who started it changes its members (people/rpc-chats.ts)
     const change = { add: optIds(o, 'add', 50), remove: optMemberIds(o, 'remove', 50), lead: optId(o, 'lead') };
+    who.mayAct(id(o));
     return ctx.services.chats.setMembers(id(o), change, HUMAN_ID);
   });
   table.add('chats.archive', { agent: 'open', params: { type: 'object', properties: { id: { type: ['string', 'null'], maxLength: 128 } } } }, (params, ctx) => {
     const conversationId = id(input(params));
+    actorOf(ctx).mayAct(conversationId);
     ctx.services.chats.archive(conversationId);
     return { ok: true };
   });
   const UNARCHIVE = 'the chat comes back into the list (archiving only hides it; its agents keep working).';
   table.add('chats.unarchive', { agent: 'open', params: { type: 'object', description: UNARCHIVE, properties: { id: { type: ['string', 'null'], maxLength: 128 } } } }, (params, ctx) => { // C2
     const conversationId = id(input(params));
+    actorOf(ctx).mayAct(conversationId);
     ctx.services.chats.unarchive(conversationId);
     return { ok: true };
   });
   table.add('chats.delete', { agent: 'open', secure: true, params: { type: 'object', properties: { id: { type: ['string', 'null'], maxLength: 128 } } } }, (params, ctx) => {
     const conversationId = id(input(params));
+    actorOf(ctx).mayAct(conversationId);
     ctx.services.chats.remove(conversationId);
     return { ok: true };
   });
   table.add('chats.markRead', { ...PEOPLE, params: { type: 'object', properties: { id: { type: ['string', 'null'], maxLength: 128 }, seq: { type: ['integer', 'null'], minimum: 0 }, messageId: { type: ['string', 'null'], maxLength: 128 } } } }, (params, ctx) => {
     const o = input(params);
     const who = actorOf(ctx);
-    const { chat, member } = who.reads(id(o));
+    const { chat, member, readOnly } = who.reads(id(o));
     if (asideScope(ctx.scope)) return { ok: true }; // 14.1.8: an agent has the app open on its own screen – the person read nothing. No error: the page would take its mark back and send it again
     // phone-local 02.12.2026: a phone that reads its local store names the newest line it read by id (its seqs are its own) – this PC's seq of it; a line not here (yet) moves nothing
     const line = optId(o, 'messageId');
     const read = line === undefined ? num(o, 'seq', { min: 0 }) : ctx.services.chats.message(line)?.conversationId === chat.id ? ctx.services.chats.message(line)!.seq : undefined;
     // Migration 150: with the device it was read on – this PC's window, the phone's or browser's own (context/read-receipts.ts "read 1.5").
-    if (read !== undefined && (!who.person || member)) ctx.services.chats.markRead(chat.id, who.id, read, readerDevice(ctx)); // F13: a CEO reading a company chat they are not in keeps no cursor there
+    if (read !== undefined && !readOnly && (!who.person || member)) ctx.services.chats.markRead(chat.id, who.id, read, readerDevice(ctx)); // F13: a CEO reading a company chat they are not in keeps no cursor there
     rememberConversation(ctx, chat.id);
     return { ok: true };
   });
@@ -254,13 +259,19 @@ export function register(table: HandlerTable): void {
     }
     const chats = new Map<string, { title: string; from: number } | null>(); // K2: titled as the caller sees it; a person's hits from their visible time on
     const reads = (chatId: string) => {
-      if (!chats.has(chatId)) { const access = who.access(chatId); chats.set(chatId, access ? { title: chatTitleFor(ctx.services, chatId, who.id), from: access.from } : null); }
+      if (!chats.has(chatId)) { const access = who.access(chatId); chats.set(chatId, access && (!access.readOnly || conversationId) ? { title: chatTitleFor(ctx.services, chatId, who.id), from: access.from } : null); }
       return chats.get(chatId);
     };
-    return ctx.services.chats.search(query, { conversationId, limit: who.person ? limit * 4 : limit })
-      .filter(({ message }) => { const chat = reads(message.conversationId); return !!chat && message.createdAt >= chat.from; })
-      .slice(0, limit)
-      .map(({ message, snippet }) => ({ message: who.message(message), conversationTitle: reads(message.conversationId)!.title, snippet }));
+    // More than asked for: some are in chats this caller does not have. Another CEO's own chats are full of the same words, so
+    // where their hits left too few of the caller's own, it searches again without those chats.
+    const without = new Set<string>();
+    for (;;) {
+      const found = ctx.services.chats.search(query, { conversationId, limit: limit * 4, ...(without.size ? { excludeConversations: [...without] } : {}) });
+      const seen = found.filter(({ message }) => { const chat = reads(message.conversationId); return !!chat && message.createdAt >= chat.from; }).slice(0, limit);
+      const left = without.size;
+      if (seen.length < limit && !conversationId) for (const { message } of found) if (who.others(message.conversationId)) without.add(message.conversationId);
+      if (without.size === left) return seen.map(({ message, snippet }) => ({ message: who.message(message), conversationTitle: reads(message.conversationId)!.title, snippet }));
+    }
   });
 
   registerMessages(table); // messages.* (messages.ts)
