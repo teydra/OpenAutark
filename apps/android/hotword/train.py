@@ -28,11 +28,12 @@ import torch.nn.functional as F
 ROWS, MELS = 160, 40
 BEFORE, AFTER, QUIET = 3, 14, 9  # the score rises from 60 ms before to 280 ms after the words; earlier than 180 ms before them it must not
 YES, NO, REAL = 48, 40, 72  # clips of each kind per step: the words, other made-up speech, real talk
-WORDS = {"from": "", "teach": "", "rate": 4e-3, "wrong": 1.5, "look": 40000, "every": 2500, "floor": .05, "near": 0, "easy": 0., "fair": 0, "holes": 1, "warp": 0., "seed": 1, "keep": 300, "on": ""}
+WORDS = {"from": "", "teach": "", "rate": 4e-3, "wrong": 1.5, "look": 40000, "every": 2500, "floor": .05, "near": 0, "easy": 0., "fair": 0, "plain": 1., "holes": 1, "warp": 0., "seed": 1, "keep": 300, "on": ""}
 
 
 # near: how many of the look-alikes are listened to again (0: a quarter of look), easy: their floor (0: the same as floor), fair: 1 = clips nobody listened to yet
 # count like the average of those listened to. Without it they keep the full share, and beside a small floor nearly all draws are theirs, not the mistaken ones'
+# plain: so many times as often come the calls said plainly, beside the hurried, short, slow, swallowed, joined and pocketed ones of the same language
 
 
 class Block(nn.Module):
@@ -161,13 +162,14 @@ def sets(folder):
 class Draw:
     """Clips of many sets. German and English get two fifths each, accents (xx-) one, a set by the root of its speakers, however many clips it has."""
 
-    def __init__(self, parts, even=False):
+    def __init__(self, parts, even=False, plain=1.):
         self.rows, self.about = [p[1][0] for p in parts], [p[1][1] for p in parts]
         self.first = np.cumsum([0] + [len(a) for a in self.about])
         # name_2 and name_3 are pieces of one voice that were spoken side by side: together they count once
         # the same voices in a loud room ("_loud", sounds.py) count half as much beside them, so that a third of all clips is loud
         root = [re.sub(r"_(?!loud)[a-z0-9]+", "", p[0]) for p in parts]
         share = np.array([len(a) if even else max(3, len(np.unique(a[:, 1])) ** .5) / root.count(r) * (.5 if "_loud" in r else 1) for a, r in zip(self.about, root)], np.float64)
+        share[[not re.search("hurried|short|slow|lost|alter|joined|pocket", p[0]) for p in parts]] *= plain
         for tongue, much in (("de-", 1), ("en-", 1), ("xx-", .5)) if not even else ():
             mine = np.array([p[0].startswith(tongue) for p in parts])
             share[mine] *= much / max(share[mine].sum(), 1e-9)
@@ -251,7 +253,7 @@ def main(folder, choose, steps, path, wide=128, back="1,2,4,8,4,2", *words):
     torch.manual_seed(say["seed"])
     found, test = sets(folder), sets(choose)
     parts = lambda *ends: [(k, v) for k, v in found.items() if k.endswith(ends)]
-    yes, no = Draw(parts("-yes")), Draw(parts("-no", "-near"))
+    yes, no = Draw(parts("-yes"), plain=say["plain"]), Draw(parts("-no", "-near"))
     real = Draw([(k, v) for k, v in found.items() if k.startswith("train-")], even=True)
     clips = {k: sign(about, rows[::max(1, len(rows) // 20)]) for part in (found, test) for k, (rows, about) in part.items()}
     if was:
