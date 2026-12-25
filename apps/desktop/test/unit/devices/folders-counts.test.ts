@@ -157,7 +157,11 @@ test('a count that starts right after a decision is kept for nobody: the files i
   assert.equal((await counts.of(F, ['a', 'b'])).waiting.get('b'), 2000);
   store.setRow(F, 'b', '000000.txt', row('s', { a: 1 }));
   assert.equal((await counts.of(F, ['a', 'b'])).waiting.get('b'), 1999, 'the next look sees the new record');
-  time = 10_000;
+  time = 59_000; // a big folder: its second look comes late
+  await counts.of(F, ['a', 'b']);
+  store.setRow(F, 'b', '000001.txt', row('s', { a: 1 }));
+  assert.equal((await counts.of(F, ['a', 'b'])).waiting.get('b'), 1998, 'a new record that comes late is seen as well');
+  time = 60_000;
   const later = await counts.of(F, ['a', 'b']);
   assert.equal(await counts.of(F, ['a', 'b']), later, 'after that a long count stays the answer again');
 });

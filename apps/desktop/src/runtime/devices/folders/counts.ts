@@ -18,8 +18,9 @@ export const SHOWN = 100;
 const REST = 20;
 /** The longest a count is the answer: one that took very long (a busy PC, or one that slept meanwhile) must not stand for hours. */
 const REST_MS = 2 * 60_000;
-/** So long after a decision the records may still be the old ones: two looks of the engine and the way from another device. */
-const SETTLING_MS = 10_000;
+/** So long after a decision the records may still be the old ones: the engine's two looks with their pauses, up to twelve times
+ *  as long as one look takes (engine.ts, rested), and the way from another device. A minute holds for looks of five seconds. */
+const SETTLING_MS = 60_000;
 
 export interface Count {
   /** By member: the files it holds, and those that still have to come. */
