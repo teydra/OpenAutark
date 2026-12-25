@@ -11,7 +11,8 @@
 //    launcher's service starts it again 30 s later, with the DISPLAY the desktop has named by then. A login screen, and another user's
 //    desktop, are not this user's to show a window on: who signs in later takes the company along (main/linux-service.ts takeScreen).
 //    Without Xvfb the app starts as before.
-// Companies never share a virtual screen: the agents of one would see the other's windows and type into them.
+// Companies never share a virtual screen: the agents of one would see the other's windows and type into them. Each has a key of its own
+// (12.1.25), in a file only this user can read; XAUTHORITY names it and goes along with DISPLAY and AUTARK_SCREEN.
 // The text is one line without a single quote, a backslash or a percent sign: it also stands in a systemd unit (launcher-tasks.ts).
 // Owns: that text and the app's start command. Never: decides whether or with which arguments the app starts.
 
@@ -28,22 +29,45 @@ const REAL_SCREEN = [
   '*State=closing*) ;; *Type=x11*|*Type=wayland*) return 0;; esac; done; return 1; };',
 ].join(' ');
 
+/** sh that writes these bytes; it has no other way to: a zero byte fits into no variable, and the text has no backslash. */
+const bytes = (...parts: Array<string | number[]>): string =>
+  `echo ${Buffer.concat(parts.map((part) => (typeof part === 'string' ? Buffer.from(part) : Buffer.from(part)))).toString('base64')} | base64 -d`;
+const COOKIE = 'MIT-MAGIC-COOKIE-1';
+const cookie: Array<string | number[]> = [[0, COOKIE.length], COOKIE, [0, 16]];
+
+/** `key`: makes the key file of screen :$n and names it in `$k`; it fails when the file is not whole. Its format (libXau): family, address,
+ *  number, kind and key, each but the family with its length before it, two bytes, the high one first. The key stands in it twice: for any
+ *  address and number (family ffff), which most programs take and which outlives a new name of the PC, and for this PC's name and this
+ *  number (family 0100), because python-xlib, and with it pyautogui, takes no other. It never stands on a command line: others read those. */
+const SCREEN_KEY = [
+  `size() { ${bytes(Array.from({ length: 65 }, (_, size) => size))} | tail -c +$(($1+1)) | head -c 1; };`, // a PC's name has at most 64
+  'key() { k=$(mktemp /tmp/autark-screen.XXXXXX) && c=$(head -c 16 /dev/urandom | base64) && h=$(uname -n) && {',
+  `${bytes([0xff, 0xff, 0, 0, 0, 0], ...cookie)}; echo $c | base64 -d;`,
+  `${bytes([1, 0, 0])}; size \${#h}; echo "$h" | head -c \${#h}; ${bytes([0])}; size \${#n}; echo $n | head -c \${#n}; ${bytes(...cookie)}; echo $c | base64 -d;`,
+  '} >"$k" && [ "$(wc -c <"$k")" -eq $((88+${#h}+${#n})) ]; };',
+].join(' ');
+
 /** Xvfb on the first number from :99 that is really ours: two companies may start at the same moment, and then the lock file names the
- *  other one's. The loop beside it ends Xvfb after the app ($$ is the app's process: it takes this shell's place), because nothing else
- *  does outside the launcher's service, and touches the lock file once an hour: /tmp is cleaned of old files. */
+ *  other one's. Its key is there before it starts, because Xvfb reads it then; no key, no screen. The loop beside it
+ *  ends Xvfb after the app ($$ is the app's process: it takes this shell's place), because nothing else does outside the launcher's
+ *  service, and touches the lock file and the key once an hour: /tmp is cleaned of old files. (The key only as read: Xvfb reads a changed
+ *  one anew.) That service ends the loop with the app, so the key goes in a trap. */
 const OWN_SCREEN = [
-  'own=; if [ -n "$DISPLAY" ] && [ "$DISPLAY" = "$AUTARK_SCREEN" ]; then own=1; unset DISPLAY; fi; unset AUTARK_SCREEN;',
+  SCREEN_KEY,
+  'own=; if [ -n "$DISPLAY" ] && [ "$DISPLAY" = "$AUTARK_SCREEN" ]; then own=1; unset DISPLAY XAUTHORITY; fi; unset AUTARK_SCREEN;',
   'if { [ -n "$own" ] || ! real; } && command -v Xvfb >/dev/null 2>&1; then',
   'n=99; t=0; p=; x=none;',
   'while [ "$p" != $x ] && [ $t -lt 9 ]; do t=$((t+1));',
   'while [ -e /tmp/.X$n-lock ] || [ -e /tmp/.X11-unix/X$n ]; do n=$((n+1)); done;',
-  'Xvfb :$n -screen 0 1920x1080x24 -nolisten tcp >/dev/null 2>&1 & x=$!;',
+  'key 2>/dev/null || { rm -f "$k"; break; };',
+  'Xvfb :$n -screen 0 1920x1080x24 -nolisten tcp -auth "$k" >/dev/null 2>&1 & x=$!;',
   'i=0; p=; while [ "$p" != $x ] && [ $i -lt 100 ] && kill -0 $x 2>/dev/null; do sleep 0.1; i=$((i+1)); p=; { read -r p </tmp/.X$n-lock; } 2>/dev/null; done;',
-  'if [ "$p" != $x ]; then kill $x 2>/dev/null; n=$((n+1)); fi; done;',
+  'if [ "$p" != $x ]; then kill $x 2>/dev/null; rm -f "$k"; n=$((n+1)); fi; done;',
   'if [ "$p" = $x ]; then',
   'i=0; while [ ! -S /tmp/.X11-unix/X$n ] && [ $i -lt 50 ]; do sleep 0.1; i=$((i+1)); done;',
-  'export DISPLAY=:$n AUTARK_SCREEN=:$n;',
-  '( i=0; while kill -0 $$; do sleep 5; i=$((i+1)); if [ $i -ge 720 ]; then i=0; touch -c /tmp/.X$n-lock; fi; done;',
+  'export DISPLAY=:$n AUTARK_SCREEN=:$n XAUTHORITY="$k";',
+  '( trap "rm -f $k" EXIT; trap exit TERM;',
+  'i=0; while kill -0 $$; do sleep 5; i=$((i+1)); if [ $i -ge 720 ]; then i=0; touch -c /tmp/.X$n-lock; touch -a -c "$k"; fi; done;',
   'c=; read -r c </proc/$x/comm; if [ "$c" = Xvfb ]; then kill $x; fi ) >/dev/null 2>&1 &',
   'fi; fi;',
 ].join(' ');
