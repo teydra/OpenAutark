@@ -1,12 +1,11 @@
-// Settings › Plugins: whether a dashboard shows, and every folder of <data>/plugins as a row – what it is, what is true of it
-// now (of its own program: PluginCode.tsx), and Show, Pause, Open folder and Remove. The list, the choice and the actions are the ones the bar uses
-// (plugins/plugins.ts), so both always say the same. With the switch on and nothing to show, the ways to get a dashboard
-// stand right under it; otherwise they are the list's own actions. What a dashboard can read is said in plugins/words.ts.
+// Settings › Plugins: which dashboards stand in this device's bar (PluginBar.tsx), and every folder of <data>/plugins as a row –
+// what it is, what is true of it now (of its own program: PluginCode.tsx), and Pause, Open folder and Remove. The list, the
+// choice and the actions are the ones the bar uses (plugins/plugins.ts), so both always say the same. Without a dashboard the
+// ways to get one stand right under that; otherwise they are the list's own actions. What a dashboard can read is said in plugins/words.ts.
 // Those from the store have a list of their own, with what only they have (PluginFromStore.tsx), and the search in the store ends
 // the page (PluginStore.tsx). The address can name one plugin (plugin-entry.ts).
-// Owns: these rows and their words. Never: decides which dashboard shows (shared/model/plugins.ts) or reads a plugin's file.
+// Owns: these rows and their words. Never: decides what stands in a bar (shared/model/plugins.ts) or reads a plugin's file.
 
-import type { ComponentChildren } from 'preact';
 import type { PluginInfo } from '../../shared/api/methods-plugins.ts';
 import { bridge } from '../lib/platform.ts';
 import type { MenuItem } from '../lib/popover.tsx';
@@ -14,11 +13,12 @@ import { rpc } from '../lib/rpc.ts';
 import { can } from '../lib/session.ts';
 import { Spinner } from '../lib/ui.tsx';
 import { PluginIcon } from '../plugins/PluginIcon.tsx';
-import { buildWithAi, chooseDashboard, listError, mayChange, pausePlugin, plugins, pluginsLoad, readPlugins, ready, showDashboard, shown } from '../plugins/plugins.ts';
+import { bar, buildWithAi, choicesOf, listError, mayChange, pausePlugin, plugins, pluginsLoad, readPlugins } from '../plugins/plugins.ts';
 import { DASHBOARD_READS, DASHBOARD_WEB, programQuestion, saysOfItself } from '../plugins/words.ts';
-import { act, ActionButton, Group, Note, Row, Toggle, useBusy, useInline } from './controls.tsx';
+import { act, ActionButton, Group, Note, Row, useBusy, useInline } from './controls.tsx';
 import { openPathHere } from './open-file.ts';
 import { isEntry, usePluginEntry, type PluginEntry } from './plugin-entry.ts';
+import { PluginBar } from './PluginBar.tsx';
 import { codeState, PluginCode } from './PluginCode.tsx';
 import { againQuestion, ByLine, StoreLines, TakenOut } from './PluginFromStore.tsx';
 import { PluginStore } from './PluginStore.tsx';
@@ -27,15 +27,16 @@ import { askToInstall } from './store-question.tsx';
 import { BIN, FROM_STORE_HINT } from './store-words.ts';
 
 const WHAT = 'A plugin is a folder you add to Autark. It can bring a dashboard, which is a page of your own one click away next to Tasks, and new tools for your agents.';
-/** settings.plugins counts for one PC and one company (shared/model/settings-scope.ts). */
-const WHERE = `What you show or pause here counts for this company on ${thePc}, not on other PCs.`;
+/** Every device has its own bar; a pause counts for one PC and one company (shared/model/settings-scope.ts). */
+const BAR = 'Every dashboard stands in the bar with its own icon. Switch off what you do not want to see there; its plugin goes on working. Each device has its own bar, so this counts for this device alone.';
+const PAUSE = `What you pause here counts for this company on ${thePc}, not on other PCs.`;
 
 /** What the sentences on dashboards do not cover. */
 const PROGRAM_MORE = 'A plugin with a program of its own can do far more, and its row says so.';
 
 const GOES = `Its folder goes to ${BIN}, and what it saved is deleted. What it wrote in chats and tasks stays, and so does everything it put or started elsewhere on ${thePc}.`;
 
-const showsLine = (plugin: PluginInfo): string => plugin.id === shown.value?.id ? 'Its dashboard shows now' : 'Its dashboard is not shown';
+const showsLine = (plugin: PluginInfo): string => `Its dashboard is ${bar.value.some(({ id }) => id === plugin.id) ? '' : 'not '}in the bar`;
 
 /**
  * What a dashboard may load. "Perhaps": Autark does not keep it out of the home network, but a browser may. Secure mode holds
@@ -55,8 +56,7 @@ function stateLine(plugin: PluginInfo): string {
     if (plugin.dashboard === undefined) return state;
     return [state, plugin.paused ? '' : showsLine(plugin), webLine(plugin)].filter(Boolean).join(' · ');
   }
-  const fine = !plugin.problem && plugin.id !== shown.value?.id; // it lacks nothing: only another dashboard, or none, is the one that shows
-  const state = plugin.paused ? `Paused on ${thePc}` : plugin.dashboard === undefined ? 'No dashboard' : `${fine ? 'Ready · ' : ''}${showsLine(plugin)}`;
+  const state = plugin.paused ? `Paused on ${thePc}` : plugin.dashboard === undefined ? 'No dashboard' : showsLine(plugin);
   return [state, webLine(plugin)].filter(Boolean).join(' · ');
 }
 
@@ -66,7 +66,6 @@ function PluginRow(props: { plugin: PluginInfo; entry: PluginEntry }) {
   const out = store?.out; // taken out of the store: switched off until the person says otherwise, so nothing else is offered
   const inline = useInline();
   const canChange = mayChange();
-  const canShow = !out && canChange && ready.value.some((one) => one.id === plugin.id) && plugin.id !== shown.value?.id;
   const canPause = !out && canChange && (plugin.paused || plugin.dashboard !== undefined || plugin.code !== undefined); // without either there is nothing to pause
   const canOpen = can('files.listPath');
   const canRemove = can('plugins.remove');
@@ -75,7 +74,6 @@ function PluginRow(props: { plugin: PluginInfo; entry: PluginEntry }) {
   /** No fault in a file that an agent could mend: what this PC does not run, or what waits for the person's click. */
   const told = !plugin.paused && (plugin.code?.status === 'off' || plugin.code?.status === 'waiting');
   const pauseLabel = plugin.paused ? 'Resume' : 'Pause';
-  const show = () => void inline.run(() => chooseDashboard(plugin.id));
   const pause = () => void inline.run(() => pausePlugin(plugin.id, !plugin.paused));
   const open = () => void openPathHere(plugin.path);
   const remove = () => inline.ask({
@@ -89,7 +87,6 @@ function PluginRow(props: { plugin: PluginInfo; entry: PluginEntry }) {
     const items: MenuItem[] = [];
     if (canUpdate) items.push({ label: 'New version', onSelect: update });
     if (canAgain) items.push({ label: 'Switch on again', onSelect: again });
-    if (canShow) items.push({ label: 'Show', onSelect: show });
     if (canPause) items.push({ label: pauseLabel, onSelect: pause });
     if (canOpen) items.push({ label: 'Open folder', onSelect: open });
     return [...(items.length ? [{ items }] : []), ...(canRemove ? [{ items: [{ label: 'Remove', danger: true, onSelect: remove }] }] : [])];
@@ -110,7 +107,6 @@ function PluginRow(props: { plugin: PluginInfo; entry: PluginEntry }) {
       </>}>
       {canUpdate && <ActionButton label="New version" name={`New version of ${plugin.title}`} busy={inline.busy} onClick={update} />}
       {canAgain && action('Switch on again', again)}
-      {canShow && action('Show', show)}
       {canPause && action(pauseLabel, pause)}
       {canOpen && action('Open folder', open)}
       {canRemove && action('Remove', remove, true)}
@@ -118,27 +114,15 @@ function PluginRow(props: { plugin: PluginInfo; entry: PluginEntry }) {
   );
 }
 
-/** The line under the switch: what shows, or why nothing does. */
-function dashboardLine(on: boolean, list: readonly PluginInfo[] | undefined): ComponentChildren {
-  if (!on) return 'No dashboard shows';
-  if (!list) return listError.value ? 'Your plugins could not be read' : <Spinner inline />;
-  if (shown.value) return `${shown.value.title} shows now`;
-  if (list.some((plugin) => plugin.paused && plugin.dashboard !== undefined)) return mayChange() ? 'Paused. Resume one in the list below, or get a new one.' : 'Paused';
-  if (list.some((plugin) => plugin.store?.out && plugin.dashboard !== undefined)) return 'Switched off, because the store took it out. Its row below says more.';
-  return mayChange() ? 'You have none yet. The first one you add shows by itself.' : 'There is none yet';
-}
-
 export function PluginsPage() {
   pluginsLoad.use();
-  const switching = useInline();
   const [adding, runAdd] = useBusy();
   const program = useInline(); // a chosen folder that has a program: the question before it is copied
   const entry = usePluginEntry();
   const list = plugins.value;
   const own = list?.filter((plugin) => !plugin.store);
   const fromStore = list?.filter((plugin) => plugin.store) ?? [];
-  const on = shown.value !== undefined || !ready.value.length; // off: every dashboard there is was unticked
-  const missing = on && list !== undefined && !shown.value; // the switch is on and there is nothing to show
+  const missing = list !== undefined && !choicesOf().length; // nothing that could stand in the bar
   const canBuild = can('chats.direct');
   const pickFolder = can('plugins.add') ? bridge?.files.pickFolder : undefined; // the PC's own window: a folder dialog
   const add = async () => {
@@ -151,10 +135,8 @@ export function PluginsPage() {
   };
   return (
     <>
-      <Group title="Dashboard" id="settings-dashboard" hint={mayChange() ? `${WHAT} ${WHERE}` : WHAT}>
-        <Row label="Show a dashboard" hint={dashboardLine(on, list)} inline={switching}>
-          {mayChange() && <Toggle label="Show a dashboard" checked={on} onChange={(next) => void switching.run(() => showDashboard(next))} />}
-        </Row>
+      <Group title="Dashboards in the bar" id="settings-dashboard" hint={mayChange() ? `${WHAT} ${BAR}` : WHAT}>
+        <PluginBar />
         {missing && canBuild && (
           <Row label="Build one with AI" hint="Opens a chat with your request begun: say what you want to see and send it">
             <ActionButton label="Build" onClick={() => void buildWithAi()} />
@@ -166,7 +148,7 @@ export function PluginsPage() {
           </Row>
         )}
       </Group>
-      <Group title="Your plugins" id="settings-plugins" hint={`${DASHBOARD_READS} ${DASHBOARD_WEB} ${PROGRAM_MORE}`}
+      <Group title="Your plugins" id="settings-plugins" hint={`${DASHBOARD_READS} ${DASHBOARD_WEB} ${PROGRAM_MORE}${mayChange() ? ` ${PAUSE}` : ''}`}
         actions={!missing && (canBuild || pickFolder) ? (
           <>
             {canBuild && <button type="button" class="button ghost small" onClick={() => void buildWithAi()}>Build one with AI</button>}

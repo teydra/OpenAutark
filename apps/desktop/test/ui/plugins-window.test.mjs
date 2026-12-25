@@ -180,12 +180,11 @@ test('plugins: the plus explains, a folder is a dashboard in the bar', { timeout
   await writeFile(path.join(garden, 'index.html'), GARDEN('Third', api));
   await runs('Third');
 
-  // ---- phone width: the first tab, without a word under it
+  // ---- phone width: the first tab, with its name under it
   await size(400, 780);
   await page.waitForSelector('.mobile-shell');
   const tab = page.locator('.tab-bar .tab').first();
-  assert.equal(await tab.getAttribute('aria-label'), 'Garden');
-  assert.equal(await tab.locator('.tab-label').count(), 0);
+  assert.equal(await tab.locator('.tab-label').textContent(), 'Garden');
   await tab.click();
   await runs('Third');
   assert.equal(await page.evaluate(() => document.documentElement.scrollWidth - innerWidth), 0, 'nothing sticks out');

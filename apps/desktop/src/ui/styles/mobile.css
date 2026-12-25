@@ -19,6 +19,8 @@
 }
 /* a pushed screen's own row names it in the phone title style, as the settings sections' rows do */
 .mobile-shell.own-header > .mobile-main > * > .frame-header:not(.two-line) .frame-header-text { font-size: calc(20px * var(--ui-text, 1)); font-weight: 600; line-height: max(26px, calc(26px * var(--ui-text, 1))); letter-spacing: -.3px; }
+/* an open dashboard's name is a button (plugins/DashboardView.tsx): the size of the other tabs' titles, a finger's height */
+.mobile-shell > .mobile-top .title-menu { height: 36px; margin: -2px 0 -2px -6px; font-size: calc(20px * var(--ui-text, 1)); font-weight: 600; letter-spacing: -.3px; }
 /* the update item takes no room while it shows nothing; it is the row's first cell (MobileShell.tsx), so an
    update that comes shortens only the title track – search and the profile stay at the caption controls */
 .mobile-shell > .mobile-top [data-cell=update]:empty { display: none; }
@@ -65,6 +67,7 @@
   .mobile-shell.own-header > .mobile-main > * > .frame-header:not(.two-line) .frame-header-line { padding-left: 4px; }
   .mobile-shell .frame-header.zone-phone .frame-header-text,
   .mobile-shell.own-header > .mobile-main > * > .frame-header:not(.two-line) .frame-header-text { font-size: calc(16px * var(--ui-text, 1)); line-height: max(18px, calc(18px * var(--ui-text, 1))); white-space: normal; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; }
+  .mobile-shell > .mobile-top .title-menu { gap: 4px; margin-left: 0; padding: 0 2px; font-size: calc(16px * var(--ui-text, 1)); }
 }
 /* the status line: in the flow between the top row (a pushed screen's own row too) and the body – it takes its own
    height, pushes the body down and covers nothing; its text wraps instead of being cut (owner 28.11.2026, Juri's run) */
@@ -99,15 +102,24 @@
 .mobile-main > .chat-view { flex: 1 1 0; min-height: 0; height: auto; }
 .mobile-shell.pushed .mobile-main:not(:has(> .chat-view)) { padding-bottom: env(safe-area-inset-bottom); }
 
-/* bottom tabs: Tasks · Chats · Team – one column per shown tab (MobileShell sets --tabs) */
+/* bottom tabs: the plugins' dashboards, then Tasks · Chats · Calls – all equally wide while they fit. With more, the
+   dashboards swipe in their own stretch (plugins/BarIcon.tsx), each --entry wide so that a part of the next one shows at the
+   edge, and the app's own tabs stay where they are */
 .tab-bar {
-  --tabs: 5;
-  display: grid; grid-template-columns: repeat(var(--tabs), minmax(0, 1fr)); flex: none;
+  display: flex; flex: none;
   padding-bottom: env(safe-area-inset-bottom); border-top: 1px solid var(--line); background: var(--sidebar);
 }
-.tab-bar > .tab { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 2px; min-width: 0; min-height: 56px; color: var(--muted); font-size: calc(11px * var(--ui-text, 1)); }
-.tab-bar > .tab.active { color: var(--text); }
-.tab-bar > .tab:active { background: var(--hover); }
+.tab-bar .tab { display: flex; flex: 1 1 0; flex-direction: column; align-items: center; justify-content: center; gap: 2px; min-width: 60px; min-height: 56px; color: var(--muted); font-size: calc(11px * var(--ui-text, 1)); }
+.tab-bar .tab.active { color: var(--text); }
+.tab-bar .tab:active { background: var(--hover); }
+.tab-dashboards {
+  display: flex; flex: var(--dashboards) 1 0; min-width: 0;
+  overflow: auto hidden; scrollbar-width: none; touch-action: pan-x; overscroll-behavior-x: contain;
+}
+.tab-bar .tab-dashboards > .tab { flex: 1 0 var(--entry, 0px); padding: 0 4px; }
+.tab-dashboards.more-below { mask-image: var(--mask-fade-row-after); }
+.tab-dashboards.more-above { mask-image: var(--mask-fade-row-before); }
+.tab-dashboards.more-above.more-below { mask-image: var(--mask-fade-row-both); }
 .tab-icon { position: relative; display: grid; }
 .tab-label { max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .tab-badge {
@@ -201,6 +213,7 @@ body:has(.mobile-shell) .model-list { max-height: 45dvh; }
 @media (max-height: 500px) {
   /* one gap for every tab, badge or not: the count lies over the icon's top-right corner and the room it
      reaches into is reserved in the gap, so a badge that comes or goes never moves the icon or the label */
-  .tab-bar > .tab { min-height: 48px; flex-direction: row; gap: 12px; }
-  .tab-bar > .tab .tab-badge { left: auto; right: -9px; }
+  .tab-bar .tab { min-height: 48px; flex-direction: row; gap: 12px; }
+  .tab-bar .tab-dashboards > .tab { min-width: 112px; }
+  .tab-bar .tab .tab-badge { left: auto; right: -9px; }
 }

@@ -4,7 +4,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import type { PluginInfo } from '../../../src/shared/api/methods-plugins.ts';
-import { barChoices, barDashboards, dashboardsOf, OWN_BAR, pluginKind, type PluginChoice } from '../../../src/shared/model/plugins.ts';
+import { barChoices, barDashboards, barOrder, dashboardsOf, OWN_BAR, pluginKind, type PluginChoice } from '../../../src/shared/model/plugins.ts';
 
 const plugin = (id: string, createdAt: number, more: Partial<PluginInfo> = {}): PluginInfo =>
   ({ id, title: id, dashboard: 'index.html', internet: false, paused: false, path: `/plugins/${id}`, createdAt, updatedAt: createdAt, ...more });
@@ -70,6 +70,13 @@ test('a plugin for PCs only shows on no phone, one for phones only on no PC, and
   assert.deepEqual(ids(barDashboards(list, undefined, 'dev_browser', pluginKind('browser'))), ['both', 'desk']);
   assert.deepEqual(ids(barDashboards(list, undefined, 'dev_phone', pluginKind('phone'))), ['both', 'pocket']);
   assert.deepEqual(shows(list, { paused: [], only: { desk: ['dev_phone'] } }, 'dev_phone'), ['both', 'pocket'], 'also when somebody chose that phone for it');
+});
+
+test('the order that is saved names all of them, also those that are paused or away', () => {
+  assert.deepEqual(barOrder(LIST, undefined, OWN_BAR), ['my-day', 'weather', 'sales']);
+  const chosen = choice({ [OWN_BAR]: { off: ['sales'], order: ['gone', 'weather'] } });
+  assert.deepEqual(barOrder(LIST, chosen, OWN_BAR), ['gone', 'weather', 'my-day', 'sales']);
+  assert.deepEqual(barOrder(LIST, chosen, 'dev_phone'), ['my-day', 'weather', 'sales'], 'another device has its own');
 });
 
 test('two of the same moment stand by name, and the list handed in keeps its order', () => {

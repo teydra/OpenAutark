@@ -380,8 +380,8 @@
    ]
   },
   "skills/autark/plugins.md": {
-   "v": 8,
-   "sha256": "7215de2d5b5d04c67cf98ede2c1324d44fb2853f5dffa7578855568a77ae86c2",
+   "v": 11,
+   "sha256": "dd2229760efa13e6cee959bcc209d3278fd28c0719e34ba5ca2404531abdb77d",
    "minApp": "0.3.76-beta.10",
    "uses": [
     "agents.list",
@@ -390,7 +390,6 @@
     "files.read",
     "models.list",
     "people.list",
-    "settings.change",
     "spaces.list",
     "tasks.list",
     "tools.call"

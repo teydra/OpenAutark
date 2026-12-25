@@ -9,7 +9,7 @@ minApp: 0.3.76-beta.10
 # Plugins and dashboards
 
 A plugin is a folder in `<data>/plugins` (`<data>` is Autark's data folder, named in my prompt). Its name is the plugin's
-name for Autark. With an HTML file in it, it has a dashboard: a page of the person's own, behind the first icon of the bar,
+name for Autark. With an HTML file in it, it has a dashboard: a page of the person's own, behind its own icon in the bar,
 on their PC, their phone and in the browser. With a `plugin.ts` in it, it does something by itself: a tool for every agent, an
 answer to what happens in Autark (from "Code of its own" on). Either file alone is a whole plugin, and one folder can have both.
 There is nothing to register, install or restart.
@@ -73,7 +73,7 @@ When they named only a wish ("something with my week"), I build my best reading 
 - `icon`: one of the app's own icons, such as `sun`, `house`, `chart-bar`, `calendar-blank`, `list-checks`, `lightning`,
   `lightbulb`, `clock`, `globe`, `brain`, `sparkle`, `users`, `squares-four`. It takes the colour of the bar, in light and dark. A
   picture of my own keeps its colours, so they have to be seen on both; with `icon` set here, the file `icon.svg` does not count.
-  A name the app has no icon for shows `squares-four`.
+  Without an icon, or with a name the app has none for, the first letter of the title stands in the bar.
 - `internet`: only when the page loads something from the web (below). It is about the page alone: `plugin.ts` reaches the web without it.
 - A folder whose name starts with a dot is no plugin, so a draft can wait in `.my-day`. A link to a folder elsewhere is none
   either: the files themselves lie here.
@@ -218,13 +218,14 @@ thing it needs is a single script: code that is loaded later (`import('./chart.j
    during a look is gone afterwards. `wf.call` rejects, because a look does not run the plugin's code: the picture shows what the page
    says then. `cut` marks a page longer than 2,400 px. Of a part that scrolls by itself only the first screen shows. A paused
    plugin has no look, and it takes the Autark app on a PC.
-3. In the app it stands behind the first icon of the bar (`#/dashboard`) once it is the one that shows.
+3. In the app it stands in the bar behind its own icon, and `#/dashboard/<folder>` opens it.
 4. I change something it shows, such as a to-do of mine, and see it move without a reload.
 
 ## Handing it over
-The first dashboard shows by itself. When there is another one already, the oldest keeps its place until the person picks:
-Settings › Plugins, "Show". When they asked for this one, I set it: `settings.change {set: {"plugins.dashboard": "my-day"}}`
-(the folder's name; with `"plugins.showDashboard": true` when dashboards were switched off). That choice holds on this PC.
+A new dashboard stands in the bar by itself, after those that are there, with its own icon. One without an `icon` shows
+the first letter of its title, so I give it one that says what it is. Each device has its own bar: the person takes a dashboard out, puts
+it back or moves it in the menu behind the name above an open one, in the menu of its icon (right click, or a long press on the
+phone) or in Settings › Plugins.
 Then one line to them: what it shows, where the icon is, and that they can tell me what to change. A plugin somebody gave
 them comes in with "Add a folder…" there, or I copy its folder to `<data>/plugins`. In Trust AI its `plugin.ts` runs the moment
 its folder lies there, with everything the person can do on this PC. So I read its files where they are now and tell the

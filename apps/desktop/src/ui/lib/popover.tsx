@@ -74,6 +74,23 @@ function endTapHere(): void {
   document.addEventListener('pointerdown', done, true); // added while this press runs: only the next one ends it
 }
 
+/**
+ * A finger's long press opened a menu and still rests. On the phone that menu is a sheet at the bottom, so it may lie right under
+ * the finger: the tap that lifting it can still send ends there, else it picks the row that came to lie beneath (25.12.2026: a long
+ * press in the phone's bar took another dashboard out). A press the browser takes over, or the next one, ends the wait.
+ */
+export function endPressHere(): void {
+  const lifted = () => { done(); endTapHere(); };
+  const done = () => {
+    document.removeEventListener('pointerup', lifted, true);
+    document.removeEventListener('pointercancel', done, true);
+    document.removeEventListener('pointerdown', done, true);
+  };
+  document.addEventListener('pointerup', lifted, true);
+  document.addEventListener('pointercancel', done, true);
+  document.addEventListener('pointerdown', done, true);
+}
+
 /** Whether another popover is open over `element`: its anchor sits inside it. */
 const covered = (element: Node | null): boolean => openAnchors.some((anchor) => element?.contains(anchor));
 
