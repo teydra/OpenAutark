@@ -2,6 +2,7 @@
 // and what it prints. Its crashes and its end stand in host-life.test.ts.
 
 import assert from 'node:assert/strict';
+import { homedir, tmpdir } from 'node:os';
 import test from 'node:test';
 import { alive, plugin, until } from './host-helpers.ts';
 
@@ -53,6 +54,24 @@ export default async (autark: Autark) => {
   await until('the failed hook is told', () => all.state.problem !== undefined);
   assert.deepEqual(all.state.problem, { message: 'no line today', file: 'plugin.ts', line: 9 });
   assert.deepEqual(await all.ask('key', 'my-models', null), { value: 'k' });
+});
+
+test('its process gets the variables a program needs to start and to find folders, and no other', { timeout: 120_000 }, async (t) => {
+  const given: Record<string, string> = {
+    GITHUB_TOKEN: 'invented-1', AWS_SECRET_ACCESS_KEY: 'invented-2', MY_OWN_TOKEN: 'invented-3', WORKFORCE_INVENTED: 'invented-4', NODE_OPTIONS: '--no-warnings', // not its own
+    LC_ALL: 'C', NO_PROXY: 'localhost', HTTP_PROXY: 'http://proxy.example.com:8080', HTTPS_PROXY: 'http://sam:invented-5@proxy.example.com:8080', // a proxy with a login in it stays here
+  };
+  const before = Object.fromEntries(Object.keys(given).map((name) => [name, process.env[name]]));
+  Object.assign(process.env, given);
+  t.after(() => { for (const [name, value] of Object.entries(before)) if (value === undefined) delete process.env[name]; else process.env[name] = value; });
+  const { plugin: one } = plugin(t, { 'plugin.js': "import os from 'node:os';\nexport default (autark) => { autark.tool('env', 'What it was given.', () => ({ env: { ...process.env }, home: os.homedir(), temp: os.tmpdir() })) }" });
+  const { env, home, temp } = await one.ask('tool', 'env', {}) as { env: Record<string, string>; home: string; temp: string };
+  t.diagnostic(`it sees: ${Object.keys(env).sort().join(', ')}`);
+  for (const name of ['GITHUB_TOKEN', 'AWS_SECRET_ACCESS_KEY', 'MY_OWN_TOKEN', 'WORKFORCE_INVENTED', 'NODE_OPTIONS', 'HTTPS_PROXY']) assert.equal(name in env, false, name);
+  assert.equal(JSON.stringify(env).includes('invented-'), false);
+  for (const name of ['LC_ALL', 'NO_PROXY', 'HTTP_PROXY']) assert.equal(env[name], given[name], name);
+  assert.deepEqual([home, temp], [homedir(), tmpdir()]);
+  assert.ok(Object.keys(env).some((name) => name.toUpperCase() === 'PATH'));
 });
 
 test('a tool that fails answers with its message and place, and the plugin goes on', { timeout: 120_000 }, async (t) => {

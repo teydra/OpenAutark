@@ -82,13 +82,46 @@ test('removed while it starts: its folder can be moved and nothing is left; a fo
   w.write('cards/plugin.ts', version('two'));
   await until('the tool is there', () => w.tools.has('plugin.cards.which'));
   w.set({ noBin: true });
-  await assert.rejects(w.plugins.remove('cards'), /Recycle Bin/);
+  await assert.rejects(w.plugins.remove('cards'), /Recycle Bin|Trash/);
   await until('its code runs again', () => w.tools.has('plugin.cards.which'));
   assert.match(await w.call('plugin.cards.which'), /\ntwo$/);
 
   rmSync(path.join(w.dir('cards'), 'plugin.ts'));
   await until('without its file it has no tool', () => w.tools.size === 0 && w.up() === 0);
   assert.equal((await w.plugins.get('cards')).code, undefined);
+});
+
+test('Remove takes what it saved and its log along, so a new plugin in a folder of the same name begins with nothing; a pause and a changed file keep both', { timeout: 240_000 }, async (t) => {
+  const keeps = (name: string): string => version(name, "  autark.tool('save', 'Saves.', (input) => autark.state.set(input));\n  autark.tool('saved', 'What it saved.', async () => { console.log('looked'); return await autark.state.get(); });\n");
+  const w = world(t, { files: { 'dice/plugin.ts': keeps('one'), 'cards/plugin.ts': keeps('cards') } });
+  const person = new TestClient(w.fixture.server, { kind: 'owner', desktop: true, person: true });
+  const log = path.join(w.fixture.paths.logs, 'plugins', 'dice.log');
+  const ready = (id: string): Promise<void> => until(`${id} is there`, () => w.tools.has(`plugin.${id}.saved`));
+  await ready('dice');
+  await ready('cards');
+  for (const id of ['dice', 'cards']) await w.call(`plugin.${id}.save`, { throws: 7 });
+
+  w.set({ paused: ['dice'] });
+  await until('it is off', () => !w.tools.has('plugin.dice.saved'));
+  w.set({ paused: [] });
+  await ready('dice');
+  w.write('dice/plugin.ts', keeps('two'));
+  await until('the new version runs', () => w.ran().some((run) => run.name === 'two'));
+  await ready('dice');
+  assert.match(await w.call('plugin.dice.saved'), /\n\{"throws":7\}$/, 'its next version reads it');
+  await until('its log is there', () => existsSync(log));
+
+  w.set({ noBin: true });
+  await assert.rejects(person.call('plugins.remove', { id: 'dice' }), /Recycle Bin|Trash/);
+  assert.deepEqual(w.kv.get('plugin-state', 'dice'), { throws: 7 }, 'it is still there, so it keeps all');
+  w.set({ noBin: false });
+  await person.call('plugins.remove', { id: 'dice' });
+  assert.deepEqual([w.kv.has('plugin-state', 'dice'), existsSync(log)], [false, false]);
+  assert.deepEqual(w.kv.get('plugin-state', 'cards'), { throws: 7 }, 'only its own');
+
+  w.write('dice/plugin.ts', keeps('another'));
+  await ready('dice');
+  assert.match(await w.call('plugin.dice.saved'), /\nnull$/);
 });
 
 test('a call that waits at a crash gets a plain error at once; broken twice it stays off until a file changes', { timeout: 240_000 }, async (t) => {

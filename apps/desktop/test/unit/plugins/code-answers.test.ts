@@ -22,13 +22,14 @@ const ANSWER_CHARS = 200_000;
 const redactor = new Redactor();
 redactor.set('sec_1', SECRET);
 
-function tools(ask: () => Promise<unknown>, offers: Partial<protocol.Offers> = {}): { defs: Map<string, ToolDef>; tools: PluginTools; run(signal?: AbortSignal, input?: object): Promise<ToolOutput> } {
+function tools(ask: () => Promise<unknown>, offers: Partial<protocol.Offers> = {}): { defs: Map<string, ToolDef>; tools: PluginTools; run(signal?: AbortSignal, input?: object): Promise<ToolOutput>; opened: string[] } {
   const defs = new Map<string, ToolDef>();
   const code: PluginCode = { offers: () => [{ id: 'dice', title: 'Dice', ...readOffers({ tools: [{ name: 'roll', about: 'Rolls.' }], ...offers }) }], ask, onChange: () => () => undefined };
   const all = new PluginTools(code, { register: (def) => { defs.set(def.name, def); }, unregister: (name) => { defs.delete(name); } });
-  const secrets = { use: async () => { throw new WorkforceError('not_found', 'There is no such secret.'); }, redact: (value: string) => redactor.redact(value) };
+  const opened: string[] = [];
+  const secrets = { use: async (id: string) => { opened.push(id); return 'an-invented-value'; }, redact: (value: string) => redactor.redact(value) };
   const run = async (signal = new AbortController().signal, input = {}): Promise<ToolOutput> => await defs.get('plugin.dice.roll')!.run(input as never, { signal, agent: { id: 'ag_1' }, services: { secrets } } as unknown as ToolContext);
-  return { defs, tools: all, run };
+  return { defs, tools: all, run, opened };
 }
 
 const said = (output: ToolOutput): string => output.content.map((item) => (item.type === 'text' ? item.text : '')).join('\n');
@@ -53,10 +54,23 @@ test('what Autark itself says about a call is not given out as the plugin\'s wor
   const over = new AbortController();
   over.abort();
   assert.match(said(await tools(fails(new Error('aborted'))).run(over.signal)), /^The call was stopped\./);
-  let asked = 0;
-  const output = await tools(async () => { asked++; }).run(undefined, { key: 'secret://sec_none' });
-  assert.match(said(output), /^There is no such secret\./);
-  assert.deepEqual([output.isError, output.effect?.status, asked], [true, 'failed', 0]);
+});
+
+test('the handle of a stored secret in the arguments, however deep: the call is refused before the plugin hears of it, and the vault stays shut', async () => {
+  let deep: unknown = 'Bearer secret://sec_1';
+  for (let n = 0; n < 40; n++) deep = n % 2 ? [deep] : { deep };
+  for (const input of [{ key: 'secret://sec_1' }, { url: 'https://example.com/?key=secret://sec_1&day=1' }, { headers: { auth: ['Bearer secret://sec_1'] } }, { 'secret://sec_1': true }, { deep }]) {
+    const got: unknown[] = [];
+    const { run, opened } = tools(((...ask: unknown[]) => { got.push(ask[3]); return Promise.resolve('done'); }) as never);
+    const output = await run(undefined, input);
+    assert.deepEqual([got, opened], [[], []], JSON.stringify(input).slice(0, 80));
+    assert.equal(said(output), 'A plugin gets no stored passwords or keys, so it was not asked; a key it needs lies in a file outside its folder, which its own code reads.');
+    assert.deepEqual([output.isError, output.effect?.status], [true, 'failed']);
+  }
+  const plain = { text: 'How do I write secret:// here?', list: [1, null, { a: 'b' }] };
+  const got: unknown[] = [];
+  assert.equal(said(await tools(((...ask: unknown[]) => { got.push(ask[3]); return Promise.resolve('done'); }) as never).run(undefined, plain)), `${MARK}\ndone`);
+  assert.deepEqual(got, [plain]);
 });
 
 test('an answer keeps its lines and loses only what nobody sees', async () => {

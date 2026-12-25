@@ -15,6 +15,7 @@ import type { ClientScope } from '../../shared/api/protocol.ts';
 import { HUMAN_ID } from '../../shared/ids.ts';
 import { COMPANY_CALENDAR, type CalendarEvent, type CalendarList } from '../../shared/model/calendar.ts';
 import type { ConversationSummary } from '../../shared/model/chat.ts';
+import type { CloudMachineView } from '../../shared/model/cloud-machine.ts';
 import type { Device } from '../../shared/model/devices.ts';
 import type { Account } from '../../shared/model/providers.ts';
 import { wakeSafeCaps } from '../devices/wake.ts';
@@ -78,7 +79,7 @@ function only<T extends object>(row: T, fields: ReadonlyArray<keyof T>): Partial
   return seen;
 }
 
-/** The answers and events whose rows a page has by their named fields (chats.get, accounts and devices: a plugin's code alone has them). */
+/** The answers and events whose rows a page has by their named fields (chats.get, accounts, cloud machines and devices: a plugin's code alone has them). */
 const VIEWS: Partial<Record<string, (value: never) => unknown>> = {
   'chats.list': (rows: ConversationSummary[]) => rows.map((row) => only(row, CHAT)),
   'chats.get': (row: ConversationSummary) => only(row, CHAT),
@@ -87,6 +88,7 @@ const VIEWS: Partial<Record<string, (value: never) => unknown>> = {
   'calendar.upserted': (row: CalendarEvent) => only(row, APPOINTMENT),
   'accounts.list': (rows: Account[]) => rows.map((row) => only(row, ACCOUNT)),
   'account.upserted': (row: Account) => only(row, ACCOUNT),
+  'cloud.list': (rows: CloudMachineView[]) => rows.map(({ url: _url, ...row }) => forPage(row)), // the address opens its session
   'device.upserted': (row: Device) => ({ ...forPage(row), caps: wakeSafeCaps(row.caps ?? {}) }), // as devices.list answers it
 };
 

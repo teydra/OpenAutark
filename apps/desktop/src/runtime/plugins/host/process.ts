@@ -12,9 +12,9 @@ import { fileURLToPath } from 'node:url';
 import type { ClientScope } from '../../../shared/api/protocol.ts';
 import { WorkforceError } from '../../../shared/errors.ts';
 import type { Bus } from '../../bus.ts';
-import { childEnv } from '../../engines/codex/server.ts';
 import type { RpcConnection } from '../../rpc/connection.ts';
 import type { Lease, Supervisor } from '../../system/supervisor.ts';
+import { pluginEnv } from './env.ts';
 import { PluginEars } from './events.ts';
 import { PluginLog } from './log.ts';
 import { isRecord, Lines, MAX_LINE, parseLine, problemLine, readOffers, readProblem, type AskKind, type FromHost, type Offers, type Problem, type ToHost } from './protocol.ts';
@@ -112,13 +112,6 @@ export function pluginProgram(): string | undefined {
     } catch { /* no file URL */ }
   }
   return program ?? undefined;
-}
-
-/** The runtime's own keys and tokens are not the plugin's: with the token it could pass for the person. */
-function pluginEnv(): NodeJS.ProcessEnv {
-  const env = childEnv(process.env, { ELECTRON_RUN_AS_NODE: '1' });
-  for (const name of Object.keys(env)) if (/^(WORKFORCE|AUTARK)_/i.test(name)) delete env[name];
-  return env;
 }
 
 export class PluginProcess {

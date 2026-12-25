@@ -35,8 +35,8 @@ export async function addFolder(from: string, dataDir: string, limits = ADD_LIMI
   if (within(source, data)) throw bad("This folder holds Autark's own data. Choose the plugin's folder.");
   if (within(realpathSync(plugins), source)) throw bad('This folder is one of your plugins already.');
   const names = await readdir(source);
-  if (!names.some((name) => /^(plugin\.json|dashboard\.html|index\.html)$/i.test(name))) {
-    throw bad('There is no plugin in this folder: it needs a file named index.html, dashboard.html or plugin.json.');
+  if (!names.some((name) => /^(plugin\.(json|ts|js)|dashboard\.html|index\.html)$/i.test(name))) {
+    throw bad('There is no plugin in this folder: it needs a file named index.html, dashboard.html, plugin.json, plugin.ts or plugin.js.');
   }
   const { files, folders } = await contents(source, limits);
   const coming = path.join(plugins, `.adding-${randomBytes(6).toString('hex')}`);

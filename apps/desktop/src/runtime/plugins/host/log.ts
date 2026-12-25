@@ -10,6 +10,11 @@ const MAX_FILE = 1024 * 1024;
 const MAX_WAITING = 256 * 1024;
 const MAX_TEXT = 8000;
 
+/** Both files of a removed plugin; one that something still holds stays. */
+export async function forgetLog(logDir: string, id: string): Promise<void> {
+  for (const end of ['.log', '.old.log']) await rm(path.join(logDir, `${id}${end}`), { force: true }).catch(() => undefined);
+}
+
 const two = (n: number): string => String(n).padStart(2, '0');
 function time(): string {
   const now = new Date();

@@ -267,6 +267,31 @@ test('an account and a PC come without where the login is kept and without the k
   await window.call('usage.list', { refresh: true });
   assert.deepEqual(asked, [false, true], 'the plugin reads what is known, the window has it asked again');
 });
+test('the settings and the cloud machines come without what lets someone in: no meeting address, no way to a model\'s key, no address of a session', async (t) => {
+  const f = rig(t, 'trust');
+  const [link, server, session] = ['https://meet.google.com/abc-defg-hij', 'https://models.example.com/invented-key/v1', 'https://claude.ai/code/session_invented'];
+  f.services.settings.update({ meetings: { addresses: [{ name: 'My room', address: link }] }, providers: { mine: { name: 'My models', protocol: 'openai-chat', url: server, key: 'secret://sec_invented', models: ['m1'] } } } as SettingsPatch);
+  Object.assign(f.services, { cloud: { jobs: { open: () => [], line: { views: () => [{ id: 'cl_1', name: 'Machine', state: 'ready', since: 1, url: session, account: 'Plan', jobs: [] }] } } } });
+  const [weather, window] = [PLUGIN, WINDOW].map((scope) => new TestClient(f.server, scope)) as [TestClient, TestClient];
+  for (const client of [weather, window]) await client.call('events.subscribe', { topics: ['system'] });
+  const heard: unknown[] = [];
+  const ears = new PluginEars(f.bus, PLUGIN, (_event, data) => heard.push(data));
+  t.after(() => ears.close());
+  ears.hear(['settings.updated']);
+  f.bus.emit('settings.updated', f.services.settings.get());
+  await settle();
+  for (const [way, got] of [['settings.get', await weather.call('settings.get')], ['the subscription', weather.events()], ['autark.on', heard]] as const) {
+    const seen = JSON.stringify(got);
+    assert.match(seen, /"providers":\{"mine":\{"name":"My models"/, `${way} brings the settings`);
+    for (const kept of [link, 'My room', server, 'sec_invented']) assert.equal(seen.includes(kept), false, `${way}: ${kept}`);
+  }
+  const machines = JSON.stringify(await weather.call('cloud.list'));
+  assert.ok(machines.includes('"name":"Machine"') && !machines.includes(session), machines);
+  const all = JSON.stringify([window.events(), await window.call('settings.get'), await window.call('cloud.list')]);
+  for (const kept of [link, server, 'sec_invented', session]) assert.ok(all.includes(kept), `the window has ${kept}`);
+  assert.ok(f.services.settings.get().meetings?.addresses?.length, 'what is stored stays as it is');
+});
+
 test('events: of the calendar it hears the rows calendar.list answers it, the person\'s own and the company\'s', async (t) => {
   const f = rig(t, 'trust');
   const weather = new TestClient(f.server, PLUGIN);
