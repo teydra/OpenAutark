@@ -137,29 +137,36 @@ export class OnAndroid {
     await this.running(240_000);
     await this.phone.open();
   }
-  /** The page's own process ends, as when something on the page brings it down; where the page stands that the app opened after it. */
-  async pageStops() {
+  /** The page's own process ends, as when something on the page brings it down; gives when the app had closed that page. Android writes
+   *  down first how the process ended, and until then DevTools offers the old page: that took 4 s on a slow emulator (25.12.2026). */
+  async endPage() {
     void this.page.ask('Page.crash').catch(() => undefined); // it can give no answer
-    await sleep(2000); await this.phone.picture('page-stopped'); // what the app says about it goes away again
+    await this.page.ended();
+    return Date.now();
+  }
+  /** That in front of the person: when it was, and where the page stands that the app opened after it. */
+  async pageStops() {
+    const ended = await this.endPage();
+    await sleep(1000); await this.phone.picture('page-stopped'); // what the app says about it goes away again
     await this.phone.attach();
     await until(() => this.page.text(), (text) => typeof text === 'string' && text.trim().length > 20, 'a new page after the old one stopped', 90_000);
     await sleep(3000); // the place it is sent to comes after its first words
-    return this.page.eval('location.hash');
+    return { ended, at: await this.page.eval('location.hash') };
   }
   /** The same twice behind the home screen, as Android ends the page of an app nobody looks at when memory is short: how many seconds
    *  lay between the two, whether the app opened no page after the second, and where the page stands once the person is back. */
   async pageStopsBehind() {
     await shell('input keyevent HOME'); await until(() => look(FRONT), (text) => /launcher/i.test(text), 'the home screen in front', 60_000); // see Person.home
     await sleep(1000);
-    const ends = [], end = () => { ends.push(Date.now()); void this.page.ask('Page.crash').catch(() => undefined); return sleep(2000); };
-    await end();
+    const first = await this.endPage();
     await this.phone.attach(); await sleep(5000);
-    await end(); await sleep(3000);
+    const second = await this.endPage();
+    await sleep(5000); // time enough for a page that must not come
     const rests = !await this.page.there();
     await this.phone.open();
     await until(() => this.page.text(), (text) => typeof text === 'string' && text.trim().length > 20, 'a page once the person is back', 90_000);
     await sleep(3000);
-    return { apart: Math.round((ends[1] - ends[0]) / 1000), rests, at: await this.page.eval('location.hash') };
+    return { apart: Math.round((second - first) / 1000), rests, at: await this.page.eval('location.hash') };
   }
   async network(on) {
     await shell(`svc wifi ${on ? 'enable' : 'disable'}; svc data ${on ? 'enable' : 'disable'}`);
