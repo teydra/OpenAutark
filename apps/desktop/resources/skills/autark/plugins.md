@@ -342,7 +342,7 @@ The `.catch` matters: an error nobody catches, also in a timer, ends the code. I
 | `autark.hook('turn', fn)` | before each turn of an agent: `fn({agent: {id, name}, chat?: {id, title}, reason, text})`, where `text` is what is new for the agent. The text (or list of texts) it returns stands in that turn under the plugin's name, up to 2,000 characters, 6,000 for all plugins together; nothing or `false` adds nothing |
 | `await autark.rpc(method, params)` | the calls that `wf call rpc.methods` marks with `plugin`, with their params: it reads what is in Autark, and the lines and tasks it writes stand under the plugin's name (below). Any other is refused, with a sentence that says what works instead: files of this PC the code reads itself with `node:fs`, and what a tool answered an agent or what lies on the person's other PCs does not come through this call |
 | `autark.provider({id, name, protocol, url, models?, key?})` | models from somewhere else. `protocol` is `openai-chat`, `openai-responses`, `anthropic` or `decision`; an example and the rest stand in "A model provider" below. A service that wants headers of its own: the code runs a small server on 127.0.0.1 that adds them, and `url` names that |
-| `autark.state.get()`, `.set(value)` | one value of up to 256 KB that stays until the plugin is removed. It is the same one the dashboard has as `wf.state`, so only one of the two writes it |
+| `autark.state.get()`, `.set(value)` | one value of up to 256 KB. It stays through a pause, a restart and changed files; Remove in Settings deletes it with the plugin's log. It is the same one the dashboard has as `wf.state`, so only one of the two writes it |
 | `autark.log(…)`, `console.log(…)` | a line in `<data>/logs/plugins/<folder>.log` |
 | `autark.id`, `autark.dir` | the folder's name, and its path. Relative file paths count from it too |
 
@@ -416,7 +416,9 @@ take the place of the person's dashboard.
 
 A key the plugin needs for a service lies in a file outside its folder, such as `.house/key.txt` in the person's home folder
 (`homedir()` of `node:os`), which the code reads with `node:fs`. I make the folder and tell them the path, and they put the key in, so it
-stands in no chat. Every program that runs as the person can read it. Whoever gets the plugin's folder gets everything in it, and `autark.state` is open to the dashboard and to every agent.
+stands in no chat. Every program that runs as the person can read it. Whoever gets the plugin's folder gets everything in it, and
+`autark.state` is open to the dashboard and to every agent. Autark's stored passwords and keys do not come to a plugin: a call to its
+tool with a `secret://` handle in it is refused before the code hears of it.
 
 ## When the code does not do what it should
 - **Where the reason stands.** `wf call plugins.list` has `problem` ("plugin.ts, line 12: …") and `code` with its `status` and the names
@@ -432,6 +434,8 @@ stands in no chat. Every program that runs as the person can read it. Whoever ge
   with those that do. What arrives shows `autark.on('message.created', (line) => console.log(line))`.
 - **It answers itself.** `message.created` comes for the plugin's own lines too. They have `authorKind: 'external'`, so a listener
   that writes leaves those out.
+- **An environment variable is missing.** The process gets those for the system, folders, language, proxy and certificates, no
+  others of this PC. What the code needs to know stands in a file. With a login in the proxy's address it gets no proxy.
 - **What it remembered is gone.** After a rest or a restart every variable begins anew; `autark.state` stays.
 - **The turn line is missing.** All plugins together have two seconds, so the text is prepared beforehand and only returned in
   the hook. During a call there is none.
