@@ -76,6 +76,8 @@ final class TalkCenter: ObservableObject {
     private var delivering: [Run] = []
     /// A tap is on its way to a recording.
     private var tapping = false
+    /// A sample for the pictures is shown: coming to the front does not clear it away as something old.
+    private var sample = false
     private let phone: Phone
 
     init(folder: URL? = nil, phone: Phone? = nil) {
@@ -268,7 +270,7 @@ final class TalkCenter: ObservableObject {
 
     /// What an earlier request left in sight goes once nothing waits any more, also when iOS closed the app in the middle of it.
     private func clearOld() {
-        guard waiting.isEmpty else { return }
+        guard waiting.isEmpty, !sample else { return }
         Task {
             guard !listening, delivering.isEmpty else { return }
             await endActivities(besides: nil)
@@ -342,6 +344,7 @@ final class TalkCenter: ObservableObject {
 
     /// -AutarkTalkDemo <phase>: a sample for the simulator's pictures; nothing is recorded.
     func demo(_ phase: TalkPhase) {
+        sample = true
         let run = Run()
         current = run
         Task {
