@@ -45,12 +45,12 @@ const TEXTS = {
 // The name comes from the app's own test voices, which its ear surely takes (test/phoneuse/hotword/clips.txt: the words end at 1.3 s).
 const NAME = { text: 'Hey Autark.', file: new URL('../../test/phoneuse/hotword/vctk-3.wav', import.meta.url), s: 1.3 };
 
-/** Each text spoken by the test voice, as samples. */
+/** Each text spoken by the test voice, as samples: without its random part, so that a sentence sounds the same in every run. */
 function spokenTexts() {
   const folder = path.join(out, 'sound'); mkdirSync(folder, { recursive: true });
   return Object.fromEntries(Object.entries(TEXTS).map(([name, text]) => {
     const file = path.join(folder, `${name}.wav`);
-    execFileSync(arg('python') ?? 'python3', ['-m', 'piper', '-m', voice, '-f', file, '--', text], { stdio: ['ignore', 'ignore', 'inherit'], timeout: 120_000 });
+    execFileSync(arg('python') ?? 'python3', ['-m', 'piper', '-m', voice, '--noise-scale', '0', '--noise-w', '0', '-f', file, '--', text], { stdio: ['ignore', 'ignore', 'inherit'], timeout: 120_000 });
     return [name, wavSamples(readFileSync(file))];
   }));
 }
