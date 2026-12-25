@@ -217,23 +217,33 @@ const PULL_TRIES = 4;
 /**
  * The phone's store (units.ts) pulls at each link-up, when a PC says it has something new and when the app comes to the
  * front; a failed pull tries again a few times (16.12.2026: before, it only warned and the chat could stay behind).
+ * Once per link-up, after the pull, it lets go what the PC removed as old meanwhile (the change list names no such line).
  * It asks the browser to keep the store (16.12.2026): a "best-effort" store may be evicted, and the chats with it.
  */
 function keepPhoneStore(): void {
-  const units = localPage()?.units;
-  if (!units) return;
+  const page = localPage();
+  if (!page) return;
+  const { units } = page;
   void navigator.storage?.persist?.().catch(() => false);
   let tries = 0;
   let timer: ReturnType<typeof setTimeout> | undefined;
+  let cleaned = false;
+  const dropOld = async (): Promise<void> => {
+    cleaned = true;
+    for (const { conversationId, before } of await rpc.call('chats.oldRemoved')) await page.dropOld(conversationId, before);
+  };
   const pull = (): void => {
     clearTimeout(timer);
-    void units.pull().then(() => { tries = 0; }, (error: unknown) => {
+    void units.pull().then(() => {
+      tries = 0;
+      if (!cleaned) void dropOld().catch((error: unknown) => { console.warn('[units] old lines stay until the next link', error); });
+    }, (error: unknown) => {
       console.warn('[units] not up to date yet', error);
       clearTimeout(timer);
       if (++tries <= PULL_TRIES) timer = setTimeout(pull, againIn(tries, PACE.link)); else tries = 0;
     });
   };
   rpc.serve('feed.changed', async () => { pull(); return { ok: true }; });
-  rpc.onOpen(pull);
+  rpc.onOpen(() => { cleaned = false; pull(); });
   document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible' && live()) pull(); });
 }

@@ -3,7 +3,8 @@
 // (pwa/local-page.ts), offline and after a broken link too. New things are taken by `feed.pull` ("what came after my
 // position"), page by page; the position of each PC is saved after each page (`units.pos`), so a lost link goes on there.
 // Whether a pull ever reached the end is saved with it (`full`): until then an empty kind may only be one not here yet.
-// A row replaces the one held only when it is newer (logical time, then clock, then writer); nothing falls out again.
+// A row replaces the one held only when it is newer (logical time, then clock, then writer); only the
+// lines the PC removed as old fall out again (`drop`).
 // The phone writes no rows of its own – its actions are calls the PC carries out.
 // Owns: the phone's rows and positions. Never: decides what it may have (the PC does) or writes a row.
 
@@ -132,6 +133,11 @@ export class PhoneUnits {
       await this.backend.set(POS, position);
       if (done) { if (generation === this.generation) this.filled.value = true; return; }
     }
+  }
+
+  /** These rows go without a word: whoever asks has taken them out of the page already. */
+  async drop(kind: string, ids: readonly string[]): Promise<void> {
+    for (const id of ids) await this.backend.delete(`${UNIT}${kind}/${id}`);
   }
 
   /** A removed device: everything goes. */

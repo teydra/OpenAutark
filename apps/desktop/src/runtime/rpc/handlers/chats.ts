@@ -7,6 +7,7 @@
 // the agent) – settings.mode is not written. B-078: settings.parentId places a chat under another one (null: back on top;
 // chat/children.ts checks it). Quests 20.11.2026: chats.thread finds or makes a task's room (tasks/thread.ts – rebuild
 // tasks P6: no message threads); chats.threadNews names the tasks whose room has unread lines.
+// Old messages go by themselves (chat/old-lines.ts): chats.oldLines says what a time would take, chats.oldRemoved what went.
 // One handler for every caller (point 22, rpc/actor.ts): a person of the organisation (F-52) lists, opens, reads and
 // searches only chats they read (people/access.ts chatAccess – F13 a CEO every company chat), from their visible time on,
 // ids in their view; starts chats and changes members by their own rules (people/rpc-chats.ts); opens a task's room only
@@ -21,7 +22,7 @@ import { meetingLink } from '../../../shared/model/outside-meeting.ts';
 import { isHumanActor } from '../../../shared/model/people.ts';
 import { chatTitleFor, memberName } from '../../chat/titles.ts';
 import { setParent } from '../../chat/children.ts';
-import { oldLines } from '../../chat/old-lines.ts';
+import { oldLines, oldRemoved } from '../../chat/old-lines.ts';
 import { membership } from '../../people/access.ts';
 import { saidHere } from '../../person/said.ts';
 import { asideScope } from '../../security/person-click.ts';
@@ -184,6 +185,10 @@ export function register(table: HandlerTable): void {
     const { chat } = who.reads(id(o));
     who.mayAct(chat.id); // only whoever can set the time is asked
     return oldLines(ctx.services, chat, o.keep as KeepTime, ctx.services.clock.now());
+  });
+  table.add('chats.oldRemoved', { ...PEOPLE, params: { type: 'object', description: 'Per chat: messages from before this time went from this PC as old – a phone that was away lets its copies go too.' } }, (_params, ctx) => {
+    const who = actorOf(ctx);
+    return oldRemoved(ctx.services.db).filter((chat) => who.access(chat.conversationId));
   });
   table.add('chats.thread', { ...PEOPLE, params: {
     type: 'object',

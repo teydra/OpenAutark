@@ -19,8 +19,8 @@ import { effect } from '@preact/signals';
 import type { TaskView } from '../../shared/model/tasks.ts';
 import { rpc } from './rpc.ts';
 import {
-  accounts, activity, allAgents, conversationMap, conversations, dropMessage, forgetChat, forgetSignInFailure, loadAll, models, signInFailures,
-  putMessage, receiveSettings, removeById, roomOf, route, shownConversationId, systemInfo, todoClock, todos, updateState, upsertById, upsertChat, usage,
+  accounts, activity, allAgents, conversationMap, conversations, dropBefore, dropMessage, forgetChat, forgetSignInFailure, loadAll, models,
+  signInFailures, putMessage, receiveSettings, removeById, roomOf, route, shownConversationId, systemInfo, todoClock, todos, updateState, upsertById, upsertChat, usage,
 } from './store.ts';
 import { dropTask, putTask, taskViews } from './task-map.ts';
 import { openWork } from './working.ts';
@@ -110,6 +110,7 @@ export function wireEvents(): void {
   rpc.on('message.created', (message) => { if (stored()) putMessage(message, true); });
   rpc.on('message.updated', (message) => { if (stored()) putMessage(message); });
   rpc.on('message.removed', ({ id, conversationId }) => { if (stored()) dropMessage(conversationId, id); });
+  rpc.on('messages.oldRemoved', ({ conversationId, before }) => { if (stored()) dropBefore(conversationId, before); });
 
   // tasks
   rpc.on('task.upserted', (task) => {

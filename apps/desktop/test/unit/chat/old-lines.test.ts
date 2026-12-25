@@ -4,14 +4,16 @@
 
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { removeOldLines, startOldLines } from '../../../src/runtime/chat/old-lines.ts';
+import { oldRemoved, removeOldLines, startOldLines } from '../../../src/runtime/chat/old-lines.ts';
 import { Feed } from '../../../src/runtime/devices/sync/feed.ts';
 import { RECLAIM_NS } from '../../../src/runtime/files/references.ts';
 import { askTarget } from '../../../src/runtime/people/ask-target.ts';
+import { OLD_GONE } from '../../../src/runtime/chat/lifecycle.ts';
 import { PersonTokens } from '../../../src/runtime/people/tokens.ts';
 import { threadOf } from '../../../src/runtime/tasks/thread.ts';
 import { HUMAN_ID } from '../../../src/shared/ids.ts';
 import type { ConversationSettings } from '../../../src/shared/model/chat.ts';
+import { peopleRig } from '../people/rig.ts';
 import { rpcFixture, OWNER, TestClient } from '../rpc/s1-helpers.ts';
 import { agent, harness, tick } from './harness.ts';
 
@@ -193,6 +195,42 @@ test('an old line that arrives between two portions and is not read yet stays, a
   assert.ok(h.of('messages.oldRemoved').every((event) => event.before <= lines[600]!.createdAt), 'no page drops it either');
 });
 
+test('what went is noted for a phone that was away: up to a line that came late, never less than before, and not for a deleted chat', async () => {
+  const h = setup();
+  const { chat, lines } = many(h, 30);
+  assert.deepEqual(oldRemoved(h.db), []);
+  await removeOldLines(h.services);
+  const gone = [{ conversationId: chat.id, before: lines[20]!.createdAt }];
+  assert.deepEqual(oldRemoved(h.db), gone);
+  const late = answer(h, chat.id, 'written offline two months ago');
+  h.db.run('UPDATE messages SET created_at = ? WHERE id = ?', [lines[5]!.createdAt, late.id]);
+  await removeOldLines(h.services);
+  assert.deepEqual(oldRemoved(h.db), [{ conversationId: chat.id, before: lines[5]!.createdAt }], 'it stands here, unread');
+  readAll(h, chat.id);
+  await removeOldLines(h.services);
+  assert.equal(oldRemoved(h.db)[0]!.before >= gone[0]!.before, true);
+  h.chats.remove(chat.id);
+  assert.deepEqual([oldRemoved(h.db), h.db.all('SELECT key FROM kv WHERE ns = ?', [OLD_GONE])], [[], []]);
+});
+
+test('a person of the organisation sees the time of their chats and what went there, and nothing of the others', async (t) => {
+  const r = peopleRig();
+  t.after(r.cleanup);
+  const anna = await r.join('Anna');
+  const make = (people: string[]) => {
+    const { id } = r.chats.create({ agentIds: ['ag_research'], people, createdBy: HUMAN_ID, settings: { keep: 'week' } });
+    for (let i = 0; i < 12; i++) { r.clock.advance(1); r.chats.send({ conversationId: id, authorId: HUMAN_ID, body: `line ${i}` }); }
+    r.chats.markRead(id, anna.person.id, r.chats.get(id)!.lastSeq);
+    return id;
+  };
+  const [hers, other] = [make([anna.person.id]), make([])];
+  r.clock.advance(60 * DAY);
+  await removeOldLines(r.services);
+  assert.deepEqual(oldRemoved(r.db).map((chat) => chat.conversationId).sort(), [hers, other].sort());
+  assert.deepEqual((await anna.client.call<Array<{ conversationId: string }>>('chats.oldRemoved')).map((chat) => chat.conversationId), [hers]);
+  assert.deepEqual((await anna.client.call<{ settings: ConversationSettings }>('chats.get', { id: hers })).settings, { keep: 'week' });
+});
+
 test('a chat set to keep everything between two portions keeps all that is left', async () => {
   const h = setup();
   const { chat, left } = many(h, 800);
@@ -238,9 +276,9 @@ test('before a time is set, a person hears how many messages it would take', asy
     daily(f, id, n);
     return id;
   }) as [string, string];
-  const asked = (id: string, keep: string) => owner.call<{ count: number; before?: number; offer: boolean }>('chats.oldLines', { id, keep });
+  const asked = (id: string, keep: string) => owner.call<{ count: number; offer: boolean }>('chats.oldLines', { id, keep });
   f.chats.send({ conversationId: small, authorId: AVA, authorKind: 'agent', body: 'quiet', silent: true });
-  assert.deepEqual(await asked(small, 'month'), { count: 119, before: f.clock.now() - 30 * DAY, offer: false }, 'too few to ask about');
+  assert.deepEqual(await asked(small, 'month'), { count: 119, offer: false }, 'too few to ask about');
   assert.deepEqual(await asked(small, 'always'), { count: 0, offer: false });
   assert.deepEqual([(await asked(big, 'month')).offer, (await asked(big, 'month')).count], [true, 250], 'quiet for 150 days: all but the last ten');
 

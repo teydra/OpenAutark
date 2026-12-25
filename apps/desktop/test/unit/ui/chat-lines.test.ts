@@ -1,15 +1,15 @@
 // A chat's lines in the store (src/ui/lib/store.ts, Einfach-Runde 29.11.2026): a new line of a chat with no list starts it
 // (create) – without create an unknown chat's line is ignored; the newest page of a chat is asked once at a time (a second
 // caller shares it) and merges the lines and removals that arrived while it was on its way (they win over the page); this
-// device's copy fills only an empty list and never covers lines the PC gave; a removed chat loses its lines; hooks hear of
-// every change.
+// device's copy fills only an empty list and never covers lines the PC gave; a removed chat loses its lines; the lines that
+// went as old go in one step; hooks hear of every change.
 // Owns: these assertions only. Never: a real socket, runtime or IndexedDB (rpc.call is a fake).
 
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import type { Message } from '../../../src/shared/model/chat.ts';
 import { rpc } from '../../../src/ui/lib/rpc.ts';
-import { dropMessage, forgetChat, listIsLive, loadMessages, messages, messagesFor, onListChange, putMessage, restoreList } from '../../../src/ui/lib/store.ts';
+import { dropBefore, dropMessage, forgetChat, listIsLive, loadMessages, messages, messagesFor, onListChange, putMessage, restoreList } from '../../../src/ui/lib/store.ts';
 
 const line = (conversationId: string, id: string, seq: number, extra: Partial<Message> = {}): Message => ({
   id, conversationId, seq, authorId: 'ag_1', authorKind: 'agent', kind: 'text', body: id, attachments: [], mentions: [],
@@ -60,6 +60,27 @@ test('dropMessage removes a line; forgetChat removes the chat\'s whole list; hoo
   } finally { stop(); }
   putMessage(line('ch_drop', 'm9', 9), true);
   assert.equal(heard.length, 4, 'a stopped hook hears nothing');
+});
+
+test('dropBefore takes every line from before that time in one step; a line on its way stays, and nothing old is no change', async () => {
+  let release!: (page: Message[]) => void;
+  stubList(() => new Promise<Message[]>((resolve) => { release = resolve; }));
+  for (const seq of [1, 2, 3, 4]) putMessage(line('ch_old', `m${seq}`, seq), true);
+  putMessage(line('ch_old', 'mine', 0, { state: 'sending' }), true, false);
+  const loading = loadMessages('ch_old');
+  const heard: string[] = [];
+  const stop = onListChange((id) => heard.push(id));
+  try {
+    assert.deepEqual(dropBefore('ch_old', 1003), ['m1', 'm2'], 'they are named for whoever keeps a copy');
+    assert.deepEqual(ids('ch_old'), ['m3', 'm4', 'mine']);
+    assert.deepEqual(heard, ['ch_old'], 'one change, however many went');
+    assert.deepEqual(dropBefore('ch_old', 1003), []);
+    assert.deepEqual(dropBefore('ch_never_held', 1003), []);
+    assert.equal(heard.length, 1);
+  } finally { stop(); }
+  release([1, 2, 3, 4].map((seq) => line('ch_old', `m${seq}`, seq)));
+  await loading;
+  assert.deepEqual(ids('ch_old').filter((id) => id !== 'mine'), ['m3', 'm4'], 'a page asked for before does not bring them back');
 });
 
 test('loadMessages: a line that arrived while the page was on its way is kept, a line removed meanwhile stays removed', async () => {

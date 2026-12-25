@@ -149,6 +149,18 @@ export function dropMessage(conversationId: string, id: string): void {
   listChanged(conversationId);
 }
 
+/** The chat's lines from before this time went as old ones (runtime/chat/old-lines.ts): in one step; returns their ids. */
+export function dropBefore(conversationId: string, before: number): string[] {
+  const list = messages.get(conversationId);
+  const old = (message: Message): boolean => message.createdAt < before && !isSending(message);
+  const ids = (list?.value ?? []).filter(old).map((message) => message.id);
+  if (!list || !ids.length) return [];
+  for (const id of ids) { forgetLineTick(conversationId, id); inFlight.get(conversationId)?.set(id, null); }
+  list.value = list.value.filter((message) => !old(message));
+  listChanged(conversationId);
+  return ids;
+}
+
 /** A chat that is gone (removed, or no longer this device's): its lines go too. */
 export function forgetChat(conversationId: string): void {
   forgetChatTicks(conversationId);

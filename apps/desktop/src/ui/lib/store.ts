@@ -44,8 +44,8 @@ import type { Task } from '../../shared/model/tasks.ts';
 export { route, isMobile };
 export { isSending };
 export {
-  dropMessage, forgetChat, historyComplete, listIsLive, loadMessages, loadOlder, markRead, messages, messagesFor, newestLine, onListChange,
-  putMessage, restoreList,
+  dropBefore, dropMessage, forgetChat, historyComplete, listIsLive, loadMessages, loadOlder, markRead, messages, messagesFor, newestLine,
+  onListChange, putMessage, restoreList,
 } from './chat-lines.ts';
 
 export const conversations = signal<ConversationSummary[]>([]);

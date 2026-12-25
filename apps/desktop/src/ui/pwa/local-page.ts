@@ -10,6 +10,8 @@
 // read mark stays the PC's 'reads' unit; until it comes back (the phone's sync link can be down for minutes), the line this
 // phone named in its chats.markRead stands in for it – the furthest of the two counts, as on the PC (never back), and it
 // goes when the unit reaches it or the call fails.
+// The PC's old messages go once a day (runtime/chat/old-lines.ts) and its change list does not say so: install.ts asks for
+// them at each link-up, `dropOld` takes them out here.
 // Owns: reading the store into the signals, whether it was filled once, and keeping them current; a phone app's one store.
 // Never: writes a unit (the PC stamps every action), calls the PC, or runs outside a phone app.
 
@@ -20,7 +22,7 @@ import type { Message } from '../../shared/model/chat.ts';
 import type { Person } from '../../shared/model/people.ts';
 import type { TaskView } from '../../shared/model/tasks.ts';
 import { activity, allAgents, conversations, removeById, upsertById } from '../lib/store.ts';
-import { dropMessage, forgetChat, messages, onListChange, onRead, putMessage, restoreList } from '../lib/chat-lines.ts';
+import { dropBefore, dropMessage, forgetChat, messages, onListChange, onRead, putMessage, restoreList } from '../lib/chat-lines.ts';
 import { isSending } from '../lib/chat-order.ts';
 import { storeFilled } from '../lib/local-store.ts';
 import { dropTask, isOpenTask, putTasks, runningIds, taskViews } from '../lib/task-map.ts';
@@ -147,6 +149,13 @@ export class LocalPage {
     } finally {
       this.applying = false;
     }
+  }
+
+  /** The PC removed the chat's lines from before this time as old: they go here too, from the page and the store. */
+  async dropOld(id: string, before: number): Promise<void> {
+    const ids = dropBefore(id, before);
+    for (const line of ids) this.lineChat.delete(line);
+    await this.units.drop('messages', ids);
   }
 
   /** A chat's lines changed (a unit, a line on its way, an action's answer, an older page): its summary follows. */

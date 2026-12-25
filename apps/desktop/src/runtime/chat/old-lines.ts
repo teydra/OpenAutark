@@ -4,7 +4,8 @@
 // What holds a message back, and with it everything after it: it is one of the last ten, a person who reads on this PC has not read
 // it, or a question to a person hangs on it that is still open. The room of an open task keeps everything.
 // A chat's first removal comes a day after its time was set, so setting it back within that day undoes it.
-// Owns: that border and the removal. Never: touches a chat without `keep`, or cancels a task.
+// A phone holds copies of its PC's lines: with the app open an event tells it, one that was away asks (`oldRemoved`).
+// Owns: that border, the removal and the note of what went. Never: touches a chat without `keep`, or cancels a task.
 
 import type { ConversationSettings, KeepTime, Message } from '../../shared/model/chat.ts';
 import type { ChatService, RuntimeServices } from '../contracts.ts';
@@ -12,9 +13,10 @@ import { json, type Db } from '../db/database.ts';
 import { Feed, OLD } from '../devices/sync/feed.ts';
 import { DAY_MS } from '../knowledge/age.ts';
 import { isKeepTime } from './keep.ts';
-import { BLOCK_STATE } from './lifecycle.ts';
+import { BLOCK_STATE, OLD_GONE } from './lifecycle.ts';
 import { MessageRepo } from './message-repo.ts';
 import { canReclaim, messageAppTakes, messageFileIds, ofMessages, queueReclaim } from './reclaim.ts';
+import { KvRepo } from '../store/kv.ts';
 import { APP_FILES_NS } from '../tasks/app-files.ts';
 
 type Services = Pick<RuntimeServices, 'db' | 'bus' | 'clock' | 'scheduler' | 'log'> & Partial<Pick<RuntimeServices, 'files'>>;
@@ -50,11 +52,11 @@ export function worthKeep(chats: Pick<ChatService, 'messages'>, chat: { id: stri
   return line !== undefined && line.createdAt < now - DAYS.month * DAY_MS;
 }
 
-/** What a time would take from the chat today, for whoever is about to set it: how many messages a person sees, and from before when. */
-export function oldLines(s: { db: Db; chats: Pick<ChatService, 'messages'> }, chat: { id: string; settings: ConversationSettings }, keep: KeepTime, now: number): { count: number; before?: number; offer: boolean } {
+/** What a time would take from the chat today, for whoever is about to set it: how many messages a person sees. */
+export function oldLines(s: { db: Db; chats: Pick<ChatService, 'messages'> }, chat: { id: string; settings: ConversationSettings }, keep: KeepTime, now: number): { count: number; offer: boolean } {
   const before = oldBefore(s.db, chat.id, { keep }, now);
   const count = before === undefined ? 0 : new MessageRepo(s.db).seenBefore(chat.id, before);
-  return { count, ...(count ? { before } : {}), offer: count > 0 && worthKeep(s.chats, chat, now) };
+  return { count, offer: count > 0 && worthKeep(s.chats, chat, now) };
 }
 
 /**
@@ -81,6 +83,14 @@ function openQuestion(db: Db, conversationId: string): number | undefined {
 /** Did this message go as an old one here? */
 export function wentOld(db: Db, messageId: string): boolean {
   return Boolean(db.get(`SELECT 1 FROM feed WHERE kind = 'messages' AND id = ? AND h = ? AND NOT EXISTS (SELECT 1 FROM messages WHERE id = feed.id)`, [messageId, OLD]));
+}
+
+/** Per chat: everything from before this time went here as old. A line that came late and still stands ends it. */
+export function oldRemoved(db: Db): Array<{ conversationId: string; before: number }> {
+  return new KvRepo(db).list<number>(OLD_GONE).map(({ key, value }) => {
+    const oldest = db.get<{ at: number | null }>('SELECT MIN(created_at) AS at FROM messages WHERE conversation_id = ?', [key])?.at;
+    return { conversationId: key, before: Math.min(value, Number(oldest ?? value)) };
+  });
 }
 
 /** The daily run; returns its end. */
@@ -120,6 +130,8 @@ function removePortion(s: Services, conversationId: string): number {
   if (!rows.length) return 0;
   const ids = rows.map((row) => row.id);
   const these = `(${ids.map(() => '?').join(', ')})`;
+  const gone = rows.length < PORTION ? before : Number(rows.at(-1)!.created_at) + 1;
+  const notes = new KvRepo(s.db);
   s.db.tx(() => {
     // The clean-up looks for other uses of a file only after this transaction.
     if (canReclaim(s.files)) queueReclaim(s.files, [...new Set([...rows.flatMap((row) => messageFileIds({ ...row, attachments: json(row.attachments, []) })), ...messageAppTakes(s.db, ids)])]);
@@ -127,7 +139,8 @@ function removePortion(s: Services, conversationId: string): number {
     s.db.run(`DELETE FROM messages_fts WHERE rowid IN (SELECT rowid FROM messages WHERE id IN ${these})`, ids);
     s.db.run(`DELETE FROM messages WHERE id IN ${these}`, ids);
     new Feed(s.db, () => s.clock.now()).keptOld('messages', ids);
+    notes.set(OLD_GONE, conversationId, Math.max(gone, notes.get<number>(OLD_GONE, conversationId) ?? 0), s.clock.now());
   });
-  s.bus.emit('messages.oldRemoved', { conversationId, before: rows.length < PORTION ? before : Number(rows.at(-1)!.created_at) + 1 });
+  s.bus.emit('messages.oldRemoved', { conversationId, before: gone });
   return rows.length;
 }

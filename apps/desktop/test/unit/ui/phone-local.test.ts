@@ -2,8 +2,8 @@
 // and new ones appended): the phone pulls a PC's change list (ui/pwa/units.ts), and the page's chats with their summaries,
 // each chat's lines, the tasks and the agents come from that store (ui/pwa/local-page.ts, the per-kind step
 // ui/pwa/unit-views.ts) – the same views the PC makes of the same rows, a line's place by its time. A line on its way is
-// replaced by the PC's row with its id when the phone links again; nothing ever falls out; a reload shows everything without
-// a call; the one store (ui/pwa/device-copy.ts) keeps no list of its own there and forgets the rows on 4403.
+// replaced by the PC's row with its id when the phone links again; nothing falls out but the lines the PC removed as old; a
+// reload shows everything without a call; the one store (ui/pwa/device-copy.ts) keeps no list of its own there and forgets the rows on 4403.
 // Owns: these assertions. Never: a real channel or IndexedDB (the rig's net and a map).
 
 import { test, type TestContext } from 'node:test';
@@ -19,6 +19,7 @@ import { rpc } from '../../../src/ui/lib/rpc.ts';
 import { session } from '../../../src/ui/lib/session.ts';
 import { allAgents, cachedAt, conversationMap, conversations, forgetChat, loadMessages, loadOlder, loaded, markRead, messages, messagesFor, putMessage, settings } from '../../../src/ui/lib/store.ts';
 import { dropTask, taskViews } from '../../../src/ui/lib/task-map.ts';
+import { oldRemoved, removeOldLines } from '../../../src/runtime/chat/old-lines.ts';
 import { AgentRepo } from '../../../src/runtime/store/agents.ts';
 import { newId, SYSTEM_ID } from '../../../src/shared/ids.ts';
 import type { Message } from '../../../src/shared/model/chat.ts';
@@ -248,6 +249,50 @@ test('nothing falls out of the store: a year without a link, then only the new l
   assert.ok(taskViews.peek().has(done.id), 'a task finished a year ago is still there');
   assert.ok(taskViews.peek().has(task.id));
 });
+
+test('what the PC removed as old meanwhile goes on the phone too, from the page and the store; a reload and the next pull do not bring it back', async (t) => {
+  asPhone(t);
+  const net = new Net();
+  const { a, chat } = office(net);
+  const backend = memoryBackend();
+  const units = phoneOn(net, a, backend);
+  a.sync.core.online('dev_phone');
+  await settle();
+  const page = new LocalPage(units);
+  t.after(() => page.stop());
+  await page.start();
+  a.sync.core.offline('dev_phone');
+
+  // While the phone is away: ten more lines, the chat gets a time, and the first three lines are too old.
+  a.h.chats.markRead(chat.id, 'human', a.h.chats.messages(chat.id).at(-1)!.seq);
+  a.h.clock.advance(20 * DAY);
+  const news = Array.from({ length: 10 }, (_, n) => {
+    a.h.clock.advance(1_000);
+    return a.h.chats.send({ conversationId: chat.id, authorId: 'ag_mara', authorKind: 'agent', body: `Day ${n}` });
+  });
+  a.h.chats.update(chat.id, { settings: { keep: 'week' } }, 'human');
+  a.h.clock.advance(2 * DAY);
+  await removeOldLines(a.h.services);
+  const left = a.h.chats.messages(chat.id).map((line) => line.body);
+  assert.deepEqual(left, news.map((line) => line.body), 'the PC holds the last ten');
+
+  a.sync.core.online('dev_phone');
+  await settle();
+  assert.equal(lines(chat.id).length, left.length + 4, 'the change list alone does not tell the phone');
+  assert.equal((backend.data.get('units.pos') as { retry?: unknown }).retry, undefined, 'and a line without its row is not asked for again and again');
+  for (const one of oldRemoved(a.h.db)) await page.dropOld(one.conversationId, one.before);
+  assert.deepEqual(lines(chat.id).map((line) => line.body), left);
+  assert.equal(conversationMap.peek().get(chat.id)?.unread, a.h.chats.summary(chat.id).unread, 'unread as the PC counts');
+
+  page.stop();
+  blank();
+  const again = new LocalPage(new PhoneUnits(backend, askOf(a)));
+  t.after(() => again.stop());
+  await again.start();
+  await again.units.pull();
+  assert.deepEqual(lines(chat.id).map((line) => line.body), left, 'a new page on the same store');
+});
+
 test('a reload shows everything from the store at once, without a call; the one store keeps no list of its own and forgets the units on 4403', async (t) => {
   const calls = asPhone(t);
   const net = new Net();
