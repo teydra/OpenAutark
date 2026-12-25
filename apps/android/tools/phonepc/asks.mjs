@@ -2,7 +2,7 @@
 // a throwaway company with two PCs of one person (company.mjs), that person's phone in an emulator, and further runtimes that ask with
 // their code. The phone listens to one of the two PCs. A request waits at the other one or at this one, by whom the asking runtime finds.
 // Behind the home screen: Android shows the request's own notification, and it goes when a PC answers. With the app in front: no
-// notification, the page says it itself – as a row in Settings › Devices, elsewhere as a toast.
+// notification, the page says it itself – in Settings › Devices as a row, elsewhere as a toast in the status line.
 // Owns: the order of the steps and what must hold after each. Never: a real company, account or phone; prints a request's code or number,
 // or keeps a picture or the page's text while one is open.
 // Run: node asks.mjs --runtime <folder with app/> --relay <services/remote-relay> --out <empty folder> --apk <apk>
@@ -92,27 +92,38 @@ async function main() {
       fact(`${where}: ${accept ? 'accepted' : 'declined'} on the ${at === holder ? 'PC that holds it' : 'other PC'}, the notification is gone ${seconds(answered)} s later`);
     });
   };
-  /** In front, at that place of the page: the page says it, Android shows nothing. */
+  /** Where the page speaks of a request now: `toast` in the status line (ui/shell/StatusLine.tsx), `row` anywhere else on it. */
+  const spoken = async () => JSON.parse(await phone.page.eval(`(() => {
+    const times = (el) => (el?.innerText ?? '').split('asks to join').length - 1;
+    const toast = times(document.querySelector('.status-host'));
+    return JSON.stringify({ row: times(document.body) > toast, toast: toast > 0 });
+  })()`));
+  const named = (said) => ['row', 'toast'].filter((one) => said[one]).join(' and ') || 'nothing';
+  /** In front, at that place of the page: the page says it there as `as`, Android shows nothing. */
   const front = (asker, holder, route, as) => async () => {
     await phone.openSettings();
     await phone.page.go(route);
     await sleep(2000);
-    const says = async () => (await phone.page.text())?.includes('asks to join');
-    if (await says()) throw new Error('the page speaks of a request before there is one');
+    if (named(await spoken()) !== 'nothing') throw new Error('the page speaks of a request before there is one');
     await asks(asker, holder, async (tag, shown, answer) => {
-      await yes(says, `the request on the page as ${as}`, RINGS);
-      const after = seconds(shown);
-      for (let looks = 0; looks < 5; looks += 1) { if (await phone.notified(tag)) throw new Error('Android shows a notification although the app is in front'); await sleep(2000); }
+      await yes(async () => (await spoken())[as], `the request on the page as a ${as}`, RINGS);
+      const after = seconds(shown), seen = { row: false, toast: false };
+      let now = seen;
+      for (let looks = 0; looks < 5; looks += 1) {
+        if (await phone.notified(tag)) throw new Error('Android shows a notification although the app is in front');
+        now = await spoken();
+        seen.row ||= now.row; seen.toast ||= now.toast;
+        await sleep(2000);
+      }
       await answer(holder, false);
-      await yes(async () => !await says(), `${as} to go after the answer`, RINGS);
-      fact(`app in front, ${route}: ${as} after ${after} s and no notification; ${as} is gone after the answer`);
+      await yes(async () => named(await spoken()) === 'nothing', 'the page to stop speaking of the request after the answer', RINGS);
+      fact(`app in front, ${route}: ${as} after ${after} s, in 10 s seen as ${named(seen)}, before the answer ${named(now)}, no notification; after the answer nothing is left`);
     });
   };
-
   const far = await start('asks-there', `127.0.0.4,${address(there)}`);
   await step('the request waits at the other PC', behind(far, there, there, false, 'phone at the PC that only shows the request'));
-  await step('the app in front, at the devices', front(far, there, '#/settings/devices', 'a row'));
-  await step('the app in front, elsewhere', front(far, there, '#/tasks', 'a toast'));
+  await step('the app in front, at the devices', front(far, there, '#/settings/devices', 'row'));
+  await step('the app in front, elsewhere', front(far, there, '#/tasks', 'toast'));
   await far.stop();
   const near = await start('asks-here', `127.0.0.5,${address(here)}`);
   await step('the request waits at the phone’s own PC', behind(near, here, there, true, 'phone at the PC that holds the request'));
