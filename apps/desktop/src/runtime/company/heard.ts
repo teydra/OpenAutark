@@ -20,7 +20,7 @@ import { KvRepo } from '../store/kv.ts';
 import type { Removal } from '../../shared/company/index.ts';
 import { accountsOf, beginNotes, tiesOf, type Loss, type Tie } from './origin.ts';
 import { pairedLater } from '../numbers/pairing.ts';
-import { isBack, liveDevice, setHolds } from './rules.ts';
+import { bringsBack, liveDevice, setHolds } from './rules.ts';
 
 const NS = 'company';
 /** How far another device's clock may be off. */
@@ -72,6 +72,9 @@ export const removalsOf = (db: Db): Removal[] => new KvRepo(db).get<Removal[]>(N
 
 type Lates = Map<string, boolean>;
 
+/** What the devices list has of one key: the entry that counts, as deviceByKey finds it, and when a phone was paired with it last. */
+interface Seen { row: DeviceEntry; paired: number }
+
 /** Who is held, by key, as last worked out for these numbers (restoreHolds). */
 const tied = new WeakMap<Numbers, ReadonlyMap<string, Tie>>();
 export const tiesHere = (numbers: Numbers | undefined): ReadonlyMap<string, Tie> => (numbers && tied.get(numbers)) ?? new Map();
@@ -86,17 +89,38 @@ export class HeardList {
   /** Which of the kept ones are late, each worked out once; one being asked about counts as standing. */
   private readonly lates: Lates = new Map();
   private readonly gones = new Map<string, Removal | undefined>();
+  private readonly kept: ReadonlyMap<string, Removal>;
+  private rows: Map<string, Seen> | undefined;
+  private brought: Record<string, Brought> | undefined;
   constructor(db: Db, numbers: Numbers | undefined, ties = tiesHere(numbers)) {
     this.db = db;
     this.numbers = numbers;
     this.ties = ties;
     this.removals = removalsOf(db);
-    const kept = new Map(this.removals.map((one) => [one.key, one.at]));
-    this.notes = Object.fromEntries(Object.entries(new KvRepo(db).get<Record<string, Heard>>(NS, 'heard') ?? {}).filter(([key, note]) => note.of === kept.get(key)));
+    this.kept = new Map(this.removals.map((one) => [one.key, one]));
+    this.notes = Object.fromEntries(Object.entries(new KvRepo(db).get<Record<string, Heard>>(NS, 'heard') ?? {}).filter(([key, note]) => note.of === this.kept.get(key)?.at));
   }
 
-  of(key: string): Removal | undefined { return this.removals.find((one) => one.key === key); }
+  of(key: string): Removal | undefined { return this.kept.get(key); }
   note(key: string): Heard | undefined { return this.notes[key]; }
+
+  /** The devices list by key, read once for all that is asked here, not anew for each removal. */
+  private seen(key: string): Seen | undefined {
+    if (!this.rows) {
+      this.rows = new Map();
+      for (const row of this.numbers?.devices({ withRemoved: true }) ?? []) {
+        if (!row.key) continue;
+        const had = this.rows.get(row.key);
+        const inUse = row.removedAt === undefined;
+        const later = !had || (inUse === (had.row.removedAt === undefined) ? row.addedAt >= had.row.addedAt : inUse);
+        this.rows.set(row.key, { row: later ? row : had.row, paired: Math.max(had?.paired ?? -Infinity, row.kind === 'phone' ? row.addedAt : -Infinity) });
+      }
+    }
+    return this.rows.get(key);
+  }
+
+  /** Whether a phone taken out at `at` was paired again since (rules.ts isBack). */
+  back(key: string, at: number): boolean { return bringsBack({ kind: 'phone', addedAt: this.seen(key)?.paired ?? -Infinity }, at); }
 
   /** From when on nothing the device of this removal said counts: from when it was out, or the one it waited for (waitsFor). */
   since(removal: Removal, lates: Lates = this.lates): number {
@@ -142,9 +166,8 @@ export class HeardList {
   gone(key: string): Removal | undefined {
     if (!this.gones.has(key)) {
       const removal = this.of(key);
-      const row = this.numbers?.deviceByKey(key);
-      const back = removal && this.numbers && ((row && row.removedAt === undefined) || isBack(this.numbers, key, removal.at));
-      this.gones.set(key, back ? undefined : removal);
+      const row = removal && this.seen(key)?.row;
+      this.gones.set(key, removal && ((row && row.removedAt === undefined) || this.back(key, removal.at)) ? undefined : removal);
     }
     return this.gones.get(key);
   }
@@ -159,7 +182,7 @@ export class HeardList {
   /** The removal the device with this key is held for, or was when it was taken out itself. A phone paired again since is another row. */
   private waitsFor(key: string): Removal | undefined {
     const tie = this.ties.get(key);
-    const row = tie && this.numbers?.deviceByKey(key);
+    const row = tie && this.seen(key)?.row;
     return tie && (!row || row.removedAt !== undefined || row.ref === tie.ref) ? this.of(tie.of) : undefined;
   }
 
@@ -223,9 +246,8 @@ export class HeardList {
    */
   private cameWith(removal: Removal, signed: readonly Removal[], out: Removal, told: Record<string, Brought> = {}, teller?: string): Map<string, number> {
     if (!this.numbers) return new Map();
-    const own = broughtOf(this.db);
-    const known = new Set(this.numbers.devices({ withRemoved: true }).map((device) => device.key));
-    const says = Object.entries(told).filter(([key]) => (own[key] ? hadFrom(own[key], teller) : !known.has(key)));
+    const own = (this.brought ??= broughtOf(this.db));
+    const says = Object.entries(told).filter(([key]) => (own[key] ? hadFrom(own[key], teller) : !this.seen(key)));
     const notes = { ...own, ...Object.fromEntries(says.map(([key, note]) => [key, { ...note, at: Math.min(note.at, own[key]?.at ?? note.at) }])) };
     // The source can speak separately. Those out by the other word cannot give that word a new origin either way.
     const excluded = new Set([out.key, ...broughtBy(this.db, this.numbers, out.key, out.at, undefined, own)]);
@@ -288,7 +310,10 @@ const selfKeyOf = (numbers: Numbers): string | undefined => {
   const n = numbers.self()?.device;
   return n === undefined ? undefined : numbers.device(n)?.key;
 };
-const sameTies = (a: ReadonlyMap<string, Tie>, b: ReadonlyMap<string, Tie>): boolean => a.size === b.size && [...a].every(([key, tie]) => b.has(key) && b.get(key)!.ref === tie.ref);
+const sameHeld = (a: ReadonlyMap<string, Tie>, b: ReadonlyMap<string, Tie>): boolean => a.size === b.size && [...a].every(([key, tie]) => b.has(key) && b.get(key)!.ref === tie.ref);
+/** All a page shows of a hold (held-view.ts) and the next pass asks of it, to tell whether it changed. */
+export const tieText = (tie: Tie | undefined): string => (tie ? JSON.stringify([tie.ref, tie.of, tie.leads, tie.waits]) : '');
+const sameTies = (a: ReadonlyMap<string, Tie>, b: ReadonlyMap<string, Tie>): boolean => a.size === b.size && [...a].every(([key, tie]) => tieText(b.get(key)) === tieText(tie));
 
 /**
  * Works out from what is kept which devices are held (origin.ts), from the start each time, and holds just those. One that is held
@@ -310,7 +335,7 @@ export function restoreHolds(db: Db, numbers: Numbers): boolean {
   const before = tiesHere(numbers);
   tied.set(numbers, ties);
   setHolds(numbers, ties);
-  return !sameTies(before, ties);
+  return !sameHeld(before, ties);
 }
 
 /** Whether the entry `now` tells of a device that came just now: `was`, its entry until then, is none, or – of a phone – an earlier pairing. */

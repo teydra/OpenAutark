@@ -33,6 +33,12 @@ export function listedDevice(numbers: Numbers, key: string | undefined): DeviceE
   return device?.removedAt === undefined ? device : undefined;
 }
 
+/**
+ * Every device in the list here that is not removed, the held ones too: whoever asks which devices somebody has asks this.
+ * `numbers.devices()` leaves the held ones out – that is the question who has a say, a link or a tick.
+ */
+export const listedDevices = (numbers: Pick<Numbers, 'devices'>): DeviceEntry[] => numbers.devices({ withRemoved: true }).filter((device) => device.removedAt === undefined);
+
 /** The entry of this key when it is held here: listed, not removed, and without a say until it is let go. */
 export function heldDevice(numbers: Numbers, key: string | undefined): DeviceEntry | undefined {
   const device = listedDevice(numbers, key);
@@ -51,10 +57,10 @@ export function userOfKey(numbers: Numbers, key: string | undefined): UserEntry 
   return device ? numbers.user(device.user) : undefined;
 }
 
-/** Whether a listed, not removed device is the user's with this record id. */
+/** Whether a listed, not removed device is the user's with this record id; one held here is. */
 export function holdsDevice(numbers: Numbers | undefined, ref: string): boolean {
   const user = numbers?.userOf(ref);
-  return user !== undefined && numbers!.devices().some((device) => device.user === user.n);
+  return user !== undefined && listedDevices(numbers!).some((device) => device.user === user.n);
 }
 
 export const isCeo = (user: UserEntry | undefined): boolean => user?.role === 'ceo' && user.status !== 'removed';
@@ -76,7 +82,7 @@ export function relationOf(numbers: Numbers, mine: number, theirs: number): Rela
 /** A refusal, or undefined: a device for `forUser`, decided by user `by`. A CEO who has a device (a browser is none; one held here is) adds their own; one without gets the first from another CEO. */
 export function addsOwn(numbers: Numbers, by: number, forUser: number): string | undefined {
   const user = numbers.user(forUser);
-  if (by === forUser || !isCeo(user) || !numbers.devices({ withRemoved: true }).some((device) => device.removedAt === undefined && device.user === forUser && device.kind !== 'web')) return undefined;
+  if (by === forUser || !isCeo(user) || !listedDevices(numbers).some((device) => device.user === forUser && device.kind !== 'web')) return undefined;
   return addsTheirOwn(user!.name);
 }
 const addsTheirOwn = (name: string): string => `${name} is a CEO and adds their own devices: the device joins with ${name}'s My ID. If ${name} has no working device left, remove the lost ones from the company first; then you can add one.`;

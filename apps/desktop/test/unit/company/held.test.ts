@@ -11,6 +11,7 @@ import { fingerprintOf } from '../../../src/runtime/devices/keys.ts';
 import { all, companyOf, Fresh, hears, HOUR, how, keyOf, later, live, meets, passes, says, saysOut, tells, toldOn } from './outsiders.ts';
 import type { Dev } from './rig.ts';
 
+const MIN = 60_000;
 const DAY = 24 * HOUR;
 const five = () => companyOf('Beta', 'Gamma', 'Delta', 'Epsilon');
 const hows = (key: string, ...devs: Dev[]) => devs.map((on) => how(on, key));
@@ -298,3 +299,63 @@ test('a held device has no say here, and the hold outlives a restart', async () 
   c.company.state.start();
   assert.equal(how(c, evil.key), 'held');
 });
+
+test('a PC whose clock is behind counts a removal from when it was made: what the PC that is out let in since then waits, there and by its word', async () => {
+  const devs = await five();
+  const [a, b, c, d, e] = devs;
+  a.clock.advance(-10 * MIN);
+  await hears(d, saysOut(d, keyOf(b)));
+  later(MIN, ...devs);
+  const evil = new Fresh('dev_evil0000030');
+  await meets(a, evil.row(b, b));
+  passes(a, c, evil.key);
+  later(MIN, ...devs);
+  for (const [from, to] of [[d, a], [d, c], [a, c]] as const) await tells(from, to);
+  assert.deepEqual([how(a, keyOf(b)), ...hows(evil.key, a, c)], ['out', 'held', 'held']);
+  await all(2, a, c, d, e);
+  assert.deepEqual([...hows(evil.key, a, c), toldOn(a, evil.key), toldOn(c, evil.key)], ['held', 'held', false, false]);
+});
+
+test('the same when it hears of the removal from another PC than the one that made it', async () => {
+  const devs = await five();
+  const [a, b, c, d] = devs;
+  a.clock.advance(-10 * MIN);
+  await hears(d, saysOut(d, keyOf(b)));
+  await tells(d, c);
+  later(MIN, ...devs);
+  const evil = new Fresh('dev_evil0000031');
+  await meets(a, evil.row(b, b));
+  later(MIN, ...devs);
+  await tells(c, a);
+  assert.deepEqual([how(a, keyOf(b)), how(a, evil.key), toldOn(a, evil.key)], ['out', 'held', false]);
+});
+
+// Alpha says when the device came, or since when it writes that down, and what its clock shows: minutes after the removal, by its own clock. Two minutes after it Gamma hears that.
+for (const [what, { came, noted, now }, stands] of [
+  ['its clock is behind', { came: -9, now: -8 }, 'held'],
+  ['its clock is behind and it has no note of that device', { noted: -9, now: -8 }, 'held'],
+  ['an app from before sends no clock', { came: -9 }, 'in'],
+  ['its clock was set back after it wrote that down', { came: -1, now: -8 }, 'in'],
+  ['its clock is ahead, and nothing is moved', { came: 5, now: 12 }, 'held'],
+  ['the two differ no more than any two clocks may', { came: -3, now: -2 }, 'in'],
+] as Array<[string, { came?: number; noted?: number; now?: number }, 'in' | 'held']>) {
+  test(`what a PC says of when a device came is read by the clock here: ${what}`, async () => {
+    const devs = await five();
+    const [a, b, c, d] = devs;
+    const at = d.clock.now();
+    await hears(d, saysOut(d, keyOf(b), at));
+    later(MIN, ...devs);
+    const one = new Fresh('dev_clock0000001');
+    await meets(b, one.row(b, b));
+    passes(b, c, one.key, [keyOf(a)]);
+    later(MIN, ...devs);
+    await tells(d, c);
+    assert.equal(how(c, one.key), 'held', 'Alpha has not said yet when it came');
+    const word: StateMessage = { listed: { [one.key]: came === undefined ? 0 : { by: [keyOf(b)], at: at + came * MIN } }, noted: noted === undefined ? at - DAY : at + noted * MIN };
+    await says(keyOf(a), c, now === undefined ? word : { ...word, now: at + now * MIN });
+    assert.equal(how(c, one.key), stands);
+    later(HOUR, ...devs);
+    await says(keyOf(a), c, now === undefined ? word : { ...word, now: c.clock.now() });
+    assert.equal(how(c, one.key), stands, 'the same word once its clock is right again says nothing else');
+  });
+}

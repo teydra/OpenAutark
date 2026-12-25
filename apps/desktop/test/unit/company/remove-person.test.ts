@@ -9,6 +9,8 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { World, linkedIds, settle, type Dev } from './rig.ts';
 import { silentLog } from '../devices/fakes.ts';
+import { holdsDevice, setHolds } from '../../../src/runtime/company/rules.ts';
+import { deviceKey, leftWith } from '../../../src/runtime/devices/sync/kinds/assigned.ts';
 import { PeopleService } from '../../../src/runtime/people/service.ts';
 import { HandlerTable, type HandlerContext } from '../../../src/runtime/rpc/table.ts';
 import { register } from '../../../src/runtime/rpc/handlers/people.ts';
@@ -118,4 +120,38 @@ test('2.1.83 review: people.removeDevice of a device with a token of the person 
   assert.notEqual(a.db.get<{ revoked_at: number | null }>('SELECT revoked_at FROM tokens WHERE id = ?', ['tok_fia'])?.revoked_at ?? null, null, 'its token ended');
   assert.deepEqual(listed(a, fia.user), [], 'and its PC left the devices list as well');
   assert.ok(removedKeys(a).includes(fia.key));
+});
+
+test('a PC that is held here is its person\'s all the same: removed by itself, with their access, and before they go for good', async () => {
+  const world = new World({ realNumbers: true });
+  const a = await world.add('Alpha', 'http://10.0.0.1:47812');
+  await settle();
+  const { people, call } = ceoDesk(a);
+  const dora = await joins(world, a, people, 'Dora', 2);
+  const eli = await joins(world, a, people, 'Eli', 3);
+  const fia = await joins(world, a, people, 'Fia', 4);
+  const hold = (one: { key: string; row: string; user: number }) => {
+    setHolds(a.numbers, new Map([[one.key, { ref: one.row }]]));
+    assert.deepEqual(listed(a, one.user), [], 'held: it has no say here');
+  };
+
+  hold(dora);
+  assert.equal(holdsDevice(a.numbers, dora.id), true);
+  assert.deepEqual(leftWith(a.numbers, dora.user, new Set()), [deviceKey(a.numbers.deviceByKey(dora.key)!)], 'it is what she is left with');
+  a.company.setCommOnly(dora.row, true);
+  assert.equal(a.numbers.deviceByKey(dora.key)?.commOnly, true, 'a CEO may set it');
+  hold(dora);
+  await call('people.removeDevice', { id: dora.id, deviceId: dora.row });
+  assert.ok(removedKeys(a).includes(dora.key));
+
+  hold(eli);
+  await call('people.revoke', { id: eli.id });
+  assert.ok(removedKeys(a).includes(eli.key), 'with the access goes the PC');
+
+  people.revoke(fia.id);
+  hold(fia);
+  assert.throws(() => people.remove(fia.id), /devices are still in the company's devices list/);
+  await call('people.remove', { id: fia.id });
+  assert.ok(removedKeys(a).includes(fia.key));
+  assert.equal(people.get(fia.id), undefined);
 });

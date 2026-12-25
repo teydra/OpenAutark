@@ -22,11 +22,11 @@ const MAX_SAYS = 512;
 const MAX_KNOWS = 256;
 const MAX_SIGNERS = 16;
 
-/** What a device says of one it lists or listed: who brought that one there, and when. Without `by` it has no note of it. `heard`: since when it says so. */
-export interface Said { heard: number; by?: string[]; at?: number }
+/** What a device says of one it lists or listed: who brought that one there, and when. Without `by` it has no note of it. `heard`: since when it says so. `here`: `at` by the clock here, where its own is behind. */
+export interface Said { heard: number; by?: string[]; at?: number; here?: number }
 
-/** What a linked device told of its list. `noted`: since when it keeps notes; an app from before does not say. `knows`: the removed keys it told of, and when it first did. */
-export interface Account { noted?: number; says: Record<string, Said>; knows: Record<string, number> }
+/** What a linked device told of its list. `noted`: since when it keeps notes; an app from before does not say; `here`: that by the clock here, as above. `knows`: the removed keys it told of, and when it first did. */
+export interface Account { noted?: number; here?: number; says: Record<string, Said>; knows: Record<string, number> }
 
 /** The parts of 'company.state' (state.ts) an account is made of, as they came. */
 export interface Telling { listed?: unknown; former?: unknown; noted?: unknown; removed?: unknown; earlier?: unknown }
@@ -66,17 +66,20 @@ function saidOf(value: unknown, now: number): Said | undefined {
 
 /**
  * Keeps what the linked device `from` tells now. The same word keeps the time it was first heard; one it says nothing of any more, or
- * has no note of any more, keeps the last one. True: it tells something new.
+ * has no note of any more, keeps the last one. `behind`: by how much its clock is behind the one here (state.ts). A time it wrote
+ * down by that clock seems too early here, as if that device had come before the removal. One later than its clock is now it wrote
+ * down by another clock. Where its clock is ahead nothing is moved: that could only let devices in. True: it tells something new.
  */
-export function noteAccount(db: Db, from: string, told: Telling, now: number): boolean {
+export function noteAccount(db: Db, from: string, told: Telling, now: number, behind = 0): boolean {
   const all = accountsOf(db);
   const had = own(all, from);
+  const here = (at: number | undefined): { here?: number } => (at !== undefined && behind > 0 && at + behind <= now ? { here: at + behind } : {});
   const says = new Map(Object.entries(had?.says ?? {}));
   for (const [key, value] of [...entriesOf(told.former), ...entriesOf(told.listed)]) {
     const said = isKey(key) ? saidOf(value, now) : undefined;
     const before = says.get(key);
     if (!said || (before && (!said.by || (before.at === said.at && before.by?.join() === said.by.join())))) continue;
-    says.set(key, said);
+    says.set(key, { ...said, ...here(said.at) });
   }
   const knows = new Map(Object.entries(had?.knows ?? {}));
   for (const one of [told.earlier, told.removed].flatMap((list) => (Array.isArray(list) ? list.slice(0, MAX_KNOWS) : []))) {
@@ -84,7 +87,7 @@ export function noteAccount(db: Db, from: string, told: Telling, now: number): b
     if (isKey(key) && !knows.has(key)) knows.set(key, now);
   }
   const next: Account = {
-    ...(isTime(told.noted) ? { noted: told.noted } : {}),
+    ...(isTime(told.noted) ? { noted: told.noted, ...(told.noted !== had?.noted ? here(told.noted) : had?.here === undefined ? {} : { here: had.here }) } : {}),
     says: Object.fromEntries([...says].sort(([, a], [, b]) => b.heard - a.heard).slice(0, MAX_SAYS)),
     knows: Object.fromEntries([...knows].sort(([, a], [, b]) => b - a).slice(0, MAX_KNOWS)),
   };
@@ -129,7 +132,8 @@ function tiedBy(loss: Loss, known: Known, here: ReadonlyMap<string, DeviceEntry>
     const account = own(accounts, teller);
     const said = own(account?.says, one);
     if (!said || said.heard > by) return false;
-    return said.by ? said.by.includes(teller) || said.at! <= since : account!.noted !== undefined && account!.noted <= since;
+    if (said.by) return said.by.includes(teller) || (said.here ?? said.at!) <= since;
+    return account!.noted !== undefined && (account!.here ?? account!.noted) <= since;
   };
   const settled = new Set<string>();
   for (let size = -1; size !== settled.size;) {

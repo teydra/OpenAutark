@@ -12,23 +12,29 @@ import { b64url } from '../../../src/runtime/devices/keys.ts';
 import { LEFT } from '../../../src/runtime/devices/away.ts';
 import { LEAVE_METHOD, names, trusted } from '../../../src/runtime/company/index.ts';
 import { Leaving } from '../../../src/runtime/company/leaving.ts';
+import { setHolds } from '../../../src/runtime/company/rules.ts';
 import { silentLog } from '../devices/fakes.ts';
 import type { FakeNumbers } from './fake-numbers.ts';
 import { World, linkedIds, settle, type Dev } from './rig.ts';
 
 interface Run {
   dev: Dev; leaving: Leaving; removed: number; told: string[]; later: Dev[]; withdrawn: number; revoked: string[]; notes: string[];
+  /** The keys of all it tells later, each with the kind it is told as. */
+  parcel: string[][];
   /** The PCs whose lists it took, and what such an exchange does (a test's stand-in for devices/sync/lists.ts). */
   asked: string[]; lists(peer: Dev): void | boolean | Promise<void>;
 }
 
 /** The leave steps on a device, with the removal, the phones told, whom it tells later and the access ended recorded (removed: the device is gone). */
 function leavingOn(dev: Dev, how: 'app' | 'headless' | 'phone' | 'fails' = 'app', world?: World): Run {
-  const run = { dev, removed: 0, told: [], later: [], withdrawn: 0, revoked: [], notes: [], asked: [], lists: () => undefined } as unknown as Run;
+  const run = { dev, removed: 0, told: [], later: [], parcel: [], withdrawn: 0, revoked: [], notes: [], asked: [], lists: () => undefined } as unknown as Run;
   run.leaving = new Leaving({
     company: dev.company, numbers: () => dev.numbers, log: silentLog, name: () => 'Teydra', now: () => dev.clock.now(),
     parcels: {
-      write: (_leave, to) => { run.later = to.map((target) => [...(world?.devs.values() ?? [])].find((other) => other.company.selfKey === target.key)!); },
+      write: (_leave, to) => {
+        run.later = to.map((target) => [...(world?.devs.values() ?? [])].find((other) => other.company.selfKey === target.key)!);
+        run.parcel = to.map(({ key, kind }) => [key, kind]);
+      },
       withdraw: () => { run.withdrawn++; },
     },
     mesh: { online: (id) => dev.mesh.online(id), bye: (reason) => dev.mesh.bye(reason) },
@@ -417,4 +423,48 @@ test('a leave names the devices it lists and the person\'s devices added before 
   const listsCharlie = signed(a, { user: owner, keys: [a.company.selfKey, c.company.selfKey], at: added });
   assert.equal(names(a.numbers, listsCharlie, c.company.selfKey), false, 'another person\'s device, even where the leave lists its key');
   assert.equal(c.company.leaves.naming(c.numbers, c.company.selfKey), undefined, 'and nothing Charlie keeps names Charlie');
+});
+
+test('a device that is held here is in its person\'s leave and hears of it; one of somebody else\'s is not asked to pass it on', async () => {
+  const world = new World({ realNumbers: true });
+  const a = await world.add('Alpha', 'http://10.0.0.1:47812');
+  await settle();
+  const b = await world.add('Beta', 'http://10.0.0.2:47812', { setUp: false });
+  await join(world, a, b, a.company.ids().myId!);
+  const c = await world.add('Charlie', 'http://10.0.0.3:47812', { setUp: false });
+  await join(world, a, c, a.company.ids().companyId!, 'Cid');
+  await settle(20);
+  const la = leavingOn(a, 'app', world);
+  off(b);
+  off(c);
+  await settle();
+  const { user } = a.numbers.self()!;
+  const [beta, charlie, phone] = [b.company.selfKey, c.company.selfKey, 'key_pixel'];
+  a.numbers.put({ list: 'devices', entry: { n: 9, user, kind: 'phone', name: 'Pixel', ref: 'dev_pixel', key: phone, commOnly: false, addedAt: a.clock.now() } });
+  setHolds(a.numbers, new Map([[beta, {}], [charlie, {}], [phone, { ref: 'dev_pixel' }]]));
+  for (const key of [beta, charlie, phone]) assert.equal(a.numbers.held!(a.numbers.deviceByKey(key)!), true);
+  assert.deepEqual(a.company.leaves.make(a.numbers, user).keys, [a.company.selfKey, beta, phone]);
+  await la.leaving.leaveAll();
+  assert.deepEqual([la.removed, la.parcel], [1, [[beta, 'pc'], [phone, 'phone']]], 'a phone is told as one: it finds its parcel only so');
+});
+
+test('a person who left keeps their access while a device of theirs added since is in the list, held here or not', async () => {
+  const world = new World({ realNumbers: true });
+  const a = await world.add('Alpha', 'http://10.0.0.1:47812');
+  await settle();
+  const c = await world.add('Charlie', 'http://10.0.0.3:47812', { setUp: false });
+  await join(world, a, c, a.company.ids().companyId!, 'Cid');
+  await settle(20);
+  const la = leavingOn(a);
+  const cid = a.numbers.deviceByKey(c.company.selfKey)!;
+  const leave = signed(c, { user: a.numbers.user(cid.user)!.ref, keys: [c.company.selfKey], at: cid.addedAt });
+  const phone = { n: 9, user: cid.user, kind: 'phone' as const, name: 'Pixel', ref: 'dev_pixel', key: 'key_pixel', commOnly: false, addedAt: cid.addedAt + 1 };
+  a.numbers.put({ list: 'devices', entry: phone });
+  setHolds(a.numbers, new Map([[phone.key, { ref: phone.ref }]]));
+  assert.ok(!a.numbers.devices().some((device) => device.key === phone.key), 'held');
+  la.leaving.passOnFor(leave);
+  assert.deepEqual(la.revoked, []);
+  a.numbers.put({ list: 'devices', entry: { ...phone, removedAt: phone.addedAt + 1 } });
+  la.leaving.passOnFor(leave);
+  assert.deepEqual(la.revoked, [leave.user]);
 });

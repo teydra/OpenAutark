@@ -13,6 +13,7 @@ import { WorkforceError } from '../../shared/errors.ts';
 import { securityOf, type SettingsPatch } from '../../shared/model/system.ts';
 import { pcSecurityOf, sameSecurity, type PcSecurity, type SecuritySettings } from '../../shared/model/security-settings.ts';
 import type { Bus } from '../bus.ts';
+import { listedDevices } from '../company/rules.ts';
 import type { Clock, Logger, SettingsService } from '../contracts.ts';
 import type { Db } from '../db/database.ts';
 import { memberHere } from '../numbers/entries.ts';
@@ -85,7 +86,7 @@ export function setMemberPcSecurity(s: { db: Db; clock: Pick<Clock, 'now'>; numb
   const numbers = s.numbers;
   if (!numbers?.self()) throw new WorkforceError('unavailable', 'This device has no numbers yet.');
   if (memberHere(s.db)) throw new WorkforceError('forbidden', CEO_SETS_TEXT);
-  const device = numbers.devices().find((entry) => entry.ref === ref && entry.removedAt === undefined);
+  const device = listedDevices(numbers).find((entry) => entry.ref === ref);
   if (!device) throw new WorkforceError('not_found', 'This device is not in the devices list.');
   if (device.kind !== 'pc') throw new WorkforceError('bad_request', 'Only a PC has a security mode.');
   if (numbers.user(device.user)?.role !== 'member') throw new WorkforceError('conflict', `${device.name} is a CEO's PC: its mode and switches are changed on it, in Settings › Security.`);

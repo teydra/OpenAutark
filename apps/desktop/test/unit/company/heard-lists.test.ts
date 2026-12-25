@@ -4,9 +4,9 @@
 
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { broughtOf } from '../../../src/runtime/company/heard.ts';
+import { broughtOf, restoreHolds } from '../../../src/runtime/company/heard.ts';
 import { setHolds } from '../../../src/runtime/company/rules.ts';
-import { all, companyOf, Fresh, hears, HOUR, how, keyOf, later, live, meets, passes, says, saysOut, tells, toldOn } from './outsiders.ts';
+import { all, companyOf, Fresh, hears, HOUR, how, keyOf, later, live, meets, passes, passesRow, says, saysOut, tells, toldOn } from './outsiders.ts';
 import type { Dev } from './rig.ts';
 
 test('a PC that one taken out brought in goes everywhere, also after it went from list to list', async () => {
@@ -260,3 +260,69 @@ for (const claim of ['a name not on any list', 'a missing signer', 'a circle', '
     assert.deepEqual([how(c, one.key), toldOn(c, one.key)], ['held', false], 'off the list here, and nobody hears that it was taken out');
   });
 }
+
+for (const kept of ['the one it tells on', 'a later one, and that one as the first'] as const) {
+  test(`honest: a removal that a PC whose clock is a day behind tells on, dated anew, is no earlier one. Kept here: ${kept}`, async () => {
+    const devs = await companyOf('Beta', 'Gamma', 'Delta', 'Epsilon');
+    const [a, b, c, d, e] = devs;
+    a.clock.advance(-24 * HOUR);
+    const phone = new Fresh('dev_phone000030');
+    await meets(c, phone.row(b, b, 'phone'));
+    later(HOUR, ...devs);
+    await hears(d, saysOut(d, keyOf(b)));
+    later(HOUR, ...devs);
+    if (kept !== 'the one it tells on') {
+      await hears(e, saysOut(e, keyOf(b)));
+      await tells(e, c);
+    }
+    await tells(d, c);
+    assert.equal(how(c, phone.key), 'in', 'it was here before both');
+    await tells(d, a);
+    assert.equal(how(a, keyOf(b)), 'out');
+    await tells(a, c);
+    assert.equal(how(c, phone.key), 'in');
+  });
+}
+
+test('a removal from before the one that is kept still counts when a PC whose clock is behind tells it on, dated anew', async () => {
+  const devs = await companyOf('Beta', 'Gamma', 'Delta', 'Epsilon');
+  const [a, b, c, d, e] = devs;
+  a.clock.advance(-HOUR / 6);
+  await hears(e, saysOut(e, keyOf(b)));
+  later(HOUR, ...devs);
+  const evil = new Fresh('dev_evil0000032');
+  await meets(c, evil.row(b, b));
+  later(HOUR, ...devs);
+  await hears(d, saysOut(d, keyOf(b)));
+  await tells(d, c);
+  assert.equal(how(c, evil.key), 'in', 'Gamma knows only of the later one');
+  a.clock.advance(-2 * HOUR);
+  await tells(e, a);
+  await tells(a, c);
+  assert.equal(how(c, evil.key), 'held');
+});
+
+test('many removals and many devices: the list is read once for all of them, and what is known by now is not worked out again', async () => {
+  const devs = await companyOf('Beta', 'Gamma');
+  const [a, b, c] = devs;
+  const many = Array.from({ length: 40 }, (_, i) => new Fresh(`dev_many${String(i).padStart(7, '0')}`));
+  for (const on of [a, c]) for (const one of many) passesRow(on, one, b);
+  later(HOUR, ...devs);
+  const out = many.slice(0, 30);
+  for (const one of out) await hears(a, saysOut(a, one.key));
+  await tells(a, c);
+  assert.equal(out.filter((one) => how(c, one.key) === 'out').length, out.length);
+  const { devices, deviceByKey, hold } = c.numbers;
+  let [reads, holds] = [0, 0];
+  Object.assign(c.numbers, {
+    devices: (options?: { withRemoved?: boolean }) => { reads++; return devices(options); },
+    deviceByKey: (key: string) => { reads++; return deviceByKey(key); },
+    hold: (next: Parameters<NonNullable<typeof hold>>[0]) => { holds++; hold!(next); },
+  });
+  restoreHolds(c.db, c.numbers);
+  assert.ok(reads < out.length, `${reads} reads to work out who waits`);
+  [reads, holds] = [0, 0];
+  await tells(a, c);
+  assert.ok(holds < 5, `worked out ${holds} times for a message that says nothing new`);
+  assert.ok(reads < 20 * out.length, `${reads} reads for a message that says nothing new`);
+});

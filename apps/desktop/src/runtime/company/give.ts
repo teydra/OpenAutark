@@ -27,7 +27,7 @@ import { ASSIGNED, deviceKey, leftOut, leftWith, noteGift, personKey } from '../
 import type { DeviceEntry, Numbers, UserEntry } from '../numbers/types.ts';
 import { cleanName } from '../org/validate.ts';
 import type { PeopleService } from '../people/service.ts';
-import { addTheirOwn, isCeo, mayMove } from './rules.ts';
+import { addTheirOwn, isCeo, listedDevices, mayMove } from './rules.ts';
 
 export interface GiveDeps { db: Db; clock: Clock; bus: Pick<Bus, 'emit'>; numbers: Numbers; people: PeopleService }
 
@@ -69,7 +69,8 @@ function presentUser(deps: GiveDeps, id: string): UserEntry {
   return user;
 }
 
-const hasDevice = (numbers: Numbers, user: number, without: ReadonlySet<number>) => leftWith(numbers, user, without).length > 0;
+/** Whether the user has a device to work with `without` these: neither a browser nor one held here is one. */
+const hasDevice = (numbers: Numbers, user: number, without: ReadonlySet<number>) => numbers.devices().some((device) => device.user === user && device.kind !== 'web' && !without.has(device.n));
 
 /** The version of the last decision about a device's owner or a person's role (devices/sync/kinds/assigned.ts) as a text. */
 function versionOf(deps: GiveDeps, key: string): string {
@@ -191,7 +192,7 @@ function lastGift(deps: GiveDeps, ref: string): { gift: Gift; at: number; from: 
   if (no) refuse('conflict', no);
   if (back.some((device) => overtaken(deps, device))) refuse('conflict', changed); // after whose the device is: that says more
   const invited = gift.joined === true && people.get(to.ref)?.status === 'active'
-    && !numbers.devices().some((device) => device.user === to.n && !gift.devices.includes(device.ref!))
+    && !listedDevices(numbers).some((device) => device.user === to.n && !gift.devices.includes(device.ref!))
     && !people.repo.auditWith(['joined']).some((entry) => entry.personId === to.ref && entry.at >= line.at);
   return { gift, at: line.at, from, to, devices: back, member, invited };
 }
@@ -233,4 +234,4 @@ export function giveBack(deps: GiveDeps, ref: string): string[] {
   return refsOf(numbers, from.n, to.n);
 }
 
-const refsOf = (numbers: Numbers, ...users: number[]): string[] => numbers.devices().flatMap((device) => (device.ref && users.includes(device.user) ? [device.ref] : []));
+const refsOf = (numbers: Numbers, ...users: number[]): string[] => listedDevices(numbers).flatMap((device) => (device.ref && users.includes(device.user) ? [device.ref] : []));

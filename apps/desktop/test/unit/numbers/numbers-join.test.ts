@@ -109,3 +109,21 @@ test('setCommOnly: a device\'s flag, announced once per change', () => {
   numbers.setCommOnly(9, true); // no such device: nothing
   assert.deepEqual(heard, ['devices 1', 'devices 1']);
 });
+
+test('hold: held, held for something else and let go are each announced once; the same said again is not', () => {
+  const db = freshPc();
+  const heard: string[] = [];
+  const numbers = createNumbers({ db, clock, bus: { emit: (_name: string, event: { list: string; n: number }) => { heard.push(`${event.list} ${event.n}`); } } as never });
+  const { key } = numbers.device(1)!;
+  const says = (...tie: Array<{ of: string; ref?: string; leads: boolean; waits: string[] }>) => {
+    heard.length = 0;
+    numbers.hold!(new Map(tie.map((one) => [key, one])));
+    return [...heard];
+  };
+  assert.deepEqual(says({ of: 'x', leads: false, waits: ['a', 'b'] }), ['devices 1']);
+  assert.deepEqual(says({ of: 'x', leads: false, waits: ['a', 'b'] }), []);
+  assert.deepEqual(says({ of: 'x', leads: false, waits: ['a'] }), ['devices 1'], 'one PC less is missing');
+  assert.deepEqual(says({ of: 'x', leads: true, waits: ['a'] }), ['devices 1']);
+  assert.deepEqual(says(), ['devices 1']);
+  assert.deepEqual(says(), []);
+});

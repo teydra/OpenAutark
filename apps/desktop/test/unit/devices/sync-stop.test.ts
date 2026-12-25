@@ -1,15 +1,17 @@
 // Quitting while the sync still looks through files or the keychain (devices/sync/pull.ts look and touch): the database
 // closes right after the sync's off switch, so nothing that waited for a read goes on to it. And a kind that cannot list
-// its things keeps neither the other kinds nor the pulls, which wait for that look, from going on.
+// its things keeps neither the other kinds nor the pulls, which wait for that look, from going on. And an answer of a PC that
+// was held here while it was on its way is not taken; it comes once that PC is let go.
 // Owns: these assertions. Never: a real channel, file scan or keychain.
 
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { harness } from '../chat/harness.ts';
+import { agent, harness } from '../chat/harness.ts';
+import { setHolds } from '../../../src/runtime/company/rules.ts';
 import { DevicesRepo } from '../../../src/runtime/devices/repo.ts';
-import { DeviceSync } from '../../../src/runtime/devices/sync/pull.ts';
+import { DeviceSync, PULL_METHOD } from '../../../src/runtime/devices/sync/pull.ts';
 import type { Kind, State } from '../../../src/runtime/devices/sync/kinds/kind.ts';
-import { FakeNumbers, record } from './sync-net.ts';
+import { FakeNumbers, link, makePc, Net, record, settle } from './sync-net.ts';
 
 /** A promise and what ends it. */
 function gate() {
@@ -66,4 +68,29 @@ test('a kind that cannot list its things keeps no other kind from its lines', as
   assert.ok(sync.feed.get('fine', 'one'));
   off();
   sync.stop();
+});
+
+test('what a PC answers is not taken when it was held here meanwhile, and is once it is let go', async (t) => {
+  const net = new Net();
+  const [a, b] = [makePc(net, 'pc_a'), makePc(net, 'pc_b')];
+  t.after(() => { for (const pc of [a, b]) pc.detach(); });
+  link(a, b);
+  for (const pc of [a, b]) pc.h.org.add(agent('ag_tom', 'Tom'));
+  await settle();
+  const answers = b.handlers.get(PULL_METHOD)!;
+  let answered = 0;
+  b.handlers.set(PULL_METHOD, async (params, from) => {
+    const page = await answers(params, from);
+    if (from === 'pc_a') { answered++; setHolds(a.numbers, new Map([['key_pc_b', {}]])); }
+    return page;
+  });
+  const chat = b.h.chats.create({ agentIds: ['ag_tom'], createdBy: 'human', title: 'Invoices' });
+  await settle();
+  const here = () => a.h.db.get('SELECT id FROM conversations WHERE id = ?', [chat.id]) !== undefined;
+  assert.ok(answered > 0, 'asked, and held before the answer came');
+  assert.equal(here(), false);
+  b.handlers.set(PULL_METHOD, answers);
+  setHolds(a.numbers, new Map());
+  await a.sync.catchUp('pc_b');
+  assert.equal(here(), true);
 });

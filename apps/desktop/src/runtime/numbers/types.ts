@@ -131,7 +131,7 @@ export interface Numbers {
   /**
    * The devices this PC holds for now, by key (company/heard.ts restoreHolds), all of them each time: they keep their row and
    * number and are not removed, but have no say, no link and no place in `devices()` until they are let go. Each one whose
-   * hold changed is announced. `ref`: the pairing of a phone that is held; a later one is not. A fake may have neither.
+   * hold changed, or anything said of it, is announced. `ref`: the pairing of a phone that is held; a later one is not. A fake may have neither.
    */
   hold?(devices: ReadonlyMap<string, { ref?: string }>): void;
   held?(device: Pick<DeviceEntry, 'key' | 'kind' | 'ref'>): boolean;

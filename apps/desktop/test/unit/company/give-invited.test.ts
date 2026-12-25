@@ -9,6 +9,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { give, giveBack, givenWith } from '../../../src/runtime/company/give.ts';
+import { setHolds } from '../../../src/runtime/company/rules.ts';
 import { first, second } from '../numbers/rig.ts';
 import { idOf, linked, off, on, whose, type Pc } from './give-rig.ts';
 import { quiet } from '../devices/switch-rig.ts';
@@ -79,6 +80,18 @@ test('back again they stay in when they joined with a device of their own since,
   giveBack(pc.deps, pixel);
   assert.equal(state(pc, gone).status, 'revoked');
   assert.equal(whose(pc).Pixel, 'human');
+});
+
+test('back again they stay in while another device of theirs is held here', async (t) => {
+  const { pcs: [pc] } = await linked(t, [first]);
+  const [pixel, galaxy] = [idOf(pc, 'Pixel'), idOf(pc, 'Galaxy')];
+  const bea = invite(pc);
+  give(pc.deps, { devices: [pixel], to: bea });
+  give(pc.deps, { devices: [galaxy], to: bea });
+  setHolds(pc.numbers, new Map([[pc.numbers.deviceByRef(galaxy)!.key, { ref: galaxy }]]));
+  assert.equal(whose(pc).Galaxy, undefined, 'held');
+  giveBack(pc.deps, pixel);
+  assert.equal(state(pc, bea).status, 'active');
 });
 
 test('the joining and its reverse reach the company\'s other PC', async (t) => {

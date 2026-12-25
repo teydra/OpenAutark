@@ -175,7 +175,8 @@ export function createNumbers(deps: NumbersDeps): Numbers {
     hold(next) {
       const before = holds;
       holds = next;
-      if (before.size || next.size) for (const entry of deviceEntries(db, ownerN())) if (heldIn(before, entry) !== heldIn(next, entry)) announce('devices', entry.n);
+      const text = (map: typeof holds, entry: DeviceEntry) => (heldIn(map, entry) ? JSON.stringify(map.get(entry.key!)) : '');
+      if (before.size || next.size) for (const entry of deviceEntries(db, ownerN())) if (text(before, entry) !== text(next, entry)) announce('devices', entry.n);
     },
     held: (entry) => heldIn(holds, entry),
   };

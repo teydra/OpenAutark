@@ -25,7 +25,7 @@ import { CompanyKeys } from './keys.ts';
 import { CompanyState, STATE_METHOD, type PassedOn } from './state.ts';
 import { rowDeviceOf, rowUserOf } from './rows.ts';
 import { keepHeld } from './held-view.ts';
-import { isBack, isCeo, isCeoDevice, listedDevice, liveDevice, mayLead, mayRemove } from './rules.ts';
+import { isBack, isCeo, isCeoDevice, listedDevice, listedDevices, liveDevice, mayLead, mayRemove } from './rules.ts';
 import { isSeat } from '../devices/sync/home.ts';
 import { deviceKey, leftWith, noteGift } from '../devices/sync/kinds/assigned.ts';
 import type { PeopleService } from '../people/service.ts';
@@ -380,7 +380,7 @@ export class Company {
    *  takes: agents at home there wait until it is on again, and STATUS.md names them. */
   setCommOnly(ref: string, on: boolean): void {
     const numbers = this.deps.numbers();
-    const device = numbers?.devices().find((entry) => entry.ref === ref);
+    const device = numbers && listedDevices(numbers).find((entry) => entry.ref === ref);
     if (!numbers || !device) throw new WorkforceError('not_found', 'This device is not in the devices list.');
     numbers.setCommOnly(device.n, on);
     this.changed();

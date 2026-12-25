@@ -34,7 +34,7 @@ import type { Leave } from '../../shared/company/index.ts';
 import { LEFT, type ByeReason } from '../devices/away.ts';
 import { leaveId, names, SKEW_MS, type Wish } from './leave.ts';
 import type { ParcelTarget, Parting } from './parcels.ts';
-import { isCeo, isCeoDevice } from './rules.ts';
+import { isCeo, isCeoDevice, listedDevices } from './rules.ts';
 import type { Company } from './index.ts';
 
 /** How long an offered leave waits for a PC that keeps it. */
@@ -276,14 +276,14 @@ export class Leaving {
     leaves.addTold(leave, kept);
   }
 
-  /** The person's devices nobody told yet, and – while no other person's PC has it – those PCs: one of them is enough. */
+  /** The person's devices nobody told yet, held ones too, and – while no other person's PC has it – those PCs that have a say: one of them is enough. */
   private missing(numbers: Numbers, leave: Leave, reached: ReadonlySet<string>): ParcelTarget[] {
-    const live = numbers.devices().filter((device) => device.key && device.key !== this.deps.company.selfKey);
-    const kinds = new Map(live.map((device) => [device.key, device.kind]));
-    const own = [...new Set([...leave.keys, ...live.map((device) => device.key)])]
+    const listed = listedDevices(numbers).filter((device) => device.key && device.key !== this.deps.company.selfKey);
+    const kinds = new Map(listed.map((device) => [device.key, device.kind]));
+    const own = [...new Set([...leave.keys, ...listed.map((device) => device.key)])]
       .filter((key) => key !== this.deps.company.selfKey && kinds.get(key) !== 'web' && !reached.has(key) && names(numbers, leave, key) && numbers.deviceByKey(key)?.removedAt === undefined)
       .map((key): ParcelTarget => ({ key, kind: kinds.get(key) === 'phone' ? 'phone' : 'pc' }));
-    const others = live.filter((device) => device.kind === 'pc' && !names(numbers, leave, device.key) && numbers.user(device.user)?.ref !== leave.user);
+    const others = listed.filter((device) => device.kind === 'pc' && !numbers.held?.(device) && !names(numbers, leave, device.key) && numbers.user(device.user)?.ref !== leave.user);
     return others.some((device) => reached.has(device.key)) ? own : [...own, ...others.map((device): ParcelTarget => ({ key: device.key, kind: 'pc', any: true }))];
   }
 
@@ -291,7 +291,7 @@ export class Leaving {
     const phones = this.phones(numbers, leave);
     if (phones.length) void this.deps.tellPhones(phones, leave); // before the end of their access closes those channels
     const subject = numbers.userOf(leave.user);
-    const back = subject !== undefined && numbers.devices().some((device) => device.user === subject.n && device.key && !names(numbers, leave, device.key));
+    const back = subject !== undefined && listedDevices(numbers).some((device) => device.user === subject.n && device.key && !names(numbers, leave, device.key));
     if (this.deps.revoke && subject?.kind === 'human' && !back && !isCeo(subject) && isCeoDevice(numbers, this.deps.company.selfKey)) {
       try { this.deps.revoke(leave.user); } catch (error) { this.deps.log.warn('a person who left keeps their access here', { error: errorText(error) }); }
     }

@@ -46,7 +46,10 @@ export class FakeNumbers implements Numbers {
   users() { return [...this.userList.values()]; }
   user(n: number) { return this.userList.get(n); }
   userOf(ref: string) { return this.users().find((user) => user.ref === ref); }
-  devices(options: { withRemoved?: boolean } = {}) { return [...this.deviceList.values()].filter((device) => options.withRemoved || device.removedAt === undefined); }
+  devices(options: { withRemoved?: boolean } = {}) { return [...this.deviceList.values()].filter((device) => options.withRemoved || (device.removedAt === undefined && !this.held(device))); }
+  private holds: ReadonlyMap<string, { ref?: string }> = new Map();
+  hold(devices: ReadonlyMap<string, { ref?: string }>) { this.holds = devices; }
+  held(device: Pick<DeviceEntry, 'key'>) { return this.holds.has(device.key); }
   device(n: number) { return this.deviceList.get(n); }
   deviceByKey(key: string) { return [...this.deviceList.values()].find((device) => device.key === key); }
   deviceByRef(ref: string) { return [...this.deviceList.values()].find((device) => device.ref === ref || device.key === `key_${ref}`); }

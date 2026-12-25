@@ -119,6 +119,9 @@ test('the link of a held PC ends once, and is dialed once when it is let go; one
   const kept = await holding(devs, 'dev_kept0000001');
   assert.deepEqual(told('users'), [], 'a change of the people is not about devices');
   assert.deepEqual([told(), told()], [[`ends ${kept.ref}`, `shows ${kept.ref}`], []]);
+  await tells(devs[3]!, devs[0]!);
+  await tells(devs[0]!, c);
+  assert.deepEqual([told(), told()], [[`shows ${kept.ref}`], []], 'one word less is missing: the page hears it, and the link is not ended again');
   c.company.letIn(kept.key);
   assert.deepEqual([told(), told()], [[`joiner ${kept.ref}`, `shows ${kept.ref}`], []]);
   const gone = await holding(devs, 'dev_gone0000001');

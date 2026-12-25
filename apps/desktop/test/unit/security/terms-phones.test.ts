@@ -10,6 +10,7 @@ import { writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { HandlerTable, scopeDenial, type HandlerContext } from '../../../src/runtime/rpc/table.ts';
 import { register } from '../../../src/runtime/rpc/handlers/terms.ts';
+import { setHolds } from '../../../src/runtime/company/rules.ts';
 import { PersonTerms } from '../../../src/runtime/people/terms.ts';
 import { TERMS_FILE, termsState } from '../../../src/runtime/root/terms.ts';
 import { TERMS_VERSION, type TermsState } from '../../../src/shared/model/terms.ts';
@@ -93,5 +94,8 @@ test('another PC of theirs may hold an answer this one has not heard: it names n
     link(desk, lena, LENA);
     assert.deepEqual(await call(desk, lenas, 'terms.state'), { accepted: false });
     assert.equal((await call(desk, nicos, 'terms.state')).person, NICO, 'he has no PC');
+    setHolds(desk.numbers, new Map([[lena.device.key, {}]]));
+    assert.ok(!desk.numbers.devices().some((device) => device.key === lena.device.key));
+    assert.deepEqual(await call(desk, lenas, 'terms.state'), { accepted: false }, 'also while that PC is held here');
   } finally { temp.cleanup(); other.cleanup(); }
 });

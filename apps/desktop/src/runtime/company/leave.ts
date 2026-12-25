@@ -20,7 +20,7 @@ import type { Numbers } from '../numbers/types.ts';
 import { KvRepo } from '../store/kv.ts';
 import { LEAVE_KEYS_MAX, leaveOk, leaveText, type Leave } from '../../shared/company/index.ts';
 import { HeardList, SKEW_MS } from './heard.ts';
-import { isCeo, isCeoDevice, liveDevice } from './rules.ts';
+import { isCeo, isCeoDevice, listedDevices, liveDevice } from './rules.ts';
 
 /** A leave offered to a linked PC that answers whether it now keeps it (an older PC does not know the method: no answer). */
 export const LEAVE_METHOD = 'company.leave';
@@ -122,13 +122,13 @@ export class Leaves {
   private stayed(leave: Leave): boolean { return new KvRepo(this.deps.db).get<string>(NS, 'left-told') === `${leave.user}|${leave.at}`; }
 
   /**
-   * A leave of user `n` (every listed device of theirs, the one it is made on first), signed here; not kept yet. For a wish
+   * A leave of user `n` (every listed device of theirs, held ones too, the one it is made on first), signed here; not kept yet. For a wish
    * a phone kept it is dated then, and names that phone and the devices of that time: one added since was added on purpose.
    */
   make(numbers: Numbers, n: number, wish?: Wish): Leave {
     const user = numbers.user(n);
     if (!user) throw new Error('There is no such person in the devices list.');
-    const theirs = numbers.devices().filter((device) => device.user === n && device.key && (!wish || device.addedAt <= wish.at || device.key === wish.key));
+    const theirs = listedDevices(numbers).filter((device) => device.user === n && device.key && (!wish || device.addedAt <= wish.at || device.key === wish.key));
     const own = theirs.filter((device) => device.key === this.deps.selfKey);
     const keys = [...new Set([...own, ...theirs].map((device) => device.key))].slice(0, LEAVE_KEYS_MAX);
     const body = { user: user.ref, keys, at: wish?.at ?? this.deps.now(), by: this.deps.selfKey };

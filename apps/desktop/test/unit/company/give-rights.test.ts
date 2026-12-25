@@ -7,6 +7,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { give, giveBack } from '../../../src/runtime/company/give.ts';
+import { setHolds } from '../../../src/runtime/company/rules.ts';
 import { ASSIGNED } from '../../../src/runtime/devices/sync/kinds/assigned.ts';
 import { CEO_SCOPES, type PersonScopes } from '../../../src/shared/model/people.ts';
 import { quiet, World } from '../devices/switch-rig.ts';
@@ -188,3 +189,19 @@ for (const asked of [false, true]) {
     for (const pc of [tower, notebook]) assert.equal(pc.numbers.user(device(pc).user)?.ref, ANNA, pc.id);
   });
 }
+
+test('the line that makes somebody a CEO goes with all their devices ahead of it, one held here too', async (t) => {
+  const { world, pcs: [tower, notebook] } = await linked(t, [first, second]);
+  const hers = tower.numbers.deviceByRef(annaPc)!;
+  setHolds(tower.numbers, new Map([[hers.key, { ref: annaPc }]]));
+  assert.equal(tower.numbers.held!(hers), true);
+  await quiet(world);
+  const asks = async (after: number, epoch?: string) => await tower.core.serve({ after, epoch, retry: [], who: notebook.core['who'](first) }, second);
+  let page = await asks(0);
+  while (page.more) page = await asks(page.next, page.epoch);
+  give(tower.deps, { devices: [idOf(tower, 'Pixel')], to: ANNA, ceo: true });
+  await quiet(world);
+  const { rows } = await asks(page.next, page.epoch);
+  const [device, role] = [rows.findIndex((row) => row.k === 'devices' && row.id === String(hers.n)), rows.findIndex((row) => row.k === ASSIGNED && row.s?.role === 'ceo')];
+  assert.ok(device >= 0 && device < role, `${device} before ${role}`);
+});

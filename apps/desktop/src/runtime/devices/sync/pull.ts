@@ -120,11 +120,11 @@ export class DeviceSync {
     return { id: selfId(this.s.db), device, user };
   }
 
-  /** A linked device by its mesh id: its number (by its key) and its user; undefined when removed or unknown here. */
+  /** A linked device by its mesh id: its number (by its key) and its user; undefined when removed, held or unknown here – so an answer still on its way when it was held is not taken. */
   peer(id: string): Peer | undefined {
     const record = new DevicesRepo(this.s.db).get(id);
     const device = record?.publicKey ? this.numbers.deviceByKey(record.publicKey) : undefined;
-    if (!device || device.removedAt !== undefined) return undefined;
+    if (!device || device.removedAt !== undefined || this.numbers.held?.(device)) return undefined;
     const user = this.numbers.user(device.user);
     if (!user || user.status === 'removed') return undefined;
     return { id, device, user };

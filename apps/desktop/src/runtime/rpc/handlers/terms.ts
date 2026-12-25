@@ -7,6 +7,7 @@
 import '../../../shared/model/terms.ts'; // the method shapes (module augmentation)
 import { WorkforceError } from '../../../shared/errors.ts';
 import { TERMS_VERSION, type TermsState } from '../../../shared/model/terms.ts';
+import { listedDevices } from '../../company/rules.ts';
 import { DevicesRepo } from '../../devices/repo.ts';
 import { PersonTerms } from '../../people/terms.ts';
 import { stateOf, termsWaived } from '../../root/terms.ts';
@@ -28,7 +29,7 @@ function callerOf({ scope, services: s }: Caller, terms: PersonTerms): string {
 function mayBeElsewhere({ services: s }: Caller, ref: string): boolean {
   const user = s.numbers?.userOf(ref)?.n;
   const here = s.numbers?.self()?.device;
-  return Boolean(s.numbers?.devices().some((device) => device.kind === 'pc' && device.user === user && device.n !== here));
+  return Boolean(s.numbers && listedDevices(s.numbers).some((device) => device.kind === 'pc' && device.user === user && device.n !== here));
 }
 
 function stateFor(ctx: Caller): TermsState {

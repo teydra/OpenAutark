@@ -7,6 +7,7 @@ import { WorkforceError } from '../../../shared/errors.ts';
 import '../../../shared/api/methods-receipts.ts'; // the 'sync.seen' event (module augmentation)
 import { KvRepo } from '../../store/kv.ts';
 import { endedByOther } from '../../company/heard.ts';
+import { listedDevices } from '../../company/rules.ts';
 import { errorText } from '../basics.ts';
 import { mayHave, outgoing, reached, shapeOut, type Self } from './access.ts';
 import { hashState } from './apply.ts';
@@ -163,7 +164,7 @@ function theirDevices(sync: DeviceSync, wire: Wire): Array<[string, string]> {
   const owner = typeof ref === 'string' ? sync.numbers.userOf(ref) : undefined;
   const gave = wire.s?.from; // who is no CEO any more: their role goes with what they gave back
   const lines: Array<[string, string]> = typeof gave === 'string' && sync.numbers.userOf(gave)?.role === 'member' ? [[ASSIGNED, personKey(gave)]] : [];
-  if (owner?.role === 'ceo') for (const device of sync.numbers.devices()) if (device.user === owner.n) lines.push(['devices', String(device.n)], [ASSIGNED, deviceKey(device)]);
+  if (owner?.role === 'ceo') for (const device of listedDevices(sync.numbers)) if (device.user === owner.n) lines.push(['devices', String(device.n)], [ASSIGNED, deviceKey(device)]);
   return lines;
 }
 
