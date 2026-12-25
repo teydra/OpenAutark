@@ -101,7 +101,7 @@ test('phone.say with ask always offers ✓, also beside my own answers; without 
   const beside = await offered({ ask: true, buttons: ['Later', 'In an hour'] });
   assert.deepEqual(beside.buttons, ['✓', 'Later', 'In an hour']);
   assert.match(beside.out, /answered ✓: the phone is mine/);
-  assert.deepEqual((await offered({ ask: true, buttons: ['Later', ' ✓ '] })).buttons, ['Later', '✓'], 'where I put it myself it stays, once');
+  assert.deepEqual((await offered({ ask: true, buttons: ['Later', 'In an hour', ' ✓ '] })).buttons, ['✓', 'Later', 'In an hour'], 'once, and first: the notification shows two');
   assert.deepEqual((await offered({ ask: true, buttons: ['✕'] })).buttons, ['✓', '✕']);
   assert.deepEqual((await offered({ buttons: ['Red', 'Blue'] })).buttons, ['Red', 'Blue']);
   const plain = await offered({ ask: true });
@@ -112,4 +112,5 @@ test('phone.say with ask always offers ✓, also beside my own answers; without 
   await assert.rejects(run('phone.say', { text: 'Which one?', ask: true, buttons: eight }), /at most 7 of my own/);
   assert.equal(requests.length, asked, 'no answer of mine falls off unseen');
   assert.deepEqual((await offered({ buttons: eight })).buttons, eight);
+  assert.deepEqual((await offered({ ask: true, buttons: [...eight.slice(1), '✓'] })).buttons, ['✓', ...eight.slice(1)], 'seven of mine and ✓ fit');
 });

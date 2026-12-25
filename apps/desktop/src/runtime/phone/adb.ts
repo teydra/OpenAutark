@@ -84,7 +84,7 @@ export class AdbPhone implements PhoneDriver, PhoneWireless {
   private readonly opener = new AdbOpen({
     pick: (serial) => this.pick(serial), admit: (step, device) => this.admit(step, device), run: this.runner,
     input: (device, args, step) => this.input(device, args, step), state: (device, step) => this.state(device, step),
-    wait: (ms) => new Promise((done) => { this.timers.set(done, ms); }),
+    wait: (ms) => new Promise((done) => { this.timers.set(done, ms); }), cut: (device) => this.cut(device),
   });
   private readonly now: () => number;
   private readonly sdk: SdkTools;
@@ -227,6 +227,7 @@ export class AdbPhone implements PhoneDriver, PhoneWireless {
     const dump = await this.run(['-s', device, 'shell', 'uiautomator', 'dump', DUMP_PATH], { timeoutMs: 30_000, allowFailure: true, ...this.reads(step) });
     const message = `${text(dump.stdout)} ${dump.stderr}`;
     if (dump.code !== 0 || /ERROR|null root node|could not get idle state/i.test(message)) {
+      if (dump.code !== 0 && !step?.passive) await this.cut(device); // a wait looks again by itself
       throw new WorkforceError(step?.passive ? 'timeout' : 'unavailable', 'The phone could not dump its screen (it may be animating, locked or showing a protected app). Wait a moment and try again.');
     }
     this.admit(step);
@@ -390,12 +391,17 @@ export class AdbPhone implements PhoneDriver, PhoneWireless {
       const stderr = result.stderr.trim().split(/\r?\n/).slice(-2).join(' ').slice(0, 300);
       if (/unauthorized/i.test(stderr)) throw new WorkforceError('unavailable', 'The phone has not allowed this PC yet: unlock it and accept the "Allow USB debugging" prompt.');
       if (/device offline|no devices|not found/i.test(stderr)) throw new WorkforceError('unavailable', `The phone is not reachable (${stderr || 'offline'}). Reconnect wireless debugging.`);
-      // adb says nothing when the link goes while a command runs (25.12.2026, S23: the app's channel ended): its list tells.
       const phone = args[0] === '-s' ? args[1] : device?.serial;
-      if (!stderr && phone !== undefined && await this.gone(phone)) throw new WorkforceError('unavailable', 'The connection to the phone broke off during this step, so it may have run or not. I look at the phone, then decide whether to call it again.');
+      if (!stderr && phone !== undefined) await this.cut(phone);
       throw new WorkforceError('unavailable', `adb failed${stderr ? `: ${stderr}` : ''}.`);
     }
     return result;
+  }
+
+  /** Names a link that went while a command ran (25.12.2026, S23: the app's channel ended): adb fails without a word then, and only
+   *  its list tells. Asked after a failure, before its own message; who runs with allowFailure asks here itself. */
+  private async cut(serial: string): Promise<void> {
+    if (await this.gone(serial)) throw new WorkforceError('unavailable', 'The connection to the phone broke off during this step, so it may have run or not. I look at the phone, then decide whether to call it again.');
   }
 
   /** adb does not list this phone as ready any more; false too when adb gives no list. */

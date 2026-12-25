@@ -64,13 +64,14 @@ const short = (value: unknown) => String(value ?? '').slice(0, 80);
 const asks = (args: { ask?: boolean; buttons?: unknown }) => args.ask === true || Array.isArray(args.buttons);
 const YES = '✓';
 
-/** The answers a say offers beside ✕; none: a plain line. With ask one of them is always ✓, first unless I placed it myself:
- *  a question for the phone that nobody can say yes to runs out unanswered (25.12.2026). Buttons without ask stand alone. */
+/** The answers a say offers beside ✕; none: a plain line. With ask ✓ is always the first: a question for the phone that nobody can
+ *  say yes to runs out unanswered (25.12.2026), and the phone's notification shows only the first two. Buttons without ask stand alone. */
 function answersOf({ ask, buttons }: { ask?: boolean; buttons?: string[] }): string[] | undefined {
   if (!Array.isArray(buttons)) return ask === true ? [YES] : undefined;
-  if (ask !== true || buttons.some((label) => String(label).trim() === YES)) return buttons;
-  if (buttons.length >= PHONE_SAY_BUTTONS_MAX) throw new WorkforceError('bad_request', `With ask, ✓ is one of the ${PHONE_SAY_BUTTONS_MAX} answers: at most ${PHONE_SAY_BUTTONS_MAX - 1} of my own beside it. Nothing was asked.`);
-  return [YES, ...buttons];
+  if (ask !== true) return buttons;
+  const own = buttons.filter((label) => String(label).trim() !== YES);
+  if (own.length >= PHONE_SAY_BUTTONS_MAX) throw new WorkforceError('bad_request', `With ask, ✓ is one of the ${PHONE_SAY_BUTTONS_MAX} answers: at most ${PHONE_SAY_BUTTONS_MAX - 1} of my own beside it. Nothing was asked.`);
+  return [YES, ...own];
 }
 
 const where = (ctx: ToolContext) => ctx.deviceId ?? 'this PC';
