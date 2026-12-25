@@ -33,6 +33,8 @@ final class FakePeer implements AutoCloseable {
     /** Channels that stood, the phones' frames on them, and a frame to the phone whose channel stood last. */
     final AtomicInteger stood = new AtomicInteger();
     final LinkedBlockingQueue<Map<String, Object>> frames = new LinkedBlockingQueue<>();
+    /** Each phone's first message, as anyone at this address reads it. */
+    final LinkedBlockingQueue<Map<String, Object>> hellos = new LinkedBlockingQueue<>();
     volatile Consumer<Map<String, Object>> say = frame -> {};
     private final List<Socket> open = Collections.synchronizedList(new ArrayList<>());
     private final byte[] seed, pub;
@@ -63,6 +65,7 @@ final class FakePeer implements AutoCloseable {
         dialed.incrementAndGet();
         DataInputStream in = new DataInputStream(socket.getInputStream());
         Map<String, Object> hello = Json.object(new String(FakeWs.read(in, new int[1]), StandardCharsets.UTF_8));
+        hellos.offer(hello);
         if (!welcomes) return;
         Thread.sleep(welcomeAfterMs);
         byte[][] mine = Crypto.x25519Pair();
@@ -71,7 +74,9 @@ final class FakePeer implements AutoCloseable {
         FakeWs.send(socket, 0x1, Json.write(Json.map("t", "welcome", "v", 1, "p", PeerChannel.PROTOCOL, "id", "dev_here", "pub", Crypto.b64url(pub), "eph", Crypto.b64url(mine[1]),
                 "sig", Crypto.b64url(Crypto.sign(seed, Crypto.concat(Crypto.utf8("server"), hash))))).getBytes(StandardCharsets.UTF_8));
         byte[] okm = Crypto.hkdf(Crypto.x25519(mine[0], Crypto.fromB64url(Json.str(hello, "eph"))), hash, "wf-peer-v1 keys", 64), receive = Arrays.copyOfRange(okm, 0, 32), send = Arrays.copyOfRange(okm, 32, 64);
-        FakeWs.read(in, new int[1]); // its proof
+        int[] proof = new int[1];
+        FakeWs.read(in, proof);
+        if (proof[0] == 0x8) return; // it left: this is not the device it knows
         long[] sent = new long[1];
         say = frame -> {
             synchronized (sent) {
