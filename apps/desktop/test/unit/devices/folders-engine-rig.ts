@@ -13,6 +13,7 @@ import { migrate } from '../../../src/runtime/db/migrate.ts';
 import { step, token } from '../../../src/runtime/devices/folders/core.ts';
 import { diskSource } from '../../../src/runtime/devices/folders/disk.ts';
 import { Engine } from '../../../src/runtime/devices/folders/engine.ts';
+import { SAID } from '../../../src/runtime/devices/folders/said.ts';
 import { OWN, type Source } from '../../../src/runtime/devices/folders/source.ts';
 import { FolderStore } from '../../../src/runtime/devices/folders/store.ts';
 import { WorkforceError } from '../../../src/shared/errors.ts';
@@ -89,7 +90,8 @@ export class Pc {
     const dir = this.file(`${OWN}/trash`);
     return existsSync(dir) ? readdirSync(dir, { recursive: true, withFileTypes: true }).filter((entry) => entry.isFile()).map((entry) => readFileSync(path.join(entry.parentPath, entry.name), 'utf8')).sort() : [];
   }
-  conflicts(): string[] { return [...this.store.open(F)].flat().filter((rel) => step(this.store.rows(F, rel), this.name).do === 'wait'); }
+  open(): string[] { return [...this.store.open(F)].flatMap((open) => [...open.keys()]); }
+  conflicts(): string[] { return this.open().filter((rel) => step(this.store.rows(F, rel), this.name).do === 'wait'); }
   settle(rel: string, keep: string, shown = token(this.store.rows(F, rel))): Promise<string | undefined> { return this.engine.settle(rel, shown, keep); }
 }
 
@@ -128,11 +130,11 @@ export class Net {
       assert.ok(rounds < 400, 'it never comes to rest');
       this.tell();
       const before = [...this.pcs.values()].map((pc) => pc.engine['listing']);
-      for (const pc of this.pcs.values()) pc.engine.look();
+      for (const pc of this.pcs.values()) { pc.engine.look(); pc.engine.poke(0); } // a look alone may leave the placing for a little later
       await sleep(40);
       for (const pc of this.pcs.values()) await pc.engine['queue'];
       const looked = [...this.pcs.values()].every((pc, i) => pc.engine.hold || pc.engine['stopped'] || pc.engine['listing'] !== before[i]);
-      const state = JSON.stringify([...this.pcs.values()].map((pc) => [pc.tree(), pc.engine.hold, [...pc.store.open(F)], pc.db.all('SELECT rel, sha, vv, seen FROM folder_files WHERE member = ?', [pc.name]), pc.db.all("SELECT key FROM kv WHERE ns = 'folders.note'")]));
+      const state = JSON.stringify([...this.pcs.values()].map((pc) => [pc.tree(), pc.engine.hold, pc.open(), pc.db.all('SELECT rel, sha, vv, seen FROM folder_files WHERE member = ?', [pc.name]), pc.db.all("SELECT key FROM kv WHERE ns = 'folders.note'")]));
       same = state !== last ? 0 : looked ? same + 1 : same;
       last = state;
     }
@@ -147,3 +149,18 @@ export async function setup(t: TestContext, names: string[], files: Record<strin
   await net.calm();
   return [net, ...pcs];
 }
+
+/** b knows of `files` on a, and none of them came yet; nothing but the returned passes moves from here on. */
+export async function waiting(t: TestContext, files: Record<string, string>) {
+  const [net, a, b] = await setup(t, ['a', 'b'], { f: 'f' });
+  for (const pc of [a, b]) { await pc.engine.stop(); pc.start({ ...pc.source, watch: () => () => {} }); }
+  net.cut = () => true;
+  for (const [rel, text] of Object.entries(files)) a.write(rel, text);
+  await net.calm();
+  net.cut = undefined;
+  [a.asked, b.logged] = [[], []];
+  const away = () => [...b.engine.problems()].filter(([, why]) => why === SAID.away).map(([rel]) => rel);
+  assert.deepEqual(away().sort(), Object.keys(files).sort());
+  return { net, a, b, away, pass: (pc: Pc) => pc.engine['run'](() => pc.engine['pass']()) };
+}
+export const many = (count: number) => Object.fromEntries(Array.from({ length: count }, (_, i) => [`many/${i}`, `text ${i}`]));

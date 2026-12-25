@@ -35,12 +35,14 @@ import { arrivingHome, onePerPc } from '../../accounts/cli-homes.ts';
 import { isTakingOut, takingOut } from '../../accounts/taking-out.ts';
 import { keyWord } from '../../accounts/new-key.ts';
 import { onlyWord } from '../../accounts/only-me.ts';
+import { removedHere } from '../../accounts/removed-rows.ts';
 import type { Account, ProviderId } from '../../../shared/model/providers.ts';
 import { KvRepo } from '../../store/kv.ts';
 import { holdsDevice } from '../../company/rules.ts';
 import { selfId, syncedFrom } from './home.ts';
 import { tellAgain } from './came-again.ts';
 import { planFrom } from './employee.ts';
+import { whose } from './plan-owner.ts';
 import { personPlan } from './plan-peers.ts';
 import '../../contracts/people.ts';
 import { HUMAN_ID, SYSTEM_ID } from '../../../shared/ids.ts';
@@ -71,7 +73,7 @@ export interface Table {
   /** A row held here came again from `ctx.from` (kinds/kind.ts). */
   again?(row: Wire, ctx: Apply): void;
   /** What stands of a row whatever the versions say (kinds/kind.ts). */
-  stands?(id: string, came: Wire | null, gone: boolean, db: Db): 'here' | 'came' | undefined;
+  stands?(id: string, came: Wire | null, gone: boolean, db: Db, me?: string): 'here' | 'came' | undefined;
   /** The column that names the row's chat: nothing is taken for a deleted one (deleted-chats.ts). */
   chat?: string;
   /** Whether an employee's PC gets the row (absent: never). */
@@ -332,6 +334,9 @@ const accounts: Table = {
     }).catch((error: unknown) => s.log.warn('synced account not removed', { id, error: String(error) }));
   },
   emit: (id, { s }) => { const account = s.accounts.get(id); if (account) s.bus.emit('account.upserted', account); },
+  // 25.12.2026: a plan its person removed here, everywhere, stays removed, whatever another PC changed of it meanwhile; one added since
+  // comes, and so does one that names another CEO as its owner: on their PC it stands too (plan-owner.ts 'mine'), and the two would answer each other for ever
+  stands: (id, came, gone, db, me) => (gone && came && [undefined, me].includes(whose(came.only_for)) && removedHere(db, id, came.created_at) ? 'here' : undefined),
   // 22.11.2026 (owner: plans "für alle in der Firma aktiviert … auf jedem PC"): a plan on all PCs of this company goes to every
   // employee's PC too – a CLI plan with a login home of its own (one kept on this PC never leaves, view); one that came from
   // another company stays (plan-peers.ts)
