@@ -6,9 +6,9 @@
 import { computed, signal } from '@preact/signals';
 import '../../shared/api/methods-plugin-store.ts';
 import '../../shared/api/methods-plugins.ts';
-import type { PluginInfo } from '../../shared/api/methods-plugins.ts';
+import type { PluginDevices, PluginInfo } from '../../shared/api/methods-plugins.ts';
 import type { PluginBar } from '../../shared/model/system.ts';
-import { barChoices, barDashboards, barOrder, OWN_BAR, pluginKind, type PluginKind } from '../../shared/model/plugins.ts';
+import { barChoices, barDashboards, barOrder, OWN_BAR, pluginKind } from '../../shared/model/plugins.ts';
 import { errorText, rpc } from '../lib/rpc.ts';
 import { can, session } from '../lib/session.ts';
 import { route, settings, updatePreferences, updateSettings } from '../lib/store.ts';
@@ -40,7 +40,7 @@ export const barKey = computed(() => session.value?.device ?? OWN_BAR);
 export const barKind = computed(() => session.value?.deviceKind && pluginKind(session.value.deviceKind));
 
 /** What another device counts as is for the caller to say (its row in devices.list); unsaid, it is a phone. */
-const kindFor = (device: string): PluginKind | undefined => device === barKey.value ? barKind.value : undefined;
+const kindFor = (device: string): PluginDevices | undefined => device === barKey.value ? barKind.value : undefined;
 
 /** What a device's bar can hold, ticked or not, in its order. Without a device: this one. */
 export const choicesOf = (device = barKey.value, kind = kindFor(device)): PluginInfo[] => barChoices(plugins.value ?? [], settings.value?.plugins, device, kind);

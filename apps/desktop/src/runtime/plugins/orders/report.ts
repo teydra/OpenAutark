@@ -54,7 +54,7 @@ export function reportsOf(now: HereNow): { own: Report; company: Report } {
     .map((store) => ({ folder: nameOf(store), store, is: 'absent' as const, ...newest(orders, store, self) }));
   own.push(...absent(noted));
   company.push(...absent(companyOrders));
-  const bars = [...now.bars].sort((a, b) => (a.key < b.key ? -1 : 1)).map(({ key, bar }) => [key, { off: [...bar.off], order: [...bar.order] }] as const);
+  const bars = [...now.bars].sort((a, b) => (a.key < b.key ? -1 : 1)).map(({ key, bar }): [string, Bar] => [key, { off: [...bar.off], order: [...bar.order] }]);
   return {
     own: { plugins: own.slice(0, MAX_LINES), ...(bars.length ? { bars: Object.fromEntries(bars) } : {}) },
     company: { plugins: company.slice(0, MAX_LINES) },

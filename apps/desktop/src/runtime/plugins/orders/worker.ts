@@ -181,10 +181,10 @@ export class OrderWorker {
     return stage === 'done' || stage === 'failed' || stage === 'ended';
   }
 
-  private verdict({ order, passer }: HeldOrder): Verdict {
+  private verdict({ order, passer }: Pick<HeldOrder, 'order' | 'passer'>): Verdict {
     const here = this.self();
     const verdict: Verdict = here ? decide(order, passer, { self: here.side, secure: this.deps.secure() }, here.numbers) : { do: 'wait' };
-    return verdict.do === 'ask' && this.agreed.has(markOf(order)) ?{ do: 'run', tell: false } : verdict;
+    return verdict.do === 'ask' && this.agreed.has(markOf(order)) ? { do: 'run', tell: false } : verdict;
   }
 
   /** The open orders about one plugin, or about one bar. */
@@ -205,7 +205,7 @@ export class OrderWorker {
       if (outcome.is === 'again') { this.again = true; return; }
       if (outcome.is === 'wait') continue;
       if (outcome.is === 'failed') { this.note(order, 'failed', outcome.why); continue; }
-      if (outcome.is === 'ended') { this.note(order, 'ended'); continue; }
+      if (outcome.is !== 'done') { this.note(order, 'ended'); continue; }
       this.note(order, 'done');
       for (const { order: wider } of inTurn.slice(index + 1)) this.note(wider, 'ended');
       if (verdict.do === 'run' && verdict.tell && outcome.changed) this.tell(held, outcome.changed, outcome.folder);
