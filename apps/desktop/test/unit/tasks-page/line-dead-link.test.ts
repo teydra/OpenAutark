@@ -111,3 +111,20 @@ test('no room for the picture: the words are stored on this device, and the pict
   line.text.value = '';
   await saveLineNow();
 });
+
+test('no room for a copy of a picture the PC has already: nothing is lost, so no error is shown', async () => {
+  rpc.status.value = 'closed';
+  const before = errors();
+  full = 'picked/';
+  const own = stageFile(new File(['abc'], 'there.png', { type: 'image/png' }));
+  line.files.value = [{ ...own, fileId: 'on-the-pc', localId: own.fileId } as typeof own];
+  line.text.value = 'with a picture the PC has';
+  await pause();
+  assert.equal(kept()?.text, 'with a picture the PC has');
+  assert.deepEqual((kept()?.attachments as Array<{ fileId: string; localId?: string }>).map((file) => [file.fileId, file.localId]), [['on-the-pc', undefined]]);
+  assert.equal(errors(), before);
+  full = '';
+  line.files.value = [];
+  line.text.value = '';
+  await saveLineNow();
+});
