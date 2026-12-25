@@ -30,8 +30,7 @@
 // person's line leaves it, so each person's devices read the replies to everybody. While another device reads, a take
 // here that repeats what others just said in the call (echoOf) is that device's voice and goes nowhere. Audit 20.12.2026:
 // so is a take of three words or more that repeats this device's own reading after the echo tail (ownEcho).
-// Meetings v2: while the call's live voice arrives here from another person's PC (voicedElsewhere), agent lines are not
-// read here – they are heard already – and count as said for echoOf.
+// Meetings v2: while the call's live voice arrives here from another person's PC (voicedElsewhere), agent lines are not read here – they are heard already – and count as said for echoOf.
 // Owns: the chats, the reading queue and the microphone's view (publish's first argument; every chat is its
 // third). Never: touches a microphone, timer or platform global (all injected), or changes what was said.
 
@@ -41,7 +40,7 @@ import { DROP_GRACE_MS } from '../model/call-share.ts';
 import type { ResultOf } from '../api/methods.ts';
 import type { Attachment, Message } from '../model/chat.ts';
 import { runsFor } from '../model/runs.ts';
-import { CALL_LOST, MAX_VOICE_SESSIONS, REPLY_TIMEOUT_MS, REPEAT_HINT, SESSIONS_FULL, TRANSCRIBE_TIMEOUT_MS, clearTimer, echoOf, entered, ownEcho, languageHint, lineMeta, lostCalls, noLineOut, otherReads, outOf, readingAloud, remember, speakable } from './conversation-parts.ts';
+import { CALL_LOST, MAX_VOICE_SESSIONS, REPLY_TIMEOUT_MS, REPEAT_HINT, SESSIONS_FULL, TRANSCRIBE_TIMEOUT_MS, UNHEARD_AFTER_MS, clearTimer, echoOf, entered, ownEcho, languageHint, lineMeta, lostCalls, noLineOut, noWordsYet, otherReads, outOf, readingAloud, recordingHeard, remember, speakable, understood } from './conversation-parts.ts';
 import type { TalkingChat as Chat, Reading, VoiceSessionEntry, VoiceSessionView, VoiceSessionsDeps } from './conversation-parts.ts';
 
 export * from './conversation-parts.ts';
@@ -194,7 +193,7 @@ export class VoiceSessions {
       this.transcribing = false;
       if (!this.chats.includes(chat)) { this.publish(); return; }
       if (!text) { if (chat === this.chats[0]) this.hint = REPEAT_HINT; this.publish(); return; } // no words heard: say it again – to the chat that listens (7.1.9: never another one)
-      const lately = chat.lately?.values() ?? []; chat.unheard = undefined;
+      const lately = chat.lately?.values() ?? []; understood(chat);
       if ((otherReads(chat) || this.deps.voicedElsewhere?.(chat.conversationId)) ? echoOf(text, lately) : ownEcho(text, lately)) { this.publish(); return; } // another device of the call speaking, or this one's reading heard back
       this.submit(chat, text);
     } catch {
@@ -211,7 +210,7 @@ export class VoiceSessions {
     chat.awaiting = false;
     clearTimer(chat);
     this.publish();
-    chat.out = (chat.out ?? 0) + 1;
+    chat.out = (chat.out ?? 0) + 1; chat.recording = fileId; // before it is sent: what the runtime hears in it can be told before the send's own answer
     try {
       const speech = lineMeta(chat);
       const attachments = [{ fileId, name: 'Utterance.wav', mime: 'audio/wav', size: 0 }, ...(this.deps.shown ? await this.shown(chat) : [])]; // the runtime takes mime and size from the stored file
@@ -220,7 +219,7 @@ export class VoiceSessions {
       if (!this.chats.includes(chat)) return;
       if (message.meta?.call?.id) chat.callId = message.meta.call.id;
       chat.sentSeq = Math.max(chat.sentSeq ?? 0, message.seq);
-      chat.unheard = true; this.awaitReply(chat);
+      this.awaitReply(chat); this.deps.after(UNHEARD_AFTER_MS, () => { if (this.chats.includes(chat) && noWordsYet(chat, fileId)) this.publish(); });
     } catch {
       if (chat === this.chats[0]) this.hint = REPEAT_HINT; // not even sent: say it again
     } finally {
@@ -305,6 +304,7 @@ export class VoiceSessions {
 
   private observe(message: Message): void {
     const chat = this.chats.find((entry) => entry.conversationId === message.conversationId);
+    if (chat && recordingHeard(chat, message)) this.publish(); // before personSaid: that one knows the line already
     const record = chat?.callId ? callRecord(message) : undefined;
     if (chat && record && record.id === chat.callId && chat.holder) {
       if (outOf(chat, record)) { chat.callId = undefined; this.end(chat); return; } // taken over, or over
@@ -357,7 +357,7 @@ export class VoiceSessions {
 
   /** One piece of an agent's answer into the reading queue, with the speaker's name when it changed. */
   private read(chat: Chat, message: Message, text: string): void {
-    chat.unheard = undefined; if (message.authorKind === 'agent' && this.deps.voicedElsewhere?.(chat.conversationId)) { this.publish(); return; } // heard already, over the call
+    understood(chat); if (message.authorKind === 'agent' && this.deps.voicedElsewhere?.(chat.conversationId)) { this.publish(); return; } // heard already, over the call
     const changed = chat.speaker !== undefined && chat.speaker !== message.authorId;
     chat.speaker = message.authorId;
     const name = changed ? speakable(this.deps.nameOf?.(message.authorId) ?? message.meta.call?.name ?? '', 60) : '';

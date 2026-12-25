@@ -188,7 +188,7 @@ async function main() {
   if (isLive) for (const [doors, says] of [['login run out', /sign.?in/i], ['gone', /./]]) await part(`a call with ${doors === 'gone' ? 'ChatGPT not there' : 'a login that has run out'}: the person is told so`, async () => {
     service.turn(doors);
     try {
-      const { sound: back, told, screens } = await phone.tryCall(speak(sound.asked), 9000);
+      const { sound: back, told, screens } = await phone.tryCall(speak(sound.asked), 14_000); // a recording has 8 s to become words before the screen says that it did not (UNHEARD_AFTER_MS)
       fact(`${doors}: the call says ${JSON.stringify(told)}; its screen, one after the other: ${JSON.stringify(screens)}`);
       need(alike(sound.answer, back) < least, 'an answer came although nobody could give one');
       need(told.some((line) => says.test(line)), `no line says why: ${JSON.stringify(told)}`);
