@@ -111,7 +111,7 @@ test('a lost connection is waited out, a refusal is not, and a closed view ends 
   });
   const lost = new Error('no connection');
   const piece = { data: Buffer.from('abc').toString('base64'), size: 3, mime: 'text/plain' };
-  assert.deepEqual(await pieceAt('f', 0, undefined, answering([lost, lost, piece])), { bytes: utf8('abc'), size: 3 });
+  assert.deepEqual(await pieceAt('f', 0, undefined, answering([lost, lost, piece])), { bytes: utf8('abc'), size: 3, mime: 'text/plain' });
   assert.equal(waits.length, 2);
   await assert.rejects(pieceAt('f', 0, undefined, answering([Object.assign(new Error('no such file'), { code: 'not_found' })])), /no such file/);
   assert.equal(waits.length, 2, 'a refusal is not asked again');

@@ -1,8 +1,8 @@
 // 24.12.2026: what a person sees of a message's picture and recording in a phone app (chat/PhoneFiles.tsx with
 // chat/VoicePlayer.tsx): a recording is not loaded because it is drawn, one tap loads and plays it, what the phone holds is
 // there at the next start without a connection, and what it does not hold says so and comes with the connection. The same for
-// a picture inside an agent's block (blocks/ui/media-link.tsx), and for a picture picked here that no PC has yet. A large file on
-// its way can be stopped wherever it shows (25.12.2026).
+// a picture inside an agent's block (blocks/ui/media-link.tsx), for a picture picked here that no PC has yet, and for a long
+// text (workspace/file-view/FileStage.tsx). A large file on its way can be stopped wherever it shows (25.12.2026).
 // The real views, file calls (lib/files.ts) and store (pwa/kept-files.ts) run here, bundled with esbuild, in node:vm over a small
 // DOM stand-in; the connection and the icons are stood in. A new page on the same storage is the app's next start.
 // Owns: these assertions. Never: styles, sound or a WebView (test/e2e).
@@ -34,14 +34,26 @@ const STUBS: Record<string, string> = {
     export const Icon = () => null;
     export const Spinner = (props) => h('spinner', { 'aria-label': props.label });`,
   'workspace/SaveButton.tsx': `import { h } from 'preact';
-    export const SaveButton = (props) => h('save', { file: props.fileId });`,
+    export const SaveButton = (props) => h('save', { file: props.fileId });
+    export const saveLabel = () => 'Save';`,
+  // Only its loader of a view is asked for here; the drawing library stays out of this page.
+  'blocks/mermaid.ts': 'export const retrying = () => () => null;',
+  // A long text's reader, as far as it asks for its start: how it scrolls has its own tests.
+  'workspace/long-text/LongText.tsx': `import { h } from 'preact'; import { useEffect, useState } from 'preact/hooks';
+    export function LongText({ ask }) {
+      const [text, setText] = useState('');
+      useEffect(() => { let alive = true; ask(0, () => alive).then((piece) => { if (alive) setText('words: ' + String.fromCharCode(...piece.bytes.slice(0, 12))); }); return () => { alive = false; }; }, []);
+      return h('p', null, text);
+    }`,
 };
+/** The views FileStage.tsx loads when such a file opens; none does here, and their libraries stay out of this page. */
+const LAZY = /^workspace\/file-view\/(.*\/)?\w+Views?\.tsx$/;
 
 const bundle = await build({
   stdin: { resolveDir: UI, loader: 'ts', contents: `import { h } from 'preact'; import { useLinkFile } from './blocks/ui/media-link.tsx';
     export function BlockPicture({ fileId }) { const { url, note } = useLinkFile(fileId, 'image'); return url ? h('img', { src: url }) : note; }
     export { h, render } from 'preact'; export { PhonePicture, PhoneRecording, pictureBox } from './chat/PhoneFiles.tsx';
-    export { fileFacts, readStored, uploadFile } from './lib/files.ts'; export { stageFile, uploadLocalFile } from './lib/local-files.ts'; export { loadSession } from './lib/session.ts'; export { recordingLengths } from './lib/media-kinds.ts';` },
+    export { fileFacts, readStored, uploadFile } from './lib/files.ts'; export { FileStage } from './workspace/file-view/FileStage.tsx'; export { stageFile, uploadLocalFile } from './lib/local-files.ts'; export { loadSession } from './lib/session.ts'; export { recordingLengths } from './lib/media-kinds.ts';` },
   bundle: true, write: false, format: 'iife', globalName: 'page', jsx: 'automatic', jsxImportSource: 'preact', logLevel: 'silent',
   plugins: [{
     name: 'stubs',
@@ -49,9 +61,9 @@ const bundle = await build({
       esbuild.onResolve({ filter: /^\.\.?\/.*\.tsx?$/ }, (args) => {
         const file = path.resolve(args.resolveDir, args.path);
         const name = path.relative(UI, file).split(path.sep).join('/');
-        return name in STUBS ? { path: name, namespace: 'stub' } : { path: file };
+        return name in STUBS || LAZY.test(name) ? { path: name, namespace: 'stub' } : { path: file };
       });
-      esbuild.onLoad({ filter: /.*/, namespace: 'stub' }, (args) => ({ contents: STUBS[args.path]!, loader: 'js', resolveDir: UI }));
+      esbuild.onLoad({ filter: /.*/, namespace: 'stub' }, (args) => ({ contents: STUBS[args.path] ?? 'export default null;', loader: 'js', resolveDir: UI }));
     },
   }],
 });
@@ -128,7 +140,7 @@ function start(t: { after(fn: () => void): void }, { online = true, offlineKnown
   };
   const document = { ...tinyDocument, createTextNode, createElementNS: (_: string, name: string) => { const node = new Element(name); if (name === 'spinner') spinners.push(node); return node; } };
   const context = vm.createContext({
-    lab, document, console, crypto, indexedDB, IDBKeyRange, Blob, atob, btoa, setTimeout, clearTimeout, queueMicrotask,
+    lab, document, console, crypto, indexedDB, IDBKeyRange, Blob, TextDecoder, atob, btoa, setTimeout, clearTimeout, queueMicrotask,
     URL: { createObjectURL: (blob: Blob) => { const url = `blob:page/${urls.size + 1}`; urls.set(url, blob); return url; }, revokeObjectURL: () => undefined },
     requestAnimationFrame: (fn: () => void) => setTimeout(fn, 5), cancelAnimationFrame: (id: NodeJS.Timeout) => clearTimeout(id),
     navigator: { userAgent: 'Mozilla/5.0 AutarkAndroid/0.3.38', platform: 'Linux armv8l', onLine: !offlineKnown, storage: { estimate: async () => ({ quota: 1e12 }) } },
@@ -162,6 +174,7 @@ function start(t: { after(fn: () => void): void }, { online = true, offlineKnown
     recording: (attachment: object = voice) => draw('PhoneRecording', { attachment }),
     picture: (attachment: object = picture) => draw('PhonePicture', { attachment, alone: true, onOpen: () => undefined }),
     block: (fileId: string) => draw('BlockPicture', { fileId }),
+    file: (file: object) => draw('FileStage', { file, way: 'Save it to your phone to open it.' }),
     connect: () => { lab.online = true; lab.opens(); for (const go of queue.splice(0)) go(); },
     cut: () => { lab.online = false; lab.closes(); },
   };
@@ -612,3 +625,36 @@ test('only a phone app has these views: a PC’s window and a browser keep their
   assert.match(source, /if \(!onPhoneLink\(\)\) return <ImageThumb attachment=\{attachment\}/);
   assert.match(source, /if \(!onPhoneLink\(\)\) return <AudioPlayer \{\.\.\.props\} \/>;/);
 });
+
+// 25.12.2026: a long file is read in pieces (long-text/StoredPieces.tsx). The two ways FileStage.tsx takes there: a text by its
+// name, and a file nothing names whose first piece says that it is text.
+for (const [way, file] of [
+  ['a long text', { id: 'log-1', name: 'server.log', mime: 'text/plain', size: 3 * 1024 * 1024, createdAt: 1 }],
+  ['a long file nothing names', { id: 'log-2', name: 'output', mime: 'application/octet-stream', size: 3 * 1024 * 1024, createdAt: 1 }],
+] as const) {
+  const words = `words: ${Buffer.alloc(12, file.id)}`;
+
+  test(`${way} the phone keeps opens without a connection, and no PC is asked`, async (t) => {
+    const idb = memoryIdb();
+    await start(t).page.readStored(file.id, 8 * 1024 * 1024);
+    await kept(idb, file.id);
+    const app = start(t, { online: false, offlineKnown: true });
+    const view = app.file(file);
+    await until('its words', () => view.text() === words);
+    assert.deepEqual(app.lab.asked, []);
+    assert.equal(app.said.includes(ON_PC), false, 'also not for a blink');
+  });
+
+  test(`${way} the phone does not hold says where it is, comes with the connection, and is kept and stays when that goes`, async (t) => {
+    const idb = memoryIdb();
+    const app = start(t, { online: false, offlineKnown: true });
+    const view = app.file(file);
+    await until('it says where it is', () => view.text() === ON_PC);
+    app.connect();
+    await until('its words', () => view.text() === words);
+    await kept(idb, file.id);
+    app.cut();
+    await wait(50);
+    assert.equal(view.text(), words);
+  });
+}
