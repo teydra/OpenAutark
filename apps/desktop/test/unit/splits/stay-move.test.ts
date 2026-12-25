@@ -160,6 +160,25 @@ test('another part of its group ended on day one: its result travels too, howeve
   assert.deepEqual(started, [...started].sort((a, b) => a - b), 'in the order they ran');
 });
 
+test('the last result of a part no longer fits beside the newer ones of its group: no older one of it goes in its place', async () => {
+  const old = stayWorld();
+  twoPcs(old);
+  const others = Array.from({ length: 60 }, (_, n) => ({ title: `Disk ${n}`, brief: 'Look at this disk.' }));
+  const { groupId, id } = resting(old, [{ title: 'Backups', brief: 'Look after the backups.' }, ...others]);
+  const long = 'All is well. '.repeat(2_400); // 31 KB, about the longest a result can be; 60 of them are more than the room
+  for (let idx = 2; idx <= 61; idx++) old.lanes.end(old.row(groupId, idx).id, 'done', { answer: `${idx}: ${long}` });
+  for (const answer of ['An older word.', `In full: ${long}`]) {
+    old.clock.advance(60_000);
+    old.says('Did last night work?');
+    old.lanes.end(id, 'done', { answer });
+  }
+  old.db.run('UPDATE runs SET started_at = started_at - 1000000000 WHERE split_id = ?', [id]); // its turns were before those of the others
+  const wire = await leaves(old);
+  assert.deepEqual([wire.groups.map((group) => group.id), wire.stays?.map((stay) => stay.splitId)], [[groupId], [id]]);
+  assert.ok(wire.runs.length > 30 && wire.runs.length < 60, String(wire.runs.length));
+  assert.deepEqual(wire.runs.filter((run) => run.split_id === id), []);
+});
+
 test('it moves in the middle of work that goes on from its own handover: on the new PC that work goes on without a line', async () => {
   const old = stayWorld();
   twoPcs(old);

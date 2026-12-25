@@ -67,7 +67,11 @@ function newestRuns(runs: Row[], items: Row[], room: number): Row[] {
     return true;
   };
   for (const run of last.values()) fits(run); // one too big alone leaves the others theirs
-  for (const run of newest) if (last.get(run.split_id) !== run && !fits(run)) break;
+  for (const run of newest) {
+    const result = last.get(run.split_id)!;
+    if (run === result || !kept.has(result)) continue; // without the last one an older one would pass for the part's result
+    if (!fits(run)) break;
+  }
   return newest.filter((run) => kept.has(run)).reverse();
 }
 

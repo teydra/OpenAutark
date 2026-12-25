@@ -35,6 +35,7 @@ const gone: ReadonlyArray<[string, (w: StayWorld, on: { quest: string; mine: str
   ['the to-do is given to another agent', (w, { mine }) => w.s.tasks.give(mine, 'ag_ben', HUMAN_ID)],
   ['the to-do is removed', (w, { mine }) => w.s.tasks.remove(mine, HUMAN_ID)],
   ['the whole quest is closed', (w, { quest }) => w.s.tasks.finish(quest, { status: 'done', summary: 'Done.' }, HUMAN_ID)],
+  ['the whole quest is removed', (w, { quest }) => w.s.tasks.remove(quest, HUMAN_ID)],
 ];
 
 for (const [name, act] of gone) {
@@ -43,12 +44,20 @@ for (const [name, act] of gone) {
       const { w, groupId, id, ...on } = await onTodo(state);
       await act(w, on);
       await beat();
+      assert.deepEqual(w.lanes.stopped.map((one) => one.splitId), state === 'works' ? [id] : [], 'a person ended it: its turn is cut at once');
       if (state === 'works') w.lanes.end(id, 'stopped');
       assert.equal(w.stay(id), undefined);
       assert.equal(w.row(groupId).status, 'done');
     });
   }
 }
+
+test('the quest is given to another agent while the part works on its to-do: the to-do stays with its agent, and the part works on', async () => {
+  const { w, quest, groupId, id } = await onTodo('works');
+  await w.s.tasks.give(quest, 'ag_ben', HUMAN_ID);
+  await beat();
+  assert.deepEqual([w.lanes.stopped.length, w.row(groupId).status, Boolean(w.stay(id))], [0, 'running', true]);
+});
 
 test('another to-do of the quest is done or given away: the part stays, and lines in the room still come to it', async () => {
   const { w, quest, other, id } = await onTodo('rests');

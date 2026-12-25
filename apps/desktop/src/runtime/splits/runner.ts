@@ -44,7 +44,7 @@ import { groupEnded, returned, settle } from './gather.ts';
 import { MOVED_TEXT } from './handover.ts';
 import { freeEnded, hush, letGo, placeOf, quiet, stayTurn, type StopHow, type StopQuery } from './stay-life.ts';
 import { awaited, due, resting, stays } from './stays.ts';
-import { PERSON_STOPPED, stopParts } from './stop.ts';
+import { PERSON_STOPPED, metBy, stopParts } from './stop.ts';
 import { MOVED_AGAIN, MOVED_NOTE, PUT_BACK, RESTART_NOTE, mayPutBack, putBack, putBackByRestart } from './reconcile.ts';
 import { SplitHolds, WAIT_TEXT } from './holds.ts';
 import { recordedParent } from './fork.ts';
@@ -281,10 +281,9 @@ export class SplitRunner {
 
   // ---------------------------------------------------------------- ending
   /** A split run ended (turn-finish of a split turn). */
-  onRunEnd(splitId: string, end: SplitRunEnd): void {
+  onRunEnd(splitId: string, ended: SplitRunEnd): void {
     const split = this.core.repo.getSplit(splitId);
-    const paused = this.core.paused.get(splitId); // why, when a pause cut it (stop.ts cutPart)
-    this.core.paused.delete(splitId);
+    const { end, paused, stopped } = metBy(this.core, splitId, ended); // why, when a pause or a person's Stop cut it
     if (!split) return;
     if (split.status !== 'running' || this.finishing.has(splitId)) {
       // Already ended (stopped while it ran) or a second report: its lane is done now – a worktree part's work is kept.
@@ -306,11 +305,13 @@ export class SplitRunner {
       this.holds.clear(splitId);
       this.restarts.delete(splitId);
       if (paused !== undefined) hush(this.core, split, paused); // also after a turn that came to its end just before
-      else if (end.status === 'stopped' && end.error === undefined) this.core.commands.drop(splitId, PERSON_STOPPED);
+      else if (stopped !== undefined || (end.status === 'stopped' && end.error === undefined)) this.core.commands.drop(splitId, stopped ?? PERSON_STOPPED);
       this.after(split.groupId);
       return;
     }
     if (stayed === 'done') { this.endWith(split, end.runId, { status: 'done' }); return; }
+    if (paused !== undefined) hush(this.core, split, paused); // its work goes on after the pause; until then nothing of it runs
+    else if (stopped !== undefined) this.core.commands.drop(splitId, stopped); // a person closed its task or gave it away: it waits for nothing there
     if (turnOver && !goesOn && !this.core.calledBack.has(splitId) && this.core.commands.open(splitId) && waitsForCommand(this.core.deps, splitId, end.runId)) {
       this.restarts.delete(splitId);
       this.core.repo.updateSplit(splitId, { status: 'queued', attempts: Math.max(0, split.attempts - 1), error: COMMAND_WAIT });

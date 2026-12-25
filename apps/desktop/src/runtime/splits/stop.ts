@@ -15,6 +15,7 @@
 
 import { HUMAN_ID, SYSTEM_ID } from '../../shared/ids.ts';
 import type { Split, SplitGroup } from '../../shared/model/splits.ts';
+import type { SplitRunEnd } from '../contracts/splits.ts';
 import { BUSY_GROUPS, LIVE_SPLITS, isTerminal, type SplitCore } from './core.ts';
 import { SELF_STOPPED } from './ended.ts';
 import { cancelSplitWakes, groupEnded, outlivesChat, returned } from './gather.ts';
@@ -64,9 +65,9 @@ function targetsOf(core: SplitCore, q: StopQuery): Target[] {
  */
 function cutPart(core: SplitCore, act: StopActs, split: Split, why: string, { later, closed }: { later: boolean; closed: boolean }): 'cut' | 'left' | 'ends' {
   if (split.status === 'running') {
-    if (later) core.paused.set(split.id, why); else core.paused.delete(split.id);
+    if (!later || core.cuts.get(split.id)?.later !== false) core.cuts.set(split.id, { why, later }); // what a person stopped stays stopped, whatever pause follows
     if (act.cut(split)) return 'cut'; // its lane reports the end (runner.ts onRunEnd)
-    core.paused.delete(split.id);
+    core.cuts.delete(split.id);
     if (later) toPause(core, split, why); else { core.commands.drop(split.id, why); toRest(core, split); }
     return 'cut';
   }
@@ -77,6 +78,18 @@ function cutPart(core: SplitCore, act: StopActs, split: Split, why: string, { la
   core.commands.drop(split.id, why);
   if (!rests) toRest(core, split); // a retry that waited for its place
   return 'left';
+}
+
+/**
+ * The end of a turn, and what had cut it. The turn may have ended by itself just before the cut reached it: a pause then still
+ * holds for what it left running, and after a person's Stop it neither goes on nor is tried again. What it finished stays finished.
+ */
+export function metBy(core: SplitCore, splitId: string, end: SplitRunEnd): { end: SplitRunEnd; paused?: string; stopped?: string } {
+  const cut = core.cuts.get(splitId);
+  core.cuts.delete(splitId);
+  if (!cut) return { end };
+  if (cut.later) return { end, paused: cut.why };
+  return { end: end.status === 'done' ? end : { runId: end.runId, status: 'stopped', ...(end.read !== undefined ? { read: end.read } : {}) }, stopped: cut.why };
 }
 
 /** Stops splits (see the header). Returns how many, and the groups that changed. */

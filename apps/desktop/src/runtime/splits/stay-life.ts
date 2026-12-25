@@ -16,7 +16,8 @@
 //                  the one it was split in. A stop there cuts its turn, the part rests, and what that turn was given counts as
 //                  read: the person saw it and said stop. A pause, or all work stopped, cuts it too, but there nobody said no
 //                  to that work: its lines and notes stay unread, work that goes on from a handover still does, its commands
-//                  end, and the next start has all of that (toPause).
+//                  end, and the next start has all of that (toPause). Either holds as well where the turn ended by itself
+//                  just before the cut reached it (stop.ts metBy).
 // Owns: those rules and the kv rows 'split.left' (what its ended stays add to a part's result). Never: starts, stops or
 // ends a part (runner.ts and reconcile.ts act on the answers).
 
