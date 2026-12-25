@@ -46,12 +46,12 @@ export function ChatDetails(props: { chat: ConversationSummary }) {
       <MessageSearch conversationId={chat.id} query={query} />
       {!query.trim() && (
         <>
-          <Members chat={chat} rows={rows} heading={group ? 'Members' : partner ? 'Chat with' : countLabel} />
+          <Members chat={chat} rows={rows} addInAdvanced={group} heading={group ? 'Members' : partner ? 'Chat with' : countLabel} />
           <Notes chat={chat} />
           {can('agents.context') && contextAgents(chat).length > 0 && <button type="button" class="profile-row" onClick={() => setChatPanel(chat.id, 'context')}>
             <span>Context</span><Icon name="caret-right" size={14} class="profile-end" />
           </button>}
-          <Advanced key={chat.id} chat={chat} />
+          <Advanced key={chat.id} chat={chat} addInAdvanced={group} />
         </>
       )}
     </div>

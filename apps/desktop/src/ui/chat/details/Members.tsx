@@ -1,6 +1,6 @@
 // Chat details › Members (WhatsApp-like): the chat's agents with avatar (→ agent view), role and
 // lead marker; right-click (long press) on a row makes the member lead or removes it (the composer's
-// model chip picks a member's model). "Add" opens a searchable agent picker. Changing members needs
+// model chip picks a member's model). Chat details puts the picker in Advanced. Meetings keep it here. Changing members needs
 // chats.members (session.can); without it the list is read-only (open the agent only).
 // F-52: people of the organisation are members too (PeopleMembers.tsx: rows, picker entries).
 // B-078 D7: a 1:1 stays two – it has no "Add".
@@ -60,7 +60,7 @@ function MemberRow(props: { chat: ConversationSummary; member: Member; canEdit: 
   );
 }
 
-function AddMember(props: { chat: ConversationSummary }) {
+export function AddMember(props: { chat: ConversationSummary }) {
   const ref = useRef<HTMLButtonElement>(null);
   const [open, setOpen] = useState(false);
   const [query, setQuery] = useState('');
@@ -111,13 +111,13 @@ export function visibleMemberRows(chat: ConversationSummary) {
   return { members, humans: otherPeople(chat) };
 }
 
-export function Members(props: { chat: ConversationSummary; rows: ReturnType<typeof visibleMemberRows>; heading: string }) {
+export function Members(props: { chat: ConversationSummary; rows: ReturnType<typeof visibleMemberRows>; heading: string; addInAdvanced?: boolean }) {
   const { chat, rows: { members, humans } } = props;
   const canEdit = can('chats.members');
   return (
     <section class="details-section" aria-label="Members">
       <h3 class="details-heading">{props.heading}</h3>
-      {canEdit && !chat.settings.direct && <AddMember chat={chat} />}
+      {!props.addInAdvanced && canEdit && !chat.settings.direct && <AddMember chat={chat} />}
       <ul class="details-members">
         {members.map((member) => <MemberRow key={member.memberId} chat={chat} member={member} canEdit={canEdit} canRemove={members.length > 1} />)}
         {humans.map((member) => <PersonMemberRow key={member.memberId} chat={chat} member={member} canEdit={canEdit} />)}

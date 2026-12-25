@@ -1,6 +1,5 @@
-// "Advanced" at the end of a chat's details: what the person can do with the chat itself, folded, since agents do it when
-// asked (chat.update). It replaced the chat's right-click menu (owner 17.12.2026). A task's room only has its notifications –
-// it lives and goes with its task. Rows this connection may not use are left out.
+// Chat details › Advanced. Adding members has its own permission, independent of chat settings.
+// Task rooms keep only notifications among those settings because the task owns the room.
 // Owns: these rows. Never: stores anything itself (chat-actions.ts).
 
 import { useState } from 'preact/hooks';
@@ -14,6 +13,7 @@ import { ActionButton, Group, Row, Select, Toggle } from '../../settings/control
 import { archive, changeImage, leave, parentChoices, remove, rename, setMuted, setParent, setPinned, unarchive } from '../chat-actions.ts';
 import { leaveShown } from '../leave.ts';
 import { isTaskRoom } from '../threads.ts';
+import { AddMember } from './Members.tsx';
 
 /** The chat it sits under, or the top of the list; no row when there is nothing to choose. */
 function Under(props: { chat: ConversationSummary }) {
@@ -48,16 +48,20 @@ function Rows(props: { chat: ConversationSummary }) {
   );
 }
 
-export function Advanced(props: { chat: ConversationSummary }) {
+export function Advanced(props: { chat: ConversationSummary; addInAdvanced: boolean }) {
   const { chat } = props;
   const [open, setOpen] = useState(false);
-  if (!can('chats.update') && !leaveShown(chat, isPersonSession(), can('chats.members'))) return null;
+  const canManageMembers = can('chats.members');
+  const canAdd = props.addInAdvanced && canManageMembers && !chat.settings.direct;
+  const showRows = can('chats.update') || leaveShown(chat, isPersonSession(), canManageMembers);
+  if (!canAdd && !showRows) return null;
   return (
     <section class="chat-advanced" aria-label="Advanced">
       <button type="button" class="profile-row" aria-expanded={open} onClick={() => setOpen(!open)}>
         <span>Advanced</span><Icon name={open ? 'caret-down' : 'caret-right'} size={14} class="profile-end" />
       </button>
-      {open && <Rows chat={chat} />}
+      {open && canAdd && <AddMember chat={chat} />}
+      {open && showRows && <Rows chat={chat} />}
     </section>
   );
 }
