@@ -14,6 +14,8 @@
 // again since – also when its row is gone already, as the sync may bring that first. While it cannot be told who uses the
 // home, or a login file cannot be deleted, the removal stays open here and the next look tries again. The home itself
 // stays, as it holds the chats' history, and so does a CLI's own sign-in in its default home: that one was made outside Autark.
+// Beside this, a removal is told by the plan's id for this company alone (removed-rows.ts). It ends the sign-in here only once the
+// sync took the plan's row, and only in a home that no other company here uses, whenever that one added it.
 // Owns: which removals this company has applied, and the sign-ins that go with them. Never: removes a row itself (`drop`
 // does), touches another company's rows, or a plan of another person.
 
@@ -27,7 +29,7 @@ import { planFrom } from '../devices/sync/employee.ts';
 import { removeLoginFiles } from '../devices/sync/login-cleanup.ts';
 import { callCompany } from '../root/companies.ts';
 import { keepRemoved, removedIn } from '../root/home-owners.ts';
-import { bound, owners, recorded, used } from '../root/person.ts';
+import { bound, owners, recorded, used as wasCompany } from '../root/person.ts';
 import { KvRepo } from '../store/kv.ts';
 import { loginStores } from '../system/paths.ts';
 import { loginDir, loginFiles, ownHomes, planWho, readNote, sameEmail, signedOut, storedHomes } from './cli-homes.ts';
@@ -35,10 +37,12 @@ import { homeKey, otherCompanies, otherUse } from './company-homes.ts';
 import { byAddress } from './address-home.ts';
 import { homeLoginKey, loginKey, whoseKey } from './dismissed.ts';
 import { exclusiveHome, withdrawHome } from './home-access.ts';
+import { RemovedRows, type RemovedRow } from './removed-rows.ts';
 import type { AccountServiceDeps } from './service-shape.ts';
 import { signedByMe } from './signer.ts';
 import { takingOut } from './taking-out.ts';
 
+export type { RemovedRow };
 /** One removed plan, as PCs tell each other of it. */
 export interface RemovedLogin { key: string; at: number }
 
@@ -82,7 +86,12 @@ export function removedFrom(value: unknown, now: number): RemovedLogin[] {
 export class RemovedLogins {
   private readonly deps: RemovedLoginsDeps;
   private running: Promise<unknown> = Promise.resolve();
-  constructor(deps: RemovedLoginsDeps) { this.deps = deps; }
+  /** The same removals by the plan's id, for this company alone. */
+  readonly rows: RemovedRows;
+  constructor(deps: RemovedLoginsDeps) {
+    this.deps = deps;
+    this.rows = new RemovedRows(deps.db, () => deps.now());
+  }
 
   /** The person of this company, where this PC keeps a record of persons. */
   private person(): { app: NonNullable<AccountServiceDeps['app']>; me: string } | undefined {
@@ -148,11 +157,27 @@ export class RemovedLogins {
         const at = Math.max(this.deps.now(), account.createdAt, ...keys.map((key) => (known.get(key) ?? 0) + 1));
         keepRemoved(db, person.me, keys.map((key) => [key, at] as const));
       });
+      this.say(account.id, Math.max(this.deps.now(), account.createdAt));
       return true;
     } catch (error) {
       this.deps.log?.warn('removed plan not recorded', { id: account.id, error: String(error) });
       throw new WorkforceError('unavailable', 'This could not be removed everywhere, so nothing was removed. Try again in a moment.');
     }
+  }
+
+  /** That plan is removed from this company as of `at`, and stays so (removed-rows.ts). */
+  private say(id: string, at: number): void {
+    try { this.rows.say({ id, at }); } catch (error) { this.deps.log?.warn('removed plan not kept by its id', { id, error: String(error) }); } // its login is
+  }
+
+  /** The sync takes this plan from here (service.ts remove: its row goes in the same step). Never throws, as the sync's own write is under way. */
+  taken(account: Account): void {
+    try {
+      const person = this.person();
+      if (!person || account.auth !== 'cli' || !account.home || byAddress.has(this.deps.db, account) || !this.hers(person.app, account)) return;
+      this.rows.take(account, account.home);
+      if (this.rows.due().length) void this.settle();
+    } catch (error) { this.deps.log?.warn('plan the sync took not kept in mind', { id: account.id, error: String(error) }); }
   }
 
   /** What this person's other PCs are told. */
@@ -164,9 +189,14 @@ export class RemovedLogins {
     } catch { return []; }
   }
 
-  /** Another PC of this person says what they removed: it goes here too, in every company of theirs. True: something was new here. */
-  async hear(logins: readonly RemovedLogin[]): Promise<boolean> {
-    if (!this.take(logins)) return false;
+  /** Another PC of this person says what they removed: `logins` go here too, in every company of theirs, `rows` count for this
+   * company alone. True: one of the logins was new here. */
+  async hear(logins: readonly RemovedLogin[], rows: readonly RemovedRow[] = []): Promise<boolean> {
+    this.rows.hear(rows);
+    if (!logins.length || !this.take(logins)) {
+      if (rows.length) await this.settle();
+      return false;
+    }
     await this.spread();
     return true;
   }
@@ -188,7 +218,11 @@ export class RemovedLogins {
 
   /** Applies every removal this company has not applied yet; true: something of it happened now. `gone`: rows that were just taken out. One run at a time. */
   settle(gone: readonly Account[] = []): Promise<boolean> {
-    const run = this.running.then(() => this.apply(gone)).catch((error: unknown) => {
+    const run = this.running.then(async () => {
+      const some = await this.apply(gone);
+      await this.applyRows();
+      return some;
+    }).catch((error: unknown) => {
       this.deps.log?.warn('removed plans not applied yet', { error: String(error) }); // the next look tries again
       return false;
     });
@@ -210,12 +244,16 @@ export class RemovedLogins {
       // all of them first: whether an address has a second plan is asked before the first one goes
       const plans = this.deps.list().filter((account) => account.auth === 'cli');
       const guests = plans.filter((account) => byAddress.has(db, account) && news.some(([key]) => this.names(key, { provider: account.provider, home: account.home })));
-      const meant = plans.filter((account) => news.some(([key, at]) => account.createdAt <= at && this.names(key, account)) && this.hers(person.app, account));
-      for (const account of meant) {
+      const meant = plans.flatMap((account) => {
+        const times = news.filter(([key, at]) => account.createdAt <= at && this.names(key, account)).map(([, at]) => at);
+        return times.length && this.hers(person.app, account) ? [{ account, at: Math.max(...times) }] : [];
+      });
+      for (const { account, at } of meant) {
+        this.say(account.id, at); // as of the removal, not of now: another PC may have added the plan again since
         await this.deps.drop(account.id);
         out.push(account);
       }
-      for (const { id } of guests) if (!meant.some((account) => account.id === id)) await this.deps.move(id); // else the removed login would stay for a plan it may not be of
+      for (const { id } of guests) if (!meant.some(({ account }) => account.id === id)) await this.deps.move(id); // else the removed login would stay for a plan it may not be of
       return this.signOut(person.app, news, out);
     });
     const done = news.some(([key]) => !open.has(key));
@@ -226,7 +264,6 @@ export class RemovedLogins {
   /** Ends the sign-ins of the removed plans in the homes Autark made here, unless an account added since runs on one. Returns the
    * keys of the removals that could not end theirs now. */
   private async signOut(app: NonNullable<AccountServiceDeps['app']>, news: ReadonlyArray<readonly [string, number]>, out: readonly Account[]): Promise<Set<string>> {
-    const { accounts, list, db, log } = this.deps;
     const homes = new Map<string, { provider: ProviderId; home: string; removals: Map<string, number> }>();
     for (const { provider, home, email } of [...out, ...this.made()]) {
       for (const [key, at] of home ? news : []) {
@@ -237,34 +274,55 @@ export class RemovedLogins {
       }
     }
     const open = new Set<string>();
-    const inside = loginStores(accounts).map((store) => homeKey(store) + path.sep);
-    const running = new Set(list().flatMap(({ home }) => (home ? [homeKey(home)] : [])));
-    for (const [at, { provider, home, removals }] of homes) {
-      const mine = signedByMe(app, { provider, home });
-      if (running.has(at) || !inside.some((store) => at.startsWith(store)) || mine === false) continue;
+    for (const { provider, home, removals } of homes.values()) {
+      if (!this.free(app, { provider, home })) continue;
       if (!exclusiveHome(app, home)) { // it may be another person's too: it is offered to this one no more
         withdrawHome(app, home);
-        log?.info('removed plan stays signed in here: another person may use it too', { provider });
+        this.deps.log?.info('removed plan stays signed in here: another person may use it too', { provider });
         continue;
       }
-      using leases = new DisposableStack();
-      // A folder that never was a company has no say. True: added again there; what is older goes as that company looks. While
-      // it is not known who signed in, any plan on it there counts, as that company may keep it (hers): the last to drop it ends it.
+      // Added again in another company here since: it stays; what is older goes as that company looks. While it is not known who
+      // signed in, any plan on it there counts, as that company may keep it (hers): the last to drop it ends it.
       const last = Math.max(...removals.values());
-      const again = otherUse(app, home, leases, (folder) => !used(folder), mine ? last : undefined);
-      if (again) continue;
-      const files = loginFiles(provider).map((name) => path.join(loginDir({ provider, home })!, name));
-      if (again === undefined || await removeLoginFiles(files) < files.length) {
-        log?.warn('removed plan not signed out here yet', { provider, reason: again === undefined ? 'a company here cannot be read' : 'a login file cannot be deleted' });
-        for (const key of removals.keys()) open.add(key);
-        continue;
-      }
-      // As of the removal, not of now: a PC that was off takes a plan added since (kinds/logins.ts). Also where the login is no
-      // file (macOS Keychain): it is not offered any more.
-      signedOut.mark(db, { id: '', home }, last);
-      log?.info('removed plan signed out here', { provider });
+      if (!await this.end(app, { provider, home }, last, signedByMe(app, { provider, home }) ? last : undefined)) for (const key of removals.keys()) open.add(key);
     }
     return open;
+  }
+
+  /** The same for the removals by a plan's id. They are this company's alone, so any plan on that home in another one here keeps the sign-in. */
+  private async applyRows(): Promise<void> {
+    const due = this.rows.due();
+    const person = due.length ? this.person() : undefined;
+    if (!person) return;
+    await takingOut(this.deps.db, due.map(({ provider }) => provider), async () => {
+      for (const row of due) {
+        if (!this.free(person.app, row) || !exclusiveHome(person.app, row.home) || await this.end(person.app, row, row.at)) this.rows.done(row);
+      }
+    });
+  }
+
+  /** Whether a removal may end the sign-in in this home: Autark made it here, no plan of this company runs on it, nobody else signed in. */
+  private free(app: NonNullable<AccountServiceDeps['app']>, { provider, home }: { provider: ProviderId; home: string }): boolean {
+    const at = homeKey(home);
+    return !this.deps.list().some((plan) => plan.home && homeKey(plan.home) === at)
+      && loginStores(this.deps.accounts).some((store) => at.startsWith(homeKey(store) + path.sep)) && signedByMe(app, { provider, home }) !== false;
+  }
+
+  /** Ends that sign-in as of `at`, unless a plan in another company here runs on it (`after`: only one added later counts). False: not now. */
+  private async end(app: NonNullable<AccountServiceDeps['app']>, { provider, home }: { provider: ProviderId; home: string }, at: number, after?: number): Promise<boolean> {
+    using leases = new DisposableStack();
+    const used = otherUse(app, home, leases, (folder) => !wasCompany(folder), after); // a folder that never was a company has no say
+    if (used) return true;
+    const files = loginFiles(provider).map((name) => path.join(loginDir({ provider, home })!, name));
+    if (used === undefined || await removeLoginFiles(files) < files.length) {
+      this.deps.log?.warn('removed plan not signed out here yet', { provider, reason: used === undefined ? 'a company here cannot be read' : 'a login file cannot be deleted' });
+      return false;
+    }
+    // As of the removal, not of now: a PC that was off takes a plan added since (kinds/logins.ts). Also where the login is no
+    // file (macOS Keychain): it is not offered any more.
+    signedOut.mark(this.deps.db, { id: '', home }, at);
+    this.deps.log?.info('removed plan signed out here', { provider });
+    return true;
   }
 
   /** The other companies on this PC look too; one that does not run does at its next start. */
