@@ -91,6 +91,24 @@ test('the ids move while the last answer of the chats is in hand: the list chang
   assert.deepEqual(lines(b), lines(a));
 });
 
+test('an answer thrown away because the ids moved still counts as an agreement: a later disagreement is settled again, not refused', async () => {
+  const { a, b, chat, fill } = pair();
+  chat('1.1.100');
+  fill('1.1.100');
+  let answers = 0;
+  behind(b, (page) => {
+    answers++;
+    if (answers === 1 || answers === 3) (page as { who?: unknown }).who = undefined; // the two do not say the same
+    if (answers === 2) move([a, b], 1, 6);
+  });
+  link(a, b);
+  assert.equal(await b.sync.core.pull(a.id), true, 'that run came to its end'); // false: refused, and only a later run goes on
+  assert.ok(answers > 3, `it went on after the second disagreement (${answers} answers)`);
+  assert.deepEqual(chats(b), ['1.6.100']);
+  assert.equal(lines(a).length, LINES);
+  assert.deepEqual(lines(b), lines(a));
+});
+
 test('two chats of the very same time, and the ids of one move while the other is on its way: both arrive whole', async () => {
   const { a, b, chat, fill } = pair();
   a.h.clock.advance(1_000);
