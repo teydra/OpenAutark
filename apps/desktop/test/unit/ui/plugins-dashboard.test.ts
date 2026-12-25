@@ -69,6 +69,8 @@ const settle = () => new Promise((resolve) => setTimeout(resolve, 40));
 /** An element as the bar's stretch needs it: a style to write to, and nothing in view to scroll to. */
 const element = (name: string) => Object.assign(new Node(name), { style: { setProperty() {} }, querySelector: () => null });
 const picture = (name: string) => `data:image/svg+xml,${name}`;
+/** The text as it is read aloud: without what is hidden from that, such as the letter that stands where an icon is missing. */
+const spoken = (node: Node): string => (node.attributes['aria-hidden'] === 'true' ? '' : node.nodeType === 3 ? node.textContent : node.childNodes.map(spoken).join(''));
 
 interface MenuEntry { label: string; checked?: boolean; disabled?: boolean; onSelect(): void }
 interface Section { title?: string; items: MenuEntry[] }
@@ -131,7 +133,7 @@ async function open(setup: Setup = {}) {
   const heard = context.heard as Record<string, (event: object) => void>;
   for (let tries = 0; !heard['plugins.updated'] && tries < 100; tries += 1) await settle(); // a busy PC
   await settle();
-  const names = (root: Node) => root.all('button').map((button) => button.attributes['aria-label'] ?? button.textContent.trim());
+  const names = (root: Node) => root.all('button').map((button) => button.attributes['aria-label'] ?? spoken(button).trim());
   /** A button of the bar; the menu opens on the entry around it on the PC, and on the button itself on the phone. */
   const entry = (root: Node, label: string) => {
     const button = root.all('button')[names(root).indexOf(label)];
@@ -140,7 +142,7 @@ async function open(setup: Setup = {}) {
   };
   return {
     calls: () => JSON.parse(JSON.stringify(calls)) as unknown, frames, loads: () => context.loads, title: dashboardTitle, address: () => location.hash,
-    bar: () => ({ rail: names(rail), tab: names(tab) }), tabText: () => tab.textContent,
+    bar: () => ({ rail: names(rail), tab: names(tab) }), tabText: () => spoken(tab),
     icons: () => [rail, tab].map((root) => root.all('img').map((icon) => icon.attributes.src)),
     /** The ones marked as open, on the PC and on the phone. */
     current: () => [rail, tab].map((root) => names(root).filter((_, index) => root.all('button')[index]!.attributes['aria-current'] === 'page')),
@@ -163,7 +165,7 @@ async function open(setup: Setup = {}) {
     },
     text: () => view.textContent, buttons: () => names(view),
     async click(label: string) {
-      const button = view.all('button').find((one) => one.textContent.trim().startsWith(label));
+      const button = view.all('button').find((one) => spoken(one).trim().startsWith(label));
       assert.ok(button, `a button "${label}" among: ${names(view).join(', ')}`);
       button.fire('Click', { currentTarget: button, target: button, preventDefault() {}, stopPropagation() {} });
       await settle();
