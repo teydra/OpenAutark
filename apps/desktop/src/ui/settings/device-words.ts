@@ -64,7 +64,7 @@ export function stands({ want, stage, why, now }: DeviceOrder, { online, knows, 
     case 'asks': return 'waits for a yes there';
     case 'done': return why === 'own' && user !== undefined ? `was already installed by ${user}` : now === undefined ? DID[want] : `${DID[want]}, but ${want === 'remove' ? 'it is there again' : NOW[now]}`;
     case 'failed': return `not ${DID[want]}: ${WHY[why ?? 'other']}`;
-    case 'ended': return `not ${DID[want]}: ${why === undefined ? 'another order counts there' : why === 'own' && want === 'install' ? `${user ?? 'somebody'} has their own there` : WHY[why]}`;
+    case 'ended': return `not ${DID[want]}: ${why === undefined ? 'another order counts there' : why === 'own' && want === 'install' ? `${user ?? 'somebody'} has their own there` : why === 'absent' && want === 'install' ? 'it was removed there meanwhile' : WHY[why]}`;
   }
 }
 

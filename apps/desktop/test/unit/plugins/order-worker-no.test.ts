@@ -95,6 +95,20 @@ test('once the folder goes, a no comes too late and is not taken', async (t) => 
   assert.deepEqual([taken, one.here(), one.rows.note(order)?.why], [false, false, undefined]);
 });
 
+test('once an installed folder gets its place, a no comes too late and is not taken', async (t) => {
+  const one = await pc(t, 'cleo-1', { trust: false });
+  const order = one.send(one.s.put(CLOCK, PAGE), COMPANY, 'human');
+  await one.stands(order, 'asks');
+  const mark = asked(one);
+  const ordered = one.w.store.ordered.bind(one.w.store);
+  let taken: boolean | undefined;
+  one.w.store.ordered = (id, how) => ordered(id, { ...how, still: () => { how.still(); queueMicrotask(() => { taken = one.worker.answer(mark, false); }); } });
+  assert.equal(one.worker.answer(mark, true), true);
+  await until('the no was said', () => taken !== undefined);
+  await one.stands(order, 'done');
+  assert.deepEqual([taken, one.here(), one.rows.note(order)?.why], [false, true, undefined]);
+});
+
 test('an order that is cancelled or replaced just now changes nothing about how a plugin came here', async (t) => {
   for (const how of ['cancelled', 'replaced'] as const) {
     const one = await pc(t, 'cleo-1', { trust: false });
@@ -105,8 +119,10 @@ test('an order that is cancelled or replaced just now changes nothing about how 
     await rest();
     const folderOf = one.w.store.folderOf.bind(one.w.store);
     let wide: Order | undefined;
+    let looks = 0;
     one.w.store.folderOf = async (id) => {
       const found = await folderOf(id);
+      if (!wide || ++looks < 2) return found; // the second look is the one right before it would be noted
       const now = wide;
       wide = undefined;
       if (now && how === 'cancelled') one.rows.drop(orderKey(now), 'came');

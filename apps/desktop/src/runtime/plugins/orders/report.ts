@@ -59,8 +59,8 @@ export function reportsOf(now: HereNow): { own: Report; company: Report } {
   const absent = (orders: readonly Noted[], said: ReadonlySet<string>): ReportLine[] => [...new Set(orders.map(({ order }) => order.plugin))].filter((plugin) => !said.has(plugin)).sort()
     .map((store) => ({ folder: nameOf(store), store, is: 'absent' as const, ...newest(orders, store, self) }));
   own.push(...absent(noted, here));
-  company.push(...absent(companyOrders, forThem).map((line): ReportLine => (line.order?.why === 'changed' && line.store !== undefined && here.has(line.store)
-    ? { ...line, order: { id: line.order.id, stage: 'ended', why: 'own' } } : line)));
+  company.push(...absent(companyOrders, forThem).map((line): ReportLine => (line.order?.why === 'changed'
+    ? { ...line, order: { id: line.order.id, stage: 'ended', why: line.store !== undefined && here.has(line.store) ? 'own' : 'absent' } } : line)));
   const bars = [...now.bars].sort((a, b) => (a.key < b.key ? -1 : 1)).map(({ key, bar }): [string, Bar] => [key, { off: [...bar.off], order: [...bar.order] }]);
   return {
     own: { plugins: own.slice(0, MAX_LINES), ...(bars.length ? { bars: Object.fromEntries(bars) } : {}), ...(did.length ? { did } : {}) },

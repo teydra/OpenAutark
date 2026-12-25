@@ -158,7 +158,8 @@ version, so I can. What I then say about it is my reading, not a proof.
   until it is done they can still stop it in Settings › Plugins.
   `plugins.devices` says how far each one is, and `newer` there means that the store has a newer version: the same install command brings it.
   `plugins.order` pauses, continues or removes on other PCs. A PC that was off during the install and the pause after it gets the plugin
-  paused. `plugins.cancel` takes back an order; what it did already stays. `plugins.bar` sets which dashboards stand on one device.
+  paused. `plugins.cancel` takes back an order; what it did already stays. What somebody removed on their PC while an order about it still
+  waited there stays away, and only a new order brings it back. `plugins.bar` sets which dashboards stand on one device.
   Other people's PCs and the whole company are a CEO's own click in Settings › Plugins, and so is every yes to a waiting order; for me
   those calls are refused. What a member installed themselves stays theirs, also when a CEO installs, pauses or
   removes that plugin. The CEO reads only that it was there already or stays, not its version nor whether it runs.

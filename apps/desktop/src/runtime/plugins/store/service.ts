@@ -320,9 +320,12 @@ export class PluginStore {
     if (record) this.records.put(name, { ...record, came: came(record) });
   }
 
-  /** The folder with this plugin of the store, and its version. */
+  /** The folder with this plugin of the store, and its version. An update moves the folder away for a moment, so a step at work is waited for before it is said to be gone. */
   async folderOf(id: string): Promise<{ name: string; hash: string } | undefined> {
-    const here = isStoreId(id) ? await this.records.folderOf(id) : undefined;
+    if (!isStoreId(id)) return undefined;
+    const step = this.busy.get(id);
+    let here = await this.records.folderOf(id);
+    if (!here && step) here = await step.catch(() => undefined).then(() => this.records.folderOf(id));
     return here && { name: here.name, hash: here.record.hash };
   }
 

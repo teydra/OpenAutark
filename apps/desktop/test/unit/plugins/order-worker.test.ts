@@ -280,7 +280,7 @@ test('two people\'s orders with one id: each is asked, done and noted on its own
 });
 
 test('a no counts until the plugin gets its place, also right after a yes', async (t) => {
-  for (const looks of [1, 2]) {
+  for (const looks of [1, 2, 3]) {
     const { s, w, rows, worker, send, stands, here } = await pc(t, 'cleo-1', { trust: false });
     const one = send(s.put(CLOCK, PAGE), COMPANY, 'human');
     await stands(one, 'asks');
