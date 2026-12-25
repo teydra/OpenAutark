@@ -20,6 +20,7 @@ export interface AppPaths {
   /** The video preview window's page script (scripts/build.mjs: app/media-preview-page.js). */
   previewPage: string;
   picturePage: string; // what an agent shows in a call (main/picture-window.ts)
+  lookPage: string; // the page a plugin's dashboard is drawn in for plugins.look (main/plugin-look.ts)
   bridgePage: string; // the page that carries a call's sound into an outside meeting (main/bridge-window.ts)
   data: string; // userData
   /** Main's folder for the preview copies being written (the runtime stores each and removes it). */
@@ -50,6 +51,7 @@ export function appPaths(input: PathInput): AppPaths {
     previewPage: path.join(build, 'media-preview-page.js'),
     bridgePage: path.join(build, 'meeting-bridge-page.js'),
     picturePage: path.join(build, 'call-picture-page.js'),
+    lookPage: path.join(build, 'plugin-look-page.js'),
     data,
     previews: path.join(data, 'previews'),
     blobs: path.join(data, 'blobs'),
