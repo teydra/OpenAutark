@@ -327,6 +327,7 @@ const measuring = (name, list, from) => step(name, async () => {
     const how = first === 0 ? 'ok' : first > 0 ? `ok-at-read-${first + 1}` : 'UNREADABLE'; (tally[kind] ??= []).push(how);
     say(`[${kind}] ${how}: ${JSON.stringify(reads)} the page got ${JSON.stringify(given.files)}`);
     if (how === 'ok') await androidReads(picked);
+    say('   the app’s own copies now:', (await sh(`run-as ${APP} sh -c 'find cache/picked -type f -exec stat -c "%s %n" {} + 2>&1 | tail -4'`)).replace(/\s+/g, ' '));
     if (how !== 'ok') {
       await sleep(1500); await shot(`8-${kind}`); say('   the page shows:', JSON.stringify(await standing('nothing of the kind'))); await unread(picked);
       if (cable.off) { await back(); await sleep(2500); await again('connection back'); } await sleep(12_000); await again('later, connected');
@@ -480,12 +481,12 @@ for (let n = 1; n <= Number(process.env.B ?? 0); n += 1) await step(`B${n} a tas
     const look = () => { const now = performance.now(), field = document.querySelector('.task-input-field')?.value.includes(${JSON.stringify(words)}), row = [...document.querySelectorAll('li.todo-row')].find((one) => one.innerText.includes(${JSON.stringify(words)}));
       const at = row ? (row.classList.contains('waiting') ? 'waiting row' : 'row') : field ? 'field' : 'nowhere'; if (kept.where.at(-1)?.at !== at) kept.where.push({ at, ms: Math.round(now - kept.from) });
       if (at === 'nowhere') { kept.gone ||= now; kept.longest = Math.max(kept.longest, now - kept.gone); } else kept.gone = 0; };
-    look(); setInterval(look, 100);
+    look(); setInterval(look, 100); window.keptNow = () => { look(); return kept; };
   })()`);
   const at = await give(); if (kind === 'closed') cable.cut(true); else cable.mute = kind;
   const missed = await page.tapAimed(at); if (!check(!missed, `Give took the tap, right after the pipe ${kind === 'closed' ? 'closed' : kind === 'both' ? 'went silent' : 'stopped carrying answers'}`)) return;
   await rowWaits(words, 'after Give', '', 60_000);
-  const kept = await page.eval('window.kept'); check(kept.longest < 1000 && kept.where.at(-1).at === 'waiting row', `the words were to be seen all the time (longest gap ${Math.round(kept.longest)} ms; ${JSON.stringify(kept.where)})`); await shot(`B${n}-given`);
+  const kept = await page.eval('window.keptNow()'); check(kept.longest < 1000 && kept.where.at(-1).at === 'waiting row', `the words were to be seen all the time (longest gap ${Math.round(kept.longest)} ms; ${JSON.stringify(kept.where)})`); await shot(`B${n}-given`);
   const there = (await tasksWith(words)).length; check(there === (kind === 'answers' ? 1 : 0), kind === 'answers' ? `the PC has the task, the phone never heard of it (${there})` : `the PC does not have it (${there})`);
   await cut(); await endApp(); await openApp(); await go('#/tasks'); await rowWaits(words, 'opened again, still cut'); await shot(`B${n}-opened`);
   await back(); check(await until(async () => (await tasksWith(words)).length > 0, 150_000, 700), 'the task is on the PC'); await rowGone(words); await sleep(12_000);
