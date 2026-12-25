@@ -39,7 +39,8 @@ function belongs(folder: string, cwds: readonly string[]): boolean {
   });
 }
 
-const real = (dir: string): string => { try { return realpathSync(dir); } catch { return dir; } };
+/** `dir` without links in it; as it is when it is not there. */
+export const real = (dir: string): string => { try { return realpathSync(dir); } catch { return dir; } };
 
 /** 'kept': it lies elsewhere, was written since, or is needed (`needed`: a fork that has not started reads it). */
 export async function deleteStale(files: FileOps, home: string, ref: string, stale: StaleSession, needed: () => boolean): Promise<'deleted' | 'missing' | 'kept'> {
@@ -63,9 +64,11 @@ export async function deleteStale(files: FileOps, home: string, ref: string, sta
 }
 
 /** Deletes every session of `cwd`, a folder no person and no agent works in, that was last written before `before`. A name that
- *  Claude Code had to shorten may stand for another folder too, so nothing goes there. What is held open now goes the next time. */
-export async function deleteLeft(files: FileOps, home: string, cwd: string, before: number): Promise<void> {
-  if (!path.isAbsolute(cwd)) return; // an empty one would mean the folder Autark itself runs in
+ *  Claude Code had to shorten may stand for another folder too, so nothing goes there. What is held open now goes the next time.
+ *  The result says how many went, and how many were held. */
+export async function deleteLeft(files: FileOps, home: string, cwd: string, before: number): Promise<{ gone: number; held: number }> {
+  const done = { gone: 0, held: 0 };
+  if (!path.isAbsolute(cwd)) return done; // an empty one would mean the folder Autark itself runs in
   const own = [cwd, real(cwd)].map((dir) => projectFolder(dir).toLowerCase()).filter((name) => name.length <= NAME_MAX);
   const projects = path.join(home, 'projects');
   for (const folder of await files.folders(projects)) {
@@ -74,7 +77,8 @@ export async function deleteLeft(files: FileOps, home: string, cwd: string, befo
       const file = path.join(projects, folder, name);
       const at = await files.changedAt(file);
       if (at === undefined || at >= before) continue;
-      try { await files.rmDir(file.slice(0, -'.jsonl'.length)); await files.rm(file); } catch { /* another program holds it */ }
+      try { await files.rmDir(file.slice(0, -'.jsonl'.length)); await files.rm(file); done.gone += 1; } catch { done.held += 1; }
     }
   }
+  return done;
 }
