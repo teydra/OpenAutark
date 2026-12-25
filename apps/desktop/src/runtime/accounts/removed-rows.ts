@@ -8,7 +8,9 @@
 // it. So the word alone takes no plan out, and it never names a home. A plan whose home was found by its address alone
 // (address-home.ts) leaves no note: the sign-in in there may be another plan's.
 // On such a PC its own word also stands against the plan coming back: what another PC changed of it meanwhile, as a
-// check of the login there does, would else be the newer line and undo the removal (devices/sync/tables.ts `stands`).
+// check of the login there does, would else be the newer line and undo the removal (devices/sync/tables.ts `stands`). It stands
+// so many times, not for ever: another CEO's PC may answer each time that the plan is his, and an older app between the two loses
+// that word on the way. Counted for each Remove, on each PC that says it, so the PCs always come to rest.
 // Owns: those two lists and what this PC says itself, all in this company's kv. Never: ends a sign-in (removed-logins.ts does),
 // writes to the person's record, or passes on what another PC said by a plan's id.
 
@@ -19,6 +21,8 @@ import { homeKey } from './company-homes.ts';
 
 /** One plan the person removed, by the id its row has on every PC of this company. */
 export interface RemovedRow { id: string; at: number }
+/** One this PC says itself; `held`: how often its removal went out again. */
+interface SaidRow extends RemovedRow { held?: number }
 /** A plan the sync took from here: `made` is when it was added, as a later one may have the same id. */
 export interface TakenRow { id: string; provider: ProviderId; home: string; made: number }
 
@@ -27,6 +31,8 @@ const SAID = 'removed-rows.said';
 const HEARD = 'removed-rows.heard';
 const TAKEN = 'removed-rows.taken';
 const MAX = 100;
+/** Each other PC that changed the plan before it heard of the removal takes one or two; a plan its person removed must not come back for want of a few more. */
+const HOLDS = 10;
 const DAY = 86_400_000;
 const ID = /^[\w-]{1,100}$/;
 
@@ -41,6 +47,16 @@ export function rowsFrom(value: unknown, now: number): RemovedRow[] {
 /** The person removed the plan `id` everywhere, this PC took it out of this company for that, and the one added at `made` is that plan, not one added since. */
 export const removedHere = (db: Db, id: string, made: unknown): boolean =>
   (new KvRepo(db).get<RemovedRow[]>(NS, SAID) ?? []).some((row) => row.id === id && Number(made) <= row.at);
+
+/** That removal goes out once more, above a row that still has the plan; false: it did so often enough, and the row counts. */
+export function holdsAgain(db: Db, id: string, now: number): boolean {
+  const kv = new KvRepo(db);
+  const said = kv.get<SaidRow[]>(NS, SAID) ?? [];
+  const held = said.find((row) => row.id === id)?.held ?? 0;
+  if (held >= HOLDS) return false;
+  kv.set(NS, SAID, said.map((row) => (row.id === id ? { ...row, held: held + 1 } : row)), now);
+  return true;
+}
 
 export class RemovedRows {
   private readonly db: Db;
@@ -61,7 +77,7 @@ export class RemovedRows {
   /** The person removed this plan everywhere, and this PC takes it out of this company. */
   say(row: RemovedRow): void { this.later(SAID, [row]); }
   /** What their other PCs in this company are told. */
-  said(): RemovedRow[] { return this.read<RemovedRow>(SAID); }
+  said(): RemovedRow[] { return this.read<SaidRow>(SAID).map(({ id, at }) => ({ id, at })); }
 
   /** Another PC of theirs says it. */
   hear(rows: readonly RemovedRow[]): void { this.later(HEARD, rows); }

@@ -3,7 +3,8 @@
 // her company Studio too. Her plans are offered to the PC she let in herself, never to one that is only listed as hers and never to
 // Max's. Remove signs a plan out on every PC of hers in this company, whichever of them it was signed in on, removed on, or off at
 // that time, removed here or in another company of hers there, whether or not she let that PC in by hand, and whatever another PC
-// changed of the plan meanwhile; one the other CEO says is his stays his. For her other companies a PC that is only listed as hers
+// changed of the plan meanwhile; one the other CEO says is his stays his, also when an older app between the two loses that word:
+// the PCs come to rest then too. For her other companies a PC that is only listed as hers
 // is refused, as before: they keep the plan and its login. So does a sign-in that a plan found by its address alone, one another
 // company here uses, and one of a plan added since.
 // Owns: these assertions only. Never: a real CLI, account, login or network; every login here is invented.
@@ -12,6 +13,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import path from 'node:path';
 import { existsSync, mkdirSync, writeFileSync } from 'node:fs';
+import { isDeepStrictEqual } from 'node:util';
 import { byAddress } from '../../../src/runtime/accounts/address-home.ts';
 import { readNote, writeNote } from '../../../src/runtime/accounts/cli-homes.ts';
 import { whoseKey } from '../../../src/runtime/accounts/dismissed.ts';
@@ -20,6 +22,7 @@ import { keptTo } from '../../../src/runtime/accounts/only-me.ts';
 import { keepHand } from '../../../src/runtime/remote/profile-pc.ts';
 import { keepRemoved } from '../../../src/runtime/root/home-owners.ts';
 import { bound, owners } from '../../../src/runtime/root/person.ts';
+import { PULL_METHOD, type Page } from '../../../src/runtime/devices/sync/pull.ts';
 import { link, Net, relink, settle } from '../devices/sync-net.ts';
 import { until } from '../devices/sync-kinds-rig.ts';
 import { calm, claudeLogin, EMAIL, HOUR, plansPc, soon, T1 } from './plans-rig.ts';
@@ -73,12 +76,29 @@ const settled = (pc: PlansPc, plan: string) => ['own', 'other'].includes(readNot
 const has = (pc: PlansPc, plan: string) => soon(() => pc.login(plan) !== undefined && settled(pc, plan));
 /** What the change list of `pc` says of plan-1. */
 const lineOf = (pc: PlansPc) => pc.h.db.get<{ l: number; h: string }>("SELECT l, h FROM feed WHERE kind = 'accounts' AND id = 'plan-1'");
-/** Nobody's line of plan-1 moves any more: no PC goes on answering another. */
+/** Nobody's line of plan-1 moves any more: no PC goes on answering another for ever. */
 async function atRest(pcs: PlansPc[]): Promise<void> {
-  await calm();
-  const before = pcs.map((pc) => lineOf(pc)?.l);
-  await new Promise((done) => setTimeout(done, 1500));
-  assert.deepEqual(pcs.map((pc) => lineOf(pc)?.l), before, 'no PC goes on answering the other');
+  const versions = async () => { await calm(); return pcs.map((pc) => lineOf(pc)?.l); };
+  const end = Date.now() + 40_000;
+  for (let before = await versions(); ;) {
+    await new Promise((done) => setTimeout(done, 1500));
+    const now = await versions();
+    if (isDeepStrictEqual(now, before)) return;
+    assert.ok(Date.now() < end, `no PC goes on answering the other: ${before} became ${now}`);
+    before = now;
+  }
+}
+/** `pc` runs an app from before "Only me": whose a plan is and who removed it is neither kept there nor passed on. */
+function older(pc: PlansPc): void {
+  const without = (page: Page): Page => ({ ...page, rows: page.rows.map(({ who: _who, ...line }) => {
+    if (line.k !== 'accounts' || !line.s) return line;
+    const { only_for: _word, ...s } = line.s;
+    return { ...line, s };
+  }) });
+  const [serve, devices] = [pc.handlers.get(PULL_METHOD)!, pc.h.services.devices];
+  const call = devices.call.bind(devices);
+  pc.handlers.set(PULL_METHOD, async (params, from) => without(await serve(params, from) as Page));
+  devices.call = async (device, method, params, ...more) => { const answer = await call(device, method, params, ...more); return method === PULL_METHOD ? without(answer as Page) : answer; };
 }
 const told = (net: Net) => net.calls.filter(({ method }) => method === 'plans.removed').length;
 
@@ -170,12 +190,40 @@ test('beside a second CEO a plan he made his own while his PC had not heard of h
   max.later(HOUR);
   max.service.update('plan-1', { thisPcOnly: false });
   assert.equal(max.accounts.repo.get('plan-1')?.onlyFor?.was, MAX, 'he says it is his, for everyone');
+  const highest = Math.max(...[laptop, max].map((pc) => lineOf(pc)!.l));
 
   net.apart.clear();
   relink(net);
   await until(() => [laptop, desk].every((pc) => pc.accounts.repo.get('plan-1') !== undefined));
   await atRest([laptop, desk, max]);
   assert.deepEqual([laptop, desk, max].map((pc) => pc.accounts.repo.get('plan-1')?.onlyFor?.was), [MAX, MAX, MAX]);
+  assert.ok(lineOf(max)!.l <= highest + 1, 'her PCs take his word at once');
+});
+
+for (const way of ['straight', 'through her desk'] as const) test(`beside a second CEO a plan he made his own comes to rest too when its row reaches her PC through an older app (${way})`, async (t) => {
+  const { net, laptop, desk, max } = await world(t);
+  const old = plansPc(t, net, 'max-old');
+  older(old);
+  for (const pc of [laptop, desk]) link(pc, old, MAX);
+  link(max, old);
+  const chain = way === 'straight' ? [laptop, old, max] : [laptop, desk, old, max]; // each hears only of its neighbours
+  const beside = (a: PlansPc, b: PlansPc) => chain.some((pc, at) => pc === a && chain[at + 1] === b);
+  const all = [laptop, desk, old, max];
+  for (const [at, a] of all.entries()) for (const b of all.slice(at + 1)) if (!beside(a, b)) net.part(a, b);
+  laptop.teamPlan('plan-1', 'r1', { thisPcOnly: false });
+  for (const pc of chain) await has(pc, 'plan-1');
+  await calm();
+  for (const pc of all) pc.later(10_000);
+  writeNote(path.dirname(max.file('plan-1')), { signer: 'own' }); // he signed in to the same plan on his PC
+  max.service.update('plan-1', { thisPcOnly: false });
+  assert.equal(max.accounts.repo.get('plan-1')?.onlyFor?.was, MAX, 'he says it is his, for everyone');
+  await soon(() => lineOf(laptop)?.l === lineOf(max)?.l);
+  assert.equal(laptop.accounts.repo.get('plan-1')?.onlyFor, undefined, 'her PC did not hear whose it is');
+
+  for (const pc of all) pc.later(10_000);
+  await laptop.service.remove('plan-1', { everywhere: true });
+  await atRest(chain);
+  assert.deepEqual(chain.map((pc) => pc.accounts.repo.get('plan-1') !== undefined), chain.map(() => true), 'it is his, so it stands');
 });
 
 test('beside a second CEO a plan that she and then he removed goes from her other PC too, where she had made it hers alone unheard, and her two PCs come to rest', async (t) => {
