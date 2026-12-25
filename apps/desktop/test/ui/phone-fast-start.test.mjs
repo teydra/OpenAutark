@@ -108,6 +108,62 @@ test('a tapped chat shows its newest lines while the history is still being read
   } finally { await phone.context.close(); }
 });
 
+/** In the page: where one row of the chat list stands, frame by frame, until and after the line about the missing PC comes. */
+function watchRow(where) {
+  const place = window.rowPlace = { title: undefined, before: undefined, after: undefined, moved: 0, frames: 0 };
+  const titleOf = (row) => row.querySelector('.row-title')?.textContent;
+  const look = () => {
+    requestAnimationFrame(look);
+    const rows = [...document.querySelectorAll('.mobile-main .chat-row')];
+    if (rows.length < 12) return;
+    const main = document.querySelector('.mobile-main').getBoundingClientRect();
+    if (!place.title) {
+      let list = rows[0].parentElement;
+      while (list && !(list.scrollHeight > list.clientHeight + 1 && /auto|scroll/.test(getComputedStyle(list).overflowY))) list = list.parentElement;
+      if (!list) return;
+      const end = list.scrollHeight - list.clientHeight;
+      list.scrollTop = where === 'top' ? 0 : where === 'middle' ? Math.round(end / 2) : end;
+      place.scrolled = list.scrollTop;
+      place.title = titleOf(rows.find((row) => row.getBoundingClientRect().top >= main.top));
+    }
+    const top = rows.find((row) => titleOf(row) === place.title)?.getBoundingClientRect().top;
+    const line = document.querySelector('.mobile-shell > .status-host > .status-note[data-notice="connection"]');
+    if (!line) { place.before = top; return; }
+    place.after ??= top;
+    place.moved = Math.max(place.moved, Math.abs(top - (place.before ?? top)));
+    place.frames += 1;
+  };
+  requestAnimationFrame(look);
+}
+
+// 24.12.2026: "PC not reachable" came two seconds after the start, above the list, and pushed every row down by about one
+// row – the tap on its way met the row before.
+test('the line about the missing PC moves no row of the chat list, and covers none', { timeout: 120_000 }, async () => {
+  for (const where of ['top', 'middle', 'end']) {
+    let place;
+    // Slow computers may draw the list only after the line's two seconds: such a start shows nothing, so another one is made.
+    for (let start = 0; start < 4 && place?.before === undefined; start += 1) {
+      const phone = await startPhone(web.origin, profile, { chat: 'none', at: 'list', also: { content: `(${watchRow})(${JSON.stringify(where)})` } });
+      try {
+        await phone.page.setViewportSize({ width: 390, height: 600 }); // a small phone: twelve chats do not fit
+        await phone.page.waitForFunction(() => window.rowPlace.frames >= 20, undefined, LONG);
+        place = await phone.page.evaluate(() => {
+          const box = (selector) => { const r = document.querySelector(selector).getBoundingClientRect(); return { top: r.top, bottom: r.bottom }; };
+          return { ...window.rowPlace, main: box('.mobile-main'), line: box('.mobile-shell > .status-host'), tabs: box('.tab-bar') };
+        });
+        if (process.env.WORKFORCE_SHOTS) await phone.page.screenshot({ path: path.join(process.env.WORKFORCE_SHOTS, `phone-line-${where}.png`) });
+        assert.deepEqual(phone.errors, []);
+      } finally { await phone.context.close(); }
+    }
+    console.log(`# ${where}: ${JSON.stringify(place)}`);
+    assert.notEqual(place.before, undefined, `${where}: the list stood there before the line came`);
+    if (where !== 'top') assert.ok(place.scrolled > 40, `${where}: the list is scrolled (${place.scrolled} px)`);
+    assert.ok(place.moved <= 0.5, `${where}: "${place.title}" moved ${place.moved} px when the line came`);
+    assert.ok(place.line.bottom > place.line.top, `${where}: the line has its own room`);
+    assert.ok(place.main.bottom <= place.line.top + 0.5 && place.line.bottom <= place.tabs.top + 0.5, `${where}: the line covers neither the list nor the tabs`);
+  }
+});
+
 test('a chat opened from a link shows its lines as early, and someone reading further up is not moved', { timeout: 90_000 }, async () => {
   const phone = await startPhone(web.origin, profile, { chat: 0, at: 'link', hold: true });
   try {

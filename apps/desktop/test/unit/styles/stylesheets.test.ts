@@ -138,8 +138,10 @@ test('compact desktop windows keep caption controls beside the draggable top row
   assert.match(narrow[1], /grid-auto-columns:\s*32px/, 'fixed smaller cells leave room beside the caption controls');
   assert.doesNotMatch(css, /:has\(> :is\(\.voice-pill|\.mobile-update/,'no docked pills or update strip deciding which element is the top row');
   assert.match(stripComments(read('panel.css')), /:root\[data-platform=desktop\] \.mobile-shell > \.panel-host\s*\{[^}]*top:\s*var\(--header-h\)/, 'the panel stays below the native controls on every desktop OS');
-  // the status line takes its own place in the flow between the top row and the body (28.11.2026): no overlay, its text wraps
+  // the status line takes its own place in the flow (28.11.2026): no overlay, its text wraps
   assert.match(css, /\.mobile-shell > \.status-host(?:,[^{]*)?\{[^}]*position:\s*static/);
+  // with tabs it stands above them, so no row moves when it comes (16.1.20; measured in test/ui/phone-fast-start.test.mjs)
+  assert.match(css, /\.mobile-shell:not\(\.pushed\) > :is\(\.status-host, \.tab-bar\)\s*\{\s*order:\s*1;?\s*\}/);
   assert.match(css, /\.mobile-shell > \.status-host \.status-text(?:,[^{]*)?\{[^}]*white-space:\s*normal/);
   assert.doesNotMatch(css, /--notice-h/, 'no reserved notice line in the stack');
   // task_3dasz6cc (S9 at 270 px): a long notice scrolls inside its note past a fifth of the screen, all lines past a third
