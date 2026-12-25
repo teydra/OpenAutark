@@ -8,4 +8,5 @@
 # Its own table counts every net at the same limits; tools\quiet.py in the lab counts each at its own (limits.tsv of the choice). That one compares.
 # 32 hours, not 8: the score from which the app asks for no voice (SURE, 0.9 with today's net) is reached only about 4 times in 8 hours, too few to set the same number for another net.
 # rows-still-long comes from the choice's own push (its side line).
-2 quiet rows-still-long small=small1 mid=mid1 plain=two-plain strict=two-strict open=two-open warp=two-warp short=two-short still=two-still lost=two-lost voices=two-voices all=two-all allsmall=two-all-small tops:limits-r2-1+limits-r2-2+limits-r2-3+limits-r2-4 as:still-r2
+# This line ran by itself on 25 December, with wide=wide1: leave it out when the two above go over plan.
+#2 quiet rows-still-long wide=wide1 small=small1 mid=mid1 plain=two-plain strict=two-strict open=two-open warp=two-warp short=two-short still=two-still lost=two-lost voices=two-voices all=two-all allsmall=two-all-small tops:limits-r2-1+limits-r2-2+limits-r2-3+limits-r2-4 as:still-r2
