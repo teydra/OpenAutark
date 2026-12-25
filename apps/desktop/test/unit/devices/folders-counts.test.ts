@@ -193,3 +193,23 @@ test('decisions in quick succession: one walk at a time counts the folder, and e
   assert.equal(most, 1);
   assert.equal((await counts.of(F, ['a', 'b'])).waiting.get('b'), 9970);
 });
+
+test('a count that breaks off: only who asked for it hears of it, those that waited for the next one get theirs, for their own members', async (t) => {
+  const { store, write } = setup(t, ['a', 'b']);
+  write(waiting(10_000));
+  let walks = 0;
+  const { standing } = store;
+  store.standing = function* (...ask) {
+    const first = ++walks === 1;
+    let stretches = 0;
+    for (const one of standing.apply(store, ask)) { if (first && ++stretches > 1) throw new Error('the disk is gone'); yield one; }
+  };
+  const counts = new Counts(store);
+  const broken = counts.of(F, ['a', 'b']);
+  counts.forget(F);
+  const [one, next, alone] = await Promise.allSettled([broken, counts.of(F, ['a', 'b']), counts.of(F, ['a'])]);
+  assert.match(String(one.status === 'rejected' && one.reason), /the disk is gone/);
+  assert.equal(next.status === 'fulfilled' && next.value.waiting.get('b'), 10_000);
+  assert.deepEqual(alone.status === 'fulfilled' && sorted(alone.value), { files: [['a', 10_000]], waiting: [], conflicts: [], conflictCount: 0 });
+  assert.equal(walks, 3);
+});

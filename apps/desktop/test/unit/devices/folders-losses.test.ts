@@ -69,6 +69,19 @@ test('a folder whose list alone takes longer than a pass may hash: what is new o
   assert.ok(await recorded('x', 'two'));
 });
 
+test('a folder where finding out what has to come takes longer than a pass may place: all of it arrives all the same', async (t) => {
+  const [net, a, b] = await setup(t, ['a', 'b'], { x: 'one', y: 'y' });
+  const real = performance.now.bind(performance);
+  let ahead = 0;
+  t.mock.method(performance, 'now', () => real() + ahead);
+  const { open } = b.store;
+  b.store.open = function* (folder) { yield* open.call(b.store, folder); ahead += 31_000; };
+  a.write('x', 'two').write('z', 'new').remove('y');
+  const there = () => JSON.stringify(b.tree()) === JSON.stringify(a.tree());
+  for (let i = 0; i < 100 && !there(); i++) { a.engine['rested'] = 0; a.engine.look(); await sleep(50); net.tell(); }
+  assert.deepEqual([b.read('x'), b.read('y'), b.read('z')], ['two', undefined, 'new']);
+});
+
 test('a write-protected file is renamed, replaced and deleted like any other', async (t) => {
   const [net, a, b] = await setup(t, ['a', 'b'], { 'contract.pdf': 'signed', k: 'k' });
   for (const pc of [a, b]) chmodSync(pc.file('contract.pdf'), 0o444);
