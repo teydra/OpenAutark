@@ -1,5 +1,5 @@
 ---
-description: "I open this when somebody wants a dashboard, start page, widget, extension or plugin for Autark – building one, changing one, what the person fills in, or why it stays empty; with the calls, their answers and the check."
+description: "I open this when somebody wants a dashboard, start page, widget, extension or plugin – building or changing one, what the person fills in, or why it stays empty; with the calls and the check."
 ---
 
 <!--

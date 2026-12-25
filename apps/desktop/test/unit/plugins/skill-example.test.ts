@@ -80,7 +80,7 @@ test('the example with a key asks the service with what the person filled in, an
   const manifest = [...pageOf('plugins').matchAll(/```json\n([\s\S]*?)```/g)].map((found) => JSON.parse(found[1]) as { settings?: unknown }).find((one) => one.settings);
   const read = readSettings(manifest?.settings);
   assert.deepEqual(read.fields.map((field) => [field.name, field.type, field.optional, field.default]), [
-    ['town', 'string', false, undefined], ['unit', 'string', false, 'C'], ['token', 'key', false, undefined],
+    ['town', 'string', false, undefined], ['unit', 'choice', false, 'C'], ['token', 'key', false, undefined],
   ]);
   assert.deepEqual(read.notes, []);
 

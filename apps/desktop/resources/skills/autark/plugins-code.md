@@ -1,5 +1,5 @@
 ---
-description: "I open this when a plugin needs code of its own – a tool, a listener, a line before each turn, a service with a key or a login, a model provider – or when that code does not run, stops or stays silent."
+description: "I open this when a plugin needs code of its own – a tool, a listener, a turn line, a service with a key, a model provider – or when that code does not run or stays silent."
 ---
 
 <!--

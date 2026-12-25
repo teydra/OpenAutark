@@ -256,8 +256,8 @@
    ]
   },
   "skills/autark/SKILL.md": {
-   "v": 6,
-   "sha256": "b1eb395674fbb3d29163c36b2c1c066038f7bffe449db1ffaa0279ee2b826287",
+   "v": 7,
+   "sha256": "62e0183b44051fc9e5dd879af5acb3b393fe630640669d20ecfab76db079b689",
    "minApp": "0.3.76-beta.10",
    "uses": [
     "app.status",
@@ -371,8 +371,8 @@
    ]
   },
   "skills/autark/plugins-code.md": {
-   "v": 2,
-   "sha256": "dd5944476915e3636421cb498e2962392e7a0aa48b2a0c904b8c6a34ff91af5f",
+   "v": 3,
+   "sha256": "0d117b1db9ab19b4e0bf93cab964bea65834019c28dffc4d88c750f77cb205b2",
    "minApp": "0.3.76-beta.10",
    "uses": [
     "agents.update",
@@ -391,8 +391,8 @@
    ]
   },
   "skills/autark/plugins.md": {
-   "v": 15,
-   "sha256": "3f99fedb2223af513e45812c5aa75b754ab8bae646f88f82893b36f31389dbc3",
+   "v": 16,
+   "sha256": "f0d2ddbd7ae32ef70b85ca841ebbc261f90504a03d45ab2c4b38f6a2c50c7a3d",
    "minApp": "0.3.76-beta.10",
    "uses": [
     "agents.list",
