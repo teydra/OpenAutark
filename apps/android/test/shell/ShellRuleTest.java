@@ -65,7 +65,7 @@ public final class ShellRuleTest {
         equal(ShellRule.Next.TRY, asked(ShellRule.Cause.JOINED, 0, 1_000, -1, 9), "a Wi-Fi the phone joins is tried whatever went wrong on the last one");
         equal(ShellRule.Next.TRY, asked(ShellRule.Cause.ASKED, 0, -1, -1, 0), "an agent's first question");
         equal(ShellRule.Next.WAIT, asked(ShellRule.Cause.ASKED, 0, 59_000, -1, 1), "asked again within the minute");
-        equal(ShellRule.Next.TRY, asked(ShellRule.Cause.ASKED, 0, 60_000, 60_000, 1), "\"I ask once more in a minute\" is true after the first miss, started or not");
+        equal(ShellRule.Next.TRY, asked(ShellRule.Cause.ASKED, 0, 60_000, 60_000, 1), "\"ask again in a minute\" (FullAccess) is true after the first miss, started or not");
         equal(ShellRule.Next.WAIT, asked(ShellRule.Cause.ASKED, 0, 60_000, 60_000, 2), "and longer after the second");
         long last = 0;
         for (int missed = 1; missed < 100; missed++) {
