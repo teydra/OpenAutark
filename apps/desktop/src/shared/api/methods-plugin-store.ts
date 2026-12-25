@@ -117,7 +117,7 @@ declare module '../api/methods.ts' {
      * folder and only says what it can access. The second installs exactly those files: an agent sends the same call again,
      * the person's window sends what it showed (`shown`) and the tick (`agreed`) when `ask` was true. A version that moved
      * in between answers with the first step again. In Secure mode an agent is refused.
-     * Without `on` it is for the device the person installs it on, and an agent's for this PC. With `on` it is for the
+     * Without `on` it is for the device the person installs it on, and an agent's for every device that looks through this PC. With `on` it is for the
      * devices named there: each PC fetches exactly this version itself, also one that is off now, once it is back.
      */
     'plugins.install': { params: { id: string; shown?: string; agreed?: boolean; on?: PluginTargets }; result: StoreLook | StoreDone | StoreOrdered };

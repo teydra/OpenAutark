@@ -3,63 +3,16 @@
 // Owns: these assertions only. Never: who may order what (order-rules.test.ts), or how a row travels.
 
 import assert from 'node:assert/strict';
-import { existsSync } from 'node:fs';
-import test, { type TestContext } from 'node:test';
-import type { NotificationInput } from '../../../src/runtime/contracts.ts';
-import type { Numbers } from '../../../src/runtime/numbers/types.ts';
-import { barOf, orderKey, reportKey, type Order, type Stage } from '../../../src/runtime/plugins/orders/order.ts';
-import { onOrderRows, OrderRows } from '../../../src/runtime/plugins/orders/store.ts';
-import { OrderWorker } from '../../../src/runtime/plugins/orders/worker.ts';
-import { OWN_BAR, type PluginChoice, type PluginPatch } from '../../../src/shared/model/plugins.ts';
-import { until, version, type WorldOptions } from './code-helpers.ts';
-import { company, COMPANY, on, order } from './order-helpers.ts';
-import { inPlugins, install, LIST, market, type Entry } from './store-helpers.ts';
+import test from 'node:test';
+import { barOf, orderKey, reportKey, type Order } from '../../../src/runtime/plugins/orders/order.ts';
+import { OWN_BAR } from '../../../src/shared/model/plugins.ts';
+import { until, version } from './code-helpers.ts';
+import { COMPANY, on } from './order-helpers.ts';
+import { idOf, pc } from './order-pc.ts';
+import { inPlugins, install, LIST } from './store-helpers.ts';
 
 const CLOCK = 'ada.clock';
 const PAGE = { 'clock.html': '<!doctype html><title>Clock</title><p>12:00</p>' };
-const idOf = (n: number): string => String(n).padStart(16, '0');
-
-/** One PC of the company with its worker running. */
-async function pc(t: TestContext, key: string, options: WorldOptions = {}) {
-  let worker: OrderWorker | undefined;
-  t.after(() => worker?.stop());
-  const { s, w } = await market(t, options);
-  const { db } = w.fixture.services;
-  const people = company();
-  const me = people.side(key);
-  const rows = new OrderRows(db);
-  const notices: Array<Pick<NotificationInput, 'title' | 'body' | 'route'>> = [];
-  let bars: PluginChoice['bars'] = {};
-  const numbers = {
-    ...people.known, self: () => ({ device: me.device.n, user: me.user.n }), device: (n: number) => people.devices.find((one) => one.n === n),
-  } as unknown as Numbers;
-  worker = new OrderWorker({
-    rows, listen: (listener) => onOrderRows(db, listener), bus: w.fixture.bus, numbers: () => numbers, secure: () => !w.state.trust, store: w.store, plugins: w.plugins,
-    choice: () => ({ paused: w.state.paused, bars } as PluginChoice),
-    choose: (patch: PluginPatch) => {
-      if (patch.bars) bars = { ...bars, ...patch.bars };
-      w.set(patch.paused ? { paused: patch.paused } : {});
-    },
-    deviceId: (one) => (one === 'ada-phone' ? 'dev_1' : undefined), deviceKey: (id) => (id === 'dev_1' ? 'ada-phone' : undefined),
-    notify: (notice) => { notices.push(notice); }, now: () => Date.now() + w.state.ahead,
-  });
-  worker.start();
-  let made = 0;
-  return {
-    s, w, rows, notices, worker, people, bars: () => bars,
-    /** An order for the version this entry names, brought by a PC of its orderer. */
-    send(entry: Entry, scope: Order['scope'], orderer: string, more: Partial<Order> = {}): Order {
-      const { commit, hash, dashboard, program, internet } = entry;
-      const whole = order(scope, orderer, { id: idOf(++made), pin: { commit, hash }, access: { dashboard, program, internet }, ...more });
-      const { pin: _pin, access: _access, ...bare } = whole;
-      const one = whole.want === 'install' ? whole : bare;
-      rows.take(one, orderer, Date.now());
-      return one;
-    },
-    stands: ({ id }: Order, stage: Stage) => until(`${id} is ${stage}, not ${JSON.stringify(rows.note(id))}`, () => rows.note(id)?.stage === stage),
-    here: () => existsSync(w.dir('clock')),
-  };
-}
 
 test('my order on my other PC installs exactly that version, says nothing, and is done once', async (t) => {
   const { s, w, rows, notices, worker, send, stands, here } = await pc(t, 'ada-2');
@@ -70,7 +23,7 @@ test('my order on my other PC installs exactly that version, says nothing, and i
   assert.deepEqual(notices, []);
   assert.deepEqual(w.store.cameBy('clock'), { orderer: 'human', on: 'device' });
   await until('the report names it', () => rows.report(reportKey('ada-2', 'own'))?.plugins.some(({ store, order: about }) => store === CLOCK && about?.stage === 'done') === true);
-  assert.equal(rows.report(reportKey('ada-2', 'company')), undefined, 'what I ordered for my own PC is nothing for the company');
+  assert.deepEqual(rows.report(reportKey('ada-2', 'company')), { plugins: [] }, 'what I ordered for my own PC is nothing for the company');
 
   await w.plugins.remove('clock');
   worker.poke();

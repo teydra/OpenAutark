@@ -21,7 +21,7 @@ import { readableName } from '../folder.ts';
 import type { Plugins } from '../service.ts';
 import { nameOf } from '../store/list.ts';
 import type { PluginStore, StoreCaller } from '../store/service.ts';
-import { barIn, barOf, reportKey, type Bar, type Order, type Report, type Scope } from './order.ts';
+import { barIn, barOf, orderKey, orderState, readOrder, reportKey, type Bar, type Order, type Report, type Scope } from './order.ts';
 import { concerns, decide, ranked, type Side } from './rules.ts';
 import type { HeldOrder, OrderRows, RowChange } from './store.ts';
 import type { OrderWorker } from './worker.ts';
@@ -125,10 +125,13 @@ export class OrderDesk {
     this.place([{ scope: { on: 'user', ref: me.user.ref } }], barOf(key), 'bar', { bar });
   }
 
-  /** Takes back an order of the person here. What was done by it stays. */
-  cancel(key: string): void {
+  /** Takes back an order of the person here. What was done by it stays. One that reaches other people's PCs is their own click too. */
+  cancel(key: string, { click }: Orderer): void {
+    const { user: me } = this.self();
     const held = this.deps.rows.one(key);
-    if (!held || held.order.orderer !== this.self().user.ref) throw new WorkforceError('not_found', 'This order is not there any more.');
+    if (!held || held.order.orderer !== me.ref) throw new WorkforceError('not_found', 'This order is not there any more.');
+    const { scope, whose } = held.order;
+    if (!click && (scope.on === 'company' || (scope.on === 'device' && whose !== me.ref))) refuse("What was ordered for other people's PCs only the CEO takes back, with their own click.");
     this.deps.rows.drop(key, 'here');
   }
 
@@ -195,15 +198,16 @@ export class OrderDesk {
   private place(aims: readonly Aim[], plugin: string, want: Order['want'], more: Pick<Order, 'pin' | 'access' | 'bar'> = {}, show?: string[]): void {
     const { rows, now, newId } = this.deps;
     const { device, user: me } = this.self();
+    const orders = aims.map(({ scope, whose }): Order => ({
+      scope, plugin, orderer: me.ref, id: newId(), want, device: device.key, ...(whose === undefined ? {} : { whose }), ...more,
+      ...(show && whose === me.ref ? { show } : {}), // where a dashboard shows is its own person's matter
+    }));
+    // the other PC would leave it out without a word
+    if (orders.some((order) => !readOrder(orderKey(order), orderState(order)))) throw new WorkforceError('bad_request', 'No other device could read this order: one of its names is not possible there.');
     for (const { key, order } of rows.held()) {
       if (order.orderer === me.ref && order.plugin === plugin && aims.some(({ scope }) => isWider(scope, order, me))) rows.drop(key, 'here');
     }
-    for (const { scope, whose } of aims) {
-      rows.place({
-        scope, plugin, orderer: me.ref, id: newId(), want, device: device.key, ...(whose === undefined ? {} : { whose }), ...more,
-        ...(show && whose === me.ref ? { show } : {}), // where a dashboard shows is its own person's matter
-      }, now());
-    }
+    for (const order of orders) rows.place(order, now());
   }
 
   private pause(folder: string, on: boolean): void {
