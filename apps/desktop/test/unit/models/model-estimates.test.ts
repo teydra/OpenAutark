@@ -5,16 +5,17 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { feedCopy } from '../../../src/runtime/models/priors-feed.ts';
+import type { Effort } from '../../../src/shared/model/providers.ts';
 import { estimatesOf } from '../../../../../scripts/model-priors/estimates.mts';
 import { buildFeed, readJudgment, SHIPPED } from '../../../../../scripts/model-priors/generate.mts';
 import type { Row } from '../../../../../scripts/model-priors/table.mts';
 
-const cost = (test: 'arena' | 'swerebench', dollars: number, effort = 'high') => ({ test, effort, dollars });
+const cost = (test: 'arena' | 'swerebench', dollars: number, effort: Effort = 'high') => ({ test, effort, dollars });
 const row = (name: string, overall: number, more: object): Row => ({ key: name.toLowerCase().replace(/[^a-z0-9]/g, ''), name, overall, effort: 'high', sources: ['epoch', 'arena'], taskCosts: [], solved: [], ...more }) as Row;
 /** Measured by both tests: $1 in Arena, `factor` in SWE-rebench, which saw this share of its tasks solved. */
 const both = (name: string, overall: number, factor: number, share: number) => row(name, overall, { taskCosts: [cost('arena', 1), cost('swerebench', factor)], solved: [cost('swerebench', factor / share)] });
 /** Known to Arena alone. */
-const only = (name: string, overall: number, dollars: number, effort = 'high') => row(name, overall, { effort, taskCosts: [cost('arena', dollars, effort)] });
+const only = (name: string, overall: number, dollars: number, effort: Effort = 'high') => row(name, overall, { effort, taskCosts: [cost('arena', dollars, effort)] });
 /** Five models both tests know: middle factor 0.3, and 40 % of the tasks solved at an overall score of 40, 10 more with every 5 points. */
 const OTHERS = ['A', 'B', 'C', 'D', 'E'].map((name, index) => both(`${name} 1`, 40 + 5 * index, 0.1 * (index + 1), 0.4 + 0.1 * index));
 const estimateOf = (...rows: Row[]) => estimatesOf(rows)[0];
