@@ -23,6 +23,10 @@ public final class WakeLookTest {
         boolean on = true, lit, busy, reached = true, listens, awake;
         /** The PC is there, whether or not the phone knows: a try finds it. */
         boolean there = true;
+        /** It listens also without a PC, and its open microphone then keeps the processor on (Android's audio server). */
+        boolean alone;
+        /** So many openings of the microphone still fail. */
+        int fails;
         /** What the last look saw: another state now is news. */
         private String seen = "";
 
@@ -30,14 +34,17 @@ public final class WakeLookTest {
 
         private void look() {
             looks++;
-            boolean may = pace.may(now, on, reached, false);
-            listens = on && reached && !busy && may;
+            boolean allowed = reached || alone, had = listens;
+            boolean may = pace.may(now, on, allowed, false);
+            listens = on && allowed && !busy && may;
+            if (listens && !had && fails > 0) { fails--; pace.lost(now); listens = false; }
             String state = on + " " + reached + " " + busy + " " + listens;
             boolean news = !state.equals(seen);
             if (news && look.rare()) late++;
             seen = state;
-            awake = pace.holds(now, reached, busy) && on && !lit;
-            alarm = pace.rings(now, on && !lit);
+            boolean gap = busy || !listens && pace.soon(now);
+            awake = pace.holds(now, reached, gap) && on && !lit;
+            alarm = pace.rings(now, on && !lit && !(alone && listens));
             long next = look.next(now, on, lit || busy || news, pace.due(now));
             check(on ? next > 0 && next <= WakeLook.SAFE_MS : next == WakeLook.NONE, "switched on there is always a next look, off there is none: " + next);
             at = next == WakeLook.NONE ? WakeLook.NONE : now + next;
@@ -98,6 +105,7 @@ public final class WakeLookTest {
         sleepsDeep();
         awayForLong();
         saidWithoutPc();
+        lostWithoutPc();
         due();
         silent();
         always();
@@ -250,6 +258,44 @@ public final class WakeLookTest {
         p.runs(WakeLook.CHECK_MS);
         check(p.looks > before, "the next look comes: it listens again");
         check(!p.awake, "and lets go of the processor");
+    }
+
+    /** Review of 24.12.2026: the microphone cannot be had while the dark phone listens without its PC. The next try is 15 s away on a clock that
+     *  stops with the processor: asleep, the phone was deaf until the alarm 10 minutes later. */
+    private static void lostWithoutPc() {
+        Phone p = new Phone();
+        p.alone = true;
+        p.event();
+        p.there = p.reached = false;
+        p.event();
+        p.runs(2 * WakePace.AWAY_MS);
+        check(p.listens && !p.awake && p.alarm == WakePace.NONE, "it listens without its PC, and only the open microphone keeps it on");
+
+        lose(p, 0);
+        check(!p.listens && p.awake, "the microphone went: awake for the next try");
+        p.lies(WakePace.AGAIN_MS, 0, 0);
+        check(p.listens && p.rung == 0, "which comes after 15 s, not with the alarm");
+        check(!p.awake, "and lets go of the processor");
+
+        p.runs(2 * WakePace.STEADY_MS);
+        p.pace.free();
+        lose(p, 1);
+        p.lies(WakePace.AGAIN_MS + 60_000, 0, 0);
+        check(p.listens && p.rung == 0, "one more that fails: the one after it comes too");
+
+        p.pace.free();
+        lose(p, 2);
+        p.lies(WakePace.AGAIN_MS + 60_000, 0, 0);
+        check(!p.listens && !p.awake && p.alarm > p.now, "three in a row: it sleeps, and the alarm is the way back");
+        p.lies(WakePace.ASK_MS, 0, 0);
+        check(p.listens && p.rung == 1, "with the alarm it tries again");
+    }
+
+    /** An open microphone is gone, and so many of the next openings fail too. */
+    private static void lose(Phone p, int more) {
+        p.fails = more;
+        p.pace.lost(p.now);
+        p.event();
     }
 
     private static void sleepsDeep() {

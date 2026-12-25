@@ -23,7 +23,7 @@ final class Awake {
             String action = intent.getAction();
             if (Intent.ACTION_SCREEN_ON.equals(action)) release(reach); // the screen keeps the processor awake itself
             else if (Intent.ACTION_SCREEN_OFF.equals(action)) { release(lit); hold(); }
-            else if (!PhoneReport.lit(context)) hold(); // the cable came or went with the screen off
+            else if (!PhoneReport.lit(context)) hold(!Intent.ACTION_POWER_DISCONNECTED.equals(action) && charging()); // the cable came or went with the screen off; just pulled, Android may still call it charging
         }
     };
 
@@ -67,6 +67,9 @@ final class Awake {
         release(lit);
     }
 
+    /** The processor is kept up for the PC right now, whatever the phone would do by itself. */
+    boolean reaches() { return reach.isHeld(); }
+
     void close() {
         try { context.unregisterReceiver(screen); } catch (IllegalArgumentException gone) { /* never registered */ }
         release(lit);
@@ -74,10 +77,15 @@ final class Awake {
         release(reach);
     }
 
-    private void hold() {
-        if (!UseConsent.agreed(context)) return;
+    private void hold() { hold(charging()); }
+
+    private void hold(boolean charging) {
+        if (UseConsent.agreed(context)) reach.acquire(AwakeRule.reach(charging));
+    }
+
+    private boolean charging() {
         BatteryManager battery = context.getSystemService(BatteryManager.class);
-        reach.acquire(AwakeRule.reach(battery != null && battery.isCharging()));
+        return battery != null && battery.isCharging();
     }
 
     private static void release(PowerManager.WakeLock lock) { if (lock.isHeld()) lock.release(); }
