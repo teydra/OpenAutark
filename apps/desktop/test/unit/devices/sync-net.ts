@@ -15,6 +15,7 @@ import { syncKinds, type KindOptions } from '../../../src/runtime/devices/sync/k
 import type { Kind, State } from '../../../src/runtime/devices/sync/kinds/kind.ts';
 import { servePiece } from '../../../src/runtime/devices/sync/kinds/files.ts';
 import { FOLDER_METHOD, pulledFolders, serveFolders } from '../../../src/runtime/devices/sync/kinds/folders.ts';
+import { followLists, PLUGINS_METHOD, pulledPlugins, servePlugins } from '../../../src/runtime/devices/sync/kinds/plugin-orders.ts';
 import { startLane } from '../../../src/runtime/devices/sync/lane.ts';
 import { WakeHandOver, WAKES_METHOD } from '../../../src/runtime/devices/sync/wakes.ts';
 import { LISTS_METHOD, receiveLists } from '../../../src/runtime/devices/sync/lists.ts';
@@ -185,7 +186,9 @@ function startSync(h: ReturnType<typeof harness>, numbers: FakeNumbers, handlers
   handlers.set(WAKES_METHOD, async (params, from) => wakes.receive(params, from));
   handlers.set('sync.file', async (params, from) => servePiece(h.services, params, from));
   if (h.services.paths) handlers.set(FOLDER_METHOD, async (params, from) => serveFolders(core, params, from));
-  const offs = [core.attach(), wakes.attach(), core.onPulled((peer) => { wakes.resume(peer); if (h.services.paths) void pulledFolders(core, peer); }), startLane(core)];
+  handlers.set(PLUGINS_METHOD, async (params, from) => servePlugins(core, params, from));
+  const offs = [core.attach(), wakes.attach(), core.onPulled((peer) => { wakes.resume(peer); if (h.services.paths) void pulledFolders(core, peer); void pulledPlugins(core, peer); }),
+    startLane(core), followLists(h.services, numbers, core)];
   const sync = {
     core,
     wakes,

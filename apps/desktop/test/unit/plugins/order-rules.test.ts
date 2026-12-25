@@ -6,7 +6,7 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import type { DeviceEntry, UserEntry } from '../../../src/runtime/numbers/types.ts';
 import {
-  orderKey, orderState, readOrder, readOrderKey, readReport, readReportKey, reportKey, type Address, type Order, type Scope,
+  barIn, barOf, orderKey, orderState, readOrder, readOrderKey, readReport, readReportKey, reportKey, type Address, type Order, type Scope,
 } from '../../../src/runtime/plugins/orders/order.ts';
 import {
   concerns, decide, orderPasses, ranked, reaches, reportPasses, type CameBy, type Known, type Side,
@@ -71,19 +71,80 @@ test('what is no order is none', () => {
   assert.deepEqual(more, order(COMPANY, 'human'), 'what is not known here is left out');
 });
 
+const BAR = { off: ['clock'], order: ['weather', 'Mein Plugin', 'clock'] };
+const barOrder = (scope: Scope, orderer: string, of = 'ada-phone'): Order => {
+  const { pin: _pin, access: _access, ...rest } = order(scope, orderer, { plugin: barOf(of), want: 'bar', bar: BAR });
+  return rest;
+};
+
+test('an order can set the icon bar of one device, and names that device in its key', () => {
+  for (const scope of [of('human'), on('ada-2')]) {
+    const one = barOrder(scope, 'human');
+    assert.deepEqual(readOrder(orderKey(one), JSON.parse(JSON.stringify(orderState(one)))), one);
+    assert.equal(barIn(readOrderKey(orderKey(one))!.plugin), 'ada-phone');
+  }
+  assert.equal(barIn('ada.clock'), undefined);
+  assert.equal(readOrderKey('company/bar:ada-phone/human'), undefined, 'nobody sets the bars of a whole company');
+  for (const plugin of ['bar:', 'bar:a b', 'bar:a.b', 'bars:x']) assert.equal(readOrderKey(`user:human/${plugin}/human`), undefined, plugin);
+  const key = 'user:human/bar:ada-phone/human';
+  const good = orderState(barOrder(of('human'), 'human'));
+  assert.ok(readOrder(key, good));
+  assert.equal(readOrder('user:human/ada.clock/human', good), undefined, 'a plugin is no bar');
+  assert.equal(readOrder(key, { ...good, want: 'pause' }), undefined, 'and a bar no plugin');
+  for (const bar of [undefined, null, [], { off: [] }, { off: 'x', order: [] }, { off: ['../x'], order: [] }, { off: [], order: ['.hidden'] },
+    { off: [], order: ['a/b'] }, { off: [], order: ['a\nb'] }, { off: [7], order: [] }, { off: [], order: Array(201).fill('x') }]) {
+    assert.equal(readOrder(key, { ...good, bar }), undefined, JSON.stringify(bar)?.slice(0, 60));
+  }
+  assert.deepEqual(readOrder(key, { ...good, bar: { off: ['a', 'a'], order: ['b', 'a', 'b'], more: 1 } })?.bar, { off: ['a'], order: ['b', 'a'] });
+});
+
+test('a bar is set only by its own person, and needs no yes', () => {
+  const { known, side } = company();
+  const passes = (scope: Scope, orderer: string, from: string, to: string) => orderPasses(barOrder(scope, orderer), side(from), side(to), known);
+  const at = (key: string, scope: Scope, orderer: string, passer: string | undefined, secure: boolean) =>
+    decide(barOrder(scope, orderer), passer, { self: side(key), secure }, known);
+  assert.equal(passes(of('human'), 'human', 'ada-1', 'ada-2'), 'yes');
+  assert.equal(passes(of('per_cleo'), 'per_cleo', 'cleo-1', 'cleo-2'), 'yes');
+  for (const [scope, from, to] of [[of('per_cleo'), 'ada-1', 'cleo-1'], [on('cleo-1'), 'ada-1', 'cleo-1'], [of('per_ben'), 'ada-1', 'ben-1'],
+    [of('per_cleo'), 'ada-1', 'ada-2']] as const) assert.equal(passes(scope, 'human', from, to), 'no', `${from} to ${to}`);
+  for (const secure of [false, true]) {
+    assert.deepEqual(at('ada-2', of('human'), 'human', 'human', secure), { do: 'run', tell: false });
+    assert.deepEqual(at('cleo-1', on('cleo-1'), 'human', 'human', secure), { do: 'end' });
+    assert.deepEqual(at('ben-1', of('per_ben'), 'human', 'human', secure), { do: 'end' });
+  }
+});
+
 test('a report reads back, and a line that is none falls out alone', () => {
   const lines = [
     { folder: 'clock', store: 'ada.clock', is: 'on', hash: PIN.hash, order: { id: '0'.repeat(16), stage: 'done' } },
     { folder: 'mine', is: 'paused' }, { folder: 'gone', is: 'absent', order: { id: '1'.repeat(16), stage: 'failed', why: 'space' } },
   ];
-  assert.deepEqual(readReport({ plugins: lines }), lines);
-  assert.deepEqual(readReport({ plugins: [...lines, null, { folder: '../x', is: 'on' }, { folder: 'x', is: 'burning' }] }), lines);
-  assert.deepEqual(readReport({ plugins: [{ folder: 'x', is: 'on', store: 'no', hash: 'no', words: 'Click here', order: { id: 'no', stage: 'done' } }] }), [{ folder: 'x', is: 'on' }]);
-  assert.deepEqual(readReport({ plugins: [{ folder: 'x', is: 'on', order: { id: '0'.repeat(16), stage: 'failed', why: 'Click here' } }] }),
+  const read = (plugins: unknown) => readReport('own', { plugins })?.plugins;
+  assert.deepEqual(read(lines), lines);
+  assert.deepEqual(read([...lines, null, { folder: '../x', is: 'on' }, { folder: 'x', is: 'burning' }]), lines);
+  assert.deepEqual(read([{ folder: 'x', is: 'on', store: 'no', hash: 'no', words: 'Click here', order: { id: 'no', stage: 'done' } }]), [{ folder: 'x', is: 'on' }]);
+  assert.deepEqual(read([{ folder: 'x', is: 'on', order: { id: '0'.repeat(16), stage: 'failed', why: 'Click here' } }]),
     [{ folder: 'x', is: 'on', order: { id: '0'.repeat(16), stage: 'failed' } }], 'words of its own never get through');
-  for (const state of [null, {}, { plugins: 'x' }, { plugins: Array(501).fill({ folder: 'x', is: 'on' }) }]) assert.equal(readReport(state), undefined);
+  for (const state of [null, {}, { plugins: 'x' }, { plugins: Array(501).fill({ folder: 'x', is: 'on' }) }]) assert.equal(readReport('own', state), undefined);
   assert.deepEqual(readReportKey(reportKey('ada-1', 'company')), { device: 'ada-1', side: 'company' });
   for (const key of ['ada-1', 'ada-1/', 'ada-1/all', 'a/b/own', '/own']) assert.equal(readReportKey(key), undefined, key);
+});
+
+test('my other PCs hear titles, dashboards and bars; the company only what came from the store', () => {
+  const state = {
+    plugins: [
+      { folder: 'clock', store: 'ada.clock', is: 'on', title: 'Clock', dashboard: true, devices: 'phone' },
+      { folder: 'mine', is: 'on', title: 'My own', dashboard: true, devices: 'car' },
+      { folder: 'odd', is: 'on', title: 'two\nlines', dashboard: 'yes' },
+    ],
+    bars: { 'ada-1': BAR, 'ada-phone': { off: [], order: [] }, 'a b': BAR, broken: { off: 1, order: [] } },
+  };
+  assert.deepEqual(readReport('own', state), {
+    plugins: [state.plugins[0], { folder: 'mine', is: 'on', title: 'My own', dashboard: true }, { folder: 'odd', is: 'on' }],
+    bars: { 'ada-1': BAR, 'ada-phone': { off: [], order: [] } },
+  });
+  assert.deepEqual(readReport('company', state), { plugins: [{ folder: 'clock', store: 'ada.clock', is: 'on' }] });
+  assert.deepEqual(readReport('own', { plugins: [], bars: { 'a b': BAR } }), { plugins: [] });
 });
 
 test('which PC passes an order to which', () => {

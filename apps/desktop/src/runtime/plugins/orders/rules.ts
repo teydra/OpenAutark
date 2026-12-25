@@ -12,13 +12,16 @@
 //   between that member's own PCs. Between a person's own PCs the named orderer is believed, so another CEO's order that one
 //   PC of mine passes to the next stays theirs and still asks.
 // - What a person orders for their own PCs stays between those. A member's PC hears only of orders for itself.
+// - The icon bar of a device is its person's alone: such an order counts only from them, and then without a question.
 // - Roles and owners change while a row lies here, so arriving once is not enough: `decide` is asked again right before a
 //   folder is put in its place. An order for one PC names whose that was: given to somebody else, the PC does not follow it.
 // Owns: these rules, as plain functions of the users and devices lists. Never: a row, a clock, a store or a folder.
 
 import { isCeo } from '../../company/rules.ts';
 import type { DeviceEntry, Numbers, UserEntry } from '../../numbers/types.ts';
-import type { Address, Order, ReportFor, Scope } from './order.ts';
+import {
+  barIn, ORDERS, readOrderKey, readReportKey, REPORTS, type Address, type Order, type ReportFor, type Scope,
+} from './order.ts';
 
 /** A PC of the company and whose it is. */
 export interface Side { device: DeviceEntry; user: UserEntry }
@@ -49,6 +52,7 @@ export function orderPasses(address: Address, from: Side, to: Side, known: Known
   if (orderer === 'no' || target === 'no') return 'no';
   if (orderer === 'later' || target === 'later') return 'later';
   if (target !== 'company' && same(target, orderer)) return same(from.user, orderer) && same(to.user, orderer) ? 'yes' : 'no';
+  if (barIn(address.plugin) !== undefined) return 'no';
   if (!isCeo(from.user) || !isCeo(orderer)) return 'later'; // a member's PC sends none of these: this is a new CEO's
   if (same(from.user, to.user)) return 'yes';
   if (isCeo(to.user)) return same(orderer, from.user) ? 'yes' : 'no';
@@ -63,6 +67,15 @@ export function reportPasses({ device: key, side }: { device: string; side: Repo
   if (device.removedAt !== undefined || device.kind !== 'pc') return 'no';
   if (side === 'own') return device.user === from.user.n && same(from.user, to.user) ? 'yes' : 'no';
   return isCeo(to.user) && (from.device.key === key || isCeo(from.user)) ? 'yes' : 'no';
+}
+
+/** Either row by its kind and key, as the sync asks on both sides (devices/sync/access.ts); undefined: it is another kind. */
+export function rowPasses(kind: string, key: string, from: Side, to: Side, known: Known | undefined): Passes | undefined {
+  if (kind !== ORDERS && kind !== REPORTS) return undefined;
+  const address = kind === ORDERS ? readOrderKey(key) : undefined;
+  const report = kind === REPORTS ? readReportKey(key) : undefined;
+  if (!known) return 'no';
+  return address ? orderPasses(address, from, to, known) : report ? reportPasses(report, from, to, known) : 'no';
 }
 
 /** Whether an order is for this PC. */
@@ -94,6 +107,7 @@ export function decide(order: Order, passer: string | undefined, { self, secure 
   if (device.removedAt !== undefined || device.user !== orderer.n) return { do: 'end' }; // that PC was taken out or given away since
   const own = same(orderer, self.user);
   if (!same(brought, self.user) && (own || !isCeo(brought))) return { do: 'end' }; // my own order never comes over somebody else
+  if (order.want === 'bar') return own ? { do: 'run', tell: false } : { do: 'end' };
   if (!isCeo(orderer) && (!own || order.scope.on === 'company')) return { do: 'end' };
   if (!own && isCeo(self.user)) return { do: 'ask' };
   return secure || self.device.commOnly ? { do: 'ask' } : { do: 'run', tell: !own };
