@@ -77,6 +77,7 @@ export class SpokenTo extends OnAndroid {
   }
 
   async inTheChat() {
+    need(this.page, 'the app is not running: nobody can be spoken to on this phone');
     await this.page.go(`#/chat/${encodeURIComponent(this.chat)}`);
     await until(() => this.page.eval(`Boolean(document.querySelector('textarea.composer-input'))`), (there) => there === true, 'the chat on the phone', 60_000);
   }
@@ -122,7 +123,7 @@ export class SpokenTo extends OnAndroid {
   }
   async hangUp() {
     if (await this.page.eval(`Boolean(document.querySelector(${JSON.stringify(HANG_UP)}))`)) await this.phone.touch(() => this.page.spot(HANG_UP), 'Hang up');
-    await until(async () => (await this.call('calls.live')).calls, (left) => left?.length === 0, 'the call to end', 30_000);
+    await until(() => this.service.seen.calls.at(-1)?.open, (open) => !open, 'the call at the voice service to end', 30_000);
   }
   async close() { this.noise?.kill(); await super.close(); }
 }
