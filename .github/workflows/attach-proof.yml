@@ -10,13 +10,13 @@ concurrency:
 jobs:
   proof:
     runs-on: ubuntu-latest
-    timeout-minutes: 95
+    timeout-minutes: 120
     strategy:
       fail-fast: false
       matrix:
         include:
-          - { of: change, only: '^(0|7|8) ', measure: 'recent,recent,recent,recent,recent,recent,changed-meanwhile,changed-meanwhile,scanned-meanwhile,untouched,untouched,camera,camera' }
-          - { of: change-b, only: '^(0|7|8) ', measure: 'untouched,camera,camera,camera,untouched,scanned-meanwhile,scanned-meanwhile,changed-meanwhile,recent,recent,recent,recent' }
+          - { of: change, only: '^(0|A[0-9]+|8|6) ', a: 6, b: 0, measure: 'cut-recent,up-recent,cut-recent,up-recent,cut-recent,up-recent,cut-camera,up-camera,cut-changed,up-changed,cut-recent,up-recent' }
+          - { of: change-b, only: '^(0|A[0-9]+|B[0-9]+|1b|2|3|3b|7|5|4|6) ', a: 2, b: 5, measure: '' }
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
@@ -58,9 +58,6 @@ jobs:
           sed 's#autark.android.phonepc#autark.android.preview#' apps/android/tools/phonepc/emulator-page.mjs > apps/android/tools/phonepc/proof-page.mjs
           grep -q 'runtimeToken' apps/ios/Tools/e2e-pc.mjs && grep -q '90 \* 60_000' apps/ios/Tools/e2e-pc.mjs && grep -q '127.0.0.1:18080' $A/ConnectionAddress.java
           grep -q 'setWebContentsDebuggingEnabled(true)' $A/PhoneWeb.java && grep -q 'android.preview' apps/android/tools/phonepc/proof-page.mjs && ! grep -q 'addFlags(WindowManager.LayoutParams.FLAG_SECURE' $A/phoneuse/BubbleTyping.java
-      - name: The page takes notes (measuring only)
-        if: matrix.measure != ''
-        run: node probe/measure.mjs "$GITHUB_WORKSPACE"
       - name: The PC
         run: bash apps/ios/Tools/pc-up.sh "$GITHUB_WORKSPACE" "$RUNNER_TEMP/pc-out"
       - name: The app's build
@@ -73,11 +70,13 @@ jobs:
           for n in 1 2 3; do sh ./gradlew --no-daemon -q -Dorg.gradle.jvmargs='-Xmx3g -XX:MaxMetaspaceSize=512m' :app:assembleSiteDebug && break; [ $n = 3 ] && exit 1; sleep 45; done
           ls -la app/build/outputs/apk/site/debug
       - name: Proof
-        timeout-minutes: 55
+        timeout-minutes: 80
         env:
           OF: ${{ matrix.of }}
           ONLY: ${{ matrix.only }}
           MEASURE: ${{ matrix.measure }}
+          A: ${{ matrix.a }}
+          B: ${{ matrix.b }}
         run: |
           export PATH="$ANDROID_HOME/platform-tools:$PATH"
           timeout 400 adb wait-for-device
