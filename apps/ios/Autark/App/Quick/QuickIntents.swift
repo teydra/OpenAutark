@@ -234,10 +234,8 @@ struct AutarkShortcuts: AppShortcutsProvider {
                     shortTitle: "Antwort vorbereiten", systemImageName: "text.bubble")
         AppShortcut(intent: OpenChatIntent(), phrases: ["\(.applicationName) öffnen", "Open \(.applicationName)"],
                     shortTitle: "Autark öffnen", systemImageName: "bubble.left.and.text.bubble.right")
-        if #available(iOS 18.0, *) {
-            AppShortcut(intent: TalkIntent(), phrases: ["Talk to \(.applicationName)", "Mit \(.applicationName) sprechen"],
-                        shortTitle: "Talk to Autark", systemImageName: "mic.circle")
-        }
+        AppShortcut(intent: TalkIntent(), phrases: ["Talk to \(.applicationName)", "Mit \(.applicationName) sprechen"],
+                    shortTitle: "Talk to Autark", systemImageName: "mic.circle")
     }
 #else
     static var appShortcuts: [AppShortcut] {
@@ -249,10 +247,8 @@ struct AutarkShortcuts: AppShortcutsProvider {
                     shortTitle: "Diktat", systemImageName: "mic.fill")
         AppShortcut(intent: OpenChatIntent(), phrases: ["\(.applicationName) öffnen", "Open \(.applicationName)"],
                     shortTitle: "Autark öffnen", systemImageName: "bubble.left.and.text.bubble.right")
-        if #available(iOS 18.0, *) {
-            AppShortcut(intent: TalkIntent(), phrases: ["Talk to \(.applicationName)", "Mit \(.applicationName) sprechen"],
-                        shortTitle: "Talk to Autark", systemImageName: "mic.circle")
-        }
+        AppShortcut(intent: TalkIntent(), phrases: ["Talk to \(.applicationName)", "Mit \(.applicationName) sprechen"],
+                    shortTitle: "Talk to Autark", systemImageName: "mic.circle")
     }
 #endif
 }

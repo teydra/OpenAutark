@@ -4,9 +4,10 @@
 // what a locked iPhone may send.
 // Never: opens the app, or records without the consent and the microphone permission given in the app.
 import AppIntents
+import AutarkCore
 
-@available(iOS 18.0, *)
-struct TalkIntent: AudioRecordingIntent, LiveActivityIntent {
+/// Also listed on iOS 17, where it says what is missing: below iOS 17.4 Apple's list of App Shortcuts takes no entry for newer systems only.
+struct TalkIntent: LiveActivityIntent {
     static let title: LocalizedStringResource = "Talk to Autark"
     static let description = IntentDescription("Records what you say next and sends it to Autark when you stop talking.")
     static let openAppWhenRun = false
@@ -15,7 +16,14 @@ struct TalkIntent: AudioRecordingIntent, LiveActivityIntent {
     init() {}
 
     func perform() async throws -> some IntentResult {
+        guard #available(iOS 18.0, *) else {
+            throw AutarkError(TalkWords.german ? "„Talk to Autark“ braucht iOS 18 oder neuer." : "“Talk to Autark” needs iOS 18 or later.")
+        }
         try await TalkCenter.shared.talk()
         return .result()
     }
 }
+
+/// What lets iOS give the microphone to an action that runs without opening the app. The build checks that it reached the app's metadata.
+@available(iOS 18.0, *)
+extension TalkIntent: AudioRecordingIntent {}

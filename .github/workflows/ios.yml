@@ -226,6 +226,20 @@ jobs:
           xcrun simctl ui "$UDID" appearance light || true
           ls -la "$SHOTS"
 
+      # An action that iOS does not know as a recording one gets no microphone while Autark is closed, and nothing else would show it.
+      - name: Verify that "Talk to Autark" is known to iOS as a recording action
+        run: |
+          APP="$RUNNER_TEMP/dd/Build/Products/${IOS_CONFIGURATION}-iphonesimulator/Autark.app"
+          python3 - "$APP/Metadata.appintents/extract.actionsdata" <<'PY'
+          import json, sys
+          data = json.load(open(sys.argv[1]))
+          action = data["actions"]["TalkIntent"]
+          print(json.dumps(action, indent=1, ensure_ascii=False)[:6000])
+          kinds = json.dumps([action.get("systemProtocols"), action.get("systemProtocolMetadata")])
+          if "audiorecording" not in kinds.lower():
+              sys.exit("TalkIntent is not marked as an audio recording action: " + kinds)
+          PY
+
       - name: Upload screenshots
         if: always()
         uses: actions/upload-artifact@v4
