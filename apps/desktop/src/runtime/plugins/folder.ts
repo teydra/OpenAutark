@@ -115,9 +115,10 @@ export function parseManifest(text: string): Parsed<Manifest> {
   return { value };
 }
 
-const line = (text: string, max: number): string => {
+/** On one line of at most `max` signs; a cut never leaves half of an emoji. */
+export const line = (text: string, max: number): string => {
   const one = text.replace(/[\u0000-\u001f\u007f\s]+/g, ' ').trim();
-  return one.length > max ? `${one.slice(0, max - 1)}…` : one;
+  return one.length > max ? `${one.slice(0, max - 1).replace(/[\ud800-\udbff]$/, '')}…` : one;
 };
 
 /** Words of the plugin that a person reads and says yes to: without signs that hide or turn letters. */
