@@ -18,6 +18,7 @@ import { excerpt } from '../../shared/text/chat-names.ts';
 import { lineOf, saidTitle } from '../../shared/text/plugin-label.ts';
 import { linkWords } from '../../shared/text/clean.ts';
 import { noticeButtons } from '../../shared/blocks/answer-text.ts';
+import { isPluginAuthor } from '../../shared/model/external-contacts.ts';
 import { isHumanActor, isPersonId } from '../../shared/model/people.ts';
 import { giverOf, isFinished, isPaused, type Task, type TaskView, ownerOf } from '../../shared/model/tasks.ts';
 import type { Agent } from '../../shared/model/org.ts';
@@ -444,5 +445,5 @@ export function tellGiven(t: TaskServiceImpl, task: Task, by: string): void {
   const ask = permission && by === SYSTEM_ID;
   // a one-tap ask is answered from the notice itself; a permission ask, handed on or not, only in the app: a notice's button works on a locked phone too
   const buttons = permission ? undefined : noticeButtons(task.widget);
-  tell(t.s, owner, { kind: 'todo', title: ask ? excerpt(task.title, 120) : `${nameOf(t.s, by)}: ${by === task.createdBy ? excerpt(task.title, 80) : noticeTitle(task)}`, body: excerpt(linkWords(task.notes), 160), taskId: task.id, ...(buttons ? { buttons } : {}), ...(ask || task.priority > 0 ? { urgent: true } : {}) }, task); // a Markdown link is its words in a push
+  tell(t.s, owner, { kind: 'todo', title: ask ? excerpt(task.title, 120) : `${nameOf(t.s, by)}: ${by === task.createdBy ? excerpt(task.title, 80) : noticeTitle(task)}`, body: excerpt(linkWords(task.notes), 160), taskId: task.id, ...(buttons ? { buttons } : {}), ...(ask || task.priority > 0 ? { urgent: true } : {}) }, isPluginAuthor(by) ? task : 'always'); // a Markdown link is its words in a push
 }

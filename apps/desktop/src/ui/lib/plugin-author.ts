@@ -13,7 +13,9 @@
 
 import { signal } from '@preact/signals';
 import type { PluginInfo } from '../../shared/api/methods-plugins.ts';
+import { HUMAN_ID } from '../../shared/ids.ts';
 import { externalName, isPluginAuthor, pluginAuthor, pluginOf, pluginOwner } from '../../shared/model/external-contacts.ts';
+import { OWNER_ALIAS } from '../../shared/model/people.ts';
 import { personName } from './people.ts';
 
 /** The plugins that exist now; empty until the list is here and on a device that may not read it. */
@@ -31,7 +33,8 @@ export interface PluginBy {
 function markOf(authorId: string, word: 'Plugin' | 'plugin'): string {
   const owner = pluginOwner(authorId);
   if (owner === undefined) return word;
-  const name = personName(owner);
+  // An owner 'human' stands only where the reader is somebody else (a member's PC): there 'human' is the reader, and the CEO is 'owner'.
+  const name = personName(owner === HUMAN_ID ? OWNER_ALIAS : owner);
   return name ? `${name}'s plugin` : `${word} on another PC`;
 }
 

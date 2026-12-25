@@ -21,6 +21,9 @@ export function GitHubLink(props: { url: string; label?: string; children: Compo
   return <a href={props.url} aria-label={props.label} onClick={(event) => { event.preventDefault(); openExternal(props.url); }}>{props.children}</a>;
 }
 
+/** To exactly the files that were shown (runtime/plugins/store/service.ts). */
+const SECURE_YES = 'Your tick is also the yes Secure mode asks for.';
+
 /** What is said before the yes, one line each. */
 function linesOf(look: StoreLook): string[] {
   const { update } = look;
@@ -28,7 +31,7 @@ function linesOf(look: StoreLook): string[] {
   if (!update) {
     return [
       ...(access.length ? access : ['It has no program and no dashboard.']),
-      ...(look.program ? [secureMode() ? 'Its program starts only after one more yes on this page.' : 'Its program starts as soon as it is installed.'] : []),
+      ...(look.program ? [`Its program starts as soon as it is installed.${secureMode() ? ` ${SECURE_YES}` : ''}`] : []),
     ];
   }
   const isNew = (part: 'program' | 'dashboard' | 'internet') => update.grew.includes(part);
@@ -36,7 +39,7 @@ function linesOf(look: StoreLook): string[] {
   return [
     ...(update.grew.length ? [grewText(update.grew), ...added] : look.ask && !look.program ? access : []), // what the tick is for
     ...(look.program && !isNew('program') ? [NEW_CODE] : []),
-    ...(look.program && secureMode() ? ['It runs only after a new yes on this page.'] : []),
+    ...(look.program && secureMode() ? [`${SECURE_YES} If files of your own are in its folder, it asks once more.`] : []),
     ...(update.changedHere ? [changedText(update.changedHere)] : []),
   ];
 }

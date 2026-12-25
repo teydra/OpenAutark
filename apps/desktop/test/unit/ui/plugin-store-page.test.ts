@@ -147,7 +147,7 @@ test('the only dashboard was taken out: none can stand in the bar, and the line 
   assert.match(at.text(), /Switched off, because the store took it out\. Its row below says more\./);
 });
 
-test('without a program and internet there is no box, Cancel installs nothing, and in Secure mode one more yes is announced', async () => {
+test('without a program and internet there is no box, Cancel installs nothing, and in Secure mode the tick is said to be the yes', async () => {
   const at = await page({ list: [], store: () => answer([offered('tides')]), install: [look(), look(), done] });
   await at.click('Install Tides');
   assert.doesNotMatch(at.text(), /I trust|Its program/);
@@ -159,7 +159,7 @@ test('without a program and internet there is no box, Cancel installs nothing, a
   assert.deepEqual(at.sent('plugins.install')[2], { id: 'maria-k.tides', shown: 'first' });
   const secure = await page({ list: [], secure: true, store: () => answer([offered('tides')]), install: [look({ program: true, ask: true })] });
   await secure.click('Install Tides');
-  assert.match(secure.text(), /Its program starts only after one more yes on this page\./);
+  assert.match(secure.text(), /Its program starts as soon as it is installed\. Your tick is also the yes Secure mode asks for\./);
 });
 
 test('a version that moved between the two steps: nothing was installed, the new one is shown and asks for its own tick', async () => {

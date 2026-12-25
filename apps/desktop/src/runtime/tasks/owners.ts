@@ -104,7 +104,7 @@ function waitOnPerson(t: TaskServiceImpl, task: Task, previous: string): void {
     addFacts(draft, [`${previous} was archived; no manager could take this over.`]);
   });
   t.emit(left);
-  tell(t.s, HUMAN_ID, { kind: 'blocker', title: noticeTitle(task), body: why, taskId: task.id }, task);
+  tell(t.s, HUMAN_ID, { kind: 'blocker', title: noticeTitle(task), body: why, taskId: task.id }, 'always');
   stoodStill(t, left, HUMAN_ID, `has no owner any more: ${previous} was archived and no manager could take it over. It waits on ${nameOf(t.s, HUMAN_ID)}.`); // the person just heard it
 }
 

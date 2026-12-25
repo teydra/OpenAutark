@@ -66,6 +66,19 @@ test('several that fall due together leave out only the plugin\'s', () => {
   assert.equal(pc.h.notified.at(-1)!.title, 'Due: Call the plumber');
 });
 
+test('to-dos of a plugin that fall due together are one notice and count once', () => {
+  const pc = pcOf();
+  const at = pc.h.clock.now() + 2 * HOUR;
+  many(pc, PLUGIN_RINGS.perHour + 5, { at });
+  pc.h.clock.advance(2 * HOUR); // what they rang when they were given is out of the hour
+  const before = pc.h.notified.length;
+  pc.h.ring();
+  assert.equal(pc.h.notified.length, before + 1);
+  assert.doesNotMatch(pc.h.notified.at(-1)!.body, /without a notice/);
+  many(pc, PLUGIN_RINGS.perHour - 1);
+  assert.equal(pc.h.notified.length, before + PLUGIN_RINGS.perHour, 'the others of this hour still ring');
+});
+
 test('the last notice says so among others too', () => {
   const pc = pcOf();
   const at = pc.h.clock.now() + 60_000;
@@ -91,6 +104,21 @@ test('another plugin, an agent and what the person took in hand ring as ever', (
   pc.h.clock.advance(2 * 60_000);
   pc.h.ring();
   assert.equal(pc.h.notified.length, ++count, 'theirs since they changed it');
+});
+
+test('what an agent does with a plugin\'s task rings as ever', async () => {
+  const pc = pcOf();
+  const task = pc.h.tasks.create({ title: 'Order the beans', assigneeKind: 'agent', assigneeId: 'ag_ava', createdBy: FOCUS });
+  const orphan = pc.h.tasks.create({ title: 'Mend the fence', assigneeKind: 'agent', assigneeId: 'ag_ava', createdBy: FOCUS });
+  many(pc, PLUGIN_RINGS.perHour + 1);
+  const count = pc.h.notified.length;
+  await pc.h.tasks.give(task.id, 'human', 'ag_ava');
+  assert.equal(pc.h.notified.length, count + 1, 'the agent hands it to the person');
+  assert.doesNotMatch(pc.h.notified.at(-1)!.body, /without a notice/);
+  pc.h.org.get('ag_ava')!.archivedAt = pc.h.clock.now();
+  pc.h.bus.emit('agent.removed', { id: 'ag_ava' });
+  assert.equal(pc.h.notified.length, count + 2, 'nobody has it any more');
+  assert.equal(pc.h.notified.at(-1)!.taskId, orphan.id);
 });
 
 test('the same plugin under a new title has no new count, and a restart takes none away', () => {
