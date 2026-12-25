@@ -24,7 +24,7 @@ import { askedKind, attachOrRefuse, quietHolder, soundOnOther, type Attached, ty
 import { admit, isRunning, refuseElsewhere, runningCall, type ListedCall } from './call-door.ts';
 import { dropLeg, handOn, hushOut, lateRow, leaveBeside, leaveGuest, writeNoted, type LeaveWays } from './call-leave.ts';
 import { holderLeave, leaveChat, leaveEnds, notedLeave } from './leave-rule.ts';
-import { Gone, OverStays, legOf, legsOfKey, Listeners, liveLeg, release, replaced, setShare, sharesOf, without, type Guest, type Member, type OpenCall, type RunningCall } from './call-members.ts';
+import { Gone, OverStays, legOf, legsOfKey, Listeners, liveLeg, relinkLegs, release, replaced, setShare, sharesOf, without, type Guest, type Member, type OpenCall, type RunningCall } from './call-members.ts';
 import { realTimers, type Timers } from '../flow/timers.ts';
 import { endLeftOpen, keepOpenRow } from './open-rows.ts';
 import type { CallShare, CallShareKind } from '../../shared/model/call-share.ts';
@@ -358,8 +358,8 @@ export class CallLog {
     if (now && !(moved && call.notes!.awaits(noted.device, next)) && leaveEnds(notedLeave(now, { ...noted, hungUp: !moved && (hungUp || next !== undefined) }), leaveChat(this.s, call.conversationId))) this.end(call.id);
   }
 
-  /** `deviceKey` of this PC has a new connection (rpc/server.ts attach): its legs that wait out their grace go on with it, speaking or not. */
-  relinked(deviceKey: string, signal: AbortSignal): void { for (const member of legsOfKey(deviceKey, [...this.calls.values(), ...this.guests.values()])) member.relink?.(signal); }
+  /** `deviceKey` of this PC has a new connection (rpc/server.ts attach): only the same app process keeps a silent call. */
+  relinked(deviceKey: string, signal: AbortSignal, run?: string): void { relinkLegs(legsOfKey(deviceKey, [...this.calls.values(), ...this.guests.values()]), signal, run); }
 
   /** The holder's device is back in a call it left while other people stayed (holderOut): its connection counts again. */
   private again(callId: string, device: CallDevice, signal?: AbortSignal): void {
