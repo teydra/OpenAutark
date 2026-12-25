@@ -515,6 +515,7 @@ public final class PhoneConnection {
             shown = next;
             shownPc = pc;
             int others = links.live() - 1;
+            if (next.direct()) sawLimit(0); // before the line below, which the page reads together with it
             say("Connected to " + nameOf(pc) + (next.direct() ? " directly" : "") + (others > 0 ? " (+" + others + ")" : "") + ".", true);
             if (moved || otherPc) pageLink.linked(next, nameOf(pc), otherPc || back); // P8: the page's frames take it
             Runnable listener = linked;
@@ -947,7 +948,7 @@ public final class PhoneConnection {
     /** Floor hint 0.3.29: why a PC of the company gave this app no channel (this app or that PC is too old), or null. */
     public PhoneFloor floor() { return floor; }
 
-    /** When the meeting server's daily limit was seen (0: not, or a full tunnel since) – kept across its links. */
+    /** When the meeting server's daily limit was seen (0: not, or a full tunnel or a direct way for the page since) – kept across its links. */
     private volatile long limitSeen;
 
     /**
@@ -962,10 +963,15 @@ public final class PhoneConnection {
         return until > now ? until : 0;
     }
 
-    /** The limit seen or ended: the last line goes out once more, so the page's status learns the new end. */
-    private void sawLimit(long at) {
+    /**
+     * The limit seen or ended: the last line goes out once more, so the page's status learns the new end. 25.12.2026: a page
+     * on a direct channel has none – its PC is reached without the meeting server –, also when a tunnel to another PC meets it
+     * (a page that has to go back to a tunnel hears of the limit when that one opens).
+     */
+    void sawLimit(long at) {
         long before = limitUntil();
-        limitSeen = at;
+        PeerChannel page = links.used();
+        limitSeen = page != null && page.direct() ? 0 : at;
         if (limitUntil() != before && !stopped && !lastStatus.isEmpty()) status.changed(lastStatus, lastConnected);
     }
 

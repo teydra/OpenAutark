@@ -15,6 +15,7 @@ import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.atomic.AtomicReference;
+import java.util.function.Supplier;
 
 public final class ReconnectTest {
     private static int assertions;
@@ -30,6 +31,7 @@ public final class ReconnectTest {
         refusalInWords();
         beatEchoed();
         socketBeforeFrames();
+        directClearsLimit();
         System.out.println(assertions + " reconnect assertions passed.");
     }
 
@@ -53,6 +55,29 @@ public final class ReconnectTest {
         check(PhoneConnection.limitUntil(0, dec2) == 0, "never seen: none");
         check(PhoneConnection.limitUntil(dec2 + 3_600_000, dec2 + 7_200_000) == dec2 + day, "seen today: until the next 00:00 UTC");
         check(PhoneConnection.limitUntil(dec2 + 3_600_000, dec2 + day) == 0, "past 00:00 UTC: over");
+    }
+
+    /**
+     * 25.12.2026: a phone beside its PC still showed the meeting server's daily limit. The page rides a small tunnel (the limit
+     * stands), then the direct way opens: no limit is left, the page hears it, and a tunnel to another PC brings none back.
+     */
+    private static void directClearsLimit() throws Exception {
+        long[] soon = DirectAgain.soon;
+        Supplier<List<int[]>> nets = Door.nets;
+        DirectAgain.soon = new long[] { 500 };
+        try (FakeMeeting meeting = new FakeMeeting(); LanFirstTest.Try t = new LanFirstTest.Try(meeting.url(), true)) {
+            meeting.small = true;
+            FakePeer peer = t.peer();
+            peer.upgrades = false;
+            meeting.online(t.pc);
+            t.connection.start();
+            check(LanFirstTest.until(12_000, () -> t.up() && t.connection.limitUntil() > 0), "on the small tunnel the limit stands: " + t.said);
+            peer.upgrades = true;
+            check(LanFirstTest.until(12_000, () -> peer.stood.get() == 1 && t.said.contains("true Connected to Phone A directly.")), "then the page is on the direct way: " + t.said);
+            check(t.connection.limitUntil() == 0, "and no limit is left: " + t.connection.limitUntil());
+            t.connection.sawLimit(System.currentTimeMillis()); // what a small tunnel to another PC reports
+            check(t.connection.limitUntil() == 0, "nor does another PC's tunnel bring one back");
+        } finally { DirectAgain.soon = soon; Door.nets = nets; }
     }
 
     /** identity-sync P1 (30.11.2026): the meeting server's text beat is echoed as is – inbound data that keeps its host awake. */
