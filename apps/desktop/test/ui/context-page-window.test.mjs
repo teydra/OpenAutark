@@ -1,6 +1,7 @@
 // Electron window check of an agent's context (team/ContextView.tsx) with a long made-up request (lib/made-up-request.mjs), as
 // the chat's sheet on a phone and as the Activity page on a desktop, light and dark:
 //   * a tool's row names its tool whole, the technical lines at the top stand folded, the text has the width;
+//   * the handover after a compaction is named, and the chat's stop lands just above it;
 //   * the rail has a named stop for the skills and one for the models, which also opens the fold the newest one lies in;
 //   * the rail's ticks tell a person's line, the agent's words and a tool call apart.
 // Run: npm run test:ui   (needs a fresh build)   SCREENSHOTS=<dir> keeps the screenshots.
@@ -118,6 +119,11 @@ test('Context page: tool rows, stops for skills and models, a rail that tells th
       await jumped('Models', 'models');
       await shot(`${name}-4-models`);
       await stop('Chat').click();
+      await page.waitForTimeout(600);
+      // The handover has no stop of its own (a sixth would wrap the phone's row): the chat's stop lands just above it.
+      const mine = await landed('.ctx-mine');
+      assert.ok(mine >= 0 && mine < screen.height / 2, `Chat lands just above the handover: ${mine} px under the edge`);
+      await shot(`${name}-5-handover`);
       const strip = await context.locator('.ctx-strip').boundingBox();
       await page.mouse.click(strip.x + strip.width / 2, strip.y + strip.height * 0.45);
       await shot(`${name}-5-chat`);
@@ -125,6 +131,7 @@ test('Context page: tool rows, stops for skills and models, a rail that tells th
       if (theme === 'dark') continue;
       assert.deepEqual((await context.locator('.ctx-stop').allTextContents()).sort(), ['Chat', 'Models 5', 'Skills 17', 'System prompt', 'Tools 25'], 'every part has its named stop');
       assert.deepEqual(await context.locator('.ctx-name').evaluateAll((nodes) => nodes.slice(0, 2).map((node) => node.textContent)), ['request settings', 'billing header'], 'the technical lines stand folded');
+      assert.deepEqual(await context.locator('.ctx-mine').allTextContents(), ['My handover'], 'the handover is named, once');
       const names = context.locator('.ctx-block.tool .ctx-name');
       assert.equal(await names.first().textContent(), 'agents.split');
       assert.equal(new Set(await names.allTextContents()).size, 25, 'no two tools read alike');

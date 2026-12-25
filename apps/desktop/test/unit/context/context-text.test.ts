@@ -3,6 +3,8 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { contextFile, contextJson, contextTokens, engineInput, liveSections, oneLine, overlay, pieceText, toolName, wholeText, type ContextBlock, type EngineContext } from '../../../src/shared/text/context-text.ts';
+import { WHERE_I_STAND } from '../../../src/runtime/context/fresh-start.ts';
+import { PROJECTION } from '../../../src/runtime/context/projection.ts';
 
 const text = (body: unknown) => wholeText(JSON.stringify(body));
 const read = (body: unknown) => overlay(text(body));
@@ -251,6 +253,25 @@ test("an engine's session: the prompt, the tools and whose record this is, then 
     'user: earlier 1 input 1:', 'user: earlier 1 input 2:', 'call: earlier 1 work 1 args:', 'agent: earlier 1 work 2 text:', 'user: input 1:',
     'work: work 1 text:', 'plain: work 2 text:', 'user: work 3 text:', 'agent: work 4 text:', 'work: work 5 text:', 'call failed: work 6 args:', 'call: work 7 args:',
   ]);
+});
+
+test('the handover after a compaction is named, in every form the app sends it', () => {
+  const handover = `${WHERE_I_STAND}\nThe page is half done.`, head = `${PROJECTION.compacted}, each once under its chat id.`;
+  const named = (body: unknown) => read(body).filter((block) => block.name === 'My handover').map((block) => block.body);
+  // A turn of the agent's own behind the app's line; a user turn (no line ahead of it, or an engine without roles); the
+  // record of an engine with its own session; and behind the line in the same message.
+  assert.deepEqual(named({ messages: [{ role: 'user', content: head }, { role: 'assistant', content: handover }] }), [handover]);
+  assert.deepEqual(named({ messages: [{ role: 'user', content: [{ type: 'text', text: handover }] }] }), [handover]);
+  assert.deepEqual(named({ ...ENGINE, earlier: [{ input: [head], work: [{ kind: 'answer', text: handover }] }], input: [], work: [] }), [handover]);
+  const joined = `${head}\n\n${handover}\n\nThat was before.`;
+  assert.deepEqual(named({ messages: [{ role: 'user', content: joined }] }), [joined]);
+  // Not what only holds its words: the agent's line to a chat, a file it read, a person's quote, a sentence that begins so.
+  assert.deepEqual(named({ messages: [
+    { role: 'assistant', content: [{ type: 'tool_use', id: 't1', name: 'mcp__workforce__chat__send', input: { to: '1.1.2', text: handover } }] },
+    { role: 'user', content: [{ type: 'tool_result', tool_use_id: 't1', content: handover }] },
+    { role: 'user', content: `Alex wrote: ${handover}` },
+    { role: 'assistant', content: `${WHERE_I_STAND} nothing is open.\nMore.` },
+  ] }), []);
 });
 
 test('Copy as JSON is the request itself: settings, cache marks and masked values as kept, nothing added; a cut end gives none', () => {

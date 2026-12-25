@@ -77,11 +77,14 @@ const said = (seq, who, text) => `[7.1.5 · ${who} · ${String(9 + Math.floor(se
 /** The request's body; `turns` steps of work, each two calls with their results. */
 export function madeUpRequest(turns = 60) {
   let calls = 0, seq = 1;
-  const messages = [{ role: 'user', content: [
+  // It begins as a session after a compaction does: the app's line, then the handover as a turn of the agent's own.
+  const messages = [{ role: 'user', content: 'What follows is my handover and the messages still open, each once under its chat id; nothing of what came before is lost.' },
+    { role: 'assistant', content: 'Where I stand:\nThe settings page is half rebuilt: the headings are done, the fields are next.\nAlex wants the headings a bit bigger. The tests run on the cloud machine.\nNext: part 1, then the pictures for him.' },
+    { role: 'user', content: [
     { type: 'text', text: '<system-reminder>\nThe user’s email address is alex@example.com.\n</system-reminder>' },
     { type: 'text', text: LIVE },
     { type: 'text', text: said(seq, 'Alex (CEO)', 'Please rebuild the settings page so that it reads well on a phone.') },
-  ] }];
+    ] }];
   const step = (words, name, input, result) => {
     const id = `toolu_${++calls}`;
     messages.push({ role: 'assistant', content: [...(words ? [{ type: 'text', text: words }] : []), { type: 'tool_use', id, name, input }] });

@@ -97,7 +97,8 @@ export type ContextArea = 'system' | 'tools' | 'chat';
 export type ContextKind = 'system' | 'tool' | 'user' | 'agent' | 'call' | 'result' | 'work' | 'plain';
 /**
  * `area`: only lets the rail find it; `failed`: a result that says so; `name` and `line`: the folded row of a tool, a call, a
- * result or thinking – the piece itself stays whole; `tools`: how many tools a tool's row stands for.
+ * result or thinking – the piece itself stays whole; `tools`: how many tools a tool's row stands for. A `name` without a `line`
+ * is what an open piece is called, over its head line.
  */
 export interface ContextBlock extends ContextPiece { kind: ContextKind; area?: ContextArea; failed?: true; name?: string; line?: string; tools?: number }
 
@@ -120,6 +121,9 @@ const ROLE: Record<string, ContextKind> = { system: 'system', developer: 'system
 const OWN: Record<string, ContextKind> = { answer: 'agent', update: 'agent', said: 'user' };
 const CALL = /(^|_)(tool_use|calls?)$/, RESULT = /(^|_)(output|tool_result)$/, WORK = /^(redacted_)?thinking$|^(reasoning|thought|plan)$/;
 const FOLDS = new Set<ContextKind>(['tool', 'call', 'result', 'work']);
+/** The handover an agent wrote when it compacted, as the app opens it: a text of its own, or behind the app's line in the same one
+ *  (runtime/context/fresh-start.ts and projection.ts, which the UI may not import: a test keeps the words alike). */
+const HANDOVER = /^(?:What follows is my handover[^\n]*\n\n)?Where I stand:\n/;
 /** Beta (CEO 20.12.2026): the agent's line to its chat stands open like one. In any engine's name for the tool, also run through tools.call. */
 const CHAT_SEND = /(^|[._])chat(\.|__)send$/;
 /** What a folded row leaves to the opened piece: where it stands, its ids, and settings that say nothing of what it is. */
@@ -181,7 +185,8 @@ export function overlay(text: readonly ContextPiece[]): ContextBlock[] {
     // What the program says of itself comes folded, so a phone opens on what a person can rework (CEO 25.12.2026).
     if (kind === 'plain' && !index && !piece.body) return { ...block, name: 'request settings', line: oneLine(piece.head) };
     if (kind === 'system' && piece.body.startsWith(BILLING)) return { ...block, name: 'billing header', line: oneLine(piece.body.slice(BILLING.length)) };
-    if (!FOLDS.has(kind)) return block;
+    // The handover is named, whoever's turn it is (CEO 25.12.2026: it is the agent's own words, he looks for it). A line to a chat is no handover.
+    if (!FOLDS.has(kind)) return !call && HANDOVER.test(piece.body) ? { ...block, name: 'My handover' } : block;
     const gist = [...marks].filter(([key, value]) => !ASIDE.test(key) && !TOOL_NAME.includes(key) && value !== 'null').map(([key, value]) => (/(^|\.)name$/.test(key) ? value : `${key.replace(/^.*\./, '')}: ${value}`));
     if (kind === 'tool') {
       const inside = type === 'namespace' ? [...piece.body.matchAll(NAMESPACED)].map((found) => toolName(found[1]!)) : [];

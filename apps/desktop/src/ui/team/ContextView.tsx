@@ -86,7 +86,7 @@ function Block(marked: Marked) {
   if (folded) return <Fold {...marked} />;
   return (
     <div class={`ctx-block ${kind}`} data-area={area} data-stop={stop} style={{ '--rows': rows }}>
-      {head && <div class={`ctx-title${block.failed ? ' failed' : ''}`}>{head}</div>}
+      {head && <div class={`ctx-title${block.failed ? ' failed' : ''}`}>{block.name && <strong class="ctx-mine">{block.name}</strong>}{head}</div>}
       {body && <Text text={body} cuts={cuts} />}
     </div>
   );

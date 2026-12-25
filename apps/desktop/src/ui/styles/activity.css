@@ -26,6 +26,8 @@
 .ctx-block.work { color: var(--secondary); }
 .ctx-title { color: var(--muted); overflow-wrap: anywhere; }
 .ctx-title.failed { color: var(--danger); }
+/* What an open piece is called (the handover), over the head line it has in the request. */
+.ctx-mine { display: block; color: var(--text); font-weight: 700; }
 /* A tool, a call, its result, thinking: one row – its name, then its line cut to the width –; opened, its whole text. A name
    is never cut. A tool has its name over two lines of its description. */
 .ctx-fold:not([open]) { padding-block: 3px; contain-intrinsic-size: auto calc(var(--rows) * 1.55em + 6px); }
