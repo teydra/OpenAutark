@@ -10,6 +10,7 @@
 // Owns: this order of things, the retries and the notices. Never: who may order what (rules.ts), a download or a folder
 // (store/service.ts, service.ts), or a yes: that is a click in this PC's own window (rpc/handlers).
 
+import { createHash } from 'node:crypto';
 import { WorkforceError } from '../../../shared/errors.ts';
 import { OWN_BAR, type PluginChoice, type PluginPatch } from '../../../shared/model/plugins.ts';
 import type { Bus } from '../../bus.ts';
@@ -19,7 +20,7 @@ import { readableName } from '../folder.ts';
 import type { Plugins } from '../service.ts';
 import { nameOf } from '../store/list.ts';
 import { NotAsOrdered, type PluginStore } from '../store/service.ts';
-import { barIn, ORDERS, reportKey, type Order, type Why } from './order.ts';
+import { barIn, orderKey, ORDERS, orderState, reportKey, type Order, type Why } from './order.ts';
 import { reportsOf } from './report.ts';
 import { cameNow, concerns, decide, ranked, reaches, type Side, type Verdict } from './rules.ts';
 import type { HeldOrder, OrderRows, RowChange } from './store.ts';
@@ -56,12 +57,18 @@ type Changed = 'installed' | 'updated' | 'paused' | 'resumed' | 'removed' | unde
 /** `again`: it stopped counting meanwhile, so all is looked at anew. `later`: the store cannot be reached. `wait`: what it names is not here yet. */
 type Outcome = { is: 'done'; changed: Changed; folder?: string } | { is: 'ended' | 'again' | 'later' | 'wait' } | { is: 'failed'; why: Why };
 
+/** An order that waits for a yes, and the mark a yes to exactly it names. */
+export interface Waiting { order: Order; passer?: string; mark: string }
+
+/** An order as somebody was shown it: the same name with another version or another access has another mark. */
+const markOf = (order: Order): string => createHash('sha256').update(JSON.stringify([orderKey(order), orderState(order)])).digest('hex');
+
 export class OrderWorker {
   private readonly deps: OrderWorkerDeps;
   private readonly offs: Array<() => void> = [];
   /** Orders the store could not be reached for: how often, and when the next try is. */
   private readonly tries = new Map<string, { count: number; at: number }>();
-  /** The orders the person here said yes to. A restart forgets it, and the question stands in Settings again. */
+  /** The orders the person here said yes to, by their marks. A restart forgets it, and the question stands in Settings again. */
   private readonly agreed = new Set<string>();
   /** The next try of any of them. */
   private due?: number;
@@ -107,6 +114,25 @@ export class OrderWorker {
     this.timer.unref?.();
   }
 
+  // ---- the yes ----
+
+  /** The orders that wait for a yes here. */
+  waiting(): Waiting[] {
+    const here = this.self();
+    if (!here) return [];
+    return this.deps.rows.held().filter(({ order }) => concerns(order.scope, here.side) && this.deps.rows.note(order.id)?.stage === 'asks')
+      .map(({ order, passer }) => ({ order, passer, mark: markOf(order) }));
+  }
+
+  /** What the person here clicked, for exactly the order they were shown. False: that one waits no more. */
+  answer(mark: string, yes: boolean): boolean {
+    const one = this.waiting().find((waits) => waits.mark === mark);
+    if (!one || this.stopped) return false;
+    if (yes) this.agreed.add(mark); else this.note(one.order, 'ended');
+    this.poke();
+    return true;
+  }
+
   // ---- one pass ----
 
   private self(): { side: Side; numbers: Numbers } | undefined {
@@ -128,8 +154,11 @@ export class OrderWorker {
       const { plugin } = held.order;
       open.set(plugin, [...(open.get(plugin) ?? []), held]);
     }
-    const ids = new Set([...open.values()].flat().map(({ order }) => order.id));
-    for (const id of [...this.tries.keys(), ...this.agreed]) if (!ids.has(id)) { this.tries.delete(id); this.agreed.delete(id); }
+    const now = [...open.values()].flat().map(({ order }) => order);
+    const ids = new Set(now.map(({ id }) => id));
+    const marks = new Set(now.map(markOf));
+    for (const id of [...this.tries.keys()]) if (!ids.has(id)) this.tries.delete(id);
+    for (const mark of [...this.agreed]) if (!marks.has(mark)) this.agreed.delete(mark);
     clearTimeout(this.retry);
     this.due = undefined;
     for (const orders of open.values()) {
@@ -155,7 +184,7 @@ export class OrderWorker {
   private verdict({ order, passer }: HeldOrder): Verdict {
     const here = this.self();
     const verdict: Verdict = here ? decide(order, passer, { self: here.side, secure: this.deps.secure() }, here.numbers) : { do: 'wait' };
-    return verdict.do === 'ask' && this.agreed.has(order.id) ? { do: 'run', tell: false } : verdict;
+    return verdict.do === 'ask' && this.agreed.has(markOf(order)) ?{ do: 'run', tell: false } : verdict;
   }
 
   /** The open orders about one plugin, or about one bar. */

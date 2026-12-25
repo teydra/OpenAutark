@@ -11,34 +11,7 @@ import {
 import {
   concerns, decide, orderPasses, ranked, reaches, reportPasses, type CameBy, type Known, type Side,
 } from '../../../src/runtime/plugins/orders/rules.ts';
-
-const person = (n: number, ref: string, role: UserEntry['role']): UserEntry => ({ n, kind: 'human', name: ref, role, ref, status: 'active' });
-const device = (n: number, user: number, key: string, kind: DeviceEntry['kind'] = 'pc'): DeviceEntry => ({ n, user, kind, name: key, key, commOnly: false, addedAt: n });
-
-function company() {
-  const users = [person(1, 'human', 'ceo'), person(2, 'per_ben', 'ceo'), person(3, 'per_cleo', 'member'), person(4, 'per_dan', 'member'),
-    { ...person(5, '1.1.2', 'ceo'), kind: 'ai' as const }];
-  const devices = [device(1, 1, 'ada-1'), device(2, 1, 'ada-2'), device(3, 2, 'ben-1'), device(4, 2, 'ben-2'), device(5, 3, 'cleo-1'),
-    device(6, 3, 'cleo-2'), device(7, 4, 'dan-1'), device(8, 1, 'ada-phone', 'phone'), device(9, 1, 'ada-web', 'web')];
-  const known: Known = {
-    user: (n) => users.find((user) => user.n === n), userOf: (ref) => users.find((user) => user.ref === ref),
-    deviceByKey: (key) => devices.find((one) => one.key === key),
-  };
-  const side = (key: string): Side => { const found = known.deviceByKey(key)!; return { device: found, user: known.user(found.user)! }; };
-  return { users, devices, known, side };
-}
-
-const COMPANY: Scope = { on: 'company' };
-const on = (key: string): Scope => ({ on: 'device', key });
-const of = (ref: string): Scope => ({ on: 'user', ref });
-const PIN = { commit: 'a'.repeat(40), hash: 'b'.repeat(64) };
-const ACCESS = { dashboard: true, program: false, internet: true };
-const PCS: Record<string, string> = { human: 'ada-1', per_ben: 'ben-1', per_cleo: 'cleo-1', per_dan: 'dan-1' };
-const WHOSE: Record<string, string> = { ada: 'human', ben: 'per_ben', cleo: 'per_cleo', dan: 'per_dan' };
-const order = (scope: Scope, orderer: string, more: Partial<Order> = {}): Order => ({
-  scope, plugin: 'ada.clock', orderer, id: '0123456789abcdef', want: 'install', device: PCS[orderer] ?? 'ada-1',
-  ...(scope.on === 'device' ? { whose: WHOSE[scope.key.split('-')[0]!] ?? 'human' } : {}), pin: PIN, access: ACCESS, ...more,
-});
+import { person, device, company, COMPANY, on, of, PIN, ACCESS, order } from './order-helpers.ts';
 
 test('an order reads back as it was written, and its key says where, what and who', () => {
   for (const scope of [COMPANY, on('ab_C-9'), of('per_cleo'), of('1.2.3')]) {
