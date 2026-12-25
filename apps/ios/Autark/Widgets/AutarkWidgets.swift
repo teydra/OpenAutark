@@ -1,5 +1,5 @@
 // Owns: the widget extension "AutarkWidgets" (iOS 18+): the Live Activity "<agent> is using this phone" on the Lock Screen and in the
-// Dynamic Island (ActivityConfiguration over AutarkAgentActivityAttributes, the views in Shared/LiveViews.swift), the Lock Screen widgets
+// Dynamic Island (ActivityConfiguration over AutarkAgentActivityAttributes, the views in Shared/LiveViews.swift), "Autark is listening" (TalkActivityAttributes, Shared/TalkShared.swift), the Lock Screen widgets
 // (round: open Autark; wide: newest screenshot / dictate) and the Control Center buttons (Open, Screenshot, Dictation: ControlWidget).
 // The extension's deployment target is iOS 18 (ControlWidget; a WidgetBundle with an availability check crashes on iOS 17), so on
 // iOS 17 the app runs without these. Every button is an intent from Shared/LiveIntents.swift that iOS runs in the app's process.
@@ -14,6 +14,7 @@ import AutarkCore
 struct AutarkWidgets: WidgetBundle {
     var body: some Widget {
         AutarkLiveActivity()
+        AutarkTalkActivity()
         AutarkLockWidget()
         AutarkOpenControl()
         AutarkScreenshotControl()
@@ -45,6 +46,35 @@ struct AutarkLiveActivity: Widget {
             }
             .keylineTint(LiveLook.tint(state.state))
             .widgetURL(URL(string: "autark://open"))
+        }
+    }
+}
+
+/// "Autark is listening" (Shared/TalkShared.swift): while the action "Talk to Autark" records, and for a moment after it.
+struct AutarkTalkActivity: Widget {
+    var body: some WidgetConfiguration {
+        ActivityConfiguration(for: TalkActivityAttributes.self) { context in
+            let state = context.state.seen(stale: context.isStale)
+            TalkLockView(state: state)
+                .activityBackgroundTint(Color.black.opacity(0.55))
+                .activitySystemActionForegroundColor(.white)
+                .widgetURL(TalkLook.link(state.phase))
+        } dynamicIsland: { context in
+            let state = context.state.seen(stale: context.isStale)
+            return DynamicIsland {
+                DynamicIslandExpandedRegion(.leading) { TalkBadge(phase: state.phase, size: 32) }
+                DynamicIslandExpandedRegion(.trailing) { if state.phase == .listening { TalkClock(since: state.since) } }
+                DynamicIslandExpandedRegion(.center) { Text(TalkWords.title(state.phase)).font(.subheadline.weight(.semibold)) }
+                DynamicIslandExpandedRegion(.bottom) { TalkExpandedBottom(state: state) }
+            } compactLeading: {
+                TalkBadge(phase: state.phase)
+            } compactTrailing: {
+                if state.phase == .listening { TalkClock(since: state.since) }
+            } minimal: {
+                TalkBadge(phase: state.phase)
+            }
+            .keylineTint(TalkLook.tint(state.phase))
+            .widgetURL(TalkLook.link(state.phase))
         }
     }
 }

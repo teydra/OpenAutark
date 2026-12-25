@@ -2,7 +2,7 @@
 // instead"; 2 the full-height scanner with "Choose from gallery"; 2b "Enter a code": a Company ID or My ID, 9 digits grouped 3-3-3 with "Connect"; 3 the wait with the loader (AutarkLoader),
 // "Joining <company> …" and the 4-digit code both screens show, and Cancel – Android's PairScreens), the entrance level (the company's local port is taken) and the page's frame (the phone UI the app
 // carries itself, edge to edge, with the bar areas in the page's own colours; no native cover: the page shows its own connection
-// state), and over any of them the AI data question (ConsentScreen: what is sent, where it goes, Agree / Not now). Light and dark follow
+// state), and over any of them the AI data question (ConsentScreen: what is sent, where it goes, Agree / Not now) and the setup of "Hey Autark" (TalkGuide). Light and dark follow
 // the system; the palette is Android's PairLook.
 // Never: pairs, stores or sends anything itself – every action is a call on AppModel.
 import SwiftUI
@@ -38,11 +38,13 @@ struct RootView: View {
                 case .entrance: EntranceScreen(model: model)
                 }
             }
-            .accessibilityHidden(model.askingAiConsent)
+            .accessibilityHidden(model.askingAiConsent || model.showingHeyAutark)
+            if model.showingHeyAutark { TalkGuide(model: model).accessibilityHidden(model.askingAiConsent).zIndex(0.5) } else { TalkBar().zIndex(0.8) }
             if model.askingAiConsent { ConsentScreen(model: model).zIndex(1) }
         }
         .animation(.easeInOut(duration: 0.15), value: model.screen)
         .animation(.easeInOut(duration: 0.15), value: model.askingAiConsent)
+        .animation(.easeInOut(duration: 0.15), value: model.showingHeyAutark)
     }
 }
 
@@ -55,12 +57,14 @@ struct ConsentScreen: View {
 
     static let privacy = URL(string: "https://openautark.com/privacy/")!
 
+    /// The action "Talk to Autark" (TalkIntent) in plain words: Apple wants every kind of data named that reaches an AI.
+    static let voice = "When you say “Hey Autark”, this iPhone records what you say next until you stop talking. The recording goes to your computer, and the recording or its text can go to your AI providers."
 #if APP_STORE
-    static let sent = "The messages, tasks and answers you send from this iPhone, and the photos and files you add to them. Your name and earlier messages of a chat can go along."
-    static let notNow = "Not now: you can still connect and read. Messages, tasks, photos and files stay on this iPhone."
+    static let sent = "The messages, tasks and answers you send from this iPhone, and the photos and files you add to them. " + voice + " Your name and earlier messages of a chat can go along."
+    static let notNow = "Not now: you can still connect and read. Messages, tasks, photos and files stay on this iPhone, and “Hey Autark” records nothing."
 #else
-    static let sent = "The messages, tasks and answers you send from this iPhone, and the photos, files and voice recordings you add to them. Your name and earlier messages of a chat can go along."
-    static let notNow = "Not now: you can still connect and read. Messages, tasks, photos, files and recordings stay on this iPhone."
+    static let sent = "The messages, tasks and answers you send from this iPhone, and the photos, files and voice recordings you add to them. " + voice + " Your name and earlier messages of a chat can go along."
+    static let notNow = "Not now: you can still connect and read. Messages, tasks, photos, files and recordings stay on this iPhone, and “Hey Autark” records nothing."
 #endif
     static let goes = "End-to-end encrypted to the computers that run your Autark. From there, your agents send what they need to the AI providers connected in your Autark, for example Anthropic, OpenAI, Google or xAI. Those providers’ own terms apply."
     static let change = "You can change this any time in Settings › Devices. Data already sent cannot be called back."

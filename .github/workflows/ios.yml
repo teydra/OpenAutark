@@ -140,7 +140,7 @@ jobs:
             -only-testing:AutarkTests/LiveRenderTests -only-testing:AutarkTests/LiveTests \
             -only-testing:AutarkTests/StoreVoicePolicyTests -only-testing:AutarkTests/UiUpdateTests \
             -only-testing:AutarkTests/AppModelTests -only-testing:AutarkTests/AppLeaveTests -only-testing:AutarkTests/PageBridgeTests -only-testing:AutarkTests/NotifierTests \
-            -only-testing:AutarkTests/LockScreenIntentTests -only-testing:AutarkTests/PhoneSignInTests \
+            -only-testing:AutarkTests/LockScreenIntentTests -only-testing:AutarkTests/PhoneSignInTests -only-testing:AutarkTests/TalkTests -only-testing:AutarkTests/VoiceInboxTests \
             CODE_SIGNING_ALLOWED=NO ENABLE_TESTABILITY=YES \
             2>&1 | tee "$RUNNER_TEMP/test.log" | xcbeautify --renderer github-actions
 
@@ -178,6 +178,7 @@ jobs:
           # island – so the minimal and the expanded island (a long press) are only in the rendered pictures of LiveRenderTests.
           lock() { osascript -e 'tell application "Simulator" to activate' -e 'delay 1' -e 'tell application "System Events" to keystroke "l" using command down' || echo "UI scripting refused"; sleep 4; }
           home() { osascript -e 'tell application "Simulator" to activate' -e 'delay 1' -e 'tell application "System Events" to keystroke "h" using {command down, shift down}' || echo "UI scripting refused"; sleep 3; }
+          talk() { xcrun simctl terminate "$UDID" com.teydralab.autark || true; xcrun simctl launch "$UDID" com.teydralab.autark -AutarkTalkDemo "$1"; sleep 5; xcrun simctl launch "$UDID" com.apple.Preferences || true; sleep 4; }
           live() { xcrun simctl terminate "$UDID" com.teydralab.autark || true; xcrun simctl launch "$UDID" com.teydralab.autark -AutarkLiveDemo "$1"; sleep 6; xcrun simctl launch "$UDID" com.apple.Preferences || true; sleep 4; }
           live buttons
           xcrun simctl io "$UDID" screenshot "$SHOTS/w2-sim-01-island-compact-asking.png"
@@ -189,6 +190,21 @@ jobs:
           lock
           xcrun simctl io "$UDID" screenshot "$SHOTS/w2-sim-04-lock-working.png"
           home
+          # "Talk to Autark": a sample of its Live Activity, and its setup page
+          talk listening
+          xcrun simctl io "$UDID" screenshot "$SHOTS/hey-sim-01-island-listening.png"
+          lock
+          xcrun simctl io "$UDID" screenshot "$SHOTS/hey-sim-02-lock-listening.png"
+          home
+          talk kept
+          lock
+          xcrun simctl io "$UDID" screenshot "$SHOTS/hey-sim-03-lock-kept.png"
+          home
+          xcrun simctl terminate "$UDID" com.teydralab.autark || true
+          xcrun simctl launch "$UDID" com.teydralab.autark -AutarkScreen hey
+          sleep 5
+          xcrun simctl io "$UDID" screenshot "$SHOTS/hey-sim-04-guide.png"
+          xcrun simctl terminate "$UDID" com.teydralab.autark || true
           xcrun simctl terminate "$UDID" com.apple.Preferences || true
           xcrun simctl launch "$UDID" com.teydralab.autark
           sleep 6

@@ -45,6 +45,8 @@ final class AppModel: ObservableObject {
     @Published var quickNote: String?
     /// The AI data question is on screen, over the level below it.
     @Published private(set) var askingAiConsent = false
+    /// The setup of "Hey Autark" is open (TalkGuide).
+    @Published private(set) var showingHeyAutark = false
     let aiConsent: AiConsent
 #if APP_STORE
     let storeDraftReview = StoreDraftReview()
@@ -108,7 +110,7 @@ final class AppModel: ObservableObject {
     /// The interface the entrance answers from (the app's bundle, plus the signed files fetched since).
     private let ui: PhoneUi
     /// The page's voice is live (its 'voice.live'): a newer interface waits until the call ends (Android's voiceLive).
-    private var voiceLive = false
+    private(set) var voiceLive = false
     private var retryGeneration = 0
     /// Launch arguments of a CI run against a real PC (see start()).
     private var relayOverride: String?
@@ -190,6 +192,7 @@ final class AppModel: ObservableObject {
                 }
             }
         }
+        if let kind = argument("-AutarkTalkDemo"), let phase = TalkPhase(rawValue: kind) { TalkCenter.shared.demo(phase) }
         if let kind = argument("-AutarkLiveDemo") {
             // the Live Activity's look without a device (simulator screenshots, a first device check): a sample state, no connection
             LiveController.shared.startDemo(kind)
@@ -236,6 +239,7 @@ final class AppModel: ObservableObject {
             case "code": typed = argument("-AutarkPrefill") ?? ""; screen = .code
             case "scan": screen = .scan
             case "consent": screen = .start; askAiConsent()
+            case "hey": screen = .start; showHeyAutark()
             default: screen = .start
             }
             return
@@ -363,6 +367,10 @@ final class AppModel: ObservableObject {
         use.onLinked = { [weak use, weak self, aiConsent] up in
             guard up, let use = use else { return }
             tokens.flush()
+            onMain {
+                guard let self, self.useLink === use else { return }
+                TalkCenter.shared.sendWaiting(self)
+            }
 #if APP_STORE
             onMain {
                 guard let self, self.useLink === use else { return }
@@ -430,6 +438,7 @@ final class AppModel: ObservableObject {
         aiConsent.set(agree ? .agreed : .declined)
         askingAiConsent = false
         if agree {
+            TalkCenter.shared.sendWaiting(self)
 #if APP_STORE
             storeDraftReview.resume(self)
 #else
@@ -442,6 +451,19 @@ final class AppModel: ObservableObject {
             if voiceLive { voiceLive = false; bridge.reload() }
         }
     }
+
+    // MARK: Hey Autark
+
+    /// Vocal Shortcuts and recording actions came with iOS 18; an older iPhone is offered nothing.
+    static var hasHeyAutark: Bool { if #available(iOS 18.0, *) { return true } else { return false } }
+
+    func showHeyAutark() {
+        guard AppModel.hasHeyAutark else { return }
+        bridge.webView.endEditing(true)
+        showingHeyAutark = true
+    }
+
+    func closeHeyAutark() { showingHeyAutark = false }
 
     // MARK: connect levels
 
@@ -467,6 +489,7 @@ final class AppModel: ObservableObject {
         if url.scheme == "autark", let host = url.host, host != "pair" {
             switch host {
             case "chat": openChat(url.pathComponents.dropFirst().first)
+            case "talk": TalkCenter.shared.tapped() // only as the answer to its own "Tap to talk"
 #if !APP_STORE
             case "dictate": dictating = true
 #endif
@@ -570,6 +593,7 @@ final class AppModel: ObservableObject {
         case "add": cancelable = true; typed = ""; self.message = ""; screen = .start
         case "forget": askForget = true
         case "ai.consent": askAiConsent() // Settings › Devices › AI data use
+        case "hey.setup": showHeyAutark() // Settings › General › Hey Autark
         case "voice.live": voiceLive = message["on"] as? Bool == true
         case "refused": connection?.refused()
         case "wake": wakePc(message)
@@ -610,8 +634,9 @@ final class AppModel: ObservableObject {
         // limit: while the meeting server's daily limit holds, when it ends at the latest (shell/connection-line.ts); aiConsent: the page
         // may send {t:'ai.consent'} (settings/DevicesGroup.tsx); leave: it may send {t:'leave'} (shell/ProfileMenu.tsx); signIn: a plan's
         // sign-in ends in this phone's browser (PhoneSignIn); signInPage: also one whose page sends no answer here; offers: it may send
-        // {t:'offers'} and {t:'offerAdd'} (AppOffers)
+        // {t:'offers'} and {t:'offerAdd'} (AppOffers); heyAutark: it may send {t:'hey.setup'} (settings/GeneralPage.tsx)
         var status: [String: Any] = ["t": "status", "connected": isConnected, "wake": true, "aiConsent": true, "leave": true, "signIn": true, "signInPage": true, "offers": true]
+        if AppModel.hasHeyAutark { status["heyAutark"] = true }
         if isConnected, let pc = connection?.pcName { status["pc"] = pc }
         if let link = connection {
             if !link.pcs.isEmpty { status["online"] = link.linkedCount; status["total"] = link.pcs.count }
@@ -647,6 +672,7 @@ final class AppModel: ObservableObject {
 #endif
         bridge.unload()
         companies.remove(id)
+        if let id = id { TalkCenter.shared.forget(company: id) }
         clearPage(key, port)
         connected = false
         if let note = note { quickNote = note }
@@ -671,6 +697,7 @@ final class AppModel: ObservableObject {
             adding?.run?.resumed()
             running?.resumed() // a pairing whose code is shown: a dead meeting-server socket ends now, its wait registers again
             push?.deliverPending()
+            TalkCenter.shared.opened(self)
             // a newer interface that a look found ready loads now – not while the page's voice is live (Android's onResume)
             if screen == .page, !voiceLive, ui.reloadDue { bridge.reload() }
             ui.resumed()

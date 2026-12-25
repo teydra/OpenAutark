@@ -97,6 +97,26 @@ final class VoiceInboxTests: XCTestCase {
         XCTAssertEqual(box.send(RecordingCaller(), .linked, consent: answered(), alsoWhileLocked: true), [take.id])
     }
 
+    // MARK: companies
+
+    func testARecordingGoesOnlyToTheCompanyItWasSpokenFor() throws {
+        let box = newBox()
+        func spoken(for company: String, now: Int64) throws -> VoiceInbox.Take {
+            let (take, sound) = try box.begin(consent: answered(), company: company, locked: false, readableLocked: false, now: now)
+            try Data(madeUpWav()).write(to: sound)
+            box.finish(take, seconds: 2)
+            return take
+        }
+        let first = try spoken(for: "one", now: 1), second = try spoken(for: "two", now: 2)
+        let caller = RecordingCaller()
+        XCTAssertEqual(box.send(caller, .opened, consent: answered(), company: "two", alsoWhileLocked: true), [second.id])
+        XCTAssertEqual(box.waiting().map(\.id), [first.id], "the other company's stays")
+        box.forget(company: "two")
+        XCTAssertEqual(box.waiting().map(\.id), [first.id])
+        box.forget(company: "one")
+        XCTAssertTrue(box.waiting().isEmpty, "a company that left the iPhone takes its recordings along")
+    }
+
     // MARK: nothing twice, nothing lost
 
     func testALostAnswerIsRepeatedUnderTheSameClientId() throws {

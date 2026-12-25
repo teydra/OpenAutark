@@ -20,6 +20,8 @@ public final class VoiceInbox {
         public let clientId: String
         public let at: Int64
         public let locked: Bool
+        /// The company in front when it was spoken (its id on this iPhone): it goes there and nowhere else.
+        public let company: String?
         public var seconds: Int?
     }
 
@@ -46,9 +48,9 @@ public final class VoiceInbox {
     /// A new recording and where its sound goes; throws without consent, before anything is written.
     /// `readableLocked`: the sound must be readable again while the iPhone is locked (the person lets it go out then); else iOS
     /// closes it with the lock as soon as it is finished.
-    public func begin(consent: AiConsent, locked: Bool, readableLocked: Bool, now: Int64 = Clock.nowMs()) throws -> (take: Take, sound: URL) {
+    public func begin(consent: AiConsent, company: String? = nil, locked: Bool, readableLocked: Bool, now: Int64 = Clock.nowMs()) throws -> (take: Take, sound: URL) {
         guard consent.agreed else { throw VoiceInbox.noConsent }
-        let take = Take(id: "v\(now)-" + Crypto.b64url(Crypto.random(6)), clientId: QuickSend.clientId(), at: now, locked: locked, seconds: nil)
+        let take = Take(id: "v\(now)-" + Crypto.b64url(Crypto.random(6)), clientId: QuickSend.clientId(), at: now, locked: locked, company: company, seconds: nil)
         let dir = home(take)
         #if os(iOS)
         let protection: [FileAttributeKey: Any]? = [.protectionKey: readableLocked ? FileProtectionType.completeUntilFirstUserAuthentication : .completeUnlessOpen]
@@ -86,6 +88,12 @@ public final class VoiceInbox {
         VoiceInbox.running.with { _ = $0.remove(take.id) }
     }
 
+    /// Still here: not sent and not deleted. True also while iOS keeps its content closed.
+    public func has(_ take: Take) -> Bool { fm.fileExists(atPath: home(take).path) }
+
+    /// The company was forgotten on this iPhone: what was meant for it goes too.
+    public func forget(company: String) { for take in waiting() where take.company == company { drop(take) } }
+
     // MARK: waiting and sending
 
     /// Every recording that is not being spoken, oldest first.
@@ -107,11 +115,11 @@ public final class VoiceInbox {
     /// Sends what may go, oldest first, each under its own client id; removes a recording only after the PC took it. One that
     /// fails stays and the others still get their try. Blocks until it ends; one run at a time. Returns the ids that went.
     @discardableResult
-    public func send(_ caller: RpcCaller, _ moment: Moment, consent: AiConsent, alsoWhileLocked: Bool) -> Set<String> {
+    public func send(_ caller: RpcCaller, _ moment: Moment, consent: AiConsent, company: String? = nil, alsoWhileLocked: Bool) -> Set<String> {
         VoiceInbox.sending.lock()
         defer { VoiceInbox.sending.unlock() }
         var went = Set<String>()
-        for take in waiting() where VoiceInbox.mayGo(take, moment, alsoWhileLocked: alsoWhileLocked) {
+        for take in waiting() where take.company == company && VoiceInbox.mayGo(take, moment, alsoWhileLocked: alsoWhileLocked) {
             guard consent.agreed else { break }
             guard let data = try? Data(contentsOf: sound(take)) else { continue } // locked away by iOS for now, or no sound was ever written
             let bytes = WavFile.whole(Bytes(data))

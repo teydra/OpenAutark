@@ -53,6 +53,39 @@ final class LiveRenderTests: XCTestCase {
         try save(LiveIslandPreview(state: LiveController.demo("asking", now: 0), shape: .minimal).background(Color.white), name: "w2-island-minimal-rendered")
     }
 
+    /// "Talk to Autark": the banner and the island in the states a person meets, in both languages.
+    func testTalkBanners() throws {
+        for german in [false, true] {
+            for phase in TalkPhase.allCases {
+                let view = TalkLockView(state: .init(phase: phase, since: Date()), german: german)
+                    .foregroundStyle(.white)
+                    .background(RoundedRectangle(cornerRadius: 22, style: .continuous).fill(Color.black.opacity(0.55)))
+                    .frame(width: 370).padding(12)
+                    .background(LinearGradient(colors: [Color(red: 0.16, green: 0.22, blue: 0.45), Color(red: 0.45, green: 0.25, blue: 0.55)], startPoint: .top, endPoint: .bottom))
+                    .environment(\.colorScheme, .dark)
+                try save(view, name: "hey-lock-\(german ? "de" : "en")-\(phase.rawValue)-rendered")
+            }
+        }
+        for phase in [TalkPhase.listening, .tap] {
+            try save(TalkIslandPreview(state: .init(phase: phase, since: Date()), german: false).background(Color.white), name: "hey-island-\(phase.rawValue)-rendered")
+        }
+    }
+
+    /// The setup guide as a whole page (its scroll view left out).
+    func testTalkGuide() throws {
+        let folder = FileManager.default.temporaryDirectory.appendingPathComponent("autark-guide-\(UUID().uuidString)")
+        defer { try? FileManager.default.removeItem(at: folder) }
+        let talk = TalkCenter(folder: folder), model = AppModel(store: MemoryStore(), connector: FakeRelay())
+        for german in [false, true] {
+            for scheme in [ColorScheme.light, .dark] {
+                let words = TalkGuideWords(german: german)
+                let page = TalkGuideContent(model: model, talk: talk, words: words, allowed: scheme == .dark, refused: false, ask: {})
+                    .frame(width: 390).background(Look.bg).environment(\.colorScheme, scheme)
+                try save(page, name: "hey-guide-\(german ? "de" : "en")-\(scheme == .dark ? "dark" : "light")-rendered")
+            }
+        }
+    }
+
     func testLockScreenWidgets() throws {
         try save(AccessoryCircularView().foregroundStyle(.white).frame(width: 72, height: 72).padding(12).background(Color.black).environment(\.colorScheme, .dark),
                  name: "w2-widget-circular-rendered")
