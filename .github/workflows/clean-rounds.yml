@@ -1,0 +1,37 @@
+# Lives as .github/workflows/clean-rounds.yml on a throwaway branch ci/clean-rounds-<n>, never on main.
+# Runs the automatic cleanup in a running headless app with a made-up company (clean-run/job.sh). A push runs the small
+# trial; a head commit message with [full] runs the long one.
+name: Cleanup rounds
+
+on:
+  push:
+    branches: ['ci/clean-rounds-*']
+
+permissions:
+  contents: read
+
+concurrency:
+  group: clean-rounds-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  rounds:
+    runs-on: ubuntu-24.04
+    timeout-minutes: ${{ contains(github.event.head_commit.message, '[full]') && 240 || 60 }}
+    env:
+      SIZE: ${{ contains(github.event.head_commit.message, '[full]') && 'full' || 'small' }}
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+      # root only to make a user of its own; the app then runs as that user, without this job's environment
+      - run: sudo bash job.sh "$SIZE"
+        working-directory: clean-run
+      - if: always()
+        run: cat clean-run/out/table.md >> "$GITHUB_STEP_SUMMARY" || true
+      - if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: clean-rounds
+          path: clean-run/out
+          retention-days: 14
