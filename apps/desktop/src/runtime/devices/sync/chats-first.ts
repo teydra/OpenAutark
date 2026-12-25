@@ -56,6 +56,8 @@ const CHANGED = `AND id IN (SELECT m.conversation_id FROM feed f JOIN messages m
 /** The lines from `next` on that changed after `since`, each with the place behind it; a chat's end is a step of its own, with its read marks if they changed. */
 export function* chatLines(db: Db, feed: Feed, since: number, next: ChatsNext, many: number): Generator<[line: Entry | undefined, next: ChatsNext]> {
   let [part, at, chat, line] = next;
+  // The chat it stopped in has another id or time by now (numbers/restamp.ts): the chats of that time go once more, whole.
+  if (chat && !db.get('SELECT 1 FROM conversations WHERE id = ? AND created_at = ?', [chat, at])) [at, chat, line] = [at + 1, '', 0];
   while (part === 0) {
     const named = db.all<FeedRow>(
       `SELECT * FROM feed WHERE kind IN ('people', 'spaces', 'agents', 'conversations', 'tasks', 'messages') AND (kind <> 'messages' OR gone = 1)

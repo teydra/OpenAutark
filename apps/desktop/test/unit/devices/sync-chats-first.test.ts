@@ -11,6 +11,7 @@ import { agent } from '../chat/harness.ts';
 import type { ConversationSummary } from '../../../src/shared/model/chat.ts';
 import { placeOf } from '../../../src/runtime/devices/sync/chats-first.ts';
 import { POSITION_NS, PULL_METHOD } from '../../../src/runtime/devices/sync/pull.ts';
+import { restamp } from '../../../src/runtime/numbers/restamp.ts';
 import { KvRepo } from '../../../src/runtime/store/kv.ts';
 import type { Ask, Page } from '../../../src/runtime/devices/sync/serve.ts';
 import { COMPANY_ROOM_ID, createCompanyRoom } from '../../../src/runtime/chat/company-room.ts';
@@ -404,6 +405,35 @@ test('a task\'s room both PCs made while they were apart: no line stays behind e
   for (let i = 0; i < 60; i++) says(b, before, `On the other PC ${i}`); // more changes there: its row of the room is the newer one
   both();
   await meet(() => { net.together(a, b); a.sync.core.online(b.id); b.sync.core.online(a.id); });
+});
+
+test('the ids of the PC that answers move while a chat is on its way: the rest of that chat comes under its new one', async () => {
+  const net = new Net();
+  const [a, b] = [makePc(net, 'dev_a', { pageSize: PAGE }), makePc(net, 'dev_b', { pageSize: PAGE })];
+  for (const pc of [a, b]) pc.h.org.add(agent('ag_mara', 'Mara', { deviceId: 'dev_a' }));
+  for (let c = 0; c < 3; c++) {
+    const chat = `1.1.${100 + c}`;
+    a.h.clock.advance(1_000);
+    a.h.chats.create({ id: chat, agentIds: ['ag_mara'], createdBy: 'human', title: `Chat ${c}` });
+    for (let i = 0; i < 12; i++) {
+      a.h.clock.advance(1_000);
+      const { id } = a.h.chats.send({ conversationId: chat, authorId: 'human', authorKind: 'human', body: `Line ${c}.${i}` }), stamp = `1.1.${200 + c * 12 + i}`;
+      a.h.db.run('UPDATE feed SET id = ? WHERE id = ?', [stamp, id]);
+      a.h.db.run('UPDATE messages SET id = ? WHERE id = ?', [stamp, id]);
+    }
+  }
+  let place: unknown;
+  answers(a, b, { meanwhile: (page) => {
+    if (place || !page.chats?.next?.[3]) return; // the first answer that ends inside a chat
+    place = page.chats.next;
+    for (const pc of [a, b]) pc.sync.core.feed.renamed([...pc.h.db.tx(() => restamp(pc.h.db, new Map(), new Map([[1, 6]]))).moved]);
+  } });
+  link(a, b);
+  await settle();
+  await settle();
+  assert.match(String((place as unknown[])[2]), /^1\.1\./, 'it stopped in a chat under its old id');
+  for (let c = 0; c < 3; c++) assert.deepEqual(bodies(b, `1.6.${100 + c}`).sort(), bodies(a, `1.6.${100 + c}`).sort(), `Chat ${c}`);
+  assert.equal(bodies(b, '1.6.102').length, 12);
 });
 
 test('a place among the chats counts for that very list only', () => {
