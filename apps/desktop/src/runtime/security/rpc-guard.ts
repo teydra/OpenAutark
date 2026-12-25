@@ -20,6 +20,9 @@
 // in Demo Workshop the key went into the vault and the account was added by `wf call` after the to-do was dropped.
 // 25.12.2026: a page of <data>/pages (scope `page`, rpc/page-client.ts) names nobody and is asked for nobody: it has the calls
 // listed in page-calls.ts, in both modes and whatever the switches say, and no other.
+// 25.12.2026: a plugin's own code (scope `plugin`, plugins/host/process.ts) is never the person and never a trusted caller,
+// whatever else its scope carries: it has what is open to every owner session and what the security switches leave open, and
+// nobody is asked for it. The person's own steps are refused to it in Trust AI mode too.
 // rpc/table.ts wraps every method's handler with checkCall. answerAs() is the one rule for an answer to a security request
 // (security.answer and the request's to-do, tasks/human.ts): 'setting'/'place' only from the owner's window or phone, else 'once'.
 // Owns: the person test, the refusals' words and answerAs. Never: a method's need (its registration declares it) or a
@@ -41,9 +44,9 @@ import { takenTurnLine } from '../tasks/taken.ts';
 /** The tasks/todos methods that only read a to-do (an approval to-do stays readable). */
 const TODO_READS: ReadonlySet<string> = new Set(['tasks.get', 'tasks.list', 'todos.list']);
 
-/** True for the person's own sessions: an owner session marked `person` (never with an agent's id) and their phone. */
+/** True for the person's own sessions: an owner session marked `person` (never with an agent's id or a plugin's) and their phone. */
 export function isPersonScope(scope: ClientScope): boolean {
-  if (scope.kind === 'owner') return scope.person === true && scope.agentId === undefined;
+  if (scope.kind === 'owner') return scope.person === true && scope.agentId === undefined && scope.plugin === undefined;
   return scope.kind === 'device';
 }
 
@@ -56,7 +59,7 @@ const notPerson = (scope: ClientScope): boolean => scope.kind === 'owner' && !is
 /** A Trust agreement's actor must come from the bound local owner session, never the request body. */
 export function requireTrustAgreementActor(ctx: Pick<HandlerContext, 'scope' | 'services'>): SecurityActor {
   const scope = ctx.scope;
-  if (!scope || scope.kind !== 'owner' || scope.person || scope.main || scope.guest || !scope.agentId
+  if (!scope || scope.kind !== 'owner' || scope.person || scope.main || scope.guest || scope.plugin !== undefined || !scope.agentId
       || !ctx.services.security || securityOf(ctx.services.settings.get()).mode !== 'trust') {
     throw new WorkforceError('forbidden', 'A named local agent session changes agreements only in Trust AI mode.');
   }
@@ -83,11 +86,11 @@ export function inTrustMode(ctx: Pick<HandlerContext, 'services'>): boolean {
  * the app must not give a reason, it must just do it"): every session with this company's owner token – a named local
  * agent's own `wf` (proven: isTrustAgent) and one that names nobody: the person's token from a command line, a script,
  * and another company's agent, whose `wf --data <this company>` writes as the person here (wf-cli/discover.ts agentOf).
- * Never a guest (shared/api/protocol.ts), a paired phone or browser (a device scope) or a linked PC.
+ * Never a guest or a plugin (shared/api/protocol.ts), a paired phone or browser (a device scope) or a linked PC.
  */
 export function trustsCaller(ctx: Pick<HandlerContext, 'scope' | 'services'>): boolean {
   const { scope } = ctx;
-  if (scope?.kind !== 'owner' || scope.guest) return false;
+  if (scope?.kind !== 'owner' || scope.guest || scope.plugin !== undefined) return false;
   return scope.agentId !== undefined ? isTrustAgent(ctx) : inTrustMode(ctx);
 }
 
@@ -109,7 +112,7 @@ export async function checkCall(method: string, declared: RpcNeed, params: unkno
   // Refuse in Secure before the generic gate can create an approval request.
   if (method === 'security.saveTrustAgreement') requireTrustAgreementActor(ctx);
   if (!ctx.scope || ctx.scope.kind !== 'owner' || !notPerson(ctx.scope)) return; // no scope: the runtime itself (an internal call)
-  const { agentId, page } = ctx.scope;
+  const { agentId, page, plugin } = ctx.scope;
   if (page) {
     if (declared !== 'open' || !PAGES_MAY.has(method)) throw new WorkforceError('forbidden', pageRefusal(method));
     return;
@@ -126,7 +129,9 @@ export async function checkCall(method: string, declared: RpcNeed, params: unkno
   // Trust AI mode stays the open system (owner 19.11.2026): only the security setup itself, the answers to its requests and
   // the links that mint a person's session are the person's there; exports, restore and linked PCs are theirs in Secure mode.
   // A guest (an agent of a linked PC or of another company, settings.change) never takes them: Trust AI opens this company's own agents.
-  if (need.kind === 'person' && (need.always || ctx.scope.guest || modeOf(security) !== 'trust')) throw new WorkforceError('forbidden', personOnlyText(method, name));
+  if (need.kind === 'person' && (need.always || ctx.scope.guest || plugin !== undefined || modeOf(security) !== 'trust')) {
+    throw new WorkforceError('forbidden', plugin === undefined ? personOnlyText(method, name) : `A plugin cannot call ${method}: only ${name} does this, in Autark's window or on their phone.`);
+  }
   if (need.kind === 'person') return;
   const click = clickDue(need.click, ctx.services?.settings);
   const noClick = click && clickRefusal(click, Boolean(agentId && security), name);
@@ -136,6 +141,7 @@ export async function checkCall(method: string, declared: RpcNeed, params: unkno
   const fingerprint = fingerprintOf(method, params);
   if (!agentId) {
     const verdict = security.check({ agentId: '', capability: need.capability, ...(need.path ? { path: need.path } : {}), fingerprint });
+    if (verdict !== 'open' && plugin !== undefined) throw new WorkforceError('forbidden', `A plugin cannot call ${method} here: ${SECURITY_LABELS[need.capability]} is not open on this PC. ${name} changes that in Settings › Security.`);
     if (verdict !== 'open') throw new WorkforceError('forbidden', `${SECURITY_LABELS[need.capability]} is closed on this PC for a call that names no agent (a wf without its agent, a script with the token from runtime.json): there is nobody the app could ask ${name} for. An agent's own wf asks ${name}; ${name} does it in Autark.`);
     return;
   }
@@ -151,6 +157,7 @@ export async function checkCall(method: string, declared: RpcNeed, params: unkno
  * from another's export has the same agent ids, and its calls are real ones.
  */
 function companyTool(ctx: Pick<HandlerContext, 'scope'>): void {
+  if (ctx.scope.kind === 'owner' && ctx.scope.plugin !== undefined) throw new WorkforceError('forbidden', 'A plugin cannot call companies.tool: it only carries tool calls from one company to another.');
   if (ctx.scope.kind === 'owner' && ctx.scope.agentId) throw new WorkforceError('forbidden', "companies.tool carries another company's tool calls into this one; my own tools I call directly, where the app checks them for me.");
 }
 

@@ -62,6 +62,7 @@ export const ENTRIES = [
   'src/ui/preview/page.ts', // 17.11.2026: the video preview window's page with mediabunny inside (app/media-preview-page.js, main/media-preview.ts)
   'src/runtime/devices/sleeper-main.ts', // 19.11.2026: the wake helper (app/sleeper.mjs, main/sleeper.ts)
   'src/runtime/calls/relay/relay-main.ts', // 22.12.2026: the meeting relay's own process (app/relay.mjs, calls/relay/relay-process.ts)
+  'src/runtime/plugins/host/host-main.ts', // 25.12.2026: a plugin's own process (app/plugin-host.mjs, plugins/host/process.ts)
   'src/runtime/calls/relay/firewall.ts', // from here to the bridge page by scripts/meeting-relay-check.mjs, which runs the relay without the app
   'src/runtime/calls/relay/relay-host.ts',
   'src/runtime/calls/relay/relay-process.ts',

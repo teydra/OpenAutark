@@ -1,0 +1,41 @@
+// What a plugin hears of Autark: the events its code named with autark.on, straight from the runtime's bus and through the
+// same gate as any other caller of the open interface (rpc/server.ts deliver). A subscription there needs a topic, for a chat
+// even that chat's id; a plugin only names the event and hears it from everywhere.
+// Owns: which events go to a plugin, and in which form. Never: the pipe they go through (process.ts).
+
+import { topicOf, type EventName } from '../../../shared/api/events.ts';
+import type { ClientScope } from '../../../shared/api/protocol.ts';
+import type { Settings } from '../../../shared/model/system.ts';
+import type { Bus } from '../../bus.ts';
+import { joinEventFor } from '../../rpc/join-codes.ts';
+import { mayReceive } from '../../rpc/scopes.ts';
+import { settingsReply } from '../../rpc/settings-reply.ts';
+
+export class PluginEars {
+  private names: ReadonlySet<string> = new Set();
+  private off: (() => void) | undefined;
+  private readonly bus: Pick<Bus, 'onAny'>;
+  private readonly scope: ClientScope;
+  private readonly tell: (event: string, data: unknown) => void;
+
+  constructor(bus: Pick<Bus, 'onAny'>, scope: ClientScope, tell: (event: string, data: unknown) => void) {
+    this.bus = bus;
+    this.scope = scope;
+    this.tell = tell;
+  }
+
+  /** The names it listens to from now on; none ends the listening. */
+  hear(names: readonly string[]): void {
+    this.names = new Set(names);
+    if (!this.names.size) { this.off?.(); this.off = undefined; return; }
+    this.off ??= this.bus.onAny((event, data) => { if (this.names.has(event)) this.pass(event as EventName, data); });
+  }
+
+  close(): void { this.hear([]); }
+
+  private pass(event: EventName, data: unknown): void {
+    if (!mayReceive(this.scope, topicOf(event, data as never), event)) return;
+    if (event === 'notify' && (data as { to?: string }).to === 'phone') return; // the phones' copy
+    this.tell(event, event === 'settings.updated' ? settingsReply(data as Settings, this.scope) : joinEventFor(this.scope, event, data));
+  }
+}

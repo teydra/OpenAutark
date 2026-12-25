@@ -15,7 +15,7 @@ import { securityDefaults } from '../../../src/shared/model/security-settings.ts
 import { securityOf } from '../../../src/shared/model/system.ts';
 import { withCaller } from '../../../src/runtime/rpc/caller.ts';
 import { HandlerTable, type HandlerContext } from '../../../src/runtime/rpc/table.ts';
-import { answerAs, isPersonScope } from '../../../src/runtime/security/rpc-guard.ts';
+import { answerAs, atThisPc, isPersonScope, isTrustAgent, trustsCaller } from '../../../src/runtime/security/rpc-guard.ts';
 import { declaredNeed, methodNeed } from './declared.ts';
 import type { GateRequest } from '../../../src/runtime/security/service.ts';
 import type { ClientScope } from '../../../src/shared/api/protocol.ts';
@@ -26,6 +26,7 @@ const AGENT: ClientScope = { kind: 'owner', agentId: 'ag_tom' };
 const PLAIN: ClientScope = { kind: 'owner' };
 const WINDOW: ClientScope = { kind: 'owner', person: true };
 const PHONE: ClientScope = { kind: 'device', deviceId: 'dev_1', secure: true };
+const PLUGIN: ClientScope = { kind: 'owner', plugin: 'weather' };
 const COLLEAGUE: ClientScope = { kind: 'person', personId: 'per_2', deviceId: 'dev_2', tokenId: 'tok_2', secure: true };
 
 /** A table with stand-in handlers and a security service that records what it is asked. */
@@ -122,6 +123,38 @@ function rigWithMode(mode: 'trust' | 'secure') {
   }));
   return { call, ran };
 }
+
+test('a plugin\'s own code is never the person and never a trusted caller, whatever else its scope carries', async () => {
+  const claims: ClientScope[] = [PLUGIN, { ...PLUGIN, person: true }, { ...PLUGIN, person: true, desktop: true }, { ...PLUGIN, agentId: 'ag_tom' }];
+  const services = { settings: { get: () => ({ security: { ...securityDefaults('trust'), mode: 'trust' } }) }, security: {}, org: { get: () => ({ id: 'ag_tom', name: 'Tom' }) } } as unknown as RuntimeServices;
+  assert.equal(trustsCaller({ scope: PLAIN, services }), true, 'the stand-in company is in Trust AI mode');
+  assert.equal(isTrustAgent({ scope: AGENT, services }), true);
+  for (const scope of claims) {
+    assert.equal(isPersonScope(scope), false);
+    assert.equal(trustsCaller({ scope, services }), false);
+    assert.equal(atThisPc({ scope, services }), false);
+    assert.equal(isTrustAgent({ scope, services }), false);
+    assert.throws(() => answerAs(scope, 'once'), /answered by the person/);
+  }
+  const trust = rigWithMode('trust');
+  for (const scope of [PLUGIN, { ...PLUGIN, agentId: 'ag_tom' }] as ClientScope[]) {
+    await assert.rejects(trust.call('secrets.export', { dir: 'C:\\x' }, scope), /A plugin cannot call secrets\.export: only Mia/);
+    await assert.rejects(trust.call('security.answer', { id: 'a', answer: 'once' }, scope), /A plugin cannot call security\.answer/);
+    await assert.rejects(trust.call('settings.update', { security: { mode: 'secure' } }, scope), /A plugin cannot call settings\.update/);
+  }
+  assert.deepEqual(trust.ran, []);
+});
+
+test('a plugin\'s code gets what is open and what a switch leaves open; nobody is asked for it', async () => {
+  const closed = rig('ask');
+  await closed.call('chats.list', {}, PLUGIN);
+  await assert.rejects(closed.call('files.writePath', { path: 'C:\\x.txt', text: 'x' }, PLUGIN), /A plugin cannot call files\.writePath here: .+ is not open on this PC\. Mia changes that/);
+  await assert.rejects(closed.call('companies.tool', { name: 'files.read', agentId: 'ag_x' }, PLUGIN), /A plugin cannot call companies\.tool/);
+  assert.deepEqual([closed.ran, closed.gated.length], [['chats.list'], 0]);
+  const open = rig('open');
+  await open.call('files.writePath', { path: 'C:\\x.txt', text: 'x' }, PLUGIN);
+  assert.deepEqual(open.ran, ['files.writePath']);
+});
 
 test('Secure mode: an agent\'s changing wf calls pass the switch of their kind; reads and its own work stay open', async () => {
   const r = rig('ask');
