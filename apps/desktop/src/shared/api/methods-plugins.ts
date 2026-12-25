@@ -18,6 +18,8 @@ export interface PluginInfo {
   /** The web is held back from it because this company runs in Secure mode. */
   internetHeld?: true;
   paused: boolean;
+  /** Its own code (plugin.ts or plugin.js), which can do on this PC what any program of the person can; absent: it has none. */
+  code?: PluginCodeInfo;
   /** What is wrong with it, for whoever builds it: what and where, in one line. The last good version stays in use. */
   problem?: string;
   /** Its folder on the PC. */
@@ -27,6 +29,26 @@ export interface PluginInfo {
   updatedAt: number;
 }
 
+/** A plugin's own code as Settings shows it. Nothing here limits the code: it is what Autark knows about it. */
+export interface PluginCodeInfo {
+  file: string;
+  /**
+   * waiting: Secure mode, and the person has not said yes to exactly these files. off: paused, or this Autark cannot run
+   * code. resting: it ended by itself and starts at its next call. failed: it stays off until a file changes or it is
+   * resumed; `problem` says why.
+   */
+  status: 'waiting' | 'off' | 'starting' | 'running' | 'resting' | 'failed';
+  /** The hash of the files as they are now: plugins.allow says yes to this and to nothing else. */
+  mark: string;
+  /** The names of the tools it gives every agent. */
+  tools?: string[];
+  /** It adds lines before an agent's turn. */
+  turns?: true;
+  /** The names of the model providers it brings. */
+  providers?: string[];
+  /** The calls of Autark it has made since it started, by name. */
+  calls?: string[];
+}
 declare module '../api/methods.ts' {
   interface Methods {
     'plugins.list': { params: void; result: PluginInfo[] };
@@ -38,6 +60,10 @@ declare module '../api/methods.ts' {
     'plugins.add': { params: { path: string }; result: { id: string } };
     /** Takes a plugin away: its folder goes to the Recycle Bin (plugins/.removed on a computer without one); what its dashboard kept stays for a folder of the same name. */
     'plugins.remove': { params: { id: string }; result: { ok: true } };
+    /** The person's yes to a plugin's code in Secure mode, for the files with this mark (PluginInfo.code.mark). Files that changed meanwhile: `conflict`. */
+    'plugins.allow': { params: { id: string; mark: string }; result: { ok: true } };
+    /** Calls a method the plugin's own code offers (autark.method), for its dashboard: wf.call. */
+    'plugins.call': { params: { id: string; name: string; input?: unknown }; result: { value: unknown } };
     /** What a dashboard keeps (wf.state): one value per plugin, the same on every device. */
     'plugins.state': { params: { id: string }; result: { state: unknown } };
     'plugins.keep': { params: { id: string; state: unknown }; result: { ok: true } };
