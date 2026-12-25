@@ -195,6 +195,8 @@ test('the Windows firewall: only a rule that lets this very program in for UDP a
   assert.deepEqual([await asks(), await asks(), reads], [false, false, 1]);
   now += 11 * 60_000;
   assert.deepEqual([await asks(), await asks(), reads], [true, true, 2], 'a no is read again after a while');
-  assert.equal(await firewallAsksNobody({ platform: 'win32', exe, read: () => Promise.reject(new Error('no reg.exe')) })(), false);
+  let tries = 0;
+  const broken = firewallAsksNobody({ platform: 'win32', exe, now: () => now, read: async () => { if (++tries === 1) throw new Error('it took too long'); return both; } });
+  assert.deepEqual([await broken(), await broken(), await broken(), tries], [false, true, true, 2], 'a reading that broke off is no answer: the next ask reads again');
   assert.equal(await firewallAsksNobody({ platform: 'linux', exe })(), true);
 });

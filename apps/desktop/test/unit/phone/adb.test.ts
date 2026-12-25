@@ -182,6 +182,40 @@ test('device selection: none, several, and missing adb give clear errors', async
   assert.deepEqual(sdkCandidates({ ANDROID_HOME: 'C:\\Android' }, 'win32', 'C:\\Users\\me')[0], 'C:\\Android\\platform-tools\\adb.exe');
 });
 
+// 25.12.2026, S23: the app's channel ended during phone.open, and the answer was a bare "adb failed."
+test('a link that goes while a command runs is named; while the phone is still there, or adb gives no list, it is adb that failed', async () => {
+  const listed = 'List of devices attached\nA device model:One\n';
+  const pressing = (after: string | undefined) => {
+    let pressed = false;
+    return fakeAdb([
+      (args) => { if (!args.includes('keyevent')) return undefined; pressed = true; return { code: 1 }; },
+      (args) => (args[0] !== 'devices' ? undefined : pressed && after === undefined ? { code: 1 } : { stdout: utf8(pressed ? after! : listed) }),
+    ]);
+  };
+  for (const after of ['List of devices attached\n\n', 'List of devices attached\nA offline\n']) {
+    const cut = pressing(after);
+    await assert.rejects(cut.phone.key('A', 'home'), /broke off during this step, so it may have run or not/, after);
+    assert.equal(cut.calls.filter((call) => call.includes('keyevent')).length, 1, 'nothing is sent a second time');
+  }
+  await assert.rejects(pressing(listed).phone.key('A', 'home'), /^WorkforceError: adb failed\.$/);
+  await assert.rejects(pressing(undefined).phone.key('A', 'home'), /^WorkforceError: adb failed\.$/);
+
+  // An app by its package and the screen's dump have a message of their own; monkey writes its arguments to stderr before anything else.
+  const failing = (word: string, after: string, stderr = '') => {
+    let failed = false;
+    return fakeAdb([
+      (args) => { if (!args.includes(word)) return undefined; failed = true; return { code: 1, stderr }; },
+      (args) => (args[0] === 'devices' ? { stdout: utf8(failed ? after : listed) } : undefined),
+    ]).phone;
+  };
+  const empty = 'List of devices attached\n\n';
+  await assert.rejects(failing('monkey', empty, 'args: [-p, com.example]').open('A', { package: 'com.example' }), /broke off during this step/);
+  await assert.rejects(failing('monkey', listed).open('A', { package: 'com.example' }), /com\.example could not be opened/);
+  await assert.rejects(failing('uiautomator', empty).uiTree('A'), /broke off during this step/);
+  await assert.rejects(failing('uiautomator', listed).uiTree('A'), /could not dump its screen/);
+  await assert.rejects(failing('uiautomator', empty).uiTree('A', { passive: true }), (error: WorkforceError) => error.code === 'timeout', 'a wait looks again by itself');
+});
+
 test('screenshots come from exec-out screencap and are downscaled; the UI tree is dumped to a private path', async () => {
   const tall = { width: 1080, height: 2400, channels: 3 as const, pixels: new Uint8Array(1080 * 2400 * 3).fill(200) };
   const png = encodePng(tall);
