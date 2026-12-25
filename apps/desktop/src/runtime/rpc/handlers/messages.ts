@@ -26,7 +26,7 @@ import type { RuntimeServices } from '../../contracts.ts';
 import { bad, id, input, notFound, optBool, optId, optMemberIds, optNum, optOneOf, optText, text, type Obj } from '../params.ts';
 import type { HandlerContext, HandlerTable } from '../table.ts';
 import { actorOf, readerDevice, type Actor } from '../actor.ts';
-import { asPlugin, ownKey, ownLine, pluginIn, placeOf, without, type PluginWriter } from '../plugin-writes.ts';
+import { asPlugin, lineKey, ownLine, pluginIn, placeOf, without, type PluginWriter } from '../plugin-writes.ts';
 import { membership } from '../../people/access.ts';
 import { rememberConversation } from './system.ts';
 import { attachedSecrets } from '../../secrets/chat-capture.ts';
@@ -153,7 +153,7 @@ function sendAsPlugin(ctx: HandlerContext, plugin: PluginWriter, conversationId:
   const place = placeOf(ctx.services, plugin, conversationId);
   actorOf(ctx).mayAct(place.conversationId);
   chatOrThrow(ctx.services, place.conversationId);
-  const key = clientId ? ownKey(plugin, clientId) : undefined;
+  const key = clientId ? lineKey(ctx.services, plugin, clientId) : undefined;
   const sent = key ? ctx.services.chats.message(messageIdFor(place.conversationId, key, 0)) : undefined;
   if (sent && pluginOf(sent.authorId) === plugin.id) return sent; // the same line given again, also when the plugin's title was another one then
   return ctx.services.chats.send({

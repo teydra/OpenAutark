@@ -197,6 +197,7 @@ const INTERNAL: ReadonlySet<string> = new Set([
   'folders.end', // only the company's records of the folder: every file stays (devices/folders-service.test.ts)
   'folders.settle', 'folders.sync', // the files lie on several devices: each asks its own write switch for its path (devices/folders-tools.test.ts)
   'media.describe', 'media.image', 'media.music', 'media.segments', 'media.sound', 'media.speak', 'media.video', // into the company's file store; media.speak with send also into a chat of its own, as chat.send
+  'plugins.install', // Secure mode refuses the call itself and names the person's link: no switch opens it (plugin-store-door.test.ts beside this)
   'skills.save', // my own skill (a shared one: setup, tested above)
 ]);
 const CHANGING = new Set(['write_local', 'write_system', 'delete', 'account', 'secret', 'agents', 'publish', 'communicate']);
