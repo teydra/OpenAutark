@@ -73,8 +73,18 @@ async function byHand() {
 async function awake(label) { if (!locked() && panel() === 'ON') return; say(`LOOK ${label} the screen was ${panel()}${locked() ? ' and locked' : ''}, so the person picks the phone up`); await byHand(); }
 /** The screen's elements. Not `uiautomator dump`: it suspends every accessibility service while it looks, so Autark's phone use would read as off (Read.java). */
 adb('push', path.join(root, 'probe/out/read.jar'), '/data/local/tmp/read.jar'); sh('chmod 444 /data/local/tmp/read.jar');
-const nodes = () => { const said = sh('CLASSPATH=/data/local/tmp/read.jar app_process /data/local/tmp Read'), found = said.match(/<node [^>]*>/g); if (!found) say('the screen was not read:', said.replace(/\s+/g, ' ').slice(0, 900)); return found ?? []; };
+const readNodes = () => { const said = sh('CLASSPATH=/data/local/tmp/read.jar app_process /data/local/tmp Read'), found = said.match(/<node [^>]*>/g); if (!found) say('the screen was not read:', said.replace(/\s+/g, ' ').slice(0, 900)); return found ?? []; };
 const of = (node, key) => new RegExp(` ${key}="([^"]*)"`).exec(node)?.[1] ?? '';
+/** What stands on the screen. Another app that hangs is closed as a person would (run 51698039276, 36 b: "Pixel Launcher isn't responding" stood over everything). Autark's own is never closed here. */
+const nodes = () => {
+  for (let i = 0; ; i += 1) {
+    const all = readNodes(), hangs = all.map((node) => of(node, 'text')).find((one) => /isn.t responding/.test(one));
+    if (!hangs || /Autark/i.test(hangs) || i === 3) return all;
+    const close = all.find((node) => /^Close app$/i.test(of(node, 'text'))) ?? all.find((node) => /^Wait$/i.test(of(node, 'text'))), spot = close && middle(close);
+    say('LOOK the emulator’s own app hangs, and the person closes the window:', hangs); if (!spot) return all;
+    sh(`input tap ${spot.x} ${spot.y}`); sh('sleep 2');
+  }
+};
 const middle = (node) => { const box = /bounds="\[(\d+),(\d+)\]\[(\d+),(\d+)\]"/.exec(node); return box ? { x: Math.round((+box[1] + +box[3]) / 2), y: Math.round((+box[2] + +box[4]) / 2) } : undefined; };
 const words = (all = nodes()) => all.map((node) => of(node, 'text')).filter(Boolean).map((one) => one.replace(/\b\d{6}\b/g, '……')).join(' / '); // whole: a check that read a cut text took 'Turn off' at its end for missing (run 51220121327)
 // Android 17 calls the dark ground behind its finger question "Cancel" too, and it stands first (run 51389695900): what is written on the button counts before a description.
@@ -409,6 +419,7 @@ await step('0 the phone', async () => {
     const now = words(all); if (now !== tried) { say('enrolment page:', now.slice(0, 160)); tried = now; }
     if (field) { sh(`input text ${PIN}`); await sleep(300); sh('input keyevent 66'); await sleep(2000); }
     else if (button) { const spot = middle(button); sh(`input tap ${spot.x} ${spot.y}`); await sleep(1500); }
+    else if (!/settings|biometric/i.test(front())) { say('LOOK the enrolment page is gone, it is opened again:', front()); sh('am start -a android.settings.FINGERPRINT_ENROLL'); await sleep(3000); }
     else { await finger(); await sleep(500); }
   }
   check(enrolled(), 'the person has a fingerprint on the phone'); shot('fingerprint'); sh('input keyevent 3');
@@ -950,7 +961,34 @@ const short = (line) => clean(line).replace(/^\S+ (\S+)\s+\d+\s+\d+ \w /, '$1 ')
 /** The app keeps its notes in memory, so one is changed in the file and the app ended at once (step 10c). */
 const change = async (expression) => { sh(`run-as ${APP} sed -i '${expression}' shared_prefs/full_access.xml`); await endApp(); await sleep(1500); return appAgain(); };
 const forget = async () => { if (!/name="announced"/.test(kept())) return true; const linkedAgain = await change('s#<long name="announced"[^>]*>##'); return linkedAgain && !/name="announced"/.test(kept()) && !!(await until(() => helper() !== '', 20_000, 1000)); };
-const question = async (label) => { const row = await phoneRow(), run = await doing(label, [tool('phone.connect', { phone: row.n })]); return run.said(0, 700); };
+const ASKS = '/tmp/shellgates/asks.txt', trips = [], seconds = (ms) => (Number.isFinite(ms) ? `${(ms / 1000).toFixed(1)} s` : 'unknown');
+/** The phone pings this machine twice a second, each with the phone's own time, so a way that stands still is seen without Autark. */
+const pings = () => { if (sh('pgrep -f "[w]ay.sh"')) return; writeFileSync('/tmp/way.sh', 'while true; do a=$(date +%s%N); r=$(ping -c 1 -W 6 10.0.2.2 2>&1 | grep -o "time=[0-9.]*"); echo "$a ${r:-none}"; sleep 0.5; done\n'); adb('push', '/tmp/way.sh', '/data/local/tmp/way.sh'); sh('(nohup sh /data/local/tmp/way.sh >> /data/local/tmp/way.txt 2>&1 &)'); };
+/** The phone's clock minus this machine's, in ms. */
+const ahead = () => { const from = Date.now(), there = Number(sh('date +%s%N').slice(0, 13)); return there - (from + Date.now()) / 2; };
+/** The way of one question, in ms: from the PC to the app, from there to the look, and until the app answers. */
+const wayOf = (since) => {
+  const sent = existsSync(ASKS) ? Number(readFileSync(ASKS, 'utf8').trim().split('\n').at(-1)) : NaN, off = ahead();
+  const all = adb('logcat', '-d', '-v', 'epoch', '-T', since, '-s', 'AutarkProof:V').split('\n').map((line) => ({ at: Number(/^\s*(\d+\.\d+)/.exec(line)?.[1]) * 1000 - off, line })).filter((one) => one.at >= sent - 500);
+  const first = (what, after = 0) => all.find((one) => one.at >= after && one.line.includes(what))?.at ?? NaN;
+  const came = first('asked state'), looks = first('looks', came), search = first('search ', came), answered = first('answered ', came);
+  return { sent, off, came: came - sent, looks: looks - came, search: search - came, answered: answered - came };
+};
+const question = async (label, again = false) => {
+  pings(); const row = await phoneRow(), since = phoneTime(), run = await doing(label, [tool('phone.connect', { phone: row.n })]), said = await run.said(0, 700), late = /did not answer in time/.test(said);
+  const way = wayOf(since); if (Number.isFinite(way.came)) trips.push(way.came);
+  if (!late && !(way.came > 1500)) return said;
+  if (late) { await sleep(8000); Object.assign(way, wayOf(since)); } // the app's own answer comes later
+  say(`${late ? 'LOOK the PC heard nothing in 20 s' : 'the question came late'} (${label}): it was in the app after ${seconds(way.came)}, the app began to look after another ${seconds(way.looks)}, to search after ${seconds(way.search)}, and answered after ${seconds(way.answered)}; the phone's clock is ${seconds(way.off)} ahead`);
+  const near = sh('cat /data/local/tmp/way.txt').split('\n').map((line) => line.trim().split(' ')).map(([at, took]) => ({ at: Number(String(at).slice(0, 13)) - way.off - way.sent, took })).filter((one) => one.at > -8000 && one.at < 24_000);
+  say('  the phone’s pings from 8 s before until 24 s after, slow or lost:', near.filter((one) => !(Number(/time=([\d.]+)/.exec(one.took)?.[1]) < 300)).map((one) => `${seconds(one.at)} ${one.took}`).join(', ') || 'none', `of ${near.length}`);
+  say('  its Wi-Fi searches:', adb('logcat', '-d', '-v', 'epoch', '-T', since).split('\n').filter((line) => /startScan uid|Scan result ready/.test(line)).map((line) => `${seconds(Number(/^\s*(\d+\.\d+)/.exec(line)?.[1]) * 1000 - way.off - way.sent)} ${/startScan uid=\d+|result ready/.exec(line)?.[0]}`).slice(0, 12).join(', ') || 'none');
+  // Asked again, once, only when the pings stood still too and the app itself was in time: they do not go through Autark. Everything else stays red.
+  const took = (one) => Number(/time=([\d.]+)/.exec(one.took)?.[1] ?? Infinity), stood = near.some((one) => took(one) > 1000), works = near.filter((one) => took(one) < 300).length > near.length / 3;
+  if (late && !again && works && stood && (way.came > 2000 || way.came + way.answered < 19_000) && way.answered < 18_000) { say('LOOK the phone’s network stood still and the app was in time: asked again'); return question(label, true); }
+  return said;
+};
+const waysSaid = () => { if (trips.length) { const all = [...trips].sort((a, b) => a - b); say(`the way of ${all.length} questions to the app: half of them within ${seconds(all[all.length >> 1])}, the slowest ${seconds(all.at(-1))}, over 1.5 s: ${all.filter((one) => one > 1500).length}`); trips.length = 0; } };
 const WAITS = /Full access is waiting for you/, STARTING = /It is starting again; I ask once more in a minute/, LOST = /Android starts it, but it does not come up/;
 const noticed = () => WAITS.test(sh('dumpsys notification --noredact'));
 /** When wireless debugging went on and off, in seconds of the phone's own clock. Read before wired(), which ends the watch. */
@@ -1092,7 +1130,7 @@ await step('14g a helper that Android starts and that does not come up', async (
     marker('no-helper', false); await tapText(/^Connect$/); check(await until(() => helper() !== '', 60_000, 1000), 'once Android lets it come up, Connect brings it back'); await sleep(8000); wired('in all'); taken();
     await sleep(1000); wire(); await sleep(1000); await nobody(); const anew = await question('lost-anew'); check(STARTING.test(anew), `after it was there the count begins anew: ${anew.slice(0, 200)}`); check(await until(() => spans().length > 0, 10_000, 500), 'and it tries at once'); await sleep(25_000); wired('for this try');
     marker('no-helper', false); await sleep(45_000); say('asked again:', (await question('lost-later')).slice(0, 200)); check(await until(() => helper() !== '', 30_000, 1000), 'asked again a minute later, it comes back without the person');
-  } finally { marker('no-helper', false); await back('lost-'); await ended(); }
+  } finally { waysSaid(); marker('no-helper', false); await back('lost-'); await ended(); }
 }, 18);
 
 await step('14h the notice on a locked phone', async () => {

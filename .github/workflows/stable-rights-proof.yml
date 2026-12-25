@@ -1,7 +1,7 @@
 name: Stable rights proof (throwaway)
 on:
   push:
-    branches: ['ci/stable-rights-10']
+    branches: ['ci/stable-rights-11']
 permissions:
   contents: read
 concurrency:
@@ -16,8 +16,8 @@ jobs:
       max-parallel: 5 # the team's merge train needs runners too
       matrix:
         include:
-          - { api: '37.0', build: after, part: a, only: '^(0|1|2|14[a-f]) ' }
-          - { api: '31', build: after, part: a, only: '^(0|1|2|14[a-f]) ' }
+          - { api: '33', build: after, part: b, only: '^(0|1|2|14[g-j]) ' }
+          - { api: '36', build: after, part: b, only: '^(0|1|2|14[g-j]) ' }
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
       - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
@@ -65,6 +65,12 @@ jobs:
           # What Android announces, under which name, and how long a search takes.
           sed -i 's#^\( *\)long end = SystemClock.elapsedRealtime() + ms;#&\n\1android.util.Log.i("AutarkProof", "search " + type);#; s#onServiceFound(NsdServiceInfo one) { found.add(one); }#onServiceFound(NsdServiceInfo one) { android.util.Log.i("AutarkProof", "announced " + one.getServiceType() + " " + one.getServiceName()); found.add(one); }#' $P
           test "$(grep -c '"AutarkProof"' $P)" = 2
+          # When a question is in the app, when the app begins to look, and when it answers; and when the PC sent it.
+          F=$D/FullAccess.java; W='android.util.Log.i("AutarkProof",'
+          sed -i "s#{ reply.result(Json.map(\"state\", \"on\"))#{ $W \"answered on\"); reply.result(Json.map(\"state\", \"on\"))#; s#^\( *\)if (ShellReturn.need(context, COMES_MS))#\1$W \"looks\");\n&#; s#^\( *\)reply.result(Json.map(\"state\", \"waiting\"#\1$W \"answered waiting\");\n&#; s#^\( *\)if (what.equals(\"state\")) { WORK#\1if (what.equals(\"state\")) $W \"asked state\");\n&#" $F
+          test "$(grep -c '"AutarkProof"' $F)" = 4
+          Q=apps/desktop/src/runtime/phone/app-shell.ts; mkdir -p /tmp/shellgates
+          sed -i 's#^\( *\)const told = await ask({ do: .state. })#\1process.getBuiltinModule("node:fs").appendFileSync("/tmp/shellgates/asks.txt", Date.now() + "\\n");\n&#' $Q; test "$(grep -c 'shellgates/asks.txt' $Q)" = 1; grep -n -A1 'shellgates/asks.txt' $Q
       - name: This run's meeting server, and what only a proof may see
         run: |
           set -e
