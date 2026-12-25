@@ -21,8 +21,8 @@ import { isRecording, type AttachmentTexts } from './attachments.ts';
 import { secretLines } from '../secrets/metadata.ts';
 import { viaNote } from './via-note.ts';
 import { externalMemberLabel, isPluginAuthor } from '../../shared/model/external-contacts.ts';
-import { pluginLineLabel, pluginQuote, saidInLabel, saidTitle, wordsOf } from '../../shared/text/plugin-label.ts';
-import { roomMaker, statusText } from './plugin-lines.ts';
+import { pluginLineLabel, pluginQuote, saidInLabel, wordsOf } from '../../shared/text/plugin-label.ts';
+import { pluginAsk, roomMaker, statusText } from './plugin-lines.ts';
 import { tombstoneOf } from '../../shared/model/message-changes.ts';
 import { MediaRepo } from '../media/repo.ts';
 import { HELD, OWN_LABEL, quoteHeaders } from './projection.ts';
@@ -290,8 +290,7 @@ const isLine = (message: Pick<Message, 'kind'>): boolean => message.kind === 'te
 export function replyLine(ctx: RenderContext, message: Message, byId: ReadonlyMap<string, Message>): string | undefined {
   const asked = message.kind === 'answer' ? message.meta.answer?.question : undefined;
   // An answer to a to-do with no asking message (a task given to the person) still names its ask.
-  const maker = asked && !message.replyTo && message.taskId ? ctx.services.tasks?.get(message.taskId)?.createdBy : undefined;
-  if (!message.replyTo) return asked ? `(answer to the ask ${isPluginAuthor(maker) ? saidTitle(maker, asked, 120) : quote(asked)})` : undefined;
+  if (!message.replyTo) return asked ? `(answer to the ask ${pluginAsk(ctx.services, message.taskId, asked) ?? quote(asked)})` : undefined;
   if (!isLine(message) && byId.has(message.replyTo)) return undefined;
   const quoted = sameChat(ctx, message.replyTo, message.conversationId, byId);
   // Review fix (two asks in one message): an answer names the ask it answers (its stored question), not the asking

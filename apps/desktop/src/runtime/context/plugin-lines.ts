@@ -2,7 +2,7 @@
 // "Title: … · Done when: …", "Done · <what came out>"). Such a line is stored in the runtime's name with the words inside it, because
 // the person's window shows it so; for a model it says whose words it holds. A line that holds none – a day, "Notes updated" –
 // stays as it is, so nothing a person did reads as the plugin's.
-// Owns: whose words a room's title and a status line hold. Never: changes a stored line, or anything the window shows.
+// Owns: whose words a room's title, a status line and the ask of a task hold. Never: changes a stored line, or anything the window shows.
 
 import type { RuntimeServices } from '../contracts.ts';
 import type { Message } from '../../shared/model/chat.ts';
@@ -26,6 +26,12 @@ export function roomMaker(services: Tasks, chatId: string): string | undefined {
 
 /** A chat's title in quotation marks, with the plugin in front when it is the title of a plugin's task. */
 export const roomTitle = (services: Tasks, chatId: string, title: string): string => saidTitle(roomMaker(services, chatId), title);
+
+/** The question a person answered on a plugin's to-do, as the plugin's words; undefined when the task `taskId` is no plugin's. */
+export function pluginAsk(services: Tasks, taskId: string | undefined, asked: string): string | undefined {
+  const maker = taskId && roomMaker(services, taskId);
+  return maker ? saidTitle(maker, asked, 120) : undefined;
+}
 
 /** The parts of a status line that carry a title, a done-when or why it waits (tasks/lifecycle.ts, owners.ts, depends.ts). */
 const WORDS = /(?:^| · )(?:Part|Title|Done when|Waiting|Reopened|Open again|Open again with its quest|Ready|Paused|Resumed): /;
