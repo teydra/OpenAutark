@@ -35,6 +35,7 @@ export interface Wf {
   ready: Promise<unknown>;
   call(name: string, input?: unknown): Promise<unknown>;
   rpc(method: string, params?: unknown): Promise<unknown>;
+  settings(): Promise<unknown>;
   state: { get(): Promise<unknown>; set(value: unknown): Promise<unknown> };
   on(event: string, fn: (data: unknown) => void): void;
 }
@@ -47,11 +48,13 @@ export interface Connection {
 export interface ViewSetup {
   /** What the frame's owner does with wf.call. */
   call?: (name: string, input: unknown) => Promise<unknown>;
+  /** And with wf.settings; absent: a page, which has none. */
+  settings?: () => Promise<unknown>;
   /** The state of this plugin over this connection; absent: a page that keeps nothing. */
   live?: { id: string; connection: Connection };
 }
 
-export async function view({ call, live }: ViewSetup = {}): Promise<{ wf: Wf; close(): void }> {
+export async function view({ call, settings, live }: ViewSetup = {}): Promise<{ wf: Wf; close(): void }> {
   type Heard = (event: { source: unknown; data: unknown }) => void;
   const side = () => { const heard = new Set<Heard>(); return { heard, listen: (type: string, run: Heard) => { if (type === 'message') heard.add(run); } }; };
   const [app, inner] = [side(), side()];
@@ -73,7 +76,7 @@ export async function view({ call, live }: ViewSetup = {}): Promise<{ wf: Wf; cl
   const { h, render, PageFrame, liveState } = outer.out as { h: (type: unknown, props: object) => unknown; render: (what: unknown, into: Node) => void; PageFrame: unknown; liveState(id: string): object };
   const root = body.appendChild(new Node('div'));
   const state = live ? liveState(live.id) : { get: () => undefined, set: () => undefined };
-  render(h(PageFrame, { src: 'x', title: 'Garden', state, openLink: async () => undefined, call }), root);
+  render(h(PageFrame, { src: 'x', title: 'Garden', state, openLink: async () => undefined, call, settings }), root);
   await new Promise((resolve) => setTimeout(resolve, 60)); // its effects ran: it listens
 
   const rootElement = { style: { setProperty() {} }, dataset: {}, clientWidth: 300, getBoundingClientRect: () => ({ height: 10 }) };

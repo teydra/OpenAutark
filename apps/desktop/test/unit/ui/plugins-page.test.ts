@@ -5,6 +5,7 @@
 // Owns: these assertions. Never: talks to a runtime.
 
 import assert from 'node:assert/strict';
+import type { PluginField } from '../../../src/shared/api/methods-plugin-settings.ts';
 import type { PluginCodeInfo, PluginInfo } from '../../../src/shared/api/methods-plugins.ts';
 import type { PluginChoice } from '../../../src/shared/model/plugins.ts';
 import { PAGES_MAY } from '../../../src/runtime/security/page-calls.ts';
@@ -118,6 +119,25 @@ test('Remove of a plugin that asks for something says that it goes too; a key th
   await none.click('Remove Dice');
   await none.click('Remove');
   assert.deepEqual(none.sent('toast'), []);
+});
+
+test('what a plugin asks for: the row names what is missing with the form open under it; with nothing missing the form is one press away', async () => {
+  const town: PluginField = { name: 'town', type: 'string', label: 'your town', optional: false, set: false };
+  const asking = await page({ list: [plugin('weather', { needs: ['your town'] })], fields: { fields: [town], needs: ['your town'] } });
+  assert.match(asking.text(), /Needs: your town/);
+  assert.ok(asking.buttons().includes('Save'), 'the form is open by itself');
+  assert.deepEqual(asking.sent('plugins.settings'), [{ id: 'weather' }]);
+  await asking.hear([plugin('weather', { needs: [] })]);
+  assert.doesNotMatch(asking.text(), /Needs:/);
+  assert.ok(asking.buttons().includes('Save'), 'and does not vanish under the hand that filled it in');
+
+  const filled = await page({ list: [plugin('weather', { needs: [] }), plugin('clock')], fields: { fields: [{ ...town, set: true, value: 'Vienna' }], needs: [] } });
+  assert.equal(filled.buttons().includes('Save'), false);
+  assert.equal(filled.buttons().includes('Settings Clock'), false, 'a plugin that asks for nothing has no such button');
+  await filled.click('Settings Weather');
+  assert.ok(filled.buttons().includes('Save'));
+  await filled.click('Settings Weather');
+  assert.equal(filled.buttons().includes('Save'), false);
 });
 
 test('Add a folder: the window\'s own dialog, then one call; a closed dialog adds nothing; no dialog, no button', async () => {

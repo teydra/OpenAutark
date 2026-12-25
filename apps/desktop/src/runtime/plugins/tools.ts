@@ -38,7 +38,7 @@ const HASH_CHARS = 6;
 const ANSWER_CHARS = 200_000;
 /** A secret up to this long that the cut goes through is masked, not halved. */
 const EDGE_CHARS = 8000;
-const NO_SECRETS = 'A plugin gets no stored passwords or keys, so it was not asked; a key it needs lies in a file outside its folder, which its own code reads.';
+const NO_SECRETS = 'A plugin gets no stored passwords or keys this way, so it was not asked. A key it needs is a "key" in the "settings" of its plugin.json: the person gives it in Settings › Plugins.';
 
 /** A name of the plugin in a sentence of Autark. */
 const shown = (name: string): string => cleanServerText(name, 80);

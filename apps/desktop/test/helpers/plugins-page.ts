@@ -17,7 +17,7 @@ import { build } from './esbuild-gate.ts';
 const UI = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../../src/ui');
 const REAL = /(settings[\\/]((PluginsPage|PluginBar|PluginCode|PluginSettings|PluginStore|PluginFromStore|store-question|controls)\.tsx|(store-words|plugin-entry|plugin-settings-draft)\.ts)|shell[\\/]nav-order\.ts|plugins[\\/](plugins\.ts|words\.ts)|lib[\\/](rpc-error|format)\.ts|lib[\\/](ui|dialog|panel)\.tsx|lib[\\/]use-load\.ts)$/;
 const STUBS: Record<string, string> = {
-  'rpc.ts': `export const rpc = { call: (method, params) => globalThis.answer(method, params), on: (topic, run) => { globalThis.heard[topic] = run; return () => {}; }, onOpen: () => () => {} };
+  'rpc.ts': `export const rpc = { call: (method, params) => globalThis.answer(method, params), on: (topic, run) => { const all = globalThis.heard[topic] ??= new Set(); all.add(run); return () => all.delete(run); }, onOpen: () => () => {} };
     export const errorText = (cause) => cause instanceof Error ? cause.message : String(cause);`,
   'store.ts': `import { signal } from '@preact/signals';
     import { merged } from '../../test/helpers/settings-merge.ts';
@@ -198,6 +198,6 @@ export async function page(setup: Setup = {}) {
       box.fire('Change', { currentTarget: { checked }, target: { checked } });
       await settle();
     },
-    async hear(list: PluginInfo[]) { (context.heard as Record<string, (event: object) => void>)['plugins.updated']!({ plugins: list }); await settle(); },
+    async hear(list: PluginInfo[]) { for (const run of [...(context.heard as Record<string, Set<(event: object) => void>>)['plugins.updated']!]) run({ plugins: list }); await settle(); },
   };
 }

@@ -25,7 +25,7 @@ const READS: Words = {
 };
 const WRITES: Words = {
   messages: 'write in chats', tasks: 'make tasks for you and your agents', files: 'change and delete your files',
-  'plugins.keep': NOTHING_OF_THEIRS, // its own storage
+  'plugins.keep': NOTHING_OF_THEIRS, 'plugins.secret': NOTHING_OF_THEIRS, // its own storage, and the keys it got by itself
 };
 
 /** Names of `list` that no words stand for, and words that are not in `sentence`. */

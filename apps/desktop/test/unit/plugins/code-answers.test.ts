@@ -64,7 +64,7 @@ test('the handle of a stored secret in the arguments, however deep: the call is 
     const { run, opened } = tools(((...ask: unknown[]) => { got.push(ask[3]); return Promise.resolve('done'); }) as never);
     const output = await run(undefined, input);
     assert.deepEqual([got, opened], [[], []], JSON.stringify(input).slice(0, 80));
-    assert.equal(said(output), 'A plugin gets no stored passwords or keys, so it was not asked; a key it needs lies in a file outside its folder, which its own code reads.');
+    assert.equal(said(output), 'A plugin gets no stored passwords or keys this way, so it was not asked. A key it needs is a "key" in the "settings" of its plugin.json: the person gives it in Settings › Plugins.');
     assert.deepEqual([output.isError, output.effect?.status], [true, 'failed']);
   }
   const plain = { text: 'How do I write secret:// here?', list: [1, null, { a: 'b' }] };
