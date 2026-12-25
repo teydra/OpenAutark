@@ -128,14 +128,16 @@ class Published<T> {
   private readonly source: Source<T>;
   private readonly kv: Pick<KvRepo, 'get' | 'set'>;
   private readonly now: () => number;
+  private readonly onNew: () => void;
   private good?: { value: T; etag?: string };
   private asked = -Infinity;
   private asking?: Promise<void>;
 
-  constructor(source: Source<T>, kv: Pick<KvRepo, 'get' | 'set'>, now: () => number) {
+  constructor(source: Source<T>, kv: Pick<KvRepo, 'get' | 'set'>, now: () => number, onNew: () => void) {
     this.source = source;
     this.kv = kv;
     this.now = now;
+    this.onNew = onNew;
   }
 
   value(): T | undefined {
@@ -170,6 +172,7 @@ class Published<T> {
     if (value === undefined || (before !== undefined && !this.source.follows(value, before))) return;
     this.good = { value, ...(got.etag ? { etag: got.etag } : {}) };
     this.kv.set(STORE_NS, this.source.key, { text, ...(got.etag ? { etag: got.etag } : {}) } satisfies Kept, this.asked);
+    this.onNew();
   }
 }
 
@@ -177,9 +180,10 @@ export class StoreLists {
   private readonly listed: Published<StoreList>;
   private readonly out: Published<Map<string, TakenOut>>;
 
-  constructor(kv: Pick<KvRepo, 'get' | 'set'>, now: () => number) {
-    this.listed = new Published({ key: LIST, url: listUrl, max: MAX_LIST, read: readList, follows: (next, before) => next.run >= before.run }, kv, now);
-    this.out = new Published<Map<string, TakenOut>>({ key: OUT, url: outUrl, max: MAX_OUT, read: readOut, follows: () => true }, kv, now);
+  /** `onNew`: a newer list or a newer out.json has just taken its place, whoever asked for it. */
+  constructor(kv: Pick<KvRepo, 'get' | 'set'>, now: () => number, onNew: () => void) {
+    this.listed = new Published({ key: LIST, url: listUrl, max: MAX_LIST, read: readList, follows: (next, before) => next.run >= before.run }, kv, now, onNew);
+    this.out = new Published<Map<string, TakenOut>>({ key: OUT, url: outUrl, max: MAX_OUT, read: readOut, follows: () => true }, kv, now, onNew);
   }
 
   /** What the store holds, without what was taken out. Undefined: no list was ever read here. */

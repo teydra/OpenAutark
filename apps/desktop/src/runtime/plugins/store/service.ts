@@ -87,7 +87,7 @@ export class PluginStore {
     const now = (): number => deps.now();
     this.deps = deps;
     this.root = path.join(deps.dataDir, ROOT_PLUGINS);
-    this.lists = new StoreLists(kv, now);
+    this.lists = new StoreLists(kv, now, () => this.deps.plugins().changed()); // a row says when there is a new version
     this.records = new StoreRecords(this.root, kv, now);
     this.sides = new SideFolders(this.root, now);
     this.placer = new Placer({ plugins: this.root, kv, records: this.records, now, trash: deps.trash, warn: (message, details) => deps.log?.warn(message, details), step: deps.step });
