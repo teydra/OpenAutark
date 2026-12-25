@@ -206,6 +206,7 @@ public final class DraftSyncTest {
             agreedState();
             took();
             deletedThere();
+            recordingBeside();
             deletedHere();
             writtenAnew();
             foundWords();
@@ -469,6 +470,34 @@ public final class DraftSyncTest {
         check(!phone.sync.dirty() && phone.sync.gone(A) == null, "both agree again");
     }
 
+    /** The bubble just started again when the page deletes a recording that stands beside words: it goes, the words stay. */
+    private static void recordingBeside() throws Exception {
+        Pc pc = new Pc();
+        Phone phone = Phone.start();
+        phone.text = "buy milk";
+        TodoPost.Item one = phone.record(3), two = phone.record(3);
+        phone.meet(pc, A);
+        pc.up = false;
+        long rev = pc.rev;
+        Phone again = Phone.start(phone.disk, one, two);
+        again.sync.gone("store_1", rev, false, List.of("fi_" + one.name)); // before its recordings are back in the line
+        Phone later = Phone.start(again.disk == null ? phone.disk : again.disk, one, two); // and Android ended the app once more
+        for (Phone each : new Phone[] { again, later }) {
+            each.sync.back();
+            each.sync.leave();
+            check(each.files.size() == 1 && each.files.get(0).name.equals(two.name), "only that recording is gone");
+            equal("buy milk", each.text, "the words beside it stay");
+            check(!DraftSync.silent(each.files, each.went), "one recording is still back");
+            each.sync.gone("store_1", rev, false, List.of("fi_" + one.name, "fi_" + two.name));
+            check(each.files.isEmpty() && each.text.equals("buy milk"), "the last recording goes, the words still stay");
+            check(DraftSync.silent(each.files, each.went), "nothing says any more that a recording is back");
+        }
+        pc.up = true;
+        later.meet(pc, A);
+        check(pc.files.isEmpty() && later.files.isEmpty(), "with the PC back it stays gone");
+        check(pc.text.equals("buy milk") && later.text.equals("buy milk"), "and the words are on both");
+    }
+
     /** Deleted here while the PC is away: the page is told, by what the two last agreed on. */
     private static void deletedHere() throws Exception {
         Pc pc = new Pc();
@@ -508,7 +537,7 @@ public final class DraftSyncTest {
 
     /** After the words were deleted on both sides, the same ones written again are new: they stay, whoever meets the PC first. */
     private static void writtenAnew() throws Exception {
-        for (String words : new String[] { "buy milk", "buy milk tomorrow", "" }) for (int other = 0; other < 4; other++) {
+        for (String words : new String[] { "buy milk", "buy milk tomorrow", "" }) for (int other = 0; other < 5; other++) {
             Pc pc = new Pc();
             Phone phone = Phone.start();
             phone.text = "buy milk";
@@ -521,6 +550,8 @@ public final class DraftSyncTest {
             if (other == 1) pc.write(""); // the page met the PC first
             if (other == 2) pc.write("buy milk", "fi_photo"); // a window that never heard of it added a file
             if (other == 3) pc.write("buy milk\ncall Ben"); // or wrote on
+            if (other == 4) pc.write("buy milk and bread");
+            long before = pc.rev;
             pc.up = true;
             Phone again = Phone.start(phone.disk);
             again.sync.back();
@@ -529,7 +560,11 @@ public final class DraftSyncTest {
             String at = "'" + words + "' " + other;
             equal(again.text, pc.text, "both sides agree: " + at);
             if (other < 3) equal(words, pc.text, "deleted stays deleted, written anew stays: " + at);
-            else check(pc.text.contains("call Ben") && (pc.text.contains(words) || again.apart.equals(List.of(words + " []"))), "nothing newer is lost, in the line or as a task of its own: " + at + " " + pc.text + again.apart);
+            else {
+                equal(other == 3 ? "call Ben" : "and bread", pc.text, "what that window wrote stays, the deleted words do not: " + at);
+                equal(words.isEmpty() ? List.of() : List.of(words + " []"), again.apart, "written anew here, too, it is a task of its own: " + at);
+            }
+            if (other == 0) equal(before + (words.isEmpty() ? 1 : 2), pc.rev, "first a line without words, so nobody takes the new ones for the old: " + at);
             equal(other == 2 ? List.of("fi_photo") : List.of(), ids(pc.files), "the added file stays: " + at);
         }
     }

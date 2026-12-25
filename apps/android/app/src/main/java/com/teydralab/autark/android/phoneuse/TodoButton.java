@@ -235,8 +235,7 @@ final class TodoButton {
             String now = currentText();
             if (!text.equals(now)) setText(text, BubbleCaret.keep(now, field != null ? field.getSelectionEnd() : draftCaret, text));
             if (strip != null) renderStrip();
-            boolean silent = post.count(TodoPost.Item.AUDIO) == 0 && went.stream().anyMatch(item -> TodoPost.Item.AUDIO.equals(item.kind));
-            if (line != null && BACK.contentEquals(line.getText()) && (silent || draftEmpty())) say(""); // deleted on the page: nothing is back
+            if (line != null && BACK.contentEquals(line.getText()) && (DraftSync.silent(post.files(), went) || draftEmpty())) say(""); // deleted on the page: nothing is back
         }
         @Override public boolean apart(String company, String text, List<TodoPost.Item> files) {
             List<Outbox.Part> parts = new ArrayList<>();

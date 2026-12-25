@@ -85,8 +85,8 @@ final class DraftSync {
 
         void clear() { store = ""; rev = 0; base = Body.EMPTY; said = null; heard.clear(); used = cleared = false; }
 
-        /** What the PC gets next of `line`: the very words that were cleared go there after a line without them, else it would see no change. */
-        Body toSave(Body line) { return cleared && line.text.equals(base.text) ? new Body("", line.files) : line; }
+        /** What the PC gets next of `line`: once words were cleared, first a line without any. So new words are never taken for the old ones. */
+        Body toSave(Body line) { return cleared ? new Body("", line.files) : line; }
         boolean empty() { return base.same(Body.EMPTY) && sent.isEmpty() && others.isEmpty() && took == null; }
     }
 
@@ -215,7 +215,7 @@ final class DraftSync {
             String id = DraftMerge.id(file);
             if (!files.contains(id) || before.has(id)) continue;
             leaving.add(file);
-            here |= mine.has(id);
+            here |= mine.has(id) || !back; // not back in the line yet: it leaves right after
         }
         if (!text && !here) return;
         if (text) side.cleared = true;
@@ -440,18 +440,20 @@ final class DraftSync {
         String store = String.valueOf(Json.str(theirs, "store")), save = Json.str(theirs, "save"), said = null;
         long rev = Json.num(theirs, "rev", 0);
         Body there = read(theirs, "attachments"), shared = Body.EMPTY; // a store it never met knows nothing of what was agreed
-        boolean old = false;
+        boolean unheard = false;
         if (store.equals(side.store)) {
             if (rev >= side.rev) { shared = side.base; said = side.said(there); }
-            if (rev >= side.rev && side.cleared) { // what stands here is new; a PC with the old words and at most one change beside them has
-                old = there.text.equals(side.base.text) && rev <= side.rev + 1; // not heard of it (written anew they come in two steps: toSave)
+            if (rev >= side.rev && side.cleared) { // what stands here is new; a PC at most one change on has not heard of it: whoever
+                unheard = rev <= side.rev + 1; // knows saves a line without words first (toSave)
                 shared = new Body("", side.base.files);
                 said = null;
             }
         }
         else for (Agreed one : side.others) if (one.store.equals(store) && rev >= one.rev) shared = one.body;
-        for (Save own : side.sent) if (own.id.equals(save)) { shared = own.body; said = null; old = false; } // its answer got lost: agreed after all
-        DraftMerge.Merged merged = DraftMerge.merge(shared, said, mine(), old ? new Body("", there.files) : there);
+        for (Save own : side.sent) if (own.id.equals(save)) { shared = own.body; said = null; unheard = false; } // its answer got lost: agreed after all
+        boolean old = unheard && there.text.equals(side.base.text);
+        Body news = unheard ? DraftMerge.merge(new Body(side.base.text, Collections.emptyList()), Body.EMPTY, there).line : there; // without the cleared words
+        DraftMerge.Merged merged = DraftMerge.merge(shared, said, mine(), news);
         Body now = merged.line;
         List<TodoPost.Item> apart = new ArrayList<>();
         if (merged.apart != null) {
@@ -467,6 +469,11 @@ final class DraftSync {
         if (old) side.cleared = true; // until this side saved
         show(now, apart);
         line.keep();
+    }
+
+    /** The last recording left with `went`: what was said about one is no longer true. */
+    static boolean silent(List<TodoPost.Item> files, List<TodoPost.Item> went) {
+        return went.stream().anyMatch(item -> TodoPost.Item.AUDIO.equals(item.kind)) && files.stream().noneMatch(item -> TodoPost.Item.AUDIO.equals(item.kind));
     }
 
     /** The line is `now`; `apart` left it for entries of their own. */

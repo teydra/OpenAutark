@@ -168,3 +168,20 @@ test('a window that never heard of it adds a recording: that one comes, the dele
     }
   }
 });
+
+test('a window that never heard of it writes on to the deleted words: what it wrote stays, the deleted words do not', async () => {
+  for (const [written, left] of [['Buy milk and bread', 'and bread'], ['Buy milk\nCall Ben', 'Call Ben']] as const) {
+    for (const [first, second] of [['page', 'bubble'], ['bubble', 'page']] as const) {
+      const all = await phone('Buy milk', []);
+      all.page.type(''); all.page.sync.rest();
+      await all.pass();
+      const desk = side(all.server);
+      await desk.sync.begin(); desk.type(written); await typed();
+      assert.equal(all.server.line.text, written);
+      all[first].online(true); await typed(); all[second].online(true); await typed(); await typed();
+      assert.deepEqual([shown(all.page), shown(all.bubble), shown(desk)], [[left, ''], [left, ''], [left, '']], `“${written}”, the ${first} first`);
+      assert.equal(all.server.line.text, left);
+      desk.crash(); all.close();
+    }
+  }
+});

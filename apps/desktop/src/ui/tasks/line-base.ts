@@ -52,13 +52,14 @@ export function leavingOf(base: Agreed, there: Dropped, line: Body): Agreed | un
   return { store: base.store, rev: base.rev, body: { text: words ? base.body.text : '', attachments }, ...(words && base.said !== undefined ? { said: base.said } : {}) };
 }
 
-/** Whether the PC still has the words that were cleared: the old ones, and at most one change beside them. The same words
- *  written anew come in two steps (toSave), so they are at least two changes on. */
-export const unheard = (base: Agreed, theirs: TaskDraft): boolean =>
-  !!base.cleared && theirs.text === base.body.text && theirs.rev <= base.rev + 1;
+/** Whether the PC has not heard that the agreed words were cleared: it is at most one change on. Whoever knows saves a line
+ *  without words first (toSave), so their new words are at least two changes on. */
+export const unheard = (base: Agreed, theirs: TaskDraft): boolean => !!base.cleared && theirs.rev <= base.rev + 1;
+/** Such a PC's line without the cleared words: what a window wrote on to them, or beside them, and every file. */
+export const uncleared = (base: Agreed, theirs: Body): Body => mergeDraft({ text: base.body.text, attachments: [] }, EMPTY, theirs);
 
-/** What the PC gets next. The very words that were cleared go there after a line without them: else it would see no change. */
-export const toSave = (base: Agreed, line: Body): Body => (base.cleared && line.text === base.body.text ? { ...line, text: '' } : line);
+/** What the PC gets next. Once words were cleared, first a line without any: so new words are never taken for the old ones. */
+export const toSave = (base: Agreed, line: Body): Body => (base.cleared ? { ...line, text: '' } : line);
 
 /** The line from both sides. After its agreed words went out, what stands here is new and what they add to those words is, too. */
 export function mergeFrom(base: Agreed, mine: Body, theirs: Body): MergedDraft<Attachment> {

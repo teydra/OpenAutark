@@ -20,7 +20,7 @@ import { withPickedLock } from '../lib/local-file-store.ts';
 import { saveLocalFile } from '../lib/local-files.ts';
 import { RpcError } from '../lib/rpc.ts';
 import { pushToast, toastError } from '../lib/toasts.ts';
-import { agreedId, baseFor, blank, bodyOf, droppedOf, EMPTY, leavingOf, mergeFrom, remember, same, sameState, toSave, underneath, unheard, type Agreed, type Body } from './line-base.ts';
+import { agreedId, baseFor, blank, bodyOf, droppedOf, EMPTY, leavingOf, mergeFrom, remember, same, sameState, toSave, uncleared, underneath, unheard, type Agreed, type Body } from './line-base.ts';
 import { deliver, source, uploaded, type PendingLine } from './line-delivery.ts';
 import type { Sent } from './line-drafts.ts';
 import { LineOnDevice } from './line-device.ts';
@@ -399,9 +399,10 @@ export class LineSync extends LineOnDevice {
     const own = this.sent.find((save) => save.id === theirs.save); // its answer got lost: both agreed on it after all
     const base: Agreed = own ? { store: theirs.store, rev: theirs.rev, body: own.body, ...(own.said === undefined ? {} : { said: own.said }) }
       : baseFor(theirs, this.base, this.others);
-    const old = !own && unheard(base, theirs); // its words are the cleared ones, and stay so until this side saved
+    const late = !own && unheard(base, theirs); // a window that did not hear the words were cleared, and may have written on to them
+    const old = late && theirs.text === base.body.text; // the cleared ones themselves: they stay so until this side saved
     const next: Agreed = { ...(sameState(theirs, base) ? base : {}), ...(old ? { cleared: true } : {}), store: theirs.store, rev: theirs.rev, body: bodyOf(theirs) };
-    return this.join(base, { ...bodyOf(theirs), ...(old ? { text: '' } : {}) }, next, [], held);
+    return this.join(base, late ? uncleared(base, bodyOf(theirs)) : bodyOf(theirs), next, [], held);
   }
 
   /** What has no place in the merged line is kept first, then the line shown: a page that closes between the two merges again. */
