@@ -1,5 +1,6 @@
-// What a turn without a session knows from before, as turns in front of what is new: first the handover the agent wrote when it
-// compacted, then the chat messages by time – each once, the person's and everyone else's as a user turn under its label
+// What a turn without a session knows from before, as turns in front of what is new: first the app's own line that says
+// what follows (a user turn), then the handover the agent wrote when it compacted (its own words, so an assistant turn), then
+// the chat messages by time – each once, the person's and everyone else's as a user turn under its label
 // (chat and number, message-ref.ts), the agent's own as an assistant turn in the <chat> block it was sent in, with chat.send (Beta) under its label too –, then a record of what is no message: its
 // latest answers that stayed in its run log, its tool calls and what it folded (context/items.ts), and the earlier pieces recall
 // finds for what this turn is about – a tagged range with its lines whole, a note, a skill (knowledge/recall.ts; never a line a
@@ -85,9 +86,10 @@ export function freshStart(services: RuntimeServices, input: FreshStart): Earlie
     (input.recalled && recalledText(services, input, input.recalled, before.shown)) || hitLines(services, input, before.shown),
   ].filter(Boolean).join('\n\n');
   if (!fold?.handover && !before.turns.length && !record) return [];
-  const first = [input.head, fold?.handover && `${WHERE_I_STAND}\n${fold.handover}`].filter(Boolean).join('\n\n');
   return [
-    ...(first ? [{ role: 'user' as const, text: first }] : []),
+    ...(input.head ? [{ role: 'user' as const, text: input.head }] : []),
+    // Mine, as I told it myself (CEO 25.12.2026). Without a line ahead of it, it stays a user turn: a conversation begins with one.
+    ...(fold?.handover ? [{ role: input.head ? 'assistant' as const : 'user' as const, text: `${WHERE_I_STAND}\n${fold.handover}` }] : []),
     ...before.turns,
     ...(record ? [{ role: 'user' as const, text: record }] : []),
   ];

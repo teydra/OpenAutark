@@ -264,6 +264,52 @@ test('without turns from before, a request is what it was: one message of this t
   assert.deepEqual(texts(h.turns()[0]!.content!), [LIVE, 'hello']);
 });
 
+// ------------------------------------------------------------------ the handover
+
+const HANDOVER = 'Next: paint the gate. The fence is done and the green tin is empty, so a new one is needed first.';
+const HEAD = 'What came before:';
+
+/** What a fresh start brings when there is nothing from before but, with `handover`, the one the agent wrote. */
+function started({ handover = HANDOVER as string | undefined, head = HEAD as string | undefined, line = '' } = {}): EarlierTurn[] {
+  const h = setup();
+  Object.assign(h.services, { runs: new Journal({ db: h.db, bus: h.bus, clock: h.clock }) });
+  if (handover) applyFold(h.db, h.tom.id, MAIN_THREAD, { handover }, [], h.clock.now());
+  h.clock.advance(60_000);
+  if (line) h.chats.send({ conversationId: h.chat.id, authorId: HUMAN_ID, body: line });
+  return freshStart(h.services as RuntimeServices, { agentId: h.tom.id, thread: MAIN_THREAD, ...(head ? { head } : {}) });
+}
+
+test('my handover is an assistant turn of its own; the line ahead of it and what people said are user turns', () => {
+  assert.deepEqual(started(), [{ role: 'user', text: HEAD }, { role: 'assistant', text: `Where I stand:\n${HANDOVER}` }]);
+  const [head, mine, ...said] = started({ line: 'Now the gate.' });
+  assert.deepEqual([head!.role, mine!.role, said[0]!.role], ['user', 'assistant', 'user']);
+  assert.ok(said[0]!.text.includes('Now the gate.'));
+  const without = started({ handover: undefined, line: 'Now the gate.' });
+  assert.deepEqual([without[0], [...new Set(without.map((turn) => turn.role))]], [{ role: 'user', text: HEAD }, ['user']], 'without a handover nothing is mine');
+  assert.equal(freshText(started()), `${HEAD}\n\nWhere I stand:\n${HANDOVER}`, 'as text it reads as before');
+});
+
+test('without a line ahead of it the handover is a user turn: no conversation begins with my own words', () => {
+  assert.deepEqual(started({ head: undefined }), [{ role: 'user', text: `Where I stand:\n${HANDOVER}` }]);
+});
+
+test('a handover and nothing else: every request begins and ends with the user, and local chat templates see the roles alternate', async (t) => {
+  const earlier = started();
+  const mine = earlier[1]!.text;
+  const chat = await posted(t, (url) => ({ engine: new CompatibleEngine(key), acc: account({ provider: 'compatible', auth: 'api_key', baseUrl: url }) }), CHAT, { earlier });
+  assert.deepEqual(chat.messages.map((message: any) => message.role), ['system', 'user', 'assistant', 'user']);
+  assert.deepEqual([chat.messages[1].content, chat.messages[2].content], [HEAD, mine]);
+  const own = await posted(t, (url) => ({ engine: new AnthropicEngine({ ...key, readFile: async () => new Uint8Array() }), acc: account({ provider: 'anthropic', auth: 'api', baseUrl: url }) }), ANTHROPIC, { model: 'claude-opus-5-5', earlier });
+  assert.deepEqual(own.messages.map((message: any) => [message.role, texts(message.content)]), [['user', [HEAD]], ['assistant', [mine]], ['user', [LIVE, 'hello']]]);
+  const h = claude();
+  await h.run({ earlier });
+  const [turn, ...more] = h.turns();
+  assert.equal(more.length, 0, 'sent once');
+  const rows = h.written.get(historyOf(turn!.args)!)!.trimEnd().split('\n').map((line) => JSON.parse(line).message);
+  assert.deepEqual(rows.map((row) => [row.role, texts(row.content)]), [['user', [HEAD]], ['assistant', [mine]]]);
+  assert.deepEqual(texts(turn!.content!), [LIVE, 'hello']);
+});
+
 // ------------------------------------------------------------------ as text
 
 test('as text, my own turn stands under its label (chat and number) as a reader without roles reads it, not under words anyone could write', () => {

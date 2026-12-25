@@ -53,6 +53,27 @@ for (const kind of KINDS) {
     h.once([{ body: SHORT }, { body: MUSIC }], [LOGO]);
   });
 
+  test(`${kind}: my handover comes back as my own words, after the line that says what follows, and stands there once`, async () => {
+    const h = rig(kind);
+    const done = h.say(LOGO);
+    await h.turn(LOGO_DONE, { during: () => h.compact({ handover: HANDOVER, done: [done.id] }) });
+    h.say(MUSIC);
+    await h.turn(MUSIC_DONE);
+    const talk = h.held().filter((turn) => turn.role !== 'system');
+    const shown = talk.map((turn) => `--- ${turn.role}\n${turn.text}`).join('\n');
+    const mine = `Where I stand:\n${HANDOVER.trim()}`;
+    if (kind === 'plain') assert.ok(talk.length === 1 && talk[0]!.role === 'user' && talk[0]!.text.includes(mine), shown); // it takes no roles
+    else {
+      assert.deepEqual(talk.slice(0, 2).map((turn) => turn.role), ['user', 'assistant'], shown);
+      assert.ok(talk[0]!.text.startsWith(PROJECTION.compacted) && !talk[0]!.text.includes(HANDOVER.trim()), shown);
+      assert.equal(talk[1]!.text, mine, shown);
+    }
+    assert.equal(talk.at(-1)!.role, 'user', `a request never ends with my own words: ${shown}`);
+    h.say(TITLE);
+    await h.turn('The title is set.');
+    assert.equal(h.count(HANDOVER.trim()), 1, 'the turn after it has it once too');
+  });
+
   test(`${kind}: an open ask outlives two compactions, once`, async () => {
     const h = rig(kind);
     h.say(LOGO);
