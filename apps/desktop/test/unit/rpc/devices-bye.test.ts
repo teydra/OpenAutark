@@ -18,6 +18,7 @@ import { AgentRepo } from '../../../src/runtime/store/agents.ts';
 import { startMoves } from '../../../src/runtime/agents/move.ts';
 import { cutByShutdown } from '../../../src/runtime/runs/journal.ts';
 import { WorkforceError } from '../../../src/shared/errors.ts';
+import type { DeviceService } from '../../../src/runtime/contracts.ts';
 import { agent } from '../chat/harness.ts';
 import { RESOURCES } from '../store/helpers.ts';
 
@@ -53,7 +54,9 @@ test("devices.bye: main's link only; goodbye, then the helper's file – its pin
   assert.equal(bad.error?.code, 'bad_request');
   assert.deepEqual(await new TestClient(f.server, OWNER).call('devices.wake', { id: 'dev_tower0000001' }), { ok: true });
   assert.deepEqual(woken, ['dev_tower0000001']);
-  for (const [went, said] of [[{ packet: true, helper: true }, { ok: true, packet: true, helper: true }], [{ packet: true, helper: false }, { ok: true, packet: true }], [{ packet: false, helper: true }, { ok: true, helper: true }]] as const) {
+  f.services.devices = { list: () => [], online: () => false } as unknown as DeviceService; // no other PC of mine is on
+  const here = new DevicesRepo(f.services.db).self()?.name ?? 'This PC';
+  for (const [went, said] of [[{ packet: true, helper: true }, { ok: true, packet: true, helper: true }], [{ packet: true, helper: false }, { ok: true, packet: true, by: [here] }], [{ packet: false, helper: true }, { ok: true, helper: true }]] as const) {
     (f.extras as { mesh: unknown }).mesh = { ...f.extras.mesh, wake: async () => went };
     assert.deepEqual(await new TestClient(f.server, OWNER).call('devices.wake', { id: 'dev_tower0000001' }), said, 'only what went out is named');
   }
