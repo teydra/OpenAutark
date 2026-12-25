@@ -1,0 +1,72 @@
+// How this PC is, as its two reports say it. `own` goes to the person's other PCs: every plugin here with what a list needs,
+// and every bar that is kept here. `company` goes to the CEOs' PCs and names only what a CEO or the whole company ordered,
+// under its name in the store: what somebody installed for themselves is nobody else's business.
+// Owns: what stands in them. Never: a row, or who gets one (rules.ts).
+
+import type { PluginInfo } from '../../../shared/api/methods-plugins.ts';
+import { nameOf } from '../store/list.ts';
+import type { Bar, Order, Report, ReportLine } from './order.ts';
+import { ranked, type CameBy, type Side } from './rules.ts';
+import type { OrderNote } from './store.ts';
+
+const MAX_LINES = 500;
+const MAX_TITLE = 80;
+
+export interface HereNow {
+  self: Side;
+  plugins: readonly PluginInfo[];
+  /** The version of each folder that came from the store. */
+  hashes: ReadonlyMap<string, string>;
+  bars: ReadonlyArray<{ key: string; bar: Bar }>;
+  cameBy(folder: string): CameBy | undefined;
+  /** The store took it out, and it is off here. */
+  taken(folder: string): boolean;
+  /** The orders for this PC that lie here, with how far each is. */
+  orders: ReadonlyArray<{ order: Order; note?: OrderNote }>;
+}
+
+type Noted = { order: Order; note: OrderNote };
+
+export function reportsOf(now: HereNow): { own: Report; company: Report } {
+  const { self } = now;
+  const noted = now.orders.filter((one): one is Noted => one.note !== undefined && one.order.want !== 'bar');
+  const forCompany = (by: { orderer: string; on: string } | undefined): boolean => by !== undefined && (by.orderer !== self.user.ref || by.on === 'company');
+  const companyOrders = noted.filter(({ order }) => forCompany({ orderer: order.orderer, on: order.scope.on }));
+
+  const own: ReportLine[] = [];
+  const company: ReportLine[] = [];
+  const here = new Set<string>();
+  for (const info of now.plugins) {
+    const store = info.store?.id;
+    if (store !== undefined) here.add(store);
+    const hash = now.hashes.get(info.id);
+    const is = info.paused || now.taken(info.id) ? 'paused' as const : 'on' as const;
+    const title = info.title.replace(/[\u0000-\u001f]+/g, ' ').trim().slice(0, MAX_TITLE);
+    own.push({
+      folder: info.id, ...(store === undefined ? {} : { store }), is, ...(hash === undefined ? {} : { hash }), ...newest(noted, store, self),
+      ...(title ? { title } : {}), ...(info.dashboard === undefined ? {} : { dashboard: true as const }), ...(info.devices ? { devices: info.devices } : {}),
+    });
+    if (store !== undefined && (forCompany(now.cameBy(info.id)) || companyOrders.some(({ order }) => order.plugin === store))) {
+      company.push({ folder: nameOf(store), store, is, ...(hash === undefined ? {} : { hash }), ...newest(companyOrders, store, self) });
+    }
+  }
+  const absent = (orders: readonly Noted[]): ReportLine[] => [...new Set(orders.map(({ order }) => order.plugin))].filter((plugin) => !here.has(plugin)).sort()
+    .map((store) => ({ folder: nameOf(store), store, is: 'absent' as const, ...newest(orders, store, self) }));
+  own.push(...absent(noted));
+  company.push(...absent(companyOrders));
+  const bars = [...now.bars].sort((a, b) => (a.key < b.key ? -1 : 1)).map(({ key, bar }) => [key, { off: [...bar.off], order: [...bar.order] }] as const);
+  return {
+    own: { plugins: own.slice(0, MAX_LINES), ...(bars.length ? { bars: Object.fromEntries(bars) } : {}) },
+    company: { plugins: company.slice(0, MAX_LINES) },
+  };
+}
+
+/** The order about it that got furthest last, and of several from one moment the one that counts first. */
+function newest(orders: readonly Noted[], plugin: string | undefined, self: Side): Pick<ReportLine, 'order'> {
+  const about = orders.filter(({ order }) => order.plugin === plugin);
+  if (!about.length) return {};
+  const last = Math.max(...about.map(({ note }) => note.at));
+  const [first] = ranked(about.filter(({ note }) => note.at === last).map(({ order }) => order), self);
+  const { stage, why } = about.find(({ order }) => order.id === first.id)!.note;
+  return { order: { id: first.id, stage, ...(why ? { why } : {}) } };
+}

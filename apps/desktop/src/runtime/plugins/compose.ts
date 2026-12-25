@@ -7,6 +7,7 @@ import { withoutPlugin } from '../../shared/model/plugins.ts';
 import type { SettingsPatch } from '../../shared/model/system.ts';
 import type { RuntimeServices } from '../contracts.ts';
 import '../contracts/plugins.ts';
+import { DevicesRepo } from '../devices/repo.ts';
 import { sendSignal } from '../library/hub.ts';
 import { OwnEvents } from '../rpc/own-events.ts';
 import type { RpcServer } from '../rpc/server.ts';
@@ -15,6 +16,8 @@ import { KvRepo } from '../store/kv.ts';
 import type { Supervisor } from '../system/supervisor.ts';
 import { PluginRunner } from './code.ts';
 import { pluginProgram } from './host/process.ts';
+import { onOrderRows, OrderRows } from './orders/store.ts';
+import { OrderWorker } from './orders/worker.ts';
 import { followPluginProviders } from './provider-login.ts';
 import { Plugins } from './service.ts';
 import { PluginStore } from './store/service.ts';
@@ -62,5 +65,19 @@ export function startPluginCode(s: RuntimeServices, by: { supervisor: Supervisor
   plugins.follow(code, tools);
   const endLogins = followPluginProviders(s, code);
   void code.start().catch((error: unknown) => s.log.warn('the plugins\' code could not be started', { error: String(error) }));
-  return { stop: () => { endLogins(); return code.stop(); } };
+  const orders = s.pluginStore && ordersFor(s, plugins, s.pluginStore); // now, so that what one installs or removes meets the runner
+  orders?.start();
+  return { stop: () => { orders?.stop(); endLogins(); return code.stop(); } };
+}
+
+/** Carries out here what another PC ordered. */
+function ordersFor(s: RuntimeServices, plugins: Plugins, store: PluginStore): OrderWorker {
+  const devices = new DevicesRepo(s.db);
+  return new OrderWorker({
+    rows: new OrderRows(s.db), listen: (listener) => onOrderRows(s.db, listener), bus: s.bus, numbers: () => s.numbers, now: () => s.clock.now(), log: s.log,
+    secure: () => modeOf(s.security) !== 'trust', store, plugins, choice: () => s.settings.get().plugins,
+    choose: (patch) => { s.settings.update({ plugins: patch } as unknown as SettingsPatch); },
+    deviceId: (key) => devices.list().find(({ publicKey }) => publicKey === key)?.id, deviceKey: (id) => devices.get(id)?.publicKey,
+    notify: (notice) => s.notifications?.notify(notice),
+  });
 }

@@ -2,8 +2,8 @@
 // (devices/sync/kinds/plugin-orders.ts); the notes never do, because no other PC may say what this one has done:
 // - an order is carried out once, by its id: cancelled and sent again, or brought by a second PC, it is still the same one;
 // - who brought an order is noted beside it, since a PC judges an order also by whose PC it came from (rules.ts).
-// Owns: these rows (kv 'plugin-orders', 'plugin-orders-from', 'plugin-orders-done', 'plugin-reports'), and saying that one
-// changed. Never: whether an order counts (rules.ts), or doing what it says.
+// Owns: these rows (kv 'plugin-orders', 'plugin-orders-from', 'plugin-orders-done', 'plugin-orders-paused', 'plugin-reports'),
+// and saying that one changed. Never: whether an order counts (rules.ts), or doing what it says.
 
 import type { Db } from '../../db/database.ts';
 import { KvRepo } from '../../store/kv.ts';
@@ -14,6 +14,7 @@ import {
 const ROWS = 'plugin-orders';
 const FROM = 'plugin-orders-from';
 const DONE = 'plugin-orders-done';
+const PAUSED = 'plugin-orders-paused';
 const HERE = 'plugin-reports';
 
 /** One row changed: made here, so it has to travel, or arrived. */
@@ -50,9 +51,17 @@ export class OrderRows {
   held(): HeldOrder[] {
     return this.kv.list<unknown>(ROWS).flatMap(({ key, value, updatedAt }) => {
       const order = readOrder(key, value);
-      const passer = this.kv.get<string>(FROM, key);
-      return order ? [{ key, order, ...(passer === undefined ? {} : { passer }), at: updatedAt }] : [];
+      return order ? [{ ...this.with(key, order), at: updatedAt }] : [];
     });
+  }
+  /** One of them as it lies here now. */
+  one(key: string): Omit<HeldOrder, 'at'> | undefined {
+    const order = this.order(key);
+    return order && this.with(key, order);
+  }
+  private with(key: string, order: Order): Omit<HeldOrder, 'at'> {
+    const passer = this.kv.get<string>(FROM, key);
+    return { key, order, ...(passer === undefined ? {} : { passer }) };
   }
 
   /** An order made on this PC. It takes the place of the same person's earlier one about the same plugin at the same place. */
@@ -83,6 +92,12 @@ export class OrderRows {
 
   note(id: string): OrderNote | undefined { return this.kv.get<OrderNote>(DONE, id); }
   setNote(id: string, note: OrderNote): void { this.kv.set(DONE, id, note, note.at); }
+
+  /** The folders that somebody else's order paused here, each with that order's id. */
+  paused(folder: string): string | undefined { return this.kv.get<string>(PAUSED, folder); }
+  pausedFolders(): string[] { return this.kv.list(PAUSED).map(({ key }) => key); }
+  setPaused(folder: string, id: string, at: number): void { this.kv.set(PAUSED, folder, id, at); }
+  dropPaused(folder: string): void { this.kv.delete(PAUSED, folder); }
 
   report(key: string): Report | undefined {
     const at = readReportKey(key);

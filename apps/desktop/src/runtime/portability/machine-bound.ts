@@ -129,7 +129,7 @@ const LINK_NAMESPACES: readonly string[] = [
   'cloud.jobs', 'cloud.jobs.owed', 'cloud.machines', 'shell.background', 'split.command', 'split_worktrees',
   'sync.browser', 'sync.feed', 'sync.files', 'sync.has', 'sync.home', 'sync.home.folder', 'sync.home.word', 'sync.home.told',
   'sync.homes', 'sync.pos', 'sync.push', 'sync.vapid', 'sync.roster', 'sync.sent', 'sync.tabs',
-  'plugin-orders', 'plugin-orders-from', 'plugin-orders-done', 'plugin-orders-asked', 'plugin-reports',
+  'plugin-orders', 'plugin-orders-from', 'plugin-orders-done', 'plugin-orders-paused', 'plugin-orders-asked', 'plugin-reports',
 ];
 /** Tables whose rows belong to the original's connections: its tokens, shared folders, CLI sessions and the paths it manages. */
 const LINK_TABLES: readonly string[] = ['tokens', 'push_subscriptions', 'folder_files', 'engine_sessions', 'managed_paths'];

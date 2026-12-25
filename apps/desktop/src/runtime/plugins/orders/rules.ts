@@ -127,6 +127,20 @@ export const ranked = <T extends Address>(orders: readonly T[], self: Side): T[]
 /** The order a plugin came here by; none when the person installed it on this PC. */
 export type CameBy = Pick<Address, 'orderer'> & { on: Scope['on'] };
 
+const isOwn = (came: CameBy, self: Side): boolean => came.orderer === self.user.ref && came.on !== 'company';
+
+/**
+ * What stands about how a plugin came here once this order has installed or updated it. What lay here because the person
+ * wanted it stays theirs, whoever updates it; what came by a CEO's order can come to be for more PCs, never for fewer.
+ */
+export function cameNow(order: Address, here: { came?: CameBy } | undefined, self: Side): CameBy | undefined {
+  const by: CameBy = { orderer: order.orderer, on: order.scope.on };
+  if (!here) return by;
+  const { came } = here;
+  if (!came || isOwn(came, self) || isOwn(by, self)) return came;
+  return WIDTH[by.on] > WIDTH[came.on] ? by : came;
+}
+
 /**
  * Whether an order to pause, continue or remove reaches a plugin that is here. A person's order for their own PCs reaches
  * all of theirs. A CEO's, and one for the whole company, reaches only what came by such an order, for as many PCs or for
@@ -134,6 +148,6 @@ export type CameBy = Pick<Address, 'orderer'> & { on: Scope['on'] };
  */
 export function reaches(order: Address, came: CameBy | undefined, self: Side): boolean {
   if (order.orderer === self.user.ref && order.scope.on !== 'company') return true;
-  if (!came || (came.orderer === self.user.ref && came.on !== 'company')) return false;
+  if (!came || isOwn(came, self)) return false;
   return WIDTH[came.on] >= WIDTH[order.scope.on];
 }
