@@ -1,9 +1,4 @@
-# The third training: the second one's sounds, and once more every clip in a room about as loud as the voice, because soft calls over a room's noise
-# got worse in the second. Also "Hey Alter" as a look-alike. The recipes are those of two-short and two-lost, the last one also 64 wide.
-1 mix 1 loud talk-train-3-10 talk-choose-2-10 voices-de-60 voices-en-75 clean1 as:rows-loud-a
-1 mix 1 loud talk-train-3-10 talk-choose-2-10 turn-de-1-400-1500-9500 turn-en-0-400-1500-9500 foreign-300 pocket-0-40 joined-20 others-supertonic-de others-supertonic-en others-supertonic-xx clean1 as:rows-loud-b
-1 mix 1 loud talk-train-3-10 talk-choose-2-10 voices-de-short voices-en-short turn-de-short voices-lost turn-de-lost clean-short as:rows-loud-c
-1 voices de 12 alter as:voices-alter
-2 train 16000 128 1,2,4,8,4,2 3 talk-train-3-10 talk-choose-2-10 rows-old-2 rows-short-2 rows-loud-a rows-loud-b rows-loud-c voices-alter as:three-short
-2 train 16000 128 1,2,4,8,4,2 3 talk-train-3-10 talk-choose-2-10 rows-old-2 rows-short-2 rows-lost rows-still-train rows-still-choose rows-loud-a rows-loud-b rows-loud-c voices-alter as:three-lost
-2 train 16000 64 1,2,4,8,4,2 3 talk-train-3-10 talk-choose-2-10 rows-old-2 rows-short-2 rows-lost rows-still-train rows-still-choose rows-loud-a rows-loud-b rows-loud-c voices-alter as:three-lost-small
+# The fourth training: as wide as the net in the app (192). The nets of the third, 128 wide, hear soft calls in a room as loud as the voice half as often;
+# mid1 (128 wide, the sounds of the net in the app) does so too, so the width is what they lack, not the sounds. Sounds and recipes are those of three-short and three-lost.
+1 train 20000 192 1,2,4,8,4,2 3 talk-train-3-10 talk-choose-2-10 rows-old-2 rows-short-2 rows-loud-a rows-loud-b rows-loud-c voices-alter as:four-short
+1 train 20000 192 1,2,4,8,4,2 3 talk-train-3-10 talk-choose-2-10 rows-old-2 rows-short-2 rows-lost rows-still-train rows-still-choose rows-loud-a rows-loud-b rows-loud-c voices-alter as:four-lost
