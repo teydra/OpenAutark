@@ -1,25 +1,26 @@
 // Asks a small model what the words after "Hey Autark" want (spoken-reading.ts holds the question and reads the answer), with
 // the chats and open tasks they may be for in front of it. A person stands there and waits, so the direct request on the
-// ChatGPT plan goes first (engines/lean-codex.ts, purpose 'spoken'; about 1.5 s); without one the decisions' model is asked
-// with what is left of the time. The phone waits ten seconds for its PC (WakeTalk.READ_MS): no answer by then is no answer.
-// No answer is never an error here: the caller still has the exact names and keeps the words.
+// ChatGPT plan goes first (engines/lean-codex.ts, purpose 'spoken'; about 1.5 s); without one the decisions' model is asked,
+// each time in a new conversation (spoken-stand-in.ts), with what is left of the time. The phone waits ten seconds for its
+// PC (WakeTalk.READ_MS): no answer by then is no answer. That is never an error here: the caller still has the exact names and keeps the words.
 // The time of a reminder, whether the person has said all of it, and whether a call was taken back are small questions of their own,
 // sent at the same moment (spoken-reading.ts TIME_SYSTEM says why). What a locked phone or a doubtful take needs besides stands in the reading itself.
 // The small model also says whether a take began with the name at all, when the phone's own check of its text cannot tell
 // (nameModel; the question is spoken-name.ts), and whether words after the phone's own line are for Autark (afterModel;
-// spoken-after.ts). Only the one they were measured with: any other, or none, is no answer there.
+// spoken-after.ts). Only the one they were measured with: any other, or none, is no answer there; the stand-in then opens for
+// the reading that comes next.
 // Owns: which places are shown, and those asks. Never: what a reading leads to (spoken-command.ts); the words stay out of the log.
 
 import { isPersonId } from '../../shared/model/people.ts';
 import type { Task } from '../../shared/model/tasks.ts';
 import type { RuntimeServices } from '../contracts.ts';
 import type { NameDeps } from '../chat/titles.ts';
-import { createEngineRunner } from '../decision/engine-runner.ts';
 import { LEAN_DECISIONS, leanCodex, leanDecides, type LeanCall } from '../engines/lean-codex.ts';
 import { relatedWork } from '../tasks/related.ts';
 import type { CallTarget } from './auto-target.ts';
 import { AFTER_SCHEMA, AFTER_SYSTEM, afterSure } from './spoken-after.ts';
 import { NAME_SCHEMA, NAME_SYSTEM, nameSure, type AskName } from './spoken-name.ts';
+import { standInOf, type StandIn } from './spoken-stand-in.ts';
 import { BACK_SCHEMA, BACK_SYSTEM, backInput, DONE_SCHEMA, DONE_SYSTEM, doneInput, mayBeLater, readingInput, readingOf, readingSchema, readingSystem, TIME_SCHEMA, TIME_SYSTEM, timeInput, withBack, withDone, withLater, withTime, type ReadingAsk, type SpokenPlace, type SpokenReading, type Want } from './spoken-reading.ts';
 import { pieces } from './spoken-words.ts';
 
@@ -46,8 +47,7 @@ const TASKS_OWN = 12;
 const TITLE_CHARS = 90;
 
 /** The model's reading; undefined when none can answer now, or in time, or in the asked form. */
-export function spokenModel(s: RuntimeServices, plan: typeof leanCodex = leanCodex): ReadSpoken {
-  const helper = createEngineRunner(s);
+export function spokenModel(s: RuntimeServices, plan: typeof leanCodex = leanCodex, standIn: (s: RuntimeServices) => Pick<StandIn, 'ask'> = standInOf): ReadSpoken {
   return async (ask) => {
     const by = ask.by ?? s.clock.now() + TOTAL_MS;
     const input = readingInput(ask), system = readingSystem(ask), schema = readingSchema(ask);
@@ -72,8 +72,7 @@ export function spokenModel(s: RuntimeServices, plan: typeof leanCodex = leanCod
       }
       const left = by - s.clock.now();
       if (left < LEAST_MS || !s.decisions.available()) return undefined;
-      const answer = await helper({ purpose: 'decision', system, prompt: input, schema, effort: 'low', deadlineMs: left, signal: AbortSignal.timeout(left), allowPaid: false });
-      return readingOf(answer.structured === undefined ? answer.text : JSON.stringify(answer.structured), ask);
+      return readingOf(await standIn(s).ask(ask, left), ask);
     } catch (error) {
       s.log.warn('spoken words not read by a model', { error: error instanceof Error ? error.message : 'unknown' });
       return undefined;
@@ -82,14 +81,17 @@ export function spokenModel(s: RuntimeServices, plan: typeof leanCodex = leanCod
 }
 
 /** How sure the model is that a take began with the name; undefined when it cannot answer now, or in time, or in the asked form. */
-export const nameModel = (s: RuntimeServices): AskName => yesModel(s, NAME_SYSTEM, NAME_SCHEMA, nameSure);
+export const nameModel = (s: RuntimeServices, standIn?: (s: RuntimeServices) => Pick<StandIn, 'warm'>): AskName => yesModel(s, NAME_SYSTEM, NAME_SCHEMA, nameSure, standIn);
 
 /** … that the words go on with the phone's line. */
 export const afterModel = (s: RuntimeServices): AskName => yesModel(s, AFTER_SYSTEM, AFTER_SCHEMA, afterSure);
 
-function yesModel(s: RuntimeServices, system: string, schema: Record<string, unknown>, sureOf: (answer: string) => number | undefined): AskName {
+function yesModel(s: RuntimeServices, system: string, schema: Record<string, unknown>, sureOf: (answer: string) => number | undefined, standIn: (s: RuntimeServices) => Pick<StandIn, 'warm'> = standInOf): AskName {
   return async (input) => {
-    if (!leanDecides(s, PURPOSE)) return undefined;
+    if (!leanDecides(s, PURPOSE)) {
+      if (s.decisions?.available()) standIn(s).warm();
+      return undefined;
+    }
     const answer = await leanCodex(s, { system, input, schema, tier: LEAN_DECISIONS.get(PURPOSE), effort: 'low', purpose: PURPOSE, timeoutMs: NAME_MS, hedgeMs: HEDGE_MS });
     return answer && sureOf(answer.text);
   };
