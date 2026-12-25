@@ -19,7 +19,7 @@ import type { AgentActivity, Run } from '../../../src/shared/model/runs.ts';
 import type { SplitGroupView } from '../../../src/shared/model/splits.ts';
 import type { FakeNumbers } from '../devices/sync-net.ts';
 import { type At, code, LENA, MARA, OTTO, pc, SECOND } from './ceo-pc.ts';
-import { OWNER, PHONE, settle, TestClient } from './s1-helpers.ts';
+import { OWNER, settle, TestClient } from './s1-helpers.ts';
 
 /** Otto's turns: one in each CEO's chat and one outside any chat, each with one step. */
 function works(at: At): void {
@@ -122,7 +122,7 @@ for (const user of [1, 2] as const) {
   test(`CEO ${user}: the notice of an answer in the other CEO's chat, which holds its words, reaches no window, phone or page here`, async (t) => {
     const at = pc(t, user);
     const group = at.chats.create({ agentIds: [OTTO, MARA], createdBy: 'human' });
-    const phone = new TestClient(at.server, { ...PHONE, secure: true }); // over plain http a phone hears no notice at all (rpc/scopes.ts)
+    const phone = new TestClient(at.server, { kind: 'device', deviceId: 'dev_phone', secure: true }); // over plain http a phone hears no notice at all (rpc/scopes.ts)
     const page = new TestClient(at.server, PAGE_SCOPE);
     const agents = session(at);
     for (const client of [at.window, phone, page, agents]) await client.call('events.subscribe', { topics: ['system'] });
