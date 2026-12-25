@@ -57,6 +57,7 @@ export class Engine {
   private actAt = Infinity;
   /** The earliest next look: a big folder is not read without a pause. */
   private rested = 0;
+  /** When this pass began to hash, or to place. */
   private began = 0;
   private listing: Listing | undefined;
   /** The source changed, and its list had no room on the way here. */
@@ -179,7 +180,6 @@ export class Engine {
 
   private async pass(): Promise<void> {
     if (this.stopped) return;
-    this.began = now();
     this.actAt = Infinity;
     try {
       if (await this.enter()) {
@@ -336,7 +336,6 @@ export class Engine {
   private async act(): Promise<void> {
     if (!this.listing) return;
     const { store, source } = this.o;
-    this.began = now();
     const giveWay = givingWay(); // files that only wait cost no real wait, and there may be thousands
     const notes = store.notes();
     const todo: Array<{ rel: string; size: number; sha: string; holders: string[] }> = [];
@@ -363,6 +362,7 @@ export class Engine {
     for (const sha of this.spare.keys()) if (!this.wants.has(sha)) this.spare.delete(sha);
     this.bringer.begin(this.wants);
     let moved = false;
+    this.began = now(); // gathering is no part of the time to place: where it takes longer than that, nothing would ever arrive
     for (const { rel, size, sha, holders } of todo.sort((a, b) => a.size - b.size)) {
       await giveWay();
       if (this.stopped) return;
