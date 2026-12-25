@@ -130,7 +130,10 @@ export async function applyLines(sync: DeviceSync, incoming: readonly unknown[],
         else if (!took.scoped) took.wire = { ...took.wire, l: line.l + 1, at: s.clock.now(), by: self.id }; // above the line it beats, so it wins on an older app too
       }
       // A plan this person changed on another PC of theirs, which may not have heard of a version this one let rest: it goes on above that one, or it is lost where that was made.
-      if (wire.k === 'accounts' && took.wire.s && self.user.n === from.user.n && took.wire.l <= sync.feed.passed()) took.wire = { ...took.wire, l: sync.feed.clock(), at: s.clock.now(), by: self.id };
+      if (wire.k === 'accounts' && took.wire.s && self.user.n === from.user.n && took.wire.l <= sync.feed.passed()) {
+        took.wire = { ...took.wire, l: sync.feed.clock(), at: s.clock.now(), by: self.id };
+        again = true; // told also where the content is the same
+      }
       const ctx: Ctx = { s, first: first && !took.person, from, at: wire.at, by: wire.by, ...(line ? { local: { at: line.at } } : {}), overtaken: () => {
         const now = sync.feed.get(took.wire.k, took.wire.id);
         return now !== undefined && !newer(took.wire, now, from, self);

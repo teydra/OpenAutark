@@ -86,6 +86,27 @@ test('the host opens the plan on their second PC, which never reached Lena\'s: t
   assert.deepEqual(words(c), all(c).map(() => ({ was: HOST, at: 50 })));
 });
 
+test('the host opens the plan on their second PC, which was off, while the first PC\'s own list was further than her removal: it still arrives at Lena\'s', async (t) => {
+  const c = await apart(t);
+  save(c.host, onlyMe(20));
+  await settled();
+  c.part(c.host2, c.host);
+  ahead(c.lena, ceos());
+  repo(c.lena).remove(ID); // as an older app removes it: its line does not say who did
+  c.lena.h.bus.emit('account.removed', { id: ID } as never);
+  for (let i = 0; i < 40; i++) save(c.host, { id: 'acc_other', email: 'other@example.com', label: `Other ${i}` });
+  await settled();
+  await c.meet(c.host, c.lena, c.lena2);
+  await atRest(c, 'the host\'s first PC and Lena\'s together again');
+  assert.ok(version(c.lena).l < c.host.sync.core.feed.clock() - 1, 'the first PC\'s list is further than her removal');
+
+  save(c.host2, opened(HOST, 50));
+  assert.ok(version(c.host2).l < version(c.lena).l, 'the second PC\'s change is behind it');
+  await c.meet(c.host, c.host2);
+  await atRest(c, 'the host\'s second PC is back');
+  assert.deepEqual(words(c), all(c).map(() => ({ was: HOST, at: 50 })));
+});
+
 test('a removal that names nobody meets a plan the host keeps: it stays, nobody answers, and the plan arrives again once it is opened', async (t) => {
   const c = await apart(t);
   save(c.host, onlyMe(20));

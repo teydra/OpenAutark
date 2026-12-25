@@ -134,10 +134,11 @@ export class Feed {
 
   /**
    * Another PC's version `l` of something that stays as it is here: nothing is sent, but the next change made here goes above it.
-   * Kept as a line of its own at place 0, before every position, so no other device is ever told of it.
+   * Kept as a line of its own at place 0, before every position, so no other device is ever told of it. Also when this list is
+   * further already: a change from another PC of this person may still be behind `l` (apply.ts).
    */
   past(l: number): void {
-    if (l < this.clock()) return;
+    if (l <= this.passed()) return;
     this.db.run("INSERT INTO feed (kind, id, seq, l, at) VALUES ('clock', '', 0, ?, 0) ON CONFLICT (kind, id) DO UPDATE SET l = MAX(l, excluded.l)", [l]);
   }
 
