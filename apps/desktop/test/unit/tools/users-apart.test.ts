@@ -32,6 +32,11 @@ const GENERAL = { key: 'general', name: 'General', description: '', skills: [], 
 const AGENT = { kind: 'owner', agentId: 'ag_tom' };
 const SCRIPT = { kind: 'owner' };
 const WINDOW = { kind: 'owner', person: true, desktop: true };
+/** Trust AI: every company method reaches its handler for an agent and a script too, companies.export among them. */
+const TRUST = {
+  security: { current: () => ({ mode: 'trust' }), check: () => 'open', gate: async () => ({ ok: true }) }, org: { get: () => ({ name: 'Tom' }) },
+  settings: { get: () => ({ security: { mode: 'trust' } }), update: () => assert.fail('nothing is saved') },
+};
 const MAIN = { kind: 'owner', main: true };
 const PHONE = { kind: 'device', deviceId: 'dev_phone' };
 const ALL = ['Blue Studio', 'Green Works', 'Blue Garden'];
@@ -297,7 +302,7 @@ test('a call starts a resting company of the same user; one of another user stay
   }
   for (const [method, params] of [['companies.export', { dir: tmp }], ['companies.leave', {}], ['companies.remove', {}], ['companies.open', {}]] as const) {
     for (const scope of [AGENT, SCRIPT]) {
-      const [other, none] = [await failed(studio.rpc(method, { ...params, id: 'company-2' }, scope)), await failed(studio.rpc(method, { ...params, id: 'company-9' }, scope))];
+      const [other, none] = [await failed(studio.rpc(method, { ...params, id: 'company-2' }, scope, TRUST)), await failed(studio.rpc(method, { ...params, id: 'company-9' }, scope, TRUST))];
       assert.deepEqual(other, none, method);
       assert.equal(other.code, 'not_found', method);
     }
@@ -344,8 +349,9 @@ test('the company methods: an agent and a script see their own user\'s companies
   const dir = path.join(tmp, 'exports');
   for (const scope of [AGENT, SCRIPT]) {
     for (const [method, params] of [['companies.remove', {}], ['companies.leave', {}], ['companies.export', { dir }], ['companies.open', {}], ['companies.open', { create: true }]] as const) {
-      const theirs = await failed(studio.rpc(method, { ...params, id: 'company-2' }, scope));
-      assert.deepEqual(theirs, await failed(studio.rpc(method, { ...params, id: 'company-9' }, scope)), `${method}: as one that is not there`);
+      const theirs = await failed(studio.rpc(method, { ...params, id: 'company-2' }, scope, TRUST));
+      assert.deepEqual(theirs, await failed(studio.rpc(method, { ...params, id: 'company-9' }, scope, TRUST)), `${method}: as one that is not there`);
+      assert.notEqual(theirs.code, 'forbidden', `${method}: the look for the company answered`);
       assert.doesNotMatch(theirs.message, /Green/);
     }
   }
@@ -365,12 +371,11 @@ test('the company methods: an agent and a script see their own user\'s companies
 
 test('an agent that may join profiles is offered none of another user, neither to join nor for a new company', BOUNDED, async (t) => {
   const { studio, blue, green } = await twoUsers(t);
-  const trust = { security: { current: () => ({ mode: 'trust' }) }, org: { get: () => ({ name: 'Tom' }) }, settings: { get: () => ({ security: { mode: 'trust' } }), update: () => assert.fail('nothing is saved') } };
-  const { companies } = await studio.rpc('companies.list', {}, AGENT, trust) as { companies: Array<{ profile?: { id: string } }> };
+  const { companies } = await studio.rpc('companies.list', {}, AGENT, TRUST) as { companies: Array<{ profile?: { id: string } }> };
   assert.deepEqual(companies.map((entry) => entry.profile?.id), [blue, blue]);
   for (const [method, more] of [['profiles.join', {}], ['profiles.createCompany', { company: 'New Place' }]] as const) {
-    const theirs = await failed(studio.rpc(method, { ...more, profileId: green }, AGENT, trust));
-    assert.deepEqual(theirs, await failed(studio.rpc(method, { ...more, profileId: randomUUID() }, AGENT, trust)), `${method}: as one that is not there`);
+    const theirs = await failed(studio.rpc(method, { ...more, profileId: green }, AGENT, TRUST));
+    assert.deepEqual(theirs, await failed(studio.rpc(method, { ...more, profileId: randomUUID() }, AGENT, TRUST)), `${method}: as one that is not there`);
   }
   assert.deepEqual(companiesOfUser(studio.app).map((entry) => entry.id), [null, 'company-3']);
   assert.deepEqual(studio.opened, []);
