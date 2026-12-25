@@ -298,7 +298,11 @@ test('6.1.43: "Not finished yet" waits like any other words while a command runs
   w.runs.finish(w.lanes.lanes.get(b)!.runId, { status: 'done', endedAt: w.clock.now() }); // B's turn ended, the app before it was told
   const again = w.restart();
   again.splits.reconcile();
-  assert.deepEqual([statusOf(again, b), errorOf(again, b)], ['queued', COMMAND_WAIT]);
+  again.splits.pump();
+  assert.deepEqual([statusOf(again, b), errorOf(again, b)], ['running', undefined], 'no failure: how its command ended is unknown now, so it goes on at once');
+  assert.ok(again.lanes.started.includes(b), 'in a new attempt');
+  const input = again.lanes.turns[again.lanes.started.indexOf(b)].notes.map((note) => note.text).join('\n');
+  assert.match(input, /Autark restarted while my background command "build b" \(bg_\w+\) ran; its outcome is unknown/);
 });
 
 test('"Finished" or its own end ends the part although its command runs: its origin reads that in one quiet line', async () => {
