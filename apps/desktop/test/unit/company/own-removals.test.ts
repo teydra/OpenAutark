@@ -151,6 +151,7 @@ for (const passedOn of [false, true]) {
     assert.deepEqual([listed(rig.a1, 'phone'), listed(rig.a2, 'phone')], [[], []]);
     assert.equal(rig.a2.numbers.users().some((user) => user.name === 'Bea'), !passedOn, 'whether the Laptop knows her');
     if (passedOn) assert.equal(removalOf(rig.a2, keyOf(phone, rig.a1))!.by, rig.a1.company.selfKey, 'it has the removal from the person\'s own Desk, signed there');
+    rig.a2.off = false; // on again: a PC that is off answers nobody
     assert.equal(stands(rig.a2, phone), 'accept', 'whose word it was goes with it');
     share(rig.a1, rig.a2);
     assert.equal(stands(rig.a2, phone), 'accept', 'and once she is in its list too');
@@ -255,7 +256,7 @@ test('the word covers that one removal: a later one of the same phone by another
   assert.equal(stands(rig.a1, phone), 'tap');
   for (const dev of [rig.a1, rig.a2, bea]) dev.clock.advance(MINUTE);
   await phone.again(rig.a1);
-  share(rig.a1, bea);
+  bea.numbers.put({ list: 'devices', entry: rig.a1.numbers.deviceByKey(keyOf(phone, rig.a1))! }); // a phone linked again reaches the other PCs as an entry of its own (numbers/lists.ts put), not with the list
   assert.deepEqual([listed(rig.a1, 'phone'), listed(bea, 'phone')], [['Pixel'], ['Pixel']]);
   for (const dev of [rig.a1, rig.a2, bea]) dev.clock.advance(MINUTE);
   bea.company.remove(keyOf(phone, rig.a1));
