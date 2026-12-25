@@ -28,8 +28,8 @@ export interface MemberStore {
   tx<T>(fn: () => T): T;
   /** The rows of the present members at a path. */
   rows(rel: string): Rows;
-  /** The paths where the present members do not all hold the same, a stretch of the folder at a time (an empty one too): who walks them gives way in between. */
-  open(): Iterable<string[]>;
+  /** The paths where the present members do not all hold the same, with their rows; a stretch of the folder at a time (an empty one too): who walks them gives way in between. */
+  open(): Iterable<ReadonlyMap<string, Rows>>;
   /** My rows: the content and the stamp it was last read with. */
   mine(): Map<string, { sha: string; seen: string }>;
   put(rel: string, row: Row, seen: string): void;
@@ -179,14 +179,18 @@ export class FolderStore {
     return this.db.all<T>(`SELECT ${what} FROM folder_files WHERE folder = ? AND rel > ?${end.length ? ' AND rel <= ?' : ''} ${rest}`, [folder, after, ...end, ...params]);
   }
 
-  /** The paths of a stretch where these members do not all hold the same: with another content, or with none where one has a file. */
-  private openIn(folder: string, stretch: Stretch, members: readonly string[]): string[] {
-    return this.inStretch<{ rel: string }>('rel', folder, stretch, `AND member IN (${members.map(() => '?').join(', ')})
-      GROUP BY rel HAVING COUNT(DISTINCT sha) > 1 OR (COUNT(*) < ? AND MAX(sha) <> '') ORDER BY rel`, [...members, members.length]).map(({ rel }) => rel);
+  /** The paths of a stretch where these members do not all hold the same – with another content, or with none where one has a file –, with their rows. */
+  private openIn(folder: string, stretch: Stretch, members: readonly string[]): Standing['open'] {
+    const open: Standing['open'] = new Map(this.inStretch<{ rel: string }>('rel', folder, stretch, `AND member IN (${members.map(() => '?').join(', ')})
+      GROUP BY rel HAVING COUNT(DISTINCT sha) > 1 OR (COUNT(*) < ? AND MAX(sha) <> '') ORDER BY rel`, [...members, members.length]).map(({ rel }) => [rel, new Map()]));
+    if (open.size) { // read in one go: asking for each path takes ten times as long, and there may be thousands
+      for (const line of this.inStretch<Line & { rel: string }>('*', folder, stretch, 'ORDER BY rel, member')) if (members.includes(line.member)) open.get(line.rel)?.set(line.member, rowOf(line));
+    }
+    return open;
   }
 
-  /** The open paths of a folder, a stretch at a time. */
-  *open(folder: string): Generator<string[]> {
+  /** The open paths of a folder with the rows of its members, a stretch at a time. */
+  *open(folder: string): Generator<Standing['open']> {
     const members = [...this.members(folder).keys()];
     for (const stretch of this.stretches(folder)) yield this.openIn(folder, stretch, members);
   }
@@ -194,10 +198,7 @@ export class FolderStore {
   /** How a folder stands with these members, a stretch at a time. */
   *standing(folder: string, members: readonly string[]): Generator<Standing> {
     for (const stretch of this.stretches(folder)) {
-      const open = new Map(this.openIn(folder, stretch, members).map((rel) => [rel, new Map<string, Row>()]));
-      if (open.size) {
-        for (const line of this.inStretch<Line & { rel: string }>('*', folder, stretch, 'ORDER BY rel, member')) if (members.includes(line.member)) open.get(line.rel)?.set(line.member, rowOf(line));
-      }
+      const open = this.openIn(folder, stretch, members);
       const files = this.inStretch<{ member: string; n: number }>('member, COUNT(*) AS n', folder, stretch, "AND sha <> '' GROUP BY member");
       yield { open, files: new Map(files.map(({ member, n }) => [member, Number(n)])) };
     }

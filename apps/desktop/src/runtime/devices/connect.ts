@@ -317,7 +317,8 @@ export function createDevices(input: DevicesInput): Devices {
       here, device: (id) => devicesRepo.get(id), mesh, now: () => s.clock.now(), log: s.log,
       own: () => s.accounts.ownOffers?.() ?? Promise.resolve([]),
       use: (key, everyone) => s.accounts.useFound?.(key, everyone) ?? Promise.reject(new WorkforceError('unavailable', 'Plans cannot be used on that PC.')),
-      removed: () => s.accounts.removedPlans?.() ?? [], takeRemoved: (logins) => s.accounts.takeRemoved?.(logins) ?? Promise.resolve(false),
+      removed: () => s.accounts.removedPlans?.() ?? [], removedRows: () => s.accounts.removedRows?.() ?? [],
+      takeRemoved: (logins, rows) => s.accounts.takeRemoved?.(logins, rows) ?? Promise.resolve(false),
     });
     s.accounts.setOtherPcs(planOffers);
   }
