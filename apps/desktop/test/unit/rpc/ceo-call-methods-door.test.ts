@@ -11,10 +11,15 @@ import assert from 'node:assert/strict';
 import { ownerPersonId } from '../../../src/runtime/calls/call-row.ts';
 import { createCalls, stopCalls } from '../../../src/runtime/calls/wiring.ts';
 import type { UserEntry } from '../../../src/runtime/numbers/types.ts';
+import type { ClientScope } from '../../../src/shared/api/protocol.ts';
 import { SYSTEM_ID } from '../../../src/shared/ids.ts';
 import type { CallRecord } from '../../../src/shared/model/call.ts';
 import { code, FIRST, MARA, OTTO, pc } from './ceo-pc.ts';
-import { OWNER, PHONE, TestClient } from './s1-helpers.ts';
+import { TestClient } from './s1-helpers.ts';
+
+// Peers and signals go only to the app's own window and to a phone on a secured line (rpc/call-signal.ts callSignalKey).
+const WINDOW: ClientScope = { kind: 'owner', person: true, desktop: true };
+const SECURE_PHONE: ClientScope = { kind: 'device', deviceId: 'dev_phone', secure: true };
 
 function withCalls(t: TestContext, user: 1 | 2, users?: UserEntry[]) {
   const at = pc(t, user, users);
@@ -33,8 +38,7 @@ function withCalls(t: TestContext, user: 1 | 2, users?: UserEntry[]) {
   };
   const lines = (id: string) => at.chats.messages(id, { limit: 50 }).length;
   const group = at.chats.create({ title: 'Office', agentIds: [OTTO, MARA], createdBy: 'human' }).id;
-  // Peers and signals go only to the app's own window and to a phone on a secured line (rpc/call-signal.ts callSignalKey).
-  const window = new TestClient(at.server, { ...OWNER, desktop: true }), phone = new TestClient(at.server, { ...PHONE, secure: true });
+  const window = new TestClient(at.server, WINDOW), phone = new TestClient(at.server, SECURE_PHONE);
   return { at, rings, running, lines, group, window, phone };
 }
 
