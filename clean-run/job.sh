@@ -4,9 +4,9 @@
 # Runs as a user of its own: the runtime then finds no login of the machine, and root's rights do not hide a refused write.
 set -u
 SIZE=${1:-small}
-BASE=97a9cf412d7aeb3a190b5043c7d3a37fff9799ed   # public commit, the build "before the update"
-HEAD_NAME=0b9163c8dc                             # the commit under test, not public: it comes as change.patch
-TREE=72ad32d0ee82a47e8a8b2dd32fd3bc3fcdca3b6b    # its tree: what lies here has to be exactly that
+BASE=5491e758ba44066d015a5775f8c1957421f7ee34   # public commit (train 18 on main), the build "before the update"
+HEAD_NAME=6de33a798a                             # the commit under test, not public: it comes as change.patch
+TREE=4e8e3f98deeb8fda6e2834c8e2638a00b705e3f2    # its tree: what lies here has to be exactly that
 U=cleanrun; H=/home/$U
 if [ "$(id -u)" = 0 ]; then
   j=$PWD; echo "machine: $(uname -r), $(nproc) processors, $(free -m | awk '/Mem/{print $2" MB, free "$7}'), $(df -h / | awk 'NR==2{print $4" disk free"}')"

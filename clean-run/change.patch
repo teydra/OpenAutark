@@ -6,7 +6,7 @@ index 5bcd6af600a780e4c6dde8b49e2daf4155750548..1292e8301ed2fbabeaf033a4b0da319e
 -What follows is my handover and the messages still open, each once under its chat id; nothing of what came before is lost. If something seems to be missing, such as a detail, a decision or an exact wording, I look it up rather than guess: `context.restore <id>` returns an original, `chat.read` the messages of a chat.
 +What follows is my handover and the messages still open, each once under its chat id; what came before can still be read (of an older tool output I only hid, just the beginning may be left). If something seems to be missing, such as a detail, a decision or an exact wording, I look it up rather than guess: `context.restore <id>` returns an original, `chat.read` the messages of a chat.
 diff --git a/apps/desktop/resources/texts.json b/apps/desktop/resources/texts.json
-index 5aeef73b56359a074d271c6a794dcfc10dc1479f..03217077708ca1a573fa637aa645f59bd44b703b 100644
+index e315a04badecb5b90c2efff49817c159b56b6f20..9aab8643e986d082194d52f5559f04cb563feb32 100644
 --- a/apps/desktop/resources/texts.json
 +++ b/apps/desktop/resources/texts.json
 @@ -5,3 +5,3 @@
@@ -17,12 +17,12 @@ index 5aeef73b56359a074d271c6a794dcfc10dc1479f..03217077708ca1a573fa637aa645f59b
 +   "sha256": "e866262e673381227153cbc2a63aa0219aca0feb0d59d21c02e57bd1c93a5737",
 +   "minApp": "0.3.76-beta.7",
 diff --git a/apps/desktop/resources/updates.md b/apps/desktop/resources/updates.md
-index 09bb3c1a49de55fccda5f2a3faf30b0543212995..f0722dbfaffaced336e9c9d469252b464dbb46b8 100644
+index 712a9a4d14673ee0e085e9852c2bc1f10445062b..c273a98ebb202c73eaacff6f642ec032992f4575 100644
 --- a/apps/desktop/resources/updates.md
 +++ b/apps/desktop/resources/updates.md
-@@ -20,0 +21,3 @@ one after it names what came since its last beta, for who skips the betas reads
+@@ -43,0 +44,3 @@ one after it names what came since its last beta, for who skips the betas reads
 +- Old tool answers (16.1.16): when a long answer is cut short, Autark stores the full text separately. From this version on, it can remove that extra copy after three days if nothing needs it. Files already on this device before the update and files you saved yourself stay. Cleanup runs in short rounds after a turn ends, at most once an hour. Check: a step says the full output was cleaned up. The part in the step is still there. Fix: if you need more, read the source again.
-+- Steps of old work (16.1.16): by default Autark clears tool calls and other steps 30 days after a turn ends. While the database uses more than 1 GB, older steps can go after seven days, and while it uses more than 2 GB after three. The database reuses the space rather than shrinking. Chats, final answers and costs stay, as do the latest 60 main turns per agent, the work of open groups and calls an agent kept or rewrote. Check: in settings.json under `lifecycle.retention.traceDays`, an old default of 90 or 0, including 0 under “Default: 90”, changes to 30 once, at the first start after the update. Fix: if you chose 0 or 90 yourself, set it again after updating, on each of your PCs once that PC has updated; from then on it stays there, also after a step back to an older version. A 0 keeps all steps and the separate full texts above. Nothing is removed while settings.json, or its part about old work, cannot be used.
++- Steps of old work (16.1.16): by default Autark clears tool calls and other steps 30 days after a turn ends. While the database uses more than 1 GB, older steps can go after seven days, and while it uses more than 2 GB after three days. The database reuses the space rather than shrinking. Chats, final answers and costs stay, as do the latest 60 main turns per agent, the work of open groups and calls an agent kept or rewrote. Check: in settings.json under `lifecycle.retention.traceDays`, an old default of 90 or 0, including 0 under “Default: 90”, changes to 30 once, at the first start after the update. Fix: if you chose 0 or 90 yourself, set it again after updating, on each of your PCs once that PC has updated; from then on it stays there, also after a step back to an older version. A 0 keeps all steps and the separate full texts above. Nothing is removed while settings.json, or its part about old work, cannot be used.
 +- Installer downloads (16.1.16): when no update is available, the Windows updater can remove a second copy of the installer after a day. It checks both copies against the download record and keeps the one used for future updates. Nothing to repair.
 diff --git a/apps/desktop/src/main/updates/resume-download.ts b/apps/desktop/src/main/updates/resume-download.ts
 index 8d71be3921539545205347fd7acbc4ea903c0fad..a0adf896077e25f2ceb733210d3119d3b611dacd 100644
@@ -79,14 +79,14 @@ index 8d71be3921539545205347fd7acbc4ea903c0fad..a0adf896077e25f2ceb733210d3119d3
 +}
 +
 diff --git a/apps/desktop/src/runtime/agents/compact.ts b/apps/desktop/src/runtime/agents/compact.ts
-index d7e7c3a337e8af805cb5183c85f15ed87d7e74e6..24c1e98eeba00ff2667997331b8446e383073cda 100644
+index f5d6b691bee42ae2b57be3b76a9a0b83125f495c..f1f2e8fcce6d7113990241295333e5ab4e8ef321 100644
 --- a/apps/desktop/src/runtime/agents/compact.ts
 +++ b/apps/desktop/src/runtime/agents/compact.ts
 @@ -80 +80 @@ Then call compact again with what should change, any of (an id is as the list be
 -The changes apply from my next turn. Nothing is lost: context.restore {id} reads any original, chat.read with query finds older lines.`;
 +The changes apply from my next turn. Nothing I keep or rewrite is lost: context.restore {id} reads its original. Of an older tool output I only hid, just the beginning may be left. chat.read with query finds older lines.`;
 diff --git a/apps/desktop/src/runtime/compose/data-lifecycle.ts b/apps/desktop/src/runtime/compose/data-lifecycle.ts
-index 91f02335413fa1fac10b7558071592c6013daae6..52cdb66e1c4fd312455c979d7f5301c25c3c4815 100644
+index 7c8886aa9ae0c53a3b2c402d9d6608208f6c243b..6aa35fb57b515052de92de7939af5d109c01cc96 100644
 --- a/apps/desktop/src/runtime/compose/data-lifecycle.ts
 +++ b/apps/desktop/src/runtime/compose/data-lifecycle.ts
 @@ -1,3 +1,2 @@
@@ -103,18 +103,18 @@ index 91f02335413fa1fac10b7558071592c6013daae6..52cdb66e1c4fd312455c979d7f5301c2
 +import { outputCleanup, type OutputCleanupDeps } from '../files/output-cleanup.ts';
 +import { journalFence } from '../files/tool-outputs.ts';
 +import { traceCleanup } from '../privacy/traces.ts';
-@@ -12,0 +18 @@ import { homeRoots } from '../system/paths.ts';
+@@ -13,0 +19 @@ import { homeRoots } from '../system/paths.ts';
 +import { retentionOf } from '../../shared/model/lifecycle.ts';
-@@ -14,0 +21,2 @@ import { copyBeside } from '../accounts/company-copies.ts';
+@@ -15,0 +22,2 @@ import { copyBeside } from '../accounts/company-copies.ts';
 +import { callLogOf } from '../calls/wiring.ts';
 +import { QuietCleanup } from './quiet-cleanup.ts';
-@@ -16 +24,2 @@ import { copyBeside } from '../accounts/company-copies.ts';
+@@ -17 +25,2 @@ import { copyBeside } from '../accounts/company-copies.ts';
 -export function createDataLifecycle(s: RuntimeServices): { stop(): void } {
 +/** The core passes the underlying blob store and what the memory knows of its notes. Without them (partial runtimes) neither quiet step runs. */
 +export function createDataLifecycle(s: RuntimeServices, outputs?: Pick<OutputCleanupDeps, 'files' | 'notesKnown'>): { stop(): Promise<void>; settled(): Promise<void> } {
-@@ -25 +33,0 @@ export function createDataLifecycle(s: RuntimeServices): { stop(): void } {
+@@ -26 +34,0 @@ export function createDataLifecycle(s: RuntimeServices): { stop(): void } {
 -    settings: () => { try { return s.settings.get(); } catch { return {}; } },
-@@ -39 +47,25 @@ export function createDataLifecycle(s: RuntimeServices): { stop(): void } {
+@@ -41 +49,25 @@ export function createDataLifecycle(s: RuntimeServices): { stop(): void } {
 -  const handle = { stop() { privacy.stop(); sweep.stop(); } };
 +  // While settings.json cannot say how long old work is kept, everything stays: what get() answers then can be a stand-in.
 +  const chosen = () => (s.settings.applies?.('lifecycle') === false ? { lifecycle: { retention: { traceDays: 0 } } } : s.settings.get());
@@ -226,17 +226,17 @@ index 0000000000000000000000000000000000000000..50616f19af13fd615567460b0399eef1
 +  }
 +}
 diff --git a/apps/desktop/src/runtime/compose/services.ts b/apps/desktop/src/runtime/compose/services.ts
-index 26751b6e53f0592ced9160b621406333119f2a35..6b9e7b299d4ee60d80a26338569f6af7ddeead47 100644
+index 5d072614be581c9863dbf102951161bcf17effd8..b75eca76d95fbf921a9399d4c05ee615aa940461 100644
 --- a/apps/desktop/src/runtime/compose/services.ts
 +++ b/apps/desktop/src/runtime/compose/services.ts
 @@ -33,0 +34 @@ import { Blobs } from '../files/store.ts';
 +import { outputName } from '../files/tool-outputs.ts';
-@@ -223 +223,0 @@ export async function createCore(options: CoreOptions): Promise<Core> {
+@@ -224 +224,0 @@ export async function createCore(options: CoreOptions): Promise<Core> {
 -  const keepBlob = blobs.put.bind(blobs); // long tool outputs stay out of the media library
-@@ -257 +257 @@ export async function createCore(options: CoreOptions): Promise<Core> {
+@@ -258 +258 @@ export async function createCore(options: CoreOptions): Promise<Core> {
 -    keepOutput: async (text, name) => (await keepBlob(new TextEncoder().encode(text), `${name.replace(/[^a-z0-9_.-]/gi, '_')}-output.txt`, 'text/plain')).id,
 +    keepOutput: async (text, name, _runId, itemId) => (await blobs.putOutput(new TextEncoder().encode(text), outputName(name), itemId)).id,
-@@ -280,2 +280,2 @@ export async function createCore(options: CoreOptions): Promise<Core> {
+@@ -281,2 +281,2 @@ export async function createCore(options: CoreOptions): Promise<Core> {
 -  // Retention of tool traces and the provider histories (compose/data-lifecycle.ts).
 -  createDataLifecycle(s);
 +  // Retention, provider histories and native sessions (compose/data-lifecycle.ts).
@@ -281,20 +281,20 @@ index 1151bff346b42d4fa96d57165f0db829d309ac70..ca947646016c566da0c25066a59ba492
 +  /** The full text of a tool's answer (journal row `itemId`): no media row, and it goes again (files/output-cleanup.ts). */
 +  putOutput?(data: Uint8Array, name: string, itemId?: string): Promise<FileRef>;
 diff --git a/apps/desktop/src/runtime/db/migrate.ts b/apps/desktop/src/runtime/db/migrate.ts
-index 486a596f3099b4b434107faafe10f02cab8ac241..9586615cac1b41680c9f96496f4859fce2b46bf8 100644
+index c8ff120335ab3f3c5cb09530bc08c1acea7049d2..e973bf58dc9d2680c247bce0cbbf7a742a9df146 100644
 --- a/apps/desktop/src/runtime/db/migrate.ts
 +++ b/apps/desktop/src/runtime/db/migrate.ts
-@@ -52,0 +53 @@ import { sql as pendingEffects } from './migrations/157-pending-effects.ts';
-+import { sql as toolOutputs } from './migrations/158-tool-outputs.ts';
-@@ -133,0 +135 @@ const AFTER_BASELINE: Migration[] = [
-+  { version: 158, name: 'tool-outputs', sql: toolOutputs }, // 24.12.2026 (16.1.16): which stored files are tool outputs (files/tool-outputs.ts)
-diff --git a/apps/desktop/src/runtime/db/migrations/158-tool-outputs.ts b/apps/desktop/src/runtime/db/migrations/158-tool-outputs.ts
+@@ -53,0 +54 @@ import { sql as planOnlyFor } from './migrations/158-plan-only-for.ts';
++import { sql as toolOutputs } from './migrations/159-tool-outputs.ts';
+@@ -135,0 +137 @@ const AFTER_BASELINE: Migration[] = [
++  { version: 159, name: 'tool-outputs', sql: toolOutputs }, // 24.12.2026 (16.1.16): which stored files are tool outputs (files/tool-outputs.ts)
+diff --git a/apps/desktop/src/runtime/db/migrations/159-tool-outputs.ts b/apps/desktop/src/runtime/db/migrations/159-tool-outputs.ts
 new file mode 100644
-index 0000000000000000000000000000000000000000..0a28430d2d67c9cb052d2af4be993385d843fa3d
+index 0000000000000000000000000000000000000000..9580e0d066b5baa08ca6401f9b378499c9ca890b
 --- /dev/null
-+++ b/apps/desktop/src/runtime/db/migrations/158-tool-outputs.ts
++++ b/apps/desktop/src/runtime/db/migrations/159-tool-outputs.ts
 @@ -0,0 +1,18 @@
-+// Migration 158 (24.12.2026, 16.1.16): which stored files are only the full text of a long tool answer, and which journal rows
++// Migration 159 (24.12.2026, 16.1.16): which stored files are only the full text of a long tool answer, and which journal rows
 +// name them. Until now nothing told such a file from one somebody saved, so none could ever go.
 +// A table of its own, because an id in kv or in a column of `files` would read as a use of the file or travel to other devices.
 +// Older files stay: even when a tool wrote one, somebody may have stored the same bytes later without leaving a trace.
@@ -313,7 +313,7 @@ index 0000000000000000000000000000000000000000..0a28430d2d67c9cb052d2af4be993385
 +  SELECT 'tool_outputs', 'walk', json_object('row', rowid, 'id', id, 'whole', json('false')), 0 FROM run_items ORDER BY rowid DESC LIMIT 1;
 +`;
 diff --git a/apps/desktop/src/runtime/devices/sync/feed.ts b/apps/desktop/src/runtime/devices/sync/feed.ts
-index 1c1664dc956b6d833ea7cc8849147a8c3a7d26f7..a99468543c2cf82015e569a480a5a312457a59da 100644
+index 05216b894bd466cd0287bc040028a8ffe1b83b40..17f15044892cf4931af9e3ff3399b1b957b927f5 100644
 --- a/apps/desktop/src/runtime/devices/sync/feed.ts
 +++ b/apps/desktop/src/runtime/devices/sync/feed.ts
 @@ -118,0 +119,16 @@ export class Feed {
@@ -334,12 +334,12 @@ index 1c1664dc956b6d833ea7cc8849147a8c3a7d26f7..a99468543c2cf82015e569a480a5a312
 +  }
 +
 diff --git a/apps/desktop/src/runtime/devices/sync/kinds/files.ts b/apps/desktop/src/runtime/devices/sync/kinds/files.ts
-index c9e2ec2eada411ef5d62c51ab2e3cb64276db443..7e9cda50368432d62081f5c03d72c0d53511b6c9 100644
+index e0da8e13b407dc04be825f1384a17e76637aa7a2..aa1f1ad03f0db739e99041939af2026cdc609ab1 100644
 --- a/apps/desktop/src/runtime/devices/sync/kinds/files.ts
 +++ b/apps/desktop/src/runtime/devices/sync/kinds/files.ts
-@@ -28,0 +29 @@ import { KvRepo } from '../../../store/kv.ts';
+@@ -29,0 +30 @@ import { KvRepo } from '../../../store/kv.ts';
 +import { indexedBlobs, memoryBlobIds, SMALL_FILE_BYTES } from '../../../knowledge/memory-blobs.ts';
-@@ -63,0 +65,20 @@ const relOf = (key: string) => (key.startsWith(PREFIX) ? key.slice(PREFIX.length
+@@ -65,0 +67,20 @@ const relOf = (key: string) => (key.startsWith(PREFIX) ? key.slice(PREFIX.length
 +/** The stored files named by one outgoing note. The memory watcher's index may lag the manifest (especially at start) and
 + *  has no row for a note without links; then look at just this note, through the same guard as servePiece. A different
 + *  version never lends its links to this one: while the note cannot be read as `sha` this throws, and it goes later, with
@@ -361,10 +361,10 @@ index c9e2ec2eada411ef5d62c51ab2e3cb64276db443..7e9cda50368432d62081f5c03d72c0d5
 +}
 +
 diff --git a/apps/desktop/src/runtime/devices/sync/kinds/kind.ts b/apps/desktop/src/runtime/devices/sync/kinds/kind.ts
-index 8b3b2afb3a6b5fcef95a05eb359db01da63aa65d..d58d45336416ba726019ff7a7571fc3f33ea4aa3 100644
+index e0aa69d7857a23cdd3a2e2645b40cc6eccfdbd10..f25df4aa636953d65ef964baea5c86c9168316bd 100644
 --- a/apps/desktop/src/runtime/devices/sync/kinds/kind.ts
 +++ b/apps/desktop/src/runtime/devices/sync/kinds/kind.ts
-@@ -43 +43 @@ export interface Kind {
+@@ -45 +45 @@ export interface Kind {
 -  /** What could not be written or read of it is asked for ever more rarely, not at the link's pace (pull.ts leftAgainIn). */
 +  /** What could not be written or read of it is asked for ever more rarely, not at the link's pace (pull-again.ts leftAgainIn). */
 diff --git a/apps/desktop/src/runtime/devices/sync/lacking-cards.ts b/apps/desktop/src/runtime/devices/sync/lacking-cards.ts
@@ -433,22 +433,22 @@ index 0000000000000000000000000000000000000000..d7c86232cc7b752ddbe20c2c8189a1e4
 +  }
 +}
 diff --git a/apps/desktop/src/runtime/devices/sync/position.ts b/apps/desktop/src/runtime/devices/sync/position.ts
-index b8ac4485d9300b5b6d5c9f8283b52b0f05390ebf..b32ade23bfad949889c6840912ed4203becb1555 100644
+index bb573666a313091f87d6e5e58c71703176666ac9..10f7813a0b09ab52dd167ef97e62261cba778c02 100644
 --- a/apps/desktop/src/runtime/devices/sync/position.ts
 +++ b/apps/desktop/src/runtime/devices/sync/position.ts
 @@ -3 +3 @@
 -// Owns: that record, and what a pull starts with. Never: asks another device or writes what it sent (pull.ts, apply.ts).
 +// Owns: that record, what a pull starts with and goes on with after each answer. Never: asks another device or writes what it sent (pull.ts, apply.ts).
-@@ -7,0 +8,2 @@ import type { Peer } from './kinds/kind.ts';
+@@ -13,0 +14,2 @@ import type { Peer } from './kinds/kind.ts';
 +import type { LackingCards } from './lacking-cards.ts';
 +import type { Page } from './serve.ts';
-@@ -9 +11 @@ import type { Peer } from './kinds/kind.ts';
+@@ -15 +17 @@ import type { Peer } from './kinds/kind.ts';
 -/** kv: where this device is in another's list (by its mesh id), and what another has of this one (by its number). */
 +/** kv: where this device is in another's list (by its mesh id), with overflow under cards/<peer>/<id> and retry/<peer>/<batch>. */
-@@ -21 +23 @@ export const POSITION_NS = 'sync.pos';
--export interface Position { after: number; epoch: string; retry: Array<[string, string]>; first: boolean; ownRow?: true; cleared?: true; terms?: true; back?: true; deviceUse?: true }
-+export interface Position { after: number; epoch: string; retry: Array<[string, string]>; first: boolean; batches?: [head: number, tail: number]; ownRow?: true; cleared?: true; terms?: true; back?: true; deviceUse?: true }
-@@ -39,0 +42,32 @@ export function positionOf(kv: KvRepo, peer: Peer, people: readonly string[], mo
+@@ -29 +31 @@ export const POSITION_NS = 'sync.pos';
+-export interface Position { after: number; epoch: string; retry: Array<[string, string]>; first: boolean; ownRow?: true; cleared?: true; terms?: true; back?: true; deviceUse?: true; plans?: true; planTurn?: number }
++export interface Position { after: number; epoch: string; retry: Array<[string, string]>; first: boolean; batches?: [head: number, tail: number]; ownRow?: true; cleared?: true; terms?: true; back?: true; deviceUse?: true; plans?: true; planTurn?: number }
+@@ -59,0 +62,32 @@ export function positionOf(kv: KvRepo, peer: Peer, people: readonly string[], ow
 +
 +/** The failed and skipped lines have first claim on the next request. When they do not all fit (including a link to
 + *  the rest of a long note), take one earlier batch first and keep the overflow in request-sized batches, in order.
@@ -508,7 +508,7 @@ index 0000000000000000000000000000000000000000..32e592e82cf3006f36d35d0cd28c5a91
 +  return jittered(rarely && tries > LEFT_QUICK ? againIn(tries - LEFT_QUICK, PACE.work) : againIn(tries, PACE.link), random);
 +}
 diff --git a/apps/desktop/src/runtime/devices/sync/pull.ts b/apps/desktop/src/runtime/devices/sync/pull.ts
-index 858debe7eec7d6964b1a413b85d5a3193616bd2b..186628db31255bea4c2ff18293a5769b3695ede9 100644
+index 2fa71ddc619c46ac7f01b7a4fcb2efe339c605f6..d87683149f98767124fba80f856b2d577ba68e74 100644
 --- a/apps/desktop/src/runtime/devices/sync/pull.ts
 +++ b/apps/desktop/src/runtime/devices/sync/pull.ts
 @@ -9 +9 @@
@@ -516,13 +516,13 @@ index 858debe7eec7d6964b1a413b85d5a3193616bd2b..186628db31255bea4c2ff18293a5769b
 +//   What an older app left out here without a word is behind its position, so it is asked for once (position.ts); so is the card of a file a row names (lacking-cards.ts).
 @@ -18 +17,0 @@ import type { Numbers } from '../../numbers/types.ts';
 -import { againIn, jittered, PACE } from '../../../shared/flow/again.ts';
-@@ -30,0 +30 @@ import { ASSIGNED, leftOut } from './kinds/assigned.ts';
+@@ -31,0 +31 @@ import { ASSIGNED, leftOut } from './kinds/assigned.ts';
 +import { LackingCards } from './lacking-cards.ts';
-@@ -33 +33,2 @@ import { switchTo, takeLists } from './lists.ts';
+@@ -35 +35,2 @@ import { Looks } from './looks.ts';
 -import { POSITION_NS, positionOf, type Position } from './position.ts';
 +import { afterPage, POSITION_NS, positionOf, type Position } from './position.ts';
 +import { leftAgainIn, pullAgainIn } from './pull-again.ts';
-@@ -41,14 +41,0 @@ export const PULL_METHOD = 'feed.pull';
+@@ -43,14 +43,0 @@ export const PULL_METHOD = 'feed.pull';
 -/** The wait before a broken pull goes again: a dropped link the link pace (1 s doubling to 30 s), spread ±20 %; a refusal
 - *  of the other device (a 'forbidden' answer – live 17.12.2026: "That device placed this one in the company, but it may
 - *  not place this device." 921 times, every 30 s) the work pace, 1 min doubling to 30 min – it does not change by asking. */
@@ -537,26 +537,26 @@ index 858debe7eec7d6964b1a413b85d5a3193616bd2b..186628db31255bea4c2ff18293a5769b
 -export function leftAgainIn(tries: number, rarely: boolean, random?: () => number): number {
 -  return jittered(rarely && tries > LEFT_QUICK ? againIn(tries - LEFT_QUICK, PACE.work) : againIn(tries, PACE.link), random);
 -}
-@@ -55,0 +43 @@ export { CHANGED_METHOD, HAS_NS, POKE_MS } from './notices.ts';
+@@ -57,0 +45 @@ export { CHANGED_METHOD, HAS_NS, POKE_MS } from './notices.ts';
 +export { leftAgainIn, pullAgainIn } from './pull-again.ts';
-@@ -101 +89 @@ export class DeviceSync {
+@@ -103 +91 @@ export class DeviceSync {
 -    this.pageSize = options.pageSize ?? PAGE;
 +    this.pageSize = Math.max(1, Math.floor(options.pageSize ?? PAGE));
-@@ -393,0 +382 @@ export class DeviceSync {
+@@ -392,0 +381 @@ export class DeviceSync {
 +    const lacking = new LackingCards(this.s.db, id, position.retry);
-@@ -397 +386 @@ export class DeviceSync {
+@@ -396 +385 @@ export class DeviceSync {
 -      const page = (await this.s.devices.call(id, PULL_METHOD, { after: position.after, epoch: position.epoch, retry: position.retry, who, deviceUse: true } satisfies Ask)) as Page;
 +      const page = (await this.s.devices.call(id, PULL_METHOD, { after: position.after, epoch: position.epoch, retry: position.retry.slice(0, this.pageSize), who, deviceUse: true } satisfies Ask)) as Page;
-@@ -409 +398,3 @@ export class DeviceSync {
+@@ -408 +397,3 @@ export class DeviceSync {
 -      const failed = await this.apply(page.rows, this.peer(id) ?? peer, position.first);
 +      const from = this.peer(id) ?? peer;
 +      const samePerson = this.numbers.self()?.user === from.user.n;
 +      const failed = await this.apply(page.rows, from, position.first);
-@@ -412,5 +403,8 @@ export class DeviceSync {
+@@ -411,5 +402,8 @@ export class DeviceSync {
 -      const skipped = (Array.isArray(page.skipped) ? page.skipped : []).filter(Array.isArray).map(([kind, key]) => [String(kind), String(key)] as [string, string]);
 -      // The end: nothing more, and that answer moved nothing – so the other side knows this position too.
 -      const done = !page.more && page.next === position.after && page.epoch === position.epoch;
--      position = { after: page.next, epoch: page.epoch, retry: [...failed, ...skipped].slice(0, this.pageSize), first: position.first && page.more, ownRow: position.ownRow, cleared: position.cleared, terms: position.terms, back: position.back, deviceUse: position.deviceUse };
+-      position = { ...position, after: page.next, epoch: page.epoch, retry: [...position.retry.slice(this.pageSize), ...failed, ...skipped].slice(0, 20 * this.pageSize), first: position.first && page.more };
 -      kv.set(POSITION_NS, id, position, this.s.clock.now());
 +      // Never pass a row without also saving every card we still need, including those beyond the next request.
 +      const { next, done } = this.s.db.tx(() => {
@@ -567,7 +567,7 @@ index 858debe7eec7d6964b1a413b85d5a3193616bd2b..186628db31255bea4c2ff18293a5769b
 +      });
 +      position = next;
 diff --git a/apps/desktop/src/runtime/devices/sync/serve.ts b/apps/desktop/src/runtime/devices/sync/serve.ts
-index 0a92b854ecea2c32fc2076ccbca95befbf7bf41a..5ebdffc01949895865a72450a584d7ddfa167051 100644
+index 18a97cd7d0a2570875444490297e9f1811c51a56..8cad5fa303b4bd20fe2eeaae8e050a1c5b6be360 100644
 --- a/apps/desktop/src/runtime/devices/sync/serve.ts
 +++ b/apps/desktop/src/runtime/devices/sync/serve.ts
 @@ -3 +3,3 @@
@@ -575,30 +575,30 @@ index 0a92b854ecea2c32fc2076ccbca95befbf7bf41a..5ebdffc01949895865a72450a584d7dd
 +// that sees the two devices' persons or roles differently (`who`) gets no line, only how it is here. The card of a tool's full
 +// answer (files/tool-outputs.ts) stays here until a row that goes names it, or the asker asks for it by its id: most new
 +// cards are of this kind, and no other device opens them.
-@@ -7,0 +10 @@ import '../../../shared/api/methods-receipts.ts'; // the 'sync.seen' event (modu
+@@ -8,0 +11 @@ import { removedBy } from '../../accounts/only-me.ts';
 +import { isOutput } from '../../files/tool-outputs.ts';
-@@ -14,0 +18 @@ import { ASSIGNED, deviceKey, personKey } from './kinds/assigned.ts';
+@@ -16,0 +20 @@ import { ASSIGNED, deviceKey, personKey } from './kinds/assigned.ts';
 +import { memoryLinks } from './kinds/files.ts';
-@@ -19,0 +24 @@ import type { DeviceSync } from './pull.ts';
+@@ -21,0 +26 @@ import type { DeviceSync } from './pull.ts';
 +import { othersPart, theirsAlone } from './settings.ts';
-@@ -23,0 +29,5 @@ const PAGE_CHARS = 1_000_000;
+@@ -25,0 +31,5 @@ const PAGE_CHARS = 1_000_000;
 +/** A continuation uses the ordinary retry list, so an older PC asks for it too. It is not a new kind on the wire. */
 +const MEMORY_LINKS = 'memory-links';
 +const MEMORY_KEY = /^data:memory\/.+\.md$/i;
 +/** A line asked for again: the version of a note and how many of its links went already; `failed`: the asker could not write it before. */
 +interface Resume { at: number; failed: boolean; sha?: string }
-@@ -35 +45 @@ export interface Ask { after?: number; epoch?: string; retry?: Array<[string, st
+@@ -37 +47 @@ export interface Ask { after?: number; epoch?: string; retry?: Array<[string, st
 -/** `skipped`: lines this device could not read for this answer – the asker asks for them again (`retry`). */
 +/** `skipped`: unread lines and continuations of a note's links – the asker asks for them again (`retry`). */
-@@ -70 +80,4 @@ export async function servePage(sync: DeviceSync, params: unknown, id: string):
+@@ -72 +82,4 @@ export async function servePage(sync: DeviceSync, params: unknown, id: string):
 -  const add = async (kind: string, key: string, line = sync.feed.get(kind, key)): Promise<void> => {
 +  // What the notes of one answer may take: `noteBytes` read from the disk (an indexed one costs none), `room` cards looked up.
 +  let noteBytes = 0, room = sync.pageSize, moreLinks = false, unreadNotes = 0;
 +  const full = () => room <= 0 || noteBytes >= PAGE_CHARS || chars >= PAGE_CHARS;
 +  const add = async (kind: string, key: string, line = sync.feed.get(kind, key), resume?: Resume): Promise<void> => {
-@@ -75 +87,0 @@ export async function servePage(sync: DeviceSync, params: unknown, id: string):
+@@ -77 +89,0 @@ export async function servePage(sync: DeviceSync, params: unknown, id: string):
 -    added.add(`${kind}/${key}`);
-@@ -85,0 +98,7 @@ export async function servePage(sync: DeviceSync, params: unknown, id: string):
+@@ -87,0 +100,7 @@ export async function servePage(sync: DeviceSync, params: unknown, id: string):
 +    if (resume?.sha && wire.s?.sha !== resume.sha) {
 +      if (!wire.s) return; // removed: nothing of it waits any more
 +      // Saved anew: this version goes instead, from its first link on. Its own line may never come: the app can end between
@@ -606,7 +606,7 @@ index 0a92b854ecea2c32fc2076ccbca95befbf7bf41a..5ebdffc01949895865a72450a584d7dd
 +      resume = { at: 0, failed: resume.failed };
 +    }
 +    added.add(`${kind}/${key}`);
-@@ -90 +109,27 @@ export async function servePage(sync: DeviceSync, params: unknown, id: string):
+@@ -92 +111,27 @@ export async function servePage(sync: DeviceSync, params: unknown, id: string):
 -      for (const [parent, parentKey] of needs(one)) await add(parent, parentKey, parent === 'users' ? userLine(sync, parentKey, self.id) : undefined);
 +      if (one.k === 'file' && one.s && MEMORY_KEY.test(one.id)) {
 +        // After access, on every page. Bound both the notes looked at and the card lookups; send the manifest itself
@@ -635,7 +635,7 @@ index 0a92b854ecea2c32fc2076ccbca95befbf7bf41a..5ebdffc01949895865a72450a584d7dd
 +        }
 +      }
 +      for (const [parent, parentKey] of needs(one, self.user.n === peer.user.n)) await add(parent, parentKey, parent === 'users' ? userLine(sync, parentKey, self.id) : undefined);
-@@ -98 +143,7 @@ export async function servePage(sync: DeviceSync, params: unknown, id: string):
+@@ -100 +145,7 @@ export async function servePage(sync: DeviceSync, params: unknown, id: string):
 -  for (const pair of Array.isArray(ask.retry) ? ask.retry.slice(0, sync.pageSize) : []) if (Array.isArray(pair)) await add(String(pair[0]), String(pair[1]));
 +  const again = (Array.isArray(ask.retry) ? ask.retry.slice(0, sync.pageSize) : []).filter(Array.isArray).map(([kind, key]) => [String(kind), String(key)]);
 +  // The rest of a note first: one that fails there each time must not take the room of those that wait.
@@ -644,28 +644,28 @@ index 0a92b854ecea2c32fc2076ccbca95befbf7bf41a..5ebdffc01949895865a72450a584d7dd
 +    if (match && MEMORY_KEY.test(match[4])) await add('file', match[4], undefined, { at: Number(match[1]), failed: Boolean(match[2]), sha: match[3] });
 +  }
 +  for (const [kind, key] of again) if (kind !== MEMORY_LINKS) await add(kind, key, undefined, { at: 0, failed: true });
-@@ -100,0 +152,3 @@ export async function servePage(sync: DeviceSync, params: unknown, id: string):
+@@ -102,0 +154,3 @@ export async function servePage(sync: DeviceSync, params: unknown, id: string):
 +    // No room for a note: it opens the next answer. When what was asked for again took all of it and does not go on by
 +    // itself, the note joins that list instead, so the position moves in every answer and nothing holds up the lines after it.
 +    if (line.kind === 'file' && MEMORY_KEY.test(line.id) && full() && (next > after || moreLinks)) break;
-@@ -102,0 +157 @@ export async function servePage(sync: DeviceSync, params: unknown, id: string):
+@@ -104,0 +159 @@ export async function servePage(sync: DeviceSync, params: unknown, id: string):
 +    if (line.kind === 'files' && !line.gone && isOutput(sync.s.db, line.id)) continue; // its line stays, so the position counts on; `needs` or `retry` brings it
-@@ -104 +159 @@ export async function servePage(sync: DeviceSync, params: unknown, id: string):
+@@ -106 +161 @@ export async function servePage(sync: DeviceSync, params: unknown, id: string):
 -    if (chars > PAGE_CHARS) break;
 +    if (full()) break;
-@@ -109 +164,2 @@ export async function servePage(sync: DeviceSync, params: unknown, id: string):
+@@ -111 +166,2 @@ export async function servePage(sync: DeviceSync, params: unknown, id: string):
 -  if (skipped.length) { // noteHas() wrote this answer's position without a count: none is the default
 +  const unread = skipped.filter(([kind]) => kind !== MEMORY_LINKS);
 +  if (unread.length + unreadNotes) { // noteHas() wrote this answer's position without a count: none is the default
-@@ -112 +168 @@ export async function servePage(sync: DeviceSync, params: unknown, id: string):
+@@ -114 +170 @@ export async function servePage(sync: DeviceSync, params: unknown, id: string):
 -    if (now) kv.set(HAS_NS, String(peer.device.n), { ...now, unread: skipped.length } satisfies Has, sync.s.clock.now());
 +    if (now) kv.set(HAS_NS, String(peer.device.n), { ...now, unread: unread.length + unreadNotes } satisfies Has, sync.s.clock.now());
-@@ -114 +170,3 @@ export async function servePage(sync: DeviceSync, params: unknown, id: string):
+@@ -116 +172,3 @@ export async function servePage(sync: DeviceSync, params: unknown, id: string):
 -  return { rows, next, more: next < sync.feed.latest(), epoch, who: whoOf(peer, self), ...(skipped.length ? { skipped: skipped.slice(0, sync.pageSize) } : {}) };
 +  // Keep the continuations even when unread lines alone fill a page. An older peer takes the first page of retries.
 +  const retry = [...skipped.filter(([kind]) => kind === MEMORY_LINKS), ...unread.slice(0, sync.pageSize)];
 +  return { rows, next, more: moreLinks || next < sync.feed.latest(), epoch, who: whoOf(peer, self), ...(retry.length ? { skipped: retry } : {}) };
-@@ -171,0 +230,14 @@ function theirDevices(sync: DeviceSync, wire: Wire): Array<[string, string]> {
+@@ -176,0 +235,14 @@ function theirDevices(sync: DeviceSync, wire: Wire): Array<[string, string]> {
 +/** Stored files named in a unit itself. Not a manifest's hash, a website's URL, or another person's own settings. */
 +export function filesNamed(wire: Wire, samePerson = true): string[] {
 +  const row = wire.s;
@@ -680,36 +680,36 @@ index 0a92b854ecea2c32fc2076ccbca95befbf7bf41a..5ebdffc01949895865a72450a584d7dd
 +  return TABLE.has(wire.k) ? filesIn(row) : [];
 +}
 +
-@@ -173 +245 @@ function theirDevices(sync: DeviceSync, wire: Wire): Array<[string, string]> {
+@@ -178 +250 @@ function theirDevices(sync: DeviceSync, wire: Wire): Array<[string, string]> {
 -function needs(wire: Wire): Array<[string, string]> {
 +function needs(wire: Wire, samePerson: boolean): Array<[string, string]> {
-@@ -176 +248 @@ function needs(wire: Wire): Array<[string, string]> {
+@@ -181 +253 @@ function needs(wire: Wire): Array<[string, string]> {
 -  if (!row || !TABLE.has(wire.k)) return [];
 +  if (!row) return [];
-@@ -184 +256 @@ function needs(wire: Wire): Array<[string, string]> {
+@@ -189 +261 @@ function needs(wire: Wire): Array<[string, string]> {
 -  if (wire.k !== 'files') for (const file of filesIn(row)) add('files', file);
 +  for (const file of filesNamed(wire, samePerson)) add('files', file);
 diff --git a/apps/desktop/src/runtime/devices/sync/tables.ts b/apps/desktop/src/runtime/devices/sync/tables.ts
-index 8559fd802027a5d73ec9175ca0a9d833a3697350..4b51bce2c8fee4ad8884d85116afddc75c569fa8 100644
+index 731a8352bbe3e52aaa7dcb3ad7fb3253453b85f5..76456f6195f63349944dabee003e4be030aa2046 100644
 --- a/apps/desktop/src/runtime/devices/sync/tables.ts
 +++ b/apps/desktop/src/runtime/devices/sync/tables.ts
 @@ -28,0 +29 @@ import { CalendarRepo } from '../../calendar/repo.ts';
 +import { cardCame } from '../../files/tool-outputs.ts';
-@@ -139 +140,2 @@ function readWaits(s: RuntimeServices, chat: string, messageId: string): void {
+@@ -140 +141,2 @@ function readWaits(s: RuntimeServices, chat: string, messageId: string): void {
 -// cache are this PC's. Its bytes come when first needed (blobs.ts); each PC clears its own unused files.
 +// cache are this PC's. Its bytes come when first needed (blobs.ts); each PC clears its own unused files. Another card for
 +// bytes that are only a tool's answer here keeps them here, also one that is older than this PC's and is not written.
-@@ -141,0 +144,2 @@ const files: Table = {
+@@ -142,0 +145,2 @@ const files: Table = {
 +  write: (row, { s }) => { cardCame(s.db, row); upsert(s.db, 'files', row); },
 +  again: (row, { s }) => cardCame(s.db, row),
 diff --git a/apps/desktop/src/runtime/engines/claude/bodies.ts b/apps/desktop/src/runtime/engines/claude/bodies.ts
-index e22407e0851d4e3d8a13b663aa42075bdd9bee39..3de91870ed27612d2dc7cddb63a7aabab1f712d4 100644
+index 8dae9ef641f8de7e664fc37a04f8889b7f3fe50e..099327c98c1690e22cab20a2db838892e673e62d 100644
 --- a/apps/desktop/src/runtime/engines/claude/bodies.ts
 +++ b/apps/desktop/src/runtime/engines/claude/bodies.ts
-@@ -10 +10 @@
+@@ -13 +13 @@
 -import { readdirSync, readFileSync, rmSync } from 'node:fs';
 +import { lstatSync, readdirSync, readFileSync, rmSync } from 'node:fs';
-@@ -140 +140,5 @@ export function clearBodies(temp: string, dataDir: string): void {
+@@ -198 +198,5 @@ export function clearBodies(temp: string, dataDir: string): void {
 -  try { entries = readdirSync(temp, { withFileTypes: true }); } catch { return; } // no temp folder yet
 +  try {
 +    const root = lstatSync(temp);
@@ -1425,13 +1425,13 @@ index ed3c1c10c6f3bd37da4ac5da059906a8246461fc..0e9538999e518bfef885393d622f887d
 +  }
 diff --git a/apps/desktop/src/runtime/files/tool-outputs.ts b/apps/desktop/src/runtime/files/tool-outputs.ts
 new file mode 100644
-index 0000000000000000000000000000000000000000..75811d64a3f387c794c390734079d3d3b5138745
+index 0000000000000000000000000000000000000000..1d3f678db5d7b7a398460f490c7b9e4f78efa76d
 --- /dev/null
 +++ b/apps/desktop/src/runtime/files/tool-outputs.ts
-@@ -0,0 +1,173 @@
+@@ -0,0 +1,174 @@
 +// Which stored files are tool outputs: the full text of an answer too long for the journal, kept so that the agent can read on.
 +// Files are stored by their content, so the same bytes can be an output and somebody's file at once. What tells them apart is
-+// how they were stored, noted in tool_outputs (migration 158):
++// how they were stored, noted in tool_outputs (migration 159):
 +// - only Blobs.putOutput can give a new file a mark, when it wrote both its bytes and its card;
 +// - a plain put of the same bytes takes the mark off for good (at 0): someone made that file on purpose. So does another card
 +//   for them from a linked PC, where somebody stored them too (cardCame).
@@ -1499,9 +1499,10 @@ index 0000000000000000000000000000000000000000..75811d64a3f387c794c390734079d3d3
 +
 +const EMPTY = { row: 0, id: '' };
 +
++/** NOT INDEXED leaves the walk by row number: with old statistics SQLite read and sorted a whole index for this one row. */
 +function tail(db: Db, through?: number): typeof EMPTY {
 +  return db.get<typeof EMPTY>(
-+    `SELECT rowid AS row, id FROM run_items ${through === undefined ? '' : 'WHERE rowid <= ?'} ORDER BY rowid DESC LIMIT 1`,
++    `SELECT rowid AS row, id FROM run_items NOT INDEXED ${through === undefined ? '' : 'WHERE rowid <= ?'} ORDER BY rowid DESC LIMIT 1`,
 +    through === undefined ? [] : [through]) ?? EMPTY;
 +}
 +
@@ -2164,10 +2165,10 @@ index f18d9f197bff2670cf46b11e3e0f5ea8c4be06ab..443a47a8de31d803f9a0736a72dca3f5
 +      if (passDue(this.d.db, this.d.clock.now())) this.run();
 diff --git a/apps/desktop/src/runtime/privacy/traces.ts b/apps/desktop/src/runtime/privacy/traces.ts
 new file mode 100644
-index 0000000000000000000000000000000000000000..e059fcf6a213802bd70e2f98300f1e52d98780a4
+index 0000000000000000000000000000000000000000..c2ccc06c450960d4c562baf591910ea8af87c24f
 --- /dev/null
 +++ b/apps/desktop/src/runtime/privacy/traces.ts
-@@ -0,0 +1,312 @@
+@@ -0,0 +1,316 @@
 +// The traces of finished runs (run_items: every step an agent took) go once nobody reads them any more, a little at a time.
 +//  - A trace goes `lifecycle.retention.traceDays` (30) after its run ended; while the database uses more than SIZE_LIMIT the
 +//    oldest go sooner, from EARLY_DAYS on, and over HARD_LIMIT from HARD_DAYS on. 0 days keeps everything, whatever the size.
@@ -2328,15 +2329,19 @@ index 0000000000000000000000000000000000000000..e059fcf6a213802bd70e2f98300f1e52
 +    const ids = JSON.stringify([...kept.ids]);
 +    // A kept call needs its result, and the other way round.
 +    const calls = kept.ids.size ? db.all<{ id: string; call: string | null }>(
-+      `SELECT id, data ->> '$.callId' AS call FROM run_items WHERE run_id = ? AND id IN (SELECT value FROM json_each(?))`, [run.id, ids]) : [];
++      `SELECT id, data ->> '$.callId' AS call FROM run_items INDEXED BY run_items_run WHERE run_id = ? AND id IN (SELECT value FROM json_each(?))`, [run.id, ids]) : [];
 +    const stay = calls.length ? ` AND id NOT IN (SELECT value FROM json_each(?)) AND coalesce(data ->> '$.callId', '') NOT IN (SELECT value FROM json_each(?))` : '';
 +    const names = calls.length ? [ids, JSON.stringify(calls.flatMap((row) => row.call || []))] : [];
-+    const went = db.run(
-+      `DELETE FROM run_items WHERE rowid IN (SELECT rowid FROM run_items WHERE run_id = ? ${fence ? 'AND rowid <= ?' : ''}
++    // Chosen first, then each deleted by its number. In one statement (rowid IN …) SQLite reads the whole table for every batch
++    // while its statistics, renewed only when the database closes, still call the table tiny.
++    const chosen = db.all<{ at: number }>(
++      `SELECT rowid AS at FROM run_items WHERE run_id = ? ${fence ? 'AND rowid <= ?' : ''}
 +          AND NOT (kind = 'note' AND name IS NOT NULL AND name IN (?, ?))
 +          ${reach === 'most' ? `AND NOT (kind = 'tool_call' AND name IS NOT NULL AND name = 'knowledge.open')` : ''}
-+          AND coalesce(effect_status, 'none') NOT IN ('pending', 'unknown')${stay} ORDER BY seq LIMIT ?)`,
-+      [run.id, ...(fence ? [fence.through] : []), ANSWER_ITEM, TOLD_ITEM, ...names, BATCH]).changes;
++          AND coalesce(effect_status, 'none') NOT IN ('pending', 'unknown')${stay} ORDER BY seq LIMIT ?`,
++      [run.id, ...(fence ? [fence.through] : []), ANSWER_ITEM, TOLD_ITEM, ...names, BATCH]);
++    let went = 0;
++    for (const { at } of chosen) went += db.run('DELETE FROM run_items WHERE rowid = ?', [at]).changes;
 +    return { went, through: went ? fence?.removed(now) : fence?.through };
 +  });
 +
@@ -2641,10 +2646,10 @@ index 92b2147b53d88f955022b9128a12739e3d318bbe..f10a028b7c684cfa14b0f6c25a2acefd
 +}
 +
 diff --git a/apps/desktop/src/runtime/settings/schema.ts b/apps/desktop/src/runtime/settings/schema.ts
-index e83c14b412b0d0e72d8c15d8ec3de2043c1774ca..98d8afdc098d2d14497ae79d480599f255d1b608 100644
+index 1836cbc2a2494493e934d8826c5122166d7dcc71..43c1b54d8362f65360637db817df8c352853c8e0 100644
 --- a/apps/desktop/src/runtime/settings/schema.ts
 +++ b/apps/desktop/src/runtime/settings/schema.ts
-@@ -204 +204 @@ export const SECTIONS: readonly SectionDef[] = [
+@@ -205 +205 @@ export const SECTIONS: readonly SectionDef[] = [
 -      int('traceDays', 'Days tool traces of finished runs are kept – a lower number deletes older ones', 0, MAX_RETENTION_DAYS, DEFAULT_RETENTION.traceDays, '0 = keep'),
 +      int('traceDays', 'Days the steps of finished runs are kept. While the database uses more than 1 GB the oldest go sooner, from 7 days on, and over 2 GB from 3 days on. Answers, results and costs stay, as do the latest 60 main turns per agent and the work of open groups, however old', 0, MAX_RETENTION_DAYS, DEFAULT_RETENTION.traceDays, '0 = keep everything, whatever the size'),
 diff --git a/apps/desktop/src/runtime/settings/service.ts b/apps/desktop/src/runtime/settings/service.ts
@@ -2822,7 +2827,7 @@ index a09387d7e37387e74743ef5f62bba3f9e0808eaa..fe13a2bc1b4fcc1619242b0cb5c211d2
 -  traces: number;
 -  episodes: number;
 diff --git a/apps/desktop/src/ui/team/run-steps.tsx b/apps/desktop/src/ui/team/run-steps.tsx
-index 14e989b6ed4bea36a1ee16d893b15d0a0a029d20..d0b7c81cdbffd3412cacb091f5354cd35c34db03 100644
+index 73cba2bd929a35c3a77b5a761200f52eb1d3cbc1..00943fb3c5b2209f56fc09f5e6750ffedbabfda6 100644
 --- a/apps/desktop/src/ui/team/run-steps.tsx
 +++ b/apps/desktop/src/ui/team/run-steps.tsx
 @@ -71,0 +72 @@ function ToolEntry(props: { call: RunItem; result?: RunItem; live?: boolean }) {
@@ -3975,10 +3980,10 @@ index 0000000000000000000000000000000000000000..7b687f1ea569c218d76c13ebf676770a
 +  assert.deepEqual(cards(net, a), [next], 'only the new one, no start from zero');
 +});
 diff --git a/apps/desktop/test/unit/engines/claude-bodies.test.ts b/apps/desktop/test/unit/engines/claude-bodies.test.ts
-index 92654940502fa4b6cf85875f5b1a221792828161..ce3d9ebde2ffeb1b242979f839c287fb7f51fbc7 100644
+index b3b464b818296f536f6528d86ed290dfc14a7f64..f0d298fd4ba90c5c7fb61059c8a591fe9d77091e 100644
 --- a/apps/desktop/test/unit/engines/claude-bodies.test.ts
 +++ b/apps/desktop/test/unit/engines/claude-bodies.test.ts
-@@ -192,0 +193,9 @@ test('claude bodies: a start deletes the folders a crash left, and nothing else
+@@ -286,0 +287,9 @@ test('claude bodies: a start deletes the folders a crash left, and nothing else
 +test('claude bodies: never through a link in place of tmp, even with the exact names a crash would leave', (t) => {
 +  const { data } = crashed(t);
 +  const other = crashed(t);
@@ -4042,10 +4047,10 @@ index d860a69f72a215aa58c2e884f2a6fac81b339fcb..c8fd0dd917d903429d725596c0068aba
 +
 diff --git a/apps/desktop/test/unit/files/output-cleanup.test.ts b/apps/desktop/test/unit/files/output-cleanup.test.ts
 new file mode 100644
-index 0000000000000000000000000000000000000000..fe306190bbd071abce315114d8ed8c0e0243d451
+index 0000000000000000000000000000000000000000..0dc04119e86cb0101bee9806a34b964e27f990d2
 --- /dev/null
 +++ b/apps/desktop/test/unit/files/output-cleanup.test.ts
-@@ -0,0 +1,1295 @@
+@@ -0,0 +1,1310 @@
 +// 16.1.16 (24.12.2026): the stored full texts of old tool answers go by themselves (runtime/files/output-cleanup.ts), and only
 +// they: a file somebody stored, sent or named stays whatever wrote it. Here: which files are outputs at all (tool-outputs.ts),
 +// every way one can still be needed (named.ts and the journal rows), what a round does when it is stopped, repeated or finds a
@@ -4070,7 +4075,7 @@ index 0000000000000000000000000000000000000000..fe306190bbd071abce315114d8ed8c0e
 +import { Journal } from '../../../src/runtime/runs/journal.ts';
 +import { MOVED_TEXT } from '../../../src/runtime/splits/handover.ts';
 +import { Db } from '../../../src/runtime/db/database.ts';
-+import { migrate } from '../../../src/runtime/db/migrate.ts';
++import { migrate, SCHEMA_VERSION } from '../../../src/runtime/db/migrate.ts';
 +import type { FileRef } from '../../../src/shared/model/system.ts';
 +import { createDataLifecycle } from '../../../src/runtime/compose/data-lifecycle.ts';
 +import { EVERY_MS } from '../../../src/runtime/compose/quiet-cleanup.ts';
@@ -5065,6 +5070,21 @@ index 0000000000000000000000000000000000000000..fe306190bbd071abce315114d8ed8c0e
 +  assert.equal(outputsKnown(db), true);
 +  for (const id of files) assert.ok(w.kept(id) && !isOutput(db, id));
 +  assert.equal(JSON.parse(position?.value ?? '{}').id, 'ri_4', 'the reader starts after the old rows');
++});
++
++test('a database that already took step 158 gets the marks with step 159, and what it holds stays', async (t) => {
++  const db = new Db(':memory:');
++  migrate(db, { until: 158 });
++  assert.equal(db.get("SELECT 1 FROM sqlite_master WHERE name = 'tool_outputs'"), undefined, '158 is another step');
++  db.run(`INSERT INTO accounts (id, provider, label, auth, state, priority, enabled, detected, created_at, only_for)
++    VALUES ('acc_1', 'anthropic', 'Anthropic', 'cli', 'ok', 0, 1, 0, 1, '{"at":5}')`);
++  const w = world(t, db);
++  w.row('ri_old', w.run('run_1'), 'tool_result', { output: 'x' });
++  assert.deepEqual(migrate(db), { from: 158, to: SCHEMA_VERSION });
++  assert.equal(db.get<{ only_for: string }>("SELECT only_for FROM accounts WHERE id = 'acc_1'")?.only_for, '{"at":5}');
++  const place = db.get<{ value: string }>("SELECT value FROM kv WHERE ns = 'tool_outputs' AND key = 'walk'");
++  assert.equal(JSON.parse(place?.value ?? '{}').id, 'ri_old', 'the reader starts after the old rows');
++  assert.ok(isOutput(db, (await w.answer('a new answer')).id), 'a new answer gets its mark');
 +});
 +
 +test('old bytes without a card stay too when a tool gives them again', async (t) => {
@@ -6122,10 +6142,10 @@ index 19513ae9fb90f58d23138c0ae14d83f55daa9f1f..ae8be0fb33699ccd5df9e7a2c6b68190
 +  privacy.stop();
 diff --git a/apps/desktop/test/unit/privacy/traces.test.ts b/apps/desktop/test/unit/privacy/traces.test.ts
 new file mode 100644
-index 0000000000000000000000000000000000000000..3d17a0a3f3ae2db1294b8f6fbe6c2bd2fcb7bbce
+index 0000000000000000000000000000000000000000..bba12a50d85ad852bcf4f19b930dc222d70a4500
 --- /dev/null
 +++ b/apps/desktop/test/unit/privacy/traces.test.ts
-@@ -0,0 +1,775 @@
+@@ -0,0 +1,812 @@
 +// Old traces go (privacy/traces.ts): after 30 days, sooner while the database is over its limit – and never what an agent,
 +// its origin or a search still reads.
 +// Owns: these checks, over a real journal and its real readers. Never: when the step runs (compose/quiet-cleanup.ts).
@@ -6172,6 +6192,8 @@ index 0000000000000000000000000000000000000000..3d17a0a3f3ae2db1294b8f6fbe6c2bd2
 +  ['note', 'To my origin', { text: 'half way' }],
 +];
 +const KEPT = ['note:Answer', 'note:To my origin'];
++/** How a batch chooses its rows; it runs once per batch, also when nothing is left to take. */
++const CHOICE = /^\s*SELECT rowid AS at FROM run_items/;
 +
 +function world(lifecycle: LifecycleSettings = {}) {
 +  const db = memoryDb();
@@ -6209,14 +6231,14 @@ index 0000000000000000000000000000000000000000..3d17a0a3f3ae2db1294b8f6fbe6c2bd2
 +    const of = (name: string) => Number(Object.values(db.get(`PRAGMA ${name}`)!)[0]);
 +    return (of('page_count') - of('freelist_count')) * of('page_size');
 +  };
-+  /** Every delete in run_items from here on: how many rows each took. */
++  /** Every batch from here on: how many rows each chose; all of them go in the same transaction. */
 +  const deletes: number[] = [];
-+  const plain = db.run.bind(db);
-+  db.run = ((sql: string, params?: never) => {
-+    const result = plain(sql, params);
-+    if (/^\s*DELETE FROM run_items/.test(sql)) deletes.push(result.changes);
-+    return result;
-+  }) as typeof db.run;
++  const read = db.all.bind(db);
++  db.all = ((sql: string, params?: never) => {
++    const rows = read(sql, params);
++    if (CHOICE.test(sql)) deletes.push(rows.length);
++    return rows;
++  }) as typeof db.all;
 +  const step = (more: Partial<Parameters<typeof traceCleanup>[0]> = {}) => traceCleanup({ db, clock, settings: () => settings, sizeLimit: HUGE, ...more });
 +  return { db, clock, settings, services, runs, run, part, crowd, left, used, deletes, step };
 +}
@@ -6527,7 +6549,7 @@ index 0000000000000000000000000000000000000000..3d17a0a3f3ae2db1294b8f6fbe6c2bd2
 +
 +test('unless told otherwise the two limits are 1 GB and 2 GB', async () => {
 +  const f = world();
-+  for (const days of [8, 5, 2]) f.part(`part_${days}`, days);
++  for (const days of [7.1, 6.9, 2]) f.part(`part_${days}`, days);
 +  const get = f.db.get.bind(f.db);
 +  let bytes = 0;
 +  f.db.get = ((sql: string, params?: never) => {
@@ -6538,7 +6560,7 @@ index 0000000000000000000000000000000000000000..3d17a0a3f3ae2db1294b8f6fbe6c2bd2
 +  const after = async (size: number) => {
 +    bytes = size;
 +    await f.step({ sizeLimit: undefined }).run(FOREVER);
-+    return [8, 5, 2].map((days) => f.left(`part_${days}`).length);
++    return [7.1, 6.9, 2].map((days) => f.left(`part_${days}`).length);
 +  };
 +  assert.deepEqual(await after(0.99e9), [5, 5, 5]);
 +  assert.deepEqual(await after(1.01e9), [2, 5, 5]);
@@ -6619,12 +6641,12 @@ index 0000000000000000000000000000000000000000..3d17a0a3f3ae2db1294b8f6fbe6c2bd2
 +
 +/** Insert at the turn boundary, not inside the transaction that removes a batch. */
 +function afterFirstBatch(f: ReturnType<typeof world>, act: () => void) {
-+  const plain = f.db.run;
-+  f.db.run = ((sql: string, params?: never) => {
-+    const result = plain(sql, params);
-+    if (/^\s*DELETE FROM run_items/.test(sql) && f.deletes.length === 1) setImmediate(act);
-+    return result;
-+  }) as typeof f.db.run;
++  const read = f.db.all;
++  f.db.all = ((sql: string, params?: never) => {
++    const rows = read(sql, params);
++    if (CHOICE.test(sql) && f.deletes.length === 1) setImmediate(act);
++    return rows;
++  }) as typeof f.db.all;
 +}
 +
 +test('wired: a partial incremental reading closes the old pass before traces get first turn next hour', async (t) => {
@@ -6803,6 +6825,41 @@ index 0000000000000000000000000000000000000000..3d17a0a3f3ae2db1294b8f6fbe6c2bd2
 +  assert.ok(Math.max(...f.deletes) <= 50, String(f.deletes));
 +});
 +
++// SQLite's statistics are renewed only when the database closes. A company closed once while tiny and grown since still has the
++// old ones, and none at all for an index an update added. Queries that leave SQLite a choice then read the whole table, or a whole
++// index of it, in every batch.
++test('statistics from when the table was tiny do not make a batch read the whole table', async () => {
++  for (const [small, later] of [[1, false], [70, false], [1, true], [70, true]] as const) {
++    const f = world();
++    const added = f.db.get<{ sql: string }>("SELECT sql FROM sqlite_schema WHERE name = 'run_items_pending'")!.sql;
++    f.run('first', 1, many(small));
++    f.db.exec(later ? `DROP INDEX run_items_pending; ANALYZE; ${added}` : 'ANALYZE');
++    f.part('part_40', 40, many(40));
++    f.part('part_100', 100, many(40));
++    f.crowd();
++    new KvRepo(f.db).set('fold', `${AGENT}|${splitThread('sp_part_40')}`, { at: 1, keep: ['part_40_7'], hidden: [], rewritten: {} }, 1);
++    await readJournal(f.db, f.clock, FOREVER, async () => {});
++    const asked = new Map<string, unknown>();
++    for (const name of ['run', 'all', 'get'] as const) {
++      const plain = f.db[name].bind(f.db) as (sql: string, params?: unknown) => unknown;
++      f.db[name] = ((sql: string, params?: unknown) => {
++        if (/\brun_items\b/.test(sql)) asked.set(sql, params);
++        return plain(sql, params);
++      }) as never;
++    }
++    assert.equal(await f.step({ ready: () => journalFence(f.db) }).run(FOREVER), 79);
++    for (const start of ['DELETE FROM run_items', 'SELECT rowid AS at', 'SELECT rowid AS row', 'SELECT id, data']) {
++      assert.ok([...asked.keys()].some((sql) => sql.trim().startsWith(start)), start);
++    }
++    for (const [sql, params] of [...asked]) {
++      const plan = f.db.all<{ detail: string }>(`EXPLAIN QUERY PLAN ${sql}`, params as never).map((row) => row.detail);
++      // The last row by its number may be a walk from the end, never a sorted index; nothing else may walk at all.
++      const slow = /ORDER BY rowid DESC LIMIT 1$/.test(sql) ? /INDEX|TEMP B-TREE/ : /^SCAN (run_items|i)\b/;
++      assert.deepEqual(plan.filter((line) => slow.test(line.replace('INTEGER PRIMARY KEY', ''))), [], `${small}${later ? ', an index added later' : ''}: ${sql}`);
++    }
++  }
++});
++
 +test('it stops between two batches once the runner says that something else goes first', async () => {
 +  const f = world();
 +  f.part('part_1', 40, many(450));
@@ -6837,14 +6894,14 @@ index 0000000000000000000000000000000000000000..3d17a0a3f3ae2db1294b8f6fbe6c2bd2
 +  f.part('part_1', 40, many(450));
 +  f.part('part_2', 100);
 +  const plain = f.db.run;
-+  let batches = 0;
++  let rows = 0;
 +  f.db.run = ((sql: string, params?: never) => {
-+    if (/^\s*DELETE FROM run_items/.test(sql) && ++batches === 2) throw new Error('gone');
++    if (/^\s*DELETE FROM run_items/.test(sql) && ++rows === 20) throw new Error('gone');
 +    return plain(sql, params);
 +  }) as typeof f.db.run;
 +  await assert.rejects(f.step().run(FOREVER), /gone/);
 +  const half = f.left('part_1').length;
-+  assert.ok(half > 0 && half < 450);
++  assert.equal(half, 435, 'the first batch went; of the second, cut off at its fifth row, nothing');
 +  f.db.run = plain;
 +  assert.equal(await f.step().run(FOREVER), half + 3);
 +  assert.deepEqual([f.left('part_1'), f.left('part_2')], [[], KEPT]);
@@ -7201,81 +7258,80 @@ index 6a9f1556ef0afbf34645b232bd6aaf02bc97fa21..3452aba88437458ccfc0aae8f5229b99
 -  assert.equal(retentionOf(store(temp.dir).get()).traceDays, 90);
 +  assert.equal(retentionOf(store(temp.dir).get()).traceDays, 30);
 diff --git a/docs/ARCHITECTURE.md b/docs/ARCHITECTURE.md
-index 7258863922b2a885def30a7617745feecd6c2e32..5be76fd1b72f41b8ecc244476a9d849864bea3d9 100644
+index 7233782d05dc7d0b6ff7839d0dd2484309de4eb7..94986e309c8d1fc4f1ef24cc0017742c97984545 100644
 --- a/docs/ARCHITECTURE.md
 +++ b/docs/ARCHITECTURE.md
-@@ -1150 +1150 @@ rewords every scheduled message – an agent's too, still posted under its name
+@@ -1152 +1152 @@ rewords every scheduled message – an agent's too, still posted under its name
 -  carries `by: 'fold'`; `context.restore` brings any item back. Out of reach: the newest turn, the person's open words (their
 +  carries `by: 'fold'`; `context.restore` brings an item back (of an older tool output that was only hidden, just the beginning: `files/output-cleanup.ts`). Out of reach: the newest turn, the person's open words (their
 diff --git a/docs/MAP.md b/docs/MAP.md
-index 7c529dd22c8b2060112f2aa5604f8c9500aa3c6c..aa2f609a83a5a880e29f2b4e8713f2e2a11cfe7f 100644
+index 1eeeb4d29a83b2ee24d5e8ace155985e54a07a75..2ffaa1f2731e79792bca73c9024118ae44e375cd 100644
 --- a/docs/MAP.md
 +++ b/docs/MAP.md
 @@ -3 +3 @@
--Generated by `apps/desktop/scripts/map.mjs` - do not edit. 348237 lines of code in
-+Generated by `apps/desktop/scripts/map.mjs` - do not edit. 350159 lines of code in
+-Generated by `apps/desktop/scripts/map.mjs` - do not edit. 373235 lines of code in
++Generated by `apps/desktop/scripts/map.mjs` - do not edit. 375171 lines of code in
 @@ -9 +9 @@ Areas still without a one-line purpose: 9.
--## runtime (229905 lines)
-+## runtime (231787 lines)
+-## runtime (233181 lines)
++## runtime (235077 lines)
 @@ -13 +13 @@ Areas still without a one-line purpose: 9.
--| `runtime/devices` | 21628 | 161 | runtime/devices/rendezvous/service.ts (450)<br>runtime/devices/sync/pull.ts (450) | links PCs and phones: mesh peers, relay rendezvous, version-vector sync of tables/files/logins/homes, synced folders (folders/) | worth a look: sync/ has pull.ts, home.ts, live.ts, employee.ts plus four kinds/* each with own rules; one "simple state transfer" could replace them |
-+| `runtime/devices` | 21850 | 163 | runtime/devices/rendezvous/service.ts (450)<br>runtime/devices/rendezvous/relay-client.ts (445) | links PCs and phones: mesh peers, relay rendezvous, version-vector sync of tables/files/logins/homes, synced folders (folders/) | worth a look: sync/ has pull.ts, home.ts, live.ts, employee.ts plus four kinds/* each with own rules; one "simple state transfer" could replace them |
+-| `runtime/devices` | 22685 | 171 | runtime/devices/rendezvous/service.ts (450)<br>runtime/devices/sync/pull.ts (449) | links PCs and phones: mesh peers, relay rendezvous, version-vector sync of tables/files/logins/homes, synced folders (folders/) | worth a look: sync/ has pull.ts, home.ts, live.ts, employee.ts plus four kinds/* each with own rules; one "simple state transfer" could replace them |
++| `runtime/devices` | 22907 | 173 | runtime/devices/rendezvous/service.ts (450)<br>runtime/devices/connect.ts (448) | links PCs and phones: mesh peers, relay rendezvous, version-vector sync of tables/files/logins/homes, synced folders (folders/) | worth a look: sync/ has pull.ts, home.ts, live.ts, employee.ts plus four kinds/* each with own rules; one "simple state transfer" could replace them |
 @@ -15,2 +15,2 @@ Areas still without a one-line purpose: 9.
--| `runtime/tools` | 14329 | 98 | runtime/tools/builtin/files.ts (450)<br>runtime/tools/registry.ts (442) | the one tool registry plus builtin tools agents call (calendar, tasks, files, secrets, web, org) | worth a look: builtin/web.ts and builtin/web-search.ts, and agents.ts vs agents-org.ts, split one job in two files |
--| `runtime/engines` | 12783 | 75 | runtime/engines/codex/turn.ts (450)<br>runtime/engines/cli-own.ts (447) | adapters running a turn on Claude Code, Codex, ACP CLIs and HTTP models, mapped to common events | worth a look: claude/, codex/, acp/, http/ each parse and approve separately; lean-codex.ts is a Codex special case |
-+| `runtime/tools` | 14346 | 98 | runtime/tools/builtin/files.ts (450)<br>runtime/tools/registry.ts (442) | the one tool registry plus builtin tools agents call (calendar, tasks, files, secrets, web, org) | worth a look: builtin/web.ts and builtin/web-search.ts, and agents.ts vs agents-org.ts, split one job in two files |
-+| `runtime/engines` | 12787 | 75 | runtime/engines/codex/turn.ts (450)<br>runtime/engines/cli-own.ts (447) | adapters running a turn on Claude Code, Codex, ACP CLIs and HTTP models, mapped to common events | worth a look: claude/, codex/, acp/, http/ each parse and approve separately; lean-codex.ts is a Codex special case |
+-| `runtime/tools` | 14349 | 98 | runtime/tools/builtin/files.ts (450)<br>runtime/tools/registry.ts (442) | the one tool registry plus builtin tools agents call (calendar, tasks, files, secrets, web, org) | worth a look: builtin/web.ts and builtin/web-search.ts, and agents.ts vs agents-org.ts, split one job in two files |
+-| `runtime/engines` | 12959 | 75 | runtime/engines/codex/turn.ts (450)<br>runtime/engines/cli-own.ts (447) | adapters running a turn on Claude Code, Codex, ACP CLIs and HTTP models, mapped to common events | worth a look: claude/, codex/, acp/, http/ each parse and approve separately; lean-codex.ts is a Codex special case |
++| `runtime/tools` | 14366 | 98 | runtime/tools/builtin/files.ts (450)<br>runtime/tools/registry.ts (442) | the one tool registry plus builtin tools agents call (calendar, tasks, files, secrets, web, org) | worth a look: builtin/web.ts and builtin/web-search.ts, and agents.ts vs agents-org.ts, split one job in two files |
++| `runtime/engines` | 12963 | 75 | runtime/engines/codex/turn.ts (450)<br>runtime/engines/cli-own.ts (447) | adapters running a turn on Claude Code, Codex, ACP CLIs and HTTP models, mapped to common events | worth a look: claude/, codex/, acp/, http/ each parse and approve separately; lean-codex.ts is a Codex special case |
 @@ -18 +18 @@ Areas still without a one-line purpose: 9.
--| `runtime/rpc` | 9637 | 80 | runtime/rpc/handlers/providers.ts (434)<br>runtime/rpc/server.ts (411) | the RPC server dispatching client calls (window, PWA, phone, CLI) to per-topic handlers |  |
-+| `runtime/rpc` | 9639 | 80 | runtime/rpc/handlers/providers.ts (434)<br>runtime/rpc/server.ts (411) | the RPC server dispatching client calls (window, PWA, phone, CLI) to per-topic handlers |  |
+-| `runtime/rpc` | 9856 | 82 | runtime/rpc/server.ts (442)<br>runtime/rpc/handlers/providers.ts (438) | the RPC server dispatching client calls (window, PWA, phone, CLI) to per-topic handlers |  |
++| `runtime/rpc` | 9858 | 82 | runtime/rpc/server.ts (442)<br>runtime/rpc/handlers/providers.ts (438) | the RPC server dispatching client calls (window, PWA, phone, CLI) to per-topic handlers |  |
 @@ -25 +25 @@ Areas still without a one-line purpose: 9.
--| `runtime/context` | 5257 | 33 | runtime/context/render.ts (447)<br>runtime/context/prompt-updates.ts (311) | builds what an agent reads: chat lines, environment, quests, setup facts, split sections, prompt updates | worth a look: environment.ts, setup-facts.ts and quest-text.ts each hand-render prompt sections; this feeds the bloat that makes agents dumber |
-+| `runtime/context` | 5258 | 33 | runtime/context/render.ts (447)<br>runtime/context/prompt-updates.ts (311) | builds what an agent reads: chat lines, environment, quests, setup facts, split sections, prompt updates | worth a look: environment.ts, setup-facts.ts and quest-text.ts each hand-render prompt sections; this feeds the bloat that makes agents dumber |
-@@ -30,0 +31 @@ Areas still without a one-line purpose: 9.
-+| `runtime/files` | 4096 | 27 | runtime/files/shell-deletes.ts (419)<br>runtime/files/store.ts (406) | content-addressed blob store, blob cleanup, and shell.exec guards against deletes, searches and phone commands | worth a look: shell-deletes.ts:399, shell-searches.ts:103, shell-phone.ts:76 each re-parse command lines for one "refuse risky command" guarantee |
-@@ -34 +35 @@ Areas still without a one-line purpose: 9.
--| `runtime/files` | 3283 | 23 | runtime/files/shell-deletes.ts (419)<br>runtime/files/store.ts (373) | content-addressed blob store, blob cleanup, and shell.exec guards against deletes, searches and phone commands | worth a look: shell-deletes.ts:399, shell-searches.ts:103, shell-phone.ts:76 each re-parse command lines for one "refuse risky command" guarantee |
+-| `runtime/context` | 5269 | 33 | runtime/context/render.ts (447)<br>runtime/context/prompt-updates.ts (311) | builds what an agent reads: chat lines, environment, quests, setup facts, split sections, prompt updates | worth a look: environment.ts, setup-facts.ts and quest-text.ts each hand-render prompt sections; this feeds the bloat that makes agents dumber |
++| `runtime/context` | 5270 | 33 | runtime/context/render.ts (447)<br>runtime/context/prompt-updates.ts (311) | builds what an agent reads: chat lines, environment, quests, setup facts, split sections, prompt updates | worth a look: environment.ts, setup-facts.ts and quest-text.ts each hand-render prompt sections; this feeds the bloat that makes agents dumber |
+@@ -31,0 +32 @@ Areas still without a one-line purpose: 9.
++| `runtime/files` | 3958 | 26 | runtime/files/shell-deletes.ts (419)<br>runtime/files/store.ts (406) | content-addressed blob store, blob cleanup, and shell.exec guards against deletes, searches and phone commands | worth a look: shell-deletes.ts:399, shell-searches.ts:103, shell-phone.ts:76 each re-parse command lines for one "refuse risky command" guarantee |
+@@ -34,2 +35,2 @@ Areas still without a one-line purpose: 9.
+-| `runtime/root` | 3260 | 20 | runtime/root/status.ts (408)<br>runtime/root/companies.ts (318) | generated files in the data folder (STATUS.md, README.md), folder watcher, text docs, multi-company list |  |
+-| `runtime/files` | 3145 | 22 | runtime/files/shell-deletes.ts (419)<br>runtime/files/store.ts (373) | content-addressed blob store, blob cleanup, and shell.exec guards against deletes, searches and phone commands | worth a look: shell-deletes.ts:399, shell-searches.ts:103, shell-phone.ts:76 each re-parse command lines for one "refuse risky command" guarantee |
++| `runtime/root` | 3273 | 20 | runtime/root/status.ts (408)<br>runtime/root/companies.ts (318) | generated files in the data folder (STATUS.md, README.md), folder watcher, text docs, multi-company list |  |
 +| `runtime/knowledge` | 3187 | 24 | runtime/knowledge/search.ts (389)<br>runtime/knowledge/memory-tree.ts (372) | Memory notes as Markdown tree, the one FTS5 word search, open-by-id, history tagger |  |
-@@ -37 +38 @@ Areas still without a one-line purpose: 9.
+@@ -38 +38,0 @@ Areas still without a one-line purpose: 9.
 -| `runtime/knowledge` | 2886 | 23 | runtime/knowledge/search.ts (389)<br>runtime/knowledge/memory-tree.ts (378) | Memory notes as Markdown tree, the one FTS5 word search, open-by-id, history tagger |  |
-+| `runtime/root` | 2817 | 19 | runtime/root/status.ts (408)<br>runtime/root/text-doc.ts (312) | generated files in the data folder (STATUS.md, README.md), folder watcher, text docs, multi-company list |  |
-@@ -39 +39,0 @@ Areas still without a one-line purpose: 9.
--| `runtime/root` | 2804 | 19 | runtime/root/status.ts (408)<br>runtime/root/text-doc.ts (312) | generated files in the data folder (STATUS.md, README.md), folder watcher, text docs, multi-company list |  |
 @@ -41,0 +42 @@ Areas still without a one-line purpose: 9.
-+| `runtime/settings` | 2571 | 15 | runtime/settings/service.ts (440)<br>runtime/settings/pages-tool.ts (297) | settings.json store: schema of every key, validation, whole-file read/write, security change log | worth a look: key definitions split over schema.ts:113, call-keys.ts:34, phone-keys.ts:13, security-keys.ts:26 plus legacy-security.ts:88 migration; one schema could hold them |
++| `runtime/settings` | 2581 | 15 | runtime/settings/service.ts (440)<br>runtime/settings/pages-tool.ts (297) | settings.json store: schema of every key, validation, whole-file read/write, security change log | worth a look: key definitions split over schema.ts:113, call-keys.ts:34, phone-keys.ts:13, security-keys.ts:26 plus legacy-security.ts:88 migration; one schema could hold them |
 @@ -43 +43,0 @@ Areas still without a one-line purpose: 9.
--| `runtime/settings` | 2482 | 14 | runtime/settings/service.ts (450)<br>runtime/settings/pages-tool.ts (297) | settings.json store: schema of every key, validation, whole-file read/write, security change log | worth a look: key definitions split over schema.ts:113, call-keys.ts:34, phone-keys.ts:13, security-keys.ts:26 plus legacy-security.ts:88 migration; one schema could hold them |
-@@ -45 +45 @@ Areas still without a one-line purpose: 9.
--| `runtime/db` | 2146 | 49 | runtime/db/upgrade.ts (367)<br>runtime/db/migrations/113-baseline.ts (361) | SQLite wrapper, migrations, upgrade safety | worth a look: db/migrations has 50 files plus legacy-migrations.ts beside the 360-line 113-baseline.ts: two schema paths to one schema |
-+| `runtime/db` | 2167 | 50 | runtime/db/upgrade.ts (367)<br>runtime/db/migrations/113-baseline.ts (361) | SQLite wrapper, migrations, upgrade safety | worth a look: db/migrations has 50 files plus legacy-migrations.ts beside the 360-line 113-baseline.ts: two schema paths to one schema |
-@@ -47 +47 @@ Areas still without a one-line purpose: 9.
--| `runtime/compose` | 1584 | 17 | runtime/compose/services.ts (429)<br>runtime/compose/network.ts (235) | Composition root: builds every runtime service and wires late bindings, network and start/stop | worth a look: services.ts (397 lines) is one wiring list; late bindings hide the real dependency order |
-+| `runtime/compose` | 1695 | 18 | runtime/compose/services.ts (429)<br>runtime/compose/network.ts (235) | Composition root: builds every runtime service and wires late bindings, network and start/stop | worth a look: services.ts (397 lines) is one wiring list; late bindings hide the real dependency order |
+-| `runtime/settings` | 2485 | 14 | runtime/settings/service.ts (450)<br>runtime/settings/pages-tool.ts (297) | settings.json store: schema of every key, validation, whole-file read/write, security change log | worth a look: key definitions split over schema.ts:113, call-keys.ts:34, phone-keys.ts:13, security-keys.ts:26 plus legacy-security.ts:88 migration; one schema could hold them |
+@@ -45 +45,2 @@ Areas still without a one-line purpose: 9.
+-| `runtime/db` | 2155 | 50 | runtime/db/upgrade.ts (367)<br>runtime/db/migrations/113-baseline.ts (361) | SQLite wrapper, migrations, upgrade safety | worth a look: db/migrations has 50 files plus legacy-migrations.ts beside the 360-line 113-baseline.ts: two schema paths to one schema |
++| `runtime/db` | 2176 | 51 | runtime/db/upgrade.ts (367)<br>runtime/db/migrations/113-baseline.ts (361) | SQLite wrapper, migrations, upgrade safety | worth a look: db/migrations has 50 files plus legacy-migrations.ts beside the 360-line 113-baseline.ts: two schema paths to one schema |
++| `runtime/compose` | 1726 | 18 | runtime/compose/services.ts (430)<br>runtime/compose/network.ts (236) | Composition root: builds every runtime service and wires late bindings, network and start/stop | worth a look: services.ts (397 lines) is one wiring list; late bindings hide the real dependency order |
+@@ -47 +47,0 @@ Areas still without a one-line purpose: 9.
+-| `runtime/compose` | 1615 | 17 | runtime/compose/services.ts (430)<br>runtime/compose/network.ts (236) | Composition root: builds every runtime service and wires late bindings, network and start/stop | worth a look: services.ts (397 lines) is one wiring list; late bindings hide the real dependency order |
 @@ -55 +55 @@ Areas still without a one-line purpose: 9.
--| `runtime/contracts` | 1065 | 22 | runtime/contracts/models.ts (208)<br>runtime/contracts/safety.ts (192) | TypeScript interfaces of runtime services (models, safety, splits, voice), shapes only | worth a look: contracts.ts:1 re-exports contracts/*.ts and also holds interfaces itself; two homes for one contract |
-+| `runtime/contracts` | 1070 | 22 | runtime/contracts/models.ts (208)<br>runtime/contracts/safety.ts (194) | TypeScript interfaces of runtime services (models, safety, splits, voice), shapes only | worth a look: contracts.ts:1 re-exports contracts/*.ts and also holds interfaces itself; two homes for one contract |
+-| `runtime/contracts` | 1069 | 22 | runtime/contracts/models.ts (208)<br>runtime/contracts/safety.ts (192) | TypeScript interfaces of runtime services (models, safety, splits, voice), shapes only | worth a look: contracts.ts:1 re-exports contracts/*.ts and also holds interfaces itself; two homes for one contract |
++| `runtime/contracts` | 1074 | 22 | runtime/contracts/models.ts (208)<br>runtime/contracts/safety.ts (194) | TypeScript interfaces of runtime services (models, safety, splits, voice), shapes only | worth a look: contracts.ts:1 re-exports contracts/*.ts and also holds interfaces itself; two homes for one contract |
 @@ -60 +60 @@ Areas still without a one-line purpose: 9.
--| `runtime/store` | 891 | 9 | runtime/store/splits.ts (243)<br>runtime/store/runs.ts (241) | SQL repositories for runs, run items, split groups and run-initiator snapshots |  |
-+| `runtime/store` | 897 | 9 | runtime/store/splits.ts (243)<br>runtime/store/runs.ts (241) | SQL repositories for runs, run items, split groups and run-initiator snapshots |  |
+-| `runtime/store` | 901 | 9 | runtime/store/splits.ts (243)<br>runtime/store/runs.ts (241) | SQL repositories for runs, run items, split groups and run-initiator snapshots |  |
++| `runtime/store` | 907 | 9 | runtime/store/splits.ts (243)<br>runtime/store/runs.ts (241) | SQL repositories for runs, run items, split groups and run-initiator snapshots |  |
 @@ -66,0 +67 @@ Areas still without a one-line purpose: 9.
-+| `runtime/privacy` | 498 | 4 | runtime/privacy/traces.ts (306)<br>runtime/privacy/native-history.ts (78) | data retention passes (old tool traces) and deleting a Claude Code account's native histories |  |
++| `runtime/privacy` | 505 | 4 | runtime/privacy/traces.ts (313)<br>runtime/privacy/native-history.ts (78) | data retention passes (old tool traces) and deleting a Claude Code account's native histories |  |
 @@ -83 +83,0 @@ Areas still without a one-line purpose: 9.
 -| `runtime/privacy` | 221 | 3 | runtime/privacy/native-history.ts (78)<br>runtime/privacy/service.ts (77) | data retention passes (old tool traces) and deleting a Claude Code account's native histories |  |
 @@ -99 +99 @@ Areas still without a one-line purpose: 9.
--## ui (69757 lines)
-+## ui (69758 lines)
+-## ui (90827 lines)
++## ui (90828 lines)
 @@ -113 +113 @@ Areas still without a one-line purpose: 9.
 -| `ui/team` | 2531 | 30 | ui/team/Profile.tsx (208)<br>ui/team/people-model.ts (185) | team views: agent and person pages, org tree, activity runs, model picker, profiles | worth a look: model.ts:1, agent-model.ts:1, agent-core-model.ts:1 and profile-model.ts:1 are four model files; AgentActivity.tsx:1 vs run-items.tsx:1 vs run-steps.tsx:1 vs step-view.ts:1 |
 +| `ui/team` | 2532 | 30 | ui/team/Profile.tsx (208)<br>ui/team/people-model.ts (185) | team views: agent and person pages, org tree, activity runs, model picker, profiles | worth a look: model.ts:1, agent-model.ts:1, agent-core-model.ts:1 and profile-model.ts:1 are four model files; AgentActivity.tsx:1 vs run-items.tsx:1 vs run-steps.tsx:1 vs step-view.ts:1 |
 @@ -125 +125 @@ Areas still without a one-line purpose: 9.
--## main (21936 lines)
-+## main (21977 lines)
+-## main (22299 lines)
++## main (22340 lines)
 @@ -130 +130 @@ Areas still without a one-line purpose: 9.
 -| `main/updates` | 2503 | 17 | main/updates/update-service.ts (448)<br>main/updates/update-share.ts (393) | electron-updater state machine plus Win/Linux/Mac/deb install helpers; CAN QUIT AND RELAUNCH the app after install | worth a look: update-service.ts:398 quitAndInstall (also automatic restart timer, restart-gate.ts); install-helper.ts:339 replaces quitAndInstall and calls deps.quit; mac-self-update.ts:164,185 quit; deb-self-update.ts:159-171 quit; three near-identical per-OS helpers |
 +| `main/updates` | 2544 | 17 | main/updates/update-service.ts (448)<br>main/updates/update-share.ts (393) | electron-updater state machine plus Win/Linux/Mac/deb install helpers; CAN QUIT AND RELAUNCH the app after install | worth a look: update-service.ts:398 quitAndInstall (also automatic restart timer, restart-gate.ts); install-helper.ts:339 replaces quitAndInstall and calls deps.quit; mac-self-update.ts:164,185 quit; deb-self-update.ts:159-171 quit; three near-identical per-OS helpers |
-@@ -238 +238 @@ Areas still without a one-line purpose: 9.
--## shared (26639 lines)
-+## shared (26637 lines)
-@@ -242 +242 @@ Areas still without a one-line purpose: 9.
--| `shared/model` | 12159 | 130 | shared/model/call.ts (450)<br>shared/model/call-live.ts (426) | shared data shapes and pure rules: chats, tasks, calls, providers, plans, security, pointers, devices | worth a look: hold-human.ts:1, pointer-human.ts:1, scroll-human.ts:1 triplet of humanized-motion code; providers.ts:1 + provider-entries.ts:1 + providers-connect.ts:1; call*.ts:1 six call files |
-+| `shared/model` | 12157 | 130 | shared/model/call.ts (450)<br>shared/model/call-live.ts (426) | shared data shapes and pure rules: chats, tasks, calls, providers, plans, security, pointers, devices | worth a look: hold-human.ts:1, pointer-human.ts:1, scroll-human.ts:1 triplet of humanized-motion code; providers.ts:1 + provider-entries.ts:1 + providers-connect.ts:1; call*.ts:1 six call files |
+@@ -240 +240 @@ Areas still without a one-line purpose: 9.
+-## shared (26928 lines)
++## shared (26926 lines)
+@@ -244 +244 @@ Areas still without a one-line purpose: 9.
+-| `shared/model` | 12233 | 131 | shared/model/call.ts (450)<br>shared/model/call-live.ts (426) | shared data shapes and pure rules: chats, tasks, calls, providers, plans, security, pointers, devices | worth a look: hold-human.ts:1, pointer-human.ts:1, scroll-human.ts:1 triplet of humanized-motion code; providers.ts:1 + provider-entries.ts:1 + providers-connect.ts:1; call*.ts:1 six call files |
++| `shared/model` | 12231 | 131 | shared/model/call.ts (450)<br>shared/model/call-live.ts (426) | shared data shapes and pure rules: chats, tasks, calls, providers, plans, security, pointers, devices | worth a look: hold-human.ts:1, pointer-human.ts:1, scroll-human.ts:1 triplet of humanized-motion code; providers.ts:1 + provider-entries.ts:1 + providers-connect.ts:1; call*.ts:1 six call files |
