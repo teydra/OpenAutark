@@ -9,6 +9,7 @@
 
 import { mock, test } from 'node:test';
 import assert from 'node:assert/strict';
+import type { SessionInfo } from '../../../src/shared/api/methods.ts';
 import type { Message } from '../../../src/shared/model/chat.ts';
 import type { TaskView } from '../../../src/shared/model/tasks.ts';
 import {
@@ -17,7 +18,7 @@ import {
 import type { AppCopy, ChatCopy, CopyStore } from '../../../src/ui/pwa/device-copy.ts';
 import { people } from '../../../src/ui/lib/people.ts';
 import { rpc } from '../../../src/ui/lib/rpc.ts';
-import { can, session } from '../../../src/ui/lib/session.ts';
+import { can, loadSession, resetSessionLink, session, sessionConfirmed } from '../../../src/ui/lib/session.ts';
 import { calendarWindow } from '../../../src/ui/lib/day-store.ts';
 import type { UsageSummary } from '../../../src/shared/model/providers.ts';
 import { cachedAt, conversations, forgetChat, loaded, messages, messagesFor, putMessage, settings, todos, usage } from '../../../src/ui/lib/store.ts';
@@ -163,6 +164,85 @@ test('restore: storage that fails shows and restores nothing and never throws', 
   const failing = fakeStore({ readApp: async () => { throw new Error('blocked'); }, readChats: async () => { throw new Error('blocked'); } });
   assert.deepEqual(await restoreDeviceCopy(failing), { app: false, chats: 0 });
   assert.equal(loaded.value, false);
+});
+
+test('a slow restore cannot replace a live session while the rest of the page is loading', async () => {
+  reset();
+  try {
+    const read = Promise.withResolvers<unknown>();
+    const restoring = restoreDeviceCopy(fakeStore({ readApp: () => read.promise }));
+    const live = await loadSession(async () => ({ kind: 'owner', secure: true, allowedMethods: [] }));
+    assert.equal(loaded.value, false);
+    read.resolve(stored()); // the old device session arrives after session.info
+    assert.deepEqual(await restoring, { app: false, chats: 0 });
+    assert.equal(session.value, live);
+    assert.equal(sessionConfirmed(), true, 'queued uploads still have a confirmed connection');
+    assert.equal(cachedAt.value, null);
+    assert.equal(loaded.value, false);
+  } finally { resetSessionLink(); reset(); }
+});
+
+/** `who` as session.info gives it, and the scope its copy carries. */
+const PHONE_A = { ...DEVICE, device: 'dev_a' }, PHONE_B = { ...DEVICE, device: 'dev_b' };
+const personOn = (id: string) => ({ ...DEVICE, kind: 'person', person: { id }, device: 'dev_a' });
+const signIn = (who: object) => loadSession(async () => ({ ...who }) as SessionInfo);
+async function copyOf(who: object): Promise<Record<string, unknown>> {
+  await signIn(who);
+  const { scope } = currentCopy(1);
+  resetSessionLink();
+  reset();
+  return stored({ session: who, scope });
+}
+
+test('session.info answered, then the connection went before the rest came: the same pairing\'s copy fills the page and the answer\'s session stays', async () => {
+  for (const reopened of [false, true]) {
+    try {
+      const copy = await copyOf(PHONE_A), chat = `won_${reopened}`;
+      const read = Promise.withResolvers<unknown>();
+      const chats: Array<[string, unknown]> = [[CHAT_PREFIX + chat, { v: COPY_VERSION, at: 5, list: lines(chat, 2) }]];
+      const restoring = restoreDeviceCopy(fakeStore({ readApp: () => read.promise, readChats: async () => chats }));
+      const live = await signIn(PHONE_A);
+      settings.value = { profile: { name: 'Newer' } } as unknown as ReturnType<typeof settings.peek>; // an event brought it before the connection went
+      rpc.status.value = 'closed';
+      if (reopened) resetSessionLink(); // the next socket opened and has no answer yet
+      read.resolve(copy);
+      assert.deepEqual(await restoring, { app: true, chats: 1 });
+      assert.equal(session.value, live, 'the object the PC confirmed, not the copy\'s');
+      assert.equal(sessionConfirmed(), !reopened, 'the copy confirms nothing by itself');
+      assert.deepEqual(conversations.value.map((row) => row.id), ['ch_main']);
+      assert.deepEqual(ids(chat), [`${chat}_m1`, `${chat}_m2`]);
+      assert.equal(draftText('ch_main'), 'Hello');
+      assert.equal(settings.value?.profile?.name, 'Newer', 'what came live is not covered');
+      assert.equal(loaded.value, true);
+      assert.equal(cachedAt.value, 1_700_000_000_000, 'shown as the copy until a live load replaces it');
+    } finally { resetSessionLink(); reset(); }
+  }
+});
+
+test('beside a live session no copy of another pairing or person shows, nor one that does not say whose it is – and none of its chats', async () => {
+  const cases: Array<[string, object, unknown, boolean]> = [
+    ['another device', PHONE_B, await copyOf(PHONE_A), false],
+    ['another person', personOn('per_b'), await copyOf(personOn('per_a')), false],
+    ['a person after the owner on the same device', personOn('per_a'), await copyOf(PHONE_A), false],
+    ['a copy without a session', PHONE_A, stored({ session: null }), false],
+    ['no snapshot: its chats say nothing about whose they are', PHONE_A, undefined, false],
+    ['a copy from before, of another device', PHONE_B, stored({ session: PHONE_A }), false],
+    ['a copy from before that names no device', PHONE_A, stored(), false],
+    ['a copy from before, of the same device', PHONE_A, stored({ session: PHONE_A }), true],
+  ];
+  for (const [index, [name, who, copy, shows]] of cases.entries()) {
+    const chat = `whose_${index}`;
+    try {
+      const live = await signIn(who);
+      const store = fakeStore({ readApp: async () => copy, readChats: async () => [[CHAT_PREFIX + chat, { v: COPY_VERSION, at: 5, list: lines(chat, 1) }]] });
+      assert.deepEqual(await restoreDeviceCopy(store), { app: shows, chats: shows ? 1 : 0 }, name);
+      assert.equal(session.value, live, name);
+      assert.equal(messages.has(chat), shows, name);
+      assert.equal(conversations.value.length, shows ? 1 : 0, name);
+      assert.equal(draftText('ch_main'), shows ? 'Hello' : '', name);
+      assert.equal(loaded.value, shows, name);
+    } finally { resetSessionLink(); reset(); }
+  }
 });
 
 test('a live load that came first is never covered by the snapshot', () => {

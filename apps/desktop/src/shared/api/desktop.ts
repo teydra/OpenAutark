@@ -66,6 +66,7 @@ export const IPC = {
   macRightsGet: 'mac-rights:get', // renderer → main (invoke): MacRightsStatus | null
   macRightsShow: 'mac-rights:show', // renderer → main (invoke)
   macRightsState: 'mac-rights:state', // main → renderer: MacRightsStatus
+  showLocalUsers: 'local-users:show', // renderer → main (invoke): no arguments or data in return
 } as const;
 
 /** The desktop broker as this PC's app knows it (main/broker-setup.ts). 'unavailable': not a Windows install;
@@ -126,6 +127,8 @@ export interface NavigateRequest { conversationId?: string; taskId?: string; cal
  * connect again.
  */
 export interface WorkforceDesktopApi {
+  /** Show the separate local user picker. This window cannot read or set its selection. */
+  showLocalUsers?(): Promise<void>;
   /** This app is not packaged (a development or test run): the UI may show its demo states (ui/calls/call-live-store.ts). */
   development?: boolean;
   workspaceBrowser?: WorkspaceBrowserApi;

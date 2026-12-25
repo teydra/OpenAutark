@@ -11,6 +11,7 @@
 
 import type { Db } from '../../db/database.ts';
 import { KvRepo } from '../../store/kv.ts';
+import { removedHere } from '../removed-here.ts';
 import { heldOwn, joinedAt } from './own-room.ts';
 
 /** kv: the person held a company of their own before they joined one. */
@@ -34,6 +35,9 @@ export function seatAt(db: Db, now = Date.now()): boolean {
   kv.set(HELD, KEY, true, now);
   return false;
 }
+
+/** What the company says of itself counts on this PC (devices/company-card.ts): it is only a seat there, and still belongs to it. */
+export const underCompany = (db: Db): boolean => !removedHere(db) && seatAt(db);
 
 interface Pc { n: number; self: number; at: number | null; by: number | null; company: number | null }
 

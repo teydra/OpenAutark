@@ -37,11 +37,20 @@ final class ShellWords {
         return "The phone's debugging did not answer. Please try again.";
     }
 
+    /** `leftOn`: the person switched wireless debugging on for this, and no helper is there to switch it off: only they can. */
+    static String failed(Throwable broken, boolean leftOn) {
+        if (!leftOn) return failed(broken);
+        AdbFailure.Kind kind = broken instanceof AdbFailure ? ((AdbFailure) broken).kind : null;
+        if (kind == AdbFailure.Kind.NOT_PAIRED || kind == AdbFailure.Kind.KEY) return failed(broken) + " Wireless debugging is still on. If you stop here, switch it off in Android's settings.";
+        return "It did not work. Wireless debugging is still on: tap Connect to try again, or switch it off in Android's settings.";
+    }
+
     /** Set up, and not running: Connect stands below. A restart is the usual end of it, not the only one. */
     static String idle(int sdk, ShellWhy why) {
         if (sdk < 33) return "A restart ends it. On Wi-Fi, tap Connect. If Android asks, tap Allow.";
         if (why == ShellWhy.SETUP) return "Debugging is off on this phone. On Wi-Fi, tap Connect to switch it on again.";
         if (why == ShellWhy.SILENT) return "The phone's debugging does not answer. On Wi-Fi, check that Wireless debugging is switched on, then tap Connect.";
+        if (why == ShellWhy.LOST) return "Android starts it, but it does not come up. On Wi-Fi, tap Connect. If that does not help, restart the phone.";
         if (why == ShellWhy.ELSEWHERE) return "It is not allowed on this Wi-Fi yet. Tap Connect. If Android asks, tap Allow. From then on it comes back by itself here too.";
         return "A restart ends it. It comes back by itself on a Wi-Fi where you used it before. On another one, tap Connect.";
     }

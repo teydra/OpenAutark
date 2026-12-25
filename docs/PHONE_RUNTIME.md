@@ -119,6 +119,14 @@ Secure mode nobody else may (`remote.invite`: no agent). The switch opens nothin
   address did or when the last network ended, and as the answer to the runtime's `{"nets":true}` – Android reports no hotspot, so what
   needs the list right now asks for it. An address that left ends the connections that hung on it at once (with an empty list
   nobody can tell, and the keepalive ends them); one that came changes nothing (`NetList`, `devices/phone-nets.ts`, `devices/net-change.ts`). `os.networkInterfaces()` stays empty there. No address is logged.
+  A Wi-Fi that ended may leave its address on the interface for a while, and by the interface's name that would be a hotspot. So the app
+  leaves an address out that one of Android's networks had, until Android names a network there again or the address was gone once
+  (`EndedNets`); a hotspot on the same interface has another address and is listed.
+- **A port for seconds.** A phone of the company that is linked over the meeting server may ask for a direct way (`direct.open`, with the
+  networks it is in). The runtime then opens one random port on its own Wi-Fi, cable or hotspot IPv4 address in one of those networks, for
+  20 seconds at most and for that phone's key alone, and closes it once the two are linked; the link stays. It serves the upgrade on
+  `/peer/phone` and answers 404 to everything else. Never on mobile data, in a VPN or on 0.0.0.0; three times without a link, then not
+  until the phone's networks change. The rules and why: `http/door.ts`.
 - **Where the keys lie.** What the runtime stores encrypted (API keys, sign-ins, the company's private key) opens with one key of 32
   bytes. It lies closed with Android's Keystore in `no_backup/phonepc-key/box`, beside the Linux and outside Android's backup
   (`KeyBox`, `KeyLock`). At each start the app opens it and hands it to the runtime as the first line of its stdin (`--key-in`), so no
@@ -667,7 +675,7 @@ company with single jobs, not hold the only copy of one. Two homes are left:
 
 | Home | Cost per person and month, without the AI plan | What is there today |
 | --- | --- | --- |
-| **An Android phone** that stays plugged in | nothing | "A company that lives only on the phone" is built. An iPhone as its second device goes through Settings › Devices like any other, and reaches it through the meeting server only (`--peer self`); nobody has tried that pair yet. |
+| **An Android phone** that stays plugged in | nothing | "A company that lives only on the phone" is built. An iPhone as its second device goes through Settings › Devices like any other, and reaches it through the meeting server only (`--peer self`). See "Testing the pair". |
 | **A small Linux server** the person rents, 2 processors, 4 GB | [OVH VPS-1][ovh] from €3.81, a weekly backup included; [Hetzner CX23][hetzner] €5.99, marked "not available" that day; [netcup VPS 500][netcup] €9.50 by the month (the first two without VAT, the third with 19 %) | `install-runtime.sh` installs and starts the runtime, but only to join a company that a PC already holds |
 
 4 GB are enough: the runtime with three agents took under 300 MB and one turn of Claude Code 140 MB ("What was measured"). Large builds
@@ -701,7 +709,18 @@ data comes from the company. A reviewer may still ask, so the review notes say i
 outside in-app purchase in most countries, so the app says "a small Linux server" and names no shop, price or link; those belong on the
 website.
 
-**Which first.** The Android phone needs one test and one line of help. The server needs the four steps above.
+**Which first.** The Android phone has a test and help for the person, see below. The server needs the four steps above.
+
+**Testing the pair** (`ios-e2e.yml` with `[phone-home]`). The company lives only in the runtime an Android phone carries, started
+the way its app starts it (`--own --peer self`, key and phone over stdin; `own-home.mjs`), with no PC and a stand-in model. The iPhone app
+joins with My ID and is accepted over the Android phone's own link, as a tap on Accept there does. It writes to an agent and gets the answer.
+Then the runtime goes away for 10 seconds and starts again. The open app must reconnect by itself, write once more and get the second answer.
+The runtime's counters must show traffic through the meeting server after restart and no direct traffic at any point. The test runs with
+the app's Swift core on Linux and, separately, the iPhone app in Apple's simulator. Neither covers a real iPhone, a real Android phone or
+Android putting that phone to sleep in between ("It keeps going" has what is known there). The meeting server runs on the same machine.
+
+What the person has to know, and agents are told in the skill `devices/phone-app.md`: the iPhone keeps no copy, so the Android phone stays on
+and online, and a lost one is still a lost company until a PC is added.
 
 ## What only a real phone will show
 
@@ -735,7 +754,7 @@ anywhere else in the Linux.
    *It is back by itself after a restart.*
 5. **Your code on the phone.** Built, see "Your code on the phone": clone, commit and push with the stored GitHub sign-in, folders reachable
    from the phone's Files app. *Work on a repository from the train.*
-6. **iPhone without a PC.** The company lives on an Android phone or a small server, and the iPhone is its screen: see "iPhone: the company on
+6. **iPhone without a PC.** The company lives on an Android phone (see "Testing the pair") or a small server (not built), and the iPhone is its screen: see "iPhone: the company on
    a small server or an Android phone". *The same company, on an iPhone.*
 7. **The Play version**, once 1–4 are in use: Linux inside the bundle, and the review's answer. *The same from the Play Store.*
 8. **A screen of their own for agents, without a PC.** Built, see the paragraph of that name under "The switch". *Agents work in your
@@ -783,7 +802,8 @@ anywhere else in the Linux.
 - on Android 16, an agent's own code (`code.mjs`): "Code from agents" is off at first and only the person turns it on, with the PIN or a
   finger. Then code reads a made-up position and pictures, Android asks for each permission itself, an endless loop and a stopped turn end
   it, the examples of the agents' page about `phone.script` run as they stand there, and code that goes for the app's files, databases,
-  screens, services, providers or notifications is refused (`code-attacks.mjs`);
+  screens, services, providers or notifications is refused (`code-attacks.mjs`). Its Wi-Fi is off and mobile data carries it: the emulator's own
+  Wi-Fi ends by itself now and then, and a phone that changes its network in the middle proves something else;
 - on Android 16, the voice with the office PC off (`voice.mjs --joined`): the voice service is set up on the PC, the phone joins, and the PC
   is switched off. Then an agent on the phone is called, asked aloud and heard to answer; a line is dictated and stands in the chat; and
   "Hey Autark" with a request, said to the locked phone, becomes a to-do there, while the same request without the name does not. A quiet
@@ -807,6 +827,8 @@ fetches it, and its server has to start on a file and open no port.
 `join.mjs --process` runs the join proof without an emulator, with a second runtime in the phone's place;
 `own.mjs --process` starts the runtime alone, the way the app starts it. `voice.mjs --process`, with or without `--joined`, does the same for
 the call and the dictation.
+`.github/workflows/ios-e2e.yml` with `[phone-home]` in the commit message, or its input, pairs the iPhone app with a company of that kind:
+beside `[pc]` on Linux only, beside `[e2e-macos]` in the simulator too.
 
 The iPhone prototype has its own, `.github/workflows/iphone-inside.yml`. It runs by hand, or for a push to `ci/iphone-*` whose message says
 `[inside]`: a prototype costs no place in anybody's pull request. A Linux job packs the runtime and tests the shell in a Node without JIT and

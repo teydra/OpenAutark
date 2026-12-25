@@ -20,6 +20,8 @@
 // (the session, settings, the PC's system info, accounts, usage, drafts, the calendar window, and the people where it holds none: a member's phone): no chat list, no agents, no tasks and no
 // chat lines are written there, the restore at start reads the units into the page (and the rest from the snapshot), and the
 // 4403 handler forgets the units with everything else. A browser outside a phone app keeps its copy as before.
+// The ticks shown on the person's lines (lib/kept-ticks.ts) are read before the lines come back, so a confirmed line has its two
+// ticks in the first picture; the 4403 handler forgets them too.
 // Owns: the copy's shapes and their check on reading, applying them to the signals and keeping them current. Never: holds tokens
 // or secret values (settings and accounts carry secret ids only; a line that waits for a PC is the outbox's), files (profile pictures: kept-pictures.ts), who works
 // (agent.activity is live only: an offline phone never shows "working" from an old copy), or writes while the shown data is
@@ -35,7 +37,9 @@ import type { Settings, SystemInfo } from '../../shared/model/system.ts';
 import type { TaskView } from '../../shared/model/tasks.ts';
 import { calendarWindow } from '../lib/day-store.ts';
 import type { CalendarWindow } from '../lib/day-store.ts';
-import { people, peopleToKeep, restorePeople } from '../lib/people.ts';
+import { forgetTicks, readTicks } from '../lib/kept-ticks.ts';
+import { pickedScope } from '../lib/local-file-store.ts';
+import { people, peopleRead, peopleToKeep, restorePeople } from '../lib/people.ts';
 import { rpc } from '../lib/rpc.ts';
 import { session } from '../lib/session.ts';
 import {
@@ -65,6 +69,8 @@ export interface AppCopy {
   /** When it was written (the data was live then). */
   at: number;
   session: SessionInfo | null;
+  /** The pairing it was written for (lib/local-file-store.ts pickedScope); '' in a copy from before. */
+  scope: string;
   settings: Settings | null;
   systemInfo: SystemInfo | null;
   conversations: ConversationSummary[];
@@ -96,7 +102,7 @@ export function currentCopy(at: number): AppCopy {
   const local = readsLocal(); // a phone app: its chats, agents and tasks are its units, never copied
   return {
     v: COPY_VERSION, at,
-    session: session.peek(), settings: settings.peek(), systemInfo: systemInfo.peek(),
+    session: session.peek(), scope: pickedScope(), settings: settings.peek(), systemInfo: systemInfo.peek(),
     conversations: local ? [] : conversations.peek(), agents: local ? [] : allAgents.peek(),
     tasks: local ? [] : heldTasks(TASKS_KEEP), accounts: accounts.peek(), usage: usage.peek(), people: peopleToKeep(),
     ...heldDrafts(), calendarWindow: calendarWindow.peek(),
@@ -124,7 +130,7 @@ export function readAppCopy(value: unknown): AppCopy | null {
   if (!isObject(value) || value.v !== COPY_VERSION || typeof value.at !== 'number' || !Number.isFinite(value.at)) return null;
   return {
     v: COPY_VERSION, at: value.at,
-    session: readSession(value.session),
+    session: readSession(value.session), scope: typeof value.scope === 'string' ? value.scope : '',
     settings: isObject(value.settings) ? value.settings as unknown as Settings : null,
     systemInfo: isObject(value.systemInfo) ? value.systemInfo as unknown as SystemInfo : null,
     conversations: list(value.conversations), agents: list(value.agents),
@@ -149,13 +155,25 @@ export function readChatCopy(value: unknown): ChatCopy | null {
   return { v: COPY_VERSION, at: copy.at, list: copy.list.filter(isLine).filter((line) => !isSending(line)) };
 }
 
+/** Whether the copy may show: always before a PC said who this is, then only the same pairing's (an older copy names no scope: its ids decide). */
+function isOwn(copy: AppCopy | null): boolean {
+  const live = session.peek(), kept = copy?.session;
+  if (!live) return true;
+  if (!copy || !kept) return false;
+  if (copy.scope) return copy.scope === pickedScope();
+  return kept.kind === live.kind && kept.person?.id === live.person?.id && (live.kind === 'owner' || (!!live.device && kept.device === live.device));
+}
+
 /** Shows the snapshot – only while nothing live is loaded (a live load that came first wins). True when applied. */
 export function applyCopy(copy: AppCopy): boolean {
-  if (loaded.peek()) return false;
+  if (loaded.peek() || !isOwn(copy)) return false;
+  // session.info may have answered before the copy was read, and the socket died before the rest came: the answer's own object
+  // stays (another one would strand queued uploads), like the settings and people that came with it; the copy fills the rest.
+  const live = session.peek();
   batch(() => {
-    session.value = copy.session;
-    settings.value = copy.settings;
-    systemInfo.value = copy.systemInfo;
+    if (!live) session.value = copy.session;
+    settings.value = (live && settings.peek()) ?? copy.settings;
+    systemInfo.value = (live && systemInfo.peek()) ?? copy.systemInfo;
     if (!readsLocal()) { // a phone app's are its units (pwa/local-page.ts)
       conversations.value = copy.conversations.map(({ last: _last, ...row }) => row); // a copy of an older shape may carry a line; its lines are the chats'
       allAgents.value = copy.agents;
@@ -163,7 +181,7 @@ export function applyCopy(copy: AppCopy): boolean {
     }
     accounts.value = copy.accounts;
     usage.value = copy.usage;
-    restorePeople(copy.people);
+    if (!live || !peopleRead.peek()) restorePeople(copy.people);
     seedDrafts(copy); // a draft changed on this page meanwhile stays
     calendarWindow.value = copy.calendarWindow;
     cachedAt.value = copy.at;
@@ -189,7 +207,7 @@ export const idbCopyStore: CopyStore = {
   writeApp: (copy) => idbSet(APP_KEY, copy),
   writeChat: (id, copy) => idbSet(CHAT_PREFIX + id, copy),
   removeChat: (id) => idbDelete(CHAT_PREFIX + id),
-  forget: async () => { await idbDelete(APP_KEY); await idbSweep(CHAT_PREFIX, () => true); await forgetPictures(); },
+  forget: async () => { await idbDelete(APP_KEY); await idbSweep(CHAT_PREFIX, () => true); await forgetPictures(); await forgetTicks(); },
 };
 
 /**
@@ -199,13 +217,14 @@ export const idbCopyStore: CopyStore = {
 export async function restoreDeviceCopy(store: CopyStore = idbCopyStore, phone: LocalPage | undefined = localPage()): Promise<{ app: boolean; chats: number }> {
   if (phone) { // a phone app: the page reads its units – the snapshot brings only the rest
     readLocal();
-    const [app, chats] = await Promise.all([store.readApp().then(readAppCopy, () => null), phone.start().catch(() => 0)]);
+    const [app, chats] = await Promise.all([store.readApp().then(readAppCopy, () => null), readTicks().then(() => phone.start()).catch(() => 0)]);
     void store.readChats().then((old) => { for (const [key] of old) void store.removeChat(key.slice(CHAT_PREFIX.length)).catch(() => undefined); }, () => undefined); // a browser's chat copies: the units hold the lines
     return { app: app ? applyCopy(app) : false, chats };
   }
   const [app, entries] = await Promise.all([
     store.readApp().then(readAppCopy, () => null),
     store.readChats().catch(() => [] as Array<[string, unknown]>),
+    readTicks(),
   ]);
   const copies: Array<[string, ChatCopy]> = [];
   for (const [key, value] of entries) {
@@ -214,6 +233,7 @@ export async function restoreDeviceCopy(store: CopyStore = idbCopyStore, phone: 
     if (!copy) void store.removeChat(key.slice(CHAT_PREFIX.length)).catch(() => undefined);
     else if (copy.list.length) copies.push([key.slice(CHAT_PREFIX.length), copy]);
   }
+  if (!isOwn(app)) return { app: false, chats: 0 }; // another pairing is live: its page gets no line of this copy either
   for (const [id, copy] of copies) restoreList(id, copy.list);
   return { app: app ? applyCopy(app) : false, chats: copies.length };
 }
