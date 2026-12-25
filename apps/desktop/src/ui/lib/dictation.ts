@@ -50,6 +50,7 @@ import { withPhoneAudio, type DictationSamples } from './phone-audio.ts';
 import { RpcError, rpc } from './rpc.ts';
 import { supportsVoicedWindow } from './session.ts';
 import { accounts } from './store.ts';
+import { compactSound } from './ogg-opus.ts';
 import { takeName } from './take-name.ts';
 import { PieceCutter, joinPieces, type Piece } from './take-pieces.ts';
 import { takeStore, type HeldTake } from './take-store.ts';
@@ -242,11 +243,14 @@ export class Dictation {
 
   /** The take's voiced pieces as one file; none, and a notice, when it is larger than a file of a message may be (about eleven minutes). */
   private async soundOf(take: Take, quiet: boolean): Promise<TakeFile | undefined> {
-    const spoken = take.pieces.filter((piece) => !piece.voiceless).map((piece) => piece.file.blob);
+    const spoken = take.pieces.filter((piece) => !piece.voiceless).map((piece) => piece.file.blob.slice(WAV_HEADER_BYTES));
     if (!spoken.length) return undefined;
+    const at = new Date(take.startedAt);
+    // Over about four minutes as Ogg Opus (ogg-opus.ts): about eighty minutes fit then, the eleven hold where this page cannot encode it.
+    const compact = await compactSound(spoken, PCM_RATE);
+    if (compact && compact.size <= MAX_FILE_BYTES) return { blob: compact, name: takeName(compact.type, at) };
     if (spoken.reduce((bytes, blob) => bytes + blob.size, 0) > MAX_FILE_BYTES) { if (!quiet) this.deps.notice?.(TOO_LONG_NOTE); return undefined; }
-    const pcm = await Promise.all(spoken.map(async (blob) => new Uint8Array(await blob.slice(WAV_HEADER_BYTES).arrayBuffer())));
-    return this.fileOf(pcm, new Date(take.startedAt), 1);
+    return this.fileOf(await Promise.all(spoken.map(async (blob) => new Uint8Array(await blob.arrayBuffer()))), at, 1);
   }
 
   /** Stops the take and stores its pieces without hearing them (audio attachments): what saved, and how many voiced pieces did not (a piece without voice is no loss). */

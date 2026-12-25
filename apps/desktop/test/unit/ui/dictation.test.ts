@@ -221,6 +221,35 @@ test('a voice message asks for the sound: every voiced piece in one WAV, only wh
   assert.deepEqual([t.notices, missing.notices], [[], []]);
 });
 
+test('a long voice message comes along as a compact file, twelve minutes as well; its pieces are still heard as WAVs', async () => {
+  const globals = globalThis as unknown as Record<string, unknown>;
+  globals.AudioData = class { close() { /* nothing held */ } };
+  globals.AudioEncoder = class {
+    static async isConfigSupported() { return { supported: true }; }
+    state = 'configured';
+    encodeQueueSize = 0;
+    private readonly output: (chunk: { byteLength: number; copyTo(target: Uint8Array): void }) => void;
+    constructor(init: { output: (chunk: { byteLength: number; copyTo(target: Uint8Array): void }) => void }) { this.output = init.output; }
+    configure() { /* nothing to set */ }
+    encode() { this.output({ byteLength: 80, copyTo: (target) => { target.fill(1); } }); }
+    async flush() { /* all given out */ }
+    close() { this.state = 'closed'; }
+  };
+  try {
+    const long = setup();
+    await long.dictation.start();
+    for (let minute = 0; minute < 12; minute++) long.speak(60);
+    const { sound, text } = await long.dictation.finish('en', { sound: true });
+    assert.deepEqual([sound?.blob.type, !!text, long.notices], ['audio/ogg', true, []]);
+    assert.match(sound!.name, /^Dictation .+\.ogg$/);
+    assert.deepEqual([...new Set(long.uploads.map(({ blob }) => blob.type))], ['audio/wav']);
+    const short = setup();
+    await short.dictation.start();
+    short.speak(20);
+    assert.equal((await short.dictation.finish('en', { sound: true })).sound?.blob.type, 'audio/wav', 'a short one stays the WAV it is');
+  } finally { delete globals.AudioEncoder; delete globals.AudioData; }
+});
+
 test('with the link down the pieces are held in the page (for the draft); a discarded take drops them', async () => {
   const t = setup({ offline: true });
   await t.dictation.start(undefined, { owner: 'chat-1' });
@@ -329,11 +358,12 @@ test('a piece without voice (room noise, silence) is asked once, then neither up
   assert.equal(voiced.uploads.length, 1, 'a take with voice goes up');
 });
 
-test('no Ogg path is left: the page has no compact encoder, no remembered plan flag, no refusal clock', async () => {
+// Until 0.3.28 pieces went up as Ogg or WAV by what a plan had taken before. That stays gone; since 25.12.2026 (owner) only the finished long voice message is compact.
+test('the pieces have one recording path: no Ogg switch, no remembered plan flag, no refusal clock; only soundOf() asks for a compact file', async () => {
   const { readFileSync, existsSync } = await import('node:fs');
   const dictation = readFileSync(new URL('../../../src/ui/lib/dictation.ts', import.meta.url), 'utf8').replace(/^\/\/[^\r\n]*/gm, '');
-  for (const word of ['oggOpus', 'ogg-opus', 'compactRefused', 'planHeard', 'wf.dictationPlanHeard', 'audio/ogg', 'localStorage']) assert.ok(!dictation.includes(word), `${word} is gone from dictation.ts`);
-  assert.equal(existsSync(new URL('../../../src/ui/lib/ogg-opus.ts', import.meta.url)), false);
+  for (const word of ['oggOpus', 'compactRefused', 'planHeard', 'wf.dictationPlanHeard', 'audio/ogg', 'localStorage']) assert.ok(!dictation.includes(word), `${word} is gone from dictation.ts`);
+  assert.equal(dictation.split('compactSound(').length - 1, 1, 'one call, for the whole message');
   assert.equal(existsSync(new URL('../../../src/ui/lib/dictation-memory.ts', import.meta.url)), false);
 });
 test('hear() transcribes a stored file again (Transcribe again)', async () => {
