@@ -2,7 +2,7 @@
 // turn, so a turn that outlasted it was refused (401) and its connection marked "key refused". Now every request after the
 // first carries the key the connection holds at that moment; the first one still reads it once. A read that fails or gives
 // nothing leaves the turn on the key it has, and every key the turn sent stays out of what it says. Whether a running turn
-// may take the new key is the connection's word (accounts/new-key.ts sameUse): the same address, and the approval it began with.
+// may take the new key is the connection's word (accounts/new-key.ts sameUse): the same address and entry, and the approval it began with.
 // Owns: these assertions only. Never: the network beyond loopback.
 
 import { test, type TestContext } from 'node:test';
@@ -109,18 +109,32 @@ for (const approved of [true, false]) {
   });
 }
 
-test('a running turn takes the new key only at the same address and with the approval it began with', () => {
+test('a running turn takes the new key only at the same address, from the same entry and with the approval it began with', () => {
   const began: Account = { id: 'acc_1', provider: 'compatible', label: 'Mine', auth: 'api_key', baseUrl: 'https://one.example/v1', secretId: 'secret://sec_1', state: 'ok', priority: 0, enabled: true, detected: false, createdAt: 1 };
   const yes: Account = { ...began, personKey: 'sec_1' };
   assert.equal(sameUse(began, { ...began, state: 'cooling', label: 'Renamed' }), true, 'its state and name say nothing about the key');
-  assert.equal(sameUse(began, { ...began, secretId: 'sec_2' }), true, 'another entry at the same address');
+  assert.equal(sameUse(began, { ...began, secretId: 'sec_1' }), true, 'the same entry, written without its scheme');
+  assert.equal(sameUse(began, { ...began, secretId: 'sec_2' }), false, 'a key put in its place counts from the next turn');
+  const fromEnv: Account = { ...began, auth: 'env', secretId: undefined, envVar: 'ONE_KEY' };
+  assert.equal(sameUse(fromEnv, fromEnv), true);
+  assert.equal(sameUse(fromEnv, { ...fromEnv, envVar: 'TWO_KEY' }), false, 'another variable is another key');
   assert.equal(sameUse(began, { ...began, baseUrl: 'https://two.example/v1' }), false, 'never a new server\'s key to the old server');
   assert.equal(sameUse(began, { ...began, provider: 'openai' }), false);
   assert.equal(sameUse(began, { ...began, auth: 'none' }), false);
   assert.equal(sameUse(began, undefined), false, 'the connection is gone');
   assert.equal(sameUse(yes, yes), true, 'the person\'s yes still stands');
-  assert.equal(sameUse(yes, { ...yes, secretId: 'sec_2', personKey: 'sec_2' }), true, 'the person entered the new key too');
+  assert.equal(sameUse(yes, { ...yes, secretId: 'sec_2', personKey: 'sec_2' }), false, 'also when the person entered the other key');
   assert.equal(sameUse(yes, began), false, 'somebody else swapped the key: their yes is gone');
   assert.equal(sameUse(yes, { ...yes, secretId: 'sec_2' }), false, 'the yes was for another key');
   assert.equal(sameUse({ ...began, credits: true, prepaidOnly: true }, { ...began, credits: true }), false, 'the prepaid mark ended with the old key');
+});
+
+test('a value that names another maker than the turn\'s address stays away from it: the value was changed first, the address comes next', async () => {
+  const at: Account = { id: 'acc_1', provider: 'compatible', label: 'Mine', auth: 'api_key', baseUrl: 'https://api.groq.com/openai/v1', secretId: 'secret://sec_1', state: 'ok', priority: 0, enabled: true, detected: false, createdAt: 1 };
+  let key = 'gsk_first';
+  const read = keyReader({ get: () => at, apiKey: async () => key });
+  key = 'gsk_second';
+  assert.equal(await read(at, true), 'gsk_second');
+  key = 'sk-ant-other';
+  assert.equal(await read(at, true), undefined);
 });
