@@ -273,6 +273,7 @@ for (const had of KNOWN) for (const [when, early] of [['now', false], ['long ago
     const words = teller === TELLERS[2] ? {} : { words: [{ key: word.key, at: word.at, heard: c.clock.now() }] };
     await says(from, c, { removed: [word], ...words, listed: { [keyOf(d)]: { by: [keyOf(a)], at: c.clock.now() } } });
     assert.deepEqual([live(c, keyOf(b)), live(c, keyOf(d))], [false, true]);
+    if (had === KNOWN[2]) assert.equal(new HeardList(c.db, c.numbers).note(keyOf(b))?.brought, undefined, 'the device that goes adds no origins to this removal');
     // One that goes with Beta by this word does not count as having told it: that takes a PC that stays.
     if (teller !== TELLERS[1]) assert.equal(toldOn(c, keyOf(a)), false, 'the word of Beta against Alpha is not told on');
     later(HOUR, ...devs);

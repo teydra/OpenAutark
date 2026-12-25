@@ -24,9 +24,15 @@ import type { DeviceEntry, Numbers, UserEntry } from '../numbers/types.ts';
 /** How a device row is stored here (devices/repo.ts allow column). */
 export interface Relation { personId?: string; joinedAs?: 'employee' | 'colleague' }
 
-/** The listed, not removed device with this key. */
+/** A local pause in who can speak for this company. It is not a removal of a row and never applies to a new pairing. */
+const held = new WeakMap<Numbers, ReadonlyMap<string, string | undefined>>();
+export function setHolds(numbers: Numbers, rows: ReadonlyMap<string, string | undefined>): void { held.set(numbers, rows); }
+
+/** The listed, not removed device with this key that may speak here. */
 export function liveDevice(numbers: Numbers, key: string | undefined): DeviceEntry | undefined {
   const device = key ? numbers.deviceByKey(key) : undefined;
+  const holds = held.get(numbers);
+  if (key && holds?.has(key) && (device?.kind !== 'phone' || holds.get(key) === device.ref)) return undefined;
   return device && device.removedAt === undefined ? device : undefined;
 }
 

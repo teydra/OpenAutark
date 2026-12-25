@@ -9,8 +9,7 @@
 // - of two that took each other out, the word that was heard first stands, also where one of them has a device it brought in say it;
 // - a device goes with the one that brought it when that one was out by the time the row was heard (state.ts endBrought).
 // From when a device was out is the time of the earliest signed removal of it that this PC heard of, also where a later one is
-// kept: that one is kept beside it and told on with it (Heard.first), never as a bare time that nobody signed. None counts from
-// before the device whose word it is was there itself (HeardList.from): a time from before that is made up.
+// kept: that one is kept beside it and told on with it (Heard.first), never as a bare time that nobody signed.
 // Owns: kv 'company'/'heard' (per key of a kept removal), 'company'/'brought' and 'company'/'ended' (per device), which an app from
 // before does not read; where a note is missing (kept by such an app), the time in the removal counts. Never: applies or signs anything.
 
@@ -18,7 +17,7 @@ import type { Db } from '../db/database.ts';
 import type { DeviceEntry, Numbers } from '../numbers/types.ts';
 import { KvRepo } from '../store/kv.ts';
 import type { Removal } from '../../shared/company/index.ts';
-import { isBack, liveDevice } from './rules.ts';
+import { isBack, liveDevice, setHolds } from './rules.ts';
 
 const NS = 'company';
 /** How far another device's clock may be off. */
@@ -54,9 +53,9 @@ export interface Dated extends Pick<Heard, 'at' | 'words'> { removal: Removal }
  * Who brought a device into the list here (the keys of all who signed for it) or ended it by a line of the sync, and when.
  * `sure`: by a row they signed, or kept on the word of one who stands for it; not by the sync or the lists alone, where who
  * sends it may have it from the very PC that asks. `told`: for one of those, what the one in `by` said since of where it has
- * it from (0: it took it in itself, or long ago).
+ * it from, back to a signed row (0: no note). `waiting`: the other side has no note yet either, not an endorsement.
  */
-export interface Brought { by: string[]; at: number; sure?: boolean; told?: Omit<Brought, 'told'> | 0 }
+export interface Brought { by: string[]; at: number; sure?: boolean; told?: Brought | 0; waiting?: boolean; hold?: { ref?: string } }
 
 /** The signed removals kept here, the latest first. */
 export const removalsOf = (db: Db): Removal[] => new KvRepo(db).get<Removal[]>(NS, 'removals') ?? [];
@@ -72,7 +71,6 @@ export class HeardList {
   /** Which of the kept ones are late, each worked out once; one being asked about counts as standing. */
   private readonly lates: Lates = new Map();
   private readonly gones = new Map<string, Removal | undefined>();
-  private added?: Map<string, number>;
   constructor(db: Db, numbers: Numbers | undefined) {
     this.db = db;
     this.numbers = numbers;
@@ -84,24 +82,13 @@ export class HeardList {
   of(key: string): Removal | undefined { return this.removals.find((one) => one.key === key); }
   note(key: string): Heard | undefined { return this.notes[key]; }
 
-  /** The time a removal counts from, with the `words` known of it: the one in it, but none from before the device whose word it was first was there. */
-  from(removal: Removal, words: readonly Removal[] = [removal]): number {
-    if (!this.added) {
-      this.added = new Map();
-      for (const { key, addedAt } of this.numbers?.devices({ withRemoved: true }) ?? []) if (key) this.added.set(key, Math.min(addedAt, this.added.get(key) ?? addedAt));
-    }
-    const by = words.filter((word) => word.key === removal.key).at(-1)?.by ?? removal.by;
-    const again = this.of(by) !== undefined && !this.gone(by); // it was out and came back: when it first came is not known here
-    return again ? removal.at : Math.max(removal.at, this.added.get(by) ?? 0);
-  }
-
   /** From when on the device of this removal was out. By its own word alone: from when that was heard here, whatever time it gave. */
   since(removal: Removal, lates: Lates = this.lates): number {
     const note = this.notes[removal.key];
-    const at = this.from(removal, note?.words);
-    if (note?.first && !this.once(`${removal.key} first`, lates, () => this.judge(note.first!.removal, note.first, lates))) return Math.min(at, this.from(note.first.removal, note.first.words));
+    const at = removal.at;
+    if (note?.first && !this.once(`${removal.key} first`, lates, () => this.judge(note.first!.removal, note.first, lates))) return Math.min(at, note.first.removal.at);
     const root = note?.words?.find((word) => word.key !== removal.key); // it went with another one, as the one who told it says
-    if (root && this.knows(root) && this.out(root.key, lates)) return Math.min(at, this.from(root, note!.words));
+    if (root && this.knows(root) && this.out(root.key, lates)) return Math.min(at, root.at);
     return removal.by === removal.key ? Math.max(at, note?.told?.at ?? note?.at ?? 0) : at;
   }
 
@@ -167,7 +154,7 @@ export class HeardList {
   private heardAgainst(out: Removal, removal: Removal, signed: readonly Removal[]): number {
     const note = this.notes[out.key];
     if (note?.told?.by === removal.key) return note.told.at;
-    const came = this.cameWith(removal, signed, note?.brought, note?.told?.by);
+    const came = this.cameWith(removal, signed, out, note?.brought, note?.told?.by);
     const theirs = (note?.words ?? [out]).filter((word) => word.by === removal.key || came.has(word.by));
     if (!theirs.length) return 0;
     const at = Math.max(...theirs.map((word) => this.when(word, out, note)));
@@ -179,13 +166,16 @@ export class HeardList {
    * about that (`told`) counts for a device this PC has from the lists of that very one alone (`teller`), and never makes it come
    * in later than noted here, and for one it does not know. A device it has without a note was here before: nobody makes it a new one.
    */
-  private cameWith(removal: Removal, signed: readonly Removal[], told: Record<string, Brought> = {}, teller?: string): Map<string, number> {
+  private cameWith(removal: Removal, signed: readonly Removal[], out: Removal, told: Record<string, Brought> = {}, teller?: string): Map<string, number> {
     if (!this.numbers) return new Map();
     const own = broughtOf(this.db);
     const known = new Set(this.numbers.devices({ withRemoved: true }).map((device) => device.key));
     const says = Object.entries(told).filter(([key]) => (own[key] ? hadFrom(own[key], teller) : !known.has(key)));
     const notes = { ...own, ...Object.fromEntries(says.map(([key, note]) => [key, { ...note, at: Math.min(note.at, own[key]?.at ?? note.at) }])) };
-    const gone = broughtBy(this.db, this.numbers, removal.key, this.from(removal, signed), (key) => signed.some((word) => word.by === key), notes);
+    // The source can speak separately. Those out by the other word cannot give that word a new origin either way.
+    const excluded = new Set([out.key, ...broughtBy(this.db, this.numbers, out.key, out.at, undefined, own)]);
+    for (const [key, note] of Object.entries(notes)) notes[key] = origin(note, removal.key, excluded);
+    const gone = broughtBy(this.db, this.numbers, removal.key, removal.at, (key) => signed.some((word) => word.by === key), notes);
     return new Map(gone.map((key) => [key, notes[key].at]));
   }
 
@@ -239,20 +229,37 @@ const latest = (notes: Record<string, Brought>, key: string, note: Brought): Rec
 
 export const broughtOf = (db: Db): Record<string, Brought> => new KvRepo(db).get<Record<string, Brought>>(NS, 'brought') ?? {};
 
+/** Only company decisions are paused. A held key is not revoked, not signed out, and can be confirmed by another PC. */
+export function restoreHolds(db: Db, numbers: Numbers): void {
+  setHolds(numbers, new Map(Object.entries(broughtOf(db)).flatMap(([key, note]) => note.hold ? [[key, note.hold.ref] as const] : [])));
+}
+
+/** A trusted alternative is not known yet. A signed admission solely from the removed side no longer gives authority. */
+export function waitForOrigin(db: Db, numbers: Numbers, key: string, hold: boolean): void {
+  const notes = broughtOf(db);
+  const note = notes[key];
+  if (!note || note.hold || (note.waiting && !(hold && note.sure))) return;
+  const ref = numbers.deviceByKey(key)?.ref;
+  notes[key] = { ...note, waiting: true, ...(hold && note.sure ? { hold: ref ? { ref } : {} } : {}) };
+  new KvRepo(db).set(NS, 'brought', notes, Date.now());
+  restoreHolds(db, numbers);
+}
+
 /** The device with key `key` came into the list here now, on the word of the devices `by`. */
 export function noteBrought(db: Db, numbers: Numbers, key: string, by: readonly string[], now: number, sure = false): void {
   const at = Math.max(now, liveDevice(numbers, key)?.addedAt ?? 0); // later than now only where this clock runs behind (addedInTime)
   new KvRepo(db).set(NS, 'brought', latest(broughtOf(db), key, { by: [...new Set(by)], at, ...(sure ? { sure } : {}) }), Date.now());
+  restoreHolds(db, numbers);
 }
 
 /** Whether a device came from the lists or the sync of the device `from`, and by nothing else. */
 const hadFrom = (note: Brought, from: string | undefined): boolean => !note.sure && note.by.length === 1 && note.by[0] === from;
 
 /** What `from` says (`listed`) of the devices this PC has from it alone: where it has them from itself. Who hears of a removal from here needs that (standsFor). */
-export function noteTold(db: Db, from: string, listed: unknown): void {
+export function noteTold(db: Db, from: string, listed: unknown, former?: unknown): void {
   const brought = broughtOf(db);
   const next = Object.fromEntries(Object.entries(brought).map(([key, note]) => {
-    const told = hadFrom(note, from) ? listedAs(listed, key) : undefined;
+    const told = hadFrom(note, from) ? listedAs(listed, key) ?? listedAs(former, key) : undefined;
     return [key, told === undefined ? note : { ...note, told }];
   }));
   if (JSON.stringify(next) !== JSON.stringify(brought)) new KvRepo(db).set(NS, 'brought', next, Date.now());
@@ -265,12 +272,31 @@ export function noteBefore(db: Db, at: number): void {
 }
 
 /** How one that tells of a removal lists the device `key` (state.ts listed); undefined: not, or not in a way that can be read. */
-function listedAs(listed: unknown, key: string): Omit<Brought, 'told'> | 0 | undefined {
-  const had = listed && typeof listed === 'object' && Object.hasOwn(listed, key) ? (listed as Record<string, unknown>)[key] : undefined;
+function listedAs(listed: unknown, key: string): Brought | 0 | undefined {
+  return listed && typeof listed === 'object' && Object.hasOwn(listed, key) ? readNote((listed as Record<string, unknown>)[key]) : undefined;
+}
+
+/** One source per list hop, several signers at the end. Bound both the depth and the amount kept from an untrusted message. */
+function readNote(had: unknown, left = MAX_ORIGINS): Brought | 0 | undefined {
   if (had === 0) return 0;
-  const { at, by, sure } = (had ?? {}) as Partial<Brought>;
-  if (!Number.isSafeInteger(at) || !Array.isArray(by) || !by.length || by.length > MAX_ORIGINS || by.some((one) => typeof one !== 'string' || one.length > 64)) return undefined;
-  return { by, at: at!, ...(sure === true ? { sure } : {}) };
+  const { at, by, sure, told } = (had ?? {}) as Partial<Brought>;
+  if (!Number.isSafeInteger(at) || !Array.isArray(by) || !by.length || by.length > left || by.some((one) => typeof one !== 'string' || !one || one.length > 64)) return undefined;
+  const next = by.length === 1 && !sure && left > 1 ? readNote(told, left - 1) : undefined;
+  return { by, at: at!, ...(sure === true ? { sure } : {}), ...(next !== undefined ? { told: next } : {}) };
+}
+
+/** For judging two competing words only: follow the list copies to the first admission, never past the device in question. */
+function origin(note: Brought, stop: string, excluded: ReadonlySet<string>): Brought {
+  const seen = new Set<string>();
+  let at = note.at;
+  while (!note.sure && note.by.length === 1 && note.told && !note.by.includes(stop)) {
+    const [via] = note.by;
+    if (excluded.has(via) || seen.has(via) || seen.size >= MAX_ORIGINS) break;
+    seen.add(via);
+    note = note.told;
+    at = Math.min(at, note.at);
+  }
+  return { by: note.by, at };
 }
 
 /** Who brought the devices `keys`, and those who did, as one that tells of a removal lists them (state.ts listed). */
@@ -280,7 +306,7 @@ export function originsOf(listed: unknown, keys: readonly string[], now: number)
   for (const key of all) {
     const had = listedAs(listed, key);
     if (!had) continue;
-    found.push([key, { by: had.by, at: Math.min(had.at, now) }]);
+    found.push([key, { ...had, at: Math.min(had.at, now) }]);
     for (const one of had.by) if (all.size < MAX_ORIGINS) all.add(one);
   }
   return found.length ? Object.fromEntries(found) : undefined;
@@ -306,19 +332,26 @@ const addedLast = (numbers: Numbers, key: string): number =>
   liveDevice(numbers, key)?.addedAt ?? Math.max(...numbers.devices({ withRemoved: true }).map((one) => (one.key === key ? one.addedAt : -Infinity)));
 
 /**
- * Whether a PC that tells of a removal at `since` stands for a device it lists like `had`: it had it before; or it has it
- * since on the signed word of others, or from one of those whose word the removal is (`whose`), and none of them is among
- * `not`: the device taken out, what goes with it, and the PC that hears this – else two PCs would keep it for each other.
- * One of `whose` may have it from the lists too, and since: what it said of that counts (`told`). Undefined: that is not known yet.
+ * The other list gives an independent source, leads back here or to the side that is out, or is incomplete. A missing
+ * note (also 0 from older apps) is never an endorsement. Where the signer may still be the source, wait for its account.
+ * Otherwise a local signed row from the removed side loses its say until an independent source turns up ('hold').
  */
-export function standsFor(had: unknown, since: number, whose: ReadonlySet<string>, not: ReadonlySet<string>): boolean | undefined {
-  if (had === 0) return true;
-  const { at, by, sure, told } = (had ?? {}) as Partial<Brought>;
-  if (typeof at === 'number' && at <= since) return true;
-  if (!Array.isArray(by) || !by.length || by.some((one) => not.has(one))) return false;
-  if (sure === true) return true;
-  if (!by.every((one) => whose.has(one))) return false;
-  return told === undefined ? undefined : standsFor(told && { ...told, told: undefined }, since, whose, not);
+export function standsFor(had: unknown, since: number, whose: ReadonlySet<string>, not: ReadonlySet<string>, known: ReadonlySet<string>): boolean | 'hold' | undefined {
+  const seen = new Set<string>();
+  let note = readNote(had);
+  while (note) {
+    if (note.at <= since) return true;
+    if (note.by.every((one) => not.has(one))) return false;
+    if (!note.by.some((one) => known.has(one) && !not.has(one))) return 'hold';
+    if (note.sure) return true;
+    if (note.by.length !== 1) return undefined;
+    const [via] = note.by;
+    if (seen.has(via)) return 'hold';
+    seen.add(via);
+    if (note.told === undefined) return whose.has(via) ? undefined : 'hold';
+    note = note.told;
+  }
+  return undefined;
 }
 
 /**

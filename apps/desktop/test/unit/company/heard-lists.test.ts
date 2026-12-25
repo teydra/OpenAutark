@@ -1,10 +1,11 @@
-// Devices that went from list to list before anybody there heard of a removal (company/heard.ts told, from; state.ts endBrought):
+// Devices that went from list to list before anybody there heard of a removal (company/heard.ts told, origin; state.ts endBrought):
 // they go with the one that brought them in, however many PCs they came over, and an honest one stays.
 // Owns: these assertions only.
 
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { broughtOf, noteBrought } from '../../../src/runtime/company/heard.ts';
+import { setHolds } from '../../../src/runtime/company/rules.ts';
 import { companyOf, Fresh, hears, HOUR, keyOf, later, live, meets, says, saysOut, tells, toldOn } from './outsiders.ts';
 import type { Dev } from './rig.ts';
 
@@ -147,3 +148,120 @@ for (const known of [true, false]) test(`honest: a removal by a phone that was o
   await tells(a, c);
   assert.deepEqual([keyOf(b), theirs.key, mine.key].map((key) => live(c, key)), [false, false, true]);
 });
+
+test('a later date in the signer’s row changes neither the removal nor what goes with it', async () => {
+  const devs = await companyOf('Beta', 'Gamma', 'Delta', 'Epsilon');
+  const [a, b, c, d, e] = devs;
+  const word = saysOut(d, keyOf(b));
+  for (const on of [a, d]) await hears(on, word);
+  later(HOUR, ...devs);
+  const added = new Fresh('dev_after000001');
+  await meets(c, added.row(b, b));
+  await hears(c, saysOut(b, keyOf(e)));
+  later(48 * HOUR, ...devs);
+  const row = c.numbers.deviceByKey(keyOf(d))!;
+  c.numbers.put({ list: 'devices', entry: { ...row, addedAt: word.at + 24 * HOUR } });
+  await tells(d, c);
+  assert.deepEqual([live(c, keyOf(b)), live(c, added.key), toldOn(c, keyOf(e))], [false, false, false]);
+  await all(2, a, c, d);
+  for (const on of [a, d]) assert.equal(live(on, keyOf(e)), true);
+});
+
+for (const order of ['nearest first', 'farthest first', 'the middle PC already told'] as const) {
+  test(`an independent admission stays through two copies of the list: ${order}`, async () => {
+    const devs = await companyOf('Beta', 'Gamma', 'Delta', 'Epsilon');
+    const [a, b, c, d, e] = devs;
+    const source = order === 'the middle PC already told' ? e : d;
+    const middle = source === e ? d : a;
+    const last = source === e ? a : e;
+    const word = saysOut(d, keyOf(b));
+    for (const on of [a, d, e]) await hears(on, word);
+    later(HOUR, ...devs);
+    const good = new Fresh('dev_multi000001');
+    await meets(source, good.row(source, source));
+    passes(source, middle, good.key);
+    passes(middle, last, good.key);
+    if (source === e) await tells(middle, last);
+    passes(source, b, good.key);
+    passes(b, c, good.key);
+    later(HOUR, ...devs);
+    for (const from of order === 'nearest first' ? [middle, last] : [last, middle]) {
+      await tells(from, c);
+      assert.deepEqual([live(c, keyOf(b)), live(c, good.key), toldOn(c, good.key)], [false, true, false]);
+    }
+    await all(2, a, c, d, e);
+    for (const on of [a, c, d, e]) assert.equal(live(on, good.key), true, on.name);
+  });
+}
+
+for (const path of ['without the intermediate PC coming back', 'through two copies'] as const) {
+  test(`a signed admission can be confirmed weeks later, ${path}`, async () => {
+    const devs = await companyOf('Beta', 'Gamma', 'Delta', 'Epsilon');
+    const [a, b, c, d, e] = devs;
+    const word = saysOut(d, keyOf(b));
+    for (const on of [a, d, e]) await hears(on, word);
+    later(HOUR, ...devs);
+    const good = new Fresh('dev_confirm0001');
+    await meets(e, good.row(e, e));
+    await meets(c, good.row(b, b));
+    passes(e, d, good.key);
+    passes(d, a, good.key);
+    await tells(d, a);
+    await tells(a, c);
+    const waiting = () => [live(c, good.key), toldOn(c, good.key), c.numbers.deviceByKey(good.key)?.removedAt];
+    assert.deepEqual(waiting(), [false, false, undefined], 'no say for now; no removal');
+    setHolds(c.numbers, new Map()); // only the persistent notes survive a restart
+    c.company.state.start();
+    assert.deepEqual(waiting(), [false, false, undefined]);
+    later(30 * 24 * HOUR, ...devs);
+    if (path === 'through two copies') {
+      await tells(e, d);
+      await tells(d, a);
+      await tells(a, c);
+    } else await tells(e, c);
+    assert.deepEqual(waiting(), [true, false, undefined], 'the independent source settles it');
+  });
+}
+
+test('a list source that ends on the removed side is not an independent admission', async () => {
+  const devs = await companyOf('Beta', 'Gamma', 'Delta', 'Epsilon');
+  const [a, b, c, d, e] = devs;
+  const word = saysOut(d, keyOf(b));
+  for (const on of [a, d]) await hears(on, word);
+  later(HOUR, ...devs);
+  const one = new Fresh('dev_listed00002');
+  await meets(b, one.row(b, b));
+  passes(b, c, one.key);
+  const at = b.clock.now();
+  await says(keyOf(b), c, { listed: { [one.key]: { by: [keyOf(e)], at, sure: true } } });
+  passes(b, e, one.key);
+  passes(e, d, one.key);
+  passes(d, a, one.key);
+  await tells(e, d);
+  await tells(d, a);
+  await tells(a, c);
+  assert.deepEqual([live(c, keyOf(b)), live(c, one.key)], [false, false]);
+});
+
+for (const claim of ['a name not on any list', 'a missing signer', 'a circle', 'no note'] as const) {
+  test(`an incomplete account never becomes sponsorship: ${claim}`, async () => {
+    const devs = await companyOf('Beta', 'Gamma', 'Delta', 'Epsilon');
+    const [a, b, c, d, e] = devs;
+    const word = saysOut(d, keyOf(b));
+    for (const on of [a, d]) await hears(on, word);
+    later(HOUR, ...devs);
+    const one = new Fresh('dev_missing0001');
+    await meets(c, one.row(b, b));
+    const at = c.clock.now();
+    const via = (who: Dev) => ({ at, by: [keyOf(who)] });
+    const had = claim === 'no note' ? 0 : claim === 'a circle' ?
+      { ...via(e), told: { ...via(a), told: { ...via(e), told: { ...via(d), sure: true } } } } :
+      { at, by: [new Fresh('dev_unknown0001').key], sure: claim === 'a missing signer' };
+    await says(keyOf(a), c, { removed: [word], words: [{ key: word.key, at: word.at }], listed: { [one.key]: had } });
+    assert.equal(toldOn(c, one.key), false);
+    assert.deepEqual(broughtOf(c.db)[one.key].by, [keyOf(b)], 'the original source is not overwritten');
+    await tells(d, c);
+    assert.equal(live(c, one.key), false);
+    assert.equal(toldOn(c, one.key), true, 'the independent removal settled it');
+  });
+}

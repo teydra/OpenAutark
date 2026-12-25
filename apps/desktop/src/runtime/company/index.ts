@@ -111,6 +111,7 @@ export class Company {
 
   /** Loads the key, makes it where this is a CEO user's company without one, and hands it on at every link-up. */
   async start(): Promise<void> {
+    this.state.start();
     await this.keys.load();
     this.deps.mesh.register(STATE_METHOD, async (params, from) => {
       const key = this.keyOf(from) ?? '';
