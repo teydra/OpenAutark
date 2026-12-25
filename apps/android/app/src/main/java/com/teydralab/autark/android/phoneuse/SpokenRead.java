@@ -27,6 +27,8 @@ final class SpokenRead {
     static Object said(Pc pc, Map<String, Object> params) throws Unknown, InterruptedException {
         try { return pc.ask(params); }
         catch (Unknown older) {
+            // A PC just before Tasks knows all the other fields, including "amid". Keep their safeguards.
+            if (params.remove("tasksDestination") != null) return said(pc, params);
             boolean called = params.remove("called") != null, amid = params.remove("amid") != null;
             if (called || amid) { // the newest ones: they go first, and together cost one more question at most
                 Object read = said(pc, params);

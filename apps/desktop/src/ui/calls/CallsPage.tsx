@@ -9,7 +9,7 @@ import { HUMAN_ID } from '../../shared/ids.ts';
 import type { HeaderProps } from '../lib/header.tsx';
 import { navigate } from '../lib/router.ts';
 import { useContextMenu } from '../lib/context-menu.tsx';
-import { AgentAvatar, Avatar, Icon, IconButton } from '../lib/ui.tsx';
+import { AgentAvatar, Avatar, Icon, IconButton, Spinner } from '../lib/ui.tsx';
 import { ChatFace, chatSubtitle, chatTitle } from '../lib/chat-face.tsx';
 import { conversationMap, conversations, isMobile, route } from '../lib/store.ts';
 import { focusMessage } from '../lib/shell-state.ts';
@@ -230,7 +230,7 @@ export function CallsPage() {
   return (
     <div class="calls-page">
       <div class="calls-scroll">
-        {calls === null ? <p class="muted calls-note">Loading…</p> : recentNote.value && <p class="muted calls-note" role="status">{recentNote.value}</p>}
+        {calls === null ? <p class="muted calls-note"><Spinner inline label="Loading calls" /></p> : recentNote.value && <p class="muted calls-note" role="status">{recentNote.value}</p>}
         <section class="calls-section meetings" aria-label="Meetings">
           <h3 class="calls-day">Meetings <button type="button" class="meeting-new" onClick={() => { newMeeting.value = true; }}>+ New meeting</button></h3>
           <ul class="calls-list">{rooms.map((chat) => <Room key={chat.id} chat={chat} />)}</ul>

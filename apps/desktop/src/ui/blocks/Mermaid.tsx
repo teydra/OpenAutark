@@ -6,6 +6,7 @@ import { useEffect, useRef, useState } from 'preact/hooks';
 import { cachedSvg, renderMermaid } from './mermaid.ts';
 import { theme } from './host.ts';
 import { SourceFallback } from './CodeBlock.tsx';
+import { Spinner } from '../lib/ui.tsx';
 
 export function MermaidBlock(props: { source: string; closed: boolean }) {
   const current = theme.value;
@@ -34,6 +35,6 @@ export function MermaidBlock(props: { source: string; closed: boolean }) {
   }, [props.source, props.closed, current]);
 
   if (failed) return <SourceFallback label="Diagram couldn't be displayed" source={props.source} lang="mermaid" />;
-  if (!svg) return <div ref={ref} class="block-skeleton" aria-busy="true">Preparing diagram…</div>;
+  if (!svg) return <div ref={ref} class="block-skeleton" aria-busy="true"><Spinner size={20} label="" />Preparing diagram</div>;
   return <div class="mermaid-block" role="img" aria-label="Diagram" dangerouslySetInnerHTML={{ __html: svg }} />;
 }

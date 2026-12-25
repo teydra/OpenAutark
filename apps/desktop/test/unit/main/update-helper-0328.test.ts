@@ -156,11 +156,12 @@ function setupStandIn(dir: string, codes: number[]): string {
   return file;
 }
 
-/** A stand-in for the installed app: it writes the environment it was started with beside itself and ends. */
+/** A stand-in for the installed app: it writes the environment it was started with beside itself and ends. `exit` stands on the line that
+ *  makes env.txt: the test deletes the folder once that file is there, and cmd /K without its file keeps its window open. */
 function appStandIn(dir: string): string {
   mkdirSync(path.join(dir, 'app'), { recursive: true });
   const file = path.join(dir, 'app', 'Autark.cmd');
-  writeFileSync(file, '@echo off\r\nset >"%~dp0env.tmp"\r\nren "%~dp0env.tmp" env.txt\r\nexit\r\n', 'ascii');
+  writeFileSync(file, '@echo off\r\nset >"%~dp0env.tmp"\r\nren "%~dp0env.tmp" env.txt & exit\r\n', 'ascii');
   return file;
 }
 

@@ -37,7 +37,7 @@ import { applyKeyringName, finishKeyringCopy, mayCopyKeyring } from './keyring-n
 import { addedPasswordStore } from './linux-keyring.ts';
 import { linuxPackageDeps, settleMenuEntry } from './linux-package.ts';
 import { followPackage, launcherDeps } from './launcher-tasks.ts';
-import { BACKGROUND_FLAG, NOTICES, RESTARTED_FLAG, beginLaunch, clearFails, installHoldOff, installLockTime, launchSource, readRunState, RunStateMarks, type LaunchNotice } from './launcher.ts';
+import { BACKGROUND_FLAG, NOTICES, RESTARTED_FLAG, REST_ONLY_FLAG, beginLaunch, clearFails, installHoldOff, installLockTime, launchSource, readRunState, RunStateMarks, type LaunchNotice } from './launcher.ts';
 import { LAUNCHER_PEER_FLAG, companyLaunchMode, helpClosedCompanies, launchWindowsCompanies, ordinaryLaunchMode } from './launcher-companies.ts';
 import { sessionStart } from '../host/session-start.ts';
 import { PRIVILEGED_SCHEMES } from './protocols/handlers.ts';
@@ -56,14 +56,14 @@ const firstData = app.getPath('userData');
 // The broker's elevated start picks no company either: it takes no lock and ends (above).
 const here = { first: firstData, dir: companiesDir(firstData) };
 if (!brokerRun && !testData) returnedCompanies(here);
-let picked = brokerRun ? undefined : testData ? null : startingCompany(companyFlag(process.argv), here);
+let picked = brokerRun ? undefined : testData ? null : startingCompany(companyFlag(process.argv), here, flags.restOnly);
 // The company folder must be openable before anything starts (D2 20.12.2026: data this version cannot open is no longer set
 // aside here as a whole folder – the runtime keeps the tables it cannot carry in quarantine, runtime/db/quarantine.ts).
 let profileFailed = false;
 if (picked !== undefined) {
   try {
     // 22.12.2026: every company of this PC was removed: the person's start opens a new one, a launcher's nothing
-    if (picked === null && !testData && isRemoved(firstData)) picked = flags.launcher ? undefined : newCompanyFolder(here.dir);
+    if (picked === null && !testData && isRemoved(firstData)) picked = flags.launcher || flags.restOnly ? undefined : newCompanyFolder(here.dir);
     if (picked) app.setPath('userData', companyDir(firstData, picked));
     startupOwnership(app.getPath('userData')).close();
   } catch (error) {
@@ -84,7 +84,7 @@ const windowsTask = flags.launcher && process.platform === 'win32' && app.isPack
 const session = windowsTask ? sessionStart(bootAt) : bootAt; // the task: a quit before the last sign-in is no quit of this session
 /** The wake helper of a company on this PC; nothing happens without its wake.json. */
 const startHelper = (dataDir: string, args: readonly string[]) =>
-  startSleeper({ exe: process.execPath, script: sleeperScript(path.join(app.getAppPath(), 'app')), helper: wakeHelperExe(app.getAppPath()), dataDir, args });
+  startSleeper({ testMode: !!testData, exe: process.execPath, script: sleeperScript(path.join(app.getAppPath(), 'app')), helper: wakeHelperExe(app.getAppPath()), dataDir, args });
 let notice: Notification | null = null; // kept until the next one: a collected Notification loses its click handler
 
 /** One quiet system notice of the launcher (no sound; a click opens the window when there is one). */
@@ -97,10 +97,10 @@ function launchNotice(kind: LaunchNotice, onClick?: () => void): void {
 }
 
 /** The Windows task's start goes on as a detached ordinary background start (it decides again and writes the state). */
-function handOff(kind: LaunchNotice | undefined): void {
+function handOff(kind: LaunchNotice | undefined, restOnly = false): void {
   app.releaseSingleInstanceLock(); // the detached start takes it (a start by the person in between wins)
   try {
-    spawnApp([...companyArgs(company), BACKGROUND_FLAG, ...(kind === 'restarted' ? [RESTARTED_FLAG] : [])]);
+    spawnApp([...companyArgs(company), BACKGROUND_FLAG, ...(restOnly ? [REST_ONLY_FLAG] : []), ...(kind === 'restarted' ? [RESTARTED_FLAG] : [])]);
   } catch {
     // nothing to report to before the app runs; the next sign-in or crash event tries again
   }
@@ -114,23 +114,23 @@ const updated = companies !== null && (process.platform !== 'win32' || process.a
   readRunState(app.getPath('userData'))?.by === 'update';
 // 02.12.2026 (task_gvdwtm49): a launcher start while an update installs ends here, before it starts anything from the
 // install folder (launcher.ts installHoldOff).
-const holdOff = flags.launcher && installHoldOff(installLockTime(), now);
+const holdOff = (flags.launcher || flags.restOnly) && installHoldOff(installLockTime(), now);
 const mode = profileFailed || holdOff ? 'off' : !flags.launcher ? ordinaryLaunchMode(app.getPath('userData'), flags.signIn) : windowsTask
   ? launchWindowsCompanies({ companies, current: picked, dataDir: app.getPath('userData'), bootAt: session, peer: process.argv.includes(LAUNCHER_PEER_FLAG), now, helper: startHelper })
   : testData ? 'off' : companyLaunchMode(here.dir, app.getPath('userData'));
 const launch = mode !== 'off' && picked !== undefined && app.requestSingleInstanceLock()
-  ? beginLaunch({ dataDir: app.getPath('userData'), source: launchSource(process.platform, flags.launcher), mode, now, bootAt: session, pid: process.pid, byHand: !flags.background && !flags.launcher })
+  ? beginLaunch({ dataDir: app.getPath('userData'), source: launchSource(process.platform, flags.launcher), mode, now, bootAt: session, pid: process.pid, restOnly: !!flags.restOnly, byHand: !flags.background && !flags.launcher })
   : null;
 
 if (!launch) {
   if (!profileFailed && !brokerRun) app.quit(); // the app is running: a second launch shows it (unless --background), see 'second-instance'
 } else if (launch.handoff) {
-  handOff(launch.notice);
+  handOff(launch.notice, launch.restOnly);
 } else if (!launch.start) {
   // A launcher start with nothing to do quits at once; the crash-loop cap says so once first. The lock
   // goes now: a start by the person while this one ends (or the notice shows) goes on as usual.
   app.releaseSingleInstanceLock();
-  // 19.11.2026: it stays closed – the wake helper waits at the meeting server so an own PC or phone can start it (main/sleeper.ts)
+  // 19.11.2026: it stays closed – the wake helper starts it for open or due work, or when an own PC or phone asks (main/sleeper.ts)
   if (sleeperAtLaunch(launch, launchSource(process.platform, flags.launcher), existsSync(path.join(app.getPath('userData'), WAKE_FILE)))) startHelper(app.getPath('userData'), companyArgs(company));
   if (launch.notice) {
     void app.whenReady().then(() => {

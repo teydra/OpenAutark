@@ -47,7 +47,7 @@ export const PHONE_LOGIN_UNKNOWN_MS = 10 * 60_000;
 export const PHONE_LOGIN_MARGIN_MS = 60_000;
 
 /** The plan's transcription of one take (this module's default; tests replace it). */
-export type PlanTranscription = (s: RuntimeServices, ref: FileRef, language: string | undefined, fetch?: FetchFn) => Promise<Heard>;
+export type PlanTranscription = (s: RuntimeServices, ref: FileRef, language: string | undefined, fetch?: FetchFn, signal?: AbortSignal) => Promise<Heard>;
 
 /**
  * The plan logins a dictation may use (16.11.2026, owner: "der transkriptions-Service ist schlecht"; KI-Runde 17.11.2026:
@@ -102,12 +102,13 @@ export async function refreshPlanLogin(s: RuntimeServices, account: Account): Pr
 }
 
 /** The take written down by the plan's dictation; throws a user-safe error so the caller goes on with this PC's model. */
-export const planTranscribe: PlanTranscription = async (s, ref, language, fetchFn) => {
+export const planTranscribe: PlanTranscription = async (s, ref, language, fetchFn, signal) => {
   const account = planAccount(s);
   if (!account) throw new WorkforceError('unavailable', 'No ChatGPT plan login is signed in here.');
   const upload = await uploadOf(s, ref, uploadWay(s, ref));
   const fetchUsed = fetchFn ?? fetch;
   for (let attempt = 0; ; attempt++) {
+    signal?.throwIfAborted();
     const login = readLogin(account);
     if (!login) throw new WorkforceError('unavailable', 'The ChatGPT plan login has no usable token here.');
     try {
@@ -115,9 +116,13 @@ export const planTranscribe: PlanTranscription = async (s, ref, language, fetchF
         url: PLAN_TRANSCRIBE_URL, key: login.token, ...(login.accountId ? { headers: { 'ChatGPT-Account-Id': login.accountId } } : {}),
         ...(language ? { language } : {}), dictation: true, fetch: fetchUsed, timeoutMs: PLAN_TRANSCRIBE_MS,
         // 30.11.2026: the cost lock without the Codex readings – this is no Codex turn, a used-up window costs it nothing (above)
-        before: () => assertChargeAllowed(s.settings, s.accounts.get(account.id) ?? account, 'dictation', { now: Date.now() }),
+        before: () => {
+          signal?.throwIfAborted();
+          assertChargeAllowed(s.settings, s.accounts.get(account.id) ?? account, 'dictation', { now: Date.now() });
+        },
       }, upload);
     } catch (error) {
+      signal?.throwIfAborted();
       const rejected = error instanceof WorkforceError && error.details?.status === 401;
       if (!rejected || attempt > 0 || !await refreshPlanLogin(s, account)) throw error;
     }
