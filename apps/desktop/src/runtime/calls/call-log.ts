@@ -24,7 +24,7 @@ import { askedKind, attachOrRefuse, quietHolder, soundOnOther, type Attached, ty
 import { admit, isRunning, refuseElsewhere, runningCall, type ListedCall } from './call-door.ts';
 import { dropLeg, handOn, hushOut, lateRow, leaveBeside, leaveGuest, writeNoted, type LeaveWays } from './call-leave.ts';
 import { holderLeave, leaveChat, leaveEnds, notedLeave } from './leave-rule.ts';
-import { Gone, OverStays, legOf, legsOfKey, Listeners, liveLeg, relinkLegs, release, replaced, setShare, sharesOf, without, type Guest, type Member, type OpenCall, type RunningCall } from './call-members.ts';
+import { Gone, Lost, OverStays, legOf, legsOfKey, Listeners, liveLeg, relinkLegs, release, replaced, setShare, sharesOf, without, type Guest, type Member, type OpenCall, type RunningCall } from './call-members.ts';
 import { realTimers, type Timers } from '../flow/timers.ts';
 import { endLeftOpen, keepOpenRow } from './open-rows.ts';
 import type { CallShare, CallShareKind } from '../../shared/model/call-share.ts';
@@ -44,7 +44,7 @@ export class CallLog {
   private readonly services: () => RuntimeServices; private readonly calls = new Map<string, OpenCall>();
   /** Calls another PC holds that devices of this PC joined. */
   private readonly guests = new Map<string, Guest>(); private readonly listening: Array<() => void>; private readonly timers: Timers;
-  private readonly gone = new Gone(); private readonly lost = new Gone(); // `lost`: their connection closed while another PC held the call (call-leave.ts handedLate)
+  private readonly gone = new Gone(); private readonly lost = new Lost(); // `lost`: their connection closed for good (call-leave.ts handedLate, strays)
   /** The stays that hung up as this PC heard it ('<callId> <stay>', stay.ts). */
   private readonly over = new OverStays();
   /** Who is told that a call of this PC ended (the call voice's hand-over; `handOver` false: it left this PC another way). */
@@ -63,9 +63,10 @@ export class CallLog {
       write: (rowId, change) => this.write(rowId, change),
       record: (conversationId, callId) => this.record(conversationId, callId),
       left: (conversationId, callId, device, hungUp, says) => this.note(conversationId, callId, device, true, hungUp, undefined, says),
-      out: (callId, device) => this.out(callId, device.key, device.stay), lost: (callId, deviceKey) => this.lost.add(callId, deviceKey),
+      out: (callId, device) => this.out(callId, device.key, device.stay), lost: (callId, deviceKey, holder) => this.lost.add(callId, deviceKey, holder),
       who: (deviceKey) => this.who(deviceKey),
       stay: (callId, deviceKey) => legsOfKey(deviceKey, [this.calls.get(callId), this.guests.get(callId)])[0]?.device.stay,
+      here: (callId, deviceKey) => legsOfKey(deviceKey, [this.calls.get(callId), this.guests.get(callId)]).length > 0,
     };
     const bus = this.s.bus;
     this.listening = [
@@ -305,7 +306,7 @@ export class CallLog {
 
   /** Start-up: the calls this PC left open (a stop or a crash) end at their last line; its devices leave the others (open-rows.ts). */
   endLeftOpen(): number {
-    return endLeftOpen(this.s, (rowId, change) => this.write(rowId, change), (conversationId, callId, device) => { this.lost.add(callId, device.participant.slice('device:'.length)); this.note(conversationId, callId, device, true); });
+    return endLeftOpen(this.s, (rowId, change) => this.write(rowId, change), (conversationId, callId, device) => { this.lost.add(callId, device.participant.slice('device:'.length), this.record(conversationId, callId)?.pc); this.note(conversationId, callId, device, true); });
   }
 
   /** The call row of `callId` in the chat, its record and state; not_found without one. */

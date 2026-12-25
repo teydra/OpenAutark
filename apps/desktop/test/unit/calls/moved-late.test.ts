@@ -72,8 +72,24 @@ for (const order of ORDERS) {
     await p.hangUp();
     await settle();
     await land(order);
-    const tablet = beside ? ['dev_b/device:dev_tab'] : [];
-    for (const on of [p.a, p.b]) assert.deepEqual([p.devices(on, p.callId), p.running(on)], [tablet, beside ? [p.callId] : []], `as ${on.id} shows it`);
+    for (const on of [p.a, p.b]) {
+      if (beside) assert.deepEqual([p.devices(on, p.callId), p.running(on)], [['dev_b/device:dev_tab'], [p.callId]], `as ${on.id} shows it`);
+      else assert.deepEqual([Boolean(p.record(on, p.callId).endedAt), p.running(on)], [true, []], `ended, as ${on.id} has it`);
+    }
+  });
+
+  test(`7.1.19: a window whose connection closed is told once to a PC that writes the call on meanwhile, ${how}`, async (t) => {
+    const p = await at(t, 'phone');
+    assert.deepEqual(p.devices(p.a, p.callId), [ON_A, 'dev_b/device:pc']);
+    const land = underway(p);
+    p.b.log.end(p.callId, WINDOW.key, true);
+    await p.say(); // the row A writes now still names the window
+    await land(order);
+    for (const on of [p.a, p.b]) {
+      assert.deepEqual([p.devices(on, p.callId), p.running(on)], [[ON_A], [p.callId]], `as ${on.id} shows it`);
+      const left = on.h.db.all<{ meta: string }>('SELECT meta FROM messages WHERE conversation_id = ?', [p.chat.id]).map((row) => JSON.parse(row.meta ?? '{}').status?.details).filter((told) => told?.left && told.device.participant === 'device:pc');
+      assert.equal(left.length, 1, `one line about it, as ${on.id} has the chat`);
+    }
   });
 
   test(`the call is handed to a window that has just hung up, ${how}: it ends, on both PCs`, async (t) => {
