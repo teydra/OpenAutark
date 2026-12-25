@@ -108,6 +108,16 @@ test('any other long recording shows at once and is not asked for before it is p
   assert.ok(loads.every((id) => !id));
 });
 
+test('a recording that turns out to be a voice message gets its first bytes then, and its player', async () => {
+  const { draw } = shown(async () => ({ bytes: new Uint8Array(1024), size: 60_000_000 }));
+  const file = { fileId: ID, size: 60_000_000 };
+  assert.deepEqual(await draw(file, 'sound'), { url: wf(ID) }, 'sent without words');
+  await draw(file, 'voice');
+  const { url, start } = await draw(file, 'voice');
+  assert.equal(url, wf(ID));
+  assert.equal(start?.size, LEVELS_WITHIN);
+});
+
 test('a recording that gives no sound says so on its chip, small or large; one that breaks off midway keeps its player', async () => {
   const pieces = async () => ({ bytes: new Uint8Array(1024), size: 60_000_000 });
   for (const [size, voice, address] of [[1000, false, `blob:${ID}`], [1000, true, `blob:${ID}`], [60_000_000, false, wf(ID)], [60_000_000, true, wf(ID)]] as const) {
