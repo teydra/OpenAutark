@@ -15,6 +15,7 @@ import { PluginIcon } from '../plugins/PluginIcon.tsx';
 import { Group, Row, Select, Toggle, useInline } from './controls.tsx';
 import { barWaits, deviceName, noBar, noPlugins, NOT_THERE, OWN_FOLDER, pluginsHint, stands, STAYS_WIDE, THEIR_BAR, WHICH_HINT } from './device-words.ts';
 import { Acts, askToRemove, menuOf, orderAgain, type Act } from './PluginOrders.tsx';
+import { askForOthers } from './store-question.tsx';
 
 /** Which device the page is about. It begins with this one again each time the page opens, and when a link names a plugin. */
 export function WhichDevice({ entry }: { entry: string | undefined }) {
@@ -63,13 +64,17 @@ function ThereRow({ device, id, there }: { device: PluginDevice; id: string | un
   const tell = (want: 'pause' | 'resume' | 'remove') => () => orderOn(id!, want, [device.key]);
   const run = (call: () => Promise<unknown>) => () => void inline.run(call);
   const failed = order?.stage === 'failed';
-  const told = !can('plugins.order') || (open && !failed && order?.stage !== 'ended') ? [] // one order at a time
+  const busy = open !== undefined && !failed && order?.stage !== 'ended'; // one order at a time
+  const coming = order?.want === 'install' && order.stage !== 'done' && order.stage !== 'ended';
+  const newer = there?.newer === true && device.install !== 'no' && !busy && !coming;
+  const told = !can('plugins.order') || busy ? []
     : there ? [
       there.is === 'paused' ? { label: 'Resume', run: run(tell('resume')) } : { label: 'Pause', run: run(tell('pause')) },
       { label: 'Remove', danger: true, run: () => askToRemove(inline, title, `from “${device.name}”`, tell('remove')) },
     ] : open ? [] : [{ label: NOT_THERE, run: () => inline.ask({ title: `Leave “${device.name}” out?`, body: `${title} is not installed there. ${STAYS_WIDE}`, yes: NOT_THERE, calm: true, run: tell('remove') }) }];
   const acts: Act[] = id === undefined ? [] : [
     ...(failed && order.want === 'install' && can('plugins.install') ? [orderAgain(inline, id, device.key)] : []),
+    ...(newer && can('plugins.install') ? [{ label: 'New version', run: () => void askForOthers(inline, id, device.key) }] : []),
     ...(open && can('plugins.cancel') ? [{ label: 'Take back', run: run(() => cancelOrder(open.key)) }] : []),
     ...told,
   ];
@@ -77,6 +82,7 @@ function ThereRow({ device, id, there }: { device: PluginDevice; id: string | un
     <Row menu={menuOf(acts)} inline={inline} label={<><PluginIcon plugin={{ title }} /><span>{title}</span></>}
       hint={<>
         {there && <div>{there.is === 'paused' ? 'Paused there' : there.dashboard ? 'Runs there, and has a dashboard' : 'Runs there'}</div>}
+        {newer && <div>The store has a new version of it</div>}
         {id === undefined && <div>{OWN_FOLDER}</div>}
         {order && order.stage !== 'done' && <div>Your order: {stands(order, device)}</div>}
       </>}>

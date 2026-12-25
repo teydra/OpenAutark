@@ -44,6 +44,8 @@ export interface PluginStoreDeps {
   /** Trust AI: a program runs without a yes. */
   trusts(): boolean;
   trash: PlacerDeps['trash'];
+  /** A newer list of the store is here, whoever asked for it. */
+  listed?(): void;
   /** A folder's name begins anew: nothing chosen for an earlier plugin of that name holds for this one. */
   forgetChoice?(name: string): void;
   /** One row that counts a use or gives stars. */
@@ -89,7 +91,7 @@ export class PluginStore {
     const now = (): number => deps.now();
     this.deps = deps;
     this.root = path.join(deps.dataDir, ROOT_PLUGINS);
-    this.lists = new StoreLists(kv, now, () => this.deps.plugins().changed()); // a row says when there is a new version
+    this.lists = new StoreLists(kv, now, () => { this.deps.plugins().changed(); this.deps.listed?.(); }); // a row says when there is a new version
     this.records = new StoreRecords(this.root, kv, now);
     this.sides = new SideFolders(this.root, now);
     this.placer = new Placer({ plugins: this.root, kv, records: this.records, now, trash: deps.trash, warn: (message, details) => deps.log?.warn(message, details), step: deps.step });
@@ -317,6 +319,9 @@ export class PluginStore {
     const here = isStoreId(id) ? await this.records.folderOf(id) : undefined;
     return here && { name: here.name, hash: here.record.hash };
   }
+
+  /** The version the store lists, as far as this PC knows: nothing is asked for. Undefined also for one that was taken out. */
+  newest(id: string): string | undefined { return isStoreId(id) ? this.lists.entry(id)?.hash : undefined; }
 
   /** What this caller was shown of it, as long as that holds. */
   private seen(key: string): Shown | undefined {

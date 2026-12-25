@@ -33,6 +33,8 @@ export interface PluginThere {
   is: 'on' | 'paused' | 'absent';
   /** The version there. */
   hash?: string;
+  /** The store lists another version by now. */
+  newer?: true;
   /** Only between PCs of one person, and not for an agent: the author wrote it. */
   title?: string;
   dashboard?: boolean;

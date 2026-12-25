@@ -43,6 +43,7 @@ export function createPlugins(s: RuntimeServices): Plugins {
   const store: PluginStore = new PluginStore({
     dataDir: s.paths.data, kv: new KvRepo(s.db), now: () => s.clock.now(), plugins: () => plugins, code: () => runners.get(store),
     trusts: () => modeOf(s.security) === 'trust', trash, forgetChoice, signal: (row) => sendSignal(s, row), log: s.log,
+    listed: () => s.bus.emit('plugins.devices', {}), // what is behind on other devices is behind that list
     tell: (notice) => s.notifications?.notify(offNotice(notice)),
   });
   const plugins: Plugins = new Plugins({

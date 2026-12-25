@@ -274,6 +274,31 @@ test('the list says of each device what stands there and how far my order is, an
   assert.deepEqual(at('ada-2').orders, [{ plugin: CLOCK, want: 'remove', stage: 'waits' }], 'the older answer was about the older order');
 });
 
+test('the list says which plugin is behind the store on another device, as soon as a newer list is here', async (t) => {
+  let lists = 0;
+  const one = await pc(t, 'ada-1', { store: { listed: () => { lists++; } } });
+  const old = one.s.put(CLOCK, PAGE);
+  await one.w.store.find();
+  const line = { folder: 'clock', store: CLOCK, is: 'on', hash: old.hash } as const;
+  const there = (more: Partial<Report['plugins'][number]> = {}) => {
+    one.rows.setReport(reportKey('ada-2', 'own'), { plugins: [{ ...line, ...more }] }, 5, 'came');
+    return one.desk.list(true).devices.find(({ key }) => key === 'ada-2')!.plugins[0]!.newer;
+  };
+  assert.equal(there(), undefined);
+  one.s.put(CLOCK, { ...PAGE, 'more.txt': 'the next version' });
+  assert.equal(there(), undefined, 'no newer list was read here yet');
+  one.w.state.ahead += 6 * 60_000;
+  const before = lists;
+  await one.w.store.find();
+  assert.ok(lists > before, 'the windows hear of it');
+  assert.deepEqual([there(), there({ is: 'paused' })], [true, true]);
+  assert.deepEqual([there({ is: 'absent' }), there({ hash: undefined }), there({ store: undefined })], [undefined, undefined, undefined]);
+  one.s.out([{ id: CLOCK, why: 'broken', since: '2026-12-25' }]);
+  one.w.state.ahead += 6 * 60_000;
+  await one.w.store.find();
+  assert.equal(there(), undefined, 'what was taken out has no new version');
+});
+
 test('the list says when what I ordered was changed there since, and of two orders the one that PC goes by', async (t) => {
   const one = await pc(t, 'ada-1');
   one.s.put(CLOCK, PAGE);

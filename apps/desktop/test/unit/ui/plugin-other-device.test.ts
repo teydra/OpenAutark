@@ -150,9 +150,28 @@ test('what failed on the chosen device can be ordered again there, and nothing i
   assert.deepEqual(steps(at), ['Order again', 'Take back']);
   await at.click('Order again Tides');
   await at.click('Install');
-  assert.deepEqual(at.sent('plugins.install'), [{ id: ID, on: ['laptop'] }, { id: ID, shown: 'first', on: ['laptop'] }]);
+  assert.deepEqual(at.sent('plugins.install'), [{ id: ID, on: 'mine' }, { id: ID, shown: 'first', on: ['laptop'] }]);
   const has = await at_({ devices: having([desk, { ...failed, plugins: [there('tides', { hash: 'old' })] }], { orders }) }, 'Laptop');
   assert.deepEqual(steps(has), ['Order again', 'Take back', 'Pause', 'Remove']);
+});
+
+test('a new version goes to the chosen device from its own row, one order at a time', async () => {
+  const old = { ...attic, plugins: [there('tides', { hash: 'old', newer: true })] };
+  const at = await at_({ devices: having([desk, old]), install: [look(), { step: 'ordered' }] }, 'Attic');
+  const steps = (one: typeof at) => one.buttons().filter((name) => / Tides$/.test(name)).map((name) => name.replace(' Tides', ''));
+  assert.match(at.group(PLUGINS), /The store has a new version of it/);
+  assert.deepEqual(steps(at), ['New version', 'Pause', 'Remove']);
+  await at.click('New version Tides');
+  await at.click('Install');
+  assert.deepEqual(at.sent('plugins.install'), [{ id: ID, on: 'mine' }, { id: ID, shown: 'first', on: ['attic'] }]);
+  const others = { alone: [standing('device', { device: 'attic' })], wide: [standing('mine')] };
+  for (const [stage, orders, left] of [
+    ['waits', others.alone, ['Take back']], ['failed', others.alone, ['Order again', 'Take back', 'Pause', 'Remove']],
+    ['works', others.wide, ['Pause', 'Remove']], ['done', others.wide, ['New version', 'Pause', 'Remove']],
+  ] as const) assert.deepEqual(steps(await at_({ devices: having([desk, ordered(old, stage)], { orders: [...orders] }) }, 'Attic')), left, stage);
+  const may = await at_({ devices: having([desk, old]), not: ['plugins.install'] }, 'Attic');
+  assert.deepEqual(steps(may), ['Pause', 'Remove']);
+  assert.match(may.group(PLUGINS), /The store has a new version of it/);
 });
 
 test('one device can be left out of what I ordered for all of them', async () => {

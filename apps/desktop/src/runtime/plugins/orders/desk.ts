@@ -35,7 +35,7 @@ export interface OrderDeskDeps {
   rows: OrderRows;
   listen(listener: (change: RowChange) => void): () => void;
   worker: Pick<OrderWorker, 'waiting' | 'answer'>;
-  store: Pick<PluginStore, 'install' | 'forOthers' | 'folderOf'>;
+  store: Pick<PluginStore, 'install' | 'forOthers' | 'folderOf' | 'newest'>;
   plugins: Pick<Plugins, 'list' | 'remove'>;
   numbers(): Numbers | undefined;
   choice(): PluginChoice | undefined;
@@ -268,10 +268,15 @@ export class OrderDesk {
       key: device.key, ...(id === undefined ? {} : { id }), n: device.n, name: device.name, kind: device.kind, ...(self ? { self } : {}),
       online: self || (id !== undefined && this.deps.online(id)), ...(own ? {} : { user: user.name }), install: self ? 'run' : installOn(side, me),
       knows: self || device.kind !== 'pc' || report !== undefined,
-      plugins: (report?.plugins ?? []).map(({ order: _order, title, ...line }) => ({ ...line, ...(person && title ? { title } : {}) })),
+      plugins: (report?.plugins ?? []).map(({ order: _order, title, ...line }) => ({ ...line, ...(person && title ? { title } : {}), ...(this.isBehind(line) ? { newer: true as const } : {}) })),
       bars: this.barsAt(side, self, report, orders),
       orders: this.ordersAt(side, self, report, orders),
     };
+  }
+
+  private isBehind({ store, is, hash }: Report['plugins'][number]): boolean {
+    const newest = store === undefined || is === 'absent' || hash === undefined ? undefined : this.deps.store.newest(store);
+    return newest !== undefined && newest !== hash;
   }
 
   /** The bars that PC says it keeps, and over them what this person set for it and it has not done yet, as it will do it. */
