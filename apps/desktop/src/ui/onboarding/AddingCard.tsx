@@ -1,4 +1,4 @@
-// The first run's waiting card: this company was made by "Add to this device" (settings/CompaniesField.tsx) and is being
+// The first run's waiting card: this company was made by "Add to this device" (shell/CompanyTiles.tsx) and is being
 // brought from the person's other device right now (remote.state `adding`), so nothing is set up or typed here meanwhile.
 // It asks again every few seconds, because an add that breaks off tells nobody; then the first run's own cards return.
 // Owns: this card and that question. Never: ends the add or the first run – the runtime does (step 'done').

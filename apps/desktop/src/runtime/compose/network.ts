@@ -179,9 +179,10 @@ export function createNetwork(options: NetworkOptions): Network {
     },
     remote: devices.remote, // pairing devices to the company (Settings › Devices)
     offers: devices.offers,
+    elsewhere: devices.elsewhere,
     company: { // identity-sync P5: removals everywhere, communication only
       keyOf: (deviceId) => s.devices.list().some((device) => device.id === deviceId) ? new DevicesRepo(s.db).get(deviceId)?.publicKey : undefined,
-      remove: (key) => devices.company.remove(key),
+      remove: (key, word) => (word?.own ? devices.ownRemovals : devices.company).remove(key),
       removeSelf: () => devices.company.removeSelf(),
       setCommOnly: (deviceId, on) => devices.company.setCommOnly(deviceId, on),
       give: (input) => devices.company.give(input),

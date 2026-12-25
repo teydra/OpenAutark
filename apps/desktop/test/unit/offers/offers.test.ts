@@ -17,6 +17,7 @@ import { DevicesRepo } from '../../../src/runtime/devices/repo.ts';
 import { readRow, TABLE } from '../../../src/runtime/devices/sync/tables.ts';
 import { HUMAN_ID } from '../../../src/shared/ids.ts';
 import { agent } from '../chat/harness.ts';
+import { FakeNumbers, OWNER as FIRST } from '../devices/sync-net.ts';
 import { OWNER, PHONE, TestClient, rpcFixture } from '../rpc/s1-helpers.ts';
 
 const RESOURCES = path.resolve(import.meta.dirname, '../../../resources');
@@ -147,6 +148,20 @@ test('the Manager is at home on another PC: that PC offers', (t) => {
   new DevicesRepo(f.s.db).upsert({ id: 'dev_tower', name: 'Tower', kind: 'pc', role: 'home', fingerprint: 'fp_tower', addresses: [], caps: {}, status: 'online', self: false });
   f.org.add(agent('ag_boss', 'Boss', { mode: 'manager', template: 'manager', createdAt: f.clock.now(), deviceId: 'dev_tower' }));
   assert.equal(offerMoment(f.s), false);
+});
+
+test('on the second CEO\'s PC the card comes in her own chat with the Manager, though the first CEO\'s is the newer one', (t) => {
+  const f = setup(t); // the chat made here has no mark: the first CEO's, from before she came
+  const numbers = new FakeNumbers(f.bus, { user: 2, device: 2 });
+  for (const entry of [FIRST, { ...FIRST, n: 2, name: 'Lena', ref: 'per_lena000001' }]) numbers.know({ list: 'users', entry });
+  f.s.numbers = numbers;
+  const hers = findOrCreateDirect(f.s, HUMAN_ID, 'ag_boss', { createdBy: HUMAN_ID });
+  assert.notEqual(hers, f.chat);
+  f.clock.advance(1000);
+  f.answered();
+  assert.equal(offerMoment(f.s), true);
+  assert.equal(f.cards().length, 0);
+  assert.equal(f.s.chats.messages(hers).length, 1);
 });
 
 test('the person opening the app or an empty new chat is the moment – never an agent\'s call, never a chat that starts work', async (t) => {

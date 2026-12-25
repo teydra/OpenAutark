@@ -29,6 +29,7 @@ public final class BubbleSoundTest {
         temp = Files.createTempDirectory("bubble-sound-test").toFile();
         try {
             folder();
+            deleted();
             names();
             parts();
             pack();
@@ -43,6 +44,35 @@ public final class BubbleSoundTest {
         File[] files = file.listFiles();
         if (files != null) for (File child : files) deleteAll(child);
         file.delete();
+    }
+
+    /** Deleted is deleted (2.1.263): the folder does not list it, its sound is gone at once, and its name stays until the draft on the disk forgot it. */
+    private static void deleted() throws Exception {
+        File folder = new File(temp, "deleted");
+        BubbleSound sound = new BubbleSound(folder);
+        BubbleSound.Kept one = sound.keep(recorded(sound), true, 100, 1_766_100_000_001L), two = sound.keep(recorded(sound), true, 100, 1_766_100_000_002L);
+        sound.drop(one.file);
+        BubbleSound again = new BubbleSound(folder); // Android ended the app
+        again.clean();
+        check(again.list().size() == 1 && again.list().get(0).file.equals(two.file) && !one.file.exists(), "only the other one stands");
+        check(again.gone().equals(Arrays.asList(one.file.getName())), "its name is known: " + again.gone());
+        long bytes = 0;
+        for (File file : folder.listFiles()) if (!file.equals(two.file)) bytes += file.length();
+        check(bytes == 0, "nothing of its sound is left");
+        again.forgotten(Arrays.asList(one.file.getName(), "../" + two.file.getName(), two.file.getName()));
+        check(again.gone().isEmpty() && two.file.exists() && folder.listFiles().length == 1, "once the draft forgot it, its name goes, and nothing else");
+        File other = new File(temp, "photo.jpg");
+        Files.write(other.toPath(), new byte[] { 1 });
+        again.drop(other);
+        check(!other.exists() && again.gone().isEmpty(), "a file of another place just goes");
+        again.drop(new File(folder, "1766100000009-0001-audio-5.m4a"));
+        check(again.gone().isEmpty(), "one that was gone before leaves nothing");
+    }
+
+    private static File recorded(BubbleSound sound) throws IOException {
+        File part = sound.fresh();
+        Files.write(part.toPath(), new byte[] { 1, 2, 3 });
+        return part;
     }
 
     /** 2.1.114: a take whose words were all heard gives its whole sound as one recording – no recording of the draft, gone with a start. */

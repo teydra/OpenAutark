@@ -20,10 +20,10 @@ import { parseStamp } from '../../shared/stamp.ts';
 import type { RuntimeServices } from '../contracts.ts';
 import { noteCounts, takesPart, type notedHere } from './call-peer.ts';
 import { applyNote, callNotes, notedDevice } from './call-row.ts';
-import { leaveChat } from './leave-rule.ts';
+import { leaveChat, leaveEnds, notedLeave } from './leave-rule.ts';
 import { phoneLegs } from './phone-legs.ts';
 import { quietWith, withoutQuiet } from './quiet-out.ts';
-import { hungUp, legStay, movedOn, sameStay } from './stay.ts';
+import { hungUp, isOver, legStay, movedOn, sameStay } from './stay.ts';
 
 export { onAgain } from '../devices/sync/came-again.ts';
 
@@ -53,7 +53,7 @@ const placeOf = ({ device, recording }: Noted): string => JSON.stringify([device
 
 /**
  * The row after a note that did not count. A hang-up can come here before the join of its stay, which another PC of the person
- * tells: that stay is over all the same (stay.ts), so the join that comes late joins nobody. Nobody leaves and no call ends by it.
+ * tells: that stay is over all the same (stay.ts), so the join that comes late joins nobody. Whether the call ends by it: call-leave.ts uncounted.
  */
 export function overtook(s: Pick<RuntimeServices, 'db' | 'chats'>, conversationId: string, record: CallRecord, { device, left, recording }: Noted): CallRecord {
   return left && !recording && device.stay && takesPart(s, conversationId, device.pc) ? hungUp(record, [], device.stay).record : record;
@@ -76,8 +76,8 @@ function stillIn(s: RuntimeServices, record: CallRecord | undefined, { device, l
 export class HeardNotes {
   /** The notes of each leg. */
   private readonly heard = new Map<string, Heard[]>();
-  /** The stays by which devices that were in go on at another PC ('<participant> <stay>'), until that PC tells of them. */
-  private readonly awaited = new Set<string>();
+  /** The stays by which devices that were in go on at another PC ('<participant> <stay>'), until that PC tells of them, with the person of each. */
+  private readonly awaited = new Map<string, string | undefined>();
 
   /** The memory of the call `call` as it opens on this PC. */
   constructor(s: RuntimeServices, call: { id: string; conversationId: string }) {
@@ -106,13 +106,27 @@ export class HeardNotes {
     const came = ended && this.awaits(noted.device, stay) && takesPart(s, message.conversationId, pc); // its leg went before its join came here: the person hangs up all the same
     const counts = phone || came || noteCounts(s, message.conversationId, record, noted);
     if (counts && !noted.recording) for (const told of [stay, ended ? next : undefined]) this.awaited.delete(`${participant} ${told}`);
-    if (counts && noted.left && !ended && next && ![...this.heard.values()].flat().some((other) => other.stay === next)) this.awaited.add(`${participant} ${next}`);
+    if (counts && noted.left && !ended && next && ![...this.heard.values()].flat().some((other) => other.stay === next)) this.awaited.set(`${participant} ${next}`, noted.device.personId);
     if (counts || noted.left) this.keep(message, noted);
     return counts;
   }
 
   /** Whether `device` is on its way into the call by `stay`: the PC it left said so, the one it is on did not yet. */
   awaits({ participant }: Pick<CallJoin, 'participant'>, stay: string | undefined): boolean { return stay !== undefined && this.awaited.has(`${participant} ${stay}`); }
+
+  /** Whether a note that did not count is its person's hang-up all the same: its device is out already, by a connection that closed for good. Once of each stay: the row `record` does not know yet that it is over. */
+  late(s: RuntimeServices, conversationId: string, record: CallRecord, { device, left, hungUp: ended, recording }: Noted): boolean {
+    return left && ended && !recording && device.stay !== undefined && !device.next && !isOver(record, device.stay) && takesPart(s, conversationId, device.pc);
+  }
+
+  /**
+   * Whether the call `record` ends by such a late hang-up of `device`: a call of two people is over for both. A device on its way in
+   * from another PC (awaited) counts as in; one whose PC does not say whose it is may be this person's.
+   */
+  lateEnds(s: RuntimeServices, conversationId: string, record: CallRecord, device: CallJoin): boolean {
+    const leave = notedLeave(record, { device, hungUp: true }), coming = [...this.awaited.values()].map((personId) => ({ personId: personId ?? device.personId }));
+    return leaveEnds({ ...leave, stillIn: [...leave.stillIn, ...coming] }, leaveChat(s, conversationId));
+  }
 
   /**
    * The note with its handoff as of now. Two presses of Join on two devices of one person can cross on their way: both saw the sound

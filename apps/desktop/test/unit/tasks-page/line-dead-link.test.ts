@@ -90,7 +90,7 @@ test('the link breaks under the call: the line waits under the same id, with no 
 test('a line the PC refuses does not wait', async () => {
   answer = () => { throw new RpcError({ code: 'bad_request', message: 'No.' }); };
   let asked = 0;
-  assert.equal(await sendLine('refused', NO_CHOICE, [], undefined, async () => { asked += 1; return true; }), undefined);
+  assert.deepEqual(await sendLine('refused', NO_CHOICE, [], undefined, async () => { asked += 1; return true; }), { tasks: [], failed: ['refused'], keepFiles: true });
   assert.equal(asked, 0);
 });
 

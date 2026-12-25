@@ -12,7 +12,7 @@
 // Never: I/O, network or clock access (callers pass everything in).
 
 import { DECISION_PROVIDER, MODEL_FUNCTIONS, NO_TRANSCRIPTION, PROVIDER_NAMES, type Account, type EngineId, type ModelCaps, type ModelFunction, type ModelInfo, type ModelPrice, type ProviderId } from '../../shared/model/providers.ts';
-import { speechAsTts, type ModelUse } from '../../shared/model/models-uses.ts';
+import { isRealtimeModel, speechAsTts, type ModelUse } from '../../shared/model/models-uses.ts';
 import { connectService } from '../../shared/model/providers-connect.ts';
 import type { EngineModel } from '../engines/types.ts';
 import { LOCAL_PROVIDERS } from '../engines/http/common.ts';
@@ -37,6 +37,8 @@ export interface Listing {
 const SPECIALTIES: ReadonlySet<string> = new Set(['decision', 'embeddings', ...MODEL_FUNCTIONS]);
 /** Decision ("System One") model families local servers may list; they answer typed questions, never chat (bare, lower case names). */
 export const DECISION_NAME = /^(nimble|tev1|jev|pplx-decider|strands-decider|clef|clef-flash|laya|kev|d1|elephant|mammoth|julia|lev|openjev)([:\-_.]|$)/;
+/** The kind of a call model (gpt-realtime, Gemini Live): it only streams a conversation, a written turn sent to it is refused. */
+const REALTIME = 'realtime';
 const EMBEDDING_NAME = /(embed|rerank|^bge-|^e5-|^gte-)/;
 /** Media function model names (bare, lower case) as OpenAI-compatible /models listings report them.
  *  B-058: Nano Banana and Z-Image images, Gemini Omni / Grok Imagine and other video families, ElevenLabs
@@ -107,7 +109,7 @@ export function priorFor(priors: Priors, model: string, id: string): PriorEntry 
 }
 
 /**
- * Specialist categories (decision, embeddings, media functions) a model is limited to; empty for
+ * Specialist categories (decision, embeddings, media functions, calls) a model is limited to; empty for
  * general models. A prior with positive strengths only in specialties sets them (e.g. { stt: 0.8 }
  * for a transcription model with an unusual name) and then alone decides the media functions.
  * Otherwise a media name match counts unless the prior names that function itself: { tts: -1 }
@@ -127,6 +129,7 @@ export function specialties(model: string, prior?: PriorEntry, provider?: Provid
   const name = bare(model);
   if (DECISION_NAME.test(name)) out.add('decision');
   if (EMBEDDING_NAME.test(name)) out.add('embeddings');
+  if (isRealtimeModel({ model })) out.add(REALTIME);
   const curatedFunctions = curated && positive.some((category) => isFunction(category));
   if (!curatedFunctions) for (const [fn, pattern] of FUNCTION_NAMES) if (pattern.test(name) && strengths[fn] === undefined) out.add(fn);
   return [...out];
@@ -161,9 +164,9 @@ function fillNever(strengths: Record<string, number>, special: readonly string[]
   return strengths;
 }
 
-/** Media function models: -1 for every known and every stored category outside their specialty, whatever a (family) prior or an old stored row says. */
+/** Media function and call models: -1 for every known and every stored category outside their specialty, whatever a (family) prior or an old stored row says. */
 function neverOutside(strengths: Record<string, number>, special: readonly string[]): Record<string, number> {
-  if (!special.some(isFunction)) return strengths;
+  if (!special.some((kind) => isFunction(kind) || kind === REALTIME)) return strengths;
   for (const category of new Set<string>([...CATEGORIES, ...Object.keys(strengths)])) if (!special.includes(category)) strengths[category] = -1;
   return strengths;
 }

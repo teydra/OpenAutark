@@ -53,7 +53,7 @@ export interface CaptureDeps {
 
 export const browserCapture: CaptureDeps = {
   // 85 ms blocks, as before PCM: the barge-in levels are tuned to them (a 32 ms block dips between syllables); the turn detector frames itself.
-  openMicrophone: (onSamples) => openMicrophone(onSamples, { sampleRate: PCM_RATE, blockMs: 85 }),
+  openMicrophone: (onSamples) => openMicrophone(onSamples, { sampleRate: PCM_RATE, blockMs: 85, sinkless: true }), // sinkless: as in call/realtime-call.ts
   upload: (blob, name) => uploadRef(blob, name),
   now: () => Date.now(),
   speaking: () => deviceSpeech.speaking(ECHO_TAIL_MS),

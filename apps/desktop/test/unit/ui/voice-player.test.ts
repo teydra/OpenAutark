@@ -73,6 +73,19 @@ plain('a long voice message brings its bar heights along; a packed recording wit
   } finally { delete globals.OfflineAudioContext; }
 });
 
+plain('a voice message too large to load shows the bars it carries from its first bytes; a start without them is never decoded', async () => {
+  const globals = globalThis as { OfflineAudioContext?: unknown };
+  let decoded = 0;
+  const start = (levels?: number[]) => new Blob(oggPages([new Uint8Array(40)], opusHead(312, 16_000), 320, 16_000, levels) as BlobPart[]).slice(0, 512);
+  globals.OfflineAudioContext = class { async decodeAudioData() { decoded += 1; return { getChannelData: () => new Float32Array(480).fill(0.5) }; } };
+  try {
+    const bars = await loadPeaks('f_hours', start([...new Array(47).fill(1000), 250]), PEAKS_MAX_BYTES + 1);
+    assert.deepEqual([bars?.length, bars?.[0], bars?.[47].toFixed(2)], [PEAK_BARS, 1, '0.50']);
+    assert.equal(await loadPeaks('f_wav_start', new Blob(['RIFF', new Uint8Array(508)]), 9_600_000), null, 'half a second would pass for five minutes');
+    assert.equal(decoded, 0);
+  } finally { delete globals.OfflineAudioContext; }
+});
+
 plain('CI 20.12.2026: the bars come from the loaded bytes, never a fetch of the blob: URL (the desktop CSP refuses it)', async () => {
   const later = loadPeaks('f_later', undefined, 1000);
   assert.equal(await later, null, 'not loaded yet: even bars');
@@ -171,7 +184,7 @@ test('one voice message plays at a time; a recording without its length in the h
 
 plain('a voice message gets this player; other recordings keep the plain one', () => {
   const read = (file: string) => readFileSync(resolve(src, file), 'utf8');
-  assert.match(read('ui/chat/Attachments.tsx'), /if \(url && props\.voice\) return <VoicePlayer attachment=\{props\.attachment\} url=\{url\} bytes=\{fileBlob\(props\.attachment\.fileId\)\} \/>;/);
+  assert.match(read('ui/chat/Attachments.tsx'), /if \(props\.voice\) return <VoicePlayer attachment=\{props\.attachment\} url=\{url\} bytes=\{start \?\? fileBlob\(props\.attachment\.fileId\)\} onError=\{failed\} \/>;/);
   assert.match(read('ui/chat/Attachments.tsx'), /voice=\{attachment\.fileId === props\.spoken\}/);
   assert.match(read('ui/chat/MessageItem.tsx'), /spoken=\{recording\?\.fileId\}/);
 });

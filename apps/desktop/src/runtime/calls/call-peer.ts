@@ -77,10 +77,13 @@ export function notedHere(s: Pick<RuntimeServices, 'db'>, message: Message): Ret
   return { ...noted, device: { ...noted.device, personId: personOfPc({ id: pc, user: deviceRow(s.db, 'id', pc)?.user }) } };
 }
 
-/** Whether a note does something to the call of `record`: a leave or a recording of a leg that is in it, a join of who may take part. */
+/** The PC `pc` left the company (a PC without a link here did not). */
+export const pcLeft = (s: Pick<RuntimeServices, 'db'>, pc: string | undefined): boolean => pc !== undefined && deviceRow(s.db, 'id', pc)?.removedAt !== undefined;
+
+/** Whether a note does something to the call of `record`: a leave or a recording of a leg that is in it, a join of who may take part – by a PC of the company: a join from before its PC left can come here late (5.1.33). */
 export function noteCounts(s: Pick<RuntimeServices, 'db' | 'chats'>, conversationId: string, record: CallRecord | undefined, noted: NonNullable<ReturnType<typeof notedDevice>>): boolean {
   if (!record) return false;
-  return callMember(record, callHolder(noted.device)) || (!noted.left && !noted.recording && takesPart(s, conversationId, noted.device.pc));
+  return callMember(record, callHolder(noted.device)) || (!noted.left && !noted.recording && takesPart(s, conversationId, noted.device.pc) && !pcLeft(s, noted.device.pc));
 }
 
 /** The running call `callId` of the chat as this PC reads it, else undefined. */

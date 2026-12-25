@@ -29,9 +29,9 @@
    "minApp": "0.3.69"
   },
   "prompts/models.md": {
-   "v": 5,
-   "sha256": "21f28a0e8940fbeb4c75e9389a022582b5cfcbdb3551176a7ead5724b4ce2d08",
-   "minApp": "0.3.76-beta.7"
+   "v": 6,
+   "sha256": "407317f8268c5f13023939d1b1cd93d2840fe4f28f23d7c2b281d567b8e6c71d",
+   "minApp": "0.3.76-beta.8"
   },
   "prompts/onboarding.md": {
    "v": 18,
@@ -308,8 +308,8 @@
    ]
   },
   "skills/autark/guide.md": {
-   "v": 8,
-   "sha256": "9dc6662aaa8a41ddded1a327d43159a6f5470717e922731ec8fd3b02a5e2cef7",
+   "v": 10,
+   "sha256": "d0e1b0942364dc5b9b90563c7e727b76f1a56ff0a313d9bc42ae8a4240d8b90e",
    "minApp": "0.3.76",
    "uses": [
     "agents.archive",

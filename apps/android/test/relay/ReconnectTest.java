@@ -1,6 +1,6 @@
 // Owns: the phone's reconnect pieces on a host JVM against a loopback stand-in (B-084) – the backoff steps, every frame
-// (pings included) counting as traffic, kill() freeing a writer stuck in a send, probe() ending a silent meeting-server
-// connection within 2 s and leaving an answering one up, check() cutting a long backoff short, and a listener that has its
+// (pings included) counting as traffic, kill() freeing a writer stuck in a send, probe() calling a silent meeting-server
+// connection late and then ending it while an answering one stays up (Probe), check() cutting a long backoff short, and a listener that has its
 // socket before the first frame.
 // Never: a network test against the real meeting server or a claim about Android's own sockets (a phone does that).
 package com.teydralab.autark.android.relay;
@@ -15,6 +15,7 @@ import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.atomic.AtomicReference;
+import java.util.function.Supplier;
 
 public final class ReconnectTest {
     private static int assertions;
@@ -31,6 +32,7 @@ public final class ReconnectTest {
         beatEchoed();
         socketBeforeFrames();
         helloWithoutConnect();
+        directClearsLimit();
         System.out.println(assertions + " reconnect assertions passed.");
     }
 
@@ -54,6 +56,29 @@ public final class ReconnectTest {
         check(PhoneConnection.limitUntil(0, dec2) == 0, "never seen: none");
         check(PhoneConnection.limitUntil(dec2 + 3_600_000, dec2 + 7_200_000) == dec2 + day, "seen today: until the next 00:00 UTC");
         check(PhoneConnection.limitUntil(dec2 + 3_600_000, dec2 + day) == 0, "past 00:00 UTC: over");
+    }
+
+    /**
+     * 25.12.2026: a phone beside its PC still showed the meeting server's daily limit. The page rides a small tunnel (the limit
+     * stands), then the direct way opens: no limit is left, the page hears it, and a tunnel to another PC brings none back.
+     */
+    private static void directClearsLimit() throws Exception {
+        long[] soon = DirectAgain.soon;
+        Supplier<List<int[]>> nets = Door.nets;
+        DirectAgain.soon = new long[] { 500 };
+        try (FakeMeeting meeting = new FakeMeeting(); LanFirstTest.Try t = new LanFirstTest.Try(meeting.url(), true)) {
+            meeting.small = true;
+            FakePeer peer = t.peer();
+            peer.upgrades = false;
+            meeting.online(t.pc);
+            t.connection.start();
+            check(LanFirstTest.until(12_000, () -> t.up() && t.connection.limitUntil() > 0), "on the small tunnel the limit stands: " + t.said);
+            peer.upgrades = true;
+            check(LanFirstTest.until(12_000, () -> peer.stood.get() == 1 && t.said.contains("true Connected to Phone A directly.")), "then the page is on the direct way: " + t.said);
+            check(t.connection.limitUntil() == 0, "and no limit is left: " + t.connection.limitUntil());
+            t.connection.sawLimit(System.currentTimeMillis()); // what a small tunnel to another PC reports
+            check(t.connection.limitUntil() == 0, "nor does another PC's tunnel bring one back");
+        } finally { DirectAgain.soon = soon; Door.nets = nets; }
     }
 
     /** identity-sync P1 (30.11.2026): the meeting server's text beat is echoed as is – inbound data that keeps its host awake. */
@@ -175,7 +200,7 @@ public final class ReconnectTest {
         }
     }
 
-    /** probe(): a silent server connection ends within ~2 s, an answering one stays up. */
+    /** probe(): a silent server connection is late after LATE_MS and ends after DEAD_MS, an answering one stays up and is never late. */
     private static void probe(FakeWs.Mode mode, boolean stays) throws Exception {
         try (FakeWs server = new FakeWs(mode)) {
             CountDownLatch down = new CountDownLatch(1);
@@ -187,9 +212,11 @@ public final class ReconnectTest {
             check(link.isUp(), "the link registered with the stand-in");
             long asked = System.currentTimeMillis();
             link.probe();
-            boolean ended = down.await(RelayLink.PROBE_MS + 1_500, TimeUnit.MILLISECONDS);
-            if (stays) check(!ended && link.isUp(), "an answering link stays up after probe()");
-            else check(ended && System.currentTimeMillis() - asked >= RelayLink.PROBE_MS - 50, "a silent link ends about 2 s after probe() (ended " + ended + " after " + (System.currentTimeMillis() - asked) + " ms)");
+            boolean ended = down.await(Probe.LATE_MS + 500, TimeUnit.MILLISECONDS);
+            check(!ended && link.isUp() && link.late() != stays && link.serves() == stays, "after " + Probe.LATE_MS + " ms nothing ended, and only a silent link is late (answers: " + stays + ")");
+            ended = down.await(Probe.DEAD_MS - Probe.LATE_MS + 1_000, TimeUnit.MILLISECONDS);
+            if (stays) check(!ended && link.isUp() && !link.late(), "an answering link stays up after probe()");
+            else check(ended && !link.late() && System.currentTimeMillis() - asked >= Probe.DEAD_MS - 50, "a silent link ends about " + Probe.DEAD_MS + " ms after probe() (ended " + ended + " after " + (System.currentTimeMillis() - asked) + " ms)");
             link.close();
         }
     }

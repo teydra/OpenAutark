@@ -22,7 +22,8 @@ const HEIGHT = 24;
 /** A recording that is not here yet: how to get it (true: play when it arrives), whether it is on its way, why it does not come, and its size where no length is known. */
 export interface AskForSound { load(): boolean; busy: boolean; why?: string; size: string }
 
-export function VoicePlayer(props: { attachment: Attachment; url?: string; bytes?: Blob; length?: number; ask?: AskForSound }) {
+/** `onError`: its audio's own, for whoever shows something else in place of a player that cannot play (shown-url.ts usePlayed). */
+export function VoicePlayer(props: { attachment: Attachment; url?: string; bytes?: Blob; length?: number; ask?: AskForSound; onError?: (event: { currentTarget: HTMLAudioElement }) => void }) {
   const { attachment, url, bytes, ask } = props;
   const audio = useRef<HTMLAudioElement>(null);
   const [levels, setLevels] = useState<number[] | null>(null);
@@ -110,7 +111,7 @@ export function VoicePlayer(props: { attachment: Attachment; url?: string; bytes
         </svg>
       </div>}
       <span class="voice-player-time tabular">{ask && !url && !length ? ask.size : clock(on || at > 0 ? at : length)}</span>
-      <audio ref={audio} class="voice-player-audio" src={url} preload="metadata" {...playerGuard(url ?? null)}
+      <audio ref={audio} class="voice-player-audio" src={url} preload="metadata" onError={props.onError} {...playerGuard(url ?? null)}
         onLoadedMetadata={(event) => known(event.currentTarget)}
         onDurationChange={(event) => { const el = event.currentTarget; if (Number.isFinite(el.duration)) { setLength(el.duration); if (el.currentTime >= 1e8) el.currentTime = 0; } }}
         onPlay={() => setOn(true)} onPause={() => setOn(false)}

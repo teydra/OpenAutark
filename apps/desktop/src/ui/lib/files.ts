@@ -31,7 +31,7 @@ import { SILENT, within } from '../pwa/kept-file-rows.ts';
 import { keepPicture, keptPicture } from '../pwa/kept-pictures.ts';
 import { dropFiles, filesReady, holdsLate, keepFile, KEPT_FILE_MAX, keptFile, keptFor, keptRef, rememberRef } from '../pwa/kept-files.ts';
 
-export { FileTooLarge, GIVE_UP_MS, megabytes, overLimit, readOverLink, settled } from './file-link.ts';
+export { FileTooLarge, GIVE_UP_MS, megabytes, overLimit, readOverLink, settled, type PieceDeps } from './file-link.ts';
 
 export const MAX_FILE_BYTES = 20 * 1024 * 1024; // per file (concept: 20 MB)
 /** Chunk size of files.uploadChunk (4 MB raw ≈ 5.6 MB base64, below the 6 MB frame limit). */

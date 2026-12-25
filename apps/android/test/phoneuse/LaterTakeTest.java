@@ -1,5 +1,5 @@
 // Owns: host checks of LaterTake (task 8.1.28): what the locked phone took down without a PC is heard once the PC is there, oldest first
-// and only for its own company, also after a restart; its words stand there without the name, with the name missing too; what nobody hears
+// and only for its own company, also after a restart; each take stands for itself; its words stand there without the name, with the name missing too; what nobody hears
 // waits and becomes a recording after TRIES; and what was asked for is nothing but words. Never: the network or a real hearer (fakes).
 package com.teydralab.autark.android.phoneuse;
 
@@ -37,6 +37,15 @@ public final class LaterTakeTest {
         };
     }
 
+    /** What a round found, one line a take. */
+    private static String lines(LaterTake.Round round) {
+        StringBuilder out = new StringBuilder();
+        for (LaterTake.Said one : round.said) out.append(out.length() == 0 ? "" : "\n").append(one.words);
+        return out.toString();
+    }
+
+    private static void taken(LaterTake.Round round) { for (LaterTake.Said one : round.said) one.take.taken(); }
+
     private static int folders(File root) {
         File[] all = root.listFiles(File::isDirectory);
         return all == null ? 0 : all.length;
@@ -58,29 +67,22 @@ public final class LaterTakeTest {
     /** When the next round is due (TodoButton.hearLater). */
     private static void due() {
         LaterTake.Due due = new LaterTake.Due();
-        check(due.waits() && !due.heard(), "after a start the disk is looked at once");
+        check(due.waits(), "after a start the disk is looked at once");
         due.begins();
         check(!due.waits(), "the round has all that waits");
-        due.ended(false, true);
-        check(due.waits() && due.heard(), "heard, and the phone is locked: only the line is missing");
-        due.begins();
-        due.ended(false, false);
-        check(!due.waits(), "in the line: nothing is due");
+        due.ended(false);
+        check(!due.waits(), "all heard: nothing is due");
         due.more();
         due.begins();
         due.more(); // another sentence ends while the PC hears the first
-        due.ended(false, true);
-        check(due.waits() && !due.heard(), "it was not in that round: it is heard, too, on the locked phone as well");
+        due.ended(false);
+        check(due.waits(), "it was not in that round: it is heard, too");
+        due.begins();
+        due.ended(true);
+        check(due.waits(), "one was not heard: again");
         due.begins();
         due.more();
-        due.ended(false, false);
-        check(due.waits() && !due.heard(), "also when the first ones are in the line already");
-        due.begins();
-        due.ended(true, false);
-        check(due.waits() && !due.heard(), "one was not heard: again");
-        due.begins();
-        due.more();
-        check(due.waits() && !due.heard(), "a round that was lost: again");
+        check(due.waits(), "a round that was lost: again");
     }
 
     private static void order() {
@@ -89,17 +91,17 @@ public final class LaterTakeTest {
         said(root, 1_002, HOME, 3);
         said(root, 1_003, HOME, 4);
         LaterTake.Round round = LaterTake.hear(root, HOME, words("", "Hey Autark, buy milk", "and bread.", "Hey Autark.", "Hey Autark, call Thomas."), null);
-        check(round.words.equals(SpokenAudio.join("Buy milk", "and bread.") + "\nCall Thomas."), "each take on its line, in the order they were said: " + round.words);
-        check(!round.waits && !round.packed && round.takes.size() == 2, "all heard: " + round.takes.size());
-        check(folders(root) == 2, "the name alone is gone at once, the others go when their words stand in the line");
-        round.leave(); // the phone is still locked
+        check(round.said.get(0).words.equals(SpokenAudio.join("Buy milk", "and bread.")) && round.said.get(1).words.equals("Call Thomas."), "each take for itself, in the order they were said: " + lines(round));
+        check(!round.waits && round.said.size() == 2 && round.said.get(0).voice.isEmpty(), "all heard: " + round.said.size());
+        check(folders(root) == 2, "the name alone is gone at once, the others go when they are entries");
+        round.leave(); // no room for an entry
         List<Integer> again = new ArrayList<>();
         LaterTake.Round second = LaterTake.hear(root, HOME, (bytes, before) -> { again.add((int) bytes[4]); return "twice"; }, null);
-        check(second.words.equals(round.words) && again.isEmpty(), "heard once: they wait with their words");
-        for (HeldAudio take : second.takes) take.taken();
+        check(lines(second).equals(lines(round)) && again.isEmpty(), "heard once: they wait with their words");
+        taken(second);
         LaterTake.Round none = LaterTake.hear(root, HOME, words("", "x", "x", "x", "x"), null);
-        check(none.takes.isEmpty() && none.words.isEmpty() && !none.waits && folders(root) == 0, "taken: never there twice");
-        check(LaterTake.hear(new File(temp, "never"), HOME, words(), null).takes.isEmpty(), "nothing was said");
+        check(none.said.isEmpty() && !none.waits && folders(root) == 0, "taken: never there twice");
+        check(LaterTake.hear(new File(temp, "never"), HOME, words(), null).said.isEmpty(), "nothing was said");
     }
 
     private static void unheard() {
@@ -113,12 +115,12 @@ public final class LaterTakeTest {
             if (bytes[4] == 3) throw new HeldAudio.Unheard("the link went away");
             return "w" + bytes[4];
         }, null);
-        check(round.waits && round.words.equals("w1") && asked.equals(List.of(1, 2, 3)), "it stops where nobody hears, and what came before is there: " + asked);
-        for (HeldAudio take : round.takes) take.taken();
+        check(round.waits && lines(round).equals("w1") && asked.equals(List.of(1, 2, 3)), "it stops where nobody hears, and what came before is there: " + asked);
+        taken(round);
         asked.clear();
         round = LaterTake.hear(root, HOME, (bytes, before) -> { asked.add((int) bytes[4]); return "w" + bytes[4]; }, null);
-        check(asked.equals(List.of(3, 4)) && round.words.equals(SpokenAudio.join("w2", "w3") + "\nw4") && !round.waits, "the link is back: it goes on there, no piece twice, no word lost: " + round.words);
-        for (HeldAudio take : round.takes) take.taken();
+        check(asked.equals(List.of(3, 4)) && lines(round).equals(SpokenAudio.join("w2", "w3") + "\nw4") && !round.waits, "the link is back: it goes on there, no piece twice, no word lost: " + lines(round));
+        taken(round);
     }
 
     private static void recording() {
@@ -126,16 +128,20 @@ public final class LaterTakeTest {
         said(root, 1_001, HOME, 1);
         said(root, 1_002, HOME, 2);
         List<Integer> given = new ArrayList<>();
-        LaterTake.Pack pack = take -> { given.add(take.size()); take.packed(take.pieces()); };
+        LaterTake.Pack pack = take -> {
+            given.add(take.size());
+            take.packed(take.pieces());
+            return List.of(new BubbleSound.Kept(new File(root, "s1.wav"), true, 1_000));
+        };
         LaterTake.Round round = LaterTake.hear(root, HOME, words("", null, null), pack);
-        check(round.packed && given.size() == 1 && round.takes.size() == 1 && round.words.isEmpty(), "the first nobody hears is a recording now: " + given);
+        check(given.size() == 1 && round.said.size() == 1 && round.said.get(0).voice.size() == 1 && round.said.get(0).words.isEmpty(), "the first nobody hears is a recording now: " + given);
         check(round.waits, "the next waits for its own tries");
-        for (HeldAudio take : round.takes) take.taken();
+        taken(round);
         round = LaterTake.hear(root, HOME, words("", null, null), take -> { throw new IOException("no room"); });
-        check(round.waits && !round.packed && round.takes.isEmpty() && folders(root) == 1, "no room for the recording: it stays as it was");
+        check(round.waits && round.said.isEmpty() && folders(root) == 1, "no room for the recording: it stays as it was");
         round = LaterTake.hear(root, HOME, words("", "x", "buy milk and bread"), pack);
-        check(round.words.equals("buy milk and bread") && !round.packed && given.size() == 1, "one that is heard needs no recording");
-        for (HeldAudio take : round.takes) take.taken();
+        check(lines(round).equals("buy milk and bread") && round.said.get(0).voice.isEmpty() && given.size() == 1, "one that is heard needs no recording");
+        taken(round);
     }
 
     private static void company() {
@@ -143,11 +149,11 @@ public final class LaterTakeTest {
         said(root, 1_001, HOME, 1);
         said(root, 1_002, OTHER, 2);
         LaterTake.Round round = LaterTake.hear(root, OTHER, words("", "for home", "for the other"), null);
-        check(round.words.equals("for the other") && !round.waits, "only what was said to this company: " + round.words);
-        for (HeldAudio take : round.takes) take.taken();
+        check(lines(round).equals("for the other") && !round.waits, "only what was said to this company: " + lines(round));
+        taken(round);
         round = LaterTake.hear(root, HOME, words("", "for home", "for the other"), null);
-        check(round.words.equals("for home"), "the other's waits until that one is open: " + round.words);
-        for (HeldAudio take : round.takes) take.taken();
+        check(lines(round).equals("for home"), "the other's waits until that one is open: " + lines(round));
+        taken(round);
     }
 
     private static void deleteAll(File file) {

@@ -1,6 +1,7 @@
 // A phone of this PC's account at a sibling company's own door (remote/service.ts linkPhone): what that company decides by
 // itself. With `later` nobody pressed Accept, the person tapped "Add to this device" on the phone (offers.test.ts has the whole
-// way), so it is stricter: one person, one name, nothing a removal took away.
+// way), so it is stricter: one person, one name, never the key of a removed phone, and a phone that was taken out only where
+// its own person did it or nobody else can have (own-removals.test.ts has who that is).
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { b64url, fingerprintOf } from '../../../src/runtime/devices/keys.ts';
@@ -25,7 +26,7 @@ test('a later company admits its own person\'s phone; a lost answer gives the sa
   assert.equal(dev.notes.length, 1);
 });
 
-test('a later company refuses another person, a phone that has it and a phone removed there', async () => {
+test('a later company refuses another person, a phone that has it and the key of a phone removed there', async () => {
   const dev = await desk();
   const refused = (seed: number, asked: ReturnType<typeof later>) => assert.rejects(dev.remote.linkPhone(info(seed), asked), /cannot link/);
   await refused(1, later('Isa'));
@@ -36,8 +37,20 @@ test('a later company refuses another person, a phone that has it and a phone re
   await dev.remote.linkPhone(info(2), later());
   dev.repo.patch('dev_phone000002', { revokedAt: dev.clock.now(), status: 'revoked' });
   await refused(2, later());
-  await refused(3, later()); // the same phone with the key of a newer pairing
   assert.deepEqual(phones(dev), []);
+  await dev.remote.linkPhone(info(3), later()); // the same phone by a key of its own: nobody but its person is in this company
+  assert.deepEqual(phones(dev), ['dev_phone000003']);
+});
+
+test('a phone taken out while another person is in the company is refused there until an Accept', async () => {
+  const dev = await desk();
+  dev.db.run(`INSERT INTO people (id, name, status, scopes, created_at, updated_at, joined_at) VALUES ('per_isa', 'Isa', 'active', '{}', 1, 1, 1)`);
+  giveUser(dev.db, 'per_isa', 'human', 1);
+  await dev.remote.linkPhone(info(2), later());
+  assert.deepEqual(phones(dev), ['dev_phone000002'], 'one that was never taken out comes in');
+  dev.repo.patch('dev_phone000002', { revokedAt: dev.clock.now(), status: 'revoked' }); // nothing says who did it
+  for (const seed of [2, 3]) await assert.rejects(dev.remote.linkPhone(info(seed), later()), /cannot link/, `key ${seed}`);
+  assert.deepEqual(phones(dev), [], 'by the key it had and by a new one');
   await dev.remote.linkPhone(info(3)); // an Accept on the PC brings it back
   assert.deepEqual(phones(dev), ['dev_phone000003']);
 });
