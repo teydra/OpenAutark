@@ -4,7 +4,8 @@
 //   · #/team[/<agentId>] · #/team/<agentId>/activity · #/team/<agentId>/split/<splitId> · #/team/person/<personId>
 //   · #/team/person/new (F13: Add person – a page, person ids are 'per_…')
 //   · #/settings[/<page>]  (a split's page under its agent; a Settings page, or an older name mapped to the page that
-//     holds those rows, see settingsPage)
+//     holds those rows, see settingsPage) · #/settings/plugins/<id> (that page at one plugin, an installed one or one of the
+//     store: it only opens there, settings/plugin-entry.ts)
 // The Tasks page: `task` is the open task – its room's chat in the main zone, 04.12.2026 (a task id in the path; an older
 // ?task= still opens it), `date` the calendar's day (none: today), `owner` narrows "AI at work" to one agent (an agent's
 // "All tasks"). Any other address opens the Tasks page.
@@ -35,7 +36,7 @@ export type Route =
   | { view: 'chat'; id: string }
   | { view: 'tasks'; task?: string; date?: string; owner?: string }
   | { view: 'team'; agentId?: string; personId?: string; splitId?: string; activity?: true | 'context' }
-  | { view: 'settings'; section?: string };
+  | { view: 'settings'; section?: string; entry?: string };
 
 export type RouteView = Route['view'];
 
@@ -64,10 +65,11 @@ export function settingsPage(section: string | undefined): SettingsPage | undefi
   return page ?? (Object.hasOwn(PAGE_OF, name) ? PAGE_OF[name] : undefined);
 }
 
-/** A settings route for a section name, mapped to its page. */
-function settingsRoute(section: string | undefined): Route {
+/** A settings route for a section name, mapped to its page; `entry`: the one plugin the Plugins page opens at. */
+function settingsRoute(section: string | undefined, entry?: string): Route {
   const page = settingsPage(section);
-  return page ? { view: 'settings', section: page } : { view: 'settings' };
+  if (!page) return { view: 'settings' };
+  return { view: 'settings', section: page, ...(entry && page === 'plugins' ? { entry } : {}) };
 }
 
 /** The Team directory has one destination. Legacy person and agent details keep their own routes. */
@@ -98,7 +100,7 @@ export function parseRoute(hash: string): Route {
       if (parts[1] && parts[2] === 'context') return { view: 'team', agentId: parts[1], activity: 'context' };
       if (parts[1] && (parts[2] === 'activity' || parts[2] === 'work')) return { view: 'team', agentId: parts[1], activity: true }; // 'work': the old bookmark
       return parts[1] ? { view: 'team', agentId: parts[1] } : teamDirectory();
-    case 'settings': return settingsRoute(parts[1]);
+    case 'settings': return settingsRoute(parts[1], parts[2]);
     default: return { view: 'tasks' };
   }
 }
@@ -132,7 +134,7 @@ export function formatRoute(route: Route): string {
       if (route.agentId && route.splitId) return `#/team/${enc(route.agentId)}/split/${enc(route.splitId)}`;
       if (route.agentId && route.activity) return `#/team/${enc(route.agentId)}/${route.activity === 'context' ? 'context' : 'activity'}`;
       return route.agentId ? `#/team/${enc(route.agentId)}` : formatRoute(teamDirectory());
-    case 'settings': return route.section ? `#/settings/${enc(route.section)}` : '#/settings';
+    case 'settings': return route.section ? `#/settings/${enc(route.section)}${route.entry ? `/${enc(route.entry)}` : ''}` : '#/settings';
     case 'calls': return route.settings ? `#/calls/${enc(route.settings)}/settings` : route.chat ? `#/calls/${enc(route.chat)}` : '#/calls';
     case 'meeting': return `#/meeting/${enc(route.chat)}${route.messages ? '/chat' : route.settings ? '/settings' : ''}`;
     default: return `#/${route.view}`;
@@ -159,7 +161,7 @@ export function roomOpensTask(at: Route, chat: { task?: true } | undefined): Rou
 
 /** `up`: this step is itself a Back, so it notes no place to return to. */
 export function navigate(requested: Route, options: { replace?: boolean; fromGroupInfo?: boolean; up?: boolean } = {}): void {
-  const next = requested.view === 'settings' ? settingsRoute(requested.section)
+  const next = requested.view === 'settings' ? settingsRoute(requested.section, requested.entry)
     : requested.view === 'team' && !requested.agentId && !requested.personId ? teamDirectory()
     : requested;
   const hash = formatRoute(next);
