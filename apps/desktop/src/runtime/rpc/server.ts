@@ -144,6 +144,7 @@ export class RpcServer {
     if (scope.kind === 'person') { client.rights = this.rightsOf(scope.personId); this.ownSettings.look([client]); }
     this.clients.add(client);
     this.relinked(scope, client.abort.signal);
+    connection.onCallRun?.((run) => { if (!client.closed && scope.kind === 'device') this.relinked(scope, client.abort.signal, run); });
     this.ensureBus();
     connection.onMessage((data) => this.receive(client, data));
     connection.onClose(() => client.detach());
@@ -177,9 +178,9 @@ export class RpcServer {
   }
 
   /** 3.1.237: a device of the person has a new connection – a call leg of it that waits out its grace goes on with it (a call nobody speaks in holds too). */
-  private relinked(scope: ClientScope, signal: AbortSignal): void {
+  private relinked(scope: ClientScope, signal: AbortSignal, run?: string): void {
     const key = callLegKey(scope);
-    if (key) callLogOf(this.deps.services())?.relinked(key, signal);
+    if (key) callLogOf(this.deps.services())?.relinked(key, signal, run);
   }
 
   /** Closes every connection and stops listening to the bus (shutdown). */
