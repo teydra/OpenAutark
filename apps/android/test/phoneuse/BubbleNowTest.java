@@ -189,7 +189,9 @@ public final class BubbleNowTest {
         check(heard.contains("BubbleNow.Row to = sendRow;") && heard.contains("sendRow = null;") && !heard.contains("openRow"), "dictated words go where the tap said");
         String dropped = method(button, "private void dropSend()");
         check(method(button, "private void dropDictation()").contains("dropSend();") && dropped.contains("sendRow = null;") && dropped.contains("sendPlace = null;"), "a dropped take leaves no destination behind");
-        String submit = method(button, "private void submit(String text,");
+        String handed = method(button, "private void submit(String text, TodoPost.Page picture, BubbleNow.Row to, String toPlace, List<String> tapped, long at) {");
+        check(handed.contains("submit(text, picture, to, toPlace, tapped, at, ") && !handed.contains("openRow"), "the row and its company go along to where the line is sent");
+        String submit = method(button, "private void submit(String text, TodoPost.Page picture, BubbleNow.Row to, String toPlace, List<String> tapped, long at, Map<String, Object> state, boolean same) {");
         check(submit.contains("String company = to == null ? company() : toPlace;") && !submit.contains("openRow"), "a line goes to the company the row is from");
         String put = method(button, "private Outbox.Entry put(");
         check(put.contains("SDK_INT < 30 && (to == null || !to.people)) body"), "nobody else reads about a missing picture");
