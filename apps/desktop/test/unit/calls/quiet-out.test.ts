@@ -174,6 +174,14 @@ const TABLET = 'dev_ava/device:tablet', ON_THIRD = 'dev_third/device:dev_phone',
 /** My phone as my third PC tells of it. */
 const PHONE_THERE = { participant: 'device:dev_phone', name: 'my phone', pc: 'dev_third', personId: 'user:1' };
 
+test('7.1.19: my phone holds the call here and is in it by my third PC too: Join on my tablet makes the phone quiet on both, so its page goes quiet wherever it sits', (t) => {
+  const h = setup(t, 'group', MY_PHONE), repo = new DevicesRepo(h.s.db);
+  repo.upsert(pcRecord('dev_third'));
+  h.mine({ device: PHONE_THERE });
+  h.log.attach(h.chat.id, h.callId, MY_TABLET, { handoff: true });
+  assert.deepEqual([h.legs(), h.sound()], [[TABLET, `${ON_THIRD} quiet`, 'dev_ava/device:dev_phone quiet'], [TABLET]]);
+});
+
 /** My phone holds the call on this PC with my sound, my tablet sits in it quiet, Ben's window is in too. */
 function phoneHolds(t: { after: (fn: () => void) => void }, kind: Kind) {
   const h = setup(t, kind, MY_PHONE), repo = new DevicesRepo(h.s.db);

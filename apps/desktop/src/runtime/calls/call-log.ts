@@ -265,7 +265,7 @@ export class CallLog {
     const call = this.calls.get(callId);
     if (!call) return;
     if (deviceKey !== undefined && deviceKey !== call.holder.device.key) { leaveBeside(this.leave, call, deviceKey, dropped); return; }
-    if (deviceKey !== undefined && !dropped) this.out(callId, deviceKey, call.holder.device.stay);
+    if (deviceKey !== undefined) { if (dropped) this.lost.add(callId, deviceKey); else this.out(callId, deviceKey, call.holder.device.stay); }
     const chat = deviceKey !== undefined ? leaveChat(this.s, call.conversationId) : undefined;
     if (chat && !dropped && !alone && !chat.room) hushOut(this.leave, call); // calls end quiet legs; room devices leave independently
     if (chat && !leaveEnds(holderLeave(call, this.record(call.conversationId, call.id), dropped), chat) && handOn(this.leave, call, dropped ? undefined : call.holder.device.stay)) return;

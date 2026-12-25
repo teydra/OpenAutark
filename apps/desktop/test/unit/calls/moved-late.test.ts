@@ -61,6 +61,21 @@ for (const order of ORDERS) {
     assert.deepEqual(p.devices(p.b, p.callId), ['dev_b/device:dev_tab', 'dev_b/device:pc'], 'nobody hung up on the window');
   });
 
+  for (const beside of [false, true]) test(`7.1.19: B still held the call as the window's connection closed there${beside ? ', the tablet that talks on beside it' : ''}, and the phone on A took it, hung up and handed it to that window, ${how}: ${beside ? 'the tablet goes on with it' : 'it ends, on both PCs'}`, async (t) => {
+    const p = await at(t, 'window on B');
+    p.b.log.start(p.chat.id, { ...WINDOW, stay: 'window' });
+    if (beside) p.b.log.joinDevice(p.chat.id, p.callId, TABLET);
+    await settle();
+    const land = underway(p);
+    p.b.log.end(p.callId, WINDOW.key, true); // A hears of it too late
+    await p.join();
+    await p.hangUp();
+    await settle();
+    await land(order);
+    const tablet = beside ? ['dev_b/device:dev_tab'] : [];
+    for (const on of [p.a, p.b]) assert.deepEqual([p.devices(on, p.callId), p.running(on)], [tablet, beside ? [p.callId] : []], `as ${on.id} shows it`);
+  });
+
   test(`the call is handed to a window that has just hung up, ${how}: it ends, on both PCs`, async (t) => {
     const p = await bothLeave(t);
     for (const on of [p.a, p.b]) assert.ok(p.record(on, p.callId).endedAt, `ended, as ${on.id} has it`);

@@ -212,6 +212,23 @@ test('7.1.13: a failed start told once more ends no call that others talk on in,
   assert.deepEqual([h.record(id).endedAt, h.record(id).holderOut], [undefined, true], 'Ben talks on');
 });
 
+for (const there of [false, true]) test(`7.1.19: my window's link was lost and it is only the call's place; it is over when I am in on my second device ${there ? 'on my other PC' : 'here'}: that one holds the call and is in, so Ben's hang-up ends it for nobody but him`, () => {
+  const h = setup(['per_ben'], { room: true, linked: [pcRecord('dev_ben', { personId: 'per_ben' }), pcRecord('dev_second')] });
+  const id = h.log.start(h.chat.id, { ...MINE, stay: 'first' });
+  h.ben(id, false);
+  h.log.end(id, PC.key, true);
+  assert.equal(h.record(id).holderOut, true, 'Ben talks on, the call stays here');
+  const second = there ? { participant: 'device:pc', name: 'second', pc: 'dev_second', personId: 'user:1' } : { key: 'second', name: 'second', personId: 'user:1', stay: 'other' };
+  if (there) h.row({ details: { callId: id, device: second } }); else h.log.joinDevice(h.chat.id, id, second as typeof MINE);
+  h.log.hangUp(id, PC.key, 'first'); // the window's hang-up, kept until its link was back
+  const { participant, pc, holderOut, endedAt } = h.record(id);
+  assert.deepEqual([participant, pc, holderOut, endedAt], there ? ['device:pc', 'dev_second', undefined, undefined] : ['device:second', 'dev_ava', undefined, undefined]);
+  if (there) return; // that PC writes the call from now on
+  assert.equal(h.log.live(h.chat.id, id, 'second'), true, 'its sound finds its way');
+  h.ben(id, true, true);
+  assert.equal(h.record(id).endedAt, undefined, 'I am still in');
+});
+
 test('7.1.13: such a leave from a call another PC holds: its note says no hang-up', async () => {
   const h = setup(['per_owner'], { self: 'dev_ben', linked: [pcRecord('dev_ava', { joinedAs: 'employee' } as Partial<DeviceRecord>)] });
   h.row({}, { id: 'call_ava', participant: 'device:pc', name: 'office', pc: 'dev_ava', person: 'Ava', startedAt: h.clock.now(), lines: [] });

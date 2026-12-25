@@ -29,7 +29,7 @@ export interface LeaveWays {
   left(conversationId: string, callId: string, device: CallJoin, hungUp?: boolean, says?: string): void;
   /** The device went out of the call by a hang-up: a late line of it is a line only. */
   out(callId: string, device: CallDevice): void;
-  /** The device's connection closed while another PC held the call: a row that still hands the call to it finds nobody here (handedLate). */
+  /** The device's connection closed for good, whoever held the call: a row that still hands the call to it finds nobody here (handedLate). */
   lost(callId: string, deviceKey: string): void;
   /** A device of this PC as a call names it (callHolder form). */
   who(deviceKey: string): string;
@@ -44,7 +44,7 @@ export function leaveBeside(ways: LeaveWays, call: OpenCall, deviceKey: string, 
   if (!dropped && !leaveChat(ways.s, call.conversationId).room) hushOut(ways, call, ways.who(deviceKey));
   out.off();
   call.joined = call.joined.filter((member) => member !== out);
-  if (!dropped) ways.out(call.id, out.device);
+  if (dropped) ways.lost(call.id, out.device.key); else ways.out(call.id, out.device);
   ways.left(call.conversationId, call.id, joinOf(ways.s, dropped ? unstayed(out.device) : out.device), !dropped, out.device.says); // the row's one judge is the note (noted): it ends a call of two and takes a quiet holder along
 }
 
