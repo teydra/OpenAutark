@@ -125,7 +125,7 @@ export function removeById<T extends { id: string }>(list: Signal<T[]>, id: stri
 /** Puts a summary into the conversations signal without its `last`, which goes into the chat's list (no second copy, owner 29.11.2026); returns the row as kept. */
 export function upsertChat(chat: ConversationSummary, refresh = true): ConversationSummary {
   const { last, ...row } = chat;
-  upsertById(conversations, row);
+  fromEvent(() => upsertById(conversations, row)); // the line below once only: a load replaces no lines, and a newer event may have changed it
   if (last) putMessage(last, true, refresh && !messages.get(row.id)?.peek().some((line) => line.id === last.id));
   return row;
 }
@@ -142,6 +142,12 @@ export function agentName(id: string): string {
 const CATCH_UP_MAX = 20;
 /** A failed loadAll asks again on the same open socket by itself (owner 27.11.2026: no Try now), on the page pace (shared/flow/again.ts). */
 let retryLoad: ReturnType<typeof setTimeout> | undefined, loadFailures = 0;
+/** What came for the lists a load replaces while it reads them: done once more when they are in, or a list read before it would undo it. */
+let meanwhile: Array<() => void> | undefined;
+export function fromEvent(change: () => void): void {
+  change();
+  meanwhile?.push(change);
+}
 
 const fetching = new Map<string, Promise<ConversationSummary | undefined>>();
 
@@ -250,13 +256,14 @@ export async function loadAll(): Promise<void> {
   newEpoch(); // a (re)connect: the lines held here may carry another PC's seqs now
   const local = readsLocal(); // a phone app: chats, lines, tasks, agents and people are its local store's
   clearTimeout(retryLoad); retryLoad = undefined;
-  const received = settingsReceived;
+  const received = settingsReceived, came: Array<() => void> = [];
   try {
     await loadSession(rpc.call, attempt?.accept);
     if (current && !current()) return;
     void loadPeople(current); // F-52: people of the organisation (only when this connection may read them; a phone app's are its units')
     const follows = can('agents.follow'); // who works comes by itself (lib/follow-work.ts); an older PC is asked for it here
     const scoped = (method: MethodName) => !(follows && method === 'agents.activity') && (session.peek() === null || can(method));
+    meanwhile = came;
     const snapshot = await loadSnapshots({ call: rpc.call, optional: can, scoped, finishedSince: finishedWindow(), local });
     if (current && !current()) return;
     batch(() => {
@@ -265,6 +272,7 @@ export async function loadAll(): Promise<void> {
         conversations.value = keepOpenChat(snapshot.chats.map(({ last: _last, ...row }) => row), current); // `last` goes into the chat's list below
         allAgents.value = snapshot.agents;
         replaceTasks([snapshot.tasks, snapshot.todos, snapshot.finished ?? []], snapshot.finished !== undefined); // the one task map's one reload
+        for (const change of came) change();
       }
       if (!follows) activity.value = snapshot.activity;
       if (snapshot.accounts) accounts.value = snapshot.accounts;
@@ -299,6 +307,8 @@ export async function loadAll(): Promise<void> {
       retryLoad = undefined;
       if (rpc.status.peek() === 'open') void loadAll();
     }, againIn(++loadFailures, PACE.page));
+  } finally {
+    if (meanwhile === came) meanwhile = undefined; // a newer load holds its own
   }
 }
 
