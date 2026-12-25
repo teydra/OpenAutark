@@ -45,7 +45,7 @@ So a dark phone on its battery listens on for 15 minutes after somebody was last
 microphone is closed, and "Hey Autark" has no alarm and no wake lock of its own. **In a rest it hears nothing.** That is on purpose: whoever
 wants to be heard presses the power button, and always knows whether it listens.
 
-Somebody is there, and it listens for the whole time anew, when the screen goes on, the phone is lifted or carried
+Somebody is there, and it listens for the whole time anew, when the screen goes on, the phone is lifted or carried where it has the sensors for it
 (`WakeSense`: Android's wake-up tilt sensor and its significant motion, which work while the processor sleeps), it is plugged in or unplugged,
 the words were heard, or a call, a take or a question of Autark's is under way. Sound in the room is nobody, and so are music, another app's recording and
 Autark working for the PC. On the charger it always listens. The bubble's settings have one row for the time: 15 minutes, 30 minutes, 1 hour, always.
