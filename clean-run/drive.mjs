@@ -193,6 +193,19 @@ function look() {
   });
 }
 
+/** Marked files that are still there although no step and nothing else names them: what the cleanup noted about each, and who named it at the look before. */
+function ownerless(before, now) {
+  const ids = [...now.disk.files.keys()].filter((id) => now.marks.get(id)?.first > 0 && !now.owners.has(id) && !now.named.has(id) && !fixtures.unmarked.has(id));
+  const runOf = (id) => { const run = now.runs.get(id); return run ? { run: id, agent: Object.keys(agents).find((name) => agents[name].id === run.agent_id) ?? run.agent_id, status: run.status, newest: now.newest.has(id), endedHoursAgo: run.ended_at ? Math.round((now.clock - run.ended_at) / HOUR) : null } : { run: id, missing: true }; };
+  const files = read((db) => ids.slice(0, 8).map((id) => ({
+    id, bytes: now.disk.files.get(id), card: db.prepare('SELECT name, created_at FROM files WHERE id = ?').get(id),
+    marks: db.prepare('SELECT item_id, at, again FROM tool_outputs WHERE file_id = ?').all(id).map((mark) => ({ item: mark.item_id, hoursOld: Math.round((now.clock - mark.at) / HOUR), againInHours: mark.again ? Math.round((mark.again - now.clock) / HOUR * 10) / 10 : 0, step: now.rows.has(mark.item_id) ? runOf(now.rows.get(mark.item_id).run) : 'no such step' })),
+    inTextOf: db.prepare('SELECT id, run_id, kind, name FROM run_items WHERE instr(data, ?) > 0 LIMIT 5').all(id).map((row) => ({ item: row.id, kind: row.kind, name: row.name, ...runOf(row.run_id) })),
+    before: { owners: (before?.owners.get(id) ?? []).map((owner) => ({ item: owner.item, ...runOf(owner.run) })), named: before?.named.get(id) ?? null },
+  })));
+  return { count: ids.length, files };
+}
+
 // ---------------------------------------------------------------- turns
 
 async function quiet(agent, ms = 60_000) { // no turn of the agent's own thread runs or waits
@@ -433,6 +446,7 @@ async function round(label, { advance = 61 * MIN, kill = false } = {}) {
   row.log = log.filter((line) => /clean|remov|retir|output|trace/i.test(line.msg ?? '')).map((line) => ({ msg: line.msg, ...(line.data ? { data: line.data } : {}) })).slice(0, 20);
   row.loud = log.filter((line) => ['warn', 'error'].includes(line.level)).map((line) => `${line.level} ${line.msg} ${JSON.stringify(line.data ?? {}).slice(0, 200)}`).slice(0, 10);
   row.before = before.numbers; row.after = after.numbers; Object.assign(row, check(label, before, after, { traceDays, unmarked: fixtures.unmarked }));
+  row.ownerless = ownerless(before, after);
   row.openGroup = after.groups[fixtures.openGroup];
   row.openParts = read((db) => db.prepare('SELECT status, error FROM splits WHERE group_id = ? ORDER BY idx').all(fixtures.openGroup)).map((part) => (part.error ? `${part.status}: ${String(part.error).slice(0, 120)}` : part.status));
   last = after; results.rounds.push(row); save();
@@ -513,6 +527,8 @@ async function rounds() {
   await untilEmpty('a day later', 25 * HOUR);
   await untilEmpty('four days later', 4 * DAY);
   await untilEmpty('35 days later', 35 * DAY);
+  // A file that had to stay is looked at again only after a day; when its steps go in that same round, it can go only now.
+  await untilEmpty('two days after that', 2 * DAY);
 }
 
 async function end() {
@@ -544,7 +560,7 @@ async function end() {
     left[why] = (left[why] ?? 0) + 1; if (why === 'unexplained') unexplained.push({ id, days: ageOf(id), owners, runs: owners.map((owner) => about(owner.run)) });
   }
   const rowsLeft = {}; for (const row of now.rows.values()) { const run = now.runs.get(row.run); const why = now.newest.has(row.run) ? 'newest 60 turns' : now.open.has(row.run) ? 'open group' : slid.has(row.run) ? 'newest 60 turns until the turn after the last round' : ['unknown', 'pending'].includes(row.effect) ? 'outcome unknown' : row.run === kept.run ? 'kept by its agent' : ['Answer', 'To my origin'].includes(row.name) ? 'an answer' : now.clock - run.ended_at < 30 * DAY ? 'younger than 30 days' : `other: ${row.kind} ${row.name ?? ''}`; rowsLeft[why] = (rowsLeft[why] ?? 0) + 1; if (why.startsWith('other')) otherRows.set(row.run, about(row.run)); }
-  results.finish.otherRowsOf = [...otherRows.values()].slice(0, 20);
+  results.finish.otherRowsOf = [...otherRows.values()].slice(0, 20); results.finish.ownerless = ownerless(last, now);
   const quietSame = fixtures.quietRows.filter(([id, hash]) => now.rows.get(id)?.hash === hash).length;
   const goneSample = [...fixtures.mustGo]; const goneNow = goneSample.map((one) => ({ key: one.key, gone: !now.disk.files.has(one.id) })); const sampleRead = await call('files.read', { id: goneSample[0].id }).then(() => 'still readable', (error) => `${error.code}: ${error.message}`);
   Object.assign(results.finish, { readThroughApp: { asked: must.length + fixtures.unmarked.size, different: through }, steps: stillNamed.filter((one) => !/newest 60/.test(one.key)), quietStepsShown: stillNamed.filter((one) => /newest 60/.test(one.key)).every((one) => one.fullText === true), quietRowsSame: `${quietSame} of ${fixtures.quietRows.length}`, filesLeft: left, unexplained: unexplained.slice(0, 20), rowsLeft, mustGo: goneNow, readingAGoneOne: sampleRead });
