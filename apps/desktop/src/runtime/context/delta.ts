@@ -5,6 +5,8 @@
 // person's ticks then say "read"; a resumed session gets no second chance at it): the ones that window leaves out – before
 // it, or synced in late with an old time – come too, at most DELTA_LIMIT, from the agent's joining on (owedLines), and the
 // size budget goes to people's lines first.
+// 25.12.2026: a part that stays in a chat and came with its agent from another PC can have read a line there that stands here
+// after one it has not (splits/stay-move.ts): `came` names it, and it is passed, not shown.
 // What its live voice said in a call always shows ("(my live voice said: …)", the newest MAX_VOICE_LINES). The new
 // lines carry image inputs (at most 8); an image seen earlier is never attached again. The recordings of people's voice
 // messages among the shown lines go along too (voice-input.ts), for the turn to attach when its model hears audio. A chat's history for a turn
@@ -106,6 +108,8 @@ export interface DeltaInput {
   sinceSeq: number;
   /** 25.12.2026: the last line it may show; those after it are for the part of the agent that stays in this chat (agents/held-chat.ts). */
   until?: number;
+  /** Ids of lines after `sinceSeq` that the part whose turn it is has read all the same (splits/stays.ts `came`). */
+  came?: readonly string[];
   /**
    * 2.1.84 (owner 21.12.2026): the turn's model hears audio (models/hears.ts hearsInTurn) – a recording that goes along
    * as audio shows only its first and last words around "[recording N, m:ss, audio attached]" (render.ts heardBody).
@@ -150,7 +154,7 @@ export function buildDelta(services: RuntimeServices, texts: AttachmentTexts, in
     const start = owed.findLast((m) => m.authorId === HUMAN_ID && m.meta?.via === 'start');
     if (start) greeting = services.chats.messages(conversationId, { afterSeq: start.seq, limit: 1 }).find(isGreeting);
   }
-  const visible = [...owed, ...settled.filter((message) => !own(message) || voiced.has(message))];
+  const visible = [...owed, ...settled.filter((message) => !own(message) || voiced.has(message))].filter((message) => !input.came?.includes(message.id));
   const question = greeting?.seq;
   const answered = question !== undefined && visible.some((m) => m.seq > question && m.authorId === HUMAN_ID && m.meta?.via !== 'start');
   const brief = answered ? quoteHeaders(setupBrief(services)) : '';

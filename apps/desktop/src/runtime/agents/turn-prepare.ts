@@ -92,7 +92,7 @@ export function resolveMode(services: RuntimeServices, keys: Array<string | unde
 export async function planTurn(services: RuntimeServices, request: TurnRequest): Promise<TurnPlan | undefined> {
   if (request.split) { // B-057: a split's own plan (agents/split-turn.ts); one that stays in a chat gets the pointers for a line there like my own turn
     const plan = planSplit(services, request, resolveMode);
-    const line = plan?.conversationId ? newestAsk(services, plan.conversationId, plan.memberCursor) : undefined;
+    const line = plan?.conversationId ? newestAsk(services, plan.conversationId, plan.memberCursor, { came: plan.came }) : undefined;
     const hint = plan && line && !line.meta.call ? await hintFor(services, request, plan.agent.id, line.conversationId, line.body) : undefined;
     return plan && hint ? { ...plan, hint } : plan;
   }
@@ -125,7 +125,7 @@ export async function planTurn(services: RuntimeServices, request: TurnRequest):
   const member = room.find((item) => item.memberId === agent.id && !item.leftAt);
   const memberCursor = member?.readSeq ?? 0;
   const until = conversationId ? mainSees(services, agent.id, conversationId) : undefined; // a part of mine stays in this chat: what came after that is for it
-  const lastInput = conversationId ? newestAsk(services, conversationId, memberCursor, until) : undefined;
+  const lastInput = conversationId ? newestAsk(services, conversationId, memberCursor, { until }) : undefined;
   // KI-Runde 17.11.2026 (decision 8.3): a turn is a call turn only while that call still runs; the lines of an ended call
   // read as said in a call that has ended (context/render.ts) and the turn posts only what it addresses.
   // FIXES-3 D2 (review R2): a call turn also when it resumes my task (onCall); its answer is spoken only from a turn without a task (callId).
@@ -284,7 +284,7 @@ export async function buildTurn(services: RuntimeServices, plan: TurnPlan, reque
       services.log.warn('attachment extraction failed; the delta only names the files', { agentId: plan.agent.id, error: String(error) });
     }
     // 2.1.84: a model that hears reads a recording's first and last words and gets the sound (voiceInputs below)
-    const query: DeltaInput = { agent: plan.agent, conversationId: plan.conversationId, sinceSeq: plan.memberCursor, until, ...(info && hearsInTurn(info) ? { hears: true } : {}) };
+    const query: DeltaInput = { agent: plan.agent, conversationId: plan.conversationId, sinceSeq: plan.memberCursor, until, came: plan.came, ...(info && hearsInTurn(info) ? { hears: true } : {}) };
     delta = services.context.delta(query);
   }
   const timezone = services.settings.get().profile.timezone;

@@ -140,7 +140,7 @@ export async function createRuntime(options: RuntimeOptions): Promise<Runtime> {
   links.lap('sync');
   const offTones = startTones({ db: s.db, bus: s.bus, log }); // 2.1.118: every login's own colour – after the sync listens, so it reaches the other devices
   const offBackWake = wakeWhenBack(s); // B-080: an agent that could not reach a linked PC is woken once when it is back
-  const offMoves = startMoves(s, { mesh: core.mesh }); // Umzug 21.11.2026: an agent's PC changed – what it runs and its record follow (agents/move.ts)
+  const offMoves = startMoves(s, { mesh: core.mesh, sync: sync.core }); // Umzug 21.11.2026: an agent's PC changed – what it runs and its record follow (agents/move.ts)
   startContextAnswers(s, core.mesh); // 23.12.2026: … and what an agent's model was last sent here (context/context-ask.ts)
   startRouteAnswers(s, core.mesh); // 2.1.172: the other PCs ask here what an agent of this PC runs on next (agents/route-ask.ts)
   startHearingAnswers(s, core.mesh); // 7.1.15: … and have a recording heard here that they cannot hear themselves (voice/linked-hearing.ts)

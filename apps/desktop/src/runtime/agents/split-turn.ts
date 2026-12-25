@@ -64,10 +64,10 @@ export function planSplit(services: RuntimeServices, request: TurnRequest, resol
   const on = new SessionStore(services.db).newest(agent.id, thread)?.model ?? parent?.model ?? origin;
   const effort = split.effort ?? parent?.effort;
   const place = request.conversationId ? placeOf(services, split.splitId, request.conversationId) : undefined;
-  const asked = place && newestAsk(services, place.conversationId, place.seen);
+  const asked = place && newestAsk(services, place.conversationId, place.seen, { came: place.came });
   return {
     agent, mode: resolveMode(services, [split.modeKey, agent.mode]), ...(request.origin ? { origin: request.origin } : {}),
-    thread, ...(place ? { conversationId: place.conversationId } : {}), memberCursor: place?.seen ?? 0,
+    thread, ...(place ? { conversationId: place.conversationId } : {}), memberCursor: place?.seen ?? 0, ...(place?.came ? { came: place.came } : {}),
     focus: asked?.body ?? request.notes.map((note) => note.text).join('\n').slice(-FOCUS_CHARS),
     ...(on ? { on } : {}), ...(effort ? { effort } : {}), ...(split.temperature !== undefined ? { temperature: split.temperature } : {}), // B-083
     needsVision: place !== undefined && unseenAttachments(services, { agentId: agent.id, conversationId: place.conversationId, sinceSeq: place.seen }).some((file) => file.mime.startsWith('image/')),

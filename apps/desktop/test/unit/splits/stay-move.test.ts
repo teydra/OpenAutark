@@ -1,8 +1,8 @@
 // Piece A: a part that stays while its agent moves to another PC (src/runtime/splits/runner.ts stopOne, stay-life.ts
 // freeEnded, handover.ts takeSplits). Its place is kept while the agent lives elsewhere and while its hand-over is on the way;
 // where the agent lives and the part does not go on, the place is free, else nobody would answer there. Ten days of turns do
-// not keep a part from going on at the new PC.
-// Owns: these assertions only. Never: that the place itself travels with the hand-over, an engine, real waiting.
+// not keep a part from going on at the new PC, nor its other results from coming along.
+// Owns: these assertions only. Never: which lines are read where the numbers differ (stay-two-pcs*.test.ts), an engine, real waiting.
 
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
@@ -11,7 +11,6 @@ import type { RuntimeServices } from '../../../src/runtime/contracts.ts';
 import { DevicesRepo, type DeviceRecord } from '../../../src/runtime/devices/repo.ts';
 import { MOVED_TEXT, splitsOf, stopForMove, takeSplits, type SplitsWire } from '../../../src/runtime/splits/handover.ts';
 import { PUT_BACKS } from '../../../src/runtime/splits/reconcile.ts';
-import { KvRepo } from '../../../src/runtime/store/kv.ts';
 import { SPLIT_LIMITS } from '../../../src/shared/model/splits.ts';
 import { agent } from '../chat/harness.ts';
 import { AVA, resting, stayWorld, type StayWorld } from './stay-world.ts';
@@ -32,6 +31,13 @@ const beat = () => new Promise<void>((resolve) => setTimeout(resolve, 20));
 async function livesOn(w: StayWorld, deviceId: string): Promise<void> {
   w.bus.emit('agent.upserted', w.org.add(agent(AVA, 'Ava', { deviceId })));
   await beat();
+}
+
+/** The agent goes to the other PC, and this is what the hand-over answer holds of its parts. */
+async function leaves(w: StayWorld): Promise<SplitsWire> {
+  await livesOn(w, 'dev_new');
+  stopForMove(w.s, AVA);
+  return JSON.parse(JSON.stringify(splitsOf(w.s, AVA))) as SplitsWire;
 }
 
 test('its agent moves away and comes back without it: its place is kept meanwhile, then the main part answers there', async () => {
@@ -72,14 +78,14 @@ test('its agent is back and the other PC has not answered yet: its place is kept
   answer({ ok: true });
   await beat();
   assert.equal(isArriving(w.s, AVA), false);
-  w.splits.pump(); // as with the next line, note or freed lane
-  assert.equal(w.stay(id), undefined);
+  assert.equal(w.stay(id), undefined, 'seen at once, not with the next line, note or freed lane');
   assert.match(w.wakeNotes('message')[0]?.note ?? '', new RegExp(`#${line.seq}\\b`));
   off();
 });
 
-test('after ten days of turns it goes on at the new PC and rests there; cut again and again since its last rest, it does not', () => {
+test('after ten days of turns it goes on at the new PC and rests there; cut again and again since its last rest, it does not', async () => {
   const old = stayWorld();
+  twoPcs(old);
   const { groupId, id } = resting(old);
   for (let day = 0; day < 10; day++) {
     old.clock.advance(24 * 60 * 60_000);
@@ -87,17 +93,18 @@ test('after ten days of turns it goes on at the new PC and rests there; cut agai
     old.lanes.end(id, 'done', { answer: 'Yes.' });
   }
   const kept = old.stay(id)!;
-  stopForMove(old.s, AVA);
-  const wire = JSON.parse(JSON.stringify(splitsOf(old.s, AVA))) as SplitsWire;
+  const wire = await leaves(old);
   assert.ok(wire.runs.length > SPLIT_LIMITS.attempts + PUT_BACKS, 'more turns than a part may be put back');
 
-  /** The hand-over arrives at another PC, where the part's place already is. `cuts`: turns that were cut since it last rested. */
+  assert.deepEqual(wire.stays?.map((stay) => [stay.splitId, stay.conversationId, stay.rests]), [[id, old.task, true]]);
+
+  /** The hand-over arrives at another PC, where the task has this world's own id. `cuts`: turns that were cut since it last rested. */
   const arrives = (cuts: number): StayWorld => {
     const next = stayWorld();
-    new KvRepo(next.db).set('split.stay', `${AVA} ${next.task}`, { ...kept, conversationId: next.task, taskId: next.task, from: 0, seen: 0, rung: 0 }, next.clock.now());
+    const stays = wire.stays!.map((stay) => ({ ...stay, conversationId: next.task, taskId: next.task }));
     const last = wire.runs.at(-1)!;
     const cut = Array.from({ length: cuts }, (_, n) => ({ ...last, id: `${String(last.id)}_cut${n}`, status: 'interrupted', started_at: kept.restedAt! + 1 + n }));
-    assert.equal(takeSplits(next.s, AVA, 'dev_old', { ...wire, runs: [...wire.runs, ...cut] }), 1);
+    assert.equal(takeSplits(next.s, AVA, 'dev_old', { ...wire, stays, runs: [...wire.runs, ...cut] }), 1);
     return next;
   };
 
@@ -110,4 +117,38 @@ test('after ten days of turns it goes on at the new PC and rests there; cut agai
   const flapped = arrives(SPLIT_LIMITS.attempts + PUT_BACKS + 1);
   assert.deepEqual([flapped.row(groupId).status, flapped.row(groupId).error], ['stopped', MOVED_TEXT]);
   assert.equal(flapped.stay(id), undefined, 'and it holds no place where nobody would answer');
+});
+
+test('hundreds of long results: its place travels with the newest of them, and the results of its other parts beside it', async () => {
+  const old = stayWorld();
+  twoPcs(old);
+  const { groupId, id } = resting(old);
+  const text = 'All is well. '.repeat(1_600); // 20 KB
+  for (let turn = 1; turn <= 200; turn++) {
+    old.clock.advance(60_000);
+    old.says('Did last night work?');
+    old.lanes.end(id, 'done', { answer: `${turn}: ${text}` });
+  }
+  const other = old.split([{ title: 'Look', brief: 'Look at the disks.' }]);
+  old.lanes.end(old.row(other).id, 'done', { answer: 'Two disks.' });
+  const wire = await leaves(old);
+  assert.deepEqual([wire.groups.map((group) => group.id), wire.stays?.map((stay) => stay.splitId)], [[groupId, other], [id]]);
+  assert.ok(Buffer.byteLength(JSON.stringify(wire)) <= 3 * 1024 * 1024);
+  const turns = wire.runs.filter((run) => run.split_id === id).length;
+  assert.ok(turns > 50 && turns < 200, String(turns));
+  assert.ok(wire.items.some((item) => JSON.stringify(item).includes('200: All is well.')), 'the last one is its result');
+  assert.ok(wire.items.some((item) => JSON.stringify(item).includes('Two disks.')));
+});
+
+test('its own row is gone, as after its group was cleared away: it keeps no place, and the line is the main part\'s', () => {
+  const w = stayWorld();
+  const { groupId, id } = resting(w);
+  w.db.run('DELETE FROM splits WHERE id = ?', [id]);
+  w.db.run('DELETE FROM split_groups WHERE id = ?', [groupId]);
+  const line = w.says('Did last night work?');
+  assert.equal(w.stay(id), undefined);
+  const note = w.wakeNotes('message')[0]?.note ?? '';
+  assert.match(note, new RegExp(`#${line.seq}\\b`));
+  assert.match(note, /^A part of mine stayed here and has ended\./, 'without its row nobody knows its name');
+  assert.ok(!note.includes(id));
 });

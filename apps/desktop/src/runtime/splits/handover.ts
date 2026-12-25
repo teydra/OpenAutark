@@ -7,9 +7,12 @@
 //   two PCs; the group ends 'stopped' and wakes nobody (its origin hears at the new PC, below). A group with a part whose work is
 //   being committed right then settles when that commit ended (runner.ts; leaveHere waits for it), so that result travels too.
 // - splitsOf (the hand-over answer, agents/move.ts serveHandover): the agent's newest groups with their parts, the parts' runs
-//   and the texts of their answers – the one canonical copy of a result (results.ts) – within BYTES.
+//   and the texts of their answers – the one canonical copy of a result (results.ts) – within BYTES. The place of a part that
+//   stays goes beside them (stay-move.ts), and the groups that hold one go first: without its place the part answers nobody.
+//   In ten days it has hundreds of turns; of such a group the newest runs go that fit, since its result is its last turn's.
 // - takeSplits (agents/move.ts arriveHere): writes them here – a group this PC already holds stays when it is open or ended
-//   no earlier – and tells the app. 23.1.75: a group the move stopped goes on here: its parts the move cut or kept waiting are put back
+//   no earlier – and tells the app. A place comes in with its part, in the same transaction, and one that is gone there goes here too;
+//   a PC on an older release sends no places, then those here stay as they are. 23.1.75: a group the move stopped goes on here: its parts the move cut or kept waiting are put back
 //   while their runs (they travel with them) are within reconcile.ts withinPutBacks – a part that flaps between PCs stays stopped with MOVED_TEXT
 //   (reconcile.ts MOVED_AGAIN, the same put-back as after a restart – no attempt used, the part reads MOVED_NOTE and runs from its
 //   brief again; what it already did before the cut is done twice if it is not repeatable, which its note says) and the group runs
@@ -23,7 +26,8 @@ import { ANSWER_ITEM } from '../agents/publishing.ts';
 import { upsert } from '../devices/sync/tables.ts';
 import type { Db } from '../db/database.ts';
 import { MOVED_AGAIN, withinPutBacks } from './reconcile.ts';
-import { stayOf } from './stays.ts';
+import { placeHere, placeOut, placesIn, type StayWire } from './stay-move.ts';
+import { dropStay, stayOf, stays } from './stays.ts';
 
 /** Why a part that had not ended stopped when its agent moved (Split.error). */
 export const MOVED_TEXT = 'Stopped: the agent moved to another PC before this part ended.';
@@ -38,12 +42,24 @@ const RUN_COLUMNS = ['id', 'agent_id', 'conversation_id', 'task_id', 'trigger', 
 const FINAL = new Set(['done', 'failed', 'interrupted', 'unknown']);
 
 type Row = Record<string, unknown>;
-/** What a hand-over answer carries of the agent's parts. */
-export interface SplitsWire { groups: Row[]; splits: Row[]; runs: Row[]; items: Row[] }
+/** What a hand-over answer carries of the agent's parts; `stays`: where those of them stay that do (older releases send none, not even an empty list). */
+export interface SplitsWire { groups: Row[]; splits: Row[]; runs: Row[]; items: Row[]; stays?: StayWire[] }
 
 const marks = (count: number) => Array.from({ length: count }, () => '?').join(', ');
 const isRow = (value: unknown): value is Row => Boolean(value) && typeof value === 'object' && !Array.isArray(value);
 const text = (row: Row, column: string): string | undefined => (typeof row[column] === 'string' && row[column] ? row[column] as string : undefined);
+const sizeOf = (rows: unknown): number => Buffer.byteLength(JSON.stringify(rows)); // bytes, not characters: the answer frame counts bytes
+
+/** The newest of these runs that fit into `room` bytes together with their texts. */
+function newestRuns(runs: Row[], items: Row[], room: number): Row[] {
+  const kept: Row[] = [];
+  for (const run of [...runs].sort((a, b) => Number(b.started_at ?? 0) - Number(a.started_at ?? 0))) {
+    room -= sizeOf([run, items.filter((item) => item.run_id === run.id)]);
+    if (room < 0) break;
+    kept.push(run);
+  }
+  return kept.reverse();
+}
 
 /** The agent leaves this PC: its groups that have not ended stop now, as the system (the group ends 'stopped', its wake is dropped). */
 export function stopForMove(s: RuntimeServices, agentId: string): number {
@@ -58,16 +74,24 @@ export function stopForMove(s: RuntimeServices, agentId: string): number {
 /** The agent's newest groups with their parts, those parts' runs and answer texts, for the PC it moved to; undefined when it has none. */
 export function splitsOf(s: RuntimeServices, agentId: string): SplitsWire | undefined {
   try {
-    const wire: SplitsWire = { groups: [], splits: [], runs: [], items: [] };
+    const wire = { groups: [], splits: [], runs: [], items: [], stays: [] } as Required<SplitsWire>;
+    const placed = new Map(stays(s.db, agentId).map((stay) => [stay.splitId, stay]));
+    const holding = 'id IN (SELECT group_id FROM splits WHERE id IN (SELECT value FROM json_each(?)))';
     let size = 0;
-    for (const group of s.db.all<Row>('SELECT * FROM split_groups WHERE agent_id = ? ORDER BY created_at DESC LIMIT ?', [agentId, GROUPS])) {
+    for (const group of s.db.all<Row>(`SELECT * FROM split_groups WHERE agent_id = ? ORDER BY ${holding} DESC, created_at DESC LIMIT ?`, [agentId, JSON.stringify([...placed.keys()]), GROUPS])) {
       const splits = s.db.all<Row>('SELECT * FROM splits WHERE group_id = ? ORDER BY idx', [group.id as string]);
       const ids = splits.map((split) => split.id as string);
-      const runs = ids.length ? s.db.all<Row>(`SELECT ${RUN_COLUMNS.join(', ')} FROM runs WHERE split_id IN (${marks(ids.length)})`, ids) : [];
-      const items = runs.length ? s.db.all<Row>(
+      const places = ids.flatMap((id) => { const stay = placed.get(id); return stay ? [placeOut(s.db, stay)] : []; });
+      let runs = ids.length ? s.db.all<Row>(`SELECT ${RUN_COLUMNS.join(', ')} FROM runs WHERE split_id IN (${marks(ids.length)})`, ids) : [];
+      let items = runs.length ? s.db.all<Row>(
         `SELECT id, run_id, seq, kind, name, data, effect_status, created_at FROM run_items WHERE name = ? AND kind = 'note' AND run_id IN (${marks(runs.length)})`,
         [ANSWER_ITEM, ...runs.map((run) => run.id as string)]) : [];
-      const bytes = Buffer.byteLength(JSON.stringify([group, splits, runs, items])); // bytes, not characters: the answer frame counts bytes
+      const room = BYTES / 2 / placed.size; // the same for each group with a place, and half of it all stays for the results of the others
+      if (places.length && sizeOf([group, splits, runs, items, places]) > room) {
+        runs = newestRuns(runs, items, room - sizeOf([group, splits, [], [], places]));
+        items = items.filter((item) => runs.some((run) => run.id === item.run_id));
+      }
+      const bytes = sizeOf([group, splits, runs, items, places]);
       if (bytes > BYTES) { // one group alone over the cap would fail the whole answer, record and notes included
         s.log.warn('split group too big to move; it stays on this PC', { agentId, groupId: group.id, bytes });
         continue;
@@ -78,6 +102,7 @@ export function splitsOf(s: RuntimeServices, agentId: string): SplitsWire | unde
       wire.splits.push(...splits);
       wire.runs.push(...runs);
       wire.items.push(...items);
+      wire.stays.push(...places);
     }
     return wire.groups.length ? wire : undefined;
   } catch (error) {
@@ -88,11 +113,12 @@ export function splitsOf(s: RuntimeServices, agentId: string): SplitsWire | unde
 
 const held = (db: Db, table: string, id: unknown) => db.get<{ status: string; ended_at: number | null }>(`SELECT * FROM ${table} WHERE id = ?`, [id as string]);
 
-/** Writes the parts a hand-over answer brought for `agentId` (from PC `from`); returns how many groups came. Never throws. */
-export function takeSplits(s: RuntimeServices, agentId: string, from: string, wire: unknown): number {
+/** Writes the parts a hand-over answer brought for `agentId` (from PC `from`); returns how many groups came. `late`: the agent has worked here meanwhile. Never throws. */
+export function takeSplits(s: RuntimeServices, agentId: string, from: string, wire: unknown, late = false): number {
   try {
     if (!isRow(wire) || ![wire.groups, wire.splits, wire.runs, wire.items].every(Array.isArray)) return 0;
     const { groups, splits, runs, items } = wire as unknown as SplitsWire;
+    const places = placesIn(wire.stays);
     const now = s.clock.now();
     const took = new Set<string>();
     let back = 0;
@@ -111,6 +137,9 @@ export function takeSplits(s: RuntimeServices, agentId: string, from: string, wi
           for (const item of items.filter((row) => isRow(row) && row.run_id === run.id && text(row, 'id') && !held(s.db, 'run_items', row.id))) upsert(s.db, 'run_items', item);
         }
         for (const split of own) {
+          const old = stayOf(s.db, split.id as string);
+          const place = places?.get(split.id as string);
+          if (place) placeHere(s, agentId, place, late); else if (places && old) dropStay(s.db, old); // it left that place where it was
           const unended = OPEN.includes(split.status as typeof OPEN[number]);
           // Put back like a restart, but only while the part's runs (they travel with it) are within the put-back bound: a part that
           // flaps between PCs stays stopped with MOVED_TEXT. A part that had started does not count that attempt; one that never started just waits.

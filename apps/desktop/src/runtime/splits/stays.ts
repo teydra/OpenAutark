@@ -36,6 +36,8 @@ export interface Stay {
   from: number;
   /** The last line a turn of the part that ended well has read. */
   seen: number;
+  /** Ids of lines after `seen` that are read all the same: on the PC the agent came from they stood before an unread one (stay-move.ts). */
+  came?: string[];
   /** The last line there when a wake for this agent came. */
   rung: number;
   /** Between a turn that ended well and the next start: a part that has not started, or whose turn failed, does not rest. */
@@ -83,11 +85,12 @@ export function heldFrom(db: Db, agentId: string, but?: string): Map<string, num
 
 // ---------------------------------------------------------------- does it start, does it rest
 /** A line meant for this agent that the part has not read: somebody else's, whole, no status line. */
-export function due(db: Db, stay: Pick<Stay, 'agentId' | 'conversationId' | 'seen' | 'rung'>): boolean {
+export function due(db: Db, stay: Pick<Stay, 'agentId' | 'conversationId' | 'seen' | 'rung' | 'came'>): boolean {
   if (stay.rung <= stay.seen) return false;
   return Boolean(db.get(
-    `SELECT 1 FROM messages WHERE conversation_id = ? AND seq > ? AND seq <= ? AND author_id <> ? AND kind <> 'status' AND state <> 'streaming' LIMIT 1`,
-    [stay.conversationId, stay.seen, stay.rung, stay.agentId]));
+    `SELECT 1 FROM messages WHERE conversation_id = ? AND seq > ? AND seq <= ? AND author_id <> ? AND kind <> 'status' AND state <> 'streaming'
+       AND id NOT IN (SELECT value FROM json_each(?)) LIMIT 1`,
+    [stay.conversationId, stay.seen, stay.rung, stay.agentId, JSON.stringify(stay.came ?? [])]));
 }
 
 /**
@@ -174,10 +177,12 @@ export function turnRead(s: Store, splitId: string, reached: number | undefined,
   return s.db.tx(() => {
     const stay = stayOf(s.db, splitId);
     if (!stay) return undefined;
-    const { given = 0, had = 0, ...rest } = stay;
+    const { given = 0, had = 0, came: before = [], ...rest } = stay;
+    const seen = Math.max(stay.seen, Math.min(reached ?? had, lastSeq(s.db, stay.conversationId)));
+    const came = !before.length ? [] : s.db.all<{ id: string }>(
+      'SELECT id FROM messages WHERE conversation_id = ? AND seq > ? AND id IN (SELECT value FROM json_each(?))', [stay.conversationId, seen, JSON.stringify(before)]).map((line) => line.id);
     return save(s, {
-      ...rest, seen: Math.max(stay.seen, Math.min(reached ?? had, lastSeq(s.db, stay.conversationId))), notes: stay.notes.slice(given),
-      rests, ...(rests ? { restedAt: s.clock.now() } : {}),
+      ...rest, seen, ...(came.length ? { came } : {}), notes: stay.notes.slice(given), rests, ...(rests ? { restedAt: s.clock.now() } : {}),
     });
   });
 }
@@ -198,6 +203,13 @@ export function fellBack(s: Store, splitId: string): void {
     const { given: _given, had: _had, ...rest } = stay;
     save(s, { ...rest, rests: stay.restedAt !== undefined });
   });
+}
+
+/** The place a part had on the PC its agent came from (stay-move.ts): it wins over an older one of this part or in this chat. */
+export function keepStay(s: Store, stay: Stay): void {
+  const old = stayOf(s.db, stay.splitId);
+  if (old) dropStay(s.db, old);
+  save(s, stay);
 }
 
 /** Removes the row and nothing else (stay-end.ts, handover.ts). */

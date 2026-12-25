@@ -40,14 +40,17 @@ export function markSeen(services: Pick<RuntimeServices, 'db' | 'chats'>, agentI
   if (stay) readAlong(services, stay);
 }
 
+export interface FoldWindow { after?: number; until?: number; came?: readonly string[] }
+
 /**
  * Which lines of this chat a running turn may be told: the part that stays there all it has not read (the agent's read mark
- * says nothing about that), the main part none from after the stay began – also when a fold from before it is tried again.
+ * says nothing about that; `came`: read, though they stand after its bookmark), the main part none from after the stay began –
+ * also when a fold from before it is tried again.
  */
-export function foldWindow(services: Pick<RuntimeServices, 'db'>, run: { agentId: string; split?: { splitId: string } }, conversationId: string): { after?: number; until?: number } {
+export function foldWindow(services: Pick<RuntimeServices, 'db'>, run: { agentId: string; split?: { splitId: string } }, conversationId: string): FoldWindow {
   const stay = stayIn(services.db, run.agentId, conversationId);
   if (!stay) return {};
-  return run.split?.splitId === stay.splitId ? { after: stay.seen } : { until: stay.from };
+  return run.split?.splitId === stay.splitId ? { after: stay.seen, came: stay.came } : { until: stay.from };
 }
 
 /** A line of a call as a relay brings it (calls/live/delta-render.ts): the words in quotes at its end. */
@@ -120,10 +123,10 @@ export function ringHeld(services: RuntimeServices, agentId: string, now = servi
   if (rang) services.splits?.pump();
 }
 
-/** The newest line of a person among those a turn that has read up to `after` gets of this chat (its delta's window). */
-export const newestAsk = (services: Pick<RuntimeServices, 'chats'>, conversationId: string, after: number, until?: number): Message | undefined =>
+/** The newest line of a person among those a turn that has read up to `after`, and `came`, gets of this chat (its delta's window). */
+export const newestAsk = (services: Pick<RuntimeServices, 'chats'>, conversationId: string, after: number, { until, came }: FoldWindow = {}): Message | undefined =>
   services.chats.messages(conversationId, { limit: DELTA_LIMIT, ...(until === undefined ? {} : { beforeSeq: until + 1 }) })
-    .filter((message) => message.seq > after && message.authorKind === 'human' && message.kind !== 'status').at(-1);
+    .filter((message) => message.seq > after && message.authorKind === 'human' && message.kind !== 'status' && !came?.includes(message.id)).at(-1);
 
 /** Where its turns do not run, its parts' do not either: the wakes wait as they are, for the un-pause or for its own PC. */
 export function worksHere(services: RuntimeServices, agentId: string): boolean {

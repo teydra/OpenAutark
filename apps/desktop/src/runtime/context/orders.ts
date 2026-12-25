@@ -8,6 +8,8 @@
 // 2610.31778). Read from every chat of mine, however old or busy (a standing order must not fall out of a window of my
 // newest chats); bounded only by the newest OPEN lines and ORDERS_CHARS. While a part of me stays in a chat (splits/stays.ts), the
 // lines there since its begin are its to answer: they stand in its list and in none of my other turns.
+// What I took out stays out when I move to another PC: kv does not sync, so the ids go along with the hand-over (settledOut,
+// takeSettled; agents/move.ts) – else every finished line would stand open again there.
 // Owns: which lines, their rendering and kv 'orders' (per agent: the ids taken out, which replaced which). Never: a copy of a line.
 
 import type { RuntimeServices } from '../contracts.ts';
@@ -33,7 +35,7 @@ const NS = 'orders';
 export const ORDERS_RULE = 'The person\'s open lines stand word for word, each under its chat and number, and stay until I take one out. A finished line I take out (compact done), a newer one that replaces an older I mark (compact replaced) – chat.read and context.restore still read both.';
 
 /** done and the keys of replaced are lines as they were then (revision); replaced: older line → the id of the newer one. */
-interface Settled { done: string[]; replaced: Record<string, string> }
+export interface Settled { done: string[]; replaced: Record<string, string> }
 export interface OrdersChange { done?: string[]; replaced?: Array<{ id: string; by: string }> }
 
 const isPersons = (message: Message) => message.authorKind === 'human' && (message.kind === 'text' || message.kind === 'answer') && !message.meta.recording;
@@ -146,6 +148,29 @@ export function ordersText(open: OpenOrders): string {
     orderRefs(open),
     open.whole.some((line) => hasMarks(line.text)) && MARKS_LEGEND,
   ].filter(Boolean).join('\n');
+}
+
+/** At most this many finished lines travel, the newest. */
+const TRAVEL = 20_000;
+
+/** What of the agent's lines is finished, for the PC it moves to (agents/move.ts); undefined when nothing is. */
+export function settledOut(s: RuntimeServices, agentId: string): Settled | undefined {
+  const { done, replaced } = settled(s, agentId);
+  const pairs = Object.entries(replaced);
+  return done.length || pairs.length ? { done: done.slice(-TRAVEL), replaced: Object.fromEntries(pairs.slice(-TRAVEL)) } : undefined;
+}
+
+/** What was finished on the PC the agent came from is finished here too, beside what this PC knows; each entry is checked. */
+export function takeSettled(s: RuntimeServices, agentId: string, wire: unknown): void {
+  const { done, replaced } = (wire ?? {}) as { done?: unknown; replaced?: unknown };
+  const isKey = (value: unknown): value is string => typeof value === 'string' && value.length > 0 && value.length <= 200;
+  const theirs = Array.isArray(done) ? done.filter(isKey).slice(-TRAVEL) : [];
+  const pairs = replaced && typeof replaced === 'object' ? Object.entries(replaced).filter((pair): pair is [string, string] => pair.every(isKey)).slice(-TRAVEL) : [];
+  if (!theirs.length && !pairs.length) return;
+  s.db.tx(() => {
+    const mine = settled(s, agentId);
+    new KvRepo(s.db).set(NS, agentId, { done: [...new Set([...theirs, ...mine.done])], replaced: { ...Object.fromEntries(pairs), ...mine.replaced } }, s.clock.now());
+  });
 }
 
 /** Takes the person's lines out (done) or marks a newer one as replacing an older (replaced); returns what names no line of theirs in my chats. */

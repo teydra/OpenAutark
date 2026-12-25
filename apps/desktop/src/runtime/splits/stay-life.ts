@@ -56,7 +56,7 @@ export function quiet(core: SplitCore, stay: Stay): boolean {
 }
 
 /** The part no longer stays. What it read, and what it was told and never read, goes to its result, for the main part; `moves`: it lives on, and so do those notes. */
-export function letGo(core: SplitCore, split: Pick<Split, 'id' | 'title'>, place: 'open' | 'over' | 'away' = 'open', moves = false): void {
+export function letGo(core: SplitCore, split: Pick<Split, 'id'> & Partial<Pick<Split, 'title'>>, place: 'open' | 'over' | 'away' = 'open', moves = false): void {
   const { db } = core.deps;
   const s = core.services();
   db.tx(() => {
@@ -70,16 +70,16 @@ export function letGo(core: SplitCore, split: Pick<Split, 'id' | 'title'>, place
   });
 }
 
-/** Places held by parts that have ended: the app went down in between, or the agent moved away and is back without the part. Never throws. */
+/** Places held by parts that have ended: the app went down in between, or the agent moved away and is back without the part. A place without its part's row counts as one, else the chat is silent for ever. Never throws. */
 export function freeEnded(core: SplitCore): void {
   const { db, log } = core.deps;
   try {
     for (const stay of stays(db)) {
       const split = core.repo.getSplit(stay.splitId);
-      if (!split || !isTerminal(split.status)) continue;
+      if (split && !isTerminal(split.status)) continue;
       const s = core.services();
-      if (split.error === MOVED_TEXT && (homeElsewhere(core.deps, stay.agentId) || (s && isArriving(s, stay.agentId)))) continue;
-      letGo(core, split, placeOf(core, stay));
+      if ((!split || split.error === MOVED_TEXT) && (homeElsewhere(core.deps, stay.agentId) || (s && isArriving(s, stay.agentId)))) continue;
+      letGo(core, split ?? { id: stay.splitId }, placeOf(core, stay));
     }
   } catch (error) {
     log.warn('the place of an ended part not freed', { error: String(error) });

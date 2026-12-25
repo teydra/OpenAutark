@@ -101,7 +101,7 @@ export class SplitLanes {
       const origin = groupOrigin(services, input.splitId);
       const entry = runEntry({
         runId, agentId: agent.id, lane: laneKey(agent.id, split.splitId), reason: 'split', split,
-        wakeIds: [], attempts: 0, startedAt: now, ...chat, ...(stay && newestAsk(services, stay.conversationId, stay.seen) ? { person: true } : {}), ...(origin ? { origin } : {}),
+        wakeIds: [], attempts: 0, startedAt: now, ...chat, ...(stay && newestAsk(services, stay.conversationId, stay.seen, { came: stay.came }) ? { person: true } : {}), ...(origin ? { origin } : {}),
       });
       this.host.runs.launch(services, entry, { runId: entry.runId, agentId: agent.id, reason: 'split', split, notes, ...chat, ...(origin ? { origin } : {}) });
       return 'started';

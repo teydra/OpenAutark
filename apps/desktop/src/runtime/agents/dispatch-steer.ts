@@ -69,7 +69,7 @@ import { viaNote } from '../context/via-note.ts';
 import { agentBody, attachmentLines, bodyText, changeNotice, elideApps, lineIndex, lineLabel, neutralize, replyLine, stateNote, type RenderContext } from '../context/render.ts';
 import { hasMarks, MARKS_LEGEND } from '../../shared/voice/marks.ts';
 import { isRecording } from '../context/attachments.ts';
-import { foldWindow } from './held-chat.ts';
+import { foldWindow, type FoldWindow } from './held-chat.ts';
 import { WHOLE_CHARS } from '../tools/outputs.ts';
 import { ultraNote } from '../context/split-section.ts'; // B-057 S17: a steered line that suggested Ultra keeps its note
 import type { EngineId } from '../../shared/model/providers.ts';
@@ -128,11 +128,11 @@ export interface EarlierFrom { after: number; runId?: string }
 /**
  * Unseen lines of `conversationId` for `agentId` after `afterSeq`; undefined when nothing is new. `earlier`: with new
  * lines, the text also carries the lines of that chat after `earlier.after` up to the first new one as earlier ones (see the header).
- * `until`: later lines are not this turn's (held-chat.ts).
+ * `until`: later lines are not this turn's; `came`: these it has read all the same, they are passed (both held-chat.ts foldWindow).
  */
 export function steerInput(
   services: RuntimeServices, agentId: string, conversationId: string, afterSeq: number, heading = NEW_LINES,
-  earlier?: EarlierFrom, until = Infinity,
+  earlier?: EarlierFrom, { until = Infinity, came }: Pick<FoldWindow, 'until' | 'came'> = {},
 ): SteerInput | undefined {
   const messages = services.chats.messages(conversationId, { afterSeq, limit: MAX_LINES }).filter((message) => message.seq <= until);
   const ctx = renderContext(services, agentId);
@@ -145,6 +145,7 @@ export function steerInput(
   let chars = 0;
   for (const message of messages) {
     const own = message.authorId === agentId;
+    if (came?.includes(message.id)) { lastSeq = message.seq; continue; }
     if (!own && message.state === 'streaming') { // no final text yet: with a line after it, its answer takes a new seq at the end (B-080: a visible row too)
       lastSeq = message.seq;
       continue;
@@ -266,7 +267,7 @@ export async function steerTurn(services: RuntimeServices, run: SteeredRun, conv
   if (not) return not;
   const from = Math.max(run.control.lastSeq, run.control.steeredSeq);
   let input: SteerInput | undefined;
-  try { input = steerInput(services, run.agentId, conversationId, from, NEW_LINES, undefined, foldWindow(services, run, conversationId).until); } catch (error) {
+  try { input = steerInput(services, run.agentId, conversationId, from, NEW_LINES, undefined, foldWindow(services, run, conversationId)); } catch (error) {
     services.log.warn('steer input failed', { agentId: run.agentId, error: String(error) });
     return 'refused';
   }
@@ -300,9 +301,9 @@ export async function steerOther(services: RuntimeServices, run: RunningWork, co
     const member = services.chats.members(conversationId).find((item) => item.memberId === run.agentId && !item.leftAt);
     if (!member) return 'held';
     const folded = others.get(conversationId)?.seq ?? 0; // where this turn's folds of that chat reached (0: none yet); earlier lines start after it
-    const { after = member.readSeq, until } = foldWindow(services, run, conversationId);
+    const { after = member.readSeq, ...window } = foldWindow(services, run, conversationId);
     from = Math.max(after, folded);
-    input = steerInput(services, run.agentId, conversationId, from, NEW_LINES, { after: folded, runId: run.runId }, until);
+    input = steerInput(services, run.agentId, conversationId, from, NEW_LINES, { after: folded, runId: run.runId }, window);
   } catch (error) {
     services.log.warn('steer input of another chat failed', { agentId: run.agentId, conversationId, error: String(error) });
     return 'refused';
