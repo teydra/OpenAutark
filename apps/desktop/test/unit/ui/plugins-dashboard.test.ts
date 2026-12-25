@@ -48,7 +48,7 @@ const nothing = (file: string) => [...new Set([...readFileSync(file, 'utf8')
 const bundle = await build({
   stdin: { resolveDir: UI, loader: 'ts', contents: `export { h, render } from 'preact';
     export { RailDashboards, TabDashboards } from './plugins/BarIcon.tsx';
-    export { DashboardView, dashboardTitle } from './plugins/DashboardView.tsx';` },
+    export { DashboardView, dashboardHeading, dashboardTitle } from './plugins/DashboardView.tsx';` },
   bundle: true, write: false, format: 'iife', globalName: 'page', jsx: 'automatic', jsxImportSource: 'preact', logLevel: 'silent',
   plugins: [{
     name: 'stubs',
@@ -71,6 +71,9 @@ const element = (name: string) => Object.assign(new Node(name), { style: { setPr
 const picture = (name: string) => `data:image/svg+xml,${name}`;
 
 interface MenuEntry { label: string; checked?: boolean; disabled?: boolean; onSelect(): void }
+interface Section { title?: string; items: MenuEntry[] }
+/** A menu as its sections of lines. */
+const linesOf = (sections: Section[]) => Array.from(sections, ({ items }) => Array.from(items, (item) => `${item.checked === undefined ? '' : item.checked ? '[x] ' : '[ ] '}${item.label}${item.disabled ? ' (off)' : ''}`));
 interface Frame { src: string; title: string; call(name: string, input: unknown): Promise<unknown>; openLink(url: string, clicked: boolean): Promise<void>; onError(text: string): void; onReady(): void }
 interface Setup {
   /** Absent: no answer yet. */
@@ -116,8 +119,9 @@ async function open(setup: Setup = {}) {
   };
   context.window = context.self = context;
   vm.runInNewContext(`${bundle.outputFiles[0]!.text}\nglobalThis.page = page;`, context);
-  const { h, render, RailDashboards, TabDashboards, DashboardView, dashboardTitle } = context.page as {
+  const { h, render, RailDashboards, TabDashboards, DashboardView, dashboardHeading, dashboardTitle } = context.page as {
     h: (type: unknown, props: null) => unknown; render: (what: unknown, into: Node) => void; dashboardTitle(): string;
+    dashboardHeading(sideways: boolean): string | { props: { name: string; sections(): Section[] } };
   } & Record<'RailDashboards' | 'TabDashboards' | 'DashboardView', unknown>;
   const [rail, tab, view] = [RailDashboards, TabDashboards, DashboardView].map((part) => {
     const root = body.appendChild(new Node('div'));
@@ -146,11 +150,16 @@ async function open(setup: Setup = {}) {
     menu(label: string, phone = false) {
       const button = entry(phone ? tab : rail, label);
       (phone ? button : button.parentNode!).fire('ContextMenu');
-      const sections = context.menu as { title?: string; items: MenuEntry[] }[];
+      const sections = context.menu as Section[];
       return {
-        lines: Array.from(sections, ({ items }) => Array.from(items, (item) => `${item.checked === undefined ? '' : item.checked ? '[x] ' : '[ ] '}${item.label}${item.disabled ? ' (off)' : ''}`)),
+        lines: linesOf(sections),
         async pick(name: string) { sections.flatMap(({ items }) => items).find((item) => item.label === name)!.onSelect(); await settle(); },
       };
+    },
+    /** The name above the page and the menu it opens; a text alone opens none. */
+    heading(phone = false) {
+      const heading = dashboardHeading(phone);
+      return typeof heading === 'string' ? heading : { name: heading.props.name, lines: linesOf(heading.props.sections()) };
     },
     text: () => view.textContent, buttons: () => names(view),
     async click(label: string) {
@@ -206,21 +215,30 @@ test('several dashboards stand side by side, each with its own icon and never th
 test('the menu of an entry ticks each dashboard on and off; the one that is open makes room for the next', async () => {
   const at = await open({ list: THREE });
   await at.press('Garden');
-  assert.deepEqual(at.menu('Garden').lines, [['[x] Garden', '[x] Weather', '[x] Sales'], ['Move up (off)', 'Move down'], ['Plugins…']]);
+  assert.deepEqual(at.menu('Garden').lines, [['[x] Garden', '[x] Weather', '[x] Sales'], ['Move up (off)', 'Move down'], ['More dashboards…']]);
   await at.menu('Garden').pick('Garden');
   assert.deepEqual(at.calls(), [saves({ off: ['garden'] })]);
   assert.deepEqual(at.bar(), { rail: ['Weather', 'Sales'], tab: ['Weather', 'Sales'] });
   assert.equal(at.address(), '#/dashboard/weather');
-  assert.deepEqual(at.menu('Sales', true).lines, [['[ ] Garden', '[x] Weather', '[x] Sales'], ['Move left', 'Move right (off)'], ['Plugins…']]);
+  assert.deepEqual(at.menu('Sales', true).lines, [['[ ] Garden', '[x] Weather', '[x] Sales'], ['Move left', 'Move right (off)'], ['More dashboards…']]);
   await at.menu('Weather').pick('Garden');
   assert.deepEqual(at.bar().rail, ['Garden', 'Weather', 'Sales'], 'ticked again it is back at its place');
   assert.equal(at.address(), '#/dashboard/weather', 'a tick opens nothing');
   for (const name of ['Garden', 'Weather']) await at.menu('Sales').pick(name);
-  assert.deepEqual(at.menu('Sales').lines, [['[ ] Garden', '[ ] Weather', '[x] Sales'], ['Plugins…']], 'one alone has nowhere to move');
+  assert.deepEqual(at.menu('Sales').lines, [['[ ] Garden', '[ ] Weather', '[x] Sales'], ['More dashboards…']], 'one alone has nowhere to move');
   await at.menu('Sales').pick('Sales');
   assert.deepEqual(at.bar(), { rail: [], tab: [] }, 'all of them out, and no plus comes back');
   assert.equal(at.address(), '#/tasks');
   assert.match(at.text(), /Show Garden/, 'the page of dashboards offers them');
+});
+
+test('the name above an open dashboard opens the same menu, so nobody has to find a right click or a long press', async () => {
+  const at = await open({ list: THREE, saved: { bars: { self: { off: ['weather'] } } } });
+  await at.press('Garden');
+  const ticks = ['[x] Garden', '[ ] Weather', '[x] Sales'];
+  assert.deepEqual(at.heading(), { name: 'Garden', lines: [ticks, ['Move up (off)', 'Move down'], ['More dashboards…']] });
+  assert.deepEqual(at.heading(true), { name: 'Garden', lines: [ticks, ['Move left (off)', 'Move right'], ['More dashboards…']] });
+  assert.equal((await open({ list: [] })).heading(), 'Dashboard', 'none is open: a title and no menu');
 });
 
 test('the order: a step in the menu or with the keyboard, saved for this device alone', async () => {

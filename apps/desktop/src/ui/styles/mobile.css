@@ -19,6 +19,8 @@
 }
 /* a pushed screen's own row names it in the phone title style, as the settings sections' rows do */
 .mobile-shell.own-header > .mobile-main > * > .frame-header:not(.two-line) .frame-header-text { font-size: calc(20px * var(--ui-text, 1)); font-weight: 600; line-height: max(26px, calc(26px * var(--ui-text, 1))); letter-spacing: -.3px; }
+/* an open dashboard's name is a button (plugins/DashboardView.tsx): the size of the other tabs' titles, a finger's height */
+.mobile-shell > .mobile-top .title-menu { height: 36px; margin: -2px 0 -2px -6px; font-size: calc(20px * var(--ui-text, 1)); font-weight: 600; letter-spacing: -.3px; }
 /* the update item takes no room while it shows nothing; it is the row's first cell (MobileShell.tsx), so an
    update that comes shortens only the title track – search and the profile stay at the caption controls */
 .mobile-shell > .mobile-top [data-cell=update]:empty { display: none; }
@@ -65,6 +67,7 @@
   .mobile-shell.own-header > .mobile-main > * > .frame-header:not(.two-line) .frame-header-line { padding-left: 4px; }
   .mobile-shell .frame-header.zone-phone .frame-header-text,
   .mobile-shell.own-header > .mobile-main > * > .frame-header:not(.two-line) .frame-header-text { font-size: calc(16px * var(--ui-text, 1)); line-height: max(18px, calc(18px * var(--ui-text, 1))); white-space: normal; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; }
+  .mobile-shell > .mobile-top .title-menu { gap: 4px; margin-left: 0; padding: 0 2px; font-size: calc(16px * var(--ui-text, 1)); }
 }
 /* the status line: in the flow between the top row (a pushed screen's own row too) and the body – it takes its own
    height, pushes the body down and covers nothing; its text wraps instead of being cut (owner 28.11.2026, Juri's run) */

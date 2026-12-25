@@ -1,7 +1,7 @@
 // Real Electron check of a bar with more dashboards than fit, on the PC and at phone width: every one stands in it with its own
 // sign (a picture, an app icon, or the first letter of its title) and never the plus; the app's own entries stay where they are,
-// whole and on the screen, while the dashboards scroll (wheel) or swipe (a finger) beside them; a right click or a long press
-// opens the ticks, which take one out and put it back at once; Move up moves one; an open one that is taken out gives way to the
+// whole and on the screen, while the dashboards scroll (wheel) or swipe (a finger) beside them; a right click, a long press or
+// the name above an open one opens the ticks, which take one out and put it back at once; Move up moves one; an open one that is taken out gives way to the
 // first; a paused and a removed one leave at once. Pictures in light and dark. A temp profile, the demo engine.
 // Owns: these user paths. Never: touches the person's profile, or checks the page inside a dashboard (plugins-window.test.mjs).
 
@@ -166,6 +166,22 @@ test('many dashboards in the bar: each its own icon, scrolled on the PC, swiped 
     assert.deepEqual(await ids(), before, 'back in its place');
   });
 
+  await part('the name above an open dashboard opens the same ticks', async () => {
+    await onRail('garden').getByRole('button').click();
+    const name = page.locator('.title-menu');
+    await until(() => name.allTextContents(), (now) => now.join() === 'Garden', 'its name stands above it');
+    await name.click();
+    await tick('News').waitFor();
+    assert.equal(await page.getByRole('menuitemcheckbox').count(), ALL.length);
+    await both('pc-name');
+    await tick('News').click();
+    await onRail('news').waitFor({ state: 'detached' });
+    await page.keyboard.press('Escape');
+    await name.click();
+    await tick('News').click();
+    await onRail('news').waitFor();
+  });
+
   await part('moved one up', async () => {
     const before = await ids();
     await onRail(before[1]).click({ button: 'right' });
@@ -235,6 +251,16 @@ test('many dashboards in the bar: each its own icon, scrolled on the PC, swiped 
     await both('phone-ticks');
     await tick('Goals').click();
     await until(names, (now) => now.length === count - 1 && !now.includes('Goals'), 'Goals left the bar');
+  });
+  await part('on the phone too the name above opens them', async () => {
+    await go('#/dashboard/garden');
+    const name = page.locator('.mobile-top .title-menu');
+    await until(() => name.allTextContents(), (now) => now.join() === 'Garden', 'its name stands above it');
+    const [title, inside] = await name.evaluate((element) => [element, element.firstElementChild].map(({ clientWidth, scrollWidth }) => ({ clientWidth, scrollWidth })));
+    assert.ok(inside.scrollWidth <= inside.clientWidth, `the name is whole: ${JSON.stringify([title, inside])}`);
+    await name.click();
+    await tick('Budget').waitFor();
+    await both('phone-name');
   });
   await cdp.send('Emulation.setTouchEmulationEnabled', { enabled: false });
   await wide();

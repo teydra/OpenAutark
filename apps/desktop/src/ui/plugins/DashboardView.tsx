@@ -12,8 +12,10 @@ import { appAddress, go } from '../lib/router.ts';
 import { errorText, rpc } from '../lib/rpc.ts';
 import { settings } from '../lib/store.ts';
 import { Button, Spinner } from '../lib/ui.tsx';
+import { TitleMenu } from '../team/TitleMenu.tsx';
 import { PageFrame } from '../workspace/PageFrame.tsx';
 import { openFromPage } from '../workspace/page-links.ts';
+import { barMenu } from './BarIcon.tsx';
 import { LINK_NEEDS_CLICK, mayOpenLink } from './dashboard-link.ts';
 import { useDashboardSrc } from './dashboard-src.ts';
 import { listError, opened, plugins, pluginsLoad, readPlugins } from './plugins.ts';
@@ -116,5 +118,10 @@ export function DashboardView() {
   return <div class="pane-view plugin-view"><Content /></div>;
 }
 
-/** The title of the row above it, on the PC and the phone. */
 export const dashboardTitle = (): string => opened.value?.title ?? 'Dashboard';
+
+/** The row above it: the open one's name, a click on it opens the list with ticks – the way in that needs no right click and no long press. */
+export const dashboardHeading = (sideways: boolean): ComponentChildren => {
+  const plugin = opened.value;
+  return plugin ? <TitleMenu name={plugin.title} sections={() => barMenu(plugin.id, sideways)} /> : dashboardTitle();
+};

@@ -224,7 +224,8 @@ thing it needs is a single script: code that is loaded later (`import('./chart.j
 ## Handing it over
 A new dashboard stands in the bar by itself, after those that are there, with its own icon. One without an `icon` shows
 the first letter of its title, so I give it one that says what it is. Each device has its own bar: the person takes a dashboard out, puts
-it back or moves it in the menu of its icon (right click, or a long press on the phone) or in Settings › Plugins.
+it back or moves it in the menu behind the name above an open one, in the menu of its icon (right click, or a long press on the
+phone) or in Settings › Plugins.
 Then one line to them: what it shows, where the icon is, and that they can tell me what to change. A plugin somebody gave
 them comes in with "Add a folder…" there, or I copy its folder to `<data>/plugins`. In Trust AI its `plugin.ts` runs the moment
 its folder lies there, with everything the person can do on this PC. So I read its files where they are now and tell the

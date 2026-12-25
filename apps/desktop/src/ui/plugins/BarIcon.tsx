@@ -1,6 +1,6 @@
 // The dashboards in the bar: on the PC above the app's own destinations, on the phone left of them, each with its own icon.
 // With more than fit, they scroll (PC) or swipe (phone) in a stretch of their own, so Tasks, Chats and Calls never move
-// away; a soft edge shows that there are more. A right click or a long press opens the list of all dashboards with ticks:
+// away; a soft edge shows that there are more. A right click or a long press, and the name above an open dashboard, open the list of all with ticks:
 // a tick puts one into this device's bar, no tick takes it out. While there is none, a plus explains the idea once.
 // Owns: these buttons, their stretch and their menu. Never: decides what stands in the bar (plugins.ts,
 // shared/model/plugins.ts), how entries are moved (shell/arrange.ts) or draws the page (DashboardView.tsx).
@@ -44,16 +44,17 @@ function tick(id: string, on: boolean): void {
   navigate(next ? { view: 'dashboard', id: next.id } : { view: navOrder.peek()[0]! }, { replace: true });
 }
 
-function barMenu(id: string, sideways: boolean): MenuSection[] {
-  const more: MenuSection = { items: [{ label: 'Plugins…', icon: 'gear-six', onSelect: () => go.settings('plugins') }] };
-  if (!mayChange()) return [more];
+/** The menu of an entry, and of the open dashboard's name above the page (DashboardView.tsx). */
+export function barMenu(id: string, sideways: boolean): MenuSection[] {
+  const settings = () => go.settings('plugins');
+  if (!mayChange()) return [{ items: [{ label: 'Plugins…', icon: 'gear-six', onSelect: settings }] }];
   const here = new Set(bar.peek().map((plugin) => plugin.id));
   return [
     { title: 'Dashboards in the bar', items: choicesOf().map((plugin) => ({
       label: plugin.title, lead: <PluginIcon plugin={plugin} size={18} />, checked: here.has(plugin.id), onSelect: () => tick(plugin.id, !here.has(plugin.id)),
     })) },
-    ...(here.size > 1 ? [{ items: by.moves(id, sideways) }] : []),
-    more,
+    ...(here.size > 1 && here.has(id) ? [{ items: by.moves(id, sideways) }] : []),
+    { items: [{ label: 'More dashboards…', icon: 'plus', onSelect: settings }] }, // the ways to one, where they are managed too
   ];
 }
 
