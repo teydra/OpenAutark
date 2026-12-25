@@ -18,7 +18,7 @@ jobs:
       matrix:
         include:
           - { part: field-and-deleted, only: '^(0|1|2[a-c]|5|7) ' }
-          - { part: recordings-and-entries, only: '^(0|2[d-f]|3a|3b|4a|4b|6|5|7) ' }
+          - { part: recordings-and-entries, only: '^(0|2[d-f]|3a|3b|3c|4a|4b|6|5|7) ' }
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:

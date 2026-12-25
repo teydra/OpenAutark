@@ -190,6 +190,7 @@ const judge = async (name, { picture = true } = {}) => {
   say(`${name}: scroll field/mirror ${at.scroll.join('/')} px, heights ${at.high.join('/')}, widths ${at.wide.join('/')}, font ${at.fontPx}, drawn by ${JSON.stringify(at.draws)}, the two texts are ${at.off} px apart`);
   if (picture) await shot(`1-${name.replace(/[^a-z0-9]+/gi, '-')}`);
   check(at.draws.field !== at.draws.mirror && !(at.hint && at.draws.mirrorPlain) && at.same, `${name}: one text is drawn`);
+  check(at.wide[0] === at.wide[1] && Math.abs(at.scroll[0] - at.scroll[1]) <= 1, `${name}: both layers are equally wide (${at.wide.join('/')}) and scrolled alike (${at.scroll.join('/')})`);
   check(at.off <= 2, `${name}: what is seen lies on what is edited (${at.off} px apart)`);
   const layer = at.draws.field ? 'field' : 'mirror';
   const seenIn = (now) => now.words.filter((one) => { const box = one[layer]; return box && box.y >= now.top && box.y + box.h <= now.bottom; });
@@ -374,7 +375,13 @@ await step('2f a recording deleted in the page while the PC cannot be reached', 
 });
 
 // ===== 3. three unsent tasks are three entries
-const TASKS = [['Wash the window frames', 'window frames'], ['Order a new door mat', 'door mat'], ['Count the spare keys', 'spare keys']];
+/** Each scene has three texts of its own: what one leaves on the PC is never counted in the next. Every text ends with its mark. */
+const THREE = {
+  '3a': [['Wash the window frames', 'window frames'], ['Order a new door mat', 'door mat'], ['Count the spare keys', 'spare keys']],
+  '3b': [['Polish the brass bell', 'brass bell'], ['Fill the bird feeder', 'bird feeder'], ['Sort the seed boxes', 'seed boxes']],
+  '3c': [['Mend the kitchen stool', 'kitchen stool'], ['Air the wool blankets', 'wool blankets'], ['Sharpen the bread knife', 'bread knife']],
+};
+let TASKS = THREE['3a'];
 const sendThree = async () => {
   for (const [n, [words, mark]] of TASKS.entries()) {
     if (n === 1) { await placeSound(); put('recording'); } else await toBubble();
@@ -399,10 +406,12 @@ const three = async () => {
   return list.length === 3;
 };
 const actOnThree = async () => {
-  await touch(() => inEntry('window frames', 'remove'), 'Delete at the first'); fateOf('window frames', 'gone'); await sleep(2500);
-  check(!(await entries()).some((entry) => has(entry, 'window frames')), 'the first is deleted'); check((await entries()).length === 2, 'the other two stay');
-  await touch(() => inEntry('spare keys', 'field'), 'the words of the third'); await page.type('Count the spare keys twice'); await sleep(1500);
-  put('spare keys twice'); await sendEntry('spare keys twice', 'the third'); await sendEntry('door mat', 'the second');
+  const [[, first], [, second], [thirdWords, third]] = TASKS;
+  await touch(() => inEntry(first, 'remove'), 'Delete at the first'); fateOf(first, 'gone'); await sleep(2500);
+  check(!(await entries()).some((entry) => has(entry, first)), 'the first is deleted'); check((await entries()).length === 2, 'the other two stay');
+  await touch(() => inEntry(third, 'field'), 'the words of the third'); await page.type(`${thirdWords} twice`); await sleep(1500);
+  check((await entries()).some((entry) => has(entry, `${third} twice`)) && (await entries()).length === 2, 'the third holds its new words, the second is as it was');
+  put(`${third} twice`); await sendEntry(`${third} twice`, 'the third'); await sendEntry(second, 'the second');
 };
 /** What only waits for a connection may go out by itself: without one, an entry whose Send cannot be tapped is no fault. */
 const sendEntry = async (words, which) => {
@@ -414,14 +423,34 @@ const sendEntry = async (words, which) => {
 const sendOnce = async () => { await toBubble(); if ((await bubbleLine()).text || (await bubbleLine()).files) { say('no three entries: Send once in the bubble, as it stands:', JSON.stringify(await bubbleLine())); await sendBubble(9000); } };
 const arrived = async () => { const names = []; for (const [, mark] of TASKS) for (const task of await tasksWith(mark)) names.push(`${task.title.slice(0, 80)} [${filesOf(task).map((file) => file.mime).join(', ')}] for ${task.assigneeKind}, ${task.status}`); say(`the PC holds ${names.length} of them:`, JSON.stringify(names)); return names; };
 await step('3a three tasks from the bubble while the PC refuses them, one with a recording', async () => {
-  await clean(); refuse(true); await sendThree(); const good = await three(); await reopen(); await sleep(3000); say('ended and opened again:'); const still = await three(); refuse(false);
+  TASKS = THREE['3a']; await clean(); refuse(true); await sendThree(); const good = await three(); await reopen(); await sleep(3000); say('ended and opened again:'); const still = await three(); refuse(false);
   if (good && still) await actOnThree(); else await sendOnce();
   await sleep(20_000); const names = await arrived(); check(names.length === 2, `the PC holds exactly the two that were sent (${names.length})`); await account();
 });
 await step('3b three tasks from the bubble while the PC cannot be reached, one with a recording', async () => {
-  await clean(); await cut(); await sendThree(); const good = await three();
+  TASKS = THREE['3b']; await clean(); await cut(); await sendThree(); const good = await three();
   if (good) await actOnThree(); else say('no three entries on the page: nothing there to delete or edit');
-  await back(25_000); await until(async () => (await tasksWith('door mat')).length > 0, 60_000); await sleep(12_000); const names = await arrived(); check(names.length === 2, `the PC holds exactly the two that were sent (${names.length})`); await account();
+  await back(25_000); await until(async () => (await tasksWith(TASKS[1][1])).length > 0, 60_000); await sleep(12_000); const names = await arrived(); check(names.length === 2, `the PC holds exactly the two that were sent (${names.length})`); await account();
+});
+/** One button of an entry in the bubble's panel, by what it says of itself. */
+const inBubble = async (desc) => (await ours()).find((node) => node.desc === desc);
+const pressEntry = async (desc) => { const node = await until(() => inBubble(desc), 10_000); if (!check(node, `the bubble has “${desc}”`)) { say('on the screen:', wordsOf(await ours())); await shot('3c-missing'); throw new Error(`no “${desc}” in the bubble`); } await tapAt(node.at); await sleep(2500); };
+await step('3c the bubble’s own buttons at three unsent tasks, with a draft in its field', async () => {
+  TASKS = THREE['3c']; const [[firstWords, first], [secondWords, second], [thirdWords, third]] = TASKS, draft = 'Ask for a roof quote', kept = async (when) => { const at = await bubbleLine(); check(at.text === draft && at.files === 0, `${when}: the draft stays as it was (${JSON.stringify(at)})`); };
+  await clean(); refuse(true); await sendThree(); refuse(false); await sleep(5000);
+  check((await arrived()).length === 0, 'refused tasks do not go out by themselves: they wait for a tap');
+  await toPage(); await page.eval("void (location.hash = '#/settings')"); await sleep(1500);
+  await toBubble(); say('the bubble shows:', wordsOf(await ours())); await typeBubble(draft); put('roof quote'); await closeKeyboard(); await openPanel(); await shot('3c-draft-under-three'); await kept('with three entries');
+  await pressEntry(`Delete: ${firstWords}`); fateOf(first, 'gone'); await shot('3c-first-deleted');
+  check(!(await inBubble(`Edit: ${firstWords}`)) && !!(await inBubble(`Edit: ${secondWords}`)) && !!(await inBubble(`Edit: ${thirdWords}`)), 'only the first is gone'); await kept('after Delete');
+  await pressEntry(`Send: ${thirdWords}`); check(await until(async () => (await tasksWith(third)).length === 1, 40_000), 'the third is on the PC'); await sleep(3000); await shot('3c-third-sent');
+  check(!(await inBubble(`Edit: ${thirdWords}`)) && !!(await inBubble(`Edit: ${secondWords}`)) && !(await tasksWith(second)).length, 'the second still waits, alone'); await kept('after Send');
+  await pressEntry(`Edit: ${secondWords}`); await sleep(3000); page = await Page.open(wait);
+  const at = await until(async () => (await page.eval('location.hash')).startsWith('#/tasks') && page.eval('location.hash'), 15_000); check(at, `a tap on its words opens the Tasks page (${at ?? await page.eval('location.hash')})`);
+  await until(async () => (await entries()).length === 1, 15_000); await shot('3c-words-tapped'); const list = await entries(); check(list.length === 1 && has(list[0], second), `there it stands, alone (${JSON.stringify(list)})`);
+  await touch(() => inEntry(second, 'remove'), 'Delete at the second'); fateOf(second, 'gone'); await sleep(2500);
+  await toBubble(); check(!(await inBubble(`Edit: ${secondWords}`)), 'deleted in the page, it is gone in the bubble too'); await kept('after all three'); await sendBubble(9000);
+  await sleep(8000); await arrived(); await account();
 });
 
 // ===== 4. the same unchanged draft from both sides arrives once
