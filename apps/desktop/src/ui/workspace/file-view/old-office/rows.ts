@@ -4,7 +4,7 @@
 // Owns: the shape of a row, and laying the rows of a table on common columns. Never: reads a cell's words or a line around it.
 
 import { WORD_LIMITS, type Block, type Cell, type Row, type Table } from '../word/model.ts';
-import { i16, u16 } from './binary.ts';
+import { i16, u16, type Bytes } from './binary.ts';
 import { spend, type Entries, type Far } from './entries.ts';
 import { aroundOf, draw, edgesOf, ownOf, type Around, type Own } from './lines.ts';
 
@@ -26,8 +26,8 @@ export function shapeOf({ found, torn }: Entries, far: Far): Shape | null | unde
   let start: number | undefined;
   let header = false;
   let rtl = false;
-  let older: Around | undefined;
-  let newer: Around | undefined;
+  let older: Bytes | undefined; // read once at the end: a file can say it thousands of times
+  let newer: Bytes | undefined;
   let places: Place[] = [];
   const range = (value: number) => {
     const some = places.slice(value & 255, value >> 8);
@@ -40,8 +40,8 @@ export function shapeOf({ found, torn }: Entries, far: Far): Shape | null | unde
       case 0x9602: gap = i16(value, 0); break;
       case 0x3404: header = value[0] === 1; break;
       case 0x560b: case 0x5664: rtl ||= u16(value, 0) === 1; break;
-      case 0xd605: older = aroundOf(value, 4); break;
-      case 0xd613: newer = aroundOf(value, 8); break;
+      case 0xd605: older = value; break;
+      case 0xd613: newer = value; break;
       case 0xd608: {
         const count = value[2] ?? 0;
         const kinds = 3 + 2 * (count + 1);
@@ -74,14 +74,15 @@ export function shapeOf({ found, torn }: Entries, far: Far): Shape | null | unde
   }
   if (!places.length) return undefined;
   if (places.some((place) => place.width < 0)) return null;
-  return { start: start ?? left - gap, places, header, rtl, around: newer ?? older ?? {} };
+  return { start: start ?? left - gap, places, header, rtl, around: newer ? aroundOf(newer, 8) : older ? aroundOf(older, 4) : {} };
 }
 
 /** A table while its rows are read. `shapes` has one for each of its rows. */
 export class Draft {
   readonly table: Table = { kind: 'table', widths: [], rows: [] };
   private readonly shapes: (Shape | null | undefined)[] = [];
-  private readonly edges = new Set<number>();
+  /** In order, so that laying them anew costs one pass. */
+  private edges = new Set<number>();
   private narrowest = Infinity;
 
   /** Whether the row still fits: past the most columns a page draws, a new table begins. */
@@ -97,7 +98,8 @@ export class Draft {
     this.table.rows.push(row);
     this.shapes.push(shape);
     if (!shape) return;
-    for (const edge of bounds(shape)) this.edges.add(edge);
+    const own = bounds(shape).filter((edge) => !this.edges.has(edge));
+    if (own.length) this.edges = new Set([...this.edges, ...own].sort((a, b) => a - b));
     this.narrowest = Math.min(this.narrowest, narrow(shape));
   }
 
@@ -184,7 +186,8 @@ function bounds({ start, places }: Shape): number[] {
   return edges;
 }
 
-const narrow = ({ places }: Shape): number => Math.min(...places.map(({ width }) => width || Infinity));
+/** How narrow its narrowest cell is; wider than CLOSE makes no difference. */
+const narrow = ({ places }: Shape): number => Math.min(CLOSE + 1, ...places.map(({ width }) => width || Infinity));
 
 /** The lines between the columns. Two edges of the same row never become one: that would swallow a cell. */
 function linesOf(edges: number[], narrowest: number): number[] {
