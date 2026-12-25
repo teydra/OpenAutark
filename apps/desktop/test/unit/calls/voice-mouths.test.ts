@@ -276,14 +276,16 @@ test('F3 own voice: a mouth sounds unlike the shared voice, the same each time; 
   const callId = await v.start();
   await v.voice.connect(callId, DEVICE.key, 'v=0 mouth', { agentId: 'ag_ben' });
   await v.voice.connect(callId, DEVICE.key, 'v=0 mouth again', { agentId: 'ag_ben' });
-  const shared = liveVoice(v.opened[0].voice);
+  const shared = liveVoice(v.opened[0].voice, 'codex');
   assert.ok(LIVE_VOICES.includes(v.opened[1].voice!));
   assert.notEqual(v.opened[1].voice, shared);
   assert.equal(v.opened[2].voice, v.opened[1].voice);
-  for (const id of ['ag_ben', 'ag_ava', 'ag_cleo', 'x', 'y', 'z']) for (const taken of LIVE_VOICES) assert.notEqual(mouthVoice(undefined, id, taken), taken);
-  assert.equal(mouthVoice('Verse', 'ag_ben', shared), 'verse');
-  assert.notEqual(mouthVoice(shared, 'ag_ben', shared), shared, 'the shared voice\'s own is no mouth voice');
-  assert.equal(mouthVoice('nobody', 'ag_ben', shared), v.opened[1].voice, 'a voice Live does not know: as if unset');
+  for (const id of ['ag_ben', 'ag_ava', 'ag_cleo', 'x', 'y', 'z']) for (const route of ['codex', 'public'] as const) {
+    for (const taken of LIVE_VOICES.map((name) => liveVoice(name, route))) assert.notEqual(liveVoice(mouthVoice(undefined, id, taken, route), route), taken, `${id} beside ${taken} on ${route}`);
+  }
+  assert.equal(mouthVoice('Verse', 'ag_ben', 'marin'), 'verse');
+  assert.notEqual(liveVoice(mouthVoice('marin', 'ag_ben', 'marin')), 'marin', 'the shared voice\'s own is no mouth voice');
+  assert.equal(mouthVoice('nobody', 'ag_ben', shared, 'codex'), v.opened[1].voice, 'a voice Live does not know: as if unset');
   v.voice.stop();
 });
 

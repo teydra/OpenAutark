@@ -69,7 +69,7 @@ export function voiceChoices(agent: Pick<Agent, 'id' | 'voice'>, team: ReadonlyA
     hint: [entry.tone === 'low' ? 'Deep' : 'Bright', plan && `${titled(sound(entry.id)!)} in ChatGPT`, sameAs(entry.id)].filter(Boolean).join(' · '),
   }));
   const own = routeVoice(provider, agent.voice?.name);
-  if (own) options.push({ value: own.id, label: titled(own.id), hint: [own.only === 'live' ? 'Live calls only' : 'Speech files only', sameAs(own.id)].filter(Boolean).join(' · ') });
+  if (own) options.push({ value: own.id, label: titled(own.id), hint: [own.only === 'live' ? 'ChatGPT plan calls only' : 'Speech files only', sameAs(own.id)].filter(Boolean).join(' · ') });
   return { value: heard(agent.voice?.name) ?? '', options };
 }
 

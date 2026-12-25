@@ -1,8 +1,8 @@
 // The one list of voices an agent can have (3.4.24 faces & voices, PR B): id, provider, label and a low/high tag. Every voice here
 // speaks on EVERY route of its provider that a company uses – OpenAI: Live (gpt-live; codex-live speaks ChatGPT's voice of the same
 // tone, live-voices.ts), the Realtime API socket and the
-// speech model of media.speak; Google: Gemini Live and Gemini speech. A voice that only some of these know (OpenAI's "cove" speaks only
-// in Live, "fable", "nova" and "onyx" only in speech) is not offered, so what an agent picks sounds the same in a call and in a speech file;
+// speech model of media.speak; Google: Gemini Live and Gemini speech. A voice that only some of these know (ChatGPT's "cove" speaks only
+// in Live on a plan, "fable", "nova" and "onyx" only in speech) is not offered, so what an agent picks sounds the same in a call and in a speech file;
 // an agent that has one keeps it on the routes that know it (routeVoice).
 // The agent's voice is plain: Agent.voice.name = an id of this list (no provider prefix). When a call runs on the other provider than the
 // voice's own, voiceOn gives the voice of the same tone there – the same name always the same one – so the agent still sounds like itself.
@@ -38,7 +38,7 @@ export const CHATGPT_VOICES: Readonly<Record<string, string>> = {
   marin: 'vale', coral: 'juniper', sage: 'sol', shimmer: 'maple', alloy: 'vale',
 };
 
-/** The voice only Live knows, and Live's default. */
+/** The voice only Live on a ChatGPT plan knows, and its default (on an API key: runtime/calls/voice/live-voices.ts). */
 export const LIVE_ONLY_VOICES: readonly string[] = ['cove'];
 /** The three only OpenAI's speech model knows besides the catalog's (older settings keep them). */
 export const SPEECH_ONLY_VOICES: readonly string[] = ['fable', 'nova', 'onyx'];
