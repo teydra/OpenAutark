@@ -4,7 +4,8 @@
 // person's own xvfb-run) may end with the app. The service it is in is no sure sign: Electron moves its own process into a scope at its
 // start, newer ones the processes below it as well. 25.12.2026: one of ours (host/linux-screen.ts) ends too, but each start gets a new one.
 // The unit file on the PC is an older version's until the new one has run once: its Xvfb has no mark yet (adoptScreen).
-// Owns: whether this process is in a service, the start outside it, and whether its screen is ours or may go. Never: decides what is started.
+// Owns: whether this process is in a service, the start outside it, whether its screen is ours or may go, and the move to a person's.
+// Never: decides what is started.
 
 import { readdirSync, readFileSync } from 'node:fs';
 import { spawnSync } from '../host/child-process.ts';
@@ -42,6 +43,30 @@ export function adoptScreen(env: NodeJS.ProcessEnv = process.env, pid: number = 
     const [, name, parent] = /^\d+ \((.*)\) \S (\d+) /s.exec(read(`/proc/${read(`/tmp/.X${screen}-lock`).trim()}/stat`)) ?? [];
     if (name === 'Xvfb' && Number(parent) === pid) env.AUTARK_SCREEN = env.DISPLAY;
   } catch { /* no lock file, or its server has ended: nothing to mark */ }
+}
+
+/** What names a desktop to a program. */
+const DESKTOP_ENV = ['DISPLAY', 'WAYLAND_DISPLAY', 'XAUTHORITY', 'DBUS_SESSION_BUS_ADDRESS', 'XDG_CURRENT_DESKTOP', 'XDG_SESSION_TYPE'];
+
+/** The desktop this start was made on, for the app it may find already running (index.ts); none: no screen, or one of ours. */
+export function screenOfStart(env: NodeJS.ProcessEnv = process.env, platform: string = process.platform): Record<string, string> | null {
+  if (platform !== 'linux' || !(env.DISPLAY || env.WAYLAND_DISPLAY) || (env.DISPLAY && env.DISPLAY === env.AUTARK_SCREEN)) return null;
+  return Object.fromEntries(DESKTOP_ENV.flatMap((name) => (env[name] ? [[name, env[name]]] : [])));
+}
+
+/** A company came up on a virtual screen of ours before its person signed in (e.g. after an ssh login): there they would never see its
+ *  window. True: the start that found it came from a desktop (`screen`: its screenOfStart), and what this app starts from now on, its
+ *  own successor first of all, goes there. */
+export function takeScreen(screen: unknown, env: NodeJS.ProcessEnv = process.env): boolean {
+  if (!env.AUTARK_SCREEN || env.DISPLAY !== env.AUTARK_SCREEN || !screen || typeof screen !== 'object') return false;
+  const named = screen as Record<string, unknown>;
+  if (![named.DISPLAY, named.WAYLAND_DISPLAY].some((value) => value && typeof value === 'string')) return false;
+  for (const name of DESKTOP_ENV) {
+    const value = named[name];
+    if (value && typeof value === 'string') env[name] = value; else if (name !== 'DBUS_SESSION_BUS_ADDRESS') delete env[name];
+  }
+  delete env.AUTARK_SCREEN;
+  return true;
 }
 
 /** Whether the X screen this app shows itself on may be gone after the app, with none in its place: a virtual one (Xvfb) that is not

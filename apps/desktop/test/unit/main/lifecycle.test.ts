@@ -37,10 +37,11 @@ test('app paths follow the build layout; AppInfo points the runtime at the app r
 });
 
 test('a start that finds the app here: a window unless it is a background one; while the app ends it starts anew, the launcher\'s excepted', () => {
-  const seen = (argv: string[], running: 'up' | 'ending' | 'starting') => {
+  const seen = (argv: string[], running: 'up' | 'ending' | 'starting', moves?: boolean) => {
     const calls: string[] = [];
-    const desktop = { startAgain: (window: boolean) => { calls.push(window ? 'again:window' : 'again'); return running === 'ending'; } };
-    secondStart(['app.exe', ...argv], running === 'starting' ? null : desktop, () => calls.push('show'));
+    let ending = running === 'ending';
+    const desktop = { requestStop: () => { calls.push('end'); ending = true; }, startAgain: (window: boolean | 'rest') => { calls.push(window === 'rest' ? 'again:rest' : window ? 'again:window' : 'again'); return ending; } };
+    secondStart(['app.exe', ...argv], running === 'starting' ? null : desktop, () => calls.push('show'), moves === undefined ? undefined : () => moves);
     return calls;
   };
   assert.deepEqual(seen([], 'up'), ['again:window', 'show']);
@@ -50,6 +51,12 @@ test('a start that finds the app here: a window unless it is a background one; w
   assert.deepEqual(seen(['--background', '--launcher'], 'ending'), [], 'the wake helper brings it back');
   assert.deepEqual(seen([], 'starting'), ['show'], 'shown once it is up');
   assert.deepEqual(seen(['--background'], 'starting'), []);
+  // Linux: the app is on a virtual screen, and the start came from the person's desktop (linux-service.ts takeScreen)
+  assert.deepEqual(seen([], 'up', true), ['end', 'again:window'], 'opened by hand: it moves there, with its window');
+  assert.deepEqual(seen(['--background', '--sign-in'], 'up', true), ['end', 'again'], 'the sign-in itself: it moves there, without one');
+  assert.deepEqual(seen([], 'up', false), ['again:window', 'show'], 'no desktop, or the app is on one already');
+  for (const argv of [['--background'], ['--background', '--launcher'], ['--background', '--rest-only']]) assert.ok(!seen(argv, 'up', true).includes('end'), `nobody signed in or opened it: ${argv.join(' ')}`);
+  assert.deepEqual(seen([], 'starting', true), ['show'], 'not up yet: nothing that could end in order');
 });
 
 test('forced startup failure requires a test profile and the exact opt-in flag', () => {

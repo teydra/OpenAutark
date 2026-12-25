@@ -46,10 +46,11 @@ test('no start of the app goes past it', () => {
 });
 
 const linux = process.platform === 'linux';
-/** PATH with a loginctl that answers as logind's does, from the files in `$STUB`: `user` (its sessions) and one for each session. */
+/** PATH with a loginctl that answers as logind's does, from the files in `$STUB`: `user` (its sessions) and one for each session;
+ *  asked for no name it answers for the session it was called in (`self`). */
 const stubLogin = (dir: string): string => {
   mkdirSync(path.join(dir, 'bin'));
-  writeFileSync(path.join(dir, 'bin', 'loginctl'), '#!/bin/sh\nif [ "$1" = show-user ]; then [ "$2" = "$(id -u)" ] || exit 1; exec cat "$STUB/user"; fi\n[ "$1" = show-session ] && exec cat "$STUB/$2"\n', { mode: 0o755 });
+  writeFileSync(path.join(dir, 'bin', 'loginctl'), '#!/bin/sh\nif [ "$1" = show-user ]; then [ "$2" = "$(id -u)" ] || exit 1; exec cat "$STUB/user"; fi\n[ "$1" = show-session ] && exec cat "$STUB/${2:-self}"\n', { mode: 0o755 });
   return `${path.join(dir, 'bin')}:${process.env.PATH ?? '/usr/bin:/bin'}`;
 };
 
@@ -68,7 +69,7 @@ test('a screen of this user\'s own is a desktop they are signed in to; a termina
   };
   const ssh = 'Type=tty\nState=active';
   assert.equal(real({}), 'none', 'logind does not know this user: what a PC with only a login screen looks like, too');
-  assert.equal(real({ user: 'Sessions=' }), 'none', 'a lingering user without a session');
+  assert.equal(real({ user: 'Sessions=', self: 'Type=x11\nState=active' }), 'none', 'a lingering user without a session, also when somebody else\'s desktop started this');
   assert.equal(real({ user: 'Sessions=3', 3: ssh }), 'none', 'a terminal');
   assert.equal(real({ user: 'Sessions=3 c2', 3: ssh, c2: 'Type=x11\nState=online' }), 'real', 'a desktop beside it, also when it is not in front');
   assert.equal(real({ user: 'Sessions=c2 3', 3: ssh, c2: 'State=active\nType=wayland' }), 'real', 'in any order');
@@ -117,6 +118,7 @@ test('on a real sh: each start by a company on our screen gets a live one of its
   await until('the second one\'s screen ended', () => !existsSync(lock(two[1].display)));
 
   const greeter = createServer().listen('/tmp/.X11-unix/X98763'); // a live X server this user is not signed in to
+  greeter.on('error', () => undefined); // the socket of a run that was killed: it is there, and that is all it takes
   t.after(() => greeter.close());
   await until('the login screen is up', () => existsSync('/tmp/.X11-unix/X98763'));
   const PATH = stubLogin(dir);

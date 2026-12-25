@@ -36,7 +36,7 @@ import { awaitMacKeyringCopy, deniedBox, guideOrigin, keychainDenied, prepareMac
 import { applyKeyringName, finishKeyringCopy, mayCopyKeyring } from './keyring-name.ts';
 import { addedPasswordStore } from './linux-keyring.ts';
 import { linuxPackageDeps, settleMenuEntry } from './linux-package.ts';
-import { adoptScreen } from './linux-service.ts';
+import { adoptScreen, screenOfStart, takeScreen } from './linux-service.ts';
 import { followPackage, launcherDeps } from './launcher-tasks.ts';
 import { BACKGROUND_FLAG, NOTICES, RESTARTED_FLAG, REST_ONLY_FLAG, beginLaunch, clearFails, installHoldOff, installLockTime, launchSource, readRunState, RunStateMarks, type LaunchNotice } from './launcher.ts';
 import { LAUNCHER_PEER_FLAG, companyLaunchMode, helpClosedCompanies, launchWindowsCompanies, ordinaryLaunchMode } from './launcher-companies.ts';
@@ -120,7 +120,7 @@ const holdOff = (flags.launcher || flags.restOnly) && installHoldOff(installLock
 const mode = profileFailed || holdOff ? 'off' : !flags.launcher ? ordinaryLaunchMode(app.getPath('userData'), flags.signIn) : windowsTask
   ? launchWindowsCompanies({ companies, current: picked, dataDir: app.getPath('userData'), bootAt: session, peer: process.argv.includes(LAUNCHER_PEER_FLAG), now, helper: startHelper })
   : testData ? 'off' : companyLaunchMode(here.dir, app.getPath('userData'));
-const launch = mode !== 'off' && picked !== undefined && app.requestSingleInstanceLock()
+const launch = mode !== 'off' && picked !== undefined && app.requestSingleInstanceLock({ screen: screenOfStart() })
   ? beginLaunch({ dataDir: app.getPath('userData'), source: launchSource(process.platform, flags.launcher), mode, now, bootAt: session, pid: process.pid, restOnly: !!flags.restOnly, byHand: !flags.background && !flags.launcher })
   : null;
 
@@ -236,12 +236,12 @@ function startNormalDesktop(launch: NonNullable<ReturnType<typeof beginLaunch>>)
   const linuxApp = process.platform === 'linux' && app.isPackaged && !testData;
   const settleMenu = () => { if (linuxApp) settleMenuEntry(linuxPackageDeps(app.getVersion())); };
 
-  app.on('second-instance', (_event, argv) => {
+  app.on('second-instance', (_event, argv, _folder, start) => {
     // The menu click after a .deb install still starts the old AppImage and arrives here, in the one already running.
     settleMenu();
     const appImage = process.env.APPIMAGE;
     if (linuxApp && appImage) void followPackage(launcherDeps(app, { platform: process.platform, testMode: false, name: app.getName(), company, dataDir: app.getPath('userData') }), appImage);
-    secondStart(argv, desktop, show);
+    secondStart(argv, desktop, show, () => takeScreen((start as { screen?: unknown } | null)?.screen));
   });
   app.on('activate', show);
 

@@ -83,7 +83,7 @@ export interface DesktopOptions {
 }
 
 export interface Desktop {
-  show(): void; startAgain(window: boolean | 'rest'): boolean; // a second start: true while this one ends (shutdown.ts)
+  show(): void; requestStop(): void; startAgain(window: boolean | 'rest'): boolean; // a second start: true while this one ends (shutdown.ts)
   /** Settles when this company's runtime is up for the first time (index.ts wakes the other companies after an update then). */
   runtimeUp: Promise<void>;
 }
@@ -445,5 +445,5 @@ export async function startDesktop(options: DesktopOptions): Promise<Desktop> {
   if (!company) settleAfterStart({ dataDir: paths.data, version: app.getVersion(), launcher, log: line => log.line(line) }); // a Mac self-update's leftovers
   if (!options.background) mainWindow.show();
   void broker.start(); // after the window: its dialog stands on it (a background start asks nothing)
-  return { show: () => mainWindow.show(), startAgain: window => stop.startAgain(window), runtimeUp };
+  return { show: () => mainWindow.show(), requestStop: () => stop.requestStop(), startAgain: window => stop.startAgain(window), runtimeUp };
 }

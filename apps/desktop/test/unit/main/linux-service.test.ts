@@ -10,7 +10,7 @@ import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'no
 import os from 'node:os';
 import path from 'node:path';
 import { setTimeout as wait } from 'node:timers/promises';
-import { adoptScreen, isServiceCgroup, onPassingScreen, serviceArgs } from '../../../src/main/linux-service.ts';
+import { adoptScreen, isServiceCgroup, onPassingScreen, screenOfStart, serviceArgs, takeScreen } from '../../../src/main/linux-service.ts';
 
 const LAUNCHER = '0::/user.slice/user-1000.slice/user@1000.service/app.slice/autark-launcher.service\n';
 const DESKTOP = '0::/user.slice/user-1000.slice/user@1000.service/app.slice/app-gnome-autark-4711.scope\n';
@@ -78,6 +78,26 @@ test('the screen of a service an older version wrote gets its mark: an Xvfb that
   assert.equal(mark({}), undefined);
   assert.equal(mark({ DISPLAY: ':99' }, undefined, 'darwin'), undefined);
   assert.match(readFileSync(new URL('../../../src/main/index.ts', import.meta.url), 'utf8'), /\nadoptScreen\(\);[^\n]*\r?\nconst brokerRun = /, 'before the first start of anything');
+});
+
+test('an app on our virtual screen goes to the desktop a later start came from; one on a person\'s screen stays', () => {
+  const ours = { DISPLAY: ':99', AUTARK_SCREEN: ':99', XDG_CURRENT_DESKTOP: 'old', DBUS_SESSION_BUS_ADDRESS: 'unix:path=/run/user/1000/bus', HOME: '/home/a' };
+  const x11 = { DISPLAY: ':0', XAUTHORITY: '/run/user/1000/xauth', XDG_SESSION_TYPE: 'x11', SOME_TOKEN: 'x' };
+  assert.deepEqual(screenOfStart(x11, 'linux'), { DISPLAY: ':0', XAUTHORITY: '/run/user/1000/xauth', XDG_SESSION_TYPE: 'x11' }, 'only what names the desktop goes to the other process');
+  assert.deepEqual(screenOfStart({ WAYLAND_DISPLAY: 'wayland-0' }, 'linux'), { WAYLAND_DISPLAY: 'wayland-0' });
+  assert.equal(screenOfStart(ours, 'linux'), null, 'another company on our screens opened it: no desktop');
+  assert.equal(screenOfStart({ XDG_SESSION_TYPE: 'tty' }, 'linux'), null, 'an ssh login');
+  assert.equal(screenOfStart(x11, 'win32'), null);
+
+  const taken = (env: NodeJS.ProcessEnv, screen: unknown) => { const now = { ...env }; return [takeScreen(screen, now), now] as const; };
+  assert.deepEqual(taken(ours, screenOfStart(x11, 'linux')), [true, { DISPLAY: ':0', XAUTHORITY: '/run/user/1000/xauth', XDG_SESSION_TYPE: 'x11', DBUS_SESSION_BUS_ADDRESS: 'unix:path=/run/user/1000/bus', HOME: '/home/a' }], 'without the mark: the next start stays on it');
+  assert.deepEqual(taken(ours, { WAYLAND_DISPLAY: 'wayland-0' }), [true, { WAYLAND_DISPLAY: 'wayland-0', DBUS_SESSION_BUS_ADDRESS: 'unix:path=/run/user/1000/bus', HOME: '/home/a' }], 'and the old number is gone');
+  for (const [env, screen] of [[ours, null], [ours, undefined], [ours, {}], [ours, { DISPLAY: 7 }], [ours, 'x'], [{ DISPLAY: ':0' }, x11], [{ DISPLAY: ':1', AUTARK_SCREEN: ':99' }, x11], [{}, x11]] as Array<[NodeJS.ProcessEnv, unknown]>) {
+    assert.deepEqual(taken(env, screen), [false, env], JSON.stringify([env, screen]));
+  }
+  const index = readFileSync(new URL('../../../src/main/index.ts', import.meta.url), 'utf8');
+  assert.match(index, /requestSingleInstanceLock\(\{ screen: screenOfStart\(\) \}\)/);
+  assert.match(index, /app\.on\('second-instance', \(_event, argv, _folder, start\) => \{[\s\S]{0,700}?secondStart\(argv, desktop, show, \(\) => takeScreen\(/);
 });
 
 test('the app asks for its own screen before it lets a still company rest', () => {
