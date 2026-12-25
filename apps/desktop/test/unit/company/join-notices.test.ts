@@ -1,0 +1,176 @@
+// 11.1.30: a request to join tells the person on every device that shows it (devices/join-notices.ts), over the real pairing
+// flow between simulated PCs (rig.ts). Each PC has a notification service of its own and a phone on it: what its windows,
+// its phones, the PC itself and the push services were told is written down here. One ring each, however often the list
+// changes; the notice goes wherever the request is answered; a device that may not show a request hears nothing of it.
+// Owns: these assertions only. Never: a real notice, a push service or a phone.
+
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import type { EventMap } from '../../../src/shared/api/events.ts';
+import type { RemoteIncoming } from '../../../src/shared/model/remote.ts';
+import { joinTag, startJoinNotices } from '../../../src/runtime/devices/join-notices.ts';
+import { ownDevice } from '../../../src/runtime/devices/phones/whose.ts';
+import { Notifications } from '../../../src/runtime/notify/service.ts';
+import { DELIVERY_GRACE_MS, REQUEST_TTL_MS } from '../../../src/runtime/remote/request-limits.ts';
+import { joinEventFor } from '../../../src/runtime/rpc/join-codes.ts';
+import { SettingsStore } from '../../../src/runtime/settings/service.ts';
+import { ManualClock, fakeHost, memoryDb, recordingBus, silentLog } from '../devices/fakes.ts';
+import { World, settle, type Dev } from './rig.ts';
+
+type Note = EventMap['notify'];
+
+/** What one PC told: its windows, the phones on it, its own notices (shown and closed), web push here and to the other PCs. */
+interface Ears { window: Note[]; phone: Note[]; pc: string[]; closed: string[]; web: string[]; relayed: string[] }
+
+/** The PC's notifications and join notices, wired as devices/connect.ts wires them, with the person sitting at the PC. */
+function ears(dev: Pick<Dev, 'db' | 'bus' | 'clock' | 'numbers' | 'tell'>, online: (id: string) => boolean): Ears {
+  const heard: Ears = { window: [], phone: [], pc: [], closed: [], web: [], relayed: [] };
+  const { db, bus, clock } = dev;
+  const host = {
+    ...fakeHost(),
+    notify: async (input: { tag?: string }) => { heard.pc.push(input.tag ?? ''); return true; },
+    unnotify: async (tag: string) => { heard.closed.push(tag); },
+  };
+  const notifications = new Notifications({
+    bus, host, clock, log: silentLog, atPc: async () => true, relay: (pushed) => { heard.relayed.push(pushed.tag ?? ''); },
+    settings: new SettingsStore({ db, bus, clock, env: { locale: 'en-US', timezone: 'Europe/Berlin' } }),
+  });
+  notifications.addChannel((pushed) => { heard.web.push(pushed.tag ?? ''); });
+  bus.on('notify', (note) => { // who hears it: rpc/server.ts
+    if (note.to !== 'phone') heard.window.push(note);
+    if (note.to !== 'pc') heard.phone.push(note);
+  });
+  const notices = startJoinNotices({ bus, clock, db, host, log: silentLog, notifications, numbers: dev.numbers }, {
+    online, mine: (id) => ownDevice({ db, numbers: () => dev.numbers }, id),
+  });
+  dev.tell = notices.tell;
+  return heard;
+}
+const earsOf = (dev: Dev): Ears => ears(dev, (id) => dev.mesh.online(id));
+
+const tags = (notes: Note[], clear: boolean) => notes.filter((note) => Boolean(note.clear) === clear).map((note) => note.tag);
+/** Rang and taken back, in the window, on the phone and at the PC itself. */
+const rung = (heard: Ears) => [tags(heard.window, false), tags(heard.phone, false), heard.pc];
+const gone = (heard: Ears) => [tags(heard.window, true), tags(heard.phone, true), heard.closed];
+const thrice = (...list: string[]) => [list, list, list];
+
+const ALPHA = 'http://10.0.0.1:47812', BETA = 'http://10.0.0.2:47812';
+
+/** Alpha's company and Beta, linked; from now on only `holder` answers codes, so it holds every request. */
+async function pair(join: 'own' | 'member', holder: 'Alpha' | 'Beta') {
+  const world = new World({ realNumbers: true });
+  const a = await world.add('Alpha', ALPHA);
+  await settle();
+  const b = await world.add('Beta', BETA, { setUp: false });
+  await world.ask(b, join === 'own' ? a.company.ids().myId! : a.company.ids().companyId!, join === 'own' ? undefined : 'Bea');
+  a.remote.decide(a.remote.state().incoming[0]!.id, true);
+  await settle(20);
+  assert.ok(a.mesh.online(b.identity.deviceId), 'linked');
+  assert.equal(a.numbers.self()!.user === b.numbers.self()!.user, join === 'own', 'one person, or two');
+  const quiet = holder === 'Alpha' ? b : a;
+  quiet.findable = false;
+  quiet.remote.refresh();
+  return { world, a, b, onA: earsOf(a), onB: earsOf(b) };
+}
+
+let next = 3;
+/** A new PC asks with this code; its request as `holder` holds it. */
+async function newcomer(world: World, holder: Dev, code: string, name?: string): Promise<{ dev: Dev; row: RemoteIncoming }> {
+  const before = new Set(holder.remote.state().incoming.map((row) => row.id));
+  const dev = await world.add(`New ${next}`, `http://10.0.0.${next++}:47812`, { setUp: false });
+  await world.ask(dev, code, name);
+  await settle();
+  const row = holder.remote.state().incoming.find((entry) => !before.has(entry.id) && !entry.via);
+  assert.ok(row, 'the request is held there');
+  return { dev, row };
+}
+
+test('a request at one PC rings once on it, on the other PC and on the phone of each – at once, with the person at both', async () => {
+  const { world, a, b, onA, onB } = await pair('own', 'Alpha');
+  const { dev, row } = await newcomer(world, a, a.company.ids().companyId!, 'Cid');
+  const tag = joinTag(row.id);
+  assert.deepEqual(rung(onA), thrice(tag), 'the PC that holds it, and its phone');
+  assert.deepEqual(rung(onB), thrice(tag), 'the other PC, and its phone');
+  assert.deepEqual([onA.web, onA.relayed], [[tag], [tag]], 'browsers: the holder pushes to its own and to those of the other PC');
+  assert.deepEqual([onB.web, onB.relayed], [[], []], 'so the other PC pushes to none of them a second time');
+  const mine = dev.remote.state().outgoing!.code;
+  for (const note of [onA.phone[0]!, onB.phone[0]!]) {
+    assert.ok(note.title.endsWith(` · code ${mine}`), 'the code the new device shows');
+    assert.deepEqual([note.kind, note.toast, note.push, note.route], ['important', true, true, '#/settings/devices']);
+    assert.ok(note.closeAfterMs! > 0 && note.closeAfterMs! <= REQUEST_TTL_MS + DELIVERY_GRACE_MS, 'it stands as long as the request');
+    const agent = joinEventFor({ kind: 'owner', agentId: 'ag_tom' }, 'notify', note) as Note;
+    assert.ok(!agent.title.includes(mine), 'a session that is not the person hears it without the code');
+  }
+
+  const before = JSON.stringify(b.remote.state().incoming);
+  await dev.remote.joinAs('Cid C.');
+  await settle();
+  assert.notEqual(JSON.stringify(b.remote.state().incoming), before, 'the list changed and went out again');
+  assert.deepEqual([rung(onA), rung(onB)], [thrice(tag), thrice(tag)], 'no second ring');
+  assert.deepEqual([gone(onA), gone(onB)], [thrice(), thrice()], 'and nothing taken back while it is open');
+});
+
+test('answered on one device, the notice goes on every device; the next request rings again', async () => {
+  const { world, a, b, onA, onB } = await pair('own', 'Alpha');
+  const first = await newcomer(world, a, a.company.ids().companyId!, 'Cid');
+  a.remote.decide(first.row.id, false);
+  await settle(20);
+  const one = joinTag(first.row.id);
+  assert.deepEqual([gone(onA), gone(onB)], [thrice(one), thrice(one)], 'declined at the holder');
+  const back = onB.phone.find((note) => note.clear)!;
+  assert.deepEqual([back.taskId, back.toast, back.title], [first.row.id, false, ''], 'the phone app closes it by its id and shows nothing');
+
+  const second = await newcomer(world, a, a.company.ids().companyId!, 'Dora');
+  await b.remote.decide(second.row.id, true);
+  await settle(20);
+  assert.equal(second.dev.remote.state().outgoing?.status, 'accepted');
+  const two = joinTag(second.row.id);
+  assert.deepEqual([rung(onA), rung(onB)], [thrice(one, two), thrice(one, two)], 'one ring per request');
+  assert.deepEqual([gone(onA), gone(onB)], [thrice(one, two), thrice(one, two)], 'accepted on the other PC');
+});
+
+test('a device that may not show a request gets neither its row nor its notice', async () => {
+  const { world, a, b, onA, onB } = await pair('member', 'Beta');
+  const own = await newcomer(world, b, b.company.ids().myId!);
+  assert.equal(own.row.kind, 'personal');
+  assert.deepEqual(rung(onB), thrice(joinTag(own.row.id)), 'Bea hears of her new device');
+  assert.equal(a.remote.state().incoming.length, 0, 'no row at another person\'s PC');
+  b.remote.decide(own.row.id, false);
+  await settle(20);
+  assert.deepEqual(onA, { window: [], phone: [], pc: [], closed: [], web: [], relayed: [] }, 'and not a word of it, neither its ring nor its end');
+
+  const joins = await newcomer(world, b, a.company.ids().companyId!, 'Cid');
+  const tag = joinTag(joins.row.id);
+  assert.deepEqual(rung(onA), thrice(tag), 'a request every device of the company shows does ring there');
+  assert.deepEqual([onA.web, onA.relayed], [[tag], []], 'also in the browsers of that PC: Bea\'s PC does not reach them');
+});
+
+test('a link that goes is no answer: the notice stays, does not ring again when the link is back, and goes with the answer', async () => {
+  const { world, a, b, onB } = await pair('own', 'Alpha');
+  const { row } = await newcomer(world, a, a.company.ids().companyId!, 'Cid');
+  const tag = joinTag(row.id);
+  (await b.mesh.connect(a.identity.deviceId)).channel.close();
+  await settle();
+  assert.equal(b.mesh.online(a.identity.deviceId), false);
+  assert.equal(b.remote.state().incoming.length, 0, 'the row went with the link');
+  assert.deepEqual([rung(onB), gone(onB)], [thrice(tag), thrice()], 'its notice did not');
+  for (const pc of [a, b]) pc.mesh.reconnect();
+  await settle(20);
+  assert.deepEqual(b.remote.state().incoming.map((entry) => entry.id), [row.id], 'the row is back');
+  assert.deepEqual([rung(onB), gone(onB)], [thrice(tag), thrice()], 'without a second ring');
+  a.remote.decide(row.id, false);
+  await settle(20);
+  assert.deepEqual(gone(onB), thrice(tag));
+});
+
+test('a request whose time is over does not ring', () => {
+  const clock = new ManualClock();
+  const dev = { db: memoryDb(), bus: recordingBus().bus, clock, numbers: undefined } as unknown as Dev;
+  const heard = ears(dev, () => true);
+  const row = (id: string, left: number): RemoteIncoming => ({ id, kind: 'company', deviceKind: 'pc', deviceId: 'dev_new', name: 'New', fingerprint: 'f'.repeat(64), code: '0000', expiresAt: clock.now() + left, via: { deviceId: 'dev_other', name: 'Other' } });
+  const say = (...incoming: RemoteIncoming[]) => dev.bus.emit('remote.updated', { incoming } as unknown as EventMap['remote.updated']);
+  say(row('rr_1', 0));
+  assert.deepEqual(rung(heard), thrice(), 'too late to answer');
+  say(row('rr_2', 1000), row('rr_2', 1000));
+  assert.deepEqual(rung(heard), thrice(joinTag('rr_2')));
+});
