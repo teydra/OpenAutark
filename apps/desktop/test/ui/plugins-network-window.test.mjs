@@ -15,6 +15,7 @@ import { fileURLToPath } from 'node:url';
 import { _electron as electron } from 'playwright-core';
 import { connect } from '../e2e/lib/runtime-client.mjs';
 import { runtimeInfo } from './lib/runtime-info.mjs';
+import { switchToSecure } from './lib/secure-mode.mjs';
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..');
 /** Longer than a peer connection takes to ask a second and a third time. */
@@ -100,11 +101,13 @@ test('a dashboard\'s network follows its setting', { timeout: 300_000 }, async (
   await window.locator('.rail-item').getByRole('button', { name: 'Garden', exact: true }).click();
   await frame.locator('#word', { hasText: 'Empty' }).waitFor();
 
-  /** Shows the dashboard under this setting and mode, and gives what arrived. */
-  const arrives = async (word, { internet, mode, held }) => {
+  const until = async (check, what) => {
+    for (const end = Date.now() + 60_000; !(await check()); await window.waitForTimeout(150)) assert.ok(Date.now() < end, what);
+  };
+  /** Shows the dashboard under this setting, and gives what arrived. */
+  const arrives = async (word, { internet, held }) => {
     const heard = await listeners();
     try {
-      await rpc.call('settings.update', { security: { mode } });
       await writeFile(path.join(garden, 'plugin.json'), JSON.stringify({ title: 'Garden', internet }));
       for (let tries = 0; ; tries++) {
         const [plugin] = await rpc.call('plugins.list');
@@ -123,10 +126,14 @@ test('a dashboard\'s network follows its setting', { timeout: 300_000 }, async (
   };
   const nothing = (got) => Object.values(got).every((count) => count === 0);
 
-  const open = await arrives('With the web', { internet: true, mode: 'trust', held: false });
+  // a fresh company is in Trust AI
+  const open = await arrives('With the web', { internet: true, held: false });
   assert.ok(Object.values(open).every((count) => count > 0), `the listeners hear each way: ${JSON.stringify(open)}`);
-  const closed = await arrives('Without it', { internet: false, mode: 'trust', held: false });
-  const secure = await arrives('Secure mode', { internet: true, mode: 'secure', held: true });
+  const closed = await arrives('Without it', { internet: false, held: false });
+  const dashboard = await window.evaluate(() => location.hash);
+  await switchToSecure({ page: window, rpc, until });
+  await window.evaluate((hash) => { location.hash = hash; }, dashboard);
+  const secure = await arrives('Secure mode', { internet: true, held: true });
   assert.ok(nothing(closed), `without the setting: ${JSON.stringify(closed)}`);
   assert.ok(nothing(secure), `in Secure mode: ${JSON.stringify(secure)}`);
 });
