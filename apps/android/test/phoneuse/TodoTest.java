@@ -455,7 +455,7 @@ public final class TodoTest {
         // Einfach-Runde 29.11.2026: a send is a task through tasks.addLine – no chat line, no chat lookup, no quickCreate for it;
         // the toast names the task and who got it (rebuild tasks P7: its agent owner, else the assistant that sorts it)
         String sendPath = button.substring(button.indexOf("private void submit(String text,"), button.indexOf("private Outbox.Wire wire("));
-        check(sendPath.contains("chat = to == null ? null : BubbleNow.to(to);") && sendPath.contains("outbox.putAll(company, body, parts, System.currentTimeMillis(), chat, exact ? state : null)") && sendPath.contains("outbox.round(wire(link), link.origin())")
+        check(sendPath.contains("chat = to == null ? null : BubbleNow.to(to);") && sendPath.contains("outbox.putAll(company, body, parts, System.currentTimeMillis(), chat, state, exact)") && sendPath.contains("outbox.round(wire(link), link.origin())")
                 && sendPath.contains("BubbleChat.receiverId(result)") && sendPath.contains("agentName(link, receiver)") && sendPath.contains("BubbleChat.taskTitle(result)"));
         check(!sendPath.contains("messages.send") && !sendPath.contains("ui.state") && !sendPath.contains("chats.get") && !sendPath.contains("chatTarget(") && !sendPath.contains("lastChatId"));
         check(!button.contains("tasks.quickCreate\"") && !button.contains("\"chats.direct\""));

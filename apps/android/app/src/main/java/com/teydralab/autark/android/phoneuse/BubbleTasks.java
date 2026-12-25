@@ -104,6 +104,7 @@ public final class BubbleTasks {
                 if (note != null) one.put("note", note);
                 one.put("at", entry.at);
                 if (entry.line != null) one.put("line", Json.map("store", Json.str(entry.line, "store"), "rev", ((Number) entry.line.get("rev")).longValue()));
+                if (entry.more()) one.put("more", true);
                 out.add(one);
             }
         }

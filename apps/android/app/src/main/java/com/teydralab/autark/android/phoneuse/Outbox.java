@@ -118,8 +118,10 @@ final class Outbox {
         final String text;
         final long at;
         final List<Item> files;
-        /** The agreed state of the shared line it was sent from unchanged, {store, rev}, or null. */
+        /** The agreed state of the shared line it was made of, {store, rev}, or null: the page lets go of that line. */
         Map<String, Object> line;
+        /** It holds more than that line (a screenshot, a note), so it goes under an id of its own: the page's copy is less than this one. */
+        boolean more() { return line != null && !clientId.equals(lineId(line)); }
         Entry(String id, String place, String clientId, String text, long at, List<Item> files) {
             this(id, place, clientId, text, at, files, "task", null, null);
         }
@@ -202,7 +204,7 @@ final class Outbox {
 
     /** One entry, whatever number of files. */
     synchronized Entry put(String place, String text, List<Part> parts, long now, Map<String, Object> chat) throws IOException {
-        Entry entry = store(place, text, parts, now, chat, null);
+        Entry entry = store(place, text, parts, now, chat, null, false);
         settle(entry);
         changed.run();
         return entry;
@@ -211,7 +213,7 @@ final class Outbox {
     /** Writes an entry for the company at `place`: put.json, its files, entry.json last (an entry never names a file that is not there yet).
      *  `chat`: the chat it goes into (BubbleNow.to), also with `spoken` (BubbleChat.spokenAt) – without a chat, or null: it is a task, with `slotAt` when its time was said.
      *  settle() has to follow. */
-    private Entry store(String place, String text, List<Part> parts, long now, Map<String, Object> chat, Map<String, Object> line) throws IOException {
+    private Entry store(String place, String text, List<Part> parts, long now, Map<String, Object> chat, Map<String, Object> line, boolean exact) throws IOException {
         String id = "e" + now + "-" + UUID.randomUUID().toString().substring(0, 8);
         File dir = new File(folder, id);
         if (!dir.mkdirs()) throw new IOException("no outbox folder");
@@ -221,7 +223,7 @@ final class Outbox {
             files.add(new Item(there ? null : files.size() + ".bin", part.name, part.mime, part.fileId, part.file == null ? null : part.file.getPath()));
         }
         boolean task = !forChat(chat);
-        Entry entry = new Entry(id, place == null ? "" : place, task && line != null ? lineId(line) : UUID.randomUUID().toString(),
+        Entry entry = new Entry(id, place == null ? "" : place, task && line != null && exact ? lineId(line) : UUID.randomUUID().toString(),
                 text == null ? "" : text, now, files, task ? "task" : "chat", null, chat == null ? null : new java.util.LinkedHashMap<>(chat)); // its marks are its own
         if (task) entry.line = line;
         try {
@@ -267,7 +269,7 @@ final class Outbox {
         if (left.isEmpty() && !files.isEmpty()) left.add(rows.isEmpty() ? "" : rows.get(0));
         List<Entry> out = new ArrayList<>();
         try {
-            for (int i = 0; i < left.size(); i++) storeAll(out, place, left.get(i), i == 0 ? files : new ArrayList<>(), now + i * 1_000L, Json.map(WAIT, true), null);
+            for (int i = 0; i < left.size(); i++) storeAll(out, place, left.get(i), i == 0 ? files : new ArrayList<>(), now + i * 1_000L, Json.map(WAIT, true), null, false);
         } catch (IOException | RuntimeException error) { takeBack(out); throw error; }
         for (Entry entry : out) settle(entry);
         if (!out.isEmpty()) changed.run();
@@ -308,14 +310,16 @@ final class Outbox {
 
     /** put() for any number of files: Autark takes BubbleChat.FILES_MAX with one line, so more (hours of sound nobody heard)
      *  go in entries of their own right behind it, each saying where it belongs. All of them stand, or none. */
-    synchronized List<Entry> putAll(String place, String text, List<Part> parts, long now, Map<String, Object> chat) throws IOException { return putAll(place, text, parts, now, chat, null); }
+    synchronized List<Entry> putAll(String place, String text, List<Part> parts, long now, Map<String, Object> chat) throws IOException { return putAll(place, text, parts, now, chat, null, false); }
 
-    /** `line`: the agreed state of the shared line {store, rev} these words and files are exactly, or null (Entry.line). */
-    synchronized List<Entry> putAll(String place, String text, List<Part> parts, long now, Map<String, Object> chat, Map<String, Object> line) throws IOException {
-        Map<String, Object> state = parts.size() > BubbleChat.FILES_MAX ? null : line;
-        if (state != null) for (Entry one : entries()) if (one.clientId.equals(lineId(state))) state = null; // the same words once more are another task
+    /** `line`: the agreed state of the shared line {store, rev} it is made of, or null (Entry.line). `exact`: these words and files are
+     *  all of that line, so either side sends it under the same id. With more it has its own: Autark keeps the first of an id, without the rest. */
+    synchronized List<Entry> putAll(String place, String text, List<Part> parts, long now, Map<String, Object> chat, Map<String, Object> line, boolean exact) throws IOException {
+        boolean again = false; // the same words once more are another task
+        if (line != null) for (Entry one : entries()) again |= one.line != null && lineId(one.line).equals(lineId(line));
+        Map<String, Object> state = again ? null : line;
         List<Entry> out = new ArrayList<>();
-        try { storeAll(out, place, text, parts, now, chat, state); }
+        try { storeAll(out, place, text, parts, now, chat, state, exact && parts.size() <= BubbleChat.FILES_MAX); }
         catch (IOException | RuntimeException error) { takeBack(out); throw error; }
         // Clear the old draft before a round can deliver and remove the last proof of ownership.
         for (Entry entry : out) settle(entry);
@@ -324,11 +328,11 @@ final class Outbox {
     }
 
     /** Writes the entries of one message behind `out`; settle() or, after a failure, takeBack() has to follow. */
-    private void storeAll(List<Entry> out, String place, String text, List<Part> parts, long now, Map<String, Object> chat, Map<String, Object> line) throws IOException {
+    private void storeAll(List<Entry> out, String place, String text, List<Part> parts, long now, Map<String, Object> chat, Map<String, Object> line, boolean exact) throws IOException {
         int from = 0, more = 0;
         do {
             int to = Math.min(parts.size(), from + BubbleChat.FILES_MAX);
-            out.add(store(place, more == 0 ? text : forChat(chat) ? BubbleChat.MORE_HERE : BubbleChat.MORE, parts.subList(from, to), now + more++, chat, line));
+            out.add(store(place, more == 0 ? text : forChat(chat) ? BubbleChat.MORE_HERE : BubbleChat.MORE, parts.subList(from, to), now + more, chat, more++ == 0 ? line : null, exact));
             from = to;
         } while (from < parts.size());
     }

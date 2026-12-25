@@ -42,7 +42,7 @@ public final class BubbleTasksTest {
         check(heard.size() == 1 && list(last(heard)).isEmpty() && Boolean.TRUE.equals(Json.object(last(heard)).get("away")), "no bubble runs: nothing to show, said at once");
 
         String held = outbox.putAll(HERE, "water the plants", List.of(new Outbox.Part("dictation.wav", "audio/wav", new byte[] {1}), new Outbox.Part("shot.jpg", "image/jpeg", new byte[] {2}), new Outbox.Part("a.pdf", "application/pdf", new byte[] {3})), 1_000, Json.map(Outbox.WAIT, true)).get(0).id;
-        String goes = outbox.putAll(HERE, "call Ben", List.of(), 2_000, null, Json.map("store", "s1", "rev", 7L)).get(0).id;
+        String goes = outbox.putAll(HERE, "call Ben", List.of(), 2_000, null, Json.map("store", "s1", "rev", 7L), true).get(0).id;
         String chat = outbox.putAll(HERE, "on my way", List.of(), 3_000, Json.map("chat", "ch_1", "name", "Mia")).get(0).id;
         outbox.putAll(THERE, "of the other company", List.of(), 4_000);
         outbox.putLine(HERE, "job", "a line for a run", 5_000);
@@ -58,7 +58,11 @@ public final class BubbleTasksTest {
         check(at(all, 0).get("state").equals("held") && at(all, 1).get("state").equals("waiting"), "what waits for him, what goes by itself");
         check(at(all, 0).get("text").equals("water the plants") && ((Number) at(all, 0).get("at")).longValue() == 1_000 && !at(all, 0).containsKey("line") && !at(all, 0).containsKey("note"), "its words");
         check(Json.write(at(all, 0).get("files")).equals("[{\"name\":\"dictation.wav\",\"kind\":\"audio\"},{\"name\":\"shot.jpg\",\"kind\":\"image\"},{\"name\":\"a.pdf\",\"kind\":\"file\"}]"), "its files: " + Json.write(at(all, 0).get("files")));
-        check(Json.write(at(all, 1).get("line")).equals("{\"store\":\"s1\",\"rev\":7}"), "the agreed line it was");
+        check(Json.write(at(all, 1).get("line")).equals("{\"store\":\"s1\",\"rev\":7}") && !at(all, 1).containsKey("more"), "the agreed line it was");
+        Outbox shots = new Outbox(Files.createTempDirectory("bubble-tasks-shot").toFile());
+        shots.putAll(HERE, "call Ben", List.of(new Outbox.Part("shot.jpg", "image/jpeg", new byte[] {2})), 1, null, Json.map("store", "s1", "rev", 7L), false);
+        Map<?, ?> shot = (Map<?, ?>) BubbleTasks.list(shots, HERE).get(0);
+        check(Json.write(shot.get("line")).equals("{\"store\":\"s1\",\"rev\":7}") && Boolean.TRUE.equals(shot.get("more")), "with a screenshot: that line, and more than it");
         check("Mia".equals(at(all, 2).get("to")), "who it is for");
 
         BubbleTasks.changed();

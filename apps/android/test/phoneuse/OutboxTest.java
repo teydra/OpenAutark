@@ -762,13 +762,32 @@ public final class OutboxTest {
     private static void agreedLine(File folder) throws Exception {
         Outbox outbox = new Outbox(folder);
         Map<String, Object> line = Json.map("store", "s1", "rev", 7L);
-        Outbox.Entry entry = outbox.putAll(HERE, "Buy milk", List.of(), 1, null, line).get(0);
-        check("line-s1-7".equals(entry.clientId) && entry.fields == null, "its id: " + entry.clientId);
+        Outbox.Entry entry = outbox.putAll(HERE, "Buy milk", List.of(), 1, null, line, true).get(0);
+        check("line-s1-7".equals(entry.clientId) && entry.fields == null && !entry.more(), "its id: " + entry.clientId);
         Outbox.Entry kept = new Outbox(folder).entries().get(0);
         check("s1".equals(kept.line.get("store")) && ((Number) kept.line.get("rev")).longValue() == 7 && kept.clientId.equals("line-s1-7"), "after a restart, too");
         Outbox.Entry edited = outbox.edit(kept.id, "Buy bread");
         check(edited.line == null && edited.clientId.length() == 36 && new Outbox(folder).entries().get(0).line == null, "other words are not that state any more");
-        check(outbox.putAll(HERE, "Hi", List.of(), 2, Json.map("chat", "ch_1"), line).get(0).clientId.length() == 36, "a chat message never has it");
+        check(outbox.putAll(HERE, "Hi", List.of(), 2, Json.map("chat", "ch_1"), line, true).get(0).clientId.length() == 36, "a chat message never has it");
+
+        // with a screenshot it is more than the line: marked for the page, but under its own id, or the page's bare copy could be the one Autark keeps
+        Map<String, Object> next = Json.map("store", "s1", "rev", 8L);
+        String shot = outbox.putAll(HERE, "Call Ben", List.of(new Outbox.Part("shot.jpg", "image/jpeg", new byte[] { 1 })), 3, null, next, false).get(0).id;
+        outbox.put(HERE, "Sweep the yard", List.of(), 4);
+        Outbox.Entry more = byId(new Outbox(folder), shot);
+        check(more.more() && more.clientId.length() == 36 && ((Number) more.line.get("rev")).longValue() == 8 && more.files.size() == 1, "its mark, its own id and its screenshot, after a restart too");
+        Outbox.Entry again = outbox.putAll(HERE, "Call Ben", List.of(), 5, null, next, true).get(0);
+        check(again.line == null && again.clientId.length() == 36, "the same words once more are another task");
+        check(outbox.edit(shot, "Call Bob").line == null && !byId(outbox, shot).more(), "other words are not that line any more");
+        List<Outbox.Part> many = new ArrayList<>();
+        for (int i = 0; i <= BubbleChat.FILES_MAX; i++) many.add(new Outbox.Part(i + ".jpg", "image/jpeg", new byte[] { 1 }));
+        List<Outbox.Entry> two = outbox.putAll(HERE, "All of them", many, 6, null, Json.map("store", "s1", "rev", 9L), true);
+        check(two.size() == 2 && two.get(0).more() && two.get(1).line == null, "too many files for one: the first has the mark, none the one id");
+    }
+
+    private static Outbox.Entry byId(Outbox outbox, String id) {
+        for (Outbox.Entry entry : outbox.entries()) if (entry.id.equals(id)) return entry;
+        throw new AssertionError("no entry " + id);
     }
 
     /** What the shared line has no place for (DraftSync): one waiting entry per row, the files with the first, none twice, all or none. */
@@ -850,7 +869,7 @@ public final class OutboxTest {
 
     /** TodoButton: Send and the hold put an entry, one loop sends it with the waiting rule, no ping, a late answer reconnects. */
     private static void wiring(String button, String link) throws Exception {
-        check(button.contains("entry = put(company, text, post, page, new ArrayList<>(), marks, to, at, state);")
+        check(button.contains("entry = put(company, text, post, page, new ArrayList<>(), marks, to, at, state, same);")
                 && button.contains("entry = put(company, text, said, page, voice, marks, null, 0);"), "Send and the hold put an entry, the hold always a task");
         check(button.contains("Outbox.Round round = outbox.round(wire(link), link.origin());") && button.contains("main.postDelayed(outboxRound, Again.againIn(outboxTries, Again.SEND));"), "one loop with the waiting rule");
         check(button.contains("sendOutbox(); // the link stands (again)") && link.contains("tellLinked(); // the link stands (again)"), "a link that stands again starts a round");

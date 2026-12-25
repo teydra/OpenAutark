@@ -154,6 +154,25 @@ test('sent here while a list of the bubble is on its way: one of the two copies 
   assert.ok(mayLeave());
 });
 
+test('the bubble sent the line with a screenshot: its task is never hidden or deleted for the copy here, and that copy goes', async () => {
+  const shot = { id: 'e5', text: 'line-s-5', files: [{ name: 'Screenshot 1.jpg', kind: 'image' }], state: 'held', at: 1, line: { store: 's', rev: 5 }, more: true };
+  list(shot);
+  assert.deepEqual(bubbleLines(), [{ store: 's', rev: 5 }], 'the field here lets go of the line');
+  waitingLines.value = [own('line-s-5', 2)];
+  steps = [];
+  list(shot);
+  assert.deepEqual(steps, ['leave line-s-5', 'bubble'], 'also when it waits for him there');
+  assert.ok(mayLeave());
+  assert.deepEqual(unsentTasks.value.map(({ id }) => id), ['e5', 'line-s-5'], 'until then both are seen');
+  sent = [];
+  const mine = new UnsentEdit(unsentTasks.value[1]!, sync);
+  await mine.write('line-s-5 and more'); await mine.send(); await mine.remove();
+  assert.deepEqual(messages(), [], 'no step on this copy touches the screenshot');
+  waitingLines.value = [];
+  await new UnsentEdit(unsentTasks.value[0]!, sync).send();
+  assert.deepEqual(messages().at(-1), { id: 'e5', act: 'send' });
+});
+
 test('deleted while on its way: it does not come back when it did not get away', async () => {
   const task = { id: 'd', text: 'Ask', files: [], state: 'waiting', at: 1 };
   list(task);

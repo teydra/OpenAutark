@@ -884,7 +884,8 @@ public final class DraftSyncTest {
         String alone = between(button, "private void waitAlone(String company,", "\n    }");
         check(alone.indexOf("put(company, text, said, null, voice,") > 0 && alone.indexOf("put(company, text, said, null, voice,") < alone.indexOf("if (done && taken != null) taken.run();") && alone.indexOf("putWords(text)") > alone.indexOf("if (stands) waitsChanged();"), "its take goes once the entry stands, and the draft has the words only when it does not");
         String send = between(button, "private void submit(String text,", "private Outbox.Entry put(");
-        check(send.contains("picture.omitted() && text.equals(currentText().trim()) ? shared.agreed(company) : null;") && send.indexOf("shared.sent(state);") > send.indexOf("entry = put(") && send.indexOf("shared.sent(state);") < send.indexOf("draftSent();"), "only the line exactly as agreed goes under its one id");
+        check(send.contains("boolean line = to == null && at <= 0 && text.equals(currentText().trim());") && send.contains("line ? shared.agreed(company()) : null, true);") && !send.contains("picture.omitted() &&") && send.indexOf("shared.sent(state);") > send.indexOf("entry = put(") && send.indexOf("shared.sent(state);") < send.indexOf("draftSent();"), "the line as agreed leaves the page too, with a screenshot as well");
+        check(between(button, "private Outbox.Entry put(", "\n    }").contains("boolean exact = same && body.equals(text) && parts.size() == from.files().size();"), "only with nothing added it goes under its one id");
         check(button.contains("new Outbox.Refused(refused.getMessage(), refused.code)"), "the outbox hears why");
     }
 

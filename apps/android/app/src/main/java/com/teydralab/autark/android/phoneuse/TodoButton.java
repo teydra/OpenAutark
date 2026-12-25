@@ -4924,20 +4924,25 @@ final class TodoButton {
      *  as a task (`at`: at that time, 0: none said), or into the chat of the row `to` of the company at `toPlace`. `tapped`: its marks
      *  at the tap on Send (Outbox.marks). */
     private void submit(String text, TodoPost.Page picture, BubbleNow.Row to, String toPlace, List<String> tapped, long at) {
+        // the line as it stands on the PC is one task, whichever side sends it (DraftSync.agreed)
+        boolean line = to == null && at <= 0 && text.equals(currentText().trim());
+        submit(text, picture, to, toPlace, tapped, at, line ? shared.agreed(company()) : null, true);
+    }
+
+    /** `state`: the state of the line both sides agreed on that goes with it, or null; `same`: `text` is that line word for word. */
+    private void submit(String text, TodoPost.Page picture, BubbleNow.Row to, String toPlace, List<String> tapped, long at, Map<String, Object> state, boolean same) {
         int epoch = draftEpoch;
         say("Sending …");
         List<String> marks = Outbox.stricter(tapped, Outbox.marks(lockChoiceNow(), locked()));
         String company = to == null ? company() : toPlace;
         boolean spoken = handsFree;
-        // the line exactly as it stands on the PC is one task, whichever side sends it (DraftSync.agreed)
-        Map<String, Object> state = to == null && at <= 0 && picture.omitted() && text.equals(currentText().trim()) ? shared.agreed(company) : null;
         run(() -> {
             try {
                 TodoPost.Shot page = picture.omitted() ? null : requiredPicture(picture.capture);
                 Outbox.Entry entry;
                 synchronized (outbox) {
                     if (closed || epoch != draftEpoch) return;
-                    entry = put(company, text, post, page, new ArrayList<>(), marks, to, at, state);
+                    entry = put(company, text, post, page, new ArrayList<>(), marks, to, at, state, same);
                 }
                 main.post(() -> {
                     if (closed || epoch != draftEpoch) return;
@@ -4949,7 +4954,7 @@ final class TodoButton {
             } catch (Failed error) {
                 main.post(() -> {
                     if (closed || epoch != draftEpoch) return;
-                    if (spoken && error instanceof NoPicture) { submit(BubbleChat.withNote(text, NO_PAGE_NOTE), TodoPost.Page.none(), to, toPlace, marks, at); return; }
+                    if (spoken && error instanceof NoPicture) { submit(BubbleChat.withNote(text, NO_PAGE_NOTE), TodoPost.Page.none(), to, toPlace, marks, at, state, false); return; }
                     setBusy(false);
                     dropSentPage();
                     say(error.getMessage());
@@ -4976,9 +4981,9 @@ final class TodoButton {
      * without a screenshot (Android 8–10) the words say so (NO_SHOT_NOTE) – both on the words' line, never a to-do of their own.
      * `to`: the opened row it was written into, or the chat or task it was said for (BubbleNow), else null; where another person
      * reads nothing is said about a picture. `at`: when the task is due, as it was said (epoch ms), or 0. `state`: the state of the line
-     * both sides agreed on, when it goes exactly so (its one client id), else null.
+     * both sides agreed on that goes with it, or null; `same`: `text` is that line word for word (only so, and with nothing added, it has the line's one client id).
      */
-    private Outbox.Entry put(String company, String text, TodoPost from, TodoPost.Shot currentPage, List<BubbleSound.Kept> voice, List<String> marks, BubbleNow.Row to, long at, Map<String, Object> state) throws Failed, IOException {
+    private Outbox.Entry put(String company, String text, TodoPost from, TodoPost.Shot currentPage, List<BubbleSound.Kept> voice, List<String> marks, BubbleNow.Row to, long at, Map<String, Object> state, boolean same) throws Failed, IOException {
         if (marks == null) throw new Failed("Not sent. The bubble is off on the lock screen.");
         boolean whole = BubbleChat.tooLong(text);
         String body = whole ? BubbleChat.beginning(text) : text;
@@ -5006,16 +5011,16 @@ final class TodoButton {
             Map<String, Object> where = BubbleChat.spokenAt(body, one.words, name);
             if (where != null) spoken.add(where);
         }
-        boolean exact = body.equals(text) && parts.size() == from.files().size();
+        boolean exact = same && body.equals(text) && parts.size() == from.files().size();
         Map<String, Object> chat = to == null ? null : BubbleNow.to(to);
         if (!spoken.isEmpty()) { if (chat == null) chat = Json.map("spoken", spoken); else chat.put("spoken", spoken); }
         if (to == null && at > 0) { if (chat == null) chat = Json.map("slotAt", at); else chat.put("slotAt", at); }
         for (String mark : marks) { if (chat == null) chat = Json.map(mark, true); else chat.put(mark, true); }
-        return outbox.putAll(company, body, parts, System.currentTimeMillis(), chat, exact ? state : null).get(0);
+        return outbox.putAll(company, body, parts, System.currentTimeMillis(), chat, state, exact).get(0);
     }
 
     private Outbox.Entry put(String company, String text, TodoPost from, TodoPost.Shot currentPage, List<BubbleSound.Kept> voice, List<String> marks, BubbleNow.Row to, long at) throws Failed, IOException {
-        return put(company, text, from, currentPage, voice, marks, to, at, null);
+        return put(company, text, from, currentPage, voice, marks, to, at, null, false);
     }
 
     /** What was sent on the locked phone and waits there: kept by his choice, or held by the PC. */
