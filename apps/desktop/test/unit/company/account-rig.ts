@@ -12,6 +12,7 @@ import { sign } from 'node:crypto';
 import { addText } from '../../../src/shared/company/index.ts';
 import { folderOf, REMOVED_FILE, RUNTIME_FILE } from '../../../src/shared/model/companies.ts';
 import type { Added, Offer } from '../../../src/shared/model/remote.ts';
+import { WorkforceError, type ErrorCode } from '../../../src/shared/errors.ts';
 import type { Db } from '../../../src/runtime/db/database.ts';
 import { b64url } from '../../../src/runtime/devices/keys.ts';
 import { removedHere } from '../../../src/runtime/devices/removed-here.ts';
@@ -42,19 +43,28 @@ const marks = new Map<string, string>();
 const markOf = (text: string) => b64url(Buffer.from(text.padEnd(32, '.').slice(0, 32)));
 /** The company a device counts as holding: none once it was removed from it (company-keys.ts heldKey, devices/connect.ts ownKey). */
 const held = (dev: Dev): string | undefined => (removedHere(dev.db) ? undefined : dev.company.keys.pub());
+/** The name of the person a device runs for. */
+const personOf = (dev: Dev): string | undefined => dev.numbers.user(dev.numbers.self()!.user)?.name;
 const running = (dir: string): { pc: Pc; dev: Dev } | undefined => {
   for (const pc of pcs) { const dev = pc.devs.get(dir); if (dev) return { pc, dev }; }
   return undefined;
 };
 
-/** The methods the companies of one PC called at each other, and the folder of one whose linkPc fails, as if it went offline meanwhile. */
-export const loopback: { calls: string[]; linkFails?: string } = { calls: [] };
+/**
+ * The methods the companies of one PC called at each other, and the folder of one whose linkPc fails, as if it went offline meanwhile.
+ * `standing`: the company in `dir` answers how a device stands with this error, once `first` has run; every other call still works.
+ */
+export const loopback: { calls: string[]; linkFails?: string; standing?: { dir: string; code: ErrorCode; first?: () => void } } = { calls: [] };
 export async function call(dir: string, method: string, params: unknown): Promise<unknown> {
   const at = running(dir);
   if (!at) throw new Error('That company does not run right now.');
   const app = at.pc.app(dir);
   const { ticket, folder, device } = params as { ticket: string; folder: string; device?: unknown };
   loopback.calls.push(method);
+  if (method === 'profiles.standing' && dir === loopback.standing?.dir) {
+    loopback.standing.first?.();
+    throw new WorkforceError(loopback.standing.code, 'No answer.');
+  }
   if (method === 'profiles.standing') return handlers.get(method)!.handler(params as never, { scope: owner, services: { host: { app } }, extras: { remote: at.dev.remote } } as never);
   if (method === 'profiles.takePc') return takePc(ticket, folder);
   if (method === 'profiles.linkPc' && dir === loopback.linkFails) throw new Error('That company does not run right now.');
@@ -119,7 +129,7 @@ export class Pc {
   /** Which company a folder holds and whose it is: from the one running there, or as it was when it ran last (company-keys.ts reads its database). */
   readonly checks = {
     read: (dir: string) => { const at = running(dir); return dir === this.busy ? null : at ? held(at.dev) : this.keys.get(dir); },
-    person: (dir: string) => this.persons.get(dir),
+    person: (dir: string) => { const at = running(dir); return at ? personOf(at.dev) : this.persons.get(dir); },
     call: call as never,
   };
   async run(dir: string, options: { setUp?: boolean; owner?: string } = {}): Promise<Dev> {
@@ -153,7 +163,7 @@ export class Pc {
   /** Its app is quit: the folder stays, nothing runs there. */
   quit(dir: string): void {
     const dev = this.devs.get(dir);
-    if (dev) { this.keys.set(dir, held(dev)); this.persons.set(dir, dev.numbers.user(dev.numbers.self()!.user)?.name); dev.off = true; for (const row of dev.repo.list()) if (!row.self) dev.mesh.revoke(row.id); }
+    if (dev) { this.keys.set(dir, held(dev)); this.persons.set(dir, personOf(dev)); dev.off = true; for (const row of dev.repo.list()) if (!row.self) dev.mesh.revoke(row.id); }
     this.offered.get(dir)?.stop();
     this.offered.delete(dir);
     this.devs.delete(dir);
