@@ -8,6 +8,7 @@ import { pathToFileURL } from 'node:url';
 export const DAY = 24 * 3600 * 1000;
 export const RULE = Object.freeze({ soft: 1_000_000_000, hard: 2_000_000_000, softDays: 7, hardDays: 3 });
 const LEEWAY = 2_000_000; // bytes that other writing may move the database meanwhile
+const HAIR = 200_000; // bytes that the turns of one round may write after the clean-up asked for the size: less than two made-up turns hold
 const ORDER = 2 * 3600 * 1000; // runs side by side do not end in the order they began
 
 const removable = (run) => run.ended !== null && !run.protect && run.after > run.stay;
@@ -60,6 +61,16 @@ export function checkRest(state, rule = RULE) {
   return left.runs ? [{ why: `at rest with ${state.used} bytes used, ${left.runs} runs are left that should have gone`, first: left.first }] : [];
 }
 
+/** At rest, and over a limit by so little that a turn may have written it after the clean-up had asked for the size. Only then may one more round decide. */
+export const onTheLine = (state, rule = RULE) => due(state, rule).runs > 0 && due({ ...state, used: state.used - HAIR }, rule).runs === 0;
+
+/** That one more round: it has to take a made-up run for the size, and then the strict look at rest holds. facts: as for checkRound, with clock and usedAfter. */
+export function checkLine({ traceDays, clock, clockEnd, usedAfter, runs }, rule = RULE) {
+  const madeUp = runs.filter((run) => !run.real);
+  const took = madeUp.filter((run) => run.before > run.after && run.ended !== null && clockEnd - run.ended > rule.hardDays * DAY && clockEnd - run.ended <= traceDays * DAY);
+  return [...(took.length ? [] : [{ why: 'over the limit when the next round began, and it took nothing for the size' }]), ...checkRest({ traceDays, clock, used: usedAfter, runs: madeUp }, rule)];
+}
+
 // ---------------------------------------------------------------- tried on made-up results
 
 function trial() {
@@ -91,6 +102,19 @@ function trial() {
   expect('the last three days alone over 2 GB, all left', rest({ used: 2_300_000_000 }, [run('a', 2.9), run('b', 1)]), false);
   expect('over 3 days left at rest over 2 GB', rest({ used: 2_300_000_000 }, [run('a', 3.2)]), true);
   expect('over 30 days left at rest in a small one', rest({ used: 50_000_000 }, [run('a', 31)]), true);
+  const near = (used, runs = good) => (onTheLine({ traceDays: 30, clock, used, runs }) ? [{ why: 'one more round decides' }] : []);
+  expect('19,456 bytes over 2 GB at rest: still red by itself', rest({ used: 2_000_019_456 }), true);
+  expect('19,456 bytes over 2 GB at rest: one more round decides', near(2_000_019_456), true);
+  expect('19,456 bytes over 1 GB with one over 7 days: one more round decides', near(1_000_019_456, [run('a', 9)]), true);
+  expect('300,000 bytes over 2 GB at rest: no further round, it stays wrong', near(2_000_300_000), false);
+  expect('under 2 GB: nothing to decide', near(1_999_999_000), false);
+  expect('over 30 days left: no further round, the size does not matter', near(2_000_019_456, [run('a', 31)]), false);
+  const line = (change, runs) => checkLine({ ...base, usedBefore: 2_000_019_456, usedAfter: 1_999_900_000, ...change, runs });
+  expect('that round took the next run', line({}, [gone('d', 4.2), run('e', 4)]), false);
+  expect('that round took nothing', line({ usedAfter: 2_000_030_000 }, [run('d', 4.2), run('e', 4)]), true);
+  expect('nothing taken, although the database is under the limit again', line({}, [run('d', 4.2), run('e', 4)]), true);
+  expect('only one of the app\'s own turns went', line({}, [gone('own', 4.2, { real: true }), run('e', 4)]), true);
+  expect('it took one and is still over the limit', line({ usedAfter: 2_000_010_000 }, [gone('d', 4.2), run('e', 4)]), true);
   console.log(say.join('\n')); console.log(bad ? `${bad} BAD` : `all ${say.length} as expected`); return bad;
 }
 if (import.meta.url === pathToFileURL(process.argv[1] ?? '').href) process.exit(trial() ? 1 : 0);

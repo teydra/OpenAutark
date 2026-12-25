@@ -7,7 +7,7 @@ import { createHash, randomBytes } from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
-import { checkRest, checkRound, DAY, due, RULE } from './big-check.mjs';
+import { checkLine, checkRest, checkRound, DAY, due, onTheLine, RULE } from './big-check.mjs';
 
 const MIN = 60_000; const HOUR = 60 * MIN; const DAILY = 700_000_000; const HOURLY = DAILY / 24;
 const MOVED = 'Stopped: the agent moved to another PC before this part ended.';
@@ -221,7 +221,7 @@ export async function big(d) {
     const peek = new DatabaseSync(DB, { readOnly: true }); peek.exec('PRAGMA busy_timeout = 8000'); const pages = peek.prepare('PRAGMA page_count'); const free = peek.prepare('PRAGMA freelist_count');
     const used = () => (Number(Object.values(pages.get())[0]) - Number(Object.values(free.get())[0])) * 4096;
     if (starter) await turn(agents.Starter, `Round ${n}: ${label}`);
-    const from = performance.now(); let lowest = used(); const top = lowest; let first = null; let lastChange = 0; let readMs = null; let probe;
+    const from = performance.now(); let lowest = used(); const top = lowest; row.usedBytes = { before: usedBefore, afterTheFirstTurn: top }; let first = null; let lastChange = 0; let readMs = null; let probe;
     while (performance.now() - from < 45_000) {
       const ms = performance.now() - from; const now = used();
       if (now < lowest) { first ??= ms; lastChange = ms; lowest = now; }
@@ -238,7 +238,7 @@ export async function big(d) {
     } else {
       row.turnMeanwhileMs = await probe; peek.close(); row.answers = await stopSampler?.(); row.readMs = readMs === null ? null : Math.round(readMs); row.firstChangeMs = first === null ? null : Math.round(first); row.lastChangeMs = Math.round(lastChange); row.spent = less(spent(), spentBefore); if (stopProfile) { (results.profiles ??= {})[`round ${n}, ${label}`] = await stopProfile(); }
     }
-    const after = look(before); const { facts } = judge(row, before, after, { traceDays, clock, usedBefore });
+    const after = look(before); row.usedBytes.after = after.numbers.used; const { facts } = judge(row, before, after, { traceDays, clock, usedBefore });
     row.goneMB = mb(Math.max(0, usedBefore - after.numbers.used)); row.rows = after.numbers.rows; row.files = after.numbers.files;
     const log = logFrom(logAt); row.log = log.filter((line) => /clean|remov|output|trace/i.test(line.msg ?? '')).map((line) => `${line.msg} ${JSON.stringify(line.data ?? {})}`).slice(0, 8);
     row.loud = log.filter((line) => ['warn', 'error'].includes(line.level)).map((line) => `${line.level} ${line.msg} ${JSON.stringify(line.data ?? {}).slice(0, 160)}`).slice(0, 5);
@@ -263,7 +263,10 @@ export async function big(d) {
       const row = await round(label, { advance, kill }); advance = 61 * MIN; rounds += 1; empty = !row.madeUpGone && !row.cut && row.whole && !kill ? empty + 1 : 0;
     }
     Object.assign(stage, { to: n, rest: empty >= 2, usedMB: mb(last.numbers.used) });
-    if (stage.rest) { const wrong = checkRest({ traceDays: lastFacts.traceDays, clock: lastFacts.clock, used: last.numbers.used, runs: lastFacts.runs.filter((run) => !run.real) }); if (wrong.length) { stage.wrong = wrong; results.violations.push({ label: `${label}, at rest`, wrong }); say(`WRONG at rest: ${label}`, wrong); } }
+    // The turns of a round go on writing after the clean-up asked for the size. If they alone lift the database over a limit, the next round has to take the next run, and then it has to be at rest.
+    const atRest = () => ({ traceDays: lastFacts.traceDays, clock: lastFacts.clock, used: last.numbers.used, runs: lastFacts.runs.filter((run) => !run.real) }); let decided;
+    if (stage.rest && onTheLine(atRest())) { const over = last.numbers.used; const row = await round(label); row.onTheLine = true; decided = checkLine(lastFacts); stage.onTheLine = { restedAtBytes: over, bytesOfThatRound: results.rounds.at(-2).usedBytes, nextRound: n, stepsGone: row.madeUpGone, endsAtBytes: last.numbers.used }; Object.assign(stage, { to: n, usedMB: mb(last.numbers.used) }); say(`a hair over the limit at rest, so one more round: ${label}`, stage.onTheLine); }
+    if (stage.rest) { const wrong = decided ?? checkRest(atRest()); if (wrong.length) { stage.wrong = wrong; results.violations.push({ label: `${label}, at rest`, wrong }); say(`WRONG at rest: ${label}`, wrong); } }
     results.stages[label] = stage; save(); return stage;
   }
 
@@ -400,7 +403,7 @@ export async function big(d) {
     const point = (nr, what, ok, evidence) => results.points.push({ nr, what, ok: Boolean(ok), evidence }); results.points = []; const f = results.fill ?? {}; const end = results.finish ?? {};
     point(1, REPAIRED ? 'a company of about 5.4 GB, enough for four full rounds' : 'a company of about 2.6 GB', f.usedMB >= 2500 && f.rows > 1_200_000, f);
     point(2, 'traceDays 0: nothing goes', zero.length >= 2 && zero.every((row) => row.rowsGone === 0 && row.usedBeforeMB >= 2500), zero.map((row) => [row.usedBeforeMB, row.rowsGone]));
-    point(3, '30: over 7 days first, then the oldest from 3 to 7, stops under 2 GB', stage('30 days: down to 2 GB').rest && !stage('30 days: down to 2 GB').wrong && some(down, 'over30') && some(down, 'over7') && some(down, 'over3') && stage('30 days: down to 2 GB').usedMB <= 2001 && stage('30 days: down to 2 GB').usedMB > 1950, { runs: { over30: some(down, 'over30'), from7: some(down, 'over7'), from3: some(down, 'over3'), young: some(down, 'young') }, endsAtMB: stage('30 days: down to 2 GB').usedMB });
+    point(3, '30: over 7 days first, then the oldest from 3 to 7, stops under 2 GB', stage('30 days: down to 2 GB').rest && !stage('30 days: down to 2 GB').wrong && some(down, 'over30') && some(down, 'over7') && some(down, 'over3') && stage('30 days: down to 2 GB').usedMB <= 2001 && stage('30 days: down to 2 GB').usedMB > 1950, { runs: { over30: some(down, 'over30'), from7: some(down, 'over7'), from3: some(down, 'over3'), young: some(down, 'young') }, endsAtMB: stage('30 days: down to 2 GB').usedMB, onTheLine: stage('30 days: down to 2 GB').onTheLine ?? null });
     point(3, 'nothing younger than 3 days goes, also with the last three days alone over 2 GB', young === 0 && after.filter((row) => row.usedAfterMB > 2000 && row.left.mb <= 1).length >= 3, { young, roundsOver2GBWithNothingLeftToTake: after.filter((row) => row.usedAfterMB > 2000 && row.left.mb <= 1).length });
     point(4, 'over 1 GB what is over 7 days goes, and it stops under 1 GB', stage('two more days later').rest && some([...five, ...two], 'over7') && stage('two more days later').usedMB <= 1001 && stage('two more days later').usedMB > 950, { endsAtMB: stage('two more days later').usedMB, runs: some([...five, ...two], 'over7') });
     point(4, 'under 1 GB nothing goes before 30 days, then it does', ten.filter((row) => row.rowsGone === 0 && row.rows > 100_000).length >= 2 && some(ten, 'over7') <= 5 && some(all, 'over30') > 0 && stage('all over 30 days').rest, { tenDaysLater: ten.map((row) => [row.usedAfterMB, row.rowsGone, row.rows]), over30: some(all, 'over30') });
