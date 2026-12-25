@@ -16,11 +16,17 @@ public final class DraftMergeTest {
         List<?> cases = (List<?>) Json.object(file).get("cases");
         for (Object each : cases) {
             Map<?, ?> one = (Map<?, ?>) each;
-            DraftMerge.Body out = DraftMerge.merge(body(one, "base"), body(one, "mine"), body(one, "theirs")), want = body(one, "out");
-            if (!out.same(want)) throw new AssertionError(one.get("name") + ": " + out.text + " " + out.files);
+            DraftMerge.Merged out = DraftMerge.merge(body(one, "base"), (String) one.get("said"), body(one, "mine"), body(one, "theirs"));
+            same(one, out.line, body(one, "out"));
+            if ((out.apart == null) != (one.get("apart") == null)) throw new AssertionError(one.get("name") + ": apart " + (out.apart == null ? null : out.apart.text));
+            if (out.apart != null) same(one, out.apart, body(one, "apart"));
         }
-        if (cases.size() < 20) throw new AssertionError("only " + cases.size() + " cases");
+        if (cases.size() < 40) throw new AssertionError("only " + cases.size() + " cases");
         System.out.println(cases.size() + " draft merge cases passed.");
+    }
+
+    private static void same(Map<?, ?> one, DraftMerge.Body out, DraftMerge.Body want) {
+        if (!out.same(want)) throw new AssertionError(one.get("name") + ": " + out.text + " " + out.files);
     }
 
     private static DraftMerge.Body body(Map<?, ?> one, String side) {
