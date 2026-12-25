@@ -159,18 +159,47 @@ test('a caller cannot set when the time was chosen', () => {
   assert.equal(h.chats.update(chat.id, { settings: { keep: 'year' } }, HUMAN_ID).settings.keepSince, h.clock.now());
 });
 
+/** A chat with `n` read lines, one a millisecond, all two months old. */
+function many(h: H, n: number) {
+  const chat = chatWithAva(h);
+  const lines = Array.from({ length: n }, (_, i) => { h.clock.advance(1); return h.chats.send({ conversationId: chat.id, authorId: HUMAN_ID, body: `line ${i}` }); });
+  h.clock.advance(60 * DAY);
+  const left = () => h.db.all<{ body: string }>('SELECT body FROM messages WHERE conversation_id = ? ORDER BY created_at, seq', [chat.id]).map((row) => row.body);
+  return { chat, lines, left };
+}
+
 test('many lines go in portions; stopped between two, the next run finishes', async () => {
   const h = setup();
-  const chat = chatWithAva(h);
-  for (let i = 0; i < 1210; i++) { h.clock.advance(1); h.chats.send({ conversationId: chat.id, authorId: HUMAN_ID, body: `line ${i}` }); }
-  h.clock.advance(60 * DAY);
-  const count = () => Number(h.db.get<{ n: number }>('SELECT COUNT(*) AS n FROM messages WHERE conversation_id = ?', [chat.id])!.n);
+  const { lines, left } = many(h, 1210);
   let asked = 0;
-  await removeOldLines(h.services, () => ++asked > 2);
-  assert.equal(count(), 710, 'one portion');
+  await removeOldLines(h.services, () => ++asked > 1);
+  assert.equal(left().length, 710, 'one portion');
   await removeOldLines(h.services);
-  assert.equal(count(), 10);
-  assert.equal(h.of('messages.oldRemoved').length, 2);
+  assert.equal(left().length, 10);
+  // A page drops exactly what each portion took.
+  assert.deepEqual(h.of('messages.oldRemoved').map((event) => event.before), [lines[500], lines[1000], lines[1200]].map((line) => line!.createdAt));
+});
+
+test('an old line that arrives between two portions and is not read yet stays, and so does what came after it', async () => {
+  const h = setup();
+  const { chat, lines, left } = many(h, 800);
+  const run = removeOldLines(h.services); // up to its first pause: one portion
+  assert.equal(left().length, 300);
+  const late = answer(h, chat.id, 'written offline two months ago');
+  h.db.run('UPDATE messages SET created_at = ? WHERE id = ?', [lines[600]!.createdAt, late.id]);
+  await run;
+  assert.equal(left().length, 201);
+  assert.ok(left().includes(late.body));
+  assert.ok(h.of('messages.oldRemoved').every((event) => event.before <= lines[600]!.createdAt), 'no page drops it either');
+});
+
+test('a chat set to keep everything between two portions keeps all that is left', async () => {
+  const h = setup();
+  const { chat, left } = many(h, 800);
+  const run = removeOldLines(h.services);
+  h.chats.update(chat.id, { settings: { keep: 'always' } }, HUMAN_ID);
+  await run;
+  assert.equal(left().length, 300);
 });
 
 test('what hung on a line goes with it: its file, the state of its blocks, its place in the search', async (t) => {
