@@ -249,6 +249,22 @@ test('killed while held and opened by something else since: no false copy, the l
   assert.deepEqual([listUpgradeBackups(dir), pendingLeft(dir), partsLeft(dir)], [[], [], []]);
 });
 
+test('killed while held and written to without a new size or schema: the seal alone shows it, no false copy', async (t) => {
+  const dir = tempData(t);
+  const file = oldDb(dir);
+  const size = statSync(file).size;
+  await killedWhileHeld(file, dir);
+  for (const end of ['-wal', '-shm']) rmSync(`${file}${end}`, { force: true });
+  const other = new DatabaseSync(file); // what a checkpoint cut short leaves: the seal, the first write in the WAL, and one page more
+  other.exec(`PRAGMA user_version = ${Number((other.prepare('PRAGMA user_version').get() as { user_version: number }).user_version) + 1}; UPDATE agents SET name = 'Xld Manager'`);
+  other.close();
+  assert.deepEqual([statSync(file).size, schemaOf(file)], [size, OLD], 'neither the size nor the schema tells');
+  const { all, log } = lines();
+  openDatabase({ file, dataDir: dir, version: '0.9.1', wholeBytes: 0, log }).close();
+  assert.ok(all.some((line) => line.level === 'warn' && /copy lost/.test(line.message)));
+  assert.equal(upgradeBackupFile(dir, ID), undefined, 'never listed as the state before the update');
+});
+
 test('the held file is damaged before the next start: no copy of it, and the data goes to the rescue instead of a start refused for good', async (t) => {
   const dir = tempData(t);
   const file = oldDb(dir);
