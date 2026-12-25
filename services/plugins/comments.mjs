@@ -13,13 +13,18 @@ import { clipped } from './rules.mjs';
 
 const BOT = 'github-actions[bot]';
 const MOST = 100;
+const PAGES = 10;
 
 export const bullets = (sentences) => clipped(sentences).map((sentence) => `- ${sentence}`).join('\n');
 
-/** Our own comment with this mark under a request, undefined when there is none among the first hundred. */
+/** Our own comment with this mark under a request, undefined when there is none among the first PAGES hundred. */
 async function ownComment(hub, store, request, mark) {
-  const comments = await hub.get(`/repos/${store}/issues/${request}/comments?per_page=100`);
-  return comments.find((comment) => comment.user?.login === BOT && comment.body?.startsWith(mark));
+  for (let page = 1; page <= PAGES; page++) {
+    const comments = await hub.get(`/repos/${store}/issues/${request}/comments?per_page=100&page=${page}`);
+    const own = comments.find((comment) => comment.user?.login === BOT && comment.body?.startsWith(mark));
+    if (own || comments.length < 100) return own;
+  }
+  return undefined;
 }
 
 /** One comment per request for the answer: the newest answer replaces the one before. */

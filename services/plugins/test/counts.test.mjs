@@ -88,3 +88,13 @@ test('rows are asked in pages, each after the last row of the one before', async
   assert.equal((await readRows({ project: 'p', apiKey: 'k' }, undefined, endless)).length, MAX_ROWS);
   assert.equal(calls, MAX_ROWS / 500);
 });
+
+test('one run takes only so many new keys for a plugin, and those it knows still change their rating', () => {
+  const people = [person(), person(), person()];
+  const signals = EMPTY_SIGNALS();
+  const all = (id) => id === ID || id === 'other.one';
+  count(signals, [...people.map((one) => one.use()), people[2].use('other.one'), ...people.map((one) => one.rate(5))], all, NOW, 2);
+  assert.deepEqual([numbersOf(signals, ID), numbersOf(signals, 'other.one').installs], [{ installs: 2, stars: 5, votes: 2 }, 1], 'each plugin has its own room');
+  count(signals, [people[2].use(), people[0].rate(1, NOW + 1), people[2].rate(3, NOW + 1)], all, NOW, 1);
+  assert.deepEqual(numbersOf(signals, ID), { installs: 3, stars: 3, votes: 3 });
+});

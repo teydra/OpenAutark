@@ -20,7 +20,7 @@ into both workflows.
 | `source.mjs` | One folder at one commit, read into a version |
 | `versions.mjs` | The 7 days, and "undone means gone" |
 | `counts.mjs` | Installs and stars from the signed rows |
-| `list.mjs`, `state.mjs` | `plugins.json` with its two guards; what is kept between two runs |
+| `list.mjs`, `state.mjs` | `plugins.json`, and what stays in it when many are gone at once; what is kept between two runs |
 | `github.mjs` | The calls, and the difference between "not there" and "no clear answer" |
 | `workflows/` | Templates of the store's two workflows. They do nothing in this repository |
 
@@ -42,16 +42,23 @@ state/signals.json    who used and rated what (keys, no names), and how far the 
    when there is none), and both files of `workflows/` in `.github/workflows/`, under the same names.
 2. In both workflows the forty zeros become the commit of this repository to run.
 3. Settings › Actions › General: workflow permissions "Read and write". When a rule protects `main`, it has to let
-   `github-actions[bot]` merge.
-4. The first run by hand: `gh workflow run run.yml --repo <the store>`. It makes the branch `index`.
+   `github-actions[bot]` merge. Settings › General › Pull Requests: allow squash merging, with the default message "Pull
+   request title", so that no text of a stranger gets into the history of `main`.
+4. The first run by hand: `gh workflow run run.yml --repo <the store>`. It makes the branch `index`; only a run that finds
+   no such branch starts from nothing.
 
 **Every day**
 
 - *A plugin has to go:* add `{ "id": "someone.bad-one", "why": "harmful", "since": "2027-01-02" }` to `out` in `out.json`
-  on `main` (`harmful`, `broken` or `name`). Every Autark reads that file itself; the push also starts a run. The id can
-  not be listed again while it stands there.
-- *The run stops with "would lose … plugins":* nothing was written and the old list stands. Look why; when it is right:
-  `gh workflow run run.yml --repo <the store> -f allow_smaller=true`.
+  on `main`. Every Autark reads that file itself; the push also starts a run. The id can not be listed again while it
+  stands there. `why` is exactly `harmful`, `broken` or `name`. `harmful` also stops everything new from the same account
+  and the same repository, new versions of its other plugins too, for as long as the line stands; those already in the list
+  stay as they are and need a line of their own when they have to go.
+- *The run is red at "Say when plugins were held":* the list lost more than five plugins and over a fifth, or all of them, so
+  the lost ones stand as they stood before; everything else went through. The log of "Write the list" names them. Look why.
+  When it is right that they go: `gh workflow run run.yml --repo <the store> -f allow_smaller=true`.
+- *A run started by hand shows as cancelled:* one run works and one waits, and a newer one takes the place of the one that
+  waits. Start it again.
 - *The run stops because a file "cannot be read":* put the last good version of that file back. The run never starts from
   nothing by itself, because then it would forget every owner and every wait.
 - *A folder rule changes in `rules.mjs`:* count `RULES` up, so that the run looks at every folder again.

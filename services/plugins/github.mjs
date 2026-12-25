@@ -137,13 +137,13 @@ export function github({ token, fetchImpl = fetch, api = 'https://api.github.com
     return data.r.object?.entries?.map((entry) => ({ path: `${folder}/${entry.name}`, mode: entry.mode, type: entry.type, text: entry.object?.text ?? undefined, bytes: entry.object?.byteSize }));
   }
 
-  /** The mode of one file in a commit (33188 is a plain file), undefined when it is not there. */
-  async function modeOf(repo, commit, file) {
+  /** One file in a commit, without loading it: {mode, size} (33188 is a plain file), {} when it is not there. */
+  async function fileAt(repo, commit, file) {
     const [owner, name] = repo.split('/');
-    const { data, errors } = await graphql('query($o:String!,$n:String!,$c:GitObjectID!,$f:String!) { r: repository(owner:$o,name:$n) { object(oid:$c) { ... on Commit { file(path:$f) { mode } } } } }',
+    const { data, errors } = await graphql('query($o:String!,$n:String!,$c:GitObjectID!,$f:String!) { r: repository(owner:$o,name:$n) { object(oid:$c) { ... on Commit { file(path:$f) { mode size } } } } }',
       { o: owner, n: name, c: commit, f: file });
     if (!data.r || errors.some((error) => error.type !== 'NOT_FOUND')) throw new Unsure('no answer about our own repository');
-    return data.r.object?.file?.mode;
+    return data.r.object?.file ?? {};
   }
 
   /**
@@ -191,5 +191,5 @@ export function github({ token, fetchImpl = fetch, api = 'https://api.github.com
     throw new Unsure('a file did not arrive whole');
   }
 
-  return { rest, get, graphql, heads, trees, texts, modeOf, arrivals, bytes, encoded };
+  return { rest, get, graphql, heads, trees, texts, fileAt, arrivals, bytes, encoded };
 }

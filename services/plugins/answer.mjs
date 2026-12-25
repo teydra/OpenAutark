@@ -18,8 +18,8 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { answerWith, bullets } from './comments.mjs';
 import { github, Unsure } from './github.mjs';
-import { outIds } from './list.mjs';
-import { code, COMMIT, HOUSE, idOfFile, LIMITS, ownerPart, ownerProblems, parseListing, titleProblem } from './rules.mjs';
+import { takenOut } from './list.mjs';
+import { barredBy, code, COMMIT, HOUSE, idOfFile, LIMITS, ownerPart, ownerProblems, parseListing, titleProblem, titlesOf } from './rules.mjs';
 import { readVersion } from './source.mjs';
 
 const PLAIN_FILE = 33188; // 100644: no link, no program
@@ -61,7 +61,7 @@ async function commitOf(hub, store, branch) {
   return body.object.sha;
 }
 
-/** What the store holds at these commits: the listing files on main, what was taken out, and the run's rows. */
+/** What the store holds at these commits: the listing files on main, what was taken out and why, and the run's rows. */
 async function storeAt(hub, store, main, index) {
   const files = await hub.texts(store, main, 'plugins') ?? [];
   const listings = new Map();
@@ -76,7 +76,7 @@ async function storeAt(hub, store, main, index) {
     if (state?.v !== 1) throw new Error('state/plugins.json cannot be read as format 1');
     rows = state.plugins;
   }
-  return { listings, rows, out: outIds(await text('out.json', main)) };
+  return { listings, rows, out: takenOut(await text('out.json', main)) };
 }
 
 /**
@@ -105,9 +105,12 @@ async function check(hub, store, request, main, index, now) {
   }
 
   const refused = [];
-  if (await hub.modeOf(store, head, file.filename) !== PLAIN_FILE) return { refused: [`${code(file.filename)} has to be a plain text file, not a link or a program.`] };
-  const blob = await hub.get(`/repos/${store}/git/blobs/${encodeURIComponent(file.sha)}`);
-  const listing = blob.size > LIMITS.listingBytes ? parseListing(Buffer.alloc(blob.size), file.filename) : parseListing(Buffer.from(blob.content ?? '', 'base64'), file.filename);
+  const { mode, size } = await hub.fileAt(store, head, file.filename);
+  if (mode !== PLAIN_FILE) return { refused: [`${code(file.filename)} has to be a plain text file, not a link or a program.`] };
+  if (!Number.isSafeInteger(size)) throw new Unsure('the file came without its size');
+  // a file that is too large is refused by its size and never loaded
+  const load = async () => Buffer.from((await hub.get(`/repos/${store}/git/blobs/${encodeURIComponent(file.sha)}`)).content ?? '', 'base64');
+  const listing = parseListing(size > LIMITS.listingBytes ? Buffer.alloc(LIMITS.listingBytes + 1) : await load(), file.filename);
   if (held.out.has(id)) refused.push(`\`${id}\` was taken out of the store, so its file cannot be changed or added again.`);
   if (listing.problems) return { refused: [...refused, ...listing.problems] };
 
@@ -122,13 +125,15 @@ async function check(hub, store, request, main, index, now) {
     .map(([other, place]) => ({ id: other, repo: '', path: '', ...place, ...(held.rows[other]?.owner === undefined ? {} : { owner: held.rows[other].owner }) }));
   refused.push(...ownerProblems({ id, path: listing.path, repo, known, others, now }));
   if (repo.owner.type !== 'User') return { refused };
+  const barred = barredBy(held.out, held.rows)(repo);
+  if (barred) return { refused: [...refused, barred] };
 
   if (!repo.commit) return { refused: [...refused, `${code(repo.name)} has no files yet.`] };
   const [{ state, tree }] = await hub.trees([{ node: repo.node, commit: repo.commit, path: listing.path }]);
   if (state !== 'ok') throw new Unsure('no answer about the folder');
   const reading = await readVersion(hub, { id, repo: repo.name, commit: repo.commit, path: listing.path, tree });
   if (reading.refused) return { refused: [...refused, ...reading.refused] };
-  const titles = Object.entries(held.rows).filter(([other, row]) => other !== id && row.pin && row.owner !== repo.owner.id && held.listings.has(other)).map(([, row]) => row.pin.title);
+  const titles = Object.entries(held.rows).filter(([other, row]) => other !== id && row.pin && row.owner !== repo.owner.id && held.listings.has(other) && row.removed === undefined).flatMap(([, row]) => titlesOf(row));
   const title = titleProblem(reading.version.title, { owner: repo.owner.id, others: titles, kept: held.listings.has(id) ? known?.pin?.title : undefined });
   if (title) refused.push(title);
   if (refused.length) return { refused };
@@ -152,6 +157,7 @@ export async function answer({ hub, store, number, now = Date.now() }) {
     let request = await requestOf(hub, store, number);
     if (!request.open || !request.toMain) return 'silent';
     if (request.draft) { await say(REFUSED(['The request is a draft. Press "Ready for review" when it is finished.'])); return 'refused'; }
+    let notMerged = 0;
     for (let round = 0; round < ROUNDS; round++) {
       const main = await commitOf(hub, store, 'main');
       if (!main) throw new Unsure('no answer about main');
@@ -165,6 +171,8 @@ export async function answer({ hub, store, number, now = Date.now() }) {
       const { status } = await merge(hub, store, number, head, result.merge);
       if (status === 200) { await say(result.say).catch(() => {}); return 'merged'; } // merged is merged, also when the comment fails
       if (status === 409) return 'silent';
+      // 405 says a conflict, and also that main moved in this very moment: once more from the start tells them apart
+      if (status === 405 && ++notMerged === 1) continue;
       if (status === 405) { await say(REFUSED(['GitHub cannot merge this request, because the same file was changed in the store meanwhile. Update your branch from `main`, or open a new request.'])); return 'refused'; }
       throw new Unsure(`the merge was answered with ${status}`);
     }

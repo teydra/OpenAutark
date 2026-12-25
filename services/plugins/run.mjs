@@ -2,7 +2,7 @@
 // waited long enough (versions.mjs), counts installs and stars (counts.mjs) and writes the list the app reads.
 // The steps: 1. the listing files on main and what the last run kept; 2. the heads of all repositories; 3. only where a
 // folder changed, its files, held against the same rules as at the request, because a check at the request alone
-// would let the second version bring what the first could not; 4. each plugin's versions; 5. the list and its guards.
+// would let the second version bring what the first could not; 4. each plugin's versions; 5. the list, with its guard (list.mjs).
 // What a stranger could try in between, and what stops it:
 //   - a branch that moves while this reads: everything is read at the one commit GitHub named in step 2;
 //   - two requests let in at once that together break a rule (one title, a sixth plugin): both are on main, but every
@@ -10,29 +10,35 @@
 //   - a repository that is given away, or whose name somebody else took over: it is asked by its node id and by the
 //     number of its owner, never trusted by name;
 //   - a repository that is made slow or breaks on purpose, or GitHub in trouble: no clear answer changes nothing;
+//   - a listing deleted and added again, or a repository that vanishes and returns, to get around the wait: the row keeps
+//     its version and those that wait, so it goes on where it stood and is never a first listing again;
+//   - more from somebody whose plugin was taken out as harmful: barredBy (rules.mjs) lets nothing new of theirs in;
 //   - two runs at once: the workflow lets one run at a time, and its push is refused when the branch moved, so nothing
-//     is overwritten; the whole result is written at the end, after the guards, or not at all.
+//     is overwritten; the whole result is written at the end, or not at all.
 // usage: node run.mjs --main <checkout of main> --index <checkout of index> --notes <file for comments.mjs>
 // Owns: the order of these steps and each plugin's row. Never: runs or checks out an author's files, commits, comments.
 
-import { readFileSync, writeFileSync } from 'node:fs';
+import { appendFileSync, readFileSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { count, readRows } from './counts.mjs';
 import { sha256 } from './file-list.mjs';
 import { github, Unsure } from './github.mjs';
-import { buildList, readMain, shrunk } from './list.mjs';
-import { addDays, code, dayOf, ownerProblems, RULES, titleProblem } from './rules.mjs';
+import { buildList, readMain } from './list.mjs';
+import { addDays, barredBy, code, dayOf, ownerProblems, RULES, titleProblem, titlesOf } from './rules.mjs';
 import { readVersion } from './source.mjs';
 import { load, save } from './state.mjs';
 import { note, release } from './versions.mjs';
 
 const AT_ONCE = 4;
 
-/** `rows()`: the new signed rows after a cursor. `clock()`: now; `until`: when to stop reading folders. */
-export async function run({ main, index, hub, store, commit, rows: signedRows, allowSmaller = false, now = Date.now(), clock = Date.now, until = Infinity }) {
+/**
+ * `rows()`: the new signed rows after a cursor. `clock()`: now; `until`: when to stop reading folders. `first`: the branch
+ * index does not exist yet. Returns {summary, log, notes, list, held}; `held`: the plugins that the guard kept in the list.
+ */
+export async function run({ main, index, hub, store, commit, rows: signedRows, allowSmaller = false, first = false, now = Date.now(), clock = Date.now, until = Infinity }) {
   const today = dayOf(now);
-  const { list: last, state, signals } = load(index);
+  const { list: last, state, signals } = load(index, first);
   const { listings, out } = readMain(main);
   const log = [];
   const rows = state.plugins;
@@ -92,9 +98,11 @@ export async function run({ main, index, hub, store, commit, rows: signedRows, a
 
   // 4. each plugin by the rules: those in the store first, then the new ones in the order they were merged
   const arrived = await hub.arrivals(store, commit, plugins.filter(({ moved, fresh }) => moved || fresh).map(({ id }) => `plugins/${id}.json`));
-  const listed = new Map(plugins.filter(({ fresh }) => !fresh).map(({ id, row }) => [id, { id, owner: row.owner, repo: row.repo, repoId: row.repoId, path: row.path, title: row.pin.title }]));
+  const entry = ({ id, row }) => [id, { id, owner: row.owner, repo: row.repo, repoId: row.repoId, path: row.path, titles: titlesOf(row) }];
+  const listed = new Map(plugins.filter(({ fresh }) => !fresh).map(entry));
   const others = (id) => [...listed.values()].filter((one) => one.id !== id);
-  const titles = (id, owner) => others(id).filter((one) => one.owner !== owner).map((one) => one.title);
+  const titles = (id, owner) => others(id).filter((one) => one.owner !== owner).flatMap((one) => one.titles);
+  const barred = barredBy(out, rows);
   const notes = [];
   const tell = ({ id, row }, sentences) => {
     const mark = sha256(sentences.join('\n')).slice(0, 16);
@@ -107,7 +115,8 @@ export async function run({ main, index, hub, store, commit, rows: signedRows, a
   const judge = (plugin) => {
     const { id, row, place, head, moved, fresh } = plugin;
     const arrival = arrived.get(`plugins/${id}.json`);
-    if (arrival?.request !== undefined) row.request = arrival.request;
+    // the comments belong under the request that listed the plugin, not under one that changed the file later
+    if (arrival?.request !== undefined && (fresh || row.request === undefined)) row.request = arrival.request;
     if (head.state === 'unsure') { log.push(`${id}: no clear answer, stays as it was`); return; }
     if (head.state === 'gone' || head.isPrivate) {
       if (fresh || moved) tell(plugin, [`There is no public repository ${code(place.repo)}. Make it public, or correct "repo" in the file.`]);
@@ -118,9 +127,12 @@ export async function run({ main, index, hub, store, commit, rows: signedRows, a
       if (!row.ended) { row.ended = { why: 'owner', day: today }; log.push(`${id}: ended, its repository belongs to another account`); }
       return;
     }
+    // the harmful one itself goes on noting: it is out of the list anyway, and its repaired version may wait meanwhile
+    const stopped = out.get(id) === 'harmful' ? '' : barred(head);
     if (fresh || moved) {
       if (!arrival) { log.push(`${id}: no clear answer when it came, waits`); return; }
       const wrong = ownerProblems({ id, path: place.path, repo: head, known: row.owner === undefined ? undefined : row, others: others(id), now });
+      if (fresh && stopped) wrong.push(stopped);
       if (wrong.length) { tell(plugin, wrong); return; }
     }
     // a new name of the same repository counts at once, also for a version from before
@@ -130,18 +142,24 @@ export async function run({ main, index, hub, store, commit, rows: signedRows, a
     const { version, refused } = plugin.read;
     if (row.pin && !fresh) delete row.ended;
     const free = (one) => titleProblem(one.title, { owner: head.owner.id, others: titles(id, head.owner.id), kept: fresh ? undefined : row.pin.title });
-    const wrong = refused ?? [free(version)].filter(Boolean);
+    const wrong = stopped && version?.hash !== row.pin.hash ? [stopped] : refused ?? [free(version)].filter(Boolean);
     Object.assign(row, { read: plugin.read, node: head.node, repoId: head.id, repo: head.name, path: place.path, file: place });
     // a version that breaks a rule is not noted, and while it is the head nothing else comes out: with it the author
     // may have undone what waits, and we could not tell
     if (wrong.length) { tell(plugin, wrong); return; }
+    if (fresh && row.pin) {
+      // it was away, and somebody else may have taken a title of its versions since: it comes back with one that is free
+      row.noted = row.noted.filter((one) => !free(one));
+      const next = release(note(row, version, today), today, (one) => !free(one));
+      if (free(next.pin)) { row.noted = next.noted; log.push(`${id}: back, waits for its new version, the title of the old one is taken`); return; }
+    }
     if (fresh) { Object.assign(row, { owner: head.owner.id, listed: row.listed ?? today }); delete row.removed; delete row.ended; }
     const before = row.pin?.hash;
     Object.assign(row, release(note(row, version, today), today, (one) => !free(one)));
     row.login = head.owner.login;
     delete row.told;
     if (row.pin.hash !== before) log.push(`${id}: ${before ? 'a new version is out' : 'listed'}`);
-    listed.set(id, { id, owner: row.owner, repo: row.repo, repoId: row.repoId, path: row.path, title: row.pin.title });
+    listed.set(...entry(plugin));
   };
   const time = ({ id }) => arrived.get(`plugins/${id}.json`)?.time ?? '';
   for (const plugin of plugins.filter(({ fresh }) => !fresh)) judge(plugin);
@@ -149,24 +167,25 @@ export async function run({ main, index, hub, store, commit, rows: signedRows, a
   // a listing that was not taken yet has a row too: it keeps what was read and said, never an owner
   for (const { id, row } of plugins) rows[id] = row;
 
-  // 5. the numbers, the list, the guards; nothing is on the disk before this point
+  // 5. the numbers and the list; nothing is on the disk before this point
   try { count(signals, await signedRows(signals.cursor), (id) => rows[id]?.pin !== undefined, now); } catch (error) { log.push(`installs and stars stay as they were: ${error.message}`); }
-  const list = buildList({ last, rows, listings, out, signals, today });
-  const stop = allowSmaller ? '' : shrunk({ last, plugins: list.plugins, listings, out });
-  if (stop) throw new Error(stop);
+  const { held, ...list } = buildList({ last, rows, listings, out, signals, today, allowSmaller });
+  if (held.length) log.push(`gone all at once, so they stay as they stood in the last list: ${held.join(', ')}`);
   save(index, { list, state, signals }, lists, today);
-  const summary = `run ${list.run}: ${list.plugins.length} plugins, ${changed.length} changed, ${read} read${list.waiting ? `, ${list.waiting} wait for room in the list` : ''}`;
-  return { summary, log, notes, list };
+  const summary = `run ${list.run}: ${list.plugins.length} plugins, ${changed.length} changed, ${read} read${list.waiting ? `, ${list.waiting} wait for room in the list` : ''}${held.length ? `, ${held.length} held from the last list` : ''}`;
+  return { summary, log, notes, list, held };
 }
 
 async function main(argv, env) {
   const value = (name) => { const at = argv.indexOf(name); if (at === -1 || !argv[at + 1]) throw new Error(`${name} is missing`); return argv[at + 1]; };
   const receiver = JSON.parse(readFileSync(new URL('../../apps/desktop/resources/feedback/receiver.json', import.meta.url), 'utf8'));
-  const { summary, log, notes } = await run({
+  const { summary, log, notes, held } = await run({
     main: value('--main'), index: value('--index'), hub: github({ token: env.GH_TOKEN }), store: env.STORE, commit: env.MAIN_COMMIT,
-    rows: (cursor) => readRows(receiver, cursor), allowSmaller: env.ALLOW_SMALLER === 'true', until: Date.now() + 40 * 60_000,
+    rows: (cursor) => readRows(receiver, cursor), allowSmaller: env.ALLOW_SMALLER === 'true', first: env.FIRST === 'true', until: Date.now() + 40 * 60_000,
   });
   writeFileSync(value('--notes'), JSON.stringify(notes));
+  // the workflow ends red by this, after its push and its comments
+  if (env.GITHUB_OUTPUT) appendFileSync(env.GITHUB_OUTPUT, `held=${held.length}\n`);
   // every line begins with a word of ours, so nothing in it can be a command to the workflow
   console.log([summary, ...log.map((text) => `- ${text}`)].join('\n'));
 }

@@ -13,7 +13,7 @@ export const LIMITS = {
   title: 60, about: 200, perOwner: 5, accountDays: 30, waitDays: 7, path: 180, parts: 8, sentences: 10,
 };
 /** Counts up when a folder rule changes, so that the run reads folders again that it had refused or taken before. */
-export const RULES = 1;
+export const RULES = 2;
 /** GitHub's number of the account `teydra`. The number and not the name: a name can be given up and taken by others. */
 export const HOUSE = 228184346;
 
@@ -35,10 +35,13 @@ export function code(text, max = 120) {
   return `\`${(plain.length > max ? `${plain.slice(0, max - 3).replace(/[\ud800-\udbff]$/, '')}...` : plain) || '?'}\``;
 }
 
-/** At most LIMITS.sentences of them, and how many more there are. */
+const MORE = /^And (\d+) more like these\.$/;
+
+/** At most LIMITS.sentences of them, and how many more there are, also when they were clipped before. */
 export function clipped(sentences) {
-  const all = [...new Set(sentences)];
-  const more = all.length - LIMITS.sentences;
+  const all = [...new Set(sentences.filter((one) => !MORE.test(one)))];
+  const before = sentences.reduce((sum, one) => sum + Number(MORE.exec(one)?.[1] ?? 0), 0);
+  const more = Math.max(all.length - LIMITS.sentences, 0) + before;
   return more > 0 ? [...all.slice(0, LIMITS.sentences), `And ${more} more like these.`] : all;
 }
 
@@ -90,7 +93,7 @@ export function pathProblem(path) {
   if (parts.some((part) => part === '.' || part === '..' || /^ | $|\.$/.test(part))) return `${code(path)}: the name of a file or folder cannot begin or end with a blank or end with a dot. Rename it.`;
   const device = parts.find((part) => DEVICE.test(part.split('.')[0].trim()));
   if (device !== undefined) return `${code(path)}: Windows keeps the name ${code(device)} for itself. Rename it.`;
-  if (parts.length > LIMITS.parts) return `${code(path)} lies more than ${LIMITS.parts} folders deep. Move it further up.`;
+  if (parts.length > LIMITS.parts) return `${code(path)} lies more than ${LIMITS.parts - 1} folders deep. Move it further up.`;
   if (path.length > LIMITS.path) return `${code(path)} is longer than ${LIMITS.path} characters with its folders. Use shorter names.`;
   return '';
 }
@@ -160,12 +163,16 @@ export function line(text, max) {
 
 /** Letters of other alphabets, and small capitals, that look like one of ours; capitals first, they look different. */
 const LOOK_ALIKE = new Map(Object.entries({
-  ΑАᴀаαɑ: 'a', ΒВʙвβ: 'b', СᴄсϹϲ: 'c', ᴅԁɗ: 'd', ΕЕᴇеεɛ: 'e', ꜰƒ: 'f', ɢɡԌ: 'g', ΗНʜнһ: 'h', ΙІɪіιıӀӏ: 'i', Јᴊјȷ: 'j', ΚКᴋкκ: 'k', ʟ: 'l',
+  ΑАᴀаαɑ: 'a', ΒВʙвβ: 'b', СᴄсϹϲ: 'c', ᴅԁɗ: 'd', ΕЕᴇеεɛ: 'e', ꜰƒ: 'f', ɢɡԌ: 'g', ΗНʜнһ: 'h', ΙІɪіιıӀӏ: 'i', Јᴊјȷ: 'j', ΚКᴋкκĸ: 'k', ʟ: 'l',
   ΜМᴍм: 'm', Νɴηո: 'n', ΟОᴏоοσօ: 'o', ΡРᴘрρ: 'p', ԚԛԳ: 'q', ʀг: 'r', Ѕꜱѕ: 's', ΤТᴛтτ: 't', ᴜυμս: 'u', ᴠνѵ: 'v', ᴡωԝԜ: 'w', ΧХхχ: 'x',
   ΥУʏуγү: 'y', Ζᴢ: 'z', ß: 'ss', Ææ: 'ae', Œœ: 'oe', Øø: 'o', Łł: 'l', Đđ: 'd', Þþ: 'th',
 }).flatMap(([letters, ours]) => [...letters].map((letter) => [letter, ours])));
 
-const plainLetters = (text) => [...cleanText(text).normalize('NFKD')].map((sign) => LOOK_ALIKE.get(sign) ?? sign).join('')
+/** Unicode's list of signs that are drawn as nothing, some of them letters by its rules, like the Hangul fillers. */
+const DRAWN_AS_NOTHING = /\p{Default_Ignorable_Code_Point}/gu;
+const readable = (text) => cleanText(text).replace(DRAWN_AS_NOTHING, '');
+
+const plainLetters = (text) => [...readable(text).normalize('NFKD')].map((sign) => LOOK_ALIKE.get(sign) ?? sign).join('')
   .replace(/\p{M}/gu, '').toLowerCase();
 
 /** A title without case, blanks, signs and look-alike letters: two titles with the same key are the same to a reader. */
@@ -179,8 +186,21 @@ const claimsToBeOurs = (title) => {
   return /autark|teydra/.test(words.join('').replace(/4/g, 'a').replace(/3/g, 'e'));
 };
 
+const LATIN = /\p{Script=Latin}/u;
+const LIKE_LATIN = /[\p{Script=Cyrillic}\p{Script=Greek}\p{Script=Armenian}\p{Script=Cherokee}\p{Script=Coptic}\p{Script=Lisu}]/u;
+
 /**
- * What is wrong with a title, '' when nothing. `others`: the titles of other owners' plugins listed earlier.
+ * The first word that mixes Latin letters with those of an alphabet that has the same shapes. Nobody writes so, except
+ * to look like somebody else. Latin beside Japanese, Korean, Thai and so on is ordinary. The micro sign is ours too.
+ */
+const mixedWord = (title) => readable(title).replaceAll('\u00b5', 'u').normalize('NFKD').match(/[\p{L}\p{M}\p{N}]+/gu)
+  ?.find((word) => LATIN.test(word) && LIKE_LATIN.test(word))?.normalize('NFC');
+
+/** The titles that a plugin holds: that of its version in the store, and those of the versions that wait. */
+export const titlesOf = ({ pin, noted = [] }) => [pin, ...noted].map((version) => version.title);
+
+/**
+ * What is wrong with a title, '' when nothing. `others`: the titles that other owners' plugins hold already.
  * A plugin's later version may always keep the title its listed version has: otherwise somebody could take the title of
  * a plugin that came later and with it stop every update of that plugin.
  */
@@ -190,6 +210,8 @@ export function titleProblem(title, { owner, others, kept }) {
   if (key === '') return 'The title has no letter or digit in it. Write one in `plugin.json`: `{ "title": "My day" }`.';
   if (owner !== HOUSE && claimsToBeOurs(title)) return `The title ${code(title)} sounds as if the plugin came from Autark or Teydra. Leave that word out of "title" in \`plugin.json\`.`;
   for (const other of others) if (titleKey(other) === key) return `Another plugin in the store is already called ${code(other)}. Choose another "title" in \`plugin.json\`.`;
+  const mixed = mixedWord(title);
+  if (mixed) return `The word ${code(mixed)} in the title mixes letters of two alphabets that look alike. Write it in one alphabet, in "title" in \`plugin.json\`.`;
   return '';
 }
 
@@ -220,4 +242,18 @@ export function ownerProblems({ id, path, repo, known, others, now }) {
   const same = others.find((other) => (other.repoId === undefined ? other.repo.toLowerCase() === repo.name.toLowerCase() : other.repoId === repo.id) && other.path.toLowerCase() === path.toLowerCase());
   if (same) problems.push(`This folder is in the store already, as ${code(same.id)}. A folder can be listed once.`);
   return problems;
+}
+
+/**
+ * Who may bring in nothing new, because a plugin of theirs is out as harmful: from out.json (a Map of id to reason) and
+ * the state's rows, a function that gives the sentence for a repository (github.mjs), or ''. It is worked out anew each
+ * time, so taking the line out of out.json ends it, and no second list has to be kept.
+ */
+export function barredBy(out, rows) {
+  const harmful = [...out].filter(([id, why]) => why === 'harmful' && rows[id]).map(([id]) => rows[id]);
+  const owners = new Set(harmful.map((row) => row.owner));
+  const repos = new Set(harmful.flatMap((row) => [row, row.pin, ...(row.noted ?? [])]).map((place) => place?.repoId));
+  for (const set of [owners, repos]) set.delete(undefined);
+  return (repo) => (owners.has(repo.owner.id) || repos.has(repo.id)
+    ? 'A plugin of this account or from this repository was taken out of the store as harmful. As long as that stands in `out.json`, nothing new comes in from there.' : '');
 }

@@ -54,7 +54,7 @@ test('paths: what every system can hold, and nothing that leads out of the folde
     'use only': ['ä.html', 'a:b', 'a\\b', 'a\nb', 'a\0', '', 'a//b', '/a', 'a/', 'x'.repeat(101), 'a%2fb', 'a\u202eb', 'a*b'],
     'cannot begin or end': [' a', 'a ', 'a.', '.', '..', '../a', 'a/../b', 'a/./b', 'a /b'],
     'Windows keeps': ['nul', 'NUL.txt', 'a/con.html', 'com1', 'lpt9.x.y', 'aux .txt', 'prn/a'],
-    'folders deep': [nine],
+    'more than 7 folders deep': [nine],
     'longer than': [`${'x'.repeat(90)}/${'y'.repeat(90)}`],
     'cannot be part': ['node_modules/a.js', 'x/NODE_MODULES/a.js', '.git/config', '.GIT', 'x/.git'],
   };
@@ -130,6 +130,9 @@ test('a stranger\'s text in a sentence is letters, digits and plain signs in a c
   assert.equal(code('x'.repeat(121)), `\`${'x'.repeat(117)}...\``);
   assert.deepEqual(clipped(Array.from({ length: 13 }, (_, n) => `s${n}`)).slice(9), ['s9', 'And 3 more like these.']);
   assert.deepEqual(clipped(['a', 'a']), ['a']);
+  const once = clipped(Array.from({ length: 50 }, (_, n) => `s${n}`));
+  assert.deepEqual(clipped(once), once, 'the state and the comment both clip');
+  assert.equal(clipped(['new', ...once]).at(-1), 'And 41 more like these.');
 });
 
 test('one line, and days', () => {
@@ -139,4 +142,21 @@ test('one line, and days', () => {
   assert.equal(line(`${'x'.repeat(58)}😀yy`, 60), `${'x'.repeat(58)}…`);
   assert.equal(addDays('2026-12-29', 7), '2027-01-05');
   assert.equal(addDays('2027-03-27', 2), '2027-03-29');
+});
+
+test('a word of two alphabets that look alike is no title, one beside an alphabet with its own shapes is', () => {
+  const said = (title) => titleProblem(title, { owner: 1, others: [] });
+  // Cyrillic, Greek, Armenian, Cherokee, Coptic, Lisu; one letter among Latin ones each
+  for (const other of ['\u0430', '\u03bf', '\u0585', '\u13aa', '\u2c9f', '\ua4d0']) assert.match(said(`Big Gard${other}n`), /The word `.+` in the title mixes letters of two alphabets/, other);
+  assert.notEqual(said('Gar\u200bd\u0435n'), '', 'also with a sign between that nobody sees');
+  assert.notEqual(said('Gar\u3164d\u0435n'), '');
+  for (const fine of ['TODO\u30ea\u30b9\u30c8', 'AI\u52a9\u624b', 'K\ud31d', 'Line\u0e44\u0e17\u0e22', '\u041c\u043e\u0439 day', 'Caf\u00e9 \u0394', 'My \u041c\u0438\u0440-Tool', '5\u00b5m', '\u041c\u043e\u0439 \u0434\u0435\u043d\u044c']) assert.equal(said(fine), '', fine);
+});
+
+test('two titles that look the same are the same, also with a kra for a k or a filler that draws nothing', () => {
+  assert.equal(titleKey('\u0138itchen'), titleKey('Kitchen'));
+  for (const filler of ['\u3164', '\u1160', '\u115f', '\uffa0']) {
+    assert.equal(titleKey(`Kit${filler}chen`), titleKey('Kitchen'), filler.codePointAt(0).toString(16));
+    assert.notEqual(titleProblem(filler, { owner: 1, others: [] }), '', 'and alone it is no title');
+  }
 });

@@ -5,7 +5,7 @@
 import { after, test } from 'node:test';
 import assert from 'node:assert/strict';
 import { execFileSync, spawnSync } from 'node:child_process';
-import { mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
@@ -37,7 +37,7 @@ test('there are two templates, and each finds the other and itself by its file n
 });
 
 test('no expression stands in a script, and of a request nothing but its number comes in', () => {
-  const known = ['github.event.pull_request.number', '!github.event.repository.fork', 'github.token', 'github.repository', 'inputs.allow_smaller', 'steps.answer.outputs.result', "needs.answer.outputs.result == 'merged'"];
+  const known = ['github.event.pull_request.number', '!github.event.repository.fork', 'github.token', 'github.repository', 'inputs.allow_smaller', 'steps.index.outputs.first', 'steps.list.outputs.held', 'steps.answer.outputs.result', "needs.answer.outputs.result == 'merged'"];
   for (const name of NAMES) {
     assert.equal((code(name).match(/^\s+(- )?run: /gm) ?? []).length, stepsOf(name).filter(({ run }) => run).length, 'every script is one this test reads');
     for (const { name: title, run } of stepsOf(name)) if (run) assert.doesNotMatch(run, /\$\{\{/, `${name}, ${title}`);
@@ -68,6 +68,18 @@ test('a job may do what it needs and nothing else, and a run is never cut off be
     assert.match(code(name), /^permissions: \{\}$/m);
     assert.match(code(name), /^ {2}cancel-in-progress: false$/m);
   }
+});
+
+test('the run says that plugins were held after its push and its comments, and an edited request is answered again', () => {
+  const steps = stepsOf('run.yml').map(({ name }) => name).filter(Boolean);
+  assert.deepEqual(steps.slice(-4), ['Write the list', 'Commit and push', 'Tell the authors', 'Say when plugins were held']);
+  const last = step('run.yml', 'Say when plugins were held');
+  assert.deepEqual(last.env, { HELD: '${{ steps.list.outputs.held }}' });
+  assert.match(last.run, /if \[ "\$HELD" != 0 \]; then\n[^]*exit 1\nfi/); // no number at all is red too
+  assert.match(code('run.yml'), /name: Write the list\n {8}id: list\n/);
+  assert.match(code('run.yml'), /name: Check out the index branch\n {8}id: index\n/);
+  assert.equal(step('run.yml', 'Write the list').env.FIRST, '${{ steps.index.outputs.first }}');
+  assert.match(code('request.yml'), /types: \[.*\bedited\b.*\]/);
 });
 
 test('the programs the scripts start are in the checkout, with what they read', () => {
@@ -112,14 +124,16 @@ function store() {
     const shell = (title) => {
       between(title, cwd);
       const { env, run: script } = step('run.yml', title);
-      return spawnSync(BASH, ['--noprofile', '--norc', '-c', script], { cwd, encoding: 'utf8', env: { ...process.env, ...env, GH_TOKEN: 'none', RUNNER_TEMP: temp.replaceAll('\\', '/') } });
+      return spawnSync(BASH, ['--noprofile', '--norc', '-c', script], { cwd, encoding: 'utf8', env: { ...process.env, ...env, GH_TOKEN: 'none', RUNNER_TEMP: temp.replaceAll('\\', '/'), GITHUB_OUTPUT: `${temp.replaceAll('\\', '/')}/output.txt` } });
     };
     const opened = shell('Check out the index branch');
     if (opened.status !== 0) return { opened };
+    const output = path.join(temp, 'output.txt');
+    const first = existsSync(output) ? readFileSync(output, 'utf8') : '';
     const before = readdirSync(path.join(cwd, 'index')).filter((name) => name !== '.git');
     writeFileSync(path.join(cwd, 'index', 'plugins.json'), list);
     writeFileSync(path.join(temp, 'run.txt'), `${list.trim()}: 0 plugins\n- a line for the log\n`);
-    return { opened, before, pushed: shell('Commit and push') };
+    return { opened, first, before, pushed: shell('Commit and push') };
   };
   return { run, show: (...what) => git('-C', remote, ...what) };
 }
@@ -129,6 +143,7 @@ test('the first run makes the branch without anything of main, the next one goes
   const first = run('run 1\n');
   assert.deepEqual([first.opened.status, first.pushed?.status, first.before], [0, 0, []], first.opened.stderr + first.pushed?.stderr);
   const second = run('run 2\n');
+  assert.deepEqual([first.first, second.first], ['first=true\n', ''], 'only the step that saw no branch says so');
   assert.deepEqual([second.opened.status, second.pushed?.status, second.before], [0, 0, ['plugins.json']], second.opened.stderr + second.pushed?.stderr);
   assert.equal(show('show', 'index:plugins.json'), 'run 2');
   assert.equal(show('log', '--format=%an: %s', 'index'), 'github-actions[bot]: run 2: 0 plugins\ngithub-actions[bot]: run 1: 0 plugins');

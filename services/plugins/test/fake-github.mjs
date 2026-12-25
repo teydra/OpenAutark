@@ -149,7 +149,7 @@ export function world({ day = '2027-01-01' } = {}) {
         data.r = { object: below ? { entries: below.map(([name, { mode, bytes }]) => ({ name, mode: MODE[mode], type: 'blob', object: { byteSize: bytes.length, text: bytes.toString() } })) } : null };
       } else if (query.includes('file(path:$f)')) {
         const entry = repo.commits.get(v.c)?.get(v.f);
-        data.r = { object: { file: entry ? { mode: MODE[entry.mode] } : null } };
+        data.r = { object: { file: entry ? { mode: MODE[entry.mode], size: entry.bytes.length } : null } };
         if (!entry) errors.push({ type: 'NOT_FOUND', path: ['r', 'object', 'file'], message: 'no file' });
       } else if (query.includes('history')) {
         data.r = { object: {} };
@@ -205,7 +205,10 @@ export function world({ day = '2027-01-01' } = {}) {
       Object.assign(pull, { state: 'closed', merged: true, merge: body });
       return json({ merged: true });
     }
-    if (is('GET', /\/issues\/(\d+)\/comments$/)) return json(comments.filter((one) => one.request === Number(hit[1])).map(({ id, body: text, by }) => ({ id, body: text, user: { login: by } })));
+    if (is('GET', /\/issues\/(\d+)\/comments$/)) {
+      const [size, at_] = [Number(url.searchParams.get('per_page') ?? 30), Number(url.searchParams.get('page') ?? 1) - 1];
+      return json(comments.filter((one) => one.request === Number(hit[1])).slice(at_ * size, (at_ + 1) * size).map(({ id, body: text, by }) => ({ id, body: text, user: { login: by } })));
+    }
     if (is('POST', /\/issues\/(\d+)\/comments$/)) { comments.push({ id: ++count, request: Number(hit[1]), body: body.body, by: 'github-actions[bot]' }); return json({}, 201); }
     if (is('PATCH', /\/issues\/comments\/(\d+)$/)) { comments.find((one) => one.id === Number(hit[1])).body = body.body; return json({}); }
     return json({ message: 'Not Found' }, 404);
@@ -236,7 +239,7 @@ export function world({ day = '2027-01-01' } = {}) {
     for (const [name, { bytes, mode }] of mainFiles()) if (mode === '100644') { mkdirSync(path.dirname(path.join(main, name)), { recursive: true }); writeFileSync(path.join(main, name), bytes); }
     const work = temp('work');
     cpSync(index, work, { recursive: true });
-    const result = await run({ main, index: work, hub: w.hub(options.hub), store: STORE, commit: store.branches.main, rows: async () => [], now: now(), ...options });
+    const result = await run({ main, index: work, hub: w.hub(options.hub), store: STORE, commit: store.branches.main, rows: async () => [], now: now(), first: !store.branches.index, ...options });
     rmSync(index, { recursive: true });
     cpSync(work, index, { recursive: true });
     const files = {};
