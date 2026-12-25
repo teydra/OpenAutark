@@ -86,7 +86,8 @@ export class DeviceSync {
   private readonly listeners = new Set<(peer: string) => void>();
   /** Called after the numbers lists changed by an exchange or a join (lists.ts): each device row's relation follows them. */
   onLists?: () => void;
-  private readonly looks = new Looks(() => this.look(), (kind, seconds) => this.s.log.warn('sync: a look takes long, other PCs wait for it', { kind, seconds }));
+  private readonly looks = new Looks(() => this.look(), (kind, seconds) => this.s.log.warn('sync: a look takes long, other PCs wait for it', { kind, seconds }),
+    (error) => this.s.log.warn('sync: the look did not end', { error: errorText(error) }));
   get ready(): Promise<void> { return this.looks.ready; }
   private warned = false;
   /** Switched off (the app quits): the database closes next, so what still waits for a read ends without it. */
@@ -191,8 +192,7 @@ export class DeviceSync {
 
   /**
    * The kinds that are no tables: looked through again, what has no line yet noted at 0 (any real change wins). Those that
-   * read at once are noted before this returns, so no change that follows gets a first line of its own. It never rejects:
-   * every pull between PCs waits for it.
+   * read at once are noted before this returns, so no change that follows gets a first line of its own.
    */
   private look(): Promise<void> {
     if (this.stopped) return Promise.resolve();
@@ -239,7 +239,7 @@ export class DeviceSync {
         if (this.feed.get(name, key)) { this.looks.at(name); await this.touch(name, key); }
         if (this.stopped) return;
       }
-    })().catch((error: unknown) => { this.s.log.warn('sync: the look did not end', { error: errorText(error) }); });
+    })();
   }
 
   /** Whether `error` says this can never be read as it is; then it waits (stuck.ts), said once in the log. */
