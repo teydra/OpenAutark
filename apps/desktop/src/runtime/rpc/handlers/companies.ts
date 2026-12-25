@@ -14,11 +14,13 @@
 // does it here (runtime/company/leaving.ts), another one by itself over loopback, and one that does not run is started for it.
 // 23.12.2026: companies.offers and companies.addHere – what the person has on their other devices, and one of it here at a
 // tap (remote/company-offers.ts); nothing comes to this PC by itself.
+// Which companies a call sees: the person's window, their phone and main all of this PC's; an agent, a script and another
+// runtime those of this company's user (seen, root/local-users.ts) – any other company is not there for them.
 // Owns: these registrations and their params. Never: the folder rule, starting or removing a company or running a tool itself.
 
 import path from 'node:path';
 import { profileEntries, createForProfile, createForLocalUser, joinForLocalUser, joinProfile, localProfile, saveProfile } from '../../root/profiles.ts';
-import { createLocalUser, listLocalUsers, openLocalUser } from '../../root/local-users.ts';
+import { companiesOfUser, createLocalUser, listLocalUsers, openLocalUser, severalUsers } from '../../root/local-users.ts';
 import { verifiedBindings, type App } from '../../root/person.ts';
 import { statFile } from '../../root/text-doc.ts';
 import { fromMain } from './security.ts';
@@ -31,7 +33,7 @@ import { runCompanyTool, withOwnFacts } from '../../tools/builtin/companies.ts';
 import { bad, input, optBool, optObj, optText, pairCode, text } from '../params.ts';
 import type { HandlerContext, HandlerTable } from '../table.ts';
 import { crossCompany } from '../../security/rpc-needs.ts';
-import { atThisPc, trustsCaller } from '../../security/rpc-guard.ts';
+import { atThisPc, isPersonScope, trustsCaller } from '../../security/rpc-guard.ts';
 
 /** How long companies.list with facts waits for each other company's own. */
 const FACTS_MS = 3_000;
@@ -44,6 +46,22 @@ const GOODBYE_MS = 30_000;
 
 /** A company id from companies.list, or null for the first one. */
 const companyId = (raw: unknown): string | null => (raw === null ? null : isCompanyId(raw) ? raw : bad('id', 'a company id from companies.list, or null for the first company'));
+
+/** The person themselves, or main for them; an internal call has no session. */
+const byPerson = ({ scope }: HandlerContext): boolean => !scope || isPersonScope(scope) || fromMain(scope);
+
+/** A text as it was sent, an empty one too; null counts as not given. */
+const words = (value: unknown): string | undefined => (typeof value === 'string' ? value : undefined);
+
+/** This PC's companies as this session sees them. */
+const seen = (ctx: HandlerContext): CompanyEntry[] => (byPerson(ctx) ? listCompanies : companiesOfUser)(ctx.services.host.app);
+
+/** Whether the company with this id is one this session does not see. */
+function unseen(ctx: HandlerContext, id: string | null): boolean {
+  return !byPerson(ctx) && severalUsers(ctx.services.host.app) && !seen(ctx).some((entry) => entry.id === id);
+}
+
+const noCompany = () => new WorkforceError('not_found', 'There is no company with this id on this PC (companies.list).');
 
 /** Another company on this PC did not run: it could not be asked (callCompany). */
 const away = (error: unknown): boolean => ((error as WorkforceError)?.details as { reachable?: boolean } | undefined)?.reachable === false;
@@ -99,7 +117,7 @@ export function register(table: HandlerTable): void {
   } }, (params, ctx) => {
     if (!atThisPc(ctx)) throw new WorkforceError('forbidden', 'Join profiles on the PC.');
     const { app } = ctx.services.host;
-    const joined = joinProfile(app, profileEntries(app, listCompanies(app)), params.profileId);
+    const joined = joinProfile(app, profileEntries(app, seen(ctx)), params.profileId);
     ctx.services.settings.update({ profile: { name: joined.name } });
     return joined;
   });
@@ -111,7 +129,7 @@ export function register(table: HandlerTable): void {
     const { host } = ctx.services;
     if (!atThisPc(ctx) || !host.openCompany) throw new WorkforceError('forbidden', 'Create companies on the PC.');
     const wanted = params.code === undefined ? params : { ...params, code: pairCode(input(params), 'code') };
-    const id = createForProfile(host.app, profileEntries(host.app, listCompanies(host.app)), wanted);
+    const id = createForProfile(host.app, profileEntries(host.app, seen(ctx)), wanted);
     // CEO 17.12.2026 (#281): "New company" goes straight into setting it up (--start=new); joining stays its own path
     return host.openCompany({ id, create: true, start: params.start === 'join' ? 'join' : 'new' });
   });
@@ -123,7 +141,7 @@ export function register(table: HandlerTable): void {
   } }, async (params, ctx) => {
     const o = input(params);
     const { app } = ctx.services.host;
-    const entries = withOwnFacts(ctx.services, listCompanies(app));
+    const entries = withOwnFacts(ctx.services, seen(ctx));
     // the pictures only for the profile menu, never an agent's answer; an agent that may join profiles sees which ones there are
     const companies = desktop(ctx) ? withPictures(app, profileEntries(app, entries)) : trustsCaller(ctx) ? profileEntries(app, entries).map(withoutPhoto) : entries;
     return { companies: optBool(o, 'facts') === true ? await withOtherFacts(app, companies, { signal: ctx.signal, timeoutMs: FACTS_MS }) : companies };
@@ -152,9 +170,10 @@ export function register(table: HandlerTable): void {
     const id = companyId(o.id);
     const { host } = ctx.services;
     if (!host.removeCompany || !host.app.companies) throw new WorkforceError('unavailable', 'Companies are removed only in the desktop app.');
-    const all = listCompanies(host.app); // a company main already marked for removal is no longer in it
+    const all = seen(ctx); // a company main already marked for removal is no longer in it
     const dir = companyFolder(host.app, id)!;
     const self = path.resolve(dir) === path.resolve(host.app.dataDir); // by its folder: main asks a marked one over loopback
+    if (!self && unseen(ctx, id)) throw noCompany();
     // this PC leaves the company: it says so before it stops, and it alone can (its key signs it); one that cannot start goes without
     const back = self ? await ctx.extras.company.leaveAlone() : undefined;
     if (!self) await askCompany(ctx, id, GOODBYE_MS, () => callCompany(dir, 'companies.list', {}, { signal: ctx.signal, timeoutMs: FACTS_MS })).catch(() => undefined);
@@ -177,9 +196,8 @@ export function register(table: HandlerTable): void {
     const id = companyId(o.id);
     const { host } = ctx.services;
     if (!host.removeCompany || !host.app.companies) throw new WorkforceError('unavailable', 'Companies are removed only in the desktop app.');
-    const all = listCompanies(host.app);
-    const entry = all.find((item) => item.id === id);
-    if (!entry) throw new WorkforceError('not_found', 'There is no company with this id on this PC (companies.list).');
+    const entry = seen(ctx).find((item) => item.id === id);
+    if (!entry) throw noCompany();
     const folder = companyFolder(host.app, id)!;
     if (path.resolve(folder) !== path.resolve(host.app.dataDir)) { // another company leaves by itself: its devices and leave are its own
       await askCompany(ctx, id, START_MS, () => callCompany(folder, 'companies.leave', { id }, { signal: ctx.signal, timeoutMs: LEAVE_MS }));
@@ -196,10 +214,10 @@ export function register(table: HandlerTable): void {
   } }, async (params, ctx) => {
     const o = input(params);
     const dir = absolute(o, 'dir');
-    const entries = listCompanies(ctx.services.host.app);
+    const entries = seen(ctx);
     const id = o.id === undefined ? undefined : companyId(o.id);
     const entry = id === undefined ? entries.find((item) => item.current) : entries.find((item) => item.id === id);
-    if (id !== undefined && !entry) throw new WorkforceError('not_found', 'There is no company with this id on this PC (companies.list).');
+    if (id !== undefined && !entry) throw noCompany();
     if (entry && !entry.current) { // another company exports itself: its data and secrets are its own
       const folder = companyFolder(ctx.services.host.app, entry.id)!;
       return callCompany(folder, 'companies.export', { dir }, { signal: ctx.signal }) as Promise<{ path: string; bytes: number; secrets: number }>;
@@ -228,6 +246,7 @@ export function register(table: HandlerTable): void {
     const start = o.start === undefined ? undefined : isCompanyStart(o.start) ? o.start : bad('start', "'new' or 'join'");
     const { host } = ctx.services;
     if (!host.openCompany || !host.app.companies) throw new WorkforceError('unavailable', 'Other companies open only in the desktop app.');
+    if ((!create || id !== null) && unseen(ctx, id)) throw create ? new WorkforceError('bad_request', 'Create the company without an id: it gets a folder of its own.') : noCompany();
     return host.openCompany(create ? { id, create, ...(start ? { start } : {}) } : { id });
   });
   table.add('companies.tool', { agent: 'setup', secure: true, params: {
@@ -242,6 +261,8 @@ export function register(table: HandlerTable): void {
       callId: { type: ['string', 'null'], maxLength: 200 },
       mode: { type: ['string', 'null'], maxLength: 200 },
       from: { type: ['string', 'null'], maxLength: 200 },
+      folder: { type: ['string', 'null'], maxLength: 200 },
+      proof: { type: ['string', 'null'], maxLength: 200 },
     },
     additionalProperties: false,
   } }, async (params, ctx) => {
@@ -250,6 +271,7 @@ export function register(table: HandlerTable): void {
     const call = {
       name: text(o, 'name', { max: 120 }), args: optObj(o, 'args') ?? {}, agentId: text(o, 'agentId', { max: 200 }), agentName: optText(o, 'agentName', { max: 200 }),
       runId: text(o, 'runId', { max: 200 }), callId: optText(o, 'callId', { max: 200 }), mode: optText(o, 'mode', { max: 200 }), from: optText(o, 'from', { max: 200 }),
+      folder: words(o.folder), proof: words(o.proof), // an empty one proves nothing, like a wrong one: one answer (root/company-caller.ts)
     };
     return runCompanyTool(ctx.services, call, ctx.signal);
   });

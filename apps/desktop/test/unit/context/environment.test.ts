@@ -6,6 +6,7 @@
 
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
+import { randomUUID } from 'node:crypto';
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
@@ -13,6 +14,8 @@ import { fixture, route } from './fixture.ts';
 import { aroundSection, devicesLine, foldersLine, numbersLine, osName, peopleLine, signInLine, whereSection, type SystemFacts } from '../../../src/runtime/context/environment.ts';
 import { volatileSections } from '../../../src/runtime/context/prompt-volatile.ts';
 import { selectCandidates } from '../../../src/runtime/accounts/candidates.ts';
+import { createLocalUser, usersApart } from '../../../src/runtime/root/local-users.ts';
+import { bind } from '../../../src/runtime/root/person.ts';
 import type { DeviceReading } from '../../../src/runtime/system/device-info.ts';
 import type { DeviceEntry, UserEntry } from '../../../src/runtime/numbers/types.ts';
 import type { Account, EngineId } from '../../../src/shared/model/providers.ts';
@@ -96,6 +99,17 @@ test('the other companies on this PC by name, never by folder, only when there a
   const three = whereSection(f.services, WIN);
   assert.match(three, /in the company Acme \((created|made) [^)]+\)\. This Autark system holds 3 companies on this PC; the others are Globex and another Acme \((created|made) [^)]+\)\.$/);
   assert.doesNotMatch(three, /company-\d|logins|person-memory|Unnamed/i);
+
+  // where this PC has several users: those of this company's one (root/local-users.ts)
+  const kim = createLocalUser({ dataDir: first, companies: { first, dir } }, 'Kim Reed').id;
+  bind(path.join(dir, 'company-2'), { id: kim, storeId: randomUUID() });
+  assert.equal(whereSection(f.services, WIN), three, 'as before while the switch is off');
+  const before = usersApart.on;
+  t.after(() => { usersApart.on = before; });
+  usersApart.on = true;
+  const two = whereSection(f.services, WIN);
+  assert.match(two, /This Autark system holds 2 companies on this PC; the other is another Acme \((created|made) [^)]+\)\.$/);
+  assert.doesNotMatch(two, /Globex/);
 });
 
 test('devices by kind, each with its number; none is the main one; removed ones apart, a colleague\'s names its owner', () => {

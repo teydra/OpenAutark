@@ -2,7 +2,7 @@
 // and agents, the folders, what a person sets in the app, what needs a look, and the security mode's line
 // (security/agreements.ts). Facts only, each once, in the first person: how a tool is used stands at the tool.
 // Two sections, so that a change of free memory or disk brings back its own paragraph and not the whole area:
-// - whereSection: the device with its state, the company, the other companies on this PC;
+// - whereSection: the device with its state, the company, the other companies of the same user on this PC (root/local-users.ts);
 // - aroundSection: everything else.
 // A source that fails or is not wired leaves its line out.
 // Owns: these lines, their wording and caps. Never: e-mails, CLI homes, tokens or secret ids, or how to use a tool.
@@ -19,8 +19,8 @@ import { securityOf } from '../../shared/model/system.ts';
 import { deviceUseText } from '../../shared/model/device-use.ts';
 import { pcUseOf } from '../../shared/model/security-settings.ts';
 import { agentFolder } from '../agent-core/layout.ts';
-import { listCompanies } from '../root/companies.ts';
 import { ROOT_README } from '../root/layout.ts';
+import { companiesOfUser } from '../root/local-users.ts';
 import { linkedPhones, type LinkedPhone } from '../phone/linked.ts';
 import { securityLine } from '../security/agreements.ts';
 import { inFullAutark } from '../security/full-autark.ts';
@@ -81,7 +81,7 @@ export function whereSection(services: RuntimeServices, system: SystemFacts = sy
   const name = (self && safe(() => services.numbers?.device(self.device)?.name, undefined)) || system.hostname;
   const state = [osName(system), reading && deviceState(reading)].filter(Boolean).join('; ');
   // CEO 21.12.2026: by name, never by folder (company-3); two of the same name by the day each was made (companyNames).
-  const companies = safe(() => listCompanies(services.host.app), []);
+  const companies = safe(() => companiesOfUser(services.host.app), []);
   const names = companyNames(companies.map((company) => ({ ...company, label: cleanLabel(company.label) })));
   const at = companies.findIndex((company) => company.current);
   const own = at >= 0 ? cleanLabel(companies[at].label) : cleanLabel(safe(() => companyLabel(services.settings.get().profile), companyLabel(undefined)));

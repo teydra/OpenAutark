@@ -141,7 +141,8 @@ export async function checkCall(method: string, declared: RpcNeed, params: unkno
  * with this company's runtime.json token – no agent name, so it cannot be told apart from a shell). Refused for an agent's
  * own wf (named): its own tools it calls directly. What passes is gated inside with the caller's agent and this company's
  * settings (tools/builtin/companies.ts). The declared agent is not checked against this company's agents: a company made
- * from another's export has the same agent ids, and its calls are real ones.
+ * from another's export has the same agent ids, and its calls are real ones. Which company sent it says its signature, where
+ * this PC has several users (root/company-caller.ts).
  */
 function companyTool(ctx: Pick<HandlerContext, 'scope'>): void {
   if (ctx.scope.kind === 'owner' && ctx.scope.agentId) throw new WorkforceError('forbidden', "companies.tool carries another company's tool calls into this one; my own tools I call directly, where the app checks them for me.");

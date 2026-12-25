@@ -20,7 +20,7 @@
 // company has is its own to say. A tool only it can describe goes there as a stand-in (toolElsewhere), judged here as a
 // step that writes and reaches outside.
 // Owns: these rules and texts. Never: runs a tool, forwards a call to a revoked, unknown or non-PC device, or names a
-// company that is not in this PC's company folders.
+// company that is not among this PC's companies of the same user (root/local-users.ts).
 
 import type { RuntimeServices } from '../contracts.ts';
 import type { Device } from '../../shared/model/devices.ts';
@@ -28,7 +28,8 @@ import type { ActionDescription, JsonSchema, ToolContext, ToolDef } from './type
 import { DEVICE_ARG, DEVICE_PROPERTY, PHONE_PROPERTY } from './types.ts';
 import { appTool } from './core-sets.ts';
 import { appNeeds } from '../security/needs.ts';
-import { companyFolder, listCompanies } from '../root/companies.ts';
+import { companyFolder } from '../root/companies.ts';
+import { companiesOfUser } from '../root/local-users.ts';
 import { companiesNamed, companyNames, withNote, type CompanyEntry } from '../../shared/model/companies.ts';
 import { DevicesRepo } from '../devices/repo.ts';
 import { isSeat } from '../devices/sync/home.ts';
@@ -180,36 +181,48 @@ export function onPc(action: ActionDescription, target: DeviceTarget): ActionDes
 /** B-075: the argument naming another company on this PC, on any call (registry.ts takes it off before validation). */
 export const COMPANY_ARG = 'company';
 
-/** Another company on this PC a call runs in: its data folder, its name, and the name of the company that sends the call. */
-export interface CompanyTarget { dir: string; name: string; from: string }
+/** Another company on this PC a call runs in: its data folder, its name, the name of the company that sends the call, and
+ *  `unknown`: what the asked name hears where no such company is (call-ends.ts, when that company says so). */
+export interface CompanyTarget { dir: string; name: string; from: string; unknown: string }
 
 const THIS_COMPANY = /^this(?: company| one)?$/i;
+
+/** Companies as an error names them, this one marked. */
+const shownNames = (companies: CompanyEntry[], names = companyNames(companies)): string[] =>
+  names.map((name, i) => (!companies[i].current ? name : name === companies[i].label.trim() ? `${name} (this one)` : withNote(name, 'this one')));
+
+/** What `shown` hears when none of these companies is called that. */
+const unknownCompany = (companies: CompanyEntry[], shown: string): string => (companies.length < 2
+  ? `There is no other company on this PC, so "${shown}" names none (companies.list).`
+  : `No company on this PC is called "${shown}". Companies here: ${shownNames(companies).join(', ')}.`);
 
 /**
  * Resolves a `company` value – 'this', or a company's name as companies.list gives it (shared/model/companies.ts
  * companiesNamed: case ignored; two of the same name by when each was made, "another …" for the one that is not this;
- * an old folder id still works, unadvertised) – against the companies of this PC: null for this company, else the
- * target. Unknown and ambiguous names are errors that list the names to pass – never a folder (CEO 21.12.2026).
+ * an old folder id still works, unadvertised) – against this PC's companies of the same user (root/local-users.ts): null
+ * for this company, else the target. Unknown and ambiguous names are errors that list the names to pass – never a folder
+ * (CEO 21.12.2026).
  */
 function resolveCompany(services: RuntimeServices, value: string): CompanyTarget | null | { error: string } {
   const wanted = value.trim().toLowerCase();
   if (THIS_COMPANY.test(wanted)) return null;
   const app = safe(() => services.host.app);
-  const companies = (app && safe(() => listCompanies(app))) || [];
+  const companies = (app && safe(() => companiesOfUser(app))) || [];
   const names = companyNames(companies);
-  const nameOf = (entry: CompanyEntry) => names[companies.indexOf(entry)];
-  const shownName = (entry: CompanyEntry) => (!entry.current ? nameOf(entry) : nameOf(entry) === entry.label.trim() ? `${nameOf(entry)} (this one)` : withNote(nameOf(entry), 'this one'));
   const matches = companiesNamed(companies, value, names);
   const shown = value.trim().length > 60 ? `${value.trim().slice(0, 60)}…` : value.trim();
-  if (!matches.length) {
-    if (companies.length < 2) return { error: `There is no other company on this PC, so "${shown}" names none (companies.list).` };
-    return { error: `No company on this PC is called "${shown}". Companies here: ${companies.map(shownName).join(', ')}.` };
+  if (!matches.length) return { error: unknownCompany(companies, shown) };
+  if (matches.length > 1) {
+    const listed = shownNames(companies, names);
+    return { error: `Several companies on this PC are called "${shown}"; name one as companies.list does: ${matches.map((entry) => listed[companies.indexOf(entry)]).join(' or ')}.` };
   }
-  if (matches.length > 1) return { error: `Several companies on this PC are called "${shown}"; name one as companies.list does: ${matches.map(shownName).join(' or ')}.` };
   const company = matches[0];
   const dir = app && companyFolder(app, company.id);
   if (company.current || !dir) return null;
-  return { dir, name: nameOf(company), from: companies.find((entry) => entry.current)?.label ?? 'another company' };
+  return {
+    dir, name: names[companies.indexOf(company)], from: companies.find((entry) => entry.current)?.label ?? 'another company',
+    unknown: unknownCompany(companies.filter((entry) => entry !== company), shown),
+  };
 }
 
 /** Why nothing goes from this company to the person's other ones: they are an employee here, so what came back would be their employer's. Undefined where it may. */

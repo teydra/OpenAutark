@@ -255,7 +255,8 @@ export function parseRuntimeFile(text: string): { port: number; token: string; p
 }
 
 /** B-075: one agent tool call another company on this PC sends here (its registry checked it there; `from` is its name;
- *  `callId`, Einfach-Runde 2 point 24: its call id there – a resend gets its result here). */
+ *  `callId`, Einfach-Runde 2 point 24: its call id there – a resend gets its result here; `folder` and `proof`, on a PC with
+ *  several users: which company sends it, signed – runtime/root/company-caller.ts). */
 export interface CompanyToolCall {
   name: string;
   args?: Record<string, unknown>;
@@ -265,6 +266,8 @@ export interface CompanyToolCall {
   callId?: string;
   mode?: string;
   from?: string;
+  folder?: string;
+  proof?: string;
 }
 
 /** Pick a profile before opening either a named company or the join screen (`code`: the other side's, handed to its Connect card). */

@@ -10,6 +10,7 @@ import { failure } from './types.ts';
 import { safeSelfId, type CompanyTarget } from './placement.ts';
 import { safeRedact } from './outputs.ts';
 import { callCompany } from '../root/companies.ts';
+import { NO_COMPANY, signedAs } from '../root/company-caller.ts';
 import { missed } from '../devices/back-wake.ts';
 import { wakeResting } from '../devices/rest-wake.ts';
 
@@ -45,16 +46,16 @@ const PEER_REFUSALS: ReadonlySet<string> = new Set(['forbidden', 'bad_request'])
 /** Nothing ran there: the call never reached it (reachable: false) or it refused before its tool ran (PEER_REFUSALS). */
 export const nothingRan = (error: unknown): error is WorkforceError => error instanceof WorkforceError && (error.details?.reachable === false || PEER_REFUSALS.has(error.code));
 
-/** B-075: runs a call in another company's runtime on this PC (its companies.tool); the result names that company. */
+/** B-075: runs a call in another company's runtime on this PC (its companies.tool), signed where this PC has several users
+ *  (root/company-caller.ts); the result names that company, unless it says that it is not there. */
 export async function forward(company: CompanyTarget, tool: ToolDef, input: Record<string, unknown>, ctx: ToolContext): Promise<ToolOutput> {
   let result: unknown;
   try {
-    result = await callCompany(company.dir, 'companies.tool', {
-      name: tool.name, args: input, agentId: ctx.agent.id, agentName: ctx.agent.name, runId: ctx.runId, callId: ctx.callId, mode: ctx.mode, from: company.from,
-    }, { signal: ctx.signal });
+    const call = { name: tool.name, args: input, agentId: ctx.agent.id, agentName: ctx.agent.name, runId: ctx.runId, callId: ctx.callId, mode: ctx.mode, from: company.from };
+    result = await callCompany(company.dir, 'companies.tool', { ...call, ...signedAs(ctx.services.host.app, company.dir, call) }, { signal: ctx.signal });
   } catch (error) {
     if (!nothingRan(error)) throw error;
-    return failure(`${company.name}: ${error.message}`);
+    return failure(error.message === NO_COMPANY ? company.unknown : `${company.name}: ${error.message}`);
   }
   const output = normalizeOutput(result);
   return { ...output, content: [{ type: 'text', text: `In ${company.name}:` }, ...output.content] };

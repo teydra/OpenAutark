@@ -6,6 +6,7 @@
 // registry's guest door (Einfach-Runde 2, point 24: tools/guest.ts) like a call of this company's own agent – a stand-in
 // named with its company, no linked-PC limits, mode, arguments, idempotency and journal – after this company's security
 // gate for it (Sicher-Runde 19.11.2026); what goes back has the values of this company's secrets masked.
+// Where this PC has several users, both show and take only the companies of this one's user (root/local-users.ts).
 // The person is an employee in a company that joined another firm's PC as an employee (devices/sync/home.ts 'employer').
 // Owns: that tool, the role rule and that executor. Never: runs a call from another company where the person is an
 // employee (another firm's data; none goes out from there either: tools/placement.ts seatRefusal), runs tools.call for one, forwards one on to another PC, or sends values of this company's
@@ -17,7 +18,9 @@ import { companyNames, type CompanyEntry, type CompanyRole, type CompanyToolCall
 import type { ToolDef, ToolOutput } from '../types.ts';
 import { json, text } from '../types.ts';
 import { callAsGuest } from '../guest.ts'; // Einfach-Runde 2, point 24: the registry's one pipeline for a guest
-import { listCompanies, withOtherFacts } from '../../root/companies.ts';
+import { withOtherFacts } from '../../root/companies.ts';
+import { callerOf, NO_COMPANY } from '../../root/company-caller.ts';
+import { companiesOfUser, severalUsers } from '../../root/local-users.ts';
 import { links } from '../../devices/sync/home.ts';
 import { linkedPcs } from '../../context/setup-facts.ts';
 import { employerFacts, type CompanyFacts } from '../../devices/company-facts.ts';
@@ -64,7 +67,7 @@ const list = defineTool<Record<string, never>>({
   describe: () => internal('List the companies on this PC'),
   async run(_args, ctx) {
     const app = ctx.services.host.app;
-    const entries = await withOtherFacts(app, withOwnFacts(ctx.services, listCompanies(app)), { signal: ctx.signal, timeoutMs: FACTS_MS });
+    const entries = await withOtherFacts(app, withOwnFacts(ctx.services, companiesOfUser(app)), { signal: ctx.signal, timeoutMs: FACTS_MS });
     if (!entries.length) return text('This app has no company folders here (a test profile or headless), so this company is the only one.');
     const names = companyNames(entries); // CEO 21.12.2026: by name, never by folder; two of the same name by when each was made
     const companies = entries.map((entry, i) => ({
@@ -78,8 +81,16 @@ export const companyTools: ToolDef[] = [list];
 
 /** companies.tool: runs one tool here for an agent of another company on this PC – through the registry's guest door
  *  (tools/guest.ts: a stand-in of that agent, mode, arguments, idempotency, journal, this company's gate for it); never
- *  where the person is an employee of another firm. */
-export async function runCompanyTool(services: RuntimeServices, call: CompanyToolCall, signal: AbortSignal): Promise<ToolOutput> {
+ *  where the person is an employee of another firm. On a PC with several users only a company of this one's user is heard,
+ *  by its signature (root/company-caller.ts) and under its name in this PC's list; to any other this company is not there. */
+export async function runCompanyTool(services: RuntimeServices, sent: CompanyToolCall, signal: AbortSignal): Promise<ToolOutput> {
+  const { folder: _folder, proof: _proof, ...call } = sent;
+  const app = services.host?.app;
+  if (severalUsers(app)) {
+    const caller = callerOf(app, sent);
+    if (!caller) throw new WorkforceError('forbidden', NO_COMPANY);
+    call.from = caller.label;
+  }
   if (companyRole(services) === 'employee') {
     throw new WorkforceError('forbidden', 'The person works in this company as an employee of another firm, so its data is that firm\'s: calls from the person\'s other companies are not taken here.');
   }
