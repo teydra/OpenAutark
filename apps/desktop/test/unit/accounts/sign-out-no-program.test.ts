@@ -15,7 +15,7 @@ import { loginsKind } from '../../../src/runtime/devices/sync/kinds/logins.ts';
 import { harness, row } from './harness.ts';
 
 const LOGIN = JSON.stringify({ tokens: { id_token: 'id', access_token: 'access', refresh_token: 'r1', account_id: 'org-1' }, last_refresh: '2026-12-25T10:00:00Z' });
-const MISSING = { state: 'error' as const, message: 'Codex is not installed.', missing: true };
+const MISSING = { state: 'error' as const, message: 'Codex is not installed.', missing: true as const };
 
 function phone(t: { after(fn: () => void): void }, codex: string | null = null) {
   const root = mkdtempSync(path.join(os.tmpdir(), 'wf-sign-out-'));
@@ -26,7 +26,7 @@ function phone(t: { after(fn: () => void): void }, codex: string | null = null) 
   mkdirSync(home, { recursive: true });
   mkdirSync(path.join(user, '.codex'), { recursive: true });
   const h = harness({ accounts, homeDir: user, clis: { codex }, testProfile: true });
-  h.repo.save(row('acc_plan', { provider: 'codex', auth: 'cli', home, state: 'error', checkMessage: MISSING.message, planVoice: true }));
+  h.repo.save(row('acc_plan', { provider: 'codex', auth: 'cli', home, state: 'error', checkMessage: MISSING.message }));
   if (!codex) h.answers.set('acc_plan', MISSING);
   const services = { db: h.db, accounts: h.service, clock: h.clock, paths: { accounts }, log: { info() {}, warn() {}, error() {}, debug() {} } };
   const sync = loginsKind(services as never, { platform: 'linux', env: {}, homeDir: user });
