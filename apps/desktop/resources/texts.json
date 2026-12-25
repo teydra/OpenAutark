@@ -268,9 +268,9 @@
    ]
   },
   "skills/autark/building-on-autark.md": {
-   "v": 2,
-   "sha256": "e16521692b37a2cbd58c8b71b60bf323a9bd3ff0b7112e35904cceba4b249b37",
-   "minApp": "0.3.75",
+   "v": 3,
+   "sha256": "27adacc62d20478203278fdfdd4c9d0f26e8fdbfa9bd1bcd8d9d4df79b7f18a1",
+   "minApp": "0.3.76-beta.9",
    "uses": [
     "agents.create",
     "agents.list",
@@ -345,8 +345,8 @@
    ]
   },
   "skills/autark/look.md": {
-   "v": 1,
-   "sha256": "68387d905060ed742c45133c59234d71b104a772ab66da1bbe295dad8b81e06e",
+   "v": 2,
+   "sha256": "a91152df7747af8631024a4e8582614df768c70dcdf30e281dda078a39b09992",
    "minApp": "0.3.75",
    "uses": [
     "ui.help"

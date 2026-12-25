@@ -3281,8 +3281,9 @@ rows that open as what they are in the tab's place, on a file tab "Create <name>
 media-by-path tab without Create – while app-own files meant to be made, Settings and an agent's SYSTEM.md, open
 straight into the editor (`openFileTab` `create`); a picture, video, audio file or PDF met as a file has "Show", the
 Media tab, also for a linked PC's file) and **custom views**
-from `<data>/pages/<name>.html|js` (`PageView.tsx`, `wf-sandbox://page/<name>`, the mini-tools' bridge; `rpc.methods`
-lists what they may call). Ways in: the chat header's "Chat tabs" cell (the chat's area), the frame's Browser cell
+from `<data>/pages/<name>.html|js` (`PageView.tsx`, `wf-sandbox://page/<name>`, the mini-tools' bridge; a page calls over its own
+connection beside the window's, `rpc/page-client.ts`, with the calls and events of `security/page-calls.ts`; `rpc.methods` marks
+those calls with `page`). Ways in: the chat header's "Chat tabs" cell (the chat's area), the frame's Browser cell
 at the far right (the global pane), a link (`openWebsite`), Chat details › Notes, an image, file or path in a message
 (§11), a video (`chat/side-pane.ts`). A way in that names no space lands by one rule (`attention.ts` `setOpener`): on desktop
 in global; in the phone layout in the open chat's area, else the global sheet; a panel asked from a tab in the space

@@ -23,6 +23,8 @@
 // once, so it knows after every (re)connect whether an update waits; the window has main's own, a CLI's `wf events`
 // hears only news.
 // 24.12.2026: what clients hear of the running work, whole (`agent.activity`) or as changes (agents.follow), is made in running-work.ts.
+// 25.12.2026: the pages open in a window are a client of their own on the window's connection (page-client.ts), made with their
+// first call and gone with the window; they hear and see what security/page-calls.ts gives them.
 // Never: business logic (handlers delegate to services), logging params (they may hold
 // secrets), or letting a slow/closed connection throw into the bus.
 
@@ -47,7 +49,9 @@ import { parseFrame } from './connection.ts';
 import type { CallVia, RpcConnection } from './connection.ts';
 import type { RpcExtras } from './extras.ts';
 import { createHandlerTable } from './handlers/index.ts';
+import { hostsPages, NO_PAGES_HERE, PAGE_SCOPE, pageConnection } from './page-client.ts';
 import { OPEN_MOVES, RunningWork, type WorkClient } from './running-work.ts';
+import { forPage, PAGES_HEAR } from '../security/page-calls.ts';
 import { mayReceive } from './scopes.ts';
 import { scopeDenial, secureScope } from './table.ts';
 import { OwnSettings, personMayReceive, personRemoval, personRights, personView } from '../people/events.ts';
@@ -83,8 +87,13 @@ interface Client extends WorkClient {
   closed: boolean;
   /** F-52: a person's rights when the connection was attached (people/events.ts personRights). */
   rights?: string;
+  /** The client of the pages open in this window, from their first call on (page-client.ts). */
+  pages?: Client;
   detach(): void;
 }
+
+/** A page's client, not a connection of its own. */
+const isPages = ({ scope }: Client): boolean => scope.kind === 'owner' && scope.page === true;
 
 export class RpcServer {
   private readonly deps: RpcServerDeps;
@@ -116,11 +125,11 @@ export class RpcServer {
 
   /** Number of attached connections (diagnostics). */
   get size(): number {
-    return this.clients.size;
+    return [...this.clients].filter((client) => !isPages(client)).length;
   }
 
-  /** Someone uses this company over a connection: anyone but main's own link and the window's (main itself says whether a window shows; compose/rest-readiness.ts). */
-  get used(): boolean { return [...this.clients].some(({ scope }) => !(scope.kind === 'owner' && (scope.main || scope.desktop))); }
+  /** Someone uses this company over a connection: anyone but main's own link and the window's with its pages (main itself says whether a window shows; compose/rest-readiness.ts). */
+  get used(): boolean { return [...this.clients].some((client) => !isPages(client) && !(client.scope.kind === 'owner' && (client.scope.main || client.scope.desktop))); }
 
   /** Methods the table serves (diagnostics, tests). */
   methods(): string[] {
@@ -131,17 +140,7 @@ export class RpcServer {
 
   /** Serves one authenticated connection. The returned function detaches and closes it. */
   attach(connection: RpcConnection, scope: ClientScope): () => void {
-    const client: Client = {
-      connection, scope, topics: new Set(), abort: new AbortController(), inflight: 0, closed: false,
-      detach: () => {
-        if (client.closed) return;
-        client.closed = true;
-        client.abort.abort();
-        client.topics.clear();
-        this.clients.delete(client);
-        if (!this.clients.size) this.releaseBus();
-      },
-    };
+    const client = this.client(connection, scope);
     if (scope.kind === 'person') { client.rights = this.rightsOf(scope.personId); this.ownSettings.look([client]); }
     this.clients.add(client);
     this.relinked(scope, client.abort.signal);
@@ -150,6 +149,32 @@ export class RpcServer {
     connection.onMessage((data, via) => this.receive(client, data, via));
     connection.onClose(() => client.detach());
     return () => this.drop(client);
+  }
+
+  private client(connection: RpcConnection, scope: ClientScope): Client {
+    const client: Client = {
+      connection, scope, topics: new Set(), abort: new AbortController(), inflight: 0, closed: false,
+      detach: () => {
+        if (client.closed) return;
+        client.closed = true;
+        client.pages?.detach();
+        client.abort.abort();
+        client.topics.clear();
+        this.clients.delete(client);
+        if (!this.clients.size) this.releaseBus();
+      },
+    };
+    return client;
+  }
+
+  /** The client of the pages open in this window; nothing on a connection that passes no pages on. */
+  private pagesOf(window: Client): Client | undefined {
+    if (!hostsPages(window.scope)) return undefined;
+    if (!window.pages) {
+      window.pages = this.client(pageConnection(window.connection, () => { if (!window.closed) this.drop(window); }), PAGE_SCOPE);
+      this.clients.add(window.pages);
+    }
+    return window.pages;
   }
 
   /** 3.1.237: a device of the person has a new connection – a call leg of it that waits out its grace goes on with it (a call nobody speaks in holds too). */
@@ -191,7 +216,9 @@ export class RpcServer {
     const frame = parseFrame(data);
     if (!frame || !isRequest(frame)) return; // clients only send requests (Hello is the transport's)
     if (typeof frame.id !== 'number' || !Number.isFinite(frame.id)) return; // nothing to reply to
-    void this.handleRequest(client, frame, via);
+    const caller = frame.page === undefined ? client : this.pagesOf(client);
+    if (caller) void this.handleRequest(caller, frame, caller === client ? via : undefined);
+    else this.send(client, { id: frame.id, error: NO_PAGES_HERE });
   }
 
   private async handleRequest(client: Client, request: RpcRequest, via?: CallVia): Promise<void> {
@@ -206,14 +233,15 @@ export class RpcServer {
     try {
       const ctx = this.context(callScope(client.scope, request), client.topics, client.abort.signal);
       if (via) ctx.via = via;
+      const seen = (result: unknown): unknown => (isPages(client) ? forPage(result) : result) ?? null;
       ctx.replyNow = (result) => {
         if (replied) return;
         replied = true;
-        this.send(client, { id: request.id, result: result ?? null });
+        this.send(client, { id: request.id, result: seen(result) });
       };
       ctx.follow = (ask) => this.work.follow(client, ask);
       const result = await this.dispatch(request.method, request.params, ctx);
-      reply = { id: request.id, result: result ?? null };
+      reply = { id: request.id, result: seen(result) };
     } catch (error) {
       reply = { id: request.id, error: this.errorData(error, typeof request.method === 'string' ? request.method : '?') };
     } finally {
@@ -305,6 +333,7 @@ export class RpcServer {
 
   /** One event to one subscribed client, as its scope may see it; `shared` reuses one frame for the clients that see it unchanged. */
   private deliver(client: Client, topic: Topic, event: EventName, data: unknown, shared: { frame?: RpcEvent } = {}): void {
+    if (isPages(client)) { if (PAGES_HEAR.has(event)) this.send(client, { event, data: forPage(data) }); return; } // security/page-calls.ts
     if (event === 'agent.activity' && client.follow) return; // it hears activity.changed (running-work.ts)
     if (client.scope.kind === 'person') { this.forwardPerson(client, topic, event, data); return; }
     if (event === 'calls.signal') {
