@@ -106,11 +106,12 @@ async function page(setup: Setup = {}) {
   const { h, render, PluginsPage } = context.page as { h: (type: unknown, props: null) => unknown; render: (what: unknown, into: Node) => void; PluginsPage: unknown };
   render(h(PluginsPage, null), root);
   await settle();
-  for (let tries = 0; setup.list && root.textContent.includes('Loading…') && tries < 50; tries += 1) await settle(); // a busy PC
   const everything = (node: Node): Node[] => node.childNodes.flatMap((child) => [child, ...everything(child)]);
+  const loading = () => everything(root).filter((node) => node.attributes.role === 'status' && node.attributes['aria-label'] === 'Loading').length;
+  for (let tries = 0; setup.list && loading() && tries < 50; tries += 1) await settle(); // a busy PC
   const buttons = () => root.all('button').map((button) => button.attributes['aria-label'] ?? button.textContent.trim());
   return {
-    root, buttons,
+    root, buttons, loading,
     calls: () => plain(calls),
     text: () => root.textContent,
     toggle: () => everything(root).find((node) => node.attributes.role === 'switch'),
@@ -126,6 +127,7 @@ async function page(setup: Setup = {}) {
 
 test('nothing there yet: the switch is on, the ways to get a dashboard stand under it, and there is no error', async () => {
   const at = await page({ list: [] });
+  assert.equal(at.loading(), 0);
   assert.match(at.text(), /You have none yet\. The first one you add shows by itself/);
   assert.match(at.text(), /No plugins yet/);
   assert.deepEqual(at.buttons().filter((name) => name !== 'Show a dashboard'), ['Build', 'Choose…'], 'each way once');
@@ -135,7 +137,7 @@ test('nothing there yet: the switch is on, the ways to get a dashboard stand und
 
 test('before the list is here the page says so and offers no way that may be wrong a moment later', async () => {
   const at = await page();
-  assert.match(at.text(), /Loading…/);
+  assert.equal(at.loading(), 2, 'under the switch and in the list');
   assert.doesNotMatch(at.text(), /none yet|No plugins yet/);
 });
 

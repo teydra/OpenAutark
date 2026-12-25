@@ -4,12 +4,14 @@
 // stand right under it; otherwise they are the list's own actions. What a dashboard can read is said in plugins/words.ts.
 // Owns: these rows and their words. Never: decides which dashboard shows (shared/model/plugins.ts) or reads a plugin's file.
 
+import type { ComponentChildren } from 'preact';
 import type { PluginInfo } from '../../shared/api/methods-plugins.ts';
 import { bridge, os } from '../lib/platform.ts';
 import type { MenuItem } from '../lib/popover.tsx';
 import { rpc } from '../lib/rpc.ts';
 import { can } from '../lib/session.ts';
 import { settings } from '../lib/store.ts';
+import { Spinner } from '../lib/ui.tsx';
 import { PluginIcon } from '../plugins/PluginIcon.tsx';
 import { buildWithAi, chooseDashboard, listError, mayChange, pausePlugin, plugins, pluginsLoad, readPlugins, ready, showDashboard, shown } from '../plugins/plugins.ts';
 import { DASHBOARD_READS, DASHBOARD_WEB, programQuestion, saysOfItself } from '../plugins/words.ts';
@@ -95,9 +97,9 @@ function PluginRow(props: { plugin: PluginInfo }) {
 }
 
 /** The line under the switch: what shows, or why nothing does. */
-function dashboardLine(on: boolean, list: readonly PluginInfo[] | undefined): string {
+function dashboardLine(on: boolean, list: readonly PluginInfo[] | undefined): ComponentChildren {
   if (!on) return 'No dashboard shows';
-  if (!list) return listError.value ? 'Your plugins could not be read' : 'Loading…';
+  if (!list) return listError.value ? 'Your plugins could not be read' : <Spinner inline />;
   if (shown.value) return `${shown.value.title} shows now`;
   if (list.some((plugin) => plugin.paused && plugin.dashboard !== undefined)) return mayChange() ? 'Paused. Resume one in the list below, or get a new one.' : 'Paused';
   return mayChange() ? 'You have none yet. The first one you add shows by itself.' : 'There is none yet';
@@ -146,7 +148,7 @@ export function PluginsPage() {
           </>
         ) : undefined}>
         {!missing && program.asking && <Row label="Add a folder" inline={program} />}
-        {!list && !listError.value && <Row label={<Note>Loading…</Note>} />}
+        {!list && !listError.value && <Row label={<Note><Spinner inline /></Note>} reserve />}
         {!list && listError.value && (
           <Row label="Your plugins could not be read" hint={<Note tone="error">{listError.value}</Note>}>
             <ActionButton label="Try again" onClick={() => void readPlugins()} />
