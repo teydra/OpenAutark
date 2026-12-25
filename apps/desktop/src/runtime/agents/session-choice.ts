@@ -1,5 +1,5 @@
 // Turn phase 1, the session part: the native session this turn resumes, or none – then the turn starts fresh from the
-// system prompt, the task and a short look back (context/fresh-start.ts). A session starts fresh when the agent compacted since it was used,
+// system prompt, the task and a short look back (context/fresh-start.ts). A session starts fresh when the agent compacted,
 // when it grew past the hard limit or sat idle with a grown context (agents/compact.ts), or when its standing text or mode changed (engines replay the
 // prompt a session started with). A split's first turn may start as a fork of its parent's session (split-turn.ts).
 // Owns: chooseSession, beginsAnew and renewSession. Never: builds the prompt or the input, or starts the engine.
@@ -20,11 +20,9 @@ export async function renewSession(services: RuntimeServices, plan: TurnPlan, en
   services.runs.item(runId, { kind: 'note', data, effectStatus: 'none' });
 }
 
-/** What ends a bound session whatever the prompt says: my fold, the hard limit, a long pause. The fold counts too when another
- *  engine's session took it up (26.12.2026, 6.1.54): this one was last used before it, so it still holds what was dropped and lacks the handover. */
+/** What ends a bound session whatever the prompt says: my fold, the hard limit, a long pause. */
 function spent(services: RuntimeServices, plan: TurnPlan, session: SessionBinding, contextWindow: number | undefined): 'compact' | 'context' | 'idle' | undefined {
-  const fold = readFold(services.db, plan.agent.id, plan.thread);
-  return foldPending(fold) || (fold && fold.at > session.updatedAt) ? 'compact'
+  return foldPending(readFold(services.db, plan.agent.id, plan.thread)) ? 'compact'
     : tooBig(session.contextTokens, contextWindow) ? 'context'
     : idle(services.clock.now() - session.updatedAt, session.contextTokens) ? 'idle' : undefined;
 }

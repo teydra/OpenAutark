@@ -286,6 +286,26 @@ test('a split\'s first turn is seeded once (here: a native fork) and bound under
   assert.equal(h.inputs[2].session, undefined);
 });
 
+test('a fork part that wrote a handover starts from it on an engine without its session, not from its parent again; one that only hid an item still gets its parent', async () => {
+  const again = async (change: Parameters<typeof applyFold>[3], items: Parameters<typeof applyFold>[4]) => {
+    const h = setup({ sessions: true, fork: true });
+    const store = new SessionStore(h.s.db);
+    store.save({ agentId: h.agentId, conversationId: h.chat.id, engine: 'claude', accountId: 'acc_api', ref: 'parent_sess', generation: 1, cursorSeq: 0, contextTokens: 1000, updatedAt: 0 });
+    h.state.onRun = async () => { applyFold(h.s.db, h.agentId, splitThread('sp_2'), change, items, h.clock.now()); };
+    await h.runSplit('run_first', h.splitTurn({ context: 'fork' }));
+    assert.equal(h.forks.length, 1);
+    h.state.onRun = undefined;
+    store.remove(h.agentId, splitThread('sp_2'), 'claude'); // as when its session is on another engine
+    await h.runSplit('run_again', h.splitTurn({ context: 'fork' }));
+    return { forks: h.forks.length, session: h.inputs[1].session?.ref, input: JSON.stringify(h.inputs[1].input) };
+  };
+  const own = await again({ handover: 'Cut the middle section. Next: the third cut. '.repeat(8) }, []);
+  assert.deepEqual([own.forks, own.session], [1, undefined], 'no second fork: a new session');
+  assert.equal(own.input.split('Next: the third cut.').length - 1, 8, `its handover, once\n${own.input}`);
+  const hid = await again({ hide: ['item_1'] }, [{ id: 'item_1', at: 0 }]);
+  assert.deepEqual([hid.forks, hid.session], [2, 'fork_2']);
+});
+
 test('a native fork hears what changed in the standing text since its parent\'s session began: it replays that prompt', async () => {
   const h = setup({ sessions: true, fork: true });
   const parent = { agentId: h.agentId, conversationId: h.chat.id, engine: 'claude' as const };
