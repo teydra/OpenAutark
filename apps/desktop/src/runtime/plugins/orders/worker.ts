@@ -259,16 +259,14 @@ export class OrderWorker {
    * A pause that somebody else ordered is noted, because only such a one ends by their order again: what the person here
    * paused themselves stays paused until they, on any of their PCs, say otherwise.
    */
-  private setPause(order: Order, folder: string, self: Side): Outcome {
+  private setPause(order: Order, folder: string): Outcome {
     const { rows } = this.deps;
     const paused = this.deps.choice()?.paused ?? [];
-    const own = order.orderer === self.user.ref;
     if (order.want === 'pause') {
-      if (!own) rows.setPaused(folder, order.id, this.deps.now());
+      if (order.orderer !== this.self()?.side.user.ref) rows.setPaused(folder, order.id, this.deps.now());
       this.deps.choose({ paused: [...paused, folder] });
       return { is: 'done', changed: 'paused', folder };
     }
-    if (!own && !rows.paused(folder)) return { is: 'ended' };
     this.deps.choose({ paused: paused.filter((name) => name !== folder) });
     rows.dropPaused(folder);
     return { is: 'done', changed: 'resumed', folder };
@@ -289,20 +287,15 @@ export class OrderWorker {
 
   // ---- the store cannot be reached ----
 
-  private tryLater(order: Order): void {
-    const count = (this.tries.get(order.id)?.count ?? 0) + 1;
+  private tryLater(order: Order, count: number): void {
     const at = this.deps.now() + Math.min(MAX_RETRY_MS, RETRY_MS * 2 ** (count - 1));
     this.tries.set(order.id, { count, at });
     this.note(order, 'works', 'offline');
     this.retryAt(at);
   }
 
-  private retryAt(at: number): void {
-    clearTimeout(this.retry);
-    const next = Math.min(at, ...[...this.tries.values()].map((one) => one.at));
-    this.retry = setTimeout(() => this.poke(), Math.max(1000, next - this.deps.now()));
-    this.retry.unref?.();
-  }
+  /** The pass sets one timer when it is through (pass). */
+  private retryAt(at: number): void { this.due = Math.min(this.due ?? at, at); }
 
   // ---- what the person here reads ----
 
