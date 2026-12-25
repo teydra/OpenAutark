@@ -170,7 +170,7 @@ test('a phone-width page: loaded again, and closed and opened again, it shows tw
     page.on('crash', () => errors.push('the tab crashed'));
     return page;
   };
-  const noPc = (page) => page.locator('.status-note[data-notice="connection"]').waitFor({ timeout: 15_000 });
+  const noPc = (page) => page.locator('.chat-sub .chat-away').waitFor({ timeout: 15_000 }); // over an open chat its header says it, not the status line
   const check = async (page, name) => {
     await noPc(page);
     await bothLines(page);
