@@ -8,7 +8,7 @@ import second
 RESTS, ENDS, HEARD_LINE = 'nobody was there for', 'the rest ends after', 'the words were heard'
 SHORT = 20                  # R1, R2, R4, R5: seconds in place of the 15 minutes (files/soon, as many bytes as seconds)
 BUILT = 15 * 60             # R3: as built, nothing shortened
-OTHERS = ('kerstin-1', 'vctk-3', 'kerstin-room-3', 'vctk-room-7', 'libritts-room-2')  # what they say after the name: 'was steht heute an?', 'call Peter' ... (clips.txt: the name ends at sample 20800)
+TALK = '/tmp/talk/LibriSpeech/dev-clean-2'  # read aloud by many people (LibriSpeech, CC BY 4.0), fetched by the workflow
 TILTS = ('3:9:2', '-3:8:-4')
 
 
@@ -281,14 +281,23 @@ def just_before():
             'right' if hit and after - 1 <= gap <= after + 30 else 'WRONG')
 
 
+TURN = [0]
+
+
 def chatter():
     """Point 6: speech without the name neither keeps it up nor ends a rest."""
     after = 90
     if not fits(240):
         row('6 speech without the name', 'planned', 'no time left for it', '', 'void'); return
     paths = []
-    for name in OTHERS:
-        sound = fixture(name)[20800 + 800:]
+    import glob
+    import soundfile
+    found = [sorted(glob.glob(f'{speaker}/*/*.flac'))[TURN[0]] for speaker in sorted(glob.glob(TALK + '/*'))[:24]]; TURN[0] += 1
+    for name in found:
+        sound, rate = soundfile.read(name)
+        if rate != RATE or not 2 <= len(sound) / RATE <= 9 or len(paths) == 12:
+            continue
+        note(f'talk: {name[len(TALK):]} {len(sound) / RATE:.1f} s'); name = re.sub(r'\W', '-', name[-20:])
         level = np.sqrt(np.mean(sound[np.abs(sound) > 0.02] ** 2))
         paths.append(clip('other-' + name, sound * (2600 / level)))
     still, spoken, loud, n = short_time(after), 0, 0, 0
@@ -303,7 +312,7 @@ def chatter():
         talk()
     hit, line = next(iter(logged(RESTS, still)), None), logged(HEARD_LINE, still)
     result = 'void' if loud < 0.9 * spoken else 'right' if hit and not line and abs(hit[0] - still - after) <= 5 else 'WRONG'
-    row('6 speech without the name', f'{len(OTHERS)} voices talk from 8 s after the lock on without a pause: the rest still begins {after} s after the lock', f'{spoken} pieces, {loud} heard in the room; taken for the name: {len(line)}; the rest began ' + (f'{hit[0] - still:.1f} s after the lock' if hit else 'NOT'), show(hit), result)
+    row('6 speech without the name', f'{len(paths)} people read aloud from 8 s after the lock on without a pause: the rest still begins {after} s after the lock', f'{spoken} pieces, {loud} heard in the room; taken for the name: {len(line)}; the rest began ' + (f'{hit[0] - still:.1f} s after the lock' if hit else 'NOT'), show(hit), result)
     if not hit:
         return
     spoken = loud = 0

@@ -44,8 +44,8 @@ jobs:
           # room: what the phone hears; away: where its own sounds go
           pactl load-module module-null-sink sink_name=room; pactl load-module module-null-sink sink_name=away
           pactl set-default-source room.monitor; pactl set-default-sink away
-          python3 -m venv ~/v; ~/v/bin/pip -q install numpy scipy onnxruntime grpcio grpcio-tools
-          mkdir -p out ~/voice
+          python3 -m venv ~/v; ~/v/bin/pip -q install numpy scipy soundfile onnxruntime grpcio grpcio-tools
+          mkdir -p out ~/voice /tmp/talk; curl -sfL --retry 3 https://www.openslr.org/resources/31/dev-clean-2.tar.gz | tar xz -C /tmp/talk; ls /tmp/talk/LibriSpeech/dev-clean-2 | wc -l
           mkdir -p /tmp/scrcpy; curl -sfL https://github.com/Genymobile/scrcpy/releases/download/v3.3.1/scrcpy-linux-x86_64-v3.3.1.tar.gz | tar xz --strip-components=1 -C /tmp/scrcpy
       - name: Phone
         run: |
