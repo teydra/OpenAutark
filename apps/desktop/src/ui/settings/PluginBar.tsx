@@ -5,6 +5,7 @@
 
 import type { ComponentChildren } from 'preact';
 import type { PluginInfo } from '../../shared/api/methods-plugins.ts';
+import type { IconName } from '../lib/icons.tsx';
 import type { MenuSection } from '../lib/popover.tsx';
 import { Spinner } from '../lib/ui.tsx';
 import { PluginIcon } from '../plugins/PluginIcon.tsx';
@@ -15,7 +16,7 @@ function BarRow(props: { plugin: PluginInfo; device?: string; before?: string; a
   const { plugin, device } = props;
   const inline = useInline();
   const on = barOf(device).some(({ id }) => id === plugin.id);
-  const step = (label: string, icon: string, to: string | undefined) => ({
+  const step = (label: string, icon: IconName, to: string | undefined) => ({
     label, icon, disabled: to === undefined, onSelect: () => { if (to !== undefined) void inline.run(() => moveDashboard(plugin.id, to, device)); },
   });
   const menu = (): MenuSection[] => mayChange() ? [{ items: [step('Move up', 'arrow-up', props.before), step('Move down', 'arrow-down', props.after)] }] : [];

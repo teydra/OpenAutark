@@ -73,7 +73,7 @@ When they named only a wish ("something with my week"), I build my best reading 
 - `icon`: one of the app's own icons, such as `sun`, `house`, `chart-bar`, `calendar-blank`, `list-checks`, `lightning`,
   `lightbulb`, `clock`, `globe`, `brain`, `sparkle`, `users`, `squares-four`. It takes the colour of the bar, in light and dark. A
   picture of my own keeps its colours, so they have to be seen on both; with `icon` set here, the file `icon.svg` does not count.
-  A name the app has no icon for shows `squares-four`.
+  Without an icon, or with a name the app has none for, the first letter of the title stands in the bar.
 - `internet`: only when the page loads something from the web (below). It is about the page alone: `plugin.ts` reaches the web without it.
 - A folder whose name starts with a dot is no plugin, so a draft can wait in `.my-day`. A link to a folder elsewhere is none
   either: the files themselves lie here.
@@ -222,8 +222,8 @@ thing it needs is a single script: code that is loaded later (`import('./chart.j
 4. I change something it shows, such as a to-do of mine, and see it move without a reload.
 
 ## Handing it over
-A new dashboard stands in the bar by itself, after those that are there, with its own icon. One without an `icon` gets the
-plain plugin sign, so I give it one that says what it is. Each device has its own bar: the person takes a dashboard out, puts
+A new dashboard stands in the bar by itself, after those that are there, with its own icon. One without an `icon` shows
+the first letter of its title, so I give it one that says what it is. Each device has its own bar: the person takes a dashboard out, puts
 it back or moves it in the menu of its icon (right click, or a long press on the phone) or in Settings › Plugins.
 Then one line to them: what it shows, where the icon is, and that they can tell me what to change. A plugin somebody gave
 them comes in with "Add a folder…" there, or I copy its folder to `<data>/plugins`. In Trust AI its `plugin.ts` runs the moment
