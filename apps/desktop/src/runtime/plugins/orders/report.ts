@@ -1,13 +1,13 @@
 // How this PC is, as its two reports say it. `own` goes to the person's other PCs: every plugin here with what a list needs,
 // and every bar that is kept here. `company` goes to the CEOs' PCs and names only what a CEO or the whole company ordered,
 // under its name in the store: what somebody installed for themselves is nobody else's business. An order that met such a
-// plugin says that it stays, since a CEO who removes one has to know; not its version, nor whether it runs.
+// plugin says that it stays theirs, since a CEO who installs or removes one has to know; not its version, nor whether it runs.
 // Owns: what stands in them. Never: a row, or who gets one (rules.ts).
 
 import type { PluginInfo } from '../../../shared/api/methods-plugins.ts';
 import { nameOf } from '../store/list.ts';
 import { MAX_BARS, type Bar, type Order, type Report, type ReportLine } from './order.ts';
-import { ranked, type CameBy, type Side } from './rules.ts';
+import { forCompany, ranked, type CameBy, type Side } from './rules.ts';
 import type { OrderNote } from './store.ts';
 
 const MAX_LINES = 500;
@@ -33,8 +33,7 @@ export function reportsOf(now: HereNow): { own: Report; company: Report } {
   const all = now.orders.filter((one): one is Noted => one.note !== undefined);
   const noted = all.filter(({ order }) => order.want !== 'bar');
   const did = all.filter(({ order }) => order.want === 'bar').map(({ order }) => order.id).sort().slice(0, MAX_BARS);
-  const forCompany = (by: { orderer: string; on: string } | undefined): boolean => by !== undefined && (by.orderer !== self.user.ref || by.on === 'company');
-  const companyOrders = noted.filter(({ order }) => forCompany({ orderer: order.orderer, on: order.scope.on }));
+  const companyOrders = noted.filter(({ order }) => forCompany({ orderer: order.orderer, on: order.scope.on }, self));
 
   const own: ReportLine[] = [];
   const company: ReportLine[] = [];
@@ -51,8 +50,7 @@ export function reportsOf(now: HereNow): { own: Report; company: Report } {
       folder: info.id, ...(store === undefined ? {} : { store }), is, ...(hash === undefined ? {} : { hash }), ...newest(noted, store, self),
       ...(title ? { title } : {}), ...(info.dashboard === undefined ? {} : { dashboard: true as const }), ...(info.devices ? { devices: info.devices } : {}),
     });
-    const installed = ({ order, note }: Noted): boolean => order.plugin === store && order.want === 'install' && note.stage === 'done';
-    if (store !== undefined && (forCompany(now.cameBy(info.id)) || companyOrders.some(installed))) {
+    if (store !== undefined && forCompany(now.cameBy(info.id), self)) {
       forThem.add(store);
       company.push({ folder: nameOf(store), store, is, ...(hash === undefined ? {} : { hash }), ...newest(companyOrders, store, self) });
     }

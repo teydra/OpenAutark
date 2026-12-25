@@ -290,7 +290,7 @@ export class PluginStore {
     const here = await this.records.folderOf(id);
     if (here?.record.hash === order.hash && !this.lists.takenOut(id)) {
       order.still();
-      this.records.put(here.name, { ...here.record, came: order.came(here.record) });
+      this.alsoOrdered(here.name, order.came);
       return here.name;
     }
     const other = (): NotAsOrdered => new NotAsOrdered('newer', 'The store lists another version than the one that was ordered, so nothing was installed.');
@@ -313,6 +313,12 @@ export class PluginStore {
 
   /** How the plugin in this folder came here, when an order brought it. */
   cameBy(name: string): StoreRecord['came'] { return this.records.get(name)?.came; }
+
+  /** An order asked for the version that lies in this folder already: only what stands about how it came here can change. */
+  alsoOrdered(name: string, came: OrderedInstall['came']): void {
+    const record = this.records.get(name);
+    if (record) this.records.put(name, { ...record, came: came(record) });
+  }
 
   /** The folder with this plugin of the store, and its version. */
   async folderOf(id: string): Promise<{ name: string; hash: string } | undefined> {

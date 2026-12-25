@@ -39,7 +39,7 @@ function linesOf(look: StoreLook, choice: Choice, paused: boolean): string[] {
   const access = accessOf(look, pc);
   const theirs = !others ? [] : look.program ? [OTHERS_PROGRAM] : look.dashboard ? [OTHERS_DASHBOARD] : [];
   if (!update) {
-    const starts = paused ? PAUSED : ['Its program starts as soon as it is installed.', ...secure].join(' ');
+    const starts = [paused ? PAUSED : 'Its program starts as soon as it is installed.', ...secure].join(' ');
     return [...(access.length ? access : ['It has no program and no dashboard.']), ...showsWhere(look), ...theirs, ...(look.program ? [starts] : [])];
   }
   const isNew = (part: 'program' | 'dashboard' | 'internet') => update.grew.includes(part);

@@ -323,7 +323,8 @@ export class OrderDesk {
         : wider.find(({ id, at }) => (past !== undefined || at >= top!.at) && (saidOf(id)?.stage ?? 'ended') !== 'ended');
       const { id, want } = next ?? top!;
       const said = saidOf(id);
-      const now = !self && said?.stage === 'done' && line && line.is !== LEFT[want as PluginWant] ? line.is : undefined;
+      const hidden = said?.why === 'own' && side.user.ref !== this.self().user.ref; // theirs: a CEO is not told how it is there
+      const now = !self && !hidden && said?.stage === 'done' && line && line.is !== LEFT[want as PluginWant] ? line.is : undefined;
       return { plugin, want: want as PluginWant, stage: said?.stage ?? 'waits', ...(said?.why ? { why: said.why } : {}), ...(now ? { now } : {}) };
     });
   }

@@ -262,6 +262,82 @@ test('a yes counts for the person who gave it, not for whoever has the PC a mome
   assert.deepEqual([here(), rows.note(one.id)?.stage], [false, 'asks']);
 });
 
+test('two orders with one id: what is done once stays done, also when the other one still asks', async (t) => {
+  const { s, w, rows, worker, send, stands, here } = await pc(t, 'cleo-1', { trust: false });
+  const page = s.put('ada.page', PAGE);
+  const one = send(s.put(CLOCK, PAGE), COMPANY, 'human');
+  await stands(one, 'asks');
+  send(page, COMPANY, 'per_ben', { plugin: 'ada.page', id: one.id });
+  await aWhile();
+  assert.equal(worker.answer(worker.waiting().find(({ order }) => order.plugin === CLOCK)!.mark, true), true);
+  await until('it is here', here);
+  await aWhile();
+  assert.equal(rows.note(one.id)?.stage, 'done');
+  await w.plugins.remove('clock');
+  worker.poke();
+  await aWhile();
+  assert.deepEqual([here(), rows.note(one.id)?.stage], [false, 'done'], 'that yes was for one time');
+});
+
+test('a no counts until the plugin gets its place, also right after a yes', async (t) => {
+  for (const looks of [1, 2]) {
+    const { s, w, rows, worker, send, stands, here } = await pc(t, 'cleo-1', { trust: false });
+    const one = send(s.put(CLOCK, PAGE), COMPANY, 'human');
+    await stands(one, 'asks');
+    const [{ mark }] = worker.waiting();
+    const folderOf = w.store.folderOf.bind(w.store);
+    let left = looks;
+    w.store.folderOf = async (id) => {
+      const found = await folderOf(id);
+      if (--left === 0) assert.equal(worker.answer(mark, false), true);
+      return found;
+    };
+    assert.equal(worker.answer(mark, true), true);
+    await until('the no was said', () => left <= 0);
+    await aWhile();
+    assert.deepEqual([here(), rows.note(one.id)?.stage, rows.note(one.id)?.why], [false, 'ended', 'no'], `after look ${looks}`);
+  }
+});
+
+test('what she had installed herself stays hers when a CEO orders it, and the CEOs read only that', async (t) => {
+  for (const trust of [true, false]) {
+    const { s, w, rows, notices, worker, send, stands } = await pc(t, 'cleo-1', { trust });
+    const entry = s.put(CLOCK, PAGE);
+    await install(w, CLOCK);
+    const told = () => rows.report(reportKey('cleo-1', 'company'))?.plugins;
+    const one = send(entry, COMPANY, 'human');
+    await stands(one, 'done');
+    assert.equal(w.store.cameBy('clock'), undefined);
+    const line = (order: Order) => [{ folder: 'clock', store: CLOCK, is: 'absent', order: { id: order.id, stage: 'done', why: 'own' } }];
+    await until('the CEOs can read that she had it', () => told()?.[0]?.order?.stage === 'done');
+    assert.deepEqual(told(), line(one), 'neither its version nor whether it runs');
+    assert.equal(notices.length, 0, 'nothing changed here');
+    if (!trust) continue;
+    const next = send(s.put(CLOCK, { 'index.html': '<!doctype html><title>Clock</title><p>13:00</p>' }), COMPANY, 'human');
+    await stands(next, 'done');
+    w.set({ paused: ['clock'] });
+    worker.poke();
+    await aWhile();
+    assert.deepEqual(told(), line(next), 'also after an order updated it');
+  }
+});
+
+test('what a CEO ordered for this PC and then for the whole company stands for the company from then on, asked or not', async (t) => {
+  for (const trust of [true, false]) {
+    const { s, w, worker, send, stands } = await pc(t, 'cleo-1', { trust });
+    const entry = s.put(CLOCK, PAGE);
+    const close = send(entry, on('cleo-1'), 'human');
+    if (!trust) {
+      await stands(close, 'asks');
+      assert.equal(worker.answer(worker.waiting()[0].mark, true), true);
+    }
+    await stands(close, 'done');
+    const wide = send(entry, COMPANY, 'human');
+    await stands(wide, 'done');
+    assert.deepEqual(w.store.cameBy('clock'), { orderer: 'human', on: 'company' }, trust ? 'by itself' : 'without a second question');
+  }
+});
+
 test('an order to remove takes only what came by such an order', async (t) => {
   const { s, w, rows, notices, send, stands, here } = await pc(t, 'cleo-1');
   const entry = s.put(CLOCK, PAGE);

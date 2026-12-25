@@ -167,6 +167,7 @@ export function readOrder(key: string, state: unknown): Order | undefined {
  * orderer was shown. `offline`: the store could not be reached. `space`: no room. `other`: that PC's log says more.
  * Why it no longer counts there (`ended`): `no`: somebody there said no. `absent`: the plugin is not there, so there is nothing
  * to pause. `own`: the person there installed or paused it themselves. Without one of these another order counts there.
+ * With `done` only `own`: an install met what the person there had installed themselves, and it stays theirs.
  */
 export const WHYS = ['newer', 'out', 'gone', 'changed', 'more', 'offline', 'space', 'other', 'no', 'absent', 'own'] as const;
 export type Why = (typeof WHYS)[number];

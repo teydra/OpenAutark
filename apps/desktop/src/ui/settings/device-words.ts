@@ -57,12 +57,12 @@ const WHY: Record<PluginOrderWhy, string> = {
 const NOW: Record<NonNullable<DeviceOrder['now']>, string> = { on: 'it runs there again', paused: 'it is paused there', absent: 'it is not there any more' };
 
 /** How far an order is at a device. */
-export function stands({ want, stage, why, now }: DeviceOrder, { online, knows, install }: Pick<PluginDevice, 'online' | 'knows' | 'install'>): string {
+export function stands({ want, stage, why, now }: DeviceOrder, { online, knows, install, user }: Pick<PluginDevice, 'online' | 'knows' | 'install' | 'user'>): string {
   switch (stage) {
     case 'waits': return !online ? `${install === 'ask' ? 'asks for a yes there' : DOES[want]} when it is back online` : knows ? 'has not answered yet' : 'has not answered yet; it may need a newer Autark first';
     case 'works': return why === 'offline' ? "can't reach the store, and tries again by itself" : online ? 'is working on it' : 'had begun, and goes on when it is back online';
     case 'asks': return 'waits for a yes there';
-    case 'done': return now === undefined ? DID[want] : `${DID[want]}, but ${want === 'remove' ? 'it is there again' : NOW[now]}`;
+    case 'done': return why === 'own' && user !== undefined ? `was already installed by ${user}` : now === undefined ? DID[want] : `${DID[want]}, but ${want === 'remove' ? 'it is there again' : NOW[now]}`;
     case 'failed': return `not ${DID[want]}: ${WHY[why ?? 'other']}`;
     case 'ended': return `not ${DID[want]}: ${why === undefined ? 'another order counts there' : WHY[why]}`;
   }
@@ -94,7 +94,7 @@ export const noBar = ({ kind, knows }: PluginDevice, kept: boolean): string =>
 /** What the list of its plugins says while it is empty. */
 export function noPlugins({ kind, knows, user }: PluginDevice): string {
   if (kind !== 'pc') return 'Plugins are kept on a PC. A phone or a browser shows the dashboards of the PC it looks through.';
-  return knows ? `${user === undefined ? 'Install' : 'Nothing was ordered for it. Install'} one from the store below` : NOT_SAID;
+  return knows ? `${user === undefined ? 'Install' : 'None came by an order. Install'} one from the store below` : NOT_SAID;
 }
 
 export const pluginsHint = ({ user }: PluginDevice): string => (user === undefined

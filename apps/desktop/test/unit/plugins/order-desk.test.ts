@@ -324,6 +324,19 @@ test('the list says when what I ordered was changed there since, and of two orde
   assert.deepEqual(orders(), [{ plugin: CLOCK, want: 'pause', stage: 'done', now: 'on' }], 'switched on again there');
 });
 
+test('that somebody had installed it themselves is all the list says of it, and no "it is gone"', async (t) => {
+  const one = await pc(t, 'ada-1');
+  one.s.put(CLOCK, PAGE);
+  await both(one, 'company');
+  const { id } = one.rows.one(orderKey({ scope: COMPANY, plugin: CLOCK, orderer: 'human' }))!.order;
+  const line = { folder: 'clock', store: CLOCK, is: 'absent' as const, order: { id, stage: 'done' as const, why: 'own' as const } };
+  const orders = (device: string) => one.desk.list(true).devices.find(({ key }) => key === device)!.orders;
+  one.rows.setReport(reportKey('cleo-1', 'company'), { plugins: [line] }, 5, 'came');
+  assert.deepEqual(orders('cleo-1'), [{ plugin: CLOCK, want: 'install', stage: 'done', why: 'own' }]);
+  one.rows.setReport(reportKey('ada-2', 'own'), { plugins: [line] }, 5, 'came');
+  assert.deepEqual(orders('ada-2'), [{ plugin: CLOCK, want: 'install', stage: 'done', why: 'own', now: 'absent' }], 'my own PC tells me all of it');
+});
+
 test('my later word is the newer one, also when this PC\'s clock stands still or was set back', async (t) => {
   t.mock.timers.enable({ apis: ['Date'], now: Date.now() });
   for (const back of [0, 60_000]) {

@@ -8,23 +8,23 @@
 // - Somebody else's order is said to the person here, whether it was done or waits for their yes: plain words, no agent wakes.
 // Afterwards this PC writes down how it is (report.ts), for the person's other PCs and for the CEOs'.
 // Owns: this order of things, the retries and when a notice is due. Never: who may order what (rules.ts), a notice's words
-// (notices.ts), a download or a folder (store/service.ts, service.ts), or a yes: a click in this PC's own window (rpc/handlers).
+// (notices.ts), what an error means (why.ts), a download or a folder (store/service.ts, service.ts), or a yes: a click in this
+// PC's own window (rpc/handlers).
 
 import { createHash } from 'node:crypto';
-import { WorkforceError } from '../../../shared/errors.ts';
 import { barOff, OWN_BAR, setBar, shownAlso, shownOnAll, showsOn, type PluginChoice, type PluginPatch } from '../../../shared/model/plugins.ts';
 import type { Bus } from '../../bus.ts';
 import { isCeo, severalCeos } from '../../company/rules.ts';
 import type { Logger } from '../../contracts.ts';
 import type { Numbers } from '../../numbers/types.ts';
 import type { Plugins } from '../service.ts';
-import { NotAsOrdered } from '../store/ordered.ts';
 import type { PluginStore } from '../store/service.ts';
 import { askNotice, doneNotice, type Changed, type OrderNotice, type Reader } from './notices.ts';
 import { barIn, orderKey, ORDERS, orderState, reportKey, type First, type Order, type Why } from './order.ts';
 import { reportsOf } from './report.ts';
-import { cameNow, concerns, decide, ranked, reaches, type Side, type Verdict } from './rules.ts';
+import { cameNow, concerns, decide, forCompany, ranked, reaches, type CameBy, type Side, type Verdict } from './rules.ts';
 import type { HeldOrder, OrderRows, RowChange } from './store.ts';
+import { whyOf } from './why.ts';
 
 /** Rows of one sync round are one pass. */
 const GATHER_MS = 50;
@@ -39,7 +39,7 @@ export interface OrderWorkerDeps {
   bus: Pick<Bus, 'on'>;
   numbers(): Numbers | undefined;
   secure(): boolean;
-  store: Pick<PluginStore, 'ordered' | 'cameBy' | 'folderOf' | 'taken'>;
+  store: Pick<PluginStore, 'ordered' | 'alsoOrdered' | 'cameBy' | 'folderOf' | 'taken'>;
   plugins: Pick<Plugins, 'list' | 'remove'>;
   choice(): PluginChoice | undefined;
   choose(patch: PluginPatch): void;
@@ -213,10 +213,12 @@ export class OrderWorker {
     const inTurn = ranked(orders.map(({ key, order }) => ({ ...order, key })), here.side).map(({ key }) => byKey.get(key)!);
     for (const [index, held] of inTurn.entries()) {
       const { order } = held;
+      if (this.isOver(order)) continue; // since this pass began, by another order with its id: a hand can write such a row
       const verdict = this.verdict(held);
       if (verdict.do === 'wait') continue; // it names somebody who is not known here yet; the lists say when they are
       if (verdict.do === 'end') { this.note(order, 'ended'); continue; }
       let outcome = await this.unasked(order, verdict.do === 'ask');
+      if (this.isOver(order)) continue; // the person said no meanwhile
       if (!outcome && verdict.do === 'ask') { // said once for each order; it stands in Settings until the person answers
         if (this.deps.rows.note(order.id)?.stage === 'asks') return;
         this.note(order, 'asks');
@@ -229,7 +231,7 @@ export class OrderWorker {
       if (outcome.is === 'wait') continue;
       if (outcome.is === 'failed') { this.note(order, 'failed', outcome.why); continue; }
       if (outcome.is === 'ended') { this.note(order, 'ended', outcome.why); continue; }
-      this.note(order, 'done');
+      this.note(order, 'done', outcome.folder !== undefined && this.staysTheirs(order, outcome.folder) ? 'own' : undefined);
       for (const { order: wider } of inTurn.slice(index + 1)) this.note(wider, 'ended');
       if (verdict.do === 'run' && verdict.tell && outcome.changed) this.deps.notify(doneNotice(held, outcome.changed, outcome.folder, this.reader()));
       return;
@@ -242,6 +244,17 @@ export class OrderWorker {
     if (before?.stage === stage && before.why === why) return;
     rows.setNote(order.id, { stage, ...(why ? { why } : {}), at: now() });
     if (stage === 'done' || stage === 'ended') this.settleFirst(order, stage);
+  }
+
+  /** Whether an install for the company met what the person here had installed themselves: the CEOs read that, and no more of it. */
+  private staysTheirs({ want, orderer, scope }: Order, folder: string): boolean {
+    const me = this.self()?.side;
+    return want === 'install' && me !== undefined && forCompany({ orderer, on: scope.on }, me) && !forCompany(this.deps.store.cameBy(folder), me);
+  }
+
+  /** What stands about how a plugin came here, once this order has brought it or found it here. */
+  private cameWith(order: Order): (record: { came?: CameBy } | undefined) => CameBy | undefined {
+    return (record) => { const here = this.self(); return here ? cameNow(order, record, here.side) : record?.came; };
   }
 
   /** The install a pause or a resume stands on is settled with it: the next one must not bring back what was removed here since. */
@@ -260,8 +273,11 @@ export class OrderWorker {
     const { store, rows } = this.deps;
     const here = await store.folderOf(order.plugin);
     const so: Outcome = { is: 'done', changed: undefined };
-    // without a question the store does this part: it also keeps by whose order the plugin is here
-    if (order.want === 'install') return asks && here && here.hash === order.pin?.hash && !store.taken(here.name) ? so : undefined;
+    if (order.want === 'install') { // without a question the store does this part
+      if (!asks || !here || here.hash !== order.pin?.hash || store.taken(here.name) || this.isOver(order)) return undefined;
+      store.alsoOrdered(here.name, this.cameWith(order));
+      return { ...so, folder: here.name };
+    }
     if (!here) return order.want === 'remove' ? so : this.installs(order) ? undefined : { is: 'ended', why: 'absent' };
     this.settleFirst(order, 'ended'); // it is here, in whatever version: nothing may hold up a pause
     const me = this.self()?.side;
@@ -292,7 +308,7 @@ export class OrderWorker {
   /** Throws unless the order still lies here, unchanged, and this PC still does it by itself. */
   private still(held: HeldOrder): void {
     const now = this.stopped ? undefined : this.deps.rows.one(held.key);
-    if (now?.order.id !== held.order.id || this.verdict(now).do !== 'run') throw new CountsNoMore('This order no longer counts here.');
+    if (now?.order.id !== held.order.id || this.isOver(now.order) || this.verdict(now).do !== 'run') throw new CountsNoMore('This order no longer counts here.');
   }
 
   private async do(held: HeldOrder): Promise<Outcome> {
@@ -303,11 +319,12 @@ export class OrderWorker {
     const installs = this.installs(order);
     if (installs && (order.want === 'install' || !before)) {
       const { pin, access } = installs;
+      this.still(held); // before the note: it would take the place of a no
       this.note(order, 'works');
       const pause = (folder: string): void => { if (order.want === 'pause' && !this.isPaused(folder)) this.setPause(order, folder); };
       const folder = await store.ordered(order.plugin, {
         ...pin, access, clicked: this.saidYes(order), still: () => this.still(held), placed: pause,
-        came: (record) => { const here = this.self(); return here ? cameNow(order, record, here.side) : record?.came; },
+        came: this.cameWith(order),
       });
       pause(folder);
       await this.showOn(order, installs, folder, !before);
@@ -416,18 +433,5 @@ export class OrderWorker {
       const key = reportKey(device.key, side);
       if (side === 'own' || toCeo || rows.report(key)) rows.setReport(key, reports[side], this.deps.now(), 'here');
     }
-  }
-}
-
-/** Why it was not done, in the words a report has. What another PC reads says no more than that; this one's log has the rest. */
-function whyOf(error: unknown): Why {
-  if (error instanceof NotAsOrdered) return error.why;
-  if (!(error instanceof WorkforceError)) return 'other';
-  switch (error.code) {
-    case 'rate_limited': case 'unavailable': case 'timeout': return 'offline';
-    case 'forbidden': return 'out';
-    case 'not_found': return 'gone';
-    case 'internal': return (error.cause as NodeJS.ErrnoException | undefined)?.code === 'ENOSPC' ? 'space' : 'other';
-    default: return 'other';
   }
 }

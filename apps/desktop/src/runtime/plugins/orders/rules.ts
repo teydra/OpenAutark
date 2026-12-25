@@ -128,6 +128,8 @@ export const ranked = <T extends Address>(orders: readonly T[], self: Side): T[]
 export type CameBy = Pick<Address, 'orderer'> & { on: Scope['on'] };
 
 const isOwn = (came: CameBy, self: Side): boolean => came.orderer === self.user.ref && came.on !== 'company';
+/** Whether it came here by a CEO's order or one for the whole company. All else is the person's own, and nobody else's business. */
+export const forCompany = (came: CameBy | undefined, self: Side): came is CameBy => came !== undefined && !isOwn(came, self);
 
 /**
  * What stands about how a plugin came here once this order has installed or updated it. What lay here because the person
@@ -137,7 +139,7 @@ export function cameNow(order: Address, here: { came?: CameBy } | undefined, sel
   const by: CameBy = { orderer: order.orderer, on: order.scope.on };
   if (!here) return by;
   const { came } = here;
-  if (!came || isOwn(came, self) || isOwn(by, self)) return came;
+  if (!forCompany(came, self) || isOwn(by, self)) return came;
   return WIDTH[by.on] > WIDTH[came.on] ? by : came;
 }
 
@@ -148,6 +150,5 @@ export function cameNow(order: Address, here: { came?: CameBy } | undefined, sel
  */
 export function reaches(order: Address, came: CameBy | undefined, self: Side): boolean {
   if (order.orderer === self.user.ref && order.scope.on !== 'company') return true;
-  if (!came || isOwn(came, self)) return false;
-  return WIDTH[came.on] >= WIDTH[order.scope.on];
+  return forCompany(came, self) && WIDTH[came.on] >= WIDTH[order.scope.on];
 }

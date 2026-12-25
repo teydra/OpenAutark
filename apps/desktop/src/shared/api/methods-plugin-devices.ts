@@ -16,6 +16,7 @@ export type PluginOrderStage = 'waits' | 'works' | 'asks' | 'done' | 'failed' | 
 /**
  * Why a PC did not do it, or does it later (`offline`: it cannot reach the store). With `ended`: somebody there said `no`, the
  * plugin is `absent` there, or the person there did it their `own` way; without one of these another order counts there.
+ * With `done` only `own`: the person there had installed it themselves, so it stays theirs.
  */
 export type PluginOrderWhy = 'newer' | 'out' | 'gone' | 'changed' | 'more' | 'offline' | 'space' | 'other' | 'no' | 'absent' | 'own';
 
