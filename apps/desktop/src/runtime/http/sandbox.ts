@@ -12,6 +12,7 @@
 import type { ServerResponse } from 'node:http';
 import { appHtmlOf } from '../../shared/blocks/parse.ts';
 import { WorkforceError } from '../../shared/errors.ts';
+import { frameHeaders } from '../../shared/files/frame-headers.ts';
 import { isId } from '../../shared/ids.ts';
 import type { Logger, RuntimeServices } from '../contracts.ts';
 import '../contracts/plugins.ts';
@@ -103,7 +104,7 @@ export class SandboxRoute {
     res.writeHead(200, {
       ...BASE_HEADERS,
       'Content-Type': 'text/html; charset=utf-8',
-      'Content-Security-Policy': policy,
+      ...frameHeaders(policy),
       'Cache-Control': 'no-store',
       'Content-Length': String(Buffer.byteLength(body)),
     });
