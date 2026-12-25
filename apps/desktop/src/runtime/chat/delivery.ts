@@ -144,7 +144,7 @@ export class DeliveryServiceImpl implements DeliveryService {
       if (chat && chatSection({ settings: chat.settings, members }) === 'team') return; // muted under Team activity
       const author = isPersonId(message.authorId) ? this.s.people?.nameOf(message.authorId) ?? 'Colleague' : this.s.org?.get(message.authorId)?.name ?? externalMemberLabel(message.authorId) ?? message.authorId; // F-52
       const own = chat && ownChats(this.s);
-      const theirs = own?.others(chat, members) ? own.of(chat, members) : undefined; // the other CEO, whom `human` means in this chat
+      const theirs = chat && own?.others(chat, members) ? own.of(chat, members) : undefined; // the other CEO, whom `human` means in this chat
       for (const member of members) {
         const id = member.memberId;
         if (member.leftAt || id === message.authorId || (id !== HUMAN_ID && !isPersonId(id))) continue;

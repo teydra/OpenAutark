@@ -21,8 +21,9 @@ export function pc(t: TestContext, user: 1 | 2, users: UserEntry[] = [FIRST, SEC
   t.after(f.cleanup);
   f.org.add(agent(OTTO, 'Otto'));
   f.org.add(agent(MARA, 'Mara'));
+  const marked = users.some((user) => user.ref === LENA); // a company that never had a second CEO writes no mark
   const own = (ownOf: string, word: string) => {
-    const settings: ConversationSettings = { direct: true, directPair: [OTTO, 'human'], ownOf };
+    const settings: ConversationSettings = { direct: true, directPair: [OTTO, 'human'], ...(marked ? { ownOf } : {}) };
     const { id } = f.chats.create({ agentIds: [OTTO], createdBy: 'human', settings });
     const line = f.chats.send({ conversationId: id, authorId: 'human', authorKind: 'human', body: `question ${word}` });
     f.clock.advance(1000);

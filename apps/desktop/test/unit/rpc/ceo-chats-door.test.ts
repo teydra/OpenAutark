@@ -162,6 +162,7 @@ test('with one CEO no chat is held back, whichever device it was made on, an emp
     const old = ['1.1.7', '2.2.7', '1.9.7'].map((id) => at.chats.create({ id, agentIds: [OTTO], createdBy: 'human' }).id);
     const ids = await listed(at.window);
     assert.deepEqual(old.filter((id) => !ids.includes(id)), []);
+    assert.equal(ids.includes(at.theirs.id), users.length === 1, 'one marked as hers while she was a CEO stays hers');
     for (const id of old) assert.deepEqual([id, await code(at.window, 'messages.send', { conversationId: id, body: 'hello' })], [id, undefined]);
   }
 });
