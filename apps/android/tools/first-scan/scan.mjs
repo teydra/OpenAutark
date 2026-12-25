@@ -15,6 +15,7 @@ import { answersIn, nextTap, outcome, readScreen, wantsCopy, words } from './nex
 const { file, out, tag } = parseArgs({ options: { file: { type: 'string' }, out: { type: 'string' }, tag: { type: 'string', default: '' } } }).values;
 const APP = 'com.teydralab.autark.android', REPO = 'teydra/OpenAutark';
 if (tag && !/^v\d+\.\d+\.\d+(-beta\.\d+)?$/.test(tag)) throw new Error('Release tag must look like v0.4.0 or v0.4.0-beta.1');
+if (spawnSync('adb', ['version']).error) throw new Error('adb is not on the PATH. start-phone.sh puts it there for the job\'s later steps, not for its own.'); // else every try waits 9 minutes for nothing
 mkdirSync(out, { recursive: true });
 
 const adb = (...args) => spawnSync('adb', args, { timeout: 90_000, maxBuffer: 64e6 }).stdout ?? Buffer.alloc(0);
