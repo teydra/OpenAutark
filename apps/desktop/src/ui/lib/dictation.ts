@@ -47,7 +47,8 @@ import { openMicrophone } from './microphone.ts';
 import type { Microphone } from './microphone.ts';
 import { LevelHistory, meterLevel, PCM_RATE, Pcm16Encoder, rms } from './pcm.ts';
 import { withPhoneAudio, type DictationSamples } from './phone-audio.ts';
-import { RpcError, rpc } from './rpc.ts';
+import { rpc } from './rpc.ts';
+import { unanswered } from './rpc-error.ts';
 import { supportsVoicedWindow } from './session.ts';
 import { accounts } from './store.ts';
 import { takeName } from './take-name.ts';
@@ -428,8 +429,7 @@ export const dictation = new Dictation({
   upload: (blob, name) => uploadRef(blob, name),
   transcribe: (params) => rpc.call('voice.transcribe', params),
   now: () => Date.now(),
-  // rpc rejects every pending call with 'unavailable' once the connection is closed.
-  lost: (error) => error instanceof RpcError && error.code === 'unavailable' && rpc.status.peek() !== 'open',
+  lost: (error) => unanswered(error, rpc.status.peek() === 'open'),
   offline: () => rpc.status.peek() !== 'open', // a call made now would wait in rpc's queue: hold the piece instead
   hold: (blob, name, owner) => takeStore.hold(blob, name, owner),
   drop: (key) => void takeStore.drop(key),

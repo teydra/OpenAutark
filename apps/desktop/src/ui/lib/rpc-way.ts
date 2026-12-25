@@ -8,7 +8,8 @@
 //   its own clientId (outbox.ts), so nothing is done twice.
 // - Then, or when an event is missing, the page subscribes and loads again on the same line.
 // - A file's bytes (MOVING) may still be on the old way, which the app keeps for them: such a call ends only when the PC
-//   does not have it after that time either.
+//   does not have it after that time either. Another change of way meanwhile does not start that time anew.
+// - A PC with too many calls in work refuses the question: it is asked again.
 // An older PC says neither: nothing changes there.
 // Owns: how many events this page heard, and when it asks. Never: sends a call again or replaces the socket (rpc.ts).
 
@@ -38,6 +39,8 @@ export class WayCheck {
   private first: number | undefined;
   private latest: number | undefined;
   private timer: ReturnType<typeof setTimeout> | undefined;
+  /** The calls for a file's bytes the PC did not have at the latest answer, and since when. */
+  private missed = new Map<number, number>();
 
   /** `wait`: how long an answer may take now; `ask`: events.subscribe of no topic; `reload`: subscribes and loads everything on the open line. */
   constructor(calls: Map<number, Pending>, wait: () => number, ask: () => Promise<Held>, reload: () => void) {
@@ -53,7 +56,7 @@ export class WayCheck {
   }
 
   event(name: string): void {
-    if (name === 'link.way') this.checkIn(this.wait(), false);
+    if (name === 'link.way') this.checkIn(this.wait());
     else this.heard++;
   }
 
@@ -64,23 +67,34 @@ export class WayCheck {
     this.first ??= this.latest;
   }
 
-  private checkIn(ms: number, files: boolean): void {
-    clearTimeout(this.timer);
-    this.timer = setTimeout(() => { this.timer = undefined; void this.check(files); }, ms);
+  /** After `ms`, unless a check is due already: that one looks at everything itself. */
+  private checkLater(ms: number): void {
+    if (!this.timer) this.checkIn(ms);
   }
 
-  /** `files`: the old way is gone, so a file's bytes the PC does not have are lost too. */
-  private async check(files: boolean): Promise<void> {
+  private checkIn(ms: number): void {
+    clearTimeout(this.timer);
+    this.timer = setTimeout(() => { this.timer = undefined; void this.check(); }, ms);
+  }
+
+  private async check(): Promise<void> {
     const asked = [...this.calls];
-    const { open } = await this.ask().catch((): Held => ({})); // the line went: its calls ended with it
+    const { open } = await this.ask().catch((error: unknown): Held => {
+      if (error instanceof RpcError && error.code === 'rate_limited') this.checkLater(this.wait());
+      return {}; // else the line went: its calls ended with it
+    });
     if (!open) return;
+    const now = Date.now();
     const missing = asked.filter(([id]) => this.calls.has(id) && !open.includes(id));
-    const lost = missing.filter(([, call]) => files || !MOVING.has(call.method));
+    const moving = new Map(missing.filter(([, call]) => MOVING.has(call.method)).map(([id]) => [id, this.missed.get(id) ?? now]));
+    const lost = missing.filter(([id]) => now - (moving.get(id) ?? -Infinity) >= OLD_WAY_MS);
     for (const [id, call] of lost) {
+      moving.delete(id);
       this.calls.delete(id);
       call.reject(new RpcError({ code: 'unavailable', message: LOST_TEXT }));
     }
-    if (lost.length < missing.length && !this.timer) this.checkIn(OLD_WAY_MS, true); // the check of a newer way looks at them itself
+    this.missed = moving;
+    if (moving.size) this.checkLater(Math.min(...moving.values()) + OLD_WAY_MS - now);
     if (!lost.length && this.latest === this.first) return;
     await new Promise((resolve) => { setTimeout(resolve, 0); }); // as at a close: the callers hear the end before all loads again
     this.reload();

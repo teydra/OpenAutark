@@ -8,6 +8,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import type { Attachment } from '../../../src/shared/model/chat.ts';
 import { RpcError, rpc } from '../../../src/ui/lib/rpc.ts';
+import { LOST_TEXT, UNLINKED_PHONE } from '../../../src/ui/lib/rpc-error.ts';
 
 const reconnects: Array<() => void> = [];
 (rpc as unknown as { onOpen: unknown }).onOpen = (fn: () => void) => { reconnects.push(fn); return () => undefined; };
@@ -60,6 +61,19 @@ test('a save lost with the connection is written again after the reconnect, with
   assert.deepEqual(saves.slice(1), [{ conversationId: 'c1', text: 'Call Anna back', attachments: [TAKE] }]);
   await reconnect();
   assert.equal(saves.length, 2, 'a save that went through is not repeated');
+});
+
+test('a save the phone\'s link lost while the page still counts it as open is no refusal: it is written again', async () => {
+  for (const [at, message] of [LOST_TEXT, UNLINKED_PHONE].entries()) { // the way to the PC changed (rpc-way.ts); the link just went away
+    saves.length = 0;
+    rpc.status.value = 'open';
+    answer = () => Promise.reject(new RpcError({ code: 'unavailable', message }));
+    await save(`c_way${at}`, { text: 'half a thought' });
+    answer = async () => ({ ok: true });
+    await reconnect();
+    await reconnect();
+    assert.deepEqual(saves.map((entry) => entry.text), ['half a thought', 'half a thought'], message);
+  }
 });
 
 test('a refused save or an answered failure is not repeated; a pending change saves the draft itself', async () => {

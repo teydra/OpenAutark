@@ -1,7 +1,7 @@
 // The phone app moves its page to another way to the same PC and says nothing (relay/PageLink.java linked): what went into a way
 // that was dead already is lost. The PC says the new way, the page asks what it has (ui/lib/rpc-way.ts): a lost call ends, a call
-// in work stays, a file's bytes get the time the app keeps the old way for, a missed event loads the page again, and a tapped
-// Send is in the chat once.
+// in work stays, a file's bytes get the time the app keeps the old way for, a missed event loads the page again, a tapped
+// Send is in the chat once, and text not sent yet reaches the PC.
 // Owns: these assertions, over the page's real connection (for the Send also its outbox and the PC's real chat store). Never: a
 // phone or a network – the app's port and the PC behind it are fakes (the PC's own words: phones/link.test.ts).
 
@@ -30,6 +30,8 @@ class Pc {
   /** What answers a method at once; `slow` ones stay in work until `finish`. */
   readonly answers: Record<string, (params: Record<string, unknown>) => unknown> = {};
   readonly slow = new Set<string>();
+  /** It has as many calls of this page in work as it takes (runtime/rpc/server.ts MAX_INFLIGHT). */
+  full = false;
   readonly open = new Map<string, number>();
   /** How many events it sent, and the topics of each events.subscribe. */
   sent = 7_000;
@@ -49,6 +51,7 @@ class Pc {
 
   private take({ id, method, params = {} }: Frame): void {
     if (this.dead === 'request') return;
+    if (this.full) { this.frame({ id, error: { code: 'rate_limited', message: 'Too many requests at once.', retryAfterMs: 1000 } }); return; }
     if (this.slow.has(method)) { this.open.set(method, id); return; }
     if (method === 'events.subscribe') this.subscribed.push((params.topics as string[]).join());
     const result = method === 'system.info' ? { version: OLDEST_PC, deviceName: 'PC' }
@@ -63,7 +66,7 @@ let instance = 0;
 
 /** An open page in the phone app that holds the topic 'system'; `file`: the module other parts of the page import too. */
 async function page(t: TestContext, file = `rpc.ts?way-${instance++}`) {
-  mock.timers.enable({ apis: ['setTimeout'] });
+  mock.timers.enable({ apis: ['setTimeout', 'Date'], now: Date.now() });
   t.after(() => { resetNativePort(); mock.timers.reset(); });
   const pc = new Pc();
   adoptPort(pc.port as unknown as MessagePort);
@@ -144,6 +147,40 @@ test('a file\'s bytes may still be on the old way: such a call ends only when th
   assert.deepEqual([read.is, upload.is, loads.count], [undefined, 'unavailable', 1]);
 });
 
+test('each way after that leaves a lost file call its first end; one the PC had meanwhile gets the whole time again', async (t) => {
+  const { rpc, pc, pass } = await page(t);
+  pc.dead = 'request';
+  const upload = endOf(rpc.call('files.uploadChunk', { id: 'lost' } as never));
+  pc.dead = undefined;
+  pc.slow.add('files.read');
+  const read = endOf(rpc.call('files.read', { id: 'in work' } as never));
+  pc.way();
+  await pass(ANSWER_QUIET_MS);
+  for (let ways = 0; ways < 2; ways++) { await pass(90_000); pc.way(); }
+  pc.open.clear(); // the picture went out on the way the app just left
+  await pass(OLD_WAY_MS - 180_000 - 1);
+  assert.deepEqual([read.is, upload.is], [undefined, undefined]);
+  await pass(15_000);
+  assert.deepEqual([read.is, upload.is], [undefined, 'unavailable']);
+  await pass(OLD_WAY_MS - 60_000);
+  assert.equal(read.is, undefined, 'its bytes may still come');
+  await pass(90_000);
+  assert.equal(read.is, 'unavailable');
+});
+
+test('a PC that has too many calls in work to answer the question is asked again', async (t) => {
+  const { rpc, pc, loads, pass } = await page(t);
+  pc.dead = 'request';
+  const gone = endOf(rpc.call('chats.list'));
+  pc.way();
+  pc.full = true;
+  await pass(ANSWER_QUIET_MS);
+  assert.deepEqual([gone.is, pc.subscribed], [undefined, []]);
+  pc.full = false;
+  await pass(60_000);
+  assert.deepEqual([gone.is, pc.subscribed, loads.count], ['unavailable', ['', 'system'], 1]);
+});
+
 test('an event that got lost, or a PC that does not know this page any more: the page subscribes and loads again, once', async (t) => {
   const { pc, loads, pass } = await page(t);
   pc.event();
@@ -161,9 +198,9 @@ test('an event that got lost, or a PC that does not know this page any more: the
   assert.deepEqual([pc.subscribed, loads.count], [['', 'system'], 2]);
 });
 
-test('a Send that got lost in a dead way goes again by itself and is in the chat once', async (t) => {
+test('what a person wrote into a dead way', async (t) => {
   const { pc, pass } = await page(t, 'rpc.ts');
-  const { updateDraft, draftFor } = await import('../../../src/ui/chat/composer/draft.ts');
+  const { updateDraft, draftFor, flushDraft } = await import('../../../src/ui/chat/composer/draft.ts');
   const { sendDraft } = await import('../../../src/ui/chat/composer/send.ts');
   const { startChatOutbox } = await import('../../../src/ui/chat/pending-sends.ts');
   const { messagesFor } = await import('../../../src/ui/lib/store.ts');
@@ -179,22 +216,37 @@ test('a Send that got lost in a dead way goes again by itself and is in the chat
     return desk.chats.send({ conversationId: String(params.conversationId), body: String(params.body), authorId: 'human', clientId: String(params.clientId) });
   };
   for (const lost of ['request', 'answer'] as const) {
-    const chat = desk.chats.create({ agentIds: ['ag_tom'], createdBy: 'human' }).id;
-    const there = () => desk.chats.messages(chat).map((message) => message.body);
-    const shown = () => messagesFor(chat).peek().map((message) => `${message.body} [${message.state}]`);
-    messagesFor(chat).value = [];
-    asked.length = 0;
-    pc.dead = lost;
-    updateDraft(chat, { text: 'hello' });
-    const sending = endOf(sendDraft({ conversationId: chat, body: 'hello', level: 'normal', mentions: () => [] }));
+    await t.test(`a Send whose ${lost} got lost goes again by itself and is in the chat once`, async () => {
+      const chat = desk.chats.create({ agentIds: ['ag_tom'], createdBy: 'human' }).id;
+      const there = () => desk.chats.messages(chat).map((message) => message.body);
+      const shown = () => messagesFor(chat).peek().map((message) => `${message.body} [${message.state}]`);
+      messagesFor(chat).value = [];
+      asked.length = 0;
+      pc.dead = lost;
+      updateDraft(chat, { text: 'hello' });
+      const sending = endOf(sendDraft({ conversationId: chat, body: 'hello', level: 'normal', mentions: () => [] }));
+      await settle();
+      assert.deepEqual([shown(), there()], [['hello [sending]'], lost === 'answer' ? ['hello'] : []]);
+      pc.way();
+      await pass(ANSWER_QUIET_MS);
+      assert.equal(sending.is, false);
+      assert.equal(new Set(asked).size, 1, 'under one id');
+      assert.equal(asked.length, lost === 'answer' ? 2 : 1);
+      assert.deepEqual([shown(), there()], [['hello [final]'], ['hello']]);
+      assert.deepEqual([draftFor(chat).peek().text, draftFor(chat).peek().notSent, toasts.peek().length], ['', undefined, 0]);
+    });
+  }
+  await t.test('text not sent yet, whose save got lost, is saved again by itself', async () => {
+    const saved: unknown[] = [];
+    pc.answers['ui.saveDraft'] = (params) => { saved.push(params.text); return { ok: true }; };
+    pc.dead = 'request';
+    updateDraft('cv_half', { text: 'half a thought' });
+    flushDraft('cv_half');
     await settle();
-    assert.deepEqual([shown(), there()], [['hello [sending]'], lost === 'answer' ? ['hello'] : []], lost);
+    assert.deepEqual(saved, []);
     pc.way();
     await pass(ANSWER_QUIET_MS);
-    assert.equal(sending.is, false, lost);
-    assert.equal(new Set(asked).size, 1, 'under one id');
-    assert.equal(asked.length, lost === 'answer' ? 2 : 1, lost);
-    assert.deepEqual([shown(), there()], [['hello [final]'], ['hello']], lost);
-    assert.deepEqual([draftFor(chat).peek().text, draftFor(chat).peek().notSent, toasts.peek().length], ['', undefined, 0]);
-  }
+    await pass(60_000);
+    assert.deepEqual(saved, ['half a thought'], 'once');
+  });
 });
