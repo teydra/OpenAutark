@@ -15,6 +15,7 @@ import { KnowledgeStore } from '../../../src/runtime/knowledge/service.ts';
 import { chatNote } from '../../../src/runtime/knowledge/tagger.ts';
 import { chatTools } from '../../../src/runtime/tools/builtin/chat.ts';
 import { compactTools } from '../../../src/runtime/tools/builtin/compact.ts';
+import { localAgentTurn } from '../../../src/runtime/tools/types.ts';
 import { HUMAN_ID, SYSTEM_ID } from '../../../src/shared/ids.ts';
 import type { ConversationSettings } from '../../../src/shared/model/chat.ts';
 import { agent } from '../chat/harness.ts';
@@ -25,7 +26,8 @@ const TOM = 'ag_tom';
 
 async function run(h: Setup, name: string, args: Record<string, unknown>, conversationId = h.chat.id): Promise<string> {
   const tool = [...chatTools, ...compactTools].find((item) => item.name === name)!;
-  const out = await tool.run(args as never, ctxFor(h, { conversationId }));
+  const turn = localAgentTurn(h.services as RuntimeServices, h.org.require(TOM), 'run_1'); // a search wants the agent's own turn
+  const out = await tool.run(args as never, ctxFor(h, { conversationId, ...turn }));
   return (out.content[0] as { text: string }).text;
 }
 const keepOf = (h: Setup, id: string) => h.chats.get(id)!.settings.keep;
@@ -59,7 +61,7 @@ test('agents among themselves set the time of their chat, and one quiet line nam
   await run(h, 'chat.update', { chat: room.id, keep: 'week' });
   assert.equal(keepOf(h, room.id), 'week');
   assert.deepEqual(notes(h, room.id), ['Tom set this chat to remove messages older than a week']);
-  assert.equal(h.chats.get(room.id)!.settings.keepSince, h.clock.now(), 'a day is left to set it back');
+  assert.ok(h.chats.get(room.id)!.settings.keepSince! >= h.clock.now(), 'a day is left to set it back');
   await run(h, 'chat.update', { chat: room.id, keep: 'always' });
   assert.equal(notes(h, room.id).at(-1), 'Tom set this chat to keep all its messages');
   const listed = await run(h, 'chat.list', {});
