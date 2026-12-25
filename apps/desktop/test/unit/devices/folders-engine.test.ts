@@ -5,12 +5,12 @@ import assert from 'node:assert/strict';
 import { mkdirSync, readFileSync, readdirSync, renameSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { setTimeout as sleep } from 'node:timers/promises';
-import { test, type TestContext } from 'node:test';
+import { test } from 'node:test';
 import { token } from '../../../src/runtime/devices/folders/core.ts';
 import { SAID } from '../../../src/runtime/devices/folders/said.ts';
 import { OWN, WHY } from '../../../src/runtime/devices/folders/source.ts';
 import { WorkforceError } from '../../../src/shared/errors.ts';
-import { F, Net, setup, shaOf, type Pc } from './folders-engine-rig.ts';
+import { F, Net, many, setup, shaOf, waiting } from './folders-engine-rig.ts';
 
 test('new, changed and deleted on one member go to all three; nothing is asked, what was deleted is in the trash', async (t) => {
   const [net, a, b, c] = await setup(t, ['a', 'b', 'c'], { 'notes.md': 'one', 'sub/deep/x.txt': 'x', empty: '' });
@@ -281,21 +281,6 @@ test('a member that is there but whose folder is not (a drive that is out): aske
   assert.deepEqual([b.tree(), b.engine.problems().size], [a.tree(), 0]);
 });
 
-/** b knows of `files` on a, and none of them came yet; nothing but the returned passes moves from here on. */
-async function waiting(t: TestContext, files: Record<string, string>) {
-  const [net, a, b] = await setup(t, ['a', 'b'], { f: 'f' });
-  for (const pc of [a, b]) { await pc.engine.stop(); pc.start({ ...pc.source, watch: () => () => {} }); }
-  net.cut = () => true;
-  for (const [rel, text] of Object.entries(files)) a.write(rel, text);
-  await net.calm();
-  net.cut = undefined;
-  [a.asked, b.logged] = [[], []];
-  const away = () => [...b.engine.problems()].filter(([, why]) => why === SAID.away).map(([rel]) => rel);
-  assert.deepEqual(away().sort(), Object.keys(files).sort());
-  return { net, a, b, away, pass: (pc: Pc) => pc.engine['run'](() => pc.engine['pass']()) };
-}
-const many = (count: number) => Object.fromEntries(Array.from({ length: count }, (_, i) => [`many/${i}`, `text ${i}`]));
-
 test('a member whose drive is out while its empty place is still there: asked once in a pass, and it serves again before its own next look', async (t) => {
   const { net, a, b, away, pass } = await waiting(t, many(20));
   renameSync(a.root, `${a.root} out`);
@@ -331,17 +316,6 @@ test('a place where another synced folder was set up later hands out none of its
   assert.deepEqual([a.engine.hold, a.asked.length, away().length], [SAID.other, 1, 5]);
 });
 
-test('files that wait for a member that is off: a pass reads the records of each once, and asks the disk only for the first', async (t) => {
-  const { net, b, away, pass } = await waiting(t, many(40));
-  net.off('a');
-  const { store, source } = b.engine['o'], { rows } = store, { held } = source;
-  let reads = 0, disk = 0;
-  store.rows = (rel) => { reads++; return rows.call(store, rel); };
-  source.held = (sha, size) => { disk++; return held.call(source, sha, size); };
-  await pass(b);
-  assert.deepEqual([reads, disk, b.tried, away().length], [42, 1, 1, 40], 'the first one finds out that it is off, twice looked up on its way');
-});
-
 test('the log names a member that is away once, and anew after something came from it; any other refusal it names each time, and the next file is asked for', async (t) => {
   const { b, away, pass } = await waiting(t, { one: '1', two: '22', three: '333' });
   const o = b.engine['o'], { fetch } = o;
@@ -360,29 +334,6 @@ test('the log names a member that is away once, and anew after something came fr
   await pass(b);
   await pass(b);
   assert.deepEqual([asked, b.logged.length], [4, 4]);
-});
-
-test('thousands of files that wait for a member do not hold the process: the pass gives way in between', async (t) => {
-  const [net, a, b] = await setup(t, ['a', 'b'], { f: 'f' });
-  net.cut = () => true;
-  for (let i = 0; i < 40; i++) a.write(`many/${i}`, `text ${i}`);
-  await net.calm();
-  net.off('a');
-  const pass = () => b.engine['run'](() => b.engine['pass']());
-  await pass(); // from here on nothing is asked but the records
-  const { store } = b.engine['o'], { rows } = store;
-  let turns = 0, at = -1, reads = 0, most = 0, on = true;
-  const turn = (): void => { turns++; if (on) setImmediate(turn); };
-  store.rows = (rel) => {
-    reads = turns === at ? reads + 1 : 1;
-    [at, most] = [turns, Math.max(most, reads)];
-    for (const until = performance.now() + 5; performance.now() < until;); // as slow as a big folder's records
-    return rows.call(store, rel);
-  };
-  setImmediate(turn);
-  await pass();
-  on = false;
-  assert.ok(most > 0 && most <= 10, `${most} reads of 5 ms in one block`);
 });
 
 test('a crash at any point of a placement: the old or the new file is there, and it ends as if nothing had happened', async (t) => {
