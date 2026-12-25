@@ -70,6 +70,7 @@ import { ModeLibrary } from '../modes/service.ts';
 import { Notifications } from '../notify/service.ts';
 import { AccountServiceImpl } from '../accounts/service.ts';
 import { vaultReader } from '../accounts/connect.ts';
+import { sameUse } from '../accounts/new-key.ts';
 import type { AccountMonitor } from '../accounts/monitor.ts';
 import { defaultFinderEnv, ExecutableFinder } from '../accounts/executables.ts';
 import { programsFolder } from '../root/companies.ts';
@@ -322,7 +323,7 @@ export async function createCore(options: CoreOptions): Promise<Core> {
   s.accounts = accounts;
   const engines = createEngineRegistry({
     supervisor, finder, paths, version: options.version, fake: options.fakeEngine, onPhone: host.noScreen,
-    apiKey: (account) => accounts.apiKey(account.id),
+    apiKey: async (account, running) => (running && !sameUse(account, accounts.get(account.id)) ? undefined : accounts.apiKey(account.id)), // 6.1.45: a turn that runs takes a renewed key only for the same use
     security: () => s.security, // Sicher-Runde 19.11.2026: Secure mode routes native tools through the gate
     acp: accounts.acpLaunch, // PR8: an ACP plan runs the launch its detection confirmed (unavailable until then)
     warn: (message, data) => log.warn(message, data),
