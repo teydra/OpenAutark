@@ -6,7 +6,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { HUMAN_ID } from '../../../src/shared/ids.ts';
-import { callRecord, type CallRecord, type LiveCall } from '../../../src/shared/model/call.ts';
+import { AUDIO_PORT_LEG, callRecord, type CallRecord, type LiveCall } from '../../../src/shared/model/call.ts';
 import type { RuntimeServices } from '../../../src/runtime/contracts.ts';
 import { CallLog } from '../../../src/runtime/calls/call-log.ts';
 import { servePeer } from '../../../src/runtime/calls/call-peer.ts';
@@ -62,6 +62,9 @@ test('leaveEnds: a room never ends while a person is in; two people end with one
   assert.equal(leaveEnds({ stillIn, hungUp: 'user:1' }, { room: false, people: 3 }), false, 'a group goes on');
   assert.equal(leaveEnds({ stillIn }, { room: false, people: 2 }), false, 'a lost connection is no hang-up');
   assert.equal(leaveEnds({ stillIn: [{ personId: 'user:1' }], hungUp: 'user:1' }, { room: false, people: 2 }), false, 'still in on another device');
+  const port = { participant: `device:${AUDIO_PORT_LEG}` };
+  for (const legs of [[port], [port, ...stillIn]]) assert.equal(leaveEnds({ stillIn: legs, hungUp: 'user:1' }, { room: false, people: 2 }), false, 'the Audio Port is still in');
+  assert.equal(leaveEnds({ stillIn: [{ participant: 'device:pc' }], hungUp: 'user:1' }, { room: false, people: 2 }), true, 'a person\'s leg in an older row names nobody, and is no Audio Port');
   for (const room of [true, false]) assert.equal(leaveEnds({ stillIn: [] }, { room, people: 3 }), true, 'the last person left');
 });
 
@@ -82,6 +85,41 @@ test('a 1:1 of two people: the other\'s hang-up ends it for both, their lost con
   h.ben(id, false);
   h.ben(id, true, true);
   assert.ok(h.record(id).endedAt !== undefined, 'their hang-up');
+});
+
+test('a 1:1 of two people with the Audio Port or the voice\'s seat in an outside meeting in it: a hang-up takes only that person out, wherever it is pressed; with that leg gone it ends the call for both', () => {
+  const PORT = { key: AUDIO_PORT_LEG, name: 'Teams' }, port = `device:${AUDIO_PORT_LEG}`;
+  const holds = (): { h: ReturnType<typeof setup>; id: string } => { const h = setup(['per_ben']); return { h, id: h.log.start(h.chat.id, PORT) }; };
+  const now = ({ h, id }: ReturnType<typeof holds>) => [h.record(id).endedAt, h.record(id).participant, (h.record(id).joined ?? []).map((leg) => leg.name)];
+
+  const mine = holds();
+  mine.h.log.joinDevice(mine.h.chat.id, mine.id, MINE);
+  mine.h.log.end(mine.id, PC.key);
+  assert.deepEqual(now(mine), [undefined, port, []], 'my window beside it, on its PC');
+
+  const theirs = holds();
+  theirs.h.ben(theirs.id, false);
+  theirs.h.ben(theirs.id, true, true);
+  assert.deepEqual(now(theirs), [undefined, port, []], 'Ben, on his PC');
+
+  const beside = setup(['per_ben']), id = beside.log.start(beside.chat.id, MINE);
+  beside.log.joinDevice(beside.chat.id, id, PORT);
+  beside.log.end(id, PC.key);
+  assert.deepEqual(now({ h: beside, id }), [undefined, port, []], 'my window held the call');
+
+  const all = holds();
+  all.h.log.joinDevice(all.h.chat.id, all.id, MINE);
+  all.h.ben(all.id, false);
+  all.h.log.end(all.id, PC.key);
+  assert.deepEqual(now(all), [undefined, port, ['laptop']], 'Ben and the meeting go on without me');
+
+  const over = holds();
+  over.h.log.joinDevice(over.h.chat.id, over.id, MINE);
+  over.h.ben(over.id, false);
+  over.h.log.end(over.id, PORT.key);
+  assert.deepEqual(now(over), [undefined, 'device:pc', ['laptop']], 'the meeting is over, the two talk on');
+  over.h.log.end(over.id, PC.key);
+  assert.ok(over.h.record(over.id).endedAt !== undefined, 'then my hang-up ends it for both');
 });
 
 test('a group of three people goes on until the last person leaves', () => {

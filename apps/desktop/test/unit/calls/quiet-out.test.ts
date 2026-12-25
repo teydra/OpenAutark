@@ -271,6 +271,7 @@ test('the PC that held the call handed it to my quiet tablet on this PC: my hang
   }
 });
 
+// Today every device of a PC joins as that PC's person (rpc/handlers/calls.ts callDevice): the rule reads the person of a leg, not its PC.
 test('two people on one PC: in a call of two the hang-up of the one beside the holder ends it, a lost connection does not; a group and a room go on', (t) => {
   for (const [kind, dropped, ends] of [['two', false, true], ['two', true, false], ['group', false, false], ['room', false, false]] as const) {
     const h = setup(t, kind), what = `${kind}${dropped ? ', dropped' : ''}`;

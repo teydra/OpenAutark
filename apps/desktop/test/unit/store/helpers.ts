@@ -25,7 +25,7 @@ export function recordingBus(): { bus: Bus; events: Array<{ event: EventName; da
 
 export function tempDir(prefix = 'wf-test-'): { dir: string; cleanup: () => void } {
   const dir = mkdtempSync(path.join(os.tmpdir(), prefix));
-  return { dir, cleanup: () => rmSync(dir, { recursive: true, force: true }) };
+  return { dir, cleanup: () => rmSync(dir, { recursive: true, force: true, maxRetries: 5 }) }; // Windows: a file just written may still be open for a moment
 }
 
 export function clock(): ManualClock {
