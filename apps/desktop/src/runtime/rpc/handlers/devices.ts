@@ -29,6 +29,7 @@ import { foldersOf } from '../../devices/folders/service.ts';
 import { ofCompany, removeDevice } from '../../devices/remove.ts';
 import { wakeSafeCaps, writeWakeFile } from '../../devices/wake.ts';
 import { currentWakeFile } from '../../devices/wake-keeper.ts';
+import { startOn } from '../../devices/sync/wake-near.ts';
 import { recordShutdownRuns } from '../../runs/journal.ts';
 import { fromMain } from './security.ts';
 import { atThisPc, isPersonScope } from '../../security/rpc-guard.ts';
@@ -210,16 +211,15 @@ export function register(table: HandlerTable): void {
   } }, (params, ctx) => bye(params, ctx));
   table.add('devices.wake', { agent: 'setup', secure: true, params: {
     type: 'object',
-    description: 'Wakes my own linked PC: a Wake-on-LAN packet by its learned MACs (asleep or off, runtime/devices/wol.ts) and a signed wake through the meeting server to its wake helper (app closed, runtime/devices/wake.ts).',
+    description: 'Wakes my own linked PC: a signed wake through the meeting server to its wake helper (app closed, runtime/devices/wake.ts); when no helper answers, a Wake-on-LAN packet by its learned MACs (asleep or off) from this PC and from every other PC of mine that is on, each into its own network (runtime/devices/sync/wake-near.ts). A packet proves nothing: only that PC coming online does.',
     properties: { id: { type: ['string', 'null'], maxLength: 128 } },
     additionalProperties: false,
   } }, async (params, ctx) => {
     const o = input(params);
     const wake = meshOf(ctx).wake;
     if (!wake) throw new WorkforceError('unavailable', 'Starting Autark on another PC is not available on this PC.');
-    const answer: { packet?: boolean; helper?: boolean } | void = await wake.call(ctx.extras.mesh, id(o));
-    // packet: a Wake-on-LAN packet went too; helper: its wake helper took the start (wol.ts)
-    return { ok: true, ...(answer?.packet ? { packet: true } : {}), ...(answer?.helper ? { helper: true } : {}) };
+    const device = id(o);
+    return { ok: true, ...await startOn(ctx.services, device, () => wake.call(ctx.extras.mesh, device)) };
   });
   table.add('devices.waiting', { agent: 'setup', secure: true, params: {
     type: 'object',

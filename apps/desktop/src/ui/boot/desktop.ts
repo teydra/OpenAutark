@@ -1,6 +1,6 @@
 // Desktop-only glue between the window and Electron main (window.workforce, see
 // shared/api/desktop.ts): update state, notification-click navigation, the pre-restart draft
-// flush and the "safe to restart" signal (sent on change only; not while someone dictates or talks).
+// flush and the "safe to restart" signal (sent on change only; not while someone dictates or talks, or a stopped take has no words yet).
 // Owner 19.11.2026: the page's "voice live" (voice-live.ts) goes to main (voiceLive: a hidden window keeps full speed) and,
 // on the phone, to the Android app (native port {t:'voice.live', on, kind, connected}; the app's {t:'voice.stop'} – its "End" in the
 // notification – ends every call, conversation and dictation here: stopAllVoice); the call the page holds goes to the
@@ -23,7 +23,7 @@ import { heldTakes } from '../blocks/ui/media-devices.ts';
 import { fieldTake, keepOf } from '../chat/composer/field-words.ts';
 import { cancelDictation, dictateIntoDraft, dictating, dictationStarting, stopVoice, transcribing } from '../chat/composer/voice.ts';
 import { realtimeChat, realtimePhase, stopRealtime } from '../chat/call/realtime-call.ts';
-import { startingChat } from '../chat/call/start-turn.ts';
+import { goesOnIn, startingChat } from '../chat/call/start-turn.ts';
 import { onNative, sendNative } from '../pwa/native-port.ts';
 import { watchBetaVersions } from '../lib/beta.ts';
 import { recordingLive, stopRecordings } from '../blocks/ui/recorder.ts';
@@ -92,7 +92,7 @@ function watchRestartReadiness(setReady: (ready: boolean) => void): void {
       view: route.value.view,
       overlayOpen: panelOpen.value,
       composerDirty: !!draft && (draft.text.trim().length > 0 || draft.attachments.length > 0),
-      listening: dictating.value !== null || voiceSession.value !== null || realtimeChat.value !== null,
+      listening: dictating.value !== null || transcribing.value.size > 0 || voiceSession.value !== null || realtimeChat.value !== null,
     }));
   });
 }
@@ -124,7 +124,7 @@ export function stopAllVoice(): void {
 /** Wires the desktop bridge listeners; in the PWA "voice live" for the Android app (and its voice.stop), the phone's plan sign-ins and its My ID notice. */
 export function startDesktopBridge(): void {
   const voice = voiceSignals({
-    dictation: computed(() => dictationLive.value || recordingLive.value), chats: voiceSessions, realtime: realtimeChat, phase: realtimePhase, starting: startingChat, // a take: dictated or recorded
+    dictation: computed(() => dictationLive.value || recordingLive.value), chats: voiceSessions, realtime: realtimeChat, phase: realtimePhase, starting: startingChat, goesOn: goesOnIn, // a take: dictated or recorded
     title: (id) => { const chat = conversationMap.value.get(id); return chat ? chatTitle(chat) : 'Call'; },
   });
   follow(voice.kind, (kind) => { callVoiceHere.value = kind === 'call'; });
@@ -158,7 +158,8 @@ export function startDesktopBridge(): void {
   }
   if (platform !== 'desktop' || !bridge) return;
   const desktop = bridge;
-  follow(voice.live, (on) => desktop.voiceLive?.(on));
+  // A stopped take counts until its words are there: a hidden window goes on at full speed, and a close waits for them.
+  follow(computed(() => voice.live.value || transcribing.value.size > 0), (on) => desktop.voiceLive?.(on));
   follow(voice.call, (call) => desktop.bubbleCall?.(JSON.parse(call) as BubbleCall | null));
   desktop.onEndCall?.(endCallHere);
   const { updates } = bridge;

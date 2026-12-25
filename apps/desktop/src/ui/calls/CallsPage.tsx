@@ -19,6 +19,7 @@ import { callLost } from '../chat/call/call-away.ts';
 import { callLinkLost } from '../chat/call/call-link.ts';
 import { liveCalls, offeredCalls } from '../chat/call/call-notices.ts';
 import { inCallHere, joinRoom } from '../chat/call/CallHeader.tsx';
+import { startOnce } from '../chat/call/start-turn.ts';
 import { demo, inCallOpen, startScoped } from './call-live-store.ts';
 import { roomLine, whoIsIn } from '../meeting/meeting-model.ts';
 import { tileKey } from '../chat/call/people-call.ts';
@@ -63,7 +64,7 @@ function openEntry(conversationId: string, itemId: string | undefined): void {
 /** Calls the chat again – the call sheet's main button's path (this device talks in that chat's call). */
 function callAgain(conversationId: string): void {
   if (isRoom(conversationId)) { openMeeting(conversationId, { join: true }); return; } // 3.1.184: a room meets on its own screen
-  void startScoped({ conversationId }).catch((error: unknown) => toastError(error, 'Call not started'));
+  void startOnce(conversationId, () => startScoped({ conversationId }).then(() => undefined)).catch((error: unknown) => toastError(error, 'Call not started'));
 }
 
 /** The entry's face: a 1:1 its partner, a bar two of its members overlapping, a chat this device does not hold its name. */
@@ -93,7 +94,7 @@ function Trail(props: { entry: CallEntry; live: LiveCall | undefined; title: str
     return <button type="button" class="calls-pill join" onClick={() => { inCallOpen.value = entry.last.callId; openEntry(id, entry.last.itemId); }}><Icon name="phone" size={16} /> Open</button>;
   }
   if (trail === 'join') {
-    const join = () => { void joinRoom(id, live?.callId ?? entry.last.callId); };
+    const join = () => { void startOnce(id, () => joinRoom(id, live?.callId ?? entry.last.callId)); };
     return <button type="button" class="calls-pill join" onClick={join}><Icon name="phone" size={16} /> Join</button>;
   }
   if (trail === 'delete') {

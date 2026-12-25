@@ -22,7 +22,7 @@ const button = (parts, what, app) => parts.find((part) => part.enabled && what.t
 
 /**
  * The next tap: { tap: part }, { back: true }, or null when there is nothing to tap.
- * `seen` lasts for one install: asked, safe, blocked (what Google said) and allowed (the source whose switch was tapped last).
+ * `seen` lasts for one install: asked, safe, sent, blocked (what Google said and got) and allowed (the source whose switch was tapped last).
  */
 export function nextTap(parts, file, seen) {
   const all = words(parts);
@@ -32,6 +32,7 @@ export function nextTap(parts, file, seen) {
   if (/app blocked|blocked to protect|harmful app|unsafe app/i.test(all)) { seen.blocked = true; return null; }
   if (/This app looks safe/i.test(all)) seen.safe = true;
   if (button(parts, /^Scan app$/i)) { seen.asked = true; return tap(/^Scan app$/i); }
+  if (button(parts, /^Send this time$/i)) { seen.sent = true; return tap(/^Send this time$/i); } // the second question, see wantsCopy
   // Google's own sign-in page can come over Chrome on a new phone; a person goes back to the download.
   if (parts.some((part) => part.app === 'com.google.android.gms') && /Google Accounts|Sign in with ease|Checking info/i.test(all)) return { back: true };
   if (/Allow from this source/i.test(all)) { // Android's page for one source: Chrome, or its Download Manager. The switch never says that it is on, and the page closes by itself.
@@ -47,15 +48,20 @@ export function nextTap(parts, file, seen) {
     ?? (() => { const row = parts.find((part) => part.text.replace(/ \(\d+\)(?=\.apk$)/, '') === file && /chrome|documentsui/.test(part.app)); return row ? { tap: row } : null; })();
 }
 
-/** Google's answers to the phone, from the Play Store's log: 9 asks for a scan, 15 lets the file through (seen 24.12.2026). */
+/** Google's answers to the phone, from the Play Store's log: 9 asks for a scan; 15 and 0 let the file through. beta.8's Lite got 15 on its first day and 0 a few hours later, on three new phones out of three (run 51721934547, 25.12.2026). Some phones never write one, whatever Google says. */
 export const answersIn = (log, app) => [...log.matchAll(/Verification package=([\w.]+), id=\d+, response=(\d+)/g)].filter(([, name]) => name === app).map(([, , code]) => Number(code));
 
+/** Google lets a file through and still wants a copy of it: then it can ask "Send app for a security check?" (seen 25.12.2026, run 51694886535). */
+export const wantsCopy = (log, app) => log.split('\n').some((line) => line.includes(`Verification package=${app}, `) && line.includes('upload_requested=true'));
+
 /** Did this install leave a file behind that Google no longer asks about? { ok, says } */
-export function outcome({ installed, same, asked, safe, blocked, answers }) {
+export function outcome({ installed, same, asked, safe, sent, copy, blocked, answers }) {
   if (blocked) return { ok: false, says: 'Google Play Protect BLOCKS this file. Look at the pictures before anybody else gets it.' };
   if (!installed) return { ok: false, says: 'The file was not installed. Look at the pictures, then rerun this job.' };
   if (!same) return { ok: false, says: 'Another file was installed than the release publishes.' };
   if (asked) return safe ? { ok: true, says: 'Google asked for a scan. It is done: "This app looks safe".' } : { ok: false, says: 'Google asked for a scan, and its result never showed. Rerun this job.' };
-  if (answers.at(-1) === 15) return { ok: true, says: 'Google knew this file already and asked for nothing.' };
+  const answer = answers.at(-1);
+  if (answer === 15 || answer === 0) return { ok: true, says: sent ? 'Google let this file through and asked for a copy; the phone answered "Send this time".' : copy ? 'Google let this file through. It wants a copy, but its question never came.' : 'Google knew this file already and asked for nothing.' };
+  if (answer !== undefined) return { ok: false, says: `It was installed without a question, but Google answered with code ${answer}, and only 0 and 15 are known to let a file through. Look at the pictures and the phone’s log (<n>-google.txt).` };
   return { ok: false, says: 'It was installed without a question, but Google’s answer is not in the phone’s log, so nobody knows about the next phone. Rerun this job.' };
 }

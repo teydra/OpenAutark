@@ -2350,7 +2350,8 @@ nearby list, connect by address, the PC-served pairing links, `people.invite`/`j
   claim raises its source past it until it is here (`engine.holes`), so the next link-up brings it again – nothing is
   dropped silently. **The vector is the receipt**: every answer carries the receiver's vector, vectors are passed on
   (`sync.seen`), and a chat line is on device n when n's vector holds its stamp – the chat's second tick
-  (`sync.receipts`, `ui/chat/line-receipts.ts`, the devices' names in its title). **Tombstones** go once every device
+  (`sync.receipts`, `ui/chat/line-receipts.ts`). The page keeps the highest tick each line reached (`ui/lib/kept-ticks.ts`,
+  a small IndexedDB row per chat), so a page that starts again draws it before any answer. **Tombstones** go once every device
   that is not removed passed them (`tombstones.ts`, looked at when vectors grow). **Access** (`access.ts`) is by user, never
   by link: a CEO user everything; a member their chats (from the join or the whole history), messages, tasks, every agent,
   the company-wide plans, and the users and devices lists – in their own terms (`employee.ts asPerson`: in a row `human`
@@ -2465,8 +2466,9 @@ nearby list, connect by address, the PC-served pairing links, `people.invite`/`j
   `agents/**`, `memory/**`, `connectors/mcp.json` and `mail.json`, security topic texts and the workspace's `skills/**` – one
   unit per file (`data:<path>` → sha256 and size, removals as tombstones); the bytes come through the one file engine
   (pieces by `sync.file` get, from the sender first), a change goes within a second through the watcher's tap and the
-  owners' events, and every root is scanned again before each link-up; a file saved here later than an arriving change
-  stays and goes back, one saved while its pull ran too. An agent's `SYSTEM.md` travels only here. **Settings**
+  owners' events, and every root is scanned again before each link-up; one pass runs and at most one waits, however many are
+  asked for, as when Windows loses the names of what changed (`kinds/scans.ts`, 25.12.2026); a file saved here later than an
+  arriving change stays and goes back, one saved while its pull ran too. An agent's `SYSTEM.md` travels only here. **Settings**
   (`kinds/settings.ts`, `settings.ts`): one unit per section with its frozen keys, per other key and per free section – all
   but `devices`, `pwa`, `security` (per PC, §7.6), `usage` and the window layout; a winning unit becomes a `settings.update`
   patch, at the first sync the joiner merges (an empty text never clears one it has) and what it kept goes back; a unit of
@@ -2873,7 +2875,8 @@ iPhone's direct way and its question for a port (Android's direct way is in dail
   line (a model that got no sound wrote its context): the plain text stays, nothing is stored (`echoesContext`). A take
   over 10 MB (about 5 min 27 s of a 16 kHz dictation) or in another format than WAV/MP3 is decoded, cut at quiet places into
   pieces of at most 5 minutes and heard one after another, each told how the one before ended (`voice/hear-pieces.ts`,
-  `shared/voice/pieces.ts`; 2.1.114); a piece that fails leaves the plain text whole, over 2 hours nothing is heard again.
+  `shared/voice/pieces.ts`; 2.1.114); a piece that fails leaves the plain text whole. Over 2 hours
+  (30 minutes in a format the app window decodes: `AUDIO_DECODE_LIMITS.wholeMs`) nothing is heard again.
   The person sees the plain service's text at once either way. A fresh voice message whose text stays the plain service's
   gets one info line in `runtime.log` ("voice message text not from the hearing model": id and reason, never words). A
   voice message's body is replaced (plain body, tags as `meta.marks`) unless it was edited meanwhile, and its
@@ -3728,7 +3731,7 @@ All paths below `code/apps/desktop/src` unless stated.
 | Link wire (one TS core, identity-sync P3) | `shared/link/*` – door `index.ts`: handshake and channel over any Wire (`dial`/`answer`), relay seal and tunnel, the connect request's SAS, the two digits a person's new device proves (`digit-proof.ts` over `cpace.ts` and `elligator.ts`), on WebCrypto; `shared/bytes.ts`; runtime side `runtime/devices/channel.ts` (ws adapter, close codes); vectors `test/link-vectors/` (desktop, Android `test/relay/LinkVectorsTest.java` and `ProofVectorsTest.java`, Swift `DesktopVectors.swift` and `ProofVectors.swift`) |
 | A person's device list (My ID) | `shared/person/*`: what an entry must hold (`entries.ts`), who is in and what may still come (`list.ts`), taking and giving entries and joining two lists (`taking.ts`), keys and signatures (`keys.ts`), the meeting server's proof and the nine digits (`proof.ts`). The Android app has the same rule as plain Java in `apps/android` `person/` (`Entry`, `DeviceList`, `Taking`, `Keys`, `PersonProof`). The iPhone app has it in Swift in `apps/ios` `Autark/Core/` (`PersonEntries`, `PersonList`, `PersonTaking`, `PersonKeys`, `PersonPoint`, `PersonProof`). All must answer every list alike, so a rule changes on all three sides together with its case in `test/link-vectors/person.ts`, which writes `person-v1.json` (desktop `test/unit/person/vectors.test.ts`, Android `test/person/PersonVectorsTest.java`, iPhone `Tests/CoreTests/PersonVectorTests.swift`, which reads the copy that `apps/ios/Tools/embed-vectors.mjs` writes) |
 | Devices | `runtime/devices/*` (sync: `runtime/devices/sync/*` – `engine.ts`, `kinds/*`, `blobs.ts`, `live.ts`; `runtime/devices/files/*` the one file engine; `load.ts`; `rendezvous/phone.ts` and `phone-traffic.ts` the phones' paths), `runtime/remote/*` (`shown.ts` every device that may accept shows the request; `join.ts`, `find.ts`, `accept.ts`, `grant.ts`), `runtime/company/*` (company key, certificate, trust, rules, signed removals), `runtime/phone/*`, `runtime/computer/*`, `runtime/pointers/*`, `runtime/cloud/*` (the Claude cloud machine, no device), `main/screen-cursor.ts` (the AI cursor on the screen), `code/services/remote-relay`, UI `ui/settings/DevicesGroup.tsx`, `connect-rows.tsx`, `devices-connection.tsx`, `device-version.ts`, `ui/onboarding/ConnectCard.tsx` |
-| Voice, calls, media | `ui/lib/dictation.ts`, `ui/lib/ogg-opus.ts` (compact pieces), `ui/blocks/ui/live-words.ts` and `prompter.ts` (words while recording), `ui/chat/composer/RecordBar.tsx`, `shared/voice/*`, `runtime/voice/*`, `runtime/calls/*` (`call-log.ts` a call's row, `wiring.ts` start-up and shutdown, `ring.ts` an agent's ring), `runtime/tools/builtin/call-tool.ts` (`call.ring`), `shared/model/call.ts`, `runtime/media/*`, `main/media-*.ts` with `main/hidden-jobs.ts` (the one hidden-window runner), UI `ui/chat/composer/*`, `ui/chat/call/*` |
+| Voice, calls, media | `ui/lib/dictation.ts`, `ui/lib/ogg-opus.ts` (long voice messages as Ogg Opus), `ui/blocks/ui/live-words.ts` and `prompter.ts` (words while recording), `ui/chat/composer/RecordBar.tsx`, `shared/voice/*`, `runtime/voice/*`, `runtime/calls/*` (`call-log.ts` a call's row, `wiring.ts` start-up and shutdown, `ring.ts` an agent's ring), `runtime/tools/builtin/call-tool.ts` (`call.ring`), `shared/model/call.ts`, `runtime/media/*`, `main/media-*.ts` with `main/hidden-jobs.ts` (the one hidden-window runner), UI `ui/chat/composer/*`, `ui/chat/call/*` |
 | Browser | `main/workspace-*.ts` (one shown tab per space `workspace-shown.ts`, preview marks `workspace-marks.ts`), `main/side-driver/*` (`cursor-script.ts` the AI cursor's drawer, `pick-script.ts` the Pin picker), `runtime/browser/*`, `shared/model/{agent-cursor,page-pick}.ts`, UI `ui/workspace/*` (`pin.ts`, `view-zoom.ts`, `browser-pad.ts`), `ui/chat/ChatArea.tsx`, `ui/team/AgentBrowser.tsx` |
 | Shell, header, menus, settings | `ui/shell/*`, `ui/lib/{header,header-model,context-menu,dialog}.tsx`, `ui/lib/backdrop-dim.ts`, `ui/settings/*` (`SecurityPage.tsx`, `search-marks.ts`, `settings-words.ts`), `ui/styles/*`, `main/title-bar.ts` |
 | First run, repair | `ui/onboarding/*`, `ui/tour/*` (the spotlight tour), `runtime/onboarding/*`, `runtime/repair/*`, `ui/repair/*` |

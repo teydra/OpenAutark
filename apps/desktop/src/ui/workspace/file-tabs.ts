@@ -4,7 +4,7 @@
 // too, where it shows its PC's file. B-076: a path of a linked PC names it in `device`; reads and writes go there.
 // B-081: a path that holds nothing opens the not-found page (similar paths, Create) – an app-own file meant to be made
 // (openFileTab `create`: Settings, an agent's files) goes straight to the editor; the same path opens on another PC in
-// the same tab place (openPathOn, the three-dots menu's Open on); a picture, video, audio file or PDF met as a file can
+// the same tab place (openPathOn, the three-dots menu's Open on); a file with its own view can
 // be shown in the Media tab (showable / showInMedia, FileView's Show); a similar path of the not-found page opens as what
 // it is (openNear). A file of a linked PC can be brought here, and on the phone any file saved to the phone (saveHere,
 // FileView's foot line): the PC that holds it stores it (files.uploadPath), then the desktop shows a copy in its folder
@@ -22,7 +22,8 @@ import { can } from '../lib/session.ts';
 import { pushToast, toastError } from '../lib/toasts.ts';
 import { isPhoneApp } from '../pwa/native.ts';
 import { FileDoc } from './file-doc.ts';
-import { viewKind } from './media-facts.ts';
+import { prefersViewer } from './file-view/view-file.ts';
+import { textKind } from './media-facts.ts';
 import { saveFile } from './media-save.ts';
 import { openPanel } from './pages.ts';
 
@@ -86,8 +87,9 @@ export function openPathOn(entry: PathTab, device: string | undefined, space: st
   else openPanel({ kind: entry.kind, ...at }, entry.id, space);
 }
 
-/** A file the Media tab can show by its name: a picture, video, audio file or PDF. */
-export const showable = (path: string): boolean => viewKind('', path) !== 'file';
+/** Show in Media by name. When an editor is available, keep its Read / Edit switch for HTML and CSV/TSV too. */
+export const showable = (path: string, editable = false): boolean =>
+  prefersViewer('', path) && !(editable && textKind('', path));
 
 /** Shows the file in the Media tab in place of `inPlaceOf` – on a linked PC too (the PC that holds it stores it first). */
 export function showInMedia(path: string, inPlaceOf?: string, space?: string, device?: string): void {
@@ -97,7 +99,7 @@ export function showInMedia(path: string, inPlaceOf?: string, space?: string, de
 /** A similar path of the not-found page, in that tab's place on the same PC: a folder tab, the Media tab, else a file tab. */
 export function openNear(entry: { path: string; folder: boolean }, inPlaceOf: string, space?: string, device?: string): void {
   if (entry.folder) openFolderTab(entry.path, inPlaceOf, space, device);
-  else if (showable(entry.path)) showInMedia(entry.path, inPlaceOf, space, device);
+  else if (showable(entry.path, true)) showInMedia(entry.path, inPlaceOf, space, device);
   else openFileTab(entry.path, inPlaceOf, space, device);
 }
 
