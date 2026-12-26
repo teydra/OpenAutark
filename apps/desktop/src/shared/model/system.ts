@@ -4,6 +4,7 @@
 
 import type { CallSettings, VoiceEngineId } from './call-live.ts';
 import type { MeetingAddress } from './meeting-addresses.ts';
+import type { MoonwalkSettings } from './moon-ways.ts';
 import type { ProviderEntry } from './provider-entries.ts';
 import type { RingtoneName } from './ringtone.ts';
 import { securityDefaults, type SecuritySettings } from './security-settings.ts';
@@ -154,6 +155,8 @@ export interface Settings {
   ai?: AiSettings;
   /** Calls rebuilt (DESIGN 07.12.2026 §2.8): ringing, the Audio Port; absent = CALL_SETTINGS_DEFAULT (shared/model/call-live.ts). */
   calls?: CallSettings;
+  /** What hears and clicks in Moonwalk (shared/model/moon-ways.ts); absent = Moonwalk chooses by the logins there. */
+  moonwalk?: MoonwalkSettings;
 }
 
 // CEO 14.12.2026: English only – the team-language choice (ai.language) is gone. 19.12.2026: no text tells an agent which language to use.
