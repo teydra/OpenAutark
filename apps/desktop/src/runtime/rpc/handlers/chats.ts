@@ -14,6 +14,7 @@
 // when they read the task. A meeting's own link (settings.outsideLink) can be given when it is made.
 // Never: business logic – it delegates to the chat service.
 
+import { checkChatTarget } from '../chat-target.ts';
 import { WorkforceError } from '../../../shared/errors.ts';
 import { HUMAN_ID } from '../../../shared/ids.ts';
 import { KEEP_TIMES, type ConversationSettings, type ConversationSummary, type KeepTime } from '../../../shared/model/chat.ts';
@@ -156,6 +157,7 @@ export function register(table: HandlerTable): void {
     type: 'object',
     properties: {
       id: { type: ['string', 'null'], maxLength: 128 },
+      chatRef: { type: 'string', maxLength: 128 },
       title: { type: ['string', 'null'], maxLength: 120 },
       pinned: { type: ['boolean', 'null'] },
       settings: { type: ['object', 'null'] },
@@ -166,6 +168,7 @@ export function register(table: HandlerTable): void {
     const settings = settingsOf(o.settings);
     checkDeviceSettings(ctx, settings);
     const conversationId = id(o);
+    checkChatTarget(ctx.services, conversationId, o.chatRef);
     actorOf(ctx).mayAct(conversationId);
     if (settings && 'parentId' in settings) { // B-078: checked and written by chat/children.ts, never as a plain setting
       setParent(ctx.services, conversationId, settings.parentId ?? null, HUMAN_ID);

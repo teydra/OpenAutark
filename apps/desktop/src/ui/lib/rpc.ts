@@ -52,7 +52,7 @@ import { onNative } from '../pwa/native-port.ts';
 import { LineWaits, MOVING, MOVING_LIMIT, READING } from './line-waits.ts';
 import { pcFits } from './pc-floor.ts';
 import { bridge, electronWindow, platform } from './platform.ts';
-import { resetSessionLink } from './session.ts';
+import { resetSessionLink, session, sessionConfirmed } from './session.ts';
 import { RefusalMemory, type Refusal } from './refusal.ts';
 import { Listeners, pageSide, type Listener, type TopicCall } from './rpc-listeners.ts';
 import { CallQueue } from './rpc-queue.ts';
@@ -389,6 +389,12 @@ function ask<M extends MethodName>(method: M, params?: ParamsOf<M>, page?: true)
   const id = nextId++;
   const request: RpcRequest = { id, method, ...(params === undefined ? {} : { params }), ...(page ? { page } : {}) };
   return new Promise<ResultOf<M>>((resolve, reject) => {
+    // Never replay a bound write on a different link: queued requests precede its session.info.
+    if (params && typeof params === 'object' && 'chatRef' in params
+      && (!transport || status.value !== 'open' || !sessionConfirmed() || !session.peek()?.chatRefs)) {
+      reject(new RpcError({ code: 'unavailable', message: NOT_SENT }));
+      return;
+    }
     pending.set(id, { resolve: resolve as (value: unknown) => void, reject, method });
     if (transport && status.value === 'open') {
       try { watchAnswer(); transport.send(request); } catch (error) { pending.delete(id); reject(error); }

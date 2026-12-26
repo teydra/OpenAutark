@@ -52,7 +52,7 @@ export interface Methods {
   'settings.securityLog': { params: void; result: import('../model/security-log.ts').SecurityChange[] };
   /** The person just opened the app (a page's first paint, or back to the front): a quiet moment for one offer (runtime/offers/offers.ts). */
   'ui.opened': { params: void; result: { ok: true } };
-  'ui.state': { params: void; result: { drafts: Record<string, string>; secretDrafts?: Record<string, string[]>; draftFiles?: Record<string, Attachment[]>; lastConversationId?: string } };
+  'ui.state': { params: void; result: { drafts: Record<string, string>; draftRefs?: Record<string, string>; secretDrafts?: Record<string, string[]>; draftFiles?: Record<string, Attachment[]>; lastConversationId?: string } };
   'ui.saveDraft': { params: { conversationId: string; chatRef?: string; text: string; attachments?: Attachment[]; secrets?: string[] }; result: { ok: true } };
   /** Added for the desktop updater (package B): may the app restart now without losing work? */
   'system.restartReadiness': { params: void; result: { ready: boolean; reasons: string[]; personBusy: boolean } };
@@ -111,7 +111,7 @@ export interface Methods {
   'chats.list': { params: { includeHidden?: boolean; search?: string } | void; result: ConversationSummary[] };
   'chats.get': { params: { id: string }; result: ConversationSummary };
   'chats.create': { params: { title?: string; agentIds: string[]; spaceId?: string; firstMessage?: string; people?: string[]; room?: true; outsideLink?: string }; result: Conversation }; // people (F-52): person ids; room: a meeting, outsideLink: its own Meet, Teams or Zoom link
-  'chats.update': { params: { id: string; title?: string; pinned?: boolean; settings?: Partial<ConversationSettings> }; result: Conversation };
+  'chats.update': { params: { id: string; chatRef?: string; title?: string; pinned?: boolean; settings?: Partial<ConversationSettings> }; result: Conversation };
   'chats.members': { params: { id: string; add?: string[]; remove?: string[]; lead?: string }; result: Member[] };
   'chats.archive': { params: { id: string }; result: { ok: true } };
   'chats.delete': { params: { id: string }; result: { ok: true } };

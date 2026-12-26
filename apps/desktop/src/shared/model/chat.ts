@@ -129,6 +129,8 @@ export interface Message {
 }
 
 export interface MessageMeta {
+  /** The chat checked at send time. A matching number alone cannot confirm a queued line. */
+  chatRef?: string;
   /** References only; values are stored by the vault before attachment. */
   secrets?: string[];
   model?: string; // which model produced an agent message (shown small, never as identity)
