@@ -5,6 +5,7 @@ import { test } from 'node:test';
 import { Script } from 'node:vm';
 import { MOON_EYES } from '../../../src/shared/model/moon-eyes.ts';
 import assert from 'node:assert/strict';
+import type { TargetRead } from '../../../src/shared/model/commit-target.ts';
 import type { MoonCall, MoonSeat } from '../../../src/shared/model/moon-call.ts';
 import { MoonEngine } from '../../../src/shared/model/moon-engine.ts';
 import type { EyesRead } from '../../../src/shared/model/moon-look.ts';
@@ -30,7 +31,10 @@ function tab(id = 'first') {
       { kind: 'field', name: 'Password', state: 'empty', about: '', enter: 'Submit' },
     ],
   };
-  const state = { unchanged: true, spot: {} as object, person: false, picker: false, target: 'Pay', rev: 1, focused: true, moveOnKey: false };
+  const state = {
+    unchanged: true, spot: {} as object, person: false, picker: false, target: 'Pay', rev: 1,
+    focused: true, moveOnKey: false, focusTarget: null as TargetRead | null,
+  };
   function evaluate(script: string): unknown {
     if (script === '__moon.unchanged()') return state.unchanged;
     if (script === '__moon.read()') return structuredClone(page);
@@ -43,6 +47,7 @@ function tab(id = 'first') {
     if (script.startsWith('__moon.cursor(')) return { had: 1 };
     if (script.startsWith('__moon.holds(')) return state.focused;
     if (script === 'globalThis.__moon?.end?.()') return undefined;
+    if (script.includes('__moon.hand()')) return state.focusTarget;
     if (script.includes('__moon.el(')) return { role: 'button', name: state.target, url, inForm: true, formHasPayment: true, formHasText: false };
     throw new Error('unexpected script: ' + script.slice(0, 60));
   }
@@ -215,9 +220,8 @@ test('a replacement prompt with identical words inherits neither OK nor a pendin
   await page.close();
 });
 
-test('the real browser gate holds a payment before any input goes out', async () => {
-  const asked: string[] = [];
-  const gate = moonGate({
+function decliningGate(asked: string[]) {
+  return moonGate({
     agent: { id: 'test', name: 'Test' },
     services: { security: {
       check: () => 'ask',
@@ -227,6 +231,11 @@ test('the real browser gate holds a payment before any input goes out', async ()
       },
     } },
   } as never);
+}
+
+test('the real browser gate holds a payment before any input goes out', async () => {
+  const asked: string[] = [];
+  const gate = decliningGate(asked);
   const { one, page, trips } = await setup(false, gate);
   assert.deepEqual(await gate({ do: 'press', n: 100 }, async () => null), { retry: '100 is not on the page any more' });
   await assert.rejects(page.do({ do: 'press', n: 100 }), (error) => error instanceof MoonRefused && error.message === 'Not approved');
@@ -234,6 +243,32 @@ test('the real browser gate holds a payment before any input goes out', async ()
   assert.deepEqual(trips, ['begin', 'look', 'aim']);
   assert.deepEqual(one.mouse(), []);
   await page.close();
+});
+
+test('Enter and Space on a focused Send button ask before any key reaches the page', async () => {
+  const asked: string[] = [];
+  const { one, page } = await setup(false, decliningGate(asked));
+  for (const target of [
+    { role: 'button', name: 'Send', url },
+    { inputType: 'submit', name: 'Send', url, inForm: true, defaultSubmitName: 'Save' },
+  ]) {
+    one.state.focusTarget = target;
+    for (const keys of ['enter', 'shift+enter', 'ctrl+return', 'space', 'shift+spacebar']) {
+      await assert.rejects(page.do({ do: 'key', keys }), (error) => error instanceof MoonRefused && error.message === 'Not approved');
+      assert.deepEqual(asked.splice(0), ['message']);
+    }
+  }
+  assert.equal(one.sent.some((s) => s.method.startsWith('Input.')), false);
+  await page.close();
+});
+
+test('in a field Shift+Enter stays a newline and Enter still checks the default submit', async () => {
+  const asked: string[] = [];
+  const gate = decliningGate(asked);
+  const field = async () => ({ role: 'textbox', url, inForm: true, defaultSubmitName: 'Send' });
+  assert.deepEqual(await gate({ do: 'key', keys: 'shift+enter' }, field), {});
+  assert.deepEqual(await gate({ do: 'key', keys: 'enter' }, field), { blocked: 'Not approved' });
+  assert.deepEqual(asked, ['message']);
 });
 
 test('a stale target can be read again; after approval, the same button must still be there', async () => {

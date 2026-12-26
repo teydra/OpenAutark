@@ -18,12 +18,14 @@ export type MoonGate = (command: MoonCommand, read: () => Promise<TargetRead | n
 
 const HELD: readonly [bit: number, name: string][] = [[2, 'Control'], [1, 'Alt'], [4, 'Meta'], [8, 'Shift']];
 
-/** A key as browser.act names it. Space presses what has the focus, so it counts as a click. */
-function keyStep(keys: string): CommitStep {
-  const { last, held } = readKey(keys);
-  if (last === 'space' && !held) return { action: 'click' };
+/** Keep even modified Enter and Space until we know whether the key activates a button or goes to a field. */
+function keySteps(command: MoonCommand): CommitStep[] {
+  const { last, held } = readKey(command.keys ?? '');
+  if (last !== 'enter' && last !== 'space') return [];
+  const submit = command.submit ? { submit: true } : {};
+  if (last === 'space' && !held) return [{ action: 'click', ...submit }];
   const key = last === 'enter' ? 'Enter' : last;
-  return { action: 'press', key: [...HELD.filter(([bit]) => held & bit).map(([, name]) => name), key].join('+') };
+  return [{ action: 'press', key: [...HELD.filter(([bit]) => held & bit).map(([, name]) => name), key].join('+'), ...submit }];
 }
 
 /** The steps of browser.act that one command equals, only those that could send, post or pay. */
@@ -32,7 +34,7 @@ export function commitSteps(command: MoonCommand): CommitStep[] {
   switch (command.do) {
     case 'upload': case 'drag': case 'path': case 'press': steps.push({ action: 'click' }); break;
     case 'double': steps.push({ action: 'double_click' }); break;
-    case 'key': steps.push({ ...keyStep(command.keys ?? ''), ...(command.submit ? { submit: true } : {}) }); break;
+    case 'key': return keySteps(command);
     case 'type': case 'add': case 'change': case 'secret': case 'write':
       steps.push({ action: 'type', value: command.text ?? '' });
       if (command.enter) steps.push({ action: 'press', key: 'Enter', submit: true });
@@ -60,9 +62,12 @@ export function moonGate(ctx: ToolContext): MoonGate {
     if (!target) {
       return { retry: command.n === undefined ? unread('what has the focus could not be read') : `${command.n} is not on the page any more` };
     }
+    // On a button the key activates that button, not the default submit of its form. Fields keep the normal key rules.
+    const button = command.do === 'key' && (target.role?.toLowerCase() === 'button' || /^(button|submit|image|reset)$/.test(target.inputType ?? ''));
     let expect: ExpectedTarget | undefined;
     for (const step of steps) {
-      const verdict = await commitVerdict(ctx, step, async () => target);
+      const action = button ? { action: 'click', submit: step.submit === true } : step;
+      const verdict = await commitVerdict(ctx, action, async () => target);
       if (verdict.blocked !== undefined) return { blocked: verdict.blocked };
       expect = verdict.expect ?? expect;
     }
