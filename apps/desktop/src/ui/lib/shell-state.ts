@@ -8,6 +8,7 @@ import { computed, signal } from '@preact/signals';
 import type { ConversationSummary, Member } from '../../shared/model/chat.ts';
 import type { VoiceSessionEntry, VoiceSessionView } from '../../shared/voice/conversation.ts';
 import { meetingSettingsOpen, navigate, route } from './router.ts';
+import { onIdsMoved, type IdMover } from './moved-ids.ts';
 import { conversationMap, shownConversationId } from './store.ts';
 
 /** The chat's side panel: its details, or the context its agent's model got (chat/ChatContext.tsx). */
@@ -21,18 +22,23 @@ function perChat<T>(key: string, valid: (value: unknown) => value is T) {
   let read: Record<string, T> = {};
   try { read = Object.fromEntries(Object.entries(JSON.parse(localStorage.getItem(key) ?? '{}') as Record<string, unknown>).filter((entry): entry is [string, T] => valid(entry[1]))); } catch { /* storage may be blocked */ }
   const kept = signal(read);
+  const keep = (next: Record<string, T>) => {
+    kept.value = next;
+    try { localStorage.setItem(key, JSON.stringify(next)); } catch { /* storage may be blocked */ }
+  };
   const set = (conversationId: string, value: T | null) => {
     if ((kept.peek()[conversationId] ?? null) === value) return;
     const next = { ...kept.peek() };
     if (value === null) delete next[conversationId]; else next[conversationId] = value;
-    kept.value = next;
-    try { localStorage.setItem(key, JSON.stringify(next)); } catch { /* storage may be blocked */ }
+    keep(next);
   };
-  return { kept, set };
+  const move = (to: IdMover) => keep(Object.fromEntries(Object.entries(kept.peek()).map(([id, value]) => [to(id), value])));
+  return { kept, set, move };
 }
 
 const panels = perChat('wf.chatPanels', (value): value is ChatPanel => value === 'details' || value === 'context');
 const areas = perChat('wf.chatAreas', (value): value is true => value === true);
+onIdsMoved((to) => { panels.move(to); areas.move(to); });
 
 /** Side panel of the open chat (remembered per chat on this device). */
 export const chatPanel = computed<ChatPanel | null>(() => {
@@ -90,6 +96,8 @@ export interface VoiceChat {
   listening?: boolean;
   /** Its replies waiting to be read aloud. */
   queued?: number;
+  /** Its last line could not be turned into words and went to the chat as a recording. */
+  unheard?: boolean;
 }
 
 /** Every live voice conversation, the listening one first; they survive navigation. */
@@ -105,6 +113,7 @@ export function voiceChats(mic: VoiceSessionView | null, sessions?: readonly Voi
   return list.map((entry) => {
     const chat: VoiceChat = { id: entry.id, conversationId: entry.conversationId, phase: entry.status, listening: entry.listening };
     if (entry.queued) chat.queued = entry.queued;
+    if (entry.unheard) chat.unheard = true;
     return chat;
   });
 }

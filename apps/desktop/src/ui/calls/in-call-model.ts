@@ -15,6 +15,9 @@ import { time } from '../lib/format.ts';
 
 export { digestLine } from './digest-line.ts';
 
+/** Nothing here can turn speech into text (a phone alone, its live voice failed): said in place of "Listening". */
+export const UNHEARD = 'Your words can’t be understood here. They went to the chat as a recording.';
+
 /**
  * 3.4.69: the card's note that no model can answer because paid use is off (runtime/calls/no-lane.ts sayNoLane writes it with
  * details.allow 'paid'): its words, shown under the title with [Allow] while paid use still is off; undefined once it is on.

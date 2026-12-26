@@ -23,6 +23,7 @@
 import { startupOwnership } from '../host/company-ownership.ts';
 import { CREATING_FILE, holdsCompanyAt } from '../host/company-folder.ts';
 import { spawnDesktopApp } from '../host/child-process.ts';
+import { appStart } from '../host/linux-screen.ts';
 import { existsSync, mkdirSync, readFileSync, readdirSync, statSync, writeFileSync } from 'node:fs';
 import { request } from 'node:http';
 import path from 'node:path';
@@ -106,15 +107,14 @@ export function appCommand(args: string[], self: { execPath: string; appImage?: 
   return [self.execPath, [...(self.defaultApp ? self.argv.slice(1, 2) : []), ...args]];
 }
 
-/** This app's own command with `args` (appCommand for this process) – spawnApp's, and the taskbar list's (company-menus.ts). */
+/** This app's own command with `args` (appCommand for this process) – spawnApp's, and the taskbar list's (company-menus.ts); bare: who starts it goes through appStart. */
 export function selfCommand(args: string[]): [string, string[]] {
   return appCommand(args, { execPath: process.execPath, appImage: process.env.APPIMAGE || undefined, defaultApp: process.defaultApp, argv: process.argv });
 }
 
 /** Starts this app again, detached. Throws only when the OS refuses at once. */
 export function spawnApp(args: string[]): void {
-  const [file, all] = selfCommand(args);
-  const child = spawnDesktopApp(file, all, { detached: true, stdio: 'ignore' });
+  const child = spawnDesktopApp(...appStart(...selfCommand(args)), { detached: true, stdio: 'ignore' });
   child.on('error', () => {}); // ENOENT/EACCES arrive as an event: unhandled, main would show an error dialog
   child.unref();
 }

@@ -227,6 +227,10 @@ declare module '../api/methods.ts' {
     'chats.thread': { params: { taskId: string }; result: ConversationSummary };
     /** Quests 20.11.2026 ('chat'): the tasks whose thread holds lines the caller has not read – the dot on a task. */
     'chats.threadNews': { params: void; result: string[] };
+    /** What `settings.keep` with this time would take from the chat today: `count` messages. `offer`: the chat has no time yet and is worth asking about. */
+    'chats.oldLines': { params: { id: string; keep: KeepTime }; result: { count: number; offer: boolean } };
+    /** Messages that went from this PC as old, per chat: everything from before `before`. A phone that was away lets its copies go too (ui/pwa/install.ts). */
+    'chats.oldRemoved': { params: void; result: Array<{ conversationId: string; before: number }> };
   }
 }
 
@@ -293,4 +297,12 @@ export interface ConversationSettings {
    * also used it are plain sub-chats now (migration 119 dropped their anchorId).
    */
   parentId?: string;
+  /** How long this chat keeps its messages; absent (a chat from before) or 'always': all of them (runtime/chat/keep.ts). */
+  keep?: KeepTime;
+  /** When `keep` was last changed – runtime only, never from a client. The first removal comes a day later. */
+  keepSince?: number;
 }
+
+/** Older messages go once a day, the last ten always stay. */
+export type KeepTime = 'week' | 'month' | 'year' | 'always';
+export const KEEP_TIMES: readonly KeepTime[] = ['week', 'month', 'year', 'always'];

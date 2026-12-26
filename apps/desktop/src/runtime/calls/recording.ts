@@ -354,9 +354,9 @@ export class Recordings {
   /** Its message, when that was sent and the log does not say so (a crash or an error right after it). Also one that a person deleted since: it does not come back. */
   private sent(rec: Recording): string | undefined {
     const { conversationId, id } = rec.start, message = messageIdFor(conversationId, id, 0);
-    // deleted: the mark in its place says so, or the change list, when it was deleted on another device whose mark has not come yet
+    // deleted: the mark in its place says so, or the change list: deleted on another device whose mark has not come yet, or gone as an old line (chat/old-lines.ts)
     const deleted = () => this.s.db.get(`SELECT id FROM messages WHERE conversation_id = ? AND kind = 'status' AND json_extract(meta, '$.status.details.tombstone') = ?
-      UNION ALL SELECT id FROM feed WHERE kind = 'messages' AND id = ? AND gone = 1 LIMIT 1`, [conversationId, message, message]);
+      UNION ALL SELECT id FROM feed WHERE kind = 'messages' AND id = ? LIMIT 1`, [conversationId, message, message]);
     return this.s.chats.message(message) || deleted() ? message : undefined;
   }
 

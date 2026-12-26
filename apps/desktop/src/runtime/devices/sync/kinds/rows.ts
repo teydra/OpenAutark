@@ -40,7 +40,7 @@ function rowKind(s: RuntimeServices, table: Table): Kind {
     compared: (state) => compared(table, state as Row),
     has: (id) => Boolean(s.db.get(`SELECT 1 FROM ${table.name} WHERE ${key} = ?`, [id])),
     keys: () => [], // the change list's triggers note every row (feed.ts)
-    write: (_id, state, ctx, existed) => (table.write ? table.write(state as Row, { s: ctx.s, first: ctx.first, at: ctx.at }, existed) : upsert(s.db, table.name, state as Row, [key])),
+    write: (_id, state, ctx, existed) => (table.write ? table.write(state as Row, { s: ctx.s, first: ctx.first, marks: ctx.marks, at: ctx.at }, existed) : upsert(s.db, table.name, state as Row, [key])),
     skips: (_id, _ctx, state) => Boolean(state && table.chat) && chatDeleted(s.db, String(state![table.chat!])),
     stands: (id, state, gone, me) => table.stands?.(id, state as Row | null, gone, s.db, me),
     drop: (id, ctx) => table.drop(id, { s: ctx.s, first: ctx.first }),
@@ -65,12 +65,19 @@ function readOnIn(s: RuntimeServices, pair: readonly unknown[]): { read_on?: str
   return device && typeof from === 'string' && typeof to === 'string' ? { read_on: [device, from, to] } : {};
 }
 
-/** 'reads': the owner's read marks of a chat (tables.ts conversations `merged`): [[member, last read message id, …where (readOnOut)], …]. */
+/**
+ * 'reads': the owner's read marks of a chat (tables.ts conversations `merged`): [[member, last read message id, …where (readOnOut)], …].
+ * The furthest counts, whichever change is the newer one: a PC that was away can hold a newer mark on an earlier line. One
+ * that is further here goes back as this PC's change – against the same mark only once, as two PCs can hold two lines in
+ * another order and would answer each other for ever.
+ */
 function readsKind(s: RuntimeServices): Kind {
   const chats = TABLE.get('conversations')!;
   const merged = chats.merged!;
+  const answered = new Set<string>();
   return {
     name: 'reads',
+    joins: true,
     read: (id) => {
       const row = readRow(s, chats, id, selfId(s.db));
       const part = row ? (merged.part(row) as string[][]).map((pair) => [...pair, ...readOnOut(s, id, pair[0])]) : [];
@@ -82,7 +89,11 @@ function readsKind(s: RuntimeServices): Kind {
       if (!s.db.get('SELECT 1 FROM conversations WHERE id = ?', [id])) throw new Error('its chat is not here');
       const reads = Array.isArray(state.reads) ? (state.reads as unknown[]) : [];
       const members = reads.flatMap((pair) => (Array.isArray(pair) && typeof pair[0] === 'string' && typeof pair[1] === 'string' ? [{ member_id: pair[0], read_id: pair[1], ...readOnIn(s, pair) }] : []));
-      merged.take({ id, members }, { s: ctx.s, first: ctx.first }); // the furthest wins; one naming a message not here yet waits for it
+      if (!merged.take({ id, members }, { s: ctx.s, first: ctx.first, at: ctx.at })) return; // one naming a message not here yet waits for it
+      const pair = [...new ConversationRepo(s.db).syncMembers(id), ...members].map((member) => member.read_id ?? '').join(' ');
+      if (answered.has(pair)) return;
+      answered.add(pair);
+      return 'kept';
     },
     skips: (id, _ctx, state) => state !== null && chatDeleted(s.db, id),
     drop: () => {},

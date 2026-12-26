@@ -308,8 +308,8 @@
    ]
   },
   "skills/autark/guide.md": {
-   "v": 11,
-   "sha256": "0e24b7d7c2df8e1e21c08466114ebfdd7a5984164d7f6ca6b1c6b6346fa4ec94",
+   "v": 12,
+   "sha256": "cd9ec71de5c342bb7557861508ee12bea3a0f00205a88552a7a93911da1c4ca6",
    "minApp": "0.3.76",
    "uses": [
     "agents.archive",
@@ -413,8 +413,8 @@
    "minApp": "0.3.75"
   },
   "skills/briefing/SKILL.md": {
-   "v": 4,
-   "sha256": "307e79960f719d527095f49dc1fdf73ab31b9f4b324d03512385bac0fa3d7ad3",
+   "v": 5,
+   "sha256": "3795fc0b3458a3df4001b806987ef5446454fd953eec30b7f4d455eabe2d7bb4",
    "minApp": "0.3.75",
    "uses": [
     "skills.save"
@@ -881,9 +881,9 @@
    ]
   },
   "skills/splitting/SKILL.md": {
-   "v": 9,
-   "sha256": "d87636c23577406f2e2a225b7bde20aaf31834eb349b762781c278845a65ae95",
-   "minApp": "0.3.75",
+   "v": 13,
+   "sha256": "73bd5349f7d0927814bcab941e6349722467a6bca8181e854a47eeea9383908b",
+   "minApp": "0.3.76",
    "uses": [
     "agents.split",
     "agents.split_merge",
@@ -910,6 +910,10 @@
     "agents.create",
     "chat.update"
    ]
+  },
+  "skills/splitting/many-alike.md": {
+   "v": 1,
+   "sha256": "7c2a394f648e1707f037e73c054e0160f0f48bf46f883d05225616b2d6f983a2"
   },
   "skills/tasks/SKILL.md": {
    "v": 3,

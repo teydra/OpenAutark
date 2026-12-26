@@ -11,7 +11,7 @@
 // Owns: that answer for one event. Never: says whose a chat is, what a call answers (rpc/actor.ts), or what an employee hears
 // (people/events.ts); an agent's own session hears what it did before.
 
-import type { EventName } from '../../shared/api/events.ts';
+import type { EventMap, EventName } from '../../shared/api/events.ts';
 import type { ClientScope, Topic } from '../../shared/api/protocol.ts';
 import { HUMAN_ID } from '../../shared/ids.ts';
 import type { AgentActivity, Run } from '../../shared/model/runs.ts';
@@ -63,6 +63,7 @@ export class OwnEvents {
   heard(event: EventName, data: unknown): void {
     if (WHOSE.has(event)) this.forget();
     else if (ITS_OWN.has(event)) this.theirs.delete((data as { id: string }).id);
+    else if (event === 'chats.loaded') for (const { id } of (data as EventMap['chats.loaded']).chats) this.theirs.delete(id);
   }
 
   /** Nobody listens any more, so nothing tells what changes: the next one asks again. */
@@ -87,6 +88,13 @@ export class OwnEvents {
     const own = work.active.length && showsPerson(scope) ? this.own() : null;
     const active = own ? withoutTheirs(work.active, (chat) => this.other(own, chat)) : work.active;
     return active === work.active ? work : { ...work, active };
+  }
+
+  /** chats.loaded, many chats in one event, for a connection of `scope`: the same object when none of them is another CEO's own. */
+  loaded(scope: ClientScope, news: EventMap['chats.loaded']): EventMap['chats.loaded'] {
+    const theirs = this.theirsFor(scope);
+    const chats = theirs ? news.chats.filter((chat) => !theirs(chat.id)) : news.chats;
+    return chats.length === news.chats.length ? news : { chats };
   }
 
   /** Whether a chat is another CEO's own, for a connection of `scope`; undefined: nothing is kept from it. */

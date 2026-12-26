@@ -80,15 +80,15 @@ test('Activity page: newest turn first, the context to copy, Stop', { timeout: 3
   await view.getByRole('tab', { name: 'Context' }).click();
   const context = view.locator('.activity-context');
   await context.waitFor({ timeout: 15_000 });
-  assert.deepEqual(await context.locator('.ctx-stop').allTextContents(), ['Tools', 'System prompt', 'Chat'], 'the rail names the areas in the request\'s order');
+  assert.match((await context.locator('.ctx-stop').allTextContents()).join(' | '), /^Tools \d+ \| System prompt \| Chat$/, 'the rail names the areas in the request\'s order');
   assert.deepEqual(await context.locator('[data-area]').evaluateAll((nodes) => nodes.map((node) => node.dataset.area)), ['tools', 'system', 'chat'], 'one text: each area starts once');
   assert.ok(await context.locator('.ctx-block.tool').count() > 5, 'the offered tools are there');
   assert.equal(await context.locator('h4, h5, .ctx-blocks button').count(), 0, 'no headings, no buttons in the text');
   assert.equal(await context.locator('.ctx-block.tool:not(details)').count(), 0, 'every tool stands folded');
   assert.equal(await context.locator('details.ctx-fold[open]').count(), 0, 'folded at first');
   const tool = context.locator('.ctx-block.tool').first();
-  assert.equal(await tool.locator('.ctx-name').textContent(), 'tools 1', 'a folded tool shows its place in the request …');
-  assert.match(await tool.locator('.ctx-line').textContent(), /^\S+ \S/, '… then its name and what it does');
+  assert.match(await tool.locator('.ctx-name').textContent(), /^(?!mcp__)[\w.-]+$/, 'a folded tool shows its name …');
+  assert.match(await tool.locator('.ctx-line').textContent(), /^\S+ \S/, '… and what it does');
   assert.match(await context.textContent(), /Check the release notes[\s\S]*Ship it[\s\S]*bash/, 'the earlier turn, this one and its running call');
   assert.match(await context.textContent(), /about [\d,]+ tokens/);
   await context.locator('.ctx-block.tool > summary').first().click();
