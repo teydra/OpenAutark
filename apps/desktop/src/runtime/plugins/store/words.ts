@@ -36,7 +36,8 @@ function partsOf(has: (part: Part) => boolean): string {
 
 const sizeOf = (bytes: number): string => (bytes < 1024 ? `${bytes} bytes` : bytes < 1024 * 1024 ? `${Math.ceil(bytes / 1024)} KB` : `${(bytes / 1024 / 1024).toFixed(1)} MB`);
 
-export function foundText(found: { total: number; plugins: StorePlugin[] }, query: string): string {
+export function foundText(found: { total: number; plugins: StorePlugin[]; notYet?: true }, query: string): string {
+  if (found.notYet) return 'The plugin store is not open yet: nothing can be found, installed or listed there. A plugin goes to somebody else as its folder, which they add in Settings, Plugins.';
   if (!found.total) return query.trim() ? 'The store has no plugin with these words.' : 'The store is empty.';
   return [
     `${found.total === 1 ? 'One plugin' : `${found.total} plugins`}${found.total > found.plugins.length ? `, the first ${found.plugins.length} here` : ''}. A program takes them in by the same rules for everyone; no person reads their code.`,

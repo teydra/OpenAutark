@@ -43,6 +43,15 @@ test('Search Console: every built page of the site carries the one verification 
   }
 });
 
+test('the switch of the plugin store: while it is off nothing of the site leads to the plugin page, which stays ready', async () => {
+  const { PLUGINS_OPEN } = await import('../src/config.mjs');
+  const files = readdirSync(join(root, 'dist'), { recursive: true }).map(String).filter((f) => /\.(html|xml|txt|json)$/.test(f));
+  const leads = files.filter((f) => readFileSync(join(root, 'dist', f), 'utf8').includes('/plugins/'));
+  assert.equal(existsSync(join(root, 'dist/plugins/index.html')), PLUGINS_OPEN);
+  assert.equal(leads.length > 0, PLUGINS_OPEN, leads.join(', '));
+  assert.ok((await import('../src/pages/plugins.mjs')).default(rel).includes('<h2 id="trust"'), 'the page itself can be built at any time');
+});
+
 test('base path follows SITE_URL: / by default (openautark.com, B-084), a sub path for a shared host', () => {
   if (!process.env.SITE_URL) assert.equal(BASE, '/');
   const probe = `import('${pathToFileURL(join(root, 'src/layout.mjs')).href}').then((m) => process.stdout.write(m.BASE + ' ' + m.abs('download')))`;

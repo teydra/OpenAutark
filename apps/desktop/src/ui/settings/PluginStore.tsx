@@ -1,6 +1,7 @@
 // Settings › Plugins, the search in the store: the newest first, and while one types what matches. One request goes out when the
 // typing rests, and an answer that comes after a newer question is dropped. What was found stays until the next answer is
-// here, so nothing jumps. Install leads to a question in the entry's own row (store-question.tsx).
+// here, so nothing jumps. Install leads to a question in the entry's own row (store-question.tsx). The search ends the page, so
+// it comes with the first answer; as long as the store is not open yet there is none, and no word about it.
 // Owns: this search and its rows. Never: orders what was found, or counts a number as proof of anything.
 
 import { useEffect, useMemo, useState } from 'preact/hooks';
@@ -21,7 +22,7 @@ import { asked, counts, foundText, madeOf, oldList, STORE_HINT, storeDay } from 
 /** So long the typing rests before the store is asked. */
 const REST_MS = 250;
 
-interface Found { text: string; at: string; total: number; plugins: StorePlugin[] }
+interface Found { text: string; at: string; total: number; plugins: StorePlugin[]; notYet?: true }
 
 function useStore(text: string, hold: boolean) {
   const [found, setFound] = useState<Found | undefined>(undefined);
@@ -80,6 +81,10 @@ export function PluginStore(props: { entry: PluginEntry; installed: readonly Plu
   const missed = found && found.text === entry.id && !found.plugins.some((plugin) => plugin.id === entry.id);
   const status = looking ? 'Looking…' : missed ? 'This plugin is not in the store. It was taken out, or the link has a mistake.' : found ? foundText(found.text, found.total, found.plugins.length) : '';
   const old = found ? oldList(found.at) : '';
+  // On first use offline we cannot even know if the store has opened. Show failures only to somebody
+  // who came for it (a link or a search), or has already installed something from it.
+  const expected = entry.id !== undefined || typed !== undefined || installed?.some((one) => one.store);
+  if (found ? found.notYet : !error || !expected) return null;
   const here = (plugin: StorePlugin) => (installed ? installed.some((one) => one.store?.id === plugin.id) : plugin.installed !== undefined);
   return (
     <Group title="Search the store" id="settings-plugin-search" hint={STORE_HINT}>

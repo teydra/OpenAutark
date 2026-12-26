@@ -172,8 +172,11 @@ export class PluginStore {
 
   // ---- the store ----
 
-  async find(query = ''): Promise<{ at: string; total: number; plugins: StorePlugin[] }> {
-    await this.lists.look();
+  async find(query = ''): Promise<{ at: string; total: number; plugins: StorePlugin[]; notYet?: true }> {
+    try { await this.lists.look(); } catch (error) {
+      if (this.lists.notYet()) return { at: '', total: 0, plugins: [], notYet: true };
+      throw error;
+    }
     this.takeOut();
     const list = this.lists.list()!; // look() throws without one
     const asked = query.toLowerCase().split(/\s+/).filter(Boolean);

@@ -6,6 +6,7 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import { fetchRaw, fileUrl, filesUrl, listUrl, outUrl } from '../../../src/runtime/plugins/store/fetch.ts';
 import { isStoreId, readEntry, readList, readOut } from '../../../src/runtime/plugins/store/list.ts';
+import { foundText } from '../../../src/runtime/plugins/store/words.ts';
 import type { World } from './code-helpers.ts';
 import { CLICK, install, LIST, look, market, OUT, shop } from './store-helpers.ts';
 import { refused } from './plugin-rig.ts';
@@ -41,7 +42,7 @@ test('a newer list takes the place of the old one; a lower run, an empty, a brok
 });
 
 test('without any list the reason is said', async (t) => {
-  for (const [body, code] of [[500, 'unavailable'], [404, 'unavailable'], [429, 'rate_limited'], ['<html>', 'unavailable'], [302, 'unavailable']] as const) {
+  for (const [body, code] of [[500, 'unavailable'], [429, 'rate_limited'], ['<html>', 'unavailable'], [302, 'unavailable']] as const) {
     const { s, w } = await market(t);
     s.served.set(LIST, body);
     await assert.rejects(w.store.find(), refused(code), String(body));
@@ -49,6 +50,27 @@ test('without any list the reason is said', async (t) => {
   const { s, w } = await market(t);
   s.served.set(LIST, 503);
   await assert.rejects(w.store.find(), { code: 'unavailable', details: { answered: 503 } }, 'the window can say that it is GitHub');
+});
+
+test('as long as there never was a list the store is not open yet: no error, also offline and after a restart, and it opens by itself', async (t) => {
+  const { s, w } = await market(t);
+  const closed = { at: '', total: 0, plugins: [], notYet: true };
+  for (const body of [404, JSON.stringify({ v: 1, run: 1, at: '2026-12-25', plugins: [] })]) {
+    s.served.set(LIST, body);
+    assert.deepEqual(await w.store.find(), closed, String(body));
+    assert.match(foundText(await w.store.find('water'), 'water'), /^The plugin store is not open yet: /, 'an agent hears it too, not that nothing was found');
+    await assert.rejects(w.store.install('ada.one', CLICK), { code: 'unavailable', message: 'The plugin store is not open yet.' });
+  }
+  s.served.set(LIST, 500);
+  assert.deepEqual(await w.store.find('water'), closed, 'a failure after that changes nothing');
+  await w.quit();
+  const next = w.next();
+  assert.deepEqual(await next.store.find(), closed, 'nor does a restart');
+  s.put('ada.one', FILES);
+  assert.deepEqual((await next.store.find()).plugins.map(({ id }) => id), ['ada.one'], 'the first list opens it at once');
+  s.served.set(LIST, 404);
+  later(next);
+  assert.deepEqual(await ids(next), ['ada.one'], 'from then on a missing list is a failure, and the last good one stays');
 });
 
 test('a list that did not change is not sent again', async (t) => {

@@ -94,7 +94,12 @@ test('nothing found, more than is shown, and a list older than three days are sa
 
 test('a store that does not answer says what to do, keeps the rest of the page and can be asked again', async () => {
   const fails: Record<string, { code: string; message: string; details?: Record<string, unknown> }> = { 'plugins.find': { code: 'unavailable', message: 'fetch failed' } };
-  const at = await page({ list: [plugin('garden')], store: () => answer([offered('tides')]), fails });
+  const first = await page({ list: [plugin('garden')], store: () => answer([]), fails });
+  assert.doesNotMatch(first.text(), /store|Looking/i, 'offline on first use: there might not even be a store yet');
+  const link = await page({ list: [], store: () => answer([]), entry: 'maria-k.tides', fails });
+  await until(() => link.text().includes('The store could not be opened'));
+  assert.match(link.text(), /The store could not be opened/, 'the person came through a link');
+  const at = await page({ list: [plugin('garden'), fromStore()], store: () => answer([offered('clouds')]), fails });
   assert.match(at.text(), /The store could not be openedThe store can't be reached\. Check that this PC is online, then try again\./);
   assert.match(at.text(), /Garden/);
   assert.doesNotMatch(at.text(), /fetch failed|still empty/);
@@ -107,8 +112,25 @@ test('a store that does not answer says what to do, keeps the rest of the page a
   assert.doesNotMatch(at.text(), /is online/, 'the PC is not at fault');
   delete fails['plugins.find'];
   await at.click('Try the store again');
-  assert.match(at.text(), /Tides/);
+  assert.match(at.text(), /Clouds/);
   assert.doesNotMatch(at.text(), /could not be opened/);
+});
+
+test('a store that is not open yet is not there: no search, no word of it, no error, and it stands there once it has opened', async () => {
+  const closed = { at: '', total: 0, plugins: [], notYet: true as const };
+  let found: ReturnType<typeof answer> | typeof closed = closed;
+  const at = await page({ list: [plugin('garden')], store: () => found });
+  assert.deepEqual(at.sent('plugins.find'), [{}]);
+  assert.match(at.group('settings-plugins'), /Garden/);
+  assert.equal(at.group('settings-plugin-search'), '');
+  assert.doesNotMatch(at.text(), /store|Looking/i);
+  const link = await page({ list: [], store: () => closed, entry: 'maria-k.tides' });
+  await until(() => link.sent('plugins.find').length > 0);
+  assert.deepEqual(link.sent('plugins.find'), [{ query: 'maria-k.tides' }]);
+  assert.equal(link.group('settings-plugin-search'), '', 'nor through an address');
+  assert.equal((await page({ list: [], store: () => new Promise(() => {}) })).group('settings-plugin-search'), '', 'and nothing before the first answer, which could be this one');
+  found = answer([offered('tides')]);
+  assert.match((await page({ list: [], store: () => found })).group('settings-plugin-search'), /Tides/);
 });
 
 test('Install first shows what it can access; with a program nothing goes on before the tick, and the yes sends what was shown', async () => {
@@ -261,7 +283,7 @@ test('an address opens the page at one plugin, installed or not, takes the focus
     assert.deepEqual(installed.sent('plugins.find'), [{}], 'the search stays open for anything');
   }
   const wrong = await page({ list: [], store: () => answer([offered('other')]), entry: 'maria-k.gone' });
-  await until(() => !wrong.text().includes('Looking'));
+  await until(() => wrong.text().includes('This plugin'));
   assert.match(wrong.text(), /This plugin is not in the store\. It was taken out, or the link has a mistake\./);
 });
 

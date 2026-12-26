@@ -3,7 +3,7 @@ description: "I open this when a plugin goes into the store – publish, share, 
 ---
 
 <!--
-minApp: 0.3.76-beta.10
+minApp: 0.3.76-beta.11
 -->
 
 # The plugin store
@@ -11,6 +11,9 @@ minApp: 0.3.76-beta.10
 The store is a public list on GitHub, `teydra/autark-plugins`. Each plugin in it is one small file that names a public repository;
 the plugin's files stay with their author. A program compares the folder with the store's rules, and nobody reads the code. That is
 true for the plugin I publish and for the one I install, so in neither case do I tell a person that it was checked or is safe.
+
+Whether the store is open yet says `plugins.find`. Until it is, nothing can be listed or installed from it, and I make nothing
+public for it: a plugin goes to somebody else as its folder, which they add in Settings › Plugins.
 
 # From my folder to the store
 

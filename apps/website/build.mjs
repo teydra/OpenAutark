@@ -5,7 +5,7 @@ import { mkdir, rm, writeFile, readFile, cp, readdir } from 'node:fs/promises';
 import { existsSync } from 'node:fs';
 import { join, dirname } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
-import { site, release, downloads, legacyFileLinks, movedPages, unlisted, platforms, maker, stores } from './src/config.mjs';
+import { site, release, downloads, legacyFileLinks, movedPages, unlisted, platforms, maker, stores, PLUGINS_OPEN } from './src/config.mjs';
 import { groups, allFeatures, STATUS } from './src/data/features.mjs';
 import { faq } from './src/data/faq.mjs';
 import { MARK_PATH, MARK_DOT } from './src/icons.mjs';
@@ -62,7 +62,7 @@ await out('assets/site.css', fontsCss + cssParts.join('\n'));
 await out('assets/site.js', await readFile(join(root, 'src/assets/site.js'), 'utf8'));
 await out('assets/stats.js', await readFile(join(root, 'src/assets/stats.js'), 'utf8')); // only the private /stats/ page loads it
 
-const pageFiles = (await readdir(join(root, 'src/pages'))).filter((f) => f.endsWith('.mjs'));
+const pageFiles = (await readdir(join(root, 'src/pages'))).filter((f) => f.endsWith('.mjs') && (PLUGINS_OPEN || f !== 'plugins.mjs'));
 const built = []; // every page written, in sitemap order (unlisted ones are left out of the sitemap)
 for (const f of pageFiles) {
   const mod = await import(pathToFileURL(join(root, 'src/pages', f)).href);
