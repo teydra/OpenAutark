@@ -49,11 +49,14 @@ export interface MoonCombo {
   wrong: string | null;
 }
 
+/** Only what stands in the table itself: a model may write "constructor" as a key, and every object knows that word. */
+const at = <T>(table: Record<string, T | undefined>, name: string): T | undefined => (Object.hasOwn(table, name) ? table[name] : undefined);
+
 /** How a key is meant, whatever it was called. The guard and the hands both read it here. */
 export function readKey(combo: string): MoonCombo {
   const parts = combo.toLowerCase().split('+');
   const end = parts.pop() || '+';
-  const last = SAME[end] ?? end.replace(/^arrow[-_]?/, '');
-  const wrong = parts.filter(Boolean).find((part) => !HELD[part]) ?? (MOON_KEYS[last] || [...last].length === 1 ? null : end);
-  return { last: last === 'escape' ? 'esc' : last, held: parts.reduce((sum, part) => sum | (HELD[part] ?? 0), 0), wrong };
+  const last = at(SAME, end) ?? end.replace(/^arrow[-_]?/, '');
+  const wrong = parts.filter(Boolean).find((part) => !at(HELD, part)) ?? (at(MOON_KEYS, last) || [...last].length === 1 ? null : end);
+  return { last: last === 'escape' ? 'esc' : last, held: parts.reduce((sum, part) => sum | (at(HELD, part) ?? 0), 0), wrong };
 }

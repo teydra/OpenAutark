@@ -28,6 +28,14 @@ test('a piece nobody knows is named', () => {
   assert.equal(readKey('ctrl+s').wrong, null);
 });
 
+test('a word every object knows is no key', () => {
+  for (const word of ['constructor', '__proto__', 'toString', 'hasOwnProperty', 'valueOf']) {
+    assert.equal(readKey(word).wrong, word.toLowerCase(), word);
+    assert.equal(readKey(`${word}+a`).wrong, word.toLowerCase(), `${word} held`);
+    assert.equal(readKey(`${word}+a`).held, 0, `${word} held`);
+  }
+});
+
 test('the table holds what a browser wants to know of a key', () => {
   assert.deepEqual(MOON_KEYS.enter, ['Enter', 'Enter', 13, '\r']);
   assert.deepEqual(MOON_KEYS.space, [' ', 'Space', 32, ' ']);
