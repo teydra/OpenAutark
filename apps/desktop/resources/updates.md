@@ -6,6 +6,9 @@ since the version its PC ran before, looks through its company and puts right wh
 here before it ships (the release check looks for it). A beta version (X.Y.Z-beta.N) has its own section; the official
 one after it names what came since its last beta, for who skips the betas reads their sections too.
 
+## 0.3.76-beta.11
+- When your phone switches between the meeting server and a direct connection to the same PC, a lost piece of a recording can now go again without doubling the sound or the words (7.1.36). Both ends need this update. It cannot bring back missing sound in older recordings.
+
 ## 0.3.76-beta.10
 - A phone or browser fills faster in a company with many files (2.1.290): the PC went through its whole list of changes page by page, also through the files, of which a phone keeps nothing. So the first load was hundreds of empty answers, over a minute long with tens of thousands of files. Now it passes them in one step and sends only what the phone keeps. How it showed: a phone that had just joined such a company showed all of its chats and tasks only after a minute or more. The PC needs this version, the phone does not. Nothing to repair.
 - One plan that two CEOs both keep to themselves (5.1.48): when each of them had chosen “Only me” for the same plan while their PCs were not connected, the two PCs afterwards sent it back and forth without end. Now each PC keeps its own CEO's choice and sends nothing more about it. It is sure to stop once both CEOs' PCs have this version. Nothing to repair.

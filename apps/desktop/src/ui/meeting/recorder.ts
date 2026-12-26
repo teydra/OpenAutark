@@ -22,6 +22,7 @@ import { settings } from '../lib/store.ts';
 import { pushToast } from '../lib/toasts.ts';
 import { guestRoom } from './guest-host.ts';
 import { openOwnMicrophone } from './own-microphone.ts';
+import { recordingPieces } from './recording-pieces.ts';
 import { RecordingFeed } from './recording-feed.ts';
 
 const SOUND_TYPE = 'audio/webm;codecs=opus';
@@ -173,14 +174,14 @@ export async function startRecording(conversationId: string, callId: string, wis
   const mix = new CallMix(conversationId, callId);
   try {
     const noMic = await mix.openOwn().then(() => false, () => true);
-    const { id } = await rpc.call('calls.recordStart', { conversationId, callId, ...(wish.trim() ? { wish: wish.trim() } : {}) });
+    const { id, numbered } = await rpc.call('calls.recordStart', { conversationId, callId, ...(wish.trim() ? { wish: wish.trim() } : {}) });
     let over = false;
     let off = () => undefined as void;
     const ended = () => { over = true; off(); stop = undefined; if (ownRecording.peek()?.id === id) ownRecording.value = null; };
     const feed = new RecordingFeed({
-      audio: (data) => rpc.call('calls.recordAudio', { id, data }),
-      speech: (part) => rpc.call('calls.recordSpeech', { id, ...part }),
-      failed: (error) => { const told = over; ended(); mix.close(); if (!told) tellEnd(error); },
+      ...recordingPieces(rpc.call, id, numbered),
+      // A late failure of a last piece must not take away the next recording's Stop.
+      failed: (error) => { if (!over) { ended(); mix.close(); tellEnd(error); } },
     });
     try { mix.begin(feed); } catch (error) { void rpc.call('calls.recordStop', { id }).catch(() => undefined); throw error; }
     ownRecording.value = { conversationId, callId, id };

@@ -240,17 +240,17 @@ export function register(table: HandlerTable): void {
     const conversationId = id(o, 'conversationId'), callId = text(o, 'callId', { max: 64 }), wish = optText(o, 'wish', { max: 2000, multiline: true });
     mayCall(ctx, conversationId);
     if (log) comesHere(ctx.services, log, conversationId, callId, device, ctx.signal);
-    return found.start(conversationId, callId, device, wish);
+    return found.start(conversationId, callId, device, wish).then(({ id }) => ({ id, numbered: true as const }));
   });
   table.add('calls.recordAudio', { agent: 'person', secure: true, params: {
     type: 'object',
     description: 'The next bytes of a recording\'s mixed sound, in order.',
-    properties: { id: { type: ['string', 'null'], maxLength: 64 }, data: { type: ['string', 'null'], maxLength: SOUND_PIECE } },
+    properties: { id: { type: ['string', 'null'], maxLength: 64 }, piece: { type: ['number', 'null'] }, data: { type: ['string', 'null'], maxLength: SOUND_PIECE } },
     additionalProperties: false,
   } }, async (params, ctx) => {
     const o = input(params);
     const { device, found } = recordings(ctx);
-    await found.audio(text(o, 'id', { max: 64 }), device.key, decodeBase64(text(o, 'data', { max: SOUND_PIECE }), 'data'));
+    await found.audio(text(o, 'id', { max: 64 }), device.key, decodeBase64(text(o, 'data', { max: SOUND_PIECE }), 'data'), optNum(o, 'piece', { min: 1, max: Number.MAX_SAFE_INTEGER }));
     return { ok: true };
   });
   table.add('calls.recordSpeech', { agent: 'person', secure: true, params: {
@@ -258,7 +258,7 @@ export function register(table: HandlerTable): void {
     description: 'The next sound of one person\'s turn in a recording (16 kHz PCM16), at ms into it; done closes the turn.',
     properties: {
       id: { type: ['string', 'null'], maxLength: 64 },
-      turn: { type: ['number', 'null'] },
+      piece: { type: ['number', 'null'] }, turn: { type: ['number', 'null'] },
       name: { type: ['string', 'null'], maxLength: 120 },
       at: { type: ['number', 'null'] },
       data: { type: ['string', 'null'], maxLength: SOUND_PIECE },
@@ -272,7 +272,7 @@ export function register(table: HandlerTable): void {
     await found.speech(text(o, 'id', { max: 64 }), device.key, {
       turn: num(o, 'turn', { min: 1, max: 1_000_000 }), name: text(o, 'name', { max: 120 }), at: num(o, 'at', { min: 0, max: 86_400_000 }),
       data: data ? decodeBase64(data, 'data') : new Uint8Array(0), done: optBool(o, 'done') === true,
-    });
+    }, optNum(o, 'piece', { min: 1, max: Number.MAX_SAFE_INTEGER }));
     return { ok: true };
   });
   table.add('calls.recordStop', { agent: 'person', secure: true, params: {

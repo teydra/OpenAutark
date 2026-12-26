@@ -47,7 +47,16 @@ for (const room of [true, false]) test(`${room ? 'a meeting' : 'a chat\'s call'}
   assert.deepEqual(who[1], who[0], 'A still holds the call, the sound is where it was');
   assert.equal(who[1][2], `dev_a/device:${PHONE}`);
   assert.equal(p.b.log.soundElsewhere(p.chat.id, p.callId, { key: PHONE, name: 'S23', personId: 'user:1' }), false, 'to B this is the same phone: its microphone stays open');
-  assert.deepEqual(await answer(p, 'calls.recordAudio', { id: started.id, data: 'AAAA' }), { ok: true });
+  assert.equal(started.numbered, true, 'the PC tells the page it can repeat a piece');
+  if (room) {
+    const sound = { id: started.id, data: 'AAAA', piece: 1 };
+    const voice = { id: started.id, name: 'Anna', turn: 1, at: 500, data: 'AAAAAA==', piece: 2 };
+    assert.equal(await answer(p, 'calls.recordSpeech', voice), 'The recording pieces came out of order.');
+    assert.deepEqual(await answer(p, 'calls.recordAudio', sound), { ok: true });
+    assert.deepEqual(await answer(p, 'calls.recordSpeech', voice), { ok: true });
+  } else {
+    assert.deepEqual(await answer(p, 'calls.recordAudio', { id: started.id, data: 'AAAA' }), { ok: true }, 'an older page still records');
+  }
   assert.deepEqual(await answer(p, 'calls.recordStop', { id: started.id }), { ok: true });
   const signs = () => [p.a, p.b].map((one) => p.record(one, p.callId).recording);
   for (let i = 0; i < 300 && signs().some(Boolean); i++) { await new Promise((go) => setTimeout(go, 10)); await settle(); } // its end is on the disk first (recording.ts bring)
