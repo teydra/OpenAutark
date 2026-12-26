@@ -51,6 +51,8 @@ export type SystemChat = 'todo' | 'customize' | 'inbox'; // all inert: the old a
 
 export interface Conversation {
   id: string;
+  /** Opaque identity for work kept across a change of chat number. Absent on older copies. */
+  chatRef?: string;
   title: string;
   titleNamed: boolean; // true once a human/agent explicitly named it
   spaceId?: string;
@@ -157,6 +159,8 @@ export interface StatusLine {
 /** Input to send a message (human or agent). */
 export interface SendMessageInput {
   conversationId: string;
+  /** For a queued line: the same chat must still have this number. */
+  chatRef?: string;
   secrets?: string[];
   body: string;
   attachments?: Attachment[];

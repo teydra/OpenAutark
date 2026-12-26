@@ -54,7 +54,7 @@ export interface Methods {
   /** The person just opened the app (a page's first paint, or back to the front): a quiet moment for one offer (runtime/offers/offers.ts). */
   'ui.opened': { params: void; result: { ok: true } };
   'ui.state': { params: void; result: { drafts: Record<string, string>; secretDrafts?: Record<string, string[]>; draftFiles?: Record<string, Attachment[]>; lastConversationId?: string } };
-  'ui.saveDraft': { params: { conversationId: string; text: string; attachments?: Attachment[]; secrets?: string[] }; result: { ok: true } };
+  'ui.saveDraft': { params: { conversationId: string; chatRef?: string; text: string; attachments?: Attachment[]; secrets?: string[] }; result: { ok: true } };
   /** Added for the desktop updater (package B): may the app restart now without losing work? */
   'system.restartReadiness': { params: void; result: { ready: boolean; reasons: string[]; personBusy: boolean } };
   /** Main only: what keeps this company awake (runtime/compose/rest-readiness.ts); `awake`: "Keep this PC awake" is on. */
@@ -193,7 +193,7 @@ export interface Methods {
    * Chunks of one `uploadId` (prefix 'up') arrive in `index` order; the call with `final: true`
    * stores the joined bytes and returns the FileRef. Intermediate calls return `{ received }`.
    */
-  'files.uploadChunk': { params: { uploadId: string; index: number; dataBase64: string; final?: boolean; name: string; mime?: string; conversationId?: string }; result: { received: number; file?: FileRef } }; // conversationId: a person's upload into their chat (F-52)
+  'files.uploadChunk': { params: { uploadId: string; index: number; dataBase64: string; final?: boolean; name: string; mime?: string; conversationId?: string; chatRef?: string }; result: { received: number; file?: FileRef } }; // conversationId: a person's upload into their chat (F-52)
   'files.uploadPath': { params: { path: string; device?: string }; result: FileRef }; // the owner and the phone ('manage'); B-076 `device`: a linked PC's file
   'files.get': { params: { id: string }; result: FileRef };
   'files.read': { params: { id: string; maxBytes?: number }; result: { dataBase64: string; mime: string } };
