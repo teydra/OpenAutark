@@ -444,10 +444,11 @@ test('a "no" of another language, or giving it up, rings nobody also when nothin
     assert.deepEqual(await read(words, call), { kind: 'ask', action: 'call', among: [thomas] }, words);
     assert.deepEqual(await read({ words, amid: true }, call), { kind: 'more' }, `${words}: he still speaks`);
   }
-  for (const words of ['Call Thomas. Actually, forget it.', 'Ruf Thomas an. Lieber doch nicht.', 'Appelle Thomas. En fait non.', 'Zadzwoń do Thomasa. Nie, zostaw.', 'Позвони Томасу. Нет.']) {
+  for (const words of ['Call Thomas. Actually, forget it.', 'Okay, call Thomas. Never mind.', 'Ruf Thomas an. Lieber doch nicht.', 'Appelle Thomas. En fait non.', 'Zadzwoń do Thomasa. Nie, zostaw.', 'Позвони Томасу. Нет.']) {
     assert.deepEqual(await read({ words, places: true }, call), { kind: 'ask', action: 'call', among: [thomas] }, `${words}: nothing of it goes along`);
   }
-  for (const words of ['Call Thomas. Actually, forget it. The tiles for the new kitchen come tomorrow morning.', 'Call Thomas. No, never mind. Buy milk.', 'Call Thomas. Never mind. Milk.']) {
+  for (const words of ['Call Thomas. Actually, forget it. The tiles for the new kitchen come tomorrow morning.', 'Call Thomas. No, never mind. Buy milk.', 'Call Thomas. Never mind. Milk.',
+    'Buy milk. Call Thomas. No, just forget about that.', 'Milk. Call Thomas. Never mind.']) {
     assert.deepEqual(await read({ words, places: true }, call), { kind: 'ask', action: 'call', among: [thomas], text: words }, words);
   }
   assert.deepEqual(await read('Appelle Thomas. Non, je voulais dire Hanna.', says('call', 'Thomas')), { kind: 'ask', action: 'call', among: [hanna, thomas] }, 'who was named then comes first');

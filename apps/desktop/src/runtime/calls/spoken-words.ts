@@ -263,11 +263,13 @@ export function givenUp(piece: string, said = plain(piece)): boolean {
 }
 
 /** Judge an order without a pure cancellation. With anything else beside it, keep the whole draft (undefined):
- * "No, never mind. Buy milk." lost the shopping list when only "never mind" was cut out before counting the words. */
-export function orderForDraft(order: readonly string[]): string[] | undefined {
+ * Even "Buy milk." matters, whether it comes before the call or after "No, never mind." */
+export function orderForDraft(own: readonly string[], from: number): string[] | undefined {
+  const order = own.slice(from);
   const [first, ...tail] = order;
   if (!tail.some((piece) => givenUp(piece))) return plain(order.join(''));
   const aside = (word: string) => AH.test(word) || AH_ABROAD.test(word) || /^(actually|ok|okay|no|nein|nee?)$/.test(word);
+  if (own.slice(0, from).some((piece) => plain(piece).some((word) => !aside(word) && !FILLER.has(word)))) return undefined;
   return tail.every((piece) => givenUp(piece) || plain(piece).every(aside)) ? plain(first) : undefined;
 }
 
