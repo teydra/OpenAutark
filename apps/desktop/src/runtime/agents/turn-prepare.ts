@@ -51,7 +51,7 @@ import { beginsAnew, chooseSession } from './session-choice.ts';
 import '../contracts/texts.ts'; // RuntimeServices.texts
 import { callStartedAt } from '../calls/call-log.ts'; // KI-Runde 17.11.2026: a call turn only while that call runs
 import type { RoutedTurn, TurnPlan, TurnRequest } from './turn-types.ts';
-import { planSplit, splitResults } from './split-turn.ts'; // B-057
+import { ownWork, planSplit, splitResults } from './split-turn.ts'; // B-057
 import { visionInputs } from '../media/vision-image.ts'; // B-058 G10 (T4): image inputs normalized for every engine
 import { voiceInputs } from '../context/voice-input.ts'; // owner 20.12.2026: a voice message as audio for a model that hears
 import { hearsInTurn } from '../decision/listener.ts';
@@ -278,8 +278,8 @@ export async function buildTurn(services: RuntimeServices, plan: TurnPlan, reque
     delta = services.context.delta(query);
   }
   const timezone = services.settings.get().profile.timezone;
-  // A forked split session holds its parent's context already.
-  const recap = seeded ? undefined : previousAttempt(services, plan, request, { engine: engine.id, accountId: account.id, sessionNew: !session, stateless: !engine.caps.sessions }, timezone);
+  // A forked split session holds its parent's context, but none of the part's own runs.
+  const recap = previousAttempt(services, plan, request, { engine: engine.id, accountId: account.id, sessionNew: !session || seeded === true, stateless: !engine.caps.sessions }, timezone);
   // Einfach-Runde 29.11.2026: the restart line a wake carried (redelivery, recovery, a task's retry – restart-note.ts) is the cut-off
   // note's line; it says what the wake's note says: one note, not two.
   const carried = request.notes.find((wake) => isRestartNote(wake.text))?.text;
@@ -313,7 +313,7 @@ export async function buildTurn(services: RuntimeServices, plan: TurnPlan, reque
   if (!lines.length) lines.push(`${noteLabel(now, timezone)} Nothing new arrived since my last turn.`);
   if (plan.imagesHidden) lines.push(IMAGES_HIDDEN_NOTE);
   // A turn without a session looks back first: the handover, the messages so far, my other work, a few older hits.
-  const fold = session ? undefined : readFold(services.db, plan.agent.id, plan.thread);
+  const fold = session && !seeded ? undefined : readFold(services.db, plan.agent.id, plan.thread);
   // After a compaction not yet taken up the record opens with the handover's own header (after-compaction.md), else with the
   // history one (projection.ts); neither says how the session began.
   const head = foldPending(fold) ? services.prompts?.text('after-compaction') || PROJECTION.compacted : PROJECTION.history;
@@ -326,7 +326,8 @@ export async function buildTurn(services: RuntimeServices, plan: TurnPlan, reque
     answers: answersRecap(services, recapScope(plan), request.runId, timezone, fold?.handover ? fold.handoverAt ?? fold.before : undefined),
   });
   const earlier = engine.caps.history && before.length ? before : undefined;
-  if (prefix) lines.unshift(head, prefix, PROJECTION.fresh);
+  const own = seeded || prefix ? ownWork(services, plan, request.runId, timezone) : undefined; // 6.1.55: a part made from its parent again
+  if (prefix || own) lines.unshift(...[head, prefix, own].filter((text): text is string => text !== undefined), PROJECTION.fresh);
   else if (before.length) lines.unshift(...(earlier ? [] : [freshText(before)]), PROJECTION.fresh);
   const input: RoutedTurn['input'] = [{ type: 'text', text: lines.join('\n\n') }];
   if (engine.caps.images && !plan.imagesHidden) input.push(...await visionInputs(services, delta.images)); // B-058 G10: as they are, a converted copy or a media.view line
