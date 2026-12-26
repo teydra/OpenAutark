@@ -237,3 +237,26 @@ for (const shared of [false, true]) test(`an answer arriving during the phone ch
     }
   }
 });
+
+test('a stop after the phone check but before saving makes the waiting reader ask again', async () => {
+  const list = entryMemory(() => 0, new Map(), 0);
+  const owner = new AbortController();
+  const slow = Promise.withResolvers<PhoneEntries>();
+  const checking = Promise.withResolvers<void>();
+  const checked = Promise.withResolvers<void>();
+  const first = list(APP, async () => WHOLE, true, () => slow.promise, owner.signal, () => {
+    checking.resolve();
+    return checked.promise;
+  });
+  await checking.promise;
+  const next = { ...WHOLE, shortcuts: [] };
+  let retries = 0;
+  const waiter = list(APP, async () => { retries++; return next; });
+  slow.resolve(WHOLE);
+  checked.resolve();
+  queueMicrotask(() => owner.abort());
+  await assert.rejects(first, { name: 'AbortError' });
+  assert.deepEqual(await waiter, next);
+  assert.equal(retries, 1);
+  assert.deepEqual(await list(APP, async () => WHOLE), { ...next, cached: true });
+});

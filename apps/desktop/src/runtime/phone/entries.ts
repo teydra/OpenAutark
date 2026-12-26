@@ -187,7 +187,6 @@ export function entryMemory(now: () => number = Date.now, kept = new Map<string,
     const recheck = async () => {
       signal?.throwIfAborted();
       await check?.();
-      signal?.throwIfAborted();
     };
     const mine: Promise<PhoneEntries> = readBoth(app, readAdb, waiting ? 0 : more, (first, result) => {
       const item: Pending = waiting ?? { at, signal, result };
@@ -201,6 +200,7 @@ export function entryMemory(now: () => number = Date.now, kept = new Map<string,
       // No await between checking the shared answer and handing it the new snapshot.
       const answer = late?.item.answer;
       if (refused(answer?.failed)) throw answer?.failed;
+      signal?.throwIfAborted();
       if (late && answer && 'list' in answer && !late.item.signal?.aborted) entries = joinEntries(late.app, answer.list ?? NONE);
       if (reading.get(serial)?.result !== mine) return entries;
       const snapshot = { at: now(), entries };
@@ -211,7 +211,10 @@ export function entryMemory(now: () => number = Date.now, kept = new Map<string,
       }
       return entries;
     }, async (error: unknown) => {
-      if (!refused(error) && !wasCancelled(error)) await recheck();
+      if (!refused(error) && !wasCancelled(error)) {
+        await recheck();
+        signal?.throwIfAborted();
+      }
       throw error;
     });
     reading.set(serial, { at, signal, result: mine });
