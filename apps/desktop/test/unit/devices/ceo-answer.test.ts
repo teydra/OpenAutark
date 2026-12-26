@@ -83,7 +83,7 @@ for (const why of ['expiry', 'disconnect']) test('a late row stays history after
   const changed = asker.handlers.get(CHANGED_METHOD)!;
   let hint: unknown;
   asker.handlers.set(CHANGED_METHOD, async (params, from) => {
-    const result = changed(params, from);
+    const result = await changed(params, from);
     if (params && typeof params === 'object' && 'answer' in params) {
       hint = params;
       if (why === 'expiry') asker.h.clock.advance(120_000);
