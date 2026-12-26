@@ -1,15 +1,13 @@
 // The dashboards of one device's bar as a list to switch on and off: a row for each that can stand there, in the bar's order,
 // and Move up and Move down in its menu. The same choice as the bar's own menu (plugins/BarIcon.tsx), for whoever looks for it
-// in Settings, and with `device` for another device's bar. With none to switch, one row says why.
+// in Settings, and with `device` for another device's bar.
 // Owns: these rows and their words. Never: decides what stands in a bar (shared/model/plugins.ts) or saves it (plugins/plugins.ts).
 
-import type { ComponentChildren } from 'preact';
 import type { PluginInfo } from '../../shared/api/methods-plugins.ts';
 import type { IconName } from '../lib/icons.tsx';
 import type { MenuSection } from '../lib/popover.tsx';
-import { Spinner } from '../lib/ui.tsx';
 import { PluginIcon } from '../plugins/PluginIcon.tsx';
-import { barOf, choicesOf, listError, mayChange, moveDashboard, plugins, tickDashboard } from '../plugins/plugins.ts';
+import { barOf, choicesOf, mayChange, moveDashboard, tickDashboard } from '../plugins/plugins.ts';
 import { Row, Toggle, useInline } from './controls.tsx';
 
 function BarRow(props: { plugin: PluginInfo; device?: string; before?: string; after?: string; offline?: boolean }) {
@@ -27,16 +25,8 @@ function BarRow(props: { plugin: PluginInfo; device?: string; before?: string; a
   );
 }
 
-/** Why there is nothing to switch. */
-function none(list: readonly PluginInfo[] | undefined): ComponentChildren {
-  if (!list) return listError.value ? 'Your plugins could not be read' : <Spinner inline />;
-  if (list.some((plugin) => plugin.paused && plugin.dashboard !== undefined)) return mayChange() ? 'Paused. Resume one in the list below, or get a new one.' : 'Paused';
-  return mayChange() ? 'You have none yet. Each one you add stands in the bar by itself, with its own icon.' : 'There is none yet';
-}
-
 /** `device`: whose bar, by its row in devices.list; without it, this one's. `offline`: it shows, but nothing switches. */
 export function PluginBar(props: { device?: string; offline?: boolean }) {
   const choices = choicesOf(props.device);
-  if (!choices.length) return <Row label="Your dashboards" hint={none(plugins.value)} />;
   return <>{choices.map((plugin, at) => <BarRow key={plugin.id} plugin={plugin} device={props.device} offline={props.offline} before={choices[at - 1]?.id} after={choices[at + 1]?.id} />)}</>;
 }

@@ -3,11 +3,11 @@
 // Owns: these rows and their words. Never: copies or reads a folder itself (runtime/plugins).
 
 import { bridge } from '../lib/platform.ts';
-import { navigate } from '../lib/router.ts';
+import { navigate, route } from '../lib/router.ts';
 import { rpc } from '../lib/rpc.ts';
 import { can } from '../lib/session.ts';
 import { buildWithAi } from '../plugins/plugins.ts';
-import { programQuestion } from '../plugins/words.ts';
+import { DASHBOARD_READS, DASHBOARD_WEB, programQuestion } from '../plugins/words.ts';
 import { act, ActionButton, Group, Note, Row, useBusy, useInline } from './controls.tsx';
 import { thePc } from './place.ts';
 
@@ -20,7 +20,8 @@ export function PluginDiscover(props: { offline: boolean; what: string }) {
   const pickFolder = mayAdd ? bridge?.files.pickFolder : undefined; // the PC's own window: a folder dialog
   const copy = async (path: string, withProgram?: true) => {
     const answer = await runAdd(() => rpc.call('plugins.add', { path, ...(withProgram ? { program: true } : {}) }), 'Could not add the plugin');
-    if (answer?.id !== undefined) navigate({ view: 'settings', section: 'plugins' }); // the new one stands on Installed
+    const at = route.peek(); // whoever went elsewhere during a long copy stays there
+    if (answer?.id !== undefined && at.view === 'settings' && at.entry !== undefined) navigate({ view: 'settings', section: 'plugins' }, { replace: true }); // the new one stands on Installed
     return answer;
   };
   const add = async () => {
@@ -31,7 +32,7 @@ export function PluginDiscover(props: { offline: boolean; what: string }) {
     if (answer?.program !== undefined) program.ask({ ...programQuestion(path), calm: true, run: () => copy(path, true) });
   };
   return (
-    <Group title="Get a new plugin" id="settings-plugins-discover" hint={props.what}>
+    <Group title="Get a new plugin" id="settings-plugins-discover" hint={`${props.what} ${DASHBOARD_READS} ${DASHBOARD_WEB} A plugin with a program of its own can do far more.`}>
       {offline && <Row label={<Note>Not connected to {thePc}. Adding a plugin needs the connection.</Note>} />}
       {canBuild && (
         <Row label="Build one with AI" hint="Opens a chat with your request begun: say what you want to see and send it">

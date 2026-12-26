@@ -25,9 +25,13 @@ const STUBS: Record<string, string> = {
     export const errorText = (cause) => cause instanceof Error ? cause.message : String(cause);`,
   'store.ts': `import { signal } from '@preact/signals';
     import { merged } from '../../test/helpers/settings-merge.ts';
+    export { route } from './lib/router.ts';
     export const settings = signal(globalThis.saved);
     const save = (patch) => { settings.value = merged(settings.value, patch); return globalThis.answer('settings.update', patch); };
     export const updateSettings = save, updatePreferences = (preferences) => save({ preferences });`,
+  'connection-line.ts': `import { computed } from '@preact/signals';
+    import { rpc } from './lib/rpc.ts';
+    export const down = computed(() => rpc.status.value !== 'open');`,
   'router.ts': `import { signal } from '@preact/signals';
     export const route = signal(globalThis.from);
     export const navigate = (to) => { globalThis.went.push(to); route.value = to; };`,
@@ -174,7 +178,8 @@ test('nothing installed: the page says so once, with one button to the second pa
   assert.doesNotMatch(at.text(), /none yet|Dashboards in the bar|Build one with AI|Add a folder/, 'no empty group, and no way on this page');
   assert.deepEqual(at.buttons(), ['Discover']);
   await at.click('Discover');
-  assert.deepEqual(at.went(), [{ view: 'settings', section: 'plugins', entry: 'discover' }], 'its own step, so Back returns');
+  assert.deepEqual(at.went(), [{ view: 'settings', section: 'plugins', entry: 'discover' }], 'the other page');
+  assert.match(at.text(), /So add only plugins you trust\./, 'said where a plugin is added');
   assert.match(at.text(), /Get a new plugin.*Build one with AI.*Add a folder/);
   assert.doesNotMatch(at.text(), /No plugins installed/);
   assert.deepEqual(at.buttons(), ['Build', 'Choose…']);
@@ -234,7 +239,8 @@ test('a switch for each dashboard: off takes it out of this device\'s bar and no
   assert.deepEqual(at.calls(), [['garden'], ['garden', 'weather'], ['weather']].map((off) => ['settings.update', { plugins: { bars: { self: { off } } } }]));
 
   const paused = await page({ list: [plugin('garden', { paused: true })], saved: { paused: ['garden'] } });
-  assert.match(paused.text(), /Paused\. Resume one in the list below, or get a new one/);
+  assert.doesNotMatch(paused.text(), /Dashboards in the bar/, 'nothing that could stand there, so no empty group');
+  assert.match(paused.text(), /GardenPaused on this PC/);
   assert.ok(paused.buttons().includes('Resume Garden'));
 });
 
@@ -331,7 +337,8 @@ test('without the connection the list read last stays, says so, and nothing in i
   const at = await page({ list, offline: true });
   assert.match(at.text(), /Not connected to this PC\. This is the list as it was read last; changes need the connection\./);
   assert.match(at.text(), /GardenIts dashboard is in the bar/);
-  assert.deepEqual(at.buttons(), []);
+  assert.deepEqual(at.buttons(), ['Garden in the bar'], 'no action on a row');
+  assert.ok(at.root.all('button').filter((button) => button.attributes.role === 'switch').every((button) => 'disabled' in button.attributes), 'and the switch is off');
   const bare = await page({ offline: true });
   assert.match(bare.text(), /Not connected to this PCYour plugins show here once this device is connected again\./);
   assert.equal(bare.loading(), 0, 'never an endless Loading');
@@ -344,7 +351,7 @@ test('without the connection the list read last stays, says so, and nothing in i
 });
 
 test('the bar counts for one device and the pause for one PC, and the page says so from where one stands', async () => {
-  const list = [plugin('garden', { paused: true })];
+  const list = [plugin('garden', { paused: true }), plugin('weather', { createdAt: 2 })];
   const window = (await page({ list })).text();
   assert.match(window, /Each device has its own bar, so this counts for this device alone\./);
   assert.match(window, /What you pause here counts for this company on this PC, not on other PCs\./);

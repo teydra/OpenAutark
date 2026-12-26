@@ -387,8 +387,8 @@ test('many dashboards in the bar: each its own icon, scrolled on the PC, swiped 
       assert.equal(await installed.count(), 0, 'no installed list on Discover');
       await both(`${size}-discover`);
       await page.goBack();
-      await installed.waitFor();
-      assert.equal(await hash(), '#/settings/plugins', 'Back returns to Installed');
+      await discover.waitFor({ state: 'detached' });
+      assert.equal(await hash(), '#/tasks', 'switching the two is no step of its own: one Back leaves Settings');
     }
     await wide();
   });

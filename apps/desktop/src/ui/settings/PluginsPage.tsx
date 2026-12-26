@@ -12,6 +12,7 @@ import type { MenuItem } from '../lib/popover.tsx';
 import { navigate, route } from '../lib/router.ts';
 import { rpc } from '../lib/rpc.ts';
 import { can } from '../lib/session.ts';
+import { down } from '../shell/connection-line.ts';
 import { Spinner } from '../lib/ui.tsx';
 import { PluginIcon } from '../plugins/PluginIcon.tsx';
 import { bar, choicesOf, listError, mayChange, pausePlugin, plugins, pluginsLoad, readPlugins } from '../plugins/plugins.ts';
@@ -132,7 +133,7 @@ function Installed(props: { offline: boolean }) {
         )}
         {list && !list.length && (
           <Row label="No plugins installed" hint="Discover shows the ways to a new one. A folder put into Autark's plugins folder shows here by itself.">
-            <ActionButton label="Discover" onClick={() => navigate({ view: 'settings', section: 'plugins', entry: DISCOVER })} />
+            <ActionButton label="Discover" onClick={() => navigate({ view: 'settings', section: 'plugins', entry: DISCOVER }, { replace: true })} />
           </Row>
         )}
         {filtering && (
@@ -156,12 +157,12 @@ export function PluginsPage() {
   pluginsLoad.use();
   const at = route.value;
   const page = at.view === 'settings' && at.entry === DISCOVER ? DISCOVER : 'installed';
-  const offline = rpc.status.value !== 'open';
+  const offline = down.value; // only after the app's grace: a short drop shows nothing
   return (
     <>
       <div class="plugin-tabs">
         <Segmented label="Plugins" value={page} options={[{ value: 'installed', label: 'Installed' }, { value: DISCOVER, label: 'Discover' }]}
-          onChange={(next) => navigate({ view: 'settings', section: 'plugins', ...(next === DISCOVER ? { entry: DISCOVER } : {}) })} />
+          onChange={(next) => navigate({ view: 'settings', section: 'plugins', ...(next === DISCOVER ? { entry: DISCOVER } : {}) }, { replace: true })} />
       </div>
       {page === DISCOVER ? <PluginDiscover offline={offline} what={WHAT} /> : <Installed offline={offline} />}
     </>
