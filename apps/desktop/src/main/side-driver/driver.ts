@@ -12,19 +12,21 @@
 // (call.space: global or chat:<id>; each space shows its own tab); a given tab id works from anywhere. B-076: `side` hands
 // a tab to the caster (caster.ts) when the person watches it from another PC or a phone. B-081: `pick` switches a tab's
 // Pin button picker (tab.ts, pick-script.ts; an act batch holds it, so agents' input reaches the page); pins: sidePicked.
+// 26.12.2026: `moon` is one call of a Moonwalk job; its running jobs hear here of new and closed tabs and of the person (moon-jobs.ts).
 // Owns: the call dispatch, the tab registry, the agents' last looks and the pointer reports.
 // Never: imports electron (the workspace browser hands in the tabs, surface.ts), or hands out field values of passwords
 // (snapshot.ts / logs.ts redact).
 
 import { GLOBAL_SPACE, browserUrl } from '../../shared/api/workspace-browser.ts';
-import { cursorColor, tilted } from '../../shared/model/agent-cursor.ts';
-import { DEFAULT_MOTION, thinSteps, type MotionStep } from '../../shared/model/pointer-motion.ts';
-import { POINTER_PATH_MAX, surfaceKey, type PointerAction } from '../../shared/model/pointers.ts';
+import { DEFAULT_MOTION } from '../../shared/model/pointer-motion.ts';
+import { surfaceKey } from '../../shared/model/pointers.ts';
 import { SIDE_ACT_BUDGET_MS, type SideBrowserCall, type SideBrowserResult, type SideWeb } from '../../shared/model/side-browser.ts';
 import { siteOfUrl } from '../../shared/model/security-settings.ts';
 import type { PageOpener } from '../../shared/api/workspace-browser.ts';
+import { agentMoved } from './agent-move.ts';
 import { SideError, type ContentsLike } from './cdp.ts';
 import { dialogError, evaluate, pageText, responseBody, screenshot, takeLook } from './read.ts';
+import { MoonJobs } from './moon-jobs.ts';
 import { findLines, maskUrl } from './snapshot.ts';
 import { changeList, type Look } from '../../shared/text/change-list.ts';
 import { describeStep, newStepGroup, release, runStep, type StepContext } from './steps.ts';
@@ -42,7 +44,7 @@ const LOOKS_MAX = 64;
 const show = (url: string): string => maskUrl(url);
 const BUSY = 'The person is using this tab right now – wait a moment, then try again.';
 /** 25.11.2026: the calls that move or change a tab – Secure mode's guard goes on with them (guard.ts). */
-const DRIVES: ReadonlySet<SideBrowserCall['action']> = new Set(['open', 'act', 'eval']);
+const DRIVES: ReadonlySet<SideBrowserCall['action']> = new Set(['open', 'act', 'eval', 'moon']);
 const NO_BROWSER = 'The side browser is not available right now.';
 /** 'step 3' or 'steps 3–20'. */
 const stepsText = (from: number, to: number): string => (from === to ? `step ${from}` : `steps ${from}–${to}`);
@@ -58,9 +60,11 @@ export class SideDriver {
   private lastPersonTab: string | null = null;
   /** The tab each agent last named or opened, per space ('agent|space'). */
   private readonly agentTabs = new Map<string, string>();
+  private readonly moon: MoonJobs;
 
   constructor(deps: SideDriverDeps) {
     this.deps = deps;
+    this.moon = new MoonJobs({ clock: { now: () => this.now(), sleep: (ms) => this.sleep(ms) }, busy: BUSY, tab: (call, id) => this.ready(call, id), moved: (tab, agent, path, action) => agentMoved(this.deps.pointer, tab, agent, path, action) });
   }
 
   private now(): number { return this.deps.now?.() ?? Date.now(); }
@@ -70,6 +74,7 @@ export class SideDriver {
   tab(id: string, contents: ContentsLike | null): void {
     const old = this.tabs.get(id);
     if (old && old.contents !== contents) {
+      this.moon.gone(id);
       old.dispose();
       this.tabs.delete(id);
       for (const key of [...this.looks.keys()]) if (key.endsWith(`|${id}`)) this.looks.delete(key);
@@ -97,7 +102,7 @@ export class SideDriver {
   private personInput(tab: SideTab, input: PersonInput): void {
     this.lastPersonTab = tab.id;
     if (input.action === 'click' || input.action === 'type') {
-      tab.guard.off(); // 25.11.2026: the person drives this tab now – Secure mode's guard is for an agent's moves (guard.ts)
+      this.personUsed(tab.id); // 25.11.2026: the person drives this tab now – Secure mode's guard is for an agent's moves (guard.ts)
       this.deps.browser()?.sideKeep?.(tab.id);
     }
     if (input.x === undefined || input.y === undefined) return;
@@ -134,12 +139,18 @@ export class SideDriver {
 
   /** 25.11.2026: the hooks the workspace browser asks (main/workspace-guard.ts). */
   guardHooks(): TabGuardHooks {
-    return { beforeLoad: (id, contents, from) => this.beforeLoad(id, contents, from), mayOpen: (from, url) => this.mayOpen(from, url), personUsed: (id) => this.personUsed(id) };
+    const beforeLoad: TabGuardHooks['beforeLoad'] = (id, contents, from) => {
+      const asked = this.beforeLoad(id, contents, from);
+      if (from) this.moon.opened(from, this.tabs.get(id));
+      return asked;
+    };
+    return { beforeLoad, mayOpen: (from, url) => this.mayOpen(from, url), personUsed: (id) => this.personUsed(id) };
   }
 
-  /** 25.11.2026: the person used tab `id` from the pane (their own address, back, forward, reload): its guard goes off. */
+  /** 25.11.2026: the person used tab `id`, in its page or from the pane (their own address, back, forward, reload): its guard goes off. */
   personUsed(id: string): void {
     this.tabs.get(id)?.guard.off();
+    this.moon.personUsed(id);
   }
 
   /**
@@ -202,6 +213,13 @@ export class SideDriver {
     return { tab: tab.id, url: tab.hidden.redact(maskUrl(tab.contents.getURL(), undefined, Infinity)).slice(0, 2000), title: tab.hidden.redact(tab.contents.getTitle()) };
   }
 
+  private async ready(call: SideBrowserCall, id = call.tab): Promise<SideTab> {
+    const tab = this.choose(id, call.space ?? GLOBAL_SPACE, call.agent.id);
+    await tab.cdp.ready();
+    await this.guardFor(tab, call); // 25.11.2026: Secure mode's guard (guard.ts)
+    return tab;
+  }
+
   private async run(call: SideBrowserCall): Promise<SideBrowserResult> {
     if (call.action === 'tabs') return this.tabList(call.space);
     if (call.action === 'open') return this.open(call);
@@ -211,9 +229,8 @@ export class SideDriver {
       try { browser.sideClose(call.tab!); } catch (error) { throw new SideError(error instanceof Error ? error.message : 'This tab could not be closed.'); }
       return this.tabList(call.space);
     }
-    const tab = this.choose(call.tab, call.space ?? GLOBAL_SPACE, call.agent.id);
-    await tab.cdp.ready();
-    await this.guardFor(tab, call); // 25.11.2026: Secure mode's guard (guard.ts)
+    if (call.action === 'moon') return this.moon.run(call);
+    const tab = await this.ready(call);
     const key = `${call.agent.id}|${tab.id}`;
     switch (call.action) {
       case 'snapshot': {
@@ -368,7 +385,7 @@ export class SideDriver {
     const group = newStepGroup(); // this act's own object group, so a parallel act's release never frees these nodes
     const ctx: StepContext = {
       tab, agentId: agent.id, style, ...(call.pace !== undefined ? { pace: call.pace } : {}), group, now: () => this.now(), sleep: (ms) => this.sleep(ms),
-      moved: (path, action, ref) => this.agentMoved(tab, agent, path, action, ref),
+      moved: (path, action, ref) => agentMoved(this.deps.pointer, tab, agent, path, action, ref),
     };
     const steps = call.steps!;
     let done = 0;
@@ -416,22 +433,9 @@ export class SideDriver {
     if (tab.navigating && !tab.dialog) await this.loaded(tab, 10_000);
   }
 
-  /** The agent's cursor moves: drawn in the page with its lean and reported to the runtime (surface side:<tab>). */
-  private agentMoved(tab: SideTab, agent: { id: string; name: string }, path: MotionStep[], action: PointerAction, ref?: string): void {
-    const last = path[path.length - 1];
-    if (!last) return;
-    const drawn = JSON.stringify(tilted(thinSteps(path, 80)).map((s) => ({ x: Math.round(s.x * 10) / 10, y: Math.round(s.y * 10) / 10, t: Math.round(s.t), r: s.r })));
-    void tab.cdp.inWorld(`__wfSide.cursor(${JSON.stringify(agent.id)}, ${JSON.stringify(agent.name.slice(0, 40))}, ${JSON.stringify(cursorColor(agent.id))}, ${drawn}, ${action === 'click'})`).catch(() => {});
-    const info = ref ? tab.refs.get(ref) : undefined;
-    this.deps.pointer?.({
-      surface: surfaceKey('side', tab.id), actor: { kind: 'agent', id: agent.id, name: agent.name }, x: last.x, y: last.y, action,
-      ...(ref ? { target: { ...(info?.role ? { role: info.role } : {}), ...(info?.name ? { name: info.name.slice(0, 80) } : {}), ref } } : {}),
-      path: thinSteps(path, POINTER_PATH_MAX),
-    });
-  }
-
   /** The window went: every tab's state goes with it. */
   dispose(): void {
+    this.moon.dispose();
     for (const tab of this.tabs.values()) tab.dispose();
     this.tabs.clear();
     this.looks.clear();

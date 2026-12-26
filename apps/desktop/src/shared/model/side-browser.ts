@@ -7,6 +7,7 @@
 
 import type { MotionStyle } from './pointer-motion.ts';
 import type { ExpectedTarget, TargetRead } from './commit-target.ts';
+import type { MoonAnswer, MoonCall } from './moon-call.ts';
 
 export const SIDE_TEXT_MAX = 24_000;
 export const SIDE_STEPS_MAX = 20;
@@ -24,8 +25,11 @@ export const SIDE_ACT_BUDGET_MS = 35_000;
  */
 export const SIDE_CALL_MAX_MS = 120_000;
 
-/** `describe` (Browser-Ask, 05.12.2026): reads what the one step in `steps` would act on (`target`), runs nothing. */
-export type SideAction = 'tabs' | 'open' | 'close' | 'snapshot' | 'find' | 'act' | 'describe' | 'screenshot' | 'text' | 'console' | 'network' | 'eval' | 'wait';
+/**
+ * `describe` (Browser-Ask, 05.12.2026): reads what the one step in `steps` would act on (`target`), runs nothing.
+ * `moon` (26.12.2026): one call of a Moonwalk job (side-driver/moon-jobs.ts).
+ */
+export type SideAction = 'tabs' | 'open' | 'close' | 'snapshot' | 'find' | 'act' | 'describe' | 'screenshot' | 'text' | 'console' | 'network' | 'eval' | 'wait' | 'moon';
 
 export type SideStepAction =
   | 'click' | 'double_click' | 'right_click' | 'hover' | 'fill' | 'type' | 'press' | 'select' | 'check' | 'uncheck'
@@ -87,6 +91,8 @@ export interface SideBrowserCall {
   region?: { x: number; y: number; width: number; height: number };
   maxEdge?: number;
   motion?: MotionStyle;
+  /** moon: which job of this agent, and what it asks. `tab` counts at its beginning; from there it goes where the page leads. */
+  moon?: { job: string; call: MoonCall };
   /** The person's `pointer.pace` setting for a human move (pointer-pace.ts; undefined: the side browser's default). */
   pace?: number;
   /**
@@ -129,4 +135,5 @@ export interface SideBrowserResult {
   personActive?: boolean;
   /** describe: what the step's element is (null: nothing there to read, e.g. no focused element). */
   target?: TargetRead | null;
+  moon?: MoonAnswer;
 }
