@@ -1,0 +1,64 @@
+// What a Moonwalk job comes back with, and the text the agent reads of it.
+// Owns: the shape of a result and its words. Never: runs a job (job.ts).
+
+import type { MoonBill } from './types.ts';
+
+/**
+ * done = the job is finished; ready = everything is prepared and one press that costs money is left to the agent;
+ * stopped = handed back with the reason; limit = the steps, the money or the time ran out; broke = an error ended it.
+ */
+export type MoonEndKind = 'done' | 'ready' | 'stopped' | 'limit' | 'broke';
+
+export interface MoonEnd {
+  end: MoonEndKind;
+  answer: string;
+  /** Nothing the model says after it changes this end. */
+  fixed?: boolean;
+  /** The piece of the page that shows the answer, and the address it stands on. */
+  shown?: string | null;
+  shownAt?: string | null;
+  /** What the page said after the last press. */
+  said?: string[];
+  /** ready, stopped: the thing the agent presses itself, and what it costs. */
+  ref?: number;
+  button?: string;
+  cost?: string;
+}
+
+/** A press the loop left alone, and why. */
+export interface MoonLeft { ref: number; name: string; why: string }
+
+export interface MoonResult extends MoonEnd {
+  /** Where `shown` stands on the tab now, when it can still be seen. */
+  where: unknown;
+  did: string[];
+  left: MoonLeft[];
+  url: string;
+  title: string;
+  ms: number;
+  dollars: number;
+  calls: number;
+  /** Second looks at presses, and how long the job waited for them. */
+  checks: number;
+  checkMs: number;
+  /** Looks begun before anyone wanted the press: begun, used, and the time that saved. */
+  early: { begun: number; hits: number; saved: number };
+  /** Presses that were held back. */
+  held: number;
+  bill: MoonBill[];
+  messages: { role: 'user' | 'assistant'; content: string }[];
+}
+
+const TITLE: Record<MoonEndKind, string> = { done: 'DONE', ready: 'READY', stopped: 'STOPPED', limit: 'NOT FINISHED', broke: 'BROKE OFF' };
+
+/** What the agent reads: the answer first, then what shows it, what was done and where the tab stands now. */
+export function report(r: MoonResult): string {
+  return [
+    `${TITLE[r.end]}: ${r.answer}`,
+    r.shown ? `Shown by: ${r.shown}${r.shownAt && r.shownAt !== r.url ? ` (${r.shownAt})` : ''}` : '',
+    r.said?.length ? `The page then said: ${r.said.join(' / ')}` : '',
+    r.did.length ? `What was done: ${r.did.join('; ')}` : '',
+    r.left.length && r.end !== 'ready' ? `Not pressed: ${r.left.map((x) => `${x.ref} "${x.name}" (${x.why})`).join('; ')}` : '',
+    `The tab stands at ${r.url}`,
+  ].filter(Boolean).join('\n');
+}

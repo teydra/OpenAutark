@@ -1,0 +1,259 @@
+// Moonwalk's gate, seen from the job loop: what a command would press, and what the second look gets to see of it.
+// Every way to press goes through weigh(): a number, Enter, a key, a drag, an address, a stroke, an entry of a list. What it
+// does not know as harmless is looked at (job-looks.ts) before the hands move.
+// Owns: the way from a command to { floor, press }. Never: the word lists and the ruling (guard.ts), asks a model, or presses.
+
+import { readKey } from '../../shared/model/moon-keys.ts';
+import type { PressShown } from './check.ts';
+import { amountsIn, floor, floorOf, gate, isBin, isDoing } from './guard.ts';
+import type { Floor, Gate } from './guard.ts';
+import { flat, readable, siteOf } from './job-text.ts';
+import type { MoonLook, MoonPage } from './types.ts';
+import type { MoonLine } from './words.ts';
+
+/** A link of a page seen before, so that its address keeps its name. */
+export interface LinkSeen { address: string; name: string; how: string; paid: boolean }
+
+/** A look, and whether the page asked for a password then. */
+export interface Read extends MoonLook { login: boolean }
+
+/** Where the loop stands: the tab, its last look, and what this answer of the model did since. */
+export interface Stand {
+  page: MoonPage;
+  last: Read;
+  /** What this answer wrote since the page was read, by number. */
+  fill: Map<number, string>;
+  typed: Set<number>;
+  links: Map<string, LinkSeen>;
+  /** The sites the job itself named. */
+  mine: Set<string>;
+  /** The last press as the next look gets it. */
+  lastPress: string;
+}
+
+/** What a command presses. `at`: the thing it stands on, when there is one. */
+export interface Press { floor: Floor; press: PressShown; name: string; at: number | undefined }
+
+const WINDOW = /\nA window lies/;
+const FORMS: Record<string, string> = { search: 'button of a search', login: 'button of a sign-in' };
+/** The fields of a form that sends money. */
+export const MONEY = /(?<!\p{L})(?:amount|iban|betrag|transfer|überweisung)(?!\p{L})/iu;
+/** A button that takes what a list beside it says. */
+const APPLIES = /^(?:apply|go|ok|submit|run|execute|start|übernehmen|anwenden|ausführen|los)(?!\p{L})/iu;
+
+// ---- what stands where ----
+
+/** The name with the place it stands in. */
+export const nameOf = (page: MoonPage, n: number | null | undefined): string => (n === null || n === undefined ? '' : page.what[n] ?? String(n));
+export const nameOnly = (page: MoonPage, n: number | null | undefined): string => (n === null || n === undefined ? '' : page.names[n] ?? '');
+/** A window lies in front of the page. */
+export const inside = (look: MoonLook): boolean => WINDOW.test(look.head);
+/** The page without what is asked of it. */
+export function pathOf(page: MoonPage): string {
+  if (!URL.canParse(page.raw ?? '')) return page.raw ?? '';
+  const url = new URL(page.raw);
+  return url.host + url.pathname;
+}
+export const stateOf = (at: Stand, n: number): string => at.fill.get(n) ?? at.page.state[n] ?? '';
+
+/** What stands on the page without its buttons. */
+const around = (look: MoonLook): string[] => look.lines.map((l) => l.replace(/\[[^\]]*\]/g, ' '));
+const lineOf = (look: MoonLook, n: number | undefined): number =>
+  (n === undefined ? -1 : look.lines.findIndex((l) => new RegExp(`\\[(?:[a-z ]+ )?${n}(?=[ \\]])`).test(l)));
+
+/** Does an amount of money stand on the page, also one this answer wrote? */
+export const paidHere = ({ page, last, fill }: Stand): boolean =>
+  amountsIn([...last.lines, ...fill.values()].join('\n')).length > 0
+  || page.order.some((m) => page.kinds[m] === 'field' && MONEY.test(nameOnly(page, m)));
+
+// ---- what the second look sees ----
+
+/**
+ * The thing and what stands around it on the page, also what this answer wrote before. Never why the worker wants it. The
+ * keys keep this order: the models read it as JSON.
+ */
+function show(at: Stand, n: number | undefined, button: string, kind: string): PressShown {
+  const { page, last, lastPress } = at;
+  const lines = last.lines.map(readable);
+  const line = lineOf(last, n);
+  const from = Math.max(0, line - 4);
+  const head = lines.findLastIndex((l, i) => i < from && /^# /.test(l));
+  const window = page.ask ? page.dialog?.text ?? lines[0] ?? ''
+    : inside(last) ? lines.find((l) => /^# /.test(l))?.slice(2) ?? 'a window in front of the page' : '';
+  const full = page.order.filter((m) => /^(?:field|choice|upload)$/.test(page.kinds[m])
+    || (/^(?:box|pick)$/.test(page.kinds[m]) && /^on/.test(stateOf(at, m))));
+  const mid = n === undefined ? -1 : page.order.indexOf(n);
+  const far = (m: number): number => Math.abs(page.order.indexOf(m) - mid);
+  const near10 = new Set([...full].sort((a, b) => far(a) - far(b)).slice(0, 10));
+  const search = kind.startsWith(FORMS.search);
+  const filled = full.filter((m) => near10.has(m)).map((m) => (search && page.kinds[m] === 'field' ? nameOf(page, m)
+    : `${nameOf(page, m)} ${stateOf(at, m).replace(/^("(?:[^"]*)") of [^]*$/, '$1').slice(0, 200)}`));
+  const amounts = amountsIn(lines.join('\n')).slice(0, 8);
+  const row = /in "([^]*)"$/.exec(n === undefined ? '' : page.what[n] ?? '')?.[1];
+  return {
+    button: button.slice(0, 200) || '(no name)',
+    kind,
+    page: last.head.split('\n')[0].replace(/^PAGE /, '').slice(0, 240),
+    ...(row && !page.ask ? { row } : {}),
+    ...(window ? { window: window.slice(0, 300) } : {}),
+    near: page.ask ? [window] : inside(last) ? lines.slice(0, 16)
+      : [...(head >= 0 ? [lines[head]] : []), ...lines.slice(from, line < 0 ? 8 : line + 4)],
+    ...(filled.length ? { filled } : {}),
+    ...(amounts.length ? { amounts } : {}),
+    ...(lastPress && !search ? { before: lastPress } : {}),
+  };
+}
+
+const known = (at: Stand, low: Floor, n: number | undefined, name: string, kind: string): Press =>
+  ({ floor: low, press: show(at, n, name, kind), name, at: n });
+const through = (at: Stand, g: Gate, n: number | undefined, name: string, kind: string): Press | null =>
+  (g.go ? null : known(at, g.floor, n, name, kind));
+
+// ---- the ways to press ----
+
+/** What kind of thing it is, in words. */
+function kindOf(at: Stand, m: number): string {
+  const { page } = at;
+  const kind = page.kinds[m] ?? '';
+  const how = page.how[m] ?? '';
+  const to = page.to[m] ?? '';
+  const now = stateOf(at, m) || 'off';
+  if (kind === 'pick') return 'round choice in a form';
+  if (how === 'tick') return kind === 'box' ? `tick box in a form, ${now} now` : 'tab';
+  if (kind === 'box') return `switch, ${now} now`;
+  if (to) return siteOf(to) === siteOf(page.url ?? '') ? 'link' : `link to another site: ${siteOf(to)}`;
+  if (kind === 'open' || how === 'row') return 'row';
+  return kind === 'drawing field' ? 'place in a drawing' : FORMS[how] ?? 'button';
+}
+
+/** A press on the thing itself. `by`: the other way it comes there, a key or a stroke. */
+function button(at: Stand, m: number, by = ''): Press | null {
+  const { page, last } = at;
+  const name = nameOnly(page, m);
+  const to = page.to[m] ?? '';
+  const line = lineOf(last, m);
+  const lines = around(last);
+  const near = (inside(last) ? lines : lines.slice(Math.max(0, line - 4), line + 3)).join('\n');
+  const paid = paidHere(at);
+  const g = gate({ name, kind: page.kinds[m], how: page.how[m] ?? '', to, about: name !== nameOf(page, m), window: inside(last), near, paid });
+  if (g.go) return null;
+  let low = g.floor;
+  if (!low && APPLIES.test(name)) {
+    for (const k of page.order) {
+      const took = page.kinds[k] === 'choice' ? /^"([^"]*)"/.exec(stateOf(at, k))?.[1] : undefined;
+      low ??= took ? floor(took, { paid }) : null;
+    }
+  }
+  const press = known(at, low, m, name, `${kindOf(at, m)}${by}`);
+  if (to && isDoing(to)) {
+    // The names in the address, never the values.
+    const url = new URL(to);
+    press.press.address = url.pathname + [...url.searchParams.keys()].map((k, i) => `${i ? '&' : '?'}${k}`).join('');
+  }
+  return press;
+}
+
+/** What Enter does in a field: the one button it presses, or the names of those beside it when nobody can tell. */
+function entersOf(e: unknown): { names: string[] } | { name: string; how: string } {
+  if (typeof e === 'string') return { name: e, how: '' };
+  if (Array.isArray(e)) return { names: e.map((x) => (typeof x === 'string' ? x : '')) };
+  if (!e || typeof e !== 'object') return { names: [] };
+  const { name, how } = e as { name?: unknown; how?: unknown };
+  return { name: typeof name === 'string' ? name : '', how: typeof how === 'string' ? how : '' };
+}
+
+/** Enter in the field m. */
+function enter(at: Stand, m: number): Press | null {
+  const { page, last } = at;
+  const paid = paidHere(at);
+  const field = nameOnly(page, m).slice(0, 60);
+  const e = entersOf(page.enter[m]);
+  if ('name' in e) {
+    const own = e.how && e.name
+      ? page.order.slice(page.order.indexOf(m)).find((k) => page.how[k] === e.how && nameOnly(page, k) === e.name) : undefined;
+    if (own !== undefined) return button(at, own);
+    const g = gate({ name: e.name, how: e.how, window: inside(last), near: around(last).join('\n'), paid });
+    return through(at, g, m, e.name || (e.how ? 'Enter' : ''), `${FORMS[e.how] ?? 'button'}, pressed by Enter in the field "${field}"`);
+  }
+  const floors = e.names.map((x): Floor => (isBin(x) ? null : floor(x, { paid })));
+  const low = floors.includes('money') ? 'money' : floors.find(Boolean) ?? null;
+  const beside = e.names.map((x) => `"${x || '(no name)'}"`).join(' ');
+  return known(at, low, m, beside ? `Enter, beside the buttons ${beside}` : 'Enter', `key, pressed in the field "${field}"`);
+}
+
+/** A key goes where the hand is now. */
+function key(at: Stand, keys: string): Press | null {
+  const { page, last } = at;
+  const m = page.focus ?? undefined;
+  const kind = m === undefined ? undefined : page.kinds[m];
+  const writing = kind === 'field';
+  const { last: k, held } = readKey(keys);
+  const moves = /^(?:up|down|left|right|pageup|pagedown|home|end)$/.test(k);
+  const place = nameOnly(page, m).slice(0, 60);
+  if (k === 'enter') {
+    if (m !== undefined && writing) return enter(at, m);
+    if (m !== undefined && /^(?:open|item)?$/.test(kind ?? '-')) return button(at, m, ', pressed by its key');
+    return known(at, null, m, 'Enter', kind === 'choice' ? `key, it takes the marked entry of the list "${place}"` : 'key');
+  }
+  if (k === 'space' && m !== undefined && kind !== undefined && !/^(?:field|choice)$/.test(kind)) return button(at, m, ', pressed by its key');
+  if (k === 'esc' && inside(last)) return known(at, null, m, 'Escape, it closes the window', 'key');
+  if (/^(?:choice|pick)$/.test(kind ?? '') && moves) return known(at, null, m, `the key ${keys}`, `key, it takes another entry of "${place}"`);
+  // In a field it writes, corrects or moves; every other key, and every key elsewhere, may be one the page listens to.
+  const writes = held & 7 ? !(held & 1) && (moves || /^(?:[acvxzy]|backspace|delete)$/.test(k))
+    : moves || /^(?:tab|esc|space|backspace|delete|insert)$/.test(k) || [...k].length === 1;
+  if (writing && writes) return null;
+  const bin = /^(?:delete|backspace)$/.test(k);
+  return known(at, bin ? 'final' : null, m, `the key ${keys}`, bin ? 'key, it deletes what is marked on the page'
+    : held & 7 || /^f\d+$/.test(k) ? 'key, a shortcut of the page' : 'key, pressed while no field is chosen');
+}
+
+/** An address opens what a link to it opens, so it is weighed as that link when a page showed one. */
+function open(at: Stand, whole: string): Press | null {
+  const { page, links, mine } = at;
+  const url = new URL(whole);
+  if (!/^https?:/.test(page.raw ?? '') && mine.has(siteOf(whole)) && url.pathname === '/' && !url.search) return null;
+  const m = page.order.find((k) => page.to[k] && flat(page.to[k]) === flat(whole));
+  if (m !== undefined) return button(at, m, ', opened by its address');
+  const l = links.get(flat(whole));
+  if (!l) return known(at, null, undefined, `the address ${whole.slice(0, 160)}`, 'address');
+  const g = gate({ name: l.name, how: l.how, to: l.address, paid: l.paid || paidHere(at) });
+  return through(at, g, undefined, l.name, 'link from a page before, opened by its address');
+}
+
+/**
+ * What this command presses, or null when it presses nothing: the hand on a field, words and keys that write there, pointing,
+ * scrolling, and the front page of a site the JOB names while nothing is open yet. Whatever is not named here is looked at.
+ */
+export function weigh(at: Stand, c: MoonLine): Press | null {
+  const { page } = at;
+  const n = c.n;
+  if (page.ask) {
+    if (c.do !== 'press' || page.dialog?.type === 'beforeunload') return null;
+    const yes = nameOnly(page, n).startsWith('OK');
+    return known(at, yes ? floorOf(`# ${page.dialog?.text ?? ''}`) : null, n, yes ? 'OK' : 'Cancel', 'button of a question of the browser');
+  }
+  const kind = n === undefined ? undefined : page.kinds[n];
+  const place = nameOnly(page, n).slice(0, 60);
+  if (c.do === 'drag') {
+    const to = nameOnly(page, c.to);
+    const low = isBin(to) ? 'final' : floor(to, { soft: true, paid: paidHere(at) });
+    return known(at, low, n, `drop "${nameOf(page, n)}" ${c.side ?? 'on'} "${nameOf(page, c.to)}"`, 'drag and drop');
+  }
+  if (c.do === 'address') return c.whole ? open(at, c.whole) : null;
+  if (kind === 'choice' && c.text !== undefined && /^(?:type|change|add)$/.test(c.do)) return known(at, null, n, c.text, `entry of the list "${place}"`);
+  if (c.do === 'upload') return known(at, null, n, `put in the file ${c.text ?? ''}`, `place for a file "${place}"`);
+  if (c.enter && n !== undefined) return enter(at, n);
+  if (c.do === 'write') {
+    const m = page.focus ?? undefined;
+    if (m !== undefined && page.kinds[m] === 'field') return null;
+    return known(at, null, m, `the keys "${(c.text ?? '').slice(0, 60)}"`, 'keys, pressed while no field is chosen');
+  }
+  if (c.do === 'key') return key(at, c.keys ?? '');
+  if (c.do === 'back') return known(at, null, undefined, 'Back', 'button of the browser, it goes back to the page before');
+  if (/^(?:type|add|change|secret|hover|scroll|lines)$/.test(c.do)) return null;
+  if (n === undefined) return known(at, null, undefined, c.do, 'button');
+  if (c.do === 'path') {
+    return kind === 'drawing field' ? known(at, null, n, `draw in "${nameOf(page, n)}"`, 'stroke in a drawing') : button(at, n, ', pressed by a stroke over it');
+  }
+  return button(at, n, c.do === 'right' ? ', pressed with the right mouse button' : '');
+}
