@@ -78,6 +78,7 @@ function chatSettings(value: unknown): ConversationSettings {
 
 export function toConversation(row: Row): Conversation {
   return {
+    ...(typeof row.chat_ref === 'string' && row.chat_ref ? { chatRef: row.chat_ref } : {}),
     id: String(row.id),
     title: String(row.title),
     titleNamed: bool(row.title_named),
