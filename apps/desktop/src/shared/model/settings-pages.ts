@@ -126,7 +126,7 @@ export const PAGE_INFO: Readonly<Record<SettingsPage, SettingsPageInfo>> = {
     ],
   },
   plugins: {
-    title: 'Plugins', scope: 'company', about: 'what anyone adds to Autark, one folder each: which dashboard shows above Tasks, pause, remove',
+    title: 'Plugins', scope: 'company', about: 'what anyone adds to Autark, one folder each: which dashboards stand in the bar, pause, remove',
     file: { path: 'plugins', label: 'Open the plugins folder' }, keys: ['plugins', 'preferences.pluginsIntroSeen'],
     methods: ['plugins.list', 'plugins.add', 'plugins.allow', 'plugins.remove'],
   },

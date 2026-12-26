@@ -14,6 +14,7 @@ import { pluginLineLabel } from '../../../src/shared/text/plugin-label.ts';
 import type { PluginCode } from '../../../src/runtime/contracts/plugins.ts';
 import type { AskOptions } from '../../../src/runtime/plugins/host/process.ts';
 import { ALL_CHARS, PLUGIN_CHARS } from '../../../src/runtime/plugins/turn-lines.ts';
+import { beginStay } from '../../../src/runtime/splits/stays.ts';
 import { Redactor } from '../../../src/runtime/secrets/redact.ts';
 import { WorkforceError } from '../../../src/shared/errors.ts';
 import { pluginAuthor } from '../../../src/shared/model/external-contacts.ts';
@@ -81,6 +82,14 @@ test('a wake without a new line gives the hook its note', async () => {
   await h.plan({ reason: 'schedule', notes: [{ text: 'Check the kiosk', at: 0 }] });
   const turn = h.asked[0].turn as { reason: string; text: string };
   assert.deepEqual([turn.reason, turn.text], ['schedule', 'Check the kiosk']);
+});
+
+test('in a chat where a part of the agent stays, the hook gets the lines up to there, not those for the part', async () => {
+  const h = rig({ kiosk: { title: 'Kiosk', answer: () => undefined } });
+  beginStay(h.services, { splitId: 'sp_1', agentId: h.tom.id, conversationId: h.chat.id, read: h.chats.messages(h.chat.id, { limit: 5 }).at(-1)!.seq });
+  h.chats.send({ conversationId: h.chat.id, authorId: 'human', body: 'And the bakery?' });
+  await h.plan();
+  assert.equal((h.asked[0].turn as { text: string }).text, 'Is the kiosk open?');
 });
 
 test('two plugins are asked side by side; the late one is left out after 2 s and told so, the fast one stays', { timeout: 20_000 }, async () => {

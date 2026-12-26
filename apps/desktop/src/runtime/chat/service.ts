@@ -45,13 +45,13 @@ import { unmarked, withDevice, withSpeech } from './speech-meta.ts';
 import { cleanSettings } from './clean-settings.ts';
 import { withKeep } from './keep.ts';
 import { ChatLive, handedChat } from './live.ts';
+import { heldBack } from '../devices/sync/chat-hold.ts';
 import { isPersonId } from '../../shared/model/people.ts';
 import { externalMemberLabel, isPluginAuthor } from '../../shared/model/external-contacts.ts';
 import { heardThroughPort } from '../../shared/model/call.ts';
 import '../contracts/people.ts';
 import '../../shared/api/methods-receipts.ts'; // the 'sync.seen' event (module augmentation)
 import { chatSection } from '../../shared/text/chat-sections.ts';
-
 
 /** The lifecycle's deps plus settings (the human's profile name as an @mention alias, chat/mentions.ts). */
 export type ChatDeps = CoreDeps & Partial<Pick<RuntimeServices, 'settings' | 'people' | 'usage' | 'wakes' | 'numbers'>>;
@@ -329,7 +329,7 @@ export class ChatServiceImpl implements ChatService {
     const moved = this.convs.advanceRead(conversationId, memberId, seq, device);
     // F-52: a person's unread too; an agent's cursor is the third tick of the person's lines (ui/chat/receipts.ts) – the window learns it moved
     if (!moved) return;
-    this.emitConversation(conversationId);
+    if (!heldBack(this.s, conversationId)) this.emitConversation(conversationId);
     // A phone does not get the agent's cursor in a summary (its chats are its own store's): it reads "had it in a model call" per line from sync.receipts, so the ticks read again here (ui/chat/line-receipts.ts).
     if (memberId !== HUMAN_ID && !isPersonId(memberId)) this.s.bus.emit('sync.seen', {});
   }

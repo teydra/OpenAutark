@@ -6,6 +6,7 @@
 import { signal } from '@preact/signals';
 import { rpc } from '../lib/rpc.ts';
 import { openExternal, platform } from '../lib/platform.ts';
+import { movedKey, onIdsMoved } from '../lib/moved-ids.ts';
 
 export { platform };
 
@@ -98,6 +99,17 @@ export function clearDrafts(key: string): void {
   writeDraft(key, undefined);
   for (const suffix of WIDGET_DRAFT_SUFFIXES) writeDraft(`${key}.${suffix}`, undefined);
 }
+
+/** This PC's tasks took other ids (lib/moved-ids.ts): what was filled in stays with its own question. */
+onIdsMoved((to, first) => {
+  if (!first) return; // every window of this device reads the same drafts
+  try {
+    const keys = Array.from({ length: localStorage.length }, (_, at) => localStorage.key(at) ?? '');
+    const moved = keys.filter((key) => key.startsWith('wf.draft.') && movedKey(key, to) !== key).map((key) => [key, localStorage.getItem(key)!] as const);
+    for (const [key] of moved) localStorage.removeItem(key); // all of them first: a new id can be another task's old one
+    for (const [key, value] of moved) localStorage.setItem(movedKey(key, to), value);
+  } catch { /* storage may be full or blocked; drafts are a convenience */ }
+});
 
 /** Cheap stable hash (FNV-1a) for cache keys. */
 export function hash(text: string): string {

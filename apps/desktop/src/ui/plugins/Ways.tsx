@@ -8,13 +8,14 @@ import { useState } from 'preact/hooks';
 import type { PluginInfo } from '../../shared/api/methods-plugins.ts';
 import { bridge } from '../lib/platform.ts';
 import { rpc } from '../lib/rpc.ts';
+import { navigate } from '../lib/router.ts';
 import { can } from '../lib/session.ts';
 import { pushToast, toastError } from '../lib/toasts.ts';
 import { Button, Icon } from '../lib/ui.tsx';
 import { destinations } from '../shell/Rail.tsx';
 import { navOrder } from '../shell/rail-order.ts';
 import { PluginIcon } from './PluginIcon.tsx';
-import { barIcon, buildWithAi, chooseDashboard, introDone, mayChange, pausePlugin, plugins, readPlugins } from './plugins.ts';
+import { buildWithAi, introDone, mayChange, pausePlugin, plugins, plus, readPlugins, tickDashboard } from './plugins.ts';
 import { DASHBOARD_READS, DASHBOARD_WEB, programQuestion, saysOfItself, secureMode } from './words.ts';
 
 const IN_SETTINGS = 'You find plugins in Settings › Plugins';
@@ -39,9 +40,15 @@ function Way(props: { icon: ComponentChildren; title: string; text: string; busy
   );
 }
 
+/** Into this device's bar, beside those that stand there, and open. */
+async function show(id: string): Promise<void> {
+  await tickDashboard(id, true);
+  navigate({ view: 'dashboard', id }, { replace: true });
+}
+
 async function pick(plugin: PluginInfo): Promise<void> {
   if (plugin.paused) await pausePlugin(plugin.id, false);
-  await chooseDashboard(plugin.id);
+  await show(plugin.id);
 }
 
 /**
@@ -55,7 +62,7 @@ async function addFolder(path: string, read = false): Promise<boolean> {
   const added = plugins.value?.find((plugin) => plugin.id === id);
   if (added && added.dashboard === undefined) {
     pushToast({ title: `${added.title} was added, but has no dashboard yet`, body: added.problem, route: '#/settings/plugins' });
-  } else if (mayChange()) await chooseDashboard(id);
+  } else if (mayChange()) await show(id);
   return true;
 }
 
@@ -87,7 +94,7 @@ export function Ways() {
     setBusy(true);
     work().catch((error: unknown) => toastError(error, failed)).finally(() => setBusy(false));
   };
-  const intro = barIcon.value === 'plus';
+  const intro = plus.value;
   const there = mayChange() ? (plugins.value ?? []).filter((plugin) => plugin.dashboard !== undefined) : [];
   const canBuild = can('chats.direct');
   const canAdd = can('plugins.add');

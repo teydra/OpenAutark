@@ -2,8 +2,7 @@
 // spaces, people, chats with their members, agents, tasks, the calendar, accounts (metadata; a plan's login: kinds/logins.ts),
 // messages (a streaming answer too, with its live values) and the chats' shared notes – in this order, so what a row points at arrives before
 // it. Per table: its key (`key`, default id), what never leaves this PC (`skip`: per-PC counters, cursors, live
-// state), what travels but is no change on its own (`soft`: updated_at), the row as it
-// leaves (`view`), how an incoming one is written – through the repositories that keep the full-text indexes
+// state), what travels but is no change on its own (`soft`: updated_at), the row as it leaves (`view`), how an incoming one is written – through the repositories that keep the full-text indexes
 // (messages, tasks) or as an upsert of its columns – and the service event that follows. Which rows an employee's
 // PC gets: the chats its person is or was in (so a removal arrives), their messages the person may read, the tasks
 // the person may read (people/access.ts – so a reassignment in their chats arrives; what comes back: employee.ts).
@@ -28,7 +27,9 @@ import { TaskRepo } from '../../tasks/repo.ts';
 import { keepTheirs } from '../../tasks/changes.ts';
 import { keepHandled } from '../../tasks/timers.ts';
 import { CalendarRepo } from '../../calendar/repo.ts';
+import { chatChanged } from './chat-hold.ts';
 import { chatStands } from './deleted-chats.ts';
+import { Feed } from './feed.ts';
 import { droppedLoginFiles, removeLoginFiles } from './login-cleanup.ts';
 import { SpaceRepo } from '../../store/spaces.ts';
 import { byAddress } from '../../accounts/address-home.ts';
@@ -53,7 +54,7 @@ import { toTask } from '../../../shared/model/from-row.ts';
 export type Wire = Record<string, unknown>;
 
 /** How a batch is written: `first` – the first link-up's history (it counts as read); `at`: when the incoming change was made; `from`: the linked device it came from. */
-export interface Apply { s: RuntimeServices; first: boolean; at?: number; from?: string }
+export interface Apply { s: RuntimeServices; first: boolean; marks?: boolean; at?: number; from?: string }
 
 export interface Table {
   name: string;
@@ -82,7 +83,7 @@ export interface Table {
   /**
    * A part that merges on its own and is never a row edit (the owner's read cursor): `strip` leaves it out of what is
    * compared and stamped, `part` is what of it travels, `take` merges it from every incoming row, winning or not
-   * (true when something moved here).
+   * (true when what is here is further than what came).
    */
   merged?: { strip(row: Wire): Wire; part(row: Wire): unknown; take(row: Wire, ctx: Apply): boolean };
 }
@@ -131,9 +132,9 @@ export function compared(table: Table, row: Wire): Wire {
 const exists = (db: Db, table: string, id: unknown) => typeof id === 'string' && Boolean(db.get(`SELECT 1 FROM ${table} WHERE id = ?`, [id]));
 
 /** Read cursors that named a message not here yet: `<chat>/<member>` → that message's id. */
-const READ_WAITS = 'sync.read';
+export const READ_WAITS = 'sync.read';
 
-/** A message just arrived: the read cursors that waited for it move onto it. */
+/** A message just arrived: the read cursors that waited for it move onto it (it is the last one here, so none is further). */
 function readWaits(s: RuntimeServices, chat: string, messageId: string): void {
   const kv = new KvRepo(s.db);
   for (const { key } of s.db.all<{ key: string }>('SELECT key FROM kv WHERE ns = ? AND substr(key, 1, ?) = ? AND value = ?', [READ_WAITS, chat.length + 1, `${chat}/`, JSON.stringify(messageId)])) {
@@ -186,24 +187,26 @@ const conversations: Table = {
   merged: {
     strip: (row) => (Array.isArray(row.members) ? { ...row, members: (row.members as Wire[]).map(({ read_id: _read, ...member }) => member) } : { ...row }),
     part: (row) => (Array.isArray(row.members) ? (row.members as Wire[]) : []).flatMap((member) => (typeof member.read_id === 'string' ? [[member.member_id, member.read_id]] : [])),
-    take: (row, { s }) => {
+    take: (row, { s, at = s.clock.now() }) => {
       const convs = new ConversationRepo(s.db);
-      let moved = false;
+      let ahead = false;
       for (const member of Array.isArray(row.members) ? (row.members as Wire[]) : []) {
         if (typeof member.read_id !== 'string' || typeof member.member_id !== 'string') continue;
         const taken = convs.takeRead(String(row.id), member.member_id, member.read_id, Array.isArray(member.read_on) ? member.read_on : undefined);
-        if (taken === 'missing') new KvRepo(s.db).set(READ_WAITS, `${row.id}/${member.member_id}`, member.read_id, s.clock.now());
-        moved ||= taken === 'moved';
+        const waits = [READ_WAITS, `${row.id}/${member.member_id}`] as const; // the later one, when two wait
+        if (taken === 'missing' && !s.db.get('SELECT 1 FROM kv WHERE ns = ? AND key = ? AND updated_at > ?', [...waits, at])) new KvRepo(s.db).set(...waits, member.read_id, at);
+        ahead ||= taken === 'ahead';
       }
-      return moved;
+      return ahead;
     },
   },
   write: (row, { s }, existed) => {
     const { members, ...conversation } = row;
     const stays = existed && chatStands(s.db, String(row.id), row, false) === 'here'; // only its members join ours
-    const here = existed && !stays ? s.db.get<{ settings: string }>('SELECT settings FROM conversations WHERE id = ?', [sqlValue(row.id)]) : undefined;
+    const here = existed && !stays ? s.db.get<{ at: number; settings: string }>('SELECT created_at AS at, settings FROM conversations WHERE id = ?', [sqlValue(row.id)]) : undefined;
     const later = here && laterKeep(json<ConversationSettings>(here.settings, {}), json<ConversationSettings>(String(row.settings), {}));
     if (!stays) upsert(s.db, 'conversations', later ? { ...conversation, settings: JSON.stringify(later) } : conversation);
+    if (here && Number(row.created_at) > Number(here.at)) new Feed(s.db, () => s.clock.now()).bumpChat(String(row.id));
     // A member that joins here has read what is here (its cursor is this PC's seq, never the other PC's); a read_id is
     // taken after the write (`merged.take`, rows.ts).
     for (const member of Array.isArray(members) ? (members as Wire[]) : []) {
@@ -218,7 +221,7 @@ const conversations: Table = {
   },
   drop: (id, { s }) => s.chats.remove(id),
   stands: (id, came, gone, db) => chatStands(db, id, came, gone),
-  emit: (id, { s }) => { if (s.chats.get(id)) s.bus.emit('conversation.upserted', s.chats.summary(id)); },
+  emit: (id, { s }) => chatChanged(s, id),
   employee: (row, personId) => Array.isArray(row.members) && (row.members as Wire[]).some((member) => member.member_id === personId),
 };
 
@@ -373,7 +376,7 @@ const messages: Table = {
     message.seq = convs.nextSeq(chat.id, Math.max(message.createdAt, chat.lastMessageAt ?? 0), { quiet: message.silent }); // a fresh seq of this PC; a silent line moves no row here either
     msgs.insert(message);
     readWaits(s, chat.id, message.id);
-    if (ctx.first) s.db.run('UPDATE members SET read_seq = ? WHERE conversation_id = ? AND read_seq = ?', [message.seq, chat.id, message.seq - 1]);
+    if (ctx.first) s.db.run('UPDATE members SET read_seq = ? WHERE conversation_id = ? AND read_seq = ? AND member_id <> ?', [message.seq, chat.id, message.seq - 1, ctx.marks ? HUMAN_ID : '']); // with `marks` the owner's own say what was read
     else if (message.authorKind === 'human') convs.advanceRead(chat.id, message.authorId, message.seq);
     else convs.advanceReadIfCaughtUp(chat.id, message.authorId, message.seq);
   },
@@ -384,7 +387,7 @@ const messages: Table = {
     if (!message) return;
     queueReclaim(s.files, messageFileIds(message)); // as on the PC that deleted it: what nothing else here uses goes
     s.bus.emit('message.removed', { id, conversationId: message.conversationId });
-    if (s.chats.get(message.conversationId)) s.bus.emit('conversation.upserted', s.chats.summary(message.conversationId));
+    chatChanged(s, message.conversationId);
   },
   // No second delivery here: the PC where a message was written decided once whom it wakes (responders, guards),
   // and its wakes for agents at home on another PC travel there with the rows (wakes.ts handOver).
@@ -394,7 +397,7 @@ const messages: Table = {
     if (from) syncedFrom.set(message, from);
     s.bus.emit(existed ? 'message.updated' : 'message.created', message);
     if (from && existed) tellAgain(s.bus, message);
-    if (s.chats.get(message.conversationId)) s.bus.emit('conversation.upserted', s.chats.summary(message.conversationId));
+    chatChanged(s, message.conversationId);
   },
   again: (row, { s, from }) => {
     if (row.kind !== 'status' || !from) return;

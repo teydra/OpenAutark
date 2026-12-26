@@ -1,42 +1,61 @@
-// Which dashboard shows (shared/model/plugins.ts): the person's choice while it is there and not paused, else the oldest.
+// Which dashboards stand in a device's bar (shared/model/plugins.ts): all that can show, without the unticked ones, in the person's order.
 // Owns: these assertions. Never: how the choice is stored (test/unit/settings/plugins-settings.test.ts) or the folders.
 
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import type { PluginInfo } from '../../../src/shared/api/methods-plugins.ts';
-import { dashboardsOf, shownDashboard, type PluginChoice } from '../../../src/shared/model/plugins.ts';
+import { barChoices, barDashboards, barOrder, dashboardsOf, OWN_BAR, type PluginChoice } from '../../../src/shared/model/plugins.ts';
 
 const plugin = (id: string, createdAt: number, more: Partial<PluginInfo> = {}): PluginInfo =>
   ({ id, title: id, dashboard: 'index.html', internet: false, paused: false, path: `/plugins/${id}`, createdAt, updatedAt: createdAt, ...more });
-const choice = (more: Partial<PluginChoice> = {}): PluginChoice => ({ showDashboard: true, dashboard: '', paused: [], ...more });
+const choice = (bars: PluginChoice['bars']): PluginChoice => ({ paused: [], bars });
 
 const LIST = [plugin('sales', 30), plugin('sync', 5, { dashboard: undefined }), plugin('my-day', 10), plugin('weather', 20)];
-const shows = (list: PluginInfo[], chosen?: PluginChoice) => shownDashboard(list, chosen)?.id;
+const ids = (list: PluginInfo[]) => list.map(({ id }) => id);
+const shows = (list: PluginInfo[], chosen?: PluginChoice, device = OWN_BAR) => ids(barDashboards(list, chosen, device));
 
-test('the chosen dashboard shows; without a choice the oldest one', () => {
-  assert.equal(shows(LIST, choice({ dashboard: 'weather' })), 'weather');
-  assert.equal(shows(LIST, choice()), 'my-day');
-  assert.equal(shows(LIST), 'my-day', 'settings read before the section existed');
+test('every dashboard shows by itself, the oldest first; a plugin without one does not', () => {
+  for (const chosen of [undefined, choice({}), choice(undefined), choice({ [OWN_BAR]: {} })]) assert.deepEqual(shows(LIST, chosen), ['my-day', 'weather', 'sales']);
+  assert.deepEqual(shows([]), []);
 });
 
-test('a choice that is paused, gone or shows nothing gives way to the oldest, and holds again when it is back', () => {
-  const chosen = choice({ dashboard: 'weather' });
-  assert.equal(shows(LIST.map((entry) => (entry.id === 'weather' ? { ...entry, paused: true } : entry)), chosen), 'my-day');
-  assert.equal(shows(LIST.filter(({ id }) => id !== 'weather'), chosen), 'my-day');
-  assert.equal(shows(LIST, choice({ dashboard: 'sync' })), 'my-day', 'a plugin without a dashboard');
-  assert.equal(shows(LIST, chosen), 'weather');
+test('an unticked dashboard leaves this bar alone, and all of them may be unticked', () => {
+  const chosen = choice({ [OWN_BAR]: { off: ['weather'] }, dev_phone: { off: ['my-day', 'weather', 'sales'] } });
+  assert.deepEqual(shows(LIST, chosen), ['my-day', 'sales']);
+  assert.deepEqual(shows(LIST, chosen, 'dev_phone'), []);
+  assert.deepEqual(shows(LIST, chosen, 'dev_other'), ['my-day', 'weather', 'sales'], 'a device nobody set up shows them all');
 });
 
-test('switched off, none shows, whatever is chosen; without a dashboard that can show there is none', () => {
-  assert.equal(shows(LIST, choice({ showDashboard: false })), undefined);
-  assert.equal(shows(LIST, choice({ showDashboard: false, dashboard: 'weather' })), undefined);
-  assert.equal(shows([], choice({ dashboard: 'weather' })), undefined);
-  assert.equal(shows([plugin('sync', 5, { dashboard: undefined }), plugin('my-day', 10, { paused: true })], choice()), undefined);
+test('the person\'s order counts, and a new dashboard comes after the arranged ones', () => {
+  const chosen = choice({ [OWN_BAR]: { order: ['sales', 'my-day'] } });
+  assert.deepEqual(shows(LIST, chosen), ['sales', 'my-day', 'weather']);
+  assert.deepEqual(shows([...LIST, plugin('board', 1)], chosen), ['sales', 'my-day', 'board', 'weather']);
 });
 
-test('the ones to pick from are in order of age, two of the same moment by name, and the list handed in keeps its order', () => {
+test('paused or away it leaves the bar, and it comes back to its place', () => {
+  const chosen = choice({ [OWN_BAR]: { order: ['sales', 'weather', 'my-day'] } });
+  assert.deepEqual(shows(LIST.map((entry) => (entry.id === 'weather' ? { ...entry, paused: true } : entry)), chosen), ['sales', 'my-day']);
+  assert.deepEqual(shows(LIST.filter(({ id }) => id !== 'weather'), chosen), ['sales', 'my-day']);
+  assert.deepEqual(shows(LIST, chosen), ['sales', 'weather', 'my-day']);
+});
+
+test('what one can tick keeps an unticked dashboard at its place', () => {
+  const chosen = choice({ [OWN_BAR]: { off: ['weather'], order: ['sales', 'weather', 'my-day'] } });
+  assert.deepEqual(ids(barChoices(LIST, chosen, OWN_BAR)), ['sales', 'weather', 'my-day']);
+  assert.deepEqual(shows(LIST, chosen), ['sales', 'my-day']);
+});
+
+test('the order that is saved names all of them, also those that are paused or away', () => {
+  assert.deepEqual(barOrder(LIST, undefined, OWN_BAR), ['my-day', 'weather', 'sales']);
+  const chosen = choice({ [OWN_BAR]: { off: ['sales'], order: ['gone', 'weather'] } });
+  assert.deepEqual(barOrder(LIST, chosen, OWN_BAR), ['gone', 'weather', 'my-day', 'sales']);
+  assert.deepEqual(barOrder(LIST, chosen, 'dev_phone'), ['my-day', 'weather', 'sales'], 'another device has its own');
+});
+
+test('two of the same moment stand by name, and the list handed in keeps its order', () => {
   const list = [...LIST, plugin('board', 10)];
-  const before = list.map(({ id }) => id);
-  assert.deepEqual(dashboardsOf(list).map(({ id }) => id), ['board', 'my-day', 'weather', 'sales']);
-  assert.deepEqual(list.map(({ id }) => id), before);
+  const before = ids(list);
+  assert.deepEqual(ids(dashboardsOf(list)), ['board', 'my-day', 'weather', 'sales']);
+  shows(list, choice({ [OWN_BAR]: { order: ['sales'] } }));
+  assert.deepEqual(ids(list), before);
 });

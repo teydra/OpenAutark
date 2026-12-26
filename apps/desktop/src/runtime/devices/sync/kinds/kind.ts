@@ -34,9 +34,10 @@ export interface Peer { id: string; device: DeviceEntry; user: UserEntry }
 /**
  * How a newer change is written: `first` – part of the first catch-up's history; `from` – the device it came from; `at` –
  * the arriving change's time; `by` – the device that made it; `local` – the version here it replaces (none: it is new here);
+ * `marks` – the owner's read marks come with that history: their chats are not counted as read;
  * `overtaken` – whether a newer one was noted here since this one was looked at (an async kind asks right before it writes).
  */
-export interface Ctx { s: RuntimeServices; first: boolean; from: Peer; at: number; by?: string; local?: { at: number }; overtaken?: () => boolean }
+export interface Ctx { s: RuntimeServices; first: boolean; marks?: boolean; from: Peer; at: number; by?: string; local?: { at: number }; overtaken?: () => boolean }
 
 export interface Kind {
   name: string;
@@ -68,6 +69,8 @@ export interface Kind {
   write(key: string, state: State, ctx: Ctx, existed: boolean): Written | Promise<Written>;
   /** Whether a change from that device holds nothing for this one (another person's own settings, a deleted chat's message): the line here stays as it is. */
   skips?(key: string, ctx: Ctx, state: State | null): boolean;
+  /** What it says only ever goes on (how far a chat is read): a state that comes joins what is here also under an older version, and `write` says 'kept' where this device is further. */
+  joins?: true;
   /**
    * What stands whatever the versions say (a deleted chat stays deleted, a plan removed here stays removed): 'here' – what this device has, and it goes out
    * again; 'came' – what arrives; undefined: the newer one. `gone`: it was removed here; `me`: this PC's person, by their users ref.

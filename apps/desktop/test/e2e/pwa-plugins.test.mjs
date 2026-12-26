@@ -1,8 +1,8 @@
 // A plugin's dashboard in a browser on the real headless runtime: without plugins the plus stands above Tasks and explains, OK
 // ends it; a folder with an index.html in <data>/plugins is an icon in the bar without a restart; its page reads through wf.rpc,
 // keeps its state over a changed file and reaches no website by itself; phone width; light and dark. Then Settings › Plugins:
-// show another one, pause, resume, switch the dashboard off and on, remove – on a runtime without a Recycle Bin, so the folder
-// is kept in plugins/.removed – and a new folder of the removed name starts neither chosen nor paused.
+// a second one stands beside the first, each is switched out of the bar and back, paused, resumed, removed – on a runtime without
+// a Recycle Bin, so the folder is kept in plugins/.removed – and a new folder of the removed name starts in the bar and not paused.
 // Uses an installed Chrome or Edge through playwright-core (never downloads one), or AUTARK_TEST_CHROMIUM; skipped without.
 // SCREENSHOTS=<folder> keeps the screenshots (360 and 1280 px).
 // Owns: these user paths in a browser. Never: the app's own window (test/ui/plugins-window.test.mjs) or the phone app's frame.
@@ -134,54 +134,55 @@ test('plugins in a browser: the plus, a folder as a dashboard, and Settings › 
   await pc.runs('Second');
   assert.match(await frame.locator('#state').textContent(), /^\{"seen":\d+\}$/);
 
-  // ---- phone width: the first tab, without a word under it
+  // ---- phone width: the first tab, with its name under it
   const phone = await open({ width: 360, height: 780 });
   const tab = phone.page.locator('.tab-bar .tab').first();
   await tab.waitFor();
-  assert.equal(await tab.getAttribute('aria-label'), 'Garden');
-  assert.equal(await tab.locator('.tab-label').count(), 0);
+  assert.equal(await tab.locator('.tab-label').textContent(), 'Garden');
   await tab.click();
   await phone.runs('Second');
   await phone.fits('the dashboard on a phone');
   assert.equal(await phone.frame.locator('body').evaluate(() => innerWidth), 360, 'the dashboard has the whole width of the phone');
   await phone.shot('04-phone');
 
-  // ---- Settings › Plugins: another one shows, pause and resume, the dashboard off and on
+  // ---- a second one stands beside the first by itself; Settings › Plugins takes one out of the bar and pauses it
   await put('board', PAGE('Board', 'Board', api));
   await pc.go('#/settings/plugins');
   const settings = page.locator('#settings-plugins');
   const button = (name) => settings.getByRole('button', { name, exact: true });
-  // by its whole title: "Board" is also in every row's "Its dashboard shows now"
+  // by its whole title: "Board" could also stand in another row's words
   const row = (title) => settings.locator('.set-row').filter({ has: page.getByText(title, { exact: true }) });
-  await button('Show Board').waitFor();
-  await row('Garden').getByText('Shows now').waitFor();
+  const inBar = (title) => page.locator('#settings-dashboard').getByRole('switch', { name: `${title} in the bar`, exact: true });
+  await rail('Board').waitFor();
+  assert.equal(await rail('Garden').count(), 1, 'the first one stays');
+  await row('Board').getByText('Its dashboard is in the bar').waitFor();
   await pc.fits('Settings');
   await pc.shot('05-settings');
   await phone.go('#/settings/plugins');
-  await phone.page.locator('#settings-plugins').getByText('Board').first().waitFor();
+  await phone.page.locator('#settings-dashboard').getByText('Board', { exact: true }).waitFor();
   await phone.fits('Settings on a phone');
   await phone.shot('06-settings-phone');
   await phone.context.close();
 
-  await button('Show Board').click();
-  await rail('Board').waitFor();
-  await row('Board').getByText('Shows now').waitFor();
+  await inBar('Garden').click();
+  await rail('Garden').waitFor({ state: 'detached' });
+  assert.equal(await rail('Board').count(), 1);
+  await row('Garden').getByText('Its dashboard is not in the bar').waitFor();
   await button('Pause Board').click();
-  await rail('Garden').waitFor(); // the other one stands in for it
+  await rail('Board').waitFor({ state: 'detached' });
   await row('Board').getByText('Paused').waitFor();
+  assert.equal(await rail('Your own dashboard').count(), 0, 'an empty bar has no plus');
+  assert.equal(await inBar('Board').count(), 0, 'what is paused cannot be switched into the bar');
   await button('Resume Board').click();
   await rail('Board').waitFor();
-  const toggle = page.getByRole('switch', { name: 'Show a dashboard' });
-  await toggle.click();
-  await rail('Board').waitFor({ state: 'detached' });
-  assert.equal(await rail('Garden').count(), 0);
-  await page.getByText('No dashboard shows').waitFor();
-  await toggle.click();
-  await rail('Board').waitFor();
-
-  // ---- removed while it is chosen and paused: its folder is kept, and a new one of that name starts as any other
-  await button('Pause Board').click();
+  await inBar('Garden').click();
   await rail('Garden').waitFor();
+
+  // ---- removed while it is out of the bar and paused: its folder is kept, and a new one of that name starts as any other
+  await inBar('Board').click();
+  await rail('Board').waitFor({ state: 'detached' });
+  await button('Pause Board').click();
+  await row('Board').getByText('Paused').waitFor();
   await button('Remove Board').click();
   await settings.getByRole('alert').getByText(/^Remove Board\?/).waitFor();
   await pc.shot('07-remove');
@@ -191,11 +192,12 @@ test('plugins in a browser: the plus, a folder as a dashboard, and Settings › 
   assert.ok(!existsSync(path.join(plugins, 'board')));
   assert.ok(existsSync(path.join(plugins, '.removed', 'board', 'index.html')));
   const choice = (await rpc.call('settings.get')).plugins;
-  assert.deepEqual([choice.dashboard, choice.paused], ['', []]);
+  assert.deepEqual(choice.paused, []);
+  assert.ok(!JSON.stringify(choice.bars ?? {}).includes('board'), `no bar remembers it: ${JSON.stringify(choice)}`);
   await put('board', PAGE('Board', 'Board again', api));
-  await button('Show Board').waitFor();
-  await row('Board').getByText('Not shown').waitFor();
-  await row('Garden').getByText('Shows now').waitFor();
+  await rail('Board').waitFor();
+  await row('Board').getByText('Its dashboard is in the bar').waitFor();
+  assert.equal(await rail('Garden').count(), 1);
 
   assert.deepEqual(errors, []);
 });

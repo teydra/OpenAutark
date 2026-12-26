@@ -34,7 +34,7 @@ import type { RouteDecision } from '../../shared/model/providers.ts';
 import { MAIN_THREAD } from '../../shared/model/origin.ts';
 import type { Engine } from '../engines/types.ts';
 import { WorkforceError } from '../../shared/errors.ts';
-import { unseenAttachments, type DeltaInput, type DeltaResult } from '../context/delta.ts';
+import { unseenAttachments, unseenLines, type DeltaInput, type DeltaResult } from '../context/delta.ts';
 import { PROJECTION, quoteHeaders } from '../context/projection.ts';
 import { answersRecap, needsRecap, recapScope, recapText, recentActions } from '../context/recent-actions.ts';
 import { isRestartNote } from './restart-note.ts';
@@ -158,7 +158,7 @@ export async function planTurn(services: RuntimeServices, request: TurnRequest):
   const requested = pendingRoute(services.db, agent.id, task?.id, (taskId) => finished(services, taskId));
   const live = new SessionStore(services.db).newest(agent.id, thread);
   // Asked last and not awaited: they answer while the turn is routed; a person on the phone never waits for a plugin.
-  const pluginLines = onCall ? undefined : askPlugins(services, { agent, conversationId, reason: request.reason, unseen, notes: request.notes });
+  const pluginLines = onCall ? undefined : askPlugins(services, { agent, conversationId, reason: request.reason, unseen: conversationId ? unseenLines(services, conversationId, memberCursor, until) : [], notes: request.notes });
   return {
     agent, mode, task, conversationId, ...(origin ? { origin } : {}), thread,
     memberCursor, callId, focus, ...(hint ? { hint } : {}), ...(pluginLines ? { pluginLines } : {}), ...(live?.model && !onCall ? { on: live.model } : {}), ...(requested?.effort ? { effort: requested.effort } : {}),

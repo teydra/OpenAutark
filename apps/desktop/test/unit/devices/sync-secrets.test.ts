@@ -69,6 +69,26 @@ test('both devices held an id before they ever synced: the older device\'s value
   for (const pc of [a, b]) assert.ok(!JSON.stringify(pc.logs).includes('value-of-b'), `${pc.id}: no value in the logs`);
 });
 
+test('a key the app holds for one agent reaches the other device too; two made before the first sync become one, without a copy', async () => {
+  const net = new Net();
+  const a = withVault(net, 'dev_a');
+  const b = withVault(net, 'dev_b');
+  const own = (pc: typeof a, agent: string, value = 'not needed') => pc.vault.ownKey('gotcha', agent, () => ({ label: 'GOTCHA key', description: 'Made by the app.', value }));
+  await own(a, 'ag_mira', 'ga-made-by-a');
+  await own(b, 'ag_mira', 'ga-made-by-b');
+  for (const pc of [a, b]) pc.restart();
+  link(a, b);
+  for (let i = 0; i < 5; i++) await settle();
+  await own(a, 'ag_ben', 'ga-made-later');
+  for (let i = 0; i < 3; i++) await settle();
+  for (const pc of [a, b]) {
+    assert.deepEqual(pc.vault.list().map((info) => [info.id, info.kind]).sort(), [['gotcha-ag_ben', 'app-key'], ['gotcha-ag_mira', 'app-key']], pc.id);
+    assert.deepEqual([(await own(pc, 'ag_mira')).value, (await own(pc, 'ag_ben')).value], ['ga-made-by-a', 'ga-made-later'], pc.id);
+    await assert.rejects(pc.vault.use('gotcha-ag_ben', 'ag_ben'), { code: 'forbidden' }, `${pc.id}: its handle opens nothing there either`);
+    assert.ok(!all(pc, net).includes('ga-made'), `${pc.id}: no value in the logs or the change list`);
+  }
+});
+
 /** The ids whose value `pc`'s accounts hear of as swapped from now on. */
 function swaps(pc: ReturnType<typeof withVault>): string[] {
   const heard: string[] = [];
