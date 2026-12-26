@@ -136,16 +136,6 @@ export async function readPicked(id: string): Promise<Picked | undefined> {
   if (kept?.scope === pickedScope() && kept.blob instanceof Blob && typeof kept.name === 'string') return kept;
 }
 
-/** Its chat took another id (lib/moved-ids.ts): a pick goes up only for the chat it was made in. */
-export async function movePicked(id: string, conversationId: string): Promise<void> {
-  if (!isLocalFile(id)) return;
-  const entry = live.get(id);
-  if (entry) entry.file.conversationId = conversationId;
-  await entry?.saved;
-  const file = await pageStorage?.get(id) as Scoped | undefined;
-  if (file?.scope === pickedScope() && file.blob instanceof Blob) await pageStorage?.set(id, { ...file, conversationId });
-}
-
 export async function localFileBlob(id: string): Promise<Blob | undefined> {
   return (await readPicked(id))?.blob;
 }

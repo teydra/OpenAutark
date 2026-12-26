@@ -1,5 +1,5 @@
-// Sidebar chat list: its header data (chatListHeader – "Chats" with the in-place search and, while a linked device's
-// chats come in, the loading sign, drawn by the frame's side header row), "Decisions for you" while the person has to-dos (opens the Tasks page), one flat list (pinned first, then
+// Sidebar chat list: its header data (chatListHeader – "Chats" with the in-place search, drawn by the frame's side header
+// row), "Decisions for you" while the person has to-dos (opens the Tasks page), one flat list (pinned first, then
 // recent activity – list-order.ts) of chats active in the last 7 days (pinned, unread, at work or with open tasks
 // always – recent.ts), then collapsed, muted sections "Older than 7 days", "Team activity" (agent-only rooms) and "Archived" (archive.ts listSection). App-owned system chats and task rooms are never rows.
 // Sub-chats and the person's 1:1s with sub-agents sit under their parent (nestChats, one level); a parent starts closed and
@@ -13,11 +13,11 @@
 import { useEffect, useState } from 'preact/hooks';
 import { signal } from '@preact/signals';
 import type { ConversationSummary, Message } from '../../shared/model/chat.ts';
-import { AgentAvatar, Icon, Spinner } from '../lib/ui.tsx';
+import { AgentAvatar, Icon } from '../lib/ui.tsx';
 import type { HeaderProps } from '../lib/header.tsx';
 import { Marked } from '../lib/mark.tsx';
 import { DESTINATIONS } from '../lib/vocab.ts';
-import { activeConversationId, agentMap, agentName, agents, conversationMap, conversations, forYouCount, loadingSign } from '../lib/store.ts';
+import { activeConversationId, agentMap, agentName, agents, conversationMap, conversations, forYouCount } from '../lib/store.ts';
 import { personLabel } from '../lib/chat-naming.ts';
 import { draftText } from './composer/draft.ts';
 import { chatTitle } from '../lib/chat-face.tsx';
@@ -27,7 +27,6 @@ import { findAgents, teamLine } from './people-search.ts';
 import { RECENT_DAYS, splitRecent } from './recent.ts';
 import { runsIn } from '../lib/working.ts';
 import { focusMessage } from '../lib/shell-state.ts';
-import { movedIn, onIdsMoved } from '../lib/moved-ids.ts';
 import { listTime } from '../lib/format.ts';
 import { listSection, type ListSection } from './archive.ts';
 import { useFindInChat } from './details/find-in-chat.ts';
@@ -48,12 +47,11 @@ function hitAuthor(message: Message): string {
 /** The search of the list, shared by its header (field in the title's place) and the rows. */
 const search = signal({ open: false, query: '' });
 
-/** The Chats side header: "Chats" and the magnifier, whose field takes the title's place; while a linked device's chats come in it says so, with a sign. */
+/** The Chats side header: "Chats" and the magnifier, whose field takes the title's place. */
 export function chatListHeader(): HeaderProps {
   const state = search.value;
   return {
-    title: loadingSign.value ? 'Loading chats…' : DESTINATIONS.chats,
-    cells: loadingSign.value ? [{ id: 'loading', slot: <span title="Loading chats"><Spinner size={16} label="Loading chats" /></span> }] : undefined,
+    title: DESTINATIONS.chats,
     search: {
       label: 'Search chats and people', placeholder: 'Name, role or chat', open: state.open, query: state.query,
       onQuery: (query) => { search.value = { ...search.peek(), query }; },
@@ -98,17 +96,6 @@ const lately = (id: string): boolean => Date.now() - (recent[id] ?? 0) < RECENT_
 /** Sub-chats once shown under a closed parent (unread, open, lately used): they stay until its caret is used, so moving
  * between chats never takes a row away under the pointer. */
 const keptChildren = new Set<string>();
-
-onIdsMoved((to) => {
-  treeChoice.value = movedIn(treeChoice.peek(), to);
-  remember(TREE_KEY, JSON.stringify(treeChoice.peek()));
-  const opened = movedIn({ ...recent }, to), kept = movedIn([...keptChildren], to);
-  for (const id of Object.keys(recent)) delete recent[id];
-  Object.assign(recent, opened);
-  saveRecent();
-  keptChildren.clear();
-  for (const id of kept) keptChildren.add(id);
-});
 
 function setTree(id: string, open: boolean, children: readonly { id: string }[] = []): void {
   for (const child of children) {

@@ -5,7 +5,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import type { ConversationSummary, Member, Message, StatusLine } from '../../../src/shared/model/chat.ts';
-import { captureStart, catchUp, isNew, unreadHere } from '../../../src/ui/chat/catch-up.ts';
+import { captureStart, catchUp, isNew } from '../../../src/ui/chat/catch-up.ts';
 
 const CHAT = 'ch_launch';
 const T0 = Date.UTC(2026, 9, 1, 9, 0);
@@ -57,19 +57,6 @@ test('captureStart: the person\'s cursor before markRead – only with something
   assert.equal(captureStart(chat(3, 12, { members: [member('ag_manager', 0), member('ag_mia', 0)] })), null, 'no human member');
   assert.equal(captureStart(chat(3, 12, { members: [member('human', 12, { leftAt: 5 }), member('ag_manager', 0)] })), null, 'the person left');
   assert.equal(captureStart(chat(3, 12, { settings: { system: 'todo' } })), null, 'app-owned chat');
-});
-
-test('unreadHere: while chats come in the lines say it, since the summary is the one from before', () => {
-  const lines = [msg('ag_manager', { seq: 12 }), msg('ag_manager', { seq: 13 })];
-  assert.equal(unreadHere(chat(2, 12), [], false), true, 'the summary says so');
-  assert.equal(unreadHere(chat(0, 12), lines, false), false, 'else the summary alone counts');
-  assert.equal(unreadHere(chat(0, 12), lines, true), true);
-  assert.equal(unreadHere(chat(0, 13), lines, true), false, 'read up to the last one');
-  assert.equal(unreadHere(chat(0, 12), [msg('human', { seq: 13 }), status('note', 'x', { seq: 14 })], true), false, 'the person\'s own and silent ones');
-  const done = [status('task_done', 'Done: x', { seq: 14 })];
-  assert.deepEqual([unreadHere(chat(0, 12), done, true), unreadHere(chat(0, 14), done, true)], [true, false], 'a finished task counts, as in the summary');
-  assert.equal(unreadHere(chat(0, 12, { members: [member('ag_manager', 0)] }), lines, true), false, 'the person is not in it');
-  assert.deepEqual(captureStart(chat(0, 12), true), { seq: 12 }, 'so the divider has its place too');
 });
 
 test('isNew follows the unread rule: after the cursor, not silent, not written by the person', () => {

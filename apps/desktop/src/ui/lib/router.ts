@@ -218,20 +218,6 @@ export function canGoBack(): boolean {
   return !!state && (state[PUSHED] === true || state['autark-layer'] === true);
 }
 
-/** This PC's things took other ids (lib/moved-ids.ts): the same page stays open, under the address it has now. */
-export function moveRoutes(to: (id: string) => string): void {
-  const moved = (at: Route): Route => Object.fromEntries(Object.entries(at).map(([key, value]) => [key, typeof value === 'string' ? to(value) : value])) as Route;
-  lastWorkRoute = moved(lastWorkRoute);
-  lastWorkspace = moved(lastWorkspace);
-  const next = moved(route.value), hash = formatRoute(next);
-  const same = hash === formatRoute(route.value);
-  if (same && !history.state) return;
-  // the marks of this entry (GROUP_PROFILE, ORIGIN, WORK_BEHIND) are addresses too, also on a page without an id (Settings)
-  const marks = Object.entries((history.state ?? {}) as Record<string, unknown>).map(([key, value]) => [key, typeof value === 'string' && value.startsWith('#/') ? formatRoute(moved(parseRoute(value))) : value]);
-  history.replaceState(Object.fromEntries(marks), '', hash);
-  if (!same) route.value = next;
-}
-
 /** Removal can finish on the profile or after Back has already opened Settings. */
 export function personRemoved(personId: string): void {
   const current = route.value;

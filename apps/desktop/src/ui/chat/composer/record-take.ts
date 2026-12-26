@@ -13,10 +13,9 @@ import type { Attachment } from '../../../shared/model/chat.ts';
 import { heldTakes } from '../../blocks/ui/media-devices.ts';
 import { uploadMedia } from '../../lib/files.ts';
 import type { UploadRpc } from '../../lib/files.ts';
-import { movedKey, onIdsMoved } from '../../lib/moved-ids.ts';
 import { platform } from '../../lib/platform.ts';
 import { takeExtension, takeTime } from '../../lib/take-name.ts';
-import { dropTake, moveTakes } from '../../pwa/idb.ts';
+import { dropTake } from '../../pwa/idb.ts';
 import { draftFor, flushDraft, updateDraft } from './draft.ts';
 
 export type RecordKind = 'audio' | 'video';
@@ -25,9 +24,6 @@ export type RecordKind = 'audio' | 'video';
 export function recordKey(conversationId: string): string {
   return `compose:${conversationId}`;
 }
-
-/** An unsent recording stays with its chat, and an ask's with its task (every window of this device reads the same store). */
-onIdsMoved((to, first) => { if (first) void moveTakes((key) => movedKey(key, to)); });
 
 /** "Recording 2026-11-16 14-03.webm" / "Video 2026-11-16 14-03.webm". */
 export function recordName(mime: string, at: Date): string {

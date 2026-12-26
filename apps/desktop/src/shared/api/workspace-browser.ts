@@ -48,19 +48,6 @@ export interface SideSpace { shown?: string; tabs: SideEntry[] }
 /** The tabs of every space, as side-tabs.json holds them. */
 export type SideSpaces = Record<string, SideSpace>;
 
-/**
- * The spaces after ids changed (runtime/numbers, 'ids.moved'): a chat's or an agent's space, and every panel that shows
- * one, goes by the id it has now. Paths, addresses and titles stay as they are.
- */
-export function movedSpaces<T extends { id: string }, S extends { shown?: string; tabs: readonly T[] }>(spaces: Record<string, S>, to: (id: string) => string): Record<string, S> {
-  const named = (id: string): string => id.replace(/^((?:chat|agent|person|notes|video):)(.*)$/, (_, kind: string, rest: string) => kind + to(rest));
-  const tab = (entry: T): T => {
-    const { conversationId, agentId } = entry as { conversationId?: unknown; agentId?: unknown };
-    return { ...entry, id: named(entry.id), ...(typeof conversationId === 'string' ? { conversationId: to(conversationId) } : {}), ...(typeof agentId === 'string' ? { agentId: to(agentId) } : {}) };
-  };
-  return Object.fromEntries(Object.entries(spaces).map(([key, space]) => [named(key), { ...space, ...(space.shown === undefined ? {} : { shown: named(space.shown) }), tabs: space.tabs.map(tab) }]));
-}
-
 /** The tab's last download (saved to <workspace>/downloads/personal). */
 export interface TabDownload { name: string; state: 'saving' | 'saved' | 'failed' }
 /** The agent that opened a tab, and the chat it worked for (after a restart agentName may be empty: its id still names it). */

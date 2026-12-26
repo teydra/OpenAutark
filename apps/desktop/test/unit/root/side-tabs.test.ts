@@ -1,6 +1,5 @@
 // A deleted chat's space leaves <data>/side-tabs.json (src/runtime/root/side-tabs.ts): only that space, the rest as it
-// was; no file, or a chat without a space: nothing is written; a broken file stays as it is. When this PC's ids move,
-// the tabs beside a chat follow it, also where one chat's new id is another's old one.
+// was; no file, or a chat without a space: nothing is written; a broken file stays as it is.
 // Owns: these assertions only.
 
 import { test } from 'node:test';
@@ -8,7 +7,7 @@ import assert from 'node:assert/strict';
 import { existsSync, mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { watchMovedChats, watchRemovedChats, withoutChatSpace } from '../../../src/runtime/root/side-tabs.ts';
+import { watchRemovedChats, withoutChatSpace } from '../../../src/runtime/root/side-tabs.ts';
 
 const DOC = { version: 2, spaces: {
   global: { shown: 'tasks', tabs: [{ id: 'tasks', panel: 'tasks' }] },
@@ -47,34 +46,4 @@ test('on conversation.removed the file changes; a missing or broken file is left
   removed({ id: 'ch_2' });
   assert.equal(readFileSync(file, 'utf8'), '{ half written');
   assert.equal(warnings.length, 1);
-});
-
-test('ids that move take their tabs along; a missing or broken file, and one without such a chat, is left alone', (t) => {
-  const dataDir = mkdtempSync(path.join(os.tmpdir(), 'side-tabs-moved-'));
-  t.after(() => rmSync(dataDir, { recursive: true, force: true }));
-  const file = path.join(dataDir, 'side-tabs.json');
-  const warnings: string[] = [];
-  let moved: (data: { sources: Array<[string, string]> }) => void = () => undefined;
-  watchMovedChats({ dataDir, bus: { on: (_event, listener) => { moved = listener; } }, log: { warn: (message) => warnings.push(message) } });
-  const sources: Array<[string, string]> = [['1.1', '1.2'], ['1.2', '1.3']]; // 1.2 is the first one's new number and the second one's old one
-
-  moved({ sources });
-  assert.equal(existsSync(file), false, 'no file is made');
-
-  const beside = (id: string, url: string) => ({ shown: `notes:${id}`, tabs: [{ id: 'web-a', url }, { id: `notes:${id}`, panel: 'notes', conversationId: id }] });
-  const spaces = { global: DOC.spaces.global, 'chat:1.1.7': beside('1.1.7', 'https://a.example/1.1.7'), 'chat:1.2.7': beside('1.2.7', 'https://b.example/'), 'chat:4.1.7': beside('4.1.7', 'https://c.example/') };
-  writeFileSync(file, JSON.stringify({ version: 2, spaces }));
-  moved({ sources });
-  assert.deepEqual(JSON.parse(readFileSync(file, 'utf8')), { version: 2, spaces: {
-    global: DOC.spaces.global, 'chat:1.2.7': beside('1.2.7', 'https://a.example/1.1.7'), 'chat:1.3.7': beside('1.3.7', 'https://b.example/'), 'chat:4.1.7': beside('4.1.7', 'https://c.example/'),
-  } }, 'each chat keeps its own tabs, and an address stays as it is');
-
-  const before = statSync(file).mtimeMs;
-  moved({ sources: [['9.1', '9.2']] });
-  assert.equal(statSync(file).mtimeMs, before, 'nothing of these ids in it: not rewritten');
-
-  writeFileSync(file, '{ half written');
-  moved({ sources });
-  assert.equal(readFileSync(file, 'utf8'), '{ half written');
-  assert.equal(warnings.length, 0);
 });

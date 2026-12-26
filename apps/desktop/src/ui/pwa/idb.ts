@@ -156,14 +156,6 @@ export function loadTake(key: string): Promise<StoredTake | undefined> {
   }).catch(() => undefined);
 }
 
-/** The chats and tasks took other ids (chat/composer/record-take.ts): each take follows its key, all of them in one go. */
-export function moveTakes(moved: (key: string) => string): Promise<void> {
-  return serial(async () => {
-    const takes = (await idbEntries(TAKE_PREFIX)).filter(([key]) => moved(key) !== key);
-    if (takes.length) await idbBatch([...takes.map(([key]) => ({ key })), ...takes.map(([key, value]) => ({ key: moved(key), value }))]);
-  }).catch(() => undefined);
-}
-
 /** Deletes the takes older than a week, also those whose widget never mounts again. */
 export function sweepTakes(): Promise<void> {
   return serial(sweepStale).catch(() => undefined);
