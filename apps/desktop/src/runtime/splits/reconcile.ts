@@ -15,8 +15,9 @@
 // starts: its lanes and turns are empty then, so a parent run still marked 'running' is a crash's leftover.
 // The attempt after a restart's put-back reads why it runs again (RESTART_NOTE in its input; the runner notes it at the start).
 // A part that stays with a chat or task (stays.ts) rests again when its last turn had come to its end, by the rules of
-// stay-life.ts stayTurn; one whose turn was cut runs again from the same bookmark, with the same notes. Its runs count since
-// it last rested. One whose place went while the app was off ends here (runner.ts leavePlaces).
+// stay-life.ts stayTurn; one whose turn was cut runs again from the same bookmark, with the same notes, unless a person had
+// stopped that turn: then it rests, or ends where its turn's end would have ended it. Its runs count since it last
+// rested. One whose place went while the app was off ends here (runner.ts leavePlaces).
 // Owns: those repairs and the put-back rule. Never: runs a turn, or re-wakes a group that settled before the restart (its wake is durable).
 
 import { SPLIT_LIMITS, type Split } from '../../shared/model/splits.ts';
@@ -33,7 +34,7 @@ import { releaseEnded } from './release.ts';
 import { endedItself } from './results.ts';
 import type { SplitRunner } from './runner.ts';
 import { letGo, stayTurn } from './stay-life.ts';
-import { stays } from './stays.ts';
+import { stayOf, stays } from './stays.ts';
 
 export const RESTART_AGAIN = 'The app stopped while this part ran; it runs once more.';
 const RESTART_FAILED = 'The app stopped while this part ran, too many times; it does not run again.';
@@ -106,20 +107,24 @@ export function reconcileSplits(core: SplitCore, runner: SplitRunner): SplitReco
     const last = turnsOf(core.deps, split.id).at(-1); // of one that stays: undefined when the app stopped before the turn it was started for
     const over = last !== undefined && (last.status === 'done' || endedItself(core.deps.runs, last) !== undefined);
     const end = over ? partEnd(core.deps, { agentId: split.agentId, splitId: split.id }, last.id) : undefined;
-    const goesOn = end !== undefined && 'goesOn' in end;
-    const stayed = over ? stayTurn(core, split, { runId: last.id, status: 'done', ...(goesOn ? { goesOn } : {}) }, true) : undefined;
+    const runId = last?.id ?? '';
+    const stopped = stayOf(core.deps.db, split.id)?.stopped; // by a person, and the app ended before that turn's end was here
+    if (stopped !== undefined) core.commands.drop(split.id, stopped);
+    const goesOn = end !== undefined && 'goesOn' in end && stopped === undefined;
+    const stayed = over || stopped !== undefined ? stayTurn(core, split, { runId, status: over ? 'done' : 'stopped', ...(goesOn ? { goesOn } : {}) }, over) : undefined;
     const called = core.calledBack.get(split.id);
     if (stayed === 'rests') out.requeued++;
     else if (goesOn && stayed === undefined) {
       core.repo.updateSplit(split.id, { status: 'queued', attempts: Math.max(0, split.attempts - 1), error: FROM_HANDOVER });
       out.requeued++;
-    } else if (over && stayed === undefined && called === undefined && core.commands.open(split.id) && waitsForCommand(core.deps, split.id, last.id)) {
+    } else if (over && stayed === undefined && called === undefined && core.commands.open(split.id) && waitsForCommand(core.deps, split.id, runId)) {
       core.repo.updateSplit(split.id, { status: 'queued', attempts: Math.max(0, split.attempts - 1), error: COMMAND_WAIT });
       out.requeued++;
-    } else if (over) { // journaled as done, or its own end was; the app stopped before the part was told (or committed)
-      const outcome = end && 'unfinished' in end && stayed === undefined && called === undefined ? { status: 'failed' as const, error: end.unfinished } : { status: 'done' as const };
-      if (split.worktree) runner.finishThenEnd(split, last.id, outcome);
-      else core.repo.updateSplit(split.id, { error: undefined, ...outcome, endedAt: now, notify: wakesOrigin(core.deps.runs, split, last.id, called) });
+    } else if (over || stopped !== undefined) { // journaled as done, its own end was, or a person stopped it; the app ended before the part was told (or committed)
+      const outcome = !over && stayed === undefined ? { status: 'stopped' as const, error: stopped }
+        : end && 'unfinished' in end && stayed === undefined && called === undefined ? { status: 'failed' as const, error: end.unfinished } : { status: 'done' as const };
+      if (split.worktree) runner.finishThenEnd(split, runId, outcome);
+      else core.repo.updateSplit(split.id, { error: undefined, ...outcome, endedAt: now, notify: wakesOrigin(core.deps.runs, split, runId, called) });
       out.finished++;
     } else if (mayPutBack(core, split)) {
       core.repo.updateSplit(split.id, { status: 'queued', attempts: Math.max(0, split.attempts - 1), error: RESTART_AGAIN });

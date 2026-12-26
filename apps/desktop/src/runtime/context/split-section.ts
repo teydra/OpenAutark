@@ -14,7 +14,7 @@ import type { RuntimeServices } from '../contracts.ts';
 import type { SplitProgress } from '../contracts/splits.ts';
 import type { Agent } from '../../shared/model/org.ts';
 import type { AgentActivity, RunItem } from '../../shared/model/runs.ts';
-import { ACTIVE_SHOWN, TOLD_ORIGIN, isSplitThread, splitThread, type SplitGroupView, type SplitView } from '../../shared/model/splits.ts';
+import { ACTIVE_SHOWN, SPLIT_LIMITS, SPLIT_TERMINAL, TOLD_ORIGIN, isSplitThread, splitThread, type SplitGroupView, type SplitView } from '../../shared/model/splits.ts';
 import { excerpt } from '../../shared/text/chat-names.ts';
 import { answerOf } from '../splits/results.ts';
 import { stayOf } from '../splits/stays.ts';
@@ -39,8 +39,8 @@ export function ultraNote(message: { authorKind?: string; meta?: { ultra?: unkno
 export const PART_STANDS = 'All of my standing text holds here as in my own turns: I carry the piece to its end the way I would. '
   + 'What my brief leaves open I decide; a limit it names is my origin\'s word.';
 
-/** A split turn's facts as the split service has them (both absent when it does not know the split); `stay`: where it stays and since when. */
-export interface SplitFacts { split?: SplitView; group?: SplitGroupView; stay?: string }
+/** A split turn's facts as the split service has them (both absent when it does not know the split); `stay`: where it stays and since when, `stayTask`: the task it stays with. */
+export interface SplitFacts { split?: SplitView; group?: SplitGroupView; stay?: string; stayTask?: string }
 
 /** The facts of a split's thread; undefined for every other thread. */
 export function splitFacts(services: StayServices & Pick<RuntimeServices, 'log'>, thread: string | undefined): SplitFacts | undefined {
@@ -48,7 +48,7 @@ export function splitFacts(services: StayServices & Pick<RuntimeServices, 'log'>
   try {
     const found = services.splits?.get(thread.slice(splitThread('').length));
     const stay = found && services.db ? stayOf(services.db, found.split.id) : undefined;
-    return found ? { split: found.split, group: found.group, ...(stay ? { stay: staysSince(services, stay) } : {}) } : {};
+    return found ? { split: found.split, group: found.group, ...(stay ? { stay: staysSince(services, stay), ...(stay.taskId ? { stayTask: stay.taskId } : {}) } : {}) } : {};
   } catch (error) {
     services.log?.debug('split facts unavailable', { thread, error: String(error) });
     return {};
@@ -60,7 +60,7 @@ const TELLS = 'What would change another\'s piece I tell them as soon as I see i
 const ENDS = 'My result goes back to my origin the moment I end, also while my other parts still work: finished, with what shows it, or not finished, with what is missing. My last step is `agents.split_tell` {to: "origin", end, text}: end "wake" when my result lets my origin start or decide something now, "quiet" when it only counts beside the others. What a chat should see now I post there myself.'
   + ' Only when my piece goes on in one task or chat for days do I stay there instead of ending: `agents.split_tell` {to: "origin", stay: "<its id>"}, and new lines there come to me.';
 /** … and when it stays with a task or chat. */
-const staysOn = (place: string) => `I stay with ${place}: new lines there come to me and not to my origin, and my answer goes out there with \`chat.send\`, because nobody reads my last words. Whoever writes there writes to all of me, and only I see it. So a line beside my piece gets its answer too, also when my brief holds me to one job: I give it myself, or where I cannot, I ask my origin (\`agents.split_tell\` {to: "origin", text}) and say there what comes of it. When a turn is over I rest until something new comes. `
+const staysOn = (place: string, task?: string) => `I stay with ${place}: new lines there come to me and not to my origin, and my answer goes out there with \`chat.send\`, because nobody reads my last words. Whoever writes there writes to all of me, and only I see it. So a line beside my piece gets its answer too, also when my brief holds me to one job: I give it myself, or where I cannot, I ask my origin (\`agents.split_tell\` {to: "origin", text}) and say there what comes of it. When a turn is over I rest until something new comes. ${task ? `How that task and the to-dos around it stand I read with \`tasks.list\` {id: "${task}"}. ` : ''}`
   + 'When the work there is over I end myself: `agents.split_tell` {to: "origin", end, text}, end "wake" when my origin can start or decide something with it now, else "quiet"; text is my result and names the lines there that hold for longer.';
 
 /** The 'split' section of a part's turn: which piece of the whole is mine, who has the rest, and where my work goes. */
@@ -68,12 +68,14 @@ export function splitSection(facts: SplitFacts): string {
   const { split, group } = facts;
   if (!split) return `## My part\nThis turn is a part of me that owns one piece, the one in my input; my origin and my other parts carry the rest. ${PART_STANDS}`;
   const piece = `“${excerpt(split.title, 80)}”`;
-  const others = (group?.splits ?? []).filter((item) => item.id !== split.id).map((item) => `#${item.idx} ${excerpt(item.title, 80)}`);
+  const all = (group?.splits ?? []).filter((item) => item.id !== split.id);
+  // One that stays for days adds helpers again and again: beyond a full group only those that have not ended are named.
+  const others = (all.length > SPLIT_LIMITS.partsPerCall ? all.filter((item) => !SPLIT_TERMINAL.includes(item.status)) : all).map((item) => `#${item.idx} ${excerpt(item.title, 80)}`);
   return [
     `## My part #${split.idx} of ${split.of}`,
     `This turn is a part of me that owns ${piece}${group?.goal ? ` (the whole: ${excerpt(group.goal, 400)})` : ''}; my origin${others.length ? ' and my other parts carry' : ' carries'} the rest. ${PART_STANDS}`,
     ...(others.length ? [`My other parts: ${others.join('; ')}.`] : []),
-    `${TELLS} ${facts.stay ? staysOn(facts.stay) : ENDS}`,
+    `${TELLS} ${facts.stay ? staysOn(facts.stay, facts.stayTask) : ENDS}`,
     split.worktree
       ? `I work in my own git worktree${split.branch?.name ? ` (branch ${split.branch.name})` : ''} and leave my changes uncommitted: the app commits them on that branch when I end, and my origin merges it.`
       : 'We share the working folder, so I keep to the files of my part.',

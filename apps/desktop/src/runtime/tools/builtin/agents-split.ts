@@ -10,7 +10,7 @@
 // (S3: a 'fork' part forks the finished turn), their results come back in one block on the next turn on that thread (S6).
 // Owner 15.11.2026 ("wie wenn jemand einfach eine zweite CLI-Sitzung startet … kann auch gut ein anderes Modell nehmen"):
 // a part starts fresh from its brief unless it asks for 'fork' (splits/validate.ts).
-// B-083: a part's own agents.split adds parts to its group (depth 1, the group holds at most partsPerCall) – they start
+// B-083: a part's own agents.split adds parts to its group (depth 1, the group holds at most partsPerCall not ended) – they start
 // at once, its group already runs.
 // 08.12.2026: a part that will not run on the model it names says so in the answer (`instead`, insteadOf).
 // KI-Runde 17.11.2026 (managers' briefs lacked their parts, parts ran on the origin's model): the brief's description names
@@ -56,7 +56,7 @@ const PART_SCHEMA = {
     model: { type: 'string', minLength: 1, maxLength: 200, description: "A model by name or family; default mine. As little as does this part's hardest step well." },
     effort: { type: 'string', enum: [...EFFORT_ORDER] },
     temperature: { type: 'number', minimum: 0, maximum: TEMPERATURE_MAX },
-    after: { type: 'array', items: { type: 'integer', minimum: 1, maximum: SPLIT_LIMITS.partsPerCall - 1 }, maxItems: SPLIT_LIMITS.partsPerCall - 1, description: 'The parts it waits for, by their place in this list, counted from 1.' },
+    after: { type: 'array', items: { type: 'integer', minimum: 1 }, maxItems: SPLIT_LIMITS.partsPerCall - 1, description: 'The parts it waits for, by their place in this list, counted from 1. When a part of me splits: by their numbers in its group, where the new ones follow the last.' },
     notify: { type: 'boolean', description: 'true: I need its result first, so its end wakes me, or ends my wait, while the others work.' },
     worktree: { type: 'boolean', description: 'true: its own git worktree for file changes; agents.split_merge brings them in.' },
     chat: { type: 'string', minLength: 1, maxLength: 80, description: 'The chat its work is for.' },
@@ -164,7 +164,7 @@ const results = defineTool<{ group?: string; part?: number; lastSteps?: number }
     type: 'object',
     properties: {
       group: { type: 'string', minLength: 1, maxLength: 80, description: 'Default my newest group; a group of any thread by its id.' },
-      part: { type: 'integer', minimum: 1, maximum: SPLIT_LIMITS.partsPerCall, description: 'One part, by its number.' },
+      part: { type: 'integer', minimum: 1, description: 'One part, by its number.' },
       lastSteps: { type: 'integer', minimum: 1, maximum: STEPS_MAX, description: 'A number up to 30, e.g. 5: instead of results, the last n commands of each part still at work.' },
     },
     additionalProperties: false,

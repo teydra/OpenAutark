@@ -4,7 +4,8 @@
 // Effort scale, a temperature 0..2 (B-083), `after` naming only lower parts, a worktree part only with a working folder.
 // How many groups an agent has at work is no check (22.12.2026): PARTS_AT_ONCE bounds the running parts of all of them.
 // B-083 (owner 08.11.2026: parts are the agent): a part's own call adds parts to its group – depth stays 1, the group holds
-// at most partsPerCall parts, the new parts are numbered after the group's and their `after` names group numbers.
+// at most partsPerCall parts that have not ended (one that stays for days adds helpers again and again), the new parts are
+// numbered after all of the group's and their `after` names group numbers.
 // checkTune checks what agents.split_tell changes on a part (model, effort, temperature) the same way.
 // Whether the working folder can give a part its own worktree needs git (asynchronous): the runner checks it when the
 // part starts and fails that part with git's reason (runner.ts) – create stays synchronous.
@@ -12,7 +13,7 @@
 
 import { WorkforceError, type ErrorCode } from '../../shared/errors.ts';
 import type { Effort, ModelInfo } from '../../shared/model/providers.ts';
-import { SPLIT_LIMITS, type SplitContext, type SplitGroup, type SplitPartInput } from '../../shared/model/splits.ts';
+import { SPLIT_LIMITS, SPLIT_TERMINAL, type SplitContext, type SplitGroup, type SplitPartInput } from '../../shared/model/splits.ts';
 import type { SplitCreateContext } from '../contracts/splits.ts';
 import { EFFORT_ORDER } from '../models/efforts.ts';
 import { catalogModel } from '../agents/next-route.ts';
@@ -124,9 +125,11 @@ export function checkCreate(core: SplitCore, ctx: SplitCreateContext, input: { g
   if (ctx.split) {
     const group = core.repo.getGroup(ctx.split.groupId);
     if (!group || group.agentId !== ctx.agentId || group.status !== 'running') no('My group is no longer at work, so I add no parts to it.', 'conflict');
-    const offset = core.repo.listSplits({ groupId: group!.id }).length;
-    const room = Math.max(0, SPLIT_LIMITS.partsPerCall - offset);
-    if (count < 1 || count > room) no(`My group has ${offset} parts and holds ${SPLIT_LIMITS.partsPerCall}: I add 1–${room} (got ${Array.isArray(given) ? count : 'none'}).`, room ? 'bad_request' : 'conflict');
+    const there = core.repo.listSplits({ groupId: group!.id });
+    const offset = there.length;
+    const live = there.filter((split) => !SPLIT_TERMINAL.includes(split.status)).length;
+    const room = Math.max(0, SPLIT_LIMITS.partsPerCall - live);
+    if (count < 1 || count > room) no(`My group has ${live} parts that have not ended and holds ${SPLIT_LIMITS.partsPerCall} of them: ${room ? `I add 1–${room}` : 'I add more when one ends'} (got ${Array.isArray(given) ? count : 'none'}).`, room ? 'bad_request' : 'conflict');
     const parts = (given as SplitPartInput[]).map((part, index) => partOf(core, group!.cwd, part, offset + index + 1));
     return { goal: group!.goal, parts, group: group!, offset };
   }

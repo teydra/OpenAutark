@@ -51,6 +51,8 @@ export interface Stay {
   given?: number;
   /** `rung` as that turn started: it has read that far at least, also when a stop or a crash kept it from saying how far. */
   had?: number;
+  /** Why a person stopped the turn that runs, until that turn's end is here: after a restart in between it does not run again either. */
+  stopped?: string;
   /** Its origin called it back (agents.split_tell {end}), and whether with "wake": it has one last turn, also after a restart. */
   called?: boolean;
   /** Whose task it was as the stay began: with a task given to somebody else since then, its place is gone (stay-life.ts). */
@@ -163,6 +165,14 @@ export function callStay(s: Store, splitId: string, wake: boolean): void {
   });
 }
 
+/** A person stopped the turn that runs. One that had not begun yet was stopped at what waited for it: that is read as well. */
+export function stopStay(s: Store, splitId: string, why: string): void {
+  s.db.tx(() => {
+    const stay = stayOf(s.db, splitId);
+    if (stay) save(s, { ...stay, given: stay.given ?? stay.notes.length, had: stay.had ?? stay.rung, stopped: why });
+  });
+}
+
 /** A turn of the part starts: the notes it is given. After a turn that failed they are the same ones again. */
 export function startStay(s: Store, splitId: string): StayNote[] {
   return s.db.tx(() => {
@@ -182,7 +192,7 @@ export function turnRead(s: Store, splitId: string, reached: number | undefined,
   return s.db.tx(() => {
     const stay = stayOf(s.db, splitId);
     if (!stay) return undefined;
-    const { given = 0, had = 0, came: before = [], goesOn: _goesOn, ...rest } = stay;
+    const { given = 0, had = 0, came: before = [], goesOn: _goesOn, stopped: _stopped, ...rest } = stay;
     const rests = then === 'rests';
     const seen = Math.max(stay.seen, Math.min(reached ?? had, lastSeq(s.db, stay.conversationId)));
     const came = !before.length ? [] : s.db.all<{ id: string }>(
@@ -206,7 +216,7 @@ export function fellBack(s: Store, splitId: string): void {
   s.db.tx(() => {
     const stay = stayOf(s.db, splitId);
     if (!stay) return;
-    const { given: _given, had: _had, ...rest } = stay;
+    const { given: _given, had: _had, stopped: _stopped, ...rest } = stay;
     save(s, { ...rest, rests: stay.restedAt !== undefined && !stay.goesOn });
   });
 }

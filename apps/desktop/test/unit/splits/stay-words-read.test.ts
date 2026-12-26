@@ -20,8 +20,27 @@ test('the staying part reads where it stays, how it answers there and how it end
   const w = stayWorld();
   const { id } = resting(w);
   const text = section(w, id);
-  assert.ok(text.includes(`${TOLD} I stay with “Backups” (${w.task}) since Thu 29 Oct: new lines there come to me and not to my origin, and my answer goes out there with \`chat.send\`, because nobody reads my last words. Whoever writes there writes to all of me, and only I see it. So a line beside my piece gets its answer too, also when my brief holds me to one job: I give it myself, or where I cannot, I ask my origin (\`agents.split_tell\` {to: "origin", text}) and say there what comes of it. When a turn is over I rest until something new comes. When the work there is over I end myself: \`agents.split_tell\` {to: "origin", end, text}, end "wake" when my origin can start or decide something with it now, else "quiet"; text is my result and names the lines there that hold for longer.`), text);
+  assert.ok(text.includes(`${TOLD} I stay with “Backups” (${w.task}) since Thu 29 Oct: new lines there come to me and not to my origin, and my answer goes out there with \`chat.send\`, because nobody reads my last words. Whoever writes there writes to all of me, and only I see it. So a line beside my piece gets its answer too, also when my brief holds me to one job: I give it myself, or where I cannot, I ask my origin (\`agents.split_tell\` {to: "origin", text}) and say there what comes of it. When a turn is over I rest until something new comes. How that task and the to-dos around it stand I read with \`tasks.list\` {id: "${w.task}"}. When the work there is over I end myself: \`agents.split_tell\` {to: "origin", end, text}, end "wake" when my origin can start or decide something with it now, else "quiet"; text is my result and names the lines there that hold for longer.`), text);
   assert.doesNotMatch(text, /My last step is/);
+});
+
+test('in a chat that belongs to no task it reads of none', () => {
+  const w = stayWorld();
+  const { id } = w.row(w.split([{ title: 'Questions', brief: 'Answer what they ask.' }]));
+  w.splits.stayWith(id, { conversationId: w.s.chats.create({ agentIds: [AVA], createdBy: 'human', title: 'Questions' }).id });
+  const text = section(w, id);
+  assert.match(text, /I stay with “Questions”/);
+  assert.doesNotMatch(text, /tasks\.list/);
+});
+
+test('beyond a full group a part is told only the parts that have not ended', () => {
+  const w = stayWorld();
+  const { group, split } = w.splits.get(w.row(w.split([{ title: 'Backups', brief: 'Look after the backups.' }])).id)!;
+  const others = (count: number) => Array.from({ length: count }, (_, at) => ({ ...split, id: `spl_${at + 2}`, idx: at + 2, title: `Helper ${at + 2}`, status: at < 2 ? 'done' as const : 'running' as const }));
+  const told = (count: number) => splitSection({ split, group: { ...group, splits: [split, ...others(count)] } });
+  assert.match(told(3), /#2 Helper 2; #3 Helper 3; #4 Helper 4/);
+  assert.doesNotMatch(told(101), /Helper 2;|Helper 3;/);
+  assert.match(told(101), /#4 Helper 4/);
 });
 
 test('a part without a stay reads how it comes back, and in one sentence that it can take a place itself', () => {
