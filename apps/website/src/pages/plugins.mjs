@@ -19,7 +19,7 @@ const sections = [
 const h2 = (id, style = '') => `<h2 id="${id}"${style}>${sections.find((s) => s[0] === id)[2]}</h2>`;
 
 const kinds = [
-  ['sun', 'A dashboard', 'A page of your own behind the first icon of the bar: your day, your numbers, your open tasks. It shows on your PC and your phone.'],
+  ['sun', 'A dashboard', 'A page with its own icon in the bar: your day, your numbers, your open tasks. It shows on your PC and your phone.'],
   ['spark', 'A new tool', 'Something your agents could not do before, such as asking a service you use or working with a special kind of file.'],
   ['bolt', 'An answer to what happens', 'It starts by itself when something happens in Autark, for example when a task is done or a message comes in.'],
 ];
@@ -59,7 +59,7 @@ ${pageHero({
         ${h2('make', ' style="margin-top:64px"')}
         <p>Tell an agent in ${site.name} what you want to see or have done, in your own words:</p>
         <blockquote><p>Build me a dashboard that shows my appointments today and the three tasks that matter most.</p></blockquote>
-        <p>The agent writes the files. Your first dashboard shows by itself behind the first icon of the bar. Then say what to change: “bigger”, “leave out the weekend”, “add the weather”.</p>
+        <p>The agent writes the files. Your dashboard gets its own icon in the bar. Then say what to change: “bigger”, “leave out the weekend”, “add the weather”.</p>
         <p>In Secure mode, a plugin with a program of its own waits for your yes in Settings › Plugins before it runs.</p>
 
         ${h2('install')}
@@ -80,7 +80,7 @@ ${pageHero({
         </dl>
 
         ${h2('trust')}
-        <p><strong>We can’t promise that, for any plugin.</strong> Nobody at Teydra Lab reads the code of the plugins in the store, and no AI does. A program compares each folder with the store’s rules: names, sizes, the form of the files. It does not look at what the code does.</p>
+        <p><strong>We can’t promise that, for any plugin.</strong> Getting into the store does not mean that anyone has reviewed the code. A program compares each folder with the store’s rules: names, sizes, the form of the files. It does not look at what the code does.</p>
         <div class="callout">${icon('bolt')}<p><strong>A plugin with a program is a program on your PC.</strong> There is no sandbox around it. Add only plugins you trust.</p></div>
         <p>What can help you decide:</p>
         <ul>
