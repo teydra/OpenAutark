@@ -9,8 +9,11 @@ import { toBase64 } from '../lib/files.ts';
 /** A second of 16 kHz PCM16. */
 const PIECE_BYTES = 32_000;
 
+/** A speaker's own file: its number in this recording, whose it is, and when in the recording it began (ms). */
+export interface TrackOf { n: number; name: string; at: number }
+
 export interface FeedDeps {
-  audio(data: string): Promise<unknown>;
+  audio(data: string, track?: TrackOf): Promise<unknown>;
   speech(part: { turn: number; name: string; at: number; data?: string; done?: boolean }): Promise<unknown>;
   /** Nothing is sent any more (once). */
   failed(error: unknown): void;
@@ -34,9 +37,9 @@ export class RecordingFeed {
 
   constructor(deps: FeedDeps) { this.deps = deps; }
 
-  /** The next bytes of the mixed sound (read in their turn: a Blob gives them later). */
-  sound(read: () => Promise<Uint8Array>): void {
-    this.send(async () => { const bytes = await read(); if (bytes.byteLength) await this.deps.audio(toBase64(bytes)); });
+  /** The next bytes of the mixed sound, or of one speaker's own (read in their turn: a Blob gives them later). */
+  sound(read: () => Promise<Uint8Array>, track?: TrackOf): void {
+    this.send(async () => { const bytes = await read(); if (bytes.byteLength) await this.deps.audio(toBase64(bytes), track); });
   }
 
   /** One block of a person's 16 kHz PCM16 that starts `at` ms into the recording. */

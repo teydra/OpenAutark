@@ -34,7 +34,7 @@ import { awaitRetakes, retakeOf } from '../voice/retake.ts';
 import type { CallLog } from './call-log.ts';
 import { unseen } from './call-row.ts';
 import { writeWithDuration } from './recording-duration.ts';
-import { append, blank, load, SOUND, type Line, type Recording, type Start, type Turn } from './recording-log.ts';
+import { append, blank, load, SOUND, trackFile, type Line, type Recording, type Start, type Turn } from './recording-log.ts';
 import { keepRecording } from './recording-media.ts';
 import { saidIn } from './recording-said.ts';
 import { PENDING, summarise, type Said } from './recording-summary.ts';
@@ -91,7 +91,7 @@ export class Recordings {
   get busy(): boolean { return this.all.size > 0 || this.ending.size > 0; }
 
   /** Starts recording a call this PC is in; answers once the sign stands in the call, so everyone sees it first. */
-  async start(conversationId: string, callId: string, device: CallDevice, wish?: string): Promise<{ id: string }> {
+  async start(conversationId: string, callId: string, device: CallDevice, wish?: string): Promise<{ id: string; tracks: true }> {
     const { log } = this.options;
     const record = log.record(conversationId, callId);
     if (!record || record.endedAt !== undefined) throw new WorkforceError('not_found', 'This call is not running.');
@@ -116,15 +116,23 @@ export class Recordings {
       throw error;
     }
     this.s.log.info('call recording started', { callId, recording: id });
-    return { id };
+    return { id, tracks: true };
   }
 
-  /** The next bytes of the mixed sound. */
-  audio(id: string, deviceKey: string, data: Uint8Array): Promise<void> {
+  /** The next bytes of the mixed sound, or of one speaker's own file. */
+  audio(id: string, deviceKey: string, data: Uint8Array, track?: { n: number; name: string; at: number }): Promise<void> {
     const rec = this.running(id, deviceKey);
     return this.write(rec, async () => {
-      await appendFile(path.join(rec.dir, SOUND), data);
-      rec.bytes += data.byteLength;
+      if (track) {
+        if (!rec.tracks.has(track.n)) await append(rec, { track: track.n, name: plain(track.name) || 'Someone', at: Math.max(0, track.at) });
+        const own = rec.tracks.get(track.n)!;
+        if (own.bytes >= SOUND_MAX) return; // the mix goes on
+        await appendFile(trackFile(rec.dir, track.n), data);
+        own.bytes += data.byteLength;
+      } else {
+        await appendFile(path.join(rec.dir, SOUND), data);
+        rec.bytes += data.byteLength;
+      }
       rec.lastAt = this.s.clock.now();
     });
   }
@@ -378,6 +386,19 @@ export class Recordings {
       if (words) storeHearing(this.s, sound.id, transcript);
     }
     if (words) attachments.push(toAttachment(await this.s.files.put(Buffer.from(transcript, 'utf8'), `${name} transcript.md`, 'text/markdown')));
+    for (const track of rec.tracks.values()) {
+      if (!track.bytes) continue;
+      const who = track.name.replace(/[^\p{L}\p{N} _-]+/gu, ' ').trim() || 'Someone', from = Math.floor(track.at / 1000);
+      // Its number keeps two of one name apart; `from` is where it goes on the timeline of the mix.
+      const own = path.join(rec.dir, `${name} - track ${track.n} ${who} from ${two(Math.floor(from / 60))}m${two(from % 60)}s.webm`);
+      const durationMs = Math.max(0, long - track.at), source = trackFile(rec.dir, track.n);
+      if (!(await writeWithDuration(source, own, durationMs))) await copyFile(source, own);
+      const stored = await this.s.files.putPath(own, 'audio/webm');
+      attachments.push({ ...toAttachment(stored), mime: 'audio/webm', durationMs });
+      // What this file says is in the transcript already, so nothing transcribes it a second time.
+      const spoken = said.filter((line) => line.name === track.name).map((line) => `[${clock(line.at)}] ${line.text}`).join('\n');
+      if (words && spoken) storeHearing(this.s, stored.id, spoken);
+    }
     const body = [
       `**Recording of this meeting** · ${day(startedAt)} · ${lasted(long)}`,
       ...(names.length ? [`Spoke: ${names.join(', ')}`] : []),
@@ -405,7 +426,9 @@ export class Recordings {
    */
   private async keep(rec: Recording): Promise<void> {
     const files = this.s.chats.message(rec.posted!)?.attachments ?? [];
-    await keepRecording(this.s, rec.start.id, { sound: files.find((file) => file.name.endsWith('.webm')), transcript: files.find((file) => file.name.endsWith(' transcript.md')) });
+    const tracks = files.filter((file) => file.name.endsWith('.webm')); // the mix first, then the speakers' own
+    const sound = rec.bytes ? tracks.shift() : undefined;
+    await keepRecording(this.s, rec.start.id, { sound, transcript: files.find((file) => file.name.endsWith(' transcript.md')), tracks });
     await this.jot(rec, { kept: true });
   }
 }

@@ -93,16 +93,17 @@ export interface Kept { fileId: string; name: string }
  * they stay the chat's – and a copy of the very files of the message, under their names, in the workspace's media folder.
  * Neither may cost the message.
  */
-export async function keepRecording(s: RuntimeServices, recording: string, made: { sound?: Kept; transcript?: Kept }): Promise<void> {
+export async function keepRecording(s: RuntimeServices, recording: string, made: { sound?: Kept; transcript?: Kept; tracks?: Kept[] }): Promise<void> {
   try {
-    if (made.sound) tagMedia(s, made.sound.fileId, SOUND_TAGS);
+    for (const file of [made.sound, ...made.tracks ?? []]) if (file) tagMedia(s, file.fileId, SOUND_TAGS);
     if (made.transcript) tagMedia(s, made.transcript.fileId, TRANSCRIPT_TAGS);
   } catch (error) { s.log.warn('call recording not tagged', { recording, error: String(error) }); }
   const folder = recordingsFolder(s.paths);
-  if (!folder || (!made.sound && !made.transcript)) return;
+  const all = [made.sound, made.transcript, ...made.tracks ?? []].filter((file) => file !== undefined);
+  if (!folder || !all.length) return;
   try {
     const kept: string[] = [];
-    for (const file of [made.sound, made.transcript]) if (file) kept.push(await keepCopy(folder, file.name, await s.files.local(file.fileId)));
+    for (const file of all) kept.push(await keepCopy(folder, file.name, await s.files.local(file.fileId)));
     s.log.info('call recording kept in the media folder', { recording, files: kept.map((file) => path.basename(file)) });
   } catch (error) { s.log.warn('call recording not copied into the media folder', { recording, folder, error: String(error) }); }
 }

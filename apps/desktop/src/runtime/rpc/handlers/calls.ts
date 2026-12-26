@@ -244,13 +244,18 @@ export function register(table: HandlerTable): void {
   });
   table.add('calls.recordAudio', { agent: 'person', secure: true, params: {
     type: 'object',
-    description: 'The next bytes of a recording\'s mixed sound, in order.',
-    properties: { id: { type: ['string', 'null'], maxLength: 64 }, data: { type: ['string', 'null'], maxLength: SOUND_PIECE } },
+    description: 'The next bytes of a recording\'s mixed sound, in order; with track, of one speaker\'s own file.',
+    properties: {
+      id: { type: ['string', 'null'], maxLength: 64 }, data: { type: ['string', 'null'], maxLength: SOUND_PIECE },
+      track: { type: ['object', 'null'], properties: { n: { type: ['number', 'null'] }, name: { type: ['string', 'null'], maxLength: 120 }, at: { type: ['number', 'null'] } }, additionalProperties: false },
+    },
     additionalProperties: false,
   } }, async (params, ctx) => {
     const o = input(params);
     const { device, found } = recordings(ctx);
-    await found.audio(text(o, 'id', { max: 64 }), device.key, decodeBase64(text(o, 'data', { max: SOUND_PIECE }), 'data'));
+    const track = o['track'] ? input(o['track']) : undefined;
+    await found.audio(text(o, 'id', { max: 64 }), device.key, decodeBase64(text(o, 'data', { max: SOUND_PIECE }), 'data'),
+      track && { n: num(track, 'n', { min: 1, max: 64 }), name: text(track, 'name', { max: 120 }), at: num(track, 'at', { min: 0, max: 86_400_000 }) });
     return { ok: true };
   });
   table.add('calls.recordSpeech', { agent: 'person', secure: true, params: {
