@@ -95,7 +95,8 @@ test('after two whole joins neither the digits nor wrong ones stand anywhere but
   await call(office, 'myId.enter', { digits: await shown(laptop) });
   await inside(laptop);
 
-  // Scanned, and an agent passes them on: before the person said them, wrong ones, then the right ones.
+  // Scanned, and an agent passes them on: before the person said them, wrong ones, the right ones while only the person may enter,
+  // and the right ones again after she typed two.
   const third = pc(t, { seed: TWO, server, start: { timers: quick } });
   const code = await office.app.call<MyIdQr>('myId.qr', { size: 'large' });
   await call(third, 'myId.connect', { url: code.url });
@@ -106,8 +107,18 @@ test('after two whole joins neither the digits nor wrong ones stand anywhere but
   await agent(office, { digits: others(second) });
   await until('it says why', async () => (await mine(third)).joining?.stop);
   await call(third, 'myId.again');
+  const refused = await shown(third);
+  says(office, `Now it shows ${refused}`);
+  await agent(office, { digits: refused });
+  const { is, joining } = await mine(third);
+  assert.deepEqual([is === 'in', joining?.digits], [false, refused], 'nothing was tried');
+  // She types them when that device no longer asks, so they are no try and the agent may enter again.
+  await call(third, 'myId.cancel');
+  await until('nobody asks', async () => !(await mine(office)).asking);
+  await call(office, 'myId.enter', { digits: refused });
+  await call(third, 'myId.connect', { url: code.url });
   const last = await shown(third);
-  says(office, `Now it shows ${last}`);
+  says(office, `And now ${last}`);
   await agent(office, { digits: last });
   await inside(third);
 

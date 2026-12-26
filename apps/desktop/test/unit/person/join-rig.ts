@@ -5,16 +5,17 @@ import assert from 'node:assert/strict';
 import path from 'node:path';
 import { randomBytes } from 'node:crypto';
 import type { TestContext } from 'node:test';
-import { ASK_INFO, CounterCipher, DigitRequest, fromSender, hearAsk, newBox, openJson, sealJson, toBox, type Box, type Proven } from '../../../src/shared/link/index.ts';
+import { answerTalk, CounterCipher, DigitRequest, hearAsk, newBox, openJson, openTalk, sealJson, type Box, type Proven } from '../../../src/shared/link/index.ts';
 import { longOf, personNumberOf, type Entries } from '../../../src/shared/person/index.ts';
 import type { Clock } from '../../../src/runtime/contracts.ts';
 import { fingerprintOf, fromB64url } from '../../../src/runtime/devices/keys.ts';
 import { Talk } from '../../../src/runtime/devices/rendezvous/talk.ts';
-import { Desk } from '../../../src/runtime/person/join/desk.ts';
+import { Desk, type DeskDeps } from '../../../src/runtime/person/join/desk.ts';
 import type { First, Found } from '../../../src/runtime/person/join/request.ts';
 import { SealedTalk, type Word } from '../../../src/runtime/person/join/sealed.ts';
 import { Tries } from '../../../src/runtime/person/join/tries.ts';
 import { againText, VERSION } from '../../../src/runtime/person/join/words.ts';
+import type { SaidLine } from '../../../src/runtime/person/said.ts';
 import { until } from './homes.ts';
 import { pc, type Pc } from './pcs.ts';
 import { fakeTimers, type FakeTimers } from './timers.ts';
@@ -56,7 +57,7 @@ export interface DeskRig {
 }
 
 /** The desk of `one`, which speaks and is in a My ID. */
-export async function deskOf(t: TestContext, one: Pc, time = fakeTimers(Date.UTC(2026, 11, 24)), kind: 'pc' | 'phone' = 'pc'): Promise<DeskRig> {
+export async function deskOf(t: TestContext, one: Pc, time = fakeTimers(Date.UTC(2026, 11, 24)), kind: 'pc' | 'phone' = 'pc', reach: DeskDeps['reach'] = { is: 'there', from: 0, changed: () => {} }): Promise<DeskRig> {
   one.now = time.now;
   const box = await newBox();
   const tries = new Tries(path.join(one.dir, 'tries'), clockOf(time));
@@ -65,7 +66,7 @@ export async function deskOf(t: TestContext, one: Pc, time = fakeTimers(Date.UTC
   const number = await personNumberOf(await longOf(root!));
   const fp = fingerprintOf(fromB64url(me!));
   const desk = new Desk({
-    speaker: one.speaker, store: one.store, tries, clock: clockOf(time), timers: time.timers, box: async () => box,
+    speaker: one.speaker, store: one.store, tries, reach, clock: clockOf(time), timers: time.timers, box: async () => box,
     card: () => ({ name: path.basename(one.dir), kind }), place: () => ({ number, device: fp, at: [] }),
     events: { changed: () => {}, ring: () => seen.push('ring'), came: () => seen.push('came'), met: () => seen.push('met') },
   });
@@ -102,7 +103,7 @@ export interface Ask { digits?: string; key?: string; address?: string; scanned?
 /** Somebody who knows the number asks this desk to let `key` in. */
 export async function asks(rig: DeskRig, { digits = '00', key = someKey(), address, scanned, kind = 'phone', more, v = VERSION, root = rig.root }: Ask = {}): Promise<Asker> {
   const asked = await new DigitRequest({ digits, root, key, ...(scanned ? { scanned } : {}) }).to(rig.pc.me);
-  const { e, cipher } = await toBox(rig.box.pub, ASK_INFO);
+  const { e, cipher } = await openTalk(rig.box.pub);
   const sent: First = { e, c: await sealJson(cipher, { v, kind, ask: asked.ask, ...more }) };
   const [mine, theirs] = talks();
   const talk = new SealedTalk(mine, cipher);
@@ -128,6 +129,21 @@ export async function settled(rig: DeskRig): Promise<void> {
 }
 export const holds = (rig: DeskRig, count: number) => until(`it holds ${count}`, () => (rig.desk.state()?.count ?? 0) === count);
 
+/** Digits are typed, or an agent enters them (`line`: where the person said them); the waits inside are let pass once every proof that will come has come. */
+export async function types(rig: DeskRig, digits: string, ready?: Promise<unknown>, line?: SaidLine): Promise<unknown> {
+  const done: Promise<unknown> = line ? rig.desk.agentEnters(digits, line) : rig.desk.enter(digits);
+  let over = false;
+  void done.then(() => { over = true; }, () => { over = true; });
+  if (ready) await ready;
+  for (let i = 0; i < 400 && !over; i++) {
+    await new Promise((resolve) => setTimeout(resolve, 5));
+    if (!ready && i > 40 && i % 20 === 0) rig.time.run(6_000);
+  }
+  return done;
+}
+/** How many answers it was given. */
+export const guesses = (one: { words: Word[] }): number => one.words.filter(({ t }) => t === 'answer').length;
+
 /** `newer` asks `rig` with its real key, and goes the whole way once the digits were typed. */
 export async function comes(newer: Pc, rig: DeskRig, ask: Ask = {}): Promise<{ asker: Asker; in: Promise<string> }> {
   const key = await newer.speaker.newKey();
@@ -146,11 +162,11 @@ export async function comes(newer: Pc, rig: DeskRig, ask: Ask = {}): Promise<{ a
   return { asker, in: come };
 }
 
-/** A device asks for the list with its own key (`by` signs); `way`: what it shows when this desk does not know it; `over`: it signs for that question instead. */
-export async function asksList(rig: DeskRig, by: Pc, { way, as = 'now', key = by.me, to = rig.pc.me, over }: { way?: unknown; as?: 'now' | 'next'; key?: string; to?: string; over?: string } = {}): Promise<Heard> {
-  const { e, cipher } = await toBox(rig.box.pub, ASK_INFO);
-  const sig = by.speaker.sign(Buffer.from(againText(rig.root, to, key, over ?? e)), as);
-  const c = await sealJson(cipher, { v: VERSION, kind: 'pc', again: { key, sig } });
+/** A device asks for the list with its own key (`by` signs); `way`: what it shows when this desk does not know it; `over`: it signs for that question instead; `sig`: this stands there instead. */
+export async function asksList(rig: DeskRig, by: Pc, { way, as = 'now', key = by.me, to = rig.pc.me, over, sig }: { way?: unknown; as?: 'now' | 'next'; key?: string; to?: string; over?: string; sig?: string } = {}): Promise<Heard> {
+  const { e, cipher } = await openTalk(rig.box.pub);
+  const signed = sig ?? by.speaker.sign(Buffer.from(againText(rig.root, to, key, over ?? e)), as);
+  const c = await sealJson(cipher, { v: VERSION, kind: 'pc', again: { key, sig: signed } });
   const [mine, theirs] = talks();
   const talk = new SealedTalk(mine, cipher);
   talk.expect(420_000);
@@ -169,7 +185,7 @@ export interface Cheat extends Heard {
   talk(): SealedTalk;
 }
 
-/** Somebody who stands behind a number and answers a new device with a guess. */
+/** A device behind a number that answers a new one with the digits the test gives it. */
 export async function cheat(root: string, { key = someKey() }: { key?: string } = {}): Promise<Cheat> {
   const box = await newBox();
   const fp = fingerprintOf(fromB64url(key));
@@ -181,7 +197,7 @@ export async function cheat(root: string, { key = someKey() }: { key?: string } 
     found: {
       person: { root, devices: [{ fp, pub: key, box: box.pub, links: [] }] },
       ask: async (_fp: string, { e, c }: First) => {
-        const cipher = (await fromSender(box, e, ASK_INFO))!;
+        const cipher = (await answerTalk(box, e))!;
         ask = ((await openJson(cipher, c)) as Word).ask;
         const [mine, theirs] = talks();
         talk = new SealedTalk(theirs, cipher);

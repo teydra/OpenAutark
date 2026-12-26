@@ -5,7 +5,8 @@
 // TUNNEL_INFO): one per direction, the nonces are message counters. Used for pairing messages to a device known only by
 // an ID and for the text (handshake) frames of a relay tunnel – the relay sees ciphertext only; the channel's own
 // encryption protects everything after. A tunnel's `e` is signed by the opener's device key (tunnelText), so an active
-// relay cannot stand in for a pinned device. The bytes: test/link-vectors/link-v1.json.
+// relay cannot stand in for a pinned device. The bytes: test/link-vectors/link-v1.json. Joining (My ID) starts from the same
+// two keys and goes on from there: talk-seal.ts.
 // Owns: box keys, the texts a device signs for the meeting server, the key derivation and the counter cipher. Never:
 // sockets, storage, or trusting a box key whose signature does not match the pinned or registered key.
 
@@ -14,8 +15,6 @@ import { aesKey, FRESH, hkdf, open, seal, verify, x25519, type Fresh, type Key }
 
 export const PAIR_INFO = 'wf-relay-pair-v1';
 export const TUNNEL_INFO = 'wf-relay-tunnel-v1';
-/** A new device's request to join a person's others (My ID), through the server and on the own network alike. */
-export const ASK_INFO = 'wf-my-id-ask-v1';
 
 /** What the relay protocol has a device sign (services/remote-relay/src/protocol.ts). */
 export const helloText = (challenge: string): string => `wf-relay-v1|hello|${challenge}`;
@@ -42,20 +41,23 @@ export async function boxSigned(pub: string | Uint8Array, box: unknown, boxSig: 
   }
 }
 
+/** What the words of one exchange are sealed and opened with. */
+export interface Cipher { seal(plain: Uint8Array): Promise<Bytes>; open(frame: Uint8Array): Promise<Bytes | undefined> }
+
 /**
  * AES-256-GCM with implicit counters, one key per direction (frames arrive in order over one relay connection). Each
  * seal or open takes its counter when it is called; a frame that does not open answers undefined (the caller ends
- * what it was on: the counters no longer match).
+ * what it was on: the counters no longer match). The key to receive with may still be on its way.
  */
-export class CounterCipher {
+export class CounterCipher implements Cipher {
   private readonly sendKey: Promise<Key>;
   private readonly receiveKey: Promise<Key>;
   private sent = 0n;
   private received = 0n;
 
-  constructor(sendKey: Uint8Array, receiveKey: Uint8Array) {
+  constructor(sendKey: Uint8Array, receiveKey: Uint8Array | Promise<Uint8Array>) {
     this.sendKey = aesKey(sendKey);
-    this.receiveKey = aesKey(receiveKey);
+    this.receiveKey = receiveKey instanceof Promise ? receiveKey.then(aesKey) : aesKey(receiveKey);
     for (const key of [this.sendKey, this.receiveKey]) key.catch(() => undefined);
   }
 
@@ -72,7 +74,10 @@ export class CounterCipher {
   }
 }
 
-async function derive(shared: Uint8Array, e: Uint8Array, box: Uint8Array, info: string): Promise<{ toOwner: Bytes; toOpener: Bytes }> {
+/** One key per direction, 32 bytes each: towards the owner of the box and towards the one who made `e`. */
+export interface BoxKeys { toOwner: Bytes; toOpener: Bytes }
+
+async function derive(shared: Uint8Array, e: Uint8Array, box: Uint8Array, info: string): Promise<BoxKeys> {
   const salt = new Uint8Array(e.length + box.length);
   salt.set(e);
   salt.set(box, e.length);
@@ -80,31 +85,41 @@ async function derive(shared: Uint8Array, e: Uint8Array, box: Uint8Array, info: 
   return { toOwner: okm.slice(0, 32), toOpener: okm.slice(32, 64) };
 }
 
-/** Sender side: a fresh ephemeral key `e` (sent along) and the cipher towards the owner of `box` (base64url). */
-export async function toBox(box: string, info: string, fresh: Fresh = FRESH): Promise<{ e: string; cipher: CounterCipher }> {
+/** Sender side: a fresh ephemeral key `e` (sent along) and the keys with the owner of `box` (base64url). */
+export async function keysToBox(box: string, info: string, fresh: Fresh): Promise<BoxKeys & { e: string }> {
   const boxRaw = fromB64url(box);
   const eph = await fresh.x25519();
-  const keys = await derive(await x25519(eph.privateKey, boxRaw), eph.pub, boxRaw, info);
-  return { e: b64url(eph.pub), cipher: new CounterCipher(keys.toOwner, keys.toOpener) };
+  return { e: b64url(eph.pub), ...(await derive(await x25519(eph.privateKey, boxRaw), eph.pub, boxRaw, info)) };
 }
 
-/** Owner side: the cipher for a sender's ephemeral key `e`, or undefined when `e` is malformed. */
-export async function fromSender(mine: Box, e: unknown, info: string): Promise<CounterCipher | undefined> {
+/** Owner side: the keys with a sender by its ephemeral key `e`, or undefined when `e` is malformed. */
+export async function keysFromSender(mine: Box, e: unknown, info: string): Promise<BoxKeys | undefined> {
   if (typeof e !== 'string' || e.length > 64) return undefined;
   try {
     const eRaw = fromB64url(e);
     if (eRaw.length !== 32) return undefined;
-    const keys = await derive(await x25519(mine.privateKey, eRaw), eRaw, fromB64url(mine.pub), info);
-    return new CounterCipher(keys.toOpener, keys.toOwner);
+    return await derive(await x25519(mine.privateKey, eRaw), eRaw, fromB64url(mine.pub), info);
   } catch {
     return undefined;
   }
 }
 
-/** JSON ↔ sealed base64url with one cipher (one message each way for pairing). */
-export const sealJson = async (cipher: CounterCipher, value: unknown): Promise<string> => b64url(await cipher.seal(utf8(JSON.stringify(value))));
+/** Sender side: `e` and the cipher towards the owner of `box`. */
+export async function toBox(box: string, info: string, fresh: Fresh = FRESH): Promise<{ e: string; cipher: CounterCipher }> {
+  const { e, toOwner, toOpener } = await keysToBox(box, info, fresh);
+  return { e, cipher: new CounterCipher(toOwner, toOpener) };
+}
 
-export async function openJson(cipher: CounterCipher, sealed: unknown): Promise<unknown> {
+/** Owner side: the cipher for a sender's `e`, or undefined when `e` is malformed. */
+export async function fromSender(mine: Box, e: unknown, info: string): Promise<CounterCipher | undefined> {
+  const keys = await keysFromSender(mine, e, info);
+  return keys && new CounterCipher(keys.toOpener, keys.toOwner);
+}
+
+/** JSON ↔ sealed base64url with one cipher (one message each way for pairing). */
+export const sealJson = async (cipher: Cipher, value: unknown): Promise<string> => b64url(await cipher.seal(utf8(JSON.stringify(value))));
+
+export async function openJson(cipher: Cipher, sealed: unknown): Promise<unknown> {
   if (typeof sealed !== 'string' || sealed.length > 22_000) return undefined;
   let frame: Bytes;
   try { frame = fromB64url(sealed); } catch { return undefined; }

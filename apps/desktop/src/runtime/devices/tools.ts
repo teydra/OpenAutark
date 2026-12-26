@@ -29,8 +29,7 @@ import { phoneTools } from '../phone/tools.ts';
 import { phoneInputTools } from '../phone/input-tools.ts';
 import { detectChannel } from '../browser/channel.ts';
 import { bindComputerActivity, type ComputerActivity } from '../computer/activity.ts';
-import { fromOutside } from '../computer/outside.ts';
-import { MY_ID_ON } from '../../shared/model/my-id.ts';
+import { fromOutside, handsMatter } from '../computer/outside.ts';
 import { devicesConnect, type DeviceLink } from './connect-tool.ts';
 import { devicesInvite } from './invite-tool.ts';
 import { devicesDecide, devicesRequests } from './requests-tool.ts';
@@ -75,7 +74,7 @@ export function watched(tool: ToolDef, activity: ComputerActivity): ToolDef {
       try { summary = ctx.services.secrets.redact(tool.describe?.(args, ctx).summary || tool.name); } catch { /* the name says enough */ }
       return activity.run(
         { agent: ctx.agent.name, agentId: ctx.agent.id, fromDevice: ctx.fromPc, summary, signal: ctx.signal },
-        (signal) => (ctx.fromPc === undefined || LOOKS.has(tool.name) || !(MY_ID_ON || ctx.services.myId) ? tool.run(args, { ...ctx, signal }) : fromOutside(() => tool.run(args, { ...ctx, signal }))),
+        (signal) => (ctx.fromPc === undefined || LOOKS.has(tool.name) || !handsMatter(ctx.services) ? tool.run(args, { ...ctx, signal }) : fromOutside(() => tool.run(args, { ...ctx, signal }))),
       );
     },
   };

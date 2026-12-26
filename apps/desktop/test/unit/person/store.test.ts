@@ -8,7 +8,7 @@ import { DatabaseSync } from 'node:sqlite';
 import test from 'node:test';
 import { b64url, importPrivate, rawPublic, verifyEd25519, fromB64url } from '../../../src/runtime/devices/keys.ts';
 import { personStore, PersonStore } from '../../../src/runtime/person/index.ts';
-import { idOf, joinText, leaveText, MAX_REMOVALS_ALL, proofOk, standingOf, type Notice } from '../../../src/shared/person/index.ts';
+import { idOf, joinText, leaveText, MAX_REMOVALS_ALL, proofOk, standingOf, type Entries, type Notice } from '../../../src/shared/person/index.ts';
 import { add, joinOf, key as madeUp, remove, verify, type Key } from './people.ts';
 import { BEGIN, DAY, joins, letIn, meet, pc, removes, seal, sent, type Pc } from './pcs.ts';
 
@@ -422,6 +422,10 @@ test('a keyring that opens again in the middle of a join: the old My ID is left 
   locked = false;
   const { key, list } = await letIn(a, b);
   await a.restart();
+  const without = (list as Entries).slice(0, 1);
+  assert.equal(a.speaker.leavesFor(without), false, 'nothing is left for a list that does not have it');
+  assert.equal(a.speaker.joined(without), 'refused');
+  assert.equal(a.speaker.leavesFor(list), true);
   assert.throws(() => a.speaker.joined(list), /leave it first/);
   a.speaker.leave();
   assert.equal(a.speaker.joined(list), 'in');

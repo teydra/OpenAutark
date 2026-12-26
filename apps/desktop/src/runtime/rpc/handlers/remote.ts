@@ -11,19 +11,28 @@
 
 import { WorkforceError } from '../../../shared/errors.ts';
 import { codeLink } from '../../../shared/company/index.ts';
-import { heldBy } from '../../remote/already-here.ts';
+import { heldBy, WITH_ANOTHER_USER } from '../../remote/already-here.ts';
 import { approvedPhone, linkProfile, markedPhone, takePhone } from '../../remote/profile-phone.ts';
 import { approvedPc, dropFollowMark, followHere, isSibling, takeFollow, takePc } from '../../remote/profile-pc.ts';
 import { readDecide } from '../../remote/shown.ts';
 import { joinStateFor, refuseBlindAccept } from '../join-codes.ts';
 import { ownWord } from '../own-word.ts';
 import { companyWithCode } from '../../root/companies.ts';
+import { sameUser } from '../../root/local-users.ts';
+import { isPersonScope } from '../../security/rpc-guard.ts';
 import { input, optText, pairCode, text } from '../params.ts';
-import type { HandlerTable, MethodSpec } from '../table.ts';
+import type { HandlerContext, HandlerTable, MethodSpec } from '../table.ts';
 
 const NAME = { type: ['string', 'null'], maxLength: 200 };
 /** How long remote.find waits for each company running here to say its codes. */
 const CODES_MS = 3_000;
+
+/** The folder a refusal of remote.find names to this caller: one of this company's own user to everyone, another user's only
+ * to the person at this PC, whose picker asks here. Undefined: the refusal leaves the field out (null is the first folder). */
+function folderFor({ scope, services }: Pick<HandlerContext, 'scope' | 'services'>, id: string | null | undefined): string | null | undefined {
+  if (id === undefined || sameUser(services.host.app, id)) return id;
+  return scope.kind === 'owner' && isPersonScope(scope) ? id : undefined;
+}
 
 export function register(table: HandlerTable): void {
   table.add('remote.state', { agent: 'open', secure: true, params: {
@@ -43,11 +52,14 @@ export function register(table: HandlerTable): void {
     const code = pairCode(input(params), 'code');
     await remote.keyReady();
     const { companyId, myId } = remote.ids();
-    // each refusal names the folder that holds the company (HeldHere): the picker of this PC's users says whose it is by it
+    // each refusal names the folder that holds the company (HeldHere, folderFor): the picker of this PC's users says whose it is by it
     if (code === companyId || code === myId) throw new WorkforceError('conflict', 'This is your own code: it lets others join you. Enter the code the other side shows.', { details: { heldBy: heldBy(app) } });
     const here = await companyWithCode(app, code, { signal: ctx.signal, timeoutMs: CODES_MS });
-    if (here) throw new WorkforceError('conflict', `${here.label} is on this PC already. Open it from the menu at the company name.`, { details: { heldBy: here.id } });
-    await remote.find(code, (company) => heldBy(app, company));
+    if (here) {
+      const folder = folderFor(ctx, here.id);
+      throw new WorkforceError('conflict', sameUser(app, here.id) ? `${here.label} is on this PC already. Open it from the menu at the company name.` : WITH_ANOTHER_USER, folder === undefined ? {} : { details: { heldBy: folder } });
+    }
+    await remote.find(code, (company) => folderFor(ctx, heldBy(app, company)));
     return { ok: true as const };
   });
   table.add('remote.connect', { agent: 'person-secure', secure: true, params: {
