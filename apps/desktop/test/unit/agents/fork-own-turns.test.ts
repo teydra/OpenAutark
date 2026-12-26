@@ -13,7 +13,7 @@ import { applyFold, foldPending, readFold } from '../../../src/runtime/agents/co
 import { PROJECTION } from '../../../src/runtime/context/projection.ts';
 import { contextItems } from '../../../src/runtime/context/items.ts';
 import { seedSplitSession, type SeedArgs } from '../../../src/runtime/splits/fork.ts';
-import { beginStay } from '../../../src/runtime/splits/stays.ts';
+import { beginStay, turnRead } from '../../../src/runtime/splits/stays.ts';
 import { MAIN_THREAD } from '../../../src/shared/model/origin.ts';
 import { splitThread, type SplitTurn } from '../../../src/shared/model/splits.ts';
 import type { RouteDecision } from '../../../src/shared/model/providers.ts';
@@ -40,7 +40,7 @@ function setup() {
   let does: Does = {};
   const engine = {
     id: 'claude',
-    caps: { sessions: true, fork: true, dynamicTools: false, mcp: false, images: false, rebase: false, structured: false, ownTools: false },
+    caps: { sessions: true, fork: true, history: true, dynamicTools: false, mcp: false, images: false, rebase: false, structured: false, ownTools: false },
     async fork(input: EngineForkInput) { forks.push(input); return { ref: `fork_${forks.length}`, generation: 1 }; },
     async run(input: EngineTurnInput): Promise<EngineTurnResult> {
       inputs.push(input);
@@ -89,7 +89,7 @@ function setup() {
       control: { lastSeq: 0, steeredSeq: 0, ...(what.cut ? { stopKind: 'shutdown' as const } : {}) },
     });
     const input = inputs.at(-1)!;
-    return { text: input.input.map((part) => (part.type === 'text' ? part.text : '')).join('\n'), session: input.session?.ref };
+    return { volatile: input.system.volatile, earlier: input.earlier, text: input.input.map((part) => (part.type === 'text' ? part.text : '')).join('\n'), session: input.session?.ref };
   };
   /** The part puts one of its own calls away, without a handover. */
   const hide = (path: string) => {
@@ -106,7 +106,14 @@ function setup() {
   const forget = () => store.remove(agentId, THREAD, 'claude');
   const stay = () => beginStay(s, { splitId: split.splitId, agentId, conversationId: chat.id });
   const say = (body: string) => f.chats.send({ conversationId: chat.id, body, authorId: 'human' });
-  return { run, hide, pending, forget, forks, seedText, stay, say };
+  // A read but still open line belongs in the record even when hidden from ordinary history.
+  const readAndHide = (body: string) => {
+    const message = say(body);
+    assert.equal(turnRead(s, split.splitId, message.seq, 'rests')?.seen, message.seq);
+    const items = contextItems(s, agentId, THREAD);
+    assert.ok(applyFold(s.db, agentId, THREAD, { hide: [message.id] }, items, f.clock.now()).changed);
+  };
+  return { run, hide, pending, forget, forks, seedText, stay, say, readAndHide };
 }
 
 for (const accountId of ['acc_a', 'acc_b'] as const) {
@@ -114,15 +121,22 @@ for (const accountId of ['acc_a', 'acc_b'] as const) {
     const h = setup();
     await h.run('acc_a', DONE);
     h.stay();
+    const open = 'Keep the launch date on screen.';
+    h.readAndHide(open);
     const next = 'Please use the shorter ending.';
     h.say(next);
     h.forget();
-    const { text, session } = await h.run(accountId, {});
+    const { text, session, volatile, earlier } = await h.run(accountId, {});
+    assert.equal(earlier, undefined, 'the record is already in the input');
+    for (const line of [open, next]) assert.equal(count(volatile, line), 0, volatile);
+    assert.equal(count(text, PROJECTION.fresh), 1, text);
+    assert.equal(count(text, open), 1, text);
+    assert.ok(text.indexOf(open) < text.indexOf(PROJECTION.fresh), text);
     assert.equal(session, accountId === 'acc_a' ? 'fork_2' : undefined);
     assert.equal(count(text, PARENT_LINE), session ? 0 : 1, text);
     assert.equal(count(text, DONE.text!), 1, text);
     assert.equal(count(text, next), 1, text);
-    assert.ok(text.indexOf(next) > text.indexOf(PROJECTION.fresh) && text.includes(PROJECTION.fresh), text);
+    assert.ok(text.indexOf(next) > text.indexOf(PROJECTION.fresh), text);
   });
 }
 
