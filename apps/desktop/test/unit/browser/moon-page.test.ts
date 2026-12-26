@@ -262,13 +262,17 @@ test('Enter and Space on a focused Send button ask before any key reaches the pa
   await page.close();
 });
 
-test('in a field Shift+Enter stays a newline and Enter still checks the default submit', async () => {
+test('only multiline Shift+Enter is a newline; single-line Enter checks the default submit even with Shift', async () => {
   const asked: string[] = [];
   const gate = decliningGate(asked);
   const field = async () => ({ role: 'textbox', url, inForm: true, defaultSubmitName: 'Send' });
-  assert.deepEqual(await gate({ do: 'key', keys: 'shift+enter' }, field), {});
-  assert.deepEqual(await gate({ do: 'key', keys: 'enter' }, field), { blocked: 'Not approved' });
-  assert.deepEqual(asked, ['message']);
+  const editor = async () => ({ ...await field(), focusEditable: true });
+  assert.deepEqual(await gate({ do: 'key', keys: 'shift+enter' }, editor), {});
+  assert.deepEqual(asked, []);
+  for (const keys of ['enter', 'shift+enter', 'ctrl+shift+return']) {
+    assert.deepEqual(await gate({ do: 'key', keys }, field), { blocked: 'Not approved' });
+    assert.deepEqual(asked.splice(0), ['message']);
+  }
 });
 
 test('a stale target can be read again; after approval, the same button must still be there', async () => {

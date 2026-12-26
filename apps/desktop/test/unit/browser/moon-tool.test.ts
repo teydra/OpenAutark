@@ -77,7 +77,7 @@ test('one job in this chat on the chosen tab; the model and the report get no pr
   assert.equal(info.dollars, spend[0] ?? 0);
 });
 
-// A field outside a form with no messaging words: the app only knows Enter submits from the worker's s command.
+// A field outside a form with no messaging words: Ask needs the submit marker from s or a checked final key.
 async function composer(first: string, refusal?: string, stop?: AbortController) {
   const events: string[] = [];
   const draft = { n: 101, i: 1, kind: 'field', state: 'empty', name: 'Draft', what: 'Draft', how: '', to: '', enter: null };
@@ -99,7 +99,7 @@ async function composer(first: string, refusal?: string, stop?: AbortController)
       events.push('released');
     }
     if (call.op === 'aim') {
-      const target = call.n === draft.n
+      const target = call.n === draft.n || call.n === undefined
         ? { role: 'textbox', name: draft.name, inputType: 'text', inForm: false, focusEditable: false, url }
         : { role: 'button', name: 'Send', url };
       return { ok: true, moon: { target } };
@@ -155,6 +155,18 @@ test('s submits even in a custom single-line field: Ask sees the split Enter, th
   assert.equal(workers.length, 1);
   assert.match(textOf(out), /STOPPED: Still waiting for approval/);
   assert.match(textOf(out), /What was done: wrote "Hello" into Draft/);
+});
+
+test('typing then pressing a checked final Enter also asks before sending the draft', async () => {
+  for (const keys of ['Enter', 'Shift+Return']) {
+    const { asked, workers, inputs, out } = await composer('t 101 "Hello"\nk ' + keys + '\n= "Sent."', 'Declined the key.');
+    assert.equal(asked.length, 1);
+    assert.match(asked[0]!, /^message: .*press Enter "Draft".*marks it as submit/);
+    assert.deepEqual(inputs, ['type']);
+    assert.equal(workers.length, 1);
+    assert.match(textOf(out), /STOPPED: Declined the key/);
+    assert.doesNotMatch(textOf(out), /Sent\./);
+  }
 });
 
 test('a double-click in the preview never reaches the tab and the worker hears why', async () => {

@@ -66,7 +66,13 @@ export function moonGate(ctx: ToolContext): MoonGate {
     const button = command.do === 'key' && (target.role?.toLowerCase() === 'button' || /^(button|submit|image|reset)$/.test(target.inputType ?? ''));
     let expect: ExpectedTarget | undefined;
     for (const step of steps) {
-      const action = button ? { action: 'click', submit: step.submit === true } : step;
+      let action = step;
+      if (button) action = { action: 'click', submit: step.submit === true };
+      else if (step.key?.endsWith('Shift+Enter') && (!target.focusEditable || step.submit || step.key !== 'Shift+Enter')) {
+        // Only a plain Shift+Enter in a multiline editor is a newline. Classify other chords
+        // as a possible submit. The actual key delivered to the page never changes.
+        action = { ...step, key: step.key.replace('Shift+', '') };
+      }
       const verdict = await commitVerdict(ctx, action, async () => target);
       if (verdict.blocked !== undefined) return { blocked: verdict.blocked };
       expect = verdict.expect ?? expect;

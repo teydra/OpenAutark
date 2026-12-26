@@ -13,7 +13,7 @@ export interface MoonCommand {
   old?: string;
   /** type: Enter afterwards. */
   enter?: boolean;
-  /** key: the separate Enter of a type-and-submit command, on field n. */
+  /** key: a checked final action or the separate Enter of a type-and-submit command. */
   submit?: boolean;
   keys?: string;
   /** drag: the thing it is dropped on, and beside which edge. */

@@ -201,6 +201,9 @@ export async function act(walk: JobState, c: MoonLine, line: string): Promise<vo
     }
     press = now;
   }
+  // A separate k Enter can send just like s. A final verdict permits the worker to try,
+  // not to skip the person's Ask switch when the focused field has no visible submit button.
+  if (once && action.do === 'key') action = { ...action, submit: true };
   const label = nameOf(page, c.n);
   const from = performance.now();
   let why = await hand(walk, action);
