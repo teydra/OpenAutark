@@ -67,9 +67,10 @@ export class Feed {
     return Number(this.db.get<{ l: number | null }>('SELECT MAX(l) AS l FROM feed')?.l ?? 0) + 1;
   }
 
-  /** The lines after position `seq`, oldest first. */
-  after(seq: number, limit: number): Entry[] {
-    return this.db.all<Row>('SELECT * FROM feed WHERE seq > ? ORDER BY seq LIMIT ?', [seq, limit]).map(entry);
+  /** The lines after position `seq`, oldest first; with `kinds`, only theirs. */
+  after(seq: number, limit: number, kinds?: ReadonlySet<string>): Entry[] {
+    const only = kinds ? `AND kind IN (${[...kinds].map(() => '?').join(', ')})` : '';
+    return this.db.all<Row>(`SELECT * FROM feed WHERE seq > ? ${only} ORDER BY seq LIMIT ?`, [seq, ...(kinds ?? []), limit]).map(entry);
   }
 
   /** Every line of one kind. */
