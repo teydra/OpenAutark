@@ -46,6 +46,8 @@ export interface EventMap {
   'message.created': Message;
   'message.updated': Message;
   'message.removed': { id: string; conversationId: string };
+  /** The chat's messages from before this time went at the daily clean-up (runtime/chat/old-lines.ts). */
+  'messages.oldRemoved': { conversationId: string; before: number };
   /** B-081: the ringing and running calls changed (shared/model/call.ts LiveCall; topic 'chats': every device of the person). */
   'calls.live': { calls: LiveCall[] };
   /** 1.1.33: the person took calls out of the Calls page's list, here or on another PC of theirs: read calls.recent again (topic 'chats'). */
@@ -156,6 +158,7 @@ export function topicOf(event: EventName, data: unknown): Topic {
     case 'message.created':
     case 'message.updated':
     case 'message.removed':
+    case 'messages.oldRemoved':
     case 'notes.updated': // wave 3: a new version of the chat's shared notes (shared/model/notes.ts)
     case 'calls.state': // calls rebuilt (P2): a call's live state goes to its chat's readers (shared/model/call-live.ts)
       return `chat:${value.conversationId ?? ''}`;

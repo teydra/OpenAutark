@@ -22,6 +22,13 @@ test('--fake without a workspace option: the agents\' files are <data>/workspace
   assert.equal(fallback[1], 'workspace');
 });
 
+test('a test runtime on a real provider (fake: false) gets a workspace in its own data dir too', () => {
+  const helper = source('test/e2e/lib/runtime-client.mjs');
+  const named = /if \(options\.fake !== false\) args\.push\('--fake'\);\s*else args\.push\('--workspace', options\.env\?\.WORKFORCE_WORKSPACE \?\? path\.join\(dataDir, '([^']+)'\)\);/.exec(helper);
+  assert.ok(named, 'runtime-client.mjs names --workspace where it leaves out --fake: the default there is the person\'s ~/Workforce');
+  assert.equal(named[1], 'workspace');
+});
+
 test('E2E tests on the --fake runtime put their workspace fixtures into <data>/workspace', () => {
   const dir = new URL('test/e2e/', root);
   const files = readdirSync(dir).filter((name) => name.endsWith('.test.mjs'));
