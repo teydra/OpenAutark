@@ -370,5 +370,28 @@ test('many dashboards in the bar: each its own icon, scrolled on the PC, swiped 
     await onRail('goals').waitFor();
   });
 
+  await part('Settings › Plugins: what is installed and what is new are two pages, on the PC and on the phone', async () => {
+    const choice = (label) => page.getByRole('radiogroup', { name: 'Plugins' }).getByRole('radio', { name: label, exact: true });
+    const installed = page.locator('#settings-plugins');
+    const discover = page.locator('#settings-plugins-discover');
+    for (const [size, show] of [['pc', () => wide()], ['phone', () => phone(412)]]) {
+      await go('#/tasks'); // where the phone's tabs stand
+      await show();
+      await go('#/settings/plugins');
+      await installed.getByText('Goals', { exact: true }).first().waitFor();
+      assert.equal(await discover.count(), 0, 'no way to a new one on Installed');
+      await both(`${size}-installed`);
+      await choice('Discover').click();
+      await discover.getByText('Build one with AI', { exact: true }).waitFor();
+      assert.equal(await hash(), '#/settings/plugins/discover');
+      assert.equal(await installed.count(), 0, 'no installed list on Discover');
+      await both(`${size}-discover`);
+      await page.goBack();
+      await installed.waitFor();
+      assert.equal(await hash(), '#/settings/plugins', 'Back returns to Installed');
+    }
+    await wide();
+  });
+
   assert.deepEqual(errors, []);
 });

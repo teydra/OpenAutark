@@ -12,17 +12,17 @@ import { PluginIcon } from '../plugins/PluginIcon.tsx';
 import { barOf, choicesOf, listError, mayChange, moveDashboard, plugins, tickDashboard } from '../plugins/plugins.ts';
 import { Row, Toggle, useInline } from './controls.tsx';
 
-function BarRow(props: { plugin: PluginInfo; device?: string; before?: string; after?: string }) {
-  const { plugin, device } = props;
+function BarRow(props: { plugin: PluginInfo; device?: string; before?: string; after?: string; offline?: boolean }) {
+  const { plugin, device, offline } = props;
   const inline = useInline();
   const on = barOf(device).some(({ id }) => id === plugin.id);
   const step = (label: string, icon: IconName, to: string | undefined) => ({
     label, icon, disabled: to === undefined, onSelect: () => { if (to !== undefined) void inline.run(() => moveDashboard(plugin.id, to, device)); },
   });
-  const menu = (): MenuSection[] => mayChange() ? [{ items: [step('Move up', 'arrow-up', props.before), step('Move down', 'arrow-down', props.after)] }] : [];
+  const menu = (): MenuSection[] => mayChange() && !offline ? [{ items: [step('Move up', 'arrow-up', props.before), step('Move down', 'arrow-down', props.after)] }] : [];
   return (
     <Row label={<><PluginIcon plugin={plugin} /><span>{plugin.title}</span></>} hint={mayChange() ? undefined : on ? 'In the bar' : 'Not in the bar'} menu={menu} inline={inline}>
-      {mayChange() && <Toggle label={`${plugin.title} in the bar`} checked={on} onChange={(next) => void inline.run(() => tickDashboard(plugin.id, next, device))} />}
+      {mayChange() && <Toggle label={`${plugin.title} in the bar`} checked={on} disabled={offline} onChange={(next) => void inline.run(() => tickDashboard(plugin.id, next, device))} />}
     </Row>
   );
 }
@@ -34,9 +34,9 @@ function none(list: readonly PluginInfo[] | undefined): ComponentChildren {
   return mayChange() ? 'You have none yet. Each one you add stands in the bar by itself, with its own icon.' : 'There is none yet';
 }
 
-/** `device`: whose bar, by its row in devices.list; without it, this one's. */
-export function PluginBar(props: { device?: string }) {
+/** `device`: whose bar, by its row in devices.list; without it, this one's. `offline`: it shows, but nothing switches. */
+export function PluginBar(props: { device?: string; offline?: boolean }) {
   const choices = choicesOf(props.device);
   if (!choices.length) return <Row label="Your dashboards" hint={none(plugins.value)} />;
-  return <>{choices.map((plugin, at) => <BarRow key={plugin.id} plugin={plugin} device={props.device} before={choices[at - 1]?.id} after={choices[at + 1]?.id} />)}</>;
+  return <>{choices.map((plugin, at) => <BarRow key={plugin.id} plugin={plugin} device={props.device} offline={props.offline} before={choices[at - 1]?.id} after={choices[at + 1]?.id} />)}</>;
 }
