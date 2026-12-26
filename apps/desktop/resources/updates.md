@@ -6,6 +6,11 @@ since the version its PC ran before, looks through its company and puts right wh
 here before it ships (the release check looks for it). A beta version (X.Y.Z-beta.N) has its own section; the official
 one after it names what came since its last beta, for who skips the betas reads their sections too.
 
+## 0.3.76-beta.11
+- A green check in the chat list means the agent finished and checked the work and needs nothing from you. A new normal or important message brings the number back. The check never covers another agent's unread message or an outstanding request for your input. Older versions show a plain check in the message.
+- A quiet update shows its first sentence. Open the faded text to read the rest. The preview adds no unread count. Older quiet updates fold too.
+- Two bold ticks now show when the app has confirmation that the agent's model received your message. You no longer have to wait for the whole turn to finish. If the engine cannot confirm a message sent during a turn, the ticks can still wait until the end. For an agent on another PC, update both PCs and keep them connected. Earlier messages from interrupted turns may keep their thin ticks. Nothing to repair.
+
 ## 0.3.76-beta.10
 - Quick access on phones is more exact: `phone.shortcuts` says when the phone did not answer everything and asks it again sooner, and it finds an app installed a moment ago. `phone.open` says so when it cannot tell whether the page came up.
 - A phone or browser fills faster in a company with many files (2.1.290): the PC went through its whole list of changes page by page, also through the files, of which a phone keeps nothing. So the first load was hundreds of empty answers, over a minute long with tens of thousands of files. Now it passes them in one step and sends only what the phone keeps. How it showed: a phone that had just joined such a company showed all of its chats and tasks only after a minute or more. The PC needs this version, the phone does not. Nothing to repair.
