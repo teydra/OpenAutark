@@ -69,3 +69,25 @@ export function heardNames(said: readonly string[], targets: readonly CallTarget
   const most = Math.max(0, ...hits.map((hit) => hit.full));
   return hits.filter((hit) => hit.full === most);
 }
+
+/** A place in a question back: the first, second or third name it said. */
+const NTH = [/^(first|erste[nrs]?|eins|1)$/, /^(second|zweite[nrs]?|zwei|zwo|two|2)$/, /^(third|dritte[nrs]?|drei|three|3)$/];
+const ORDINALS = [/^(first|erste[nrs]?)$/, /^(second|zweite[nrs]?)$/, /^(third|dritte[nrs]?)$/];
+
+/** An answer to a question back by a place in it ("the second one") or by the number in a name ("Ana 2"). `only` says whether nothing else was said. `pick`: the one meant. `again`: several have that number, or nobody has (then it is empty), so it is asked again. Undefined: the words say neither, or more than that. */
+export function byPlaceOrNumber(said: readonly string[], among: readonly CallTarget[], all: readonly CallTarget[], named: readonly string[], only: (these: readonly string[], no: boolean) => boolean): { pick: CallTarget } | { again: CallTarget[] } | undefined {
+  // With numbers in the names ("Ana 6 or Ana 2?"), "two" is somebody's name and no place in the question: only "the second one" is that
+  const numbered = among.some(numberOf);
+  const places = numbered ? ORDINALS : NTH;
+  const nth = places.findIndex((which) => said.some((word) => which.test(word)));
+  const digits = numbered ? asDigits(said) : [];
+  const spoken = digits.find((digit, at) => /^\d+$/.test(digit) && !(said[at] === 'one' && (nth >= 0 || /^(the|that|this|which)$/.test(said[at - 1] ?? ''))));
+  if (!spoken) return nth >= 0 && among[nth] && only([...named, ...said.filter((word) => places[nth].test(word))], true) ? { pick: among[nth] } : undefined;
+  const family = new Set(among.map((target) => soundOf(plain(target.name)[0] ?? '')));
+  const has = (targets: readonly CallTarget[]) => targets.filter((target) => numberOf(target) === spoken);
+  // one of those asked about, or another of the same name: "no, Ana 2"
+  const meant = has(among).length ? has(among) : has(all).filter((target) => family.has(soundOf(plain(target.name)[0] ?? '')));
+  const these = [...named, ...said.filter((_, at) => digits[at] === spoken || digits[at] === ''), ...heardNames(said, meant).flatMap((hit) => said.slice(hit.from, hit.from + hit.count))];
+  if (!only(these, !meant.some((target) => among.includes(target))) || (nth >= 0 && among[nth] !== meant[0])) return undefined;
+  return meant.length === 1 ? { pick: meant[0] } : { again: meant };
+}
