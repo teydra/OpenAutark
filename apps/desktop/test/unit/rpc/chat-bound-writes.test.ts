@@ -95,6 +95,7 @@ test('the member variant accepts a bound send, keeps wake attribution and never 
   wakes.wake = (...args) => { evidence.push(args[1]?.memberId); return wake(...args); };
   const message = await send(input);
   assert.equal(message.meta.chatRef, direct.chatRef);
+  assert.equal(message.authorId, 'human');
   assert.equal(chats.message(message.id)?.authorId, member.person.id);
   assert.equal((await send(input)).id, message.id);
   assert.deepEqual(evidence, [member.person.id]);
