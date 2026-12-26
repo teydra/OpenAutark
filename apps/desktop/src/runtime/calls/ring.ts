@@ -296,6 +296,8 @@ export class Rings {
     const state = callState(record, now);
     const pc = thisPc(s);
     const before = this.entries.get(record.id);
+    // A snapshot from before the answer can arrive after it, even after the PC that rang was removed.
+    if (before?.record.ring?.answeredAt !== undefined && record.ring && record.ring.answeredAt === undefined && !record.ring.declined && record.endedAt === undefined) return;
     if (before && record.ring?.callerPc && record.ring.callerPc !== pc && this.seat()) {
       if (state === 'declined' && before.record.pc === record.ring.callerPc) sendRingReply(s, message.conversationId, record, state);
       if (record.pc === pc && (state === 'ended' || (state === 'running' && !before.record.ring?.answeredAt))) sendRingReply(s, message.conversationId, record, state);

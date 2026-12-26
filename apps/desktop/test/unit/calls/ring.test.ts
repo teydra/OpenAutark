@@ -318,12 +318,18 @@ for (const way of ['mesh', 'list'] as const) {
 
 test('7.1.35: a call another PC answered goes on when the PC that rang is removed', () => {
   const h = setup();
-  remoteRing(h);
+  const before = remoteRing(h);
   h.log.attach(h.chat.id, 'call_far', { key: 'pc', name: 'Office PC', personId: 'user:1' });
   new DevicesRepo(h.db).end('dev_server', h.clock.now(), h.clock.now());
   h.bus.emit('device.upserted', { id: 'dev_server' } as never);
   assert.deepEqual(h.rings.current(h.chat.id), { callId: 'call_far', state: 'running' });
+  h.bus.emit('message.updated', before);
+  h.clock.advance(RING_MS);
+  h.bus.emit('message.updated', before);
+  assert.deepEqual(h.rings.current(h.chat.id), { callId: 'call_far', state: 'running' }, 'the old ring never clears the answer');
   assert.equal(h.of('notify').filter(({ call }) => call?.until === 0).length, 1);
+  h.log.end('call_far', 'pc');
+  assert.equal(h.rings.current(h.chat.id), undefined);
   h.rings.stop();
 });
 
