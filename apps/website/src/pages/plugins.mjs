@@ -1,7 +1,11 @@
-// Owns: /plugins/: what a plugin is, having one made, installing one, what it can access, listing one, how far to trust it.
-// Never: a claim that a plugin was checked, or a rule of the store in full (the README of the store's repository has them).
+// Owns: /plugins/: what a plugin is, having one made, installing one, what it can access, listing one, how far to trust it;
+// and /plugins/build/, the guide docs/PLUGINS.md as a page.
+// Never: a claim that a plugin was checked, a rule of the store in full (the README of the store's repository has them), or
+// the guide's own words.
+import { readFileSync } from 'node:fs';
 import { site } from '../config.mjs';
-import { page, pageHero } from '../layout.mjs';
+import { guide } from '../markdown.mjs';
+import { esc, page, pageHero } from '../layout.mjs';
 import { icon } from '../icons.mjs';
 
 const STORE = 'https://github.com/teydra/autark-plugins';
@@ -24,7 +28,43 @@ const kinds = [
   ['bolt', 'An answer to what happens', 'It starts by itself when something happens in Autark, for example when a task is done or a message comes in.'],
 ];
 
-const code = (text) => `<pre style="margin:16px 0;padding:14px 16px;white-space:pre-wrap;overflow-wrap:anywhere;border:1px solid var(--line-2);border-radius:var(--r);background:var(--white);font:400 14px/1.6 var(--mono)"><code style="padding:0;border:0;background:none;font:inherit">${text}</code></pre>`;
+/** /plugins/build/: for people who write a plugin. Its text is docs/PLUGINS.md of the repository. */
+export function subpages(rel) {
+  const text = guide(readFileSync(new URL('../../../../docs/PLUGINS.md', import.meta.url), 'utf8'));
+  const slug = 'plugins/build';
+  const html = page({
+    slug,
+    rel,
+    title: 'Build a plugin',
+    trail: [['Plugins', 'plugins']],
+    description: `For people who build a plugin for ${site.name}: which of its systems a dashboard and a program can reach, from chats and tasks to tools for agents and the calls for each.`,
+    body: (root) => `
+${pageHero({
+  root,
+  crumb: 'Build a plugin',
+  trail: [['Plugins', 'plugins']],
+  title: 'Everything a plugin <em>can reach.</em>',
+  lead: `For people who build a plugin for ${site.name}, by hand or together with an AI: each system, what a plugin can do with it, and the calls for it.`,
+  actions: `<a class="btn btn--ink btn--lg" href="#where-to-start">Where to start</a><a class="btn btn--ghost btn--lg" href="${root}plugins/#make">Have one made</a>`,
+})}
+
+<section class="section section--tight">
+  <div class="wrap layout-doc">
+    <nav class="toc" aria-label="On this page"><b>On this page</b>${text.headings.map(({ level, id, text: words }) => `<a href="#${id}"${level > 2 ? ' class="toc__sub"' : ''}>${esc(words)}</a>`).join('')}</nav>
+    <div style="min-width:0">
+      <div class="prose">
+${text.html}
+      </div>
+      <div class="btns" style="margin-top:56px">
+        <a class="btn btn--ink btn--lg" href="${root}plugins/#list">Share your plugin${icon('arrow', 'ic--move')}</a>
+        <a class="btn btn--ghost btn--lg" href="${root}plugins/#trust">Is it safe?</a>
+      </div>
+    </div>
+  </div>
+</section>`,
+  });
+  return [{ slug, html }];
+}
 
 export default function (rel) {
   return page({
@@ -61,6 +101,7 @@ ${pageHero({
         <blockquote><p>Build me a dashboard that shows my appointments today and the three tasks that matter most.</p></blockquote>
         <p>The agent writes the files. Your first dashboard shows by itself behind the first icon of the bar. Then say what to change: “bigger”, “leave out the weekend”, “add the weather”.</p>
         <p>In Secure mode, a plugin with a program of its own waits for your yes in Settings › Plugins before it runs.</p>
+        <p>Do you write code, or want to know what is possible? <a href="${root}plugins/build/">Everything a plugin can reach</a>.</p>
 
         ${h2('install')}
         <ol>
@@ -94,7 +135,7 @@ ${pageHero({
         ${h2('list')}
         <p>Tell your agent: “Put my plugin into the store.” You need a GitHub account of your own that is at least 30 days old. Before anything goes out, know this: all files of the plugin become public under your GitHub name, and others can copy them for good.</p>
         <p>By hand it is one small file. If your plugin lies in the public repository <code>maria-k/tea-timer</code>, you add <code>plugins/maria-k.tea-timer.json</code> to <a href="${STORE}" rel="noopener">the store’s repository</a> with a pull request:</p>
-        ${code('{ "repo": "maria-k/tea-timer", "path": "" }')}
+        <pre class="code"><code>{ "repo": "maria-k/tea-timer", "path": "" }</code></pre>
         <p>A program answers within minutes: listed, or what to change. New versions need no request. You push them to your repository, and people are offered them 7 days later. <a href="${STORE}#readme" rel="noopener">All rules, and how to take a version back or leave</a>.</p>
 
         ${h2('report')}

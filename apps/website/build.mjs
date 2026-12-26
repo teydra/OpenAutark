@@ -156,6 +156,8 @@ Key facts:
 - [All capabilities](${site.url}/product/): every feature with its honest status.
 - [How it works](${site.url}/how-it-works/): the short start, the organisation, wake-ups, engines, open files, browser, memory, data.
 - [Access and data](${site.url}/access/): Trust AI and Secure mode, what each enforces and what Secure does not cover, the first questions, secrets by ID, data and backups, install steps for Windows (signed), macOS (notarized) and Linux, what is not proven yet.
+- [Plugins](${site.url}/plugins/): what a plugin is, having an agent build one, installing one from the store, what it can access, how far to trust it, sharing one.
+- [Build a plugin](${site.url}/plugins/build/): for authors: every system a plugin can reach, with the calls and events for it.
 - [Compare](${site.url}/compare/): ${site.name} vs. chat apps, automation tools, agent frameworks and similar agent products.
 - [FAQ](${site.url}/faq/): ${faq.length} answered questions.
 - [Download](${site.url}/download/): every platform, PC first, then phone; requirements, checksums, permanent links.

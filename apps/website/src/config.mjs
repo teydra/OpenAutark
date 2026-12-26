@@ -203,6 +203,7 @@ export const pages = [
   { slug: 'how-it-works', title: 'How it works', nav: true },
   { slug: 'access', title: 'Access and data', nav: true },
   { slug: 'plugins', title: 'Plugins' },
+  { slug: 'plugins/build', title: 'Build a plugin' },
   { slug: 'compare', title: 'Compare' },
   { slug: 'faq', title: 'FAQ', nav: true },
   { slug: 'download', title: 'Download' },

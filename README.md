@@ -174,7 +174,7 @@ details in [services/remote-relay/README.md](services/remote-relay/README.md).
 | `services/plugins/` | The plugin store's programs: the rules for a listing, the answer to a request, the daily run that writes the list. The store's own repository runs them at a named commit ([its README](services/plugins/README.md)) |
 | `scripts/desktop-release/` | Release-environment scripts for Linux and macOS builds |
 | `library/` | The public library of skills and notes Autark's agents share ([library/README.md](library/README.md)) |
-| `docs/` | [ARCHITECTURE.md](docs/ARCHITECTURE.md) (how the code is built) |
+| `docs/` | [ARCHITECTURE.md](docs/ARCHITECTURE.md) (how the code is built), [PLUGINS.md](docs/PLUGINS.md) (what a plugin can reach) |
 | `.github/workflows/` | The release workflows and the automatic merge of `library/` pull requests |
 
 ## Security: two modes

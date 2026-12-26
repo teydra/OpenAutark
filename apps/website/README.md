@@ -19,6 +19,7 @@ Local preview: `python -m http.server 4321 --directory dist`, then open the base
 
 - `src/config.mjs` – the one place for name, address (`SITE_URL`), app address (`APP_URL`), release repository, platforms, fixed file links and the installed app's name.
 - `src/platform.mjs` – one page per platform, `/download/<id>/`: big button, file facts, steps, checksum, updates.
+- `src/markdown.mjs` – turns a guide of the repository's `docs/` into a page: `/plugins/build/` is `docs/PLUGINS.md`, so its words change there. A sign it does not know stops the build.
 - `src/pages/*.mjs` – one file per page; `src/pages/pair.mjs` the landing page of a "connect a phone" QR code.
 - `src/legal-plain.mjs` – `/legal/terms/` and `/legal/privacy/`: the text of `/terms/` and `/privacy/` without header, footer and any way to a download, for the app in Google Play.
 - `stores.play` in `src/config.mjs` – empty until the app is in Google Play; its address there makes Google Play the main button of `/download/android/`.
