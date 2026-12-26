@@ -46,7 +46,7 @@ export const MEETING_WORDS: Record<MeetingService, MeetingWords> = {
     present: ['^share( screen)?$'],
     camera: '^start (my )?video',
     waiting: 'host (will|has not|to) (let you in|start|joined)[^.]{0,40}|waiting for the host|please wait[^.]{0,60}host|(meeting|webinar) has not started',
-    refused: 'maximum number of attendees|(meeting|link) (id )?is (not valid|invalid)|invalid meeting|has expired|host has another meeting',
+    refused: 'maximum number of attendees|(meeting|link) (id )?is (not valid|invalid)|invalid meeting|has expired|host has another meeting|automated bots aren.?t allowed',
     ended: '(meeting|it) (has been|was|is) ended|ended (this|the) meeting|removed (you )?(by|from)[^.]{0,30}|you have been removed',
     signin: 'sign in to join|authorized attendees|requires? authentication', passcode: '(incorrect|wrong|enter (the )?(meeting )?)passcode|passcode (wrong|incorrect)',
     noShare: 'host disabled[^.]{0,60}|only (the )?host[^.]{0,60}share|while (other|another) participant[^.]{0,40}',
