@@ -226,7 +226,7 @@ test('tabs, open and close: the list, the opener of an opened tab, refusals as s
   assert.match((await driver.call({ action: 'open', agent, url: 'shop.example/new', chat: 'ch_1', show: true })).error!, /Close a browser tab before opening another/);
   assert.deepEqual(browser.opened, ['https://shop.example/new']);
   assert.deepEqual(browser.openers, [{ opener: { agentId: agent.id, agentName: agent.name, chatId: 'ch_1' }, show: true }]);
-  assert.deepEqual((await driver.call({ action: 'close', agent, tab: 'web-1' })).tabs, [], 'any tab may be closed');
+  assert.deepEqual((await driver.call({ action: 'close', agent, tab: 'web-1', asked: true })).tabs, [], 'the person asked');
   assert.match((await driver.call({ action: 'snapshot', agent, tab: 'web-2' })).error!, /There is no side-browser tab web-2/);
   assert.deepEqual(await driver.call({ action: 'act', agent: { id: 'ag_ada' } }), { ok: false, error: 'agent.name must be text.' });
   browser.pages = []; browser.active = {};

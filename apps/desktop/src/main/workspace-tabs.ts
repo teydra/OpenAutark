@@ -46,7 +46,7 @@ function readEntry(item: unknown): SideEntry | undefined {
   if (typeof item.panel === 'string') return item.panel !== 'new' && JSON.stringify(item).length <= PANEL_MAX ? item as SideEntry : undefined;
   const url = typeof item.url === 'string' ? savedUrl(item.url) : undefined;
   if (!ID.test(item.id) || !url) return undefined;
-  return { id: item.id, url, ...(typeof item.by === 'string' && item.by.length <= 120 ? { by: item.by } : {}) };
+  return { id: item.id, url, ...(typeof item.by === 'string' && item.by.length <= 120 ? { by: item.by } : {}), ...(item.used === true ? { used: true } : {}) };
 }
 
 /** A saved file as spaces, checked one by one (anything unreadable is left out); undefined when it is no tab file at all. */
@@ -160,6 +160,16 @@ export class PersonalTabs {
   byOf(id: string): string | undefined {
     return this.webs().find((tab) => tab.id === id)?.by;
   }
+
+  /** The person took over a tab an agent opened (a click or a key in it, an address of their own, kept): it is theirs too (kept in the file). */
+  use(id: string): boolean {
+    const tab = this.webs().find((web) => web.id === id);
+    if (!tab?.by || tab.used) return false;
+    tab.used = true;
+    return true;
+  }
+
+  usedOf(id: string): boolean { return this.webs().some((tab) => tab.id === id && tab.used === true); }
 
   /** The tab a space shows. */
   shownOf(space: string): string | undefined {
@@ -286,7 +296,7 @@ export class PersonalTabs {
       for (const tab of space.tabs) {
         if (!isWeb(tab)) { tabs.push(tab); continue; }
         const url = this.asked.get(tab.id) ?? savedUrl(live.get(tab.id) ?? '') ?? savedUrl(this.restored.get(tab.id) ?? '') ?? this.known.get(tab.id);
-        if (url) tabs.push({ id: tab.id, url, ...(tab.by ? { by: tab.by } : {}) });
+        if (url) tabs.push({ id: tab.id, url, ...(tab.by ? { by: tab.by } : {}), ...(tab.used ? { used: true } : {}) });
       }
       if (tabs.length) out[key] = { ...shownIn({ shown: space.shown, tabs }), tabs };
     }

@@ -1,0 +1,59 @@
+// 26.12.2026: an agent closes only its own tabs in the person's browser (side-driver/driver.ts): not the person's, not another
+// agent's, not one the person took over or another agent works in – unless the person asked for that tab to be closed.
+
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { SideDriver } from '../../../src/main/side-driver/driver.ts';
+import { FakeContents, checkoutTree, fakeBrowser, pageHandlers } from './side-driver-fakes.ts';
+
+const ada = { id: 'ag_ada', name: 'Ada' };
+const bo = { id: 'ag_bo', name: 'Bo' };
+const by = (agent: { id: string; name: string }) => ({ opener: { agentId: agent.id, agentName: agent.name } });
+
+function setup(pages: Record<string, object>) {
+  const clock = { now: 1_000_000 };
+  const contents = new Map(Object.keys(pages).map((id) => {
+    const page = new FakeContents(clock);
+    pageHandlers(page.debugger, { tree: checkoutTree() });
+    return [id, page] as const;
+  }));
+  const browser = fakeBrowser(Object.fromEntries(contents));
+  browser.pages = browser.pages.map((page) => ({ ...page, ...pages[page.id] }));
+  const driver = new SideDriver({ browser: () => browser, now: () => clock.now, sleep: async (ms) => { clock.now += ms; } });
+  for (const [id, page] of contents) driver.tab(id, page as never);
+  return { driver, browser };
+}
+const open = (browser: { pages: Array<{ id: string }> }) => browser.pages.map((page) => page.id);
+
+test('the list marks the own tabs; only those close, the others stay with a sentence why', async () => {
+  const { driver, browser } = setup({ 'web-mine': by(ada), 'web-person': {}, 'web-bo': by(bo), 'web-taken': { ...by(ada), used: true } });
+  const list = await driver.call({ action: 'tabs', agent: ada });
+  assert.deepEqual(list.tabs!.filter((tab) => tab.mine).map((tab) => tab.id), ['web-mine']);
+
+  const refused = async (tab: string) => (await driver.call({ action: 'close', agent: ada, tab })).error!;
+  assert.match(await refused('web-person'), /person's\. It stays open/);
+  assert.match(await refused('web-bo'), /Bo did/);
+  assert.match(await refused('web-taken'), /person has used this tab/);
+  assert.match(await refused('web-gone'), /no side-browser tab/);
+  assert.deepEqual(open(browser), ['web-mine', 'web-person', 'web-bo', 'web-taken']);
+
+  assert.equal((await driver.call({ action: 'close', agent: ada, tab: 'web-mine' })).ok, true);
+  assert.equal((await driver.call({ action: 'close', agent: ada, tab: 'web-person', asked: true })).ok, true);
+  assert.deepEqual(open(browser), ['web-bo', 'web-taken']);
+});
+
+test('a tab another agent works in is shared: its opener does not close it; a later session of the same agent closes its own', async () => {
+  const { driver, browser } = setup({ 'web-shared': by(ada), 'web-own': by(ada) });
+  assert.equal((await driver.call({ action: 'act', agent: bo, tab: 'web-shared', steps: [{ action: 'press', key: 'Tab' }] })).ok, true);
+  assert.match((await driver.call({ action: 'close', agent: ada, tab: 'web-shared' })).error!, /Bo works in this tab too/);
+  // another run of Ada (same agent id) has no memory of the first, the tab still is hers
+  assert.equal((await driver.call({ action: 'close', agent: ada, tab: 'web-own' })).ok, true);
+  assert.deepEqual(open(browser), ['web-shared']);
+});
+
+test('only reading a tab does not make it shared', async () => {
+  const { driver, browser } = setup({ 'web-mine': by(ada) });
+  await driver.call({ action: 'snapshot', agent: bo, tab: 'web-mine' });
+  assert.equal((await driver.call({ action: 'close', agent: ada, tab: 'web-mine' })).ok, true);
+  assert.deepEqual(open(browser), []);
+});

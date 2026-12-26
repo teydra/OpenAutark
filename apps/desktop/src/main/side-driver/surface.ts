@@ -10,7 +10,7 @@ import type { ContentsLike } from './cdp.ts';
 /** The workspace browser's surface for the driver (main/workspace-browser.ts). */
 export interface SideTabsLike {
   /** Every tab with its space. `active`: the tab the person looks at in `space` now (its slot's tab); `last`: the one side-tabs.json names for it. */
-  sideTabs(space?: string): { pages: Array<{ id: string; url: string; title: string; space?: string; opener?: PageOpener }>; active: string | null; last?: string | null };
+  sideTabs(space?: string): { pages: Array<{ id: string; url: string; title: string; space?: string; opener?: PageOpener; used?: boolean }>; active: string | null; last?: string | null };
   /** The tab's page (a restored tab loads); undefined when it cannot be reached. `watcher`: the person watching it from elsewhere wakes it, no agent uses it. */
   sideContents(id: string, watcher?: boolean): ContentsLike | undefined;
   /** Opens a page in `space` (in the background unless `show`) with its opener – in the agent's preview tab there unless `newTab`; returns its id. */

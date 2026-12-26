@@ -218,3 +218,18 @@ test('a read-only profile: saving fails quietly', () => {
   tabs.shown('web-1');
   assert.doesNotThrow(() => tabs.save(new Map([['web-1', 'https://one.example/']])));
 });
+
+test('a tab the person took over stays theirs across a restart; one no agent opened needs no mark', () => {
+  const files = memoryFiles();
+  const tabs = new PersonalTabs({ file: 'side-tabs.json', files });
+  tabs.shown('web-a', 'global', 'ag_ada');
+  tabs.shown('web-b', 'global');
+  assert.equal(tabs.use('web-b'), false);
+  assert.equal(tabs.use('web-a'), true);
+  assert.equal(tabs.use('web-a'), false);
+  tabs.save(new Map([['web-a', 'https://a.example/'], ['web-b', 'https://b.example/']]));
+  const back = new PersonalTabs({ file: 'side-tabs.json', files });
+  assert.equal(back.usedOf('web-a'), true);
+  assert.equal(back.usedOf('web-b'), false);
+  assert.equal(back.byOf('web-a'), 'ag_ada');
+});

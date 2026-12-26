@@ -23,6 +23,7 @@ import { POINTER_PATH_MAX, surfaceKey, type PointerAction } from '../../shared/m
 import { SIDE_ACT_BUDGET_MS, type SideBrowserCall, type SideBrowserResult, type SideWeb } from '../../shared/model/side-browser.ts';
 import { siteOfUrl } from '../../shared/model/security-settings.ts';
 import type { PageOpener } from '../../shared/api/workspace-browser.ts';
+import { OwnTabs } from './own-tabs.ts';
 import { SideError, type ContentsLike } from './cdp.ts';
 import { dialogError, evaluate, pageText, responseBody, screenshot, takeLook } from './read.ts';
 import { findLines, maskUrl } from './snapshot.ts';
@@ -41,20 +42,13 @@ const LOOKS_MAX = 64;
 /** Addresses in a change list, secret query values hidden. */
 const show = (url: string): string => maskUrl(url);
 const BUSY = 'The person is using this tab right now – wait a moment, then try again.';
-/** 25.11.2026: the calls that move or change a tab – Secure mode's guard goes on with them (guard.ts). */
-const DRIVES: ReadonlySet<SideBrowserCall['action']> = new Set(['open', 'act', 'eval']);
-const NO_BROWSER = 'The side browser is not available right now.';
-/** 'step 3' or 'steps 3–20'. */
-const stepsText = (from: number, to: number): string => (from === to ? `step ${from}` : `steps ${from}–${to}`);
-/** B1: an act that stopped itself before step `done + 1` – what ran, what did not start and what to send again. */
-const timeUpText = (done: number, total: number): string =>
-  `The time for one call was up, so ${stepsText(done + 1, total)} did not start – ${stepsText(1, done)} ran; send only ${stepsText(done + 1, total)} again.`;
 
 export class SideDriver {
   private readonly deps: SideDriverDeps;
   private readonly tabs = new Map<string, SideTab>();
   /** Each agent's last look per tab ('agent|tab'). */
   private readonly looks = new Map<string, Look>();
+  private readonly own = new OwnTabs(); // 26.12.2026: which tabs are an agent's to close (own-tabs.ts)
   private lastPersonTab: string | null = null;
   /** The tab each agent last named or opened, per space ('agent|space'). */
   private readonly agentTabs = new Map<string, string>();
@@ -203,18 +197,14 @@ export class SideDriver {
   }
 
   private async run(call: SideBrowserCall): Promise<SideBrowserResult> {
-    if (call.action === 'tabs') return this.tabList(call.space);
+    if (call.action === 'tabs') return this.tabList(call.agent.id, call.space);
     if (call.action === 'open') return this.open(call);
-    if (call.action === 'close') {
-      const browser = this.deps.browser();
-      if (!browser) throw new SideError(NO_BROWSER);
-      try { browser.sideClose(call.tab!); } catch (error) { throw new SideError(error instanceof Error ? error.message : 'This tab could not be closed.'); }
-      return this.tabList(call.space);
-    }
+    if (call.action === 'close') return this.close(call);
     const tab = this.choose(call.tab, call.space ?? GLOBAL_SPACE, call.agent.id);
     await tab.cdp.ready();
     await this.guardFor(tab, call); // 25.11.2026: Secure mode's guard (guard.ts)
     const key = `${call.agent.id}|${tab.id}`;
+    if (call.action === 'act' || call.action === 'eval') this.own.worked(tab.id, call.agent);
     switch (call.action) {
       case 'snapshot': {
         const { look, human } = await takeLook(tab);
@@ -278,11 +268,25 @@ export class SideDriver {
     return { url: clean(maskUrl(page.url, undefined, 2000)), title: clean(page.title) };
   }
 
-  private tabList(space = GLOBAL_SPACE): SideBrowserResult {
+  /** An agent closes its own tabs; another one only when the person asked for that (call.asked). */
+  private close(call: SideBrowserCall): SideBrowserResult {
+    const browser = this.deps.browser();
+    if (!browser) throw new SideError(NO_BROWSER);
+    const page = browser.sideTabs(call.space).pages.find((one) => one.id === call.tab);
+    if (!page) throw new SideError(`There is no side-browser tab ${JSON.stringify(call.tab)} – list the tabs (action tabs).`);
+    if (this.tabs.get(page.id)?.personActive(PERSON_PRIORITY_MS)) throw new SideError(BUSY, { personActive: true });
+    const why = call.asked ? undefined : this.own.refusal(page, call.agent.id);
+    if (why) throw new SideError(`${why} It stays open. If the person asked you to close it, close it with asked: true.`);
+    try { browser.sideClose(page.id); } catch (error) { throw new SideError(error instanceof Error ? error.message : 'This tab could not be closed.'); }
+    this.own.closed(page.id);
+    return this.tabList(call.agent.id, call.space);
+  }
+
+  private tabList(agentId: string, space = GLOBAL_SPACE): SideBrowserResult {
     const browser = this.deps.browser();
     if (!browser) throw new SideError(NO_BROWSER);
     const { pages, active } = browser.sideTabs(space);
-    const tabs = pages.filter((page) => (page.space ?? GLOBAL_SPACE) === space).map((page) => ({ id: page.id, ...this.shownAs(page), active: page.id === active, ...(page.opener ? { by: page.opener.agentName || page.opener.agentId } : {}) }));
+    const tabs = pages.filter((page) => (page.space ?? GLOBAL_SPACE) === space).map((page) => ({ id: page.id, ...this.shownAs(page), active: page.id === active, ...(page.opener ? { by: page.opener.agentName || page.opener.agentId } : {}), ...(this.own.refusal(page, agentId) ? {} : { mine: true }) }));
     const text = tabs.length ? tabs.map((t) => `${t.id}${t.active ? ' (the person looks at it)' : ''} · ${t.title || '(no title)'} · ${t.url}${t.by ? ` · opened by ${t.by}` : ''}`).join('\n') : 'This browser has no open tab.';
     return { ok: true, tabs, text };
   }
@@ -345,8 +349,10 @@ export class SideDriver {
       if (held) return { ok: false, ...this.where(tab), error: held };
       const { look, human } = await takeLook(tab);
       this.remember(`${call.agent.id}|${tab.id}`, look);
+      this.own.worked(tab.id, call.agent);
       const shown = await this.shown(tab.id, call.show === true);
-      return { ok: true, ...this.where(tab), text: `${ready ? '' : 'The page is still loading.\n'}${look.lines.join('\n')}`, ...(shown === undefined ? {} : { shown }), ...(human ? { humanCheck: true } : {}) };
+      const leftovers = this.own.leftovers(this.deps.browser()?.sideTabs(call.space).pages ?? [], call.space ?? GLOBAL_SPACE, tab.id, call.agent.id);
+      return { ok: true, ...this.where(tab), ...(leftovers ? { leftovers } : {}), text: `${ready ? '' : 'The page is still loading.\n'}${look.lines.join('\n')}`, ...(shown === undefined ? {} : { shown }), ...(human ? { humanCheck: true } : {}) };
     } finally {
       for (const done of release) done();
     }
