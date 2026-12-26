@@ -46,7 +46,7 @@ export { route, isMobile };
 export { isSending };
 export {
   dropBefore, dropMessage, forgetChat, historyComplete, listIsLive, loadMessages, loadOlder, markRead, messages, messagesFor, newestLine,
-  onListChange, putMessage, restoreList,
+  newestNote, onListChange, putMessage, restoreList,
 } from './chat-lines.ts';
 
 export const conversations = signal<ConversationSummary[]>([]);
@@ -123,11 +123,11 @@ export function removeById<T extends { id: string }>(list: Signal<T[]>, id: stri
   if (list.value.some((entry) => entry.id === id)) list.value = list.value.filter((entry) => entry.id !== id);
 }
 
-/** Puts a summary into the conversations signal without its `last`, which goes into the chat's list (no second copy, owner 29.11.2026); returns the row as kept. */
+/** Puts a summary into the conversations signal without its `last` and `note`, which go into the chat's list (no second copy, owner 29.11.2026); returns the row as kept. */
 export function upsertChat(chat: ConversationSummary, refresh = true): ConversationSummary {
-  const { last, ...row } = chat;
-  fromEvent(() => upsertById(conversations, row)); // the line below once only: a load replaces no lines, and a newer event may have changed it
-  if (last) putMessage(last, true, refresh && !messages.get(row.id)?.peek().some((line) => line.id === last.id));
+  const { last, note, ...row } = chat;
+  fromEvent(() => upsertById(conversations, row)); // the lines below once only: a load replaces no lines, and a newer event may have changed it
+  for (const line of [last, note]) if (line) putMessage(line, true, refresh && !messages.get(row.id)?.peek().some((held) => held.id === line.id));
   return row;
 }
 
@@ -270,7 +270,7 @@ export async function loadAll(): Promise<void> {
     batch(() => {
       if (settingsReceived === received) settings.value = snapshot.settings; // else a newer state came while this one was read
       if (!local) {
-        conversations.value = keepOpenChat(snapshot.chats.map(({ last: _last, ...row }) => row), current); // `last` goes into the chat's list below
+        conversations.value = keepOpenChat(snapshot.chats.map(({ last: _last, note: _note, ...row }) => row), current); // both go into the chat's list below
         allAgents.value = snapshot.agents;
         replaceTasks([snapshot.tasks, snapshot.todos, snapshot.finished ?? []], snapshot.finished !== undefined); // the one task map's one reload
         for (const change of came) change();
@@ -292,9 +292,10 @@ export async function loadAll(): Promise<void> {
     const open = shownConversationId.value;
     if (open && messages.has(open)) refreshSoon(open); // none in a phone app (chat-lines.ts)
     let caught = 0;
-    for (const chat of snapshot.chats.filter((one) => one.last).sort((a, b) => (b.last?.createdAt ?? 0) - (a.last?.createdAt ?? 0))) {
-      const last = chat.last as Message, list = messages.get(chat.id)?.peek(), missing = !!list && behind(list, last);
-      putMessage(last, true, false);
+    // `note`, a silent message after it, goes in too: the preview shows it (newestNote).
+    for (const chat of snapshot.chats.filter((one) => one.last ?? one.note).sort((a, b) => (b.last?.createdAt ?? 0) - (a.last?.createdAt ?? 0))) {
+      const newest = (chat.note ?? chat.last) as Message, list = messages.get(chat.id)?.peek(), missing = !!list && behind(list, newest);
+      for (const line of [chat.last, chat.note]) if (line) putMessage(line, true, false);
       if (missing && caught < CATCH_UP_MAX) { refreshSoon(chat.id); caught += 1; }
     }
     void loadSystemInfo(current);

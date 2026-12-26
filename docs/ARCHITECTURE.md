@@ -2399,7 +2399,9 @@ nearby list, connect by address, the PC-served pairing links, `people.invite`/`j
   claim raises its source past it until it is here (`engine.holes`), so the next link-up brings it again – nothing is
   dropped silently. **The vector is the receipt**: every answer carries the receiver's vector, vectors are passed on
   (`sync.seen`), and a chat line is on device n when n's vector holds its stamp – the chat's second tick
-  (`sync.receipts`, `ui/chat/line-receipts.ts`). The page keeps the highest tick each line reached (`ui/lib/kept-ticks.ts`,
+  (`sync.receipts`, `ui/chat/line-receipts.ts`). Its two ticks turn bold as soon as a model call of the agent had it, also
+  while the turn runs (`chat/had-line.ts`: at the first answer to the input, or when a request has a line given on the way);
+  the agent's read cursor still moves only when the turn ends done. The page keeps the highest tick each line reached (`ui/lib/kept-ticks.ts`,
   a small IndexedDB row per chat), so a page that starts again draws it before any answer. **Tombstones** go once every device
   that is not removed passed them (`tombstones.ts`, looked at when vectors grow). **Access** (`access.ts`) is by user, never
   by link: a CEO user everything; a member their chats (from the join or the whole history), messages, tasks, every agent,

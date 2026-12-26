@@ -26,6 +26,8 @@ import type { Agent } from '../../shared/model/org.ts';
 import type { Person } from '../../shared/model/people.ts';
 import type { Task } from '../../shared/model/tasks.ts';
 import { originChat } from '../../shared/model/origin.ts';
+import { toMessage } from '../../shared/model/from-row.ts';
+import { FINISHED_SQL, onlyFinished } from '../../shared/text/chat-marks.ts';
 import type { OrgService, RuntimeServices } from '../contracts.ts';
 import { READS_WHOLE_PAST_SQL, readsWholePast, readsWholePastJson } from './history-seam.ts';
 import type { Db } from '../db/database.ts';
@@ -273,11 +275,12 @@ export function maySeeSpace(person: Pick<Person, 'scopes'>, spaceId: string): bo
  * Unread for a person: visible, non-silent, finished messages after their cursor they did not write – and
  * how many of them are important (B-050 K4: the person's red badge), one query as MessageRepo.unreadCounts.
  */
-export function personUnreadCounts(db: Db, personId: string, conversationId: string, readSeq: number, from: number): { unread: number; important: number } {
-  const row = db.get<{ n: number; important: number | null }>(
-    `SELECT COUNT(*) AS n, SUM(CASE WHEN priority = 'important' THEN 1 ELSE 0 END) AS important FROM messages
-     WHERE conversation_id = ? AND seq > ? AND created_at >= ? AND silent = 0 AND state != 'streaming' AND author_id != ?`,
-    [conversationId, readSeq, from, personId],
+export function personUnreadCounts(db: Db, personId: string, conversationId: string, readSeq: number, from: number): { unread: number; important: number; finished?: true } {
+  const unread = `FROM messages WHERE conversation_id = ? AND seq > ? AND created_at >= ? AND silent = 0 AND state != 'streaming' AND author_id != ?`;
+  const params = [conversationId, readSeq, from, personId];
+  const row = db.get<{ n: number; important: number | null; marked: number | null }>(
+    `SELECT COUNT(*) AS n, SUM(CASE WHEN priority = 'important' AND NOT ${FINISHED_SQL} THEN 1 ELSE 0 END) AS important, MAX(${FINISHED_SQL}) AS marked ${unread}`, params,
   );
-  return { unread: Number(row?.n ?? 0), important: Number(row?.important ?? 0) };
+  const finished = Number(row?.marked ?? 0) === 1 && onlyFinished(db.all<Record<string, unknown>>(`SELECT * ${unread}`, params).map(toMessage));
+  return { unread: Number(row?.n ?? 0), important: Number(row?.important ?? 0), ...(finished ? { finished } : {}) };
 }

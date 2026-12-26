@@ -20,6 +20,7 @@ import { shellPhoneRefusal } from '../../files/shell-phone.ts';
 import type { EngineEvent, EngineFile, EngineTurnInput, EngineTurnResult } from '../types.ts';
 import { RpcError, type RpcClient } from './rpc.ts';
 import { followTurn } from './interrupt.ts';
+import { INPUT_ITEMS, tellSteered, type Steered } from './steered.ts'; // 26.1.15
 import type { RpcNote } from '../line-rpc.ts';
 import type { CodexServer } from './server.ts';
 import { APPROVAL_METHODS, approvalResponse, declineUserInput, type CodexSecure } from './approvals.ts';
@@ -83,8 +84,8 @@ export const codexInput = (input: EngineTurnInput['input'], hears = false): Arra
   return [{ type: 'text', text: item.type === 'audio' ? unheardLine(item) : fileLine(item), text_elements: [] }]; // 2.1.84: an unheard recording with its words
 });
 
-/** A running turn's handles for steer and (B-080) setTurnModel: its thread, its turn once started, its events; B-080: its signal (engine.ts tell). */
-export interface TurnControl { threadId: string; turnId?: string; rpc: RpcClient; emit?: (event: EngineEvent) => void; signal?: AbortSignal }
+/** A running turn's handles for steer (steered.ts) and (B-080) setTurnModel: its thread, its turn once started, its events; B-080: its signal (engine.ts tell). */
+export interface TurnControl { threadId: string; turnId?: string; rpc: RpcClient; emit?: (event: EngineEvent) => void; signal?: AbortSignal; steered?: Steered }
 
 /**
  * B-080 (model.set now): Codex's experimental turn/settings/update – the running turn goes on with `model` and `effort`
@@ -112,9 +113,6 @@ export const HELPER_REQUESTS = 8;
 
 /** Live n2/qf: the first model item came after a median 1.7 s, 3 of 1,324 after 58–62 s and then answered, 2 hangs sent nothing for 179 s – 60 s would have cut answers 2 s early. */
 export const HELPER_SILENT_MS = 90_000;
-
-/** Items the turn's own input makes (the app-server's echo of it), not the model. */
-const INPUT_ITEMS: ReadonlySet<string> = new Set(['userMessage', 'hookPrompt']);
 
 /** A sign that the model answers: one of its items or a delta of one, or a request's token usage. */
 const modelSign = (note: RpcNote): boolean => note.method === 'thread/tokenUsage/updated'
@@ -220,6 +218,7 @@ export async function runCodexTurn(args: {
     if (!turnId) { early.push(note); return; }
     if (str(p.turnId) && p.turnId !== turnId && note.method !== 'turn/completed') return;
     if (quiet && modelSign(note)) { clearTimeout(quiet); quiet = undefined; }
+    tellSteered(control.steered, note);
     retry(note.method, p);
     switch (note.method) {
       case 'item/agentMessage/delta': {

@@ -125,5 +125,16 @@ test('on a phone the read ticks and the delivered ticks differ in weight, size a
   assert.deepEqual([pcRead.pill, pcDelivered.pill], [false, false], 'no ground on the PC');
   assert.deepEqual([pcRead.width, pcRead.height, pcDelivered.width, pcDelivered.height], [17, 13, 17, 13], 'and the size');
   await shot('ticks-pc-light');
+
+  // CEO 25.12.2026 (26.1.15): read as soon as a model call had the line, not when the turn ends. This turn never ends (its tool hangs):
+  // the line that woke the agent turns bold, and so does one written while it works.
+  const answers = async () => (await rpc.call('messages.list', { conversationId: chat.id, limit: 100 })).filter((line) => line.authorId === manager.id && line.kind === 'text').length;
+  const before = await answers();
+  await rpc.call('messages.send', { conversationId: chat.id, body: 'Start the long job. [[hang:Bash {"command":"long job"}]]' });
+  await lines.nth(2).locator('.receipt.seen').waitFor({ timeout: 30_000 });
+  await rpc.call('messages.send', { conversationId: chat.id, body: 'And make it blue.' });
+  await lines.nth(3).locator('.receipt.seen').waitFor({ timeout: 30_000 });
+  assert.equal(await answers(), before, 'the turn is still at work: nothing was answered yet');
+  await shot('ticks-pc-while-working');
   assert.deepEqual(errors.filter((message) => !/Autofill|favicon/.test(message)), [], 'no errors in the window');
 });

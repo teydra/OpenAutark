@@ -192,7 +192,8 @@ export class ClaudeStreamParser {
       case 'assistant': {
         const msg = isRecord(message.message) ? message.message : {};
         const content = Array.isArray(msg.content) ? msg.content : [];
-        if (!sub && typeof message.error === 'string' && message.error) s.assistantError = message.error.slice(0, 80);
+        const refused = typeof message.error === 'string' && message.error !== ''; // the CLI's own words about a call that failed ("You've hit your limit"), never the model's
+        if (!sub && refused) s.assistantError = String(message.error).slice(0, 80);
         const narration: unknown[] = Array.isArray(message.narration_block_indexes) ? message.narration_block_indexes : [];
         for (const [index, block] of content.entries()) {
           if (!isRecord(block)) continue;
@@ -217,7 +218,7 @@ export class ClaudeStreamParser {
             if (block.text.trim() && !this.answered.has(key)) { this.answered.add(key); s.answer.push(block.text); }
             if (this.streamedText) continue;
             s.text += (s.text ? '\n\n' : '') + block.text;
-            this.emit({ type: 'text', delta: block.text });
+            if (!refused) this.emit({ type: 'text', delta: block.text });
           } else if (block.type === 'tool_use') {
             if (!sub && s.answer.length) {
               const text = s.answer.splice(0).join('\n\n').trim();

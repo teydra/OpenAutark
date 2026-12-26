@@ -13,6 +13,7 @@ import { compact, toConversation, toMember, toMessage, toTask } from '../../shar
 import type { ConversationSummary, Member, Message } from '../../shared/model/chat.ts';
 import { giverOf, type TaskView } from '../../shared/model/tasks.ts';
 import { chatSection } from '../../shared/text/chat-sections.ts';
+import { isFinished, onlyFinished } from '../../shared/text/chat-marks.ts';
 import { isSending, placedLocally } from '../lib/chat-order.ts';
 
 type Row = Record<string, unknown>;
@@ -83,7 +84,7 @@ export function chatOf(row: Row, facts: ChatFacts): ConversationSummary {
     return !!task && (giverOf(task) === HUMAN_ID || !!task.ledger.givers?.includes(HUMAN_ID));
   };
   const unread = counts ? stored.slice(at + 1).filter((line) => (!line.silent || news(line)) && line.state !== 'streaming' && line.authorId !== HUMAN_ID && !callLine(line)) : [];
-  const important = unread.filter((line) => line.priority === 'important').length;
+  const important = unread.filter((line) => line.priority === 'important' && !isFinished(line)).length;
   return compact({
     ...toConversation(row),
     lastSeq: newest?.seq ?? 0,
@@ -91,6 +92,7 @@ export function chatOf(row: Row, facts: ChatFacts): ConversationSummary {
     members,
     unread: unread.length,
     ...(important ? { importantUnread: important } : {}),
+    ...(onlyFinished(unread) ? { finished: true as const } : {}),
     openTasks: facts.openTasks,
     ...(facts.tasks.has(String(row.id)) ? { task: true as const } : {}),
   });

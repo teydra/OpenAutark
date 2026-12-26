@@ -29,6 +29,7 @@ import { ingressSnapshot } from '../store/run-initiator.ts';
 import { queueDelivery } from './delivery-recovery.ts';
 import { plainInitiatorMessage } from './delivery-initiator.ts';
 import { childrenOf } from './children.ts';
+import { tellHad } from './had-line.ts';
 import {
   archiveConversation, publish, reconcileStreaming, removeConversation, unarchiveConversation, watchHumanTodos, type ChatCore, type ChatDeps as CoreDeps,
 } from './lifecycle.ts';
@@ -329,8 +330,7 @@ export class ChatServiceImpl implements ChatService {
     // F-52: a person's unread too; an agent's cursor is the third tick of the person's lines (ui/chat/receipts.ts) – the window learns it moved
     if (!moved) return;
     this.emitConversation(conversationId);
-    // A phone does not get the agent's cursor in a summary (its chats are its own store's): it reads "had it in a model call" per line from sync.receipts, so the ticks read again here (ui/chat/line-receipts.ts).
-    if (memberId !== HUMAN_ID && !isPersonId(memberId)) this.s.bus.emit('sync.seen', {});
+    if (memberId !== HUMAN_ID && !isPersonId(memberId)) tellHad(this.s.bus, conversationId, memberId);
   }
 
   search(text: string, options: { conversationId?: string; memberId?: string; limit?: number; excludeConversations?: readonly string[]; ranked?: boolean } = {}): Array<{ message: Message; snippet: string }> {
@@ -434,7 +434,10 @@ export function buildSummaries(conversations: Conversation[], repos: { conversat
       openTasks: openTasks.get(conversation.id) ?? 0,
     };
     if (unread?.important) summary.importantUnread = unread.important;
+    if (unread?.finished) summary.finished = true;
     if (last) summary.last = last; // whole: the client reads its preview from the chat's list, where it puts this row
+    const note = repos.messages.note(conversation.id, last?.seq ?? 0);
+    if (note) summary.note = note;
     if (rooms.has(conversation.id)) summary.task = true;
     const draft = drafts.get(conversation.id);
     if (draft) summary.draft = draft;

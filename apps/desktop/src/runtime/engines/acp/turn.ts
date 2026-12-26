@@ -14,7 +14,7 @@ import type { EngineEvent, EngineTurnInput, EngineTurnResult } from '../types.ts
 import type { AcpProcess, LiveSession, SessionTurn } from './process.ts';
 import { AcpRpcError, isAuthError, isLimitError, noticeKind } from './protocol.ts';
 import { nextConfigRequest } from './config.ts';
-import { applyUpdate, hubToolOf, isHubPermission, newTurnState, permissionOutcome, promptUsage, stopFor, pathsOf } from './updates.ts';
+import { applyUpdate, hubToolOf, isHubPermission, newTurnState, permissionOutcome, promptUsage, sayText, stopFor, pathsOf } from './updates.ts';
 import { ERR, fromWireName, isRecord, str, unheardText } from '../shared.ts';
 import { billingError } from '../billing.ts';
 import { limitFromText } from '../quota-wait.ts';
@@ -165,20 +165,23 @@ export async function runAcpTurn(args: {
     } catch (error) {
       if (input.signal.aborted) return { ...base(), stop: 'interrupted', error: ERR.cancelled() };
       return { ...base(), ...failure(error, name, args.resumed) };
+    } finally {
+      if (!noticeKind(state.text.trim())) sayText(state, emit); // an answer that only looked like a notice ("⚠ Careful: …")
     }
     const result = base();
+    const said = noticeKind(result.text); // the CLI's own ⚠ notice is a failure, not an answer
     const usage = promptUsage(answer);
     if (usage) {
       result.usage = usage;
-      emit({ type: 'usage', ...usage, ...(state.contextTokens !== undefined ? { contextTokens: state.contextTokens } : {}) });
+      if (!said) emit({ type: 'usage', ...usage, ...(state.contextTokens !== undefined ? { contextTokens: state.contextTokens } : {}) }); // 26.1.15: tokens as an event say that the model answered
     }
     if (answer === 'unconfirmed' || input.signal.aborted) return { ...result, stop: 'interrupted', error: ERR.cancelled() };
     const end = stopFor(isRecord(answer) ? answer.stopReason : undefined);
-    const notice = end.stop === 'done' ? noticeKind(result.text) : undefined; // the CLI's own ⚠ notice is a failure, not an answer
+    const notice = end.stop === 'done' ? said : undefined;
     if (notice === 'limit') return { ...result, text: '', stop: 'limit', error: limitFromText(result.text) };
     if (notice) {
-      const said = result.text.replace(/^\u26A0\uFE0F?\s*/, '');
-      const error = notice === 'auth' ? ERR.unavailable(`${name} refused this account: ${said.slice(0, 200)}`) : billingError(name, said, notice);
+      const words = result.text.replace(/^\u26A0\uFE0F?\s*/, '');
+      const error = notice === 'auth' ? ERR.unavailable(`${name} refused this account: ${words.slice(0, 200)}`) : billingError(name, words, notice);
       return { ...result, text: '', stop: 'error', error };
     }
     return { ...result, ...end };

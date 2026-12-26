@@ -179,7 +179,9 @@ test('claude stream: rate_limit_event reports limits; a rejected one (or a rate_
     { type: 'assistant', error: 'rate_limit', message: { id: 'm', content: [{ type: 'text', text: 'API Error: rate limited' }] } },
     { ...ok(session), is_error: true, result: 'API Error' },
   ] });
-  assert.equal((await h2.engine.run(input().input)).stop, 'limit');
+  const refused = input();
+  assert.equal((await h2.engine.run(refused.input)).stop, 'limit');
+  assert.deepEqual(refused.events.filter((event: any) => event.type === 'text'), [], 'the CLI\'s words about a refused call are not the model\'s');
 });
 
 test('claude stream: a signed-out account fails as "not signed in" (result text or authentication_failed)', async () => {

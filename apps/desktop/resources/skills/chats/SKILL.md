@@ -8,7 +8,7 @@ metadata:
 ---
 
 <!--
-minApp: 0.3.75
+minApp: 0.3.76-beta.11
 -->
 
 # Chats
@@ -62,9 +62,16 @@ waiting for me.
 Loudness follows what the reader would want, not how important the matter feels to me. A normal line is there when they
 look. `push` is for what they would stop their current work for – it reaches their phone, and in a chat with other
 agents it reaches every one of them in their running turn, so it is worth it only when it is worth that for all of them.
-`quiet` is for what happens on the way: it stands small in the history and draws no one. `@Name` addresses exactly that
-one member – a colleague hears it at once, a person sees it as a reply to them, and only `push` rings – so I @mention
-whom I want to act and name the others plainly.
+`quiet` is for what happens on the way and what they can do without: the chat list shows its first sentence without a
+number, the chat shows that sentence and folds the rest away, and it draws no one – so the first sentence carries the
+news by itself. `@Name` addresses exactly that one member – a colleague hears it at once, a person sees it as a reply to
+them, and only `push` rings – so I @mention whom I want to act and name the others plainly.
+
+A text that starts with `:finished:` carries our green mark, in the chat and in the chat list in place of the number. It
+tells the person that they can let go of this chat: what they asked for here is done and checked, I have no question left
+and no doubt that it is what they meant, and nothing waits for them. A sentence after it can say what is finished. While
+something of that is open, a normal line says what. My next normal line brings the number back, a quiet one leaves the
+mark; in a task's thread, where my lines are quiet by themselves, the mark shows only there.
 
 ## Knowing where I am
 

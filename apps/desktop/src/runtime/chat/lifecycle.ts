@@ -28,6 +28,7 @@ import type { ConversationRepo } from './conversation-repo.ts';
 import type { MessageRepo } from './message-repo.ts';
 import { OF_CHAT_MESSAGE, canReclaim, chatAppTakes, queueReclaim } from './reclaim.ts';
 import { KvRepo } from '../store/kv.ts';
+import { forgetHad } from './had-line.ts';
 
 export type ChatDeps = Pick<RuntimeServices, 'db' | 'bus' | 'clock'> & Partial<Pick<RuntimeServices, 'org' | 'delivery' | 'log' | 'files' | 'paths' | 'tasks'>>;
 
@@ -115,6 +116,7 @@ export function removeConversation(core: ChatCore, id: string): void {
     core.s.db.run(`UPDATE schedules SET conversation_id = NULL WHERE conversation_id = ? AND kind <> 'message' AND task_id IS NOT NULL`, [id]);
     if (canReclaim(core.s.files)) takes = chatAppTakes(core.s.db, id);
     for (const ns of [BLOCK_STATE, APP_FILES_NS]) core.s.db.run(`DELETE FROM kv WHERE ns = ? AND ${OF_CHAT_MESSAGE}`, [ns, id]);
+    forgetHad(core.s.db, id);
     new KvRepo(core.s.db).delete(OLD_GONE, id);
     core.convs.delete(id);
   });

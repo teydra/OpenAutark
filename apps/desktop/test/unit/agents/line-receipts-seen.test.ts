@@ -1,7 +1,8 @@
 // 19.12.2026 (2.1.34, check 1 and 3): what a phone cannot work out itself – "the agent had this line in a model call" – the PC
 // answers per line in sync.receipts (`seen`, devices/sync/receipts.ts). Its source is the agent's cursor on the PC that
 // runs it, which finishTurn moves only when a turn ends done with the line in its input. A line after that input, a failed
-// turn, and an agent that runs on another PC (its cursor in this store is a copy) are never in `seen`.
+// turn, and the cursor of an agent that runs on another PC (in this store it is a copy) never put anyone in `seen`; for
+// such an agent counts what its own PC answered (test/unit/devices/had-ticks.test.ts).
 // Real chats, real planTurn/finishTurn and Feed (the change list the receipts read), a fake engine result and a small numbers list.
 // Owns: these assertions only. Never: a real mesh, engines, timers or network.
 
@@ -9,6 +10,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { planTurn } from '../../../src/runtime/agents/turn-prepare.ts';
 import { finishTurn } from '../../../src/runtime/agents/turn-finish.ts';
+import { markHad } from '../../../src/runtime/chat/had-line.ts';
 import { DevicesRepo } from '../../../src/runtime/devices/repo.ts';
 import { Feed } from '../../../src/runtime/devices/sync/feed.ts';
 import { HAS_NS } from '../../../src/runtime/devices/sync/notices.ts';
@@ -73,7 +75,7 @@ test('a failed or interrupted turn, and a line left out of the input, leave `see
   assert.deepEqual(out[second.id].seen, [], 'standing in the chat is not being read');
 });
 
-test('an agent that runs on another PC is never in `seen` – its cursor in this store is only a copy', () => {
+test('an agent that runs on another PC is in `seen` only by what that PC answered – its cursor in this store is only a copy', () => {
   const h = pc();
   h.org.add(agent('ag_far', 'Far', { deviceId: 'dev_far' }));
   new DevicesRepo(h.db).upsert(record('dev_far'));
@@ -85,6 +87,8 @@ test('an agent that runs on another PC is never in `seen` – its cursor in this
   const held = receipts(h, chat.id, line.id)[line.id];
   assert.ok(held.members.includes('ag_far'), 'delivered: its device holds the line');
   assert.deepEqual(held.seen, [], 'but whether a model call had it only that PC can say');
+  markHad(h.services, chat.id, 'ag_far', line.seq); // it said so (devices/sync/had-ask.ts)
+  assert.deepEqual(receipts(h, chat.id, line.id)[line.id].seen, ['ag_far']);
 });
 
 test('lines of another chat get no receipt', () => {

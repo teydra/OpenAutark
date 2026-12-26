@@ -13,6 +13,7 @@ import { HUMAN_ID } from '../../../src/shared/ids.ts';
 import type { RuntimeServices } from '../../../src/runtime/contracts.ts';
 import { findDirect, findOrCreateDirect } from '../../../src/runtime/chat/direct.ts';
 import { setReplyMode } from '../../../src/runtime/chat/reply-modes.ts';
+import { uiBlocksOf } from '../../../src/shared/blocks/parse.ts';
 import { chatTools } from '../../../src/runtime/tools/builtin/chat.ts';
 import { localAgentTurn, type ToolContext } from '../../../src/runtime/tools/types.ts';
 import { agent, harness } from '../chat/harness.ts';
@@ -34,6 +35,27 @@ function setup() {
   };
   return { ...h, run };
 }
+
+test('25.12.2026: chat.edit marks a line finished only while no to-do of this agent in that chat waits on the person', async () => {
+  const h = setup();
+  const chat = h.chats.create({ agentIds: ['ag_ava', 'ag_ben'], createdBy: HUMAN_ID });
+  const body = 'The offer is written, 4 pages, with the price we agreed on Monday. With a yes it goes out today.\n\n```ui\n{"type":"choice","id":"go","question":"Shall I send the offer to the bank today?","options":["Yes","No"],"todo":true}\n```';
+  const ask = h.chats.send({ conversationId: chat.id, body, authorId: 'ag_ava' });
+  const [todo] = h.tasks.ingestBlocks(ask, uiBlocksOf(body).map((entry) => entry.block));
+  assert.ok(todo, 'the rig: the block became a to-do');
+  const own = h.chats.send({ conversationId: chat.id, body: 'I write the offer', authorId: 'ag_ava' });
+  const bens = h.chats.send({ conversationId: chat.id, body: 'I take the video', authorId: 'ag_ben' });
+  const early = await h.run('ag_ava', 'chat.edit', { chat: chat.id, seq: own.seq, text: ':finished: The offer is written.' });
+  assert.equal(early.failed, true, early.text);
+  assert.ok(early.text.includes(todo.id), early.text);
+  assert.equal(h.chats.message(own.id)!.body, 'I write the offer');
+  const other = await h.run('ag_ben', 'chat.edit', { chat: chat.id, seq: bens.seq, text: ':finished: The video is cut.' });
+  assert.equal(other.failed, false, 'another agent\'s to-do does not hold it');
+  h.tasks.finish(todo.id, { status: 'done', summary: 'Yes' }, HUMAN_ID);
+  const now = await h.run('ag_ava', 'chat.edit', { chat: chat.id, seq: own.seq, text: ':finished: The offer is written.' });
+  assert.equal(now.failed, false, now.text);
+  assert.deepEqual([h.chats.message(own.id)!.body, h.chats.message(own.id)!.meta.finished], ['✅ The offer is written.', true]);
+});
 
 test('chat.edit changes and deletes: only the agent\'s own messages, by seq or by id', async () => {
   const h = setup();
@@ -65,6 +87,36 @@ test('chat.edit changes and deletes: only the agent\'s own messages, by seq or b
   assert.deepEqual(JSON.parse(deleted.text), { ok: true, deleted: `${chat.id} #${own.seq}` }, 'an old id still names it; the answer shows chat and number');
   assert.equal(h.chats.message(own.id), undefined);
   assert.ok(h.chats.message(human.id), 'the person\'s message stays');
+});
+
+test('chat.edit: a line is marked finished when its new text is, and loses the mark when it no longer says so', async () => {
+  const h = setup();
+  const chat = h.chats.create({ agentIds: ['ag_ava'], createdBy: HUMAN_ID });
+  const line = (more: { finished?: boolean; level?: 'quiet' } = {}) => h.chats.send({
+    conversationId: chat.id, body: more.finished ? '✅ The site is online.' : 'The site is online.', authorId: 'ag_ava', authorKind: 'agent',
+    silent: more.level === 'quiet', meta: { ...(more.level ? { level: more.level } : {}), ...(more.finished ? { finished: true } : {}) },
+  });
+  const edit = async (id: string, text: string) => ({ ...await h.run('ag_ava', 'chat.edit', { seq: id, text }), now: h.chats.message(id)! });
+
+  const open = await edit(line({ finished: true }).id, 'The form is still broken.');
+  assert.deepEqual([open.failed, open.now.body, open.now.meta.finished === true], [false, 'The form is still broken.', false], 'no green over open work');
+  for (const text of [':finished: The site and the form are online.', '✅ The site and the form are online.']) {
+    const kept = await edit(line({ finished: true }).id, text);
+    assert.deepEqual([kept.now.body, kept.now.meta.finished], ['✅ The site and the form are online.', true], text);
+  }
+  const later = await edit(line().id, ':finished: The site is online.');
+  assert.deepEqual([later.now.body, later.now.meta.finished], ['✅ The site is online.', true], 'an edit can set it');
+  const plain = await edit(line().id, '✅ The site is online.');
+  assert.equal(plain.now.meta.finished === true, false, 'a typed check mark is only a check mark');
+
+  const quiet = line({ level: 'quiet' });
+  const refused = await edit(quiet.id, ':finished: The site is online.');
+  assert.equal(refused.failed, true);
+  assert.match(refused.text, /a quiet message shows no mark/);
+  assert.equal(refused.now.body, quiet.body, 'unchanged');
+  const asked = await edit(line({ finished: true }).id, ':finished: Online.\n\n```ui\n{"type":"confirm","title":"Send it?"}\n```');
+  assert.equal(asked.failed, true);
+  assert.match(asked.text, /this text asks them something/);
 });
 
 test('chat.edit delete: of the agent\'s status lines only its work updates go; the lines that record a change stay', async () => {

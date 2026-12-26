@@ -442,9 +442,9 @@
    ]
   },
   "skills/chats/SKILL.md": {
-   "v": 14,
-   "sha256": "993821a0cee58b4ad8e92ef21eccdf55c4990751758ca16c256e42f55d1bb10d",
-   "minApp": "0.3.75",
+   "v": 15,
+   "sha256": "6122a078afb4669edc933555931ed581df563eae7994f23d789a35cd301157a9",
+   "minApp": "0.3.76-beta.11",
    "uses": [
     "chat.read",
     "chat.send",
