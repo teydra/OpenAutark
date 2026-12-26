@@ -4,7 +4,7 @@
 // einzelne ab- und anwählen … löschen oder exportieren"): every entry is selected unless the person deselected it, so a new
 // entry starts selected; All clears that set, None fills it; Export takes the selected entries that hold a value
 // (secrets.export), Delete removes each selected one (secrets.delete, a login or card with secrets.deleteGroup).
-// B-075: an entry the app itself works with (usedByApp: an account's key, a bridge, a calendar) starts unselected and
+// B-075: an entry the app itself works with (usedByApp: an account's key, a bridge, a calendar, an agent's own key) starts unselected and
 // is selected only by its own box – All and None leave it as it is, so a bulk Delete keeps the app working; its line
 // says "Used by the app".
 // Owns: these pure translations. Never: keeps, logs or shows a value, or talks RPC itself (the page passes the call).
@@ -15,7 +15,7 @@ import { fieldsOf } from './secret-groups.ts';
 
 const ROUTE_LABELS: Record<string, string> = { logins: 'Logins', payment: 'Payment', keys: 'Keys and tokens', servers: 'Servers', notes: 'Notes' };
 const KIND_LABELS: Record<string, string> = {
-  password: 'Password', card: 'Payment card', api_key: 'API key', token: 'Token', note: 'Secure note', totp: '2FA setup key', text: 'Text', 'input-sequence': 'Input recording', login: 'Login', other: 'Group',
+  password: 'Password', card: 'Payment card', api_key: 'API key', token: 'Token', note: 'Secure note', totp: '2FA setup key', text: 'Text', 'input-sequence': 'Input recording', 'app-key': 'Key kept by the app', login: 'Login', other: 'Group',
 };
 
 export const routeLabel = (route: string) => ROUTE_LABELS[route] ?? `${route.charAt(0).toUpperCase()}${route.slice(1).replace(/-/g, ' ')}`;
@@ -42,7 +42,7 @@ export function entryLine(entry: CatalogEntry): string {
   const source = entry.type === 'single' ? entry.info : entry.type === 'group' ? entry.group : entry.file;
   const purpose = (entry.type === 'missing' ? entry.file.purpose : (source as SecretInfo | SecretGroup).description)?.split('\n')[0].trim();
   const from = entry.type === 'missing' ? undefined : (source as SecretInfo | SecretGroup).source; // provenance only: it works everywhere
-  return [purpose, KIND_LABELS[source.kind] ?? source.kind, source.tags?.join(', '), entry.type === 'missing' ? 'Value missing' : entry.type === 'single' ? (entry.info.unreadable ? 'Re-enter value' : undefined) : (entry.unreadable ? 'Re-enter unreadable fields' : undefined), usedByApp(entry) ? 'Used by the app' : undefined, from && `Saved from ${from}`].filter(Boolean).join(' · ');
+  return [purpose, KIND_LABELS[source.kind] ?? source.kind, source.tags?.join(', '), entry.type === 'missing' ? 'Value missing' : entry.type === 'single' ? (entry.info.unreadable ? (source.kind === 'app-key' ? 'Not readable here' : 'Re-enter value') : undefined) : (entry.unreadable ? 'Re-enter unreadable fields' : undefined), usedByApp(entry) ? 'Used by the app' : undefined, from && `Saved from ${from}`].filter(Boolean).join(' · ');
 }
 
 /** The app itself works with this entry (an account's key, a bridge, a calendar). */

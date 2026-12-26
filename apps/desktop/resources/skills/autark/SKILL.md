@@ -1,6 +1,6 @@
 ---
 name: autark
-description: "I read this for any question about Autark itself – a setting, the look, models and providers, a connected app, mailbox or API – and when it breaks or my “System:” line names a part not ok. Its pages hold the exact files and calls, also for building on the app."
+description: "I read this for any question about Autark itself – a setting, the look, a dashboard, start page, widget, extension or plugin, models and providers, a connected app, mailbox or API – and when it breaks or my “System:” line names a part not ok. Its pages hold the exact files and calls, also for building on the app."
 metadata:
   replaces:
     app-guide: guide
@@ -13,7 +13,7 @@ metadata:
 ---
 
 <!--
-minApp: 0.3.75
+minApp: 0.3.76-beta.10
 -->
 
 # Autark: how the app works and how I change it
@@ -32,7 +32,9 @@ keys and calls for one kind of question and loads when I open it: `knowledge.ope
   sound, and paid use: `autark/models-and-providers`.
 - Notion, GitHub, Slack, Home Assistant, any MCP server, a mailbox, sending or reading mail, a REST API:
   `autark/connected-apps`.
-- A view, dashboard, script, bridge or report on top of the app – RPC, events, message formats, `side-tabs.json`,
+- A dashboard, a start page, a widget, an overview of their own, an extension or plugin (`plugins/<name>/`), also one that
+  stays empty: `autark/plugins`.
+- A script, bridge, report or tab on top of the app – RPC, events, message formats, `side-tabs.json`,
   `pages/<name>.html`: `autark/building-on-autark`.
 - A turn fails; an account, PC, phone, connector, bridge or voice is silent; a setting has no effect; the app starts
   badly; my prompt's "System:" line names a part that is not ok: `autark/doctor`.

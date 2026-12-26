@@ -11,10 +11,11 @@ import type { Bus } from '../bus.ts';
 import type { Clock, Dispatcher, Logger, OrgService, RunJournal, RuntimeServices, WakeQueue } from '../contracts.ts';
 import '../contracts/splits.ts'; // the dispatcher's lane members, RunJournal.listBySplit
 import type { Db } from '../db/database.ts';
-import { SPLIT_TERMINAL, type Split, type SplitGroup, type SplitGroupStatus, type SplitStatus } from '../../shared/model/splits.ts';
+import { SPLIT_TERMINAL, splitThread, type Split, type SplitGroup, type SplitGroupStatus, type SplitStatus } from '../../shared/model/splits.ts';
 import type { SplitRepo } from '../store/splits.ts';
 import { releaseSessions, type ReleasedSession } from './release.ts';
 import { SplitWaits } from './wait.ts';
+import { awaited } from './stays.ts';
 import { PartCommands } from './commands.ts';
 import type { canIsolate, finishSplitWorktree, mergeSplit, openSplitWorktree, sweepSplitWorktrees } from '../git/split-worktree.ts';
 import type { roomyDisk } from '../git/worktree.ts';
@@ -64,13 +65,15 @@ export class SplitCore {
   readonly shown = new Set<string>();
   /** Parts at work that their origin called back (agents.split_tell {end}), and whether with "wake". */
   readonly calledBack = new Map<string, boolean>();
+  /** Parts that stay whose turn is being cut, why, and whether its work goes on `later` (a pause, all work stopped) or not (a person's Stop), until that turn's end is here (stop.ts metBy). A restart in between puts the turn back anyway. */
+  readonly cuts = new Map<string, { why: string; later: boolean }>();
   /** 2.1.177: the background commands parts started, until their end was read. */
   readonly commands: PartCommands;
 
   constructor(deps: SplitServiceDeps) {
     this.deps = deps;
     this.repo = deps.repo;
-    this.waits = new SplitWaits((splitId) => this.repo.getSplit(splitId));
+    this.waits = new SplitWaits((splitId) => this.repo.getSplit(splitId), (split) => awaited(deps.db, split));
     this.commands = new PartCommands(deps, (runId, splitIds) => this.noteRead(runId, splitIds));
   }
 
@@ -108,6 +111,15 @@ export class SplitCore {
   /** The native sessions of these splits go (release.ts – a part that ended for good, a gathered or stopped group's) and leave their engine's memory; never throws. */
   release(splits: ReadonlyArray<Pick<Split, 'id' | 'agentId'>>): void {
     try { releaseSessions(this.deps.db, splits, (session) => this.unload(session)); } catch (error) { this.deps.log.warn('split sessions not released', { splits: splits.length, error: String(error) }); }
+  }
+
+  /** A part that stays came to rest: its session leaves a shared engine process, its row stays, so the next turn goes on in it. */
+  rest(split: Pick<Split, 'id' | 'agentId'>): void {
+    try {
+      const rows = this.deps.db.all<{ engine: string; account: string | null; ref: string }>(
+        'SELECT engine, account_id AS account, session_ref AS ref FROM engine_sessions WHERE agent_id = ? AND conversation_id = ?', [split.agentId, splitThread(split.id)]);
+      for (const { engine, account, ref } of rows) this.unload({ engine, ...(account ? { accountId: account } : {}), ref } as ReleasedSession);
+    } catch (error) { this.deps.log.warn('split session not unloaded', { splitId: split.id, error: String(error) }); }
   }
 
   /** A released session leaves a shared engine process (Engine.unload – a Codex app-server's loaded thread); in the background. */

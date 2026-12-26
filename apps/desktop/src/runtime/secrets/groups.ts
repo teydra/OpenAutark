@@ -24,9 +24,9 @@ import { newId } from '../../shared/ids.ts';
 import { parseTotp, readTotp, seedPattern, serializeTotp, type TotpParams } from './totp.ts';
 import { storedInputHint } from './input-sequence.ts';
 
-export const SECRET_KINDS: readonly SecretInfo['kind'][] = ['api_key', 'password', 'card', 'token', 'note', 'totp', 'text', 'input-sequence'];
-/** A group's field may be any kind but an input recording (that is recorded on a device, never typed into a form). */
-export const FIELD_KINDS: readonly SecretInfo['kind'][] = SECRET_KINDS.filter((kind) => kind !== 'input-sequence');
+export const SECRET_KINDS: readonly SecretInfo['kind'][] = ['api_key', 'password', 'card', 'token', 'note', 'totp', 'text', 'input-sequence', 'app-key'];
+/** A group's field may be any kind but an input recording (that is recorded on a device, never typed into a form) and a key the app holds for an agent (app-key.ts). */
+export const FIELD_KINDS: readonly SecretInfo['kind'][] = SECRET_KINDS.filter((kind) => kind !== 'input-sequence' && kind !== 'app-key');
 const GROUP_KINDS: readonly SecretGroupKind[] = ['login', 'card', 'other'];
 export const MAX_FIELD_VALUE = 4096;
 

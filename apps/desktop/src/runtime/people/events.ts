@@ -38,7 +38,7 @@ type ChatsAndSplits = Pick<Services, 'chats' | 'splits'>;
 /** An event frame to send instead of the original one. */
 export interface Replacement { event: EventName; data: unknown }
 
-const CHAT_EVENTS: ReadonlySet<string> = new Set(['message.created', 'message.updated', 'message.removed', 'notes.updated']); // notes.updated (wave 3): the chat's shared notes moved on – ids and numbers only
+const CHAT_EVENTS: ReadonlySet<string> = new Set(['message.created', 'message.updated', 'message.removed', 'messages.oldRemoved', 'notes.updated']); // notes.updated (wave 3): the chat's shared notes moved on – ids and numbers only
 const ORG_EVENTS: ReadonlySet<string> = new Set(['agent.upserted', 'agent.removed', 'agent.activity', 'space.upserted', 'person.upserted', 'person.removed']); // F14: person.removed – ids only
 
 /**

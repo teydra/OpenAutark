@@ -10,7 +10,7 @@
 // words in the name and the second line are marked (colour only), and a second line whose match lies
 // past its visible start begins shortly before it.
 // A muted chat's row is quieter in colour (no bell icon). Row → chat; no right-click menu (owner 17.12.2026 –
-// what can be done with a chat: its details › Advanced). The other member's avatar → their page (an agent's insight, a person's page); B-078 any other
+// what can be done with a chat: its details › Advanced). The other member's avatar → their page (an agent's insight, a person's page, a plugin's settings); B-078 any other
 // avatar → the chat with its details panel. A row with sub-chats has a caret in the row's left inset (it takes no room,
 // nothing moves) that shows or hides them; a sub-chat's row is indented (`child`) with a smaller avatar.
 // Who works and what comes from the chat's running runs (lib/working.ts runsIn), as in the header.
@@ -20,7 +20,9 @@ import type { ConversationSummary } from '../../shared/model/chat.ts';
 import { Icon } from '../lib/ui.tsx';
 import { ChatFace, chatPartner, chatTitle, partnerPage } from '../lib/chat-face.tsx';
 import { knownAgentMap, newestLine } from '../lib/store.ts';
-import { go, navigate } from '../lib/router.ts';
+import { memberPageTitle, openMemberPage } from '../lib/member-page.ts';
+import { pluginLabel } from '../lib/plugin-author.ts';
+import { navigate } from '../lib/router.ts';
 import { setChatPanel } from '../lib/shell-state.ts';
 import { listTime } from '../lib/format.ts';
 import { Marked } from '../lib/mark.tsx';
@@ -32,7 +34,7 @@ import { runsIn } from '../lib/working.ts';
 /** The row's second line as shown: a draft first, else the last message (row-preview.ts); the list's search matches it too.
  *  While agents work on a message without text yet, the chat header's live line (live-text.ts) – one source for who works. */
 export function previewText(chat: ConversationSummary): string {
-  const nameOf = (id: string) => knownAgentMap.value.get(id)?.name;
+  const nameOf = (id: string) => knownAgentMap.value.get(id)?.name ?? pluginLabel(id);
   const partner = chatPartner(chat);
   return rowPreview(chat, nameOf, () => liveStatus(partner?.kind === 'agent' ? partner.memberId : undefined, runsIn(chat.id), nameOf));
 }
@@ -67,7 +69,7 @@ export function ChatRow(props: { chat: ConversationSummary; active: boolean; mut
   // groups, custom images – the chat with its details panel (B-078).
   const page = chat.settings.image ? undefined : partnerPage(chatPartner(chat));
   const avatar = page
-    ? { to: 'to-agent', title: page.kind === 'agent' ? 'Open agent' : 'Open profile', open: () => (page.kind === 'agent' ? go.agent(page.id) : go.person(page.id)) }
+    ? { to: 'to-agent', title: memberPageTitle(page), open: () => openMemberPage(page) }
     : { to: 'to-details', title: 'Chat details', open: () => openDetails(chat.id) };
   const important = (chat.importantUnread ?? 0) > 0;
   return (

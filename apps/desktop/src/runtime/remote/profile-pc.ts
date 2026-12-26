@@ -7,7 +7,8 @@
 // stays (one a restart broke off goes afterwards, tidyFollows); while a database here cannot be read nothing is added, so a
 // busy folder never gets a second copy. A tap on a company that is being added already waits with the first one. The new folder
 // belongs to that add until it ends: nobody sets it up or joins another company in it by hand meanwhile (useByHand), and one
-// that holds a company after all is neither used again, joined over nor removed.
+// that holds a company after all is neither used again, joined over nor removed. Another user of this PC (root/local-users.ts
+// sameUser) keeps theirs: a folder made for them is never used for this person's add, and no add answers with one of theirs.
 // Owns: which linked PC is the person's own (ownPc) and may hear of their other companies (provenPc), the follow of one company (its folder, start and join) and the tickets.
 // Never: brings a company nobody asked for, one a folder here holds already (one follow per key at a time), or hands out
 // more than a grant for one PC key.
@@ -26,10 +27,12 @@ import type { DeviceRecord } from '../devices/repo.ts';
 import type { DeviceEntry, Numbers } from '../numbers/types.ts';
 import { DB_FILE } from '../portability/backup.ts';
 import { callCompany, companyFolder, companyRuns, listCompanies } from '../root/companies.ts';
+import { sameUser } from '../root/local-users.ts';
 import { createForProfile, profileEntries } from '../root/profiles.ts';
 import { writeAtomic } from '../root/text-doc.ts';
 import { KvRepo } from '../store/kv.ts';
 import { isMark } from '../../shared/company/index.ts';
+import { WITH_ANOTHER_USER } from './already-here.ts';
 import { heldKey, keysHere, storedKey, type KeyRead } from './company-keys.ts';
 import { START_MS, freeLock, heldSince, lockFree, lockOf, startCompany, takeLock, type Time } from './follow-lock.ts';
 
@@ -217,11 +220,11 @@ export function addingSince(app: App, key: string): number | undefined {
   return app.companies ? heldSince(lockOf(app.companies.dir, key)) : undefined;
 }
 
-/** A folder here made for `key` before and not removed (its follow broke off): it is used again, never a second one. */
-function markedFor(root: string, key: string, read?: (dir: string) => KeyRead): string | undefined {
+/** A folder of this company's user made for `key` before and not removed (its follow broke off): it is used again, never a second one. */
+function markedFor(app: App, root: string, key: string, read?: (dir: string) => KeyRead): string | undefined {
   let ids: string[];
   try { ids = readdirSync(root).filter(isCompanyId); } catch { return undefined; }
-  return ids.find((id) => !existsSync(path.join(root, id, REMOVED_FILE)) && followMarkAt(path.join(root, id))?.key === key && stillEmpty(path.join(root, id), read));
+  return ids.find((id) => !existsSync(path.join(root, id, REMOVED_FILE)) && followMarkAt(path.join(root, id))?.key === key && sameUser(app, id) && stillEmpty(path.join(root, id), read));
 }
 
 /** A marked folder that holds no company yet, by its own database: only such a one is used again or removed. One that has a company is its own and loses the mark. */
@@ -284,13 +287,22 @@ function readMark(dir: string): { key: string; from: string } | 'held' | undefin
 export const NOT_ADDED = 'This company could not be added now. Try again in a moment.';
 const unavailable = (text: string) => new WorkforceError('unavailable', text);
 
+/** The folder here that holds the company `key`; undefined: none, or it cannot be read now. */
+function holding({ app, ownKey, read }: Pick<FollowDeps, 'app' | 'ownKey' | 'read'>, key: string): CompanyEntry | undefined {
+  const folder = keysHere(app, ownKey(), read).find((entry) => entry.key === key)?.folder;
+  return listCompanies(app).find((entry) => entry.folder === folder);
+}
+
+const withAnotherUser = () => new WorkforceError('conflict', WITH_ANOTHER_USER, { details: { anotherUser: true } });
+const isWithAnotherUser = (error: unknown) => error instanceof WorkforceError && error.details?.anotherUser === true;
+
 /** Somebody here adds this company already: waits for that add and answers with its folder's id. */
 export async function followedBy(deps: Pick<FollowDeps, 'app' | 'ownKey' | 'read' | 'time'>, key: string): Promise<string> {
   const { app } = deps;
   if (app.companies) await lockFree(lockOf(app.companies.dir, key), deps.time);
-  const folder = keysHere(app, deps.ownKey(), deps.read).find((entry) => entry.key === key)?.folder;
-  const id = listCompanies(app).find((entry) => entry.folder === folder)?.id;
+  const id = holding(deps, key)?.id;
   if (!id) throw unavailable(NOT_ADDED);
+  if (!sameUser(app, id)) throw withAnotherUser();
   return id;
 }
 
@@ -312,8 +324,11 @@ export async function followCompany(deps: FollowDeps, peer: string, key: string)
   try {
     const held = heldHere(deps.app, deps.ownKey(), deps.read, key); // never a second copy
     if (!held) throw unavailable('A company on this PC is busy. Try again in a moment.');
-    if (held.includes(key)) throw new WorkforceError('conflict', 'This company is on this PC already.');
-    const id = markedFor(root, key, deps.read) ?? createForProfile(deps.app, [mine.own], { start: 'join', profileId: mine.own.profile.id }); // for the user of the company that asks, or not at all
+    if (held.includes(key)) {
+      const there = holding(deps, key);
+      throw there && !sameUser(deps.app, there.id) ? withAnotherUser() : new WorkforceError('conflict', 'This company is on this PC already.');
+    }
+    const id = markedFor(deps.app, root, key, deps.read) ?? createForProfile(deps.app, [mine.own], { start: 'join', profileId: mine.own.profile.id }); // for the user of the company that asks, or not at all
     const dir = path.join(root, id);
     made = { id, dir };
     writeAtomic(path.join(dir, FOLLOW_FILE), JSON.stringify({ key, from: mine.own.folder }));
@@ -337,7 +352,7 @@ export async function followCompany(deps: FollowDeps, peer: string, key: string)
     if (made && !follow?.granted && existsSync(path.join(made.dir, FOLLOW_FILE)) && deps.remove && stillEmpty(made.dir, deps.read)) {
       await deps.remove({ id: made.id }).catch((failed: unknown) => deps.log.warn('the folder of a company that did not come stays', { folder: folderOf({ id: made!.id }), error: errorText(failed) }));
     }
-    throw unavailable(NOT_ADDED);
+    throw isWithAnotherUser(error) ? error : unavailable(NOT_ADDED); // that one does not change in a moment
   } finally {
     follows.delete(ticket);
     freeLock(lock);

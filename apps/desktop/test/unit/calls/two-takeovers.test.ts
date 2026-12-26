@@ -236,7 +236,7 @@ function onHub(deps: Partial<VoiceCallsDeps>, candidates: EngineCandidate[] = []
   const voices = new VoiceCalls({ services: () => s.services, log: s.log as unknown as VoiceCallsDeps['log'], fetch: async () => { throw new Error('no network'); }, connect: (() => { throw new Error('no socket'); }) as never, hub: () => s.hub, ...deps });
   voices.candidates = () => candidates;
   const entry = s.startCall(CALL);
-  const open = (leg: string) => voices.openSocket({ callId: CALL, conversationId: s.call, leg, agentId: 'ag_ava', candidate: socketCandidate(ACCOUNT, CONFIG.model), config: CONFIG, takes: leg !== 'pc', claim: () => { at.holder = `device:${leg}`; }, onAudio: () => undefined, onInterrupt: () => undefined }, {});
+  const open = (leg: string) => voices.openSocket({ callId: CALL, conversationId: s.call, leg, agentId: 'ag_ava', candidate: socketCandidate({ account: ACCOUNT, model: CONFIG.model }), config: CONFIG, takes: leg !== 'pc', claim: () => { at.holder = `device:${leg}`; }, onAudio: () => undefined, onInterrupt: () => undefined }, {});
   return { ...s, voices, entry, open };
 }
 

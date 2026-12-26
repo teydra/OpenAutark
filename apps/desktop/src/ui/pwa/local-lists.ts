@@ -1,15 +1,18 @@
 // What the phone's local page (local-page.ts) makes its lists with: a chat's stored lines in their order, its open tasks counted,
-// and the turn a long work gives the page.
+// the chats most likely tapped next, and the turn a long work gives the page.
 // Owns: these rules, which need nothing of a running page. Never: reads the store, holds a list, or puts one onto the page.
 
 import type { Message } from '../../shared/model/chat.ts';
 import type { TaskView } from '../../shared/model/tasks.ts';
 import { isSending } from '../lib/chat-order.ts';
+import { conversations } from '../lib/store.ts';
 import { isOpenTask } from '../lib/task-map.ts';
 import type { HeldRow } from './units.ts';
 
 /** How long the page may be held at a stretch while the whole store is made ready. */
 const SLICE_MS = 8;
+/** The chats whose newest lines are fetched before a tap asks for them: about what a phone's list shows. */
+const NEXT_CHATS = 12;
 
 /** A line the first screen drew, with its row's stamp then. */
 export interface ShownLine { line: Message; stamp: string }
@@ -21,6 +24,13 @@ export const stampOf = (row: HeldRow): string => `${row.l}/${row.at}/${row.by}`;
 export function turns(): () => Promise<void> | undefined {
   let since = performance.now();
   return () => (performance.now() - since < SLICE_MS ? undefined : new Promise((resolve) => { setTimeout(() => { since = performance.now(); resolve(); }, 0); }));
+}
+
+/** The chats at the top of the list, of those `shown`: one of them is most likely tapped next. */
+export function likelyNext(shown: ReadonlySet<string>): string[] {
+  return conversations.peek().filter((chat) => shown.has(chat.id) && !chat.task)
+    .sort((a, b) => Number(b.pinned) - Number(a.pinned) || (b.lastMessageAt ?? 0) - (a.lastMessageAt ?? 0))
+    .slice(0, NEXT_CHATS).map((chat) => chat.id);
 }
 
 /** Per chat the number of its open top-level tasks. */

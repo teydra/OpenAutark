@@ -1,6 +1,6 @@
 // What the person's edit or delete leaves in a chat log (C6), so the runtime and every view read it
 // alike. The person changes only their own text messages (personalText). A change in a chat with
-// agents (B-050 K10: also an agent's change of its own message) posts a quiet notice line for agents
+// agents (B-050 K10: also an agent's or a plugin's change of its own message) posts a quiet notice line for agents
 // (status details `edited` or `deleted` = the message id, `seq`, who changed it as `by`, a deleted
 // message's time as `at`) that the person's views – window, phone, wf CLI –
 // leave out (isAgentNotice). The person's deleted text message leaves a tombstone line at its seq

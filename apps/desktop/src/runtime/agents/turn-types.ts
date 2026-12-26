@@ -134,12 +134,16 @@ export interface TurnPlan {
   /** threadKey of the turn (MAIN_THREAD, or a part's `split:<id>`) – the key of its session, turn state and ledger. */
   thread: string;
   memberCursor: number;
+  /** Ids of lines after `memberCursor` that the part of this turn has read all the same (splits/stays.ts). */
+  came?: readonly string[];
   /** Reply to a spoken call line; typed messages and task turns stay in the chat. */
   callId?: string;
   /** B-080: what this turn is asked – the routing category's text (the person's newest line, else the task); undefined: the mode's own category. */
   focus?: string;
   /** WS7 C: pointers for a new human line (knowledge hint), found once per plan; buildTurn puts them before the new lines. */
   hint?: string;
+  /** What plugins add before this turn (plugins/turn-lines.ts), asked once per plan; it settles within 2 s and never fails. */
+  pluginLines?: Promise<string[]>;
   /** The model the thread's live session is on: the turn stays on it while nothing names another (routing/router.ts). */
   on?: string;
   /** The effort asked for this turn (my next step over my task's). */

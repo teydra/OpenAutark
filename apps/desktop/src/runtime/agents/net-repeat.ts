@@ -15,6 +15,7 @@
 // Owns: that judgement. Never: posts or decides whether the outbox allows a fallback.
 
 import type { RuntimeServices } from '../contracts.ts';
+import { PLUGIN_AUTHOR_LIKE } from '../../shared/model/external-contacts.ts';
 /** BEFUND §3 + 09.12.2026 (task 3.4.32): a final text that is a written call (engines/call-rules.ts writtenCall) is never posted. The
  * person who waits reads WRITTEN_CALL_LINE as a failed line with Retry; the next turn reads MIMICKED_NOTE. */
 export const MIMICKED_NOTE = 'My last turn ended with a tool call written as text ("[ran …]", "<tool>…" or its JSON). Nothing of it ran: a tool runs only as a real tool call.';
@@ -29,7 +30,7 @@ export function answeredAlready(services: Pick<RuntimeServices, 'db'>, input: { 
     return services.db.get(
       `SELECT 1 AS n FROM messages WHERE run_id = ? AND author_id = ? AND conversation_id = ? AND kind = 'text' AND state = 'final'
          AND COALESCE(json_extract(meta, '$.level'), CASE silent WHEN 1 THEN 'quiet' ELSE 'normal' END) <> 'quiet'
-         AND seq > COALESCE((SELECT max(seq) FROM messages WHERE conversation_id = ? AND author_kind IN ('human', 'external') AND kind IN ('text', 'answer')), 0)`,
+         AND seq > COALESCE((SELECT max(seq) FROM messages WHERE conversation_id = ? AND author_kind IN ('human', 'external') AND author_id NOT LIKE '${PLUGIN_AUTHOR_LIKE}' AND kind IN ('text', 'answer')), 0)`,
       [input.runId, input.agentId, input.chatId, input.chatId],
     ) !== undefined;
   } catch { return false; }

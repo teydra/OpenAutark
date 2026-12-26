@@ -54,14 +54,14 @@ task owner knows only what I write, and a cheaper model gets the hard calls writ
 
 ## The model that runs it
 A model is chosen where a context starts – a fresh part, a new colleague –, and it follows from what the piece's hardest
-step asks of whoever does it – not from my own model, and not from how detailed my brief is. For a fresh part I say
-that step as its `needs`, and the model follows from the ones connected here. `check`: the result can be held line by
+step asks of whoever does it – not from my own model, and not from how detailed my brief is. For a fresh part I name
+`model` and `effort` by the kind of that step. A check: the result can be held line by
 line against what is given, and nothing in it hangs on reading meaning or tone – the smallest model does it, at medium
-effort. `chain`: a long way over many sources, cases or steps, each checked with care until the target is met – a model
-one below the strongest, at high effort; the smallest, or low effort, stops early or skims. `judgment`: it hangs on
+effort. A chain: a long way over many sources, cases or steps, each checked with care until the target is met – a model
+one below the strongest, at high effort; the smallest, or low effort, stops early or skims. A judgment: it hangs on
 what was meant, what matters, the tone toward someone, a decision, edge cases that have to hold, a line people keep –
-the strongest model at high effort pays for itself. A fresh part starts on any model at the same cost, so its needs,
-not my own model, decide; a part that starts as me stays on mine. A colleague keeps its model, because its context
+the strongest model at high effort pays for itself. A fresh part starts on any model at the same cost, so its hardest step,
+not my own model, decides; a part that starts as me stays on mine. A colleague keeps its model, because its context
 lives there – a task I give it asks for an effort. The brief itself and the choice among versions are judgment too: few
 turns of my strongest model decide what many cheaper ones do.
 

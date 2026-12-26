@@ -17,6 +17,8 @@
 // place in one step (storeRead). Until then rows that arrive wait (they are on disk already), a chat's summary is the last
 // start's – never one counted from a part of its lines – and what somebody else put into a list meanwhile (a line on its way,
 // an action's answer) stays. What the store no longer holds goes with that step.
+// The PC's old messages go once a day (runtime/chat/old-lines.ts) and its change list does not say so: an event tells of the chat
+// on the screen, for the others the phone asks when it links up or comes to the front (install.ts); `dropOld` takes them out here.
 // Owns: reading the store into the signals, whether it was filled once, and keeping them current; a phone app's one store.
 // Never: writes a unit (the PC stamps every action), calls the PC, or runs outside a phone app.
 
@@ -27,13 +29,13 @@ import type { ConversationSummary, Message } from '../../shared/model/chat.ts';
 import type { Person } from '../../shared/model/people.ts';
 import type { TaskView } from '../../shared/model/tasks.ts';
 import { activity, allAgents, conversationMap, conversations, removeById, shownConversationId, upsertById } from '../lib/store.ts';
-import { dropMessage, forgetChat, messages, onListChange, onOpen, onRead, putMessage, setLocalLines } from '../lib/chat-lines.ts';
+import { dropBefore, dropMessage, forgetChat, linesBefore, messages, onListChange, onOpen, onRead, putMessage, setLocalLines } from '../lib/chat-lines.ts';
 import { storeFilled, storeRead, whenStoreRead } from '../lib/local-store.ts';
 import { dropTask, putTasks, runningIds, taskViews } from '../lib/task-map.ts';
 import { takePeople } from '../lib/people.ts';
 import { session } from '../lib/session.ts';
 import { FirstScreen, readFirstLines, readFirstList } from './first-screen.ts';
-import { mergedLines, openTasksByChat, stampOf, turns, type ShownLine } from './local-lists.ts';
+import { likelyNext, mergedLines, openTasksByChat, stampOf, turns, type ShownLine } from './local-lists.ts';
 import { idbUnitBackend, PhoneUnits, type HeldRow, type UnitChange } from './units.ts';
 import { chatOf, chatTitleOf, lineOf, marksOf, taskOf, type PageKind } from './unit-views.ts';
 import { onPhoneLink } from './phone-link.ts';
@@ -43,8 +45,6 @@ type Row = Record<string, unknown>;
 
 /** Rows read in one step: few enough that a tap waits some milliseconds at most. */
 const PART = 300;
-/** The chats whose newest lines are fetched before a tap asks for them: about what a phone's list shows. */
-const NEXT_CHATS = 12;
 
 export interface StartOptions {
   /** What else belongs on the first screen (pwa/device-copy.ts: the app's snapshot), applied together with it. */
@@ -104,6 +104,9 @@ export class LocalPage {
     this.stops.push(this.units.onChange((changes) => { if (this.ready) this.apply(changes); else this.early.push(...changes); }));
     this.stops.push(onRead((id, lineId) => this.readLocally(id, lineId)));
     this.stops.push(onOpen(async (id) => { if (!(await this.open(id))) await whenStoreRead(); }));
+    this.stops.push(rpc.on('messages.oldRemoved', ({ conversationId, before }) => {
+      void this.dropOld(conversationId, before).catch((error: unknown) => { console.warn('[local] old lines stay until the next link', error); });
+    }));
     // Who works is live: the running task ids lie over the stored rows (lib/task-map.ts).
     this.stops.push(effect(() => { runningIds.value = new Set(activity.value.flatMap((entry) => (entry.taskId ? [entry.taskId] : []))); }));
     await this.firstScreen(run, along).catch((error: unknown) => console.warn('[local] the first screen could not be read', error));
@@ -112,7 +115,7 @@ export class LocalPage {
     shown?.();
     let whole = { chats: 0, place: (): void => undefined };
     try {
-      if (run === this.run) await Promise.all(this.likelyNext().map((id) => this.bring(id)));
+      if (run === this.run) await Promise.all(likelyNext(this.shownChats).map((id) => this.bring(id)));
       if (run === this.run) [whole] = await Promise.all([this.readStore(run), this.units.readFilled().catch(() => undefined)]); // unknown whether it was filled: the next whole pull says it
     } catch (error) { console.warn('[local] the store could not be read', error); } // its changes still come: the page fills as units arrive
     if (run !== this.run) return 0;
@@ -182,13 +185,6 @@ export class LocalPage {
     if (asked) await this.bring(asked);
     const room = shownConversationId.peek(); // a step opens its quest's room, known once the step's row is here
     if (room && room !== asked) await this.bring(room);
-  }
-
-  /** The chats at the top of the list: one of them is most likely tapped next. */
-  private likelyNext(): string[] {
-    return conversations.peek().filter((chat) => this.shownChats.has(chat.id) && !chat.task)
-      .sort((a, b) => Number(b.pinned) - Number(a.pinned) || (b.lastMessageAt ?? 0) - (a.lastMessageAt ?? 0))
-      .slice(0, NEXT_CHATS).map((chat) => chat.id);
   }
 
   /** A broken task must not cost the page its other tasks or the history that comes after them. */
@@ -362,6 +358,19 @@ export class LocalPage {
     } finally {
       this.applying = false;
     }
+  }
+
+  /**
+   * The PC removed the chat's lines from before this time as old: they go here too. The store first, so a reader of its
+   * changes still finds them in the page's list; without their chat here, `apply` leaves them for the one step at the end.
+   * At a start the page has only the first screen's lines: the old ones behind them are known once the whole store is read.
+   */
+  async dropOld(id: string, before: number): Promise<void> {
+    await whenStoreRead();
+    const ids = linesBefore(id, before);
+    for (const line of ids) this.lineChat.delete(line);
+    await this.units.drop('messages', ids);
+    dropBefore(id, before);
   }
 
   /** A chat's lines changed (a unit, a line on its way, an action's answer, an older page): its summary follows. */

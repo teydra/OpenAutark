@@ -4,22 +4,25 @@
 import { test, type TestContext } from 'node:test';
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
-import { mkdirSync, mkdtempSync, readdirSync, rmSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 import { localUsersController } from '../../../src/main/local-users-controller.ts';
 import type { RpcClient } from '../../../src/main/runtime/rpc-client.ts';
-import { alreadyHere } from '../../../src/runtime/remote/already-here.ts';
+import { alreadyHere, alreadyHereText, WITH_ANOTHER_USER } from '../../../src/runtime/remote/already-here.ts';
 import { listCompanies } from '../../../src/runtime/root/companies.ts';
+import { createLocalUser, usersApart } from '../../../src/runtime/root/local-users.ts';
 import { bind, type App } from '../../../src/runtime/root/person.ts';
-import { createForProfile, handedCode, localProfile, profileEntries, saveProfile } from '../../../src/runtime/root/profiles.ts';
+import { createForLocalUser, createForProfile, handedCode, localProfile, profileEntries, saveProfile } from '../../../src/runtime/root/profiles.ts';
 import { register as companies } from '../../../src/runtime/rpc/handlers/companies.ts';
 import { register as remote } from '../../../src/runtime/rpc/handlers/remote.ts';
 import { HandlerTable, type HandlerContext } from '../../../src/runtime/rpc/table.ts';
-import { toErrorData, WorkforceError, type WorkforceErrorData } from '../../../src/shared/errors.ts';
+import { WorkforceError } from '../../../src/shared/errors.ts';
 import type { MethodName } from '../../../src/shared/api/methods.ts';
-import { settle, World, type Dev } from './rig.ts';
+import type { ClientScope } from '../../../src/shared/api/protocol.ts';
+import { LOCAL_USERS_ON } from '../../../src/shared/model/local-user-picker.ts';
+import { CALLERS, sent, settle, TRUST, World, type Dev } from './rig.ts';
 
 const table = new HandlerTable();
 companies(table);
@@ -27,8 +30,8 @@ remote(table);
 const yours = { view: 'error', reason: 'yours' };
 const held = { view: 'error', reason: 'held' };
 
-/** Lou has the first folder and `lous`, Kim has `kims`. */
-function pc(t: TestContext) {
+/** Lou has the first folder and `lous`, Kim has `kims`. `added`: Kim was added to this PC as a user, else only `kims` has the name. */
+function pc(t: TestContext, added = false) {
   const root = mkdtempSync(path.join(tmpdir(), 'held-once-'));
   t.after(() => rmSync(root, { recursive: true, force: true }));
   const first = path.join(root, 'Autark');
@@ -40,7 +43,8 @@ function pc(t: TestContext) {
   bind(first, { id: lou, storeId: lou });
   saveProfile(app(null), 'Lou');
   const lous = createForProfile(app(null), entries(), { company: 'Workshop', profileId: lou });
-  const kims = createForProfile(app(null), entries(), { company: 'Kims', name: 'Kim' });
+  const kims = added ? createForLocalUser(app(null), { profileId: createLocalUser(app(null), 'Kim').id, company: 'Kims' })
+    : createForProfile(app(null), entries(), { company: 'Kims', name: 'Kim' });
   const kim = localProfile(app(kims))!.id;
   const names = new Map([[lou, 'Lou'], [kim, 'Kim']]);
   return {
@@ -66,20 +70,22 @@ function picker(app: App, dev: Dev) {
   const opened: unknown[] = [];
   const services = {
     host: { app, openCompany: async (args: { id?: string | null }) => { opened.push(args); return { ok: true, id: args.id ?? null }; } },
-    security: { current: () => ({ mode: 'trust' }) }, settings: { get: () => ({ profile: {}, security: { mode: 'trust' } }) },
-    dispatcher: { activity: () => [] },
+    ...TRUST,
   };
-  async function call(method: MethodName, params: unknown): Promise<unknown> {
-    const ctx = { scope: { kind: 'owner', main: true, person: true }, services, extras: { remote: dev.remote }, signal: new AbortController().signal } as unknown as HandlerContext;
+  async function call(method: MethodName, params: unknown, scope: ClientScope): Promise<unknown> {
+    const ctx = { scope, services, extras: { remote: dev.remote }, signal: new AbortController().signal } as unknown as HandlerContext;
     try { return await table.get(method)!.handler(params as never, ctx); }
     catch (error) {
-      const { code, message, ...extra } = JSON.parse(JSON.stringify(toErrorData(error))) as WorkforceErrorData;
+      const { code, message, ...extra } = sent(error);
       throw new WorkforceError(code, message, extra);
     }
   }
-  const { handle } = localUsersController({ call: call as RpcClient['call'] });
+  const asMain = (method: MethodName, params: unknown) => call(method, params, { kind: 'owner', main: true, person: true });
+  const { handle } = localUsersController({ call: asMain as RpcClient['call'] });
   return {
     opened,
+    /** What the look for `code` answers this caller. */
+    refusal: (code: string, scope: ClientScope) => call('remote.find', { code }, scope).then(() => assert.fail('found'), sent),
     async join(user: string, code: string) {
       const list = await handle({ op: 'list' });
       assert.equal(list.view, 'list');
@@ -113,6 +119,44 @@ for (const place of ['first', 'lous', 'kims'] as const) {
     assert.deepEqual(opened, []);
     assert.deepEqual(alpha.remote.state().incoming, []);
     assert.equal(dev.remote.state().outgoing, undefined);
+  });
+}
+
+for (const on of [true, false]) for (const [from, to, name, other] of [
+  ['first', 'lous', 'Workshop', false], ['lous', 'first', 'Harbour', false], ['first', 'kims', 'Kims', true], ['kims', 'first', 'Harbour', true],
+] as const) {
+  test(`a code whose devices are of a company here: its folder is told as far as it is the caller's own, or to the person at this PC (${from} to ${to}, ${on ? 'on' : 'off'})`, async (t) => {
+    usersApart.on = on;
+    t.after(() => { usersApart.on = LOCAL_USERS_ON; });
+    const p = pc(t, true);
+    for (const [folder, user, company] of [[null, 'Lou', 'Harbour'], [p.lous, 'Lou', 'Workshop'], [p.kims, 'Kim', 'Kims']] as const) {
+      writeFileSync(path.join(p.app(folder).dataDir, 'settings.json'), JSON.stringify({ profile: { name: user, company } }));
+    }
+    const id = (place: typeof from | typeof to) => (place === 'first' ? null : p[place]);
+    const world = new World();
+    const alpha = await world.add('Alpha', 'http://10.0.0.1:47812');
+    p.holds(id(to), alpha);
+    const { opened, join, refusal } = picker(p.app(id(from)), await beta(world, p.app(id(from))));
+    const before = p.state();
+    const code = alpha.company.ids().companyId!;
+    for (const { who, here, scope } of CALLERS) {
+      assert.deepEqual(await refusal(code, scope), {
+        code: 'conflict', message: on && other ? WITH_ANOTHER_USER : alreadyHereText(name),
+        ...(here || !on || !other ? { details: { heldBy: id(to) } } : {}),
+      }, who);
+    }
+    // a join says it without the folder, to whoever asked for it
+    const joins = await world.add('Gamma', 'http://10.0.0.3:47812', { setUp: false, alreadyHere: (key) => alreadyHere(p.app(id(from)), key) });
+    for (const input of [{ code, name: 'Gina' }, { code, agent: true }]) {
+      const told = await joins.remote.connect(input).then(() => assert.fail('asked'), sent);
+      assert.deepEqual(told, { code: 'conflict', message: on && other ? WITH_ANOTHER_USER : alreadyHereText(name) });
+    }
+    assert.deepEqual(alpha.remote.state().incoming, []);
+    // so the picker says whose it is wherever it was opened
+    assert.deepEqual(await join('Kim', code), to === 'kims' ? yours : held);
+    assert.deepEqual(await join('Lou', code), to === 'kims' ? held : yours);
+    assert.deepEqual(p.state(), before);
+    assert.deepEqual(opened, []);
   });
 }
 
