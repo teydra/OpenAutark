@@ -75,7 +75,16 @@ function share(list, hay) {
   return all ? Math.min(1, there / Math.min(all, 8)) : 0;
 }
 
-const twoTold = (list, hay) => list.filter((t) => t.weight === 1 && inHay(hay, t)).length > 1;
+/** Two different words, not just two prefixes of one (post, postgres). */
+function twoTold(list, hay) {
+  let first = '';
+  for (const t of list) {
+    if (t.weight !== 1 || !inHay(hay, t)) continue;
+    if (!first) first = t.stem;
+    else if (!first.startsWith(t.stem) && !t.stem.startsWith(first)) return true;
+  }
+  return false;
+}
 
 /** What the asker sees of his own words: one marked line without addresses. */
 export const shown = (q) => tame(blacken(plain(q, SIZE.ask, false)).text).text.slice(0, 100).trim();
@@ -98,7 +107,7 @@ export async function find(env, { q, limit = 5, topic = '', nearest = NEAREST, n
   ])).map((r) => r.results);
 
   const best = found[0]?.rank || -1, by = new Map();
-  for (const t of found) { const hay = ` ${fold(t.hay)}`; by.set(t.n, { ...t, share: share(list, hay), told: twoTold(list, hay), near: Math.max(0, t.rank / best), same: false }); }
+  for (const t of found) { const hay = ` ${fold(t.hay)}`; by.set(t.n, { ...t, share: share(list, hay), told: nearest > 0 && twoTold(list, hay), near: Math.max(0, t.rank / best), same: false }); }
   for (const t of exact) by.set(t.n, { ...(by.get(t.n) ?? { ...t, share: 0.6, near: 0.5 }), same: true });
   const faint = [];
   let hits = [];

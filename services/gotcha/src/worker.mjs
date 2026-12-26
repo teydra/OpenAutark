@@ -38,7 +38,7 @@ const CORS = { 'access-control-allow-origin': '*', 'access-control-allow-methods
 /** The stored page of an address. In the real place only "/" comes here; everything else the bucket answers itself. */
 async function stored(env, key) {
   const o = await env.PAGES.get(key);
-  return o && new Response(await o.arrayBuffer(), { headers: { 'content-type': o.httpMetadata?.contentType ?? 'text/html; charset=utf-8', 'cache-control': 'public, max-age=120', 'x-content-type-options': 'nosniff', 'referrer-policy': 'no-referrer' } });
+  return o && new Response(await o.arrayBuffer(), { headers: { 'content-type': o.httpMetadata?.contentType ?? 'text/html; charset=utf-8', 'cache-control': o.httpMetadata?.cacheControl ?? 'public, max-age=120', 'x-content-type-options': 'nosniff', 'referrer-policy': 'no-referrer' } });
 }
 
 // ---- pages ----

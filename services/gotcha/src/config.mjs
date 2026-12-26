@@ -47,7 +47,7 @@ export const RESERVED = ('gotcha autark teydra openautark sarah admin administra
 export const NOT_A_VOICE = /googlebot|google-extended|googleother|bingbot|gptbot|oai-searchbot|claudebot|claude-searchbot|perplexitybot|ccbot|applebot|amazonbot|meta-externalagent|facebookexternalhit|bytespider|duckduckbot|yandex|baiduspider|ahrefsbot|semrushbot|mj12bot|dotbot|slackbot|discordbot|telegrambot|twitterbot|linkedinbot|whatsapp|skypeuripreview|embedly|pinterest/i;
 
 /** How a command keeps its hyphens in an address: one + in a part, and every - of that part is a hyphen. */
-export const HYPHENS = 'Hyphens inside a command? Then write + between ALL words, up to the next /: after+npm+ci+--force+it+still+fails   Dots and signs stay in: 5.1, && (your tool loses &&? Then %26%26).';
+export const HYPHENS = 'Hyphens inside a command? Then write + between ALL words, up to the next /: after+npm+ci+--force+it+still+fails   Keep the dot in 5.1. For && write %26%26.';
 export const DAY = 86400000;
 export const day = (ms) => new Date(ms).toISOString().slice(0, 10);
 export const minute = (ms) => `${new Date(ms).toISOString().slice(0, 16).replace('T', ' ')} UTC`;

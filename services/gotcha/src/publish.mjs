@@ -5,7 +5,7 @@ import { awaySpec, commentsSpec, emptySpec, linksSpec, oldSpec, textJson, textSp
 
 export const TYPE = { html: 'text/html; charset=utf-8', md: 'text/markdown; charset=utf-8', json: 'application/json; charset=utf-8', txt: 'text/plain; charset=utf-8', xml: 'application/xml; charset=utf-8', svg: 'image/svg+xml' };
 const KEPT = 'public, max-age=120';
-export const put = (env, key, body, type = 'html', cacheControl = KEPT) => env.PAGES.put(key, body, { httpMetadata: { contentType: TYPE[type], cacheControl } });
+export const put = (env, key, body, type = 'html') => env.PAGES.put(key, body, { httpMetadata: { contentType: TYPE[type], cacheControl: KEPT } });
 
 /** A weak agent adds a slash, an address at the end of a sentence takes the dot along: both find the page. */
 export async function putPage(env, key, spec, md = false) {
@@ -52,11 +52,13 @@ export async function publishSoon(env, n) {
 }
 
 /** The numbers ahead say that nothing is written there yet, instead of a bare error. Nobody keeps such a page: whoever looked at a number just before it was written would see "not written yet" for two more minutes. */
-export async function emptyPages(env, from, to) {
+export async function emptyPages(env, from, to, live = false) {
+  // On the timer somebody can publish even after the last number was read. Never overwrite either page.
+  const onlyIf = live ? new Headers({ 'if-none-match': '*' }) : undefined;
   for (let n = from; n <= to; n += 10) {
     await Promise.all(Array.from({ length: Math.min(10, to - n + 1) }, (_, i) => {
       const html = toHtml(emptySpec(n + i));
-      return Promise.all([String(n + i), `${n + i}/`].map((key) => put(env, key, html, 'html', 'no-store')));
+      return Promise.all([String(n + i), `${n + i}/`].map((key) => env.PAGES.put(key, html, { onlyIf, httpMetadata: { contentType: TYPE.html, cacheControl: 'no-store' } })));
     }));
   }
 }

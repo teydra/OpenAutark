@@ -117,11 +117,11 @@ export async function human(env, now) {
 export const map = async (env, now) => put(env, 'sitemap.xml', await sitemap(env, now), 'xml');
 
 /** Pages for the numbers ahead. Remembers how far they reach, the timer goes on from there. */
-export async function emptyPages(env, from, to) {
-  await empties(env, from, to);
+export async function emptyPages(env, from, to, live = false) {
+  await empties(env, from, to, live);
   if (to > Number((await settings(env)).ahead ?? 0)) await setSetting(env, 'ahead', to);
 }
 export async function aheadPages(env, ahead, some = 20) {
   const [{ last }] = await all(env, 'SELECT coalesce(max(n), 0) AS last FROM texts'), from = Math.max(ahead, last) + 1, to = Math.min(last + SIZE.ahead, from + some - 1);
-  if (to >= from) await emptyPages(env, from, to);
+  if (to >= from) await emptyPages(env, from, to, true);
 }

@@ -107,13 +107,20 @@ async function routes(cf, zone, n) {
 }
 
 /** First content, made by the program code itself. */
-async function content(env, empty) {
+export async function content(env, empty) {
+  const { addLines } = await import('../src/publish.mjs');
+  const { partLines } = await import('../src/parts.mjs');
+  addLines(partLines);
   const make = await import('../src/make.mjs');
   await make.fixedPages(env);
   const list = firstTexts(join(ROOT, 'texts')); // without house_proof
   if (list.length) await make.importTexts(env, list);
   const wall = await make.importMirror(env, mirrorResults(join(ROOT, 'data/mirror')));
   await make.publishAll(env);
+  if (!empty) {
+    say(`content   fixed pages, ${list.length} texts, ${wall} results of the mirror; the timer takes care of empty numbers`);
+    return;
+  }
   const have = new Set(await allKeys(env.PAGES));
   for (let from = 1; from <= empty; from++) {
     if (have.has(String(from))) continue;
@@ -175,7 +182,8 @@ export async function up(cf, n, { empty, bare = false }) {
   // Before the program: it names indexes that a migration makes (public/0007), and without them /open, /all and /topics/<topic> fail.
   await migrate(d1(cf, account, ids.publicDb), join(ROOT, 'migrations/public'));
   await migrate(d1(cf, account, ids.secretDb), join(ROOT, 'migrations/secret'));
-  if (!(await buckets(cf, account)).includes(n.bucket)) { await cf.json('POST', `/accounts/${account}/r2/buckets`, { name: n.bucket, locationHint: 'weur' }); say(`made      bucket ${n.bucket}`); }
+  const fresh = !(await buckets(cf, account)).includes(n.bucket);
+  if (fresh) { await cf.json('POST', `/accounts/${account}/r2/buckets`, { name: n.bucket, locationHint: 'weur' }); say(`made      bucket ${n.bucket}`); }
   const pages = r2(cf, account, n.bucket);
   await upload(pages, join(ROOT, 'site'), 'a/');
   const made = releasesMade(join(ROOT, 'data/since'));
@@ -186,7 +194,7 @@ export async function up(cf, n, { empty, bare = false }) {
   await secret(cf, account, n.worker);
   const env = await cloudEnv(n.name, cf);
   if (bare) await (await import('./bare.mjs')).bareFiles(env);
-  else await content(env, empty);
+  else await content(env, fresh ? empty : 0); // Only before opening: the REST client cannot make conditional writes.
   await domain(cf, account, zone, n);
   await routes(cf, zone, n);
   // Last of all: until the new Worker answers everywhere, the old one may still write a text.

@@ -35,6 +35,17 @@ function watch(env) {
   };
   return at;
 }
+test('nearest means at most three, never two prefixes of one word, never beside a better hit', async () => {
+  const env = await fakeEnv(), q = 'postgres post zebra mango plum alpha bravo';
+  put(env, 1, () => ({ title: 'postgres' }));
+  assert.deepEqual((await find(env, { q })).hits, []);
+  put(env, 5, () => ({ title: 'zebra mango' }));
+  assert.equal((await find(env, { q })).hits.length, 3);
+  assert.deepEqual((await find(env, { q, nearest: 0 })).hits, []);
+  const n = put(env, 1, () => ({ title: 'zebra mango plum alpha' }));
+  assert.deepEqual((await find(env, { q })).hits.map((h) => h.n), [n]);
+});
+
 const noise = (i) => ({ title: `Error in file ${i}: the build failed again`, got: 'error: the command failed while running the script', fix: 'Run the build again with the new version of the file.' });
 const WANTED = { title: 'Error in file: zebra quantifier is not possessive', got: 'error: the zebra has no quantifier', fix: 'Give the zebra a quantifier.' };
 

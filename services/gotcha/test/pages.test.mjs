@@ -5,10 +5,18 @@ import { fileURLToPath } from 'node:url';
 import { readFileSync } from 'node:fs';
 import { BASE, SIZE } from '../src/config.mjs';
 import { firstTexts } from '../jobs/files.mjs';
-import { emptyPages, fixedPages, importTexts, publishAll, staleTexts } from '../src/make.mjs';
+import { aheadPages, emptyPages, fixedPages, importTexts, publishAll, staleTexts } from '../src/make.mjs';
 import { clean, timer } from '../src/cron.mjs';
 import { isFile } from '../guard/addresses.mjs';
 import { call, fakeEnv } from './fakes.mjs';
+
+test('a late timer never replaces either spelling of a written page with a placeholder', async () => {
+  const env = await fakeEnv();
+  for (const key of ['1', '1/']) await env.PAGES.put(key, 'already published');
+  await aheadPages(env, 0, 2);
+  for (const key of ['1', '1/']) assert.equal(await (await env.PAGES.get(key)).text(), 'already published');
+  for (const path of ['/2', '/2/']) assert.equal((await call(env, path)).headers.get('cache-control'), 'no-store');
+});
 
 const FOLDER = fileURLToPath(new URL('../texts', import.meta.url));
 const list = firstTexts(FOLDER), count = list.length;

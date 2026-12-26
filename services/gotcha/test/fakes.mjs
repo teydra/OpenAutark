@@ -36,7 +36,10 @@ export function fakeBucket() {
   const give = (key) => { const f = files.get(key); return f ? { key, httpMetadata: f.meta, text: async () => new TextDecoder().decode(f.body), json: async () => JSON.parse(new TextDecoder().decode(f.body)), arrayBuffer: async () => f.body.slice().buffer } : null; };
   return {
     files, get: async (k) => give(k), head: async (k) => give(k),
-    put: async (k, b, o = {}) => { files.set(k, { body: bytes(b), meta: o.httpMetadata ?? {} }); },
+    put: async (k, b, o = {}) => {
+      if (o.onlyIf?.get('if-none-match') === '*' && files.has(k)) return null;
+      files.set(k, { body: bytes(b), meta: o.httpMetadata ?? {} });
+    },
     delete: async (k) => { for (const x of [k].flat()) files.delete(x); },
     list: async ({ prefix = '' } = {}) => ({ objects: [...files.keys()].filter((k) => k.startsWith(prefix)).map((key) => ({ key })), truncated: false }),
   };
