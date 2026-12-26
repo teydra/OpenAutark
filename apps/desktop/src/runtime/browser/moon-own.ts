@@ -25,7 +25,7 @@ const CLOSED = 'The tab of this Moonwalk job was closed.';
 
 /** What this file needs of a Playwright page, context and dialog beside PageLike and ContextLike. */
 interface Heard { on(event: string, listener: (what: never) => void): unknown; off?(event: string, listener: (what: never) => void): unknown }
-interface PageDialog { page(): unknown; type(): string; accept(text?: string): Promise<void>; dismiss(): Promise<void> }
+interface PageDialog { type(): string; accept(text?: string): Promise<void>; dismiss(): Promise<void> }
 
 interface OwnMoonDeps {
   browser: Pick<BrowserService, 'tabOf' | 'takeovers'>;
@@ -55,9 +55,11 @@ class OwnJob {
   private tab = '';
   private count = 0;
   private over = false;
+  private handoff: Promise<void> | undefined;
+  private finishing: Promise<void> | undefined;
   private readonly pages = new Map<string, PageLike>();
   private readonly lines = new Map<string, CdpSessionLike>();
-  private readonly dialogs = new Map<unknown, PageDialog>();
+  private readonly dialogs = new Map<string, PageDialog>();
   /** Windows that were reported and whose page has not come yet, the oldest first. */
   private readonly coming: { came(page: PageLike): void; never(): void }[] = [];
   private readonly offs: (() => void)[] = [];
@@ -87,35 +89,42 @@ class OwnJob {
   private async begin(human: boolean): Promise<MoonAnswer> {
     const { session, page, tab } = await this.deps.browser.tabOf(this.deps.agentId, this.deps.tab, this.deps.use);
     if (!session.context.newCDPSession) throw new WorkforceError('unavailable', 'Moonwalk needs Chrome or Edge as my own browser.');
-    await working.get(page)?.finish();
-    this.session = session;
-    this.tab = tab;
-    takeHeld(session); // what was held back earlier is no news of this job
-    const heard = session.context as unknown as Heard;
-    this.hear(heard, 'dialog', (dialog: PageDialog) => this.asked(dialog));
-    this.hear(heard, 'close', () => { void this.finish(); });
+    const previous = working.get(page);
+    if (this.over || previous === this) throw new WorkforceError('not_found', CLOSED);
+    working.set(page, this); // reserve it before yielding: another begin must see us even while the old job is leaving
     try {
+      this.handoff = previous?.finish();
+      await this.handoff;
+      if (this.over || page.isClosed()) throw new WorkforceError('not_found', CLOSED);
+      this.session = session;
+      this.tab = tab;
+      takeHeld(session); // what was held back earlier is no news of this job
+      this.hear(session.context as unknown as Heard, 'close', () => { void this.finish(); });
       await this.engine.start(this.seat(page), human);
+      if (this.over) throw new WorkforceError('not_found', CLOSED);
     } catch (error) {
       await this.finish();
+      if (working.get(page) === this) working.delete(page); // failed before joining
       throw error;
     }
     return {};
   }
 
   /** The job is over: its tabs stay as they are, without a listener or a session of it. */
-  async finish(): Promise<void> {
-    if (this.over) return;
+  finish(): Promise<void> { return this.finishing ??= this.cleanup(); }
+
+  private async cleanup(): Promise<void> {
     this.over = true;
     for (const window of this.coming.splice(0)) window.never();
     for (const dialog of this.dialogs.values()) dialog.dismiss().catch(() => {}); // nobody is left to answer it
     this.dialogs.clear();
     await this.engine.end().catch(() => {});
     for (const off of this.offs.splice(0)) off();
-    for (const page of this.pages.values()) if (working.get(page) === this) working.delete(page);
-    this.pages.clear();
     await Promise.all([...this.lines.values()].map((line) => line.detach().catch(() => {})));
     this.lines.clear();
+    for (const page of this.pages.values()) if (working.get(page) === this) working.delete(page);
+    this.pages.clear();
+    await this.handoff; // if replaced while waiting, the next job must still wait for our predecessor
   }
 
   // ---- what the browser reports ----
@@ -125,10 +134,9 @@ class OwnJob {
     this.offs.push(() => { on.off?.(event, listener as (what: never) => void); });
   }
 
-  /** One of the job's pages asks: the job answers. Any other tab, and all while the person is there, goes on as without a listener. */
-  private asked(dialog: PageDialog): void {
-    const page = dialog.page();
-    if (!this.over && !this.taken && [...this.pages.values()].some((one) => one === page)) { this.dialogs.set(page, dialog); return; }
+  /** Listen only on the joined page. A context listener would answer other jobs' dialogs too. */
+  private asked(id: string, dialog: PageDialog): void {
+    if (!this.over && !this.taken) { this.dialogs.set(id, dialog); return; }
     (dialog.type() === 'beforeunload' ? dialog.accept() : dialog.dismiss()).catch(() => {});
   }
 
@@ -157,9 +165,10 @@ class OwnJob {
 
   private left(id: string): void {
     const page = this.pages.get(id);
+    if (page && working.get(page) === this) working.delete(page);
     this.pages.delete(id);
     this.lines.delete(id);
-    this.dialogs.delete(page);
+    this.dialogs.delete(id);
     this.engine.gone(id);
     const next = this.pages.get(this.engine.tabId ?? '');
     if (this.session && next) this.session.active = next;
@@ -170,7 +179,8 @@ class OwnJob {
   /** The job joins a page: its DevTools session, and what the page opens or whether it closes. */
   private async join(id: string, page: PageLike): Promise<CdpSessionLike> {
     const { session } = this;
-    if (this.over || !session || page.isClosed()) throw new Error(CLOSED);
+    const owner = working.get(page);
+    if (this.over || !session || page.isClosed() || (owner && owner !== this)) throw new Error(CLOSED);
     this.pages.set(id, page);
     working.set(page, this);
     session.active = page;
@@ -178,8 +188,9 @@ class OwnJob {
     this.hear(heard, 'close', () => this.left(id));
     this.hear(heard, 'popup', (opened: PageLike) => this.popup(opened));
     const line = await session.context.newCDPSession!(page);
-    if (this.over) { await line.detach().catch(() => {}); throw new Error(CLOSED); }
+    if (this.over || page.isClosed()) { await line.detach().catch(() => {}); throw new Error(CLOSED); }
     this.lines.set(id, line);
+    this.hear(heard, 'dialog', (dialog: PageDialog) => this.asked(id, dialog));
     this.hear(line as unknown as Heard, 'Page.windowOpen', () => this.windowOpened());
     return line;
   }
@@ -194,9 +205,9 @@ class OwnJob {
       id,
       send: async (method, params) => {
         const cdp = await line;
-        const dialog = method === 'Page.handleJavaScriptDialog' ? this.dialogs.get(this.pages.get(id)) : undefined;
+        const dialog = method === 'Page.handleJavaScriptDialog' ? this.dialogs.get(id) : undefined;
         if (!dialog) return inTime(cdp.send(method, params), method === 'Page.navigate' ? NAVIGATE_MS : ANSWER_MS, method);
-        this.dialogs.delete(this.pages.get(id)); // through Playwright, else it would take the dialog for still open
+        this.dialogs.delete(id); // through Playwright, else it would take the dialog for still open
         await (params?.accept ? dialog.accept(params.promptText as string | undefined) : dialog.dismiss());
         return {};
       },
