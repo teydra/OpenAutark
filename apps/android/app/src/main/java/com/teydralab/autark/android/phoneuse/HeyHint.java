@@ -25,14 +25,12 @@ final class HeyHint {
                 "etwas an eine Aufgabe schicken",
                 "Leute direkt anrufen",
                 "Meetings beitreten – beginnt eines bald, steht es hier",
-                "„Hey Autark, Moonwalk, geh zu …“: Autark bedient den Bildschirm",
-                "Das geht auch am PC.",
+                "Am PC geht es auch, in den Einstellungen einschalten.",
         } : new String[] {
                 "send something to a task",
                 "call people directly",
                 "join meetings – one that starts soon shows up here",
-                "“Hey Autark, Moonwalk, go to …”: Autark works the screen",
-                "It works on your PC too.",
+                "It works on your PC too, once switched on in Settings.",
         };
     }
 

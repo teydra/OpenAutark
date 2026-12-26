@@ -33,8 +33,8 @@ public final class HeyHintTest {
         check(HeyHint.german("de-AT") && HeyHint.german("DE") && !HeyHint.german("en-US") && !HeyHint.german(null), "the language");
         for (boolean german : new boolean[] { false, true }) {
             String all = HeyHint.title(german) + String.join("\n", HeyHint.lines(german));
-            check(all.contains("Hey Autark") && all.contains("Moonwalk") && all.contains("PC") && all.toLowerCase(java.util.Locale.ROOT).contains("meeting"), "it names what can be done");
-            check(HeyHint.lines(german).length == 5 && !HeyHint.done(german).isEmpty(), "short, and a way out");
+            check(all.contains("Hey Autark") && !all.contains("Moonwalk") && all.contains("PC") && all.toLowerCase(java.util.Locale.ROOT).contains("meeting"), "it names what can be done, and nothing that does not work yet");
+            check(HeyHint.lines(german).length == 4 && !HeyHint.done(german).isEmpty(), "short, and a way out");
         }
 
         String button = source("TodoButton");
