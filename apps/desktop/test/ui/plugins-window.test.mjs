@@ -174,7 +174,7 @@ test('plugins: the plus explains, a folder is a dashboard in the bar', { timeout
   await writeFile(path.join(garden, 'index.html'), GARDEN('Fourth', api, ASKS));
   await runs('Fourth');
   await frame.locator('#sum', { hasText: '5' }).waitFor();
-  await frame.locator('#broken', { hasText: 'plugin.ts, line 4: The well is dry.' }).waitFor();
+  await frame.locator('#broken', { hasText: /^The well is dry\.$/ }).waitFor(); // its own sentence, without a place in the code
   assert.equal(await problem(), undefined, 'an error the page caught is no problem of the plugin');
   await shot('05b-own-code');
   await writeFile(path.join(garden, 'index.html'), GARDEN('Third', api));
