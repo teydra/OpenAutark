@@ -94,7 +94,7 @@ export async function readBoth(app: (() => Promise<PhoneEntries>) | undefined, a
   if (wasCancelled(one.failed)) throw one.failed;
   if (one.list?.iphone) return one.list;
   let timer: NodeJS.Timeout | undefined;
-  const late = new Promise<Side>((done) => { if (one.list) timer = setTimeout(done, more, { failed: 'late' }); });
+  const late = new Promise<Side>((done) => { if (one.list) timer = setTimeout(() => done({ failed: 'late' }), more); });
   const two = await Promise.race([other, late]).finally(() => clearTimeout(timer));
   if (wasCancelled(two.failed)) throw two.failed;
   if (!one.list && !two.list) throw one.failed ?? two.failed ?? new WorkforceError('unavailable', NEEDS_SHORTCUTS_APP);
