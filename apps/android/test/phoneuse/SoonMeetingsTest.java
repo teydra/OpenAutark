@@ -1,5 +1,5 @@
-// Owns: host checks of the meetings the open bubble shows (SoonMeetings): which of calendar.list's entries, their order and
-// words, and that only the person's tap joins. Never: a device test.
+// Owns: host checks of the meetings the open bubble shows (SoonMeetings): meetings.upcoming, the calendar.list fallback, which
+// entries, their order and words, and that only the person's tap joins. Never: a device test.
 package com.teydralab.autark.android.phoneuse;
 
 import com.teydralab.autark.android.relay.Json;
@@ -82,6 +82,7 @@ public final class SoonMeetingsTest {
                 && button.split("joinRoom", -1).length == 3, "only a row's tap joins: never by itself");
         check(button.contains("private void joinMeeting(SoonMeetings.Meeting meeting) {\n        if (aiTap()) return;"), "and not the AI's tap");
         check(button.contains("if (link == null || !BubbleLock.readable(locked())) return;"), "no names on the locked phone");
+        check(button.contains("if (!BubbleLock.readable(locked) && cards != null) cards.hideMeetings();"), "and none stay when it locks");
         System.out.println("SoonMeetingsTest: " + assertions + " checks passed");
     }
 }

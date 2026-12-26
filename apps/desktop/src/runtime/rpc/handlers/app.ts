@@ -81,7 +81,7 @@ export function register(table: HandlerTable): void {
   } }, (params, ctx) => {
     return ctx.extras.voice.localModels();
   });
-  table.add('voice.hearWake', { agent: 'person', params: {
+  table.add('voice.hearWake', { agent: 'person', secure: true, params: {
     type: 'object',
     description: 'reads one short take of this PC\'s "Hey Autark" listener with the local speech model; nothing is stored or sent anywhere.',
     properties: { wav: { type: ['string', 'null'], maxLength: 700_000 } },

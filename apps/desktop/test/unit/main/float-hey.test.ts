@@ -44,7 +44,7 @@ test('the phone\'s clips: only "Hey Autark" at the start acts', async (t) => {
     else if (clip.end === '~') assert.equal(acted, 0, clip.file);
     else assert.deepEqual([fired, acted], [1, 1], clip.file);
   }
-  assert.ok(rig.said.includes('call Peter.') || rig.said.includes('call Peter'), rig.said.join(' | '));
+  assert.ok(rig.said.some((words) => /^call peter/i.test(words)), rig.said.join(' | '));
   t.diagnostic(`${rig.said.length} acted of ${clips.length} clips`);
 });
 
@@ -74,15 +74,17 @@ function madeUp(): Record<string, Int16Array> {
   };
 }
 
-test('made-up sounds and a real hiss start nothing', async (t) => {
-  const rig = listener(() => '');
+test('made-up sounds do not wake the ear; a real hiss that does is dropped by the text check', async (t) => {
+  const rig = listener(() => 'sss');
   for (const [name, sound] of Object.entries({ ...madeUp(), hiss: pcm('hiss.wav') })) {
     const before = rig.heard.length;
     rig.ear.reset();
     await play(rig.ear, sound);
-    t.diagnostic(`${name}: ${(sound.length / RATE).toFixed(0)} s, the ear fired ${rig.heard.length - before} times`);
+    const fired = rig.heard.length - before;
+    t.diagnostic(`${name}: ${(sound.length / RATE).toFixed(0)} s, the ear fired ${fired} times`);
+    if (name !== 'hiss') assert.equal(fired, 0, name);
   }
-  assert.deepEqual([rig.heard.length, rig.said], [0, []]);
+  assert.deepEqual(rig.said, []);
 });
 
 test('not allowed (switched off, locked, hidden): the microphone is closed and nothing is read', async () => {

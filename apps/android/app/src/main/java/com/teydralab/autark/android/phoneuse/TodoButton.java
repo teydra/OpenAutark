@@ -829,6 +829,7 @@ final class TodoButton {
                 turnLine = null;
             }
             if (locked && menuOpen()) showMenu(false); // locked while the gallery stood open: none of the phone's pictures stay on the lock screen
+            if (!BubbleLock.readable(locked) && cards != null) cards.hideMeetings(); // their names neither
             if (!fresh && (moved || quickReadable != BubbleLock.readable(locked))) loadQuick(); // locked or unlocked meanwhile: words or only the count
         } else {
             languageFor = null;
