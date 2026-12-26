@@ -129,6 +129,8 @@ export interface Message {
 }
 
 export interface MessageMeta {
+  /** The chat checked at send time. A matching number alone cannot confirm a queued line. */
+  chatRef?: string;
   /** References only; values are stored by the vault before attachment. */
   secrets?: string[];
   model?: string; // which model produced an agent message (shown small, never as identity)
@@ -234,7 +236,7 @@ declare module '../api/methods.ts' {
     /** What `settings.keep` with this time would take from the chat today: `count` messages. `offer`: the chat has no time yet and is worth asking about. */
     'chats.oldLines': { params: { id: string; keep: KeepTime }; result: { count: number; offer: boolean } };
     /** Messages that went from this PC as old, per chat: everything from before `before`. A phone that was away lets its copies go too (ui/pwa/install.ts). */
-    'chats.oldRemoved': { params: void; result: Array<{ conversationId: string; before: number }> };
+    'chats.oldRemoved': { params: void; result: Array<{ conversationId: string; chatRef?: string; before: number }> };
   }
 }
 
