@@ -170,6 +170,7 @@ export class ClaudeTurns {
     let broken = false;
     let interrupted = false;
     let lines = 0;
+    let exited = false;
     let open = true; // the turn has not returned yet; afterwards the lines of a CLI ending by itself are not part of it
     let stopWaiting = () => {};
     let backgroundSince: number | undefined;
@@ -229,7 +230,7 @@ export class ClaudeTurns {
           late = setTimeout(end, this.deps.lateLineMs ?? LATE_LINE_MS);
         }
       }, () => { broken = true; resolve(); }, LINE_MAX + first.length * 2); // --replay-user-messages echoes the first request, images and all
-      lease.exited.then(() => resolve());
+      lease.exited.then(() => { exited = true; resolve(); });
     });
     const onAbort = () => {
       interrupted = true;
@@ -257,12 +258,12 @@ export class ClaudeTurns {
       // Written, never replayed: the next turn reads them again. A CLI that stops echoing our uuid would show only here.
       const unread = [...turn.waiting.values()].filter(Boolean).length;
       if (unread) this.deps.lifecycle?.('claude steered lines never replayed', { count: unread, interrupted, streamEnded: broken });
-      // `exited` may come before the only line (a successful result). Drain stdout before deciding what to record.
+      // `exited` may come before the final result, even after an init line. Drain stdout before deciding what to record.
       const stdout = lease.child.stdout;
-      if (!lines && stdout && !stdout.readableEnded) {
+      if ((!lines || (exited && !parser.state.done)) && stdout && !stdout.readableEnded && !stdout.closed) {
         await new Promise<void>((resolve) => {
+          const done = () => { clearTimeout(timer); stdout.off('end', done); stdout.off('close', done); resolve(); };
           const timer = setTimeout(done, 2000);
-          function done() { clearTimeout(timer); resolve(); }
           stdout.once('end', done); stdout.once('close', done);
         });
       }

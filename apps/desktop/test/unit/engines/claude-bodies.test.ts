@@ -153,13 +153,14 @@ test("claude bodies: a Claude Code that writes none leaves the app's own record,
   await h.engine.dispose();
 });
 
-test("claude bodies: a wrapper's only line arrives after exit and records the app request once", async () => {
+for (const init of [false, true]) test(`claude bodies: result after exit ${init ? "with" : "without"} prior init records the app request once`, async () => {
   const { files, removed } = memoryFiles();
   const cli = fakeSpawn((call) => {
     if (helpAnswered(call)) return;
     const { child } = call;
     child.onLine = (message) => {
       if (message.type !== 'user') return;
+      if (init) child.send({ type: 'system', subtype: 'init', session_id: 'session' });
       child.exitCode = 0;
       child.emit('exit', 0, null);
       setImmediate(() => {
