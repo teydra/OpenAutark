@@ -33,6 +33,19 @@ test('the offers say which voices the person never switched on; one fallback lin
   assert.equal(fallbackLine('codex-live', 'gpt-live'), 'ChatGPT Live didn\'t connect – using GPT-Live.');
 });
 
+test('a plan whose program is not on this device still carries a call; any other fault of it does not', () => {
+  const codex = (account: Partial<Account>) => engineCandidates(input({ accounts: [{ ...plan, ...account }] }))[0];
+  const phone = codex({ state: 'error', checkMessage: 'Codex is not installed.' });
+  assert.equal(phone.offer.id, 'codex-live');
+  assert.equal(phone.offer.available, true, 'the login came over from the PC, and a call needs nothing else');
+  assert.equal(phone.account?.id, 'acc_plan');
+  for (const broken of [{ state: 'error', checkMessage: 'Codex did not answer.' }, { state: 'error' }, { state: 'needs_login', checkMessage: 'Codex is not installed.' }, { state: 'error', checkMessage: 'Codex is not installed.', enabled: false }] as Partial<Account>[]) {
+    assert.equal(codex(broken).offer.available, false, JSON.stringify(broken));
+  }
+  const missing = { ...plan, id: 'acc_missing', state: 'error', checkMessage: 'Codex is not installed.' } as Account, second = { ...plan, id: 'acc_second', priority: 5 } as Account;
+  assert.equal(engineCandidates(input({ accounts: [missing, second] }))[0].account?.id, 'acc_second', 'one that works whole goes first');
+});
+
 test('expectedLive: the live voice the person expects – picked, else the first that runs, else the first there is', () => {
   const on = engineCandidates(input());
   assert.equal(expectedLive(on), 'codex-live', 'nothing picked: the first that runs');
