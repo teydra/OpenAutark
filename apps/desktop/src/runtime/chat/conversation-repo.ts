@@ -189,15 +189,16 @@ export class ConversationRepo {
   }
 
   /**
-   * B-078: a read cursor from another PC – onto that message's seq here, never back; 'missing' when the message is not here.
-   * `on`: where the person read, as that PC says it (`readOn`, the device already this PC's row id).
+   * B-078: a read cursor from another PC – onto that message's seq here, never back; 'missing' when the message is not here,
+   * 'ahead' when a later line is read here. `on`: where the person read, as that PC says it (`readOn`, the device already this PC's row id).
    */
-  takeRead(conversationId: string, memberId: string, messageId: string, on?: readonly unknown[]): 'moved' | 'kept' | 'missing' {
+  takeRead(conversationId: string, memberId: string, messageId: string, on?: readonly unknown[]): 'moved' | 'kept' | 'ahead' | 'missing' {
     const seq = this.seqOf(conversationId, messageId);
     if (seq === undefined) return 'missing';
     const moved = this.advanceRead(conversationId, memberId, seq);
     this.takeOn(conversationId, memberId, on);
-    return moved ? 'moved' : 'kept';
+    if (moved) return 'moved';
+    return this.db.get('SELECT 1 FROM members m JOIN messages x ON x.conversation_id = m.conversation_id AND x.seq > ? AND x.seq <= m.read_seq WHERE m.conversation_id = ? AND m.member_id = ?', [seq, conversationId, memberId]) ? 'ahead' : 'kept';
   }
 
   /** Moves the cursor onto `seq` only when the member had seen everything before it. */

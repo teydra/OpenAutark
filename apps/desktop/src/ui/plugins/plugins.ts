@@ -1,16 +1,18 @@
 // The plugins as the window knows them: read when something shows them, again after a reconnect, and kept current by
 // 'plugins.updated' (a sharedLoad, lib/use-load.ts) – and what the person can do with them. The bar, the dashboard and
-// Settings › Plugins all read this one list and the one rule of which dashboard shows (shared/model/plugins.ts).
-// Owns: that list, the bar's state and those actions. Never: draws (DashboardView.tsx, settings/PluginsPage.tsx) or reads a file.
+// Settings › Plugins all read this one list and the one rule of which dashboards stand in a bar (shared/model/plugins.ts).
+// Owns: that list, the bar's state and those actions. Never: draws (BarIcon.tsx, DashboardView.tsx, settings/PluginsPage.tsx) or reads a file.
 
 import { computed, signal } from '@preact/signals';
 import '../../shared/api/methods-plugins.ts';
 import type { PluginInfo } from '../../shared/api/methods-plugins.ts';
-import { dashboardsOf, shownDashboard } from '../../shared/model/plugins.ts';
+import type { PluginBar } from '../../shared/model/system.ts';
+import { barChoices, barDashboards, barOrder, OWN_BAR } from '../../shared/model/plugins.ts';
 import { errorText, rpc } from '../lib/rpc.ts';
-import { can } from '../lib/session.ts';
-import { settings, updatePreferences, updateSettings } from '../lib/store.ts';
+import { can, session } from '../lib/session.ts';
+import { route, settings, updatePreferences, updateSettings } from '../lib/store.ts';
 import { runOnOpen, sharedLoad } from '../lib/use-load.ts';
+import { dropNav } from '../shell/nav-order.ts';
 import { setUpWithAi } from '../team/set-up-with-ai.ts';
 
 /** Undefined until the first answer. */
@@ -30,32 +32,57 @@ export const pluginsLoad = sharedLoad('plugins.list', () => {
   return () => { off(); end(); };
 });
 
-/** The dashboard that shows here; undefined: none, or the person switched it off. */
-export const shown = computed(() => shownDashboard(plugins.value ?? [], settings.value?.plugins));
+/** Whose bar this window shows: its row in devices.list, or the PC's own window. */
+export const barKey = computed(() => session.value?.device ?? OWN_BAR);
 
-/** The dashboards one can pick from, oldest first. */
-export const ready = computed(() => dashboardsOf(plugins.value ?? []));
+/** What a device's bar can hold, ticked or not, in its order. Without a device: this one. */
+export const choicesOf = (device = barKey.value): PluginInfo[] => barChoices(plugins.value ?? [], settings.value?.plugins, device);
+
+/** The dashboards that stand in a device's bar, from first to last. Without a device: this one. */
+export const barOf = (device = barKey.value): PluginInfo[] => barDashboards(plugins.value ?? [], settings.value?.plugins, device);
+
+/** This device's bar. */
+export const bar = computed(() => barOf());
+
+/**
+ * The dashboard that #/dashboard shows: the one its address names, else the first in the bar. One that was taken out of the
+ * bar still opens by its address; one that was paused or removed while it is open makes room for the first.
+ */
+export const opened = computed<PluginInfo | undefined>(() => {
+  const at = route.value;
+  const id = at.view === 'dashboard' ? at.id : undefined;
+  return (id === undefined ? undefined : choicesOf().find((plugin) => plugin.id === id)) ?? bar.value[0];
+});
 
 /** Whether this device may change what shows (an owner's window, or a device with the right to Settings). */
 export const mayChange = (): boolean => can('settings.update');
 
 /**
- * What the bar shows before its entries: the dashboard's own icon, the plus that explains the idea once, or nothing.
- * Nothing before both answers are here, so the plus never flashes for someone who has seen it.
+ * Whether the bar has the plus that explains the idea once: only while there is no dashboard. Not before both answers are
+ * here, so it never flashes for someone who has seen it.
  */
-export const barIcon = computed<'dashboard' | 'plus' | undefined>(() => {
+export const plus = computed<boolean>(() => {
   const now = settings.value;
-  if (!plugins.value || !now) return undefined;
-  if (shown.value) return 'dashboard';
-  return now.preferences.pluginsIntroSeen || !mayChange() ? undefined : 'plus';
+  return plugins.value !== undefined && now !== undefined && now !== null && !choicesOf().length && !now.preferences.pluginsIntroSeen && mayChange();
 });
 
 /** OK on the explanation: the plus leaves the bar on every device of this person, the page stays in Settings. */
 export const introDone = (): Promise<void> => updatePreferences({ pluginsIntroSeen: true });
 
-export const chooseDashboard = (id: string): Promise<void> => updateSettings({ plugins: { dashboard: id, showDashboard: true } });
+/** Only this device's entry goes out, so a change another device makes at the same moment stays. */
+const changeBar = (device: string, change: PluginBar): Promise<void> => updateSettings({ plugins: { bars: { [device]: change } } });
 
-export const showDashboard = (on: boolean): Promise<void> => updateSettings({ plugins: { showDashboard: on } });
+/** Puts a dashboard into a device's bar or takes it out. Its place stays, and so does all it does outside the bar. */
+export function tickDashboard(id: string, on: boolean, device = barKey.value): Promise<void> {
+  const others = (settings.value?.plugins?.bars?.[device]?.off ?? []).filter((other) => other !== id);
+  return changeBar(device, { off: on ? others : [...others, id] });
+}
+
+/** Puts a dashboard in the place of another; what stood there moves on. Those that are paused or away keep their place too. */
+export async function moveDashboard(id: string, to: string, device = barKey.value): Promise<void> {
+  const order = dropNav(barOrder(plugins.value ?? [], settings.value?.plugins, device), id, to);
+  if (order) await changeBar(device, { order });
+}
 
 /** Paused: its program is stopped and its dashboard does not show. What it saved stays; what it started separately may go on. */
 export function pausePlugin(id: string, paused: boolean): Promise<void> {

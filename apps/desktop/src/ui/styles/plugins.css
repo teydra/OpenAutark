@@ -1,6 +1,10 @@
 /* A plugin's dashboard (#/dashboard), its icon in the bar, and the explanation with the ways to one (ui/plugins).
  * Owns: .plugin-*. Never: the bars themselves (shell.css, mobile.css) or Settings › Plugins (settings.css). */
 .plugin-icon { display: block; flex: none; object-fit: contain; border-radius: 4px; }
+.plugin-letter {
+  display: grid; place-items: center; flex: none; box-sizing: border-box; width: var(--size); height: var(--size);
+  border: 1.5px solid currentColor; border-radius: 28%; font-size: calc(var(--size) * .56); font-weight: 650; line-height: 1;
+}
 
 .plugin-view { overflow: hidden auto; }
 .plugin-view > .pane-page-frame { flex: 1 1 0; }
