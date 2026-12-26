@@ -140,6 +140,8 @@ export interface EngineTurnInput {
   exactModel?: true;
   /** Moonwalk's one-shot Claude checks: after checking this account's model and effort, never omit or remap --effort. */
   exactEffort?: true;
+  /** Moonwalk: Claude Code must supply complete result text, never provisional output. With exactModel, reject a reported substitute. */
+  finalResultOnly?: true;
   /**
    * KI-Runde 17.11.2026: the caller keeps this lean, tool-less conversation for more turns – a call's voice, which says one
    * line at a time for as long as the call runs (decision/engine-runner.ts createChatOpener). The engine answers with its

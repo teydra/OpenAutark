@@ -50,6 +50,19 @@ test('a login is picked without thinking, a second check at medium', async () =>
   assert.deepEqual([t.sent[1].body.model, t.sent[1].body.thinking, t.sent[1].body.output_config], ['claude-haiku-5-5', undefined, { effort: 'medium' }]);
 });
 
+test('a key cannot substitute Sonnet on the second check; its usage still counts and its account stays ready', async () => {
+  const reply = (model: string) => streamed([
+    { type: 'message_start', message: { model, usage: { input_tokens: 41 } } }, says('YES'), ends(6),
+  ]);
+  const t = await line([() => reply('claude-sonnet-5-6'), () => reply('claude-haiku-5-5-20261201')]);
+  await assert.rejects(t.ask({ role: 'second-check', tries: 2 }), code('unavailable'));
+  assert.equal(t.sent.length, 1);
+  assert.deepEqual(t.used, ['acc_key 41/6']);
+  assert.deepEqual(t.bill.map((b) => [b.in, b.out, b.cut]), [[41, 6, true]]);
+  assert.equal(t.h.accounts.get(key.id)?.state, 'ok');
+  assert.equal(await t.ask({ role: 'second-check', tries: 1 }), 'YES');
+});
+
 test('a line is heard while the model still writes the next one', async () => {
   const pressed = gate();
   const t = await line([() => streamed([begins(), says('click 1\ncli'), () => pressed.wait, says('ck 2\ndone'), ends()])]);

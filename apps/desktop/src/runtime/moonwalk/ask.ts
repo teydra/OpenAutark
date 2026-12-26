@@ -168,7 +168,9 @@ const stopped = () => new WorkforceError('cancelled', 'The job was stopped.');
 
 /** A failure on the way, not an answer: a server's error, a lost connection. The same question may well work a moment later. */
 const breaks = (error: WorkforceErrorData, failure: AccountFailure | undefined): boolean =>
-  (failure === 'overload' || (!failure && error.code === 'internal')) && !isPaidLock(error) && !isDeclined(error) && error.details?.keyRefused !== true;
+  // A substitute or a plan that cannot set the check's effort needs a different account, not the same request again.
+  error.details?.wrongModel !== true && !(error.details?.local === true && error.details?.sent === false)
+  && (failure === 'overload' || (!failure && error.code === 'internal')) && !isPaidLock(error) && !isDeclined(error) && error.details?.keyRefused !== true;
 
 /** The try's end, or nothing when its time was up (`late`) or the job was stopped first – also when the engine never answers. */
 async function inTime(run: Promise<MoonTry>, question: MoonQuestion): Promise<{ end?: MoonTry; late: boolean }> {

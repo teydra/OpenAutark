@@ -3,6 +3,7 @@
 // Never: the real Claude Code or Codex.
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
+import { claudeAccount, claudeSetup } from '../engines/claude-fixture.ts';
 import { WorkforceError } from '../../../src/shared/errors.ts';
 import { openMoonLine } from '../../../src/runtime/moonwalk/ask.ts';
 import type { MoonQuestion } from '../../../src/runtime/moonwalk/types.ts';
@@ -100,6 +101,22 @@ test('if the plan now lists only another effort, another model, or fails to answ
   assert.deepEqual([t.turns, t.bill, t.used], [[], [], []]);
 });
 
+test('a plan missing the effort leaves the second check try for another account', async () => {
+  const t = await line((turn) => speaks(turn, ['YES']), [claude, plan('acc_second', 'claude')]);
+  const engine = t.h.engine('claude');
+  const list = engine.listModels.bind(engine);
+  const seen: string[] = [];
+  engine.listModels = async (account) => {
+    seen.push(account.id);
+    return account.id === seen[0] ? [] : list(account);
+  };
+  assert.equal(await t.ask({ role: 'check', tries: 2 }), 'YES');
+  assert.equal(seen.length, 2);
+  assert.notEqual(seen[0], seen[1]);
+  assert.deepEqual(t.turns.map((turn) => turn.account.id), [seen[1]]);
+  assert.equal(t.h.accounts.get(seen[0])?.state, 'ok');
+});
+
 test('a plan switched off during the model list lookup never receives the question', async () => {
   const t = await line((turn) => speaks(turn, ['YES']));
   const engine = t.h.engine('claude');
@@ -134,6 +151,58 @@ test('an engine that hangs: the promise ends in time and the program is told to 
   assert.ok(performance.now() - started < 1500);
   assert.equal(t.turns.length, 1);
   assert.equal(t.turns[0].signal.aborted, true);
+});
+
+/** Real Claude engine and event parser, with a scripted CLI in place of its binary. */
+function cliLine(events: unknown[], result: string, extra: Record<string, unknown> = {}) {
+  const { engine } = claudeSetup({ turn: (_call, session) => [...events, {
+    type: 'result', subtype: 'success', is_error: false, session_id: session, result,
+    usage: { input_tokens: 70, output_tokens: 7 }, ...extra,
+  }] });
+  return line((turn) => engine.run({ ...turn, account: claudeAccount() }));
+}
+
+test('a kept CLI retry with no final text cannot turn a partial number into a press', async () => {
+  const t = await cliLine([
+    { type: 'stream_event', event: { type: 'content_block_delta', delta: { type: 'text_delta', text: 'press 1' } } },
+    { type: 'system', subtype: 'api_retry', attempt: 1 },
+  ], '');
+  await assert.rejects(t.ask({ tries: 1 }), code('unavailable'));
+  assert.deepEqual(t.lines, []);
+  assert.equal(t.ended.length, 1);
+  assert.deepEqual(t.bill.map((b) => [b.in, b.out, b.cut]), [[70, 7, true]]);
+  assert.equal(t.h.accounts.get(claude.id)?.state, 'ok');
+});
+
+test('the kept CLI result wins over discarded assistant text, but a truncated result never runs', async () => {
+  const t = await cliLine([
+    { type: 'assistant', message: { content: [{ type: 'text', text: 'press 1' }] } },
+    { type: 'system', subtype: 'api_retry', attempt: 1 },
+  ], 'press 12', { stop_reason: 'end_turn' });
+  assert.equal(await t.ask({ tries: 1 }), 'press 12');
+  assert.deepEqual(t.lines, ['press 12']);
+  t.moon.close();
+  const cut = await cliLine([], 'press 1', { stop_reason: 'max_tokens' });
+  await assert.rejects(cut.ask({ tries: 1 }), code('unavailable'));
+  assert.deepEqual(cut.lines, []);
+});
+
+test('one-shot CLI checks reject partial answers and substitutes, and accept a dated id', async () => {
+  const check = { role: 'second-check' as const, tries: 1 };
+  const start = (model: string) => ({ type: 'stream_event', event: { type: 'message_start', message: { model } } });
+  for (const event of [
+    start('claude-sonnet-5-6'),
+    { type: 'assistant', message: { model: 'claude-haiku-5-5-other' } },
+    { type: 'stream_event', event: { type: 'message_delta', delta: { stop_reason: 'max_tokens' } } },
+  ]) {
+    const t = await cliLine([event], 'YES');
+    await assert.rejects(t.ask(check), code('unavailable'));
+    assert.equal(t.h.accounts.get(claude.id)?.state, 'ok');
+    assert.deepEqual(t.bill.map((b) => [b.in, b.out, b.cut]), [[70, 7, true]]);
+    assert.deepEqual(t.used, [claude.id]);
+  }
+  const dated = await cliLine([start('claude-haiku-5-5-20261201')], 'YES');
+  assert.equal(await dated.ask(check), 'YES');
 });
 
 test('a discarded engine retry cannot send a command twice', async () => {
