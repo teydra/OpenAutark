@@ -142,6 +142,7 @@ export function twice(p: Pressed, now: Pressed): boolean {
   for (const n of p.edited) if (now.values.has(n) && now.values.get(n) !== p.values.get(n)) return false;
   if (p.refused) return true;
   if (p.drops && p.acted) return false;
-  if (p.buttons && (p.values.size || now.values.size)) return true;
+  // A changed counter or query is not new work, even for a fieldless button only the second look judged final.
+  if (p.buttons) return true;
   return (p.sure || now.sure) && p.url === now.url;
 }

@@ -35,6 +35,13 @@ point(12, 'the test address of the shop is http', A([B('Open')]), [END], { url: 
 const report = (more: Partial<Sheet>): Site => A([B('Send')], { url: 'https://shop.example/pay?attempt=1', text: ['Report 12 to Ben'], ...more });
 const TWICE = ['!100 "Send the report"', '!100 "Send the report"', END];
 const SEND = { job: 'Send the report.', check: 'final yes' };
+const blockedRepeat = (r: Played): boolean => once(r) && r.messages.some((m) => m.content.includes('was already pressed'));
+point(3, 'a button judged final stays protected when a counter changes', A([B('Email receipt')], {
+  onPress: (s) => s.same({ text: ['Count: 1'] }),
+}), ['100', '100', END], { job: 'Email the receipt.', check: 'final yes' }, blockedRepeat);
+point(3, 'Send stays protected when only the query changes', report({
+  onPress: (s) => s.same({ url: 'https://shop.example/pay?attempt=2' }),
+}), TWICE, SEND, blockedRepeat);
 point(3, 'Send again, the address counts the tries', report({
   onPress: (s) => s.to({ ...s.cur, url: 'https://shop.example/pay?attempt=2', text: ['Report 12 to Ben', 'The bank did not answer in time.'] }),
 }), TWICE, SEND, once);
