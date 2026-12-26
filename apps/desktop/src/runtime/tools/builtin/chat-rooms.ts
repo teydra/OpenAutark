@@ -134,8 +134,22 @@ const openChat = defineTool<OpenArgs>({
       if (!other || other === ctx.agent.id) return failure('Choose someone else: a 1:1 is with another member.');
       return more(args) ? newChat(ctx, [other], args, 'Nothing was opened.', named[0].said) : openDirect(ctx, other, named[0].said);
     }
-    const ids = [...new Set(named.map(({ id }) => id).filter((id) => id !== ctx.agent.id))];
     const explicit = named.find(({ id, said }) => id === HUMAN_ID && !ceoAlias(said));
+    const members = new Set(named.map(({ id }) => id));
+    members.delete(ctx.agent.id);
+    if (named.length > 1 && named.some(({ id, said }) => id === HUMAN_ID && ceoAlias(said))) {
+      const own = ownChats(ctx.services);
+      if (own?.several) {
+        const room = readChat(ctx);
+        const alias = (room && own.inChat(room)) || own.me;
+        if (alias !== HUMAN_ID && explicit) {
+          return failure('Nothing was created: the alias and the name mean different CEOs. Name each CEO by their full name.');
+        }
+        // If this CEO is already named by their own record, a second seat would look like another CEO.
+        if (alias !== HUMAN_ID && members.has(alias)) members.delete(HUMAN_ID);
+      }
+    }
+    const ids = [...members];
     // A work room of the agent alone (others join later, chat.update add) needs a title – as before B-050.
     if (!ids.length && !args.title?.trim()) return failure('Nothing was created: name at least one other in with, or a title for a room of my own.');
     return newChat(ctx, ids, args, 'Nothing was created.', explicit?.said);

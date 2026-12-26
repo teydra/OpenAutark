@@ -202,6 +202,28 @@ test('on the second PC either CEO can be rung and invited by name from the other
   }
 });
 
+test('either PC rings the other CEO by name in a group that explicitly includes both', async (t) => {
+  for (const [user, other, name] of [[2, 1, 'Sam'], [1, 2, 'Lena']] as const) {
+    const h = setup(t, user);
+    const group = h.chats.create({ agentIds: [AVA], humans: true, people: [LENA], createdBy: AVA }).id;
+    h.hub.open({ callId: 'call_g', conversationId: group, lead: AVA, agents: [{ id: AVA, name: 'Ava' }] });
+    const { result } = await h.invite({ call: 'call_g', people: [name] }, h.own[user]);
+    assert.deepEqual(result?.refused, []);
+    assert.deepEqual([h.rung()?.chat, h.rung()?.user], [group, other]);
+    h.rungOnly(other, name);
+  }
+});
+
+test('a group without the first CEO or with only a shared human row does not identify him', async (t) => {
+  const h = setup(t, 2);
+  const without = h.chats.create({ agentIds: [AVA, CLEO], humans: false, people: [LENA], createdBy: AVA }).id;
+  for (const [callId, conversationId] of [['call_g', h.group], ['call_w', without]] as const) {
+    h.hub.open({ callId, conversationId, lead: AVA, agents: [{ id: AVA, name: 'Ava' }] });
+    const { result } = await h.invite({ call: callId, people: ['Sam'] });
+    assert.deepEqual([result?.ringing, result?.refused.length, h.asked.length], [[], 1, 0]);
+  }
+});
+
 test('a CEO with no device here is not replaced by the other one', async (t) => {
   const h = setup(t, 1);
   const { list } = h.services.devices;

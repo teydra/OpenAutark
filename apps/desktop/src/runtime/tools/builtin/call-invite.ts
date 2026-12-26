@@ -13,7 +13,7 @@ import { HUMAN_ID } from '../../../shared/ids.ts';
 import { isHumanActor, isPersonId } from '../../../shared/model/people.ts';
 import type { CallInviteResult, CallLiveHub, CallLiveState } from '../../../shared/model/call-live.ts';
 import { activeAgents, mayJoin } from '../../calls/live/calls-chat.ts';
-import { ownChats } from '../../chat/own-pair.ts';
+import { ownChats, type OwnChats } from '../../chat/own-pair.ts';
 import { callHub } from '../../calls/live/hub-of.ts';
 import { ringColleague, ringPerson } from '../../calls/live/ring-person.ts';
 import { ringsOf } from '../../calls/wiring.ts';
@@ -33,6 +33,16 @@ export function myCall(hub: CallLiveHub, ctx: Pick<ToolContext, 'conversationId'
   if (here) return here;
   const person = hub.personCall();
   return person && person.agents.some((agent) => agent.agentId === ctx.agent.id && agent.role !== 'out') ? person : undefined;
+}
+
+/** A later CEO has their own member id. A shared human row identifies the first CEO only
+ * when the other CEOs are accounted for separately, not just because this is a group. */
+function groupCeo(ctx: ToolContext, chatId: string, own: OwnChats, ref: string): boolean {
+  const chat = ctx.services.chats.get(chatId);
+  if (!chat || chat.settings.direct || chat.settings.ownOf || !own.isCeo(ref)) return false;
+  const people = ctx.services.chats.members(chatId).filter((member) => member.kind === 'human' && member.leftAt === undefined);
+  const present = new Set(people.map((member) => member.memberId));
+  return present.has(ref) && (ref !== HUMAN_ID || own.ceos.every((ceo) => ceo.status !== 'active' || present.has(ceo.ref)));
 }
 
 const invite = defineTool<{ call?: string; agents?: string[]; people?: string[]; why: string; devices?: 'auto' | string[]; alert?: 'sound' | 'display' }>({
@@ -96,8 +106,10 @@ const invite = defineTool<{ call?: string; agents?: string[]; people?: string[];
       // With several CEOs `human` is the one whose own chat I am in, else the one whose own chat the call runs in, else this PC's.
       const ceo = ceoMeant(ctx, id, said) ?? (id === HUMAN_ID ? own?.inChat(call.conversationId) : undefined);
       const away = ceo !== undefined && ceo !== own?.me ? ceo : undefined;
-      if (away === undefined ? ceo !== undefined || !isPersonId(id) : own?.inChat(call.conversationId) === away) {
+      const inGroup = away !== undefined && own?.several && groupCeo(ctx, call.conversationId, own, away);
+      if (away === undefined ? ceo !== undefined || !isPersonId(id) : inGroup || own?.inChat(call.conversationId) === away) {
         const other = away === undefined ? undefined : ctx.services.numbers?.userOf(away);
+        if (inGroup && !other) { result.refused.push({ name: wanted, why: 'no user number for this CEO' }); continue; }
         // On a leg `human` is this PC's CEO; the other one goes by their name there (call-people.ts), as in ringColleague.
         if (call.people.some((person) => person.state === 'in' && (away === undefined ? person.id === HUMAN_ID : person.id !== HUMAN_ID && person.name === other?.name))) { result.refused.push({ name: wanted, why: 'already in the call' }); continue; }
         if (!rings) { result.refused.push({ name: wanted, why: 'calls are not available in this runtime' }); continue; }

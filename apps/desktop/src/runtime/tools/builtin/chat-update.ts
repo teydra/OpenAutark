@@ -40,7 +40,8 @@ import { DIRECT_STAYS_TWO } from '../../chat/members-change.ts';
 import { setParent } from '../../chat/children.ts';
 import { replyModeOf, setReplyMode } from '../../chat/reply-modes.ts';
 import { isTaskRoom } from '../../tasks/thread.ts';
-import { colleagueRefusal, namedMembers, scopeRefusal } from './chat-joins.ts';
+import { ownChats } from '../../chat/own-pair.ts';
+import { ceoAlias, colleagueRefusal, namedChoices, scopeRefusal } from './chat-joins.ts';
 import { authorName, defineTool, internal, memberIds, resolveChat } from './util.ts';
 
 const IDS = { type: 'array', items: { type: 'string', minLength: 1, maxLength: 200 }, minItems: 1, maxItems: 30 };
@@ -129,12 +130,22 @@ function rename(ctx: ToolContext, chat: Conversation, given: string, asked: bool
 }
 
 function add(ctx: ToolContext, chat: Conversation, given: string[]): Step {
-  const ids = namedMembers(ctx, memberIds({ members: given }));
-  if (typeof ids === 'string') return { refused: ids };
-  if (!ids.length) return { refused: 'Name the members to add.' };
-  const present = activeIds(ctx.services.chats.members(chat.id));
+  const named = namedChoices(ctx, memberIds({ members: given }));
+  if (typeof named === 'string') return { refused: named };
+  if (!named.length) return { refused: 'Name the members to add.' };
+  const members = ctx.services.chats.members(chat.id);
+  const present = activeIds(members);
+  // In a later CEO's own chat the human row seats that CEO, not the first one.
+  const own = present.includes(HUMAN_ID) || named.some(({ id }) => id === HUMAN_ID) ? ownChats(ctx.services) : undefined;
+  const owner = own?.several && present.includes(HUMAN_ID) ? own.of(chat, members) : undefined;
+  if (owner && owner !== HUMAN_ID && named.some(({ id, said }) => id === HUMAN_ID && !ceoAlias(said))) {
+    return nothing('This chat belongs to another CEO. Start a group with chat.open and name both CEOs.');
+  }
+  const ids = [...new Set(named.map(({ id }) => id === owner ? HUMAN_ID : id))];
   const joining = ids.filter((id) => !present.includes(id));
-  if (joining.includes(HUMAN_ID)) return nothing(NO_OWNER_INVITE);
+  if (joining.includes(HUMAN_ID)) return nothing(own?.several
+    ? 'A CEO is not added as the owner of a room. Start a group with chat.open and use their full name.'
+    : NO_OWNER_INVITE);
   if (joining.length && chat.settings.direct) return nothing(DIRECT_STAYS_TWO);
   const why = colleagueRefusal(ctx, chat, joining) ?? scopeRefusal(ctx, present, joining);
   if (why) return nothing(why);
