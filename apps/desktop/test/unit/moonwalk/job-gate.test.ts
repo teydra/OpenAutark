@@ -179,7 +179,7 @@ const free: Free[] = [
   ...keys.map((k): Free => [`the key ${k} while words are written`, `k ${k}`, /^key/, [F('Notiz')], [F('Note')]]),
   ['the front page of a site the job names, while nothing is open yet', 'u "https://wetter.example/"', /^open https:\/\/wetter/, [], [],
     { job: 'Look at wetter.example what stands there.', page: { url: 'about:blank' } }],
-  ['OK to leaving the page', ['100', '103'], /dialog/, [F('Ort'), B('Start')], [F('City'), B('Home')], { page: asks('beforeunload', '') }],
+  ['OK to leaving the page', ['100', '102'], /dialog OK/, [F('Ort'), B('Start')], [F('City'), B('Home')], { page: asks('beforeunload', '') }],
 ];
 for (const [title, line, re, de, en, { page, job } = {}] of free) {
   for (const [lang, items] of [['German', de], ['English', en]] as const) {
