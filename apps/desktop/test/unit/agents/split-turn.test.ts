@@ -306,7 +306,7 @@ test('a fork part that wrote a handover starts from it on an engine without its 
   assert.deepEqual([hid.forks, hid.session], [2, 'fork_2']);
 });
 
-test('a fork part that hid an item, worked on another engine and comes back keeps its own work: it is not made from its parent again', async () => {
+test('a fork part that hid an item, worked on another engine and comes back has both: its parent\'s context and its own work', async () => {
   const h = setup({ sessions: true, fork: true });
   const store = new SessionStore(h.s.db);
   store.save({ agentId: h.agentId, conversationId: h.chat.id, engine: 'claude', accountId: 'acc_api', ref: 'parent_sess', generation: 1, cursorSeq: 0, contextTokens: 1000, updatedAt: 0 });
@@ -328,7 +328,7 @@ test('a fork part that hid an item, worked on another engine and comes back keep
   const forks = h.forks.length;
   await h.runSplit('run_back', h.splitTurn({ context: 'fork' }));
   const back = h.inputs.at(-1)!;
-  assert.deepEqual([h.forks.length - forks, back.session], [0, undefined], 'no copy of its parent: a new session');
+  assert.deepEqual([h.forks.length - forks, back.session?.ref], [1, `fork_${h.forks.length}`], 'a copy of its parent\'s session');
   assert.match(JSON.stringify(back.input), /The middle section runs 38 seconds now\./, 'with what it did on the other engine');
 });
 

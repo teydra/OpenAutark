@@ -8,7 +8,8 @@
 //   session – the first turn without a binding on its thread is seeded from its parent (splits/fork.ts) and that ref is
 //            bound under (agent, split thread, engine) – a native fork with its parent session's start record and key, any
 //            other seed with this turn's prompt key; the seed's text goes before the input; FIXES-3 B1: a native fork's
-//            binding keeps its parent's running cost total as its own start (Claude Code's fork carries it);
+//            binding keeps its parent's running cost total as its own start (Claude Code's fork carries it); a part that
+//            worked before and is seeded again (another account, its session gone) reads its own work after it (ownWork);
 //            the tool offer is its agent's, like its parent's (the agent's learned tools – S8; what a part finds through
 //            tools.call is learned for its agent too, tools/registry.ts callThrough);
 //   attempt – ToolContext.split, the parent's chat for reach, its folder (its worktree, else the group's), and on a warm
@@ -32,8 +33,10 @@ import type { Account, RouteDecision } from '../../shared/model/providers.ts';
 import type { Run, RunStatus } from '../../shared/model/runs.ts';
 import type { WorkforceErrorData } from '../../shared/errors.ts';
 import { splitThread, type SplitTurn } from '../../shared/model/splits.ts';
-import { effectsKnown } from '../context/recent-actions.ts';
 import { unseenAttachments } from '../context/delta.ts';
+import { freshStart, freshText } from '../context/fresh-start.ts';
+import { quoteHeaders } from '../context/projection.ts';
+import { answersRecap, effectsKnown, recapScope } from '../context/recent-actions.ts';
 import { seedSplitSession, type SeedResult } from '../splits/fork.ts';
 import { SHUTDOWN_CUT } from '../splits/reconcile.ts';
 import { FROM_HANDOVER, NOTHING_BACK, partEnd } from '../splits/ended.ts';
@@ -99,14 +102,13 @@ export interface SeedContext { account: Account; model: string }
  * A split's first turn without a session on its thread: seeded from its parent (splits/fork.ts). A seeded ref is bound
  * under (agent, split thread, engine) with the prompt key it really started with – a native fork replays its parent's
  * prompt, so it keeps the parent's key; `prefix` goes before the turn's input. Undefined = the usual path (no split, not
- * its first turn, or seeding failed – the split then starts fresh). One that wrote a handover, or whose compaction a session
- * took up already, starts from its own thread: that replaced its parent's context, and its parent knows nothing of its work.
+ * its first turn, or seeding failed – the split then starts fresh). One that wrote a handover starts from its own thread: the
+ * handover replaced its parent's context. A compaction that only put items away did not, however often: the part keeps both.
  */
 export async function seedSplit(services: RuntimeServices, plan: TurnPlan, request: TurnRequest, engine: Engine, route: RouteDecision, promptKey: string, native: SeedContext | undefined): Promise<{ session?: SessionBinding; prefix?: string } | undefined> {
   const split = plan.split;
   if (!split?.firstTurn || !native) return undefined;
-  const fold = readFold(services.db, plan.agent.id, plan.thread);
-  if (fold?.handover || fold?.applied) return undefined;
+  if (readFold(services.db, plan.agent.id, plan.thread)?.handover) return undefined;
   let seed: SeedResult;
   try {
     seed = await seedSplitSession(services, {
@@ -131,6 +133,19 @@ export async function seedSplit(services: RuntimeServices, plan: TurnPlan, reque
   // FIXES-3 B1 (measured 18.11.2026): Claude Code's fork carries its parent's running cost total – the part's own count starts there
   if (parent?.costTotal && parent.costTotal.ref === parent.ref) store.setCostTotal(plan.agent.id, plan.thread, engine.id, { ref: seed.ref, usd: parent.costTotal.usd });
   return { session, ...(prefix ? { prefix } : {}) };
+}
+
+/** Over what a part did in its runs before this one. */
+const OWN_WORK = 'My own work on this part so far:';
+
+/**
+ * A seeded part's own work from its runs before: its parent, which the seed gives, knows nothing of it. Only the part's own
+ * thread (its newest calls, what it put away, its last three answers shortened: the bounds of every fresh start), so no line
+ * of its parent comes twice; undefined on its very first run.
+ */
+export function ownWork(services: RuntimeServices, plan: TurnPlan, runId: string, timezone: string | undefined): string | undefined {
+  const turns = freshStart(services, { agentId: plan.agent.id, thread: plan.thread, asText: true, answers: answersRecap(services, recapScope(plan), runId, timezone) });
+  return turns.length ? quoteHeaders(`${OWN_WORK}\n\n${freshText(turns)}`) : undefined;
 }
 
 /** The parent's binding while it still binds the session `ref` a native fork copied. */
