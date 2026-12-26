@@ -26,7 +26,6 @@ import { GeneralPage } from './GeneralPage.tsx';
 import { PcBehavior } from './PcBehavior.tsx';
 import { PLACE } from './place.ts';
 import { ModelSetup } from './ModelSetup.tsx';
-import { Moonwalk } from './Moonwalk.tsx';
 import { openInData, openInTab } from './open-file.ts';
 import { MeetingsPage } from './MeetingsPage.tsx';
 import { ProfilePage } from './ProfilePage.tsx';
@@ -51,7 +50,7 @@ const AREAS: ReadonlyArray<{ id: string; title: string; uses: readonly ModelUse[
 ];
 
 /**
- * Models, top to bottom: Providers (ModelSetup: every account and the tiles that add one), Calling, Moonwalk, then one group per area.
+ * Models, top to bottom: Providers (ModelSetup: every account and the tiles that add one), Calling, then one group per area.
  * A session without accounts.detect (a phone) sees all but the providers; an area this session can read nothing of is left out.
  */
 function ModelsPage() {
@@ -65,7 +64,6 @@ function ModelsPage() {
     <>
       {can('accounts.detect') && <Group title="Providers" id="settings-models"><ModelSetup /></Group>}
       <CallVoice />
-      <Moonwalk />
       {error && <Group><Row label="Models"><Note tone="error">{error}</Note></Row></Group>}
       {areas.map(({ id, title, Own, ...area }) => (
         <Group key={id} title={title} id={id}>

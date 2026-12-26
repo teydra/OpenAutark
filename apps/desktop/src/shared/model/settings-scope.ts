@@ -49,7 +49,6 @@ export const SETTINGS_SCOPE: { readonly [S in keyof Required<Settings>]: Scope |
   lifecycle: 'company',
   ai: { taskSpendUsd: 'company' },
   calls: { floor: 'company', audioPort: 'here', audioPortNumber: 'here', phone: 'here' },
-  moonwalk: 'company', // like the voice of calls: it follows the company's logins
 };
 
 /**

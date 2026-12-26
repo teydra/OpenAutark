@@ -86,7 +86,6 @@ const ROWS: ReadonlyArray<Pick<SectionInfo, 'id' | 'icon' | 'requires' | 'keywor
     // B-078: the Voice page joined Models
     'voice', 'call', 'calls', 'voice for calls', 'live voice', 'chatgpt plan', 'realtime', 'dictation', 'dictate', 'microphone', 'speech model',
     'reading voice', 'read aloud', 'learned words', 'word list', 'vocabulary',
-    'moonwalk', 'decision model', 'deepgram', 'correct words', 'haiku', 'sonnet',
   ] },
   { id: 'skills', icon: 'folder', requires: ['skills.list'], keywords: [
     'skills', 'skill', 'new skill', 'descriptions', 'memory', 'memories', 'knowledge', 'library', 'public library', 'share', 'open folder', 'modes', 'mode',
