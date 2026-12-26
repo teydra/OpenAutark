@@ -6,6 +6,9 @@ since the version its PC ran before, looks through its company and puts right wh
 here before it ships (the release check looks for it). A beta version (X.Y.Z-beta.N) has its own section; the official
 one after it names what came since its last beta, for who skips the betas reads their sections too.
 
+## 0.3.76-beta.11
+- Quick access on a slow or interrupted phone: `phone.shortcuts` keeps what the phone already named and says when a match comes from its earlier list; `phone.open` asks the phone again before it opens one of those. What the phone answers late joins the same list, so it is not asked twice. With several phones, an entry opens on the phone that listed it. `phone.open` names the app in front when a settings page closed itself right away, and says so when it could not confirm the page.
+
 ## 0.3.76-beta.10
 - Quick access on phones is more exact: `phone.shortcuts` says when the phone did not answer everything and asks it again sooner, and it finds an app installed a moment ago. `phone.open` says so when it cannot tell whether the page came up.
 - A phone or browser fills faster in a company with many files (2.1.290): the PC went through its whole list of changes page by page, also through the files, of which a phone keeps nothing. So the first load was hundreds of empty answers, over a minute long with tens of thousands of files. Now it passes them in one step and sends only what the phone keeps. How it showed: a phone that had just joined such a company showed all of its chats and tasks only after a minute or more. The PC needs this version, the phone does not. Nothing to repair.
