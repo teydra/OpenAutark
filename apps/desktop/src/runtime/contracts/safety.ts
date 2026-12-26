@@ -117,8 +117,8 @@ export interface FileStore {
   putTemporary?(data: Uint8Array, name: string, mime: string, holdMs: number): Promise<{ ref: FileRef; release(): void }>;
   /** Bytes another PC sent for one use: release() takes them away again unless they were or are stored here anyway; their row stays. */
   borrow?(data: Uint8Array, name: string, mime: string): Promise<{ ref: FileRef; release(): Promise<void> }>;
-  /** `mime` (addition R3): the client's type hint, used like put()'s when sniffing finds nothing. */
-  putPath(path: string, mime?: string): Promise<FileRef>;
+  /** `mime` (addition R3): the client's type hint, used like put()'s when sniffing finds nothing. `take`: the file at `path` is the caller's own temp file and may become the stored one (no second copy on the disk); without it the source stays. */
+  putPath(path: string, mime?: string, options?: { take?: boolean }): Promise<FileRef>;
   get(id: string): FileRef | undefined;
   path(id: string): string; // absolute path of the blob
   /** B-080: path(id) with the bytes here – fetched from another of the person's PCs first when only the row came over. */

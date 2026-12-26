@@ -19,6 +19,6 @@ export function withMediaHook(files: FileStore, onStored: FileStoredListener, lo
   const put = files.put.bind(files);
   const putPath = files.putPath.bind(files);
   files.put = async (data, name, mime) => notify(await put(data, name, mime));
-  files.putPath = async (source, mime) => notify(await putPath(source, mime));
+  files.putPath = async (source, mime, options) => notify(await putPath(source, mime, options));
   return files;
 }

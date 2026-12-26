@@ -9,7 +9,7 @@
 
 import { WorkforceError } from '../../shared/errors.ts';
 import type { ToolContext } from '../tools/types.ts';
-import { sizeText } from './landing.ts';
+import { sizeText } from '../files/room.ts';
 
 /** How long one dropped link may stay away before the transfer gives up (the receiver drops an idle one after 5 min). */
 export const RESUME_MS = 4 * 60_000;

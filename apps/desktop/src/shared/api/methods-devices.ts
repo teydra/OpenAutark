@@ -97,6 +97,8 @@ export interface SessionInfo {
   allowedMethods: MethodName[];
   /** This session's voice.transcribe accepts voicedWindow. Older runtimes reject unknown keys. */
   voicedWindow?: true;
+  /** This PC takes files of any size its disk has room for, and the `size` with a chunk of files.uploadChunk. Absent from older PCs: 300 MB at most, and they refuse the unknown key. */
+  anySizeUpload?: true;
   /** The methods this connection would be allowed over a secure transport only ("Open the HTTPS address"); absent from PCs before 0.3.28. */
   insecure?: MethodName[];
   /**

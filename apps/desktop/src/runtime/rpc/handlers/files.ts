@@ -1,4 +1,4 @@
-// RPC handlers: uploads (base64 ≤ 25 MB, chunked ≤ 300 MB, by path for the pane's media tab – on a linked PC when it
+// RPC handlers: uploads (base64 ≤ 25 MB, chunked what the disk has room for, by path for the pane's media tab – on a linked PC when it
 // names one, files-path.ts onDevice), file metadata/bytes, and opening files with the OS (owner only).
 // Owns: param checks, size caps, the per-runtime chunk-upload sessions, path confinement for
 // files.openPath (workspace or data dir, never the CLI account homes; `anywhere`, from the file tab: the whole PC) and named copies of
@@ -33,6 +33,8 @@ import { readPiece } from '../../devices/files/index.ts';
 import { isInside } from '../../system/paths.ts';
 
 const INLINE_UPLOAD_MAX_BYTES = 25 * 1024 * 1024;
+/** No limit a file meets: even in a phone's 512 KB chunks it is about 5 TB. */
+const CHUNK_INDEX_MAX = 10_000_000;
 const READ_DEFAULT_BYTES = 5 * 1024 * 1024;
 const READ_MAX_BYTES = 25 * 1024 * 1024;
 const OPEN_COPIES_TTL_MS = 24 * 3_600_000;
@@ -197,20 +199,21 @@ export function register(table: HandlerTable): void {
     description: 'chunked upload for recordings/large files (chunks ≤ 4 MB, base64). Chunks of one `uploadId` (prefix \'up\') arrive in `index` order; the call with `final: true` stores the joined bytes and returns the FileRef. Intermediate calls return `{ re…',
     properties: {
       uploadId: { type: ['string', 'null'], maxLength: 64 },
-      index: { type: ['integer', 'null'], minimum: 0, maximum: 100000 },
+      index: { type: ['integer', 'null'], minimum: 0, maximum: CHUNK_INDEX_MAX },
       dataBase64: { type: ['string', 'null'] },
       final: { type: ['boolean', 'null'] },
       name: { type: ['string', 'null'], maxLength: 200 },
       mime: { type: ['string', 'null'], maxLength: 120 },
+      size: { type: ['integer', 'null'], minimum: 0 },
       conversationId: { type: ['string', 'null'] },
     },
   } }, (params, ctx) => {
     const person = personOf(ctx);
     const o = input(params);
     const chunk = {
-      uploadId: text(o, 'uploadId', { max: 64 }), index: num(o, 'index', { min: 0, max: 100_000 }),
+      uploadId: text(o, 'uploadId', { max: 64 }), index: num(o, 'index', { min: 0, max: CHUNK_INDEX_MAX }),
       dataBase64: text(o, 'dataBase64', { max: base64Length(4 * 1024 * 1024) + 4, allowEmpty: true }),
-      final: optBool(o, 'final') ?? false, name: text(o, 'name', { max: 200 }),
+      final: optBool(o, 'final') ?? false, name: text(o, 'name', { max: 200 }), size: optNum(o, 'size', { min: 0 }),
     };
     // A person's upload goes into one of their chats – or, without one, for their own to-do – under the name they gave it (people/uploads.ts).
     if (person && ctx.scope.kind === 'person') return personUpload(ctx.services, person, ctx.scope.deviceId, { ...chunk, conversationId: o.conversationId === undefined ? '' : id(o, 'conversationId') });

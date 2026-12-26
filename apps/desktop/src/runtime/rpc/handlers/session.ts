@@ -39,17 +39,20 @@ function methodsFor(table: HandlerTable, scope: ClientScope, also: (method: stri
 export function sessionInfo(table: HandlerTable, scope: ClientScope, person?: Person): SessionInfo {
   const page = scope.kind === 'owner' && scope.page === true; // a page's own list (security/page-calls.ts)
   const methods = methodsFor(table, scope, (method) => (!page || PAGES_MAY.has(method)) && (!person || method !== 'chats.create' || person.scopes.startChats));
-  const voice = methods.allowedMethods.includes('voice.transcribe') ? { voicedWindow: true as const } : {};
+  const takes = {
+    ...(methods.allowedMethods.includes('voice.transcribe') ? { voicedWindow: true as const } : {}),
+    ...(methods.allowedMethods.includes('files.uploadChunk') ? { anySizeUpload: true as const } : {}),
+  };
   const asking = 'deviceId' in scope && scope.deviceId ? { device: scope.deviceId } : {}; // so a phone finds itself in the devices list
   if (person) {
     return {
       ...asking, kind: 'person', secure: scope.kind === 'person' && scope.secure === true, capabilities: OLD_CAPABILITIES.person,
-      ...methods, ...voice,
+      ...methods, ...takes,
       person: { id: person.id, name: person.name, title: person.title, scopes: person.scopes, role: person.role === 'ceo' ? 'ceo' : 'member' },
     };
   }
   const kind = scope.kind === 'owner' ? 'owner' : 'device';
-  return { ...asking, kind, secure: secureScope(scope), ...methods, ...voice, capabilities: OLD_CAPABILITIES[kind] };
+  return { ...asking, kind, secure: secureScope(scope), ...methods, ...takes, capabilities: OLD_CAPABILITIES[kind] };
 }
 
 export function register(table: HandlerTable): void {

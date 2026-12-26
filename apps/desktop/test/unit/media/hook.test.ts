@@ -4,7 +4,7 @@
 
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { writeFileSync } from 'node:fs';
+import { existsSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { Blobs } from '../../../src/runtime/files/store.ts';
 import { withMediaHook } from '../../../src/runtime/media/hook.ts';
@@ -35,10 +35,17 @@ test('put and putPath notify the listener with the stored FileRef (also for know
     const fromPath = await files.putPath(source, 'text/plain');
     assert.equal(fromPath.name, 'clip.txt');
     assert.deepEqual(seen.at(-1), fromPath);
+    assert.equal(existsSync(source), true);
 
     await files.put(new TextEncoder().encode('hello'), 'again.txt'); // same sha256 → same row
     assert.equal(seen.length, 3);
     assert.equal(seen[2].id, stored.id);
+
+    const upload = path.join(temp.dir, 'upload.txt');
+    writeFileSync(upload, 'an upload');
+    const taken = await files.putPath(upload, 'text/plain', { take: true });
+    assert.equal(existsSync(upload), false, 'the option reaches the store: the temp file became the stored one');
+    assert.deepEqual(seen.at(-1), taken);
   } finally { temp.cleanup(); }
 });
 

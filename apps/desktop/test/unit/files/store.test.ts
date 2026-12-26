@@ -1,8 +1,9 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
-import { existsSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, readdirSync, rmSync, truncateSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
+import type { FreeBytes } from '../../../src/runtime/files/room.ts';
 import { Blobs } from '../../../src/runtime/files/store.ts';
 import { detectMime, imageSize } from '../../../src/runtime/files/mime.ts';
 import { extractPdfText } from '../../../src/runtime/files/pdf.ts';
@@ -38,10 +39,10 @@ function pdf(text: string): Uint8Array {
   return new TextEncoder().encode(out);
 }
 
-function setup(pdfText?: (bytes: Uint8Array) => Promise<string>) {
+function setup(pdfText?: (bytes: Uint8Array) => Promise<string>, free?: FreeBytes) {
   const temp = tempDir();
   const db = memoryDb();
-  const store = new Blobs({ db, blobs: path.join(temp.dir, 'blobs'), clock: clock(), log: nullLogger, pdfText });
+  const store = new Blobs({ db, blobs: path.join(temp.dir, 'blobs'), clock: clock(), log: nullLogger, pdfText, free });
   return { store, db, ...temp };
 }
 
@@ -208,6 +209,45 @@ test('putPath uses the mime hint when sniffing finds nothing (like put)', async 
     assert.equal(aac.mime, 'audio/aac');
     assert.equal((await store.putPath(write('blob', [0x00, 0x9c, 0x01, 0x02]))).mime, 'application/octet-stream', 'no hint');
     assert.equal((await store.putPath(write('shot', [...png(3, 2)]), 'audio/aac')).mime, 'image/png', 'magic bytes win over the hint');
+  } finally { cleanup(); }
+});
+
+test('putPath with take: the caller\'s own temp file becomes the blob, nothing is written a second time; without it the source stays', async () => {
+  const { store, dir, cleanup } = setup();
+  try {
+    const write = (name: string, content: string) => { const file = path.join(dir, name); writeFileSync(file, content); return file; };
+    const taken = write('film.txt', 'one');
+    const ref = await store.putPath(taken, undefined, { take: true });
+    assert.equal(ref.name, 'film.txt');
+    assert.equal(ref.size, 3);
+    assert.equal(ref.id, createHash('sha256').update('one').digest('hex'));
+    assert.equal(existsSync(taken), false, 'renamed, not copied');
+    assert.equal(Buffer.from(await store.read(ref.id)).toString(), 'one');
+    const copied = write('mine.txt', 'two');
+    await store.putPath(copied);
+    assert.equal(existsSync(copied), true, 'a file of the person stays where it is');
+    assert.equal((await store.putPath(write('again.txt', 'one'), undefined, { take: true })).id, ref.id, 'the same content is stored once');
+    assert.equal(Buffer.from(await store.read(ref.id)).toString(), 'one');
+    assert.deepEqual(readdirSync(path.join(dir, 'blobs', 'tmp')), []);
+  } finally { cleanup(); }
+});
+
+test('putPath: a file is refused for the room there is, not for its size; a taken one lies on the disk already and is not asked about', async () => {
+  const MB = 1024 * 1024;
+  const disk = { free: 0 };
+  const { store, dir, cleanup } = setup(undefined, async () => disk.free);
+  try {
+    const film = path.join(dir, 'film.mp4');
+    writeFileSync(film, 'start');
+    truncateSync(film, 26 * MB); // 26 MB of it are a hole: over the size that is always taken
+    disk.free = 320 * MB;
+    await assert.rejects(store.putPath(film), (error: unknown) => error instanceof WorkforceError && error.code === 'bad_request'
+      && error.message === 'The PC has room for 20 MB, and film.mp4 has 26 MB.');
+    assert.deepEqual(readdirSync(dir).includes('blobs') ? readdirSync(path.join(dir, 'blobs')).filter((name) => name !== 'tmp') : [], [], 'nothing of it is kept');
+    const small = path.join(dir, 'small.txt');
+    writeFileSync(small, 'small');
+    assert.equal((await store.putPath(small)).size, 5, 'a small file goes in, also into the room kept free');
+    assert.equal((await store.putPath(film, undefined, { take: true })).size, 26 * MB);
   } finally { cleanup(); }
 });
 

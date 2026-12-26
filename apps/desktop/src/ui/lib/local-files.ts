@@ -3,7 +3,7 @@
 // An upload a lost connection stopped goes on with the next try (chunk-upload.ts), under the local id.
 // Owns: validation, upload sharing on one connection, cleanup, and what the field says of a file this device can't read or store. Never: sends a message or owns retries.
 import type { Attachment } from '../../shared/model/chat.ts';
-import { MAX_FILE_BYTES, tooLargeToSend, UploadRefused, toAttachment, uploadBlob, uploadMedia, uploadRef } from './files.ts';
+import { maxFileBytes, tooLargeToSend, UploadRefused, toAttachment, uploadBlob, uploadMedia, uploadRef } from './files.ts';
 import { forgetUpload } from './chunk-upload.ts';
 import { forgetPicked, isLocalFile, keepPicked, pickedScope, readPicked, savedPicked, unreadPicked } from './local-file-store.ts';
 import { isPersonSession } from './people.ts';
@@ -17,7 +17,7 @@ export { isLocalFile, localFileBlob } from './local-file-store.ts';
 export function stageFile(file: File, options: { conversationId?: string; media?: boolean } = {}): Attachment {
   const { conversationId } = options;
   const media = !!(conversationId && options.media && /^(audio|video)\//.test(file.type));
-  if (file.size > MAX_FILE_BYTES) throw new UploadRefused(tooLargeToSend(file.name));
+  if (file.size > maxFileBytes()) throw new UploadRefused(tooLargeToSend(file.name));
   if (iosStoreTextOnly() && isAudioUpload(file.type, file.name)) throw new UploadRefused('Audio uploads are unavailable in this app.');
   const fileId = keepPicked({ blob: file, name: file.name, conversationId, media });
   return { fileId, name: file.name, mime: file.type || 'application/octet-stream', size: file.size };

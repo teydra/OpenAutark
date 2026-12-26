@@ -12,7 +12,7 @@
 
 import { createHash, randomUUID } from 'node:crypto';
 import { createReadStream } from 'node:fs';
-import { mkdir, open, readFile, rename, rm, stat } from 'node:fs/promises';
+import { copyFile, mkdir, open, readFile, rename, rm, stat } from 'node:fs/promises';
 import path from 'node:path';
 import type { Clock, FileStore, Logger } from '../contracts.ts';
 import type { Db } from '../db/database.ts';
@@ -28,6 +28,7 @@ import { blobParts } from '../../shared/files/serving.ts';
 import { extractPdfText, PDF_LIMITS, type PdfTextExtractor } from './pdf.ts';
 import { OFFICE_LIMITS } from './office-package.ts';
 import { officeKind, officeText } from './office.ts';
+import { checkRoom, diskFull, noRoom, type FreeBytes } from './room.ts';
 
 export interface FileStoreDeps {
   db: Db;
@@ -36,7 +37,7 @@ export interface FileStoreDeps {
   log: Logger;
   pdfText?: PdfTextExtractor; // injectable for tests
   maxPutBytes?: number; // in-memory put() limit, default 100 MiB
-  maxPathBytes?: number; // streamed putPath() limit, default 4 GiB
+  free?: FreeBytes; // the disk's free bytes, putPath()'s only limit (tests inject it)
   /** MM6 clean-up: files younger than this stay (default 60 s; tests shorten it). */
   graceMs?: number;
   /** MM6 clean-up: the retry timer (tests inject fakes). */
@@ -175,13 +176,18 @@ export class Blobs implements FileStore, Reclaimer {
     }
   }
 
-  async putPath(source: string, mime?: string): Promise<FileRef> {
-    const limit = this.deps.maxPathBytes ?? 4 * 1024 * 1024 * 1024;
+  /**
+   * `take`: the source is the caller's own temp file and becomes the blob itself (renamed), so some GB need no second room on
+   * the disk; what is left of it the caller removes. Without it the source stays as it is and is copied.
+   */
+  async putPath(source: string, mime?: string, options: { take?: boolean } = {}): Promise<FileRef> {
+    const take = options.take === true;
     let info;
     try { info = await stat(source); } catch { throw new WorkforceError('not_found', 'The file could not be found.'); }
     if (!info.isFile()) throw new WorkforceError('bad_request', 'Choose a file, not a folder.');
     if (info.size === 0) throw new WorkforceError('bad_request', 'The file is empty.');
-    if (info.size > limit) throw new WorkforceError('bad_request', 'The file is too large.');
+    const coming = { name: path.basename(source), size: info.size };
+    if (!take) await checkRoom(this.deps.blobs, coming, info.size, this.deps.free);
 
     // Stream: hash and copy in one pass, never holding the whole file in memory.
     const temp = await this.tempPath();
@@ -190,25 +196,27 @@ export class Blobs implements FileStore, Reclaimer {
     let headBytes = 0;
     let size = 0;
     try {
-      const handle = await open(temp, 'wx', 0o600);
+      const handle = take ? undefined : await open(temp, 'wx', 0o600);
       try {
         for await (const chunk of createReadStream(source, { highWaterMark: 1024 * 1024 }) as AsyncIterable<Buffer>) {
           hash.update(chunk);
           size += chunk.length;
           if (headBytes < SNIFF_BYTES) { head.push(chunk.subarray(0, SNIFF_BYTES - headBytes)); headBytes += Math.min(chunk.length, SNIFF_BYTES - headBytes); }
-          await handle.write(chunk);
+          await handle?.writeFile(chunk); // a single write may have written only part of the buffer
         }
-      } finally { await handle.close(); }
+      } finally { await handle?.close(); }
       const id = hash.digest('hex');
       const target = this.path(id);
       this.hold(id);
       try {
         await this.removing.get(id);
-        if (!(await exists(target))) await this.commit(temp, target);
+        if (!(await exists(target))) await (take ? this.moveIn(source, temp, target, size) : this.commit(temp, target));
         return this.register(id, cleanFileName(path.basename(source)), size, Buffer.concat(head), mime);
       } finally {
         this.release(id);
       }
+    } catch (error) {
+      throw diskFull(error) ? noRoom(coming) : error;
     } finally {
       await rm(temp, { force: true });
     }
@@ -285,7 +293,7 @@ export class Blobs implements FileStore, Reclaimer {
     let text: string;
     if (file.mime === 'application/pdf') {
       const started = this.deps.clock.now();
-      text = (await (this.deps.pdfText ?? extractPdfText)(await this.read(file.id))).slice(0, PDF_LIMITS.chars);
+      text = file.size > PDF_LIMITS.bytes ? '' : (await (this.deps.pdfText ?? extractPdfText)(await this.read(file.id))).slice(0, PDF_LIMITS.chars);
       this.deps.log.debug('pdf text extracted', { id: file.id, chars: text.length, ms: this.deps.clock.now() - started });
     } else if (officeKind(file.mime)) {
       text = file.size > OFFICE_LIMITS.bytes ? '' : await officeText(await this.read(file.id), officeKind(file.mime)!);
@@ -354,6 +362,14 @@ export class Blobs implements FileStore, Reclaimer {
     const dir = path.join(this.deps.blobs, 'tmp');
     await mkdir(dir, { recursive: true });
     return path.join(dir, `${randomUUID()}.part`);
+  }
+
+  /** The caller's own file becomes the blob; where it cannot be renamed (another disk, a virus scanner holds it) it is copied. */
+  private async moveIn(source: string, temp: string, target: string, size: number): Promise<void> {
+    try { await this.commit(source, target); return; } catch (error) { this.deps.log.debug('file copied into the store, not renamed', { error: String(error) }); }
+    await checkRoom(this.deps.blobs, { name: path.basename(source), size }, size, this.deps.free);
+    await copyFile(source, temp);
+    await this.commit(temp, target);
   }
 
   private async commit(temp: string, target: string): Promise<void> {

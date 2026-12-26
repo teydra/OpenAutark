@@ -14,7 +14,7 @@ import type { Db } from '../db/database.ts';
 import { ChunkUploads, safeFileName } from '../rpc/uploads.ts';
 import { chatAccess } from './access.ts';
 
-export interface PersonChunk { uploadId: string; index: number; dataBase64: string; final: boolean; name: string; conversationId: string }
+export interface PersonChunk { uploadId: string; index: number; dataBase64: string; final: boolean; name: string; size?: number; conversationId: string }
 
 const sessions = new WeakMap<object, ChunkUploads>();
 

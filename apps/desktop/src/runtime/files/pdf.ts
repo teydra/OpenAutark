@@ -6,7 +6,8 @@
 
 import { WorkforceError } from '../../shared/errors.ts';
 
-export const PDF_LIMITS = { pages: 100, chars: 100_000, timeoutMs: 15_000 };
+/** `bytes`: a larger PDF is stored and sent like any file, but not read for its text, because pdf.js needs it whole in memory. */
+export const PDF_LIMITS = { bytes: 300 * 1024 * 1024, pages: 100, chars: 100_000, timeoutMs: 15_000 };
 
 export type PdfTextExtractor = (bytes: Uint8Array) => Promise<string>;
 

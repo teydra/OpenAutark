@@ -43,7 +43,7 @@ import { dictationProblem, fallbackNote, SMALL_MODEL_NOTE, TOO_LONG_NOTE } from 
 import { DictationCancelled, errorText, KEEP_TAKE_MS, keptOf, TakeNotTranscribed } from './dictation-take.ts';
 import type { DictationDeps, DictationResult, HeardPiece, HearOptions, KeptPiece, Stored, Take, TakeFile, TakePiece } from './dictation-take.ts';
 import { authorConnected, checkAuthor, localAuthor } from './draft-author.ts';
-import { MAX_FILE_BYTES, uploadRef } from './files.ts';
+import { maxFileBytes, uploadRef } from './files.ts';
 import { liveMicrophone } from './live-microphone.ts';
 import { openMicrophone } from './microphone.ts';
 import type { Microphone } from './microphone.ts';
@@ -79,7 +79,7 @@ export const dictationLevels = new LevelHistory(48);
 
 export class Dictation {
   private readonly deps: DictationDeps;
-  private readonly most: number;
+  private readonly most: () => number;
   private take: Take | null = null;
   /** Bumped by every start and cancel: a start that is no longer the latest gives up. */
   private starts = 0;
@@ -92,8 +92,8 @@ export class Dictation {
   private readonly ending = new Set<Take>();
   private readonly ended = new WeakMap<object, Take>();
 
-  /** `most`: the largest sound a message takes (a test sets a small one). */
-  constructor(deps: DictationDeps, most = MAX_FILE_BYTES) { this.deps = deps; this.most = most; }
+  /** `most`: the largest sound a message takes, asked when a take ends (a test sets a small one). */
+  constructor(deps: DictationDeps, most = maxFileBytes) { this.deps = deps; this.most = most; }
 
   get heardSource(): Readonly<HearOptions> | undefined { return this.heardTake?.options; }
   /** A take holds the microphone. */
@@ -182,7 +182,7 @@ export class Dictation {
     } finally { this.ending.delete(take); }
   }
 
-  /** The take's voiced pieces as one file; none, and a notice, when it is larger than a file of a message may be (as a WAV about 2 h 40 min). */
+  /** The take's voiced pieces as one file; none, and a notice, when it is larger than this PC takes (an older one: as a WAV about 2 h 40 min). */
   private async soundOf(take: Take, quiet: boolean): Promise<TakeFile | undefined> {
     const spoken = take.pieces.filter((piece) => !piece.voiceless).map((piece) => piece.file.blob.slice(WAV_HEADER_BYTES));
     if (!spoken.length) return undefined;
@@ -192,8 +192,9 @@ export class Dictation {
     // A phone that hears by itself hears a stopped take a second time (best-words.ts), and reads only WAVs.
     const compact = quiet && soon && this.deps.direct?.ready() ? undefined : await this.compact.get(take)?.file(!soon);
     if (take.cancelled) return undefined; // given up or left during that wait (20 s, minutes in a hidden page): its length is nobody's matter now
-    if (compact && compact.size <= this.most) return { blob: compact, name: takeName(compact.type, new Date(take.startedAt)) };
-    if (bytes + WAV_HEADER_BYTES > this.most) { if (!quiet) this.deps.notice?.(TOO_LONG_NOTE); return undefined; }
+    const most = this.most();
+    if (compact && compact.size <= most) return { blob: compact, name: takeName(compact.type, new Date(take.startedAt)) };
+    if (bytes + WAV_HEADER_BYTES > most) { if (!quiet) this.deps.notice?.(TOO_LONG_NOTE); return undefined; }
     const blob = new Blob([pcm16WavHead(bytes, PCM_RATE), ...spoken], { type: 'audio/wav' }); // its parts stay where they are: hours need no memory
     return { blob, name: takeName(blob.type, new Date(take.startedAt)) };
   }

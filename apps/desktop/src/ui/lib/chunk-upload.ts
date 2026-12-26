@@ -10,6 +10,7 @@ import type { ParamsOf, ResultOf } from '../../shared/api/methods.ts';
 import type { FileRef } from '../../shared/model/system.ts';
 import { newId } from '../../shared/ids.ts';
 import { RpcError } from './rpc-error.ts';
+import { takesUploadSize } from './session.ts';
 
 type UploadMethod = 'files.upload' | 'files.uploadChunk';
 /** The RPC surface uploads need (rpc by default, a fake in tests). */
@@ -30,7 +31,9 @@ export function toBase64(bytes: Uint8Array): string {
 }
 
 /** An upload the PC has a part of (or all, when only the message behind it did not get through): `next` is the chunk to send. */
-interface Half { uploadId: string; next: number; chunk: number; size: number; at: number }
+interface Half { uploadId: string; next: number; chunk: number; size: number; at: number; firstData: number }
+/** Above this size, ask about room with an empty first chunk before reading or sending any bytes. */
+const ASK_FIRST_BYTES = 25 * 1024 * 1024;
 const halves = new Map<string, Half>();
 /** As long as the PC keeps the chunks (runtime/rpc/uploads.ts UPLOAD_TTL_MS). */
 const HALF_KEPT_MS = 30 * 60_000;
@@ -72,19 +75,25 @@ export async function sendChunks(blob: Blob, name: string, { via, chunk, convers
     if (resume !== undefined) { if (half.next > 0) halves.set(resume, half); else halves.delete(resume); }
     return half;
   };
-  const start = (): Half => keep({ uploadId: newId('up'), next: 0, chunk, size: blob.size, at: Date.now() });
+  const start = (): Half => keep({
+    uploadId: newId('up'), next: 0, chunk, size: blob.size, at: Date.now(),
+    firstData: blob.size > ASK_FIRST_BYTES && takesUploadSize() ? 1 : 0,
+  });
   const held = halfOf(resume, blob.size);
   let half = held ?? start();
   let goesOn = !!held;
   for (let turns = 0; ;) {
-    const { uploadId, next: index, chunk: bytes } = half;
-    const count = Math.max(1, Math.ceil(blob.size / bytes));
+    const { uploadId, next: index, chunk: bytes, firstData } = half;
+    const count = firstData + Math.max(1, Math.ceil(blob.size / bytes));
     const final = index === count - 1;
-    const part = new Uint8Array(await blob.slice(index * bytes, (index + 1) * bytes).arrayBuffer());
+    const from = (index - firstData) * bytes;
+    const part = from < 0 ? new Uint8Array() : new Uint8Array(await blob.slice(from, from + bytes).arrayBuffer());
     beforeCall?.(); // after each read: the next call must not send this chunk on a different person's link
+    // With the first of several chunks the whole size: a PC without the room for it says so now, not after the bytes that did fit.
+    const size = index === 0 && !final && takesUploadSize() ? { size: blob.size } : {};
     let result: ResultOf<'files.uploadChunk'>;
     try {
-      result = await via.call('files.uploadChunk', { uploadId, index, dataBase64: toBase64(part), final, name, mime, ...(conversationId ? { conversationId } : {}) });
+      result = await via.call('files.uploadChunk', { uploadId, index, dataBase64: toBase64(part), final, name, mime, ...size, ...(conversationId ? { conversationId } : {}) });
     } catch (error) {
       if (!(error instanceof RpcError) || error.code === 'unavailable') throw error; // no answer: the next try goes on here
       const expected = (error.data.details as { expected?: unknown } | undefined)?.expected;
@@ -105,7 +114,7 @@ export async function sendChunks(blob: Blob, name: string, { via, chunk, convers
       throw error;
     }
     turns = 0;
-    onProgress?.((index + 1) / count);
+    if (index >= firstData) onProgress?.((index + 1 - firstData) / (count - firstData));
     // The last chunk stays the one to send: a message that did not get through behind it asks for the same file once more.
     half = keep({ ...half, next: final ? index : index + 1, at: Date.now() });
     if (!final) continue;
