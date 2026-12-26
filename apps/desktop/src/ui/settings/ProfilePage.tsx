@@ -24,7 +24,7 @@ import { act, CLEAR, Group, Row, Segmented, Select, TextField, Toggle } from './
 import { companyList } from './settings-lists.ts';
 
 type PictureField = 'avatarFileId' | 'logoFileId';
-/** The company header remembers where a pick or removal began and checks again just before saving. */
+/** The company header remembers where a pick or removal began and checks before uploading and saving. */
 type PictureGuard = () => Promise<boolean>;
 
 /** This window's account on this PC (its companies share the name and the picture); none on a phone or in a test profile. */
@@ -44,7 +44,10 @@ export function pictureSteps(field: PictureField, begin?: () => PictureGuard): {
     if (!canUploadOwnerPhoto()) return;
     const current = begin?.();
     void pickFiles({ accept: 'image/*' }).then(([file]) => {
-      if (file) void act(async () => { await save((await uploadFile(file)).fileId, current); }, 'Could not upload picture');
+      if (file) void act(async () => {
+        if (current && !await current()) return;
+        await save((await uploadFile(file)).fileId, current);
+      }, 'Could not upload picture');
     });
   };
   return {

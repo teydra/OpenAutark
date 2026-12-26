@@ -4,7 +4,8 @@
 // A PC that takes the company's card (devices/company-card.ts) shows it without the pencil, also on its owner's phone.
 // Owns: this header and its two panels. Never: the upload itself (ProfilePage.tsx PictureRow).
 
-import { useLayoutEffect, useMemo, useState } from 'preact/hooks';
+import { effect, signal } from '@preact/signals';
+import { useState } from 'preact/hooks';
 import { CompanyLogo } from '../lib/avatar.tsx';
 import { Panel } from '../lib/panel.tsx';
 import { rpc } from '../lib/rpc.ts';
@@ -43,31 +44,38 @@ function useCompanyEdit() {
   return owner && checked === here;
 }
 
-/** A draft belongs to this one stay on this PC. Leaving a company later does not bring it or a pending upload back. */
-interface Editor { active: boolean; picture: number }
+// A blur or upload can outlive Settings. Keep the two choices for this stay on this PC, not for one mount
+// of the header. Joining a company ends that stay even if the same person later leaves it again.
+interface Editor { here: typeof session.value; deviceId: string; dataDir: string; name: number; picture: number }
+const editing = signal<Editor | null>(null);
+effect(() => {
+  const here = session.value, info = systemInfo.value;
+  if (!canEditOwnerSettings() || !info || info.seat) { editing.value = null; return; }
+  const before = editing.peek();
+  if (before && before.here === here && before.deviceId === info.deviceId && before.dataDir === info.dataDir) return;
+  editing.value = { here, deviceId: info.deviceId, dataDir: info.dataDir, name: 0, picture: 0 };
+});
+
+/** The PC can know of a join before its event reaches the window. Ask again before uploading and before saving. */
+function begin(editor: Editor, field: 'name' | 'picture') {
+  const choice = ++editor[field];
+  const current = () => editing.peek() === editor && editor[field] === choice;
+  return async () => {
+    if (!current()) return false;
+    const now = await rpc.call('system.info');
+    return current() && !now.seat && now.deviceId === editor.deviceId && now.dataDir === editor.dataDir;
+  };
+}
 
 export function CompanyHead() {
   const [open, setOpen] = useState<'logo' | Editor | null>(null);
   const company = settings.value?.profile.company?.trim() ?? '';
   const close = () => setOpen(null);
-  const owner = useCompanyEdit();
-  const here = session.value, info = systemInfo.value;
-  const editable = owner && !!info && !info.seat;
-  const editor = useMemo<Editor | null>(() => editable ? { active: true, picture: 0 } : null, [editable, here, info?.deviceId, info?.dataDir]);
-  useLayoutEffect(() => () => { if (editor) editor.active = false; }, [editor]);
-
-  // A blur or upload can beat the event's answer. Ask the PC now, and keep only the latest picture choice.
-  const maySave = async (picture?: number) => {
-    if (!editor?.active || !info) return false;
-    const now = await rpc.call('system.info');
-    const shown = systemInfo.peek();
-    return editor.active && session.peek() === here && canEditOwnerSettings()
-      && !now.seat && now.deviceId === info.deviceId && now.dataDir === info.dataDir
-      && !!shown && shown.deviceId === info.deviceId && shown.dataDir === info.dataDir && !shown.seat
-      && (picture === undefined || picture === editor.picture);
-  };
+  const editor = useCompanyEdit() ? editing.value : null;
   const rename = (name: string) => {
-    if (name.trim()) void act(async () => { if (await maySave()) await updateSettings({ profile: { company: name.trim() } }); }, 'Could not save');
+    if (!editor || !name.trim()) return;
+    const maySave = begin(editor, 'name');
+    void act(async () => { if (await maySave()) await updateSettings({ profile: { company: name.trim() } }); }, 'Could not save');
   };
   return (
     <div class="settings-company">
@@ -80,7 +88,7 @@ export function CompanyHead() {
       {editor && <Panel open={open === editor} onClose={close} title="Company">
         <Row label="Company name"><TextField label="Company name" value={company} onCommit={rename} /></Row>
         <PictureRow label="Company logo" field="logoFileId" face={<CompanyLogo size={36} />}
-          begin={() => { const choice = ++editor.picture; return () => maySave(choice); }} />
+          begin={() => begin(editor, 'picture')} />
       </Panel>}
     </div>
   );

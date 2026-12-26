@@ -22,7 +22,7 @@ const stubs: Record<string, string> = {
     export const loadSystemInfo = async (current) => { const info = await pc.call('system.info'); if (!current || current()) systemInfo.value = info; };
     export const updateSettings = async (patch) => pc.saved.push(patch.profile);`,
   'lib/rpc.ts': 'export const rpc = pc; export const errorText = String;',
-  'lib/field/pick-files.ts': 'export const pickFiles = async () => [{}];',
+  'lib/field/pick-files.ts': 'export const pickFiles = async () => pc.pick ?? [{}];',
   'lib/files.ts': 'export const uploadFile = () => pc.upload();',
   'lib/context-menu.tsx': 'export const useContextMenu = () => ({});',
   'lib/popover.tsx': 'export const useBackStep = () => {};',
@@ -38,7 +38,8 @@ const bundle = await build({
   stdin: { resolveDir: UI, loader: 'ts', contents: `import { h, render } from 'preact'; import { act } from 'preact/test-utils';
     import { CompanyHead } from './settings/CompanyHead.tsx'; import { session } from './lib/session.ts';
     export const identity = (kind) => { session.value = { kind, secure: true, allowedMethods: ['settings.update', 'files.upload', 'files.uploadChunk'] }; };
-    export const show = (root) => act(() => render(h(CompanyHead, {}), root));` },
+    export const show = (root) => act(() => render(h(CompanyHead, {}), root));
+    export const leave = (root) => act(() => render(null, root));` },
   bundle: true, write: false, format: 'iife', globalName: 'page', jsx: 'automatic', jsxImportSource: 'preact', logLevel: 'silent',
   plugins: [{
     name: 'stubs',
@@ -64,8 +65,15 @@ async function header(info: Info, kind = 'owner') {
   const saved: { company?: string; logoFileId?: string }[] = [];
   const pc = {
     info, saved, uploads: 0,
+    pick: undefined as Promise<object[]> | undefined,
+    nextRead: undefined as Promise<Info> | undefined,
     upload() { pc.uploads++; return upload.promise; },
-    async call(method: string): Promise<Info> { assert.equal(method, 'system.info'); return pc.info; },
+    async call(method: string): Promise<Info> {
+      assert.equal(method, 'system.info');
+      const read = pc.nextRead;
+      pc.nextRead = undefined;
+      return read ?? pc.info;
+    },
     on: (name: string, run: () => void) => { events.set(name, run); return () => events.delete(name); },
     onOpen: () => () => {},
   };
@@ -73,7 +81,7 @@ async function header(info: Info, kind = 'owner') {
   const document = { ...tinyDocument, createElementNS: (_: string, name: string) => element(name) };
   const context = vm.createContext({ document, pc, setTimeout, clearTimeout, queueMicrotask, console });
   vm.runInContext(bundle.outputFiles[0]!.text, context);
-  const page = context.page as { show(body: Node): Promise<void>; identity(kind: string): void };
+  const page = context.page as { show(body: Node): Promise<void>; leave(body: Node): Promise<void>; identity(kind: string): void };
   page.identity(kind);
   await page.show(root);
   await settle();
@@ -131,17 +139,73 @@ test('without the flag the owner can still save, but losing the owner session cl
   assert.equal(root.all('input').length, 0);
 });
 
+test('leaving Settings lets a pending name check and logo upload finish for the same owner', async () => {
+  const { root, pc, page, edit, saved, upload } = await header(own);
+  await edit();
+  root.all('button').find((b) => b.textContent === 'Change')!.fire('click');
+  await settle();
+  assert.equal(pc.uploads, 1);
+  const check = Promise.withResolvers<Info>();
+  pc.nextRead = check.promise;
+  Object.assign(root.all('input')[0]!, { value: ' Bluebird ' }).fire('blur');
+  assert.equal(pc.nextRead, undefined);
+  await page.leave(root);
+  assert.equal(root.all('input').length, 0);
+  check.resolve(own);
+  await settle();
+  upload.resolve({ fileId: 'picked' });
+  await settle();
+  assert.deepEqual(saved.map((entry) => entry.company ?? entry.logoFileId), ['Bluebird', 'picked']);
+});
+
+test('only the latest name is saved when the first check answers last', async () => {
+  const { root, pc, edit, saved } = await header(own);
+  await edit();
+  const check = Promise.withResolvers<Info>();
+  pc.nextRead = check.promise;
+  Object.assign(root.all('input')[0]!, { value: 'First' }).fire('blur');
+  Object.assign(root.all('input')[0]!, { value: 'Second' }).fire('blur');
+  await settle();
+  check.resolve(own);
+  await settle();
+  assert.deepEqual(saved.map((entry) => entry.company), ['Second']);
+});
+
+test('a late picker sends no logo to a new session, company or seat', async () => {
+  for (const change of ['session', 'company', 'seat']) {
+    const { root, pc, page, edit, saved } = await header(own, 'device');
+    await edit();
+    const pick = Promise.withResolvers<object[]>();
+    pc.pick = pick.promise;
+    root.all('button').find((b) => b.textContent === 'Change')!.fire('click');
+    await page.leave(root);
+    if (change === 'session') page.identity('device');
+    else pc.info = change === 'seat' ? joined : { ...own, dataDir: 'Other' };
+    pick.resolve([{}]);
+    await settle();
+    assert.equal(pc.uploads, 0, change);
+    assert.deepEqual(saved, []);
+  }
+});
+
 test('a later removal wins over an upload, and an upload never follows the window to another company', async () => {
-  for (const later of ['remove', 'switch', 'save']) {
-    const { root, pc, edit, saved, upload } = await header(own);
+  for (const later of ['remove', 'reopen-remove', 'switch', 'save', 'reopen-save']) {
+    const { root, pc, page, edit, saved, upload } = await header(own);
     await edit();
     root.all('button').find((b) => b.textContent === 'Change')!.fire('click');
     await settle();
     assert.equal(pc.uploads, 1);
-    if (later === 'remove') root.all('button').find((b) => b.textContent === 'Remove')!.fire('click');
+    if (later.startsWith('reopen-')) {
+      await page.leave(root);
+      pc.info = { ...own };
+      await page.show(root);
+      await settle();
+      await edit();
+    }
+    if (later.endsWith('remove')) root.all('button').find((b) => b.textContent === 'Remove')!.fire('click');
     if (later === 'switch') pc.info = { ...own, dataDir: 'Other' }; // before the new window state arrives
     upload.resolve({ fileId: 'picked' });
     await settle();
-    assert.deepEqual(saved.map((entry) => entry.logoFileId), later === 'remove' ? [null] : later === 'switch' ? [] : ['picked']);
+    assert.deepEqual(saved.map((entry) => entry.logoFileId), later.endsWith('remove') ? [null] : later === 'switch' ? [] : ['picked']);
   }
 });
