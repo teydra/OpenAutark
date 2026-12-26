@@ -16,6 +16,7 @@ import { addTheirOwn, heldAs } from '../../company/rules.ts';
 import { holdChats } from './chat-hold.ts';
 import type { DeviceEntry } from '../../numbers/types.ts';
 import { companyPcs, madeByOther, taken, userOf, type Self, type Taken } from './access.ts';
+import { complete, filledAgent, missingAt, SHORT } from './agent-setup.ts';
 import { bringsBack, keepOne } from './keep-one.ts';
 import { hangAgain, letGo, waits } from './hangs.ts';
 import { areaKey } from './kinds/area.ts';
@@ -125,7 +126,14 @@ async function writeLines(sync: DeviceSync, incoming: readonly unknown[], from: 
       // Compare with the company's original version, not a local bump. Keep the version when the row returns.
       const withdrawn = line && wire.k === 'accounts' && wire.s && self.user.role === 'ceo' && from.user.role === 'ceo'
         ? withdrawnAt(s.db, line) : undefined;
-      if (line && withdrawn !== undefined) {
+      if (line && wire.k === 'agents' && wire.s && line.h.startsWith(SHORT) && companyPcs(self, from)) {
+        const here = sync.kinds.get(wire.k)!.read(wire.id) as State | undefined;
+        if (!here) continue;
+        const full = filledAgent(line, took.wire, here, (base) => newer(wire, base, from, self),
+          () => ({ l: Math.max(sync.feed.clock(), wire.l + 1), at: s.clock.now(), by: self.id }));
+        if (!full) continue;
+        took.wire = full;
+      } else if (line && withdrawn !== undefined) {
         const equal = wire.l === withdrawn && wire.at === line.at && wire.by === line.by;
         if (!equal && !newer(wire, { ...line, l: withdrawn }, from, self)) continue;
       } else if (line && !newer(wire, line, from, self)) {
@@ -229,21 +237,23 @@ async function write(sync: DeviceSync, { wire, scoped, person }: Taken, ctx: Ctx
   // Who removed a plan stays known, also under a later removal that names nobody (an older app's word of the same one).
   const mark = k !== 'accounts' ? '' : removalMark(wire.who ?? (line?.gone ? removedBy(line.h) : undefined))
     || (memberVersion === undefined ? '' : `member:${memberVersion}`);
-  const keep = (value: State | null | undefined) => sync.feed.put(k, id, { l, at, by, gone: gone(value), h: value ? hashState(kind, value) : mark });
+  const short = k === 'agents' && state && !complete(state) && (scoped || !!wire.o);
+  const hash = (value: State) => short ? missingAt(wire, value) : hashState(kind, value);
+  const keep = (value: State | null | undefined) => sync.feed.put(k, id, { l, at, by, gone: gone(value), h: value ? hash(value) : mark });
   /** A copy here that can never be read is none to compare with: what arrives replaces it. */
   const readable = async () => {
     try { return await kind.read(id); } catch (error) { if (error instanceof Unreadable) return undefined; throw error; }
   };
   // The same content under another version (both held it before): only the version moves. Under the same one nothing does: a line that moves goes out again.
   const held = line !== undefined && line.l === l && line.at === at && line.by === by;
-  if (line && !line.gone && state && !gone(state)) {
+  if (line && !line.gone && state && !gone(state) && !(k === 'agents' && line.h.startsWith(SHORT))) {
     const here = await readable();
     if (here && hashState(kind, here) === hashState(kind, state)) { if (!held || line.h !== hashState(kind, here)) keep(here); return 'same'; }
   }
   if (line?.gone && state === null) { if (!held) keep(null); return 'same'; }
   const after = (written: Written, here: State | undefined): 'applied' | 'partial' => {
     // 'kept': what the kind kept here differs from what came, and goes back as this device's change.
-    if (written === 'kept' && !(here && state && hashState(kind, here) === hashState(kind, state))) sync.feed.put(k, id, { l: Math.max(sync.feed.clock(), l + 1), at: sync.s.clock.now(), by: selfId(sync.s.db), h: here ? hashState(kind, here) : '' });
+    if (written === 'kept' && !(here && state && hashState(kind, here) === hashState(kind, state))) sync.feed.put(k, id, { l: Math.max(sync.feed.clock(), l + 1), at: sync.s.clock.now(), by: selfId(sync.s.db), h: here ? hash(here) : '' });
     else keep(typeof written === 'object' ? written.left : here ?? state);
     return written === true ? 'partial' : 'applied';
   };

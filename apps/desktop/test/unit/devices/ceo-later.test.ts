@@ -53,12 +53,14 @@ async function company() {
   dbOrg(e);
   a.h.db.run(`INSERT INTO people (id, name, status, created_at, updated_at) VALUES (?, 'Lena', 'active', 0, 0)`, [PER_LENA]);
   a.h.org.add(agent(MIRA, 'Mira', { createdAt: a.h.clock.now() - 20_000 }));
+  a.h.db.run('UPDATE agents SET model_policy = ?, permissions = ?, budget = ? WHERE id = ?', [CHOICE, RIGHTS, BUDGET, MIRA]);
   joinToday(a, e, PER_LENA);
   relink(net);
   await settle();
   const lists = createNumbers({ db: e.h.db, clock: e.h.clock, stampIds: true });
   const role = async (next: Role) => {
     const hers = { ...net.member(PER_LENA), role: next };
+    net.users.set(hers.n, hers); // link() copies this list back to both PCs
     for (const pc of [a, e]) pc.numbers.know({ list: 'users', entry: hers });
     lists.put({ list: 'users', entry: hers });
     settleAll(e.h.db, lists); // as service.ts does when lists came
@@ -75,7 +77,7 @@ async function company() {
     const count = (pc: Pc) => pc.h.wakeRows().filter((wake) => wake.agent_id === MIRA && wake.conversation_id === chat).length;
     return { a: count(a), e: count(e), sent: net.calls.slice(calls).filter((call) => call.method === WAKES_METHOD).length };
   };
-  return { a, e, role, ask };
+  return { net, a, e, role, ask };
 }
 
 test('a member who became a CEO: what they write to an agent wakes it on the PC it lives on', async () => {
@@ -91,6 +93,78 @@ test('a member who became a CEO: what they write to an agent wakes it on the PC 
 
   await role('member');
   assert.equal((await ask('cnv_again')).sent, 0, 'a member again: as before');
+});
+
+test('the later CEO sends a chat line: it arrives and wakes Mira once, on her home PC alone', async () => {
+  const { net, a, e, role } = await company();
+  await role('ceo');
+  const chat = e.h.chats.create({ agentIds: [MIRA], createdBy: 'human' });
+  const line = e.h.chats.send({ conversationId: chat.id, authorId: 'human', body: 'Hello Mira' });
+  e.sync.resume(a.id);
+  await settle();
+  assert.ok(a.h.chats.messages(chat.id).some((m) => m.id === line.id && m.body === line.body));
+  const wakes = (pc: Pc) => pc.h.wakes.list(MIRA).filter((w) => w.reason === 'message' && w.conversationId === chat.id);
+  assert.equal(wakes(a).length, 1);
+  assert.equal(wakes(e).length, 0);
+  a.h.wakes.done(a.h.wakes.claim(MIRA).map((w) => w.id));
+  relink(net);
+  await settle();
+  assert.equal(wakes(a).length + wakes(e).length, 0);
+  assert.equal(net.calls.filter((call) => call.method === WAKES_METHOD).length, 1);
+});
+
+const CHOICE = JSON.stringify({ pin: 'provider:model' });
+const RIGHTS = JSON.stringify({ tools: ['read'] });
+const BUDGET = JSON.stringify({ limit: 3 });
+const setupOf = (pc: Pc) => pc.h.db.get<{ model_policy: string; permissions: string; budget: string }>(
+  'SELECT model_policy, permissions, budget FROM agents WHERE id = ?', [MIRA]);
+const full = { model_policy: CHOICE, permissions: RIGHTS, budget: BUDGET };
+
+function rename(pc: Pc): void {
+  pc.h.org.add({ ...pc.h.org.require(MIRA), name: 'Maria', updatedAt: pc.h.clock.now() + 1 });
+  pc.h.bus.emit('agent.upserted', pc.h.org.require(MIRA));
+}
+
+test('the later CEO reads the settings even at the same version; a rename keeps them on both PCs', async () => {
+  const { a, e, role } = await company();
+  assert.equal(setupOf(e)?.model_policy, '{}');
+  await role('ceo');
+  assert.deepEqual({ ...setupOf(e) }, full);
+  rename(e);
+  await settle();
+  for (const pc of [a, e]) {
+    assert.equal(pc.h.org.require(MIRA).name, 'Maria');
+    assert.deepEqual({ ...setupOf(pc) }, full);
+  }
+});
+
+test('a rename before the full row waits across a restart, then travels with the settings', async () => {
+  const { net, a, e, role } = await company();
+  net.part(a, e);
+  await role('ceo');
+  rename(e);
+  e.restart();
+  assert.equal(await e.sync.core.itemOf('agents', MIRA), undefined);
+  net.together(a, e);
+  relink(net);
+  await settle();
+  for (const pc of [a, e]) {
+    assert.equal(pc.h.org.require(MIRA).name, 'Maria');
+    assert.deepEqual({ ...setupOf(pc) }, full);
+  }
+});
+
+test('a CEO who was a member again gets the model chosen meanwhile', async () => {
+  const { a, e, role } = await company();
+  await role('ceo');
+  await role('member');
+  a.h.org.add({ ...a.h.org.require(MIRA), name: 'Mia', modelPolicy: { pin: 'provider:second' }, updatedAt: a.h.clock.now() });
+  a.h.bus.emit('agent.upserted', a.h.org.require(MIRA));
+  await settle();
+  assert.equal(e.h.org.require(MIRA).name, 'Mia');
+  assert.notEqual(e.h.org.require(MIRA).modelPolicy.pin, 'provider:second');
+  await role('ceo');
+  assert.equal(e.h.org.require(MIRA).modelPolicy.pin, 'provider:second');
 });
 
 // ------------------------------------------------------------------ Lena's PC alone

@@ -12,6 +12,7 @@ import { movedSources, stampMover } from '../../../shared/stamp.ts';
 import type { Db } from '../../db/database.ts';
 import { KvRepo } from '../../store/kv.ts';
 import type { Kind } from './kinds/kind.ts';
+import { markEarlier } from './agent-setup.ts';
 import { READ_WAITS, TABLES } from './tables.ts';
 
 export interface Entry { kind: string; id: string; seq: number; l: number; at: number; by: string; gone: boolean; h: string }
@@ -237,6 +238,7 @@ export class Feed {
         [table.name, table.name],
       );
     }
+    markEarlier(this.db, this.now);
     // A chat travels with its members, the owner's read marks as their own line.
     const chat = (row: string) => `EXISTS (SELECT 1 FROM conversations WHERE id = ${row}.conversation_id)`;
     trigger('feed_ins_members', 'AFTER INSERT ON main.members', note('conversations', 'NEW.conversation_id', 0, chat('NEW')));
