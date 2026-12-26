@@ -25,10 +25,9 @@ const PIECE_BYTES = 1024 * 1024;
 const DEPS: PieceDeps & { rpc: typeof rpc } = { rpc, wait: (ms) => new Promise((done) => { setTimeout(done, ms); }), now: () => Date.now() };
 /** Refusals that asking again would not change: the file is not there, no file, or not for this person. */
 const SETTLED = ['not_found', 'forbidden', 'bad_request', 'conflict'];
-const settled = (error: unknown): boolean => {
-  const { code, data } = (error ?? {}) as Partial<RpcError>;
-  return SETTLED.includes(String(code)) || data?.details?.reachable === false; // the runtime answered that the file's PC is offline
-};
+const refused = (error: unknown): boolean => SETTLED.includes(String((error as Partial<RpcError> | undefined)?.code));
+/** What a view says at once: a refusal, or the runtime's answer that the file's PC is offline. */
+const settled = (error: unknown): boolean => refused(error) || (error as Partial<RpcError> | undefined)?.data?.details?.reachable === false;
 
 /** The answer of `ask`, over every lost connection. `wanted` false (the view closed) ends the tries, as GIVE_UP_MS without an answer does. */
 async function piece(ask: () => Promise<{ data: string; size: number; mime?: string }>, wanted: () => boolean, deps: Clock): Promise<Piece> {
@@ -109,8 +108,8 @@ export function piecesAfter(id: string, first: Piece, open: () => boolean = () =
       try {
         all.push(await pieceNr(all.length));
       } catch (error) {
-        if (settled(error)) return;
-        if (open()) await deps.wait(PACE.link.max); // given up without a connection: it goes on when that is back
+        if (refused(error)) return;
+        if (open()) await deps.wait(PACE.link.max); // no connection, or the file's PC is off: it goes on when that is back
       }
     }
     await keepFile(id, new Blob(all, { type: mime }));
