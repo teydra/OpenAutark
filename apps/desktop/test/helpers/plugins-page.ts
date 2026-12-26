@@ -139,7 +139,13 @@ export async function page(setup: Setup = {}) {
   const everything = (node: Node): Node[] => node.childNodes.flatMap((child) => [child, ...everything(child)]);
   const loading = () => everything(root).filter((node) => node.attributes.role === 'status' && node.attributes['aria-label'] === 'Loading').length;
   for (let tries = 0; setup.list && loading() && tries < 50; tries += 1) await settle(); // a busy PC
-  /** Until the store has answered, a while at most. */
+  // Until the first search is sent there is no "Looking…" or search field: the store might not be open yet.
+  // Wait for that call even on a slow PC and let an immediate answer draw. A test can also leave it unanswered.
+  if (setup.store && !setup.not?.includes('plugins.find')) {
+    for (let tries = 0; !calls.some(([method]) => method === 'plugins.find') && tries < 50; tries += 1) await settle();
+    await settle();
+  }
+  /** Until a later search has answered, a while at most. */
   const answered = async () => { for (let tries = 0; setup.store && root.textContent.includes('Looking…') && tries < 50; tries += 1) await settle(); };
   await answered();
   const nameOf = (node: Node) => node.attributes['aria-label'] ?? node.textContent.trim();
