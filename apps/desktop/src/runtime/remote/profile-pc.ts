@@ -25,7 +25,7 @@ import { parseJoiner, type JoinerInfo } from '../devices/pair-proof.ts';
 import type { DeviceRecord } from '../devices/repo.ts';
 import type { DeviceEntry, Numbers } from '../numbers/types.ts';
 import { DB_FILE } from '../portability/backup.ts';
-import { callCompany, companyFolder, companyRuns, listCompanies } from '../root/companies.ts';
+import { callCompany, companyAnswers, companyFolder, companyRuns, listCompanies } from '../root/companies.ts';
 import { createForProfile, profileEntries } from '../root/profiles.ts';
 import { writeAtomic } from '../root/text-doc.ts';
 import { KvRepo } from '../store/kv.ts';
@@ -299,7 +299,7 @@ export async function followedBy(deps: Pick<FollowDeps, 'app' | 'ownKey' | 'read
  * joined. Answers with the folder's id; a failure is told in words for the person who tapped.
  */
 export async function followCompany(deps: FollowDeps, peer: string, key: string): Promise<string> {
-  const { runs = companyRuns, call = callCompany, startMs = START_MS, time, left = () => Infinity } = deps;
+  const { runs = companyAnswers, call = callCompany, startMs = START_MS, time, left = () => Infinity } = deps;
   const root = deps.app.companies?.dir;
   const mine = siblings(deps.app);
   if (!root || !mine?.own.profile) throw unavailable('This PC cannot add a company now.');

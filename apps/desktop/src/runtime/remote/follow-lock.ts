@@ -73,12 +73,12 @@ export async function lockFree(file: string, { now, wait }: Time = realTime): Pr
  * a start it refuses, or a folder that is gone meanwhile, ends the wait at once. After `startMs` it goes on without: the call
  * that follows says that the company does not run.
  */
-export async function startCompany(dir: string, how: { runs(dir: string): boolean; open(): Promise<unknown>; startMs?: number; time?: Time }): Promise<void> {
+export async function startCompany(dir: string, how: { runs(dir: string): boolean | Promise<boolean>; open(): Promise<unknown>; startMs?: number; time?: Time }): Promise<void> {
   const { runs, open, startMs = START_MS, time: { now, wait } = realTime } = how;
-  if (runs(dir)) return;
+  if (await runs(dir)) return;
   const end = now() + startMs;
   try { await open(); } catch (error) { if (!(error instanceof WorkforceError && error.code === 'timeout')) throw error; }
-  while (!runs(dir) && now() < end) {
+  while (!(await runs(dir)) && now() < end) {
     if (!existsSync(dir) || existsSync(path.join(dir, REMOVED_FILE))) throw new WorkforceError('unavailable', 'This company was removed while it started.');
     await wait(LOOK_MS);
   }
