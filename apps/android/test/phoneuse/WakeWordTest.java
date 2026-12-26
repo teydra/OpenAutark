@@ -128,6 +128,8 @@ public final class WakeWordTest {
             check(WakeWord.called(called) && WakeWord.heard(called), "“" + called + "” is a call");
         for (String bare : new String[] { "Autark.", "Autark, ruf Thomas an.", "Auto ark.", "Out arc.", "Oh tar.", "Or talk.", "All talk.", "At arc.", "Tark.", "Autark ist echt gut." })
             check(!WakeWord.called(bare) && WakeWord.bare(bare), "“" + bare + "” has no greeting");
+        for (String alone : new String[] { "Autark.", "Oh tar.", "Auto ark!", "Hey Alter." }) check(WakeWord.bareAlone(alone), "“" + alone + "” says nothing else");
+        for (String more : new String[] { "Autark, ruf Thomas an.", "Oh tar, call Thomas.", "Hey Alter, was geht?", "Hey Autark.", "Hey Ottawa." }) check(!WakeWord.bareAlone(more), "“" + more + "” does, or is not bare");
         for (String friend : new String[] { "Hey Alter.", "Hey, Alter, was geht?", "Hey Alda", "Ey Alter, ruf Thomas an.", "Hey Alte" })
             check(!WakeWord.called(friend) && WakeWord.bare(friend), "“" + friend + "” greets somebody else");
         for (String other : new String[] { "", "Wir ernähren uns hauptsächlich von Gemüse", "Hey Peter", "Hey doctor", "Hey, order the pizza" }) check(!WakeWord.called(other), "“" + other + "” is no call");

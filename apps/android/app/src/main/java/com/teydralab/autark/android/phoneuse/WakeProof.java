@@ -134,7 +134,7 @@ final class WakeProof {
             }
             if (all == null) return nearly() ? OPEN : NONE;
             if (WakeWord.called(all)) return call(all, false);
-            if (all.trim().isEmpty() || WakeWord.bare(all) && WakeWord.after(all).trim().isEmpty()) return NONE;
+            if (all.trim().isEmpty() || WakeWord.bareAlone(all)) return NONE;
             String meant = meant(all);
             if ("yes".equals(meant)) return call(all, WakeWord.near(all));
             if ("no".equals(meant) || !near(all)) return NONE;

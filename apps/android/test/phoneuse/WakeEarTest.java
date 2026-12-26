@@ -456,11 +456,12 @@ public final class WakeEarTest {
         for (int i = 0; i < 5; i++) talk.says.add("Autark"); // three times the name, the first seconds, the whole
         until(() -> talk.asked.get() == 6, "the second one is looked at once the first is over: " + talk.asked);
         check(on.proving() && other.get() == 0, "still nobody woke");
-        for (int i = 0; i < 4; i++) talk.says.add("Autark");
+        again.says(15); // the whole goes to 3.5 s behind the hit
+        for (int i = 0; i < 5; i++) talk.says.add("Autark");
         until(() -> !on.proving(), "over");
         until(() -> told.get() == 2, "whoever waited for its end hears of it (the first was the first sound): " + told);
         check(other.get() == 0 && on.tally().contains("2 looked at first, 2 of them no call"), "two that were none: " + on.tally());
-        again.says(19);
+        again.says(4);
         check(other.get() == 0 && !again.quick, "it listens on as before");
         again.says(1);
         check(other.get() == 1 && on.take().words() == back, "a certain one wakes at once, and brings no more than it always did");

@@ -78,9 +78,10 @@ final class VoiceGate implements WakeEar.Spotter {
         for (int i = 0; i < count; i++) ring[(int) (total++ % ring.length)] = sound[i];
         ready();
         boolean sure = words.heard(sound, count);
-        boolean voiced = sure && look(words.sure());
-        if (voiced || sure && words.sure() >= SURE) {
-            unsure = !voiced || words.sure() < CERTAIN;
+        float how = sure ? words.sure() : 0;
+        boolean voiced = sure && (how < SURE || how >= CERTAIN) && look(how); // between the two it counts anyway, and is never certain
+        if (voiced || sure && how >= SURE) {
+            unsure = !voiced || how < CERTAIN;
             if (without >= 0) gone--; // it was a call after all
             without = -1;
             return true;

@@ -138,6 +138,12 @@ public interface WakeWord {
         return word.find() && (BARE.matcher(letters(plain, word.start(), plain.length())).lookingAt() || OTHER.matcher(plain).region(word.start(), plain.length()).lookingAt());
     }
 
+    /** Whether a bare text says nothing behind the name either; "Hey Alter" is as long as such a name gets. */
+    static boolean bareAlone(String text) {
+        String plain = plain(text);
+        return bare(text) && (letters(plain, 0, plain.length()).length() <= 8 || after(text).trim().isEmpty());
+    }
+
     private static String letters(String plain, int start, int end) { return plain.substring(start, end).replaceAll("[^a-z]", ""); }
 
     /** Whether the first words of a text that does not hold the words still sound near them. Never for other letters than Latin ones. */
