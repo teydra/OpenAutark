@@ -63,21 +63,28 @@ function setUp(...next: Kind[]): void {
 let capture: ConversationCapture | null = null;
 afterEach(() => { stopRealtime(); capture?.close(); capture = null; setCallMuted(false); mock.timers.reset(); mock.restoreAll(); });
 
-/** The realtime voice up in CHAT; `bytes`: how much sound it sent the PC so far. */
-async function realtime(): Promise<{ bytes(): number }> {
+/** The realtime voice up in CHAT; `bytes`: how much PCM reached the PC; `heard`: samples of the fake's 0.1 signal, not silence. */
+async function realtime(): Promise<{ bytes(): number; heard(): number }> {
   let bytes = 0;
+  let heard = 0;
   await startRealtime(CHAT, () => undefined, {
     call: (async (method: string, params: { audio?: string }) => {
       if (method === 'calls.realtimeOpen') return { sessionId: 'rts_1', model: 'gpt-realtime', agentId: 'ag_ava' };
       if (method === 'calls.realtimePull') return new Promise(() => undefined);
-      if (method === 'calls.realtimeSend') bytes += atob(params.audio!).length;
+      if (method === 'calls.realtimeSend') {
+        const pcm = Buffer.from(params.audio!, 'base64');
+        bytes += pcm.length;
+        for (let i = 0; i < pcm.length; i += 2) {
+          if (Math.abs(pcm.readInt16LE(i) - 3277) <= 2) heard++;
+        }
+      }
       return { ok: true };
     }) as unknown as RealtimeDeps['call'],
     openMicrophone,
     newOutput: () => ({ currentTime: 0, destination: {}, close: async () => undefined }) as unknown as AudioContext,
   });
   assert.equal(realtimePhase.value, 'listening');
-  return { bytes: () => bytes };
+  return { bytes: () => bytes, heard: () => heard };
 }
 
 test('realtime voice: a microphone that gives no sound is opened again in the same call, and the person is heard; the recorder gets the new one', async () => {
@@ -89,7 +96,7 @@ test('realtime voice: a microphone that gives no sound is opened again in the sa
     assert.equal(asked, 2, `${dead}: opened once more, without a tap`);
     assert.deepEqual(openNow(), [mics[1]], `${dead}: the dead one is closed`);
     assert.equal(callSound.callMicrophone.peek(), mics[1]!.stream, dead);
-    assert.ok(voice.bytes() > 0, `${dead}: the voice goes out`);
+    assert.ok(voice.heard() >= 2_400, `${dead}: at least 100 ms of the new microphone reached the PC, not just silent packets`);
     stopRealtime();
     assert.deepEqual([openNow().length, callSound.callMicrophone.peek()], [0, null], `${dead}: hung up`);
     mock.timers.reset();
