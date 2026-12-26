@@ -22,10 +22,25 @@ public final class ConnectionAddressTest {
         check(ConnectionAddress.fromLink("https://metajarvis.teydralab.com/autark/pair#12") == null);
         check(ConnectionAddress.fromLink(null) == null);
         // 2.1.145: an update ends the app, and Android starts its task again with the pair link the task once began with
-        check(!ConnectionAddress.follows(false, 10, 10, true)); // linked by it already: the company opens, not "Enter ID"
-        check(ConnectionAddress.follows(false, 10, 10, false)); // not linked yet: the code stands there again
-        check(ConnectionAddress.follows(false, 11, 10, true) && ConnectionAddress.follows(false, 10, -1, true)); // opened from outside: a new task
-        check(ConnectionAddress.follows(true, 10, 10, true)); // opened again while the app runs
+        check(!ConnectionAddress.follows(false, 10, 10, true, false)); // linked by it already: the company opens, not "Enter ID"
+        check(ConnectionAddress.follows(false, 10, 10, false, false)); // not linked yet: the code stands there again
+        check(ConnectionAddress.follows(false, 11, 10, true, false) && ConnectionAddress.follows(false, 10, -1, true, false)); // opened from outside: a new task
+        check(ConnectionAddress.follows(true, 10, 10, true, false)); // opened again while the app runs
+        // 26.12.2026: a link that opened nothing on an agents' screen opens nothing later either, also on a phone in no company yet
+        for (boolean linked : new boolean[] {true, false}) for (int last : new int[] {-1, 9, 10}) {
+            check(!ConnectionAddress.follows(false, 10, last, linked, true));
+            check(ConnectionAddress.follows(true, 10, last, linked, true)); // the person opens that very link: always
+        }
+        String lie = ConnectionAddress.letLie("", 10, "482913076");
+        check(ConnectionAddress.lies(lie, 10, "482913076") && !ConnectionAddress.lies("", 10, "482913076"));
+        check(!ConnectionAddress.lies(lie, 10, "147902985") && !ConnectionAddress.lies(lie, 1, "482913076") && !ConnectionAddress.lies(lie, 11, "482913076")); // the person's other link, or another task
+        String both = ConnectionAddress.letLie(lie, 10, "147902985");
+        check(ConnectionAddress.lies(both, 10, "482913076") && ConnectionAddress.lies(both, 10, "147902985")); // the task began with the first one: it still lies
+        equal(both, ConnectionAddress.letLie(both, 10, "482913076"));
+        check(!ConnectionAddress.lies(ConnectionAddress.letLie(both, 11, "147902985"), 10, "147902985")); // a new task: a new mark
+        String rest = ConnectionAddress.taken(both, "482913076");
+        check(!ConnectionAddress.lies(rest, 10, "482913076") && ConnectionAddress.lies(rest, 10, "147902985")); // the person opened it since: theirs
+        check(ConnectionAddress.lies(ConnectionAddress.letLie(ConnectionAddress.taken(lie, "482913076"), 10, "147902985"), 10, "147902985"));
         equal("482913076", ConnectionAddress.scanned("https://metajarvis.teydralab.com/autark/pair/#482913076\n"));
         equal("482913076", ConnectionAddress.fromLink("https://openautark.com/pair/#482913076"));
         equal("482913076", ConnectionAddress.scanned("https://openautark.com/pair/#482 913 076"));

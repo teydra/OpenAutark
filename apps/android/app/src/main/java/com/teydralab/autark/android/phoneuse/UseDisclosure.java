@@ -14,6 +14,7 @@ import android.graphics.Typeface;
 import android.os.Build;
 import android.os.Bundle;
 import android.provider.Settings;
+import android.view.Display;
 import android.view.View;
 import android.view.Window;
 import android.view.WindowInsets;
@@ -114,9 +115,11 @@ public final class UseDisclosure extends Activity {
     }
 
     // task_244tjyzf: the resting to-do button is hidden while this screen is in front, as in the app (DotDodge), so it
-    // covers none of the words
-    @Override protected void onResume() { super.onResume(); UseService.appFront(true); }
-    @Override protected void onPause() { UseService.appFront(false); super.onPause(); }
+    // covers none of the words. On an agents' screen it changes nothing: the button is on the person's.
+    private boolean overIt;
+    @SuppressWarnings("deprecation") // getDisplay needs Android 11
+    @Override protected void onResume() { super.onResume(); overIt = getWindowManager().getDefaultDisplay().getDisplayId() == Display.DEFAULT_DISPLAY; if (overIt) UseService.appFront(true); }
+    @Override protected void onPause() { if (overIt) UseService.appFront(false); overIt = false; super.onPause(); }
 
     /** Accessibility settings, asked to scroll to and mark Autark's row (the keys Android's Settings app reads for a
      *  search hit; one that does not know them just opens the list). */

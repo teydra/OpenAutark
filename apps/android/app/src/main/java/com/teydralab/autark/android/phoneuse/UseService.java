@@ -1881,7 +1881,9 @@ public final class UseService extends AccessibilityService {
                 if (x < 0 || y < 0 || x >= size[0] || y >= size[1]) throw new UseError("bad_request", "A point lies off the screen. Nothing was touched.");
                 if (i == 0) path.moveTo(x, y); else path.lineTo(x, y);
             }
-            times.add(new long[] { Math.max(0, Json.num(stroke, "t", 0)), Math.max(1, Json.num(stroke, "d", 60)) });
+            long begins = Math.max(0, Json.num(stroke, "t", 0)), lasts = Math.max(1, Json.num(stroke, "d", 60));
+            if (!RecordRule.inReplay(begins, lasts)) throw new UseError("bad_request", "A replay lasts at most " + RecordRule.REPLAY_MS / 1000 + " seconds. Nothing was touched.");
+            times.add(new long[] { begins, lasts });
             paths.add(path);
         }
         int most = Math.max(1, GestureDescription.getMaxStrokeCount());

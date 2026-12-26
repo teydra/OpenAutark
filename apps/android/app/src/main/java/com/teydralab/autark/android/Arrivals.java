@@ -1,10 +1,11 @@
 // Owns: what the app was opened with (an Intent) until the screen can take it: after a crash report, after page storage that is wiped
 // first, and after WebViewScreen, where it waits for the next start. Each goes to `take` once, in the order it came, with the time it
-// came. Pure, so a host test pins it (PhoneRoutesTest). Never: looks into one (MainActivity.arrive does).
+// came, unless drop() took it out before. Pure, so a host test pins it (PhoneRoutesTest). Never: looks into one (MainActivity.arrive does).
 package com.teydralab.autark.android;
 
 import java.util.ArrayDeque;
 import java.util.function.BooleanSupplier;
+import java.util.function.Predicate;
 
 final class Arrivals<T> {
     interface Take<T> {
@@ -41,6 +42,9 @@ final class Arrivals<T> {
         }
         return brought;
     }
+
+    /** Those of them that `which` names wait no more, and nothing takes them. */
+    void drop(Predicate<T> which) { waiting.removeIf(next -> which.test(next.one)); }
 
     /** The last one that still waits, or null. */
     T last() { return waiting.isEmpty() ? null : waiting.peekLast().one; }

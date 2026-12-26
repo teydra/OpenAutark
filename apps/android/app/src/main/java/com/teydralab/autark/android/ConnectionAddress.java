@@ -2,7 +2,8 @@
 // the QR's pair link (PAIR_LINK + the code, apps/desktop/src/shared/api/methods-phone.ts PHONE_PAIR_LINK; Android App
 // Links open it here), its 9th digit the Luhn check digit of the first 8 so a typo is caught before anything is sent (the
 // desktop's shared/company/codes.ts readCode, same words) – and the origin comparison for the local entrance
-// (http://127.0.0.1:<port>); scanned(): what a QR or picture (pair/ scanner, photo strip) may carry. follows(): whether a pair link still opens "Enter ID".
+// (http://127.0.0.1:<port>); scanned(): what a QR or picture (pair/ scanner, photo strip) may carry. follows(): whether a pair link still opens "Enter ID";
+// letLie(), lies(), taken(): the mark of those that opened nothing on an agents' screen.
 // Never: persists what was typed, or takes a pair link of another host.
 package com.teydralab.autark.android;
 
@@ -48,9 +49,19 @@ public final class ConnectionAddress {
 
     /**
      * Whether a pair link opens "Enter ID". One a person just opened always does. One a start finds in its task does once: after
-     * an app update Android starts the task again with the link it began with, long after the phone was linked (2.1.145).
+     * an app update Android starts the task again with the link it began with, long after the phone was linked (2.1.145). One that
+     * lies since an agents' screen (lies) does not, also on a phone in no company yet.
      */
-    static boolean follows(boolean justOpened, int task, int lastTask, boolean linked) { return justOpened || !linked || task != lastTask; }
+    static boolean follows(boolean justOpened, int task, int lastTask, boolean linked, boolean lies) { return justOpened || !lies && (!linked || task != lastTask); }
+
+    /** The mark of the links that opened nothing on an agents' screen, with `code` in it: their task, then their codes. Another link of the person's in the same task is none of them. */
+    static String letLie(String mark, int task, String code) { return lies(mark, task, code) ? mark : (mark.startsWith(task + " ") ? mark : String.valueOf(task)) + " " + code; }
+
+    /** Whether the mark holds this link of this task. */
+    static boolean lies(String mark, int task, String code) { return mark.startsWith(task + " ") && mark.contains(" " + code); }
+
+    /** The mark once the person opened that link themselves. */
+    static String taken(String mark, String code) { return mark.replace(" " + code, ""); }
 
     /** A scanned QR's text: the pair link of this host, or the nine digits alone ("482 913 076"); anything else null. */
     public static String scanned(String text) {

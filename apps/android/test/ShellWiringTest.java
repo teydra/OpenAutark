@@ -95,16 +95,31 @@ public final class ShellWiringTest {
         String main = source("MainActivity.java");
         check(main.contains("port.crash(crash)") && main.contains("@Override public void refused() { if (link != null) link.refused(); }"), "the activity wires Report and refused");
         // 2.1.145: a task's old pair link is not followed again when Android starts the task anew (after an update)
-        check(main.contains("boolean followed = linked != null && ConnectionAddress.follows(intent == sent, getTaskId(), preferences.getInt(LINK_TASK, -1), companies.size() > 0);\n        if (followed) follow(linked);")
-                && main.contains("CompanyLink.waitingLink(this).clear();\n        preferences.edit().putInt(LINK_TASK, getTaskId()).apply();\n        showPair(code, companies.size() > 0);")
+        check(main.contains("boolean followed = linked != null && ConnectionAddress.follows(intent == sent, getTaskId(), preferences.getInt(LINK_TASK, -1), companies.size() > 0, ConnectionAddress.lies(preferences.getString(LINKS_LIE, \"\"), getTaskId(), linked));") && main.contains("        if (followed) follow(linked);")
+                && main.contains("CompanyLink.waitingLink(this).clear();\n        preferences.edit().putInt(LINK_TASK, getTaskId()).putString(LINKS_LIE, ConnectionAddress.taken(preferences.getString(LINKS_LIE, \"\"), code)).apply();\n        showPair(code, companies.size() > 0);")
                 && main.contains("        sent = intent;\n        arrivals.came(intent, SystemClock.elapsedRealtime());"), "a pair link is followed once per task, one just opened always");
         // 24.12.2026: an agent that takes the app to its screen neither loses the person's pairing screen nor leaves a link of its own on theirs
-        check(main.contains("String code = PairScreens.held(this);\n            if (code != null) CompanyLink.waitingLink(this).keep(code, System.currentTimeMillis());")
-                && main.indexOf("PairScreens.held(this)") < main.indexOf("companies.screen(sign);\n        if (pairing != null)"), "the person's pairing screen waits for them before the app moves");
-        check(main.contains("|| ConnectionAddress.fromLink(intent.getDataString()) != null)) {\n            moving = true;") && main.indexOf("moving = true;") < main.indexOf("arrivals.came(intent, ")
+        check(main.contains("String code = ownCode();\n            if (code != null) CompanyLink.waitingLink(this).keep(code, System.currentTimeMillis());")
+                && main.indexOf("String code = ownCode();") < main.indexOf("companies.screen(sign);\n        if (pairing != null)"), "the person's pairing screen waits for them before the app moves");
+        check(main.contains("boolean link = ConnectionAddress.fromLink(intent.getDataString()) != null;\n        if (viewless ? link : port != null && (link || companies.screen() != null || AgentScreen.sign(this) != null)) awaitMove();")
+                && main.contains("private void awaitMove() {\n        moving = true;") && main.indexOf("|| AgentScreen.sign(this) != null)) awaitMove();") < main.indexOf("arrivals.came(intent, ")
                 && main.contains("started && !moving && !WebViewScreen.on(content) && java.util.Objects.equals(AgentScreen.sign(this), companies.screen())")
                 && main.contains("if (linked != null && companies.screen() != null) {"), "whose a pair link is, the screen says once the app is there");
-        check(main.contains("if (code == null || unsure()) return;") && main.contains("if (unsure() && ConnectionAddress.fromLink(waits.getDataString()) != null) return;"), "until then it is kept for no later start, which may be the person's");
+        // 26.12.2026: Android can make the screen anew meanwhile (dark mode, or for the move itself): the link goes on to the next one, which waits as long
+        String saved = main.substring(main.indexOf("@Override protected void onSaveInstanceState(Bundle out) {"), main.indexOf("@Override public boolean dispatchKeyEvent("));
+        check(saved.contains("if (link && !moving && AgentScreen.sign(this) != null) return;") && saved.contains("out.putBoolean(MOVING, link && moving);")
+                && saved.indexOf("if (link && !moving") < saved.indexOf("out.putParcelable(UNHANDLED, waits);"), "only one that stays on an agents' screen is kept for no later start");
+        String made = main.substring(main.indexOf("@Override public void onCreate(Bundle state) {"), main.indexOf("private void reportCrash("));
+        check(made.contains("if (state != null && state.getBoolean(MOVING)) awaitMove();") && made.indexOf("awaitMove();") < made.indexOf("arrivals.came(first, "), "the next one does not take it before it knows its screen");
+        check(saved.contains("String code = port == null ? null : companies.screen() == null ? ownCode() : late.back(SystemClock.elapsedRealtime());") && saved.indexOf("out.putString(HELD, code);") < saved.indexOf("Intent waits = arrivals.last();")
+                && main.contains("if (held != null && state.getInt(HELD_IN) == companies.size()) CompanyLink.waitingLink(this).keep(held, state.getLong(HELD_AT));")
+                && main.indexOf(".keep(held, ") < main.indexOf("Runnable proceed = () -> {"), "the code on the person's pairing screen goes with it");
+        check(main.contains("if (companies.screen() != null) ownPlace = place;"), "and their place opens on their screen, not on the agents'");
+        String keep = main.substring(main.indexOf("private void keepLink() {"), main.indexOf("private void followWaiting() {"));
+        check(keep.contains("if (code == null || moving) return;") && keep.contains("if (agents) { arrivals.drop(this::letLie); return; }") && keep.contains("(agents || waits == shells) && SystemClock.elapsedRealtime() - arrivals.since() <= LateLink.MS")
+                && keep.indexOf("arrivals.drop(this::letLie)") < keep.indexOf(".keep(code, "), "without a WebView a link on an agents' screen does not wait for the person either");
+        String pair = source("pair/PairScreens.java");
+        check(pair.contains("if (level == CODE && entered != null) try { return ConnectionAddress.code(entered.getText().toString()); }") && pair.contains("digits = null; entered = null; level = 0;"), "the digits in the field are what waits, not the link's from before");
         // 2.1.145: waiting for the code keeps the steps on the page: Android sends a person back whose developer options are off
         String setup = new String(Files.readAllBytes(Paths.get(System.getProperty("autark.android"), "app/src/site/java/com/teydralab/autark/android/shell/ShellSetup.java")), StandardCharsets.UTF_8).replace("\r\n", "\n");
         check(setup.contains("else if (doing != null) {\n            text(doing, 18);\n            if (ShellPairing.waiting()) steps();\n        } else if (ShellState.paired(this) == 0"), "who comes back without the code finds the steps");

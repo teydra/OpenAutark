@@ -154,6 +154,15 @@ public final class PhoneRoutesTest {
         ready[0] = true;
         check(!arrivals.pass() && taken.size() == 4, "the app's icon is taken too, and brought nothing");
 
+        // some of them are not for this screen: the others keep their order
+        ready[0] = false;
+        taken.clear();
+        for (String one : new String[] {"link 1", "notice", "link 2"}) arrivals.came(one, 20);
+        arrivals.drop(one -> one.startsWith("link"));
+        check("notice".equals(arrivals.last()) && taken.isEmpty(), "dropped, not taken");
+        ready[0] = true;
+        check(arrivals.pass() && taken.equals(java.util.Arrays.asList("notice@20")), "the rest goes on: " + taken);
+
         // the first one leads to a screen that takes no more: the second waits
         taken.clear();
         Arrivals<String> closing = new Arrivals<>(() -> ready[0], (one, came) -> { taken.add(one); ready[0] = false; return true; });

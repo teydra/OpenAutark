@@ -24,6 +24,8 @@ public final class RecordRule {
     static final int MAX_STROKES = 64, MAX_ELEMENTS = 64, MAX_CLICKABLES = 200;
     /** A text change is a tap's when one came this close before or after it (ns). */
     static final long TYPED_WINDOW_NANOS = 1_000_000_000L;
+    /** A replay ends within this; the desktop asks for less (input-sequence.ts REPLAY_MAX_MS). */
+    static final long REPLAY_MS = 25_000;
 
     /** Why a take cannot be replayed, said on the bar and in the refusal at Save. */
     static final String SCROLLED = "The screen scrolled, and a replay only taps and draws.";
@@ -123,6 +125,9 @@ public final class RecordRule {
         }
         return false;
     }
+
+    /** A stroke that begins at `t` and lasts `d` ends within a replay (ms from its start). */
+    static boolean inReplay(long t, long d) { return t <= REPLAY_MS && d <= REPLAY_MS && t + d <= REPLAY_MS; }
 
     /** What keypads write on the key that sends a typed code. */
     private static final List<String> CONFIRM = Arrays.asList("ok", "enter", "eingabe", "eingabetaste", "bestätigen", "confirm", "✓", "✔");

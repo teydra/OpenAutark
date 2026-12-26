@@ -54,6 +54,8 @@ public final class DisclosureTest {
             // 2.1.101 (Android 16): the heading lay under the clock; the screen makes room for the bars itself
             check(disclosure.contains("        clearOfBars(screen);") && disclosure.contains("view.setPadding(edge.left, edge.top, edge.right, edge.bottom);"));
             check(disclosure.contains("UseService.appFront(true);") && disclosure.contains("UseService.appFront(false);"));
+            // 26.12.2026: open on an agents' screen it leaves the person's button as it is, on both ways
+            check(disclosure.contains("overIt = getWindowManager().getDefaultDisplay().getDisplayId() == Display.DEFAULT_DISPLAY; if (overIt) UseService.appFront(true);") && disclosure.contains("if (overIt) UseService.appFront(false);"));
             check(disclosure.contains("UseConsent.agree(this); UseService.notifyChanged(); if (UseService.current() == null) openSettings(); finish();"));
             // 24.12.2026: a switch whose thumb is pulled changes without a click, so what is saved follows the change
             String files = new String(java.nio.file.Files.readAllBytes(java.nio.file.Paths.get(base + "FilesDisclosure.java")), java.nio.charset.StandardCharsets.UTF_8);
