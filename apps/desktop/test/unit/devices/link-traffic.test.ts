@@ -35,6 +35,11 @@ async function linked(way: 'direct' | 'rtc' | 'tunnel', handlers: (method: strin
   return { peer, other, traffic, lines, wire };
 }
 const tick = () => new Promise((resolve) => setTimeout(resolve, 15));
+/** Waits until `done()` (≤ 5 s): a frame is opened by WebCrypto, and a busy PC takes its time for it. */
+async function until(done: () => boolean, what: string): Promise<void> {
+  for (let i = 0; i < 1_000 && !done(); i++) await new Promise((resolve) => setTimeout(resolve, 5));
+  assert.ok(done(), `timed out waiting for ${what}`);
+}
 
 test('each call names its kind; a stored, a home and a data file are told apart', () => {
   assert.equal(trafficKind('feed.pull', { after: 3 }), 'records');
@@ -94,11 +99,12 @@ test('a link that never carried a call (it lost the race of two dials) counts no
 });
 
 test('an answer that comes after its deadline is told apart: those bytes were sent for nothing', async () => {
-  let answer = (_value: unknown) => {};
+  let answer: ((value: unknown) => void) | undefined;
   const { peer, traffic } = await linked('tunnel', () => () => new Promise((resolve) => { answer = resolve; }), () => DAY);
   await assert.rejects(peer.call('sync.file', { op: 'home' }, { timeoutMs: 20 }));
-  answer({ data: 'x'.repeat(2_000) });
-  await tick();
+  await until(() => !!answer, 'the question to reach the other PC'); // on a busy PC later than its deadline
+  answer!({ data: 'x'.repeat(2_000) });
+  await until(() => !!traffic.today()[0]?.tunnel.late, 'the late answer');
   assert.ok(traffic.today()[0]!.tunnel.late!.in > 2_000);
 });
 
