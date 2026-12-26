@@ -64,6 +64,8 @@ export interface FloatView {
   here?: boolean;
   /** "Hey Autark" is on: the page listens and shows it (float-hey.ts). */
   ear?: true;
+  /** Words "Hey Autark" just added to the text, numbered: a field being typed in is not redrawn, so the page adds them itself. */
+  add?: { n: number; words: string };
   /** The page's call (the pill; a folded tab shows it as its colour); `title` is "Calling…" until the page reports it. */
   call?: { title: string };
   quick?: QuickLine[]; // the panel's quick area, open: the phone's rows (float-quick.ts)

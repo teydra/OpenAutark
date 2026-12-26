@@ -823,7 +823,7 @@ final class TodoButton {
             if (strip != null) renderStrip();
             if (locked && pick != null && pick.getVisibility() == View.VISIBLE) grow(pick, false);
             renderWaits();
-            renderCallIcon(); // with or without the name
+            renderCall(); // with or without the name
             if (locked && talk == null && stopWord == null && turnLine != null) { // the turn is over: a name it said is not for the lock screen
                 if (line != null && turnLine.contentEquals(line.getText())) say(null);
                 turnLine = null;
@@ -4495,9 +4495,9 @@ final class TodoButton {
         private void sendDraft(SpokenTurn.Request order) {
             boolean goes = drafted() && link == UseLink.linked();
             take.cancel();
-            WakeLine.done(service);
+            if (goes) WakeLine.done(service); else WakeLine.gone(service);
             wakeEnded();
-            if (!goes) return; // it changed meanwhile: it stays where it is
+            if (!goes) { say("Not sent. The draft changed."); return; } // it stays where it is
             handsFree = true;
             submit(false, order);
             handsFree = false;
@@ -5660,6 +5660,7 @@ final class TodoButton {
     /** He never chose: the settings' dialog asks him once the phone is unlocked. Not for a phone an agent holds open. */
     private void askLockedCalls() {
         if (locked()) whenOpen(() -> { collapse(); BubbleSettings.askCalls(service); });
+        else if (!guarded()) { collapse(); BubbleSettings.askCalls(service); } // unlocked while the PC still answered
     }
 
     /** "Hey Autark, call …" or "join …". On the locked phone it starts at once only where the owner allowed that; else once the phone
@@ -5966,7 +5967,7 @@ final class TodoButton {
         dot.setAlpha(on ? 1f : 0.72f);
         dot.setContentDescription(on ? "End call" : ("Autark to-do"));
         dotRound.setStroke(on ? dp(3) : 0, !on ? Color.TRANSPARENT : state == DotCall.Dot.LIVE ? ORANGE : Color.WHITE);
-        dotCheck.setText(!on ? "✓" : callInitial != null ? callInitial : DotCall.initial(null));
+        dotCheck.setText(!on ? "✓" : callInitial != null && !guarded() ? callInitial : DotCall.initial(null));
         dotCheck.setVisibility(on ? View.VISIBLE : View.GONE);
         dotMark.setVisibility(on ? View.GONE : View.VISIBLE);
         settleDodge(); // in the open app the dot comes out for the call

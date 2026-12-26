@@ -230,6 +230,8 @@ export function heyOnPc(hey: HeyDeps, bar: HeyBar, deps: Pick<FloatDeps, 'rpc' |
   };
   const allowed = () => hey.on() && !hey.locked() && bar.shown && !bar.inHand && !bar.view().call;
   const open = () => { void bar.act({ act: 'open' }).then(redraw); };
+  let added: { n: number; words: string } | undefined;
+  const add = (words: string) => { added = { n: (added?.n ?? 0) + 1, words }; };
   let told = false; // why it cannot read is said once, not at every sound the net takes for the words
   const ear = new PcEar({
     net: hey.net, allowed, log: deps.log,
@@ -243,10 +245,10 @@ export function heyOnPc(hey: HeyDeps, bar: HeyBar, deps: Pick<FloatDeps, 'rpc' |
     },
     // The panel opens, so that the person sees the PC heard them and waits for the rest.
     listening: (on) => { say(on ? 'Listening…' : undefined); if (on) open(); },
-    said: (words) => doSpoken(words, { rpc: deps.rpc, bar, call: deps.call, allowed, say: (text) => say(text, NOTE_MS), log: deps.log, redraw }),
+    said: (words) => doSpoken(words, { rpc: deps.rpc, bar, call: deps.call, allowed, say: (text) => say(text, NOTE_MS), log: deps.log, redraw, add }),
   });
   return {
-    seen: (view) => ({ ...view, ...(allowed() ? { ear: true } : {}), ...(note && !view.note ? { note } : {}) }),
+    seen: (view) => ({ ...view, ...(allowed() ? { ear: true } : {}), ...(added ? { add: added } : {}), ...(note && !view.note ? { note } : {}) }),
     feed: (pcm) => {
       const bytes = Buffer.from(pcm, 'base64');
       return ear.feed(new Int16Array(bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + (bytes.length & ~1))));
@@ -257,7 +259,7 @@ export function heyOnPc(hey: HeyDeps, bar: HeyBar, deps: Pick<FloatDeps, 'rpc' |
 const timer = (ms: number, fn: () => void): (() => void) => { const id = setTimeout(fn, ms); id.unref?.(); return () => clearTimeout(id); };
 
 /** The words after "Hey Autark", as calls.said reads them for this person. */
-export async function doSpoken(words: string, deps: { rpc: FloatDeps['rpc']; bar: HeyBar; call(conversationId: string): void; allowed(): boolean; say(note: string): void; log(line: string): void; redraw(): void }): Promise<void> {
+export async function doSpoken(words: string, deps: { rpc: FloatDeps['rpc']; bar: HeyBar; call(conversationId: string): void; allowed(): boolean; say(note: string): void; log(line: string): void; redraw(): void; add?(words: string): void }): Promise<void> {
   let command: SpokenCommand | undefined;
   try {
     const answer = await deps.rpc.call('calls.said', { words, final: true, places: true }, 30_000);
@@ -269,14 +271,17 @@ export async function doSpoken(words: string, deps: { rpc: FloatDeps['rpc']; bar
   const draft = async (text: string) => {
     await deps.bar.act({ act: 'text', text: [deps.bar.view().text.trim(), text].filter(Boolean).join(' ') });
     await deps.bar.act({ act: 'open' });
+    deps.add?.(text);
     deps.redraw();
   };
   if (command?.kind === 'call' || command?.kind === 'join') {
     deps.call(command.conversationId);
     if (command.text) await draft(command.text); // what was said before "call …" is not lost
   } else if (command?.kind === 'stop') {
+    if (command.text) await draft(command.text); // the words stay for later
     await deps.bar.act({ act: 'close' });
   } else if (command?.kind === 'ask') {
+    if (command.text) await draft(command.text); // the message waits while he says whom
     await deps.bar.act({ act: 'open' });
     deps.say(`Which one: ${command.among.map((one) => one.name).join(', ')}? Say “Hey Autark” and the full name.`);
   } else {

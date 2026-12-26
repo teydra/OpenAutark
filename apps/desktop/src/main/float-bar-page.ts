@@ -144,6 +144,10 @@ function render(next) {
   const field = $('text');
   if (document.activeElement !== field || field.value === '') field.value = view.text || '';
   if (view.look !== 'panel' && document.activeElement !== field) field.value = view.text || '';
+  if (view.add && view.add.n !== added) {
+    added = view.add.n;
+    if (document.activeElement === field && field.value !== '' && field.value !== view.text) { field.value = [field.value.trim(), view.add.words].filter(Boolean).join(' '); keepText(); }
+  }
   $('shots').innerHTML = '';
   view.shots.forEach((src, index) => {
     const img = document.createElement('img');
@@ -344,6 +348,7 @@ async function holdCancel() { // the hold turned into a drag: its take is thrown
   if (take) { take.stop().catch(() => {}); inHand(-1); }
 }
 
+let added = 0; // the last spoken words taken into the field
 let typed = 0; // main has the words while they are typed, so a page that dies does not take them along
 function keepText() {
   clearTimeout(typed);

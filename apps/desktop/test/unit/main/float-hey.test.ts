@@ -136,3 +136,10 @@ test('the page listens only when the setting is on and the PC is unlocked', () =
   locked = true;
   assert.deepEqual([hey.seen(rig.view).ear, hey.feed(piece)], [undefined, false]);
 });
+
+test('a question back or a stop keeps what was said as the draft', async () => {
+  const ask = await spoken('tell Sam the offer is ready', { kind: 'ask', action: 'tell', text: 'the offer is ready', among: [{ conversationId: 'a', name: 'Sam A' }, { conversationId: 'b', name: 'Sam B' }] });
+  assert.equal(ask.text, 'the offer is ready');
+  const stop = await spoken('buy milk, stop', { kind: 'stop', text: 'buy milk' });
+  assert.deepEqual([stop.text, stop.acts.at(-1)], ['buy milk', 'close']);
+});
