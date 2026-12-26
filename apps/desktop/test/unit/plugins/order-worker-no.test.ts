@@ -89,10 +89,26 @@ test('once the folder goes, a no comes too late and is not taken', async (t) => 
   const mark = asked(one);
   const remove = one.w.plugins.remove.bind(one.w.plugins);
   let taken: boolean | undefined;
-  one.w.plugins.remove = async (...args) => { taken = one.worker.answer(mark, false); return remove(...args); };
+  one.w.plugins.remove = async (id, still) => remove(id, () => { still?.(); taken = one.worker.answer(mark, false); });
   assert.equal(one.worker.answer(mark, true), true);
   await one.stands(order, 'done');
   assert.deepEqual([taken, one.here(), one.rows.note(order)?.why], [false, false, undefined]);
+});
+
+test('a no while the code of a plugin is being stopped for its removal still counts: it stays', async (t) => {
+  const one = await pc(t, 'cleo-1', { trust: false });
+  const entry = one.s.put(CLOCK, PAGE);
+  await agree(one, one.send(entry, COMPANY, 'human'));
+  const order = one.send(entry, COMPANY, 'human', { want: 'remove' });
+  await one.stands(order, 'asks');
+  const mark = asked(one);
+  const remove = one.w.plugins.remove.bind(one.w.plugins);
+  let taken: boolean | undefined;
+  one.w.plugins.remove = async (...args) => { taken = one.worker.answer(mark, false); return remove(...args); };
+  assert.equal(one.worker.answer(mark, true), true);
+  await one.stands(order, 'ended');
+  await rest();
+  assert.deepEqual([taken, one.here(), one.rows.note(order)?.why], [true, true, 'no']);
 });
 
 test('once an installed folder gets its place, a no comes too late and is not taken', async (t) => {

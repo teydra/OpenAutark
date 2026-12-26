@@ -202,11 +202,14 @@ export class Plugins {
     await this.code.allow(id, mark);
   }
 
-  /** Its code ends first: Windows moves no folder a process works in. */
-  async remove(id: string): Promise<void> {
+  /** Its code ends first: Windows moves no folder a process works in. `still` is asked last, right before the folder goes, and throws when it must stay. */
+  async remove(id: string, still?: () => void): Promise<void> {
     const { path: folder } = await this.get(id);
     const held = await this.code?.release(id);
-    try { await binFolder(folder, this.deps.trash()); } catch (error) { held?.gone(false); throw error; }
+    try {
+      still?.();
+      await binFolder(folder, this.deps.trash());
+    } catch (error) { held?.gone(false); throw error; }
     this.deps.forgetChoice?.(id);
     this.deps.store?.removed(id);
     held?.gone(true);

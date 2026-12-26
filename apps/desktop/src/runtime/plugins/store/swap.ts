@@ -95,6 +95,12 @@ export class Placer {
     }
   }
 
+  /** The folder of this plugin still waits to get back into its place. */
+  aside(id: string): boolean {
+    return this.deps.kv.list<Note>(STORE_NS, NOTE).some(({ value: { record, name, away } }) => record.id === id
+      && name !== undefined && away !== undefined && markOfFolder(path.join(this.deps.plugins, away, name)) !== undefined);
+  }
+
   private repaired(note: Note): boolean {
     const { plugins } = this.deps;
     const got = folderNames(plugins).find((name) => !name.startsWith('.') && markOfFolder(path.join(plugins, name))?.ino === note.ino);

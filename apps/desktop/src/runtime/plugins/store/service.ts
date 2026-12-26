@@ -220,7 +220,8 @@ export class PluginStore {
   /** What another PC ordered, in one go; the folder it lies in. Without a click here its program still waits for a yes in Secure mode. */
   ordered(id: string, order: OrderedInstall): Promise<string> { return this.inTurn(id, () => this.byOrder(id, order)); }
 
-  private inTurn<T>(id: string, work: () => Promise<T>): Promise<T> {
+  /** One step after the other for each plugin. */
+  inTurn<T>(id: string, work: () => Promise<T>): Promise<T> {
     const before = this.busy.get(id) ?? Promise.resolve();
     const run = before.catch(() => undefined).then(work);
     this.busy.set(id, run);
@@ -328,6 +329,9 @@ export class PluginStore {
     if (!here && step) here = await step.catch(() => undefined).then(() => this.records.folderOf(id));
     return here && { name: here.name, hash: here.record.hash };
   }
+
+  /** An update of it broke off and something holds the earlier folder: that one comes back to its place by itself (swap.ts, repair). */
+  aside(id: string): boolean { return this.placer.aside(id); }
 
   /** The version the store lists, as far as this PC knows: nothing is asked for. Undefined also for one that was taken out. */
   newest(id: string): string | undefined { return isStoreId(id) ? this.lists.entry(id)?.hash : undefined; }

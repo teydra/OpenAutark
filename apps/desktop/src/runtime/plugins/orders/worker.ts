@@ -41,7 +41,7 @@ export interface OrderWorkerDeps {
   bus: Pick<Bus, 'on'>;
   numbers(): Numbers | undefined;
   secure(): boolean;
-  store: Pick<PluginStore, 'ordered' | 'alsoOrdered' | 'cameBy' | 'folderOf' | 'taken'>;
+  store: Pick<PluginStore, 'ordered' | 'alsoOrdered' | 'cameBy' | 'folderOf' | 'aside' | 'inTurn' | 'taken'>;
   plugins: Pick<Plugins, 'list' | 'remove'>;
   choice(): PluginChoice | undefined;
   choose(patch: PluginPatch): void;
@@ -75,6 +75,7 @@ export class OrderWorker {
   private due?: number;
   private running?: Promise<void>;
   private again = false;
+  private looks = false;
   private timer?: NodeJS.Timeout;
   private retry?: NodeJS.Timeout;
   private stopped = false;
@@ -102,6 +103,7 @@ export class OrderWorker {
   /** Looks through everything soon; a change is heard while its transaction is still open. */
   poke(): void {
     if (this.stopped) return;
+    this.look();
     if (this.running) { this.again = true; return; }
     this.timer ??= setTimeout(() => {
       this.timer = undefined;
@@ -113,6 +115,36 @@ export class OrderWorker {
       });
     }, GATHER_MS);
     this.timer.unref?.();
+  }
+
+  /** Notes at once which orders meet their plugin here: a pass may be busy with another plugin for minutes, and the person may remove this one meanwhile. */
+  private look(): void {
+    if (this.looks) return;
+    this.looks = true;
+    queueMicrotask(() => { // the transaction that brought an order is through
+      this.looks = false;
+      const { rows, log } = this.deps;
+      const missed = (error: unknown): void => { if (!this.stopped) log?.warn('it could not be seen whether an ordered plugin is here', { error: String(error) }); };
+      try {
+        const open = this.stopped ? [] : this.openHere().filter(({ order }) => order.want !== 'bar' && !rows.met(order));
+        for (const plugin of new Set(open.map(({ order }) => order.plugin))) void this.folderOf(plugin).catch(missed);
+      } catch (error) { missed(error); }
+    });
+  }
+
+  /** The orders for this PC that are not over. */
+  private openHere(): HeldOrder[] {
+    const here = this.self();
+    return here ? this.deps.rows.held().filter(({ order }) => concerns(order.scope, here.side) && !this.isOver(order)) : [];
+  }
+
+  /** The plugin's folder here. Every order that was open before this look has met it then, and so has the install a pause or a resume stands on. */
+  private async folderOf(plugin: string): ReturnType<PluginStore['folderOf']> {
+    const { rows, store, now } = this.deps;
+    const open = this.openHere().filter(({ order }) => order.plugin === plugin && order.want !== 'bar');
+    const here = await store.folderOf(plugin);
+    if (here && !this.stopped) for (const { order } of open) for (const id of [order.id, order.first?.id]) if (id !== undefined) rows.setMet({ ...order, id }, now());
+    return here;
   }
 
   // ---- the yes ----
@@ -156,8 +188,7 @@ export class OrderWorker {
     const { rows } = this.deps;
     this.choice.keepPauses();
     const open = new Map<string, HeldOrder[]>();
-    for (const held of rows.held()) {
-      if (!concerns(held.order.scope, here.side) || this.isOver(held.order)) continue;
+    for (const held of this.openHere()) {
       const { plugin } = held.order;
       open.set(plugin, [...(open.get(plugin) ?? []), held]);
     }
@@ -185,11 +216,12 @@ export class OrderWorker {
 
   private isOver(order: OrderName): boolean { return ['done', 'ended', 'failed'].includes(this.deps.rows.note(order)?.stage ?? ''); }
 
-  /** What this order still has to install here: its own, or the one its pause or resume stands on, when this PC never came to it. */
+  /** What this order still has to install here: its own, or the one its pause or resume stands on, when this PC never came to it and the plugin never lay here since. */
   private installs(order: Order): First | undefined {
     const { id, want, pin, access, show, first } = order;
     if (want === 'install') return pin && access ? { id, pin, access, ...(show ? { show } : {}) } : undefined;
-    return first && !this.isOver({ ...order, id: first.id }) ? first : undefined;
+    const install = first && { ...order, id: first.id };
+    return install && !this.isOver(install) && !this.deps.rows.met(install) ? first : undefined;
   }
 
   /** The yes of the person whose PC this is now: given to somebody else meanwhile, it asks anew. */
@@ -212,8 +244,7 @@ export class OrderWorker {
 
   /** The open orders about one plugin, or about one bar. */
   private async about(orders: HeldOrder[]): Promise<void> {
-    const { rows, store } = this.deps;
-    if (await store.folderOf(orders[0].order.plugin)) for (const { order } of orders) rows.setMet(order, this.deps.now()); // also those that wait behind another
+    const { rows } = this.deps;
     const here = this.self();
     if (!here) return;
     const byKey = new Map(orders.map((held) => [held.key, held]));
@@ -278,10 +309,11 @@ export class OrderWorker {
     const { order } = held;
     if (order.want === 'bar') return undefined;
     const { store, rows } = this.deps;
-    const here = await store.folderOf(order.plugin);
+    const here = await this.folderOf(order.plugin);
     const stands = this.stands(held);
     if (stands !== 'ask' && stands !== 'run') return { is: 'again' };
     const so: Outcome = { is: 'done', changed: undefined };
+    if (!here && store.aside(order.plugin)) return { is: 'failed', why: 'other' }; // it comes back by itself, so it is not gone
     if (!here) { // it was here while this order waited: the person here removed it since
       if (order.want === 'remove') return so;
       return this.installs(order) && !rows.met(order) ? undefined : { is: 'ended', why: 'absent' };
@@ -310,7 +342,7 @@ export class OrderWorker {
     if (wait && this.deps.now() < wait.at) { this.retryAt(wait.at); return { is: 'later' }; }
     try { return await this.do(held); } catch (error) {
       this.going = undefined;
-      const removed = this.deps.rows.met(order) && !await this.deps.store.folderOf(order.plugin); // under the store's hands
+      const removed = this.deps.rows.met(order) && !await this.folderOf(order.plugin) && !this.deps.store.aside(order.plugin); // under the store's hands
       if (removed || error instanceof CountsNoMore || this.isOver(order)) return { is: 'again' }; // a no takes no other word in its place
       const why = whyOf(error);
       if (why === 'offline') { this.tryLater(order, (wait?.count ?? 0) + 1); return { is: 'later' }; }
@@ -332,9 +364,9 @@ export class OrderWorker {
 
   private async do(held: HeldOrder): Promise<Outcome> {
     const { order } = held;
-    const { store } = this.deps;
+    const { rows, store } = this.deps;
     if (order.want === 'bar') return this.choice.setBar(order) ? { is: 'done', changed: undefined } : { is: 'ended' };
-    const before = await store.folderOf(order.plugin);
+    const before = await this.folderOf(order.plugin);
     const installs = this.installs(order);
     if (installs && (order.want === 'install' || !before)) {
       const { pin, access } = installs;
@@ -344,8 +376,8 @@ export class OrderWorker {
       const cameWith = this.cameWith(order);
       const folder = await store.ordered(order.plugin, {
         ...pin, access, clicked: this.saidYes(order), still: () => this.goes(held), placed: pause,
-        came: (record) => { // removed since the look above; or installed by the person here, and a pause does not meet their own
-          if (before ? !record : record && order.want !== 'install') throw new CountsNoMore('The plugin is not here as it was any more.');
+        came: (record) => { // removed since, also when it came only meanwhile; or installed by the person here, and a pause does not meet their own
+          if (record ? !before && order.want !== 'install' : before || rows.met(order)) throw new CountsNoMore('The plugin is not here as it was any more.');
           return cameWith(record);
         },
       });
@@ -353,14 +385,17 @@ export class OrderWorker {
       await this.choice.showOn(order, installs, folder, !before);
       return { is: 'done', changed: !before ? 'installed' : before.hash === pin.hash ? undefined : 'updated', folder };
     }
-    const me = this.self()?.side;
-    if (before && me && !reaches(order, store.cameBy(before.name), me)) throw new CountsNoMore('It is the own plugin of the person here by now.');
-    this.goes(held);
-    if (!before) return order.want === 'remove' ? { is: 'done', changed: undefined } : { is: 'ended', why: 'absent' };
-    if (order.want === 'remove') {
-      await this.deps.plugins.remove(before.name);
+    const goes = (): void => {
+      const me = this.self()?.side;
+      if (before && me && !reaches(order, store.cameBy(before.name), me)) throw new CountsNoMore('It is the own plugin of the person here by now.');
+      this.goes(held);
+    };
+    if (before && order.want === 'remove') { // not while the store has the folder in its hands
+      await store.inTurn(order.plugin, () => this.deps.plugins.remove(before.name, goes));
       return { is: 'done', changed: 'removed' };
     }
+    goes();
+    if (!before) return order.want === 'remove' ? { is: 'done', changed: undefined } : { is: 'ended', why: 'absent' };
     return { is: 'done', changed: this.choice.setPause(order, before.name), folder: before.name };
   }
 
