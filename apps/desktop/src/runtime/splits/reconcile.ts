@@ -14,6 +14,10 @@
 // background, never a branch with work on it); then the runner pumps. Called once at composition, before the dispatcher
 // starts: its lanes and turns are empty then, so a parent run still marked 'running' is a crash's leftover.
 // The attempt after a restart's put-back reads why it runs again (RESTART_NOTE in its input; the runner notes it at the start).
+// A part that stays with a chat or task (stays.ts) rests again when its last turn had come to its end, by the rules of
+// stay-life.ts stayTurn; one whose turn was cut runs again from the same bookmark, with the same notes, unless a person had
+// stopped that turn: then it rests, or ends where its turn's end would have ended it. Its runs count since it last
+// rested. One whose place went while the app was off ends here (runner.ts leavePlaces).
 // Owns: those repairs and the put-back rule. Never: runs a turn, or re-wakes a group that settled before the restart (its wake is durable).
 
 import { SPLIT_LIMITS, type Split } from '../../shared/model/splits.ts';
@@ -24,12 +28,13 @@ import type { SplitRunEnd } from '../contracts/splits.ts';
 import { cutByShutdown } from '../runs/journal.ts';
 import type { SplitCore } from './core.ts';
 import { COMMAND_WAIT } from './commands.ts';
-import { FROM_HANDOVER, partEnd, waitsForCommand, wakesOrigin } from './ended.ts';
+import { FROM_HANDOVER, partEnd, turnsOf, waitsForCommand, wakesOrigin } from './ended.ts';
 import { returned } from './gather.ts';
 import { releaseEnded } from './release.ts';
 import { endedItself } from './results.ts';
 import type { SplitRunner } from './runner.ts';
-import { runsBySplit } from './views.ts';
+import { letGo, stayTurn } from './stay-life.ts';
+import { stayOf, stays } from './stays.ts';
 
 export const RESTART_AGAIN = 'The app stopped while this part ran; it runs once more.';
 const RESTART_FAILED = 'The app stopped while this part ran, too many times; it does not run again.';
@@ -76,16 +81,12 @@ export function putBack(core: SplitCore, end: SplitRunEnd): boolean {
 
 /** May this part be put back once more without counting an attempt? (PUT_BACKS, counted by its runs). */
 export function mayPutBack(core: SplitCore, split: Pick<Split, 'id'>): boolean {
-  return withinPutBacks(runsOf(core, split.id).filter((run) => run.status !== 'done').length); // a turn that ended by itself was not put back
+  return withinPutBacks(turnsOf(core.deps, split.id).filter((run) => run.status !== 'done').length); // a turn that ended by itself was not put back
 }
 
 /** The bound itself, for a caller that counts runs another way (handover.ts: the runs that came with a moved part). */
 export function withinPutBacks(runs: number): boolean {
   return runs <= SPLIT_LIMITS.attempts + PUT_BACKS;
-}
-
-function runsOf(core: SplitCore, splitId: string): Run[] {
-  return runsBySplit(core.deps.runs, [splitId]).get(splitId) ?? [];
 }
 
 export function reconcileSplits(core: SplitCore, runner: SplitRunner): SplitRecovery {
@@ -100,26 +101,36 @@ export function reconcileSplits(core: SplitCore, runner: SplitRunner): SplitReco
   const now = core.now();
 
   core.commands.recover(); // 2.1.177: what a part's background command brought is unknown now – its part, or its origin, reads that; a cloud job of a part runs on
+  for (const stay of stays(core.deps.db)) if (stay.called !== undefined) core.calledBack.set(stay.splitId, stay.called);
   for (const split of core.repo.listSplits({ statuses: ['running'] })) {
     if (lanes.has(split.id) || runner.busy(split.id)) continue;
-    const last = runsOf(core, split.id).at(-1);
+    const last = turnsOf(core.deps, split.id).at(-1); // of one that stays: undefined when the app stopped before the turn it was started for
     const over = last !== undefined && (last.status === 'done' || endedItself(core.deps.runs, last) !== undefined);
     const end = over ? partEnd(core.deps, { agentId: split.agentId, splitId: split.id }, last.id) : undefined;
-    if (end && 'goesOn' in end) {
+    const runId = last?.id ?? '';
+    const stopped = stayOf(core.deps.db, split.id)?.stopped; // by a person, and the app ended before that turn's end was here
+    if (stopped !== undefined) core.commands.drop(split.id, stopped);
+    const goesOn = end !== undefined && 'goesOn' in end && stopped === undefined;
+    const stayed = over || stopped !== undefined ? stayTurn(core, split, { runId, status: over ? 'done' : 'stopped', ...(goesOn ? { goesOn } : {}) }, over) : undefined;
+    const called = core.calledBack.get(split.id);
+    if (stayed === 'rests') out.requeued++;
+    else if (goesOn && stayed === undefined) {
       core.repo.updateSplit(split.id, { status: 'queued', attempts: Math.max(0, split.attempts - 1), error: FROM_HANDOVER });
       out.requeued++;
-    } else if (over && core.commands.open(split.id) && waitsForCommand(core.deps.runs, split.id, last.id)) {
+    } else if (over && stayed === undefined && called === undefined && core.commands.open(split.id) && waitsForCommand(core.deps, split.id, runId)) {
       core.repo.updateSplit(split.id, { status: 'queued', attempts: Math.max(0, split.attempts - 1), error: COMMAND_WAIT });
       out.requeued++;
-    } else if (over) { // journaled as done, or its own end was; the app stopped before the part was told (or committed)
-      const outcome = end ? { status: 'failed' as const, error: end.unfinished } : { status: 'done' as const };
-      if (split.worktree) runner.finishThenEnd(split, last.id, outcome);
-      else core.repo.updateSplit(split.id, { error: undefined, ...outcome, endedAt: now, notify: wakesOrigin(core.deps.runs, split, last.id) });
+    } else if (over || stopped !== undefined) { // journaled as done, its own end was, or a person stopped it; the app ended before the part was told (or committed)
+      const outcome = !over && stayed === undefined ? { status: 'stopped' as const, error: stopped }
+        : end && 'unfinished' in end && stayed === undefined && called === undefined ? { status: 'failed' as const, error: end.unfinished } : { status: 'done' as const };
+      if (split.worktree) runner.finishThenEnd(split, runId, outcome);
+      else core.repo.updateSplit(split.id, { error: undefined, ...outcome, endedAt: now, notify: wakesOrigin(core.deps.runs, split, runId, called) });
       out.finished++;
     } else if (mayPutBack(core, split)) {
       core.repo.updateSplit(split.id, { status: 'queued', attempts: Math.max(0, split.attempts - 1), error: RESTART_AGAIN });
       out.requeued++;
     } else {
+      letGo(core, split);
       core.repo.updateSplit(split.id, { status: 'failed', endedAt: now, error: RESTART_FAILED });
       out.failed++;
     }
@@ -136,6 +147,7 @@ export function reconcileSplits(core: SplitCore, runner: SplitRunner): SplitReco
   }
 
   for (const group of core.repo.listGroups({ statuses: ['running'] })) if (runner.advance(group.id)) changed.add(group.id);
+  runner.leavePlaces();
 
   let released = 0;
   try { released = releaseEnded(core.deps.db); } catch (error) { core.deps.log.warn('split sessions not released', { error: String(error) }); }

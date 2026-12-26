@@ -94,7 +94,7 @@ export function threadOf(s: ThreadDeps, taskId: string, by: string = SYSTEM_ID):
     humans: people.includes(HUMAN_ID) || (!agents.length && !colleagues.length), // nobody else: the person (who reads every task)
     ...(lead ? { lead } : {}),
     ...(taskSpace(s, top) ? { spaceId: taskSpace(s, top) } : {}),
-    settings: { history: 'full' },
+    settings: { history: 'full', keep: 'always' }, // the task's own history: nothing goes from it by itself, also once it is done
   });
 }
 

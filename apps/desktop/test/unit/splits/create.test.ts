@@ -2,7 +2,7 @@
 // 1–100 parts, titles/briefs/returns within SPLIT_LIMITS, context, model (same | a known, usable catalog
 // model), effort, temperature (B-083), `after` naming only earlier parts, a worktree without a working folder, the
 // active groups per agent; and what it stores (trimmed texts, 'same' as no model, catalog ids). B-083: a part's own call
-// adds parts to its running group (numbered after it, `after` by group numbers, at most 12 in all) and they start at once.
+// adds parts to its running group (numbered after it, `after` by group numbers, at most 100 that have not ended) and they start at once.
 // Owns: these checks. Never: an engine or the real dispatcher.
 
 import { test } from 'node:test';
@@ -34,12 +34,25 @@ test('B-083: a part adds parts to its own running group – numbered after it, s
   w.lanes.end(view.splits[2].id, 'done', { answer: 'C' });
   assert.ok(w.lanes.started.includes(view.splits[3].id), 'D starts once #1 and #3 are done');
 
-  const full = refusal(() => w.splits.create(w.ctx({ split: self }), { goal: 'g', parts: Array.from({ length: 97 }, (_, index) => part(`X${index}`)) }));
-  assert.equal(full.message, 'My group has 4 parts and holds 100: I add 1–96 (got 97).');
+  const full = refusal(() => w.splits.create(w.ctx({ split: self }), { goal: 'g', parts: Array.from({ length: 99 }, (_, index) => part(`X${index}`)) }));
+  assert.equal(full.message, 'My group has 2 parts that have not ended and holds 100 of them: I add 1–98 (got 99).');
   const other = refusal(() => w.splits.create(w.ctx({ split: SPLIT }), { goal: 'Deeper', parts: [part('A')] }));
   assert.deepEqual(other, { code: 'conflict', message: 'My group is no longer at work, so I add no parts to it.' });
   const bad = refusal(() => w.splits.create(w.ctx({ split: self }), { goal: 'g', parts: [part('E', { after: [5] })] }));
   assert.equal(bad.message, 'Part #5: after names earlier parts only (#1–#4).');
+});
+
+test('helpers that ended take no place in the group: one that works for days goes on adding them', () => {
+  const w = world({ partsAtOnce: 200 });
+  splitAndEnd(w, [part('Stays')]);
+  const self: SplitTurn = { ...w.lanes.turns[0].turn };
+  const more = (count: number, over: Partial<SplitPartInput> = {}) => w.splits.create(w.ctx({ runId: 'run_part', split: self }), { goal: 'More hands', parts: Array.from({ length: count }, () => part('Helper', over)) });
+  const first = more(99);
+  assert.deepEqual(refusal(() => more(1)), { code: 'conflict', message: 'My group has 100 parts that have not ended and holds 100 of them: I add more when one ends (got 1).' });
+  for (const { id } of first.splits.slice(1)) w.lanes.end(id, 'done', { answer: 'Done.' });
+  const next = more(2, { after: [100] });
+  assert.deepEqual(next.splits.slice(100).map((split) => [split.idx, split.of, split.after]), [[101, 102, [100]], [102, 102, [100]]]);
+  assert.ok(w.lanes.started.includes(next.splits[101]!.id));
 });
 
 test('the input checks, each with a clear sentence, and nothing is stored', () => {

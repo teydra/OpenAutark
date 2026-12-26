@@ -9,7 +9,8 @@
 // under the person's emergency stop, for an archived or missing agent, or a split the split service does not hand out.
 // The lane builds the turn's request from the split service – turnFor (its SplitTurn), inputFor (its brief and its
 // dependencies' results as notes), the group's origin – with reason 'split', a new run id and neither chat nor task;
-// the same TurnExecutor runs it. The person's Stop of an agent in a chat ends its splits there through the split
+// 25.12.2026: a part that stays in a chat (splits/stays.ts) has that chat as its turn's own, and goes first like the agent's own
+// turn when a person wrote there. The same TurnExecutor runs it. The person's Stop of an agent in a chat ends its splits there through the split
 // service (rpc/handlers/messages.ts messages.stop, S13) – dispatcher.interrupt never does (a task's stop is no such Stop).
 // B-083 (owner 08.11.2026: parts are the agent): a lane's turn takes notes (dispatcher.tell – agents.split_tell; the
 // body for every lane is tellRun here) and a model switch inside itself (dispatcher.continueNow with the lane's run:
@@ -26,6 +27,8 @@ import { PARTS_AT_ONCE } from '../../shared/model/splits.ts';
 import { abortTurn, runEntry, setModelInTurn, type RunEntry, type RunningTurns } from './dispatch-runs.ts';
 import { steerNote, type SteerResult, type Taken } from './dispatch-steer.ts';
 import type { FoldRetries } from './dispatch-fold.ts';
+import { stayOf } from '../splits/stays.ts';
+import { newestAsk, worksHere } from './held-chat.ts';
 
 export type LaneStart = 'started' | 'busy' | 'refused';
 
@@ -89,15 +92,18 @@ export class SplitLanes {
       if (this.host.accounts && !this.host.accounts(agent.id)) return 'busy'; // no account can run it: it waits for one (dispatch-gate.ts)
       const split = services.splits?.turnFor(input.splitId);
       if (!split || split.splitId !== input.splitId) return 'refused';
+      const stay = stayOf(services.db, split.splitId);
+      if (stay && !worksHere(services, agent.id)) return 'busy'; // its chat waits for it where its agent works, line for line
       const now = services.clock.now();
       const runId = newId('run', now);
+      const chat = stay ? { conversationId: stay.conversationId } : {};
       const notes = services.splits?.inputFor(input.splitId) ?? [];
       const origin = groupOrigin(services, input.splitId);
       const entry = runEntry({
         runId, agentId: agent.id, lane: laneKey(agent.id, split.splitId), reason: 'split', split,
-        wakeIds: [], attempts: 0, startedAt: now, ...(origin ? { origin } : {}),
+        wakeIds: [], attempts: 0, startedAt: now, ...chat, ...(stay && newestAsk(services, stay.conversationId, stay.seen, { came: stay.came }) ? { person: true } : {}), ...(origin ? { origin } : {}),
       });
-      this.host.runs.launch(services, entry, { runId: entry.runId, agentId: agent.id, reason: 'split', split, notes, ...(origin ? { origin } : {}) });
+      this.host.runs.launch(services, entry, { runId: entry.runId, agentId: agent.id, reason: 'split', split, notes, ...chat, ...(origin ? { origin } : {}) });
       return 'started';
     } catch (error) {
       services.log.warn('split lane could not start', { ...input, error: String(error) });

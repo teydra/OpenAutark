@@ -18,10 +18,17 @@ export function askTarget(db: Db, conversationId: string, seq: number, widget?: 
       `SELECT author_id FROM messages WHERE conversation_id = ? AND seq < ? AND author_kind = 'human' AND kind IN ('text', 'task', 'answer') ORDER BY seq DESC LIMIT 1`,
       [conversationId, seq],
     );
-    if (!row || !isPersonId(row.author_id)) return undefined; // the owner reads every chat and answers there
+    if (!row) return onlyPerson(db, conversationId);
+    if (!isPersonId(row.author_id)) return undefined; // the owner reads every chat and answers there
     const member = db.get<{ member_id: string }>('SELECT member_id FROM members WHERE conversation_id = ? AND member_id = ? AND left_at IS NULL', [conversationId, row.author_id]);
     return member ? row.author_id : undefined;
   } catch {
     return undefined;
   }
+}
+
+/** No line of a person is left (chat/old-lines.ts) or was ever there: the ask goes to the one person of the organisation who is in the chat without the owner. */
+function onlyPerson(db: Db, conversationId: string): string | undefined {
+  const people = db.all<{ member_id: string }>(`SELECT member_id FROM members WHERE conversation_id = ? AND kind = 'human' AND left_at IS NULL LIMIT 2`, [conversationId]);
+  return people.length === 1 && isPersonId(people[0].member_id) ? people[0].member_id : undefined;
 }
