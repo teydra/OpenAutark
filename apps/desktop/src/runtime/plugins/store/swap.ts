@@ -20,7 +20,7 @@ const NOTE = 'swap:';
 const OLD = 'old:';
 
 /** What a move is about to do. `ino`: the side folder's; `name` and `away` only for an update. */
-interface Note { ino: string; record: Omit<StoreRecord, keyof Mark>; name?: string; away?: string }
+interface Note { ino: string; record: Omit<StoreRecord, keyof Mark>; name?: string; away?: string; prior?: string[] }
 
 export interface PlacerDeps {
   plugins: string;
@@ -41,14 +41,17 @@ export class Placer {
   /** Gives a side folder its place as a new plugin; the name it got. */
   async install(side: string, name: string, record: Note['record']): Promise<string> {
     const ino = this.inoOf(side);
-    const note = this.note({ ino, record });
+    // Even when the earlier folder was deleted by hand, a pending note may name this very side folder.
+    // Keep the earlier notes until the move succeeds. After it, only this install may say whose copy it is.
+    const prior = this.deps.kv.list<Note>(STORE_NS, NOTE).filter(({ value }) => value.record.id === record.id).map(({ key }) => key);
+    const note = this.note({ ino, record, prior });
     try {
       this.deps.step?.('move');
       const got = await settle(side, this.deps.plugins, name);
       this.deps.step?.('record');
       this.write(got, record);
+      for (const key of prior) this.off(key); // old: stays for binOld()
       this.off(note);
-      for (const { key } of this.waiting(record.id)) this.off(key); // the new copy is the plugin now, so binOld() may take the old one
       return got;
     } catch (error) {
       if (!(error instanceof Crash) && markOfFolder(side)?.ino === ino) this.off(note); // it never moved
@@ -87,33 +90,42 @@ export class Placer {
    * Ends what an earlier run began, at once and without a wait, since the programs start right after. A folder that something
    * holds just now keeps its note for the next time. `only`: this one note, while other moves may be under way.
    */
-  repair(only?: string): void {
-    for (const { key, value } of this.deps.kv.list<Note>(STORE_NS, NOTE)) {
-      if (only !== undefined && key !== only) continue;
-      try { if (this.repaired(value)) this.off(key); } catch (error) {
+  repair(only?: string): boolean {
+    let ended = false;
+    const notes = this.deps.kv.list<Note>(STORE_NS, NOTE);
+    // A later install names all earlier notes of this plugin. Try it first, regardless of the order of the random keys.
+    const skip = new Set<string>();
+    for (const { key, value } of notes.sort((a, b) => (b.value.prior?.length ?? 0) - (a.value.prior?.length ?? 0))) {
+      if (skip.has(key) || (only !== undefined && key !== only)) continue;
+      const prior = value.prior ?? [];
+      try {
+        if (this.repaired(value)) for (const old of prior) { skip.add(old); this.off(old); }
+        this.off(key);
+        ended = true;
+      } catch (error) {
+        for (const old of prior) skip.add(old); // nothing earlier may speak for it until we know which folder moved
         this.deps.warn?.('an install of the plugin store could not be ended', { error: String(error) });
       }
     }
+    return ended;
   }
 
   /** The folder of this plugin still waits to get back into its place. */
-  aside(id: string): boolean { return this.waiting(id).length > 0; }
-
-  /** The notes of its updates that broke off with the earlier folder put away. */
-  private waiting(id: string): Array<{ key: string }> {
-    return this.deps.kv.list<Note>(STORE_NS, NOTE).filter(({ value: { record, name, away } }) => record.id === id
+  aside(id: string): boolean {
+    return this.deps.kv.list<Note>(STORE_NS, NOTE).some(({ value: { record, name, away } }) => record.id === id
       && name !== undefined && away !== undefined && markOfFolder(path.join(this.deps.plugins, away, name)) !== undefined);
   }
 
+  /** True when the new folder reached its place. Otherwise earlier moves still count. Throws while a folder is held. */
   private repaired(note: Note): boolean {
     const { plugins } = this.deps;
     const got = folderNames(plugins).find((name) => !name.startsWith('.') && markOfFolder(path.join(plugins, name))?.ino === note.ino);
     if (got !== undefined) { this.write(got, note.record); return true; } // it has its place; its record may be missing
-    if (note.name === undefined || note.away === undefined) return true;
+    if (note.name === undefined || note.away === undefined) return false;
     const old = path.join(plugins, note.away, note.name);
-    if (!markOfFolder(old)) { this.empty(note.away); return true; }
+    if (!markOfFolder(old)) { this.empty(note.away); return false; }
     if (!markOfFolder(path.join(plugins, note.name))) { renameSync(old, path.join(plugins, note.name)); this.empty(note.away); }
-    return true; // a folder somebody put into the place stays there, and the old one goes to the Recycle Bin
+    return false; // a folder somebody put into the place stays there, and the old one goes to the Recycle Bin
   }
 
   /** The folders of before that no plugin is any more. One that something holds stays and is tried again later. */

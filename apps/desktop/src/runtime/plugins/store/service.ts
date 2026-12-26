@@ -126,7 +126,7 @@ export class PluginStore {
   async tick(): Promise<void> {
     await this.sides.sweep();
     if (!this.busy.size) {
-      this.placer.repair();
+      if (this.placer.repair()) this.deps.plugins().changed();
       await this.placer.binOld();
       this.records.follow();
     }
@@ -356,9 +356,9 @@ export class PluginStore {
 
   private async first(id: string, side: Side, record: Omit<StoreRecord, 'ino' | 'born'>, still?: () => void): Promise<string> {
     await this.mustBe(side, []);
-    for (const { name, record: old } of this.records.all()) if (old.id === id && !existsSync(path.join(this.root, name))) this.records.drop(name); // its folder was deleted by hand
     still?.();
     const name = await this.placer.install(side.folder, nameOf(id), record);
+    for (const { name, record: old } of this.records.all()) if (old.id === id && !existsSync(path.join(this.root, name))) this.records.drop(name); // its folder was deleted by hand
     this.deps.forgetChoice?.(name);
     void this.deps.signal?.({ t: 'use', entry: id }).catch(() => undefined);
     return name;

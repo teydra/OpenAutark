@@ -27,7 +27,7 @@ import { markOf, ORDERS, reportKey, type First, type Order, type Why } from './o
 import { reportsOf } from './report.ts';
 import { cameNow, concerns, decide, forCompany, ranked, reaches, type CameBy, type Side, type Verdict } from './rules.ts';
 import { noteKey, type HeldOrder, type OrderName, type OrderRows, type RowChange } from './store.ts';
-import { whyOf } from './why.ts';
+import { heldFolder, whyOf } from './why.ts';
 
 /** Rows of one sync round are one pass. */
 const GATHER_MS = 50;
@@ -56,7 +56,7 @@ export interface OrderWorkerDeps {
 
 /** An order stopped counting while it was being done. */
 class CountsNoMore extends Error {}
-/** `changed` is undefined when it was so already. `again`: it stopped counting meanwhile, so all is looked at anew. `later`: the store cannot be reached. `wait`: what it names is not here yet. */
+/** `changed` is undefined when it was so already. `again`: it stopped counting meanwhile, so all is looked at anew. `later`: the store or a folder must wait. `wait`: what it names is not here yet. */
 type Outcome = { is: 'done'; changed: Changed | undefined; folder?: string } | { is: 'again' } | { is: 'later' } | { is: 'wait' } | { is: 'ended'; why?: Why } | { is: 'failed'; why: Why };
 
 /** An order that waits for a yes, and the mark a yes to exactly it names. `installs`: what that yes puts on this PC. `agreed`: it has that yes and is not done yet. */
@@ -185,6 +185,7 @@ export class OrderWorker {
       if (this.stopped) return;
       // one that cannot be looked at holds up none of the others
       try { await this.about(orders); } catch (error) {
+        if (heldFolder(error)) this.retryAt(this.deps.now() + RETRY_MS);
         this.deps.log?.warn('the orders for a plugin could not be looked at', { plugin: orders[0].order.plugin, error: String(error) });
       }
     }
@@ -295,7 +296,7 @@ export class OrderWorker {
     const stands = this.stands(held);
     if (stands !== 'ask' && stands !== 'run') return { is: 'again' };
     const so: Outcome = { is: 'done', changed: undefined };
-    if (!here && store.aside(order.plugin)) return { is: 'failed', why: 'other' }; // it comes back by itself, so it is not gone
+    if (!here && store.aside(order.plugin)) return this.later(); // the folder comes back by itself
     if (!here) { // it was here while this order waited: the person here removed it since
       if (order.want === 'remove') return so;
       return this.installs(order) && !rows.met(order) ? undefined : { is: 'ended', why: 'absent' };
@@ -324,6 +325,7 @@ export class OrderWorker {
     if (wait && this.deps.now() < wait.at) { this.retryAt(wait.at); return { is: 'later' }; }
     try { return await this.do(held); } catch (error) {
       this.going = undefined;
+      if (order.want === 'remove' && heldFolder(error)) return this.later();
       const removed = this.deps.rows.met(order) && !await this.met.folderOf(order.plugin) && !this.deps.store.aside(order.plugin); // under the store's hands
       if (removed || error instanceof CountsNoMore || this.isOver(order)) return { is: 'again' }; // a no takes no other word in its place
       const why = whyOf(error);
@@ -349,6 +351,7 @@ export class OrderWorker {
     const { rows, store } = this.deps;
     if (order.want === 'bar') return this.choice.setBar(order) ? { is: 'done', changed: undefined } : { is: 'ended' };
     const before = await this.met.folderOf(order.plugin);
+    if (!before && store.aside(order.plugin)) return this.later();
     const installs = this.installs(order);
     if (installs && (order.want === 'install' || !before)) {
       const { pin, access } = installs;
@@ -359,6 +362,7 @@ export class OrderWorker {
       const folder = await store.ordered(order.plugin, {
         ...pin, access, clicked: this.saidYes(order), still: () => this.goes(held), placed: pause,
         came: (record) => { // removed since, also when it came only meanwhile; or installed by the person here, and a pause does not meet their own
+          if (!record && store.aside(order.plugin)) throw new CountsNoMore('The earlier folder will come back.');
           if (record ? !before && order.want !== 'install' : before || rows.met(order)) throw new CountsNoMore('The plugin is not here as it was any more.');
           return cameWith(record);
         },
@@ -375,7 +379,12 @@ export class OrderWorker {
     };
     if (before && order.want === 'remove') { // not while the store has the folder in its hands
       const leaves = (): void => { goes(); this.met.leaves(order); };
-      try { await store.inTurn(order.plugin, () => this.deps.plugins.remove(before.name, leaves)); } finally { this.met.left(); }
+      try { await store.inTurn(order.plugin, () => this.deps.plugins.remove(before.name, leaves)); }
+      catch (error) {
+        // The folder may have got another name or been put away by an update while this removal stood in line.
+        if (whyOf(error) === 'gone' && !store.holds(before.name, order.plugin)) throw new CountsNoMore('The folder moved.');
+        throw error;
+      } finally { this.met.left(); }
       return { is: 'done', changed: 'removed' };
     }
     goes();
@@ -383,7 +392,10 @@ export class OrderWorker {
     return { is: 'done', changed: this.choice.setPause(order, before.name), folder: before.name };
   }
 
-  // ---- the store cannot be reached ----
+  // ---- retries ----
+
+  /** A held folder or an unfinished repair: leave even a question standing, and look again in a minute. */
+  private later(): Outcome { this.retryAt(this.deps.now() + RETRY_MS); return { is: 'later' }; }
 
   private tryLater(order: Order, count: number): void {
     const at = this.deps.now() + Math.min(MAX_RETRY_MS, RETRY_MS * 2 ** (count - 1));

@@ -190,23 +190,18 @@ test('nor does a resume, when only the pause before it had met the plugin', asyn
   assert.deepEqual(how(one, order), [false, 'ended', 'absent']);
 });
 
-for (const want of ['install', 'remove'] as const) {
-  test(`an update that broke off, its earlier folder still held: an order to ${want} says that it failed, not that the plugin is gone`, async (t) => {
-    let breaks = false;
-    const one = await pc(t, 'cleo-1', { store: { step: (at) => { if (breaks && at === 'move') { breaks = false; throw new Crash('held'); } } } });
-    await one.stands(one.send(one.s.put(CLOCK, PAGE), COMPANY, 'human'), 'done');
-    await rest();
-    breaks = true;
-    let order = one.send(one.s.put(CLOCK, LATER), COMPANY, 'human');
-    await over(one, order);
-    assert.match(one.warned.join('\n'), /could not be carried out.*held/, 'the log names what held it');
-    if (want === 'remove') { order = one.send(one.s.put(CLOCK, LATER), COMPANY, 'human', { want }); await over(one, order); }
-    assert.deepEqual(how(one, order), [false, 'failed', 'other']);
-    one.w.store.start(); // the next start of Autark, or an hour later
-    await rest();
-    assert.deepEqual(how(one, order), [true, 'failed', 'other']);
-  });
-}
+test('an update that broke off with the earlier folder held says why, even after it comes back', async (t) => {
+  let breaks = false;
+  const one = await pc(t, 'cleo-1', { store: { step: (at) => { if (breaks && at === 'move') throw new Crash('held'); } } });
+  await one.stands(one.send(one.s.put(CLOCK, PAGE), COMPANY, 'human'), 'done');
+  breaks = true;
+  const order = one.send(one.s.put(CLOCK, LATER), COMPANY, 'human');
+  await over(one, order);
+  assert.match(one.warned.join('\n'), /could not be carried out.*held/, 'the log names what held it');
+  assert.deepEqual(how(one, order), [false, 'failed', 'other']);
+  await one.w.store.tick();
+  assert.deepEqual(how(one, order), [true, 'failed', 'other']);
+});
 
 test('an install that failed while the plugin lay here does not come back with a pause after it was removed', async (t) => {
   const one = await pc(t, 'cleo-1');
