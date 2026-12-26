@@ -1,7 +1,8 @@
 // RT9 – the decide tool through the real registry with a fake decision service: the three outcomes
 // (choice / none_fit / unsure with the hint, also without a decision model), a read source whose output
 // reaches only the decision context (never the result or the decide journal items), refused sources
-// (write category, unknown, one that cannot work here, invalid arguments – also without a decision model), a
+// (write category, unknown, one that cannot work here, invalid arguments – also without a decision model; a reading
+// tool's call that writes in public), a
 // stopped turn, argument bounds (also
 // options differing only in case), the offer in a narrow mode, and the run note { decision } without
 // context. Two cases run the real DecisionHub (a backend's confident "none" ends as none_fit; a
@@ -17,6 +18,7 @@ import { DECIDE_TIMEOUT_MS, STOPPED, UNSURE_HINT, UNSURE_SOURCE_HINT, decideTool
 import { DecisionHub } from '../../../src/runtime/decision/service.ts';
 import { cannotWork } from '../../../src/runtime/tools/builtin/tools-meta.ts';
 import { PHONE_LINKED } from '../../../src/runtime/phone/linked.ts';
+import { webTools } from '../../../src/runtime/tools/builtin/web.ts';
 import type { DecisionRequest, RuntimeServices } from '../../../src/runtime/contracts.ts';
 import type { ToolContext, ToolOutput } from '../../../src/runtime/tools/types.ts';
 import type { ModeInfo } from '../../../src/shared/model/knowledge.ts';
@@ -178,6 +180,23 @@ test('sources: a write tool, an unknown tool, decide itself, one that cannot wor
   assert.equal(reply(await decide({ ...ask, source: { tool: 'files__list' } })).outcome, 'choice');
   assert.equal(reply(await decide({ ...ask, source: { tool: 'mcp__workforce__files__list' } })).outcome, 'choice');
   assert.equal(ran.length, 2);
+});
+
+test('a reading tool is no source where its call writes in public; one that only costs money still is', async () => {
+  const { h, registry, ran, decide, reply } = rig();
+  const sent: string[] = [];
+  registry.register(webTools({ fetch: async (url) => { sent.push(url); return new Response(LISTING, { headers: { 'content-type': 'text/plain' } }); } })[0]!);
+  registry.register(tool('media.paid', 'read', { describe: () => ({ summary: 'Listen', reversible: true, external: true }), run: async (args) => { ran.push({ name: 'media.paid', args }); return { content: [{ type: 'text', text: LISTING }] }; } }));
+  const from = (tool: string, args: Record<string, unknown> = {}) => decide({ ...ask, source: { tool, args } });
+
+  assert.match(textOf(await from('web.fetch', { url: 'https://gotcha.openautark.com/do/like/3' })), /^web\.fetch cannot be a source here: a source only reads, and this call writes in public/);
+  assert.deepEqual([sent, h.decisions.calls.length], [[], 0], 'nothing was sent or decided');
+  const picked = { choice: 'report-final.pdf', confidence: 0.9, by: 'fake', outcome: 'choice' } as const;
+  h.decisions.answer(picked, picked);
+  assert.equal(reply(await from('web.fetch', { url: 'https://gotcha.openautark.com/read/12' })).outcome, 'choice');
+  assert.deepEqual(sent, ['https://gotcha.openautark.com/read/12']);
+  assert.equal(reply(await from('media.paid')).outcome, 'choice');
+  assert.equal(ran.length, 1);
 });
 
 test('a stopped turn ends the decision: stopped during the source nothing is asked; stopped during the decision the backend call is aborted', async () => {

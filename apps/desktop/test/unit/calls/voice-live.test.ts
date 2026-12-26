@@ -161,7 +161,6 @@ test('Auto: codex-live on a plan account first, then the paid engines while the 
   const off = choice({ accounts: [key] });
   assert.equal(off[0].offer.available, false);
   assert.equal(off[0].offer.why, 'needs a ChatGPT plan login in Settings › Models');
-  assert.equal(off[0].offer.unofficial, true);
   const locked = choice({ mayBill: () => false });
   assert.deepEqual(ids(locked), ['codex-live'], 'the cost lock keeps gpt-live out');
   assert.equal(locked.find((candidate) => candidate.offer.id === 'gpt-live')!.offer.why, 'paid use is off');

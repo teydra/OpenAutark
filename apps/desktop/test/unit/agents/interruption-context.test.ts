@@ -16,6 +16,7 @@ import { dueText } from '../../../src/runtime/context/time.ts';
 import { TurnExecutor } from '../../../src/runtime/agents/turn.ts';
 import { finishTurn } from '../../../src/runtime/agents/turn-finish.ts';
 import { WorkforceError } from '../../../src/shared/errors.ts';
+import { HUMAN_ID } from '../../../src/shared/ids.ts';
 import { setup } from './fixture.ts';
 
 /** The recovery wake's note (system/install-record.ts): a restart line, which the cut-off note replaces. */
@@ -190,7 +191,7 @@ test('merged notes keep per-event attribution; app retries are never the AI\'s o
   assert.match(lines[0], /^\[note · Thu 1 Jan 00:00\] Send the invoice$/);
   assert.match(lines[1], /^\[note · Thu 1 Jan 00:00\] The app restarted$/, 'one label for every note, never a reason word');
   assert.doesNotMatch(lines.join('\n'), /Note from the app|My own scheduled note|retry/);
-  const task = { id: 'task_1', title: 'Montagstest 16.11.: Lumo auf Felix\' echtem Android-Handy (Chrome) vorbereiten und prüfen' };
+  const task = { id: 'task_1', title: 'Montagstest 16.11.: Lumo auf Felix\' echtem Android-Handy (Chrome) vorbereiten und prüfen', createdBy: HUMAN_ID };
   assert.match(noteLines({ reason: 'task', notes: [{ text: 'I continue this task.', at: 0 }] }, 'UTC', task)[0], /^\[note · [^·]+ · task_1 "Montagstest 16\.11\.: Lumo auf Felix' echtem Android-Handy \(C…"\] I continue/);
   const reminder = noteLines({ reason: 'schedule', notes: [{ text: 'Look again', at: 0 }] }, 'UTC', task);
   assert.match(reminder[0], /^\[note · [^·]+ · task_1 "Montagstest[^"]*"\] Look again$/, 'a wake for a task names it');

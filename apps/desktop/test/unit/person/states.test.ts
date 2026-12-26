@@ -6,7 +6,7 @@ import assert from 'node:assert/strict';
 import { writeFileSync } from 'node:fs';
 import { WorkforceError } from '../../../src/shared/errors.ts';
 import type { MyIdDeps } from '../../../src/runtime/person/service.ts';
-import { cardOf, plain } from '../../../src/runtime/person/notes.ts';
+import { cardOf, Notes, plain } from '../../../src/runtime/person/notes.ts';
 import { PersonStore } from '../../../src/runtime/person/store.ts';
 import { ANNA, open, root, TWO } from './app.ts';
 import { comesIn, home, press, until, type Home } from './homes.ts';
@@ -30,6 +30,7 @@ test('a key that does not open right now: "sealed", nothing begins, and it goes 
   await office.restart({ clock: { now: () => now } as MyIdDeps['clock'] });
   const sealed = await office.get();
   assert.deepEqual([sealed.is, sealed.number, sealed.devices], ['sealed', undefined, []]);
+  await assert.rejects(office.service.first({}, press()), { code: 'unavailable', message: "The key of this device can't be opened right now. Try again in a minute." });
   await rest();
   assert.equal(record(office), was);
   office.service.wake();
@@ -64,7 +65,7 @@ test('the menu alone tries a sealed key again', async (t) => {
   await until('it speaks again', async () => (await office.get()).is === 'in');
 });
 
-test('a key made on another PC: "copied", though the list is whole, and only a press begins anew', async (t) => {
+test('a key made on another PC: "copied", though the list is whole, and only an explicit replacement begins anew', async (t) => {
   const office = await home(t, 'Office', undefined);
   await office.service.start();
   const { root: before, me } = office.pc.store.look();
@@ -76,10 +77,70 @@ test('a key made on another PC: "copied", though the list is whole, and only a p
   await rest();
   assert.equal(office.pc.store.look().root, before);
   await assert.rejects(office.service.first({}, {} as never), (error: unknown) => error instanceof WorkforceError && error.code === 'forbidden');
-  assert.equal(office.pc.store.look().root, before);
-  assert.equal((await office.service.first({}, press())).is, 'in');
+  const was = record(office);
+  await assert.rejects(office.service.first({}, press()), { code: 'conflict', message: 'This device already has a My ID.' });
+  assert.ok(record(office) === was);
+  assert.equal((await office.service.first({ instead: true }, press())).is, 'in');
+  assert.equal(Object.keys(new Notes(office.pc.store.notes).read().knows).length, 0);
   assert.notEqual(office.pc.store.look().root, before);
   assert.notEqual(office.pc.store.look().me, me);
+});
+
+for (const state of ['copied', 'sealed'] as const) {
+  test(`a press alone keeps a ${state} key: once it opens, both devices see each other again`, async (t) => {
+    const at = await meetingServer(t);
+    const office = await home(t, 'Office', at), laptop = await home(t, 'Laptop', at);
+    await office.service.start();
+    await comesIn(laptop, office);
+    const old = laptop.pc.me, mark = laptop.pc.mark;
+    let locked = true;
+    if (state === 'copied') laptop.pc.mark = 'another machine';
+    else laptop.pc.seal = { ...seal, open: async (bytes) => { if (locked) throw new Error('locked'); return seal.open(bytes); } };
+    await laptop.restart();
+    assert.equal((await laptop.get()).is, state);
+    const was = record(laptop);
+    await assert.rejects(laptop.service.first({}, press()), { code: state === 'copied' ? 'conflict' : 'unavailable' });
+    assert.ok(record(laptop) === was);
+    laptop.pc.mark = mark;
+    locked = false;
+    laptop.service.wake();
+    await until('the same devices are online', async () => (await laptop.get()).devices.some(({ online }) => online)
+      && (await office.get()).devices.some(({ online, key }) => online && key === old));
+    assert.ok(laptop.pc.me === old);
+  });
+
+  test(`an explicit replacement tries a ${state} key again and leaves with it when it opens`, async (t) => {
+    const office = await home(t, 'Office', undefined);
+    await office.service.start();
+    const old = office.pc.me, mark = office.pc.mark;
+    let locked = true;
+    if (state === 'copied') office.pc.mark = 'another machine';
+    else office.pc.seal = { ...seal, open: async (bytes) => { if (locked) throw new Error('locked'); return seal.open(bytes); } };
+    await office.restart({ timers: { set: () => 0, clear: () => undefined } });
+    assert.equal((await office.get()).is, state);
+    office.pc.mark = mark;
+    locked = false;
+    assert.equal((await office.service.first({ instead: true }, press())).is, 'in');
+    assert.ok(office.pc.me !== old);
+    assert.equal(Object.keys(new Notes(office.pc.store.notes).read().knows).length, 1);
+  });
+}
+
+test('an explicit replacement can begin anew when the old key still does not open', async (t) => {
+  const office = await home(t, 'Office', undefined);
+  await office.service.start();
+  const old = office.pc.me;
+  let tried = 0, making = false;
+  office.pc.seal = { ...seal,
+    seal: async (plain) => { making = true; return seal.seal(plain); },
+    open: async (bytes) => { if (!making) { tried++; throw new Error('locked'); } return seal.open(bytes); },
+  };
+  await office.restart({ timers: { set: () => 0, clear: () => undefined } });
+  assert.equal((await office.get()).is, 'sealed');
+  assert.equal((await office.service.first({ instead: true }, press())).is, 'in');
+  assert.ok(office.pc.me !== old);
+  assert.equal(tried, 2);
+  assert.equal(Object.keys(new Notes(office.pc.store.notes).read().knows).length, 0);
 });
 
 test('until the key was opened once, nobody sees the number or the devices of a list that may be a copy', async (t) => {

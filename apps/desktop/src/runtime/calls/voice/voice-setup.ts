@@ -26,9 +26,11 @@ export function candidatesNow(s: RuntimeServices, held: Held[]): EngineCandidate
   const now = s.clock.now();
   const accounts = quiet(() => s.accounts.list(), []);
   const socket = realtimeChoice(s);
+  const catalog = quiet(() => s.catalog.list(), []);
   const socketLocked = !socket && quiet(() => realtimeRefusal(s).message.startsWith('Paid use is off'), false);
   return engineCandidates({
     accounts, realtime: settings?.voice?.realtime ?? 'off', pick: settings?.voice?.engine, socket, socketLocked,
+    listed: (account) => catalog.filter((entry) => entry.provider === account.provider && (!entry.accounts.length || entry.accounts.includes(account.id))).map((entry) => entry.model),
     mayBill: (account) => withinPlan(s.settings, [account], now).length > 0,
     liveOn: (accountId) => held.filter((one) => one.accountId === accountId && one.engine === 'codex-live' && !one.closed).length,
     held: (account) => { const hold = holdOf(account, now); return hold && `${hold.limited ? 'limit' : 'cooling'} until ${stampText(hold.until, profileZone(s), now)}`; },
@@ -115,7 +117,7 @@ export function nameSpeaker(s: RuntimeServices, held: Held, label: string, heard
 
 export function voiceState(held: Held, candidate: EngineCandidate): CallVoiceState {
   return { engine: held.engine, model: held.model, transport: TRANSPORT[held.engine], ...(candidate.account ? { account: candidate.account.label } : {}), paid: candidate.offer.paid,
-    ...(candidate.offer.unofficial ? { unofficial: true as const } : {}), mode: 'live', wordsSpoken: 0,
+    mode: 'live', wordsSpoken: 0,
     ...(held.own ? { agentId: held.agentId } : {}) }; // a device's realtime session
 }
 

@@ -8,12 +8,15 @@ import assert from 'node:assert/strict';
 import { randomBytes, webcrypto } from 'node:crypto';
 import { connectSecure, type SecureChannel, type SocketLike } from '../../../src/runtime/devices/channel.ts';
 import { fingerprintOf, fromB64url } from '../../../src/runtime/devices/keys.ts';
-import { HEAVY, KNOCKS, LAST_MS, Links, type LinksDeps } from '../../../src/runtime/person/links.ts';
+import { HEAVY, KNOCKS, LAST_MS, Links, PLACE_MS, PLACES, type LinksDeps } from '../../../src/runtime/person/links.ts';
 import { Notes } from '../../../src/runtime/person/notes.ts';
-import { MAX_WAITING } from '../../../src/runtime/person/line.ts';
+import { entryId, MAX_WAITING } from '../../../src/runtime/person/line.ts';
 import { BACK_MS, CALM, FIRST_MS, LONGEST_MS, OPENING } from '../../../src/runtime/person/patience.ts';
+import { MOST } from '../../../src/runtime/person/whom.ts';
+import { joinText } from '../../../src/shared/person/index.ts';
 import { socketPair } from '../devices/socket-pair.ts';
 import { BEGIN, joins, pc, removes, type Pc } from './pcs.ts';
+import { add, joinOf, key, type Key } from './people.ts';
 import { fakeTimers, type FakeTimers } from './timers.ts';
 
 const MINUTE = 60_000;
@@ -24,9 +27,9 @@ const fpOf = (key: string): string => fingerprintOf(fromB64url(key));
 interface Site {
   pc: Pc;
   links: Links;
-  /** How often the list was read, told, one was to be written down, a connection was signed for, something changed here, and the
-   *  last line of a removed device was gone. */
-  seen: { looks: number; gives: number; takes: number; signs: number; changed: number; ends: number };
+  /** How often the list was read, told, one was to be written down, a connection was signed for, something changed here, the
+   *  last line of a removed device was gone, and the meeting server had to hear of other pins. */
+  seen: { looks: number; gives: number; takes: number; signs: number; changed: number; ends: number; others: number };
   /** What fails here while it is set. */
   fails: { give?: string; take?: boolean };
   notes: Notes;
@@ -62,7 +65,7 @@ function net(): Net {
 function site(t: TestContext, { time, at }: Net, one: Pc): Site {
   one.now = time.now;
   const { store, speaker } = one;
-  const seen = { looks: 0, gives: 0, takes: 0, signs: 0, changed: 0, ends: 0 };
+  const seen = { looks: 0, gives: 0, takes: 0, signs: 0, changed: 0, ends: 0, others: 0 };
   const fails: Site['fails'] = {};
   const notes = new Notes(store.notes);
   const links: Links = new Links({
@@ -76,7 +79,7 @@ function site(t: TestContext, { time, at }: Net, one: Pc): Site {
     ways: [(fp) => { const there = at.get(fp); if (!there) return undefined; const [mine, other] = socketPair(); there(other); return Promise.resolve(mine); }],
     sign: (data) => { seen.signs++; return fromB64url(speaker.sign(data)); },
     changed: () => { seen.changed++; if (one.is === 'out') links.end(() => { seen.ends++; }); else links.tell(); }, // as the service does it
-    noted: () => undefined, others: () => undefined,
+    noted: () => undefined, others: () => { seen.others++; },
   });
   at.set(fpOf(one.me), (wire, from = 'meeting') => void links.answer(wire, from));
   t.after(() => links.stop());
@@ -105,15 +108,15 @@ class Stolen {
   constructor(at: Net, one: Pc) { this.#net = at; this.pc = one; }
 
   /** Opens a line to `to` now; undefined: it was refused. */
-  async open(to: Pc): Promise<{ channel: SecureChannel; heard: { t: string }[]; closed(): boolean } | undefined> {
+  async open(to: Pc): Promise<{ channel: SecureChannel; heard: { t: string; left?: boolean }[]; closed(): boolean } | undefined> {
     const [mine, other] = socketPair();
     this.#net.at.get(fpOf(to.me))!(other);
     const self = { deviceId: 'my-id', publicKey: fromB64url(this.pc.me), sign: (data: Uint8Array) => fromB64url(this.pc.speaker.sign(data)) };
     let channel: SecureChannel;
     try { channel = await connectSecure(mine, self, fpOf(to.me)); } catch { return undefined; }
-    const heard: { t: string }[] = [];
+    const heard: { t: string; left?: boolean }[] = [];
     let closed = false;
-    channel.onMessage((message) => { heard.push(message as { t: string }); });
+    channel.onMessage((message) => { heard.push(message as { t: string; left?: boolean }); });
     channel.onClose(() => { closed = true; });
     await this.#net.settle();
     if (closed) return undefined;
@@ -239,7 +242,7 @@ test('opening lines without end: only so many handshakes, no list read for them,
   assert.ok(a.links.online(laptop.me));
 });
 
-test('whoever fills one way with lines that prove nothing does not close the other', async (t) => {
+test('lines that prove nothing count on their own way: the other way stays open', async (t) => {
   const { office, laptop } = await people(t, ['office'], ['laptop', 'office']) as Record<'office' | 'laptop', Pc>;
   const at = net();
   const a = site(t, at, office);
@@ -389,6 +392,123 @@ test('a removed device says nothing after its last word, and nothing it hears th
   assert.deepEqual([JSON.stringify(list(phone)), p.seen.takes - takes, p.seen.gives - gives, office.speaker.trusts(phone.me)], [held, 0, 0, false]);
 });
 
+const pubs = ({ links }: Site): string[] => links.pins().map(({ pub }) => pub);
+
+/** The laptop left while no other device was there, and says so to the office on a new line. It never heard of the tablet, which the
+ *  office holds, so their lists stay different ones. */
+async function leaves(t: TestContext) {
+  const { office, laptop, tablet } = await people(t, ['office'], ['laptop', 'office'], ['tablet', 'office']) as Record<'office' | 'laptop' | 'tablet', Pc>;
+  const at = net();
+  const [a, c] = [site(t, at, office), site(t, at, tablet)];
+  a.links.reach(); c.links.reach();
+  await at.pass(MINUTE);
+  assert.ok(a.links.online(tablet.me));
+  laptop.speaker.leave();
+  const given = laptop.speaker.give(office.me);
+  assert.ok(given && 'list' in given);
+  const one = new Stolen(at, laptop);
+  const line = (await one.open(office))!;
+  line.channel.send(one.says(given.list));
+  await at.pass(1_000);
+  return { at, office, laptop, tablet, a, c, one, line };
+}
+
+test('a device that left hears that this is known, whatever else the other one holds; that line stands until it closes it, for ten seconds at most', async (t) => {
+  const { at, office, laptop, tablet, a, one, line } = await leaves(t);
+  assert.deepEqual(line.heard.map(({ t: kind, left }) => [kind, left]), [['list', undefined], ['have', true]]);
+  assert.ok(!has(office, laptop) && !has(tablet, laptop));
+  assert.deepEqual([line.closed(), pubs(a), a.links.known()], [false, [tablet.me, laptop.me], [fpOf(tablet.me)]], 'the way to it stays, and nobody looks for it');
+  assert.equal(await one.open(office), undefined, 'no other line');
+  const { others } = a.seen;
+  await at.pass(LAST_MS - 2_000);
+  assert.deepEqual([line.closed(), a.seen.others - others], [false, 0]);
+  await at.pass(3_000);
+  assert.deepEqual([line.closed(), a.seen.others - others, pubs(a)], [true, 1, [tablet.me]]);
+
+  const other = await leaves(t);
+  const before = other.a.seen.others;
+  other.line.channel.close();
+  await other.at.settle();
+  assert.deepEqual([other.a.links.online(other.laptop.me), other.a.seen.others - before, pubs(other.a)], [false, 1, [other.tablet.me]], 'closed by the other side: done at once');
+});
+
+test('after that word nothing more is told on the line of a device that left, and nothing it says counts', async (t) => {
+  const { at, office, laptop, tablet, a, c, one, line } = await leaves(t);
+  c.links.stop(); // nobody else tells the office a list
+  await at.settle();
+  assert.equal(await joins(await pc(t, 'phone'), tablet), 'in');
+  const [said, held, { takes }] = [line.heard.length, JSON.stringify(list(office)), a.seen];
+  a.links.tell(); a.links.reach(); a.links.wake();
+  for (const message of [one.says(list(tablet)), { t: 'have', v: 1, h: 'other' }, { t: 'have', v: 1, h: 'other', left: true }, { t: 'heard', v: 1 }]) line.channel.send(message);
+  await at.pass(LAST_MS - 2_000);
+  assert.deepEqual([line.heard.length - said, line.closed(), a.seen.takes - takes, JSON.stringify(list(office)) === held], [0, false, 0, true]);
+  assert.equal(a.notes.read().told[laptop.me], undefined);
+});
+
+test('a device that left hears it on the line it has also when another one brought the news', async (t) => {
+  const { office, laptop, tablet } = await people(t, ['office'], ['laptop', 'office'], ['tablet', 'office']) as Record<'office' | 'laptop' | 'tablet', Pc>;
+  const at = net();
+  const [a, c] = [site(t, at, office), site(t, at, tablet)];
+  a.links.reach(); c.links.reach();
+  await at.pass(MINUTE);
+  const line = (await new Stolen(at, laptop).open(office))!;
+  laptop.speaker.leave();
+  const given = laptop.speaker.give(office.me);
+  assert.ok(given && 'list' in given);
+  assert.equal(tablet.speaker.take(laptop.me, given.list)?.news, 1);
+  c.links.tell();
+  await at.pass(2_000);
+  const { t: kind, left } = line.heard.at(-1)!;
+  assert.deepEqual([has(office, laptop), kind, left, line.closed()], [false, 'have', true, false]);
+});
+
+test('the device that left notes who knows it, and closes that line itself', async (t) => {
+  const { office, laptop, tablet } = await people(t, ['office'], ['laptop', 'office'], ['tablet', 'office']) as Record<'office' | 'laptop' | 'tablet', Pc>;
+  const id = entryId(laptop.speaker.leave());
+  const at = net();
+  const [a, b] = [site(t, at, office), site(t, at, laptop)];
+  b.notes.change((kept) => { kept.knows = { [id]: [], 'a removal it signed before': [] }; });
+  a.links.reach(); b.links.reach();
+  await at.pass(LAST_MS / 2);
+  assert.ok(has(office, tablet) && !has(laptop, tablet), 'the office holds more, and a device that left takes no list');
+  assert.deepEqual([{ ...b.notes.read().knows }, a.links.online(laptop.me), b.links.online(office.me), pubs(a), pubs(b)], [{ [id]: [office.me], 'a removal it signed before': [] }, false, false, [tablet.me], []]);
+});
+
+test('the device that left closes the line on the answer, without waiting for another turn or the other side', async (t) => {
+  const { office, laptop } = await people(t, ['office'], ['laptop', 'office']) as Record<'office' | 'laptop', Pc>;
+  const id = entryId(laptop.speaker.leave());
+  const at = net();
+  const b = site(t, at, laptop);
+  b.notes.change((kept) => { kept.knows[id] = []; });
+  const line = (await new Stolen(at, office).open(laptop))!;
+  await at.pass(1_000); // after the pause for telling the list, the answer can have its turn at once
+  line.channel.send({ t: 'have', v: 1, h: 'other', left: true });
+  await at.settle();
+  assert.deepEqual([b.notes.read().knows[id]?.includes(office.me), line.closed(), b.links.online(office.me)], [true, true, false]);
+});
+
+test('the mark says something to a device that left and to nobody else: one that is in tells its list again and notes nothing', async (t) => {
+  const { office, laptop, tablet } = await people(t, ['office'], ['laptop', 'office'], ['tablet', 'office']) as Record<'office' | 'laptop' | 'tablet', Pc>;
+  const at = net();
+  const a = site(t, at, office);
+  a.notes.change((kept) => { kept.knows.removal = []; });
+  const line = (await new Stolen(at, laptop).open(office))!;
+  removes(office, tablet.me); // nobody told it yet, so an answer with another digest makes the office tell
+  line.channel.send({ t: 'have', v: 1, h: 'other', left: true });
+  await at.pass(1_000);
+  assert.deepEqual([line.heard.map(({ t: kind }) => kind), line.closed(), { ...a.notes.read().knows }], [['list', 'list'], false, { removal: [] }]);
+});
+
+test('the meeting server takes so many devices and no more: one that left has a place there only while one is free', async (t) => {
+  const { office, laptop, a, line } = await leaves(t);
+  const root = { pub: office.store.look().root! } as Key;
+  const [first, join] = [key('first'), joinOf('first')];
+  assert.equal(typeof office.speaker.letIn({ key: first.pub, join, sig: first.sign(joinText(root.pub, office.me, first.pub, join)) }), 'object');
+  assert.deepEqual([pubs(a).length, pubs(a).at(-1)], [3, laptop.me]);
+  assert.ok(office.speaker.take(first.pub, Array.from({ length: MOST - 2 }, (_, i) => add(root, first, key(`more ${i}`)))));
+  assert.deepEqual([pubs(a).length, pubs(a).includes(laptop.me), line.closed()], [MOST, false, false]);
+});
+
 test('a list that cannot be told or written down now: the others hear theirs, and that one is there again', async (t) => {
   const { office, laptop, tablet } = await people(t, ['office'], ['laptop', 'office'], ['tablet', 'office']) as Record<'office' | 'laptop' | 'tablet', Pc>;
   const at = net();
@@ -438,6 +558,19 @@ test('heavy messages cost more than light ones, and a list as long as they get i
   assert.ok(await thief.open(office), 'and again after the short wait');
 });
 
+test('the clock was set back an hour: a device that lost its line is there again at once with a new one', async (t) => {
+  const { office, laptop } = await people(t, ['office'], ['laptop', 'office']) as Record<'office' | 'laptop', Pc>;
+  const [opens, other] = fpOf(office.me) < fpOf(laptop.me) ? [office, laptop] : [laptop, office];
+  const at = net();
+  const [a] = [site(t, at, opens), site(t, at, other)];
+  a.links.reach();
+  await at.pass(MINUTE);
+  assert.ok(a.links.online(other.me));
+  at.time.at -= 60 * MINUTE;
+  const line = await new Stolen(at, other).open(opens);
+  assert.ok(line && a.links.online(other.me), 'the line opened here is a minute old, whatever the clock says');
+});
+
 test('stopped: no line stays and none comes', async (t) => {
   const { office, laptop } = await people(t, ['office'], ['laptop', 'office']) as Record<'office' | 'laptop', Pc>;
   const at = net();
@@ -449,4 +582,179 @@ test('stopped: no line stays and none comes', async (t) => {
   const before = a.seen.looks;
   await at.pass(10 * MINUTE);
   assert.deepEqual([a.links.online(laptop.me), b.links.online(office.me), a.seen.looks - before], [false, false, 0]);
+});
+
+/** The far end of a dial that comes to nothing: it counts, and hangs up at the first word, because before that nobody listens for its end. */
+const hangsUp = (count: () => void) => (wire: SocketLike): void => { count(); wire.onMessage(() => wire.close()); };
+
+/** A new place in the own network (`found`). Three devices of one person had their lines; then two went off, nine and a half minutes
+ *  ago, so the rests of the third are the longest there are and end in half a minute. It is the first by fingerprint, or the last.
+ *  `since`: the seconds from then on at which that device was dialled. */
+async function moving(t: TestContext, which: 'first' | 'last' = 'first') {
+  const at = net();
+  const all = Object.values(await people(t, ['office'], ['laptop', 'office'], ['tablet', 'office']));
+  all.sort((a, b) => (fpOf(a.me) < fpOf(b.me) ? -1 : 1) * (which === 'first' ? 1 : -1));
+  const [me, ...others] = all.map((one) => site(t, at, one)) as [Site, Site, Site];
+  for (const { links } of [me, ...others]) links.reach();
+  await at.pass(3 * MINUTE);
+  const off = (one: Site) => {
+    const fp = fpOf(one.pc.me);
+    const dials: number[] = [];
+    const counts = hangsUp(() => dials.push(at.time.at));
+    at.at.set(fp, counts);
+    return { fp, one, counts, since: (from: number) => dials.filter((when) => when >= from).map((when) => Math.round((when - from) / 1_000)) };
+  };
+  const [one, other] = others.map(off) as [ReturnType<typeof off>, ReturnType<typeof off>];
+  for (const { links } of others) { assert.ok(links.online(me.pc.me)); links.stop(); }
+  await at.pass(9.5 * MINUTE);
+  return { at, links: me.links, one, other };
+}
+
+test('a device with a new place is dialled at once out of a long rest; the others keep their rest and how long it is', async (t) => {
+  const { at, links, one, other } = await moving(t);
+  const from = at.time.at;
+  links.found(one.fp);
+  await at.pass(2 * MINUTE);
+  assert.deepEqual([one.since(from), other.since(from)], [[0, 2, 6, 14, 30, 62], [32, 92]]);
+});
+
+test('the device with the larger fingerprint leaves the other one its two seconds after a new place too', async (t) => {
+  const { at, links, one, other } = await moving(t, 'last');
+  const from = at.time.at;
+  links.found(one.fp);
+  await at.pass(MINUTE);
+  assert.deepEqual([one.since(from), other.since(from)], [[2, 6, 14, 30], [32]]);
+});
+
+test('a hundred new places of one device in a minute: three wake it at once, then its rests go on, and one comes back each minute', async (t) => {
+  const { at, links, one, other } = await moving(t);
+  const from = at.time.at;
+  for (let n = 0; n < 100; n++) { links.found(one.fp); await at.pass(MINUTE / 100); }
+  // The third wakes it after 1.2 seconds; after that its own rests of 2, 4, 8 and 16 seconds, as after any try that failed.
+  assert.deepEqual([one.since(from), other.since(from)], [[0, 1, 1, 3, 7, 15, 31], [32]]);
+  await at.pass(PLACE_MS / 60);
+  const later = at.time.at;
+  links.found(one.fp);
+  await at.pass(500);
+  links.found(one.fp);
+  await at.pass(500);
+  assert.deepEqual([one.since(later), other.since(later)], [[0], []]);
+});
+
+test('one device used up its account: the new place of another one wakes that one at once', async (t) => {
+  const { at, links, one, other } = await moving(t);
+  for (let n = 0; n < 10 * PLACES; n++) links.found(one.fp);
+  await at.pass(5_000);
+  const from = at.time.at;
+  links.found(one.fp);
+  links.found(other.fp);
+  await at.pass(1_000);
+  assert.deepEqual([one.since(from), other.since(from)], [[1], [0]]);
+});
+
+test('many new places in one moment, while something else has its turn: that device is dialled now and not after a rest', async (t) => {
+  const { at, links, one } = await moving(t);
+  const from = at.time.at;
+  links.reach();
+  for (let n = 0; n < 10 * PLACES; n++) links.found(one.fp);
+  await at.pass(3_000);
+  assert.deepEqual(one.since(from), [0, 2]);
+});
+
+test('nothing left in the account and no rest running, because there was no way at all: a rest begins, and the kept place gets its try', async (t) => {
+  const { at, links, one } = await moving(t);
+  at.at.delete(one.fp);
+  await at.pass(2 * MINUTE);
+  for (let n = 0; n < PLACES; n++) { links.found(one.fp); await at.pass(100); }
+  const from = at.time.at;
+  await at.pass(10_000);
+  at.at.set(one.fp, one.counts);
+  await at.pass(10_000);
+  assert.deepEqual(one.since(from), []);
+  const later = at.time.at;
+  links.found(one.fp);
+  await at.pass(10_000);
+  assert.deepEqual(one.since(later), [2, 6]);
+});
+
+test('a new place counts while the line stands as well, and the line stays', async (t) => {
+  const at = net();
+  const [a, b] = Object.values(await people(t, ['office'], ['laptop', 'office'])).sort((one, other) => (fpOf(one.me) < fpOf(other.me) ? -1 : 1)) as [Pc, Pc];
+  const [me, one] = [site(t, at, a), site(t, at, b)];
+  me.links.reach();
+  await at.pass(5_000);
+  const { signs } = me.seen;
+  for (let n = 0; n < 10 * PLACES; n++) me.links.found(fpOf(b.me));
+  await at.pass(5_000);
+  assert.deepEqual([me.links.online(b.me), one.links.online(a.me), me.seen.signs - signs], [true, true, 0]);
+  const dials: number[] = [];
+  at.at.set(fpOf(b.me), hangsUp(() => dials.push(at.time.at)));
+  one.links.stop();
+  await at.pass(100);
+  const from = at.time.at;
+  me.links.found(fpOf(b.me));
+  await at.pass(5_000);
+  assert.deepEqual(dials.map((when) => Math.round((when - from) / 1_000)), [2]);
+});
+
+test('waking all ends every rest as before and draws from no account; a place of nobody in the list does nothing', async (t) => {
+  const { at, links, one, other } = await moving(t);
+  links.found('f'.repeat(64));
+  for (let n = 0; n < 10 * PLACES; n++) { links.wake(); await at.pass(100); }
+  await at.pass(3_000);
+  const from = at.time.at;
+  for (let n = 0; n < PLACES; n++) { links.found(one.fp); await at.pass(1_000); }
+  assert.deepEqual([one.since(from), other.since(from)], [[0, 1, 2], [3]]);
+  links.found(one.fp);
+  await at.pass(500);
+  const later = at.time.at;
+  links.wake();
+  await at.pass(1_000);
+  assert.deepEqual([one.since(later), other.since(later)], [[0], [0]]);
+  links.stop();
+  links.found(one.fp);
+  await at.pass(MINUTE);
+  assert.deepEqual([one.since(later), other.since(later)], [[0], [0]]);
+});
+
+test('a new place never shortens the wait of a device that made too much work', async (t) => {
+  const { office, laptop } = await people(t, ['office'], ['laptop', 'office']) as Record<'office' | 'laptop', Pc>;
+  const at = net();
+  const me = site(t, at, office);
+  const one = new Stolen(at, laptop);
+  const dials: number[] = [];
+  at.at.set(fpOf(laptop.me), hangsUp(() => dials.push(at.time.at)));
+  const from = at.time.at;
+  const line = (await one.open(office))!;
+  for (let n = 0; n < 5 && !line.closed(); n++) { line.channel.send(one.says(one.wrong())); await at.pass(1_000); }
+  assert.ok(line.closed());
+  for (let n = 0; n < PLACES; n++) { me.links.found(fpOf(laptop.me)); await at.pass(10_000); }
+  assert.deepEqual(dials, []);
+  await at.pass(5 * MINUTE);
+  assert.ok(dials[0]! - from >= FIRST_MS);
+});
+
+test('a device that left waits up to an hour between tries; a refusal is no answer and a wake or a new place ends the rest', async (t) => {
+  const at = net();
+  const pair = Object.values(await people(t, ['office'], ['laptop', 'office']));
+  const [me, peer] = pair.sort((a, b) => (fpOf(a.me) < fpOf(b.me) ? -1 : 1)) as [Pc, Pc];
+  const id = entryId(me.speaker.leave());
+  const { links, notes } = site(t, at, me);
+  notes.change(({ knows }) => { knows[id] = []; });
+  const fp = fpOf(peer.me);
+  const dials: number[] = [];
+  at.at.set(fp, (wire) => {
+    dials.push((at.time.at - BEGIN) / 1_000);
+    wire.onMessage(() => wire.close(4003));
+  });
+  links.reach();
+  await at.pass(11_500_000);
+  assert.deepEqual(dials, [0, 2, 6, 14, 30, 62, 126, 254, 510, 1_022, 2_046, 4_094, 7_694, 11_294]);
+  assert.deepEqual(notes.read().knows[id], []);
+  links.wake();
+  await at.pass(4_300_000);
+  assert.deepEqual(dials.slice(-2), [13_546, 15_594]);
+  links.found(fp);
+  await at.pass(6_000);
+  assert.deepEqual(dials.slice(-3), [15_800, 15_802, 15_806]);
 });

@@ -43,6 +43,7 @@
 // the update (electron-updater did both before 'update-downloaded').
 
 import { spawn } from '../../host/child-process.ts';
+import { linuxScreen } from '../../host/linux-screen.ts';
 import { randomUUID } from 'node:crypto';
 import { mkdirSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import os from 'node:os';
@@ -60,7 +61,7 @@ export const WINDOWS_SCRIPT_NAME = 'update-helper.cmd';
 /**
  * The sh helper, run as `sh -c LINUX_HELPER_SCRIPT autark-update pid downloaded target log`: positional arguments, so
  * no path needs quoting. A process that never ends keeps the downloaded file for a later try; a failed move starts the
- * old AppImage again.
+ * old AppImage again. The screen it starts on: host/linux-screen.ts.
  */
 export const LINUX_HELPER_SCRIPT = `pid=$1; downloaded=$2; target=$3; log=$4; company=$5
 note() { printf '%s %s\\n' "$(date '+%Y-%m-%d %H:%M:%S')" "$1" >> "$log" 2>/dev/null; }
@@ -78,6 +79,7 @@ if mv -f "$downloaded" "$target"; then
 else
   note "replacing failed; the old version starts"
 fi
+${linuxScreen()}
 if [ -n "$company" ]; then exec "$target" --updated "$company"; fi
 exec "$target" --updated
 `;

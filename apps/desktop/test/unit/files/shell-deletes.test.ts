@@ -228,12 +228,22 @@ test('L1: Where-Object / Select-Object between Get-ChildItem and Remove-Item kee
   assert.equal(win(`Get-ChildItem "${W_WS}\\old" -Filter *.log | Where-Object { $_.LastWriteTime -lt (Get-Date) } | Remove-Item`), undefined, 'not recursive');
 });
 
-test('L7: thousands of targets are not all followed through links; a kept one among them is still refused as written', () => {
-  const many = Array.from({ length: 3800 }, (_x, i) => `"${W_TEMP}\\wf ${i}"`).join(' ');
-  const started = Date.now();
-  assert.equal(win(`Remove-Item -Recurse ${many}`), undefined);
-  assert.match(win(`Remove-Item -Recurse ${many} "${W_FIRST}"`) ?? '', /first company's data folder/, 'the last one is checked as written');
-  assert.ok(Date.now() - started < 3000, `took ${Date.now() - started} ms`);
+test('L7: thousands of targets are not all followed through links; a kept one among them is still refused as written', (t) => {
+  // Counted, not timed: following them all took 1.7 s, and a busy PC needs longer than any limit (6.1.44). Links are followed only
+  // for paths of the platform this runs on, so Linux reads its own.
+  const linux = process.platform === 'linux';
+  const [check, remove, place, kept] = linux ? [posix, 'rm -rf', `${P_WS}/wf`, P_FIRST] as const : [win, 'Remove-Item -Recurse', `${W_TEMP}\\wf`, W_FIRST] as const;
+  const looks = t.mock.method(realpathSync, 'native').mock;
+  const line = (count: number) => `${remove} ${Array.from({ length: count }, (_x, i) => `"${place} ${i}"`).join(' ')}`;
+  const looksFor = (count: number) => {
+    const before = looks.callCount();
+    assert.equal(check(line(count)), undefined);
+    return looks.callCount() - before;
+  };
+  if (linux || process.platform === 'win32') assert.ok(looksFor(1) > 0, 'one target is followed');
+  const many = looksFor(3800);
+  assert.ok(many < 3800, `${many} looks: each target followed takes one or more`);
+  assert.match(check(`${line(3800)} "${kept}"`) ?? '', /first company's data folder/, 'the last one is checked as written');
 });
 
 // ---- shell.exec itself: the guard runs before the shell starts

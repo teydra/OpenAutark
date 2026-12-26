@@ -1,7 +1,7 @@
 // Calls rebuilt (DESIGN 07.12.2026 §2.1, §2.4): which voice a call uses and whether it costs, one glance away. The sheet's
-// engine line ("Voice: ChatGPT Live · your plan · unofficial ▾") opens a short list of the engines that can run now, with
+// engine line ("Voice: ChatGPT Live · your plan ▾") opens a short list of the engines that can run now, with
 // the same labels (an engine that cannot run shows why, greyed); the pick is the voice setting (Settings → Models). Nothing here
-// turns a paid or unofficial engine on – that lives in Settings. The in-call voice switch ("ChatGPT Live ▾") opens the same
+// turns a paid engine on – that lives in Settings. The in-call voice switch ("ChatGPT Live ▾") opens the same
 // voices and the details: engine, model, account, plan or API key with the money so far, voice mode, words spoken.
 // Owns: the line, its list, the switch and its details. Never: chooses an engine for the runtime (calls.start does).
 
@@ -55,7 +55,7 @@ export function VoiceSwitch(props: { conversationId: string; voice: CallVoiceSta
   const chosenOffer = offers?.engines.find((offer) => offer.id === chosen);
   return (
     <>
-      <button ref={anchor} type="button" class="call-engine-badge" data-paid={voice?.paid} data-unofficial={voice?.unofficial ? '' : undefined} aria-expanded={open}
+      <button ref={anchor} type="button" class="call-engine-badge" data-paid={voice?.paid} aria-expanded={open}
         aria-haspopup="dialog" title="Voice" onClick={() => setOpen(!open)}>
         {engineBadge(voice, props.conversation)}<Icon name="caret-down" size={12} />
       </button>
@@ -76,10 +76,9 @@ export function VoiceSwitch(props: { conversationId: string; voice: CallVoiceSta
         </div>
         <dl>
           {engineDetails(voice, props.ranMs, props.perMinuteUsd, props.conversation).map(([label, value]) => (
-            <div key={label}><dt>{label}</dt><dd data-unofficial={value.includes('unofficial') ? '' : undefined}>{value}</dd></div>
+            <div key={label}><dt>{label}</dt><dd>{value}</dd></div>
           ))}
         </dl>
-        {voice?.unofficial && <p class="call-unofficial-note">Not an official OpenAI way – it may stop working. Pick another voice above or in Settings → Models.</p>}
       </Popover>
     </>
   );

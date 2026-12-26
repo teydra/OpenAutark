@@ -11,6 +11,9 @@
 // a request the agent has already, word for word, goes nowhere, and any other comes with what the agent got before, so that
 // the agent tells a repeat from new work. The verdict knows what was handed over, too.
 // No word of a line changes how it goes: "Stop" reaches the agent like every other sentence, and the agent decides.
+// 25.12.2026: in a chat where a part of the agent stays (splits/stays.ts) whoever speaks there speaks to that part: its turn is
+// the running one, and the main part gets no section and no end block. The part has the lines in the chat too, so its turn is
+// told only what was said after it began, and what stands in no line there.
 // Owns: the cursors, when a delta goes, the section's and the end block's lines. Never: the text (delta-render.ts), roles
 // (hub.ts), or stopping anything.
 
@@ -18,12 +21,14 @@ import { HUMAN_ID } from '../../../shared/ids.ts';
 import type { CallDelta } from '../../../shared/model/call-live.ts';
 import type { CallShare } from '../../../shared/model/call-share.ts';
 import { VOICE_NAME } from '../../../shared/model/voice-line.ts';
-import { MAIN_THREAD } from '../../../shared/model/origin.ts';
+import { MAIN_THREAD, threadKey } from '../../../shared/model/origin.ts';
 import type { Run, RunItem } from '../../../shared/model/runs.ts';
 import type { RuntimeServices } from '../../contracts.ts';
 import type { Timers } from '../../flow/timers.ts';
+import { unwritten } from '../../agents/held-chat.ts';
 import { saveRepairNotes } from '../../agents/turn-finish.ts';
 import { isDirect } from '../../chat/direct.ts';
+import { stayIn, type Stay } from '../../splits/stays.ts';
 import { waitIn } from '../../tasks/transitions.ts';
 import { clockSeconds, profileZone } from '../../context/time.ts';
 import { whileHere } from '../../devices/removed-here.ts';
@@ -52,7 +57,7 @@ const STEPS: ReadonlySet<string> = new Set(['tool_call', 'tool_result', 'reasoni
 interface Section { from: number; at: number; runId?: string; read?: true; relayed?: true }
 
 const ENGINE_LABEL: Record<string, string> = {
-  'codex-live': `${VOICE_NAME['codex-live']} on the plan, unofficial`, 'gpt-live': `${VOICE_NAME['gpt-live']} · API key`, 'gpt-realtime': `${VOICE_NAME['gpt-realtime']} · API key`,
+  'codex-live': `${VOICE_NAME['codex-live']} on the plan`, 'gpt-live': `${VOICE_NAME['gpt-live']} · API key`, 'gpt-realtime': `${VOICE_NAME['gpt-realtime']} · API key`,
   'gemini-live': `${VOICE_NAME['gemini-live']} · API key`,
 };
 
@@ -107,6 +112,10 @@ export class Bridge {
       if (!section.read && run.status !== 'done') this.rewind(key, section.from);
       this.sections.delete(key);
     }
+    // A part that stays has read in its input what was said while it rested; its stay ends only after this (agents/turn-finish.ts).
+    if (run.status !== 'done' || !run.splitId || !run.conversationId) return;
+    const stay = quiet(() => stayIn(this.s.db, run.agentId, run.conversationId!), undefined);
+    if (stay?.splitId === run.splitId) for (const entry of this.deps.hub.callsOf(run.agentId)) quiet(() => this.pastInput(entry, stay, run), undefined);
   }
 
   private rewind(key: string, from: number): void {
@@ -114,6 +123,20 @@ export class Bridge {
   }
 
   cursor(callId: string, agentId: string): number { return this.cursors.get(`${callId} ${agentId}`) ?? 0; }
+
+  /**
+   * A turn of the part that stays in this call's chat began with the lines of the chat it had not read: what was said before is
+   * read and goes to nobody again, up to the first line that stands in none of them. A line twice is better than a line lost.
+   */
+  private pastInput(entry: LiveEntry, stay: Stay, run: { conversationId?: string; startedAt?: number }): void {
+    const { callId, conversationId } = entry.state;
+    const start = run.startedAt;
+    if (conversationId !== stay.conversationId || conversationId !== run.conversationId || start === undefined || start < stay.since) return;
+    const from = this.cursor(callId, stay.agentId);
+    const next = entry.lines.find((line) => line.seq >= from && line.at >= start)?.seq ?? entry.nextSeq;
+    const before = entry.lines.filter((line) => line.seq >= from && line.seq < next);
+    if (before.length) this.cursors.set(`${callId} ${stay.agentId}`, unwritten(this.s, stay, before, { before: start })[0]?.seq ?? next);
+  }
 
   /** A final person line: the running `in` turns get it after UTTERANCE_QUIET_MS without a newer one. */
   utterance(entry: LiveEntry): void {
@@ -166,7 +189,7 @@ export class Bridge {
    * turn (the prompt is built up to three times as a turn starts) it shows the same lines – without a running turn, within 30 s.
    */
   section(agentId: string): string {
-    const entry = this.deps.hub.callsOf(agentId)[0];
+    const entry = this.deps.hub.callsOf(agentId).find((item) => !stayIn(this.s.db, agentId, item.state.conversationId));
     if (!entry) return '';
     const key = `${entry.state.callId} ${agentId}`;
     const now = this.s.clock.now();
@@ -194,18 +217,29 @@ export class Bridge {
     this.deps.timers.clear(this.quietTimers.get(callId));
     this.quietTimers.delete(callId);
     const blocks = new Map<string, string | null>();
+    const notes = new Map<string, { thread: string; block: string | undefined }>();
     const given = new Map(entry.state.agents.map((agent) => [agent.agentId, this.given.get(`${callId} ${agent.agentId}`)?.requests ?? []]));
     for (const agent of entry.state.agents) {
       const lines = entry.lines.filter((line) => line.seq >= this.cursor(callId, agent.agentId));
-      blocks.set(agent.agentId, renderEndBlock(lines, this.view(entry, agent.agentId)) ?? null);
+      const block = renderEndBlock(lines, this.view(entry, agent.agentId));
+      blocks.set(agent.agentId, block ?? null);
+      if (block && handOver) notes.set(agent.agentId, quiet(() => this.endNote(entry, agent.agentId, lines, block), { thread: MAIN_THREAD, block }));
     }
     for (const map of [this.cursors, this.sections, this.given]) for (const key of [...map.keys()]) if (key.startsWith(`${callId} `)) map.delete(key);
     if (!handOver) return;
-    for (const [agentId, block] of blocks) {
-      if (block) { try { saveRepairNotes(this.s, agentId, MAIN_THREAD, [block]); } catch (error) { this.s.log.warn('call block not kept', { agentId, error: String(error) }); } }
+    for (const [agentId, { thread, block }] of notes) {
+      if (block) { try { saveRepairNotes(this.s, agentId, thread, [block]); } catch (error) { this.s.log.warn('call block not kept', { agentId, error: String(error) }); } }
     }
     const voice = entry.state.voice;
     if (voice) void this.verdict(entry, blocks, given).catch((error: unknown) => this.s.log.warn('call end verdict failed', { callId, error: String(error) }));
+  }
+
+  /** The end block is a note for the agent's next turn; a part that stays has the chat, and is told only what stands in no line of it. */
+  private endNote(entry: LiveEntry, agentId: string, lines: LoggedLine[], block: string): { thread: string; block: string | undefined } {
+    const stay = stayIn(this.s.db, agentId, entry.state.conversationId);
+    if (!stay) return { thread: MAIN_THREAD, block };
+    const since = entry.lines.findLast((line) => line.seq < lines[0].seq)?.at; // a line of the chat from before that may have been read already
+    return { thread: threadKey({ split: stay.splitId }), block: renderEndBlock(unwritten(this.s, stay, lines, { since }), this.view(entry, agentId)) };
   }
 
   /** A live voice has no session of ours to ask: the lines go to a small model, with who has them all already. */
@@ -257,13 +291,15 @@ export class Bridge {
     const s = this.s;
     const handOver = read?.agentId === agentId;
     if (handOver && entry.closing && this.holds(entry, agentId, read.text)) { s.log.info('call hand-over not repeated', { callId: entry.state.callId, agentId }); return; }
+    const callChat = entry.state.conversationId;
+    const stay = stayIn(s.db, agentId, callChat);
+    const run = quiet(() => s.dispatcher.activity(), []).find((item) => item.agentId === agentId && item.split?.id === stay?.splitId);
+    if (stay && run) this.pastInput(entry, stay, run);
     const delta = this.delta(entry, agentId, mode, read);
     if (!delta.lines.length && !delta.voiceRead) return;
     const had = entry.closing && handOver ? this.given.get(`${entry.state.callId} ${agentId}`)?.requests : undefined;
     const view = { ...this.view(entry, agentId), chatTitle: this.title(entry), ...(entry.closing ? { over: true as const } : {}), ...(had ? { had } : {}) };
-    const callChat = entry.state.conversationId;
     const here = whileHere(s.db);
-    const run = quiet(() => s.dispatcher.activity(), []).find((item) => item.agentId === agentId && !item.split);
     if (run) {
       // A hand-over (or the person addressing it) makes this chat its next one; a plain delta does not.
       const relayed = await Promise.resolve(s.dispatcher.relay?.(agentId, callChat, renderSteer(delta, view), mode, { pick: handOver || wake })).catch(() => false);

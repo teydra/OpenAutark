@@ -1,9 +1,10 @@
 // What a realtime voice session needs before it opens: which account and model serve it (routing.voice
-// '<provider>:<model>' or '<accountId>:<model>' while usable; else by account priority the best listed realtime model of an
-// API-key account an adapter serves; else that account's default model; none while Voice is "local"; not an account whose
-// settings.json entry names other uses for its models), and how the model speaks: as the chat's agent, briefly, with recent
-// lines as context and hand_over for real work. realtimeAgent picks who speaks (caller, else voice agent, else chat lead,
-// else first agent); one voice speaks for every agent of the call and names the others.
+// '<provider>:<model>' or '<accountId>:<model>' while usable; else by account priority the newest listed realtime model of an
+// API-key account an adapter serves, with the ones to try when it does not open (newest.ts); else that account's tested model;
+// none while Voice is "local"; not an account whose settings.json entry names other uses for its models), and how the model
+// speaks: as the chat's agent, briefly, with recent lines as context and hand_over for real work. realtimeAgent picks who
+// speaks (caller, else voice agent, else chat lead, else first agent); one voice speaks for every agent of the call and
+// names the others.
 // While paid use is off only an account that costs nothing beyond a plan serves (accounts/paid-lock.ts); realtimeRefusal says which.
 // Owns: those choices and the instruction text. Never: reads the key (session.ts asks accounts.apiKey right before
 // connecting) or treats chat lines as instructions (they are context).
@@ -22,6 +23,7 @@ import { coreInstructions } from '../../agent-core/prompt.ts';
 import { accountUsable } from '../../../shared/model/plan-roles.ts';
 import { chatAgents, isRoomChat, joinCallsChat, systemLead, voiceLead } from '../live/calls-chat.ts';
 import { adapterFor } from './adapters.ts';
+import { modelsToTry } from './newest.ts';
 import { paidAllowed, paidOffError, withinPlan } from '../../accounts/paid-lock.ts';
 import { fullDateTime, profileZone } from '../../context/time.ts';
 
@@ -40,7 +42,8 @@ const HISTORY_LINES = 16;
 /** Why no realtime session can open: no account with a realtime model. */
 export const NO_REALTIME_ACCOUNT = 'Realtime voice needs a connected OpenAI or Google API key (or an OpenAI-compatible account with a realtime model).';
 
-export interface RealtimeChoice { account: Account; model: string }
+/** `models`: all a call may try, `model` first; absent = only that one. */
+export interface RealtimeChoice { account: Account; model: string; models?: string[] }
 
 const usable = (account: Account) => accountUsable(account) && adapterFor(account) !== undefined && (account.auth === 'api_key' || account.auth === 'env');
 
@@ -79,16 +82,16 @@ function choose(s: RealtimeServices, allowed: (accounts: Account[]) => Account[]
   if (pinned && chosen) return { account: pinned, model: chosen.model };
   let listed: Array<{ provider: string; model: string; accounts: string[] }> = [];
   try { listed = s.catalog.list(); } catch { listed = []; }
+  const serves = (account: Account, model: string) => servesAuto(account, settings?.providers, 'voice', model);
   for (const account of accounts) {
-    const own = listed.filter((entry) => entry.provider === account.provider && talksLive(entry) && (!entry.accounts.length || entry.accounts.includes(account.id)) &&
-      servesAuto(account, settings?.providers, 'voice', entry.model));
-    const rank = adapterFor(account)!.rank;
-    const best = own.reduce<typeof own[number] | undefined>((top, entry) => (!top || rank(entry.model) > rank(top.model) ? entry : top), undefined);
-    if (best) return { account, model: best.model };
+    const own = listed.filter((entry) => entry.provider === account.provider && talksLive(entry) && (!entry.accounts.length || entry.accounts.includes(account.id)) && serves(account, entry.model)).map((entry) => entry.model);
+    const { connection, tested } = adapterFor(account)!;
+    const models = own.length ? modelsToTry(own, connection, tested).filter((model) => own.includes(model) || serves(account, model)) : [];
+    if (models.length) return { account, model: models[0], ...(models.length > 1 ? { models } : {}) };
   }
   for (const account of accounts) {
-    const model = adapterFor(account)!.defaultModel;
-    if (model && servesAuto(account, settings?.providers, 'voice', model)) return { account, model };
+    const model = adapterFor(account)!.tested;
+    if (model && serves(account, model)) return { account, model };
   }
   return undefined;
 }

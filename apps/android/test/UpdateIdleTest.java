@@ -24,6 +24,7 @@ public final class UpdateIdleTest {
         check(!idle.allow(4, 21_002, true, true), "no reuse of the reply");
         checkPhoneRace();
         checkIdleMessage();
+        checkRestingPage();
         System.out.println("UpdateIdleTest: " + assertions + " assertions passed");
     }
 
@@ -65,6 +66,25 @@ public final class UpdateIdleTest {
         check(port.contains("case \"update.idle\": listener.updateIdle(in.optLong(\"id\")"), "the page's reply id is read as a long");
         check(page.contains("onNative('update.idle', ({ id }) => {") && page.contains("typeof id !== 'number' || !Number.isSafeInteger(id) || id <= 0) return;"), "the page answers only a number id (the contract the app keeps)");
         check(page.contains("sendNative({ t: 'update.idle', id, ready });"), "the page echoes the same id");
+    }
+
+    /** A page Android ended again and again behind another app rests until the person is back: it holds nothing an update could lose and
+     *  answers no question, so the app decides alone; and where it stood outlives a new screen of the app (MainActivity.placeNow). */
+    private static void checkRestingPage() {
+        String main = read("app/src/main/java/com/teydralab/autark/android/MainActivity.java");
+        check(between(main, "boolean updateIdleNow(long now) {", "\n    }\n").contains(": pageRests || pageUp && web != null && web.getProgress() == 100)"), "a resting page does not hold the update up");
+        check(main.contains("boolean updateNeedsPage() { return !setup && !pageRests; }"), "a resting page is not asked: nobody would answer");
+        check(between(main, "private void loadPage() {", "\n    }\n").contains("pageRests = false;"), "a page that opens again is asked again: it may hold a draft");
+        check(main.contains("private String placeNow() { return pageUp ? PhoneRoutes.place(web.getUrl()) : PhoneRoutes.opened(pendingRoute, false); }"), "while no page is up, its place is the one the next page opens at");
+        String screens = between(main, "private void screenMoved() {", "\n    }\n");
+        check(screens.contains("ownPlace = setup ? null : placeNow();") && screens.indexOf("ownCompany = companies.currentId();") > 0 && screens.indexOf("ownCompany = companies.currentId();") < screens.indexOf("        companies.screen(sign);\n        if (pairing"), "an agent takes the app to its screen: the person's place is kept, with its company");
+        check(screens.contains("pendingRoute = sign == null && java.util.Objects.equals(ownCompany, companies.currentId()) ? ownPlace : null;"), "back on their screen it opens only in that company");
+        String change = between(main, "private void switchTo(String id) {", "\n    }\n");
+        check(change.indexOf("pendingRoute = null;") > change.indexOf("if (!companies.setCurrent(id)) return;") && change.indexOf("pendingRoute = null;") < change.indexOf("open(companies.current());"), "another company never opens at a place of the one before");
+        check(change.contains("if (link == null || !id.equals(link.company)) pendingRoute = null;") && change.indexOf("link.company") < change.indexOf("teardown();"), "the same company paired again keeps it (the link is still the one before)");
+        String start = between(main, "private void start(Bundle state) {", "\n    }\n");
+        check(start.indexOf("pendingRoute = state == null") > start.indexOf("forgetNative(this") && start.indexOf("forgetNative(this") > 0 && start.indexOf("pendingRoute = state == null") > start.indexOf("leaveUnseen(getApplicationContext()") && start.indexOf("leaveUnseen(getApplicationContext()") > 0 && start.indexOf("pendingRoute = state == null") < start.indexOf("Runnable proceed"), "a delete that ends at the start comes first: its company's place never opens in the next one");
+        check(between(main, "protected void onSaveInstanceState(Bundle out) {", "\n    }\n").contains("companies.screen() != null ? null : placeNow();"), "Android keeps the place for the app's next start");
     }
 
     private static String read(String path) {

@@ -2,7 +2,7 @@
 // know that this one was removed?" The older device cannot know it itself while it was off, and it would let in a device that is
 // then in no list but its own.
 // The answer holds everything to check it alone: the ways from the first device to the one that removed and to the one that is
-// out, and the removal. Anybody who answers may say it, also a device that was kicked out: it can spoil a join, no more.
+// out, and the removal. Every device that answers may say it, also one that is out itself.
 // Owns: the answer, both ways. Never: who is asked, how many and how long (run.ts), and what the list says at the end
 // (shared/person/taking.ts joinList reads the same answers once more).
 

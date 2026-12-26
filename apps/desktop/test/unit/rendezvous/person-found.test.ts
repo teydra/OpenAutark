@@ -4,6 +4,7 @@
 
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
+import { DEFAULT_LIMITS } from '../../../../../services/remote-relay/src/limits.ts';
 import { entriesIn, personIn } from '../../../src/runtime/devices/rendezvous/relay-wire.ts';
 import { boxText, newBox } from '../../../src/shared/link/index.ts';
 import { longOf, MAX_LINKS, personNumberOf, proofOf, type Entry } from '../../../src/shared/person/index.ts';
@@ -60,6 +61,21 @@ test('a chain that is too long, the same device again and what is no device at a
   const over = { ...(await named(chain[MAX_LINKS], [open(R, chain[MAX_LINKS])])), links: [...last.links, { pub: chain[MAX_LINKS].pub, sig: last.links[0].sig, join: 'x' }] };
   const answer = { root: R.pub, entries: [null, 'text', {}, { ...last, pub: 'a'.repeat(60_000) }, { ...last, box: 'a'.repeat(60_000) }, over, last, last] };
   assert.deepEqual(pubs(await personIn(answer, await digitsOf(R))), [chain[MAX_LINKS - 1].pub]);
+});
+
+test('an answer is whole only when the server had room for everybody: fewer than it names behind one address', async () => {
+  const entries = await Promise.all(own.map((device) => named(device)));
+  const whole = async (named: unknown[]) => (await personIn({ root: R.pub, entries: named }, await digitsOf(R)))?.whole;
+  assert.deepEqual([await whole(entries.slice(0, 1)), await whole(entries.slice(0, 3)), await whole(entries.slice(0, 4)), await whole(entries)], [true, true, undefined, undefined]);
+  assert.equal(await whole([...entries.slice(0, 3), {}]), undefined, 'one that does not count here took its room all the same');
+});
+
+test('what the app takes for a full address is what the meeting server names behind one at most', async () => {
+  const most = DEFAULT_LIMITS.maxNamedPerAddress;
+  const entries = await Promise.all(own.slice(0, most).map((device) => named(device)));
+  assert.equal(entries.length, most, 'this test has too few devices for the limit of the server');
+  const whole = async (count: number) => (await personIn({ root: R.pub, entries: entries.slice(0, count) }, await digitsOf(R)))?.whole;
+  assert.deepEqual([await whole(most - 1), await whole(most)], [true, undefined], 'MAX_BEHIND_ONE (relay-wire.ts) and maxNamedPerAddress (limits.ts of the meeting server) are one number');
 });
 
 test('nobody online, and an answer without a root key, are nobody', async () => {

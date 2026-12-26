@@ -199,6 +199,17 @@ test('a .deb installed while the AppImage runs: its sign-in start moves to the p
   await followPackage(deps, APPIMAGE);
   assert.match(readFileSync(path.join(configHome, 'systemd', 'user', 'autark-launcher.service'), 'utf8'), /sh "\/opt\/Autark\/autark" --background --launcher$/m);
   assert.ok(!existsSync(file), 'and still no autostart entry');
+
+  const unit = path.join(configHome, 'systemd', 'user', 'autark-launcher.service');
+  const follows = async (edit: (text: string) => string) => {
+    await applyLauncher('wake', { ...deps, executable: APPIMAGE });
+    const text = edit(readFileSync(unit, 'utf8'));
+    writeFileSync(unit, text);
+    await followPackage(deps, APPIMAGE);
+    return readFileSync(unit, 'utf8') !== text;
+  };
+  assert.equal(await follows((text) => text.replace(/-c '.*'/, () => '-c \'exec "$$@"\'')), true, 'written by an earlier version: only the sh text before the app is another one');
+  assert.equal(await follows((text) => text.replace('--launcher', '--launcher --force-device-scale-factor=1.5')), false, 'an edited one stays');
 });
 
 const script = readFileSync(new URL('../../../../../scripts/install-linux.sh', import.meta.url), 'utf8').replace(/\r\n/g, '\n');

@@ -1,8 +1,8 @@
 // The one list of voices an agent can have (3.4.24 faces & voices, PR B): id, provider, label and a low/high tag. Every voice here
 // speaks on EVERY route of its provider that a company uses – OpenAI: Live (gpt-live; codex-live speaks ChatGPT's voice of the same
 // tone, live-voices.ts), the Realtime API socket and the
-// speech model of media.speak; Google: Gemini Live and Gemini speech. A voice that only some of these know (OpenAI's "cove" speaks only
-// in Live, "fable", "nova" and "onyx" only in speech) is not offered, so what an agent picks sounds the same in a call and in a speech file;
+// speech model of media.speak; Google: Gemini Live and Gemini speech. A voice that only some of these know (ChatGPT's "cove" speaks only
+// in Live on a plan, "fable", "nova" and "onyx" only in speech) is not offered, so what an agent picks sounds the same in a call and in a speech file;
 // an agent that has one keeps it on the routes that know it (routeVoice).
 // The agent's voice is plain: Agent.voice.name = an id of this list (no provider prefix). When a call runs on the other provider than the
 // voice's own, voiceOn gives the voice of the same tone there – the same name always the same one – so the agent still sounds like itself.
@@ -38,8 +38,10 @@ export const CHATGPT_VOICES: Readonly<Record<string, string>> = {
   marin: 'vale', coral: 'juniper', sage: 'sol', shimmer: 'maple', alloy: 'vale',
 };
 
-/** The voice only Live knows, and Live's default. */
+/** The voice only Live on a ChatGPT plan knows, and its default (on an API key: runtime/calls/voice/live-voices.ts). */
 export const LIVE_ONLY_VOICES: readonly string[] = ['cove'];
+/** On an API key, Live's voice that is Cove on the plan (CHATGPT_VOICES): an agent with Cove or with no voice keeps its tone when its call moves there. */
+const COVE_ON_A_KEY = 'verse';
 /** The three only OpenAI's speech model knows besides the catalog's (older settings keep them). */
 export const SPEECH_ONLY_VOICES: readonly string[] = ['fable', 'nova', 'onyx'];
 /** The 30 prebuilt voices of Gemini's speech model (speech-generation#voices), the catalog's among them. */
@@ -137,4 +139,11 @@ export function speakAs(provider: VoiceProvider, name: string | undefined, route
   const known = name?.trim().toLowerCase();
   if (!known) return route.fallback;
   return route.extra?.find((entry) => entry.toLowerCase() === known) ?? voiceOn(provider, name) ?? route.fallback;
+}
+
+/** The voice Live knows for the agent's voice name: itself, the voice of its tone when it is another provider's, else the default – on the ChatGPT-plan route (`codex`) ChatGPT's voice of that tone, on an API key only voices OpenAI's API knows. */
+export function liveVoice(name: string | undefined, dialect: 'codex' | 'public' = 'public'): string {
+  const voice = speakAs('openai', name, { extra: LIVE_ONLY_VOICES, fallback: LIVE_ONLY_VOICES[0] });
+  if (dialect === 'codex') return CHATGPT_VOICES[voice] ?? LIVE_ONLY_VOICES[0];
+  return LIVE_ONLY_VOICES.includes(voice) ? COVE_ON_A_KEY : voice;
 }

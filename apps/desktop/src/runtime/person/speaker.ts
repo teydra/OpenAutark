@@ -21,12 +21,12 @@ import { b64url, generateEd25519, rawPublic, signEd25519 } from '../devices/keys
 import type { Lock } from './lock.ts';
 import { lookOf } from './look.ts';
 import { madeKey, signed, verify, type Own } from './own.ts';
-import { RecordError, type KeyRow, type PersonRecord, type Role, type Snapshot, type Writer } from './record.ts';
+import { RecordError, type PersonRecord, type Role, type Snapshot, type Writer } from './record.ts';
 import type { Seal } from './seal.ts';
 
 interface Deps { record: PersonRecord; lock: Lock; seal: Seal; clock: Clock; mark?: string }
-/** `silent`: the key in the record cannot speak here (sealed or copied), so it does not count as being in. */
-interface Keys { now?: Own; next?: Own; silent: boolean }
+/** `silent`: why the key in the record cannot speak here, so it does not count as being in. */
+interface Keys { now?: Own; next?: Own; silent?: 'sealed' | 'copied' }
 
 const refuse = (message: string) => new WorkforceError('conflict', message);
 /** How many signatures stand in a list: an `open` and an `add` have two. */
@@ -45,10 +45,13 @@ export class Speaker {
     this.#keys = keys;
   }
 
+  /** The current key still did not open on this PC when the person chose to begin anew. */
+  get silent(): 'sealed' | 'copied' | undefined { return this.#keys.silent; }
+
   /** Lets another process speak. Nothing works here afterwards. */
   release(): void {
     this.#released = true;
-    this.#keys = { silent: true };
+    this.#keys = {};
     this.#deps.lock.release();
   }
 
@@ -71,7 +74,7 @@ export class Speaker {
       write.key('next', undefined);
       write.keep(begun(open), this.#today(() => false));
     });
-    this.#keys = { now: own, silent: false };
+    this.#keys = { now: own };
   }
 
   /** The person's word that a lost or damaged record is to be put aside. The other devices still list this one's old key. */
@@ -80,7 +83,7 @@ export class Speaker {
     const { is } = this.#deps.record.look();
     if (is !== 'lost' && is !== 'damaged') throw refuse('The list of your devices on this PC is fine.');
     this.#deps.record.putAside(String(this.#deps.clock.now()));
-    this.#keys = { silent: false };
+    this.#keys = {};
   }
 
   /** A new key to join with; its public half. Each try needs a new one, because a key comes into a list once and never again. */
@@ -122,21 +125,33 @@ export class Speaker {
   joined(given: unknown, told: readonly unknown[] = []): 'in' | 'refused' | 'removed' | 'finished' {
     const { next } = this.#keys;
     const answer = this.#change((snapshot, write) => {
+      const list = this.#listFor(snapshot, given, told);
+      if (typeof list === 'string') return list; // said also while it is still in another My ID: that one is not left for such a list
       this.#free(snapshot);
-      const { root, by, join: _join, ...row } = snapshot.next ?? {} as KeyRow;
-      if (!next || row.key !== next.key || !root || !by) throw refuse('There is no key to join with.');
-      const who = { me: next.key, by };
-      const first = firstList(given, { root, ...who }, verify);
-      if (!first) return 'refused';
-      const list = joinList(first, who, { held: snapshot.lists.get(root)?.list, told }, verify);
-      if (typeof list === 'string') return list;
-      write.key('now', { ...row, root });
+      const { by: _by, join: _join, ...row } = snapshot.next!;
+      write.key('now', row);
       write.key('next', undefined);
-      write.keep(list, this.#today((entry) => !(entry.t === 'add' && entry.key === next.key)));
+      write.keep(list, this.#today((entry) => !(entry.t === 'add' && entry.key === row.key)));
       return 'in';
     });
-    if (answer === 'in') this.#keys = { now: next, silent: false };
+    if (answer === 'in') this.#keys = { now: next };
     return answer;
+  }
+
+  /** The key of the My ID this device is in opened again after the new one gave its word, and this list holds: `leave` comes before
+   *  `joined`. While it is false, nothing is to be left. */
+  leavesFor(given: unknown, told: readonly unknown[] = []): boolean {
+    const snapshot = this.#read();
+    return this.#stays(snapshot) && typeof this.#listFor(snapshot, given, told) !== 'string';
+  }
+
+  /** The list this device would stand in with its new key, or why there is none. */
+  #listFor({ next: row, lists }: Snapshot, given: unknown, told: readonly unknown[]): Entries | 'refused' | 'removed' | 'finished' {
+    const { next } = this.#keys;
+    if (!next || row?.key !== next.key || !row.root || !row.by) throw refuse('There is no key to join with.');
+    const who = { me: next.key, by: row.by };
+    const first = firstList(given, { root: row.root, ...who }, verify);
+    return first ? joinList(first, who, { held: lists.get(row.root)?.list, told }, verify) : 'refused';
   }
 
   // ---------------------------------------------------------------- what the person presses
@@ -310,8 +325,9 @@ export class Speaker {
   /** Throws while this device is in a My ID with a key that works: there it leaves first, or the others would list it for good. */
   #free(snapshot: Snapshot, another = false): void {
     if (another && lookOf({ is: 'here', snapshot }).list?.length === 1) return; // only its own first entry: nobody else can list it
-    if (!this.#keys.silent && lookOf({ is: 'here', snapshot }).is === 'in') throw refuse('This device is in a My ID. It has to leave it first.');
+    if (this.#stays(snapshot)) throw refuse('This device is in a My ID. It has to leave it first.');
   }
+  #stays(snapshot: Snapshot): boolean { return !this.#keys.silent && lookOf({ is: 'here', snapshot }).is === 'in'; }
 
   #root(list: Entries): string { return standingOf(list).root; }
 

@@ -90,6 +90,8 @@ export interface VoiceChat {
   listening?: boolean;
   /** Its replies waiting to be read aloud. */
   queued?: number;
+  /** Its last line could not be turned into words and went to the chat as a recording. */
+  unheard?: boolean;
 }
 
 /** Every live voice conversation, the listening one first; they survive navigation. */
@@ -105,6 +107,7 @@ export function voiceChats(mic: VoiceSessionView | null, sessions?: readonly Voi
   return list.map((entry) => {
     const chat: VoiceChat = { id: entry.id, conversationId: entry.conversationId, phase: entry.status, listening: entry.listening };
     if (entry.queued) chat.queued = entry.queued;
+    if (entry.unheard) chat.unheard = true;
     return chat;
   });
 }

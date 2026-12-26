@@ -86,15 +86,19 @@ const RESTARTED = /^\[note · [^\]\n]*\] My last turn was cut off[^\n]*\(the app
 export class FakeEngine implements Engine {
   readonly id: EngineId = 'fake';
   readonly caps: EngineCaps = { sessions: true, dynamicTools: true, mcp: false, images: false, rebase: true, structured: true, ownTools: false, fork: true, history: true };
-  readonly fork = fakeFork();
+  readonly fork: FakeFork;
   private readonly script?: FakeScript;
+  private readonly record: boolean;
   private sessions = 0;
   private readonly received = new Received();
   private readonly steering = new Map<string, string[]>(); // runId → steered text of a running turn
-  readonly turns: EngineTurnInput[] = []; // for assertions
+  readonly turns: EngineTurnInput[] = []; // for assertions, with `record` only
 
-  constructor(options: { script?: FakeScript } = {}) {
+  /** `record: false`: no turn and no fork is kept. A turn's input holds its prompt, its tools and its whole run (120 KB and more), so a runtime that goes on with this engine would grow with every turn (6.1.30). */
+  constructor(options: { script?: FakeScript; record?: boolean } = {}) {
     this.script = options.script;
+    this.record = options.record !== false;
+    this.fork = fakeFork(this.record);
   }
 
   async listModels(): Promise<EngineModel[]> {
@@ -114,7 +118,7 @@ export class FakeEngine implements Engine {
   }
 
   async run(input: EngineTurnInput): Promise<EngineTurnResult> {
-    this.turns.push(input);
+    if (this.record) this.turns.push(input);
     if (this.script) return this.script(input);
     this.steering.set(input.runId, []);
     try { return await this.turn(input); } finally { this.steering.delete(input.runId); }
@@ -338,14 +342,15 @@ function withoutReadings(text: string): string {
 // answers the ref `fake-fork-<n>` (generation 1). A forked session's turns are ordinary fake turns: the fake keeps no
 // history, so a fork carries nothing over – a worker's turn answers "Echo: <its new input>" like every turn (fake.ts rules).
 // Owns: that recording and the ref numbering. Never: used for real work (the registry exposes the fake engine only when enabled).
-/** Engine.fork of the fake engine, with the inputs it got (oldest first). */
+/** Engine.fork of the fake engine, with the inputs it got (oldest first; none without `record`). */
 export type FakeFork = ((input: EngineForkInput) => Promise<EngineForkResult>) & { readonly calls: EngineForkInput[] };
 
-export function fakeFork(): FakeFork {
+export function fakeFork(record = true): FakeFork {
   const calls: EngineForkInput[] = [];
+  let count = 0;
   const fork = async (input: EngineForkInput): Promise<EngineForkResult> => {
-    calls.push(input);
-    return { ref: `fake-fork-${calls.length}`, generation: 1 };
+    if (record) calls.push(input);
+    return { ref: `fake-fork-${++count}`, generation: 1 };
   };
   return Object.assign(fork, { calls });
 }

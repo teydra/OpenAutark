@@ -3,6 +3,7 @@
 
 import assert from 'node:assert/strict';
 import { test, type TestContext } from 'node:test';
+import { setImmediate as othersTurn } from 'node:timers/promises';
 import { Db } from '../../../src/runtime/db/database.ts';
 import { migrate } from '../../../src/runtime/db/migrate.ts';
 import { heads, token, type Row } from '../../../src/runtime/devices/folders/core.ts';
@@ -143,4 +144,72 @@ test('however long a count took, it is the answer for two minutes at most', asyn
   assert.equal(await counts.of(F, ['a', 'b']), first);
   time += 1;
   assert.notEqual(await counts.of(F, ['a', 'b']), first);
+});
+
+test('a count that starts right after a decision is kept for nobody: the files it was about are read again first', async (t) => {
+  const { store, write } = setup(t, ['a', 'b']);
+  write(waiting(2000));
+  let time = 0;
+  t.mock.method(performance, 'now', () => time);
+  const { standing } = store;
+  store.standing = function* (...ask) { for (const one of standing.apply(store, ask)) { time += 10; yield one; } };
+  const counts = new Counts(store);
+  counts.forget(F); // a click that was refused: the file had changed, its new record comes a moment later
+  assert.equal((await counts.of(F, ['a', 'b'])).waiting.get('b'), 2000);
+  store.setRow(F, 'b', '000000.txt', row('s', { a: 1 }));
+  assert.equal((await counts.of(F, ['a', 'b'])).waiting.get('b'), 1999, 'the next look sees the new record');
+  time = 59_000; // a big folder: its second look comes late
+  await counts.of(F, ['a', 'b']);
+  store.setRow(F, 'b', '000001.txt', row('s', { a: 1 }));
+  assert.equal((await counts.of(F, ['a', 'b'])).waiting.get('b'), 1998, 'a new record that comes late is seen as well');
+  time = 60_000;
+  const later = await counts.of(F, ['a', 'b']);
+  assert.equal(await counts.of(F, ['a', 'b']), later, 'after that a long count stays the answer again');
+});
+
+test('decisions in quick succession: one walk at a time counts the folder, and each answer knows what was decided before it was asked for', async (t) => {
+  const { store, write } = setup(t, ['a', 'b']);
+  write(waiting(10_000));
+  let time = 0, walks = 0, going = 0, most = 0;
+  t.mock.method(performance, 'now', () => time);
+  const { standing } = store;
+  store.standing = function* (...ask) {
+    walks++;
+    most = Math.max(most, ++going);
+    try { for (const one of standing.apply(store, ask)) { time += 10; yield one; } } finally { going--; }
+  };
+  const counts = new Counts(store);
+  const decide = (i: number) => { store.setRow(F, 'b', `${String(i).padStart(6, '0')}.txt`, row('s', { a: 1 })); counts.forget(F); return counts.of(F, ['a', 'b']); };
+  const first = counts.of(F, ['a', 'b']);
+  await othersTurn();
+  const atOnce = await Promise.all([first, ...Array.from({ length: 15 }, (_, i) => decide(i))]);
+  assert.deepEqual([walks, most], [2, 1], 'the one under way, and one for all that asked since');
+  assert.ok(atOnce.slice(1).every((one) => one === atOnce[1]));
+  assert.equal(atOnce[1].waiting.get('b'), 9985);
+
+  const later: Array<Promise<Count>> = [];
+  for (let i = 15; i < 30; i++) { later.push(decide(i)); await othersTurn(); }
+  for (const [i, one] of (await Promise.all(later)).entries()) assert.ok(one.waiting.get('b')! <= 9984 - i, `answer ${i}: ${one.waiting.get('b')} wait`);
+  assert.equal(most, 1);
+  assert.equal((await counts.of(F, ['a', 'b'])).waiting.get('b'), 9970);
+});
+
+test('a count that breaks off: only who asked for it hears of it, those that waited for the next one get theirs, for their own members', async (t) => {
+  const { store, write } = setup(t, ['a', 'b']);
+  write(waiting(10_000));
+  let walks = 0;
+  const { standing } = store;
+  store.standing = function* (...ask) {
+    const first = ++walks === 1;
+    let stretches = 0;
+    for (const one of standing.apply(store, ask)) { if (first && ++stretches > 1) throw new Error('the disk is gone'); yield one; }
+  };
+  const counts = new Counts(store);
+  const broken = counts.of(F, ['a', 'b']);
+  counts.forget(F);
+  const [one, next, alone] = await Promise.allSettled([broken, counts.of(F, ['a', 'b']), counts.of(F, ['a'])]);
+  assert.match(String(one.status === 'rejected' && one.reason), /the disk is gone/);
+  assert.equal(next.status === 'fulfilled' && next.value.waiting.get('b'), 10_000);
+  assert.deepEqual(alone.status === 'fulfilled' && sorted(alone.value), { files: [['a', 10_000]], waiting: [], conflicts: [], conflictCount: 0 });
+  assert.equal(walks, 3);
 });

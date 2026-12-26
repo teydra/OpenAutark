@@ -2,8 +2,10 @@
 // it breaks off in the middle.
 
 import assert from 'node:assert/strict';
-import { existsSync, readFileSync, writeFileSync } from 'node:fs';
+import { existsSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { test, type TestContext } from 'node:test';
+import { SealedTalk } from '../../../src/runtime/person/join/sealed.ts';
+import type { MyIdDeps } from '../../../src/runtime/person/service.ts';
 import { others } from './join-rig.ts';
 import { digitsOf, entries, firstHome, isIn, joiningOf, knows, LIMITS, names, newcomer, numberOf, online, quick, rings, stopOf, typed } from './joining-homes.ts';
 import { press, until, type Home } from './homes.ts';
@@ -206,6 +208,30 @@ test('it breaks off before its word went out: neither is in, and the key that ga
   assert.equal(entries(office).length, 2);
 });
 
+test('the same for a device that had left its old My ID for it: it is in none and says so, and the next try brings it in', async (t) => {
+  const server = await meetingServer(t, { limits: LIMITS });
+  const office = await firstHome(t, 'Office', server);
+  const tower = await firstHome(t, 'Tower', server);
+  let laptop: Home | undefined;
+  let cut = false;
+  laptop = await newcomer(t, 'Laptop', server, {
+    card: () => { if (cut && laptop?.pc.store.look().joining?.by) { cut = false; laptop.service.stop(); throw new Error('no power'); } return { name: 'Laptop', kind: 'pc' }; },
+  });
+  await typed(laptop, tower);
+  cut = true;
+  await laptop.service.join({ number: await numberOf(office) }, { instead: true }, press());
+  const digits = await digitsOf(laptop);
+  await rings(office);
+  assert.deepEqual(await office.service.enter(digits, press()), { no: 'no-match' });
+  await laptop.restart();
+  assert.equal(await stopOf(laptop), 'late');
+  assert.equal((await laptop.get()).is, 'left', 'its screen tells from this that it is in none now');
+  assert.equal(entries(office).length, 1);
+  await typed(laptop, office);
+  assert.equal(laptop.pc.store.look().root, office.pc.store.look().root);
+  assert.equal(entries(office).length, 2);
+});
+
 test('it breaks off after the PC let it in: with the next start it is in, and stands in the list once', async (t) => {
   const server = await meetingServer(t, { limits: LIMITS });
   let phone: Home | undefined;
@@ -307,6 +333,44 @@ test('while the digits stand on this window, another process does not get the lo
   tower.service.joinCancel(press());
   await until('it hands over', () => !existsSync(wanted));
 });
+
+for (const state of ['wait for the server', 'are tried'] as const) {
+  test(`while the digits typed on this window ${state}, another process does not get the lock; after that it does`, async (t) => {
+    const server = await meetingServer(t, { limits: LIMITS });
+    let there: (() => void) | undefined;
+    let word: (() => void) | undefined;
+    const timers: MyIdDeps['timers'] = { ...quick, set: (run, ms) => quick.set(run, ms === 30_000 ? 30_001 : ms) }; // time enough to look
+    const office = await firstHome(t, 'Office', server, { timers: { ...timers, set: (run, ms) => {
+      if (ms !== 15_000) return timers.set(run, ms);
+      there = run; // the server has this device for so long
+      return timers.set(() => {}, 60_000);
+    } } });
+    const phone = await newcomer(t, 'Pocket', server, { timers });
+    await phone.service.join({ number: await numberOf(office) }, {}, press());
+    const digits = await digitsOf(phone);
+    await rings(office);
+    if (state === 'are tried') {
+      there!();
+      const { say } = SealedTalk.prototype;
+      t.mock.method(SealedTalk.prototype, 'say', function held(this: SealedTalk, said: Parameters<typeof say>[0]) {
+        if (said.t === 'join') word = () => say.call(this, said); else say.call(this, said);
+      });
+    }
+    const entered = office.service.enter(digits, press());
+    const entry = async () => (await office.service.get({ window: true })).asking?.entry;
+    await until('they do', async () => (state === 'are tried' ? word && (await entry())?.checking : (await entry())?.waiting));
+    const wanted = `${office.pc.store.notes}.wanted`;
+    writeFileSync(wanted, '');
+    await new Promise((resolve) => setTimeout(resolve, 400));
+    assert.ok(existsSync(wanted));
+    rmSync(wanted);
+    (state === 'are tried' ? word! : there!)();
+    assert.ok('ok' in await entered);
+    await isIn(phone);
+    writeFileSync(wanted, '');
+    await until('it hands over', () => !existsSync(wanted));
+  });
+}
 
 test('an agent joins for the person like a press, and what everybody but the window is told holds no digits', async (t) => {
   const server = await meetingServer(t, { limits: LIMITS });

@@ -7,7 +7,7 @@
 // Owns: that reading and that line.
 // Never: changes a task, stops a turn, or counts an end or a move the agent made itself.
 
-import { excerpt } from '../../shared/text/chat-names.ts';
+import { said, saidTitle } from '../../shared/text/plugin-label.ts';
 import { isFinished, type Task } from '../../shared/model/tasks.ts';
 import type { RuntimeServices } from '../contracts.ts';
 import { nameOf } from './names.ts';
@@ -53,12 +53,12 @@ export function takenFrom(task: Pick<Task, 'status' | 'assigneeKind' | 'assignee
  * their reason (in Demo Workshop the owner's "done" came back as a silent success on a dropped to-do). Undefined while
  * it is open, or when `agentId` ended it itself (a repeat changes nothing).
  */
-export function endedLine(s: Partial<Pick<RuntimeServices, 'org' | 'settings' | 'people'>>, task: Pick<Task, 'id' | 'title' | 'status' | 'ledger' | 'result'>, agentId: string): string | undefined {
+export function endedLine(s: Partial<Pick<RuntimeServices, 'org' | 'settings' | 'people'>>, task: Pick<Task, 'id' | 'title' | 'status' | 'createdBy' | 'ledger' | 'result'>, agentId: string): string | undefined {
   if (!isFinished(task.status)) return undefined;
   const { end, why } = ending(task);
   if (end?.by === agentId) return undefined;
   const who = end ? ` by ${nameOf(s, end.by)}` : '';
-  return `${task.id} "${excerpt(task.title, 80)}" is already ${task.status}${who}${why ? `: ${excerpt(why, 200)}` : ''}. There is nothing to finish: `
+  return `${task.id} ${saidTitle(task.createdBy, task.title, 80)} is already ${task.status}${who}${why ? `: ${said(task.result?.plugin, why, 200)}` : ''}. There is nothing to finish: `
     + 'I make no further outside step for it and tell whoever needs to know what I already did.';
 }
 
@@ -80,11 +80,11 @@ export function takenTurnLine(s: Pick<RuntimeServices, 'dispatcher' | 'tasks'> &
 }
 
 /** The one line for the agent's running turn: what happened, by whom, why, and that no outside step may follow. */
-export function takenLine(s: Partial<Pick<RuntimeServices, 'org' | 'settings' | 'people'>>, task: Pick<Task, 'id' | 'title'>, taken: Taken): string {
+export function takenLine(s: Partial<Pick<RuntimeServices, 'org' | 'settings' | 'people'>>, task: Pick<Task, 'id' | 'title' | 'createdBy'>, taken: Taken): string {
   const what = taken.how === 'given' ? `given to ${taken.to ? nameOf(s, taken.to) : 'the person'}`
     : taken.how === 'done' ? 'finished' : taken.how;
-  const why = taken.why ? `: ${excerpt(taken.why, 200)}` : '';
-  return `${task.id} "${excerpt(task.title, 80)}" was ${what} by ${nameOf(s, taken.by)}${why}. It is no longer mine to work on: `
+  const why = taken.why ? `: ${said(taken.by, taken.why, 200)}` : '';
+  return `${task.id} ${saidTitle(task.createdBy, task.title, 80)} was ${what} by ${nameOf(s, taken.by)}${why}. It is no longer mine to work on: `
     + 'make no further outside step for it (browser, computer, phone, account, secret, shell, message, spend); '
     + 'close only what I opened, tell whoever needs to know what I already did, and end this turn.';
 }

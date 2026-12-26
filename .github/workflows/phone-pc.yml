@@ -7,12 +7,14 @@
 # in an app on a screen of its own, while the person writes in theirs and while the phone is locked, and in Autark's own app (screen.mjs).
 # And what starts a call on the phone: the app's own ways, not an address (calls.mjs); and an agent's own code in the app, allowed by the
 # person and kept from the app's files and parts (code.mjs). A device that asks to join the person's company rings on their phone,
-# whichever of their PCs holds the request (asks.mjs). Beside it, on both processors a phone can have, the gate that keeps the app's
-# files from that code is attacked (native/code/test.sh).
-# The model is a stand-in, so no key and no account takes part.
+# whichever of their PCs holds the request (asks.mjs). And the voice with the office PC switched off: dictation, a call that is
+# answered aloud, and "Hey Autark" to the locked phone (voice.mjs), the call also over a ChatGPT login, whose sound goes by WebRTC
+# (voice.mjs --live). Beside it, on both processors a phone can have, the gate that keeps the app's files from that code is attacked
+# (native/code/test.sh).
+# The model and ChatGPT are stand-ins, so no key and no account takes part.
 # When: a pull request that touches the phone's own part or a file that decides what is in the runtime's archive and how it starts.
 # The rest of apps/desktop/src/runtime changes in most pull requests, and build.gradle in every release; for those, and for what Alpine
-# puts into its branch without any change here, the nightly run on main is the check – fifteen jobs a day instead of fifteen per change.
+# puts into its branch without any change here, the nightly run on main is the check – seventeen jobs a day instead of seventeen per change.
 # Never: uses a secret, signs with a release key, or publishes; the APK stays a short-lived run artifact.
 name: Phone as a PC
 
@@ -42,7 +44,9 @@ on:
       - apps/desktop/scripts/bundle-licences.mjs
       - apps/desktop/scripts/licences/**
       - apps/desktop/src/runtime/accounts/cli-installs.ts
+      - apps/desktop/src/runtime/accounts/failure.ts
       - apps/desktop/src/runtime/accounts/phone-install.ts
+      - apps/desktop/src/runtime/calls/voice/engine-choice.ts
       - apps/desktop/src/runtime/cli.ts
       - apps/desktop/src/runtime/devices/join-notices.ts
       - apps/desktop/src/runtime/devices/phone-nets.ts
@@ -137,7 +141,7 @@ jobs:
       - name: The headless runtime, and the app's own interface (as build.ps1 lays it)
         working-directory: apps/desktop
         run: |
-          npm ci --ignore-scripts --no-fund --no-audit && node scripts/build.mjs --only cli,wf,ui && node scripts/runtime-tarball.mjs
+          npm ci --ignore-scripts --no-fund --no-audit && node scripts/build.mjs --only cli,wf,pluginhost,ui && node scripts/runtime-tarball.mjs
           ui=../android/app/build/generated/ui; mkdir -p "$ui" && cp -r app/ui "$ui/ui" && node scripts/ui-list.mjs "$ui/ui"
       # Maven Central answered 429 and the build was red without a fault of its own (22.12.2026): what was fetched once stays, and a
       # refused fetch gets a second and a third try. For this check only; no cache feeds a release (android-release.yml).
@@ -176,9 +180,10 @@ jobs:
   # turns: agents inside the app, without a company. join: "Run agents on this phone", from the first tap to Remove. switch: the one
   # above it, "Agents may work on this phone". own: "Start without a PC", a company on the phone alone. screen: a second screen for that
   # company's agents (Android 14 and newer). calls: what starts a call. code: an agent's own code in the app (phone.script), with the
-  # person's yes. asks: a device asks to join, and the phone rings. These six run on Android 16 alone: switch, own, screen, calls and asks
-  # need the page, own and screen from the first questions
-  # on, and 11's WebView cannot draw it (the phone's Linux on 11: turns, join).
+  # person's yes. asks: a device asks to join, and the phone rings. voice: a joined phone is spoken to and listened to with its PC off,
+  # once over a voice service with a key and once over the ChatGPT login (--live, WebRTC). These seven run on Android 16 alone: switch,
+  # own, screen, calls, asks and voice need the page, own and screen from the first questions on, and 11's WebView cannot draw it (the
+  # phone's Linux on 11: turns, join).
   emulator:
     needs: build
     runs-on: ubuntu-24.04
@@ -188,7 +193,7 @@ jobs:
       matrix:
         api: [30, 36]
         proof: [turns, join]
-        include: [{ api: 36, proof: switch }, { api: 36, proof: own }, { api: 36, proof: screen }, { api: 36, proof: calls }, { api: 36, proof: code }, { api: 36, proof: asks }]
+        include: [{ api: 36, proof: switch }, { api: 36, proof: own }, { api: 36, proof: screen }, { api: 36, proof: calls }, { api: 36, proof: code }, { api: 36, proof: asks }, { api: 36, proof: voice, more: --joined }, { api: 36, proof: voice, more: --joined --live, kind: -live }]
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
@@ -223,12 +228,22 @@ jobs:
       - name: This machine in the emulator's Wi-Fi
         if: matrix.proof == 'switch'
         run: sudo ip link add lan type dummy && sudo ip addr add 10.0.2.2/32 dev lan && sudo ip link set lan up && ip -4 addr show lan
-      - name: The phone becomes a PC, its switch refuses an agent, it holds a company alone, an agent works on a second screen or runs its own code, calls start, or a request to join rings
+      - name: The phone's sound as a program, and a test voice
+        if: matrix.proof == 'voice'
+        run: |
+          PATH="$JAVA_HOME_17_X64/bin:$PATH" bash apps/android/tools/phonepc/voice/kit.sh "$RUNNER_TEMP/voice"
+          echo "VOICE_KIT=$RUNNER_TEMP/voice" >>"$GITHUB_ENV"
+      - name: Copies of the runtime and the app whose ChatGPT is on this machine
+        if: matrix.kind == '-live'
+        run: |
+          PATH="$JAVA_HOME_17_X64/bin:$PATH" bash apps/android/tools/phonepc/voice/live-apk.sh "$RUNNER_TEMP/phonepc/autark-runtime-linux-x64.tar.gz" "$RUNNER_TEMP/phonepc/phonepc.apk" "$RUNNER_TEMP/live"
+          echo "LIVE=$RUNNER_TEMP/live" >>"$GITHUB_ENV"
+      - name: The phone becomes a PC, its switch refuses an agent, it holds a company alone, an agent works on a second screen or runs its own code, calls start, a request to join rings, or it is spoken to
         if: matrix.proof != 'turns'
         run: |
           npm ci --prefix services/remote-relay --ignore-scripts --no-fund --no-audit
           mkdir "$RUNNER_TEMP/pc" && tar -xzf "$RUNNER_TEMP/phonepc/autark-runtime-linux-x64.tar.gz" -C "$RUNNER_TEMP/pc"
-          node apps/android/tools/phonepc/${{ matrix.proof }}.mjs --runtime "$RUNNER_TEMP/pc/autark-runtime" --relay services/remote-relay --out "$RUNNER_TEMP/logs" --apk "$RUNNER_TEMP/phonepc/phonepc.apk"
+          node apps/android/tools/phonepc/${{ matrix.proof }}.mjs --runtime "${LIVE:-$RUNNER_TEMP/pc}/autark-runtime" --relay services/remote-relay --out "$RUNNER_TEMP/logs" --apk "${LIVE:-$RUNNER_TEMP/phonepc}/phonepc.apk" ${{ matrix.more }}
       - name: What the emulator itself says
         if: always() # an emulator that dies takes its Android log with it: its own words, the runner's memory and disk stay
         run: |
@@ -238,7 +253,7 @@ jobs:
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         if: always()
         with:
-          name: phonepc-logs-${{ matrix.proof }}-api${{ matrix.api }}
+          name: phonepc-logs-${{ matrix.proof }}${{ matrix.kind }}-api${{ matrix.api }}
           path: ${{ runner.temp }}/logs
           retention-days: 14
 

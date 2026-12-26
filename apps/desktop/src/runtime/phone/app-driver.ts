@@ -245,8 +245,8 @@ export class AppPhones implements PhoneDriver {
   async open(serial: string | undefined, target: PhoneOpenTarget, step?: PhoneStepOptions): Promise<PhoneOpened> {
     const url = target.url ? phoneLink(target.url) : undefined;
     if (target.shortcut?.kind === 'place') { // the state is asked with `place`: what the person wrote stays for my next wait
-      await this.key(serial, target.shortcut.place, step);
-      return placeOf(target.shortcut.place, await this.ask(this.pick(serial), 'state', { aside: false, place: true }, step, 6_000).catch(() => undefined));
+      const device = this.pick(serial); await this.key(device, target.shortcut.place, step);
+      return placeOf(target.shortcut.place, async () => this.ask(this.pick(device), 'state', { aside: false, place: true }, step, 6_000));
     }
     const args = target.iphone !== undefined ? { shortcut: { id: target.iphone } } : target.shortcut ? { shortcut: forApp(target.shortcut) } : { ...(url ? { url } : {}), ...(target.package ? { package: target.package } : {}), ...(target.app ? { app: target.app } : {}) };
     return openedOf(await this.ask(this.pick(serial), 'open', args, step).catch(tooOldFor('open', NEEDS_IPHONE_APP)), url ?? target.package ?? target.app ?? '');

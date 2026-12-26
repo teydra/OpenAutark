@@ -9,7 +9,7 @@
 
 import path from 'node:path';
 import { arg, meetingServer, Pc, proof, until } from './company.mjs';
-import { APP, shell } from './emulator-page.mjs';
+import { APP, screenSize, shell } from './emulator-page.mjs';
 import { EmulatorPhone } from './emulator-phone.mjs';
 import { clip, sleep, standIn, useStandIn } from './stand-in.mjs';
 
@@ -188,7 +188,7 @@ async function main() {
     const before = await rows();
     await phone.killed(); await shell('input keyevent HOME'); await sleep(1500);
     await shell('input keyevent APP_SWITCH'); await sleep(2500); await phone.picture('recents');
-    const [width, height] = /(\d+)x(\d+)/.exec(await shell('wm size')).slice(1).map(Number);
+    const [width, height] = await screenSize();
     await phone.press({ x: width / 2, y: height / 2 });
     await until(() => shell('dumpsys activity activities | grep -E "ResumedActivity" | head -1'), (front) => front.includes(APP), 'the app in front again', 20_000);
     await phone.attach(); await shown();

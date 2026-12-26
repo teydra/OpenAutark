@@ -14,6 +14,8 @@
 import { isDeclined } from '../engines/shared.ts';
 import { PROVIDER_NAMES, type Account } from '../../shared/model/providers.ts';
 import { isDefaultLabel } from '../../shared/model/plan-names.ts';
+import { isPluginAuthor } from '../../shared/model/external-contacts.ts';
+import type { Task } from '../../shared/model/tasks.ts';
 import { excerpt } from '../../shared/text/chat-names.ts';
 import { maskKeyShapes } from '../secrets/redact.ts';
 import { CRASH_ERROR } from '../store/runs.ts';
@@ -51,13 +53,16 @@ export interface RestartInput {
   at?: string;
   /** Where the work goes on after a failover ("Claude Code (Main)"); absent: the same one, later. */
   to?: string;
-  /** What it was working on, short (a task's title). */
+  /** What it was working on, short (onTask). */
   on?: string;
   /** A split part's attempt, not a turn. */
   part?: boolean;
   /** The error's message, for cause 'error' (cleaned and cut here). */
   detail?: string;
 }
+
+/** How the line names a task: by its title, a plugin's by its id – its words and whose they are do not fit in this short line. */
+export const onTask = (task: Pick<Task, 'id' | 'title' | 'createdBy'>): string => (isPluginAuthor(task.createdBy) ? task.id : excerpt(task.title, 60));
 
 /** The members of an error the cause is read from (WorkforceErrorData fits). */
 export interface ErrorLike { code?: string; message?: string; details?: Record<string, unknown> }
