@@ -165,6 +165,7 @@ jobs:
           printf login > "$XDG_DATA_HOME/keyrings/default"
           xvfb-run -a -s '-screen 0 1600x1000x24' dbus-run-session -- bash -euo pipefail -c '
             openssl rand -hex 32 | tr -d "\n" | gnome-keyring-daemon --daemonize --unlock --components=secrets
+            bash ../../.github/release-ci/secret-service-ready.sh
             printf window-fixture | timeout 20 secret-tool store --label=Autark-CI-Window app autark-ci-window
             # The real waits alone take over six minutes. Give that file the last runner;
             # spread every other file over the rest, one window at a time per display.

@@ -74,6 +74,7 @@ AUTARK_LINUX_APP=/opt/Autark/autark AUTARK_NATIVE_RESULTS=test-results/deb xvfb-
   export XDG_DATA_HOME=$(mktemp -d)
   mkdir -p "$XDG_DATA_HOME/keyrings" && printf login > "$XDG_DATA_HOME/keyrings/default"
   openssl rand -hex 32 | tr -d "\n" | gnome-keyring-daemon --daemonize --unlock --components=secrets --control-directory="$GNOME_KEYRING_CONTROL"
+  bash ../../.github/release-ci/secret-service-ready.sh
   printf test-only-keyring-check | timeout 20 secret-tool store --label=Autark-CI-Check app autark-deb-check
   node scripts/native-release-check.cjs
 '
