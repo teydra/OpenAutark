@@ -142,7 +142,7 @@ export class TaskServiceImpl implements TaskService {
 
   /**
    * A 'team' row once the watcher placed it (row first, owner after): waits for its placing on this PC – the router's
-   * pick, a few seconds – and returns the task as it stands; with `route`, the effort its new agent owner works at.
+   * pick, a few seconds, on a busy PC up to about 90 – and returns the task as it stands; with `route`, the effort its new agent owner works at.
    */
   async placed(id: string, route?: GiveInput['route'], by?: string): Promise<TaskView | undefined> {
     try { await this.s.ownership?.place?.(id); } catch (error) { this.s.log?.warn('placing a task failed', { taskId: id, error: String(error) }); }
