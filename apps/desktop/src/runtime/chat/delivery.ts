@@ -18,6 +18,7 @@ import { DeliveryRouter, type DeliveryDeps } from './delivery-route.ts';
 import { ImportantBrake, type ImportantBrakeOptions, type LoopGuardOptions } from './loop-guard.ts';
 import { quietPickupLine } from './quiet-pickup.ts';
 import { chatTitleFor } from './titles.ts';
+import { answerIds } from '../devices/sync/answers.ts';
 import { ownChats } from './own-pair.ts';
 import { externalMemberLabel, isPluginAuthor, pluginKey } from '../../shared/model/external-contacts.ts';
 import { isTaskRoom } from '../tasks/thread.ts';
@@ -168,7 +169,14 @@ export class DeliveryServiceImpl implements DeliveryService {
           taskId: message.taskId,
         } as const;
         if (id === HUMAN_ID && !theirs) this.s.notifications?.notify(notice);
-        else this.s.bus?.emit('person.notice', { personId: theirs ?? id, ...notice });
+        else if (this.s.bus) {
+          const event = { personId: theirs ?? id, ...notice };
+          if (theirs && message.authorKind === 'agent' && message.kind === 'text' && message.state === 'final'
+            && members.some(m => m.kind === 'agent' && m.memberId === message.authorId && m.leftAt === undefined)) {
+            answerIds.set(event, message.id);
+          }
+          this.s.bus.emit('person.notice', event);
+        }
       }
     } catch (error) {
       this.s.log?.warn('message notification failed', { messageId: message.id, error: String(error) });

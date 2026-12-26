@@ -1,7 +1,7 @@
-// One notification on a link: ask for new rows, or take something fleeting (live runs, a tab position) right now.
+// One notification on a link: ask for new rows, or take something fleeting (live runs, a tab position, a live answer) right now.
 // Owns: feed.changed for all devices and the link gate for what is fleeting (the two agree whose they are): a tab position
 // only between a person's own PCs; live runs between the PCs of the company's CEOs, to another CEO's only those of chats
-// they read (live.ts). Never: replays or forwards them.
+// they read (live.ts); answer hints to the PCs of the CEO whose chat it is (answers.ts). Never: replays or forwards them.
 
 import { WorkforceError } from '../../../shared/errors.ts';
 import { KvRepo } from '../../store/kv.ts';
@@ -9,6 +9,7 @@ import { isCeoPc, isOwnPc } from './home.ts';
 import type { DeviceSync, Has } from './pull.ts';
 import type { LiveSync } from './live.ts';
 import type { LiveAnswer, LiveNotice } from './live-wire.ts';
+import { AnswerNotices, type AnswerHint } from './answers.ts';
 import { tabPositions } from './positions.ts';
 import type { TabPosition } from '../../../shared/api/methods-tabs.ts';
 import { unref } from '../basics.ts';
@@ -17,11 +18,12 @@ export const CHANGED_METHOD = 'feed.changed';
 export const HAS_NS = 'sync.has';
 export const POKE_MS = 300;
 
-type Notice = LiveNotice | { position: TabPosition };
+type Notice = LiveNotice | { answer: AnswerHint } | { position: TabPosition };
 
 export class FeedNotices {
   private readonly core: DeviceSync;
   private readonly pokeMs: number;
+  readonly answers: AnswerNotices;
   readonly linked = new Set<string>();
   private live?: LiveSync;
   private detachLive?: () => void;
@@ -29,6 +31,7 @@ export class FeedNotices {
 
   constructor(core: DeviceSync, pokeMs = POKE_MS) {
     this.core = core;
+    this.answers = new AnswerNotices(core, id => this.ceoPc(id));
     this.pokeMs = pokeMs;
   }
 
@@ -37,7 +40,8 @@ export class FeedNotices {
   attach(): () => void {
     const positions = tabPositions(this.core.s);
     positions.send = (position) => { for (const id of this.linked) if (this.ceoPc(id) && isOwnPc(this.core.s.db, id)) this.tell(id, { position }); };
-    return () => { positions.send = undefined; };
+    const off = this.answers.attach(this.linked, (id, answer) => this.tell(id, { answer }));
+    return () => { positions.send = undefined; off(); };
   }
 
   online(id: string): void {
@@ -53,6 +57,7 @@ export class FeedNotices {
 
   offline(id: string): void {
     this.linked.delete(id);
+    this.answers.offline(id);
     this.live?.linkDown(id);
     tabPositions(this.core.s).linkDown(id);
   }
@@ -80,8 +85,9 @@ export class FeedNotices {
   }
 
   async changed(params: unknown, from: string): Promise<{ ok: true }> {
-    if (params && typeof params === 'object' && ('runs' in params || 'live' in params || 'position' in params)) {
+    if (params && typeof params === 'object' && ('runs' in params || 'live' in params || 'position' in params || 'answer' in params)) {
       await this.ceoOnly(from);
+      if ('answer' in params) this.answers.receive(params.answer, from);
       if ('runs' in params && Array.isArray(params.runs)) this.live?.receive(params.runs, from);
       if ('live' in params) this.live?.changed(params.live, from);
       if ('position' in params && isOwnPc(this.core.s.db, from)) tabPositions(this.core.s).receive(params.position, from);

@@ -18,7 +18,7 @@
 // While the person is at this PC (atPc), the phones' copy – the bus event to phones (`to`, rpc/server.ts), web push and
 // relay – waits PHONE_HOLD_MS and goes only if its chat is still unread; the window's toast and this PC's notice go at once.
 // A notice with its own `tag` and `closeAfterMs` (the due notice, notify/due.ts) carries both to every receiver unchanged.
-// A caller may name the way (NoticeWay): the phones' copy at once, or web push only to this PC's phones or not at all.
+// A caller may name the way (NoticeWay): this PC alone, the phones' copy at once, or web push only to this PC's phones or not at all.
 
 import { randomUUID } from 'node:crypto';
 import type { Bus } from '../bus.ts';
@@ -79,7 +79,7 @@ export class Notifications implements NotificationService {
   private readonly channels = new Set<NotificationChannel>();
   private readonly recent = new Map<string, number>();
   /** To-dos that came in quiet hours and can wait (not urgent): they go as one notice when quiet hours end. */
-  private held: NotificationInput[] = [];
+  private held: Array<{ input: NotificationInput; pcOnly: boolean }> = [];
   private releaseTimer: ReturnType<typeof setInterval> | undefined;
 
   constructor(deps: NotifyDeps) {
@@ -99,8 +99,8 @@ export class Notifications implements NotificationService {
     // 16.12.2026 (changes B-078): a to-do that can wait waits out quiet hours and comes with the others as one notice then
     const waits = input.kind === 'todo' && !input.urgent && !input.tag;
     const quiet = (waits || this.held.length > 0) && this.quiet();
-    if (quiet && waits) { this.hold(input); return; }
-    if (!quiet) this.releaseHeld(); // the first notice after quiet hours brings the held ones along, before the check would
+    if (quiet && waits) { this.hold(input, !!way.pcOnly); return; }
+    if (!quiet && !way.pcOnly) this.releaseHeld(); // the first notice after quiet hours brings the held ones along, before the check would
     const clean: NotificationInput = {
       ...input,
       title: input.title.slice(0, 120),
@@ -108,6 +108,7 @@ export class Notifications implements NotificationService {
     };
     const chat = this.chatSettings(clean.conversationId);
     const note = { ...clean, toast: toastFor(chat?.notifications, clean.kind), push: this.pushes(clean.kind, chat) };
+    if (way.pcOnly) { this.deps.bus.emit('notify', { ...note, to: 'pc' }); this.pushHere(clean, chat); return; }
     const { atPc, unread } = this.deps;
     if (!atPc || way.now) { this.deps.bus.emit('notify', note); this.toPhones(this.pushHere(clean, chat), way.push); return; }
     // the window's toast and this PC's own notice at once; the phones' copy (their app, web push, my other PCs) waits
@@ -127,8 +128,8 @@ export class Notifications implements NotificationService {
   }
 
   /** A held to-do (one per task); a check every few minutes sends them once quiet hours end. */
-  private hold(input: NotificationInput): void {
-    this.held = [...this.held.filter((note) => !input.taskId || note.taskId !== input.taskId), input].slice(-50);
+  private hold(input: NotificationInput, pcOnly: boolean): void {
+    this.held = [...this.held.filter((note) => !input.taskId || note.input.taskId !== input.taskId || note.pcOnly !== pcOnly), { input, pcOnly }].slice(-50);
     this.releaseTimer ??= setInterval(() => { if (!this.quiet()) this.releaseHeld(); }, HELD_CHECK_MS);
     this.releaseTimer.unref?.();
   }
@@ -136,11 +137,18 @@ export class Notifications implements NotificationService {
   /** The held to-dos as one notice: the one itself, or "3 things need you" with their titles. */
   private releaseHeld(): void {
     if (this.releaseTimer) { clearInterval(this.releaseTimer); this.releaseTimer = undefined; }
-    const held = this.held;
-    if (!held.length) return;
+    const waiting = this.held;
+    if (!waiting.length) return;
     this.held = [];
+    for (const pcOnly of [false, true]) {
+      const held = waiting.filter(note => note.pcOnly === pcOnly).map(note => note.input);
+      if (held.length) this.summary(held, pcOnly);
+    }
+  }
+
+  private summary(held: NotificationInput[], pcOnly: boolean): void {
     this.notify(held.length === 1 ? { ...held[0], urgent: true }
-      : { kind: 'todo', title: `${held.length} things need you`, body: held.map((note) => note.title).join(' · '), route: '#/tasks', urgent: true });
+      : { kind: 'todo', title: `${held.length} things need you`, body: held.map((note) => note.title).join(' · '), route: '#/tasks', urgent: true }, { pcOnly });
   }
 
   /** This PC's own notice when the filters let it push; the push the phones get, or undefined. */

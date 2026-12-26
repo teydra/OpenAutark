@@ -174,6 +174,8 @@ export type NotificationChannel = (input: NotificationInput & { id: string; sile
 /** How a notice travels, for a caller that knows more than its kind says (a request to join, devices/join-notices.ts).
  *  Never part of the notice itself, so no receiver sees it. */
 export interface NoticeWay {
+  /** This PC alone (window and local OS notice); takes precedence over now and push. */
+  pcOnly?: boolean;
   /** The phones hear it at once, also while the person is at this PC: it can only be answered for a few minutes. */
   now?: boolean;
   /** Web push: 'all' (default) also to the phones of my other PCs, 'own' only to this PC's, 'none' because another PC pushes it. */
