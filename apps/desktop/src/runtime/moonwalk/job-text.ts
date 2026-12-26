@@ -34,7 +34,7 @@ interface Read { head: string; lines: string[] }
 
 /** A line as a person would read it out: without the numbers of its things. */
 export const readable = (line: string): string =>
-  line.replace(/\[((?:field|box|pick|choice|item|upload|drawing field|open) )?\d{3,4} ?/g, '[$1').slice(0, 240);
+  line.replace(/\[((?:field|box|pick|choice|item|upload|drawing field|open) )?\d{3,4} ?/g, '[$1');
 
 /** The lines without what stands in the fields: what the hands wrote themselves is no answer of the page. */
 export const quiet = (read: { lines: readonly string[] }): { lines: string[] } =>

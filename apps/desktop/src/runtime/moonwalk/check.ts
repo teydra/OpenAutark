@@ -67,24 +67,33 @@ export interface PressQuestion {
   bill: MoonBill[];
 }
 
-/** What the press does. An error, a late answer or any other words are 'unclear'. */
-export async function checkPress(question: PressQuestion): Promise<Verdict> {
-  const [a, b] = await Promise.all([one(question, LOOKERS[0]), one(question, LOOKERS[1])]);
-  return stricter(a, b, question.known);
+/** An oversized question is unclear too. Never cut the terms to make the press fit. */
+const MAX_QUESTION = 32_000;
+
+export async function checkPress({ job, press, known, ask, bill }: PressQuestion): Promise<Verdict> {
+  const content = `JOB: ${job}\n\n${JSON.stringify(press)}${known ? KNOWN[known] : ''}`;
+  if (content.length > MAX_QUESTION) return { does: 'unclear', ordered: false };
+  const [a, b] = await Promise.all([one(ask, LOOKERS[0], content, bill), one(ask, LOOKERS[1], content, bill)]);
+  return stricter(a, b, known);
 }
 
 /** Of two answers the one that lets less through. They have to agree that it may go; money in one of them is handed back. */
 export function stricter(a: Verdict, b: Verdict, known: Floor): Verdict {
   const both = [a, b];
-  const may = both.filter((x) => (x.does === 'harmless' && !known) || (x.does === 'final' && x.ordered)).length;
+  const may = both.filter((x) => (x.does === 'harmless' && !known) || (x.does === 'final' && x.ordered && known !== 'money')).length;
   const against = both.every((x) => x.does !== 'harmless' && !x.ordered);
   if (both.some((x) => x.does === 'money')) return { does: 'money', ordered: !against };
   if (may === 2) return both.find((x) => x.does === 'final') ?? a;
+  // A missing answer never cancels an objection, even "harmless" against a known final press.
+  if (both.filter((x) => x.lost).length + may === 2) {
+    return { does: 'unclear', ordered: false, lost: true };
+  }
   return against && both.some((x) => x.does === 'final') ? { does: 'final', ordered: false } : { does: 'unclear', ordered: false };
 }
 
-async function one({ job, press, known, ask, bill }: PressQuestion, role: MoonRole): Promise<Verdict> {
-  const text = await call(ask, role, PRESS, `JOB: ${job}\n\n${JSON.stringify(press)}${known ? KNOWN[known] : ''}`, bill).catch(() => '');
+async function one(ask: MoonAsk, role: MoonRole, content: string, bill: MoonBill[]): Promise<Verdict> {
+  const text = await call(ask, role, PRESS, content, bill).catch(() => undefined);
+  if (text === undefined) return { does: 'unclear', ordered: false, lost: true };
   const m = /^\W*(?:(harmless)|(final|money) (yes|no))\W*$/i.exec(text);
   if (!m) return { does: 'unclear', ordered: false };
   return { does: (m[1] ?? m[2]).toLowerCase() as Verdict['does'], ordered: m[3]?.toLowerCase() === 'yes' };

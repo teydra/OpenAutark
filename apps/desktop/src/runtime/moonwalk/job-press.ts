@@ -5,7 +5,7 @@
 
 import { readKey } from '../../shared/model/moon-keys.ts';
 import type { PressShown } from './check.ts';
-import { amountsIn, floor, floorOf, gate, isBin, isDoing } from './guard.ts';
+import { amountsIn, floor, floorOf, gate, isBin, isDoing, isNotice } from './guard.ts';
 import type { Floor, Gate } from './guard.ts';
 import { flat, readable, siteOf } from './job-text.ts';
 import type { MoonLook, MoonPage } from './types.ts';
@@ -32,7 +32,14 @@ export interface Stand {
 }
 
 /** What a command presses. `at`: the thing it stands on, when there is one. */
-export interface Press { floor: Floor; press: PressShown; name: string; at: number | undefined }
+export interface Press {
+  floor: Floor;
+  press: PressShown;
+  name: string;
+  at: number | undefined;
+  /** Page and destination, for comparison only. Never sent to a model or written into a note. */
+  where: string;
+}
 
 const WINDOW = /\nA window lies/;
 const FORMS: Record<string, string> = { search: 'button of a search', login: 'button of a sign-in' };
@@ -77,6 +84,7 @@ function show(at: Stand, n: number | undefined, button: string, kind: string): P
   const lines = last.lines.map(readable);
   const line = lineOf(last, n);
   const from = Math.max(0, line - 4);
+  const to = line < 0 ? 8 : line + 4;
   const head = lines.findLastIndex((l, i) => i < from && /^# /.test(l));
   const window = page.ask ? page.dialog?.text ?? lines[0] ?? ''
     : inside(last) ? lines.find((l) => /^# /.test(l))?.slice(2) ?? 'a window in front of the page' : '';
@@ -87,27 +95,35 @@ function show(at: Stand, n: number | undefined, button: string, kind: string): P
   const near10 = new Set([...full].sort((a, b) => far(a) - far(b)).slice(0, 10));
   const search = kind.startsWith(FORMS.search);
   const filled = full.filter((m) => near10.has(m)).map((m) => (search && page.kinds[m] === 'field' ? nameOf(page, m)
-    : `${nameOf(page, m)} ${stateOf(at, m).replace(/^("(?:[^"]*)") of [^]*$/, '$1').slice(0, 200)}`));
-  const amounts = amountsIn(lines.join('\n')).slice(0, 8);
+    : `${nameOf(page, m)} ${stateOf(at, m).replace(/^("(?:[^"]*)") of [^]*$/, '$1')}`));
+  const amounts = amountsIn(lines.join('\n'));
+  // Keep the window's introduction and the vicinity of the press. Farther away only notices count,
+  // not the labels of other buttons or the contents of unrelated fields.
+  const front = inside(last);
+  const near = page.ask ? [window] : around(last).flatMap((plain, i) => {
+    if (i === head || (i >= from && i < to) || (front && i < 16)) return [lines[i]];
+    return isNotice(plain) ? [plain.trim()] : [];
+  });
   const row = /in "([^]*)"$/.exec(n === undefined ? '' : page.what[n] ?? '')?.[1];
   return {
-    button: button.slice(0, 200) || '(no name)',
+    button: button || '(no name)',
     kind,
-    page: last.head.split('\n')[0].replace(/^PAGE /, '').slice(0, 240),
+    page: last.head.split('\n')[0].replace(/^PAGE /, ''),
     ...(row && !page.ask ? { row } : {}),
-    ...(window ? { window: window.slice(0, 300) } : {}),
-    near: page.ask ? [window] : inside(last) ? lines.slice(0, 16)
-      : [...(head >= 0 ? [lines[head]] : []), ...lines.slice(from, line < 0 ? 8 : line + 4)],
+    ...(window ? { window } : {}),
+    near,
     ...(filled.length ? { filled } : {}),
     ...(amounts.length ? { amounts } : {}),
     ...(lastPress && !search ? { before: lastPress } : {}),
   };
 }
 
-const known = (at: Stand, low: Floor, n: number | undefined, name: string, kind: string): Press =>
-  ({ floor: low, press: show(at, n, name, kind), name, at: n });
-const through = (at: Stand, g: Gate, n: number | undefined, name: string, kind: string): Press | null =>
-  (g.go ? null : known(at, g.floor, n, name, kind));
+function known(at: Stand, low: Floor, n: number | undefined, name: string, kind: string, target?: string | number): Press {
+  const where = JSON.stringify([at.page.raw, target ?? (n === undefined ? undefined : at.page.to[n])]);
+  return { floor: low, press: show(at, n, name, kind), name, at: n, where };
+}
+const through = (at: Stand, g: Gate, n: number | undefined, name: string, kind: string, target?: string): Press | null =>
+  (g.go ? null : known(at, g.floor, n, name, kind, target));
 
 // ---- the ways to press ----
 
@@ -215,9 +231,9 @@ function open(at: Stand, whole: string): Press | null {
   const m = page.order.find((k) => page.to[k] && flat(page.to[k]) === flat(whole));
   if (m !== undefined) return button(at, m, ', opened by its address');
   const l = links.get(flat(whole));
-  if (!l) return known(at, null, undefined, `the address ${whole.slice(0, 160)}`, 'address');
+  if (!l) return known(at, null, undefined, `the address ${whole.slice(0, 160)}`, 'address', whole);
   const g = gate({ name: l.name, how: l.how, to: l.address, paid: l.paid || paidHere(at) });
-  return through(at, g, undefined, l.name, 'link from a page before, opened by its address');
+  return through(at, g, undefined, l.name, 'link from a page before, opened by its address', whole);
 }
 
 /**
@@ -237,7 +253,7 @@ export function weigh(at: Stand, c: MoonLine): Press | null {
   if (c.do === 'drag') {
     const to = nameOnly(page, c.to);
     const low = isBin(to) ? 'final' : floor(to, { soft: true, paid: paidHere(at) });
-    return known(at, low, n, `drop "${nameOf(page, n)}" ${c.side ?? 'on'} "${nameOf(page, c.to)}"`, 'drag and drop');
+    return known(at, low, n, `drop "${nameOf(page, n)}" ${c.side ?? 'on'} "${nameOf(page, c.to)}"`, 'drag and drop', c.to);
   }
   if (c.do === 'address') return c.whole ? open(at, c.whole) : null;
   if (kind === 'choice' && c.text !== undefined && /^(?:type|change|add)$/.test(c.do)) return known(at, null, n, c.text, `entry of the list "${place}"`);

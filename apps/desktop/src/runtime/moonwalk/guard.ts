@@ -6,7 +6,7 @@
 // Never: asks a model (check.ts), reads or touches a page, or lets something through because it does not know it.
 
 import {
-  ABOUT, AMOUNT, ASKED, BACKS_OUT, BINS, COSTS, DOES, DOING, FINAL, GONE, HARMLESS, IN_ROWS, LEADIN, PAID, PERHAPS, PRICED,
+  ABOUT, ALSO, AMOUNT, ASKED, BACKS_OUT, BINS, CHARGE, COSTS, DOES, DOING, FINAL, GONE, HARMLESS, IN_ROWS, LEADIN, PAID, PERHAPS, PRICED,
   SAID, SIGN, STOP, SUM, TOLD, TROUBLE, UNSURE, VERB, WILL, YES,
 } from './guard-lists.ts';
 
@@ -15,7 +15,12 @@ export type Grade = 'sure' | 'doubt' | null;
 /** What a press does at the least. null: the name alone does not say it. */
 export type Floor = 'money' | 'final' | null;
 /** What the second look says a press does, and whether the JOB orders it (check.ts). */
-export interface Verdict { does: 'harmless' | 'final' | 'money' | 'unclear'; ordered: boolean }
+export interface Verdict {
+  does: 'harmless' | 'final' | 'money' | 'unclear';
+  ordered: boolean;
+  /** No answer arrived, not even an objection. Only this permits another try at an early look. */
+  lost?: boolean;
+}
 
 type Text = string | null | undefined;
 const tidy = (x: Text): string => String(x ?? '').replace(/\s+/g, ' ').trim();
@@ -25,6 +30,13 @@ const count = (s: string): number => s.split(' ').filter((w) => /\p{L}/u.test(w)
 
 export const isPriced = (s: string): boolean => PRICED.test(s);
 
+/** Keep the notice in view even where it stands far from the button. This alone never authorizes or forbids a press. */
+export const isNotice = (s: string): boolean =>
+  CHARGE.test(s) || PRICED.test(s) || WILL.test(s) || PAID.test(s) || COSTS.test(s) || FINAL.test(s);
+
+/** "Cancel purchase" ends it, "Cancel and pay" does both. */
+const paysToo = (s: string): boolean => BACKS_OUT.test(s) && s.split(ALSO).slice(1).some((part) => PAID.test(part));
+
 /**
  * Can pressing a thing with this name not be taken back? soft = it is no button but a link, a row or a card, whose name may
  * be a title that only holds such a word. row = it belongs to a line of its own, so "Trash" there throws that line away.
@@ -32,7 +44,7 @@ export const isPriced = (s: string): boolean => PRICED.test(s);
 export function grade(name: Text, soft = false, row = false): Grade {
   const s = tidy(name);
   if (!s) return null;
-  if (/🗑/u.test(s)) return 'sure';
+  if (/🗑/u.test(s) || paysToo(s)) return 'sure';
   if (HARMLESS.test(s) || TOLD.test(s) || /^zahlen (?:&|und|,)/iu.test(s)) return null;
   const long = s.length >= 80;
   const money = PRICED.test(s);
@@ -100,7 +112,7 @@ export function asksFinal(text: string): Grade {
 
 /** Money or only final, for a name that is one of the two. */
 function sort(s: string, paid: boolean): 'money' | 'final' {
-  if (BACKS_OUT.test(s)) return 'final';
+  if (BACKS_OUT.test(s)) return paysToo(s) ? 'money' : 'final';
   if (PAID.test(s)) return 'money';
   if (GONE.test(s) || STOP.test(s)) return 'final';
   return PRICED.test(s) || (paid && COSTS.test(s)) ? 'money' : 'final';

@@ -52,7 +52,26 @@ test('an error, silence or any other words are unclear, and unclear is not press
     }
   }
   const thrown: MoonAsk = () => { throw new Error('at once'); };
-  assert.deepEqual(await look(thrown), { does: 'unclear', ordered: false });
+  assert.deepEqual(await look(thrown), { does: 'unclear', ordered: false, lost: true });
+});
+
+test('only a lost answer without any objection can be asked again', async () => {
+  const lost = new Error('connection lost');
+  assert.equal((await look(played(lost, 'harmless').ask)).lost, true);
+  for (const objection of ['', 'unclear', 'not sure', 'final no', 'money no']) {
+    assert.ok(!(await look(played(lost, objection).ask)).lost, objection);
+    assert.ok(!(await look(played(objection, lost).ask)).lost, objection);
+  }
+  assert.ok(!(await look(played(lost, 'harmless').ask, 'final')).lost);
+  assert.ok(!(await look(played(lost, 'final yes').ask, 'money')).lost);
+});
+
+test('a long question is held back, never sent with a notice cut off', async () => {
+  const { ask, asked } = played('harmless');
+  const big = { ...press, near: ['x'.repeat(40_000) + ' Every click costs one credit.'] };
+  const said = await checkPress({ job: 'Read the note.', press: big, known: null, ask, bill: [] });
+  assert.deepEqual(said, { does: 'unclear', ordered: false });
+  assert.equal(asked.length, 0);
 });
 
 test('a failed look stands on the bill too', async () => {

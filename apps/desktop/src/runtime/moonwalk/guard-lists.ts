@@ -24,7 +24,7 @@ export const STOP = word(
   `cancel ${OF}(?:order|subscription|booking|contract|account|membership|plan|reservation|appointment|invoice)`,
   `(?:close|end|terminate) ${OF}(?:account|contract|subscription|membership)`,
   'sign ?out|log ?out|log ?off|unsubscribe|deactivate|abmelden|ausloggen|kündigen|stornieren',
-  '(?:vertrag|abo|konto|mitgliedschaft) (?:beenden|schließen|auflösen)',
+  '(?:vertrag|abo|konto|mitgliedschaft) (?:beenden|schließen|auflösen)|(?:kauf|bestellung|zahlung) abbrechen',
 );
 /** Sends, pays, orders, publishes or signs. */
 export const DOES = word(
@@ -73,6 +73,13 @@ export const PAID = word(
 );
 /** These cost something where an amount stands on the page. */
 export const COSTS = word('order|book|reserve|bid|subscribe|transfer|withdraw|booking|reservation|bestellen|bestellung|buchen|reservieren|bieten|gebot|abonnieren|(?:vertrag|abo) abschließen');
+/** Charges described in words, often in a notice away from the button. */
+export const CHARGE = word(
+  'costs?|charged?|charges|billed|fees?|paid|prices?|credits?|coins?|points?|tokens?|renews?|renewal|subscription',
+  'kosten|kostet|preis|gebühr(?:en)?|guthaben|punkte?|münzen?|abgebucht|belastet|berechnet|verlängert|verlängerung|abo',
+);
+/** A second action, as in "Close and pay" or "Stornieren, neu kaufen". */
+export const ALSO = /\s+(?:and|und|then|dann)\s+|[&,;+/]/iu;
 export const BACKS_OUT = /^(?:cancel|close|end|stop|abort|abbrechen|storno|stornieren|kündigen)(?!\p{L})/iu;
 
 /** A piece of an address that does something when it is opened. */

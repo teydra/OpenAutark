@@ -5,6 +5,7 @@
 
 import { checkPress } from './check.ts';
 import type { Verdict } from './guard.ts';
+import { samePress } from './job-fresh.ts';
 import { stateOf, weigh } from './job-press.ts';
 import type { Press, Stand } from './job-press.ts';
 import { likely } from './job-text.ts';
@@ -31,7 +32,8 @@ export interface LooksOf {
   note: (x: MoonNote) => void;
 }
 
-const keyOf = (press: Press): string => `${press.floor} ${JSON.stringify(press.press)}`;
+/** An internal key only: unlike the question it also knows the full address and the target number. */
+export const keyOf = ({ where, at, name, floor, press }: Press): string => JSON.stringify([where, at, name, floor, press]);
 /** How a search stands in MoonPage.enter: Enter in this field starts it. */
 const isSearch = (e: unknown): boolean => !!e && typeof e === 'object' && (e as { how?: unknown }).how === 'search';
 
@@ -57,6 +59,16 @@ export class Looks {
     const key = keyOf(press);
     const known = this.looks.get(key);
     if (known) return known;
+    // A clock may have ticked since a guess. Only an unused early look can match this way.
+    if (!soon) {
+      for (const [before, look] of this.looks) {
+        if (look.soon && samePress(look.press, press)) {
+          this.looks.delete(before);
+          this.looks.set(key, look);
+          return look;
+        }
+      }
+    }
     const { job, ask, bill } = this.of;
     this.checks += 1;
     this.running += 1;
@@ -113,13 +125,12 @@ export class Looks {
       this.early.hits += 1;
       this.early.saved += Math.max(0, look.took - waited);
     }
-    if (early && !hit) {
-      // An early look that failed or was not sure is asked again.
+    if (early && said.lost) {
+      // Only a broken connection gets another try. An objection stays in the cache.
       this.looks.delete(keyOf(press));
       look = this.begin(press);
       said = await look.said;
     }
-    if (said.does === 'unclear') this.looks.delete(keyOf(press));
     const ms = performance.now() - from;
     this.checkMs += ms;
     this.of.note({ check: press.press, floor: press.floor, said, early, hit, ms: Math.round(ms), took: Math.round(look.took) });
