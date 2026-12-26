@@ -4,9 +4,11 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import type { ConversationSummary } from '../../../src/shared/model/chat.ts';
+import type { TaskView } from '../../../src/shared/model/tasks.ts';
 import { session } from '../../../src/ui/lib/session.ts';
 import { rpc } from '../../../src/ui/lib/rpc.ts';
 import { conversations, ensureConversation, loadAll, removeById, route, upsertChat } from '../../../src/ui/lib/store.ts';
+import { putTask, replaceTasks } from '../../../src/ui/lib/task-map.ts';
 import { pushToast, toasts, type Toast } from '../../../src/ui/lib/toasts.ts';
 import { toastOpen } from '../../../src/ui/shell/toast-open.ts';
 
@@ -18,6 +20,14 @@ function chat(id: string, person?: string, leftAt?: number): ConversationSummary
     id, title: '', titleNamed: false, settings: {}, pinned: false, createdBy: 'ag_a', lastSeq: 0, createdAt: 1, updatedAt: 1, unread: 0, openTasks: 0,
     members: [{ ...member, kind: 'agent', memberId: 'ag_a' },
       person ? { ...member, kind: 'human', memberId: person, leftAt } : { ...member, kind: 'agent', memberId: 'ag_b' }],
+  };
+}
+
+function task(id: string, extra: Partial<TaskView> = {}): TaskView {
+  return {
+    id, kind: 'todo', title: id, notes: '', status: 'open', assigneeKind: 'agent', assigneeId: 'ag_a', createdBy: 'ag_a',
+    priority: 0, ledger: {}, sort: 0, rev: 1, createdAt: 1, updatedAt: 1, steps: [], progress: { done: 0, total: 0 },
+    conversationTitle: '', running: false, ...extra,
   };
 }
 
@@ -38,6 +48,7 @@ test('Open follows the viewer, not just any human or a chat this PC can read', a
   await notice({ conversationId: 'mine', taskId: 'related' })!();
   assert.deepEqual(route.peek(), { view: 'chat', id: 'mine' });
   assert.equal(toasts.peek().length, 0);
+  putTask(task('1.1.9'));
   conversations.value = [{ ...chat('1.1.9', 'human'), task: true }];
   await notice({ conversationId: '1.1.9' })!();
   assert.deepEqual(route.peek(), { view: 'tasks', task: '1.1.9' });
@@ -51,6 +62,8 @@ test('a chat turned agent-only after rendering: recheck on click; an explicit to
   conversations.value = [chat('room')];
   await click();
   assert.deepEqual(route.peek(), { view: 'chats' });
+  replaceTasks([[task('1.1.7', { assigneeKind: 'human', assigneeId: undefined }),
+    task('1.1.8', { assigneeKind: 'human', assigneeId: 'human' })]], false);
   await notice({ conversationId: 'room', taskId: '1.1.7' })!();
   assert.deepEqual(route.peek(), { view: 'tasks', task: '1.1.7' });
   await notice({ taskId: '1.1.8', route: '#/tasks' })!();
@@ -59,6 +72,68 @@ test('a chat turned agent-only after rendering: recheck on click; an explicit to
   assert.deepEqual(route.peek(), { view: 'settings', section: 'devices' });
   await notice({ route: '#/tasks' })!();
   assert.deepEqual(route.peek(), { view: 'tasks' });
+});
+
+test('a task id or link is not a way into an agent room, even when it waits for the viewer', async () => {
+  const id = '1.1.10';
+  conversations.value = [{ ...chat(id), task: true, shared: true, archivedAt: 2 }, chat('mine', 'human')];
+  replaceTasks([[task(id, { kind: 'quest', status: 'waiting', waitingOn: { on: 'who', who: 'human', why: 'Review', since: 2 } }),
+    task('1.1.11', { assigneeKind: 'human', assigneeId: 'per_1', createdBy: 'human' })]], false);
+  for (const target of [{ taskId: id }, { conversationId: id, taskId: id }, { route: '#/tasks/' + id }, { route: '#/tasks?task=' + id },
+    { taskId: '1.1.11' }]) assert.equal(notice(target), undefined);
+  await notice({ conversationId: 'mine', taskId: id })!();
+  assert.deepEqual(route.peek(), { view: 'chat', id: 'mine' });
+  await notice({ taskId: '1.1.12' })!();
+  assert.deepEqual(route.peek(), { view: 'tasks' }, 'unknown task: never guess the thread');
+});
+
+test('a shared quest push carries both ids: losing membership removes Open and retires the captured click', async (t) => {
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  const id = '1.1.13';
+  route.value = { view: 'chat', id: 'elsewhere' };
+  replaceTasks([[task(id, { kind: 'quest' })]], false);
+  conversations.value = [{ ...chat(id, 'human'), task: true, shared: true }];
+  const click = notice({ conversationId: id, taskId: id })!;
+  conversations.value = [{ ...chat(id), task: true, shared: true }];
+  assert.equal(toastOpen(toasts.peek()[0]), undefined);
+  await click();
+  assert.deepEqual(route.peek(), { view: 'chat', id: 'elsewhere' });
+});
+
+test('a part still assigned to me cannot open a parent that became agent-only', async (t) => {
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  const parentId = '1.1.16', id = '1.1.17';
+  replaceTasks([[task(parentId, { kind: 'quest' }), task(id, { parentId, assigneeKind: 'human', assigneeId: undefined })]], false);
+  route.value = { view: 'chats' };
+  for (const target of [{ conversationId: parentId, taskId: id }, { taskId: id }, { route: '#/tasks/' + id }]) {
+    conversations.value = [{ ...chat(parentId, 'human'), task: true, shared: true }];
+    const click = notice(target);
+    assert.ok(click);
+    conversations.value = [{ ...chat(parentId), task: true, shared: true }];
+    assert.equal(toastOpen(toasts.peek()[0]), undefined);
+    await click();
+    assert.deepEqual(route.peek(), { view: 'chats' });
+  }
+});
+
+test('an assigned part without a known parent room opens at its line; a reassignment checks the parent, not the old part thread', async (t) => {
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  const parentId = '1.1.14', id = '1.1.15';
+  conversations.value = [{ ...chat(id, 'human'), task: true }];
+  replaceTasks([[task(parentId, { kind: 'quest' }), task(id, { parentId, assigneeKind: 'human', assigneeId: undefined })]], false);
+  await notice({ route: '#/tasks/' + id })!();
+  assert.deepEqual(route.peek(), { view: 'tasks', task: id });
+  route.value = { view: 'chats' };
+  const click = notice({ taskId: id })!;
+  putTask(task(id, { parentId, rev: 2 }));
+  conversations.value = [{ ...chat(parentId), task: true }, { ...chat(id, 'human'), task: true }];
+  await click();
+  assert.deepEqual(route.peek(), { view: 'chats' });
+  assert.equal(notice({ route: '#/tasks/' + id }), undefined);
+  assert.equal(notice({ conversationId: id }), undefined);
+  conversations.value = [{ ...chat(parentId, 'human'), task: true }];
+  await notice({ taskId: id })!();
+  assert.deepEqual(route.peek(), { view: 'tasks', task: id });
 });
 
 test('notice before the summary: check the fetched membership before navigating and respect a later choice', async (t) => {

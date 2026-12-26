@@ -158,9 +158,23 @@ test('Team activity: agent rooms stay listed after a reload; the To-do chat is i
   await go('#/chats');
 
   // Opening the room from Team activity.
-  await teamSection.locator('.chat-row-open', { has: page.locator('.row-title', { hasText: exactly('Launch research') }) }).click();
+  const launch = teamSection.locator('.chat-row-open', { has: page.locator('.row-title', { hasText: exactly('Launch research') }) });
+  await launch.click();
   await page.waitForFunction((id) => location.hash.includes(id), room.id, { timeout: 10_000 });
+  assert.equal(await toggle.getAttribute('aria-expanded'), 'true', 'entering an agent room keeps Team activity open');
   await shot('team-04-room-light');
+
+  // Filtering out the open room does not make it a personal chat. The manual choice survives clearing search.
+  await page.getByRole('button', { name: 'Search chats' }).click();
+  const search = page.locator('.sidebar .frame-header-search');
+  await search.fill('Old project');
+  await launch.waitFor({ state: 'detached' });
+  await teamSection.locator('.chat-row-open', { has: page.locator('.row-title', { hasText: exactly('Old project') }) }).click();
+  await page.waitForFunction((id) => location.hash === '#/chat/' + id, left.id);
+  await search.waitFor({ state: 'detached' });
+  assert.equal(await toggle.getAttribute('aria-expanded'), 'true', 'searching from one agent room to another keeps the team open');
+  await launch.click();
+  await page.waitForFunction((id) => location.hash === '#/chat/' + id, room.id);
 
   await page.emulateMedia({ colorScheme: 'dark' });
   await shot('team-05-room-dark');
@@ -171,14 +185,13 @@ test('Team activity: agent rooms stay listed after a reload; the To-do chat is i
   await go('#/chats');
   const personal = page.locator('.chat-list .chat-rows .chat-row-open', { has: page.locator('.row-title', { hasText: exactly(first.title || manager.name) }) }).first();
   await personal.waitFor();
-  if (await toggle.getAttribute('aria-expanded') !== 'true') await toggle.click();
+  assert.equal(await toggle.getAttribute('aria-expanded'), 'true', 'resizing and returning to the list keep the team open');
   await personal.click();
   await page.waitForFunction((id) => location.hash.includes(id), first.id);
   const closed = teamSection.locator(':scope > .section-toggle[aria-expanded="false"]');
   await closed.waitFor();
   await toggle.click();
   await page.getByRole('button', { name: 'Search chats' }).click();
-  const search = page.locator('.sidebar .frame-header-search');
   await search.fill('a');
   await teamSection.locator('.row-title', { hasText: exactly('Launch research') }).waitFor();
   await personal.click(); // the same chat is already active on the desktop
@@ -193,11 +206,11 @@ test('Team activity: agent rooms stay listed after a reload; the To-do chat is i
   await page.locator('.mobile-shell .chat-list').waitFor();
   const back = page.locator('.mobile-main .chat-header').getByRole('button', { name: 'Back', exact: true });
   await closed.click();
-  await teamSection.locator('.chat-row-open', { has: page.locator('.row-title', { hasText: exactly('Launch research') }) }).click();
+  await launch.click();
   await page.waitForFunction((id) => location.hash.includes(id), room.id);
   await back.click();
   await personal.waitFor();
-  if (await toggle.getAttribute('aria-expanded') !== 'true') await toggle.click();
+  assert.equal(await toggle.getAttribute('aria-expanded'), 'true', 'Back from an agent room keeps the team open');
   await personal.click();
   await page.waitForFunction((id) => location.hash.includes(id), first.id);
   await back.click();

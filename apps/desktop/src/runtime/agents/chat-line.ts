@@ -59,14 +59,26 @@ function targetOf(services: RuntimeServices, agentId: string, to: string): LineT
  * The usual chat rules still handle mentions of members. An invitation that fails must not look like a delivered line.
  */
 function bringNamed(services: RuntimeServices, agentId: string, conversationId: string, body: string): void {
-  const address = /^@([^@,:\r\n]+)[,:]/.exec(body.trimStart())?.[1];
-  if (!address) return;
+  const start = body.trimStart();
+  if (!start.startsWith('@')) return;
   const here = services.chats.members(conversationId).filter((one) => !one.leftAt);
   const ids = new Set([HUMAN_ID, ...here.map((one) => one.memberId)]);
-  for (const agent of services.org.list()) if (!agent.archivedAt) ids.add(agent.id);
-  const names = mentionCandidates([...ids].map((memberId) => ({ memberId })), '', (id) => memberName(services, id) ?? '', services.settings);
-  const name = foldText(address);
-  const matches = new Set(names.filter((one) => foldText(one.name.trim()) === name).map((one) => one.id));
+  // Retired names still disambiguate prefixes. Use the same snapshot for names
+  // and eligibility, including archived agents without earlier chat activity.
+  const agents = new Map(services.org.list({ includeArchived: true, untouched: true }).map((agent) => [agent.id, agent]));
+  for (const id of agents.keys()) ids.add(id);
+  const names = mentionCandidates([...ids].map((memberId) => ({ memberId })), '',
+    (id) => agents.get(id)?.name ?? memberName(services, id) ?? '', services.settings);
+  // Match the longest complete name just as findMentions does. A comma or colon can be
+  // part of the name itself: "@Mara: QA, ..." must never let Mara into QA's room.
+  const address = foldText(start.slice(1));
+  const candidates = names.map(({ id, name }) => ({ id, name: foldText(name.trim()) }))
+    .filter(({ name }) => name && address.startsWith(name) && !/^[\p{L}\p{N}_]/u.test(address.slice(name.length)))
+    .sort((a, b) => b.name.length - a.name.length);
+  const name = candidates[0]?.name;
+  if (!name || !/^[,:]/.test(address.slice(name.length))) return;
+  const matches = new Set(candidates.filter((one) => one.name === name && !agents.get(one.id)?.archivedAt).map((one) => one.id));
+  if (!matches.size) throw new Error('The named colleague is archived. Choose an active colleague.');
   if (matches.size > 1) throw new Error('More than one colleague has that name. Use a unique name to invite a colleague.');
   const [id] = matches;
   if (!id || id === HUMAN_ID || id === agentId || here.some((one) => one.memberId === id)) return;

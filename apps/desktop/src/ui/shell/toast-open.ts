@@ -5,9 +5,11 @@
 
 import { HUMAN_ID } from '../../shared/ids.ts';
 import type { ConversationSummary } from '../../shared/model/chat.ts';
+import { onForYouList } from '../../shared/model/todo-later.ts';
 import { appAddress, navigate, route, type Route } from '../lib/router.ts';
 import { session } from '../lib/session.ts';
-import { conversationMap, ensureConversation } from '../lib/store.ts';
+import { conversationMap, ensureConversation, roomOf } from '../lib/store.ts';
+import { taskViews } from '../lib/task-map.ts';
 import { dismissToast, pushToast, toastError, toasts, type Toast } from '../lib/toasts.ts';
 import { openTask } from '../tasks/jump.ts';
 
@@ -24,40 +26,57 @@ function destination(toast: Toast): Route | undefined {
   catch { return undefined; } // a malformed address must not take away the other notices
 }
 
+/** A task opens a chat too. A part opens its parent's room, never its old thread. If the task
+ * hasn't arrived we can't tell which room that is: offer the list, not a guess at a thread. */
+function taskDestination(id: string): Route | undefined {
+  const task = taskViews.value.get(id);
+  const room = conversationMap.value.get(task ? roomOf(task) : id);
+  if (!task) return room && !ownChat(room) ? undefined : { view: 'tasks' };
+  // Being assigned a part does not make its parent a personal chat. Only use
+  // the assignment when there is no room summary yet (e.g. a new to-do).
+  const personal = room ? room.task && ownChat(room) : onForYouList(task);
+  return personal ? { view: 'tasks', task: id } : undefined;
+}
+
 /** Reactive while the notice shows; check again at the click, not just when drawing the button. */
 export function toastOpen(toast: Toast): (() => Promise<void>) | undefined {
   const target = destination(toast);
   if (!target) return undefined;
   const id = target.view === 'chat' ? target.id : target.view === 'meeting' ? target.chat
     : target.view === 'calls' ? target.chat ?? target.settings : undefined;
+  const taskId = target.view === 'tasks' ? target.task : toast.taskId;
   const viewer = session.value;
   const current = () => viewer === session.peek() && toasts.peek().includes(toast);
-  const shown = id && conversationMap.value.get(id);
-  if (shown && !ownChat(shown) && !toast.taskId) return undefined;
+  const resolve = (chat?: ConversationSummary): Route | undefined => {
+    if (chat && ownChat(chat)) return chat.task ? taskDestination(chat.id) : target;
+    if (taskId) return taskDestination(taskId);
+    return id ? undefined : target;
+  };
+  const shown = id ? conversationMap.value.get(id) : undefined;
+  const lookup = id && !shown && !taskId;
+  if (!lookup && !resolve(shown)) return undefined;
 
   return async () => {
     if (!current()) return; // replaced, dismissed or another viewer
-    if (id) {
+    let chat = id ? conversationMap.peek().get(id) : undefined;
+    if (id && lookup && !chat) {
       // Only a missing summary without a to-do needs a lookup. Don't jump after the person went elsewhere.
       const here = route.peek();
-      let chat = conversationMap.peek().get(id);
-      if (!shown && !toast.taskId && !chat) {
-        try { chat = await ensureConversation(id); }
-        catch (error) { if (current()) toastError(error, 'Could not open the chat'); return; }
-        if (route.peek() !== here || !current()) return;
-        if (conversationMap.peek().get(id) !== chat) chat = undefined; // never open a replacement under the same id
-      }
-      if (chat && ownChat(chat)) {
-        if (chat.task) openTask(chat.id);
-        else navigate(target);
-      } else if (toast.taskId) openTask(toast.taskId);
-      else {
-        dismissToast(toast.id);
-        pushToast({ title: 'This chat is no longer available to open here' });
-        return;
-      }
-    } else if (toast.taskId) openTask(toast.taskId);
-    else navigate(target);
+      try { chat = await ensureConversation(id); }
+      catch (error) { if (current()) toastError(error, 'Could not open the chat'); return; }
+      if (route.peek() !== here || !current()) return;
+      if (conversationMap.peek().get(id) !== chat) chat = undefined; // never open a replacement under the same id
+    }
+    const next = resolve(chat);
+    if (!next) {
+      dismissToast(toast.id);
+      pushToast({ title: 'This chat is no longer available to open here' });
+      return;
+    }
+    if (next.view === 'tasks' && next.task) {
+      if (target.view === 'tasks' && !toast.taskId) navigate(target); // keep a link's date and owner
+      else openTask(next.task);
+    } else navigate(next);
     dismissToast(toast.id);
   };
 }

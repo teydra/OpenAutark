@@ -22,6 +22,7 @@ import { personLabel } from '../lib/chat-naming.ts';
 import { draftText } from './composer/draft.ts';
 import { chatTitle } from '../lib/chat-face.tsx';
 import { go, navigate, route } from '../lib/router.ts';
+import { teamFolds } from '../shell/navigation.ts';
 import { directReachable, openDirect } from './direct.ts';
 import { findAgents, teamLine } from './people-search.ts';
 import { RECENT_DAYS, splitRecent } from './recent.ts';
@@ -129,34 +130,36 @@ function Rows(props: { nodes: ChatNode<ConversationSummary>[]; activeId: string 
   );
 }
 
-/** Only Older and Archived remember their state or reveal the current chat automatically.
+/** Only Older and Archived persist their state or reveal the current chat automatically.
  * Team activity (including its pairs) opens by hand or for search, never just because a task came into view.
  * Leave it open between its own rows; fold it away on entering a personal chat, including via a notice. */
-function Folded(props: { label: string; storageKey?: string; class: string; chats: ConversationSummary[]; pairs?: ConversationSummary[]; activeId: string | null; reveal: boolean; mark?: string }) {
+function Folded(props: { label: string; storageKey?: string; fold?: keyof typeof teamFolds; class: string; chats: ConversationSummary[]; pairs?: ConversationSummary[]; activeId: string | null; reveal: boolean; mark?: string }) {
   const { chats, pairs = [], activeId } = props;
   const { storageKey } = props;
-  const [open, setOpen] = useState(() => { try { return storageKey ? localStorage.getItem(storageKey) === '1' : false; } catch { return false; } });
-  const held = [...chats, ...pairs];
-  const here = held.some((chat) => chat.id === activeId);
-  useLayoutEffect(() => {
-    if (!storageKey && activeId && !here) setOpen(false);
-  }, [storageKey, activeId, here, route.value]); // also a click on the same personal chat
-  const expanded = open || props.reveal || (!!storageKey && here);
-  if (!held.length) return null;
+  const [stored, setStored] = useState(() => { try { return storageKey ? localStorage.getItem(storageKey) === '1' : false; } catch { return false; } });
+  const open = props.fold ? teamFolds[props.fold].value : stored;
+  const expanded = open || props.reveal || (!!storageKey && chats.some((chat) => chat.id === activeId));
+  const count = chats.length + pairs.length;
+  if (!count) return null;
   const toggle = () => {
-    setOpen(!open);
-    if (storageKey) remember(storageKey, open ? '0' : '1');
+    if (props.fold) {
+      teamFolds[props.fold].value = !open;
+      if (props.fold === 'team' && open) teamFolds.direct.value = false;
+    } else if (storageKey) {
+      setStored(!open);
+      remember(storageKey, open ? '0' : '1');
+    }
   };
   return (
     <div class={props.class}>
       <button type="button" class="section-toggle" aria-expanded={expanded} onClick={toggle}>
         <Icon name={expanded ? 'caret-down' : 'caret-right'} size={12} /> {props.label}
-        <span class="nav-count tabular">{held.length}</span>
+        <span class="nav-count tabular">{count}</span>
       </button>
       {expanded && (
         <>
           <Rows nodes={nestChats(chats, agentMap.value)} activeId={activeId} muted mark={props.mark} />
-          {pairs.length > 0 && <Folded label="Direct messages" class="agent-pairs" chats={pairs} activeId={activeId} reveal={props.reveal} mark={props.mark} />}
+          {pairs.length > 0 && <Folded label="Direct messages" fold="direct" class="agent-pairs" chats={pairs} activeId={activeId} reveal={props.reveal} mark={props.mark} />}
         </>
       )}
     </div>
@@ -257,7 +260,7 @@ export function ChatList() {
         </div>
       )}
       <Folded label={`Older than ${RECENT_DAYS} days`} storageKey="wf.olderChatsOpen" class="team-activity older-chats" chats={older} activeId={activeId} reveal={!!q} mark={q} />
-      <Folded label="Team activity" class="team-activity" chats={team.rooms} pairs={team.pairs} activeId={shownConversationId.value} reveal={!!q} mark={q} />
+      <Folded label="Team activity" fold="team" class="team-activity" chats={team.rooms} pairs={team.pairs} activeId={shownConversationId.value} reveal={!!q} mark={q} />
       {/* Same look as Team activity (its spacing comes from .team-activity). */}
       <Folded label="Archived" storageKey="wf.archivedOpen" class="team-activity archived-chats" chats={section('archived')} activeId={activeId} reveal={!!q} mark={q} />
     </div>

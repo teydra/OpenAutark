@@ -15,7 +15,11 @@ import { teamActivity } from '../../../src/ui/chat/team-activity.ts';
 import { nestChats } from '../../../src/ui/chat/list-order.ts';
 import { chatTitle } from '../../../src/ui/lib/chat-naming.ts';
 import { CHAT_LIST } from '../../../src/ui/lib/load.ts';
+import { route } from '../../../src/ui/lib/router.ts';
+import { session } from '../../../src/ui/lib/session.ts';
+import { conversations } from '../../../src/ui/lib/store.ts';
 import { dropTask, putTask } from '../../../src/ui/lib/task-map.ts';
+import { rememberLastChat, teamFolds } from '../../../src/ui/shell/navigation.ts';
 
 function chat(id: string, members: string[], extra: Partial<ConversationSummary> = {}): ConversationSummary {
   return {
@@ -92,6 +96,45 @@ test('a shared room is named by its task: this window\'s copy, else the name the
     sort: 0, rev: 2, createdAt: 1, updatedAt: 1, steps: [], progress: { done: 0, total: 0 }, conversationTitle: '', running: false,
   } as unknown as TaskView);
   assert.equal(chatTitle(room), 'Cut and publish the launch video', 'renamed since');
+});
+
+test('both manual folds survive visiting team rooms without a mounted list, until my own chat or another viewer', (t) => {
+  const before = route.peek(), original = conversations.peek(), viewer = session.peek();
+  const room = chat('room', ['ag_mara', 'ag_tom']);
+  const direct = chat('pair', ['ag_mara', 'ag_tom'], { settings: { direct: true } });
+  const mine = chat('mine', ['human', 'ag_mara']);
+  route.value = { view: 'chats' };
+  conversations.value = [room, direct];
+  session.value = { kind: 'owner', secure: true, allowedMethods: [] };
+  const stop = rememberLastChat();
+  t.after(() => {
+    stop();
+    route.value = before;
+    conversations.value = original;
+    session.value = viewer;
+    teamFolds.team.value = teamFolds.direct.value = false;
+  });
+  const expand = () => { teamFolds.team.value = teamFolds.direct.value = true; };
+  const folds = () => [teamFolds.team.peek(), teamFolds.direct.peek()];
+  expand();
+  for (const id of [room.id, direct.id]) {
+    route.value = { view: 'chat', id };
+    route.value = { view: 'chats' };
+    assert.deepEqual(folds(), [true, true]);
+  }
+  route.value = { view: 'chat', id: mine.id };
+  assert.deepEqual(folds(), [true, true], 'wait for the actual row');
+  conversations.value = [room, direct, mine];
+  assert.deepEqual(folds(), [false, false], 'my chat arrived');
+  expand();
+  conversations.value = [room, direct, { ...mine, lastSeq: 2 }];
+  assert.deepEqual(folds(), [true, true], 'a new preview is not a click');
+  route.value = { view: 'chat', id: mine.id };
+  assert.deepEqual(folds(), [false, false], 'entering the same chat again counts');
+  route.value = { view: 'chats' };
+  expand();
+  session.value = null;
+  assert.deepEqual(folds(), [false, false], 'the viewer left');
 });
 
 test('the window asks for the shared rooms and draws both parts', () => {

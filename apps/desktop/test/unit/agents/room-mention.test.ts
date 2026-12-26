@@ -43,9 +43,10 @@ test('@Mara in a task\'s room she is not in: she joins, the line names her, and 
 
 test('only the one named: "@Sid 7" is not Sid, also when Sid 7 writes it; the person and an archived agent bring no one', async (t) => {
   const { f, task, write, agentsIn } = office(t);
-  for (const body of ['@Sid 7, note to myself.', '@Olga, are you there?', '@CEO, ready.', 'Write to tom@mara.example.']) {
+  for (const body of ['@Sid 7, note to myself.', '@CEO, ready.', 'Write to tom@mara.example.']) {
     await write('ag_sid7', task.id, body);
   }
+  await assert.rejects(write('ag_sid7', task.id, '@Olga, are you there?'), /archived/);
   assert.deepEqual(agentsIn(task.id), ['ag_sid7', 'ag_tom']);
   const second = f.tasks.create({ title: 'Write the press text', assigneeKind: 'agent', assigneeId: 'ag_tom', createdBy: HUMAN_ID });
   const line = await write('ag_tom', second.id, '@Sid 7, please read it.');
@@ -87,6 +88,32 @@ test('a quote, example, incidental name or second address does not invite people
   assert.deepEqual(agentsIn(task.id), ['ag_tom']);
   const line = await write('ag_tom', task.id, '@mara: the notes say "@Sid 7, check the timing."');
   assert.deepEqual([agentsIn(task.id), line.mentions], [['ag_mara', 'ag_tom'], ['ag_mara']]);
+});
+
+for (const name of ['Mara: QA', 'Mara, QA', 'Robin: QA']) {
+  test(`an address to ${name} invites and wakes only the full name`, async (t) => {
+    const { f, task, write, agentsIn, woken } = office(t);
+    f.org.add(agent('ag_qa', name));
+    await write('ag_tom', task.id, `@${name} is the reviewer.`);
+    assert.deepEqual(agentsIn(task.id), ['ag_tom']);
+    const line = await write('ag_tom', task.id, `@${name}, review this.`);
+    assert.deepEqual(agentsIn(task.id), ['ag_qa', 'ag_tom']);
+    assert.deepEqual(line.mentions, ['ag_qa']);
+    assert.deepEqual(woken(), [['ag_qa', task.id]]);
+  });
+}
+
+test('an archived full name never invites or wakes its active prefix, even if already in the room', async (t) => {
+  const { f, task, write, agentsIn, woken } = office(t);
+  f.org.add(agent('ag_qa', 'Mara: QA', { archivedAt: 1 }));
+  f.org.add(agent('ag_mix', 'Mara, Mix', { archivedAt: 1 }));
+  f.org.add(agent('ag_prev', 'Mara', { archivedAt: 1 }));
+  await assert.rejects(write('ag_tom', task.id, '@Mara: QA, review this.'), /archived/);
+  assert.deepEqual(agentsIn(task.id), ['ag_tom']);
+  await write('ag_tom', task.id, '@Mara, please check the sound.');
+  assert.deepEqual(agentsIn(task.id), ['ag_mara', 'ag_tom'], 'a reused name still reaches the active colleague');
+  await assert.rejects(write('ag_tom', task.id, '@Mara, Mix: check this.'), /archived/);
+  assert.deepEqual(woken(), []);
 });
 
 test('an ambiguous address invites neither namesake and is not posted', async (t) => {
