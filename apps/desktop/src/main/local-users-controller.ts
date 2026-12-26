@@ -20,7 +20,7 @@ const error = (reason: Reason): PickerResult => ({ view: 'error', reason });
 /** Why a lookup ended. A company this PC has already is told apart, by its folder's id alone: one of the picked user's (`rows`), or not. */
 function refused(failed: unknown, rows: Map<string, string | null>): Reason {
   if (!(failed instanceof WorkforceError) || failed.code !== 'conflict') return 'lookup';
-  const { heldBy } = (failed.details ?? {}) as Partial<HeldHere>;
+  const { heldBy } = (failed.details ?? {}) as HeldHere;
   return heldBy !== undefined && [...rows.values()].includes(heldBy) ? 'yours' : 'held';
 }
 
