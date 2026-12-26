@@ -10,6 +10,7 @@ import { execFileSync } from 'node:child_process';
 import { writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { adb, APP, asRoot, Cable, look, Page, quoted, root, run, screenSize, shell } from './emulator-page.mjs';
+import { lastHang, mainThread } from './emulator-anr.mjs';
 import { clip, rpcTo, sleep } from './stand-in.mjs';
 
 const ACTIVITY = `${APP}/com.teydralab.autark.android.MainActivity`;
@@ -115,12 +116,12 @@ export class EmulatorPhone {
   switches() { return this.page.eval(`[...document.querySelectorAll('[role="switch"]')].map((el) => el.getAttribute('aria-label') + ': ' + (el.getAttribute('aria-checked') === 'true' ? 'on' : 'off')).join(', ')`); }
   /** The row's own lines, without the rest of the page. */
   row() { return this.page.eval(`(() => { const el = document.querySelector('[role="switch"][aria-label="${TITLE}"]') ?? [...document.querySelectorAll('button')].find((one) => one.getAttribute('aria-label') === 'More for ${TITLE}'); let box = el; while (box && !box.innerText.includes('${TITLE}')) box = box.parentElement; return box?.innerText.replace(/\\s+/g, ' ').trim() ?? null; })()`); }
-  async failed(title) {
+  async failed(title, report) {
     await this.picture(`failed-${title.replace(/[^a-z]+/gi, '-').toLowerCase()}`);
     const kept = [];
     try { kept.push(`page: ${this.page ? await this.page.text() : 'none'}`, `errors on the page: ${JSON.stringify(this.page?.errors ?? [])}`); } catch (error) { kept.push(`page: ${error.message}`); }
     kept.push(await look(`dumpsys activity services ${APP} | head -60; ps -A -o USER,PID,PPID,ARGS | grep -E 'proot|runtime-cli|${APP}' | grep -v grep; tail -n 60 ${PRIVATE}/logs/runtime.log 2>/dev/null; logcat -d -t 150 -s PhonePc AndroidRuntime ActivityManager`).catch((error) => error.message));
-    kept.push(`Android's newest report of an app that gave no answer, its main thread: ${await this.whereItStood()}`);
+    kept.push(`Android's report of Autark giving no answer, its main thread: ${report ?? await this.whereItStood().catch((error) => error.message)}`);
     writeFileSync(path.join(this.out, `failed-${this.pictures}.txt`), kept.join('\n\n'));
     this.log(clip(kept.join('\n'), 6000));
   }
@@ -146,15 +147,21 @@ export class EmulatorPhone {
   async killed(then = '') { this.page?.close(); this.page = undefined; await shell(`kill -9 $(pidof ${APP})${then && `; ${then}`}`); await sleep(3000); }
   /** How often this Android has drawn the app's own window, by its own count. Unchanged: nobody opened the app, and Android did not either. */
   async drawn() { return Number(await look("logcat -d -b events | grep -c 'on_create_called.*autark.android.MainActivity'")); }
-  /** Android's newest line that it closed the app because it gave no answer for 5 s; empty: it never did. */
-  frozen() { return look(`logcat -d -v epoch -s ActivityManager | grep -E 'ANR in ${APP}( |$)' | tail -n 1`); }
-  /** What the main thread did when Android last closed an app that gave no answer; the whole report goes to the logs. */
-  async whereItStood() {
-    const file = await look('ls -t /data/anr/* 2>/dev/null | head -n 1');
-    if (!file) return 'none';
-    const report = await look(`cat ${quoted(file)}`).catch((error) => error.message);
-    writeFileSync(path.join(this.out, `${path.basename(file).replace(/[^\w.-]/g, '-')}.txt`), report);
-    return `${path.basename(file)}\n${clip(/^"main"[\s\S]*?(?=\n\n|$(?![\s\S]))/m.exec(report)?.[0] ?? report, 3000)}`;
+  /** Android's last report of this app not answering for 5 s; undefined: none. */
+  async frozen() {
+    return lastHang(await look("logcat -d -v threadtime -s ActivityManager | grep -E 'Dumping to /data/anr/|ANR in |PID:'", 15_000), APP);
+  }
+  /** Save the main thread of this hang, not the newest file in /data/anr (which may be the launcher). */
+  async whereItStood(hang) {
+    hang ??= await this.frozen();
+    if (!hang) return 'none';
+    if (!hang.file || !hang.pid) return 'hang logged without its file or pid';
+    const report = await look(`cat ${quoted(hang.file)}`, 15_000).catch(() => '');
+    const stack = mainThread(report, APP, hang.pid);
+    const name = path.basename(hang.file);
+    if (!stack) return `${name}: no matching main thread for pid ${hang.pid}`;
+    writeFileSync(path.join(this.out, `${name}.txt`), `${hang.line}\n${stack}\n`);
+    return `${name}\n${clip(stack, 3000)}`;
   }
   /** The process numbers of the phone's Linux. */
   async linux() { return (await look("ps -A -o PID,ARGS | grep -E '[p]root|[r]untime-cli'")).split('\n').map((line) => /^\s*(\d+)/.exec(line)?.[1]).filter(Boolean); }

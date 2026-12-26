@@ -59,14 +59,25 @@ async function main() {
   const scene = (title, work) => step(title, async () => {
     for (let again = false; ; again = true) {
       await idle(title);
-      const before = await phone.frozen();
+      const before = await phone.frozen().catch(() => false); // no baseline: no retry
       try { await work(); if (again) fact(`${title}: the second run held`); return; } catch (error) {
+        // Keep the stack before waiting for a replacement page: the log can roll over while the app starts again.
+        // If Android was still writing the report, look once more after the failure pictures.
+        let hang, report;
+        const keepHang = async () => {
+          const now = await phone.frozen().catch(() => undefined);
+          if (!now || now.line === before?.line) return;
+          hang = now;
+          report = await phone.whereItStood(now).catch((gone) => gone.message);
+          fact(`${title}: Android: ${clip(report, 500)}`);
+        };
+        await keepHang();
         await phone.attach().catch((gone) => log(`no page after the failure: ${gone.message}`));
         fact(`${title}: failed with the page at ${await place().catch((gone) => gone.message)}`);
-        await phone.failed(title).catch((gone) => log(`nothing kept: ${gone.message}`));
-        const now = await phone.frozen();
-        if (again || !now || now === before) throw error;
-        fact(`${title}: runs once more, because Android closed the app as not responding (${clip(now, 120)}); what failed: ${clip(error.message, 300)}`);
+        await phone.failed(title, report ?? 'no new hang yet').catch((gone) => log(`nothing kept: ${gone.message}`));
+        if (!hang?.pid || !hang.file) await keepHang();
+        if (again || before === false || !hang) throw error;
+        fact(`${title}: runs once more, because Android closed the app as not responding (${clip(hang.line, 120)}); what failed: ${clip(error.message, 300)}`);
       }
       await afresh();
     }
