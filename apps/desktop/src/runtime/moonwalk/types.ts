@@ -13,6 +13,8 @@ export interface MoonCommand {
   old?: string;
   /** type: Enter afterwards. */
   enter?: boolean;
+  /** key: the separate Enter of a type-and-submit command, on field n. */
+  submit?: boolean;
   keys?: string;
   /** drag: the thing it is dropped on, and beside which edge. */
   to?: number;
@@ -28,7 +30,7 @@ export interface MoonCommand {
 }
 
 export interface MoonLook { head: string; lines: string[]; url: string }
-export interface MoonDialog { type: string; text: string; value?: string }
+export interface MoonDialog { type: string; text: string; value?: string; id?: number }
 
 /** One tab, and what that tab opens itself (a new tab, a dialog, an upload). Nothing else of the PC or of other tabs. */
 export interface MoonPage {

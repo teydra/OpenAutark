@@ -3,7 +3,7 @@
 
 import { checkAddress } from './check.ts';
 import { mayOpen, ruling } from './guard.ts';
-import { RETRY, isOpen, record, twice } from './job-again.ts';
+import { RETRY, isOpen, record, sameValues, twice } from './job-again.ts';
 import type { Pressed } from './job-again.ts';
 import { samePress, target } from './job-fresh.ts';
 import { nameOf, pathOf, stateOf, weigh } from './job-press.ts';
@@ -20,8 +20,8 @@ const STORED = '(a stored login)';
 
 /** What the hands get of a line. */
 function commandOf(c: MoonLine): MoonCommand {
-  const { n, text, old, enter, keys, to, side, up, points, whole } = c;
-  return { do: c.do as MoonCommand['do'], n, text, old, enter, keys, to, side, up, points, whole };
+  const { n, text, old, enter, submit, keys, to, side, up, points, whole } = c;
+  return { do: c.do as MoonCommand['do'], n, text, old, enter, submit, keys, to, side, up, points, whole };
 }
 
 /** An address the job does not name and no page links to is asked about, or refused. It puts the whole address into the command. */
@@ -53,11 +53,11 @@ async function pass(walk: JobState, c: MoonLine, line: string, press: Press): Pr
   const now = record(at, c, press);
   const same = walk.pressed.find((p) => twice(p, now)) ?? (RETRY.test(press.name) ? walk.pressed.find(isOpen) : undefined);
   if (same) {
-    if (isOpen(same) || walk.again.has(now.what)) {
+    if (isOpen(same) || same.repeated) {
       walk.held += 1;
       await walk.giveBack(c, press, `"${same.name}" was pressed once already and the page does not show clearly whether it worked`);
     } else {
-      walk.again.add(now.what);
+      same.repeated = true;
       walk.refuse(line, `"${same.name}" was already pressed and the page changed after it. Look whether it is done; if you can't tell, stop with x`);
     }
     return null;
@@ -169,7 +169,7 @@ export async function act(walk: JobState, c: MoonLine, line: string): Promise<vo
     await walk.look(false);
     if (page.focus !== c.n || target(at, c) !== chosen) return walk.refuse(line, changed);
     value = page.state[c.n];
-    action = { do: 'key', keys: 'enter' };
+    action = { do: 'key', keys: 'enter', n: c.n, submit: true };
   }
   let press = weigh(at, c);
   let once: Pressed | null = null;
@@ -183,6 +183,7 @@ export async function act(walk: JobState, c: MoonLine, line: string): Promise<vo
     if (!now) return walk.refuse(line, changed);
     if (samePress(press, now)) {
       once = passed.once;
+      if (once && !sameValues(at, once)) return walk.refuse(line, changed);
       break;
     }
     if (attempt) {
@@ -204,7 +205,7 @@ export async function act(walk: JobState, c: MoonLine, line: string): Promise<vo
     await walk.settle();
     await walk.look(false);
     const now = weigh(at, c);
-    if (target(at, c) === chosen && (press && now ? samePress(press, now) : press === now)) why = await hand(walk, c);
+    if (target(at, c) === chosen && (!once || sameValues(at, once)) && (press && now ? samePress(press, now) : press === now)) why = await hand(walk, c);
     else why = `${why}; ${changed}`;
   }
   walk.note({ line, name: label, ms: Math.round(performance.now() - from), ...(why ? { why } : {}) });
@@ -223,11 +224,11 @@ function keep(walk: JobState, c: MoonLine, label: string, once: Pressed | null):
   walk.lastOne = c;
   if (c.do === 'secret' && !isUser(c.ref ?? '')) walk.often(c.ref ?? '');
   const writes = /^(?:type|add|change|secret)$/.test(c.do);
-  const kind = n === undefined ? '' : page.kinds[n] ?? '';
+  const kind = n === undefined || c.submit ? '' : page.kinds[n] ?? '';
   walk.dirty = !writes || !!c.enter;
   if (writes || /^(?:box|pick|choice|upload)$/.test(kind)) {
     walk.wrote = true;
-    for (const p of walk.pressed) p.wrote = true;
+    if (n !== undefined) for (const p of walk.pressed) p.edited.add(n);
   }
   if (/^(?:press|double|key|address|back|drag|upload)$/.test(c.do)) for (const p of walk.pressed) p.acted = true;
   if (writes && n !== undefined) {
@@ -239,7 +240,7 @@ function keep(walk: JobState, c: MoonLine, label: string, once: Pressed | null):
     at.lastPress = `pressed ${c.do === 'key' ? c.keys : `"${label}"`}`;
   }
   if (/^(?:press|double)$/.test(c.do)) walk.looks.met.add(label);
-  if (once) walk.pressed = [...walk.pressed.filter((p) => p.what !== once.what), once];
+  if (once) walk.pressed.push(once); // A later send to Ben must not erase the one to Anna.
   walk.did.push(didOf(c, label, c.to === undefined ? '' : nameOf(page, c.to)));
 }
 

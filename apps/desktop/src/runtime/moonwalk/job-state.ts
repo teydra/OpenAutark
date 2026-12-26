@@ -67,7 +67,7 @@ export class JobState {
   readonly looks: Looks;
   end: MoonEnd | null = null;
   held = 0;
-  pressed: Pressed[] = [];
+  readonly pressed: Pressed[] = [];
   /** What was held back once already. */
   readonly again = new Set<string>();
   /** Trouble the pages told and still show. */
