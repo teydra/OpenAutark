@@ -1,0 +1,276 @@
+// The lifetime of one Moonwalk job and what the worker and the hands share.
+// Owns: the current page view, history, sign-in and handover. Never: calling the worker or parsing commands.
+
+import { costOf, ruling } from './guard.ts';
+import { watch } from './job-again.ts';
+import type { Pressed } from './job-again.ts';
+import { loginView } from './job-fresh.ts';
+import { Looks } from './job-looks.ts';
+import type { MoonNote } from './job-looks.ts';
+import { nameOf, nameOnly, paidHere, weigh } from './job-press.ts';
+import type { Press, Read, Stand } from './job-press.ts';
+import type { MoonEnd, MoonLeft, MoonResult } from './job-result.ts';
+import type { Seen } from './job-shown.ts';
+import { asksLogin, flat, readable, siteOf, sitesIn, wordsOf } from './job-text.ts';
+import { loginsFor, passwordField, signInForm } from './logins.ts';
+import type { LoginsOf } from './logins.ts';
+import type { MoonAsk, MoonBill, MoonCommand, MoonLogins, MoonPage } from './types.ts';
+import { bare, web } from './words.ts';
+import type { MoonLine } from './words.ts';
+
+export interface MoonJob {
+  /** What to do, in words: the way, what exactly is ordered, and what to bring back. */
+  job: string;
+  /** Where to begin; without it the job begins on the page the tab shows. */
+  url?: string | null;
+  page: MoonPage;
+  ask: MoonAsk;
+  logins?: MoonLogins | null;
+  /** Files for an upload: name → path. The model sees the names. */
+  files?: Record<string, string>;
+  limits?: { calls?: number; dollars?: number; seconds?: number };
+  /** So many presses of a page are looked at while the model still thinks. */
+  guesses?: number;
+  /** The agent's stop: nothing is pressed after it, and the result comes at once. */
+  signal?: AbortSignal;
+  /** What happens, line by line, for a log: names and numbers, never a stored value. */
+  log?: (entry: MoonNote & { t: number }) => void;
+}
+
+/** The agent stopped the job. */
+export class Stopped extends Error {}
+
+export class JobState {
+  readonly job: string;
+  readonly page: MoonPage;
+  readonly ask: MoonAsk;
+  readonly logins: MoonLogins | null;
+  protected readonly start: string | null;
+  protected readonly words: string[];
+  protected readonly limits: { calls: number; dollars: number; seconds: number };
+  private readonly log: MoonJob['log'];
+  protected readonly t0 = performance.now();
+
+  // ---- the end of the job, from outside or by itself ----
+  protected readonly over = new AbortController();
+  private readonly given: AbortSignal | undefined;
+  private readonly halt: Promise<never>;
+  private readonly stop = (): void => this.over.abort();
+
+  // ---- what the job saw and did ----
+  readonly bill: MoonBill[] = [];
+  protected readonly messages: MoonResult['messages'] = [];
+  readonly did: string[] = [];
+  readonly left: MoonLeft[] = [];
+  readonly seen: Seen[] = [];
+  readonly at: Stand;
+  readonly looks: Looks;
+  end: MoonEnd | null = null;
+  held = 0;
+  pressed: Pressed[] = [];
+  /** What was held back once already. */
+  readonly again = new Set<string>();
+  /** Trouble the pages told and still show. */
+  protected readonly woes = new Set<string>();
+
+  // ---- logins ----
+  private readonly loginsOf: LoginsOf;
+  protected names: string[] = [];
+  private readonly tried = new Set<string>();
+  /** How often a password went into a site: twice at most, a third try may lock the account. */
+  readonly put = new Map<string, number>();
+
+  // ---- this answer of the model ----
+  /** The page as the model decided on it. */
+  protected lastFull: Read | null = null;
+  failed: string[] = [];
+  protected extra: string[] = [];
+  acted = 0;
+  wrote = false;
+  /** The page may have changed since it was read. */
+  dirty = false;
+  lastOne: MoonLine | null = null;
+  protected told = false;
+
+  constructor({ job, url = null, page, ask, logins = null, files = {}, limits = {}, guesses = 2, signal, log }: MoonJob) {
+    this.job = job;
+    this.page = page;
+    this.logins = logins;
+    this.log = log;
+    this.start = url ? web(url) : null;
+    this.words = wordsOf(job);
+    this.limits = { calls: limits.calls ?? 14, dollars: limits.dollars ?? 0.1, seconds: limits.seconds ?? 90 };
+    page.files = files;
+
+    const ends = this.over.signal;
+    this.ask = (question, bill) => ask({ ...question, signal: question.signal ? AbortSignal.any([question.signal, ends]) : ends }, bill);
+    this.halt = new Promise((_, stopped) => ends.addEventListener('abort', () => stopped(new Stopped('stopped')), { once: true }));
+    this.halt.catch(() => {}); // when nobody waits just then
+    this.given = signal;
+    if (signal?.aborted) this.stop();
+    else signal?.addEventListener('abort', this.stop, { once: true });
+
+    const mine = new Set([siteOf(this.start ?? ''), ...sitesIn(job)].filter(Boolean));
+    if (!this.start && this.host()) mine.add(this.host());
+    this.at = { page, last: { head: '', lines: [], url: '', login: false }, fill: new Map(), typed: new Set(), links: new Map(), mine, lastPress: '' };
+    this.looks = new Looks({ job, ask: this.ask, bill: this.bill, guesses, note: (x) => this.note(x) });
+    this.loginsOf = { logins, named: mine, job, ask: this.ask, bill: this.bill, chosen: new Map() };
+  }
+
+  /** Cancels what is still open. */
+  close(): void {
+    this.given?.removeEventListener('abort', this.stop);
+    this.over.abort();
+  }
+
+  // ---- small helpers ----
+
+  note(x: MoonNote): void {
+    this.log?.({ t: Math.round(performance.now() - this.t0), ...x });
+  }
+
+  host(): string {
+    return siteOf(this.page.url ?? '');
+  }
+
+  protected spent(): number {
+    return this.bill.reduce((sum, b) => sum + (b.dollars ?? 0), 0);
+  }
+
+  /** Every wait of the loop ends when the job is stopped. Only a command in the hands is waited for, so that none moves after. */
+  wait<T>(what: Promise<T>): Promise<T> {
+    return Promise.race([this.halt, what]);
+  }
+
+  alive(): void {
+    if (this.over.signal.aborted) throw new Stopped('stopped');
+  }
+
+  /** The names of the logins for this site. They are looked up beside the first step already, so that they are there when a login page comes. */
+  protected loginsHere(): Promise<string[]> {
+    return loginsFor(this.host(), this.loginsOf);
+  }
+
+  async look(early = true): Promise<Read> {
+    const { page, at } = this;
+    this.alive();
+    const read = await this.wait(page.look());
+    at.last = { ...read, login: asksLogin(page) };
+    void this.loginsHere();
+    at.fill.clear();
+    const paid = paidHere(at);
+    for (const n of page.order) {
+      if (page.to[n]) at.links.set(flat(page.to[n]), { address: page.to[n], name: nameOnly(page, n), how: page.how[n] ?? '', paid });
+    }
+    this.seen.push({ url: read.url, text: bare(`${read.head} ${read.lines.join(' ')}`), lines: read.lines });
+    for (const p of this.pressed) watch(at, p);
+    at.typed.clear();
+    if (early) this.looks.search(at);
+    return at.last;
+  }
+
+  async settle(): Promise<boolean> {
+    this.alive();
+    return this.wait(this.page.settle());
+  }
+
+  /** Reads the page after what this answer did. The lines that are new since the model saw it. */
+  async fresh(): Promise<string[]> {
+    if (!this.acted) return [];
+    const before = this.lastFull;
+    await this.settle();
+    await this.look();
+    this.dirty = false;
+    return this.at.last.lines.filter((l) => !before?.lines.includes(l));
+  }
+
+  // ---- signing in ----
+
+  often(ref: string): void {
+    const key = `${this.host()} ${ref}`;
+    this.put.set(key, (this.put.get(key) ?? 0) + 1);
+  }
+
+  /**
+   * A plain login page needs no model: one login fits, one name field, one password field, one button. One try per site, so
+   * that no account gets locked.
+   */
+  protected async signIn(): Promise<void> {
+    const { page, at, logins } = this;
+    const host = this.host();
+    const pass = passwordField(page);
+    if (pass === null || !logins || this.tried.has(host)) return;
+    this.names = await this.wait(this.loginsHere());
+    if (this.names.length !== 1) return;
+    const [name] = this.names;
+    const form = signInForm(page, at.last, pass);
+    if (!form) return;
+    const view = loginView(at, form.user, pass, form.go);
+    if (!view) return;
+    const [user, password] = await this.wait(Promise.all([logins.value(`@${name}.user`, host), logins.value(`@${name}.password`, host)]));
+    if ('why' in user || 'why' in password) return;
+    this.tried.add(host);
+    const unchanged = async (): Promise<boolean> => {
+      await this.look(false);
+      return view === loginView(at, form.user, pass, form.go);
+    };
+    if (!await unchanged()) return;
+    const press = weigh(at, { do: 'press', n: form.go });
+    if (press && ruling(press.floor, await this.wait(this.looks.at(press))) !== 'press') return; // then the model decides on the page itself
+    const before = at.last;
+    const steps: MoonCommand[] = [
+      { do: 'type', n: form.user, text: user.value },
+      { do: 'secret', n: pass, text: password.value, host },
+      { do: 'press', n: form.go },
+    ];
+    for (const step of steps) {
+      // The form can change while the look runs and again on each input event.
+      if (!await unchanged()) {
+        this.failed.push('the sign-in page changed; look at the page again');
+        return;
+      }
+      this.alive();
+      const why = await page.do(step);
+      if (why) {
+        this.failed.push(`signing in by itself: ${why}`);
+        return;
+      }
+      if (step.do === 'secret') this.often(`@${name}.password`);
+    }
+    await this.settle();
+    const now = await this.look();
+    if (now.login) {
+      const says = now.lines.filter((l) => !before.lines.includes(l)).slice(0, 3).join(' / ') || 'nothing';
+      this.failed.push(`the program tried to sign in with @${name}, the page says: ${says}`);
+      return;
+    }
+    this.did.push(`signed in with @${name}`);
+    this.note({ signedIn: name });
+  }
+
+  // ---- handing back: a press the agent makes itself ----
+
+  /** Money stays with the agent: everything is prepared, only this press is left. */
+  handOver(n: number, text = ''): void {
+    const { page, at } = this;
+    const button = nameOnly(page, n);
+    const cost = costOf(button, at.last.lines.map(readable));
+    const says = `press ${n} "${nameOf(page, n)}" yourself (ref ${n}), ${cost || 'the page does not say clearly what it costs'}.`;
+    this.end = { end: 'ready', fixed: true, ref: n, button, cost, answer: `${says}${text ? ` ${text}` : ''}` };
+  }
+
+  async giveBack(c: MoonLine, press: Press, why: string): Promise<void> {
+    await this.fresh();
+    const n = /^(?:press|double)$/.test(c.do) ? c.n : undefined;
+    this.end = n === undefined
+      ? { end: 'stopped', fixed: true, answer: `I did not do "${String(press.press.button)}": ${why}. Do it yourself when it is right.` }
+      : { end: 'stopped', fixed: true, ref: n, answer: `I did not press ${n} "${nameOf(this.page, n)}": ${why}. Press it yourself (ref ${n}) when it is right.` };
+  }
+
+  /** The model hears why, and finds another way. */
+  refuse(line: string, why: string): void {
+    this.held += 1;
+    this.note({ refused: line, why });
+    this.failed.push(why);
+  }
+}
