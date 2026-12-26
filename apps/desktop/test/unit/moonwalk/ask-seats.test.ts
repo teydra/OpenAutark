@@ -51,9 +51,12 @@ test('with a ChatGPT plan alone its small model works and picks a login, and no 
   }
 });
 
-test('the tested model on a key goes before a stand-in on a plan', async () => {
+test('a ChatGPT plan goes before a key for work and login, but never replaces the tested checks', async () => {
   const h = await company([codex, entered('acc_key', 'anthropic')]);
-  assert.equal(said(pickSeat(h.services, 'work')), 'claude-sonnet-5-6 low key acc_key');
+  assert.equal(said(pickSeat(h.services, 'work')), 'gpt-6-luna low plan acc_codex');
+  assert.equal(said(pickSeat(h.services, 'pick-login')), 'gpt-6-luna low plan acc_codex');
+  assert.equal(said(pickSeat(h.services, 'check')), 'claude-sonnet-5-6 low key acc_key');
+  assert.equal(said(pickSeat(h.services, 'second-check')), 'claude-haiku-5-5 medium key acc_key');
 });
 
 test('without any account the agent gets one sentence and knows that nothing was pressed', async () => {

@@ -61,11 +61,15 @@ export function pickSeat(s: RuntimeServices, role: MoonRole, out: ReadonlySet<st
 
   const seats = tested.flatMap((model) => access.autoFor(model).map((account) => seat(model, account, want.effort)))
     .sort((a, b) => Number(a.pays) - Number(b.pays) || Number(a.way === 'key') - Number(b.way === 'key'));
-  if (seats[0]) return seats[0];
+  if (seats[0]?.way === 'plan' && !seats[0].pays) return seats[0];
   if (want.standIn) {
     const entry = smallModel(s, runnableEntries(small(), access.autoFor));
-    if (entry?.accounts[0]) return seat(entry.model, entry.accounts[0], 'low');
+    if (entry?.accounts[0]) {
+      const plan = seat(entry.model, entry.accounts[0], 'low');
+      if (!plan.pays || !seats[0]) return plan;
+    }
   }
+  if (seats[0]) return seats[0];
   const locked = [...tested, ...(want.standIn ? small() : [])].some((model) => access.lockedFor(model).length > 0);
   throw noSeat(role, locked);
 }
