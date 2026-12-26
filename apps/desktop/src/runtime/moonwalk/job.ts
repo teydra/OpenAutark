@@ -10,6 +10,7 @@ import { checkAddress } from './check.ts';
 import { costOf, isTrouble, mayOpen, ruling } from './guard.ts';
 import { RETRY, isOpen, record, twice, watch } from './job-again.ts';
 import type { Pressed } from './job-again.ts';
+import { loginView, samePress, target } from './job-fresh.ts';
 import { Looks } from './job-looks.ts';
 import type { MoonNote } from './job-looks.ts';
 import { nameOf, nameOnly, paidHere, pathOf, stateOf, weigh } from './job-press.ts';
@@ -195,7 +196,7 @@ class Walk {
     return loginsFor(this.host(), this.loginsOf);
   }
 
-  private async look(): Promise<Read> {
+  private async look(early = true): Promise<Read> {
     const { page, at } = this;
     this.alive();
     const read = await this.wait(page.look());
@@ -209,7 +210,7 @@ class Walk {
     this.seen.push({ url: read.url, text: bare(`${read.head} ${read.lines.join(' ')}`), lines: read.lines });
     for (const p of this.pressed) watch(at, p);
     at.typed.clear();
-    this.looks.search(at);
+    if (early) this.looks.search(at);
     return at.last;
   }
 
@@ -249,9 +250,16 @@ class Walk {
     const [name] = this.names;
     const form = signInForm(page, at.last, pass);
     if (!form) return;
+    const view = loginView(at, form.user, pass, form.go);
+    if (!view) return;
     const [user, password] = await this.wait(Promise.all([logins.value(`@${name}.user`, host), logins.value(`@${name}.password`, host)]));
     if ('why' in user || 'why' in password) return;
     this.tried.add(host);
+    const unchanged = async (): Promise<boolean> => {
+      await this.look(false);
+      return view === loginView(at, form.user, pass, form.go);
+    };
+    if (!await unchanged()) return;
     const press = weigh(at, { do: 'press', n: form.go });
     if (press && ruling(press.floor, await this.wait(this.looks.at(press))) !== 'press') return; // then the model decides on the page itself
     const before = at.last;
@@ -261,14 +269,19 @@ class Walk {
       { do: 'press', n: form.go },
     ];
     for (const step of steps) {
+      // The form can change while the look runs and again on each input event.
+      if (!await unchanged()) {
+        this.failed.push('the sign-in page changed; look at the page again');
+        return;
+      }
       this.alive();
       const why = await page.do(step);
       if (why) {
         this.failed.push(`signing in by itself: ${why}`);
         return;
       }
+      if (step.do === 'secret') this.often(`@${name}.password`);
     }
-    this.often(`@${name}.password`);
     await this.settle();
     const now = await this.look();
     if (now.login) {
@@ -331,7 +344,7 @@ class Walk {
       await this.settle();
       await this.look();
       this.dirty = false;
-    } else if (/^(?:key|write)$/.test(c.do)) {
+    } else if (this.acted && /^(?:key|write)$/.test(c.do)) {
       await this.look(); // where the hand is now: the page may have moved it on while words went in
     }
     switch (c.do) {
@@ -532,28 +545,52 @@ class Walk {
     return page.do(command);
   }
 
-  /** Runs what may go, and keeps what it did. */
+  /** A change of target needs a new worker answer. A change of terms needs a new check, at most once. */
   private async act(c: MoonLine, line: string): Promise<void> {
     const { page, at } = this;
-    const press = weigh(at, c);
+    const chosen = target(at, c);
+    const changed = 'the page changed; look at the page again';
+    if (chosen === null) return this.refuse(line, changed);
+
+    // Check what the worker actually chose, not a new page with the same button numbers.
+    if (!this.acted || !/^(?:key|write)$/.test(c.do)) {
+      await this.look(false);
+      if (target(at, c) !== chosen) return this.refuse(line, changed);
+    }
+    let press = weigh(at, c);
     let once: Pressed | null = null;
-    if (press) {
+    for (let attempt = 0; press; attempt += 1) {
       const passed = await this.pass(c, line, press);
       if (!passed) return;
-      once = passed.once;
+      await this.look(false);
+      if (target(at, c) !== chosen) return this.refuse(line, changed);
+      const now = weigh(at, c);
+      if (!now) return this.refuse(line, changed);
+      if (samePress(press, now)) {
+        once = passed.once;
+        break;
+      }
+      if (attempt) {
+        const moving = 'moving ' + chosen;
+        if (this.again.has(moving)) {
+          this.held += 1;
+          return this.giveBack(c, now, 'the page keeps changing during the check');
+        }
+        this.again.add(moving);
+        return this.refuse(line, changed);
+      }
+      press = now;
     }
     const label = nameOf(page, c.n);
     const from = performance.now();
-    const here = page.raw;
     let why = await this.hand(c);
-    if (why && /not on th/.test(why)) {
-      // The page drew itself anew under the hand.
+    // A redraw can remove a button before the first press reaches it. Never replay a key or partially completed command.
+    if (why && c.do === 'press' && /^\d+ (?:".*?" )?is not on the page any more/.test(why)) {
       await this.settle();
-      await this.look();
+      await this.look(false);
       const now = weigh(at, c);
-      if (once && page.raw !== here) why = `${why}; the page is another one now`;
-      else if (now && (now.press.button !== press?.press.button || now.floor !== press?.floor || now.press.row !== press?.press.row)) why = `${why}; look at the page again`;
-      else why = await this.hand(c);
+      if (target(at, c) === chosen && (press && now ? samePress(press, now) : press === now)) why = await this.hand(c);
+      else why = `${why}; ${changed}`;
     }
     this.note({ line, name: label, ms: Math.round(performance.now() - from), ...(why ? { why } : {}) });
     if (why) this.failed.push(why);
