@@ -108,13 +108,16 @@ test('serial runs one operation per repository at a time; a failure does not blo
 });
 
 test('a call keeps the priority it is started with, so a busy processor does not hold it back (6.1.41)', async () => {
+  let started: number | undefined;
   let priority: number | undefined;
   const spawn: GitSpawn = (_command, _args, options) => {
     const child = nodeSpawn(process.execPath, ['-e', 'setTimeout(() => {}, 60_000)'], { ...options, cwd: os.tmpdir() });
-    // After run() has done all it does to a new child; without a process there is no priority, and the test is red.
+    // On Windows a child's starting priority need not be the test runner's. Compare this child before and after run() acts.
+    if (child.pid) started = os.getPriority(child.pid);
     setImmediate(() => { priority = child.pid ? os.getPriority(child.pid) : undefined; child.kill(); });
     return child as unknown as GitChild;
   };
   await new GitRunner({ paths, spawn, isFile: () => true, env: process.env }).run('/repo', ['status']);
-  assert.equal(priority, os.getPriority());
+  assert.notEqual(started, undefined, 'the child must have started');
+  assert.equal(priority, started);
 });
