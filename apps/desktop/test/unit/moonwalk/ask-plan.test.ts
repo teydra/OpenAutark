@@ -1,0 +1,130 @@
+// Moonwalk's model line over a plan: one kept conversation for the job's work, a program of its own for every check.
+// Owns: what the plan's program is told, when its conversation goes on or ends, and what a plan costs on the bill.
+// Never: the real Claude Code or Codex.
+import assert from 'node:assert/strict';
+import { test } from 'node:test';
+import { WorkforceError } from '../../../src/shared/errors.ts';
+import { openMoonLine } from '../../../src/runtime/moonwalk/ask.ts';
+import type { MoonQuestion } from '../../../src/runtime/moonwalk/types.ts';
+import { bills, company, gate, noPause, plan, program, question, silent, speaks } from './ask-company.ts';
+
+const claude = plan('acc_claude', 'claude');
+const kept = { session: { ref: 'kept', generation: 1 } };
+const code = (expected: string) => (error: unknown) => error instanceof WorkforceError && error.code === expected;
+const first: MoonQuestion['messages'] = [{ role: 'user', content: 'Page one.' }];
+const second: MoonQuestion['messages'] = [...first, { role: 'assistant', content: 'click 1' }, { role: 'user', content: 'Page two.' }];
+
+async function line(play: Parameters<typeof program>[1], accounts = [claude], options: { paid?: boolean } = {}) {
+  const h = await company(accounts, options);
+  const claudeCode = program(h.engine('claude'), play);
+  const used: string[] = [];
+  const moon = openMoonLine(h.services, { pause: noPause, onUsage: ({ account }) => used.push(account.id) });
+  const lines: string[] = [];
+  const bill = bills();
+  const ask = (patch: Partial<MoonQuestion> = {}) => moon.ask(question({ onLine: (one) => lines.push(one), ...patch }), bill);
+  return { h, ...claudeCode, moon, used, lines, bill, ask };
+}
+
+test('the work goes on in one conversation: a step says only its new message', async () => {
+  const t = await line((turn) => speaks(turn, ['cli', 'ck 1'], kept));
+  assert.equal(await t.ask({ messages: first }), 'click 1');
+  await t.ask({ messages: second });
+  assert.deepEqual([t.heard(1), t.heard(2)], ['Page one.', 'Page two.']);
+  assert.deepEqual([t.turns[0].keep, t.turns[0].session, t.turns[1].session], [true, undefined, kept.session]);
+  assert.equal(t.turns[0].model, 'claude-sonnet-5-6');
+  assert.equal(t.turns[0].effort, 'low');
+  assert.deepEqual(t.turns[0].tools, []);
+  assert.deepEqual(t.ended, []);
+  t.moon.close();
+  assert.deepEqual(t.ended, ['kept'], 'the program ends with the job');
+});
+
+test('a conversation that no longer fits ends, and a new one hears everything', async () => {
+  const t = await line((turn, at) => speaks(turn, ['click 1'], { session: { ref: `talk${at}`, generation: 1 } }));
+  await t.ask({ messages: first });
+  await t.ask({ messages: [{ role: 'user', content: 'Another page.' }, { role: 'assistant', content: 'click 9' }, { role: 'user', content: 'Now this.' }] });
+  assert.deepEqual(t.ended, ['talk1']);
+  assert.equal(t.turns[1].session, undefined);
+  assert.equal(t.heard(2), 'Earlier in this conversation, in order:\n\nAnother page.\n\nI answered:\nclick 9\n\nAnd now:\n\nNow this.');
+});
+
+test('a program that ended between two steps is told the whole conversation, once', async () => {
+  const t = await line((turn, at) => (at === 2 ? { text: '', stop: 'error', error: { code: 'conflict', message: 'gone' } } : speaks(turn, ['click 1'], kept)));
+  await t.ask({ messages: first });
+  assert.equal(await t.ask({ messages: second }), 'click 1');
+  assert.equal(t.turns.length, 3);
+  assert.match(t.heard(3), /Page one\.[\s\S]*I answered:\nclick 1[\s\S]*Page two\./);
+});
+
+test('the program can start while the page loads, and the first step uses it', async () => {
+  const t = await line((turn) => speaks(turn, ['done'], { session: turn.session }));
+  await t.moon.warm('work', 'The rules.');
+  assert.deepEqual([t.opened, t.turns.length], [['warm1'], 0]);
+  await t.ask({ messages: first });
+  assert.equal(t.turns[0].session?.ref, 'warm1');
+  assert.equal(t.heard(1), 'Page one.');
+});
+
+test('two checks run side by side, each in a program of its own', async () => {
+  const both = gate();
+  let open = 0;
+  const t = await line(async (turn) => { if (++open === 2) both.open(); await both.wait; return speaks(turn, ['NO']); });
+  const check = { onLine: undefined, tries: 2 };
+  assert.deepEqual(await Promise.all([t.ask({ role: 'check', ...check }), t.ask({ role: 'second-check', ...check })]), ['NO', 'NO']);
+  assert.deepEqual(t.turns.map((turn) => `${turn.model} ${turn.effort}`).sort(), ['claude-haiku-5-5 medium', 'claude-sonnet-5-6 low']);
+  for (const turn of t.turns) assert.deepEqual([turn.keep, turn.session], [undefined, undefined]);
+});
+
+test('an engine that hangs: the promise ends in time and the program is told to stop', async () => {
+  const t = await line(silent);
+  const started = performance.now();
+  await assert.rejects(t.ask({ role: 'check', onLine: undefined, timeoutMs: 80, tries: 2 }), code('timeout'));
+  assert.ok(performance.now() - started < 1500);
+  assert.equal(t.turns.length, 1);
+  assert.equal(t.turns[0].signal.aborted, true);
+});
+
+test('an answer far past its length is stopped, and its half line is no command', async () => {
+  const t = await line((turn) => {
+    speaks(turn, ['click 1\n', 'press 1 and then quite a lot more', 'click 3\n']);
+    return { text: '', stop: turn.signal.aborted ? 'interrupted' : 'done' };
+  });
+  assert.equal(await t.ask({ max: 5 }), 'click 1');
+  assert.deepEqual(t.lines, ['click 1']);
+});
+
+test('an engine that names its text only at the end is heard all the same', async () => {
+  const t = await line(() => ({ text: 'click 1\ndone', stop: 'done' }));
+  assert.equal(await t.ask(), 'click 1\ndone');
+  assert.deepEqual(t.lines, ['click 1', 'done']);
+  assert.equal(t.bill.length, 1, 'without a count of its own the bill is an estimate');
+  assert.ok(t.bill[0].in > 0 && t.bill[0].out > 0);
+});
+
+test('a used-up plan hands the job to another plan, which hears the whole conversation', async () => {
+  const t = await line((turn, at) => (at === 2 ? { text: '', stop: 'limit', error: { code: 'rate_limited', message: 'used up' } } : speaks(turn, ['click 1'], kept)), [claude, plan('acc_second', 'claude')]);
+  await t.ask({ messages: first });
+  assert.equal(await t.ask({ messages: second }), 'click 1');
+  const [one, two, three] = t.turns.map((turn) => turn.account.id);
+  assert.equal(two, one);
+  assert.notEqual(three, one);
+  assert.equal(t.h.accounts.get(one)?.state, 'cooling');
+  assert.match(t.heard(3), /Page one\.[\s\S]*Page two\./);
+});
+
+test('a plan has tokens on the bill and no dollars, and its use is reported once per call', async () => {
+  const t = await line((turn) => speaks(turn, ['done'], { usage: { inputTokens: 1000, cacheReadTokens: 800, cacheWriteTokens: 150, outputTokens: 7, costUsd: 3 } }));
+  await t.ask();
+  const { first: _first, ms: _ms, ...rest } = t.bill[0];
+  assert.deepEqual(rest, { model: 'claude-sonnet-5-6', in: 50, write: 150, read: 800, out: 7 });
+  assert.equal(t.bill.length, 1);
+  assert.deepEqual(t.used, ['acc_claude']);
+});
+
+test('a plan whose included use is gone is not touched while paid use is off', async () => {
+  const gone = plan('acc_claude', 'claude', { limits: { readAt: claude.createdAt, windows: [{ name: 'week', windowMinutes: 10080, usedPercent: 100 }] } });
+  const t = await line((turn) => speaks(turn, ['done']), [gone], { paid: false });
+  await assert.rejects(t.ask(), code('unavailable'));
+  await t.moon.warm('work', 'The rules.');
+  assert.deepEqual([t.turns.length, t.opened.length], [0, 0]);
+});
