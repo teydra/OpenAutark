@@ -3,7 +3,7 @@
 // bent: "Kruft Thomas an" for "Ruf Thomas an", "Dritte Montagsrunde bei", "Abwischen" for "Abbrechen" (the emulator's runs of
 // 22.12.2026). So a word counts by its sound, but a bent one only where hardly anything else can stand: in the verb's whole frame
 // ("… an", "… bei") or right before an exact name. The end word is two long words for that: hardly anything sounds like both.
-// Owns: the lists, the sounds, and whether the end word was said. Never: the chats, the model, or what the words lead to
+// Owns: the lists, the sounds, and whether the end word was said or an order given up. Never: the chats, the model, or what the words lead to
 // (spoken-command.ts).
 
 import { END_WORD } from '../../shared/model/call-spoken.ts';
@@ -238,6 +238,29 @@ export function notes(words: string): boolean {
 
 /** The words cut at every mark a recognizer wrote, each piece as it stands: joined, they are the words again. */
 export const pieces = (words: string): string[] => words.match(/[^.!?…,;:\n]+[.!?…,;:\s]*/gu) ?? [words];
+
+/** What is said ahead of a "no" that takes something back: "ach nein", "wait, no". */
+export const AH = /^(a+h*|ach|a?h+m*|eh|oh|uh|u+m|na|well|sorry|und|and|aber|but|oder|or|wait|warte|moment)$/;
+/** … ahead of one of another language: "En fait non.", "Jednak nie.", "Mejor no." */
+const AH_ABROAD = /^(en|fait|mais|enfin|ben|euh|mejor|pero|anzi|meglio|melhor|afinal|jednak|lepiej|albo|toch|liever|хотя|а|ои|ну)$/;
+/** A "no" of another language. */
+export const NO_ABROAD = /^(non|nie|nao|niet|nej|hay[iı]r|нет|ні)$/;
+/** Words that give up what was said before them, when nothing else stands in their piece – not "Forget the tiles.", nor "Lass es klingeln." */
+const LETS_BE = new RegExp(`^((ok|okay|actually|oh|ah|och|ach|well|sorry|wait|warte|moment|no|nein|nee?|non|nie|doch|just|einfach|and|und|but|aber|or|oder|na) )*(${[
+  '(forget|scratch|skip|drop|cancel|leave)( about)? (it|that)', 'never ?mind', 'don t( (do (it|that)|bother|call( (him|her|them))?))?',
+  'vergiss (es|das)', 'lass(t|en wir)?( (es|das|mal|lieber|einfach|gut|sein|bleiben|stecken))+', '((doch|lieber|besser) )+nicht', '(das )?hat sich (schon )?erledigt',
+  'laisse[sz]? tomber', 'oublie[sz]? (ca|cela)', 'non merci', 'annule[sz]?( (ca|tout))?', 'olvidal[oa]', 'dejal[oa]', 'lascia(mo)? (stare|perdere)', 'meglio di no', 'deixa( (pra|para) la)?',
+  'esquece( isso)?', 'zostaw( to)?', 'niewazne', 'laat maar', 'vergeet het', 'gl[eo]m det', 'bos ver', 'не (надо|нужно)', 'забудь', 'отмена',
+].join('|')})( (bitte|please|doch|lieber|then|dann|now|jetzt))*$`, 'u');
+/**
+ * A piece gives up what was said before it: "Actually, forget it.", or a "no" of another language that stands alone, because the same word also
+ * begins "Nie ma pośpiechu." With a question mark that "no" only asks for a nod: "Appelle Thomas, non ?"
+ */
+export function givenUp(piece: string, said = plain(piece)): boolean {
+  const ahead = said.some((word) => AH_ABROAD.test(word));
+  const no = (word: string) => NO_ABROAD.test(word) || (ahead && word === 'no');
+  return LETS_BE.test(said.join(' ')) || (said.some(no) && said.every((word) => no(word) || AH.test(word) || AH_ABROAD.test(word)) && !/\?\s*$/.test(piece));
+}
 
 /** The words up to the last sentence, and that sentence. */
 export function lastSentence(words: string): { before: string; last: string } {
