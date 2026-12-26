@@ -20,6 +20,7 @@ function setup() {
     if (p.contextId !== 8) return fallback(p);
     const value = p.expression === '__moon.read()'
       ? { title: contents.title, url: contents.url, focus: -1, lines: [[0]], items: [{ kind: '', name: 'Next', about: '', state: '' }] }
+      : p.expression === '__moon.unchanged()' ? true
       : p.expression === '__moon.spot(0)' ? { x: 70, y: 80 } : 0;
     return { result: { value } };
   };

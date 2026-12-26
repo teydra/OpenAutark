@@ -18,10 +18,10 @@ interface Eyes {
 const box = {
   MutationObserver: class { observe(): void {} },
   performance, addEventListener: () => {}, document: { createElement: () => ({ getContext: () => ({}) }) },
-  Event: class {}, setTimeout,
+  Event: class {}, setTimeout, AbortController,
 };
 const script = MOON_EYES.replace('globalThis.__moon = {', 'globalThis.__moon = { setItems: (x) => { items = x; }, searching, enterOf, easy, inWindow,');
-const eyes = runInNewContext(`${script}\nglobalThis.__moon`, box) as Eyes;
+const eyes = runInNewContext(`globalThis.window = globalThis.top = globalThis;\n${script}\nglobalThis.__moon`, box) as Eyes;
 
 // ---- the second look: a choice list ----
 function choose(entries: string[], text: string) {

@@ -9,6 +9,7 @@ import type { MoonCall, MoonSeat } from '../../../src/shared/model/moon-call.ts'
 import { MoonEngine } from '../../../src/shared/model/moon-engine.ts';
 import type { EyesRead } from '../../../src/shared/model/moon-look.ts';
 import { HiddenFields } from '../../../src/shared/secrets/hidden-fields.ts';
+import { MoonRefused } from '../../../src/runtime/moonwalk/job-refused.ts';
 import { MoonTabPage } from '../../../src/runtime/browser/moon-page.ts';
 import { commitSteps, moonGate, type MoonGate } from '../../../src/runtime/browser/moon-gate.ts';
 
@@ -29,8 +30,9 @@ function tab(id = 'first') {
       { kind: 'field', name: 'Password', state: 'empty', about: '', enter: 'Submit' },
     ],
   };
-  const state = { spot: {} as object, person: false, picker: false, target: 'Pay', rev: 1 };
+  const state = { unchanged: true, spot: {} as object, person: false, picker: false, target: 'Pay', rev: 1, focused: true, moveOnKey: false };
   function evaluate(script: string): unknown {
+    if (script === '__moon.unchanged()') return state.unchanged;
     if (script === '__moon.read()') return structuredClone(page);
     if (script === 'document.readyState') return 'complete';
     if (script === 'location.hostname') return 'shop.example';
@@ -38,8 +40,9 @@ function tab(id = 'first') {
     if (script.startsWith('__moon.still(')) return { rev: state.rev };
     if (script.startsWith('__moon.spot(')) return { x: 100, y: 50, top: 0, left: 0, w: 200, h: 100, ...state.spot };
     if (script.startsWith('__moon.kind(')) return { tag: 'INPUT', type: 'password' };
-    if (script.startsWith('__moon.cursor(')) return {};
-    if (script.startsWith('__moon.holds(')) return true;
+    if (script.startsWith('__moon.cursor(')) return { had: 1 };
+    if (script.startsWith('__moon.holds(')) return state.focused;
+    if (script === 'globalThis.__moon?.end?.()') return undefined;
     if (script.includes('__moon.el(')) return { role: 'button', name: state.target, url, inForm: true, formHasPayment: true, formHasText: false };
     throw new Error('unexpected script: ' + script.slice(0, 60));
   }
@@ -55,6 +58,7 @@ function tab(id = 'first') {
         return { result: { value: evaluate(String(args.expression)) } };
       }
       if (method === 'Input.dispatchMouseEvent' && args.type === 'mouseReleased' && state.picker) emit('Page.fileChooserOpened', { backendNodeId: 31 });
+      if (method === 'Input.dispatchKeyEvent' && state.moveOnKey) state.focused = false;
       if (method === 'Page.handleJavaScriptDialog') emit('Page.javascriptDialogClosed');
       return {};
     },
@@ -107,6 +111,16 @@ test('one look fills the loop; a change costs one settle and no extra trip to lo
   assert.equal(one.events.size, 0);
 });
 
+test('a late change without an approval prompt stops clicks and Enter before input', async () => {
+  const { one, page } = await setup();
+  one.state.unchanged = false;
+  assert.match(String(await page.do({ do: 'press', n: 100 })), /page changed/);
+  assert.match(String(await page.do({ do: 'key', keys: 'enter' })), /page changed/);
+  assert.equal(one.mouse().some((m) => m.type === 'mousePressed'), false);
+  assert.equal(one.sent.some((s) => s.method === 'Input.dispatchKeyEvent'), false);
+  await page.close();
+});
+
 test('gone, changed, covered and just used by the person: no press', async () => {
   const { one, page } = await setup();
   const press = () => page.do({ do: 'press', n: 100 });
@@ -119,6 +133,85 @@ test('gone, changed, covered and just used by the person: no press', async () =>
   one.state.person = true;
   assert.match(String(await press()), /person used/);
   assert.deepEqual(one.mouse(), []);
+  await page.close();
+});
+
+test('even a one pixel move at the end of travel needs a new point before pressing', async () => {
+  const { one, page } = await setup();
+  const send = one.seat.send;
+  one.seat.send = (method, args) => {
+    if (method === 'Input.dispatchMouseEvent' && args?.type === 'mouseMoved') one.state.spot = { x: 101 };
+    return send(method, args);
+  };
+  assert.equal(await page.do({ do: 'press', n: 100 }), null);
+  assert.equal(one.mouse().find((m) => m.type === 'mousePressed')?.x, 101);
+  await page.close();
+});
+
+test('the first of two clicks covered the target; no second click', async () => {
+  const { one, page } = await setup();
+  const send = one.seat.send;
+  one.seat.send = (method, args) => {
+    if (method === 'Input.dispatchMouseEvent' && args?.type === 'mouseReleased') one.state.spot = { over: 'Other' };
+    return send(method, args);
+  };
+  assert.match(String(await page.do({ do: 'double', n: 100 })), /Other/);
+  assert.equal(one.mouse().filter((m) => m.type === 'mousePressed').length, 1);
+  await page.close();
+});
+
+test('a failed focus stops ordinary typing, clearing, writing and Enter', async () => {
+  const { one, page } = await setup();
+  one.state.focused = false;
+  for (const step of [
+    { do: 'type', n: 101, text: 'sample' }, { do: 'type', n: 101, text: '' },
+    { do: 'write', text: 'sample' }, { do: 'key', keys: 'enter' },
+  ] as const) assert.match(String(await page.do(step)), /focus/);
+  assert.equal(one.sent.some((s) => s.method.startsWith('Input.')), false);
+  assert.ok(one.sent.some((s) => String(s.args.expression).startsWith('__moon.holds(1')));
+  assert.ok(one.sent.some((s) => s.args.expression === '__moon.holds(null)'));
+  await page.close();
+});
+
+test('focus moved on the first letter in human mode; no second letter', async () => {
+  const { one, page } = await setup(true);
+  one.state.moveOnKey = true;
+  assert.match(String(await page.do({ do: 'type', n: 101, text: 'abc' })), /moved on/);
+  const keys = one.sent.filter((s) => s.method === 'Input.dispatchKeyEvent' && s.args.type === 'keyDown');
+  assert.deepEqual(keys.map((s) => s.args.text), ['a']);
+  await page.close();
+});
+
+test('a different document on the same tab cannot take a key from the old look', async () => {
+  const { one, page } = await setup();
+  one.emit('Runtime.executionContextsCleared');
+  one.emit('Runtime.executionContextCreated', { context: { name: 'workforce-moon', id: 7, auxData: { frameId: 'main' } } });
+  assert.match(String(await page.do({ do: 'key', keys: 'enter' })), /look/);
+  assert.equal(one.sent.some((s) => s.method.startsWith('Input.')), false);
+  await page.look();
+  assert.equal(await page.do({ do: 'key', keys: 'enter' }), null);
+  assert.equal(one.sent.filter((s) => s.method === 'Input.dispatchKeyEvent').length, 2);
+  await page.close();
+});
+
+test('a replacement prompt with identical words inherits neither OK nor a pending reply', async () => {
+  const { one, page } = await setup();
+  const ask = () => one.emit('Page.javascriptDialogOpening', { type: 'prompt', message: 'A colour?' });
+  ask();
+  await page.look();
+  const first = page.dialog;
+  assert.equal(await page.do({ do: 'type', n: page.order[2]!, text: 'blue' }), null);
+  await page.look();
+  assert.deepEqual(page.dialog, first);
+  one.emit('Page.javascriptDialogClosed');
+  ask();
+  const ok = () => page.do({ do: 'press', n: page.order[0]! });
+  assert.match(String(await ok()), /look/);
+  assert.equal(one.sent.some((s) => s.method === 'Page.handleJavaScriptDialog'), false);
+  await page.look();
+  assert.notDeepEqual(page.dialog, first);
+  assert.equal(await ok(), null);
+  assert.deepEqual(one.sent.find((s) => s.method === 'Page.handleJavaScriptDialog')?.args, { accept: true });
   await page.close();
 });
 
@@ -135,25 +228,28 @@ test('the real browser gate holds a payment before any input goes out', async ()
     } },
   } as never);
   const { one, page, trips } = await setup(false, gate);
-  assert.equal(await page.do({ do: 'press', n: 100 }), 'Not approved');
+  assert.deepEqual(await gate({ do: 'press', n: 100 }, async () => null), { retry: '100 is not on the page any more' });
+  await assert.rejects(page.do({ do: 'press', n: 100 }), (error) => error instanceof MoonRefused && error.message === 'Not approved');
   assert.deepEqual(asked, ['money']);
   assert.deepEqual(trips, ['begin', 'look', 'aim']);
   assert.deepEqual(one.mouse(), []);
   await page.close();
 });
 
-test('the app can refuse before the command; if agreed, the same button must still be there', async () => {
+test('a stale target can be read again; after approval, the same button must still be there', async () => {
   let yes = false;
   const { one, page, trips } = await setup(false, async (_, read) => {
     const target = await read();
     assert.equal(target?.name, 'Pay');
-    if (!yes) return { blocked: 'wait for the person' };
+    if (!yes) return { retry: 'missing target' };
     one.state.target = 'Subscribe';
     return { expect: { role: 'button', name: 'Pay' } };
   });
   assert.deepEqual(commitSteps({ do: 'press', n: 100 }), [{ action: 'click' }]);
   assert.ok(commitSteps({ do: 'type', n: 101, text: 'a', enter: true }).some((s) => s.key === 'Enter'));
-  assert.equal(await page.do({ do: 'press', n: 100 }), 'wait for the person');
+  assert.deepEqual(commitSteps({ do: 'key', n: 101, keys: 'enter', submit: true }), [{ action: 'press', key: 'Enter', submit: true }]);
+  assert.deepEqual(commitSteps({ do: 'key', keys: 'enter' }), [{ action: 'press', key: 'Enter' }]);
+  assert.equal(await page.do({ do: 'press', n: 100 }), 'missing target');
   assert.deepEqual(trips, ['begin', 'look', 'aim']);
   yes = true;
   assert.match(String(await page.do({ do: 'press', n: 100 })), /not what was agreed/);

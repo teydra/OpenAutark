@@ -5,10 +5,11 @@
 // Which fields hold a secret is decided by the app's one rule (shared/secrets/hidden-fields.ts). What stands in them leaves the
 // page in `codes` only, for the tab's own redactor, never in a line, a name or a state.
 // The script was tried against many kinds of pages before it came here and is kept as it was tried, long lines included: a
-// change here needs the same pages again (scripts/moonwalk-browser-check.mjs).
+// change here needs the same pages again (test/e2e/browser-moonwalk.test.mjs).
 // Owns: the in-page part of a Moonwalk job. Never: reads cookies or storage, or presses anything itself – moon-hands.ts does.
 
 import { PAYMENT_FRAME, SECRET_FIELD } from '../secrets/hidden-fields.ts';
+import { MOON_CHECKED } from './moon-checked.ts';
 
 /** The name of the isolated world. */
 export const MOON_WORLD = 'workforce-moon';
@@ -141,7 +142,8 @@ export const MOON_EYES = String.raw`(() => {
   /** Is thing i still what it was when the page was read? A list that filters itself puts other rows into the same places. */
   const other = (it) => clip(it.say(), 140) !== it.name || (it.up && (!it.up.contains(it.box) || beside(it) !== it.about));
 
-  function read() {
+  ${MOON_CHECKED}
+  function scan() {
     items = []; codes = none(); learn(document); const lines = []; let line = null; let row = 0; const marked = new Map();
     const end = () => { if (line?.parts.length) lines.push(line); line = null; };
     const put = (part, r) => { line ??= { parts: [], t: Infinity, b: -Infinity, l: Infinity, r: -Infinity }; line.parts.push(part); if (r && r.height) { line.t = Math.min(line.t, r.top); line.b = Math.max(line.b, r.bottom); line.l = Math.min(line.l, r.left); line.r = Math.max(line.r, r.right); } };
@@ -288,5 +290,5 @@ export const MOON_EYES = String.raw`(() => {
   function find(text) { const want = flat(text).toLowerCase(); let best = null; const go = (n) => { for (const c of n.children) { if (flat(c.innerText ?? '').toLowerCase().includes(want) && shown(c)) { best = c; go(c); return; } } }; go(document.body); if (!best) return null; const r0 = best.getBoundingClientRect(); if (r0.top < 0 || r0.bottom > innerHeight) best.scrollIntoView({ block: 'center', behavior: 'instant' }); const r = best.getBoundingClientRect(); return { x: Math.round(r.left), y: Math.round(r.top), w: Math.round(r.width), h: Math.round(r.height) }; }
   /** Resolves when the page has not changed for "quiet" ms, at the latest after "max". */
   const still = (quiet, max) => new Promise((done) => { const t0 = performance.now(); const look = () => { const t = performance.now(); if ((document.readyState !== 'loading' && t - last >= quiet) || t - t0 >= max) done({ rev, ready: document.readyState, never: t - last < quiet }); else setTimeout(look, 8); }; look(); });
-  globalThis.__moon = { el: (i) => items[i]?.el, hand, read, spot, cursor, holds, end, mark, set, kind, scroll, find, still, rev: () => rev };
+  globalThis.__moon = { el: (i) => items[i]?.el, hand, read, unchanged, spot, cursor, holds, end, mark, set, kind, scroll, find, still, rev: () => rev };
 })();`;

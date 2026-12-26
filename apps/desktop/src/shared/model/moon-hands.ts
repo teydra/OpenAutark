@@ -108,8 +108,9 @@ export class MoonHands {
     return deep(read, (text) => tab.looks.clean(text, tab.seat.hidden)) as TargetRead | null;
   }
 
-  /** The thing must still be what the person was asked about. */
+  /** The job checked a particular page, even when the app did not need to ask the person. */
   private async agree(element: string, expect: ExpectedTarget | undefined): Promise<void> {
+    if (!await this.tab.call<boolean>('unchanged')) throw new Refused('the page changed: look again before continuing');
     if (!expect) return;
     const read = await this.read(element);
     if (sameTarget(expect, read)) return;

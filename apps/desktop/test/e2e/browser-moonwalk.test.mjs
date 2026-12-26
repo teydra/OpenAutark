@@ -74,6 +74,40 @@ test('Moonwalk drives an agent tab in fast and human motion', { skip, timeout: 6
   }
 });
 
+test('a card with its own button has to be pressed on the card itself', { skip, timeout: 45_000 }, async (t) => {
+  const context = await open(t);
+  await context.route('**/*', (route) => route.fulfill({ contentType: 'text/html', body: `
+    <!doctype html><title>Reading list</title>
+    <div id="book" role="button" style="position:relative;width:300px;height:100px">
+      Book <button id="remove" style="position:absolute;inset:30px 60px">Remove</button>
+    </div>
+    <script>
+      window.pressed = [];
+      document.addEventListener('click', e => pressed.push(e.target.id));
+    </script>` }));
+  for (const human of [false, true]) {
+    const page = await context.newPage();
+    await page.goto('https://library.example/books');
+    const session = { context, active: page, hidden: new HiddenFields() };
+    const ctx = { agent: { id: 'test', name: 'Test' }, services: {} };
+    const service = { tabOf: async () => ({ session, page, tab: 'one' }), takeovers: { active: () => false } };
+    const tab = await new MoonTabPage(ownMoon(ctx, service), { human }).open();
+    try {
+      const press = async () => {
+        await tab.look();
+        const n = tab.order.find((i) => tab.kinds[i] === 'open');
+        assert.ok(n, 'missing card');
+        return tab.do({ do: 'press', n });
+      };
+      assert.equal(await press(), null);
+      assert.deepEqual(await page.evaluate(() => window.pressed), ['book']);
+      await page.locator('#remove').evaluate((el) => { el.style.inset = '0'; el.style.width = '100%'; el.style.height = '100%'; });
+      assert.ok(await press(), 'no free spot on the card');
+      assert.deepEqual(await page.evaluate(() => window.pressed), ['book']);
+    } finally { await tab.close(); await page.close(); }
+  }
+});
+
 test('Moonwalk acts on the checked page, not what replaced it', { skip, timeout: 90_000 }, async (t) => {
   const context = await open(t);
   await context.route('**/*', (route) => route.fulfill({ contentType: 'text/html', body: library }));
