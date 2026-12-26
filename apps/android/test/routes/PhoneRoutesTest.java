@@ -36,6 +36,15 @@ public final class PhoneRoutesTest {
         check("#/chat/abc".equals(PhoneRoutes.place("#/chat/abc")));
         for (String url : new String[] {null, "", "http://127.0.0.1:47920/", "http://127.0.0.1:47920/#", "http://127.0.0.1:47920/#/",
                 "http://127.0.0.1:47920/#token=abc", "#/chat/a'b", "#/a b", "#/x?y=1", "#/" + "x".repeat(301)}) check(PhoneRoutes.place(url) == null);
+        String home = "#/chat/abc";
+        for (String screen : new String[] {"agent", ""}) {
+            check(PhoneRoutes.restore(home, "a", screen, "a") == null, "same company on another display");
+            check(PhoneRoutes.restore(home, "a", screen, "b") == null, "another company on another display");
+        }
+        check(PhoneRoutes.restore(home, "a", null, "b") == null, "the current company changed");
+        check(PhoneRoutes.restore(home, null, null, null) == null, "no company to restore");
+        check(PhoneRoutes.restore(home, "a", null, null) == null, "the company was removed");
+        check(home.equals(PhoneRoutes.restore(home, "a", null, "a")), "back on the person's screen in the original company");
         todoRoutes();
         ownIntents();
         usedOnce();
@@ -153,6 +162,15 @@ public final class PhoneRoutesTest {
         check(taken.size() == 3 && "icon".equals(arrivals.last()), "a screen that cannot take one any more: it waits");
         ready[0] = true;
         check(!arrivals.pass() && taken.size() == 4, "the app's icon is taken too, and brought nothing");
+
+        // some of them are not for this screen: the others keep their order
+        ready[0] = false;
+        taken.clear();
+        for (String one : new String[] {"link 1", "notice", "link 2"}) arrivals.came(one, 20);
+        arrivals.drop(one -> one.startsWith("link"));
+        check("notice".equals(arrivals.last()) && taken.isEmpty(), "dropped, not taken");
+        ready[0] = true;
+        check(arrivals.pass() && taken.equals(java.util.Arrays.asList("notice@20")), "the rest goes on: " + taken);
 
         // the first one leads to a screen that takes no more: the second waits
         taken.clear();
