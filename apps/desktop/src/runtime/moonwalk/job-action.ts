@@ -30,7 +30,7 @@ async function mayGo(walk: JobState, c: MoonLine, line: string): Promise<boolean
   const whole = address(c.text, walk.page.raw ?? '');
   if (!whole) return true; // the hands say that this is no address
   c.whole = whole;
-  const may = mayOpen({ address: whole, sites: [...at.mine], links: [...at.links.values()].map((l) => l.address), seen: walk.seen.map((s) => s.url), job: walk.job });
+  const may = mayOpen({ address: whole, sites: [...at.mine], links: [...at.links], seen: walk.seen.map((s) => s.url), job: walk.job });
   if (may === 'go') return true;
   if (may === 'ask') {
     const from = performance.now();
@@ -151,7 +151,9 @@ export async function act(walk: JobState, c: MoonLine, line: string): Promise<vo
   const chosen = target(at, c);
   const initial = page.binding?.values;
   const changed = 'the page changed; look at the page again';
-  if (chosen === null) return walk.refuse(line, changed);
+  if (chosen === null) return walk.refuse(line, c.do === 'address'
+    ? 'the link is no longer visible; return to its page to check the terms and use the link there'
+    : changed);
 
   // Check what the worker actually chose, not a new page with the same button numbers.
   if (!walk.acted || !/^(?:key|write)$/.test(c.do)) {

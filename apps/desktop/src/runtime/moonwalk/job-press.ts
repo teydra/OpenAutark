@@ -11,9 +11,6 @@ import { flat, isFront, readable, siteOf } from './job-text.ts';
 import type { MoonLook, MoonPage } from './types.ts';
 import type { MoonLine } from './words.ts';
 
-/** A link of a page seen before, so that its address keeps its name. */
-export interface LinkSeen { address: string; name: string; how: string; paid: boolean }
-
 /** A look, and whether the page asked for a password then. */
 export interface Read extends MoonLook { login: boolean }
 
@@ -24,7 +21,8 @@ export interface Stand {
   /** What this answer wrote since the page was read, by number. */
   fill: Map<number, string>;
   typed: Set<number>;
-  links: Map<string, LinkSeen>;
+  /** Remember destinations, not stale labels or approval. A known link needs its source in view. */
+  links: Set<string>;
   /** The sites the job itself named. */
   mine: Set<string>;
   /** The last press as the next look gets it. */
@@ -238,17 +236,18 @@ function key(at: Stand, keys: string): Press | null {
     : held & 7 || /^f\d+$/.test(k) ? 'key, a shortcut of the page' : 'key, pressed while no field is chosen');
 }
 
-/** An address opens what a link to it opens, so it is weighed as that link when a page showed one. */
+export function visibleLink(page: MoonPage, href: string): number | undefined {
+  return page.order.find((k) => page.to[k] && flat(page.to[k]) === href);
+}
+
+/** An address opens what a link to it opens. target() holds a missing link before this check. */
 function open(at: Stand, whole: string): Press | null {
-  const { page, links, mine } = at;
+  const { page, mine } = at;
   const url = new URL(whole);
   if (!/^https?:/.test(page.raw ?? '') && mine.has(siteOf(whole)) && isFront(url)) return null;
-  const m = page.order.find((k) => page.to[k] && flat(page.to[k]) === url.href);
+  const m = visibleLink(page, url.href);
   if (m !== undefined) return button(at, m, ', opened by its address');
-  const l = links.get(url.href);
-  if (!l) return known(at, null, undefined, `the address ${whole.slice(0, 160)}`, 'address', whole);
-  const g = gate({ name: l.name, how: l.how, to: l.address, paid: l.paid || paidHere(at) });
-  return through(at, g, undefined, l.name, 'link from a page before, opened by its address', whole);
+  return known(at, null, undefined, `the address ${whole.slice(0, 160)}`, 'address', whole);
 }
 
 /**

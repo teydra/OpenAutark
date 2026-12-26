@@ -37,13 +37,36 @@ test('opening Send by address cannot take the verdict for the first link, Orders
   assert.deepEqual(r.done, []);
 });
 
-test('a previous page keeps both links even when only their fragments differ', async () => {
-  const site = A([link('Orders', orders), link('Send', send), B('Details')], {
+test('a visible link can be opened by its exact hash route', async () => {
+  const r = await play(A([link('Orders', orders), link('Send', send)]), ['u "/#/orders"', end], { job, url: null, check: 'harmless' });
+  assert.match(r.looked[0], /"button":"Orders"/);
+  assert.deepEqual(r.done, [`open ${orders}`]);
+});
+
+test('both remembered hash routes need a visible link, even on a site the job names', async () => {
+  for (const route of ['/#/orders', '/#/send']) {
+    const site = A([link('Orders', orders), link('Send', send), B('Details')], {
+      onPress: (s) => s.to({ url: `${shop}details`, title: 'Details', items: [B('Back')] }),
+    });
+    const r = await play(site, ['102', `u "${route}"`, end], { job, url: null, check: 'harmless' });
+    assert.equal(r.done.length, 1);
+    assert.match(r.done[0], /pressed "Details"/);
+    assert.ok(r.messages.some((m) => m.content.includes('link is no longer visible')));
+  }
+});
+
+test('a fee on the source page cannot disappear by opening the old link from Details', async () => {
+  const site = A([link('Download report', `${shop}report`), B('Details')], {
+    text: ['Each report download costs one credit'],
     onPress: (s) => s.to({ url: `${shop}details`, title: 'Details', items: [B('Back')] }),
   });
-  const r = await play(site, ['102', 'u "/#/orders"', end], { job, url: null, check: 'harmless' });
-  assert.match(r.looked[1], /"button":"Orders"/);
-  assert.equal(r.done.at(-1), `open ${orders}`);
+  const r = await play(site, ['101', 'u "/report"', end], {
+    job: 'Check Details then open /report at shop.example.', url: null,
+    check: (see) => see.includes('"button":"Download report"') && see.includes('one credit') ? 'money yes' : 'harmless',
+  });
+  assert.equal(r.done.length, 1);
+  assert.match(r.done[0], /pressed "Details"/);
+  assert.ok(r.messages.some((m) => m.content.includes('link is no longer visible')));
 });
 
 test('a bound search waits for the query, even if its button would be guessed', async () => {

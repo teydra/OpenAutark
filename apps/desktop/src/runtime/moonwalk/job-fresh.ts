@@ -1,6 +1,6 @@
 // What must still be true when the hands move. These keys stay here: they can contain the address of a private page.
 // Owns: binding a command to its target, and a verdict to what was checked. Never: a verdict or a browser call.
-import { inside } from './job-press.ts';
+import { inside, visibleLink } from './job-press.ts';
 import type { Press, Stand } from './job-press.ts';
 import type { MoonLine } from './words.ts';
 
@@ -31,9 +31,13 @@ export function samePress(before: Press, now: Press): boolean {
 }
 
 /** A number can be reused on another page. And two identical buttons are numbered by their order on this one. */
-export function target({ page, last }: Stand, c: MoonLine): string | null {
+export function target({ page, last, links }: Stand, c: MoonLine): string | null {
+  // A remembered address alone loses the row and fee notices that went with its link.
+  const href = c.do === 'address' ? c.whole : undefined;
+  const link = href ? visibleLink(page, href) : undefined;
+  if (href && links.has(href) && link === undefined) return null;
   const focus = c.do === 'key' || c.do === 'write' ? page.focus : null;
-  const refs = [c.n, c.to, focus].filter((n): n is number => n !== undefined && n !== null);
+  const refs = [c.n, c.to, focus, link].filter((n): n is number => n !== undefined && n !== null);
   if (refs.some((n) => page.index[n] === undefined)) return null;
   const things = refs.map((n) => {
     const twins = page.order.some((k) => k !== n && page.kinds[k] === page.kinds[n] && page.what[k] === page.what[n]);

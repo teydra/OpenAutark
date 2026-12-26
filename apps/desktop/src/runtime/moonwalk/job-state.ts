@@ -7,7 +7,7 @@ import type { Pressed } from './job-again.ts';
 import { loginView } from './job-fresh.ts';
 import { Looks } from './job-looks.ts';
 import type { MoonNote } from './job-looks.ts';
-import { nameOf, nameOnly, paidHere, weigh } from './job-press.ts';
+import { nameOf, nameOnly, weigh } from './job-press.ts';
 import type { Press, Read, Stand } from './job-press.ts';
 import type { MoonEnd, MoonLeft, MoonResult } from './job-result.ts';
 import type { Seen } from './job-shown.ts';
@@ -112,7 +112,7 @@ export class JobState {
 
     const mine = new Set([siteOf(this.start ?? ''), ...sitesIn(job)].filter(Boolean));
     if (!this.start && this.host()) mine.add(this.host());
-    this.at = { page, last: { head: '', lines: [], url: '', login: false }, fill: new Map(), typed: new Set(), links: new Map(), mine, lastPress: '' };
+    this.at = { page, last: { head: '', lines: [], url: '', login: false }, fill: new Map(), typed: new Set(), links: new Set(), mine, lastPress: '' };
     this.looks = new Looks({ job, ask: this.ask, bill: this.bill, guesses, note: (x) => this.note(x) });
     this.loginsOf = { logins, named: mine, job, ask: this.ask, bill: this.bill, chosen: new Map() };
   }
@@ -158,10 +158,7 @@ export class JobState {
     at.last = { ...read, login: asksLogin(page) };
     void this.loginsHere();
     at.fill.clear();
-    const paid = paidHere(at);
-    for (const n of page.order) {
-      if (page.to[n]) at.links.set(flat(page.to[n]), { address: page.to[n], name: nameOnly(page, n), how: page.how[n] ?? '', paid });
-    }
+    for (const n of page.order) if (page.to[n]) at.links.add(flat(page.to[n]));
     this.seen.push({ url: read.url, text: bare(`${read.head} ${read.lines.join(' ')}`), lines: read.lines });
     for (const p of this.pressed) watch(at, p);
     at.typed.clear();
