@@ -32,7 +32,7 @@ final class VoiceGate implements WakeEar.Spotter {
      *  sounds that were no call hardly one gets there. */
     static final float SURE = 0.9f;
     /** From here on the words' net is certain, together with a voice as above: the phone answers at once. Any other hit is looked at
-     *  first (unsure, WakeProof). Of 145 clear calls 136 lie above it, of 37 starts by talk and music 5 (26.12.2026). */
+     *  first (unsure, WakeProof). Of 211 calls in a quiet room 202 reach it, of 37 starts by talk and music 5 (26.12.2026). */
     static final float CERTAIN = 0.93f;
     /** So long after its last block a hit without a voice is over, and counts as one that was let go. */
     private static final int OVER = SpokenAudio.RATE;
