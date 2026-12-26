@@ -1,7 +1,8 @@
 // splits.* (B-057, shared/api/methods-splits.ts): an agent's splits for the owner's window and phones (`who` 'device', like
-// runs.items and runs.cancel – the owner and their phones read and stop every group). splits.stop stops as the person (merging a part's branch is the agent's
+// runs.items and runs.cancel). splits.stop stops as the person (merging a part's branch is the agent's
 // work: agents.split_merge). Without a split service (fakes) the list is empty, a split is not found and nothing is
-// stopped. The parts of another CEO's own chat (rpc/actor.ts) are not in the list of an agent, and to a later CEO not there at all.
+// stopped. The parts of another CEO's own chat (rpc/actor.ts) are not in the list of an agent, and to a later CEO not there at
+// all; only that CEO stops them (own-events.ts mayStop). Every other group the owner and their phones read and stop.
 // Owns: these handlers and their parameter checks. Never: the split lifecycle (services.splits).
 
 import { HUMAN_ID } from '../../../shared/ids.ts';
@@ -9,6 +10,7 @@ import '../../../shared/api/methods-splits.ts'; // the method shapes (module aug
 import '../../contracts/splits.ts'; // RuntimeServices.splits
 import { bad, id, input, notFound, optBool, optId, optNum } from '../params.ts';
 import { actorOf } from '../actor.ts';
+import { mayStop } from '../own-events.ts';
 import type { HandlerTable } from '../table.ts';
 
 const LIST_MAX = 200;
@@ -65,9 +67,9 @@ export function register(table: HandlerTable): void {
     if (!splitId && !groupId) bad('id', 'a split id or a groupId');
     const splits = ctx.services.splits;
     if (!splits) return { stopped: 0 };
-    const group = splitId
-      ? (splits.get(splitId) ?? notFound('Split', { id: splitId })).group
-      : splits.list({ groupId, limit: 1 })[0] ?? notFound('Split group', { groupId });
+    const missing = (): never => (splitId ? notFound('Split', { id: splitId }) : notFound('Split group', { groupId }));
+    const group = (splitId ? splits.get(splitId)?.group : splits.list({ groupId, limit: 1 })[0]) ?? missing();
+    mayStop(actorOf(ctx), group.conversationId ? [group.conversationId] : [], missing);
     if (splitId && groupId && group.id !== groupId) bad('groupId', 'the group of that split');
     return { stopped: splits.stop(splitId ? { splitId } : { groupId: group.id }, HUMAN_ID) };
   });
