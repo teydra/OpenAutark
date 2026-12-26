@@ -60,10 +60,20 @@ test('RPC messages.send: a line typed by an agent into the window or the phone a
   assert.equal(typed.authorId, 'ag_sara');
   assert.equal(typed.meta.typedBy, 'ag_sara');
 
+  const chatRef = f.chats.get(chat.id)?.chatRef;
+  assert.ok(chatRef);
+  const input = { conversationId: chat.id, chatRef, body: 'Queued in the window', clientId: 'owner-replay' };
+  const paused = await window.request('messages.send', input);
+  assert.equal(paused.error?.code, 'forbidden');
+  assert.equal(paused.error?.details?.agentId, 'ag_sara');
+  assert.equal(f.chats.messages(chat.id).some((m) => m.body === input.body), false);
+
   noteDriven('phone.type', { text: 'bubble test', serial: 'dev_phone' }, 'ag_sara', Date.now());
   const bubble = await phone.call<Message>('messages.send', { conversationId: chat.id, body: 'bubble test', via: 'phone' });
   assert.equal(bubble.authorKind, 'agent');
   assert.equal(bubble.authorId, 'ag_sara');
+  assert.equal((await phone.request('messages.send', input)).error?.code, 'forbidden');
+  assert.equal(f.chats.messages(chat.id).some((m) => m.body === input.body), false);
 
   resetDriven();
   const own = await window.call<Message>('messages.send', { conversationId: chat.id, body: 'stop, nimm lieber den zweiten Link' });

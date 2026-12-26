@@ -211,6 +211,11 @@ export function registerMessages(table: HandlerTable): void {
     const log = device ? callLogOf(ctx.services) : undefined;
     // Audit 20.12.2026: a line an agent just typed into this window or the phone app (computer.* / phone.*) is that agent's, never the person's (chat/driven-input.ts).
     const driver = drivenBy(ctx.scope.kind === 'device' ? { phone: ctx.scope.deviceId } : 'pc', Date.now());
+    // A queued line belongs to the person who composed it. Neither silently post it as
+    // the driver nor let that driver's input appear as the person on an automatic retry.
+    if (driver && params.chatRef !== undefined) {
+      throw new WorkforceError('forbidden', 'An agent is typing on this screen. Check the message before sending it again.', { details: { agentId: driver } });
+    }
     const typist = driver ? ctx.services.org.get(driver) : undefined;
     if (typist && typist.archivedAt === undefined) {
       if (!ctx.services.chats.members(conversationId).some((m) => m.memberId === typist.id && m.leftAt === undefined)) throw new WorkforceError('forbidden', `${typist.name} is typing on this screen and is no member of this chat: the line is not sent in the person's name.`, { details: { agentId: typist.id } });

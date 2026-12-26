@@ -59,6 +59,18 @@ const heldRow = (id: string, value: unknown): HeldRow[] => {
 
 const newer = (row: FeedRow, held: Held): boolean => (row.l !== held.l ? row.l > held.l : row.at !== held.at ? row.at > held.at : row.by > held.by);
 
+// A replay may supply the parent of an unchanged line for the first time, or after
+// two independently upgraded copies took the same reference. Never revive a removal.
+function fillsParent(row: FeedRow, held: Held): boolean {
+  if (!row.s || !held.s || row.l !== held.l || row.at !== held.at || row.by !== held.by) return false;
+  const ref = row.s.chat_ref;
+  if (typeof ref !== 'string' || !ref || ref === held.s.chat_ref) return false;
+  const before = held.s.chat_ref;
+  if (before && !(typeof before === 'string' && before.startsWith('prior_') && ref.startsWith('prior_'))) return false;
+  if (row.k === 'conversations') return !before || (typeof before === 'string' && ref > before);
+  return row.k === 'messages' && typeof row.s.conversation_id === 'string' && row.s.conversation_id === held.s.conversation_id;
+}
+
 export class PhoneUnits {
   /** A pull has reached the end once since this store began (known after readFilled or a pull). */
   readonly filled = signal(false);
@@ -147,7 +159,7 @@ export class PhoneUnits {
           if (!valid(row)) continue;
           const key = `${UNIT}${row.k}/${row.id}`;
           const held = await this.backend.get(key) as Held | undefined;
-          if (held && !newer(row, held)) continue;
+          if (held && !newer(row, held) && !fillsParent(row, held)) continue;
           await this.backend.set(key, { l: row.l, at: row.at, by: row.by, s: row.s } satisfies Held);
           if (row.s || held?.s) changed.push({ k: row.k, id: row.id, s: row.s });
         }
