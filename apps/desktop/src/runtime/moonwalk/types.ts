@@ -34,6 +34,8 @@ export interface MoonDialog { type: string; text: string; value?: string; id?: n
 
 /** One tab, and what that tab opens itself (a new tab, a dialog, an upload). Nothing else of the PC or of other tabs. */
 export interface MoonPage {
+  /** Opaque stamps for routes and exact form state. Never model input. */
+  binding?: { route: string; values: string } | undefined;
   /** The page as text; the same thing keeps its number on every page. It fills the fields below. */
   look(): Promise<MoonLook>;
   /** One command. null: done; else one line that says why not. */

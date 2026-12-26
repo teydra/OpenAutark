@@ -149,13 +149,14 @@ export async function act(walk: JobState, c: MoonLine, line: string): Promise<vo
   const { page, at } = walk;
   if (c.do === 'address' && !await mayGo(walk, c, line)) return;
   const chosen = target(at, c);
+  const initial = page.binding?.values;
   const changed = 'the page changed; look at the page again';
   if (chosen === null) return walk.refuse(line, changed);
 
   // Check what the worker actually chose, not a new page with the same button numbers.
   if (!walk.acted || !/^(?:key|write)$/.test(c.do)) {
     await walk.look(false);
-    if (target(at, c) !== chosen) return walk.refuse(line, changed);
+    if (target(at, c) !== chosen || (!walk.acted && page.binding?.values !== initial)) return walk.refuse(line, changed);
   }
   // Typing can change the price, the default button or the focus. Treat Enter as a separate
   // action: weigh the filled form and never send the text again if the key is refused.
@@ -171,13 +172,16 @@ export async function act(walk: JobState, c: MoonLine, line: string): Promise<vo
     value = page.state[c.n];
     action = { do: 'key', keys: 'enter', n: c.n, submit: true };
   }
+  // A fill of our own is expected. After that even a change invisible in the text (e.g. a
+  // hidden record id) invalidates the command, not just the two models' verdicts.
+  const values = page.binding?.values;
   let press = weigh(at, c);
   let once: Pressed | null = null;
   for (let attempt = 0; press; attempt += 1) {
     const passed = await pass(walk, c, line, press);
     if (!passed) return;
     await walk.look(false);
-    if (target(at, c) !== chosen) return walk.refuse(line, changed);
+    if (target(at, c) !== chosen || page.binding?.values !== values) return walk.refuse(line, changed);
     if (submit && c.n !== undefined && (page.focus !== c.n || page.state[c.n] !== value)) return walk.refuse(line, changed);
     const now = weigh(at, c);
     if (!now) return walk.refuse(line, changed);
@@ -205,7 +209,7 @@ export async function act(walk: JobState, c: MoonLine, line: string): Promise<vo
     await walk.settle();
     await walk.look(false);
     const now = weigh(at, c);
-    if (target(at, c) === chosen && (!once || sameValues(at, once)) && (press && now ? samePress(press, now) : press === now)) why = await hand(walk, c);
+    if (target(at, c) === chosen && page.binding?.values === values && (!once || sameValues(at, once)) && (press && now ? samePress(press, now) : press === now)) why = await hand(walk, c);
     else why = `${why}; ${changed}`;
   }
   walk.note({ line, name: label, ms: Math.round(performance.now() - from), ...(why ? { why } : {}) });

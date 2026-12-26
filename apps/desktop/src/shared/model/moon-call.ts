@@ -52,6 +52,8 @@ export interface MoonThing { n: number; i: number; kind: string; state: string; 
 
 /** One look at the page as text. */
 export interface MoonView {
+  /** Opaque stamps for routes and exact form state. Never model input. */
+  binding?: { route: string; values: string };
   /** Counts the looks: a command names the one its numbers come from. */
   id: number;
   head: string;

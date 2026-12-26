@@ -113,18 +113,23 @@ test('Moonwalk acts on the checked page, not what replaced it', { skip, timeout:
   await context.route('**/*', (route) => route.fulfill({ contentType: 'text/html', body: library }));
   await exercise(context, 'click');
   await exercise(context, 'click', 'price');
+  await exercise(context, 'click', 'action');
+  await exercise(context, 'click', 'submit-route');
+  await exercise(context, 'click', 'record');
   await exercise(context, 'click', 'late-price');
   await exercise(context, 'click', 'hover');
   await exercise(context, 'key');
   await exercise(context, 'key', 'focus');
   await exercise(context, 'type');
-  for (const change of ['late-price', 'late-focus', 'late-default', 'late-action']) await exercise(context, 'type', change);
+  for (const change of ['action', 'submit-route', 'record', 'late-price', 'late-focus', 'late-default', 'late-action', 'late-record', 'late-tail']) await exercise(context, 'type', change);
 });
 
 const library = `<!doctype html><title>Library</title>
   <p id="terms">Free sample</p>
   <form action="/preview">
     <input id="book" aria-label="Book">
+    <input id="record" type="hidden" name="record" value="shelf-A">
+    <textarea id="notes" aria-label="Notes" name="notes">${'n'.repeat(650)}</textarea>
     <button id="sample">Preview</button>
     <button id="other" type="button">Remove book</button>
   </form>
@@ -155,7 +160,10 @@ async function exercise(context, mode, change) {
     else if (what.endsWith('price')) price();
     else if (what.endsWith('focus')) document.querySelector('#other').focus();
     else if (what === 'late-default') document.querySelector('#sample').type = 'button';
-    else if (what === 'late-action') document.querySelector('form').action = '/remove';
+    else if (what === 'submit-route') document.querySelector('#sample').formAction = '/remove';
+    else if (what.endsWith('record')) document.querySelector('#record').value = 'shelf-B';
+    else if (what === 'late-tail') document.querySelector('#notes').value += 'x';
+    else if (what.endsWith('action')) document.querySelector('form').action = '/remove';
   }, change);
   const gate = async (command) => {
     if (command.do !== 'type' && (change?.startsWith('late-') || change === 'hover')) {
@@ -175,7 +183,7 @@ async function exercise(context, mode, change) {
         if (content.includes('EUR 50')) return 'money no';
         if (!content.includes('"button":"Preview"')) return 'final no';
         // Both replies still approve the old preview. A fresh check must not get that approval.
-        if (change === 'price' || change === 'focus') await alter();
+        if (['price', 'focus', 'action', 'submit-route', 'record'].includes(change)) await alter();
         return 'harmless';
       }
       let line;
@@ -206,7 +214,11 @@ async function exercise(context, mode, change) {
       if (change.endsWith('price') || change === 'hover') assert.equal(await page.textContent('#terms'), 'Preview costs EUR 50');
       else if (change.endsWith('focus')) assert.equal(await page.evaluate(() => document.activeElement.id), 'other');
       else if (change === 'late-default') assert.equal(await page.getAttribute('#sample', 'type'), 'button');
+      else if (change === 'submit-route') assert.equal(await page.getAttribute('#sample', 'formaction'), '/remove');
+      else if (change.endsWith('record')) assert.equal(await page.inputValue('#record'), 'shelf-B');
+      else if (change === 'late-tail') assert.equal((await page.inputValue('#notes')).length, 651);
       else assert.equal(await page.getAttribute('form', 'action'), '/remove');
+      assert.doesNotMatch(JSON.stringify(checks), /shelf-[AB]/);
       assert.deepEqual(events, [], change);
       assert.equal(result.end, 'stopped', JSON.stringify(result));
     } else {

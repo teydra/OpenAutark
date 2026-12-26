@@ -12,6 +12,7 @@ declare const URL: { new (input: string): { protocol: string; origin: string; ho
 export interface EyesItem { kind: string; name: string; about: string; state: string; how?: string; to?: string; enter?: unknown }
 /** What `__moon.read()` returns. */
 export interface EyesRead {
+  binding?: MoonView['binding'];
   title: string;
   url: string;
   front?: boolean;
@@ -109,6 +110,7 @@ export class MoonLooks {
     // The site stays as it is, so that an address typed as a path still finds its page; a site is never a secret.
     const raw = at && /^https?:$/.test(at.protocol) ? at.origin + safe(at.pathname + at.search + at.hash) : safe(d.url);
     return {
+      ...(d.binding ? { binding: d.binding } : {}),
       id: this.count, head: safe(head) + (more.held ? `\n${safe(more.held)}` : ''), lines: lines.map(safe), url: safe(d.url), raw,
       focus: things[d.focus]?.n ?? null, ask: !!dialog, pending: more.pending, things,
       dialog: dialog ? { ...(dialog.id !== undefined ? { id: dialog.id } : {}), type: dialog.type, text: safe(dialog.text), ...(dialog.value !== undefined ? { value: safe(dialog.value) } : {}) } : null,

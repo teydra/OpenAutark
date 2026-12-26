@@ -9,7 +9,9 @@ import { MOON_CHECKED } from '../../../src/shared/model/moon-checked.ts';
 function fixture() {
   const document = { baseURI: 'https://library.example/books' };
   const button = {};
-  const form = { action: '/preview', button };
+  const record = { tagName: 'INPUT', name: 'row', type: 'hidden', value: 'sample-A', matches: () => false };
+  const notes = { tagName: 'TEXTAREA', name: 'notes', value: 'a'.repeat(650), matches: () => false };
+  const form = { members: [record, notes], action: '/preview', button };
   const link = { href: '/details' };
   const element = { ownerDocument: document, form, closest: () => link };
   const page = { terms: 'Free', element, focus: element, code: 'first', rev: 1 };
@@ -24,12 +26,13 @@ function fixture() {
     }
     ${MOON_CHECKED}
     read();
-    ({ unchanged, original: () => [items[0].el, codes, lookedAt] })
+    ({ read, unchanged, original: () => [items[0].el, codes, lookedAt] })
   `, {
-    document, page,
+    document, page, crypto: globalThis.crypto,
+    HTMLFormElement: { prototype: { get elements(): unknown { return (this as unknown as typeof form).members; } } },
     Element: { prototype: { getAttribute(this: Record<string, unknown>, key: string) { return this[key] ?? null; } } },
-  }) as { unchanged(): boolean; original(): [unknown, string, unknown] };
-  return { ...api, form, page, element, link };
+  }) as { read(): { binding: { route: string; values: string } }; unchanged(): boolean; original(): [unknown, string, unknown] };
+  return { ...api, form, page, element, link, record, notes };
 }
 
 test('terms, focus and control identity survive a second scan, including a refused one', () => {
@@ -51,6 +54,28 @@ test('terms, focus and control identity survive a second scan, including a refus
   assert.equal(hand, element);
   page.element = element;
   assert.equal(unchanged(), true);
+});
+
+test('rereading does not renew an old approval for a different route or a hidden change', () => {
+  const { read, unchanged, form, record, notes } = fixture();
+  const first = read().binding;
+  assert.deepEqual(read().binding, first);
+  form.action = '/archive';
+  const after = read().binding;
+  assert.notEqual(after.route, first.route);
+  assert.equal(after.values, first.values);
+  assert.equal(unchanged(), true);
+  record.value = 'sample-B';
+  assert.equal(unchanged(), false);
+  const next = read();
+  assert.doesNotMatch(JSON.stringify(next), /sample-B|aaaa|archive/);
+  assert.equal(next.binding.route, after.route);
+  assert.notEqual(next.binding.values, after.values);
+  notes.value += 'b';
+  assert.equal(unchanged(), false);
+  assert.notEqual(read().binding.values, next.binding.values);
+  form.button = {};
+  assert.notEqual(read().binding.route, after.route);
 });
 
 test('same labels do not cover a different default, route, link or owner', () => {

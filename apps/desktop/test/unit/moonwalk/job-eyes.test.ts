@@ -7,7 +7,7 @@ import { MOON_EYES } from '../../../src/shared/model/moon-eyes.ts';
 
 interface Eyes {
   setItems(items: unknown[]): void;
-  set(i: number, text: string): { missing?: boolean; all?: string[] };
+  set(i: number, text: string): { missing?: boolean; all?: string[]; off?: boolean; many?: string[] };
   searching(field: unknown): boolean;
   enterOf(field: unknown): unknown;
   easy(form: unknown): string;
@@ -24,15 +24,29 @@ const script = MOON_EYES.replace('globalThis.__moon = {', 'globalThis.__moon = {
 const eyes = runInNewContext(`globalThis.window = globalThis.top = globalThis;\n${script}\nglobalThis.__moon`, box) as Eyes;
 
 // ---- the second look: a choice list ----
-function choose(entries: string[], text: string) {
+function choose(entries: string[], text: string, off = false, disabled = -1) {
+  let events = 0;
   const el = {
-    isConnected: true, tagName: 'SELECT', selectedIndex: -1, dispatchEvent: () => {},
-    options: entries.map((word, index) => ({ text: word, index, disabled: false })),
+    isConnected: true, tagName: 'SELECT', selectedIndex: -1, matches: (s: string) => off && s === ':disabled', dispatchEvent: () => { events++; },
+    options: entries.map((word, index) => ({ label: word, index, matches: (s: string) => disabled === index && s === ':disabled' })),
   };
   eyes.setItems([{ el }]);
   const answer = eyes.set(0, text);
-  return { chosen: entries[el.selectedIndex] ?? null, answer };
+  return { chosen: entries[el.selectedIndex] ?? null, answer, events };
 }
+
+test('duplicate labels and disabled controls never cause a selection or an event', () => {
+  const ambiguous = choose(['Red', 'red'], 'Red');
+  const disabled = choose(['Red'], 'Red', true);
+  const group = choose(['Red', 'Dark red'], 'Red', false, 0);
+  assert.equal(ambiguous.answer.many?.length, 2);
+  assert.equal(disabled.answer.off, true);
+  assert.equal(group.answer.off, true);
+  for (const result of [ambiguous, disabled, group]) {
+    assert.equal(result.chosen, null);
+    assert.equal(result.events, 0);
+  }
+});
 
 const lists: [string[], string, string | null, string?][] = [
   [['10', '20'], '1', null],
@@ -112,7 +126,7 @@ function form(label: string, button: string, type = 'text') {
   const input = { ...field('', 'q', '', type), getAttribute: (a: string) => a === 'aria-label' ? label : null };
   const submit = { tagName: 'BUTTON', type: 'submit', getAttribute: (a: string) => a === 'aria-label' ? button : null };
   const elements = [input, submit];
-  const page = { elements, closest: () => null, ownerDocument: { querySelectorAll: () => elements } };
+  const page = { elements, closest: () => null, ownerDocument: { querySelectorAll: () => [] }, getRootNode: () => ({ querySelectorAll: () => elements }) };
   Object.assign(input, { form: page });
   Object.assign(submit, { form: page });
   return { input, page };

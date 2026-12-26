@@ -91,7 +91,7 @@ export const MOON_EYES = String.raw`(() => {
   /** Does a field with this name search? Whole words only: "Research topic", "Versuche" or "How did you find us?" are none. */
   const searchy = (s) => { const w = flat(s).replace(/([a-z])([A-Z])/g, '$1 $2').toLowerCase().split(/[^\p{L}\d]+/u).filter(Boolean); return w[0] === 'find' || (w.length === 1 && /^(?:q|query)$/.test(w[0])) || w.some((x) => /^(?:search|filter)|^such(?:e|en|begriff|feld|wort|text)|^\p{L}{3,}(?<!be|ge|ver|unter)suche$/u.test(x)); };
   const searching = (el) => { if (el.type === 'search' || el.getAttribute('role') === 'searchbox') return true; if (el.type === 'number') return false; const name = nameOf(el); return searchy(name) || ((!name || name === flat(el.name)) && coded(el)); }; const coded = (el) => el.type !== 'number' && [el.name, el.id].some(searchy); // what it is called on the page counts first: "Quantity" with name="q" is no search
-  const SEEK = /^(?:\(?(?:search|find|filter)\)?|suchen?|finden|go|los|[🔍🔎\uFE0F]+)?$/iu; const submitOf = (form) => [...form.ownerDocument.querySelectorAll('button,input')].find((e) => e.form === form && submits(e));
+  const SEEK = /^(?:\(?(?:search|find|filter)\)?|suchen?|finden|go|los|[🔍🔎\uFE0F]+)?$/iu; const submitOf = (form) => [...form.getRootNode().querySelectorAll('button,input')].find((e) => e.form === form && submits(e));
   /** Is this the form of a search ('search') or of a sign-in ('login')? Else ''. */
   const easy = (form) => {
     const f = [...form.elements].filter((e) => /^(INPUT|TEXTAREA)$/.test(e.tagName) && !/^(hidden|submit|button|reset|image|checkbox|radio)$/.test(e.type) && shown(e)); if (!f.length) return ''; if (form.closest('[role=search],search') || f.every(searching)) return 'search'; if (f.every((e) => searching(e) || coded(e))) { const b = submitOf(form); return b && SEEK.test(nameOf(b)) ? 'search' : ''; }
@@ -126,7 +126,7 @@ export const MOON_EYES = String.raw`(() => {
       return ['field', (secret(el) ? (el.value ? 'filled, hidden' : el.type !== 'password' ? 'empty, its text is not shown' : el.autocomplete === 'new-password' ? 'empty, new password' : 'empty, secret') : ('"' + clip(el.value, 300) + '"')) + bad + off];
     }
     if (tag === 'TEXTAREA') return ['field', secret(el) ? (el.value ? 'filled, hidden' : 'empty, its text is not shown') + off : ('"' + clip(el.value, 600) + '"' + off)];
-    if (tag === 'SELECT') return ['choice', ((secret(el) ? (el.value ? 'chosen, hidden' : 'nothing chosen yet') : '"' + flat(el.selectedOptions[0]?.text) + '"') + ' of ' + [...el.options].slice(0, 25).map((o) => flat(o.text)).join(' / ') + (el.options.length > 25 ? (' / ... ' + el.options.length) : '') + off)];
+    if (tag === 'SELECT') return ['choice', ((secret(el) ? (el.value ? 'chosen, hidden' : 'nothing chosen yet') : '"' + flat(el.selectedOptions[0]?.label) + '"') + ' of ' + [...el.options].slice(0, 25).map((o) => flat(o.label)).join(' / ') + (el.options.length > 25 ? (' / ... ' + el.options.length) : '') + off)];
     if (el.isContentEditable && !el.parentElement?.isContentEditable) return ['field', ('"' + clip(el.innerText, 600) + '"')];
     if (/^(checkbox|switch)$/.test(role)) return ['box', (el.getAttribute('aria-checked') === 'true' ? 'on' : 'off') + off]; if (role === 'radio') return ['pick', (el.getAttribute('aria-checked') === 'true' ? 'on' : 'off') + off];
     if (tag === 'BUTTON' || tag === 'SUMMARY' || (tag === 'A' && el.hasAttribute('href')) || PRESS.has(role)) return ['', [/true|page/.test(el.getAttribute('aria-pressed') ?? el.getAttribute('aria-selected') ?? el.getAttribute('aria-current') ?? '') ? 'on' : '', off.trim()].filter(Boolean).join(' ')];
@@ -277,9 +277,10 @@ export const MOON_EYES = String.raw`(() => {
   /** Sets a choice list to the entry with these words, or a date, time or slider to this value, with the events a person causes. */
   function set(i, text) {
     const el = items[i]?.el; if (!el?.isConnected) return { gone: true };
-    if (el.tagName === 'SELECT') { const want = flat(text).toLowerCase(); const all = [...el.options].filter((x) => !x.disabled); const text0 = (x) => flat(x.text).toLowerCase(); const same = all.find((x) => text0(x) === want);
+    if (el.matches(':disabled')) return { off: true };
+    if (el.tagName === 'SELECT') { const want = flat(text).toLowerCase(); const all = [...el.options]; const text0 = (x) => flat(x.label).toLowerCase(); const same = all.filter((x) => text0(x) === want);
       const whole = new RegExp(('(?<![\\p{L}\\d]|\\d[.,])' + want.replace(/[.*+?^$\{}()|[\]\\]/g, '\\$&') + '(?![\\p{L}\\d]|[.,]\\d)'), 'u'); const no = /(?<!\p{L})(?:not|no(?= \p{L})|non|never|without|except|nicht|kein\p{L}*|ohne|außer)(?!\p{L})/u; // "20" is not "200", "paid" is not "not paid"
-      const fit = same ? [same] : all.filter((x) => whole.test(text0(x)) && (no.test(want) || !no.test(text0(x)))); if (!fit.length) return { missing: true, all: all.slice(0, 25).map((x) => flat(x.text)) }; if (fit.length > 1) return { many: fit.slice(0, 8).map((x) => flat(x.text)) }; if (el.multiple) fit[0].selected = true; else el.selectedIndex = fit[0].index; }
+      const fit = same.length ? same : all.filter((x) => whole.test(text0(x)) && (no.test(want) || !no.test(text0(x)))); if (!fit.length) return { missing: true, all: all.slice(0, 25).map((x) => flat(x.label)) }; if (fit.length > 1) return { many: fit.slice(0, 8).map((x) => flat(x.label)) }; if (fit[0].matches(':disabled')) return { off: true }; if (el.multiple) fit[0].selected = true; else el.selectedIndex = fit[0].index; }
     else { const was = el.value; el.value = text; if (text && !el.value) { el.value = was; return { wrong: { date: '2026-12-31', time: '18:30', 'datetime-local': '2026-12-31T18:30', month: '2026-12', week: '2026-W52', color: '#ff8800' }[el.type] ?? 'something else' }; } }
     el.dispatchEvent(new Event('input', { bubbles: true })); el.dispatchEvent(new Event('change', { bubbles: true })); return { had: 1 };
   }
