@@ -125,7 +125,8 @@ const OWN_WORK = 'My own work on this part so far:';
 
 /**
  * A seeded part's own work from its runs before: its parent, which the seed gives, knows nothing of it. Only the part's own
- * thread (its calls, what it put away, its last words), so no line of its parent comes twice; undefined on its very first run.
+ * thread (its newest calls, what it put away, its last three answers shortened: the bounds of every fresh start), so no line
+ * of its parent comes twice; undefined on its very first run.
  */
 export function ownWork(services: RuntimeServices, plan: TurnPlan, runId: string, timezone: string | undefined): string | undefined {
   const turns = freshStart(services, { agentId: plan.agent.id, thread: plan.thread, asText: true, answers: answersRecap(services, recapScope(plan), runId, timezone) });

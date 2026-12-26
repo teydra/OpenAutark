@@ -312,11 +312,12 @@ export async function buildTurn(services: RuntimeServices, plan: TurnPlan, reque
   if (!lines.length && plan.task) lines.push(`${noteLabel(now, timezone, taskSubject(plan.task))} Nothing new arrived since my last turn; this task is ${plan.task.status}.`);
   if (!lines.length) lines.push(`${noteLabel(now, timezone)} Nothing new arrived since my last turn.`);
   if (plan.imagesHidden) lines.push(IMAGES_HIDDEN_NOTE);
-  // A turn without a session looks back first: the handover, the messages so far, my other work, a few older hits.
+  // A turn without a session of its own looks back first: the handover, the messages so far, my other work, a few older hits.
   const fold = session && !seeded ? undefined : readFold(services.db, plan.agent.id, plan.thread);
   // After a compaction not yet taken up the record opens with the handover's own header (after-compaction.md), else with the
-  // history one (projection.ts); neither says how the session began.
-  const head = foldPending(fold) ? services.prompts?.text('after-compaction') || PROJECTION.compacted : PROJECTION.history;
+  // history one (projection.ts), also when a compaction only put items away: their lines say how to get them back.
+  // Neither says how the session began.
+  const head = fold?.handover && foldPending(fold) ? services.prompts?.text('after-compaction') || PROJECTION.compacted : PROJECTION.history;
   const recalled = session || prefix ? undefined : await recallFor(services, plan);
   const before = session || prefix ? [] : freshStart(services, {
     ...(recalled ? { recalled } : {}),

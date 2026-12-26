@@ -179,6 +179,7 @@ test('a compaction without a handover, the other account and back: its own work 
   await h.run('acc_a', { ...DONE, then: () => h.hide('middle-cut.md') });
   assert.ok(h.pending());
   const away = await h.run('acc_b', { text: 'The music fits.' });
+  assert.ok(away.text.startsWith(PROJECTION.history), `there is no handover, so nothing announces one\n${away.text}`);
   assert.equal(count(away.text, PARENT_LINE), 1);
   assert.equal(count(away.text, DONE.text!), 1, `its own words from before\n${away.text}`);
   assert.equal(count(away.text, 'Saved 38 seconds.'), 0, 'put away');
@@ -198,6 +199,7 @@ test('cut after its old session was dropped and before a new one was bound: the 
   assert.ok(h.pending(), 'a cut run takes nothing up');
   const { text, session } = await h.run('acc_a', {});
   assert.equal(session, 'fork_2');
+  assert.ok(text.startsWith(PROJECTION.history), `there is no handover, so nothing announces one\n${text}`);
   assert.equal(count(text, DONE.text!), 1, `its own words from before\n${text}`);
   assert.equal(count(text, 'Saved 38 seconds.'), 0, 'put away');
   assert.match(text, /\[taken out – restore: /);
