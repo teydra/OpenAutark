@@ -75,12 +75,14 @@ export function actingAs<T>(by: SecurityActor, patch: unknown, run: () => T): T 
 
 /**
  * Who a scope is. The person: owner scope marked `person` (the desktop window, main's own link, the person token). An agent: its `wf`
- * (the name it gave, http/ws.ts) or its MCP lease. The launch token alone names nobody.
+ * (the name it gave, http/ws.ts) or its MCP lease. A plugin's code and a page are named as such. The launch token alone names nobody.
  */
 export function actorOf(scope: ClientScope, lookup: { person: () => string; agent: (id: string) => string | undefined }): SecurityActor {
   switch (scope.kind) {
     case 'owner':
       if (scope.agentId) return { kind: 'agent', id: scope.agentId, name: lookup.agent(scope.agentId) ?? 'An agent' };
+      if (scope.plugin !== undefined) return { kind: 'other', name: `The plugin "${scope.plugin}"` };
+      if (scope.page) return { kind: 'other', name: 'A page or a dashboard' };
       return scope.person ? { kind: 'person', name: lookup.person() } : LAUNCH_TOKEN;
     case 'agent': return { kind: 'agent', id: scope.agentId, name: lookup.agent(scope.agentId) ?? 'An agent' };
     case 'device': return { kind: 'phone', id: scope.deviceId, name: `${lookup.person()}'s phone` };

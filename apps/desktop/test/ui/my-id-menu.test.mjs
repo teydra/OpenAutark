@@ -44,6 +44,7 @@ const FRAME = {
   '../onboarding/TermsCard.tsx': 'export const TermsCard = () => null; export const termsAsked = { value: false };',
   '../calls/calls-list-store.ts': 'export const watchCalls = () => undefined;',
   '../calls/CallPill.tsx': 'export const CallPillRow = () => null;',
+  '../plugins/BarIcon.tsx': 'export const TabDashboard = () => null; export const barTabs = () => 0;',
   '../chat/message-tools.ts': 'export const canReply = () => false; export const reply = () => false;',
 };
 const frame = {

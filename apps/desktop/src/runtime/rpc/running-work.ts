@@ -23,6 +23,9 @@ import { OpenWorkLook, stillOpen } from './open-work.ts';
 export const OPEN_MOVES: ReadonlySet<EventName> = new Set(['agent.activity', 'agent.upserted', 'task.upserted']);
 const OPEN_LOOK_MS = 300;
 
+/** The own code of a plugin: it hears of the work like a window, and nobody sits in front of it. */
+const isPlugin = (scope: ClientScope): boolean => scope.kind === 'owner' && scope.plugin !== undefined;
+
 export interface WorkClient {
   scope: ClientScope;
   topics: ReadonlySet<Topic>;
@@ -76,7 +79,7 @@ export class RunningWork<C extends WorkClient> {
   /** A client that just joined 'org' hears who has work open at once (nothing when nobody has: the window drops what it held at each reconnect);
    *  one that follows hears what changed since its list, which it asked for first. */
   joined(client: C): void {
-    this.looked();
+    this.looked(client);
     if (client.follow) { this.tellOne(client, this.now()); return; }
     if (client.scope.kind === 'person') return;
     const work = this.now();
@@ -88,20 +91,20 @@ export class RunningWork<C extends WorkClient> {
     client.follow ??= new RunFollow(() => this.host.services().clock.now());
     if (ask.keep && client.follow.on) this.tellOne(client, this.now()); // a renewal also brings what no event told of
     const answer = client.follow.answer(ask, () => this.seenBy(client, this.now()));
-    if (ask.on) this.looked();
+    if (ask.on) this.looked(client);
     return answer;
   }
 
   /** The other PCs send the steps of their work while somebody looks here (devices/sync/live.ts): they are told that it begins, and ask `seen` whether it goes on. */
-  private looked(): void {
-    beginLook(this.host.services().bus, this.seen);
+  private looked({ scope }: C): void {
+    if (!isPlugin(scope)) beginLook(this.host.services().bus, this.seen);
   }
 
   /** A client that follows sees the work until its lease ends; an older one cannot say that its page is hidden, so it always does.
-   *  A page of <data>/pages that only listens is no look: the window it stands in says whether somebody sees it. */
+   *  A page of <data>/pages that only listens is no look: the window it stands in says whether somebody sees it. A plugin's code never is one. */
   private readonly seen = (): boolean => {
     for (const { scope, topics, follow } of this.host.clients) {
-      if (topics.has('org') && (follow?.on ?? !(scope.kind === 'owner' && scope.page))) return true;
+      if (topics.has('org') && !isPlugin(scope) && (follow?.on ?? !(scope.kind === 'owner' && scope.page))) return true;
     }
     return false;
   };

@@ -174,7 +174,7 @@ export function showHandleIn(s: Services, message: Message, value: string, secre
 export function addKeysSaved<M extends 'messages.send' | 'messages.edit'>(table: HandlerTable, method: M, params: JsonSchema, handler: Handler<M>, spec: Pick<MethodSpec, 'person'> = {}): void {
   table.add(method, { agent: 'open', ...spec, params }, (params, ctx) => { // a chat line: the team's own work
     const o = (params ?? {}) as unknown as { body?: unknown; conversationId?: unknown; id?: unknown; marks?: unknown };
-    const agents = ctx.scope.kind === 'owner' && ctx.scope.agentId !== undefined;
+    const agents = ctx.scope.kind === 'owner' && (ctx.scope.agentId !== undefined || ctx.scope.plugin !== undefined); // a plugin's line is its own too
     // Only the owner's own lines (his window, his phones): a person of the organisation's text never goes into his catalog.
     if (agents || (ctx.scope.kind !== 'owner' && ctx.scope.kind !== 'device') || typeof o.body !== 'string' || !findKeys(o.body).length) return handler(params, ctx);
     const edited = method === 'messages.edit' && typeof o.id === 'string' ? ctx.services.chats.message(o.id) : undefined;

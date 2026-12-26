@@ -42,7 +42,7 @@ import java.util.concurrent.Executors;
 
 public final class FullAccess {
     private static final int NOTICE = 4112, NOTICE_GROUP = 4114, MOST_STREAMS = 16;
-    /** The PC waits 20 seconds for an answer. */
+    /** The PC waits 25 seconds for this answer, an older one 20 (STATE_MS in app-shell.ts): the way there and back needs the rest. */
     private static final long COMES_MS = 17_000;
     private static final String OFF = "Full access is off on this phone.", FORGOTTEN = "Android has forgotten Autark. Tap to pair it again.";
     private static final Map<String, ShellStream> OPEN = new ConcurrentHashMap<>();
@@ -126,7 +126,7 @@ public final class FullAccess {
             case SILENT: return "Full access is not running on the phone, and its debugging does not answer. On Wi-Fi the person taps Autark's notification there, and it tries again.";
             case LOST: return "Full access is not running on the phone: Android starts it, but it does not come up. On Wi-Fi the person taps Autark's notification there, and it tries again. If that does not help, they restart the phone.";
             case HAND: return "Full access is not running on the phone, and only the person can switch wireless debugging on there now. On Wi-Fi they tap Autark's notification on the phone, then Open Wireless debugging, and switch it on; Autark connects by itself and switches it off again.";
-            default: return ended + "It is starting again; I ask once more in a minute.";
+            default: return ended + "It is starting again; ask again in a minute.";
         }
     }
 

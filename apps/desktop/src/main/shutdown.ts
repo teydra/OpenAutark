@@ -126,7 +126,7 @@ export function desktopStop(deps: DesktopStop) {
         safe = !!saved && !!stopped;
       }
       // Only a confirmed drain or a rest can authorize a hard exit if native teardown hangs.
-      // A rest has no window and nothing unsaved, and a process that stayed would keep every helper from starting the company.
+      // A rest has no window that anyone sees and nothing unsaved, and a process that stayed would keep every helper from starting the company.
       if (safe || rested) timersOf(deps).set(() => {
         log.lineNow(`${safe ? 'drained ' : ''}quit did not end the app; forcing exit`);
         comeBack();

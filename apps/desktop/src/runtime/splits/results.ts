@@ -32,6 +32,7 @@ import { runsBySplit, spentOf } from './views.ts';
 import { spentText } from '../../shared/text/run-cost.ts';
 import { WAIT_TEXT } from './holds.ts';
 import { COMMAND_WAIT, type CommandEnd } from './commands.ts';
+import { STAY_WAIT } from './stays.ts';
 import { endLines, renderBounded, type Did, type Section } from './bounded.ts';
 import { legacyNativeShell } from '../engines/call-rules.ts';
 
@@ -172,6 +173,7 @@ function queuedText(error: string | undefined): string {
   if (error === WORKTREE_QUEUED_TEXT) return 'waiting – the disk has too little free room for one more worktree; this one starts when one closes';
   if (error === WAIT_TEXT) return 'waiting for an account';
   if (error === COMMAND_WAIT) return 'waiting for a background command it started, or a cloud job; it goes on when that ends, or at once with a note from me (agents.split_tell)';
+  if (error === STAY_WAIT) return 'its turn is over and it stays where it is; it starts again when something comes there, or at once with a note from me (agents.split_tell)';
   return error ? `waiting – ${error}` : 'not started yet';
 }
 

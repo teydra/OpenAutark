@@ -16,6 +16,8 @@
 
 import { HUMAN_ID, SYSTEM_ID } from '../../shared/ids.ts';
 import { excerpt } from '../../shared/text/chat-names.ts';
+import { saidTitle } from '../../shared/text/plugin-label.ts';
+import { isPluginAuthor } from '../../shared/model/external-contacts.ts';
 import { isFinished, isPaused, type Task, ownerOf, proofOf, stateWord } from '../../shared/model/tasks.ts';
 import { isHumanActor, isPersonId } from '../../shared/model/people.ts';
 import type { TaskServiceImpl } from './service.ts';
@@ -24,7 +26,7 @@ import { releaseAppFiles } from './app-files.ts';
 import { waitsEnded } from './depends.ts';
 import { tell, tellGiven, withdrawWait } from './give.ts';
 import { giversNearestFirst, stoodStill } from './givers.ts';
-import { nameOf } from './names.ts';
+import { nameOf, noticeTitle } from './names.ts';
 import { endNote, endWaitOn, pieceEnded } from './transitions.ts';
 import { closeTodos, openTodos, reopenTodos } from './quests.ts';
 import { isDayOnly } from '../../shared/model/day-settings.ts';
@@ -37,8 +39,8 @@ import { renewAsk } from './human.ts';
 
 
 /** The notice, after the name, when the one a wait named ended it (exported: tests of what memory may draw from it read the same words). */
-export const waitEndedWords = (title: string): string =>
-  `ended my wait on them in "${excerpt(title, 120)}" – it is mine to move again; whether they gave what I waited for, only their own words say, not this line.`;
+export const waitEndedWords = (title: string, createdBy?: string): string =>
+  `ended my wait on them in ${saidTitle(createdBy, title, 120)} – it is mine to move again; whether they gave what I waited for, only their own words say, not this line.`;
 
 export class TaskLifecycle {
   private readonly t: TaskServiceImpl;
@@ -73,7 +75,7 @@ export class TaskLifecycle {
     if (awaits && !isPaused(task) && !isHumanActor(awaits) && !isPersonId(awaits) && awaits !== task.assigneeId && awaits !== by
       && (before.status !== 'waiting' || before.waitingOn?.who !== awaits || before.waitingOn?.why !== task.waitingOn?.why)) {
       const where = this.whereOf(task, awaits); // never inside the other's task: my turn runs where my own work lives
-      tell(this.t.s, awaits, { reason: where.taskId ? 'task' : 'message', ...where, key: `waits:${task.id}`, note: `${nameOf(this.t.s, task.assigneeId ?? by)} waits on me for "${excerpt(task.title, 120)}" (${task.id}): ${excerpt(task.waitingOn?.why ?? '', 240)}` });
+      tell(this.t.s, awaits, { reason: where.taskId ? 'task' : 'message', ...where, key: `waits:${task.id}`, note: `${nameOf(this.t.s, task.assigneeId ?? by)} waits on me for ${saidTitle(task.createdBy, task.title, 120)} (${task.id}): ${excerpt(task.waitingOn?.why ?? '', 240)}` });
     }
     // The one a wait named ending it wakes the owner too: a status change writes no line of theirs that would (24.11.2026,
     // task_1rv87q8g – the Developer handed round 2 back by tasks.update alone, the Reviewer slept 6 min).
@@ -81,8 +83,8 @@ export class TaskLifecycle {
     if (task.status === 'open' && before.status !== 'open' && task.assigneeKind === 'agent' && task.assigneeId && by !== task.assigneeId) {
       // `awaited`: their own status change on the task (the hand-back) or endWaitOn (an ended piece, an answered ask) gets
       // here, never a line of theirs. The notice says the wait ended, not that what I waited for came; only their words do.
-      const what = awaited ? waitEndedWords(task.title)
-        : `${isFinished(before.status) ? 'reopened' : 'opened'} my task "${excerpt(task.title, 120)}" again.`;
+      const what = awaited ? waitEndedWords(task.title, task.createdBy)
+        : `${isFinished(before.status) ? 'reopened' : 'opened'} my task ${saidTitle(task.createdBy, task.title, 120)} again.`;
       tell(this.t.s, task.assigneeId, { reason: 'task', taskId: task.id, note: `${nameOf(this.t.s, by)} ${what}` });
     }
     if (task.kind === 'quest' && isFinished(before.status) && !isFinished(task.status)) this.questReopened(task, before.completedAt, by);
@@ -100,26 +102,29 @@ export class TaskLifecycle {
     }
     if (back.length) this.t.emit(this.t.repo.get(quest.id) ?? quest);
     for (const [owner, todos] of owners) {
-      const list = todos.map((todo) => `"${excerpt(todo.title, 80)}" (${todo.id})`).join(', ');
-      tell(this.t.s, owner, { reason: 'task', taskId: quest.id, note: `${nameOf(this.t.s, by)} opened the quest "${excerpt(quest.title, 120)}" again; my to-dos in it are open again: ${list}.` });
+      const list = todos.map((todo) => `${saidTitle(todo.createdBy, todo.title, 80)} (${todo.id})`).join(', ');
+      tell(this.t.s, owner, { reason: 'task', taskId: quest.id, note: `${nameOf(this.t.s, by)} opened the quest ${saidTitle(quest.createdBy, quest.title, 120)} again; my to-dos in it are open again: ${list}.` });
     }
   }
 
   /** Done or dropped (see the header). */
   finished(task: Task, by: string, before: Task): void {
     const s = this.t.s;
-    const closing = task.kind === 'quest' ? openTodos(this.t, task.id).length : 0; // the open to-dos that end with the quest
+    const todos = task.kind === 'quest' ? openTodos(this.t, task.id) : []; // the open to-dos that end with the quest
+    const closing = todos.length;
     if (!answeredTodo(this.t, task) && !withdrawnAsk(task, by)) {
       const done = task.status === 'done';
       const ended = closing ? ` · ${closing} open to-do${closing === 1 ? '' : 's'} ended` : '';
       // one line with its proof (16.12.2026): how it ended, what came out, the check that says so (ui/chat/MessageItem.tsx links it)
       const proof = proofOf(task.result);
-      const short = excerpt((done && task.result?.summary.split('\n')[0]) || task.title, 80);
-      this.t.line(task, { type: done ? 'task_done' : 'note', text: `${stateWord(task)} · ${short}${ended}`, details: { taskId: task.id, status: task.status, verification: task.result?.verification, ...(proof ? { proof: { label: proof.label, ref: proof.ref } } : {}) } }, by);
+      const came = done ? task.result?.summary.split('\n')[0] : undefined;
+      const short = excerpt(came || task.title, 80);
+      const plugin = came ? task.result?.plugin : isPluginAuthor(task.createdBy) ? task.createdBy : undefined; // whose words that is
+      this.t.line(task, { type: done ? 'task_done' : 'note', text: `${stateWord(task)} · ${short}${ended}`, details: { taskId: task.id, status: task.status, verification: task.result?.verification, ...(plugin ? { plugin } : {}), ...(proof ? { proof: { label: proof.label, ref: proof.ref } } : {}) } }, by);
     }
     s.wakes.cancelTask(task.id, ['retry', 'review', 'task', 'schedule']);
     withdrawWait(s, before);
-    stopRuns(this.t, task, by);
+    stopRuns(this.t, task, by, todos);
     if (task.assigneeKind === 'human' && task.status === 'dropped') releaseAppFiles(s, task.widget, []);
     if (closing) closeTodos(this.t, task);
     // an answered ask: the person's own line reaches whoever asked (answer-receipt.ts) – no second word. 22.12.2026: a plain
@@ -142,19 +147,19 @@ export class TaskLifecycle {
     if (task.result?.quiet) return;
     const owner = ownerOf(task);
     const chain = giversNearestFirst(task);
-    const title = excerpt(task.title, 120);
+    const title = saidTitle(task.createdBy, task.title, 120);
     const word = task.status === 'done' ? 'done' : 'dropped';
     chain.forEach((giver, index) => {
       if (giver === by || giver === owner || giver === SYSTEM_ID || giver === alreadyTold) return;
       if (giver === askerOf(this.t.s, task) && answeredTodo(this.t, task)) return; // the asker reads the person's own line
       if (isHumanActor(giver)) {
-        tell(this.t.s, isPersonId(giver) ? giver : HUMAN_ID, { kind: 'done', title: `${stateWord(task)}: ${excerpt(task.title, 80)}`, body: excerpt(task.result?.summary ?? '', 160), taskId: task.id });
+        tell(this.t.s, isPersonId(giver) ? giver : HUMAN_ID, { kind: 'done', title: `${stateWord(task)}: ${noticeTitle(task)}`, body: excerpt(task.result?.summary ?? '', 160), taskId: task.id });
         return;
       }
       const handedTo = index === 0 ? owner : chain[index - 1]; // nearest first: each gave it to the one before it in this list
       const atEnd = handedTo === owner ? '' : ` – ${nameOf(this.t.s, owner)} had it at the end`;
       const onParent = this.whereOf(task, giver).taskId; // its own open task, else the ended task itself (its room)
-      const lines = [`"${title}" (${task.id}), which I gave ${nameOf(this.t.s, handedTo)}, is ${word}${atEnd}.`, ...endNote(task, true)];
+      const lines = [`${title} (${task.id}), which I gave ${nameOf(this.t.s, handedTo)}, is ${word}${atEnd}.`, ...endNote(task, true)];
       tell(this.t.s, giver, { reason: 'child', taskId: onParent ?? task.id, key: onParent ? `task:${onParent}` : `child:${task.id}`, note: lines.join('\n') });
     });
   }
@@ -177,7 +182,7 @@ export class TaskLifecycle {
       withdrawWait(s, gone);
       releaseAppFiles(s, gone.widget, []); // a removed mini-app to-do's takes go to the clean-up
     }
-    stopRuns(this.t, task, by);
+    stopRuns(this.t, task, by, parts);
     for (const gone of [task, ...parts]) waitsEnded(this.t, gone, 'removed');
     stoodStill(this.t, task, by, `was removed by ${nameOf(s, by)} before it was finished.`);
   }

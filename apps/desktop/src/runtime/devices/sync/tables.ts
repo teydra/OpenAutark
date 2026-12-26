@@ -21,9 +21,11 @@ import type { NotesUpdated } from '../../../shared/model/notes.ts';
 import { json, type Db, type Row } from '../../db/database.ts';
 import { mayReadMessage, mayReadTask } from '../../people/access.ts';
 import { ConversationRepo } from '../../chat/conversation-repo.ts';
+import { laterKeep } from '../../chat/keep.ts';
 import { MessageRepo, toMessage } from '../../chat/message-repo.ts';
 import { messageFileIds, queueReclaim } from '../../chat/reclaim.ts';
 import { TaskRepo } from '../../tasks/repo.ts';
+import { keepTheirs } from '../../tasks/changes.ts';
 import { keepHandled } from '../../tasks/timers.ts';
 import { CalendarRepo } from '../../calendar/repo.ts';
 import { chatStands } from './deleted-chats.ts';
@@ -65,6 +67,8 @@ export interface Table {
   write?(row: Wire, ctx: Apply, existed: boolean): boolean | void | 'kept';
   /** Removes a row the other PC removed (with its event). */
   drop(id: string, ctx: Apply): void | 'kept';
+  /** A row removed here is removed on this PC only: no other PC hears of it, and it may come again (feed.ts hereOnly). */
+  dropsHere?: true;
   /** The service event after a write. */
   emit(id: string, ctx: Apply, existed: boolean): void;
   /** A row held here came again from `ctx.from` (kinds/kind.ts). */
@@ -141,7 +145,7 @@ function readWaits(s: RuntimeServices, chat: string, messageId: string): void {
 // A stored file's metadata (id = the bytes' sha256, so a row never changes its content); its use count and text
 // cache are this PC's. Its bytes come when first needed (blobs.ts); each PC clears its own unused files.
 const files: Table = {
-  name: 'files', skip: ['refs', 'text_preview'],
+  name: 'files', skip: ['refs', 'text_preview'], dropsHere: true,
   drop: () => {},
   emit: () => {},
 };
@@ -196,8 +200,10 @@ const conversations: Table = {
   },
   write: (row, { s }, existed) => {
     const { members, ...conversation } = row;
-    const kept = existed && chatStands(s.db, String(row.id), row, false) === 'here'; // only its members join ours
-    if (!kept) upsert(s.db, 'conversations', conversation);
+    const stays = existed && chatStands(s.db, String(row.id), row, false) === 'here'; // only its members join ours
+    const here = existed && !stays ? s.db.get<{ settings: string }>('SELECT settings FROM conversations WHERE id = ?', [sqlValue(row.id)]) : undefined;
+    const later = here && laterKeep(json<ConversationSettings>(here.settings, {}), json<ConversationSettings>(String(row.settings), {}));
+    if (!stays) upsert(s.db, 'conversations', later ? { ...conversation, settings: JSON.stringify(later) } : conversation);
     // A member that joins here has read what is here (its cursor is this PC's seq, never the other PC's); a read_id is
     // taken after the write (`merged.take`, rows.ts).
     for (const member of Array.isArray(members) ? (members as Wire[]) : []) {
@@ -208,7 +214,7 @@ const conversations: Table = {
         [sqlValue(row.id), sqlValue(member.member_id), sqlValue(member.kind), sqlValue(member.role), sqlValue(row.id), sqlValue(member.joined_at), sqlValue(member.left_at)],
       );
     }
-    return kept ? 'kept' : undefined;
+    return stays || later ? 'kept' : undefined;
   },
   drop: (id, { s }) => s.chats.remove(id),
   stands: (id, came, gone, db) => chatStands(db, id, came, gone),
@@ -271,7 +277,7 @@ const tasks: Table = {
     const task = toTask({ ...row, ...(chat ? { conversation_id: null } : {}), ...(parent ? { parent_id: null } : {}) });
     const current = repo.get(task.id);
     if (!current) { repo.insert(task, approvalClient(row)); return Boolean(chat || parent); }
-    const kept = keepHandled(task, current);
+    const kept = [keepHandled(task, current), keepTheirs(task, current)].includes(true);
     task.rev = Math.max(task.rev, current.rev + 1); // an open window takes only a higher rev (ui/lib/task-map.ts)
     repo.save(task, current.rev);
     return chat || parent ? true : kept ? 'kept' : undefined;
@@ -279,7 +285,7 @@ const tasks: Table = {
   drop: (id, { s }) => {
     const repo = new TaskRepo(s.db);
     const task = repo.get(id);
-    repo.delete(id);
+    repo.delete(id, s.clock.now()); // deleted on another PC counts here too: a plugin of this one does not make it again
     s.bus.emit('task.removed', { id, ...(task?.conversationId ? { conversationId: task.conversationId } : {}) });
   },
   emit: (id, { s }) => { const view = s.tasks.get(id); if (view) s.bus.emit('task.upserted', view); },
