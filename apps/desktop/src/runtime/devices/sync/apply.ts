@@ -129,7 +129,10 @@ async function writeLines(sync: DeviceSync, incoming: readonly unknown[], from: 
       if (line && wire.k === 'agents' && wire.s && line.h.startsWith(SHORT) && companyPcs(self, from)) {
         const here = sync.kinds.get(wire.k)!.read(wire.id) as State | undefined;
         if (!here) continue;
-        const full = filledAgent(s.db, line, took.wire, here, from.id, (base) => newer(wire, base, from, self),
+        const full = filledAgent(s.db, line, took.wire, here, from.id, (id) => {
+          const peer = sync.peer(id);
+          return !!peer && companyPcs(self, peer);
+        }, (base) => newer(wire, base, from, self),
           () => ({ l: Math.max(sync.feed.clock(), wire.l + 1), at: s.clock.now(), by: self.id }));
         if (!full) continue;
         took.wire = full;

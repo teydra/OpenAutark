@@ -54,15 +54,22 @@ export function markEarlier(db: Db, now: () => number): void {
 /** The company's copy must reach at least the version heard as a member. If this PC edited it since,
  * keep the winning profile and lease as in tables.ts, with the missing settings and company ids filled in.
  * The joined row goes out as a new edit: other PCs may already be past the one that waited here. */
-export function filledAgent(db: Db, line: Entry, wire: Wire, here: State, from: string, later: (base: Entry) => boolean, edit: () => Version): Wire | undefined {
+export function filledAgent(
+  db: Db, line: Entry, wire: Wire, here: State, from: string,
+  canFill: (id: string) => boolean, later: (base: Entry) => boolean, edit: () => Version,
+): Wire | undefined {
   const row = wire.s!;
   if (wire.o || !complete(row)) return undefined;
   const missing = JSON.parse(line.h.slice(SHORT.length)) as Missing;
   const matches = (v: Version) => v.l === missing.l && v.at === missing.at && v.by === missing.by;
-  // Before the local edit the old app kept no exact floor: wait for that one source.
+  const origin = () => new KvRepo(db).get<string>('sync.origin', 'agents/' + line.id);
   if (!matches(wire) && !later({ ...line, ...missing })) {
-    if (missing.editedFrom !== from) return undefined;
-  } else if (wire.by !== from && !wire.agentSetup && new KvRepo(db).get('sync.origin', 'agents/' + line.id) !== from) {
+    // Only an earlier local edit lost the exact clock. Prefer its home even when offline, but
+    // a member's PC cannot supply the settings: wait for the recorded company PC instead.
+    const source = missing.editedFrom;
+    if (!source) return undefined;
+    if (source !== from && (canFill(source) || origin() !== from)) return undefined;
+  } else if (wire.by !== from && !wire.agentSetup && origin() !== from) {
     // At promotion even the same member's other PC sends its defaults as a CEO, without o.
     // Wait for the writer, the original company PC or a relay that withholds such copies.
     return undefined;

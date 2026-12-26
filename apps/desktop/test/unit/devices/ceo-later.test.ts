@@ -44,17 +44,24 @@ function dbOrg(pc: Pc): void {
   });
 }
 
-/** Stan's PC dev_a, where Mira lives, and Lena's PC dev_e, which joined the company as a member's; `role` changes hers on both. */
-async function company(settings = full) {
+/** Stan's PC dev_a, where Mira normally lives, and Lena's PC dev_e, which joined the company as a member's; `role` changes hers on both. */
+async function company(settings = full, memberHome?: string) {
   const net = new Net();
   const a = makePc(net, 'dev_a');
   const e = makePc(net, 'dev_e');
   dbOrg(a);
   dbOrg(e);
   a.h.db.run(`INSERT INTO people (id, name, status, created_at, updated_at) VALUES (?, 'Lena', 'active', 0, 0)`, [PER_LENA]);
-  a.h.org.add(agent(MIRA, 'Mira', { createdAt: a.h.clock.now() - 20_000 }));
+  a.h.org.add(agent(MIRA, 'Mira', { createdAt: a.h.clock.now() - 20_000, deviceId: memberHome }));
   a.h.db.run('UPDATE agents SET model_policy = ?, permissions = ?, budget = ? WHERE id = ?', [settings.model_policy, settings.permissions, settings.budget, MIRA]);
   joinToday(a, e, PER_LENA);
+  if (memberHome) {
+    const member = net.member('per_other00001');
+    for (const pc of [a, e]) {
+      pc.numbers.know({ list: 'devices', entry: entry(3, member.n, memberHome) });
+      pc.repo.upsert(record(memberHome, { personId: member.ref }));
+    }
+  }
   relink(net);
   await settle();
   const lists = createNumbers({ db: e.h.db, clock: e.h.clock, stampIds: true });
@@ -143,22 +150,6 @@ test('the later CEO reads the settings even at the same version; a rename keeps 
   }
 });
 
-test('a rename before the full row waits across a restart, then travels with the settings', async () => {
-  const { net, a, e, role } = await company();
-  net.part(a, e);
-  await role('ceo');
-  rename(e);
-  e.restart();
-  assert.equal(await e.sync.core.itemOf('agents', MIRA), undefined);
-  net.together(a, e);
-  relink(net);
-  await settle();
-  for (const pc of [a, e]) {
-    assert.equal(pc.h.org.require(MIRA).name, 'Maria');
-    assert.deepEqual({ ...setupOf(pc) }, full);
-  }
-});
-
 function earlier(e: Pc): void {
   new KvRepo(e.h.db).delete('sync.feed', 'agentSetup');
   e.h.db.run("UPDATE feed SET h = '' WHERE kind = 'agents' AND id = ?", [MIRA]);
@@ -200,34 +191,42 @@ for (const when of ['before filling', 'after filling', 'after relay upgrade']) t
   assert.deepEqual({ ...setupOf(a) }, expected);
 });
 
+async function offline(change: string, app: 'current' | 'earlier', memberHome?: string) {
+  const { net, a, e, role } = await company(full, memberHome);
+  assert.equal(e.h.org.require(MIRA).deviceId, memberHome ?? a.id);
+  assert.deepEqual({ ...setupOf(e) }, defaults);
+  assert.equal(new KvRepo(e.h.db).get('sync.origin', 'agents/' + MIRA), a.id);
+  net.part(a, e);
+  if (app === 'earlier') earlier(e);
+  await role('ceo');
+  for (const step of change.split(' then ')) {
+    if (step === 'rename') rename(e);
+    else {
+      e.h.org.add({ ...e.h.org.require(MIRA), deviceId: undefined });
+      e.h.bus.emit('agent.upserted', e.h.org.require(MIRA));
+    }
+  }
+  const edit = e.sync.core.feed.get('agents', MIRA)!;
+  assert.equal(edit.by, e.id);
+  assert.ok(edit.l > a.sync.core.feed.get('agents', MIRA)!.l);
+  e.restart();
+  if (memberHome) assert.equal(e.sync.core.peer(memberHome)?.user.role, 'member');
+  assert.equal(await e.sync.core.itemOf('agents', MIRA), undefined);
+  net.together(a, e);
+  relink(net);
+  await settle();
+  for (const pc of [a, e]) {
+    const mira = pc.h.org.require(MIRA);
+    assert.equal(mira.name, change.includes('rename') ? 'Maria' : 'Mira');
+    assert.equal(mira.deviceId ?? pc.id, change.includes('move') ? e.id : memberHome ?? a.id);
+    assert.deepEqual({ ...setupOf(pc) }, full);
+  }
+}
+
+test('a rename before the full row waits across a restart, then travels with the settings', () => offline('rename', 'current'));
+test("an earlier app's rename gets the settings from the company when the agent runs on a member's PC", () => offline('rename', 'earlier', 'dev_b'));
 for (const change of ['rename', 'move', 'rename then move', 'move then rename']) {
-  test(`an earlier app's offline ${change} travels after upgrade with the company's settings`, async () => {
-    const { net, a, e, role } = await company();
-    net.part(a, e);
-    earlier(e);
-    await role('ceo');
-    for (const step of change.split(' then ')) {
-      if (step === 'rename') rename(e);
-      else {
-        e.h.org.add({ ...e.h.org.require(MIRA), deviceId: undefined });
-        e.h.bus.emit('agent.upserted', e.h.org.require(MIRA));
-      }
-    }
-    const edit = e.sync.core.feed.get('agents', MIRA)!;
-    assert.equal(edit.by, e.id);
-    assert.ok(edit.l > a.sync.core.feed.get('agents', MIRA)!.l);
-    e.restart();
-    assert.equal(await e.sync.core.itemOf('agents', MIRA), undefined);
-    net.together(a, e);
-    relink(net);
-    await settle();
-    for (const pc of [a, e]) {
-      const mira = pc.h.org.require(MIRA);
-      assert.equal(mira.name, change.includes('rename') ? 'Maria' : 'Mira');
-      assert.equal(mira.deviceId ?? pc.id, change.includes('move') ? e.id : a.id);
-      assert.deepEqual({ ...setupOf(pc) }, full);
-    }
-  });
+  test(`an earlier app's offline ${change} travels after upgrade with the company's settings`, () => offline(change, 'earlier'));
 }
 
 test('an exact company version survives the upgrade scan even after a local edit', async () => {
