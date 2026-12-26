@@ -39,6 +39,12 @@ const blockedRepeat = (r: Played): boolean => once(r) && r.messages.some((m) => 
 point(3, 'a button judged final stays protected when a counter changes', A([B('Email receipt')], {
   onPress: (s) => s.same({ text: ['Count: 1'] }),
 }), ['100', '100', END], { job: 'Email the receipt.', check: 'final yes' }, blockedRepeat);
+const counterRows = (): Site => A([B('Send', 'Anna 0'), B('Send', 'Ben 0')], {
+  onPress: (s) => s.same({ items: [B('Send', 'Anna 1'), B('Send', 'Ben 0')] }),
+});
+point(3, 'a new row count is not a new Send', counterRows(), ['100', '102', END], SEND, blockedRepeat);
+point(3, 'Send on the other row is still distinct', counterRows(), ['100', '101', END],
+  { job: 'Send the report to Anna and Ben.', check: 'final yes' }, (r) => count(r, press) === 2);
 point(3, 'Send stays protected when only the query changes', report({
   onPress: (s) => s.same({ url: 'https://shop.example/pay?attempt=2' }),
 }), TWICE, SEND, blockedRepeat);

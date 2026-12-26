@@ -15,6 +15,7 @@ export interface Pressed {
   what: string;
   buttons: string[] | null;
   row: unknown;
+  position: number | undefined;
   repeated: boolean;
   name: string;
   url: string;
@@ -90,6 +91,7 @@ export function record(at: Stand, c: MoonLine, press: Press): Pressed {
     what,
     buttons,
     row: press.at !== undefined && page.kinds[press.at] === 'field' ? undefined : press.press.row,
+    position: press.at === undefined ? undefined : page.index[press.at],
     repeated: false,
     name: press.name,
     url: page.raw ?? '',
@@ -134,7 +136,11 @@ export function twice(p: Pressed, now: Pressed): boolean {
   if (p.what !== now.what || !(p.path === now.path || p.unsure || p.hangs)) return false;
   const names = now.buttons;
   if (p.buttons && names) {
-    if (p.row && now.row && p.row !== now.row) return false;
+    if (p.row && now.row && p.row !== now.row) {
+      // A sent-count update can give the same row a new number without changing its recipient.
+      if (p.drops || p.position !== now.position || typeof p.row !== 'string' || typeof now.row !== 'string'
+        || p.row.replace(/\d+/g, '#') !== now.row.replace(/\d+/g, '#')) return false;
+    }
     if (p.buttons.length && names.length && !p.buttons.some((name) => names.includes(name))) return false;
   }
   if (p.hangs || p.unsure || (!p.refused && !p.changed)) return true;
