@@ -164,11 +164,22 @@ export class Outbox<T> {
     /** The rounds that run now by lane, and the lanes asked for again meanwhile. */
     const rounds = new Map<string, Promise<void>>();
     const again = new Set<string>();
+    /** The entries on their way now by key: a lane can take another name meanwhile (a chat's id changes), and its entry would go twice at once. */
+    const trying = new Map<string, Promise<unknown>>();
     let tries = 0;
     let timer: ReturnType<typeof setTimeout> | undefined;
     let started = false;
     const rest = () => { clearTimeout(timer); timer = undefined; };
 
+    const attempt = (entry: T, key: string): Promise<Delivered> => {
+      const own = (async () => {
+        const outcome = await send(entry);
+        if (outcome !== 'waiting' && !options.retain?.(entry)) await this.remove(key);
+        return outcome;
+      })().finally(() => { trying.delete(key); });
+      trying.set(key, own.catch(() => undefined));
+      return own;
+    };
     const drain = (lane: string): Promise<void> => {
       const running = rounds.get(lane);
       if (running) { again.add(lane); return running; }
@@ -180,8 +191,9 @@ export class Outbox<T> {
             waiting = false;
             for (const entry of await list()) {
               if (options.lane && options.lane(entry) !== lane) continue;
-              const outcome = await send(entry);
-              if (outcome !== 'waiting' && !options.retain?.(entry)) await this.remove(this.kind.key(entry));
+              const key = this.kind.key(entry), elsewhere = trying.get(key);
+              if (elsewhere) { await elsewhere; again.add(lane); break; } // then what is left, read anew
+              const outcome = await attempt(entry, key);
               if (outcome === 'sent') tries = 0;
               if (outcome === 'waiting') { waiting = true; break; }
             }

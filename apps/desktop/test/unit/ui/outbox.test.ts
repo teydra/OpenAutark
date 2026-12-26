@@ -186,6 +186,31 @@ test('something new in one lane gives the lanes at rest a go too: no second try 
   assert.equal(seen.filter((id) => id === 'c1').length, 1);
 });
 
+test('an entry whose lane takes another name on its way is not tried a second time beside it; the new lane goes on after it, in order', async () => {
+  for (const outcome of ['waiting', 'sent'] as const) {
+    const box = await filled([['a1', 1], ['a2', 2]]);
+    const seen: string[] = [];
+    let lane = 'old';
+    let release!: () => void;
+    const delivery = box.delivery(async (entry) => {
+      seen.push(entry.id);
+      if (seen.length > 1) return 'sent';
+      await new Promise<void>((resolve) => { release = resolve; });
+      return outcome;
+    }, { lane: () => lane, connected: () => false });
+    const before = delivery.run();
+    await settle();
+    lane = 'new';
+    const after = delivery.run();
+    await settle();
+    assert.deepEqual(seen, ['a1'], 'one try at a time');
+    release();
+    await Promise.all([before, after]);
+    assert.deepEqual(seen, outcome === 'sent' ? ['a1', 'a2'] : ['a1', 'a1', 'a2']);
+    assert.deepEqual(await box.list(), []);
+  }
+});
+
 test('start runs a round after every (re)connect and every online; once', async () => {
   const box = await filled([['a', 1]]);
   const opens: Array<() => void> = [];
