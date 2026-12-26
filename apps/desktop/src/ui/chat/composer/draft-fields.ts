@@ -9,6 +9,10 @@ import type { ReadonlySignal, Signal } from '@preact/signals';
 import type { SessionInfo } from '../../../shared/api/methods.ts';
 import type { Attachment, MessageLevel } from '../../../shared/model/chat.ts';
 import type { TextMarks } from '../../../shared/voice/marks.ts';
+import { chatTarget, resolveChat, type ChatTarget } from '../../lib/chat-target.ts';
+import { localAuthor } from '../../lib/draft-author.ts';
+import { conversations } from '../../lib/store.ts';
+import { heldKey, isHeldFor } from '../../lib/take-store.ts';
 import { isLocalFile, ownFiles, pickedScope } from '../../lib/local-file-store.ts';
 import { platform } from '../../lib/platform.ts';
 import { negotiated, session } from '../../lib/session.ts';
@@ -17,6 +21,7 @@ import type { DraftSave } from './draft-store.ts';
 
 /** Saved drafts by chat, as ui.state and this device's copy give them. */
 export interface SavedDrafts {
+  draftRefs?: Record<string, string>;
   drafts?: Record<string, string>;
   secretDrafts?: Record<string, string[]>;
   draftFiles?: Record<string, Attachment[]>;
@@ -53,6 +58,11 @@ const fields = (picked: string, prefix: string, person?: string) => ({
   prefix,
   /** A member: their drafts stay on this device. Undefined for the owner and the owner's paired devices, whose drafts the PC keeps. */
   person,
+  /** All maps of persistent work use the opaque chat reference, never a number. The number is a hint for the stored row only. */
+  numbers: new Map<string, string>(),
+  local: new Map<string, Signal<Draft>>(),
+  detached: new Set<Signal<Draft>>(),
+  revisions: new Map<string, number>(),
   map: new Map<string, Signal<Draft>>(), timers: new Map<string, ReturnType<typeof setTimeout>>(),
   untouched: new Set<string>(), // a newer save may replace these fields (seedDrafts)
   asOf: Date.now(), // the untouched fields show the PC's drafts of this moment (seedDrafts moves it)
@@ -62,10 +72,22 @@ const fields = (picked: string, prefix: string, person?: string) => ({
 });
 export type Fields = ReturnType<typeof fields>;
 
-/** Pre-scope "draft:<chat>" rows could have come from anyone and are never replayed. A device that names itself has rows of its own. */
+/** No older page can read these as its number-only rows. Each pairing keeps its own, also for a member. */
 function prefixOf(picked: string, person: string | undefined): string {
-  if (person !== undefined) return person && `person-draft:${encodeURIComponent(person)}:`;
-  return picked === 'owner' || picked === 'device:' ? 'owner-draft:' : `device-draft:${encodeURIComponent(picked)}:`;
+  return person === '' ? '' : 'draft-row-v2:' + encodeURIComponent(picked) + ':';
+}
+
+export function draftTarget(id: string): ChatTarget | undefined {
+  return !id.startsWith(LOCAL_PREFIX) && localAuthor() ? chatTarget(id) : undefined;
+}
+
+/** Locally named files and takes carry independent evidence of who and where they came from. */
+export function ownAttachments(files: readonly Attachment[], ref: string): boolean {
+  return files.every((file) => {
+    if (typeof file?.fileId !== 'string') return false;
+    const key = heldKey(file.fileId);
+    return key === undefined || isHeldFor(key, localAuthor(), ref);
+  }) && ownFiles(files, ref);
 }
 
 /** The same file as shown: id and the metadata a refresh can change (the displayed name above all). */
@@ -86,9 +108,9 @@ export function draftFields() {
 
   /** Bumped when a chat's draft appears, so a reader of a chat that had none (draftText, heldDrafts) hears of it. */
   const entries = signal(0);
-  function addDraft(conversationId: string, draft: Draft): Signal<Draft> {
+  function addDraft(ref: string, draft: Draft): Signal<Draft> {
     const entry = signal(draft);
-    active.peek().map.set(conversationId, entry);
+    active.peek().map.set(ref, entry);
     entries.value = entries.peek() + 1;
     return entry;
   }
@@ -102,13 +124,27 @@ export function draftFields() {
   /** The fields hold what this person's PC had saved, asked over this very connection. Until then a chat's saved words may still be on their way. */
   const draftsSeeded: ReadonlySignal<boolean> = computed(() => !!negotiated.value && negotiated.value === session.value && seededBy.value === negotiated.value);
 
-  /** The chat's draft; a chat without one starts empty (a saved one arrives through seedDrafts, also after this call). */
-  function draftFor(conversationId: string): Signal<Draft> {
-    const { map, untouched } = active.value;
-    const entry = map.get(conversationId);
+  // A local utility field isn't a chat. An unresolved address gets no field of a previous view,
+  // even when an old connection shows a chat at that same number.
+  const unbound = computed(() => {
+    void [active.value, conversations.value];
+    return new Map<string, Signal<Draft>>();
+  });
+
+  function draftFor(id: string): Signal<Draft> {
+    const scope = active.value, ref = draftTarget(id)?.chatRef;
+    const blank: Draft = { text: '', attachments: [], level: 'normal', secrets: [] };
+    if (!ref) {
+      const utility = id.startsWith(LOCAL_PREFIX), map = utility ? scope.local : unbound.value;
+      let entry = map.get(id);
+      if (!entry) map.set(id, entry = signal(blank));
+      return entry;
+    }
+    scope.numbers.set(ref, id);
+    const entry = scope.map.get(ref);
     if (entry) return entry;
-    untouched.add(conversationId);
-    return addDraft(conversationId, { text: '', attachments: [], level: 'normal', secrets: [] });
+    scope.untouched.add(ref);
+    return addDraft(ref, blank);
   }
 
   return {
@@ -116,22 +152,25 @@ export function draftFields() {
     all: (): IterableIterator<Fields> => scopes.values(),
 
     /** The field is the person's from here on: no saved draft replaces it, and what it may empty stays what it showed until now. */
-    touch({ untouched, seen, asOf }: Fields, conversationId: string): void {
-      untouched.delete(conversationId);
-      if (!seen.has(conversationId)) seen.set(conversationId, { asOf });
+    touch({ untouched, seen, asOf, revisions }: Fields, ref: string): void {
+      untouched.delete(ref);
+      revisions.set(ref, (revisions.get(ref) ?? 0) + 1);
+      if (!seen.has(ref)) seen.set(ref, { asOf });
     },
 
     /** A save this device kept becomes the field, as after a reload; a reply picked meanwhile stays. */
-    show(conversationId: string, draft: Draft): void {
-      const { map, untouched } = active.peek(), entry = map.get(conversationId);
-      untouched.delete(conversationId);
-      if (!entry) addDraft(conversationId, draft);
+    show(ref: string, draft: Draft): void {
+      const { map, untouched } = active.peek(), entry = map.get(ref);
+      untouched.delete(ref);
+      if (!entry) addDraft(ref, draft);
       else entry.value = { ...draft, ...(entry.peek().replyTo ? { replyTo: entry.peek().replyTo } : {}) };
     },
 
     /** The chat's draft text as its field holds it now (the chat list's "Draft: …"): reactive, also before the chat has a draft. */
     draftText(conversationId: string): string {
-      const entry = active.value.map.get(conversationId);
+      const ref = draftTarget(conversationId)?.chatRef;
+      if (!ref) return '';
+      const entry = active.value.map.get(ref);
       if (entry) return entry.value.text;
       void entries.value;
       return '';
@@ -140,8 +179,9 @@ export function draftFields() {
     /** Whether a file missing in this chat's field is missing in its draft. A member's rows here are the only copy (draftsReady);
      * the owner's untouched field may still wait for the PC's drafts, so what looks missing there may arrive in a moment. */
     draftKnown(conversationId: string): boolean {
-      const { person, untouched } = active.peek();
-      return !!person || !untouched.has(conversationId) || draftsSeeded.peek();
+      const { person, untouched, map } = active.peek();
+      const ref = draftTarget(conversationId)?.chatRef;
+      return !!ref && (!!person || map.has(ref) && !untouched.has(ref) || draftsSeeded.peek());
     },
 
     /**
@@ -152,18 +192,40 @@ export function draftFields() {
      */
     seedDrafts(saved: SavedDrafts & { draftScope?: string }): void {
       const scope = active.peek(), { map, untouched } = scope;
-      if (saved.draftScope === undefined && negotiated.peek() && negotiated.peek() === session.peek()) {
-        scope.asOf = askedAt;
-        seededBy.value = negotiated.peek();
+      const live = negotiated.peek(), fromPc = saved.draftScope === undefined;
+      if (!scope.prefix || (!fromPc && saved.draftScope !== localAuthor())) return;
+      const ready = fromPc && live?.chatRefs && live === session.peek();
+      // A member's fields can come only from this device. The PC has no authority to empty them.
+      if (fromPc && scope.person) {
+        if (ready) seededBy.value = live;
+        return;
       }
+      if (!saved.draftRefs || fromPc && !ready) return;
       const texts = saved.drafts ?? {}, secrets = saved.secretDrafts ?? {}, files = saved.draftFiles ?? {};
-      for (const id of new Set([...Object.keys(texts), ...Object.keys(secrets), ...Object.keys(files), ...untouched])) {
-        const entry = map.get(id);
-        if (entry && !untouched.has(id)) continue;
-        const next = { text: texts[id] ?? '', attachments: files[id] ?? [], secrets: secrets[id] ?? [] };
-        if (!ownFiles(next.attachments)) continue;
+      const ids = new Map<string, string | undefined>();
+      let complete = true;
+      for (const [id, ref] of Object.entries(saved.draftRefs)) {
+        if (!id || id.startsWith(LOCAL_PREFIX) || typeof ref !== 'string' || !ref) { complete = false; continue; }
+        if (ids.has(ref)) { complete = false; ids.set(ref, undefined); }
+        else ids.set(ref, id);
+      }
+      // A partial or ambiguous response is never proof a draft has disappeared.
+      for (const id of [...Object.keys(texts), ...Object.keys(secrets), ...Object.keys(files)]) {
+        const ref = saved.draftRefs[id];
+        if (ids.get(ref) !== id || typeof (texts[id] ?? '') !== 'string' || !Array.isArray(files[id] ?? []) || !Array.isArray(secrets[id] ?? [])
+          || !ownAttachments(files[id] ?? [], ref)) complete = false;
+      }
+      for (const ref of new Set([...ids.keys(), ...(complete ? untouched : [])])) {
+        const id = ids.get(ref);
+        if (!id && (ids.has(ref) || !resolveChat(ref))) continue;
+        const entry = map.get(ref);
+        if (entry && !untouched.has(ref)) continue;
+        const next = { text: id ? texts[id] ?? '' : '', attachments: id ? files[id] ?? [] : [], secrets: id ? secrets[id] ?? [] : [] };
+        if (typeof next.text !== 'string' || !Array.isArray(next.attachments) || !Array.isArray(next.secrets)
+          || !ownAttachments(next.attachments, ref)) { complete = false; continue; }
+        if (id) scope.numbers.set(ref, id);
         if (!entry) {
-          if (next.text || next.attachments.length || next.secrets.length) { untouched.add(id); addDraft(id, { ...next, level: 'normal' }); }
+          if (next.text || next.attachments.length || next.secrets.length) { untouched.add(ref); addDraft(ref, { ...next, level: 'normal' }); }
           continue;
         }
         const { marks: _stale, ...current } = entry.peek(); // a saved text replaces it: its spans would not fit
@@ -171,17 +233,20 @@ export function draftFields() {
           && current.attachments.every((file, i) => sameFile(file, next.attachments[i])) && (current.secrets ?? []).every((ref, i) => ref === next.secrets[i]);
         if (!same) entry.value = { ...current, ...next };
       }
+      if (ready && complete) { scope.asOf = askedAt; seededBy.value = live; }
     },
 
     /** Every chat's draft that holds something, in ui.state's shape (pwa/device-copy.ts keeps it): reactive. */
     heldDrafts(): Required<SavedDrafts> {
       void entries.value;
-      const held: Required<SavedDrafts> = { drafts: {}, secretDrafts: {}, draftFiles: {} };
-      for (const [id, entry] of active.value.map) {
-        if (id.startsWith(LOCAL_PREFIX)) continue; // no chat
+      const held: Required<SavedDrafts> = { drafts: {}, draftRefs: {}, secretDrafts: {}, draftFiles: {} };
+      for (const [ref, entry] of active.value.map) {
+        // Keep a field through a gap in the summaries too. Its private slot cannot collide with a chat number.
+        const id = resolveChat(ref)?.conversationId ?? 'pending:' + encodeURIComponent(ref);
         const { text, secrets, attachments } = entry.value;
         // A snapshot can outlive a Send. The picked draft has one authoritative, scoped record instead (draft-store.ts).
         if (attachments.some((file) => isLocalFile(file.fileId))) continue;
+        if (text || secrets?.length || attachments.length) held.draftRefs[id] = ref;
         if (text) held.drafts[id] = text;
         if (secrets?.length) held.secretDrafts[id] = secrets;
         if (attachments.length) held.draftFiles[id] = attachments;
@@ -200,7 +265,8 @@ export function draftFields() {
 
     /** Android's silent restart must also preserve drafts in chats that are not on screen (including local ones). */
     hasRestartDraft(): boolean {
-      for (const entry of active.value.map.values()) {
+      const { map, local, detached } = active.value;
+      for (const entry of [...map.values(), ...local.values(), ...detached]) {
         const draft = entry.peek();
         if (draft.text || draft.attachments.length || draft.secrets?.length || draft.replyTo || draft.level !== 'normal') return true;
       }

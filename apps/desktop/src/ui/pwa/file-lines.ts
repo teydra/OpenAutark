@@ -200,7 +200,12 @@ export function watchFileLines({ units, now = Date.now, wait = (ms) => new Promi
     if (!lines.size && !chats.size) return;
     const whole = storeRead.peek();
     if (whole) nameNow(); // from the lists as they were: a file kept a moment ago is named before its line goes
-    const lost = (id: string, chat: string, file: string) => chats.has(chat) || (lines.has(id) && !names(lines.get(id), file));
+    const lost = (id: string, chat: string, file: string) => {
+      const row = lines.get(id);
+      // A move and the loss of the old address can arrive together. Keep the bytes
+      // only if the new row still names them in a chat that is not itself gone.
+      return row === undefined ? chats.has(chat) : !row || chats.has(row.conversationId) || !names(row, file);
+    };
     if (chats.size || [...lines.values()].includes(null)) {
       each((line, chat) => {
         for (const { id } of filesOf(line)) if (lost(line.id, chat, id) && keptFor(id).every((held) => unnamed.has(held))) { leaving.add(id); wanted.delete(id); }
@@ -208,7 +213,7 @@ export function watchFileLines({ units, now = Date.now, wait = (ms) => new Promi
     }
     void linesGone(lost).catch(() => undefined);
     for (const line of lines.values()) {
-      if (!line) continue;
+      if (!line || chats.has(line.conversationId)) continue;
       for (const { id, ref } of filesOf(line)) for (const held of keptFor(id)) { fileNamed(held, [[line.id, line.conversationId]]); if (ref) rememberFromLine(ref); }
       if (whole) want(line); // else connected() finds it, or finds it gone again
     }

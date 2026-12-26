@@ -8,6 +8,7 @@ import { stripTypeScriptTypes } from 'node:module';
 import { test } from 'node:test';
 import { fileURLToPath } from 'node:url';
 import { effect } from '@preact/signals';
+import type { ConversationSummary } from '../../../src/shared/model/chat.ts';
 
 Object.assign(globalThis, { indexedDB: {} });
 const { pageStorage } = await import('../../../src/ui/lib/outbox.ts');
@@ -25,13 +26,15 @@ Object.assign(pageStorage!, {
 });
 Object.assign(rpc, { call: async () => ({ ok: true }) });
 rpc.status.value = 'closed'; // the picks stay on this device
-const { draftFor, flushDraft, startDraftSaves, updateDraft } = await import('../../../src/ui/chat/composer/draft.ts');
+const { conversations } = await import('../../../src/ui/lib/store.ts');
+const { checkChatTarget, resolveChat } = await import('../../../src/ui/lib/chat-target.ts');
+const { draftFor, draftTarget, flushDraft, startDraftSaves, updateDraft } = await import('../../../src/ui/chat/composer/draft.ts');
 const { recordKey } = await import('../../../src/ui/chat/composer/record-take.ts');
 startDraftSaves();
 
 /** Every call is a (re)connect: a new session object, also for the same pairing. */
 const connect = async (device: string) => {
-  await loadSession(async () => ({ kind: 'device', device, secure: true, allowedMethods: [] }));
+  await loadSession(async () => ({ kind: 'device', device, chatRefs: true, secure: true, allowedMethods: [] }));
   await withPickedLock(async () => {});
 };
 const settled = async () => {
@@ -55,15 +58,20 @@ const handlers = stripTypeScriptTypes(`${source.slice(from, to)}  return { pickA
 
 /** The Composer of one chat; `answer` is what the chooser, the camera, the clipboard or the desktop's dialog gives back. */
 function open(chatId: string, answer: Promise<File[]>, desktop = false) {
+  const chat = { id: chatId, chatRef: 'ref:' + chatId } as ConversationSummary;
+  conversations.value = [chat];
   const notes: string[] = [];
   let field!: Field;
   let addPhotos!: Field['addPhotos'];
   const nothing = () => {};
   const names = {
-    session, pickedScope, stageFile, holdChip, toAttachment, draftFor, updateDraft, flushDraft, recordKey,
+    session, effect, checkChatTarget, resolveChat, draftTarget, pickedScope, stageFile, holdChip, toAttachment, draftFor, updateDraft, flushDraft, recordKey,
     pickFiles: () => answer,
     requestClipPicture: async () => (await answer)[0],
-    bridge: desktop ? { files: { pick: async () => (await answer).map((file) => ({ id: 'd'.repeat(64), name: file.name, mime: file.type, size: file.size })) } } : null,
+    bridge: desktop ? { files: { pick: async (_kind: string, target: unknown) => {
+      assert.deepEqual(target, { conversationId: chatId, chatRef: chat.chatRef });
+      return (await answer).map((file) => ({ id: 'd'.repeat(64), name: file.name, mime: file.type, size: 2 ** 31 }));
+    } } } : null,
     useRecordSlot: (_chat: string, add: Field['addPhotos']) => { addPhotos = add; return { bar: null, held: false, actions: {} }; },
     pushToast: (toast: { title: string }) => { notes.push(toast.title); },
     toastError: (error: unknown) => { notes.push(String(error)); },
@@ -73,7 +81,7 @@ function open(chatId: string, answer: Promise<File[]>, desktop = false) {
     findToken: () => null, suggestionsFor: () => [], isMedia: () => false,
   };
   const Composer = new Function(...Object.keys(names), `${handlers}\nreturn AuthorComposer;`)(...Object.values(names));
-  const close = effect(() => { const drawn = Composer({ chat: { id: chatId } }); field = { ...drawn, addPhotos }; });
+  const close = effect(() => { const drawn = Composer({ chat }); field = { ...drawn, addPhotos }; });
   return { notes, close, /** The handlers now on screen. */ shown: () => field };
 }
 
@@ -112,7 +120,7 @@ for (const [way, start] of Object.entries(ways)) {
     void start(page.shown(), answer.promise); // opened on B: the field was drawn anew for its session
     await settled();
     assert.deepEqual(chips(chat).map((file) => file.name), ['one.png']);
-    assert.ok(ownFiles(chips(chat)), 'it belongs to B');
+    assert.ok(ownFiles(chips(chat), 'ref:' + chat), 'it belongs to B');
     assert.deepEqual(page.notes, REFUSED, 'no second note');
     page.close();
     await connect('A');
@@ -129,14 +137,37 @@ for (const [way, start] of Object.entries(ways)) {
     answer.resolve([picture()]);
     await settled();
     assert.deepEqual(chips(chat).map((file) => file.name), ['one.png']);
-    assert.ok(ownFiles(chips(chat)));
+    assert.ok(ownFiles(chips(chat), 'ref:' + chat));
     assert.equal(bytesOf(chat).length, 1, 'its bytes are on this device');
     assert.deepEqual(page.notes, []);
     page.close();
   });
 }
 
-test('the desktop dialog\'s references follow the same rule: not into another session, kept over a reconnect', async () => {
+test('a late pick waits for a unique match and follows the original chat to its new number', async () => {
+  await connect('A');
+  const answer = Promise.withResolvers<File[]>();
+  const page = open('old', answer.promise);
+  const picked = page.shown().pickAttachments(true);
+  page.close();
+  const replacement = { id: 'old', chatRef: 'ref:other' } as ConversationSummary;
+  const moved = { id: 'new', chatRef: 'ref:old' } as ConversationSummary;
+  conversations.value = [replacement, moved, { ...moved, id: 'duplicate' }];
+  answer.resolve([picture()]);
+  await picked;
+  await settled();
+  assert.deepEqual(chips('old'), []);
+  assert.deepEqual([...bytesOf('old'), ...bytesOf('new'), ...bytesOf('duplicate')], []);
+  conversations.value = [replacement, moved];
+  await settled();
+  assert.deepEqual(chips('old'), []);
+  assert.deepEqual(chips('new').map((file) => file.name), ['one.png']);
+  assert.ok(ownFiles(chips('new'), 'ref:old'));
+  assert.equal(bytesOf('new').length, 1);
+  assert.deepEqual(page.notes, []);
+});
+
+test('the desktop picker follows the same rule: not into another session, kept over a reconnect', async () => {
   for (const [next, names, notes] of [['B', [], REFUSED], ['A', ['one.png'], []]] as const) {
     const chat = `native-${next}`;
     await connect('A');
@@ -148,6 +179,8 @@ test('the desktop dialog\'s references follow the same rule: not into another se
     await settled();
     assert.deepEqual(chips(chat).map((file) => file.name), names, next);
     assert.deepEqual(page.notes, notes, next);
+    assert.equal(bytesOf(chat).length, 0, 'native imports stream by path outside the renderer');
+    if (names.length) assert.equal(chips(chat)[0].fileId, 'd'.repeat(64));
     page.close();
   }
 });

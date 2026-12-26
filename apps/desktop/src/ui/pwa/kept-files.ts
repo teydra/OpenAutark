@@ -294,7 +294,7 @@ export async function dropFiles(ids: readonly string[]): Promise<boolean> {
 /** A chat line names these files: they go when no line names them any more. */
 export function fileNamed(id: string, lines: ReadonlyArray<readonly [line: string, chat: string]>): void {
   const row = rows.get(id);
-  if (!row || lines.every(([line]) => row.lines?.[line])) return;
+  if (!row || lines.every(([line, chat]) => row.lines?.[line] === chat)) return;
   row.lines = { ...row.lines, ...Object.fromEntries(lines) };
   saveFacts(id, row);
 }

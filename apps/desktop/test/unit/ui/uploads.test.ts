@@ -1,4 +1,4 @@
-// UI uploads: files up to 4 MB go in one files.upload frame, larger ones in ≤ 4 MB
+// UI uploads outside a chat: files up to 4 MB go in one files.upload frame, larger ones in ≤ 4 MB
 // files.uploadChunk frames (the PWA /ws frame limit is 6 MB), 20 MB per file at most.
 
 import { test } from 'node:test';
@@ -32,6 +32,15 @@ function fakeRpc() {
 function frameSize(params: Record<string, unknown>): number {
   return JSON.stringify({ id: 1, method: 'files.uploadChunk', params }).length;
 }
+
+test('a chat upload missing either part of its target cannot fall back to a general upload', async () => {
+  const { via, calls } = fakeRpc();
+  const file = new Blob(['one']);
+  for (const target of [{ conversationId: 'old' }, { chatRef: 'ref:chat' }]) {
+    await assert.rejects(uploadRef(file, 'note.txt', via, CHUNK_BYTES, target), /Waiting for this chat to reconnect/);
+  }
+  assert.deepEqual(calls, []);
+});
 
 test('uploadRef: small files go inline in one frame', async () => {
   const { via, calls } = fakeRpc();

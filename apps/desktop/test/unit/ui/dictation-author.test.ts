@@ -14,7 +14,7 @@ import { dictation, type DictationDeps } from '../../../src/ui/lib/dictation.ts'
 import { localAuthor } from '../../../src/ui/lib/draft-author.ts';
 import { rpc } from '../../../src/ui/lib/rpc.ts';
 import { loadSession, sessionDisconnected } from '../../../src/ui/lib/session.ts';
-import { loaded } from '../../../src/ui/lib/store.ts';
+import { conversations, loaded } from '../../../src/ui/lib/store.ts';
 import { HELD_PREFIX, takeStore } from '../../../src/ui/lib/take-store.ts';
 import { dismissToast, toasts } from '../../../src/ui/lib/toasts.ts';
 
@@ -32,10 +32,10 @@ loaded.value = true;
 // ------------------------------------------------------------------ the stand-ins
 
 /** A call to the PC and who was at this page as it went out (`by`); the test answers it. Saves of the draft are answered here: they come on a timer. */
-interface Call { method: string; by: string; answer: (value: unknown) => void; fail: (error: Error) => void }
+interface Call { method: string; params: Record<string, unknown>; by: string; answer: (value: unknown) => void; fail: (error: Error) => void }
 const calls: Call[] = [];
-(rpc as unknown as { call: unknown }).call = (method: string) => (method === 'ui.saveDraft' ? Promise.resolve({})
-  : new Promise((resolve, reject) => { calls.push({ method, by: localAuthor(), answer: resolve, fail: reject }); }));
+(rpc as unknown as { call: unknown }).call = (method: string, params: Record<string, unknown>) => (method === 'ui.saveDraft' ? Promise.resolve({ ok: true })
+  : new Promise((resolve, reject) => { calls.push({ method, params, by: localAuthor(), answer: resolve, fail: reject }); }));
 const of = (method: string): Call[] => calls.filter((call) => call.method === method);
 
 const turn = (): Promise<void> => new Promise((resolve) => { setImmediate(resolve); });
@@ -48,7 +48,16 @@ async function until(done: () => boolean | Promise<boolean>, what: string): Prom
 }
 async function nth(method: string, n = 1): Promise<Call> {
   await until(() => of(method).length >= n, `${method}, call ${n}`);
-  return of(method)[n - 1];
+  const call = of(method)[n - 1];
+  if (method === 'voice.transcribe') {
+    assert.equal('chatId' in call.params, false);
+    assert.equal('chatRef' in call.params, false);
+  }
+  if (method === 'files.uploadChunk') {
+    const [chat] = conversations.peek();
+    assert.deepEqual([call.params.conversationId, call.params.chatRef, call.params.final], [chat.id, chat.chatRef, true]);
+  }
+  return call;
 }
 
 const mic = { opened: 0, closed: 0, opens: Promise.resolve(), feed: () => undefined as void };
@@ -76,10 +85,11 @@ page.deps = {
 
 // ------------------------------------------------------------------ who is at this page
 
+const refOf = (id: string) => `ref/${id}`;
 const RECORDS = ['files.upload', 'files.uploadChunk'];
 const HEARS = [...RECORDS, 'voice.transcribe'];
-const member = (id: string, allowedMethods: readonly string[] = HEARS) => ({ kind: 'person', person: { id, name: id, title: '' }, secure: true, allowedMethods }) as unknown as SessionInfo;
-const owner = { kind: 'owner', secure: true, allowedMethods: [] } as unknown as SessionInfo;
+const member = (id: string, allowedMethods: readonly string[] = HEARS) => ({ kind: 'person', person: { id, name: id, title: '' }, chatRefs: true, secure: true, allowedMethods }) as unknown as SessionInfo;
+const owner = { kind: 'owner', chatRefs: true, secure: true, allowedMethods: [] } as unknown as SessionInfo;
 const author = (who: SessionInfo): string => (who.person ? `person:${who.person.id}` : 'owner');
 
 /** `who` is at this page from now on (null: nobody the PC knows); their saved drafts are still on the way. */
@@ -90,7 +100,7 @@ async function signIn(who: SessionInfo | null): Promise<void> {
 
 async function arrive(who: SessionInfo, saved: SavedDrafts = {}): Promise<void> {
   await signIn(who);
-  seedDrafts(saved);
+  seedDrafts({ draftRefs: {}, ...saved });
 }
 
 function loseLink(): void {
@@ -105,15 +115,17 @@ async function twoPeople(rights: readonly string[] = HEARS): Promise<{ a: Sessio
   const a = member(`per_a${n}`, rights), b = member(`per_b${n}`);
   disk = Promise.withResolvers<void>();
   disk.resolve();
+  const chat = `conv_${n}`;
+  conversations.value = [{ id: chat, chatRef: refOf(chat), members: [] }] as never;
   await arrive(a);
   await turn();
   calls.length = 0;
   toasts.value = [];
   Object.assign(mic, { opened: 0, closed: 0, opens: Promise.resolve() });
-  return { a, b, chat: `conv_${n}` };
+  return { a, b, chat };
 }
 
-const file = (id: string) => ({ id, name: 'Dictation.wav', mime: 'audio/wav', size: 38444 });
+const file = (id: string) => ({ received: 38444, file: { id, name: 'Dictation.wav', mime: 'audio/wav', size: 38444 } });
 const kept: Attachment = { fileId: 'file_kept', name: 'Dictation.wav', mime: 'audio/wav', size: 38444 };
 const field = (chat: string) => { const { text, attachments } = draftFor(chat).peek(); return { text, files: attachments.map((entry) => entry.fileId) }; };
 const titles = () => toasts.peek().map((toast) => toast.title);
@@ -136,22 +148,22 @@ async function nothingHere(chat: string): Promise<void> {
 
 /** `who` is back: the recording is a chip of its draft once the PC's drafts are in, one time, and goes up as theirs. */
 async function findsItAgain(who: SessionInfo, chat: string, saved: SavedDrafts = {}): Promise<void> {
-  const uploads = of('files.upload').length, heard = of('voice.transcribe').length, { opened } = mic;
+  const uploads = of('files.uploadChunk').length, heard = of('voice.transcribe').length, { opened } = mic;
   const text = saved.drafts?.[chat] ?? '';
   await signIn(who);
   const held = await takeStore.list();
-  assert.deepEqual(held.map((piece) => piece.owner), [chat], 'held for its author, one time');
+  assert.deepEqual(held.map((piece) => [piece.owner, piece.chatRef]), [[chat, refOf(chat)]], 'held for its author, one time');
   await turn();
   assert.deepEqual(field(chat), { text: '', files: [] }, 'no chip before the drafts of the PC are in');
-  seedDrafts(saved);
+  seedDrafts({ draftRefs: {}, ...saved });
   await until(() => field(chat).files.length > 0, 'the chip is back');
   assert.deepEqual(field(chat), { text, files: [HELD_PREFIX + held[0].key] });
-  const upload = await nth('files.upload', uploads + 1);
+  const upload = await nth('files.uploadChunk', uploads + 1);
   assert.equal(upload.by, author(who));
   upload.answer(file('again'));
   await until(async () => !(await takeStore.list()).length, 'the bytes are let go');
   assert.deepEqual(field(chat), { text, files: ['again'] }, 'the chip is the uploaded file');
-  assert.equal(of('files.upload').length, uploads + 1, 'uploaded one time');
+  assert.equal(of('files.uploadChunk').length, uploads + 1, 'uploaded one time');
   assert.equal(of('voice.transcribe').length, heard, 'nothing is heard unasked');
   assert.equal(mic.opened, opened, 'no microphone opens');
 }
@@ -161,7 +173,7 @@ async function findsItAgain(who: SessionInfo, chat: string, saved: SavedDrafts =
 test('while a stopped take uploads: nothing of it reaches the next person, a waiting Send sends nothing, and its author finds it again', async () => {
   const { a, b, chat } = await twoPeople();
   await record(chat);
-  const upload = await nth('files.upload');
+  const upload = await nth('files.uploadChunk');
   const stopped = voice.dictateIntoDraft();
   const send = voice.settleTake(chat);
   assert.deepEqual([...voice.transcribing.peek()], [chat]);
@@ -170,14 +182,14 @@ test('while a stopped take uploads: nothing of it reaches the next person, a wai
   await nothingHere(chat);
   upload.answer(file('late'));
   await nothingHere(chat);
-  assert.deepEqual(calls.map(({ method, by }) => [method, by]), [['files.upload', author(a)]], 'nothing more goes out, and nothing as the next person');
+  assert.deepEqual(calls.map(({ method, by }) => [method, by]), [['files.uploadChunk', author(a)]], 'nothing more goes out, and nothing as the next person');
   await findsItAgain(a, chat);
 });
 
 test('while a stopped take is transcribed: its late words reach neither the next person\'s draft nor their own take in the same chat', async () => {
   const { a, b, chat } = await twoPeople();
   await record(chat);
-  (await nth('files.upload')).answer(file('first'));
+  (await nth('files.uploadChunk')).answer(file('first'));
   const stopped = voice.dictateIntoDraft();
   const words = await nth('voice.transcribe');
   assert.equal(words.by, author(a));
@@ -195,7 +207,7 @@ test('while a stopped take is transcribed: its late words reach neither the next
 test('while a take records: the microphone closes at once, also when nobody is known at first, and the recording is held', async () => {
   const { a, b, chat } = await twoPeople();
   await record(chat);
-  const upload = await nth('files.upload');
+  const upload = await nth('files.uploadChunk');
   await signIn(null);
   assert.equal(mic.closed, 1);
   await nothingHere(chat);
@@ -223,7 +235,7 @@ test('while the microphone still opens: it closes again, records nobody and says
 test('the author is back before the late answer: still one chip and one recording', async () => {
   const { a, b, chat } = await twoPeople();
   await record(chat);
-  const first = await nth('files.upload');
+  const first = await nth('files.uploadChunk');
   const stopped = voice.dictateIntoDraft();
   await arrive(b);
   await findsItAgain(a, chat);
@@ -241,13 +253,13 @@ test('the owner\'s recording joins the text their PC had saved for the chat, and
   await record(chat);
   await arrive(b);
   await nothingHere(chat);
-  await findsItAgain(owner, chat, { drafts: { [chat]: 'typed on the PC' } });
+  await findsItAgain(owner, chat, { draftRefs: { [chat]: refOf(chat) }, drafts: { [chat]: 'typed on the PC' } });
 });
 
 test('a lost link is no change of person: the take goes on for its author', async () => {
   const { a, chat } = await twoPeople();
   await record(chat);
-  (await nth('files.upload')).answer(file('first'));
+  (await nth('files.uploadChunk')).answer(file('first'));
   const stopped = voice.dictateIntoDraft();
   const words = await nth('voice.transcribe');
   loseLink();
@@ -300,7 +312,7 @@ for (const [what, rights] of [['a take that is heard', HEARS], ['a take that onl
 test('a running take the person cancelled does not come back with its author either', async () => {
   const { a, b, chat } = await twoPeople();
   await record(chat);
-  const upload = await nth('files.upload');
+  const upload = await nth('files.uploadChunk');
   await voice.cancelDictation();
   await arrive(b);
   upload.answer(file('late'));

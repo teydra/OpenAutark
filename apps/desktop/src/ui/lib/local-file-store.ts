@@ -9,7 +9,7 @@ import { pageStorage } from './outbox.ts';
 import { tokenMark } from './refusal.ts';
 import { session } from './session.ts';
 
-export interface Picked { blob: Blob; name: string; conversationId?: string; media?: boolean }
+export interface Picked { blob: Blob; name: string; conversationId?: string; chatRef?: string; media?: boolean }
 type Scoped = Picked & { scope: string };
 interface Live { file: Scoped; saved: Promise<boolean>; snapped?: boolean; /** The browser cannot read it: nothing to store or send. */ unread?: boolean }
 const live = new Map<string, Live>();
@@ -69,14 +69,26 @@ export function pickedScope(): string {
 effect(() => { void session.value; pickedScope(); });
 
 // The chip carries its scope too: a stale outbox item cannot even display the name to a later user.
-const ownPrefix = () => prefix + encodeURIComponent(pickedScope()) + '/';
-export function ownFiles(files: readonly { fileId: string }[]): boolean {
-  return files.every(({ fileId }) => !isLocalFile(fileId) || fileId.startsWith(ownPrefix()));
+const ownPrefix = (chatRef?: string) => prefix + encodeURIComponent(pickedScope()) + '/' + (chatRef ? 'ref/' + encodeURIComponent(chatRef) + '/' : '');
+export function ownPick(id: string, chatRef?: string): boolean {
+  return (chatRef === undefined || (typeof chatRef === 'string' && !!chatRef)) && id.startsWith(ownPrefix(chatRef) + 'up_');
+}
+export function ownFiles(files: readonly { fileId: string }[], chatRef?: string): boolean {
+  return files.every(({ fileId }) => !isLocalFile(fileId) || ownPick(fileId, chatRef));
+}
+
+// Tasks have neither address nor reference. An older chat pick with just a number stays separate even from a task.
+function belongs(id: string, file: Scoped, chatRef?: string): boolean {
+  return file.scope === pickedScope() && file.chatRef === chatRef && ownPick(id, chatRef)
+    && (chatRef ? typeof file.conversationId === 'string' && !!file.conversationId : file.conversationId === undefined);
 }
 
 export function keepPicked(pick: Picked): string {
+  if ((pick.conversationId !== undefined || pick.chatRef !== undefined) && (!pick.conversationId || !pick.chatRef)) {
+    throw new Error('Waiting for this chat to reconnect.');
+  }
   const file: Scoped = { ...pick, scope: pickedScope() };
-  const id = ownPrefix() + newId('up');
+  const id = ownPrefix(file.chatRef) + newId('up');
   const entry: Live = { file, saved: Promise.resolve(false) };
   live.set(id, entry);
   entry.saved = persistPicked(id, entry);
@@ -104,28 +116,30 @@ export async function savedPicked(id: string): Promise<boolean> {
   if (await previous) {
     // Another tab may have removed the same draft since this tab staged it.
     const kept = await pageStorage?.get(id) as Scoped | undefined;
-    if (kept?.scope === pickedScope() && kept.blob instanceof Blob) return true;
+    if (kept && belongs(id, kept, entry.file.chatRef) && kept.blob instanceof Blob) return true;
+    if (kept) return false; // never overwrite a row for a different field
   }
   if (live.get(id) !== entry || entry.file.scope !== pickedScope()) return false;
   // A full store may have room by the next Send. Share the retry with simultaneous callers.
   if (entry.saved === previous) entry.saved = persistPicked(id, entry);
-  return entry.saved;
+  return await entry.saved && live.get(id) === entry && entry.file.scope === pickedScope();
 }
 
 /** The name of a pick whose bytes the browser could not read, after the last savedPicked: gone, changed since, or never readable. */
 export function unreadPicked(id: string): string | undefined {
   const entry = live.get(id);
-  return entry?.unread ? entry.file.name : undefined;
+  return entry?.unread && entry.file.scope === pickedScope() ? entry.file.name : undefined;
 }
 
 /**
  * A restored draft holds its files itself: this page can write the bytes again (savedPicked) after another one let go of them.
  * Call it inside the picked-files lock, before the draft shows.
  */
-export async function pinPicked(id: string): Promise<void> {
-  if (!isLocalFile(id) || live.has(id)) return;
+export async function pinPicked(id: string, chatRef?: string): Promise<void> {
+  if (!ownPick(id, chatRef) || live.has(id)) return;
   const file = await pageStorage?.get(id) as Scoped | undefined;
-  if (live.has(id) || file?.scope !== pickedScope() || !(file.blob instanceof Blob)) return;
+  if (chatRef && !(await import('./chat-target.ts')).resolveChat(chatRef)) return;
+  if (live.has(id) || !file || !belongs(id, file, chatRef) || !(file.blob instanceof Blob)) return;
   live.set(id, { file, saved: Promise.resolve(true), snapped: true });
 }
 
@@ -133,7 +147,7 @@ export async function readPicked(id: string): Promise<Picked | undefined> {
   if (!isLocalFile(id)) return;
   const current = live.get(id);
   const kept = current?.file ?? await pageStorage?.get(id) as Scoped | undefined;
-  if (kept?.scope === pickedScope() && kept.blob instanceof Blob && typeof kept.name === 'string') return kept;
+  if (kept && belongs(id, kept, kept.chatRef) && kept.blob instanceof Blob && typeof kept.name === 'string') return kept;
 }
 
 export async function localFileBlob(id: string): Promise<Blob | undefined> {
@@ -141,12 +155,17 @@ export async function localFileBlob(id: string): Promise<Blob | undefined> {
 }
 
 /** A remove that races a write goes last. */
-export async function forgetPicked(id: string): Promise<void> {
-  if (!isLocalFile(id)) return;
+export async function forgetPicked(id: string, chatRef?: string): Promise<void> {
+  if (!ownPick(id, chatRef)) return;
   const entry = live.get(id);
-  live.delete(id);
+  if (entry && !belongs(id, entry.file, chatRef)) return;
   await entry?.saved;
-  await pageStorage?.remove(id).catch(() => undefined);
+  const kept = await pageStorage?.get(id) as Scoped | undefined;
+  // A list can change while storage is reading. Never finish a removal on the strength of the old list.
+  if (chatRef && !(await import('./chat-target.ts')).resolveChat(chatRef)) return;
+  if (live.get(id) !== entry || !ownPick(id, chatRef) || (kept && !belongs(id, kept, chatRef))) return;
+  live.delete(id);
+  if (kept) await pageStorage?.remove(id).catch(() => undefined);
 }
 
 // Serialize transfers of a reference (draft -> queue) with disposal of the last reference.

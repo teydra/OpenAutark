@@ -7,11 +7,12 @@
 // Owns: these assertions only. Never: a real runtime (rpc.call and rpc.onOpen are fakes).
 
 import { test } from 'node:test';
+import { ref, showChats } from './bound-draft-chats.ts';
 import assert from 'node:assert/strict';
 import type { Message } from '../../../src/shared/model/chat.ts';
 import { rpc } from '../../../src/ui/lib/rpc.ts';
 
-const saves: Array<{ conversationId: string; text: string }> = [];
+const saves: Array<{ conversationId: string; chatRef: string; text: string }> = [];
 /** What the fake messages.list returns next. */
 let page: Message[] = [];
 (rpc as unknown as { onOpen: unknown }).onOpen = () => () => undefined;
@@ -21,9 +22,10 @@ let page: Message[] = [];
   return { ok: true };
 };
 const { loadSession } = await import('../../../src/ui/lib/session.ts');
-const connect = () => loadSession(async () => ({ kind: 'owner', secure: true, allowedMethods: [] }));
+const connect = () => loadSession(async () => ({ kind: 'owner', secure: true, chatRefs: true, allowedMethods: [] }));
 rpc.status.value = 'open';
 await connect();
+await showChats('cv_a', 'cv_b', 'cv_c', 'cv_page', 'cv_floor');
 const { clearDraft, draftFor, flushDraft, setReply, updateDraft } = await import('../../../src/ui/chat/composer/draft.ts');
 
 const row = (conversationId: string, seq: number, patch: Partial<Message> = {}) => ({
@@ -46,8 +48,9 @@ test('a reply stays with the draft until it is sent or cancelled, and is never s
   updateDraft('cv_a', { text: '' });
   assert.equal(draftFor('cv_a').value.replyTo, 'msg_quoted', 'an emptied field keeps the reply');
   flushDraft('cv_a');
-  assert.deepEqual(Object.keys(saves[0]).sort(), ['attachments', 'conversationId', 'text'], 'the saved draft carries no reply');
+  assert.deepEqual(Object.keys(saves[0]).sort(), ['attachments', 'chatRef', 'conversationId', 'text'], 'the saved draft carries no reply');
 
+  assert.equal(saves[0].chatRef, ref('cv_a'));
   setReply('cv_a', null);
   assert.equal('replyTo' in draftFor('cv_a').value, false, 'dropped');
   assert.equal(draftFor('cv_b').value.replyTo, undefined, 'per chat');

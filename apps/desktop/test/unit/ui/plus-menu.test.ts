@@ -53,7 +53,7 @@ test('the Plus menu greys nothing out: Task is always there and fills "/task " i
   const composer = read('chat/Composer.tsx');
   assert.doesNotMatch(composer, /canMakeTask/);
   assert.match(composer, /if \(!body\) composerFill\.value = \{ conversationId: chat\.id, text: '\/task ' \}/);
-  assert.match(composer, /level, setLevel: \(next: SendLevel\) => updateDraft\(chat\.id, \{ level: next \}\)/);
+  assert.match(composer, /level, setLevel: \(next: SendLevel\) => \{ if \(sameAuthor\(\)\) updateDraft\(chat\.id, \{ level: next \}\)/);
 });
 
 test('Plus › Secret is the composer\'s secret mode above the text, no dialog', () => {

@@ -14,7 +14,7 @@
 import { contextBridge, ipcRenderer } from 'electron';
 import type { IpcRendererEvent } from 'electron';
 import { IPC, PORT_MESSAGE, TITLE_BAR_HEIGHT } from '../shared/api/desktop.ts';
-import type { FolderPurpose, FolderSelection, BrokerStatus, BubbleHandleState, IpcResult, NavigateRequest, PickKind, RuntimeStatus, WorkforceDesktopApi } from '../shared/api/desktop.ts';
+import type { FolderPurpose, FolderSelection, BrokerStatus, BubbleHandleState, IpcResult, NavigateRequest, PickChat, PickKind, RuntimeStatus, WorkforceDesktopApi } from '../shared/api/desktop.ts';
 import type { FileRef, UpdateState } from '../shared/model/system.ts';
 import type { MacRightsStatus } from '../shared/model/mac-rights.ts';
 import { installMainWorld } from './main-world.ts';
@@ -149,7 +149,7 @@ const api: WorkforceDesktopApi = {
     screen: () => invoke<string>(IPC.captureScreen),
   },
   files: {
-    pick: (kind: PickKind) => invoke<FileRef[]>(IPC.filesPick, kind),
+    pick: (kind: PickKind, chat?: PickChat) => invoke<FileRef[]>(IPC.filesPick, kind, chat),
     pickFolder: <P extends FolderPurpose>(purpose: P) => invoke<FolderSelection<P> | null>(IPC.filesPickFolder, purpose),
     openPath: (fileId, reveal) => invoke<void>(IPC.filesOpen, fileId, reveal === true),
   },

@@ -9,8 +9,7 @@
 // load is asked for again when the connection opens.
 // 24.12.2026: in a phone app what was loaded or sent once is kept there (pwa/kept-files.ts) and read from there first, also
 // without a connection; two that ask for the same file at once share one load.
-// F-52 (wave 2): on a person's device a file for a chat goes up chunked with that chat's id – people
-// upload only into their own chats (runtime/people/uploads.ts); the owner's uploads are unchanged.
+// A chat file always uses chunks (also one small file from the owner): only that method binds the bytes to the chat.
 // Owns: base64 encoding, the inline/chunked choice, the preview URL cache, the size limits of reading a stored file.
 // Never: keeps file bytes in signals, or holds more than one chunk of a large file in memory.
 
@@ -22,8 +21,10 @@ import type { ParamsOf, ResultOf } from '../../shared/api/methods.ts';
 import type { Attachment } from '../../shared/model/chat.ts';
 import type { FileRef } from '../../shared/model/system.ts';
 import { newId } from '../../shared/ids.ts';
-import { isLocalFile, localFileBlob } from './local-file-store.ts';
-import { isPersonSession } from './people.ts';
+import { isLocalFile, localFileBlob, pickedScope } from './local-file-store.ts';
+import type { ChatTarget } from './chat-target.ts';
+import { checkAuthor, localAuthor } from './draft-author.ts';
+import { session } from './session.ts';
 import { FileTooLarge, GIVE_UP_MS, overLimit, PIECES, piecesOverLink, readOverLink, settled } from './file-link.ts';
 import { rpc, RpcError } from './rpc.ts';
 import { onPhoneLink } from '../pwa/phone-link.ts';
@@ -60,18 +61,36 @@ export function toBase64(bytes: Uint8Array): string {
  * Only one chunk is held in memory at a time, so long recordings never sit in RAM twice.
  * `onProgress` gets 0..1.
  */
-export async function uploadBlob(blob: Blob, name: string, onProgress?: (ratio: number) => void, via: UploadRpc = rpc, chunk = CHUNK_BYTES, conversationId?: string, beforeCall?: () => void): Promise<FileRef> {
+export async function uploadBlob(blob: Blob, name: string, onProgress?: (ratio: number) => void, via: UploadRpc = rpc, chunk = CHUNK_BYTES, target?: ChatTarget, beforeCall?: () => void): Promise<FileRef> {
   if (iosStoreTextOnly() && isAudioUpload(blob.type, name)) throw new UploadRefused('Audio uploads are unavailable in this app.');
+  // Capture before the first read. Keep non-chat callers independent of store.ts (which loads drafts and their file helpers).
+  if (target !== undefined && (!target?.conversationId || !target.chatRef)) throw new Error('Waiting for this chat to reconnect.');
+  const chat = target && { conversationId: target.conversationId, chatRef: target.chatRef };
+  const author = chat && localAuthor(), scope = chat && pickedScope(), connection = chat && session.peek();
+  const check = chat && (await import('./chat-target.ts')).checkChatTarget;
+  const guard = () => {
+    beforeCall?.();
+    if (chat && check) {
+      checkAuthor(author!);
+      if (scope !== pickedScope()) throw new Error('The active user changed. The upload stopped.');
+      if (connection !== session.peek()) throw new Error('Connect to attach the file.');
+      check(chat);
+    }
+  };
   const uploadId = newId('up');
   const mime = blob.type || undefined;
   const count = Math.max(1, Math.ceil(blob.size / chunk));
   for (let index = 0; index < count; index++) {
     const part = new Uint8Array(await blob.slice(index * chunk, (index + 1) * chunk).arrayBuffer());
     const final = index === count - 1;
-    beforeCall?.(); // after each read: the next call must not send this chunk on a different person's link
-    const result = await via.call('files.uploadChunk', { uploadId, index, dataBase64: toBase64(part), final, name, mime, ...(conversationId ? { conversationId } : {}) });
+    const dataBase64 = toBase64(part);
+    guard();
+    let result: ResultOf<'files.uploadChunk'>;
+    try { result = await via.call('files.uploadChunk', { uploadId, index, dataBase64, final, name, mime, ...chat }); }
+    finally { if (chat) guard(); } // neither a late answer nor a refusal is for another field
     onProgress?.((index + 1) / count);
     if (final) {
+      if (chat && onProgress) guard();
       if (!result.file) throw new UploadRefused('Upload did not finish.');
       return keepSent(result.file, blob, via);
     }
@@ -83,25 +102,31 @@ export async function uploadBlob(blob: Blob, name: string, onProgress?: (ratio: 
 export const MEDIA_MAX_BYTES = 300 * 1024 * 1024;
 
 /** One recording or video into the store for this chat, chunked (≤ 4 MB at a time in memory); `onProgress` gets 0..1, `beforeCall` as in UploadTarget. */
-export async function uploadMedia(blob: Blob, name: string, conversationId: string, onProgress?: (ratio: number) => void, via: UploadRpc = rpc, beforeCall?: () => void): Promise<Attachment> {
+export async function uploadMedia(blob: Blob, name: string, target: ChatTarget, onProgress?: (ratio: number) => void, via: UploadRpc = rpc, beforeCall?: () => void): Promise<Attachment> {
   if (blob.size > MEDIA_MAX_BYTES) throw new Error(`${name} is larger than 300 MB.`);
-  return toAttachment(await uploadBlob(blob, name, onProgress, via, CHUNK_BYTES, isPersonSession() ? conversationId : undefined, beforeCall));
+  if (!target?.chatRef || !target.conversationId) throw new Error('Waiting for this chat to reconnect.');
+  return toAttachment(await uploadBlob(blob, name, onProgress, via, CHUNK_BYTES, target, beforeCall));
 }
 
-/** Where an upload goes: the chat it is for (a person's device sends it with the upload). */
+/** Chat uploads carry both fields; other uploads may have just a guard. */
 export interface UploadTarget {
   conversationId?: string;
+  chatRef?: string;
   /** Check the intended recipient of the bytes immediately before every call, after the asynchronous read. */
   beforeCall?: () => void;
 }
 
-/** Uploads one file (≤ 20 MB): one frame up to `chunk` bytes (4 MB), chunked above; a person's file for a chat always chunked with its id. */
+/** Uploads one file (≤ 20 MB): one frame up to `chunk` bytes (4 MB), chunked above; a chat file always chunked with its reference. */
 export async function uploadRef(file: File | Blob, name?: string, via: UploadRpc = rpc, chunk = CHUNK_BYTES, target?: UploadTarget): Promise<FileRef> {
   if (file.size > MAX_FILE_BYTES) throw new UploadRefused(`${name ?? (file as File).name ?? 'File'} is larger than 20 MB.`);
   const fileName = name ?? (file as File).name ?? 'file';
   if (iosStoreTextOnly() && isAudioUpload(file.type, fileName)) throw new UploadRefused('Audio uploads are unavailable in this app.');
-  const forChat = target?.conversationId && isPersonSession() ? target.conversationId : undefined;
-  if (forChat || file.size > chunk) return uploadBlob(file, fileName, undefined, via, chunk, forChat, target?.beforeCall);
+  if (target && ('conversationId' in target || 'chatRef' in target)) {
+    const { conversationId, chatRef, beforeCall } = target;
+    if (!conversationId || !chatRef) throw new Error('Waiting for this chat to reconnect.');
+    return uploadBlob(file, fileName, undefined, via, chunk, { conversationId, chatRef }, beforeCall);
+  }
+  if (file.size > chunk) return uploadBlob(file, fileName, undefined, via, chunk, undefined, target?.beforeCall);
   const bytes = new Uint8Array(await file.arrayBuffer());
   target?.beforeCall?.();
   return keepSent(await via.call('files.upload', { name: fileName, mime: file.type || undefined, dataBase64: toBase64(bytes) }), file, via);

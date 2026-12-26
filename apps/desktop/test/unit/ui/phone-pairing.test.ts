@@ -2,7 +2,7 @@
 // the one before, not for one moment, and loses nothing unsent; every other start is as it was. The page is opened here as a
 // phone app opens it – the app's mark in the document, the storage in memory (memory-idb.ts) – and `shows` lists what stands
 // on it at every change.
-// Owns: these assertions (ui/pwa/pairing.ts, its use by pwa/device-copy.ts, chat/old-sends.ts and workspace/pages.ts). Never: a real page or phone –
+// Owns: these assertions (ui/pwa/pairing.ts, its use by pwa/device-copy.ts and workspace/pages.ts). Never: a real page or phone –
 // that the apps write the mark is theirs to test (apps/android OwnUiTest, apps/ios UiTests).
 
 import { test, type TestContext } from 'node:test';
@@ -56,8 +56,6 @@ const { session } = await import('../../../src/ui/lib/session.ts');
 const { allAgents, cachedAt, conversations, forgetChat, loaded, messages, messagesFor, settings, systemInfo } = await import('../../../src/ui/lib/store.ts');
 const { dropTask, taskViews } = await import('../../../src/ui/lib/task-map.ts');
 const { draftText, seedDrafts } = await import('../../../src/ui/chat/composer/draft.ts');
-const { claimOldLines } = await import('../../../src/ui/chat/old-sends.ts');
-const { pageStorage } = await import('../../../src/ui/lib/outbox.ts');
 
 const kept = () => JSON.parse(entries.get(PAIRING_KEY) ?? 'null') as unknown;
 const keep = (first: string, now: string) => { entries.set(PAIRING_KEY, JSON.stringify({ first, now })); };
@@ -67,8 +65,8 @@ const snapshot = (extra: Record<string, unknown> = {}) => ({
   systemInfo: { deviceName: 'Office-PC' }, conversations: [], agents: [], tasks: [], accounts: [], usage: [],
   people: [{ id: 'human', name: 'Olga', avatar: { kind: 'initials', value: 'O' } }], drafts: { ch_0: 'Olga writes' }, secretDrafts: {}, draftFiles: {}, calendarWindow: null, ...extra,
 });
-/** As it is written now ('offline-scoped'): it says whose drafts it holds. The one above is an older version's ('offline'). */
-const scoped = (extra: Record<string, unknown> = {}) => snapshot({ draftScope: 'owner', ...extra });
+/** Bound snapshot: both the pairing scope and each field's permanent chat are known. */
+const scoped = (extra: Record<string, unknown> = {}) => snapshot({ draftScope: 'owner', scope: 'device:', draftRefs: { ch_0: 'garden' }, ...extra });
 
 /** Never sent, or read by its author's start (the snapshots): these stay, whoever is paired. */
 const STAYS: Array<[string, unknown]> = [
@@ -93,7 +91,7 @@ const shows = (): string[] => [
 const OLGAS = ['a session', 'settings', 'a PC', 'Olga', 'Mara', 'Garden', 'Water it', 'line 0', 'line 1', 'Olga writes'];
 
 function blank(): void {
-  seedDrafts({}); // while her session names whose they are
+  seedDrafts({ draftScope: 'owner', draftRefs: {} }); // while her session names whose they are
   loaded.value = false;
   for (const one of [cachedAt, session, settings, systemInfo, calendarWindow]) one.value = null;
   people.value = [];
@@ -121,12 +119,12 @@ async function olgasPhone(t: TestContext) {
   const unit = (kind: string, id: string, s: Record<string, unknown>) => idb.rows.set(`unit:${kind}/${id}`, { l: 1, at: 1, by: 'dev_a', s: { id, created_at: 1, updated_at: 1, ...s } });
   unit('agents', 'ag_mara', { name: 'Mara', role: '', avatar: '{"kind":"initials","value":"MA","color":1}', mode: 'decide', skills: '[]', status: 'active' });
   unit('conversations', 'ch_0', {
-    title: 'Garden', title_named: 1, space_id: null, created_by: 'human', pinned: 0, settings: '{}', archived_at: null,
+    chat_ref: 'garden', title: 'Garden', title_named: 1, space_id: null, created_by: 'human', pinned: 0, settings: '{}', archived_at: null,
     members: ['human', 'ag_mara'].map((id) => ({ member_id: id, kind: id === 'human' ? 'human' : 'agent', role: 'member', read_id: null, joined_at: 1, left_at: null })),
   });
   for (const n of [0, 1]) {
     unit('messages', `msg_${n}`, {
-      conversation_id: 'ch_0', author_id: 'ag_mara', author_kind: 'agent', kind: 'text', body: `line ${n}`, reply_to: null, run_id: null, task_id: null,
+      conversation_id: 'ch_0', chat_ref: 'garden', author_id: 'ag_mara', author_kind: 'agent', kind: 'text', body: `line ${n}`, reply_to: null, run_id: null, task_id: null,
       attachments: '[]', mentions: '[]', priority: 'normal', state: 'final', silent: 0, meta: '{}', created_at: 1 + n, edited_at: null,
     });
   }
@@ -201,13 +199,17 @@ test('the new pairing keeps its own copies from then on, and its next start show
   const { start } = await olgasPhone(t);
   keep(OLD, OLD);
   await ownCopies();
-  await idbCopyStore.writeApp(scoped({ settings: { profile: { name: 'Nils' } }, people: [], drafts: { ch_0: 'Nils writes' } }) as unknown as AppCopy);
+  idb.rows.set('unit:conversations/ch_0', { l: 1, at: 1, by: 'dev_b', s: {
+    id: 'ch_0', chat_ref: 'new', title: 'Project', title_named: 1, space_id: null, created_by: 'human',
+    pinned: 0, settings: '{}', archived_at: null, created_at: 1, updated_at: 1, members: [],
+  } });
+  await idbCopyStore.writeApp(scoped({ draftRefs: { ch_0: 'new' }, settings: { profile: { name: 'Nils' } }, people: [], drafts: { ch_0: 'Nils writes' } }) as unknown as AppCopy);
   assert.equal(await ownCopies(), true);
-  assert.deepEqual((await start()).drawn, ['a session', 'settings', 'a PC', 'Nils writes']);
+  assert.deepEqual((await start()).drawn, ['a session', 'settings', 'a PC', 'Project', 'Nils writes']);
   assert.equal(settings.peek()?.profile.name, 'Nils');
 });
 
-test('a line an earlier version kept without a name goes to who wrote it, not to who paired the phone since', async (t) => {
+test('a new pairing leaves the earlier unnamed line untouched', async (t) => {
   await olgasPhone(t);
   const line = (id: string) => ({ id, conversationId: 'ch_0', at: 1, text: 'on its way', attachments: [], secrets: [], level: 'normal', body: 'on its way', mentions: [], as: 'normal' });
   const older = snapshot({ session: { kind: 'person', person: { id: 'per_olga' } } });
@@ -217,9 +219,8 @@ test('a line an earlier version kept without a name goes to who wrote it, not to
   keep(OLD, OLD);
   assert.equal(await ownCopies(), true);
   await idbCopyStore.writeApp(scoped({ session: { kind: 'person', person: { id: 'per_nils' } } }) as unknown as AppCopy);
-  assert.equal(idb.rows.get('offline'), older, 'the only row that says whose the line is');
-  await claimOldLines(pageStorage!);
-  assert.deepEqual(idb.rows.get('chat:msg_1'), { ...line('msg_1'), recordKey: 'composer:person:per_olga:ch_0' });
+  assert.equal(idb.rows.get('offline'), older, 'the previous snapshot stays untouched');
+  assert.deepEqual(idb.rows.get('chat:msg_1'), line('msg_1'));
 });
 
 test('a removed phone keeps nothing a PC showed or a file it kept, and still has what was never sent', async (t) => {
@@ -297,15 +298,15 @@ test('a page of an earlier pairing that is still open writes no copies over the 
   const write = async () => {
     idb.wrote.length = 0;
     await idbCopyStore.writeApp(scoped() as unknown as AppCopy);
-    await idbCopyStore.writeChat('ch_0', { v: COPY_VERSION, at: 1, list: [] });
+    await idbCopyStore.writeChat('ch_0', { v: COPY_VERSION, at: 1, chatRef: 'garden', list: [] });
     return [...idb.wrote];
   };
   keep(HERE, 'c'.repeat(32));
   assert.deepEqual(await write(), []);
   keep(HERE, HERE);
-  assert.deepEqual(await write(), ['offline-scoped', 'chat-lines:ch_0']);
-  assert.equal((idb.rows.get('offline-scoped') as { pairing?: string }).pairing, HERE);
-  assert.equal(idb.rows.get('offline'), older, 'the older snapshot is never written again: it alone says whose the old lines are (chat/old-sends.ts)');
+  assert.deepEqual(await write(), ['offline-bound-v2', 'chat-lines:ch_0']);
+  assert.equal((idb.rows.get('offline-bound-v2') as { pairing?: string }).pairing, HERE);
+  assert.equal(idb.rows.get('offline'), older, 'the older snapshot is never written again');
 });
 
 test('an app that gives no mark (older than this page): everything as before', async (t) => {

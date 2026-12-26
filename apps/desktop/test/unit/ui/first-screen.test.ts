@@ -157,6 +157,61 @@ test('the first screen stands while the history is still being read: the list wi
   assert.deepEqual(calls, []);
 });
 
+test('a reused number cannot join a stale preview or index to the next chat, including a split feed', async (t) => {
+  const store = new Store(), id = 'ch_0';
+  const chat = (ref: string) => ({ ...chatRow(id), chat_ref: ref, title: ref });
+  const line = (n: number, ref: string) => ({ ...lineRow(id, n, ref), chat_ref: ref });
+  const saved = (kind: string, key: string, s: object) => store.data.set('unit:' + kind + '/' + key, { l: 1, at: START, by: 'dev_a', s });
+  saved('conversations', id, chat('first'));
+  saved('messages', lineId(id, 1), line(1, 'first'));
+  const { open, usedBefore, says, calls } = phone(t, store, id);
+  await usedBefore();
+  assert.deepEqual(bodies(id), ['first']);
+
+  // The app died after a conversation unit changed but before either shortcut was saved.
+  saved('conversations', id, chat('second'));
+  store.hold();
+  const { page, stands, whole } = open();
+  assert.equal(await stands(), true);
+  assert.equal(chatOf(id)?.chatRef, 'second');
+  assert.equal(chatOf(id)?.last, undefined);
+  assert.deepEqual(bodies(id), []);
+  store.release();
+  await whole;
+  assert.deepEqual(bodies(id), [], 'not even after reading the whole history');
+
+  await says(page, ['messages', lineId(id, 2), line(2, 'second')]);
+  await page.dropOld(id, timeOf(4), 'first');
+  await page.dropOld(id, timeOf(4));
+  assert.deepEqual(bodies(id), ['second'], 'neither stale nor unbound cleanup crosses a number change');
+  await says(page, ['messages', lineId(id, 3), line(3, 'third')]);
+  assert.deepEqual(bodies(id), ['second'], 'the next line arrived before its parent');
+  await says(page, ['conversations', id, chat('third')]);
+  assert.deepEqual(bodies(id), ['third']);
+  await says(page, ['conversations', id, chat('second')]);
+  assert.deepEqual(bodies(id), ['second'], 'a sampled parent wins again without another message event');
+  await says(page, ['messages', lineId(id, 3), null], ['conversations', id, chat('third')]);
+  assert.deepEqual(bodies(id), [], 'a deleted waiting line stays gone');
+  assert.deepEqual(calls, []);
+});
+
+test('same message version, changed sampled parent: the first screen object is not proof', async (t) => {
+  const store = new Store(), id = 'ch_0', key = 'unit:messages/' + lineId(id, 1);
+  const held = (s: object) => ({ l: 1, at: START, by: 'dev_a', s });
+  store.data.set('unit:conversations/' + id, held({ ...chatRow(id), chat_ref: 'one' }));
+  store.data.set(key, held({ ...lineRow(id, 1, 'shown'), chat_ref: 'one', meta: '{"chatRef":"older"}' }));
+  const { open, usedBefore } = phone(t, store, id);
+  await usedBefore();
+  store.hold();
+  const { whole, stands } = open();
+  assert.equal(await stands(), true);
+  assert.deepEqual(bodies(id), ['shown'], 'the sampled parent, not the original send receipt, decides display');
+  store.data.set(key, held({ ...lineRow(id, 1, 'shown'), chat_ref: 'two' }));
+  store.release();
+  await whole;
+  assert.deepEqual(bodies(id), []);
+});
+
 test('a chat tapped while the history is still being read shows its newest lines', async (t) => {
   const store = new Store();
   fill(store, { chats: 30 });

@@ -75,7 +75,7 @@ function phone(t: { after(fn: () => void): void }, { grant = 1e12 } = {}) {
   const put = (s: Record<string, unknown>) => { const list = messagesFor(String(s.conversation_id)); list.value = [...list.peek(), { id: s.id, conversationId: s.conversation_id, body: s.body, attachments: JSON.parse(String(s.attachments)), createdAt: s.created_at } as unknown as Message]; };
   t.after(() => { stop(); Object.assign(rpc, real); rpc.status.value = 'connecting'; });
   return {
-    pc, put, clock,
+    pc, put, clock, take,
     lines: (...rows: ReturnType<typeof row>[]) => take(rows.map((s) => ({ k: 'messages', id: s.id, s }))),
     gone: (...ids: string[]) => take(ids.map((id) => ({ k: 'messages', id, s: null }))),
     lost: (chat: string) => take([{ k: 'conversations', id: chat, s: null }]),
@@ -309,6 +309,23 @@ test('a deleted message takes its picture and its voice message along, but not a
   on.lost('c2');
   await settle();
   assert.equal(holdsFile('both'), false, 'a chat this person lost');
+});
+
+test('a line moves as the old chat goes: its held sound stays with the new chat across restart', async (t) => {
+  const on = phone(t);
+  on.lines(row('m1', 'c1', [voice('v1')]));
+  await readStored('v1', PREVIEW_MAX);
+  await settle();
+  assert.equal(holdsFile('v1'), true);
+  on.take([{ k: 'conversations', id: 'c1', s: null }, { k: 'messages', id: 'm1', s: row('m1', 'c2', [voice('v1')]) }]);
+  await settle();
+  on.restart();
+  on.lost('c1');
+  await settle();
+  assert.equal(holdsFile('v1'), true);
+  on.lost('c2');
+  await settle();
+  assert.equal(holdsFile('v1'), false);
 });
 
 test('a message deleted while the app was closed takes its files along at the next start', async (t) => {

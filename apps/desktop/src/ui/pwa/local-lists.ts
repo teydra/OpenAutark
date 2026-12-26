@@ -18,7 +18,7 @@ const NEXT_CHATS = 12;
 export interface ShownLine { line: Message; stamp: string }
 
 /** Which version of a row this is. */
-export const stampOf = (row: HeldRow): string => `${row.l}/${row.at}/${row.by}`;
+export const stampOf = (row: HeldRow): string => JSON.stringify([row.l, row.at, row.by, row.s.conversation_id, row.s.chat_ref]);
 
 /** Awaited between two steps of a long work: gives the page its turn once the work has held it for SLICE_MS. */
 export function turns(): () => Promise<void> | undefined {

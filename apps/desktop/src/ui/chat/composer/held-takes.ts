@@ -7,11 +7,16 @@
 import type { Attachment } from '../../../shared/model/chat.ts';
 import type { FileRef } from '../../../shared/model/system.ts';
 import { dictation, dictationNote } from '../../lib/dictation.ts';
-import { authorConnected, checkAuthor } from '../../lib/draft-author.ts';
+import { resolveChat } from '../../lib/chat-target.ts';
+import { pageStorage } from '../../lib/outbox.ts';
+import { takeUpload } from '../../lib/take-chat.ts';
+import { recordKeyFor } from '../../pwa/take-rows.ts';
+import { valid } from '../outbox-line.ts';
+import { authorConnected, localAuthor } from '../../lib/draft-author.ts';
 import { toAttachment, uploadRef } from '../../lib/files.ts';
 import { heldAttachment, heldKey, HELD_PREFIX, takeStore, type HeldTake } from '../../lib/take-store.ts';
 import { dismissToastsWhere, pushToast, toasts, type Toast } from '../../lib/toasts.ts';
-import { draftFor, draftsReady, draftsSeeded, saveDraftLocally, updateDraft } from './draft.ts';
+import { draftFor, draftKnown, draftsReady, draftsSeeded, saveDraftLocally, updateDraft } from './draft.ts';
 import { fieldTake, keepOf } from './field-words.ts';
 import type { TakeEnd } from './take-outcome.ts';
 import { busy, dictating, stay, transcribing, waitFor } from './take-wait.ts';
@@ -101,24 +106,50 @@ export function uploadedChip(attachment: Attachment): Attachment {
   return uploaded;
 }
 
+/** Only a bound chat can reclaim a chat recording. A utility draft is not a chat. */
+function destination(held: HeldTake): string | undefined {
+  if (held.chatRef) return resolveChat(held.chatRef)?.conversationId;
+  return held.owner?.startsWith('local:') ? held.owner : undefined;
+}
+
+/** A page may have closed after persisting the Send but before dropping its pieces. */
+async function free(held: HeldTake, author: string): Promise<boolean> {
+  if (!held.chatRef) return !held.owner || !!keepOf(held.owner) || !!destination(held);
+  if (!destination(held)) return false;
+  const key = recordKeyFor(author, held.chatRef);
+  try {
+    const rows = await pageStorage?.values('chat-v2:' + key + ':') ?? [];
+    return !rows.some((row) => valid(row) && row.recordKey === key && row.chatRef === held.chatRef && !row.refused && row.held?.[HELD_PREFIX + held.key]);
+  } catch { return false; }
+}
+
 /** Uploads the pieces this person's page held while the link was down; each one's chip becomes the uploaded file (a field's: a toast, and a chip where its line keeps it). */
 export function flushHeld(): void {
-  const { author } = stay;
-  const upload = async (blob: Blob, name: string, _owner: string | undefined, key: string): Promise<FileRef> => {
+  const here = stay, { author } = here;
+  if (localAuthor() !== author) return;
+  const upload = async (blob: Blob, name: string, _owner: string | undefined, key: string, chatRef?: string): Promise<FileRef> => {
+    const target = takeUpload(author, chatRef);
     const known = uploadedRefs.get(key);
     if (known) return known;
-    const ref = await uploadRef(blob, name, undefined, undefined, { beforeCall: () => checkAuthor(author) });
-    if (author === stay.author) uploadedRefs.set(key, ref);
+    const ref = await uploadRef(blob, name, undefined, undefined, target);
+    target?.beforeCall?.();
+    if (here === stay) uploadedRefs.set(key, ref);
     return ref;
   };
-  void takeStore.flush(upload, landHeld, () => authorConnected() && draftsSeeded.peek());
+  const ready = () => here === stay && authorConnected();
+  void takeStore.flush(upload, landHeld, ready, async (held) => {
+    if (!await free(held, author) || !ready() || !takeStore.available(held, author)) return false;
+    if (held.chatRef && !draftsSeeded.peek()) return false;
+    try { takeUpload(author, held.chatRef); return true; } catch { return false; }
+  });
 }
 
 /** A held piece is on the PC: false keeps its bytes on this device, because its take still runs or this device has not saved its draft yet. */
 async function landHeld(held: HeldTake, ref: FileRef): Promise<boolean> {
   const attachment = toAttachment(ref);
-  const line = keepOf(held.owner);
-  const landed = !held.owner || line ? landInField(held, attachment, line) : await landAsChip(held, held.owner, attachment);
+  const line = held.chatRef ? undefined : keepOf(held.owner);
+  const owner = destination(held);
+  const landed = !held.chatRef && (!held.owner || line) ? landInField(held, attachment, line) : !!owner && await landAsChip(held, owner, attachment);
   if (landed) uploadedRefs.delete(held.key);
   return landed;
 }
@@ -148,7 +179,9 @@ async function landAsChip(held: HeldTake, owner: string, attachment: Attachment)
     if (!there) updateDraft(owner, { attachments: [...list, attachment] });
   }
   handed.add(held.key);
-  return owner.startsWith('local:') || saveDraftLocally(owner);
+  const here = stay;
+  const saved = owner.startsWith('local:') || await saveDraftLocally(owner);
+  return saved && here === stay && localAuthor() === here.author && destination(held) === owner;
 }
 
 /** The held pieces of whoever is here are chips of their drafts again (after a reload, or once that person is back), then they upload. */
@@ -160,13 +193,19 @@ export async function restoreHeld(): Promise<void> {
     ready = draftsReady(); // another person's drafts are being read since
   }
   const list = await takeStore.list();
-  if (here !== stay || !draftsSeeded.peek()) return; // voice.ts asks again
-  here.restored = true;
+  if (here !== stay || localAuthor() !== here.author) return;
+  here.restored = draftsSeeded.peek();
   for (const held of list) {
-    if (!held.owner || keepOf(held.owner) || handed.has(held.key)) continue; // a line's piece joins it once uploaded
-    if (held.at > here.since && busy(held.owner)) continue; // the running take's own: it puts them in
-    const { attachments } = draftFor(held.owner).peek();
-    if (!attachments.some((entry) => entry.fileId === HELD_PREFIX + held.key)) updateDraft(held.owner, { attachments: [...attachments, heldAttachment(held)] });
+    if (!destination(held) || (!held.chatRef && keepOf(held.owner)) || !await free(held, here.author)) continue;
+    if (here !== stay || localAuthor() !== here.author) return;
+    const owner = destination(held);
+    if (!owner || handed.has(held.key) || !takeStore.available(held, here.author)) continue;
+    if (held.at >= here.since && busy(owner)) continue; // the running take's own: it puts them in
+    const { attachments } = draftFor(owner).peek();
+    // A row this device already knows can recover offline. Don't turn an untouched, still blank
+    // placeholder into a save that would overwrite the PC's words when they arrive.
+    if (held.chatRef && !draftKnown(owner)) continue;
+    if (!attachments.some((entry) => entry.fileId === HELD_PREFIX + held.key)) updateDraft(owner, { attachments: [...attachments, heldAttachment(held)] });
   }
   flushHeld();
 }

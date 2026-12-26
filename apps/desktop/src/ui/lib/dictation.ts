@@ -42,7 +42,7 @@ import { directHearing } from './dictation-direct.ts';
 import { dictationProblem, fallbackNote, SMALL_MODEL_NOTE, TOO_LONG_NOTE } from './dictation-notes.ts';
 import { DictationCancelled, errorText, KEEP_TAKE_MS, keptOf, TakeNotTranscribed } from './dictation-take.ts';
 import type { DictationDeps, DictationResult, HeardPiece, HearOptions, KeptPiece, Stored, Take, TakeFile, TakePiece } from './dictation-take.ts';
-import { authorConnected, checkAuthor, localAuthor } from './draft-author.ts';
+import { authorConnected, localAuthor } from './draft-author.ts';
 import { MAX_FILE_BYTES, uploadRef } from './files.ts';
 import { liveMicrophone } from './live-microphone.ts';
 import { openMicrophone } from './microphone.ts';
@@ -54,6 +54,7 @@ import { unanswered } from './rpc-error.ts';
 import { supportsVoicedWindow } from './session.ts';
 import { accounts } from './store.ts';
 import { CompactTake } from './ogg-opus.ts';
+import { takeHere, takeUpload } from './take-chat.ts';
 import { takeName } from './take-name.ts';
 import { PieceCutter, joinPieces, type Piece } from './take-pieces.ts';
 import { takeStore } from './take-store.ts';
@@ -137,7 +138,7 @@ export class Dictation {
     const take = this.stopTake();
     if (!take) return { text: '' };
     if (language !== undefined) take.options.language = language;
-    if (chatId) take.options.chatId = chatId; // context for a listening model
+    if (chatId) take.options.chatId ??= chatId; // only the local stop/discard key
     return this.end(take, () => this.resultOf(take, sound));
   }
 
@@ -209,17 +210,24 @@ export class Dictation {
    * voiced piece is held under its author – a short one, an uploaded one and one already heard too, since no field gets its words now.
    * It means the running take and all that still end; with `of`, a finish()'s or keep()'s answer (or error), the take behind that.
    */
-  async leave(of?: object): Promise<void> {
+  async leave(of?: object, chatRef?: string): Promise<void> {
     const takes: Take[] = [];
     if (of) {
       const take = this.ended.get(of);
       if (take) takes.push(take);
     } else {
-      this.starts += 1;
-      const running = this.stopTake();
-      takes.push(...this.ending, ...(running ? [running] : []));
-      this.heardTake = null; // nobody else sees its words
-      this.heardPieces.value = [];
+      // A moved chat must not stop another draft or a field sharing this microphone.
+      const leaving = (take: Take | null) => !chatRef || take?.options.chatRef === chatRef;
+      if (leaving(this.take)) {
+        this.starts += 1;
+        const running = this.stopTake();
+        if (running) takes.push(running);
+      }
+      takes.push(...[...this.ending].filter(leaving));
+      if (leaving(this.heardTake)) {
+        this.heardTake = null; // nobody else sees its words
+        this.heardPieces.value = [];
+      }
     }
     const pieces = takes.flatMap((take) => { take.cancelled = true; return take.pieces.filter((piece) => !piece.voiceless); });
     await Promise.all(pieces.map((piece) => (piece.stored = this.holdPiece(piece, new Error('The recording waits for the person who recorded it.'), true))));
@@ -231,9 +239,9 @@ export class Dictation {
   }
 
   /** Hears one stored file again ("Transcribe again" on a kept piece); `author`: whose recording it is. */
-  async hear(fileId: string, options: { language?: string; chatId?: string; author?: string } = {}): Promise<MarkedText> {
+  async hear(fileId: string, options: Pick<HearOptions, 'language' | 'chatId' | 'chatRef' | 'author'> = {}): Promise<MarkedText> {
     const language = languageHint(options.language);
-    const heard = await this.deps.transcribe({ fileId, ...this.windowParams(options.author), ...(language ? { language } : {}), ...(options.chatId ? { chatId: options.chatId } : {}) }, options.author);
+    const heard = await this.deps.transcribe({ fileId, ...this.windowParams(options.author), ...(language ? { language } : {}) }, options.author, options.chatRef);
     return markedOf(heard);
   }
 
@@ -249,9 +257,9 @@ export class Dictation {
   }
 
   /** Discards the stopped takes of `chatId` whose answer is still awaited ("Cancel transcription"): a later leave() must not bring them back. */
-  discard(chatId: string): void {
+  discard(chatId: string, chatRef?: string): void {
     for (const take of [...this.ending]) {
-      if (take.options.chatId !== chatId) continue;
+      if (take.options.chatId !== chatId || take.options.chatRef !== chatRef) continue;
       this.ending.delete(take);
       this.forget(take);
     }
@@ -261,7 +269,7 @@ export class Dictation {
   private forget(take: Take): void {
     take.cancelled = true;
     this.compact.get(take)?.cancel();
-    for (const piece of take.pieces) void piece.stored?.then((stored) => { if ('held' in stored) this.deps.drop?.(stored.held.key, piece.author); });
+    for (const piece of take.pieces) void piece.stored?.then((stored) => { if ('held' in stored) this.deps.drop?.(stored.held.key, piece.author, piece.chatRef); });
   }
 
   private heard(take: Take, samples: Float32Array, rate: number, nativePcm?: Uint8Array): void {
@@ -287,7 +295,7 @@ export class Dictation {
     const voiced = native ? span !== null : pcmHasVoice(piece.pcm);
     // Keep the full WAV for recovery. The PC derives the same window from that WAV.
     const file = this.fileOf(piece.pcm, new Date(take.startedAt), take.pieces.length + 1);
-    const entry: TakePiece = { file, lengthMs: piece.ms, sound: piece.sound, owner: take.options.owner, author: take.options.author, tried: false, ...(voiced ? {} : { voiceless: true as const }) };
+    const entry: TakePiece = { file, lengthMs: piece.ms, sound: piece.sound, owner: take.options.owner, author: take.options.author, chatRef: take.options.chatRef, tried: false, ...(voiced ? {} : { voiceless: true as const }) };
     if (span && span.length < piece.pcm[0].length) {
       entry.recognition = span;
     }
@@ -312,14 +320,14 @@ export class Dictation {
   /** Uploads a piece; with the link down (or the upload failing) a piece worth keeping is held in this page. */
   private async store(piece: TakePiece): Promise<Stored> {
     if (this.deps.offline?.(piece.author)) return this.holdPiece(piece, new Error('The connection is down: the recording uploads once it is back.'));
-    try { return { ref: await this.deps.upload(piece.file.blob, piece.file.name, piece.author) }; } catch (error) { return this.holdPiece(piece, error); }
+    try { return { ref: await this.deps.upload(piece.file.blob, piece.file.name, piece.author, piece.chatRef) }; } catch (error) { return this.holdPiece(piece, error); }
   }
 
   /** Holds a piece in this page under its author, once, whoever asks for it; one too short to keep only with `all` (leave). `error`: why, when it is not held. */
   private holdPiece(piece: TakePiece, error: unknown, all = false): Promise<Stored> {
     if (!piece.holding && (!this.deps.hold || (!all && piece.lengthMs < KEEP_TAKE_MS))) return Promise.resolve({ error });
     return piece.holding ??= (async (): Promise<Stored> => {
-      try { return { held: await this.deps.hold!(piece.file.blob, piece.file.name, piece.owner, piece.author) }; } catch { return { error }; }
+      try { return { held: await this.deps.hold!(piece.file.blob, piece.file.name, piece.owner, piece.author, piece.chatRef) }; } catch { return { error }; }
     })();
   }
 
@@ -333,11 +341,12 @@ export class Dictation {
     const language = languageHint(take.options.language);
     const span = piece.recognition;
     delete piece.recognition;
-    if (this.deps.direct?.ready()) {
+    const allowed = () => !take.cancelled && takeHere(piece.author, piece.chatRef);
+    if (this.deps.direct?.ready() && allowed()) {
       const recognition = span ? new Blob([pcm16Wav([span], PCM_RATE).buffer as ArrayBuffer], { type: 'audio/wav' }) : piece.file.blob;
-      const said = await this.deps.direct.hear(recognition, language).catch(() => undefined);
+      const said = await this.deps.direct.hear(recognition, language, allowed).catch(() => undefined);
       if (take.cancelled) return;
-      if (said !== undefined) {
+      if (said !== undefined && allowed()) {
         const text = isOnlyAccountName(said, accountTerms(accounts.value)) ? '' : said; // 08.12.2026: the plan's made-up login name (hint.ts)
         piece.heard = { text };
         this.tell(take, { ms: piece.lengthMs, text });
@@ -353,9 +362,8 @@ export class Dictation {
     }
     const earlier = take.pieces.slice(0, take.pieces.indexOf(piece)).flatMap((other) => other.heard ? [other.heard] : []);
     const before = joinPieces(earlier).text.slice(-BEFORE_CHARS);
-    const chatId = take.options.chatId;
     try {
-      const heard = await this.deps.transcribe({ fileId: stored.ref.id, ...(span ? this.windowParams(piece.author) : {}), ...(language ? { language } : {}), ...(chatId ? { chatId } : {}), ...(before ? { before } : {}) }, piece.author);
+      const heard = await this.deps.transcribe({ fileId: stored.ref.id, ...(span ? this.windowParams(piece.author) : {}), ...(language ? { language } : {}), ...(before ? { before } : {}) }, piece.author, piece.chatRef);
       piece.heard = markedOf(heard);
       if (heard?.words?.length) piece.words = heard.words;
       if (heard?.planMissed && heard.by && heard.by !== 'plan') piece.missedBy = heard.by;
@@ -368,7 +376,7 @@ export class Dictation {
       if (!take.cancelled && piece.lengthMs >= KEEP_TAKE_MS && this.deps.lost?.(error)) {
         const { blob, name } = piece.file;
         if (this.deps.hold && this.deps.offline?.(piece.author)) piece.stored = this.holdPiece(piece, error);
-        else void this.deps.upload(blob, name, piece.author).catch(() => undefined);
+        else void this.deps.upload(blob, name, piece.author, piece.chatRef).catch(() => undefined);
       }
     }
   }
@@ -408,17 +416,17 @@ export class Dictation {
 export const dictation = new Dictation({
   problem: dictationProblem,
   openMicrophone: (onSamples, signal, onLost) => withPhoneAudio(onSamples, () => liveMicrophone(onSamples, (blocks) => openMicrophone(blocks, { sampleRate: PCM_RATE, blockMs: BLOCK_MS, plain: true, watched: true })), signal, onLost),
-  upload: (blob, name, author) => uploadRef(blob, name, undefined, undefined, author === undefined ? undefined : { beforeCall: () => checkAuthor(author) }),
-  transcribe: async (params, author) => {
-    if (author !== undefined) checkAuthor(author);
+  upload: async (blob, name, author, chatRef) => uploadRef(blob, name, undefined, undefined, takeUpload(author, chatRef)),
+  transcribe: async (params, author, chatRef) => {
+    takeUpload(author, chatRef);
     return rpc.call('voice.transcribe', params);
   },
   now: () => Date.now(),
   lost: (error) => unanswered(error, rpc.status.peek() === 'open'),
   // A call made now would wait in rpc's queue and could go out as somebody else: hold the piece instead.
   offline: (author) => (author === undefined ? rpc.status.peek() !== 'open' : author !== untracked(localAuthor) || !authorConnected()),
-  hold: (blob, name, owner, author) => takeStore.hold(blob, name, owner, author),
-  drop: (key, author) => void takeStore.drop(key, author),
+  hold: (blob, name, owner, author, chatRef) => takeStore.hold(blob, name, owner, author, chatRef),
+  drop: (key, author, chatRef) => void takeStore.drop(key, author, chatRef),
   notice: (note) => pushToast({ ...note, tone: 'info' }, 8000),
   direct: directHearing(),
 });

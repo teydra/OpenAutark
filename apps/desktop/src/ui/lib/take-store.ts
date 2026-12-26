@@ -1,5 +1,5 @@
 // B-082 (decision 6): a dictation piece whose upload failed (link down, phone offline) waits here – in the page's one
-// outbox (lib/outbox.ts, 'held-dictation:<author>:<key>'), so it plays at once and survives a reload. flush() uploads the held
+// outbox (lib/outbox.ts, 'held-dictation-v2:<author>:<key>' for chats), so it plays at once and survives a reload. flush() uploads the held
 // pieces, oldest first, once the link is back; each one uploaded leaves the store and is reported (composer/voice.ts
 // swaps its chip for the uploaded file). In a draft a held piece is an audio chip whose fileId is HELD_PREFIX + key
 // (no file id: the runtime never stores it in a draft) and whose type is the piece's own (a WAV – the one format, Einfach-
@@ -16,8 +16,19 @@ import { Outbox, pageStorage, type Delivered, type Delivery, type KeyValue } fro
 
 /** A held piece's chip fileId starts with this ('/' never occurs in a file id). */
 export const HELD_PREFIX = 'held/';
+// Even the chip id identifies its scope. A copied chip cannot claim, play or discard a different draft's bytes.
+export function boundPiece(scope: string, chatRef: string, id: string): string {
+  return `v2/${encodeURIComponent(scope)}/${encodeURIComponent(chatRef)}/${id}`;
+}
+
+export function isHeldFor(key: string, scope: string, chatRef: string): boolean {
+  const prefix = boundPiece(scope, chatRef, '');
+  return !!scope && !!chatRef && key.startsWith(prefix) && key.length > prefix.length && !key.slice(prefix.length).includes('/');
+}
+
 // The old dictation:<key> entries have no trustworthy author. Keep them intact, never guess.
-type Upload = (blob: Blob, name: string, owner: string | undefined, key: string) => Promise<FileRef>;
+type Upload = (blob: Blob, name: string, owner: string | undefined, key: string, chatRef?: string) => Promise<FileRef>;
+type Accept = (held: HeldTake) => Promise<boolean>;
 type Report = (held: HeldTake, ref: FileRef) => unknown; // false: the draft has not been saved; keep the bytes
 
 export interface HeldTake {
@@ -28,6 +39,8 @@ export interface HeldTake {
   at: number;
   /** The draft whose chip it is; absent for a field that cannot hold a chip. */
   owner?: string;
+  /** A bound piece follows this reference, never its original chat number (owner). */
+  chatRef?: string;
   /** The piece's type: audio/wav (an older page may have held audio/ogg). */
   mime?: string;
 }
@@ -49,24 +62,43 @@ class AuthorTakes {
   private readonly dropped = new Set<string>();
   /** Of those, the ones a Send has: their bytes stay until it drops them itself. */
   private readonly taken = new Set<string>();
+  // A Send can claim and return a piece while a previous upload is still in flight.
+  private readonly returned = new Map<string, Stored>();
   private readonly delivery: Delivery;
   /** How the last flush() said to upload and to report (the loop's own rounds use it; none before the first flush). */
-  private way: { upload: Upload; onUploaded: Report; ready: () => boolean } | undefined;
+  private way: { upload: Upload; onUploaded: Report; ready: () => boolean; accept?: Accept } | undefined;
   private seq = 0;
   private readonly now: () => number;
 
-  constructor(scope: string, kv: KeyValue | null, now: () => number) {
-    this.box = new Outbox({ prefix: `held-dictation:${scope}:`, key: (entry) => entry.key, at: (entry) => entry.at, valid }, kv);
+  private readonly scope: string;
+
+  constructor(scope: string, kv: KeyValue | null, now: () => number, chat: boolean) {
+    this.scope = scope;
+    const prefix = chat ? `held-dictation-v2:${scope}:` : `held-dictation:${scope}:`;
+    this.box = new Outbox<Stored>({ prefix, key: (entry) => entry.key, at: (entry) => entry.at,
+      valid: (value): value is Stored => valid(value) && (chat
+        ? typeof value.chatRef === 'string' && isHeldFor(value.key, scope, value.chatRef)
+        : value.chatRef === undefined && !value.key.includes('/')),
+    }, kv);
     this.now = now;
     // a dropped piece is passed by, and nothing is tried before a caller said how to upload and report
-    this.delivery = this.box.delivery((entry) => this.upload(entry), { list: async () => (this.way?.ready() ? this.entries() : []) });
+    this.delivery = this.box.delivery((entry) => this.upload(entry), { list: async () => {
+      const way = this.way;
+      if (!way?.ready()) return [];
+      const list = await this.entries();
+      if (!way.accept) return list;
+      const ready: Stored[] = [];
+      for (const entry of list) if (await way.accept(view(entry))) ready.push(entry);
+      return ready;
+    }, retain: () => true });
   }
 
   /** Holds a piece (memory at once, IndexedDB when it can). */
-  async hold(blob: Blob, name: string, owner?: string): Promise<HeldTake> {
+  async hold(blob: Blob, name: string, owner?: string, chatRef?: string): Promise<HeldTake> {
     const at = this.now();
-    const key = `${at.toString(36)}-${(++this.seq).toString(36)}${Math.random().toString(36).slice(2, 6)}`;
-    const entry: Stored = { key, name, size: blob.size, at, ...(owner ? { owner } : {}), blob };
+    const id = `${at.toString(36)}-${(++this.seq).toString(36)}${Math.random().toString(36).slice(2, 6)}`;
+    const key = chatRef ? boundPiece(this.scope, chatRef, id) : id;
+    const entry: Stored = { key, name, size: blob.size, at, ...(owner ? { owner } : {}), ...(chatRef ? { chatRef } : {}), blob };
     await this.box.put(entry);
     return view(entry);
   }
@@ -80,15 +112,19 @@ class AuthorTakes {
     this.dropped.add(key);
     this.taken.add(key);
     const entry = await this.box.get(key);
-    return entry && { blob: entry.blob, name: entry.name };
+    return entry?.key === key ? { blob: entry.blob, name: entry.name } : undefined;
   }
 
   /** A refused line gives a piece back under its own chip; true once storage holds it – until then the line keeps its copy. */
-  putBack(key: string, blob: Blob, name: string, owner: string): Promise<boolean> {
+  putBack(key: string, blob: Blob, name: string, owner: string, chatRef?: string): Promise<boolean> {
     this.dropped.delete(key);
     this.taken.delete(key);
-    return this.box.put({ key, name, size: blob.size, at: this.now(), owner, blob });
+    const entry = { key, name, size: blob.size, at: this.now(), owner, ...(chatRef ? { chatRef } : {}), blob };
+    this.returned.set(key, entry);
+    return this.box.put(entry);
   }
+
+  available(key: string): boolean { return !this.dropped.has(key); }
 
   /** Every held piece, oldest first. */
   async list(): Promise<HeldTake[]> {
@@ -100,7 +136,7 @@ class AuthorTakes {
     const known = this.urls.get(key);
     if (known) return known;
     const entry = await this.box.get(key);
-    if (!entry || typeof URL === 'undefined' || typeof URL.createObjectURL !== 'function') return undefined;
+    if (!entry || entry.key !== key || this.dropped.has(key) || typeof URL === 'undefined' || typeof URL.createObjectURL !== 'function') return undefined;
     const url = URL.createObjectURL(entry.blob);
     this.urls.set(key, url);
     return url;
@@ -118,8 +154,8 @@ class AuthorTakes {
    * deleted meanwhile). The first failed upload ends the round: the link is still down. One round at a time, by the
    * outbox's one loop – which, once a caller has said how to upload, also runs it after every (re)connect and after a wait.
    */
-  flush(upload: Upload, onUploaded: Report, ready: () => boolean): Promise<void> {
-    this.way = { upload, onUploaded, ready };
+  flush(upload: Upload, onUploaded: Report, ready: () => boolean, accept?: Accept): Promise<void> {
+    this.way = { upload, onUploaded, ready, accept };
     this.delivery.start();
     return this.delivery.run();
   }
@@ -129,16 +165,23 @@ class AuthorTakes {
   private async upload(entry: Stored): Promise<Delivered> {
     const way = this.way;
     // A take() in flight is the Send's to drop, only once its own copy is safe; a deleted piece holds nobody up.
-    const gone = (): Delivered | undefined => (!this.dropped.has(entry.key) ? undefined : this.taken.has(entry.key) ? 'waiting' : 'sent');
+    const gone = (): Delivered | undefined => {
+      if (this.dropped.has(entry.key)) return this.taken.has(entry.key) ? 'waiting' : 'sent';
+      const back = this.returned.get(entry.key);
+      return back && back !== entry ? 'sent' : undefined;
+    };
     if (!way?.ready()) return 'waiting';
     if (gone()) return gone()!;
     try {
-      const ref = await way.upload(entry.blob, entry.name, entry.owner, entry.key);
+      const ref = await way.upload(entry.blob, entry.name, entry.owner, entry.key, entry.chatRef);
+      if (gone()) return gone()!;
+      if (!way.ready()) return 'waiting';
+      if (way.accept && !await way.accept(view(entry))) return 'waiting';
       if (gone()) return gone()!;
       if (!way.ready()) return 'waiting';
       const kept = await way.onUploaded(view(entry), ref) === false;
       if (gone()) return gone()!;
-      if (kept) return 'waiting';
+      if (kept || !way.ready()) return 'waiting';
       await this.forget(entry.key);
       return 'sent';
     } catch { return gone() ?? 'waiting'; }
@@ -149,6 +192,8 @@ class AuthorTakes {
   }
 
   private async forget(key: string): Promise<void> {
+    this.dropped.add(key);
+    this.returned.delete(key);
     const url = this.urls.get(key);
     if (url) { this.urls.delete(key); try { URL.revokeObjectURL(url); } catch { /* gone already */ } }
     await this.box.remove(key);
@@ -159,6 +204,7 @@ class AuthorTakes {
  * write or handover to Send uses the author captured before the first await. */
 export class TakeStore {
   private readonly authors = new Map<string, AuthorTakes>();
+  private readonly rounds = new Map<string, { fields: Promise<void>; chats: Promise<void>; both: Promise<void> }>();
   private readonly kv: KeyValue | null;
   private readonly now: () => number;
 
@@ -167,34 +213,59 @@ export class TakeStore {
     this.now = now;
   }
 
-  private for(scope: string): AuthorTakes {
-    if (!this.authors.has(scope)) this.authors.set(scope, new AuthorTakes(scope, scope ? this.kv : null, this.now));
-    return this.authors.get(scope)!;
+  private for(scope: string, chat = false): AuthorTakes {
+    const id = chat ? 'chat/' + scope : scope;
+    if (!this.authors.has(id)) this.authors.set(id, new AuthorTakes(scope, scope ? this.kv : null, this.now, chat));
+    return this.authors.get(id)!;
   }
 
-  hold(blob: Blob, name: string, owner?: string, scope = localAuthor()): Promise<HeldTake> {
-    return this.for(scope).hold(blob, name, owner);
+  private owner(key: string, scope: string, chatRef?: string): AuthorTakes | undefined {
+    if (chatRef === undefined) return key.includes('/') ? undefined : this.for(scope);
+    return isHeldFor(key, scope, chatRef) ? this.for(scope, true) : undefined;
   }
 
-  take(key: string, scope = localAuthor()) { return this.for(scope).take(key); }
-  drop(key: string, scope = localAuthor()) { return this.for(scope).drop(key); }
-  putBack(key: string, blob: Blob, name: string, owner: string, scope = localAuthor()) { return this.for(scope).putBack(key, blob, name, owner); }
+  hold(blob: Blob, name: string, owner?: string, scope = localAuthor(), chatRef?: string): Promise<HeldTake> {
+    return this.for(scope, !!chatRef).hold(blob, name, owner, chatRef);
+  }
+
+  available(held: HeldTake, scope: string): boolean {
+    return this.owner(held.key, scope, held.chatRef)?.available(held.key) === true;
+  }
+
+  async take(key: string, scope = localAuthor(), chatRef?: string) {
+    return this.owner(key, scope, chatRef)?.take(key);
+  }
+
+  async drop(key: string, scope = localAuthor(), chatRef?: string) {
+    return this.owner(key, scope, chatRef)?.drop(key);
+  }
+
+  async putBack(key: string, blob: Blob, name: string, owner: string, scope = localAuthor(), chatRef?: string) {
+    return this.owner(key, scope, chatRef)?.putBack(key, blob, name, owner, chatRef) ?? false;
+  }
 
   async list(): Promise<HeldTake[]> {
     const scope = localAuthor();
-    const held = await this.for(scope).list();
-    return scope === localAuthor() ? held : [];
+    const held = await Promise.all([this.for(scope).list(), this.for(scope, true).list()]);
+    return scope === localAuthor() ? held.flat().sort((a, b) => a.at - b.at) : [];
   }
 
-  async url(key: string): Promise<string | undefined> {
+  async url(key: string, chatRef?: string): Promise<string | undefined> {
     const scope = localAuthor();
-    const url = await this.for(scope).url(key);
+    const url = await this.owner(key, scope, chatRef)?.url(key);
     return scope === localAuthor() ? url : undefined;
   }
 
-  flush(upload: Upload, onUploaded: Report, ready = () => true): Promise<void> {
+  flush(upload: Upload, onUploaded: Report, ready = () => true, accept?: Accept): Promise<void> {
     const scope = localAuthor();
-    return this.for(scope).flush(upload, onUploaded, () => localAuthor() === scope && ready());
+    const here = () => localAuthor() === scope && ready();
+    const fields = this.for(scope).flush(upload, onUploaded, here, accept);
+    const chats = this.for(scope, true).flush(upload, onUploaded, here, accept);
+    const round = this.rounds.get(scope);
+    if (round?.fields === fields && round.chats === chats) return round.both;
+    const both = Promise.all([fields, chats]).then(() => undefined);
+    this.rounds.set(scope, { fields, chats, both });
+    return both;
   }
 }
 

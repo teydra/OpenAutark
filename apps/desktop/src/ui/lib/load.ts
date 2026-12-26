@@ -66,6 +66,7 @@ export interface Snapshots {
   /** What finished since `finishedSince`, every level; undefined when not asked for ([] when refused). */
   finished?: TaskView[];
   drafts: Record<string, string>;
+  draftRefs?: Record<string, string>;
   secretDrafts?: Record<string, string[]>;
   /** B-082: the saved files of a draft (a kept take), only for drafts that have some. */
   draftFiles?: Record<string, Attachment[]>;
@@ -137,6 +138,7 @@ export async function loadSnapshots(options: LoadOptions): Promise<Snapshots> {
   ]);
   const [accounts, usage] = await optional;
   return { settings, chats, agents, activity, todos, tasks, ...(finished ? { finished } : {}), drafts: uiState.drafts,
+    ...(uiState.draftRefs ? { draftRefs: uiState.draftRefs } : {}),
     ...(uiState.secretDrafts ? { secretDrafts: uiState.secretDrafts } : {}),
     ...(uiState.draftFiles ? { draftFiles: uiState.draftFiles } : {}), accounts: listOf(accounts), usage: listOf(usage) };
 }

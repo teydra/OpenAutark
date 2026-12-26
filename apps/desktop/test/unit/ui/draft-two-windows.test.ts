@@ -5,6 +5,7 @@
 // Owns: these assertions only. Never: a real runtime or browser storage (rpc.call and IndexedDB are fakes).
 
 import { test } from 'node:test';
+import { plainKey, ref, refs, showChats, summary } from './bound-draft-chats.ts';
 import assert from 'node:assert/strict';
 import type { SessionInfo } from '../../../src/shared/api/methods.ts';
 import type { Attachment } from '../../../src/shared/model/chat.ts';
@@ -14,7 +15,7 @@ const idb = installFakeIdb(); // before the first import that asks whether this 
 const { RpcError, rpc } = await import('../../../src/ui/lib/rpc.ts');
 const { loadSession, sessionDisconnected } = await import('../../../src/ui/lib/session.ts');
 
-interface Save { conversationId: string; text: string; attachments: Attachment[] }
+interface Save { conversationId: string; chatRef: string; text: string; attachments: Attachment[] }
 /** Every draft save that went out, and the one the PC holds for each chat. */
 const saves: Save[] = [];
 const pc = new Map<string, Save>();
@@ -40,8 +41,8 @@ function holdAnswer(): () => void {
   return answers[method]();
 };
 
-const OWNER = { kind: 'owner', secure: true, allowedMethods: [] } as unknown as SessionInfo;
-const member = (id: string) => ({ kind: 'person', secure: true, allowedMethods: [], person: { id } }) as unknown as SessionInfo;
+const OWNER = { kind: 'owner', secure: true, chatRefs: true, allowedMethods: [] } as unknown as SessionInfo;
+const member = (id: string) => ({ kind: 'person', secure: true, chatRefs: true, allowedMethods: ['chats.list'], person: { id } }) as unknown as SessionInfo;
 const PLAN: Attachment = { fileId: 'b'.repeat(64), name: 'Site plan.pdf', mime: 'application/pdf', size: 9 };
 
 /** The link is up and the PC said who this is: what waits goes out. */
@@ -72,7 +73,9 @@ async function fresh(): Promise<string> {
   await online();
   idb.data.clear();
   saves.length = 0;
-  return `cv_windows_${++chats}`;
+  const chat = `cv_windows_${++chats}`;
+  await showChats(chat, 'cv_never_opened');
+  return chat;
 }
 
 const shown = (page: Page, chat: string) => {
@@ -81,7 +84,7 @@ const shown = (page: Page, chat: string) => {
 };
 const onPc = (chat: string) => ({ text: pc.get(chat)?.text, files: pc.get(chat)?.attachments.map((file) => file.name) });
 const sent = (chat: string) => saves.filter((save) => save.conversationId === chat).map((save) => save.text);
-const rowOf = (chat: string, prefix = 'owner-draft:') => idb.data.get(prefix + chat) as (Save & { rev?: string }) | undefined;
+const rowOf = (chat: string, scope = 'owner') => idb.data.get(plainKey(scope, chat)) as (Save & { rev?: string }) | undefined;
 const NEWER = { text: 'Call Anna at nine', files: ['Site plan.pdf'] };
 
 /** Writes in a window and saves it now, as leaving the field does. */
@@ -107,6 +110,7 @@ test('an answer that comes late does not remove the words and the file another w
   await idb.idle();
   offline();
   await write(two, chat, NEWER.text, [PLAN]);
+  assert.equal(onPc(chat).text, 'Call Anna');
   release();
   assert.equal(await saved, true, 'the PC did take the first words');
   await idb.idle();
@@ -161,7 +165,7 @@ test('a Send leaves the newer draft the PC took from another window before its o
   const one = await openWindow(); // it asks for the PC's drafts now (store.loadAll), and the answer is slow
   await write(two, chat, NEWER.text, [PLAN]);
   await new Promise((resolve) => setTimeout(resolve, 5)); // the answer arrives after the other window's save, and says nothing of it
-  one.seedDrafts({ drafts: { [chat]: 'Call Anna' } });
+  one.seedDrafts({ draftRefs: refs(chat), drafts: { [chat]: 'Call Anna' } });
   assert.equal(shown(one, chat).text, 'Call Anna');
   await send(one, chat);
   assert.deepEqual(onPc(chat), NEWER);
@@ -198,7 +202,7 @@ test('a Send clears words another window wrote and the PC then showed in this on
   await write(await openWindow(), chat, 'Call Anna');
   await new Promise((resolve) => setTimeout(resolve, 5)); // the connection of the next window is a later one
   const two = await openWindow();
-  two.seedDrafts({ drafts: { [chat]: 'Call Anna' } }); // its load (store.loadAll)
+  two.seedDrafts({ draftRefs: refs(chat), drafts: { [chat]: 'Call Anna' } }); // its load (store.loadAll)
   assert.equal(shown(two, chat).text, 'Call Anna');
   await send(two, chat);
   assert.equal(onPc(chat).text, '');
@@ -225,6 +229,7 @@ test('a draft saved on this device alone waits for no PC and goes to it with the
   one.updateDraft(chat, { text: 'Not sent, given back', attachments: [PLAN] });
   assert.equal(await one.saveDraftLocally(chat), true);
   const row = rowOf(chat);
+  assert.equal(row?.chatRef, ref(chat));
   assert.equal(row?.text, 'Not sent, given back');
   one.flushDraft(chat);
   await idb.idle();
@@ -287,7 +292,7 @@ test("a member's draft is saved under their name, and never as the owner's", asy
   const one = await openWindow();
   one.updateDraft(chat, { text: 'From the member' });
   assert.equal(await one.saveDraftLocally(chat), true);
-  assert.equal(rowOf(chat, 'person-draft:per_1:')?.text, 'From the member');
+  assert.equal(rowOf(chat, 'person:per_1:')?.text, 'From the member');
   assert.equal(shown(await openWindow(), chat).text, 'From the member');
   await online();
   assert.deepEqual(sent(chat), []);
@@ -303,7 +308,7 @@ test('saved drafts count as loaded only for the person and the connection that a
   let who = OWNER;
   const asked: Array<(state: unknown) => void> = [];
   Object.assign(answers, {
-    'session.info': () => ({ ...who }), 'settings.get': () => ({ profile: { name: 'Alex' } }), 'chats.list': () => [], 'agents.list': () => [],
+    'session.info': () => ({ ...who }), 'settings.get': () => ({ profile: { name: 'Alex' } }), 'chats.list': () => [summary(chat)], 'agents.list': () => [],
     'agents.activity': () => [], 'todos.list': () => [], 'tasks.list': () => [], 'accounts.list': () => [], 'usage.list': () => [],
     'ui.state': () => new Promise((resolve) => { asked.push(resolve); }),
   });
@@ -312,13 +317,17 @@ test('saved drafts count as loaded only for the person and the connection that a
     const count = asked.length, done = loadAll();
     for (let turn = 0; asked.length === count && turn < 200; turn++) await new Promise((resolve) => setTimeout(resolve, 5));
     assert.equal(asked.length, count + 1, 'the PC is asked for the saved drafts');
-    return { arrives: async (drafts: Record<string, string>) => { asked[count]({ drafts }); await done; } };
+    return { arrives: async (drafts: Record<string, string>) => { asked[count]({ drafts, draftRefs: refs(...Object.keys(drafts)) }); await done; } };
   };
 
   const asOwner = await load();
-  seedDrafts({ draftScope: 'owner', drafts: { [chat]: 'Kept on this device' } });
+  seedDrafts({ draftScope: 'owner', draftRefs: refs(chat), drafts: { [chat]: 'Kept on this device' } });
   assert.equal(draftFor(chat).peek().text, 'Kept on this device');
   assert.equal(draftsSeeded.peek(), false, "this device's copy is not the PC's answer");
+
+  seedDrafts({ drafts: { [chat]: 'No reference' } });
+  assert.equal(draftsSeeded.peek(), false);
+  assert.equal(draftFor(chat).peek().text, 'Kept on this device', 'a number alone cannot replace a bound draft');
 
   who = member('per_2');
   const asMember = await load();
@@ -338,4 +347,19 @@ test('saved drafts count as loaded only for the person and the connection that a
   await back.arrives({ [chat]: 'Saved on the PC' });
   assert.equal(draftsSeeded.peek(), true);
   assert.equal(draftFor(chat).peek().text, 'Saved on the PC');
+});
+
+test('a restart follows the original chat to its new number, not the new chat at the old number', async () => {
+  const chat = await fresh(), moved = chat + '_moved';
+  offline();
+  await write(await openWindow(), chat, 'Carry this', [PLAN]);
+  const { conversations } = await import('../../../src/ui/lib/store.ts');
+  conversations.value = [summary(chat, ref('replacement')), summary(moved, ref(chat))];
+  const again = await openWindow();
+  assert.deepEqual(shown(again, chat), { text: '', files: [] });
+  assert.deepEqual(shown(again, moved), { text: 'Carry this', files: ['Site plan.pdf'] });
+  await online();
+  assert.deepEqual(sent(chat), []);
+  assert.equal(pc.get(moved)?.chatRef, ref(chat));
+  assert.deepEqual(onPc(moved), { text: 'Carry this', files: ['Site plan.pdf'] });
 });

@@ -37,7 +37,7 @@ const fakeDb = {
         const step = () => later(() => {
           const key = keys.shift();
           if (!key) { req.result = null; req.onsuccess?.(); pending--; done(); return; }
-          req.result = { value: data.get(key), delete: () => data.delete(key), continue: step };
+          req.result = { key, value: data.get(key), delete: () => data.delete(key), continue: step };
           req.onsuccess?.();
         });
         step();
@@ -80,9 +80,18 @@ const { newTake, saveTake, loadTake, dropTake } = await import('../../../src/ui/
 const { holdTake, releaseTake } = await import('../../../src/ui/blocks/ui/media-devices.ts');
 const { chatUploadGuard, recoverChips, recordingsOf, MEDIA_MAX_BYTES, attachTake, attachingTake, holdsTake, isMedia, photoName, recordKey, recordName, uploadMedia } = await import('../../../src/ui/chat/composer/record-take.ts');
 
-const owner = { kind: 'owner', secure: true, allowedMethods: [] } as const;
+const { conversations } = await import('../../../src/ui/lib/store.ts');
+const refOf = (id: string) => `ref/${id}`;
+conversations.value = [
+  'ch_rec', 'ch_two', 'ch_fail', 'ch_slow', 'ch_refused', 'ch_many', 'ch_queued', 'ch_twice', 'ch_other',
+  'ch_guard', 'ch_person', 'ch_local_full', 'ch_member_only', 'ch_cold', 'ch_old', 'ch_switch', 'ch_between',
+  'ch_overlap_member', 'ch_overlap_owner', 'ch_send_a', 'ch_send_b', 'ch_big',
+].map((id) => ({ id, chatRef: refOf(id), members: [] })) as never;
+const rowKey = (scope: string, chat: string) => `draft-row-v2:${encodeURIComponent(scope)}:${encodeURIComponent(refOf(chat))}`;
+const memberRow = (chat: string) => rowKey('person:per_1:', chat);
+const owner = { kind: 'owner', chatRefs: true, secure: true, allowedMethods: [] } as const;
 const useOwner = () => loadSession(async () => ({ ...owner, allowedMethods: [] }));
-const member = (id: string) => ({ kind: 'person', secure: true, allowedMethods: [], person: { id } }) as unknown as NonNullable<typeof session.value>;
+const member = (id: string) => ({ kind: 'person', chatRefs: true, secure: true, allowedMethods: [], person: { id } }) as unknown as NonNullable<typeof session.value>;
 const usePerson = (id = 'per_1') => loadSession(async () => member(id));
 rpc.status.value = 'open';
 await useOwner();
@@ -106,13 +115,15 @@ test('a take goes into the draft as a chip: chunked, the draft saved at once, th
   assert.equal(chunks.length, 1);
   assert.equal(chunks[0].name, 'Recording 2026-11-16 14-03.webm');
   assert.equal(chunks[0].mime, 'audio/webm', 'the codecs parameter is not part of the stored type');
-  assert.equal(chunks[0].conversationId, undefined, 'the owner\'s upload carries no chat id');
+  assert.equal(chunks[0].conversationId, 'ch_rec');
+  assert.equal(chunks[0].chatRef, refOf('ch_rec'), 'an owner upload too is bound to the chat');
   assert.deepEqual(progress, [1]);
   assert.equal(attachment.mime, 'audio/webm');
   const draft = draftFor('ch_rec').peek();
   assert.deepEqual(draft.attachments.map((entry) => entry.name), ['plan.pdf', 'Recording 2026-11-16 14-03.webm'], 'after the files already there');
   assert.equal(draft.text, 'listen');
   assert.equal(saves.at(-1)?.conversationId, 'ch_rec');
+  assert.equal(saves.at(-1)?.chatRef, refOf('ch_rec'));
   assert.equal((saves.at(-1)?.attachments as unknown[]).length, 2, 'the chip is in the saved draft');
   assert.equal(await loadTake(recordKey('ch_rec')), undefined, 'the active slot is free');
 });
@@ -230,11 +241,11 @@ test('Send waits while the chat\'s recorder holds a take (the take guard under t
   assert.equal(holdsTake('ch_guard'), true);
   releaseTake(recordKey('ch_guard'), holder);
   assert.equal(holdsTake('ch_guard'), false);
-  assert.equal(recordKey('ch_guard'), 'composer:owner:ch_guard', 'never an ask widget\'s key');
+  assert.equal(recordKey('ch_guard'), 'composer-v2:owner:ref%2Fch_guard', 'never an ask widget\'s key');
 });
 
 test('a person\'s device uploads with the chat\'s id; a camera file keeps its own name', async (t) => {
-  t.after(() => { session.value = { kind: 'owner', capabilities: [], secure: true, allowedMethods: [] }; });
+  t.after(async () => { await useOwner(); });
   await usePerson();
   chunks.length = 0;
   updateDraft('ch_person', { text: '', attachments: [] });
@@ -243,10 +254,11 @@ test('a person\'s device uploads with the chat\'s id; a camera file keeps its ow
   await saveTake(recordKey('ch_person'), item);
   await attachTake('ch_person', item);
   assert.equal(await loadTake(recordKey('ch_person')), undefined);
-  assert.ok(data.has('person-draft:per_1:ch_person'), 'the member draft committed locally');
-  assert.ok(!data.has('owner-draft:ch_person'), 'not in the owner delivery queue');
+  assert.ok(data.has(memberRow('ch_person')), 'the member draft committed locally');
+  assert.ok(!data.has(rowKey('owner', 'ch_person')), 'not in the owner delivery queue');
   assert.ok(!saves.some((save) => save.conversationId === 'ch_person'));
   assert.equal(chunks[0].conversationId, 'ch_person');
+  assert.equal(chunks[0].chatRef, refOf('ch_person'));
   assert.equal(chunks[0].name, 'VID_20261116_140300.mp4');
   assert.equal(chunks[0].mime, 'video/mp4');
 });
@@ -263,14 +275,14 @@ test('a member whose browser cannot save the draft keeps the recording until ret
   refuseStorage = false;
   await attachTake(chat, item);
   assert.equal(await loadTake(recordKey(chat)), undefined);
-  assert.ok(data.has('person-draft:per_1:ch_local_full'));
+  assert.ok(data.has(memberRow('ch_local_full')));
 });
 
 test('member drafts survive restart but never enter owner/device recovery or replay', async (t) => {
   const before = session.peek();
   t.after(() => { session.value = before; });
   const chat = 'ch_member_only';
-  data.set('person-draft:per_1:' + chat, { conversationId: chat, at: 1, text: 'mine', attachments: [] });
+  data.set(memberRow(chat), { conversationId: chat, chatRef: refOf(chat), rev: 'member/1', at: 1, text: 'mine', attachments: [] });
   startDraftSaves();
   for (const kind of ['owner', 'device', 'person']) {
     session.value = { kind, ...(kind === 'person' ? { person: { id: 'per_other' } } : {}), capabilities: [], secure: true, allowedMethods: [] } as unknown as typeof session.value;
@@ -295,13 +307,13 @@ test('member drafts survive restart but never enter owner/device recovery or rep
   assert.equal(draftFor(chat).peek().text, 'still mine');
   flushDraft(chat);
   await settle();
-  assert.equal((data.get('person-draft:per_1:' + chat) as { text: string }).text, 'still mine');
+  assert.equal((data.get(memberRow(chat)) as { text: string }).text, 'still mine');
   assert.ok(!saves.some((save) => save.conversationId === chat));
 });
 
 test('only a confirmed owner connection may replay saved drafts; delayed member and refused sessions keep them local', async (t) => {
-  const chat = 'ch_cold', key = 'owner-draft:' + chat;
-  data.set(key, { conversationId: chat, text: 'unsent', attachments: [], at: 1 });
+  const chat = 'ch_cold', key = rowKey('device:', chat);
+  data.set(key, { conversationId: chat, chatRef: refOf(chat), rev: 'device/1', text: 'unsent', attachments: [], at: 1 });
   data.set('draft:ch_old', { conversationId: 'ch_old', text: 'unknown', attachments: [], at: 1 });
   t.after(async () => { await useOwner(); });
   sessionDisconnected();
@@ -324,7 +336,7 @@ test('only a confirmed owner connection may replay saved drafts; delayed member 
   assert.ok(data.has(key));
   assert.ok(!saves.some((save) => save.conversationId === chat));
   await usePerson('per_cached');
-  await loadSession(async () => ({ kind: 'device', secure: true, allowedMethods: ['ui.saveDraft'] }));
+  await loadSession(async () => ({ kind: 'device', chatRefs: true, secure: true, allowedMethods: ['ui.saveDraft'] }));
   await until(() => !data.has(key));
   await settle();
   assert.equal(draftFor(chat).peek().text, 'unsent');
@@ -393,9 +405,9 @@ test('between two chunks somebody else arrives, or the link is lost: the rest st
   await usePerson('per_a');
   const beforeCall = chatUploadGuard('ch_between');
   await usePerson('per_b');
-  await assert.rejects(uploadFile(new Blob(['plan']), 'plan.txt', { conversationId: 'ch_between', beforeCall }), /active user changed/);
+  await assert.rejects(uploadFile(new Blob(['plan']), 'plan.txt', { conversationId: 'ch_between', chatRef: refOf('ch_between'), beforeCall }), /active user changed/);
   await usePerson('per_a');
-  await uploadFile(new Blob(['plan']), 'plan.txt', { conversationId: 'ch_between', beforeCall });
+  await uploadFile(new Blob(['plan']), 'plan.txt', { conversationId: 'ch_between', chatRef: refOf('ch_between'), beforeCall });
   assert.deepEqual(chunks.map((params) => params.name), ['plan.txt'], 'only their own, on their own link');
 });
 
@@ -413,7 +425,7 @@ test('two full drafts from empty windows: the missing chip is still recoverable 
     uploadId = 'b'.repeat(64);
     const second = await store(chat);
     await attachTake(chat, second);
-    const saved = kind === 'member' ? data.get('person-draft:per_1:' + chat) : saves.at(-1);
+    const saved = kind === 'member' ? data.get(memberRow(chat)) : saves.at(-1);
     field.value = { text: '', attachments: structuredClone((saved as { attachments: typeof field.value.attachments }).attachments), level: 'normal' };
     assert.deepEqual(field.peek().attachments.map((file) => file.fileId), [uploadId]);
     await recoverChips(chat);
@@ -444,7 +456,7 @@ test('only the confirmed recording releases its backup, not a refusal, a new tak
   sendAnswer = async (params) => {
     started.resolve();
     await finish.promise;
-    return { ...params, id: params.clientId, state: 'final', seq: 1, meta: {}, createdAt: 10, authorId: 'human', authorKind: 'human', kind: 'text' };
+    return { ...params, id: params.clientId, state: 'final', seq: 1, meta: { chatRef: params.chatRef }, createdAt: 10, authorId: 'per_sender', authorKind: 'human', kind: 'text' };
   };
   const sent = send();
   await started.promise;

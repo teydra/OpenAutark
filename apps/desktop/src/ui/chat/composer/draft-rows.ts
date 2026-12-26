@@ -1,6 +1,5 @@
-// The drafts without a picked file that this device keeps itself (those with one: draft-store.ts): 'owner-draft:<chat>' until the PC
-// answered the save, 'device-draft:<session>:<chat>' the same for a device that names itself, 'person-draft:<person>:<chat>' for good
-// (a member's only copy). Two windows of this device share these rows, and neither sees the other's field. So every save has a
+// This device keeps a draft without picked files under 'draft-row-v2:<pairing>:<ref>' until the PC
+// answers, or for good (a member's only copy). Two windows share these rows but not fields. So every save has a
 // revision, and a window removes or empties only what it knows: its own saves, the row its field came from, and what the PC held
 // when it asked. Which save the PC took last stays as 'draft-answered:<row>' (its revision and time, no words). Between two texts
 // the later write wins.
@@ -18,6 +17,7 @@ interface SavedPart { text: string; attachments: Attachment[]; secrets?: string[
 /** A saved draft as this device keeps it: the owner's until the PC answers, a member's for good. */
 export interface DraftSave extends SavedPart {
   conversationId: string;
+  chatRef: string;
   at: number;
   /** Which save this is, across windows; rows of older versions have none. */
   rev?: string;
@@ -26,7 +26,8 @@ export interface DraftSave extends SavedPart {
 }
 export const isSave = (value: unknown): value is DraftSave => {
   const save = value as Partial<DraftSave> | null | undefined;
-  return typeof save?.conversationId === 'string' && typeof save.text === 'string' && Array.isArray(save.attachments);
+  return typeof save?.chatRef === 'string' && !!save.chatRef && typeof save.conversationId === 'string' && typeof save.text === 'string' && Array.isArray(save.attachments)
+    && save.attachments.every((file) => typeof file?.fileId === 'string') && typeof save.rev === 'string' && typeof save.at === 'number';
 };
 
 /** Nothing in it to send: no words, files or secrets (a picked reply or level alone is nothing). */
@@ -44,8 +45,8 @@ interface RowScope { prefix: string; asOf: number; seen: Map<string, Seen> }
 interface Answered { rev: string; at: number }
 const isAnswered = (value: unknown): value is Answered => typeof (value as Answered | undefined)?.rev === 'string';
 
-const rowKey = (scope: RowScope, conversationId: string) => scope.prefix + conversationId;
-const answeredKey = (scope: RowScope, conversationId: string) => 'draft-answered:' + rowKey(scope, conversationId);
+const rowKey = (scope: RowScope, ref: string) => scope.prefix + encodeURIComponent(ref);
+const answeredKey = (scope: RowScope, ref: string) => 'draft-answered:' + rowKey(scope, ref);
 const revOf = (save: DraftSave): string => save.rev ?? `at:${save.at}`;
 
 /** One page wrote both saves, `rev` first: whoever knows the later one knows what became of the earlier. */
@@ -80,8 +81,8 @@ export function draftRows() {
   }
 
   return {
-    saveOf: (conversationId: string, draft: SavedPart & { returnedIds?: string[] }): DraftSave => ({
-      conversationId, at: Date.now(), rev: page + ++count, ...savedPart(draft), ...(draft.returnedIds?.length ? { returnedIds: draft.returnedIds } : {}),
+    saveOf: (conversationId: string, chatRef: string, draft: SavedPart & { returnedIds?: string[] }): DraftSave => ({
+      conversationId, chatRef, at: Date.now(), rev: page + ++count, ...savedPart(draft), ...(draft.returnedIds?.length ? { returnedIds: draft.returnedIds } : {}),
     }),
 
     /** The rows an earlier page left, oldest first. Not in line: a slow read holds no save back. */
@@ -93,7 +94,7 @@ export function draftRows() {
     /** This row is the chat's field on this page now. */
     restored(scope: RowScope, save: DraftSave): void {
       stored.add(save);
-      scope.seen.set(save.conversationId, { asOf: scope.asOf, rev: revOf(save) });
+      scope.seen.set(save.chatRef, { asOf: scope.asOf, rev: revOf(save) });
     },
 
     /**
@@ -102,11 +103,12 @@ export function draftRows() {
      */
     async store(scope: RowScope, save: DraftSave): Promise<'kept' | 'newer' | 'failed'> {
       if (!pageStorage) return 'kept';
-      const kv = pageStorage, id = save.conversationId, key = rowKey(scope, id), seen = scope.seen.get(id);
+      const kv = pageStorage, id = save.chatRef, key = rowKey(scope, id), seen = scope.seen.get(id);
       let newer = false;
       try {
         await inLine(() => !isBlank(save) ? kv.set(key, save) : change([key, answeredKey(scope, id)], ([row, answered]) => {
           const there = isSave(row) ? row : undefined;
+          if (row !== undefined && there?.chatRef !== id) { newer = true; return undefined; }
           newer = !(there && isBlank(there)) && !knows(seen, there, isAnswered(answered) ? answered : undefined);
           return newer ? undefined : [[key, save]];
         }));
@@ -121,10 +123,10 @@ export function draftRows() {
     /** The PC answered: the row goes, unless this page (`pending`) or another window wrote a newer one meanwhile. */
     async settle(scope: RowScope, save: DraftSave, confirmed: boolean, pending: () => boolean): Promise<void> {
       if (!pageStorage) return;
-      const id = save.conversationId, key = rowKey(scope, id), mark = answeredKey(scope, id);
+      const id = save.chatRef, key = rowKey(scope, id), mark = answeredKey(scope, id);
       const remove = (answered: boolean) => inLine(() => change([key, mark], ([row, last]) => {
         const seen = scope.seen.get(id);
-        if (pending() || isSave(row) && !knows(seen, row, undefined)) return undefined;
+        if (pending() || row !== undefined && (!isSave(row) || row.chatRef !== id || wasBefore(save.rev, row.rev) || !knows(seen, row, undefined))) return undefined;
         // This answer may be a late one: a draft the PC took from another window since this save was written is the newer, and stays unknown here.
         const passed = isAnswered(last) && last.at >= save.at && !knows(seen, undefined, last);
         return [[key, undefined], ...(answered && !passed ? [[mark, { rev: revOf(save), at: Date.now() } satisfies Answered] as [string, unknown]] : [])];
@@ -137,8 +139,9 @@ export function draftRows() {
     async overtaken(scope: RowScope, save: DraftSave): Promise<boolean> {
       if (!pageStorage || !stored.has(save)) return false;
       try {
-        const id = save.conversationId;
+        const id = save.chatRef;
         const row = await pageStorage.get(rowKey(scope, id)), answered = await pageStorage.get(answeredKey(scope, id));
+        if (row !== undefined && (!isSave(row) || row.chatRef !== id || wasBefore(save.rev, row.rev))) return true;
         return !knows(scope.seen.get(id), isSave(row) ? row : undefined, isAnswered(answered) ? answered : undefined);
       } catch {
         return false;

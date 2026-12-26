@@ -5,9 +5,11 @@
 // (pin.ts) uses withLine.
 // Owns: that hand-over. Never: sends a message or reads the page beyond its picture.
 
-import { draftFor, updateDraft } from '../chat/composer/draft.ts';
+import { draftFor, draftTarget, updateDraft } from '../chat/composer/draft.ts';
 import { chatUploadGuard, recordKey } from '../chat/composer/record-take.ts';
 import { base64Bytes } from '../lib/base64.ts';
+import { resolveChat, type ChatTarget } from '../lib/chat-target.ts';
+import { pickedScope } from '../lib/local-file-store.ts';
 import { uploadFile } from '../lib/files.ts';
 import { bridge } from '../lib/platform.ts';
 import { shownConversationId } from '../lib/store.ts';
@@ -17,10 +19,19 @@ import { browserPages } from './pages.ts';
 
 const jpeg = (dataUrl: string): Blob => new Blob([base64Bytes(dataUrl.slice(dataUrl.indexOf(',') + 1))], { type: 'image/jpeg' });
 
-/** Whose message field it is, asked before the first await; the check it gives refuses once another person is here: their field takes nothing of this. */
-function fieldOf(chatId: string): () => void {
-  const author = recordKey(chatId);
-  return () => { if (recordKey(chatId) !== author) throw new Error('The active user changed. Nothing was added to the message.'); };
+/** Bind before asking for the picture. The same field can have a new address by the time the person marks it. */
+export function messageField(chatId: string): () => ChatTarget {
+  const ref = draftTarget(chatId)?.chatRef, key = recordKey(chatId), scope = pickedScope();
+  if (!ref || !key) throw new Error('Waiting for this chat to reconnect.');
+  const field = draftFor(chatId);
+  return () => {
+    const target = resolveChat(ref);
+    if (!target) throw new Error('Waiting for this chat to reconnect.');
+    if (scope !== pickedScope() || recordKey(target.conversationId) !== key || draftFor(target.conversationId) !== field) {
+      throw new Error('The active user changed. Nothing was added to the message.');
+    }
+    return target;
+  };
 }
 
 /** The page of tab `id` into the open chat's message field. */
@@ -29,17 +40,19 @@ export async function sendPageToChat(id: string): Promise<void> {
   const chatId = shownConversationId.peek();
   if (!page?.url) return;
   if (!chatId) { pushToast({ title: 'Open a chat to send the page to', tone: 'info' }); return; }
-  const stillTheirs = fieldOf(chatId);
+  const field = messageField(chatId), address = page.url;
   let attachment;
   try {
-    const beforeCall = chatUploadGuard(chatId);
+    chatUploadGuard(chatId);
     const shot = await bridge!.workspaceBrowser!.capture(id);
-    attachment = await uploadFile(jpeg(shot.dataUrl), `${hostOf(page.url) || 'page'}.jpg`, { conversationId: chatId, beforeCall });
+    const target = field();
+    const beforeCall = chatUploadGuard(target.conversationId);
+    attachment = await uploadFile(jpeg(shot.dataUrl), `${hostOf(address) || 'page'}.jpg`, { ...target, beforeCall });
   } catch { /* the address alone */ }
-  stillTheirs();
-  const draft = draftFor(chatId).peek();
-  updateDraft(chatId, { text: withLine(draft.text, page.url), attachments: attachment ? [...draft.attachments, attachment] : draft.attachments });
-  focusComposer();
+  const { conversationId } = field();
+  const draft = draftFor(conversationId).peek();
+  updateDraft(conversationId, { text: withLine(draft.text, address), attachments: attachment ? [...draft.attachments, attachment] : draft.attachments });
+  focusComposer(field);
 }
 
 /** The draft's text with `line` added: alone, after trailing whitespace, else on a new line; the caret goes behind it. */
@@ -48,8 +61,9 @@ export function withLine(text: string, line: string): string {
 }
 
 /** The keyboard into the open chat's message field, behind its text. */
-export function focusComposer(): void {
+export function focusComposer(field?: () => ChatTarget): void {
   requestAnimationFrame(() => {
+    try { if (field && field().conversationId !== shownConversationId.peek()) return; } catch { return; }
     const input = document.querySelector<HTMLTextAreaElement>('.composer-input');
     if (!input) return;
     input.focus();
@@ -57,12 +71,15 @@ export function focusComposer(): void {
   });
 }
 
-/** A picture into the message field of chat `chatId`, with the page's address when it has one. */
-export async function putIntoDraft(chatId: string, picture: Blob, name: string, address?: string): Promise<void> {
-  const stillTheirs = fieldOf(chatId);
-  const attachment = await uploadFile(picture, name, { conversationId: chatId, beforeCall: chatUploadGuard(chatId) });
-  stillTheirs();
-  const draft = draftFor(chatId).peek();
-  updateDraft(chatId, { text: address ? withLine(draft.text, address) : draft.text, attachments: [...draft.attachments, attachment] });
-  focusComposer();
+/** A picture into the captured field, with the page's address when it has one. */
+export async function putIntoDraft(into: string | (() => ChatTarget), picture: Blob, name: string, address?: string): Promise<void> {
+  const field = typeof into === 'string' ? messageField(into) : into;
+  const target = field();
+  const beforeCall = chatUploadGuard(target.conversationId);
+  const attachment = await uploadFile(picture, name, { ...target, beforeCall });
+  beforeCall();
+  const { conversationId } = field();
+  const draft = draftFor(conversationId).peek();
+  updateDraft(conversationId, { text: address ? withLine(draft.text, address) : draft.text, attachments: [...draft.attachments, attachment] });
+  focusComposer(field);
 }

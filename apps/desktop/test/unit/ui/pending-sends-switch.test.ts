@@ -8,6 +8,7 @@
 
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
+import { binding, draftSlot, lineSlot, ref, showChats } from './outbox-chats.ts';
 import type { Message } from '../../../src/shared/model/chat.ts';
 import type { OutboxLine } from '../../../src/ui/chat/pending-sends.ts';
 
@@ -21,8 +22,8 @@ const uploads: string[] = [];
 const saves: Params[] = [];
 const openers: Array<() => void> = [];
 const stored = async (params: Params) => ({
-  id: params.clientId, conversationId: params.conversationId, seq: sent.length, authorId: 'human', authorKind: 'human', kind: 'text',
-  body: params.body, attachments: params.attachments ?? [], mentions: [], priority: 'normal', state: 'final', silent: false, meta: {}, createdAt: 1000,
+  id: params.clientId, conversationId: params.conversationId, seq: sent.length, authorId: session.peek()?.person?.id ?? 'human', authorKind: 'human', kind: 'text',
+  body: params.body, attachments: params.attachments ?? [], mentions: [], priority: 'normal', state: 'final', silent: false, meta: { chatRef: String(params.chatRef) }, createdAt: 1000,
 }) as unknown as Message;
 const refuse = async () => { throw new RpcError({ code: 'bad_request', message: 'Try another file.' }); };
 let answer: (params: Params) => Promise<unknown> = stored;
@@ -59,8 +60,8 @@ const { loadSession, session, sessionDisconnected } = await import('../../../src
 const { messagesFor } = await import('../../../src/ui/lib/store.ts');
 
 type Who = NonNullable<typeof session.value>;
-const person = (id: string) => ({ kind: 'person', secure: true, allowedMethods: [], person: { id } }) as unknown as Who;
-const owner: Who = { kind: 'owner', secure: true, allowedMethods: [] };
+const person = (id: string) => ({ kind: 'person', chatRefs: true, secure: true, allowedMethods: [], person: { id } }) as unknown as Who;
+const owner: Who = { kind: 'owner', chatRefs: true, secure: true, allowedMethods: [] };
 
 const settle = () => new Promise((resolve) => setTimeout(resolve, 20));
 const until = async (done: () => boolean) => { for (let i = 0; i < 200 && !done(); i++) await new Promise((resolve) => setTimeout(resolve, 5)); assert.ok(done(), 'in time'); };
@@ -74,7 +75,7 @@ const text = (chat: string) => draftFor(chat).peek().text;
 const send = (chat: string) => sendDraft({ conversationId: chat, body: text(chat), level: 'normal', mentions: () => [] });
 const sentIn = (chat: string) => sent.filter((params) => params.conversationId === chat);
 const shown = (chat: string) => messagesFor(chat).peek().map((message) => [message.body, message.state, message.meta.pending]);
-const rows = (chat: string) => [...disk].filter(([key, value]) => key.startsWith('chat:') && (value as OutboxLine).conversationId === chat).map(([, value]) => value as OutboxLine);
+const rows = (chat: string) => [...disk].filter(([key, value]) => key.startsWith('chat-v2:') && (value as OutboxLine).conversationId === chat).map(([, value]) => value as OutboxLine);
 const wav = (sound: string) => new Blob([sound], { type: 'audio/wav' });
 
 // What the page before left: two lines that do not say who wrote them (an older shape and today's without its author), and a refused one.
@@ -85,7 +86,11 @@ const unnamed = new Map<string, unknown>([
   ['chat:msg_0000000000older02', kept('msg_0000000000older02', 'ch_old', 2, 'old')],
 ]);
 for (const [key, value] of unnamed) disk.set(key, structuredClone(value));
-disk.set('chat:msg_0000000000back03', { ...kept('msg_0000000000back03', 'ch_reload', 3, 'from before the reload'), recordKey: 'composer:person:per_a:ch_reload', refused: REFUSED });
+disk.set(lineSlot('ch_reload', 'msg_0000000000back03', 'person:per_a'), { ...kept('msg_0000000000back03', 'ch_reload', 3, 'from before the reload'), ...binding('ch_reload', 'person:per_a'), refused: REFUSED });
+await showChats(
+  'ch_old', 'ch_reload', 'ch_file', 'ch_take', 'ch_nobody', 'ch_upload',
+  'ch_late', 'ch_unsaved_owner', 'ch_unsaved_owner_next', 'ch_unsaved_person', 'ch_unsaved_person_next',
+);
 session.value = person('per_a'); // this device's copy of the last answer: no PC has confirmed it yet
 startChatOutbox();
 
@@ -93,7 +98,7 @@ test('after a reload, without a PC: a refused line goes back into its author\'s 
   await until(() => rows('ch_reload').length === 0);
   assert.equal(text('ch_reload'), 'from before the reload');
   assert.equal(draftFor('ch_reload').peek().notSent, REFUSED);
-  assert.equal((disk.get('person-draft:per_a:ch_reload') as { text: string }).text, 'from before the reload', 'the field is on the disk: the line could go');
+  assert.equal((disk.get(draftSlot('ch_reload', 'person:per_a:')) as { text: string }).text, 'from before the reload', 'the field is on the disk: the line could go');
   await open();
   await arrive(person('per_a'));
   assert.deepEqual(sentIn('ch_reload'), []);
@@ -111,7 +116,7 @@ for (const [chat, file] of [
     updateDraft(chat, { text: 'for the team', attachments: [file] });
     assert.equal(await send(chat), false);
     assert.deepEqual(shown(chat), [['for the team', 'sending', 'waiting']]);
-    assert.deepEqual(rows(chat).map((line) => [line.recordKey, line.recordings]), [[`composer:person:per_a:${chat}`, undefined]]);
+    assert.deepEqual(rows(chat).map((line) => [line.recordKey, line.recordings]), [[binding(chat, 'person:per_a').recordKey, undefined]]);
 
     await open();
     assert.deepEqual(sentIn(chat), [], 'an open link that has not said whose it is gets nothing');
@@ -147,7 +152,10 @@ test('a switch while a line\'s recordings go up: the next one and the line itsel
   const started = Promise.withResolvers<void>(), finish = Promise.withResolvers<void>();
   t.after(() => { uploading = undefined; finish.resolve(); });
   await arrive(person('per_a'));
-  const chips = [await takeStore.hold(wav('one'), 'One.wav', 'ch_upload'), await takeStore.hold(wav('two'), 'Two.wav', 'ch_upload')].map(heldAttachment);
+  const chips = [
+    await takeStore.hold(wav('one'), 'One.wav', 'ch_upload', undefined, ref('ch_upload')),
+    await takeStore.hold(wav('two'), 'Two.wav', 'ch_upload', undefined, ref('ch_upload')),
+  ].map(heldAttachment);
   updateDraft('ch_upload', { text: 'both', attachments: chips });
   uploads.length = 0;
   uploading = async () => { started.resolve(); await finish.promise; };
@@ -174,7 +182,7 @@ test('refused after its author left, past two failed writes: it stays refused, n
   t.after(() => { answer = stored; broken = () => false; finish.resolve(); });
   await arrive(person('per_a'));
   let failing = 2; // the line's own write, then its refusal's; the one after works again
-  broken = (key) => key.startsWith('chat:') && failing-- > 0;
+  broken = (key) => key.startsWith('chat-v2:') && failing-- > 0;
   answer = async () => { started.resolve(); await finish.promise; return refuse(); };
   updateDraft('ch_late', { text: 'mine only' });
   const going = send('ch_late');
@@ -198,12 +206,12 @@ test('refused after its author left, past two failed writes: it stays refused, n
   assert.equal(sentIn('ch_late').length, 1);
 });
 
-for (const [who, drafts] of [[owner, 'owner-draft:'], [person('per_a'), 'person-draft:per_a:']] as const) {
-  test(`a refused line whose field cannot be saved (${drafts}) stays kept, holds up no other line and is not put in twice`, async (t) => {
+for (const [who, scope] of [[owner, 'owner'], [person('per_a'), 'person:per_a:']] as const) {
+  test(`a refused line whose field cannot be saved (${scope}) stays kept, holds up no other line and is not put in twice`, async (t) => {
     t.after(() => { answer = stored; broken = () => false; });
     const chat = `ch_unsaved_${who.kind}`;
     await arrive(who);
-    broken = (key) => key.startsWith(drafts);
+    broken = (key) => key === draftSlot(chat, scope) || key === draftSlot(`${chat}_next`, scope);
     answer = refuse;
     updateDraft(chat, { text: 'first' });
     assert.equal(await send(chat), false);
@@ -219,7 +227,7 @@ for (const [who, drafts] of [[owner, 'owner-draft:'], [person('per_a'), 'person-
     await until(() => rows(chat).length === 0);
     assert.equal(text(chat), 'first');
     if (who.kind === 'owner') await until(() => saves.filter((save) => save.conversationId === chat).at(-1)?.text === 'first'); // the PC hears of it too
-    else assert.equal((disk.get(drafts + chat) as { text: string }).text, 'first');
+    else assert.equal((disk.get(draftSlot(chat, scope)) as { text: string }).text, 'first');
     assert.equal(sentIn(chat).length, 1);
   });
 }

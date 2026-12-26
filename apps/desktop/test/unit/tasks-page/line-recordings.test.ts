@@ -16,7 +16,7 @@ import { rpc } from '../../../src/ui/lib/rpc.ts';
 
 Object.defineProperty(globalThis, 'navigator', { value: { mediaDevices: { getUserMedia: () => undefined } }, configurable: true });
 (globalThis as { AudioContext?: unknown }).AudioContext ??= class {};
-const may = (...allowedMethods: string[]) => { session.value = { kind: 'person', allowedMethods, capabilities: [] } as unknown as SessionInfo; }; // a line of this page only: no tasks.saveDraft
+const may = (...allowedMethods: string[]) => { session.value = { kind: 'person', person: { id: 'per_tasks' }, allowedMethods, capabilities: [] } as unknown as SessionInfo; }; // a line of this page only: no tasks.saveDraft
 may('files.upload', 'voice.transcribe');
 (rpc as unknown as { call: unknown }).call = async () => ({ ok: true });
 
@@ -35,6 +35,7 @@ fake.keep = async () => ({ kept: [{ ref: ref('whole') }], lost: 0 });
 const { takeStore } = await import('../../../src/ui/lib/take-store.ts');
 const { toasts } = await import('../../../src/ui/lib/toasts.ts');
 const voice = await import('../../../src/ui/chat/composer/voice.ts');
+const { flushHeld } = await import('../../../src/ui/chat/composer/held-takes.ts');
 const { draftFor } = await import('../../../src/ui/chat/composer/draft.ts');
 const { stopFieldTake } = await import('../../../src/ui/tasks/use-dictation.ts');
 const { clearLine, lineOf } = await import('../../../src/ui/tasks/page-state.ts');
@@ -98,7 +99,7 @@ test('a piece whose upload waits for the link belongs to the line: it joins it o
   const flush = takeStore.flush;
   (takeStore as { flush: unknown }).flush = async (_upload: unknown, onUploaded: typeof report) => { report = onUploaded; };
   try {
-    await voice.retryTake('x', { fileId: `held/${piece.key}`, name: 'take.wav', mime: 'audio/wav', size: 5 }); // the way to a flush
+    flushHeld(); // a field's recording has no chat or draft chip to retry
     report(piece, ref('two'));
     report({ ...piece, key: 'of-an-earlier-page' }, ref('three'));
     assert.deepEqual(names(), ['two', 'three']);

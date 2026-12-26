@@ -6,6 +6,8 @@
 import type { ConversationSummary, GuestAccess, KeepTime } from '../../shared/model/chat.ts';
 import { askText, confirm } from '../lib/ui.tsx';
 import { pickFiles } from '../lib/field/pick-files.ts';
+import { chatTarget, checkChatTarget, resolveChat } from '../lib/chat-target.ts';
+import { pickedScope } from '../lib/local-file-store.ts';
 import { uploadFile } from '../lib/files.ts';
 import { navigate } from '../lib/router.ts';
 import { rpc } from '../lib/rpc.ts';
@@ -13,7 +15,7 @@ import { activeConversationId, conversations, messages, removeById } from '../li
 import { toastError } from '../lib/toasts.ts';
 import { chatTitle } from '../lib/chat-face.tsx';
 import { archiveNote, listSection } from './archive.ts';
-import { chatUploadGuard } from './composer/record-take.ts';
+import { chatUploadGuard, recordKey } from './composer/record-take.ts';
 import { orderChats } from './list-order.ts';
 import { leaveChat, type LeaveEnv } from './leave.ts';
 import { isTaskRoom } from './threads.ts';
@@ -37,12 +39,20 @@ export async function rename(chat: ConversationSummary, words = { title: 'Rename
 /** The picture and the change go out for whoever was here at the tap, never for another person who came while it was picked or uploaded. */
 export async function changeImage(chat: ConversationSummary): Promise<void> {
   try {
-    const mine = chatUploadGuard(chat.id);
+    const target = chatTarget(chat.id), author = recordKey(chat.id), scope = pickedScope();
+    if (!author || !target || target.chatRef !== chat.chatRef) throw new Error('Waiting for this chat to reconnect.');
     const [file] = await pickFiles({ accept: 'image/*' });
     if (!file) return;
-    const ref = await uploadFile(file, undefined, { beforeCall: mine });
-    mine();
-    await update(chat, { settings: { image: ref.fileId } }, 'Could not change the image');
+    const current = resolveChat(target.chatRef);
+    if (!current || pickedScope() !== scope || recordKey(current.conversationId) !== author) {
+      throw new Error('The active user changed. The picture was not sent.');
+    }
+    const beforeCall = chatUploadGuard(current.conversationId);
+    const ref = await uploadFile(file, undefined, { ...current, beforeCall });
+    beforeCall();
+    if (pickedScope() !== scope || recordKey(current.conversationId) !== author) throw new Error('The active user changed. The picture was not sent.');
+    checkChatTarget(current);
+    await rpc.call('chats.update', { id: current.conversationId, chatRef: current.chatRef, settings: { image: ref.fileId } });
   } catch (error) { toastError(error, 'Could not change the image'); }
 }
 

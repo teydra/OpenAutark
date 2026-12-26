@@ -17,12 +17,15 @@ let uploads = 0;
 let best: (params: Params) => Promise<unknown> = async () => ({});
 let answer: (params: Params) => Promise<unknown> = async (params) => ({ ...stored(String(params.conversationId), String(params.clientId), String(params.body)) });
 (rpc as unknown as { call: unknown }).call = async (method: string, params: Params) => {
-  if (method === 'files.upload' || method === 'files.uploadChunk') {
+  if (method === 'files.uploadChunk') {
+    assert.equal(params.chatRef, refOf(String(params.conversationId)));
     const file = { id: String(++uploads).padStart(64, 'f'), name: params.name, mime: 'audio/wav', size: 3 };
-    return method === 'files.upload' ? file : { received: 3, file };
+    return { received: 3, file };
   }
+  if (method === 'files.upload') throw new Error('Expected a chat-bound upload');
   if (method === 'voice.best') { asked.push(params); return best(params); }
   if (method !== 'messages.send') return { ok: true };
+  assert.equal(params.chatRef, refOf(String(params.conversationId)));
   sent.push(params);
   return answer(params);
 };
@@ -35,12 +38,19 @@ const { markDictated } = await import('../../../src/ui/chat/composer/draft-speec
 const { holdField, placeOf, targets } = await import('../../../src/ui/chat/composer/take-targets.ts');
 const { sendDraft } = await import('../../../src/ui/chat/composer/send.ts');
 const { conversations, messagesFor } = await import('../../../src/ui/lib/store.ts');
+const { heldKey, takeStore } = await import('../../../src/ui/lib/take-store.ts');
 const { negotiated, session } = await import('../../../src/ui/lib/session.ts');
-negotiated.value = session.value = { kind: 'owner', capabilities: [], secure: true, allowedMethods: [] };
+negotiated.value = session.value = { kind: 'owner', chatRefs: true, capabilities: [], secure: true, allowedMethods: [] };
 rpc.status.value = 'open'; // the PC is there
 
+const refOf = (id: string) => `ref/${id}`;
+conversations.value = [
+  'ch_best', 'ch_edit', 'ch_none', 'ch_fail', 'ch_ime', 'ch_gboard', 'ch_typing',
+  'ch_two', 'ch_mix', 'ch_alone', 'ch_back', 'ch_held', 'ch_shared',
+].map((id) => ({ id, chatRef: refOf(id), members: [{ memberId: 'ag_eva', kind: 'agent' }] })) as never;
+
 function stored(conversationId: string, id: string, body: string): Message {
-  return { id, conversationId, seq: 1, authorId: 'human', authorKind: 'human', kind: 'text', body, attachments: [], mentions: [], priority: 'normal', state: 'final', silent: false, meta: {}, createdAt: 1 };
+  return { id, conversationId, seq: 1, authorId: session.peek()?.person?.id ?? 'human', authorKind: 'human', kind: 'text', body, attachments: [], mentions: [], priority: 'normal', state: 'final', silent: false, meta: { chatRef: refOf(conversationId) }, createdAt: 1 };
 }
 const text = (chat: string) => draftFor(chat).peek().text;
 const spans = (chat: string) => (draftFor(chat).peek().marks?.dictated ?? []).map((span) => [text(chat).slice(span.start, span.end), !!span.file]);
@@ -222,22 +232,51 @@ test('a refused line comes back with its takes: no chip in the field, and the ne
   const usual = answer;
   answer = async () => { throw new RpcError({ code: 'bad_request', message: 'Too long' }); };
   type('ch_back', 'typed:');
-  take('ch_back', 'the spoken part');
+  best = async () => ({});
+  const before = uploads;
+  await betterWords('ch_back', take('ch_back', 'the spoken part'));
+  assert.equal(uploads, before + 1, 'already uploaded before Send');
   assert.equal(await send('ch_back'), false);
   assert.equal(text('ch_back'), 'typed: the spoken part');
   assert.deepEqual(draftFor('ch_back').peek().attachments, []);
   assert.deepEqual(spans('ch_back'), [['the spoken part', true]]);
   answer = usual;
   assert.equal(await send('ch_back'), true);
+  assert.equal(uploads, before + 1, 'the uploaded recording stays with the words');
   const line = sent.at(-1)!;
   assert.equal((line.attachments as unknown[]).length, 1);
   assert.equal((line.marks as TextMarks).dictated![0]!.file, (line.attachments as Array<{ fileId: string }>)[0]!.fileId);
 });
 
+test('a refused line whose sound was still local returns one playable chip; the next Send uploads it once', async (t) => {
+  const usual = answer;
+  t.after(() => { answer = usual; });
+  answer = async () => { throw new RpcError({ code: 'bad_request', message: 'Too long' }); };
+  const chat = 'ch_held';
+  type(chat, 'typed:');
+  const id = take(chat, 'the spoken part');
+  assert.equal(await send(chat), false);
+  assert.equal(text(chat), 'typed: the spoken part');
+  assert.deepEqual(spans(chat), [['the spoken part', false]], 'the sound belongs to the chip alone');
+  assert.deepEqual(draftFor(chat).peek().attachments.map((file) => file.fileId), [id]);
+  const key = heldKey(id);
+  assert.ok(key);
+  const url = await takeStore.url(key, refOf(chat));
+  assert.ok(url);
+  assert.equal(await (await fetch(url)).text(), 'the spoken part');
+  answer = usual;
+  const before = uploads;
+  assert.equal(await send(chat), true);
+  assert.equal(uploads, before + 1);
+  const line = sent.at(-1)!;
+  assert.equal((line.attachments as unknown[]).length, 1);
+  assert.equal((line.marks as TextMarks).dictated![0]!.file, undefined);
+});
+
 test('two people with a draft in the same chat: a new take of one leaves the recording of the other alone', async (t) => {
   const before = session.peek();
   t.after(() => { negotiated.value = session.value = before; });
-  const arrive = (id: string) => { negotiated.value = session.value = { kind: 'person', secure: true, allowedMethods: [], person: { id } } as unknown as NonNullable<typeof session.value>; };
+  const arrive = (id: string) => { negotiated.value = session.value = { kind: 'person', chatRefs: true, secure: true, allowedMethods: [], person: { id } } as unknown as NonNullable<typeof session.value>; };
   arrive('per_a');
   take('ch_shared', 'said by one');
   arrive('per_b');
@@ -253,7 +292,8 @@ test('two people with a draft in the same chat: a new take of one leaves the rec
 
 test('where another person reads, a dictated text is a text: its recording stays on this device, also beside an agent', async () => {
   const [me, ben, eva] = [{ memberId: 'human', kind: 'human' }, { memberId: 'per_1', kind: 'human' }, { memberId: 'ag_eva', kind: 'agent' }];
-  conversations.value = [{ id: 'ch_people', members: [me, ben] }, { id: 'ch_mixed', members: [me, ben, eva] }, { id: 'ch_left', members: [me, { ...ben, leftAt: 5 }, eva] }] as never;
+  conversations.value = [{ id: 'ch_people', members: [me, ben] }, { id: 'ch_mixed', members: [me, ben, eva] }, { id: 'ch_left', members: [me, { ...ben, leftAt: 5 }, eva] }]
+    .map((chat) => ({ ...chat, chatRef: refOf(chat.id) })) as never;
   for (const [id, files] of [['ch_people', 0], ['ch_mixed', 0], ['ch_left', 1]] as const) {
     type(id, 'Hello,');
     take(id, 'see you at eight');

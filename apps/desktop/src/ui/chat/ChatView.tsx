@@ -60,6 +60,12 @@ export function NotHere(props: { task?: boolean; gone?: boolean }) {
 
 /** `embedded`: the column only (list and composer) – beside a meeting (meeting/MeetingView.tsx), which has its own head. */
 export function ChatView(props: { conversationId: string; embedded?: boolean }) {
+  const identity = conversationMap.value.get(props.conversationId)?.chatRef;
+  return <ChatBody key={JSON.stringify([props.conversationId, identity])} {...props} />;
+}
+
+/** A different chat can have the same number. Never reuse its field, selected reply, or read cursor. */
+function ChatBody(props: { conversationId: string; embedded?: boolean }) {
   const { conversationId, embedded } = props;
   const chat = conversationMap.value.get(conversationId);
   const list = messagesFor(conversationId);

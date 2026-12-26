@@ -15,6 +15,8 @@ import { signal } from '@preact/signals';
 import { LOOK_FRAME_CHARS, LOOK_FRAMES_MAX, type CallShareKind, type LookFrame } from '../../../shared/model/call-share.ts';
 import type { Attachment } from '../../../shared/model/chat.ts';
 import { armMedia, friendlyError, stopStream } from '../../blocks/ui/recorder.ts';
+import { chatTarget, checkChatTarget } from '../../lib/chat-target.ts';
+import { pickedScope } from '../../lib/local-file-store.ts';
 import { uploadFile } from '../../lib/files.ts';
 import { toastError } from '../../lib/toasts.ts';
 import { chatUploadGuard, recordKey } from '../composer/record-take.ts';
@@ -22,7 +24,11 @@ import { changed, fingerprint, outSize, PRINT, sourceRect, type Cut } from './ca
 import { canSharePhoneScreen, openPhoneScreen, type PhoneScreen } from './phone-screen.ts';
 
 /** `phone`: the phone app's own capture behind the stream. */
-interface Share { kind: CallShareKind; conversationId: string; stream: MediaStream; phone?: PhoneScreen }
+interface Share {
+  kind: CallShareKind; conversationId: string; stream: MediaStream; phone?: PhoneScreen;
+  /** Only a bound share can be attached to a chat line. Never infer the destination from an open stream's number. */
+  chatRef?: string; author?: string; scope?: string;
+}
 /** What this device shows right now, and on which chat's call. */
 export const callShare = signal<Share | null>(null);
 /** The cut-out marked on the preview, sent with the next line. */
@@ -63,12 +69,13 @@ export async function flipCamera(conversationId: string): Promise<void> {
 async function startShare(conversationId: string, kind: CallShareKind): Promise<void> {
   const mine = ++round;
   opening = conversationId;
+  const chatRef = chatTarget(conversationId)?.chatRef, author = recordKey(conversationId), scope = pickedScope();
   try {
     const { stream, phone } = await openShare(kind);
-    if (mine !== round) { phone?.stop(); stopStream(stream); return; }
-    opening = undefined;
+    if (mine === round) opening = undefined;
+    if (mine !== round || recordKey(conversationId) !== author || pickedScope() !== scope) { phone?.stop(); stopStream(stream); return; }
     stream.getVideoTracks()[0]?.addEventListener('ended', () => { if (callShare.peek()?.stream === stream) stopShare(); });
-    callShare.value = { kind, conversationId, stream, ...(phone ? { phone } : {}) };
+    callShare.value = { kind, conversationId, chatRef, author, scope, stream, ...(phone ? { phone } : {}) };
   } catch (error) {
     if (mine !== round) return;
     opening = undefined;
@@ -133,21 +140,30 @@ function printOf(canvas: HTMLCanvasElement): number[] {
  * The picture that goes with a line of `conversationId`'s call: none when nothing shows there or nothing changed. Refused when
  * another person is here by the time it would go or has gone: the line then goes without it (voice/conversation.ts).
  */
-export async function shownWith(conversationId: string): Promise<Attachment[]> {
+export async function shownWith(conversationId: string, chatRef?: string): Promise<Attachment[]> {
   const share = callShare.peek();
-  if (!share || share.conversationId !== conversationId) return [];
-  const author = recordKey(conversationId);
-  const beforeCall = chatUploadGuard(conversationId);
+  if (!chatRef || !share || share.conversationId !== conversationId || share.chatRef !== chatRef || !share.author) return [];
+  const target = { conversationId, chatRef };
+  const mine = chatUploadGuard(conversationId);
   const cut = callCut.peek() ?? undefined;
+  const beforeCall = () => {
+    if (recordKey(conversationId) !== share.author || pickedScope() !== share.scope) throw new Error('The active user changed. The picture was not sent.');
+    if (callShare.peek() !== share || (callCut.peek() ?? undefined) !== cut) throw new Error('The shared picture changed.');
+    mine();
+    checkChatTarget(target);
+  };
+  beforeCall();
   const canvas = await grab(share, cut);
+  beforeCall();
   if (!canvas) return [];
   const print = cut ? undefined : printOf(canvas);
   if (print && !changed(lastPrint, print)) return [];
   const blob = await new Promise<Blob | null>((resolve) => canvas.toBlob(resolve, 'image/jpeg', 0.8));
+  beforeCall();
   if (!blob) return [];
   const name = cut ? 'Cut-out.jpg' : share.kind === 'camera' ? 'Camera.jpg' : 'Screen.jpg';
-  const attachment = await uploadFile(blob, name, { conversationId, beforeCall });
-  if (recordKey(conversationId) !== author) throw new Error('The active user changed. The picture was not sent.');
+  const attachment = await uploadFile(blob, name, { ...target, beforeCall });
+  beforeCall();
   if (cut) { callCut.value = null; lastPrint = undefined; } else lastPrint = print;
   return [attachment];
 }

@@ -9,6 +9,7 @@
 
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
+import { binding, draftSlot, lineSlot, ref, showChats } from './outbox-chats.ts';
 import { batch } from '@preact/signals';
 import type { Attachment, Message } from '../../../src/shared/model/chat.ts';
 
@@ -66,17 +67,17 @@ const kept = (id: string, conversationId: string, at: number, text: string) =>
   ({ id, conversationId, at, params: { conversationId, body: text, mentions: [], priority: 'normal', clientId: id }, draft: { text, level: 'normal' } });
 /** A line as the page keeps it now: the sent Draft with its author and chat, its id, time and what goes out. */
 const entry = (id: string, conversationId: string, at: number, text: string) =>
-  ({ id, recordKey: `composer:owner:${conversationId}`, conversationId, at, text, attachments: [], level: 'normal', body: text, mentions: [], as: 'normal' });
+  ({ id, ...binding(conversationId), conversationId, at, text, attachments: [], level: 'normal', body: text, mentions: [], as: 'normal' });
 const OLD = 'chat:msg_0000000000older00';
 data.set(OLD, kept('msg_0000000000older00', 'ch_old', 0, 'from an older version'));
-data.set('chat:msg_0000000001reload01', entry('msg_0000000001reload01', 'ch_stale', 1, 'hello world'));
+data.set(lineSlot('ch_stale', 'msg_0000000001reload01'), entry('msg_0000000001reload01', 'ch_stale', 1, 'hello world'));
 // The previous page sent this file offline. Only its chip is in the line; no in-memory picker survives.
-const localId = 'picked/owner/up_0000000002reload02';
+const localId = 'picked/owner/ref/' + encodeURIComponent(ref('ch_other')) + '/up_0000000002reload02';
 const chip = { fileId: localId, name: 'note.txt', mime: 'text/plain', size: 5 };
-data.set(localId, { scope: 'owner', conversationId: 'ch_other', name: chip.name, blob: new Blob(['hello'], { type: chip.mime }) });
-data.set('chat:msg_0000000002reload02', { ...entry('msg_0000000002reload02', 'ch_other', 2, 'second line'), attachments: [chip] });
+data.set(localId, { scope: 'owner', conversationId: 'ch_other', chatRef: ref('ch_other'), name: chip.name, blob: new Blob(['hello'], { type: chip.mime }) });
+data.set(lineSlot('ch_other', 'msg_0000000002reload02'), { ...entry('msg_0000000002reload02', 'ch_other', 2, 'second line'), attachments: [chip] });
 // The saved draft of ch_stale that no PC answered yet: the field emptied by the Send of the first line.
-data.set('owner-draft:ch_stale', { conversationId: 'ch_stale', at: 1, text: '', attachments: [] });
+data.set(draftSlot('ch_stale'), { conversationId: 'ch_stale', chatRef: ref('ch_stale'), rev: 'page/1', at: 1, text: '', attachments: [] });
 data.set('offline', { not: 'a line' });
 
 const { rpc } = await import('../../../src/ui/lib/rpc.ts');
@@ -87,35 +88,36 @@ const saves: Array<Record<string, unknown>> = [];
 const openers: Array<() => void> = [];
 (rpc as unknown as { call: unknown }).call = async (method: string, params: Record<string, unknown>) => {
   if (method === 'ui.saveDraft') saves.push(params);
-  if (method === 'files.upload') {
+  if (method === 'files.uploadChunk') {
     uploads.push(params);
-    return { id: 'file_on_pc', name: params.name, mime: params.mime, size: 5 };
+    return { file: { id: 'file_on_pc', name: params.name, mime: params.mime, size: 5 } };
   }
   if (method !== 'messages.send') return { ok: true };
   sent.push(params);
   if (params.conversationId === 'ch_other') await acceptLine.promise;
   return {
     id: String(params.clientId), conversationId: String(params.conversationId), seq: sent.length, authorId: 'human', authorKind: 'human', kind: 'text', body: String(params.body),
-    attachments: (params.attachments as Attachment[] | undefined) ?? [], mentions: [], priority: 'normal', state: 'final', silent: false, meta: {}, createdAt: 1000,
+    attachments: (params.attachments as Attachment[] | undefined) ?? [], mentions: [], priority: 'normal', state: 'final', silent: false, meta: { chatRef: String(params.chatRef) }, createdAt: 1000,
   } satisfies Message;
 };
 (rpc as unknown as { onOpen: unknown }).onOpen = (fn: () => void) => { openers.push(fn); return () => undefined; };
 (rpc as unknown as { on: unknown }).on = () => () => undefined;
 const { loadSession, session } = await import('../../../src/ui/lib/session.ts');
-const connect = () => loadSession(async () => ({ kind: 'owner', secure: true, allowedMethods: [] }));
-session.value = { kind: 'owner', secure: true, allowedMethods: [] };
+const connect = () => loadSession(async () => ({ kind: 'owner', chatRefs: true, secure: true, allowedMethods: [] }));
+session.value = { kind: 'owner', chatRefs: true, secure: true, allowedMethods: [] };
 const { draftFor, seedDrafts } = await import('../../../src/ui/chat/composer/draft.ts');
 const { startChatOutbox } = await import('../../../src/ui/chat/pending-sends.ts');
 const { localFileBlob } = await import('../../../src/ui/lib/local-file-store.ts');
 const { cachedAt, loaded, messagesFor } = await import('../../../src/ui/lib/store.ts');
 
+await showChats('ch_old', 'ch_stale', 'ch_other');
 const until = async (done: () => boolean) => { for (let i = 0; i < 200 && !done(); i++) await new Promise((resolve) => setTimeout(resolve, 5)); assert.ok(done(), 'in time'); };
 const shown = (conversationId: string) => messagesFor(conversationId).peek().map((message) => [message.id, message.body, message.state, message.meta.pending]);
 
 test('a reload: the waiting lines show again as sending in their chats\' lists, the unanswered draft save is the field again (no comparing with the line), and the lines reach the PC once', async () => {
   // This device's copy of the saved drafts (pwa/device-copy.ts) still holds the line's earlier state, and another chat's own draft.
-  batch(() => { seedDrafts({ drafts: { ch_stale: 'hello wor', ch_other: 'a new thought' } }); cachedAt.value = 5; loaded.value = true; });
-  await loadSession(async () => ({ kind: 'owner', capabilities: [], secure: true, allowedMethods: [] }));
+  const draftRefs = { ch_stale: ref('ch_stale'), ch_other: ref('ch_other') };
+  batch(() => { seedDrafts({ draftScope: 'owner', draftRefs, drafts: { ch_stale: 'hello wor', ch_other: 'a new thought' } }); cachedAt.value = 5; loaded.value = true; });
   startChatOutbox();
   await until(() => messagesFor('ch_stale').peek().length === 1 && messagesFor('ch_other').peek().length === 1);
   assert.deepEqual(shown('ch_stale'), [['msg_0000000001reload01', 'hello world', 'sending', undefined]]);
@@ -128,21 +130,22 @@ test('a reload: the waiting lines show again as sending in their chats\' lists, 
   assert.equal(draftFor('ch_other').peek().text, 'a new thought', 'a draft of its own stays');
 
   // The PC answers: its saved draft is still the old one – the emptying never reached it – and the entry says it again, then the lines go.
-  batch(() => { seedDrafts({ drafts: { ch_stale: 'hello wor', ch_other: 'a new thought' } }); cachedAt.value = null; });
   rpc.status.value = 'open';
   await connect();
+  batch(() => { seedDrafts({ draftRefs, drafts: { ch_stale: 'hello wor', ch_other: 'a new thought' } }); cachedAt.value = null; });
   for (const fn of openers) fn();
   await until(() => sent.length === 2);
-  assert.deepEqual(uploads, [{ name: 'note.txt', mime: 'text/plain', dataBase64: 'aGVsbG8=' }]);
+  assert.match(String(uploads[0]?.uploadId), /^up_/);
+  assert.deepEqual(uploads, [{ uploadId: uploads[0]?.uploadId, index: 0, final: true, conversationId: 'ch_other', chatRef: ref('ch_other'), name: 'note.txt', mime: 'text/plain', dataBase64: 'aGVsbG8=' }]);
   assert.deepEqual((sent[1]?.attachments as Attachment[] | undefined)?.map((file) => file.fileId), ['file_on_pc']);
   assert.equal(await (await localFileBlob(localId))?.text(), 'hello', 'keep the bytes until the PC accepts the line');
-  assert.ok(data.has('chat:msg_0000000002reload02'));
+  assert.ok(data.has(lineSlot('ch_other', 'msg_0000000002reload02')));
   acceptLine.resolve();
-  assert.deepEqual(saves.filter((save) => save.conversationId === 'ch_stale').at(-1), { conversationId: 'ch_stale', text: '', attachments: [] }, 'emptied on the PC too');
+  assert.deepEqual(saves.filter((save) => save.conversationId === 'ch_stale').at(-1), { conversationId: 'ch_stale', chatRef: ref('ch_stale'), text: '', attachments: [] }, 'emptied on the PC too');
   assert.equal(saves.some((save) => save.conversationId === 'ch_other'), false);
   assert.deepEqual(sent.map((params) => [params.clientId, params.body]), [['msg_0000000001reload01', 'hello world'], ['msg_0000000002reload02', 'second line']]);
   await until(() => messagesFor('ch_stale').peek().every((message) => message.state === 'final') && messagesFor('ch_other').peek().every((message) => message.state === 'final'));
-  await until(() => ![...data.keys()].some((key) => (key.startsWith('chat:') && key !== OLD) || key.startsWith('owner-draft:')));
+  await until(() => ![...data.keys()].some((key) => key.startsWith('chat-v2:') || key.startsWith('draft-row-v2:')));
   assert.deepEqual(data.get(OLD), kept('msg_0000000000older00', 'ch_old', 0, 'from an older version'), 'a line nobody can be named for stays recoverable, byte for byte');
   assert.deepEqual(shown('ch_old'), [], 'and nobody sees it as theirs');
   assert.deepEqual(messagesFor('ch_stale').peek().map((message) => message.id), ['msg_0000000001reload01'], 'the PC\'s row took the line\'s place: one line');

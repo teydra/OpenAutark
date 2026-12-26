@@ -3,12 +3,13 @@
 // answers, under a message id the page made; the stored message (that id) takes its place once, whether its event
 // comes before or after the answer; a line no PC answered waits and goes again with the same id at the next connect,
 // oldest first; only a refusal gives its text back to the field (beside newer text); a held dictation piece goes into
-// the line and is uploaded before it; the event settles a line whose answer was lost; a line without an answer waits and goes again by itself
+// the line and is uploaded before it; an event alone cannot settle a line whose answer was lost; a line without an answer waits and goes again by itself
 // (every connect, and while connected after 5 s doubling to 60 s) – there is no "Send again".
 // Owns: these assertions. Never: a real runtime (rpc.call, rpc.on and rpc.onOpen are fakes).
 
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
+import { binding, ref, showChats } from './outbox-chats.ts';
 import type { Message } from '../../../src/shared/model/chat.ts';
 import { RpcError, rpc } from '../../../src/ui/lib/rpc.ts';
 
@@ -17,7 +18,7 @@ let answer: (params: Record<string, unknown>) => Promise<unknown> = async () => 
 const openers: Array<() => void> = [];
 const created: Array<(message: Message) => void> = [];
 (rpc as unknown as { call: unknown }).call = async (method: string, params: Record<string, unknown>) => {
-  if (method === 'files.upload') return { id: 'f'.repeat(64), name: params.name, mime: 'audio/wav', size: 3 };
+  if (method === 'files.uploadChunk') return { file: { id: 'f'.repeat(64), name: params.name, mime: 'audio/wav', size: 3 } };
   if (method !== 'messages.send') return { ok: true };
   calls.push(params);
   return answer(params);
@@ -30,8 +31,12 @@ const { addPending, startChatOutbox } = await import('../../../src/ui/chat/pendi
 const { heldAttachment, takeStore } = await import('../../../src/ui/lib/take-store.ts');
 const { messagesFor, putMessage } = await import('../../../src/ui/lib/store.ts');
 const { negotiated, session } = await import('../../../src/ui/lib/session.ts');
-negotiated.value = session.value = { kind: 'owner', capabilities: [], secure: true, allowedMethods: [] };
+negotiated.value = session.value = { kind: 'owner', chatRefs: true, capabilities: [], secure: true, allowedMethods: [] };
 rpc.status.value = 'open'; // the PC is there and has said whose page this is
+await showChats(
+  'ch_now', 'ch_echo', 'ch_same', 'ch_wait', 'ch_order', 'ch_no', 'ch_boom', 'ch_big', 'ch_gone',
+  'ch_deny', 'ch_long', 'ch_take', 'ch_held', 'ch_voice', 'ch_edited', 'ch_event', 'ch_again', 'ch_down',
+);
 startChatOutbox();
 
 const lost = () => new RpcError({ code: 'unavailable', message: 'Connection to the runtime was lost.' });
@@ -40,7 +45,7 @@ const reconnect = async () => { rpc.status.value = 'open'; for (const fn of open
 function stored(conversationId: string, id: string, body: string, extra: Partial<Message> = {}): Message {
   return {
     id, conversationId, seq: 1, authorId: 'human', authorKind: 'human', kind: 'text', body, attachments: [],
-    mentions: [], priority: 'normal', state: 'final', silent: false, meta: {}, createdAt: 1000, ...extra,
+    mentions: [], priority: 'normal', state: 'final', silent: false, meta: { chatRef: ref(conversationId) }, createdAt: 1000, ...extra,
   };
 }
 const echo = (conversationId: string) => async (params: Record<string, unknown>) => stored(conversationId, String(params.clientId), String(params.body));
@@ -141,7 +146,7 @@ test('a refusal gives the line back: into an empty field as typed, beside newer 
   assert.deepEqual([draftFor('ch_no').peek().text, draftFor('ch_no').peek().replyTo], ['first note', 'msg_quoted0000001']);
   assert.equal(draftFor('ch_no').peek().notSent, 'Not sent: refused. Your message is back in the field.', '3.1.185: one plain line stays above the field – no toast that vanishes');
   assert.ok(calls.at(-1)!.speech, 'it went out as dictated');
-  assert.equal(dictatedDrafts.value.has('ch_no'), true, 'and is dictated text again in the field: the next Send says so too');
+  assert.equal(dictatedDrafts.value.has(binding('ch_no').recordKey), true, 'and is dictated text again in the field: the next Send says so too');
   updateDraft('ch_no', { text: 'second' });
   const sending = send('ch_no');
   updateDraft('ch_no', { text: 'typed meanwhile' });
@@ -168,7 +173,7 @@ test('3.1.185: an unexpected failure while connected is no refusal – the line 
 
 test('3.1.185: a held piece over 20 MB is a refusal – the text and the piece come back with the reason, no clock that never ends', async () => {
   messagesFor('ch_big').value = [];
-  const held = await takeStore.hold(new Blob([new Uint8Array(21 * 1024 * 1024)], { type: 'audio/webm' }), 'Recording.webm', 'ch_big');
+  const held = await takeStore.hold(new Blob([new Uint8Array(21 * 1024 * 1024)], { type: 'audio/webm' }), 'Recording.webm', 'ch_big', undefined, ref('ch_big'));
   updateDraft('ch_big', { text: 'long dictation', attachments: [heldAttachment(held)] });
   const before = calls.length;
   assert.equal(await send('ch_big'), false);
@@ -178,7 +183,7 @@ test('3.1.185: a held piece over 20 MB is a refusal – the text and the piece c
   assert.equal(draftFor('ch_big').peek().attachments.length, 1, 'the piece is a held chip in the field again');
   assert.equal(draftFor('ch_big').peek().notSent, 'Not sent: Recording.webm is larger than 20 MB. Your message is back in the field.');
   updateDraft('ch_big', { text: '', attachments: [] }); // the person's field holds the piece now, and as long as its chip stands there the piece stays;
-  for (const piece of await takeStore.list()) await takeStore.drop(piece.key); // this test leaves both as it found them
+  for (const piece of await takeStore.list()) await takeStore.drop(piece.key, undefined, piece.chatRef); // this test leaves both as it found them
 });
 
 test('3.1.185: the line above the field is short and plain: a chat that is gone, a chat you cannot write in, a long reason cut', async () => {
@@ -210,7 +215,7 @@ test('a line still being transcribed shows, then goes under the same id', async 
 
 test('a held dictation piece goes into the line, is uploaded before it, and leaves the take store', async () => {
   messagesFor('ch_held').value = [];
-  const held = await takeStore.hold(new Blob([new Uint8Array([1, 2, 3])], { type: 'audio/wav' }), 'take.wav', 'ch_held');
+  const held = await takeStore.hold(new Blob([new Uint8Array([1, 2, 3])], { type: 'audio/wav' }), 'take.wav', 'ch_held', undefined, ref('ch_held'));
   updateDraft('ch_held', { text: 'with audio', attachments: [heldAttachment(held)] });
   answer = echo('ch_held');
   assert.equal(await send('ch_held'), true);
@@ -221,7 +226,7 @@ test('a held dictation piece goes into the line, is uploaded before it, and leav
 test('wish 18.12.2026: a voice message goes out naming its recording as uploaded; a refusal gives it back as one', async () => {
   const { markDictated } = await import('../../../src/ui/chat/composer/draft-speech.ts');
   messagesFor('ch_voice').value = [];
-  const held = await takeStore.hold(new Blob([new Uint8Array([1, 2, 3])], { type: 'audio/wav' }), 'Dictation.wav', 'ch_voice');
+  const held = await takeStore.hold(new Blob([new Uint8Array([1, 2, 3])], { type: 'audio/wav' }), 'Dictation.wav', 'ch_voice', undefined, ref('ch_voice'));
   const chip = heldAttachment(held);
   updateDraft('ch_voice', { text: 'on my way', attachments: [chip] });
   markDictated('ch_voice', chip.fileId);
@@ -259,7 +264,7 @@ test('review PR 818: a given back voice message whose text is edited goes out as
   assert.deepEqual([!!sent.speech, sent.speech?.recording, sent.attachments.map((entry) => entry.fileId)], [true, undefined, [file.fileId]]);
 });
 
-test('the stored message\'s event settles a line whose answer was lost, and a key the PC saved is said once', async () => {
+test('an event shows the message but only a confirmed retry settles a line whose answer was lost, and a key the PC saved is said once', async () => {
   const { toasts } = await import('../../../src/ui/lib/toasts.ts');
   const saved = () => toasts.peek().filter((toast) => toast.title === 'Saved 1 key in Secrets').length;
   messagesFor('ch_event').value = [];
@@ -273,7 +278,14 @@ test('the stored message\'s event settles a line whose answer was lost, and a ke
   putMessage(message);
   await new Promise((resolve) => setTimeout(resolve, 0));
   fail(lost());
-  assert.equal(await sending, true, 'the line is on the PC: its event said so');
+  assert.equal(await sending, false, 'an event is not the answer to this Send');
+  assert.deepEqual(shown('ch_event'), ['the token secret://sec_1']);
+  assert.equal(saved(), 0, 'no notice before acknowledgement');
+  const before = calls.length;
+  answer = async () => message;
+  await reconnect();
+  assert.equal(calls.length, before + 1);
+  assert.deepEqual([calls.at(-1)!.clientId, calls.at(-1)!.chatRef], [message.id, ref('ch_event')]);
   assert.deepEqual(shown('ch_event'), ['the token secret://sec_1']);
   assert.equal(saved(), 1);
 
@@ -284,6 +296,7 @@ test('the stored message\'s event settles a line whose answer was lost, and a ke
   await new Promise((resolve) => setTimeout(resolve, 0));
   const other = stored('ch_event', String(calls.at(-1)!.clientId), 'another secret://sec_2');
   for (const fn of created) fn(other);
+  putMessage(other);
   await new Promise((resolve) => setTimeout(resolve, 0));
   release(other);
   assert.equal(await second, true);

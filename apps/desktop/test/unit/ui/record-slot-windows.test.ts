@@ -36,6 +36,8 @@ const { rpc } = await import('../../../src/ui/lib/rpc.ts');
   if (failUpload) throw new Error('The connection to the PC was lost.');
   return { received: 1, ...(params.final ? { file: { id: NEW_FILE, name: params.name, mime: params.mime, size: 5, createdAt: 1 } } : {}) };
 };
+const { conversations } = await import('../../../src/ui/lib/store.ts');
+const refOf = (chat: string) => `ref/${chat}`;
 const { loadSession, sessionDisconnected } = await import('../../../src/ui/lib/session.ts');
 const { draftFor, saveDraftNow, seedDrafts, updateDraft } = await import('../../../src/ui/chat/composer/draft.ts');
 const { attachTake, forgetChip, recordKey, recordingsOf } = await import('../../../src/ui/chat/composer/record-take.ts');
@@ -52,7 +54,7 @@ const member = (id: string) => ({ kind: 'person', secure: true, allowedMethods: 
 /** The link is up and the PC said who this is. The PC's drafts are not here yet: seedDrafts brings them. */
 async function connect(as = OWNER): Promise<void> {
   rpc.status.value = 'open';
-  await loadSession(async () => ({ ...as }));
+  await loadSession(async () => ({ ...as, chatRefs: true }));
 }
 /** The link broke and is back. */
 async function reconnect(as = OWNER): Promise<void> {
@@ -68,8 +70,10 @@ async function newChat(): Promise<string> {
   idb.data.clear();
   failUpload = false;
   await reconnect();
-  seedDrafts({});
-  return `cv_slot_${++chats}`;
+  const id = `cv_slot_${++chats}`;
+  conversations.value = [{ id, chatRef: refOf(id), members: [] }] as never;
+  seedDrafts({ draftRefs: {} });
+  return id;
 }
 
 const pause = (ms: number) => new Promise<void>((resolve) => { setTimeout(resolve, ms); });
@@ -243,11 +247,11 @@ for (const end of ['sent', 'discarded'] as const) {
 
     if (end === 'sent') {
       const line = 'msg_slot_sent';
-      await idbSetOnly(`chat:${line}`, { id: line, recordKey: key, recordings: [ref] }); // as the outbox keeps it (lib/outbox.ts)
+      await idbSetOnly(`chat-v2:${key}:${line}`, { id: line, chatRef: refOf(chat), recordKey: key, recordings: [ref] }); // as the outbox keeps it (lib/outbox.ts)
       assert.equal(await other.loadTake(key), undefined, 'the other window stops offering it with the Send, not only once the PC has it');
       assert.equal(rowsOf('take-attached:').length, 1, 'its copy is kept until then');
       await here.forgetAttached(key, ref); // the PC confirmed the message
-      await idbDelete(`chat:${line}`);
+      await idbDelete(`chat-v2:${key}:${line}`);
     } else {
       forgetChip(chat, chip);
     }
@@ -303,7 +307,7 @@ test("a recording is not offered while the PC's drafts are on their way, nor whe
     await settled();
     assert.equal(page.bars.size, 0, 'nobody knows yet whether the chip is missing');
     const chip: Attachment = { fileId: LOST_FILE, name: 'Recording.webm', mime: 'audio/webm', size: 4 };
-    seedDrafts({ draftFiles: { [chat]: [chip] } });
+    seedDrafts({ draftRefs: { [chat]: refOf(chat) }, draftFiles: { [chat]: [chip] } });
     await settled();
     assert.equal(page.bars.size, 0, 'the chip is there: the recording is in the draft');
     assert.equal(rowsOf('take-attached:').length, 1, 'its copy waits until the message is confirmed');
@@ -318,10 +322,10 @@ test("a recording whose chip is missing in the PC's drafts is offered once in th
     page.draw();
     await settled();
     assert.equal(page.bars.size, 0);
-    seedDrafts({});
+    seedDrafts({ draftRefs: {} });
     await until('it is offered without opening the chat again', () => page.text().includes(UNSENT));
     await reconnect();
-    seedDrafts({});
+    seedDrafts({ draftRefs: {} });
     await settled();
     assert.equal(page.bars.size, 1, 'the next connection brings no second bar');
     assert.ok(page.text().includes(UNSENT));
@@ -352,7 +356,7 @@ test("a recording offered already stays offered while the PC's drafts are on the
 test("a member's recording that lost its chip is offered at once", async () => {
   const chat = await newChat();
   await lostBefore(chat, member('per_slot'));
-  assert.match(recordKey(chat), /^composer:person:per_slot:/);
+  assert.equal(recordKey(chat), `composer-v2:person%3Aper_slot:${encodeURIComponent(refOf(chat))}`);
   await withPage(chat, async (page) => {
     page.draw();
     await until('it is offered', () => page.text().includes(UNSENT));
@@ -370,7 +374,7 @@ test('a recording found while the person records waits behind the bar, and neith
     page.click('Record');
     await until('it records', () => page.ready('Stop'));
 
-    seedDrafts({}); // now the PC says that the other recording has no chip
+    seedDrafts({ draftRefs: {} }); // now the PC says that the other recording has no chip
     await settled();
     assert.ok(page.ready('Stop'), 'the running recording goes on');
     assert.equal(page.bars.size, 1);
