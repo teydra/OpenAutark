@@ -119,7 +119,9 @@ class CallMix {
   /** Lets the browser hand over its last piece, then closes every source. */
   async end(): Promise<void> {
     const { recorder } = this;
+    const tracks = Promise.all([...this.sources.values()].map((source) => source.track.end())); // before close() takes the context
     if (recorder && recorder.state !== 'inactive') await new Promise<void>((done) => { recorder.onstop = () => done(); recorder.onerror = () => done(); recorder.stop(); });
+    await tracks;
     this.close();
     await Promise.all(this.trackEnds);
   }

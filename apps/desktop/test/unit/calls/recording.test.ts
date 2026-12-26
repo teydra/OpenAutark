@@ -156,6 +156,27 @@ test('a stopped recording comes into the chat once: sound with its length, trans
   assert.equal(h.files(), 2, 'the single turns are not kept');
 }));
 
+test('14.1.39: each speaker\'s own file comes beside the mix, named with its place on the timeline, also after a restart', () => within(async (h) => {
+  const { id } = await recorded(h);
+  await h.recordings.audio(id, 'pc', webm(), { n: 1, name: 'Anna', at: 0 });
+  await h.recordings.audio(id, 'pc', webm(), { n: 2, name: 'Ben / @Jonas', at: 62_000 });
+  await h.recordings.audio(id, 'pc', Uint8Array.from([1, 2, 3]), { n: 2, name: 'Ben / @Jonas', at: 62_000 });
+  h.recordings.close(); // the runtime stops; the next one finishes it from the disk
+  const next = h.make();
+  assert.equal(await next.finishLeftOver(), 1);
+  await next.settled();
+  const [message] = h.posted();
+  const names = message!.attachments.map((file) => file.name.replace(/^.* \d\d\.\d\d/, ''));
+  assert.deepEqual(names, ['.webm', ' transcript.md', ' - track 1 Anna from 00m00s.webm', ' - track 2 Ben Jonas from 01m02s.webm']);
+  const [mix, , anna, ben] = message!.attachments;
+  assert.equal(anna!.mime, 'audio/webm');
+  assert.equal(anna!.durationMs, mix!.durationMs);
+  assert.equal(ben!.durationMs, mix!.durationMs! - 62_000);
+  assert.equal(h.read(message!, /track 2 /).length, h.read(message!, /track 1 /).length + 3, 'its own bytes, in order');
+  assert.match(storedForAgent(h.db, anna!.fileId)!, /^\[00:00:02\] words 1$/);
+  assert.deepEqual(h.left(), []);
+}));
+
 /** A line the live voice heard in the call, with the speaker it named (Owner 20.12.2026, meta.call.speaker). */
 const heardLine = (h: Setup, callId: string, text: string, speaker: string, said?: { from: number; to: number }) => h.chats.send({ conversationId: h.chat.id, body: text, kind: 'text', silent: true, authorId: HUMAN_ID, authorKind: 'human', mentions: [], meta: { call: { id: callId, participant: 'device:pc', name: 'Anna', speaker, ...(said ? { said } : {}) } } as never });
 
