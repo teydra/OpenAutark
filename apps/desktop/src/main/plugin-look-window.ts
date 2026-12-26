@@ -18,7 +18,7 @@ import type { RpcClient } from './runtime/rpc-client.ts';
 
 const DASHBOARDS = 'wf-sandbox://plugin/';
 const CALL_MS = 15_000;
-/** A frame that was just resized may give an empty picture: it is asked again this often. */
+/** The compositor may give an empty picture or refuse one (UnknownVizError), above all right after a resize: it is asked again this often. */
 const TRIES = 5;
 
 /** What the window may load: its own page and the dashboard; from the web, and from data: and blob:, what stands in a page, never a page. */
@@ -119,13 +119,21 @@ function themeOf(contents: WebContents): (dark: boolean) => void {
   };
 }
 
+/** The second way, as in side-driver/read.ts: the page's own picture, over the line that tells it the theme. */
 async function pictureOf(contents: WebContents, width: number): Promise<Uint8Array> {
+  let why = 'the picture stayed empty';
   for (let left = TRIES; left > 0; left--) {
-    const image: NativeImage = await contents.capturePage(undefined, { stayHidden: true });
-    if (!image.isEmpty()) return new Uint8Array((image.getSize().width === width ? image : image.resize({ width })).toPNG());
+    try {
+      const image: NativeImage = await contents.capturePage(undefined, { stayHidden: true });
+      if (!image.isEmpty()) return new Uint8Array((image.getSize().width === width ? image : image.resize({ width })).toPNG());
+    } catch (error) { why = error instanceof Error ? error.message : String(error); }
     await new Promise((resolve) => setTimeout(resolve, 200));
   }
-  throw new WorkforceError('internal', 'The window gave no picture.');
+  if (contents.debugger.isAttached()) {
+    const shot = await contents.debugger.sendCommand('Page.captureScreenshot', { format: 'png', fromSurface: true }).catch(() => undefined) as { data?: string } | undefined;
+    if (shot?.data) return new Uint8Array(Buffer.from(shot.data, 'base64'));
+  }
+  throw new WorkforceError('internal', why);
 }
 
 /** The looks as desktop.ts opens them; `rpc` is main's line to the runtime. */
