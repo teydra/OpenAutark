@@ -3,7 +3,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import type { PhoneEntries } from '../../../src/runtime/phone/driver.ts';
-import { CUT_KEPT_MS, ENTRIES_KEPT_MS, entryMemory, readBoth } from '../../../src/runtime/phone/entries.ts';
+import { CUT_KEPT_MS, ENTRIES_KEPT_MS, entryMemory, joinEntries, PhoneRouteRefused, readBoth } from '../../../src/runtime/phone/entries.ts';
 import { NEEDS_SHORTCUTS_APP } from '../../../src/runtime/phone/old-app.ts';
 import { WorkforceError } from '../../../src/shared/errors.ts';
 
@@ -76,7 +76,163 @@ test('when a refresh is cancelled the next reader retries for both, and its answ
   await list(APP, async () => WHOLE);
   const owner = list(APP, async () => { throw new WorkforceError('cancelled', 'Stopped.'); }, true);
   const next = list(APP, async () => { throw new WorkforceError('forbidden', 'Agents off.'); }, true);
-  const waiting = list(APP, async () => WHOLE, true);
+  const waiting = list(APP, async () => WHOLE);
   await Promise.all([assert.rejects(owner, { code: 'cancelled' }), assert.rejects(next, { code: 'forbidden' }), assert.rejects(waiting, { code: 'forbidden' })]);
   assert.equal((await list(APP, async () => WHOLE)).cached, undefined);
+});
+
+const tick = () => new Promise((resolve) => setImmediate(resolve));
+
+test('a stopped app leaves no ADB work behind for another run already waiting on it', async () => {
+  const list = entryMemory(() => 0, new Map(), 0);
+  const app = Promise.withResolvers<PhoneEntries>();
+  const adb = Promise.withResolvers<PhoneEntries>();
+  const first = list('a', () => app.promise, false, () => adb.promise);
+  let retried = 0;
+  const second = list('a', async () => WHOLE, false, async () => { retried++; return undefined; });
+  app.reject(new WorkforceError('cancelled', 'first run stopped'));
+  await assert.rejects(first, { code: 'cancelled' });
+  assert.deepEqual(await second, WHOLE);
+  assert.equal(retried, 1);
+  adb.reject(new WorkforceError('cancelled', 'first run stopped'));
+  await tick();
+  assert.deepEqual(await list('a', async () => READ), { ...WHOLE, cached: true });
+});
+
+test('a cut answer followed by an abort cannot lend its old ADB reading to the next run', async () => {
+  const list = entryMemory(() => 0, new Map(), 0);
+  const run = new AbortController();
+  const old = Promise.withResolvers<PhoneEntries>();
+  assert.deepEqual(await list('a', async () => WHOLE, false, () => old.promise, run.signal), READ);
+  run.abort(new Error('run ended'));
+  const next = { ...WHOLE, shortcuts: [] };
+  assert.deepEqual(await list('a', async () => next, true, async () => undefined), next);
+  old.reject(run.signal.reason);
+  await tick();
+  assert.deepEqual(await list('a', async () => READ), { ...next, cached: true });
+});
+
+test('a refusal from either route stops the reading, including its waiters', async () => {
+  const blocked = async (): Promise<never> => { throw new PhoneRouteRefused('phone use off'); };
+  const app = async () => WHOLE;
+  const list = entryMemory();
+  const first = list('a', app, false, blocked);
+  const second = list('a', app);
+  await Promise.all([first, second, readBoth(blocked, app)].map((answer) => assert.rejects(answer, PhoneRouteRefused)));
+});
+
+test('a late refusal drops the cut answer rather than keeping it for the next search', async () => {
+  const list = entryMemory(() => 0, new Map(), 0);
+  const old = Promise.withResolvers<PhoneEntries>();
+  assert.deepEqual(await list('a', async () => WHOLE, false, () => old.promise), READ);
+  old.reject(new PhoneRouteRefused('phone use off'));
+  await tick();
+  assert.deepEqual(await list('a', async () => WHOLE), WHOLE);
+});
+
+test('a read still waiting for its first usable side expires too, without writing over its replacement', async () => {
+  let now = 0;
+  const list = entryMemory(() => now);
+  const app = Promise.withResolvers<PhoneEntries>();
+  const first = list('a', () => app.promise);
+  now = ENTRIES_KEPT_MS;
+  const second = list('a', async () => WHOLE);
+  app.resolve(READ);
+  assert.deepEqual(await second, WHOLE);
+  assert.deepEqual(await first, READ);
+  assert.deepEqual(await list('a', async () => READ), { ...WHOLE, cached: true });
+});
+
+test('a late ADB list fills the latest reading that shared it, not another phone or an earlier answer', async () => {
+  const list = entryMemory(() => 0, new Map(), 0);
+  const slow = Promise.withResolvers<PhoneEntries>();
+  let reads = 0;
+  const adb = () => { reads++; return slow.promise; };
+  const first = await list('a', async () => WHOLE, false, adb);
+  assert.deepEqual(first, READ, 'the app is enough for now');
+  const next = { ...WHOLE, shortcuts: [] };
+  const second = await list('a', async () => next, true, adb);
+  assert.deepEqual(second, { ...next, cut: true });
+  assert.equal(reads, 1, 'a refresh asks the app again but not the busy link');
+  await list('b', async () => WHOLE, false, async () => undefined);
+  const extra: PhoneEntries = { apps: [], settings: [], shortcuts: [{ package: CHAT, id: 'later', label: 'Later' }] };
+  slow.resolve(extra);
+  await tick();
+  assert.deepEqual(await list('a', async () => READ), { ...joinEntries(next, extra), cached: true });
+  assert.deepEqual(await list('b', async () => READ), { ...WHOLE, cached: true });
+  assert.deepEqual(first, READ);
+  assert.deepEqual(second, { ...next, cut: true });
+});
+
+test('a stuck reading is forgotten and cannot replace a newer answer when it finally finishes', async () => {
+  let now = 0;
+  const list = entryMemory(() => now, new Map(), 0);
+  const old = Promise.withResolvers<PhoneEntries>();
+  assert.deepEqual(await list('a', async () => WHOLE, false, () => old.promise), READ);
+  now = ENTRIES_KEPT_MS;
+  const next = { ...WHOLE, shortcuts: [] };
+  assert.deepEqual(await list('a', async () => next, false, async () => undefined), next);
+  old.resolve(WHOLE);
+  await tick();
+  assert.deepEqual(await list('a', async () => READ), { ...next, cached: true });
+});
+
+test('a refresh already sharing a late answer keeps its own list when the first run ends', async () => {
+  const list = entryMemory(() => 0, new Map(), 0);
+  const run = new AbortController();
+  const old = Promise.withResolvers<PhoneEntries>();
+  assert.deepEqual(await list('a', async () => WHOLE, false, () => old.promise, run.signal), READ);
+  const next = Promise.withResolvers<PhoneEntries>();
+  const fresh = list('a', () => next.promise, true);
+  run.abort();
+  old.reject(run.signal.reason);
+  next.resolve(WHOLE);
+  assert.deepEqual(await fresh, READ);
+});
+
+test('an interrupted refresh rechecks the phone before leaving earlier matches available', async () => {
+  for (const off of [false, true]) {
+    const list = entryMemory();
+    await list(APP, async () => WHOLE);
+    const reply = Promise.withResolvers<PhoneEntries>();
+    let checks = 0;
+    const refresh = list(APP, () => reply.promise, true, undefined, undefined, async () => {
+      checks++;
+      if (off) throw new PhoneRouteRefused('Phone use is off.');
+    });
+    const waiting = list(APP, async () => WHOLE);
+    const timeout = new WorkforceError('timeout', 'No answer.');
+    reply.reject(timeout);
+    await Promise.all([refresh, waiting].map((answer) => assert.rejects(answer, (error: unknown) =>
+      off ? error instanceof PhoneRouteRefused : error === timeout)));
+    assert.equal(checks, 1);
+    assert.equal((await list(APP, async () => WHOLE)).cached, off ? undefined : true);
+  }
+});
+
+test('a shared answer arriving during the phone check still counts for this refresh', async () => {
+  for (const off of [false, true]) {
+    const list = entryMemory(() => 0, new Map(), 0);
+    const slow = Promise.withResolvers<PhoneEntries>();
+    assert.deepEqual(await list(APP, async () => WHOLE, false, () => slow.promise), READ);
+    const checking = Promise.withResolvers<void>();
+    const checked = Promise.withResolvers<void>();
+    const fresh = list(APP, async () => ({ ...WHOLE, shortcuts: [] }), true, undefined, undefined, async () => {
+      checking.resolve();
+      await checked.promise;
+    });
+    await checking.promise;
+    if (off) slow.reject(new PhoneRouteRefused('Phone use is off.'));
+    else slow.resolve(WHOLE);
+    await tick();
+    checked.resolve();
+    if (off) {
+      await assert.rejects(fresh, PhoneRouteRefused);
+      assert.equal((await list(APP, async () => WHOLE)).cached, undefined);
+    } else {
+      const expected = joinEntries({ ...WHOLE, shortcuts: [] }, WHOLE);
+      assert.deepEqual(await fresh, expected);
+      assert.deepEqual(await list(APP, async () => READ), { ...expected, cached: true });
+    }
+  }
 });
