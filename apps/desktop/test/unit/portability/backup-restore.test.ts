@@ -13,7 +13,11 @@ import { copyEntry, isTempFile } from '../../../src/runtime/portability/backup.t
 import { checkSnapshot } from '../../../src/runtime/portability/new-company.ts';
 import { applyPendingRestore, restorePending, stagedRestore, stageRestore } from '../../../src/runtime/portability/restore.ts';
 import { restoreStatus } from '../../../src/runtime/portability/service.ts';
+import { isHome, readHome, USER_HOME_FILE, writeHome } from '../../../src/host/user-home.ts';
 import { portabilityFixture, remember } from './fixture.ts';
+
+/** Whatever Windows would read as the mark of a folder that is not set up yet. */
+const marks = (dir: string) => readdirSync(dir).filter((name) => name.toLowerCase() === USER_HOME_FILE);
 
 test('backup copies the data folder (not logins, logs, chats or old backups) and the workspace skills', async () => {
   const f = portabilityFixture({ fileDb: true });
@@ -117,6 +121,33 @@ test('restore is staged, then put back at the next start; the replaced data move
     assert.ok(readdirSync(f.paths.data).some((name) => name.startsWith('before-restore-')), 'the replaced data stays aside');
     assert.equal(restorePending(f.paths.data), false);
     assert.equal(restoreStatus({ paths: f.paths, host: { restart: async () => undefined } } as never).last?.ok, true);
+  } finally { f.cleanup(); }
+});
+
+test('a backup never carries the mark of a folder that is not set up yet', async () => {
+  const f = portabilityFixture({ fileDb: true });
+  try {
+    writeHome(f.paths.data, { user: 'legacy', begin: 'new' });
+    const backup = await f.portability.backup();
+    assert.ok(existsSync(path.join(backup.path, 'workforce.db')));
+    assert.deepEqual(marks(backup.path), []);
+    assert.equal(isHome(f.paths.data), true, 'the folder itself keeps its own');
+  } finally { f.cleanup(); }
+});
+
+test('after a restore no mark says that the folder is not set up yet: the backup\'s stays out, the folder\'s own moves aside', async () => {
+  const f = portabilityFixture({ fileDb: true });
+  try {
+    const backup = await f.portability.backup();
+    for (const name of [USER_HOME_FILE, 'User-Home.JSON']) writeFileSync(path.join(backup.path, name), '{"version":1,"user":"legacy","begin":"connect"}\n');
+    writeHome(f.paths.data, { user: 'legacy', begin: 'new' });
+    if (windows) return assertDisabled(f.root, () => stageRestore(f.paths.data, backup.path, f.time.now()));
+    stageRestore(f.paths.data, backup.path, f.time.now());
+    f.db.close();
+    assert.equal(applyPendingRestore(f.paths.data, f.log, { workspace: f.paths.workspace, now: Date.UTC(2026, 9, 31, 12) }), true);
+    assert.deepEqual(marks(f.paths.data), []);
+    const aside = path.join(f.paths.data, readdirSync(f.paths.data).find((name) => name.startsWith('before-restore-'))!);
+    assert.deepEqual(readHome(aside), { user: 'legacy', begin: 'new' }, 'nothing is deleted');
   } finally { f.cleanup(); }
 });
 

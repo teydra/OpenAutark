@@ -16,6 +16,11 @@
  */
 export const MY_ID_ON: boolean = false;
 
+/** The user comes before the company: a device asks first who is there, and a user without a company has a home (host/user-home.ts). */
+const HOME_ON: boolean = false;
+/** The one place that says whether HOME_ON counts: only together with MY_ID_ON. Tests name what they turn on. */
+export const homeOn = ({ home = HOME_ON, myId = MY_ID_ON }: { home?: boolean; myId?: boolean } = {}): boolean => home && myId;
+
 /** The tag of the one notification that a new device asks to join: it carries no id and no name, and a tap opens the request. */
 export const MY_ID_TAG = 'my-id';
 
