@@ -1,7 +1,7 @@
 // ChatService: conversations (one type for 1:1s, groups and agent-only rooms), members, the message log (per-chat
 // monotonic seq), streaming agent lines, quiet status lines, read cursors (a person's with the device they read on: markRead's
 // `device`, send's `readOn` – a devices row id, for context/read-receipts.ts; a person's line keeps its key, speech-meta.ts withDevice), search and drafts. Archive, delete and
-// publishing live in chat/lifecycle.ts, mentions in mentions.ts, creating and member changes in create.ts and members-change.ts, edits in message-edits.ts, file clean-up hand-off in reclaim.ts.
+// publishing live in chat/lifecycle.ts, the list rows in summaries.ts, mentions in mentions.ts, creating and member changes in create.ts and members-change.ts, edits in message-edits.ts, file clean-up hand-off in reclaim.ts.
 // Rules: a rename records who named the chat; a lead change posts one 'lead_changed' line; a reply names a message of
 // the same chat only; the person's reply to an agent's line addresses that agent when they @mention nobody. A chat
 // carries no model choice; the default 1:1 never takes a title from its first line; a 1:1 stays two. A deleted chat
@@ -51,7 +51,7 @@ import { externalMemberLabel, isPluginAuthor } from '../../shared/model/external
 import { heardThroughPort } from '../../shared/model/call.ts';
 import '../contracts/people.ts';
 import '../../shared/api/methods-receipts.ts'; // the 'sync.seen' event (module augmentation)
-import { chatSection } from '../../shared/text/chat-sections.ts';
+import { buildSummaries, isHidden } from './summaries.ts';
 
 /** The lifecycle's deps plus settings (the human's profile name as an @mention alias, chat/mentions.ts). */
 export type ChatDeps = CoreDeps & Partial<Pick<RuntimeServices, 'settings' | 'people' | 'usage' | 'wakes' | 'numbers'>>;
@@ -417,39 +417,4 @@ export class ChatServiceImpl implements ChatService {
     const conversation = this.convs.get(id);
     if (conversation) this.s.bus.emit('conversation.upserted', buildSummaries([conversation], this.repos())[0]);
   }
-}
-
-export function buildSummaries(conversations: Conversation[], repos: { conversations: ConversationRepo; messages: MessageRepo }): ConversationSummary[] {
-  const ids = conversations.map(c => c.id);
-  const members = repos.conversations.membersOf(ids);
-  const openTasks = repos.conversations.openTasks(ids);
-  const drafts = repos.conversations.drafts(ids);
-  const rooms = repos.conversations.taskRooms(ids);
-  return conversations.map(conversation => {
-    const list = members.get(conversation.id) ?? [];
-    const human = list.find(m => m.memberId === HUMAN_ID);
-    const counts = human !== undefined && (conversation.settings.room === true || chatSection({ settings: conversation.settings, members: list }) === 'main');
-    const last = repos.messages.last(conversation.id);
-    const unread = counts ? repos.messages.unreadCounts(conversation.id, HUMAN_ID, human.readSeq) : undefined;
-    const summary: ConversationSummary = {
-      ...conversation,
-      members: list,
-      unread: unread?.unread ?? 0,
-      openTasks: openTasks.get(conversation.id) ?? 0,
-    };
-    if (unread?.important) summary.importantUnread = unread.important;
-    if (unread?.finished) summary.finished = true;
-    if (last) summary.last = last; // whole: the client reads its preview from the chat's list, where it puts this row
-    const note = repos.messages.note(conversation.id, last?.seq ?? 0);
-    if (note) summary.note = note;
-    Object.assign(summary, rooms.get(conversation.id)); // task, and for a room agents share: shared, displayTitle
-    const draft = drafts.get(conversation.id);
-    if (draft) summary.draft = draft;
-    return summary;
-  });
-}
-
-/** Folded out of the default chats.list: team rooms and system chats (only 'main' stays). */
-export function isHidden(summary: ConversationSummary): boolean {
-  return chatSection(summary) !== 'main';
 }

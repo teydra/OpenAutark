@@ -81,7 +81,7 @@ export interface ConversationSummary extends Conversation {
   last?: Message;
   /** The newest silent message of an agent (chat-marks.ts isNote) when it is newer than `last`: its first sentence is the preview; the row's time and place stay. */
   note?: Message;
-  /** A task's room: a task with this id exists (computed by the runtime, chat/service.ts – never read from the id's form). */
+  /** A task's room: a task with this id exists (computed by the runtime, chat/summaries.ts – never read from the id's form). */
   task?: true;
   /** An agent-only task room two or more agents write in (runtime/chat/shared-rooms.ts): the window lists it under "Team activity". */
   shared?: true;
