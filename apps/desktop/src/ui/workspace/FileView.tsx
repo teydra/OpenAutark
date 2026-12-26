@@ -1,10 +1,11 @@
 // Pane tab › a file: one plain monospace field over the whole page area and one fixed line under it – the dirty dot in
 // its own cell, the status words and the Reload cell (file-doc.ts says what they say). The field is not bound to the
-// text, so a keystroke in a 1 MB file redraws nothing and the field's own undo keeps working. A file that is no text or
-// very large says so and offers Open with system; a right click on the line offers it for any file. B-076: a file of a
-// linked PC (`device`) is read and saved there – while that PC is offline its one line says so – and the field scrolls
-// in step with the same tab elsewhere (view-sync.ts). B-080 (a memory note's long lines ran off to the right): long
-// lines wrap at the field's width, so the tabs keep in step by fraction – wrapped rows differ by width between devices.
+// text, so a keystroke in a 1 MB file redraws nothing and the field's own undo keeps working. A file that is no text
+// says so and offers Open with system; a right click on the line offers it for any file. A text too large to edit is
+// there to read, however long it is (25.12.2026, long-text/LongFile.tsx). B-076: a file of a linked PC (`device`) is
+// read and saved there – while that PC is offline its one line says so – and the field scrolls in step with the same tab
+// elsewhere (view-sync.ts). B-080 (a memory note's long lines ran off to the right): long lines wrap at the field's
+// width, so the tabs keep in step by fraction – wrapped rows differ by width between devices.
 // B-081: a path that holds nothing shows the not-found page (PathMissing.tsx: similar paths found on its PC, Create);
 // a file that is no text but a picture, video, audio file or PDF by its name offers Show (the Media tab in this tab's
 // place, for a linked PC's file too – that PC stores it first). A linked PC's file has "Show a copy here" (a day-long
@@ -23,6 +24,7 @@ import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'preact/ho
 import { useContextMenu } from '../lib/context-menu.tsx';
 import { fileSize } from '../lib/format.ts';
 import { modKey } from '../lib/platform.ts';
+import { can } from '../lib/session.ts';
 import { toastError } from '../lib/toasts.ts';
 import { Markdown } from '../blocks/markdown.tsx';
 import { Icon, Spinner } from '../lib/ui.tsx';
@@ -31,6 +33,7 @@ import { lookAgain } from './look-again.ts';
 import { docFor, openFolderTab, openWithSystem, pathMenu, releaseDoc, saveHere, saveHereWords, savesHere, showable, showInMedia } from './file-tabs.ts';
 import { writeArea } from './NotesView.tsx';
 import { HtmlPage } from './HtmlPage.tsx';
+import { LongFile } from './long-text/LongFile.tsx';
 import { textKind } from './media-facts.ts';
 import { PathMissing } from './PathMissing.tsx';
 import { PrintButton } from './PrintButton.tsx';
@@ -125,8 +128,15 @@ export function FileView(props: { id: string; path: string; device?: string }) {
   // Create is for writing: the new file opens in Edit, also a Markdown or table file that would open as a read page
   const create = () => { if (read) { reading.set(id, false); setRead(false); } doc.create(); };
   if (state.phase === 'missing') return <div class="pane-view"><div class="new-tab"><PathMissing id={id} path={path} device={device} near={state.near ?? []} onCreate={create} /></div></div>;
-  if (state.phase === 'binary') return <div class="pane-view"><NoEditor id={id} space={space} path={path} device={device} text={`This file is not text (${size}).`} /></div>;
-  if (state.phase === 'large') return <div class="pane-view"><NoEditor id={id} space={space} path={path} device={device} text={`This file is too large to edit here (${size}).`} /></div>;
+  const noEditor = (text: string) => <NoEditor id={id} space={space} path={path} device={device} text={text} />;
+  if (state.phase === 'binary') return <div class="pane-view">{noEditor(`This file is not text (${size}).`)}</div>;
+  if (state.phase === 'large') return (
+    <div class="pane-view pane-file">
+      {can('files.piecePath')
+        ? <LongFile key={`${device ?? ''}\n${path}`} path={path} device={device} stamp={doc.stamp} page={html} open={!device && <button type="button" class="button secondary" onClick={() => openWithSystem(path)}>Open with system</button>} menu={menu} notText={noEditor(`This file is not text (${size}).`)}><SaveHere path={path} device={device} class="button secondary pane-foot-button" /></LongFile>
+        : noEditor(`This file is too large to edit here (${size}).`)}
+    </div>
+  );
   return (
     <div class="pane-view pane-file" onKeyDown={onKeyDown}>
       {state.phase === 'text' && read

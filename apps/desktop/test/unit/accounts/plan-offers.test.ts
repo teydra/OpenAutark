@@ -16,6 +16,7 @@ import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { placeable } from '../../../src/runtime/company/rules.ts';
 import { readNote, writeNote } from '../../../src/runtime/accounts/cli-homes.ts';
 import { forgetWord, heardFrom } from '../../../src/runtime/remote/plan-offers.ts';
+import { keepHand } from '../../../src/runtime/remote/profile-pc.ts';
 import { link, Net, relink, settle } from '../devices/sync-net.ts';
 import { calm, claudeLogin, EMAIL, HOUR, plansPc, soon, T1 } from './plans-rig.ts';
 import { row } from './harness.ts';
@@ -107,23 +108,20 @@ test('no other user\'s PC gets a plan: not by asking, not with an entry for the 
   assert.equal(laptop.accounts.repo.get('plan-1'), undefined, 'and nothing was made here');
 });
 
-test('with another CEO in the company nothing of another PC is offered or used, at either end; once they are a member it is again', async (t) => {
+test('beside another CEO the list alone proves no PC hers, so nothing is offered or used; once they are a member it is again', async (t) => {
   const { net, laptop, desk } = world(t, { max: true });
   laptop.studioPlan('plan-1', 'r1');
   const max = net.member(MAX);
   const role = (is: 'ceo' | 'member', status: 'active' | 'removed' = 'active') => { for (const pc of [laptop, desk]) pc.numbers.put({ list: 'users', entry: { ...max, role: is, status } }); };
   const ask = () => laptop.handlers.get('plans.offers')!({}, 'desk');
   const use = () => laptop.handlers.get('plans.use')!({ key: 'claude:plan-1' }, 'desk');
-  const asked = () => net.calls.filter(({ method }) => method.startsWith('plans.')).length;
   assert.deepEqual((await desk.others()).map((found) => found.key), [KEY], 'a member changes nothing');
 
   role('ceo');
-  const before = asked();
   assert.deepEqual(await desk.others(), [], 'what was heard before is not shown either');
-  await assert.rejects(desk.service.useFound(KEY), (error: Error) => code('forbidden')(error) && /another CEO/.test(error.message));
+  await assert.rejects(desk.service.useFound(KEY), code('not_found'));
   await assert.rejects(desk.offers.use({ device: 'laptop', key: 'claude:plan-1' }, false), code('forbidden'));
-  assert.equal(asked(), before, 'this PC does not even ask');
-  assert.deepEqual(await ask(), { plans: [] }, 'a PC that asks all the same hears of none');
+  assert.deepEqual(await ask(), { plans: [] });
   await assert.rejects(use(), code('forbidden'));
 
   role('member');
@@ -140,6 +138,26 @@ test('with another CEO in the company nothing of another PC is offered or used, 
   assert.equal((await desk.service.useFound(KEY)).id, 'plan-1');
   await soon(() => desk.login('plan-1') !== undefined);
   assert.equal(desk.login('plan-1'), claudeLogin('r1', T1));
+});
+
+test('a member\'s PC neither asks, answers nor uses', async (t) => {
+  const { net, laptop, desk } = world(t, { max: true });
+  laptop.studioPlan('plan-1', 'r1');
+  assert.equal((await desk.others()).length, 1);
+  for (const pc of [laptop, desk]) {
+    pc.numbers.put({ list: 'users', entry: { ...net.member(MAX), role: 'ceo' } });
+    pc.numbers.put({ list: 'users', entry: { ...pc.numbers.users().find((user) => user.n === 1)!, role: 'member' } });
+    keepHand(pc.h.db, (pc === laptop ? desk : laptop).device, true); // also where she let the other PC in herself
+  }
+  const asked = () => net.calls.filter(({ method }) => method.startsWith('plans.')).length;
+  const before = asked();
+  assert.deepEqual(await desk.others(), [], 'what was heard before is not shown either');
+  await assert.rejects(desk.service.useFound(KEY), (error: Error) => code('forbidden')(error) && /by a CEO/.test(error.message));
+  await assert.rejects(desk.offers.use({ device: 'laptop', key: 'claude:plan-1' }, false), code('forbidden'));
+  assert.equal(asked(), before, 'this PC does not even ask');
+  assert.deepEqual(await laptop.handlers.get('plans.offers')!({}, 'desk'), { plans: [] }, 'a PC that asks all the same hears of none');
+  await assert.rejects(laptop.handlers.get('plans.use')!({ key: 'claude:plan-1' }, 'desk') as Promise<unknown>, code('forbidden'));
+  await assert.rejects(laptop.handlers.get('plans.removed')!({ logins: [] }, 'desk') as Promise<unknown>, code('forbidden'));
 });
 
 test('"Not mine" ends the offers and every use at once, is shown so that it can be taken back, and then they are there again', async (t) => {

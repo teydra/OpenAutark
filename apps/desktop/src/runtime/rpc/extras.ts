@@ -47,8 +47,8 @@ export interface MeshApi {
 export interface CompanyApi {
   /** The key of a device of the devices list (by its row id), if it has one. */
   keyOf(deviceId: string): string | undefined;
-  /** Removes the device with this key everywhere (any device of the company does it for any other; throws forbidden once this one is out). */
-  remove(key: string): void;
+  /** Removes the device with this key everywhere (any device of the company does it for any other; throws forbidden once this one is out). `own`: this PC's own person said so (company/own-removals.ts). */
+  remove(key: string, word?: { own?: boolean }): void;
   /** 23.12.2026: has this very PC removed: a linked PC of the company does it (company/remove-self.ts). Throws, and nothing changed, when none can. */
   removeSelf(): Promise<void>;
   setCommOnly(deviceId: string, on: boolean): void;
@@ -106,7 +106,8 @@ export interface PolicyApi {
 
 /** Media library (src/runtime/media/service.ts MediaService). */
 export interface MediaApi {
-  list(filter: MediaFilter): MediaInfo[];
+  /** `without`: chats whose files stay out, unless another chat has them too. */
+  list(filter: MediaFilter, without?: readonly string[]): MediaInfo[];
   /** `by` = 'human' (RPC) or an agent id (tools). */
   describe(fileId: string, patch: MediaPatch, by: string): MediaInfo;
   get(fileId: string): MediaInfo | undefined;
@@ -140,8 +141,8 @@ export interface RemoteApi {
   linkPhone(info: JoinerInfo, later?: import('../remote/profile-phone.ts').Later, about?: import('../../shared/company/index.ts').About): Promise<Record<string, unknown> | undefined>;
   /** A new folder on the person's other PC, vouched for by a sibling company here (remote/profile-pc.ts). */
   linkPc(approval: import('../remote/profile-pc.ts').PcApproval): Promise<import('../remote/profile-pc.ts').PcGrant>;
-  /** How a device of this company's own person stands with it (remote/company-offers.ts); undefined: it is offered nothing. */
-  standing(person: string, device: import('../remote/company-offers.ts').Asking): import('../remote/company-offers.ts').Standing | undefined;
+  /** How a device of this company's own person stands with it (remote/standing.ts); undefined: it is offered nothing. */
+  standing(person: string, device: import('../remote/company-offers.ts').Asking, speaks?: import('../remote/standing.ts').Speaks): import('../remote/company-offers.ts').Standing | undefined;
   /** This new folder's company followed from the person's other PC: `take` gets its grant for this device. */
   followed(take: (self: JoinerInfo) => Promise<import('../remote/profile-pc.ts').PcGrant>): Promise<{ ok: true }>;
   /** A request waiting on another device is decided there (the promise); one waiting here at once. */
@@ -181,6 +182,8 @@ export interface RpcExtras {
   remote: RemoteApi;
   /** The companies the person has on their other devices (remote/company-offers.ts). */
   offers: Pick<import('../remote/company-offers.ts').AccountOffers, 'forThisPc' | 'addHere'>;
+  /** A device leaves the person's other companies on this PC too (remote/remove-elsewhere.ts). */
+  elsewhere: Pick<import('../remote/remove-elsewhere.ts').RemoveElsewhere, 'of' | 'plan' | 'take' | 'holds' | 'removeHere'>;
   relay: RelayApi;
   door: DoorApi;
 }

@@ -61,7 +61,7 @@ test('every path method refuses an unconfirmed host before the file system; in S
   f.services.settings.update({ security: securityDefaults('secure') } as never);
   for (const [method, params] of [
     ['files.readPath', { path: SHARE }], ['files.listPath', { path: '\\\\nas\\share' }], ['files.writePath', { path: SHARE, text: 'x' }],
-    ['files.uploadPath', { path: SHARE }], ['files.openPath', { path: SHARE, anywhere: true }],
+    ['files.piecePath', { path: SHARE, offset: 0 }], ['files.uploadPath', { path: SHARE }], ['files.openPath', { path: SHARE, anywhere: true }],
   ] as const) {
     const refused = await f.owner.request(method, params);
     assert.equal(refused.error?.code, 'forbidden', method);

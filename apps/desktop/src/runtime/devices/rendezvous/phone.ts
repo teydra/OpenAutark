@@ -29,7 +29,7 @@
 // token, a PC's sync, or serves anything but frames.
 
 import type { Logger } from '../../contracts.ts';
-import { REFUSED_CLOSE, acceptSecure, type SecureChannel, type SocketLike } from '../channel.ts';
+import { REFUSED_CLOSE, acceptSecure, type CloseWhy, type SecureChannel, type SocketLike } from '../channel.ts';
 import { FRAMES_PROTOCOL, type Signer } from '../../../shared/link/index.ts';
 import { fingerprintOf, fromB64url } from '../keys.ts';
 import { isMark, type Leave } from '../../../shared/company/index.ts';
@@ -192,6 +192,8 @@ export class PhoneBridge {
   private async proven(socket: SocketLike, path: PhonePath, known: Trust, trust: Trust, only?: (key: string) => boolean): Promise<SecureChannel> {
     const meter = { id: '', early: 0 };
     const measured = counted(socket, (bytes) => { if (meter.id) this.traffic.add(meter.id, path, bytes); else meter.early += bytes; });
+    let cut = false; // the wire ended by itself; heard before the channel does, whose own close says 1000 too
+    socket.onClose(() => { cut = true; });
     const channel = await acceptSecure(measured, this.deps.identity, known);
     // trust ran at the hello; a phone removed while its auth was on the way is refused now – prune() sees open channels only –,
     // and so is one whose door closed meanwhile
@@ -218,11 +220,13 @@ export class PhoneBridge {
     channel.onFrame = (message, bytes, way) => this.traffic.frame(channel.peerId, message, bytes, way);
     const closed = this.traffic.opened(channel.peerId, path);
     const started = (this.deps.now ?? Date.now)();
-    const end = () => {
+    const end = (code?: number, why?: CloseWhy) => {
       this.channels.delete(channel);
       closed();
-      // F25 p13 (29.11.2026): how long each phone channel lived – a storm shows as many short ones on one path
-      this.deps.log.info('phone channel ended', { deviceId: channel.peerId, path, ms: (this.deps.now ?? Date.now)() - started });
+      // F25 p13 (29.11.2026): how long each phone channel lived – a storm shows as many short ones on one path. 25.12.2026: and
+      // how it ended, as the mesh logs its links: the close code (4008: cut for silence, SILENT_CLOSE; a tunnel has none), a
+      // socket error's cause, `here` when this PC closed it. Never the text a close frame may carry: the other side writes it.
+      this.deps.log.info('phone channel ended', { deviceId: channel.peerId, path, ms: (this.deps.now ?? Date.now)() - started, code, ...(cut ? {} : { here: true }), ...why });
       this.changed();
     };
     this.channels.add(channel);

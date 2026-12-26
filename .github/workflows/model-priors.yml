@@ -24,6 +24,7 @@ on:
       - 'scripts/model-priors/generate.mts'
       - 'scripts/model-priors/table.mts'
       - 'scripts/model-priors/about.mts'
+      - 'scripts/model-priors/estimates.mts'
       - 'scripts/model-priors/sources.mts'
       - 'scripts/model-priors/check.mts'
       - 'scripts/model-priors/model-table.json'
