@@ -45,7 +45,9 @@ const PASSES = /^(tell|send|write|sage?|sags|schreibe?|schick\w?|an|fur|for|that
 /** With one of these a sentence of nothing else corrects whom a message is for, without a "no": "Sorry, I meant Clara." */
 const CORRECTS = /^(mean|meant|meine|meinte|sorry|wait|warte)$/;
 /** … and so does a "no" of another language that begins it: "Non, Clara." */
-const NO_ABROAD = /^(non|nie|nao|niet|nej|hay[iı]r)$/;
+const NO_ABROAD = /^(non|nie|nao|niet|nej|hay[iı]r|нет|ні)$/;
+/** A piece of nothing else gives up what was said before it: "Call Thomas. Actually, forget it." – not "Forget the tiles.", nor "Lass es klingeln." */
+const LETS_BE = /^((ok|okay|actually|oh|ah|ach|well|no|nein|non|doch) )*(forget it|never mind|leave it|vergiss es|lass (es|das|mal|gut|stecken)|laisse tomber|olvidalo|dejalo)( (bitte|please|doch|lieber))?$/;
 /** … and with one of these a "no" takes all of it back: "No, forget it." */
 const DROPS = /^(forget|vergiss|cancel|leave|drop|skip|scratch|stopp?|lass)$/;
 /** "Now with Clara.": nobody a message goes to. */
@@ -179,6 +181,8 @@ export function uncalled(target: CallTarget, all: readonly CallTarget[], text: s
  * was not understood: "Call Thomas. … No, way klarer."
  * When the model is not very sure, any "no" behind the name does it: "Call Thomas. No klarer." rang him, sure 0.55.
  * A "no" that was misheard still leaves the other name behind the call (namedInstead).
+ * A "no" of another language does it only between two marks of its own, because the same word begins "Nie ma pośpiechu." too, and "Appelle Thomas,
+ * non ?" asks for a nod. So does a piece that gives it all up (LETS_BE). Both hold when nobody answered what was taken back.
  * The same holds without such a "no" where the name stands only in a call that was taken back (`back`), with another one behind it or
  * with nobody: "Appelle Thomas. Non, laisse tomber."
  * And a "no" corrects a tale as well: "Yesterday I called Thomas. … No, wait, it was Clara." was read as a call to Clara, 9 of 10 times. So a name
@@ -204,6 +208,9 @@ export function unheard(target: CallTarget, all: readonly CallTarget[], text: st
     return nearlyNamed(words, target, all);
   });
   if (nearly.length) return nearly;
+  const dropped = behind.findIndex((part, n) => LETS_BE.test(part.join(' '))
+    || (part.some((word) => NO_ABROAD.test(word)) && part.every((word) => NO_ABROAD.test(word) || AH.test(word)) && !/\?\s*$/.test(cut[at + n])));
+  if (dropped >= 0) return heardNames(behind.slice(dropped).flat(), all).map((hit) => hit.target);
   let start = at; // of the sentence that names them
   while (start > 0 && !ENDS.test(cut[start - 1])) start--;
   if (back) {

@@ -432,6 +432,20 @@ test('a harmless "no" behind a clear order rings at once', async () => {
   }
 });
 
+test('a "no" of another language, or giving it up, rings nobody also when nothing said what was taken back', async () => {
+  const thomas = { conversationId: 'c-thomas', name: 'Thomas' }, hanna = { conversationId: 'c-hanna', name: 'Hanna' };
+  const call = says('call', 'Thomas'); // the question what was taken back got no answer, or a wrong one: `back` is missing
+  for (const words of ['Appelle Thomas. Non, laisse tomber.', 'Appelle Thomas. Ah non, c’est trop tard.', 'Appelle Thomas non, c’est trop tard.', 'Zadzwoń do Thomas. Nie, zostaw.', 'Liga para o Thomas. Não, deixa.', 'Ring Thomas. Nej, glöm det.', 'Thomas’ı ara. Hayır, boş ver.', 'Позвони Thomas. Нет, не надо.',
+    'Call Thomas. Actually, forget it.', 'Call Thomas. Never mind.', 'Ruf Thomas an. Ach, vergiss es.', 'Ruf Thomas an, lass mal.', 'Llama a Thomas. Olvídalo.']) {
+    assert.deepEqual(await read(words, call), { kind: 'ask', action: 'call', among: [thomas] }, words);
+    assert.deepEqual(await read({ words, amid: true }, call), { kind: 'more' }, `${words}: he still speaks`);
+  }
+  assert.deepEqual(await read('Appelle Thomas. Non, je voulais dire Hanna.', says('call', 'Thomas')), { kind: 'ask', action: 'call', among: [hanna, thomas] }, 'who was named then comes first');
+  for (const words of ['Appelle Thomas, non ?', 'Zadzwoń do Thomas, nie?', 'Zadzwoń do Thomas. Nie ma pośpiechu.', 'Liga para o Thomas. Não há pressa.', 'Appelle Thomas. Pas de presse.', 'Ruf Thomas an, lass es klingeln.', 'Call Thomas. Never mind the time.', 'Call Thomas, forget the tiles.']) {
+    assert.equal((await read(words, call)).kind, 'call', words);
+  }
+});
+
 test('a dictation before an order that has to be asked back goes along with the question', async () => {
   const thomas = { conversationId: 'c-thomas', name: 'Thomas' }, asks = { kind: 'ask', action: 'call', among: [thomas] };
   const words = 'Die Fliesen für die neue Küche kommen morgen früh. Ruf Thomas an. Nein, klar.', text = 'Die Fliesen für die neue Küche kommen morgen früh. Nein, klar.';
