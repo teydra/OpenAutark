@@ -7,6 +7,8 @@ import type { PickedElement } from '../../shared/model/page-pick.ts';
 import type { PointerActor, PointerPoint } from '../../shared/model/pointers.ts';
 import type { ContentsLike } from './cdp.ts';
 
+export const NO_BROWSER = 'The side browser is not available right now.';
+
 /** The workspace browser's surface for the driver (main/workspace-browser.ts). */
 export interface SideTabsLike {
   /** Every tab with its space. `active`: the tab the person looks at in `space` now (its slot's tab); `last`: the one side-tabs.json names for it. */

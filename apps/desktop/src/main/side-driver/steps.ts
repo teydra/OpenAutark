@@ -33,6 +33,12 @@ export interface StepContext {
   moved(path: MotionStep[], action: PointerAction, ref?: string): void;
 }
 
+/** 'step 3' or 'steps 3–20'. */
+const stepsText = (from: number, to: number): string => (from === to ? `step ${from}` : `steps ${from}–${to}`);
+/** B1: an act that stopped itself before step `done + 1` – what ran, what did not start and what to send again. */
+export const timeUpText = (done: number, total: number): string =>
+  `The time for one call was up, so ${stepsText(done + 1, total)} did not start – ${stepsText(1, done)} ran; send only ${stepsText(done + 1, total)} again.`;
+
 const GROUP = 'wf-side-step';
 let groupSeq = 0;
 /** A fresh object group for one act call, so two acts on the same tab never free each other's nodes. */
