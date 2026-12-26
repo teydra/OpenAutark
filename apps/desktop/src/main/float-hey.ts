@@ -270,8 +270,9 @@ export async function doSpoken(words: string, deps: { rpc: FloatDeps['rpc']; bar
   if (!deps.allowed()) return; // locked while they were read
   const draft = async (text: string) => {
     await deps.bar.act({ act: 'text', text: [deps.bar.view().text.trim(), text].filter(Boolean).join(' ') });
+    deps.add?.(text); // before the panel opens: what is typed meanwhile must not overwrite them
+    deps.redraw();
     await deps.bar.act({ act: 'open' });
-    deps.add?.(text);
     deps.redraw();
   };
   if (command?.kind === 'call' || command?.kind === 'join') {
