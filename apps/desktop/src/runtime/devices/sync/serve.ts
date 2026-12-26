@@ -12,11 +12,13 @@ import { errorText } from '../basics.ts';
 import { mayHave, outgoing, reached, shapeOut, type Self } from './access.ts';
 import { withdrawnAt } from './employee.ts';
 import { hashState } from './apply.ts';
+import { chatLines, chatsNext, placeOf, START, type ChatsPlace } from './chats-first.ts';
 import { hashOf, type Entry } from './feed.ts';
 import { ASSIGNED, deviceKey, personKey } from './kinds/assigned.ts';
 import type { Peer, State, Wire } from './kinds/kind.ts';
 import { filesIn } from './kinds/rows.ts';
 import { HAS_NS } from './notices.ts';
+import { phoneChats } from './phone-chats.ts';
 import { pruneSometimes } from './prune.ts';
 import type { DeviceSync } from './pull.ts';
 import { TABLE } from './tables.ts';
@@ -32,10 +34,10 @@ type Side = Pick<Peer, 'user'>;
 export const whoOf = (asker: Side, answerer: Side): Who => [asker, answerer].map(({ user }) => `${user.ref}:${user.role}`) as Who;
 export const sameWho = (said: unknown, here: Who): boolean => Array.isArray(said) && said[0] === here[0] && said[1] === here[1];
 
-/** A request for lines, and its answer. */
-export interface Ask { after?: number; epoch?: string; retry?: Array<[string, string]>; who?: Who; deviceUse?: boolean }
+/** A request for lines, and its answer. `chats`: how far the asker's chats are; an answer with it brings only chats, and `next` stays; null: no chat is missing. `chatsFirst`: they go ahead of the other lines (chats-first.ts). */
+export interface Ask { after?: number; epoch?: string; retry?: Array<[string, string]>; who?: Who; deviceUse?: boolean; chats?: ChatsPlace; chatsFirst?: boolean }
 /** `skipped`: lines this device could not read for this answer – the asker asks for them again (`retry`). */
-export interface Page { rows: Wire[]; next: number; more: boolean; epoch: string; who: Who; skipped?: Array<[string, string]> }
+export interface Page { rows: Wire[]; next: number; more: boolean; epoch: string; who: Who; skipped?: Array<[string, string]>; chats?: ChatsPlace | null }
 /**
  * `replay`: the peer went back (restored from a backup): lines up to here are sent to it even when it made them.
  * `unread`: lines the last answer to it could not read here (STATUS.md's Sync line names them).
@@ -46,11 +48,13 @@ export interface Has { after: number; at: number; replay?: number; unread?: numb
 export async function servePage(sync: DeviceSync, params: unknown, id: string): Promise<Page> {
   const peer = sync.peer(id);
   if (!peer) throw new WorkforceError('forbidden', 'This device takes no sync from that device.');
-  if (peer.device.kind === 'pc') await sync.ready; // a phone or browser takes PAGE_KINDS only, noted before the first look returns (pull.ts)
+  const ask = (params ?? {}) as Ask;
+  const chatsFirst = peer.device.kind === 'pc' && ask.chatsFirst === true;
+  if (peer.device.kind === 'pc' && !chatsFirst) await sync.ready; // a phone or browser takes PAGE_KINDS only, noted before the first look returns (pull.ts); so are the chats
   const self = sync.self();
   if (!self) throw new WorkforceError('unavailable', 'This device has no number yet.');
-  const ask = (params ?? {}) as Ask;
-  const epoch = epochFor(sync, self, peer);
+  const phone = phoneChats(sync.s, peer); // two CEOs: a phone gets its own person's chats only
+  const epoch = epochFor(sync, self, peer) + (phone ? `.${phone.mark}` : '');
   /** A PC that sees one of us as someone else's, or in another role, gets no row: it hears how it is here and asks again (pull.ts). */
   const differs = (): Page | undefined => {
     if (peer.device.kind !== 'pc') return undefined;
@@ -63,6 +67,11 @@ export async function servePage(sync: DeviceSync, params: unknown, id: string): 
   if (unlike) return unlike;
   const latest = sync.feed.latest();
   const after = ask.epoch === epoch && Number.isSafeInteger(ask.after) && ask.after! >= 0 && ask.after! <= latest ? ask.after! : 0;
+  const said = placeOf(ask, after, epoch, latest);
+  const trusted = self.user.role === 'ceo' || peer.user.n === self.user.n; // a member's lines are weighed there by what stands there then (employee.ts: an agent archived since): they keep their order
+  const place = chatsFirst && trusted ? chatsNext(sync, said, after, epoch) : undefined;
+  const ordinary = () => servePage(sync, { ...ask, chatsFirst: false }, id);
+  if (chatsFirst && !place) return ordinary();
   const replay = noteHas(sync, peer, after);
   const rows: Wire[] = [];
   const out: Wire[] = [];
@@ -85,8 +94,9 @@ export async function servePage(sync: DeviceSync, params: unknown, id: string): 
       return;
     }
     if (!wire) return;
-    for (const one of outgoing(sync.s, wire, self, peer)) {
-      if (!mayHave(sync.s, one, self, peer)) continue;
+    for (const due of outgoing(sync.s, wire, self, peer)) {
+      const one = phone ? phone.give(due) : due;
+      if (!one || !mayHave(sync.s, one, self, peer)) continue;
       if (one.k === 'devices' && one.s && !sync.numbers.user(Number(one.s.user))) continue; // whose it is nobody here knows: no other device could place it
       if (peer.device.kind === 'pc' && one.k === 'devices' && one.s?.removedAt !== undefined && endedByOther(sync.s.db, sync.numbers, String(one.s.key), self.device.key)) continue; // told signed only (company/heard.ts)
       for (const [parent, parentKey] of needs(one)) await add(parent, parentKey, parent === 'users' ? userLine(sync, parentKey, self.id) : undefined);
@@ -97,14 +107,36 @@ export async function servePage(sync: DeviceSync, params: unknown, id: string): 
       out.push(one);
     }
   };
+  if (place) {
+    let far: ChatsPlace = { epoch, since: place.upTo, next: null };
+    let looked = 0;
+    for (const [line, then] of chatLines(sync.s.db, sync.feed, place.since, place.next, sync.pageSize)) {
+      if (line && !(place.since > 0 && line.by === id && line.seq > replay)) await add(line.kind, line.id, line);
+      if (++looked < sync.pageSize && chars <= PAGE_CHARS) continue;
+      far = { ...place, next: then };
+      break;
+    }
+    const unlikeNow = differs(); // decided while the rows were read
+    if (unlikeNow) return unlikeNow;
+    if (!far.next && place.next === START && !rows.length && !skipped.length) return { ...await ordinary(), chats: null }; // no chat changed: no answer of its own for that
+    if (out.length) reached(sync.s, out, self, peer);
+    return { rows, next: after, more: true, epoch, who: whoOf(peer, self), chats: far, ...(skipped.length ? { skipped } : {}) };
+  }
   for (const pair of Array.isArray(ask.retry) ? ask.retry.slice(0, sync.pageSize) : []) if (Array.isArray(pair)) await add(String(pair[0]), String(pair[1]));
+  // A phone or browser goes past the lines it takes nothing of in one step: where a company syncs many files they are nearly
+  // the whole list, and page by page its first load was hundreds of empty answers.
+  const lines = sync.feed.after(after, sync.pageSize, peer.device.kind === 'pc' ? undefined : PAGE_KINDS);
+  const end = sync.feed.latest(); // read with the lines: what is noted while they are sent comes with the next answer
   let next = after;
-  for (const line of sync.feed.after(after, sync.pageSize)) {
+  let cut = lines.length === sync.pageSize;
+  for (const line of lines) {
     next = line.seq;
+    if (line.kind === 'messages' && !line.gone && said && line.seq <= said.since) continue; // it came with its chat
     if (after > 0 && line.by === id && line.seq > replay) continue; // the asker made this change itself
     await add(line.kind, line.id, line);
-    if (chars > PAGE_CHARS) break;
+    if (chars > PAGE_CHARS) { cut = true; break; }
   }
+  if (!cut) next = end;
   const meanwhile = differs(); // decided while the rows were read
   if (meanwhile) return meanwhile;
   if (out.length) reached(sync.s, out, self, peer);
@@ -120,7 +152,8 @@ export async function servePage(sync: DeviceSync, params: unknown, id: string): 
  * This list's id for `peer`: a member's device starts over when its chats changed (old lines of a chat it joined), any
  * device when it became another person's or its person's role changed – what was held back for the one is due to the other.
  * A company's PC asks a member's from the start once more with the app that lets them take a to-do back ('.back'; '.areas'
- * before it): what they deleted or made private until then goes from there too.
+ * before it): what they deleted or made private until then goes from there too. A CEO's phone starts over whenever one of
+ * the other CEO's own chats is left out for it or comes back: servePage puts their mark (phone-chats.ts) behind this id.
  */
 function epochFor(sync: DeviceSync, self: Self, peer: Peer): string {
   if (peer.user.n === self.user.n) return sync.feed.epoch();

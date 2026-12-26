@@ -19,13 +19,11 @@ import { backOk, personalIdOf, type About, type Back } from '../../shared/compan
 import type { Candidate } from '../devices/discovery.ts';
 import type { JoinerInfo, Reply } from '../devices/pair-proof.ts';
 import { DevicesRepo } from '../devices/repo.ts';
-import type { DeviceEntry } from '../numbers/types.ts';
 import { isCeo, mayAccept, mayShow } from '../company/index.ts';
 import { acceptDevice, grantFor } from './accept.ts';
 import type { Later } from './profile-phone.ts';
 import type { PcApproval, PcGrant } from './profile-pc.ts';
 import type { Asking, Standing } from './company-offers.ts';
-import { sameName } from './company-keys.ts';
 import { forgetWord } from './plan-offers.ts';
 import { applyGrant, joinRefusal } from './grant.ts';
 import { findCode, refuseHeld, type HeldLook } from './find.ts';
@@ -35,6 +33,7 @@ import { TargetRequests, type Accepted, type Meaning, type Naming, type Timers }
 import { secureHolderText } from './request-limits.ts';
 import { Invites, type InviteRole, type InviteView } from './invites.ts';
 import type { RemoteDeps } from './service-deps.ts';
+import { standingOf, type Speaks } from './standing.ts';
 
 export type { RemoteDeps } from './service-deps.ts';
 
@@ -234,38 +233,19 @@ export class RemoteService {
   }
 
   /**
-   * How a device of this company's own person that asks through one of their other companies here stands with this one
-   * (company-offers.ts): undefined – it is offered nothing; `tap` – it comes in as they tap; `accept` – somebody took it out, so it
-   * needs an Accept on a device still in, asked for with `code`. Two companies' person must also carry one name: a shared
-   * profile binding alone mixed up two people once. The device is known by its key or its mark (devices/marks.ts); then its
-   * last entry counts, and only a goodbye it signed itself (company/gone.ts) says that it went by itself. One not known
-   * comes in as new, unless an entry of its name – without a mark any of its kind – was taken out: that may be it. The same
-   * holds for one taken out after a known device went.
+   * How a device of this company's own person stands with this one (standing.ts): offered nothing, in by their tap, or in after
+   * an Accept. By itself this is the strict answer: only a device that went by itself comes in by the tap. Where a linked
+   * company of the same person speaks for it, the caller says so (`vouched`); then one its own person took out does too.
    */
-  standing(person: string, device: Asking): Standing | undefined {
-    const { deps } = this;
-    const numbers = deps.numbers();
-    const user = numbers?.self()?.user;
-    if (!numbers || !user || !this.findable() || mayAccept(numbers, deps.company.selfKey, user)) return undefined;
-    const name = sameName(numbers.user(user)?.name ?? '');
-    if (!name || name !== sameName(person)) return undefined;
-    const listed = device.key ? numbers.deviceByKey(device.key) : undefined;
-    if (listed && (listed.user !== user || listed.kind !== device.kind)) return undefined;
-    const rows = numbers.devices({ withRemoved: true }).filter((row) => row.user === user && row.kind === device.kind && !deps.mergedAway?.(row.key));
-    const known = rows.filter((row) => row.key === device.key || (device.mark !== undefined && deps.isDevice?.(row.key, device.mark) === true));
-    if (known.some((row) => row.removedAt === undefined)) return { as: 'tap' };
-    const last = known.sort((a, b) => b.removedAt! - a.removedAt!)[0];
-    const maybe = (row: DeviceEntry) => row === last || ((last || device.mark !== undefined ? sameName(row.name) === sameName(device.name) : true) && row.removedAt! >= (last?.removedAt ?? 0));
-    if (rows.every((row) => row.removedAt === undefined || !maybe(row) || deps.company.wentItself(row))) return { as: 'tap' };
-    const { companyId, myId } = deps.company.ids();
-    const code = device.kind === 'pc' ? myId ?? companyId : companyId; // a PC's window then need not ask who joins; a phone names its person
-    return { as: 'accept', ...(code ? { code } : {}) };
+  standing(person: string, device: Asking, speaks: Speaks = {}): Standing | undefined {
+    return this.findable() ? standingOf(this.deps, person, device, speaks) : undefined;
   }
 
   /**
    * A phone that deleted its only company asks again (About.back): the user it is in as with no Accept – this device's own
-   * person, when the phone's goodbye is signed over to the new key and it stands so (standing) –, else undefined. A phone
-   * whose goodbye never got here goes with it now.
+   * person, when the phone's goodbye is signed over to the new key and it stands so (standing) –, else undefined. Nobody but the
+   * phone speaks for it here, so this asks for the strict answer: each entry that may be this phone is in or went by itself. A
+   * phone whose goodbye never got here goes with it now.
    */
   private async back(back: Back, info: JoinerInfo, mark?: string): Promise<number | undefined> {
     const { company, mergedAway } = this.deps;
@@ -298,7 +278,7 @@ export class RemoteService {
     const own = deps.company.keys.pub();
     if (own && !listed && about?.have?.includes(own)) return undefined;
     if (later) {
-      if (!own || listed?.removedAt !== undefined || this.standing(later.person, { kind: 'phone', name: info.name, ...(later.key ? { key: later.key } : {}), ...(about?.mark ? { mark: about.mark } : {}) })?.as !== 'tap') return refuse();
+      if (!own || listed?.removedAt !== undefined || this.standing(later.person, { kind: 'phone', name: info.name, ...(later.key ? { key: later.key } : {}), ...(about?.mark ? { mark: about.mark } : {}) }, { vouched: true })?.as !== 'tap') return refuse();
       if (listed?.ref) // its last answer got lost: the same place again, no second row and no second notice
         return { ...grantFor({ db: deps.db, company: deps.company, numbers: deps.numbers, companyName: deps.companyName }, info.pub, listed.ref), phone: { deviceId: listed.ref } };
     }
@@ -317,7 +297,7 @@ export class RemoteService {
     const refuse = (): never => { throw new WorkforceError('forbidden', 'This company cannot link the PC.'); };
     const numbers = deps.numbers();
     const user = numbers?.self()?.user;
-    if (!user || !numbers || pc.kind !== 'pc' || this.standing(person, { kind: 'pc', name: pc.name, ...(mark ? { mark } : {}) })?.as !== 'tap') return refuse();
+    if (!user || !numbers || pc.kind !== 'pc' || this.standing(person, { kind: 'pc', name: pc.name, ...(mark ? { mark } : {}) }, { vouched: true })?.as !== 'tap') return refuse();
     const listed = numbers.deviceByKey(pc.pub);
     if (listed && (listed.user !== user || listed.removedAt !== undefined || listed.kind !== 'pc')) return refuse();
     await deps.company.keys.ready();

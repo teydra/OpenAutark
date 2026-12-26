@@ -31,13 +31,17 @@ export interface Seen { sha: string; size: number; mtime: number; ctime?: number
 /** A look: the file, 'gone', or 'skip' (not carried here – never a deletion). */
 export type Look = Seen | 'gone' | 'skip';
 
-/** The sha256 of `file`; `size`: of its first bytes alone. */
-export function hashFile(file: string, size = Infinity): Promise<string> {
+/** The sha256 of `file` and how many bytes it covers; `most`: of its first bytes alone. */
+function hashed(file: string, most = Infinity): Promise<{ sha: string; size: number }> {
   return new Promise((resolve, reject) => {
     const hash = createHash('sha256');
-    createReadStream(file, { end: size - 1 }).on('data', (chunk) => hash.update(chunk)).on('error', reject).on('end', () => resolve(hash.digest('hex')));
+    let size = 0;
+    createReadStream(file, { end: most - 1 }).on('data', (chunk) => { hash.update(chunk); size += chunk.length; }).on('error', reject).on('end', () => resolve({ sha: hash.digest('hex'), size }));
   });
 }
+
+/** The sha256 of `file`; `size`: of its first bytes alone. */
+export const hashFile = async (file: string, size?: number): Promise<string> => (await hashed(file, size)).sha;
 
 /** `rel` below `root` on this system; undefined when the tree does not carry it. */
 export function inside(root: string, rel: string, tree: Tree): string | undefined {
@@ -120,5 +124,6 @@ export async function look(root: string, rel: string, old: Seen | undefined, gua
   const max = guard.tree.maxBytes;
   if (!info.isFile() || (max !== undefined && info.size > max) || !await guard.ok(rel)) return 'skip';
   if (old && old.size === info.size && old.mtime === info.mtimeMs && (old.ctime ?? info.ctimeMs) === info.ctimeMs) return old;
-  return { sha: await hashFile(file), size: info.size, mtime: info.mtimeMs, ctime: info.ctimeMs };
+  // The size its hash covers, not the one from before: a log grows meanwhile, and a size of another version makes its new end useless there.
+  return { ...await hashed(file), mtime: info.mtimeMs, ctime: info.ctimeMs };
 }

@@ -30,6 +30,7 @@ test('reads and the team\'s own work are open; a change passes the switch it dec
 
 test('needs that depend on the call: a path, an export folder, my own agent, a company\'s removal, the security section', () => {
   assert.deepEqual(methodNeed('files.readPath', { path: 'C:\\x.txt' }), { kind: 'switch', capability: 'read', path: 'C:\\x.txt' });
+  assert.deepEqual(methodNeed('files.piecePath', { path: 'C:\\x.txt', offset: 0 }), { kind: 'switch', capability: 'read', path: 'C:\\x.txt' });
   assert.deepEqual(methodNeed('files.writePath', { path: 'C:\\x.txt' }), { kind: 'switch', capability: 'write', path: 'C:\\x.txt' });
   assert.deepEqual(methodNeed('chats.export', { dir: 'C:\\out' }), { kind: 'switch', capability: 'write', path: 'C:\\out' });
   assert.deepEqual(methodNeed('chats.export', {}), { kind: 'open' });

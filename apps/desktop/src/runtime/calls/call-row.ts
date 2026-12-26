@@ -8,6 +8,7 @@ import { grantAudio, pinAudio, settleAudio, soundLeg } from '../../shared/model/
 import { AUDIO_PORT_LEG, CALL_LINES, CALL_LINE_TEXT, callDevices, callHolder, callMember, callRecord, callState, isNobodysKey, isOutsideLeg, type CallDevice, type CallJoin, type CallLine, type CallRecord, type CallRecording } from '../../shared/model/call.ts';
 import { pictureAgent } from '../../shared/model/picture-leg.ts';
 import type { Message } from '../../shared/model/chat.ts';
+import { externalMemberLabel } from '../../shared/model/external-contacts.ts';
 import { samePhone } from '../../shared/model/same-phone.ts';
 import { accountTerms, isOnlyAccountName } from '../../shared/voice/hint.ts';
 import type { RuntimeServices } from '../contracts.ts';
@@ -142,8 +143,9 @@ export function notedDevice(message: Message): { callId: string; device: CallJoi
   if (typeof details?.callId !== 'string' || typeof device?.participant !== 'string' || typeof device.name !== 'string') return undefined;
   const asked = details.handoff as Partial<AudioHandoff> | null | undefined; // the sound is never read from a note's device: the row's holder writes it
   const from = typeof asked?.from === 'string' ? asked.from.slice(0, 200) : undefined;
-  const recording = notedRecording(details.recording), stay = stayIn(device.stay), next = details.left === true && stay.stay ? stayIn(device.next).stay : undefined;
-  return { callId: details.callId, left: details.left === true, hungUp: details.hungUp === true, ...(details.left === true && details.dropped === true ? { dropped: true as const } : {}), ...(asked && typeof asked === 'object' ? { handoff: from ? { from } : {} } : {}), ...(recording ? { recording } : {}), device: { participant: device.participant, name: device.name.slice(0, 60), ...(typeof device.pc === 'string' ? { pc: device.pc } : {}), ...(typeof device.person === 'string' && device.person ? { person: device.person.slice(0, 60) } : {}), ...(typeof device.personId === 'string' && device.personId ? { personId: device.personId.slice(0, 80) } : {}), ...(device.signs === true ? { signs: true } : {}), ...stay, ...(next ? { next } : {}) } };
+  const recording = notedRecording(details.recording), stay = stayIn(device.stay), gone = details.left === true && stay.stay !== undefined, next = gone ? stayIn(device.next).stay : undefined;
+  const along = gone && Array.isArray(device.along) ? device.along.slice(0, 20).flatMap((one) => stayIn(one).stay ?? []) : [];
+  return { callId: details.callId, left: details.left === true, hungUp: details.hungUp === true, ...(details.left === true && details.dropped === true ? { dropped: true as const } : {}), ...(asked && typeof asked === 'object' ? { handoff: from ? { from } : {} } : {}), ...(recording ? { recording } : {}), device: { participant: device.participant, name: device.name.slice(0, 60), ...(typeof device.pc === 'string' ? { pc: device.pc } : {}), ...(typeof device.person === 'string' && device.person ? { person: device.person.slice(0, 60) } : {}), ...(typeof device.personId === 'string' && device.personId ? { personId: device.personId.slice(0, 80) } : {}), ...(device.signs === true ? { signs: true } : {}), ...stay, ...(next ? { next } : {}), ...(along.length ? { along } : {}) } };
 }
 
 /**
@@ -194,7 +196,7 @@ function speaker(s: RuntimeServices, call: LineCall, message: Message): Pick<Cal
     const said = message.meta.call?.participant;
     return { from: said ?? `device:${call.holder.device.key}`, name: quiet(() => s.settings.get().profile?.name?.trim(), undefined) || 'You' };
   }
-  return { from: `${message.authorKind}:${message.authorId}`, name: quiet(() => s.people?.get(message.authorId)?.name, undefined) ?? message.authorId };
+  return { from: `${message.authorKind}:${message.authorId}`, name: quiet(() => s.people?.get(message.authorId)?.name, undefined) ?? externalMemberLabel(message.authorId) ?? message.authorId };
 }
 
 /** A row's words as its call line keeps them (a status row: its line), capped; undefined when it says nothing. */

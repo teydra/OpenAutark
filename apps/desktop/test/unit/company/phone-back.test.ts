@@ -1,7 +1,9 @@
 // 23.12.2026 (2.1.180): a phone that deleted its only company has no link left to tap "Add to this phone" over. It asks with the
 // Company ID and shows its own goodbye, signed over to its new key (shared/company/proofs.ts Back), and is in again with no
 // Accept (remote/service.ts back). One test per case: in again, whether its goodbye was heard or not; taken out by somebody,
-// before or after; a goodbye somebody else saw, or a changed one; the phone of another person; the old goodbye afterwards.
+// before or after, also by its own person, from one company or from all; one whose entry ended without a word about who did it;
+// one that was linked twice; a goodbye somebody else saw, or a changed one; the phone of another person; the old goodbye
+// afterwards.
 
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
@@ -9,7 +11,7 @@ import { sign } from 'node:crypto';
 import { backText, goneText, type About, type Back, type Gone } from '../../../src/shared/company/index.ts';
 import { b64url } from '../../../src/runtime/devices/keys.ts';
 import { giveUser } from '../../../src/runtime/numbers/index.ts';
-import { accept, OWNER, Pc, Phone, share, twoPcs } from './account-rig.ts';
+import { accept, OWNER, Pc, Phone, pressRemove, share, twoPcs } from './account-rig.ts';
 import { ask, phoneKeys, type PhoneKeys } from './phone.ts';
 import { settle, World, type Dev } from './rig.ts';
 
@@ -104,6 +106,71 @@ test('a phone somebody took out needs the Accept, whether that was before it say
     await again.dev.remote.decide(row.id, false);
     assert.equal((await in2.answer).status, 'declined');
   }
+});
+
+/** The request waits for an Accept and no entry came of it; here the person declines it. */
+async function waits(dev: Dev, came: Awaited<ReturnType<typeof comes>>, what: string): Promise<void> {
+  assert.equal(came.asked, true, `${what}: the PC asks its person`);
+  assert.deepEqual(phones(dev), [], `${what}: no phone is in`);
+  assert.equal(dev.numbers.deviceByKey(came.pub), undefined, `${what}: nor is there an entry of it`);
+  await dev.remote.decide(dev.remote.state().incoming[0]!.id, false);
+  assert.equal((await came.answer).status, 'declined', what);
+}
+/** What the person's other company, which still has the phone, would be told when they tap there. */
+const byTap = (dev: Dev, phone: Phone, key: string) => dev.remote.standing(OWNER, { kind: 'phone', name: phone.name, key, mark: phone.mark }, { vouched: true })?.as;
+
+test('a phone its own person removed needs the Accept when it asks for itself; a goodbye it signs after that changes nothing', async () => {
+  const { pc, dir, dev, phone, old } = await linked('back-own');
+  await pressRemove(pc, dir, phone.idIn(dev));
+  assert.deepEqual(phones(dev), []);
+  dev.clock.advance(1_000);
+  const gone = goneOf(dev, old);
+  assert.equal(byTap(dev, phone, gone.key), 'tap', 'a tap in another company of theirs would bring it in');
+  await waits(dev, await comes(dev, (pub) => ({ mark: phone.mark, back: backOf(gone, old, pub) })), 'its goodbye comes with it');
+  await dev.company.takeGone([gone]);
+  await waits(dev, await comes(dev, (pub) => ({ mark: phone.mark, back: backOf(gone, old, pub) })), 'its goodbye was heard first');
+  await waits(dev, await comes(dev, (pub) => ({ back: backOf(gone, old, pub) })), 'without its mark');
+  assert.equal(dev.remote.standing(OWNER, { kind: 'phone', name: phone.name, key: gone.key, mark: phone.mark })?.as, 'accept', 'nobody speaks for it');
+});
+
+test('a phone whose entry ended without a word about who did it needs the Accept when it asks for itself, also where nobody but its person is in the company', async () => {
+  const { dev, phone, old } = await linked('back-unsaid');
+  dev.repo.patch(phone.idIn(dev), { revokedAt: dev.clock.now(), status: 'revoked' });
+  assert.deepEqual(phones(dev), []);
+  dev.clock.advance(1_000);
+  const gone = goneOf(dev, old);
+  assert.equal(byTap(dev, phone, gone.key), 'tap', 'a tap in another company of theirs would bring it in');
+  await waits(dev, await comes(dev, (pub) => ({ mark: phone.mark, back: backOf(gone, old, pub) })), 'its goodbye comes with it');
+  await dev.company.takeGone([gone]);
+  await waits(dev, await comes(dev, (pub) => ({ mark: phone.mark, back: backOf(gone, old, pub) })), 'its goodbye was heard first');
+  await waits(dev, await comes(dev, (pub) => ({ back: backOf(gone, old, pub) })), 'without its mark');
+});
+
+test('a phone its own person removed from all their companies needs the Accept in each of them', async () => {
+  const { one, a1, b1, a1Dir } = await twoPcs('back-all');
+  const phone = new Phone('Pixel');
+  const [inA, inB] = [phoneKeys(), phoneKeys()];
+  await phone.accepted(a1, inA);
+  await phone.accepted(b1, inB);
+  assert.deepEqual(await pressRemove(one, a1Dir, phone.idIn(a1), { companies: ['company-2'] }), { ok: true });
+  for (const [dev, keys, what] of [[a1, inA, 'where Remove was pressed'], [b1, inB, 'the other company']] as const) {
+    dev.clock.advance(1_000);
+    const gone = goneOf(dev, keys);
+    assert.equal(byTap(dev, phone, gone.key), 'tap', what);
+    await waits(dev, await comes(dev, (pub) => ({ mark: phone.mark, back: backOf(gone, keys, pub) })), what);
+  }
+});
+
+test('a phone that was linked twice, went by itself once and was then removed by its own person needs the Accept, with its older key too', async () => {
+  const { pc, dir, dev, phone, old } = await linked('back-twice');
+  const goodbye = goneOf(dev, old);
+  const again = await comes(dev, (pub) => ({ mark: phone.mark, back: backOf(goodbye, old, pub) }));
+  assert.equal((await again.answer).status, 'accepted');
+  dev.clock.advance(60_000);
+  await pressRemove(pc, dir, dev.repo.list().find((row) => row.publicKey === again.pub)!.id);
+  assert.equal(byTap(dev, phone, goodbye.key), 'tap');
+  await waits(dev, await comes(dev, (pub) => ({ mark: phone.mark, back: backOf(goodbye, old, pub) })), 'with its mark');
+  await waits(dev, await comes(dev, (pub) => ({ back: backOf(goodbye, old, pub) })), 'without its mark');
 });
 
 test('two people of one name: a good goodbye still says whose phone it is; without one the PC refuses and says how to join', async () => {

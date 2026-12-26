@@ -6,6 +6,8 @@
 // and becomes one of her devices; the company then knows it as Momo's PC, L names the company and gets her chat. N is a
 // new PC that only reaches Momo's seat: it types the company ID, Momo accepts and names it "Lena", the company makes the
 // person and N links the company's PC as Lena's.
+// 11.1.30: each request rings once on every device that shows it (Momo's on hers, the company's on all three), and its
+// notice is taken back there when it is answered.
 // Run: npm run build && node --test test/e2e/runtime-seat.test.mjs (alone: the device e2e files share loopback addresses)
 
 import { test } from 'node:test';
@@ -29,6 +31,9 @@ async function until(read, ok, what, timeoutMs = 45_000) {
 
 const deviceOf = (runtime, id) => runtime.client.call('devices.list').then((list) => list.find((device) => device.id === id));
 const incoming = (runtime) => runtime.client.call('remote.state').then((state) => state.incoming);
+/** What this runtime's window heard of requests to join: the tags of the notices, or of those taken back. */
+const hears = (runtime) => runtime.client.call('events.subscribe', { topics: ['system'] });
+const notes = (runtime, clear) => runtime.client.events.filter((frame) => frame.event === 'notify' && /^task:rr_/.test(frame.data.tag ?? '') && Boolean(frame.data.clear) === clear).map((frame) => frame.data.tag);
 
 test('one company ID for every member, one own ID per person: the ID decides, any member accepts', { timeout: 360_000 }, async (t) => {
   const a = await startRuntime({ env: A_ENV });
@@ -40,6 +45,9 @@ test('one company ID for every member, one own ID per person: the ID decides, an
   await a.client.call('settings.update', { profile: { company: 'Dojo', name: 'Kim' } });
   const aSelf = (await a.client.call('remote.state')).self;
   assert.notEqual(aSelf.companyId, aSelf.myId, 'the CEO has the company ID and an own ID');
+
+  await hears(a);
+  await hears(e);
 
   // E types the company ID and proposes her name; Kim accepts it as it came.
   const eBefore = (await e.client.call('remote.state')).self;
@@ -63,6 +71,7 @@ test('one company ID for every member, one own ID per person: the ID decides, an
   // L types Momo's own ID: one of her devices; Kim is never asked.
   const l = await startRuntime({ env: L_ENV, firstRun: true }); // a 'join' start: its first run ends with the link
   t.after(() => l.stop());
+  await hears(l);
   const lId = (await l.client.call('remote.state')).self.deviceId;
   // identity-sync P5: the person's own "Enter a code" goes out at once ('confirm' first is an agent's request, devices.connect)
   const asked = await l.client.call('remote.connect', { code: eSelf.myId });
@@ -85,8 +94,14 @@ test('one company ID for every member, one own ID per person: the ID decides, an
   await n.client.call('remote.connect', { code: aSelf.companyId, name: 'Lena' });
   const [join] = await until(() => incoming(e), (list) => list.length === 1, 'N\'s request on Momo\'s seat');
   assert.equal(join.kind, 'company');
+  const [seat, laptop, member] = [ask, mine, join].map((request) => `task:${request.id}`);
+  await until(() => [a, l].map((runtime) => notes(runtime, false).includes(member)), (rang) => rang.every(Boolean), 'the request to ring at the company and on the laptop too');
   await e.client.call('remote.decide', { id: join.id, accept: true });
   const lena = await until(() => a.client.call('people.list').then((list) => list.find((person) => person.name === 'Lena')), Boolean, 'Lena on A');
+  await until(() => [a, e, l].map((runtime) => notes(runtime, true).includes(member)), (back) => back.every(Boolean), 'its notice to go on all three');
+  for (const clear of [false, true]) {
+    assert.deepEqual([a, e, l].map((runtime) => notes(runtime, clear)), [[seat, member], [laptop, member], [member]], clear ? 'each taken back once' : 'each rang once, and the laptop\'s only on Momo\'s device');
+  }
   await until(() => deviceOf(a, nId), (device) => device?.personId === lena.id && device.status === 'online', 'A to hold N as Lena\'s PC', 90_000);
   // One company (02.12.2026): the device that accepts stores, numbers and certifies the new device, and the lists reach every
   // device – Momo's seat lists N as Lena's PC, a colleague's (never linked), not as one of Momo's own (0.3.18's seat passed

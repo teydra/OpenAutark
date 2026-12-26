@@ -19,7 +19,7 @@ function office(beta = true) {
   // The legend's numbers: the owner is user 1, Ana user 3 (per_nonumber has none); this PC is device 5, the phone device 7.
   const users: Record<string, number> = { [HUMAN_ID]: 1, per_ana00001: 3 };
   const devices: Record<string, number> = { dev_pc: 5, dev_phone: 7 };
-  h.services.numbers = { userOf: (ref: string) => (users[ref] ? { n: users[ref] } : undefined), deviceByRef: (ref: string) => (devices[ref] ? { n: devices[ref] } : undefined) } as never;
+  h.services.numbers = { self: () => undefined, userOf: (ref: string) => (users[ref] ? { n: users[ref] } : undefined), deviceByRef: (ref: string) => (devices[ref] ? { n: devices[ref] } : undefined) } as never;
   h.services.people = { nameOf: (id: string) => (id === 'per_nonumber' ? 'Noone' : undefined) } as never;
   for (const [id, name] of [['ag_lukas', 'Lukas'], ['ag_paula', 'Paula']]) h.org.add(agent(id, name));
   const lukas = h.chats.create({ agentIds: ['ag_lukas'], createdBy: HUMAN_ID });

@@ -42,5 +42,5 @@ export function outdatedError(deviceId: string, name: string, version: string | 
 /** What a PC below the floor hears for any call but the update-only ones: who refuses, and to update itself. */
 export function tooOldHere(selfName: string, selfVersion: string | undefined): WorkforceError {
   const me = plainLabel(selfName) || 'The other PC';
-  return new WorkforceError('unavailable', `${me}${selfVersion ? ` (Autark ${selfVersion})` : ''} links only with an Autark of its release or newer: update Autark on this PC (Settings › About) – until then this link carries only the update.`, { details: { reachable: false } });
+  return new WorkforceError('unavailable', `${me}${selfVersion ? ` (Autark ${selfVersion})` : ''} links only with an Autark of its release or newer: update Autark on this PC (Settings › About) – until then this link carries only the update.`, { details: { reachable: false, outdated: true } });
 }

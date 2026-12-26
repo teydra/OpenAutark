@@ -22,6 +22,8 @@ export const adb = async (...args) => String(await run(args)).trim();
 export const shell = (line, ms) => run(['shell', line], ms).then((out) => String(out).replaceAll('\r', '').trim());
 /** The same for a look where finding nothing is an answer (grep and pidof end with 1 then). */
 export const look = (line, ms) => shell(`${line}; true`, ms);
+/** Width and height as the apps see them; a size set over the screen's own stands last. */
+export const screenSize = async () => [...(await shell('wm size')).matchAll(/(\d+)x(\d+)/g)].at(-1).slice(1).map(Number);
 export const quoted = (text) => `'${String(text).replaceAll("'", "'\\''")}'`;
 
 /** The meeting server's way to the phone; `cut` drops every connection and takes no new one. */
@@ -50,8 +52,10 @@ export class Page {
   static async open(until) {
     const pid = await until(() => shell(`pidof ${APP}`), (text) => /^\d+$/.test(text), 'the app’s process', 30_000);
     const port = await adb('forward', 'tcp:0', `localabstract:webview_devtools_remote_${pid}`);
-    const target = await until(async () => (await (await fetch(`http://127.0.0.1:${port}/json/list`)).json()).find((entry) => entry.type === 'page' && /^http/.test(entry.url)), (found) => Boolean(found?.webSocketDebuggerUrl), 'the page in the WebView', 60_000);
+    const there = async () => (await (await fetch(`http://127.0.0.1:${port}/json/list`)).json()).find((entry) => entry.type === 'page' && /^http/.test(entry.url));
+    const target = await until(there, (found) => Boolean(found?.webSocketDebuggerUrl), 'the page in the WebView', 60_000);
     const page = new Page();
+    page.there = there; // whether the app has any page open, also after this one has ended
     page.waiting = new Map(); page.next = 1; page.errors = [];
     page.socket = new WebSocket(target.webSocketDebuggerUrl);
     await new Promise((resolve, reject) => {
@@ -133,4 +137,12 @@ export class Page {
     return this.eval('document.activeElement?.value ?? null');
   }
   close() { this.socket.close(); }
+  /** Once the app has closed this page: DevTools offers it until then and ends its socket with it. */
+  ended(ms = 60_000) {
+    return new Promise((resolve, reject) => {
+      if (this.socket.readyState === WebSocket.CLOSED) { resolve(); return; }
+      const late = setTimeout(() => reject(new Error(`the page did not end within ${ms / 1000} s`)), ms);
+      this.socket.addEventListener('close', () => { clearTimeout(late); resolve(); }, { once: true });
+    });
+  }
 }

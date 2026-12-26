@@ -37,6 +37,7 @@ public final class OwnUiTest {
         try {
             interfaceFiles(entrance.port());
             dataPaths(entrance);
+            frameNetwork(entrance);
         } finally {
             entrance.close();
         }
@@ -83,6 +84,39 @@ public final class OwnUiTest {
         check(get(port, "GET /sandbox/frame/msg_1-0 HTTP/1.1", false).status == 403, "the gate keeps other apps out of frames too");
         check(entrance.frame("../x", "a", "b") == null && get(port, "GET /sandbox/frame/other HTTP/1.1", true).status == 404, "a bad key is refused, an unknown frame is a 404");
     }
+
+    /** 25.12.2026: a frame whose policy leaves it no connection gets no peer connection (WebRTC) either; every other answer stays as it was. */
+    private static void frameNetwork(Entrance entrance) throws Exception {
+        String header = "connection-allowlist";
+        for (String policy : new String[] { sandboxCsp(), "default-src 'none'", "default-src 'none'; script-src 'unsafe-inline'", "DEFAULT-SRC *;Connect-Src 'NONE'", "connect-src 'none'; connect-src *" }) {
+            check("(response-origin)".equals(framed(entrance, policy).headers.get(header)), "nothing to connect to, so only the place it came from: " + policy);
+        }
+        for (String policy : new String[] { "default-src 'none'; connect-src 'self'", "default-src 'none'; connect-src https: wss:", "default-src 'self'; script-src 'none'", "connect-src *; connect-src 'none'", "sandbox allow-scripts", "" }) {
+            check(!framed(entrance, policy).headers.containsKey(header), "a policy with a connection, or that names none, stays as open as it says: " + policy);
+        }
+        for (String line : new String[] { "GET / HTTP/1.1", "GET /main.js HTTP/1.1", "GET /rpc HTTP/1.1" }) {
+            check(!get(entrance.port(), line, true).headers.containsKey(header), line + ": the app's own page and its answers never carry it");
+        }
+    }
+
+    private static Reply framed(Entrance entrance, String policy) throws IOException {
+        Reply reply = get(entrance.port(), "GET " + entrance.frame("net_1-0", "<html>app</html>", policy) + " HTTP/1.1", true);
+        check(reply.status == 200 && policy.equals(reply.headers.get("content-security-policy")), "the policy itself goes along unchanged: " + policy);
+        return reply;
+    }
+
+    /** The policy a PC sends with a mini-app, read from its source (runtime/http/static.ts SANDBOX_CSP), so a change there is checked here. */
+    private static String sandboxCsp() throws IOException {
+        Path statics = Paths.get(System.getProperty("autark.android", "."), "../desktop/src/runtime/http/static.ts");
+        Matcher list = Pattern.compile("SANDBOX_CSP = \\[(.*?)\\]\\.join\\('; '\\)", Pattern.DOTALL).matcher(new String(Files.readAllBytes(statics), StandardCharsets.UTF_8));
+        check(list.find(), "SANDBOX_CSP is still a list in " + statics);
+        Matcher rule = Pattern.compile("\"([^\"]+)\"|'([^'\n]+)'").matcher(list.group(1));
+        StringBuilder policy = new StringBuilder();
+        while (rule.find()) policy.append(policy.length() > 0 ? "; " : "").append(rule.group(1) != null ? rule.group(1) : rule.group(2));
+        check(policy.toString().startsWith("default-src 'none'; ") && policy.toString().contains("; connect-src 'none'; "), "read whole: " + policy);
+        return policy.toString();
+    }
+
     private static void rules() {
         check(!UiFiles.ours("GET /ws HTTP/1.1\r\n\r\n") && !UiFiles.ours("GET /rpc HTTP/1.1\r\n\r\n") && !UiFiles.ours("GET /mcp HTTP/1.1\r\n\r\n")
                 && !UiFiles.ours("GET /.well-known/workforce HTTP/1.1\r\n\r\n") && !UiFiles.ours("GET /peer/pair HTTP/1.1\r\n\r\n") && !UiFiles.ours("PUT /index.html HTTP/1.1\r\n\r\n"), "the PC's paths and other methods are not the interface's");

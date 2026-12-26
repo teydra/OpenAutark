@@ -3,7 +3,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
-import { hiddenEdges, ringText } from '../../../src/ui/shell/quota-stack.ts';
+import { entrySize, hiddenEdges, ringText } from '../../../src/ui/shell/quota-stack.ts';
 
 const read = (file: string) => readFileSync(new URL(`../../../${file}`, import.meta.url), 'utf8');
 
@@ -20,6 +20,22 @@ test('a scrolled stack marks the edges that hide badges', () => {
   assert.deepEqual(hiddenEdges(60, 300, 420), { above: true, below: true });
   assert.deepEqual(hiddenEdges(120, 300, 420), { above: true, below: false });
   assert.deepEqual(hiddenEdges(0.5, 300, 300.6), { above: false, below: false }, 'fractional layout is no hidden badge');
+});
+
+test('more entries than fit: a part of the next one always shows at the edge, whatever the room', () => {
+  assert.equal(entrySize(300, 5, 60), undefined, 'all fit: they share the room');
+  assert.equal(entrySize(299.4, 5, 60), undefined, 'fractional layout hides nothing');
+  assert.ok(Math.abs(entrySize(180, 4, 60)! - 180 / 2.7) < 1e-9, 'three would fit exactly and look like all there are: two and a part');
+  assert.equal(entrySize(50, 2, 60), 60, 'never below the least size');
+  for (const least of [42, 60, 112]) {
+    for (let room = Math.ceil(least * 1.7); room < 1_400; room += 1) {
+      const count = Math.floor(room / least) + 2;
+      const size = entrySize(room, count, least)!;
+      assert.ok(size >= least - 1e-9 && size < least * 1.6, `${room}: entries of ${size}`);
+      assert.ok(Math.abs((room / size) % 1 - 0.7) < 1e-6, `${room}: ${room / size} entries in view`);
+      assert.ok(count * size > room + 1, `${room}: there is still something to scroll to`);
+    }
+  }
 });
 
 test('every plan has its badge: no cap, no "+n", the stack scrolls instead of a fixed height', () => {

@@ -1,5 +1,6 @@
 // What an employee's PC and the CEO's PC say to each other beyond the person's scope (tables.ts `employee`): the member
-// rules access.ts calls (`goesBack`, `takenFrom`, `heldStatus`, `theirMaker`, `asPerson`).
+// rules access.ts calls (`goesBack`, `takenFrom`, `heldStatus`, `theirMaker`, `asPerson`), and whose plugin a plugin's id
+// names between any two people (`theirPlugins`).
 // Ids: the CEO's PC speaks to that PC in the person's terms, like the person's phone (people/perspective.ts): there
 // 'human' is the person and the CEO is 'owner'. What comes back is mapped to this PC's ids before anything is checked;
 // a message's secret handles (meta.secrets) are dropped both ways, the device it was sent from (meta.device) on the way to
@@ -11,13 +12,17 @@
 // (startedWith). On a PC that is only the person's seat (seat.ts) their shared open to-dos go to the company as tasks
 // assigned to them, and a status change runs the task service there (heldStatus, moveStatus). One they delete or make
 // private goes from the company again (access.ts wentThere, ownerOf).
+// The marks stay when the person becomes a CEO of that company; only fromEmployer then answers no (its agents work for them).
 // Owns: the id mapping on this link, the way back and its checks. Never: writes synced rows or sends.
 
 import { HUMAN_ID } from '../../../shared/ids.ts';
+import { authorFrom, isPluginAuthor } from '../../../shared/model/external-contacts.ts';
 import { OWNER_ALIAS } from '../../../shared/model/people.ts';
 import { COMPANY_ROOM_ID } from '../../chat/company-room.ts';
 import type { RuntimeServices } from '../../contracts.ts';
 import type { Db } from '../../db/database.ts';
+import { memberHere } from '../../numbers/entries.ts';
+import { deviceRow, selfNumbers, userByNumber } from '../../numbers/store.ts';
 import { membership } from '../../people/access.ts';
 import { realId, viewId } from '../../people/perspective.ts';
 import { KvRepo } from '../../store/kv.ts';
@@ -39,6 +44,8 @@ const IDS: Readonly<Record<string, readonly string[]>> = {
   agents: ['created_by', 'person_manager_id'], // 21.11.2026: on the person's PC their own personal manager is theirs ('human')
   calendar_events: ['created_by'],
 };
+/** Columns with JSON in which a member id stands, per table. */
+const IDS_WITHIN: Readonly<Record<string, readonly string[]>> = { conversations: ['members', 'settings'], messages: ['mentions'], tasks: ['waiting_on', 'ledger'] };
 
 /**
  * 21.11.2026: what an agent runs with – it stays on the company's PCs; the person's PC only names the agent (its SYSTEM.md is
@@ -68,8 +75,9 @@ export function asPerson<T extends Unit>(item: T, personId: string, toPerson: bo
     // The owner's read cursor (B-078) is for my own devices only.
     if (Array.isArray(row.members)) row.members = (row.members as Wire[]).map(({ read_id: _read, ...member }) => ({ ...member, member_id: map(member.member_id) }));
     row.settings = mapJson(row.settings, (settings) => {
-      const pair = (settings as { directPair?: unknown } | null)?.directPair;
-      return Array.isArray(pair) ? { ...(settings as object), directPair: pair.map(map) } : settings;
+      const { directPair: pair, ownOf } = (settings ?? {}) as { directPair?: unknown; ownOf?: unknown };
+      if (!Array.isArray(pair) && ownOf === undefined) return settings;
+      return { ...(settings as object), ...(Array.isArray(pair) ? { directPair: pair.map(map) } : {}), ...(ownOf === undefined ? {} : { ownOf: map(ownOf) }) };
     });
   }
   if (item.t === 'agents' && toPerson) {
@@ -166,11 +174,26 @@ export function takeSetup(s: Pick<RuntimeServices, 'agentCore'>, item: Unit, sel
 }
 
 /**
+ * Whether this PC's person is a CEO of the company PC `origin` belongs to: they lead the list this PC is in, and `origin`
+ * stands in it, removed or not. The PC of another firm they work for never does; what is not known here says no.
+ */
+function ledHere(db: Db, origin: string): boolean {
+  const self = selfNumbers(db);
+  if (!self || !userByNumber(db, self.user) || memberHere(db)) return false;
+  const row = deviceRow(db, 'id', origin);
+  return row?.n !== undefined && !row.employer;
+}
+
+/**
  * 21.11.2026: on an employee's PC (and their other PCs), an agent of the company they work for: it came from there. It
  * runs only on the company's PCs – never here, and a wake for it here is void (the company delivers the person's line).
+ * 25.12.2026: no longer once the person is a CEO of that company. The mark stays and counts again if they become a member.
  */
 export function fromEmployer(db: Db, agentId: string, strict = false): boolean {
-  try { return cameFrom(db, `agents/${agentId}`) !== undefined; } catch (error) { if (strict) throw error; return false; }
+  try {
+    const origin = cameFrom(db, `agents/${agentId}`);
+    return origin !== undefined && !ledHere(db, origin);
+  } catch (error) { if (strict) throw error; return false; }
 }
 
 /** A to-do of the person's own on their PC that their company sees too: open and shared. */
@@ -312,12 +335,38 @@ export function takenFrom(item: Unit, personId: string, db: Db, from: string): b
 
 /**
  * On the CEO's PC: a new to-do from the person's PC whose maker this PC does not know (an agent of their PC) is theirs
- * here – the person stands in as its maker, so its follow-ups and wakes reach someone who is here.
+ * here – the person stands in as its maker, so its follow-ups and wakes reach someone who is here. A plugin of their PC stays
+ * its maker: its words are not the person's, and nobody wakes it (whose plugin it is: theirPlugins, before this).
  */
 export function theirMaker<T extends Unit>(db: Db, item: T, personId: string): T {
   if (item.t !== 'tasks' || !item.row || db.get('SELECT 1 FROM tasks WHERE id = ?', [item.id])) return item;
-  const known = (id: string) => id === HUMAN_ID || id === personId || Boolean(db.get('SELECT 1 FROM agents WHERE id = ?', [id]) ?? db.get('SELECT 1 FROM people WHERE id = ?', [id]));
+  const known = (id: string) => id === HUMAN_ID || id === personId || isPluginAuthor(id) || Boolean(db.get('SELECT 1 FROM agents WHERE id = ?', [id]) ?? db.get('SELECT 1 FROM people WHERE id = ?', [id]));
   const row: Wire = { ...item.row };
   for (const column of ['created_by', 'assigned_by']) if (typeof row[column] === 'string' && !known(row[column] as string)) row[column] = personId;
   return { ...item, row };
+}
+
+/** The unit with every plugin's author id in it as `change` gives it back. */
+function eachPlugin<T extends Unit>(item: T, change: (id: string) => string): T {
+  if (!item.row) return item;
+  const walk = (value: unknown): unknown => (typeof value === 'string' ? (isPluginAuthor(value) ? change(value) : value)
+    : Array.isArray(value) ? value.map(walk)
+      : value && typeof value === 'object' ? Object.fromEntries(Object.entries(value).map(([key, inner]) => [key, walk(inner)])) : value);
+  const row: Wire = { ...item.row };
+  for (const column of [...(IDS[item.t] ?? []), ...(IDS_WITHIN[item.t] ?? [])]) if (column in row) row[column] = mapJson(walk(row[column]), walk);
+  return { ...item, row };
+}
+
+/**
+ * A unit from a device of another person (`from`; `self`: this device's own): a plugin's id says whose plugin it is, so one of
+ * theirs is never taken for one here, and one of this device's person is itself again (external-contacts.ts authorFrom).
+ * `member`: this device's data, when `from` is a member. A plugin that is not theirs then stands only where this device's own
+ * row has it already (a to-do that is here keeps its maker in any case: tasks/repo.ts save).
+ */
+export function theirPlugins<T extends Unit>(item: T, from: string, self: string, member?: Db): T {
+  if (!member) return eachPlugin(item, (id) => authorFrom(id, from, self));
+  const here = item.t === 'tasks' ? member.get<Wire>('SELECT created_by, assigned_by, waiting_on, ledger FROM tasks WHERE id = ?', [item.id]) : undefined;
+  const held = new Set<string>();
+  if (here) eachPlugin({ t: item.t, id: item.id, row: here }, (id) => { held.add(id); return id; });
+  return eachPlugin(item, (id) => { const named = authorFrom(id, from, self); return held.has(named) ? named : authorFrom(id, from); });
 }

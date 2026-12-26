@@ -3,6 +3,7 @@
 // `chat:<id>` (shared/model/origin.ts); only a to-do from an ask block (`anchor`) keeps its message's chat.
 // Space: the input's, else the start chat's, else its quest's, else the creating agent's. Origin: the input's, else the
 // start chat (a task room: that task's origin), else its quest's, else the creating run's, else 'todo-list' or 'system'.
+// "Plugin X" goes on over no room and no quest: what a person puts into a plugin's quest came from them, not from it.
 // `assignedBy`: the person whose line started it. A to-do under a task goes into that task's quest (tasks/quests.ts).
 // A 'team' row is stored at once without an owner and placed by the watcher (tasks/give.ts placeTask), so a crash in the
 // pick loses nothing. Its owner hears at once (lifecycle.created). The id is this device's next stamp (numbers syncedId).
@@ -37,17 +38,23 @@ function runsOf(t: TaskServiceImpl, createdBy: string) {
   try { return t.s.dispatcher?.activity().filter((run) => run.agentId === createdBy) ?? []; } catch { return []; }
 }
 
+/** The origin of a room's task or of a quest, as a task from there takes it over (a plugin's never, see the header). */
+function handedOn(origin: Origin | undefined): Origin | undefined {
+  const known = cleanOrigin(origin);
+  return known?.source.startsWith('plugin:') ? undefined : known;
+}
+
 /** Where a task started from chat `id` came from: that chat – or, for a task's room, that task's own origin. */
 function fromChat(t: TaskServiceImpl, id: string | undefined): Origin | undefined {
   if (!id) return undefined;
   const room = t.repo.get(id);
-  if (room) return cleanOrigin(room.origin);
+  if (room) return handedOn(room.origin);
   return chatOrigin(id, chatTitleFor(t.s, id, HUMAN_ID));
 }
 
 /** Its origin (see the header). */
 function originFor(t: TaskServiceImpl, input: CreateTaskInput & { createdBy: string }, parent: Task | undefined): Origin {
-  const known = cleanOrigin(input.origin) ?? fromChat(t, input.conversationId) ?? cleanOrigin(parent?.origin);
+  const known = cleanOrigin(input.origin) ?? fromChat(t, input.conversationId) ?? handedOn(parent?.origin);
   if (known) return known;
   for (const run of runsOf(t, input.createdBy)) {
     const from = cleanOrigin(run.origin) ?? (run.taskId ? cleanOrigin(t.repo.get(run.taskId)?.origin) : undefined);

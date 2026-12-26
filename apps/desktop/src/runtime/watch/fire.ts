@@ -7,7 +7,7 @@
 import type { RuntimeServices } from '../contracts.ts';
 import '../contracts/phones.ts'; // RuntimeServices.phones
 import { isPaused, type TaskWatch, type WatchSource } from '../../shared/model/tasks.ts';
-import { excerpt } from '../../shared/text/chat-names.ts';
+import { saidTitle } from '../../shared/text/plugin-label.ts';
 import { firesHere } from '../devices/sync/home.ts';
 
 export type WatchDeps = Pick<RuntimeServices, 'db' | 'bus' | 'clock' | 'org' | 'chats' | 'tasks' | 'wakes' | 'scheduler'>
@@ -58,7 +58,7 @@ export function fireWatch(s: WatchDeps, id: string, changed: string): boolean {
   const watch = watchOf(s, id);
   const task = watch ? s.tasks.get(id) : undefined;
   if (!watch || !task || isPaused(task)) return false;
-  s.wakes.wake({ agentId: watch.ownerId, reason: 'schedule', taskId: id, coalesceKey: `watch:${id}`, note: `What I watch for "${excerpt(task.title, 80)}" (${id}) changed. ${changed} Nothing that matters in it: I post nothing – its history keeps that I ran.` });
+  s.wakes.wake({ agentId: watch.ownerId, reason: 'schedule', taskId: id, coalesceKey: `watch:${id}`, note: `What I watch for ${saidTitle(task.createdBy, task.title, 80)} (${id}) changed. ${changed} Nothing that matters in it: I post nothing – its history keeps that I ran.` });
   return true;
 }
 

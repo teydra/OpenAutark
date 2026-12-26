@@ -48,7 +48,7 @@ const RULES: Partial<Record<TaskField, (value: never) => unknown>> = {
  */
 export function taskFields(o: Record<string, unknown>, change = true): TaskPatch {
   if (!change && typeof o.title !== 'string') bad('title', 'a string');
-  const fields = Object.entries(o).filter(([key, value]) => key in FIELD_SCHEMA && value !== undefined) as Array<[TaskField, unknown]>;
+  const fields = Object.entries(o).filter(([key, value]) => Object.hasOwn(FIELD_SCHEMA, key) && value !== undefined) as Array<[TaskField, unknown]>;
   checkParams({ type: 'object', properties: FIELD_SCHEMA }, Object.fromEntries(fields.filter(([, value]) => value !== null)));
   const out: Record<string, unknown> = {};
   for (const [key, value] of fields) {

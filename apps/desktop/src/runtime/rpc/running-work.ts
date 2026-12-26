@@ -23,6 +23,9 @@ import { OpenWorkLook, stillOpen } from './open-work.ts';
 export const OPEN_MOVES: ReadonlySet<EventName> = new Set(['agent.activity', 'agent.upserted', 'task.upserted']);
 const OPEN_LOOK_MS = 300;
 
+/** The own code of a plugin: it hears of the work like a window, and nobody sits in front of it. */
+const isPlugin = (scope: ClientScope): boolean => scope.kind === 'owner' && scope.plugin !== undefined;
+
 export interface WorkClient {
   scope: ClientScope;
   topics: ReadonlySet<Topic>;
@@ -36,6 +39,8 @@ export interface WorkHost<C extends WorkClient> {
   send(client: C, frame: RpcEvent): void;
   /** agent.activity to one client; `shared` reuses one frame. */
   whole(client: C, work: SeenWork, shared?: { frame?: RpcEvent }): void;
+  /** The running work without what another CEO's own chats say (rpc/own-events.ts). */
+  own(scope: ClientScope, work: SeenWork): SeenWork;
   failed(error: unknown): void;
 }
 
@@ -74,7 +79,7 @@ export class RunningWork<C extends WorkClient> {
   /** A client that just joined 'org' hears who has work open at once (nothing when nobody has: the window drops what it held at each reconnect);
    *  one that follows hears what changed since its list, which it asked for first. */
   joined(client: C): void {
-    this.looked();
+    this.looked(client);
     if (client.follow) { this.tellOne(client, this.now()); return; }
     if (client.scope.kind === 'person') return;
     const work = this.now();
@@ -86,20 +91,20 @@ export class RunningWork<C extends WorkClient> {
     client.follow ??= new RunFollow(() => this.host.services().clock.now());
     if (ask.keep && client.follow.on) this.tellOne(client, this.now()); // a renewal also brings what no event told of
     const answer = client.follow.answer(ask, () => this.seenBy(client, this.now()));
-    if (ask.on) this.looked();
+    if (ask.on) this.looked(client);
     return answer;
   }
 
   /** The other PCs send the steps of their work while somebody looks here (devices/sync/live.ts): they are told that it begins, and ask `seen` whether it goes on. */
-  private looked(): void {
-    beginLook(this.host.services().bus, this.seen);
+  private looked({ scope }: C): void {
+    if (!isPlugin(scope)) beginLook(this.host.services().bus, this.seen);
   }
 
   /** A client that follows sees the work until its lease ends; an older one cannot say that its page is hidden, so it always does.
-   *  A page of <data>/pages that only listens is no look: the window it stands in says whether somebody sees it. */
+   *  A page of <data>/pages that only listens is no look: the window it stands in says whether somebody sees it. A plugin's code never is one. */
   private readonly seen = (): boolean => {
     for (const { scope, topics, follow } of this.host.clients) {
-      if (topics.has('org') && (follow?.on ?? !(scope.kind === 'owner' && scope.page))) return true;
+      if (topics.has('org') && !isPlugin(scope) && (follow?.on ?? !(scope.kind === 'owner' && scope.page))) return true;
     }
     return false;
   };
@@ -139,8 +144,8 @@ export class RunningWork<C extends WorkClient> {
     if (change) this.host.send(client, { event: 'activity.changed', data: change });
   }
 
-  /** The running work as this client may see it: a person's device as people/events.ts lets through (no `open`). */
+  /** The running work as this client may see it: a person's device as people/events.ts lets through (no `open`), a CEO's without the other CEO's own chats. */
   private seenBy(client: C, work: SeenWork): SeenWork {
-    return client.scope.kind === 'person' ? personView(this.host.services(), client.scope, 'agent.activity', work) as SeenWork : work;
+    return client.scope.kind === 'person' ? personView(this.host.services(), client.scope, 'agent.activity', work) as SeenWork : this.host.own(client.scope, work);
   }
 }

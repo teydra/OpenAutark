@@ -33,9 +33,9 @@ export class Bringer {
   private readonly again: (ms: number) => void;
   /** How much of a wanted content lies ready here, of those looked at in this run. */
   private readonly begun = new Map<string, number>();
-  /** The contents of my files: asking the records for each wanted one reads the whole folder every time. */
+  /** The contents of my files as the last look found them in the records, and those that came since: asking for each wanted one reads the whole folder every time. */
   private near = new Set<string>();
-  /** Members that could not be reached in this pass. */
+  /** Members that could not be reached in this pass; after it, in the last one. */
   private readonly silent = new Set<string>();
   /** Members whose silence the log names already. */
   private readonly told = new Set<string>();
@@ -50,11 +50,16 @@ export class Bringer {
   begin(wants: ReadonlySet<string>): void {
     this.anew();
     for (const sha of this.begun.keys()) if (!wants.has(sha)) this.begun.delete(sha);
-    this.near = new Set([...this.o.store.mine().values()].map(({ sha }) => sha));
   }
+
+  /** My rows, as a look has just read them. */
+  own(mine: ReturnType<MemberStore['mine']>): void { this.near = new Set([...mine.values()].map(({ sha }) => sha)); }
 
   /** Every member is asked again. */
   anew(): void { this.silent.clear(); }
+
+  /** Whether one of these members could not be reached. */
+  missed(of: (member: string) => boolean): boolean { return [...this.silent].some(of); }
 
   /** One of my files has this content now. */
   have(sha: string): void { this.near.add(sha); }
@@ -93,7 +98,7 @@ export class Bringer {
       while (held < size && !this.silent.has(member)) {
         if (this.over(atOnce)) { this.again(0); return ''; }
         const piece = await this.o.fetch(member, sha, held, size).catch((error: unknown) => {
-          if (limited(error)) why = errorText(error); else this.missed(member, rel, error);
+          if (limited(error)) why = errorText(error); else this.miss(member, rel, error);
           return undefined;
         });
         if (piece === 'later') { this.again(RETRY_MS); return ''; } // its line wakes this one as soon as it is there
@@ -114,7 +119,7 @@ export class Bringer {
    * A member that cannot be reached is left out for the rest of the pass, and named once until something comes from it again.
    * So an error that concerns only this content must never carry a code of linkLost: it would keep the larger files away too.
    */
-  private missed(member: string, rel: string, error: unknown): void {
+  private miss(member: string, rel: string, error: unknown): void {
     const away = linkLost(error);
     if (!away || !this.told.has(member)) this.o.log('folder sync: a piece did not come', { member, rel, error: errorText(error) });
     if (!away) return;

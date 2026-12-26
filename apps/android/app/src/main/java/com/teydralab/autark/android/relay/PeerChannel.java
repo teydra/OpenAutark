@@ -138,6 +138,9 @@ public final class PeerChannel implements Pipe.Listener {
     /** A direct pipe pings now and ends when nothing answers (a tunnel's server link is probed by RelayLink). */
     public void probe() { tunnel.probe(); }
 
+    /** A direct pipe that owes the answer to that ping (Pipe.late). */
+    boolean late() { return tunnel.late(); }
+
     /** A direct pipe silent past its PC's pings ends (the loop calls it after each pause). */
     public void checkAlive() { tunnel.checkAlive(); }
 

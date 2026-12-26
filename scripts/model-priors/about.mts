@@ -8,7 +8,6 @@
 //               and Arena's categories (writing, law, …); weaker at – where it ranks far below its own usual place
 //   price     – an equal model at a much lower list price, or very cheap for how good it is; what a task cost in a test goes
 //               before the list price, as a model with cheap tokens can need many of them
-//   estimate  – its cost in SWE-rebench where that test has not measured it, from its cost in Arena
 //   version   – a newer version takes an older one's place once tests have rated it and it is not weaker; until then the
 //               text only names it
 // Owns: the texts and their rules. Never: fetches (sources.mts), scores (table.mts), or writes the feed (generate.mts).
@@ -62,8 +61,6 @@ const NAMED: readonly Named[] = [[5, 2], [4, 2], [3, 2], [2, 2], [2, 1], [1, 1]]
 const WEAK = { place: 0.4, below: 0.3, boards: 4 };
 /** At this share of the other list price a model counts as much cheaper. */
 const MUCH_CHEAPER = 0.6;
-/** So many models both tests measured before their middle one says what the two differ by. */
-const LEAST_COMPARED = 5;
 
 /** One place of a model in one area; `of`: how many models are ranked, where the source says so. */
 interface Place { area: string; rank: number; of?: number }
@@ -72,7 +69,6 @@ interface Known extends Version { key: string; name: string; row?: Row; entry?: 
 
 const nth = (rank: number) => `${rank}${rank % 100 > 10 && rank % 100 < 14 ? 'th' : ['th', 'st', 'nd', 'rd'][rank % 10] ?? 'th'}`;
 const middle = (values: readonly number[]) => values.slice().sort((a, b) => a - b)[Math.floor(values.length / 2)];
-const twoDigits = (usd: number) => `$${Number(usd.toPrecision(2))}`;
 /** A list price as one number: a turn of an agent reads far more than it writes (as priors.ts relCostOfPrices). */
 const blended = ({ price }: Listed) => price && (3 * price.input + price.output) / 4;
 
@@ -107,33 +103,6 @@ function taskRatios(a: Row, b: Row): Array<{ test: CostTest; effort?: Effort; th
     const pair = pairs.find(({ cost, than }) => cost.effort === a.effort && than.effort === b.effort) ?? pairs.find(({ cost, than }) => cost.effort === than.effort);
     return pair ? [{ test, effort: pair.cost.effort, than: pair.than.effort, ratio: pair.cost.dollars / pair.than.dollars }] : [];
   });
-}
-
-/** What SWE-rebench costs per dollar in Arena, for each effort Arena measured: at the same effort where both have it, else at SWE-rebench's own. */
-interface Factor { from?: Effort; to?: Effort; factor: number }
-function factorsOf(row: Row): Factor[] {
-  const of = (test: 'arena' | 'swerebench') => row.taskCosts.filter((cost) => cost.test === test && cost.dollars > 0);
-  const swe = of('swerebench');
-  return of('arena').flatMap((arena) => {
-    const other = swe.find(({ effort }) => effort === arena.effort) ?? swe[0];
-    return other ? [{ from: arena.effort, to: other.effort, factor: other.dollars / arena.dollars }] : [];
-  });
-}
-
-/**
- * A model's cost per task in SWE-rebench where that test has not measured it: its cost in Arena times what the two tests
- * differ by – for the version before it (`older`, the latest first) when both measured that one, else for the middle model
- * of those both measured at the same two efforts.
- */
-function estimate(row: Row, older: readonly Row[], rows: readonly Row[]): string | undefined {
-  if (row.taskCosts.some(({ test }) => test === 'swerebench')) return undefined;
-  const arena = row.taskCosts.filter(({ test }) => test === 'arena'), own = arena.find(({ effort }) => effort === row.effort) ?? arena[0];
-  if (!own) return undefined;
-  const fits = (list: readonly Row[]) => list.flatMap(factorsOf).filter(({ from }) => from === own.effort);
-  const all = fits(rows), groups = [...new Set(all.map(({ to }) => to))].map((to) => all.filter((factor) => factor.to === to)).sort((a, b) => b.length - a.length);
-  const group = groups[0] && groups[0].length >= LEAST_COMPARED ? groups[0] : undefined;
-  const found = fits(older)[0] ?? (group && { to: group[0].to, factor: middle(group.map(({ factor }) => factor)) });
-  return found && `SWE-rebench not measured: ~${twoDigits(own.dollars * found.factor)} per task${found.to ? ` at ${found.to}` : ''}, estimated from Arena`;
 }
 
 /** The parts as one text of at most NOTE_MAX characters: when it is too long, fewer areas are named, then the last part goes. */
@@ -212,7 +181,7 @@ export function aboutTexts(input: { rows: readonly Row[]; listed: readonly Liste
     }
     const newerIs = (other: Known) => (!other.row ? 'not tested yet' : other.row.sources.length < LEAST_TESTS ? ONE_TEST : measuredOf(other) <= measuredOf(own) - CLOSE ? 'rated lower so far' : 'about as good');
     const newer = newest ? `newer: ${newest.name}, ${newerIs(newest)}` : undefined;
-    const facts = [roleOf(own), newer, inputOf(own), valueOf({ ...own, row }), estimate(row, olderRows(own).map((older) => older.row!), rows)];
+    const facts = [roleOf(own), newer, inputOf(own), valueOf({ ...own, row })];
     return fitted((most) => [...facts, ...placed(own, most, wordsOf(own) === ROLES.at(-1)!.words ? 'but ' : '')]);
   };
   return Object.fromEntries(known.flatMap((own): Array<[string, string]> => {

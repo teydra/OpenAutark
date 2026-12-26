@@ -21,8 +21,9 @@ import { KvRepo } from '../../store/kv.ts';
 import { DevicesRepo } from '../repo.ts';
 import type { Self } from './access.ts';
 import { notAgreed, UNAGREED } from './agreement.ts';
-import { applyLines, hashState } from './apply.ts';
+import { applyLines, hashState, type Answered } from './apply.ts';
 import { errorText, unref } from '../basics.ts';
+import { ChatsRun } from './chats-run.ts';
 import { dropDeletedChats } from './deleted-chats.ts';
 import { Feed, type Entry } from './feed.ts';
 import { selfId } from './home.ts';
@@ -32,7 +33,7 @@ import { ASSIGNED, leftOut } from './kinds/assigned.ts';
 import { Unreadable, type Changed, type Kind, type Peer, type State, type Wire } from './kinds/kind.ts';
 import { switchTo, takeLists } from './lists.ts';
 import { Looks } from './looks.ts';
-import { POSITION_NS, positionOf, type Position } from './position.ts';
+import { moved, othersNext, POSITION_NS, positionOf, type Position } from './position.ts';
 import { sameWho, servePage, whoOf, wireOf, type Ask, type Page, type Who } from './serve.ts';
 import { Stuck } from './stuck.ts';
 import { needsSwitch } from './switch.ts';
@@ -47,8 +48,7 @@ export function pullAgainIn(tries: number, error?: unknown, random?: () => numbe
   const refused = error instanceof WorkforceError && error.code === 'forbidden';
   return jittered(againIn(tries, refused ? PACE.work : PACE.link), random);
 }
-/** Quick tries for lines left over before they go ever more rarely. */
-const LEFT_QUICK = 5;
+const LEFT_QUICK = 5; // quick tries for lines left over before they go ever more rarely
 /** The wait before lines left over are asked for again: the link pace; `rarely` (every one of a kind that backs off) a few
  *  quick tries, then the work pace. A change there, a new link or this PC's restart asks at once all the same. */
 export function leftAgainIn(tries: number, rarely: boolean, random?: () => number): number {
@@ -74,7 +74,7 @@ export class DeviceSync {
   /** What each linked PC and this one last agreed on (agrees). */
   private readonly agreements = new Map<string, string>();
   private readonly waiting = new Map<string, Array<() => void>>();
-  private readonly pulls = new Map<string, { again: boolean; over: boolean; done: Promise<boolean>; error?: unknown }>(); // the last run per device; `over`: ended, or left behind; `error`: what broke it
+  private readonly pulls = new Map<string, { again: boolean; over: boolean; done: Promise<boolean>; error?: unknown; chats: ChatsRun }>(); // the last run per device; `over`: ended, or left behind; `error`: what broke it
   private readonly tries = new Map<string, number>();
   private readonly timers = new Map<string, ReturnType<typeof setTimeout>>();
   private readonly looking = new Map<string, Promise<void>>();
@@ -313,8 +313,8 @@ export class DeviceSync {
   // ---------------------------------------------------------------- applying
 
   /** Writes the lines of an answer that are newer than what is here; returns those that did not work (apply.ts). */
-  apply(incoming: readonly unknown[], from: Peer, first: boolean): Promise<Array<[string, string]>> {
-    return applyLines(this, incoming, from, first);
+  apply(incoming: readonly unknown[], from: Peer, first: boolean, answered?: Answered): Promise<Array<[string, string]>> {
+    return applyLines(this, incoming, from, first, answered);
   }
 
   // ---------------------------------------------------------------- links
@@ -349,7 +349,7 @@ export class DeviceSync {
   }
 
   /** Another link to `id` took over: a run that may still wait for an answer over the one before is left behind, the next one starts anew. */
-  relinked(id: string): void { const run = this.pulls.get(id); if (run) run.over = true; }
+  relinked(id: string): void { const run = this.pulls.get(id); if (run) { run.over = true; run.chats.wrote(true); } }
 
   /** A pull, a change being noted or a notice is under way. */
   get busy(): boolean { return [...this.pulls.values()].some((run) => !run.over) || this.looking.size > 0 || this.notices.busy; }
@@ -357,8 +357,8 @@ export class DeviceSync {
   /** Takes what `id` has new, to the end; one run per device, and once more when asked meanwhile. A broken run goes again (false). */
   pull(id: string): Promise<boolean> {
     const running = this.pulls.get(id);
-    if (running && !running.over) { running.again = true; return running.done; }
-    const run = { again: false, over: false, done: Promise.resolve(true), error: undefined as unknown };
+    if (running && !running.over) { running.again = running.chats.news = true; return running.done; }
+    const run = { again: false, over: false, done: Promise.resolve(true), error: undefined as unknown, chats: new ChatsRun(this.s) };
     this.pulls.set(id, run);
     clearTimeout(this.timers.get(id)); this.timers.delete(id); // this run is what it waited for; a long wait must not hold back the next one's
     const current = () => !run.over; // else left behind (relinked): then the run after it says whether all is here
@@ -366,7 +366,7 @@ export class DeviceSync {
     run.done = (async () => {
       try {
         let left: Position['retry'] = [];
-        do { run.again = false; left = await this.pullAll(id, current); } while (run.again && current());
+        do { run.again = false; left = await this.pullAll(id, run.chats, current); } while (run.again && current());
         if (!current()) return after();
         // What could not be written is asked for again, ever more rarely.
         if (left.length) this.later(id, (tries) => leftAgainIn(tries, left.every(([kind]) => this.kinds.get(kind)?.backsOff))); else this.tries.delete(id);
@@ -377,23 +377,23 @@ export class DeviceSync {
         this.s.log.info('sync not complete', { peer: id, error: errorText(error) });
         this.later(id, (tries) => pullAgainIn(tries, error));
         return false;
-      } finally { run.over = true; }
+      } finally { run.over = true; run.chats.wrote(true); }
     })();
     return run.done;
   }
 
   /** Returns the lines that could not be written. */
-  private async pullAll(id: string, current: () => boolean): Promise<Position['retry']> {
-    await this.ready;
+  private async pullAll(id: string, chats: ChatsRun, current: () => boolean): Promise<Position['retry']> {
     const peer = this.peer(id);
     if (!peer || peer.device.kind !== 'pc') return [];
     if (!this.greeted.has(id)) { await takeLists(this, id); this.greeted.add(id); } // the numbers lists first (lists.ts)
     const kv = new KvRepo(this.s.db);
     let position = positionOf(kv, peer, this.numbers.users().filter((user) => user.kind === 'human').map((user) => user.ref), this.self()?.user, this.s.db);
+    if (position.others) othersNext(kv, id, this.s.clock.now());
     for (let asked = false; ;) {
-      const who = current() ? this.who(id) : undefined;
+      const who = current() ? this.who(id) : undefined, moves = this.feed.moves;
       if (!who) return [];
-      const page = (await this.s.devices.call(id, PULL_METHOD, { after: position.after, epoch: position.epoch, retry: position.retry, who, deviceUse: true } satisfies Ask)) as Page;
+      const page = (await this.s.devices.call(id, PULL_METHOD, { after: position.after, epoch: position.epoch, retry: position.retry, who, deviceUse: true, ...chats.ask(position) } satisfies Ask)) as Page;
       if (!Array.isArray(page?.rows) || !Number.isSafeInteger(page.next)) throw new Error('no list from that device');
       const now = this.who(id);
       if (!now || !sameWho(page.who, now)) { // one of us decided what the other has not heard: the lists once more, and no row until both say the same
@@ -405,15 +405,16 @@ export class DeviceSync {
       }
       asked = false;
       this.agreed(id);
-      const failed = await this.apply(page.rows, this.peer(id) ?? peer, position.first);
+      const answered = await chats.took(page, position, this.ready);
+      if (moves !== this.feed.moves) { chats.news = true; continue; } // ids moved meanwhile, and this answer names the old ones: once more from the same place, the chats first again
+      const failed = await this.apply(page.rows, this.peer(id) ?? peer, position.first, answered);
       if (!current()) return []; // the run after it asks from the saved position
       if (page.rows.some((row) => row?.k === 'devices' || row?.k === ASSIGNED)) keepOne(this);
-      const skipped = (Array.isArray(page.skipped) ? page.skipped : []).filter(Array.isArray).map(([kind, key]) => [String(kind), String(key)] as [string, string]);
-      // The end: nothing more, and that answer moved nothing – so the other side knows this position too.
-      const done = !page.more && page.next === position.after && page.epoch === position.epoch;
-      position = { ...position, after: page.next, epoch: page.epoch, retry: [...position.retry.slice(this.pageSize), ...failed, ...skipped].slice(0, 20 * this.pageSize), first: position.first && page.more };
+      chats.wrote();
+      const before = position;
+      position = moved(before, page, failed, this.pageSize);
       kv.set(POSITION_NS, id, position, this.s.clock.now());
-      if (done) break;
+      if (!page.chats && !page.more && page.next === before.after && page.epoch === before.epoch) break; // the end: nothing more, and that answer moved nothing – so the other side knows this position too
     }
     for (const listener of this.listeners) {
       try { listener(id); } catch (error) { this.s.log.warn('sync listener failed', { peer: id, error: errorText(error) }); }

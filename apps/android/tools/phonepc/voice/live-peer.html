@@ -1,0 +1,68 @@
+<!doctype html>
+<meta charset="utf-8">
+<title>The other end of a call</title>
+<!-- The far end of a WebRTC call, for ../live-stand-in.mjs: takes an offer, answers with all its addresses at once as ChatGPT does, sends
+     what it hears there as 24 kHz PCM16 and plays what it is given into the call. It knows no sentence and owns nothing else. -->
+<script>
+const RATE = 24000, calls = new Map();
+const socket = new WebSocket(`ws://${location.host}/peer`), send = (message) => socket.send(JSON.stringify(message));
+const EAR = `registerProcessor('ear', class extends AudioWorkletProcessor {
+  constructor() { super(); this.kept = new Int16Array(${RATE / 25}); this.at = 0; }
+  process([[sound]]) {
+    for (const one of sound ?? []) {
+      this.kept[this.at++] = Math.max(-32768, Math.min(32767, Math.round(one * 32768)));
+      if (this.at === this.kept.length) { this.port.postMessage(this.kept.slice()); this.at = 0; }
+    }
+    return true;
+  }
+})`;
+const base64 = (samples) => { let text = ''; for (const byte of new Uint8Array(samples.buffer)) text += String.fromCharCode(byte); return btoa(text); };
+const ready = (async () => {
+  // A page that was allowed a microphone gets every address of the machine, not only the first; the microphone itself is not used.
+  (await navigator.mediaDevices.getUserMedia({ audio: true })).getTracks().forEach((track) => track.stop());
+  const context = new AudioContext({ sampleRate: RATE });
+  await context.audioWorklet.addModule(URL.createObjectURL(new Blob([EAR], { type: 'text/javascript' })));
+  await context.resume();
+  return context;
+})();
+
+async function answer(id, sdp) {
+  const context = await ready, peer = new RTCPeerConnection({ bundlePolicy: 'max-bundle' }), mouth = context.createMediaStreamDestination();
+  calls.set(id, { peer, mouth, context });
+  peer.oniceconnectionstatechange = () => send({ t: 'state', id, of: 'ice', is: peer.iceConnectionState });
+  peer.onconnectionstatechange = async () => {
+    send({ t: 'state', id, of: 'peer', is: peer.connectionState });
+    if (peer.connectionState !== 'connected') return;
+    const all = [...(await peer.getStats()).values()], pair = all.find((one) => one.type === 'candidate-pair' && one.nominated);
+    const [mine, theirs] = ['localCandidateId', 'remoteCandidateId'].map((which) => all.find((one) => one.id === pair?.[which]));
+    send({ t: 'path', id, path: `from the phone (${theirs?.candidateType}) to here (${mine?.candidateType}) over ${mine?.protocol}` });
+  };
+  peer.ontrack = ({ track }) => {
+    if (track.kind !== 'audio') return;
+    const stream = new MediaStream([track]), element = new Audio(); // without an element Chrome gives a far track no sound
+    element.muted = true; element.srcObject = stream; void element.play();
+    const ear = new AudioWorkletNode(context, 'ear', { numberOfOutputs: 1, channelCount: 1, channelCountMode: 'explicit' }), still = context.createGain();
+    still.gain.value = 0;
+    context.createMediaStreamSource(stream).connect(ear).connect(still).connect(context.destination);
+    ear.port.onmessage = ({ data }) => send({ t: 'sound', id, pcm: base64(data) });
+    Object.assign(calls.get(id), { ear, element });
+  };
+  await peer.setRemoteDescription({ type: 'offer', sdp });
+  for (const track of mouth.stream.getTracks()) peer.addTrack(track, mouth.stream);
+  await peer.setLocalDescription(await peer.createAnswer());
+  if (peer.iceGatheringState !== 'complete') await new Promise((resolve) => { peer.onicegatheringstatechange = () => { if (peer.iceGatheringState === 'complete') resolve(); }; setTimeout(resolve, 5000); });
+  send({ t: 'answer', id, sdp: peer.localDescription.sdp });
+}
+function speak(id, pcm) {
+  const { context, mouth } = calls.get(id), bytes = Uint8Array.from(atob(pcm), (one) => one.charCodeAt(0)), samples = new Int16Array(bytes.buffer);
+  const buffer = context.createBuffer(1, samples.length, RATE), source = context.createBufferSource();
+  buffer.getChannelData(0).set(Float32Array.from(samples, (one) => one / 32768));
+  source.buffer = buffer; source.connect(mouth); source.start();
+}
+socket.onmessage = ({ data }) => {
+  const { t, id, sdp, pcm } = JSON.parse(data);
+  if (t === 'offer') answer(id, sdp).catch((error) => send({ t: 'failed', id, why: String(error) }));
+  if (t === 'say') speak(id, pcm);
+  if (t === 'close') { const call = calls.get(id); call?.ear?.port.close(); call?.ear?.disconnect(); call?.peer.close(); calls.delete(id); }
+};
+</script>

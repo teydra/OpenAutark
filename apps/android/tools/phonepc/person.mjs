@@ -6,7 +6,7 @@
 
 import path from 'node:path';
 import { until } from './company.mjs';
-import { adb, run } from './emulator-page.mjs';
+import { adb, run, screenSize } from './emulator-page.mjs';
 import { need } from './own-phone.mjs';
 import { clip, sleep } from './stand-in.mjs';
 
@@ -22,7 +22,7 @@ const key = (name) => mine(`input keyevent ${name}`);
 const finger = async () => { await adb('emu', 'finger', 'touch', '1'); await sleep(400); await adb('emu', 'finger', 'remove', '1'); };
 /** From one height of the screen to another, as shares of it. */
 const swipes = async (from, to, ms) => {
-  const [width, height] = /(\d+)x(\d+)/.exec(await mine('wm size')).slice(1).map(Number);
+  const [width, height] = await screenSize();
   await mine(`input swipe ${width >> 1} ${Math.round(height * from)} ${width >> 1} ${Math.round(height * to)} ${ms}`);
 };
 const of = (node, name) => new RegExp(` ${name}="([^"]*)"`).exec(node)?.[1] ?? '';
@@ -45,7 +45,7 @@ export class Person {
   async taps(what, ms) { await mine(`input tap ${middle(await this.sees(what, ms))}`); }
   /** A row the app asked Android's settings to open at. Now and then they open somewhere below it, or at the top of their list: a person scrolls to it then, a little up first, then down. */
   async tapsRow(what) {
-    const [width, height] = /(\d+)x(\d+)/.exec(await mine('wm size')).slice(1).map(Number);
+    const [width, height] = await screenSize();
     const row = async () => (await this.nodes()).find((node) => says(node, what));
     let there = await until(row, (node) => typeof node === 'string', `${what} on the screen`, 5000, 700).catch(() => undefined), swipes = 0;
     for (; !there && swipes < 40; swipes += 1) { // slowly, so that the list stands where the finger left it
@@ -91,6 +91,25 @@ export class Person {
     await this.home();
   }
   async typesPin() { await mine(`input text ${PIN}`); await sleep(400); await key('ENTER'); }
+  /** Android's own page that asks who it is, answered; back come its words. On a busy emulator it stood there only after three seconds, and of
+   *  the PIN typed before that a part was lost: the page stayed, and every step after it failed (25.12.2026). So it is waited for, and
+   *  answered again while it stands (after a finger it did not know, its picture says "Try again"). Only that same page: Android asks each time
+   *  in a new window, and a new one means that the app asked twice. '' when it does not come: then nothing is typed into whatever is there instead. */
+  async proves(byFinger) {
+    const words = async () => {
+      const nodes = await this.nodes(); need(nodes.length, 'the screen could not be read');
+      return nodes.some((node) => of(node, 'password') === 'true' || says(node, /^(PIN area|Fingerprint sensor|Try again)$/)) ? nodes.map((node) => of(node, 'text') || of(node, 'content-desc')).filter(Boolean).join(' / ') : '';
+    };
+    const asked = await until(words, (there) => typeof there === 'string' && there !== '', 'Android to ask who it is', 15_000, 700).catch(() => '');
+    const windows = async () => (await mine('dumpsys window windows')).match(/Window\{\w+ u\d+ BiometricPrompt\}/g) ?? [], first = asked ? await windows() : [];
+    for (let go = 1; asked; go += 1) {
+      need(go === 1 || !first.length || (await windows()).every((one) => first.includes(one)), `the ${byFinger ? 'finger' : 'PIN'} was taken, and Android asks who it is a second time; there stands: ${clip(await this.words(), 400)}`);
+      if (byFinger) await finger(); else { if (go > 1) await key('DEL '.repeat(8).trim()); await this.typesPin(); } // what is left of a try goes first
+      if (await until(words, (there) => there === '', 'that page to go', 8000, 700).catch(() => 'still there') === '') { if (go > 1) this.fact(`Android's page took the ${byFinger ? 'finger' : 'PIN'} at try ${go}`); break; }
+      need(go < 3, `the ${byFinger ? 'finger' : 'PIN'} was not taken three times; there stands: ${clip(await this.words(), 400)}`); // after five Android makes one wait
+    }
+    return asked;
+  }
 
   /** Agents may work on this phone and use its screen; the phone's service for that is the one Android runs. */
   async letsAgentsUseIt() {
@@ -108,6 +127,18 @@ export class Person {
     await until(() => phone.agents(), (state) => state?.on === true && state.screen === 'on', 'the app to say that agents may use its screen', 20_000);
   }
 
+  /** "Turn on" on the page "Full access", and the finger once Android asks for it. A tap can get lost while Android's own interface
+   *  stands still: the finger then met no question (25.12.2026, twice). A person taps again. */
+  async turnsOn() {
+    const asks = () => mine('dumpsys window windows | grep -c "BiometricPrompt}"');
+    for (let go = 1; ; go += 1) {
+      await this.taps(/^Turn on$/);
+      try { await until(asks, (count) => Number(count) > 0, 'Android to ask for the finger after "Turn on"', 8000, 500); } catch (error) { if (go === 3) throw error; continue; }
+      if (go > 1) this.fact(`"Turn on" of Full access: Android asked for the finger after tap ${go}, the one before got lost`);
+      break;
+    }
+    await this.proves(true);
+  }
   /** Settings › Devices › Full access › Manage, and there what the page asks for, once: Turn on with the finger, Wireless debugging, the pairing. */
   async givesFullAccess() {
     const { phone } = this, began = Date.now();
@@ -121,7 +152,7 @@ export class Person {
     })()`), (there) => there === true, 'Manage beside "Full access"', 20_000);
     await phone.touch(() => phone.page.spot('[data-proof="full-access"]'), 'Manage beside "Full access"');
     await this.comes(SETUP, 15_000);
-    await this.taps(/^Turn on$/); await sleep(2500); await finger();
+    await this.turnsOn();
     await this.sees(/^Turn off$/, 15_000);
     await this.taps(/^Open Wireless debugging$/); await this.comes('com.android.settings/', 30_000); await sleep(2500);
     await this.tapsRow(/^Wireless debugging$/); await sleep(2000);

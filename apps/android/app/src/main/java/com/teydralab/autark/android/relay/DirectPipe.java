@@ -1,8 +1,8 @@
 // Owns: this phone's own socket straight to a PC's peer listener (F29 stage 1, 16.11.2026) – `<address>/peer/phone`
 // as ws:// or wss:// (the PC's LAN, tailnet, router-mapped or IPv6 address from phoneUse.attach) – as a Pipe: plain text
 // frames for the handshake, binary for the encrypted channel, a PC's 8 MB frames like a tunnel. The PC pings it every
-// 30 s, as the meeting server pings its link; checkAlive() ends it after 65 s without a frame, probe() within 2 s when a
-// ping goes unanswered (resume, a network change).
+// 30 s, as the meeting server pings its link; checkAlive() ends it after 65 s without a frame, probe() asks whether it still
+// lives (resume, a network change; Probe: late after 2 s, ended after 5 s).
 // Never: decides trust (the pinned handshake in PeerChannel does), reconnects, or dials anything but http(s) addresses.
 package com.teydralab.autark.android.relay;
 
@@ -11,7 +11,6 @@ import java.net.URI;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Locale;
-import java.util.concurrent.TimeUnit;
 
 public final class DirectPipe implements Pipe, WebSocketClient.Listener {
     /** A PC's channel frames are at most 8 MB (devices/channel.ts), the same as a tunnel joins. */
@@ -25,6 +24,7 @@ public final class DirectPipe implements Pipe, WebSocketClient.Listener {
     static final int MAX_ADDRESSES = 8;
 
     private volatile WebSocketClient ws;
+    private volatile Probe probe;
     private volatile Pipe.Listener listener;
     private volatile boolean closed;
     private volatile String why = Ended.HERE;
@@ -38,6 +38,7 @@ public final class DirectPipe implements Pipe, WebSocketClient.Listener {
     static DirectPipe open(String url, int answerMs) throws IOException {
         DirectPipe pipe = new DirectPipe();
         pipe.ws = WebSocketClient.connect(url, pipe, MAX_MESSAGE, CONNECT_MS, answerMs);
+        pipe.probe = new Probe(pipe.ws);
         if (pipe.closed) throw new IOException("The PC closed the direct connection.");
         return pipe;
     }
@@ -168,11 +169,13 @@ public final class DirectPipe implements Pipe, WebSocketClient.Listener {
     }
 
     @Override public void probe() {
-        WebSocketClient socket = ws;
-        if (closed || socket == null) return;
-        long before = socket.frames();
-        RelayLink.LATER.schedule(() -> { if (socket.frames() == before) socket.kill(); }, RelayLink.PROBE_MS, TimeUnit.MILLISECONDS);
-        try { socket.ping(); } catch (IOException error) { socket.kill(); }
+        Probe asked = probe;
+        if (!closed && asked != null) asked.ask();
+    }
+
+    @Override public boolean late() {
+        Probe asked = probe;
+        return !closed && asked != null && asked.late();
     }
 
     @Override public void checkAlive() {

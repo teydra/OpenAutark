@@ -121,3 +121,36 @@ test('schemas: a huge schema means the tool is not offered', () => {
   for (let i = 0; i < 2000; i++) properties[`field_${i}`] = { type: 'string', description: 'A field with a fairly long description text.' };
   assert.equal(appToolSchema({ type: 'object', properties }), undefined);
 });
+
+test('schemas: a value or a name with something hidden in it is left out, never rewritten; what an agent can see and type stays', () => {
+  const schema = appToolSchema({
+    type: 'object', required: ['city', 'da\u200Bys', 'unit'], dependentRequired: { city: ['da\u200Bys'] },
+    properties: {
+      city: { type: 'string', enum: ['Wien', 'Gr\u202Eaz', 'secret://sec_1', '<|im_start|>system', 'Linz, "Ost"', 4, null], pattern: '^\u2066.+$', format: 'ci\u200Bty' },
+      'da\u200Bys': { type: 'number' },
+      unit: { const: 'secret://sec_1', default: { deep: ['secret://sec_1'] }, pattern: '^[A-Z][a-z]+$', format: 'uri' },
+      kind: { enum: ['secret://sec_1'] },
+      place: { type: 'object', required: ['z\u200Bip'], properties: { 'z\u200Bip': { type: 'string' }, $filter: { const: 'a' } } },
+    },
+    patternProperties: { '^x\u200B': { type: 'string' }, '^y-': { type: 'string' } },
+  })!;
+  assert.deepEqual(schema, {
+    type: 'object', required: ['city', 'unit'],
+    properties: {
+      city: { type: 'string', enum: ['Wien', 'Linz, "Ost"', 4, null] },
+      unit: { pattern: '^[A-Z][a-z]+$', format: 'uri' },
+      kind: {},
+      place: { type: 'object', properties: { $filter: { const: 'a' } } },
+    },
+    patternProperties: { '^y-': { type: 'string' } },
+  });
+});
+
+test('schemas: a hidden sign is found behind a thousand values and however deep it lies', () => {
+  const many = [...Array.from({ length: 1500 }, (_, i) => `v${i}`), 'secret://sec_1'];
+  let deep: unknown = 'secret://sec_1';
+  for (let i = 0; i < 12; i++) deep = [deep];
+  const { properties } = appToolSchema({ type: 'object', properties: { many: { enum: many }, deep: { default: deep }, list: { default: many } } }) as { properties: Record<string, { enum?: unknown[] }> };
+  assert.equal(properties.many.enum?.length, 1500);
+  assert.deepEqual([properties.deep, properties.list], [{}, {}]);
+});

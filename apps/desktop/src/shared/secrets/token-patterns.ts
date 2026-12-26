@@ -13,6 +13,8 @@
 // Owns: the patterns, findKeys, appRanges, inHandle, maskKey and handleCount. Never: prose rules ("password: x" – the
 // word after "password" is no key by its shape; redact-text.ts keeps that rule for reports).
 
+import { appFences } from '../blocks/fences.ts';
+
 export type KeyKind = 'api_key' | 'token' | 'note';
 /** `chat`: the shape a pasted key has in chat where it is stricter than the report redactor's `pattern`. */
 export interface KeyPattern { pattern: RegExp; chat?: RegExp; name: string; kind: KeyKind; mark: string }
@@ -47,12 +49,11 @@ const MIN_KEY = 16;
 const GENERATED = (value: string) => /\d/.test(value) && /[A-Za-z]/.test(value);
 const HANDLE_BEFORE = /secret:\/\/[A-Za-z0-9_-]*$/;
 const HANDLE = /secret:\/\/[A-Za-z0-9_-]{1,128}/g;
-/** An ```app (or ```wf-app) fence up to its closing fence. An opening fence that never closes is no exception: its text is the message's. */
-const APP_FENCE = /((?<!`)`{3,}|(?<!~)~{3,})[ \t]*(?:wf-)?app\b[\s\S]*?\1/g;
 
-/** Where each closed ```app fence of `text` stands, [from, to): an app's own text, which chat leaves as written. */
+/** Where each closed ```app (or ```wf-app) fence of `text` stands, [from, to): an app's own text, which chat leaves as written.
+ *  An opening fence that never closes is no exception: its text is the message's. */
 export function appRanges(text: string): Array<[number, number]> {
-  return [...text.matchAll(APP_FENCE)].map((match): [number, number] => [match.index ?? 0, (match.index ?? 0) + match[0].length]);
+  return appFences(text).filter((fence) => fence.closed).map(({ from, to }): [number, number] => [from, to]);
 }
 
 /** Whether `value` is (a piece of) a secret:// handle in `text` – an id stored already, never a value. */

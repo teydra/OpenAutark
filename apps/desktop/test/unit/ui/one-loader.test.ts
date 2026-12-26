@@ -25,6 +25,7 @@ const WAITERS = new Set(['desktop/src/ui/shell/connection-line.ts', 'desktop/src
 /** What only looks alike to this test, and why it stays. */
 const FINE: Record<string, string> = {
   'desktop/src/ui/blocks/ui/media-link.tsx: "Loading ${noun}…': 'stands beside the loader and carries the percent',
+  'desktop/src/ui/chat/ChatList.tsx: "Loading chats…': 'the words of the header, the loader stands right beside them',
   'website/src/assets/stats.js: "Loading': 'the private statistics page, words in its one status line',
 };
 /** Every movement without an end that is not the loader, and the state it stands for. A new one belongs here only when nothing loads while it runs. */
@@ -140,5 +141,5 @@ test("the bubble's page, the user picker and the pull on a phone take the loader
   assert.match(loaderHtml(16), /^<span class="spinner" style="width:16px;height:16px" aria-hidden="true"><i class="spur small"/);
   const build = readFileSync(path.join(APPS, 'desktop/scripts/build.mjs'), 'utf8');
   assert.match(build, /src\/ui\/styles\/loader\.css'\), path\.join\(out, 'loader\.css'\)/);
-  assert.match(build, /__LOADER_CSS__: JSON\.stringify\(readFileSync\(path\.join\(root, 'src\/ui\/styles\/loader\.css'\), 'utf8'\)\)/);
+  assert.match(build, /preload: \(\) => build\(\{ \.\.\.common, define: \{ \.\.\.common\.define, __LOADER_CSS__: JSON\.stringify\(readFileSync\(path\.join\(root, 'src\/ui\/styles\/loader\.css'\), 'utf8'\)\)/);
 });

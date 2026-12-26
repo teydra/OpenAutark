@@ -23,6 +23,8 @@ const identity = (name: string) => DeviceIdentity.load({ db: memoryDb(), host: f
 const phoneRecord = (who: DeviceIdentity, extra: Partial<DeviceRecord> = {}): DeviceRecord =>
   ({ id: who.deviceId, name: 'Pixel', kind: 'phone', role: 'client', fingerprint: who.fingerprint, publicKey: b64url(who.publicKey), addresses: [], caps: {}, status: 'online', self: false, ...extra });
 const settle = (ms = 30) => new Promise((resolve) => setTimeout(resolve, ms));
+/** Waits for what has to come, however long a busy machine takes; settle() is only for what must not come (25.12.2026: 30 ms were too short there). */
+const until = async (check: () => boolean) => { for (const end = Date.now() + 5_000; !check() && Date.now() < end;) await settle(5); };
 
 /** A phone app's side of the handshake; the frames that reached it before its close, and the close code. */
 async function phone(bridge: PhoneBridge, who: DeviceIdentity, record: DeviceRecord) {
@@ -35,13 +37,14 @@ async function phone(bridge: PhoneBridge, who: DeviceIdentity, record: DeviceRec
   phoneEnd.send(JSON.stringify(message));
   const answer = await Promise.race([welcome, closed.then(() => null)]);
   const frames: Uint8Array[] = [];
-  const heard = async () => {
+  const heard = async (frame = false) => {
     if (!done) return [];
     const quiet = { send: () => undefined, close: () => undefined, onMessage: () => undefined, onClose: () => undefined };
     const reader = new SecureChannel(quiet, done.keys, { id: done.peerId, pub: done.peerPub, version: done.peer });
     const out: unknown[] = [];
     reader.onMessage((value) => out.push(value));
     reader.feed(frames);
+    if (frame) await until(() => out.length > 0);
     await settle();
     return out;
   };
@@ -83,7 +86,7 @@ test('a live phone channel hears {t:\'left\'} with the leave, then ends; another
   assert.equal(linked(), 2);
   const told = bridge.tellLeft([leaver.deviceId], leave);
   assert.equal(await a.closed, 1000, 'the leaver\'s channel ends');
-  assert.deepEqual(await a.heard(), [{ t: 'left', left: leave }], 'after the one frame that says why');
+  assert.deepEqual(await a.heard(true), [{ t: 'left', left: leave }], 'after the one frame that says why');
   assert.deepEqual(await told, [], 'an older app does not answer: nobody counts it as told');
   const still = await Promise.race([b.closed, settle(80).then(() => 'open')]);
   assert.equal(still, 'open', 'the other phone stays linked');
@@ -94,11 +97,11 @@ test('a phone that answers {t:\'leftHeard\'} counts as told, and its channel end
   const { bridge, known, leave } = await desk(t);
   const who = await identity('Pixel');
   const [phoneEnd, pcEnd] = socketPair();
-  void bridge.accept(pcEnd, known(phoneRecord(who))).catch(() => undefined);
+  const accepted = bridge.accept(pcEnd, known(phoneRecord(who)));
   const channel = await dial(phoneEnd, who, { expect: () => true, signal: AbortSignal.timeout(5_000) });
   const closed = new Promise((resolve) => channel.onClose(resolve));
   channel.onMessage((value) => { if ((value as { t?: string }).t === 'left') void channel.send({ t: 'leftHeard' }); });
-  await settle();
+  await accepted;
   const from = Date.now();
   assert.deepEqual(await bridge.tellLeft([who.deviceId], leave), [who.deviceId]);
   await closed;
@@ -113,14 +116,14 @@ test('a named phone that links later hears {t:\'left\'} once and is refused (400
   assert.equal(one.handshake, true);
   assert.equal(await one.closed, 4003, 'refused: an older phone app takes it as today\'s refusal');
   await assert.rejects(one.accepted, /left the company/);
-  assert.deepEqual(await one.heard(), [{ t: 'left', left: leave }], 'with the leave, for a phone that does not know this PC');
+  assert.deepEqual(await one.heard(true), [{ t: 'left', left: leave }], 'with the leave, for a phone that does not know this PC');
 
   const removed = await identity('Removed row');
   left.add(b64url(removed.publicKey));
   const two = await phone(bridge, removed, known(phoneRecord(removed, { revokedAt: 1, status: 'revoked' }), false));
   assert.equal(two.handshake, true, 'the leave lets it through the handshake for this one frame');
   assert.equal(await two.closed, 4003);
-  assert.deepEqual(await two.heard(), [{ t: 'left', left: leave }]);
+  assert.deepEqual(await two.heard(true), [{ t: 'left', left: leave }]);
   assert.equal(linked(), 0, 'nothing reaches the phones\' links');
 });
 
@@ -146,11 +149,11 @@ test('a linked phone that asks for its companies hears which others its person l
   const other = await identity('Tablet');
   const link = async (dev: DeviceIdentity) => {
     const [phoneEnd, pcEnd] = socketPair();
-    void bridge.accept(pcEnd, known(phoneRecord(dev))).catch(() => undefined);
+    const accepted = bridge.accept(pcEnd, known(phoneRecord(dev)));
     const channel = await dial(phoneEnd, dev, { expect: () => true, signal: AbortSignal.timeout(5_000) });
     const got: unknown[] = [];
     channel.onMessage((value) => { got.push(value); });
-    await settle();
+    await accepted;
     return { channel, got };
   };
   const one = { ...leave, company: 'D'.repeat(43) };
@@ -159,10 +162,12 @@ test('a linked phone that asks for its companies hears which others its person l
   const phoneTwo = await link(other);
   void phoneOne.channel.send({ t: 'companies', have: [] });
   void phoneTwo.channel.send({ t: 'companies', have: [] });
+  await until(() => phoneOne.got.length > 0 && phoneTwo.got.length > 0);
   await settle();
   assert.deepEqual(phoneOne.got, [{ t: 'companies', companies: [], left: [one] }]);
   assert.deepEqual(phoneTwo.got, [{ t: 'companies', companies: [] }], 'another phone: the answer as before');
   void phoneOne.channel.send({ t: 'carriedHeard', user: one.user, at: one.at, by: one.by });
+  await until(() => heard.length > 0);
   await settle();
   assert.deepEqual(heard, [[b64url(who.publicKey), one.user, one.at, one.by]], 'under the key of the channel, not one the phone names');
   assert.equal(phoneOne.channel.closed, false, 'the company on screen stays linked');

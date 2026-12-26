@@ -226,13 +226,19 @@ export async function onceUp<T>(call: () => Promise<T>, startMs: number, signal?
 /** Share only the start, not a call or its signal. The child can still say "rest" long after openCompany returns. */
 const starting = new Map<string, Promise<void>>();
 
-function startCompany(dir: string, open: () => Promise<unknown>): Promise<void> {
+/** runtime.json as it stands: each start writes its own pid and time into it, and it stays when the company ends. */
+function startFile(dir: string): string | undefined {
+  try { return readFileSync(path.join(dir, RUNTIME_FILE), 'utf8'); } catch { return undefined; }
+}
+
+/** `before`: startFile of the run that ended. Its pid can be another program's by now, so only a new file says "up". */
+function startCompany(dir: string, before: string | undefined, open: () => Promise<unknown>): Promise<void> {
   const until = Date.now() + START_MS;
   let timer: ReturnType<typeof setInterval>;
   const ready = new Promise<void>((resolve, reject) => {
     timer = setInterval(() => {
       if (closed(runState(dir)) || Date.now() >= until) reject(notReached('That company did not start, so nothing ran there.'));
-      else if (companyRuns(dir)) resolve(); // runtime/main.ts writes runtime.json after listen()
+      else if (companyRuns(dir) && startFile(dir) !== before) resolve(); // runtime/main.ts writes runtime.json after listen()
     }, 1_000);
     open().catch(reject);
   }).finally(() => {
@@ -258,6 +264,7 @@ function waitForStart(ready: Promise<void>, signal?: AbortSignal): Promise<void>
 export async function callResting(host: Opener, company: { id: string | null; dir: string }, method: string, params: unknown, options: { signal?: AbortSignal } = {}): Promise<unknown> {
   const { id, dir } = company;
   const call = () => callCompany(dir, method, params, options);
+  const before = startFile(dir); // before the call: read after it, this could already be the new run's
   try { return await call(); } catch (error) {
     if (!notThere(error) || !host.openCompany || options.signal?.aborted) throw error;
     const state = runState(dir);
@@ -265,7 +272,7 @@ export async function callResting(host: Opener, company: { id: string | null; di
     let ready = starting.get(dir);
     if (!ready) {
       if (!resting(state)) throw error;
-      ready = startCompany(dir, () => host.openCompany!({ id, background: true }));
+      ready = startCompany(dir, before, () => host.openCompany!({ id, background: true }));
     }
     await waitForStart(ready, options.signal);
     if (closed(runState(dir))) throw error;

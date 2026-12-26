@@ -16,7 +16,10 @@ import type { Candidate, HelloAnswer } from '../../../src/runtime/devices/discov
 import type { RuntimeServices } from '../../../src/runtime/contracts.ts';
 import { createCompany } from '../../../src/runtime/company/compose.ts';
 import { Company } from '../../../src/runtime/company/index.ts';
+import { OwnRemovals } from '../../../src/runtime/company/own-removals.ts';
 import { admitByRow } from '../../../src/runtime/company/trust.ts';
+import { PeopleRepo } from '../../../src/runtime/people/repo.ts';
+import { proven } from '../../../src/runtime/remote/profile-pc.ts';
 import { RemoteService, type RemoteDeps } from '../../../src/runtime/remote/service.ts';
 import type { RemoteIncoming, RemoteOutgoing } from '../../../src/shared/model/remote.ts';
 import { ManualClock, fakeHost, memoryDb, recordingBus, silentLog } from '../devices/fakes.ts';
@@ -42,6 +45,8 @@ export interface Dev {
   mesh: DeviceMesh;
   numbers: Numbers;
   company: Company;
+  /** Which devices their own person removed (company/own-removals.ts): its `remove` is that person's own press. */
+  ownRemovals: OwnRemovals;
   remote: RemoteService;
   repo: DevicesRepo;
   findable: boolean;
@@ -50,6 +55,8 @@ export interface Dev {
   /** Off the network: no LAN answer, no POSTs, no dials reach it. */
   off: boolean;
   shown: RemoteIncoming[];
+  /** What else hears a request shown here (devices/join-notices.ts tell); set by a test. */
+  tell?: (view: RemoteIncoming) => void;
   notes: Array<{ title: string; body: string }>;
   /** Stands another device in the middle of this device's pairing POSTs (a MITM): returns the reply. */
   via?: (address: string, body: Record<string, unknown>) => Promise<Record<string, unknown>>;
@@ -97,6 +104,8 @@ export class World {
     });
     if (!on) dev.mesh.setCompany({ rows: () => dev.company.state.rows(), admit: (rows, key, id) => admitByRow({ db, numbers: dev.numbers, log: silentLog }, rows, key, id, 'pc') });
     if (on) await settle(); else await dev.company.start(); // createCompany starts it
+    dev.ownRemovals = new OwnRemovals({ db, clock, log: silentLog, bus, numbers: () => dev.numbers, company: dev.company, mesh: dev.mesh, person: (ref) => new PeopleRepo(db).get(ref), proven: (key) => proven({ db, numbers: dev.numbers }, 'pc', key) });
+    dev.ownRemovals.start();
     dev.remote = new RemoteService({
       db, identity, clock, bus, log: silentLog, company: dev.company, numbers: () => dev.numbers, mesh: dev.mesh, timers,
       companyName: () => `${name} Co`,
@@ -115,6 +124,7 @@ export class World {
         return { deviceId: id };
       },
       ...on?.remote(dev),
+      ownRemoval: (row) => dev.ownRemovals.by(row),
       findable: () => dev.findable && !dev.off,
       responder: { answer: (hello) => { dev.hello = hello; } },
       ...(options.lanOpen ? { lanOpen: options.lanOpen } : {}), ...(options.linkingWindow ? { linkingWindow: options.linkingWindow } : {}), ...(options.handed ? { handed: options.handed } : {}),
@@ -122,7 +132,7 @@ export class World {
       ...(options.mergedAway ? { mergedAway: options.mergedAway } : {}), ...(options.isDevice ? { isDevice: options.isDevice } : {}), ...(options.mark ? { mark: options.mark } : {}),
       ...(options.adding ? { adding: options.adding } : {}), ...(options.byHand ? { byHand: options.byHand } : {}),
       lan: async () => [...this.devs.values()].filter((other) => other !== dev && !other.off && other.hello).map((other) => other.hello!()).filter((found): found is Candidate => Boolean(found)).map((found) => json(found)),
-      notify: (view) => dev.shown.push(view),
+      notify: (view) => { dev.shown.push(view); dev.tell?.(view); },
       linked: (note) => dev.notes.push(note),
       post: async (target, body) => {
         if (dev.via) return dev.via(target, json(body as Record<string, unknown>));
@@ -141,13 +151,22 @@ export class World {
     return json(await other.remote.handle(json(body), { address: from.address.replace(/^http:\/\/|:\d+$/g, '') }) as Record<string, unknown>);
   }
 
+  private readonly held = new Map<Dev, Promise<void>>();
+  /** From now on this device's dials stop in their handshake, so the other PC's dial links first; the returned function lets them go on. */
+  hold(dev: Dev): () => void {
+    let go!: () => void;
+    this.held.set(dev, new Promise((resolve) => { go = resolve; }));
+    return () => { this.held.delete(dev); go(); };
+  }
+
   /** A mesh dial: a socket pair whose other end the target's mesh accepts (a refusal closes it with 4003). */
   private async dial(from: Dev, target: string): Promise<ReturnType<typeof socketPair>[0]> {
     const other = [...this.devs.values()].find((entry) => target.startsWith(entry.address));
     if (!other || other.off || from.off) throw new Error('unreachable');
     const [mine, theirs] = socketPair();
     void other.mesh.accept(theirs).catch(() => { from.refused.push(other.name); });
-    return mine;
+    const held = this.held.get(from);
+    return held ? { ...mine, onMessage: (listener) => mine.onMessage((data, isText) => { void held.then(() => listener(data, isText)); }) } : mine;
   }
 
   /** "Enter a code" on `dev`, then the code both sides show once remote2 ran. */

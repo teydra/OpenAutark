@@ -227,6 +227,10 @@ declare module '../api/methods.ts' {
     'chats.thread': { params: { taskId: string }; result: ConversationSummary };
     /** Quests 20.11.2026 ('chat'): the tasks whose thread holds lines the caller has not read – the dot on a task. */
     'chats.threadNews': { params: void; result: string[] };
+    /** What `settings.keep` with this time would take from the chat today: `count` messages. `offer`: the chat has no time yet and is worth asking about. */
+    'chats.oldLines': { params: { id: string; keep: KeepTime }; result: { count: number; offer: boolean } };
+    /** Messages that went from this PC as old, per chat: everything from before `before`. A phone that was away lets its copies go too (ui/pwa/install.ts). */
+    'chats.oldRemoved': { params: void; result: Array<{ conversationId: string; before: number }> };
   }
 }
 
@@ -262,6 +266,7 @@ export function messageLevel(m: Pick<Message, 'priority' | 'silent'>): MessageLe
 export interface ConversationSettings {
   direct?: boolean; // K1: the default 1:1 of a pair (runtime/chat/direct.ts); runtime-only (clients never set it); held while both of the pair are active members
   directPair?: [string, string]; // K1: that pair, sorted ids (a mark without it: its two active members)
+  ownOf?: string; // several CEOs: the one whose own chat with an agent this is – `human` the first CEO, `per_…` a later one (runtime/chat/own-pair.ts); runtime-only, never changed
 }
 
 /** K1: the two members whose default 1:1 this is – the stored pair, else (an older mark) its two active members; undefined when unmarked. */
@@ -292,4 +297,12 @@ export interface ConversationSettings {
    * also used it are plain sub-chats now (migration 119 dropped their anchorId).
    */
   parentId?: string;
+  /** How long this chat keeps its messages; absent (a chat from before) or 'always': all of them (runtime/chat/keep.ts). */
+  keep?: KeepTime;
+  /** When `keep` was last changed – runtime only, never from a client. The first removal comes a day later. */
+  keepSince?: number;
 }
+
+/** Older messages go once a day, the last ten always stay. */
+export type KeepTime = 'week' | 'month' | 'year' | 'always';
+export const KEEP_TIMES: readonly KeepTime[] = ['week', 'month', 'year', 'always'];

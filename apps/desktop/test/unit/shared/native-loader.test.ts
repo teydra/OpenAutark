@@ -106,8 +106,25 @@ test('no other load icon in the phone apps: AutarkLoader is the only one', () =>
     const source = code(file).replace(/new ProgressBar\([^;]*progressBarStyleHorizontal\)/g, '');
     assert.doesNotMatch(source, /new ProgressBar\(|<ProgressBar\b|setIndeterminate\(true\)|\bProgressDialog\b|CircularProgressIndicator|\bRotateAnimation\b|\.INFINITE\b|android:indeterminate|<(?:animated-)?rotate\b/, `${file}: use AutarkLoader`);
   }
-  // iOS brings its own spinner with a pull; Autark's loader stands in its place.
-  assert.match(read('ios/Autark/App/PageBridge.swift'), /refresh\.tintColor = \.clear[\s\S]{0,400}refresh\.addSubview\(mark\)/);
+  // iOS brings its own spinner with a pull. The control is masked whole (a clear tint colour did not hide the spinner), and
+  // Autark's loader stands under the safe area: at the control's own place it would be behind the status bar or Dynamic Island.
+  const pull = code('ios/Autark/App/PageBridge.swift');
+  assert.match(pull, /refresh\.layer\.mask = CALayer\(\)/);
+  assert.match(pull, /webView\.addSubview\(mark\)[\s\S]{0,400}mark\.topAnchor\.constraint\(equalTo: webView\.safeAreaLayoutGuide\.topAnchor\)/);
+  // Unseen at rest, seen while the page is pulled down, and kept until the dot has landed however soon the page is back.
+  assert.match(pull, /mark\.alpha = 0\n/);
+  assert.match(pull, /observe\(\\\.contentOffset\)[^\n]*\n[^\n]*showPullMark\(\)/);
+  // A new page puts the scroll view back to its top at once, so the place alone must not decide while it refreshes.
+  assert.match(pull, /alpha = refreshing \? 1 : min\(1, max\(0, \(-webView\.scrollView\.contentOffset\.y/);
+  assert.match(pull, /refreshing = true\s+reload\(\)/);
+  // The pull hands the loader the moment its round counts from, so the round and the 1.7 s start together. A start the view
+  // noted itself at the change of `moves` was not what the first pull drew from: its frames still counted from the view's
+  // coming, so the round stood anywhere when the timer ended.
+  assert.match(pull, /pullMark\.rootView = AutarkLoader\(moves: true, since: Date\(\)\)/);
+  assert.match(natives.swift.source, /timeIntervalSince\(since \?\? start\)/);
+  assert.doesNotMatch(natives.swift.source, /onChange\(of: moves\)/);
+  assert.equal(pull.match(/endRefreshing\(\)/g)?.length, 1);
+  assert.match(pull, /\.now\(\) \+ 1\.7\)[\s\S]{0,160}refreshing = false\s+control\.endRefreshing\(\)[\s\S]{0,160}showPullMark\(\)/);
 });
 
 test('the native screens that wait show it', () => {

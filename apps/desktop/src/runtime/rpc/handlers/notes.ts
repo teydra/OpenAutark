@@ -1,6 +1,7 @@
 // notes.get / notes.meta / notes.save: a chat's shared notes for the owner's window and phones ('chat' tier) and people in
 // their own chats – one handler each (point 22, rpc/actor.ts): the owner opens every chat, a person only one they read
 // (forbidden otherwise, no hint that it exists – notes/store.ts personOpens), and sees who changed them last from their side.
+// Another CEO's own chat (rpc/actor.ts): the first CEO reads its notes by the chat's id and does not write them, a later one finds none.
 // Last write wins (runtime/notes/store.ts); `baseVersion` is still accepted from older editors and ignored. The owner's changes are
 // written as 'human', a person's under their id.
 // Owns: these handlers and their parameter checks. Never: the store rules themselves.
@@ -25,11 +26,13 @@ function saveParams(params: unknown): { conversationId: string; text: string } {
   return { conversationId: id(o, 'conversationId'), text: text(o, 'text', { max: NOTES_MAX_CHARS, allowEmpty: true, multiline: true }) };
 }
 
-/** The caller, once the chat's notes are open to them (see the header). */
-function opener(ctx: HandlerContext, conversationId: string): Actor {
+/** The caller, once the chat's notes are open to them (see the header); `writes`: they change them. */
+function opener(ctx: HandlerContext, conversationId: string, writes = false): Actor {
   const who = actorOf(ctx);
   if (who.person) personOpens(ctx.services, who.id, conversationId);
   else openChat(ctx.services, conversationId);
+  if (writes) who.mayAct(conversationId);
+  else if (who.others(conversationId)) who.reads(conversationId);
   return who;
 }
 
@@ -55,7 +58,7 @@ export function register(table: HandlerTable): void {
     properties: { conversationId: { type: ['string', 'null'] }, text: { type: ['string', 'null'] }, baseVersion: { type: ['number', 'null'] } },
   } }, (params, ctx) => {
     const p = saveParams(params);
-    const who = opener(ctx, p.conversationId);
+    const who = opener(ctx, p.conversationId, true);
     return seen(who, saveNotes(ctx.services, p.conversationId, p.text, who.id));
   });
 }

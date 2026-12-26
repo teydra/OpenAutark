@@ -7,6 +7,7 @@
 // When the direct channel ends while a tunnel is held here, the page does not go back to it: the device answers on its newest
 // channel, and that is the dead one until it notices. A tunnel opened anew is its newest at once.
 // A held tunnel costs nothing by itself: no pings, no timer in the loop, nothing that keeps the phone awake.
+// 25.12.2026: a direct channel that owed an answer and got its place taken (PhoneConnection.standIns) stays here the same way.
 // Never: chooses the page's channel (PcLinks) or opens one (PhoneConnection).
 package com.teydralab.autark.android.relay;
 
@@ -30,7 +31,7 @@ final class Leaving {
 
     Leaving(PageLink calls) { this.calls = calls; }
 
-    /** A direct channel to `fp` took the place of `tunnel`. */
+    /** A newer channel to `fp` took the place of `tunnel`. */
     void hold(String fp, PeerChannel tunnel) {
         held.put(tunnel, fp);
         if (tunnel.isClosed()) { held.remove(tunnel); return; } // it ended just before: ended() did not find it

@@ -217,23 +217,34 @@ const PULL_TRIES = 4;
 /**
  * The phone's store (units.ts) pulls at each link-up, when a PC says it has something new and when the app comes to the
  * front; a failed pull tries again a few times (16.12.2026: before, it only warned and the chat could stay behind).
+ * At each link-up and each time it comes to the front, after the pull, it lets go what the PC removed as old meanwhile: the
+ * change list names no such line, and an event tells only of the chat on the screen.
  * It asks the browser to keep the store (16.12.2026): a "best-effort" store may be evicted, and the chats with it.
  */
-function keepPhoneStore(): void {
-  const units = localPage()?.units;
-  if (!units) return;
+export function keepPhoneStore(page = localPage()): void {
+  if (!page) return;
+  const { units } = page;
   void navigator.storage?.persist?.().catch(() => false);
   let tries = 0;
   let timer: ReturnType<typeof setTimeout> | undefined;
+  let cleaned = false;
+  const dropOld = async (): Promise<void> => {
+    for (const { conversationId, before } of await rpc.call('chats.oldRemoved')) await page.dropOld(conversationId, before);
+    cleaned = true;
+  };
   const pull = (): void => {
     clearTimeout(timer);
-    void units.pull().then(() => { tries = 0; }, (error: unknown) => {
+    void units.pull().then(() => {
+      tries = 0;
+      if (!cleaned) void dropOld().catch((error: unknown) => { console.warn('[units] old lines stay until the next pull', error); });
+    }, (error: unknown) => {
       console.warn('[units] not up to date yet', error);
       clearTimeout(timer);
       if (++tries <= PULL_TRIES) timer = setTimeout(pull, againIn(tries, PACE.link)); else tries = 0;
     });
   };
   rpc.serve('feed.changed', async () => { pull(); return { ok: true }; });
-  rpc.onOpen(pull);
-  document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible' && live()) pull(); });
+  const whole = (): void => { cleaned = false; pull(); };
+  rpc.onOpen(whole);
+  document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible' && live()) whole(); });
 }

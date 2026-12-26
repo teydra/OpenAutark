@@ -1,5 +1,6 @@
 // Owns: the phone's way back from the tunnel to direct (08.12.2026: the owner's S23 fell to the tunnel at 01:22 after a
-// short Wi-Fi drop and stayed there for the night) on a host JVM – DirectAgain's steps; a page on the tunnel moving to a
+// short Wi-Fi drop and stayed there for the night) on a host JVM – DirectAgain's steps, the quick ones before them while a direct
+// way is likely and where they end, and when it is (Known.likely); a page on the tunnel moving to a
 // direct channel with no resume and no network change (a real pinned handshake against a loopback stand-in of the PC's
 // /peer/phone, the tunnel closed after, the page told nothing: no reload for a better way to the same PC), and a call the PC sends the
 // moment that channel stands, answered (2.1.121: it was lost, and a synced folder stood still for ten minutes); and the phone's
@@ -32,6 +33,8 @@ public final class DirectAgainTest {
 
     public static void main(String[] args) throws Exception {
         steps();
+        soon();
+        likely();
         nearFirst();
         liveLanBehindDeadOnes();
         String root = System.getProperty("autark.android");
@@ -60,6 +63,69 @@ public final class DirectAgainTest {
         check(again.waitMs(now) == Long.MAX_VALUE, "a reset plans nothing");
         again.onTunnel(now);
         check(again.waitMs(now) == 30_000, "after a reset the steps start over at 30 s");
+    }
+
+    /** While a direct way is likely: 5 s, 10 s, 20 s, and then the steps as ever. The three do not come back by themselves. */
+    private static void soon() {
+        boolean[] likely = { true };
+        DirectAgain again = new DirectAgain(() -> likely[0]);
+        long now = 1_000;
+        again.onTunnel(now);
+        for (long wait : new long[] { 5_000, 10_000, 20_000, 60_000, 120_000, 300_000, 300_000 }) {
+            check(again.waitMs(now) == wait, "the next try after " + wait + " ms: " + again.waitMs(now));
+            now += wait;
+            check(again.begin(now), "it is due");
+            again.failed(now);
+        }
+        for (int i = 0; i < 3; i++) { again.reset(); again.onTunnel(now); }
+        check(again.waitMs(now) == 30_000, "a direct channel that breaks at once, each time, brings no more quick tries");
+        again.reset();
+        again.stood();
+        again.onTunnel(now);
+        check(again.waitMs(now) == 5_000, "one that had stood does");
+        again.startOver();
+        check(again.begin(now), "something new: a try at once");
+        again.failed(now);
+        check(again.waitMs(now) == 10_000, "and then the quick ones that are left");
+        again.now();
+        check(again.begin(now), "a check(): a try at once");
+        again.now();
+        again.failed(now);
+        check(again.begin(now), "one that came during the try is not lost");
+        again.failed(now);
+        check(again.waitMs(now) == 5_000, "and all quick ones");
+        again.fromTheTop(now + 100);
+        check(again.waitMs(now) == 5_000, "a new server link right after a try leaves the next one where it is, and uses no quick one up: " + again.waitMs(now));
+        now += 5_000;
+        check(again.begin(now), "it is due then");
+        again.failed(now);
+        check(again.waitMs(now) == 10_000, "and the second quick one follows");
+        again.now();
+        again.fromTheTop(now);
+        check(again.begin(now), "nor does it take a check() its try");
+        likely[0] = false;
+        for (int i = 0; i < 4; i++) again.failed(now);
+        again.fromTheTop(now);
+        check(again.waitMs(now) == 30_000, "after long misses the steps start over at 30 s: " + again.waitMs(now));
+        again.now();
+        check(again.begin(now), "away from the PC a check() has its try too");
+        again.failed(now);
+        check(again.waitMs(now) == 60_000, "but no quick ones after it: " + again.waitMs(now));
+    }
+
+    /** On the PC's own network, or for a while after a direct channel that had stood; never for a device without an address. */
+    private static void likely() {
+        java.util.function.Supplier<List<int[]>> nets = Door.nets;
+        try {
+            Known known = new Known(fp -> fp.equals("none") ? Collections.<String>emptyList() : Collections.singletonList("http://10.0.0.91:60983"));
+            Door.nets = () -> Collections.singletonList(new int[] { DirectPipe.ipv4("http://10.0.0.103:1"), 24 });
+            check(known.likely("pc") && !known.likely("none") && !known.likely(null), "in the PC's Wi-Fi");
+            Door.nets = Collections::emptyList;
+            check(!known.likely("pc"), "not on mobile data");
+            check(!known.ended("pc", true, 59_999) && !known.ended("pc", false, 3_600_000) && !known.likely("pc"), "a direct channel that broke soon, or a tunnel, says nothing");
+            check(known.ended("pc", true, 60_000) && known.likely("pc"), "a direct one that had stood does");
+            check(known.ended("none", true, 60_000) && !known.likely("none"), "without an address there is nothing to dial");
+        } finally { Door.nets = nets; }
     }
 
     /** The phone's own networks go first, the rest keeps the PC's order; names and IPv6 are never "near". */

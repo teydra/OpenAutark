@@ -123,7 +123,12 @@ test('the device list: Remove on every user\'s device, Agents off per device wit
   assert.match(group, /export const canRemove = \(device: Device\): boolean => device\.status !== 'revoked' && can\('devices\.revoke'\);/, 'also the PC this page is connected to (5.1.20)');
   assert.match(group, /const removable = \(!here \|\| device\.self\) && canRemove\(device\);/, 'not on the phone in hand, but on the PC in its own window');
   assert.match(code('shell/AccountView.tsx'), /removing: RemoveHere \| undefined = here \? props\.removeHere : canRemove\(device\) \? \(ask\) => ask\(removeQuestion\(device\)\) : undefined;/, 'no second rule there; on the device in use the company goes off it');
-  assert.match(group, /removeQuestion = \(device: Device\) => \(\{[\s\S]*?yes: 'Remove',\s*run: async \(\) => \{ await rpc\.call\('devices\.revoke', \{ id: device\.id \}\)/, 'Remove asks once, in its row, before it revokes that device');
+  const question = code('settings/remove-question.tsx');
+  assert.match(question, /yes: 'Remove',\s*run: async \(\) => \{[\s\S]*?rpc\.call\('devices\.revoke', \{ id: device\.id, \.\.\.\(companies\.length \? \{ companies \} : \{\}\) \}\)/, 'Remove asks once, in its row, before it revokes that device');
+  assert.match(question, /wait: \(\) => asked\.where\.value === undefined/, 'the yes waits until the person\'s other companies have answered');
+  assert.match(question, /also: signal\(false\)/, 'the box for the person\'s other companies is not ticked');
+  assert.match(question, /const companies = asked\.also\.value \? /, 'and without it no other company is named');
+  assert.match(question, /if \(!companies\.length\) return null;/, 'no box where no other company has the device');
   assert.match(group, /const remove = \(\) => inline\.ask\(removeQuestion\(device\)\);/);
   assert.match(group, /menu=\{sections\}\s+inline=\{start\.error && !inline\.asking && !inline\.error \? \{ \.\.\.inline, error: start\.error \} : inline\}/, 'the right click and the "…" button share one menu; the question and errors stay in the row');
   assert.match(group, /inline\.run\(\(\) => rpc\.call\('devices\.commOnly', \{ id: device\.id, on \}\)\)/);

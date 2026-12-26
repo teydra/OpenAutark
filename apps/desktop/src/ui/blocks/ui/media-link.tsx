@@ -21,10 +21,16 @@ const NOUN: Record<LinkKind, string> = { video: 'video', audio: 'recording', ima
 
 /** The most one read of a stored file brings off the phone's link (files.read READ_MAX_BYTES, runtime/rpc/handlers/files.ts). */
 const READ_MAX = 25 * 1024 * 1024;
-const mostHere = (): number => (onPhoneLink() ? PHONE_FILE_MAX : READ_MAX);
+export const mostHere = (): number => (onPhoneLink() ? PHONE_FILE_MAX : READ_MAX);
 
 export function MediaNote(props: { text: string; children?: ComponentChildren }) {
   return <div class="b-media-missing b-media-note" role="status"><span>{props.text}</span>{props.children}</div>;
+}
+
+/** The loader while a file's bytes come, with the share that is here (0..1; 0: none yet). */
+export function LoadingShare(props: { noun: string; share: number }) {
+  const { noun, share } = props;
+  return <MediaNote text={`Loading ${noun}…${share ? ` ${Math.round(share * 100)} %` : ''}`}><Spinner /></MediaNote>;
 }
 
 /** Why nothing shows and how to get it all the same: a player that cannot play the file, a picture that cannot be shown. `save: false` where the view's own line already has the one Save button (the Video tab). */
@@ -85,9 +91,6 @@ export function useLinkFile(fileId: string | null, kind: LinkKind): { url: strin
         <Icon name={kind === 'image' || kind === 'file' ? kind : 'play'} size={18} /><span>Load {noun} · {fileSize(size)}</span>
       </button>
     );
-  } else {
-    const share = loadProgress(fileId).value;
-    note = <MediaNote text={`Loading ${noun}…${share ? ` ${Math.round(share * 100)} %` : ''}`}><Spinner /></MediaNote>;
-  }
+  } else note = <LoadingShare noun={noun} share={loadProgress(fileId).value} />;
   return { url: null, note };
 }

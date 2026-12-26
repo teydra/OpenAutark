@@ -36,10 +36,18 @@ export interface OpenWork { agentId: string; open: number; held?: HeldWork }
 export interface EventMap {
   // chats / messages
   'conversation.upserted': ConversationSummary;
+  /** Chats that changed together by the sync with another device, in one go; each follows as conversation.upserted too (runtime/devices/sync/chat-hold.ts). */
+  'chats.loaded': { chats: ConversationSummary[] };
+  /** This device is catching up on its chats: the list changes when they are here (topic: chats; the last one goes to every new subscriber). */
+  'chats.loading': { loading: boolean };
+  /** This device's own things took other ids (it joined a company, or another PC held its number): every id `from.n` is `to.n` now, `n` as it was (runtime/numbers; the windows follow, ui/lib/moved-ids.ts). */
+  'ids.moved': { sources: Array<[from: string, to: string]> };
   'conversation.removed': { id: string };
   'message.created': Message;
   'message.updated': Message;
   'message.removed': { id: string; conversationId: string };
+  /** The chat's messages from before this time went at the daily clean-up (runtime/chat/old-lines.ts). */
+  'messages.oldRemoved': { conversationId: string; before: number };
   /** B-081: the ringing and running calls changed (shared/model/call.ts LiveCall; topic 'chats': every device of the person). */
   'calls.live': { calls: LiveCall[] };
   /** 1.1.33: the person took calls out of the Calls page's list, here or on another PC of theirs: read calls.recent again (topic 'chats'). */
@@ -124,7 +132,8 @@ export interface EventMap {
     to?: 'pc' | 'phone';
     /** The settings, the chat's level and quiet hours let it interrupt (notify/service.ts): on false the phone apps show no notice; absent (a ring, a clear, an older PC): they decide without it. */
     push?: boolean;
-    /** The chat (`conversationId`) or to-do (`taskId`) was read or handled elsewhere: the phone's app closes its notice (runtime/pwa/read-clear.ts). */
+    /** The chat (`conversationId`) or to-do (`taskId`) was read or handled elsewhere: the phone's app closes its notice (runtime/pwa/read-clear.ts).
+     *  With `tag` the windows drop the toast under it too: a request to join that ended, its id as `taskId` (runtime/devices/join-notices.ts). */
     clear?: boolean;
   };
   /** MP7: agents' computer use on this PC (at most one per second) and the person's Stop/Resume (topic: system). */
@@ -149,10 +158,14 @@ export function topicOf(event: EventName, data: unknown): Topic {
     case 'message.created':
     case 'message.updated':
     case 'message.removed':
+    case 'messages.oldRemoved':
     case 'notes.updated': // wave 3: a new version of the chat's shared notes (shared/model/notes.ts)
     case 'calls.state': // calls rebuilt (P2): a call's live state goes to its chat's readers (shared/model/call-live.ts)
       return `chat:${value.conversationId ?? ''}`;
     case 'conversation.upserted':
+    case 'chats.loaded':
+    case 'chats.loading':
+    case 'ids.moved':
     case 'conversation.removed':
     case 'calls.live': // B-081: rings and running calls reach every chat-capable device
     case 'calls.cleared':

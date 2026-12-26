@@ -46,8 +46,8 @@ public final class WebSocketClient {
     /** One frame at a time; close() only tries it, so a send stuck on a dead link never holds up the caller of close(). */
     private final ReentrantLock sending = new ReentrantLock();
     private volatile long lastFrameAt = System.currentTimeMillis();
-    /** Frames read so far (only the reader thread counts). */
-    private volatile long frames;
+    /** Counts up with everything that arrives (only the reader thread counts). */
+    private volatile long heard;
     /** A frame could not be written: the connection is gone, not silent. */
     private volatile boolean unsent;
 
@@ -157,11 +157,11 @@ public final class WebSocketClient {
     /** A ping; the server's pong (or any other frame) moves lastFrameAt(). */
     public void ping() throws IOException { send(0x9, new byte[0]); }
 
-    /** When the last frame of any kind (data, ping, pong, close) arrived – the connect time before the first one. */
+    /** When the last frame of any kind (data, ping, pong, close), or a part of one, arrived – the connect time before the first one. */
     public long lastFrameAt() { return lastFrameAt; }
 
-    /** How many frames of any kind arrived so far (a probe compares it before and after its ping). */
-    public long frames() { return frames; }
+    /** Another number after anything arrived, also a part of a frame (Probe compares it): a big frame on a weak Wi-Fi is no silence. */
+    long heard() { return heard; }
 
     public boolean isClosed() { return closed.get(); }
 
@@ -219,9 +219,13 @@ public final class WebSocketClient {
                 if ((second & 0x80) != 0) throw new IOException("masked server frame");
                 if (length > maxMessage || length < 0) throw new IOException("frame too large");
                 byte[] payload = new byte[(int) length];
-                in.readFully(payload);
-                lastFrameAt = System.currentTimeMillis();
-                frames++;
+                for (int at = 0; at < payload.length; ) {
+                    int part = in.read(payload, at, payload.length - at);
+                    if (part < 0) throw new java.io.EOFException();
+                    at += part;
+                    arrived();
+                }
+                arrived();
                 if (opcode == 0x9) { send(0xA, payload); continue; }
                 if (opcode == 0xA) continue;
                 if (opcode == 0x8) { reason = "server closed (" + (payload.length >= 2 ? ((payload[0] & 0xff) << 8 | (payload[1] & 0xff)) : 1005) + ")"; break; }
@@ -239,6 +243,11 @@ public final class WebSocketClient {
             if (!closed.get()) reason = error.getMessage() == null ? error.getClass().getSimpleName() : error.getMessage();
         }
         shutdown(reason);
+    }
+
+    private void arrived() {
+        lastFrameAt = System.currentTimeMillis();
+        heard++;
     }
 
     private void shutdown(String reason) {

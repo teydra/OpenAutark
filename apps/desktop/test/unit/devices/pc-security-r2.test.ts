@@ -51,7 +51,7 @@ function pc(id: 'dev_a' | 'dev_b', security: Partial<SecuritySettings> = {}) {
 test('H1 (17.12.2026): agents off on Tower – a file-tab request from another PC is refused for every caller but the person', async () => {
   const a = pc('dev_a');
   a.db.run('UPDATE devices SET comm_only = 1 WHERE id = ?', ['dev_a']);
-  const paths = new RemotePaths(a.services, {} as never, { read: async () => ({ text: 'x' }), write: async () => ({}), list: async () => ({ entries: [] }) });
+  const paths = new RemotePaths(a.services, {} as never, { read: async () => ({ text: 'x' }), piece: async () => ({}), write: async () => ({}), list: async () => ({ entries: [] }) });
   const file = path.join(root, 'dev_a', 'Workforce', 'note.md');
   for (const by of [{ agentId: 'ag_far', agentName: 'Lena' }, {}]) {
     await assert.rejects(paths.serve({ op: 'read', path: file, by }, 'dev_b'), /Agents may not work on this device, Tower \(\d+\): its switch "Agents may work on this device" is off/);

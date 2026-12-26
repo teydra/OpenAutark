@@ -1,8 +1,9 @@
 // The PC that answers a phone or its own window is removed too (23.12.2026, 5.1.20). Nobody signs their own removal:
 // this PC asks a linked PC of the company, and that one removes it like any other (index.ts remove). So every way a removal
 // takes holds here as well: it is kept and passed on to who was off, a CEO's PC signs it again for older apps, its last
-// word tells this PC (removed.ts), and this PC comes back only with an Accept. Its own goodbye (gone.ts) would not do: it says
-// "went by itself", which one tap undoes, and a PC that is out dials nobody to repeat it.
+// word tells this PC (removed.ts), and this PC comes back like any removed one (remote/standing.ts): with an Accept when other
+// people are in the company. Its own goodbye (gone.ts) would not do: it says "went by itself", which one tap undoes, and a PC
+// that is out dials nobody to repeat it.
 // A PC asks this for itself alone: whom it is about is the key of the link it came over, never a word of the message.
 // The asked PC answers first and removes a moment later: the removal ends the very link its answer goes out on, and the phone
 // connected to this PC gets its answer the same way.

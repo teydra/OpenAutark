@@ -56,6 +56,8 @@ export interface RingRequest {
   volume?: number;
   vibrate?: boolean;
   colleague?: boolean;
+  /** Another CEO's user number: their phones are pushed to, not this PC's CEO's. */
+  user?: number;
   /** All phones: phones whose subscription names no device are rung too. */
   everyPhone?: boolean;
 }
@@ -131,7 +133,7 @@ export class Rings {
     const row = s.chats.send({ conversationId: request.conversationId, body: text, kind: 'status', silent: true, authorId: SYSTEM_ID, authorKind: 'system', mentions: [], meta: { status: { type: 'note', text }, call: record } });
     keepOpenRow(this.s, row.id, true); // a stop while it rings: the next start ends it (missed)
     const here = whileHere(s.db);
-    const subs = await ownerSubs(s).catch(() => [] as HeldSub[]);
+    const subs = await ownerSubs(s, request.user).catch(() => [] as HeldSub[]);
     const all = here.aborted ? [] : subs; // removed meanwhile: endHere ended the ring, no phone is pushed after it
     const phones = chosen ? all.filter((sub) => (sub.deviceId ? chosen.some((one) => one.device === sub.deviceId) : Boolean(request.everyPhone))) : all;
     const loudness = (sub: HeldSub): RingAlert | undefined => chosen?.find((one) => one.device === sub.deviceId)?.alert ?? request.alert ?? 'sound';

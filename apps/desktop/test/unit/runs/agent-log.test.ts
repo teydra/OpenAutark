@@ -39,6 +39,30 @@ test('readAgentLog: the latest turns oldest first with their items; `before` pag
   assert.deepEqual(readAgentLog(db, 'ag_1', { splits: true }).runs.map((run) => run.id), ['run_1', 'run_2', 'run_3', 'run_split']);
 });
 
+test('readAgentLog: turns in a hidden chat are left out, and the page fills up with older ones', () => {
+  const { db, time, journal } = journalOn();
+  const turn = (id: string, conversationId?: string) => {
+    journal.start({ id, agentId: 'ag_1', trigger: 'message', ...(conversationId ? { conversationId } : {}) });
+    journal.item(id, { kind: 'note', data: { text: id, commentary: true } });
+    journal.finish(id, {});
+    time.advance(1000);
+  };
+  turn('old_1', 'ch_mine');
+  turn('old_2');
+  for (let n = 0; n < 210; n++) turn(`hidden_${n}`, 'ch_theirs'); // more than one look into the list brings
+  turn('new_1', 'ch_mine');
+  turn('hidden_last', 'ch_theirs');
+
+  const hides = (chat: string | undefined) => chat === 'ch_theirs';
+  const first = readAgentLog(db, 'ag_1', { maxRuns: 2, hides });
+  assert.deepEqual(first.runs.map((run) => run.id), ['old_2', 'new_1']);
+  assert.deepEqual(first.items.map((item) => item.data.text), ['old_2', 'new_1']);
+  assert.equal(typeof first.before, 'number', 'there is one more');
+  const second = readAgentLog(db, 'ag_1', { maxRuns: 2, before: first.before, hides });
+  assert.deepEqual([second.runs.map((run) => run.id), second.before], [['old_1'], undefined]);
+  assert.deepEqual(readAgentLog(db, 'ag_1', { maxRuns: 2 }).runs.map((run) => run.id), ['new_1', 'hidden_last'], 'control: nothing hidden');
+});
+
 test('readAgentLog: a page holds whole turns up to its item budget, and always one', () => {
   const { db, time, journal } = journalOn();
   for (const n of [1, 2]) {

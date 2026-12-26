@@ -6,7 +6,7 @@
 import { after, test } from 'node:test';
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
-import { mkdir, mkdtemp, rename, rm, symlink, writeFile } from 'node:fs/promises';
+import { appendFile, mkdir, mkdtemp, rename, rm, symlink, writeFile } from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 import { Guard, ROOTS, bumpVv, copyName, decide, dominates, joinVv, look, rootId, walk } from '../../../src/runtime/devices/files/index.ts';
@@ -49,6 +49,17 @@ test('a look hashes a file only when its size or time moved', async () => {
   assert.equal(await look(root, '.git/config', undefined, guard), 'skip');
   await mkdir(path.join(root, 'now-a-folder'));
   assert.equal(await look(root, 'now-a-folder', first, guard), 'skip', 'a folder where a file was is no deletion');
+});
+
+test('a look says the size its hash covers, also of a file that grows meanwhile', async () => {
+  const root = await tmp('home-grows-');
+  const file = path.join(root, 'run.log');
+  const guard = new Guard(root, HOME);
+  const ok = guard.ok.bind(guard);
+  guard.ok = async (rel) => { await appendFile(file, ' two'); return ok(rel); }; // asked between the file's size and its hash
+  await writeFile(file, 'one');
+  const { sha, size } = await look(root, 'run.log', undefined, guard) as { sha: string; size: number };
+  assert.deepEqual({ sha, size }, { sha: createHash('sha256').update('one two').digest('hex'), size: 7 });
 });
 
 test('one decision per file on its own vector: what saw the other comes or stays; both changed without seeing – both stay', () => {

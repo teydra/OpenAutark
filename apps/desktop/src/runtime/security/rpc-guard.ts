@@ -20,6 +20,10 @@
 // in Demo Workshop the key went into the vault and the account was added by `wf call` after the to-do was dropped.
 // 25.12.2026: a page of <data>/pages (scope `page`, rpc/page-client.ts) names nobody and is asked for nobody: it has the calls
 // listed in page-calls.ts, in both modes and whatever the switches say, and no other.
+// 25.12.2026: a plugin's own code (scope `plugin`, plugins/host/process.ts) is never the person and never a trusted caller,
+// whatever else its scope carries: it has the calls listed in plugin-calls.ts, in both modes, where the switch a call needs is
+// open, and no other. The list is asked before what a method declares, so nothing a method opens for others opens it for a
+// plugin. Nobody is asked for it, and the person's own steps are refused to it in Trust AI mode too.
 // rpc/table.ts wraps every method's handler with checkCall. answerAs() is the one rule for an answer to a security request
 // (security.answer and the request's to-do, tasks/human.ts): 'setting'/'place' only from the owner's window or phone, else 'once'.
 // Owns: the person test, the refusals' words and answerAs. Never: a method's need (its registration declares it) or a
@@ -33,6 +37,7 @@ import type { HandlerContext } from '../rpc/table.ts';
 import type { SecurityActor } from '../../shared/model/security-log.ts';
 import { PAGES_MAY, pageRefusal } from './page-calls.ts';
 import { asideScope, clickDue, clickRefusal, PAID_STEP } from './person-click.ts';
+import { pluginRefusal } from './plugin-calls.ts';
 import { fingerprintOf, modeOf, personName } from './policy.ts';
 import { resolveNeed, type RpcNeed } from './rpc-needs.ts';
 import { approvalIdOf } from '../tasks/approval-todo.ts';
@@ -41,9 +46,9 @@ import { takenTurnLine } from '../tasks/taken.ts';
 /** The tasks/todos methods that only read a to-do (an approval to-do stays readable). */
 const TODO_READS: ReadonlySet<string> = new Set(['tasks.get', 'tasks.list', 'todos.list']);
 
-/** True for the person's own sessions: an owner session marked `person` (never with an agent's id) and their phone. */
+/** True for the person's own sessions: an owner session marked `person` (never with an agent's id or a plugin's) and their phone. */
 export function isPersonScope(scope: ClientScope): boolean {
-  if (scope.kind === 'owner') return scope.person === true && scope.agentId === undefined;
+  if (scope.kind === 'owner') return scope.person === true && scope.agentId === undefined && scope.plugin === undefined;
   return scope.kind === 'device';
 }
 
@@ -56,7 +61,7 @@ const notPerson = (scope: ClientScope): boolean => scope.kind === 'owner' && !is
 /** A Trust agreement's actor must come from the bound local owner session, never the request body. */
 export function requireTrustAgreementActor(ctx: Pick<HandlerContext, 'scope' | 'services'>): SecurityActor {
   const scope = ctx.scope;
-  if (!scope || scope.kind !== 'owner' || scope.person || scope.main || scope.guest || !scope.agentId
+  if (!scope || scope.kind !== 'owner' || scope.person || scope.main || scope.guest || scope.plugin !== undefined || !scope.agentId
       || !ctx.services.security || securityOf(ctx.services.settings.get()).mode !== 'trust') {
     throw new WorkforceError('forbidden', 'A named local agent session changes agreements only in Trust AI mode.');
   }
@@ -83,11 +88,11 @@ export function inTrustMode(ctx: Pick<HandlerContext, 'services'>): boolean {
  * the app must not give a reason, it must just do it"): every session with this company's owner token – a named local
  * agent's own `wf` (proven: isTrustAgent) and one that names nobody: the person's token from a command line, a script,
  * and another company's agent, whose `wf --data <this company>` writes as the person here (wf-cli/discover.ts agentOf).
- * Never a guest (shared/api/protocol.ts), a paired phone or browser (a device scope) or a linked PC.
+ * Never a guest or a plugin (shared/api/protocol.ts), a paired phone or browser (a device scope) or a linked PC.
  */
 export function trustsCaller(ctx: Pick<HandlerContext, 'scope' | 'services'>): boolean {
   const { scope } = ctx;
-  if (scope?.kind !== 'owner' || scope.guest) return false;
+  if (scope?.kind !== 'owner' || scope.guest || scope.plugin !== undefined) return false;
   return scope.agentId !== undefined ? isTrustAgent(ctx) : inTrustMode(ctx);
 }
 
@@ -109,15 +114,18 @@ export async function checkCall(method: string, declared: RpcNeed, params: unkno
   // Refuse in Secure before the generic gate can create an approval request.
   if (method === 'security.saveTrustAgreement') requireTrustAgreementActor(ctx);
   if (!ctx.scope || ctx.scope.kind !== 'owner' || !notPerson(ctx.scope)) return; // no scope: the runtime itself (an internal call)
-  const { agentId, page } = ctx.scope;
+  const { page, plugin } = ctx.scope;
+  const agentId = plugin === undefined ? ctx.scope.agentId : undefined; // a plugin stands for no agent: nobody is asked for it
   if (page) {
     if (declared !== 'open' || !PAGES_MAY.has(method)) throw new WorkforceError('forbidden', pageRefusal(method));
     return;
   }
   const p = params && typeof params === 'object' && !Array.isArray(params) ? params as Record<string, unknown> : {};
+  const unlisted = plugin === undefined ? undefined : pluginRefusal(method, p, plugin);
+  if (unlisted) throw new WorkforceError('forbidden', unlisted);
   if (method === 'companies.tool') return companyTool(ctx);
-  if (approvalTodo(method, p, ctx)) throw new WorkforceError('forbidden', `This to-do is ${personName(ctx)}'s answer to a security request; it ends when they answer it – on their Tasks page or in Settings › Security –, and their answer reaches me as a wake.`);
   const need = resolveNeed(declared, p, agentId);
+  if (approvalTodo(method, p, ctx)) throw new WorkforceError('forbidden', `This to-do is ${personName(ctx)}'s answer to a security request; it ends when they answer it – on their Tasks page or in Settings › Security –, and their answer reaches me as a wake.`);
   if (need.kind === 'open') return;
   const taken = agentId ? takenTurnLine(ctx.services, agentId) : undefined; // task_52zcqqxn: no outside step after its task was taken
   if (taken) throw new WorkforceError('forbidden', `Refused: wf ${method} is an outside step. ${taken}`);
@@ -126,7 +134,9 @@ export async function checkCall(method: string, declared: RpcNeed, params: unkno
   // Trust AI mode stays the open system (owner 19.11.2026): only the security setup itself, the answers to its requests and
   // the links that mint a person's session are the person's there; exports, restore and linked PCs are theirs in Secure mode.
   // A guest (an agent of a linked PC or of another company, settings.change) never takes them: Trust AI opens this company's own agents.
-  if (need.kind === 'person' && (need.always || ctx.scope.guest || modeOf(security) !== 'trust')) throw new WorkforceError('forbidden', personOnlyText(method, name));
+  if (need.kind === 'person' && (need.always || ctx.scope.guest || plugin !== undefined || modeOf(security) !== 'trust')) {
+    throw new WorkforceError('forbidden', personOnlyText(method, name));
+  }
   if (need.kind === 'person') return;
   const click = clickDue(need.click, ctx.services?.settings);
   const noClick = click && clickRefusal(click, Boolean(agentId && security), name);
@@ -136,6 +146,7 @@ export async function checkCall(method: string, declared: RpcNeed, params: unkno
   const fingerprint = fingerprintOf(method, params);
   if (!agentId) {
     const verdict = security.check({ agentId: '', capability: need.capability, ...(need.path ? { path: need.path } : {}), fingerprint });
+    if (verdict !== 'open' && plugin !== undefined) throw new WorkforceError('forbidden', `A plugin cannot call ${method} here: ${SECURITY_LABELS[need.capability]} is not open on this PC, and ${name} changes that in Settings › Security.`);
     if (verdict !== 'open') throw new WorkforceError('forbidden', `${SECURITY_LABELS[need.capability]} is closed on this PC for a call that names no agent (a wf without its agent, a script with the token from runtime.json): there is nobody the app could ask ${name} for. An agent's own wf asks ${name}; ${name} does it in Autark.`);
     return;
   }

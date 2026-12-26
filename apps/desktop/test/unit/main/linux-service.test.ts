@@ -10,7 +10,7 @@ import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'no
 import os from 'node:os';
 import path from 'node:path';
 import { setTimeout as wait } from 'node:timers/promises';
-import { isServiceCgroup, onPassingScreen, serviceArgs } from '../../../src/main/linux-service.ts';
+import { adoptScreen, isServiceCgroup, onOwnScreen, onPassingScreen, screenOfStart, serviceArgs, takeScreen } from '../../../src/main/linux-service.ts';
 
 const LAUNCHER = '0::/user.slice/user-1000.slice/user@1000.service/app.slice/autark-launcher.service\n';
 const DESKTOP = '0::/user.slice/user-1000.slice/user@1000.service/app.slice/app-gnome-autark-4711.scope\n';
@@ -30,13 +30,15 @@ test('the service leaves alone what it started, and its command line names only 
   assert.ok(!args.join(' ').includes('SOME_TOKEN'), 'other users can read a command line');
   assert.deepEqual(serviceArgs('/opt/$a', ['pid=$1', '/home/${USER}/$$'], {}).slice(-3), ['/opt/$a', 'pid=$$1', '/home/$${USER}/$$$$'], 'systemd reads variables in the arguments, not in the program');
   assert.ok(!serviceArgs('/bin/sh', [], env).join(' ').includes('ELECTRON_RUN_AS_NODE'), 'the app itself never starts as Node');
+  const screen = serviceArgs('/bin/sh', [], { DISPLAY: ':99', AUTARK_SCREEN: ':99' });
+  assert.ok(screen.includes('--setenv=DISPLAY=:99') && screen.includes('--setenv=AUTARK_SCREEN=:99'), 'our own screen never goes on without its mark: it would pass for a person\'s (host/linux-screen.ts)');
 });
 
 test('a screen that may be gone after the app: a virtual one, told by its server, and one outside this PC; the desktop\'s own stays', () => {
   const lock = { '/tmp/.X99-lock': '       812\n' }, xvfb = { '/proc/812/comm': 'Xvfb\n' }, desktop = { '/proc/7/comm': 'Xorg\n' };
-  const on = (display: string | undefined, files: Record<string, string>, platform = 'linux') => onPassingScreen(platform, display,
+  const on = (display: string | undefined, files: Record<string, string>, platform = 'linux', ours = '') => onPassingScreen(platform, display,
     (file) => { if (!(file in files)) throw new Error(`ENOENT ${file}`); return files[file]!; },
-    (dir) => ['self', 'uptime', ...Object.keys(files).filter((file) => file.startsWith(`${dir}/`)).map((file) => file.split('/')[2]!)]);
+    (dir) => ['self', 'uptime', ...Object.keys(files).filter((file) => file.startsWith(`${dir}/`)).map((file) => file.split('/')[2]!)], ours);
   const passing: Array<[string, string, Record<string, string>]> = [
     ['Xvfb', ':99', { ...lock, ...xvfb }],
     ['Xvfb, with the screen\'s number', ':99.0', { ...lock, ...xvfb }],
@@ -55,13 +57,70 @@ test('a screen that may be gone after the app: a virtual one, told by its server
     ['no X screen', undefined, { ...lock, ...xvfb }],
   ];
   for (const [name, display, files] of lasting) assert.equal(on(display, files), false, name);
+  assert.equal(on(':99', { ...lock, ...xvfb }, 'linux', ':99'), false, 'our own virtual one: the next start gets a new one');
+  assert.equal(on(':99', { ...lock, ...xvfb }, 'linux', ':98'), true, 'a virtual one beside a mark of another screen');
   assert.equal(on(':99', { ...lock, ...xvfb }, 'win32'), false);
   assert.equal(on('localhost:10.0', {}, 'darwin'), false);
 });
 
-test('the app asks for its own screen before it lets a still company rest', () => {
+test('the screen of a service an older version wrote gets its mark: an Xvfb that is this app\'s own child', () => {
+  const mark = (env: NodeJS.ProcessEnv, stat = '812 (Xvfb) S 500 498 498 0 -1', platform = 'linux') => {
+    const files: Record<string, string> = { '/tmp/.X99-lock': '       812\n', '/proc/812/stat': stat };
+    adoptScreen(env, 500, (file) => { if (!(file in files)) throw new Error(`ENOENT ${file}`); return files[file]!; }, platform);
+    return env.AUTARK_SCREEN;
+  };
+  assert.equal(mark({ DISPLAY: ':99' }), ':99');
+  assert.equal(mark({ DISPLAY: ':99' }, '812 (Xvfb) S 5001 498 498 0 -1'), undefined, 'a person\'s xvfb-run: it started both');
+  assert.equal(mark({ DISPLAY: ':99' }, '812 (Xorg) S 500 498 498 0 -1'), undefined, 'no virtual one');
+  assert.equal(mark({ DISPLAY: ':98' }), undefined, 'no lock file');
+  assert.equal(mark({ DISPLAY: ':99', AUTARK_SCREEN: ':98' }), ':98', 'a mark that is there stays');
+  assert.equal(mark({ DISPLAY: 'localhost:99' }), undefined, 'another PC\'s');
+  assert.equal(mark({}), undefined);
+  assert.equal(mark({ DISPLAY: ':99' }, undefined, 'darwin'), undefined);
+  assert.match(readFileSync(new URL('../../../src/main/index.ts', import.meta.url), 'utf8'), /\nadoptScreen\(\);[^\n]*\r?\nconst brokerRun = /, 'before the first start of anything');
+});
+
+test('an app on our virtual screen goes to the desktop a later start came from; one on a person\'s screen stays', () => {
+  const ours = { DISPLAY: ':99', AUTARK_SCREEN: ':99', XDG_CURRENT_DESKTOP: 'old', DBUS_SESSION_BUS_ADDRESS: 'unix:path=/run/user/1000/bus', HOME: '/home/a' };
+  const x11 = { DISPLAY: ':0', XAUTHORITY: '/run/user/1000/xauth', XDG_SESSION_TYPE: 'x11', SOME_TOKEN: 'x' };
+  assert.deepEqual(screenOfStart(x11, 'linux'), { DISPLAY: ':0', XAUTHORITY: '/run/user/1000/xauth', XDG_SESSION_TYPE: 'x11' }, 'only what names the desktop goes to the other process');
+  assert.deepEqual(screenOfStart({ WAYLAND_DISPLAY: 'wayland-0' }, 'linux'), { WAYLAND_DISPLAY: 'wayland-0' });
+  assert.equal(screenOfStart(ours, 'linux'), null, 'another company on our screens opened it: no desktop');
+  assert.equal(screenOfStart({ XDG_SESSION_TYPE: 'tty' }, 'linux'), null, 'an ssh login');
+  assert.equal(screenOfStart(x11, 'win32'), null);
+
+  // This PC: :0 is a desktop's X server, :99 ours, :5 a person's xvfb-run; :1 chose its number itself and wrote no lock file.
+  const pc: Record<string, string> = { '/tmp/.X0-lock': '  20\n', '/proc/20/comm': 'Xorg\n', '/tmp/.X99-lock': '  30\n', '/proc/30/comm': 'Xvfb\n', '/tmp/.X5-lock': '  40\n', '/proc/40/comm': 'Xvfb\n' };
+  const read = (file: string) => { const text = pc[file]; if (text === undefined) throw new Error(`no ${file}`); return text; };
+  const taken = (env: NodeJS.ProcessEnv, screen: unknown) => { const now = { ...env }; return [takeScreen(screen, now, read), now] as const; };
+  assert.deepEqual(taken(ours, screenOfStart(x11, 'linux')), [true, { DISPLAY: ':0', XAUTHORITY: '/run/user/1000/xauth', XDG_SESSION_TYPE: 'x11', DBUS_SESSION_BUS_ADDRESS: 'unix:path=/run/user/1000/bus', HOME: '/home/a' }], 'without the mark: the next start stays on it');
+  assert.deepEqual(taken(ours, { WAYLAND_DISPLAY: 'wayland-0' }), [true, { WAYLAND_DISPLAY: 'wayland-0', DBUS_SESSION_BUS_ADDRESS: 'unix:path=/run/user/1000/bus', HOME: '/home/a' }], 'and the old number is gone');
+  for (const [env, screen] of [[ours, null], [ours, undefined], [ours, {}], [ours, { DISPLAY: 7 }], [ours, 'x'], [{ DISPLAY: ':0' }, x11], [{ DISPLAY: ':1', AUTARK_SCREEN: ':99' }, x11], [{}, x11]] as Array<[NodeJS.ProcessEnv, unknown]>) {
+    assert.deepEqual(taken(env, screen), [false, env], JSON.stringify([env, screen]));
+  }
+  assert.equal(taken(ours, { DISPLAY: ':1' })[0], true, 'no lock file names its server: a desktop, although our own Xvfb runs beside it');
+  for (const [display, why] of [['localhost:10.0', 'ssh -X: it ends with the login'], [':5', 'a person\'s xvfb-run: it ends with that start'], [':99', 'the screen it is on, without our mark'], [':99.0', 'the same, written out']] as const) {
+    assert.deepEqual(taken(ours, screenOfStart({ DISPLAY: display }, 'linux')), [false, ours], why);
+  }
+  assert.equal(taken(ours, { DISPLAY: 'localhost:10.0', WAYLAND_DISPLAY: 'wayland-0' })[0], true, 'a Wayland desktop is one, whatever its DISPLAY');
+  for (const XAUTHORITY of ['/tmp/xvfb-run.Ab12Cd/Xauthority', '/tmp/xvfb-run.Ab12Cd/Xauthority.x9Yz01']) { // Debian's and Red Hat's script
+    assert.equal(taken(ours, { DISPLAY: ':1', XAUTHORITY })[0], false, 'xvfb-run -d: no lock file, but it ends with that start');
+    assert.equal(taken(ours, { DISPLAY: ':1', XAUTHORITY, WAYLAND_DISPLAY: 'wayland-0' })[0], false, 'also from a terminal on a Wayland desktop');
+  }
+  const unlocked = { DISPLAY: ':98', AUTARK_SCREEN: ':98' };
+  assert.deepEqual(taken(unlocked, { DISPLAY: ':98.0' }), [false, unlocked], 'the screen it is on, also when its lock file is gone');
+  const index = readFileSync(new URL('../../../src/main/index.ts', import.meta.url), 'utf8');
+  assert.match(index, /requestSingleInstanceLock\(\{ screen: screenOfStart\(\) \}\)/);
+  assert.match(index, /app\.on\('second-instance', \(_event, argv, _folder, start\) => \{[\s\S]{0,700}?secondStart\(argv, desktop, show, \(\) => takeScreen\(/);
+});
+
+test('the app asks for its own screen before it lets a still company rest, and opens no bubble on one of ours', () => {
+  const own = [{ DISPLAY: ':99', AUTARK_SCREEN: ':99' }, { DISPLAY: ':0' }, { DISPLAY: ':0', AUTARK_SCREEN: ':99' }, { AUTARK_SCREEN: ':99' }, {}].map((env) => onOwnScreen(env));
+  assert.deepEqual(own, [true, false, false, false, false], 'the mark counts only beside its own screen');
   const source = readFileSync(new URL('../../../src/main/desktop.ts', import.meta.url), 'utf8');
   assert.match(source, /watchRest\(\{[^\n]*\bpassingScreen: onPassingScreen\(\),/);
+  assert.match(source, /watchRest\(\{[^\n]*\bunseen: onOwnScreen\(\),/);
+  assert.match(source, /wireBubble\([\s\S]{0,1200}?\bunseen: onOwnScreen\(\),/);
 });
 
 const systemd = process.platform === 'linux' && spawnSync('systemctl', ['--user', 'show-environment'], { stdio: 'ignore', timeout: 5000 }).status === 0;
