@@ -99,10 +99,10 @@ test('limit resets: every plan provider offers a banked reset, a page of its own
   assert.ok(plans.filter((provider) => provider !== 'codex' && provider !== 'claude').every((provider) => !isPlanProvider(provider)));
   assert.deepEqual(Object.keys(PLAN_RESETS).sort(), [...plans].sort(), 'a new plan provider needs its line');
   const read: AccountLimits = { windows: [], readAt: NOW };
-  // Codex: the button while one is banked; 'none' after a reading without one; nothing claimed before a first reading
+  // Codex: the button while one is banked; 'none' once it reports zero; nothing claimed while no count is known
   assert.deepEqual(planReset('codex', { ...read, resets: { available: 2 } }), { kind: 'banked', count: 2 });
   assert.deepEqual(planReset('codex', { ...read, resets: { available: 0 } }), { kind: 'none' });
-  assert.deepEqual(planReset('codex', read), { kind: 'none' });
+  assert.equal(planReset('codex', read), undefined);
   assert.equal(planReset('codex', undefined), undefined);
   // Claude: always the link, never a count and never 'none' – no program can read its resets
   for (const limits of [undefined, read, { ...read, resets: { available: 0 } }]) {

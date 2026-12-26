@@ -168,13 +168,13 @@ export const NO_RESET = 'No reset available';
 
 /**
  * What one plan shows: its banked count, the provider's page or NO_RESET; undefined where nothing can be said (no plan
- * provider, or a Codex plan whose limits were never read).
+ * provider, or a Codex plan whose resets were never reported).
  */
 export function planReset(provider: ProviderId, limits: AccountLimits | undefined): Exclude<ResetOffer, { kind: 'banked' }> | { kind: 'banked'; count: number } | undefined {
   const offer = PLAN_RESETS[provider];
   if (offer?.kind !== 'banked') return offer;
-  const count = resetCount(limits?.resets) ?? 0;
-  return count > 0 ? { kind: 'banked', count } : limits ? NONE : undefined;
+  const count = resetCount(limits?.resets);
+  return count === undefined ? undefined : count > 0 ? { kind: 'banked', count } : NONE;
 }
 
 // ------------------------------------------------------------------ banked resets (Codex)
