@@ -1,5 +1,6 @@
 // Owns: one question an agent's code has for the person: what is asked, how it comes to the screen (at once when the phone is in
-// use, else as a notification to tap) and its answer. One stands at a time; CodeAsk is its window.
+// use, else as a notification to tap; as one too once Android took its window away without an answer) and that answer. One stands
+// at a time; CodeAsk is its window.
 // Never: an answer of its own, or a limit of time (CodeRun's clock closes it).
 package com.teydralab.autark.android.code;
 
@@ -30,7 +31,7 @@ final class CodeQuestion {
     final String by;
     private String[] answer;
     private CodeAsk window;
-    private boolean closed;
+    private boolean closed, told;
 
     CodeQuestion(Kind kind, String[] permissions, IntentSender confirm, String by) {
         this.kind = kind;
@@ -50,10 +51,14 @@ final class CodeQuestion {
             if (inUse) try { app.startActivity(intent); } catch (RuntimeException refused) { inUse = false; }
             synchronized (this) {
                 for (long now, end = SystemClock.elapsedRealtime() + SHOWS_MS; inUse && answer == null && window == null && (now = SystemClock.elapsedRealtime()) < end; ) wait(end - now);
-                if (answer != null) return answer;
-                if (window == null) PhoneUseAsk.post(app, NOTICE, PhoneUseAsk.builder(app).setContentTitle(by + " needs you").setContentText(words())
-                    .setContentIntent(PendingIntent.getActivity(app, NOTICE, intent, PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_IMMUTABLE)).build());
-                while (answer == null) wait();
+                while (answer == null) {
+                    if (window == null && !told) {
+                        told = true;
+                        PhoneUseAsk.post(app, NOTICE, PhoneUseAsk.builder(app).setContentTitle(by + " needs you").setContentText(words())
+                            .setContentIntent(PendingIntent.getActivity(app, NOTICE, intent, PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_IMMUTABLE)).build());
+                    }
+                    wait();
+                }
                 return answer;
             }
         } catch (InterruptedException ended) {
@@ -90,6 +95,14 @@ final class CodeQuestion {
         window = by;
         notifyAll();
         return true;
+    }
+
+    /** Its window went and nobody had answered: the question waits as a notification, and nothing comes over the screen by itself again. */
+    synchronized void lost(CodeAsk by) {
+        if (closed || window != by) return;
+        window = null;
+        told = false;
+        notifyAll();
     }
 
     synchronized void answer(String said, String wrong) {

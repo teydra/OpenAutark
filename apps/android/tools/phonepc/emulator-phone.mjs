@@ -9,7 +9,7 @@
 import { execFileSync } from 'node:child_process';
 import { writeFileSync } from 'node:fs';
 import path from 'node:path';
-import { adb, APP, asRoot, Cable, look, Page, quoted, root, run, shell } from './emulator-page.mjs';
+import { adb, APP, asRoot, Cable, look, Page, quoted, root, run, screenSize, shell } from './emulator-page.mjs';
 import { clip, rpcTo, sleep } from './stand-in.mjs';
 
 const ACTIVITY = `${APP}/com.teydralab.autark.android.MainActivity`;
@@ -100,7 +100,7 @@ export class EmulatorPhone {
   press(at) { return shell(`input tap ${Math.round(at.x)} ${Math.round(at.y)}`); }
   /** A button outside the page, by its text; one further down is scrolled to, as a finger would. */
   async pressText(text, ms = 40_000) {
-    const [width, height] = /(\d+)x(\d+)/.exec(await shell('wm size')).slice(1).map(Number);
+    const [width, height] = await screenSize();
     await this.press(await this.until(async () => {
       const seen = await this.onScreen(), [at] = this.middles(seen, `text="${text}"`);
       if (seen && !at) await shell(`input swipe ${width >> 1} ${Math.round(height * 0.7)} ${width >> 1} ${Math.round(height * 0.4)} 300`);
@@ -120,6 +120,7 @@ export class EmulatorPhone {
     const kept = [];
     try { kept.push(`page: ${this.page ? await this.page.text() : 'none'}`, `errors on the page: ${JSON.stringify(this.page?.errors ?? [])}`); } catch (error) { kept.push(`page: ${error.message}`); }
     kept.push(await look(`dumpsys activity services ${APP} | head -60; ps -A -o USER,PID,PPID,ARGS | grep -E 'proot|runtime-cli|${APP}' | grep -v grep; tail -n 60 ${PRIVATE}/logs/runtime.log 2>/dev/null; logcat -d -t 150 -s PhonePc AndroidRuntime ActivityManager`).catch((error) => error.message));
+    kept.push(`Android's newest report of an app that gave no answer, its main thread: ${await this.whereItStood()}`);
     writeFileSync(path.join(this.out, `failed-${this.pictures}.txt`), kept.join('\n\n'));
     this.log(clip(kept.join('\n'), 6000));
   }
@@ -132,6 +133,7 @@ export class EmulatorPhone {
       this.modelPort = modelPort; this.cablePort = await this.cable.listen();
       await adb('logcat', '-G', '8M');
       await this.asRoot();
+      await this.smallerScreen();
       await this.noForeignDialogs();
       await this.settled();
     }
@@ -146,6 +148,14 @@ export class EmulatorPhone {
   async drawn() { return Number(await look("logcat -d -b events | grep -c 'on_create_called.*autark.android.MainActivity'")); }
   /** Android's newest line that it closed the app because it gave no answer for 5 s; empty: it never did. */
   frozen() { return look(`logcat -d -v epoch -s ActivityManager | grep -E 'ANR in ${APP}( |$)' | tail -n 1`); }
+  /** What the main thread did when Android last closed an app that gave no answer; the whole report goes to the logs. */
+  async whereItStood() {
+    const file = await look('ls -t /data/anr/* 2>/dev/null | head -n 1');
+    if (!file) return 'none';
+    const report = await look(`cat ${quoted(file)}`).catch((error) => error.message);
+    writeFileSync(path.join(this.out, `${path.basename(file).replace(/[^\w.-]/g, '-')}.txt`), report);
+    return `${path.basename(file)}\n${clip(/^"main"[\s\S]*?(?=\n\n|$(?![\s\S]))/m.exec(report)?.[0] ?? report, 3000)}`;
+  }
   /** The process numbers of the phone's Linux. */
   async linux() { return (await look("ps -A -o PID,ARGS | grep -E '[p]root|[r]untime-cli'")).split('\n').map((line) => /^\s*(\d+)/.exec(line)?.[1]).filter(Boolean); }
   /** Its runtime is on again, and the app was not opened for it: its window was not drawn since `drawn`, and is not in front. */
@@ -304,6 +314,14 @@ export class EmulatorPhone {
       same = now === front && now.includes('/') ? same + 1 : 0; front = now;
     }
     this.log(`   Android is through with its start: ${Math.round((told - began) / 1000)} s until its apps were told, ${Math.round((Date.now() - told) / 1000)} s until ${same < 3 ? 'nothing was waited for any more, in front' : 'one window stayed in front'}: ${clip(front, 160)}`);
+  }
+  /** A quarter of the dots, and everything on it as large as before. The emulator draws with the processor: at 1080x2400 one frame of
+   *  the app took up to 5.3 s as it stepped back behind the home screen, and after 5 s Android closes an app (25.12.2026, calls). */
+  async smallerScreen() {
+    const [width, height] = await screenSize(), density = Number(/(\d+)\D*$/.exec(await shell('wm density'))[1]);
+    if (width < 1000) return;
+    await shell(`wm size ${width >> 1}x${height >> 1}; wm density ${density >> 1}`);
+    this.log(`   the screen: ${(await screenSize()).join('x')} instead of ${width}x${height}`);
   }
   /** Android's own "Pixel Launcher isn't responding" lay over the app on a slow emulator: such an app ends without a word
    *  instead. Android reads the setting when the look changes, and what is shown already goes with its app. */
