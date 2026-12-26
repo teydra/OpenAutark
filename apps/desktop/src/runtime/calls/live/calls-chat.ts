@@ -108,7 +108,8 @@ export function personMayJoin(services: Pick<RuntimeServices, 'db' | 'chats'>, c
   const members = quiet(() => services.chats.members(conversationId), []);
   // By the person, not by the row: a `human` row of another CEO's meeting is not this PC's person.
   if (isRestricted(chat.settings)) return invited(services, chat.settings, members, personId) ? undefined : 'this meeting is for invited people only';
-  if (members.some((one) => one.memberId === personId && one.leftAt === undefined)) return undefined;
+  const member = members.some((one) => one.memberId === personId && one.leftAt === undefined);
+  if (member) return undefined;
   // 7-6.10 (Anton: "Wer über die Company ID beitritt, darf derzeit nicht an Anrufen und Meetings teilnehmen"): a person of the
   // company (an employee link, joined by Company ID) comes into a room's call as the owner does – the room adds them; the
   // standing "Calls" chat stays the owner's

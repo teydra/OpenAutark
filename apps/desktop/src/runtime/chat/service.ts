@@ -47,9 +47,8 @@ import { withKeep } from './keep.ts';
 import { ChatLive, handedChat } from './live.ts';
 import { isPersonId } from '../../shared/model/people.ts';
 import { externalMemberLabel, isPluginAuthor } from '../../shared/model/external-contacts.ts';
-import { heardThroughPort } from '../../shared/model/call.ts';
-import { isMeeting, isRestricted } from '../../shared/model/meeting.ts';
-import { invited } from './own-pair.ts';
+import { isMeeting } from '../../shared/model/meeting.ts';
+import { assertKeepsAccess, joinsByPosting } from './membership-rules.ts';
 import '../contracts/people.ts';
 import '../../shared/api/methods-receipts.ts'; // the 'sync.seen' event (module augmentation)
 import { chatSection } from '../../shared/text/chat-sections.ts';
@@ -117,10 +116,7 @@ export class ChatServiceImpl implements ChatService {
     const renamed = patch.title !== undefined && patch.title.trim() && patch.title.trim() !== conversation.title;
     if (patch.pinned !== undefined) conversation.pinned = patch.pinned;
     const image = conversation.settings.image;
-    const next = patch.settings;
-    // Who a meeting is for is set when it is made; a restricted one never opens up.
-    if (next && 'meeting' in next && next.meeting !== conversation.settings.meeting) throw new WorkforceError('conflict', 'Who can join a meeting cannot be changed. Create a new meeting.', { details: { conversationId: id } });
-    if (next && isRestricted(conversation.settings) && (next.guests === 'direct' || next.everyone || next.room)) throw new WorkforceError('conflict', 'Only invited people come into this meeting: a guest waits until someone lets them in.', { details: { conversationId: id, reason: 'restricted' } });
+    assertKeepsAccess(conversation, patch.settings);
     if (patch.settings) conversation.settings = cleanSettings(withKeep(conversation.settings, patch.settings, now));
     if (renamed) { conversation.title = patch.title!.trim(); conversation.titleNamed = true; conversation.settings = { ...conversation.settings, namedBy: by }; }
     conversation.updatedAt = now;
@@ -207,18 +203,8 @@ export class ChatServiceImpl implements ChatService {
     if (input.taskId) message.taskId = input.taskId;
     if (input.runId) message.runId = input.runId;
     const snapshot = this.s.db.tx(() => {
-      // Human posting into a room without them joins it (owner override, never hidden from the owner);
-      // F-52: a person of the organisation never joins a chat by posting (people/rpc-chats.ts messages.send checks membership).
-      if (authorKind === 'human' && !memberIds.has(input.authorId) && isPersonId(input.authorId)) {
-        throw new WorkforceError('forbidden', 'Only members can post in this chat.', { details: { conversationId: conversation.id } });
-      }
-      const restricted = isRestricted(conversation.settings);
-      if (restricted && authorKind === 'human' && !invited(this.s, conversation.settings, members, isPersonId(input.authorId) ? input.authorId : HUMAN_ID)) {
-        throw new WorkforceError('forbidden', 'Only invited people can post in this meeting.', { details: { conversationId: conversation.id } });
-      }
-      // B-078 D7: a 1:1 stays two – the owner's line in two agents' 1:1 is posted without joining it.
-      // The Audio Port is another program's microphone: what it heard is no visit, so a room of agents stays theirs.
-      if (authorKind === 'human' && !memberIds.has(input.authorId) && !conversation.settings.direct && !restricted && !heardThroughPort(message.meta)) {
+      // Human posting into a room without them joins it (owner override, never hidden from the owner).
+      if (joinsByPosting(this.s, conversation, members, message)) {
         this.convs.upsertMember({ conversationId: conversation.id, memberId: input.authorId, kind: 'human', role: 'member', readSeq: conversation.lastSeq, joinedAt: now });
       }
       message.seq = this.convs.nextSeq(conversation.id, now, { quiet: message.silent }); // a silent line moves no row in the list

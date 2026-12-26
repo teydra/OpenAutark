@@ -113,7 +113,10 @@ test('an employee can open a meeting alone, and company rooms stay open to all',
   assert.equal(services.chats.get(room.id)!.settings.room, true);
   assert.equal(services.chats.get(room.id)!.settings.meeting, undefined);
   assert.equal(personMayJoin(services, room.id, ben.person.id), undefined);
-  assert.ok((await f.listed(ceo)).includes(room.id));
+  assert.equal(personMayJoin(services, room.id, f.carla.person.id), undefined);
+  // The page's form names no agent: an employee's company room is made all the same.
+  const yard = await anna.client.call<ConversationSummary>('chats.create', { title: 'Yard', agentIds: [], room: true });
+  assert.equal(services.chats.get(yard.id)!.settings.room, true);
 });
 
 test('with two CEOs neither sees the other one’s meeting', async () => {
