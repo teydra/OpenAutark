@@ -115,11 +115,11 @@ public final class ShellWiringTest {
                 && main.contains("if (held != null && state.getInt(HELD_IN) == companies.size()) CompanyLink.waitingLink(this).keep(held, state.getLong(HELD_AT));")
                 && main.indexOf(".keep(held, ") < main.indexOf("Runnable proceed = () -> {"), "the code on the person's pairing screen goes with it");
         check(main.contains("if (companies.screen() != null) ownPlace = place;"), "and their place opens on their screen, not on the agents'");
-        String keep = main.substring(main.indexOf("private void keepLink() {"), main.indexOf("private void followWaiting() {"));
-        check(keep.contains("if (code == null || moving) return;") && keep.contains("if (agents) { arrivals.drop(this::letLie); return; }") && keep.contains("(agents || waits == shells) && SystemClock.elapsedRealtime() - arrivals.since() <= LateLink.MS")
-                && keep.indexOf("arrivals.drop(this::letLie)") < keep.indexOf(".keep(code, "), "without a WebView a link on an agents' screen does not wait for the person either");
-        String pair = source("pair/PairScreens.java");
-        check(pair.contains("if (level == CODE && entered != null) try { return ConnectionAddress.code(entered.getText().toString()); }") && pair.contains("digits = null; entered = null; level = 0;"), "the digits in the field are what waits, not the link's from before");
+        String linkKept = main.substring(main.indexOf("private void keepLink() {"), main.indexOf("private void followWaiting() {"));
+        check(linkKept.contains("if (code == null || moving) return;") && linkKept.contains("if (agents) { arrivals.drop(this::letLie); return; }") && linkKept.contains("(agents || waits == shells) && SystemClock.elapsedRealtime() - arrivals.since() <= LateLink.MS")
+                && linkKept.indexOf("arrivals.drop(this::letLie)") < linkKept.indexOf(".keep(code, "), "without a WebView a link on an agents' screen does not wait for the person either");
+        String pairScreens = source("pair/PairScreens.java");
+        check(pairScreens.contains("if (level == CODE && entered != null) try { return ConnectionAddress.code(entered.getText().toString()); }") && pairScreens.contains("digits = null; entered = null; level = 0;"), "the digits in the field are what waits, not the link's from before");
         // 2.1.145: waiting for the code keeps the steps on the page: Android sends a person back whose developer options are off
         String setup = new String(Files.readAllBytes(Paths.get(System.getProperty("autark.android"), "app/src/site/java/com/teydralab/autark/android/shell/ShellSetup.java")), StandardCharsets.UTF_8).replace("\r\n", "\n");
         check(setup.contains("else if (doing != null) {\n            text(doing, 18);\n            if (ShellPairing.waiting()) steps();\n        } else if (ShellState.paired(this) == 0"), "who comes back without the code finds the steps");
