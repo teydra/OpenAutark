@@ -154,6 +154,24 @@ test('7.1.35: the last device beside the holder leaves a group during a move: th
   assert.deepEqual([h.over(), h.legs()], [false, [PHONE_2]]);
 });
 
+test('7.1.35: the holder and its reachable second PC both leave during a move: keep the original deadline', (t) => {
+  for (const comes of [false, true]) {
+    const h = setup(t, 'room');
+    h.note(ON_AVA2);
+    h.moved();
+    h.pass(10);
+    h.avaOut();
+    h.pass(5);
+    h.note(ON_AVA2, { left: true, hungUp: true });
+    h.pass(14);
+    assert.deepEqual([h.over(), h.legs()], [false, []]);
+    if (comes) h.note(ON_BEN2);
+    h.pass(2);
+    if (comes) assert.deepEqual([h.over(), h.legs()], [false, [PHONE_2]]);
+    else assert.deepEqual([h.over(), h.record().lost], [true, true]);
+  }
+});
+
 test('7.1.35: the same move comes again by the sync: no new grace', (t) => {
   const h = setup(t, 'group');
   h.avaOut();
