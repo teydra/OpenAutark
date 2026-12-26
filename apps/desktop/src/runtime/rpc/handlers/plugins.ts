@@ -9,7 +9,6 @@
 // Owns: param checks, these rules, and the stored values. Never: what a dashboard may do – it talks through the same RPC
 // as everything else.
 
-import path from 'node:path';
 import '../../../shared/api/methods-plugins.ts';
 import '../../contracts/plugins.ts';
 import { LOOK_LIMITS } from '../../../shared/model/plugin-look.ts';
@@ -18,11 +17,9 @@ import { WorkforceError } from '../../../shared/errors.ts';
 import type { RuntimeServices } from '../../contracts.ts';
 import { sandboxTokens } from '../../http/sandbox-token.ts';
 import { sandboxDocument } from '../../http/sandbox.ts';
-import { forgetData } from '../../plugins/data-folder.ts';
-import { forgetLog } from '../../plugins/host/log.ts';
 import { isRecord, problemLine } from '../../plugins/host/protocol.ts';
-import { tellKept } from '../../plugins/kept.ts';
-import { forgetLooks, lookAt, looksDir } from '../../plugins/look.ts';
+import { STATE_NS, tellKept } from '../../plugins/kept.ts';
+import { lookAt, looksDir } from '../../plugins/look.ts';
 import type { Plugins } from '../../plugins/service.ts';
 import { readTheme } from '../../root/theme.ts';
 import { atThisPc, isPersonClick } from '../../security/rpc-guard.ts';
@@ -31,7 +28,6 @@ import { KvRepo } from '../../store/kv.ts';
 import { bad, capJson, input, optBool, optNum, optObj, text } from '../params.ts';
 import type { HandlerTable } from '../table.ts';
 
-const STATE_NS = 'plugin-state';
 const MAX_STATE_JSON = 256 * 1024;
 
 const ID = { type: 'string', maxLength: 255, description: "The plugin's folder name in <data>/plugins." } as const;
@@ -117,14 +113,9 @@ export function register(table: HandlerTable): void {
     return { ok: true };
   });
 
-  table.add('plugins.remove', { agent: 'setup', secure: true, params: { ...ONE, description: 'Puts a plugin\'s folder into the Recycle Bin, or into <data>/plugins/.removed on a computer without one, and deletes what it kept (autark.state, wf.state, its folder autark.data), its log, what the person filled in for it and the keys made for it.' } }, async (params, ctx) => {
+  table.add('plugins.remove', { agent: 'setup', secure: true, params: { ...ONE, description: 'Puts a plugin\'s folder into the Recycle Bin, or into <data>/plugins/.removed on a computer without one, and deletes what it kept (autark.state, wf.state, its folder autark.data), its log, what the person filled in for it and the keys made for it that are no longer needed. Returns the labels of any keys kept.' } }, async (params, ctx) => {
     const id = idOf(params);
-    const { db, paths } = ctx.services;
-    const { kept } = await plugins(ctx.services).remove(id); // throws when the folder is still there: then it keeps everything
-    new KvRepo(db).delete(STATE_NS, id);
-    if (paths.logs) await forgetLog(path.join(paths.logs, 'plugins'), id);
-    await forgetLooks(looksDir(paths.temp), id);
-    await forgetData(paths.data, id, kept); // last: it may say that a file is still held
+    const { kept } = await plugins(ctx.services).remove(id);
     return { ok: true, ...(kept.length ? { kept } : {}) };
   });
 

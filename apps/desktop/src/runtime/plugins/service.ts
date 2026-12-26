@@ -50,6 +50,8 @@ export interface PluginsDeps {
   webHeld(): boolean;
   /** A removed plugin leaves the settings too: a new folder of its name starts neither paused nor chosen. */
   forgetChoice?(id: string): void;
+  /** What it kept on this PC goes only after its folder has actually gone. */
+  afterRemove(id: string, kept: readonly string[]): Promise<void>;
   /** Into this PC's Recycle Bin; undefined on a computer without one. */
   trash(): ((path: string) => Promise<void>) | undefined;
   /** Where a plugin came from, and whether the store took it out. */
@@ -233,7 +235,9 @@ export class Plugins {
     held?.gone(true);
     this.forget(id);
     this.changed();
-    return await this.deps.settings?.()?.remove(id).catch(this.warn(id)) ?? { kept: [] }; // look() does it a minute later
+    const result = await this.deps.settings?.()?.remove(id).catch(this.warn(id)) ?? { kept: [] }; // look() retries the form later
+    await this.deps.afterRemove(id, result.kept);
+    return result;
   }
 
   /** Other files under the same name (an update): its code ends first and starts again, if it may, with what lies there then. */

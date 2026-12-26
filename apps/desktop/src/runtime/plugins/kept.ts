@@ -7,6 +7,7 @@
 import '../../shared/api/methods-plugins.ts';
 import type { Bus } from '../bus.ts';
 
+export const STATE_NS = 'plugin-state';
 const GAP_MS = 250;
 
 /** The plugins that were told of a moment ago, for each Autark, and whether one wrote again since. */

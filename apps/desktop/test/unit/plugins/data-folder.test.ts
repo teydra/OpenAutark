@@ -58,6 +58,36 @@ test('the folder is there at the first use, outside the plugin; one that never a
   assert.match(await w.call('plugin.dice.read'), /ENOENT/, 'a new plugin of this name begins with nothing');
 });
 
+test('a removal without a call to the handler clears the same state, files, pictures and logs, only if the folder went', async (t) => {
+  const w = world(t, { files: { 'dice/dashboard.html': 'One', 'cards/dashboard.html': 'Two' } });
+  const { data, logs, temp } = w.fixture.paths;
+  const files = (id: string) => [
+    path.join(dataFolder(data, id), 'notes.txt'),
+    path.join(temp, 'plugin-looks', id, 'one.png'),
+    path.join(logs, 'plugins', id + '.log'),
+    path.join(logs, 'plugins', id + '.old.log'),
+  ];
+  for (const id of ['dice', 'cards']) {
+    w.kv.set('plugin-state', id, { seen: 1 }, Date.now());
+    for (const file of files(id)) {
+      mkdirSync(path.dirname(file), { recursive: true });
+      writeFileSync(file, id);
+    }
+  }
+  const check = (id: string, stays: boolean): void => {
+    assert.equal(w.kv.has('plugin-state', id), stays);
+    for (const file of files(id)) assert.equal(existsSync(file), stays, file);
+  };
+
+  w.set({ noBin: true });
+  await assert.rejects(w.plugins.remove('dice'), /Recycle Bin|Trash/);
+  check('dice', true);
+  w.set({ noBin: false });
+  await w.plugins.remove('dice');
+  check('dice', false);
+  check('cards', true);
+});
+
 test('in Secure mode a file it writes there leaves the yes as it is', { timeout: 240_000 }, async (t) => {
   const w = world(t, { trust: false, files: { 'dice/plugin.ts': notes('one') } });
   const info = async () => (await w.plugins.get('dice')).code;

@@ -11,6 +11,7 @@ import type { LookAsk, LookPicture, LookTell } from '../../../src/shared/model/p
 import type { RuntimeServices } from '../../../src/runtime/contracts.ts';
 import { SANDBOX_CSP } from '../../../src/runtime/http/static.ts';
 import { problemsOf } from '../../../src/runtime/plugins/look.ts';
+import { afterRemove } from '../../../src/runtime/plugins/removed.ts';
 import { Plugins } from '../../../src/runtime/plugins/service.ts';
 import { RootWatcher } from '../../../src/runtime/root/watcher.ts';
 import { register } from '../../../src/runtime/rpc/handlers/plugins.ts';
@@ -33,9 +34,12 @@ function setup(t: TestContext) {
   root.start();
   const paused: string[] = [];
   const { bus } = recordingBus();
-  const plugins = new Plugins({ dataDir: data, root, bus, paused: () => paused, webHeld: () => false, trash: () => undefined, forgetChoice: () => undefined });
-  plugins.start();
   const db = memoryDb();
+  const paths = { data, temp: path.join(temp.dir, 'tmp') };
+  const plugins = new Plugins({
+    dataDir: data, root, bus, paused: () => paused, webHeld: () => false, trash: () => undefined, afterRemove: afterRemove(db, paths),
+  });
+  plugins.start();
   const asked: LookAsk[] = [];
   const host = {
     lookPlugin: async (ask: LookAsk): Promise<LookTell> => {
@@ -43,7 +47,7 @@ function setup(t: TestContext) {
       return { pictures: ask.shots.map((shot, at) => picture({ ...shot, png: new Uint8Array([asked.length, at]) })) };
     },
   } as { lookPlugin?: (ask: LookAsk) => Promise<LookTell> };
-  const services = { plugins, db, clock: time, bus, host, paths: { data, temp: path.join(temp.dir, 'tmp') } } as unknown as RuntimeServices;
+  const services = { plugins, db, clock: time, bus, host, paths } as unknown as RuntimeServices;
   const table = new HandlerTable();
   register(table);
   const call = async <T = PluginLook>(method: string, params: unknown, scope: unknown = AGENT): Promise<T> =>

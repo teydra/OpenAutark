@@ -15,6 +15,7 @@ import type { Supervisor } from '../system/supervisor.ts';
 import { PluginRunner } from './code.ts';
 import { pluginProgram } from './host/process.ts';
 import { followPluginProviders } from './provider-login.ts';
+import { afterRemove } from './removed.ts';
 import { Plugins } from './service.ts';
 import { PluginSettingsStore } from './settings.ts';
 import { PluginStore } from './store/service.ts';
@@ -53,7 +54,7 @@ export function createPlugins(s: RuntimeServices): Plugins {
   s.pluginSettings = settings;
   const plugins: Plugins = new Plugins({
     dataDir: s.paths.data, root: s.rootWatcher, bus: s.bus, log: s.log, paused: () => s.settings.get().plugins?.paused ?? [],
-    webHeld: () => modeOf(s.security) !== 'trust', trash, forgetChoice, store,
+    webHeld: () => modeOf(s.security) !== 'trust', trash, forgetChoice, store, afterRemove: afterRemove(s.db, s.paths),
     settings: () => (s.secrets ? settings : undefined), // the catalog of keys is made after the plugins (compose/services.ts)
   });
   store.start(); // first: it ends what a crash cut off, before anyone reads a folder

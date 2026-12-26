@@ -14,6 +14,7 @@ import type { RuntimeServices } from '../../../src/runtime/contracts.ts';
 import { sandboxTokens } from '../../../src/runtime/http/sandbox-token.ts';
 import { SANDBOX_CSP } from '../../../src/runtime/http/static.ts';
 import { ADD_LIMITS, addFolder } from '../../../src/runtime/plugins/copy.ts';
+import { afterRemove } from '../../../src/runtime/plugins/removed.ts';
 import { PLUGIN_WEB_CSP, Plugins } from '../../../src/runtime/plugins/service.ts';
 import { RootWatcher } from '../../../src/runtime/root/watcher.ts';
 import { register } from '../../../src/runtime/rpc/handlers/plugins.ts';
@@ -32,14 +33,16 @@ function setup(t: TestContext, options: { watch?: boolean; buildMs?: number } = 
   const root = new RootWatcher({ root: dataDir, clock: time, ...(options.watch ? {} : { watch: false as const }), debounceMs: 1, maxWaitMs: 5 });
   root.start();
   const state = { paused: [] as string[], held: false, bin: [] as string[], noBin: false, forgotten: [] as string[] };
+  const db = memoryDb();
+  const paths = { data: dataDir, temp: path.join(temp.dir, 'tmp') };
   const plugins = new Plugins({
+    afterRemove: afterRemove(db, paths),
     dataDir, root, bus: recorder.bus, paused: () => state.paused, webHeld: () => state.held,
     trash: () => state.noBin ? undefined : async (folder) => { state.bin.push(folder); renameSync(folder, path.join(temp.dir, `bin-${state.bin.length}`)); },
     forgetChoice: (id) => { state.forgotten.push(id); }, buildMs: options.buildMs,
   });
   plugins.start();
-  const db = memoryDb();
-  const services = { plugins, db, clock: time, bus: recorder.bus, paths: { data: dataDir, temp: path.join(temp.dir, 'tmp') } } as unknown as RuntimeServices;
+  const services = { plugins, db, clock: time, bus: recorder.bus, paths } as unknown as RuntimeServices;
   const table = new HandlerTable();
   register(table);
   const call = async <T>(method: string, params: unknown = {}, scope: unknown = PERSON): Promise<T> =>
