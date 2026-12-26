@@ -1,14 +1,16 @@
 // The runtime's edits of <data>/side-tabs.json. Main owns that file and follows outside edits like any other
 // (main/workspace-tabs.ts reload): what changes here reaches its window within a second, with the window open or closed.
-// A deleted chat's space leaves the file (nothing else changes, and it is rewritten only when it held that space); the
-// side pane of a linked PC and of this PC's phone come in as whole spaces (devices/sync/tabs.ts, B-076) through
+// A deleted chat's space leaves the file (nothing else changes, and it is rewritten only when it held that space); when
+// this PC's ids move (runtime/numbers), a chat's tabs stay beside that chat; the side pane of a linked PC and of this PC's phone come in as whole spaces (devices/sync/tabs.ts, B-076) through
 // readSideTabs / writeSideTabs – the spaces as main writes them, `{version: 2, spaces}`. A file that is no tab file
 // (half written, broken by hand) is never written over.
 // Owns: these edits and that read. Never: closes a page itself, or decides what a space holds.
 
 import { readFileSync } from 'node:fs';
 import path from 'node:path';
-import { chatSpace, isSpace, type SideEntry, type SideSpaces } from '../../shared/api/workspace-browser.ts';
+import { chatSpace, isSpace, movedSpaces, type SideEntry, type SideSpaces } from '../../shared/api/workspace-browser.ts';
+import type { EventMap } from '../../shared/api/events.ts';
+import { stampMover } from '../../shared/stamp.ts';
 import { ROOT_SIDE_TABS } from './layout.ts';
 import { writeAtomic } from './text-doc.ts';
 
@@ -51,6 +53,17 @@ interface SideTabsOptions {
   bus: { on(event: 'conversation.removed', listener: (data: { id: string }) => void): unknown };
   dataDir: string;
   log?: { warn(message: string, data?: Record<string, unknown>): void };
+}
+
+/** From now on the tabs beside a chat follow it to the id it has now. */
+export function watchMovedChats({ bus, dataDir, log }: { bus: { on(event: 'ids.moved', listener: (data: EventMap['ids.moved']) => void): unknown }; dataDir: string; log?: SideTabsOptions['log'] }): void {
+  const file = sideTabsFile(dataDir);
+  bus.on('ids.moved', ({ sources }) => {
+    try {
+      const spaces = readSideTabs(file), moved = spaces && movedSpaces(spaces, stampMover(sources));
+      if (moved && JSON.stringify(moved) !== JSON.stringify(spaces)) writeSideTabs(file, moved);
+    } catch (error) { log?.warn('side-tabs.json: the tabs beside a chat stay under its old id', { error: String(error) }); }
+  });
 }
 
 /** From now on a deleted chat's space leaves the file. */
