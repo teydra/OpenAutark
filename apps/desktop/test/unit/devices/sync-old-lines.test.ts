@@ -84,6 +84,7 @@ test('a PC that was away hears how far the person read, also when every message 
   const answers = (from: number, to: number) => { for (let i = from; i <= to; i++) { pass(net, 1); say(a, chat, String(i), { authorId: MARA, authorKind: 'agent' }); } };
   const read = (upTo: number) => a.h.chats.markRead(chat, 'human', a.h.chats.messages(chat, { limit: 200 }).find((m) => m.body === String(upTo))!.seq);
   const unread = () => [a, b].map((at) => at.h.chats.summary(chat).unread);
+  await settled(); // what comes with the first link-up counts as read
   answers(1, 30);
   read(10);
   await settled();

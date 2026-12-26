@@ -36,9 +36,7 @@ test('stopped where it stays, then a crash: it rests with that line and note rea
   assert.deepEqual([w.stay(id)!.seen, w.stay(id)!.notes], [line.seq, []]);
   w.says('And tonight?', w.task, splits);
   assert.equal(w.starts(id, lanes), 1);
-  w.restart();
-  assert.equal(w.row(groupId).status, 'queued', 'the Stop held for its own turn only: this one runs again');
-  assert.notEqual(w.row(groupId).error, STAY_WAIT);
+  assert.equal(w.starts(id, w.restart().lanes), 1, 'the Stop held for its own turn only: this one runs again');
 });
 
 /** In its first piece of work it says that it stays: that turn began before, so it has nothing of its new place. A line and a note come there. */

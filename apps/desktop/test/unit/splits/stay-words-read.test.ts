@@ -29,7 +29,7 @@ test('in a chat that belongs to no task it reads of none', () => {
   const { id } = w.row(w.split([{ title: 'Questions', brief: 'Answer what they ask.' }]));
   w.splits.stayWith(id, { conversationId: w.s.chats.create({ agentIds: [AVA], createdBy: 'human', title: 'Questions' }).id });
   const text = section(w, id);
-  assert.match(text, /I stay with “Questions”/);
+  assert.match(text, /I stay with “the CEO · Questions”/);
   assert.doesNotMatch(text, /tasks\.list/);
 });
 
