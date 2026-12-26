@@ -94,7 +94,7 @@ export function resolveMode(services: RuntimeServices, keys: Array<string | unde
 function onlyPlugins(services: RuntimeServices, request: TurnRequest, agentId: string): boolean {
   if (!request.conversationId || request.notes.length) return false;
   const seen = services.chats.members(request.conversationId).find((item) => item.memberId === agentId && !item.leftAt)?.readSeq ?? 0;
-  const lines = services.chats.messages(request.conversationId, { limit: DELTA_LIMIT }).filter((line) => line.seq > seen && line.authorId !== agentId && line.kind !== 'status');
+  const lines = unseenLines(services, request.conversationId, seen).filter((line) => line.authorId !== agentId && line.kind !== 'status');
   return lines.length > 0 && lines.every((line) => isPluginAuthor(line.authorId));
 }
 
