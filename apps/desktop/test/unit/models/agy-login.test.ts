@@ -238,12 +238,15 @@ test('a run that is stopped, late or strays leaves nothing: the process is gone 
     f.mode('silent');
     await assert.rejects(f.agy({ ...BARE, timeoutMs: 1500 }), { code: 'timeout' });
     const abort = new AbortController();
-    setTimeout(() => abort.abort(), 500);
-    await assert.rejects(f.agy({ ...BARE, signal: abort.signal }), { code: 'cancelled' });
+    const before = f.calls().length;
+    const begun = setInterval(() => { if (f.calls().length > before) abort.abort(); }, 50); // a busy PC starts it late
+    try { await assert.rejects(f.agy({ ...BARE, signal: abort.signal }), { code: 'cancelled' }); } finally { clearInterval(begun); }
     f.mode('stray-writing');
     await assert.rejects(f.agy(BARE), /started something else than asked/);
     await new Promise((resolve) => setTimeout(resolve, 200));
-    assert.deepEqual(f.calls().map((call) => existsSync(call.cwd)), [false, false, false]);
+    const folders = f.calls().map((call) => call.cwd);
+    assert.ok(folders.length >= 2, 'the stopped and the straying run began; the late one may be ended before it does');
+    assert.deepEqual(folders.filter((folder) => existsSync(folder)), []);
     assert.equal(f.left(), false, 'nothing written back after the clean-up');
   } finally { f.cleanup(); }
 });

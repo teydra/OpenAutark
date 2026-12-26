@@ -13,6 +13,8 @@ import { fileTools } from '../../../src/runtime/tools/builtin/files.ts';
 import { HeavyQueue } from '../../../src/runtime/agents/heavy-queue.ts';
 import type { ToolContext } from '../../../src/runtime/tools/types.ts';
 import { journalAnswer } from '../../../src/runtime/agents/publishing.ts';
+import { bindTurn } from '../../../src/runtime/agents/turn.ts';
+import type { RoutedTurn, TurnRequest } from '../../../src/runtime/agents/turn-types.ts';
 import { COMMAND_WAIT } from '../../../src/runtime/splits/commands.ts';
 import type { AgentActivity } from '../../../src/shared/model/runs.ts';
 import { CHAT, part, splitAndEnd, world, type World } from './fixture.ts';
@@ -227,6 +229,26 @@ test('6.1.39: told an end, then the run goes on in a session that never had it: 
   (told[0].take() as () => void)();
   x.splits.afterParentTurn('run_later', 'done');
   assert.match(x.splits.pendingResults('ag_ava', CHAT)?.text ?? '', /ended – exit 0\nfine/);
+});
+
+test('6.1.44: told a late end, then the run is built anew without its session: the new input has it, and no later turn again', async () => {
+  const w = world();
+  splitAndEnd(w, [part('A'), part('B')]);
+  const [a] = w.lanes.started;
+  const bg = await shell(w).start(a);
+  w.lanes.end(a, 'done', { answer: 'Finished.' });
+  w.splits.markGathered('run_next', w.splits.pendingResults('ag_ava', CHAT)!.splitIds);
+  const offered = hears(w, 'run_later');
+  await bg.end(0, 'fine');
+  const request = { control: { told: [offered[0].take() as () => void] } } as unknown as TurnRequest;
+  // The order of turn.ts: buildTurn reads what is pending into the new input, then bindTurn takes back what the old session was told.
+  const rebuilt = w.splits.pendingResults('ag_ava', CHAT)!;
+  assert.match(rebuilt.text, /ended – exit 0\nfine/);
+  bindTurn(request, { lastSeq: 0, splitParts: rebuilt.splitIds } as unknown as RoutedTurn);
+  assert.equal(offered[0].read(), '', 'the new input has it: it is not offered again');
+  w.splits.markGathered('run_later', rebuilt.splitIds);
+  w.splits.afterParentTurn('run_later', 'done');
+  assert.equal(w.splits.pendingResults('ag_ava', CHAT), undefined, 'read once');
 });
 
 test('an end the turn did not read is in the part\'s next input, also after a failed attempt', async () => {

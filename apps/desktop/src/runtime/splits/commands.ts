@@ -100,8 +100,8 @@ export class PartCommands {
   private readonly live = new Map<string, Live>();
   /** The words (wordOf) the running attempt of a part has in its input, by their row: read once that attempt ran (ran). */
   private readonly given = new Map<string, string>();
-  /** Ends an origin's turn was shown: read once that turn ended done (gathered). */
-  private readonly shown = new Set<string>();
+  /** Ends an origin's turn was shown, each with the mark of its newest showing: read once that turn ended done (gathered). */
+  private readonly shown = new Map<string, object>();
   /** Parts that go on after they waited (goesOn): the input of that attempt says so. */
   private readonly waited = new Set<string>();
 
@@ -325,7 +325,7 @@ export class PartCommands {
   seen(text: string, splitIds: readonly string[]): void {
     for (const id of splitIds) for (const row of this.rows(id)) {
       if (row.note === undefined) continue;
-      if (text.includes(inTwo(row.note)[0])) this.shown.add(keyOf(row)); else this.shown.delete(keyOf(row));
+      if (text.includes(inTwo(row.note)[0])) this.shown.set(keyOf(row), {}); else this.shown.delete(keyOf(row));
     }
   }
 
@@ -368,9 +368,11 @@ export class PartCommands {
       dispatcher.tell?.(split.agentId, runId, () => { const row = unread(); return row ? `${lateLead([row])}\n${lateLine(group, split, row)}` : ''; }, undefined, () => {
         const row = unread();
         if (!row) return undefined;
-        this.shown.add(keyOf(row));
+        const mark = {};
+        this.shown.set(keyOf(row), mark);
         const untell = this.noteRead(runId, [split.id]);
-        return () => { this.shown.delete(keyOf(row)); untell(); };
+        // 6.1.44: it runs once the new attempt's input is built (turn.ts bindTurn); an end that stands in there stays shown.
+        return () => { if (this.shown.get(keyOf(row)) === mark) this.shown.delete(keyOf(row)); untell(); };
       }).catch(lost);
     } catch (reason) { lost(reason); }
   }
