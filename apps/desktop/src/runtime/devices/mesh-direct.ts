@@ -75,8 +75,8 @@ export interface DirectHost {
 
 /** The tries to one PC. `due`: when the pending one starts; `straightAt`: since when the link in use is a straight one; `said`: the reasons already logged as info since the last one. */
 interface Slot { step: number; flaps: number; running: boolean; triedAt: number; straightAt?: number; handle?: unknown; due: number; said: Set<string> }
-/** A link held beside the one in use: a tunnel that was replaced, or a straight one that has not proven itself yet. */
-interface Spare extends DirectLink { handles: unknown[] }
+/** A link held beside the one in use: a tunnel that was replaced, or a straight one that has not proven itself yet. `watched`: `check` runs for it, or its end is timed. */
+interface Spare extends DirectLink { handles: unknown[]; watched?: boolean }
 
 const onTunnel = (link: DirectLink | undefined): link is DirectLink & { via: 'tunnel' } => link?.via === 'tunnel';
 /** Whether the other side answers over this link; `ms` unset: the usual deadline of a call. */
@@ -120,9 +120,9 @@ export class MeshDirect {
     }
     slot.straightAt = now;
     slot.said.clear();
-    if (!from || from.peer.channel.closed) return;
-    this.moved(deviceId, from, link);
-    void this.check(deviceId, this.hold(deviceId, from));
+    if (from && !from.peer.channel.closed) { this.moved(deviceId, from, link); this.hold(deviceId, from); }
+    // Also one held since before: its `check` found no link while the last one had ended and its end was not told yet (channel.ts).
+    for (const spare of this.held(deviceId)) if (onTunnel(spare) && !spare.watched) void this.check(deviceId, spare);
   }
 
   /** Something changed that may have opened a straight way: the pauses start over. Nothing for a PC whose link is not a tunnel. */
@@ -252,9 +252,10 @@ export class MeshDirect {
 
   /** Beside a held tunnel the straight link in use has to answer: then the tunnel may go, else the straight one does and `fallBack` takes the tunnel. */
   private async check(deviceId: string, spare: Spare): Promise<void> {
+    spare.watched = true;
     for (;;) {
       const link = this.host.link(deviceId);
-      if (!link || onTunnel(link) || !this.holds(deviceId, spare)) return;
+      if (!link || onTunnel(link) || !this.holds(deviceId, spare)) { spare.watched = false; return; } // the next straight link asks again (`attached`)
       const alive = await answers(link.peer, ALIVE_MS);
       if (!alive) link.peer.channel.close();
       else if (this.host.link(deviceId) === link && this.holds(deviceId, spare)) { this.drain(deviceId, spare); return; }

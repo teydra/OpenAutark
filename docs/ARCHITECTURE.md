@@ -2312,7 +2312,11 @@ nearby list, connect by address, the PC-served pairing links, `people.invite`/`j
   probe, and 3 s without the probe's answer do the same; a fresh socket's PC has those 3 s to name its version. Each time
   the page gives up an open socket that way, or after a silent minute with a call open, these waits
   (`ui/lib/line-waits.ts`) double, up to 16 times (64 s and 48 s), and they are back once everything asked
-  was answered (24.12.2026): a page sees nothing of a frame that is still under way, so on a slow line only a longer wait lets a large answer through. Views load through `ui/lib/use-load.ts`
+  was answered (24.12.2026): a page sees nothing of a frame that is still under way, so on a slow line only a longer wait lets a large answer through.
+  **A phone's new way** (`ui/lib/rpc-way.ts`, 25.12.2026): the phone app changes between tunnel and direct way under its page, which keeps its line. The PC
+  says each new way on it (`link.way`), and the page then asks with `events.subscribe` which of its calls the PC has in work and how many
+  events it was sent: a call the PC does not have ends (`unavailable`; a file's bytes only after the 215 s the app keeps the old way), and
+  a gap in the events subscribes and loads again on the same line. Views load through `ui/lib/use-load.ts`
   (again after every reconnect). A list several views show is a `liveList` there (Einfach-Runde 2), declared once – the
   devices, schedules, connected calendars, apps, secrets, companies, pane targets, approval requests, live calls – one
   signal every view reads, read with its first holder and after every reconnect, kept current by its events.
@@ -2598,7 +2602,7 @@ nearby list, connect by address, the PC-served pairing links, `people.invite`/`j
   an address (another phone that holds Autark) for a port: `direct.open {nets}` with its own Wi-Fi, cable and hotspot networks →
   `{addresses, forMs}`; it dials only addresses inside those networks and keeps none (`relay/Door.java`). After a move
   to the direct way new calls go there at once, and the app keeps the old tunnel until the calls on it are answered, in both
-  directions: 15 s at least, at most the 200 s a device waits for a phone's slowest answer, a recording (`relay/Leaving.java`).
+  directions: 15 s at least, at most 200 s more, which a device waits for a phone's slowest answer, a recording (`relay/Leaving.java`).
   **The same Wi-Fi first** (25.12.2026): the Android app dials a PC it knows without the meeting server's word, while the try for the
   server still runs and also when the server does not list the PC (`relay/Known.java`); the PC proves its pinned key as on every way.
   On the tunnel although a direct way is likely, it tries the direct way again after 5, 10 and 20 s, then after 30 s, 1, 2 and every

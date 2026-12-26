@@ -22,6 +22,7 @@ import { session, sessionConfirmed } from '../../lib/session.ts';
 import { toastError } from '../../lib/toasts.ts';
 import { Outbox, pageStorage, type Delivered } from '../../lib/outbox.ts';
 import { RpcError, rpc } from '../../lib/rpc.ts';
+import { unanswered } from '../../lib/rpc-error.ts';
 import { shiftMarks } from './draft-marks.ts';
 import { forgetRecording } from './draft-speech.ts';
 
@@ -179,7 +180,7 @@ async function trySave(save: DraftSave): Promise<Delivered> {
       if (error instanceof UploadRefused || (error instanceof RpcError && error.code !== 'unavailable')) refused.add(save);
       return 'waiting'; // only a confirmed save may forget this device's file
     }
-    outcome = error instanceof RpcError && error.code === 'unavailable' && rpc.status.peek() !== 'open' ? 'waiting' : 'refused';
+    outcome = unanswered(error, rpc.status.peek() === 'open') ? 'waiting' : 'refused';
   }
   if (latest.get(save.conversationId) !== save) return 'waiting';
   if (outcome !== 'waiting') {
