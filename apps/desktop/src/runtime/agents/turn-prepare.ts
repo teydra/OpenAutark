@@ -3,8 +3,8 @@
 // session choice (session-choice.ts: resume or fresh, agents/compact.ts) and the input: notes, the new lines, a fresh
 // session's look back (context/fresh-start.ts), a split's results. The tool offer, attachment extraction
 // before the delta, and one note for cut-off work (interruption-context.ts).
-// The prompt: the stable part is the system prompt; the live (volatile) part goes to the engine with the turn, as the first
-// block of the input – all of it on a fresh session or a stateless engine, only what changed since my last finished turn on a
+// The prompt: the stable part is the system prompt; the live part separates own updates from quotes (engines/types.ts),
+// all of it on a fresh session or a stateless engine, only what changed since my last finished turn on a
 // resumed one (volatile-delta.ts). What a fresh session knows from before goes ahead of both, as real user and assistant turns
 // (RoutedTurn.earlier); an engine without them (caps.history) gets it as text at the front of the input.
 // Whose turn (tasks/owners.ts): a follow-up (retry/review) for a task another agent owns now plans
@@ -42,7 +42,7 @@ import { mainSees, newestAsk } from './held-chat.ts';
 import { SessionStore, type SessionBinding } from './sessions.ts';
 import { pendingRoute } from './next-route.ts';
 import { offeredTools, promptKey } from './session-key.ts';
-import { carries, sentTo, volatileDelta } from './volatile-delta.ts'; // B-049 F6
+import { carries, inheritedContext, sentTo, volatileDelta } from './volatile-delta.ts'; // B-049 F6
 import { standingHash, standingNews, standingOf, startOf } from './stable-delta.ts';
 import { foldPending, readFold, withoutContextLine } from './compact.ts';
 import { freshStart, freshText, handoverAgain, readOrders } from '../context/fresh-start.ts';
@@ -311,13 +311,18 @@ export async function buildTurn(services: RuntimeServices, plan: TurnPlan, reque
   const results = splitResults(services, plan); // B-057 S6: the agent's own turn gets its settled splits' results once
   // A resumed native session gets only the volatile sections changed since its last finished turn.
   const held = { agentId: plan.agent.id, conversationId: plan.thread, engine: engine.id };
-  const sent = session && !seeded ? sentTo(services.db, held, session.ref) : undefined;
-  const shown = prompt.sections ? volatileDelta(prompt.sections, sent?.sections) : undefined;
+  const sent = session ? (seeded ? undefined : sentTo(services.db, held, session.ref)) ?? inheritedContext() : undefined;
+  // After hook discovery or a refused developer item, retry just what went via user until accepted.
+  const promote = engine.canPromoteLive?.(account) ? sent?.fallback : undefined;
+  const previous = promote ? { ...sent?.sections, ...promote.sections } : sent?.sections;
+  const shown = prompt.sections ? volatileDelta(prompt.sections, previous) : undefined;
   // And the lines of its standing text that changed since it began.
   const began = session ? startOf(services.db, held, session.ref) : undefined;
   const standing = standingOf(prompt.stableSections ?? []);
-  const news = standingNews(standing, began, sent?.told);
-  const told = began ? standingHash(standing) : undefined; // kept whether or not this prompt has live sections
+  const news = standingNews(standing, began, promote?.standing ? 'uncertain' : sent?.told);
+  // Absence means the original (standingNews). Keep a mark only for a change that could need retracting.
+  const current = began && standingHash(standing);
+  const told = began && current !== standingHash(began) ? current : undefined;
   // The person's open lines, read once: a resumed session of my main lane gets those it was not given (its mark), a fresh
   // one has them among its turns. Given then: all of them (none when unreadable), and those the new lines show. A part that
   // stays in a chat has the open lines there, any other part none.
@@ -356,17 +361,22 @@ export async function buildTurn(services: RuntimeServices, plan: TurnPlan, reque
   const input: RoutedTurn['input'] = [{ type: 'text', text: lines.join('\n\n') }];
   if (engine.caps.images && !plan.imagesHidden) input.push(...await visionInputs(services, delta.images)); // B-058 G10: as they are, a converted copy or a media.view line
   input.push(...await voiceInputs(services, delta.voice, info)); // a model that hears gets the recording beside its stored words, never heard twice
-  // A held session without a mark (its engine compacted it, or its first turn was cut off) gets every live section again, and my handover before them.
-  const handover = session && !seeded && !sent ? handoverAgain(services, plan.agent.id, plan.thread) : '';
-  const volatile = [handover, shown ? shown.text : prompt.volatile, block, delta.setupBrief].filter(Boolean).join('\n\n');
+  // A cut-off first turn may have only titles for retractions, no confirmed input. As after an engine compaction,
+  // send my handover again before the live sections.
+  const unconfirmed = !sent || (!sent.orders && (!sent.told || sent.told === 'uncertain') && Object.values(sent.sections).every((entry) => !entry.hash));
+  const handover = session && !seeded && unconfirmed ? handoverAgain(services, plan.agent.id, plan.thread) : '';
+  const around = (text: string): string => [handover, text, block, delta.setupBrief].filter(Boolean).join('\n\n');
+  const volatile = around(shown ? shown.text : prompt.volatile);
+  const live = shown ? { own: shown.own, quoted: around(shown.quoted) } : undefined;
   // News told once: the session holds it whether the delta sends it now or it came unchanged before.
   const gives = (prompt.sections ?? []).flatMap((section) => (section.given && !section.failed ? [section.given] : []));
+  const fallback = !promote && sent?.fallback;
   // The standing news goes apart from the live block: the engine sends it as the system's own message (owner 20.12.2026: never as a person's words).
   return {
-    route, engine, account, model, modelName: info?.name ?? model, contextWindow, session, prompt: { ...prompt, volatile, ...(news ? { standing: news } : {}) }, tools: offer.native, hubTools: offer.hub, promptKey: key,
+    route, engine, account, model, modelName: info?.name ?? model, contextWindow, session, prompt: { ...prompt, volatile, ...(live ? { live } : {}), ...(news ? { standing: news } : {}) }, tools: offer.native, hubTools: offer.hub, promptKey: key,
     ...(foldPending(fold) ? { foldAt: fold!.at } : {}),
     ...(earlier ? { earlier } : {}), input, lastSeq: Math.max(delta.lastSeq, plan.memberCursor),
-    ...(shown || given || told ? { volatileSent: { sections: shown?.sections ?? {}, ...(given ? { orders: given } : {}), ...(told ? { told } : {}) } } : {}),
+    ...(shown || given || began ? { volatileSent: { sections: shown?.sections ?? {}, ...(fallback ? { fallback } : {}), ...(given ? { orders: given } : {}), ...(told ? { told } : {}) } } : {}),
     ...(results ? { splitParts: results.splitIds } : {}), // B-057: these parts are gathered when this turn ends done
     ...(gives.length ? { onGiven: () => { const undo = gives.map((give) => give()).reverse(); return () => { for (const back of undo) back(); }; } } : {}),
   };

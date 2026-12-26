@@ -152,7 +152,7 @@ export function generatedImage(item: Record<string, unknown>, n: number): Engine
 }
 
 /** In front of the turn's input, never a chat message: a standing update the thread did not take as a developer message (engine.ts
- *  withStanding), marked as the system's (shared.ts standingText), then the live context (shared.ts contextText). */
+ *  withDeveloper), marked as the system's (shared.ts standingText), then what the thread has not of the live context (shared.ts contextText). */
 export function inputHead(standing: string | undefined, volatile: string | undefined): Array<Record<string, unknown>> {
   return [standingText(standing), contextText(volatile)].filter(Boolean).map((text) => ({ type: 'text', text, text_elements: [] }));
 }
@@ -171,7 +171,7 @@ export function reasoningText(summary: unknown): { text?: string } {
 
 /**
  * Runs a turn on an already started/resumed thread. `control` is filled for steer(); `context` (the live context) is sent in front
- * of the input on every turn, `standing` (an update the thread did not take as `developer`, engine.ts withStanding) before it
+ * of the input on every turn, `standing` (an update the thread did not take as `developer`, engine.ts withDeveloper) before it
  * (inputHead); `developer` joins the turn's record; `access` (default 'full') is the turn's sandbox (isolation.ts turnAccess); `summary`
  * (D5) asks for reasoning summaries ('auto' for agent turns, 'none' for helper turns); `helper` (engine.ts) arms the cut of a structured turn the model never answers.
  */

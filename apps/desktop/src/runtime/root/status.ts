@@ -386,7 +386,7 @@ export class StatusMap {
   /** The page's text now. */
   text(): string { return statusText(this.facts()); }
 
-  /** "System: …" for "# Where I am" (context/environment.ts); '' when nothing could be read. */
+  /** "System: …" for "# Who and what is here" (context/environment.ts); '' when nothing could be read. */
   line(): string {
     return systemLine(this.facts(), this.file);
   }
