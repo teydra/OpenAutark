@@ -24,7 +24,7 @@ export type PhoneEntry = { way?: 'adb' } & (
   | { kind: 'place'; place: 'home' | 'notifications' | 'quick_settings' });
 
 /** What a phone has to open. A settings page's `package` is the app that shows it; its `app`: it is about one app and needs that app's
- *  package, or takes one. A shortcut's `opens`: the other app it leads to. `cut`: the app shortcuts are not complete. `cached`: read a short while ago (drivers.ts). */
+ *  package, or takes one. A shortcut's `opens`: the other app it leads to. `cut`: the phone did not answer everything, so entries may be missing. `cached`: read a short while ago (drivers.ts). */
 export interface PhoneEntries {
   apps: Array<{ package: string; activity: string; label?: string; way?: 'adb' }>;
   settings: Array<{ action: string; package: string; activity?: string; label?: string; app?: 'needs' | 'takes'; way?: 'adb' }>;
