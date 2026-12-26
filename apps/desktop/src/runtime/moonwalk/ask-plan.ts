@@ -14,7 +14,7 @@ import type { RuntimeServices } from '../contracts.ts';
 import type { EngineTurnResult } from '../engines/types.ts';
 import { assertChargeAllowed } from '../accounts/paid-lock.ts';
 import { HELPER_DIR, runOnce } from '../decision/engine-runner.ts';
-import { MAX_ANSWER, type MoonTry } from './ask-key.ts';
+import { assertCurrent, MAX_ANSWER, type MoonTry } from './ask-key.ts';
 import type { MoonSeat } from './ask-seats.ts';
 import type { MoonQuestion } from './types.ts';
 
@@ -57,25 +57,39 @@ export function planLine(s: RuntimeServices): PlanLine {
   const send: PlanLine['send'] = async (seat, question, feed, signal) => {
     const kept = question.role === 'work' && s.engines.get(seat.model.engine).caps.sessions;
     if (kept) await opening;
+    const exact = question.role === 'check' || question.role === 'second-check';
+    if (exact) {
+      // The catalog combines accounts and can fill in missing efforts from priors. Check this plan's own listing.
+      assertCurrent(s, seat, true);
+      const listed = await s.engines.get(seat.model.engine).listModels(seat.account).catch(() => []);
+      if (signal.aborted || question.signal?.aborted) return { stop: 'interrupted', error: { code: 'cancelled', message: 'The job was stopped.' } };
+      if (!listed.some((model) => model.model === seat.model.model && model.efforts.includes(seat.effort))) {
+        return { stop: 'error', error: { code: 'unavailable', details: { local: true, sent: false },
+          message: `The plan could not confirm ${seat.model.name} at ${seat.effort} effort. The check was not sent.` } };
+      }
+    }
     const full = new AbortController();
     const most = (question.max ?? MAX_ANSWER) * CHARS_PER_TOKEN;
     // A CLI can retry behind the engine's back. Deltas from a discarded try are not commands.
     // Count them to bound the turn, but dispatch only the final text, once.
     let size = 0;
-    const run = (one: Talk | undefined): Promise<EngineTurnResult> => runOnce(s, seat.model.engine, { account: seat.account, model: seat.model.model, effort: seat.effort }, {
-      system: question.system,
-      ...(question.role === 'check' || question.role === 'second-check' ? { exact: true } : {}),
-      input: [{ type: 'text', text: one ? question.messages[question.messages.length - 1].content : asText(question.messages) }],
-      signal: AbortSignal.any([signal, full.signal]),
-      onEvent: (event) => {
-        if (event.type === 'text') {
-          size += event.delta.length;
-          if (size > most) full.abort();
-        } else if (event.type === 'limits') s.accounts.updateLimits(seat.account.id, event.limits);
-      },
-      ...(kept ? { keep: true as const } : {}),
-      ...(one ? { session: one.session } : {}),
-    });
+    const run = (one: Talk | undefined): Promise<EngineTurnResult> => {
+      assertCurrent(s, seat, exact);
+      return runOnce(s, seat.model.engine, { account: seat.account, model: seat.model.model, effort: seat.effort }, {
+        system: question.system,
+        ...(exact ? { exact: true, exactEffort: true } : {}),
+        input: [{ type: 'text', text: one ? question.messages[question.messages.length - 1].content : asText(question.messages) }],
+        signal: AbortSignal.any([signal, full.signal]),
+        onEvent: (event) => {
+          if (event.type === 'text') {
+            size += event.delta.length;
+            if (size > most) full.abort();
+          } else if (event.type === 'limits') s.accounts.updateLimits(seat.account.id, event.limits);
+        },
+        ...(kept ? { keep: true as const } : {}),
+        ...(one ? { session: one.session } : {}),
+      });
+    };
 
     let one = kept ? take(seat, question) : undefined;
     let result: EngineTurnResult;

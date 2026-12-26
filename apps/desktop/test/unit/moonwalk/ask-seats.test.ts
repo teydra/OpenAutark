@@ -30,6 +30,41 @@ test('each role runs on exactly the model and effort it was tested with, on the 
   ]);
 });
 
+test('a check reuses the plan, not the effort of a previous login choice on the same model', async () => {
+  const h = await company([claude]);
+  const login = pickSeat(h.services, 'pick-login');
+  assert.equal(pickSeat(h.services, 'second-check', new Set(), login).effort, 'medium');
+});
+
+test('both checks reject a plan that lost the required effort, even with a previous seat and a ChatGPT plan', async () => {
+  const h = await company([claude, codex]);
+  const first = pickSeat(h.services, 'check');
+  const second = pickSeat(h.services, 'second-check');
+  h.engine('claude').lists.set('claude', [
+    { model: first.model.model, name: first.model.name, efforts: [] },
+    { model: second.model.model, name: second.model.name, efforts: ['low', 'high'] },
+  ]);
+  await h.catalog.refresh({ force: true });
+  for (const [role, last] of [['check', first], ['second-check', second]] as const) {
+    const error = sentence(() => pickSeat(h.services, role, new Set(), last));
+    assert.equal(error.code, 'unavailable');
+    assert.equal(isPaidLock(error), false);
+  }
+});
+
+test('when only a key supports the check effort it still needs paid access, and cannot change the effort either', async () => {
+  const h = await company([claude, account('acc_key', 'anthropic', { secretId: 'sec_x' })], { paid: false });
+  const sonnet = { model: 'claude-sonnet-5-6', name: 'Claude Sonnet 5.6' };
+  h.engine('claude').lists.set('claude', [{ ...sonnet, efforts: ['medium'] }]);
+  await h.catalog.refresh({ force: true });
+  assert.equal(isPaidLock(sentence(() => pickSeat(h.services, 'check'))), true);
+  h.settings.update({ routing: { allowPaidFallback: true } });
+  assert.equal(said(pickSeat(h.services, 'check')), 'claude-sonnet-5-6 low key acc_key');
+  h.engine('anthropic').lists.set('anthropic', [{ ...sonnet, efforts: ['high'] }]);
+  await h.catalog.refresh({ force: true });
+  assert.equal(sentence(() => pickSeat(h.services, 'check')).code, 'unavailable');
+});
+
 test('a key the person entered runs the same models, also while paid use is off', async () => {
   const h = await company([entered('acc_key', 'anthropic')], { paid: false });
   assert.deepEqual(ROLES.map((role) => said(pickSeat(h.services, role))), [

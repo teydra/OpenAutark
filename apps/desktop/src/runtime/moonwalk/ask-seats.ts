@@ -48,24 +48,27 @@ export function pickSeat(s: RuntimeServices, role: MoonRole, out: ReadonlySet<st
   const access = modelAccess(s, out, 'decision', 'work');
   const avoided = defaultPolicy(s)?.avoid ?? [];
   const models = s.catalog.list().filter((model) => isChatModel(model) && !excludes(avoided, model));
-  const tested = models.filter((model) => (model.provider === 'claude' || model.provider === 'anthropic') && want.model.is.test(model.model));
-  const seat = (model: ModelInfo, account: Account, effort: Effort): MoonSeat =>
-    ({ account, model, effort, way: model.provider === 'anthropic' ? 'key' : 'plan', pays: access.pays(model, account) });
+  const tested = models.filter((model) => (model.provider === 'claude' || model.provider === 'anthropic')
+    && want.model.is.test(model.model) && (want.standIn || model.efforts.includes(want.effort)));
+  const seat = (model: ModelInfo, account: Account): MoonSeat => ({
+    account, model, effort: model.provider === 'codex' ? 'low' : want.effort,
+    way: model.provider === 'anthropic' ? 'key' : 'plan', pays: access.pays(model, account),
+  });
 
   const small = () => models.filter((model) => model.provider === 'codex');
   if (last && !last.pays) {
     const model = [...tested, ...(want.standIn ? small() : [])].find((one) => one.id === last.model.id);
     const account = model && access.autoFor(model).find((one) => one.id === last.account.id);
-    if (model && account && !access.pays(model, account)) return seat(model, account, last.effort);
+    if (model && account && !access.pays(model, account)) return seat(model, account);
   }
 
-  const seats = tested.flatMap((model) => access.autoFor(model).map((account) => seat(model, account, want.effort)))
+  const seats = tested.flatMap((model) => access.autoFor(model).map((account) => seat(model, account)))
     .sort((a, b) => Number(a.pays) - Number(b.pays) || Number(a.way === 'key') - Number(b.way === 'key'));
   if (seats[0]?.way === 'plan' && !seats[0].pays) return seats[0];
   if (want.standIn) {
     const entry = smallModel(s, runnableEntries(small(), access.autoFor));
     if (entry?.accounts[0]) {
-      const plan = seat(entry.model, entry.accounts[0], 'low');
+      const plan = seat(entry.model, entry.accounts[0]);
       if (!plan.pays || !seats[0]) return plan;
     }
   }

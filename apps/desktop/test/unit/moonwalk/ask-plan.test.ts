@@ -33,6 +33,7 @@ test('the work goes on in one conversation: a step says only its new message', a
   assert.deepEqual([t.turns[0].keep, t.turns[0].session, t.turns[1].session], [true, undefined, kept.session]);
   assert.equal(t.turns[0].model, 'claude-sonnet-5-6');
   assert.equal(t.turns[0].effort, 'low');
+  assert.equal(t.turns[0].exactEffort, undefined);
   assert.deepEqual(t.turns[0].tools, []);
   assert.deepEqual(t.ended, []);
   t.moon.close();
@@ -72,7 +73,58 @@ test('two checks run side by side, each in a program of its own', async () => {
   const check = { onLine: undefined, tries: 2 };
   assert.deepEqual(await Promise.all([t.ask({ role: 'check', ...check }), t.ask({ role: 'second-check', ...check })]), ['NO', 'NO']);
   assert.deepEqual(t.turns.map((turn) => `${turn.model} ${turn.effort}`).sort(), ['claude-haiku-5-5 medium', 'claude-sonnet-5-6 low']);
-  for (const turn of t.turns) assert.deepEqual([turn.keep, turn.session], [undefined, undefined]);
+  for (const turn of t.turns) assert.deepEqual([turn.keep, turn.session, turn.exactModel, turn.exactEffort], [undefined, undefined, true, true]);
+});
+
+test('a catalog default cannot replace the effort a plan says it does not support', async () => {
+  const t = await line((turn) => speaks(turn, ['YES']));
+  const model = 'claude-haiku-5-5';
+  t.h.engine('claude').lists.set(claude.id, [{ model, name: 'Claude Haiku 5.5', efforts: [] }]);
+  await t.h.catalog.refresh({ force: true });
+  assert.ok(t.h.catalog.list().find((one) => one.model === model)?.efforts.includes('medium'), 'the test prior fills the gap');
+  await assert.rejects(t.ask({ role: 'second-check', tries: 1 }), code('unavailable'));
+  assert.deepEqual([t.turns, t.bill, t.used], [[], [], []]);
+  assert.equal(t.h.accounts.get(claude.id)?.state, 'ok', 'missing effort is not a plan outage');
+});
+
+test('if the plan now lists only another effort, another model, or fails to answer, no check goes out', async () => {
+  const t = await line((turn) => speaks(turn, ['YES']));
+  const lists = t.h.engine('claude').lists;
+  const check = () => t.ask({ role: 'check', tries: 1 });
+  lists.set(claude.id, [{ model: 'claude-sonnet-5-6', name: 'Claude Sonnet 5.6', efforts: ['medium'] }]);
+  await assert.rejects(check(), code('unavailable'));
+  lists.set(claude.id, [{ model: 'claude-sonnet-5-5', name: 'Claude Sonnet 5.5', efforts: ['low'] }]);
+  await assert.rejects(check(), code('unavailable'));
+  lists.set(claude.id, new Error('the program did not answer'));
+  await assert.rejects(check(), code('unavailable'));
+  assert.deepEqual([t.turns, t.bill, t.used], [[], [], []]);
+});
+
+test('a plan switched off during the model list lookup never receives the question', async () => {
+  const t = await line((turn) => speaks(turn, ['YES']));
+  const engine = t.h.engine('claude');
+  const list = engine.listModels.bind(engine);
+  engine.listModels = async (account) => {
+    const models = await list(account);
+    t.h.accounts.upsert({ ...account, enabled: false }, false);
+    return models;
+  };
+  await assert.rejects(t.ask({ role: 'check', tries: 1 }), code('conflict'));
+  assert.deepEqual(t.turns, []);
+});
+
+test('a job stopped during the model list lookup never starts a late check', async () => {
+  const t = await line((turn) => speaks(turn, ['YES']));
+  const engine = t.h.engine('claude');
+  const list = engine.listModels.bind(engine);
+  const job = new AbortController();
+  engine.listModels = async (account) => {
+    const models = await list(account);
+    job.abort();
+    return models;
+  };
+  await assert.rejects(t.ask({ role: 'check', signal: job.signal }), code('cancelled'));
+  assert.deepEqual(t.turns, []);
 });
 
 test('an engine that hangs: the promise ends in time and the program is told to stop', async () => {
