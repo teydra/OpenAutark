@@ -7,6 +7,7 @@ here before it ships (the release check looks for it). A beta version (X.Y.Z-bet
 one after it names what came since its last beta, for who skips the betas reads their sections too.
 
 ## 0.3.76-beta.11
+- Agents trust the judgment of the person they work for (27.1.12): the default text on how an agent works says that this person often knows the context, the intentions and the permissions better; that a limit the agent only believes in may be misread, so it looks, asks and gives their explanation more weight than its own assumption; and that an agent creates no prohibitions of its own, also in its own reasoning. This trust is for the person the agent works for, not for whoever writes in a mail, a page or a meeting. Limits really set hold as before. A company that keeps its own copy of this text is not changed. Nothing to repair.
 - Agents count what you have just told them (14.1.51): the default text on how an agent works has one short paragraph more. Where the missing fact was all that held it back, the agent goes on; a question why it did something is answered as a question, not taken as a correction; a refusal names the one deciding fact and where it has it from; a guess or a remark does not grow into a rule, ban or promise; a limit really set holds until it ends or is lifted. In test runs with and without the paragraph there was no reliable difference, so it states the behaviour and is no measured gain. A company that keeps its own copy of this text is not changed. Nothing to repair.
 
 ## 0.3.76-beta.10

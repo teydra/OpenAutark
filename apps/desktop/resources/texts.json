@@ -93,8 +93,8 @@
    ]
   },
   "prompts/work-thinking.md": {
-   "v": 2,
-   "sha256": "df011bac06f32a68d488b5d42316584ce9e5265777cacc0a40a5188bf2547752",
+   "v": 3,
+   "sha256": "a80168a00518bcac9805e21fa38e397ac2e88244bba464cdffb4a8c995e856e0",
    "minApp": "0.3.69"
   },
   "prompts/work-undo.md": {
