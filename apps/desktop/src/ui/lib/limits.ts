@@ -3,12 +3,13 @@
 // with its clock time ("resets in 2 h 14 min (14:27)"), the rail's 5-hour ring and short wait ("42m", B-078), the slots of a plan row
 // (5-hour limit, Weekly – '–' while a reading is missing; no 5-hour slot once a reading has no 5-hour window, #28; Monthly in the
 // place of Weekly on a plan that counts by the month alone, 2.1.118) and the
-// banked Codex resets (count, the credit a reset uses and when it expires, the confirm and outcome texts).
+// limit resets: what each plan's provider offers (a banked reset used here, a link to its own page, or none), and the banked
+// Codex resets (count, the credit a reset uses and when it expires, the confirm and outcome texts).
 // Owns: these display rules. Never: fetches, estimates or changes a limit – every number comes from
 // the runtime's readings (an unknown or passed reading is '–', never 0 % or 100 %).
 
 import { monthlyPlan, quotaResetAt } from '../../shared/model/plan-quota.ts';
-import type { AccountLimits, LimitResets, LimitWindow, ResetCredit } from '../../shared/model/providers.ts';
+import type { AccountLimits, LimitResets, LimitWindow, ProviderId, ResetCredit } from '../../shared/model/providers.ts';
 import type { ResetOutcome } from '../../shared/api/methods-providers.ts';
 import { locale, relative, relativeDay, resetTime, time } from './format.ts';
 
@@ -139,6 +140,43 @@ export function otherWindows(limits: AccountLimits | undefined, now: number): st
   return (limits?.windows ?? []).filter((window) => !slots.includes(window.name)).map((window) => `${windowLabel(window.name)} · ${windowText(window, now)}`);
 }
 
+// ------------------------------------------------------------------ limit resets: what each provider offers
+
+/** A way to get a used-up limit back early: redeemed here, on the provider's own page, or not at all. */
+export type ResetOffer =
+  | { kind: 'banked' }
+  | { kind: 'link'; label: string; url: string; note: string }
+  | { kind: 'none' };
+
+const NONE = { kind: 'none' } as const; // not typed as ResetOffer: planReset hands it out where 'banked' is excluded
+
+/**
+ * One line per plan provider (checked 26.12.2026). Claude's resets work only on claude.ai and in its apps, and no program
+ * can read them (support.claude.com/en/articles/17007452): a link, never a count and never "none".
+ */
+export const PLAN_RESETS: Partial<Record<ProviderId, ResetOffer>> = {
+  codex: { kind: 'banked' },
+  claude: { kind: 'link', label: 'Reset on claude.ai', url: 'https://claude.ai/settings/usage', note: 'If Claude gave your plan a reset, use it there.' },
+  antigravity: NONE,
+  'gemini-cli': NONE,
+  copilot: NONE,
+  'kimi-cli': NONE,
+  'grok-cli': NONE,
+};
+
+export const NO_RESET = 'No reset available';
+
+/**
+ * What one plan shows: its banked count, the provider's page or NO_RESET; undefined where nothing can be said (no plan
+ * provider, or a Codex plan whose limits were never read).
+ */
+export function planReset(provider: ProviderId, limits: AccountLimits | undefined): Exclude<ResetOffer, { kind: 'banked' }> | { kind: 'banked'; count: number } | undefined {
+  const offer = PLAN_RESETS[provider];
+  if (offer?.kind !== 'banked') return offer;
+  const count = resetCount(limits?.resets) ?? 0;
+  return count > 0 ? { kind: 'banked', count } : limits ? NONE : undefined;
+}
+
 // ------------------------------------------------------------------ banked resets (Codex)
 
 /** The available count; undefined when the provider never reported resets. */
@@ -179,6 +217,6 @@ export function resetConfirmText(resets: LimitResets | undefined, now: number): 
 /** The toast after the provider answered; 'alreadyRedeemed' (this attempt went through before) counts as done. */
 export function resetOutcomeText(outcome: ResetOutcome): { title: string; body?: string; ok: boolean } {
   if (outcome === 'reset' || outcome === 'alreadyRedeemed') return { title: 'Limits reset', ok: true };
-  if (outcome === 'nothingToReset') return { title: 'Nothing to reset', body: 'No limit window can be reset right now.', ok: false };
+  if (outcome === 'nothingToReset') return { title: 'Nothing to reset', body: 'Your limits are not used enough for a reset yet. The reset is kept.', ok: false };
   return { title: 'No reset available', body: 'This account has no reset left.', ok: false };
 }

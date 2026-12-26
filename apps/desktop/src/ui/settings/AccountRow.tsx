@@ -5,7 +5,8 @@
 // usage – "Paid extra usage on" also shows closed). Where the company has other people a plan says who uses it, always in
 // sight: "Only me" (Account.thisPcOnly: all of the person's own devices), "CEOs" or "Everyone" (CEO 23.12.2026, plan-users.ts). Then a plan login's "+ API key" or, at a key no person entered
 // while paid use is off, "Let agents use it" (22.12.2026, charge.ts keyWaits), one action slot (Sign in /
-// Replace key / Use reset / Plan credits), On/Off and the "…" menu (also the right-click menu). Another login of a plan
+// Replace key / Use reset / Plan credits), a signed-in plan without a banked reset says where to reset or that none is available
+// (lib/limits.ts planReset), On/Off and the "…" menu (also the right-click menu). Another login of a plan
 // is its tile in ModelSetup.tsx, not a menu item here. The ChatGPT Live voice switch lives in Settings › Models › Calling.
 // Owns: the row. Never: shows tokens or invents limits (unknown = '–').
 
@@ -17,7 +18,7 @@ import { creditsPossible, keyWaits } from '../../shared/model/charge.ts';
 import { EngineIcon, Icon } from '../lib/icons.tsx';
 import { openContextMenu } from '../lib/context-menu.tsx';
 import { askText, confirm } from '../lib/dialog.tsx';
-import { dailyLines, limitSlots, nextCredit, otherWindows, resetButtonLabel, resetClock, resetConfirmText, resetCount, resetExpiryText, resetOutcomeText } from '../lib/limits.ts';
+import { dailyLines, limitSlots, NO_RESET, nextCredit, otherWindows, planReset, resetButtonLabel, resetClock, resetConfirmText, resetExpiryText, resetOutcomeText } from '../lib/limits.ts';
 import { colleagues } from '../lib/people.ts';
 import { planInk } from '../lib/plan-ink.ts';
 import type { MenuItem, MenuSection } from '../lib/popover.tsx';
@@ -73,7 +74,7 @@ function ResetButton(props: { account: Account }) {
   };
   return (
     <Button variant="secondary" class="small account-reset" busy={busy} disabled={!account.enabled}
-      title={resetExpiryText(nextCredit(resets, Date.now()))} onClick={() => void use()}>{resetButtonLabel(resets)}</Button>
+      title={account.enabled ? resetExpiryText(nextCredit(resets, Date.now())) : 'Turn this plan on to use it'} onClick={() => void use()}>{resetButtonLabel(resets)}</Button>
   );
 }
 
@@ -164,6 +165,7 @@ export function AccountRow(props: { account: Account; siblings: readonly Account
   const signedIn = account.state !== 'needs_login'; // a signed-out plan row shows its sign-in line, nothing about quota or paid extra
   const extra = signedIn ? extraUsageView(account) : undefined; // a plan login: the switch for the provider's extra usage, or why it has none
   const credits = creditsPossible(account); // an Anthropic/OpenAI key: no sign-in, no reset in its slot
+  const reset = cli && signedIn ? planReset(account.provider, account.limits) : undefined; // keys and local servers are no plan
   // the runtime takes a person's switching on as their yes to this key (rpc/handlers/providers.ts accounts.update)
   const waits = !newKey && settings.value?.routing.allowPaidFallback === false && keyWaits(account) && listed.some((model) => !model.functions?.length);
   const menu = (): MenuSection[] => {
@@ -199,6 +201,8 @@ export function AccountRow(props: { account: Account; siblings: readonly Account
         {!plan && dailyLines(account.limits, now).map((line) => <div key={line} class={`account-credits-hint account-quota ${planInk(account.provider)}`}>{line}</div>)}
         {plan && signedIn && <LimitBars account={account} />}
         {extra?.possible && account.extraUsage === true && <div class="account-paid">Paid extra usage on</div>}
+        {reset?.kind === 'none' && <div class="account-reset-line">{NO_RESET}</div>}
+        {reset?.kind === 'link' && <div class="account-reset-line"><a href={reset.url} target="_blank" rel="noreferrer">{reset.label}</a> · {reset.note}</div>}
         {share && (
           <div class="account-share" title={share.title}>
             <span>Who uses it</span>
@@ -225,12 +229,12 @@ export function AccountRow(props: { account: Account; siblings: readonly Account
       {props.onAddKey && <Button variant="ghost" class="small account-add-key" disabled={busy} onClick={props.onAddKey}>+ API key</Button>}
       {waits && <Button variant="secondary" class="small account-add-key account-key-yes" title="Agents may work on this key when no plan can. It is billed per use." disabled={busy} onClick={() => update({ enabled: true })}>Let agents use it</Button>}
       <span class="account-slot">
-        {!account.enabled ? null
+        {!account.enabled ? (reset?.kind === 'banked' ? <ResetButton account={account} /> : null) // shown switched off too, disabled
           : props.download ? <ActionButton class="account-install" label="Install" busy={busy || Boolean(getting)} onClick={() => install(props.download!)} />
           : signIn && needsSignIn(account)
           ? <ActionButton class="account-sign-in" label="Sign in" disabled={busy} onClick={() => void startLogin(account.id)} />
           : newKey ? <ActionButton class="account-replace-key" label="Replace key" disabled={busy} onClick={() => void replaceKey(account)} />
-          : signIn && account.provider === 'codex' && (resetCount(account.limits?.resets) ?? 0) > 0 ? <ResetButton account={account} />
+          : reset?.kind === 'banked' ? <ResetButton account={account} />
           : credits ? (
             <label class="account-credits" title={CREDITS_HINT}>
               <span>Plan credits</span>
