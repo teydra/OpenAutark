@@ -208,7 +208,7 @@ export async function visionImage(s: VisionServices, input: { fileId: string; mi
  * in this process while the analyzer can do it: a big PNG would hold up every agent for seconds). Throws a
  * WorkforceError (not an image, too big …).
  */
-export async function visionFile(s: VisionServices, file: string): Promise<ShownImage & { name: string; bytes: number }> {
+export async function visionFile(s: VisionServices, file: string, conversationId?: string): Promise<ShownImage & { name: string; bytes: number }> {
   const name = path.basename(file);
   const head = await headOf(file);
   const mime = visionMime(detectMime(head.subarray(0, 64 * 1024), name));
@@ -219,7 +219,7 @@ export async function visionFile(s: VisionServices, file: string): Promise<Shown
   const asIs = async () => ({ data: await readBounded(file), mime, width: facts.width, height: facts.height, converted: false, cut: false, name, bytes });
   if (fitsAsIs(facts)) return asIs();
   if (s.host?.media?.image) {
-    const ref = await s.files.putPath(file, mime);
+    const ref = await s.files.putPath(file, mime, conversationId);
     try {
       return { ...await visionImage(s, { fileId: ref.id, mime }), name, bytes };
     } finally {
@@ -236,12 +236,12 @@ export async function visionFile(s: VisionServices, file: string): Promise<Shown
  * 16.12.2026: an image a tool answers with (a page screenshot, an app's picture) for a model, bounded like an attachment: as it
  * is when it fits, else a copy (stored for the converter, queued for clean-up); a line when nothing can be shown.
  */
-export async function visionPart(s: VisionServices, part: { mime: string; dataBase64: string }): Promise<{ type: 'image'; mime: string; dataBase64: string } | { type: 'text'; text: string }> {
+export async function visionPart(s: VisionServices, part: { mime: string; dataBase64: string }, conversationId?: string): Promise<{ type: 'image'; mime: string; dataBase64: string } | { type: 'text'; text: string }> {
   const data = Buffer.from(part.dataBase64, 'base64');
   const mime = visionMime(part.mime);
   if (fitsAsIs({ mime, bytes: data.length, ...headFacts(data.subarray(0, HEADER_BYTES), mime) })) return { type: 'image', mime, dataBase64: part.dataBase64 };
   try {
-    const ref = await s.files.put(data, `tool-image.${mime.split('/')[1] ?? 'img'}`, mime);
+    const ref = await s.files.put(data, `tool-image.${mime.split('/')[1] ?? 'img'}`, mime, conversationId);
     try {
       const shown = await visionImage(s, { fileId: ref.id, mime });
       return { type: 'image', mime: shown.mime, dataBase64: Buffer.from(shown.data).toString('base64') };

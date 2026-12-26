@@ -1,5 +1,6 @@
 // Media library service: keeps one `media` row (+ media_fts) per stored file, links it to the
-// chat a message first attaches or shows it in (attachments and fileIds in its ```ui blocks,
+// working chat for a CEO's own 1:1 when there are several CEOs, otherwise the first chat
+// to show it (attachments and fileIds in its ```ui blocks,
 // e.g. agent outputs stored by media/outputs.ts), probes header facts in the background (image
 // size, duration, video size, PDF pages – one file at a time, event-driven), lists/searches media
 // by name, description and tags and stores human/agent descriptions, emitting media.upserted for
@@ -22,6 +23,7 @@ import type { MediaUses } from '../../shared/model/media-uses.ts';
 import type { FileRef } from '../../shared/model/system.ts';
 import type { RuntimeServices } from '../contracts.ts';
 import type { MediaApi } from '../rpc/extras.ts';
+import { ownChats } from '../chat/own-pair.ts';
 import { FileRepo } from '../store/files.ts';
 import { deleteFile, usesOf } from './delete.ts';
 import { MediaLibrary } from './library.ts';
@@ -112,7 +114,11 @@ export class MediaService implements MediaApi {
   onFileStored(file: FileRef, ctx?: { conversationId?: string }): void {
     try {
       if (this.previews.owns(file.id)) return; // a video's own preview copy is no medium of its own
-      this.record(file, ctx?.conversationId);
+      // A tool copy may never appear in a message. Scope it before even its first event, but
+      // never turn a group's incidental copies into searchable media for every agent in it.
+      const id = ctx?.conversationId;
+      const own = id ? ownChats(this.deps.services()) : undefined;
+      this.record(file, id && own?.several && own.inChat(id) ? id : undefined);
     } catch (error) {
       this.safeLog('media row not recorded', { id: file.id, error: String(error) });
     }
@@ -158,10 +164,11 @@ export class MediaService implements MediaApi {
       fileId: file.id, name: file.name, mime: file.mime, kind: kindOf(file.mime), conversationId,
       width: file.width, height: file.height, durationMs: file.durationMs, now,
     });
-    const linked = !created && conversationId ? this.repo.link(file.id, conversationId, now) : false;
+    // Reusing bytes for a tool must not claim an existing global file. An actual message
+    // or generation still links a previously unlinked row (linkMessage, storeForRun).
     const info = this.repo.get(file.id);
     if (!info) return;
-    if (created || linked) this.library.emit(info);
+    if (created) this.library.emit(info);
     if (needsProbe(info)) this.enqueue(file.id);
     else if (info.kind === 'video') this.previews.consider(file.id);
   }
