@@ -1,6 +1,6 @@
 // Hash router for the single shell. Views:
 //   #/tasks[/<taskId>][?date=<YYYY-MM-DD>][&owner=<agentId>] (the default) · #/chats · #/chat/<id> · #/calls (the Calls page)
-//   · #/dashboard (a plugin's dashboard, or the ways to one: plugins/DashboardView.tsx)
+//   · #/dashboard[/<plugin>] (that plugin's dashboard, else the first in the bar, or the ways to one: plugins/DashboardView.tsx)
 //   · #/team[/<agentId>] · #/team/<agentId>/activity · #/team/<agentId>/split/<splitId> · #/team/person/<personId>
 //   · #/team/person/new (F13: Add person – a page, person ids are 'per_…')
 //   · #/settings[/<page>]  (a split's page under its agent; a Settings page, or an older name mapped to the page that
@@ -29,7 +29,7 @@ import { SETTINGS_PAGES, type SettingsPage } from '../../shared/model/settings-p
 
 export type Route =
   | { view: 'chats' }
-  | { view: 'dashboard' }
+  | { view: 'dashboard'; id?: string }
   | { view: 'calls'; chat?: string; settings?: string }
   | { view: 'meeting'; chat: string; messages?: true; settings?: true }
   | { view: 'chat'; id: string }
@@ -82,7 +82,7 @@ export function parseRoute(hash: string): Route {
     case 'chat': return parts[1] ? { view: 'chat', id: parts[1] } : { view: 'chats' };
     case 'chats': return { view: 'chats' };
     case 'meeting': return !parts[1] ? { view: 'calls' } : { view: 'meeting', chat: parts[1], ...(parts[2] === 'chat' ? { messages: true as const } : parts[2] === 'settings' ? { settings: true as const } : {}) }; // 3.1.184: a room's meeting screen
-    case 'dashboard': return { view: 'dashboard' };
+    case 'dashboard': return parts[1] ? { view: 'dashboard', id: parts[1] } : { view: 'dashboard' };
     case 'calls': return parts[1] && parts[2] === 'settings' ? { view: 'calls', settings: parts[1] } : parts[1] ? { view: 'calls', chat: parts[1] } : { view: 'calls' }; // Calls rebuilt 07.12.2026: the Calls page; 3.1.91: a chat opened from it
     case 'tasks': {
       const search = new URLSearchParams(query);
@@ -123,6 +123,7 @@ export function formatRoute(route: Route): string {
   const enc = encodeURIComponent;
   switch (route.view) {
     case 'chat': return `#/chat/${enc(route.id)}`;
+    case 'dashboard': return route.id ? `#/dashboard/${enc(route.id)}` : '#/dashboard';
     case 'tasks': {
       const query = [route.date && `date=${enc(route.date)}`, route.owner && `owner=${enc(route.owner)}`].filter(Boolean).join('&');
       return `#/tasks${route.task ? `/${enc(route.task)}` : ''}${query ? `?${query}` : ''}`;

@@ -329,16 +329,17 @@ export function receiveSettings(next: Settings): void {
 }
 let missed: Settings | undefined;
 
+/** A change over what is there, as the PC merges it (runtime/settings/validate.ts): objects into each other, a list or a value replaces. */
+function changed(base: unknown, patch: unknown): unknown {
+  const plain = (value: unknown): value is Record<string, unknown> => typeof value === 'object' && value !== null && !Array.isArray(value);
+  if (!plain(base) || !plain(patch)) return patch;
+  return { ...base, ...Object.fromEntries(Object.entries(patch).map(([key, value]) => [key, changed(base[key], value)])) };
+}
+
 /** Optimistic settings change (local first, then persisted; reverts on error). */
 export async function updateSettings(patch: SettingsPatch): Promise<void> {
   const before = settings.value;
-  if (before) {
-    const next = { ...before } as Record<string, unknown>;
-    for (const [key, value] of Object.entries(patch)) {
-      next[key] = { ...(before as unknown as Record<string, object>)[key], ...(value as object) };
-    }
-    settings.value = next as unknown as Settings;
-  }
+  if (before) settings.value = changed(before, patch) as Settings;
   unanswered++;
   let saved: Settings;
   try {
