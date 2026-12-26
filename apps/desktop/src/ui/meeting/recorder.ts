@@ -175,31 +175,50 @@ function tellEnd(error: unknown): void {
 /** Records the call this window is in until stopRecording(), the call's end or this window leaving it. Call from the click. */
 export async function startRecording(conversationId: string, callId: string, wish: string): Promise<void> {
   if (starting || ownRecording.peek()) return;
+  const mix = new CallMix(conversationId, callId);
   starting = true;
   startingIn.value = callId;
-  const mix = new CallMix(conversationId, callId);
+  // Neither opening the microphone nor asking for the sign is sure to answer. Watch this stay from
+  // the start. Once the recorder runs, the same watcher ends it with its last WebM piece instead.
+  let leave: (() => void) | undefined;
+  let gone = false;
+  let cancel!: () => void;
+  const left = new Promise<void>((resolve) => { cancel = resolve; });
+  const off = effect(() => {
+    if (inCallHere(conversationId) && liveCalls.value.some((one) => one.callId === callId && one.state === 'running')) return;
+    gone = true;
+    if (leave) leave();
+    else { mix.close(); cancel(); }
+  });
+  const stopLate = (id: string) => rpc.call('calls.recordStop', { id }).catch(() => undefined);
   try {
-    const noMic = await mix.openOwn().then(() => false, () => true);
-    const { id, numbered } = await rpc.call('calls.recordStart', { conversationId, callId, ...(wish.trim() ? { wish: wish.trim() } : {}) });
-    let over = false;
-    let off = () => undefined as void;
-    const ended = () => { over = true; off(); stop = undefined; if (ownRecording.peek()?.id === id) ownRecording.value = null; };
+    if (gone) return;
+    const noMic = await Promise.race([mix.openOwn().then(() => false, () => true), left]);
+    if (gone) return;
+    const ask = rpc.call('calls.recordStart', { conversationId, callId, ...(wish.trim() ? { wish: wish.trim() } : {}) });
+    const answer = await Promise.race([ask, left]);
+    if (!answer || gone) {
+      void ask.then(({ id }) => stopLate(id), () => undefined);
+      return;
+    }
+    const { id, numbered } = answer;
+    const ended = () => { off(); stop = undefined; if (ownRecording.peek()?.id === id) ownRecording.value = null; };
     const { feed, finish, forget } = recordingEnd(callId, id, numbered, {
       call: rpc.call, end: () => mix.end(), close: () => mix.close(), ended, tellEnd,
     });
-    try { mix.begin(feed); } catch (error) { forget(); void rpc.call('calls.recordStop', { id }).catch(() => undefined); throw error; }
+    try { mix.begin(feed); } catch (error) { forget(); void stopLate(id); throw error; }
+    leave = () => { void finish(true); };
     stop = () => finish(false);
     ownRecording.value = { conversationId, callId, id };
-    off = effect(() => {
-      const here = inCallHere(conversationId) && liveCalls.value.some((call) => call.callId === callId && call.state === 'running');
-      if (!here) void finish(true);
-    });
-    if (over) off();
     if (noMic) pushToast({ title: 'Your microphone is not in the recording', body: 'It could not be opened. Everybody else is recorded.', tone: 'error' });
   } catch (error) {
     mix.close();
-    throw error;
-  } finally { starting = false; startingIn.value = null; }
+    if (!gone) throw error;
+  } finally {
+    if (!leave) off();
+    starting = false;
+    startingIn.value = null;
+  }
 }
 
 /** Stops it; the message comes into the meeting's chat. */

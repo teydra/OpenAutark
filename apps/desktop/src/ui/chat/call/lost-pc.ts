@@ -47,6 +47,16 @@ export async function leaveCall(call: typeof rpc.call, callId: string, dropped =
   }
 }
 
+/** realtimeClose hangs up too. Take this recording at the tap, never a later one if realtimeOpen answers after a redial. */
+export function realtimeCloser(call: typeof rpc.call, callId?: string): (sessionId: string) => void {
+  const drain = callId && beforeLeaving(callId);
+  return (sessionId) => {
+    const close = () => { void call('calls.realtimeClose', { sessionId }).catch(() => undefined); };
+    if (drain) void drain.then(close, close);
+    else close();
+  };
+}
+
 /**
  * Why the call that left the PC's list is over here: CALL_LOST when its row still has no end – the PC that held it is gone
  * (runtime/calls/ring.ts goesOn) – or when the connection lost the question, and this device leaves it, so that its next call
