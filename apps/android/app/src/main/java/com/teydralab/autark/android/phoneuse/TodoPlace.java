@@ -69,13 +69,41 @@ final class TodoPlace {
     static int sideX(boolean left, int width, int screenWidth) { return left ? 0 : Math.max(0, screenWidth - width); }
 
     /**
-     * The panel's corner next to the dot: beside it on the side with more room (its top at the dot's top), whole on the
-     * screen. Returns {x, y}.
+     * The opening panel's x and width, so that its mark, `inset` px in from one side, stays over the dot's middle: to the
+     * right of the dot on the left half and to the left on the right half; to the other side when only there the whole
+     * width fits; and where it fits on neither side, to the roomier one and that much narrower. A dot at the very edge
+     * keeps the panel whole on the screen. Returns {x, width, 1 when the mark is at the panel's left}.
      */
-    static int[] panel(int dotX, int dotY, int dotSize, int width, int height, int screenWidth, int screenHeight) {
-        boolean right = dotX + dotSize / 2 < screenWidth / 2;
-        int x = right ? dotX : dotX + dotSize - width;
-        return new int[] { clamp(x, width, screenWidth), clamp(dotY, height, screenHeight) };
+    static int[] openSide(int dotX, int dotSize, int full, int inset, int screenWidth) {
+        int mid = dotX + dotSize / 2;
+        int roomRight = screenWidth - (mid - inset), roomLeft = mid + inset;
+        boolean right = left(dotX, dotSize, screenWidth);
+        if ((right ? roomRight : roomLeft) < full) right = (right ? roomLeft : roomRight) >= full ? !right : roomRight >= roomLeft;
+        int width = Math.min(Math.min(full, right ? roomRight : roomLeft), screenWidth);
+        return new int[] { clamp(right ? mid - inset : mid + inset - width, width, screenWidth), width, right ? 1 : 0 };
+    }
+
+    /**
+     * The opening panel's y, so that its head's mark stays over the dot's middle: the head on top (the mark `markTop` px
+     * under the panel's top); where the panel does not fit below that but does above, the head goes to the bottom (the mark
+     * `markBottom` px above the panel's bottom). Never above `floor` while it fits (below). Returns {y, 1 when the head
+     * goes to the bottom}.
+     */
+    static int[] openTop(int dotY, int dotSize, int height, int markTop, int markBottom, int floor, int room) {
+        int mid = dotY + dotSize / 2;
+        int down = mid - markTop, up = mid + markBottom - height;
+        boolean flip = down + height > room && up >= Math.max(0, floor);
+        return new int[] { below(flip ? up : down, height, floor, room), flip ? 1 : 0 };
+    }
+
+    /**
+     * The dot's stored place, taken on a screen of fromWidth × fromHeight, on today's: at the same distance from the side
+     * it is nearer to and at the same share of the height, whole on the screen. {x, y}.
+     */
+    static int[] turned(int x, int y, int size, int fromWidth, int fromHeight, int screenWidth, int screenHeight) {
+        if (fromWidth != screenWidth && !left(x, size, fromWidth)) x = screenWidth - (fromWidth - x);
+        if (fromHeight != screenHeight && fromHeight > size) y = Math.round(y * (float) (screenHeight - size) / (fromHeight - size));
+        return new int[] { clamp(x, size, screenWidth), clamp(y, size, screenHeight) };
     }
 
     /** The open panel dragged by (dx, dy) from where the finger came down (FCMWUW6A 30.11.2026), whole on the screen. {x, y}. */

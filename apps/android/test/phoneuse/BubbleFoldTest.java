@@ -42,15 +42,14 @@ public final class BubbleFoldTest {
         check(!TodoPlace.overBin(540, 2110, 540, 2110, null, 135), "no target, no drop");
     }
 
-    /** The panel's outer edge on the x's side is the dot's outer edge, wherever the dot is and the panel has room. */
+    /** The panel's mark lies over the dot's middle wherever the dot is: nothing jumps sideways when it opens. */
     private static void corner() {
-        int dot = 120, width = 700, screen = 1080;
-        for (int x = 0; x <= screen - dot; x += 10) {
-            boolean left = TodoPlace.left(x, dot, screen);
-            int at = TodoPlace.panel(x, 300, dot, width, 400, screen, 2400)[0];
-            boolean room = left ? x + width <= screen : x + dot - width >= 0;
-            if (room) check(left ? at == x : at + width == x + dot, "the x's corner is not the dot's at " + x);
-            else check(at == (left ? screen - width : 0), "without room the panel stays whole on the screen at " + x);
+        int dot = 120, width = 700, screen = 1080, inset = 72;
+        for (int x = inset - dot / 2; x <= screen - inset - dot / 2; x += 10) {
+            int[] at = TodoPlace.openSide(x, dot, width, inset, screen);
+            int mark = at[2] == 1 ? at[0] + inset : at[0] + at[1] - inset;
+            check(mark == x + dot / 2, "the mark is not over the dot at " + x);
+            check(at[0] >= 0 && at[0] + at[1] <= screen, "the panel stays whole on the screen at " + x);
         }
     }
 
@@ -64,8 +63,9 @@ public final class BubbleFoldTest {
 
         // the x: the side is taken from the dot's place, before the panel moves there
         String show = part(button, "private void show(Look next) {", "private void closeAt(");
-        check(show.contains("if (opening) closeAt(TodoPlace.left(params.x, dp(DOT_DP), screen[0]));")
-                && show.indexOf("closeAt(") < show.indexOf("TodoPlace.panel(params.x"), "the x goes to the dot's side when the panel opens");
+        check(show.contains("closeAt(side[2] == 1);") && show.indexOf("TodoPlace.openSide(params.x - room[0]") < show.indexOf("closeAt(")
+                && show.indexOf("closeAt(") < show.indexOf("TodoPlace.openTop(params.y - room[1]") && show.contains("headAt(top[1] == 1, top[1] == 0 && top[0] - agentFloor() < dp(QUICK_ROOM_DP));"),
+                "the mark goes to the dot's side and height when the panel opens");
         String corner = part(button, "private void closeAt(boolean left) {", "private View surface()");
         check(corner.contains("head.removeView(closeIcon);\n        head.addView(closeIcon, left ? 0 : head.getChildCount());"), "first or last in the head");
         check(!button.contains("callLine"), "no line under Call (Stanislaus, 20.12.2026: no explaining texts)");

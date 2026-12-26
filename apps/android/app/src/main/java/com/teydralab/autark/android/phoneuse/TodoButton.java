@@ -514,6 +514,8 @@ final class TodoButton {
     private ImageView callIcon;
     /** The panel's x: it stands where the dot was (closeAt). */
     private View closeIcon;
+    private int openWidth, openRoom; // the open panel's width and the screen width it was chosen for (openSide)
+    private boolean headBelow, headFirst; // the panel's head stands under the rest, or over all of it (headAt)
     /** The panel's window while it folds into the dot's spot; its touches do nothing any more. */
     private BubbleTyping folding;
     /** The open panel in the bubble's own window, where it stands unless something needs its app window (inWindow), else null. */
@@ -548,7 +550,8 @@ final class TodoButton {
     private static final long LINES_MS = 4_000;
     /** A list that just moved takes no tap for this long: the finger meant the row that stood there. */
     private static final long SETTLE_MS = 400;
-    private static final int ROW_LINES = 3;
+    private static final int ROW_LINES = 2; // the panel opens small: two lines a row, about two rows, the rest by scrolling
+    private static final int QUICK_ROOM_DP = 184; // the quick area as it opens: a short list and the doors under it
     private LinearLayout quick;
     private ImageView quickArrow;
     private boolean showingSettings;
@@ -749,7 +752,7 @@ final class TodoButton {
     void dodgeAgent() {
         if (closed || root == null || params == null || look != Look.DOT || dotDragged) return;
         int[] screen = screen();
-        int stored = TodoPlace.clamp(place.getInt("y", screen[1] / 3), dp(DOT_DP), screen[1]);
+        int stored = TodoPlace.clamp(resting()[1], dp(DOT_DP), screen[1]);
         int bottom = service.agentBottom();
         int y = TodoPlace.clearOf(stored, dp(DOT_DP), service.agentTop(), bottom > 0 ? bottom + dp(4) : 0, screen[1]);
         dot.setVisibility(y == TodoPlace.HIDDEN ? View.INVISIBLE : View.VISIBLE);
@@ -765,7 +768,9 @@ final class TodoButton {
             if (activity != null) resizePanel();
             else if (over != null) { over.turned(windows); resizePanel(); }
             else if (look == Look.DOT) {
-                params.x = TodoPlace.clamp(params.x, dp(DOT_DP), screen()[0]);
+                int[] at = resting();
+                params.x = at[0];
+                params.y = at[1];
                 update();
                 dodgeAgent();
             } else if (look == Look.TAB) show(Look.TAB);
@@ -884,6 +889,24 @@ final class TodoButton {
 
     private int[] screen() {
         if (activity != null || over != null) return new int[] { room()[2], room()[3] };
+        return display();
+    }
+
+    /** The dot's stored place on today's screen: after a turn still on its side and at its share of the height. */
+    private int[] resting() {
+        int[] display = display();
+        int size = dp(DOT_DP);
+        return TodoPlace.turned(place.getInt("x", display[0] - size - dp(8)), place.getInt("y", display[1] / 3), size,
+                place.getInt("sw", display[0]), place.getInt("sh", display[1]), display[0], display[1]);
+    }
+
+    /** Stores the dot's place together with the screen it was taken on (resting). */
+    private void keepPlace(SharedPreferences.Editor edit, int x, int y) {
+        int[] display = display();
+        edit.putInt("x", x).putInt("y", y).putInt("sw", display[0]).putInt("sh", display[1]).apply();
+    }
+
+    private int[] display() {
         if (Build.VERSION.SDK_INT >= 30) {
             android.graphics.Rect bounds = windows.getCurrentWindowMetrics().getBounds();
             return new int[] { bounds.width(), bounds.height() };
@@ -920,9 +943,9 @@ final class TodoButton {
         params.gravity = Gravity.TOP | Gravity.START;
         inScreen(params);
         boolean asTab = place.getBoolean("tab", false);
-        int[] screen = screen();
-        params.x = TodoPlace.clamp(place.getInt("x", screen[0] - dp(DOT_DP) - dp(8)), dp(DOT_DP), screen[0]);
-        params.y = TodoPlace.clamp(place.getInt("y", screen[1] / 3), dp(DOT_DP), screen[1]);
+        int[] at = resting();
+        params.x = at[0];
+        params.y = at[1];
         try { windows.addView(root, params); } catch (RuntimeException error) { capture.bind(); root = null; params = null; return; }
         show(asTab ? Look.TAB : Look.DOT);
         renderCall(); // a window that came back during a call shows it
@@ -1008,8 +1031,8 @@ final class TodoButton {
         boolean asTab = place.getBoolean("tab", false);
         int w = dp(asTab ? TAB_W_DP : DOT_DP), h = dp(asTab ? TAB_H_DP : DOT_DP);
         int x = asTab ? TodoPlace.sideX(place.getBoolean("left", false), w, screen[0])
-                : TodoPlace.clamp(place.getInt("x", screen[0] - dp(DOT_DP + 8)), w, screen[0]);
-        int y = TodoPlace.clamp(place.getInt("y", screen[1] / 3), h, screen[1]);
+                : TodoPlace.clamp(resting()[0], w, screen[0]);
+        int y = TodoPlace.clamp(resting()[1], h, screen[1]);
         android.graphics.Rect at = new android.graphics.Rect();
         for (android.view.accessibility.AccessibilityWindowInfo window : service.getWindows()) {
             if (window.getType() != android.view.accessibility.AccessibilityWindowInfo.TYPE_APPLICATION || window.getParent() == null) continue;
@@ -1111,17 +1134,27 @@ final class TodoButton {
                 int side = (left ? Gravity.START : Gravity.END) | Gravity.CENTER_VERTICAL;
                 if (at.gravity != side) { at.gravity = side; bar.setLayoutParams(at); }
             }
-            params.y = TodoPlace.clamp(place.getInt("y", screen[1] / 3), dp(TAB_H_DP), screen[1]);
+            params.y = TodoPlace.clamp(resting()[1], dp(TAB_H_DP), screen[1]);
         } else if (next == Look.DOT) {
-            params.x = TodoPlace.clamp(place.getInt("x", screen[0] - dp(DOT_DP + 8)), dp(DOT_DP), screen[0]);
-            params.y = TodoPlace.clamp(place.getInt("y", screen[1] / 3), dp(DOT_DP), screen[1]);
+            int[] at = resting();
+            params.x = TodoPlace.clamp(at[0], dp(DOT_DP), screen[0]);
+            params.y = TodoPlace.clamp(at[1], dp(DOT_DP), screen[1]);
             root.post(this::dodgeAgent); // under the AI's bubble stack: below it
+        } else if (opening) { // params: still the dot's place; the mark opens right over it
+            int[] room = room();
+            int mark = dp(ICON_DP) / 2; // from the mark's middle to its edge; the panel's padding comes on top
+            int[] side = TodoPlace.openSide(params.x - room[0], dp(DOT_DP), dp(PANEL_DP), panel.getPaddingLeft() + mark, room[2]);
+            openWidth = side[1];
+            openRoom = room[2];
+            closeAt(side[2] == 1);
+            int[] top = TodoPlace.openTop(params.y - room[1], dp(DOT_DP), panelHeight(), panel.getPaddingTop() + mark,
+                    panel.getPaddingBottom() + mark, agentFloor(), room[3]);
+            headAt(top[1] == 1, top[1] == 0 && top[0] - agentFloor() < dp(QUICK_ROOM_DP));
+            params.x = side[0];
+            params.y = top[0];
         } else {
-            if (opening) closeAt(TodoPlace.left(params.x, dp(DOT_DP), screen[0])); // params: still the dot's place
-            int[] room = opening ? room() : new int[2];
-            int[] at = TodoPlace.panel(params.x - room[0], params.y - room[1], dp(DOT_DP), dp(PANEL_DP), panelHeight(), screen[0], screen[1]);
-            params.x = at[0];
-            params.y = TodoPlace.below(at[1], panelHeight(), agentFloor(), screen[1]);
+            params.x = TodoPlace.clamp(params.x, panelWidth(), screen[0]);
+            params.y = TodoPlace.below(params.y, panelHeight(), agentFloor(), screen[1]);
         }
         if (next != Look.PANEL) showMenu(false);
         if (next != Look.PANEL) { dropRow(); showingSettings = false; quick.setVisibility(View.GONE); pick.setVisibility(View.GONE); }
@@ -1145,6 +1178,18 @@ final class TodoButton {
         head.addView(closeIcon, left ? 0 : head.getChildCount());
     }
 
+    /** The head (the mark with it) stands under the quick area and the chat chooser; near the screen's bottom under all the
+     *  rest, just above the status line; near the top, with no room above for the quick area, first – the rest opens under it. */
+    private void headAt(boolean bottom, boolean first) {
+        View head = (View) closeIcon.getParent();
+        LinearLayout view = (LinearLayout) head.getParent();
+        view.removeView(head);
+        view.addView(head, bottom ? view.indexOfChild(line) : first ? 0 : view.indexOfChild(pick) + 1);
+        headBelow = bottom;
+        headFirst = first;
+        renderArrow();
+    }
+
     /** A quarter turn says open, the dot's upright mark says closed; it turns along with the panel's grow and fold. */
     private void turnMark(boolean open, int ms) {
         closeIcon.animate().cancel();
@@ -1156,7 +1201,11 @@ final class TodoButton {
 
     private View surface() { return activity == null ? root : panel; }
 
-    private int panelWidth() { return Math.min(dp(PANEL_DP), screen()[0]); }
+    /** The width the panel opened with (narrower where the dot stood too far from a side), while the screen is that wide. */
+    private int panelWidth() {
+        int screen = screen()[0];
+        return Math.min(openWidth > 0 && screen == openRoom ? openWidth : dp(PANEL_DP), screen);
+    }
 
     private final BubbleTyping.Panel host = new BubbleTyping.Panel() {
         @Override public TodoButton policy() { return TodoButton.this; }
@@ -1450,11 +1499,13 @@ final class TodoButton {
 
     /** What lies below the composer, whose last row is the send button's, once the panel is measured (panelHeight): the status line with its margin and the panel's padding. */
     private int belowSend() {
-        int below = panel.getPaddingBottom();
-        if (line != null && line.getVisibility() != View.GONE) {
-            below += line.getMeasuredHeight() + ((LinearLayout.LayoutParams) line.getLayoutParams()).topMargin;
-        }
-        return below;
+        // a head under the send row (headAt) counts too: keepSend then holds it, and with it the mark, in place
+        return panel.getPaddingBottom() + statusHeight() + (headBelow ? ((View) closeIcon.getParent()).getMeasuredHeight() : 0);
+    }
+
+    private int statusHeight() {
+        if (line == null || line.getVisibility() == View.GONE) return 0;
+        return line.getMeasuredHeight() + ((LinearLayout.LayoutParams) line.getLayoutParams()).topMargin;
     }
 
     /** The panel's height and what lies below the send row, as they were when the panel last stood still (-1: not measured). */
@@ -1490,7 +1541,7 @@ final class TodoButton {
      *  10.12.2026: it was placed once, and after a pick in the chat chooser it lay over the number row and Q–P). The status
      *  line below the send row is not counted: one that comes while typing moves no button. */
     private void keepAboveKeyboard() {
-        int height = panelHeight() - belowSend() + panel.getPaddingBottom();
+        int height = panelHeight() - statusHeight();
         int y = Build.VERSION.SDK_INT >= 30
                 ? TodoPlace.clamp(params.y, height, screen()[1] - imeBottom)
                 : TodoPlace.aboveKeyboard(params.y, height, screen()[1]);
@@ -1630,7 +1681,7 @@ final class TodoButton {
                         if (dragging && onHome) { onHome = false; park(); return true; }
                         if (dragging) {
                             int screenWidth = screen()[0];
-                            place.edit().putInt("x", params.x).putInt("y", params.y).apply();
+                            keepPlace(place.edit(), params.x, params.y);
                             if (TodoPlace.droppedAtEdge(event.getRawX(), screenWidth, dp(EDGE_DP))) toTab(event.getRawX() < screenWidth / 2f);
                             else main.post(TodoButton.this::dodgeAgent); // dropped under the AI's bubble: it lies below it while that stands
                         } else {
@@ -1754,8 +1805,8 @@ final class TodoButton {
     /** The app's pull: the dot comes out with its middle under the finger (screen px; x < 0: at its last place). */
     void comeOut(int x, int y) {
         SharedPreferences.Editor edit = place.edit().putBoolean(HIDDEN, false).putBoolean("tab", false);
-        if (x >= 0) edit.putInt("x", x - dp(DOT_DP) / 2).putInt("y", y - dp(DOT_DP) / 2);
-        edit.apply();
+        if (x >= 0) keepPlace(edit, x - dp(DOT_DP) / 2, y - dp(DOT_DP) / 2);
+        else edit.apply();
         summoned = false;
         sync();
         settleDodge();
@@ -1774,7 +1825,7 @@ final class TodoButton {
         params.x = TodoPlace.clamp(x - dp(DOT_DP) / 2, dp(DOT_DP), screen[0]);
         params.y = TodoPlace.clamp(y - dp(DOT_DP) / 2, dp(DOT_DP), screen[1]);
         update();
-        if (keep) place.edit().putInt("x", params.x).putInt("y", params.y).apply();
+        if (keep) keepPlace(place.edit(), params.x, params.y);
     }
 
     // ------------------------------------------------------------------ the hold: a quick task from the dot
@@ -2178,12 +2229,14 @@ final class TodoButton {
         moveBy(before);
     }
 
-    /** After a part above the head changed its height (it was `before`): the panel's top moves by the difference, then stays whole. */
+    /** After a part above the head changed its height (it was `before`): the panel's top moves by the difference, then stays
+     *  whole. With the head first (headAt) the part lies under it, and the top stays. */
     private void moveBy(int before) {
         if (look != Look.PANEL || params == null) return;
         int after = panelHeight();
-        params.y = TodoPlace.grown(params.y, before, after, agentFloor(), screen()[1]);
-        if (yBeforeKeyboard >= 0) yBeforeKeyboard = Math.max(0, yBeforeKeyboard - (after - before));
+        params.y = headFirst ? TodoPlace.below(params.y, after, agentFloor(), screen()[1])
+                : TodoPlace.grown(params.y, before, after, agentFloor(), screen()[1]);
+        if (!headFirst && yBeforeKeyboard >= 0) yBeforeKeyboard = Math.max(0, yBeforeKeyboard - (after - before));
         update();
         spotHeight = after; spotBelow = belowSend(); // the send row did not move: this is the new standing place
         if (typing) keepAboveKeyboard(); // a clamp at the top above would else leave the panel over the keyboard
@@ -2193,7 +2246,7 @@ final class TodoButton {
     private void renderArrow() {
         if (quickArrow == null || quick == null) return;
         boolean on = !showingSettings && quick.getVisibility() == View.VISIBLE;
-        quickArrow.setRotation(on ? 180f : 0f);
+        quickArrow.setRotation(on != headFirst ? 180f : 0f); // it points where the area opens or goes
         quickArrow.setId(on ? R.id.autark_action_hide_details : R.id.autark_action_show_details);
         quickArrow.setContentDescription(on ? "Hide details" : "Show details");
     }
@@ -2748,7 +2801,7 @@ final class TodoButton {
             listScroll = null;
         } else {
             long now = System.currentTimeMillis();
-            listScroll = longList(up.size(), (i) -> nowRow(up.get(i), now), listScroll);
+            listScroll = shortList(up.size(), (i) -> nowRow(up.get(i), now), listScroll);
             quick.addView(listScroll, new LinearLayout.LayoutParams(-1, -2));
         }
         if (up == null) return;
@@ -2781,7 +2834,16 @@ final class TodoButton {
 
     /** `count` rows in one scroll box, at the place `before` was at. */
     private RowScroll longList(int count, java.util.function.IntFunction<View> row, RowScroll before) {
-        RowScroll list = new RowScroll(service, column(), rowsHeight(), before == null ? 0 : before.place());
+        return rowList(count, row, before, rowsHeight());
+    }
+
+    /** What stands there unasked, the overview and the kept messages, takes less of the screen than a list asked for. */
+    private RowScroll shortList(int count, java.util.function.IntFunction<View> row, RowScroll before) {
+        return rowList(count, row, before, Math.min(dp(132), screen()[1] / 5));
+    }
+
+    private RowScroll rowList(int count, java.util.function.IntFunction<View> row, RowScroll before, int max) {
+        RowScroll list = new RowScroll(service, column(), max, before == null ? 0 : before.place());
         list.touched = before != null && before.touched;
         list.fill(count, before == null ? 0 : before.drawn(), row);
         return list;
@@ -2791,7 +2853,7 @@ final class TodoButton {
     private View nowRow(BubbleNow.Row row, long now) {
         ZoneId zone = ZoneId.systemDefault();
         View words = message(listing == NOW ? BubbleNow.top(row, now, zone) : BubbleNow.topInList(row, now, zone), BubbleNow.body(row),
-                listing == NOW ? ROW_LINES : 2, () -> enter(row));
+                ROW_LINES, () -> enter(row));
         if (!row.tick) return words;
         LinearLayout line = new LinearLayout(service);
         line.setOrientation(LinearLayout.HORIZONTAL);
@@ -4234,8 +4296,8 @@ final class TodoButton {
         View from = look == Look.PANEL ? mic : look == Look.TAB ? tab : dot;
         if (from.isShown() && from.getWidth() > 0) { glow.show(from); return; }
         int[] screen = screen();
-        glow.show(TodoPlace.clamp(place.getInt("x", screen[0] - dp(DOT_DP + 8)), dp(DOT_DP), screen[0]) + dp(DOT_DP) / 2f,
-                TodoPlace.clamp(place.getInt("y", screen[1] / 3), dp(DOT_DP), screen[1]) + dp(DOT_DP) / 2f);
+        glow.show(TodoPlace.clamp(resting()[0], dp(DOT_DP), screen[0]) + dp(DOT_DP) / 2f,
+                TodoPlace.clamp(resting()[1], dp(DOT_DP), screen[1]) + dp(DOT_DP) / 2f);
     }
 
     /** The panel is there: the listener's running microphone becomes the take, with all that was said since the words. */
@@ -5287,7 +5349,7 @@ final class TodoButton {
         boolean stands = root != null && look == Look.PANEL;
         int before = stands ? panelHeight() : 0;
         waits.removeAllViews();
-        waitScroll = all.isEmpty() ? null : longList(all.size(), (i) -> waitRow(all.get(i)), waitScroll);
+        waitScroll = all.isEmpty() ? null : shortList(all.size(), (i) -> waitRow(all.get(i)), waitScroll);
         if (waitScroll != null) waits.addView(waitScroll, new LinearLayout.LayoutParams(-1, -2));
         if (stands) moveBy(before);
     }
