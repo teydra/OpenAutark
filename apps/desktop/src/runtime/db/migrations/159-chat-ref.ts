@@ -7,6 +7,13 @@ ALTER TABLE conversations ADD COLUMN chat_ref TEXT;
 UPDATE conversations SET chat_ref = 'prior_' || lower(hex(randomblob(16)));
 CREATE UNIQUE INDEX conversations_ref ON conversations(chat_ref);
 
+-- Give even an up-to-date PC the new column without winning over any pending
+-- rename or removal. Move only the position, never the logical clock.
+WITH replay AS MATERIALIZED (
+  SELECT id, (SELECT MAX(seq) FROM feed) + ROW_NUMBER() OVER (ORDER BY seq) AS place
+    FROM feed WHERE kind = 'conversations' AND gone = 0 AND id IN (SELECT id FROM conversations)
+) UPDATE feed SET seq = replay.place FROM replay WHERE feed.kind = 'conversations' AND feed.id = replay.id;
+
 ALTER TABLE drafts ADD COLUMN chat_ref TEXT;
 CREATE TABLE held_drafts (
   conversation_id TEXT NOT NULL, chat_ref TEXT, text TEXT NOT NULL, attachments TEXT NOT NULL,

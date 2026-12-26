@@ -40,7 +40,9 @@ test('158 → 159: hold the whole unbound draft, keep its file in use and leave 
 
   assert.equal(migrate(db, { until: 159 }).from, 158);
   feed.watch();
-  assert.deepEqual(feed.of('conversations'), versions);
+  const replay = feed.of('conversations');
+  assert.ok(replay.every((line) => line.seq > versions.at(-1)!.seq));
+  assert.deepEqual(replay.map(({ seq: _seq, ...version }) => version), versions.map(({ seq: _seq, ...version }) => version));
   const chats = new ConversationRepo(db);
   const a = chats.get(left)?.chatRef, b = chats.get(right)?.chatRef;
   assert.ok(a && b && a !== b);

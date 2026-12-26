@@ -26,6 +26,7 @@ import { KvRepo } from '../../store/kv.ts';
 import { joinedAt } from './own-room.ts';
 import { withPlan } from './plan-owner.ts';
 import { seatAt } from './seat.ts';
+import { settledChat } from './chat-ref.ts';
 import { Refused, Unreadable, type Ctx, type Kind, type Peer, type State, type Wire, type Written } from './kinds/kind.ts';
 import { deliveryMessage, queueDelivery } from '../../chat/delivery-recovery.ts';
 import type { DeviceSync } from './pull.ts';
@@ -112,7 +113,12 @@ export async function applyLines(sync: DeviceSync, incoming: readonly unknown[],
       // Compare with the company's original version, not a local bump. Keep the version when the row returns.
       const withdrawn = line && wire.k === 'accounts' && wire.s && self.user.role === 'ceo' && from.user.role === 'ceo'
         ? withdrawnAt(s.db, line) : undefined;
-      if (line && withdrawn !== undefined) {
+      const settled = line && !stands && from.user.role === 'ceo' && wire.k === 'conversations'
+        ? settledChat(took.wire, line, self.user.role === 'member', () => sync.kinds.get(wire.k)!.read(took.wire.id) as State | undefined)
+        : undefined;
+      if (settled) {
+        took.wire = { ...took.wire, s: settled }; // identity only, no clock bump over an unseen edit or deletion
+      } else if (line && withdrawn !== undefined) {
         const equal = wire.l === withdrawn && wire.at === line.at && wire.by === line.by;
         if (!equal && !newer(wire, { ...line, l: withdrawn }, from, self)) continue;
       } else if (line && !newer(wire, line, from, self)) {
