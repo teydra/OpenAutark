@@ -31,7 +31,7 @@ import { Popover } from '../lib/ui.tsx';
 import { usage } from '../lib/store.ts';
 import { rpc } from '../lib/rpc.ts';
 import { can } from '../lib/session.ts';
-import { countdown, fiveHourOf, leftOf, nextCredit, quotaLabel, resetCount, resetsAvailableText, shortWait, windowLabel } from '../lib/limits.ts';
+import { countdown, fiveHourOf, leftOf, nextCredit, NO_RESET, planReset, quotaLabel, resetsAvailableText, shortWait, windowLabel } from '../lib/limits.ts';
 import { USAGE_REFRESH_MS, refreshUsage } from '../lib/usage-refresh.ts';
 import { planInk } from '../lib/plan-ink.ts';
 import { hiddenEdges, planNumbers, ringText } from './quota-stack.ts';
@@ -75,7 +75,7 @@ function Details(props: { entry: UsageSummary; next?: UsageSummary; numbers: Rea
   const { entry, next, numbers } = props;
   const limits = entry.limits;
   const now = Date.now();
-  const resets = resetCount(limits?.resets);
+  const reset = planReset(entry.provider, limits);
   const quota = quotaLabel(limits, now);
   return (
     <div class={`usage-card ${planInk(entry.provider)}`}>
@@ -91,7 +91,9 @@ function Details(props: { entry: UsageSummary; next?: UsageSummary; numbers: Rea
           </div>
         );
       })}
-      {resets !== undefined && <p class="usage-reset">{resetsAvailableText(resets, nextCredit(limits?.resets, now))}</p>}
+      {reset?.kind === 'banked' && <p class="usage-reset">{resetsAvailableText(reset.count, nextCredit(limits?.resets, now))}</p>}
+      {reset?.kind === 'none' && <p class="usage-reset">{NO_RESET}</p>}
+      {reset?.kind === 'link' && <p class="usage-reset"><a href={reset.url} target="_blank" rel="noreferrer">{reset.label}</a> · {reset.note}</p>}
       {entry.active && next && <p class="usage-reset">Next: {titled(next, numbers)}</p>}
     </div>
   );

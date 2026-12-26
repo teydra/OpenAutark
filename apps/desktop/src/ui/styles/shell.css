@@ -296,6 +296,7 @@
 .usage-bar { height: 6px; margin-top: 6px; border-radius: 6px; background: var(--hover); overflow: hidden; }
 .usage-bar > span { display: block; height: 100%; border-radius: inherit; background: var(--plan-bar, var(--provider-codex-bar)); }
 .usage-reset { margin: 6px 0 0; color: var(--muted); font-size: calc(11px * var(--ui-text, 1)); line-height: 1.5; }
+@media (pointer: coarse) { .usage-reset a { display: inline-flex; align-items: center; min-height: 44px; } }
 
 /* profile bubble and menu */
 .profile-button { display: grid; place-items: center; flex: none; width: 44px; height: 44px; padding: 4px; border-radius: 50%; }
