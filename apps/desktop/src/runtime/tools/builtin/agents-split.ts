@@ -56,7 +56,7 @@ const PART_SCHEMA = {
     model: { type: 'string', minLength: 1, maxLength: 200, description: "A model by name or family; default mine. As little as does this part's hardest step well." },
     effort: { type: 'string', enum: [...EFFORT_ORDER] },
     temperature: { type: 'number', minimum: 0, maximum: TEMPERATURE_MAX },
-    after: { type: 'array', items: { type: 'integer', minimum: 1 }, maxItems: SPLIT_LIMITS.partsPerCall - 1, description: 'The parts it waits for, by their place in this list, counted from 1. When a part of me splits: by their numbers in its group, where the new ones follow the last.' },
+    after: { type: 'array', items: { type: 'integer', minimum: 1 }, maxItems: SPLIT_LIMITS.partsPerCall - 1, description: 'The parts it waits for, by place in this list from 1; when a part splits, by number in its group.' },
     notify: { type: 'boolean', description: 'true: I need its result first, so its end wakes me, or ends my wait, while the others work.' },
     worktree: { type: 'boolean', description: 'true: its own git worktree for file changes; agents.split_merge brings them in.' },
     chat: { type: 'string', minLength: 1, maxLength: 80, description: 'The chat its work is for.' },
