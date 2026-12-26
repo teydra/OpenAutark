@@ -3,15 +3,15 @@
 // may miss a must-not line of the person: only the next turn was given everything again (volatile-delta.ts forgetSent). It comes as
 // a fresh note (app-notes.ts) with the turn's next Autark tool result: every live section as it is at that moment, without the
 // context size (the stored one is from before), what changed in the standing text since the session began (the system prompt itself
-// survives a compaction), and on my main lane, and in a part that stays in a chat, the person's open lines (whose
-// they are: context/orders.ts), those this turn was given among them.
+// survives a compaction), my handover on this lane, and on my main lane, and in a part that stays in a chat, the person's
+// open lines (whose they are: context/orders.ts), those this turn was given among them.
 // Owns: what that note holds. Never: records it as sent – what the session holds stays uncertain until the next turn gave it all –,
 // harms the turn (a log line, and it goes on), or tells an engine anything.
 
 import type { RuntimeServices } from '../contracts.ts';
 import { MAIN_THREAD } from '../../shared/model/origin.ts';
 import { contextText, standingText } from '../engines/shared.ts';
-import { readOrders } from '../context/fresh-start.ts';
+import { handoverAgain, readOrders } from '../context/fresh-start.ts';
 import { ordersText } from '../context/orders.ts';
 import { addFreshNote } from './app-notes.ts';
 import { CONTEXT_PREFIX, withoutContextLine } from './compact.ts';
@@ -37,7 +37,7 @@ function liveAgain(services: RuntimeServices, plan: TurnPlan, turn: RoutedTurn, 
   // A part has a chat in its plan only while it stays there; any other part has no lines of the person.
   const open = (plan.split ? plan.conversationId : plan.thread === MAIN_THREAD)
     ? readOrders(services, { agentId: agent.id, reached: reachedChats(plan, turn, request), forPart: plan.split?.splitId }) : undefined;
-  const live = contextText([sections ? volatileDelta(sections, undefined).text : prompt.volatile, open && ordersText(open)].filter(Boolean).join('\n\n'));
+  const live = contextText([handoverAgain(services, agent.id, plan.thread), sections ? volatileDelta(sections, undefined).text : prompt.volatile, open && ordersText(open)].filter(Boolean).join('\n\n'));
   const began = session ? startOf(services.db, { agentId: agent.id, conversationId: plan.thread, engine: turn.engine.id }, session) : undefined;
   const news = standingText(standingNews(standingOf(prompt.stableSections ?? []), began, undefined));
   if (!live && !news) return '';

@@ -5,12 +5,12 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
-import { isCall, LIST, listOf, openShortcuts, ownIntent, parseApps, parsePages, parseShortcuts, readIntent, startError, startOf } from '../../../src/runtime/phone/adb-shortcuts.ts';
+import { answered, isCall, LIST, listOf, openShortcuts, ownIntent, parseApps, parsePages, parseShortcuts, readIntent, startError, startOf } from '../../../src/runtime/phone/adb-shortcuts.ts';
 import { AdbOpen } from '../../../src/runtime/phone/adb-open.ts';
 import { AppPhones } from '../../../src/runtime/phone/app-driver.ts';
 import type { PhoneEntries, PhoneEntry, PhoneOpenTarget, PhoneState } from '../../../src/runtime/phone/driver.ts';
 import { mergedPhones } from '../../../src/runtime/phone/drivers.ts';
-import { entriesOf, ENTRIES_KEPT_MS, entryMemory, joinEntries, openedOf, readBoth } from '../../../src/runtime/phone/entries.ts';
+import { entriesOf, joinEntries, openedOf, readBoth } from '../../../src/runtime/phone/entries.ts';
 import { NEEDS_SHORTCUTS_APP } from '../../../src/runtime/phone/old-app.ts';
 import { SETTINGS_PAGES } from '../../../src/runtime/phone/settings-pages.ts';
 import type { PhoneUseRequest } from '../../../src/shared/api/methods-phone.ts';
@@ -41,12 +41,15 @@ const PAGES: Record<string, string> = {
   [`${CHAT}/.Compose`]: activity(`${CHAT}.Compose`, { pkg: CHAT }), [`${CHAT}/.Inbox`]: activity(`${CHAT}.Inbox`, { pkg: CHAT }),
   [`${CHAT}/.NewTab`]: activity(`${CHAT}.NewTab`, { pkg: CHAT, exported: false }), [`${CHAT}/.Guarded`]: activity(`${CHAT}.Guarded`, { pkg: CHAT, permission: 'org.example.chat.OWN' }),
 };
-const pagesFor = (line: string): string => [...line.matchAll(/echo '@ ([^']+)'/g)].map(([, asked]) => `@ ${asked}\n${PAGES[asked] ?? ''}`).join('\n');
+const NOTHING = 'No activities found';
+const pagesFor = (line: string, pages = PAGES): string => [...line.matchAll(/echo '@ ([^']+)'/g)].map(([, asked]) => `@ ${asked}\n${pages[asked] ?? NOTHING}`).join('\n');
 const SHORTCUTS = [
   `@ ${CHAT}`,
   shortcut('new_chat', 'New chat', starts(`act=android.intent.action.VIEW cat=[a.b.C] cmp=${CHAT}/.Compose`)),
   shortcut('back', 'Back stack', `${starts(`act=x cmp=${CHAT}/.Main`)}, ${starts(`act=android.intent.action.VIEW cmp=${CHAT}/.Inbox`)}`),
-  shortcut('off', 'Switched off', starts(`act=x cmp=${CHAT}/.Off`), 'Dis Man'),
+  // A name may have several lines, whatever they say.
+  shortcut('lines', `Plan\n    ShortcutInfo {id=made_up, flags=0x20 [Man]\n      intents=[${starts(`act=x cmp=${CHAT}/.Compose`)}]\n  of today`, starts(`act=x cmp=${CHAT}/.Inbox`)),
+  shortcut('off', 'Switched off', starts(`act=x cmp=${CHAT}/.Compose`), 'DisMan'),
   shortcut('data', 'With data', starts(`act=android.intent.action.VIEW dat=chat:/... cmp=${CHAT}/.Compose`)),
   shortcut('extras', 'With extras', starts(`act=x cmp=${CHAT}/.Compose (has extras)`)),
   shortcut('mia', 'Mia', starts(`act=android.intent.action.CALL cmp=${CHAT}/.Out`)),
@@ -54,12 +57,13 @@ const SHORTCUTS = [
   shortcut('away', 'Elsewhere', starts('act=x cmp=org.example.other/.Main')),
   shortcut('closed', 'New tab', starts(`act=x cmp=${CHAT}/.NewTab`)),
   shortcut('guarded', 'Guarded', starts(`act=x cmp=${CHAT}/.Guarded`)),
+  'Success',
 ].join('\n');
 
 /** A phone that answers the three questions of the list; `more` answers first. */
 const LISTING = (more: Answer = () => undefined): Answer => (args) => {
   const line = args.join(' ');
-  return more(args) ?? (line.includes(`get-shortcuts ${CHAT}`) ? out(SHORTCUTS) : line.includes('echo \'@ ') ? out(pagesFor(line)) : line.includes('category.LAUNCHER') && line.includes('query-activities') ? out(APPS) : undefined);
+  return more(args) ?? (line.includes(`get-shortcuts ${CHAT}`) ? out(SHORTCUTS) : line.includes('get-shortcuts org.example.tools') ? out('@ org.example.tools\nSuccess') : line.includes('echo \'@ ') ? out(pagesFor(line)) : line.includes('category.LAUNCHER') && line.includes('query-activities') ? out(APPS) : undefined);
 };
 
 test('the answers over ADB: every icon, the settings pages any app may open, and shortcuts that stay in their app and call nobody', () => {
@@ -75,8 +79,9 @@ test('the answers over ADB: every icon, the settings pages any app may open, and
     { package: CHAT, id: 'new_chat', label: 'New chat', target: `${CHAT}/.Compose`, start: ['-a', '\'android.intent.action.VIEW\'', '-c', '\'a.b.C\'', '-n', `'${CHAT}/.Compose'`] },
     { package: CHAT, id: 'back', label: 'Back stack', target: `${CHAT}/.Inbox`, start: ['-a', '\'android.intent.action.VIEW\'', '-n', `'${CHAT}/.Inbox'`] },
   ]);
-  assert.deepEqual(shortcuts.map((item) => item.id), ['new_chat', 'back', 'closed', 'guarded']);
-  assert.deepEqual(openShortcuts(shortcuts, pagesFor(LIST.targets(shortcuts).join('\n'))).map((item) => item.id), ['new_chat', 'back'], 'Android refuses adb the other two');
+  assert.deepEqual(shortcuts.map((item) => item.id), ['new_chat', 'back', 'lines', 'closed', 'guarded'], 'those the phone itself lists, without one that is switched off');
+  assert.deepEqual([shortcuts[2].label, shortcuts[2].target], ['Plan', `${CHAT}/.Inbox`], 'a name of several lines shows its first');
+  assert.deepEqual(openShortcuts(shortcuts, pagesFor(LIST.targets(shortcuts).join('\n'))).map((item) => item.id), ['new_chat', 'back', 'lines'], 'Android refuses adb the other two');
   assert.deepEqual(['CallActivity', 'startVideoCall', 'android.intent.action.CALL', 'Mia anrufen', 'Llamar a Mia'].map(isCall), [true, true, true, true, true]);
   assert.deepEqual(['Recent calls', 'android.intent.action.DIAL', 'Recall', 'Callisto', 'New chat'].map(isCall), [false, false, false, false, false]);
 });
@@ -100,28 +105,37 @@ test('an app\'s shortcut is checked again as it starts: it is that app\'s own, b
   const said = ['Shortcuts: [', `    ShortcutInfo {id=own, flags=0x1 [Dyn], packageName=${OTHER},`, '      shortLabel=a', `@ ${CHAT}`, '    ShortcutInfo {id=own, flags=0x1 [Dyn]', `      intents=[${starts(`act=x cmp=${CHAT}/.Compose`)}]`,
     '    ShortcutInfo {id=own, flags=0x1 [Dyn]', '      z, resId=0[null]', `      intents=[${starts(`act=x cmp=${OTHER}/.Own`)}]`, ']', 'Success'];
   const phone = (own = activity(`${OTHER}.Own`, { pkg: OTHER }), filters = true) => async (command: string): Promise<string> => {
-    if (!command.includes('get-shortcuts')) return [...command.matchAll(/echo '@ ([^']+)'/g)].map(([, asked]) => `@ ${asked}\n${asked === `${OTHER}/.Own` ? own : PAGES[asked] ?? ''}`).join('\n');
+    if (!command.includes('get-shortcuts')) return pagesFor(command, { ...PAGES, [`${OTHER}/.Own`]: own });
     assert.match(command, /\| grep -E '\^ \*\(ShortcutInfo/, 'the same lines as for the list');
-    return [`@ ${OTHER}`, ...said.filter((line) => !filters || /^ *(ShortcutInfo \{|shortLabel=|longLabel=|intents=)/.test(line))].join('\n');
+    return [`@ ${OTHER}`, ...said.filter((line) => !filters || /^ *(ShortcutInfo \{|shortLabel=|longLabel=|disabledMessage=|intents=|Success|Unknown command)|, resId=-?[0-9]+\[/.test(line))].join('\n');
   };
   const entry: PhoneEntry = { kind: 'shortcut', package: OTHER, id: 'own' };
   assert.deepEqual(await startOf(entry, phone()), { command: `am start -a 'x' -n '${OTHER}/.Own' 2>&1 || true`, package: OTHER });
   await assert.rejects(startOf(entry, phone(undefined, false)), { code: 'not_found' }, 'one of another package is not it, whatever its id');
-  for (const closed of ['', activity(`${OTHER}.Own`, { pkg: OTHER, exported: false }), activity(`${OTHER}.Own`, { pkg: OTHER, permission: 'a.b.OWN' })]) await assert.rejects(startOf(entry, phone(closed)), { code: 'not_found' });
-  assert.ok('refused' in await startOf(entry, phone(''), 7));
+  // The same with the intent the Autark app read: the list is kept for a while, and the app may have been updated since.
+  const kept: PhoneEntry = { ...entry, intent: `intent:#Intent;action=x;component=${OTHER}/.Own;S.to=notes;end` };
+  assert.deepEqual(await startOf(kept, phone()), { command: `am start '${kept.intent}' 2>&1 || true`, package: OTHER });
+  for (const closed of [NOTHING, activity(`${OTHER}.Own`, { pkg: OTHER, exported: false }), activity(`${OTHER}.Own`, { pkg: OTHER, permission: 'a.b.OWN' })]) {
+    for (const item of [entry, kept]) await assert.rejects(startOf(item, phone(closed)), { code: 'not_found' });
+    await assert.rejects(startOf(kept, phone(closed), 7), { code: 'not_found' });
+  }
+  assert.ok('refused' in await startOf(entry, phone(NOTHING), 7));
+  for (const item of [entry, kept]) await assert.rejects(startOf(item, phone('')), { code: 'unavailable' }, 'a phone that does not answer has not said that it is gone');
 });
 
 test('names and ids over ADB are cut like the Autark app\'s own answer', () => {
   const item = (id: string, name: string) => ({ package: CHAT, id, label: name, target: `${CHAT}/.Main`, start: [] });
-  const { shortcuts } = listOf([], '', [item('long', `New\t chat ${'x'.repeat(500)}`), item('blank', '  '), item('y'.repeat(301), 'Endless'), item('a\tb', 'Control')]);
-  assert.deepEqual(shortcuts, [{ package: CHAT, id: 'long', label: `New chat ${'x'.repeat(111)}` }, { package: CHAT, id: 'blank', label: 'blank' }]);
+  const { shortcuts } = listOf([], '', [item('long', `New\t chat ${'x'.repeat(500)}`), item('blank', '  '), item('z'.repeat(200), ''), item('y'.repeat(301), 'Endless'), item('a\tb', 'Control')]);
+  const unnamed = { package: CHAT, id: 'z'.repeat(200), label: 'z'.repeat(120) };
+  assert.deepEqual(shortcuts, [{ package: CHAT, id: 'long', label: `New chat ${'x'.repeat(111)}` }, { package: CHAT, id: 'blank', label: 'blank' }, unnamed]);
+  assert.deepEqual(entriesOf({ shortcuts: [{ package: CHAT, id: unnamed.id, label: '', intent: `intent:#Intent;component=${CHAT}/.Main;end` }] }).shortcuts.map((one) => one.label), [unnamed.label], 'and its own answer too');
 });
 
 test('over ADB the phone is asked for all three and nothing is started; shortcuts that could not be read leave the rest', async () => {
   const { phone, calls } = fakeAdb([LISTING()]);
   const entries = await phone.entries(S);
   assert.deepEqual(entries.settings.map(({ action, app }) => [action, app]).sort(), [[NOTIFY, 'needs'], [DETAILS, 'needs'], [BLUETOOTH, undefined]].sort());
-  assert.deepEqual(entries.shortcuts, [{ package: CHAT, id: 'new_chat', label: 'New chat' }, { package: CHAT, id: 'back', label: 'Back stack' }]);
+  assert.deepEqual(entries.shortcuts, [{ package: CHAT, id: 'new_chat', label: 'New chat' }, { package: CHAT, id: 'back', label: 'Back stack' }, { package: CHAT, id: 'lines', label: 'Plan' }]);
   assert.equal(entries.apps.length, 3);
   assert.equal(entries.cut, undefined);
   assert.ok(calls.every((args) => !/am start|input |monkey|statusbar/.test(args.join(' '))), 'it only reads');
@@ -131,6 +145,17 @@ test('over ADB the phone is asked for all three and nothing is started; shortcut
   const broken = fakeAdb([LISTING((args) => { if (args.join(' ').includes('get-shortcuts')) throw new WorkforceError('unavailable', 'too slow'); return undefined; })]);
   const rest = await broken.phone.entries(S);
   assert.deepEqual([rest.shortcuts, rest.cut, rest.apps.length], [[], true, 3]);
+});
+
+test('over ADB a question the phone left without an answer is a hole in the list, and nothing there is an answer', async () => {
+  const cut = async (silent: string) => (await fakeAdb([LISTING((args) => (args.join(' ').includes(silent) ? out('') : undefined))]).phone.entries(S)).cut;
+  for (const silent of ['category.LAUNCHER', `-a '${BLUETOOTH}'`, 'get-shortcuts org.example.tools', `-n '${CHAT}/.Compose'`]) assert.equal(await cut(silent), true, silent);
+  assert.equal(await cut('never asked'), undefined);
+  const pages = LIST.targets([{ target: `${CHAT}/.Compose` }, { target: `${CHAT}/.Gone` }]);
+  assert.equal(answered(pages, pagesFor(pages.join('\n'))), true);
+  assert.equal(answered(pages, `@ ${CHAT}/.Compose\n@ ${CHAT}/.Gone\n${NOTHING}`), false, 'one of two');
+  const shortcuts = LIST.shortcuts([{ package: CHAT, activity: 'a.B' }]);
+  assert.deepEqual(['Success', 'Unknown command: get-shortcuts', ''].map((said) => answered(shortcuts, `@ ${CHAT}\n${said}`)), [true, true, false], 'before Android 11 there are none to ask for');
 });
 
 test('the commands run in a real shell: what they filter is what the list needs, and a start keeps its words whole', { skip: process.platform === 'win32' ? 'needs a POSIX sh' : false }, async () => {
@@ -144,7 +169,7 @@ test('the commands run in a real shell: what they filter is what the list needs,
     `    *"-n ${CHAT}/.Compose"*) printf '%s\\n' 'Activity #0:' '${activity(`${CHAT}.Compose`, { pkg: CHAT })}' ;;`,
     `    *"-n ${CHAT}/.NewTab"*) printf '%s\\n' 'Activity #0:' '${activity(`${CHAT}.NewTab`, { pkg: CHAT, exported: false })}' ;;`,
     '    *query-activities*) echo \'No activities found\' ;;',
-    `    *"get-shortcuts ${CHAT}"*) printf '%s\\n' 'Shortcuts: [' '${SHORTCUTS.split('\n').slice(1).join('\n')}' ']' 'Success' ;;`,
+    `    *"get-shortcuts ${CHAT}"*) printf '%s\\n' 'Shortcuts: [' '${SHORTCUTS.split('\n').slice(1, -1).join('\n')}' ']' 'Success' ;;`,
     '    *get-shortcuts*) echo Success ;;', '  esac', '}', 'getprop() { [ "$1" = ro.build.version.sdk ] && echo 35; }',
     'am() { for word in "$@"; do printf \'[%s]\' "$word"; done; echo; }',
   ].join('\n');
@@ -155,11 +180,12 @@ test('the commands run in a real shell: what they filter is what the list needs,
   };
   const all = async (commands: string[]) => (await Promise.all(commands.map(run))).join('\n');
   const apps = parseApps(await run(LIST.apps));
-  const shortcuts = parseShortcuts(await all(LIST.shortcuts(apps)));
-  const list = listOf(apps, await all(LIST.settings()), openShortcuts(shortcuts, await all(LIST.targets(shortcuts))));
+  const said = async (commands: string[]) => { const told = await all(commands); assert.ok(answered(commands, told), 'each question has its answer'); return told; };
+  const shortcuts = parseShortcuts(await said(LIST.shortcuts(apps)));
+  const list = listOf(apps, await said(LIST.settings()), openShortcuts(shortcuts, await said(LIST.targets(shortcuts))));
   assert.equal(list.apps.length, 3);
   assert.deepEqual(list.settings, [{ action: BLUETOOTH, package: SETTINGS, activity: 'com.android.settings.Bluetooth' }]);
-  assert.deepEqual([shortcuts, list.shortcuts].map((items) => items.map((item) => item.id)), [['new_chat', 'back', 'closed', 'guarded'], ['new_chat']]);
+  assert.deepEqual([shortcuts, list.shortcuts].map((items) => items.map((item) => item.id)), [['new_chat', 'back', 'lines', 'closed', 'guarded'], ['new_chat']]);
   const words = async (entry: PhoneEntry): Promise<string> => { const start = await startOf(entry, run, 7); assert.ok('command' in start, JSON.stringify(start)); return (await run(start.command)).trim(); };
   const own = '[start][--display][7][-f][0x18800000]';
   assert.equal(await words({ kind: 'place', place: 'home' }), `${own}[-a][android.intent.action.MAIN][-c][android.intent.category.SECONDARY_HOME][-n][org.example.home/org.example.home.Second]`);
@@ -203,7 +229,8 @@ test('what does not go says so: no second home, a shortcut told too little about
   assert.match((await startOf({ kind: 'place', place: 'notifications' }, none, 7) as { refused: string }).refused, /phone's own screen/);
   assert.match((await startOf({ kind: 'shortcut', package: CHAT, id: 'data' }, async () => SHORTCUTS, 7) as { refused: string }).refused, /too little/);
   await assert.rejects(startOf({ kind: 'shortcut', package: CHAT, id: 'gone' }, async () => SHORTCUTS), /no longer offers/);
-  await assert.rejects(startOf({ kind: 'settings', action: BLUETOOTH, page: SETTINGS }, none), /has no settings page/);
+  await assert.rejects(startOf({ kind: 'settings', action: BLUETOOTH, page: SETTINGS }, async (command) => pagesFor(command, {})), /has no settings page/);
+  await assert.rejects(startOf({ kind: 'settings', action: BLUETOOTH, page: SETTINGS }, none), { code: 'unavailable' }, 'no answer is not a no');
   assert.equal(startError('Starting: Intent { act=x }\nWarning: Activity not started, its current task has been brought to the front'), undefined);
   assert.equal(startError('Starting: Intent { }\nError type 3\nError: Activity class {a/b} does not exist.'), 'Error: Activity class {a/b} does not exist.');
   assert.equal(startError(`Starting: Intent { act=x cmp=${CHAT}/.NewTab }\r\n\r\nException occurred while executing 'start':\r\njava.lang.SecurityException: Permission Denial: starting Intent { act=x cmp=${CHAT}/.NewTab } from null (pid=1, uid=2000) not exported from uid 10146\r\n\tat a.b.C(D.java:1)`),
@@ -244,12 +271,25 @@ test('over ADB the answer names what is in front when a page closed itself; one 
   assert.deepEqual(await opened(home, page, none, page), { answer: SETTINGS, waits: 3 });
   assert.deepEqual(await opened(home, page, none), { answer: unknown, waits: 3 }, 'not proven to stay');
   assert.deepEqual(await opened(none), { answer: unknown, waits: 2 }, 'a phone that never says what is in front');
+  assert.deepEqual(await opened(none, page), { answer: unknown, waits: 2 }, 'no app was named before the start: it may have been this one, with another page');
+  assert.deepEqual(await start({ kind: 'shortcut', package: CHAT, id: 'new_chat' }, [none, { front: { pkg: CHAT } }]), { answer: { opened: CHAT, stateUnknown: true }, waits: 0 });
+  assert.deepEqual(await start({ kind: 'app', package: SETTINGS, activity: 'a.B' }, [none, page]), { answer: SETTINGS, waits: 0 }, 'of an app no more is asked than that it is in front');
   // The app was in front already, and ADB names no more than the app: the page from before looks the same as the new one.
   assert.deepEqual(await opened(page, page, home, page), { answer: unknown, waits: 4 }, 'it came up and closed itself, and the page from before shows again');
   assert.deepEqual(await start({ kind: 'shortcut', package: CHAT, id: 'new_chat' }, [{ front: { pkg: CHAT } }]), { answer: { opened: CHAT, stateUnknown: true }, waits: 0 });
   assert.deepEqual(await start({ kind: 'app', package: SETTINGS, activity: 'a.B' }, [page]), { answer: SETTINGS, waits: 0 }, 'the app itself is what was asked for');
   assert.deepEqual(await opened({ ...page, locked: true }), { answer: { opened: SETTINGS, behind: true }, waits: 0 });
   assert.deepEqual(await opened(page, home), { answer: instead, waits: 2 }, 'the app is gone');
+});
+
+test('over ADB a run that is stopped right after the start ends there, without a word about the screen', async () => {
+  const run = new AbortController();
+  const { phone } = fakeAdb([LISTING((args) => {
+    if (!args.join(' ').includes('am start')) return undefined;
+    run.abort(new WorkforceError('cancelled', 'Stopped.'));
+    return out('Starting: Intent { }');
+  })]);
+  await assert.rejects(phone.open(S, { shortcut: { kind: 'settings', action: BLUETOOTH, page: SETTINGS } }, { signal: run.signal }), { code: 'cancelled' });
 });
 
 test('the Autark app\'s answer to an open: what it says about the screen reaches the tool', () => {
@@ -291,23 +331,6 @@ test('both sides make one list: the app\'s words stand, what only ADB lists says
   await assert.rejects(readBoth(fails, async () => undefined), /off/);
 });
 
-test('a list is kept for a short while, read again when asked fresh, and two at once read it once', async () => {
-  let now = 0;
-  let read = 0;
-  const list = entryMemory(() => now);
-  const ask = (fresh?: boolean, phone = 'a') => list(phone, async () => { read++; return READ; }, fresh);
-  assert.deepEqual((await Promise.all([ask(), ask()])).map((entries) => entries.cached), [undefined, undefined]);
-  assert.equal(read, 1);
-  now = ENTRIES_KEPT_MS - 1;
-  assert.equal((await ask()).cached, true);
-  await ask(false, 'b');
-  assert.equal(read, 2, 'each phone has its own');
-  assert.equal((await ask(true)).cached, undefined);
-  now += ENTRIES_KEPT_MS;
-  assert.equal((await ask()).cached, undefined);
-  assert.equal(read, 4);
-});
-
 const tick = () => new Promise((resolve) => setImmediate(resolve));
 
 /** A phone with the Autark app, and the same phone as this PC's ADB sees it. */
@@ -325,15 +348,16 @@ function twoWays() {
     entries: async (): Promise<PhoneEntries> => { read++; return { apps: [], settings: [], shortcuts: [{ package: CHAT, id: 'dynamic', label: 'Draft' }] }; },
     open: async (serial: string | undefined, target: PhoneOpenTarget) => { over.push([serial, target]); return CHAT; },
   } as unknown as Parameters<typeof mergedPhones>[0];
-  /** Answers the app's next request once it is there. */
-  const answer = async (body: { result?: unknown; error?: { code: string; message: string } }) => {
+  /** Answers the app's next request once it is there; `leaves`: and the phone is away right after. */
+  const answer = async (body: { result?: unknown; error?: { code: string; message: string } }, leaves = false) => {
     for (let n = 0; n < 200 && requests.length === answered; n++) await tick();
     const request = requests[answered++];
     assert.ok(request, 'the app was asked');
     bus.emit('phoneUse.reply', { deviceId: APP, id: request.id, ...body });
+    if (leaves) bus.emit('phoneUse.attached', { deviceId: APP, on: false });
     return request;
   };
-  return { phones, merged: mergedPhones(adb, phones), over, answer, reads: () => read };
+  return { bus, phones, merged: mergedPhones(adb, phones), over, answer, reads: () => read };
 }
 
 test('through the Autark app: it is asked for the known pages, opens one entry with nothing beside it, and a place is its key', async () => {
@@ -348,6 +372,7 @@ test('through the Autark app: it is asked for the known pages, opens one entry w
   assert.deepEqual([own.request.args, own.told], [{ shortcut: { kind: 'shortcut', package: CHAT, id: 'new_chat' } }, { opened: CHAT, front: 'org.example.other' }], 'the app starts it by its id');
   const place = async (state: Parameters<typeof answer>[0]) => {
     const opening = phones.open(APP, { shortcut: { kind: 'place', place: 'home' } });
+    opening.catch(() => undefined);
     const asked = [await answer({ result: { key: 'home' } }), await answer(state)].map(({ op, args }) => [op, args]);
     assert.deepEqual(asked, [['key', { key: 'home' }], ['state', { aside: false, place: true }]]);
     return opening;
@@ -355,8 +380,13 @@ test('through the Autark app: it is asked for the known pages, opens one entry w
   assert.deepEqual(await place({ result: { interactive: true, locked: false, biometric: false, home: true } }), { opened: 'home' });
   assert.deepEqual(await place({ result: { interactive: true, locked: true, biometric: false } }), { opened: 'home', behind: true }, 'the lock screen still shows');
   assert.deepEqual(await place({ error: { code: 'unavailable', message: 'No answer.' } }), { opened: 'home', stateUnknown: true });
+  await assert.rejects(place({ error: { code: 'cancelled', message: 'Cancelled.' } }), { code: 'cancelled' }, 'a stopped run ends there');
   const old = await send(phones.entries(APP), { error: { code: 'bad_request', message: 'Unknown step shortcuts.' } });
   assert.equal(old.told, NEEDS_SHORTCUTS_APP);
+  const pressed = phones.open(APP, { shortcut: { kind: 'place', place: 'home' } });
+  pressed.catch(() => undefined);
+  await answer({ result: { key: 'home' } }, true);
+  assert.deepEqual(await pressed, { opened: 'home', stateUnknown: true }, 'the phone is away after the key: it was pressed all the same');
 });
 
 test('a phone reached both ways: one list, kept; what only ADB lists opens over ADB, the rest through the app', async () => {
@@ -380,5 +410,26 @@ test('an app too old for the list still leaves what ADB lists', async () => {
   const { merged, answer } = twoWays();
   const reading = merged.entries!(APP);
   await answer({ error: { code: 'bad_request', message: 'Unknown step shortcuts.' } });
-  assert.deepEqual((await reading).shortcuts, [{ package: CHAT, id: 'dynamic', label: 'Draft', way: 'adb' }]);
+  assert.deepEqual([(await reading).shortcuts, (await reading).cut], [[{ package: CHAT, id: 'dynamic', label: 'Draft', way: 'adb' }], undefined]);
+});
+
+test('the phone refuses a refresh: neither the other list nor the previous one stands in for it', async () => {
+  const { merged, answer } = twoWays();
+  const first = merged.entries!(APP);
+  await answer({ result: ANSWER });
+  await first;
+  const refused = assert.rejects(merged.entries!(APP, undefined, true), { code: 'unavailable', details: { filesOff: true } });
+  await answer({ error: { code: 'off', message: 'Phone use is off.' } });
+  await refused;
+  const next = merged.entries!(APP);
+  await answer({ result: ANSWER });
+  assert.equal((await next).cached, undefined);
+});
+
+test('phone use goes off while the list is pending: even a successful answer stays private', async () => {
+  const { merged, answer, bus } = twoWays();
+  const denied = assert.rejects(merged.entries!(APP), /Phone use is off/);
+  await answer({ result: ANSWER });
+  bus.emit('phoneUse.attached', { deviceId: APP, on: true, model: 'Pixel 8', ready: false });
+  await denied;
 });

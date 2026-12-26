@@ -145,7 +145,7 @@ test('folders: the company data with what lies inside it, and the CEO\'s own fil
 test('around: settings are files – changed there too in Trust AI, read there in Secure; then the mode\'s line', () => {
   const trust = aroundSection(setup({ security: securityDefaults('trust') }).services, { agent: setup().vid });
   assert.ok(trust.includes('\nWhatever a person sets in the app is a file in the data folder, which I can read and change there as well.\n'), trust);
-  assert.ok(trust.split('\n').at(-1)!.startsWith('Trust AI: '), trust);
+  assert.deepEqual(trust.split('\n').slice(-2).map((line) => line.split(' ')[0]), ['Trust', 'GOTCHA'], trust);
   const secure = aroundSection(setup({ security: securityDefaults('secure') }).services, { agent: setup().vid });
   assert.ok(secure.includes('which I can read there as well.') && !secure.includes('Trust AI'), secure);
 });

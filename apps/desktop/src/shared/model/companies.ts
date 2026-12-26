@@ -29,6 +29,8 @@ const DEVICE_NAME = /^(con|prn|aux|nul|com\d|lpt\d)$/;
 export const LOGINS_FOLDER = 'logins';
 /** The folder beside the companies that keeps the person's notes PC-wide (runtime/knowledge/pc-memory.ts): never a company. */
 export const PC_MEMORY_FOLDER = 'person-memory';
+/** In it, one folder per user added on this PC, by their id, made with the user (runtime/root/local-users.ts). A dot name: nobody's walk over the notes goes in, an earlier version's neither. */
+export const USER_NOTES_FOLDER = '.users';
 /** The folder beside the companies that holds this PC's own copies of the plan CLIs, shared by all of them (runtime/accounts/programs.ts): never a company. */
 export const PROGRAMS_FOLDER = 'programs';
 /**

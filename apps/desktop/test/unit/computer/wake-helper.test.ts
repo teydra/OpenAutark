@@ -664,7 +664,7 @@ for (const twin of ['native', 'node'] as const) {
     let clock = due - 120 * 60_000; // the watch's own clock: half an hour passes in one go
     const watch = watchRest({
       packaged: true, waker: { script: sleeperMain, helper: twin === 'native' ? helperExe : undefined, dataDir: s.data },
-      holds: async () => true, wakeHelper: () => true, window: () => false, bubble: () => false, passingScreen: false, appImage: false, updating: () => false,
+      holds: async () => true, wakeHelper: () => true, window: () => false, bubble: () => false, passingScreen: false, unseen: false, appImage: false, updating: () => false,
       ask: async () => ({ busy: [], next: due, mark: 'still', awake: false }),
       rest: (awake) => h.stop.rest(awake), log: () => undefined, now: () => clock, setTimer: () => 0, clearTimer: () => undefined,
     });

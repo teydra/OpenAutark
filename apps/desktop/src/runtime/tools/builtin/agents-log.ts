@@ -10,7 +10,9 @@
 import type { Run, RunItem } from '../../../shared/model/runs.ts';
 import { reasoningHeadline } from '../../../shared/text/step-label.ts';
 import { RUN_STATUS_LABELS, durationText, systemNoteText, tokenLine, triggerLabel } from '../../../shared/text/run-notes.ts';
+import { saidTitle } from '../../../shared/text/plugin-label.ts';
 import { profileZone } from '../../calendar/service.ts';
+import { roomTitle } from '../../context/plugin-lines.ts';
 import { itemStep } from '../../chat/live.ts';
 import { readAgentLog } from '../../runs/log.ts';
 import type { ToolContext } from '../types.ts';
@@ -59,7 +61,7 @@ export function itemLine(item: RunItem, result: RunItem | undefined): string {
 function placeOf(ctx: ToolContext, run: Run): string {
   const chat = run.conversationId ? ctx.services.chats.get(run.conversationId) : undefined;
   const task = run.taskId ? ctx.services.tasks.get(run.taskId) : undefined;
-  return [chat ? `chat "${chat.title || run.conversationId}" (${run.conversationId})` : '', task ? `task "${task.title}" (${task.id})` : ''].filter(Boolean).join(' · ');
+  return [chat ? `chat ${roomTitle(ctx.services, chat.id, chat.title || chat.id)} (${chat.id})` : '', task ? `task ${saidTitle(task.createdBy, task.title)} (${task.id})` : ''].filter(Boolean).join(' · ');
 }
 
 /** The log page as lines, oldest first. */

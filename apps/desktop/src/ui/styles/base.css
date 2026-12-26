@@ -138,6 +138,7 @@ select.select:disabled { opacity: var(--disabled-opacity); }
 }
 .menu-section + .menu-section { border-top: 1px solid var(--line); margin-top: 4px; padding-top: 4px; }
 .menu-title { padding: 6px 10px 4px; color: var(--muted); font-size: calc(12px * var(--ui-text, 1)); }
+.menu-title + .menu-title { padding-top: 0; } /* a second line of one heading */
 .menu-item { display: flex; align-items: center; gap: 10px; width: 100%; padding: 8px 10px; border-radius: 8px; text-align: left; color: var(--text); }
 .menu-item .icon { opacity: .64; }
 .menu-item:hover:not(:disabled), .menu-item:focus-visible { background: var(--hover); outline: none; }
@@ -211,6 +212,9 @@ select.select:disabled { opacity: var(--disabled-opacity); }
 .avatar.pending, .avatar.human.pending { background: var(--hover); color: transparent; }
 /* B-041: people round, AI agents a rounded square – images and emoji included (lib/avatar.tsx AGENT_RADIUS) */
 .avatar.agent, .avatar.agent img { border-radius: 30%; }
+/* a plugin: its icon on a quiet square – a program, neither a person's circle nor an agent's colour */
+.avatar.plugin { border-radius: 20%; background: var(--hover); color: var(--secondary); }
+.avatar.plugin img { width: 62%; height: 62%; border-radius: 4px; object-fit: contain; }
 button.avatar:hover { box-shadow: 0 0 0 2px var(--field); }
 /* working (visual pass, round 3): one calm ring inside the avatar's own box and in its shape (round for
    people and chats, the rounded square of an agent – border-radius: inherit), breathing in the avatar's

@@ -1,6 +1,7 @@
 // Secret metadata as agents see it (owner 29.10.2026: a catalog like a skill – id, name, description, route, tags, the
 // site it was saved from and the handle; never a value): the catalog entries, their word index and ranking, one catalog line,
-// where a handle becomes its value and the chat attachment lines. Every entry is for every agent.
+// where a handle becomes its value and the chat attachment lines. Every entry is for every agent; a key the app holds for one
+// agent (app-key.ts) is none, so no agent finds it here.
 // F19 (owner 15.11.2026: the AI finds a password by a word search, the most used ones offered directly, tags as words): one
 // word index per runtime (knowledge/words.ts, as the memory and the catalog search: bm25 over the name with its id's words 10,
 // the purpose 4, tags, route, source, kind and field names 1 – umlauts folded, prefixes and light stems),
@@ -15,6 +16,7 @@
 import { createHash } from 'node:crypto';
 import { SECRET_GROUP_TEMPLATES, type SecretGroup, type SecretInfo } from '../../shared/model/security.ts';
 import type { RuntimeServices } from '../contracts.ts';
+import { APP_KEY } from './app-key.ts';
 import { foldText, searchTokens } from '../knowledge/normalize.ts';
 import { stem } from '../../shared/text/normalize.ts';
 import { QUERY_WORDS, WordIndex, type WordDoc } from '../knowledge/words.ts';
@@ -45,14 +47,14 @@ export interface CatalogEntry {
   lastUsedAt?: number;
 }
 
-/** Every catalog entry (single secrets and groups), metadata only. */
+/** Every catalog entry (single secrets and groups), metadata only – without the keys the app holds for its agents. */
 export function catalogEntries(services: Pick<RuntimeServices, 'secrets'>): CatalogEntry[] {
   const all = services.secrets.list();
   let groups: SecretGroup[] = [];
   try { groups = services.secrets.groups(); } catch { groups = []; }
   const used = (entry: { uses?: number; lastUsedAt?: number }) => ({ uses: entry.uses ?? 0, ...(entry.lastUsedAt ? { lastUsedAt: entry.lastUsedAt } : {}) });
   return [
-    ...all.filter((info) => !info.group).map((info) => ({
+    ...all.filter((info) => !info.group && info.kind !== APP_KEY).map((info) => ({
       id: info.id, label: info.label, description: info.description, route: info.route ?? 'notes', tags: info.tags, source: info.source, kind: info.kind, ...used(info),
     })),
     ...groups.map((group) => {

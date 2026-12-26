@@ -7,7 +7,9 @@ import type { RuntimeServices } from '../contracts.ts';
 import { HUMAN_ID } from '../../shared/ids.ts';
 import { SPLIT_TERMINAL, type SplitGroupView, type SplitView } from '../../shared/model/splits.ts';
 import { displayTitle, excerpt } from '../../shared/text/chat-names.ts';
+import { said } from '../../shared/text/plugin-label.ts';
 import { stayIn, stays, type Stay } from '../splits/stays.ts';
+import { roomMaker } from './plugin-lines.ts';
 import { dayName, profileZone } from './time.ts';
 
 export type StayServices = Pick<RuntimeServices, 'splits'> & Partial<Pick<RuntimeServices, 'db' | 'chats' | 'tasks' | 'org' | 'people' | 'settings' | 'clock'>>;
@@ -49,7 +51,11 @@ export function chatTitle(services: Omit<StayServices, 'splits'>, agentId: strin
  * others too, and reads that here: “Write the report” (3.1.4) in the one room of its quest “Reports” (3.1.2).
  */
 export function placeText(services: StayServices, agentId: string, conversationId: string, taskId = conversationId): string {
-  const named = (id: string) => `“${excerpt(chatTitle(services, agentId, id), 80)}” (${id})`;
+  const named = (id: string) => {
+    const title = chatTitle(services, agentId, id);
+    const maker = roomMaker(services, id); // a plugin's title says whose words it holds
+    return `${maker ? said(maker, title, 80) : `“${excerpt(title, 80)}”`} (${id})`;
+  };
   return taskId === conversationId ? named(conversationId) : `${named(taskId)} in the one room of its quest ${named(conversationId)}`;
 }
 

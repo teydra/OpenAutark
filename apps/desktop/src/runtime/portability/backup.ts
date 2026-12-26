@@ -4,7 +4,7 @@
 // (<workspace>/agents/<slug>/skills → workspace-agent-skills/<slug>/) and manifest.json (written
 // last: its presence marks a complete backup). Left out: CLI logins (accounts/ – sign in again on another PC), this PC's key (runtime.key), Electron's own
 // profile entries (shared/model/electron-profile.ts: the desktop's data folder is its userData), logs, temp and engine folders, a removal mark,
-// runtime.json (the running runtime's port and owner token),
+// runtime.json (the running runtime's port and owner token), the mark of a folder that is not set up yet (host/user-home.ts),
 // the agents' wf shim (bin/, the app writes it again), another company's workspace (<data>/workspace – like the first
 // company's, only its skills are carried), the old chat copy chats/ (written until 26.11.2026, the database holds the chats), the old overlay folder
 // custom/, earlier backups and restore leftovers, and at any depth the temp files of atomic writes and uploads (*.tmp,
@@ -14,6 +14,7 @@
 // snapshot (a failed backup removes what it wrote).
 
 import { companyOwnership, REPLACING } from '../../host/company-ownership.ts';
+import { USER_HOME_FILE } from '../../host/user-home.ts';
 import { cp, mkdir, readdir, rm, stat, writeFile } from 'node:fs/promises';
 import { existsSync, readFileSync, statSync } from 'node:fs';
 import path from 'node:path';
@@ -44,6 +45,7 @@ export const EXPORT_SECRETS = 'secrets.csv';
 const NOT_COPIED = new Set([DB_FILE, `${DB_FILE}-wal`, `${DB_FILE}-shm`, `${DB_FILE}-journal`, BACKUPS_DIR, 'pre-upgrade', 'accounts', 'logs', 'tmp', 'engine-cwd', 'engine-prompts', 'engine-transcripts', 'chats', 'custom', 'bin', 'workspace',
   'restore-from.json', 'restore-from.json.part', 'restore-failed.json', 'restore-result.json', REMOVED_FILE, // a removal mark never travels into another company
   RUNTIME_FILE, // the running runtime's port and owner token: never in an export, never another company's address
+  USER_HOME_FILE, // the mark of a folder that is not set up yet: a copy of a company is never one
   LOCAL_PROFILE_FILE, MACHINE_KEY_FILE]); // this PC's own key (host-node.ts): another PC's key would make its carried-over identity unreadable
 /**
  * The temp file of an atomic write, at any depth: <name>.tmp (next-due.json.tmp; device sync's <file>.<uuid>.tmp in

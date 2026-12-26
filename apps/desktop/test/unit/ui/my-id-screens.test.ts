@@ -46,8 +46,8 @@ test('every stop has its sentence and a way on; a PC is never told to scan, by i
     if (!phone) assert.doesNotMatch(line, /scan/i, stop);
     assert.doesNotMatch(line, /this (phone|PC)/i, stop);
   }
-  assert.match(stopOf('busy', false, '14:30').line, /14:30/);
-  assert.equal(stopOf('busy', false).line, 'There were too many tries. You can try again now.', 'its time is over');
+  assert.equal(stopOf('busy', false, '14:30').line, 'Could not connect. Try again at 14:30.');
+  assert.equal(stopOf('busy', false).line, 'Could not connect. You can try again now.', 'its time is over');
   assert.deepEqual(stopOf('two-ids', true), { line: 'Two different My IDs answer to this number. Scan the QR code on your other device.', next: 'type' });
   assert.deepEqual(stopOf('two-ids', false), { line: 'Two different My IDs answer to this number. On your other device choose “Use another My ID”, then type the new number here.', next: 'type' });
   for (const no of Object.keys(NO) as Array<keyof typeof NO>) assert.doesNotMatch(enteredLine(no, 'pc'), /scan/i, no);
@@ -56,6 +56,27 @@ test('every stop has its sentence and a way on; a PC is never told to scan, by i
   assert.deepEqual(stopOf('scan', true), { line: 'Scan the code again.', next: 'type' }, 'the Scan button stands beside the empty field');
   assert.match(enteredLine('scan', 'phone'), /^Open the QR code here and scan it/);
   assert.doesNotMatch(enteredLine('scan', 'phone'), /match/, 'nothing may have been tried');
+});
+
+test('a request that ends after this device had left its old My ID says so, and what helps', () => {
+  for (const phone of [false, true]) {
+    assert.deepEqual(stopOf('late', phone, undefined, true), {
+      line: 'Joining did not finish. This device left its old My ID and has no My ID now. Tap New numbers to try again.', next: 'again', button: 'New numbers',
+    });
+    assert.deepEqual(stopOf('late', phone), { line: 'Nobody typed the numbers in time.', next: 'again', button: 'New numbers' }, 'nothing was left');
+    // The other three ends that can come after it (runtime/person/join/run.ts): their own reason, what the device is in now, the way on.
+    for (const [stop, line, plain] of [
+      ['nobody', 'No device answers under this number. This device left its old My ID and has no My ID now. Open Autark on your other device.', 'No device answers under this number. Open Autark on your other device.'],
+      ['removed', 'The device that answered has removed this one. This device left its old My ID and has no My ID now. Try with another of your devices.', 'The device that answered has removed this one. Try with another of your devices.'],
+      ['finished', 'That My ID has reached its limit. This device left its old My ID and has no My ID now. Take another one.', 'That My ID has reached its limit. Take another one.'],
+    ] as Array<[JoinStop, string, string]>) {
+      assert.equal(stopOf(stop, phone, undefined, true).line, line);
+      assert.equal(stopOf(stop, phone).line, plain, `${stop}: nothing was left`);
+    }
+    for (const stop of (Object.keys(STOPS) as JoinStop[]).filter((one) => !['late', 'nobody', 'removed', 'finished'].includes(one))) {
+      assert.deepEqual(stopOf(stop, phone, '14:30', true), stopOf(stop, phone, '14:30'), `${stop}: comes before anything is left`);
+    }
+  }
 });
 
 test('a request is a number of devices and a kind, whatever it carried', () => {

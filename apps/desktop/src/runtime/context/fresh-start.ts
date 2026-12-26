@@ -1,5 +1,6 @@
-// What a turn without a session knows from before, as turns in front of what is new: first the handover the agent wrote when it
-// compacted, then the chat messages by time – each once, the person's and everyone else's as a user turn under its label
+// What a turn without a session knows from before, as turns in front of what is new: first the app's own line that says
+// what follows (a user turn), then the handover the agent wrote when it compacted (its own words, so an assistant turn), then
+// the chat messages by time – each once, the person's and everyone else's as a user turn under its label
 // (chat and number, message-ref.ts), the agent's own as an assistant turn in the <chat> block it was sent in, with chat.send (Beta) under its label too –, then a record of what is no message: its
 // latest answers that stayed in its run log, its tool calls and what it folded (context/items.ts), and the earlier pieces recall
 // finds for what this turn is about – a tagged range with its lines whole, a note, a skill (knowledge/recall.ts; never a line a
@@ -7,6 +8,7 @@
 // the rest within a budget, kept and newest first. A message this turn brings as new is left out here. A part that stays in a chat
 // (splits/stays.ts) looks back on that chat, and what is said there meanwhile stands in no look back of the main thread. Ordered for prompt
 // caching: what changes from turn to turn comes last. An engine that takes no earlier turns gets the same as text (freshText).
+// A session whose engine compacted it gets the handover once more, under its time (handoverAgain).
 // Owns: that list. Never: advances a cursor, or fails a turn (a part that cannot be read is left out).
 
 import type { RuntimeServices } from '../contracts.ts';
@@ -25,10 +27,12 @@ import { attachmentLines, bodyText, lineLabel, liveVoiceLine, renderMessages, st
 import { contextItems, itemRef, itemText, type ContextItem } from './items.ts';
 import { messageRef } from './message-ref.ts';
 import { openOrders, orderRefs, ORDERS_RULE, replacedLines, type OpenOrders } from './orders.ts';
-import { stampText } from './time.ts';
+import { displayZone, stampText } from './time.ts';
 
 /** The header of the handover I wrote with `compact`. */
 export const WHERE_I_STAND = 'Where I stand:';
+/** Its header when it comes once more, into a session that has worked on since. */
+export const HANDOVER_AGAIN = '# My handover, word for word';
 
 /** The most the items take together, and one of them. */
 export const ITEMS_CHARS = 40_000;
@@ -95,12 +99,28 @@ export function freshStart(services: RuntimeServices, input: FreshStart): Earlie
     (input.recalled && recalledText(services, input, input.recalled, before.shown, elsewhere)) || hitLines(services, input, before.shown, elsewhere),
   ].filter(Boolean).join('\n\n');
   if (!fold?.handover && !before.turns.length && !record) return [];
-  const first = [input.head, fold?.handover && `${WHERE_I_STAND}\n${fold.handover}`].filter(Boolean).join('\n\n');
   return [
-    ...(first ? [{ role: 'user' as const, text: first }] : []),
+    ...(input.head ? [{ role: 'user' as const, text: input.head }] : []),
+    // Mine, as I told it myself (CEO 25.12.2026). Without a line ahead of it, it stays a user turn: a conversation begins with one.
+    ...(fold?.handover ? [{ role: input.head ? 'assistant' as const : 'user' as const, text: `${WHERE_I_STAND}\n${fold.handover}` }] : []),
     ...before.turns,
     ...(record ? [{ role: 'user' as const, text: record }] : []),
   ];
+}
+
+/** The handover for a session that has it no longer word for word: its engine compacted it, and Codex keeps no assistant turn then. Under a
+ *  header with its time, for what follows it is newer. Empty without one, or when it cannot be read. */
+export function handoverAgain(services: RuntimeServices, agentId: string, thread: string): string {
+  try {
+    const fold = readFold(services.db, agentId, thread);
+    if (!fold?.handover) return '';
+    const at = fold.handoverAt ?? fold.before;
+    const when = at === undefined ? 'before my latest work' : stampText(at, displayZone(services.settings.get().profile.timezone), services.clock.now());
+    return `${HANDOVER_AGAIN} (${when}). What came after it counts more:\n${fold.handover}`;
+  } catch (error) {
+    services.log.warn('the handover could not be read', { agentId, error: String(error) });
+    return '';
+  }
 }
 
 /** The person's open lines without those `given` (ids) and `held` (revisions), those a running turn `reached` too; with

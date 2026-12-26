@@ -62,11 +62,10 @@ import { stripIdle } from './idle-mark.ts';
 import { answeredAlready, MIMICKED_NOTE, WRITTEN_CALL_LINE } from './net-repeat.ts';
 import { writtenCall } from '../engines/call-rules.ts';
 import { healsItself, isOutage } from './outages.ts';
-import { DETAILED, accountName, causeOf, restartNote } from './restart-note.ts';
+import { DETAILED, accountName, causeOf, onTask, restartNote } from './restart-note.ts';
 import { sameFailure, stallLine } from './stall-watch.ts';
 import { effectsKnown } from '../context/recent-actions.ts';
 import { clockText, profileZone } from '../context/time.ts';
-import { excerpt } from '../../shared/text/chat-names.ts';
 import { SessionStore } from './sessions.ts';
 import { boundKey } from './session-key.ts';
 import { recordTurn } from './native-turns.ts';
@@ -183,7 +182,7 @@ export function finishTurn(services: RuntimeServices, plan: TurnPlan, turn: Rout
     if (attempt.costTotal?.ref === result.session.ref) new SessionStore(services.db).setCostTotal(agentId, thread, turn.engine.id, attempt.costTotal);
     // The run's native turn on that session (a split's fork starts after it).
     if (result.session.turn) recordTurn(services.db, { agentId, conversationId: thread, engine: turn.engine.id }, result.session.ref, request.runId, result.session.turn, services.clock.now());
-    if (turn.foldAt && stop === 'done') markApplied(services.db, agentId, thread, turn.foldAt);
+    if (turn.foldAt && stop === 'done') services.db.tx(() => { new SessionStore(services.db).removeOthers(agentId, thread, turn.engine.id); markApplied(services.db, agentId, thread, turn.foldAt!); });
     if (result.compacted) forgetSent(services.db, { agentId, conversationId: thread, engine: turn.engine.id }); // B-049 F6: compacted by the engine – nothing certain
     else if (stop === 'done' && turn.volatileSent) recordSent(services.db, { agentId, conversationId: thread, engine: turn.engine.id }, result.session.ref, gotLines(services, plan, turn, request, result.session.ref, had, readTo, wholes), services.clock.now());
   }
@@ -378,7 +377,7 @@ export function waitAfter(services: RuntimeServices, plan: Pick<TurnPlan, 'split
   let message = '';
   try { message = error.message ? services.secrets.redact(error.message) : ''; } catch { message = ''; }
   const at = clockText(services.clock.now(), zone);
-  const on = plan.task ? { on: excerpt(plan.task.title, 60) } : {};
+  const on = plan.task ? { on: onTask(plan.task) } : {};
   if (!known) return { note: restartNote({ cause: 'cut', at, ...on, detail: [engine, message].filter(Boolean).join(': ') || 'no account could go on' }) };
   const cause = causeOf(error);
   return {

@@ -2,8 +2,7 @@
 // spaces, people, chats with their members, agents, tasks, the calendar, accounts (metadata; a plan's login: kinds/logins.ts),
 // messages (a streaming answer too, with its live values) and the chats' shared notes – in this order, so what a row points at arrives before
 // it. Per table: its key (`key`, default id), what never leaves this PC (`skip`: per-PC counters, cursors, live
-// state), what travels but is no change on its own (`soft`: updated_at), the row as it
-// leaves (`view`), how an incoming one is written – through the repositories that keep the full-text indexes
+// state), what travels but is no change on its own (`soft`: updated_at), the row as it leaves (`view`), how an incoming one is written – through the repositories that keep the full-text indexes
 // (messages, tasks) or as an upsert of its columns – and the service event that follows. Which rows an employee's
 // PC gets: the chats its person is or was in (so a removal arrives), their messages the person may read, the tasks
 // the person may read (people/access.ts – so a reassignment in their chats arrives; what comes back: employee.ts).
@@ -25,6 +24,7 @@ import { laterKeep } from '../../chat/keep.ts';
 import { MessageRepo, toMessage } from '../../chat/message-repo.ts';
 import { messageFileIds, queueReclaim } from '../../chat/reclaim.ts';
 import { TaskRepo } from '../../tasks/repo.ts';
+import { keepTheirs } from '../../tasks/changes.ts';
 import { keepHandled } from '../../tasks/timers.ts';
 import { CalendarRepo } from '../../calendar/repo.ts';
 import { chatStands } from './deleted-chats.ts';
@@ -276,7 +276,7 @@ const tasks: Table = {
     const task = toTask({ ...row, ...(chat ? { conversation_id: null } : {}), ...(parent ? { parent_id: null } : {}) });
     const current = repo.get(task.id);
     if (!current) { repo.insert(task, approvalClient(row)); return Boolean(chat || parent); }
-    const kept = keepHandled(task, current);
+    const kept = [keepHandled(task, current), keepTheirs(task, current)].includes(true);
     task.rev = Math.max(task.rev, current.rev + 1); // an open window takes only a higher rev (ui/lib/task-map.ts)
     repo.save(task, current.rev);
     return chat || parent ? true : kept ? 'kept' : undefined;
@@ -284,7 +284,7 @@ const tasks: Table = {
   drop: (id, { s }) => {
     const repo = new TaskRepo(s.db);
     const task = repo.get(id);
-    repo.delete(id);
+    repo.delete(id, s.clock.now()); // deleted on another PC counts here too: a plugin of this one does not make it again
     s.bus.emit('task.removed', { id, ...(task?.conversationId ? { conversationId: task.conversationId } : {}) });
   },
   emit: (id, { s }) => { const view = s.tasks.get(id); if (view) s.bus.emit('task.upserted', view); },
