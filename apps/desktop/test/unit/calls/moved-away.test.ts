@@ -67,11 +67,12 @@ function setup(t: { after: (fn: () => void) => void }, kind: Kind) {
   note(ON_BEN);
   const seen = new Set<string>(); // every leg the row ever showed
   h.bus.on('message.updated', (message) => { const now = callRecord(message); if (now?.id === callId) for (const leg of callDevices(now)) seen.add(callHolder(leg)); });
+  const lastNote = () => h.chats.messages(chat.id, { limit: 200 }).filter((message) => message.meta.status?.details?.callId === callId && !callRecord(message)).at(-1)!;
   return {
-    seen,
+    seen, replay: () => tellAgain(h.bus, lastNote()),
     /** The newest note of the call comes once more, by another PC, while the row has Ben's phone in again as before it. */
     toldAgain: () => {
-      const last = h.chats.messages(chat.id, { limit: 200 }).filter((message) => message.meta.status?.details?.callId === callId && !callRecord(message)).at(-1)!;
+      const last = lastNote();
       assert.ok(writeCallRow(s, row().id, (now) => ({ ...now, joined: [...(now.joined ?? []), ON_BEN], stays: { ...now.stays, [PHONE_1]: ON_BEN.stay } })));
       return () => tellAgain(h.bus, last);
     },
@@ -113,6 +114,92 @@ test('the phone moves to a PC that never tells of it, and nobody else is in: the
     assert.equal(h.over(), false, `${kind}: still in the grace`);
     h.pass(2);
     assert.deepEqual([h.over(), h.record().lost, h.log.running()], [true, true, []], `${kind}: nobody came`);
+  }
+});
+
+test('7.1.35: the holder leaves during a move: the same call takes the phone, but only waits out the original grace', (t) => {
+  for (const kind of KINDS) {
+    for (const comes of [false, true]) {
+      const h = setup(t, kind);
+      h.moved();
+      h.pass(15);
+      h.avaOut();
+      h.pass(14);
+      assert.deepEqual([h.over(), h.legs()], [false, []], kind);
+      if (comes) h.note(ON_BEN2);
+      h.pass(2);
+      if (comes) assert.deepEqual([h.over(), h.legs()], [false, [PHONE_2]], kind);
+      else assert.deepEqual([h.over(), h.record().lost], [true, true], kind);
+    }
+  }
+});
+
+test('7.1.35: a hang-up in a call of two still ends it for the other person who is moving', (t) => {
+  const h = setup(t, 'two');
+  h.moved();
+  h.log.end(h.callId, 'pc');
+  assert.deepEqual([h.over(), h.record().lost], [true, undefined]);
+});
+
+test('7.1.35: the last device beside the holder leaves a group during a move: the phone can still come in', (t) => {
+  const h = setup(t, 'group');
+  h.avaOut();
+  h.note(ON_AVA2);
+  h.moved();
+  h.note(ON_AVA2, { left: true, hungUp: true });
+  assert.deepEqual([h.over(), h.legs()], [false, []]);
+  h.pass(28);
+  h.note(ON_BEN2);
+  h.pass(32);
+  assert.deepEqual([h.over(), h.legs()], [false, [PHONE_2]]);
+});
+
+test('7.1.35: the holder and its reachable second PC both leave during a move: keep the original deadline', (t) => {
+  for (const comes of [false, true]) {
+    const h = setup(t, 'room');
+    h.note(ON_AVA2);
+    h.moved();
+    h.pass(10);
+    h.avaOut();
+    h.pass(5);
+    h.note(ON_AVA2, { left: true, hungUp: true });
+    h.pass(14);
+    assert.deepEqual([h.over(), h.legs()], [false, []]);
+    if (comes) h.note(ON_BEN2);
+    h.pass(2);
+    if (comes) assert.deepEqual([h.over(), h.legs()], [false, [PHONE_2]]);
+    else assert.deepEqual([h.over(), h.record().lost], [true, true]);
+  }
+});
+
+test('7.1.35: the same move comes again by the sync: no new grace', (t) => {
+  const h = setup(t, 'group');
+  h.avaOut();
+  h.moved();
+  h.pass(20);
+  h.replay();
+  h.pass(9);
+  assert.equal(h.over(), false);
+  h.pass(2);
+  assert.deepEqual([h.over(), h.record().lost], [true, true]);
+});
+
+test('7.1.35: a late hang-up on Ben’s other device counts his moving phone only within the grace', (t) => {
+  for (const during of [true, false]) {
+    const h = setup(t, 'two');
+    const tablet = { ...ON_BEN, participant: 'device:tablet', stay: 'tablet-1' };
+    h.note(tablet);
+    h.note({ ...tablet, stay: undefined }, { left: true }); // lost the connection
+    assert.deepEqual(h.legs(), [AVA_LEG, PHONE_1]);
+    h.moved();
+    h.pass(during ? 15 : 40);
+    h.note(tablet, { left: true, hungUp: true });
+    assert.deepEqual([h.over(), h.record().lost], [!during, undefined]);
+    if (during) {
+      h.note(ON_BEN2);
+      h.pass(40);
+      assert.deepEqual([h.over(), h.legs()], [false, [AVA_LEG, PHONE_2]]);
+    }
   }
 });
 
