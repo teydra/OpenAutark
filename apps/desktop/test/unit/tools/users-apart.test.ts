@@ -137,9 +137,9 @@ async function pc(t: TestContext, on = true) {
 }
 
 /** Two registered users: Blue Studio and Blue Garden belong to one, Green Works to the other. */
-async function twoUsers(t: TestContext, on = true) {
+async function twoUsers(t: TestContext, on = true, photo?: string) {
   const three = await pc(t, on);
-  const blue = createLocalUser(three.studio.app, 'Dana Lane').id;
+  const blue = createLocalUser(three.studio.app, 'Dana Lane', photo).id;
   const green = createLocalUser(three.studio.app, 'Kim Reed').id;
   three.studio.belongsTo(blue);
   three.garden.belongsTo(blue);
@@ -427,12 +427,15 @@ test('the company methods: an agent and a script see their own user\'s companies
 });
 
 test('an agent that may join profiles is offered none of another user, neither to join nor for a new company', BOUNDED, async (t) => {
-  const { studio, blue, green } = await twoUsers(t);
+  const photo = 'data:image/jpeg;base64,abcd';
+  const { studio, blue, green } = await twoUsers(t, true, photo);
   type Listed = { companies: Array<{ profile?: { id: string; photo?: string }; userAdded?: true }> };
   const { companies } = await studio.rpc('companies.list', {}, AGENT, TRUST) as Listed;
   assert.deepEqual(companies.map((entry) => entry.profile?.id), [blue, blue]);
   assert.ok(companies.every((entry) => !('userAdded' in entry) && !('photo' in entry.profile!)), 'who was added here is for the window\'s forms only');
-  assert.deepEqual((await studio.rpc('companies.list', {}, WINDOW, TRUST) as Listed).companies.map((entry) => entry.userAdded), [true, true, true]);
+  const windowList = (await studio.rpc('companies.list', {}, WINDOW, TRUST) as Listed).companies;
+  assert.deepEqual(windowList.map((entry) => entry.userAdded), [true, true, true]);
+  assert.deepEqual(windowList.map((entry) => entry.profile?.photo), [photo, undefined, photo]);
   for (const [method, more] of [['profiles.join', {}], ['profiles.createCompany', { company: 'New Place' }]] as const) {
     const theirs = await failed(studio.rpc(method, { ...more, profileId: green }, AGENT, TRUST));
     assert.deepEqual(theirs, await failed(studio.rpc(method, { ...more, profileId: randomUUID() }, AGENT, TRUST)), `${method}: as one that is not there`);
