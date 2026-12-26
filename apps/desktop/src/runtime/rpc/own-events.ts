@@ -3,7 +3,7 @@
 // its runs (a part's counts to the chat its split was made in too), their items, their parts, and in the running work the step, the note and the chat – there the agent only works.
 // The notice of an answer in it (person.notice) carries the answer's words, so it stays away too; that CEO's phone gets it from
 // the bus (pwa/person-push.ts). A call notice there says why the agent rings, so only the devices the ring names hear it and
-// its end, as in calls.live (rpc/ring-device.ts); the end names no devices, so those of the last rings are kept here.
+// its end, as in calls.live (rpc/ring-device.ts). Both notices name the devices themselves.
 // Ordinary notices and their clears follow the chat's lines.
 // Its lines go to the first CEO too, who may read a chat of the company by its id (rpc/actor.ts), never to a later one. A
 // removal passes: it names an id and nothing else. Whose a chat is is asked once and kept until that chat, a task (its room
@@ -16,7 +16,6 @@
 import type { EventMap, EventName } from '../../shared/api/events.ts';
 import type { ClientScope, Topic } from '../../shared/api/protocol.ts';
 import { HUMAN_ID } from '../../shared/ids.ts';
-import type { PhoneRing } from '../../shared/model/call.ts';
 import type { AgentActivity, Run } from '../../shared/model/runs.ts';
 import { ownChats, type OwnChats } from '../chat/own-pair.ts';
 import type { RuntimeServices } from '../contracts.ts';
@@ -32,8 +31,6 @@ const ITS_OWN: ReadonlySet<EventName> = new Set<EventName>(['conversation.upsert
 const TELLS: ReadonlySet<EventName> = new Set<EventName>(['conversation.upserted', 'run.upserted', 'run.item', 'split.upserted', 'person.notice', 'notify']);
 /** Runs whose chat is kept: their items stream, and each names only its run, which never changes its chat. */
 const RUNS_MAX = 512;
-/** Rings whose devices are kept until their end is told; only a few ever ring at once. */
-const RINGS_MAX = 64;
 
 /** The running work without what another CEO's own chats say; the same list when none of it is theirs. */
 export function withoutTheirs(active: AgentActivity[], theirs: (chat: string) => boolean): AgentActivity[] {
@@ -72,8 +69,6 @@ export class OwnEvents {
   private rule: OwnChats | null | undefined;
   private readonly theirs = new Map<string, boolean>();
   private readonly runs = new Map<string, string[]>();
-  /** Call id → the ring as it named its devices. */
-  private readonly rings = new Map<string, PhoneRing>();
 
   constructor(services: () => RuntimeServices) {
     this.services = services;
@@ -84,10 +79,9 @@ export class OwnEvents {
     if (WHOSE.has(event)) this.forget();
     else if (ITS_OWN.has(event)) this.theirs.delete((data as { id: string }).id);
     else if (event === 'chats.loaded') for (const { id } of (data as EventMap['chats.loaded']).chats) this.theirs.delete(id);
-    else if (event === 'notify') this.rang((data as EventMap['notify']).call);
   }
 
-  /** Nobody listens any more, so nothing tells what changes: the next one asks again. (A ring's devices never change whose a chat is.) */
+  /** Nobody listens any more, so nothing tells what changes: the next one asks again. */
   forget(): void {
     this.rule = undefined;
     this.theirs.clear();
@@ -103,7 +97,8 @@ export class OwnEvents {
     if (!own || ((inChat || ordinary) && own.me === HUMAN_ID)) return false;
     const chats = inChat ? [topic.slice(CHAT.length)] : this.chatsOf(event, data);
     if (!chats.some((chat) => !!chat && this.other(own, chat))) return false;
-    return event !== 'notify' || !this.ringsOn(scope, (data as EventMap['notify']).call);
+    const call = event === 'notify' ? (data as EventMap['notify']).call : undefined;
+    return !call?.devices || !ringForDevice(this.services(), scope, call);
   }
 
   /** agent.activity for a connection of `scope`: the same object when nothing in it is another CEO's own. */
@@ -134,18 +129,6 @@ export class OwnEvents {
     let theirs = this.theirs.get(id);
     if (theirs === undefined) this.theirs.set(id, (theirs = own.theirs(id)));
     return theirs;
-  }
-
-  private rang(call: PhoneRing | undefined): void {
-    if (!call?.devices) return;
-    if (this.rings.size >= RINGS_MAX) this.rings.delete(this.rings.keys().next().value!);
-    this.rings.set(call.id, call);
-  }
-
-  /** The ring, or the one that ended here, names the device of `scope`. */
-  private ringsOn(scope: ClientScope, call: PhoneRing | undefined): boolean {
-    const ring = call?.devices ? call : call && this.rings.get(call.id);
-    return ring !== undefined && ringForDevice(this.services(), scope, ring);
   }
 
   private chatsOf(event: EventName, data: unknown): string[] {

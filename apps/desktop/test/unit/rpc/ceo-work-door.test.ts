@@ -129,11 +129,15 @@ for (const user of [1, 2] as const) {
       kind: 'call', title: 'Otto calls', body: 'ring', conversationId: at.theirs.id,
       call: { id: 'named', until: 100, devices: [{ device: 'dev_phone', name: 'Phone', alert: 'sound' }] },
     });
-    end(at.theirs.id, 'named');
+    at.bus.emit('notify', {
+      kind: 'call', title: 'Otto calls', body: 'targeted end', conversationId: at.theirs.id, toast: false,
+      call: { id: 'named', until: 0, devices: [{ device: 'dev_phone', name: 'Phone', alert: 'sound' }] },
+    });
+    end(at.theirs.id, 'named'); // an untargeted notice never borrows targets from an earlier one
     await settle();
     const bodies = (client: TestClient) => client.events('notify').map((event) => (event.data as { body: string }).body);
     assert.deepEqual(bodies(at.window), [...(user === 1 ? ['line'] : []), 'mine', 'group']);
-    assert.deepEqual(bodies(at.phone), [...(user === 1 ? ['line', ''] : []), 'mine', 'group', 'ring', 'named']);
+    assert.deepEqual(bodies(at.phone), [...(user === 1 ? ['line', ''] : []), 'mine', 'group', 'ring', 'targeted end']);
   });
 
   test(`CEO ${user}: an agent's runs and log leave out its turns in the other CEO's chat`, async (t) => {
