@@ -10,7 +10,7 @@ import type { UsageSummary } from '../../../src/shared/model/providers.ts';
 const NOW = Date.parse('2026-12-26T20:00:00Z');
 const plan = (id: string, provider: UsageSummary['provider'], week: number | undefined, more: Partial<UsageSummary> = {}): UsageSummary =>
   ({ accountId: id, provider, label: id, active: false, ...(week === undefined ? {} : { weeklyRemainingPercent: week }), ...more });
-const fiveHours = (left: number, resetsAt = NOW + 3_600_000) => ({ readAt: NOW, windows: [{ name: '5h' as const, usedPercent: 100 - left, resetsAt }] });
+const fiveHours = (left: number, resetsAt = NOW + 3_600_000) => ({ readAt: NOW, windows: [{ name: '5h', windowMinutes: 300, usedPercent: 100 - left, resetsAt }] });
 
 test('the plan in use is its provider\'s first turn, the others follow in the order they came in', () => {
   const turns = planTurns([plan('a', 'claude', 10), plan('b', 'claude', 60, { active: true }), plan('c', 'codex', 90, { active: true }), plan('d', 'claude', 80)], NOW);
