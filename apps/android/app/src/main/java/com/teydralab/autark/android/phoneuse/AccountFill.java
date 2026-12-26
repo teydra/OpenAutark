@@ -12,9 +12,11 @@ import java.util.regex.Pattern;
 
 final class AccountFill {
     /** A sentence with its closing marks and the space after it, or the rest of a line. */
-    private static final Pattern SENTENCE = Pattern.compile("[^\\n]*?(?:[.!?\u2026]+(?=\\s|$)|(?=\\n)|$)\\s*");
-    /** A short capitalized word before a full stop counts as an abbreviation ("Dr.", "Mag."): no sentence ends there. */
-    private static final Pattern ABBREVIATION = Pattern.compile("(?<!\\p{L})\\p{Lu}\\p{L}{0,3}\\.\\s*$");
+    private static final Pattern SENTENCE = Pattern.compile("[^\\n]*?(?:[.!?\u2026](?=\\s|$)|(?=\\n)|$)\\s*");
+    /** A title or an initial before a full stop ("Dr.", "J."): no sentence ends there. */
+    private static final Pattern ABBREVIATION = Pattern.compile("(?<!\\p{L})(?:\\p{Lu}|Dr|Mag|Prof|Ing|Dipl|DI|Hr|Fr|Mr|Mrs|Ms|St)\\.\\s*$");
+    /** Words that are over: a name after them on an open line was meant. */
+    private static final Pattern ENDED = Pattern.compile("[.!?\u2026]\\s*$");
     private static final Pattern QUESTION = Pattern.compile("[?!]\\s*$");
     private static final Pattern WORD = Pattern.compile("[\\p{L}\\p{N}]+");
     /** As hint.ts: a shorter term names no account, and a name of more words than this is a real sentence. */
@@ -36,7 +38,7 @@ final class AccountFill {
         while (sentence.find()) if (!sentence.group().isEmpty()) parts.add(sentence.group());
         int from = 0, to = parts.size();
         while (from < to && fill(parts.get(from), keys)) from++;
-        while (to > from && fill(parts.get(to - 1), keys) && !(to > 1 && ABBREVIATION.matcher(parts.get(to - 2)).find())) to--;
+        while (to > from && fill(parts.get(to - 1), keys) && to > 1 && ENDED.matcher(parts.get(to - 2)).find() && !ABBREVIATION.matcher(parts.get(to - 2)).find()) to--;
         return from == 0 && to == parts.size() ? text : String.join("", parts.subList(from, to)).trim();
     }
 

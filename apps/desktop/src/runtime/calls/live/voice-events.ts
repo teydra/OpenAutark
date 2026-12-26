@@ -90,7 +90,10 @@ export function voiceSink(hub: CallLive, entry: LiveEntry, key: string = SHARED_
   const by = session ?? key;
   if (hears()) turns('person-mic'); // from the start: the first turn may be here before its words are
   return {
-    heardPartial: (text, source) => { if (hears() && text.trim()) hub.heardPartial(entry, text.trim(), source, turns(source)?.partial(text.trim(), by)); },
+    heardPartial: (text, source) => {
+      const words = hears() && text.trim() ? heardWords(hub.services(), text.trim()) : undefined; // as the final line will be
+      if (words) hub.heardPartial(entry, words, source, turns(source)?.partial(words, by));
+    },
     heard: (text, source) => {
       if (!hears() || !text.trim()) return;
       const mic = turns(source);

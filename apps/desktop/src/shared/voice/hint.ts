@@ -76,9 +76,14 @@ export function isOnlyAccountName(text: string, terms: readonly string[] = []): 
 }
 
 /** A sentence with its closing marks and the space after it, or the rest of a line. */
-const SENTENCE = /[^\n]*?(?:[.!?…]+(?=\s|$)|(?=\n)|$)\s*/gu;
-/** A short capitalized word before a full stop counts as an abbreviation ("Dr.", "Mag."): no sentence ends there. */
-const ABBREVIATION = /(?<!\p{L})\p{Lu}\p{L}{0,3}\.\s*$/u;
+const SENTENCE = /[^\n]*?(?:[.!?…](?=\s|$)|(?=\n)|$)\s*/gu;
+/** A title or an initial before a full stop ("Dr.", "J."): no sentence ends there. */
+const ABBREVIATION = /(?<!\p{L})(?:\p{Lu}|Dr|Mag|Prof|Ing|Dipl|DI|Hr|Fr|Mr|Mrs|Ms|St)\.\s*$/u;
+/** Words that are over: a name after them on an open line ("My name is:", a greeting and a comma) was meant. */
+const ENDED = /[.!?…]\s*$/u;
+
+/** The terms a fill is made of: the addresses only. Labels are product names ("Claude Code", "Codex 2"), which people say. */
+export const fillTerms = (accounts: ReadonlyArray<{ email?: string }>): string[] => accountTerms(accounts.map(({ email }) => ({ email })));
 
 /**
  * One hearing without the login's name the plan's dictation wrote for a pause before or after the words
@@ -92,7 +97,7 @@ export function withoutAccountFill(text: string, terms: readonly string[] = []):
   let from = 0;
   let to = parts.length;
   while (from < to && fill(parts[from]!)) from++;
-  while (to > from && fill(parts[to - 1]!) && !ABBREVIATION.test(parts[to - 2] ?? '')) to--;
+  while (to > from && fill(parts[to - 1]!) && ENDED.test(parts[to - 2] ?? '') && !ABBREVIATION.test(parts[to - 2]!)) to--;
   return from === 0 && to === parts.length ? text : parts.slice(from, to).join('').trim();
 }
 

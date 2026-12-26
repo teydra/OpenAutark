@@ -811,7 +811,8 @@ public final class PlanHearingTest {
         pc.names = null;
         String[] written = { "Muster Lernraum. Und diese Liste bitte.", "Und diese Liste bitte. Muster Lernraum.",
                 "Schick das an Muster Lernraum.", "Muster Lernraum?", "Ist das fertig? Muster Lernraum. Dann weiter.",
-                "Muster.", "Wir fragen Dr. Muster Lernraum.", "Muster Lernraum." };
+                "Muster.", "Wir fragen Dr. Muster Lernraum.", "Muster Lernraum.",
+                "Ja. Muster Lernraum.", "Mein Name ist:\nMuster Lernraum" };
         Http http = new Http().answer(200, Json.write(Json.map("text", written[0])));
         for (String words : written) http.answer(200, Json.write(Json.map("text", words)));
         PlanHearing hearing = new PlanHearing(pc, http, () -> NOW, keep);
@@ -820,7 +821,7 @@ public final class PlanHearingTest {
         hearing.upToDate();
         hearing.upToDate();
         check(pc.asks.size() == 2, "a login without the names is asked for once more");
-        String[] meant = { "Und diese Liste bitte.", "Und diese Liste bitte.", written[2], written[3], written[4], written[5], written[6], "" };
+        String[] meant = { "Und diese Liste bitte.", "Und diese Liste bitte.", written[2], written[3], written[4], written[5], written[6], "", "Ja.", written[9] };
         for (int i = 0; i < written.length; i++) {
             String text = hearing.hear(WAV, "audio/wav", "de");
             check(meant[i].equals(text), written[i] + " -> " + text);
