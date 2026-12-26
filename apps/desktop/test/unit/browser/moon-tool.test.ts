@@ -169,6 +169,15 @@ test('typing then pressing a checked final Enter also asks before sending the dr
   }
 });
 
+test('the preview leaves the clipboard alone, including copy and cut in the agent tab', async () => {
+  for (const keys of ['Control+C', 'Cmd+X', 'Strg+V', 'Ctrl+Ins', 'Shift+Insert', 'Shift+Del']) {
+    const { workers, inputs } = await composer('k ' + keys);
+    assert.deepEqual(inputs, [], keys);
+    assert.equal(workers.length, 2, keys);
+    assert.match(workers[1]!, /NOT DONE: No files, logins or clipboard shortcuts/, keys);
+  }
+});
+
 test('a double-click in the preview never reaches the tab and the worker hears why', async () => {
   const { workers, inputs } = await composer('o 100');
   assert.deepEqual(inputs, []);

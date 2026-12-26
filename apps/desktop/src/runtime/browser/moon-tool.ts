@@ -53,9 +53,11 @@ function preview(ctx: ToolContext, run: MoonRun): MoonRun {
       // A single approval cannot cover what replaces the first target between clicks.
       if (call.step.do === 'double') return { why: 'No double-clicks in this preview. Choose a single action.' };
       const { last, held } = readKey(call.step.keys ?? '');
-      if (call.step.do === 'upload' || call.step.do === 'secret' || (call.step.do === 'key'
-        && ((last === 'v' && (held & 6)) || (last === 'insert' && (held & 8))))) {
-        return { why: 'No files, logins or pasting from the clipboard in this preview.' };
+      // Even in an agent's own tab, copy and cut could overwrite the person's clipboard.
+      const clipboard = call.step.do === 'key' && (((held & 6) && /^(?:c|x|v|insert)$/.test(last))
+        || ((held & 8) && (last === 'insert' || last === 'delete')));
+      if (call.step.do === 'upload' || call.step.do === 'secret' || clipboard) {
+        return { why: 'No files, logins or clipboard shortcuts in this preview.' };
       }
     }
     const answer = await run(call);
