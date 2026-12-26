@@ -21,6 +21,8 @@ const FOCUSES: ReadonlySet<MoonCommand['do']> = new Set(['press', 'type', 'add',
 export interface MoonPageOptions {
   /** The pointer travels in curves and typing takes a person's time. */
   human?: boolean;
+  /** Stop the driver even while a click is travelling or a field is being filled. */
+  signal?: AbortSignal;
   /** The app's gate for steps that send, post or pay (moon-gate.ts). */
   gate?: MoonGate;
   /** The one address the tool's own web gate has checked: the start address of the job. */
@@ -29,6 +31,7 @@ export interface MoonPageOptions {
 }
 
 export class MoonTabPage implements MoonPage {
+  binding: MoonView['binding'];
   pending = false;
   ask = false;
   dialog: MoonDialog | null = null;
@@ -53,7 +56,8 @@ export class MoonTabPage implements MoonPage {
   /** The look the fields above come from; the tab's side refuses numbers of an older one. */
   private seen = 0;
   private next: { view: MoonView; at: number } | null = null;
-  private over = false;
+  private closing?: Promise<void>;
+  private readonly stop = (): void => { void this.close(); };
 
   constructor(run: MoonRun, options: MoonPageOptions = {}) {
     this.run = run;
@@ -65,6 +69,10 @@ export class MoonTabPage implements MoonPage {
   async open(): Promise<this> {
     await this.run({ op: 'begin', human: this.options.human === true });
     try {
+      // The side driver may not know this job until begin answers. Never let end get there first.
+      const { signal } = this.options;
+      signal?.throwIfAborted();
+      signal?.addEventListener('abort', this.stop, { once: true });
       await this.look();
     } catch (error) {
       await this.close();
@@ -112,11 +120,11 @@ export class MoonTabPage implements MoonPage {
   }
 
   /** The job is over. The tab stays open as it is; a call that still runs ends at once. */
-  async close(): Promise<void> {
-    if (this.over) return;
-    this.over = true;
+  close(): Promise<void> {
+    this.options.signal?.removeEventListener('abort', this.stop);
     this.next = null;
-    await this.run({ op: 'end' }).catch(() => {}); // a tab or window that is gone has ended the job itself
+    // The loop's finally waits for the same cleanup that Stop started. A missing tab has ended the job itself.
+    return this.closing ??= this.run({ op: 'end' }).then(() => {}, () => {});
   }
 
   // ---- before a command ----
@@ -149,7 +157,7 @@ export class MoonTabPage implements MoonPage {
   // ---- what came back ----
 
   private async call(call: MoonCall): Promise<MoonAnswer> {
-    if (this.over) throw new Error('this Moonwalk job is over');
+    if (this.closing) throw new Error('this Moonwalk job is over');
     if (call.op !== 'look') this.next = null;
     return this.run(call);
   }
@@ -158,6 +166,7 @@ export class MoonTabPage implements MoonPage {
 
   private fill(view: MoonView): void {
     const by = <T>(of: (thing: MoonView['things'][number]) => T): Record<number, T> => Object.fromEntries(view.things.map((thing) => [thing.n, of(thing)]));
+    this.binding = view.binding;
     this.seen = view.id;
     this.order = view.things.map((thing) => thing.n);
     this.index = by((thing) => thing.i);

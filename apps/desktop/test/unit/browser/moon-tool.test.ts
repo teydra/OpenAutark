@@ -78,7 +78,8 @@ test('one job in this chat on the chosen tab; the model and the report get no pr
 });
 
 // A field outside a form with no messaging words: the app only knows Enter submits from the worker's s command.
-async function composer(first: string, refusal?: string) {
+async function composer(first: string, refusal?: string, stop?: AbortController) {
+  const events: string[] = [];
   const draft = { n: 101, i: 1, kind: 'field', state: 'empty', name: 'Draft', what: 'Draft', how: '', to: '', enter: null };
   const view: MoonView = {
     ...page, head: 'Notes', lines: ['[100 Send] [field 101 Draft]'], focus: draft.n,
@@ -86,6 +87,17 @@ async function composer(first: string, refusal?: string) {
   };
   const t = toolCtx({ side: async ({ moon }) => {
     const { call } = moon!;
+    if (stop && call.op === 'do') {
+      events.push('moving');
+      stop.abort();
+      events.push('input returned');
+      return { ok: false, error: 'Driver interrupted.' };
+    }
+    if (stop && call.op === 'end') {
+      events.push('ending');
+      await new Promise<void>((resolve) => setImmediate(resolve));
+      events.push('released');
+    }
     if (call.op === 'aim') {
       const target = call.n === draft.n
         ? { role: 'textbox', name: draft.name, inputType: 'text', inForm: false, focusEditable: false, url }
@@ -115,11 +127,12 @@ async function composer(first: string, refusal?: string) {
     return answered(workers.length === 1 ? first : refusal ? '= "Sent."' : 'x "Stopped."');
   });
   const tool = moonTool(scriptBrowser().browser, new Places(), { fetch: mock.fetch, pause: noPause });
-  const out = await tool.run({ job: 'Send Hello.', where: 'chat' }, { ...t.ctx, services: h.services });
+  const out = await tool.run({ job: 'Send Hello.', where: 'chat', human: !!stop }, { ...t.ctx, signal: stop?.signal ?? t.ctx.signal, services: h.services });
+  events.push('tool returned');
   const calls = t.sideCalls.map((c) => c.moon!.call);
   assert.equal(calls.at(-1)?.op, 'end');
   const inputs = calls.flatMap((c) => c.op === 'do' ? [c.step.do] : []);
-  return { asked, workers, inputs, out };
+  return { asked, workers, inputs, out, events };
 }
 
 test('a gate refusal stops queued commands and later workers, keeping the previous input and redacting the reason', async () => {
@@ -211,4 +224,38 @@ test('a stop during a model call ends the job without executing its late command
   assert.equal(mock.sent.length, 1);
   assert.ok(t.sideCalls.every((c) => c.moon!.call.op !== 'do'));
   assert.equal(t.sideCalls.at(-1)?.moon!.call.op, 'end');
+});
+
+test('Stop interrupts pointer travel and typing, waits for the driver and leaves later commands alone', async () => {
+  for (const [command, kind] of [['100', 'press'], ['t 101 "Hello"', 'type']] as const) {
+    const { inputs, events, out } = await composer(command + '\nk Tab\n= "Sent."', undefined, new AbortController());
+    assert.deepEqual(inputs, [kind]);
+    assert.deepEqual(events, ['moving', 'ending', 'input returned', 'released', 'tool returned']);
+    assert.equal((out.structured as { end: string }).end, 'stopped');
+    assert.match(textOf(out), /STOPPED: .*Check the tab/);
+    assert.doesNotMatch(textOf(out), /Driver interrupted|Sent\./);
+  }
+});
+
+test('Stop while opening waits for begin but interrupts the first look, without starting a worker', async () => {
+  for (const at of ['begin', 'look']) {
+    const stop = new AbortController();
+    const events: string[] = [];
+    const t = toolCtx({ side: async ({ moon }) => {
+      const { op } = moon!.call;
+      events.push(op);
+      if (op === at) {
+        stop.abort();
+        events.push('returned');
+      }
+      return { ok: true, moon: op === 'look' ? { view: page } : {} };
+    } });
+    const h = await company([entered('acc_key', 'anthropic')]);
+    const ctx = { ...t.ctx, signal: stop.signal, services: Object.assign(h.services, { host: t.services.host, secrets: t.services.secrets }) };
+    const mock = provider(() => answered(''));
+    const tool = moonTool(scriptBrowser().browser, new Places(), { fetch: mock.fetch });
+    await assert.rejects(tool.run({ job, where: 'chat' }, ctx), { code: 'cancelled' });
+    assert.deepEqual(events, at === 'begin' ? ['begin', 'returned', 'end'] : ['begin', 'look', 'end', 'returned']);
+    assert.equal(mock.sent.length, 0);
+  }
 });

@@ -96,7 +96,7 @@ export function moonTool(browser: BrowserService, places: Places, options: MoonL
       pickSeat(ctx.services, 'second-check');
       pickSeat(ctx.services, 'work');
       const run = place === 'own' ? ownMoon(ctx, browser, args.tab) : sideMoon(ctx, sideOn(ctx, place, args));
-      const page = new MoonTabPage(preview(ctx, run), { human: args.human, gate: moonGate(ctx), passed: url });
+      const page = new MoonTabPage(preview(ctx, run), { human: args.human, gate: moonGate(ctx), passed: url, signal: ctx.signal });
       const prices: AttemptCost[] = [];
       const line = openMoonLine(ctx.services, {
         ...options,
@@ -109,6 +109,7 @@ export function moonTool(browser: BrowserService, places: Places, options: MoonL
       });
       try {
         await page.open();
+        active(ctx);
         places.use(ctx, { where: place });
         const result = await moonwalk({
           job: args.job, url, page, signal: ctx.signal,
@@ -116,6 +117,11 @@ export function moonTool(browser: BrowserService, places: Places, options: MoonL
             ...question, messages: question.messages.map(({ role, content }) => ({ role, content: safe(ctx, content) })),
           }, bill),
         });
+        // A driver interrupted mid-command can report a closed tab before the loop sees Stop.
+        if (ctx.signal.aborted) {
+          result.end = 'stopped';
+          result.answer = 'The job was stopped. An interrupted step may have reached the page. Check the tab before retrying.';
+        }
         const { end, ms, calls, checks } = result;
         const { costUsd: dollars = 0, basis } = combineCosts(prices);
         const timing = PLACE_NAMES[place] + ' · ' + ms + ' ms · $' + dollars + ' in priced calls (' + basis + ')';
@@ -124,6 +130,9 @@ export function moonTool(browser: BrowserService, places: Places, options: MoonL
           structured: { end, ms, dollars, calls, checks },
           effect: { status: end === 'done' ? 'confirmed' : 'unknown' },
         };
+      } catch (error) {
+        active(ctx); // a stop during begin or the first look, before the loop can report it
+        throw error;
       } finally {
         line.close();
         await page.close();
