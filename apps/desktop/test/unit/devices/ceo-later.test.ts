@@ -158,14 +158,120 @@ test('a rename before the full row waits across a restart, then travels with the
   }
 });
 
+function earlier(e: Pc): void {
+  const kv = new KvRepo(e.h.db);
+  kv.delete('sync.feed', 'agentSetup');
+  e.h.db.run("UPDATE feed SET h = '' WHERE kind = 'agents' AND id = ?", [MIRA]);
+}
+
+test('a member’s other PC first learns the agent from an earlier app, before a direct link to the company', async () => {
+  const { net, a, e, role } = await company();
+  net.part(a, e);
+  earlier(e); // no mark: the old app passes on all three SQLite defaults as strings
+  const other = makePc(net, 'dev_second', { user: e.device.user });
+  dbOrg(other);
+  net.part(a, other);
+  link(e, other);
+  await settle();
+  assert.equal(new KvRepo(other.h.db).get('sync.origin', 'agents/' + MIRA), a.id);
+  assert.deepEqual({ ...setupOf(other) }, { model_policy: '{}', permissions: '{}', budget: '{}' });
+  net.part(e, other);
+  await role('ceo');
+  link(a, other); // now a CEO on both sides; no link to the earlier app any more
+  net.together(a, other);
+  relink(net);
+  await settle();
+  assert.deepEqual({ ...setupOf(other) }, full);
+  rename(other);
+  await settle();
+  assert.equal(a.h.org.require(MIRA).name, 'Maria');
+  assert.deepEqual({ ...setupOf(a) }, full);
+});
+
+for (const change of ['rename', 'move', 'rename then move', 'move then rename']) {
+  test(`an earlier app's offline ${change} travels after upgrade with the company's settings`, async () => {
+    const { net, a, e, role } = await company();
+    net.part(a, e);
+    earlier(e);
+    await role('ceo');
+    for (const step of change.split(' then ')) {
+      if (step === 'rename') rename(e);
+      else {
+        e.h.org.add({ ...e.h.org.require(MIRA), deviceId: undefined });
+        e.h.bus.emit('agent.upserted', e.h.org.require(MIRA));
+      }
+    }
+    const edit = e.sync.core.feed.get('agents', MIRA)!;
+    assert.equal(edit.by, e.id);
+    assert.ok(edit.l > a.sync.core.feed.get('agents', MIRA)!.l);
+    e.restart();
+    assert.equal(await e.sync.core.itemOf('agents', MIRA), undefined);
+    net.together(a, e);
+    relink(net);
+    await settle();
+    for (const pc of [a, e]) {
+      const mira = pc.h.org.require(MIRA);
+      assert.equal(mira.name, change.includes('rename') ? 'Maria' : 'Mira');
+      assert.equal(mira.deviceId ?? pc.id, change.includes('move') ? e.id : a.id);
+      assert.deepEqual({ ...setupOf(pc) }, full);
+    }
+  });
+}
+
+test('an exact company version survives the upgrade scan even after a local edit', async () => {
+  const { net, a, e, role } = await company();
+  net.part(a, e);
+  await role('ceo');
+  const current = (await a.sync.core.itemOf('agents', MIRA))!;
+  rename(e);
+  new KvRepo(e.h.db).delete('sync.feed', 'agentSetup');
+  e.restart();
+  await e.sync.receive([{ ...current, l: current.l - 1 }], a.id);
+  assert.equal(await e.sync.core.itemOf('agents', MIRA), undefined);
+  await e.sync.receive([current], a.id);
+  assert.deepEqual({ ...setupOf(e) }, full);
+  assert.equal(e.h.org.require(MIRA).name, 'Maria');
+});
+
+test('an earlier local edit waits for its source, not a third PC’s older copy', async () => {
+  const { net, a, e, role } = await company();
+  net.part(a, e);
+  earlier(e);
+  await role('ceo');
+  rename(e);
+  e.restart();
+  const third = makePc(net, 'dev_third');
+  net.part(third, e);
+  link(third, e);
+  const current = (await a.sync.core.itemOf('agents', MIRA))!;
+  await e.sync.receive([{ ...current, l: current.l - 1 }], third.id);
+  assert.equal(await e.sync.core.itemOf('agents', MIRA), undefined);
+  await e.sync.receive([current], a.id);
+  assert.deepEqual({ ...setupOf(e) }, full);
+});
+
+test('defaults of a local agent and of an agent moved here by the company still travel after upgrade', async () => {
+  const { net, a, e, role } = await company();
+  a.h.db.run("UPDATE agents SET device_id = ?, model_policy = '{}', permissions = '{}', budget = '{}' WHERE id = ?", [e.id, MIRA]);
+  a.h.bus.emit('agent.upserted', a.h.org.require(MIRA));
+  await settle();
+  assert.equal(e.h.org.require(MIRA).deviceId, undefined);
+  assert.equal(e.sync.core.feed.get('agents', MIRA)?.by, a.id);
+  net.part(a, e);
+  await role('ceo');
+  earlier(e);
+  e.h.org.add(agent('ag_local', 'Local'));
+  e.restart();
+  for (const id of ['ag_local', MIRA]) assert.equal((await e.sync.core.itemOf('agents', id))?.s?.model_policy, '{}');
+});
+
 test('the first pull after an upgrade also asks for the agent an earlier app already passed', async () => {
   const { net, a, e, role } = await company();
   net.part(a, e);
   await role('ceo');
   // Earlier app: a member copy, no setup mark, already through the list as a CEO.
+  earlier(e);
   const kv = new KvRepo(e.h.db);
-  kv.delete('sync.feed', 'agentSetup');
-  e.h.db.run("UPDATE feed SET h = '' WHERE kind = 'agents' AND id = ?", [MIRA]);
   kv.set('sync.pos', a.id, {
     after: a.sync.core.feed.latest(), epoch: a.sync.core.feed.epoch() + '.other', retry: [], first: false,
     ownRow: true, cleared: true, terms: true, back: true, deviceUse: true, plans: true,

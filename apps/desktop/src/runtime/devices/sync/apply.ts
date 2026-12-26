@@ -129,7 +129,7 @@ async function writeLines(sync: DeviceSync, incoming: readonly unknown[], from: 
       if (line && wire.k === 'agents' && wire.s && line.h.startsWith(SHORT) && companyPcs(self, from)) {
         const here = sync.kinds.get(wire.k)!.read(wire.id) as State | undefined;
         if (!here) continue;
-        const full = filledAgent(line, took.wire, here, (base) => newer(wire, base, from, self),
+        const full = filledAgent(line, took.wire, here, from.id, (base) => newer(wire, base, from, self),
           () => ({ l: Math.max(sync.feed.clock(), wire.l + 1), at: s.clock.now(), by: self.id }));
         if (!full) continue;
         took.wire = full;
@@ -237,7 +237,8 @@ async function write(sync: DeviceSync, { wire, scoped, person }: Taken, ctx: Ctx
   // Who removed a plan stays known, also under a later removal that names nobody (an older app's word of the same one).
   const mark = k !== 'accounts' ? '' : removalMark(wire.who ?? (line?.gone ? removedBy(line.h) : undefined))
     || (memberVersion === undefined ? '' : `member:${memberVersion}`);
-  const short = k === 'agents' && state && !complete(state) && (scoped || !!wire.o);
+  // A member's other PC (o) can be on an earlier app: its SQLite defaults look like a complete setup.
+  const short = k === 'agents' && state && (wire.o || (scoped && !complete(state)));
   const hash = (value: State) => short ? missingAt(wire, value) : hashState(kind, value);
   const keep = (value: State | null | undefined) => sync.feed.put(k, id, { l, at, by, gone: gone(value), h: value ? hash(value) : mark });
   /** A copy here that can never be read is none to compare with: what arrives replaces it. */

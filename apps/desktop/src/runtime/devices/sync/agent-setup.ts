@@ -20,26 +20,31 @@ export function withoutSetup(row: State): State {
   return copy;
 }
 
-interface Missing extends Version { model: unknown; manager: unknown }
+interface Missing extends Version { model: unknown; manager: unknown; editedFrom?: string }
 
-export function missingAt({ l, at, by }: Version, here: State): string {
-  return SHORT + JSON.stringify({ l, at, by, model: here.model_policy, manager: here.person_manager_id } satisfies Missing);
+export function missingAt({ l, at, by }: Version, here: State, editedFrom?: string): string {
+  return SHORT + JSON.stringify({ l, at, by, model: here.model_policy, manager: here.person_manager_id, editedFrom } satisfies Missing);
 }
 
 /** Once on upgrade: earlier apps kept the origin but not the mark. The empty defaults of a remote company
  * agent can be the member's copy. A previous CEO can have older settings instead, with the member's
- * spelling of the founder. Never infer that from the defaults alone, nor for an agent moved here. */
+ * spelling of the founder. An incoming move here included the setup, but a local move here says nothing
+ * about it. A local edit replaced the company's version; the old app kept only its origin, not its clock. */
 export function markEarlier(db: Db, now: () => number): void {
   const kv = new KvRepo(db);
   if (kv.has('sync.feed', 'agentSetup')) return;
   db.tx(() => {
     const rows = db.all<Entry & State>(
-      `SELECT f.*, a.model_policy, a.person_manager_id FROM feed f JOIN agents a ON a.id = f.id
+      `SELECT f.*, a.model_policy, a.person_manager_id, f.by = me.id AS edited
+       FROM feed f JOIN agents a ON a.id = f.id LEFT JOIN devices me ON me.self = 1
        JOIN kv k ON k.ns = 'sync.origin' AND k.key = 'agents/' || f.id
-       WHERE f.kind = 'agents' AND f.gone = 0 AND a.device_id IS NOT NULL
+       WHERE f.kind = 'agents' AND f.gone = 0 AND f.h NOT GLOB ? AND (a.device_id IS NOT NULL OR f.by = me.id)
        AND (a.created_by = ? OR a.person_manager_id = ? OR (a.model_policy = '{}' AND a.permissions = '{}' AND a.budget = '{}'))`,
-      [OWNER_ALIAS, OWNER_ALIAS]);
-    for (const row of rows) db.run("UPDATE feed SET h = ? WHERE kind = 'agents' AND id = ?", [missingAt(row, row), row.id]);
+      [SHORT + '*', OWNER_ALIAS, OWNER_ALIAS]);
+    for (const row of rows) {
+      const origin = row.edited ? kv.get<string>('sync.origin', 'agents/' + row.id) : undefined;
+      db.run("UPDATE feed SET h = ? WHERE kind = 'agents' AND id = ?", [missingAt(row, row, origin), row.id]);
+    }
     kv.set('sync.feed', 'agentSetup', true, now());
   });
 }
@@ -47,13 +52,14 @@ export function markEarlier(db: Db, now: () => number): void {
 /** The company's copy must reach at least the version heard as a member. If this PC edited it since,
  * keep the winning profile and lease as in tables.ts, with the missing settings and company ids filled in.
  * The joined row goes out as a new edit: other PCs may already be past the one that waited here. */
-export function filledAgent(line: Entry, wire: Wire, here: State, later: (base: Entry) => boolean, edit: () => Version): Wire | undefined {
+export function filledAgent(line: Entry, wire: Wire, here: State, from: string, later: (base: Entry) => boolean, edit: () => Version): Wire | undefined {
   const row = wire.s!;
-  if (!complete(row)) return undefined;
+  if (wire.o || !complete(row)) return undefined;
   const missing = JSON.parse(line.h.slice(SHORT.length)) as Missing;
   const matches = (v: Version) => v.l === missing.l && v.at === missing.at && v.by === missing.by;
-  if (!matches(wire) && !later({ ...line, ...missing })) return undefined;
-  const lease = !matches(line) && !later(line);
+  // Without an exact floor, only the PC that supplied the copy may fill it from before the local edit.
+  if (!matches(wire) && !later({ ...line, ...missing }) && missing.editedFrom !== from) return undefined;
+  const lease = (!!missing.editedFrom || !matches(line)) && !later(line);
   const profile = Number(here.updated_at) > Number(row.updated_at) || (lease && Number(here.updated_at) === Number(row.updated_at));
   if (!lease && !profile) return wire;
   const state = { ...(profile ? here : row), device_id: lease ? here.device_id : row.device_id, homes: lease ? here.homes : row.homes };
