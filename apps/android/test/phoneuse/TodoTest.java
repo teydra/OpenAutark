@@ -249,21 +249,23 @@ public final class TodoTest {
         check(TodoPlace.left(100, 120, 1080) && !TodoPlace.left(900, 120, 1080) && !TodoPlace.left(480, 120, 1080));
         check(TodoPlace.sideX(true, 30, 1080) == 0 && TodoPlace.sideX(false, 30, 1080) == 1050);
         // the opening panel: its mark (72 px in from a side, 66 under the top, 72 above the bottom) stays over the dot's middle
-        int[] right = TodoPlace.openSide(20, 120, 700, 72, 1080); // dot on the left: the panel opens to its right
+        int[] right = TodoPlace.openSide(20, 120, 700, 600, 72, 1080); // dot on the left: the panel opens to its right
         check(right[0] == 8 && right[1] == 700 && right[2] == 1);
-        int[] left = TodoPlace.openSide(940, 120, 700, 72, 1080); // dot on the right: the mark at the panel's right
+        int[] left = TodoPlace.openSide(940, 120, 700, 600, 72, 1080); // dot on the right: the mark at the panel's right
         check(left[0] == 372 && left[0] + left[1] - 72 == 1000 && left[2] == 0);
-        int[] middle = TodoPlace.openSide(360, 120, 792, 72, 1080); // neither side holds the whole width: the roomier one, narrower
+        int[] middle = TodoPlace.openSide(360, 120, 792, 600, 72, 1080); // neither side holds the whole width: the roomier one, narrower
         check(middle[2] == 1 && middle[0] + 72 == 420 && middle[1] == 732);
-        int[] past = TodoPlace.openSide(520, 120, 792, 72, 1080); // right of the middle: the same to the left
+        int[] past = TodoPlace.openSide(520, 120, 792, 600, 72, 1080); // right of the middle: the same to the left
         check(past[2] == 0 && past[0] + past[1] - 72 == 580 && past[1] == 652 && past[0] == 0);
-        int[] edge = TodoPlace.openSide(0, 120, 700, 72, 1080); // flush at the edge: whole on the screen, 12 px off
+        int[] edge = TodoPlace.openSide(0, 120, 700, 600, 72, 1080); // flush at the edge: whole on the screen, 12 px off
         check(edge[0] == 0 && edge[1] == 700);
         for (int x = 0; x <= 960; x += 8) { // wherever the dot is: on the screen, and the mark over its middle
-            int[] at = TodoPlace.openSide(x, 120, 792, 72, 1080);
+            int[] at = TodoPlace.openSide(x, 120, 792, 600, 72, 1080);
             int mark = at[2] == 1 ? at[0] + 72 : at[0] + at[1] - 72;
             check(at[0] >= 0 && at[0] + at[1] <= 1080 && at[1] >= 540 && Math.abs(mark - (x + 60)) <= 12);
         }
+        int[] slim = TodoPlace.openSide(420, 120, 792, 700, 72, 1000); // a narrow screen: the button row keeps its width
+        check(slim[1] == 700 && slim[0] >= 0 && slim[0] + slim[1] <= 1000);
         int[] top = TodoPlace.openTop(300, 120, 400, 66, 72, 0, 2400);
         check(top[0] == 294 && top[1] == 0); // the mark at 360, the dot's middle
         int[] low = TodoPlace.openTop(2200, 120, 400, 66, 72, 0, 2400); // near the bottom: the head goes under the rest

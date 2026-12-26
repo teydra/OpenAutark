@@ -71,15 +71,15 @@ final class TodoPlace {
     /**
      * The opening panel's x and width, so that its mark, `inset` px in from one side, stays over the dot's middle: to the
      * right of the dot on the left half and to the left on the right half; to the other side when only there the whole
-     * width fits; and where it fits on neither side, to the roomier one and that much narrower. A dot at the very edge
-     * keeps the panel whole on the screen. Returns {x, width, 1 when the mark is at the panel's left}.
+     * width fits; and where it fits on neither side, to the roomier one and that much narrower, but never under `least`
+     * (its button row), which moves the mark a little. A dot at the very edge keeps the panel whole on the screen. Returns {x, width, 1 when the mark is at the panel's left}.
      */
-    static int[] openSide(int dotX, int dotSize, int full, int inset, int screenWidth) {
+    static int[] openSide(int dotX, int dotSize, int full, int least, int inset, int screenWidth) {
         int mid = dotX + dotSize / 2;
         int roomRight = screenWidth - (mid - inset), roomLeft = mid + inset;
         boolean right = left(dotX, dotSize, screenWidth);
         if ((right ? roomRight : roomLeft) < full) right = (right ? roomLeft : roomRight) >= full ? !right : roomRight >= roomLeft;
-        int width = Math.min(Math.min(full, right ? roomRight : roomLeft), screenWidth);
+        int width = Math.min(Math.max(least, Math.min(full, right ? roomRight : roomLeft)), screenWidth);
         return new int[] { clamp(right ? mid - inset : mid + inset - width, width, screenWidth), width, right ? 1 : 0 };
     }
 

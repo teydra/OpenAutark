@@ -46,7 +46,7 @@ public final class BubbleFoldTest {
     private static void corner() {
         int dot = 120, width = 700, screen = 1080, inset = 72;
         for (int x = inset - dot / 2; x <= screen - inset - dot / 2; x += 10) {
-            int[] at = TodoPlace.openSide(x, dot, width, inset, screen);
+            int[] at = TodoPlace.openSide(x, dot, width, 0, inset, screen);
             int mark = at[2] == 1 ? at[0] + inset : at[0] + at[1] - inset;
             check(mark == x + dot / 2, "the mark is not over the dot at " + x);
             check(at[0] >= 0 && at[0] + at[1] <= screen, "the panel stays whole on the screen at " + x);

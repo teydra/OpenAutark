@@ -172,6 +172,7 @@ final class TodoButton {
     private static final int TAB_BAR_W_DP = 12;
     private static final int TAB_BAR_H_DP = 48;
     private static final int PANEL_DP = 264;
+    private static final int PANEL_LEAST_DP = 200; // five buttons of the row under the text, and its paddings
     private static final int ICON_DP = 36;
     /** The panel has this long to open after "Hey Autark"; then the listener's microphone closes. */
     private static final long WAKE_MS = 5_000;
@@ -1143,12 +1144,14 @@ final class TodoButton {
         } else if (opening) { // params: still the dot's place; the mark opens right over it
             int[] room = room();
             int mark = dp(ICON_DP) / 2; // from the mark's middle to its edge; the panel's padding comes on top
-            int[] side = TodoPlace.openSide(params.x - room[0], dp(DOT_DP), dp(PANEL_DP), panel.getPaddingLeft() + mark, room[2]);
+            int[] side = TodoPlace.openSide(params.x - room[0], dp(DOT_DP), dp(PANEL_DP), dp(PANEL_LEAST_DP), panel.getPaddingLeft() + mark, room[2]);
             openWidth = side[1];
             openRoom = room[2];
             closeAt(side[2] == 1);
-            int[] top = TodoPlace.openTop(params.y - room[1], dp(DOT_DP), panelHeight(), panel.getPaddingTop() + mark,
-                    panel.getPaddingBottom() + mark, agentFloor(), room[3]);
+            int under = over == null ? 0 : over.keyboard(service.keyboardTop()); // another app's keyboard takes that room
+            int height = panelHeight(); // measures the status line too, which lies under a head at the bottom
+            int[] top = TodoPlace.openTop(params.y - room[1], dp(DOT_DP), height, panel.getPaddingTop() + mark,
+                    panel.getPaddingBottom() + mark + statusHeight(), agentFloor(), room[3] - under);
             headAt(top[1] == 1, top[1] == 0 && top[0] - agentFloor() < dp(QUICK_ROOM_DP));
             params.x = side[0];
             params.y = top[0];
@@ -1603,7 +1606,12 @@ final class TodoButton {
     private void typingEnded() {
         main.removeCallbacks(keyboardWatch);
         typing = false;
-        if (params != null && yBeforeKeyboard >= 0) { params.y = yBeforeKeyboard; yBeforeKeyboard = -1; update(); }
+        if (params != null && yBeforeKeyboard >= 0) {
+            // a panel that grew while the keyboard was up still ends on the screen
+            params.y = look == Look.PANEL ? TodoPlace.below(yBeforeKeyboard, panelHeight(), agentFloor(), screen()[1]) : yBeforeKeyboard;
+            yBeforeKeyboard = -1;
+            update();
+        }
         settleSoon();
     }
 
@@ -2238,7 +2246,7 @@ final class TodoButton {
                 : TodoPlace.grown(params.y, before, after, agentFloor(), screen()[1]);
         if (!headFirst && yBeforeKeyboard >= 0) yBeforeKeyboard = Math.max(0, yBeforeKeyboard - (after - before));
         update();
-        spotHeight = after; spotBelow = belowSend(); // the send row did not move: this is the new standing place
+        spotHeight = after; spotBelow = belowSend(); // the new standing place (with the head last, the send row did not move)
         if (typing) keepAboveKeyboard(); // a clamp at the top above would else leave the panel over the keyboard
     }
 
