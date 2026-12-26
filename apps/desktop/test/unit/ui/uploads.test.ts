@@ -1,5 +1,5 @@
 // UI uploads: files up to 4 MB go in one files.upload frame, larger ones in ≤ 4 MB
-// files.uploadChunk frames (the PWA /ws frame limit is 6 MB), 20 MB per file at most.
+// files.uploadChunk frames (the PWA /ws frame limit is 6 MB), 300 MB per file at most.
 
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
@@ -59,15 +59,36 @@ test('uploadRef: above 4 MB the file is chunked, every frame below the /ws limit
   assert.equal(file.size, size);
 });
 
-test('uploadRef: exactly 4 MB still goes inline; more than 20 MB is refused before any call', async () => {
+test('uploadRef: exactly 4 MB still goes inline; more than 300 MB is refused before a byte is read or sent', async () => {
   const inline = fakeRpc();
   await uploadRef(new Blob([new Uint8Array(CHUNK_BYTES)]), 'edge.bin', inline.via);
   assert.deepEqual(inline.calls.map((call) => call.method), ['files.upload']);
   assert.ok(frameSize(inline.calls[0].params) < WS_FRAME_LIMIT);
 
   const big = fakeRpc();
-  await assert.rejects(uploadRef(new Blob([new Uint8Array(MAX_FILE_BYTES + 1)]), 'huge.bin', big.via), /larger than 20 MB/);
+  assert.equal(MAX_FILE_BYTES, 300 * MB);
+  const huge = { size: MAX_FILE_BYTES + 1, type: '', slice: () => { throw new Error('read'); }, arrayBuffer: () => { throw new Error('read'); } } as unknown as Blob;
+  await assert.rejects(uploadRef(huge, 'huge.bin', big.via), /huge\.bin is larger than 300 MB\.$/);
   assert.equal(big.calls.length, 0);
+});
+
+test('beforeCall: asked after each read and right before the call, inline and chunked; when it throws, nothing more goes out', async () => {
+  const steps: string[] = [];
+  const bytes = () => { steps.push('read'); return Promise.resolve(new ArrayBuffer(3)); };
+  const file = { size: 3, type: 'text/plain', arrayBuffer: bytes, slice: () => ({ arrayBuffer: bytes }) } as unknown as Blob;
+  const inline = fakeRpc();
+  await uploadRef(file, 'note.txt', inline.via, 4, { beforeCall: () => { steps.push(`check ${inline.calls.length}`); } });
+  const chunked = fakeRpc();
+  await uploadRef(file, 'note.txt', chunked.via, 2, { beforeCall: () => { steps.push(`check ${chunked.calls.length}`); } });
+  assert.deepEqual(steps, ['read', 'check 0', 'read', 'check 0', 'read', 'check 1']);
+
+  const text = new Blob(['0123456789']);
+  const left = fakeRpc();
+  await assert.rejects(uploadRef(text, 'note.txt', left.via, 4, { beforeCall: () => { if (left.calls.length === 1) throw new Error('Somebody else is here.'); } }), /Somebody else/);
+  assert.deepEqual(left.calls.map((call) => call.params.index), [0]);
+  const never = fakeRpc();
+  await assert.rejects(uploadRef(text, 'note.txt', never.via, 100, { beforeCall: () => { throw new Error('Somebody else is here.'); } }), /Somebody else/);
+  assert.equal(never.calls.length, 0);
 });
 
 test('uploadBlob: reports progress per chunk and needs the final file', async () => {

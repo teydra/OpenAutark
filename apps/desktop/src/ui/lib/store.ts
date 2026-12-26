@@ -252,7 +252,7 @@ export async function loadAll(): Promise<void> {
   clearTimeout(retryLoad); retryLoad = undefined;
   const received = settingsReceived;
   try {
-    await loadSession(rpc.call, attempt?.accept);
+    const identity = await loadSession(rpc.call, attempt?.accept);
     if (current && !current()) return;
     void loadPeople(current); // F-52: people of the organisation (only when this connection may read them; a phone app's are its units')
     const follows = can('agents.follow'); // who works comes by itself (lib/follow-work.ts); an older PC is asked for it here
@@ -269,7 +269,7 @@ export async function loadAll(): Promise<void> {
       if (!follows) activity.value = snapshot.activity;
       if (snapshot.accounts) accounts.value = snapshot.accounts;
       if (snapshot.usage) usage.value = snapshot.usage;
-      seedDrafts(snapshot); // into the drafts themselves (composer/draft.ts): a draft changed on this page wins
+      if (identity && identity === session.peek()) seedDrafts(snapshot); // into the drafts themselves (composer/draft.ts): a draft changed on this page wins
       loadError.value = null;
       loadFailures = 0;
       loaded.value = true;

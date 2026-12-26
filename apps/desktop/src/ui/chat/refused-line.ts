@@ -9,6 +9,7 @@ import { draftFor, isBlank, updateDraft } from './composer/draft.ts';
 import { joinMarks } from './composer/draft-marks.ts';
 import { markDictated } from './composer/draft-speech.ts';
 import { keepTake } from './composer/draft-takes.ts';
+import { linkChips } from './composer/record-take.ts';
 import type { OutboxLine } from './outbox-line.ts';
 
 const BACK = ' Your message is back in the field.';
@@ -37,6 +38,7 @@ export function giveBack(line: OutboxLine): void {
     if (line.marks?.dictated?.some((span) => span.file === file.fileId)) keepTake(line.conversationId, file, line.held?.[file.fileId]); // its words name it again
     else if (!lost && !now.attachments.some((other) => other.fileId === file.fileId)) files.push(file);
   }
+  if (line.recordings) linkChips(files, line.recordings);
   const empty = isBlank(now);
   const picked = !!now.replyTo && now.replyTo !== line.replyTo; // a reply chosen while the line was out: the newer pick holds, and the notice says so
   const notSent = line.refused! + (empty && picked ? ' It replies to the message you picked since.' : ''); // stays above the field until the next Send or a dismiss (composer/draft.ts Draft.notSent)
@@ -48,12 +50,12 @@ export function giveBack(line: OutboxLine): void {
   if (line.speech) markDictated(line.conversationId, empty ? recording : undefined); // beside other words it is dictated text with its recording
 }
 
-/** The recordings of its chips in the field, held under their own keys again (they play at once); true once storage has them all. */
-export async function returnPieces(line: OutboxLine): Promise<boolean> {
+/** The recordings of its chips in the field, held under their own keys again for their author (they play at once); true once storage has them all. */
+export async function returnPieces(line: OutboxLine, scope: string): Promise<boolean> {
   const kept = await Promise.all(draftFor(line.conversationId).peek().attachments.map((file) => {
     const key = heldKey(file.fileId);
     const blob = line.held?.[file.fileId];
-    return !key || !blob || takeStore.putBack(key, blob, file.name, line.conversationId);
+    return !key || !blob || takeStore.putBack(key, blob, file.name, line.conversationId, scope);
   }));
   return kept.every(Boolean);
 }

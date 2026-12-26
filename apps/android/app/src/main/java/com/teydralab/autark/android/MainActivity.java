@@ -46,6 +46,7 @@ import android.annotation.SuppressLint;
 import android.app.Activity;
 import android.app.AlertDialog;
 import android.content.ActivityNotFoundException;
+import android.content.Context;
 import android.content.Intent;
 import android.content.SharedPreferences;
 import android.media.AudioManager;
@@ -183,6 +184,7 @@ public final class MainActivity extends Activity implements PhoneNavigation.Host
         preferences = getSharedPreferences("pairing", MODE_PRIVATE);
         getSharedPreferences("connection", MODE_PRIVATE).edit().clear().apply(); // 0.1.0's https origin is no longer used
         optional(() -> PhoneDownloads.sweep(this)); // cache parts of a process that ended mid-download (review of #67, point 7)
+        optional(() -> tidy(app));
         companies = CompanyLink.companies(this, preferences);
         companies.screen(AgentScreen.sign(this));
         port = new NativePort(this, () -> origin, () -> link == null ? null : link.connection, this); // P8: the page's frames go over its link
@@ -226,6 +228,26 @@ public final class MainActivity extends Activity implements PhoneNavigation.Host
             forgetNote();
         };
         if (wipes.isEmpty()) proceed.run(); else wipeLeft(wipes, proceed);
+    }
+
+    /** Late enough not to share the disk with the first page. */
+    private static final long TIDY_AFTER_MS = 25_000;
+    private static boolean tidied;
+
+    /** 24.12.2026: captures, the bubble's files and unfinished shared files of an ended process go once per process, not only
+     *  when the same thing is used again (OldFiles: only old ones, and none of this process). Main thread. */
+    private static void tidy(Context app) {
+        if (tidied) return;
+        tidied = true;
+        MAIN.postDelayed(() -> {
+            Thread worker = new Thread(() -> {
+                optional(() -> CaptureFiles.sweep(app));
+                optional(() -> com.teydralab.autark.android.phoneuse.BubblePick.sweep(app));
+                optional(() -> com.teydralab.autark.android.phoneuse.SharedFiles.sweep(app));
+            }, "autark-tidy");
+            worker.setPriority(Thread.MIN_PRIORITY);
+            worker.start();
+        }, TIDY_AFTER_MS);
     }
 
     /** A part the screen does without (bar colours, the notification question, the update line): its failure never stops the app. */

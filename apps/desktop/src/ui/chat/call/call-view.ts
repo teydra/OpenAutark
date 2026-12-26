@@ -17,6 +17,7 @@ import type { Attachment } from '../../../shared/model/chat.ts';
 import { armMedia, friendlyError, stopStream } from '../../blocks/ui/recorder.ts';
 import { uploadFile } from '../../lib/files.ts';
 import { toastError } from '../../lib/toasts.ts';
+import { chatUploadGuard, recordKey } from '../composer/record-take.ts';
 import { changed, fingerprint, outSize, PRINT, sourceRect, type Cut } from './call-view-model.ts';
 import { canSharePhoneScreen, openPhoneScreen, type PhoneScreen } from './phone-screen.ts';
 
@@ -128,10 +129,15 @@ function printOf(canvas: HTMLCanvasElement): number[] {
   return fingerprint(context.getImageData(0, 0, PRINT, PRINT).data);
 }
 
-/** The picture that goes with a line of `conversationId`'s call: none when nothing shows there or nothing changed. */
+/**
+ * The picture that goes with a line of `conversationId`'s call: none when nothing shows there or nothing changed. Refused when
+ * another person is here by the time it would go or has gone: the line then goes without it (voice/conversation.ts).
+ */
 export async function shownWith(conversationId: string): Promise<Attachment[]> {
   const share = callShare.peek();
   if (!share || share.conversationId !== conversationId) return [];
+  const author = recordKey(conversationId);
+  const beforeCall = chatUploadGuard(conversationId);
   const cut = callCut.peek() ?? undefined;
   const canvas = await grab(share, cut);
   if (!canvas) return [];
@@ -140,7 +146,8 @@ export async function shownWith(conversationId: string): Promise<Attachment[]> {
   const blob = await new Promise<Blob | null>((resolve) => canvas.toBlob(resolve, 'image/jpeg', 0.8));
   if (!blob) return [];
   const name = cut ? 'Cut-out.jpg' : share.kind === 'camera' ? 'Camera.jpg' : 'Screen.jpg';
-  const attachment = await uploadFile(blob, name, { conversationId });
+  const attachment = await uploadFile(blob, name, { conversationId, beforeCall });
+  if (recordKey(conversationId) !== author) throw new Error('The active user changed. The picture was not sent.');
   if (cut) { callCut.value = null; lastPrint = undefined; } else lastPrint = print;
   return [attachment];
 }

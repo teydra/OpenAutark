@@ -308,9 +308,10 @@ final class CompaniesTests: XCTestCase {
         XCTAssertEqual(c.count, 1)
         XCTAssertEqual(c.currentPaired?.seed, again.seed)
         let list = try! Json.parse(c.listJson(pcName: "PC")) as! [Any]
-        XCTAssertEqual(Json.str(list[0] as! JSONObject, "name"), "Teydra Lab", "name and picture stay")
-        XCTAssertEqual(Json.str(list[0] as! JSONObject, "person"), "Sam")
-        XCTAssertEqual(Json.str(list[0] as! JSONObject, "avatar"), "data:image/png;base64,AAAA")
+        XCTAssertEqual(Json.str(list[0] as! JSONObject, "name"), "Teydra Lab", "the company's name and logo stay")
+        XCTAssertNil(Json.str(list[0] as! JSONObject, "person"), "another person may have paired it: the one before is not named any more")
+        XCTAssertNil(Json.str(list[0] as! JSONObject, "avatar"))
+        XCTAssertNil(c.person("c1"))
         XCTAssertEqual(Json.str(list[0] as! JSONObject, "logo"), "data:image/png;base64,BBBB")
     }
 

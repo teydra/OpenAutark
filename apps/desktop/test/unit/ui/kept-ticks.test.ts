@@ -56,10 +56,12 @@ function transaction() {
   });
   return tx;
 }
+/** The device's storage as one page reaches it: a page keeps its connection open (pwa/idb.ts), a page opened again makes its own. */
+const storage = () => ({ open: () => { const request: Request = { result: { transaction, close: () => undefined } }; void opens.then(() => request.onsuccess?.()); return request; } });
 Object.assign(globalThis, {
   document: tinyDocument,
   IDBKeyRange: { bound: (from: string, to: string): Range => ({ from, to }) },
-  indexedDB: { open: () => { const request: Request = { result: { transaction, close: () => undefined } }; void opens.then(() => request.onsuccess?.()); return request; } },
+  indexedDB: storage(),
 });
 options.requestAnimationFrame = (run: () => void) => { setTimeout(run, 0); };
 
@@ -95,7 +97,7 @@ const settle = async () => {
 };
 const openedPages: Array<() => void> = [];
 /** The page is gone and comes back: nothing of its memory is left, the device's storage is. */
-function pageAgain(): void { for (const close of openedPages.splice(0)) close(); useTickStore(); void readTicks(); }
+function pageAgain(): void { for (const close of openedPages.splice(0)) close(); Object.assign(globalThis, { indexedDB: storage() }); useTickStore(); void readTicks(); }
 
 /** Opens the chat: every draw's ticks of each line, in order. */
 function openChat(lines: Message[] = [line()], members: Member[] = [member('ag_1')], here: (id: string) => boolean = () => false) {

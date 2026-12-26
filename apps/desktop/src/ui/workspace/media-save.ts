@@ -4,18 +4,19 @@
 // fails, a same-origin link to the same route with `download=1` (runtime/http/files.ts answers `attachment` with the
 // stored name), which the browser or the app's DownloadListener saves. The desktop's "Save" is files.open with reveal
 // (MediaView), not here. identity-sync P8: a page inside a phone app has no file route – its bytes come over the link
-// (lib/files.ts piecesOverLink: piece by piece, a lost connection loses nothing) and go to the app's Downloads through the
-// port as they arrive, or, in a browser, through a blob: link. A file over what the app (pwa/phone-download.ts
-// appSaveMax) or the link (PHONE_FILE_MAX) takes is refused in plain words with the way to get it (cantSave).
+// (lib/files.ts storedPieces: from the phone itself when it holds the file, else piece by piece, a lost connection loses
+// nothing) and go to the app's Downloads through the
+// port as they arrive, or, in a browser, through a blob: link. The link carries a file of any size; one over what the app
+// takes (pwa/phone-download.ts appSaveMax) is refused in plain words with the way to get it (cantSave).
 // Owns: that choice and the link. Never: builds a URL for anything but a stored blob (lib/media-stream.ts streamUrl).
 
 import type { FileRef } from '../../shared/model/system.ts';
-import { overLimit, PHONE_FILE_MAX, piecesOverLink, readOverLink } from '../lib/files.ts';
+import { ANY_SIZE, overLimit, readStored, storedPieces } from '../lib/files.ts';
 import { streamUrl } from '../lib/media-stream.ts';
 import { isAndroidApp } from '../pwa/native.ts';
 import { hasNativePort } from '../pwa/native-port.ts';
 import { onPhoneLink } from '../pwa/phone-link.ts';
-import { appSaveMax, BROWSER_DOWNLOAD_MAX, saveToPhone, streamToPhone } from '../pwa/phone-download.ts';
+import { ANDROID_SAVE_MAX, appSaveMax, BROWSER_DOWNLOAD_MAX, saveToPhone, streamToPhone } from '../pwa/phone-download.ts';
 
 export interface SaveDeps {
   url(fileId: string): string | null;
@@ -61,8 +62,8 @@ export function saveBlob(blob: Blob, name: string): void {
 const PAGE: SaveDeps = {
   url: streamUrl,
   link: onPhoneLink,
-  readLink: (file, progress) => readOverLink(file.id, PHONE_FILE_MAX, progress),
-  linkToPhone: (file, progress) => streamToPhone(file.name, file.mime, (put) => piecesOverLink(file.id, appSaveMax(), (bytes, { size }) => put(bytes, size), progress), file.id),
+  readLink: (file, progress) => readStored(file.id, ANY_SIZE, progress),
+  linkToPhone: (file, progress) => streamToPhone(file.name, file.mime, (put) => storedPieces(file.id, appSaveMax(), (bytes, { size }) => put(bytes, size), progress), file.id),
   appMax: appSaveMax,
   port: hasNativePort,
   blobs: () => !isAndroidApp(),
@@ -76,12 +77,14 @@ const PAGE: SaveDeps = {
   saveBlob,
 };
 
-/** What keeps this page from saving `size` bytes: the limit it is over, and whether a newer app would take the file; null when it can. A browser has no limit of ours. */
+/**
+ * What keeps this page from saving `size` bytes: the limit of the app it runs in, and whether a newer app would take the file
+ * (Android's takes ANDROID_SAVE_MAX); null when it can. A browser has no limit of ours.
+ */
 export function saveLimit(size: number, deps: Pick<SaveDeps, 'link' | 'port' | 'appMax'> = PAGE, android = isAndroidApp()): { max: number; update: boolean } | null {
-  if (!deps.link()) return null;
-  const max = deps.port() ? deps.appMax() : PHONE_FILE_MAX;
-  if (size <= max) return null;
-  return { max, update: max < PHONE_FILE_MAX && size <= PHONE_FILE_MAX && android };
+  if (!deps.link() || !deps.port()) return null;
+  const max = deps.appMax();
+  return size <= max ? null : { max, update: android && size <= ANDROID_SAVE_MAX };
 }
 
 /** Why this page cannot save a file of `size` bytes, with the way to get it; '' when it can. */

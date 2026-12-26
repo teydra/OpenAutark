@@ -22,20 +22,24 @@ import { MediaImage, MediaPlayer } from '../blocks/ui/Media.tsx';
 import { MediaNote } from '../blocks/ui/media-link.tsx';
 import { base64Bytes } from '../lib/base64.ts';
 import { useContextMenu } from '../lib/context-menu.tsx';
-import { pieceAt } from '../lib/file-piece.ts';
 import { platform } from '../lib/platform.ts';
 import { streamUrl } from '../lib/media-stream.ts';
 import { errorText, rpc } from '../lib/rpc.ts';
 import { can } from '../lib/session.ts';
 import { toastError } from '../lib/toasts.ts';
 import { Spinner, type MenuSection } from '../lib/ui.tsx';
+import { fileFacts, readStored } from '../lib/files.ts';
+import { ON_PC, usePhoneWait } from '../pwa/away.ts';
+import { keptRef } from '../pwa/kept-files.ts';
 import { isPhoneApp } from '../pwa/native.ts';
+import { onPhoneLink } from '../pwa/phone-link.ts';
 import { FileStage } from './file-view/FileStage.tsx';
 import { viewFor } from './file-view/view-file.ts';
 import { onPc } from './file-tabs.ts';
 import { HtmlPage } from './HtmlPage.tsx';
 import { LongPage } from './long-text/LongPage.tsx';
 import { LongText } from './long-text/LongText.tsx';
+import { StoredPieces } from './long-text/StoredPieces.tsx';
 import { mediaFacts, TEXT_VIEW_MAX, textKind, viewKind, type TextKind } from './media-facts.ts';
 import { cantSave } from './media-save.ts';
 import { nameTab } from './pages.ts';
@@ -57,20 +61,21 @@ function TextStage(props: { file: FileRef; kind: TextKind }) {
   const [text, setText] = useState<string | null>(null);
   const [failed, setFailed] = useState('');
   const large = file.size > TEXT_VIEW_MAX;
+  const { away, late, again } = usePhoneWait(!large && text === null, failed ? undefined : file.id);
   useEffect(() => {
     if (large) return undefined;
     let alive = true;
-    rpc.call('files.read', { id: file.id, maxBytes: TEXT_VIEW_MAX }).then(({ dataBase64 }) => {
-      if (alive) setText(new TextDecoder('utf-8').decode(base64Bytes(dataBase64)));
-    }, (error: unknown) => { if (alive) setFailed(errorText(error)); });
+    const words = onPhoneLink() // 24.12.2026: a phone keeps what was opened on it
+      ? readStored(file.id, TEXT_VIEW_MAX).then((blob) => blob.text())
+      : rpc.call('files.read', { id: file.id, maxBytes: TEXT_VIEW_MAX }).then(({ dataBase64 }) => new TextDecoder('utf-8').decode(base64Bytes(dataBase64)));
+    words.then((read) => { if (alive) setText(read); }, (error: unknown) => { if (alive) setFailed(errorText(error)); });
     return () => { alive = false; };
-  }, [file.id, large]);
+  }, [file.id, large, again]);
   if (large) {
-    const same = { name: file.name, ask: (offset: number, wanted: () => boolean) => pieceAt(file.id, offset, wanted), notText: <MediaNote text={`This file is not text. ${wayToIt(file)}`} /> };
-    return kind === 'html' ? <LongPage key={file.id} way={wayToIt(file)} {...same} /> : <LongText key={file.id} {...same} />;
+    const same = { name: file.name, notText: <MediaNote text={`This file is not text. ${wayToIt(file)}`} /> };
+    return <StoredPieces key={file.id} id={file.id}>{(ask) => (kind === 'html' ? <LongPage way={wayToIt(file)} ask={ask} {...same} /> : <LongText ask={ask} {...same} />)}</StoredPieces>;
   }
-  if (failed) return <p class="pane-note">{failed}</p>;
-  if (text === null) return <Spinner label="Loading file" />;
+  if (text === null) return away || failed ? <p class="pane-note">{away ? ON_PC : failed}</p> : late ? <Spinner label="Loading file" /> : null;
   if (kind === 'html') return <HtmlPage html={text} title={file.name} />;
   return kind === 'markdown' ? <Markdown text={text} class="pane-media-doc" /> : <pre class="pane-media-text">{text}</pre>;
 }
@@ -83,10 +88,11 @@ export function MediaView(props: { id: string; fileId?: string; path?: string; d
   const [failed, setFailed] = useState('');
   const [attempt, setAttempt] = useState(0);
   const [near, setNear] = useState<readonly PathEntry[] | null>(null);
+  const wait = usePhoneWait(!file && !near, failed ? undefined : fileId, keptRef);
   useEffect(() => {
     let alive = true;
     let retry: ReturnType<typeof setTimeout> | undefined;
-    const load = fileId ? rpc.call('files.get', { id: fileId }) : rpc.call('files.uploadPath', { path: path ?? '', ...onPc(device) });
+    const load = fileId ? fileFacts(fileId) : rpc.call('files.uploadPath', { path: path ?? '', ...onPc(device) });
     // A file of a linked PC that could not be had is asked for again on the one waiting rule (1 s doubling to 30 s): that PC may be back by then
     const again = () => { if (alive && device) retry = setTimeout(() => setAttempt((n) => n + 1), againIn(attempt + 1, PACE.link)); };
     load.then((ref) => { if (!alive) return; setFailed(''); setFile(ref); nameTab(id, ref.name, space, viewKind(ref.mime, ref.name) === 'video'); }, (error: unknown) => {
@@ -97,7 +103,7 @@ export function MediaView(props: { id: string; fileId?: string; path?: string; d
       rpc.call('files.readPath', { path, ...onPc(device) }).then((read) => { if (!alive) return; if (read.state === 'missing') setNear(read.near ?? []); else again(); }, again);
     });
     return () => { alive = false; if (retry) clearTimeout(retry); };
-  }, [fileId, path, device, attempt]); // a tab's file never changes (its id names it): the view is drawn anew for another
+  }, [fileId, path, device, attempt, wait.again]); // a tab's file never changes (its id names it): the view is drawn anew for another
   useTimePosition(id, stageRef);
 
   // A path of this PC opens in place; anything else is a stored file, whose bytes files.open brings here first.
@@ -123,7 +129,7 @@ export function MediaView(props: { id: string; fileId?: string; path?: string; d
   const view = file ? viewFor(file.mime, file.name) : null;
   const viewed = file !== null && !pdfFrame && (view === 'text' ? !desktop : !['image', 'video', 'audio', 'html', 'markdown'].includes(view ?? ''));
   let stage;
-  if (!file) stage = failed ? <p class="pane-note">{failed}</p> : <Spinner label="Loading file" />;
+  if (!file) stage = wait.away || failed ? <p class="pane-note">{wait.away ? ON_PC : failed}</p> : wait.late ? <Spinner label="Loading file" /> : null;
   else if (viewed) stage = <FileStage file={file} way={wayToIt(file)} />;
   else if (kind === 'image') stage = <MediaImage src={file.id} fileId={file.id} alt={file.name} />;
   else if (kind === 'video' || kind === 'audio') stage = <MediaPlayer src={file.id} fileId={file.id} kind={kind} />;

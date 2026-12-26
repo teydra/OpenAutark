@@ -14,7 +14,7 @@ import type { FileRef } from '../../../src/shared/model/system.ts';
 import { PHONE_TAG, addFiles } from '../../../src/ui/workspace/media-add.ts';
 import { downloadUrl, saveFile, type SaveDeps } from '../../../src/ui/workspace/media-save.ts';
 import { PHONE_DOWNLOAD_MAX } from '../../../src/ui/pwa/phone-download.ts';
-import { GIVE_UP_MS, PHONE_FILE_MAX, readOverLink } from '../../../src/ui/lib/files.ts';
+import { GIVE_UP_MS, readOverLink } from '../../../src/ui/lib/files.ts';
 
 const ID = 'b'.repeat(64);
 const ref = (name: string, size = 3): FileRef => ({ id: `${name.length}`.padStart(64, 'c'), name, mime: 'image/jpeg', size, createdAt: 0 });
@@ -25,7 +25,7 @@ function fakeMedia(tags: Record<string, string[] | undefined> = {}) {
   return {
     calls, uploads,
     upload: async (file: File) => {
-      if (file.name === 'broken.jpg') throw new Error('broken.jpg is larger than 20 MB.');
+      if (file.name === 'broken.jpg') throw new Error('broken.jpg is larger than 300 MB.');
       uploads.push(file.name);
       return ref(file.name);
     },
@@ -61,7 +61,7 @@ test('one failing file is reported and the others still go up', async () => {
   const failed = await addFiles([new File(['x'], 'broken.jpg'), new File(['a'], 'a.jpg')], { ...media, phone: true });
   assert.equal(failed.length, 1);
   assert.equal(failed[0]?.name, 'broken.jpg');
-  assert.match(String(failed[0]?.error), /larger than 20 MB/);
+  assert.match(String(failed[0]?.error), /larger than 300 MB/);
   assert.deepEqual(media.uploads, ['a.jpg']);
 });
 
@@ -130,7 +130,7 @@ test('identity-sync P8: inside a phone app the bytes come over the link – to D
   await assert.rejects(saveFile(ref('photo.jpg', PHONE_DOWNLOAD_MAX + 1), old.deps), /too large to save to the phone: 25\.0 MB, over the 25 MB limit\. .*on your PC/);
   assert.deepEqual(old.log, [], 'refused before a byte is asked for');
   assert.equal(await saveFile(ref('photo.jpg', PHONE_DOWNLOAD_MAX + 1), saver({ link: true, browser: true }).deps), 'link', 'a browser saves what the link takes');
-  await assert.rejects(saveFile(ref('photo.jpg', PHONE_FILE_MAX + 1), saver({ link: true, browser: true }).deps), /over the 100 MB limit\. Open it on your PC, or ask for a smaller copy\./);
+  assert.equal(await saveFile(ref('film.mp4', 3 * 1024 ** 3), saver({ link: true, browser: true }).deps), 'link', 'of any size');
 });
 
 test('a read over the link goes on after a lost connection at the piece it lost, and gives up only after two minutes without a byte', async () => {

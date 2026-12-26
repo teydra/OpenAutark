@@ -75,9 +75,9 @@ test('keep() keeps what saved and counts what did not', async () => {
 
 function page(id: string, deps: Partial<DictationDeps>, recordOnly: boolean) {
   const key = `local:${id}`;
+  session.value = recordOnly ? null : { kind: 'owner', secure: true, allowedMethods: ['files.upload', 'voice.transcribe'] } as never; // first: a draft belongs to whoever is here
   updateDraft(key, { text: 'keep' });
   toasts.value = [];
-  session.value = recordOnly ? null : { kind: 'owner', secure: true, allowedMethods: ['files.upload', 'voice.transcribe'] } as never;
   const made = rig([voiced, voiced], deps);
   (dictation as unknown as { deps: unknown }).deps = (made.dictation as unknown as { deps: unknown }).deps;
   return { key, feed: made.feed, draft: () => draftFor(key).peek(), titles: () => toasts.peek().map((toast) => toast.title) };

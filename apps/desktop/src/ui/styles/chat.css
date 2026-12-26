@@ -342,6 +342,7 @@ button.author-name:hover { text-decoration: underline; text-underline-offset: 2p
 .voice-player-bars rect { fill: var(--muted); opacity: .55; }
 .voice-player-bars rect.played { fill: var(--text); opacity: 1; }
 .voice-player-time { flex: none; min-width: 3.2em; text-align: right; color: var(--secondary); font-size: calc(12px * var(--ui-text, 1)); }
+.voice-player-why { flex: 1; min-width: 0; color: var(--muted); font-size: calc(12px * var(--ui-text, 1)); line-height: 1.3; } /* 24.12.2026: a phone without its connection */
 .voice-player-audio { display: none; }
 .attachment-files { display: flex; flex-wrap: wrap; gap: 6px; }
 .file-chip { display: inline-flex; align-items: center; max-width: 100%; border: 1px solid var(--line); border-radius: var(--r-md); background: var(--surface); }
@@ -354,6 +355,7 @@ button.author-name:hover { text-decoration: underline; text-underline-offset: 2p
 .file-chip-size { flex: none; color: var(--muted); font-size: calc(11px * var(--ui-text, 1)); }
 .file-chip-why { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--muted); font-size: calc(11px * var(--ui-text, 1)); } /* 7-8.1 */
 .file-chip > .icon-button.small { margin-right: 3px; }
+@media (pointer: coarse) { :is(.file-chip, .voice-player) > .icon-button.small { position: relative; } :is(.file-chip, .voice-player) > .icon-button.small::after { content: ''; position: absolute; inset: -8px -8px -8px 0; } } /* a finger's target */
 
 /* ---------------------------------------------------------------- catch-up
    the "New messages" divider and the "↓ N new" pill (UnreadDivider.tsx) */

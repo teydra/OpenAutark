@@ -20,6 +20,10 @@ let page: Message[] = [];
   if (method === 'messages.list') return page;
   return { ok: true };
 };
+const { loadSession } = await import('../../../src/ui/lib/session.ts');
+const connect = () => loadSession(async () => ({ kind: 'owner', secure: true, allowedMethods: [] }));
+rpc.status.value = 'open';
+await connect();
 const { clearDraft, draftFor, flushDraft, setReply, updateDraft } = await import('../../../src/ui/chat/composer/draft.ts');
 
 const row = (conversationId: string, seq: number, patch: Partial<Message> = {}) => ({

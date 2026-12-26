@@ -13,6 +13,7 @@ import { activeConversationId, conversations, messages, removeById } from '../li
 import { toastError } from '../lib/toasts.ts';
 import { chatTitle } from '../lib/chat-face.tsx';
 import { archiveNote, listSection } from './archive.ts';
+import { chatUploadGuard } from './composer/record-take.ts';
 import { orderChats } from './list-order.ts';
 import { leaveChat, type LeaveEnv } from './leave.ts';
 import { isTaskRoom } from './threads.ts';
@@ -33,11 +34,14 @@ export async function rename(chat: ConversationSummary, words = { title: 'Rename
   if (title && title !== chat.title) await update(chat, { title }, 'Could not rename');
 }
 
+/** The picture and the change go out for whoever was here at the tap, never for another person who came while it was picked or uploaded. */
 export async function changeImage(chat: ConversationSummary): Promise<void> {
-  const [file] = await pickFiles({ accept: 'image/*' });
-  if (!file) return;
   try {
-    const ref = await uploadFile(file);
+    const mine = chatUploadGuard(chat.id);
+    const [file] = await pickFiles({ accept: 'image/*' });
+    if (!file) return;
+    const ref = await uploadFile(file, undefined, { beforeCall: mine });
+    mine();
     await update(chat, { settings: { image: ref.fileId } }, 'Could not change the image');
   } catch (error) { toastError(error, 'Could not change the image'); }
 }

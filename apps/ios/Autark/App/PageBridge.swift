@@ -351,7 +351,7 @@ final class PageBridge: NSObject, WKNavigationDelegate, WKUIDelegate, WKScriptMe
         do {
             try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
             try Data(file.data).write(to: url, options: .atomic)
-        } catch { return }
+        } catch { try? FileManager.default.removeItem(at: folder); return }
         let sheet = UIActivityViewController(activityItems: [url], applicationActivities: nil)
         sheet.completionWithItemsHandler = { [weak self] _, completed, _, _ in
             MainActor.assumeIsolated {

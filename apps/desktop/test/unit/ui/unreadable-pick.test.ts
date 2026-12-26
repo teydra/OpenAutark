@@ -29,7 +29,7 @@ Object.assign(rpc, {
   },
 });
 rpc.status.value = 'closed';
-const { draftFor, persistRestoredDraft, startDraftSaves, updateDraft } = await import('../../../src/ui/chat/composer/draft.ts');
+const { draftFor, saveDraftLocally, startDraftSaves, updateDraft } = await import('../../../src/ui/chat/composer/draft.ts');
 const { queueLine, startChatOutbox } = await import('../../../src/ui/chat/pending-sends.ts');
 const { holdChip, saveLocalFile, stageFile, uploadLocalFile } = await import('../../../src/ui/lib/local-files.ts');
 const { withPickedLock } = await import('../../../src/ui/lib/local-file-store.ts');
@@ -44,7 +44,7 @@ startDraftSaves();
 startChatOutbox();
 
 const make = (id: string, text: string, attachments: Attachment[]): OutboxLine => ({
-  id, conversationId: id, at: Date.now(), text, attachments, level: 'normal', body: text, mentions: [], as: 'normal',
+  id, recordKey: 'composer:owner:' + id, conversationId: id, at: Date.now(), text, attachments, level: 'normal', body: text, mentions: [], as: 'normal',
 });
 const pick = (chat: string, name: string) => stageFile(new File(['abc'], name, { type: 'image/png' }), { conversationId: chat });
 /** What a phone does with a photo that changed after the pick: the File is there, but each read of it fails (or the first `times`). */
@@ -117,7 +117,7 @@ test('no room for the photo: the stored draft still has the words, and after a r
   full = 'picked/';
   const chip = pick('tight', 'big.png');
   updateDraft('tight', { text: 'long thought', attachments: [chip] });
-  assert.equal(await persistRestoredDraft('tight'), false);
+  assert.equal(await saveDraftLocally('tight'), false);
   assert.equal(storedDraft('tight')?.text, 'long thought');
   assert.deepEqual([storedDraft('tight')?.attachments, storedDraft('tight')?.lost], [[], ['big.png']]);
   assert.deepEqual(draftFor('tight').peek().attachments, [chip], 'this page still has it');

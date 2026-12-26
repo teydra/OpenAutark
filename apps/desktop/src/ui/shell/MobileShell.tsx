@@ -1,5 +1,6 @@
-// Phone layout (PWA, narrow windows): the same frame as a stack – one top row, the status line, the body, the bottom tabs
-// in the rail's order (rail-order.ts navOrder) – all from shell/views.ts phoneView. Pushed screens (a chat, agent,
+// Phone layout (PWA, narrow windows): the same frame as a stack – one top row, the body, the status line (above the body on
+// a pushed screen; mobile.css places it, a screen reader always meets it before the body), the bottom tabs in the rail's
+// order (rail-order.ts navOrder) – all from shell/views.ts phoneView. Pushed screens (a chat, agent,
 // person, a to-do's detail, Settings) have Back and no tab bar. The top row (lib/header.tsx, zone 'phone') is drawn by
 // the frame unless the screen is pushed (its body draws its own): Back, the title, and fixed cells – the update item (no room
 // while empty, first so only the title shortens), search (the nav's own, else the palette), feedback (feedback/cell.tsx,

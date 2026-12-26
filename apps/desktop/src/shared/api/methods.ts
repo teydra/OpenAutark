@@ -42,7 +42,8 @@ export interface Methods {
   // ----------------------------------------------------------------- system
   'system.info': { params: void; result: SystemInfo };
   'system.resources': { params: void; result: ResourceState };
-  'events.subscribe': { params: { topics: Topic[] }; result: { ok: true } };
+  /** A phone on its link also hears what the PC has of it (rpc/server.ts): the ids of its calls in work and how many events were sent to it. */
+  'events.subscribe': { params: { topics: Topic[] }; result: { ok: true; open?: number[]; sent?: number } };
   'events.unsubscribe': { params: { topics: Topic[] }; result: { ok: true } };
   /** The Android To-do Bubble only needs the owner's preferred speech language. */
   'todos.speechLanguage': { params: void; result: { language: string | null } };

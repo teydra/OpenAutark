@@ -14,7 +14,6 @@
 
 import { signal } from '@preact/signals';
 import { useEffect, useRef, useState } from 'preact/hooks';
-import { dropTake } from '../../pwa/idb.ts';
 import type { RecorderState } from './recorder.ts';
 
 export type CaptureMode = 'audio' | 'video';
@@ -256,8 +255,7 @@ export function releaseTake(key: string, holder: object): void {
   heldTakes.value = new Set(holders.keys());
 }
 
-/** "Discard recording?" confirmed: every widget on that key drops its take, and the stored copy goes. */
+/** "Discard recording?" confirmed: every widget on that key drops the take it holds, its stored copy with it (recorder.ts). */
 export function discardTake(key: string): void {
   for (const discard of [...(holders.get(key)?.values() ?? [])]) discard();
-  void dropTake(key);
 }

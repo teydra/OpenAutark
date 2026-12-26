@@ -106,6 +106,7 @@ const hooks = {
   },
   useRef(v: unknown) { return (hooks.useState({ current: v }) as [unknown])[0]; },
   useEffect() {},
+  useLayoutEffect() {},
 };
 const IconButton = (props: Record<string, unknown>) => h('button', props);
 function load(): Record<string, any> {

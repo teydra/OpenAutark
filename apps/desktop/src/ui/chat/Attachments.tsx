@@ -10,6 +10,7 @@
 // (meta.dictation.failed) shows "Transcribe again" beside its player (voice.retranscribe).
 // 17.11.2026 (the owner via Clara): a recording plays in the draft chip before it is sent and in the message after – also the app's own takes, which the runtime
 // stores as `video/webm` (it names a file by its bytes): lib/media-kinds.ts isRecording decides by the media library's kind or the take's name, not by the type alone.
+// 24.12.2026: in a phone app a message's pictures and recordings are drawn by PhoneFiles.tsx (from the phone first; a recording loads when it is played).
 // Owns: attachment markup and these actions. Never: uploads (lib/files.ts), hearing (composer/voice.ts) or message state.
 
 import { signal } from '@preact/signals';
@@ -32,6 +33,7 @@ import { onPhoneLink } from '../pwa/phone-link.ts';
 import { prefersViewer } from '../workspace/file-view/view-file.ts';
 import { durationLabel } from '../workspace/media-facts.ts';
 import { saveFile } from '../workspace/media-save.ts';
+import { PhonePicture, PhoneRecording } from './PhoneFiles.tsx';
 import { usePlayed, useShown } from './shown-url.ts';
 import { showMedia, showVideo } from './side-pane.ts';
 import { VoicePlayer } from './VoicePlayer.tsx';
@@ -83,6 +85,20 @@ export function showAttachment(attachment: Attachment): void {
   rpc.call('files.open', { id: attachment.fileId, reveal: true }).catch((error: unknown) => toastError(error, 'Could not show the file'));
 }
 
+/** A message's picture; `alone`: the only one of its message. */
+function Picture(props: { attachment: Attachment; conversationId?: string; alone: boolean }) {
+  const { attachment, conversationId } = props;
+  if (!onPhoneLink()) return <ImageThumb attachment={attachment} conversationId={conversationId} />;
+  return <PhonePicture attachment={attachment} alone={props.alone} onOpen={() => openAttachment(attachment, conversationId)} chip={(more) => <FileChip attachment={attachment} conversationId={conversationId} {...more} />} />;
+}
+
+/** A message's recording. */
+function Recording(props: { attachment: Attachment; conversationId?: string; voice: boolean }) {
+  const { attachment, conversationId, voice } = props;
+  if (!onPhoneLink()) return <AudioPlayer {...props} />;
+  return <PhoneRecording attachment={attachment} voice={voice} chip={(more) => <FileChip attachment={attachment} conversationId={conversationId} {...more} />} />;
+}
+
 function ImageThumb(props: { attachment: Attachment; conversationId?: string }) {
   const { fileId } = props.attachment;
   const { url, why } = useShown(props.attachment, 'picture');
@@ -111,21 +127,22 @@ function AudioPlayer(props: { attachment: Attachment; conversationId?: string; v
   return <audio class="attachment-audio" controls src={url} preload="metadata" onError={failed} {...playerGuard(url)} />;
 }
 
-/** A file's chip; `why`: the picture or recording it stands for could not show itself (7-8.1). */
-function FileChip(props: { attachment: Attachment; conversationId?: string; onRemove?: () => void; busy?: boolean; why?: string }) {
+/** A file's chip; `why`: the picture or recording it stands for could not show itself (7-8.1). `onOpen` and `length`: a recording that a tap plays. `onStop`: ends its load. */
+function FileChip(props: { attachment: Attachment; conversationId?: string; onRemove?: () => void; onOpen?: () => void; onStop?: () => void; busy?: boolean; why?: string; length?: number }) {
   const { attachment } = props;
   const video = attachment.mime.startsWith('video/');
-  const length = video ? videoFacts.value.get(attachment.fileId)?.durationMs : undefined; // 17.11.2026 (Mika): a video says it plays, and for how long
+  const length = video ? videoFacts.value.get(attachment.fileId)?.durationMs : props.length; // 17.11.2026 (Mika): a video says it plays, and for how long
   return (
     <span class="file-chip">
-      <button type="button" class="file-chip-open" title={props.why ? `${attachment.name} – ${props.why}` : attachment.name} onClick={() => openAttachment(attachment, props.conversationId)}>
-        {props.busy || saving.value.has(attachment.fileId) ? <Spinner size={14} /> : <Icon name={attachment.mime.startsWith('image/') ? 'image' : video ? 'play' : 'paperclip'} size={16} />}
+      <button type="button" class="file-chip-open" title={props.why ? `${attachment.name} – ${props.why}` : attachment.name} onClick={props.onOpen ?? (() => openAttachment(attachment, props.conversationId))}>
+        {props.busy || saving.value.has(attachment.fileId) ? <Spinner size={14} /> : <Icon name={attachment.mime.startsWith('image/') ? 'image' : video || props.onOpen ? 'play' : 'paperclip'} size={16} />}
         <span class="file-chip-name">{attachment.name}</span>
         {length ? <span class="file-chip-size tabular">{durationLabel(length)}</span> : null}
         {attachment.size > 0 && <span class="file-chip-size tabular">{fileSize(attachment.size)}</span>}
         {props.why && <span class="file-chip-why">{props.why}</span>}
         {openable.value.has(attachment.fileId) && <span class="file-chip-do">Open</span>}
       </button>
+      {props.onStop && <IconButton icon="x" label={`Stop loading ${attachment.name}`} size="small" iconSize={14} onClick={props.onStop} />}
       {props.onRemove && <IconButton icon="x" label={`Remove ${attachment.name}`} size="small" iconSize={14} onClick={props.onRemove} />}
     </span>
   );
@@ -167,10 +184,10 @@ export function AttachmentList(props: { attachments: Attachment[]; conversationI
   const unheard = unheardRecording(message);
   return (
     <div class="attachments">
-      {images.length > 0 && <div class="attachment-images">{images.map((attachment) => <ImageThumb key={attachment.fileId} attachment={attachment} conversationId={props.conversationId} />)}</div>}
+      {images.length > 0 && <div class="attachment-images">{images.map((attachment) => <Picture key={attachment.fileId} attachment={attachment} conversationId={props.conversationId} alone={images.length === 1} />)}</div>}
       {audio.map((attachment) => (attachment.fileId === unheard && message
-        ? <div key={attachment.fileId} style={{ display: 'flex', alignItems: 'center', gap: '6px' }}><AudioPlayer attachment={attachment} conversationId={props.conversationId} voice={attachment.fileId === props.spoken} /><HearAgain hear={() => retranscribe(message.id)} /></div>
-        : <AudioPlayer key={attachment.fileId} attachment={attachment} conversationId={props.conversationId} voice={attachment.fileId === props.spoken} />))}
+        ? <div key={attachment.fileId} style={{ display: 'flex', alignItems: 'center', gap: '6px' }}><Recording attachment={attachment} conversationId={props.conversationId} voice={attachment.fileId === props.spoken} /><HearAgain hear={() => retranscribe(message.id)} /></div>
+        : <Recording key={attachment.fileId} attachment={attachment} conversationId={props.conversationId} voice={attachment.fileId === props.spoken} />))}
       {files.length > 0 && <div class="attachment-files">{files.map((attachment) => <FileChip key={attachment.fileId} attachment={attachment} conversationId={props.conversationId} />)}</div>}
     </div>
   );

@@ -9,7 +9,7 @@ import type { Settings } from '../../../src/shared/model/system.ts';
 import { appFollowsBeta, showsBetaSwitch, watchBetaVersions } from '../../../src/ui/lib/beta.ts';
 import { session } from '../../../src/ui/lib/session.ts';
 import { settings } from '../../../src/ui/lib/store.ts';
-import { adoptPort, resetNativePort } from '../../../src/ui/pwa/native-port.ts';
+import { adoptPort, onNative, resetNativePort, sendNative } from '../../../src/ui/pwa/native-port.ts';
 import { SECTIONS } from '../../../src/ui/settings/sections.ts';
 
 const open: MessagePort[] = [];
@@ -22,19 +22,23 @@ afterEach(() => {
 const prefs = (betaVersions?: boolean) => { settings.value = { preferences: { betaVersions } } as unknown as Settings; };
 const as = (kind: 'owner' | 'member') => { session.value = { kind, allowedMethods: [] } as unknown as typeof session.value; };
 
-/** An Android app at the other end of the port; `messages` settles after everything sent so far arrived. */
+/** An Android app at the other end of the port; `messages` settles after everything sent so far arrived and was answered: a last message goes there and back behind it, however slow the machine is (25.12.2026: 30 ms were too short on a busy one). */
 function app(answers: boolean) {
   const { port1, port2 } = new MessageChannel();
   open.push(port2);
   const got: unknown[] = [];
   port2.onmessage = (event: MessageEvent) => {
     const msg = JSON.parse(event.data as string) as { t: string; on?: boolean };
+    if (msg.t === 'settled') port2.postMessage(event.data);
     if (msg.t !== 'beta') return;
     got.push(msg.on);
     if (answers) port2.postMessage(JSON.stringify({ t: 'beta', on: msg.on }));
   };
   adoptPort(port1);
-  return async () => { await new Promise((resolve) => setTimeout(resolve, 30)); return got; };
+  return () => new Promise<unknown[]>((resolve) => {
+    const off = onNative('settled', () => { off(); resolve(got); });
+    sendNative({ t: 'settled' });
+  });
 }
 
 test('the app gets the value with its port and at every change, and its answer shows the switch', async () => {

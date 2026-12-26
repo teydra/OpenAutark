@@ -23,10 +23,10 @@ Object.assign(rpc, { call: async (method: string, params: { conversationId: stri
   if (method === 'ui.saveDraft') { saves.push(params.attachments); pcTexts.set(params.conversationId, params.text); }
   return { ok: true };
 } });
-const { startDraftSaves, draftFor, updateDraft, persistRestoredDraft, heldDrafts } = await import('../../../src/ui/chat/composer/draft.ts');
+const { startDraftSaves, draftFor, updateDraft, saveDraftLocally, heldDrafts } = await import('../../../src/ui/chat/composer/draft.ts');
 const { withPickedLock } = await import('../../../src/ui/lib/local-file-store.ts');
 const who = async (device: string) => {
-  await loadSession(async () => ({ kind: 'device', device, secure: true, allowedMethods: [] }));
+  await loadSession(async () => ({ kind: 'device', device, secure: true, allowedMethods: ['ui.saveDraft'] }));
   await withPickedLock(async () => {});
 };
 const waitFor = async (done: () => boolean) => {
@@ -41,7 +41,7 @@ test('a remote draft acknowledgement leaves a local draft and its bytes; another
   const chat = 'ch_pick';
   const chip = stageFile(new File(['one'], 'one.txt'), { conversationId: chat });
   updateDraft(chat, { text: 'one', attachments: [chip] });
-  assert.equal(await persistRestoredDraft(chat), true);
+  assert.equal(await saveDraftLocally(chat), true);
   await waitFor(() => saves.length === 1 && [...disk.values()].some((value) => (value as { synced?: boolean }).synced));
   assert.equal(saves[0]?.[0]?.fileId, 'a'.repeat(64), 'PC gets a PC id');
   assert.equal(heldDrafts().draftFiles[chat], undefined, 'no dangling chip in snapshots');
@@ -51,7 +51,7 @@ test('a remote draft acknowledgement leaves a local draft and its bytes; another
   assert.deepEqual(draftFor(chat).peek().attachments, []);
   const other = stageFile(new File(['two'], 'two.txt'), { conversationId: chat });
   updateDraft(chat, { attachments: [other] });
-  assert.equal(await persistRestoredDraft(chat), true);
+  assert.equal(await saveDraftLocally(chat), true);
   await who('A');
   assert.deepEqual(draftFor(chat).peek().attachments, [chip]);
   assert.equal(await (await localFileBlob(chip.fileId))?.text(), 'one');
@@ -137,11 +137,87 @@ test('after a crash in the middle of a Send its draft stays sent; an independent
   pcTexts.set('words-left', 'went out too'); // the PC's own copy from before the Send
   rpc.status.value = 'open';
   updateDraft('words-left', {});
-  await persistRestoredDraft('words-left');
+  await saveDraftLocally('words-left');
   await waitFor(() => pcTexts.get('words-left') === '');
   assert.equal((disk.get(words) as { text?: string } | undefined)?.text ?? '', '');
   disk.delete('chat:l1');
   disk.delete('chat:l2');
+});
+
+/** A file as an earlier page of this device left it on the disk. */
+const storedFile = (device: string, conversationId: string): Attachment => {
+  const scope = 'device:' + device, file = { fileId: `picked/${encodeURIComponent(scope)}/up_${conversationId}`, name: 'old.png', mime: 'image/png', size: 3 };
+  disk.set(file.fileId, { blob: new Blob(['old'], { type: file.mime }), name: file.name, conversationId, scope });
+  return file;
+};
+const plainRow = (device: string, chat: string) => `device-draft:${encodeURIComponent('device:' + device)}:${chat}`;
+const pickRow = (device: string, chat: string) => `draft:${encodeURIComponent('device:' + device)}/${chat}`;
+
+test('a picked file that joins a draft and leaves it again: one row at a time, and each says which was later', async () => {
+  const { wasBefore } = await import('../../../src/ui/chat/composer/draft-rows.ts');
+  rpc.status.value = 'closed';
+  startDraftSaves();
+  await who('cross');
+  const chat = 'crossing', plain = plainRow('cross', chat), picked = pickRow('cross', chat);
+  const rev = (key: string) => (disk.get(key) as { rev?: string } | undefined)?.rev;
+  updateDraft(chat, { text: 'words' });
+  assert.equal(await saveDraftLocally(chat), true);
+  const first = rev(plain);
+  assert.ok(first && !disk.has(picked));
+  const file = stageFile(new File(['x'], 'x.png', { type: 'image/png' }), { conversationId: chat });
+  updateDraft(chat, { attachments: [file] });
+  assert.equal(await saveDraftLocally(chat), true);
+  const second = rev(picked);
+  assert.ok(!disk.has(plain) && wasBefore(first, second));
+  updateDraft(chat, { attachments: [] });
+  assert.equal(await saveDraftLocally(chat), true);
+  assert.ok(!disk.has(picked) && wasBefore(second, rev(plain)));
+  await waitFor(() => !disk.has(file.fileId));
+});
+
+test('a page that ended between those two writes: the later draft comes back, with its file or without', async () => {
+  rpc.status.value = 'closed';
+  startDraftSaves();
+  const scope = 'device:killed';
+  const [joined, left] = [storedFile('killed', 'joined'), storedFile('killed', 'left')];
+  disk.set(plainRow('killed', 'joined'), { conversationId: 'joined', at: 1, rev: 'req_a/1', text: 'before the file', attachments: [] });
+  disk.set(pickRow('killed', 'joined'), { conversationId: 'joined', scope, at: 2, rev: 'req_a/2', revision: 'req_a/2', text: 'with the file', attachments: [joined] });
+  disk.set(pickRow('killed', 'left'), { conversationId: 'left', scope, at: 3, rev: 'req_a/3', revision: 'req_a/3', text: 'with the file', attachments: [left] });
+  disk.set(plainRow('killed', 'left'), { conversationId: 'left', at: 4, rev: 'req_a/4', text: 'after the file', attachments: [] });
+  await who('killed');
+  await waitFor(() => draftFor('left').peek().text !== '');
+  assert.deepEqual([draftFor('joined').peek().text, draftFor('joined').peek().attachments], ['with the file', [joined]]);
+  assert.deepEqual([draftFor('left').peek().text, draftFor('left').peek().attachments], ['after the file', []]);
+  await waitFor(() => !disk.has(left.fileId));
+  assert.deepEqual([disk.has(pickRow('killed', 'left')), disk.has(joined.fileId)], [false, true]);
+  await waitFor(() => !disk.has(plainRow('killed', 'joined'))); // the earlier words do not come back later
+  assert.ok(disk.has(pickRow('killed', 'joined')));
+});
+
+test('words the version before kept beside the picks: they are the field again, and never come back over later words', async () => {
+  rpc.status.value = 'closed';
+  startDraftSaves();
+  const device = 'updated', scope = 'device:updated';
+  const before = (chat: string) => { disk.set(pickRow(device, chat), { conversationId: chat, scope, revision: 'up_' + chat, at: 1, text: 'from before', attachments: [] }); };
+  for (const chat of ['kept', 'both', 'typed', 'typed-saved']) before(chat);
+  disk.set(plainRow(device, 'both'), { conversationId: 'both', at: 2, rev: 'req_b/1', text: 'later words', attachments: [] });
+  const arrives = loadSession(async () => ({ kind: 'device', device, secure: true, allowedMethods: ['ui.saveDraft'] }));
+  await arrives;
+  updateDraft('typed', { text: 'faster than the disk' }); // its save is still to come
+  updateDraft('typed-saved', { text: 'faster than the disk' });
+  const saved = saveDraftLocally('typed-saved'); // its save is on its way
+  await waitFor(() => draftFor('both').peek().text !== '');
+  assert.equal(draftFor('kept').peek().text, 'from before');
+  assert.equal(draftFor('both').peek().text, 'later words');
+  assert.equal(await saved, true);
+  for (const chat of ['kept', 'typed']) {
+    updateDraft(chat, { text: draftFor(chat).peek().text + ', and on' });
+    assert.equal(await saveDraftLocally(chat), true);
+  }
+  await waitFor(() => !disk.has(pickRow(device, 'typed-saved')));
+  for (const chat of ['kept', 'both', 'typed', 'typed-saved']) assert.equal(disk.has(pickRow(device, chat)), false, chat);
+  const text = (chat: string) => (disk.get(plainRow(device, chat)) as { text?: string } | undefined)?.text;
+  assert.deepEqual(['kept', 'both', 'typed', 'typed-saved'].map(text), ['from before, and on', 'later words', 'faster than the disk, and on', 'faster than the disk']);
 });
 
 test('a restored picture that another page let go of is written again with the next file', async () => {
@@ -158,7 +234,7 @@ test('a restored picture that another page let go of is written again with the n
   disk.delete(old.fileId); // another page sent or removed its copy
   const next = stageFile(new File(['new'], 'new.png', { type: 'image/png' }), { conversationId: chat });
   updateDraft(chat, { attachments: [old, next] });
-  assert.equal(await persistRestoredDraft(chat), true);
+  assert.equal(await saveDraftLocally(chat), true);
   assert.equal(await (disk.get(old.fileId) as { blob: Blob }).blob.text(), 'old');
   assert.ok(disk.has(next.fileId));
 });

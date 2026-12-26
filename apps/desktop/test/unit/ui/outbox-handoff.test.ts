@@ -10,11 +10,11 @@ Object.assign(globalThis, { indexedDB: {} });
 const { rpc, RpcError } = await import('../../../src/ui/lib/rpc.ts');
 const { pageStorage } = await import('../../../src/ui/lib/outbox.ts');
 const disk = new Map<string, unknown>();
-let failed = '';
+let failed: string[] = [];
 Object.assign(pageStorage!, {
   async get(key: string) { return structuredClone(disk.get(key)); },
   async set(key: string, value: unknown) {
-    if (failed && key.startsWith(failed)) throw new Error('Storage full');
+    if (failed.some((prefix) => key.startsWith(prefix))) throw new Error('Storage full');
     disk.set(key, structuredClone(value));
   },
   async remove(key: string) { disk.delete(key); },
@@ -43,7 +43,7 @@ Object.assign(rpc, {
   },
 });
 
-const { draftFor, persistRestoredDraft, updateDraft } = await import('../../../src/ui/chat/composer/draft.ts');
+const { draftFor, saveDraftLocally, updateDraft } = await import('../../../src/ui/chat/composer/draft.ts');
 const { messages } = await import('../../../src/ui/lib/store.ts');
 const { queueLine, startChatOutbox } = await import('../../../src/ui/chat/pending-sends.ts');
 const { stageFile, saveLocalFile } = await import('../../../src/ui/lib/local-files.ts');
@@ -51,7 +51,7 @@ const { loadSession, resetSessionLink } = await import('../../../src/ui/lib/sess
 const { toasts } = await import('../../../src/ui/lib/toasts.ts');
 const owner = () => loadSession(async () => ({ kind: 'owner', capabilities: [], secure: true, allowedMethods: [] }));
 const make = (id: string, attachments: Attachment[]): OutboxLine => ({
-  id, conversationId: id, at: Date.now(), text: id, attachments, level: 'normal', body: id, mentions: [], as: 'normal',
+  id, recordKey: 'composer:owner:' + id, conversationId: id, at: Date.now(), text: id, attachments, level: 'normal', body: id, mentions: [], as: 'normal',
 });
 const pick = (id: string) => stageFile(new File(['abc'], id + '.txt', { type: 'text/plain' }), { conversationId: id });
 const until = async (done: () => boolean) => {
@@ -77,13 +77,13 @@ test('a refused line stays durable if the field write fails. The next round retr
   rpc.status.value = 'open';
   const file = pick('bad');
   refuse = 'bad';
-  failed = 'draft:';
+  failed = ['draft:', 'owner-draft:'];
   assert.equal(await queueLine(make('bad', [file])), false);
   assert.match((disk.get('chat:bad') as OutboxLine).refused ?? '', /Choose a different file/);
   assert.ok(disk.has(file.fileId));
   assert.equal(draftFor('bad').peek().text, 'bad');
   assert.ok(toasts.peek().some((toast) => toast.conversationId === 'bad'));
-  failed = '';
+  failed = [];
   for (const open of openers) open();
   await until(() => !disk.has('chat:bad'));
   assert.deepEqual((disk.get('draft:owner/bad') as OutboxLine).attachments, [file]);
@@ -94,14 +94,14 @@ test('a refused line stays durable if the field write fails. The next round retr
 test('even when the picked bytes fit, a failed queue write warns and keeps the original copy', async () => {
   rpc.status.value = 'closed';
   const file = pick('full');
-  failed = 'chat:';
+  failed = ['chat:'];
   let kept = false;
   assert.equal(await queueLine(make('full', [file]), () => { kept = true; }), false);
   assert.equal(kept, false);
   assert.ok(disk.has(file.fileId));
   assert.equal(disk.has('chat:full'), false);
   assert.ok(toasts.peek().some((toast) => toast.conversationId === 'full'));
-  failed = '';
+  failed = [];
   rpc.status.value = 'open';
   for (const open of openers) open();
   await until(() => kept && !disk.has(file.fileId));
@@ -124,15 +124,15 @@ test('mixed line: a held audio read that resumes on a newly confirmed link canno
   const pending = queueLine({ ...make('mixed', [file, wav]), held: { [wav.fileId]: new Blob(['abc'], { type: wav.mime }) } });
   await reading.promise;
   resetSessionLink();
+  for (const open of openers) open(); // a new link, as rpc.ts opens one: the session is asked for after that
   await owner(); // same user, different session; old PC's file ids are no longer good
-  resume.resolve();
-  assert.equal(await pending, false);
-  assert.equal(uploads.includes(wav.name), false);
-  assert.equal(sends.includes('mixed'), false);
+  const went = () => uploads.filter((name) => name === file.name || name === wav.name);
+  assert.deepEqual(went(), [file.name]);
   assert.ok(disk.has('chat:mixed'));
-  for (const open of openers) open();
+  resume.resolve();
+  assert.equal(await pending, true, 'the confirmed link sends the line by itself, from its beginning');
   await until(() => !disk.has(file.fileId));
-  assert.deepEqual(uploads.filter((name) => name === file.name || name === wav.name), [file.name, file.name, wav.name]);
+  assert.deepEqual(went(), [file.name, file.name, wav.name]);
   assert.deepEqual(sends.filter((id) => id === 'mixed'), ['mixed']);
   rpc.status.value = 'closed';
 });
@@ -145,7 +145,7 @@ test('a refused line that shares one file with the field brings its other file a
   rpc.status.value = 'closed';
   const [a, b, c] = ['share-a', 'share-b', 'share-c'].map((name) => stageFile(new File(['abc'], name), { conversationId: 'overlap' })) as [Attachment, Attachment, Attachment];
   updateDraft('overlap', { text: 'mine', attachments: [a, c] });
-  assert.equal(await persistRestoredDraft('overlap'), true);
+  assert.equal(await saveDraftLocally('overlap'), true);
   await saveLocalFile(b.fileId);
   const row = { ...make('overlap', [a, b]), text: 'theirs', body: 'theirs', refused: 'Not sent: choose another file.' };
   disk.set('chat:overlap', row);
@@ -169,15 +169,15 @@ test('a refused recording keeps its last copy until storage holds it again', asy
   rpc.status.value = 'open';
   const wav = audio('kept');
   refuse = 'voice';
-  failed = 'dictation:';
+  failed = ['held-dictation:'];
   assert.equal(await queueLine({ ...make('voice', [wav]), held: { [wav.fileId]: sound() } }), false);
   assert.deepEqual(draftFor('voice').peek().attachments, [wav]);
-  assert.equal(disk.has('dictation:kept'), false);
+  assert.equal(disk.has('held-dictation:owner:kept'), false);
   assert.equal(await (disk.get('chat:voice') as OutboxLine).held?.[wav.fileId]?.text(), 'sound');
-  failed = '';
+  failed = [];
   reopen();
   await until(() => !disk.has('chat:voice'));
-  assert.equal(await (disk.get('dictation:kept') as { blob: Blob }).blob.text(), 'sound');
+  assert.equal(await (disk.get('held-dictation:owner:kept') as { blob: Blob }).blob.text(), 'sound');
   assert.equal(draftFor('voice').peek().text, 'voice');
 });
 
@@ -185,13 +185,13 @@ test('a recording that is back in the field after a failed queue write is not de
   rpc.status.value = 'open';
   const wav = audio('unsaved');
   refuse = 'voice-full';
-  failed = 'chat:';
+  failed = ['chat:'];
   assert.equal(await queueLine({ ...make('voice-full', [wav]), held: { [wav.fileId]: sound() } }), false);
-  failed = '';
+  failed = [];
   reopen();
   await new Promise((resolve) => setTimeout(resolve, 20));
   assert.deepEqual(draftFor('voice-full').peek().attachments, [wav]);
-  assert.equal(await (disk.get('dictation:unsaved') as { blob: Blob }).blob.text(), 'sound');
+  assert.equal(await (disk.get('held-dictation:owner:unsaved') as { blob: Blob }).blob.text(), 'sound');
 });
 
 test('a line another page delivered or had refused is not sent again from this one', async () => {
@@ -211,13 +211,13 @@ test('a line another page delivered or had refused is not sent again from this o
 test('what a refused line gave back and the person sent again takes the kept refusal with it', async () => {
   rpc.status.value = 'open';
   refuse = 'again-1';
-  failed = 'draft:'; // the field cannot be saved, so the refusal stays as the recovery copy
+  failed = ['draft:', 'owner-draft:']; // the field cannot be saved, so the refusal stays as the recovery copy
   assert.equal(await queueLine(make('again-1', [])), false);
   assert.ok(disk.has('chat:again-1'));
   const back = draftFor('again-1').peek();
   assert.deepEqual(back.returnedIds, ['again-1']);
-  assert.equal(await queueLine({ ...back, id: 'again-2', conversationId: 'again-1', at: Date.now(), body: back.text, mentions: [], as: 'normal' }), true);
-  failed = '';
+  assert.equal(await queueLine({ ...back, id: 'again-2', recordKey: 'composer:owner:again-1', conversationId: 'again-1', at: Date.now(), body: back.text, mentions: [], as: 'normal' }), true);
+  failed = [];
   await until(() => !disk.has('chat:again-1') && !disk.has('chat:again-2'));
   rpc.status.value = 'closed';
 });

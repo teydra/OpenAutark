@@ -1,7 +1,10 @@
 // Chunked uploads (`files.uploadChunk`): recordings and large files arrive as ≤ 4 MB base64
-// chunks per `uploadId`. Chunks are appended to a file under <temp>/uploads/<uploadId>/ (never
+// chunks per `uploadId`. Chunks are appended to a file in the session's own folder under <temp>/uploads (never
 // held in RAM together), strictly in index order; the final chunk stores the bytes in the blob
-// store and removes the temp data. Sessions expire 30 minutes after their last chunk.
+// store and removes the temp data. Sessions expire 30 minutes after their last chunk; as long the last chunk, sent again
+// because its answer was lost, is answered with the file it made (25.12.2026: before, the whole file came once more).
+// The folder is new for every session: one of the same upload before it (the app restarted, or it just expired) can have
+// left bytes behind, and a first chunk that came again would stand in the file twice.
 // Owns: upload sessions, ordering, size caps, per-upload serialization, temp cleanup.
 // Never: keeps whole uploads in memory, lets another client append to someone's upload, or
 // runs a timer (expiry is checked lazily on the next upload call).
@@ -9,7 +12,7 @@
 import { appendFile, mkdir, readFile, readdir, rm, stat } from 'node:fs/promises';
 import path from 'node:path';
 import { WorkforceError } from '../../shared/errors.ts';
-import { isId } from '../../shared/ids.ts';
+import { isId, newId } from '../../shared/ids.ts';
 import type { FileRef } from '../../shared/model/system.ts';
 import type { Clock, FileStore, Logger } from '../contracts.ts';
 
@@ -77,6 +80,8 @@ export function safeFileName(name: string): string {
 export class ChunkUploads {
   private readonly deps: ChunkUploadDeps;
   private readonly sessions = new Map<string, Session>();
+  /** Finished uploads, as long as a session lives: a page that lost the last answer asks again with the last chunk only. */
+  private readonly done = new Map<string, { owner: string; last: number; received: number; file: FileRef; at: number }>();
   private sweptAt = Number.NEGATIVE_INFINITY;
 
   constructor(deps: ChunkUploadDeps) {
@@ -98,11 +103,13 @@ export class ChunkUploads {
     let session = this.sessions.get(input.uploadId);
     if (session && session.owner !== input.owner) throw new WorkforceError('forbidden', 'This upload belongs to another device.');
     if (!session) {
+      const stored = this.storedBy(input);
+      if (stored) return Promise.resolve(stored);
       if (input.index !== 0) {
         throw new WorkforceError('not_found', 'This upload expired or never started. Start it again.', { details: { uploadId: input.uploadId, expected: 0 } });
       }
       if (this.sessions.size >= MAX_SESSIONS) throw new WorkforceError('rate_limited', 'Too many uploads at once. Try again shortly.', { retryAfterMs: 5000 });
-      const dir = path.join(this.root, input.uploadId);
+      const dir = path.join(this.root, newId('up'));
       session = {
         id: input.uploadId, owner: input.owner, name: input.name, mime: input.mime, dir, file: path.join(dir, safeFileName(input.name)),
         next: 0, bytes: 0, touchedAt: now, queue: Promise.resolve(),
@@ -131,6 +138,8 @@ export class ChunkUploads {
 
   private async apply(session: Session, input: ChunkInput): Promise<{ received: number; file?: FileRef }> {
     if (this.sessions.get(session.id) !== session) {
+      const stored = this.storedBy(input); // the same last chunk stood before this one in the queue
+      if (stored) return stored;
       throw new WorkforceError('not_found', 'This upload expired or never started. Start it again.', { details: { uploadId: session.id, expected: 0 } });
     }
     if (input.index !== session.next) {
@@ -142,8 +151,13 @@ export class ChunkUploads {
       await this.discard(session);
       throw new WorkforceError('bad_request', 'Uploads can be at most 300 MB.');
     }
-    if (session.next === 0) await mkdir(session.dir, { recursive: true });
-    if (bytes.length) await appendFile(session.file, bytes, { mode: 0o600 });
+    try {
+      if (session.next === 0) await mkdir(session.dir, { recursive: true });
+      if (bytes.length) await appendFile(session.file, bytes, { mode: 0o600 });
+    } catch (error) {
+      await this.discard(session); // a full disk leaves half a chunk in the file: the same chunk again must not go behind it
+      throw error;
+    }
     session.next += 1;
     session.bytes += bytes.length;
     session.touchedAt = this.deps.clock.now();
@@ -155,10 +169,20 @@ export class ChunkUploads {
       const file = session.bytes <= (this.deps.inMemoryMax ?? PUT_IN_MEMORY_MAX)
         ? await this.deps.files.put(new Uint8Array(await readFile(session.file)), session.name, session.mime)
         : await this.deps.files.putPath(session.file, session.mime);
+      this.done.set(session.id, { owner: session.owner, last: input.index, received: session.bytes, file, at: this.deps.clock.now() });
       return { received: session.bytes, file };
     } finally {
       await this.discard(session);
     }
+  }
+
+  /** The last chunk came again because its answer was lost: the file it made, while the store still has it. */
+  private storedBy(input: ChunkInput): { received: number; file: FileRef } | undefined {
+    const done = this.done.get(input.uploadId);
+    if (!done) return undefined;
+    if (done.owner !== input.owner) throw new WorkforceError('forbidden', 'This upload belongs to another device.');
+    if (!input.final || input.index !== done.last || !this.deps.files.get(done.file.id)) return undefined;
+    return { received: done.received, file: done.file };
   }
 
   private async discard(session: Session): Promise<void> {
@@ -177,6 +201,7 @@ export class ChunkUploads {
         this.sessions.delete(session.id);
       }
     }
+    for (const [id, { at }] of this.done) if (now - at > UPLOAD_TTL_MS) this.done.delete(id);
     if (now - this.sweptAt < SWEEP_EVERY_MS) return;
     this.sweptAt = now;
     void this.sweepDisk(now);
@@ -185,12 +210,14 @@ export class ChunkUploads {
   private async sweepDisk(now: number): Promise<void> {
     let entries: string[];
     try { entries = await readdir(this.root); } catch { return; }
+    // A folder keeps the time of its first chunk, so a long upload's looks old while it still grows.
+    const inUse = (dir: string) => [...this.sessions.values()].some((session) => session.dir === dir);
     for (const entry of entries) {
-      if (this.sessions.has(entry)) continue;
       const dir = path.join(this.root, entry);
+      if (inUse(dir)) continue;
       try {
         const info = await stat(dir);
-        if (now - info.mtimeMs > UPLOAD_TTL_MS && !this.sessions.has(entry)) await rm(dir, { recursive: true, force: true });
+        if (now - info.mtimeMs > UPLOAD_TTL_MS && !inUse(dir)) await rm(dir, { recursive: true, force: true });
       } catch { /* vanished meanwhile */ }
     }
   }

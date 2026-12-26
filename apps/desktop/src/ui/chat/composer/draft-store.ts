@@ -1,25 +1,21 @@
 // A picked draft on disk survives a PC acknowledgement. Another tab can have a different
-// draft in the same chat, so replace only the revision we actually read.
+// draft in the same chat, so replace only the revision we actually read. Drafts without
+// a picked file: draft-rows.ts.
 // Owns: durable slots inside the picked-files lock. Never: RPC or what the UI displays.
 import { newId } from '../../../shared/ids.ts';
 import type { Attachment } from '../../../shared/model/chat.ts';
 import { ownFiles, pickedScope } from '../../lib/local-file-store.ts';
 import { isLocalFile } from '../../lib/local-files.ts';
 import { pageStorage } from '../../lib/outbox.ts';
+import type { DraftSave as TextSave } from './draft-rows.ts';
 
-export interface DraftSave {
+/** A saved draft; with a `scope` it is one of the slots here. */
+export interface DraftSave extends TextSave {
   scope?: string;
   slot?: string;
   /** This content's own id: a Send names the ones it took over (OutboxLine.draftRevisions). */
   revision?: string;
   synced?: boolean;
-  conversationId: string;
-  at: number;
-  text: string;
-  attachments: Attachment[];
-  secrets?: string[];
-  /** Draft.returnedIds. */
-  returnedIds?: string[];
   /** The names of its files this device could not keep: they are not among `attachments` here. */
   lost?: string[];
 }
@@ -30,7 +26,7 @@ export function valid(value: unknown): value is DraftSave {
     && Array.isArray(item.attachments) && item.attachments.every((file) => typeof file?.fileId === 'string');
 }
 export const ownSave = (save: DraftSave) => (!save.scope || save.scope === pickedScope()) && ownFiles(save.attachments);
-export const hasPicks = (save: DraftSave) => save.attachments.some((file) => isLocalFile(file.fileId));
+export const hasPicks = (save: Pick<DraftSave, 'attachments'>) => save.attachments.some((file) => isLocalFile(file.fileId));
 const base = (save: Pick<DraftSave, 'scope' | 'conversationId'>) => save.scope ? encodeURIComponent(save.scope) + '/' + save.conversationId : save.conversationId;
 export const keyOf = (save: DraftSave) => base(save) + (save.slot ? '/' + save.slot : '');
 const address = (save: DraftSave) => 'draft:' + keyOf(save);
@@ -41,7 +37,7 @@ export function remember(save: DraftSave): void {
 }
 
 /** The save of this chat that this page last read or wrote. */
-export const seenRevision = (conversationId: string): string | undefined => seen.get(base({ scope: pickedScope(), conversationId }))?.revision;
+export const seenRevision = (conversationId: string, scope = pickedScope()): string | undefined => seen.get(base({ scope, conversationId }))?.revision;
 
 /** The saves that are sent lines by now – refused ones too, which go back into the field from the line itself. */
 export async function sentRevisions(): Promise<Set<string>> {
@@ -54,14 +50,30 @@ export async function sentRevisions(): Promise<Set<string>> {
 }
 
 /** A sent save's place, emptied: the PC's own copy of that draft has to go too. */
-export async function emptySave({ conversationId, scope, slot }: DraftSave): Promise<DraftSave> {
-  const empty: DraftSave = { conversationId, scope, slot, revision: newId('up'), at: Date.now(), text: '', attachments: [] };
+export async function emptySave({ conversationId, scope, slot, rev }: DraftSave): Promise<DraftSave> {
+  const empty: DraftSave = { conversationId, scope, slot, ...(rev ? { rev } : {}), revision: newId('up'), at: Date.now(), text: '', attachments: [] };
   await pageStorage?.set(address(empty), empty);
   return empty;
 }
 
 export async function dropSave(save: DraftSave): Promise<void> {
   await pageStorage?.remove(address(save));
+}
+
+/** The chat's draft has no picked file any more: the slot this page knows goes, unless another page wrote it since. */
+export async function retireSave(scope: string, conversationId: string): Promise<void> {
+  const known = seen.get(base({ scope, conversationId }));
+  if (!known || !pageStorage) return;
+  const current = await pageStorage.get(address(known));
+  if (valid(current) && current.revision === known.revision) await pageStorage.remove(address(known));
+  if (seen.get(base(known)) === known) seen.delete(base(known));
+}
+
+/** An older version kept a plain draft at this unscoped address. A subsequent edit (including a clear) must not let it return
+ * after the newer save retires. */
+export async function dropUnscoped(save: DraftSave): Promise<void> {
+  const key = 'draft:' + save.conversationId, old = await pageStorage?.get(key);
+  if (valid(old) && !old.scope && !hasPicks(old) && old.at <= save.at) await pageStorage?.remove(key);
 }
 
 /** True once storage holds all of it. The `lost` files (no bytes stored) are left out: they cost the draft neither its words nor its other files. */
@@ -77,13 +89,7 @@ export async function writeSave(save: DraftSave, lost: readonly Attachment[] = [
   await pageStorage.set(address(save), !lost.length ? save
     : { ...save, attachments: save.attachments.filter((file) => !lost.includes(file)), lost: lost.map((file) => file.name) });
   remember(save);
-  // An older version kept a plain draft at this unscoped address. A subsequent
-  // edit (including a clear) must not let it return after the scoped save retires.
-  if (save.scope) {
-    const key = 'draft:' + save.conversationId;
-    const old = await pageStorage.get(key);
-    if (valid(old) && !old.scope && !hasPicks(old) && old.at <= save.at) await pageStorage.remove(key);
-  }
+  if (save.scope) await dropUnscoped(save);
   return !lost.length;
 }
 

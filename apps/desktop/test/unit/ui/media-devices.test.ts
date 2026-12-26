@@ -12,7 +12,6 @@ import {
   preferredDevice, realDevice, releaseTake, rememberDevice, rememberedDevice, takeBusy,
 } from '../../../src/ui/blocks/ui/media-devices.ts';
 import type { DeviceChoice, DeviceInfo, StorageLike } from '../../../src/ui/blocks/ui/media-devices.ts';
-import { TAKE_MAX_AGE_MS, isStaleTake } from '../../../src/ui/pwa/idb.ts';
 
 const cam = (id: string, label = id, groupId = `g-${id}`): DeviceInfo => ({ deviceId: id, kind: 'videoinput', label, groupId });
 const mic = (id: string, label = id, groupId = `g-${id}`): DeviceInfo => ({ deviceId: id, kind: 'audioinput', label, groupId });
@@ -256,12 +255,4 @@ test('held takes: two widgets on one key, release and discard', () => {
   releaseTake('task_2', a);
   assert.equal(heldTakes.value.size, 0);
   assert.doesNotThrow(() => discardTake('task_9'), 'no widget and no IndexedDB here: nothing to do');
-});
-
-test('stored takes older than a week count as stale', () => {
-  const now = 1_000_000_000_000;
-  assert.equal(isStaleTake({ at: now - 1000 }, now), false);
-  assert.equal(isStaleTake({ at: now - TAKE_MAX_AGE_MS - 1 }, now), true);
-  assert.equal(isStaleTake({}, now), true, 'no time: dropped');
-  assert.equal(isStaleTake(null, now), true);
 });

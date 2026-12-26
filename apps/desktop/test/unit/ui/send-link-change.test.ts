@@ -35,6 +35,7 @@ const tell = (message: object) => port.onmessage!({ data: JSON.stringify(message
 function pc({ id, method, params }: Frame): void {
   const answer = (result: unknown) => tell({ t: 'link', f: { id, result } });
   if (method === 'system.info') { answer({ version: OLDEST_PC, deviceName: 'PC' }); return; }
+  if (method === 'session.info') { setImmediate(answer, { kind: 'owner', capabilities: [], secure: true, allowedMethods: [] }); return; } // after the link is open, as over a real one
   if (method !== 'messages.send') { answer({ ok: true }); return; }
   const lost = lose;
   lose = undefined;
@@ -51,9 +52,9 @@ const { draftFor, updateDraft } = await import('../../../src/ui/chat/composer/dr
 const { sendDraft } = await import('../../../src/ui/chat/composer/send.ts');
 const { startChatOutbox } = await import('../../../src/ui/chat/pending-sends.ts');
 const { messagesFor } = await import('../../../src/ui/lib/store.ts');
-const { session } = await import('../../../src/ui/lib/session.ts');
+const { loadSession } = await import('../../../src/ui/lib/session.ts');
 const { toasts } = await import('../../../src/ui/lib/toasts.ts');
-session.value = { kind: 'owner', capabilities: [], secure: true, allowedMethods: [] };
+rpc.onOpen(() => void loadSession(rpc.call)); // the page asks on every connect whose it is (lib/store-events.ts); a message waits for that
 startChatOutbox();
 
 const settle = async () => { for (let i = 0; i < 20; i++) await new Promise((resolve) => setImmediate(resolve)); };

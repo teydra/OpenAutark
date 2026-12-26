@@ -72,10 +72,10 @@ test('B-082: a take goes in with its marks hidden; unheard recordings stay as ch
 
 test('B-082 review: a held piece uploaded while its take still runs lands once, as the uploaded file; a field keeps its words', () => {
   const voice = read('src/ui/chat/composer/voice.ts');
-  assert.match(voice, /if \(!chip\) uploadedHeld\.set\(held\.key, attachment\);/, 'remembered for the take that is still finishing');
-  assert.match(voice, /if \(!chip && \(dictating\.peek\(\) === held\.owner \|\| transcribing\.peek\(\)\.has\(held\.owner\)\)\) return;/, 'no second chip while the take runs');
+  const held = read('src/ui/chat/composer/held-takes.ts');
+  assert.match(held, /if \(busy\(owner\)\) \{ uploadedHeld\.set\(held\.key, attachment\); return false; \}/, 'remembered for the take that is still finishing: no second chip while it runs, and its bytes stay until then');
   assert.match(voice, /\(result\.kept \?\? \[\]\)\.map\(uploadedChip\)\.filter\(/, 'dictateIntoDraft swaps in the upload and skips a chip already there');
-  assert.match(voice, /heldFields\.set\(heldKey\(attachment\.fileId\) as string, \{ onText, \.\.\.\(key \? \{ key \} : \{\}\) \}\)/, "the Tasks page's held piece still gives its words to the field");
+  assert.match(held, /heldFields\.set\(heldKey\(attachment\.fileId\) as string, \{ onText, \.\.\.\(key \? \{ key \} : \{\}\) \}\)/, "the Tasks page's held piece still gives its words to the field");
   const chips = read('src/ui/chat/Attachments.tsx');
   assert.equal((chips.match(/<span class="icon-button small"><Spinner size=\{14\} label="Transcribing" \/><\/span>/g) ?? []).length, 1, 'the spinner takes the button\'s size: nothing moves on click');
   assert.equal((chips.match(/<HearAgain hear=/g) ?? []).length, 2, 'a sent recording and a draft chip share that button');
@@ -86,5 +86,5 @@ test('feedback 08604667: a take being transcribed can be cancelled (since FCMWNS
   const voice = read('src/ui/chat/composer/voice.ts');
   assert.match(voice, /if \(transcribing\.value\.has\(key\)\) return \{ label: 'Cancel transcription', run: \(\) => cancelTranscribing\(key\) \};/);
   assert.match(voice, /export function cancelTranscribing\(conversationId: string\): void \{/);
-  assert.match(voice, /if \(cancelled\(\)\) return \{ failed: true \};/, 'the text that comes after a cancel goes nowhere; Send leaves the draft');
+  assert.match(voice, /const how = ended\(\);\n    if \(how\) return await endedEarly\(how, heard, author, recording\);/, 'the text that comes after a cancel goes nowhere; Send leaves the draft (take-outcome.ts endedEarly: failed)');
 });

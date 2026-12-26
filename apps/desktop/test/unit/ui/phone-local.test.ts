@@ -295,7 +295,7 @@ test('a reload shows everything from the store at once, without a call; the one 
   assert.equal(forgot, 1);
   assert.equal([...backend.data.keys()].filter((key) => key.startsWith('unit:') || key === 'units.pos').length, 0, 'the rows and the position are gone with the copy');
   rpc.refused.value = null;
-  assert.equal(APP_KEY, 'offline');
+  assert.equal(APP_KEY, 'offline-scoped');
 });
 
 // 16.12.2026 (research 34, A): the rows a broken page saved were never told to the page, and the retry skips them as held.

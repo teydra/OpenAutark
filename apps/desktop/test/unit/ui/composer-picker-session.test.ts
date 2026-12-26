@@ -26,6 +26,7 @@ Object.assign(pageStorage!, {
 Object.assign(rpc, { call: async () => ({ ok: true }) });
 rpc.status.value = 'closed'; // the picks stay on this device
 const { draftFor, flushDraft, startDraftSaves, updateDraft } = await import('../../../src/ui/chat/composer/draft.ts');
+const { recordKey } = await import('../../../src/ui/chat/composer/record-take.ts');
 startDraftSaves();
 
 /** Every call is a (re)connect: a new session object, also for the same pairing. */
@@ -48,9 +49,9 @@ interface Field {
 }
 
 const source = readFileSync(fileURLToPath(new URL('../../../src/ui/chat/Composer.tsx', import.meta.url)), 'utf8').replaceAll('\r', '');
-const from = source.indexOf('export function Composer('), to = source.indexOf('  const makeTask =', from);
+const from = source.indexOf('function AuthorComposer('), to = source.indexOf('  const makeTask =', from);
 assert.ok(from > 0 && to > from, 'the Composer and its handlers are found');
-const handlers = stripTypeScriptTypes(`${source.slice(from + 'export '.length, to)}  return { pickAttachments, pasteClipPicture, onPaste, onDrop };\n}`);
+const handlers = stripTypeScriptTypes(`${source.slice(from, to)}  return { pickAttachments, pasteClipPicture, onPaste, onDrop };\n}`);
 
 /** The Composer of one chat; `answer` is what the chooser, the camera, the clipboard or the desktop's dialog gives back. */
 function open(chatId: string, answer: Promise<File[]>, desktop = false) {
@@ -59,7 +60,7 @@ function open(chatId: string, answer: Promise<File[]>, desktop = false) {
   let addPhotos!: Field['addPhotos'];
   const nothing = () => {};
   const names = {
-    session, pickedScope, stageFile, holdChip, toAttachment, draftFor, updateDraft, flushDraft,
+    session, pickedScope, stageFile, holdChip, toAttachment, draftFor, updateDraft, flushDraft, recordKey,
     pickFiles: () => answer,
     requestClipPicture: async () => (await answer)[0],
     bridge: desktop ? { files: { pick: async () => (await answer).map((file) => ({ id: 'd'.repeat(64), name: file.name, mime: file.type, size: file.size })) } } : null,
@@ -71,7 +72,7 @@ function open(chatId: string, answer: Promise<File[]>, desktop = false) {
     dictating: { value: null }, transcribing: { value: new Set() }, composerFill: { value: null },
     findToken: () => null, suggestionsFor: () => [], isMedia: () => false,
   };
-  const Composer = new Function(...Object.keys(names), `${handlers}\nreturn Composer;`)(...Object.values(names));
+  const Composer = new Function(...Object.keys(names), `${handlers}\nreturn AuthorComposer;`)(...Object.values(names));
   const close = effect(() => { const drawn = Composer({ chat: { id: chatId } }); field = { ...drawn, addPhotos }; });
   return { notes, close, /** The handlers now on screen. */ shown: () => field };
 }

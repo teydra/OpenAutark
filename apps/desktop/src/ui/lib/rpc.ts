@@ -4,12 +4,10 @@
 //                 hold the channel): no Hello, no token, objects in and out; a device's call to this phone (the sync's
 //                 window, pwa/units.ts) is answered by what `serve` registered
 //   browser     – WebSocket to `/ws`, first frame is a Hello with the device token
-// Re-subscribes topics, rejects pending calls on disconnect. A socket the
-// runtime closes on purpose (4401: token refused, this device is no longer paired, 4403: this device
-// was removed) is remembered in `refused` until the runtime answers again, so the app can say so
-// instead of showing "offline"; a later 4401 for a token the runtime revoked stays 4403, also
-// after a reload (lib/refusal.ts). A PC that does not know this phone's token at all closes with 4404 (runtime/http/ws.ts),
-// kept in `refused` like 4401.
+// Re-subscribes topics, rejects pending calls on disconnect. A socket the runtime closes on purpose (4401: token refused, this
+// device is no longer paired, 4403: this device was removed) is remembered in `refused` until the runtime answers again, so the app
+// can say so instead of showing "offline"; a later 4401 for a token the runtime revoked stays 4403, also after a reload
+// (lib/refusal.ts). A PC that does not know this phone's token at all closes with 4404 (runtime/http/ws.ts), kept in `refused` like 4401.
 // Reconnecting (owner 27.11.2026: "when the link drops for a moment it simply reconnects fast by itself"; the one waiting
 // rule, shared/flow/again.ts – Einfach-Runde 29.11.2026): after a close the first attempt goes out at once, then
 // retryDelay's steps – PACE.front (0.5 s doubling to 2 s) while the page is in front, PACE.page (0.5 s doubling to 10 s)
@@ -35,9 +33,9 @@
 // OUTDATED_RETRY_MS. `turnedAway` counts the sockets that opened and were sent off – refused by their PC (4401/4403/4404)
 // or found too old – so the phone app can move the page to the company's next PC (pwa/native.ts reportRefusals).
 // Pages of <data>/pages (25.12.2026): rpc.page is their side of this line, marked both ways (rpc-listeners.ts).
+// A phone's link can change its way under the open connection, without a close: what was lost with the old way is found by rpc-way.ts.
 // Owns: framing, request ids, the event fan-out, connection status, the reconnect steps and the socket's liveness checks.
-// Never: holds app state (see store.ts) or retries calls itself (callers decide; effects
-// must never be blindly repeated).
+// Never: holds app state (see store.ts) or retries calls itself (callers decide; effects must never be blindly repeated).
 
 import { signal } from '@preact/signals';
 import type { EventMap, EventName } from '../../shared/api/events.ts';
@@ -52,22 +50,17 @@ import { onNative } from '../pwa/native-port.ts';
 import { LineWaits, MOVING, MOVING_LIMIT, READING } from './line-waits.ts';
 import { pcFits } from './pc-floor.ts';
 import { bridge, electronWindow, platform } from './platform.ts';
-import { resetSessionLink } from './session.ts';
 import { RefusalMemory, type Refusal } from './refusal.ts';
 import { Listeners, pageSide, type Listener, type TopicCall } from './rpc-listeners.ts';
 import { CallQueue } from './rpc-queue.ts';
 import { LOST_TEXT as LOST, NOT_SENT_DESKTOP, NOT_SENT_PHONE, RpcError } from './rpc-error.ts';
+import { resetSessionLink, sessionDisconnected } from './session.ts';
 import { readToken } from './rpc-token.ts';
+import { WayCheck, type Pending } from './rpc-way.ts';
 import { RuntimeEpochs, requestPort } from './runtime-port.ts';
 
 export { RpcError, errorText } from './rpc-error.ts';
 export type ConnectionStatus = 'connecting' | 'open' | 'closed';
-
-interface Pending {
-  resolve(value: unknown): void;
-  reject(error: unknown): void;
-  method: string;
-}
 
 interface Transport {
   send(frame: unknown): void;
@@ -114,6 +107,7 @@ export const LOST_TEXT = LOST;
 /** A queued call's error after QUEUE_LIMIT_MS without a connection (also never a line of its own: rpc-error.ts connectionFailure). */
 export const NOT_SENT = platform === 'desktop' ? NOT_SENT_DESKTOP : NOT_SENT_PHONE;
 const epochs = new RuntimeEpochs();
+const way = new WayCheck(pending, () => waits.answer, async () => (transport ? call('events.subscribe', { topics: [] }) : {}), () => { if (transport) onOpen(transport); });
 
 function handleFrame(raw: unknown): void {
   failures = 0; // the runtime answered: this connection was accepted
@@ -123,6 +117,7 @@ function handleFrame(raw: unknown): void {
     try { frame = JSON.parse(raw); } catch { return; }
   }
   if (isEvent(frame)) {
+    if (!frame.page) way.event(frame.event);
     for (const fn of (frame.page ? pageListeners : listeners).of(frame.event)) {
       try { fn(frame.data); } catch (error) { console.error(`[rpc] listener for ${frame.event} failed`, error); }
     }
@@ -135,6 +130,7 @@ function handleFrame(raw: unknown): void {
     clearTimeout(answerDue); answerDue = undefined; // answered: the calls out so far wait without a deadline
     if (probing) awaitProbe(); // the line carries answers: the probe's is behind the others
     waits.answered(!pending.size);
+    if (entry.method === 'events.subscribe') way.counted(frame.result as ResultOf<'events.subscribe'> | undefined);
     if (frame.error) entry.reject(new RpcError(frame.error));
     else entry.resolve(frame.result);
   }
@@ -154,8 +150,10 @@ function tellBoth(method: TopicCall, list: Topic[]): void {
   if (pageListeners.any) tell(method, list, true);
 }
 
+/** The connection opened, or its page has to start over on the open one (rpc-way.ts). */
 function onOpen(next: Transport): void {
   resetSessionLink();
+  way.opened();
   transport = next;
   status.value = 'open';
   everOpen = true;
@@ -174,6 +172,7 @@ function watchAnswer(): void {
 function onClosed(): void {
   if (!transport && status.value === 'closed') return;
   transport = null;
+  sessionDisconnected();
   clearTimeout(answerDue); answerDue = undefined;
   if (desktopPort) desktopPort.value = null;
   status.value = 'closed';

@@ -13,7 +13,7 @@
 // Never: grants anything (the runtime checks every call) or reaches the transport itself –
 // `loadSession` gets the call injected.
 
-import { computed, signal } from '@preact/signals';
+import { batch, computed, signal } from '@preact/signals';
 import type { MethodName, SessionInfo } from '../../shared/api/methods.ts';
 import { platform } from './platform.ts';
 import { RpcError } from './rpc-error.ts';
@@ -22,15 +22,20 @@ import { RpcError } from './rpc-error.ts';
 export const session = signal<SessionInfo | null>(null);
 
 // A cached session can keep controls visible offline, but cannot negotiate new wire parameters.
-let negotiated: SessionInfo | null = null;
-let link = 0;
-
+// What this link answered: it holds until the link closes or answers anew, also while a pull-down asks again.
+export const negotiated = signal<SessionInfo | null>(null);
+let connection = 0;
+/** The link ended or a new one opened. A cached identity still owns its local fields; it says nothing about a new socket's permissions. */
+export function sessionDisconnected(): void {
+  connection++;
+  negotiated.value = null;
+}
+export const resetSessionLink = sessionDisconnected;
 /** Cached data can draw the offline page, never authorize an upload on a fresh connection. */
-export function resetSessionLink(): void { link++; negotiated = null; }
-export function sessionConfirmed(): boolean { return negotiated !== null && negotiated === session.peek(); }
+export function sessionConfirmed(): boolean { return negotiated.peek() !== null && negotiated.peek() === session.peek(); }
 
 export function supportsVoicedWindow(): boolean {
-  return negotiated === session.peek() && negotiated?.voicedWindow === true;
+  return negotiated.peek() === session.peek() && negotiated.peek()?.voicedWindow === true;
 }
 
 const allowed = computed(() => new Set<string>(session.value?.allowedMethods ?? []));
@@ -49,21 +54,26 @@ function isSessionInfo(value: unknown): value is SessionInfo {
  * Asks the runtime who this connection is. An answer that is not a session – an error answer too – sets the conservative
  * default (null); a call the connection lost ('unavailable') keeps the last answer and rejects (store.loadAll then records
  * the error and keeps its data).
+ * Asked again on the same link (a pull-down), `negotiated` stays until the answer: the runtime fixes a link's identity when it
+ * opens, and the answer may wait behind an upload that needs to know whose link this is. An ask that failed ends it.
  */
 export async function loadSession(call: (method: 'session.info') => Promise<SessionInfo>, accept?: (answer: SessionInfo | null) => boolean): Promise<SessionInfo | null> {
-  const connection = link;
-  negotiated = null;
+  const link = connection;
+  const before = negotiated.peek();
   let info: unknown;
   try {
     info = await call('session.info');
   } catch (error) {
-    if (!(error instanceof RpcError) || error.code === 'unavailable') throw error;
+    if (!(error instanceof RpcError) || error.code === 'unavailable') {
+      if (link === connection && negotiated.peek() === before) negotiated.value = null; // never a newer link's or ask's answer
+      throw error;
+    }
     info = null;
   }
   const answer = isSessionInfo(info) ? info : null;
-  if (connection !== link || (accept && !accept(answer))) return null; // superseded desktop answer, including a refusal
-  negotiated = answer;
-  session.value = answer;
+  if (accept && !accept(answer)) return null; // superseded desktop answer, including a refusal
+  if (link !== connection) throw new RpcError({ code: 'unavailable', message: 'Connection to the runtime was lost.' });
+  batch(() => { session.value = answer; negotiated.value = answer; });
   return session.value;
 }
 
