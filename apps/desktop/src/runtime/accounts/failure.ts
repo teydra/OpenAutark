@@ -69,6 +69,8 @@ export const BILLING_COOLDOWN_MS = 6 * 60 * 60_000;
 const SIGNED_OUT = /not signed in|not logged in|sign in|api key/i;
 /** Only the unambiguous message: "Codex is not installed or could not start." also covers a slow or crashed start. */
 const NOT_INSTALLED = /\bis not installed\.?$/i;
+/** The account fails here only because its program is not on this PC; that says nothing about its login. */
+export const programMissing = (account: Pick<Account, 'state' | 'checkMessage'>): boolean => account.state === 'error' && NOT_INSTALLED.test(account.checkMessage ?? '');
 
 export type AccountFailure = 'limit' | 'signed_out' | 'missing' | 'overload' | 'billing' | 'gone';
 /** 11.12.2026: how long a model the provider called gone (404 "no longer available to new users") stays out for that account – then one call tries it again. */

@@ -74,7 +74,8 @@ export type SplitRunView = Pick<Run, 'id' | 'model' | 'effort' | 'engine' | 'sta
   | 'summary' | 'error' | 'startedAt' | 'endedAt' | 'inputTokens' | 'outputTokens'>;
 /** A split with its newest run (`run`) and how many runs it had (`runs`; a retry is a second run). */
 export interface SplitView extends Split { run?: SplitRunView; runs: number;
-  /** 2.1.189: its turn is over and it waits for a command it left running – for what, in plain words, and since when. */ waits?: { line: string; since: number } }
+  /** 2.1.189: its turn is over and it waits for a command it left running – for what, in plain words, and since when. `stays`: it lives on in a task or chat (true: it rests there, false: it has yet to start). */
+  waits?: { line: string; since: number; stays?: boolean } }
 /** A group with its splits in idx order and the summed cost of their runs. */
 export interface SplitGroupView extends SplitGroup { splits: SplitView[]; costUsd?: number; notionalUsd?: number }
 

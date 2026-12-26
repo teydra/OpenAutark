@@ -4,11 +4,12 @@
 // It rests only when the wake helper can bring it back: "Wake while closed" on, the helper's program and file there. "Keep
 // this PC awake" goes on through the rest only with the native Windows helper, and only where Windows lets that program run:
 // the Node helper that goes instead holds no PC awake, so there that setting keeps the company up. On a Linux PC without a
-// screen the app's virtual one may end with it, and the helper would start it on none: there the company stays up too, as on the
-// screen of an SSH session. So does an AppImage: the helper is a file inside it, and what makes its files readable ends with the app.
+// screen every start gets a virtual one of its own (host/linux-screen.ts). One that a person started, or that of an SSH session, may
+// end with the app, and the helper would start it on none: there the company stays up too. So does an AppImage: the helper is a file
+// inside it, and what makes its files readable ends with the app.
 // The end itself is shutdown.ts `rest`: a planned one, which the launcher and the helper read in run-state.json.
 // Owns: the look's rhythm, main's own reasons and the log line that says what keeps a closed company awake. Never: imports
-// electron, asks the runtime while the window is open, or ends anything by another way than `rest`.
+// electron, asks the runtime while a window someone can see is open, or ends anything by another way than `rest`.
 
 import { existsSync } from 'node:fs';
 import path from 'node:path';
@@ -31,6 +32,8 @@ export interface CompanyRestDeps extends TimerHooks {
   wakeHelper(): boolean | undefined;
   /** The window is open – minimized counts as well. */
   window(): boolean;
+  /** This app shows itself on a virtual screen of ours (linux-service.ts onOwnScreen): nobody sees its window there or can close it. */
+  unseen: boolean;
   /** The floating bubble and its shortcut would be gone from this PC with this company (bubble-wiring.ts keeps). */
   bubble(): boolean;
   /** The screen this app runs on may be gone when it comes back (linux-service.ts onPassingScreen). */
@@ -52,7 +55,7 @@ export interface CompanyRestDeps extends TimerHooks {
 export function mainReasons(deps: CompanyRestDeps): string[] {
   const { waker, exists = existsSync } = deps;
   const why: string[] = [];
-  if (deps.window()) why.push('window');
+  if (!deps.unseen && deps.window()) why.push('window');
   if (deps.bubble()) why.push('bubble');
   if (deps.updating()) why.push('update');
   if (deps.passingScreen) why.push('passing-screen');

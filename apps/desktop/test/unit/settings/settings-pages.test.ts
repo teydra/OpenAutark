@@ -12,8 +12,8 @@ import { SECTIONS, keyDef, sectionDef } from '../../../src/runtime/settings/sche
 import { createHandlerTable } from '../../../src/runtime/rpc/handlers/index.ts';
 
 const UI = new URL('../../../src/ui/settings/', import.meta.url);
-/** What the pages call that is no command of a page: settings.change's `set` itself, opening the page's file, a chat line. */
-const NOT_A_COMMAND = ['settings.get', 'settings.update', 'system.root', 'files.readPath', 'files.writePath', 'files.listPath', 'files.openPath', 'messages.send'];
+/** What the pages call that is no command of a page: settings.change's `set` itself, opening the page's file, a chat and its line. */
+const NOT_A_COMMAND = ['settings.get', 'settings.update', 'system.root', 'files.readPath', 'files.writePath', 'files.listPath', 'files.openPath', 'chats.direct', 'messages.send'];
 
 test('every key of settings.json has a page', () => {
   const keys = SECTIONS.flatMap((section) => (section.free ? [section.key as string] : section.keys.map((def) => `${section.key}.${def.key}`)));

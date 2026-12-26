@@ -24,7 +24,7 @@ const HOME_SDK = 35;
 const MARK = '@ ';
 
 /** What the phone says about the activities that fit; `about` names the question. */
-const query = (about: string, args: string): string => `echo ${shQuote(`${MARK}${about}`)}; cmd package query-activities ${args} | grep -E '^ *(ActivityInfo:|ApplicationInfo:|name=|packageName=|enabled=|permission=)'`;
+const query = (about: string, args: string): string => `echo ${shQuote(`${MARK}${about}`)}; cmd package query-activities ${args} | grep -E '^ *(ActivityInfo:|ApplicationInfo:|name=|packageName=|enabled=|permission=|No activities found)'`;
 /** One settings action as the phone resolves it; `data`: with an app's package as its data. */
 const ask = (action: string, data?: string): string => query(`${action}${data ? ' data' : ''}`, `-a ${shQuote(action)} -c android.intent.category.DEFAULT${data ? ` -d ${shQuote(`package:${data}`)}` : ''}`);
 
@@ -35,8 +35,8 @@ const shared = (questions: string[]): string[] => {
   return Array.from({ length: each && Math.ceil(questions.length / each) }, (_, shell) => [...questions.slice(shell * each, (shell + 1) * each), 'true'].join('\n'));
 };
 
-/** What one app says about its shortcuts: only the lines parseShortcuts reads, so no other line of its answer can pass for a MARK. */
-const dump = (pkg: string): string => `echo "${MARK}${pkg}"; cmd shortcut get-shortcuts ${pkg} 2>/dev/null | grep -E '^ *(ShortcutInfo \\{|shortLabel=|longLabel=|intents=)'`;
+/** What one app says about its shortcuts: only the lines parseShortcuts and `answered` read, also the last one of a text of several lines. */
+const dump = (pkg: string): string => `echo "${MARK}${pkg}"; cmd shortcut get-shortcuts ${pkg} 2>/dev/null | grep -E '^ *(ShortcutInfo \\{|shortLabel=|longLabel=|disabledMessage=|intents=|Success|Unknown command)|, resId=-?[0-9]+\\['`;
 
 /** The questions behind the list. The commands of one array are asked side by side, and their answers joined in its order. */
 export const LIST = {
@@ -44,8 +44,22 @@ export const LIST = {
   settings: (): string[] => shared(SETTINGS_PAGES.flatMap(({ action, needs, takes }) => (needs || takes ? [ask(action, 'android'), ask(action)] : [ask(action)]))),
   shortcuts: (apps: PhoneEntries['apps']): string[] => shared([...new Set(apps.map((app) => app.package))].map(dump)),
   /** Where the shortcuts lead: is it open to others? */
-  targets: (shortcuts: Shortcut[]): string[] => shared([...new Set(shortcuts.map((item) => item.target))].map((target) => query(target, `-n ${shQuote(target)}`))),
+  targets: (shortcuts: Array<Pick<Shortcut, 'target'>>): string[] => shared([...new Set(shortcuts.map((item) => item.target))].map((target) => query(target, `-n ${shQuote(target)}`))),
 };
+
+/** A line Android prints for every question it answers, also when it has nothing; before Android 11 it has no command for the shortcuts. */
+const ANSWER = /^ *(ActivityInfo:|No activities found|Success|Unknown command)/;
+/** Whether each question of these commands got its answer. One that failed leaves its MARK alone, and that is not the same as nothing there. */
+export function answered(commands: string[], said: string): boolean {
+  const asked = new Set(commands.join('\n').split('\n').flatMap((line) => /^echo (["'])(@ .+?)\1;/.exec(line)?.[2] ?? []));
+  const waiting = new Set(asked);
+  let at = '';
+  for (const raw of said.split(/\r?\n/)) {
+    if (asked.has(raw.trimEnd())) at = raw.trimEnd();
+    else if (ANSWER.test(raw)) waiting.delete(at);
+  }
+  return !waiting.size;
+}
 
 export function parseApps(out: string): PhoneEntries['apps'] {
   const seen = new Map<string, PhoneEntries['apps'][number]>();
@@ -101,20 +115,35 @@ export function parseSettings(out: string): PhoneEntries['settings'] {
 /** `target`: the activity it opens; `start`: the words that start it. */
 export interface Shortcut { package: string; id: string; label: string; target: string; start: string[] }
 
-/** Enabled shortcuts whose last intent – the one that shows – stands in the answer whole. */
+/** How Android ends each text of a shortcut: with the number and the name it has in the app. */
+const TEXT_END = /, resId=-?\d+\[[^\]]*\]$/;
+
+/** Enabled shortcuts whose last intent – the one that shows – stands in the answer whole. An app's text may have several lines; only its first is
+ *  read, as the label, and the next entry begins after its end. */
 export function parseShortcuts(out: string): Shortcut[] {
   const found: Shortcut[] = [];
   let pkg = '';
   let now: { id: string; off: boolean; label?: string } | undefined;
+  let text = false;
   for (const raw of out.split(/\r?\n/)) {
-    if (raw.startsWith(MARK)) { pkg = raw.slice(MARK.length).trim(); now = undefined; continue; }
+    const app = raw.startsWith(MARK) ? raw.slice(MARK.length).trim() : '';
+    if (PACKAGE.test(app)) { pkg = app; now = undefined; text = false; continue; }
     const line = raw.trim();
-    const [, id, flags] = /^ShortcutInfo \{id=(.*), flags=0x[0-9a-f]+ \[(.*?)\]/.exec(line) ?? [];
-    if (id !== undefined) { now = { id, off: /\bDis\b/.test(flags) }; continue; }
-    if (!now) continue;
-    const label = /^(?:short|long)Label=(.*?), resId=/.exec(line)?.[1];
-    if (label && label !== 'null') now.label = label; // the long one comes second and says more
-    if (!line.startsWith('intents=')) continue;
+    if (text) { text = !TEXT_END.test(line); continue; }
+    if (line.startsWith('ShortcutInfo {')) {
+      const [, id, flags] = /^ShortcutInfo \{id=(.*), flags=0x[0-9a-f]+ \[(.*?)\]/s.exec(line) ?? [];
+      now = id === undefined ? undefined : { id, off: /Dis/.test(flags) }; // Android writes the flags in one word: DisMan
+      if (!now) pkg = ''; // an id of several lines: where it ends does not show, so the rest of this app is left out
+      continue;
+    }
+    const [, name, words] = /^(shortLabel|longLabel|disabledMessage)=(.*)$/s.exec(line) ?? [];
+    if (name !== undefined) {
+      text = !TEXT_END.test(line);
+      const label = words.replace(TEXT_END, '');
+      if (now && name !== 'disabledMessage' && label && label !== 'null') now.label = label; // the long one comes second and says more
+      continue;
+    }
+    if (!now || !line.startsWith('intents=')) continue;
     const start = startOfDump(line, pkg);
     if (start && !now.off) found.push({ package: pkg, id: now.id, label: now.label ?? now.id, ...start });
     now = undefined;
@@ -142,7 +171,7 @@ function startOfDump(line: string, pkg: string): Pick<Shortcut, 'target' | 'star
 }
 
 /** Those whose activity is exported and asks for no permission, by what the phone said to LIST.targets: an app may start its own closed ones, adb not. */
-export function openShortcuts(shortcuts: Shortcut[], said: string): Shortcut[] {
+export function openShortcuts<T extends Pick<Shortcut, 'target'>>(shortcuts: T[], said: string): T[] {
   const open = new Set(parsePages(said).map((page) => page.action));
   return shortcuts.filter((item) => open.has(item.target));
 }
@@ -152,11 +181,11 @@ export const label = (value: unknown): string | undefined => (typeof value === '
 /** A shortcut's id is any text of its app; one with line breaks or without end is no use as an id here. */
 export const isId = (value: unknown): value is string => typeof value === 'string' && value.length > 0 && value.length <= 300 && !/[\u0000-\u001f\u007f]/.test(value);
 
-/** The answers as one list; `shortcuts` undefined: they could not be read. A shortcut's own start stays here: it is read again when it opens. */
-export function listOf(apps: PhoneEntries['apps'], settings: string, shortcuts: Shortcut[] | undefined): PhoneEntries {
+/** The answers as one list; not `whole`: a question got no answer. A shortcut's own start stays here: it is read again when it opens. */
+export function listOf(apps: PhoneEntries['apps'], settings: string, shortcuts: Shortcut[], whole = true): PhoneEntries {
   return {
-    apps, settings: parseSettings(settings), shortcuts: (shortcuts ?? []).filter((item) => isId(item.id)).map((item) => ({ package: item.package, id: item.id, label: label(item.label) ?? item.id })),
-    ...(shortcuts === undefined ? { cut: true as const } : {}),
+    apps, settings: parseSettings(settings), shortcuts: shortcuts.filter((item) => isId(item.id)).map((item) => ({ package: item.package, id: item.id, label: label(item.label) ?? label(item.id) ?? item.id })),
+    ...(whole ? {} : { cut: true as const }),
   };
 }
 
@@ -169,14 +198,17 @@ const LISTS = /\b(calls? (logs?|history|list|settings)|(recent|missed) calls|anr
 /** An action, or a shortcut's name, that may call somebody at once; a list of calls does not, and filling the dialer (DIAL) neither. */
 export const isCall = (name: string): boolean => words(name).join(' ').replace(LISTS, '').split(' ').some((word) => CALLS.has(word));
 
+const plain = (part: string): string => { try { return decodeURIComponent(part); } catch { return part; } };
+/** The activity an intent names; '': none. */
+const componentOf = (uri: string): string => plain(uri.slice(uri.lastIndexOf('#Intent;') + 8, -4).split(';').find((part) => part.startsWith('component='))?.slice(10) ?? '').trim();
+
 /** A shortcut's intent as the Autark app read it, checked again: one that calls, or does not say which app it opens, is none. `uri`: without its
  *  flags; `package`: the app it opens. */
 export function readIntent(uri: string): { uri: string; package: string } | undefined {
   const cut = uri.lastIndexOf('#Intent;');
   if (uri.length > 4000 || !uri.startsWith('intent:') || cut < 0 || cut !== uri.lastIndexOf('#') || !uri.endsWith(';end') || /[\r\n\0]/.test(uri)) return undefined;
   const parts = uri.slice(cut + 8, -4).split(';').filter((part) => part && !/^(launchFlags|sourceBounds)=/.test(part));
-  const plain = (part: string): string => { try { return decodeURIComponent(part); } catch { return part; } };
-  const [, pkg, activity] = COMPONENT.exec(plain(parts.find((part) => part.startsWith('component='))?.slice(10) ?? '')) ?? [];
+  const [, pkg, activity] = COMPONENT.exec(componentOf(uri)) ?? [];
   if (parts.includes('SEL') || !pkg || !PACKAGE.test(pkg) || parts.some((part) => /^scheme=(tel|sip|voicemail)$/i.test(part))) return undefined;
   // Its data and extras are the app's own words; one that speaks of a call may place it.
   if ([lastOf(activity), uri.slice(7, cut), ...parts.filter((part) => !/^(component|package)=/.test(part))].some((part) => isCall(plain(part)))) return undefined;
@@ -195,6 +227,13 @@ export async function startOf(entry: PhoneEntry, run: (command: string) => Promi
   const start = (args: string[], pkg: string, flags?: string): EntryStart => ({
     command: `am start ${[...(display === undefined ? flags ? ['-f', flags] : [] : ['--display', String(display), '-f', OWN_TASK]), ...args].join(' ')} 2>&1 || true`, package: pkg,
   });
+  /** What the phone says now; one that gives no answer has not said that the entry is gone. */
+  const sure = async (questions: string[]): Promise<string> => {
+    const said = await run([...questions, 'true'].join('\n'));
+    if (!answered(questions, said)) throw new WorkforceError('unavailable', 'The phone did not answer whether it still has this entry; nothing was opened. The same call again asks it once more.');
+    return said;
+  };
+  const isOpen = async (item: Pick<Shortcut, 'target'>): Promise<boolean> => openShortcuts([item], await sure(LIST.targets([item]))).length > 0;
   if (entry.kind === 'place') {
     if (entry.place !== 'home') return display === undefined ? { command: `cmd statusbar ${entry.place === 'notifications' ? 'expand-notifications' : 'expand-settings'}`, package: 'com.android.systemui' } : { refused: ON_PHONE };
     if (display === undefined) return { command: 'input keyevent KEYCODE_HOME', package: '' };
@@ -209,7 +248,7 @@ export async function startOf(entry: PhoneEntry, run: (command: string) => Promi
   if (entry.kind === 'app') return start(['-a', 'android.intent.action.MAIN', '-c', 'android.intent.category.LAUNCHER', '-n', shQuote(`${entry.package}/${entry.activity}`)], entry.package);
   if (entry.kind === 'settings') {
     const about = entry.package;
-    const pages = parsePages(await run(`${[...(about === undefined ? [] : [ask(entry.action, about)]), ask(entry.action)].join('\n')}\ntrue`));
+    const pages = parsePages(await sure([...(about === undefined ? [] : [ask(entry.action, about)]), ask(entry.action)]));
     const page = pages.find((item) => item.data) ?? pages[0];
     if (!page) throw new WorkforceError('not_found', `This phone has no settings page ${entry.action} any more.`);
     // A page either takes the app as its data or, without any, by name.
@@ -218,10 +257,10 @@ export async function startOf(entry: PhoneEntry, run: (command: string) => Promi
   }
   if (!PACKAGE.test(entry.package)) throw new WorkforceError('bad_request', 'This is no app package.');
   const told = entry.intent === undefined ? undefined : ownIntent(entry.intent, entry.package);
-  if (told !== undefined) return start([shQuote(told)], entry.package);
-  const now = parseShortcuts(await run(`${dump(entry.package)}; true`)).find((item) => item.package === entry.package && item.id === entry.id);
-  if (now && openShortcuts([now], await run(LIST.targets([now]).join('\n'))).length) return start(now.start, entry.package);
-  if (display !== undefined) return { refused: 'Android tells ADB too little about this shortcut to start it on a second screen.' };
+  if (told !== undefined && await isOpen({ target: componentOf(told) })) return start([shQuote(told)], entry.package);
+  const now = parseShortcuts(await sure([dump(entry.package)])).find((item) => item.package === entry.package && item.id === entry.id);
+  if (now && await isOpen(now)) return start(now.start, entry.package);
+  if (display !== undefined && told === undefined) return { refused: 'Android tells ADB too little about this shortcut to start it on a second screen.' };
   throw new WorkforceError('not_found', 'The app no longer offers this shortcut. phone.shortcuts lists what it has now.');
 }
 

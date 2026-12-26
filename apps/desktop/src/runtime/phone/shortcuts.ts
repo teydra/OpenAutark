@@ -99,12 +99,12 @@ function fits(word: string, list: string[]): number {
 }
 const score = (word: string, item: Item): number => Math.max(fits(word, item.title_), fits(word, item.more) * 0.9, fits(word, item.far) * 0.6);
 
-/** The entries for `find`, best first: those every word fits, else those one of them does. */
-export function search(items: Item[], find: string, kind?: Kind): Item[] {
+/** The entries for `find`, best first: those every word fits (`whole`), else those one of them does. */
+function matches(items: Item[], find: string, kind?: Kind): { items: Item[]; whole: boolean } {
   const all = words(find);
   const named = all.filter((word) => !FILLERS.has(word));
   const asked = named.length ? named : all;
-  if (!asked.length) return [];
+  if (!asked.length) return { items: [], whole: false };
   const hits: Array<{ item: Item; score: number; whole: boolean }> = [];
   const add = (item: Item, scores: number[], less = 0) => {
     const sum = scores.reduce((total, one) => total + one, 0) - less;
@@ -128,10 +128,11 @@ export function search(items: Item[], find: string, kind?: Kind): Item[] {
     }
   }
   const whole = hits.some((hit) => hit.whole);
-  return hits.filter((hit) => hit.whole === whole)
+  return { whole, items: hits.filter((hit) => hit.whole === whole)
     .sort((a, b) => b.score - a.score || KINDS.indexOf(a.item.kind) - KINDS.indexOf(b.item.kind) || a.item.title.length - b.item.title.length || a.item.title.localeCompare(b.item.title))
-    .map((hit) => hit.item);
+    .map((hit) => hit.item) };
 }
+export const search = (items: Item[], find: string, kind?: Kind): Item[] => matches(items, find, kind).items;
 
 /** The entry of an id; undefined: this phone does not list it. */
 export function byId(items: Item[], id: string): Item | undefined {
@@ -169,17 +170,18 @@ export function phoneShortcuts(adb: Pick<PhoneDriver, 'entries'>): PhoneShortcut
     if (!entries) throw new WorkforceError('unavailable', NEEDS_SHORTCUTS_APP);
     return { items: itemsOf(entries), cached: entries.cached, cut: entries.cut, iphone: entries.iphone !== undefined };
   };
-  /** Looks in the list read a short while ago; what is missing there is looked for on the phone again, once. */
-  const look = async <T>(serial: string | undefined, step: PhoneStepOptions, find: (items: Item[]) => T | undefined) => {
+  /** Looks in the list read a short while ago; what is not there as asked (`enough`) is looked for on the phone again, once. */
+  const look = async <T>(serial: string | undefined, step: PhoneStepOptions, find: (items: Item[]) => T, enough: (found: T) => boolean) => {
     const known = await read(serial, step);
     const found = find(known.items);
-    if (found !== undefined || !known.cached) return { ...known, found };
+    if (enough(found) || !known.cached) return { ...known, found };
     const now = await read(serial, step, true);
     return { ...now, found: find(now.items) };
   };
   return {
     async of(id, serial, step) {
-      const { found } = await look(serial, step, (items) => byId(items, id));
+      const { found, cut } = await look(serial, step, (items) => byId(items, id), (item) => item !== undefined);
+      if (!found && cut) throw new WorkforceError('unavailable', 'The phone did not answer everything, and this entry is not in what it named; nothing was opened. The same call again asks it once more.');
       if (!found) throw new WorkforceError('not_found', 'This phone lists no such entry; nothing was opened. phone.shortcuts with find gives the ids it has.');
       if (found.needs) throw new WorkforceError('bad_request', `This page is about one app; nothing was opened. phone.shortcuts finds it with the app's name, or its id goes with ?package=<the app's package>.`);
       return found;
@@ -202,16 +204,13 @@ export function phoneShortcuts(adb: Pick<PhoneDriver, 'entries'>): PhoneShortcut
       async run(args, ctx) {
         if (args.kind !== undefined && !KINDS.includes(args.kind)) return failure(`kind is one of ${KINDS.join(', ')}.`);
         const find = args.find?.trim();
-        const { items, cut, iphone, found } = await look(args.serial, phoneStep(ctx), (all) => {
-          const hits = find ? search(all, find, args.kind) : [];
-          return !find || hits.length ? hits : undefined;
-        });
-        const cutLine = { ...(cut ? { cut: 'The phone took too long: some apps\' own shortcuts are missing.' } : {}), ...(iphone && !found?.length ? { iphone: IPHONE_LIMITS } : {}) };
+        // An app installed a moment ago may fit all the words where the others fit only some.
+        const { items, cut, iphone, found: { items: hits } } = await look(args.serial, phoneStep(ctx), (all) => matches(all, find ?? '', args.kind), (found) => !find || found.whole);
+        const cutLine = { ...(cut ? { cut: 'The phone did not answer everything: some entries may be missing.' } : {}), ...(iphone && !hits.length ? { iphone: IPHONE_LIMITS } : {}) };
         if (!find) return json({ ...overview(items, args.kind), ...cutLine });
-        const hits = found ?? [];
         return json({
           entries: hits.slice(0, SHOWN).map(shown), ...(hits.length > SHOWN ? { more: hits.length - SHOWN } : {}), ...cutLine,
-          ...(hits.length ? {} : { note: 'Nothing on this phone fits. Fewer or other words may; without find I see its apps.' }),
+          ...(hits.length ? {} : { note: cut ? 'Nothing the phone named fits. The same words again ask it once more.' : 'Nothing on this phone fits. Fewer or other words may; without find I see its apps.' }),
         });
       },
     }),

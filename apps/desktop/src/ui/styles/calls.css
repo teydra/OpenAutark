@@ -82,8 +82,7 @@
 }
 .call-engine-badge[data-paid=api] { color: var(--call-warn); }
 .call-engine-badge { display: inline-flex; align-items: center; }
-.call-engine-badge[data-unofficial]::after { content: '\00a0· unofficial'; color: var(--call-muted); }
-.call-engine-badge > .icon { order: 1; margin-left: 4px; } /* the switch's caret last, after "· unofficial" */
+.call-engine-badge > .icon { margin-left: 4px; }
 /* the voice switch's list (EngineLine.tsx VoiceSwitch): one row per voice, the chosen one ticked, one that can't run greyed with why */
 .call-voice-list { display: flex; flex-direction: column; gap: 2px; margin: 0 0 10px; padding-bottom: 10px; border-bottom: 1px solid var(--line); }
 .call-voice-list > p { margin: 4px 8px; font-size: calc(12px * var(--ui-text, 1)); }
@@ -97,8 +96,6 @@
 .call-engine-details dl > div { display: grid; grid-template-columns: 90px 1fr; gap: 8px; }
 .call-engine-details dt { color: var(--muted); }
 .call-engine-details dd { margin: 0; }
-.call-engine-details dd[data-unofficial] { color: var(--warn); }
-.call-unofficial-note { margin: 10px 0 0; color: var(--muted); font-size: calc(12px * var(--ui-text, 1)); }
 .in-call .in-call-notice { flex: none; margin: -4px 0 0; overflow: visible; color: var(--call-muted); font-size: calc(12px * var(--ui-text, 1)); white-space: normal; } /* on two lines when it must: never cut off, never squeezed */
 .in-call .in-call-miss { color: var(--call-fg, inherit); } /* 3.1.100: why the live voice did not start – plain, above the AI-voice line */
 

@@ -4,11 +4,12 @@
 //   messageId?} – redacted, split into parts of ≤ ANSWER_PART_CHARS (data.part / data.parts from 2 parts on, at most
 //   ANSWER_MAX_PARTS) within the journal's limits. `visibility` 'internal': nothing of it reached a chat (the recap of a
 //   new session reads those, context/recent-actions.ts).
-// - A person's line: the owner, a person of the organisation, an outside contact – never the agent's own, a status line,
+// - A person's line: the owner, a person of the organisation, an outside contact – never the agent's own, a plugin's, a status line,
 //   a task anchor; awaitsAnswer: not a quiet one, unless said in a call.
 // Owns: those rules and the person's name for runtime texts. Never: posts messages or decides who is woken.
 
 import { HUMAN_ID } from '../../shared/ids.ts';
+import { personLine } from '../chat/addressed.ts';
 import type { AnswerVisibility, Message } from '../../shared/model/chat.ts';
 import { isPersonId } from '../../shared/model/people.ts';
 import { maskLinksInText } from '../../shared/secrets/secret-names.ts';
@@ -22,7 +23,7 @@ const ANSWER_MAX_PARTS = 8;
 /** A line of a person (see the header). */
 export function fromPerson(message: Pick<Message, 'authorId' | 'authorKind' | 'kind'>, agentId: string): boolean {
   return message.authorId !== agentId && (message.kind === 'text' || message.kind === 'answer')
-    && (message.authorKind === 'human' || message.authorKind === 'external');
+    && personLine(message);
 }
 
 /** A person's line that expects an answer: not a quiet one, unless it was said in a call (stored quiet). */

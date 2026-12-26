@@ -5,7 +5,7 @@
 import { WorkforceError } from '../../shared/errors.ts';
 import { shQuote } from './adb-args.ts';
 import type { ExecResult } from './adb-exec.ts';
-import { LIST, listOf, openShortcuts, parseApps, parseShortcuts, startError, startOf, type Shortcut } from './adb-shortcuts.ts';
+import { answered, LIST, listOf, openShortcuts, parseApps, parseShortcuts, startError, startOf, type Shortcut } from './adb-shortcuts.ts';
 import type { AdbRun } from './connect.ts';
 import type { PhoneEntries, PhoneEntry, PhoneOpened, PhoneOpenTarget, PhoneState, PhoneStepOptions } from './driver.ts';
 import { phoneLink } from './link.ts';
@@ -69,14 +69,20 @@ export class AdbOpen {
     const device = await this.deps.pick(serial);
     this.deps.admit(step);
     const apps = parseApps(await this.list(device, LIST.apps));
-    const [settings, shortcuts] = await Promise.all([this.lists(device, LIST.settings()), this.shortcuts(device, apps).catch(() => undefined)]);
+    const pages = LIST.settings();
+    const [settings, shortcuts] = await Promise.all([this.lists(device, pages), this.shortcuts(device, apps).catch(() => ({ items: [], whole: false }))]);
     this.deps.admit(step);
-    return listOf(apps, settings, shortcuts);
+    return listOf(apps, settings, shortcuts.items, apps.length > 0 && answered(pages, settings) && shortcuts.whole);
   }
 
-  private async shortcuts(device: string, apps: PhoneEntries['apps']): Promise<Shortcut[]> {
-    const found = parseShortcuts(await this.lists(device, LIST.shortcuts(apps)));
-    return openShortcuts(found, await this.lists(device, LIST.targets(found)));
+  /** `whole`: the phone answered every question about them. */
+  private async shortcuts(device: string, apps: PhoneEntries['apps']): Promise<{ items: Shortcut[]; whole: boolean }> {
+    const dumps = LIST.shortcuts(apps);
+    const told = await this.lists(device, dumps);
+    const found = parseShortcuts(told);
+    const targets = LIST.targets(found);
+    const said = await this.lists(device, targets);
+    return { items: openShortcuts(found, said), whole: answered(dumps, told) && answered(targets, said) };
   }
 
   /** Starts one listed entry in front of the person, or on the second screen `display`; `refused`: why Android has it not there.
@@ -102,8 +108,7 @@ export class AdbOpen {
 
   private async before(device: string, step?: PhoneStepOptions): Promise<PhoneState | undefined> {
     // Older vendor builds may not expose these dump fields. Preserve their existing launch behavior.
-    const before = await this.deps.state(device, step).catch(() => undefined);
-    this.deps.admit(step); // a cancelled preflight must not become a launch
+    const before = await this.look(device, step);
     // On a locked phone an app starts behind the lock screen, as from a notification there.
     if (before?.biometric && !before.locked) throw new WorkforceError('conflict', `Nothing was opened. ${lockLine(before)}`);
     return before;
@@ -112,28 +117,36 @@ export class AdbOpen {
   /** After an entry: Android also takes the start of a page that then closes itself (developer options that are off), so it has to be there
    *  at `enough` looks in a row; else the app that is in front instead is named. Between two windows a phone names none for a moment: such
    *  a look decides nothing, and when the last one was so, the answer says that the screen is not known. So it does for a page or shortcut
-   *  of the app that was in front already: ADB names the app only, and the page from before looks the same. */
+   *  of the app that was in front already: ADB names the app only, and the page from before looks the same. When the look before the start
+   *  named no app, it may have been that one. */
   private async stayed(device: string, opened: string, kind: PhoneEntry['kind'], before: PhoneState | undefined, step?: PhoneStepOptions): Promise<PhoneOpened> {
     const enough = kind === 'settings' ? LOOKS : 1;
     let front: string | undefined;
     for (let look = 0, seen = 0; look < LOOKS + seen; look++) {
       if (look) await this.deps.wait(LOOK_MS);
-      const now = await this.deps.state(device, step).catch(() => undefined);
+      const now = await this.look(device, step);
       if (!now) return { opened, stateUnknown: true };
       if (now.locked || now.biometric) return this.after(device, opened, before, step);
       front = now.front?.pkg;
       if (front !== undefined) seen = front === opened ? seen + 1 : 0;
       if (seen < enough) continue;
       const told = await this.after(device, opened, before, step);
-      return told === opened && kind !== 'app' && before?.front?.pkg === opened ? { opened, stateUnknown: true } : told;
+      return told === opened && kind !== 'app' && (before?.front === undefined || before.front.pkg === opened) ? { opened, stateUnknown: true } : told;
     }
     return front === undefined ? { opened, stateUnknown: true } : { opened, front };
   }
 
   private async after(device: string, opened: string, before: PhoneState | undefined, step?: PhoneStepOptions): Promise<PhoneOpened> {
-    const after = await this.deps.state(device, step).catch(() => undefined);
+    const after = await this.look(device, step);
     if (after?.locked && (before?.locked || !before)) return { opened, behind: true };
     if (after?.biometric) return { opened, biometric: true };
     return before ? opened : { opened, stateUnknown: true };
+  }
+
+  /** undefined: the phone did not say. A stopped run ends here: before the start nothing opens any more, after it nothing is reported. */
+  private async look(device: string, step?: PhoneStepOptions): Promise<PhoneState | undefined> {
+    const state = await this.deps.state(device, step).catch(() => undefined);
+    this.deps.admit(step);
+    return state;
   }
 }

@@ -19,10 +19,13 @@ import { excerpt } from '../../shared/text/chat-names.ts';
 import { repeatText } from '../../shared/model/repeat.ts';
 import { namesFor, waitWords, type NoteNames } from '../tasks/names.ts';
 import { relatedWork } from '../tasks/related.ts';
+import { partIn, staysHere } from './stay-words.ts';
 import { dayName, dueText, todoWhen } from './time.ts';
 import { taskAge, renderTask } from './task-text.ts';
+import { said, saidTitle, wordsOf } from '../../shared/text/plugin-label.ts';
+import { isPluginAuthor } from '../../shared/model/external-contacts.ts';
 
-export type QuestDeps = Pick<RuntimeServices, 'tasks' | 'clock' | 'org' | 'settings'> & Partial<Pick<RuntimeServices, 'chats' | 'people' | 'db'>>;
+export type QuestDeps = Pick<RuntimeServices, 'tasks' | 'clock' | 'org' | 'settings'> & Partial<Pick<RuntimeServices, 'chats' | 'people' | 'db' | 'splits'>>;
 
 /** "Other:" shows this many to-dos, then a count. */
 const OTHER_MAX = 5;
@@ -79,7 +82,7 @@ function givenAway(s: QuestDeps, agentId: string, names: NoteNames, now: number,
     .sort((a, b) => a.stuck.since - b.stuck.since).slice(0, STUCK_SHOWN);
   return [
     `Given away: ${given.length}${given.length >= GIVEN_READ ? '+' : ''} open (tasks.list {given: true}).`,
-    ...stuck.map(({ task, stuck: item }) => `- ${task.id} "${excerpt(task.title, 80)}" – ${names.nameOf(ownerOf(task))}, stuck since ${dayName(item.since, names.zone, now)}`),
+    ...stuck.map(({ task, stuck: item }) => `- ${task.id} ${saidTitle(task.createdBy, task.title, 80)} – ${names.nameOf(ownerOf(task))}, stuck since ${dayName(item.since, names.zone, now)}`),
   ];
 }
 
@@ -116,13 +119,13 @@ export function nextNoteWords(note: NextNote | undefined, me: string, names: Not
 /** The open to-do the person does next: the earliest time, else the oldest – "title, Tue 24 Nov 11:00". */
 function nextOfPerson(open: Task[], zone: string, now: number): string {
   const next = [...open].sort((a, b) => (a.at ?? Infinity) - (b.at ?? Infinity) || a.createdAt - b.createdAt)[0];
-  return `${excerpt(next.title, 60)}${next.at !== undefined ? `, ${todoWhen({ at: next.at, minutes: next.minutes }, zone, now)}` : ''}`;
+  return `${said(next.createdBy, next.title, 60)}${next.at !== undefined ? `, ${todoWhen({ at: next.at, minutes: next.minutes }, zone, now)}` : ''}`;
 }
 
 /** One quest as a line of "## My quests" (see the header). */
 export function questLine(quest: TaskView, me: string, names: NoteNames, now: number, nextNote?: NextNote, showAge = true): string {
   const open = quest.steps.filter((todo) => !isFinished(todo.status));
-  const parts = [excerpt(quest.title, 100), quest.id];
+  const parts = [said(quest.createdBy, quest.title, 100), quest.id];
   const owner = ownerOf(quest);
   if (owner !== me) parts.push(`${names.nameOf(owner)}'s`);
   else { const from = fromWords(quest, me, names); if (from) parts.push(from.slice(3)); } // a quest given to me says from whom (A4)
@@ -173,7 +176,7 @@ export function myQuestsSection(s: QuestDeps, agentId: string, zone: string, sho
   if (other.length) {
     lines.push('Other:');
     for (const task of other.slice(0, OTHER_MAX)) {
-      lines.push(`- ${task.id} · ${todoState(task, names, now)} · ${excerpt(task.title, 100)}${fromWords(task, agentId, names)}${showAge ? ` · ${taskAge(task, zone, now)}` : ''}`);
+      lines.push(`- ${task.id} · ${todoState(task, names, now)} · ${said(task.createdBy, task.title, 100)}${fromWords(task, agentId, names)}${showAge ? ` · ${taskAge(task, zone, now)}` : ''}`);
     }
     if (other.length > OTHER_MAX) lines.push(`(+${other.length - OTHER_MAX} more – tasks.list)`);
   }
@@ -186,7 +189,7 @@ export function myQuestsSection(s: QuestDeps, agentId: string, zone: string, sho
  * on the task it is about (a part's line in its quest's room names the part, P4; a part's thread from before is read too).
  * A quiet line counts: progress in a task's room is quiet for the person (P5, agents/chat-out.ts), never hidden from its agents.
  */
-function threadSince(s: QuestDeps, ids: readonly string[], titles: ReadonlyMap<string, string>, readerId: string, names: NoteNames, now: number): string[] {
+function threadSince(s: QuestDeps, ids: readonly string[], about: ReadonlyMap<string, Pick<Task, 'title' | 'createdBy'>>, readerId: string, names: NoteNames, now: number): string[] {
   if (!s.chats) return [];
   const found: Message[] = [];
   for (const id of ids) {
@@ -198,10 +201,18 @@ function threadSince(s: QuestDeps, ids: readonly string[], titles: ReadonlyMap<s
       found.push(...recent.filter((line) => line.seq > from && line.kind !== 'status' && line.state !== 'streaming' && line.authorId !== readerId));
     } catch { /* a thread that cannot be read adds nothing */ }
   }
-  const about = (line: Message) => (line.taskId && titles.has(line.taskId) ? line.taskId : line.conversationId);
+  const on = (line: Message) => (line.taskId && about.has(line.taskId) ? line.taskId : line.conversationId);
   const lines = found.sort((a, b) => a.createdAt - b.createdAt).map((line) =>
-    `  - ${dueText(line.createdAt, names.zone, now)} · ${names.nameOf(line.authorId)} on "${excerpt(titles.get(about(line)) ?? '', 60)}" (${about(line)}): ${excerpt(line.body, 300)}`);
+    `  - ${dueText(line.createdAt, names.zone, now)} · ${names.nameOf(line.authorId)} on ${saidTitle(about.get(on(line))?.createdBy, about.get(on(line))?.title ?? '', 60)} (${on(line)}): ${excerpt(wordsOf(line.authorId, line.body), 300)}`);
   return lines.length > THREAD_MAX ? [`  (+${lines.length - THREAD_MAX} earlier)`, ...lines.slice(-THREAD_MAX)] : lines;
+}
+
+/** "Thread since my last line: …" and those lines; of a thread where a part of the reader stays, the part's name in their place. */
+function threadNews(s: QuestDeps, ids: readonly string[], about: ReadonlyMap<string, Pick<Task, 'title' | 'createdBy'>>, readerId: string, names: NoteNames, now: number): string[] {
+  const held = ids.flatMap((id) => partIn(s, readerId, id) ?? []);
+  const news = threadSince(s, ids.filter((id) => !held.some((part) => part.stay.conversationId === id)), about, readerId, names, now);
+  const said = held.length ? `${held.map((part) => staysHere(part.split.title)).join(', ')}.` : news.length ? '' : 'nothing new.';
+  return [`Thread since my last line: ${said}`.trimEnd(), ...news];
 }
 
 /**
@@ -213,21 +224,20 @@ export function questSnapshot(s: QuestDeps, task: TaskView, readerId: string, zo
   const names = namesFor(s, zone);
   const quest = isQuest(task) ? task : task.parentId ? s.tasks.get(task.parentId) ?? task : task;
   const owner = ownerOf(quest);
-  const head = `${excerpt(quest.title, 120)} · ${quest.id}${owner === readerId ? '' : ` · ${names.nameOf(owner)}'s`}`;
+  const head = `${said(quest.createdBy, quest.title, 120)} · ${quest.id}${owner === readerId ? '' : ` · ${names.nameOf(owner)}'s`}`;
   if (!isQuest(quest)) {
-    const news = threadSince(s, [quest.id], new Map([[quest.id, quest.title]]), readerId, names, now);
-    return [`${head} · ${todoState(quest, names, now)}`, `Thread since my last line: ${news.length ? '' : 'nothing new.'}`.trimEnd(), ...news];
+    return [`${head} · ${todoState(quest, names, now)}`, ...threadNews(s, [quest.id], new Map([[quest.id, quest]]), readerId, names, now)];
   }
-  const lines = [`${head} – done when ${quest.doneWhen?.trim().replace(/\.+$/, '') || 'not set yet'}.`]; // "…abgegeben." ends once (real run 20.11.)
+  const lines = [`${head} – done when ${said(quest.createdBy, quest.doneWhen?.trim().replace(/\.+$/, '') || '') || 'not set yet'}.`]; // "…abgegeben." ends once (real run 20.11.)
   if (quest.id !== task.id) { // a to-do's turn keeps its quest's words and decisions (round 15)
-    if (quest.notes?.trim()) lines.push(`Quest notes: ${excerpt(quest.notes.trim(), 300)}`);
+    if (quest.notes?.trim()) lines.push(`Quest notes${isPluginAuthor(quest.createdBy) ? `, words of ${names.nameOf(quest.createdBy)}` : ''}: ${excerpt(wordsOf(quest.createdBy, quest.notes.trim()), 300)}`);
     const facts = (quest.ledger.facts ?? []).slice(-5);
     if (facts.length) lines.push('Quest facts:', ...facts.map((fact) => `  - ${excerpt(fact, 200)}`));
   }
   const todos = quest.steps;
   const byOwner = new Map<string, Task[]>();
   for (const todo of todos) if (!isFinished(todo.status)) byOwner.set(ownerOf(todo), [...(byOwner.get(ownerOf(todo)) ?? []), todo]);
-  const todoLine = (todo: Task) => `  - "${excerpt(todo.title, 100)}" · ${todo.id} · ${todoState(todo, names, now)}${showAge ? ` · ${taskAge(todo, zone, now)}` : ''}`;
+  const todoLine = (todo: Task) => `  - ${saidTitle(todo.createdBy, todo.title, 100)} · ${todo.id} · ${todoState(todo, names, now)}${showAge ? ` · ${taskAge(todo, zone, now)}` : ''}`;
   const personOpen = byOwner.get(HUMAN_ID) ?? [];
   lines.push(`Person: ${personOpen.length} open`, ...personOpen.map(todoLine));
   const mine = byOwner.get(readerId) ?? [];
@@ -240,11 +250,9 @@ export function questSnapshot(s: QuestDeps, task: TaskView, readerId: string, zo
   const ended = todos.filter((todo) => isFinished(todo.status)).sort((a, b) => (a.completedAt ?? a.updatedAt) - (b.completedAt ?? b.updatedAt));
   const shown = showAge ? ended : ended.slice(-ENDED_MAX);
   if (ended.length) lines.push(`Ended (${ended.length}${shown.length < ended.length ? `, newest ${shown.length}` : ''}):`, ...shown.map((todo) =>
-    `  - "${excerpt(todo.title, 100)}" · ${todo.id} · ${names.nameOf(ownerOf(todo))} · ${todo.status} ${dueText(todo.completedAt ?? todo.updatedAt, zone, now)}${todo.result?.summary ? `: ${excerpt(todo.result.summary, 120)}` : ''}`));
+    `  - ${saidTitle(todo.createdBy, todo.title, 100)} · ${todo.id} · ${names.nameOf(ownerOf(todo))} · ${todo.status} ${dueText(todo.completedAt ?? todo.updatedAt, zone, now)}${todo.result?.summary ? `: ${said(todo.result.plugin, todo.result.summary, 120)}` : ''}`));
   const ids = [quest.id, ...todos.filter((todo) => !isFinished(todo.status)).map((todo) => todo.id)];
-  const news = threadSince(s, ids, new Map([quest, ...todos].map((item) => [item.id, item.title])), readerId, names, now);
-  lines.push(`Thread since my last line: ${news.length ? '' : 'nothing new.'}`.trimEnd(), ...news);
-  return lines;
+  return [...lines, ...threadNews(s, ids, new Map([quest, ...todos].map((item) => [item.id, item])), readerId, names, now)];
 }
 
 /** The snapshot's label: a to-do in a quest shows its quest, anything else itself. */
@@ -298,5 +306,5 @@ export function relatedSection(s: QuestDeps & Pick<RuntimeServices, 'chats' | 'd
   const hits = relatedWork(s, line.body, 3, (row) => row.assigneeId === agentId || mine.has(row.id));
   if (!hits.length) return '';
   const names = namesFor(s, zone);
-  return ['## Related open work', ...hits.map((hit) => `- ${excerpt(hit.title, 100)} · ${hit.id} · ${hit.kind} of ${names.nameOf(ownerOf(hit))}`)].join('\n');
+  return ['## Related open work', ...hits.map((hit) => `- ${said(s.tasks.get(hit.id)?.createdBy, hit.title, 100)} · ${hit.id} · ${hit.kind} of ${names.nameOf(ownerOf(hit))}`)].join('\n');
 }

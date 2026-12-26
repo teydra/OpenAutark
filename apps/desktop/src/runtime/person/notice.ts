@@ -36,6 +36,7 @@ export class Notice {
     const said = asking && JSON.stringify(asking);
     if (said === this.#said) return;
     this.#said = said;
-    this.#notes.change((kept) => { if (asking) kept.asking = asking; else delete kept.asking; });
+    // One name: the end of a request also overtakes a line that was never written.
+    this.#notes.change((kept) => { if (asking) kept.asking = asking; else delete kept.asking; }, 'asking');
   }
 }

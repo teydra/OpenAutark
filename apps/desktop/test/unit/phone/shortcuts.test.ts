@@ -199,6 +199,27 @@ test('an app installed a moment ago is found: the list is read again when it lac
   assert.deepEqual([none.told.entries, /Nothing on this phone fits/.test(String(none.told.note))], [[], true]);
 });
 
+test('an app installed a moment ago is found too when others fit some of the words; what fits them all needs no second reading', BOUNDED, async () => {
+  const later = { ...PHONE, apps: [...PHONE.apps, { package: 'org.example.fresh', activity: 'org.example.fresh.Main', label: 'Fresh Chat' }] };
+  const h = rig({ cached: true, later });
+  assert.equal((await h.find({ find: 'fresh chat' }))[0]?.id, 'app:org.example.fresh/org.example.fresh.Main');
+  assert.deepEqual(h.reads, [false, true]);
+  assert.equal((await h.find({ find: 'parrot chat' }))[0]?.id, `app:${CHAT}/${CHAT}.Main`);
+  assert.deepEqual(h.reads, [false, true, false]);
+});
+
+test('a list with a hole says so, and what it lacks is not called missing on the phone', BOUNDED, async () => {
+  const h = rig({ entries: { ...PHONE, cut: true } });
+  const found = await h.call('phone.shortcuts', { find: 'bluetooth' });
+  assert.match(String(found.told.cut), /did not answer everything/);
+  const none = await h.call('phone.shortcuts', { find: 'zebra' });
+  assert.deepEqual([none.told.entries, /Nothing the phone named fits/.test(String(none.told.note))], [[], true]);
+  const { out, text } = await h.call('phone.open', { shortcut: `shortcut:${CHAT}/gone` });
+  assert.equal(out.isError, true);
+  assert.match(text, /did not answer everything.*nothing was opened/);
+  assert.deepEqual(h.opened, []);
+});
+
 test('a phone whose driver has no list says that its app is too old', BOUNDED, async () => {
   const h = rig({ entries: null });
   for (const [name, args] of [['phone.shortcuts', { find: 'bluetooth' }], ['phone.open', { shortcut: 'place:home' }]] as Array<[string, Args]>) {

@@ -56,6 +56,8 @@
 .set-row-hint { color: var(--muted); font-size: calc(12px * var(--ui-text, 1)); line-height: 1.5; overflow-wrap: anywhere; text-wrap: wrap; }
 .set-row-hint a { color: var(--secondary); text-decoration: underline; text-underline-offset: 2px; }
 .set-row-hint small { font-size: calc(11px * var(--ui-text, 1)); }
+/* a plugin with code of its own (PluginCode.tsx): the yes stands with its words, the calls it has used are folded */
+.plugin-yes { display: grid; justify-items: start; gap: 6px; margin: 6px 0; color: var(--text); }
 /* B-044: a hint that loads or changes later keeps exactly one line (Row reserve; full text as tooltip) – or two
    (Row reserve={2}: a hint whose meaning must not be cut, e.g. what a backup leaves out) */
 .set-row-hint.reserved { min-height: 1.5em; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; overflow-wrap: normal; }

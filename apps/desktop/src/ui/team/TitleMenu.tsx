@@ -1,5 +1,5 @@
 // The name in a page header as the object's dropdown: a click opens the same menu a right click on the object
-// opens (menus.ts), under the name. Used by the agent page and a person's page.
+// opens (menus.ts), under the name. Used by the agent page, a split's page and an open dashboard (plugins/DashboardView.tsx).
 // Owns: the title button and its menu. Never: decides the menu's items.
 
 import { useState } from 'preact/hooks';

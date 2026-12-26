@@ -24,6 +24,7 @@ import { SettingsStore } from '../settings/service.ts';
 import { watchRemovedChats } from '../root/side-tabs.ts';
 import { watchTheme } from '../root/theme.ts';
 import { watchPages } from '../root/pages.ts';
+import { createPlugins } from '../plugins/compose.ts';
 import { fixedKeyCipher, SecretVault } from '../secrets/service.ts';
 import { createSecurity } from '../security/service.ts';
 import { securityTopics } from '../security/topics.ts';
@@ -205,6 +206,8 @@ export async function createCore(options: CoreOptions): Promise<Core> {
   // <data>/theme.css is the app's look (root/theme.ts): an edit is pushed as theme.updated; stopping s.rootWatcher ends it.
   watchTheme({ dataDir: paths.data, root: s.rootWatcher, bus, log });
   watchPages({ dataDir: paths.data, root: s.rootWatcher, bus }); // <data>/pages: custom tabs of the side pane (root/pages.ts)
+  // <data>/plugins: one folder each, read where it lies (plugins/compose.ts). Stop step 'plugins'.
+  s.plugins = createPlugins(s);
   watchRemovedChats({ dataDir: paths.data, bus, log }); // a deleted chat's space leaves <data>/side-tabs.json (root/side-tabs.ts)
   const secrets = new SecretVault({
     db, host, clock, log, refuse: (entry, agentId) => vaultRefusal(s.security.current(), entry, agentId, settings.get().profile.name?.trim() || undefined), // Secure mode: no card data for agents

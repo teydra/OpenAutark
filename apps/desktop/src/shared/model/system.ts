@@ -48,6 +48,8 @@ export interface Preferences {
   betaVersions?: boolean;
   /** The person's order of the rail's destinations (ui/shell/nav-order.ts); [] or absent = the default order. */
   navOrder?: string[];
+  /** The person has read what the plus above Tasks is for (ui/plugins); it never comes back, on none of their devices. Absent = not yet. */
+  pluginsIntroSeen?: boolean;
   /**
    * The plan logins the person said "Not here" to (accounts.declineFound), as the offer's keys such as "codex:default": one
    * list for the whole company – the settings sync carries it between their PCs, so none of them offers the login again.
@@ -150,10 +152,23 @@ export interface Settings {
   apps?: { resultProjection: boolean };
   /** Opt in to matching and ranking partial queries of the agent's chat.read with a query (chat.search before 19.12.2026). */
   chat?: { rankedSearch: boolean };
+  /**
+   * The plugins of <data>/plugins, by their folder's name: which are paused, and what the person changed in each device's
+   * bar, by its row in devices.list ('self' = this PC's own window). Read a bar with barDashboards (shared/model/plugins.ts).
+   */
+  plugins?: { paused: string[]; bars?: Record<string, PluginBar> };
   /** KI-Texte 02.12.2026: how the AI works – Settings › AI (read it with aiOf); absent in settings read before it existed. */
   ai?: AiSettings;
   /** Calls rebuilt (DESIGN 07.12.2026 §2.8): ringing, the Audio Port; absent = CALL_SETTINGS_DEFAULT (shared/model/call-live.ts). */
   calls?: CallSettings;
+}
+
+/** One device's bar. A dashboard that neither list names shows there, after the arranged ones. */
+export interface PluginBar {
+  /** The dashboards the person unticked there. */
+  off?: string[];
+  /** The person's order; an unticked dashboard keeps its place in it. */
+  order?: string[];
 }
 
 // CEO 14.12.2026: English only – the team-language choice (ai.language) is gone. 19.12.2026: no text tells an agent which language to use.

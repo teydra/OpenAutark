@@ -5,6 +5,7 @@
 // people and the facts the lines state. Each fact lands in that person's one note under memory/company/people/ (skill memory:
 // one note per person; the name in the title, who they are to whom and their contacts, each with its source and day): a note
 // whose title or text already names the person or the address gets the new facts appended, else a new note is made.
+// A plugin's line is never noted: it is a program's text, no person told us so.
 // A cheap word check (MAY_HOLD) keeps the model away from lines that cannot hold one; a failure is logged and writes nothing.
 // Owns: that check, the ask and the merge into a person's note. Never: guesses a fact the lines do not state, or writes elsewhere.
 
@@ -12,6 +13,8 @@ import type { RuntimeServices } from '../contracts.ts';
 import type { Message } from '../../shared/model/chat.ts';
 import { helperOf } from '../day/helper.ts';
 import { profileZone } from '../context/time.ts';
+import { isPluginAuthor } from '../../shared/model/external-contacts.ts';
+import { rowAuthor, rowWords, type AuthorRow } from './row-author.ts';
 
 export const PEOPLE_FOLDER = 'company/people';
 const BEFORE = 3;
@@ -97,19 +100,19 @@ export class PeopleFacts {
   }
 
   /** Notes the people facts a line states; how many notes it wrote. */
-  async capture(message: Pick<Message, 'conversationId' | 'seq' | 'body' | 'kind' | 'authorKind' | 'state'>): Promise<number> {
-    if (message.authorKind === 'system' || !['text', 'answer'].includes(message.kind) || !mayHoldFact(message.body)) return 0;
+  async capture(message: Pick<Message, 'conversationId' | 'seq' | 'body' | 'kind' | 'authorKind' | 'state'> & Partial<Pick<Message, 'authorId'>>): Promise<number> {
+    if (message.authorKind === 'system' || isPluginAuthor(message.authorId) || !['text', 'answer'].includes(message.kind) || !mayHoldFact(message.body)) return 0;
     const s = this.services();
     try {
       const runner = helperOf(s);
       if (!runner) return 0;
-      const lines = s.db.all<{ seq: number; body: string; name: string | null; author_kind: string }>(
-        `SELECT m.seq, m.body, m.author_kind, a.name FROM messages m LEFT JOIN agents a ON a.id = m.author_id
+      const lines = s.db.all<AuthorRow & { seq: number; body: string }>(
+        `SELECT m.seq, m.body, m.author_kind, m.author_id, a.name FROM messages m LEFT JOIN agents a ON a.id = m.author_id
          WHERE m.conversation_id = ? AND m.seq <= ? AND m.kind IN ('text', 'answer') AND m.body != '' ORDER BY m.seq DESC LIMIT ?`,
         [message.conversationId, message.seq, BEFORE + 1]).reverse();
       if (!lines.length) return 0;
       const owner = (() => { try { return s.settings.get().profile?.name?.trim() || 'the person'; } catch { return 'the person'; } })();
-      const prompt = `${owner} is the person this team works for.\n${lines.map((line) => `#${line.seq} ${line.name ?? (line.author_kind === 'human' ? owner : line.author_kind)}: ${clip(line.body, LINE_CHARS)}`).join('\n')}`;
+      const prompt = `${owner} is the person this team works for.\n${lines.map((line) => `#${line.seq} ${rowAuthor(line, owner)}: ${clip(rowWords(line), LINE_CHARS)}`).join('\n')}`;
       const reply = await runner({ purpose: 'memory-facts', system: SYSTEM_FACTS, prompt, schema: FACTS_SCHEMA, signal: AbortSignal.any([this.abort.signal, AbortSignal.timeout(FACTS_MS)]), deadlineMs: FACTS_MS });
       const people = ((reply as { structured?: { people?: Person[] } }).structured?.people ?? [])
         .map((person) => ({ name: clip(person.name ?? '', 80), relation: clip(person.relation ?? '', 120), facts: (person.facts ?? []).map((fact) => clip(fact, 300)).filter(Boolean) }))

@@ -14,6 +14,7 @@
 
 import { ENV_FORMAT, JSON_FORMAT, pairSkipReason, parseKeyValues, type KeyValue } from '../../shared/model/key-values.ts';
 import { SECRET_ROUTE, type SecretInfo } from '../../shared/model/security.ts';
+import { APP_KEY } from './app-key.ts';
 import { SECRET_KINDS } from './groups.ts';
 import { MIN_SECRET_CHARS } from './redact.ts';
 
@@ -263,6 +264,7 @@ function fromCsv(text: string, fileName?: string): ParsedExport {
       items.push({ type: 'card', number, ...(name ? { name } : {}), ...(holder ? { holder } : {}), ...(expiry ? { expiry } : {}), ...(cvc ? { cvc } : {}), ...(notes ? { notes } : {}), ...meta });
       continue;
     }
+    if (kind === APP_KEY) { skips.skip(label, 'the app makes and holds this kind of key itself'); continue; }
     if (kind && (SECRET_KINDS as readonly string[]).includes(kind)) { // a single secret of the app's own export
       if (!name || !password?.trim()) { skips.skip(label, !name ? 'a single secret without a name' : 'the value is empty'); continue; }
       const url = safeUrl(get(row, 'url'));

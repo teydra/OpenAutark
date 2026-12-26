@@ -29,7 +29,7 @@
 // know that way gets the code one at once. An away sign-in that still runs is handed back with its page also on a new click
 // (the phone opens the page itself), and pending() names it to the phone that started it, so a reloaded page shows it again.
 // Owns: running sign-in processes, their sign-in page while they run, and the open terminal sign-ins.
-// Never: reads tokens, files in the account home or what the person types in the terminal; never logs or
+// Never: reads tokens, files in the account home (a sign-out without the CLI only deletes the login there) or what the person types in the terminal; never logs or
 // stores the sign-in URL, the one-time code, a pasted code or the page's answer (they only go back to the caller / into the CLI).
 
 import os from 'node:os';
@@ -48,6 +48,7 @@ import { returnPoint, returnsTo, type ReturnPoint } from '../../shared/model/sig
 import { letGo } from '../engines/shared.ts';
 import { checkReason } from './check-result.ts';
 import { childEnv } from '../engines/codex/server.ts';
+import { endLogin } from '../devices/sync/login-cleanup.ts';
 import { WorkforceError } from '../../shared/errors.ts';
 
 type Action = 'login' | 'logout';
@@ -297,11 +298,15 @@ export class SignIns {
     throw new WorkforceError('unavailable', `${this.deps.label(provider)} did not open its sign-in page. Try again.`);
   }
 
-  /** 'window': a sign-out that continues in a terminal (checked like a sign-in); 'done': signed out or no CLI. */
+  /** 'window': a sign-out that continues in a terminal (checked like a sign-in); 'done': signed out – without its CLI on this device by removing the login itself – or a plan with no sign-out. */
   async logout(account: Account): Promise<'window' | 'done'> {
     const flow = FLOWS[account.provider];
-    const exe = flow?.logout ? await this.deps.finder.find(cliOf(account.provider)) : null;
-    if (!flow?.logout || !exe) return 'done';
+    if (!flow?.logout) return 'done';
+    const exe = await this.deps.finder.find(cliOf(account.provider));
+    if (!exe) {
+      if (await endLogin(account)) return 'done';
+      throw new WorkforceError('unavailable', `${this.deps.label(account.provider)} could not be signed out: its login file on this device cannot be deleted.`);
+    }
     const lease = await this.start(account, flow, 'logout', exe);
     if (flow.terminal) return 'window';
     await atMost(lease.exited, LOGOUT_MS);

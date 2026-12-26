@@ -32,7 +32,7 @@ test('defaults cover the full Settings shape with the confirmed values', () => {
   assert.equal(s.preferences.sidebarWidth, 288);
   assert.equal(s.preferences.enterSends, true);
   assert.equal(s.chat?.rankedSearch, false);
-  assert.deepEqual(Object.keys(s).sort(), ['apps', 'chat', 'day', 'devices', 'feedback', 'library', 'notifications', 'onboarding', 'preferences', 'profile', 'pwa', 'routing', 'security', 'voice']);
+  assert.deepEqual(Object.keys(s).sort(), ['apps', 'chat', 'day', 'devices', 'feedback', 'library', 'notifications', 'onboarding', 'plugins', 'preferences', 'profile', 'pwa', 'routing', 'security', 'voice']);
   assert.deepEqual(s.voice.vocabulary, []);
 });
 
