@@ -20,8 +20,8 @@ export const HOOK_SECONDS = 7200;
 /** The runner's wait may print little, yet Claude Code cuts a tool's output early by default. */
 const OUTPUT_CHARS = 128_000;
 const IDENTITY = { name: 'Autark', email: 'cloud@autark.invalid' };
-// Git runs at low priority (git/exec.ts): on a PC whose CPU is full, `git init` alone took over 60 s (measured), and its usual
-// 30 s would end a start the person is waiting for.
+// Git is slow on a PC whose CPU is full: `git init` alone took over 60 s (measured while git still ran below normal priority,
+// 6.1.41), and its usual 30 s would end a start the person is waiting for.
 const PATIENT = { timeoutMs: 300_000 };
 
 export const jobSettings = () => ({

@@ -1,11 +1,13 @@
 // GitRunner: the git lookup that never takes a git from the workspace or a relative PATH entry, the flags, env and
 // folder of a call, the timeout kill and the output cap (fake spawn), a timed-out probe that throws
 // instead of answering "no", `git --version` that is asked again after a failure, the per-repo
-// queue.
+// queue, the priority a call runs at (a real process).
 
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
+import { spawn as nodeSpawn } from 'node:child_process';
 import { EventEmitter } from 'node:events';
+import os from 'node:os';
 import path from 'node:path';
 import { PassThrough } from 'node:stream';
 import { GitRunner, type GitChild, type GitSpawn } from '../../../src/runtime/git/exec.ts';
@@ -103,4 +105,16 @@ test('serial runs one operation per repository at a time; a failure does not blo
   assert.deepEqual(results.map((r) => r.status), ['rejected', 'fulfilled', 'fulfilled']);
   assert.ok(order.indexOf('one:end') < order.indexOf('two:start'), order.join(' '));
   assert.ok(order.indexOf('other:start') < order.indexOf('one:end'), 'another repo is not queued behind it');
+});
+
+test('a call keeps the priority it is started with, so a busy processor does not hold it back (6.1.41)', async () => {
+  let priority: number | undefined;
+  const spawn: GitSpawn = (_command, _args, options) => {
+    const child = nodeSpawn(process.execPath, ['-e', 'setTimeout(() => {}, 60_000)'], { ...options, cwd: os.tmpdir() });
+    // After run() has done all it does to a new child; without a process there is no priority, and the test is red.
+    setImmediate(() => { priority = child.pid ? os.getPriority(child.pid) : undefined; child.kill(); });
+    return child as unknown as GitChild;
+  };
+  await new GitRunner({ paths, spawn, isFile: () => true, env: process.env }).run('/repo', ['status']);
+  assert.equal(priority, os.getPriority());
 });
