@@ -6,7 +6,10 @@
 
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
+import { registerMessages } from '../../../src/runtime/rpc/handlers/messages.ts';
 import { finishAsPlugin, giveAsPlugin, ownLine, updateAsPlugin, type PluginWriter } from '../../../src/runtime/rpc/plugin-writes.ts';
+import { HandlerTable, type HandlerContext } from '../../../src/runtime/rpc/table.ts';
+import type { Message } from '../../../src/shared/model/chat.ts';
 import { externalMemberLabel, isPluginAuthor, pluginAuthor, pluginOf } from '../../../src/shared/model/external-contacts.ts';
 import { link, makePc, Net, record, relink, settle, type Pc } from './sync-net.ts';
 
@@ -20,6 +23,13 @@ const person = (pc: Pc, id: string, name: string): void => { pc.h.db.run("INSERT
 const plugin = (id: string, title = id): PluginWriter => ({ id, title, author: pluginAuthor(id, title) });
 type Ctx = Parameters<typeof updateAsPlugin>[0];
 const on = (pc: Pc): Ctx => ({ services: pc.h.services }) as unknown as Ctx;
+/** messages.send as the code of plugin `focus` on `pc` gives it, with the same client id each time. */
+const say = async (pc: Pc, conversationId: string, body: string): Promise<Message> => {
+  const table = new HandlerTable();
+  registerMessages(table);
+  const ctx = { ...on(pc), scope: { kind: 'owner', guest: true, plugin: 'focus' } } as unknown as HandlerContext;
+  return await table.get('messages.send')!.handler({ conversationId, body, clientId: 'today' } as never, ctx) as Message;
+};
 const maker = (pc: Pc, id: string): string | undefined => pc.h.tasks.get(id)?.createdBy;
 const columns = (pc: Pc, id: string) => pc.h.db.get<{ created_by: string; assigned_by: string | null; ledger: string }>('SELECT created_by, assigned_by, ledger FROM tasks WHERE id = ?', [id])!;
 /** A change on a PC some time later. */
@@ -181,4 +191,27 @@ test('on a second PC of the same person the plugin stays itself, also for what c
   updateAsPlugin(on(b), plugin('focus', 'Focus'), mine.id, { title: 'Water all plants' });
   assert.equal(maker(b, todo.id), maker(a, todo.id), 'both PCs of the owner say the same of hers');
   assert.equal(pluginOf(maker(b, todo.id)), undefined);
+});
+
+test('the same line given by the plugin of two CEOs in their chat is two lines, and on both PCs of one of them it is one', async () => {
+  const net = new Net();
+  const a = makePc(net, 'dev_a');
+  const a2 = makePc(net, 'dev_a2');
+  const user = net.member(TOM, 'Tom');
+  user.role = 'ceo';
+  const tom = makePc(net, 'dev_tom', { user: user.n });
+  link(a, a2);
+  link(a, tom);
+  link(a2, tom);
+  for (const pc of [a, a2]) person(pc, TOM, 'Tom');
+  const chat = a.h.chats.create({ agentIds: [], people: [TOM], createdBy: 'human', title: 'Plans' }).id;
+  relink(net);
+  await settled();
+  const said = [await say(a, chat, 'From the first'), await say(tom, chat, 'From Tom'), await say(a2, chat, 'From the first')];
+  await settled();
+  assert.equal((await say(tom, chat, 'From Tom')).id, said[1]!.id, 'the same one again is the line it was');
+  relink(net);
+  await settled();
+  assert.equal(said[0]!.id, said[2]!.id, 'one person, one line, whichever PC');
+  for (const pc of [a, a2, tom]) assert.deepEqual(pc.h.chats.messages(chat).map((line) => line.body).sort(), ['From Tom', 'From the first'], pc.id);
 });
