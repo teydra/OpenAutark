@@ -83,17 +83,20 @@ export class Looks {
     return look;
   }
 
-  /**
-   * A search is known once the page is read: its look starts then, so that nobody waits for it later. Not where words stand in
-   * it already.
-   */
+  // A bound tab invalidates the verdict on ANY edit. Do not spend two calls on a search
+  // before typing the query. A buttonless Enter also needs the actual contents of its field.
+  private waitingForQuery({ page }: Stand): boolean {
+    return !!page.binding && page.order.some((m) => isSearch(page.enter[m]) && page.state[m] === '""');
+  }
+
+  /** Start early only for an identifiable search button whose look can survive typing. */
   search(at: Stand): void {
     const { page } = at;
-    if (page.ask) return;
+    if (page.ask || this.waitingForQuery(at)) return;
     const field = page.order.find((m) => isSearch(page.enter[m]));
-    const n = page.order.find((m) => page.how[m] === 'search') ?? field;
+    const n = page.order.find((m) => page.how[m] === 'search');
     if (n === undefined || (field !== undefined && page.state[field] !== '""')) return;
-    const press = page.how[n] === 'search' ? weigh(at, { do: 'press', n }) : weigh(at, { do: 'type', n, text: '', enter: true });
+    const press = weigh(at, { do: 'press', n });
     if (press) this.begin(press, true);
   }
 
@@ -103,6 +106,7 @@ export class Looks {
     const { job, guesses, note } = this.of;
     try {
       for (const n of likely(page, job, guesses, this.met)) {
+        if (page.how[n] === 'search' && this.waitingForQuery(at)) continue;
         const press = weigh(at, { do: 'press', n });
         if (press) this.begin(press, true);
       }

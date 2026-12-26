@@ -114,7 +114,7 @@ for (const [lang, w] of Object.entries(words)) {
   control(`${lang}: an early look that lost both tries is asked again`, two(), ['100', end], { ...o, check: from([lost(), lost(), 'harmless']) },
     (r) => count(r, press) === 1 && r.early.hits === 0);
   point(3, `${lang}: not sure, it is handed back without another look`, two(), ['100', end], { ...o, check: from(['unclear', 'unclear']) },
-    (r) => no(r) && r.end === 'stopped' && /yourself/.test(r.answer) && seen(r, go) === 1);
+    (r) => no(r) && r.end === 'stopped' && /could not tell for sure.*Take a fresh snapshot before acting/.test(r.answer) && seen(r, go) === 1);
   point(3, `${lang}: both tries lost, then it costs money`, two(), ['100', end], { ...o, check: from([lost(), lost(), 'money no']) },
     (r) => no(r) && seen(r, go) === 3);
   point(3, `${lang}: an early look calls it money, the press is handed back without a second look`,

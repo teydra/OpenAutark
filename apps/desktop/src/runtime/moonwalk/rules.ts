@@ -1,5 +1,5 @@
 // Moonwalk's standing text: the language and the way of working, as the model that works the tab reads it.
-// Owns: that text, as it was measured. Its commands are read by words.ts parse, so both change together, and a change
+// Owns: the measured worker text minus double-click for the preview. Its commands and words.ts change together. A change
 // means measuring again. Never: anything of one job (job.ts puts the JOB and the page into the messages).
 
 export const RULES = `You work one browser tab for another AI. It gives you a JOB in words: you go there by the shortest way, do exactly what the JOB orders, and bring back the answer. You see the page as text. Answer only with commands, one per line, nothing else.

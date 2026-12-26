@@ -94,7 +94,7 @@ for (const [lang, w] of Object.entries(words)) {
     let k = 0;
     const check = () => { s.same({ text: [w.coins(++k)] }); return 'harmless'; };
     point(1, `${lang}: constant changes hand the press back`, s, ['100', '100', end], { ...o, check },
-      (r) => no(r) && r.end === 'stopped' && /yourself/.test(r.answer) && r.looked.length === 4);
+      (r) => no(r) && r.end === 'stopped' && /keeps changing.*Take a fresh snapshot before acting/.test(r.answer) && r.looked.length === 4);
   }
   {
     const s = page();

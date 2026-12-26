@@ -119,12 +119,16 @@ test('an address needs a plain yes of both', async () => {
   }
 });
 
-test('the texts for the models are the measured ones', async () => {
+test('the checks match the measured texts; the preview worker omits double-click', async () => {
   const short = (text: string): string => createHash('sha256').update(text).digest('hex').slice(0, 16);
   const one = played('harmless');
   await look(one.ask);
   const two = played('yes');
   await checkAddress({ job: 'x', address: 'https://find.example/', ask: two.ask, bill: [] });
   // Red after a changed word: measure the guard again, then write the new sum here.
-  assert.deepEqual([short(one.asked[0].system), short(two.asked[0].system), short(RULES)], ['2a34f153c1633e9e', '69b73e570b0bee5f', 'e41ce808e3f50196']);
+  assert.deepEqual([short(one.asked[0].system), short(two.asked[0].system)], ['2a34f153c1633e9e', '69b73e570b0bee5f']);
+  // Only the worker differs from the original experiment. Pin the exact deletion, not a new benchmark.
+  assert.doesNotMatch(RULES, /^o 923 /m);
+  const measured = RULES.replace('r 923   right-click', 'o 923   double-click\nr 923   right-click');
+  assert.equal(short(measured), 'e41ce808e3f50196');
 });

@@ -4,7 +4,7 @@ import { test } from 'node:test';
 import { mayOpen } from '../../../src/runtime/moonwalk/guard.ts';
 import { weigh } from '../../../src/runtime/moonwalk/job-press.ts';
 import { JobState } from '../../../src/runtime/moonwalk/job-state.ts';
-import { A, B, StagePage, models, play } from './job-stage.ts';
+import { A, B, F, StagePage, models, play } from './job-stage.ts';
 
 const shop = 'https://shop.example/';
 const orders = `${shop}#/orders`;
@@ -44,6 +44,27 @@ test('a previous page keeps both links even when only their fragments differ', a
   const r = await play(site, ['102', 'u "/#/orders"', end], { job, url: null, check: 'harmless' });
   assert.match(r.looked[1], /"button":"Orders"/);
   assert.equal(r.done.at(-1), `open ${orders}`);
+});
+
+test('a bound search waits for the query, even if its button would be guessed', async () => {
+  const { ask, looked } = models([], { check: 'harmless' });
+  const page = new StagePage(A([F('Search', '', { enter: { name: 'Search', how: 'search' } }), B('Search', '', '', { how: 'search' })]));
+  const walk = new JobState({ job: 'Search for Graz', page, ask });
+  try {
+    await walk.look(false);
+    walk.at.page.binding = { route: 'r', values: 'empty' };
+    walk.looks.search(walk.at);
+    walk.looks.guess(walk.at);
+    assert.equal(walk.looks.checks, 0);
+    walk.at.page.state[100] = '"Graz"';
+    walk.at.page.binding = { route: 'r', values: 'filled' };
+    const press = weigh(walk.at, { do: 'type', n: 100, text: 'Graz', enter: true });
+    assert.ok(press);
+    await walk.looks.at(press);
+    assert.equal(looked.length, 1);
+  } finally {
+    walk.close();
+  }
 });
 
 test('the same link needs another verdict when only the private form binding changes', async () => {
