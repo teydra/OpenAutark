@@ -120,6 +120,7 @@ export function upsertById<T extends { id: string }>(list: Signal<T[]>, item: T)
 }
 
 export function removeById<T extends { id: string }>(list: Signal<T[]>, id: string): void {
+  if (Object.is(list, conversations)) fetching.delete(id); // a removal also counts before the first summary arrives
   if (list.value.some((entry) => entry.id === id)) list.value = list.value.filter((entry) => entry.id !== id);
 }
 
@@ -150,7 +151,7 @@ export function fromEvent(change: () => void): void {
   meanwhile?.push(change);
 }
 
-const fetching = new Map<string, Promise<ConversationSummary | undefined>>();
+const fetching = new Map<string, { viewer: typeof session.value; request: Promise<ConversationSummary | undefined> }>();
 
 /**
  * A chat by id – also one chats.list leaves out (agent-only rooms, the To-do chat). Unknown
@@ -161,16 +162,23 @@ const fetching = new Map<string, Promise<ConversationSummary | undefined>>();
 export function ensureConversation(id: string): Promise<ConversationSummary | undefined> {
   const known = conversationMap.value.get(id);
   if (known) return Promise.resolve(known);
-  let request = fetching.get(id);
-  if (!request) {
-    request = rpc.call('chats.get', { id })
-      .then((chat) => upsertChat(chat), (error: unknown) => {
-        if (error instanceof RpcError && (error.code === 'not_found' || error.code === 'forbidden' || error.code === 'bad_request')) return undefined;
-        throw error;
-      })
-      .finally(() => { fetching.delete(id); });
-    fetching.set(id, request);
-  }
+  const viewer = session.peek(), pending = fetching.get(id);
+  if (pending && pending.viewer === viewer) return pending.request;
+  // A get only fills a gap. A newer event wins, and after removal or reconnect this
+  // request must neither fill the gap again nor retire another get under the same id.
+  const pendingHere = () => fetching.get(id)?.request === request;
+  const current = () => pendingHere() && viewer === session.peek();
+  const request: Promise<ConversationSummary | undefined> = rpc.call('chats.get', { id })
+    .then((chat) => {
+      if (!current()) return undefined;
+      return conversationMap.peek().get(id) ?? upsertChat(chat);
+    }, (error: unknown) => {
+      if (!current()) return undefined;
+      if (error instanceof RpcError && (error.code === 'not_found' || error.code === 'forbidden' || error.code === 'bad_request')) return undefined;
+      throw error;
+    })
+    .finally(() => { if (pendingHere()) fetching.delete(id); });
+  fetching.set(id, { viewer, request });
   return request;
 }
 
@@ -183,8 +191,10 @@ function keepOpenChat(list: ConversationSummary[], current?: () => boolean): Con
   const open = shownConversationId.value;
   const held = open && !list.some((chat) => chat.id === open) ? conversationMap.value.get(open) : undefined;
   if (!held) return list;
-  rpc.call('chats.get', { id: held.id }).then((chat) => { if (!current || current()) upsertChat(chat, false); }, (error: unknown) => {
-    if (current && !current()) return;
+  const viewer = session.peek();
+  const stillHeld = () => viewer === session.peek() && (!current || current()) && conversationMap.peek().get(held.id) === held;
+  rpc.call('chats.get', { id: held.id }).then((chat) => { if (stillHeld()) upsertChat(chat, false); }, (error: unknown) => {
+    if (!stillHeld()) return;
     if (error instanceof RpcError && (error.code === 'not_found' || error.code === 'forbidden')) removeById(conversations, held.id);
   });
   return [...list, held];
@@ -254,6 +264,7 @@ export async function loadAll(): Promise<void> {
   const attempt = desktopPort && beginDesktopLoad(desktopPort);
   const current = attempt?.current;
   if (current && !current()) return;
+  fetching.clear(); // a previous connection cannot fill a gap on this one
   newEpoch(); // a (re)connect: the lines held here may carry another PC's seqs now
   const local = readsLocal(); // a phone app: chats, lines, tasks, agents and people are its local store's
   clearTimeout(retryLoad); retryLoad = undefined;

@@ -91,7 +91,11 @@ export class ChatServiceImpl implements ChatService {
   }
 
   summary(id: string): ConversationSummary {
-    return buildSummaries([this.require(id)], this.repos())[0];
+    return this.summaries([this.require(id)])[0];
+  }
+
+  summaries(conversations: Conversation[]): ConversationSummary[] {
+    return buildSummaries(conversations, this.repos());
   }
 
   members(id: string): Member[] {
@@ -438,7 +442,7 @@ export function buildSummaries(conversations: Conversation[], repos: { conversat
     if (last) summary.last = last; // whole: the client reads its preview from the chat's list, where it puts this row
     const note = repos.messages.note(conversation.id, last?.seq ?? 0);
     if (note) summary.note = note;
-    if (rooms.has(conversation.id)) summary.task = true;
+    Object.assign(summary, rooms.get(conversation.id)); // task, and for a room agents share: shared, displayTitle
     const draft = drafts.get(conversation.id);
     if (draft) summary.draft = draft;
     return summary;

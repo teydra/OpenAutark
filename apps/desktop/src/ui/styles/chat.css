@@ -76,6 +76,7 @@
 .chat-list .team-activity { margin-top: 14px; } /* the chat list's folded section */
 .section-toggle { display: flex; align-items: center; gap: 6px; width: 100%; min-height: 36px; padding: 0 16px 0 20px; color: var(--muted); font-size: calc(12px * var(--ui-text, 1)); text-align: left; }
 .section-toggle:hover { color: var(--secondary); }
+.agent-pairs > .section-toggle { padding-left: 32px; } /* inside Team activity: the chats of two agents (ui/chat/team-activity.ts) */
 /* Entwurf 2b: agents found by the chat search – name, role, team, and "Message" (opens the 1:1) */
 .people-hit { display: flex; align-items: center; gap: 8px; padding: 0 14px 0 0; }
 .people-hit:hover { background: var(--hover); }

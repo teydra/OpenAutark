@@ -8,12 +8,23 @@
 //  - 'main': every other chat.
 // Owns: the section rule. Never: filters archived chats, orders lists or reads any store.
 
+import { HUMAN_ID } from '../ids.ts';
 import type { ConversationSummary } from '../model/chat.ts';
 
 export type ChatSection = 'main' | 'team' | 'system';
 
 /** What the rule looks at: the chat's settings and its members (left members may be included). */
-export type SectionInput = Pick<ConversationSummary, 'settings' | 'members'>;
+export type SectionInput = Pick<ConversationSummary, 'settings' | 'members' | 'readOnly'>;
+
+/** The sidebar is narrower than read access: my own chats, and rooms of agents only. A colleague's
+ *  own room stays theirs even when they leave. The window sees itself as 'human' (people/perspective.ts);
+ *  the runtime has the stored ids and passes the viewer. This does not change delivery or access. */
+export function sidebarChat(chat: SectionInput, viewer: string = HUMAN_ID): boolean {
+  if (chat.readOnly || chatSection(chat) === 'system' || (chat.settings.hiddenFromList && hasActiveHuman(chat))) return false;
+  const members = chat.members.filter((member) => member.leftAt === undefined);
+  return members.some((member) => member.memberId === viewer && member.kind === 'human')
+    || (!chat.settings.peopleChat && members.length > 0 && members.every((member) => member.kind === 'agent'));
+}
 
 export function chatSection(chat: SectionInput): ChatSection {
   if (chat.settings.system || chat.settings.room) return 'system';

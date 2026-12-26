@@ -21,7 +21,7 @@
 // Owns: these checks (SQL reads, the org's spaces). Never: writes, events or a check based on what a client claims.
 
 import { HUMAN_ID } from '../../shared/ids.ts';
-import type { Conversation, Message } from '../../shared/model/chat.ts';
+import type { Conversation, ConversationSummary, Message } from '../../shared/model/chat.ts';
 import type { Agent } from '../../shared/model/org.ts';
 import type { Person } from '../../shared/model/people.ts';
 import type { Task } from '../../shared/model/tasks.ts';
@@ -67,7 +67,7 @@ const OWNER_IN = `EXISTS (SELECT 1 FROM members o WHERE o.conversation_id = c.id
  * no CEO); not the owner's own (his marked default 1:1, or one he is in with
  * at most one other). A bridged outside contact ('ext:…') is the chat's channel, not a partner (chat/members-change.ts).
  */
-const COMPANY_CHAT = `json_extract(c.settings, '$.system') IS NULL AND COALESCE(json_extract(c.settings, '$.peopleChat'), 0) = 0
+export const COMPANY_CHAT = `json_extract(c.settings, '$.system') IS NULL AND COALESCE(json_extract(c.settings, '$.peopleChat'), 0) = 0
   AND NOT (${OWNER_IN} AND (COALESCE(json_extract(c.settings, '$.direct'), 0) = 1
     OR (SELECT COUNT(*) FROM members n WHERE n.conversation_id = c.id AND n.left_at IS NULL AND n.member_id NOT LIKE 'ext:%') <= 2))
   AND (${OWNER_IN} OR NOT EXISTS (SELECT 1 FROM members p WHERE p.conversation_id = c.id AND p.left_at IS NULL AND substr(p.member_id, 1, 4) = 'per_'
@@ -161,6 +161,15 @@ export function readableTasksSql(personId: string): { sql: string; params: strin
           ELSE NOT (t.assignee_kind = 'human' AND COALESCE(t.assignee_id, '${HUMAN_ID}') = '${HUMAN_ID}') END))`,
     params: [personId, personId, personId, personId, personId],
   };
+}
+
+/** A company chat may be readable even though its task is not. Never advertise that task or its title in a chat event. */
+export function roomForPerson(db: Db, personId: string, chat: ConversationSummary): ConversationSummary {
+  if (!chat.shared) return chat;
+  const { sql, params } = readableTasksSql(personId);
+  if (db.get(`SELECT 1 FROM tasks t WHERE t.id = ? AND ${sql}`, [chat.id, ...params])) return chat;
+  const { shared: _shared, displayTitle: _title, ...plain } = chat;
+  return plain;
 }
 
 /** The video a stored blob is the light copy of (media.preview_file_id), if it is one. */

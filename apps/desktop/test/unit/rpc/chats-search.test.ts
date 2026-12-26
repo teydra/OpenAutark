@@ -75,6 +75,30 @@ for (const ranked of [false, true]) {
   });
 }
 
+test('sidebar search skips other people’s chats before filling its limit; scoped access stays the same', async t => {
+  const f = fixture(t);
+  const member = f.join('member');
+  const first = f.post(f.chat(['ag_tom']));
+  const other = f.chats.create({ title: 'Private garden', createdBy: member.personId, people: [member.personId], humans: false, agentIds: ['ag_tom'] });
+  for (let i = 0; i < 6; i++) {
+    f.clock.advance(1);
+    f.chats.send({ conversationId: other.id, authorId: 'ag_tom', body: 'orchid' });
+  }
+  const params = { text: 'orchid', sidebar: true, limit: 1 };
+  assert.deepEqual((await f.search(owner, params)).map(hit => hit.message.id), [first.id]);
+  assert.deepEqual((await f.search(member, params)).map(hit => hit.message.conversationId), [other.id]);
+  assert.equal((await f.search(owner, { ...params, sidebar: false }))[0]?.message.conversationId, other.id);
+  assert.equal((await f.search(owner, { ...params, conversationId: other.id }))[0]?.message.conversationId, other.id);
+});
+
+test('a hidden personal chat has no sidebar hit but can still be searched inside', async t => {
+  const f = fixture(t);
+  const { id } = f.chats.create({ title: 'Notes', createdBy: 'human', agentIds: ['ag_tom'], settings: { hiddenFromList: true } });
+  f.post(id);
+  assert.deepEqual(await f.search(owner, { text: 'orchid', sidebar: true }), []);
+  assert.equal((await f.search(owner, { text: 'orchid', conversationId: id })).length, 1);
+});
+
 test('chats.search rejects unbound, ambiguous and inactive callers before reading chats', async t => {
   const f = fixture(t);
   const person = f.join('member');

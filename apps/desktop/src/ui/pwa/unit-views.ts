@@ -84,6 +84,7 @@ export function chatOf(row: Row, facts: ChatFacts): ConversationSummary {
     return !!task && (giverOf(task) === HUMAN_ID || !!task.ledger.givers?.includes(HUMAN_ID));
   };
   const unread = counts ? stored.slice(at + 1).filter((line) => (!line.silent || news(line)) && line.state !== 'streaming' && line.authorId !== HUMAN_ID && !callLine(line)) : [];
+  const room = facts.tasks.get(String(row.id));
   const important = unread.filter((line) => line.priority === 'important' && !isFinished(line)).length;
   return compact({
     ...toConversation(row),
@@ -94,8 +95,13 @@ export function chatOf(row: Row, facts: ChatFacts): ConversationSummary {
     ...(important ? { importantUnread: important } : {}),
     ...(onlyFinished(unread) ? { finished: true as const } : {}),
     openTasks: facts.openTasks,
-    ...(facts.tasks.has(String(row.id)) ? { task: true as const } : {}),
+    ...(room ? { task: true as const, ...(members.length && members.every((member) => member.kind === 'agent') && sharedBy(stored) ? { shared: true as const, displayTitle: room.title } : {}) } : {}),
   });
+}
+
+/** Two or more agents wrote text among `lines` – the PC's rule (runtime/chat/shared-rooms.ts) over the lines this phone holds. */
+function sharedBy(lines: readonly Message[]): boolean {
+  return new Set(lines.filter((line) => line.kind === 'text' && line.authorKind === 'agent').map((line) => line.authorId)).size >= 2;
 }
 
 /** The person's read mark as the chat's row carries it (its members' read_id – the 'reads' unit is newer when there is one). */

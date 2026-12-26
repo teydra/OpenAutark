@@ -2,7 +2,8 @@
 // tool (tools/builtin/chat-send.ts), so both reach the same rooms with the same rules: a task's id is its own thread
 // (tasks/thread.ts – made or joined now; a part's id is its top task's room and the line names the part), anything else
 // must be a chat the agent is a member of. Level: 'push' = priority 'important', 'quiet' = silent; in a task's room a line
-// without a level is quiet unless it asks (an ask block or an app to-do – asks()). Files are workspace paths, file ids or
+// without a level is quiet unless it asks (an ask block or an app to-do – asks()), and a colleague addressed with an opening "@Name," joins the
+// room first (bringNamed; owner 26.12.2026: the work on one feature in one chat, not in many 1:1s). Files are workspace paths, file ids or
 // stored-at paths (media/outputs.ts importFiles); one that cannot be attached is named, the text goes out without it.
 // A text that starts with ":finished:" is posted as a finished line (shared/text/chat-marks.ts), unless it is quiet, asks something or a to-do of this agent in that chat still waits on a person.
 // Ask blocks and ```app todo blocks of the posted line become to-dos (todos()); a failing to-do step is only logged.
@@ -12,7 +13,11 @@
 import type { RuntimeServices } from '../contracts.ts';
 import type { Message } from '../../shared/model/chat.ts';
 import { appTodosOf, uiBlocksOf } from '../../shared/blocks/parse.ts';
+import { HUMAN_ID } from '../../shared/ids.ts';
 import { asks, FINISHED_SIGN, FINISHED_WORD, finishedBody, takeFinished } from '../../shared/text/chat-marks.ts';
+import { foldText } from '../../shared/text/normalize.ts';
+import { memberName } from '../chat/titles.ts';
+import { mentionCandidates } from '../chat/mentions.ts';
 import { importFiles } from '../media/outputs.ts';
 import { isTaskRoom, threadOf } from '../tasks/thread.ts';
 
@@ -48,6 +53,27 @@ function targetOf(services: RuntimeServices, agentId: string, to: string): LineT
   return memberOf(to) ? { conversationId: to, taskRoom: false } : { notMember: true };
 }
 
+/**
+ * Only a direct address invites a new agent to read the whole thread. An @ in a quote, a code example or the middle
+ * of a sentence is not an invitation. Include the writer and people in the name check; never guess between names.
+ * The usual chat rules still handle mentions of members. An invitation that fails must not look like a delivered line.
+ */
+function bringNamed(services: RuntimeServices, agentId: string, conversationId: string, body: string): void {
+  const address = /^@([^@,:\r\n]+)[,:]/.exec(body.trimStart())?.[1];
+  if (!address) return;
+  const here = services.chats.members(conversationId).filter((one) => !one.leftAt);
+  const ids = new Set([HUMAN_ID, ...here.map((one) => one.memberId)]);
+  for (const agent of services.org.list()) if (!agent.archivedAt) ids.add(agent.id);
+  const names = mentionCandidates([...ids].map((memberId) => ({ memberId })), '', (id) => memberName(services, id) ?? '', services.settings);
+  const name = foldText(address);
+  const matches = new Set(names.filter((one) => foldText(one.name.trim()) === name).map((one) => one.id));
+  if (matches.size > 1) throw new Error('More than one colleague has that name. Use a unique name to invite a colleague.');
+  const [id] = matches;
+  if (!id || id === HUMAN_ID || id === agentId || here.some((one) => one.memberId === id)) return;
+  threadOf(services, conversationId, id);
+  if (!services.chats.members(conversationId).some((one) => one.memberId === id && !one.leftAt)) throw new Error('The named colleague could not join this task.');
+}
+
 /** Posts one line of `agentId` into the target's chat; `fileErrors` names files that could not be attached. */
 export async function postLine(services: RuntimeServices, input: {
   agentId: string; runId: string; to: string; target: { conversationId: string; taskRoom: boolean }; level: ChatLevel; body: string; files: readonly string[];
@@ -57,6 +83,7 @@ export async function postLine(services: RuntimeServices, input: {
   const files = input.files.length ? await importFiles(services, input.agentId, input.files) : undefined;
   const quiet = input.level === 'quiet' || (taskRoom && input.level === 'normal' && !asks(input.body)); // a task's room: quiet by default
   const marked = markedLine(input.body, input.level, { s: services, agentId: input.agentId, conversationId });
+  if (taskRoom) bringNamed(services, input.agentId, conversationId, marked.body);
   const message = services.chats.send({
     conversationId, body: marked.body, authorId: input.agentId, authorKind: 'agent', runId: input.runId,
     priority: input.level === 'push' ? 'important' : 'normal', silent: quiet,

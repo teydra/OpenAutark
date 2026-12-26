@@ -6,14 +6,14 @@
 // runtime, reads the store, or defines the main/team rule (shared/text/chat-sections.ts).
 
 import type { ConversationSummary } from '../../shared/model/chat.ts';
-import { chatSection } from '../../shared/text/chat-sections.ts';
+import { chatSection, sidebarChat } from '../../shared/text/chat-sections.ts';
 
 export type ListSection = 'main' | 'team' | 'archived';
 
-/** The list section a chat shows in; undefined for a system chat (in no list). */
-export function listSection(chat: Pick<ConversationSummary, 'settings' | 'members' | 'archivedAt'>): ListSection | undefined {
+/** The list section a chat shows in; never another person's chat, even in the archive. */
+export function listSection(chat: Pick<ConversationSummary, 'settings' | 'members' | 'archivedAt' | 'readOnly'>): ListSection | undefined {
   const section = chatSection(chat);
-  if (section === 'system') return undefined;
+  if (section === 'system' || !sidebarChat(chat)) return undefined;
   return chat.archivedAt !== undefined ? 'archived' : section;
 }
 

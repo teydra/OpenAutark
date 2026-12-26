@@ -43,7 +43,7 @@ test('Team activity: agent rooms stay listed after a reload; the To-do chat is i
   page.on('pageerror', (error) => errors.push(error.message));
   page.on('console', (message) => { if (message.type() === 'error') errors.push(message.text()); });
   await page.waitForSelector('.shell', { timeout: 60_000 });
-  const size = (width, height) => app.evaluate(({ BrowserWindow }, [w, h]) => { const [win] = BrowserWindow.getAllWindows(); win.setSize(w, h); }, [width, height]);
+  const size = (width, height) => app.evaluate(({ BrowserWindow }, [w, h]) => { const [win] = BrowserWindow.getAllWindows(); win.setMinimumSize(320, 480); win.setSize(w, h); }, [width, height]);
   await size(1280, 820);
   const go = (hash) => page.evaluate((target) => { location.hash = target; }, hash);
   const shot = async (name) => { await page.waitForTimeout(400); await page.screenshot({ path: path.join(shots, `${name}.png`) }); };
@@ -65,22 +65,45 @@ test('Team activity: agent rooms stay listed after a reload; the To-do chat is i
   assert.equal(task.assigneeId, manager.id, 'the Manager\'s own to-do');
   await rpc.call('tasks.finish', { id: task.id });
 
-  // The human leaves another chat; a to-do creates the To-do chat.
+  // A notice can still be on screen when the person leaves its chat on another device.
   const left = await rpc.call('chats.create', { title: 'Old project', agentIds: [manager.id] });
-  await rpc.call('messages.send', { conversationId: left.id, body: 'Notes about the quarterly offsite' });
+  const ownRow = page.locator('.chat-list .chat-rows .row-title', { hasText: 'Old project' });
+  const fromOtherChat = async (text) => {
+    await go('#/chat/' + first.id);
+    await page.waitForFunction((id) => location.hash === '#/chat/' + id, first.id);
+    await ownRow.waitFor({ timeout: 15_000 });
+    const body = 'Please [[tool:chat.send ' + JSON.stringify({ to: left.id, text, push: true }) + ']]';
+    await rpc.call('messages.send', { conversationId: first.id, body });
+    const note = page.locator('.status-note[data-notice^="toast-"]', { hasText: text });
+    const open = note.getByRole('button', { name: 'Open', exact: true });
+    await open.waitFor({ timeout: 20_000 });
+    return { note, open };
+  };
+  const current = await fromOtherChat('First venue confirmed');
+  await current.open.click();
+  await page.waitForFunction((id) => location.hash === '#/chat/' + id, left.id);
+  await current.note.waitFor({ state: 'detached' });
+  const stale = await fromOtherChat('Second venue confirmed');
   await rpc.call('chats.members', { id: left.id, remove: ['human'] });
+  await ownRow.waitFor({ state: 'detached', timeout: 5_000 });
+  await stale.open.waitFor({ state: 'detached', timeout: 5_000 });
+  assert.ok(await stale.note.isVisible(), 'Open was removed before the notice expired');
+  assert.equal(await page.evaluate(() => location.hash), '#/chat/' + first.id);
+  await stale.note.getByRole('button', { name: 'Dismiss' }).click();
   await rpc.call('settings.update', { day: { aiHelps: false } }); // the person's own to-do
   await rpc.call('tasks.addLine', { text: 'Sign the delivery note', clientId: 'ui-note' }); // tasks rebuild P2: a to-do opens no chat
   await rpc.call('settings.update', { day: { aiHelps: true } });
 
   // A reload loads the chat snapshot afresh (no conversation.upserted from this connection).
+  await page.evaluate(() => localStorage.setItem('wf.teamActivityOpen', '1')); // an older window left it open
   await page.reload();
   await page.waitForSelector('.shell', { timeout: 60_000 });
   await go('#/chats');
-  const teamSection = page.locator('.chat-list .team-activity');
+  const teamSection = page.locator('.chat-list .team-activity:not(.older-chats):not(.archived-chats)');
   await teamSection.waitFor({ timeout: 20_000 });
-  const toggle = teamSection.locator('.section-toggle');
-  if ((await toggle.getAttribute('aria-expanded')) !== 'true') await toggle.click();
+  const toggle = teamSection.locator(':scope > .section-toggle');
+  assert.equal(await toggle.getAttribute('aria-expanded'), 'false', 'Team activity always starts closed');
+  await toggle.click();
   await teamSection.locator('.row-title', { hasText: exactly('Launch research') }).waitFor({ timeout: 15_000 });
   assert.equal(await teamSection.locator('.row-title', { hasText: exactly('Old project') }).count(), 1, 'the room the human left is under Team activity');
   const mainRows = page.locator('.chat-list .chat-rows .row-title');
@@ -102,6 +125,34 @@ test('Team activity: agent rooms stay listed after a reload; the To-do chat is i
   await roomEntry.waitFor({ timeout: 10_000 });
   assert.equal((await roomEntry.locator('.menu-hint').textContent())?.trim(), 'Team activity');
   await shot('team-02-palette-light');
+
+  // The dialog stays open with the same query. It must not keep an old name or a row no longer listed.
+  const fresh = await rpc.call('chats.create', { title: 'Launch outline', agentIds: [manager.id] });
+  const outline = page.locator('.palette-label').filter({ hasText: exactly(`${manager.name} · Launch outline`) });
+  const revised = page.locator('.palette-label').filter({ hasText: exactly(`${manager.name} · Launch revised`) });
+  await outline.waitFor({ timeout: 10_000 });
+  await rpc.call('chats.update', { id: fresh.id, title: 'Launch revised' });
+  await revised.waitFor({ timeout: 10_000 });
+  assert.equal(await outline.count(), 0, 'old title gone');
+  // Without touching the arrow keys, the first match is selected. Enter must not follow its replacement.
+  await palette.fill('revised');
+  const selected = page.locator('.palette-row[aria-selected="true"]');
+  await selected.filter({ hasText: 'Launch revised' }).waitFor();
+  const backup = await rpc.call('chats.create', { title: 'Launch revised backup', agentIds: [manager.id] });
+  const other = page.locator('.palette-label').filter({ hasText: exactly(manager.name + ' · Launch revised backup') });
+  await other.waitFor();
+  const beforeEnter = page.url();
+  await rpc.call('chats.archive', { id: fresh.id });
+  await revised.waitFor({ state: 'detached', timeout: 10_000 });
+  assert.ok(await other.isVisible());
+  assert.equal(await selected.count(), 0);
+  await palette.press('Enter');
+  assert.ok(await palette.isVisible());
+  assert.equal(page.url(), beforeEnter);
+  await rpc.call('chats.archive', { id: backup.id });
+  await palette.fill('Launch');
+  await roomEntry.waitFor();
+  assert.ok(await roomEntry.isVisible(), 'palette stayed open');
   await page.keyboard.press('Escape');
 
   await go('#/chats');
@@ -115,6 +166,44 @@ test('Team activity: agent rooms stay listed after a reload; the To-do chat is i
   await shot('team-05-room-dark');
   await size(640, 480);
   await shot('team-06-room-640x480');
+
+  await size(1280, 820);
+  await go('#/chats');
+  const personal = page.locator('.chat-list .chat-rows .chat-row-open', { has: page.locator('.row-title', { hasText: exactly(first.title || manager.name) }) }).first();
+  await personal.waitFor();
+  if (await toggle.getAttribute('aria-expanded') !== 'true') await toggle.click();
+  await personal.click();
+  await page.waitForFunction((id) => location.hash.includes(id), first.id);
+  const closed = teamSection.locator(':scope > .section-toggle[aria-expanded="false"]');
+  await closed.waitFor();
+  await toggle.click();
+  await page.getByRole('button', { name: 'Search chats' }).click();
+  const search = page.locator('.sidebar .frame-header-search');
+  await search.fill('a');
+  await teamSection.locator('.row-title', { hasText: exactly('Launch research') }).waitFor();
+  await personal.click(); // the same chat is already active on the desktop
+  await closed.waitFor();
+  await search.waitFor({ state: 'detached' });
+  await go('#/chats');
+  await closed.waitFor();
+  assert.equal(await teamSection.locator('.chat-row').count(), 0, 'entering my own chat folded Team activity shut');
+
+  // At phone width the list goes away completely. Use the actual Back button both times.
+  await size(390, 844);
+  await page.locator('.mobile-shell .chat-list').waitFor();
+  const back = page.locator('.mobile-main .chat-header').getByRole('button', { name: 'Back', exact: true });
+  await closed.click();
+  await teamSection.locator('.chat-row-open', { has: page.locator('.row-title', { hasText: exactly('Launch research') }) }).click();
+  await page.waitForFunction((id) => location.hash.includes(id), room.id);
+  await back.click();
+  await personal.waitFor();
+  if (await toggle.getAttribute('aria-expanded') !== 'true') await toggle.click();
+  await personal.click();
+  await page.waitForFunction((id) => location.hash.includes(id), first.id);
+  await back.click();
+  await closed.waitFor();
+  assert.equal(await teamSection.locator('.chat-row').count(), 0, 'Back from my own chat leaves the team folded');
+  await shot('team-07-back-from-own-phone');
 
   t.diagnostic(`screenshots: ${shots}`);
   const relevant = errors.filter((text) => !/Autofill|DevTools|Electron Security Warning/i.test(text));

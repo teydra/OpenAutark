@@ -114,6 +114,8 @@ export interface ChatService {
   list(options?: { includeHidden?: boolean; search?: string; forMember?: string; threads?: boolean }): ConversationSummary[];
   get(id: string): Conversation | undefined;
   summary(id: string): ConversationSummary;
+  /** Already read conversations, in the same order, sharing the list lookups. */
+  summaries(conversations: Conversation[]): ConversationSummary[];
   members(id: string): Member[];
   /** `settings` (C2): applied at creation, so a hidden or system chat never shows in the main list first. `id` (runtime only): a task's thread is made with its task's id (tasks/thread.ts). */
   create(input: { id?: string; title?: string; agentIds: string[]; humans?: boolean; people?: string[]; createdBy: string; spaceId?: string; lead?: string; settings?: Partial<ConversationSettings> }): Conversation; // people (F-52): person ids, members as 'human'

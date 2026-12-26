@@ -66,6 +66,8 @@ export interface Conversation {
 
 /** List row projection: what the chat list needs without loading messages. */
 export interface ConversationSummary extends Conversation {
+  /** This viewer may read another CEO's chat by id but it never becomes one of their own. */
+  readOnly?: boolean;
   members: Member[];
   unread: number;
   /** B-041: how many of the unread messages are marked important (priority 'important'); left out when none. */
@@ -81,9 +83,11 @@ export interface ConversationSummary extends Conversation {
   note?: Message;
   /** A task's room: a task with this id exists (computed by the runtime, chat/service.ts – never read from the id's form). */
   task?: true;
+  /** An agent-only task room two or more agents write in (runtime/chat/shared-rooms.ts): the window lists it under "Team activity". */
+  shared?: true;
   openTasks: number;
   draft?: string;
-  /** chats.list and chats.get only: the chat's name as this caller sees it (shared/text/chat-names.ts displayTitle). */
+  /** chats.list and chats.get: the chat's name as this caller sees it (shared/text/chat-names.ts displayTitle; a task's room: the task's title). A `shared` room always carries it. */
   displayTitle?: string;
 }
 

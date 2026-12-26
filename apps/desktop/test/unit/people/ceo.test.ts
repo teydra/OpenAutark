@@ -15,6 +15,7 @@ import { createHandlerTable } from '../../../src/runtime/rpc/handlers/index.ts';
 import { register as notes } from '../../../src/runtime/rpc/handlers/notes.ts';
 import { allowedScope } from '../../../src/runtime/rpc/table.ts';
 import { companyChat, isCeo, readsTask } from '../../../src/runtime/people/access.ts';
+import { threadOf } from '../../../src/runtime/tasks/thread.ts';
 import { personRights } from '../../../src/runtime/people/events.ts';
 import { PersonTokens } from '../../../src/runtime/people/tokens.ts';
 import { Org } from '../../../src/runtime/org/service.ts';
@@ -38,6 +39,26 @@ async function withCeo() {
   const ceo = new TestClient(r.server, { ...scope, secure: true });
   return { r, anna, ben, saved, scope, ceo };
 }
+
+test('a readable agent conversation does not advertise an unreadable task or its title', async (t) => {
+  const { r, anna, ceo } = await withCeo();
+  t.after(() => r.cleanup());
+  const origin = r.chats.create({ agentIds: ['ag_manager'], createdBy: 'human', title: '' });
+  const task = await r.tasks.createTo({ conversationId: origin.id, title: 'Private errand', createdBy: 'ag_manager' }, 'ag_research');
+  const { id } = threadOf(r.services, task.id, 'ag_manager');
+  for (const authorId of ['ag_manager', 'ag_research']) r.chats.send({ conversationId: id, authorId, body: 'orchid' });
+  assert.equal(companyChat(r.db, id), true);
+  assert.equal(readsTask(r.db, anna.person.id, task), false);
+  const own = await r.owner.call<ConversationSummary>('chats.get', { id });
+  assert.deepEqual([own.shared, own.displayTitle], [true, task.title]);
+  const seen = await ceo.call<ConversationSummary>('chats.get', { id });
+  assert.deepEqual([seen.shared, seen.displayTitle], [undefined, undefined]);
+  const rows = await ceo.call<ConversationSummary[]>('chats.list', { includeHidden: true, rooms: true });
+  assert.equal(rows.some((chat) => chat.id === id), false);
+  assert.deepEqual(await ceo.call('chats.search', { text: 'orchid', sidebar: true }), []);
+  const inside = await ceo.call<{ conversationTitle: string }[]>('chats.search', { text: 'orchid', conversationId: id });
+  assert.deepEqual(inside.map((hit) => hit.conversationTitle), ['', '']);
+});
 
 const CEO_ONLY = ['agents.archive', 'agents.create', 'agents.instructions', 'agents.newPortrait', 'agents.restore', 'agents.templates', 'agents.update', 'agents.voices',
   'people.remove', 'people.removeDevice', 'people.revoke', 'people.save'];
