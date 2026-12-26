@@ -77,7 +77,7 @@ export function planLine(s: RuntimeServices): PlanLine {
       assertCurrent(s, seat, exact);
       return runOnce(s, seat.model.engine, { account: seat.account, model: seat.model.model, effort: seat.effort }, {
         system: question.system,
-        ...(seat.model.provider === 'claude' ? { finalResultOnly: true } : {}),
+        finalResultOnly: true,
         ...(exact ? { exact: true, exactEffort: true } : {}),
         input: [{ type: 'text', text: one ? question.messages[question.messages.length - 1].content : asText(question.messages) }],
         signal: AbortSignal.any([signal, full.signal]),

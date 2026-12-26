@@ -26,6 +26,18 @@ async function line(play: Parameters<typeof program>[1], accounts = [claude], op
   return { h, ...claudeCode, moon, used, lines, bill, ask };
 }
 
+test('a Codex worker also requests only completed results, not discarded commands', async () => {
+  const h = await company([plan('acc_codex', 'codex')]);
+  const { turns } = program(h.engine('codex'), (turn) => speaks(turn, ['123'], { text: '124' }));
+  const moon = openMoonLine(h.services, { pause: noPause });
+  try {
+    const lines: string[] = [];
+    assert.equal(await moon.ask(question({ onLine: (one) => lines.push(one) }), bills()), '124');
+    assert.equal(turns[0].finalResultOnly, true);
+    assert.deepEqual(lines, ['124']);
+  } finally { moon.close(); }
+});
+
 test('the work goes on in one conversation: a step says only its new message', async () => {
   const t = await line((turn) => speaks(turn, ['cli', 'ck 1'], kept));
   assert.equal(await t.ask({ messages: first }), 'click 1');
