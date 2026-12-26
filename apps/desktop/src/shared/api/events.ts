@@ -41,7 +41,7 @@ export interface EventMap {
   'message.updated': Message;
   'message.removed': { id: string; conversationId: string };
   /** The chat's messages from before this time went at the daily clean-up (runtime/chat/old-lines.ts). */
-  'messages.oldRemoved': { conversationId: string; before: number };
+  'messages.oldRemoved': { conversationId: string; chatRef?: string; before: number };
   /** B-081: the ringing and running calls changed (shared/model/call.ts LiveCall; topic 'chats': every device of the person). */
   'calls.live': { calls: LiveCall[] };
   /** 1.1.33: the person took calls out of the Calls page's list, here or on another PC of theirs: read calls.recent again (topic 'chats'). */
