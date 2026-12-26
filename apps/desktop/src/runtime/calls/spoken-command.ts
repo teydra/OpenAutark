@@ -43,7 +43,7 @@ import { closes, reportedEnding, type AskClosing, type Closing } from './spoken-
 import { spokenPlaces, TOTAL_MS, type ReadSpoken } from './spoken-model.ts';
 import type { ReadingAsk, SpokenPlace, SpokenReading } from './spoken-reading.ts';
 import { alike, AROUND, ENDS, fromOrder, heardNames, NAME_WORDS, NO, orderIn, refused, saysMore, tellsOn, uncalled, unheard, untaken, unwritten, VERY_SURE } from './spoken-whom.ts';
-import { asksToRing, COMMAND_WORDS, ended, FILLER, givenUp, lastSentence, nearlyEnded, notes, opened, pieces, plain, RINGS, ringsMe, saidFirst, saysSo, STOP_WORDS, stops, theyRing, verb } from './spoken-words.ts';
+import { asksToRing, COMMAND_WORDS, ended, FILLER, lastSentence, nearlyEnded, notes, opened, orderForDraft, pieces, plain, RINGS, ringsMe, saidFirst, saysSo, STOP_WORDS, stops, theyRing, verb } from './spoken-words.ts';
 
 type S = Pick<RuntimeServices, 'chats' | 'decisions'> & NameDeps & Partial<Pick<RuntimeServices, 'log' | 'tasks' | 'db' | 'clock' | 'settings'>>;
 
@@ -208,8 +208,8 @@ async function commandOf(s: S, input: SpokenInput, chats: readonly ConversationS
     if (!reading.back && !input.places) return '';
     const own = pieces(text), among = target ? [target] : [];
     const from = own.findLastIndex((piece) => heardNames(plain(piece), among).length > 0);
-    const order = own.slice(Math.max(0, from)).filter((piece, n) => !n || !givenUp(piece));
-    return !reading.back && saysMore(plain(order.join('')), [...among, ...others]) ? text : keptOf(text, reading, target);
+    const order = orderForDraft(own.slice(Math.max(0, from)));
+    return !reading.back && (!order || saysMore(order, [...among, ...others])) ? text : keptOf(text, reading, target);
   };
   /** The call the model is sure of – unless nobody can hear which of two was meant. What they are to be told stays on the phone: "Call Thomas and tell him that the offer is ready." */
   const callOf = (target: CallTarget, reading: SpokenReading, text: string): SpokenCommand => {

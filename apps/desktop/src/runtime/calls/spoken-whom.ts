@@ -195,6 +195,14 @@ export function unheard(target: CallTarget, all: readonly CallTarget[], text: st
     const gone = cut.findIndex((piece, n) => n > Math.max(0, order) && (givenUp(piece) || (!/\?\s*$/.test(piece) && takesBack(parts, n, all))));
     return gone < 0 ? undefined : heardNames(parts.slice(gone).flat(), all).map((hit) => hit.target);
   }
+  // "Call Thomas. Never mind. Thomas is busy." Mentioning him again does not renew the order.
+  const first = parts.findIndex((part) => name(part));
+  const drop = cut.findLastIndex((piece, n) => n > first && n < at && (givenUp(piece) || takesBack(parts, n, all)));
+  if (drop >= 0 && !parts.slice(drop + 1).some((part, n) => {
+    const hit = name(part);
+    return hit && verb(part, [hit.from]) && !ringsMe(part) && !theyRing(cut[drop + 1 + n], hit.from, hit.count)
+      && part.every((word, i) => FILLER.has(word) || (i >= hit.from && i < hit.from + hit.count));
+  })) return heardNames(parts.slice(drop).flat(), all).map((hit) => hit.target);
   let rest = parts[at];
   for (let hit = name(rest); hit; hit = name(rest)) rest = rest.slice(hit.from + hit.count);
   const behind = [rest, ...parts.slice(at + 1)];

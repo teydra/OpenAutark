@@ -262,6 +262,15 @@ export function givenUp(piece: string, said = plain(piece)): boolean {
   return LETS_BE.test(said.join(' ')) || (said.some(no) && said.every((word) => no(word) || AH.test(word) || AH_ABROAD.test(word)) && !/\?\s*$/.test(piece));
 }
 
+/** Judge an order without a pure cancellation. With anything else beside it, keep the whole draft (undefined):
+ * "No, never mind. Buy milk." lost the shopping list when only "never mind" was cut out before counting the words. */
+export function orderForDraft(order: readonly string[]): string[] | undefined {
+  const [first, ...tail] = order;
+  if (!tail.some((piece) => givenUp(piece))) return plain(order.join(''));
+  const aside = (word: string) => AH.test(word) || AH_ABROAD.test(word) || /^(actually|ok|okay|no|nein|nee?)$/.test(word);
+  return tail.every((piece) => givenUp(piece) || plain(piece).every(aside)) ? plain(first) : undefined;
+}
+
 /** The words up to the last sentence, and that sentence. */
 export function lastSentence(words: string): { before: string; last: string } {
   const at = Math.max(0, words.search(/[^.!?…\n]+[.!?…\s]*$/u));
