@@ -59,6 +59,8 @@ interface Session {
   /** The device's call in this chat (its lines carry this id) and who holds its row (shared/model/call.ts callHolder). */
   callId: string;
   holder?: string;
+  /** This device's Join. A newer Join on the same device must survive our late close. */
+  stay?: string;
   agentId: string;
   model: string;
   /** The provider session's place in the call's voice seam: whether the hub holds it, and its release. */
@@ -113,6 +115,7 @@ export class RealtimeCalls {
     for (const one of stale) this.end(one, TAKEN_OVER); // its late close no longer finds it and ends nothing
     const callId = take ?? this.deps.log.start(conversationId, device, signal, undefined, { handoff: true }); // calls.realtimeOpen is the call button's tap (call-start.ts): an explicit Join
     const session: Session = { id: newId('rts', this.s.clock.now()), conversationId, device, callId, holder: take ? undefined : this.deps.log.holder(callId), agentId, model: choice.model, queue: [], seq: 0, waiters: new Set(), off: [], told: new Set() };
+    session.stay = this.stay(session);
     this.sessions.set(session.id, session);
     // From now on the device leaving ends it – also while the key is read and the provider connects.
     const left = () => this.end(session, 'The device left.');
@@ -215,7 +218,9 @@ export class RealtimeCalls {
     if (!session) return;
     if (session.device.key !== deviceKey) throw new WorkforceError('forbidden', 'This realtime session belongs to another device.');
     this.end(session, 'Realtime voice ended.');
-    this.deps.log.hangUp(session.callId, deviceKey); // the person ended the call on this device
+    // A final recording piece can hold the close for seconds. The device may already be back in
+    // this meeting, even while the next voice is still connecting. Compare an unnamed stay too.
+    if (session.stay === this.stay(session)) this.deps.log.hangUp(session.callId, deviceKey, session.stay);
   }
 
   /** Every session ends with `reason`, also one that has no voice in its call yet. */
@@ -225,6 +230,11 @@ export class RealtimeCalls {
 
   // ------------------------------------------------------------------ internals
 
+  private stay(session: Session): string | undefined {
+    const { log } = this.deps;
+    return log.record(session.conversationId, session.callId)?.stays?.[log.who(session.device.key)];
+  }
+
   /** The sessions of a chat, in the order they began. */
   private inChat(conversationId: string): Session[] { return [...this.sessions.values()].filter((one) => one.conversationId === conversationId); }
 
@@ -233,9 +243,11 @@ export class RealtimeCalls {
    * still connects goes on – the last tap wins. Throws when the way in is gone (the ring rang out): then whatever ran runs on.
    */
   private taken(session: Session, callId: string, signal: AbortSignal | undefined): Taken | undefined {
+    if (this.stay(session) !== session.stay) throw new WorkforceError('conflict', TAKEN_OVER);
     const attached = this.deps.log.attach(session.conversationId, callId, session.device, { ...(signal ? { signal } : {}), handoff: true }); // the call button's tap: its own call comes here with its sound
     // Another person took the call while this one connected: it only joined beside them (attached.holder names the joined device itself).
     if (this.deps.log.holder(callId) !== this.deps.log.who(session.device.key)) throw new WorkforceError('conflict', VOICE_ELSEWHERE, { details: { callId } });
+    session.stay = this.stay(session);
     session.holder = attached.holder; // a later take ends this session
     for (const one of this.inChat(session.conversationId)) { if (one === session) break; this.end(one, TAKEN_OVER); }
     return attached.taken;
