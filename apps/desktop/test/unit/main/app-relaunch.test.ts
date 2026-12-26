@@ -7,6 +7,7 @@ import { spawn } from 'node:child_process';
 import { mkdtemp, readFile, rm, stat, writeFile } from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
+import { appStart } from '../../../src/host/linux-screen.ts';
 import { startAfterQuit } from '../../../src/main/app-relaunch.ts';
 
 type Spawn = NonNullable<Parameters<typeof startAfterQuit>[2]>;
@@ -28,7 +29,8 @@ test('Linux starts the successor through its own detached sh, never through Elec
   assert.deepEqual(r.relaunched, []);
   const [{ file, args, options }] = r.spawned as [typeof r.spawned[number]];
   assert.equal(file, '/bin/sh');
-  assert.deepEqual(args.slice(2), ['autark-relaunch', '4242', next.execPath, '--password-store=gnome-libsecret'], 'the AppImage itself, each argument once');
+  assert.deepEqual(args.slice(2, 5), ['autark-relaunch', '4242', '/bin/sh'], 'by way of the text that finds it a screen (host/linux-screen.ts)');
+  assert.deepEqual(args.slice(-3), ['sh', next.execPath, '--password-store=gnome-libsecret'], 'the AppImage itself, each argument once');
   assert.equal(options.detached, true);
   assert.equal(options.cwd, '/home/ann/Apps', 'outside the mount that ends with this process');
 });
@@ -50,7 +52,7 @@ test('in an app that is a systemd service the successor is one of its own, never
     const r = recorder();
     const served: unknown[][] = [];
     startAfterQuit({ ...next, platform: 'linux' }, r.relaunch, r.fake, (exe, args, set) => { served.push([exe, args.slice(2), set]); return works; });
-    assert.deepEqual(served, [['/bin/sh', ['autark-relaunch', '4242', next.execPath, ...next.args], undefined]]);
+    assert.deepEqual(served, [['/bin/sh', ['autark-relaunch', '4242', ...appStart(next.execPath, next.args, 'linux').flat()], undefined]]);
     assert.equal(r.spawned.length, works ? 0 : 1);
   }
 });

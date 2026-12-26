@@ -4,6 +4,7 @@
 import { test, type TestContext } from 'node:test';
 import assert from 'node:assert/strict';
 import { randomBytes } from 'node:crypto';
+import { readFileSync } from 'node:fs';
 import { connect } from 'node:net';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
@@ -42,6 +43,16 @@ test('the phone becomes a device of adb: one port on 127.0.0.1, taken once, its 
   h.adb.socket(first.serial!).write('cnxn');
   await until(() => h.adb.got.toString() === 'CNXN', 'the helper\'s answer');
   assert.deepEqual(await h.shell.open(PHONE), first, 'the next step finds it open');
+});
+
+test('the first question waits longer than the app may take to bring its helper back', async (t) => {
+  const h = rig(t);
+  const waits = new Map<string, number>();
+  h.bus.on('phoneUse.request', ({ args, deadlineMs }) => { waits.set(String(args.do), deadlineMs ?? 0); });
+  assert.ok((await h.shell.open(PHONE)).serial);
+  const app = readFileSync(new URL('../../../../android/app/src/site/java/com/teydralab/autark/android/shell/FullAccess.java', import.meta.url), 'utf8');
+  const takes = Number(/ COMES_MS = ([\d_]+);/.exec(app)![1].replaceAll('_', ''));
+  assert.ok(waits.get('state')! >= takes + 5_000, `the PC waits ${waits.get('state')} ms, the app takes up to ${takes}, and the way there and back comes on top`);
 });
 
 test('an app without this way, a phone where it is off and one that is not used leave the way free for the PC\'s own ADB', async (t) => {

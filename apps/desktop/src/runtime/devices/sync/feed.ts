@@ -8,16 +8,18 @@
 // Owns: the table and its triggers. Never: sends, applies or decides access.
 
 import { createHash, randomUUID } from 'node:crypto';
+import { movedSources, stampMover } from '../../../shared/stamp.ts';
 import type { Db } from '../../db/database.ts';
 import { KvRepo } from '../../store/kv.ts';
 import type { Kind } from './kinds/kind.ts';
-import { TABLES } from './tables.ts';
+import { READ_WAITS, TABLES } from './tables.ts';
 
 export interface Entry { kind: string; id: string; seq: number; l: number; at: number; by: string; gone: boolean; h: string }
 export interface Version { l: number; at: number; by: string; gone?: boolean; h?: string }
 
-interface Row { kind: string; id: string; seq: number; l: number; at: number; by: string; gone: number; h: string }
-const entry = (row: Row): Entry => ({ kind: row.kind, id: row.id, seq: Number(row.seq), l: Number(row.l), at: Number(row.at), by: row.by, gone: Boolean(row.gone), h: row.h });
+export interface FeedRow { kind: string; id: string; seq: number; l: number; at: number; by: string; gone: number; h: string }
+type Row = FeedRow;
+export const entry = (row: Row): Entry => ({ kind: row.kind, id: row.id, seq: Number(row.seq), l: Number(row.l), at: Number(row.at), by: row.by, gone: Boolean(row.gone), h: row.h });
 
 /** A stable hash of a JSON value (object keys sorted) – what tells a real change from an event that changed nothing. */
 export function hashOf(value: unknown): string {
@@ -29,6 +31,9 @@ export function hashOf(value: unknown): string {
   return createHash('sha1').update(JSON.stringify(stable(value) ?? null)).digest('hex');
 }
 
+/** In a line's `h`, where a hash stands otherwise: its row was removed on this PC as old (`keptOld`). */
+export const OLD = 'old';
+
 const NEXT = '(SELECT COALESCE(MAX(seq), 0) + 1 FROM feed)';
 const CLOCK = '(SELECT COALESCE(MAX(l), 0) + 1 FROM feed)';
 const SELF = "COALESCE((SELECT id FROM devices WHERE self = 1), '')";
@@ -38,9 +43,14 @@ const note = (kind: string, key: string, gone: 0 | 1, where = 'true') =>
   `INSERT INTO feed (kind, id, seq, l, at, by, gone) SELECT '${kind}', ${key}, ${NEXT}, ${CLOCK}, feed_now(), ${SELF}, ${gone} WHERE ${where}
      ON CONFLICT (kind, id) DO UPDATE SET seq = excluded.seq, l = excluded.l, at = excluded.at, by = excluded.by, gone = excluded.gone;`;
 
+/** The statement for a row that went on this PC only (Feed.hereOnly, Table.dropsHere). */
+const hereOnly = (kind: string, key: string) => `UPDATE feed SET gone = 0, l = 0, at = 0, by = '' WHERE kind = ${kind} AND id = ${key};`;
+
 export class Feed {
   private readonly db: Db;
   private readonly now: () => number;
+  /** How often ids moved: an answer asked for before that names what has another id here by now (pull.ts). */
+  moves = 0;
 
   constructor(db: Db, now: () => number) {
     this.db = db;
@@ -89,6 +99,11 @@ export class Feed {
     return Number(this.db.get<{ n: number }>('SELECT COUNT(*) AS n FROM feed WHERE seq > ?', [seq])?.n ?? 0);
   }
 
+  /** Whether more than `n` lines follow position `seq`. */
+  more(seq: number, n: number): boolean {
+    return this.db.get('SELECT 1 FROM feed WHERE seq > ? LIMIT 1 OFFSET ?', [seq, n]) !== undefined;
+  }
+
   /** Writes the line of (kind, id) as given, at the end of the list. */
   put(kind: string, id: string, version: Version): void {
     this.db.run(
@@ -113,7 +128,12 @@ export class Feed {
 
   /** The row of `id` went on this PC only (a plan's twin, accounts/twins.ts): its line tells nobody of it, and any version from another PC wins. The line stays, so no number of this list is given twice. */
   hereOnly(kind: string, id: string): void {
-    this.db.run("UPDATE feed SET gone = 0, l = 0, at = 0, by = '' WHERE kind = ? AND id = ?", [kind, id]);
+    this.db.run(hereOnly('?', '?'), [kind, id]);
+  }
+
+  /** The rows of `ids` went here because they were old (chat/old-lines.ts), right before this call in the same transaction: their lines tell nobody and stay as the memory that they were here, so apply.ts takes none of them again. */
+  keptOld(kind: string, ids: readonly string[]): void {
+    this.db.run(`UPDATE feed SET gone = 0, h = ? WHERE kind = ? AND id IN (${ids.map(() => '?').join(', ')})`, [OLD, kind, ...ids]);
   }
 
   /** What hung on `id` here went with it, and `id` is back: the lines of `kinds` stay, but whatever another PC has for them now wins, also under the version they had. */
@@ -132,6 +152,21 @@ export class Feed {
     );
   }
 
+  /**
+   * Sends the lines of a chat's messages again (same version), in their order. Also for a chat that gets a later time (tables.ts):
+   * it stands where a round through the chats (chats-first.ts) may have passed already, and the ordinary run leaves its lines
+   * to that round; at the end of the list they are sent whatever the round has seen.
+   */
+  bumpChat(chat: string): void {
+    this.db.run(
+      `UPDATE feed SET seq = n.s FROM (
+         SELECT f.id, (SELECT MAX(seq) FROM feed) + ROW_NUMBER() OVER (ORDER BY f.seq) AS s
+           FROM messages m JOIN feed f ON f.kind = 'messages' AND f.id = m.id WHERE m.conversation_id = ?
+       ) n WHERE feed.kind = 'messages' AND feed.id = n.id`,
+      [chat],
+    );
+  }
+
   /** The id of this list: a device that holds a position in another one starts from zero. */
   epoch(): string {
     const kv = new KvRepo(this.db);
@@ -140,9 +175,21 @@ export class Feed {
     return epoch;
   }
 
-  /** Ids that moved to new numbers (runtime/numbers): their lines keep their place under the new id. */
+  /**
+   * Ids that moved to new numbers (runtime/numbers): their lines keep their place under the new id, and a read mark that waits
+   * for its message waits on. A chat made at the very time of another one can stand on the other side of it by now, where a
+   * round through the chats (chats-first.ts) has passed already: its lines go out at the end of the list (bumpChat).
+   */
   renamed(ids: ReadonlyArray<readonly [string, string]>): void {
+    this.moves++; // also when nothing here stands under an old id yet: an answer on its way can still name one
+    if (!ids.length) return;
     for (const [from, to] of ids) this.db.run("UPDATE OR REPLACE feed SET id = ? WHERE id = ? AND kind NOT IN ('users', 'devices')", [to, from]);
+    const kv = new KvRepo(this.db), waiting = kv.list(READ_WAITS), now = stampMover(movedSources(ids)); // by the numbers: the line a mark waits for is no row here, so `ids` does not name it
+    for (const { key } of waiting) kv.delete(READ_WAITS, key); // all first: an old id can be another chat's new one
+    for (const { key, value, updatedAt } of waiting) kv.set(READ_WAITS, key.split('/').map(now).join('/'), now(String(value)), updatedAt);
+    const arrived = new Set(ids.map(([, to]) => to));
+    const twins = this.db.all<{ id: string }>('SELECT id FROM conversations WHERE created_at IN (SELECT created_at FROM conversations GROUP BY created_at HAVING COUNT(*) > 1)');
+    for (const { id } of twins) if (arrived.has(id)) this.bumpChat(id);
   }
 
   /**
@@ -164,7 +211,7 @@ export class Feed {
       const columns = all.filter((column) => !skipped.has(column));
       trigger(`feed_ins_${table.name}`, `AFTER INSERT ON main.${table.name}`, note(table.name, `NEW.${key}`, 0));
       if (columns.length) trigger(`feed_upd_${table.name}`, `AFTER UPDATE OF ${columns.map((column) => `"${column}"`).join(', ')} ON main.${table.name} WHEN ${changed(columns)}`, note(table.name, `NEW.${key}`, 0));
-      trigger(`feed_del_${table.name}`, `AFTER DELETE ON main.${table.name}`, note(table.name, `OLD.${key}`, 1));
+      trigger(`feed_del_${table.name}`, `AFTER DELETE ON main.${table.name}`, table.dropsHere ? hereOnly(`'${table.name}'`, `OLD.${key}`) : note(table.name, `OLD.${key}`, 1));
       // Rows written before (the first start, a repair by hand): the time the row itself says, so the newer side wins.
       const at = all.includes('updated_at') ? 'COALESCE(t.updated_at, 0)' : all.includes('created_at') ? 'COALESCE(t.created_at, 0)' : '0';
       this.db.run(

@@ -1,9 +1,11 @@
 // A line the PC refused, back in its chat's field beside what the person wrote meanwhile.
-// Owns: merging the line into the field without the files this device lost, and keeping the recordings of its chips there. Never: delivery, or the outbox's
+// Owns: what counts as a refusal and its words, merging the line into the field without the files this device lost, and keeping the recordings of its chips there. Never: delivery, or the outbox's
 // entries (pending-sends.ts – the refused entry stays the recovery copy until storage holds the field and its recordings).
 import type { Attachment } from '../../shared/model/chat.ts';
+import { UploadRefused } from '../lib/files.ts';
 import { unreadPicked } from '../lib/local-file-store.ts';
 import { isLocalFile, localFileBlob } from '../lib/local-files.ts';
+import { RpcError } from '../lib/rpc.ts';
 import { heldKey, takeStore } from '../lib/take-store.ts';
 import { draftFor, isBlank, updateDraft } from './composer/draft.ts';
 import { joinMarks } from './composer/draft-marks.ts';
@@ -12,6 +14,20 @@ import { keepTake } from './composer/draft-takes.ts';
 import type { OutboxLine } from './outbox-line.ts';
 
 const BACK = ' Your message is back in the field.';
+
+/**
+ * The PC answered, or a held piece can never be uploaded (UploadRefused: too big, no audio here): it will not take this line,
+ * however often (a lost link, a page that could not reach one or an unexpected failure is no answer: it keeps waiting).
+ */
+export const refusal = (error: unknown): boolean => error instanceof UploadRefused || (error instanceof RpcError && error.code !== 'unavailable');
+
+/** The reason in plain words for the line above the field (the PC's own sentence when it gave one, at most 120 characters). */
+export function notSentText(error: unknown): string {
+  const code = error instanceof RpcError ? error.code : '';
+  const reason = code === 'not_found' ? 'this chat is gone' : code === 'forbidden' ? "you can't write in this chat"
+    : error instanceof Error && error.message ? error.message.replace(/[.\s]+$/, '').slice(0, 120) : 'the PC did not take it';
+  return `Not sent: ${reason}.${BACK}`;
+}
 
 /** Without the picked files this device can't read or no longer has: such a chip could never be sent, so the notice names them. */
 export async function withoutLost(line: OutboxLine): Promise<OutboxLine> {

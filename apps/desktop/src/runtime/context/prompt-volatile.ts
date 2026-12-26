@@ -14,6 +14,7 @@ import { clockText, dueText, fullDateTime, profileZone } from './time.ts';
 import { repeatText } from '../../shared/model/repeat.ts';
 import { isFinished, isPaused } from '../../shared/model/tasks.ts';
 import { excerpt } from '../../shared/text/chat-names.ts';
+import { saidTitle } from '../../shared/text/plugin-label.ts';
 import { watchWords } from '../../shared/text/watch-words.ts';
 import { memberName } from '../chat/titles.ts';
 import { TEMPERATURE_FACT, takesTemperature } from '../engines/http/temperature.ts';
@@ -176,7 +177,7 @@ export function calendarSection(s: CalendarDeps, agentId: string, zone: string):
   const entries: Array<{ at: number; text: string }> = [];
   for (const task of s.tasks.openFor(agentId).flatMap((top) => [top, ...(top.steps ?? [])])) {
     if (task.assigneeId !== agentId || isFinished(task.status) || isPaused(task)) continue;
-    const about = `${task.id} "${excerpt(task.title, 80)}"`;
+    const about = `${task.id} ${saidTitle(task.createdBy, task.title, 80)}`;
     if (task.at !== undefined && task.at > now) {
       const repeat = task.ledger.repeat ? ` (${repeatText(task.ledger.repeat)})` : '';
       entries.push({ at: task.at, text: `- ${dueText(task.at, zone, now)}${repeat} · ${about}` });

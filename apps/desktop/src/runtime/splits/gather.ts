@@ -15,6 +15,8 @@
 // that split it brings the same block back inside the turn (waitedResults), and those parts are gathered when that turn
 // ends 'done' like the next turn's block. When the call's answer reaches nobody (it was cut, or its turn failed) the
 // ended parts it held wake their origin once (wakeUnread).
+// A part that stays (stays.ts) keeps its group running for days, so from its first rest on nobody waits for it: when no
+// other part of the group is at work, what ended wakes the origin as a settled group would, each part once (tellEnded).
 // Owns: settle, the origin's wakes (groupEnded among them), arrive, pendingResults, markGathered, results and the waiting call's block. Never: starts or
 // stops a split.
 
@@ -22,21 +24,28 @@ import { WorkforceError } from '../../shared/errors.ts';
 import { isPaused } from '../../shared/model/tasks.ts';
 import { SPLIT_LIMITS, type Split, type SplitGroup } from '../../shared/model/splits.ts';
 import { foldedSince } from '../agents/compact.ts';
+import { staysSince } from '../context/stay-words.ts';
 import { isTerminal, type SplitCore } from './core.ts';
 import { comesAtOnce, SELF_STOPPED } from './ended.ts';
 import { fullResults, resultsBlock } from './results.ts';
 import type { Did } from './bounded.ts';
 import { partDigest } from './digest.ts';
+import { KvRepo } from '../store/kv.ts';
+import { leftBy, letGo } from './stay-life.ts';
+import { awaited, resting, stayOf } from './stays.ts';
 import type { WaitNote } from './wait.ts';
 
 export const coalesceKey = (groupId: string): string => `splits:${groupId}`;
 export const noteKey = (groupId: string): string => `split-notes:${groupId}`;
 export function cancelSplitWakes(core: SplitCore, group: SplitGroup): void {
+  forget(core, group.id);
   for (const key of [coalesceKey, noteKey]) {
     try { core.deps.wakes.cancelKey?.(group.agentId, key(group.id)); } catch { /* the group is stopped */ }
   }
 }
 
+const TOLD = 'split.told';
+const OUTLIVED = 'split.outlived';
 const BATCH_MS = 1_000;
 const NOTE_GOAL = 120;
 
@@ -55,10 +64,24 @@ function returnNote(group: SplitGroup, split: Pick<Split, 'idx' | 'title' | 'sta
   return `My part #${split.idx} "${cut(split.title, 80)}" (of "${cut(group.goal, NOTE_GOAL)}") ended (${split.status}). What it did and its last words are in this turn's input under "Split results": I merge them.`;
 }
 
+/** The chat this group was split in is deleted, and a part of it that stays elsewhere lives on (stop.ts). */
+export function outlivesChat(core: SplitCore, groupId: string): void {
+  new KvRepo(core.deps.db).set(OUTLIVED, groupId, true, core.now());
+}
+const chatDeleted = (core: SplitCore, groupId: string) => new KvRepo(core.deps.db).get(OUTLIVED, groupId) === true;
+/** The chat a wake about this group is for; a deleted one is never woken. */
+const homeOf = (core: SplitCore, group: SplitGroup) => (chatDeleted(core, group.id) ? undefined : group.conversationId);
+
+/** The group is over: nothing is kept of whom it told and what it outlived. */
+function forget(core: SplitCore, groupId: string): void {
+  for (const ns of [TOLD, OUTLIVED]) new KvRepo(core.deps.db).delete(ns, groupId);
+}
+
 function wakeOrigin(core: SplitCore, group: SplitGroup, note: string, dueAt = core.now()): void {
+  const conversationId = homeOf(core, group);
   core.deps.wakes.wake({
     agentId: group.agentId, reason: 'child', note, dueAt, coalesceKey: coalesceKey(group.id),
-    ...(group.conversationId ? { conversationId: group.conversationId } : {}), ...(group.taskId ? { taskId: group.taskId } : {}),
+    ...(conversationId ? { conversationId } : {}), ...(group.taskId ? { taskId: group.taskId } : {}),
     ...(group.origin ? { origin: group.origin } : {}),
   });
 }
@@ -70,7 +93,9 @@ function wakeOrigin(core: SplitCore, group: SplitGroup, note: string, dueAt = co
  */
 export function returned(core: SplitCore, splitId: string): void {
   const split = core.repo.getSplit(splitId);
-  if (!split || !isTerminal(split.status) || core.waits.waiting(splitId)) return;
+  if (!split || !isTerminal(split.status)) return;
+  letGo(core, split); // it was given a place and never came to work there: skipped, or without a folder of its own
+  if (core.waits.waiting(splitId)) return;
   const group = core.repo.getGroup(split.groupId);
   if (group?.status !== 'running') return;
   arrive(core, group, split);
@@ -134,13 +159,44 @@ export function groupEnded(core: SplitCore, group: SplitGroup, why: string, chat
   }
 }
 
+/** Nobody in this running group is still waited for; what is left stays in its place (stays.ts awaited). */
+const onlyStays = (core: SplitCore, splits: readonly Split[]) => !splits.some((split) => awaited(core.deps.db, split));
+
+/**
+ * What ended in a group in which the origin waits for nobody any more wakes it, although a part that stays works on. For
+ * each of them once, however often that one rests: who was told stands in a kv row, in one transaction with the wake.
+ */
+function tellEnded(core: SplitCore, group: SplitGroup, splits: readonly Split[]): void {
+  const { db } = core.deps;
+  const kv = new KvRepo(db);
+  const told = kv.get<string[]>(TOLD, group.id) ?? [];
+  const news = splits.filter((split) => isTerminal(split.status) && !told.includes(split.id));
+  if (!news.length) return;
+  db.tx(() => {
+    kv.set(TOLD, group.id, [...told, ...news.map((split) => split.id)], core.now());
+    const coming = news.filter((split) => waiting(split) && split.error !== SELF_STOPPED && !core.waits.waiting(split.id));
+    if (coming.length) wakeOrigin(core, group, wakeNote(group, coming.map((split) => split.status)));
+  });
+}
+
 /** A running group whose splits all ended: settled, the origin woken. True when it settled. */
 export function settle(core: SplitCore, groupId: string): boolean {
   const group = core.repo.getGroup(groupId);
   if (!group || group.status !== 'running') return false;
   const splits = core.repo.listSplits({ groupId });
-  if (!splits.every((split) => isTerminal(split.status))) return false;
+  if (!splits.every((split) => isTerminal(split.status))) {
+    if (onlyStays(core, splits)) tellEnded(core, group, splits);
+    return false;
+  }
+  if (chatDeleted(core, groupId)) { // no turn comes there any more that would gather it
+    core.repo.updateGroup(groupId, { status: 'stopped', endedAt: core.now() });
+    groupEnded(core, group, 'The chat it was split in was deleted.');
+    forget(core, groupId);
+    core.release(splits);
+    return true;
+  }
   core.deps.db.tx(() => {
+    forget(core, groupId);
     core.repo.updateGroup(groupId, { status: 'settled', endedAt: core.now() });
     // Decision 10: parts a turn of the origin waits for reach it in that call's result, so they wake nobody.
     if (splits.some((split) => split.gatheredAt === undefined && !core.waits.waiting(split.id))) wakeOrigin(core, group, wakeNote(group, splits.map((split) => split.status)));
@@ -151,7 +207,8 @@ export function settle(core: SplitCore, groupId: string): boolean {
 /** Ended, and not yet with its origin. */
 const waiting = (split: Split) => isTerminal(split.status) && split.gatheredAt === undefined;
 /** Is that worth a wake of its own? A quiet one waits for the origin's next step or turn while its siblings work. */
-const wakes = (group: SplitGroup, split: Split) => waiting(split) && (group.status !== 'running' || comesAtOnce(split));
+const wakes = (core: SplitCore, group: SplitGroup, split: Split) => waiting(split)
+  && (group.status !== 'running' || comesAtOnce(split) || (split.error !== SELF_STOPPED && onlyStays(core, core.repo.listSplits({ groupId: group.id }))));
 
 /**
  * Decision 10: the ended parts of `group` that reached nobody – their wake was skipped while a call waited for them, and
@@ -159,10 +216,10 @@ const wakes = (group: SplitGroup, split: Split) => waiting(split) && (group.stat
  */
 export function wakeUnread(core: SplitCore, group: SplitGroup, notes: readonly WaitNote[] = []): void {
   if (group.status !== 'running' && group.status !== 'settled') return;
-  const unread = core.repo.listSplits({ groupId: group.id }).filter((split) => wakes(group, split) && !core.waits.waiting(split.id));
+  const unread = core.repo.listSplits({ groupId: group.id }).filter((split) => wakes(core, group, split) && !core.waits.waiting(split.id));
   if (unread.length) wakeOrigin(core, group, wakeNote(group, unread.map((split) => split.status)));
   if (notes.length) core.deps.wakes.wake({
-    agentId: group.agentId, conversationId: group.conversationId, taskId: group.taskId, origin: group.origin,
+    agentId: group.agentId, conversationId: homeOf(core, group), taskId: group.taskId, origin: group.origin,
     reason: 'child', note: notesText(notes).join('\n'), coalesceKey: noteKey(group.id),
   });
 }
@@ -214,15 +271,25 @@ function notesText(notes: readonly WaitNote[]): string[] {
  */
 export function waitedResults(core: SplitCore, group: SplitGroup, splits: readonly Split[], shown: readonly Split[], notes: readonly WaitNote[]): string {
   const block = blockOf(core, [{ group, splits, shown }]);
-  const working = splits.some((split) => !isTerminal(split.status)); // also a part one of them added (join)
-  return [block, ...notesText(notes), ...(working ? [STILL_WORKING] : [])].join('\n');
+  const working = splits.some((split) => awaited(core.deps.db, split)); // also a part one of them added (join)
+  const stay = splits.filter((split) => !isTerminal(split.status) && !awaited(core.deps.db, split)).map((split) => `#${split.idx}`);
+  return [block, ...notesText(notes), ...(working ? [STILL_WORKING] : []), ...(stay.length ? [`${stay.join(', ')} ${stay.length > 1 ? 'stay where they are and work' : 'stays where it is and works'} on there.`] : [])].join('\n');
 }
 
 /** The "Split results" block of these parts for their origin, who has read of their commands what stands in it (commands.ts seen). */
 function blockOf(core: SplitCore, entries: ReadonlyArray<{ group: SplitGroup; splits: readonly Split[]; shown: readonly Split[] }>, limit?: number): string {
-  const block = resultsBlock(core.deps.runs, entries, limit, (split) => digestOf(core, split), (split) => core.commands.ends(split));
+  const block = resultsBlock(core.deps.runs, entries, limit, (split) => digestOf(core, split), (split) => endsOf(core, split));
   core.commands.seen(block, entries.flatMap((entry) => entry.shown.map((split) => split.id)));
   return block;
+}
+
+/** The lines under a part's head: how its commands stand, what its ended stays left, and where it stays now. */
+function endsOf(core: SplitCore, split: Split) {
+  const { db } = core.deps;
+  const stay = isTerminal(split.status) ? undefined : stayOf(db, split.id);
+  const now = split.status === 'running' ? 'works now' : resting(db, split) ? 'rests' : 'waits to start';
+  return [...core.commands.ends(split), ...leftBy(core, split.id),
+    ...(stay ? [{ line: `It stays with ${staysSince(core.services() ?? {}, stay)} and ${now}.`, tail: '' }] : [])];
 }
 
 /** What a part did, as its run journal has it (digest.ts); none when it cannot be read, or without the secrets that mask it. */
@@ -256,7 +323,7 @@ export function markGathered(core: SplitCore, runId: string, splitIds: readonly 
   for (const id of touched) {
     const group = core.repo.getGroup(id);
     const splits = core.repo.listSplits({ groupId: id });
-    if (!group || splits.some((split) => wakes(group, split))) continue; // another part ended meanwhile: its wake brings it
+    if (!group || splits.some((split) => wakes(core, group, split))) continue; // another part ended meanwhile: its wake brings it
     // What ended reached the origin already: its fan-in wake (when not claimed yet) would bring nothing new.
     try { core.deps.wakes.cancelKey?.(group.agentId, coalesceKey(id)); } catch { /* the wake runs and finds no results */ }
     if (group.status !== 'settled') continue;
@@ -287,7 +354,7 @@ export function results(core: SplitCore, agentId: string, q: { groupId?: string;
   if (!group) return { text: 'I have no split results yet.', ended: [] };
   const splits = core.repo.listSplits({ groupId: group.id }).sort((a, b) => a.idx - b.idx);
   if (q.idx !== undefined && !splits.some((split) => split.idx === q.idx)) throw new WorkforceError('not_found', `Split group ${group.id} has no part #${q.idx}.`);
-  const text = fullResults(core.deps.runs, group, splits, q.idx, (split) => core.commands.ends(split));
+  const text = fullResults(core.deps.runs, group, splits, q.idx, (split) => endsOf(core, split));
   const shown = splits.filter((split) => q.idx === undefined || split.idx === q.idx);
   if (q.runId !== undefined) core.commands.seen(text, shown.map((split) => split.id)); // what a sibling part reads is not read by the origin
   const open = group.status === 'running' || group.status === 'settled';

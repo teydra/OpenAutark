@@ -194,7 +194,23 @@
 }
 .rail-top { display: flex; flex-direction: column; align-items: center; gap: 6px; flex: none; }
 .rail-item { position: relative; display: grid; }
-/* feedback 20031F6D: arranging the rail (shell/rail-order.ts) – the drop marker is a line on the side the dragged one
+/* the plugins' dashboards above the destinations (plugins/BarIcon.tsx): as tall as they need, and once the rail has no more
+   room they scroll here, one and a part of the next in view at least, so the destinations and the profile keep their place.
+   Each entry brings the room around its button: 42px, or --entry while more exist than fit. The stretch's own height comes
+   from their number alone, so it stands still when --entry follows it. They give way long before the plans do (9999): the
+   plans' badges were there first and shrink only once the dashboards cannot. */
+.rail-dashboards {
+  display: flex; flex-direction: column; align-items: center; align-self: stretch; flex: 0 9999 calc(var(--dashboards) * 42px + 2px);
+  min-height: calc(min(var(--dashboards), 1.7) * 42px + 2px); margin: -4px 0 2px; padding: 1px 0;
+  overflow: hidden auto; scrollbar-width: none; overscroll-behavior: contain;
+}
+.rail-dashboards > .rail-item { flex: 0 0 var(--entry, 42px); min-height: 42px; place-content: center; }
+.rail-dashboards.more-below { mask-image: var(--mask-fade-stack-below); }
+.rail-dashboards.more-above { mask-image: var(--mask-fade-stack-above); }
+.rail-dashboards.more-above.more-below { mask-image: var(--mask-fade-stack-both); }
+/* a line between them and the app's own destinations: without it the one the edge cuts through looks squashed onto Tasks */
+.rail-dashboards[role=group] + .rail-top::before { content: ''; width: 24px; height: 1px; background: var(--line); }
+/* feedback 20031F6D: arranging the rail (shell/arrange.ts) – the drop marker is a line on the side the dragged one
    lands, drawn in the 6px gap, and the dragged one fades; nothing in the rail moves until the drop */
 .rail-item.dragging { opacity: .45; }
 .rail-item.drop-before::before, .rail-item.drop-after::after {
@@ -202,12 +218,18 @@
 }
 .rail-item.drop-before::before { top: -4px; }
 .rail-item.drop-after::after { bottom: -4px; }
+.rail-dashboards > .rail-item.drop-before::before { top: -1px; }
+.rail-dashboards > .rail-item.drop-after::after { bottom: -1px; }
 .rail-badge {
   position: absolute; top: 1px; right: -3px; min-width: 16px; height: 16px; padding: 0 4px; border-radius: 8px;
   background: var(--badge-bg); color: var(--badge-fg); box-shadow: 0 0 0 2px var(--chrome);
   font-size: calc(10px * var(--ui-text, 1)); font-weight: 600; line-height: max(16px, calc(16px * var(--ui-text, 1))); text-align: center; pointer-events: none;
 }
-.rail-bottom { display: flex; flex-direction: column; align-items: center; gap: 12px; min-height: 0; margin-top: auto; padding-top: 12px; }
+/* its parts stand in the rail itself (contents), so in a low window only the plans and the dashboards give way, each down to
+   its own least height, and the update button and the profile stay whole; the empty box takes the free height above them */
+.rail-bottom { display: contents; }
+.rail-bottom::before { content: ''; margin-top: auto; }
+.rail-bottom > * { margin-top: 12px; }
 
 /* update control: blue circle, value-bound ring with the real %, black pill tooltip */
 .update-control { position: relative; display: grid; flex: none; }

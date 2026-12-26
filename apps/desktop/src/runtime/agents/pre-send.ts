@@ -11,6 +11,7 @@
 import type { RuntimeServices } from '../contracts.ts';
 import { HUMAN_ID } from '../../shared/ids.ts';
 import { excerpt } from '../../shared/text/chat-names.ts';
+import { wordsOf } from '../../shared/text/plugin-label.ts';
 import { memberName } from '../chat/titles.ts';
 import { clockText, profileZone } from '../context/time.ts';
 
@@ -45,7 +46,7 @@ export function linesSince(services: RuntimeServices, agentId: string, conversat
   const zone = profileZone(services);
   return lines
     .filter((message) => message.kind === 'text' && message.authorId !== agentId && !message.silent && message.state !== 'streaming' && message.body.trim())
-    .map((message) => ({ author: memberName(services, message.authorId) ?? 'someone', at: clockText(message.createdAt, zone), seq: message.seq, text: excerpt(message.body, 160) }));
+    .map((message) => ({ author: memberName(services, message.authorId) ?? 'someone', at: clockText(message.createdAt, zone), seq: message.seq, text: excerpt(wordsOf(message.authorId, message.body), 160) }));
 }
 
 /** Lines a hold names at most; beyond, "+N earlier". */

@@ -3,12 +3,14 @@
 // the company as tasks assigned to her – except private ones – and
 // once there, their later changes follow; rows from the employer go on to her other PCs with their origin, so those
 // send her lines straight back to the company. A stale status in her row (an offline edit) or a row that loses moves
-// no status; a to-do an agent of her PC made reaches the company too, with her as its maker there.
+// no status; a to-do an agent of her PC made reaches the company too, with her as its maker there, and one a plugin made keeps
+// the plugin as its maker.
 // Owns: these assertions only. Never: a real mesh.
 
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { createNumbers } from '../../../src/runtime/numbers/index.ts';
+import { pluginAuthor } from '../../../src/shared/model/external-contacts.ts';
 import { agent } from '../chat/harness.ts';
 import { joinToday, link, makePc, Net, record, relink, settle, type Pc } from './sync-net.ts';
 
@@ -273,6 +275,16 @@ test('a to-do an agent on her PC made for her reaches the company as hers, with 
   const there = a.h.tasks.get(todo.id);
   assert.ok(there, 'it went to the company although an agent made it');
   assert.deepEqual([there!.assigneeKind, there!.assigneeId, there!.createdBy], ['human', LENA, LENA], 'the unknown agent stands as Lena here');
+});
+
+test('a to-do a plugin on her PC made for her reaches the company with the plugin as its maker: its words are not hers', async () => {
+  const { a, e } = company();
+  const by = pluginAuthor('invoices', 'Invoices');
+  const todo = e.h.tasks.create({ title: 'Pay invoice 12', assigneeKind: 'human', createdBy: by });
+  await settle();
+  const there = a.h.tasks.get(todo.id);
+  assert.ok(there, 'it went to the company');
+  assert.deepEqual([there!.assigneeKind, there!.assigneeId, there!.createdBy], ['human', LENA, `ext:plugin:invoices@${LENA}:Invoices`], 'and it says that it is a plugin of hers');
 });
 
 test('the employer\'s rows go on to her other PC with their origin, and that PC sends her line straight back', async () => {

@@ -10,6 +10,7 @@ import path from 'node:path';
 import { Db } from '../../../src/runtime/db/database.ts';
 import { migrate } from '../../../src/runtime/db/migrate.ts';
 import { collectDigestInput, shared, DIGEST_LIMITS } from '../../../src/runtime/router/digest-input.ts';
+import { pluginAuthor } from '../../../src/shared/model/external-contacts.ts';
 import { DevicesRepo } from '../../../src/runtime/devices/repo.ts';
 import { pictureText, startCompanyPicture, writeCompanyPicture, PICTURE_EVERY_MS, PICTURE_FIRST_MS, PICTURE_SYSTEM, type DigestDeps, type PictureAsk } from '../../../src/runtime/router/digest.ts';
 import { RuntimeClock, type ClockDeps } from '../../../src/runtime/wakes/clock.ts';
@@ -83,6 +84,7 @@ test('the input holds new written lines of chats and task rooms, the task change
   c.chat('task_forks', ['ag_dev']);
   c.say('task_forks', 'ag_dev', 'Fork list is ready');
   c.task('task_done', 'Ship the update', { status: 'done', result: 'Released' });
+  c.task('task_rain', 'Close the roof window', { assignee: 'human', by: pluginAuthor('weather', 'Weather') });
   const input = collect(c)!;
   assert.match(input.text, /### Chat of [^\n]*Dana[^\n]*/);
   assert.match(input.text, /Sam \(person\): Please look at the forks/);
@@ -90,6 +92,7 @@ test('the input holds new written lines of chats and task rooms, the task change
   assert.match(input.text, /### Task "Review the forks" \(owner Dana\)/);
   assert.match(input.text, /- done: "Ship the update" – Dana: Released/);
   assert.match(input.text, /- new: "Review the forks" – Dana \(from Sam \(person\)\)/);
+  assert.match(input.text, /- new: \[words of the plugin "Weather"\] "Close the roof window"[^\n]*\(from Weather \(plugin\)\)/);
   assert.match(input.text, /- "Review the forks" – with Dana/);
   assert.match(input.text, /- Dana – Head of Software\n- Pia – Communication/);
   assert.doesNotMatch(input.text, /noisy tool output|handed over|half a sentence|an old line/);

@@ -25,3 +25,4 @@
 - `runtime/people` - the organisation's people and what their devices may read and call (tasks, chats, voice) | worth a look: rpc-chats.ts, rpc-tasks.ts, rpc-voice.ts re-expose handlers that rpc/handlers already have
 - `runtime/db` - SQLite wrapper, migrations, upgrade safety | worth a look: db/migrations has 50 files plus legacy-migrations.ts beside the 360-line 113-baseline.ts: two schema paths to one schema
 - `runtime/wf-cli` - the wf terminal client: finds the running app, sends commands, formats output, senders, call pipe
+- `runtime/plugins` - the folders of <data>/plugins: the list, plugin.json, one document per dashboard with its content policy, adding and removing

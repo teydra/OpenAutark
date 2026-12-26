@@ -11,9 +11,12 @@
 import { HUMAN_ID, SYSTEM_ID } from '../../shared/ids.ts';
 import { WorkforceError } from '../../shared/errors.ts';
 import { excerpt } from '../../shared/text/chat-names.ts';
+import { said, saidTitle } from '../../shared/text/plugin-label.ts';
 import { isFinished, isPaused, type Task, ownerOf } from '../../shared/model/tasks.ts';
+import type { Db } from '../db/database.ts';
 import type { TaskServiceImpl } from './service.ts';
 import { tell } from './give.ts';
+import { noticeTitle } from './names.ts';
 
 export const MAX_DEPENDS = 20;
 const MAX_WALK = 1000;
@@ -89,16 +92,20 @@ export function applyDepends(repo: Repo, draft: Task, ids: readonly string[], no
   delete draft.waitingOn;
 }
 
+/** The tasks that wait for this one to end, or name it as something they come after. */
+export function waitingOnTask(db: Pick<Db, 'all'>, id: string): string[] {
+  return db.all<{ id: string }>(
+    `SELECT id FROM tasks WHERE depends_on LIKE ? OR (status = 'waiting' AND waiting_on LIKE ?)`,
+    [`%"${id}"%`, `%"${id}"%`]).map((row) => row.id);
+}
+
 /**
  * `ended` finished or went: every task that waits on it waits for one less, or is open again – and the agent owner of
  * those that opened hears it once, all of its opened tasks in one word (R1.10), unless that owner already heard the answer.
  */
 export function waitsEnded(t: TaskServiceImpl, ended: Task, how: 'done' | 'dropped' | 'removed', alreadyTold?: string): void {
-  const rows = t.s.db.all<{ id: string }>(
-    `SELECT id FROM tasks WHERE depends_on LIKE ? OR (status = 'waiting' AND waiting_on LIKE ?)`,
-    [`%"${ended.id}"%`, `%"${ended.id}"%`]);
   const owners = new Map<string, Task[]>();
-  for (const { id } of rows) {
+  for (const id of waitingOnTask(t.s.db, ended.id)) {
     try {
       if (how === 'removed') unlist(t, id, ended.id);
       const opened = stepOn(t, id, ended);
@@ -156,19 +163,20 @@ function stepOn(t: TaskServiceImpl, id: string, ended: Task): Task | undefined {
 
 /** The owner hears how `ended` went and which of its tasks are free now: one task – with that task; several – in one wake. */
 function tellOpened(t: TaskServiceImpl, owner: string, ended: Task, how: 'done' | 'dropped' | 'removed', opened: Task[]): void {
-  const word = how === 'done' ? `done${ended.result?.summary ? `: ${excerpt(ended.result.summary, 400)}` : ''}` : how;
+  const word = how === 'done' ? `done${ended.result?.summary ? `: ${said(ended.result.plugin, ended.result.summary, 400)}` : ''}` : how;
+  const title = (task: Task) => saidTitle(task.createdBy, task.title, 80);
   const [first] = opened;
   if (opened.length === 1) {
-    tell(t.s, owner, { reason: 'child', taskId: first.id, note: `"${excerpt(ended.title, 80)}", which my task "${excerpt(first.title, 80)}" waited on, is ${word}. Nothing else is ahead of it.` });
+    tell(t.s, owner, { reason: 'child', taskId: first.id, note: `${title(ended)}, which my task ${title(first)} waited on, is ${word}. Nothing else is ahead of it.` });
     return;
   }
   const quest = opened.every((task) => task.parentId && task.parentId === first.parentId) ? first.parentId : undefined; // their one quest, else none
-  const list = opened.map((task) => `"${excerpt(task.title, 80)}" (${task.id})`).join(', ');
-  tell(t.s, owner, { reason: 'child', key: `after:${ended.id}`, ...(quest ? { taskId: quest } : {}), note: `"${excerpt(ended.title, 80)}", which ${opened.length} of my tasks waited on, is ${word}. Nothing else is ahead of them: ${list}.` });
+  const list = opened.map((task) => `${title(task)} (${task.id})`).join(', ');
+  tell(t.s, owner, { reason: 'child', key: `after:${ended.id}`, ...(quest ? { taskId: quest } : {}), note: `${title(ended)}, which ${opened.length} of my tasks waited on, is ${word}. Nothing else is ahead of them: ${list}.` });
 }
 
 /** A person's to-do that is free now: they hear it once, with what came out before it – the notice opens the task. */
 function tellReady(t: TaskServiceImpl, todo: Task, ended: Task, how: 'done' | 'dropped' | 'removed'): void {
   const before = how === 'done' ? (ended.result?.summary ? `: ${excerpt(ended.result.summary, 200)}` : ' is done.') : ` was ${how}.`;
-  tell(t.s, ownerOf(todo), { kind: 'todo', title: `Ready: ${excerpt(todo.title, 80)}`, body: `"${excerpt(ended.title, 60)}"${before}`, taskId: todo.id, ...(todo.priority > 0 ? { urgent: true } : {}) });
+  tell(t.s, ownerOf(todo), { kind: 'todo', title: `Ready: ${noticeTitle(todo)}`, body: `"${excerpt(ended.title, 60)}"${before}`, taskId: todo.id, ...(todo.priority > 0 ? { urgent: true } : {}) });
 }
