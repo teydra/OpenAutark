@@ -39,7 +39,7 @@ class FakeStream {
   getVideoTracks() { return this.tracks.filter((track) => track.kind === 'video'); }
 }
 
-async function rig(t: TestContext, options: object = {}) {
+async function rig(t: TestContext, options: object = {}, large = true) {
   const before = globalThis.MediaStream;
   globalThis.MediaStream = FakeStream as unknown as typeof MediaStream;
   const relay = await startRelay(0, options);
@@ -55,7 +55,7 @@ async function rig(t: TestContext, options: object = {}) {
     async openMic(lost) { seen.mics++; seen.lost = lost; await seen.prompt; if (seen.refuse) throw new Error('denied'); },
     openCamera: picture, openScreen: picture,
     peer: (relays) => { seen.relays.push(relays.map((one) => one.username).join()); const peer = new FakePeer(true); seen.peers.push(peer); return peer; },
-    videoCodecs: () => [],
+    videoCodecs: () => [], large,
     play: (key, stream) => { if (stream) seen.played.set(key, stream); else seen.played.delete(key); },
     meter: () => null,
     close: () => { seen.closed++; },
@@ -102,6 +102,47 @@ test('waiting: no connection, no signal, nobody on the screen; let in: voice and
   assert.ok(out.includes(net.voice.tracks[0] as unknown as MediaStreamTrack), 'the voice goes out');
   await until('the camera goes out', () => net.seen.peers[0].slots.some((slot) => slot.track === net.seen.pictures[0] as unknown as MediaStreamTrack));
   assert.deepEqual(net.room.scene().tiles.map((tile) => tile.name), ['You', 'Kim']);
+});
+
+test('the camera goes out in 720p while the host is the only one, small again when a second person comes', { timeout: 20_000 }, async (t) => {
+  const net = await rig(t);
+  const { host, seen, fragment, letIn } = await hosted(net);
+  await net.room.toggle('camera');
+  void net.room.join(fragment, 'Jo');
+  await letIn('Jo');
+  await until('an offer', () => seen.signals.some(({ signal }) => signal.op === 'offer'));
+  const peer = net.seen.peers[0];
+  const rate = () => (peer.getTransceivers()[2].parameters.encodings as Array<{ maxBitrate?: number }>)[0].maxBitrate;
+  await until('the small one first', () => rate() === 600_000);
+  peer.line = 3_000_000;
+  peer.channel!.readyState = 'open';
+  peer.channel!.onmessage?.({ data: 'takes:720' });
+  await until('the large one', () => rate() === 1_700_000);
+  host.people([HOST, { ...HOST, id: 'yyyyyyyyyyyy', name: 'Ada' }]);
+  await until('small again', () => rate() === 600_000);
+});
+
+test('a guest on a phone sends the small camera as before and never says it takes 720p', { timeout: 20_000 }, async (t) => {
+  const net = await rig(t, {}, false);
+  const { seen, fragment, letIn } = await hosted(net);
+  await net.room.toggle('camera');
+  void net.room.join(fragment, 'Jo');
+  await letIn('Jo');
+  await until('an offer', () => seen.signals.some(({ signal }) => signal.op === 'offer'));
+  const peer = net.seen.peers[0];
+  const rate = () => (peer.getTransceivers()[2].parameters.encodings as Array<{ maxBitrate?: number }>)[0].maxBitrate;
+  await until('the small one', () => rate() === 600_000);
+  peer.line = 3_000_000;
+  const said: string[] = [];
+  const channel = peer.channel!;
+  channel.send = (data) => { said.push(data); };
+  channel.readyState = 'open';
+  channel.onopen?.();
+  channel.onmessage?.({ data: 'takes:720' });
+  await new Promise((resolve) => setTimeout(resolve, 100));
+  assert.ok(said.length > 0, 'the channel did open');
+  assert.ok(!said.includes('takes:720'));
+  assert.equal(rate(), 600_000);
 });
 
 const LOGIN = [{ urls: ['turn:relay.test:3478?transport=udp'], username: 'login', credential: 'word' }];

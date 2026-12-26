@@ -44,6 +44,13 @@ export const VIDEO_CAPS: Record<CallShareKind, VideoCap> = {
   camera: { width: 640, height: 360, fps: 15, bitrate: 600_000 },
   screen: { width: 1280, height: Infinity, fps: 8, bitrate: 1_500_000 },
 };
+/** A camera's caps while it goes to one other person alone, whose window takes it (people-audio.ts LARGE). */
+export const CAMERA_LARGE: VideoCap = { width: 1280, height: 720, fps: 30, bitrate: 1_700_000 };
+
+/** A phone or tablet, in the app or a browser: it neither sends nor takes the large picture, what that costs it is not measured. */
+export function handheld(userAgent = globalThis.navigator?.userAgent ?? '', touch = globalThis.matchMedia?.('(pointer: coarse)').matches === true): boolean {
+  return touch || /Android|iPhone|iPad|iPod/i.test(userAgent);
+}
 
 /** VP8 alone (with its retransmission): the SDP stays small enough for a signal. */
 export const vp8Codecs = (): unknown[] => RTCRtpReceiver.getCapabilities?.('video')?.codecs.filter((codec) => /\/(vp8|rtx)$/i.test(codec.mimeType)) ?? [];
@@ -66,6 +73,7 @@ export class PeerSlots {
   private out: Outgoing = { voice: null, video: null };
   private queue: Promise<void> = Promise.resolve();
   private voiceOn = false;
+  private large = false;
   private selected: 'camera' | 'screen' | 'off' = 'off';
   private heard: { voice?: MediaStream; camera?: MediaStream; screen?: MediaStream } = {};
 
@@ -128,12 +136,19 @@ export class PeerSlots {
     return this.queue;
   }
 
+  /** Whether the camera goes out in CAMERA_LARGE from now on. */
+  enlarge(on: boolean): void {
+    if (this.large === on) return;
+    this.large = on;
+    void this.tune();
+  }
+
   private async cap(): Promise<void> {
     const video = this.out.video;
     const sender = video ? this[video.kind]?.sender : undefined;
     const parameters = video ? sender?.getParameters?.() : undefined;
     if (!video || !parameters?.encodings?.length || !sender?.setParameters) return;
-    const cap = video.cap ?? VIDEO_CAPS[video.kind];
+    const cap = video.cap ?? (video.kind === 'camera' && this.large ? CAMERA_LARGE : VIDEO_CAPS[video.kind]);
     const scaleResolutionDownBy = scaleDown(video.kind, video.size ?? video.track.getSettings?.() ?? {}, cap);
     await sender.setParameters({
       ...parameters,

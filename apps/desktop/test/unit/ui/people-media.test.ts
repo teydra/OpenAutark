@@ -10,9 +10,10 @@ import assert from 'node:assert/strict';
 import { callPeople, callRoster } from '../../../src/runtime/calls/live/call-people.ts';
 import { callSignal, type CallRecord, type CallSignal } from '../../../src/shared/model/call.ts';
 import type { ConversationSummary } from '../../../src/shared/model/chat.ts';
-import { peerKey, peopleHeard, PeopleSeen, peopleSpeaking, peopleUnlinked, peopleVideo, peopleWatching, SPEAKING_HOLD_MS, tileKey, videoFor } from '../../../src/ui/chat/call/people-call.ts';
+import { callsOfTwo, peerKey, peopleHeard, PeopleSeen, peopleSpeaking, peopleUnlinked, peopleVideo, peopleWatching, SPEAKING_HOLD_MS, tileKey, videoFor } from '../../../src/ui/chat/call/people-call.ts';
 import { PeopleAudio } from '../../../src/ui/chat/call/people-audio.ts';
-import { PeerSlots, scaleDown, type PeerMedia } from '../../../src/ui/chat/call/people-media.ts';
+import { LOOK_MS } from '../../../src/ui/chat/call/people-large.ts';
+import { handheld, PeerSlots, scaleDown, type PeerMedia } from '../../../src/ui/chat/call/people-media.ts';
 import { callShare } from '../../../src/ui/chat/call/call-view.ts';
 import { openVoiceOut, peerVoiced, voiceOut } from '../../../src/ui/chat/call/voice-out.ts';
 import { conversations } from '../../../src/ui/lib/store.ts';
@@ -31,20 +32,22 @@ const videos = () => peopleVideo.value;
 const settle = async () => { for (let round = 0; round < 30; round++) await new Promise<void>((resolve) => setImmediate(resolve)); };
 
 /** Two windows, A (the smaller id, offers) and B, whose signals pass the runtime's check; B's received media goes into the page's signals. */
-function pair() {
+function pair(large: { alex?: boolean; sam?: boolean } = {}) {
   const side = (me: string, name: string) => {
     const peers: FakePeer[] = [];
     const sent: CallSignal[] = [];
     const media: Array<PeerMedia | null> = [];
     const played: string[] = [];
+    const looks: Array<() => void> = [];
     const mic = track('audio');
     const stream = { getAudioTracks: () => [mic], getTracks: () => [mic] } as unknown as MediaStream;
-    return { me, name, peers, sent, media, played, mic, stream };
+    return { me, name, peers, sent, media, played, looks, mic, stream };
   };
   const a = side(A, 'Alex');
   const b = side(B, 'Sam');
   const seen = new PeopleSeen();
-  const make = (own: typeof a, other: () => PeopleAudio, hears?: string) => new PeopleAudio({
+  const make = (own: typeof a, other: () => PeopleAudio, takes = false, hears?: string) => new PeopleAudio({
+    large: takes,
     peer: () => { const peer = new FakePeer(true); own.peers.push(peer); return peer; },
     mic: async () => own.stream,
     play: (_id, stream) => { if (stream) own.played.push((stream as unknown as { id: string }).id); },
@@ -57,10 +60,10 @@ function pair() {
       queueMicrotask(() => other().receive(own.me, checked));
       return true;
     },
-    wait: async () => undefined,
+    wait: (ms) => (ms === LOOK_MS ? new Promise((resolve) => { own.looks.push(resolve); }) : Promise.resolve()),
   });
-  const alex: PeopleAudio = make(a, () => sam);
-  const sam: PeopleAudio = make(b, () => alex, 'leg:Alex');
+  const alex: PeopleAudio = make(a, () => sam, large.alex);
+  const sam: PeopleAudio = make(b, () => alex, large.sam, 'leg:Alex');
   const connect = async () => {
     sam.update(B, [{ id: A, name: 'Alex' }]);
     alex.update(A, [{ id: B, name: 'Sam' }]);
@@ -191,6 +194,111 @@ test('the page shares only into a room or group call, and only the share of that
   assert.equal(videoFor('ch_two'), null, 'a one-to-one call: the share is for the agent');
   callShare.value = null;
   conversations.value = [];
+});
+
+const SMALL = [{ maxBitrate: 600_000, maxFramerate: 15, scaleResolutionDownBy: 2 }];
+const LARGE = [{ maxBitrate: 1_700_000, maxFramerate: 30, scaleResolutionDownBy: 1 }];
+const camera = () => track('video', { width: 1280, height: 720 });
+type Side = ReturnType<typeof pair>['a'];
+/** What this side's camera is sent as now. */
+const cameraOf = (side: Side) => side.peers.at(-1)!.getTransceivers()[2].parameters.encodings;
+/** The next look at this side's line, which carries `line` bits per second by then. */
+async function look(side: Side, line: number | undefined) {
+  side.peers.at(-1)!.line = line;
+  assert.equal(side.looks.length, 1, 'one look at a time');
+  side.looks.shift()!();
+  await settle();
+}
+
+test('the camera goes out in 720p while it goes to one device alone that takes it, small again with a second one; a screen stays as it is', async () => {
+  const t = pair({ sam: true });
+  await t.connect();
+  await settle();
+  t.a.peers.at(-1)!.line = t.b.peers.at(-1)!.line = 3_000_000;
+  t.alex.setVideo({ kind: 'camera', track: camera() });
+  await settle();
+  assert.deepEqual(cameraOf(t.a), SMALL, 'nobody said that Sam is the only one');
+  t.alex.setAlone(true);
+  await settle();
+  assert.deepEqual(cameraOf(t.a), LARGE);
+  t.alex.setAlone(false);
+  await settle();
+  assert.deepEqual(cameraOf(t.a), SMALL, 'a second one came');
+  t.alex.setAlone(true);
+  t.alex.setVideo({ kind: 'screen', track: track('video', { width: 2560, height: 1440 }) });
+  await settle();
+  assert.deepEqual(t.a.peers.at(-1)!.getTransceivers()[3].parameters.encodings, [{ maxBitrate: 1_500_000, maxFramerate: 8, scaleResolutionDownBy: 2 }]);
+
+  // Alex did not say that he takes it (a phone, an older app): Sam's camera stays small for him
+  t.sam.setAlone(true);
+  t.sam.setVideo({ kind: 'camera', track: camera() });
+  await settle();
+  assert.deepEqual(cameraOf(t.b), SMALL);
+  assert.equal(t.b.looks.length, 0, 'and nobody looks at that line');
+  await t.close();
+});
+
+test('the camera follows its line: small on a thin one, large once it carries that, small again when it no longer does', async () => {
+  const t = pair({ sam: true });
+  await t.connect();
+  await settle();
+  t.a.peers.at(-1)!.line = 1_100_000;
+  t.alex.setAlone(true);
+  t.alex.setVideo({ kind: 'camera', track: camera() });
+  await settle();
+  assert.deepEqual(cameraOf(t.a), SMALL, 'a line of 1 Mbit/s: the sound would come later');
+  await look(t.a, 1_150_000);
+  assert.deepEqual(cameraOf(t.a), SMALL);
+  await look(t.a, 1_400_000);
+  assert.deepEqual(cameraOf(t.a), LARGE, 'the line got better');
+  await look(t.a, 3_000_000);
+  assert.deepEqual(cameraOf(t.a), LARGE);
+  for (const line of [900_000, 900_000]) { await look(t.a, line); assert.deepEqual(cameraOf(t.a), LARGE, 'a dip'); }
+  await look(t.a, 900_000);
+  assert.deepEqual(cameraOf(t.a), SMALL, 'the line got worse');
+
+  t.alex.setVideo(null);
+  await look(t.a, 3_000_000);
+  assert.equal(t.a.looks.length, 0, 'without a camera nobody looks at the line');
+  await t.close();
+});
+
+test('a browser that does not estimate its line sends the small camera', async () => {
+  const t = pair({ sam: true });
+  await t.connect();
+  t.alex.setAlone(true);
+  t.alex.setVideo({ kind: 'camera', track: camera() });
+  await settle();
+  await look(t.a, undefined);
+  assert.deepEqual(cameraOf(t.a), SMALL);
+  await t.close();
+});
+
+test('Sam says that he takes 720p after Alex knew they are two: the camera grows then', async () => {
+  const t = pair({ sam: true });
+  t.alex.setAlone(true);
+  t.alex.setVideo({ kind: 'camera', track: camera() });
+  await t.connect();
+  await settle();
+  await look(t.a, 3_000_000);
+  assert.deepEqual(cameraOf(t.a), LARGE);
+  await t.close();
+});
+
+test('callsOfTwo: one device at the other end, guests counted with the members, each call for itself; one that cannot be reached does not count', () => {
+  const link = (state: 'connecting' | 'connected' | 'failed') => ({ state });
+  const of = (...links: Array<[string, ReturnType<typeof link>]>) => [...callsOfTwo(links)];
+  assert.deepEqual(of(), []);
+  assert.deepEqual(of(['call_1 pc_b/device:pc', link('connecting')]), ['call_1']);
+  assert.deepEqual(of(['call_1 pc_b/device:pc', link('connected')], ['call_1 guest_1', link('connecting')]), []);
+  assert.deepEqual(of(['call_1 pc_b/device:pc', link('connected')], ['call_1 guest_1', link('failed')]), ['call_1']);
+  assert.deepEqual(of(['call_1 pc_b/device:pc', link('connected')], ['call_2 pc_c/device:pc', link('connected')]), ['call_1', 'call_2']);
+});
+
+test('handheld: a phone or tablet by its name or by touch as its first pointer, not a PC', () => {
+  assert.equal(handheld('Mozilla/5.0 (Windows NT 10.0; Win64; x64) Chrome/158.0 Safari/537.36', false), false);
+  assert.equal(handheld('Mozilla/5.0 (Linux; Android 16) Chrome/158.0 Mobile Safari/537.36', false), true);
+  assert.equal(handheld('Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) Version/20.0 Safari/605.1.15', true), true, 'an iPad calls itself a Mac');
 });
 
 test('scaleDown fits a camera into 640×360 and a screen into 1280 wide, never up', () => {

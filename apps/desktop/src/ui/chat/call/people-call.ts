@@ -29,7 +29,7 @@ import { callShare } from './call-view.ts';
 import { askMediaRelay, iceServers, mediaRelayServers, withMediaRelay } from './media-relay.ts';
 import { callMuted } from './mute.ts';
 import { PeopleAudio, type LinkState, type PeerLike, type PeopleAudioDeps } from './people-audio.ts';
-import { vp8Codecs, type Outgoing, type PeerMedia } from './people-media.ts';
+import { handheld, vp8Codecs, type Outgoing, type PeerMedia } from './people-media.ts';
 import { Players } from './players.ts';
 import { pictureCircle } from './agent-pictures.ts';
 import { analyserMeter, METER_MS, Speaking } from './speaking.ts';
@@ -49,6 +49,7 @@ const speaking = signal<ReadonlySet<string>>(new Set());
 const mutedPeople = signal<ReadonlySet<string>>(new Set());
 const watching = signal<ReadonlyMap<string, readonly string[]>>(new Map());
 const unlinked = signal<ReadonlyMap<string, Unlinked>>(new Map());
+const ofTwo = signal<ReadonlySet<string>>(new Set());
 /** The cameras and screens the other people in this window's calls show now. */
 export const peopleVideo: ReadonlySignal<ReadonlyArray<PersonVideo>> = videos;
 /** The agents that see this window's video on another person's side, by name, for each chat with such a call. */
@@ -124,6 +125,8 @@ export class PeopleSeen {
   link(key: string, personId: string, state: LinkState | null): void {
     if (state) this.links.set(key, { personId, state }); else this.links.delete(key);
     unlinked.value = unlinkedOf(this.links.values());
+    const pairs = callsOfTwo(this.links);
+    if ([...pairs].join() !== [...ofTwo.peek()].join()) ofTwo.value = pairs;
   }
 
   /** The sound of the peer `key` plays here as `person` from now (null: no longer). */
@@ -159,6 +162,16 @@ export function unlinkedOf(links: Iterable<{ personId: string; state: LinkState 
   }
   for (const personId of reached) out.delete(personId);
   return out;
+}
+
+/** The calls in which this window has one device at the other end, members and guests counted alike; one that cannot be reached is sent nothing and does not count. */
+export function callsOfTwo(links: Iterable<readonly [key: string, link: { state: LinkState }]>): Set<string> {
+  const ends = new Map<string, number>();
+  for (const [key, { state }] of links) {
+    const callId = key.slice(0, key.indexOf(' '));
+    if (state !== 'failed') ends.set(callId, (ends.get(callId) ?? 0) + 1);
+  }
+  return new Set([...ends].filter(([, count]) => count === 1).map(([callId]) => callId));
 }
 
 const seen = new PeopleSeen();
@@ -202,6 +215,7 @@ export interface CircleInput {
 export function peopleCircle(input: CircleInput): { audio: PeopleAudio; stop(): void } {
   const { conversationId, callId, person } = input;
   const players = new Players();
+  const phone = handheld();
   const microphone = new ChosenMicrophone((stream) => audio.setMic(stream));
   const key = (peerId: string) => `${callId} ${peerId}`;
   const from = (peerId: string) => (input.guests ? person(peerId) : peerId); // as call-share.ts CallVideo names an end
@@ -226,12 +240,14 @@ export function peopleCircle(input: CircleInput): { audio: PeopleAudio; stop(): 
       seen.media(key(peerId), callId, conversationId, person(peerId), media, { from: from(peerId), name: input.name(peerId) });
     },
     videoCodecs: vp8Codecs,
+    large: !phone,
     send: input.send,
     ...(input.side ? { side: input.side } : {}),
   });
   const offs = [
     effect(() => audio.setMuted(callMuted.value)),
     effect(() => audio.setVideo(videoFor(conversationId))),
+    effect(() => audio.setAlone(!phone && ofTwo.value.has(callId))), // each copy costs upload and CPU: with more people everyone gets the small one
     effect(() => { const now = seenPeers.value; audio.setSeen((peerId) => now.get(`${callId} ${from(peerId)}`) ?? []); }),
     effect(() => audio.setVoice(voiceOut.value?.conversationId === conversationId ? voiceOut.value.track : null)),
   ];

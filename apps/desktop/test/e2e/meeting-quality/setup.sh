@@ -13,6 +13,7 @@ numbers=(); labels=(); caps=(); at=10
 for person in "$@"; do numbers+=("$at"); labels+=("Camera ${person^^}"); caps+=(1); at=$((at + 1)); done
 join() { local IFS=,; echo "$*"; }
 sudo modprobe v4l2loopback devices=$# video_nr="$(join "${numbers[@]}")" card_label="$(join "${labels[@]}")" exclusive_caps="$(join "${caps[@]}")"
+sudo udevadm settle # udev sets a new camera's rights itself, now and then after the chmod below: then it could not be opened
 for number in "${numbers[@]}"; do sudo chmod 666 "/dev/video$number"; done
 
 # Mount points in here stay out of the machine's own.
