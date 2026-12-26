@@ -54,7 +54,6 @@ import { startContextAnswers } from './context/context-ask.ts';
 import { startHearingAnswers } from './voice/linked-hearing.ts';
 import { endCallsLeftOpen, finishRecordings } from './calls/wiring.ts';
 import { ensurePwsh } from './accounts/install.ts'; // B-080 wave 3
-import { startTones } from './accounts/tones.ts';
 import { startPosixShellProbe } from './engines/posix-shell.ts'; // task_ss5jx8n6
 import { keepClisCurrent } from './engines/cli-update.ts'; // a provider's new model comes with a new Claude Code or Codex
 import { programsFolder } from './root/companies.ts'; // 22.12.2026: Autark's own CLI copies (accounts/programs.ts)
@@ -143,7 +142,6 @@ export async function createRuntime(options: RuntimeOptions): Promise<Runtime> {
   const watcher = s.rootWatcher;
   const sync = startSync({ s, mesh: core.mesh, tap: watcher ? (listener) => watcher.tap(listener) : undefined });
   links.lap('sync');
-  const offTones = startTones({ db: s.db, bus: s.bus, log }); // 2.1.118: every login's own colour – after the sync listens, so it reaches the other devices
   const offBackWake = wakeWhenBack(s); // B-080: an agent that could not reach a linked PC is woken once when it is back
   const offMoves = startMoves(s, { mesh: core.mesh, sync: sync.core }); // Umzug 21.11.2026: an agent's PC changed – what it runs and its record follow (agents/move.ts)
   startContextAnswers(s, core.mesh); // 23.12.2026: … and what an agent's model was last sent here (context/context-ask.ts)
@@ -270,7 +268,6 @@ export async function createRuntime(options: RuntimeOptions): Promise<Runtime> {
       offPeerOpened();
       myId.stop();
       sync.stop();
-      offTones();
       offBackWake();
       offMoves();
       offOldData();

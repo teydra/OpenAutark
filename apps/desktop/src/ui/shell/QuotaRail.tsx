@@ -8,7 +8,8 @@
 //   (lib/limits.ts fiveHourOf) has the weekly share as its ring;
 //   one line with the time to the ring's reset ("42m", "2h 5m"; the weekly one "3d 4h");
 //   one line with the plan's name (the runtime's UsageSummary.name – a label of the person's own, else the e-mail's local
-//   part, shared/model/plan-names.ts – else the label).
+//   part, shared/model/plan-names.ts – else the label); plans of one provider share its colour, so those whose names look
+//   alike there carry a number too (quota-stack.ts planNumbers, 26.12.2026).
 // The plan in use first, then by weekly share. 24.11.2026 (owner, BCAC2C92: "unten links unbedingt alle Pläne sehen – nicht nur
 // +1 – multiple Subscription Management ist am wichtigsten"): every plan has its badge, no "+n"; the stack takes the rail's
 // free height and scrolls past it, a soft edge at the top or bottom says more is there. 1BDDA1B3 ("100% geht aus dem Kreis
@@ -33,7 +34,7 @@ import { can } from '../lib/session.ts';
 import { countdown, fiveHourOf, leftOf, nextCredit, quotaLabel, resetCount, resetsAvailableText, shortWait, windowLabel } from '../lib/limits.ts';
 import { USAGE_REFRESH_MS, refreshUsage } from '../lib/usage-refresh.ts';
 import { planInk } from '../lib/plan-ink.ts';
-import { hiddenEdges, ringText } from './quota-stack.ts';
+import { hiddenEdges, planNumbers, ringText } from './quota-stack.ts';
 
 let signalledAt = 0;
 /** The ring: radius and stroke in a 28 px box. */
@@ -59,22 +60,26 @@ export function weeklyOf(entry: Pick<UsageSummary, 'weeklyRemainingPercent' | 'w
   return Math.max(0, Math.min(100, Math.round(entry.weeklyRemainingPercent)));
 }
 
+const hasReading = (entry: UsageSummary): boolean => entry.weeklyRemainingPercent !== undefined || Boolean(entry.limits?.windows.length);
+
 function sorted(list: UsageSummary[]): UsageSummary[] {
   const now = Date.now();
-  return list
-    .filter((entry) => entry.weeklyRemainingPercent !== undefined || entry.limits?.windows.length)
-    .sort((a, b) => Number(b.active) - Number(a.active) || (weeklyOf(b, now) ?? -1) - (weeklyOf(a, now) ?? -1));
+  return [...list].sort((a, b) => Number(b.active) - Number(a.active) || (weeklyOf(b, now) ?? -1) - (weeklyOf(a, now) ?? -1));
 }
 
-function Details(props: { entry: UsageSummary; next?: UsageSummary }) {
-  const { entry, next } = props;
+/** A plan's name with its number, where it has one. */
+const titled = (entry: UsageSummary, numbers: ReadonlyMap<string, number>): string =>
+  [planName(entry), numbers.get(entry.accountId)].filter(Boolean).join(' ');
+
+function Details(props: { entry: UsageSummary; next?: UsageSummary; numbers: ReadonlyMap<string, number> }) {
+  const { entry, next, numbers } = props;
   const limits = entry.limits;
   const now = Date.now();
   const resets = resetCount(limits?.resets);
   const quota = quotaLabel(limits, now);
   return (
-    <div class={`usage-card ${planInk(entry.provider, entry.tone)}`}>
-      <h4>{planName(entry)}</h4>
+    <div class={`usage-card ${planInk(entry.provider)}`}>
+      <h4>{titled(entry, numbers)}</h4>
       {quota && <p class="usage-reset">{quota}</p>}
       {limits?.windows.map((window) => {
         const left = leftOf(window, now);
@@ -87,7 +92,7 @@ function Details(props: { entry: UsageSummary; next?: UsageSummary }) {
         );
       })}
       {resets !== undefined && <p class="usage-reset">{resetsAvailableText(resets, nextCredit(limits?.resets, now))}</p>}
-      {entry.active && next && <p class="usage-reset">Next: {planName(next)}</p>}
+      {entry.active && next && <p class="usage-reset">Next: {titled(next, numbers)}</p>}
     </div>
   );
 }
@@ -103,7 +108,7 @@ function Ring(props: { left?: number }) {
   );
 }
 
-function Badge(props: { entry: UsageSummary; next?: UsageSummary }) {
+function Badge(props: { entry: UsageSummary; next?: UsageSummary; numbers: ReadonlyMap<string, number> }) {
   const ref = useRef<HTMLButtonElement>(null);
   const [open, setOpen] = useState(false);
   const { entry } = props;
@@ -112,7 +117,8 @@ function Badge(props: { entry: UsageSummary; next?: UsageSummary }) {
   const five = fiveHourOf(entry.limits, now);
   const ringResets = five ? five.resetsAt : weekly === undefined ? undefined : entry.weeklyResetsAt;
   const wait = ringResets !== undefined ? shortWait(ringResets, now) : undefined;
-  const name = planName(entry);
+  const name = titled(entry, props.numbers);
+  const number = props.numbers.get(entry.accountId);
   const long = monthlyPlan(entry.limits) ? 'monthly' : 'weekly';
   const label = [
     `${name}: ${weekly === undefined ? `${long} share unknown` : `${weekly}% ${long} left`}`,
@@ -127,7 +133,7 @@ function Badge(props: { entry: UsageSummary; next?: UsageSummary }) {
       <button
         ref={ref}
         type="button"
-        class={`usage-badge ${planInk(entry.provider, entry.tone)}${entry.active ? ' active' : ''}${entry.limits?.stale ? ' stale' : ''}`}
+        class={`usage-badge ${planInk(entry.provider)}${entry.active ? ' active' : ''}${entry.limits?.stale ? ' stale' : ''}`}
         aria-expanded={open}
         aria-label={label}
         onClick={() => { if (!open) refreshUsage(); setOpen(!open); }}
@@ -137,10 +143,12 @@ function Badge(props: { entry: UsageSummary; next?: UsageSummary }) {
           <span class={`usage-value tabular${weekly !== undefined && weekly >= 100 ? ' full' : ''}`}>{ringText(weekly)}</span>
         </span>
         <span class="usage-wait tabular">{wait ?? ''}</span>
-        <span class="usage-name">{name}</span>
+        {number === undefined
+          ? <span class="usage-name">{name}</span>
+          : <span class="usage-name numbered"><span>{planName(entry)}</span><span>{number}</span></span>}
       </button>
       <Popover anchor={ref.current} open={open} onClose={close} placement="right-end" width={280} class="usage-popover" label={name}>
-        <Details entry={entry} next={props.next} />
+        <Details entry={entry} next={props.next} numbers={props.numbers} />
       </Popover>
     </>
   );
@@ -156,7 +164,9 @@ export function QuotaRail() {
   }, []);
   const stack = useRef<HTMLDivElement>(null);
   const [edges, setEdges] = useState({ above: false, below: false });
-  const list = sorted(usage.value);
+  const shown = usage.value.filter(hasReading); // the runtime's order: a plan keeps its number while the badges re-sort
+  const numbers = planNumbers(shown.map((entry) => ({ id: entry.accountId, ink: planInk(entry.provider), name: planName(entry) })));
+  const list = sorted(shown);
   useLayoutEffect(() => {
     const element = stack.current;
     if (!element) return;
@@ -174,7 +184,7 @@ export function QuotaRail() {
   const next = list.find((entry) => !entry.active);
   return (
     <div ref={stack} class={`usage-stack${edges.above ? ' more-above' : ''}${edges.below ? ' more-below' : ''}`} aria-label={`${list.length} plans`} role="group">
-      {list.map((entry) => <Badge key={entry.accountId} entry={entry} next={next} />)}
+      {list.map((entry) => <Badge key={entry.accountId} entry={entry} next={next} numbers={numbers} />)}
     </div>
   );
 }
