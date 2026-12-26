@@ -28,6 +28,9 @@ plugin.json
 { "title": "My day", "about": "Shows what is waiting for you today.", "icon": "sun" }
 ```
 
+When your dashboard is not made for phones, add `"devices": "pc"`; when it is only for phones, `"devices": "phone"`. Without it,
+it shows on both.
+
 **2. Add one file to this repository.** [Open a new file in `plugins`](https://github.com/teydra/autark-plugins/new/main/plugins).
 GitHub offers you a copy of this repository first (a "fork"); say yes. Call the file
 `<your GitHub name>.<plugin name>.json`, all in small letters. Maria's file is `maria-k.my-day.json`, and this is all of it:

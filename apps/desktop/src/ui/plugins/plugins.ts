@@ -6,9 +6,9 @@
 import { computed, signal } from '@preact/signals';
 import '../../shared/api/methods-plugin-store.ts';
 import '../../shared/api/methods-plugins.ts';
-import type { PluginInfo } from '../../shared/api/methods-plugins.ts';
+import type { PluginDevices, PluginInfo } from '../../shared/api/methods-plugins.ts';
 import type { PluginBar } from '../../shared/model/system.ts';
-import { barChoices, barDashboards, barOrder, OWN_BAR } from '../../shared/model/plugins.ts';
+import { barAll, barChoices, barDashboards, barOrder, OWN_BAR, pluginKind, shownAlso } from '../../shared/model/plugins.ts';
 import { errorText, rpc } from '../lib/rpc.ts';
 import { can, session } from '../lib/session.ts';
 import { route, settings, updatePreferences, updateSettings } from '../lib/store.ts';
@@ -36,11 +36,20 @@ export const pluginsLoad = sharedLoad('plugins.list', () => {
 /** Whose bar this window shows: its row in devices.list, or the PC's own window. */
 export const barKey = computed(() => session.value?.device ?? OWN_BAR);
 
+/** What this window counts as for a plugin that is for PCs or for phones only; undefined: as its key says. */
+export const barKind = computed(() => session.value?.deviceKind && pluginKind(session.value.deviceKind));
+
+/** What another device counts as is for the caller to say (its row in devices.list); unsaid, it is a phone. */
+const kindFor = (device: string): PluginDevices | undefined => device === barKey.value ? barKind.value : undefined;
+
 /** What a device's bar can hold, ticked or not, in its order. Without a device: this one. */
-export const choicesOf = (device = barKey.value): PluginInfo[] => barChoices(plugins.value ?? [], settings.value?.plugins, device);
+export const choicesOf = (device = barKey.value, kind = kindFor(device)): PluginInfo[] => barChoices(plugins.value ?? [], settings.value?.plugins, device, kind);
+
+/** All that Settings can switch on for a device, also what was installed for other devices only. Without a device: this one. */
+export const allFor = (device = barKey.value, kind = kindFor(device)): PluginInfo[] => barAll(plugins.value ?? [], settings.value?.plugins, device, kind);
 
 /** The dashboards that stand in a device's bar, from first to last. Without a device: this one. */
-export const barOf = (device = barKey.value): PluginInfo[] => barDashboards(plugins.value ?? [], settings.value?.plugins, device);
+export const barOf = (device = barKey.value, kind = kindFor(device)): PluginInfo[] => barDashboards(plugins.value ?? [], settings.value?.plugins, device, kind);
 
 /** This device's bar. */
 export const bar = computed(() => barOf());
@@ -73,15 +82,19 @@ export const introDone = (): Promise<void> => updatePreferences({ pluginsIntroSe
 /** Only this device's entry goes out, so a change another device makes at the same moment stays. */
 const changeBar = (device: string, change: PluginBar): Promise<void> => updateSettings({ plugins: { bars: { [device]: change } } });
 
-/** Puts a dashboard into a device's bar or takes it out. Its place stays, and so does all it does outside the bar. */
+/**
+ * Puts a dashboard into a device's bar or takes it out. Its place stays, and so does all it does outside the bar. One that
+ * was installed for other devices only is this device's too from then on.
+ */
 export function tickDashboard(id: string, on: boolean, device = barKey.value): Promise<void> {
-  const others = (settings.value?.plugins?.bars?.[device]?.off ?? []).filter((other) => other !== id);
-  return changeBar(device, { off: on ? others : [...others, id] });
+  const choice = settings.value?.plugins;
+  const others = (choice?.bars?.[device]?.off ?? []).filter((other) => other !== id);
+  return updateSettings({ plugins: { bars: { [device]: { off: on ? others : [...others, id] } }, ...(on ? shownAlso(choice, id, [device], false) : {}) } });
 }
 
 /** Puts a dashboard in the place of another; what stood there moves on. Those that are paused or away keep their place too. */
-export async function moveDashboard(id: string, to: string, device = barKey.value): Promise<void> {
-  const order = dropNav(barOrder(plugins.value ?? [], settings.value?.plugins, device), id, to);
+export async function moveDashboard(id: string, to: string, device = barKey.value, kind = kindFor(device)): Promise<void> {
+  const order = dropNav(barOrder(plugins.value ?? [], settings.value?.plugins, device, kind), id, to);
   if (order) await changeBar(device, { order });
 }
 

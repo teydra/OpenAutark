@@ -1,0 +1,120 @@
+// Settings › Plugins for another device: at the top of the page one chooses the device, and then its own bar and its own plugins
+// stand where this device's stood. A phone or a browser holds no plugin, so it has a bar alone; on the PC of somebody else a CEO
+// sees what came there for the company, and no bar. What is set here goes there by itself, also when that device is off now.
+// Owns: the choice of the device, and these two groups. Never: what stands in a bar (plugins/device-bar.ts), the calls
+// (plugins/devices.ts), or the sentences (device-words.ts).
+
+import type { PluginDevice, PluginThere } from '../../shared/api/methods-plugin-devices.ts';
+import type { IconName } from '../lib/icons.tsx';
+import type { MenuSection } from '../lib/popover.tsx';
+import { can } from '../lib/session.ts';
+import { barThere, moved, ticked, titleThere, type BarSaid, type DeviceBar } from '../plugins/device-bar.ts';
+import { cancelOrder, changeBarOf, deviceList, hereDevice, isHere, orderOn, otherDevice, setDevice, several } from '../plugins/devices.ts';
+import { PluginIcon } from '../plugins/PluginIcon.tsx';
+import { Group, Row, Select, Toggle, useInline } from './controls.tsx';
+import { barWaits, deviceName, noBar, noPlugins, NOT_THERE, OWN_FOLDER, pluginsHint, runsThere, stands, STAYS_WIDE, THEIR_BAR, WHICH_HINT } from './device-words.ts';
+import { Acts, askToRemove, menuOf, orderAgain, type Act } from './PluginOrders.tsx';
+import { askForOthers } from './store-question.tsx';
+
+/** Which device the page is about. */
+export function WhichDevice() {
+  const here = hereDevice.value;
+  const devices = deviceList.value?.devices ?? [];
+  if (!several.value || !here) return null;
+  return (
+    <Group id="settings-plugin-device">
+      <Row label="Device" hint={WHICH_HINT}>
+        <Select label="Device" value={otherDevice.value?.key ?? here.key} onChange={(key) => setDevice(key === here.key ? undefined : key)}
+          options={[here, ...devices.filter(({ key }) => key !== here.key)].map((device) => ({ value: device.key, label: deviceName(device, isHere(device)) }))} />
+      </Row>
+    </Group>
+  );
+}
+
+function BarRow({ device, bar, at }: { device: PluginDevice; bar: DeviceBar; at: number }) {
+  const inline = useInline();
+  const { id, title, on } = bar.rows[at]!;
+  const may = can('plugins.bar');
+  const change = (make: (now: DeviceBar) => BarSaid | undefined): void => void inline.run(() => changeBarOf(device.key, make));
+  const step = (label: string, icon: IconName, to: string | undefined) => ({ label, icon, disabled: to === undefined, onSelect: () => { if (to !== undefined) change((now) => moved(now, id, to)); } });
+  const menu = (): MenuSection[] => (may ? [{ items: [step('Move up', 'arrow-up', bar.rows[at - 1]?.id), step('Move down', 'arrow-down', bar.rows[at + 1]?.id)] }] : []);
+  return (
+    <Row label={<><PluginIcon plugin={{ title }} /><span>{title}</span></>} hint={may ? undefined : on ? 'In the bar' : 'Not in the bar'} menu={menu} inline={inline}>
+      {may && <Toggle label={`${title} in the bar`} checked={on} onChange={(next) => change((now) => ticked(now, id, next))} />}
+    </Row>
+  );
+}
+
+/** The name of a plugin that is not there yet: as the order has it, or as another device shows it. */
+function nameOf(id: string): string {
+  const list = deviceList.value;
+  const there = list?.devices.flatMap(({ plugins }) => plugins).find(({ store, title }) => store === id && title !== undefined);
+  return list?.orders.find(({ plugin }) => plugin === id)?.name ?? (there ? titleThere(there) : id);
+}
+
+/** `id`: its name in the store, if it came from there; only such a plugin can be told something from another device. */
+function ThereRow({ device, id, there }: { device: PluginDevice; id: string | undefined; there?: PluginThere }) {
+  const inline = useInline();
+  const title = there ? titleThere(there) : nameOf(id!);
+  const order = id === undefined ? undefined : device.orders.find(({ plugin }) => plugin === id);
+  const open = deviceList.value?.orders.find((one) => one.plugin === id && one.on === 'device' && one.device === device.key);
+  const tell = (want: 'pause' | 'resume' | 'remove') => () => orderOn(id!, want, [device.key]);
+  const run = (call: () => Promise<unknown>) => () => void inline.run(call);
+  const failed = order?.stage === 'failed';
+  const busy = open !== undefined && !failed && order?.stage !== 'ended'; // one order at a time
+  const coming = order?.want === 'install' && order.stage !== 'done' && order.stage !== 'ended';
+  const newer = there?.newer === true && device.install !== 'no' && !busy && !coming;
+  const told = !can('plugins.order') || busy ? []
+    : there ? [
+      there.is === 'paused' ? { label: 'Resume', run: run(tell('resume')) } : { label: 'Pause', run: run(tell('pause')) },
+      { label: 'Remove', danger: true, run: () => askToRemove(inline, title, `from “${device.name}”`, tell('remove')) },
+    ] : open ? [] : [{ label: NOT_THERE, run: () => inline.ask({ title: `Leave “${device.name}” out?`, body: `${title} is not installed there. ${STAYS_WIDE}`, yes: NOT_THERE, calm: true, run: tell('remove') }) }];
+  const acts: Act[] = id === undefined ? [] : [
+    ...(failed && order.want === 'install' && can('plugins.install') ? [orderAgain(inline, id, device.key)] : []),
+    ...(newer && can('plugins.install') ? [{ label: 'New version', run: () => void askForOthers(inline, id, device.key) }] : []),
+    ...(open && can('plugins.cancel') ? [{ label: 'Take back', run: run(() => cancelOrder(open.key)) }] : []),
+    ...told,
+  ];
+  return (
+    <Row menu={menuOf(acts)} inline={inline} label={<><PluginIcon plugin={{ title }} /><span>{title}</span></>}
+      hint={<>
+        {there && <div>{runsThere(there)}</div>}
+        {newer && <div>The store has a new version of it</div>}
+        {id === undefined && <div>{OWN_FOLDER}</div>}
+        {order && order.stage !== 'done' && <div>Your order: {stands(order, device)}</div>}
+      </>}>
+      <Acts acts={acts} title={title} busy={inline.busy} />
+    </Row>
+  );
+}
+
+/** What stands there, and what is on its way. */
+function DevicePlugins({ device }: { device: PluginDevice }) {
+  if (device.kind !== 'pc') return <Row label="No plugins of its own" hint={noPlugins(device)} />;
+  const there = device.plugins.filter(({ is }) => is !== 'absent');
+  const coming = device.orders.filter(({ plugin, want, stage }) => want === 'install' && stage !== 'done' && !there.some(({ store }) => store === plugin));
+  return (
+    <>
+      {!there.length && !coming.length && <Row label={device.knows ? 'No plugins there' : 'Not known yet'} hint={noPlugins(device)} />}
+      {there.map((plugin) => <ThereRow key={plugin.folder} device={device} id={plugin.store} there={plugin} />)}
+      {coming.map(({ plugin }) => <ThereRow key={plugin} device={device} id={plugin} />)}
+    </>
+  );
+}
+
+/** The chosen device in place of this one. */
+export function OtherDevice({ device }: { device: PluginDevice }) {
+  const bar = barThere(device, deviceList.value?.devices ?? []);
+  return (
+    <>
+      {device.user === undefined && (
+        <Group title="Dashboards in its bar" id="settings-device-bar" hint={`${THEIR_BAR}${bar?.waits ? ` ${barWaits(device)}` : ''}`}>
+          {bar?.rows.length ? bar.rows.map(({ id }, at) => <BarRow key={`${device.key} ${id}`} device={device} bar={bar} at={at} />) : <Row label="Its dashboards" hint={noBar(device, bar !== undefined)} />}
+        </Group>
+      )}
+      <Group key={device.key} title="Its plugins" id="settings-device-plugins" hint={device.kind === 'pc' ? pluginsHint(device) : undefined}>
+        <DevicePlugins device={device} />
+      </Group>
+    </>
+  );
+}

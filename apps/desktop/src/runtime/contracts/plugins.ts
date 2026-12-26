@@ -6,6 +6,7 @@
 
 import type { AskOptions } from '../plugins/host/process.ts';
 import type { AskKind, Offers } from '../plugins/host/protocol.ts';
+import type { OrderDesk } from '../plugins/orders/desk.ts';
 import type { Plugins } from '../plugins/service.ts';
 import type { PluginStore } from '../plugins/store/service.ts';
 
@@ -30,6 +31,8 @@ declare module '../contracts.ts' {
     plugins?: Plugins;
     /** The store of plugins other people made: finding, installing, updating. Missing = not wired (fakes). */
     pluginStore?: PluginStore;
+    /** Plugins on other devices: ordering, the list, the yes here. Missing = not wired (fakes, no store). */
+    pluginOrders?: OrderDesk;
     /** The plugins' own code. Missing = not wired (fakes, a build without the plugin host). */
     pluginCode?: PluginCode;
   }

@@ -3,6 +3,9 @@
 // which ones that means for the plugins there are is shared/model/plugins.ts.
 // Owns: these shapes. Never: behaviour.
 
+/** The one kind of device a plugin's dashboard is made for. */
+export type PluginDevices = 'pc' | 'phone';
+
 export interface PluginInfo {
   /** The folder's name in <data>/plugins. */
   id: string;
@@ -13,6 +16,8 @@ export interface PluginInfo {
   icon?: string;
   /** The HTML file it shows, from its folder; absent: a plugin without a picture of its own. */
   dashboard?: string;
+  /** plugin.json "devices": its dashboard shows on PCs only, or on phones only; absent: on both. Its program runs on a PC either way. */
+  devices?: PluginDevices;
   /** plugin.json "internet": its dashboard asks to load from the web. */
   internet: boolean;
   /** The web is held back from it because this company runs in Secure mode. */

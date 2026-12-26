@@ -8,14 +8,16 @@ import { readFileSync } from 'node:fs';
 import path from 'node:path';
 import vm from 'node:vm';
 import { fileURLToPath } from 'node:url';
+import type { PluginDeviceList } from '../../src/shared/api/methods-plugin-devices.ts';
 import type { PluginInfo } from '../../src/shared/api/methods-plugins.ts';
 import type { ResultOf } from '../../src/shared/api/methods.ts';
 import type { PluginChoice } from '../../src/shared/model/plugins.ts';
+import type { MenuItem, MenuSection } from '../../src/ui/lib/popover.tsx';
 import { Node, tinyDocument } from './dom-node.ts';
 import { build } from './esbuild-gate.ts';
 
 const UI = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../../src/ui');
-const REAL = /(settings[\\/]((PluginsPage|PluginBar|PluginCode|PluginStore|PluginFromStore|store-question|controls)\.tsx|(store-words|plugin-entry)\.ts)|shell[\\/]nav-order\.ts|plugins[\\/](plugins\.ts|words\.ts)|lib[\\/](rpc-error|format)\.ts|lib[\\/](ui|dialog|panel)\.tsx|lib[\\/]use-load\.ts)$/;
+const REAL = /(settings[\\/]((PluginsPage|PluginBar|PluginCode|PluginStore|PluginFromStore|PluginDevices|PluginOrders|InstallOn|store-question|controls)\.tsx|(store-words|device-words|plugin-entry)\.ts)|shell[\\/]nav-order\.ts|plugins[\\/](plugins|devices|device-bar|words)\.ts|lib[\\/](rpc-error|format)\.ts|lib[\\/](ui|dialog|panel)\.tsx|lib[\\/]use-load\.ts)$/;
 const STUBS: Record<string, string> = {
   'rpc.ts': `export const rpc = { call: (method, params) => globalThis.answer(method, params), on: (topic, run) => { globalThis.heard[topic] = run; return () => {}; }, onOpen: () => () => {} };
     export const errorText = (cause) => cause instanceof Error ? cause.message : String(cause);`,
@@ -29,6 +31,12 @@ const STUBS: Record<string, string> = {
   'place.ts': "export const thePc = globalThis.shell ? 'this PC' : 'your PC';",
   'open-file.ts': 'export const openPathHere = (path) => globalThis.answer("open", path);',
   'set-up-with-ai.ts': 'export const setUpWithAi = (text) => globalThis.answer("ai", text);',
+  // a list to choose from, and a row's menu: what a person can choose there, without how it opens
+  'select.tsx': `import { h } from 'preact';
+    export const Select = ({ label, value, options, onChange }) => h('select', { 'aria-label': label, onChange: (event) => onChange(event.currentTarget.value) },
+      options.map((one) => h('option', { key: one.value, value: one.value, 'aria-selected': String(one.value === value) }, one.label)));`,
+  'context-menu.tsx': `export const useContextMenu = (build) => ({ onContextMenu: () => globalThis.menuOpens(build({ touch: false, at: null })) });
+    export const openContextMenu = () => undefined, closeContextMenu = () => undefined, buzz = () => undefined, ContextMenuHost = () => null;`,
   'router.ts': "import { signal } from '@preact/signals'; export const route = signal({ view: 'settings', section: 'plugins', entry: globalThis.entry });",
 };
 /** Everything else under src/ui: each name the real file exports, as a function that does nothing. */
@@ -38,7 +46,7 @@ const nothing = (file: string) => [...new Set([...readFileSync(file, 'utf8')
 
 const bundle = await build({
   stdin: { resolveDir: UI, loader: 'ts', contents: `export { h, render } from 'preact';
-    export { PluginsPage } from './settings/PluginsPage.tsx'; export { RpcError } from './lib/rpc-error.ts';` },
+    export { PluginsPage } from './settings/PluginsPage.tsx'; export { RpcError } from './lib/rpc-error.ts'; export { route } from './lib/router.ts';` },
   bundle: true, write: false, format: 'iife', globalName: 'page', jsx: 'automatic', jsxImportSource: 'preact', logLevel: 'silent',
   plugins: [{
     name: 'stubs',
@@ -85,6 +93,10 @@ export interface Setup {
   store?: (query: string) => Found | Promise<Found>;
   /** The answers of plugins.install, one after another; a function runs first, as what the step changes. */
   install?: (ResultOf<'plugins.install'> | (() => ResultOf<'plugins.install'>))[];
+  /** What plugins.devices answers, each time it is read; none unless said, as with one device. */
+  devices?: PluginDeviceList;
+  /** What a call changes, by its method: it runs with what was sent, and its answer is the call's. */
+  does?: Record<string, (sent: unknown) => unknown>;
   /** The plugin the address names. */
   entry?: string;
   /** The typing rests when the test says so (`rest`), not when time has passed: on a busy PC two letters can be far apart. */
@@ -97,6 +109,7 @@ export async function page(setup: Setup = {}) {
   /** The page's long timers while `restsByHand`; short ones belong to the drawing and run by themselves. */
   const held = new Map<number, () => void>();
   let timers = 0;
+  let opened: MenuItem[] = [];
   const later = (run: () => void, ms = 0) => { if (!setup.restsByHand || ms < 200) return setTimeout(run, ms); held.set(timers += 1, run); return timers; };
   const never = (timer: number | NodeJS.Timeout | undefined) => { if (typeof timer === 'number') held.delete(timer); else clearTimeout(timer); };
   /** An element as the switch's button, a picture and the address need it. */
@@ -113,6 +126,7 @@ export async function page(setup: Setup = {}) {
     shell: setup.picks === false ? undefined : { files: { pickFolder: async (purpose: string) => { calls.push(['pickFolder', purpose]); return setup.picks ?? null; } } },
     answer: async (method: string, params: unknown) => {
       if (method === 'plugins.list' && !setup.fails?.[method]) return setup.list ?? new Promise(() => {});
+      if (method === 'plugins.devices' && !setup.fails?.[method]) return setup.devices ?? { company: false, devices: [], asks: [], orders: [] };
       calls.push([method, params]);
       const refuse = (refusal: Refusal) => new (context.page as { RpcError: new (data: object) => Error }).RpcError({ ...refusal, retriable: false });
       if (method === 'plugins.allow' && setup.moved) {
@@ -127,13 +141,16 @@ export async function page(setup: Setup = {}) {
         const next = setup.install?.shift();
         return typeof next === 'function' ? next() : next;
       }
-      return undefined;
+      return setup.does?.[method]?.(plain([[method, params]])[0]![1]);
     },
+    menuOpens: (sections: MenuSection[]) => { opened = [...sections].flatMap(({ items }) => items); }, // a list of this realm, not of the page's
   };
   context.window = context.self = context;
   vm.runInNewContext(`${bundle.outputFiles[0]!.text}\nglobalThis.page = page;`, context);
   const root = body.appendChild(new Node('div'));
-  const { h, render, PluginsPage } = context.page as { h: (type: unknown, props: null) => unknown; render: (what: unknown, into: Node) => void; PluginsPage: unknown };
+  const { h, render, PluginsPage, route } = context.page as {
+    h: (type: unknown, props: null) => unknown; render: (what: unknown, into: Node) => void; PluginsPage: unknown; route: { value: { view: string; section?: string; entry?: string } };
+  };
   render(h(PluginsPage, null), root);
   await settle();
   const everything = (node: Node): Node[] => node.childNodes.flatMap((child) => [child, ...everything(child)]);
@@ -143,7 +160,9 @@ export async function page(setup: Setup = {}) {
   const answered = async () => { for (let tries = 0; setup.store && root.textContent.includes('Looking…') && tries < 50; tries += 1) await settle(); };
   await answered();
   const nameOf = (node: Node) => node.attributes['aria-label'] ?? node.textContent.trim();
-  const buttons = () => root.all('button').map(nameOf);
+  const groupOf = (id: string) => everything(root).find((node) => node.attributes.id === id);
+  /** Their names: those of the page, or of one of its groups. */
+  const buttons = (group?: string) => (group === undefined ? root : groupOf(group))?.all('button').map(nameOf) ?? [];
   const find = (label: string) => {
     const button = root.all('button').find((one) => nameOf(one) === label);
     assert.ok(button, `a button "${label}" among: ${buttons().join(', ')}`);
@@ -154,16 +173,55 @@ export async function page(setup: Setup = {}) {
     await settle();
     await answered();
   };
+  /** The list at the top of the page, and its lines: the devices the page can be about. */
+  const chooser = () => root.all('select').find((one) => one.attributes['aria-label'] === 'Device');
+  const lines = () => chooser()?.all('option') ?? [];
+  /** The menu of the row with this switch. */
+  const openMenu = (label: string): MenuItem[] => {
+    let node = everything(root).find((one) => one.attributes['aria-label'] === label) ?? null;
+    while (node && !node.attributes.class?.startsWith('set-row ') && node.attributes.class !== 'set-row') node = node.parentNode;
+    assert.ok(node, `a row with "${label}"`);
+    opened = [];
+    node.fire('ContextMenu');
+    return opened;
+  };
   return {
     root, buttons, loading, landed,
+    /** Their names; the chosen one has "> " before it. */
+    devices: () => lines().map((one) => `${one.attributes['aria-selected'] === 'true' ? '> ' : ''}${one.textContent}`),
+    async pick(device: string) {
+      const line = lines().find((one) => one.textContent === device);
+      assert.ok(line, `a device "${device}" among: ${lines().map((one) => one.textContent).join(', ')}`);
+      const value = line.attributes.value;
+      chooser()!.fire('Change', { currentTarget: { value }, target: { value } });
+      await settle();
+    },
+    /** The menu of a row, by its switch; a line that cannot be chosen has "(off)" behind it. */
+    menu: (label: string) => openMenu(label).map((item) => `${String(item.label)}${item.disabled ? ' (off)' : ''}`),
+    async fromMenu(label: string, choice: string) {
+      const item = openMenu(label).find((one) => one.label === choice);
+      assert.ok(item?.onSelect && !item.disabled, `"${choice}" in the menu`);
+      item.onSelect();
+      await settle();
+    },
     calls: () => plain(calls),
     /** The calls of one method: what was sent with each. */
     sent: (method: string) => plain(calls).filter(([name]) => name === method).map(([, params]) => params),
     text: () => root.textContent,
     /** The text of one group of the page, by its id; empty when it is not there. */
-    group: (id: string) => everything(root).find((node) => node.attributes.id === id)?.textContent ?? '',
+    group: (id: string) => groupOf(id)?.textContent ?? '',
+    /** The window gets narrow or wide: another frame around the page, which is drawn anew. */
+    async redraw() { render(null, root); render(h(PluginsPage, null), root); await settle(); },
+    /** The address changes: to this plugin's own, to the page, or to another place and back to the page. */
+    async goTo(where: { entry?: string; past?: string }) {
+      if (where.past !== undefined) route.value = { view: where.past };
+      route.value = { view: 'settings', section: 'plugins', ...(where.entry === undefined ? {} : { entry: where.entry }) };
+      await settle();
+    },
     /** The switches, as their names. */
     switches: () => everything(root).filter((node) => node.attributes.role === 'switch').map((node) => node.attributes['aria-label']),
+    /** Those that are on. */
+    switchedOn: () => everything(root).filter((node) => node.attributes.role === 'switch' && node.attributes['aria-checked'] === 'true').map((node) => node.attributes['aria-label']),
     async flip(label: string, checked: boolean) {
       const toggle = everything(root).find((node) => node.attributes.role === 'switch' && node.attributes['aria-label'] === label);
       assert.ok(toggle, `a switch "${label}"`);
@@ -191,6 +249,18 @@ export async function page(setup: Setup = {}) {
       box.fire('Change', { currentTarget: { checked }, target: { checked } });
       await settle();
     },
+    /** The choices and boxes about devices, as their names; one that cannot be ticked has "(off)" behind it. */
+    ways: () => root.all('input').filter((one) => ['radio', 'checkbox'].includes(one.attributes.type ?? '') && one.attributes['aria-label'])
+      .map((one) => `${one.attributes['aria-label']}${one.attributes.disabled ?? (one as unknown as { disabled?: boolean }).disabled ? ' (off)' : ''}`),
+    /** Chooses where a plugin goes, or ticks one device, by its name. */
+    async choose(label: string, checked = true) {
+      const input = root.all('input').find((one) => one.attributes['aria-label'] === label);
+      assert.ok(input, `a choice "${label}" among: ${this.ways().join(', ')}`);
+      input.fire('Change', { currentTarget: { checked }, target: { checked } });
+      await settle();
+    },
+    /** An order or a report changed: the page reads the devices again. */
+    async hearDevices(list: PluginDeviceList) { setup.devices = list; (context.heard as Record<string, (event: object) => void>)['plugins.devices']!({}); await settle(); },
     async hear(list: PluginInfo[]) { (context.heard as Record<string, (event: object) => void>)['plugins.updated']!({ plugins: list }); await settle(); },
   };
 }

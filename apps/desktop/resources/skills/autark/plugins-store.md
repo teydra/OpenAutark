@@ -152,6 +152,17 @@ version, so I can. What I then say about it is my reading, not a proof.
 - **An update** is the same command, with `update` in the first answer: `grew` names what the plugin has now and had not before, `changes`
   is a link to what changed. No update installs itself. Files the author did not bring stay; `changedHere` counts the author's files that
   were changed on this PC, and those go to the Recycle Bin with the old folder. I say so before the second command.
+- **On other devices too:** `on` in both commands says where, `"mine"` for all devices of the person or a list of `key`s from `plugins.devices`.
+  Each PC fetches exactly this version itself, and one that is off does it when it is back. A phone holds no plugin: it shows the dashboards
+  of the PC it looks through, so there it means a place in its bar. A PC in Secure mode waits for the yes of the person there;
+  until it is done they can still stop it in Settings › Plugins.
+  `plugins.devices` says how far each one is, and `newer` there means that the store has a newer version: the same install command brings it.
+  `plugins.order` pauses, continues or removes on other PCs. A PC that was off during the install and the pause after it gets the plugin
+  paused. `plugins.cancel` takes back an order; what it did already stays. What somebody removed on their PC while an order about it still
+  waited there stays away, and only a new order brings it back. `plugins.bar` sets which dashboards stand on one device.
+  Other people's PCs and the whole company are a CEO's own click in Settings › Plugins, and so is every yes to a waiting order; for me
+  those calls are refused. What a member installed themselves stays theirs, also when a CEO installs, pauses or
+  removes that plugin. The CEO reads only that it was there already or stays, not its version nor whether it runs.
 - **"No longer in the store"** (`ended`): it keeps working and gets no updates. **`out`** means it was taken out of the store as `harmful`,
   `broken` or for its `name`, and Autark switched it off. Only the person can switch it on again. With `harmful` they should know that this does not undo what it did
   before: we look at what it could reach, sign-ins first.

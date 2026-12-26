@@ -17,6 +17,7 @@
 // the device that holds it. The users and devices lists are the one place in company terms on every device.
 // A plugin runs on one person's PCs: what comes from another person's device names whose plugin an author is (employee.ts
 // theirPlugins), so the same name here is no claim to it; between a person's own devices the id goes as it is.
+// An order for a plugin and a PC's report about its plugins go by their own rules, the same on both sides (plugins/orders/rules.ts).
 // On a member's PC the first meeting of the person's own company stays apart from the company's, both ways (own-room.ts).
 // Owns: these rules. Never: versions, sending, or writing a row (pull.ts and the kinds).
 
@@ -40,6 +41,7 @@ import { stillOn, stillWaits } from './hangs.ts';
 import { aboutOwnRoom, fromBefore, otherRoom, withRoom } from './own-room.ts';
 import { TABLE } from './tables.ts';
 import { rowKeptTo } from '../../accounts/only-me.ts';
+import { rowPasses } from '../../plugins/orders/rules.ts';
 import { changingHands, stillAway } from './plan-person.ts';
 import { planBack } from './plan-owner.ts';
 import { planShared } from './plan-peers.ts';
@@ -151,6 +153,8 @@ function ownerOf(s: RuntimeServices, id: string, user: UserEntry | undefined): b
 export function mayHave(s: RuntimeServices, wire: Pick<Wire, 'k' | 'id' | 's'> & Partial<Pick<Wire, 'by' | 'at'>>, self: Self, to: Peer): boolean {
   if (wire.k === 'users' || wire.k === 'devices') return true;
   if (wire.k === ASSIGNED) return ceo(self.user) && (ceo(to.user) || !isRights(wire.id)); // nobody takes it from a member (taken); rights stay with CEO users
+  const plugins = rowPasses(wire.k, wire.id, self, to, s.numbers);
+  if (plugins !== undefined) return plugins === 'yes';
   if (wire.k === 'area') return Boolean(areaKey(wire.id, self, to));
   const other = beside(s, wire, self, to);
   if (other !== undefined) return other;
@@ -218,6 +222,9 @@ export function taken(s: RuntimeServices, wire: Wire, self: Self, from: Peer, he
   const moves: StatusMove[] = [];
   if (wire.k === 'users' || wire.k === 'devices') return entryTaken(s, wire, self, from, heldBy, own) ? { wire, moves, scoped: false } : undefined;
   if (wire.k === ASSIGNED) return ceo(from.user) && !ofAbsent(s, wire, from) && !notTheirs(s, wire, from, own) ? { wire, moves, scoped: false } : undefined; // whose a device is and who is a CEO: a CEO user's word only
+  const plugins = rowPasses(wire.k, wire.id, from, self, s.numbers);
+  if (plugins === 'later') throw new Error('whom or which PC that plugin row names is not here yet');
+  if (plugins !== undefined) return plugins === 'yes' ? { wire, moves, scoped: false } : undefined;
   if (wire.k === 'area') {
     const row = areaIn(s, wire, self, from);
     return row && { wire: row, moves, scoped: false };

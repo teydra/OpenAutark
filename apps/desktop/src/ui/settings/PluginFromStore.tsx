@@ -1,14 +1,16 @@
 // Settings › Plugins, what a row has more when its plugin came from the store: by whom it is, that a newer version is out,
-// that it was taken out or is no longer there, and the person's own stars.
-// Owns: these lines and their calls. Never: the rest of the row (PluginsPage.tsx) or the question of an update (store-question.tsx).
+// that it was taken out or is no longer there, how far it is on other devices and the way to them, and the person's own stars.
+// Owns: these lines and their calls. Never: the rest of the row (PluginsPage.tsx) or the question before the yes (store-question.tsx).
 
 import type { PluginInfo } from '../../shared/api/methods-plugins.ts';
 import type { PluginStoreInfo } from '../../shared/api/methods-plugin-store.ts';
 import { rpc } from '../lib/rpc.ts';
 import { can } from '../lib/session.ts';
+import { several } from '../plugins/devices.ts';
 import { readPlugins } from '../plugins/plugins.ts';
-import type { Ask, Inline } from './controls.tsx';
-import { GitHubLink } from './store-question.tsx';
+import { ActionButton, type Ask, type Inline } from './controls.tsx';
+import { DeviceLines } from './InstallOn.tsx';
+import { askForOthers, GitHubLink } from './store-question.tsx';
 import { asked, ENDED, outReason, storeDay } from './store-words.ts';
 
 type Out = NonNullable<PluginStoreInfo['out']>;
@@ -47,7 +49,11 @@ export function StoreLines({ plugin, store, inline }: { plugin: PluginInfo; stor
     <>
       {store.ended && <div>{ENDED}</div>}
       {store.update && !can('plugins.install') && <div>A new version came out on {storeDay(store.update.since)}</div>}
+      <DeviceLines plugin={store.id} />
       {!store.ended && can('plugins.rate') && <Stars title={plugin.title} store={store} inline={inline} />}
+      {!store.ended && several.value && can('plugins.install') && (
+        <ActionButton class="plugin-others" label="Other devices…" name={`${plugin.title} on other devices`} variant="ghost" busy={inline.busy} onClick={() => void askForOthers(inline, store.id)} />
+      )}
     </>
   );
 }

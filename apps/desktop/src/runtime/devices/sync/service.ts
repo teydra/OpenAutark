@@ -29,6 +29,7 @@ import { withFileTransfer } from './lane-activity.ts';
 import { syncKinds } from './kinds/index.ts';
 import { servePiece, type WatcherTap } from './kinds/files.ts';
 import { FOLDER_METHOD, pulledFolders, serveFolders } from './kinds/folders.ts';
+import { followLists, PLUGINS_METHOD, pulledPlugins, servePlugins } from './kinds/plugin-orders.ts';
 import { WakeHandOver, WAKES_METHOD } from './wakes.ts';
 import { LISTS_METHOD, receiveLists } from './lists.ts';
 import { isCeoPc } from './home.ts';
@@ -81,10 +82,12 @@ export function startCore(s: RuntimeServices, register: SyncInput['mesh']['regis
   register(WAKES_METHOD, (params, from) => wakes.receive(params, from), EVERY_LINK);
   register('sync.file', (params, from) => withFileTransfer(s, () => servePiece(s, params, from)), CEO_LINKS); // the pieces of data files, stored files, home projects and browser states (kinds/files.ts)
   if (s.paths) register(FOLDER_METHOD, (params, from) => serveFolders(core, params, from), ['ceo']);
-  const offs = [plans.stop, core.attach(), wakes.attach(), core.onPulled((peer) => { wakes.resume(peer); if (s.paths) void pulledFolders(core, peer); })];
+  register(PLUGINS_METHOD, (params, from) => servePlugins(core, params, from), EVERY_LINK);
+  const offs = [plans.stop, core.attach(), wakes.attach(), core.onPulled((peer) => { wakes.resume(peer); if (s.paths) void pulledFolders(core, peer); void pulledPlugins(core, peer); })];
   running.set(s, core);
   offs.push(startLane(core));
   offs.push(tellRemovals(s, numbers, core));
+  offs.push(followLists(s, numbers, core));
   offs.push(s.bus.on('numbers.changed', ({ list, n }) => {
     settle(); // an entry that arrived or changed (a device's user, a user's role): the relations follow
     if (list !== 'devices') return;

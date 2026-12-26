@@ -3,7 +3,8 @@
 // choice and the actions are the ones the bar uses (plugins/plugins.ts), so both always say the same. Without a dashboard the
 // ways to get one stand right under that; otherwise they are the list's own actions. What a dashboard can read is said in plugins/words.ts.
 // Those from the store have a list of their own, with what only they have (PluginFromStore.tsx), and the search in the store ends
-// the page (PluginStore.tsx). The address can name one plugin (plugin-entry.ts).
+// the page (PluginStore.tsx). The address can name one plugin (plugin-entry.ts). With several devices one chooses which of them
+// the page is about: another one has its own bar and plugins here (PluginDevices.tsx), and orders stand below (PluginOrders.tsx).
 // Owns: these rows and their words. Never: decides what stands in a bar (shared/model/plugins.ts) or reads a plugin's file.
 
 import type { PluginInfo } from '../../shared/api/methods-plugins.ts';
@@ -13,6 +14,7 @@ import type { MenuItem } from '../lib/popover.tsx';
 import { rpc } from '../lib/rpc.ts';
 import { can } from '../lib/session.ts';
 import { Spinner } from '../lib/ui.tsx';
+import { devicesLoad, otherDevice } from '../plugins/devices.ts';
 import { PluginIcon } from '../plugins/PluginIcon.tsx';
 import { bar, buildWithAi, choicesOf, listError, mayChange, pausePlugin, plugins, pluginsLoad, readPlugins } from '../plugins/plugins.ts';
 import { DASHBOARD_READS, DASHBOARD_WEB, programQuestion, saysOfItself } from '../plugins/words.ts';
@@ -22,6 +24,8 @@ import { isEntry, usePluginEntry, type PluginEntry } from './plugin-entry.ts';
 import { PluginBar } from './PluginBar.tsx';
 import { codeState, PluginCode } from './PluginCode.tsx';
 import { againQuestion, ByLine, StoreLines, TakenOut } from './PluginFromStore.tsx';
+import { OtherDevice, WhichDevice } from './PluginDevices.tsx';
+import { PluginAsks, PluginOrders } from './PluginOrders.tsx';
 import { PluginStore } from './PluginStore.tsx';
 import { thePc } from './place.ts';
 import { askToInstall } from './store-question.tsx';
@@ -117,6 +121,7 @@ function PluginRow(props: { plugin: PluginInfo; entry: PluginEntry }) {
 
 export function PluginsPage() {
   pluginsLoad.use();
+  devicesLoad.use();
   const [adding, runAdd] = useBusy();
   const program = useInline(); // a chosen folder that has a program: the question before it is copied
   const entry = usePluginEntry();
@@ -136,41 +141,48 @@ export function PluginsPage() {
   };
   return (
     <>
-      <Group title="Dashboards in the bar" id="settings-dashboard" hint={mayChange() ? `${WHAT} ${BAR}` : WHAT}>
-        <PluginBar />
-        {missing && canBuild && (
-          <Row label="Build one with AI" hint="Opens a chat with your request begun: say what you want to see and send it">
-            <ActionButton label="Build" onClick={() => void buildWithAi()} />
-          </Row>
-        )}
-        {missing && pickFolder && (
-          <Row label="Add a folder" inline={program} hint="A plugin you already have on this PC. Autark copies it, without node_modules, .git and links, and first tells you if it has a program of its own.">
-            <ActionButton label="Choose…" busy={adding} onClick={() => void add()} />
-          </Row>
-        )}
-      </Group>
-      <Group title="Your plugins" id="settings-plugins" hint={`${DASHBOARD_READS} ${DASHBOARD_WEB} ${PROGRAM_MORE}${mayChange() ? ` ${PAUSE}` : ''}`}
-        actions={!missing && (canBuild || pickFolder) ? (
-          <>
-            {canBuild && <button type="button" class="button ghost small" onClick={() => void buildWithAi()}>Build one with AI</button>}
-            {pickFolder && <button type="button" class="button ghost small" disabled={adding} onClick={() => void add()}>Add a folder…</button>}
-          </>
-        ) : undefined}>
-        {!missing && program.asking && <Row label="Add a folder" inline={program} />}
-        {!list && !listError.value && <Row label={<Note><Spinner inline /></Note>} reserve />}
-        {!list && listError.value && (
-          <Row label="Your plugins could not be read" hint={<Note tone="error">{listError.value}</Note>}>
-            <ActionButton label="Try again" onClick={() => void readPlugins()} />
-          </Row>
-        )}
-        {own && !own.length && <Row label={fromStore.length ? 'None of your own yet' : 'No plugins yet'} hint="Every folder in Autark's plugins folder shows here by itself" />}
-        {own?.map((plugin) => <PluginRow key={plugin.id} plugin={plugin} entry={entry} />)}
-      </Group>
-      {fromStore.length > 0 && (
-        <Group title="From the store" id="settings-plugins-store" hint={FROM_STORE_HINT}>
-          {fromStore.map((plugin) => <PluginRow key={plugin.id} plugin={plugin} entry={entry} />)}
-        </Group>
+      <PluginAsks />
+      <WhichDevice />
+      {otherDevice.value ? <OtherDevice device={otherDevice.value} /> : (
+        <>
+          <Group title="Dashboards in the bar" id="settings-dashboard" hint={mayChange() ? `${WHAT} ${BAR}` : WHAT}>
+            <PluginBar />
+            {missing && canBuild && (
+              <Row label="Build one with AI" hint="Opens a chat with your request begun: say what you want to see and send it">
+                <ActionButton label="Build" onClick={() => void buildWithAi()} />
+              </Row>
+            )}
+            {missing && pickFolder && (
+              <Row label="Add a folder" inline={program} hint="A plugin you already have on this PC. Autark copies it, without node_modules, .git and links, and first tells you if it has a program of its own.">
+                <ActionButton label="Choose…" busy={adding} onClick={() => void add()} />
+              </Row>
+            )}
+          </Group>
+          <Group title="Your plugins" id="settings-plugins" hint={`${DASHBOARD_READS} ${DASHBOARD_WEB} ${PROGRAM_MORE}${mayChange() ? ` ${PAUSE}` : ''}`}
+            actions={!missing && (canBuild || pickFolder) ? (
+              <>
+                {canBuild && <button type="button" class="button ghost small" onClick={() => void buildWithAi()}>Build one with AI</button>}
+                {pickFolder && <button type="button" class="button ghost small" disabled={adding} onClick={() => void add()}>Add a folder…</button>}
+              </>
+            ) : undefined}>
+            {!missing && program.asking && <Row label="Add a folder" inline={program} />}
+            {!list && !listError.value && <Row label={<Note><Spinner inline /></Note>} reserve />}
+            {!list && listError.value && (
+              <Row label="Your plugins could not be read" hint={<Note tone="error">{listError.value}</Note>}>
+                <ActionButton label="Try again" onClick={() => void readPlugins()} />
+              </Row>
+            )}
+            {own && !own.length && <Row label={fromStore.length ? 'None of your own yet' : 'No plugins yet'} hint="Every folder in Autark's plugins folder shows here by itself" />}
+            {own?.map((plugin) => <PluginRow key={plugin.id} plugin={plugin} entry={entry} />)}
+          </Group>
+          {fromStore.length > 0 && (
+            <Group title="From the store" id="settings-plugins-store" hint={FROM_STORE_HINT}>
+              {fromStore.map((plugin) => <PluginRow key={plugin.id} plugin={plugin} entry={entry} />)}
+            </Group>
+          )}
+        </>
       )}
+      <PluginOrders />
       {can('plugins.find') && <PluginStore entry={entry} installed={list} />}
     </>
   );

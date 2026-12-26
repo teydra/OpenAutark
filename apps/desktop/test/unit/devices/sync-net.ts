@@ -15,6 +15,7 @@ import { syncKinds, type KindOptions } from '../../../src/runtime/devices/sync/k
 import type { Kind, State } from '../../../src/runtime/devices/sync/kinds/kind.ts';
 import { servePiece } from '../../../src/runtime/devices/sync/kinds/files.ts';
 import { FOLDER_METHOD, pulledFolders, serveFolders } from '../../../src/runtime/devices/sync/kinds/folders.ts';
+import { followLists, PLUGINS_METHOD, pulledPlugins, servePlugins } from '../../../src/runtime/devices/sync/kinds/plugin-orders.ts';
 import { startLane } from '../../../src/runtime/devices/sync/lane.ts';
 import { WakeHandOver, WAKES_METHOD } from '../../../src/runtime/devices/sync/wakes.ts';
 import { LISTS_METHOD, receiveLists } from '../../../src/runtime/devices/sync/lists.ts';
@@ -50,8 +51,9 @@ export class FakeNumbers implements Numbers {
   userOf(ref: string) { return this.users().find((user) => user.ref === ref); }
   devices(options: { withRemoved?: boolean } = {}) { return [...this.deviceList.values()].filter((device) => options.withRemoved || device.removedAt === undefined); }
   device(n: number) { return this.deviceList.get(n); }
-  deviceByKey(key: string) { return [...this.deviceList.values()].find((device) => device.key === key); }
-  deviceByRef(ref: string) { return [...this.deviceList.values()].find((device) => device.ref === ref || device.key === `key_${ref}`); }
+  /** One that came back under its key speaks for it, not its removed entry. */
+  deviceByKey(key: string) { const all = [...this.deviceList.values()].filter((device) => device.key === key); return all.find((device) => device.removedAt === undefined) ?? all[0]; }
+  deviceByRef(ref: string) { const all = [...this.deviceList.values()].filter((device) => device.ref === ref || device.key === `key_${ref}`); return all.find((device) => device.removedAt === undefined) ?? all[0]; }
   deviceNow(id: string) { return this.deviceByKey(id) ?? this.deviceByRef(id); }
   /** The highest counter of each user seen elsewhere for this device (atLeast). */
   readonly seen: string[] = [];
@@ -185,7 +187,9 @@ function startSync(h: ReturnType<typeof harness>, numbers: FakeNumbers, handlers
   handlers.set(WAKES_METHOD, async (params, from) => wakes.receive(params, from));
   handlers.set('sync.file', async (params, from) => servePiece(h.services, params, from));
   if (h.services.paths) handlers.set(FOLDER_METHOD, async (params, from) => serveFolders(core, params, from));
-  const offs = [core.attach(), wakes.attach(), core.onPulled((peer) => { wakes.resume(peer); if (h.services.paths) void pulledFolders(core, peer); }), startLane(core)];
+  handlers.set(PLUGINS_METHOD, async (params, from) => servePlugins(core, params, from));
+  const offs = [core.attach(), wakes.attach(), core.onPulled((peer) => { wakes.resume(peer); if (h.services.paths) void pulledFolders(core, peer); void pulledPlugins(core, peer); }),
+    startLane(core), followLists(h.services, numbers, core)];
   const sync = {
     core,
     wakes,
