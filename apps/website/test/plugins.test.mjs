@@ -1,24 +1,23 @@
-// Owns: /plugins/build/ as the build wrote it from docs/PLUGINS.md, and what src/markdown.mjs does with a guide: every
+// Owns: /plugins/build/ as its page module renders it from docs/PLUGINS.md, and what src/markdown.mjs does with a guide: every
 // heading and link arrives, no sign is left over, and what it does not know stops the build.
 // Never: whether the guide is true (apps/desktop/test/unit/plugins/guide.test.ts) or the page's looks.
-import { test, before } from 'node:test';
+import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { execFileSync } from 'node:child_process';
 import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { dirname, join } from 'node:path';
 
 const root = join(dirname(fileURLToPath(import.meta.url)), '..');
-const { site, release } = await import('../src/config.mjs');
+const { release } = await import('../src/config.mjs');
 const { anchor, guide } = await import('../src/markdown.mjs');
-const built = (path) => readFileSync(join(root, 'dist', new URL(`${site.url}/`).pathname, path), 'utf8');
+// site.test.mjs alone builds into dist. Exercise the guide even when the public site omits it.
+const { subpages } = await import('../src/pages/plugins.mjs');
+const [{ slug, html }] = subpages({ ...structuredClone(release.fallback), history: [] });
 const source = readFileSync(join(root, '..', '..', 'docs', 'PLUGINS.md'), 'utf8').replace(/\r\n/g, '\n');
 const all = (text, pattern) => [...text.matchAll(pattern)].map((found) => found[1]);
 
-before(() => { execFileSync(process.execPath, [join(root, 'build.mjs')], { cwd: root, env: { ...process.env, OFFLINE: '1' }, stdio: 'pipe' }); });
-
 test('/plugins/build/ has every heading of the guide, once, and its table of contents leads to each', () => {
-  const html = built('plugins/build/index.html');
+  assert.equal(slug, 'plugins/build');
   const headings = all(source.replace(/```[\s\S]*?```/g, ''), /^#{2,3} (.+)$/gm);
   assert.ok(headings.length > 10, 'the guide is read');
   assert.equal(all(html, /(<h1\b)/g).length, 1);
@@ -30,7 +29,6 @@ test('/plugins/build/ has every heading of the guide, once, and its table of con
 });
 
 test('its links into the repository go to files on GitHub, and no sign of the guide is left on the page', () => {
-  const html = built('plugins/build/index.html');
   const prose = html.slice(html.indexOf('<div class="prose">'), html.indexOf('<div class="btns" style'));
   const files = all(source, /\]\(\.\.\/([^)\s]+)\)/g);
   assert.ok(files.length > 5, 'the guide links to the skill');
