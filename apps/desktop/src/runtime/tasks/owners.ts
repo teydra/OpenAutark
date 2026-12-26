@@ -11,6 +11,7 @@
 
 import { HUMAN_ID, SYSTEM_ID } from '../../shared/ids.ts';
 import { excerpt } from '../../shared/text/chat-names.ts';
+import { saidTitle } from '../../shared/text/plugin-label.ts';
 import type { Message } from '../../shared/model/chat.ts';
 import type { Agent } from '../../shared/model/org.ts';
 import { isFinished, isPaused, pausedWait, type Task } from '../../shared/model/tasks.ts';
@@ -20,12 +21,12 @@ import { managerAgent } from '../../shared/text/manager-chat.ts';
 import { isHumanActor, isPersonId } from '../../shared/model/people.ts';
 import type { OrgService, RuntimeServices } from '../contracts.ts';
 import type { TaskServiceImpl } from './service.ts';
-import { addFacts } from './changes.ts';
+import { addFacts, takeInHand } from './changes.ts';
 import { giveTask, tell, withdrawWait } from './give.ts';
 import { takenFrom, takenLine, type Taken } from './taken.ts';
 import { endPause, heldBy } from './depends.ts';
 import { goesOn, stoodStill } from './givers.ts';
-import { nameOf } from './names.ts';
+import { nameOf, noticeTitle } from './names.ts';
 import { keepNotices } from './stop-notices.ts';
 import { addAppNote } from '../agents/app-notes.ts';
 
@@ -103,7 +104,7 @@ function waitOnPerson(t: TaskServiceImpl, task: Task, previous: string): void {
     addFacts(draft, [`${previous} was archived; no manager could take this over.`]);
   });
   t.emit(left);
-  tell(t.s, HUMAN_ID, { kind: 'blocker', title: excerpt(task.title, 80), body: why, taskId: task.id });
+  tell(t.s, HUMAN_ID, { kind: 'blocker', title: noticeTitle(task), body: why, taskId: task.id });
   stoodStill(t, left, HUMAN_ID, `has no owner any more: ${previous} was archived and no manager could take it over. It waits on ${nameOf(t.s, HUMAN_ID)}.`); // the person just heard it
 }
 
@@ -116,6 +117,7 @@ export function pauseTask(t: TaskServiceImpl, id: string, by: string, why?: stri
     const task = t.mutate(id, (draft) => {
       draft.status = 'waiting';
       draft.waitingOn = { ...pausedWait(by === SYSTEM_ID ? HUMAN_ID : by, since), ...heldBy(before) };
+      takeInHand(draft, by, since);
     });
     keepNotices(t.s, id);
     if (before.assigneeId) t.s.wakes.cancel(before.assigneeId, { taskId: id });
@@ -134,11 +136,12 @@ export function resumeTask(t: TaskServiceImpl, id: string, by: string): Task | u
   const task = t.mutate(id, (draft) => {
     endPause(t.repo, draft, now);
     draft.ledger = { ...draft.ledger, movedAt: now };
+    takeInHand(draft, by, now);
   });
   goesOn(t, task);
   t.line(task, { type: 'note', text: `Resumed: ${excerpt(task.title, 60)}`, details: { taskId: id, status: task.status } }, by);
   if (task.status === 'open' && task.assigneeKind === 'agent' && task.assigneeId && by !== task.assigneeId) {
-    tell(t.s, task.assigneeId, { reason: 'task', taskId: id, note: `${nameOf(t.s, by)} resumed my task "${excerpt(task.title, 120)}".` });
+    tell(t.s, task.assigneeId, { reason: 'task', taskId: id, note: `${nameOf(t.s, by)} resumed my task ${saidTitle(task.createdBy, task.title, 120)}.` });
   }
   return task;
 }

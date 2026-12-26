@@ -46,6 +46,7 @@ import { cleanSettings } from './clean-settings.ts';
 import { withKeep } from './keep.ts';
 import { ChatLive, handedChat } from './live.ts';
 import { isPersonId } from '../../shared/model/people.ts';
+import { externalMemberLabel, isPluginAuthor } from '../../shared/model/external-contacts.ts';
 import { heardThroughPort } from '../../shared/model/call.ts';
 import '../contracts/people.ts';
 import '../../shared/api/methods-receipts.ts'; // the 'sync.seen' event (module augmentation)
@@ -388,6 +389,7 @@ export class ChatServiceImpl implements ChatService {
 
   private nameOf(memberId: string): string {
     if (memberId === HUMAN_ID) return 'You';
+    if (isPluginAuthor(memberId)) return externalMemberLabel(memberId)!;
     if (memberId.startsWith('ext:')) return memberId.split(':').pop() || memberId; // C8: 'Added Research-Bot', '@Research-Bot'
     if (isPersonId(memberId)) return this.s.people?.nameOf(memberId) ?? 'Former colleague'; // F-52: people of the organisation
     return this.s.org?.get(memberId)?.name ?? memberId;

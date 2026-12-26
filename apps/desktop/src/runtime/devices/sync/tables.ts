@@ -25,6 +25,7 @@ import { laterKeep } from '../../chat/keep.ts';
 import { MessageRepo, toMessage } from '../../chat/message-repo.ts';
 import { messageFileIds, queueReclaim } from '../../chat/reclaim.ts';
 import { TaskRepo } from '../../tasks/repo.ts';
+import { keepTheirs } from '../../tasks/changes.ts';
 import { keepHandled } from '../../tasks/timers.ts';
 import { CalendarRepo } from '../../calendar/repo.ts';
 import { chatStands } from './deleted-chats.ts';
@@ -276,7 +277,7 @@ const tasks: Table = {
     const task = toTask({ ...row, ...(chat ? { conversation_id: null } : {}), ...(parent ? { parent_id: null } : {}) });
     const current = repo.get(task.id);
     if (!current) { repo.insert(task, approvalClient(row)); return Boolean(chat || parent); }
-    const kept = keepHandled(task, current);
+    const kept = [keepHandled(task, current), keepTheirs(task, current)].includes(true);
     task.rev = Math.max(task.rev, current.rev + 1); // an open window takes only a higher rev (ui/lib/task-map.ts)
     repo.save(task, current.rev);
     return chat || parent ? true : kept ? 'kept' : undefined;
@@ -284,7 +285,7 @@ const tasks: Table = {
   drop: (id, { s }) => {
     const repo = new TaskRepo(s.db);
     const task = repo.get(id);
-    repo.delete(id);
+    repo.delete(id, s.clock.now()); // deleted on another PC counts here too: a plugin of this one does not make it again
     s.bus.emit('task.removed', { id, ...(task?.conversationId ? { conversationId: task.conversationId } : {}) });
   },
   emit: (id, { s }) => { const view = s.tasks.get(id); if (view) s.bus.emit('task.upserted', view); },

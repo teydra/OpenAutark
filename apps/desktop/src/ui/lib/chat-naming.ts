@@ -15,8 +15,9 @@ import type { ConversationSummary, Member } from '../../shared/model/chat.ts';
 import { HUMAN_ID } from '../../shared/ids.ts';
 import { counterpartId, displayTitle } from '../../shared/text/chat-names.ts';
 import { knownAgentMap, settings } from './store.ts';
-import { externalName } from '../../shared/model/external-contacts.ts';
+import { externalName, isPluginAuthor } from '../../shared/model/external-contacts.ts';
 import { peopleMap, peopleRead } from './people.ts';
+import { pluginLabel } from './plugin-author.ts';
 import { selfIdentity } from './self-identity.ts';
 import { taskViews } from './task-map.ts';
 
@@ -33,10 +34,10 @@ export function taskTitle(id: string): string | undefined {
   return taskViews.value.get(id)?.title; // the map, not the open lists: an ended task keeps its name
 }
 
-/** A member's display name, undefined when unknown: the caller as the profile button names them, an agent (an archived one too), a person. */
+/** A member's display name, undefined when unknown: the caller as the profile button names them, an agent (an archived one too), a person, a plugin ("<title> (plugin)"). */
 export function memberName(id: string): string | undefined {
   if (id === HUMAN_ID) return selfIdentity(settings.value?.profile, peopleMap.value.get(HUMAN_ID)).name;
-  return knownAgentMap.value.get(id)?.name ?? peopleMap.value.get(id)?.name;
+  return knownAgentMap.value.get(id)?.name ?? peopleMap.value.get(id)?.name ?? pluginLabel(id);
 }
 
 function activeMembers(chat: ChatMembers): Member[] {
@@ -62,10 +63,13 @@ export function chatPartner(chat: ChatMembers): Member | undefined {
   return active.length === 1 && active[0].memberId !== HUMAN_ID ? active[0] : undefined;
 }
 
-/** The partner's page: an agent's insight, or a person's page – also for a person this device does not know (task 1.1.9). */
-export function partnerPage(partner: Member | undefined): { kind: 'agent' | 'person'; id: string } | undefined {
+/** Where a member's picture leads (lib/member-page.ts opens it). */
+export interface MemberPage { kind: 'agent' | 'person' | 'plugin'; id: string }
+
+/** The partner's page: an agent's insight, or a person's page – also for a person this device does not know (task 1.1.9); a plugin's is its settings. */
+export function partnerPage(partner: Member | undefined): MemberPage | undefined {
   if (!partner) return undefined;
-  return { kind: partner.kind === 'agent' ? 'agent' : 'person', id: partner.memberId };
+  return { kind: partner.kind === 'agent' ? 'agent' : isPluginAuthor(partner.memberId) ? 'plugin' : 'person', id: partner.memberId };
 }
 
 /** A person nobody here names once the people are read: no longer in the company, or never in it on this device. */
@@ -74,7 +78,8 @@ export const FORMER_COLLEAGUE = 'Former colleague';
 export const UNKNOWN_PERSON = 'Person';
 
 /** A person's name on their page, in a chat's members and on a line they wrote – also for one this device does not
- *  know (task 1.1.9, 20.12.2026): an outside contact by the label its id ends with, anyone else as "Former colleague". */
+ *  know (task 1.1.9, 20.12.2026): an outside contact by the label its id ends with, a plugin as memberName has it, anyone
+ *  else as "Former colleague". */
 export function personLabel(id: string): string {
   const known = memberName(id);
   if (known) return known;

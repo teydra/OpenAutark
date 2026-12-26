@@ -15,11 +15,14 @@ import { toMessage } from '../../shared/model/from-row.ts';
 import type { Row } from '../db/database.ts';
 import { SECRET_WHERE, catalogEntries, catalogLine } from '../secrets/metadata.ts';
 import { goneLine } from '../context/gone-lines.ts';
+import { pluginQuote } from '../../shared/text/plugin-label.ts';
 import { dayName, fullDateTime, profileZone } from '../context/time.ts';
+import { isPluginAuthor } from '../../shared/model/external-contacts.ts';
 import '../contracts/agent-core.ts';
 import { holdsAt, itemOfEntry, type MemoryTree } from './memory-tree.ts';
 import { RANGE_NOTE, RUNTIME_NOTE, turnDigest, turnsBetween } from './tagger.ts';
 import { runReach } from './acl.ts';
+import { rowAuthor } from './row-author.ts';
 import { RUN_COLUMNS, runStepText, runText, type SavedRunRow } from './run-text.ts';
 
 export const PAGE_CHARS = 6000;
@@ -52,7 +55,13 @@ function paged(text: string, page = 1): Opened {
   return { text: pages[at - 1], page: at, pages: pages.length };
 }
 
-/** The chat lines `from`..`to` as "#12 Name: text" – every line the search indexes, with its files' names; the chat must be one the agent is in. */
+/** A plugin's line longer than this goes on in a new line of its quote: a page (pagesOf) then ends between two of them and never
+ *  begins in the middle of one, where the "> " would be missing. */
+const QUOTED_CHARS = 1400;
+const LONG = new RegExp(`[^\\n]{${QUOTED_CHARS}}(?=[^\\n])`, 'gu');
+
+/** The chat lines `from`..`to` as "#12 Name: text" – every line the search indexes, with its files' names, a plugin's as a quote
+ *  under its name; the chat must be one the agent is in. */
 export function chatLines(services: RuntimeServices, agentId: string, conversationId: string, from: number, to: number): string {
   return chatRows(services, agentId, conversationId, from, to).map((row) => row.line).join('\n');
 }
@@ -64,8 +73,10 @@ function chatRows(services: RuntimeServices, agentId: string, conversationId: st
      WHERE m.conversation_id = ? AND m.seq BETWEEN ? AND ? AND m.kind <> 'status' ORDER BY m.seq`, [conversationId, from, to])
     .map((row) => {
       const m = toMessage(row);
-      const files = m.attachments.length ? ` [files: ${m.attachments.map((file) => file.name).join(', ')}]` : '';
-      return { seq: m.seq, line: `#${m.seq} ${row.name ?? (m.authorKind === 'human' ? 'Person' : m.authorKind)}: ${m.body}${files}` };
+      const files = m.attachments.length ? `[files: ${m.attachments.map((file) => file.name).join(', ')}]` : '';
+      const head = `#${m.seq} ${rowAuthor({ name: row.name as string | null, author_kind: m.authorKind, author_id: m.authorId }, 'Person')}:`;
+      if (isPluginAuthor(m.authorId)) return { seq: m.seq, line: `${head}\n${pluginQuote(`${m.body}\n${files}`.replace(LONG, '$&\n'))}` };
+      return { seq: m.seq, line: `${head} ${m.body}${files && ` ${files}`}` };
     });
 }
 

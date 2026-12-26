@@ -90,7 +90,7 @@ function searchCaller(ctx: HandlerContext): Actor | { kind: 'agent'; id: string 
   if (scope?.kind === 'person' || scope?.kind === 'device') {
     if (isIdLike(scope.deviceId) && !('agentId' in scope)) return actorOf(ctx);
   } else if (scope?.kind === 'owner') {
-    if (isPersonScope(scope) || scope.page) return actorOf(ctx); // a page's scope is the runtime's own (rpc/page-client.ts); it finds what its window finds
+    if (isPersonScope(scope) || scope.page || scope.plugin !== undefined) return actorOf(ctx); // a page's and a plugin's scope are the runtime's own (rpc/page-client.ts, plugins/host/process.ts); they find what the person's window finds
     const id = scope.agentId;
     if (!scope.person && !scope.main && !scope.desktop && isIdLike(id) && !isHumanActor(id) && !id.startsWith('ext:')) {
       const agent = ctx.services.org.get(id);

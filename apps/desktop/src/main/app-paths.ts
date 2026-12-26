@@ -22,6 +22,7 @@ export interface AppPaths {
   /** The video preview window's page script (scripts/build.mjs: app/media-preview-page.js). */
   previewPage: string;
   picturePage: string; // what an agent shows in a call (main/picture-window.ts)
+  lookPage: string; // the page a plugin's dashboard is drawn in for plugins.look (main/plugin-look.ts)
   bridgePage: string; // the page that carries a call's sound into an outside meeting (main/bridge-window.ts)
   loaderCss: string; // the loader's movement for the bubble's page (main/float-bar-page.ts)
   data: string; // userData
@@ -54,6 +55,7 @@ export function appPaths(input: PathInput): AppPaths {
     previewPage: path.join(build, 'media-preview-page.js'),
     bridgePage: path.join(build, 'meeting-bridge-page.js'),
     picturePage: path.join(build, 'call-picture-page.js'),
+    lookPage: path.join(build, 'plugin-look-page.js'),
     loaderCss: path.join(build, 'loader.css'),
     data,
     previews: path.join(data, 'previews'),

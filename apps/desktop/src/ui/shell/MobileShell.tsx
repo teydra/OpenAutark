@@ -45,6 +45,7 @@ import { requestWaits } from './my-id/state.ts';
 import { phoneView } from './views.ts';
 import { destinations, navBadge } from './Rail.tsx';
 import { navOrder } from './rail-order.ts';
+import { barTabs, TabDashboard } from '../plugins/BarIcon.tsx';
 import type { PhoneView } from './views.ts';
 
 const UPDATE: HeaderCell = { id: 'update', slot: <UpdateButton compact /> };
@@ -127,7 +128,8 @@ export function MobileShell() {
         {terms ? <TermsCard /> : view.body}
       </main>
       {!deep && (
-        <nav class="tab-bar" aria-label="Main" style={{ '--tabs': String(navOrder.value.length) }}>
+        <nav class="tab-bar" aria-label="Main" style={{ '--tabs': String(navOrder.value.length + barTabs()) }}>
+          <TabDashboard />
           {navOrder.value.map((id) => {
             const tab = destinations[id];
             const active = tab.views.includes(current.view);

@@ -32,6 +32,7 @@ import { electronAnalyzerWindows } from './media-analyzer-window.ts';
 import { MediaPreview } from './media-preview.ts';
 import { PREVIEW_ORIGIN } from './media-preview-routes.ts';
 import { callWindows } from './call-windows.ts';
+import { pluginLooks } from './plugin-look-window.ts';
 import { PdfPrinter, PRINT_ORIGIN } from './print-pdf.ts';
 import { HostServices } from './host-services.ts';
 import { installQuietShell } from './quiet-shell.ts';
@@ -132,6 +133,7 @@ export async function startDesktop(options: DesktopOptions): Promise<Desktop> {
   const mediaAnalyzer = new MediaAnalyzer({ open: electronAnalyzerWindows(hiddenElectron), blobsDir: paths.blobs });
   const mediaPreview = new MediaPreview({ open: electronAnalyzerWindows(hiddenElectron, { partition: 'wf-media-preview', origin: PREVIEW_ORIGIN }), blobsDir: paths.blobs, dir: paths.previews, script: () => readFileSync(paths.previewPage, 'utf8') });
   const pdfPrinter = new PdfPrinter({ open: electronAnalyzerWindows(hiddenElectron, { partition: 'wf-print', origin: PRINT_ORIGIN, javascript: false }) });
+  const looks = pluginLooks(hiddenElectron, paths, link.rpc); // 25.12.2026: a plugin's dashboard as pictures
   const capture = new Capture({
     screen, platform: process.platform,
     getSources: async sourceOptions => { macRights?.mayLook(); return desktopCapturer.getSources(sourceOptions); },
@@ -223,7 +225,7 @@ export async function startDesktop(options: DesktopOptions): Promise<Desktop> {
       analyze: (request) => mediaAnalyzer.analyze(request), audio: (request) => mediaAnalyzer.audio(request),
       image: (request) => mediaAnalyzer.image(request), preview: (request) => mediaPreview.preview(request), // 17.11.2026
     }, pdf: (html) => pdfPrinter.print(html), // 08.12.2026: print-pdf.ts
-    ...inCalls.asks, macRights: macRights && (need => macRights.need(need)),
+    ...inCalls.asks, look: ask => looks.look(ask), macRights: macRights && (need => macRights.need(need)),
     sideBrowser: call => sideDriver.call(call), // B-055 F1: checks every field itself
     sideView: { cast: args => caster.cast(args), input: args => caster.input(args), nav: args => caster.nav(args) }, // B-076
     memory: { read: () => memoryTrail.read(), relieve: () => workspaceBrowser?.relieve() ?? 0 }, // 08.12.2026: the turn gate's commit reading and relief (host-services.ts)
@@ -371,10 +373,8 @@ export async function startDesktop(options: DesktopOptions): Promise<Desktop> {
       await link.rpc.ready(15_000);
       return (await link.rpc.call('blocks.appHtml', { messageId, blockIndex })).html;
     },
-    pageHtml: async (name) => {
-      await link.rpc.ready(15_000);
-      return (await link.rpc.call('pages.read', { name })).html;
-    },
+    pageHtml: async (name) => { await link.rpc.ready(15_000); return (await link.rpc.call('pages.read', { name })).html; },
+    pluginDocument: async (id) => { await link.rpc.ready(15_000); return link.rpc.call('plugins.open', { id }); },
   }));
   installSessionGuards(session.defaultSession, {
     media,
@@ -415,7 +415,7 @@ export async function startDesktop(options: DesktopOptions): Promise<Desktop> {
   // ---------------------------------------------------------------- graceful quit
   const stop = desktopStop({
     marks: runMarks, updates: desktopUpdates, installLockTime, log,
-    cleanup: [() => users?.dispose(), () => macRights?.dispose(), () => workStop.dispose(), () => screenCursor.dispose(), () => bubble.close(), () => { mediaAnalyzer.dispose(); mediaPreview.dispose(); pdfPrinter.dispose(); inCalls.dispose(); }, () => workspaceBrowser?.dispose()],
+    cleanup: [() => users?.dispose(), () => macRights?.dispose(), () => workStop.dispose(), () => screenCursor.dispose(), () => bubble.close(), () => { mediaAnalyzer.dispose(); mediaPreview.dispose(); pdfPrinter.dispose(); inCalls.dispose(); looks.dispose(); }, () => workspaceBrowser?.dispose()],
     flushDrafts: ms => renderer.prepareRestart(ms),
     bye: (reason, ms, rests) => link.rpc.call('devices.bye', { reason, ...(rests ? { rests } : {}) }, ms),
     stopRuntime: ms => runtimeHost.stop('quit', ms),
