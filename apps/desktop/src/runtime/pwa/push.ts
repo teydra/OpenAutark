@@ -30,6 +30,8 @@ export interface PushSubscriptionData {
 }
 
 export interface PushMessage {
+  /** This device's subscriptions get nothing. */
+  notDevice?: string;
   kind: 'todo' | 'blocker' | 'important' | 'done' | 'reply' | 'info';
   title: string;
   body: string;
@@ -212,7 +214,7 @@ export class PushService {
             AND (t.expires_at IS NULL OR t.expires_at > ?) ORDER BY t.created_at DESC LIMIT 1) AS scope
        FROM push_subscriptions p`,
       [this.clock.now()],
-    ).flatMap((row) => (row.device_id === null || (row.scope !== null && this.mine(row.device_id)) ? [{ row, chat: true }] : []));
+    ).flatMap((row) => ((row.device_id === null || (row.scope !== null && this.mine(row.device_id))) && !(message.notDevice && row.device_id === message.notDevice) ? [{ row, chat: true }] : []));
     return this.post(targets, message, options.silent === true);
   }
 
@@ -227,7 +229,7 @@ export class PushService {
          AND t.revoked_at IS NULL AND json_extract(t.scope, '$.personId') = ?)`,
       [personId],
     );
-    return this.post(rows.map((row) => ({ row, chat: true })), message, options.silent === true);
+    return this.post(rows.filter((row) => !message.notDevice || row.device_id !== message.notDevice).map((row) => ({ row, chat: true })), message, options.silent === true);
   }
 
   /**

@@ -49,6 +49,8 @@
 // blocks, after 'mix.started' {id, phone, problem?, mic?} ('mix.failed' {id, problem} when the microphone did not open: the
 // page records itself), 'mix.alone' {id, problem} when the phone's sound stops, 'mix.lost' {id} when the microphone does;
 // 'mix.stop' {id}, a newer 'mix.start' and a page that goes end it.
+// 26.12.2026 (calls of other apps in Meetings): 'callWatch' {open?} is answered {t:'callWatch', access, available} (CallWatch);
+// `open` shows Android's notification access page, and the answer goes again each time the app is back in front.
 // 19.12.2026 (the phone's screen in a call): 'screen.start' {id} – Android's question, then 'screen.started' {id} or 'screen.failed'
 // {id, problem}; each 'screen.next' {id} is answered by one 'screen.frame' {id, data} (a JPEG, base64) once the screen changed;
 // 'screen.stop' {id} ends it, 'screen.stopped' {id} says the phone did (phoneuse/ScreenShare); a page that goes stops it too, and
@@ -201,6 +203,8 @@ final class NativePort {
     static final int DICTATION_PERMISSION = 49;
     private int permissionRound = -1;
     private boolean permissionReturned;
+    /** The page asked about notification access (callWatch): it hears the state again when the app is back. */
+    private boolean callWatchAsked;
     private int mixRound;
     private String mixId;
     private final ScreenShare screen;
@@ -337,6 +341,12 @@ final class NativePort {
                     .put("title", PhoneAudioText.title())
                     .put("text", PhoneAudio.available() ? PhoneAudioText.sentence() : PhoneAudioText.unavailable()));
         } catch (JSONException ignored) { /* never for these values */ }
+    }
+
+    /** 26.12.2026: whether Android lets the app notice other apps' calls (CallWatch), for Meetings; `available` false in the Lite app. */
+    private void sendCallWatch() {
+        try { send(new JSONObject().put("t", "callWatch").put("access", CallWatch.access(activity)).put("available", CallWatch.available(activity))); }
+        catch (JSONException ignored) { /* never for booleans */ }
     }
 
     /** mic.start uses the existing PCM channel but never requests a projection, even if the switch changes. */
@@ -534,6 +544,7 @@ final class NativePort {
         syncProbe++;
         if (front) {
             resumeMic();
+            if (callWatchAsked) sendCallWatch(); // back from Android's notification access page
             try { send(new JSONObject().put("t", "sync.probe").put("probe", syncProbe)); }
             catch (JSONException ignored) { /* fixed keys and an integer */ }
         } else if (attached != null) attached.pageState(syncGeneration, false, false);
@@ -655,6 +666,11 @@ final class NativePort {
             case "call.pc": { String pc = text(in, "pc"); if (pc != null) movePage(pc, SystemClock.uptimeMillis() + MOVE_MS); break; }
             case "update.idle": listener.updateIdle(in.optLong("id"), Boolean.TRUE.equals(in.opt("ready"))); break;
             case "phoneAudio": if (in.has("on")) PhoneAudio.set(activity, in.optBoolean("on")); sendPhoneAudio(); break;
+            case "callWatch":
+                callWatchAsked = true;
+                if (in.optBoolean("open")) CallWatch.openAccess(activity);
+                sendCallWatch();
+                break;
             case "beta":
                 if (in.has("on")) UpdateCheck.beta(activity, in.optBoolean("on"));
                 try { send(new JSONObject().put("t", "beta").put("on", UpdateCheck.beta(activity))); } catch (JSONException ignored) { /* never for a boolean */ }

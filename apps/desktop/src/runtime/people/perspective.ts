@@ -54,6 +54,9 @@ function sharedSettings(self: string, settings: ConversationSettings): Conversat
   if (settings.guests) out.guests = settings.guests;
   if (settings.outsideLink) out.outsideLink = settings.outsideLink;
   if (settings.outsideAgents) out.outsideAgents = [...settings.outsideAgents];
+  if (settings.meeting) out.meeting = settings.meeting;
+  if (settings.temporary) out.temporary = true;
+  if (settings.source) out.source = { ...settings.source };
   if (settings.direct) {
     out.direct = true;
     if (settings.directPair?.length === 2) {

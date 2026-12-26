@@ -18,6 +18,7 @@ import { register as app } from './app.ts';
 import { register as media } from './media.ts';
 import { register as portability } from './portability.ts';
 import { register as browser } from './browser.ts'; // MP8: agent browser live view
+import { register as appCalls } from './app-calls.ts'; // incoming phone and app calls in Meetings
 import { register as sideView } from './side-view.ts'; // B-076: a side-browser tab watched from another PC or the phone
 import { register as pane } from './pane.ts'; // 21.11.2026: the pane between people (Open on, Share with)
 import { register as work } from './work.ts'; // 21.10. 17:09: the person's emergency stop of all agent work
@@ -65,7 +66,7 @@ import { register as session } from './session.ts';
  * then the rest (portability.ts registers system.backup/restore),
  * then session.ts (session.info reads the finished table at call time).
  */
-const HANDLER_MODULES: readonly HandlerModule[] = [system, org, chats, tasks, knowledge, files, filesPath, providers, security, devices, app, media, portability, browser, sideView, pane, work, remote, myId, relay, taskCenter, calls, callsLive, callsLook, callsRing, callsVoice, repair, people, providerHistory, notes, agentCore, cloud, calendar, chatFiles, connectedApps, splits, abilities, pages, plugins, companies, sideTabs, phoneUse, direct, securityMode, fullAutark, terms, securityApprovals, voicePlan, receipts, texts, github, githubGit, rpcMethods, screen, session];
+const HANDLER_MODULES: readonly HandlerModule[] = [system, org, chats, tasks, knowledge, files, filesPath, providers, security, devices, app, media, portability, browser, sideView, pane, work, remote, myId, relay, taskCenter, calls, callsLive, callsLook, callsRing, callsVoice, appCalls, repair, people, providerHistory, notes, agentCore, cloud, calendar, chatFiles, connectedApps, splits, abilities, pages, plugins, companies, sideTabs, phoneUse, direct, securityMode, fullAutark, terms, securityApprovals, voicePlan, receipts, texts, github, githubGit, rpcMethods, screen, session];
 
 export function createHandlerTable(): HandlerTable {
   const table = new HandlerTable();
