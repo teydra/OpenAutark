@@ -22,7 +22,7 @@ import type { ClientScope } from '../../../src/shared/api/protocol.ts';
 const MEMBER = [
    'agents.activity', 'agents.follow', 'agents.list', 'browser.input', 'browser.navigate', 'browser.pull', 'browser.pullPart',
    'browser.takeover', 'calendar.add', 'calendar.addIcs', 'calendar.list', 'calendar.move', 'calendar.remove', 'calendar.removeSource', 'calendar.sources', 'calls.state', 'chats.create', 'chats.direct',
-   'chats.get', 'chats.list', 'chats.markRead', 'chats.members', 'chats.search', 'chats.thread', 'chats.threadNews',
+   'chats.get', 'chats.list', 'chats.markRead', 'chats.members', 'chats.oldRemoved', 'chats.search', 'chats.thread', 'chats.threadNews',
    'events.subscribe', 'events.unsubscribe', 'feed.pull', 'files.get', 'files.piece', 'files.read', 'files.upload', 'files.uploadChunk',
    'messages.delete', 'messages.edit', 'messages.list', 'messages.send', 'messages.stop', 'models.list', 'notes.get',
    'notes.meta', 'notes.save', 'people.list', 'pointers.list', 'pointers.point', 'pwa.pushConfig', 'pwa.pushSubscribe',

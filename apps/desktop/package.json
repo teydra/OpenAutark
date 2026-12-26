@@ -97,6 +97,7 @@
       "app/meet.mjs",
       "app/sleeper.mjs",
       "app/relay.mjs",
+      "app/plugin-host.mjs",
       "node_modules/sherpa-onnx-*/**",
       "node_modules/onnxruntime-web/**",
       "node_modules/onnxruntime-common/**"

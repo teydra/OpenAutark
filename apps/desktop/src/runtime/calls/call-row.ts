@@ -8,6 +8,7 @@ import { grantAudio, pinAudio, settleAudio, soundLeg } from '../../shared/model/
 import { AUDIO_PORT_LEG, CALL_LINES, CALL_LINE_TEXT, callDevices, callHolder, callMember, callRecord, callState, isNobodysKey, isOutsideLeg, type CallDevice, type CallJoin, type CallLine, type CallRecord, type CallRecording } from '../../shared/model/call.ts';
 import { pictureAgent } from '../../shared/model/picture-leg.ts';
 import type { Message } from '../../shared/model/chat.ts';
+import { externalMemberLabel } from '../../shared/model/external-contacts.ts';
 import { samePhone } from '../../shared/model/same-phone.ts';
 import { accountTerms, isOnlyAccountName } from '../../shared/voice/hint.ts';
 import type { RuntimeServices } from '../contracts.ts';
@@ -195,7 +196,7 @@ function speaker(s: RuntimeServices, call: LineCall, message: Message): Pick<Cal
     const said = message.meta.call?.participant;
     return { from: said ?? `device:${call.holder.device.key}`, name: quiet(() => s.settings.get().profile?.name?.trim(), undefined) || 'You' };
   }
-  return { from: `${message.authorKind}:${message.authorId}`, name: quiet(() => s.people?.get(message.authorId)?.name, undefined) ?? message.authorId };
+  return { from: `${message.authorKind}:${message.authorId}`, name: quiet(() => s.people?.get(message.authorId)?.name, undefined) ?? externalMemberLabel(message.authorId) ?? message.authorId };
 }
 
 /** A row's words as its call line keeps them (a status row: its line), capped; undefined when it says nothing. */

@@ -19,7 +19,8 @@
 
 import { effect, signal, type Signal } from '@preact/signals';
 import { newId } from '../../shared/ids.ts';
-import { GLOBAL_SPACE, isSpace, omniboxUrl, remoteTabId, type SideSpaces, type WorkspaceBrowserCommand, type WorkspaceBrowserPage } from '../../shared/api/workspace-browser.ts';
+import { GLOBAL_SPACE, isSpace, movedSpaces, omniboxUrl, remoteTabId, type SideSpaces, type WorkspaceBrowserCommand, type WorkspaceBrowserPage } from '../../shared/api/workspace-browser.ts';
+import { onIdsMoved } from '../lib/moved-ids.ts';
 import { bridge, openExternal } from '../lib/platform.ts';
 import { pushToast, toastError } from '../lib/toasts.ts';
 import { appTabId, appTabsOf, chosenAfterClose, fromSideSpace, isAppTab, restoredTabId, shownId, toSideSpace, type AppTab, type TabEntry } from './browser-model.ts';
@@ -97,6 +98,9 @@ export function linkPhone(link: PhoneLink): void {
   if (!phone) forgetDeviceTabs(); // the PC's spaces are this pane's now
   phone = link;
 }
+
+// The chats took other ids: main hears it by its file (runtime/root/side-tabs.ts), a page without main moves what it holds.
+onIdsMoved((to) => { if (!bridge?.workspaceBrowser) spaces.value = movedSpaces(spaces.peek(), to); });
 
 let keptApps = '';
 effect(() => { // the desktop: main keeps them in its file; the phone: its PC does, else this device

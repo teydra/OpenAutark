@@ -21,12 +21,16 @@ import type { NotesUpdated } from '../../../shared/model/notes.ts';
 import { json, type Db, type Row } from '../../db/database.ts';
 import { mayReadMessage, mayReadTask } from '../../people/access.ts';
 import { ConversationRepo } from '../../chat/conversation-repo.ts';
+import { laterKeep } from '../../chat/keep.ts';
 import { MessageRepo, toMessage } from '../../chat/message-repo.ts';
 import { messageFileIds, queueReclaim } from '../../chat/reclaim.ts';
 import { TaskRepo } from '../../tasks/repo.ts';
+import { keepTheirs } from '../../tasks/changes.ts';
 import { keepHandled } from '../../tasks/timers.ts';
 import { CalendarRepo } from '../../calendar/repo.ts';
+import { chatChanged } from './chat-hold.ts';
 import { chatStands } from './deleted-chats.ts';
+import { Feed } from './feed.ts';
 import { droppedLoginFiles, removeLoginFiles } from './login-cleanup.ts';
 import { SpaceRepo } from '../../store/spaces.ts';
 import { byAddress } from '../../accounts/address-home.ts';
@@ -51,7 +55,7 @@ import { toTask } from '../../../shared/model/from-row.ts';
 export type Wire = Record<string, unknown>;
 
 /** How a batch is written: `first` – the first link-up's history (it counts as read); `at`: when the incoming change was made; `from`: the linked device it came from. */
-export interface Apply { s: RuntimeServices; first: boolean; at?: number; from?: string }
+export interface Apply { s: RuntimeServices; first: boolean; marks?: boolean; at?: number; from?: string }
 
 export interface Table {
   name: string;
@@ -65,6 +69,8 @@ export interface Table {
   write?(row: Wire, ctx: Apply, existed: boolean): boolean | void | 'kept';
   /** Removes a row the other PC removed (with its event). */
   drop(id: string, ctx: Apply): void | 'kept';
+  /** A row removed here is removed on this PC only: no other PC hears of it, and it may come again (feed.ts hereOnly). */
+  dropsHere?: true;
   /** The service event after a write. */
   emit(id: string, ctx: Apply, existed: boolean): void;
   /** A row held here came again from `ctx.from` (kinds/kind.ts). */
@@ -78,7 +84,7 @@ export interface Table {
   /**
    * A part that merges on its own and is never a row edit (the owner's read cursor): `strip` leaves it out of what is
    * compared and stamped, `part` is what of it travels, `take` merges it from every incoming row, winning or not
-   * (true when something moved here).
+   * (true when what is here is further than what came).
    */
   merged?: { strip(row: Wire): Wire; part(row: Wire): unknown; take(row: Wire, ctx: Apply): boolean };
 }
@@ -127,9 +133,9 @@ export function compared(table: Table, row: Wire): Wire {
 const exists = (db: Db, table: string, id: unknown) => typeof id === 'string' && Boolean(db.get(`SELECT 1 FROM ${table} WHERE id = ?`, [id]));
 
 /** Read cursors that named a message not here yet: `<chat>/<member>` → that message's id. */
-const READ_WAITS = 'sync.read';
+export const READ_WAITS = 'sync.read';
 
-/** A message just arrived: the read cursors that waited for it move onto it. */
+/** A message just arrived: the read cursors that waited for it move onto it (it is the last one here, so none is further). */
 function readWaits(s: RuntimeServices, chat: string, messageId: string): void {
   const kv = new KvRepo(s.db);
   for (const { key } of s.db.all<{ key: string }>('SELECT key FROM kv WHERE ns = ? AND substr(key, 1, ?) = ? AND value = ?', [READ_WAITS, chat.length + 1, `${chat}/`, JSON.stringify(messageId)])) {
@@ -141,7 +147,7 @@ function readWaits(s: RuntimeServices, chat: string, messageId: string): void {
 // A stored file's metadata (id = the bytes' sha256, so a row never changes its content); its use count and text
 // cache are this PC's. Its bytes come when first needed (blobs.ts); each PC clears its own unused files.
 const files: Table = {
-  name: 'files', skip: ['refs', 'text_preview'],
+  name: 'files', skip: ['refs', 'text_preview'], dropsHere: true,
   drop: () => {},
   emit: () => {},
 };
@@ -182,22 +188,26 @@ const conversations: Table = {
   merged: {
     strip: (row) => (Array.isArray(row.members) ? { ...row, members: (row.members as Wire[]).map(({ read_id: _read, ...member }) => member) } : { ...row }),
     part: (row) => (Array.isArray(row.members) ? (row.members as Wire[]) : []).flatMap((member) => (typeof member.read_id === 'string' ? [[member.member_id, member.read_id]] : [])),
-    take: (row, { s }) => {
+    take: (row, { s, at = s.clock.now() }) => {
       const convs = new ConversationRepo(s.db);
-      let moved = false;
+      let ahead = false;
       for (const member of Array.isArray(row.members) ? (row.members as Wire[]) : []) {
         if (typeof member.read_id !== 'string' || typeof member.member_id !== 'string') continue;
         const taken = convs.takeRead(String(row.id), member.member_id, member.read_id, Array.isArray(member.read_on) ? member.read_on : undefined);
-        if (taken === 'missing') new KvRepo(s.db).set(READ_WAITS, `${row.id}/${member.member_id}`, member.read_id, s.clock.now());
-        moved ||= taken === 'moved';
+        const waits = [READ_WAITS, `${row.id}/${member.member_id}`] as const; // the later one, when two wait
+        if (taken === 'missing' && !s.db.get('SELECT 1 FROM kv WHERE ns = ? AND key = ? AND updated_at > ?', [...waits, at])) new KvRepo(s.db).set(...waits, member.read_id, at);
+        ahead ||= taken === 'ahead';
       }
-      return moved;
+      return ahead;
     },
   },
   write: (row, { s }, existed) => {
     const { members, ...conversation } = row;
-    const kept = existed && chatStands(s.db, String(row.id), row, false) === 'here'; // only its members join ours
-    if (!kept) upsert(s.db, 'conversations', conversation);
+    const stays = existed && chatStands(s.db, String(row.id), row, false) === 'here'; // only its members join ours
+    const here = existed && !stays ? s.db.get<{ at: number; settings: string }>('SELECT created_at AS at, settings FROM conversations WHERE id = ?', [sqlValue(row.id)]) : undefined;
+    const later = here && laterKeep(json<ConversationSettings>(here.settings, {}), json<ConversationSettings>(String(row.settings), {}));
+    if (!stays) upsert(s.db, 'conversations', later ? { ...conversation, settings: JSON.stringify(later) } : conversation);
+    if (here && Number(row.created_at) > Number(here.at)) new Feed(s.db, () => s.clock.now()).bumpChat(String(row.id));
     // A member that joins here has read what is here (its cursor is this PC's seq, never the other PC's); a read_id is
     // taken after the write (`merged.take`, rows.ts).
     for (const member of Array.isArray(members) ? (members as Wire[]) : []) {
@@ -208,11 +218,11 @@ const conversations: Table = {
         [sqlValue(row.id), sqlValue(member.member_id), sqlValue(member.kind), sqlValue(member.role), sqlValue(row.id), sqlValue(member.joined_at), sqlValue(member.left_at)],
       );
     }
-    return kept ? 'kept' : undefined;
+    return stays || later ? 'kept' : undefined;
   },
   drop: (id, { s }) => s.chats.remove(id),
   stands: (id, came, gone, db) => chatStands(db, id, came, gone),
-  emit: (id, { s }) => { if (s.chats.get(id)) s.bus.emit('conversation.upserted', s.chats.summary(id)); },
+  emit: (id, { s }) => chatChanged(s, id),
   employee: (row, personId) => Array.isArray(row.members) && (row.members as Wire[]).some((member) => member.member_id === personId),
 };
 
@@ -271,7 +281,7 @@ const tasks: Table = {
     const task = toTask({ ...row, ...(chat ? { conversation_id: null } : {}), ...(parent ? { parent_id: null } : {}) });
     const current = repo.get(task.id);
     if (!current) { repo.insert(task, approvalClient(row)); return Boolean(chat || parent); }
-    const kept = keepHandled(task, current);
+    const kept = [keepHandled(task, current), keepTheirs(task, current)].includes(true);
     task.rev = Math.max(task.rev, current.rev + 1); // an open window takes only a higher rev (ui/lib/task-map.ts)
     repo.save(task, current.rev);
     return chat || parent ? true : kept ? 'kept' : undefined;
@@ -279,7 +289,7 @@ const tasks: Table = {
   drop: (id, { s }) => {
     const repo = new TaskRepo(s.db);
     const task = repo.get(id);
-    repo.delete(id);
+    repo.delete(id, s.clock.now()); // deleted on another PC counts here too: a plugin of this one does not make it again
     s.bus.emit('task.removed', { id, ...(task?.conversationId ? { conversationId: task.conversationId } : {}) });
   },
   emit: (id, { s }) => { const view = s.tasks.get(id); if (view) s.bus.emit('task.upserted', view); },
@@ -367,7 +377,7 @@ const messages: Table = {
     message.seq = convs.nextSeq(chat.id, Math.max(message.createdAt, chat.lastMessageAt ?? 0), { quiet: message.silent }); // a fresh seq of this PC; a silent line moves no row here either
     msgs.insert(message);
     readWaits(s, chat.id, message.id);
-    if (ctx.first) s.db.run('UPDATE members SET read_seq = ? WHERE conversation_id = ? AND read_seq = ?', [message.seq, chat.id, message.seq - 1]);
+    if (ctx.first) s.db.run('UPDATE members SET read_seq = ? WHERE conversation_id = ? AND read_seq = ? AND member_id <> ?', [message.seq, chat.id, message.seq - 1, ctx.marks ? HUMAN_ID : '']); // with `marks` the owner's own say what was read
     else if (message.authorKind === 'human') convs.advanceRead(chat.id, message.authorId, message.seq);
     else convs.advanceReadIfCaughtUp(chat.id, message.authorId, message.seq);
   },
@@ -378,7 +388,7 @@ const messages: Table = {
     if (!message) return;
     queueReclaim(s.files, messageFileIds(message)); // as on the PC that deleted it: what nothing else here uses goes
     s.bus.emit('message.removed', { id, conversationId: message.conversationId });
-    if (s.chats.get(message.conversationId)) s.bus.emit('conversation.upserted', s.chats.summary(message.conversationId));
+    chatChanged(s, message.conversationId);
   },
   // No second delivery here: the PC where a message was written decided once whom it wakes (responders, guards),
   // and its wakes for agents at home on another PC travel there with the rows (wakes.ts handOver).
@@ -388,7 +398,7 @@ const messages: Table = {
     if (from) syncedFrom.set(message, from);
     s.bus.emit(existed ? 'message.updated' : 'message.created', message);
     if (from && existed) tellAgain(s.bus, message);
-    if (s.chats.get(message.conversationId)) s.bus.emit('conversation.upserted', s.chats.summary(message.conversationId));
+    chatChanged(s, message.conversationId);
   },
   again: (row, { s, from }) => {
     if (row.kind !== 'status' || !from) return;

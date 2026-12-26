@@ -66,6 +66,8 @@ export interface TaskResult {
   answer?: unknown; // structured answer from a human widget (record/choice/form …)
   /** Why a claimed result is not 'verified' ("Not independently checked: …"), one muted line under the result. */
   verificationNote?: string;
+  /** The plugin (its author id) whose words the summary holds; absent for everyone else's result (runtime/tasks/service.ts finish). */
+  plugin?: string;
   /** Finished quietly (a quest closing its to-dos, a removed message) – nobody gets a notice. */
   quiet?: true;
 }
@@ -95,6 +97,7 @@ export interface TaskLedger {
   timeSet?: { by: string; at: number }; // who set its time (`at` or repeat) and when (tasks/create.ts, service.ts update): a time an agent set on its own task wakes it as its own note (tasks/due.ts)
   watch?: TaskWatch; // wakes the owner at each change of what it watches (runtime/watch)
   changes?: TaskChange[]; // the last logged changes within 24 hours (the undo's source; runtime/tasks/changes.ts)
+  theirs?: number; // a task a plugin made: when a person first changed, gave, paused, timed or finished it – from then on it is the person's, for good, and the plugin changes it no more (runtime/tasks/changes.ts takeInHand, rpc/plugin-writes.ts)
   givers?: string[]; // A4 (04.12.2026): who handed it on, oldest first, each once, the last 5 (runtime/tasks/give.ts) – each hears how it ends
   team?: string; // task router (07.12.2026): a 'team' row's team label (the composer's team chip) – its placing picks among that team's agents only
   routed?: { to: string; at: number; why: string; unsure?: true }; // task router (07.12.2026): whom the router gave it to ('human' = the person), its line why and whether it was unsure – the pick a later owner is measured against (runtime/tasks/give.ts); the handoff line in its room shows it

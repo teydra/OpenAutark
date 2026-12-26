@@ -1,5 +1,5 @@
 // One chat: the chat header (ChatHeader.tsx) as one row over the whole view, under it the chat column
-// (the chat's area when open – ChatArea.tsx, its tabs –, message list,
+// (the chat's area when open – ChatArea.tsx, its tabs –, the offer to remove old messages – KeepMessages.tsx –, message list,
 // the live bar of who works for the chat – LiveBar.tsx –, under it the card of a step held for the person's
 // "Allow once" – HeldStep.tsx –, composer) and the optional details panel –
 // content below the header row, so opening either moves no header cell. Shows the lines this device holds at once
@@ -15,7 +15,7 @@
 import type { ComponentChildren } from 'preact';
 import { useEffect } from 'preact/hooks';
 import { chatSpace } from '../../shared/api/workspace-browser.ts';
-import { conversationMap, ensureConversation, listIsLive, loadMessages, markRead, messagesFor } from '../lib/store.ts';
+import { chatsLoading, conversationMap, ensureConversation, listIsLive, loadMessages, markRead, messagesFor, readWhileLoading } from '../lib/store.ts';
 import { rpc } from '../lib/rpc.ts';
 import { atDevice } from '../lib/at-device.ts';
 import { chatAreaOpen, chatPanel, setChatPanel } from '../lib/shell-state.ts';
@@ -25,6 +25,7 @@ import { Header, type HeaderCell } from '../lib/header.tsx';
 import { chatTitle } from '../lib/chat-face.tsx';
 import { toastError } from '../lib/toasts.ts';
 import { ChatHeader, chatLead } from './ChatHeader.tsx';
+import { OldLinesBar } from './KeepMessages.tsx';
 import { MessageList } from './MessageList.tsx';
 import { Composer } from './Composer.tsx';
 import { LiveBar } from './LiveBar.tsx';
@@ -33,7 +34,7 @@ import { PcOff } from './PcOff.tsx';
 import { ChatArea } from './ChatArea.tsx';
 import { ChatSidePanel } from './ChatSidePanel.tsx';
 import { MeetingBar } from '../meeting/MeetingBar.tsx';
-import { captureStart, type CatchUpStart } from './catch-up.ts';
+import { captureStart, unreadHere, type CatchUpStart } from './catch-up.ts';
 import { useSignal } from '@preact/signals';
 
 /** The chat's frame without a chat: its header's lead (Back) and, in the column, a spinner or why it is not there. */
@@ -79,8 +80,9 @@ export function ChatView(props: { conversationId: string; embedded?: boolean }) 
   }, [conversationId, missing, online]);
 
   // Capture the read cursor before the read effect below moves it (effects run in this order).
+  const unread = !!chat && unreadHere(chat, list.value, chatsLoading.value);
   useEffect(() => {
-    if (chat && start.peek() === undefined) start.value = captureStart(chat);
+    if (chat && start.peek() === undefined) start.value = captureStart(chat, unread);
   }, [conversationId, missing]);
 
   // Mark read when new messages arrive while the person is at this chat, else when they are back (lib/at-device.ts) –
@@ -90,8 +92,8 @@ export function ChatView(props: { conversationId: string; embedded?: boolean }) 
   const live = !loading.value && listIsLive(conversationId);
   useEffect(() => {
     if (!chat || !lastSeq || !live) return;
-    return atDevice().whenHere(() => { if (chat.unread > 0) void markRead(conversationId).catch(() => undefined); }); // the one door (lib/chat-lines.ts)
-  }, [conversationId, lastSeq, chat?.unread, live]);
+    return atDevice().whenHere(() => { if (unread) { readWhileLoading(conversationId); void markRead(conversationId).catch(() => undefined); } }); // the one door (lib/chat-lines.ts)
+  }, [conversationId, lastSeq, chat?.unread, unread, live]);
 
   if (!chat) {
     const why = gone.value ? <EmptyState>This chat is no longer available.</EmptyState> : <Spinner />;
@@ -105,6 +107,7 @@ export function ChatView(props: { conversationId: string; embedded?: boolean }) 
         <section class={`chat-column${area && fullView.value === chatSpace(conversationId) ? ' area-full' : ''}`} aria-label={chatTitle(chat)}>
           {area && <ChatArea chat={chat} />}
           {!embedded && <MeetingBar conversationId={conversationId} />}
+          {!embedded && <OldLinesBar key={conversationId} chat={chat} />}
           <MessageList conversationId={conversationId} loading={loading.value && !list.value.length} start={start.value ?? null} />
           <LiveBar chat={chat} />
           <PcOff chat={chat} />

@@ -17,13 +17,14 @@ import type { TextMarks } from '../../../shared/voice/marks.ts';
 import { UploadRefused } from '../../lib/files.ts';
 import { dropSave, emptySave, finishSave, hasPicks, keyOf, ownSave, remember, seenRevision, sentRevisions, valid, writeSave, type DraftSave } from './draft-store.ts';
 import { dropLocalFile, isLocalFile, saveLocalFile, uploadLocalFile } from '../../lib/local-files.ts';
-import { ownFiles, pickedScope, pinPicked, withPickedLock } from '../../lib/local-file-store.ts';
+import { movePicked, ownFiles, pickedScope, pinPicked, withPickedLock } from '../../lib/local-file-store.ts';
+import { onIdsMoved, type IdMover } from '../../lib/moved-ids.ts';
 import { session, sessionConfirmed } from '../../lib/session.ts';
 import { toastError } from '../../lib/toasts.ts';
 import { Outbox, pageStorage, type Delivered } from '../../lib/outbox.ts';
 import { RpcError, rpc } from '../../lib/rpc.ts';
 import { shiftMarks } from './draft-marks.ts';
-import { forgetRecording } from './draft-speech.ts';
+import { forgetRecording, moveDraftSpeech } from './draft-speech.ts';
 
 /** Saved drafts per chat, as ui.state and this device's copy give them. */
 export interface SavedDrafts {
@@ -400,5 +401,25 @@ export function emptyDraft(conversationId: string): Draft {
   timers.delete(conversationId);
   return empty;
 }
+
+/** This PC's chats took other ids (lib/moved-ids.ts): the words in a field stay in the field of the same chat. */
+function moveDrafts(to: IdMover): void {
+  const moved = [...map].filter(([id]) => to(id) !== id)
+    .map(([id, entry]) => ({ chat: to(id), entry, same: untouched.has(id), typing: timers.has(id), save: latest.get(id) }));
+  for (const id of [...map.keys()].filter((key) => to(key) !== key)) { // all of them first: a new id can be another chat's old one
+    clearTimeout(timers.get(id));
+    for (const kept of [timers, latest, untouched, unkept, map]) kept.delete(id);
+  }
+  moveDraftSpeech(to);
+  for (const { chat, entry, same, typing, save } of moved) {
+    for (const file of entry.peek().attachments) void movePicked(file.fileId, chat).catch(() => undefined);
+    map.set(chat, entry); // the same signal: an open field keeps its words
+    if (same) untouched.add(chat);
+    if (typing || save) void persist(chat); // an answered save moved with the PC's own ids
+    if (save) void withPickedLock(() => dropSave(save)).catch(() => undefined);
+  }
+  if (moved.length) entries.value = entries.peek() + 1;
+}
+onIdsMoved(moveDrafts);
 
 if (typeof window !== 'undefined') window.addEventListener('pagehide', flushAllDrafts);

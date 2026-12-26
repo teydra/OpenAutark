@@ -15,6 +15,8 @@ import { foldText, matchAt } from '../../shared/text/normalize.ts';
 import { excerpt } from '../../shared/text/chat-names.ts';
 import { MessageRepo } from '../chat/message-repo.ts';
 import { profileZone } from '../context/time.ts';
+import { wordsOf } from '../../shared/text/plugin-label.ts';
+import { externalMemberLabel, isPluginAuthor } from '../../shared/model/external-contacts.ts';
 import { FOCUS_WORDS, focusWords, fuse, RANGE_LINES, RECALL_FETCH, type Vote } from './recall.ts';
 import { skillDocs } from './skill-docs.ts';
 import { KEY_LINES, NOTHING_LATER, RANGE_NOTE, RUNTIME_NOTE, turnDigest, turnsBetween } from './tagger.ts';
@@ -364,8 +366,9 @@ export class Searcher {
       const files = message.attachments.map((file) => file.name).join(', ');
       const text = files && matchAt(message.body, query) < 0 ? `${message.body} [files: ${files}]` : message.body;
       return {
-        id: `chat:${message.conversationId}:${message.seq}`, kind: 'chat' as const, title: `chat line #${message.seq}`,
-        line: excerpt(text, LINE_CHARS, query), when: message.createdAt, score: 1 - index / (limit + 1),
+        id: `chat:${message.conversationId}:${message.seq}`, kind: 'chat' as const,
+        title: `chat line #${message.seq}${isPluginAuthor(message.authorId) ? ` of ${externalMemberLabel(message.authorId)}` : ''}`,
+        line: excerpt(wordsOf(message.authorId, text), LINE_CHARS, query), when: message.createdAt, score: 1 - index / (limit + 1),
       };
     });
   }

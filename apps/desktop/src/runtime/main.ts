@@ -26,6 +26,7 @@ import { createCore, type Core } from './compose/services.ts';
 import { createNetwork, type Network } from './compose/network.ts';
 import { restoreAtStart, runStopSteps, stopSteps } from './compose/lifecycle.ts';
 import { firstDirect, keepArchivedDirects } from './chat/direct.ts';
+import { startOldLines } from './chat/old-lines.ts';
 import { recordStart } from './system/install-record.ts';
 import { clearBrowserTmp } from './secrets/browser-copy.ts';
 import { clearBodies } from './engines/claude/bodies.ts';
@@ -143,7 +144,7 @@ export async function createRuntime(options: RuntimeOptions): Promise<Runtime> {
   links.lap('sync');
   const offTones = startTones({ db: s.db, bus: s.bus, log }); // 2.1.118: every login's own colour – after the sync listens, so it reaches the other devices
   const offBackWake = wakeWhenBack(s); // B-080: an agent that could not reach a linked PC is woken once when it is back
-  const offMoves = startMoves(s, { mesh: core.mesh }); // Umzug 21.11.2026: an agent's PC changed – what it runs and its record follow (agents/move.ts)
+  const offMoves = startMoves(s, { mesh: core.mesh, sync: sync.core }); // Umzug 21.11.2026: an agent's PC changed – what it runs and its record follow (agents/move.ts)
   startContextAnswers(s, core.mesh); // 23.12.2026: … and what an agent's model was last sent here (context/context-ask.ts)
   startRouteAnswers(s, core.mesh); // 2.1.172: the other PCs ask here what an agent of this PC runs on next (agents/route-ask.ts)
   startHearingAnswers(s, core.mesh); // 7.1.15: … and have a recording heard here that they cannot hear themselves (voice/linked-hearing.ts)
@@ -210,6 +211,7 @@ export async function createRuntime(options: RuntimeOptions): Promise<Runtime> {
 
   // ---- start the event-driven parts
   const watches = new Watches(s); // 3.4.53: page and folder watches (runtime/watch)
+  const offOldLines = startOldLines(s); // once a day, messages older than their chat's time (chat/old-lines.ts)
   const offHeld = afterFirstStart(s, () => { core.scheduler.start(); watches.start(); }); // a company opened from a backup waits for its Start
   // Initial read, provider pushes and bounded automatic refreshes; the first checks wait for logins the person's other PCs renewed meanwhile.
   core.accountMonitor.start(firstPulled(s, sync.core));
@@ -276,6 +278,7 @@ export async function createRuntime(options: RuntimeOptions): Promise<Runtime> {
       s.github?.cancel();
       offPicture?.();
       offHeld();
+      offOldLines();
       watches.stop();
       await runStopSteps(stopSteps(core, network), log);
       log.info('runtime stopped', { reason });

@@ -1,9 +1,9 @@
 // A quest or to-do whole, as the agent reads it (Quests round 20.11.2026: "## Current quest" / "## Current to-do" and
 // tasks.list with an id, context/quest-text.ts adds the quest as it stands): its id and state (open, waiting on whom
 // since when, paused, done, dropped), the person's time – work among agents has none (VERGESSEN.md finding 1) –, the chat
-// it was started from (its origin – rebuild tasks P2: never where it lives) or an ask's chat, who gave it, done-when, its wait, notes (whole – bounded where they are written), files with
+// it was started from (its origin – rebuild tasks P2: never where it lives) or an ask's chat, who gave it, done-when, its wait, notes (whole – bounded where they are written; a plugin's quoted, plugin-label.ts), files with
 // their place, what it used so far (16.12.2026), facts and the result. The goal chain for the checkpoint. Times in the live part's one
-// absolute form (time.ts dueText; a day without a time by its day – todoWhen).
+// absolute form (time.ts dueText; a day without a time by its day – todoWhen). A plugin's title, done-when and result stand as its words.
 // Owns: that rendering and its caps; the walk up the parents (bounded, cycle-safe).
 // Never: claims verification the task row does not record, counts turns, or prints a time on agent work.
 
@@ -15,14 +15,16 @@ import { giverOf, isFinished, isPaused, type Task, type TaskView, ownerOf } from
 import { excerpt } from '../../shared/text/chat-names.ts';
 import { dueText, todoWhen } from './time.ts';
 import { attachmentLines } from './render.ts';
+import { notesBlock, said } from '../../shared/text/plugin-label.ts';
+import { externalName, isPluginAuthor } from '../../shared/model/external-contacts.ts';
 import { namesFor, waitWords, type NoteNames } from '../tasks/names.ts';
 import { originChat } from '../../shared/model/origin.ts';
 import { spentText } from '../../shared/text/run-cost.ts';
 
 const MAX_FACTS = 8;
 
-/** Titles of the parent chain, nearest first (max 4). */
-export function goalChain(services: RuntimeServices, task: Task): string[] {
+/** Titles of the parent chain, nearest first (max 4), each cut at `max` signs when given. */
+export function goalChain(services: RuntimeServices, task: Task, max?: number): string[] {
   const out: string[] = [];
   const seen = new Set([task.id]);
   let parentId = task.parentId;
@@ -30,7 +32,7 @@ export function goalChain(services: RuntimeServices, task: Task): string[] {
     seen.add(parentId);
     const parent = services.tasks.get(parentId);
     if (!parent) break;
-    out.push(parent.title);
+    out.push(said(parent.createdBy, parent.title, max));
     parentId = parent.parentId;
   }
   return out;
@@ -44,6 +46,12 @@ function fileLines(services: RuntimeServices, task: TaskView, zone: string, now:
   } catch {
     return task.files.map((file) => `[Attached file: ${file.name}] (${file.mime}, ${file.fileId})`);
   }
+}
+
+/** Why a task waits, for a model. "After: <titles>" (tasks/depends.ts) names the to-dos by their ids when one of them is a plugin's. */
+export function waitWhy(services: Pick<RuntimeServices, 'tasks'>, wait: NonNullable<Task['waitingOn']>): string {
+  const ids = wait.on === 'task' && wait.why.startsWith('After: ') ? wait.ids ?? [] : [];
+  return ids.some((id) => isPluginAuthor(services.tasks.get(id)?.createdBy)) ? `After: ${ids.join(', ')}` : wait.why;
 }
 
 /** Its state in words: "open", "waiting on Felix since Thu 12 Nov 19:41: why", "paused by Felix", "done", "dropped". */
@@ -64,11 +72,19 @@ export function taskAge(task: Task, zone: string, now: number): string {
 const COMMAND = /`([^`\n]+)`|\b((?:npm|npx|pnpm|yarn|node|tsc|pytest|python|cargo|go|make|dotnet|gradle|mvn|deno|bun)\s(?:(?! exits?\b| pass| green| in )[^,;\n])+)|([\w:./-]+) exits? (?:with )?0\b/i;
 
 /** An open task whose done-when names a command hears, beside it, that the command's own run belongs in its evidence – a hint, no
- *  gate: nothing runs it and nothing stops a done without it (tasks.finish keeps the first close, so the hint stands before it). */
-export function doneCommandHint(task: Pick<Task, 'doneWhen' | 'status'>): string {
-  const found = !isFinished(task.status) && task.doneWhen ? COMMAND.exec(task.doneWhen) : null;
+ *  gate: nothing runs it and nothing stops a done without it (tasks.finish keeps the first close, so the hint stands before it).
+ *  None for a plugin's: its words never become an order in Autark's voice. */
+export function doneCommandHint(task: Pick<Task, 'doneWhen' | 'status'> & Partial<Pick<Task, 'createdBy'>>): string {
+  const found = !isFinished(task.status) && task.doneWhen && !isPluginAuthor(task.createdBy) ? COMMAND.exec(task.doneWhen) : null;
   const command = found && (found[1] ?? found[2] ?? found[3]).trim().replace(/[.:]+$/, '');
   return command ? ` (it names a command: I run \`${command}\` myself and put its run and exit code in evidence as a check when I close it)` : '';
+}
+
+/** How sure a result is, as the row records it. A plugin that ends its own to-do is no agent: nobody has looked at it. */
+export function resultWord(task: Pick<Task, 'result'>): string {
+  const by = task.result?.plugin;
+  if (task.result?.verification === 'claimed_by_agent' && by && isPluginAuthor(by)) return `claimed by the plugin "${externalName(by)}", not checked`;
+  return (task.result?.verification ?? '').replace(/_/g, ' ');
 }
 
 /** The whole quest or to-do under `heading`. */
@@ -83,18 +99,18 @@ export function renderTask(services: RuntimeServices, task: TaskView, zone: stri
   const from = originChat(task.origin);
   if (task.conversationId) head.push(`asked in ${task.conversationId}`); // an ask block's to-do: the chat of its message
   else if (from) head.push(`started from chat ${from}`);
-  const lines = [heading, head.join(' · '), `Title: ${task.title}`, `Owner: ${names.nameOf(ownerOf(task))}`];
+  const lines = [heading, head.join(' · '), `Title: ${said(task.createdBy, task.title)}`, `Owner: ${names.nameOf(ownerOf(task))}`];
   lines.push(taskAge(task, zone, now));
   if (task.spent) lines.push(`Used so far: ${spentText(task.spent)} (its turns and its parts')`); // 16.12.2026: what this work costs
   const giver = giverOf(task);
   if (giver !== task.assigneeId && giver !== ownerOf(task)) lines.push(`Given by: ${names.nameOf(giver)}`);
-  if (task.doneWhen || !isFinished(task.status)) lines.push(`Done when: ${task.doneWhen || 'not set yet.'}${doneCommandHint(task)}`);
+  if (task.doneWhen || !isFinished(task.status)) lines.push(`Done when: ${task.doneWhen ? said(task.createdBy, task.doneWhen) : 'not set yet.'}${doneCommandHint(task)}`);
   if (task.status === 'waiting' && task.waitingOn) {
-    const state = stateWords(task, names, now);
+    const state = stateWords({ ...task, waitingOn: { ...task.waitingOn, why: waitWhy(services, task.waitingOn) } }, names, now);
     lines.push(`${state[0].toUpperCase()}${state.slice(1)}`);
   }
   if (task.dependsOn?.length) lines.push(`After: ${task.dependsOn.join(', ')}`);
-  if (task.notes.trim()) lines.push(`Notes:\n${task.notes.trim()}`);
+  if (task.notes.trim()) lines.push(notesBlock(task));
   const files = fileLines(services, task, zone, now);
   if (files.length) lines.push(`Files:\n${files.join('\n')}`);
   const facts = (task.ledger.facts ?? []).slice(-MAX_FACTS);
@@ -102,7 +118,7 @@ export function renderTask(services: RuntimeServices, task: TaskView, zone: stri
   if (task.result) {
     const evidence = task.result.evidence.map((item) => item.label).slice(0, 6).join('; ');
     const note = task.result.verificationNote?.trim();
-    lines.push(`Result: ${excerpt(task.result.summary, 300)} (${task.result.verification.replace(/_/g, ' ')})${evidence ? ` · evidence: ${evidence}` : ''}${note ? ` – ${note}` : ''}`);
+    lines.push(`Result: ${said(task.result.plugin, task.result.summary, 300)} (${resultWord(task)})${evidence ? ` · evidence: ${evidence}` : ''}${note ? ` – ${note}` : ''}`);
   }
   return lines.join('\n');
 }

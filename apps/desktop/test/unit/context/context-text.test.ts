@@ -2,7 +2,9 @@
 // missing –, and the overlay that reads its head lines: tints, folded rows and the rail's areas, plain text where it knows nothing.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { contextFile, contextJson, contextTokens, engineInput, oneLine, overlay, pieceText, wholeText, type ContextBlock, type EngineContext } from '../../../src/shared/text/context-text.ts';
+import { contextFile, contextJson, contextTokens, engineInput, liveSections, oneLine, overlay, pieceText, toolName, wholeText, type ContextBlock, type EngineContext } from '../../../src/shared/text/context-text.ts';
+import { WHERE_I_STAND } from '../../../src/runtime/context/fresh-start.ts';
+import { PROJECTION } from '../../../src/runtime/context/projection.ts';
 
 const text = (body: unknown) => wholeText(JSON.stringify(body));
 const read = (body: unknown) => overlay(text(body));
@@ -123,14 +125,69 @@ test('an OpenAI Responses request: developer lines are system text, calls and ou
 test('a Codex request: the tools stand in the first item of its input and read as tools, the developer lines after them as system text', () => {
   const tools = [{ type: 'namespace', name: 'functions', description: '', tools: [{ type: 'custom', name: 'exec', description: 'Runs JavaScript' }] }];
   const blocks = read({ model: 'gpt', input: [{ type: 'additional_tools', role: 'developer', tools }, RESPONSES.input[0], RESPONSES.input[1], { type: 'function_call', call_id: 'c1', name: 'exec', arguments: '{"tools":1}' }] });
-  assert.deepEqual(blocks.map((block) => `${block.area}/${block.kind}${block.name ? ` ${block.name}` : ''}`), ['undefined/plain', 'tools/tool tools 1', 'system/system', 'chat/user', 'chat/call function_call']);
-  assert.match(blocks[1]!.line!, /functions.*exec.*Runs JavaScript/);
+  assert.deepEqual(blocks.map((block) => `${block.area}/${block.kind}${block.name ? ` ${block.name}` : ''}`), ['undefined/plain request settings', 'tools/tool functions', 'system/system', 'chat/user', 'chat/call exec']);
+  assert.deepEqual([blocks[1]!.line, blocks[1]!.tools], ['exec', 1], 'a namespace names the tools it holds');
 });
 
 test('a Chat Completions request: system message, calls and tool messages', () => {
   assert.deepEqual(read(COMPLETIONS).map((block) => `${block.area}/${block.kind}${block.name ? ` ${block.name}` : ''}`), [
-    'tools/tool tools 1', 'system/system', 'chat/user', 'chat/call tool_calls', 'chat/call tool_calls', 'chat/result tool', 'chat/result tool', 'chat/agent',
+    'tools/tool files__read', 'system/system', 'chat/user', 'chat/call files__read', 'chat/call files__read', 'chat/result files__read result', 'chat/result files__read result', 'chat/agent',
   ]);
+});
+
+test('a tool\'s row is its short name, whole, and how its description starts, in every provider\'s form', () => {
+  assert.deepEqual(['mcp__workforce__tasks__save', 'mcp__other__do_it', 'Read', 'tasks__save'].map(toolName), ['tasks.save', 'other.do_it', 'Read', 'tasks__save']);
+  const rows = (body: unknown) => read(body).filter((block) => block.kind === 'tool').map((block) => [block.name, block.line, block.tools]);
+  assert.deepEqual(rows(ANTHROPIC), [['web.fetch', 'Fetches a page', 1]]);
+  assert.deepEqual(rows(RESPONSES), [['files__read', 'Reads', 1], ['web_search', '', 1]]);
+  assert.deepEqual(rows(COMPLETIONS), [['files__read', 'Reads', 1]]);
+  assert.deepEqual(rows(ENGINE), [['chat.send', 'Sends', 1]]);
+});
+
+test('what the program says of itself stands folded, so the page opens on what a person can rework', () => {
+  const blocks = read({ model: 'claude-opus', max_tokens: 8000, system: [{ type: 'text', text: 'x-anthropic-billing-header: cc_version=1.2; cc_entrypoint=sdk;' }, { type: 'text', text: 'I am Anton.' }], messages: [{ role: 'user', content: 'Go' }] });
+  assert.deepEqual(blocks.map((block) => [block.name, block.line]), [
+    ['request settings', 'model: claude-opus · max_tokens: 8000'], ['billing header', 'cc_version=1.2; cc_entrypoint=sdk;'], [undefined, undefined], [undefined, undefined],
+  ]);
+  // What it sends along for the provider only, whatever its form; a part nobody knows yet stays open.
+  const edits = [{ type: 'clear_thinking', keep: 'all' }], names = Array.from({ length: 8 }, (_, i) => `feature-${i}-2026-01-01`);
+  const body = { model: 'claude-opus', system: 'I am Anton.', betas: names, context_management: { edits, note: 'long enough to stand as a part of its own' }, data_flow: { edges: [{ source: 'tool '.repeat(20) }] }, mystery: { note: 'some new thing '.repeat(8) }, messages: [{ role: 'user', content: 'Go' }] };
+  const parts = read(body).filter((block) => block.kind === 'plain').slice(1);
+  assert.deepEqual([...new Set(parts.map((block) => block.name))], ['betas', 'context_management', 'data_flow', undefined]);
+  assert.ok(parts.every((block) => block.name ? block.line : /mystery/.test(pieceText(block))), 'each folded one has its line');
+  for (const word of [...names, 'clear_thinking', 'tool tool', 'some new thing']) assert.ok(file(body).includes(word), `${word} still stands in the text`);
+  assert.deepEqual(read({ betas: [{ type: 'one', about: 'a list of parts '.repeat(8) }], messages: [] }).filter((block) => /about/.test(pieceText(block))).map((block) => block.name), ['betas'], 'also as a list of parts');
+});
+
+const live = (body: string) => `<live>\n${body}\n</live>`;
+const SKILLS = '# My skills\nBefore work of a kind one of these covers, I open it.\n- alpha – one (pages: a, b)\n- beta – two\n- gamma – three';
+const MODELS = '# Models\nFor each piece I take as little model as manages it.\nmodel | released | overall\nBig 1 | 2026-01-01 | 60\nSmall 1 | 2026-01-01 | 30\n(+2 more: see models.list)';
+const found = (blocks: ContextBlock[]) => liveSections(blocks).map(({ name, count, block, at }) => [name, count, blocks[block]!.kind, blocks[block]!.body.slice(at).split('\n')[0]]);
+
+test('Skills and Models are found in the newest live block that has each, also inside a tool result after a compaction', () => {
+  const calls = (from: number) => Array.from({ length: 200 }, (_, i) => [
+    { role: 'assistant', content: [{ type: 'tool_use', id: `c${from + i}`, name: 'Read', input: { n: i } }] },
+    { role: 'user', content: [{ type: 'tool_result', tool_use_id: `c${from + i}`, content: 'ok' }] },
+  ]).flat();
+  const blocks = read({ system: 'I am Anton.', messages: [
+    { role: 'user', content: [{ type: 'text', text: live(`# Now\nMonday.\n\n${SKILLS}\n\n${MODELS}`) }, { type: 'text', text: 'Go' }] },
+    ...calls(0),
+    // A file the agent read quotes a live block: not one of its own.
+    { role: 'assistant', content: [{ type: 'tool_use', id: 't1', name: 'Read', input: { path: 'notes.md' } }] },
+    { role: 'user', content: [{ type: 'tool_result', tool_use_id: 't1', content: live('# My skills\n- quoted – no') }] },
+    // Compacted in the middle of a turn: the app brings the block again, in front of a tool's result.
+    { role: 'user', content: [{ type: 'tool_result', tool_use_id: 't2', content: [{ type: 'text', text: `My context was shortened in the middle of this turn, so my live block stands here again, as things are now:\n\n${live(`${SKILLS}\n- delta – four`)}` }, { type: 'text', text: 'ok' }] }] },
+    ...calls(200),
+    // A later block leaves out what did not change.
+    { role: 'user', content: live('# Now\nTuesday.') },
+  ] });
+  assert.ok(blocks.length > 800);
+  assert.deepEqual(found(blocks), [['models', 2, 'user', '# Models'], ['skills', 4, 'result', '# My skills']]);
+  // Each to its last line, with the blank line behind it: the rail then marks one of them at every height.
+  const whole = (parts: ContextBlock[]) => liveSections(parts).map(({ block, at, to }) => parts[block]!.body.slice(at, to));
+  assert.deepEqual(whole(blocks), [`${MODELS}\n`, `${SKILLS}\n- delta – four\n`]);
+  assert.deepEqual(whole(read({ messages: [{ role: 'user', content: `${live(`${SKILLS}\n\n${MODELS}\n\n# Now\nMonday.`)}\n\nGo` }] })), [`${SKILLS}\n\n`, `${MODELS}\n\n`]);
+  assert.deepEqual(found(read({ messages: [{ role: 'user', content: live('# Now\nMonday.') }, { role: 'user', content: 'About # My skills and\n# Models' }] })), [], 'no heading in a live block, no stop');
 });
 
 test('a tool, a call, a result and thinking carry one line to stand folded: the name, then what it does or holds', () => {
@@ -147,13 +204,12 @@ test('a tool, a call, a result and thinking carry one line to stand folded: the 
   });
   const rows = blocks.map((block) => [block.kind, block.name, block.line]);
   assert.deepEqual([rows[0], rows[3], rows[8]], [['system', undefined, undefined], ['user', undefined, undefined], ['agent', undefined, undefined]], 'what is said stands open');
-  assert.equal(rows[1]![1], 'tools 1');
-  assert.match(rows[1]![2]!, /^mcp__workforce__web__fetch Fetches a page\. As text\. input_schema/);
-  assert.deepEqual(rows[2], ['tool', 'tools 2', 'web_search max_uses: 8']);
+  assert.deepEqual(rows[1], ['tool', 'web.fetch', 'Fetches a page. As text.']);
+  assert.deepEqual(rows[2], ['tool', 'web_search', 'max_uses: 8']);
   assert.match(rows[4]![2]!, /Hm, a file/);
-  assert.deepEqual(rows[5], ['call', 'tool_use', 'Read file_path: C:\\a.txt limit: 5']);
-  assert.deepEqual(rows[6], ['result', 'tool_result', '1 first 2 second']);
-  assert.ok(rows[7]![2]!.length === 300 && /^Grep .*start xxx/.test(rows[7]![2]!) && rows[7]![2]!.endsWith('…'), 'a long line is cut');
+  assert.deepEqual(rows[5], ['call', 'Read', 'file_path: C:\\a.txt limit: 5']);
+  assert.deepEqual(rows[6], ['result', 'Read result', '1 first 2 second']);
+  assert.ok(rows[7]![1] === 'Grep' && rows[7]![2]!.length === 300 && /start xxx/.test(rows[7]![2]!) && rows[7]![2]!.endsWith('…'), 'a long line is cut');
   assert.ok(pieceText(blocks[7]!).includes(long), 'the folded part keeps its whole text');
   assert.equal(oneLine(`${'a'.repeat(298)}😀b`).length, 299, 'never cut inside a character');
   // Of a Claude Code thought the app has a summary only (engines/claude/bodies.ts): folded and open, the row says so.
@@ -209,6 +265,26 @@ test("an engine's session: the prompt, the tools and whose record this is, then 
     'user: earlier 1 input 1:', 'user: earlier 1 input 2:', 'call: earlier 1 work 1 args:', 'agent: earlier 1 work 2 text:', 'user: input 1:',
     'work: work 1 text:', 'plain: work 2 text:', 'user: work 3 text:', 'agent: work 4 text:', 'work: work 5 text:', 'call failed: work 6 args:', 'call: work 7 args:',
   ]);
+});
+
+test('the handover after a compaction is named, in every form the app sends it', () => {
+  const handover = `${WHERE_I_STAND}\nThe page is half done.`, head = `${PROJECTION.compacted}, each once under its chat id.`;
+  const named = (body: unknown) => read(body).filter((block) => block.name === 'My handover').map((block) => block.body);
+  // A turn of the agent's own behind the app's line; a user turn (no line ahead of it, or an engine without roles); the
+  // record of an engine with its own session; and behind the line in the same message, where what came before may be only this.
+  assert.deepEqual(named({ messages: [{ role: 'user', content: head }, { role: 'assistant', content: handover }] }), [handover]);
+  assert.deepEqual(named({ messages: [{ role: 'user', content: [{ type: 'text', text: handover }] }] }), [handover]);
+  assert.deepEqual(named({ ...ENGINE, earlier: [{ input: [head], work: [{ kind: 'answer', text: handover }] }], input: [], work: [] }), [handover]);
+  const joined = `${head}\n\n${handover}\n\nThat was before.`;
+  const before = `${PROJECTION.history}\n\n${handover}`;
+  assert.deepEqual(named({ messages: [{ role: 'user', content: joined }, { role: 'user', content: [{ type: 'text', text: before }] }] }), [joined, before]);
+  // Not what only holds its words: the agent's line to a chat, a file it read, a person's quote, a sentence that begins so.
+  assert.deepEqual(named({ messages: [
+    { role: 'assistant', content: [{ type: 'tool_use', id: 't1', name: 'mcp__workforce__chat__send', input: { to: '1.1.2', text: handover } }] },
+    { role: 'user', content: [{ type: 'tool_result', tool_use_id: 't1', content: handover }] },
+    { role: 'user', content: `Alex wrote: ${handover}` },
+    { role: 'assistant', content: `${WHERE_I_STAND} nothing is open.\nMore.` },
+  ] }), []);
 });
 
 test('Copy as JSON is the request itself: settings, cache marks and masked values as kept, nothing added; a cut end gives none', () => {

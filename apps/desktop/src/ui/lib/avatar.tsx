@@ -6,17 +6,21 @@
 // also for image and emoji avatars, base.css 30 %); the working ring is one for every shape (base.css
 // `.avatar.working`: a calm ring inside the avatar's own box, in its shape – never a moving arc, which
 // read as a stray bracket round a square, and never past the box), the status dot stays the callers'. AgentAvatar
-// decides by id: an agent, else a person ('human', 'per_…', on a person's device 'owner') is round.
+// decides by id: an agent, else a person ('human', 'per_…', on a person's device 'owner') is round, and a
+// plugin is its icon on a quiet square, never initials (lib/plugin-author.ts).
 // Owns: avatar rendering incl. the working ring and the shape. Never: decides who is "working" –
 // callers pass real activity only; never alters image or emoji avatars.
 
+import type { ComponentChildren } from 'preact';
 import { computed } from '@preact/signals';
 import { useEffect, useState } from 'preact/hooks';
 import type { Avatar as AvatarModel } from '../../shared/model/org.ts';
 import type { ConversationSummary } from '../../shared/model/chat.ts';
 import { isHumanActor } from '../../shared/model/people.ts';
 import { externalName } from '../../shared/model/external-contacts.ts';
+import { PluginIcon } from '../plugins/PluginIcon.tsx';
 import { personLabel } from './chat-naming.ts';
+import { pluginBy, pluginLabel } from './plugin-author.ts';
 import { avatarInitials, distinctLooks } from '../../shared/text/avatar-looks.ts';
 import { appCard } from './app-card.ts';
 import { usePictureUrl } from './files.ts';
@@ -49,6 +53,8 @@ export interface AvatarProps {
   pending?: boolean;
   /** A small picture this device holds of the same one (lib/app-card.ts): drawn while the picture is not here or, with `pending`, not known yet. */
   standIn?: string;
+  /** Drawn in place of picture and initials (a plugin's icon). */
+  icon?: ComponentChildren;
 }
 
 /** How long a picture still loading keeps its place empty before the initials stand in (a picture that does not come). */
@@ -79,8 +85,8 @@ export function Avatar(props: AvatarProps) {
   const gaveUp = useWaited(image ? null : fileId, PICTURE_WAIT_MS);
   const unknownTooLong = useWaited(props.pending ? 'pending' : null, PICTURE_WAIT_MS); // review 907: settings that do not come leave no empty place forever
   const pending = !image && ((props.pending === true && !unknownTooLong) || (fileId !== null && !gaveUp));
-  const content = image
-    ? <img src={image} alt="" />
+  const content = props.icon ? props.icon
+    : image ? <img src={image} alt="" />
     : pending ? null
     : avatar?.kind === 'emoji' ? <span class="avatar-emoji">{avatar.value}</span>
     : <span>{look?.text ?? (avatar?.kind === 'initials' && avatar.value ? avatar.value.slice(0, 2) : avatarInitials(props.name))}</span>;
@@ -104,6 +110,11 @@ export function AgentAvatar(props: { agentId: string; size?: number; working?: b
   const agent = knownAgentMap.value.get(props.agentId); // an archived agent keeps its name and picture in its old chats
   const person = agent ? undefined : peopleMap.value.get(props.agentId); // F-52: a person of the organisation
   if (person) return <Avatar name={person.name} avatar={person.avatar.value ? person.avatar : undefined} seed={props.agentId} size={props.size} onClick={props.onClick} class="human" />;
+  const plugin = agent ? undefined : pluginBy(props.agentId);
+  if (plugin) {
+    return <Avatar name={plugin.title} title={pluginLabel(props.agentId)} size={props.size} onClick={props.onClick} class="plugin"
+      icon={<PluginIcon plugin={{ icon: plugin.icon }} size={Math.round((props.size ?? 28) * 0.62)} />} />;
+  }
   // A person not loaded here, or an outside contact: round like a person, named for screen readers (task 1.1.9).
   if (!agent && (isHumanActor(props.agentId) || props.agentId.startsWith('ext:'))) {
     return <Avatar name={externalName(props.agentId) ?? '?'} title={personLabel(props.agentId)} seed={props.agentId} size={props.size} onClick={props.onClick} class="human" />;

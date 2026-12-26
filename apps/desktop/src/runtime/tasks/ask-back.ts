@@ -3,7 +3,7 @@
 // Owns: that rule and its line. Never: ends or reopens a task.
 
 import { SYSTEM_ID } from '../../shared/ids.ts';
-import { excerpt } from '../../shared/text/chat-names.ts';
+import { said, saidTitle } from '../../shared/text/plugin-label.ts';
 import { isHumanActor } from '../../shared/model/people.ts';
 import { isFinished, type Task, ownerOf } from '../../shared/model/tasks.ts';
 import type { TaskServiceImpl } from './service.ts';
@@ -24,7 +24,7 @@ export function askBackLine(s: Parameters<typeof nameOf>[0], task: Task, by: str
   const person = nameOf(s, ownerOf(task));
   const dropper = by === task.createdBy ? '' : ` by ${nameOf(s, by)}`;
   const why = task.result?.summary?.trim();
-  return `My ask to ${person} "${excerpt(task.title, 120)}" was dropped${dropper} without their answer${why ? ` (${excerpt(why, 200)})` : ''}. `
+  return `My ask to ${person} ${saidTitle(task.createdBy, task.title, 120)} was dropped${dropper} without their answer${why ? ` (${said(task.result?.plugin, why, 200)})` : ''}. `
     + 'A question to the person never just disappears: does the work still need it? Then ask again (tasks.save for the person) or set the wait anew; '
     + 'otherwise close what waited on it with a line why.';
 }
