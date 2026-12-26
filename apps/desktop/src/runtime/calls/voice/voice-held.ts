@@ -16,6 +16,7 @@ import type { Level } from './mic-level.ts';
 import type { LiveFetch } from './live-webrtc.ts';
 import type { GuardedSession } from './outside-leg.ts';
 import type { EngineLegs } from './voice-engines.ts';
+import type { Talk, Unanswered } from './voice-renew.ts';
 
 export interface VoiceCallsDeps {
   services: () => RuntimeServices;
@@ -52,8 +53,8 @@ export interface SocketCall {
   claim?(): void;
 }
 
-/** What a device's realtime session gets back: the raw session, whether the hub holds it, its release, and `lose` (end the voice, not the call; `reason` is said in the call's line, so only one the person can act on). */
-export interface OpenedSocket { session: LiveVoiceSession; hub: boolean; close(): void; lose(reason: string): void }
+/** What a device's realtime session gets back: the voice's session (a renewal changes what stands behind it, and its model), whether the hub holds it, its release, and `lose` (end the voice, not the call; `reason` is said in the call's line, so only one the person can act on). */
+export interface OpenedSocket { session: LiveVoiceSession; /** The one that speaks now. */ readonly model: string; hub: boolean; close(): void; lose(reason: string): void }
 
 /** One voice of a call. */
 export interface Held {
@@ -96,11 +97,15 @@ export interface Held {
   legs?: EngineLegs;
   /** The engine session's generation: a renewal makes a new one, and the old one's late events go nowhere. */
   gen: number;
-  /** The session started an answer once: it is not mute (voice-renew.ts). */
+  /** The session gave an answer once: it is not mute (voice-renew.ts). */
   proven?: boolean;
   /** Tells it took before its first answer (sent again to a renewed session). */
   pending: string[];
   muteTimer?: unknown;
+  /** What it was asked and has not answered yet, whether the person talks right now, and when it last handed something on (voice-renew.ts). */
+  unanswered?: Unanswered;
+  talk?: Talk;
+  handedAt?: number;
   /** Whether its answers reach the device, once that offers to say (arrival.ts). */
   arrival?: Arrival;
   renews: number;

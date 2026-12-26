@@ -261,6 +261,13 @@ export class CallLive implements CallLiveHub {
     this.touch(entry, true);
   }
 
+  setVoiceModel(callId: string, model: string): void {
+    const entry = this.entries.get(callId);
+    if (!entry?.state.voice || entry.state.voice.model === model) return;
+    entry.state = { ...entry.state, voice: { ...entry.state.voice, model } };
+    this.touch(entry, true);
+  }
+
   setGate(callId: string, gate: { pending: boolean }): void {
     const entry = this.require(callId);
     entry.state = { ...entry.state, gate };

@@ -2,8 +2,8 @@
 // can do besides the call of today – be told things while they run: inform (a quiet status that replaces its older self
 // under a key, never answered), tell (addText with respond), redirect (new standing instructions), setQuiet (answer only when
 // addressed), partial transcripts, and function tools beyond hand_over whose calls resolve through events.toolCall.
-// Also: the newest provider model ids (VOICE_DEFAULTS) are what an account without a listed model gets and the adapters' rank
-// accepts them. Against an in-memory socket (fake-socket.ts) that plays the provider.
+// Also: the provider model ids our code was tried with (VOICE_DEFAULTS) are what an account without a listed model gets, and
+// the last way out behind a newer listed one. Against an in-memory socket (fake-socket.ts) that plays the provider.
 // Owns: these assertions only. Never: a real provider.
 
 import { test } from 'node:test';
@@ -12,6 +12,7 @@ import { VOICE_DEFAULTS } from '../../../src/shared/model/models-uses.ts';
 import { GeminiLive, geminiFunction } from '../../../src/runtime/calls/realtime/gemini-live.ts';
 import { OpenAiRealtime, QUIET_LINE } from '../../../src/runtime/calls/realtime/openai.ts';
 import { adapterFor } from '../../../src/runtime/calls/realtime/adapters.ts';
+import { modelsToTry } from '../../../src/runtime/calls/realtime/newest.ts';
 import type { VoiceEngineConfig, VoiceEngineEvents, VoiceFunction } from '../../../src/runtime/calls/realtime/engine.ts';
 import { fakeConnect } from './fake-socket.ts';
 
@@ -43,6 +44,7 @@ async function openai(model = VOICE_DEFAULTS.openai) {
   const r = recorder();
   const opening = new OpenAiRealtime({ key: 'sk-test', connect }).open(config(model), r.events);
   last().message({ type: 'session.created' });
+  last().message({ type: 'session.updated' });
   const session = await opening;
   const socket = last();
   const items = () => socket.sent.filter((event) => event.type === 'conversation.item.create').map((event) => event.item);
@@ -61,17 +63,16 @@ async function gemini(model = VOICE_DEFAULTS.google) {
   return { r, session, socket, turns };
 }
 
-test('the newest voice model ids are the defaults and the adapters accept them; the older ones keep working', () => {
+test('the models our code was tried with stand behind every newer one; an account that lists only older ones keeps working', () => {
   assert.deepEqual(VOICE_DEFAULTS, { openai: 'gpt-realtime-2.1', google: 'gemini-4-live' });
-  const openaiAdapter = adapterFor({ provider: 'openai' })!;
-  assert.equal(openaiAdapter.defaultModel, 'gpt-realtime-2.1');
-  for (const model of ['gpt-realtime', 'gpt-realtime-mini', 'gpt-realtime-2.1', 'gpt-realtime-2.1-mini', 'gpt-realtime-2025-08-28']) assert.equal(openaiAdapter.rank(model), 1, model);
-  assert.equal(openaiAdapter.rank('gpt-4o-mini'), 0);
-  const geminiAdapter = adapterFor({ provider: 'google' })!;
-  assert.equal(geminiAdapter.defaultModel, 'gemini-4-live');
-  assert.ok(geminiAdapter.rank('gemini-4-live') > geminiAdapter.rank('gemini-3.9-live'), 'the newest generation first');
-  assert.ok(geminiAdapter.rank('gemini-4-live') > geminiAdapter.rank('gemini-4-live-thinking'), 'its plain model before its thinking one');
-  assert.ok(geminiAdapter.rank('gemini-3.8-live') > 0, 'an older listed model still ranks');
+  const tries = (provider: 'openai' | 'google' | 'compatible', listed: string[]) => { const { connection, tested } = adapterFor({ provider })!; return modelsToTry(listed, connection, tested); };
+  assert.equal(adapterFor({ provider: 'openai' })!.tested, VOICE_DEFAULTS.openai);
+  assert.equal(adapterFor({ provider: 'google' })!.tested, VOICE_DEFAULTS.google);
+  assert.equal(adapterFor({ provider: 'compatible' })!.tested, undefined, 'a compatible server runs its own models');
+  assert.deepEqual(tries('openai', ['gpt-4o-mini', 'gpt-realtime-mini', 'gpt-realtime-2.1-mini', 'gpt-realtime-2.1', 'gpt-realtime']), ['gpt-realtime-2.1'], 'no chat model, no smaller or older one before it');
+  assert.equal(tries('openai', ['gpt-realtime-mini'])[0], 'gpt-realtime-mini', 'a key that lists only the small one opens it');
+  assert.deepEqual(tries('google', ['gemini-3.9-live', 'gemini-4-live-thinking', 'gemini-4-live']), ['gemini-4-live'], 'the newest generation, its plain model before its thinking one');
+  assert.equal(tries('google', ['gemini-3.8-live'])[0], 'gemini-3.8-live', 'an older listed model still serves');
 });
 
 test('openai: the voice tools are offered next to hand_over, a session asks for the model it was given', async () => {

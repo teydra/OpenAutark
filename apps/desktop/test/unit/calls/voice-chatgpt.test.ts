@@ -27,9 +27,16 @@ test('a ChatGPT-plan call opens with a ChatGPT voice for every agent voice – t
   assert.equal(spoken('codex', undefined), 'cove', 'no voice: Live\'s default');
 });
 
-test('the public Live route keeps the catalog\'s voice', () => {
-  assert.equal(spoken('public', 'marin'), 'marin');
-  assert.equal(spoken('public', undefined), 'cove');
+/** Every voice OpenAI's API reference lists for POST /v1/live/sessions (read 25.12.2026). */
+const PUBLIC = ('aabha alloy ash bailin ballad beacon bossa brise calandria cedar cinder compas coral delta destello echo flitz gleam halo harema hornero juni lino luciernaga ' +
+  'marin meridian nader nira noeul nuri orkun pearl quartz ripple sage sandeul senda shida shimmer sillage stone tanyang tempo verse vesper willow yaz yomna').split(' ');
+
+test('a call on an OpenAI key names only voices its API knows: any other is answered with 403 for the whole session (real runs 25.12.2026)', () => {
+  for (const name of [...VOICE_CATALOG.map((entry) => entry.id), undefined, '', 'cove', 'Cove', 'nobody']) {
+    assert.ok(PUBLIC.includes(spoken('public', name)), `${name ?? '(none)'} → ${spoken('public', name)}`);
+  }
+  assert.equal(spoken('public', 'marin'), 'marin', 'the catalog\'s voice stays');
+  for (const name of [undefined, 'cove', 'nobody']) assert.equal(spoken('codex', spoken('public', name)), 'cove', 'no voice: the one that is Cove on the plan');
 });
 
 test('a call whose control line answers 404 before it ever opened is given up at once, saying the provider never started it', () => {

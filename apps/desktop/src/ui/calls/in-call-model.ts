@@ -108,9 +108,9 @@ export function engineBadge(voice: Pick<CallVoiceState, 'engine' | 'mode'> | und
   return `${VOICE_NAME[voice.engine]}${voice.mode === 'quiet' ? ' · quiet' : ''}`;
 }
 
-/** What paying looks like: "your plan · unofficial", "API key · ~$0.05/min · 4:10 so far ≈ $0.21", "free". */
-export function costLine(voice: Pick<CallVoiceState, 'paid' | 'unofficial' | 'costUsd'>, ranMs: number, perMinuteUsd?: number): string {
-  if (voice.paid === 'plan') return `your plan${voice.unofficial ? ' · unofficial' : ''}`;
+/** What paying looks like: "your plan", "API key · ~$0.05/min · 4:10 so far ≈ $0.21", "free". */
+export function costLine(voice: Pick<CallVoiceState, 'paid' | 'costUsd'>, ranMs: number, perMinuteUsd?: number): string {
+  if (voice.paid === 'plan') return 'your plan';
   if (voice.paid === 'free') return 'free';
   const parts = ['API key'];
   if (perMinuteUsd !== undefined) parts.push(`~$${perMinuteUsd.toFixed(2)}/min`);

@@ -9,7 +9,7 @@ import { CALL_SETTINGS_DEFAULT, type CallSettings, type VoiceEngineId } from '..
 import { PHONE_KEY, validatePhone } from './phone-keys.ts';
 import type { KeyDef, SectionDef } from './schema.ts';
 
-/** voice.engine's choices – no Auto (CEO 17.12.2026); codex-live is unofficial (DESIGN §0.1). */
+/** voice.engine's choices – no Auto (CEO 17.12.2026). */
 export const VOICE_ENGINES: readonly VoiceEngineId[] = ['codex-live', 'gpt-live', 'gpt-realtime', 'gemini-live'];
 const PORT_MIN = 1024;
 const PORT_MAX = 65535;
@@ -17,7 +17,7 @@ const PORT_MAX = 65535;
 /** The key voice.engine of the voice section. */
 export const VOICE_ENGINE_KEY: KeyDef = {
   key: 'engine', type: 'string', options: VOICE_ENGINES,
-  about: 'The voice of calls, one engine (codex-live = your ChatGPT plan, unofficial). Set to codex-live when a ChatGPT plan is added and nothing was picked yet; a pick of yours is never changed',
+  about: 'The voice of calls, one engine (codex-live = your ChatGPT plan). Set to codex-live when a ChatGPT plan is added and nothing was picked yet; a pick of yours is never changed',
 };
 
 const FLOOR_MODES = ['off', 'on'] as const;

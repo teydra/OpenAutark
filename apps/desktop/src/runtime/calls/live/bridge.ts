@@ -57,7 +57,7 @@ const STEPS: ReadonlySet<string> = new Set(['tool_call', 'tool_result', 'reasoni
 interface Section { from: number; at: number; runId?: string; read?: true; relayed?: true }
 
 const ENGINE_LABEL: Record<string, string> = {
-  'codex-live': `${VOICE_NAME['codex-live']} on the plan, unofficial`, 'gpt-live': `${VOICE_NAME['gpt-live']} · API key`, 'gpt-realtime': `${VOICE_NAME['gpt-realtime']} · API key`,
+  'codex-live': `${VOICE_NAME['codex-live']} on the plan`, 'gpt-live': `${VOICE_NAME['gpt-live']} · API key`, 'gpt-realtime': `${VOICE_NAME['gpt-realtime']} · API key`,
   'gemini-live': `${VOICE_NAME['gemini-live']} · API key`,
 };
 
