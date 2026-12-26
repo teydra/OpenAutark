@@ -611,8 +611,9 @@ final class TodoButton {
             wakeRest.there(SystemClock.elapsedRealtime(), SystemClock.uptimeMillis(), why);
             followWake();
         });
-        shots = new BubbleShots(service, main, sendCapture, new BubbleShots.Host() {
-            @Override public boolean take(byte[] jpeg) { return phoneShot(jpeg); }
+        shots = new BubbleShots(service, main, new BubbleShots.Host() {
+            @Override public Object goes() { return look == Look.PANEL ? new PickTarget() : shotTarget; }
+            @Override public boolean take(byte[] jpeg, Object to) { return phoneShot(jpeg, (PickTarget) to); }
             @Override public void denied() { phoneShotDenied(); }
         });
     }
@@ -685,6 +686,7 @@ final class TodoButton {
         main.removeCallbacks(callCheck);
         work.shutdownNow();
         sendCapture.shutdownNow();
+        shots.quit();
         quickWork.shutdownNow();
         rankWork.shutdownNow();
         syncWork.shutdownNow();
@@ -820,6 +822,7 @@ final class TodoButton {
             shared.leave(); // what the page made a task of, or he deleted there, while the phone was locked
             restSoon();
             syncDraft();
+            if (look == Look.PANEL && !locked) shots.open(); // opened on the lock screen: watching starts with the unlock
             boolean moved = quickPlace != null && !quickPlace.equals(company())
                     || openRow != null && !company().equals(openPlace);
             if (locked || moved) {
@@ -3886,10 +3889,9 @@ final class TodoButton {
     }
 
     /** A screenshot from the phone's buttons joins the draft like a picked file; it is never sent by itself (BubbleShots). */
-    private boolean phoneShot(byte[] jpeg) {
+    private boolean phoneShot(byte[] jpeg, PickTarget target) {
         if (closed || locked()) return true; // dropped: nothing joins behind the lock
         if (busy || shooting) return false;
-        PickTarget target = look == Look.PANEL ? new PickTarget() : shotTarget;
         if (target == null || target.epoch != draftEpoch || target.session != lockSession) return true;
         String name = freeShotName();
         if (post.files().size() + joining.size() >= TodoPost.FILES_MAX) say(refusedLine(TodoPost.TOO_MANY));
@@ -5031,7 +5033,7 @@ final class TodoButton {
     private void submit(boolean omitPage, SpokenTurn.Request said) {
         if (busy || asking || words() == null) return;
         // Never replay a tap against a later draft: the copy can fail or the destination change.
-        if (!joining.isEmpty() || shooting) {
+        if (!joining.isEmpty() || shooting || shots.coming()) {
             say("Not sent. When copying finishes, check the attachments and tap Send again.");
             return;
         }

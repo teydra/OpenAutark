@@ -18,16 +18,21 @@ import android.os.Handler;
 import android.provider.MediaStore;
 import java.io.IOException;
 import java.io.InputStream;
+import java.util.ArrayList;
 import java.util.Collections;
 import java.util.HashSet;
+import java.util.List;
 import java.util.Set;
-import java.util.concurrent.Executor;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
 import java.util.concurrent.RejectedExecutionException;
 
 final class BubbleShots extends ContentObserver {
     interface Host {
+        /** Main thread: where a picture noticed now belongs (the open recipient, or the one the panel closed with). */
+        Object goes();
         /** Main thread: false while it cannot take it now (a send or another picture runs); it is offered again. */
-        boolean take(byte[] jpeg);
+        boolean take(byte[] jpeg, Object to);
         /** Main thread: a picture arrived, but the app may not read the phone's pictures. */
         void denied();
     }
@@ -39,19 +44,23 @@ final class BubbleShots extends ContentObserver {
 
     private final Context context;
     private final Handler main;
-    private final Executor worker;
+    /** Its own thread: decoding must not make a Send's page capture wait past its deadline. */
+    private final ExecutorService worker = Executors.newSingleThreadExecutor();
     private final Host host;
     private final Set<Long> done = Collections.synchronizedSet(new HashSet<>());
     private final Runnable end = this::stop;
     private boolean watching;
+    /** Reads under way and pictures not yet in the draft (main thread): Send waits for them. */
+    private int coming;
+    /** Where the pictures of the closed panel go. */
+    private Object last;
     /** Seconds, as DATE_ADDED counts: when the panel opened and closed; closed is Long.MAX_VALUE while it is open. */
     private long opened, closed;
 
-    BubbleShots(Context context, Handler main, Executor worker, Host host) {
+    BubbleShots(Context context, Handler main, Host host) {
         super(main);
         this.context = context;
         this.main = main;
-        this.worker = worker;
         this.host = host;
     }
 
@@ -60,7 +69,7 @@ final class BubbleShots extends ContentObserver {
         main.removeCallbacks(end);
         if (watching && closed == Long.MAX_VALUE) return;
         if (BubbleGallery.permissions(context).length == 0 && !BubbleGallery.allFiles()) return; // this build may never read them
-        if (watching) read(); // what the time before still has coming
+        if (watching) read(false); // what the time before still has coming
         opened = System.currentTimeMillis() / 1000;
         closed = Long.MAX_VALUE;
         if (!watching) context.getContentResolver().registerContentObserver(MediaStore.Images.Media.EXTERNAL_CONTENT_URI, true, this);
@@ -71,7 +80,8 @@ final class BubbleShots extends ContentObserver {
     void leave() {
         if (!watching || closed != Long.MAX_VALUE) return;
         closed = System.currentTimeMillis() / 1000;
-        read();
+        last = host.goes();
+        read(false);
         main.postDelayed(end, LATE_MS);
     }
 
@@ -83,14 +93,36 @@ final class BubbleShots extends ContentObserver {
         context.getContentResolver().unregisterContentObserver(this);
     }
 
+    /** A picture may still join: it was noticed, and is being read or waits for the draft (main thread). */
+    boolean coming() { return coming > 0; }
+
+    /** The service ends. */
+    void quit() { worker.shutdownNow(); }
+
     @Override public void onChange(boolean self) {
-        if (watching) read();
+        if (watching) read(true);
     }
 
-    private void read() {
+    /** `announced`: Android named a change; only then a missing permission is worth saying. */
+    private void read(boolean announced) {
         long from = opened, to = closed;
-        try { worker.execute(() -> read(from, to)); }
-        catch (RejectedExecutionException closing) { /* the service goes off */ }
+        Object goes = to == Long.MAX_VALUE ? host.goes() : last; // the recipient of now, not of when the picture is ready
+        try {
+            worker.execute(() -> {
+                List<byte[]> found = new ArrayList<>();
+                boolean denied = !allowed();
+                if (!denied) read(from, to, found);
+                main.post(() -> {
+                    coming--;
+                    if (denied && announced) host.denied();
+                    for (byte[] jpeg : found) {
+                        coming++;
+                        offer(jpeg, goes, TRIES);
+                    }
+                });
+            });
+            coming++;
+        } catch (RejectedExecutionException closing) { /* the service goes off */ }
     }
 
     private boolean allowed() {
@@ -99,8 +131,7 @@ final class BubbleShots extends ContentObserver {
     }
 
     /** The worker: each new screenshot of that time once. */
-    private void read(long from, long to) {
-        if (!allowed()) { main.post(host::denied); return; }
+    private void read(long from, long to, List<byte[]> found) {
         String path = Build.VERSION.SDK_INT >= 29 ? MediaStore.MediaColumns.RELATIVE_PATH : MediaStore.MediaColumns.DATA;
         String[] columns = { MediaStore.MediaColumns._ID, MediaStore.MediaColumns.DATE_ADDED, MediaStore.MediaColumns.DATE_MODIFIED, path };
         try (Cursor rows = context.getContentResolver().query(MediaStore.Images.Media.EXTERNAL_CONTENT_URI, columns,
@@ -109,7 +140,7 @@ final class BubbleShots extends ContentObserver {
                 long id = rows.getLong(0);
                 if (done.contains(id) || !BubbleMedia.screenshot(rows.getLong(1), rows.getLong(2), from, to, rows.getString(3))) continue;
                 byte[] jpeg = jpeg(ContentUris.withAppendedId(MediaStore.Images.Media.EXTERNAL_CONTENT_URI, id));
-                if (jpeg != null && done.add(id)) main.post(() -> offer(jpeg, TRIES)); // null: not whole yet, the next change reads it
+                if (jpeg != null && done.add(id)) found.add(jpeg); // null: not whole yet, the next change reads it
             }
         } catch (RuntimeException unreadable) { /* the next change reads again */ }
     }
@@ -132,8 +163,8 @@ final class BubbleShots extends ContentObserver {
         }
     }
 
-    private void offer(byte[] jpeg, int tries) {
-        if (!watching || host.take(jpeg) || tries <= 0) return;
-        main.postDelayed(() -> offer(jpeg, tries - 1), AGAIN_MS);
+    private void offer(byte[] jpeg, Object to, int tries) {
+        if (!watching || host.take(jpeg, to) || tries <= 0) coming--;
+        else main.postDelayed(() -> offer(jpeg, to, tries - 1), AGAIN_MS);
     }
 }
