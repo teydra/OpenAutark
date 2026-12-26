@@ -129,10 +129,32 @@ public final class BubbleFoldTest {
         check(part(typing, "private void release() {", "gone.ended();").contains("content.animate().cancel();\n        content.removeAllViews();"), "a window that goes ends its animation");
     }
 
+    /** A dictation records on behind the folded bubble (26.12.2026, Stanislaus). */
+    private static void dictationLivesOn() throws Exception {
+        String button = source("TodoButton");
+        String collapse = part(button, "private void collapse() {", "\n    }");
+        check(collapse.contains("if (talk != null) finishDictation();") && collapse.split("finishDictation", -1).length == 2
+                && !collapse.contains("dropDictation"), "folding or a tap beside never ends a dictation");
+        check(part(button, "private void show(Look next) {", "\n    }").contains("renderTake();")
+                && part(button, "private void keepAwake() {", "\n    }").contains("renderTake();"), "the dot follows every look and every take");
+        String mark = part(button, "private void renderTake() {", "\n    }");
+        check(mark.contains("R.drawable.ic_todo_mic") && mark.contains("RED") && mark.contains("\"Autark to-do, recording\"")
+                && mark.contains("tabBar.getBackground()"), "a recording take shows on the dot and on the edge tab");
+        check(part(button, "private void dropHold() {", "\n    }").contains("takeShown == 0"), "a hold that is dropped leaves a take's ring");
+        check(part(button, "private final BroadcastReceiver lockChanged", "private final SharedPreferences.OnSharedPreferenceChangeListener lockChoice")
+                .contains("if (off && talk == null && (look != Look.PANEL || activity != null)) { leaveCallTake(); finishDictation(); }"), "the screen going off ends a folded take, its words kept");
+        check(part(button, "void microphone() {", "\n    }").contains("if (talk == null) { leaveCallTake(); finishDictation(); }"), "Autark's page takes the microphone over, and no call is made from half a take");
+        check(part(button, "private void open() {", "\n    }").contains("if (busy && dictation != null && !transcribing) { finishDictation(); return; }"), "behind a file picker the dot still stops the take");
+        check(mark.contains("wakeHushed") && part(button, "public void onRecordingConfigChanged", "\n        }").contains("renderTake();"), "a take another app silences does not look like it hears");
+        check(part(button, "void dodgeAgent() {", "\n    }").contains("TodoPlace.HIDDEN && takeShown == 0"), "a recording dot never hides");
+        check(button.contains("\"Dictation ended \u2013 your words are kept in the bubble.\""), "a take that ends out of sight says so");
+    }
+
     public static void main(String[] args) throws Exception {
         home();
         corner();
         wiring();
+        dictationLivesOn();
         System.out.println(assertions + " bubble fold assertions passed.");
     }
 }
