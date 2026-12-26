@@ -4,7 +4,7 @@
 // phone of the person it holds, whatever the chat's notification level says. Every PC follows call rows on its bus (also
 // synced ones): a newly ringing row rings this PC's window once and goes out once as a 'notify' event of kind 'call'; the
 // list of ringing and running calls goes out as 'calls.live' when it changes (a running call only while its PC is this one
-// or reachable – a stopped PC's row would stay "running").
+// or reachable – a stopped PC's row would stay "running"). A removed PC loses both calls and rings, even on a late sync.
 // The device that accepts takes the row; then answered() posts the agent's opening line. A ring nobody takes is missed after
 // RING_MS: its writer writes the end. Any device may decline (last writer wins). Wherever the ring ends, each PC that saw it
 // sends the 'notify' once more with until 0 (past on any clock), so the app phone's notice stops. The PC holding the row
@@ -31,7 +31,7 @@ import { isSeat, links, ownPc } from '../devices/sync/home.ts';
 import { pushTarget } from '../pwa/push.ts';
 import { clearNotice } from '../pwa/read-clear.ts';
 import type { CallLog } from './call-log.ts';
-import { otherPerson, sendRingReply } from './call-peer.ts';
+import { otherPerson, pcLeft, sendRingReply } from './call-peer.ts';
 import { ownerPersonId, quiet, thisPc, writeCallRow } from './call-row.ts';
 import type { Timers } from '../../shared/flow/timers.ts';
 import { flat, isVoiceScript } from './voice-text.ts';
@@ -86,18 +86,21 @@ export class Rings {
   private done: string[] = []; // rings whose end this PC handled (bounded)
   private shown = '[]';
   private readonly off: Array<() => void>;
-  /** Each ring's devices with their loudness, as this PC planned them. */
-  private readonly alerts = new Map<string, RingDevice[]>();
-  /** Rings asked for while two agents rang (RingPolicy 'queued'). */
-  private waiting: Array<() => void | Promise<void>> = [];
+  private readonly alerts = new Map<string, RingDevice[]>(); // loudness per device as planned here
+  private waiting: Array<() => void | Promise<void>> = []; // RingPolicy 'queued'
 
   constructor(deps: RingsDeps) {
     this.deps = deps;
     const bus = this.s.bus;
+    const changed = (id?: string) => {
+      for (const { record } of this.entries.values()) if (!id || id === record.pc) this.dropRemoved(record);
+      this.emit(); // offline: hide a running call but not a ring. Removed: forget both.
+    };
     this.off = [
       bus.on('message.created', (message) => this.seen(message)),
       bus.on('message.updated', (message) => this.seen(message)),
-      bus.on('device.upserted', () => this.emit()), // a PC went offline: its running call leaves the list
+      bus.on('device.upserted', (device) => changed(device?.id)),
+      bus.on('numbers.changed', ({ list }) => { if (list === 'devices' && this.entries.size) changed(); }),
       bus.on('calls.state', () => this.emit()), // roster changes use the same live-list publisher
     ];
     this.seed();
@@ -178,9 +181,7 @@ export class Rings {
   }
 
   /** Asked again when the ring running now ends on this PC. */
-  queue(retry: () => void | Promise<void>): void {
-    this.waiting.push(retry);
-  }
+  queue(retry: () => void | Promise<void>): void { this.waiting.push(retry); }
 
   /** The ringing or running call of a chat (running: its PC reachable, as in live()), else undefined (chat.call rings once per chat). */
   current(conversationId: string): { callId: string; state: 'ringing' | 'running' } | undefined {
@@ -277,7 +278,14 @@ export class Rings {
     this.entries.clear();
   }
 
-  // ------------------------------------------------------------------ internals
+  /** A removed PC cannot write the end here. Stop its ring once, without changing its row or waking its agents. */
+  private dropRemoved(record: CallRecord): boolean {
+    if (!quiet(() => pcLeft(this.s, record.pc), false) || record.pc === thisPc(this.s)) return false;
+    const entry = this.entries.get(record.id);
+    this.unlist(record.id);
+    if (entry?.timer !== undefined) this.ended(entry, entry.record, 'ended', thisPc(this.s), this.s.clock.now());
+    return true;
+  }
 
   /** A call row on the bus (written here or synced): the list, the alert, the deadline and the end. */
   private seen(message: Message, alert = true): void {
@@ -288,6 +296,8 @@ export class Rings {
     const state = callState(record, now);
     const pc = thisPc(s);
     const before = this.entries.get(record.id);
+    // A snapshot from before the answer can arrive after it, even after the PC that rang was removed.
+    if (before?.record.ring?.answeredAt !== undefined && record.ring && record.ring.answeredAt === undefined && !record.ring.declined && record.endedAt === undefined) return;
     if (before && record.ring?.callerPc && record.ring.callerPc !== pc && this.seat()) {
       if (state === 'declined' && before.record.pc === record.ring.callerPc) sendRingReply(s, message.conversationId, record, state);
       if (record.pc === pc && (state === 'ended' || (state === 'running' && !before.record.ring?.answeredAt))) sendRingReply(s, message.conversationId, record, state);
@@ -302,6 +312,7 @@ export class Rings {
       return;
     }
     if (state === 'ringing' || state === 'running') {
+      if (record.pc !== pc && this.dropRemoved(record)) { this.emit(); return; } // late sync or restart
       const entry: Entry = { rowId: message.id, conversationId: message.conversationId, record, timer: before?.timer };
       this.entries.set(record.id, entry);
       if (state === 'ringing' && entry.timer === undefined) {
@@ -351,12 +362,14 @@ export class Rings {
     this.done = [...this.done, record.id].slice(-100);
     const s = this.s;
     this.silence(message.conversationId, record);
+    if (this.waiting.length && !this.ringing() && !removedHere(s.db)) { // a queued ring can have waited on a remote PC too
+      for (const retry of this.waiting.splice(0)) queueMicrotask(() => { void Promise.resolve().then(retry).catch((error: unknown) => s.log.warn('queued ring failed', { error: String(error) })); }); // RingPolicy decides again: ring, or knock when they picked up
+    }
     if (record.pc !== pc) return; // the rest is the holding PC's: the web-push notices and the agent's wake
     const { url } = pushTarget({ kind: 'important', conversationId: message.conversationId });
     void clearNotice(s, `call:${record.id}`, this.deps.fetch, { id: record.id, title: `${this.nameOf(ring.by)} calls`, body: ring.why, url })
       .catch((error: unknown) => s.log.debug('ring notices not cleared', { error: String(error) }));
     this.alerts.delete(record.id);
-    for (const retry of this.waiting.splice(0)) queueMicrotask(() => { void Promise.resolve().then(retry).catch((error: unknown) => s.log.warn('queued ring failed', { error: String(error) })); }); // RingPolicy decides again: ring, or knock when they picked up
     if (state === 'running' || state === 'ended' || removedHere(s.db)) return; // answered, or no agent works here any more
     const about = ring.why.replace(/"/g, "'");
     const note = state === 'declined' ? declinedNote(about, ring.declined?.name) : missedNote(about);
@@ -423,11 +436,7 @@ export class Rings {
   }
 
   /** This PC is an employee's seat (it joined another PC as an employee): the owner's calls do not ring here. */
-  private seat(): boolean {
-    return quiet(() => isSeat(this.s.db), false);
-  }
+  private seat(): boolean { return quiet(() => isSeat(this.s.db), false); }
 
-  private nameOf(agentId: string): string {
-    return quiet(() => this.s.org.get(agentId)?.name, undefined) ?? 'Agent';
-  }
+  private nameOf(agentId: string): string { return quiet(() => this.s.org.get(agentId)?.name, undefined) ?? 'Agent'; }
 }
