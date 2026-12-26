@@ -56,7 +56,7 @@ public final class Crypto {
         catch (GeneralSecurityException error) { throw new IllegalStateException(error); }
     }
 
-    static byte[] hmac(byte[] key, byte[] data) {
+    public static byte[] hmac(byte[] key, byte[] data) {
         try {
             Mac mac = Mac.getInstance("HmacSHA256");
             mac.init(new SecretKeySpec(key, "HmacSHA256"));

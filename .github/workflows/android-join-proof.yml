@@ -1,0 +1,159 @@
+# Owns: one run over a throwaway branch that shows every error at once, not only the first. Android: the app of every store and build type
+# compiles, every host test class of apps/android/test.ps1 runs, and the phone's code talks with the PC's own code (test/person/with-pc*.mjs).
+# PC: the Windows helper compiles, the types hold, and the unit tests of the parts this branch touches run.
+# Never: a secret, a signature, an APK, an artifact or a release. The steps are those of android-release.yml and build.yml.
+name: Android join proof
+
+on:
+  push:
+    branches: [ci/android-join-proof]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: android-join-proof
+  cancel-in-progress: true
+
+jobs:
+  android:
+    name: Android, all of it
+    runs-on: windows-2025
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
+        with:
+          node-version: '24.22.2'
+          package-manager-cache: false
+      - name: Install the pinned packages of the desktop app and the meeting server
+        shell: pwsh
+        env:
+          ELECTRON_SKIP_BINARY_DOWNLOAD: '1' # nothing here opens a window
+        run: |
+          $red = @()
+          foreach ($folder in 'apps/desktop', 'services/remote-relay') {
+            Push-Location $folder
+            npm ci --no-fund --no-audit
+            if ($LASTEXITCODE) { $red += $folder }
+            Pop-Location
+          }
+          if ($red) { throw "npm ci failed in $($red -join ', ')." }
+      - name: Use the image's JDK 17 and one Gradle home
+        if: ${{ !cancelled() }}
+        shell: pwsh
+        run: |
+          "JAVA_HOME=$env:JAVA_HOME_17_X64" >> $env:GITHUB_ENV
+          "GRADLE_USER_HOME=$(Join-Path $env:USERPROFILE '.gradle')" >> $env:GITHUB_ENV
+      - name: Compile the app for both stores, with and without phone use
+        if: ${{ !cancelled() }}
+        shell: pwsh
+        run: ./apps/android/gradlew.bat -p apps/android :app:compileSiteReleaseJavaWithJavac :app:compileSitePlayLiteJavaWithJavac :app:compilePlayReleaseJavaWithJavac :app:compilePlayPlayLiteJavaWithJavac --continue --no-daemon --max-workers=1
+      # test.ps1 itself, which stops at the first red class; here it goes on and names all of them at the end.
+      - name: Every host test class
+        if: ${{ !cancelled() }}
+        timeout-minutes: 25
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $text = (Get-Content -Raw -Encoding utf8 apps/android/test.ps1) -creplace "`r`n", "`n"
+          $swaps = @(
+            @("`$ErrorActionPreference = 'Stop'`n", "`$ErrorActionPreference = 'Stop'`n`$red = @(); `$ran = 0`n", 1),
+            @('-Xlint:all ', '-Xlint:all -Xmaxerrs 1000 -Xmaxwarns 1000 ', 1),
+            @('    & $runtime "-Dautark.android=$root"', "    `"== `$test`"; `$ran++`n    & `$runtime `"-Dautark.android=`$root`"", 2),
+            @('throw "Host test $test failed."', '$red += $test', 2)
+          )
+          foreach ($name in 'ConsentReattachTest', 'ShareEndsTest', 'CodeSwitchTest') { $swaps += , @("throw 'Host test $name failed.'", "`$red += '$name'", 1) }
+          foreach ($swap in $swaps) {
+            $found = $text.Split([string]$swap[0]).Count - 1
+            if ($found -ne $swap[2]) { throw "test.ps1 has '$($swap[0])' $found times, not $($swap[2])." }
+            $text = $text.Replace([string]$swap[0], [string]$swap[1])
+          }
+          $text += "`n`"---- `$ran classes and 3 fixtures ran, `$(`$red.Count) red: `$(`$red -join ', ')`"`nif (`$red) { exit 1 }`nexit 0`n"
+          Set-Content -LiteralPath apps/android/test-all.ps1 -Value $text -Encoding utf8
+          pwsh -NoProfile -NonInteractive -File apps/android/test-all.ps1
+          exit $LASTEXITCODE
+      - name: The phone's code and the PC's own code talk with each other
+        if: ${{ !cancelled() }}
+        timeout-minutes: 20
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $cache = Join-Path $env:GRADLE_USER_HOME 'caches/modules-2/files-2.1'
+          $jars = foreach ($name in 'bcprov-jdk18on-1.79.jar', 'core-3.5.3.jar') {
+            $jar = Get-ChildItem -LiteralPath $cache -Recurse -Filter $name | Select-Object -First 1
+            if (-not $jar) { throw "$name is not in Gradle's cache." }
+            $jar.FullName
+          }
+          $classpath = (@((Resolve-Path apps/android/app/build/host-tests).Path) + $jars) -join ';'
+          $talks = @(Get-ChildItem apps/android/test/person -Filter 'with-pc*.mjs' | Where-Object Name -ne 'with-pc-lib.mjs')
+          if ($talks.Count -ne 3) { throw "Expected 3 talks, found $($talks.Count)." }
+          $red = @()
+          foreach ($talk in $talks) {
+            "== $($talk.Name)"
+            node $talk.FullName (Join-Path $env:JAVA_HOME 'bin/java.exe') $classpath
+            if ($LASTEXITCODE) { $red += $talk.Name }
+          }
+          "---- $($talks.Count) talks ran, $($red.Count) red: $($red -join ', ')"
+          if ($red) { exit 1 }
+          exit 0
+      - name: Android lint of both website builds
+        if: ${{ !cancelled() }}
+        timeout-minutes: 20
+        shell: pwsh
+        run: ./apps/android/gradlew.bat -p apps/android :app:lintSiteRelease :app:lintSitePlayLite --continue --no-daemon --max-workers=1
+
+  pc:
+    name: PC, the parts this branch touches
+    runs-on: windows-2025
+    timeout-minutes: 25
+    defaults:
+      run:
+        working-directory: apps/desktop
+        shell: pwsh
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
+        with:
+          node-version: '24.22.2'
+          package-manager-cache: false
+      - run: npm ci --no-fund --no-audit
+      - name: Secure mode Windows desktop gate (compiles the Windows helper; no real lock screen)
+        if: ${{ !cancelled() }}
+        run: node --test test/isolated/windows-secure-desktop.test.mjs
+      - name: Types, all four projects
+        if: ${{ !cancelled() }}
+        run: |
+          $red = @()
+          foreach ($project in 'shared', 'runtime', 'main', 'ui') {
+            "== tsconfig.$project.json"
+            node node_modules/typescript/bin/tsc -p "tsconfig.$project.json"
+            if ($LASTEXITCODE) { $red += $project }
+          }
+          "---- 4 projects checked, $($red.Count) red: $($red -join ', ')"
+          if ($red) { exit 1 }
+          exit 0
+      - name: Unit tests, My ID and the computer
+        if: ${{ !cancelled() }}
+        run: node --test --test-concurrency=2 "test/unit/person/**/*.test.ts" "test/unit/computer/**/*.test.ts" test/unit/rendezvous/person-found.test.ts test/unit/ui/my-id-screens.test.ts
+      - name: Unit tests, the root, the host, companies and backups
+        if: ${{ !cancelled() }}
+        run: node --test --test-concurrency=2 "test/unit/root/**/*.test.ts" "test/unit/host/**/*.test.ts" test/unit/company/held-once.test.ts test/unit/company/users-apart.test.ts test/unit/knowledge/pc-memory.test.ts test/unit/portability/backup-restore.test.ts test/unit/portability/new-company.test.ts
+      - name: Meeting server (its types and tests; the compiler is the desktop app's)
+        if: ${{ !cancelled() }}
+        working-directory: services/remote-relay
+        run: |
+          npm ci --ignore-scripts --no-fund --no-audit
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          $red = @()
+          npm run check
+          if ($LASTEXITCODE) { $red += 'types' }
+          npm test
+          if ($LASTEXITCODE) { $red += 'tests' }
+          "---- meeting server, $($red.Count) red: $($red -join ', ')"
+          if ($red) { exit 1 }
+          exit 0

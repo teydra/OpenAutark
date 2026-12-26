@@ -216,9 +216,10 @@ final class FakeMeeting implements AutoCloseable {
         @Override public void closed() {}
 
         @Override public void message(byte[] data, boolean text) {
+            CompanyHeard.took(data);
             if (hash == null) hello(Json.object(new String(data, StandardCharsets.UTF_8)));
             else if (text) auth(Json.object(new String(data, StandardCharsets.UTF_8)));
-            else frame(Json.object(new String(Crypto.open(receive, java.nio.ByteBuffer.wrap(data).getLong(), data, 8, data.length - 8), StandardCharsets.UTF_8)));
+            else frame(Json.object(new String(CompanyHeard.took(Crypto.open(receive, java.nio.ByteBuffer.wrap(data).getLong(), data, 8, data.length - 8)), StandardCharsets.UTF_8)));
         }
 
         private void hello(Map<String, Object> hello) {

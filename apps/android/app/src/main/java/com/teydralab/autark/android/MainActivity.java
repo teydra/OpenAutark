@@ -69,6 +69,7 @@ import com.teydralab.autark.android.feedback.FeedbackForm;
 import com.teydralab.autark.android.feedback.FeedbackSend;
 import com.teydralab.autark.android.pair.PairRun;
 import com.teydralab.autark.android.pair.PairScreens;
+import com.teydralab.autark.android.person.Start;
 import com.teydralab.autark.android.phonepc.PhonePc;
 import com.teydralab.autark.android.phoneuse.Hotword;
 import com.teydralab.autark.android.phoneuse.DotCall;
@@ -1325,8 +1326,12 @@ public final class MainActivity extends Activity implements PhoneNavigation.Host
     boolean updateNeedsPage() { return !setup; }
     void askUpdateIdle(long request) { if (port != null) port.askUpdateIdle(request); }
 
-    @Override protected void onStart() { stoppedAt = -1; super.onStart(); }
-    @Override protected void onStop() { super.onStop(); stoppedAt = android.os.SystemClock.elapsedRealtime(); DotCall.PHONE.left(); }
+    @Override protected void onStart() {
+        stoppedAt = -1;
+        super.onStart();
+        optional(() -> Start.hold(this, Start.PAGE, app -> CompanyLink.companies(app).size())); // My ID, off: person/Start
+    }
+    @Override protected void onStop() { super.onStop(); stoppedAt = android.os.SystemClock.elapsedRealtime(); DotCall.PHONE.left(); if (!isChangingConfigurations()) optional(() -> Start.let(Start.PAGE)); }
 
     /** The voice notice's End (KeepAlive): the page ends its voice; false without a page to ask. */
     boolean voiceStop() { return !isDestroyed() && port != null && port.voiceStop(); }

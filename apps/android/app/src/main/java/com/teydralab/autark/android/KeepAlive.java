@@ -59,6 +59,7 @@ import android.os.PowerManager;
 import android.provider.Settings;
 import android.service.notification.StatusBarNotification;
 import android.util.Log;
+import com.teydralab.autark.android.person.Start;
 import java.util.Locale;
 import java.util.Objects;
 
@@ -236,7 +237,12 @@ public final class KeepAlive extends Service {
         catch (RuntimeException refused) { /* not allowed from here: the voice runs as long as the app (or the bubble) stays */ }
     }
 
-    @Override public void onCreate() { super.onCreate(); service = this; }
+    /** My ID runs beside the companies for as long as this service does: its devices reach the phone without a second one. */
+    @Override public void onCreate() {
+        super.onCreate();
+        service = this;
+        Start.hold(this, Start.KEEP, app -> CompanyLink.companies(app).size());
+    }
 
     @Override public int onStartCommand(Intent intent, int flags, int startId) {
         if (intent != null && END.equals(intent.getAction())) {
@@ -262,6 +268,7 @@ public final class KeepAlive extends Service {
     }
 
     @Override public void onDestroy() {
+        Start.let(Start.KEEP);
         hold(false, false);
         live = false;
         mic = false;

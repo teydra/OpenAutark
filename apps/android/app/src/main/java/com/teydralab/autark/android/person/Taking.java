@@ -141,6 +141,8 @@ public final class Taking {
 
     /** Either the list of the device that joined or why it did not; the other one is null. */
     public static final class Joining {
+        /** No list with both devices in it came at all. */
+        static final Joining NONE = new Joining(null, null);
         public final DeviceList list;
         public final NoJoin why;
         private Joining(DeviceList list, NoJoin why) { this.list = list; this.why = why; }
@@ -252,6 +254,29 @@ public final class Taking {
         for (Entry entry : read.entries) if (!order.contains(entry)) order.add(entry);
         for (Entry entry : order) if (!entry.isSigned(verify)) return null;
         return next;
+    }
+
+    // ------------------------------------------------------------------ a device that this one never heard of
+
+    /**
+     * The list of device `me` after `from`, which stands nowhere in it, showed the steps from the first device down to itself; null: they do
+     * not hold, or lead to nobody new. So a device gets known here that came in while this one was off, by one that is gone since. Only
+     * `add`s are taken, and only those on its own way. Whether `from` is in by the result is for `give` to say, and only then it is kept.
+     */
+    public static DeviceList meet(DeviceList held, String me, String from, Object way, Verify verify) {
+        if (!isList(way, PersonProof.MAX_LINKS)) return null;
+        DeviceList.Standing standing = held.standing();
+        if (standing.finished != null || !standing.in.contains(me) || standing.ever.contains(from)) return null;
+        Read read = new Read(way, held.ids());
+        if (read.refused > 0) return null;
+        for (Entry entry : read.entries) if (entry.kind != Entry.Kind.ADD) return null; // another `open` is another person
+        List<Entry> chain = held.joined(read.entries).chainOf(from);
+        if (chain == null) return null;
+        List<Entry> steps = new ArrayList<>(chain);
+        steps.retainAll(read.entries);
+        if (steps.isEmpty()) return null;
+        for (Entry entry : steps) if (!entry.isSigned(verify)) return null;
+        return held.joined(steps);
     }
 
     // ------------------------------------------------------------------ what the person presses

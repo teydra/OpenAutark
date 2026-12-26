@@ -1,6 +1,6 @@
 // Owns: hearing that the phone's default network changed (B-084) – one ConnectivityManager callback per process; a new
 // network, the loss of the current one or another network taking over calls check() on the current PhoneConnection, so
-// the link proves itself within seconds instead of after the 65 s watchdog. Needs ACCESS_NETWORK_STATE in the manifest.
+// the link proves itself within seconds instead of after the 65 s watchdog. My ID hears it beside the company (also). Needs ACCESS_NETWORK_STATE in the manifest.
 // Never: polls, keeps a connection itself, or reads anything about the network beyond which one is the default.
 // The only relay/* file with Android imports (the others compile on a host JVM for the tests).
 package com.teydralab.autark.android.relay;
@@ -13,6 +13,7 @@ import android.net.NetworkCapabilities;
 public final class NetworkWake extends ConnectivityManager.NetworkCallback {
     private static NetworkWake registered;
     private static volatile PhoneConnection target;
+    private static volatile Runnable also;
     private Network last;
     private boolean seen;
 
@@ -21,6 +22,16 @@ public final class NetworkWake extends ConnectivityManager.NetworkCallback {
     /** Points the callback at `connection` (null: nobody) and registers it the first time. */
     public static synchronized void register(Context context, PhoneConnection connection) {
         target = connection;
+        listen(context);
+    }
+
+    /** Whoever else hears of it, with a company on this phone or without one: My ID (person/Start). Null: nobody. */
+    public static synchronized void also(Context context, Runnable wake) {
+        also = wake;
+        if (wake != null) listen(context);
+    }
+
+    private static void listen(Context context) {
         if (registered != null) return;
         ConnectivityManager manager = context.getApplicationContext().getSystemService(ConnectivityManager.class);
         if (manager == null) return;
@@ -51,5 +62,7 @@ public final class NetworkWake extends ConnectivityManager.NetworkCallback {
     private static void wake() {
         PhoneConnection connection = target;
         if (connection != null) connection.check();
+        Runnable other = also;
+        if (other != null) other.run();
     }
 }

@@ -18,12 +18,16 @@ public final class Tunnel implements Pipe {
     private static final int TEXT = 1;
     private static final int MORE = 2;
     private static final int MAX_MESSAGE = 8 * 1024 * 1024 + 1024;
+    /** What sealing a text adds to it. */
+    private static final int TAG = 16;
 
     final int tid;
     final String peer;
     private final Link link;
     private final byte[] sendKey;
     private final byte[] receiveKey;
+    /** Between a person's own devices (My ID): small until proved, as DirectPipe is. */
+    private final boolean bounded;
     private long sent;
     private long received;
     private final ByteArrayOutputStream parts = new ByteArrayOutputStream();
@@ -33,7 +37,10 @@ public final class Tunnel implements Pipe {
     /** The server's `held: "quota"` at its opening (RelayLink.open). */
     volatile boolean small;
 
-    Tunnel(int tid, String peer, Link link, byte[] sendKey, byte[] receiveKey) {
+    Tunnel(int tid, String peer, Link link, byte[] sendKey, byte[] receiveKey) { this(tid, peer, link, sendKey, receiveKey, false); }
+
+    Tunnel(int tid, String peer, Link link, byte[] sendKey, byte[] receiveKey, boolean bounded) {
+        this.bounded = bounded;
         this.tid = tid;
         this.peer = peer;
         this.link = link;
@@ -75,6 +82,7 @@ public final class Tunnel implements Pipe {
     void receive(byte[] frame) {
         if (closed || frame.length < HEADER) return;
         int flags = frame[4];
+        if (bounded && !takes(parts.size() + frame.length - HEADER - ((flags & TEXT) != 0 ? TAG : 0))) { close(Ended.BROKEN); return; }
         parts.write(frame, HEADER, frame.length - HEADER);
         if (parts.size() > MAX_MESSAGE) { close(Ended.BROKEN); return; }
         if ((flags & MORE) != 0) return;
@@ -88,6 +96,11 @@ public final class Tunnel implements Pipe {
         }
         Listener target = listener;
         if (target != null) target.message(whole, text);
+    }
+
+    private boolean takes(long bytes) {
+        Listener target = listener;
+        return bytes <= UNPROVED || (target != null && target.takes(bytes));
     }
 
     @Override public void close() { close(Ended.HERE); }
