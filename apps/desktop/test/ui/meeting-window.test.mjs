@@ -1,12 +1,12 @@
 // 3.1.184 (owner 10.12.2026): Electron window check of the meeting screen and the Meetings page in an isolated test profile
 // with the demo engine and the screens' demo call (localStorage 'autark.demoCall' – drawn camera and screen, no audio, no
 // runtime call; set, then reload):
-//   * the page: "Meetings" first, a card per room with who is in and Join/Open; "+ New meeting" opens the empty meeting;
+//   * the page: "Meetings" first, a card per room with who is in and Join/Open; "Create meeting" opens the empty meeting;
 //   * a meeting not joined (tiles read-only, one Join), joined (You, a person with camera, an agent speaking with its line,
 //     one listening, one knocking, captions, the controls), a shared screen on the stage with the strip, the chat beside it,
 //     Leave back to not joined;
 //   * the room's chat while in the meeting ("In meeting · Open", no docked call panel), the pill elsewhere;
-//   * a meeting's own outside link (19.12.2026, C35): in New meeting, before Join, on its card, in its settings, and in the
+//   * a meeting's own outside link (19.12.2026, C35): in Create meeting, before Join, on its card, in its settings, and in the
 //     calendar's form; what is no link is refused, in the calendar also a link of no known service;
 //   * the phone: the grid, a share, the chat as its own page with Back to the meeting, the page;
 //   * screenshots light and dark; no renderer errors.
@@ -178,7 +178,7 @@ test('meetings: the page, the meeting screen on a PC and a phone, the chat besid
   assert.equal(await page.locator(`.calls-section.compact .calls-entry[data-chat="${design.id}"]`).count(), 0, 'the running meeting is one card, not a call row too');
   assert.equal(await page.locator('.calls-section.compact').last().getAttribute('aria-label'), 'Start a call');
   assert.match(await page.locator('.meetings-empty').textContent(), /Join a meeting or start a new one/);
-  assert.equal(await page.getByRole('button', { name: /New meeting/ }).count(), 1, 'one New meeting across both panes');
+  assert.equal(await page.getByRole('button', { name: /Create meeting/ }).count(), 1, 'one Create meeting across both panes');
   await shot('pc-page');
 
   // ---------------------------------------------------------------- a meeting's own settings, on pc

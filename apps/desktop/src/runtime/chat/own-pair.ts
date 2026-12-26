@@ -3,10 +3,12 @@
 // else what the chat's id shows – the device it was made on, and whose that device was then –, unless somebody left it: then
 // it was a group, which both CEOs may have used. What cannot be told stays unknown, and an unknown chat is treated as before:
 // every CEO has it. With one CEO nothing here changes anything.
+// A restricted meeting (shared/model/meeting.ts) is stricter: it is another's own for every CEO who is not invited.
 // Owns: whose own chat with one agent a chat is. Never: writes, guesses, or speaks about groups, people's chats, a voice room, a task's room.
 
 import { HUMAN_ID } from '../../shared/ids.ts';
 import type { Conversation, ConversationSettings, Member } from '../../shared/model/chat.ts';
+import { inMeeting, isRestricted } from '../../shared/model/meeting.ts';
 import { parseStamp } from '../../shared/stamp.ts';
 import type { RuntimeServices } from '../contracts.ts';
 import { json } from '../db/database.ts';
@@ -22,7 +24,7 @@ export interface OwnChats {
   me: string;
   /** The company has, or had, another CEO. */
   several: boolean;
-  /** Whose own chat with one agent this is, by their record; undefined: nobody's own, or not known. */
+  /** Whose own chat with one agent this is, by their record; undefined: nobody's own, or not known. In a restricted meeting: whom `human` means. */
   of(chat: Chat, members: readonly InChat[]): string | undefined;
   /** The same for a stored chat, by its id. */
   inChat(id: string): string | undefined;
@@ -32,7 +34,7 @@ export interface OwnChats {
   allTheirs(): string[];
   /** This record is a CEO of the company now. */
   isCeo(ref: string): boolean;
-  /** It is known to be another CEO's own. */
+  /** It is known to be another CEO's own, or a restricted meeting this PC's CEO is not in. */
   others(chat: Chat, members: readonly InChat[]): boolean;
   /** The same for the CEO `ref`, whose phone asks this PC (devices/sync/phone-chats.ts). */
   hiddenFrom(ref: string, chat: Chat, members: readonly InChat[]): boolean;
@@ -88,6 +90,7 @@ export function ownChats(s: OwnDeps): OwnChats | undefined {
   const whose: OwnChats['of'] = (chat, members) => {
     if (chat.settings.system || chat.settings.room) return undefined; // a voice room is open to the whole company
     const active = members.filter((member) => member.leftAt === undefined && member.kind !== 'external');
+    if (isRestricted(chat.settings)) return active.some((member) => member.memberId === HUMAN_ID) ? chat.settings.ownOf ?? HUMAN_ID : undefined; // however many are in it
     const person = active.find((member) => member.kind === 'human');
     if (!person || active.length > 2 || active.some((member) => member !== person && member.kind === 'human')) return undefined;
     if (person.memberId !== HUMAN_ID) return people.find((user) => user.ref === person.memberId)?.role === 'ceo' ? person.memberId : undefined;
@@ -96,6 +99,7 @@ export function ownChats(s: OwnDeps): OwnChats | undefined {
     return maker !== undefined && wasGroup(chat.id) ? undefined : maker;
   };
   const hiddenFrom: OwnChats['hiddenFrom'] = (ref, chat, members) => {
+    if (several && isRestricted(chat.settings)) return !inMeeting(ref, chat.settings, members);
     const owner = whose(chat, members);
     return owner !== undefined && owner !== ref && !isTaskRoom(chat.id); // a task's room is the company's
   };
@@ -104,22 +108,37 @@ export function ownChats(s: OwnDeps): OwnChats | undefined {
     const owner = whose(chat, members);
     return owner === me || others(chat, members) ? owner : undefined;
   };
-  const inChat: OwnChats['inChat'] = (id) => {
+  const stored = (id: string): { chat: Chat; members: InChat[] } | undefined => {
     const row = s.db.get<{ createdBy: string; createdAt: number; settings: string }>(
       'SELECT created_by AS createdBy, created_at AS createdAt, settings FROM conversations WHERE id = ?', [id]);
-    return row && of({ ...row, id, settings: json<ConversationSettings>(row.settings, {}) },
-      s.db.all<Pick<Member, 'memberId' | 'kind'>>('SELECT member_id AS memberId, kind FROM members WHERE conversation_id = ? AND left_at IS NULL', [id]));
+    return row && { chat: { ...row, id, settings: json<ConversationSettings>(row.settings, {}) },
+      members: s.db.all<Pick<Member, 'memberId' | 'kind'>>('SELECT member_id AS memberId, kind FROM members WHERE conversation_id = ? AND left_at IS NULL', [id]) };
+  };
+  const inChat: OwnChats['inChat'] = (id) => {
+    const held = stored(id);
+    return held && of(held.chat, held.members);
   };
   const theirs: OwnChats['theirs'] = (id) => {
-    const owner = inChat(id);
-    return owner !== undefined && owner !== me;
+    const held = stored(id);
+    return held !== undefined && others(held.chat, held.members);
   };
-  // Only a chat of one person and at most one more can be somebody's own; `theirs` decides.
+  // Only a chat of one person and at most one more can be somebody's own, and a restricted meeting; `theirs` decides.
   const allTheirs: OwnChats['allTheirs'] = () => s.db.all<{ id: string }>(
     `SELECT conversation_id AS id FROM members WHERE left_at IS NULL AND kind <> 'external'
-      GROUP BY conversation_id HAVING COUNT(*) <= 2 AND SUM(kind = 'human') = 1`).map((row) => row.id).filter(theirs);
+      GROUP BY conversation_id HAVING COUNT(*) <= 2 AND SUM(kind = 'human') = 1
+     UNION SELECT id FROM conversations WHERE json_extract(settings, '$.meeting') IS NOT NULL`).map((row) => row.id).filter(theirs);
   const isCeo: OwnChats['isCeo'] = (ref) => people.some((user) => user.ref === ref && user.role === 'ceo' && user.status === 'active');
   return { me, several, of, inChat, theirs, allTheirs, isCeo, others, hiddenFrom };
+}
+
+/**
+ * Whether the person `ref` is invited to a restricted meeting; HUMAN_ID is the person of this PC (a later CEO is invited by
+ * their own record, not by a `human` row that is the first CEO's). On a member's PC `human` is the member.
+ */
+export function invited(s: OwnDeps, settings: Chat['settings'], members: readonly InChat[], ref: string = HUMAN_ID): boolean {
+  const me = ref === HUMAN_ID ? ownChats(s)?.me : ref;
+  const rows = members.filter((member) => member.leftAt === undefined);
+  return me === undefined ? rows.some((member) => member.memberId === HUMAN_ID) : inMeeting(me, settings, rows);
 }
 
 /** `chats` without the own ones of another CEO: what a list for the person at this PC shows. */

@@ -1,0 +1,150 @@
+// Restricted meetings (settings.meeting='restricted'): only the invited get in, see them or learn what was said – not the
+// company, not another CEO, not the first CEO of a later CEO's meeting, not an agent outside. Company rooms stay open.
+// Owns: these assertions only. Never: real engines, timers or network.
+
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { peopleRig } from '../people/rig.ts';
+import { TestClient } from '../rpc/s1-helpers.ts';
+import { FakeNumbers, OWNER as FIRST } from '../devices/sync-net.ts';
+import { personMayJoin } from '../../../src/runtime/calls/live/calls-chat.ts';
+import { OwnEvents } from '../../../src/runtime/rpc/own-events.ts';
+import { closedBy, meetingUrlOf } from '../../../src/runtime/calls/outside/rights.ts';
+import type { UserEntry } from '../../../src/runtime/numbers/types.ts';
+import type { RuntimeServices } from '../../../src/runtime/contracts.ts';
+import type { ClientScope } from '../../../src/shared/api/protocol.ts';
+import type { ConversationSummary, Message } from '../../../src/shared/model/chat.ts';
+import type { Person } from '../../../src/shared/model/people.ts';
+
+const WORD = 'harbour';
+
+/** Anna and Ben are employees, Carla a later CEO. */
+async function setup() {
+  const r = peopleRig();
+  const anna = await r.join('Anna Berg');
+  const ben = await r.join('Ben Vogt');
+  const carla = await r.join('Carla Roos');
+  await r.owner.call('people.save', { id: carla.person.id, managerId: 'human' });
+  await r.owner.call<Person>('people.save', { id: carla.person.id, role: 'ceo' });
+  const ceo = new TestClient(r.server, { ...(r.service.authenticate(carla.token) as Extract<ClientScope, { kind: 'person' }>), secure: true });
+  const services = r.services as RuntimeServices;
+  const agent = (agentId: string) => new TestClient(r.server, { kind: 'owner', agentId });
+  const listed = async (client: TestClient) => (await client.call<ConversationSummary[]>('chats.list', { includeHidden: true })).map((chat) => chat.id);
+  const found = async (client: TestClient) => (await client.call<{ message: Message }[]>('chats.search', { text: WORD })).map((hit) => hit.message.conversationId);
+  const holds = (id: string, member: string) => services.chats.members(id).some((one) => one.memberId === member && one.leftAt === undefined);
+  return { r, anna, ben, carla, ceo, services, agent, listed, found, holds };
+}
+
+/** Nothing of the chat reaches this client: not listed, not by id, no lines, no search hit, no line written. */
+async function shut(f: Awaited<ReturnType<typeof setup>>, client: TestClient, id: string, who: string) {
+  assert.ok(!(await f.listed(client)).includes(id), `${who}: not listed`);
+  await assert.rejects(client.call('chats.get', { id }), `${who}: not by id`);
+  await assert.rejects(client.call('messages.list', { conversationId: id }), `${who}: no lines`);
+  assert.ok(!(await f.found(client)).includes(id), `${who}: no search hit`);
+  await assert.rejects(client.call('messages.send', { conversationId: id, body: 'let me in' }), `${who}: cannot write`);
+}
+
+test('an invite-only meeting is closed to everyone who is not invited', async () => {
+  const f = await setup();
+  const { r, anna, ben, carla, ceo, services } = f;
+  const { id } = await r.owner.call<ConversationSummary>('chats.create', { title: 'Board', access: 'restricted', agentIds: ['ag_research'], people: [anna.person.id], firstMessage: `the ${WORD} plan` });
+  const stored = services.chats.get(id)!;
+  assert.equal(stored.settings.meeting, 'restricted');
+  assert.equal(stored.settings.room, undefined, 'never a company room');
+
+  await shut(f, ben.client, id, 'an employee');
+  await shut(f, ceo, id, 'a later CEO');
+  assert.ok(!(await f.listed(f.agent('ag_manager'))).includes(id), 'an agent outside does not list it');
+  const events = new OwnEvents(() => services);
+  const hidden = (agentId: string) => events.hides({ kind: 'owner', agentId }, 'chats', 'conversation.upserted', stored);
+  assert.equal(hidden('ag_manager'), true, 'nor hears of it');
+  assert.equal(hidden('ag_research'), false);
+  assert.ok(personMayJoin(services, id, ben.person.id), 'no call for an employee outside');
+  assert.ok(personMayJoin(services, id, carla.person.id), 'nor for a later CEO outside');
+
+  assert.equal(personMayJoin(services, id, anna.person.id), undefined);
+  assert.equal(personMayJoin(services, id), undefined, 'the CEO who made it');
+  assert.ok((await f.listed(anna.client)).includes(id));
+  assert.ok((await f.found(anna.client)).includes(id));
+  const second = r.device(anna.person.id, 'Anna Berg tablet').client;
+  assert.ok((await f.listed(second)).includes(id), 'the second device of an invited person');
+  assert.equal((await anna.client.call<ConversationSummary>('chats.get', { id })).settings.meeting, 'restricted', 'the mark reaches her view');
+});
+
+test('only a person in the meeting brings others in', async () => {
+  const f = await setup();
+  const { r, anna, ben, services } = f;
+  const { id } = await r.owner.call<ConversationSummary>('chats.create', { title: 'Board', access: 'restricted', agentIds: ['ag_research'], people: [anna.person.id] });
+
+  await assert.rejects(f.agent('ag_research').call('chats.members', { id, add: [ben.person.id] }), /invited/i, 'a member agent over the app’s own call');
+  await assert.rejects(f.agent('ag_manager').call('chats.members', { id, add: ['ag_manager'] }), 'an agent outside cannot add itself');
+  assert.throws(() => services.chats.setMembers(id, { add: ['ag_manager'] }, 'ag_research'), /invited/i, 'a member agent where members are written');
+  await assert.rejects(anna.client.call('chats.members', { id, add: [ben.person.id] }), 'as in every chat, the one who started it changes its members');
+  assert.ok(!f.holds(id, ben.person.id) && !f.holds(id, 'ag_manager'));
+
+  await r.owner.call('chats.members', { id, add: [ben.person.id] });
+  assert.ok((await f.listed(ben.client)).includes(id), 'invited by a person, he is in');
+  await r.owner.call('chats.members', { id, remove: [ben.person.id] });
+  await shut(f, ben.client, id, 'a removed member');
+});
+
+test('who can join is fixed: no open guests, no switch to a company room, and a title is needed', async () => {
+  const f = await setup();
+  const { r } = f;
+  const { id } = await r.owner.call<ConversationSummary>('chats.create', { title: 'Board', access: 'restricted', agentIds: ['ag_research'] });
+  await assert.rejects(r.owner.call('chats.update', { id, settings: { guests: 'direct' } }));
+  await assert.rejects(r.owner.call('chats.update', { id, settings: { room: true } }));
+  await assert.rejects(r.owner.call('chats.update', { id, settings: { meeting: null } }));
+  await assert.rejects(f.agent('ag_research').call('chats.update', { id, settings: { guests: 'ask' } }), 'an agent does not open it to guests');
+  await assert.rejects(r.owner.call('chats.create', { access: 'restricted', agentIds: ['ag_research'] }), /title/);
+  await assert.rejects(r.owner.call('chats.create', { title: 'Both', access: 'restricted', room: true }), /not both/);
+  assert.equal(f.services.chats.get(id)!.settings.meeting, 'restricted');
+});
+
+test('an employee can open a meeting alone, and company rooms stay open to all', async () => {
+  const f = await setup();
+  const { r, anna, ben, ceo, services } = f;
+  const own = await anna.client.call<ConversationSummary>('chats.create', { title: 'Mine', access: 'restricted' });
+  assert.ok((await f.listed(anna.client)).includes(own.id));
+  await shut(f, ben.client, own.id, 'another employee');
+  await shut(f, ceo, own.id, 'a later CEO');
+
+  const room = await r.owner.call<ConversationSummary>('chats.create', { title: 'Lobby', access: 'company' });
+  assert.equal(services.chats.get(room.id)!.settings.room, true);
+  assert.equal(services.chats.get(room.id)!.settings.meeting, undefined);
+  assert.equal(personMayJoin(services, room.id, ben.person.id), undefined);
+  assert.ok((await f.listed(ceo)).includes(room.id));
+});
+
+test('with two CEOs neither sees the other one’s meeting', async () => {
+  const f = await setup();
+  const { r, anna, carla, ceo, services } = f;
+  const second: UserEntry = { n: 2, kind: 'human', name: 'Carla', role: 'ceo', ref: carla.person.id, status: 'active' };
+  const numbers = new FakeNumbers(r.bus, { user: 1, device: 1 });
+  for (const entry of [FIRST, second]) numbers.know({ list: 'users', entry });
+  for (const n of [1, 2]) numbers.know({ list: 'devices', entry: { n, user: n, kind: 'pc', name: `PC ${n}`, key: `key_${n}`, commOnly: false, addedAt: 0 } });
+  services.numbers = numbers;
+
+  const hers = await ceo.call<ConversationSummary>('chats.create', { title: 'Hers', access: 'restricted', agentIds: ['ag_research'], people: [anna.person.id], firstMessage: `her ${WORD}` });
+  await shut(f, r.owner, hers.id, 'the first CEO');
+  assert.ok(personMayJoin(services, hers.id), 'no call for the first CEO');
+  assert.ok((await f.listed(ceo)).includes(hers.id));
+  assert.equal(personMayJoin(services, hers.id, carla.person.id), undefined);
+  assert.ok((await f.listed(anna.client)).includes(hers.id));
+  await ceo.call('chats.members', { id: hers.id, add: ['owner'] });
+  assert.ok((await f.listed(r.owner)).includes(hers.id), 'invited by her, the first CEO is in');
+
+  const mine = await r.owner.call<ConversationSummary>('chats.create', { title: 'Mine', access: 'restricted', agentIds: ['ag_research'], people: [anna.person.id], firstMessage: `my ${WORD}` });
+  await shut(f, ceo, mine.id, 'the later CEO');
+  assert.ok((await f.listed(r.owner)).includes(mine.id));
+  assert.ok((await f.found(r.owner)).includes(mine.id));
+});
+
+test('the outside link of an invite-only meeting is closed to agents who are not in it', () => {
+  const outsideLink = 'https://meet.google.com/abc-defg-hij';
+  const chat = { id: 'c1', settings: { meeting: 'restricted' as const, outsideLink }, members: [{ memberId: 'ag_in' }, { memberId: 'ag_left', leftAt: '1' }] };
+  const url = meetingUrlOf(outsideLink)!;
+  assert.equal(closedBy([chat], url, 'ag_in'), undefined);
+  assert.equal(closedBy([chat], url, 'ag_out'), chat);
+  assert.equal(closedBy([chat], url, 'ag_left'), chat);
+});

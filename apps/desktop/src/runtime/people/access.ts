@@ -62,10 +62,10 @@ const OWNER_IN = `EXISTS (SELECT 1 FROM members o WHERE o.conversation_id = c.id
 
 /**
  * F13: a company chat (alias c) – not app-owned; not people's own (marked, or without the owner and with a member who is
- * no CEO); not the owner's own (his marked default 1:1, or one he is in with
+ * no CEO); no restricted meeting (only its members read it); not the owner's own (his marked default 1:1, or one he is in with
  * at most one other). A bridged outside contact ('ext:…') is the chat's channel, not a partner (chat/members-change.ts).
  */
-const COMPANY_CHAT = `json_extract(c.settings, '$.system') IS NULL AND COALESCE(json_extract(c.settings, '$.peopleChat'), 0) = 0
+const COMPANY_CHAT = `json_extract(c.settings, '$.system') IS NULL AND COALESCE(json_extract(c.settings, '$.peopleChat'), 0) = 0 AND json_extract(c.settings, '$.meeting') IS NULL
   AND NOT (${OWNER_IN} AND (COALESCE(json_extract(c.settings, '$.direct'), 0) = 1
     OR (SELECT COUNT(*) FROM members n WHERE n.conversation_id = c.id AND n.left_at IS NULL AND n.member_id NOT LIKE 'ext:%') <= 2))
   AND (${OWNER_IN} OR NOT EXISTS (SELECT 1 FROM members p WHERE p.conversation_id = c.id AND p.left_at IS NULL AND substr(p.member_id, 1, 4) = 'per_'

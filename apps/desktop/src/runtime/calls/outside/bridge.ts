@@ -10,6 +10,7 @@ import { randomUUID } from 'node:crypto';
 import { WorkforceError } from '../../../shared/errors.ts';
 import { SYSTEM_ID } from '../../../shared/ids.ts';
 import { isOutsideLeg, OUTSIDE_LEG, recordingNotice } from '../../../shared/model/call.ts';
+import { isMeeting } from '../../../shared/model/meeting.ts';
 import { MEETING_NAMES, meetingLink, type BridgePeople, type MeetingPhase, type MeetingPicture, type MeetingSound } from '../../../shared/model/outside-meeting.ts';
 import type { RuntimeServices } from '../../contracts.ts';
 import { rtcStun } from '../../devices/rendezvous/rtc.ts';
@@ -123,7 +124,7 @@ export class Bridges {
   /** The call runs here: its bridge is the one its chat's link names – none, the same, or a new one. */
   private follow(conversationId: string, callId: string): void {
     const settings = quiet(() => this.s.chats.get(conversationId)?.settings, undefined);
-    const meeting = settings?.room && settings.outsideLink ? meetingLink(settings.outsideLink) : null;
+    const meeting = settings && isMeeting(settings) && settings.outsideLink ? meetingLink(settings.outsideLink) : null;
     const last = this.bridges.get(callId);
     if (last?.meeting.url === meeting?.url) return; // also one that failed: it is not tried again by itself
     if (!meeting || !this.deps.log.running().some((call) => call.callId === callId)) return this.drop(callId);

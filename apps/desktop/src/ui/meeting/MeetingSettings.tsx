@@ -6,7 +6,8 @@
 // person's own Teams, Zoom and Google Meet addresses (settings/MeetingsPage.tsx).
 
 import { useEffect } from 'preact/hooks';
-import type { ConversationSummary, GuestAccess } from '../../shared/model/chat.ts';
+import type { ConversationSettings, ConversationSummary, GuestAccess } from '../../shared/model/chat.ts';
+import { isMeeting, isRestricted } from '../../shared/model/meeting.ts';
 import { hangUp, inCallHere } from '../chat/call/CallHeader.tsx';
 import { archive, changeImage, remove, rename, setEveryone, setMuted, setOutsideAgents, setOutsideLink } from '../chat/chat-actions.ts';
 import { Members, visibleMemberRows } from '../chat/details/Members.tsx';
@@ -26,7 +27,7 @@ export function MeetingSettings(props: { conversationId: string }) {
   useEffect(() => { if (missing) void ensureConversation(conversationId).catch(() => undefined); }, [conversationId, missing]);
   return (
     <Panel open onClose={closeMeetingSettings} title="Meeting settings" class="meeting-settings">
-      {chat?.settings.room ? <Rows chat={chat} /> : <p class="muted">This meeting is not available</p>}
+      {chat && isMeeting(chat.settings) ? <Rows chat={chat} /> : <p class="muted">This meeting is not available</p>}
     </Panel>
   );
 }
@@ -34,6 +35,9 @@ export function MeetingSettings(props: { conversationId: string }) {
 export const GUEST_CHOICES: ReadonlyArray<{ value: GuestAccess; label: string }> = [
   { value: 'ask', label: 'Ask to join' }, { value: 'direct', label: 'Join directly' }, { value: 'off', label: 'Off' },
 ];
+/** A restricted meeting offers no way in without asking. */
+export const guestChoices = (settings: Pick<ConversationSettings, 'meeting'>): typeof GUEST_CHOICES =>
+  (isRestricted(settings) ? GUEST_CHOICES.filter((choice) => choice.value !== 'direct') : GUEST_CHOICES);
 export const GUEST_HINT: Record<GuestAccess, string> = {
   ask: 'You let each guest in', direct: 'Anyone with the link comes straight in', off: 'Nobody can join with a link',
 };
@@ -57,6 +61,7 @@ function Rows(props: { chat: ConversationSummary }) {
   const { outsideLink } = chat.settings;
   const name = meetingName(chat);
   const editable = can('chats.update');
+  const restricted = isRestricted(chat.settings);
   const guests = guestAccess(chat.id);
   return (
     <>
@@ -77,14 +82,14 @@ function Rows(props: { chat: ConversationSummary }) {
           </Row>
         )}
         {editable && outsideLink && <OutsideRows chat={chat} />}
-        {editable && (
+        {editable && !restricted && (
           <Row label="Invite everyone" hint="Everyone in the company, people who join later too">
             <Toggle label="Invite everyone" checked={chat.settings.everyone === true} onChange={(on) => void setEveryone(chat, on)} />
           </Row>
         )}
         {editable && (
           <Row label="Guests" hint={GUEST_HINT[guests]}>
-            <Segmented label="Guests" value={guests} options={GUEST_CHOICES} onChange={(value) => chooseGuests(chat, value)} />
+            <Segmented label="Guests" value={guests} options={guestChoices(chat.settings)} onChange={(value) => chooseGuests(chat, value)} />
           </Row>
         )}
         {canInvite() && guests !== 'off' && (
@@ -93,7 +98,7 @@ function Rows(props: { chat: ConversationSummary }) {
           </Row>
         )}
       </Group>
-      <Members chat={chat} rows={visibleMemberRows(chat)} heading="People and AI agents" />
+      <Members chat={chat} rows={visibleMemberRows(chat)} heading={restricted ? 'Invited people and AI agents' : 'People and AI agents'} />
       <Group>
         {can('chats.archive') && <Row label="Archive meeting"><ActionButton label="Archive" onClick={() => void archive(chat, gone)} /></Row>}
         {can('chats.delete') && <Row label="Delete meeting"><ActionButton label="Delete" class="danger" onClick={() => void remove(chat, gone)} /></Row>}

@@ -3,7 +3,7 @@
 // call with the person and the lead, then reused. An agent becomes a member when it turns `in` and stays one, so the call
 // has a home, a transcript and a chat every in-call agent can act in (the Bridge's steer and wakes need membership).
 // Listening agents are not added – they read the call through their "## Live call" section.
-// Who may come into a call is one rule, mayJoin: a call is as private as its chat.
+// Who may come into a call is one rule, mayJoin: a call is as private as its chat; an invite-only meeting is nobody's but its members'.
 // Also who leads such a call: the person's personal manager (the org's head of staff – the agent hired from the
 // 'manager' template that reports to the person), else the top agent of the org.
 // The person's side of the same rule is personMayJoin – asked at the door of every call
@@ -16,6 +16,8 @@ import type { Agent } from '../../../shared/model/org.ts';
 import { HUMAN_ID } from '../../../shared/ids.ts';
 import { forUnnamedWork } from '../../../shared/model/agent-kind.ts';
 import { personCanJoinCall } from '../../../shared/model/call.ts';
+import { isMeeting, isRestricted } from '../../../shared/model/meeting.ts';
+import { invited } from '../../chat/own-pair.ts';
 import type { CallRole, CallRoleBy } from '../../../shared/model/call-live.ts';
 import type { RuntimeServices } from '../../contracts.ts';
 import { isDirect } from '../../chat/direct.ts';
@@ -72,7 +74,12 @@ export function callsChat(services: Services, lead: string): string {
   return chat.id;
 }
 
-/** Whether a chat is a room (settings.room) – a meeting is nothing else. */
+/** Whether a chat is a meeting, for the company or invited people only: its agents listen until they are asked. */
+export function isMeetingChat(services: Pick<RuntimeServices, 'chats'>, conversationId: string): boolean {
+  return quiet(() => isMeeting(services.chats.get(conversationId)!.settings), false);
+}
+
+/** Whether a chat is a company room (settings.room): open to everyone, and it takes in whoever comes. */
 export function isRoomChat(services: Pick<RuntimeServices, 'chats'>, conversationId: string): boolean {
   return quiet(() => services.chats.get(conversationId)?.settings.room === true, false);
 }
@@ -98,8 +105,10 @@ export function joinCallsChat(services: Pick<RuntimeServices, 'chats'>, conversa
 export function personMayJoin(services: Pick<RuntimeServices, 'db' | 'chats'>, conversationId: string, personId: string = HUMAN_ID): string | undefined {
   const chat = quiet(() => services.chats.get(conversationId), undefined);
   if (!chat) return undefined; // the call log says not_found
-  const member = quiet(() => services.chats.members(conversationId), []).some((one) => one.memberId === personId && one.leftAt === undefined);
-  if (member) return undefined;
+  const members = quiet(() => services.chats.members(conversationId), []);
+  // By the person, not by the row: a `human` row of another CEO's meeting is not this PC's person.
+  if (isRestricted(chat.settings)) return invited(services, chat.settings, members, personId) ? undefined : 'this meeting is for invited people only';
+  if (members.some((one) => one.memberId === personId && one.leftAt === undefined)) return undefined;
   // 7-6.10 (Anton: "Wer über die Company ID beitritt, darf derzeit nicht an Anrufen und Meetings teilnehmen"): a person of the
   // company (an employee link, joined by Company ID) comes into a room's call as the owner does – the room adds them; the
   // standing "Calls" chat stays the owner's
