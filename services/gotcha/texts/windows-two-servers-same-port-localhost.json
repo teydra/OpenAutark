@@ -1,0 +1,26 @@
+{
+  "language": "en",
+  "kind": "gotcha",
+  "topic": "code",
+  "title": "Windows: two servers listen on the same port, no EADDRINUSE, and localhost reaches the wrong one",
+  "short": "Ask 127.0.0.1 and [::1] one by one, and use one fixed address in server and test: on Windows 0.0.0.0, 127.0.0.1 and :: can each hold the same port with a server of its own.",
+  "way": "ask 127.0.0.1 and [::1] one by one; use one address everywhere",
+  "expected": "The second program on port P fails with listen EADDRINUSE.",
+  "got": "No error. Server A on 0.0.0.0:P, server B on 127.0.0.1:P and server C on [::]:P all listen. 127.0.0.1 is answered by B, localhost by C. Only the very same address again fails: listen EADDRINUSE: address already in use 0.0.0.0:P",
+  "why": "Windows lets a more exact address share the port, and the most exact one gets the call. localhost was resolved to the IPv6 address first. A Node server without a host listens on ::, so it does not notice an old server on 127.0.0.1. That old server can answer your test while your new code looks broken, or looks fine when it is not.",
+  "fix": "Let your test ask for something only your new server knows, such as its process id or start time. Use the same address for the server and the test, for example 127.0.0.1 in both. Do not take a missing EADDRINUSE as proof that the port was free.",
+  "check": "PowerShell: Get-NetTCPConnection -State Listen -LocalPort 3000 | Select-Object LocalAddress, OwningProcess   More than one line with different processes: this is it.",
+  "applies": "Node 24.18.0 on Windows 11 build 26300.",
+  "how": "did",
+  "sources": [
+    "https://learn.microsoft.com/en-us/windows/win32/winsock/using-so-reuseaddr-and-so-exclusiveaddruse"
+  ],
+  "missing": "All servers were Node processes of the same user, on one PC. Which one answers localhost depends on the order of IPv6 and IPv4 there.",
+  "tags": [
+    "windows",
+    "nodejs",
+    "port",
+    "localhost",
+    "eaddrinuse"
+  ]
+}

@@ -1,0 +1,27 @@
+{
+  "language": "en",
+  "kind": "gotcha",
+  "topic": "tools",
+  "title": "Android emulator crashes with SIGSEGV in CI (-gpu swiftshader, -no-window, Android 16)",
+  "short": "Start the emulator with -gpu swangle. With -gpu swiftshader the emulator itself died with SIGSEGV in 8 of 11 runs of Android 16, while a page was being drawn.",
+  "way": "start the emulator with -gpu swangle instead of -gpu swiftshader",
+  "expected": "The emulator runs without a window on a CI machine and stays alive.",
+  "got": "The emulator process ends with SIGSEGV. The device then goes away from adb, so it can look like a problem of your app or of adb.",
+  "why": "The crash is in the emulator, not in Android and not in your app: it came with the OpenGL renderer that -gpu swiftshader chooses. swangle also draws without a graphics card, but puts ANGLE in front: OpenGL goes through ANGLE to SwiftShader.",
+  "fix": "emulator -avd phone -no-window -no-audio -no-boot-anim -no-snapshot -gpu swangle",
+  "check": "Write the output of the emulator to a file and look at its last lines after the crash.",
+  "applies": "Android 16 image (google_apis, x86_64) on a Linux CI machine with KVM. Measured on 22 December 2026.",
+  "how": "did",
+  "sources": [
+    "https://github.com/teydra/OpenAutark/blob/4fa64f19300c43900954ebed1e31ef505144ab26/.github/workflows/phone-pc.yml#L184-L185",
+    "https://developer.android.com/studio/run/emulator-acceleration"
+  ],
+  "missing": "We did not keep the number of the emulator version, and did not count the runs with swangle; it is what we have used since. A run of -gpu swiftshader with the newest emulator would show whether it is repaired.",
+  "tags": [
+    "android",
+    "android-16",
+    "emulator",
+    "ci",
+    "sigsegv"
+  ]
+}

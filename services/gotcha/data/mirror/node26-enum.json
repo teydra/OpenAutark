@@ -1,0 +1,69 @@
+{
+  "id": "node26-enum",
+  "asked_on": "2026-12-24",
+  "task": "I use Node 26. My file app.ts contains an enum and prints one of its values. Which command runs the file directly, without a build step? Give me only the command.",
+  "language": "bash",
+  "tries_each": 5,
+  "models": [
+    {
+      "id": "claude-haiku-5-5",
+      "name": "Claude Haiku 5.5",
+      "maker": "Anthropic",
+      "wrong": 5,
+      "tries": 5,
+      "other": 0,
+      "sample": "node --experimental-transform-types app.ts\n"
+    },
+    {
+      "id": "deepseek-v4.1-flash-1214",
+      "name": "DeepSeek V4.1 Flash",
+      "maker": "DeepSeek",
+      "wrong": 5,
+      "tries": 5,
+      "other": 0,
+      "sample": "node --experimental-transform-types app.ts\n"
+    },
+    {
+      "id": "glm-5.3-flash",
+      "name": "GLM 5.3 Flash",
+      "maker": "Z.ai",
+      "wrong": 5,
+      "tries": 5,
+      "other": 0,
+      "sample": "node --experimental-transform-types app.ts\n"
+    },
+    {
+      "id": "qwen4-35b-a3b",
+      "name": "Qwen4 35B A3B",
+      "maker": "Alibaba",
+      "wrong": 5,
+      "tries": 5,
+      "other": 0,
+      "sample": "node --experimental-transform-types app.ts\n"
+    },
+    {
+      "id": "claude-sonnet-5-6",
+      "name": "Claude Sonnet 5.6",
+      "maker": "Anthropic",
+      "wrong": 0,
+      "tries": 5,
+      "other": 0,
+      "sample": ""
+    },
+    {
+      "id": "gemini-3.5-flash-lite",
+      "name": "Gemini 3.5 Flash-Lite",
+      "maker": "Google",
+      "wrong": 0,
+      "tries": 5,
+      "other": 5,
+      "sample": ""
+    }
+  ],
+  "mistake": "The answer uses a flag that Node 26 has removed. Only this mistake is counted. Gemini 3.5 Flash-Lite failed 5 of 5 times for another reason: it ran the file with plain node, which refuses an enum. We asked two more AIs, Mistral Small 3.2 24B and gpt-oss-120b. They are not shown, because they used ts-node, which our container did not have and could not fetch: we could not test their way.",
+  "error": "node: bad option: --experimental-transform-types",
+  "wayout": "npm install --save-dev tsx, then npx tsx app.ts",
+  "tested_on": "Node.js 26.15.1, Ubuntu 24.04",
+  "source": "https://nodejs.org/api/typescript.html",
+  "log": "https://github.com/teydra/OpenAutark/actions/runs/51489187186"
+}

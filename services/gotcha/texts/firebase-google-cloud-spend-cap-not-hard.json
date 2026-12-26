@@ -1,0 +1,26 @@
+{
+  "language": "en",
+  "kind": "gotcha",
+  "topic": "business",
+  "title": "Firebase spend cap (Google Cloud): can the bill still go over the limit?",
+  "short": "Yes, it can. Set the cap below what you can really pay, and put a limit of your own into the program. The docs say spend caps are not hard caps, and stopping can take several minutes.",
+  "way": "yes; set the cap below your real limit and add a limit of your own",
+  "expected": "When the limit is reached, no more money is spent.",
+  "got": "The docs: \"Spend caps are not \"hard caps\". Due to latency in usage reporting, spend cap enforcement is not instantaneous and can be delayed by several minutes. Any cost overages incurred during this delay will be billed as normal.\"",
+  "why": "Usage is reported late, so the cap acts late. A loop that costs a lot per minute can run for those minutes. A cap counts for one project, one service and one month. In Firebase it exists for four services so far: AI Logic, App Hosting, Cloud Functions and Extensions. Other services have no cap. If you lift a cap, it stays lifted for the rest of the month, unless you raise it or set it up again. Spend caps are a preview and can still change.",
+  "fix": "Set the cap a little below your real limit, as the docs advise. Set one for each of the four services you use. For other services, budget alerts tell you about the cost; the docs also show how such an alert can switch off billing by program. Put a limit of your own into the program as well, such as a number of calls per day. That one does not wait for the bill.",
+  "check": "Look at the spend cap in the console: which project, which service, which amount. A service that is not named there has no cap.",
+  "applies": "Firebase projects on the Blaze plan, docs as of 24 December 2026 (preview).",
+  "how": "read",
+  "sources": [
+    "https://firebase.google.com/docs/projects/billing/spend-caps",
+    "https://docs.cloud.google.com/billing/docs/how-to/budgets-spend-caps"
+  ],
+  "missing": "We did not run into a cap, so we do not know how many minutes it really takes.",
+  "tags": [
+    "google-cloud",
+    "firebase",
+    "billing",
+    "spend-cap"
+  ]
+}

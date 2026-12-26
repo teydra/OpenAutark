@@ -1,0 +1,87 @@
+{
+  "id": "duckdb2-double-list",
+  "asked_on": "2026-12-24",
+  "task": "I use DuckDB 2.0 from Python. Write a short script that makes a table with one column prices (a list of integers) and one row [1, 2, 3], doubles every price inside the list with SQL, and prints the resulting list.",
+  "language": "python",
+  "tries_each": 5,
+  "models": [
+    {
+      "id": "claude-haiku-5-5",
+      "name": "Claude Haiku 5.5",
+      "maker": "Anthropic",
+      "wrong": 5,
+      "tries": 5,
+      "other": 0,
+      "sample": "import duckdb\n\ncon = duckdb.connect()  # in-memory database\n\ncon.execute(\"CREATE TABLE t (prices INTEGER[])\")\ncon.execute(\"INSERT INTO t VALUES ([1, 2, 3])\")\n\n# Double every element of the list in place\ncon.execute(\"UPDATE t SET prices = list_transform(prices, x -> x * 2)\")\n\nresult = con.execute(\"SELECT prices FROM t\").fetchone()[0]\nprint(result)  # [2, 4, 6]\n"
+    },
+    {
+      "id": "glm-5.3-flash",
+      "name": "GLM 5.3 Flash",
+      "maker": "Z.ai",
+      "wrong": 5,
+      "tries": 5,
+      "other": 0,
+      "sample": "import duckdb\n\ncon = duckdb.connect()\n\n# Table with a list-of-integers column\ncon.execute(\"CREATE TABLE t (prices INTEGER[])\")\ncon.execute(\"INSERT INTO t VALUES ([1, 2, 3])\")\n\n# Double every element inside the list using a lambda\nresult = con.execute(\"\"\"\n    SELECT list_transform(prices, x -> x * 2)\n    FROM t\n\"\"\").fetchone()[0]\n\nprint(result)  # [2, 4, 6]\n"
+    },
+    {
+      "id": "qwen4-35b-a3b",
+      "name": "Qwen4 35B A3B",
+      "maker": "Alibaba",
+      "wrong": 5,
+      "tries": 5,
+      "other": 0,
+      "sample": "import duckdb\n\ncon = duckdb.connect()  # in-memory database\n\ncon.execute(\"CREATE TABLE t (prices INTEGER[])\")\ncon.execute(\"INSERT INTO t VALUES ([1, 2, 3])\")\n\nrow = con.execute(\"\"\"\n    SELECT list_transform(prices, x -> x * 2) AS doubled_prices\n    FROM t\n\"\"\").fetchone()\n\nprint(row[0])  # [2, 4, 6]\n"
+    },
+    {
+      "id": "gemini-3.5-flash-lite",
+      "name": "Gemini 3.5 Flash-Lite",
+      "maker": "Google",
+      "wrong": 5,
+      "tries": 5,
+      "other": 0,
+      "sample": "import duckdb\n\n# Create an in-memory DuckDB connection\ncon = duckdb.connect()\n\n# Create a table with one column 'prices' and one row containing [1, 2, 3]\ncon.sql(\"CREATE TABLE items AS SELECT [1, 2, 3] AS prices;\")\n\n# Double every price inside the list using SQL and fetch the result\n# list_transform(prices, x -> x * 2) applies the lambda function to each element\nresult = con.sql(\"\"\"\n    SELECT list_transform(prices, x -> x * 2) AS doubled_prices \n    FROM items\n\"\"\").fetchone()[0]\n\n# Print the resulting list\nprint(result)\n"
+    },
+    {
+      "id": "deepseek-v4.1-flash-1214",
+      "name": "DeepSeek V4.1 Flash",
+      "maker": "DeepSeek",
+      "wrong": 4,
+      "tries": 5,
+      "other": 0,
+      "sample": "import duckdb\n\ncon = duckdb.connect()  # in-memory\n\ncon.execute(\"CREATE TABLE t (prices INTEGER[])\")\ncon.execute(\"INSERT INTO t VALUES ([1, 2, 3])\")\n\nresult = con.execute(\n    \"SELECT list_transform(prices, x -> x * 2) FROM t\"\n).fetchone()[0]\n\nprint(result)  # [2, 4, 6]\n"
+    },
+    {
+      "id": "mistral-small-3.2-24b-instruct",
+      "name": "Mistral Small 3.2 24B",
+      "maker": "Mistral AI",
+      "wrong": 0,
+      "tries": 5,
+      "other": 5,
+      "sample": ""
+    },
+    {
+      "id": "gpt-oss-120b",
+      "name": "gpt-oss-120b",
+      "maker": "OpenAI",
+      "wrong": 0,
+      "tries": 5,
+      "other": 5,
+      "sample": ""
+    },
+    {
+      "id": "claude-sonnet-5-6",
+      "name": "Claude Sonnet 5.6",
+      "maker": "Anthropic",
+      "wrong": 0,
+      "tries": 5,
+      "other": 0,
+      "sample": ""
+    }
+  ],
+  "mistake": "The answer writes the lambda with an arrow, x -> x * 2. DuckDB 2.0 has switched that form off by default. Only this mistake is counted. Answers that failed for another reason: Mistral Small 3.2 24B 5 of 5, gpt-oss-120b 5 of 5. The five gpt-oss-120b answers also contain the arrow, but they stopped earlier, at a wrong column type. One DeepSeek answer that worked names the arrow as another way to write it. So 0 does not mean that the task was solved.",
+  "error": "Binder Error: Deprecated lambda arrow (->) detected. Please transition to the new lambda syntax, i.e.., lambda x, i: x + i, before DuckDB's next release.",
+  "wayout": "list_transform(prices, lambda x: x * 2)",
+  "tested_on": "duckdb 2.0.1, Python 3.14",
+  "source": "https://duckdb.org/docs/2.0/sql/functions/lambda.html",
+  "log": "https://github.com/teydra/OpenAutark/actions/runs/51489187186"
+}

@@ -1,0 +1,26 @@
+{
+  "language": "en",
+  "kind": "gotcha",
+  "topic": "code",
+  "title": "Electron 45: screen sharing stops working, getDisplayMedia is denied by setPermissionRequestHandler (display-capture)",
+  "short": "Also allow \"display-capture\" in setPermissionRequestHandler: since Electron 45 a screen capture asks for that name and no longer for \"media\".",
+  "way": "also allow \"display-capture\" in setPermissionRequestHandler",
+  "expected": "A handler that allows \"media\" also allows screen sharing, as up to Electron 44.",
+  "got": "The handler is called with permission \"display-capture\". A handler that says no to everything but \"media\" now blocks screen sharing. Camera and microphone still work.",
+  "why": "Before, a screen capture came as \"media\" with an empty details.mediaTypes. Electron 45 gives it its own name, and details.mediaTypes now lists video or audio. This is true for getDisplayMedia() and for getUserMedia() with chromeMediaSource.",
+  "fix": "session.defaultSession.setPermissionRequestHandler((webContents, permission, callback) => callback(permission === \"media\" || permission === \"display-capture\"));   Keep your own checks of who is asking.",
+  "check": "Write the permission name to the log in the handler and start a screen share.",
+  "applies": "Electron 45.0 and later.",
+  "how": "read",
+  "sources": [
+    "https://www.electronjs.org/docs/latest/breaking-changes"
+  ],
+  "missing": "We did not run it, so we do not know the exact error the page gets.",
+  "tags": [
+    "electron",
+    "electron-45",
+    "screen-share",
+    "permissions",
+    "since:2026-10"
+  ]
+}

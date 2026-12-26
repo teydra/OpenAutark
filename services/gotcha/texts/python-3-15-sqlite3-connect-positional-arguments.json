@@ -1,0 +1,26 @@
+{
+  "language": "en",
+  "kind": "gotcha",
+  "topic": "code",
+  "title": "Python 3.15: TypeError: connect() takes at most 1 positional arguments (2 given) (sqlite3.connect)",
+  "short": "Write sqlite3.connect(path, timeout=5): since Python 3.15 only the path may stand without a name. All other values need their name.",
+  "way": "name the values: sqlite3.connect(path, timeout=5)",
+  "expected": "sqlite3.connect(\"app.db\", 5) opens the file with a timeout of 5 seconds.",
+  "got": "TypeError: connect() takes at most 1 positional arguments (2 given)",
+  "why": "Python 3.13 and 3.14 still allowed it with a DeprecationWarning, and Python does not show that warning when the call is inside an imported module. The first thing you see is the error in 3.15. The number before \"given\" counts the values you gave without a name.",
+  "fix": "Order of the old values, to give them names: timeout, detect_types, isolation_level, check_same_thread, factory, cached_statements, uri. The form with names works on old and new versions.",
+  "check": "python3.14 -W default::DeprecationWarning your_program.py   prints file and line of each such call that runs, before you change to 3.15.",
+  "applies": "Python 3.15.2. Python 3.14.10 only warns.",
+  "how": "did",
+  "sources": [
+    "https://docs.python.org/3.15/whatsnew/3.15.html",
+    "https://docs.python.org/3.14/library/sqlite3.html"
+  ],
+  "missing": "",
+  "tags": [
+    "python",
+    "python-3.15",
+    "sqlite3",
+    "since:2026-10"
+  ]
+}

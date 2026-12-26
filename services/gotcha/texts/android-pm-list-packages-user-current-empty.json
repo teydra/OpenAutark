@@ -1,0 +1,27 @@
+{
+  "language": "en",
+  "kind": "gotcha",
+  "topic": "tools",
+  "title": "adb shell pm list packages --user current prints nothing on Android 10",
+  "short": "Ask for the number first: adb shell am get-current-user, then pass it on, for example pm list packages --user 0. On Android 10 the word \"current\" gives an empty list and no error.",
+  "way": "get the number with am get-current-user and pass it to --user",
+  "expected": "The list of installed apps of the current user.",
+  "got": "Nothing. No list and no error text.",
+  "why": "In the source of Android 10, pm accepts the word \"current\" and turns it into the number -2, which only means \"the current user\". pm list packages does not translate it further. No user has the number -2, and for a user that does not exist the answer is an empty list without an error.",
+  "fix": "u=$(adb shell am get-current-user | tr -d \"\\r\"); adb shell pm list packages --user \"${u:-0}\"",
+  "check": "adb shell pm list packages --user 0 | wc -l   gives a number far above 0 on the same phone.",
+  "applies": "Android 10, seen on one phone on 16 December 2026. In the source of Android 11 and later pm list packages translates \"current\" into the real number.",
+  "how": "did",
+  "sources": [
+    "https://github.com/teydra/OpenAutark/blob/4fa64f19300c43900954ebed1e31ef505144ab26/apps/desktop/src/runtime/phone/maintenance.ts#L203-L205",
+    "https://android.googlesource.com/platform/frameworks/base/+/refs/heads/android10-release/services/core/java/com/android/server/pm/PackageManagerShellCommand.java",
+    "https://android.googlesource.com/platform/frameworks/base/+/refs/heads/android11-release/services/core/java/com/android/server/pm/PackageManagerShellCommand.java"
+  ],
+  "missing": "We did not run it on Android 11 or later, and did not look at versions before 10. A phone maker can change pm.",
+  "tags": [
+    "android",
+    "android-10",
+    "adb",
+    "pm"
+  ]
+}

@@ -14,6 +14,10 @@ Autark contains and downloads third-party open-source components (Electron, Node
 their own licences apply to them. See [THIRD_PARTY_NOTICE.md](THIRD_PARTY_NOTICE.md) and the licence files that come
 with each dependency.
 
+In `services/gotcha/` this covers the program. The texts in `services/gotcha/texts/` are dedicated to the public domain under
+[CC0 1.0 Universal](https://creativecommons.org/publicdomain/zero/1.0/); the data in `services/gotcha/data/since/`, the
+fonts and the word list there keep the licences of their makers ([THIRD_PARTY_NOTICE.md](THIRD_PARTY_NOTICE.md)).
+
 The Apache License does not grant rights to the name "Autark", the Teydra names or the Autark logo (section 6). A
 changed version you pass on uses its own name and icon.
 

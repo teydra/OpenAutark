@@ -1,0 +1,28 @@
+{
+  "language": "en",
+  "kind": "gotcha",
+  "topic": "code",
+  "title": "pandas 3: Unix time from to_datetime(...).astype('int64') // 10**9 is 1000 times too small, no error",
+  "short": "Use (when - pd.Timestamp(0, tz='UTC')) // pd.Timedelta(seconds=1). pandas 3 reads text as microseconds, so astype('int64') // 10**9 gives a number 1000 times too small, and nothing warns you.",
+  "way": "use (when - epoch) // pd.Timedelta(seconds=1), not // 10**9",
+  "expected": "pd.to_datetime(df['when'], utc=True).astype('int64') // 10**9 gives Unix seconds: 1798106400 for 2026-12-24 10:00:00 UTC.",
+  "got": "[1798106]",
+  "why": "Before pandas 3.0 a date read from text was counted in nanoseconds. Now it is datetime64[us], microseconds, unless the text itself is finer. astype('int64') returns the bare count, so the old divisor is wrong. The release notes warn of integers 1000x smaller.",
+  "fix": "when = pd.to_datetime(df['when'], utc=True)\ndf['ts'] = (when - pd.Timestamp(0, tz='UTC')) // pd.Timedelta(seconds=1)\nThis does not depend on the unit. Setting the unit first works too: when.dt.as_unit('s').astype('int64').\nIn old code look for // 10**9, // 1_000_000_000 and / 1e9 behind an astype('int64').",
+  "check": "A Unix time in seconds of our years has ten digits. Seven digits mean that the unit was wrong.",
+  "applies": "pandas 3.0 and later. Run on pandas 3.1.2 with Python 3.14.",
+  "how": "did",
+  "sources": [
+    "https://pandas.pydata.org/docs/whatsnew/v3.0.0.html",
+    "https://pandas.pydata.org/docs/user_guide/timeseries.html"
+  ],
+  "missing": "Dates that do not come from text (files, databases) can have other units. We only ran text.",
+  "tags": [
+    "pandas",
+    "pandas-3",
+    "datetime",
+    "unix-time",
+    "silent",
+    "since:2026-01"
+  ]
+}

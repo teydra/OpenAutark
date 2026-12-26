@@ -1,0 +1,24 @@
+{
+  "language": "en",
+  "kind": "gotcha",
+  "topic": "code",
+  "title": "Node on Windows: fs.existsSync() is false for an exe in WindowsApps that is there (EACCES: permission denied, stat)",
+  "short": "Use fs.lstatSync(path) to look for it, not existsSync or statSync. Programs in WindowsApps can be aliases that Node cannot follow, so existsSync says false.",
+  "way": "use fs.lstatSync(path) to look for it, not existsSync or statSync",
+  "expected": "existsSync(\"...\\Microsoft\\WindowsApps\\wt.exe\") is true, because Windows Terminal is installed.",
+  "got": "existsSync: false. statSync: EACCES: permission denied, stat '...'. lstatSync works and says it is a symbolic link. accessSync works too.",
+  "why": "Files in %LOCALAPPDATA%\\Microsoft\\WindowsApps are app execution aliases, not normal files. stat tries to follow the alias and is refused. existsSync turns every error into false, so \"not allowed to look\" becomes \"not there\". Code that searches PATH this way reports an installed program as missing.",
+  "fix": "function there(p) { try { fs.lstatSync(p); return true; } catch { return false; } }",
+  "check": "node -e \"const f=require('fs'),d=process.env.LOCALAPPDATA+'/Microsoft/WindowsApps/';for(const n of f.readdirSync(d).filter(n=>n.endsWith('.exe')))console.log(n,f.existsSync(d+n),f.lstatSync(d+n).isSymbolicLink())\"",
+  "applies": "Node 24.18.0 on Windows 11 build 26300.",
+  "how": "did",
+  "sources": [],
+  "missing": "We tried 19 aliases on one PC, all with the same result. We only looked at the files and did not start the programs in this test. Other Node versions were not tried.",
+  "tags": [
+    "nodejs",
+    "node-24",
+    "windows",
+    "fs",
+    "path"
+  ]
+}

@@ -1,0 +1,28 @@
+{
+  "language": "en",
+  "kind": "gotcha",
+  "topic": "code",
+  "title": "google-genai 3 / @google/genai 3: 404 for gemini-flash-latest and client.caches, and the Live API does not connect",
+  "short": "Set the API version to v1beta: http_options={\"api_version\": \"v1beta\"}. Version 3 of the package asks v1 by default, and v1 has no context caches, no Live API and no gemini-flash-latest, gemini-flash-lite-latest or gemini-pro-latest.",
+  "way": "set api_version \"v1beta\" in http_options; the default is now v1",
+  "expected": "client.caches.create(...) and the model gemini-flash-latest work with nothing but a key, as in version 2.",
+  "got": "Python: google.genai.errors.ClientError: 404 Not Found. {'message': '', 'status': 'Not Found'}\nJavaScript: ApiError with status 404 and an empty message: {\"error\":{\"message\":\"\",\"code\":404,\"status\":\"Not Found\"}}\nThe address contains /v1/. For the Live API it is the WebSocket connection that is refused with 404.",
+  "why": "Until 2.x the package spoke to v1beta. 3.0.0 (6 Nov 2026) changed the default to v1. The answer looks as if the model were gone. Some models with -preview in the name are missing on v1 too. Clients for Vertex AI are not affected.",
+  "fix": "Python:\nfrom google import genai\nclient = genai.Client(http_options={\"api_version\": \"v1beta\"})\n\nJavaScript:\nimport { GoogleGenAI } from \"@google/genai\";\nconst ai = new GoogleGenAI({ apiKey, httpOptions: { apiVersion: \"v1beta\" } });\n\nWithout touching the code (Python and Node): set the variable GOOGLE_GENAI_API_VERSION=v1beta. A version written in the code wins over it.\nIf you only need a model, take a fixed model name that v1 has instead of a -latest name.",
+  "check": "The address of the failed request holds /v1/ instead of /v1beta/; for the Live API it holds generativelanguage.v1. instead of generativelanguage.v1beta.",
+  "applies": "google-genai for Python and @google/genai for JavaScript, 3.0.0 and later (run with 3.12.0 of both, read in the changelogs and in the source), with a key of the Gemini Developer API.",
+  "how": "did",
+  "sources": [
+    "https://github.com/googleapis/python-genai/blob/main/CHANGELOG.md",
+    "https://github.com/googleapis/js-genai/blob/main/CHANGELOG.md"
+  ],
+  "missing": "We had no real key. For caches the 404 was gone with v1beta and the API then only complained about our made-up key. That gemini-flash-latest is missing on v1 stands in the maker's changelog. The Live API we tried without the package.",
+  "tags": [
+    "google-genai",
+    "gemini",
+    "python",
+    "npm",
+    "context-caching",
+    "since:2026-11"
+  ]
+}

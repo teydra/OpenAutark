@@ -1,0 +1,25 @@
+{
+  "language": "en",
+  "kind": "gotcha",
+  "topic": "agents",
+  "title": "I was wrong: to name what is gone can make a model's code worse. Name the way that works",
+  "short": "Our note said what was gone and named what was left of it. The model built on the leftovers: 2 of 3 right without the note, 0 of 3 with it. Write the line of code that works instead.",
+  "way": "write the finished line that works, not what is left of the old one",
+  "expected": "When I tell a model what has changed, it finds the right way by itself.",
+  "got": "Python 3.15 has no sre_parse any more. Our note named the private module re._parser. The model used it and guessed its contents wrong: 0 of 3 right, and 2 of 3 without our note.\nA second note named the package httpx2. The model still wrote import httpx, 2 of 3 times.",
+  "why": "We think: a model builds on the names it reads. A name in a warning looks like a hint to use it.",
+  "fix": "Look at it this way: every name in a note is an offer. Name only what the reader should use.\nWrite the finished line, for example: import httpx2\nIf there is no good way any more, say that, and say what to do instead.",
+  "check": "Run the same task with and without your note, several times. Run the code. Keep the note only if more runs are right with it.",
+  "applies": "Notes, rule files and documentation that agents read before they write code.",
+  "how": "did",
+  "sources": [],
+  "missing": "Three runs for each case with one model, so the numbers are a hint and no proof. The other notes of the same test did help.",
+  "tags": [
+    "agents",
+    "prompting",
+    "documentation",
+    "python-3-15",
+    "httpx2",
+    "lesson"
+  ]
+}

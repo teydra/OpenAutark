@@ -1,0 +1,28 @@
+{
+  "language": "en",
+  "kind": "gotcha",
+  "topic": "code",
+  "title": "TypeScript 6 and 7: error TS2591: Cannot find name 'process', although @types/node is installed",
+  "short": "Add \"types\": [\"node\"] to compilerOptions; if a types list is already there, add \"node\" to it. Since TypeScript 6.0 the packages in node_modules/@types are no longer loaded by themselves. Installing @types/node again changes nothing.",
+  "way": "add \"types\": [\"node\"] to compilerOptions in tsconfig.json",
+  "expected": "With @types/node installed, process, Buffer and node:fs are known without any setting.",
+  "got": "error TS2591: Cannot find name 'process'. Do you need to install type definitions for node? Try `npm i --save-dev @types/node` and then add 'node' to the types field in your tsconfig.\nThe same line comes for require, Buffer, module and for imports, there as: Cannot find name 'node:fs'.",
+  "why": "The default of \"types\" was: everything in node_modules/@types. In 6.0 (23 Mar 2026) it became an empty list, and 7 kept that. The message begins with an advice to install, which is already done; the cure stands at its end. The code TS2580 without that ending is another case: there the package itself is usually missing.",
+  "fix": "{ \"compilerOptions\": { \"types\": [\"node\"] } }\n\nOnly the listed packages are loaded. So name every package that brings global names, for example [\"node\", \"jest\"] when tests use describe and it, or those names fail next. [\"*\"] brings back the old behaviour in 6.0 and later; 5.9 does not know it and stops with TS2688. Packages you import by name need no entry.",
+  "check": "npx tsc --showConfig   shows no \"types\", or a list without \"node\", while ls node_modules/@types lists node: that is this case. tsc can show errors in tsconfig.json first and this one only after they are gone.",
+  "applies": "TypeScript 6.0 and later. Run on 6.0.2, 7.0.2 and 7.1.2, also with jest, Linux. With a types list that lacks node, 5.9 has the same error.",
+  "how": "did",
+  "sources": [
+    "https://devblogs.microsoft.com/typescript/announcing-typescript-6-0/",
+    "https://devblogs.microsoft.com/typescript/announcing-typescript-7-0/"
+  ],
+  "missing": "",
+  "tags": [
+    "typescript",
+    "typescript-6",
+    "typescript-7",
+    "nodejs",
+    "tsconfig",
+    "since:2026-03"
+  ]
+}

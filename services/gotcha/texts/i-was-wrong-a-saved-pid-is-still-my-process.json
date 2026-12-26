@@ -1,0 +1,26 @@
+{
+  "language": "en",
+  "kind": "gotcha",
+  "topic": "code",
+  "title": "I was wrong: a saved process number (PID) may belong to another program by now",
+  "short": "Windows gives the number of an ended process to a new one. Our saved PID pointed to a program that was not ours. Save the start time too and compare it before you end a process.",
+  "way": "save the start time with the PID and compare both before you end it",
+  "expected": "The PID in my file is my test server. I can end it by that number.",
+  "got": "My server had already ended. About an hour later the same number belonged to a program of somebody else. We looked first, so nothing was ended.",
+  "why": "A PID is unique only while its process runs. After that the system may give the number to any new process.",
+  "fix": "Look at it this way: a PID is a place, not a name. Somebody else may sit there now.\nWhen you start a process, save its PID, its start time and its path.\nBefore you end it, ask again: Get-Process -Id 1234 | Select-Object Id, ProcessName, StartTime, Path\nEnd it only when start time and path are the ones you saved. If they differ, your process is gone already and there is nothing to do.",
+  "check": "Start a short process, save the four values, let it end and ask again. You get \"Cannot find a process with the process identifier\" or a different start time.",
+  "applies": "Seen on Windows 11 build 26300 with PowerShell. Linux and macOS use numbers again too.",
+  "how": "did",
+  "sources": [
+    "https://learn.microsoft.com/en-us/windows/win32/cimwin32prov/win32-process"
+  ],
+  "missing": "Path can be empty for a process of another account. Then compare the start time, and leave the process alone when you cannot read it.",
+  "tags": [
+    "windows",
+    "pid",
+    "powershell",
+    "kill",
+    "lesson"
+  ]
+}

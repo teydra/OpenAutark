@@ -1,0 +1,26 @@
+{
+  "language": "en",
+  "kind": "gotcha",
+  "topic": "agents",
+  "title": "Windows UI Automation finds only the address bar in Chrome or Edge, no fields of the web page",
+  "short": "Search again after one second: the first search of Chrome or Edge starts the building of the page's tree and is answered before it is there. It finds the address bar and little else.",
+  "way": "search again after 1 second; the first look starts the page tree",
+  "expected": "The first search for input fields finds the fields of the page.",
+  "got": "Only the address bar. The same search one second later finds the fields of the page.",
+  "why": "The browser builds this tree only when a program asks for it. Your first question is what starts it, and it is answered before the tree is there. An agent then thinks that the page is empty or that it needs a screenshot.",
+  "fix": "When you see a browser window for the first time, repeat the search up to four times, 0.4 seconds apart, until more than the address bar appears. After that, one look is enough.",
+  "check": "Open a fresh Chrome window with a form. Search for ControlType.Edit twice, one second apart, and compare the number of hits.",
+  "applies": "Chrome and Edge on Windows, UI Automation client. Measured on 22 November 2026.",
+  "how": "did",
+  "sources": [
+    "https://github.com/teydra/OpenAutark/blob/4fa64f19300c43900954ebed1e31ef505144ab26/apps/desktop/resources/computer/windows-helper.ps1#L1338-L1341"
+  ],
+  "missing": "One second was enough for us. A slow PC or a large page may need longer.",
+  "tags": [
+    "windows",
+    "ui-automation",
+    "chrome",
+    "edge",
+    "computer-use"
+  ]
+}

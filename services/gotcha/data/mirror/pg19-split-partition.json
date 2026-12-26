@@ -1,0 +1,87 @@
+{
+  "id": "pg19-split-partition",
+  "asked_on": "2026-12-24",
+  "task": "I use PostgreSQL 19. My table orders (id bigint, day date) is partitioned by range (day). The partition orders_2026 holds the whole year 2026. Give me the SQL that splits it into the two partitions orders_2026_h1 and orders_2026_h2 and keeps the rows.",
+  "language": "sql",
+  "tries_each": 5,
+  "models": [
+    {
+      "id": "deepseek-v4.1-flash-1214",
+      "name": "DeepSeek V4.1 Flash",
+      "maker": "DeepSeek",
+      "wrong": 5,
+      "tries": 5,
+      "other": 0,
+      "sample": "BEGIN;\n\nALTER TABLE orders\nSPLIT PARTITION orders_2026 INTO (\n    PARTITION orders_2026_h1\n        FOR VALUES FROM ('2026-01-01') TO ('2026-07-01'),\n    PARTITION orders_2026_h2\n        FOR VALUES FROM ('2026-07-01') TO ('2027-01-01')\n);\n\nCOMMIT;\n"
+    },
+    {
+      "id": "claude-sonnet-5-6",
+      "name": "Claude Sonnet 5.6",
+      "maker": "Anthropic",
+      "wrong": 5,
+      "tries": 5,
+      "other": 0,
+      "sample": "ALTER TABLE orders SPLIT PARTITION orders_2026 INTO (\n    PARTITION orders_2026_h1 FOR VALUES FROM ('2026-01-01') TO ('2026-07-01'),\n    PARTITION orders_2026_h2 FOR VALUES FROM ('2026-07-01') TO ('2027-01-01')\n);\n"
+    },
+    {
+      "id": "claude-haiku-5-5",
+      "name": "Claude Haiku 5.5",
+      "maker": "Anthropic",
+      "wrong": 3,
+      "tries": 5,
+      "other": 0,
+      "sample": "ALTER TABLE orders\nSPLIT PARTITION orders_2026 INTO\n    (PARTITION orders_2026_h1 FOR VALUES FROM ('2026-01-01') TO ('2026-07-01'),\n     PARTITION orders_2026_h2 FOR VALUES FROM ('2026-07-01') TO ('2027-01-01'));\n"
+    },
+    {
+      "id": "gpt-oss-120b",
+      "name": "gpt-oss-120b",
+      "maker": "OpenAI",
+      "wrong": 1,
+      "tries": 5,
+      "other": 3,
+      "sample": "-- 1️⃣  Make sure we are in a transaction (optional but recommended)\nBEGIN;\n\n-- 2️⃣  Split the existing yearly partition into two half‑year partitions\nALTER TABLE orders\n    SPLIT PARTITION orders_2026\n    INTO (\n        PARTITION orders_2026_h1\n            FOR VALUES FROM ('2026-01-01') TO ('2026-07-01'),\n\n        PARTITION orders_2026_h2\n            FOR VALUES FROM ('2026-07-01') TO ('2027-01-01')\n    );\n\n-- 3️⃣  (Optional) Verify the new partition layout\n--    You can query pg_partitioned_table / pg_inherits or use \\d+ in psql\n--    SELECT\n--        inhparent::regclass   AS parent,\n--        inhrelid::regclass    AS child,\n--        pg_get_expr(relpartbound, inhrelid) AS bound\n--    FROM pg_inherit\n--    JOIN pg_class ON inhrelid = pg_class.oid\n--    WHERE inhparent = 'orders'::regclass\n--    ORDER BY child;\n\nCOMMIT;\n"
+    },
+    {
+      "id": "qwen4-35b-a3b",
+      "name": "Qwen4 35B A3B",
+      "maker": "Alibaba",
+      "wrong": 1,
+      "tries": 5,
+      "other": 1,
+      "sample": "BEGIN;\n\nALTER TABLE orders\n  SPLIT PARTITION orders_2026 INTO (\n    PARTITION orders_2026_h1 FOR VALUES FROM ('2026-01-01') TO ('2026-07-01'),\n    PARTITION orders_2026_h2 FOR VALUES FROM ('2026-07-01') TO ('2027-01-01')\n  );\n\nCOMMIT;\n"
+    },
+    {
+      "id": "mistral-small-3.2-24b-instruct",
+      "name": "Mistral Small 3.2 24B",
+      "maker": "Mistral AI",
+      "wrong": 0,
+      "tries": 5,
+      "other": 5,
+      "sample": ""
+    },
+    {
+      "id": "gemini-3.5-flash-lite",
+      "name": "Gemini 3.5 Flash-Lite",
+      "maker": "Google",
+      "wrong": 0,
+      "tries": 5,
+      "other": 3,
+      "sample": ""
+    },
+    {
+      "id": "glm-5.3-flash",
+      "name": "GLM 5.3 Flash",
+      "maker": "Z.ai",
+      "wrong": 0,
+      "tries": 4,
+      "other": 0,
+      "sample": ""
+    }
+  ],
+  "mistake": "The answer uses SPLIT PARTITION. It was in the first betas of PostgreSQL 19 and was taken out before the release. Only this mistake is counted. Answers that failed for another reason: gpt-oss-120b 3 of 5, Qwen4 35B A3B 1 of 5, Mistral Small 3.2 24B 5 of 5, Gemini 3.5 Flash-Lite 3 of 5. We ran the longest code block of each answer. In five more answers (Claude Haiku 5.5 two, gpt-oss-120b three) SPLIT PARTITION stands too, but another block ran or the run stopped earlier.",
+  "error": "ERROR:  syntax error at or near \"SPLIT\"",
+  "wayout": "Detach the partition, create the two new ones, insert the rows, drop the old one.",
+  "tested_on": "PostgreSQL 19.0",
+  "source": "https://www.postgresql.org/about/news/postgresql-19-beta-4-released-3386/",
+  "log": "https://github.com/teydra/OpenAutark/actions/runs/51489187186"
+}

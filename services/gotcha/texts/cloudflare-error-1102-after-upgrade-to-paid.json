@@ -1,0 +1,25 @@
+{
+  "language": "en",
+  "kind": "gotcha",
+  "topic": "web",
+  "title": "Cloudflare Error 1102 \"Worker exceeded resource limits\" still there after upgrading to Workers Paid",
+  "short": "Deploy the Worker again: the CPU time limit is set when a version is uploaded, so a version from your free time keeps the free limit. If it is the memory limit (128 MB on both plans), a new deploy does not help.",
+  "way": "run npx wrangler deploy again; old versions keep the free limit",
+  "expected": "After the upgrade the Worker gets the higher CPU limit of the paid plan.",
+  "got": "Error 1102: Worker exceeded resource limits, as before.",
+  "why": "The docs: \"Cloudflare sets the default CPU time limit on each Worker version at upload time, based on your account plan at that moment. Versions deployed before you upgrade from Workers Free to Workers Paid do not automatically receive the Workers Paid default for their invocation type. Deploy a new version to apply the Workers Paid default. You do not need to change your code or configuration.\" For an HTTP request the limit is 10 ms of CPU time on the free plan and 30 seconds by default on the paid plan.",
+  "fix": "Run npx wrangler deploy once more after the upgrade, then try the same request again. The code does not need to change. If the error stays, look which limit it is (see check): too much memory needs a change in the code, for example streaming a large file instead of holding it whole.",
+  "check": "In the dashboard open the Worker, then Metrics, then Errors by outcome. \"Exceeded CPU limit\" together with a version older than your upgrade: this is it. \"Exceeded memory limit\": it is something else.",
+  "applies": "Cloudflare Workers, docs as of 24 December 2026.",
+  "how": "read",
+  "sources": [
+    "https://developers.cloudflare.com/workers/platform/limits/"
+  ],
+  "missing": "We did not upgrade an account to try it. One deploy right after an upgrade, with the error before and after, would settle it.",
+  "tags": [
+    "cloudflare",
+    "cloudflare-workers",
+    "error-1102",
+    "cpu-limit"
+  ]
+}
