@@ -36,7 +36,7 @@ import type { AppShell, ShellOpened } from './app-shell.ts';
 import { phoneAway } from './late.ts';
 import type { CheckPhone, MaintainPhone } from './maintenance.ts';
 import { appMaintenance, overLink } from './app-maintenance.ts';
-import { entryMemory, PhoneRouteRefused, readBoth } from './entries.ts';
+import { entryMemory, PhoneRouteRefused } from './entries.ts';
 import { isIphone, NO_ADB_ON_IPHONE } from './iphone-entries.ts';
 import type { ManageEmulator } from './sdk-tools.ts';
 import { appNoticeAction, appNotices, NEEDS_APP_NOTICES, type NoticePhone } from './notifications.ts';
@@ -84,12 +84,12 @@ export function mergedPhones(adb: Adb & Pick<AdbPhone, 'attached' | 'installed' 
     // A paired phone with agents off whose app is not attached may be this one too (its model unknown: any).
     for (const model of app.offModels()) if (mayMatch(modelKey(model), key)) throw new WorkforceError('forbidden', AGENTS_OFF);
     if (!app.serials().length) return [];
-    if (!key) throw new WorkforceError('unavailable', UNMATCHED);
+    if (!key) throw new PhoneRouteRefused(UNMATCHED);
     // The reported hardware model, never the linked device's name, which the person can change.
     const known = (await app.devices()).map((phone) => ({ phone, key: modelKey(app.hardwareModel?.(phone.serial)) }));
     const attached = app.serials();
     if (!known.length || known.length !== attached.length || attached.some((id) => !known.some(({ phone }) => phone.serial === id))) {
-      throw new WorkforceError('unavailable', UNMATCHED);
+      throw new PhoneRouteRefused(UNMATCHED);
     }
     const may = known.filter((item) => mayMatch(item.key, key));
     if (may.some(({ phone }) => phone.state === 'agents off')) throw new WorkforceError('forbidden', AGENTS_OFF);
@@ -290,14 +290,16 @@ export function mergedPhones(adb: Adb & Pick<AdbPhone, 'attached' | 'installed' 
     entries: async (serial, step, fresh) => {
       const { shown, adb: open } = await adbLink(serial); // throws where phone use or agents are off, also for a list read before
       if (shown === undefined && open === undefined) await app.state(serial, step, true); // several phones: it asks which one
-      return entriesOnce(shown ?? open ?? '', async () => {
-        const list = await readBoth(shown !== undefined && app.entries ? () => app.entries!(shown, step) : undefined, async () => {
-          const over = open ?? (await adbLink(shown, true)).adb;
-          return over === undefined ? undefined : adb.entries?.(over, step);
-        });
-        await checkList(shown, open);
-        return list;
-      }, fresh);
+      const key = shown !== undefined ? `app:${shown}` : `adb:${open}`;
+      const readApp = shown !== undefined && app.entries ? () => app.entries!(shown, step) : undefined;
+      const list = await entriesOnce(key, readApp, fresh, async () => {
+        if (open !== undefined) return adb.entries?.(open, step);
+        if (shown === undefined) return undefined;
+        // The default phone can change while opening a link. Ask for the same phone by name.
+        const link = await adbLink(shown, true);
+        return link.shown === shown && link.adb !== undefined ? adb.entries?.(link.adb, step) : undefined;
+      }, step?.signal, () => checkList(shown, open));
+      return { ...list, serial: shown ?? open };
     },
     say: async (serial, value, buttons, step) => { const to = await route(serial); return to.driver.say(to.serial, value, buttons, step); },
     // Input secrets (owner 06.12.2026): recording and replay run through the Autark app only – its bubble, its Pause and ✕.
