@@ -362,6 +362,7 @@ export class WorkspaceBrowser {
     const tab = this.wake(command.id);
     const contents = livePage(tab);
     if (!tab || !contents) return this.list();
+    if (command.action === 'back' || command.action === 'forward' || command.action === 'reload') this.sideKeep(command.id); // the person's own step in it: theirs now
     if (command.action === 'back' && contents.navigationHistory.canGoBack()) contents.navigationHistory.goBack();
     else if (command.action === 'forward' && contents.navigationHistory.canGoForward()) contents.navigationHistory.goForward();
     else if (command.action === 'reload') {
@@ -399,7 +400,7 @@ export class WorkspaceBrowser {
     return id;
   }
   sideShown(id: string): boolean { return this.slots.painted(id, this.owner); }
-  sideKeep(id: string): void { const kept = this.marks.keep(id), used = this.saved.use(id); if (kept || used) this.publish(); }
+  sideKeep(id: string, theirs?: false): void { const kept = this.marks.keep(id), used = theirs !== false && this.saved.use(id); if (kept || used) this.publish(); }
   sideClose(id: string): void { this.command({ action: 'close', id }); }
   sidePicked(id: string, pick: Parameters<TabChrome['picked']>[2]): void { this.chrome.picked(id, livePage(this.tabs.get(id)), pick); } // B-081: a pin, or the picker ended
 

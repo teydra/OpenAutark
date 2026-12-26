@@ -4,6 +4,7 @@
 // Owns: who worked where. Never: imports electron, opens or closes a tab.
 
 import { GLOBAL_SPACE } from '../../shared/api/workspace-browser.ts';
+import { HUMAN_ID } from '../../shared/ids.ts';
 import type { SideBrowserCall } from '../../shared/model/side-browser.ts';
 import type { SideTabsLike } from './surface.ts';
 
@@ -16,16 +17,18 @@ export class OwnTabs {
   /** The agents that worked in each tab (opened a page, acted, ran a script): a second one there makes it shared. */
   private readonly workers = new Map<string, Map<string, string>>();
 
-  worked(tab: string, agent: SideBrowserCall['agent']): void {
+  /** Notes that `agent` worked in `tab`; true when another agent does too. */
+  worked(tab: string, agent: SideBrowserCall['agent']): boolean {
     const by = this.workers.get(tab) ?? new Map<string, string>();
     this.workers.set(tab, by.set(agent.id, agent.name));
+    return by.size > 1;
   }
 
   closed(tab: string): void { this.workers.delete(tab); }
 
   /** Why \`page\` is not \`agentId\`'s to close; nothing when it is. */
   refusal(page: Page, agentId: string): string | undefined {
-    if (!page.opener) return 'You did not open this tab: it is the person\'s.';
+    if (!page.opener || page.opener.agentId === HUMAN_ID) return 'You did not open this tab: it is the person\'s.';
     if (page.opener.agentId !== agentId) return `You did not open this tab: ${page.opener.agentName || 'another agent'} did.`;
     if (page.used) return 'The person has used this tab since you opened it: it is theirs now.';
     for (const [id, name] of this.workers.get(page.id) ?? []) if (id !== agentId) return `${name} works in this tab too.`;

@@ -57,3 +57,29 @@ test('only reading a tab does not make it shared', async () => {
   assert.equal((await driver.call({ action: 'close', agent: ada, tab: 'web-mine' })).ok, true);
   assert.deepEqual(open(browser), []);
 });
+
+test('the tab the person has in front of them stays unless they ask', async () => {
+  const { driver, browser } = setup({ 'web-mine': by(ada) });
+  Object.assign(browser, { sideShown: () => true });
+  assert.match((await driver.call({ action: 'close', agent: ada, tab: 'web-mine' })).error!, /in front of them/);
+  assert.equal((await driver.call({ action: 'close', agent: ada, tab: 'web-mine', asked: true })).ok, true);
+  assert.deepEqual(open(browser), []);
+});
+
+test('a second agent in a tab ends its preview without marking it as the person\'s', async () => {
+  const { driver, browser } = setup({ 'web-shared': by(ada) });
+  const kept: unknown[] = [];
+  Object.assign(browser, { sideKeep: (...args: unknown[]) => kept.push(args) });
+  const press = { action: 'act' as const, tab: 'web-shared', steps: [{ action: 'press' as const, key: 'Tab' }] };
+  await driver.call({ ...press, agent: ada });
+  assert.deepEqual(kept, []);
+  await driver.call({ ...press, agent: bo });
+  assert.deepEqual(kept, [['web-shared', false]]);
+});
+
+test('open with newTab: false and no tab of its own leaves the tab the person looks at alone', async () => {
+  const { driver, browser } = setup({ 'web-person': {} });
+  const out = await driver.call({ action: 'open', agent: ada, url: 'https://shop.example/terms', newTab: false });
+  assert.equal(out.ok, false); // the fake refuses a new tab: what counts is that one was asked for
+  assert.deepEqual(browser.opened, ['https://shop.example/terms']);
+});

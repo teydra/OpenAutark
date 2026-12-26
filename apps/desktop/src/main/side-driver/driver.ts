@@ -205,7 +205,7 @@ export class SideDriver {
     await tab.cdp.ready();
     await this.guardFor(tab, call); // 25.11.2026: Secure mode's guard (guard.ts)
     const key = `${call.agent.id}|${tab.id}`;
-    if (call.action === 'act' || call.action === 'eval') this.own.worked(tab.id, call.agent);
+    if ((call.action === 'act' || call.action === 'eval') && this.own.worked(tab.id, call.agent)) this.deps.browser()?.sideKeep?.(tab.id, false);
     switch (call.action) {
       case 'snapshot': {
         const { look, human } = await takeLook(tab);
@@ -276,7 +276,7 @@ export class SideDriver {
     const page = browser.sideTabs(call.space).pages.find((one) => one.id === call.tab);
     if (!page) throw new SideError(`There is no side-browser tab ${JSON.stringify(call.tab)} – list the tabs (action tabs).`);
     if (this.tabs.get(page.id)?.personActive(PERSON_PRIORITY_MS)) throw new SideError(BUSY, { personActive: true });
-    const why = call.asked ? undefined : this.own.refusal(page, call.agent.id);
+    const why = call.asked ? undefined : this.own.refusal(page, call.agent.id) ?? (browser.sideShown?.(page.id) ? 'The person has this tab in front of them.' : undefined);
     if (why) throw new SideError(`${why} It stays open. If the person asked you to close it, close it with asked: true.`);
     try { browser.sideClose(page.id); } catch (error) { throw new SideError(error instanceof Error ? error.message : 'This tab could not be closed.'); }
     this.own.closed(page.id);
@@ -321,7 +321,9 @@ export class SideDriver {
     // 25.11.2026: Secure mode – this open's site passes the tab's guard for this call alone (beforeLoad, guard.ts)
     const release: Array<() => void> = [];
     try {
-      if (call.newTab !== false) {
+      const named = this.agentTabs.get(`${call.agent.id}|${call.space ?? GLOBAL_SPACE}`); // newTab: false means a tab of the agent's, never whichever the person looks at
+      const kept = call.tab ?? this.deps.browser()?.sideTabs(call.space).pages.find((page) => page.id === named)?.id;
+      if (call.newTab !== false || !kept) {
         const browser = this.deps.browser();
         if (!browser) throw new SideError(NO_BROWSER);
         let id: string;
@@ -335,7 +337,7 @@ export class SideDriver {
         await tab.cdp.ready();
         await this.guardFor(tab, call); // on already when the workspace browser asked first (beforeLoad); kept up to date
       } else {
-        tab = this.choose(call.tab, call.space ?? GLOBAL_SPACE, call.agent.id);
+        tab = this.choose(kept, call.space ?? GLOBAL_SPACE, call.agent.id);
         if (tab.personActive(PERSON_PRIORITY_MS)) throw new SideError(BUSY, { personActive: true });
         await tab.cdp.ready();
         await this.guardFor(tab, call);
@@ -350,7 +352,7 @@ export class SideDriver {
       if (held) return { ok: false, ...this.where(tab), error: held };
       const { look, human } = await takeLook(tab);
       this.remember(`${call.agent.id}|${tab.id}`, look);
-      this.own.worked(tab.id, call.agent);
+      if (this.own.worked(tab.id, call.agent)) this.deps.browser()?.sideKeep?.(tab.id, false);
       const shown = await this.shown(tab.id, call.show === true);
       const leftovers = this.own.leftovers(this.deps.browser()?.sideTabs(call.space).pages ?? [], call.space ?? GLOBAL_SPACE, tab.id, call.agent.id);
       return { ok: true, ...this.where(tab), ...(leftovers ? { leftovers } : {}), text: `${ready ? '' : 'The page is still loading.\n'}${look.lines.join('\n')}`, ...(shown === undefined ? {} : { shown }), ...(human ? { humanCheck: true } : {}) };

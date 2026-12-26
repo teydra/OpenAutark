@@ -19,7 +19,7 @@ export interface SideTabsLike {
   sideOpen(url: string, opener: PageOpener, show?: boolean, space?: string, newTab?: boolean): string;
   /** 6A2/8-1.13: whether the person sees the tab now – on its pane's slot, its window on screen. */
   sideShown?(id: string): boolean;
-  sideKeep?(id: string): void; // the person used the tab (a click or a key in it): an agent's preview stays as a tab of its own
+  sideKeep?(id: string, theirs?: false): void; // the person used the tab (a click or a key in it): an agent's preview stays as a tab of its own. false: a second agent works in it – only the preview ends
   /** Closes a tab. */
   sideClose(id: string): void;
   /** B-081: a pin from the tab's picker for the app window, or null: the picker ended there. */

@@ -268,7 +268,7 @@ test('spaces: a call without a tab means its space and the tab it shows, a tab l
 test('open in the current tab, and a click that navigates: both wait for the new document, then hand over its snapshot', async () => {
   const { driver, dbg, contents } = setup();
   dbg.handlers['Page.navigate'] = (p) => { contents.url = p.url; return { frameId: 'main', loaderId: 'l1' }; };
-  const opened = await driver.call({ action: 'open', agent, url: 'https://shop.example/terms', newTab: false });
+  const opened = await driver.call({ action: 'open', agent, url: 'https://shop.example/terms', tab: 'web-1', newTab: false });
   assert.equal(opened.ok, true, opened.error);
   assert.equal(opened.url, 'https://shop.example/terms');
   assert.match(opened.text!, /- button "Pay" \[ref=s24\]/);
