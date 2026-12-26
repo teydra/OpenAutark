@@ -30,6 +30,7 @@ import type { SecretGroup, SecretInfo } from '../../../shared/model/security.ts'
 import { SECRET_ROUTES } from '../../../shared/model/security.ts';
 import { isKeyValueFormat } from '../../../shared/model/key-values.ts';
 import { registrableDomain, secretHostRank, secretWebHost } from '../../secrets/service.ts';
+import { APP_KEY } from '../../secrets/app-key.ts';
 import { newEntryId } from '../../secrets/entry-id.ts';
 import type { ToolContext, ToolDef } from '../types.ts';
 import { HUMAN_ID, SYSTEM_ID } from '../../../shared/ids.ts';
@@ -330,7 +331,7 @@ const exportFile = defineTool<{ path?: string; ids?: string[]; route?: string }>
       const note = [
         'Hand the file to secrets.import in the other company or on the other PC.',
         result.payment ? `${result.payment} payment ${result.payment === 1 ? 'entry' : 'entries'} (cards, the payment route) stayed out: spending money is closed on this PC (Secure mode), so card data never goes into a file I write – ${personName(ctx)} exports those in Settings › Secrets themselves.` : '',
-        result.skipped ? `${result.skipped} skipped: a group of free fields has no row in this file, or a value could not be read here.` : '',
+        result.skipped ? `${result.skipped} skipped: a group of free fields has no row in this file, a key the app holds for one agent stays in the app, or a value could not be read here.` : '',
         result.notFound ? `${result.notFound.length} of the ids I named are no entry (notFound) – secrets.list shows the ids.` : '',
       ].filter(Boolean).join(' ');
       return json({ ok: true, ...result, note });
@@ -361,7 +362,7 @@ const removeEntries = defineTool<{ ids?: string[]; route?: string; all?: boolean
     const removed: string[] = [];
     const notFound: string[] = [];
     if (args.ids?.length) {
-      const fields = vault.list();
+      const fields = vault.list().filter((entry) => entry.kind !== APP_KEY); // a person deletes those, in Settings › Secrets
       const groups = vault.groups();
       for (const id of new Set(args.ids)) {
         const group = groups.find((entry) => entry.id === id);

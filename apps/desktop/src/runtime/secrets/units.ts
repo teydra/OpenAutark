@@ -4,13 +4,14 @@
 // catalogUnits names the entries an export or a delete works on when none are named: every single secret and group,
 // of one route when given, but not what the app keeps for itself – createdBy SYSTEM_ID (Settings › Secrets hides it too)
 // or an id the app's own features hold (heldByApp: an account's API key, a chat bridge's token, a calendar's or a
-// connected app's sign-in, the feedback keys), so "delete all passwords" leaves the company working.
+// connected app's sign-in, the feedback keys, the keys the app holds for its agents), so "delete all passwords" leaves the company working.
 // Owns: reading a unit and that choice. Never: logs or keeps a value; hands one to anything but its caller.
 
 import type { RuntimeServices } from '../contracts.ts';
 import { json, type Db } from '../db/database.ts';
 import { SYSTEM_ID } from '../../shared/ids.ts';
 import type { SecretInfo } from '../../shared/model/security.ts';
+import { APP_KEY } from './app-key.ts';
 import { fieldRows, groupRow, type SecretRow } from './groups.ts';
 import { readTotp, toOtpauth } from './totp.ts';
 
@@ -58,7 +59,7 @@ type Held = Pick<RuntimeServices, 'db'> & { settings?: Pick<RuntimeServices['set
 /**
  * The vault ids the app's own features hold – their working credentials: an account's API key, a
  * calendar's sign-in (their secret_id columns), a connected app's sign-in and registration (kv 'apps', oauth:…),
- * Settings › Calendar's Google client secret and the feedback keys.
+ * Settings › Calendar's Google client secret, the feedback keys and the keys held for single agents (app-key.ts).
  */
 export function heldByApp(services: Held): Set<string> {
   const held = new Set<string>(FEEDBACK_SECRET_IDS);
@@ -71,6 +72,7 @@ export function heldByApp(services: Held): Set<string> {
     add(record?.secretId);
     add(record?.clientSecretId);
   }
+  for (const row of services.db.all<{ id: string }>('SELECT id FROM secrets WHERE kind = ?', [APP_KEY])) add(row.id);
   try { add(services.settings?.get().calendar?.googleSecretId); } catch { /* no settings here */ }
   return held;
 }

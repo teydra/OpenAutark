@@ -53,7 +53,6 @@ import '../contracts/people.ts';
 import '../../shared/api/methods-receipts.ts'; // the 'sync.seen' event (module augmentation)
 import { chatSection } from '../../shared/text/chat-sections.ts';
 
-
 /** The lifecycle's deps plus settings (the human's profile name as an @mention alias, chat/mentions.ts). */
 export type ChatDeps = CoreDeps & Partial<Pick<RuntimeServices, 'settings' | 'people' | 'usage' | 'wakes' | 'numbers'>>;
 

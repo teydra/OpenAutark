@@ -43,7 +43,8 @@ function EntryRow(props: {
   const inline = useInline();
   const remove = () => inline.ask({
     title: `Delete ${entry.name}?`, yes: 'Delete',
-    body: usedByApp(entry) ? 'The app itself works with it (an account, a bridge or a calendar) – that stops until a new one is saved.'
+    body: entry.type === 'single' && entry.info.kind === 'app-key' ? 'The agent it belongs to gets a new key the next time it needs one, and starts there anew.'
+      : usedByApp(entry) ? 'The app itself works with it (an account, a bridge or a calendar) – that stops until a new one is saved.'
       : entry.type === 'missing' ? 'Its file is deleted.' : entry.type === 'group' ? deleteGroupText(fieldsOf(entry.group, props.secrets).length) : 'Agents using it lose access.',
     run: async () => { await rpc.call(entry.type === 'group' ? 'secrets.deleteGroup' : 'secrets.delete', { id: entry.id }); props.onDeleted(); },
   });
