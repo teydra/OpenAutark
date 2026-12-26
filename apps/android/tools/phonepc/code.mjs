@@ -317,28 +317,26 @@ async function main() {
 
   await part('Android’s question goes before anybody answered: it waits as a notification, and nobody is said to have refused', async () => {
     // A run's questions get 75 s together (CodeRules.QUESTION_SECONDS); on an overloaded emulator this person is not through by then: once more, and it is told.
-    // A question that Autark lost ends with the same words, but this person misses it within 20 s: what fails before the 75 s are over stays a fault.
+    // A lost question times out too. Retry only after we saw the notification return and the turn itself reported the timeout.
     for (let go = 1; ; go++) {
       await home(); await sleep(12_000); await closed();
       const began = Date.now(), took = [], turn = await begins('taken-away', "return autark.ask('READ_CONTACTS');");
       const at = (what) => took.push(`${what} after ${since(began)} s`);
-      try {
-        await until(() => posted(NEEDS), Boolean, 'Autark’s notification', 60_000, 700); at('the notification'); await fromTheShade(/needs you$/);
-        const asks = await comes('GrantPermissionsActivity'); at('Android’s question');
-        await shell(`am crash ${asks.split('/')[0]}`); // what Android also does by itself when that app hangs: it ends Autark's window with it
-        await until(() => posted(NEEDS), Boolean, 'the question as a notification again', 20_000, 700); at('the notification again');
-        const { text, did } = await attended(turn, NO, 'taken-away');
-        fact(`taken-away, by ${asks}: ${clip(text.replace(/\s+/g, ' '), 200)} – then ${did}`);
-        need(/denied/.test(text) && /notification.*question/.test(did), 'the person was not asked again');
-        return;
-      } catch (error) {
-        const spent = since(began);
-        await phone.failed(`taken-away-${go}`).catch(() => undefined); // before the wait for the turn: the question goes from the screen with it
-        const text = await turn.ends().catch((late) => late.message);
-        if (go === 2 || spent < 75 || !/Nobody answered the question on the phone within/.test(text)) throw error;
-        fact(`taken-away: the 75 s for the question were over at try ${go}, after ${spent} s (${took.join(', ') || 'no notification seen'}): ${clip(error.message, 200)}`);
+      await until(() => posted(NEEDS), Boolean, 'Autark’s notification', 60_000, 700); at('the notification'); await fromTheShade(/needs you$/);
+      const asks = await comes('GrantPermissionsActivity'); at('Android’s question');
+      await shell(`am crash ${asks.split('/')[0]}`); // what Android also does by itself when that app hangs: it ends Autark's window with it
+      await until(() => posted(NEEDS), Boolean, 'the question as a notification again', 20_000, 700); at('the notification again');
+      const { text, did } = await attended(turn, NO, 'taken-away');
+      fact(`taken-away, by ${asks}: ${clip(text.replace(/\s+/g, ' '), 200)} – then ${did}`);
+      const spent = Date.now() - began;
+      if (go === 1 && spent >= 75_000 && text.includes('Nobody answered the question on the phone within 75 seconds.')) {
+        fact(`taken-away: the first try ran out of time after ${spent} ms (${took.join(', ')}); trying once more`);
+        await phone.failed('taken-away-1').catch((error) => log(`No report: ${error.message}`));
         await shell('cmd statusbar collapse').catch(() => undefined);
+        continue;
       }
+      need(/denied/.test(text) && /notification.*question/.test(did), 'the person was not asked again');
+      return;
     }
   });
 
