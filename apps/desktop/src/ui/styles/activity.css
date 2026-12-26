@@ -52,7 +52,7 @@
 .ctx-piece { content-visibility: auto; contain-intrinsic-size: auto calc(var(--rows) * 1.55em); }
 .ctx-piece:only-child { content-visibility: visible; }
 /* The models' table, a card per model: the name, then each cell behind its column's name. */
-.ctx-models { margin: 4px 0; padding: 0; list-style: none; white-space: normal; }
+.ctx-models { margin: 0; padding: 4px 0; list-style: none; white-space: normal; }
 .ctx-models li { display: flex; flex-wrap: wrap; gap: 0 12px; padding: 6px 8px; border: 1px solid var(--line); border-radius: 6px; }
 .ctx-models li + li { margin-top: 6px; }
 .ctx-models strong { flex-basis: 100%; }

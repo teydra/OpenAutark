@@ -214,6 +214,9 @@ test('Context page: tool rows, stops for skills and models, a rail that tells th
       await stop('Tools').click();
       assert.deepEqual(await names.evaluateAll((nodes) => nodes.filter((node) => node.clientWidth && node.scrollWidth > node.clientWidth).map((node) => node.textContent)), [], 'no name is cut');
       assert.equal(await context.locator('.ctx-models li').count() >= 5, true, 'the models stand as cards');
+      // The rail reads the pieces by their boxes: in a gap between two of them it would mark "Chat" for a moment.
+      const gaps = await context.locator('.ctx-text:has(> .ctx-models)').evaluateAll((nodes) => nodes.flatMap((node) => [...node.children].slice(1).map((piece, i) => piece.getBoundingClientRect().top - node.children[i].getBoundingClientRect().bottom)));
+      check(gaps.length > 0 && gaps.every((gap) => gap < 0.5), `the models touch the text around them: ${gaps}`);
       // Marks stay marks (a class of the app's own once blew one up into a box), and no name in the rail is cut.
       const tallest = await context.locator('.ctx-strip > i, .ctx-legend i').evaluateAll((nodes) => Math.max(...nodes.map((node) => node.getBoundingClientRect().height)));
       assert.ok(tallest <= 6, `every mark is small: ${tallest} px`);
