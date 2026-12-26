@@ -5,15 +5,16 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import fs, { existsSync, rmSync, writeFileSync } from 'node:fs';
 import { syncBuiltinESMExports } from 'node:module';
+import { createServer, type AddressInfo } from 'node:net';
 import path from 'node:path';
-import { REMOVED_FILE } from '../../../src/shared/model/companies.ts';
+import { REMOVED_FILE, RUNTIME_FILE } from '../../../src/shared/model/companies.ts';
 import { WorkforceError } from '../../../src/shared/errors.ts';
 import { heldSince, lockOf, takeLock, type Time } from '../../../src/runtime/remote/follow-lock.ts';
 import { FOLLOW_FILE, addingHere, claimByHand } from '../../../src/runtime/remote/profile-pc.ts';
 import { FIRST, Phone, SHOP, WINERY, hasMark, listed, loopback, twoPcs, type Pc } from './account-rig.ts';
 
 const NOT_NOW = /could not be added now/;
-interface Deps { startMs?: number; time?: Time; open(input: { id: string | null; create?: boolean }): Promise<unknown>; remove?: unknown }
+interface Deps { runs?: unknown; startMs?: number; time?: Time; open(input: { id: string | null; create?: boolean }): Promise<unknown>; remove?: unknown }
 const depsOf = (pc: Pc, dir: string): Deps => (pc.offers(dir) as unknown as { deps: Deps }).deps;
 
 /** This PC starts a company only `after` ms on the clock here, and its app is too busy to answer `open` in time. `look` runs once on the way. */
@@ -62,6 +63,32 @@ test('a phone\'s tap waits too while the PC starts the company it asked for', as
   const clock = slowly(one, a1Dir, 120_000);
   assert.ok('grant' in await phone.tap(one, a1Dir, c));
   assert.ok(clock.at() >= 120_000);
+});
+
+test('a company that has ended is started for a phone\'s tap, also when another program has its old process number', async (t) => {
+  const { one, a1, a1Dir, c } = await twoPcs('old-number');
+  const phone = new Phone('Pixel');
+  await phone.accepted(a1);
+  const server = createServer((socket) => { socket.on('error', () => {}); });
+  await new Promise<void>((resolve) => { server.listen(0, '127.0.0.1', resolve); });
+  t.after(() => server.close());
+  const dir = one.dir('company-3');
+  const says = (port: number) => writeFileSync(path.join(dir, RUNTIME_FILE), JSON.stringify({ port, token: 'test', pid: process.pid })); // this process lives, as the other program does
+  says(1); // nothing listens there
+  const deps = depsOf(one, a1Dir);
+  delete deps.runs; // how the app itself finds out
+  deps.startMs = 20_000;
+  let opened = 0;
+  let up: Promise<void> | undefined;
+  deps.open = async () => {
+    opened++;
+    up = new Promise((resolve) => setTimeout(resolve, 300)).then(async () => { await one.run(dir); says((server.address() as AddressInfo).port); });
+  };
+  const added = await phone.tap(one, a1Dir, c);
+  await up;
+  assert.equal(opened, 1);
+  assert.ok('grant' in added, JSON.stringify(added));
+  assert.equal(listed(one.dev('company-3'), 'phone').length, 1);
 });
 
 test('a phone taken out while the PC starts the company it asked for gets into neither', async () => {

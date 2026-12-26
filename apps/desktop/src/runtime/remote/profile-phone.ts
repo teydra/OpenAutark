@@ -14,7 +14,7 @@ import { WorkforceError } from '../../shared/errors.ts';
 import { isMark, readAbout, type About } from '../../shared/company/index.ts';
 import { parseJoiner, type JoinerInfo } from '../devices/pair-proof.ts';
 import type { Numbers } from '../numbers/types.ts';
-import { callCompany, companyFolder, companyRuns, listCompanies } from '../root/companies.ts';
+import { callCompany, companyAnswers, companyFolder, companyRuns, listCompanies } from '../root/companies.ts';
 import { profileEntries } from '../root/profiles.ts';
 
 type App = Pick<AppInfo, 'dataDir' | 'companies'>;
@@ -26,6 +26,8 @@ interface Approval { phone: JoinerInfo; later?: Later; about?: About; was?: stri
 export interface SiblingCalls { call?: typeof callCompany; runs?: typeof companyRuns }
 const pending = new Map<string, Approval & { folder: string }>();
 const LATER_MS = 30_000;
+/** A company chosen at an Accept has this long to start; the phone waits for its answer meanwhile. */
+const LINK_START_MS = 20_000;
 const deny = (): never => { throw new WorkforceError('forbidden', 'Approve linking this phone on the profile’s PC.'); };
 const isWas = (value: unknown): value is string[] => Array.isArray(value) && value.length <= 20 && value.every((key) => typeof key === 'string' && /^[A-Za-z0-9_-]{43}$/.test(key));
 
@@ -61,9 +63,9 @@ export function linkProfile(app: App, folders: string[], open?: (id: string | nu
   return async (info: JoinerInfo, wanted?: () => boolean, about?: About) => (await Promise.all(selected.map(async (entry) => {
     try {
       const dir = companyFolder(app, entry.id)!;
-      if (open && !companyRuns(dir)) {
+      if (open && !(await companyAnswers(dir))) {
         await open(entry.id);
-        for (let i = 0; i < 80 && !companyRuns(dir); i++) await delay(250);
+        for (const end = Date.now() + LINK_START_MS; !(await companyAnswers(dir)) && Date.now() < end;) await delay(250);
       }
     } catch { return null; } // the phone reports a partial link; keep the primary grant
     if (wanted?.() === false) return null;

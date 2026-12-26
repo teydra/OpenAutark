@@ -18,6 +18,7 @@
 
 import { existsSync, readFileSync, readdirSync, statSync } from 'node:fs';
 import { request } from 'node:http';
+import { connect } from 'node:net';
 import path from 'node:path';
 import { holdsCompanyAt } from '../../host/company-folder.ts';
 import type { AppInfo } from '../../shared/api/host-bridge.ts';
@@ -183,8 +184,21 @@ function endpointOf(dir: string): { port: number; token: string } | null {
   }
 }
 
-/** Does the company in `dir` run now? */
+/** Does the company in `dir` run now? By its process alone: an ended one's number can be another program's by now. */
 export const companyRuns = (dir: string): boolean => endpointOf(dir) !== null;
+
+/** Whoever would start the company in `dir` asks this: true once its port takes a connection, also while it is busy. No token goes there. */
+export function companyAnswers(dir: string, timeoutMs = 5_000): Promise<boolean> {
+  const target = endpointOf(dir);
+  if (!target) return Promise.resolve(false);
+  return new Promise((resolve) => {
+    const socket = connect({ host: '127.0.0.1', port: target.port });
+    const done = (answers: boolean) => { socket.destroy(); resolve(answers); };
+    socket.setTimeout(timeoutMs, () => done(false));
+    socket.once('connect', () => done(true));
+    socket.on('error', () => done(false));
+  });
+}
 
 function runState(dir: string): Partial<RunState> | undefined {
   try { return JSON.parse(readFileSync(path.join(dir, RUN_STATE_FILE), 'utf8')); } catch { return undefined; }

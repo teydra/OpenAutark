@@ -144,6 +144,7 @@ export class Pc {
   readonly checks = {
     read: (dir: string) => { const at = running(dir); return dir === this.busy ? null : at ? held(at.dev) : this.keys.get(dir); },
     person: (dir: string) => { const at = running(dir); return at ? personOf(at.dev) : this.persons.get(dir); },
+    runs: (dir: string) => running(dir) !== undefined, // nothing listens on the port its runtime file names
     call: call as never,
   };
   async run(dir: string, options: { setUp?: boolean; owner?: string } = {}): Promise<Dev> {

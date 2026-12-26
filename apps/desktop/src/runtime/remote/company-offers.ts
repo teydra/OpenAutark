@@ -22,7 +22,7 @@ import type { Bus } from '../bus.ts';
 import type { Logger } from '../contracts.ts';
 import type { DeviceRecord } from '../devices/repo.ts';
 import type { PeerHandler } from '../devices/rpc-peer.ts';
-import { callCompany, companyRuns, withPictures } from '../root/companies.ts';
+import { callCompany, companyAnswers, companyRuns, withPictures } from '../root/companies.ts';
 import { KvRepo } from '../store/kv.ts';
 import { heldKey, sameName, storedPerson } from './company-keys.ts';
 import { START_MS, startCompany } from './follow-lock.ts';
@@ -252,7 +252,7 @@ export class AccountOffers {
 
   /** A company here that does not run starts for the tap: only it decides who comes in. */
   private async started(entry: CompanyEntry, left = START_MS): Promise<void> {
-    const { runs = companyRuns, startMs = START_MS, time, open } = this.deps;
+    const { runs = companyAnswers, startMs = START_MS, time, open } = this.deps;
     await startCompany(dirOf(this.deps.here().app, entry), { runs, open: () => open({ id: entry.id, background: true }), startMs: Math.min(startMs, left), time });
   }
 
