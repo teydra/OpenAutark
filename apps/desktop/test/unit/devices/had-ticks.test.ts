@@ -197,7 +197,7 @@ test('when two PCs swap numbers, each mark follows both its chat and its agent',
   assert.equal(hadLine(h.db, '1.7.3', '1.8.4'), 0);
 });
 
-test('ids moved: an old answer cannot mark a line now using the same ids or hold up its new question', async (t) => {
+test('a number moved: an old answer cannot mark a line now using the same ids or hold up its new question', async (t) => {
   const { net, host, note, chat, first, page } = await pair(t);
   const real = host.handlers.get(HAD_METHOD)!;
   const before = asked(net).length;
@@ -205,19 +205,34 @@ test('ids moved: an old answer cannot mark a line now using the same ids or hold
   host.handlers.set(HAD_METHOD, async () => { await old.passed; return { had: { [first.id]: [AGENT] } }; });
   page.load();
   page.load(); // another reading of the old chat is waiting
-  note.h.bus.emit('ids.moved', { sources: [['1.2', '1.6']] });
+  note.h.bus.emit('numbers.changed', { list: 'devices', n: note.device.n });
   host.handlers.set(HAD_METHOD, real);
   page.load(); // same ids, but now they name a line the agent has not had
   const started = asked(net).length - before;
   old.open();
   await settled();
   assert.equal(started, 2, 'the new question did not wait for the old answer');
-  assert.equal(asked(net).length, before + 2, 'the waiting reading went with the old question');
+  assert.equal(asked(net).length, before + 3, 'the waiting reading went with the old question; the window read once more');
   assert.equal(hadLine(note.h.db, chat, AGENT), 0);
   assert.equal(page.tick(first), 'delivered');
   had(host, first);
   await settled();
   assert.equal(page.tick(first), 'seen', 'the new answer still counts');
+});
+
+test('a number that has nothing to do with the chat changes meanwhile: the answer is asked for once more, the tick does not stay thin', async (t) => {
+  const { net, host, note, first, page } = await pair(t);
+  const real = host.handlers.get(HAD_METHOD)!;
+  const hold = gate();
+  host.handlers.set(HAD_METHOD, async (params, from) => { await hold.passed; return real(params, from); });
+  had(host, first);
+  await settled();
+  const before = asked(net).length;
+  note.h.bus.emit('numbers.changed', { list: 'devices', n: note.device.n }); // a PC got a new name
+  hold.open();
+  await settled();
+  assert.equal(asked(net).length, before + 1, 'asked once more, not in a circle');
+  assert.equal(page.tick(first), 'seen');
 });
 
 test('one question at a time: what is read again meanwhile is one more question after it', async (t) => {

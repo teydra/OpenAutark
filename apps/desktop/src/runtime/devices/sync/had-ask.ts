@@ -49,8 +49,9 @@ async function ask(s: RuntimeServices, pc: string, chatId: string, receipts: Rec
   if (!mine) {
     mine = new Map();
     underWay.set(db, mine);
-    // New readings must not queue behind questions that name old ids, even if a new chat has the same number.
-    bus.on('ids.moved', () => underWay.set(db, new Map()));
+    // Ids move only with a number (numbers/index.ts), and the event does not say whether any did. So every question under
+    // way counts as old: its answer may name other lines now, and new readings must not queue behind it.
+    bus.on('numbers.changed', () => underWay.set(db, new Map()));
   }
   const key = `${pc} ${chatId}`;
   if (mine.has(key)) { mine.set(key, receipts); return; } // one question at a time; the newest reading is asked after it
@@ -61,7 +62,7 @@ async function ask(s: RuntimeServices, pc: string, chatId: string, receipts: Rec
       const open = Object.entries(next).filter(([, held]) => held.members.some((member) => !held.seen.includes(member) && pcOf(s, member) === pc)).map(([id]) => id);
       if (!open.length) continue;
       const answer = (await s.devices.call(pc, HAD_METHOD, { chat: chatId, ids: open }, undefined, ASK_MS)) as { had?: Had } | null;
-      if (mine !== underWay.get(db)) return; // the answer and any queued reading both name the old ids
+      if (mine !== underWay.get(db)) { bus.emit('sync.seen', {}); return; } // may name old ids, like any queued reading: the windows read their ticks again and ask anew
       if (answer?.had) take(s, pc, chatId, next, answer.had);
     }
   } catch { /* offline or older: the next reading of the ticks asks again */ } finally { mine.delete(key); }
