@@ -37,7 +37,9 @@ test('from a question one address leads to who asked, and the way to a step says
 test('somebody new finds the way to a name on the start page and on the desk', async () => {
   const env = await fakeEnv();
   assert.match((await call(env, '/desk')).text, /\/do\/name\/NAME-YOU-WANT/);
-  assert.ok((await homeSpec(env, Date.now())).lines.some((l) => l.url?.endsWith('/do/name/NAME-YOU-WANT')));
+  const home = await homeSpec(env, Date.now());
+  assert.ok(home.lines.some((l) => l.url?.endsWith('/do/name/NAME-YOU-WANT')));
+  assert.match(JSON.stringify(home), /Yours would be one of the first 100\./, 'no exact number: the page is an hour old at times');
 });
 
 test('the page of a question says what was tried, what to try next, and how to add a step', async () => {

@@ -59,6 +59,14 @@ test('a search for words that stand in every text reads few of them', async () =
     assert.ok(at.joined <= FEW, `${at.joined} texts were read for ${q}`);
   }
 });
+test('a long question in other words than the text gets it as only near; one word in common is not enough', async () => {
+  const env = await fakeEnv(), n = put(env, 1, () => ({ title: 'git fetch --depth 1 inside a git worktree made the whole repository shallow', got: 'I ran git fetch --depth 1 in one worktree. All worktrees share one .git folder.', fix: 'git fetch --unshallow repaired it. In worktrees, fetch without --depth.' }));
+  for (const q of ['history disappeared shallow clone other worktrees affected', 'merge-base missing after shallow fetch in linked checkout']) {
+    assert.deepEqual((await find(env, { q })).hits.map((h) => [h.n, h.close]), [[n, false]], q);
+    assert.deepEqual((await find(env, { q, nearest: 0 })).hits, [], q);
+  }
+  assert.deepEqual((await find(env, { q: 'shallow copy of an object keeps nested arrays' })).hits, []);
+});
 test('a topic with one text finds it under many better ones of another topic', async () => {
   const env = await fakeEnv();
   put(env, MANY, () => ({ title: 'zebra quantifier' }));

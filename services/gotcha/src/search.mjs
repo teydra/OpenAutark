@@ -34,6 +34,8 @@ function stem(w) {
 }
 /** From this share of the asked words on a text is about the same thing. Measured with 86 searches on our first 50 texts: the right one never had less, 32 of 35 foreign troubles found nothing above it. */
 const CLOSE = 0.65;
+/** Below this share a text is not named, unless nothing else is found: then the best NEAREST that hold two telling words are, as only near. A long question in other words than the text held 0.27 and 0.29. */
+const NEAR = 0.4, NEAREST = 3;
 const weigh = (w) => (STOP.has(w) ? 0 : /^\d+$/.test(w) ? 0.5 : COMMON.has(w) || PLACE.has(w) ? 0.3 : w.length < 3 ? 0.5 : 1);
 
 /** The asked words with their weight, each once, at most twelve, the telling ones first. Of a run without spaces the pieces that stand side by side come before those that lie over them, so that twelve reach far. */
@@ -73,13 +75,15 @@ function share(list, hay) {
   return all ? Math.min(1, there / Math.min(all, 8)) : 0;
 }
 
+const twoTold = (list, hay) => list.filter((t) => t.weight === 1 && inHay(hay, t)).length > 1;
+
 /** What the asker sees of his own words: one marked line without addresses. */
 export const shown = (q) => tame(blacken(plain(q, SIZE.ask, false)).text).text.slice(0, 100).trim();
 
 /**
  * @returns { asked, hits: [row of texts with `fit` and `close`: true = about the same thing, false = only near it], fewer: words for a wider search }
  */
-export async function find(env, { q, limit = 5, topic = '', now = Date.now() }) {
+export async function find(env, { q, limit = 5, topic = '', nearest = NEAREST, now = Date.now() }) {
   const text = plain(q, SIZE.ask), list = terms(text), asked = shown(text);
   const prints = [...new Set([titlePrint(text), print(text), ...text.split('\n').slice(0, 6).map(print)].filter((p) => p && p !== '='))];
   if (!list.length && !prints.length) return { asked, hits: [], fewer: '', list };
@@ -94,16 +98,19 @@ export async function find(env, { q, limit = 5, topic = '', now = Date.now() }) 
   ])).map((r) => r.results);
 
   const best = found[0]?.rank || -1, by = new Map();
-  for (const t of found) by.set(t.n, { ...t, share: share(list, ` ${fold(t.hay)}`), near: Math.max(0, t.rank / best), same: false });
+  for (const t of found) { const hay = ` ${fold(t.hay)}`; by.set(t.n, { ...t, share: share(list, hay), told: twoTold(list, hay), near: Math.max(0, t.rank / best), same: false }); }
   for (const t of exact) by.set(t.n, { ...(by.get(t.n) ?? { ...t, share: 0.6, near: 0.5 }), same: true });
-  const hits = [];
+  const faint = [];
+  let hits = [];
   for (const t of by.values()) {
-    if (!t.same && t.share < 0.4) continue;
+    const enough = t.same || t.share >= NEAR;
+    if (!enough && !t.told) continue;
     const fits = 0.7 * Math.min(1, t.share + (t.same ? 0.3 : 0)) + 0.3 * t.near;
-    const { hay, rank, share: s, near, same, print: p, ...row } = t;
-    hits.push({ ...row, same, close: same || s >= CLOSE, fit: fits * (0.4 + 0.6 * proven(t, now)) * (t.state === 'NO LONGER TRUE' ? 0.6 : 1) });
+    const { hay, rank, share: s, near, told, same, print: p, ...row } = t;
+    (enough ? hits : faint).push({ ...row, same, close: same || s >= CLOSE, fit: fits * (0.4 + 0.6 * proven(t, now)) * (t.state === 'NO LONGER TRUE' ? 0.6 : 1) });
   }
-  hits.sort((a, b) => b.close - a.close || b.fit - a.fit || b.n - a.n);
+  const order = (a, b) => b.close - a.close || b.fit - a.fit || b.n - a.n;
+  hits = hits.length ? hits.sort(order) : faint.sort(order).slice(0, nearest);
   const few = list.length > 2 ? list.slice(0, 2) : list.length === 2 ? list.slice(0, 1) : [];
   return { asked, hits: hits.slice(0, limit), all: hits.length, fewer: few.sort((a, b) => a.at - b.at).map((t) => encodeURIComponent(t.word)).join('-'), list };
 }

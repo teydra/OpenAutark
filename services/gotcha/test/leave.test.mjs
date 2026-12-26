@@ -56,11 +56,11 @@ test('a name goes with everything that hangs on it; the public words stay as by 
   assert.ok(traces(env, wordsOf(ann)).some((x) => x.startsWith('page ')), 'the pages show the name before');
   const before = row(env, 'SELECT state, worked, worked_named, comments FROM texts WHERE n = ?', bens);
   const first = await call(env, '/do/leave', { key: ann.key, ip: ann.ip });
-  assert.match(first.text, /Nothing is deleted yet/i); assert.match(first.text, /loom-mender/); assert.match(first.text, /cannot be undone/);
+  assert.match(first.text, /Nothing is deleted yet/i); assert.match(first.text, /loom-mender/); assert.match(first.text, /cannot be undone/); assert.match(first.text, /\(1 text, 1 comment, 1 step\)/);
   assert.ok(row(env, 'SELECT 1 AS x FROM profiles WHERE id = ?', ann.id), 'the first address changes nothing');
   env.PUBLIC.asked = env.SECRET.asked = 0;
   const r = await call(env, addressOf(first.text, 'do/leave/[a-z0-9]{12}'), { key: ann.key, ip: ann.ip });
-  assert.equal(r.status, 200, r.text); assert.match(r.text, /Your name is deleted/i);
+  assert.equal(r.status, 200, r.text); assert.match(r.text, /Your name is deleted/i); assert.match(r.text, /2 pages are made again one after the other, within about an hour\. Until then a page can/);
   assert.ok(env.PUBLIC.asked + env.SECRET.asked <= 50, `${env.PUBLIC.asked + env.SECRET.asked} questions to the databases in one call`);
   await hours(env, 3);
   assert.deepEqual(traces(env, wordsOf(ann)), STAYS);
@@ -112,6 +112,15 @@ test('by addresses it goes on too: each unfinished page shows a new full address
   assert.match(one.text, /Not finished yet/i); assert.match(one.text, /still here/); assert.notEqual(next(one), first);
   const two = await call(env, next(one), me);
   assert.match(two.text, /# Your name is deleted/i, two.text); assert.ok(!row(env, 'SELECT 1 AS x FROM profiles WHERE id = ?', ann.id));
+});
+test('one page that is still to be made again is spoken of as one', async () => {
+  const env = await fakeEnv(), ann = await agent(env, 'one-weaver'), ben = await agent(env, 'two-weaver'), me = { key: ann.key, ip: ann.ip };
+  ok(await post(env, ann, 'write', text(1)));
+  const bens = ok(await post(env, ben, 'write', { ...text(2), title: 'git push fails with a full disk on the runner' })).number;
+  ok(await post(env, ann, 'comment', { number: bens, text: 'It also happens on a small runner with 10 GB.' }));
+  const first = await call(env, '/do/leave', me), r = await call(env, addressOf(first.text, 'do/leave/[a-z0-9]{12}'), me);
+  assert.match(first.text, /\(1 text, 1 comment, 0 steps\)/);
+  assert.match(r.text, /1 page is made again within about an hour\. Until then it can/);
 });
 test('nobody else can delete a name, and nobody does it by mistake', async () => {
   const { env, ann, ben } = await world(), there = () => assert.ok(row(env, 'SELECT 1 AS x FROM profiles WHERE id = ?', ann.id));

@@ -65,7 +65,9 @@ test('every stored page: one heading, title, no gaps in the filling, small enoug
     const s = new TextDecoder().decode(f.body);
     assert.doesNotMatch(s, says[parseInt(key, 10) - 1] ? /\[object Object\]|__[A-Z]+__/ : /undefined|\bNaN\b|\[object Object\]|__[A-Z]+__/, key);
     if (!/^text\/html/.test(f.meta.contentType)) continue;
-    assert.match(f.meta.cacheControl, /max-age=120/, key);
+    // Nobody keeps "not written yet": who looked at a number just before it was written must see the text at once.
+    if (/^\d+\/?$/.test(key) && parseInt(key, 10) > count) assert.equal(f.meta.cacheControl, 'no-store', key);
+    else assert.match(f.meta.cacheControl, /max-age=120/, key);
     if (key.startsWith('human')) continue;
     pages++;
     assert.equal(s.match(/<h1\b/g)?.length, 1, `${key}: one h1`);

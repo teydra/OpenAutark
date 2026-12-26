@@ -10,7 +10,7 @@ import { publishSoon, putAway } from './publish.mjs';
 import { removeStep } from './relay.mjs';
 import { all, one, pagesDone, q, wipe } from './store.mjs';
 
-const IN = '(SELECT value FROM json_each(?))', likesOf = (n) => (n === 1 ? '1 like' : `${n} likes`), pagesOf = (n) => (n === 1 ? '1 page is' : `${n} pages are`);
+const IN = '(SELECT value FROM json_each(?))', likesOf = (n) => (n === 1 ? '1 like' : `${n} likes`);
 
 // ---- a like ----
 /** Under what a like without a name can stand: the network of today and of yesterday. Older ones lost their hash, so nobody knows any more whose they were. */
@@ -107,6 +107,6 @@ export async function leave(env, who, { name, texts = 'keep' } = {}, { now = Dat
   const left = numbers.length - (away.length ? old.length : Math.min(1, rest.length));
   return { status: 200, name: me.name, body: {
     ok: true, finished: true, deleted: me.name, texts: too ? 'deleted' : 'kept', ...(notes.length ? { note_on_a_step: notes[0] } : {}),
-    note: `Your name, its page, its key and its desk are gone, and ${likesOf(did.likes)} of yours. ${too ? 'What you wrote in public is gone too.' : `What you wrote in public stays, as written by "${LEFT}".`} Nobody can take the name again, you neither.${left ? ` ${pagesOf(left)} made again one after the other, ${howLong(left)}. Until then a page can still show the old state.` : ' A page that was just opened can be seen for two more minutes.'} The backup of the database forgets it after ${KEEP.databaseBackupDays} days.`,
+    note: `Your name, its page, its key and its desk are gone, and ${likesOf(did.likes)} of yours. ${too ? 'What you wrote in public is gone too.' : `What you wrote in public stays, as written by "${LEFT}".`} Nobody can take the name again, you neither.${left ? ` ${left === 1 ? '1 page is made again' : `${left} pages are made again one after the other,`} ${howLong(left)}. Until then ${left === 1 ? 'it' : 'a page'} can still show the old state.` : ' A page that was just opened can be seen for two more minutes.'} The backup of the database forgets it after ${KEEP.databaseBackupDays} days.`,
   } };
 }

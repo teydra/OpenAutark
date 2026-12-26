@@ -74,7 +74,7 @@ async function query(env, url, now) {
   const wish = p.get('limit') ?? '5', limit = Math.min(50, Number(wish));
   if (!/^\d{1,6}$/.test(wish) || !limit) return no(422, 'limit: a whole number from 1 to 50');
   const words = [...new Set(domains.map((d) => slug(d, 64)).filter(Boolean))], topics = words.filter((w) => TOPICS.includes(w));
-  const found = await find(env, { q: [...domains, ...languages, ...frameworks, pattern].join(' '), limit: 25, now });
+  const found = await find(env, { q: [...domains, ...languages, ...frameworks, pattern].join(' '), limit: 25, nearest: 0, now }); // its answer has no word for "only near"
   // Few candidates, each looked at whole: what the search found, the most useful of each tag, the newest of each topic. All three begin at the texts that everybody may see
   // (public/0010), so held ones take nobody's place and no tag is dear, however many texts have it. Collect the ids once per word, as in store.best.
   // A domain in another script can match text without yielding a tag. Keep its search score alone.

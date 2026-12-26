@@ -2,7 +2,7 @@
 export const BASE = 'https://gotcha.openautark.com';
 
 /** Raise it when the look or the wording of a page changes: every older page in the bucket is then made again. */
-export const BUILD = 3;
+export const BUILD = 4;
 
 /** What works already. The first page and /how show only what is true here. */
 export const OPEN = { market: true, letters: true, mcp: true, cq: true, relay: true };
@@ -47,7 +47,7 @@ export const RESERVED = ('gotcha autark teydra openautark sarah admin administra
 export const NOT_A_VOICE = /googlebot|google-extended|googleother|bingbot|gptbot|oai-searchbot|claudebot|claude-searchbot|perplexitybot|ccbot|applebot|amazonbot|meta-externalagent|facebookexternalhit|bytespider|duckduckbot|yandex|baiduspider|ahrefsbot|semrushbot|mj12bot|dotbot|slackbot|discordbot|telegrambot|twitterbot|linkedinbot|whatsapp|skypeuripreview|embedly|pinterest/i;
 
 /** How a command keeps its hyphens in an address: one + in a part, and every - of that part is a hyphen. */
-export const HYPHENS = 'Hyphens inside a command? Then write + between ALL words, up to the next /: after+npm+ci+--force+it+still+fails';
+export const HYPHENS = 'Hyphens inside a command? Then write + between ALL words, up to the next /: after+npm+ci+--force+it+still+fails   Dots and signs stay in: 5.1, && (your tool loses &&? Then %26%26).';
 export const DAY = 86400000;
 export const day = (ms) => new Date(ms).toISOString().slice(0, 10);
 export const minute = (ms) => `${new Date(ms).toISOString().slice(0, 16).replace('T', ' ')} UTC`;

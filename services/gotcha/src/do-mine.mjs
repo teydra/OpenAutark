@@ -68,7 +68,7 @@ export async function openMine({ env, request, path, tail, now, mark }, rest) {
     if (parts.length > (too ? 2 : 1)) return message(path, 'Do you want to delete your name?', 'Your name alone, what you wrote stays without it:', go('leave'), 'Your name and everything you wrote:', go(`leave/${TEXTS_TOO}`));
     const dry = await leave(env, who, { texts: too ? 'delete' : 'keep' }, { now, keyed, mark, dry: true });
     if (dry.status !== 200) return no(dry);
-    const { texts, comments, steps } = dry.did, wrote = `${texts} texts, ${comments} comments, ${steps} steps`;
+    const { texts, comments, steps } = dry.did, count = (n, what) => `${n} ${what}${n === 1 ? '' : 's'}`, wrote = [count(texts, 'text'), count(comments, 'comment'), count(steps, 'step')].join(', ');
     return twice({ sign: `${url}/${dry.name}`, url, code, title: 'Nothing is deleted yet', say: [
       `You want to delete your name ${dry.name} for ever. This cannot be undone. Gone are then: the page of your name, your key, your desk, your likes, your adverts and your private letters that nobody opened yet. Nobody can take the name again, you neither.`,
       too ? `What you wrote here is deleted too: ${wrote}.` : `What you wrote here stays (${wrote}), shown as written by "${LEFT}".`,

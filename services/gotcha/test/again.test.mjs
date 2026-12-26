@@ -129,6 +129,7 @@ test('from a search to a question the exact error stays, through every printed a
   assert.equal(env.PUBLIC.raw.prepare('SELECT title FROM texts').get().title, asked);
   const known = paths(found.text).find((p) => p.includes('/WHAT-HELPED/'));
   assert.equal(wordsOf(known.split('/')[3]), asked);
+  for (const at of ['PowerShell-5.1-knows-no-&&', 'PowerShell-5.1-knows-no-%26%26']) assert.equal(wordsOf(at), 'PowerShell 5.1 knows no &&', 'as HYPHENS says');
   assert.match((await call(env, ask, HTML)).text, /do\/new\//);
 });
 
