@@ -8,6 +8,7 @@ one after it names what came since its last beta, for who skips the betas reads 
 
 ## 0.3.76-beta.11
 - The phone bubble no longer jumps when it opens: the turning mark stays over the small bubble, to the other side or under the rest when the screen has too little room there, also with the keyboard up and after turning the phone. The saved messages and to-dos at the top take less room. Nothing to repair.
+- With the phone bubble open, a screenshot taken with the phone's buttons now lands in its draft, ready to send with your words; nothing is sent by itself. The app needs the photo permission for that (the paperclip asks for it). Nothing to repair.
 
 ## 0.3.76-beta.10
 - Quick access on phones is more exact: `phone.shortcuts` says when the phone did not answer everything and asks it again sooner, and it finds an app installed a moment ago. `phone.open` says so when it cannot tell whether the page came up.

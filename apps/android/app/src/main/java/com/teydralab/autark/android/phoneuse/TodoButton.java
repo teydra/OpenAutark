@@ -395,6 +395,9 @@ final class TodoButton {
     private int draftCaret = -1;
     private int draftStart = -1;
     private final BubbleCapture capture = new BubbleCapture();
+    /** Screenshots from the phone's buttons while the panel is open; shotTarget: where one goes that arrives after it closed. */
+    private final BubbleShots shots;
+    private PickTarget shotTarget;
     /** The draft on the phone's disk as it changes (12.12.2026: a long dictation died with the app); read back at start(). */
     private final BubbleDraft kept;
     private boolean closed;
@@ -607,6 +610,10 @@ final class TodoButton {
         this.wakeSense = new WakeSense(service, main, why -> { // at once: the sensor keeps the processor on only until this returns
             wakeRest.there(SystemClock.elapsedRealtime(), SystemClock.uptimeMillis(), why);
             followWake();
+        });
+        shots = new BubbleShots(service, main, sendCapture, new BubbleShots.Host() {
+            @Override public boolean take(byte[] jpeg) { return phoneShot(jpeg); }
+            @Override public void denied() { phoneShotDenied(); }
         });
     }
 
@@ -1056,6 +1063,7 @@ final class TodoButton {
     }
 
     private void remove() {
+        shots.stop();
         micDraft = null;
         closeCamera();
         cameraOnAttach = false;
@@ -1100,7 +1108,10 @@ final class TodoButton {
         if (root == null) return;
         boolean opening = next == Look.PANEL && look != Look.PANEL;
         if ((look == Look.PANEL) != (next == Look.PANEL)) capture.changed();
+        if (look == Look.PANEL && next != Look.PANEL) shotTarget = new PickTarget(); // before the row is dropped
         look = next;
+        if (next == Look.PANEL && !locked()) shots.open();
+        else shots.leave();
         if (next != Look.PANEL) {
             micDraft = null;
             wakePanel = false;
@@ -3835,13 +3846,8 @@ final class TodoButton {
         if (Build.VERSION.SDK_INT < 30) { say(ShotFail.of(ShotFail.Why.OLD_ANDROID).say()); return; }
         if (busy || shooting || locked()) return;
         if (post.files().size() + joining.size() >= TodoPost.FILES_MAX) { say(refusedLine(TodoPost.TOO_MANY)); return; }
-        // The automatic Send page keeps shotName(1); manual screenshots are durable, scoped files.
-        java.util.Set<String> used = new java.util.HashSet<>();
-        for (TodoPost.Item item : post.files()) used.add(item.name);
-        int index = 2;
-        while (index <= TodoPost.MAX && used.contains(BubbleChat.shotName(index))) index++;
-        if (index > TodoPost.MAX) { say("One slot is reserved for the Send screenshot."); return; }
-        String name = BubbleChat.shotName(index);
+        String name = freeShotName();
+        if (name == null) { say("One slot is reserved for the Send screenshot."); return; }
         PickTarget target = new PickTarget();
         endTyping();
         BubbleCapture.Session session = BubbleTyping.session();
@@ -3871,6 +3877,38 @@ final class TodoButton {
         });
     }
 
+    /** The next free screenshot name in the draft, or null. The automatic Send page keeps shotName(1). */
+    private String freeShotName() {
+        java.util.Set<String> used = new java.util.HashSet<>();
+        for (TodoPost.Item item : post.files()) used.add(item.name);
+        for (int index = 2; index <= TodoPost.MAX; index++) if (!used.contains(BubbleChat.shotName(index))) return BubbleChat.shotName(index);
+        return null;
+    }
+
+    /** A screenshot from the phone's buttons joins the draft like a picked file; it is never sent by itself (BubbleShots). */
+    private boolean phoneShot(byte[] jpeg) {
+        if (closed || locked()) return true; // dropped: nothing joins behind the lock
+        if (busy || shooting) return false;
+        PickTarget target = look == Look.PANEL ? new PickTarget() : shotTarget;
+        if (target == null || target.epoch != draftEpoch || target.session != lockSession) return true;
+        String name = freeShotName();
+        if (post.files().size() + joining.size() >= TodoPost.FILES_MAX) say(refusedLine(TodoPost.TOO_MANY));
+        else if (name == null) say("One slot is reserved for the Send screenshot.");
+        else {
+            BubblePick.Got got = BubblePick.pasted(service, name, "image/jpeg", jpeg);
+            if (got == null) say("Could not keep the screenshot. Check phone storage.");
+            else joinTaken(got, target);
+        }
+        return true;
+    }
+
+    /** Said once: without the photo permission the phone's screenshots cannot be read. */
+    private void phoneShotDenied() {
+        if (closed || look != Look.PANEL || place.getBoolean("shot_hint", false)) return;
+        place.edit().putBoolean("shot_hint", true).apply();
+        say("For phone screenshots to land here, allow photos: tap the paperclip.");
+    }
+
     /** The service validates the actual attachment size. A later editor session invalidates this exact request. */
     private BubblePick.Got shot(BubbleCapture.Session session, String name) throws InterruptedException, ShotFail {
         Bitmap full = service.capture(session, Long.MAX_VALUE, false);
@@ -3887,7 +3925,7 @@ final class TodoButton {
         return Bitmap.createScaledBitmap(full, Math.max(1, Math.round(full.getWidth() * thumbHeight / (float) full.getHeight())), thumbHeight, true);
     }
 
-    private static byte[] shotJpeg(Bitmap scaled) {
+    static byte[] shotJpeg(Bitmap scaled) {
         ByteArrayOutputStream out = new ByteArrayOutputStream();
         return scaled.compress(Bitmap.CompressFormat.JPEG, 85, out) ? out.toByteArray() : null;
     }
