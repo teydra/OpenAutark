@@ -342,7 +342,7 @@ export async function buildTurn(services: RuntimeServices, plan: TurnPlan, reque
   const input: RoutedTurn['input'] = [{ type: 'text', text: lines.join('\n\n') }];
   if (engine.caps.images && !plan.imagesHidden) input.push(...await visionInputs(services, delta.images)); // B-058 G10: as they are, a converted copy or a media.view line
   input.push(...await voiceInputs(services, delta.voice, info)); // a model that hears gets the recording beside its stored words, never heard twice
-  // A held session without a mark (its engine compacted it) gets every live section again, and my handover before them.
+  // A held session without a mark (its engine compacted it, or its first turn was cut off) gets every live section again, and my handover before them.
   const handover = session && !seeded && !sent ? handoverAgain(services, plan.agent.id, plan.thread) : '';
   const volatile = [handover, shown ? shown.text : prompt.volatile, block, delta.setupBrief].filter(Boolean).join('\n\n');
   // News told once: the session holds it whether the delta sends it now or it came unchanged before.

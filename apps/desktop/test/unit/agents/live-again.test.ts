@@ -215,6 +215,7 @@ for (const kind of ['claude', 'codex'] as const) {
     let second: string[] = [];
     await h.turn('Cut.', { compacts: true, told: () => {
       first = texts(withAppNotes('run_3', { content: [] })).join('\n');
+      h.brain.hear(first); // the engine keeps the tool result it came with
       second = texts(withAppNotes('run_3', { content: [{ type: 'text', text: 'ok' }] }));
     } });
     assert.equal(times(first, MINE), 1, first);
@@ -223,11 +224,11 @@ for (const kind of ['claude', 'codex'] as const) {
     h.say('Use the blue frame.');
     await h.turn('Blue it is.');
     const now = h.brain.seen.at(-1)!.text;
-    assert.equal(h.count(MINE), 1, `the next turn has it, whatever the engine kept: ${now}`);
+    assert.deepEqual([h.count(MINE), times(now, MINE)], [2, 1], `the next turn brings it too, whatever the engine kept: ${now}`);
     assert.match(now, HEADED);
     h.say('Send it on Monday.');
     await h.turn('Monday then.');
-    assert.equal(h.count(MINE), 1, 'the turn after that does not bring it again');
+    assert.equal(h.count(MINE), 2, 'the turn after that does not bring it again');
     assert.equal(times(h.brain.seen.at(-1)!.text, MINE), 0, h.brain.seen.at(-1)!.text);
   });
 }

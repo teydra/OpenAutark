@@ -9,9 +9,12 @@ import assert from 'node:assert/strict';
 import { rig, type Kind } from '../agents/once-fixture.ts';
 import { closeAppNotes, openAppNotes, withAppNotes } from '../../../src/runtime/agents/app-notes.ts';
 import { bringLiveAgain, LIVE_AGAIN } from '../../../src/runtime/agents/live-again.ts';
+import { HANDOVER_AGAIN } from '../../../src/runtime/context/fresh-start.ts';
+import { KvRepo } from '../../../src/runtime/store/kv.ts';
 import type { RoutedTurn, TurnPlan, TurnRequest } from '../../../src/runtime/agents/turn-types.ts';
 import { beginStay, ring, startStay, turnRead } from '../../../src/runtime/splits/stays.ts';
 import { endStay, readAlong } from '../../../src/runtime/splits/stay-end.ts';
+import { MAIN_THREAD } from '../../../src/shared/model/origin.ts';
 import { splitThread } from '../../../src/shared/model/splits.ts';
 import { HUMAN_ID } from '../../../src/shared/ids.ts';
 import type { ToolOutput } from '../../../src/runtime/tools/types.ts';
@@ -106,4 +109,19 @@ test('5: the engine of the part that stays compacted: its block brings what he t
   for (const line of [LOGO, PRESS]) assert.ok(!block.includes(line), `${line}\n${block}`);
   const other = h.again({ thread: splitThread('sp_2'), split: { splitId: 'sp_2' } as TurnPlan['split'] }, 0);
   assert.ok(!other.includes(OPEN), `a part without a place has no list, as ever\n${other}`);
+});
+
+test('6: after a compaction the part that stays gets its own handover back, the main part its own, and neither gets both', async () => {
+  const h = await launch('claude');
+  const [mine, its] = ['Next: draft the press note.', 'Next: cut the teaser.'];
+  const tell = (thread: string, handover: string) => new KvRepo(h.services.db).set('fold', `${h.agentId}|${thread}`, { at: 1, applied: 1, handover, handoverAt: 1, keep: [], hidden: [], rewritten: {} }, 1);
+  const part = { thread: splitThread('sp_1'), conversationId: h.chat.id, split: { splitId: 'sp_1' } as TurnPlan['split'] };
+  tell(MAIN_THREAD, mine);
+  const none = h.again(part, 0);
+  assert.ok(!none.includes(HANDOVER_AGAIN) && !none.includes(mine), `a part without one gets none\n${none}`);
+  tell(part.thread, its);
+  for (const [plan, own, others] of [[part, its, mine], [{ thread: MAIN_THREAD, conversationId: h.press.id }, mine, its]] as const) {
+    const block = h.again(plan, 0);
+    assert.deepEqual([times(block, HANDOVER_AGAIN), times(block, own), times(block, others)], [1, 1, 0], block);
+  }
 });
