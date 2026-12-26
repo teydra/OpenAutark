@@ -53,7 +53,7 @@ import { beginsAnew, chooseSession } from './session-choice.ts';
 import '../contracts/texts.ts'; // RuntimeServices.texts
 import { callStartedAt } from '../calls/call-log.ts'; // KI-Runde 17.11.2026: a call turn only while that call runs
 import type { RoutedTurn, TurnPlan, TurnRequest } from './turn-types.ts';
-import { ownWork, planSplit, splitResults } from './split-turn.ts'; // B-057
+import { planSplit, splitResults } from './split-turn.ts'; // B-057
 import { visionInputs } from '../media/vision-image.ts'; // B-058 G10 (T4): image inputs normalized for every engine
 import { voiceInputs } from '../context/voice-input.ts'; // owner 20.12.2026: a voice message as audio for a model that hears
 import { hearsInTurn } from '../decision/listener.ts';
@@ -323,7 +323,7 @@ export async function buildTurn(services: RuntimeServices, plan: TurnPlan, reque
   // stays in a chat has the open lines there, any other part none.
   const lane = plan.split ? plan.conversationId !== undefined : plan.thread === MAIN_THREAD;
   const open = lane ? readOrders(services, { agentId: plan.agent.id, given: delta.shown, ...(plan.split ? { forPart: plan.split.splitId } : {}) }, session ? sent?.orders : undefined) : undefined;
-  const block = session && open ? ordersText(open) : '';
+  const block = session && !seeded && open ? ordersText(open) : '';
   const given = lane && engine.caps.sessions
     ? [...new Set([...revisionsOf(services, delta.shown ?? []), ...(open ? open.all ?? [] : session ? sent?.orders ?? [] : [])])] : undefined;
   // FIXREAL: a reminder's quest as it stands comes once – under its note when this turn's live block leaves its section out.
@@ -344,15 +344,19 @@ export async function buildTurn(services: RuntimeServices, plan: TurnPlan, reque
   // Neither says how the session began.
   const head = fold?.handover && foldPending(fold) ? services.prompts?.text('after-compaction') || PROJECTION.compacted : PROJECTION.history;
   const recalled = session || prefix ? undefined : await recallFor(services, plan);
-  const before = session || prefix ? [] : freshStart(services, {
+  // 6.1.55: the parent's seed holds none of the part's own turns. Read those by the same rules as on any fresh start,
+  // including the open lines of a chat it stays in. Put them after the seed as text, never also as engine history.
+  const fromParent = Boolean(seeded || prefix);
+  const before = session && !seeded ? [] : freshStart(services, {
     ...(recalled ? { recalled } : {}),
-    agentId: plan.agent.id, thread: plan.thread, head, focus: plan.focus, given: delta.shown, asText: !engine.caps.history, ...(lane ? { orders: open ?? null } : {}),
+    agentId: plan.agent.id, thread: plan.thread, given: delta.shown, ...(lane ? { orders: open ?? null } : {}),
+    ...(fromParent ? { fromParent: true, asText: true } : { head, focus: plan.focus, asText: !engine.caps.history }),
     ...(plan.conversationId ? { unseen: { conversationId: plan.conversationId, after: plan.memberCursor } } : {}),
     // Beside a handover only the answers written after it (a fold without handoverAt: after its cut-off, never older).
     answers: answersRecap(services, recapScope(plan), request.runId, timezone, fold?.handover ? fold.handoverAt ?? fold.before : undefined),
   });
-  const earlier = engine.caps.history && before.length ? before : undefined;
-  const own = seeded || prefix ? ownWork(services, plan, request.runId, timezone) : undefined; // 6.1.55: a part made from its parent again
+  const earlier = !fromParent && engine.caps.history && before.length ? before : undefined;
+  const own = fromParent && before.length ? quoteHeaders(`My own work on this part so far:\n\n${freshText(before)}`) : undefined;
   if (prefix || own) lines.unshift(...[head, prefix, own].filter((text): text is string => text !== undefined), PROJECTION.fresh);
   else if (before.length) lines.unshift(...(earlier ? [] : [freshText(before)]), PROJECTION.fresh);
   const input: RoutedTurn['input'] = [{ type: 'text', text: lines.join('\n\n') }];

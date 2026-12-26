@@ -1,6 +1,6 @@
 // A fork part that already worked and starts without its own session (another account, or its session gone): it reads its
 // parent's context and its own earlier turns, each once and in that order, and what woke it stands last – with the text seed
-// and with the native fork (agents/split-turn.ts ownWork). On its very first run nothing is added. Real chats, run journal
+// and with the native fork (agents/turn-prepare.ts). On its very first run nothing is added. Real chats, run journal
 // and turn executor; a recording engine with two accounts. Owns: these assertions only (26.12.2026, 6.1.55).
 
 import { test } from 'node:test';
@@ -13,6 +13,7 @@ import { applyFold, foldPending, readFold } from '../../../src/runtime/agents/co
 import { PROJECTION } from '../../../src/runtime/context/projection.ts';
 import { contextItems } from '../../../src/runtime/context/items.ts';
 import { seedSplitSession, type SeedArgs } from '../../../src/runtime/splits/fork.ts';
+import { beginStay } from '../../../src/runtime/splits/stays.ts';
 import { MAIN_THREAD } from '../../../src/shared/model/origin.ts';
 import { splitThread, type SplitTurn } from '../../../src/shared/model/splits.ts';
 import type { RouteDecision } from '../../../src/shared/model/providers.ts';
@@ -84,7 +85,7 @@ function setup() {
     does = what;
     route.accountId = accountId;
     await executor.execute({
-      runId: `run_${inputs.length + 1}`, agentId, reason: 'split', split: { ...split }, notes: [{ text: WAKE, at: 0 }], signal: new AbortController().signal,
+      runId: `run_${inputs.length + 1}`, agentId, conversationId: chat.id, reason: 'split', split: { ...split }, notes: [{ text: WAKE, at: 0 }], signal: new AbortController().signal,
       control: { lastSeq: 0, steeredSeq: 0, ...(what.cut ? { stopKind: 'shutdown' as const } : {}) },
     });
     const input = inputs.at(-1)!;
@@ -103,7 +104,26 @@ function setup() {
   } as unknown as SeedArgs)).inputPrefix;
   const pending = () => foldPending(readFold(s.db, agentId, THREAD));
   const forget = () => store.remove(agentId, THREAD, 'claude');
-  return { run, hide, pending, forget, forks, seedText };
+  const stay = () => beginStay(s, { splitId: split.splitId, agentId, conversationId: chat.id });
+  const say = (body: string) => f.chats.send({ conversationId: chat.id, body, authorId: 'human' });
+  return { run, hide, pending, forget, forks, seedText, stay, say };
+}
+
+for (const accountId of ['acc_a', 'acc_b'] as const) {
+  test(`a part staying in a chat, seeded again on ${accountId}: no line twice between parent, own work and new lines`, async () => {
+    const h = setup();
+    await h.run('acc_a', DONE);
+    h.stay();
+    const next = 'Please use the shorter ending.';
+    h.say(next);
+    h.forget();
+    const { text, session } = await h.run(accountId, {});
+    assert.equal(session, accountId === 'acc_a' ? 'fork_2' : undefined);
+    assert.equal(count(text, PARENT_LINE), session ? 0 : 1, text);
+    assert.equal(count(text, DONE.text!), 1, text);
+    assert.equal(count(text, next), 1, text);
+    assert.ok(text.indexOf(next) > text.indexOf(PROJECTION.fresh) && text.includes(PROJECTION.fresh), text);
+  });
 }
 
 /** The part's work before: one run that ended with words, one that was cut in the middle of a call. */
