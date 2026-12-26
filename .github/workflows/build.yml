@@ -165,6 +165,7 @@ jobs:
           printf login > "$XDG_DATA_HOME/keyrings/default"
           xvfb-run -a -s '-screen 0 1600x1000x24' dbus-run-session -- bash -euo pipefail -c '
             openssl rand -hex 32 | tr -d "\n" | gnome-keyring-daemon --daemonize --unlock --components=secrets
+            bash ../../.github/release-ci/secret-service-ready.sh
             printf window-fixture | timeout 20 secret-tool store --label=Autark-CI-Window app autark-ci-window
             # The real waits alone take over six minutes. Give that file the last runner;
             # spread every other file over the rest, one window at a time per display.
@@ -195,8 +196,8 @@ jobs:
           node-version: '24.22.2'
           package-manager-cache: false
       - run: npm ci --no-fund --no-audit
-      - name: A backup opens as a new company (real files, folders and locks on Windows)
-        run: node --test test/unit/portability/new-company.test.ts test/unit/db/replacement-durability.test.ts
+      - name: A backup opens as a new company, and the copy before an update (real files, folders and locks on Windows)
+        run: node --test test/unit/portability/new-company.test.ts test/unit/db/replacement-durability.test.ts test/unit/db/held-copy.test.ts
       - name: Restart sign-in unit tests (no real login)
         run: node --test test/unit/computer/signin.test.ts
       - name: Ending a sign-in spares the browser (real processes under the name chrome.exe)

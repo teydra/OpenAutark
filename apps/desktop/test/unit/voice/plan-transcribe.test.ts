@@ -62,6 +62,13 @@ function setup(options: { login?: object | null; signedIn?: boolean; state?: str
   return { services, fetch, calls, ref, requests, refreshes, done: () => rmSync(home, { recursive: true, force: true }) };
 }
 
+test('the login name the dictation writes for a pause goes off the words', async () => {
+  const t = setup({ account: { email: 'lernraummuster@example.com' }, answers: [{ status: 200, body: { text: 'Muster Lernraum. Hallo Welt.' } }] });
+  try {
+    assert.deepEqual(await planTranscribe(t.services, t.ref, 'de', t.fetch), { text: 'Hallo Welt.' });
+  } finally { t.done(); }
+});
+
 test('one request: the take and a language go up with the login in the headers, no model fields; the trimmed text comes back', async () => {
   const t = setup();
   try {

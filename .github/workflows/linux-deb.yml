@@ -13,6 +13,7 @@ on:
       - apps/desktop/src/main/linux-package.ts
       - apps/desktop/assets/linux-icon-512.png
       - .github/release-ci/linux-deb-check.sh
+      - .github/release-ci/secret-service-ready.sh
       - apps/desktop/scripts/native-release-check.cjs
       - .github/workflows/linux-deb.yml
   workflow_dispatch:

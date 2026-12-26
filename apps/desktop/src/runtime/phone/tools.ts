@@ -272,7 +272,9 @@ export function phoneTools(adb: Phone): ToolDef[] {
       if (typeof args.shortcut === 'string' && args.shortcut) {
         const entry = await shortcuts.of(args.shortcut, typeof args.serial === 'string' ? args.serial : undefined, step(ctx)).catch(() => undefined);
         if (entry?.id === 'place:home') return 'look'; // like the key home
-        return entry?.package ? inApp(args, ctx, { package: entry.package }) : entry ? inFront(args, ctx) : undefined;
+        if (!entry) return undefined;
+        const selected = { ...args, serial: entry.serial ?? args.serial };
+        return entry.package ? inApp(selected, ctx, { package: entry.package }) : inFront(selected, ctx);
       }
       const named = { ...(typeof args.package === 'string' && args.package ? { package: args.package } : {}), ...(typeof args.app === 'string' && args.app ? { app: args.app } : {}) };
       return named.package || named.app ? inApp(args, ctx, named) : undefined;
@@ -283,7 +285,7 @@ export function phoneTools(adb: Phone): ToolDef[] {
       if (args.shortcut && (args.url || args.package || args.app)) return failure('shortcut goes alone: its id says what opens.');
       const entry = args.shortcut ? await shortcuts.of(args.shortcut, args.serial, step(ctx)) : undefined;
       const link = args.url === undefined ? undefined : await typedText(ctx, args.url); // a stored private link opens by its handle
-      const opened = await adb.open(args.serial, { ...(entry?.target ?? { url: link?.text, package: args.package, app: args.app }), ...(args.screen === undefined ? {} : { screen: args.screen }) }, step(ctx));
+      const opened = await adb.open(entry?.serial ?? args.serial, { ...(entry?.target ?? { url: link?.text, package: args.package, app: args.app }), ...(args.screen === undefined ? {} : { screen: args.screen }) }, step(ctx));
       const named = link !== undefined && link.text !== args.url;
       const result: Exclude<typeof opened, string> = typeof opened === 'string' ? { opened } : { ...opened };
       if (ctx.fromCompany !== undefined) Object.assign(result, { screen: 'main', why: 'Only this company\'s own agents have a second screen here.' });
