@@ -116,6 +116,18 @@ test('an archived full name never invites or wakes its active prefix, even if al
   assert.deepEqual(woken(), []);
 });
 
+test('a replaced colleague still in the room does not take the mention or wake of the active namesake', async (t) => {
+  const { f, task, write, agentsIn, woken } = office(t);
+  await write('ag_tom', task.id, '@Mara, first cut.');
+  f.org.add(agent('ag_mara', 'Mara', { archivedAt: 1 }));
+  f.org.add(agent('ag_new', 'Mára'));
+  const line = await write('ag_tom', task.id, '@Mara, next cut.');
+  assert.deepEqual(agentsIn(task.id), ['ag_mara', 'ag_new', 'ag_tom']);
+  assert.deepEqual(line.mentions, ['ag_new']);
+  assert.deepEqual(f.chats.mentionsOf(task.id, 'ag_tom', line.body), ['ag_new']);
+  assert.deepEqual(woken(), [['ag_new', task.id]]);
+});
+
 test('an ambiguous address invites neither namesake and is not posted', async (t) => {
   const { f, task, write, agentsIn } = office(t);
   f.org.add(agent('ag_other', 'M\u00e1ra'));

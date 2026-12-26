@@ -176,7 +176,7 @@ export class ChatServiceImpl implements ChatService {
     if (authorKind === 'agent' && !members.some(m => m.memberId === input.authorId)) {
       throw new WorkforceError('forbidden', 'Only members can post in this chat.', { details: { conversationId: conversation.id } });
     }
-    const candidates = mentionCandidates(members, input.authorId, (id) => this.nameOf(id), this.s.settings);
+    const candidates = mentionCandidates(members, input.authorId, (id) => this.nameOf(id), this.s.settings, this.s.org);
     const memberIds = new Set(members.map(m => m.memberId));
     const named = [...new Set([...(input.mentions ?? []).filter(id => memberIds.has(id)), ...findMentions(input.body, candidates)])];
     const quoted = input.replyTo ? this.msgs.get(input.replyTo) : undefined;
@@ -258,7 +258,7 @@ export class ChatServiceImpl implements ChatService {
   }
 
   mentionsOf(conversationId: string, authorId: string, body: string): string[] {
-    const candidates = mentionCandidates(this.convs.members(conversationId), authorId, (id) => this.nameOf(id), this.s.settings);
+    const candidates = mentionCandidates(this.convs.members(conversationId), authorId, (id) => this.nameOf(id), this.s.settings, this.s.org);
     return findMentions(body, candidates);
   }
 
