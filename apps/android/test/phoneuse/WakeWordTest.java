@@ -360,6 +360,10 @@ public final class WakeWordTest {
                 && sends.contains("boolean mayUseField = current && (draftEmpty() || !request.separate(visibleDraft != null, before));")
                 && sends.indexOf("visibleDraft.current()") < sends.indexOf("wakeEnded();"),
                 "a PC edit, a changed screenshot or a file still arriving keeps the draft out of every spoken send");
+        String draftOrder = part(button, "        private void sendDraft(", "\n        }");
+        check(sends.contains("if (request.text.isEmpty()) { sendDraft(request); return; }") && draftOrder.contains("drafted() && link == UseLink.linked()")
+                && draftOrder.indexOf("drafted()") < draftOrder.indexOf("wakeEnded();") && draftOrder.contains("if (!goes) { say("),
+                "a spoken order for the draft alone takes it only as he saw it");
         check(snapshot.contains("final BubbleNow.Row row = openRow;")
                 && sends.contains("BubbleNow.Row before = visibleDraft == null ? null : visibleDraft.row;")
                 && sends.contains("boolean sameLink = link == UseLink.linked() && (openRow == null || link.origin().equals(openPlace));")
@@ -493,7 +497,7 @@ public final class WakeWordTest {
         String instead = part(button.isEmpty() ? "" : source("app/src/main/java/com/teydralab/autark/android/phoneuse/WakeTalk.java"), "    @Override public void instead(String line) {", "\n    }");
         check(instead.contains("host.replaces(said, line)") && instead.contains("lines++;") && instead.contains("voice.stop();") && instead.indexOf("lines++;") < instead.indexOf("voice.stop();") && instead.indexOf("voice.stop();") < instead.indexOf("say(line);"), "the cut line's end does not count as the new one's");
         String syncs = part(button, "    private void sync() {", "\n    }");
-        check(syncs.contains("if (locked && talk == null && stopWord == null && turnLine != null)") && syncs.contains("renderCallIcon();"), "a finished turn's line goes too, and the call button says no name there");
+        check(syncs.contains("if (locked && talk == null && stopWord == null && turnLine != null)") && syncs.contains("renderCall();"), "a finished turn's line goes too, and the call button says no name there");
         // third review: the turn that says "Calling Thomas" beside its call hears of the lock at once; with Off it ends, and no answer acts before that
         check(syncs.contains("if (stopWord != null) stopWord.hears.lockedMeanwhile();") && syncs.contains("if (locked && stopWord != null && !stopWord.hears.locked()) endStopWord();")
                 && syncs.indexOf("endStopWord();") > syncs.indexOf("} else {"), "the lock stops the name also once the call began");
