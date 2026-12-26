@@ -61,7 +61,7 @@ async function main() {
   const own = new OnAndroid({ apk, out, log, fact }), { phone } = own;
   cleanup.push(() => own.close());
   const person = new Person({ phone, fact, apps });
-  const part = (title, work, must) => step(title, async () => { try { await work(); } catch (error) { await own.failed(title); throw error; } }, must);
+  const part = (title, work, must, again) => step(title, () => own.part(title, work, again), must);
   let manager, screen, ports;
 
   /** A message to the Manager, over the runtime's door: the person's hands and screen stay out of it. What each step of its one turn gave. */

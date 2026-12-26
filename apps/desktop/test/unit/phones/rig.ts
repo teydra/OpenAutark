@@ -1,5 +1,5 @@
-// Test rig for a phone's link (identity-sync P8): a PC with a real RPC server (the system, files and direct handler modules and a
-// test method that says who calls), the phones island (devices/phones) and the phone bridge (rendezvous/phone.ts), and a
+// Test rig for a phone's link (identity-sync P8): a PC with a real RPC server (the system, files and direct handler modules, a
+// test method that says who calls and one that waits for its test), the phones island (devices/phones) and the phone bridge (rendezvous/phone.ts), and a
 // phone that dials it over an in-memory socket pair with the real handshake and channel and speaks the one frame set –
 // its calls with ids, the answers and live frames it hears, and the PC's calls it answers with its own handlers.
 // Owns: these fixtures. Never: assertions.
@@ -55,12 +55,14 @@ export async function pc(options: { beatMs?: number; fileSize?: number; timers?:
   files(table);
   direct(table);
   table.add('test.who' as never, { agent: 'open', person: 'member', params: { type: 'object', properties: {} } }, (_params, ctx) => ({ scope: ctx.scope }) as never);
+  const slow: Array<(answer: unknown) => void> = []; // the test.slow calls in work, each answered by its test
+  table.add('test.slow' as never, { agent: 'open', person: 'member', params: { type: 'object', properties: {} } }, () => new Promise((resolve) => { slow.push(resolve); }) as never);
   const rpc = new RpcServer({ services: () => services, extras: () => ({ door: options.door?.() }) as RpcExtras, table, log: silentLog });
   const whose = { db, numbers: options.numbers ?? (() => undefined) };
   const links = new PhoneLinks({ rpc, scope: (deviceId) => phoneScope(whose, deviceId), gone: (deviceId) => phoneGone(whose, deviceId), ...(options.out ? { out: options.out } : {}), bus, log: silentLog, ...(options.beatMs ? { beatMs: options.beatMs } : {}), ...(options.timers ? { timers: options.timers } : {}) });
   const repo = new DevicesRepo(db);
   const bridge = new PhoneBridge({ identity, log: silentLog, links, phone: (fp) => repo.byFingerprint(fp) });
-  return { db, bus, events, identity, rpc, links, repo, bridge, stored, stop: () => { bridge.closeAll(); links.closeAll(); rpc.close(); stored.remove(); } };
+  return { db, bus, events, identity, rpc, links, repo, bridge, stored, slow, stop: () => { bridge.closeAll(); links.closeAll(); rpc.close(); stored.remove(); } };
 }
 
 export type Pc = Awaited<ReturnType<typeof pc>>;

@@ -11,9 +11,11 @@
 
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { Dictation, DictationCancelled, SMALL_MODEL_NOTE, TOO_LONG_NOTE, TakeNotTranscribed, dictationNote, fallbackNote } from '../../../src/ui/lib/dictation.ts';
+import { Dictation, DictationCancelled, SMALL_MODEL_NOTE, TOO_LONG_NOTE, TakeNotTranscribed, dictation as pageDictation, dictationNote, fallbackNote } from '../../../src/ui/lib/dictation.ts';
 import type { DictationDeps } from '../../../src/ui/lib/dictation.ts';
 import type { SampleListener } from '../../../src/ui/lib/microphone.ts';
+import { LOST_TEXT, RpcError, UNLINKED_PHONE } from '../../../src/ui/lib/rpc-error.ts';
+import { rpc } from '../../../src/ui/lib/rpc.ts';
 import { session } from '../../../src/ui/lib/session.ts';
 import { models, settings } from '../../../src/ui/lib/store.ts';
 import { PieceCutter } from '../../../src/ui/lib/take-pieces.ts';
@@ -497,6 +499,17 @@ test('a piece held with the link down or stored again after a lost answer is a W
   lost.loseConnection();
   await lost.dictation.finish().catch(() => undefined);
   assert.deepEqual(lost.uploads.map((upload) => upload.blob.type), ['audio/wav', 'audio/wav'], 'the same file again');
+});
+
+test('the page counts an answer as lost when the link took it, also while it still says open; never when the PC answered', (t) => {
+  const { lost } = (pageDictation as unknown as { deps: DictationDeps }).deps;
+  const before = rpc.status.peek();
+  t.after(() => { rpc.status.value = before; });
+  const error = (message: string) => new RpcError({ code: 'unavailable', message });
+  rpc.status.value = 'open';
+  assert.deepEqual([LOST_TEXT, UNLINKED_PHONE, 'The model is busy.'].map((message) => lost!(error(message))), [true, true, false]);
+  rpc.status.value = 'closed';
+  assert.equal(lost!(error('Waiting for the connection.')), true);
 });
 
 test('a piece without voice (room noise, silence) is asked once, then neither uploaded nor heard; keep() still stores it', async () => {

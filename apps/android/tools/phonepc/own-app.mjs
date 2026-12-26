@@ -6,7 +6,7 @@
 
 import { writeFileSync } from 'node:fs';
 import path from 'node:path';
-import { until } from './company.mjs';
+import { unless, until } from './company.mjs';
 import { APP, Page, quoted } from './emulator-page.mjs';
 import { need, seconds } from './own-phone.mjs';
 import { AGENTS, mine } from './person.mjs';
@@ -123,7 +123,7 @@ export async function ownParts({ part, own, person, turn, model, fact, out }) {
     need(!text.includes(STRANGE), 'the person’s own screen shows no company');
     await until(() => phone.page.eval(`Boolean(document.querySelector('.mobile-shell'))`), (there) => there === true, 'the person’s company', 30_000);
     fact(`on the screen of another company's agent the app says "${STRANGE}" and shows nothing of the phone's own one; the person has theirs again when they open it`);
-  });
+  }, false, true);
 
   await part('a pair link belongs to the screen it was opened on', async () => {
     const tapsLink = () => mine(`am start -W --display 0 -a android.intent.action.VIEW -d '${LINK}' -n ${APP}/com.teydralab.autark.android.MainActivity`);
@@ -162,7 +162,7 @@ export async function ownParts({ part, own, person, turn, model, fact, out }) {
     need(!LEVELS.test(words) && !DIGITS.test(words), `the agent's link stands before the person: ${clip(words, 400)}`);
     await company();
     fact('a pair link the person had open was back after an agent had used the app; one they tapped while the agent had it took the app to their screen and opened there; one the agent opened led to no pairing, on neither screen');
-  });
+  }, false, true);
 
   await part('Secure mode ends the second screen in the middle of the work', async () => {
     if (!phone.page || await person.on(APP) !== 0) { await person.opens(APP); await page(); }
@@ -170,7 +170,7 @@ export async function ownParts({ part, own, person, turn, model, fact, out }) {
     const work = turn('secure');
     work.catch(() => undefined); // it is awaited below; until then a failure of the person's part comes first
     try {
-      await until(() => switched.asked, (asked) => asked === true, 'the agent to be at work', 180_000);
+      await unless(work, until(() => switched.asked, (asked) => asked === true, 'the agent to be at work', 180_000));
       need(await person.on(AGENTS) > 0, 'the agent’s app is not on a second screen');
       await phone.page.go('#/settings/security');
       const button = '.sec-mode button.sec-lock';
@@ -221,8 +221,10 @@ function ask(page, method, params, chat) {
 }
 
 /** The second screen's helper as the PC of a company that is not on this phone starts it, and `what` opened there: what stands on it after
- *  `looks` looks, four seconds each. */
-async function strangeScreen(what = { package: APP }, looks = 6) {
+ *  `looks` looks, four seconds each. One at a time: a part that runs once more waits for the helper its first run left. */
+function strangeScreen(...asked) { helper = helper.catch(() => undefined).then(() => looksThere(...asked)); return helper; }
+let helper = Promise.resolve();
+async function looksThere(what = { package: APP }, looks = 6) {
   const jar = await mine('ls -t /data/local/tmp/autark-display-*.jar | head -1');
   need(jar.startsWith('/'), 'the second screen’s helper is not on the phone');
   const asks = [{ op: 'start', sign: '0123456789abcdef', notice: { title: 'Autark', text: 'An agent works on a second screen.', channel: 'Agents' } }, { op: 'open', ...what }, ...Array.from({ length: looks }, () => ({ op: 'tree' }))];

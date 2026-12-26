@@ -49,7 +49,8 @@ import { openMicrophone } from './microphone.ts';
 import type { Microphone } from './microphone.ts';
 import { LevelHistory, meterLevel, PCM_RATE, Pcm16Encoder, rms } from './pcm.ts';
 import { withPhoneAudio } from './phone-audio.ts';
-import { RpcError, rpc } from './rpc.ts';
+import { rpc } from './rpc.ts';
+import { unanswered } from './rpc-error.ts';
 import { supportsVoicedWindow } from './session.ts';
 import { accounts } from './store.ts';
 import { CompactTake } from './ogg-opus.ts';
@@ -417,8 +418,7 @@ export const dictation = new Dictation({
     return rpc.call('voice.transcribe', params);
   },
   now: () => Date.now(),
-  // rpc rejects every pending call with 'unavailable' once the connection is closed.
-  lost: (error) => error instanceof RpcError && error.code === 'unavailable' && rpc.status.peek() !== 'open',
+  lost: (error) => unanswered(error, rpc.status.peek() === 'open'),
   // A call made now would wait in rpc's queue and could go out as somebody else: hold the piece instead.
   offline: (author) => (author === undefined ? rpc.status.peek() !== 'open' : author !== untracked(localAuthor) || !authorConnected()),
   hold: (blob, name, owner, author) => takeStore.hold(blob, name, owner, author),
