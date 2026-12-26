@@ -5,6 +5,7 @@ import { test, type TestContext } from 'node:test';
 import assert from 'node:assert/strict';
 import { newId } from '../../../src/shared/ids.ts';
 import type { ConversationSummary, Message } from '../../../src/shared/model/chat.ts';
+import { noteDriven, resetDriven } from '../../../src/runtime/chat/driven-input.ts';
 import { SecretVault } from '../../../src/runtime/secrets/service.ts';
 import { register as calls } from '../../../src/runtime/rpc/handlers/calls.ts';
 import { peopleRig } from '../people/rig.ts';
@@ -100,6 +101,24 @@ test('the member variant accepts a bound send, keeps wake attribution and never 
   assert.equal((await send(input)).id, message.id);
   assert.deepEqual(evidence, [member.person.id]);
   await assert.rejects(owner.call('messages.send', input), waiting);
+});
+
+test('a refused replay cannot capture keys, even after the typing has expired', async (t) => {
+  const { services, db, clock, target, owner, chats } = setup(t);
+  let encrypted = 0;
+  const vault = new SecretVault({ db, clock, host: {
+    encrypt: async () => { encrypted++; return new Uint8Array([0]); }, decrypt: async () => '',
+  } });
+  services.secrets = vault;
+  const input = { ...target, clientId: newId('msg'), body: 'Bearer ' + 'sample123'.repeat(4) };
+  t.after(resetDriven);
+  noteDriven('computer.type', {}, 'ag_typist', Date.now());
+  await assert.rejects(owner.call('messages.send', input), /agent.*screen/i);
+  resetDriven();
+  await assert.rejects(owner.call('messages.send', input), /agent.*screen/i);
+  assert.equal(encrypted, 0);
+  assert.deepEqual(vault.list(), []);
+  assert.equal(chats.message(input.clientId), undefined);
 });
 
 test('a chat change during encryption prevents the vault insert and the send', async (t) => {

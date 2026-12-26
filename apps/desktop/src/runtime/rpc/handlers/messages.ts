@@ -26,7 +26,7 @@ import type { RuntimeServices } from '../../contracts.ts';
 import { bad, id, input, notFound, optBool, optId, optMemberIds, optNum, optOneOf, optText, text, type Obj } from '../params.ts';
 import type { HandlerContext, HandlerTable } from '../table.ts';
 import { actorOf, readerDevice, type Actor } from '../actor.ts';
-import { checkChatTarget } from '../chat-target.ts';
+import { checkChatTarget, screenAuthor } from '../chat-target.ts';
 import { asPlugin, lineKey, ownLine, pluginIn, placeOf, without, type PluginWriter } from '../plugin-writes.ts';
 import { membership } from '../../people/access.ts';
 import { rememberConversation } from './system.ts';
@@ -36,7 +36,6 @@ import { addKeysSaved } from '../../secrets/text-capture.ts';
 import { stayIn } from '../../calls/stay.ts';
 import { callLogOf } from '../../calls/wiring.ts';
 import { callDevice } from './calls.ts';
-import { drivenBy } from '../../chat/driven-input.ts';
 import { wentOld } from '../../chat/old-lines.ts';
 import { saidHere } from '../../person/said.ts';
 import { todos } from '../../agents/chat-line.ts';
@@ -210,12 +209,7 @@ export function registerMessages(table: HandlerTable): void {
     const device = speech?.live === true && isPersonScope(ctx.scope) ? { ...callDevice(ctx), ...stayIn(speech.stay) } : undefined;
     const log = device ? callLogOf(ctx.services) : undefined;
     // Audit 20.12.2026: a line an agent just typed into this window or the phone app (computer.* / phone.*) is that agent's, never the person's (chat/driven-input.ts).
-    const driver = drivenBy(ctx.scope.kind === 'device' ? { phone: ctx.scope.deviceId } : 'pc', Date.now());
-    // A queued line belongs to the person who composed it. Neither silently post it as
-    // the driver nor let that driver's input appear as the person on an automatic retry.
-    if (driver && params.chatRef !== undefined) {
-      throw new WorkforceError('forbidden', 'An agent is typing on this screen. Check the message before sending it again.', { details: { agentId: driver } });
-    }
+    const driver = screenAuthor(ctx, params.chatRef, o.clientId);
     const typist = driver ? ctx.services.org.get(driver) : undefined;
     if (typist && typist.archivedAt === undefined) {
       if (!ctx.services.chats.members(conversationId).some((m) => m.memberId === typist.id && m.leftAt === undefined)) throw new WorkforceError('forbidden', `${typist.name} is typing on this screen and is no member of this chat: the line is not sent in the person's name.`, { details: { agentId: typist.id } });

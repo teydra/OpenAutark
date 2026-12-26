@@ -3,6 +3,31 @@
 import { WorkforceError } from '../../shared/errors.ts';
 import type { EventName } from '../../shared/api/events.ts';
 import type { RuntimeServices } from '../contracts.ts';
+import { drivenBy } from '../chat/driven-input.ts';
+import { KvRepo } from '../store/kv.ts';
+import type { HandlerContext } from './table.ts';
+
+const REFUSED = 'chat.driven';
+
+/**
+ * Unbound sends keep the original screen attribution. A queued send cannot change authors.
+ * Remember only explicit refusals on this PC: a lost reply and an expired typing window must
+ * not turn the same line into a human send. A fresh, reviewed line gets a fresh client id.
+ */
+export function screenAuthor(ctx: HandlerContext, chatRef: unknown, clientId: unknown): string | undefined {
+  const now = Date.now();
+  const driver = drivenBy(ctx.scope.kind === 'device' ? { phone: ctx.scope.deviceId } : 'pc', now);
+  if (chatRef === undefined) return driver;
+  let agentId = driver;
+  if (typeof clientId === 'string' && clientId.length > 0 && clientId.length <= 100) {
+    const kv = new KvRepo(ctx.services.db);
+    const key = JSON.stringify([chatRef, clientId]);
+    if (driver) kv.insert(REFUSED, key, driver, now);
+    else agentId = kv.get<string>(REFUSED, key);
+  }
+  if (agentId) throw new WorkforceError('forbidden', 'An agent typed on this screen. Check the message before sending it again.', { details: { agentId } });
+  return undefined;
+}
 
 /** Stamp a line once, while this PC forwards the event, not when another window receives it. */
 export function chatEvent(s: Pick<RuntimeServices, 'db'>, event: EventName, data: unknown): unknown {
