@@ -3,6 +3,7 @@
 // row clears it by the usual write. Until then this copy cannot stand for a CEO's, even on another newly promoted PC.
 // Owns: this mark and completing the row. Never: decides who may have an agent or changes its origin.
 
+import { OWNER_ALIAS } from '../../../shared/model/people.ts';
 import type { Db } from '../../db/database.ts';
 import { KvRepo } from '../../store/kv.ts';
 import type { Entry, Version } from './feed.ts';
@@ -26,7 +27,8 @@ export function missingAt({ l, at, by }: Version, here: State): string {
 }
 
 /** Once on upgrade: earlier apps kept the origin but not the mark. The empty defaults of a remote company
- * agent can be the member's copy. Never infer that from the defaults alone, nor for an agent moved here. */
+ * agent can be the member's copy. A previous CEO can have older settings instead, with the member's
+ * spelling of the founder. Never infer that from the defaults alone, nor for an agent moved here. */
 export function markEarlier(db: Db, now: () => number): void {
   const kv = new KvRepo(db);
   if (kv.has('sync.feed', 'agentSetup')) return;
@@ -35,7 +37,8 @@ export function markEarlier(db: Db, now: () => number): void {
       `SELECT f.*, a.model_policy, a.person_manager_id FROM feed f JOIN agents a ON a.id = f.id
        JOIN kv k ON k.ns = 'sync.origin' AND k.key = 'agents/' || f.id
        WHERE f.kind = 'agents' AND f.gone = 0 AND a.device_id IS NOT NULL
-       AND a.model_policy = '{}' AND a.permissions = '{}' AND a.budget = '{}'`);
+       AND (a.created_by = ? OR a.person_manager_id = ? OR (a.model_policy = '{}' AND a.permissions = '{}' AND a.budget = '{}'))`,
+      [OWNER_ALIAS, OWNER_ALIAS]);
     for (const row of rows) db.run("UPDATE feed SET h = ? WHERE kind = 'agents' AND id = ?", [missingAt(row, row), row.id]);
     kv.set('sync.feed', 'agentSetup', true, now());
   });

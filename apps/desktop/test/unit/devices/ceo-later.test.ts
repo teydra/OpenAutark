@@ -61,7 +61,11 @@ async function company() {
   const role = async (next: Role) => {
     const hers = { ...net.member(PER_LENA), role: next };
     net.users.set(hers.n, hers); // link() copies this list back to both PCs
-    for (const pc of [a, e]) pc.numbers.know({ list: 'users', entry: hers });
+    for (const pc of [a, e]) {
+      pc.numbers.know({ list: 'users', entry: hers });
+      // Once a CEO has the people row, that row says their role to the real numbers island.
+      pc.h.db.run('UPDATE people SET scopes = ? WHERE id = ?', [JSON.stringify(next === 'ceo' ? { role: next } : {}), PER_LENA]);
+    }
     lists.put({ list: 'users', entry: hers });
     settleAll(e.h.db, lists); // as service.ts does when lists came
     if (next === 'ceo') link(a, e); else link(a, e, PER_LENA);
@@ -152,6 +156,25 @@ test('a rename before the full row waits across a restart, then travels with the
     assert.equal(pc.h.org.require(MIRA).name, 'Maria');
     assert.deepEqual({ ...setupOf(pc) }, full);
   }
+});
+
+test('the first pull after an upgrade also asks for the agent an earlier app already passed', async () => {
+  const { net, a, e, role } = await company();
+  net.part(a, e);
+  await role('ceo');
+  // Earlier app: a member copy, no setup mark, already through the list as a CEO.
+  const kv = new KvRepo(e.h.db);
+  kv.delete('sync.feed', 'agentSetup');
+  e.h.db.run("UPDATE feed SET h = '' WHERE kind = 'agents' AND id = ?", [MIRA]);
+  kv.set('sync.pos', a.id, {
+    after: a.sync.core.feed.latest(), epoch: a.sync.core.feed.epoch() + '.other', retry: [], first: false,
+    ownRow: true, cleared: true, terms: true, back: true, deviceUse: true, plans: true,
+  }, 0);
+  e.restart();
+  net.together(a, e);
+  relink(net);
+  await settle();
+  assert.deepEqual({ ...setupOf(e) }, full);
 });
 
 test('a CEO who was a member again gets the model chosen meanwhile', async () => {
