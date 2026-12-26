@@ -36,10 +36,10 @@ export interface OpenWork { agentId: string; open: number; held?: HeldWork }
 export interface EventMap {
   // chats / messages
   'conversation.upserted': ConversationSummary;
-  'conversation.removed': { id: string };
-  'message.created': Message;
-  'message.updated': Message;
-  'message.removed': { id: string; conversationId: string };
+  'conversation.removed': { id: string; chatRef?: string };
+  'message.created': Message & { chatRef?: string };
+  'message.updated': Message & { chatRef?: string };
+  'message.removed': { id: string; conversationId: string; chatRef?: string };
   /** The chat's messages from before this time went at the daily clean-up (runtime/chat/old-lines.ts). */
   'messages.oldRemoved': { conversationId: string; chatRef?: string; before: number };
   /** B-081: the ringing and running calls changed (shared/model/call.ts LiveCall; topic 'chats': every device of the person). */
