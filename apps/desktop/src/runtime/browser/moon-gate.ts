@@ -11,8 +11,8 @@ import type { MoonCommand } from '../moonwalk/types.ts';
 import type { ToolContext } from '../tools/types.ts';
 import { commitAsks, commitVerdict, mayCommit, type CommitStep } from './commit-gate.ts';
 
-/** What the gate says to one command: go (with what must still stand there), or the line that refuses it. */
-export interface MoonVerdict { blocked?: string; expect?: ExpectedTarget }
+/** A target can disappear between looks. Only the app's refusal (blocked) ends the whole job. */
+export interface MoonVerdict { blocked?: string; retry?: string; expect?: ExpectedTarget }
 /** `read` tells what the command would press; null when that thing is gone. */
 export type MoonGate = (command: MoonCommand, read: () => Promise<TargetRead | null>) => Promise<MoonVerdict>;
 
@@ -32,7 +32,7 @@ export function commitSteps(command: MoonCommand): CommitStep[] {
   switch (command.do) {
     case 'upload': case 'drag': case 'path': case 'press': steps.push({ action: 'click' }); break;
     case 'double': steps.push({ action: 'double_click' }); break;
-    case 'key': steps.push(keyStep(command.keys ?? '')); break;
+    case 'key': steps.push({ ...keyStep(command.keys ?? ''), ...(command.submit ? { submit: true } : {}) }); break;
     case 'type': case 'add': case 'change': case 'secret': case 'write':
       steps.push({ action: 'type', value: command.text ?? '' });
       if (command.enter) steps.push({ action: 'press', key: 'Enter', submit: true });
@@ -55,15 +55,15 @@ export function moonGate(ctx: ToolContext): MoonGate {
       target = await read();
     } catch (error) {
       if (error instanceof WorkforceError && error.code === 'conflict') throw error; // the person has the tab: that is no refusal
-      return { blocked: unread(error instanceof Error ? error.message : String(error)) };
+      return { retry: unread(error instanceof Error ? error.message : String(error)) };
     }
     if (!target) {
-      return { blocked: command.n === undefined ? unread('what has the focus could not be read') : `${command.n} is not on the page any more` };
+      return { retry: command.n === undefined ? unread('what has the focus could not be read') : `${command.n} is not on the page any more` };
     }
     let expect: ExpectedTarget | undefined;
     for (const step of steps) {
       const verdict = await commitVerdict(ctx, step, async () => target);
-      if (verdict.blocked) return { blocked: verdict.blocked };
+      if (verdict.blocked !== undefined) return { blocked: verdict.blocked };
       expect = verdict.expect ?? expect;
     }
     return expect ? { expect } : {};

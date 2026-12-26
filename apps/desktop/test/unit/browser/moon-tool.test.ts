@@ -77,6 +77,80 @@ test('one job in this chat on the chosen tab; the model and the report get no pr
   assert.equal(info.dollars, spend[0] ?? 0);
 });
 
+// A field outside a form with no messaging words: the app only knows Enter submits from the worker's s command.
+async function composer(first: string, refusal?: string) {
+  const draft = { n: 101, i: 1, kind: 'field', state: 'empty', name: 'Draft', what: 'Draft', how: '', to: '', enter: null };
+  const view: MoonView = {
+    ...page, head: 'Notes', lines: ['[100 Send] [field 101 Draft]'], focus: draft.n,
+    things: [{ ...draft, n: 100, i: 0, name: 'Send', what: 'Send', state: '', kind: '' }, draft],
+  };
+  const t = toolCtx({ side: async ({ moon }) => {
+    const { call } = moon!;
+    if (call.op === 'aim') {
+      const target = call.n === draft.n
+        ? { role: 'textbox', name: draft.name, inputType: 'text', inForm: false, focusEditable: false, url }
+        : { role: 'button', name: 'Send', url };
+      return { ok: true, moon: { target } };
+    }
+    if (call.op === 'do' && call.step.do === 'type') draft.state = '"Hello"';
+    return { ok: true, moon: call.op === 'look' || call.op === 'settle' ? { view } : {} };
+  } });
+  const h = await company([entered('acc_key', 'anthropic')]);
+  const asked: string[] = [];
+  Object.assign(h.services, {
+    host: t.services.host, secrets: { redact: (s: string) => s.replaceAll('test-marker', '[masked]') },
+    security: {
+      check: () => refusal ? 'ask' : 'open',
+      gate: async ({ capability, summary }: { capability: string; summary: string }) => {
+        asked.push(capability + ': ' + summary);
+        return { ok: false, text: refusal };
+      },
+    },
+  });
+  const workers: string[] = [];
+  const mock = provider(({ body }) => {
+    const input = JSON.stringify(body.messages);
+    if (!input.includes('TODAY:')) return answered('final yes'); // both independent checks agree
+    workers.push(input);
+    return answered(workers.length === 1 ? first : refusal ? '= "Sent."' : 'x "Stopped."');
+  });
+  const tool = moonTool(scriptBrowser().browser, new Places(), { fetch: mock.fetch, pause: noPause });
+  const out = await tool.run({ job: 'Send Hello.', where: 'chat' }, { ...t.ctx, services: h.services });
+  const calls = t.sideCalls.map((c) => c.moon!.call);
+  assert.equal(calls.at(-1)?.op, 'end');
+  const inputs = calls.flatMap((c) => c.op === 'do' ? [c.step.do] : []);
+  return { asked, workers, inputs, out };
+}
+
+test('a gate refusal stops queued commands and later workers, keeping the previous input and redacting the reason', async () => {
+  const { asked, workers, inputs, out } = await composer('t 101 "Hello"\n100\nk Enter\n= "Sent."', 'Declined: test-marker');
+  assert.equal(asked.length, 1);
+  assert.match(asked[0]!, /^message: .*click "Send"/);
+  assert.equal(workers.length, 1);
+  assert.deepEqual(inputs, ['type']);
+  assert.equal((out.structured as { end: string }).end, 'stopped');
+  assert.match(textOf(out), /STOPPED: Declined: \[masked\]/);
+  assert.match(textOf(out), /What was done: wrote "Hello" into Draft/);
+  assert.doesNotMatch(JSON.stringify(out), /Sent\.|test-marker/);
+});
+
+test('s submits even in a custom single-line field: Ask sees the split Enter, the tab only gets the draft', async () => {
+  const { asked, workers, inputs, out } = await composer('s 101 "Hello"\n100\n= "Sent."', 'Still waiting for approval.');
+  assert.equal(asked.length, 1);
+  assert.match(asked[0]!, /^message: .*press Enter "Draft".*marks it as submit/);
+  assert.deepEqual(inputs, ['type']);
+  assert.equal(workers.length, 1);
+  assert.match(textOf(out), /STOPPED: Still waiting for approval/);
+  assert.match(textOf(out), /What was done: wrote "Hello" into Draft/);
+});
+
+test('a double-click in the preview never reaches the tab and the worker hears why', async () => {
+  const { workers, inputs } = await composer('o 100');
+  assert.deepEqual(inputs, []);
+  assert.equal(workers.length, 2);
+  assert.match(workers[1]!, /NOT DONE: No double-clicks in this preview/);
+});
+
 test('a work stand-in alone is not the measured check pair; no page or model call, even for a read', async () => {
   const t = toolCtx({ side: async () => ({ ok: false }) });
   const h = await company([plan('acc_plan', 'codex')]);

@@ -8,6 +8,7 @@
 
 import { isTrouble } from './guard.ts';
 import { nameOf } from './job-press.ts';
+import { MoonRefused } from './job-refused.ts';
 import type { MoonEnd, MoonResult } from './job-result.ts';
 import { notYet, place } from './job-shown.ts';
 import { isHidden, pageText } from './job-text.ts';
@@ -40,7 +41,10 @@ class Walk extends JobState {
     try {
       await this.walk();
     } catch (error) {
-      if (error instanceof Stopped) {
+      if (error instanceof MoonRefused) {
+        this.held += 1;
+        this.end = { end: 'stopped', fixed: true, answer: error.message };
+      } else if (error instanceof Stopped) {
         this.end = { end: 'stopped', answer: 'The job was stopped from outside. What stands below was done before that; the rest was not.' };
       } else {
         const why = error instanceof Error ? error.message : String(error);
@@ -232,14 +236,20 @@ class Walk extends JobState {
     const broke: unknown[] = [];
     this.looks.guess(this.at);
     const onLine = (line: string): void => {
-      chain = chain.then(() => (broke.length ? undefined : this.line(line))).catch((error: unknown) => { broke.push(error); });
+      chain = chain.then(() => (broke.length ? undefined : this.line(line))).catch((error: unknown) => {
+        broke.push(error);
+        if (error instanceof MoonRefused) this.over.abort(); // stop a worker still streaming commands
+      });
     };
     let text: string;
     try {
       text = await this.wait(this.ask({ role: 'work', system: RULES, messages: this.messages, onLine }, this.bill));
-    } finally {
+    } catch (error) {
       await chain;
+      // Cancelling the worker must not hide the gate's reason for stopping it.
+      throw broke[0] instanceof MoonRefused ? broke[0] : error;
     }
+    await chain;
     if (broke.length) throw broke[0];
     this.note({ call: this.bill.at(-1), user: content, answer: text });
     this.messages.push({ role: 'assistant', content: text || '(nothing)' });

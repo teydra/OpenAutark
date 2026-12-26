@@ -8,6 +8,7 @@
 import type { ExpectedTarget } from '../../shared/model/commit-target.ts';
 import type { MoonAnswer, MoonCall, MoonRun, MoonStep, MoonView } from '../../shared/model/moon-call.ts';
 import { MoonVeil } from '../../shared/model/moon-veil.ts';
+import { MoonRefused } from '../moonwalk/job-refused.ts';
 import type { MoonCommand, MoonDialog, MoonLook, MoonPage } from '../moonwalk/types.ts';
 import { address } from '../moonwalk/words.ts';
 import type { MoonGate } from './moon-gate.ts';
@@ -122,7 +123,7 @@ export class MoonTabPage implements MoonPage {
 
   /** The command as the tab's side takes it, or why it can't be one. */
   private step(command: MoonCommand): MoonStep | string {
-    const given = Object.fromEntries(Object.entries(command).filter(([, value]) => value !== undefined)) as unknown as MoonStep;
+    const given = Object.fromEntries(Object.entries(command).filter(([key, value]) => key !== 'submit' && value !== undefined)) as unknown as MoonStep;
     const text = command.text ?? '';
     if (command.do === 'address') {
       const whole = command.whole ?? address(text, this.raw);
@@ -135,13 +136,14 @@ export class MoonTabPage implements MoonPage {
     return given;
   }
 
-  /** Asks the app's gate. A line: it said no; else what must still stand there when the command runs. */
+  /** Only a missing or unreadable target goes back to the worker. A refusal stops the job. */
   private async allowed(command: MoonCommand): Promise<string | ExpectedTarget | undefined> {
     const { gate } = this.options;
     if (!gate || this.ask) return undefined; // a dialog of the page has OK and Cancel and nothing the gate could read
     const { n } = command;
-    const { blocked, expect } = await gate(command, async () => (await this.call({ op: 'aim', ...(n === undefined ? {} : { n }), seen: this.seen })).target ?? null);
-    return blocked ?? expect;
+    const { blocked, retry, expect } = await gate(command, async () => (await this.call({ op: 'aim', ...(n === undefined ? {} : { n }), seen: this.seen })).target ?? null);
+    if (blocked !== undefined) throw new MoonRefused(blocked || 'The app did not approve this step.');
+    return retry ?? expect;
   }
 
   // ---- what came back ----
