@@ -408,7 +408,7 @@ declare module '../api/methods.ts' {
     /** The next sound of one person's turn (base64, 16 kHz PCM16), `at` ms into the recording; `done` closes the turn. */
     'calls.recordSpeech': { params: { id: string; piece?: number; turn: number; name: string; at: number; data?: string; done?: boolean }; result: { ok: true } };
     /** The recording ends; its sound, transcript and summary come into the call's chat. */
-    'calls.recordStop': { params: { id: string }; result: { ok: true } };
+    'calls.recordStop': { params: { id: string; durationMs?: number }; result: { ok: true } };
     /** B-081: the person says no to a ringing call (any device): the row ends declined and the agent hears it. */
     'calls.decline': { params: { callId: string }; result: { ok: true } };
     /** B-081: the ringing and running calls (also pushed as the event calls.live on topic chats). */

@@ -22,8 +22,8 @@ import { settings } from '../lib/store.ts';
 import { pushToast } from '../lib/toasts.ts';
 import { guestRoom } from './guest-host.ts';
 import { openOwnMicrophone } from './own-microphone.ts';
-import { recordingPieces } from './recording-pieces.ts';
-import { RecordingFeed } from './recording-feed.ts';
+import { recordingEnd } from './recording-end.ts';
+import type { RecordingFeed } from './recording-feed.ts';
 
 const SOUND_TYPE = 'audio/webm;codecs=opus';
 /** Speech in mono: about 11 MB an hour. */
@@ -106,11 +106,17 @@ class CallMix {
     this.feed = feed;
   }
 
-  /** Lets the browser hand over its last piece, then closes every source. */
-  async end(): Promise<void> {
+  /** Stop all sources at the tap. The last WebM piece still comes before the browser's stop event. */
+  async end(): Promise<number> {
+    const durationMs = Math.max(0, Math.round(performance.now() - this.startedAt));
     const { recorder } = this;
-    if (recorder && recorder.state !== 'inactive') await new Promise<void>((done) => { recorder.onstop = () => done(); recorder.onerror = () => done(); recorder.stop(); });
+    const last = recorder && recorder.state !== 'inactive' ? new Promise<void>((done) => {
+      recorder.onstop = () => done();
+      recorder.onerror = () => done();
+    }) : undefined;
     this.close();
+    if (last) await last;
+    return durationMs;
   }
 
   close(): void {
@@ -178,25 +184,15 @@ export async function startRecording(conversationId: string, callId: string, wis
     let over = false;
     let off = () => undefined as void;
     const ended = () => { over = true; off(); stop = undefined; if (ownRecording.peek()?.id === id) ownRecording.value = null; };
-    const feed = new RecordingFeed({
-      ...recordingPieces(rpc.call, id, numbered),
-      // A late failure of a last piece must not take away the next recording's Stop.
-      failed: (error) => { if (!over) { ended(); mix.close(); tellEnd(error); } },
+    const { feed, finish, forget } = recordingEnd(callId, id, numbered, {
+      call: rpc.call, end: () => mix.end(), close: () => mix.close(), ended, tellEnd,
     });
-    try { mix.begin(feed); } catch (error) { void rpc.call('calls.recordStop', { id }).catch(() => undefined); throw error; }
-    ownRecording.value = { conversationId, callId, id };
-    /** `left`: the runtime ends it by itself; the last piece is still tried. */
-    const finish = async (left: boolean) => {
-      if (over) return;
-      ended();
-      await mix.end();
-      await feed.end();
-      if (!left) await rpc.call('calls.recordStop', { id }); // also when the last piece failed: its error says why
-    };
+    try { mix.begin(feed); } catch (error) { forget(); void rpc.call('calls.recordStop', { id }).catch(() => undefined); throw error; }
     stop = () => finish(false);
+    ownRecording.value = { conversationId, callId, id };
     off = effect(() => {
       const here = inCallHere(conversationId) && liveCalls.value.some((call) => call.callId === callId && call.state === 'running');
-      if (!here) void finish(true).catch(() => undefined);
+      if (!here) void finish(true);
     });
     if (over) off();
     if (noMic) pushToast({ title: 'Your microphone is not in the recording', body: 'It could not be opened. Everybody else is recorded.', tone: 'error' });

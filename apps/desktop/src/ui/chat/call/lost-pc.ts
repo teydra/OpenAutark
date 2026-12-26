@@ -17,6 +17,7 @@ import { samePhone } from '../../../shared/model/same-phone.ts';
 import { CALL_LOST } from '../../../shared/voice/conversation-parts.ts';
 import type { rpc } from '../../lib/rpc.ts';
 import { UNLINKED_PHONE, connectionFailure, errorText } from '../../lib/rpc-error.ts';
+import { beforeLeaving } from '../../meeting/recording-end.ts';
 import { callLinkLost } from './call-link.ts';
 import { startLeft } from './start-turn.ts';
 import { leaving } from './stay.ts';
@@ -38,6 +39,8 @@ export function watchLostPc(gone: () => void): () => void {
  */
 export async function leaveCall(call: typeof rpc.call, callId: string, dropped = false): Promise<unknown> {
   const over = { ...leaving(callId), ...(dropped ? { dropped: true as const } : {}) }; // said again it means this stay, also when the person is back by then
+  const drain = !dropped && beforeLeaving(callId);
+  if (drain) await drain;
   try { return await call('calls.end', over); } catch (error) {
     if (connectionFailure(error)) onceLinked(error, () => { void call('calls.end', over).catch(() => undefined); });
     throw error;

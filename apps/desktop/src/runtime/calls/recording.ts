@@ -144,10 +144,10 @@ export class Recordings {
   }
 
   /** The person stops it; the message comes when the last turns are heard. */
-  async stop(id: string, deviceKey: string): Promise<void> {
+  async stop(id: string, deviceKey: string, durationMs?: number): Promise<void> {
     const rec = this.running(id, deviceKey);
     await rec.writes;
-    this.finish(rec, 'stopped');
+    this.finish(rec, 'stopped', undefined, rec.piece ? durationMs : undefined);
   }
 
   /** Start-up: what a crash, a power loss or a stop left is finished from what is on the disk. Returns how many. */
@@ -257,10 +257,13 @@ export class Recordings {
     try { await append(rec, line); } catch (error) { this.s.log.warn('call recording log not written', { recording: rec.start.id, error: String(error) }); }
   }
 
-  private finish(rec: Recording, why: Why, who?: string): void {
+  private finish(rec: Recording, why: Why, who?: string, durationMs?: number): void {
     if (rec.end || this.stopped) return;
     this.options.timers.clear(rec.idle);
-    rec.end = { why, at: why === 'quiet' || why === 'restart' ? rec.lastAt : this.s.clock.now(), ...(who ? { who } : {}) };
+    // The last pieces can arrive seconds after Stop. The capture's length never includes that wait or exceeds our own clock.
+    const now = this.s.clock.now();
+    const at = durationMs === undefined ? now : Math.min(now, rec.start.startedAt + Math.max(0, durationMs));
+    rec.end = { why, at: why === 'quiet' || why === 'restart' ? rec.lastAt : at, ...(who ? { who } : {}) };
     this.s.log.info('call recording ended', { recording: rec.start.id, why, turns: rec.turns.size, bytes: rec.bytes });
     this.waitNoMore();
     this.toChat(rec);

@@ -4,6 +4,8 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { LOST_TEXT } from '../../../src/ui/lib/rpc-error.ts';
+import { leaveCall } from '../../../src/ui/chat/call/lost-pc.ts';
+import { beforeLeaving, recordingEnd } from '../../../src/ui/meeting/recording-end.ts';
 import { RecordingFeed } from '../../../src/ui/meeting/recording-feed.ts';
 import { recordingPieces } from '../../../src/ui/meeting/recording-pieces.ts';
 
@@ -79,4 +81,68 @@ for (const silent of [true, false]) test('three losses in a row end the recordin
   assert.deepEqual(calls.map(({ input }) => input.piece), [1, 1, 1]);
   assert.equal(errors.length, 1);
   assert.match(String(errors[0]), silent ? /did not answer/ : /was lost/);
+});
+
+function ending(callId: string, end: () => Promise<number>, numbered = true) {
+  const calls: string[] = [];
+  const errors: unknown[] = [];
+  const call = (async (method: string) => { calls.push(method); return { ok: true }; }) as Parameters<typeof leaveCall>[0];
+  const recording = recordingEnd(callId, 'r', numbered, {
+    call, end, close: () => {}, ended: () => { calls.push('ended'); }, tellEnd: (error) => { errors.push(error); },
+  });
+  return { ...recording, calls, errors, leave: (id = callId, dropped = false) => leaveCall(call, id, dropped) };
+}
+
+test('End does not wait for another call, a failed start or an older PC', async () => {
+  const now = ending('live', async () => 400);
+  const old = ending('old', async () => 400, false);
+  assert.equal(beforeLeaving('old'), undefined);
+  const other = now.leave('other');
+  const dropped = now.leave('live', true);
+  const legacy = old.leave();
+  assert.deepEqual(now.calls, ['calls.end', 'calls.end'], 'both asks went at once');
+  assert.deepEqual(old.calls, ['calls.end']);
+  await Promise.all([other, dropped, legacy, old.finish(true), now.finish(false)]);
+  assert.deepEqual(old.calls, ['calls.end', 'ended'], 'an older PC still stops on leave');
+  assert.equal(beforeLeaving('live'), undefined);
+});
+
+test('Stop already waits for the browser: End shares its last pieces, and the next recording keeps its Stop', async () => {
+  let last = () => {};
+  const old = ending('same', () => new Promise<number>((resolve) => { last = () => resolve(123); }));
+  const stopped = old.finish(false);
+  const left = old.leave();
+  assert.deepEqual(old.calls, ['ended']);
+  const next = ending('same', async () => 300);
+  last();
+  await Promise.all([stopped, left]);
+  assert.deepEqual(old.calls, ['ended', 'calls.recordStop', 'calls.end']);
+  await next.leave();
+  assert.deepEqual(next.calls, ['ended', 'calls.recordStop', 'calls.end']);
+  assert.equal(beforeLeaving('same'), undefined);
+});
+
+test('a recorder that never stops cannot hold a hang-up past seven seconds', async (t) => {
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  const r = ending('stuck', () => new Promise<number>(() => {}));
+  const left = r.leave();
+  t.mock.timers.tick(6999);
+  await flush();
+  assert.deepEqual(r.calls, ['ended']);
+  t.mock.timers.tick(1);
+  await left;
+  assert.deepEqual(r.calls, ['ended', 'calls.end']);
+  assert.equal(beforeLeaving('stuck'), undefined);
+  assert.equal(r.errors.length, 1);
+  assert.match(String(r.errors[0]), /may be missing/);
+});
+
+test('the last piece fails: say it once and let the call end anyway', async () => {
+  const r = ending('failed', async () => 400);
+  r.feed.sound(async () => { throw new Error('No last bytes'); });
+  await r.leave();
+  assert.deepEqual(r.calls, ['ended', 'calls.recordStop', 'calls.end']);
+  assert.equal(r.errors.length, 1);
+  assert.match(String(r.errors[0]), /No last bytes/);
+  assert.equal(beforeLeaving('failed'), undefined);
 });

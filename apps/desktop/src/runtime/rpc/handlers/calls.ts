@@ -278,11 +278,12 @@ export function register(table: HandlerTable): void {
   table.add('calls.recordStop', { agent: 'person', secure: true, params: {
     type: 'object',
     description: 'Ends a recording; its sound, transcript and summary come into the call\'s chat.',
-    properties: { id: { type: ['string', 'null'], maxLength: 64 } },
+    properties: { id: { type: ['string', 'null'], maxLength: 64 }, durationMs: { type: ['number', 'null'] } },
     additionalProperties: false,
   } }, async (params, ctx) => {
     const { device, found } = recordings(ctx);
-    await found.stop(text(input(params), 'id', { max: 64 }), device.key);
+    const o = input(params);
+    await found.stop(text(o, 'id', { max: 64 }), device.key, optNum(o, 'durationMs', { min: 0, max: Number.MAX_SAFE_INTEGER }));
     return { ok: true };
   });
   table.add('calls.decline', { agent: 'open', params: {

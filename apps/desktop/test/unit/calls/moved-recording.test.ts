@@ -57,7 +57,7 @@ for (const room of [true, false]) test(`${room ? 'a meeting' : 'a chat\'s call'}
   } else {
     assert.deepEqual(await answer(p, 'calls.recordAudio', { id: started.id, data: 'AAAA' }), { ok: true }, 'an older page still records');
   }
-  assert.deepEqual(await answer(p, 'calls.recordStop', { id: started.id }), { ok: true });
+  assert.deepEqual(await answer(p, 'calls.recordStop', { id: started.id, ...(room ? { durationMs: 1200 } : {}) }), { ok: true });
   const signs = () => [p.a, p.b].map((one) => p.record(one, p.callId).recording);
   for (let i = 0; i < 300 && signs().some(Boolean); i++) { await new Promise((go) => setTimeout(go, 10)); await settle(); } // its end is on the disk first (recording.ts bring)
   assert.deepEqual(signs(), [undefined, undefined], 'the sign goes with its end');
