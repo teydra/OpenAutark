@@ -822,7 +822,7 @@ final class TodoButton {
             shared.leave(); // what the page made a task of, or he deleted there, while the phone was locked
             restSoon();
             syncDraft();
-            if (look == Look.PANEL && !locked) shots.open(); // opened on the lock screen: watching starts with the unlock
+            if (look == Look.PANEL) { if (locked) shots.stop(); else shots.open(); } // nothing from behind the lock: watching starts anew with the unlock
             boolean moved = quickPlace != null && !quickPlace.equals(company())
                     || openRow != null && !company().equals(openPlace);
             if (locked || moved) {
