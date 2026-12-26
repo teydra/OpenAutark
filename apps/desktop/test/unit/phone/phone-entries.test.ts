@@ -10,7 +10,7 @@ import { AdbOpen } from '../../../src/runtime/phone/adb-open.ts';
 import { AppPhones } from '../../../src/runtime/phone/app-driver.ts';
 import type { PhoneEntries, PhoneEntry, PhoneOpenTarget, PhoneState } from '../../../src/runtime/phone/driver.ts';
 import { mergedPhones } from '../../../src/runtime/phone/drivers.ts';
-import { CUT_KEPT_MS, entriesOf, ENTRIES_KEPT_MS, entryMemory, joinEntries, openedOf, readBoth } from '../../../src/runtime/phone/entries.ts';
+import { entriesOf, joinEntries, openedOf, readBoth } from '../../../src/runtime/phone/entries.ts';
 import { NEEDS_SHORTCUTS_APP } from '../../../src/runtime/phone/old-app.ts';
 import { SETTINGS_PAGES } from '../../../src/runtime/phone/settings-pages.ts';
 import type { PhoneUseRequest } from '../../../src/shared/api/methods-phone.ts';
@@ -315,8 +315,6 @@ const READ: PhoneEntries = {
   shortcuts: [{ package: CHAT, id: 'new_chat', label: 'New chat', intent: `intent:#Intent;action=x;component=${CHAT}/.Compose;end` }, { package: CHAT, id: 'person', label: 'New person', opens: 'org.example.people' }],
   cut: true,
 };
-/** The same from a phone that answered everything. */
-const WHOLE: PhoneEntries = { apps: READ.apps, settings: READ.settings, shortcuts: READ.shortcuts };
 
 test('the Autark app\'s answer: only what has the shape and was asked for; no shortcut that calls or does not say which app it opens, and one into another app without its intent', () => {
   assert.deepEqual(entriesOf(ANSWER), READ);
@@ -331,55 +329,6 @@ test('both sides make one list: the app\'s words stand, what only ADB lists says
   assert.deepEqual((await readBoth(async () => READ, fails)).apps, READ.apps);
   assert.equal((await readBoth(fails, async () => adb)).shortcuts[0].way, 'adb');
   await assert.rejects(readBoth(fails, async () => undefined), /off/);
-});
-
-test('a side that failed or came too late is a hole in the list; ADB holds up a list that is there only for a while', async () => {
-  const adb: PhoneEntries = { apps: [], settings: [], shortcuts: [{ package: CHAT, id: 'dynamic', label: 'Draft' }] };
-  const app = async () => WHOLE;
-  const fails = (code: 'unavailable' | 'cancelled', message = 'off') => async (): Promise<never> => { throw new WorkforceError(code, message); };
-  const slow = (ms: number) => () => new Promise<PhoneEntries>((done) => { setTimeout(done, ms, adb); });
-  const cut = async (...sides: Parameters<typeof readBoth>) => (await readBoth(...sides)).cut;
-  assert.equal(await cut(app, async () => adb), undefined);
-  assert.equal(await cut(app, async () => undefined), undefined, 'ADB does not reach this phone: nothing was asked there');
-  assert.equal(await cut(app, fails('unavailable')), true);
-  assert.equal(await cut(fails('unavailable'), async () => adb), true);
-  assert.equal(await cut(fails('unavailable', NEEDS_SHORTCUTS_APP), async () => adb), undefined, 'an app too old for the list says no more when it is asked again');
-  assert.deepEqual(await readBoth(app, slow(300), 20), { ...WHOLE, cut: true });
-  assert.equal((await readBoth(fails('unavailable'), slow(60), 20)).shortcuts[0].id, 'dynamic', 'alone it gets its whole time');
-  await assert.rejects(readBoth(app, fails('cancelled')), { code: 'cancelled' });
-});
-
-test('a list is kept for a short while, read again when asked fresh, and two at once read it once', async () => {
-  let now = 0;
-  let read = 0;
-  const list = entryMemory(() => now);
-  const ask = (fresh?: boolean, phone = 'a') => list(phone, async () => { read++; return WHOLE; }, fresh);
-  assert.deepEqual((await Promise.all([ask(), ask()])).map((entries) => entries.cached), [undefined, undefined]);
-  assert.equal(read, 1);
-  now = ENTRIES_KEPT_MS - 1;
-  assert.equal((await ask()).cached, true);
-  await ask(false, 'b');
-  assert.equal(read, 2, 'each phone has its own');
-  assert.equal((await ask(true)).cached, undefined);
-  now += ENTRIES_KEPT_MS;
-  assert.equal((await ask()).cached, undefined);
-  assert.equal(read, 4);
-});
-
-test('a list with a hole is read again sooner, and the list of a phone that is gone does not stay', async () => {
-  let now = 0;
-  const kept = new Map();
-  const list = entryMemory(() => now, kept);
-  const ask = async (entries: PhoneEntries, phone = 'a') => (await list(phone, async () => entries)).cached;
-  await ask(READ);
-  await ask(WHOLE, 'gone');
-  now = CUT_KEPT_MS - 1;
-  assert.equal(await ask(WHOLE), true, 'long enough to open what it holds');
-  now = CUT_KEPT_MS;
-  assert.equal(await ask(WHOLE), undefined);
-  now = ENTRIES_KEPT_MS;
-  assert.equal(await ask(WHOLE), true, 'a whole one stays');
-  assert.deepEqual([...kept.keys()], ['a']);
 });
 
 const tick = () => new Promise((resolve) => setImmediate(resolve));
@@ -408,7 +357,7 @@ function twoWays() {
     if (leaves) bus.emit('phoneUse.attached', { deviceId: APP, on: false });
     return request;
   };
-  return { phones, merged: mergedPhones(adb, phones), over, answer, reads: () => read };
+  return { bus, phones, merged: mergedPhones(adb, phones), over, answer, reads: () => read };
 }
 
 test('through the Autark app: it is asked for the known pages, opens one entry with nothing beside it, and a place is its key', async () => {
@@ -462,4 +411,25 @@ test('an app too old for the list still leaves what ADB lists', async () => {
   const reading = merged.entries!(APP);
   await answer({ error: { code: 'bad_request', message: 'Unknown step shortcuts.' } });
   assert.deepEqual([(await reading).shortcuts, (await reading).cut], [[{ package: CHAT, id: 'dynamic', label: 'Draft', way: 'adb' }], undefined]);
+});
+
+test('the phone refuses a refresh: neither the other list nor the previous one stands in for it', async () => {
+  const { merged, answer } = twoWays();
+  const first = merged.entries!(APP);
+  await answer({ result: ANSWER });
+  await first;
+  const refused = assert.rejects(merged.entries!(APP, undefined, true), { code: 'unavailable', details: { filesOff: true } });
+  await answer({ error: { code: 'off', message: 'Phone use is off.' } });
+  await refused;
+  const next = merged.entries!(APP);
+  await answer({ result: ANSWER });
+  assert.equal((await next).cached, undefined);
+});
+
+test('phone use goes off while the list is pending: even a successful answer stays private', async () => {
+  const { merged, answer, bus } = twoWays();
+  const denied = assert.rejects(merged.entries!(APP), /Phone use is off/);
+  await answer({ result: ANSWER });
+  bus.emit('phoneUse.attached', { deviceId: APP, on: true, model: 'Pixel 8', ready: false });
+  await denied;
 });

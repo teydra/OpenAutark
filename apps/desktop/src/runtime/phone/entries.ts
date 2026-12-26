@@ -85,18 +85,27 @@ interface Side { list?: PhoneEntries; failed?: unknown }
 const side = (reading: Promise<PhoneEntries | undefined>): Promise<Side> => reading.then((list) => ({ list }), (failed: unknown) => ({ failed }));
 const wasCancelled = (error: unknown): boolean => (error as { code?: unknown } | undefined)?.code === 'cancelled';
 
+/** A refusal belongs to the phone, not just the link that returned it. The app maps "off" to filesOff. */
+export class PhoneRouteRefused extends WorkforceError {
+  constructor(message: string) { super('unavailable', message); }
+}
+const refused = (error: unknown): boolean => {
+  const why = error as { code?: string; details?: { filesOff?: boolean } } | undefined;
+  return error instanceof PhoneRouteRefused || why?.code === 'forbidden' || why?.details?.filesOff === true;
+};
+
 /** One phone's list from both sides at once. One side is enough; with none the Autark app's own reason stands. Once the app's list is there, ADB
  *  gets `more` ms to follow. A side that failed or came too late leaves a hole, and the list says so (`cut`); an app too old for it does not. */
 export async function readBoth(app: (() => Promise<PhoneEntries>) | undefined, adb: () => Promise<PhoneEntries | undefined>, more = ADB_MORE_MS): Promise<PhoneEntries> {
   const reading = side(app?.() ?? Promise.resolve(undefined));
   const other = side(adb());
   const one = await reading;
-  if (wasCancelled(one.failed)) throw one.failed;
+  if (wasCancelled(one.failed) || refused(one.failed)) throw one.failed;
   if (one.list?.iphone) return one.list;
   let timer: NodeJS.Timeout | undefined;
   const late = new Promise<Side>((done) => { if (one.list) timer = setTimeout(() => done({ failed: 'late' }), more); });
   const two = await Promise.race([other, late]).finally(() => clearTimeout(timer));
-  if (wasCancelled(two.failed)) throw two.failed;
+  if (wasCancelled(two.failed) || refused(two.failed)) throw two.failed;
   if (!one.list && !two.list) throw one.failed ?? two.failed ?? new WorkforceError('unavailable', NEEDS_SHORTCUTS_APP);
   const tooOld = one.failed instanceof WorkforceError && one.failed.message === NEEDS_SHORTCUTS_APP;
   const hole = two.failed !== undefined || (one.failed !== undefined && !tooOld);
@@ -106,19 +115,25 @@ export async function readBoth(app: (() => Promise<PhoneEntries>) | undefined, a
 /** One list per phone for ENTRIES_KEPT_MS, one with a hole for CUT_KEPT_MS; `fresh` reads it again. Two that ask at once wait for the same reading. */
 export function entryMemory(now: () => number = Date.now, kept = new Map<string, { at: number; entries: PhoneEntries }>()) {
   const reading = new Map<string, Promise<PhoneEntries>>();
-  return async (serial: string, read: () => Promise<PhoneEntries>, fresh = false): Promise<PhoneEntries> => {
+  return async function remember(serial: string, read: () => Promise<PhoneEntries>, fresh = false): Promise<PhoneEntries> {
     // Every phone's: one that is gone asks no more, and its list would stay.
     for (const [phone, { at, entries }] of kept) if (now() - at >= (entries.cut ? CUT_KEPT_MS : ENTRIES_KEPT_MS)) kept.delete(phone);
+    const running = reading.get(serial);
+    if (running) return running.catch((error: unknown) => {
+      if (!wasCancelled(error)) throw error;
+      return remember(serial, read, true); // the owner stopped; share the retry and handle its outcome too
+    });
     const known = kept.get(serial);
     if (!fresh && known) return { ...known.entries, cached: true };
-    const running = reading.get(serial);
-    if (running) return running.catch(() => read()); // the other one's run was cancelled: this one reads itself
     const mine = read();
     reading.set(serial, mine);
     try {
       const entries = await mine;
       kept.set(serial, { at: now(), entries });
       return entries;
+    } catch (error) {
+      if (refused(error)) kept.delete(serial);
+      throw error;
     } finally { reading.delete(serial); }
   };
 }
