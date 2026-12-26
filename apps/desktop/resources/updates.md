@@ -6,6 +6,9 @@ since the version its PC ran before, looks through its company and puts right wh
 here before it ships (the release check looks for it). A beta version (X.Y.Z-beta.N) has its own section; the official
 one after it names what came since its last beta, for who skips the betas reads their sections too.
 
+## 0.3.76-beta.11
+- On the phone your plans are rings in the top row, beside the new Settings gear: the plan each provider uses now on the outer ring, the ones that take over after it on the rings inside, each arc as long as what is left of it. A tap opens the list with name, percent and reset time; a tap on a plan opens its details. The plans and the Settings row are no longer in the profile menu. `usage.list` now names the plans in the order they are used. Nothing to repair.
+
 ## 0.3.76-beta.10
 - Quick access on phones is more exact: `phone.shortcuts` says when the phone did not answer everything and asks it again sooner, and it finds an app installed a moment ago. `phone.open` says so when it cannot tell whether the page came up.
 - A phone or browser fills faster in a company with many files (2.1.290): the PC went through its whole list of changes page by page, also through the files, of which a phone keeps nothing. So the first load was hundreds of empty answers, over a minute long with tens of thousands of files. Now it passes them in one step and sends only what the phone keeps. How it showed: a phone that had just joined such a company showed all of its chats and tasks only after a minute or more. The PC needs this version, the phone does not. Nothing to repair.

@@ -36,6 +36,7 @@ import { PACE, againIn } from '../../shared/flow/again.ts';
 import { engineFor, selectCandidates } from './candidates.ts';
 import { longWindow } from '../../shared/model/plan-quota.ts';
 import { planNames } from '../../shared/model/plan-names.ts';
+import { accountOrder } from '../../shared/model/account-order.ts';
 
 const MINUTE = 60_000;
 export const REFRESH_MS = { codex: 15_000, claude: MINUTE } as const;
@@ -95,7 +96,8 @@ export function usageSummaries(accounts: Account[], now: number, staleMs = STALE
     const first = selectCandidates(accounts, engine, now)[0];
     if (first) active.add(first.id);
   }
-  const plans = accounts.filter((account) => account.enabled && account.state !== 'needs_login' && readsUsage(account.provider));
+  // in the router's order, so a screen can show which plan comes after which
+  const plans = accountOrder(accounts.filter((account) => account.enabled && account.state !== 'needs_login' && readsUsage(account.provider)), now);
   const names = planNames(plans, PROVIDER_NAMES);
   return plans.map((account) => {
     const weekly = longWindow(account.limits, now);

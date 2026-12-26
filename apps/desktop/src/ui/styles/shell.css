@@ -332,7 +332,7 @@ button.profile-picture:is(:hover, :focus-visible) > .profile-picture-pencil { ba
 body:has(.mobile-shell) .popover .profile-line { margin-inline: -8px; }
 .profile-line > svg { position: absolute; top: 0; right: 0; overflow: visible; fill: none; stroke: var(--line); pointer-events: none; }
 .profile-line > .icon-button { position: absolute; top: 9px; right: 10px; z-index: 1; color: var(--secondary); }
-.profile-line.dips + div > .menu-section:first-child > :is(:first-child, .profile-quota:empty + *) { width: calc(100% - 54px); }
+.profile-line.dips + div > .menu-section:first-child > :first-child { width: calc(100% - 54px); }
 /* The companies on my other devices (CompanyTiles.tsx): small tiles, two in a row, grey until opened – not here yet. The strip
    lies under the opened one's row of two; a long sentence takes its whole width and the button stands under it. */
 .company-tiles-none { margin: 0; padding: 2px 12px 10px; color: var(--muted); font-size: calc(12px * var(--ui-text, 1)); line-height: 1.4; overflow-wrap: anywhere; }

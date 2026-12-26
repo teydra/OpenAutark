@@ -519,7 +519,7 @@ test('the profile menu: one menu for the PC and the phone', { timeout: 420_000 }
   };
   const plans = [usage('a1', 'claude', 'Studio', 62), usage('a2', 'claude', 'Home', 18), usage('a3', 'codex', 'Studio', 91)];
 
-  await t.test('the phone: the same bar and plus; the plus opens the app’s scanner; the rings stand right above Settings', async () => {
+  await t.test('the phone: the same bar and plus; the plus opens the app’s scanner; no plans and no Settings in the sheet', async () => {
     const { page, errors, menu, button, open, shoot } = await start(true, phoneFixture, { devices: pcDevices(), methods: OWNER, plans });
     await open();
     await page.getByRole('menuitemcheckbox', { name: /Fieldnotes/ }).waitFor({ timeout: 5000 });
@@ -527,9 +527,8 @@ test('the profile menu: one menu for the PC and the phone', { timeout: 420_000 }
     const text = await menu.innerText();
     assert.doesNotMatch(text, /online|PCs/, 'no count of devices');
     assert.equal(await page.getByRole('menuitem', { name: /Add a company/ }).count(), 0, 'the row is gone');
-    const [last, rings, settingsRow] = await Promise.all([page.getByRole('menuitemcheckbox', { name: /Fieldnotes/ }), menu.locator('.profile-quota'), page.getByRole('menuitem', { name: /^Settings/ })].map((el) => el.boundingBox()));
-    assert.ok(last.y + last.height <= rings.y && rings.y + rings.height <= settingsRow.y, 'companies, rings, Settings');
-    assert.ok(rings.height > 20, 'the rings are there');
+    assert.equal(await menu.locator('.profile-quota, .usage-badge').count(), 0, 'the plans are in the top row');
+    assert.equal(await page.getByRole('menuitem', { name: /^Settings/ }).count(), 0, 'Settings is the gear in the top row');
     await shoot('phone-list');
     await shoot('phone-list-dark', 'dark');
     await button('Add a company').click();
@@ -557,7 +556,6 @@ test('the profile menu: one menu for the PC and the phone', { timeout: 420_000 }
     assert.match(await account.innerText(), /Test Phone\s+This device/);
     assert.equal(await account.getByRole('button', { name: /^Remove / }).count(), 3, 'the laptop, this phone and the PC that answers');
     assert.equal(await button('Remove Desk PC').count(), 1, 'the PC that answers');
-    assert.equal(await account.locator('.profile-quota').count(), 0, 'no rings here');
     await shoot('phone-account');
     await shoot('phone-account-dark', 'dark');
     // The phone's Back with the question open: only the question goes.
@@ -623,7 +621,7 @@ test('the profile menu: one menu for the PC and the phone', { timeout: 420_000 }
     const { page, errors, menu, account, button, gear, open } = await start(true, phoneFixture, { devices: pcDevices(), methods: ['devices.list', 'remote.state'], plans: [], name: LONG, list: 0 });
     await open();
     assert.equal(await button('Add a company').count(), 1);
-    assert.equal(await menu.getByRole('menuitem', { name: /^Settings/ }).count(), 1);
+    assert.equal(await menu.getByRole('menuitem', { name: /^Settings/ }).count(), 0);
     await gear.click();
     await account.getByText('Laptop', { exact: true }).waitFor({ timeout: 5000 });
     await page.waitForTimeout(200); // the answer that would bring the buttons
@@ -859,7 +857,7 @@ test('the profile menu: one menu for the PC and the phone', { timeout: 420_000 }
     assert.deepEqual(phone.errors, []);
   });
 
-  await t.test('the phone: the same tiles between the companies and the rings; the app adds, one at a time; an older app shows none', async () => {
+  await t.test('the phone: the same tiles under the companies; the app adds, one at a time; an older app shows none', async () => {
     const view = await start(true, phoneFixture, { devices: pcDevices(), methods: OWNER, plans, offers: OFFERS });
     const { page, errors, menu, open, shoot } = view;
     const { all, strip, add, tap, settle, opened, boxes } = tiles(view);
@@ -869,8 +867,8 @@ test('the profile menu: one menu for the PC and the phone', { timeout: 420_000 }
     await all.nth(4).waitFor({ timeout: 5000 });
     await page.waitForFunction(() => window.shellMessages.some(({ t: kind }) => kind === 'offers'), undefined, { timeout: 5000 });
     assert.deepEqual(await inside(page), [], 'nothing runs out of the sheet');
-    const [last, rings, settingsRow, places] = await Promise.all([page.getByRole('menuitemcheckbox', { name: /Fieldnotes/ }).boundingBox(), menu.locator('.profile-quota').boundingBox(), page.getByRole('menuitem', { name: /^Settings/ }).boundingBox(), boxes()]);
-    assert.ok(last.y + last.height <= places[0].y && places[4].y + places[4].height <= rings.y && rings.y + rings.height <= settingsRow.y, 'companies, tiles, rings, Settings');
+    const [last, places] = await Promise.all([page.getByRole('menuitemcheckbox', { name: /Fieldnotes/ }).boundingBox(), boxes()]);
+    assert.ok(last.y + last.height <= places[0].y, 'companies, then tiles');
     assert.ok(places.every(({ height }) => height >= 44), 'big enough for a thumb');
     assert.ok(places[0].y === places[1].y && places[4].x === places[0].x && places[4].width === places[0].width, 'two in a row, the odd one keeps its half');
     await shoot('phone-tiles');

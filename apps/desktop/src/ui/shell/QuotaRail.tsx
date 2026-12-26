@@ -66,7 +66,7 @@ function sorted(list: UsageSummary[]): UsageSummary[] {
     .sort((a, b) => Number(b.active) - Number(a.active) || (weeklyOf(b, now) ?? -1) - (weeklyOf(a, now) ?? -1));
 }
 
-function Details(props: { entry: UsageSummary; next?: UsageSummary }) {
+export function Details(props: { entry: UsageSummary; next?: UsageSummary }) {
   const { entry, next } = props;
   const limits = entry.limits;
   const now = Date.now();
