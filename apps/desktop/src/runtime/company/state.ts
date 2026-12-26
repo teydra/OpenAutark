@@ -32,10 +32,10 @@ import type { DeviceEntry, Numbers } from '../numbers/types.ts';
 import { KvRepo } from '../store/kv.ts';
 import { removalOk, rowOk, type Removal, type SignedRow } from '../../shared/company/index.ts';
 import { handAt } from '../remote/by-hand.ts';
-import { broughtBy, broughtOf, HeardList, noteBefore, noteTold, originsOf, removalsOf, restoreHolds, type Brought, type Heard } from './heard.ts';
+import { broughtBy, broughtOf, HeardList, noteBefore, noteTold, removalsOf, restoreHolds, tiesHere, type Brought, type Dated, type Heard } from './heard.ts';
 import type { CompanyKeys } from './keys.ts';
 import { SKEW_MS } from './leave.ts';
-import { beginNotes, noteAccount, notedOf } from './origin.ts';
+import { beginNotes, noteAccount, notedOf, originsOf } from './origin.ts';
 import { bringsBack, heldDevice, isBack, isCeoDevice, liveDevice, mayRemove } from './rules.ts';
 
 export const STATE_METHOD = 'company.state';
@@ -174,6 +174,15 @@ export class CompanyState {
     const first = dated.flatMap((one) => (one && one.removal.at < removal.at && !list.late(one.removal, one) ? [one] : [])).sort((a, b) => a.removal.at - b.removal.at)[0];
     list.write(removal, { ...note, ...(first ? { first } : {}) });
     restoreHolds(this.deps.db, numbers);
+    // As in learn: hearing it another way may have put the earlier signer on hold. The new word then
+    // stands on its own, without borrowing either the way or the date of the one that fell.
+    if (out) {
+      const next = new HeardList(this.deps.db, numbers);
+      if (next.late(removal) && !next.late(removal, heard)) {
+        next.write(removal, first && !next.late(first.removal, first) ? { ...heard, first } : heard);
+        restoreHolds(this.deps.db, numbers);
+      }
+    }
     return kept;
   }
 
@@ -206,7 +215,12 @@ export class CompanyState {
     const kept = this.said();
     // The same word can be both kept itself and the reason another device went. Tell it first, keeping the hearing
     // of that signed word just as we do when it only travels under 'earlier'. Never lend that time to another signature.
-    const dated = kept.flatMap((one) => list.note(one.key)?.first ?? []).filter(({ removal, ...heard }) => !list.late(removal, heard));
+    // The same for one that others are held for here: they get no word of their own that would name it.
+    const holding = new Set([...tiesHere(this.deps.numbers()).values()].map((tie) => tie.of));
+    const dated = kept.flatMap((one): Dated[] => {
+      const note = list.note(one.key);
+      return [...(note?.first ? [note.first] : []), ...(note && holding.has(one.key) ? [{ removal: one, at: note.at, ...(note.words ? { words: note.words } : {}) }] : [])];
+    }).filter(({ removal, ...heard }) => !list.late(removal, heard));
     const roots = new Map(dated.map((one) => [one.removal.sig, one]));
     kept.sort((a, b) => Number(roots.has(b.sig)) - Number(roots.has(a.sig)));
     const said = kept.map(passedOn);

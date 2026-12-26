@@ -10,7 +10,7 @@
 // another key.
 
 import type { Db } from '../db/database.ts';
-import type { Logger, RuntimeServices } from '../contracts.ts';
+import type { Clock, Logger, RuntimeServices } from '../contracts.ts';
 import { WorkforceError } from '../../shared/errors.ts';
 import { certOk, rowOk, type RowDevice, type RowUser } from '../../shared/company/index.ts';
 import type { Company } from '../company/index.ts';
@@ -26,6 +26,7 @@ import { termsRecord } from '../root/terms.ts';
 export interface GrantDeps {
   db: Db;
   bus: Pick<RuntimeServices['bus'], 'emit'>;
+  clock: Pick<Clock, 'now'>;
   log: Logger;
   company: Pick<Company, 'keys' | 'state' | 'selfKey' | 'changed'>;
   numbers(): Numbers | undefined;
@@ -71,7 +72,7 @@ export async function applyGrant(deps: GrantDeps, value: unknown, holder: Joiner
   if (!(await deps.company.keys.take(grant.company?.key, true)) && deps.company.keys.pub() !== companyPub) throw fail('the company key does not open');
   const valid = devices.filter((device) => device && typeof device.key === 'string' && typeof device.ref === 'string' && Number.isSafeInteger(device.n));
   numbers.join({ users: users.filter((user) => user && Number.isSafeInteger(user.n) && typeof user.ref === 'string').map(userEntryOf), devices: valid.map(deviceEntryOf) }, me);
-  noteJoined(deps.db, numbers, holder.pub, valid.map((device) => device.key), Date.now());
+  noteJoined(deps.db, numbers, holder.pub, valid.map((device) => device.key), deps.clock.now());
   const wasOut = removedHere(deps.db);
   clearRemovedHere(deps.db); // in the company again: an old mark is over, and only now – a join that failed leaves it
   if (wasOut) deps.bus.emit('numbers.changed', { list: 'devices', n: me.device }); // the join told it while the mark still stood: what waited for the agents here runs only now (dispatcher.ts)

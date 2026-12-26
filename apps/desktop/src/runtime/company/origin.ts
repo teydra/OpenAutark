@@ -17,6 +17,8 @@ import type { Brought } from './heard.ts';
 const NS = 'company';
 /** So long after a removal was heard here a device whose way cannot be told is held when it comes. One that comes later is let in. */
 export const OPEN_MS = 14 * 24 * 60 * 60_000;
+/** So many devices are looked at to say who brought those whose word a removal is. */
+export const MAX_ORIGINS = 16;
 const MAX_TELLERS = 64;
 const MAX_SAYS = 512;
 const MAX_KNOWS = 256;
@@ -167,4 +169,31 @@ function tiedBy(loss: Loss, known: Known, here: ReadonlyMap<string, DeviceEntry>
     const ref = here.get(one)?.ref;
     return [[one, { of: key, ...(ref ? { ref } : {}), leads: leads.has(one), waits, until }]];
   });
+}
+
+/** How one that tells of a removal lists the device `key` (state.ts listed); undefined: not, or not in a way that can be read. */
+export function listedAs(listed: unknown, key: string): Brought | 0 | undefined {
+  return listed && typeof listed === 'object' && Object.hasOwn(listed, key) ? readNote((listed as Record<string, unknown>)[key]) : undefined;
+}
+
+/** One source per list hop, several signers at the end. Bound both the depth and the amount kept from an untrusted message. */
+function readNote(had: unknown, left = MAX_ORIGINS): Brought | 0 | undefined {
+  if (had === 0) return 0;
+  const { at, by, sure, told } = (had ?? {}) as Partial<Brought>;
+  if (!Number.isSafeInteger(at) || !Array.isArray(by) || !by.length || by.length > left || by.some((one) => typeof one !== 'string' || !one || one.length > 64)) return undefined;
+  const next = by.length === 1 && !sure && left > 1 ? readNote(told, left - 1) : undefined;
+  return { by, at: at!, ...(sure === true ? { sure } : {}), ...(next !== undefined ? { told: next } : {}) };
+}
+
+/** Who brought the devices `keys`, and those who did, as one that tells of a removal lists them (state.ts listed). */
+export function originsOf(listed: unknown, keys: readonly string[], now: number): Record<string, Brought> | undefined {
+  const all = new Set(keys);
+  const found: Array<[string, Brought]> = [];
+  for (const key of all) {
+    const had = listedAs(listed, key);
+    if (!had) continue;
+    found.push([key, { ...had, at: Math.min(had.at, now) }]);
+    for (const one of had.by) if (all.size < MAX_ORIGINS) all.add(one);
+  }
+  return found.length ? Object.fromEntries(found) : undefined;
 }

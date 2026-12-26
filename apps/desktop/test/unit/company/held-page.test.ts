@@ -8,6 +8,7 @@ import assert from 'node:assert/strict';
 import { holdNotice, noticeHolds, SOON_MS, WAIT_MS, type HeldNoticeDeps } from '../../../src/runtime/company/held-notice.ts';
 import { holdOf, keepHeld } from '../../../src/runtime/company/held-view.ts';
 import { noteBrought } from '../../../src/runtime/company/heard.ts';
+import { accountsOf } from '../../../src/runtime/company/origin.ts';
 import { mayKeep } from '../../../src/runtime/company/rules.ts';
 import type { NotificationInput } from '../../../src/runtime/contracts.ts';
 import { DEVICES_ROUTE } from '../../../src/runtime/devices/connect-signals.ts';
@@ -240,10 +241,11 @@ test('a real PC: its row says it is on hold and offline, the windows hear it at 
   const id = c.dev.identity.deviceId;
   const row = (): Device => a.dev.mesh.list().find((device) => device.id === id)!;
   assert.deepEqual([row().held, row().status], [undefined, 'online']);
+  assert.equal(Object.values(accountsOf(a.dev.db)).filter((told) => told.knows[tau] !== undefined).length, 2, 'Beta and Gamma say at once that they know: nobody would be waited for');
   const heard = windows(a, id);
   knowsBy(a.dev, keyOf(c.dev), tau);
   await settle(20);
-  const hold = { of: 'Tau', waits: [], keep: true };
+  const hold = { of: 'Tau', waits: ['Beta'], keep: true }; // Bea's PC was here before Tau went, and has not said yet that it knows (knowsBy)
   assert.deepEqual([row().held, row().status], [hold, 'offline']);
   assert.deepEqual(heard().at(-1), hold);
   assert.ok(!('held' in (a.repo.get(id) ?? {})), 'it is read with the view, not stored');
@@ -263,7 +265,7 @@ test('a phone: the windows hear that it waits and that it is kept', async () => 
   knowsBy(a.dev, key, tau);
   await settle(20);
   assert.equal(how(a.dev, key), 'held');
-  assert.deepEqual(heard().at(-1), { of: 'Tau', waits: ['Gamma'], keep: true });
+  assert.deepEqual(heard().at(-1), { of: 'Tau', waits: ['Beta', 'Gamma'], keep: true });
   a.dev.company.keep(id);
   await settle(20);
   assert.equal(how(a.dev, key), 'in');

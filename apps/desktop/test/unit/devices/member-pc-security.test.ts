@@ -78,7 +78,7 @@ test('a CEO sets the mode of a member\'s PC also while it is held here', async (
   const row = ceo.numbers.device(pc)!;
   setHolds(ceo.numbers, new Map([[row.key, { ref }]]));
   assert.equal(ceo.numbers.held!(row), true);
-  setMemberPcSecurity({ db: ceo.db, clock: ceo.clock, numbers: ceo.numbers }, ref, { mode: 'secure' });
+  setMemberPcSecurity({ db: ceo.db, clock: ceo.clock, numbers: ceo.numbers }, ref, secure());
   assert.equal(ceo.numbers.device(pc)!.security?.mode, 'secure');
 });
 
