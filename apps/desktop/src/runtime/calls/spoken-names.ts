@@ -4,12 +4,39 @@
 import type { CallTarget } from './auto-target.ts';
 import { FILLER, plain, soundOf } from './spoken-words.ts';
 
+/** Numbers as recognizers write them out, German and English ("zwo" is what one says on the phone). Not "ein": it is mostly "a". */
+const DIGITS = new Map<string, string>(Object.entries({
+  eins: 1, zwei: 2, zwo: 2, drei: 3, vier: 4, funf: 5, sechs: 6, sieben: 7, acht: 8, neun: 9, zehn: 10, elf: 11, zwolf: 12,
+  dreizehn: 13, vierzehn: 14, funfzehn: 15, sechzehn: 16, siebzehn: 17, achtzehn: 18, neunzehn: 19,
+  zwanzig: 20, dreissig: 30, vierzig: 40, funfzig: 50, sechzig: 60, siebzig: 70, achtzig: 80, neunzig: 90,
+  one: 1, two: 2, three: 3, four: 4, five: 5, six: 6, seven: 7, eight: 8, nine: 9, ten: 10, eleven: 11, twelve: 12,
+  thirteen: 13, fourteen: 14, fifteen: 15, sixteen: 16, seventeen: 17, eighteen: 18, nineteen: 19,
+  twenty: 20, thirty: 30, forty: 40, fifty: 50, sixty: 60, seventy: 70, eighty: 80, ninety: 90,
+}).map(([word, value]) => [word, String(value)]));
+const UNITS: Record<string, number> = { ein: 1, zwei: 2, zwo: 2, drei: 3, vier: 4, funf: 5, sechs: 6, sieben: 7, acht: 8, neun: 9 };
+const COMPOUND = /^(ein|zwei|zwo|drei|vier|funf|sechs|sieben|acht|neun)und(zwanzig|dreissig|vierzig|funfzig|sechzig|siebzig|achtzig|neunzig)$/;
+
+/** The words with every number in digits, each word in its place: of "twenty two" the second is left empty. */
+export function asDigits(words: readonly string[]): string[] {
+  const out = words.map((word) => {
+    const both = COMPOUND.exec(word);
+    return both ? String(Number(DIGITS.get(both[2])) + UNITS[both[1]]) : DIGITS.get(word) ?? word;
+  });
+  for (let at = 0; at + 1 < out.length; at++) {
+    if (/^[2-9]0$/.test(out[at]) && /^[1-9]$/.test(out[at + 1]) && DIGITS.has(words[at])) { out[at] = String(Number(out[at]) + Number(out[at + 1])); out[at + 1] = ''; }
+  }
+  return out;
+}
+
+/** The number in a name, if it has one: what tells "Ana 2" from "Ana 6". */
+export const numberOf = (target: Pick<CallTarget, 'name'>): string | undefined => asDigits(plain(target.name)).findLast((word) => /^\d+$/.test(word));
+
 /** A target's name, in words and by its sound. */
 const NAMES = new WeakMap<CallTarget, { name: string[]; whole: string; words: string[] }>();
 const nameOf = (target: CallTarget) => {
   const known = NAMES.get(target);
   if (known) return known;
-  const name = plain(target.name), made = { name, whole: soundOf(name.join('')), words: name.map(soundOf) };
+  const name = asDigits(plain(target.name)).filter(Boolean), made = { name, whole: soundOf(name.join('')), words: name.map(soundOf) };
   NAMES.set(target, made);
   return made;
 };
@@ -19,14 +46,17 @@ export function heardNames(said: readonly string[], targets: readonly CallTarget
   const hits: { target: CallTarget; from: number; count: number; full: number }[] = [];
   /** The sounds of count words from each place on, worked out once for all names: with 200 chats a message of 300 words took 1.8 s. */
   const heard: (readonly string[])[] = [];
-  const sounds = (count: number): readonly string[] => (heard[count] ??= said.slice(0, Math.max(0, said.length - count + 1)).map((_, at) => soundOf(said.slice(at, at + count).join(''))));
+  const digits = asDigits(said);
+  const sounds = (count: number): readonly string[] => (heard[count] ??= digits.slice(0, Math.max(0, digits.length - count + 1)).map((_, at) => soundOf(digits.slice(at, at + count).join(''))));
+  /** A number said as two words ("twenty two") takes both of them. */
+  const spanned = (from: number, count: number): number => { while (digits[from + count] === '') count++; return count; };
   for (const target of targets) {
     const { name, whole, words } = nameOf(target);
     if (whole.length < 2) continue;
     // the whole name, also written together or apart ("Annammeier")
     for (let count = 1; count <= name.length + 1 && hits.at(-1)?.target !== target; count++) {
       const from = sounds(count).indexOf(whole);
-      if (from >= 0) hits.push({ target, from, count, full: name.length });
+      if (from >= 0) hits.push({ target, from, count: spanned(from, count), full: name.length });
     }
     if (hits.at(-1)?.target === target || name.length === 1) continue;
     // … also called by its first word: "Thomas" for "Thomas Berger". Only "Berger" is asked back, and counts when nothing else fits

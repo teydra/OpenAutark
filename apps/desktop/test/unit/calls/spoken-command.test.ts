@@ -922,3 +922,28 @@ test('a thought to note is one without the end word, and calls nobody – German
     assert.deepEqual(await read(words, none), { kind: 'more' }, words);
   }
 });
+
+test('a number in a name is no place in the question: "Ana 2", "two" and "zwei" pick Ana 2, "the second one" goes by the order', async () => {
+  assert.notEqual(soundOf('Ana 22'), soundOf('Ana 2'), 'a doubled digit is another number');
+  const family = [chat('c-a6', 'Ana 6', ['a6']), chat('c-a2', 'Ana 2', ['a2']), chat('c-a22', 'Ana 22', ['a22'])];
+  const ana = (n: number) => ({ kind: 'call', conversationId: `c-a${n}`, name: `Ana ${n}` });
+  // asked about in this order, so "2" read as a place would ring Ana 6
+  const asked = { action: 'call' as const, among: ['c-a22', 'c-a6', 'c-a2'] };
+  for (const words of ['Ana 2', 'Ana two', 'Ana zwei', 'Ana zwo.', '2', 'Two.', 'Zwei', 'Die 2', 'Number two', 'Nummer zwei']) {
+    assert.deepEqual(await read({ words, asked }, nobody, [], family), ana(2), words);
+  }
+  for (const words of ['Ana twenty two', 'Ana zweiundzwanzig', '22']) assert.deepEqual(await read({ words, asked }, nobody, [], family), ana(22), words);
+  assert.deepEqual(await read({ words: 'The second one', asked }, nobody, [], family), ana(6));
+  assert.deepEqual(await read({ words: 'Die dritte', asked }, nobody, [], family), ana(2));
+  const tell = { action: 'tell' as const, among: ['c-a6', 'c-a2'], text: 'the tiles come on Monday' };
+  for (const words of ['Ana 2', 'two', 'zwei', 'The second one']) {
+    assert.deepEqual(await read({ words, asked: tell }, nobody, [], family), { kind: 'send', text: tell.text, to: { kind: 'chat', id: 'c-a2', name: 'Ana 2' } }, words);
+  }
+  // one of the family that was not named in the question
+  assert.deepEqual(await read({ words: 'Ana 22', asked: tell }, nobody, [], family), { kind: 'send', text: tell.text, to: { kind: 'chat', id: 'c-a22', name: 'Ana 22' } });
+  // a number nobody has: asked again, never taken as a place
+  for (const words of ['three', 'Die 3']) assert.deepEqual(await read({ words, asked: tell }, nobody, [], family), { kind: 'ask', action: 'tell', among: [{ conversationId: 'c-a6', name: 'Ana 6' }, { conversationId: 'c-a2', name: 'Ana 2' }], text: tell.text }, words);
+  // said in words right away, it names one and asks nobody
+  for (const words of ['Call Ana two', 'Ruf Ana zwei an', 'Call Ana 2.']) assert.deepEqual(await read(words, nobody, [], family), ana(2), words);
+  assert.deepEqual(await read('Call Ana twenty two', nobody, [], family), ana(22));
+});

@@ -39,11 +39,12 @@ import type { NameDeps } from '../chat/titles.ts';
 import { dayZone } from '../day/clock.ts';
 import { othersRead } from '../tasks/thread.ts';
 import { callTargets, type CallTarget } from './auto-target.ts';
-import { closes, reportedEnding, type AskClosing, type Closing } from './spoken-closing.ts';
+import { bareOrder, closes, reportedEnding, type AskClosing, type Closing } from './spoken-closing.ts';
 import { spokenPlaces, TOTAL_MS, type ReadSpoken } from './spoken-model.ts';
 import type { ReadingAsk, SpokenPlace, SpokenReading } from './spoken-reading.ts';
 import { alike, AROUND, ENDS, fromOrder, heardNames, NAME_WORDS, NO, orderIn, refused, saysMore, tellsOn, uncalled, unheard, untaken, unwritten, VERY_SURE } from './spoken-whom.ts';
-import { asksToRing, COMMAND_WORDS, ended, FILLER, lastSentence, nearlyEnded, notes, opened, pieces, plain, RINGS, ringsMe, saidFirst, saysSo, STOP_WORDS, stops, theyRing, verb } from './spoken-words.ts';
+import { asDigits, numberOf } from './spoken-names.ts';
+import { asksToRing, COMMAND_WORDS, ended, FILLER, lastSentence, nearlyEnded, notes, opened, pieces, plain, RINGS, ringsMe, saidFirst, saysSo, soundOf, STOP_WORDS, stops, theyRing, verb } from './spoken-words.ts';
 
 type S = Pick<RuntimeServices, 'chats' | 'decisions'> & NameDeps & Partial<Pick<RuntimeServices, 'log' | 'tasks' | 'db' | 'clock' | 'settings'>>;
 
@@ -100,7 +101,8 @@ const ask = (action: SpokenAsk['action'], targets: readonly Pick<CallTarget, 'id
   ({ kind: 'ask', action, among: targets.slice(0, ASK_NAMES).map((target) => ({ conversationId: target.id, name: target.name })), ...(about ? { text: about } : {}) });
 const toOf = ({ kind, id, name, people }: Pick<SpokenPlace, 'kind' | 'id' | 'name' | 'people'>): SpokenTo => ({ kind, id, name, ...(people ? { people } : {}) });
 /** An answer to a question back: which one, yes, no, and the words around them that say nothing of their own. */
-const NTH = [/^(first|erste[nrs]?|eins|1)$/, /^(second|zweite[nrs]?|zwei|two|2)$/, /^(third|dritte[nrs]?|drei|three|3)$/];
+const NTH = [/^(first|erste[nrs]?|eins|1)$/, /^(second|zweite[nrs]?|zwei|zwo|two|2)$/, /^(third|dritte[nrs]?|drei|three|3)$/];
+const ORDINALS = [/^(first|erste[nrs]?)$/, /^(second|zweite[nrs]?)$/, /^(third|dritte[nrs]?)$/];
 const YES = /^(ja|jo|jep|jup|jawohl|gerne?|naturlich|yes|yeah|yep|yup|genau|richtig|right|correct|sure|absolutely|definitely|ok|okay|oui|si|certo|sim|tak|evet)$/; // no "klar" and no "claro": Clara is heard so
 /** After "Call whom?" these are a wish of their own. */
 const OWN: ReadonlySet<SpokenReading['want']> = new Set(['tell', 'add', 'task', 'note', 'end']);
@@ -190,7 +192,7 @@ async function commandOf(s: S, input: SpokenInput, chats: readonly ConversationS
 
   const rest: SpokenCommand = input.final ? { kind: 'request', text: sent ?? words } : { kind: 'more' };
   const whole = plain(sent ?? words);
-  if (!whole.length) return rest;
+  if (!whole.length || bareOrder(sent ?? words)) return rest; // nothing to send: no task or message is made of the order itself
   const short = whole.length <= COMMAND_WORDS;
   const kindOf = (target: CallTarget, want: SpokenReading['want']) => (want === 'join' || target.room || running.has(target.id) ? 'join' : 'call');
   /** What was dictated around the order and stays. Of a call that was taken back nothing does; what came before that one does, however short it is – only a single word that leads into the order is what was made of our name ("Hey, all, I called Thomas."). */
@@ -416,8 +418,23 @@ async function answered(input: SpokenInput, asked: SpokenAsk, all: readonly Call
   /** Nothing was said but `these` and the words around an answer. A no turns down what was asked, so with one of those it is the model's to read – and so is "call Thomas" where a message was asked about: it would be posted. */
   const only = (these: readonly string[], no: boolean) => said.every((word) => these.includes(word) || (FILLER.has(word) && !(action === 'tell' && RINGS.has(word))) || AROUND.has(word) || YES.test(word) || (no && NO.test(word)));
   const named = wordsOf(heardNames(said, among)); // "Anna, the second one"
-  const nth = NTH.findIndex((which) => said.some((word) => which.test(word)));
-  if (nth >= 0 && among[nth] && only([...named, ...said.filter((word) => NTH[nth].test(word))], true)) return done(among[nth]);
+  // With numbers in the names ("Ana 6 or Ana 2?"), "two" is somebody's name and no place in the question: only "the second one" is that
+  const numbered = among.some(numberOf);
+  const places = numbered ? ORDINALS : NTH;
+  const nth = places.findIndex((which) => said.some((word) => which.test(word)));
+  const digits = numbered ? asDigits(said) : [];
+  const spoken = digits.find((digit, at) => /^\d+$/.test(digit) && !(said[at] === 'one' && (nth >= 0 || /^(the|that|this|which)$/.test(said[at - 1] ?? ''))));
+  if (spoken) {
+    const family = new Set(among.map((target) => soundOf(plain(target.name)[0] ?? '')));
+    const has = (targets: readonly CallTarget[]) => targets.filter((target) => numberOf(target) === spoken);
+    // one of those asked about, or another of the same name: "no, Ana 2"
+    const meant = has(among).length ? has(among) : has(all).filter((target) => family.has(soundOf(plain(target.name)[0] ?? '')));
+    const these = [...named, ...said.filter((_, at) => digits[at] === spoken || digits[at] === ''), ...wordsOf(heardNames(said, meant))];
+    if (only(these, !meant.some((target) => among.includes(target))) && (nth < 0 || among[nth] === meant[0])) {
+      if (meant.length === 1) return done(meant[0]);
+      return ask(action, meant.length ? meant : among, about); // two have that number, or nobody has: asked again, and nothing goes out
+    }
+  } else if (nth >= 0 && among[nth] && only([...named, ...said.filter((word) => places[nth].test(word))], true)) return done(among[nth]);
   if (among.length === 1 && YES.test(said[0] ?? '') && only(named, false)) return done(among[0]);
   if (said.length === 1 && NO.test(said[0])) return { kind: 'stop' };
   for (const targets of [among, all]) {
