@@ -84,11 +84,14 @@ export interface SeedContext { account: Account; model: string }
  * A split's first turn without a session on its thread: seeded from its parent (splits/fork.ts). A seeded ref is bound
  * under (agent, split thread, engine) with the prompt key it really started with – a native fork replays its parent's
  * prompt, so it keeps the parent's key; `prefix` goes before the turn's input. Undefined = the usual path (no split, not
- * its first turn, or seeding failed – the split then starts fresh; one that wrote a handover starts from it: that replaced its parent's context too).
+ * its first turn, or seeding failed – the split then starts fresh). One that wrote a handover, or whose compaction a session
+ * took up already, starts from its own thread: that replaced its parent's context, and its parent knows nothing of its work.
  */
 export async function seedSplit(services: RuntimeServices, plan: TurnPlan, request: TurnRequest, engine: Engine, route: RouteDecision, promptKey: string, native: SeedContext | undefined): Promise<{ session?: SessionBinding; prefix?: string } | undefined> {
   const split = plan.split;
-  if (!split?.firstTurn || !native || readFold(services.db, plan.agent.id, plan.thread)?.handover) return undefined;
+  if (!split?.firstTurn || !native) return undefined;
+  const fold = readFold(services.db, plan.agent.id, plan.thread);
+  if (fold?.handover || fold?.applied) return undefined;
   let seed: SeedResult;
   try {
     seed = await seedSplitSession(services, {

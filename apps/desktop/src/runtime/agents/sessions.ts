@@ -107,7 +107,7 @@ export class SessionStore {
       [Math.round(contextWindow), agentId, thread ?? '', engine]);
   }
 
-  /** `engine`'s session is the first that took the compaction up, so those of the other engines are from before it: they hold what was dropped and lack the handover (26.12.2026, 6.1.54). */
+  /** `engine`'s session took the compaction up, so those of the other engines go: they are from before it (they hold what was dropped and lack the handover), or from a turn that did not end done (26.12.2026, 6.1.54). */
   removeOthers(agentId: string, thread: string | undefined, engine: EngineId): void {
     this.db.run('DELETE FROM engine_sessions WHERE agent_id = ? AND conversation_id = ? AND engine <> ?', [agentId, thread ?? '', engine]);
   }
