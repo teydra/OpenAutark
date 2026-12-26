@@ -48,7 +48,7 @@ test('fifty requests from one address: they hold one place, the device is not to
   let yes = 0;
   for (let index = 0; index < 50; index++) {
     const answer = await ask(await from('2001:db8:1:4201::1'.replace('01::', `${(index % 32 + 16).toString(16)}::`)), request(to));
-    if (answer.t === 'asked') yes++; else assert.equal(answer.code, 'full');
+    if (answer.t === 'asked') yes++; else assert.deepEqual(answer, { t: 'error', code: 'same_address' });
   }
   assert.equal(yes, 1);
   assert.equal((await ask(await from('198.51.100.1'), request(to))).t, 'asked');
@@ -56,7 +56,7 @@ test('fifty requests from one address: they hold one place, the device is not to
   assert.deepEqual([count(pc, 'ask'), count(pc, 'full')], [2, 0]);
 });
 
-test('both places taken: the next one is refused, the device hears so once, and a scan still gets through', async (t) => {
+test('both places taken: the next one is refused, the device hears of every one, and a scan still gets through', async (t) => {
   const { relay, from, pc, to } = await home();
   t.after(() => relay.close());
   const strangers = [await from('198.51.100.1'), await from('198.51.100.2')];
@@ -65,9 +65,9 @@ test('both places taken: the next one is refused, the device hears so once, and 
   const mine = await from('192.0.2.1');
   assert.deepEqual(await ask(mine, request(to)), { t: 'error', code: 'full' });
   assert.deepEqual(await ask(mine, request(to)), { t: 'error', code: 'full' });
-  assert.deepEqual(await pc.next('full'), { t: 'full' }, 'without who or where');
+  for (let told = 0; told < 2; told++) assert.deepEqual(await pc.next('full'), { t: 'full' }, 'without who or where');
   await settle();
-  assert.equal(count(pc, 'full'), 0, 'once');
+  assert.equal(count(pc, 'full'), 0, 'once for each');
   assert.equal(count(pc, 'ask'), 2, 'none of the two was pushed out');
 
   const scan = await ask(mine, request(to, { scanned: true }));
@@ -78,23 +78,50 @@ test('both places taken: the next one is refused, the device hears so once, and 
   await pc.next('end', (frame) => frame.id === ids[0]);
   assert.equal((await ask(mine, request(to))).t, 'asked', 'a place is free again');
   assert.equal((await ask(await from('192.0.2.2'), request(to))).code, 'full');
-  await settle();
-  assert.equal(count(pc, 'full'), 0, 'it still holds requests from the time it was told');
+  await pc.next('full');
 });
 
-test('the device is told again after it held none', async (t) => {
-  const { relay, from, pc, to } = await home({ asksPerDevice: 1 });
+test('both places taken, and the next one shares its address with one of them: refused like any other, and the device hears of it', async (t) => {
+  const { relay, from, pc, to } = await home();
   t.after(() => relay.close());
-  for (let round = 0; round < 2; round++) {
-    const stranger = await from(`198.51.100.${round + 1}`);
-    assert.equal((await ask(stranger, request(to))).t, 'asked');
-    assert.equal((await ask(await from('192.0.2.1'), request(to))).code, 'full');
-    await pc.next('full');
-    stranger.ws.close();
-    await pc.next('end');
-  }
+  const held = await from('198.51.100.1');
+  const first = await ask(held, request(to));
+  await ask(await from('198.51.100.2'), request(to));
+  const mine = await from('198.51.100.1');
+  assert.deepEqual(await ask(mine, request(to)), { t: 'error', code: 'full' });
+  assert.deepEqual(await pc.next('full'), { t: 'full' });
+  // The place beside the one of its own address is free again: its own code, and not a word to the device.
+  held.send({ t: 'end', id: first.id });
+  await pc.next('end');
+  assert.equal((await ask(mine, request(to))).t, 'asked');
+  mine.send({ t: 'end', id: (await pc.next('ask', (frame) => frame.from === mine.fp)).id });
+  await pc.next('end');
+  assert.deepEqual(await ask(await from('198.51.100.2'), request(to)), { t: 'error', code: 'same_address' });
+  await settle();
+  assert.equal(count(pc, 'full'), 0);
+  assert.equal((await ask(await from('198.51.100.2'), request(to, { scanned: true }))).t, 'asked', 'a scan takes no place');
 });
 
+test('places that change hands one after the other: the device still hears of a request that is refused later', async (t) => {
+  const { relay, from, pc, to } = await home();
+  t.after(() => relay.close());
+  let last = 0;
+  const hold = async () => {
+    const client = await from(`198.51.100.${++last}`);
+    return { client, id: (await ask(client, request(to))).id };
+  };
+  const held = [await hold(), await hold()];
+  assert.equal((await ask(await from('192.0.2.1'), request(to))).code, 'full');
+  await pc.next('full');
+  for (let place = 0; place < 2; place++) { // the device never holds none
+    held[place].client.send({ t: 'end', id: held[place].id });
+    await pc.next('end', (frame) => frame.id === held[place].id);
+    held[place] = await hold();
+    assert.ok(held[place].id);
+  }
+  assert.equal((await ask(await from('192.0.2.2'), request(to))).code, 'full');
+  await pc.next('full'); // from here on its five minutes count anew
+});
 test('"New numbers": a new request takes the place of its own old one, never of another', async (t) => {
   const { relay, from, pc, to } = await home();
   t.after(() => relay.close());

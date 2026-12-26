@@ -48,7 +48,8 @@ export async function takeNumber({ store, speaker, notes, clock, ask }: Deps): P
     const yes = await said('take');
     if (typeof yes === 'object') return yes;
     if (!yes) {
-      notes.change((kept) => { kept.taken = { count: count + 1, at: clock.now() }; });
+      const at = clock.now();
+      notes.change((kept) => { kept.taken = { count: count + 1, at }; }, 'taken');
       if (count + 1 >= MAX_TAKEN || list.length > 1) return soon(LONGEST_MS); // another device is in: its My ID is not thrown away
       await speaker.begin({ another: true });
       return { is: 'other' };
@@ -57,6 +58,6 @@ export async function takeNumber({ store, speaker, notes, clock, ask }: Deps): P
   const yes = await said('have');
   if (typeof yes === 'object') return yes;
   if (!yes) return soon(LONGEST_MS);
-  notes.change((kept) => { kept.number = root; delete kept.taken; });
+  notes.change((kept) => { kept.number = root; delete kept.taken; }, 'number'); // a disk that fails is no missing yes: only the note waits (missed.ts)
   return { is: 'have' };
 }

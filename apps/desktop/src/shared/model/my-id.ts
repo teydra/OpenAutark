@@ -58,6 +58,8 @@ export interface MyIdAsking {
   scanned?: true;
   /** No digits are taken now: too many devices ask. The person opens the QR code and scans it with the new device. */
   full?: true;
+  /** Only the window that answers here: entries belong to this group. Only a wait, not a committed try, has a Cancel button. */
+  entry?: { group: string; waiting?: string; checking?: true };
   /** When the last of them is over (ms). */
   until: number;
 }
@@ -73,7 +75,7 @@ export type JoinStop =
   | 'scan' // the scanned device did not say that it holds the request, or no longer: scan its code again
   | 'rest' // five wrong proofs in a row: typing this number rests for an hour, a scan does not
   | 'offline' // a typed number needs the internet
-  | 'busy' // the server asks to wait
+  | 'busy' // the server asks to wait or did not answer in time
   | 'old-app' // the other device needs a newer Autark
   | 'removed' // the devices that answer have removed this one
   | 'finished'; // that My ID reached its limit
@@ -87,7 +89,7 @@ export interface MyIdJoining {
   /** The digits were proved; the list is on its way. */
   proved?: true;
   stop?: JoinStop;
-  /** With 'no-match': so early that nobody can have typed yet, so somebody else did it. */
+  /** With 'no-match': it came before anybody can have typed. */
   soon?: true;
   /** With 'busy' and 'rest': when it may go on (ms). */
   again?: number;
@@ -155,8 +157,8 @@ declare module '../api/methods.ts' {
     'myId.connect': { params: { number?: string; url?: string; instead?: boolean }; result: MyId };
     /** Own screen: "New numbers" – a new request with new digits, in the place of the last one. */
     'myId.again': { params: void; result: MyId };
-    /** Own screen: ends this device's request. */
-    'myId.cancel': { params: void; result: MyId };
+    /** Own screen: ends this device's request, or with a wait named, cancels just that entry before it gets a try. */
+    'myId.cancel': { params: void | { waiting: string }; result: MyId };
     /** Owner: the QR code. Asking for it says that a menu shows it: 'small' in the bar, 'large' in the QR view. */
     'myId.qr': { params: { size: 'small' | 'large' }; result: MyIdQr | null };
     /** Owner: the menu with the code is closed; the value in it runs out. */
@@ -170,7 +172,7 @@ declare module '../api/methods.ts' {
      */
     'myId.remove': { params: { key: string; asked: string[]; mine: string[] }; result: { ok: true } | { no: 'changed' | 'full' } };
     /** Own screen or this device's agent: the two digits a new device shows. */
-    'myId.enter': { params: { digits: string }; result: MyIdEntered };
+    'myId.enter': { params: { digits: string; group?: string }; result: MyIdEntered };
     /** Own screen or this device's agent: "Not yours?" – ends every request waiting here. */
     'myId.decline': { params: void; result: { ok: true } };
   }

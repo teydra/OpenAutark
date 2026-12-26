@@ -7,8 +7,6 @@ import { mkdtempSync, rmSync } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { WorkforceError } from '../../../src/shared/errors.ts';
-import type { ClientScope } from '../../../src/shared/api/protocol.ts';
-import type { Conversation } from '../../../src/shared/model/chat.ts';
 import { resetDriven } from '../../../src/runtime/chat/driven-input.ts';
 import { useOutsideFolder } from '../../../src/runtime/computer/outside.ts';
 import type { RuntimeServices } from '../../../src/runtime/contracts.ts';
@@ -16,54 +14,20 @@ import { ASK } from '../../../src/runtime/person/join-tool.ts';
 import { entryId, Line } from '../../../src/runtime/person/line.ts';
 import { Links } from '../../../src/runtime/person/links.ts';
 import { Notes } from '../../../src/runtime/person/notes.ts';
-import { localAgentTurn, type ToolOutput } from '../../../src/runtime/tools/types.ts';
-import { agent } from '../chat/harness.ts';
+import { localAgentTurn } from '../../../src/runtime/tools/types.ts';
 import { first } from '../numbers/rig.ts';
-import { rpcFixture, TestClient } from '../rpc/s1-helpers.ts';
-import { open, root, WINDOW, type Company, type Open } from './app.ts';
-import { press, until, type Home } from './homes.ts';
+import { asked, IDA, NAME, says, talking, text, wrong } from './agent-rig.ts';
+import type { Company, Open } from './app.ts';
+import { press, until } from './homes.ts';
 import { digitsOf, entries, firstHome, isIn, joiningOf, LIMITS, names, newcomer, numberOf, online, rings, typed } from './joining-homes.ts';
-import { meetingServer, type Server } from './meeting-server.ts';
+import { meetingServer } from './meeting-server.ts';
 
 const outside = mkdtempSync(path.join(os.tmpdir(), 'wf-add-'));
 before((t) => { (t as TestContext).after(() => rmSync(outside, { recursive: true, force: true })); });
 let round = 0;
 beforeEach(() => { useOutsideFolder(path.join(outside, String(++round))); resetDriven(); });
 
-const IDA = 'ag_ida00001';
-const NAME = 'devices.add_mine';
 const forbidden = (error: unknown) => error instanceof WorkforceError && error.code === 'forbidden';
-const text = (result: ToolOutput): string => JSON.stringify(result);
-const says = (result: ToolOutput) => JSON.parse((result as { content: { text: string }[] }).content[0]!.text) as { ok?: boolean; note?: string; device?: string; asking?: number; kind?: string; declined?: number };
-
-/** A company on this device whose person talks with the agent Ida in its window. */
-async function talking(t: TestContext, one: Home, how: Open = {}) {
-  const app = open(t, root(t), { ...how, service: one.service });
-  const f = rpcFixture();
-  t.after(() => f.cleanup());
-  f.org.add(agent(IDA, 'Ida'));
-  Object.assign(f.services, { myId: one.service });
-  Object.assign(app.s, { chats: f.services.chats, settings: f.services.settings });
-  const from = (scope: ClientScope) => new TestClient(f.server, scope);
-  const window = from(WINDOW);
-  const { id } = await window.call<Conversation>('chats.create', { agentIds: [IDA] });
-  return {
-    app, f, chat: id, from,
-    says: (body: string) => window.call('messages.send', { conversationId: id, body }),
-    add: (args: Record<string, unknown> = {}, by: Parameters<Company['tool']>[1] = {}) => app.tool(args, { ...by, name: NAME }),
-  };
-}
-
-/** The office PC with its laptop, and a phone that asks and shows its digits. */
-async function asked(t: TestContext, at: Server, how: Open = {}) {
-  const [office, phone] = [await firstHome(t, 'Office', at), await newcomer(t, 'Phone', at)];
-  const talk = await talking(t, office, how);
-  await phone.service.join({ number: await numberOf(office) }, {}, press());
-  const digits = await digitsOf(phone);
-  await rings(office);
-  return { office, phone, digits, ...talk };
-}
-const wrong = (digits: string) => (digits === '47' ? '48' : '47');
 
 test('the person says the digits to the agent, the agent lets the phone in, and every device shows that it did', async (t) => {
   const at = await meetingServer(t, { limits: LIMITS });

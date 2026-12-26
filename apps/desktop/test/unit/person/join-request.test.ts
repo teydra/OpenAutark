@@ -1,12 +1,12 @@
-// The new device and whoever answers it for the number. Somebody it takes by mistake would have this device; so every way to be
-// taken without having seen the digits is a case here, and so is every way to keep it from its own person's device.
+// The new device and whoever answers it for the number: which of them it takes and which it does not, and that it comes to its own
+// person's device.
 
 import assert from 'node:assert/strict';
 import { mkdirSync, mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { test, type TestContext } from 'node:test';
-import { ASK_INFO, fromSender, newBox, openJson, sealJson, toBox } from '../../../src/shared/link/index.ts';
+import { answerTalk, newBox, openJson, openTalk, sealJson } from '../../../src/shared/link/index.ts';
 import { fingerprintOf, fromB64url } from '../../../src/runtime/devices/keys.ts';
 import { Request, type Found, type Right, type Stop } from '../../../src/runtime/person/join/request.ts';
 import { SealedTalk, type Word } from '../../../src/runtime/person/join/sealed.ts';
@@ -55,7 +55,7 @@ test('the digits typed on the own device take that device, and no other word is 
   assert.equal(one.request.shown, undefined);
 });
 
-test('three keys of one cheat have one guess together, and one entry is counted', async (t) => {
+test('three answer and the first proof is wrong: it is over for all three, and one entry is counted', async (t) => {
   const root = someKey();
   const three = await Promise.all([1, 2, 3].map(() => cheat(root)));
   const one = asking(t);
@@ -73,7 +73,7 @@ test('three keys of one cheat have one guess together, and one entry is counted'
   assert.equal(one.tries.rest(NUMBER), undefined, 'four in all');
 });
 
-test('a hundred answers at once: whoever has the right digits is not taken beside a wrong one', async (t) => {
+test('a right answer is not taken when a wrong one comes beside it', async (t) => {
   const root = someKey();
   const lucky = await cheat(root);
   const wrong = await cheat(root);
@@ -128,16 +128,16 @@ test('two My IDs behind one number: no digits are shown, and nobody is taken, al
   assert.equal(await ended(a), 'cancelled');
 });
 
-test('somebody in the middle who passes the words on fits neither side', async (t) => {
+test('words that are passed on from one box to another fit neither side', async (t) => {
   const rig = await first(t);
   const box = await newBox();
   const key = someKey();
   const found: Found = {
     person: { root: someKey(), devices: [{ fp: fingerprintOf(fromB64url(key)), pub: key, box: box.pub, links: [] }] },
     ask: async (_fp, { e, c }) => {
-      const cipher = (await fromSender(box, e, ASK_INFO))!;
+      const cipher = (await answerTalk(box, e))!;
       const { ask } = (await openJson(cipher, c)) as { ask: object };
-      const on = await toBox(rig.box.pub, ASK_INFO);
+      const on = await openTalk(rig.box.pub);
       const sent = await sealJson(on.cipher, { v: 1, kind: 'phone', ask: { ...ask, key } });
       const [mine, theirs] = talks();
       const [far, near] = talks();
@@ -205,8 +205,8 @@ test('a removal counts for the My ID it was made in, and only whole', async (t) 
 
 test('a word longer than what is waited for ends the exchange, before it is whole', async () => {
   const [box, [mine, theirs]] = [await newBox(), talks()];
-  const { e, cipher } = await toBox(box.pub, ASK_INFO);
-  const [says, hears] = [new SealedTalk(mine, cipher), new SealedTalk(theirs, (await fromSender(box, e, ASK_INFO))!)];
+  const { e, cipher } = await openTalk(box.pub);
+  const [says, hears] = [new SealedTalk(mine, cipher), new SealedTalk(theirs, (await answerTalk(box, e))!)];
   const heard: Word[] = [];
   let end: string | undefined;
   hears.hear({ word: (said) => { heard.push(said); }, end: (code) => { end = code ?? 'none'; } });
@@ -264,7 +264,7 @@ test('a scanned code asks its own device alone, however many others answer, and 
   assert.equal(same.asked() || stranger.asked(), false);
 });
 
-test('a scanned code of somebody else who stands behind the number is not enough: the value has to fit too', async (t) => {
+test('a scanned code: its value has to fit as well as its number', async (t) => {
   const rig = await first(t);
   rig.desk.openCode();
   const one = asking(t, { to: codeOf(rig, new Uint8Array(16).fill(9)) });
@@ -274,7 +274,7 @@ test('a scanned code of somebody else who stands behind the number is not enough
   assert.equal(rig.desk.state(), undefined);
 });
 
-/** Somebody carries the words between a new device and `rig`: he has the first ones and passes them on when he likes. */
+/** The words between a new device and `rig` wait here until the test passes them on. */
 function carrier(rig: DeskRig) {
   const [mine, his] = talks();
   let theirs: Awaited<ReturnType<Found['ask']>> | undefined;
@@ -311,7 +311,7 @@ test('a scan that is said to be asked and is held back shows no digits, and half
   assert.deepEqual(await one.stop(), { stop: 'scan' });
 });
 
-test('a scan that was passed on and then cut off: its digits stand there, and the old device tries them against nobody', async (t) => {
+test('a scan that ended while its digits stand there: the old device tries them against nobody', async (t) => {
   const rig = await first(t);
   const held = carrier(rig);
   const one = asking(t, { to: codeOf(rig, rig.desk.openCode().value) });
@@ -336,7 +336,7 @@ test('what does not come from the scanned device itself shows no digits', async 
   const one = asking(t, { to: codeOf(rig, rig.desk.openCode().value) });
   one.request.add(held.found);
   await held.asked();
-  held.say('{"t":"here"}'); // whoever carries it can write this, and cannot seal it
+  held.say('{"t":"here"}'); // not sealed
   await calm();
   assert.equal(one.request.shown, undefined);
   one.request.complete();
@@ -399,12 +399,12 @@ test('five minutes after the digits stood there it is over for everybody', async
   assert.equal(slow.words.length, 0);
 });
 
-test('why nobody could prove anything: no one there, all places taken, an old app, a no', async (t) => {
+test('why nobody could prove anything: no one there, all places taken, an old app, the way cut', async (t) => {
   const none = asking(t);
   none.request.complete();
   assert.deepEqual(await none.stop(), { stop: 'nobody' });
 
-  for (const [code, stop] of [['full', 'full'], ['old_app', 'old-app'], ['unavailable', 'nobody'], ['timeout', 'late']] as const) {
+  for (const [code, stop] of [['full', 'full'], ['old_app', 'old-app'], ['unavailable', 'nobody'], ['timeout', 'late'], ['declined', 'nobody']] as const) {
     const refuses = await cheat(someKey());
     const one = asking(t);
     one.request.add(refuses.found);
@@ -413,17 +413,64 @@ test('why nobody could prove anything: no one there, all places taken, an old ap
     refuses.talk().end(code);
     assert.equal((await one.stop()).stop, stop, code);
   }
+});
 
+test('the person says no on one device: the whole request is over, with its last word alone and before any end', async (t) => {
   const root = someKey();
   const [no, waits] = [await cheat(root), await cheat(root)];
   const one = asking(t);
   one.request.add(no.found);
   one.request.add(waits.found);
   await until('both were asked', () => no.asked() && waits.asked() && one.request.shown);
-  await new Promise((resolve) => setTimeout(resolve, 40));
-  no.talk().end('declined');
-  assert.equal((await one.stop()).stop, 'declined');
+  await calm();
+  no.talk().say({ t: 'declined' });
+  assert.deepEqual(await until('it is over', () => one.over()), { stop: 'declined' });
   assert.equal(await ended(waits), 'declined');
+});
+
+test('an end code without the sealed no: the other devices are asked on, and the right digits there let it in', async (t) => {
+  const rig = await first(t);
+  const cut = await cheat(rig.root);
+  const one = asking(t);
+  one.request.add(cut.found);
+  one.request.add(rig.found());
+  one.request.complete();
+  const digits = await one.digits();
+  await holds(rig, 1);
+  await until('it was asked', () => cut.asked());
+  await calm();
+  cut.talk().end('declined'); // the code alone
+  await calm();
+  assert.equal(one.over(), undefined);
+  assert.equal(one.request.shown?.digits, digits);
+  void rig.desk.enter(digits);
+  assert.equal((await one.taken()).by, rig.pc.me);
+});
+
+test('after a right proof a no counts from that device alone, and there too only as its word', async (t) => {
+  const proved = async () => {
+    const root = someKey();
+    const [right, other] = [await cheat(root), await cheat(root)];
+    const one = asking(t);
+    one.request.add(right.found);
+    one.request.add(other.found);
+    const digits = await one.digits();
+    await until('both were asked', () => right.asked() && other.asked());
+    await right.says(digits);
+    await word(other, 'gone');
+    await calm(); // both sides use the keys of the proof
+    return { one, right, other };
+  };
+  const cut = await proved();
+  cut.right.talk().end('declined');
+  assert.equal((await cut.one.stop()).stop, 'late');
+  const said = await proved();
+  said.right.talk().say({ t: 'declined' });
+  assert.equal((await until('it is over', () => said.one.over()) as Stop).stop, 'declined');
+  const another = await proved();
+  another.other.talk().say({ t: 'declined' });
+  another.other.talk().end('declined');
+  assert.equal((await another.one.taken()).by, another.right.key);
 });
 
 test('a server that is asked too much says when to ask again', async (t) => {

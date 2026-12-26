@@ -1,12 +1,13 @@
 // The sealed words of one exchange between a new device and one that is already in (My ID, joining; talk.ts carries them).
 // - The first keys come from the box that the older device signed with its person key: only that device can read a word or write
-//   one. After the digits were proved, both go on with the keys of that proof (`next`), which nobody in the middle can have.
+//   one, and what it says goes out under a key of this one exchange (shared/link/talk-seal.ts). After the digits were proved, both
+//   go on with the keys of that proof (`next`), which only the two have.
 // - Words are opened and handled strictly one after the other: the counters of the cipher ask for it, and the change of keys.
-// - A long word goes in parts, and how long it may be altogether is said by the one who waits for it: what a stranger sends is
-//   dropped before it is put together, never after.
+// - A long word goes in parts, and how long it may be altogether is said by the one who waits for it. One that is
+//   longer is dropped before it is put together.
 // Owns: sealing, order, parts. Never: what a word says (desk.ts, run.ts), how many exchanges there are.
 
-import { openJson, sealJson, type CounterCipher } from '../../../shared/link/index.ts';
+import { openJson, sealJson, type Cipher } from '../../../shared/link/index.ts';
 import type { Talk } from '../../devices/rendezvous/talk.ts';
 
 export type Word = Record<string, unknown>;
@@ -29,13 +30,13 @@ function partsOf(word: Word): Word[] {
 
 export class SealedTalk {
   readonly #talk: Talk;
-  #cipher: CounterCipher;
+  #cipher: Cipher;
   #said: Promise<unknown> = Promise.resolve();
   #heard: Promise<unknown> = Promise.resolve();
   #parts = '';
   #most = PART;
 
-  constructor(talk: Talk, cipher: CounterCipher) {
+  constructor(talk: Talk, cipher: Cipher) {
     this.#talk = talk;
     this.#cipher = cipher;
   }
@@ -43,7 +44,7 @@ export class SealedTalk {
   get over(): boolean { return this.#talk.over; }
 
   /** From the next word on, in both directions. Called while a word is handled, so nothing that came later is opened before. */
-  next(cipher: CounterCipher): void { this.#cipher = cipher; }
+  next(cipher: Cipher): void { this.#cipher = cipher; }
 
   /** How long the word may be that this side waits for now. */
   expect(most: number): void { this.#most = most; }

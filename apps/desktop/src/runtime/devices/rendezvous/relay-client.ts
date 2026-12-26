@@ -26,6 +26,7 @@ import { PAIR_INFO, TUNNEL_INFO, Tunnel, boxSigned, boxText, fromSender, helloTe
 import { againIn, jittered, PACE } from '../../../shared/flow/again.ts';
 import { RELAY_BEAT, RELAY_WATCHDOG_MS } from '../../../shared/model/relay.ts';
 import { localGone } from '../net-change.ts';
+import { PersonTunnel } from './person-tunnel.ts';
 import { RelayDial } from './relay-dial.ts';
 import { MAX_INCOMING, MAX_INCOMING_PER_PEER, MAX_SEND_BUFFER, NUMBER_TIMEOUT_MS, OPEN_TIMEOUT_MS, PROBE_MS, addressesOf, entriesIn, numberIn, personIn, portTold, socketError, today } from './relay-wire.ts';
 
@@ -155,7 +156,8 @@ export class RelayClient {
     if (reply.held === 'quota' || reply.held === 'off') this.hold(reply.held); else this.held = undefined; // held: a signalling tunnel
     const tid = reply.tid;
     if (!Number.isInteger(tid)) throw unavailable('The meeting server did not open a tunnel.');
-    return this.track(new Tunnel(tid as number, fp, this.link(tid as number), cipher));
+    const args = [tid as number, fp, this.link(tid as number), cipher] as const;
+    return this.track(this.deps.numbersOnly ? new PersonTunnel(true, ...args) : new Tunnel(...args));
   }
 
   /** Devices accepting requests under this code (box key signed by its key; P5: the caller checks the certificate proves the code). */
@@ -219,10 +221,12 @@ export class RelayClient {
     ws.on('error', (error: Error) => { if (this.ws === ws && !this.ready) this.error = socketError(error); });
   }
 
-  /** One frame of the server (in arrival order): a tunnel's bytes, or a control message. */
   private async frame(ws: WebSocket, data: Buffer, isBinary: boolean): Promise<void> {
     if (this.ws !== ws) return;
-    if (isBinary) { this.tunnels.get(data.length >= 4 ? data.readUInt32BE(0) : -1)?.receive(data); return; }
+    if (isBinary) {
+      const tunnel = this.tunnels.get(data.length >= 4 ? data.readUInt32BE(0) : -1);
+      return tunnel instanceof PersonTunnel ? tunnel.part(ws, data) : tunnel?.receive(data);
+    }
     let frame: Record<string, unknown>;
     try { frame = JSON.parse(data.toString('utf8')) as Record<string, unknown>; } catch { return; }
     if (frame && typeof frame === 'object') await this.control(ws, frame);
@@ -317,7 +321,8 @@ export class RelayClient {
     if (!cipher || !this.ready) { this.sendJson({ t: 'close', tid }); return; }
     if (this.usedKeys.size >= 1_024) this.usedKeys.clear(); // e is fresh per tunnel; this only stops replays
     this.usedKeys.add(e);
-    const tunnel = this.track(new Tunnel(tid as number, from, this.link(tid as number), cipher));
+    const args = [tid as number, from, this.link(tid as number), cipher] as const;
+    const tunnel = this.track(this.deps.numbersOnly ? new PersonTunnel(false, ...args) : new Tunnel(...args));
     this.inbound.add(tunnel);
     tunnel.onClose(() => this.inbound.delete(tunnel));
     this.deps.events.incoming(tunnel);
