@@ -35,6 +35,9 @@ export class MoonTab {
   readonly looks = new MoonLooks(this.veil);
   readonly clock: MoonClock;
   dialog: PageDialog | null = null;
+  /** The exact question of the last look, even if another one asks the same words. */
+  seenDialog: PageDialog | null = null;
+  private dialogId = 0;
   /** The file field whose window the page just opened. */
   chooser: number | null = null;
   /** The way to another tab, while it lasts. */
@@ -46,7 +49,7 @@ export class MoonTab {
   /** The one whose line I am on. */
   private here: MoonSeat | null = null;
   private seen: MoonSeat | null = null;
-  /** A new tab has no numbers or focus of the old one. */
+  /** A new tab or document has no numbers or focus of the old one. */
   get current(): boolean { return !this.moving && this.here !== null && this.here === this.seen; }
   private offs: (() => void)[] = [];
   private script: string | undefined;
@@ -131,10 +134,13 @@ export class MoonTab {
   /** Leaves the tab as it was found: no script for its next pages, its file windows its own again. */
   private async leave(): Promise<void> {
     this.drop();
-    const { here, script, catching, dialog } = this;
+    const { here, script, catching, dialog, world } = this;
     Object.assign(this, { here: null, script: undefined, catching: false });
     const left = Promise.all([
       here && script && here.send('Page.removeScriptToEvaluateOnNewDocument', { identifier: script }).catch(() => {}),
+      here && world && here.send('Runtime.evaluate', {
+        expression: 'globalThis.__moon?.end?.()', ...(world.unique ? { uniqueContextId: world.unique } : { contextId: world.id }),
+      }).catch(() => {}),
       here && catching && here.send('Page.setInterceptFileChooserDialog', { enabled: false }).catch(() => {}),
     ]);
     if (!dialog) await left; // an open dialog keeps them until it is answered
@@ -152,14 +158,18 @@ export class MoonTab {
     const main = p.frameId === this.frame;
     switch (method) {
       case 'Runtime.executionContextCreated':
-        if (p.context?.name === MOON_WORLD && this.frame && p.context.auxData?.frameId === this.frame) { this.world = { id: p.context.id, unique: p.context.uniqueId }; this.wake(); }
+        if (p.context?.name === MOON_WORLD && this.frame && p.context.auxData?.frameId === this.frame) {
+          if (this.world?.id !== p.context.id || this.world?.unique !== p.context.uniqueId) this.seen = null;
+          this.world = { id: p.context.id, unique: p.context.uniqueId };
+          this.wake();
+        }
         break;
       case 'Runtime.executionContextDestroyed': {
         const { world } = this;
-        if (world && (world.unique && p.executionContextUniqueId ? world.unique === p.executionContextUniqueId : world.id === p.executionContextId)) this.world = null;
+        if (world && (world.unique && p.executionContextUniqueId ? world.unique === p.executionContextUniqueId : world.id === p.executionContextId)) { this.world = null; this.seen = null; }
         break;
       }
-      case 'Runtime.executionContextsCleared': this.world = null; break;
+      case 'Runtime.executionContextsCleared': this.world = null; this.seen = null; break;
       case 'Page.frameRequestedNavigation': case 'Page.frameStartedNavigating': case 'Page.frameStartedLoading': if (main) { this.nav = true; this.signs += 1; } break;
       case 'Page.domContentEventFired': case 'Page.frameStoppedLoading': if (!p.frameId || main) { this.nav = false; this.wake(); } break;
       case 'Page.navigatedWithinDocument': this.signs += 1; break;
@@ -167,7 +177,7 @@ export class MoonTab {
         if (/^(Document|XHR|Fetch|Script)$/.test(p.type)) { this.net.set(p.requestId, { t: this.clock.now(), writes: !/^(GET|HEAD|OPTIONS)$/.test(p.request?.method ?? 'POST') }); this.signs += 1; }
         break;
       case 'Network.loadingFinished': case 'Network.loadingFailed': this.net.delete(p.requestId); this.late.delete(p.requestId); this.wake(); break;
-      case 'Page.javascriptDialogOpening': this.dialog = { type: String(p.type), text: String(p.message ?? ''), value: String(p.defaultPrompt ?? '') }; this.signs += 1; this.halt(); break;
+      case 'Page.javascriptDialogOpening': this.dialog = { id: ++this.dialogId, type: String(p.type), text: String(p.message ?? ''), value: String(p.defaultPrompt ?? '') }; this.signs += 1; this.halt(); break;
       case 'Page.javascriptDialogClosed': this.dialog = null; this.wake(); break;
       case 'Page.fileChooserOpened': this.chooser = typeof p.backendNodeId === 'number' ? p.backendNodeId : null; this.signs += 1; this.wake(); break;
       default:
@@ -220,7 +230,7 @@ export class MoonTab {
         const said = error instanceof Error ? error.message : String(error);
         if (error instanceof Halted && !this.dialog) continue; // it closed again, or another tab is next
         if (error instanceof Halted || !LEFT.test(said) || said.startsWith('in the page')) throw error;
-        if (this.world === world) this.world = null; // the next page may be there already when the old one says goodbye
+        if (this.world === world) { this.world = null; this.seen = null; } // the next page may be there already when the old one says goodbye
       }
     }
     throw new Error('the page does not answer');
@@ -274,14 +284,16 @@ export class MoonTab {
   async look(): Promise<MoonView> {
     for (;;) {
       if (this.moving) await this.moving;
+      const world = this.world;
       let read: EyesRead | null = null;
       if (!this.dialog) {
         try { read = await this.call<EyesRead>('read'); } catch (error) { if (!(error instanceof Halted)) throw error; }
       }
       if (!read && !this.dialog) continue; // the dialog closed while I looked
-      if (this.moving) continue;
+      if (this.moving || (read && world !== this.world)) continue;
       this.seen = this.here;
-      return this.looks.view(read, read ? null : this.dialog, this.seat.hidden, { pending: this.pending, held: this.seat.held?.() });
+      this.seenDialog = read ? null : this.dialog;
+      return this.looks.view(read, this.seenDialog, this.seat.hidden, { pending: this.pending, held: this.seat.held?.() });
     }
   }
 

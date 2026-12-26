@@ -61,7 +61,7 @@ export interface MoonView {
   raw: string;
   focus: number | null;
   ask: boolean;
-  dialog: { type: string; text: string; value?: string } | null;
+  dialog: { id?: number; type: string; text: string; value?: string } | null;
   pending: boolean;
   things: MoonThing[];
 }

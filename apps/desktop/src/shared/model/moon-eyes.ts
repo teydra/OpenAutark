@@ -14,15 +14,18 @@ import { PAYMENT_FRAME, SECRET_FIELD } from '../secrets/hidden-fields.ts';
 export const MOON_WORLD = 'workforce-moon';
 
 export const MOON_EYES = String.raw`(() => {
-  if (globalThis.__moon) return;
-  let rev = 0; let last = performance.now(); let items = [];
+  if (window !== window.top || globalThis.__moon) return;
+  let rev = 0; let last = performance.now(); let items = []; let lookedAt = null;
   const alive = () => { rev += 1; last = performance.now(); };
   // What the app itself draws over a page (an agent's cursor) hangs hidden beside the body, where no look goes: it is no answer of the page.
   const overlay = (n) => n.nodeType === 1 && n !== document.body && n.getAttribute('aria-hidden') === 'true' && (!n.parentNode || n.parentNode === document.documentElement);
   const cursorMutation = (m) => (m.type === 'childList' ? m.target === document.documentElement && [...m.addedNodes, ...m.removedNodes].every(overlay) : overlay(m.target));
-  new MutationObserver((all) => { if (!all.every(cursorMutation)) alive(); }).observe(document, { subtree: true, childList: true, attributes: true, characterData: true });
+  const observer = new MutationObserver((all) => { if (!all.every(cursorMutation)) alive(); });
+  observer.observe(document, { subtree: true, childList: true, attributes: true, characterData: true });
   const echo = (e) => e.type === 'change' && e.target?.matches?.('textarea,input:not([type=checkbox]):not([type=radio]):not([type=file]):not([type=range])'); // Enter or leaving a text field only confirms what was typed; it is no answer of the page
-  for (const type of ['change', 'input', 'toggle', 'submit']) addEventListener(type, (e) => { if (!echo(e)) alive(); }, { capture: true, passive: true });
+  const events = new AbortController();
+  const end = () => { observer.disconnect(); events.abort(); delete globalThis.__moon; };
+  for (const type of ['change', 'input', 'toggle', 'submit']) addEventListener(type, (e) => { if (!echo(e)) alive(); }, { capture: true, passive: true, signal: events.signal });
 
   const flat = (s) => String(s ?? '').replace(/\s+/g, ' ').trim();
   const clip = (s, n) => { s = flat(s); return s.length > n ? ('' + s.slice(0, n - 3) + '...') : s; };
@@ -182,43 +185,93 @@ export const MOON_EYES = String.raw`(() => {
     const same = new Map(); for (const i of items) { const key = ('' + i.kind + '|' + i.name); if (!same.has(key)) same.set(key, []); same.get(key).push(i); }
     for (const group of same.values()) { if (group.length < 2) continue; for (const i of group) { let up = i.el; while (up.parentElement && !group.some((g) => g !== i && up.parentElement.contains(g.el))) up = up.parentElement; i.up = up; i.about = beside(i); } }
     const on = hand();
+    lookedAt = on;
     return { title: flat(document.title), url: location.href, front: fronts.length > 0, lines: out.map((l) => l.parts), items: items.map(({ el, kind, state, name, about }) => ({ kind, state, name, about: about ?? '', how: howOf(el, kind), to: kind ? '' : toOf(el), enter: kind === 'field' ? enterOf(el) : null })), focus: items.findIndex((i) => i.el === on || i.box === on), rev,
       codes: { values: codes.values, loose: codes.loose.map(({ run, boxes, sure }) => ({ items: run.map((f) => items.findIndex((i) => i.el === f)).filter((i) => i >= 0), boxes, sure })) } };
   }
 
-  /** The offset of a same-site frame in the tab. */
-  const shift = (el) => { let x = 0; let y = 0; for (let w = el.ownerDocument.defaultView; w !== w.parent && w.frameElement; w = w.parent) { const r = w.frameElement.getBoundingClientRect(); x += r.left + w.frameElement.clientLeft; y += r.top + w.frameElement.clientTop; } return [x, y]; };
-  /** Where thing i can be pressed now, in the tab's own pixels: scrolled into view, and nothing lying over it. */
   /** The thing the next key goes to, also inside a frame or a part with its own tree. */
   function hand() { let on = document.activeElement; while (on?.shadowRoot?.activeElement ?? (on?.tagName === 'IFRAME' && inside(on)?.activeElement)) on = on.shadowRoot?.activeElement ?? inside(on).activeElement; return on; }
-  function spot(i) {
-    const it = items[i]; const el = it?.box; if (!el?.isConnected) return { gone: true }; if (other(it)) return { changed: true }; if (it.el.disabled) return { off: true };
-    const view = el.ownerDocument.defaultView; let r = el.getBoundingClientRect(); if (r.top < 0 || r.left < 0 || r.bottom > view.innerHeight || r.right > view.innerWidth) { el.scrollIntoView({ block: 'center', inline: 'nearest', behavior: 'instant' }); r = el.getBoundingClientRect(); }
-    const first = el.getClientRects().length > 1 && getComputedStyle(el).display === 'inline' ? el.getClientRects()[0] : r; if (!first.width || !first.height) return { gone: true };
-    let over = null; const [dx, dy] = shift(el);
-    for (const [fx, fy] of [[0.5, 0.5], [0.25, 0.5], [0.75, 0.5], [0.1, 0.2], [0.9, 0.8]]) {
-      const x = first.left + first.width * fx; const y = first.top + first.height * fy; let hit = el.getRootNode().elementFromPoint?.(x, y) ?? el.ownerDocument.elementFromPoint(x, y);
-      while (hit?.shadowRoot && !el.contains(hit)) { const h = hit.shadowRoot.elementFromPoint(x, y); if (!h || h === hit) break; hit = h; }
-      if (!hit || el.contains(hit) || hit.contains(el) || hit.closest?.('label')?.control === it.el) return { x: x + dx, y: y + dy, w: r.width, h: r.height, left: r.left + dx, top: r.top + dy };
-      over ??= clip(words(hit) || hit.tagName, 50);
+  /** What a press from the tab would hit, including covers over a frame or inside a shadow tree. */
+  function hitAt(x, y, doc) {
+    for (let here = document; here;) {
+      let hit = here.elementFromPoint(x, y);
+      while (hit?.shadowRoot) {
+        const child = hit.shadowRoot.elementFromPoint(x, y);
+        if (!child) return null;
+        if (child === hit) break;
+        hit = child;
+      }
+      if (here === doc) return hit;
+      if (hit?.tagName !== 'IFRAME') return null;
+      const r = hit.getBoundingClientRect();
+      x -= r.left + hit.clientLeft; y -= r.top + hit.clientTop;
+      here = inside(hit);
     }
-    return { over };
+    return null;
+  }
+  /** An icon belongs to its button. A button or a link in a clickable row never belongs to the row. */
+  function belongs(hit, it) {
+    for (let at = hit; at; at = at.assignedSlot || at.parentElement || at.getRootNode().host) {
+      if (at === it.el) return true;
+      if (at.tagName === 'LABEL' && at.control) return at.control === it.el && !at.matches('[onclick],[onpointerdown],[onmousedown]');
+      if (at.matches('iframe,object,embed,a[href],area[href],audio[controls],video[controls],[tabindex],[data-action],[onmousedown],[onpointerdown],[role=combobox],[role=slider],[role=textbox]')) return false;
+      if (kindOf(at, getComputedStyle(at))) return false;
+    }
+    return false;
+  }
+  /** A point on this thing, not merely inside its rectangle. With a point given, test that very point. */
+  function spot(i, point) {
+    const it = items[i]; const el = it?.box;
+    if (!el?.isConnected || !it.el.isConnected || !shown(el)) return { gone: true };
+    if (other(it) || (el !== it.el && el.control !== it.el)) return { changed: true };
+    if (it.el.disabled) return { off: true };
+    const view = el.ownerDocument.defaultView;
+    if (!view) return { gone: true };
+    let r = el.getBoundingClientRect();
+    if (!point && (r.top < 0 || r.left < 0 || r.bottom > view.innerHeight || r.right > view.innerWidth)) {
+      el.scrollIntoView({ block: 'center', inline: 'nearest', behavior: 'instant' }); r = el.getBoundingClientRect();
+    }
+    const first = el.getClientRects().length > 1 && getComputedStyle(el).display === 'inline' ? el.getClientRects()[0] : r;
+    if (!first.width || !first.height) return { gone: true };
+    let dx = 0; let dy = 0;
+    for (let w = view; w !== window; w = w.parent) {
+      const frame = w.frameElement;
+      if (!frame || w === w.parent) return { gone: true };
+      const box = frame.getBoundingClientRect();
+      // The offset alone does not map pixels in a scaled frame.
+      if (Math.abs(frame.offsetWidth - box.width) > 1 || Math.abs(frame.offsetHeight - box.height) > 1) return { off: true };
+      dx += box.left + frame.clientLeft; dy += box.top + frame.clientTop;
+    }
+    const choices = [[0.5, 0.5], [0.25, 0.5], [0.75, 0.5], [0.1, 0.2], [0.9, 0.8], [0.1, 0.8], [0.9, 0.2]];
+    const points = point ? [point] : choices.map(([a, b]) => ({ x: Math.round(dx + first.left + first.width * a), y: Math.round(dy + first.top + first.height * b) }));
+    let over;
+    for (const { x, y } of points) {
+      const hit = hitAt(x, y, el.ownerDocument);
+      if (belongs(hit, it)) return { x, y, w: r.width, h: r.height, left: r.left + dx, top: r.top + dy };
+      if (hit) over ??= clip(words(hit) || hit.tagName, 50);
+    }
+    return over ? { over } : { off: true };
+  }
+  /** A standalone key must still go where the look found focus; a fill must go to that exact field. */
+  function holds(i, site, expected) {
+    const el = i === null ? lookedAt : items[i]?.el;
+    if (!el?.isConnected || el !== hand() || el.tagName === 'IFRAME') return false;
+    if (i === null) return expected === undefined || el === items[expected]?.el;
+    return shown(el) && !el.disabled && !el.readOnly && (!site || (location.hostname === site && el.type === 'password'));
   }
   /** Puts the cursor into field i: all = its text is marked and will be replaced, else the cursor stands at the end. */
-  /** Whether the next key still goes into field i. */
-  function holds(i, site) { const el = items[i]?.el; const on = hand(); return !!el && !!on && (!site || (location.hostname === site && el.type === 'password')) && (el === on || el.contains(on)); }
-  /** Whether letters still write where the hand is; elsewhere they would press or steer something. */
-  function writes() { const on = hand(); return !!on && (on.isContentEditable || on.tagName === 'TEXTAREA' || (on.tagName === 'INPUT' && !/^(?:button|submit|reset|image|checkbox|radio|file|color|range)$/.test(on.type))); }
   function cursor(i, all) {
     const el = items[i]?.el; if (!el?.isConnected) return { gone: true }; if (el.disabled || el.readOnly) return { off: true };
     el.scrollIntoView({ block: 'nearest', behavior: 'instant' }); el.focus({ preventScroll: true });
+    if (!holds(i)) return { off: true };
     if (el.isContentEditable) { const s = el.ownerDocument.getSelection(); s.selectAllChildren(el); if (!all) s.collapseToEnd(); return { had: el.innerText.length }; }
     if (/^(date|time|datetime-local|month|week|color|range)$/.test(el.type)) return { set: true };
     if (all) el.select?.(); else { try { el.setSelectionRange(el.value.length, el.value.length); } catch { /* a number field */ } }
     return { had: (el.value ?? '').length, live: el.type === 'search' || /^(combobox|searchbox)$/.test(el.getAttribute('role') ?? '') || el.hasAttribute('list') || el.hasAttribute('aria-autocomplete') || searching(el) };
   }
   /** Marks a piece of what stands in field i, so that the next typing replaces only that. */
-  function mark(i, old) { const el = items[i]?.el; if (!el?.isConnected) return { gone: true }; if (el.value === undefined) return { off: true }; const at = el.value.indexOf(old); if (at < 0) return { missing: true }; el.focus({ preventScroll: true }); el.setSelectionRange(at, at + old.length); return { had: 1 }; }
+  function mark(i, old) { const el = items[i]?.el; if (!el?.isConnected) return { gone: true }; if (el.value === undefined) return { off: true }; const at = el.value.indexOf(old); if (at < 0) return { missing: true }; el.focus({ preventScroll: true }); if (!holds(i)) return { off: true }; el.setSelectionRange(at, at + old.length); return { had: 1 }; }
   /** Sets a choice list to the entry with these words, or a date, time or slider to this value, with the events a person causes. */
   function set(i, text) {
     const el = items[i]?.el; if (!el?.isConnected) return { gone: true };
@@ -235,5 +288,5 @@ export const MOON_EYES = String.raw`(() => {
   function find(text) { const want = flat(text).toLowerCase(); let best = null; const go = (n) => { for (const c of n.children) { if (flat(c.innerText ?? '').toLowerCase().includes(want) && shown(c)) { best = c; go(c); return; } } }; go(document.body); if (!best) return null; const r0 = best.getBoundingClientRect(); if (r0.top < 0 || r0.bottom > innerHeight) best.scrollIntoView({ block: 'center', behavior: 'instant' }); const r = best.getBoundingClientRect(); return { x: Math.round(r.left), y: Math.round(r.top), w: Math.round(r.width), h: Math.round(r.height) }; }
   /** Resolves when the page has not changed for "quiet" ms, at the latest after "max". */
   const still = (quiet, max) => new Promise((done) => { const t0 = performance.now(); const look = () => { const t = performance.now(); if ((document.readyState !== 'loading' && t - last >= quiet) || t - t0 >= max) done({ rev, ready: document.readyState, never: t - last < quiet }); else setTimeout(look, 8); }; look(); });
-  globalThis.__moon = { el: (i) => items[i]?.el, hand, read, spot, cursor, holds, writes, mark, set, kind, scroll, find, still, rev: () => rev };
+  globalThis.__moon = { el: (i) => items[i]?.el, hand, read, spot, cursor, holds, end, mark, set, kind, scroll, find, still, rev: () => rev };
 })();`;

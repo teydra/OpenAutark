@@ -5,7 +5,7 @@
 
 import { DESCRIBE_TARGET, sameTarget, type ExpectedTarget, type TargetRead } from './commit-target.ts';
 import { MoonBusy, type MoonStep, type MoonThing } from './moon-call.ts';
-import { deep, whyNot, type Refusal } from './moon-look.ts';
+import { deep, whyNot, type PageDialog, type Refusal } from './moon-look.ts';
 import { Refused, type MoonPointer, type Place } from './moon-pointer.ts';
 import { Halted, type MoonTab } from './moon-tab.ts';
 
@@ -27,7 +27,7 @@ export class MoonHands {
   private readonly tab: MoonTab;
   private readonly pointer: MoonPointer;
   /** What goes into the field of a dialog when it is answered with OK. */
-  private reply: string | undefined;
+  private reply: { dialog: PageDialog; text: string } | undefined;
 
   constructor(tab: MoonTab, pointer: MoonPointer) {
     this.tab = tab;
@@ -44,7 +44,7 @@ export class MoonHands {
     tab.chooser = null;
     pointer.sent = false;
     try {
-      if (step.n !== undefined && seen !== tab.looks.id) throw new Refused(`${step.n} is not on this page`);
+      if (seen !== tab.looks.id) throw new Refused('the page changed: look again before continuing');
       if (tab.dialog || tab.looks.ask) return await this.answer(step);
       this.reply = undefined;
       return await this.work(step, expect);
@@ -61,9 +61,9 @@ export class MoonHands {
   /** What a step would press or type into: thing n, or whatever has the focus. */
   async aim(n: number | undefined, seen: number): Promise<TargetRead | null> {
     const { tab } = this;
-    if (!tab.current || tab.dialog || tab.looks.ask) return null;
-    if (n === undefined) return this.read('__moon.hand()');
-    const thing = seen === tab.looks.id ? tab.looks.thing(n) : undefined;
+    if (!tab.current || tab.dialog || tab.looks.ask || seen !== tab.looks.id) return null;
+    if (n === undefined) return await tab.call<boolean>('holds', null) ? this.read('__moon.hand()') : null;
+    const thing = tab.looks.thing(n);
     return thing ? this.read(`__moon.el(${thing.i})`) : null;
   }
 
@@ -94,9 +94,9 @@ export class MoonHands {
   }
 
   /** Where thing n can be pressed now. */
-  private async at(n: number | undefined): Promise<Spot> {
+  private async at(n: number | undefined, point?: Place): Promise<Spot> {
     const thing = this.thing(n);
-    const spot = await this.tab.call<Spot & Refusal>('spot', thing.i);
+    const spot = await this.tab.call<Spot & Refusal>('spot', thing.i, ...(point ? [point] : []));
     const why = whyNot(spot, thing.n, thing.what);
     if (why) throw new Refused(why);
     return spot;
@@ -118,7 +118,7 @@ export class MoonHands {
   }
 
   /** Brings the pointer over thing n. What was agreed to is checked again with the pointer already there, since a page may show something else the moment it comes. */
-  private async reach(n: number | undefined, expect?: ExpectedTarget): Promise<void> {
+  private async reach(n: number | undefined, expect?: ExpectedTarget): Promise<Spot> {
     const { pointer } = this;
     const thing = this.thing(n);
     let spot = await this.at(n);
@@ -127,7 +127,7 @@ export class MoonHands {
       await pointer.rest();
       await this.agree(`__moon.el(${thing.i})`, expect);
       const now = await this.at(n);
-      if (Math.abs(now.x - spot.x) <= 2 && Math.abs(now.y - spot.y) <= 2) return;
+      if (now.x === spot.x && now.y === spot.y) return now; // even one pixel away may hit the button beside it
       if (round === 2) throw new Refused(`${thing.n} "${thing.what}" does not stand still, so nothing was pressed`);
       spot = now;
     }
@@ -139,12 +139,16 @@ export class MoonHands {
     const { tab, pointer } = this;
     const { dialog } = tab;
     if (!dialog) return CLOSED;
-    if (!tab.looks.ask) return OPENED;
-    if (step.do === 'type') { this.reply = step.text ?? ''; return null; }
+    if (tab.seenDialog !== dialog) return OPENED;
+    if (step.do === 'type') {
+      if (dialog.type !== 'prompt' || this.thing(step.n).i !== 2) return 'only the answer field of a question takes text';
+      this.reply = { dialog, text: step.text ?? '' };
+      return null;
+    }
     if (step.do !== 'press') return 'the window asks first: press OK or Cancel';
     const { i } = this.thing(step.n);
     if (i === 2) return null; // its field has the cursor already
-    const { reply } = this;
+    const reply = i === 0 && this.reply?.dialog === dialog ? this.reply.text : undefined;
     this.reply = undefined;
     tab.answered();
     pointer.sent = true;
@@ -161,14 +165,23 @@ export class MoonHands {
     if (!tab.current) return SWITCHED;
     if (tab.seat.person?.()) return USED; // they came while the page was asked
     switch (step.do) {
-      case 'press': case 'double': case 'right':
-        await this.reach(n, expect);
-        await pointer.press(step.do === 'right' ? 'right' : 'left', step.do === 'double' ? 2 : 1);
+      case 'press': case 'double': case 'right': {
+        const { x, y } = await this.reach(n, expect);
+        const again = async (): Promise<void> => {
+          await this.agree(`__moon.el(${this.thing(n).i})`, expect);
+          await this.at(n, { x, y });
+        };
+        await pointer.press(step.do === 'right' ? 'right' : 'left', step.do === 'double' ? again : undefined);
         return null;
+      }
       case 'hover': { const spot = await this.at(n); await pointer.travel(spot.x, spot.y); return null; }
       case 'type': case 'add': case 'change': case 'secret': return this.fill(step, expect);
-      case 'write': await this.agree('__moon.hand()', expect); return pointer.type(text);
-      case 'key': await this.agree('__moon.hand()', expect); return pointer.key(step.keys ?? '');
+      case 'write': case 'key': {
+        await this.agree('__moon.hand()', expect);
+        const expected = n === undefined ? undefined : this.thing(n).i;
+        const focused = () => expected === undefined ? tab.call<boolean>('holds', null) : tab.call<boolean>('holds', null, null, expected);
+        return step.do === 'write' ? pointer.type(text, focused) : pointer.key(step.keys ?? '', focused);
+      }
       case 'scroll': {
         const i = n === undefined ? null : this.thing(n).i;
         pointer.sent = true;
@@ -218,15 +231,16 @@ export class MoonHands {
     const off = why(ready);
     if (off) return off;
     if (ready.set) return choose();
-    if (text) {
-      const cut = await pointer.type(text, hidden && !step.open ? () => tab.call<boolean>('holds', i, step.host) : undefined); // a password goes into this field or nowhere
+    const stays = () => tab.call<boolean>('holds', i, hidden && !step.open ? step.host : null);
+    if (text || ready.had) {
+      const cut = text ? await pointer.type(text, stays) : await pointer.key('delete', stays);
       if (cut) return cut;
-    } else if (ready.had) await pointer.key('delete');
+    }
     await tab.mark(ready.live ? 600 : step.enter ? 260 : 50);
     if (!step.enter) return null;
     if (await tab.call<boolean>('holds', i) === false) return `the page moved on from ${n} "${what}" while the words went in, so Enter was not pressed: look where they stand now`;
     await this.agree(element, expect);
-    return pointer.key('enter');
+    return pointer.key('enter', stays);
   }
 
   /** Thing n is put on another thing, or before or after it. */
@@ -241,9 +255,11 @@ export class MoonHands {
     const { x: x0, y: y0 } = await this.at(step.n);
     await pointer.travel(x0, y0);
     await this.agree(`__moon.el(${this.thing(step.n).i})`, expect);
+    await this.at(step.n, { x: x0, y: y0 });
     await pointer.hold({ x: x0, y: y0 });
     await pointer.travel(to.x, y, true);
     await tab.clock.sleep(pointer.human ? 120 : 30);
+    await this.at(step.to, { x: to.x, y });
     await pointer.drop();
     return null;
   }
@@ -256,6 +272,7 @@ export class MoonHands {
     if (!first) return 'a way needs its points';
     await pointer.travel(first.x, first.y);
     await this.agree(`__moon.el(${this.thing(step.n).i})`, expect);
+    await this.at(step.n, first);
     await pointer.hold();
     await pointer.trace(rest);
     await pointer.drop();

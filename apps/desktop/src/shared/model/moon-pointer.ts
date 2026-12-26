@@ -11,6 +11,7 @@ import type { MoonTab } from './moon-tab.ts';
 export class Refused extends Error {}
 
 export const PERSON_CAME = 'the person used this page just now, so nothing more was done: look where it stands now';
+const WRONG_FOCUS = 'the focus changed, so nothing was typed or pressed: look at the page again';
 const MOVED_ON = 'the page moved on while the words went in, so the rest was not written: look where they stand now';
 /** A long text typed like a person ends within one call: faster letters up to here, then the rest at once. */
 const TYPE_MS = 40_000;
@@ -48,6 +49,7 @@ export class MoonPointer {
   private mine(what: 'point' | 'key', x?: number, y?: number, acts = true): MoonSeat {
     const { seat } = this.tab;
     if (!this.tab.current) throw new Refused('the tab changed: look again before continuing');
+    if (this.tab.dialog) throw new Refused('a window of the page opened: look at it before continuing');
     if (seat.person?.()) throw new Refused(PERSON_CAME);
     seat.own?.(what, x, y);
     if (acts) this.sent = true;
@@ -103,13 +105,17 @@ export class MoonPointer {
   async rest(): Promise<void> { if (this.human) await this.clock.sleep(30 + this.random() * 50); }
 
   /** Presses where the pointer is. */
-  async press(button: 'left' | 'right' = 'left', times = 1): Promise<void> {
+  async press(button: 'left' | 'right' = 'left', again?: () => Promise<void>): Promise<void> {
     const { x, y } = this.at;
     this.tab.seat.drawn?.([{ x, y, t: 0 }], true);
     const seat = this.tab.seat;
     const all: Promise<unknown>[] = [];
     const send = (going: Promise<unknown>): void => { going.catch(() => {}); all.push(going); }; // it may fail while I still wait to let go
-    for (let clickCount = 1; clickCount <= times; clickCount += 1) {
+    for (let clickCount = 1; clickCount <= (again ? 2 : 1); clickCount += 1) {
+      if (clickCount === 2 && again) {
+        await this.tab.unlessHeld(Promise.all(all)); // the first click may replace the button
+        await again();
+      }
       send(this.mouse('mousePressed', x, y, { button, buttons: button === 'left' ? 1 : 2, clickCount }));
       if (this.human) await this.clock.sleep(50 + this.random() * 40);
       send(this.release(x, y, { button, clickCount }, seat));
@@ -164,21 +170,19 @@ export class MoonPointer {
 
   // ---- the keyboard ----
 
-  /** Writes where the hand is. `stays`: asked before every letter of a slow typing; without it, letters go on as long as they still write something. */
-  async type(text: string, stays?: () => Promise<boolean>): Promise<string | null> {
+  /** Before each insertion, even in slow typing: the very same field, never just some writable field. */
+  async type(text: string, stays: () => Promise<boolean>): Promise<string | null> {
     if (!this.human) {
-      if (stays && !(await stays())) return MOVED_ON;
+      if (!(await stays())) return WRONG_FOCUS;
       await this.write(text);
       return null;
     }
-    const writes = (): Promise<boolean> => this.tab.call<boolean>('writes');
-    const goes = stays ?? (await writes() ? writes : null);
     const signs = [...text];
     const began = this.clock.now();
     const pace = Math.min(1, TYPE_MS / (signs.length * 67.5));
     for (let i = 0; i < signs.length; i += 1) {
       const sign = signs[i]!;
-      if (goes && !(await goes())) return MOVED_ON;
+      if (!(await stays())) return i ? MOVED_ON : WRONG_FOCUS;
       if (this.clock.now() - began > TYPE_END_MS) { await this.write(signs.slice(i).join('')); return null; }
       if (/[\0-\x1f\x7f]/.test(sign)) await this.write(sign);
       else await this.stroke({ type: 'keyDown', text: sign, key: sign }, { key: sign });
@@ -187,12 +191,13 @@ export class MoonPointer {
     return null;
   }
 
-  async key(combo: string): Promise<string | null> {
+  async key(combo: string, stays: () => Promise<boolean>): Promise<string | null> {
     const { last, held: modifiers, wrong } = readKey(combo);
     if (wrong) return `there is no key "${wrong}"`;
     const [key, code, windowsVirtualKeyCode, sign] = keyData(last);
     const text = modifiers & 6 ? undefined : sign; // with ctrl or cmd it writes nothing
     const one = { key, code, windowsVirtualKeyCode, modifiers, ...(modifiers === 2 && last === 'a' ? { commands: ['selectAll'] } : {}) };
+    if (!(await stays())) return WRONG_FOCUS;
     await this.stroke({ type: text ? 'keyDown' : 'rawKeyDown', ...one, ...(text ? { text } : {}) }, one);
     return null;
   }

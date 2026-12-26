@@ -23,7 +23,7 @@ export interface EyesRead {
 }
 
 /** An open dialog as the DevTools line tells it. */
-export interface PageDialog { type: string; text: string; value?: string }
+export interface PageDialog { id?: number; type: string; text: string; value?: string }
 
 /** Every text in an answer of the page, however deep it lies. */
 export function deep(value: unknown, safe: (text: string) => string): unknown {
@@ -111,7 +111,7 @@ export class MoonLooks {
     return {
       id: this.count, head: safe(head) + (more.held ? `\n${safe(more.held)}` : ''), lines: lines.map(safe), url: safe(d.url), raw,
       focus: things[d.focus]?.n ?? null, ask: !!dialog, pending: more.pending, things,
-      dialog: dialog ? { type: dialog.type, text: safe(dialog.text), ...(dialog.value !== undefined ? { value: safe(dialog.value) } : {}) } : null,
+      dialog: dialog ? { ...(dialog.id !== undefined ? { id: dialog.id } : {}), type: dialog.type, text: safe(dialog.text), ...(dialog.value !== undefined ? { value: safe(dialog.value) } : {}) } : null,
     };
   }
 
