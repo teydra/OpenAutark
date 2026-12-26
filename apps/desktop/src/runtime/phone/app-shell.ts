@@ -31,6 +31,8 @@ import { pipeShell, SHELL_CHUNK } from './app-shell-stream.ts';
 
 const IDLE_MS = 10 * 60_000;
 const ASK_MS = 20_000;
+/** The first question may bring the helper back: the app gives that 17 seconds (FullAccess.COMES_MS), and the way there and back comes on top. */
+const STATE_MS = 25_000;
 /** adb lists the phone as ready within this many looks, a quarter second apart. */
 const LOOKS = 20;
 const LOOK_MS = 250;
@@ -166,7 +168,7 @@ export function appShell(deps: AppShellDeps): AppShell {
   async function start(door: Door): Promise<ShellOpened> {
     const { deviceId } = door;
     const ask = (args: Record<string, unknown>, waitMs = ASK_MS) => call(deviceId, args, waitMs);
-    const told = await ask({ do: 'state' }) as { state?: string; why?: string } | undefined;
+    const told = await ask({ do: 'state' }, STATE_MS) as { state?: string; why?: string } | undefined;
     if (told?.state === 'none') return { why: CANNOT };
     if (told?.state !== 'on') return told?.state === 'waiting' && told.why ? { why: String(told.why).slice(0, 300) } : {};
     const full = spent(deviceId);
