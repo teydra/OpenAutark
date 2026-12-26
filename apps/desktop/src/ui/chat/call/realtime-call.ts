@@ -14,7 +14,6 @@
 import { batch, effect, signal } from '@preact/signals';
 import { REALTIME_RATE, TAKEN_OVER, type RealtimeOut } from '../../../shared/model/call.ts';
 import type { VoiceEngineId, VoiceEngineOffer } from '../../../shared/model/call-live.ts';
-import type { VoiceSound } from '../../../shared/model/voice-sound.ts';
 import { fallbackLine } from '../../../shared/model/voice-line.ts';
 import { CALL_LOST, ON_OTHER_DEVICE } from '../../../shared/voice/conversation-parts.ts';
 import { openMicrophone, type Microphone, type SampleListener } from '../../lib/microphone.ts';
@@ -25,7 +24,7 @@ import { connectionFailure } from '../../lib/rpc-error.ts';
 import { voiceSessions } from '../../lib/shell-state.ts';
 import { onNative, sendNative } from '../../pwa/native-port.ts';
 import { liveCalls } from './call-notices.ts';
-import { microphoneIn } from './call-sound.ts';
+import { CallMicrophone } from './call-microphone.ts';
 import { micMeter, playMeter } from './levels.ts';
 import { heldElsewhere, leaveCall, realtimeCloser, startThroughBreak, throughBreak, watchLostPc, whyGone } from './lost-pc.ts';
 import { staying } from './stay.ts';
@@ -37,17 +36,10 @@ import { phoneSound } from './phone-sound.ts';
 import { cancelStart, connectingIn, conversationOpens, keepConnecting, goesOnIn, sameTurn, startingChat, startsNow } from './start-turn.ts';
 import { silentTrack } from './quiet-line.ts';
 import { browserTurnFeed, feedTurns } from './turn-feed.ts';
-import { openVoiceOut, type VoiceOut } from './voice-out.ts';
+import { openVoiceOut, soundLog, type VoiceOut } from './voice-out.ts';
 import { callOutput } from './call-volume.ts';
 
 const CHUNK_BYTES = 4800; // 100 ms of 24 kHz PCM16
-
-/** Writes how this device's audio for the other people stands into the PC's log. */
-function soundLog(call: typeof rpc.call, conversationId: string, callId?: string): (state: VoiceSound) => void {
-  return (state) => {
-    void (async () => call('calls.voiceSound', { conversationId, state, ...(callId ? { callId } : {}) }))().catch(() => undefined); // an older PC has no such line
-  };
-}
 
 /** The chat whose realtime session runs on this device (null: none). */
 export const realtimeChat = signal<string | null>(null);
@@ -78,8 +70,9 @@ export class RealtimeCall {
   readonly conversationId: string;
   private readonly deps: RealtimeDeps;
   private sessionId: string | null = null;
-  private mic: Microphone | null = null;
+  private mic: CallMicrophone | null = null;
   private encoder: Pcm16Encoder | null = null;
+  private rate = 0; // of the microphone in use: one opened again may have its own
   private pending: number[] = [];
   private output: AudioContext | null = null;
   /** The answer on its way to the other people in the call. */
@@ -109,10 +102,9 @@ export class RealtimeCall {
     this.sessionId = opened.sessionId;
     this.output = this.prepared ?? this.deps.newOutput();
     this.relay = openVoiceOut(this.conversationId, this.output, soundLog(this.deps.call, this.conversationId, this.callId));
-    const mic = await this.deps.openMicrophone((samples, rate) => this.capture(samples, rate));
-    if (this.closed) { mic.close(); return; } // hung up while it opened: stop() had no microphone to close yet
-    this.mic = mic;
-    microphoneIn(mic.stream, true);
+    this.mic = new CallMicrophone((samples, rate) => this.capture(samples, rate), (onSamples) => this.deps.openMicrophone(onSamples), { listed: true });
+    await this.mic.open();
+    if (this.closed) return; // hung up while it opened
     realtimePhase.value = 'listening';
     void this.pullLoop(onEnd);
   }
@@ -122,7 +114,6 @@ export class RealtimeCall {
     this.closed = true;
     const id = this.callId ?? liveCalls.peek().find((one) => one.conversationId === this.conversationId && one.state === 'running')?.callId;
     this.closeSession = realtimeCloser(this.deps.call, id);
-    microphoneIn(this.mic?.stream, false);
     this.mic?.close();
     this.mic = null;
     this.cut();
@@ -135,7 +126,7 @@ export class RealtimeCall {
 
   private capture(samples: Float32Array, rate: number): void {
     if (this.closed || !this.sessionId) return;
-    this.encoder ??= new Pcm16Encoder(rate, REALTIME_RATE);
+    if (!this.encoder || rate !== this.rate) { this.encoder = new Pcm16Encoder(rate, REALTIME_RATE); this.rate = rate; }
     const heard = heardSamples(samples); // muted: silence of the same length, the stream goes on
     micMeter.push(heard === samples ? meterLevel(rms(samples)) : 0, performance.now());
     for (const byte of this.encoder.push(heard)) this.pending.push(byte);
@@ -205,7 +196,7 @@ export class RealtimeCall {
 export const browserDeps: RealtimeDeps = {
   call: rpc.call,
   // Without a loudspeaker behind it: the graph's worklet restarts its output right after it opened, Android may refuse that, and the whole call was deaf (25.12.2026).
-  openMicrophone: (onSamples) => openMicrophone(onSamples, { sinkless: true }),
+  openMicrophone: (onSamples) => openMicrophone(onSamples, { sinkless: true, watched: true }),
   newOutput: () => new AudioContext({ sampleRate: REALTIME_RATE }),
 };
 
