@@ -167,7 +167,7 @@ test('plugin settings: the form stands before the dashboard, and the key stays w
   assert.equal((await rpc.call('secrets.list')).length, 1);
   await go('#/settings/plugins');
   await page.getByRole('button', { name: 'Settings Weather', exact: true }).click();
-  await form.getByRole('button', { name: /^Remove: Key/ }).click();
+  await form.getByRole('button', { name: /^Remove: Key/ }).click(); // scrolled there: the picture shows the whole field
   await form.getByText('Remove this key? The plugin then waits until it has another one.').waitFor();
   await shot('17-remove-key');
   await form.getByRole('button', { name: /^Remove key: Key/ }).click();
@@ -180,6 +180,7 @@ test('plugin settings: the form stands before the dashboard, and the key stays w
   await page.waitForSelector('.mobile-shell');
   await fitsWidth();
   await shot('19-phone-settings');
+  await go('#/tasks'); // Settings has no tabs under it
   const tab = page.locator('.tab-bar .tab').first();
   assert.equal(await tab.locator('.tab-label').textContent(), 'Weather');
   await tab.click();

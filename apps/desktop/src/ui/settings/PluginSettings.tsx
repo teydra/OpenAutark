@@ -210,16 +210,17 @@ function KeyField(props: FieldProps & { onKey: (value: string | null) => void })
     <button type="button" class={`button ghost small${danger ? ' danger' : ''}`} aria-label={`${text}: ${label}`} disabled={busy} onClick={(event) => pressed(event, onClick)}>{text}</button>
   );
   const cancel = () => { props.onEdit(undefined); setStep(undefined); };
+  const name = <label class="field-label" for={typing ? id : undefined}>{label}<Mark field={field} draft={draft} /></label>;
   return (
     <div ref={place} class="w-form-field">
-      <div class="secret-field-head">
-        <label class="field-label" for={typing ? id : undefined}>{label}<Mark field={field} draft={draft} /></label>
-        {field.set && !blocked && step !== 'remove' && (
+      {field.set && !blocked && step !== 'remove' ? (
+        <div class="secret-field-head">
+          {name}
           <span>
             {step === 'replace' ? button('Cancel', cancel) : <>{button('Replace', () => setStep('replace'))}{button('Remove', () => setStep('remove'), true)}</>}
           </span>
-        )}
-      </div>
+        </div>
+      ) : name}
       {field.set && !step && <Note tone="ok">Saved</Note>}
       {step === 'remove' && (
         <div class="w-actions">
