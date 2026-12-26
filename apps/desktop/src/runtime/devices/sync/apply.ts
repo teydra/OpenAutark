@@ -21,8 +21,8 @@ import { bringsBack, keepOne } from './keep-one.ts';
 import { hangAgain, letGo, waits } from './hangs.ts';
 import { areaKey } from './kinds/area.ts';
 import { ASSIGNED, deviceOf, noteLeftOut, personKey } from './kinds/assigned.ts';
-import { companyCounts, followed, moveStatus, takeSetup, withdrawnAt } from './employee.ts';
-import { hashOf, OLD, type Entry } from './feed.ts';
+import { companyCounts, followed, markOrigin, moveStatus, takeSetup, withdrawnAt } from './employee.ts';
+import { hashOf, OLD, type Entry, type Version } from './feed.ts';
 import { selfId } from './home.ts';
 import { KvRepo } from '../../store/kv.ts';
 import { joinedAt } from './own-room.ts';
@@ -129,7 +129,7 @@ async function writeLines(sync: DeviceSync, incoming: readonly unknown[], from: 
       if (line && wire.k === 'agents' && wire.s && line.h.startsWith(SHORT) && companyPcs(self, from)) {
         const here = sync.kinds.get(wire.k)!.read(wire.id) as State | undefined;
         if (!here) continue;
-        const full = filledAgent(line, took.wire, here, from.id, (base) => newer(wire, base, from, self),
+        const full = filledAgent(s.db, line, took.wire, here, from.id, (base) => newer(wire, base, from, self),
           () => ({ l: Math.max(sync.feed.clock(), wire.l + 1), at: s.clock.now(), by: self.id }));
         if (!full) continue;
         took.wire = full;
@@ -229,7 +229,7 @@ function joined(sync: DeviceSync, { k, id, s: state }: Wire, ctx: Ctx, line: Ent
 }
 
 /** Writes one line and notes it with the version it came with; 'same': what is here says the same already. */
-async function write(sync: DeviceSync, { wire, scoped, person }: Taken, ctx: Ctx, existed: boolean, line: Entry | undefined, memberVersion?: number): Promise<'applied' | 'partial' | 'same'> {
+async function write(sync: DeviceSync, { wire, scoped, person, agentOrigin }: Taken, ctx: Ctx, existed: boolean, line: Entry | undefined, memberVersion?: number): Promise<'applied' | 'partial' | 'same'> {
   const kind = sync.kinds.get(wire.k)!;
   const { k, id, l, at, by, s: state } = wire;
   if (kind.skips?.(id, ctx, state)) return 'same';
@@ -240,7 +240,11 @@ async function write(sync: DeviceSync, { wire, scoped, person }: Taken, ctx: Ctx
   // A member's other PC (o) can be on an earlier app: its SQLite defaults look like a complete setup.
   const short = k === 'agents' && state && (wire.o || (scoped && !complete(state)));
   const hash = (value: State) => short ? missingAt(wire, value) : hashState(kind, value);
-  const keep = (value: State | null | undefined) => sync.feed.put(k, id, { l, at, by, gone: gone(value), h: value ? hash(value) : mark });
+  const put = (version: Version) => {
+    sync.feed.put(k, id, version);
+    if (agentOrigin) markOrigin(sync.s.db, state ? { t: k, id } : { t: k, id, gone: true }, agentOrigin, sync.s.clock.now());
+  };
+  const keep = (value: State | null | undefined) => put({ l, at, by, gone: gone(value), h: value ? hash(value) : mark });
   /** A copy here that can never be read is none to compare with: what arrives replaces it. */
   const readable = async () => {
     try { return await kind.read(id); } catch (error) { if (error instanceof Unreadable) return undefined; throw error; }
@@ -254,7 +258,7 @@ async function write(sync: DeviceSync, { wire, scoped, person }: Taken, ctx: Ctx
   if (line?.gone && state === null) { if (!held) keep(null); return 'same'; }
   const after = (written: Written, here: State | undefined): 'applied' | 'partial' => {
     // 'kept': what the kind kept here differs from what came, and goes back as this device's change.
-    if (written === 'kept' && !(here && state && hashState(kind, here) === hashState(kind, state))) sync.feed.put(k, id, { l: Math.max(sync.feed.clock(), l + 1), at: sync.s.clock.now(), by: selfId(sync.s.db), h: here ? hash(here) : '' });
+    if (written === 'kept' && !(here && state && hashState(kind, here) === hashState(kind, state))) put({ l: Math.max(sync.feed.clock(), l + 1), at: sync.s.clock.now(), by: selfId(sync.s.db), h: here ? hash(here) : '' });
     else keep(typeof written === 'object' ? written.left : here ?? state);
     return written === true ? 'partial' : 'applied';
   };

@@ -8,7 +8,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { agent } from '../chat/harness.ts';
 import { flush, setup } from '../dispatcher/fakes.ts';
-import { joinToday, link, makePc, Net, record, relink, settle, type Pc } from './sync-net.ts';
+import { joinToday, link, makePc, Net, record, relink, settle, unitCalls, type Pc } from './sync-net.ts';
 import { noteAway, settleAway } from '../../../src/runtime/agents/dispatch-wait-lines.ts';
 import { settleAll } from '../../../src/runtime/company/rows.ts';
 import type { RuntimeServices } from '../../../src/runtime/contracts.ts';
@@ -45,7 +45,7 @@ function dbOrg(pc: Pc): void {
 }
 
 /** Stan's PC dev_a, where Mira lives, and Lena's PC dev_e, which joined the company as a member's; `role` changes hers on both. */
-async function company() {
+async function company(settings = full) {
   const net = new Net();
   const a = makePc(net, 'dev_a');
   const e = makePc(net, 'dev_e');
@@ -53,7 +53,7 @@ async function company() {
   dbOrg(e);
   a.h.db.run(`INSERT INTO people (id, name, status, created_at, updated_at) VALUES (?, 'Lena', 'active', 0, 0)`, [PER_LENA]);
   a.h.org.add(agent(MIRA, 'Mira', { createdAt: a.h.clock.now() - 20_000 }));
-  a.h.db.run('UPDATE agents SET model_policy = ?, permissions = ?, budget = ? WHERE id = ?', [CHOICE, RIGHTS, BUDGET, MIRA]);
+  a.h.db.run('UPDATE agents SET model_policy = ?, permissions = ?, budget = ? WHERE id = ?', [settings.model_policy, settings.permissions, settings.budget, MIRA]);
   joinToday(a, e, PER_LENA);
   relink(net);
   await settle();
@@ -123,6 +123,7 @@ const BUDGET = JSON.stringify({ limit: 3 });
 const setupOf = (pc: Pc) => pc.h.db.get<{ model_policy: string; permissions: string; budget: string }>(
   'SELECT model_policy, permissions, budget FROM agents WHERE id = ?', [MIRA]);
 const full = { model_policy: CHOICE, permissions: RIGHTS, budget: BUDGET };
+const defaults = { model_policy: '{}', permissions: '{}', budget: '{}' };
 
 function rename(pc: Pc): void {
   pc.h.org.add({ ...pc.h.org.require(MIRA), name: 'Maria', updatedAt: pc.h.clock.now() + 1 });
@@ -159,13 +160,13 @@ test('a rename before the full row waits across a restart, then travels with the
 });
 
 function earlier(e: Pc): void {
-  const kv = new KvRepo(e.h.db);
-  kv.delete('sync.feed', 'agentSetup');
+  new KvRepo(e.h.db).delete('sync.feed', 'agentSetup');
   e.h.db.run("UPDATE feed SET h = '' WHERE kind = 'agents' AND id = ?", [MIRA]);
 }
 
-test('a member’s other PC first learns the agent from an earlier app, before a direct link to the company', async () => {
-  const { net, a, e, role } = await company();
+for (const when of ['before filling', 'after filling', 'after relay upgrade']) test(`a new CEO’s second PC meets the earlier app: rename ${when}`, async () => {
+  const expected = when === 'after relay upgrade' ? defaults : full;
+  const { net, a, e, role } = await company(expected);
   net.part(a, e);
   earlier(e); // no mark: the old app passes on all three SQLite defaults as strings
   const other = makePc(net, 'dev_second', { user: e.device.user });
@@ -174,18 +175,29 @@ test('a member’s other PC first learns the agent from an earlier app, before a
   link(e, other);
   await settle();
   assert.equal(new KvRepo(other.h.db).get('sync.origin', 'agents/' + MIRA), a.id);
-  assert.deepEqual({ ...setupOf(other) }, { model_policy: '{}', permissions: '{}', budget: '{}' });
+  assert.deepEqual({ ...setupOf(other) }, defaults);
   net.part(e, other);
   await role('ceo');
-  link(a, other); // now a CEO on both sides; no link to the earlier app any more
-  net.together(a, other);
+  link(e, other); // both now CEOs, but the earlier app still has only the member's copy
+  if (when === 'before filling') rename(other);
+  const sent = unitCalls(net, 'agents').length;
+  net.together(e, other);
   relink(net);
   await settle();
-  assert.deepEqual({ ...setupOf(other) }, full);
-  rename(other);
+  assert.ok(unitCalls(net, 'agents').slice(sent).includes(e.id + '>' + other.id));
+  assert.equal(await other.sync.core.itemOf('agents', MIRA), undefined);
+  const target = when === 'after relay upgrade' ? e : other;
+  if (target === e) e.restart(); // the upgraded relay can now pass on genuine defaults
+  else net.part(e, other);
+  link(a, target);
+  net.together(a, target);
+  relink(net);
+  await settle();
+  assert.deepEqual({ ...setupOf(other) }, expected);
+  if (when !== 'before filling') rename(other);
   await settle();
   assert.equal(a.h.org.require(MIRA).name, 'Maria');
-  assert.deepEqual({ ...setupOf(a) }, full);
+  assert.deepEqual({ ...setupOf(a) }, expected);
 });
 
 for (const change of ['rename', 'move', 'rename then move', 'move then rename']) {
@@ -236,15 +248,21 @@ test('an exact company version survives the upgrade scan even after a local edit
 test('an earlier local edit waits for its source, not a third PC’s older copy', async () => {
   const { net, a, e, role } = await company();
   net.part(a, e);
-  earlier(e);
-  await role('ceo');
-  rename(e);
-  e.restart();
   const third = makePc(net, 'dev_third');
   net.part(third, e);
-  link(third, e);
+  link(third, e, PER_LENA);
   const current = (await a.sync.core.itemOf('agents', MIRA))!;
-  await e.sync.receive([{ ...current, l: current.l - 1 }], third.id);
+  const stale = { ...current, l: current.l - 1 };
+  await e.sync.receive([stale], third.id);
+  const kv = new KvRepo(e.h.db);
+  assert.equal(kv.get('sync.origin', 'agents/' + MIRA), a.id, 'a skipped version does not change the source');
+  earlier(e);
+  kv.set('sync.origin', 'agents/' + MIRA, third.id, 0); // earlier apps did change it
+  await role('ceo');
+  link(third, e);
+  rename(e);
+  e.restart();
+  await e.sync.receive([stale], third.id);
   assert.equal(await e.sync.core.itemOf('agents', MIRA), undefined);
   await e.sync.receive([current], a.id);
   assert.deepEqual({ ...setupOf(e) }, full);
