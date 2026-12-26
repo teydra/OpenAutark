@@ -1,16 +1,18 @@
 # Owns: the proof that a phone alone can run an agent (docs/PHONE_RUNTIME.md): builds proot and the runtime from this tree, packs
 # them into the phonepc build type, and lets that app – on an emulator, in its own SELinux domain – run whole agent turns with files,
 # shell and git, and become a PC of a throwaway company whose only other PC and meeting server run beside the emulator (join.mjs).
-# On the same emulator the phone's own switch for agents: off refuses their step on the phone itself (switch.mjs). And the phone alone:
+# On the same emulator the phone's own switch for agents: off refuses their step on the phone itself, and in the PC's own Wi-Fi the app
+# reaches the PC without the meeting server (switch.mjs). And the phone alone:
 # "Start without a PC" makes a company that lives only there, with no PC and no meeting server at all (own.mjs), and an agent of it works
 # in an app on a screen of its own, while the person writes in theirs and while the phone is locked, and in Autark's own app (screen.mjs).
 # And what starts a call on the phone: the app's own ways, not an address (calls.mjs); and an agent's own code in the app, allowed by the
-# person and kept from the app's files and parts (code.mjs). Beside it, on both processors a phone can have, the gate that keeps the app's
+# person and kept from the app's files and parts (code.mjs). A device that asks to join the person's company rings on their phone,
+# whichever of their PCs holds the request (asks.mjs). Beside it, on both processors a phone can have, the gate that keeps the app's
 # files from that code is attacked (native/code/test.sh).
 # The model is a stand-in, so no key and no account takes part.
 # When: a pull request that touches the phone's own part or a file that decides what is in the runtime's archive and how it starts.
 # The rest of apps/desktop/src/runtime changes in most pull requests, and build.gradle in every release; for those, and for what Alpine
-# puts into its branch without any change here, the nightly run on main is the check – ten jobs a day instead of ten per change.
+# puts into its branch without any change here, the nightly run on main is the check – fifteen jobs a day instead of fifteen per change.
 # Never: uses a secret, signs with a release key, or publishes; the APK stays a short-lived run artifact.
 name: Phone as a PC
 
@@ -22,6 +24,7 @@ on:
       - apps/android/app/src/*/java/com/teydralab/autark/android/code/**
       - apps/android/app/src/*/java/com/teydralab/autark/android/phonepc/**
       - apps/android/app/src/main/java/com/teydralab/autark/android/Agents*.java
+      - apps/android/app/src/main/java/com/teydralab/autark/android/AppNotices.java
       - apps/android/app/src/main/java/com/teydralab/autark/android/BatteryExempt.java
       - apps/android/app/src/main/java/com/teydralab/autark/android/ForgetJournal.java
       - apps/android/app/src/main/java/com/teydralab/autark/android/MainActivity.java
@@ -41,6 +44,7 @@ on:
       - apps/desktop/src/runtime/accounts/cli-installs.ts
       - apps/desktop/src/runtime/accounts/phone-install.ts
       - apps/desktop/src/runtime/cli.ts
+      - apps/desktop/src/runtime/devices/join-notices.ts
       - apps/desktop/src/runtime/devices/phone-nets.ts
       - apps/desktop/src/runtime/engines/claude/permissions.ts
       - apps/desktop/src/runtime/engines/cli-own.ts
@@ -172,7 +176,8 @@ jobs:
   # turns: agents inside the app, without a company. join: "Run agents on this phone", from the first tap to Remove. switch: the one
   # above it, "Agents may work on this phone". own: "Start without a PC", a company on the phone alone. screen: a second screen for that
   # company's agents (Android 14 and newer). calls: what starts a call. code: an agent's own code in the app (phone.script), with the
-  # person's yes. These five run on Android 16 alone: switch, own, screen and calls need the page, own and screen from the first questions
+  # person's yes. asks: a device asks to join, and the phone rings. These six run on Android 16 alone: switch, own, screen, calls and asks
+  # need the page, own and screen from the first questions
   # on, and 11's WebView cannot draw it (the phone's Linux on 11: turns, join).
   emulator:
     needs: build
@@ -183,7 +188,7 @@ jobs:
       matrix:
         api: [30, 36]
         proof: [turns, join]
-        include: [{ api: 36, proof: switch }, { api: 36, proof: own }, { api: 36, proof: screen }, { api: 36, proof: calls }, { api: 36, proof: code }]
+        include: [{ api: 36, proof: switch }, { api: 36, proof: own }, { api: 36, proof: screen }, { api: 36, proof: calls }, { api: 36, proof: code }, { api: 36, proof: asks }]
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
@@ -213,7 +218,12 @@ jobs:
         if: matrix.proof != 'turns'
         with:
           node-version: '24.22.2'
-      - name: The phone becomes a PC, its switch refuses an agent, it holds a company alone, an agent works on a second screen or runs its own code, or calls start
+      # The emulator hands on what its phone sends to 10.0.2.2, an address in the phone's own Wi-Fi, to this machine. With that address
+      # here too the PC names it as one of its own, as a PC at home does. /32: no way of this machine changes.
+      - name: This machine in the emulator's Wi-Fi
+        if: matrix.proof == 'switch'
+        run: sudo ip link add lan type dummy && sudo ip addr add 10.0.2.2/32 dev lan && sudo ip link set lan up && ip -4 addr show lan
+      - name: The phone becomes a PC, its switch refuses an agent, it holds a company alone, an agent works on a second screen or runs its own code, calls start, or a request to join rings
         if: matrix.proof != 'turns'
         run: |
           npm ci --prefix services/remote-relay --ignore-scripts --no-fund --no-audit
@@ -222,7 +232,7 @@ jobs:
       - name: What the emulator itself says
         if: always() # an emulator that dies takes its Android log with it: its own words, the runner's memory and disk stay
         run: |
-          mkdir -p "$RUNNER_TEMP/logs"; rm -rf "$RUNNER_TEMP/logs/pc" # the throwaway company's keys are nobody's, and no log needs them
+          mkdir -p "$RUNNER_TEMP/logs"; rm -rf "$RUNNER_TEMP/logs/pc" "$RUNNER_TEMP/logs/pcs" # the throwaway company's keys are nobody's, and no log needs them
           cp "$RUNNER_TEMP/emulator.log" "$RUNNER_TEMP/logs/" || true
           { pgrep -af qemu-system | cut -c1-200 || echo 'no emulator runs any more'; free -m; df -h; sudo dmesg | tail -n 60; } >"$RUNNER_TEMP/logs/runner.txt" 2>&1
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4

@@ -775,12 +775,15 @@ anywhere else in the Linux.
   taps "Stop" before the restart: then it stays off;
 - on Android 16, the switch on top (`switch.mjs`): an agent of the PC looks at the phone's screen while the switch is tapped on the
   phone's page. Off refuses the look on the phone although the PC was made to allow it, on lets it through, and both survive the app's
-  end. With `--before` (an app without the switch), `--runtime-before` (an older PC) and `--without` (Lite, Play) it also shows
-  the update, an agent asking for a phone nobody decided about and the "Don't ask" that ends it, the older PC, and that those versions
-  have no such switch; the workflow runs it without these three;
+  end. At the end the meeting server goes: first it refuses every line, then it takes them and never answers. The app is ended and
+  opened again each time, and the agent looks at the screen over the emulator's own Wi-Fi. With `--before` (an app without the switch),
+  `--runtime-before` (an older PC) and `--without` (Lite, Play) it also shows the update, an agent asking for a phone nobody
+  decided about and the "Don't ask" that ends it, the older PC, and that those versions have no such switch; the workflow runs it without these three;
 - on Android 16, the phone alone (`own.mjs`): "Start without a PC" in a fresh app, the first questions on the page with the stand-in as
-  a server of one's own, and the Manager writes, commits and reads back a file – then again after the app's process was ended and
-  nobody opened the app, and with no network at all. Once the phone lies dark, off its charger and in deep sleep, with no agent working:
+  a server of one's own, and the Manager writes, commits and reads back a file – then again after the page's own process ended several
+  times at one place (in front the app opens that place once more, then leaves it for the start page and never goes round in a
+  circle; behind the home screen it keeps the place and opens it when the person is back), after
+  the app's process was ended and nobody opened the app, and with no network at all. Once the phone lies dark, off its charger and in deep sleep, with no agent working:
   a to-do due in three minutes (`--minutes` for longer) begins within a minute of its time, and Android's alarm goes off in that sleep and reaches the runtime. How long the
   emulator's processor stood still is only reported; that the alarm begins the work while the runtime's own timer stands behind shows
   `own-company-cli.test.ts`. (Its restart is left to `join.mjs`: it would lift the rules that hide the public
@@ -804,6 +807,11 @@ anywhere else in the Linux.
   it, the examples of the agents' page about `phone.script` run as they stand there, and code that goes for the app's files, databases,
   screens, services, providers or notifications is refused (`code-attacks.mjs`). Its Wi-Fi is off and mobile data carries it: the emulator's own
   Wi-Fi ends by itself now and then, and a phone that changes its network in the middle proves something else;
+- on Android 16, a device that asks to join (`asks.mjs`): a throwaway company with two PCs of one person, the phone listens to one of them, and
+  a further runtime asks at the other PC, then at the phone's own. With the app behind the home screen Android shows the request's
+  notification either way, and it goes with the answer, given once on the PC that holds the request and once on the other. With the app
+  in front there is no notification: the page says it, as a row in Settings › Devices and elsewhere as a toast. How often Android
+  called for attention is only reported;
 - runs the app's own `LinuxHome` on an x86_64 and an arm64 Linux machine (`test/phonepc/LinuxHomeTest.java`): killed in every step of the
   installation, healed, rebuilt around people's work, removed, and set up on a disk that fills up on the way – and then the same turn in it.
 

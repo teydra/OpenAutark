@@ -41,7 +41,7 @@ import type { SignInOptions, SignInStart } from './sign-in-flows.ts';
 import { envKey } from './env-keys.ts';
 import { connection, handleId, vaultId } from './connect.ts';
 import { DismissedLogins, serverKey } from './dismissed.ts';
-import { RemovedLogins, type RemovedLogin } from './removed-logins.ts';
+import { RemovedLogins, type RemovedLogin, type RemovedRow } from './removed-logins.ts';
 import { ProviderFile } from './provider-file.ts';
 import { keyFitsPlan } from '../../shared/model/providers-connect.ts';
 import { Adoption, CLI_PROVIDERS, type HomeOffer, type OtherPcs } from './adoption.ts';
@@ -177,8 +177,8 @@ export class AccountServiceImpl implements AccountServiceContract {
 
   /** The plans this person removed, for their other PCs, and what those say of theirs (remote/plan-offers.ts). */
   removedPlans(): RemovedLogin[] { return this.removed.list(); }
-
-  takeRemoved(logins: readonly RemovedLogin[]): Promise<boolean> { return this.removed.hear(logins); }
+  removedRows(): RemovedRow[] { return this.removed.rows.said(); }
+  takeRemoved(logins: readonly RemovedLogin[], rows?: readonly RemovedRow[]): Promise<boolean> { return this.removed.hear(logins, rows); }
 
   /** This PC's plan logins on offer in this company, for the person's other PCs (remote/plan-offers.ts). */
   ownOffers(): Promise<HomeOffer[]> { return this.adoption.own(); }
@@ -349,7 +349,7 @@ export class AccountServiceImpl implements AccountServiceContract {
 
   /** `twinOf`: the row that stays for this login (twins.ts) – no linked PC loses its row. */
   private forget(account: Account, { twinOf, synced }: { twinOf?: string; synced?: boolean } = {}): void {
-    this.resets.forget(account.id);
+    this.resets.forget(account.id); if (synced) this.removed.taken(account); // before the row goes: it still says which home it ran on
     this.repo.remove(account.id); if (!synced && !twinOf) noteRemoved(this.deps, account.id);
     // detection must not add it back; a twin's login is the kept row's
     this.dismissed.addAccount(this.homes.itself(account), twinOf ? undefined : { who: () => planWho(account, this.env(), this.deps.homeDir), everywhere: !synced });

@@ -118,6 +118,8 @@ public final class MainActivity extends Activity implements PhoneNavigation.Host
     private String origin;
     private boolean setup;
     private boolean pageUp;
+    private final PageEnds pageEnds = new PageEnds();
+    private boolean pageRests; // it ended again and again behind another app: resumed() opens it, at pendingRoute
     private boolean resetHistory;
     private PhoneConnection.Pairing pairing;
     private String pendingRoute;
@@ -128,7 +130,7 @@ public final class MainActivity extends Activity implements PhoneNavigation.Host
     private final Handler keys = new Handler(Looper.getMainLooper());
     /** The page behind another app, woken for the bubble's call (callBehind), and the end of that (sleepBehind). */
     private final PageAwake awake = new PageAwake();
-    private final Runnable asleep = this::sleepBehind;
+    private final Runnable asleep = this::noCallCame;
     private long stoppedAt = -1;
     private boolean voiceLive, paused; // the page's voice is live (it runs on while paused); the activity is paused
     private boolean viewless; // the phone has no WebView: WebViewScreen stands there and nothing else has started
@@ -503,6 +505,7 @@ public final class MainActivity extends Activity implements PhoneNavigation.Host
         if (setup) freshWebView(); // WebView 91 never hands a port to a page that follows about:blank: the chat stayed loading after a pairing (3.1.59)
         setup = false;
         pageUp = false;
+        pageRests = false;
         feedbackLeft.pageLoads();
         content.removeAllViews();
         content.addView(web, new FrameLayout.LayoutParams(-1, -1));
@@ -976,13 +979,27 @@ public final class MainActivity extends Activity implements PhoneNavigation.Host
         if (pendingRoute != null) { toPage(pendingRoute, pendingSince); pendingRoute = null; }
     }
 
-    /** The renderer crashed or was killed: a new WebView on the same place. */
+    /** The renderer crashed or was killed: a new WebView on the same place, or on the start page when that place ended it again (PageEnds). */
     @Override public void rendererGone(WebView view) {
         if (view != web) return;
         String place = PhoneRoutes.place(view.getUrl());
         freshWeb();
         if (setup) return;
-        pendingRoute = place;
+        if (paused) {
+            if (place != null) pendingRoute = place; // none while it still loads: the place it was on its way to stays
+            pageRests = !pageEnds.openBehind(SystemClock.elapsedRealtime());
+            if (!pageRests) openAgain();
+            return;
+        }
+        pendingRoute = pageEnds.next(place, SystemClock.elapsedRealtime());
+        if (place != null && pendingRoute == null) Toast.makeText(this, "This page stopped twice. Autark opened Tasks instead.", Toast.LENGTH_LONG).show();
+        long pause = pageEnds.pause(place);
+        if (pause == 0) { openAgain(); return; }
+        WebView fresh = web;
+        keys.postDelayed(() -> { if (web == fresh && fresh.getUrl() == null && !setup) openAgain(); }, pause); // unless something else opened a page meanwhile
+    }
+
+    private void openAgain() {
         PhoneConnection.Paired paired = companies.current();
         if (paired != null) open(paired); else showPair(null, false);
     }
@@ -1260,7 +1277,7 @@ public final class MainActivity extends Activity implements PhoneNavigation.Host
         here.port.opening(route);
         here.web.evaluateJavascript("location.hash='" + route + "'", null);
         here.keys.removeCallbacks(here.asleep); // the call before this one: its wait would hide this one's page
-        here.keys.postDelayed(here.asleep, DotCall.START_MS); // no call came of it
+        here.keys.postDelayed(here.asleep, DotCall.START_MS);
         return true;
     }
 
@@ -1279,6 +1296,13 @@ public final class MainActivity extends Activity implements PhoneNavigation.Host
 
     /** The bubble's call was hung up, or did not come about: the page it woke sleeps again now. Main thread only. */
     public static void callLeft() { if (current != null) current.sleepBehind(); }
+
+    /** START_MS after callBehind: no call came of it, the page sleeps. One that still connects – on a bad connection the page asks
+     *  longer than that (start-turn.ts START_ASK_MS) – keeps it seen until the call stands or is over (7.1.31). */
+    private void noCallCame() {
+        if (awake.waits(voiceLive)) keys.postDelayed(asleep, DotCall.START_MS);
+        else sleepBehind();
+    }
 
     /** What callBehind woke counts as out of sight again, unless the app came to the front meanwhile: a page that counts as
      *  seen marks what arrives in its open chat as read. A call it holds keeps it running. */
@@ -1376,6 +1400,7 @@ public final class MainActivity extends Activity implements PhoneNavigation.Host
         optional(() -> LeaveJob.front(this, true));
         optional(() -> LeaveLook.look(this, EVENTS));
         if (link != null) { link.connection.front(true); link.connection.check(); optional(() -> KeepAlive.start(this)); optional(() -> Hotword.follow(this)); } // "Hey Autark" holds the microphone again from the front (Android 14+)
+        if (pageRests && !setup) openAgain();
         if (web != null && !setup) { web.onResume(); port.syncFront(true); }
         optional(() -> com.teydralab.autark.android.phonepc.PhonePc.opened(this)); // was it on, it goes on; the app is in front, so Android lets it start
         optional(() -> SelfUpdate.resumed(this, updates::step));

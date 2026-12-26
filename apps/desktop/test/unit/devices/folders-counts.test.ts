@@ -64,7 +64,7 @@ test('counted a stretch at a time, a folder stands as it does counted in one go:
     }
     write(records);
     const { open, count } = plain(records, members);
-    assert.deepEqual([...store.open(F)].flat(), open, `${paths} paths`);
+    assert.deepEqual([...store.open(F)].flatMap((some) => [...some.keys()]), open, `${paths} paths`);
     assert.deepEqual(sorted(await new Counts(store).of(F, members)), sorted(count), `${paths} paths`);
   }
 });
@@ -86,7 +86,7 @@ test('75,000 waiting files: no question reads more than a stretch, and everythin
   assert.ok(most <= 502, `${most} lines in one answer`);
   assert.ok(questions >= 150, `${questions} questions`);
   assert.ok(turns >= Math.min(took / 200, 100), `${turns} turns in ${Math.round(took)} ms`);
-  for (const open of store.open(F)) assert.ok(open.length <= 502);
+  for (const open of store.open(F)) assert.ok(open.size <= 502);
 });
 
 test('who asks while a folder is counted gets that count, and a long one stays the answer for a while', async (t) => {
