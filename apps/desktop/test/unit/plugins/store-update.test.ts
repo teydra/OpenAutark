@@ -192,6 +192,24 @@ for (const [at, left] of [['away', ONE], ['move', ONE], ['record', TWO], ['bin',
   });
 }
 
+test('installed again after an update broke off, and then removed: the folder of before does not come back', async (t) => {
+  let crash = false;
+  const { s, w } = await market(t, { store: { step: (name) => { if (crash && name === 'move') throw new Crash(); } } });
+  s.put('ada.hi', ONE);
+  await install(w, 'ada.hi');
+  await next(s, w);
+  crash = true;
+  await assert.rejects(install(w, 'ada.hi'), Crash);
+  crash = false;
+  assert.equal(w.store.aside('ada.hi'), true);
+  assert.equal(await install(w, 'ada.hi'), 'hi');
+  assert.equal(w.store.aside('ada.hi'), false);
+  await w.plugins.remove('hi');
+  await w.store.tick();
+  assert.deepEqual(inPlugins(w).filter((name) => name !== '.removed'), []);
+  assert.deepEqual([bins(w).length, w.kv.list('plugin-store', 'swap:'), w.kv.list('plugin-store', 'old:')], [2, [], []]);
+});
+
 test('an update that cannot take its place puts the old version back', async (t) => {
   let fail = false;
   const { s, w } = await market(t, { store: { step: (name) => { if (fail && name === 'move') throw new Error('the disk said no'); } } });

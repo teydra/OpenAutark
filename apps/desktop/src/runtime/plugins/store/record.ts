@@ -83,6 +83,13 @@ export class StoreRecords {
     return adopted;
   }
 
+  /** Whether the plugin `id` lies there at this moment, by the disk's number and the birth time alone. */
+  holds(name: string, id: string): boolean {
+    const record = this.get(name);
+    const mark = markOfFolder(path.join(this.plugins, name));
+    return record?.id === id && mark?.ino === record.ino && mark.born === record.born;
+  }
+
   /** Follows a folder that got another name: it is still the one the store made. */
   follow(): void {
     const lost = this.all().filter(({ name }) => !markOfFolder(path.join(this.plugins, name)));

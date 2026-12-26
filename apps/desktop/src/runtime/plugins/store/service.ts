@@ -315,6 +315,9 @@ export class PluginStore {
   /** How the plugin in this folder came here, when an order brought it. */
   cameBy(name: string): StoreRecord['came'] { return this.records.get(name)?.came; }
 
+  /** The folder of this name is the plugin `id` of the store right now, asked without a wait. */
+  holds(name: string, id: string): boolean { return this.records.holds(name, id); }
+
   /** An order asked for the version that lies in this folder already: only what stands about how it came here can change. */
   alsoOrdered(name: string, came: OrderedInstall['came']): void {
     const record = this.records.get(name);

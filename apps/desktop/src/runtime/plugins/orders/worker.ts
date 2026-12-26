@@ -21,6 +21,7 @@ import type { Numbers } from '../../numbers/types.ts';
 import type { Plugins } from '../service.ts';
 import type { PluginStore } from '../store/service.ts';
 import { OrderChoice } from './choice.ts';
+import { OrderMet } from './met.ts';
 import { askNotice, doneNotice, type Changed, type OrderNotice, type Reader } from './notices.ts';
 import { markOf, ORDERS, reportKey, type First, type Order, type Why } from './order.ts';
 import { reportsOf } from './report.ts';
@@ -41,7 +42,7 @@ export interface OrderWorkerDeps {
   bus: Pick<Bus, 'on'>;
   numbers(): Numbers | undefined;
   secure(): boolean;
-  store: Pick<PluginStore, 'ordered' | 'alsoOrdered' | 'cameBy' | 'folderOf' | 'aside' | 'inTurn' | 'taken'>;
+  store: Pick<PluginStore, 'ordered' | 'alsoOrdered' | 'cameBy' | 'folderOf' | 'holds' | 'aside' | 'inTurn' | 'taken'>;
   plugins: Pick<Plugins, 'list' | 'remove'>;
   choice(): PluginChoice | undefined;
   choose(patch: PluginPatch): void;
@@ -64,6 +65,7 @@ export interface Waiting { order: Order; passer?: string; mark: string; installs
 export class OrderWorker {
   private readonly deps: OrderWorkerDeps;
   private readonly choice: OrderChoice;
+  private readonly met: OrderMet;
   private readonly offs: Array<() => void> = [];
   /** Orders the store could not be reached for: how often, and when the next try is. */
   private readonly tries = new Map<string, { count: number; at: number }>();
@@ -75,12 +77,15 @@ export class OrderWorker {
   private due?: number;
   private running?: Promise<void>;
   private again = false;
-  private looks = false;
   private timer?: NodeJS.Timeout;
   private retry?: NodeJS.Timeout;
   private stopped = false;
 
-  constructor(deps: OrderWorkerDeps) { this.deps = deps; this.choice = new OrderChoice(deps, () => this.self()); }
+  constructor(deps: OrderWorkerDeps) {
+    this.deps = deps;
+    this.choice = new OrderChoice(deps, () => this.self());
+    this.met = new OrderMet(deps, () => this.openHere());
+  }
 
   start(): void {
     const { bus } = this.deps;
@@ -95,6 +100,7 @@ export class OrderWorker {
   /** A download that runs ends without a folder: nothing gets its place any more. */
   stop(): void {
     this.stopped = true;
+    this.met.stop();
     clearTimeout(this.timer);
     clearTimeout(this.retry);
     for (const off of this.offs.splice(0)) off();
@@ -103,7 +109,7 @@ export class OrderWorker {
   /** Looks through everything soon; a change is heard while its transaction is still open. */
   poke(): void {
     if (this.stopped) return;
-    this.look();
+    this.met.look();
     if (this.running) { this.again = true; return; }
     this.timer ??= setTimeout(() => {
       this.timer = undefined;
@@ -117,34 +123,10 @@ export class OrderWorker {
     this.timer.unref?.();
   }
 
-  /** Notes at once which orders meet their plugin here: a pass may be busy with another plugin for minutes, and the person may remove this one meanwhile. */
-  private look(): void {
-    if (this.looks) return;
-    this.looks = true;
-    queueMicrotask(() => { // the transaction that brought an order is through
-      this.looks = false;
-      const { rows, log } = this.deps;
-      const missed = (error: unknown): void => { if (!this.stopped) log?.warn('it could not be seen whether an ordered plugin is here', { error: String(error) }); };
-      try {
-        const open = this.stopped ? [] : this.openHere().filter(({ order }) => order.want !== 'bar' && !rows.met(order));
-        for (const plugin of new Set(open.map(({ order }) => order.plugin))) void this.folderOf(plugin).catch(missed);
-      } catch (error) { missed(error); }
-    });
-  }
-
   /** The orders for this PC that are not over. */
   private openHere(): HeldOrder[] {
     const here = this.self();
     return here ? this.deps.rows.held().filter(({ order }) => concerns(order.scope, here.side) && !this.isOver(order)) : [];
-  }
-
-  /** The plugin's folder here. Every order that was open before this look has met it then, and so has the install a pause or a resume stands on. */
-  private async folderOf(plugin: string): ReturnType<PluginStore['folderOf']> {
-    const { rows, store, now } = this.deps;
-    const open = this.openHere().filter(({ order }) => order.plugin === plugin && order.want !== 'bar');
-    const here = await store.folderOf(plugin);
-    if (here && !this.stopped) for (const { order } of open) for (const id of [order.id, order.first?.id]) if (id !== undefined) rows.setMet({ ...order, id }, now());
-    return here;
   }
 
   // ---- the yes ----
@@ -309,7 +291,7 @@ export class OrderWorker {
     const { order } = held;
     if (order.want === 'bar') return undefined;
     const { store, rows } = this.deps;
-    const here = await this.folderOf(order.plugin);
+    const here = await this.met.folderOf(order.plugin);
     const stands = this.stands(held);
     if (stands !== 'ask' && stands !== 'run') return { is: 'again' };
     const so: Outcome = { is: 'done', changed: undefined };
@@ -342,7 +324,7 @@ export class OrderWorker {
     if (wait && this.deps.now() < wait.at) { this.retryAt(wait.at); return { is: 'later' }; }
     try { return await this.do(held); } catch (error) {
       this.going = undefined;
-      const removed = this.deps.rows.met(order) && !await this.folderOf(order.plugin) && !this.deps.store.aside(order.plugin); // under the store's hands
+      const removed = this.deps.rows.met(order) && !await this.met.folderOf(order.plugin) && !this.deps.store.aside(order.plugin); // under the store's hands
       if (removed || error instanceof CountsNoMore || this.isOver(order)) return { is: 'again' }; // a no takes no other word in its place
       const why = whyOf(error);
       if (why === 'offline') { this.tryLater(order, (wait?.count ?? 0) + 1); return { is: 'later' }; }
@@ -366,7 +348,7 @@ export class OrderWorker {
     const { order } = held;
     const { rows, store } = this.deps;
     if (order.want === 'bar') return this.choice.setBar(order) ? { is: 'done', changed: undefined } : { is: 'ended' };
-    const before = await this.folderOf(order.plugin);
+    const before = await this.met.folderOf(order.plugin);
     const installs = this.installs(order);
     if (installs && (order.want === 'install' || !before)) {
       const { pin, access } = installs;
@@ -386,12 +368,14 @@ export class OrderWorker {
       return { is: 'done', changed: !before ? 'installed' : before.hash === pin.hash ? undefined : 'updated', folder };
     }
     const goes = (): void => {
+      if (before && !store.holds(before.name, order.plugin)) throw new CountsNoMore('Another folder has that name by now.');
       const me = this.self()?.side;
       if (before && me && !reaches(order, store.cameBy(before.name), me)) throw new CountsNoMore('It is the own plugin of the person here by now.');
       this.goes(held);
     };
     if (before && order.want === 'remove') { // not while the store has the folder in its hands
-      await store.inTurn(order.plugin, () => this.deps.plugins.remove(before.name, goes));
+      const leaves = (): void => { goes(); this.met.leaves(order); };
+      try { await store.inTurn(order.plugin, () => this.deps.plugins.remove(before.name, leaves)); } finally { this.met.left(); }
       return { is: 'done', changed: 'removed' };
     }
     goes();

@@ -407,6 +407,16 @@ test('link: a token for exactly this plugin', async (t) => {
   assert.ok(!sandboxTokens(services).verifyPlugin('other', query.get('e'), query.get('t')));
 });
 
+test('every window hears of a removal, also when the plugin came and went between two looks at the list', async (t) => {
+  const { write, call, recorder, plugins } = setup(t);
+  write('stays/index.html', 'x');
+  plugins.changed();
+  await until(() => recorder.of('plugins.updated').length === 1);
+  write('a/index.html', 'x');
+  await call('plugins.remove', { id: 'a' });
+  await until(() => recorder.of('plugins.updated').length === 2);
+});
+
 test('a change deep in a plugin\'s folder reaches every window, watched for real', async (t) => {
   const { write, recorder, list } = setup(t, { watch: true });
   write('a/index.html', '<script src="js/deep/app.js"></script>');

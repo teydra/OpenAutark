@@ -104,6 +104,7 @@ export class OrderRows {
   /** The plugin lay here while this order waited. */
   met(order: OrderName): boolean { return this.kv.get(MET, noteKey(order)) !== undefined; }
   setMet(order: OrderName, at: number): void { if (!this.met(order)) this.kv.set(MET, noteKey(order), true, at); }
+  dropMet(order: OrderName): void { this.kv.delete(MET, noteKey(order)); }
 
   /** The folders that somebody else's order paused here, each with that order's id. */
   paused(folder: string): string | undefined { return this.kv.get<string>(PAUSED, folder); }

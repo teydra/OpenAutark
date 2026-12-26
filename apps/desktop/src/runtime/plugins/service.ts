@@ -214,6 +214,7 @@ export class Plugins {
     this.deps.store?.removed(id);
     held?.gone(true);
     this.forget(id);
+    this.told = ''; // it may have come and gone within one look at the list, which then reads as before
     this.changed();
   }
 

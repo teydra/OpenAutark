@@ -48,6 +48,7 @@ export class Placer {
       this.deps.step?.('record');
       this.write(got, record);
       this.off(note);
+      for (const { key } of this.waiting(record.id)) this.off(key); // the new copy is the plugin now, so binOld() may take the old one
       return got;
     } catch (error) {
       if (!(error instanceof Crash) && markOfFolder(side)?.ino === ino) this.off(note); // it never moved
@@ -96,8 +97,11 @@ export class Placer {
   }
 
   /** The folder of this plugin still waits to get back into its place. */
-  aside(id: string): boolean {
-    return this.deps.kv.list<Note>(STORE_NS, NOTE).some(({ value: { record, name, away } }) => record.id === id
+  aside(id: string): boolean { return this.waiting(id).length > 0; }
+
+  /** The notes of its updates that broke off with the earlier folder put away. */
+  private waiting(id: string): Array<{ key: string }> {
+    return this.deps.kv.list<Note>(STORE_NS, NOTE).filter(({ value: { record, name, away } }) => record.id === id
       && name !== undefined && away !== undefined && markOfFolder(path.join(this.deps.plugins, away, name)) !== undefined);
   }
 
