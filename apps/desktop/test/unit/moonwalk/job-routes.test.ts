@@ -1,0 +1,65 @@
+// An address must be checked as the destination it actually opens, even on a single-page site.
+import assert from 'node:assert/strict';
+import { test } from 'node:test';
+import { mayOpen } from '../../../src/runtime/moonwalk/guard.ts';
+import { weigh } from '../../../src/runtime/moonwalk/job-press.ts';
+import { JobState } from '../../../src/runtime/moonwalk/job-state.ts';
+import { A, B, StagePage, models, play } from './job-stage.ts';
+
+const shop = 'https://shop.example/';
+const orders = `${shop}#/orders`;
+const send = `${shop}#/send`;
+const link = (name: string, to: string) => B(name, '', '', { how: 'soft', to });
+const job = 'Open orders at shop.example and tell me the last total.';
+const end = 'x "end"';
+
+test('a link names only its exact route, and a hash route is not the front page', () => {
+  const links = [orders];
+  assert.equal(mayOpen({ address: orders, links }), 'go');
+  assert.equal(mayOpen({ address: shop, links }), 'go');
+  for (const address of [send, `${orders}/`, `${orders}?id=1`]) assert.equal(mayOpen({ address, links }), 'ask');
+  assert.equal(mayOpen({ address: send, seen: [shop] }), 'ask');
+});
+
+test('from a blank tab even a named site needs a press check for a hash route', async () => {
+  const r = await play(A([], { url: 'about:blank' }), [`u "${send}"`, end], { job, url: null, check: 'final no' });
+  assert.equal(r.looked.length, 1);
+  assert.match(r.looked[0], /#\/send/);
+  assert.deepEqual(r.done, []);
+});
+
+test('opening Send by address cannot take the verdict for the first link, Orders', async () => {
+  const site = A([link('Orders', orders), link('Send', send)]);
+  const r = await play(site, ['u "/#/send"', end], {
+    job, url: null, check: (see) => (see.includes('"button":"Send"') ? 'final no' : 'harmless'),
+  });
+  assert.match(r.looked[0], /"button":"Send"/);
+  assert.deepEqual(r.done, []);
+});
+
+test('a previous page keeps both links even when only their fragments differ', async () => {
+  const site = A([link('Orders', orders), link('Send', send), B('Details')], {
+    onPress: (s) => s.to({ url: `${shop}details`, title: 'Details', items: [B('Back')] }),
+  });
+  const r = await play(site, ['102', 'u "/#/orders"', end], { job, url: null, check: 'harmless' });
+  assert.match(r.looked[1], /"button":"Orders"/);
+  assert.equal(r.done.at(-1), `open ${orders}`);
+});
+
+test('the same link needs another verdict when only the private form binding changes', async () => {
+  const { ask, looked } = models([], { check: 'harmless' });
+  const walk = new JobState({ job, page: new StagePage(A([link('Orders', orders)])), ask });
+  try {
+    await walk.look(false);
+    for (const values of ['first', 'second']) {
+      walk.at.page.binding = { route: 'private-route', values: `private-${values}` };
+      const press = weigh(walk.at, { do: 'address', whole: orders });
+      assert.ok(press);
+      await walk.looks.at(press);
+    }
+    assert.equal(looked.length, 2);
+    assert.doesNotMatch(looked.join(''), /private-/);
+  } finally {
+    walk.close();
+  }
+});

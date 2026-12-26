@@ -14,8 +14,11 @@ export const sitesIn = (job: string): string[] => [
   ...(job.match(/(?<![@\w./-])(?:[a-z\d-]+\.)+[a-z]{2,}(?![\w@-])/gi) ?? []).map(web),
 ].map(siteOf).filter(Boolean);
 
-/** An address without its last slash and the place on the page, to compare two of them. */
-export const flat = (address: string): string => address.replace(/#.*$/, '').replace(/\/$/, '');
+/** Compare the whole destination as the browser would open it. Even a fragment or a final slash can select another route. */
+export const flat = (address: string): string => URL.canParse(address) ? new URL(address).href : address;
+
+/** Only the bare front page, never a query or a route behind a #. */
+export const isFront = (url: URL): boolean => url.href === `${url.origin}/`;
 
 // ---- fields ----
 

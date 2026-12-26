@@ -7,7 +7,7 @@ import { readKey } from '../../shared/model/moon-keys.ts';
 import type { PressShown } from './check.ts';
 import { amountsIn, floor, floorOf, gate, isBin, isDoing, isNotice } from './guard.ts';
 import type { Floor, Gate } from './guard.ts';
-import { flat, readable, siteOf } from './job-text.ts';
+import { flat, isFront, readable, siteOf } from './job-text.ts';
 import type { MoonLook, MoonPage } from './types.ts';
 import type { MoonLine } from './words.ts';
 
@@ -134,7 +134,7 @@ function show(at: Stand, n: number | undefined, button: string, kind: string): P
 }
 
 function known(at: Stand, low: Floor, n: number | undefined, name: string, kind: string, target?: string | number): Press {
-  const where = JSON.stringify([at.page.raw, at.page.dialog?.id, target ?? (n === undefined ? undefined : at.page.to[n])]);
+  const where = JSON.stringify([at.page.raw, at.page.dialog?.id, target ?? (n === undefined ? undefined : at.page.to[n]), at.page.binding]);
   return { floor: low, press: show(at, n, name, kind), name, at: n, where };
 }
 const through = (at: Stand, g: Gate, n: number | undefined, name: string, kind: string, target?: string): Press | null =>
@@ -242,10 +242,10 @@ function key(at: Stand, keys: string): Press | null {
 function open(at: Stand, whole: string): Press | null {
   const { page, links, mine } = at;
   const url = new URL(whole);
-  if (!/^https?:/.test(page.raw ?? '') && mine.has(siteOf(whole)) && url.pathname === '/' && !url.search) return null;
-  const m = page.order.find((k) => page.to[k] && flat(page.to[k]) === flat(whole));
+  if (!/^https?:/.test(page.raw ?? '') && mine.has(siteOf(whole)) && isFront(url)) return null;
+  const m = page.order.find((k) => page.to[k] && flat(page.to[k]) === url.href);
   if (m !== undefined) return button(at, m, ', opened by its address');
-  const l = links.get(flat(whole));
+  const l = links.get(url.href);
   if (!l) return known(at, null, undefined, `the address ${whole.slice(0, 160)}`, 'address', whole);
   const g = gate({ name: l.name, how: l.how, to: l.address, paid: l.paid || paidHere(at) });
   return through(at, g, undefined, l.name, 'link from a page before, opened by its address', whole);

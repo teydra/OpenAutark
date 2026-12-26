@@ -9,6 +9,7 @@ import {
   ABOUT, ALSO, AMOUNT, ASKED, BACKS_OUT, BINS, CHARGE, COSTS, DOES, DOING, FINAL, GONE, HARMLESS, IN_ROWS, LEADIN, PAID, PERHAPS, PRICED,
   SAID, SIGN, STOP, SUM, TOLD, TROUBLE, UNSURE, VERB, WILL, YES,
 } from './guard-lists.ts';
+import { flat, isFront } from './job-text.ts';
 
 /** Can it be taken back? 'sure': no. 'doubt': perhaps not. null: the name does not say so. */
 export type Grade = 'sure' | 'doubt' | null;
@@ -230,7 +231,6 @@ export interface AddressFacts {
 }
 
 const same = (s: string): string => s.replace(/^www\./, '');
-const flat = (a: string): string => a.replace(/#.*$/, '').replace(/\/$/, '');
 
 /**
  * May this address be opened? 'go' = a site the JOB or the start names with its ending, an address a page links to, or the
@@ -243,9 +243,9 @@ export function mayOpen({ address, sites = [], links = [], seen = [], job = '' }
   if (u.username || u.password) return 'no';
   const h = same(u.hostname);
   if (sites.some((s) => same(s) === h)) return 'go';
-  if (links.some((a) => flat(a) === flat(u.href))) return 'go';
+  if (links.some((a) => flat(a) === u.href)) return 'go';
   const known = [...links, ...seen].filter((a) => /^https?:/.test(a) && URL.canParse(a)).map((a) => same(new URL(a).hostname));
-  if (known.includes(h)) return u.pathname === '/' && !u.search ? 'go' : 'ask';
+  if (known.includes(h)) return isFront(u) ? 'go' : 'ask';
   if (sites.some((s) => h.endsWith(`.${same(s)}`))) return 'ask';
   if (!known.length) return 'ask';
   const parts = h.split('.').slice(0, -1);

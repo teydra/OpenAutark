@@ -140,7 +140,9 @@ test('the ruling: only a harmless or an ordered final press goes, and no answer 
 test('which address may be opened', () => {
   const links = ['https://shop.example/lamps', 'https://news.example/a'];
   assert.equal(mayOpen({ address: 'https://shop.example/x', sites: ['www.shop.example'] }), 'go');
-  assert.equal(mayOpen({ address: 'https://shop.example/lamps/#top', links }), 'go');
+  assert.equal(mayOpen({ address: 'https://shop.example/lamps', links }), 'go');
+  assert.equal(mayOpen({ address: 'https://shop.example/lamps/', links }), 'ask');
+  assert.equal(mayOpen({ address: 'https://shop.example/lamps/#top', links }), 'ask');
   assert.equal(mayOpen({ address: 'https://news.example/', links }), 'go');
   assert.equal(mayOpen({ address: 'https://news.example/?id=1', links }), 'ask');
   assert.equal(mayOpen({ address: 'https://help.shop.example/x', sites: ['shop.example'], links }), 'ask');
