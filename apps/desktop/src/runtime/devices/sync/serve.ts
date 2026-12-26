@@ -123,14 +123,20 @@ export async function servePage(sync: DeviceSync, params: unknown, id: string): 
     return { rows, next: after, more: true, epoch, who: whoOf(peer, self), chats: far, ...(skipped.length ? { skipped } : {}) };
   }
   for (const pair of Array.isArray(ask.retry) ? ask.retry.slice(0, sync.pageSize) : []) if (Array.isArray(pair)) await add(String(pair[0]), String(pair[1]));
+  // A phone or browser goes past the lines it takes nothing of in one step: where a company syncs many files they are nearly
+  // the whole list, and page by page its first load was hundreds of empty answers.
+  const lines = sync.feed.after(after, sync.pageSize, peer.device.kind === 'pc' ? undefined : PAGE_KINDS);
+  const end = sync.feed.latest(); // read with the lines: what is noted while they are sent comes with the next answer
   let next = after;
-  for (const line of sync.feed.after(after, sync.pageSize)) {
+  let cut = lines.length === sync.pageSize;
+  for (const line of lines) {
     next = line.seq;
     if (line.kind === 'messages' && !line.gone && said && line.seq <= said.since) continue; // it came with its chat
     if (after > 0 && line.by === id && line.seq > replay) continue; // the asker made this change itself
     await add(line.kind, line.id, line);
-    if (chars > PAGE_CHARS) break;
+    if (chars > PAGE_CHARS) { cut = true; break; }
   }
+  if (!cut) next = end;
   const meanwhile = differs(); // decided while the rows were read
   if (meanwhile) return meanwhile;
   if (out.length) reached(sync.s, out, self, peer);

@@ -77,9 +77,10 @@ export class Feed {
     return Number(this.db.get<{ l: number | null }>('SELECT MAX(l) AS l FROM feed')?.l ?? 0) + 1;
   }
 
-  /** The lines after position `seq`, oldest first. */
-  after(seq: number, limit: number): Entry[] {
-    return this.db.all<Row>('SELECT * FROM feed WHERE seq > ? ORDER BY seq LIMIT ?', [seq, limit]).map(entry);
+  /** The lines after position `seq`, oldest first; with `kinds`, only theirs. */
+  after(seq: number, limit: number, kinds?: ReadonlySet<string>): Entry[] {
+    const only = kinds ? `AND kind IN (${[...kinds].map(() => '?').join(', ')})` : '';
+    return this.db.all<Row>(`SELECT * FROM feed WHERE seq > ? ${only} ORDER BY seq LIMIT ?`, [seq, ...(kinds ?? []), limit]).map(entry);
   }
 
   /** Every line of one kind. */
@@ -150,6 +151,21 @@ export class Feed {
        ) n WHERE feed.kind = n.kind AND feed.id = n.id`,
       [...kinds, id, id, id.length + 1, `${id}:`],
     );
+  }
+
+  /**
+   * Another PC's version `l` of the plan `id`, which stays as it is here: nothing is sent, but the next change made here goes above it.
+   * Kept as a line of its own below place 0, before every position, so no other device is ever told of it. Also when this list is
+   * further already: a change of that plan from another PC of this person may still be behind `l` (apply.ts).
+   */
+  past(id: string, l: number): void {
+    if (l <= this.passed(id)) return;
+    this.db.run("INSERT INTO feed (kind, id, seq, l, at) VALUES ('clock', ?, (SELECT MIN(COALESCE(MIN(seq), 0), 0) - 1 FROM feed), ?, 0) ON CONFLICT (kind, id) DO UPDATE SET l = excluded.l", [id, l]);
+  }
+
+  /** The largest version of `id` that `past` was told of, 0 without one. */
+  passed(id: string): number {
+    return this.get('clock', id)?.l ?? 0;
   }
 
   /**

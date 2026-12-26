@@ -87,6 +87,10 @@ async function writeLines(sync: DeviceSync, incoming: readonly unknown[], from: 
         if (!line || newer(wire, line, from, self)) noteLeftOut(s.db, wire.id, wire.l, s.clock.now());
       }
       if (!took || sync.refused.has(`${key}@${wire.l}.${wire.at}`)) continue;
+      if (took.back === 'rests') { // a plan each of two CEOs keeps their own word on (plan-owner.ts)
+        sync.feed.past(took.wire.id, wire.l);
+        continue;
+      }
       if (wire.k === 'area' && isStamp(took.wire.id)) sync.numbers.atLeast(took.wire.id);
       const line = sync.feed.get(took.wire.k, took.wire.id);
       if (took.wire.s && line?.h === OLD && !sync.kinds.get(took.wire.k)!.has(took.wire.id)) continue; // removed here as old (feed.ts keptOld): it does not come back
@@ -143,6 +147,11 @@ async function writeLines(sync: DeviceSync, incoming: readonly unknown[], from: 
         if (here) took.wire = { ...took.wire, s: withWord(here, took.wire.s!), l: line.l + 1, at: s.clock.now(), by: self.id }; // the plan as it was changed here, with that choice
         else if (counts) took.wire = { ...took.wire, l: line.l + 1 }; // still that person's change, so the company's other PCs know it as one
         else if (!took.scoped) took.wire = { ...took.wire, l: line.l + 1, at: s.clock.now(), by: self.id }; // above the line it beats, so it wins on an older app too
+      }
+      // A plan this person changed on another PC of theirs, which may not have heard of a version this one let rest: it goes on above that one, or it is lost where that was made.
+      if (wire.k === 'accounts' && took.wire.s && self.user.n === from.user.n && took.wire.l <= sync.feed.passed(took.wire.id)) {
+        took.wire = { ...took.wire, l: sync.feed.clock(), at: s.clock.now(), by: self.id };
+        again = true; // told also where the content is the same
       }
       if (took.back === 'gone') letGo(sync, took.wire.id, ctx);
       const existed = sync.kinds.get(took.wire.k)!.has(took.wire.id);
