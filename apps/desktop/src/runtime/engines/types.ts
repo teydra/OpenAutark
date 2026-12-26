@@ -138,6 +138,8 @@ export interface EngineTurnInput {
   nativeTools?: 'image';
   /** models.ask (#570): only this model. ACP confirms it is selected and sends nothing otherwise (acp/turn.ts); Claude Code, Codex and the HTTP engines send the exact id to their CLI or API without a confirmation. */
   exactModel?: true;
+  /** Moonwalk's one-shot Claude checks: after checking this account's model and effort, never omit or remap --effort. */
+  exactEffort?: true;
   /**
    * KI-Runde 17.11.2026: the caller keeps this lean, tool-less conversation for more turns – a call's voice, which says one
    * line at a time for as long as the call runs (decision/engine-runner.ts createChatOpener). The engine answers with its

@@ -194,11 +194,16 @@ export class ClaudeEngine implements Engine {
     return this.turns.preparing(input, () => this.runTurn(input, false));
   }
 
+  private noExactEffort(): EngineTurnResult {
+    return { text: '', stop: 'error', error: { code: 'unavailable', message: 'Claude Code cannot set this exact effort.', details: { local: true, sent: false } } };
+  }
+
   private async runTurn(input: EngineTurnInput, kept: boolean, plain = false): Promise<EngineTurnResult> {
     if (!kept && input.session && !(await this.trust.trusted(input.account, input.session.ref))) return { text: '', stop: 'error', error: ERR.rebase(LEGACY_SESSION) };
     if (!kept) await this.files.mkdir(this.deps.tempDir);
     const exe = await this.deps.finder.find('claude');
     if (!exe) return { text: '', stop: 'error', error: ERR.unavailable('Claude Code is not installed.') };
+    if (input.exactEffort && (kept || input.effort === 'none')) return this.noExactEffort();
     if (kept) return this.keptTurn(exe, input);
     const resume = input.session?.ref;
     const ranIn = resume ? this.folders.get(resume) : undefined;
@@ -226,6 +231,8 @@ export class ClaudeEngine implements Engine {
     try {
       // The stable prompt only: Claude Code replays a session's first system prompt on resume, and all sessions of an agent share it in the cache.
       if (promptFile) await this.files.writeFile(promptFile, input.system.stable);
+      // A concurrent listing can change noEffort after the caller checked the levels on its own account.
+      if (input.exactEffort && this.noEffort.has(input.model)) return this.noExactEffort();
       const args = [...exe.prefixArgs, ...baseArgs(input.model, input.effort, this.noEffort), '--replay-user-messages', ...promptArgs(promptFile, agentTurn ? CORE_TOOLS : [], secure?.settings), ...flags];
       if (input.mcp) {
         // File (0600, deleted after the turn) instead of argv: argv is visible to other processes.

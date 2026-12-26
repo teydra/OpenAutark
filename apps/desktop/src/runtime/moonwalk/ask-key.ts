@@ -30,7 +30,7 @@ export interface MoonUsed { usage?: TokenUsage }
 interface KeyDeps { services: RuntimeServices; fetch?: FetchFn }
 
 /** A retry or even the key lookup can outlive a change in Settings. Never pair a new key with an old address. */
-function checkedUrl(s: RuntimeServices, seat: MoonSeat): string {
+export function assertCurrent(s: RuntimeServices, seat: MoonSeat, exact: boolean): void {
   const { account, model } = seat;
   const current = s.accounts.get(account.id);
   const changed = () => new WorkforceError('conflict', 'The model connection changed. Start the job again.', { details: { sent: false } });
@@ -41,9 +41,9 @@ function checkedUrl(s: RuntimeServices, seat: MoonSeat): string {
   const now = s.catalog.list().find((one) => one.id === model.id);
   const access = modelAccess(s, new Set(), 'decision', 'work');
   if (!now || now.provider !== model.provider || now.engine !== model.engine || now.model !== model.model
-      || !isChatModel(now) || excludes(defaultPolicy(s)?.avoid ?? [], now) || accountCharge(current) !== accountCharge(account)
+      || (exact && !now.efforts.includes(seat.effort)) || !isChatModel(now)
+      || excludes(defaultPolicy(s)?.avoid ?? [], now) || accountCharge(current) !== accountCharge(account)
       || !access.autoFor(now).some((one) => one.id === current.id) || access.pays(now, current) !== seat.pays) throw changed();
-  return `${endpointFor(current)}/messages`;
 }
 
 /** A payment card's number was stored as the key: refused before anything was sent (engines/http/base.ts reads it the same way). */
@@ -67,7 +67,8 @@ export async function sendByKey(deps: KeyDeps, seat: MoonSeat, question: MoonQue
   try {
     const key = await deps.services.accounts.apiKey(seat.account.id);
     if (!key) throw new HttpEngineError({ code: 'unavailable', message: 'Add an API key for this connection.', details: { sent: false } });
-    const url = checkedUrl(deps.services, seat);
+    assertCurrent(deps.services, seat, question.role === 'check' || question.role === 'second-check');
+    const url = `${endpointFor(seat.account)}/messages`;
     const response = await postJson(deps.fetch ?? streamFetch, url, { 'anthropic-version': '2023-06-01', 'x-api-key': key }, body(seat, question), signal);
     const reason = await read(response, feed, used);
     if (reason === 'refusal') throw new HttpEngineError(declinedError(undefined));
