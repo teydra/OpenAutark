@@ -210,28 +210,29 @@ test('an interrupted refresh rechecks the phone before leaving earlier matches a
   }
 });
 
-test('a shared answer arriving during the phone check still counts for this refresh', async () => {
+for (const shared of [false, true]) test(`an answer arriving during the phone check counts (shared: ${shared})`, async () => {
   for (const off of [false, true]) {
     const list = entryMemory(() => 0, new Map(), 0);
     const slow = Promise.withResolvers<PhoneEntries>();
-    assert.deepEqual(await list(APP, async () => WHOLE, false, () => slow.promise), READ);
+    if (shared) assert.deepEqual(await list(APP, async () => WHOLE, false, () => slow.promise), READ);
     const checking = Promise.withResolvers<void>();
     const checked = Promise.withResolvers<void>();
-    const fresh = list(APP, async () => ({ ...WHOLE, shortcuts: [] }), true, undefined, undefined, async () => {
+    const fresh = list(APP, async () => ({ ...WHOLE, shortcuts: [] }), true, shared ? undefined : () => slow.promise, undefined, () => {
       checking.resolve();
-      await checked.promise;
+      return checked.promise;
     });
     await checking.promise;
+    const waiter = list(APP, async () => READ);
     if (off) slow.reject(new PhoneRouteRefused('Phone use is off.'));
     else slow.resolve(WHOLE);
-    await tick();
+    // Same turn: the refresh must not need a tick for the shared observer to catch up.
     checked.resolve();
     if (off) {
-      await assert.rejects(fresh, PhoneRouteRefused);
+      await Promise.all([fresh, waiter].map((read) => assert.rejects(read, PhoneRouteRefused)));
       assert.equal((await list(APP, async () => WHOLE)).cached, undefined);
     } else {
       const expected = joinEntries({ ...WHOLE, shortcuts: [] }, WHOLE);
-      assert.deepEqual(await fresh, expected);
+      assert.deepEqual(await Promise.all([fresh, waiter]), [expected, expected]);
       assert.deepEqual(await list(APP, async () => READ), { ...expected, cached: true });
     }
   }

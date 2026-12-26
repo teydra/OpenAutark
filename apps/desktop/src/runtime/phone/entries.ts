@@ -128,7 +128,8 @@ export async function readBoth(app: AppList, adb: AdbList, more = ADB_MORE_MS, l
 interface Work<T> { at: number; signal?: AbortSignal; result: Promise<T> }
 interface Snapshot { at: number; entries: PhoneEntries }
 interface Pending extends Work<PhoneEntries | undefined> {
-  target: { snapshot: Snapshot; app: PhoneEntries; signal?: AbortSignal };
+  answer?: Side;
+  target?: { snapshot: Snapshot; app: PhoneEntries; signal?: AbortSignal };
 }
 
 /** One list per phone for ENTRIES_KEPT_MS, one with a hole for CUT_KEPT_MS; `fresh` reads it again. Two that ask at once wait for the same reading. */
@@ -136,17 +137,17 @@ export function entryMemory(now: () => number = Date.now, kept = new Map<string,
   const reading = new Map<string, Work<PhoneEntries>>();
   // Only after a usable app answer: a stopped first read leaves no work for the next run to inherit.
   const pending = new Map<string, Pending>();
-  const follow = async (serial: string, item: Pending) => {
-    pending.set(serial, item);
-    const { list, failed } = await side(item.result);
-    if (pending.get(serial) !== item) return;
+  // One observer, even across refreshes. An answer either reaches the phone check or updates its saved list afterwards.
+  const finish = (serial: string, item: Pending, answer: Side) => {
+    item.answer = answer;
+    if (!item.target || pending.get(serial) !== item) return;
     pending.delete(serial);
     const { snapshot, app, signal } = item.target;
     if (kept.get(serial) !== snapshot) return;
-    if (refused(failed)) kept.delete(serial);
-    if (failed !== undefined || signal?.aborted || item.signal?.aborted) return;
+    if (refused(answer.failed)) kept.delete(serial);
+    if (!('list' in answer) || signal?.aborted || item.signal?.aborted) return;
     // Replace only our latest snapshot. Keep its original expiry clock and never change an answer already handed out.
-    snapshot.entries = joinEntries(app, list ?? NONE);
+    snapshot.entries = joinEntries(app, answer.list ?? NONE);
   };
   return async function read(serial: string, app: AppList, fresh = false, adb?: AdbList, signal?: AbortSignal, check?: () => Promise<void>): Promise<PhoneEntries> {
     signal?.throwIfAborted();
@@ -170,8 +171,7 @@ export function entryMemory(now: () => number = Date.now, kept = new Map<string,
     const known = kept.get(serial);
     if (!fresh && known) return { ...known.entries, cached: true };
     const waiting = pending.get(serial);
-    const readAdb = async () => {
-      if (!waiting) return adb?.();
+    const readAdb: AdbList = !waiting ? adb ?? (async () => undefined) : async () => {
       try {
         const list = await waiting.result;
         waiting.signal?.throwIfAborted();
@@ -182,25 +182,32 @@ export function entryMemory(now: () => number = Date.now, kept = new Map<string,
         throw new WorkforceError('unavailable', 'The previous reading stopped.');
       }
     };
-    let late: { app: PhoneEntries; result: ReturnType<AdbList> } | undefined;
+    let late: { app: PhoneEntries; item: Pending } | undefined;
     // Search can show earlier matches after an interruption. Recheck the phone before allowing that answer too.
     const recheck = async () => {
       signal?.throwIfAborted();
       await check?.();
       signal?.throwIfAborted();
     };
-    let arrived: Side | undefined;
-    const mine = readBoth(app, readAdb, waiting ? 0 : more, (first, result) => {
-      late = { app: first, result };
-      // The other answer may come while we check the phone, even after a shared reading has left pending.
-      void side(result).then((answer) => { arrived = answer; });
+    const mine: Promise<PhoneEntries> = readBoth(app, readAdb, waiting ? 0 : more, (first, result) => {
+      const item: Pending = waiting ?? { at, signal, result };
+      late = { app: first, item };
+      if (!waiting) void result.then(
+        (list) => finish(serial, item, { list }),
+        (failed: unknown) => finish(serial, item, { failed }),
+      );
     }).then(async (entries) => {
       await recheck();
-      if (refused(arrived?.failed)) throw arrived?.failed;
-      if (late && arrived?.list && !waiting?.signal?.aborted) {
-        const joined = joinEntries(late.app, arrived.list);
-        late = undefined;
-        return joined;
+      // No await between checking the shared answer and handing it the new snapshot.
+      const answer = late?.item.answer;
+      if (refused(answer?.failed)) throw answer?.failed;
+      if (late && answer && 'list' in answer && !late.item.signal?.aborted) entries = joinEntries(late.app, answer.list ?? NONE);
+      if (reading.get(serial)?.result !== mine) return entries;
+      const snapshot = { at: now(), entries };
+      kept.set(serial, snapshot);
+      if (late && !answer && (!waiting || pending.get(serial) === waiting)) {
+        late.item.target = { snapshot, app: late.app, signal };
+        pending.set(serial, late.item);
       }
       return entries;
     }, async (error: unknown) => {
@@ -209,16 +216,7 @@ export function entryMemory(now: () => number = Date.now, kept = new Map<string,
     });
     reading.set(serial, { at, signal, result: mine });
     try {
-      const entries = await mine;
-      if (reading.get(serial)?.result !== mine) return entries;
-      const snapshot = { at: now(), entries };
-      kept.set(serial, snapshot);
-      if (late) {
-        const target = { snapshot, app: late.app, signal };
-        if (waiting && pending.get(serial) === waiting) waiting.target = target;
-        else if (!waiting) void follow(serial, { at, signal, result: late.result, target });
-      }
-      return entries;
+      return await mine;
     } catch (error) {
       if (refused(error) && reading.get(serial)?.result === mine) { kept.delete(serial); pending.delete(serial); }
       throw error;
