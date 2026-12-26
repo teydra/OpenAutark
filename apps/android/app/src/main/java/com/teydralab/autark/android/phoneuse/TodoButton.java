@@ -688,6 +688,7 @@ final class TodoButton {
             if (audio != null) audio.unregisterAudioRecordingCallback(recordings);
             if (modeOver != null) modeOver.run();
             main.removeCallbacks(wakeCheck); stopWake(); letSleep(); wakeAlarm.close(); wakeSense.on(false);
+            wakeRest.ends(SystemClock.elapsedRealtime(), SystemClock.uptimeMillis(), "the service went off"); // else the log keeps a rest without an end
             stopAudio(true); main.removeCallbacks(recover); main.removeCallbacks(later); main.removeCallbacks(outboxRound); main.removeCallbacks(draftRound); main.removeCallbacks(rested); main.removeCallbacks(awakeCheck); dropDictation(); endStopWord(); dropHold(); remove();
         });
     }
@@ -4089,9 +4090,10 @@ final class TodoButton {
     }
 
     /** Who is at the phone, a few words for its log; null: nobody. By the state itself, not by the event that told of it: a rest that missed
-     *  its event would be deaf for good. Beside these only WakeSense, the words and the
-     *  screen's broadcasts (lockChanged) end a rest. Another app's recording and what plays are
-     *  nobody, and words kept without a PC need nobody either: what a sleeping phone leaves unheard of them is heard later (LaterTake). */
+     *  its event would be deaf for good. Beside these only WakeSense, the words and the screen's broadcasts (lockChanged) say that somebody
+     *  is there; a rest also ends without anybody where none is due any more (followWake: the switch, the choice, no company). Another app's
+     *  recording and what plays are nobody, and words kept without a PC need nobody either: what a sleeping phone leaves unheard of them is
+     *  heard later (LaterTake). */
     private String wakeThere(boolean calling) {
         if (inUse()) return "the screen is on";
         if (calling) return "a call";

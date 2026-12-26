@@ -322,6 +322,8 @@ public final class WakeWordTest {
         check(rests > follow.indexOf("WakeWhen state = WakeWhen.now(") && rests > 0 && rests < follow.indexOf("state.may()", rests) && rests < follow.indexOf("listen();") && !WakeWhen.RESTS.may()
                 && follow.contains("boolean left = state.may() && after != WakeRest.ALWAYS && !inUse();"),
                 "a rest is a state that may not listen, set before anything opens or closes the microphone");
+        check(follow.indexOf("if (!left) wakeRest.ends(seen, SystemClock.uptimeMillis(), ") > rests && part(button, "    void close() {", "\n    }\n").contains("wakeRest.ends("),
+                "a rest that is not due any more, or whose service goes off, has its end in the log too, and the next one its beginning");
         check(follow.contains("state != WakeWhen.HIDDEN && state != WakeWhen.RESTS;") && follow.contains("boolean hold = wakePace.holds(now, reached, gap) && would;") && follow.contains("wakePace.rings(now, would && !gives)"),
                 "a rest holds no processor and rings no alarm for the microphone that is closed on purpose");
         String there = part(button, "    private String wakeThere(boolean calling) {", "\n    }");
