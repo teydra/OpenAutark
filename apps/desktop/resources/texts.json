@@ -29,9 +29,9 @@
    "minApp": "0.3.69"
   },
   "prompts/models.md": {
-   "v": 5,
-   "sha256": "21f28a0e8940fbeb4c75e9389a022582b5cfcbdb3551176a7ead5724b4ce2d08",
-   "minApp": "0.3.76-beta.7"
+   "v": 6,
+   "sha256": "407317f8268c5f13023939d1b1cd93d2840fe4f28f23d7c2b281d567b8e6c71d",
+   "minApp": "0.3.76-beta.8"
   },
   "prompts/onboarding.md": {
    "v": 18,
@@ -600,8 +600,8 @@
    ]
   },
   "skills/devices/phone-use.md": {
-   "v": 17,
-   "sha256": "8ce1328affeb385eb8b94f079f58d3bc60af8bed625fe4e6f0372bd98729c988",
+   "v": 18,
+   "sha256": "4c2ac6729e3506e7770b221a89306e695e7f4fb5f3a1a73eeb2da4d205965a39",
    "minApp": "0.3.77",
    "uses": [
     "knowledge.open",

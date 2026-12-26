@@ -7,7 +7,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { NOTICE_ONLY_MS, dismissToast, dismissToastsWhere, pushToast, toastNotification, toasts } from '../../../src/ui/lib/toasts.ts';
-import { atToastTarget, showStart } from '../../../src/ui/lib/store-events.ts';
+import { atToastTarget, hearNotice, showStart } from '../../../src/ui/lib/store-events.ts';
 
 const titles = () => toasts.value.map((toast) => toast.title);
 
@@ -131,4 +131,19 @@ test('store-events: a toast is seen already where its Open leads – its chat, o
   assert.equal(atToastTarget({ taskId: 'task_1', conversationId: 'ch_a' }, { view: 'tasks' }, []), false, 'a chat\'s to-do not on the list is seen in its chat');
   assert.equal(atToastTarget({ taskId: 'task_1', conversationId: 'ch_a' }, { view: 'tasks' }, [{ id: 'task_1' }]), true, 'its row on For you');
   assert.equal(atToastTarget({ conversationId: 'ch_a' }, { view: 'tasks' }, []), false, 'a chat message is seen in its chat');
+});
+
+test('11.1.30: a notice taken back by its tag closes that toast alone; one without a tag closes none', (t) => {
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  toasts.value = [];
+  for (const tag of ['task:one', 'task:two']) toastNotification({ kind: 'important', title: tag, body: '', tag, closeAfterMs: 5 * 60_000 });
+  t.mock.timers.tick(4 * 60_000);
+  assert.deepEqual(titles(), ['task:one', 'task:two'], 'they stand as long as the notice says');
+  const back = { kind: 'info', title: '', body: '', toast: false, clear: true } as const;
+  hearNotice({ ...back, taskId: 'two' });
+  assert.deepEqual(titles(), ['task:one', 'task:two'], 'a chat or to-do read elsewhere: the toasts have rules of their own');
+  hearNotice({ ...back, tag: 'task:one' });
+  assert.deepEqual(titles(), ['task:two']);
+  t.mock.timers.tick(60_000);
+  assert.deepEqual(titles(), []);
 });

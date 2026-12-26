@@ -60,22 +60,24 @@ const known = new Map<string, Promise<number[] | null>>();
 /**
  * The levels of a file (once per file id); null when this page cannot decode it. `bytes`: the loaded file itself
  * (lib/files.ts fileBlob) – never a fetch of its blob: URL, which the desktop page's CSP refuses (connect-src).
- * Without bytes yet: null, not kept, so the next draw with them decodes.
+ * Without bytes yet: null, not kept, so the next draw with them decodes. Fewer bytes than `size` are the file's start
+ * (shown-url.ts, a large one): the levels it carries, else even bars – a decoded start would pass for the whole.
  */
 export function loadPeaks(fileId: string, bytes: Blob | undefined, size: number): Promise<number[] | null> {
   let levels = known.get(fileId);
   if (levels) return levels;
   if (!bytes && size <= PEAKS_MAX_BYTES) return Promise.resolve(null);
-  levels = !bytes || size > PEAKS_MAX_BYTES ? Promise.resolve(null) : readPeaks(bytes);
+  levels = bytes ? readPeaks(bytes, size) : Promise.resolve(null);
   known.set(fileId, levels);
   return levels;
 }
 
-async function readPeaks(file: Blob): Promise<number[] | null> {
+async function readPeaks(file: Blob, size: number): Promise<number[] | null> {
   try {
     const start = new Uint8Array(await file.slice(0, LEVELS_WITHIN).arrayBuffer());
     const written = writtenLevels(start);
     if (written) return peaksOf(written);
+    if (size > PEAKS_MAX_BYTES || file.size < size) return null;
     const wav = String.fromCharCode(...start.subarray(0, 4)) === 'RIFF';
     if (typeof OfflineAudioContext === 'undefined' || (!wav && file.size > PACKED_MAX_BYTES)) return null;
     const bytes = await file.arrayBuffer();

@@ -115,7 +115,6 @@ async function main() {
   const home = async () => { await shell('input keyevent HOME'); await sleep(1500); };
   const posted = async (id) => new RegExp(`NotificationRecord\\([^\\n]*pkg=${APP.replaceAll('.', '\\.')} [^\\n]*\\bid=${id}\\b`).test(await shell('dumpsys notification'));
   const fromTheShade = async (what) => { await shell('cmd statusbar expand-notifications'); await sleep(1500); await person.taps(what, 15_000); await sleep(1500); };
-  const finger = async () => { await adb('emu', 'finger', 'touch', '1'); await sleep(400); await adb('emu', 'finger', 'remove', '1'); };
   const running = async () => Number(await look("ps -A -o NAME | grep -c '[:]code$'")) > 0;
 
   let place = 'Vienna', over = false;
@@ -214,9 +213,8 @@ async function main() {
     } else await fromTheShade(/An AI agent wants to run code on this phone/);
     await comes('CodeSetup'); await sleep(1000);
     fact(`the page says: ${clip(await person.words(), 1200)}`);
-    await person.taps(/^Allow code from agents$/i); await sleep(2500); // an older Android writes a button in capitals
-    log(`Android asks who it is: ${clip(await person.words(), 300)}`);
-    if (byFinger) await finger(); else await person.typesPin();
+    await person.taps(/^Allow code from agents$/i); // an older Android writes a button in capitals
+    log(`Android asked who it is: ${clip(await person.proves(byFinger) || 'no page came', 300)}`);
     await person.sees(ON, 20_000);
     fact(`allowed with ${byFinger ? 'the finger' : 'the PIN'}, from ${phone.withPage ? 'Settings, Devices, Code from agents, Manage' : 'the notification'}`);
     await home();
@@ -497,7 +495,7 @@ return found;`;
   };
   await part('The switch pulled instead of tapped: on asks for the lock, off ends the code', async () => {
     await switchPage(); await sleep(3000);
-    await pulls(OFF, ON, 1, async () => { await sleep(2500); if (byFinger) await finger(); else await person.typesPin(); }); await home();
+    await pulls(OFF, ON, 1, () => person.proves(byFinger)); await home();
     await runs('pulled-on', 'return "runs again";', /runs again/);
     const turn = await begins('while-it-is-pulled-off', 'autark.sleep(100000); return "too late";', 110);
     await until(running, Boolean, 'the code’s process', 60_000, 700);
@@ -516,8 +514,7 @@ return found;`;
     await phone.picture('agent-taps');
     need(/Tapped/.test(answer), 'the agent’s tap did not go'); await person.sees(OFF, 5000); // still off, and Android asks nobody for the lock
     if (!/An agent is using this phone/.test(words)) fact('the page did not take that tap at all: it says nothing about an agent');
-    await sleep(3000); await person.taps(/^Allow code from agents$/i); await sleep(2500);
-    if (byFinger) await finger(); else await person.typesPin();
+    await sleep(3000); await person.taps(/^Allow code from agents$/i); await person.proves(byFinger);
     await person.sees(ON, 20_000); await home();
     await runs('allowed-again', 'return "runs again";', /runs again/);
   });
