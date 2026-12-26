@@ -27,7 +27,7 @@ import { onNative, sendNative } from '../../pwa/native-port.ts';
 import { liveCalls } from './call-notices.ts';
 import { microphoneIn } from './call-sound.ts';
 import { micMeter, playMeter } from './levels.ts';
-import { heldElsewhere, leaveCall, startThroughBreak, throughBreak, watchLostPc, whyGone } from './lost-pc.ts';
+import { heldElsewhere, leaveCall, realtimeCloser, startThroughBreak, throughBreak, watchLostPc, whyGone } from './lost-pc.ts';
 import { staying } from './stay.ts';
 import { analyserMeter, canStartMedia, startMedia, stopMedia, type MediaLegDeps } from './media-leg.ts';
 import type { LegAudio, LegPeer } from './leg-peer.ts';
@@ -87,7 +87,7 @@ export class RealtimeCall {
   private playAt = 0;
   private answerStarted = 0; // output clock when the current answer began
   private closed = false;
-
+  private closeSession?: (id: string) => void;
   private readonly prepared: AudioContext | null;
   private readonly callId?: string;
   /** 21.1.69: the ring is answered only on the PC that rang (calls.realtimeOpen `there`). */
@@ -104,7 +104,7 @@ export class RealtimeCall {
 
   async start(onEnd: (reason?: string) => void): Promise<void> {
     const opened = await this.deps.call('calls.realtimeOpen', { conversationId: this.conversationId, ...(this.callId ? { callId: this.callId } : {}), ...(this.callId && this.there ? { there: true } : {}) });
-    if (this.closed) { void this.deps.call('calls.realtimeClose', { sessionId: opened.sessionId }).catch(() => undefined); return; }
+    if (this.closed) { this.closeSession!(opened.sessionId); return; }
     this.sessionId = opened.sessionId;
     this.output = this.prepared ?? this.deps.newOutput();
     this.relay = openVoiceOut(this.conversationId, this.output, soundLog(this.deps.call, this.conversationId, this.callId));
@@ -119,6 +119,8 @@ export class RealtimeCall {
   stop(): void {
     if (this.closed) return;
     this.closed = true;
+    const id = this.callId ?? liveCalls.peek().find((one) => one.conversationId === this.conversationId && one.state === 'running')?.callId;
+    this.closeSession = realtimeCloser(this.deps.call, id);
     microphoneIn(this.mic?.stream, false);
     this.mic?.close();
     this.mic = null;
@@ -127,7 +129,7 @@ export class RealtimeCall {
     const output = this.output ?? this.prepared;
     void output?.close().catch(() => undefined);
     this.output = null;
-    if (this.sessionId) void this.deps.call('calls.realtimeClose', { sessionId: this.sessionId }).catch(() => undefined);
+    if (this.sessionId) this.closeSession(this.sessionId);
   }
 
   private capture(samples: Float32Array, rate: number): void {

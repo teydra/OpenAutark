@@ -6,6 +6,8 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import type { RealtimePull } from '../../../src/shared/model/call.ts';
+import { liveCalls } from '../../../src/ui/chat/call/call-notices.ts';
+import { recordingEnd } from '../../../src/ui/meeting/recording-end.ts';
 import { RealtimeCall } from '../../../src/ui/chat/call/realtime-call.ts';
 import type { RealtimeDeps } from '../../../src/ui/chat/call/realtime-call.ts';
 import { Pcm16Encoder } from '../../../src/ui/lib/pcm.ts';
@@ -70,4 +72,54 @@ test('pcm helpers: 24 kHz encoding and decoding round-trip', () => {
   const bytes = new Pcm16Encoder(48_000, 24_000).push(new Float32Array([0, 0, 0.5, 0.5, -0.5, -0.5]));
   assert.equal(bytes.length, 6);
   assert.deepEqual([...pcm16Samples(bytes)].map((value) => Math.round(value * 100) / 100), [0, 0.5, -0.5]);
+});
+
+for (const late of [false, true]) test('End waits for the recorded tail, never for a new call: ' + (late ? 'late open' : 'running voice'), async (t) => {
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  const flush = () => new Promise<void>((done) => setImmediate(done));
+  const sent: string[] = [];
+  let open!: () => void;
+  let micClosed = false;
+  const deps: RealtimeDeps = {
+    call: (async (method: string, params: { sessionId?: string; piece?: number; id?: string }) => {
+      if (method === 'calls.realtimeOpen') {
+        if (late) await new Promise<void>((done) => { open = done; });
+        return { sessionId: 'old' };
+      }
+      if (method === 'calls.realtimePull') return new Promise(() => {});
+      if (method === 'calls.realtimeClose') sent.push('close ' + params.sessionId);
+      if (method === 'calls.recordAudio') {
+        sent.push('piece ' + params.piece);
+        if (sent.length === 1) return new Promise(() => {}); // lost answer
+      }
+      if (method === 'calls.recordStop') sent.push('stop ' + params.id);
+      return { ok: true };
+    }) as RealtimeDeps['call'],
+    openMicrophone: async () => ({ stream: {} as MediaStream, close: () => { micClosed = true; } }),
+    newOutput: () => new FakeOutput() as unknown as AudioContext,
+  };
+  const page = { call: deps.call, end: async () => 4000, close() {}, ended() {}, tellEnd: (error: unknown) => { throw error; } };
+  const before = liveCalls.peek();
+  t.after(() => { Object.assign(liveCalls, { value: before }); });
+  Object.assign(liveCalls, { value: [{ conversationId: CHAT, callId: 'first', state: 'running' }] });
+  const session = new RealtimeCall(CHAT, deps, null, late ? 'first' : undefined);
+  const started = session.start(() => {});
+  if (!late) await started;
+  const old = recordingEnd('first', 'old', true, page);
+  old.feed.sound(async () => Uint8Array.of(1));
+  old.feed.sound(async () => Uint8Array.of(2));
+  await flush();
+  t.mock.timers.tick(4000);
+  session.stop();
+  if (!late) assert.ok(micClosed, 'microphone closed at the tap');
+  Object.assign(liveCalls, { value: [{ conversationId: CHAT, callId: 'second', state: 'running' }] });
+  const next = recordingEnd('second', 'new', true, page);
+  if (late) { open(); await started; }
+  await flush();
+  assert.deepEqual(sent, ['piece 1']);
+  t.mock.timers.tick(1000);
+  await flush();
+  assert.deepEqual(sent, ['piece 1', 'piece 1', 'piece 2', 'stop old', 'close old']);
+  await next.finish(false);
+  assert.equal(sent.at(-1), 'stop new');
 });
