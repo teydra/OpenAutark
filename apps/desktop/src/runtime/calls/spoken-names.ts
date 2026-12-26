@@ -2,7 +2,7 @@
 // Owns: matching names by sound. Never: deciding who to ring or write to.
 
 import type { CallTarget } from './auto-target.ts';
-import { FILLER, plain, soundOf } from './spoken-words.ts';
+import { COMMAND_WORDS, FILLER, plain, soundOf } from './spoken-words.ts';
 
 /** Numbers as recognizers write them out, German and English ("zwo" is what one says on the phone). Not "ein": it is mostly "a". */
 const DIGITS = new Map<string, string>(Object.entries({
@@ -73,6 +73,8 @@ export function heardNames(said: readonly string[], targets: readonly CallTarget
 /** A place in a question back: the first, second or third name it said. */
 const NTH = [/^(first|erste[nrs]?|eins|1)$/, /^(second|zweite[nrs]?|zwei|zwo|two|2)$/, /^(third|dritte[nrs]?|drei|three|3)$/];
 const ORDINALS = [/^(first|erste[nrs]?)$/, /^(second|zweite[nrs]?)$/, /^(third|dritte[nrs]?)$/];
+/** "Sarah 6, I mean Sarah 2", "nein, Sarah 2": what is said after it counts. */
+const CORRECTS = /^(nein|no|mean|meant|meine|meinte)$/;
 
 /** An answer to a question back by a place in it ("the second one") or by the number in a name ("Ana 2"). `only` says whether nothing else was said. `pick`: the one meant. `again`: several have that number, or nobody has (then it is empty), so it is asked again. Undefined: the words say neither, or more than that. */
 export function byPlaceOrNumber(said: readonly string[], among: readonly CallTarget[], all: readonly CallTarget[], named: readonly string[], only: (these: readonly string[], no: boolean) => boolean): { pick: CallTarget } | { again: CallTarget[] } | undefined {
@@ -81,13 +83,22 @@ export function byPlaceOrNumber(said: readonly string[], among: readonly CallTar
   const places = numbered ? ORDINALS : NTH;
   const nth = places.findIndex((which) => said.some((word) => which.test(word)));
   const digits = numbered ? asDigits(said) : [];
-  const spoken = digits.find((digit, at) => /^\d+$/.test(digit) && !(said[at] === 'one' && (nth >= 0 || /^(the|that|this|which)$/.test(said[at - 1] ?? ''))));
-  if (!spoken) return nth >= 0 && among[nth] && only([...named, ...said.filter((word) => places[nth].test(word))], true) ? { pick: among[nth] } : undefined;
-  const family = new Set(among.map((target) => soundOf(plain(target.name)[0] ?? '')));
+  const counts = (at: number) => /^\d+$/.test(digits[at] ?? '') && !(said[at] === 'one' && (nth >= 0 || /^(the|that|this|which)$/.test(said[at - 1] ?? '')));
+  // "two, not six" says which one is not meant: nothing corrects there
+  const fix = said.some((word) => word === 'not' || word === 'nicht') ? -1 : said.findLastIndex((word) => CORRECTS.test(word));
+  const numbers = [...new Set(digits.filter((_, at) => at > fix && counts(at)))];
+  if (!numbers.length) return nth >= 0 && among[nth] && only([...named, ...said.filter((word) => places[nth].test(word))], true) ? { pick: among[nth] } : undefined;
+  // two numbers and nothing that says which: asked again, never the first one. A longer sentence is the model's to read
+  if (numbers.length > 1) return said.length <= COMMAND_WORDS ? { again: [] } : undefined;
+  const [spoken] = numbers;
+  const familyOf = (target: CallTarget) => soundOf(plain(target.name)[0] ?? '');
+  const family = new Set(among.map(familyOf));
+  const sounded = new Set(said.map((word) => soundOf(word)));
   const has = (targets: readonly CallTarget[]) => targets.filter((target) => numberOf(target) === spoken);
-  // one of those asked about, or another of the same name: "no, Ana 2"
-  const meant = has(among).length ? has(among) : has(all).filter((target) => family.has(soundOf(plain(target.name)[0] ?? '')));
-  const these = [...named, ...said.filter((_, at) => digits[at] === spoken || digits[at] === ''), ...heardNames(said, meant).flatMap((hit) => said.slice(hit.from, hit.from + hit.count))];
+  // one of those asked about, or another of the same name where that name is said: "no, Ana 2"
+  const meant = has(among).length ? has(among) : has(all).filter((target) => family.has(familyOf(target)) && sounded.has(familyOf(target)));
+  const corrected = fix < 0 ? [] : [said[fix], ...said.slice(0, fix).filter((_, at) => counts(at))];
+  const these = [...named, ...corrected, ...said.filter((_, at) => digits[at] === spoken || digits[at] === ''), ...heardNames(said, meant).flatMap((hit) => said.slice(hit.from, hit.from + hit.count))];
   if (!only(these, !meant.some((target) => among.includes(target))) || (nth >= 0 && among[nth] !== meant[0])) return undefined;
   return meant.length === 1 ? { pick: meant[0] } : { again: meant };
 }
