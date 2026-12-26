@@ -4,7 +4,11 @@
 // of limited length, no thinking for the smallest question, and the tokens so far when a request breaks in the middle.
 // Owns: the request's shape and what its events mean. Never: chooses the account, sends again, or lets the key into an error or a log.
 
-import type { AccountService, Clock, SettingsService } from '../contracts.ts';
+import type { RuntimeServices } from '../contracts.ts';
+import { accountCharge } from '../../shared/model/charge.ts';
+import { isChatModel } from '../../shared/model/models-uses.ts';
+import { defaultPolicy, excludes } from '../routing/policies.ts';
+import { modelAccess } from '../routing/pool.ts';
 import { WorkforceError, type WorkforceErrorData } from '../../shared/errors.ts';
 import type { TokenUsage } from '../models/pricing.ts';
 import { assertChargeAllowed } from '../accounts/paid-lock.ts';
@@ -17,13 +21,30 @@ import type { MoonQuestion } from './types.ts';
 /** The longest answer when the question names none, in tokens. */
 export const MAX_ANSWER = 1200;
 
-/** How one try ended. No `error`: the model answered; `cut` says the length limit ended it, so its last line may be half. */
+/** How one try ended. No `error`: the model answered; `cut` says the answer stopped early, so its last line may be half. */
 export interface MoonTry { cut?: boolean; error?: WorkforceErrorData; stop: 'done' | 'interrupted' | 'error' | 'limit'; usage?: TokenUsage }
 
 /** What the try has used so far, readable while it still runs: a try that is given up is paid for all the same. */
 export interface MoonUsed { usage?: TokenUsage }
 
-export interface KeyDeps { accounts: Pick<AccountService, 'apiKey'>; settings: SettingsService; clock: Clock; fetch?: FetchFn }
+interface KeyDeps { services: RuntimeServices; fetch?: FetchFn }
+
+/** A retry or even the key lookup can outlive a change in Settings. Never pair a new key with an old address. */
+function checkedUrl(s: RuntimeServices, seat: MoonSeat): string {
+  const { account, model } = seat;
+  const current = s.accounts.get(account.id);
+  const changed = () => new WorkforceError('conflict', 'The model connection changed. Start the job again.', { details: { sent: false } });
+  if (!current?.enabled || current.provider !== account.provider || current.auth !== account.auth
+      || current.baseUrl !== account.baseUrl || current.home !== account.home || current.secretId !== account.secretId
+      || current.envVar !== account.envVar || current.deviceId !== account.deviceId) throw changed();
+  assertChargeAllowed(s.settings, current, 'helper call', { now: s.clock.now(), model: model.model, work: true });
+  const now = s.catalog.list().find((one) => one.id === model.id);
+  const access = modelAccess(s, new Set(), 'decision', 'work');
+  if (!now || now.provider !== model.provider || now.engine !== model.engine || now.model !== model.model
+      || !isChatModel(now) || excludes(defaultPolicy(s)?.avoid ?? [], now) || accountCharge(current) !== accountCharge(account)
+      || !access.autoFor(now).some((one) => one.id === current.id) || access.pays(now, current) !== seat.pays) throw changed();
+  return `${endpointFor(current)}/messages`;
+}
 
 /** A payment card's number was stored as the key: refused before anything was sent (engines/http/base.ts reads it the same way). */
 const isCardKeyRefusal = (error: unknown): error is WorkforceError => error instanceof WorkforceError && error.details?.keyRefused === true;
@@ -44,15 +65,13 @@ function body(seat: MoonSeat, question: MoonQuestion): Record<string, unknown> {
 
 export async function sendByKey(deps: KeyDeps, seat: MoonSeat, question: MoonQuestion, feed: (delta: string) => void, signal: AbortSignal, used: MoonUsed): Promise<MoonTry> {
   try {
-    const url = `${endpointFor(seat.account)}/messages`;
-    const key = await deps.accounts.apiKey(seat.account.id);
+    const key = await deps.services.accounts.apiKey(seat.account.id);
     if (!key) throw new HttpEngineError({ code: 'unavailable', message: 'Add an API key for this connection.', details: { sent: false } });
-    // The setting and the account as they are at the moment of sending: a switch since the choice counts.
-    assertChargeAllowed(deps.settings, seat.account, 'helper call', { now: deps.clock.now(), model: seat.model.model, work: true });
+    const url = checkedUrl(deps.services, seat);
     const response = await postJson(deps.fetch ?? streamFetch, url, { 'anthropic-version': '2023-06-01', 'x-api-key': key }, body(seat, question), signal);
     const reason = await read(response, feed, used);
     if (reason === 'refusal') throw new HttpEngineError(declinedError(undefined));
-    return { stop: 'done', usage: used.usage, cut: reason === 'max_tokens' };
+    return { stop: 'done', usage: used.usage, cut: reason !== 'end_turn' };
   } catch (error) {
     if (isCardKeyRefusal(error)) return { stop: 'error', error: { code: 'unavailable', message: error.message, details: { keyRefused: true, sent: false } } };
     return { ...turnError(error, signal), usage: used.usage };

@@ -1,4 +1,4 @@
-// Moonwalk's line to the models, over the company's own accounts: a job asks, hears every line the moment it is complete, and
+// Moonwalk's line to the models, over the company's own accounts: a job asks, hears commands as they become final, and
 // gets one bill line for each time a model was asked. One line belongs to one job; close() ends the conversation it kept.
 // A question that breaks before its first command is sent again. Once a command went out it was pressed already, so a later
 // break ends the question with the commands that came. When an account fails (its limit, its sign-in), another one goes on, once.
@@ -57,7 +57,9 @@ export function openMoonLine(s: RuntimeServices, options: MoonLineOptions = {}):
 
   const once = async (seat: MoonSeat, question: MoonQuestion, bill: MoonBill[]): Promise<Tried> => {
     const started = performance.now();
-    const reader = lineReader(question.onLine);
+    // Only the worker issues independent commands. A check or login choice needs its whole answer.
+    const give = question.role === 'work' ? question.onLine : undefined;
+    const reader = lineReader(give);
     const used: MoonUsed = {};
     const stop = new AbortController();
     let first = 0;
@@ -68,7 +70,7 @@ export function openMoonLine(s: RuntimeServices, options: MoonLineOptions = {}):
       reader.push(delta);
     };
     const run: Promise<MoonTry> = (seat.way === 'key'
-      ? sendByKey({ accounts: s.accounts, settings: s.settings, clock: s.clock, fetch: options.fetch }, seat, question, feed, stop.signal, used)
+      ? sendByKey({ services: s, fetch: options.fetch }, seat, question, feed, stop.signal, used)
       : plan.send(seat, question, feed, stop.signal)
     ).catch((error: unknown) => turnError(error, stop.signal));
 
@@ -78,17 +80,22 @@ export function openMoonLine(s: RuntimeServices, options: MoonLineOptions = {}):
 
     const usage = end ? end.usage : used.usage;
     const cut = !end || end.error !== undefined;
+    let counted: TokenUsage | undefined;
     if (usage || reader.size()) {
-      const counted = cut || !usage ? guessed(usage, question, reader.size()) : usage; // some engines name no tokens
-      bill.push(billLine(s, seat, counted, { first: Math.round(first), ms: Math.round(performance.now() - started), ...(cut ? { cut: true } : {}) }));
+      counted = cut || !usage ? guessed(usage, question, reader.size()) : usage; // some engines name no tokens
+      bill.push(billLine(s, seat, counted, { first: Math.round(first), ms: Math.round(performance.now() - started), ...(cut || end?.cut ? { cut: true } : {}) }));
     }
     // A plan's program names its tokens only when it has ended, which after a stop is a moment later; a key's are known now.
-    if (usage) report(seat, cut ? guessed(usage, question, reader.size()) : usage);
-    else if (!end) void run.then((after) => { if (after.usage) report(seat, after.usage); });
+    if (!end && !usage) void run.then((after) => {
+      const actual = after.usage ?? counted;
+      if (actual) report(seat, actual);
+    });
+    else if (counted) report(seat, counted);
 
     return {
       text: reader.end(!cut && !end?.cut),
-      given: question.onLine !== undefined && reader.given() > 0,
+      given: give !== undefined && reader.given() > 0,
+      ...(end?.cut && question.role !== 'work' ? { error: { code: 'unavailable' as const, message: 'The model gave only part of its answer.' } } : {}),
       late,
       stop: end?.stop ?? 'interrupted',
       ...(end?.error ? { error: end.error } : {}),
@@ -124,7 +131,7 @@ export function openMoonLine(s: RuntimeServices, options: MoonLineOptions = {}):
         continue;
       }
       // Nobody else can: a break is tried again here, and so is a key's limit, which is often one of a few seconds.
-      if (goOn && (breaks(tried.error, failure) || (failure === 'limit' && seat.way === 'key'))) { await pause(PAUSE_MS * at); continue; }
+      if (goOn && (breaks(tried.error, failure) || (failure === 'limit' && seat.way === 'key' && (tried.error.retryAfterMs ?? 0) <= PAUSE_MS * at))) { await pause(PAUSE_MS * at); continue; }
       if (failure) note(seat, tried);
       throw new WorkforceError(tried.error.code, tried.error.message, { retryAfterMs: tried.error.retryAfterMs, details: tried.error.details });
     }

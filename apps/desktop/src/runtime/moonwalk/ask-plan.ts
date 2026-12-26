@@ -59,20 +59,19 @@ export function planLine(s: RuntimeServices): PlanLine {
     if (kept) await opening;
     const full = new AbortController();
     const most = (question.max ?? MAX_ANSWER) * CHARS_PER_TOKEN;
-    let said = '';
-    const hear = (delta: string) => {
-      if (full.signal.aborted) return;
-      said += delta;
-      feed(delta);
-      if (said.length > most) full.abort();
-    };
+    // A CLI can retry behind the engine's back. Deltas from a discarded try are not commands.
+    // Count them to bound the turn, but dispatch only the final text, once.
+    let size = 0;
     const run = (one: Talk | undefined): Promise<EngineTurnResult> => runOnce(s, seat.model.engine, { account: seat.account, model: seat.model.model, effort: seat.effort }, {
       system: question.system,
+      ...(question.role === 'check' || question.role === 'second-check' ? { exact: true } : {}),
       input: [{ type: 'text', text: one ? question.messages[question.messages.length - 1].content : asText(question.messages) }],
       signal: AbortSignal.any([signal, full.signal]),
       onEvent: (event) => {
-        if (event.type === 'text') hear(event.delta);
-        else if (event.type === 'limits') s.accounts.updateLimits(seat.account.id, event.limits);
+        if (event.type === 'text') {
+          size += event.delta.length;
+          if (size > most) full.abort();
+        } else if (event.type === 'limits') s.accounts.updateLimits(seat.account.id, event.limits);
       },
       ...(kept ? { keep: true as const } : {}),
       ...(one ? { session: one.session } : {}),
@@ -82,7 +81,8 @@ export function planLine(s: RuntimeServices): PlanLine {
     let result: EngineTurnResult;
     try {
       result = await run(one);
-      if (one && !said && !signal.aborted && result.stop === 'error' && result.error?.code === 'conflict') {
+      if (one && !size && !signal.aborted && result.stop === 'error' && result.error?.code === 'conflict') {
+        drop(one);
         one = undefined; // its program ended between two steps: a new one hears the whole conversation
         result = await run(undefined);
       }
@@ -90,16 +90,19 @@ export function planLine(s: RuntimeServices): PlanLine {
       drop(one); // refused before anything was sent (the paid lock), or the program could not start
       throw error;
     }
-    const cut = full.signal.aborted;
-    const done = result.stop === 'done' || cut;
-    if (done && !cut && result.text.startsWith(said)) hear(result.text.slice(said.length)); // an engine that did not stream all of it
+    const cut = full.signal.aborted || result.text.length > most;
+    const done = result.stop === 'done' && !result.error && !cut && !signal.aborted;
     const session = result.session ?? one?.session;
     if (kept && session) {
-      const next: Talk = { seat, system: question.system, session: { ref: session.ref, generation: session.generation }, said: [...question.messages], answer: said.trim() };
-      if (done && !signal.aborted) keep(next); else drop(next); // after a break nobody knows what the program still holds
+      const next: Talk = { seat, system: question.system, session: { ref: session.ref, generation: session.generation }, said: [...question.messages], answer: result.text.trim() };
+      if (done) keep(next); else drop(next); // after a break nobody knows what the program still holds
     }
     const usage = result.usage && tokensOf(result.usage);
-    if (done) return { stop: 'done', cut: cut || full.signal.aborted, usage };
+    if (cut) return { stop: 'interrupted', cut, usage, error: { code: 'unavailable', message: 'The plan answer was too long.' } };
+    if (done) {
+      feed(result.text);
+      return { stop: 'done', usage };
+    }
     return { stop: result.stop, usage, error: result.error ?? { code: 'unavailable', message: 'The model stopped without an answer.' } };
   };
 

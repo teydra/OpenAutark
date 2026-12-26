@@ -84,13 +84,36 @@ test('an engine that hangs: the promise ends in time and the program is told to 
   assert.equal(t.turns[0].signal.aborted, true);
 });
 
-test('an answer far past its length is stopped, and its half line is no command', async () => {
-  const t = await line((turn) => {
-    speaks(turn, ['click 1\n', 'press 1 and then quite a lot more', 'click 3\n']);
-    return { text: '', stop: turn.signal.aborted ? 'interrupted' : 'done' };
-  });
-  assert.equal(await t.ask({ max: 5 }), 'click 1');
+test('a discarded engine retry cannot send a command twice', async () => {
+  const t = await line((turn) => speaks(turn, ['click 1\n', 'click 1\n'], { text: 'click 1', ...kept }));
+  assert.equal(await t.ask(), 'click 1');
   assert.deepEqual(t.lines, ['click 1']);
+  t.moon.close();
+});
+
+test('a provisional command from a failed engine turn never runs', async () => {
+  const t = await line((turn) => speaks(turn, ['click 1\n'], { text: '', stop: 'interrupted', ...kept }));
+  await assert.rejects(t.ask({ tries: 1 }), code('unavailable'));
+  assert.deepEqual(t.lines, []);
+  assert.deepEqual(t.ended, ['kept']);
+});
+
+test('a delta past the limit stops the turn and even complete commands are discarded', async () => {
+  const t = await line((turn) => {
+    speaks(turn, ['click 1\npress 2\nclick 3\n']);
+    return { text: '', stop: turn.signal.aborted ? 'interrupted' : 'done', ...kept };
+  });
+  await assert.rejects(t.ask({ max: 5, tries: 1 }), code('unavailable'));
+  assert.equal(t.turns[0].signal.aborted, true);
+  assert.deepEqual(t.lines, []);
+  assert.deepEqual(t.ended, ['kept']);
+});
+
+test('even a final-only answer must fit; a cut session cannot continue', async () => {
+  const t = await line(() => ({ text: 'click 1\nclick 2', stop: 'done', ...kept }));
+  await assert.rejects(t.ask({ max: 2, tries: 1 }), code('unavailable'));
+  assert.deepEqual(t.lines, []);
+  assert.deepEqual(t.ended, ['kept']);
 });
 
 test('an engine that names its text only at the end is heard all the same', async () => {
@@ -99,6 +122,7 @@ test('an engine that names its text only at the end is heard all the same', asyn
   assert.deepEqual(t.lines, ['click 1', 'done']);
   assert.equal(t.bill.length, 1, 'without a count of its own the bill is an estimate');
   assert.ok(t.bill[0].in > 0 && t.bill[0].out > 0);
+  assert.deepEqual(t.used, ['acc_claude'], 'report the same estimate, exactly once');
 });
 
 test('a used-up plan hands the job to another plan, which hears the whole conversation', async () => {

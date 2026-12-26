@@ -109,6 +109,24 @@ test('the last line of an answer cut by its length limit is no command', async (
   assert.deepEqual(t.lines, ['click 1']);
 });
 
+test('only end_turn makes the final line a whole command', async () => {
+  const t = await line([() => streamed([begins(), says('click 1\npress 1'), ends(12, 'pause_turn')])]);
+  assert.equal(await t.ask(), 'click 1');
+  assert.deepEqual(t.lines, ['click 1']);
+  assert.equal(t.bill[0].cut, true);
+});
+
+test('a complete first line is never enough for a cut check or login choice', async () => {
+  for (const role of ['check', 'second-check', 'pick-login'] as const) {
+    for (const reason of ['max_tokens', 'pause_turn']) {
+      const t = await line([() => streamed([begins(), says('harmless\nmore'), ends(12, reason)])]);
+      await assert.rejects(t.ask({ role, tries: 1 }), code('unavailable'));
+      assert.deepEqual(t.lines, []);
+      assert.equal(t.bill[0].cut, true);
+    }
+  }
+});
+
 test('a provider that never answers: the promise ends in time, the call is stopped, and nobody asks again', async () => {
   const t = await line([silent]);
   const started = performance.now();
@@ -176,6 +194,27 @@ test('a refused key is not tried again, nor its twin, and no error shows it', as
     return true;
   });
   assert.equal(t.sent.length, 1);
+});
+
+test('credit exhaustion is not a momentary request limit', async () => {
+  for (const reply of [() => refused(402), () => refused(400, '{"error":{"message":"Your credit balance is too low"}}')]) {
+    const t = await line([reply]);
+    await assert.rejects(t.ask(), code('rate_limited'));
+    assert.equal(t.sent.length, 1);
+  }
+});
+
+test('changing or disabling a connection during lookup stops before sending', async () => {
+  for (const patch of [{ baseUrl: 'https://other.invalid' }, { enabled: false }, { secretId: 'sec_other' }]) {
+    const t = await line([() => answered('done')]);
+    Object.assign(t.h.accounts, { apiKey: async () => {
+      t.h.accounts.upsert({ ...key, ...patch }, false);
+      return 'key-of-acc_key';
+    } });
+    await assert.rejects(t.ask(), code('conflict'));
+    assert.equal(t.sent.length, 0);
+    assert.deepEqual([t.bill, t.used], [[], []]);
+  }
 });
 
 test('the lock on paid use holds at the moment of sending: nothing leaves', async () => {
