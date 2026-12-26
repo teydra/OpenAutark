@@ -16,6 +16,7 @@ import { computed, signal } from '@preact/signals';
 import type { Task, TaskView } from '../../shared/model/tasks.ts';
 import { onForYouList } from '../../shared/model/todo-later.ts';
 import { readsLocal } from './local-store.ts';
+import { movedIn, type IdMover } from './moved-ids.ts';
 
 /** Every task this window knows, by id – a row without its steps (they are rows of their own). */
 const rows = signal<ReadonlyMap<string, TaskView>>(new Map());
@@ -132,6 +133,11 @@ export function heldTasks(others: number): TaskView[] {
   const all = [...rows.peek().values()];
   const rest = all.filter((task) => !isOpenTask(task)).sort((a, b) => b.updatedAt - a.updatedAt).slice(0, others);
   return [...all.filter(isOpenTask), ...rest];
+}
+
+/** This PC's things took other ids (lib/moved-ids.ts). */
+export function moveTasks(to: IdMover): void {
+  rows.value = new Map([...rows.peek()].map(([id, row]) => [to(id), movedIn(row, to)]));
 }
 
 /** Any change of the map (the device copy marks itself changed). */

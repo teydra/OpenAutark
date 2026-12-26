@@ -20,7 +20,7 @@ import { clockMinutes } from '../../shared/model/day-settings.ts';
 import { PACE_MAX, PACE_MIN } from '../../shared/model/pointer-pace.ts';
 import { MAX_WORDS } from '../../shared/voice/vocabulary.ts';
 import { meetingAddressesProblem } from '../../shared/model/meeting-addresses.ts';
-import { DECLINED_LOGINS_MAX, DECLINED_LOGIN_CHARS, NAV_ORDER_MAX, NOTES_MAX, PATTERNS, PAUSED_MAX, PLUGIN_NAME_MAX, SECTIONS, optionsOf, rangeOf } from './schema.ts';
+import { DECLINED_LOGINS_MAX, DECLINED_LOGIN_CHARS, NAV_ORDER_MAX, NOTES_MAX, PATTERNS, PLUGIN_BARS_MAX, PLUGIN_LIST_MAX, PLUGIN_NAME_MAX, SECTIONS, optionsOf, rangeOf } from './schema.ts';
 
 const STUN_URL = new RegExp(PATTERNS.stun); // F25: settings.devices.stun
 import { validateSecurity } from './security-keys.ts';
@@ -240,10 +240,21 @@ function validateProviders(providers: NonNullable<Settings['providers']>): void 
 /** 25.12.2026 settings.plugins: names of folders, whether they are there or not – a folder that comes back finds its place again. */
 function validatePlugins(plugins: NonNullable<Settings['plugins']>): void {
   if (!isPlain(plugins)) bad('plugins', 'an object');
-  const named = (value: unknown): boolean => typeof value === 'string' && value.length <= PLUGIN_NAME_MAX && !/[\u0000-\u001f]/.test(value);
-  boolean(plugins.showDashboard, 'plugins.showDashboard');
-  if (!named(plugins.dashboard)) bad('plugins.dashboard', 'a folder name in plugins/, or ""');
-  if (!Array.isArray(plugins.paused) || plugins.paused.length > PAUSED_MAX || !plugins.paused.every((name) => name && named(name))) bad('plugins.paused', `a list of up to ${PAUSED_MAX} folder names in plugins/`);
+  const word = (value: unknown, max: number): boolean => typeof value === 'string' && value !== '' && value.length <= max && !/[\u0000-\u001f]/.test(value);
+  const names = (value: unknown, path: string): void => {
+    if (!Array.isArray(value) || value.length > PLUGIN_LIST_MAX || !value.every((name) => word(name, PLUGIN_NAME_MAX))) bad(path, `a list of up to ${PLUGIN_LIST_MAX} folder names in plugins/`);
+  };
+  names(plugins.paused, 'plugins.paused');
+  if (plugins.bars === undefined) return;
+  if (!isPlain(plugins.bars) || Object.keys(plugins.bars).length > PLUGIN_BARS_MAX) bad('plugins.bars', `an object with up to ${PLUGIN_BARS_MAX} devices`);
+  for (const [device, bar] of Object.entries(plugins.bars)) {
+    if (!word(device, 80)) bad('plugins.bars', 'a device id as each key');
+    if (!isPlain(bar)) bad(`plugins.bars.${device}`, 'an object with "off" and "order"');
+    for (const [key, list] of Object.entries(bar)) {
+      if (key !== 'off' && key !== 'order') bad(`plugins.bars.${device}.${key}`, 'only "off" and "order"');
+      names(list, `plugins.bars.${device}.${key}`);
+    }
+  }
 }
 
 /** B-041 Settings › day: working hours (start before end), the buffer, the end of the night, the switches. */
