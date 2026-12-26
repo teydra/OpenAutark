@@ -497,7 +497,7 @@ public final class WakeWordTest {
         String instead = part(button.isEmpty() ? "" : source("app/src/main/java/com/teydralab/autark/android/phoneuse/WakeTalk.java"), "    @Override public void instead(String line) {", "\n    }");
         check(instead.contains("host.replaces(said, line)") && instead.contains("lines++;") && instead.contains("voice.stop();") && instead.indexOf("lines++;") < instead.indexOf("voice.stop();") && instead.indexOf("voice.stop();") < instead.indexOf("say(line);"), "the cut line's end does not count as the new one's");
         String syncs = part(button, "    private void sync() {", "\n    }");
-        check(syncs.contains("if (locked && talk == null && stopWord == null && turnLine != null)") && syncs.contains("renderCallIcon();"), "a finished turn's line goes too, and the call button says no name there");
+        check(syncs.contains("if (locked && talk == null && stopWord == null && turnLine != null)") && syncs.contains("renderCall();"), "a finished turn's line goes too, and the call button says no name there");
         // third review: the turn that says "Calling Thomas" beside its call hears of the lock at once; with Off it ends, and no answer acts before that
         check(syncs.contains("if (stopWord != null) stopWord.hears.lockedMeanwhile();") && syncs.contains("if (locked && stopWord != null && !stopWord.hears.locked()) endStopWord();")
                 && syncs.indexOf("endStopWord();") > syncs.indexOf("} else {"), "the lock stops the name also once the call began");
