@@ -197,6 +197,7 @@ export class JobState {
    */
   protected async signIn(): Promise<void> {
     const { page, at, logins } = this;
+    if (page.pending) return; // A new input would lose track of the unanswered write.
     const host = this.host();
     const pass = passwordField(page);
     if (pass === null || !logins || this.tried.has(host)) return;
@@ -255,16 +256,19 @@ export class JobState {
     const { page, at } = this;
     const button = nameOnly(page, n);
     const cost = costOf(button, at.last.lines.map(readable));
-    const says = `press ${n} "${nameOf(page, n)}" yourself (ref ${n}), ${cost || 'the page does not say clearly what it costs'}.`;
+    const says = `I left "${nameOf(page, n)}" unpressed. ${cost || 'The page does not say clearly what it costs'}. Take a fresh snapshot before acting.`;
     this.end = { end: 'ready', fixed: true, ref: n, button, cost, answer: `${says}${text ? ` ${text}` : ''}` };
   }
 
   async giveBack(c: MoonLine, press: Press, why: string): Promise<void> {
-    await this.fresh();
     const n = /^(?:press|double)$/.test(c.do) ? c.n : undefined;
-    this.end = n === undefined
-      ? { end: 'stopped', fixed: true, answer: `I did not do "${String(press.press.button)}": ${why}. Do it yourself when it is right.` }
-      : { end: 'stopped', fixed: true, ref: n, answer: `I did not press ${n} "${nameOf(this.page, n)}": ${why}. Press it yourself (ref ${n}) when it is right.` };
+    const label = n === undefined ? String(press.press.button) : this.page.what[n] ?? press.name;
+    await this.fresh();
+    const action = n === undefined ? 'do' : 'press';
+    this.end = {
+      end: 'stopped', fixed: true, ...(n === undefined ? {} : { ref: n }),
+      answer: `I did not ${action} "${label}": ${why}. Take a fresh snapshot before acting.`,
+    };
   }
 
   /** The model hears why, and finds another way. */

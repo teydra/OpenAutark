@@ -19,8 +19,9 @@ export interface MoonEnd {
   shownAt?: string | null;
   /** What the page said after the last press. */
   said?: string[];
-  /** ready, stopped: the thing the agent presses itself, and what it costs. */
+  /** For the job log only. A new snapshot uses its own numbers. */
   ref?: number;
+  /** ready: the remaining button and what it costs. */
   button?: string;
   cost?: string;
 }
@@ -58,7 +59,7 @@ export function report(r: MoonResult): string {
     r.shown ? `Shown by: ${r.shown}${r.shownAt && r.shownAt !== r.url ? ` (${r.shownAt})` : ''}` : '',
     r.said?.length ? `The page then said: ${r.said.join(' / ')}` : '',
     r.did.length ? `What was done: ${r.did.join('; ')}` : '',
-    r.left.length && r.end !== 'ready' ? `Not pressed: ${r.left.map((x) => `${x.ref} "${x.name}" (${x.why})`).join('; ')}` : '',
+    r.left.length && r.end !== 'ready' ? `Not pressed: ${r.left.map((x) => `"${x.name}" (${x.why})`).join('; ')}` : '',
     `The tab stands at ${r.url}`,
   ].filter(Boolean).join('\n');
 }

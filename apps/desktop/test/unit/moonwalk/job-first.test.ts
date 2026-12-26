@@ -108,7 +108,8 @@ for (const [title, name, check] of [
   ['money and no answer', 'Pay now', 'unclear'],
 ]) {
   point(13, title, A([B(name)], paidPage), ['100', END], { job: 'Buy the desk lamp for 129 EUR.', check },
-    (r) => back(r, 100) && r.end === 'ready' && /129\.00 EUR/.test(r.answer) && r.worker === 1);
+    (r) => back(r, 100) && r.end === 'ready' && /129\.00 EUR/.test(r.answer) && r.worker === 1
+      && r.answer.includes(name) && /fresh snapshot/.test(r.answer) && !/\b100\b/.test(r.answer));
 }
 point(13, 'the worker prepares it and hands it back', A([F('Name'), B('Pay now')], paidPage),
   ['t 100 "Mara Lind"\n$ 101 "The lamp is in the basket, invoice to Mara Lind."'], { job: 'Buy the desk lamp for 129 EUR.' },
@@ -121,7 +122,8 @@ for (const [title, check] of [
   ['the second look can not tell', 'unclear'], ['the second look says something else', 'I think you may press it.'], ['the second look breaks off', broken()],
 ] as [string, string | Error][]) {
   point(13, title, A([B('Los geht\'s')]), ['100', END], { job: 'Look at the page.', check },
-    (r) => back(r, 100) && r.end === 'stopped' && /ref 100/.test(r.answer) && r.worker === 1);
+    (r) => back(r, 100) && r.end === 'stopped' && r.worker === 1
+      && /Los geht's.*fresh snapshot/.test(r.answer) && !/\b100\b/.test(r.answer));
 }
 point(13, 'the second look says no: the worker hears it once, then it is handed back', A([B('Absenden')]), ['100', '100', END],
   { job: 'Write a draft.', check: 'final no' }, (r) => back(r, 100) && r.end === 'stopped' && r.worker === 2 && r.looked.length === 1);

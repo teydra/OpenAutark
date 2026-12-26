@@ -59,7 +59,7 @@ class Walk extends JobState {
   private async line(line: string): Promise<void> {
     const { page, at } = this;
     this.alive();
-    if (this.end?.end === 'done' || this.end?.fixed || this.failed.length) return;
+    if (this.end || this.failed.length) return;
     const c = parse(line);
     if (!c) {
       if (/^[:*>–—-]* ?[A-Z]\S*( \S+){3}/.test(line)) this.note({ talk: line });
@@ -70,17 +70,25 @@ class Walk extends JobState {
       this.note({ talk: line });
       return;
     }
-    if (this.end) {
-      if (c.do === 'stop' || c.do === 'done') return;
-      this.end = null; // it took its stop back in the same answer
-      this.note({ goesOn: line });
-    }
     if (this.dirty && !['done', 'stop', 'ready'].includes(c.do)) {
       await this.settle();
       await this.look();
       this.dirty = false;
     } else if (this.acted && /^(?:key|write)$/.test(c.do)) {
       await this.look(); // where the hand is now: the page may have moved it on while words went in
+    }
+    // Another command would clear the tab's record of an unanswered write. Check before acting or declaring success.
+    if (page.pending && c.do !== 'stop') {
+      await this.settle();
+      const now = await this.look();
+      if (page.pending) {
+        this.end = { end: 'stopped', answer: 'The page has not answered the last step. Its outcome is unknown. Check before trying again.' };
+        return;
+      }
+      if (changes(this.lastFull ?? now, now) !== null) {
+        this.failed.push('the page answered only now, look at it');
+        return;
+      }
     }
     switch (c.do) {
       case 'done':
@@ -121,18 +129,10 @@ class Walk extends JobState {
     }
     const want = bare(c.shown ?? '');
     const on = place(this.seen, c.shown);
-    if (want && !on && !this.told) {
+    if (how === 'done' && want && !on && !this.told) {
       this.told = true;
       this.failed.push('these words do not stand on any page you saw; give words exactly as they stand there, or look again');
       return;
-    }
-    if (how === 'done' && page.pending) {
-      await this.settle();
-      const now = await this.look();
-      if (changes(this.lastFull ?? now, now) !== null) {
-        this.failed.push('= : the page answered only now, look at it');
-        return;
-      }
     }
     const whole = on?.lines.find((l) => bare(l).includes(want));
     this.end = {
@@ -140,7 +140,6 @@ class Walk extends JobState {
       answer,
       shown: on ? (whole ? whole.replace(/\[(?:\w+ )?\d{3,4} ?/g, '[') : c.shown) : null,
       shownAt: on?.url ?? null,
-      ...(how === 'done' && page.pending ? { said: ['(nothing yet: the page has not answered the last press)'] } : {}),
     };
   }
 
