@@ -65,6 +65,20 @@ async function untilIdle(running: (roots: string[]) => Promise<boolean>, roots: 
   for (let i = 0; i < 100 && await running(roots); i++) await sleep(100);
 }
 
+/**
+ * Prunes again, as the app does at its later looks, until `folder` is empty; returns all that went. Windows can still refuse the
+ * rename of a folder whose program just ended and that already counts as idle (seen once in CI, 25.12.2026).
+ */
+async function pruneUntilEmpty(deps: Parameters<typeof pruneOwn>[1], folder: string): Promise<string[]> {
+  const gone: string[] = [];
+  for (let i = 0; i < 100; i++) {
+    gone.push(...await pruneOwn('claude', deps));
+    if (!(await fsp.readdir(folder)).length) break;
+    await sleep(100);
+  }
+  return gone;
+}
+
 test('a copy that really runs is found running and kept; once it ended, it goes whole', { timeout: 120_000 }, async (t) => {
   const base = await temp(t);
   const programs = path.join(base, 'programs');
@@ -93,7 +107,7 @@ test('a copy that really runs is found running and kept; once it ended, it goes 
   await copy.stop();
   await untilIdle(running, [dir]);
   assert.equal(await running([dir]), false, 'ended: nothing runs from it');
-  assert.deepEqual(await pruneOwn('claude', deps), [dir]);
+  assert.deepEqual(await pruneUntilEmpty(deps, path.join(programs, 'claude')), [dir], 'it went, and only once');
   assert.deepEqual(await fsp.readdir(path.join(programs, 'claude')), [], 'gone whole: no half folder, nothing left aside');
 });
 
