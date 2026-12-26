@@ -58,6 +58,21 @@ for (const [lang, w] of Object.entries(words)) {
     };
   }
 
+  // A second dialog can have exactly the first one's caption and buttons.
+  function question(id: number) {
+    const s = page();
+    s.dialog = { type: 'confirm', text: w.go, id };
+    return s;
+  }
+  {
+    const s = question(1);
+    point(1, `${lang}: a new dialog while the worker thinks`, s, thinking(() => { s.dialog = question(2).dialog; }), o, none(/^dialog OK/));
+    const t = question(1);
+    point(1, `${lang}: a new dialog during a check`, t, lines,
+      { ...o, check: during(() => { t.dialog = question(2).dialog; }) }, none(/^dialog OK/));
+    control(`${lang}: same dialog remains open`, question(1), lines, o, (r) => count(r, /^dialog OK/) === 1);
+  }
+
   // ---- while the check runs ----
   {
     const s = page();

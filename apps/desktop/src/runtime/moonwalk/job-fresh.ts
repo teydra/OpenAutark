@@ -39,7 +39,7 @@ export function target({ page, last }: Stand, c: MoonLine): string | null {
     const twins = page.order.some((k) => k !== n && page.kinds[k] === page.kinds[n] && page.what[k] === page.what[n]);
     return [n, page.kinds[n], page.what[n], page.how[n], page.to[n], page.enter[n], twins ? page.order : null];
   });
-  return JSON.stringify([page.raw, page.ask, page.dialog?.type, page.dialog?.text, inside(last), focus, things]);
+  return JSON.stringify([page.raw, page.ask, page.dialog?.id, page.dialog?.type, page.dialog?.text, inside(last), focus, things]);
 }
 
 /** A sign-in may fill its two fields and enable its button, but not change the terms beside them. */

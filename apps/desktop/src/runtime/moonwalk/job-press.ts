@@ -134,7 +134,7 @@ function show(at: Stand, n: number | undefined, button: string, kind: string): P
 }
 
 function known(at: Stand, low: Floor, n: number | undefined, name: string, kind: string, target?: string | number): Press {
-  const where = JSON.stringify([at.page.raw, target ?? (n === undefined ? undefined : at.page.to[n])]);
+  const where = JSON.stringify([at.page.raw, at.page.dialog?.id, target ?? (n === undefined ? undefined : at.page.to[n])]);
   return { floor: low, press: show(at, n, name, kind), name, at: n, where };
 }
 const through = (at: Stand, g: Gate, n: number | undefined, name: string, kind: string, target?: string): Press | null =>
