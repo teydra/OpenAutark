@@ -12,11 +12,11 @@ import WebSocket from 'ws';
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '..', '..');
 
-/** Options: dataDir, keepData, fake (default true), env, startTimeoutMs, firstRun (keep the first run open), port (default 0 = ephemeral; a restart on the same port keeps a browser's origin). */
+/** Options: dataDir, keepData, fake (default true), env, startTimeoutMs, firstRun (keep the first run open), port (default 0 = ephemeral; a restart on the same port keeps a browser's origin), nodeArgs (for node itself, e.g. lib/heap.mjs INSPECT). */
 export async function startRuntime(options = {}) {
   const appRoot = options.appRoot ? path.resolve(options.appRoot) : root;
   const dataDir = options.dataDir ?? await mkdtemp(path.join(os.tmpdir(), 'workforce-e2e-'));
-  const args = [path.join(appRoot, 'app', 'runtime-cli.mjs'), '--data', dataDir, '--resources', path.join(appRoot, 'resources'), '--ui', path.join(appRoot, 'app', 'ui'), '--port', String(options.port ?? 0)];
+  const args = [...(options.nodeArgs ?? []), path.join(appRoot, 'app', 'runtime-cli.mjs'), '--data', dataDir, '--resources', path.join(appRoot, 'resources'), '--ui', path.join(appRoot, 'app', 'ui'), '--port', String(options.port ?? 0)];
   if (options.fake !== false) args.push('--fake');
   const child = spawn(process.execPath, args, { cwd: appRoot, stdio: ['ignore', 'pipe', 'pipe'], env: testNetworkEnv(dataDir, options.env, { discovery: options.env?.WORKFORCE_DISCOVERY_TARGETS }) }); // an isolated test profile
   let stderr = '';
