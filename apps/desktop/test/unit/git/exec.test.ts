@@ -111,7 +111,8 @@ test('a call keeps the priority it is started with, so a busy processor does not
   let priority: number | undefined;
   const spawn: GitSpawn = (_command, _args, options) => {
     const child = nodeSpawn(process.execPath, ['-e', 'setTimeout(() => {}, 60_000)'], { ...options, cwd: os.tmpdir() });
-    setImmediate(() => { priority = os.getPriority(child.pid!); child.kill(); }); // after run() has done all it does to a new child
+    // After run() has done all it does to a new child; without a process there is no priority, and the test is red.
+    setImmediate(() => { priority = child.pid ? os.getPriority(child.pid) : undefined; child.kill(); });
     return child as unknown as GitChild;
   };
   await new GitRunner({ paths, spawn, isFile: () => true, env: process.env }).run('/repo', ['status']);

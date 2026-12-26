@@ -71,7 +71,8 @@ async function untilIdle(running: (roots: string[]) => Promise<boolean>, roots: 
  */
 async function pruneUntilEmpty(deps: Parameters<typeof pruneOwn>[1], folder: string): Promise<string[]> {
   const gone: string[] = [];
-  for (let i = 0; i < 100; i++) {
+  // By the clock, not by rounds: on Windows each round asks for the process list, and the test's own limit would name no reason.
+  for (const end = Date.now() + 60_000; Date.now() < end;) {
     gone.push(...await pruneOwn('claude', deps));
     if (!(await fsp.readdir(folder)).length) break;
     await sleep(100);
