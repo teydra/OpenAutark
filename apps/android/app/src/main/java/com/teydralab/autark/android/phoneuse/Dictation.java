@@ -177,6 +177,10 @@ final class Dictation {
     /** When the person was last heard speaking (SystemClock.elapsedRealtime; 0: not yet). */
     long spokeAt() { return spokeAt; }
 
+    /** Whether somebody spoke behind the words before the take began. They were looked at first (WakeProof), so a short request may be over by
+     *  now, and all of it is heard in one go: spokeAt then says when it was heard, not when it was said. */
+    boolean ahead() { return ear != null && ear.ahead(); }
+
     /** Until when a softer voice may still be the person's (VoiceEar.softFor; the same clock). */
     long softTo() { return softTo; }
 
@@ -196,6 +200,7 @@ final class Dictation {
         else { // the hit lies BACK_MS into the take, or sooner when the listener had only just opened
             int hit = mic.words() < 0 ? SpokenAudio.samples(Hotword.BACK_MS) : mic.words();
             ear.humming(hit, hit + mic.late() + SpokenAudio.samples(VoiceEar.HUM_MS));
+            if (mic.late() > SpokenAudio.RATE) ear.before(hit + SpokenAudio.samples((int) SpokenTurn.WORDS_MS), hit + mic.late()); // it was looked at: a clear call is answered sooner
         }
         called = true;
         check.words(mic.words());

@@ -466,6 +466,24 @@ public final class WakeEarTest {
         again.says(1);
         check(other.get() == 1 && on.take().words() == back, "a certain one wakes at once, and brings no more than it always did");
 
+        // three of them during one long look: each gets its own, and the last one's take has all that was said since
+        Hand crowd = new Hand();
+        Hearing many = new Hearing();
+        AtomicInteger third = new AtomicInteger();
+        WakeEar each = new WakeEar(crowd, hits(java.util.Map.of(50, 2, 80, 2, 110, 2)), back, true, new WakeProof(() -> many));
+        each.start(third::incrementAndGet, () -> { });
+        crowd.says(120);
+        for (int i = 0; i < 5; i++) many.says.add("Autark");
+        until(() -> many.asked.get() == 6, "the second one: " + many.asked);
+        crowd.says(15);
+        for (int i = 0; i < 5; i++) many.says.add("Autark");
+        until(() -> many.asked.get() == 11, "and the third: " + many.asked);
+        check(each.proving() && third.get() == 0, "nobody woke before");
+        many.says.add("Hey Autark.");
+        until(() -> third.get() == 1, "it was the call");
+        MicSource last = each.take();
+        check(last.words() == back && last.late() == 25 * LiveMic.BLOCK && each.tally().contains("3 looked at first, 2 of them no call"), "with its own beginning: " + last.words() + ", " + last.late() + ", " + each.tally());
+
         // a certain hit while an uncertain one is looked at; and a stop meanwhile
         for (boolean stop : new boolean[] { false, true }) {
             Hand hand = new Hand();

@@ -24,8 +24,11 @@ final class WakeProof {
     /** … or so long after it when the talk goes on: a television makes no pause. */
     static final int MOST_MS = 3_500;
     private static final int STEP_MS = 250;
-    /** So long the PC has to judge. All together a hit is looked at for ten seconds at most, a clear call for less than one. */
+    /** So long the PC has to judge. */
     static final long JUDGE_MS = 4_000;
+    /** So long after the hit nobody is asked for a judgement any more. With the last answer still out a look ends within fifteen seconds
+     *  – the listener keeps all that is said for longer (WakeEar.KEEP); a clear call takes less than one. */
+    static final int LOOK_MS = 8_000;
     /** The first seconds as WakeCheck hears them, from the hit on. */
     private static final int AFTER_MS = WakeCheck.CHECK_MS - WakeCheck.HIT_MS;
 
@@ -128,18 +131,17 @@ final class WakeProof {
                 if (named == null) return OPEN;
                 if (named) return call(first, true);
             }
-            String all = first;
-            if (pause()) {
-                String whole = heard();
-                if (whole != null) all = whole;
+            String all = pause() ? heard() : first;
+            if (all == null) { // nobody could hear now whether a request stood behind it
+                if (first == null || WakeWord.near(first)) return OPEN;
+                all = first;
             }
-            if (all == null) return nearly() ? OPEN : NONE;
             if (WakeWord.called(all)) return call(all, false);
             if (all.trim().isEmpty() || WakeWord.bareAlone(all)) return NONE;
             String meant = meant(all);
             if ("yes".equals(meant)) return call(all, WakeWord.near(all));
             if (meant == null) return WakeWord.near(all) ? OPEN : NONE; // no PC judges it: the bare name with a request behind it counts as before
-            return "no".equals(meant) || !near(all) ? NONE : call(all, true);
+            return "no".equals(meant) || !near(all) ? NONE : OPEN; // unsure: it wakes, and stays in doubt – what is not sure rings nobody
         }
 
         private Answer call(String first, boolean bent) { return new Answer(true, true, alone, List.copyOf(written), first, bent); }
@@ -194,21 +196,18 @@ final class WakeProof {
             return loud.length - (voiced == null ? hit : voiced[1]) >= SpokenAudio.samples(PAUSE_MS);
         }
 
-        private boolean nearly() {
-            for (String said : written) if (WakeWord.near(said)) return true;
-            return false;
-        }
-
         private static boolean near(String text) { return text != null && WakeWord.near(text) && !WakeWord.bare(text); }
 
+        private boolean late() { return sound.since() >= SpokenAudio.samples(LOOK_MS); }
+
         private Boolean named(String text) throws InterruptedException {
-            try { return help.named(text); }
+            try { return late() ? null : help.named(text); }
             catch (InterruptedException stop) { throw stop; }
-            catch (Exception none) { return false; } // too late: the judgement on the whole of it still comes
+            catch (Exception none) { return null; } // no answer in time: a second question would only make the look longer
         }
 
         private String meant(String text) throws InterruptedException {
-            try { return help.meant(text); }
+            try { return late() ? null : help.meant(text); }
             catch (InterruptedException stop) { throw stop; }
             catch (Exception none) { return null; } // too late, or a PC from before the question
         }

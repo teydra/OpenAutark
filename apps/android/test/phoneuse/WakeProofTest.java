@@ -20,8 +20,8 @@ public final class WakeProofTest {
     private static final class Said implements WakeProof.Sound {
         static final int HIT = SpokenAudio.samples(2_500);
         final short[] pcm = new short[HIT + SpokenAudio.samples(6_000)];
-        /** So much of it anybody waited for. */
-        int asked;
+        /** So much of it anybody waited for, and so much passed meanwhile. */
+        int asked, passed;
 
         /** Syllables, as a voice has them: a tone without a pause is a room's noise (SpokenAudio.voicedSpan). */
         Said(int spoken, int amplitude) {
@@ -34,7 +34,7 @@ public final class WakeProofTest {
 
         @Override public int hit() { return HIT; }
 
-        @Override public int since() { return asked; }
+        @Override public int since() { return Math.max(asked, passed); }
 
         @Override public short[] until(int after) {
             asked = Math.max(asked, after);
@@ -50,7 +50,7 @@ public final class WakeProofTest {
         final String name, first, whole;
         Boolean named = false;
         String meant = "no";
-        boolean reachable = true, refuses;
+        boolean reachable = true, refuses, silent;
         int loudest, texts;
 
         Asked(String name, String first, String whole) {
@@ -68,7 +68,11 @@ public final class WakeProofTest {
             return said;
         }
 
-        @Override public Boolean named(String text) { did.add("named"); return named; }
+        @Override public Boolean named(String text) throws Exception {
+            did.add("named");
+            if (silent) throw new Exception("no answer in time");
+            return named;
+        }
 
         @Override public String meant(String text) throws Exception {
             did.add("meant " + text);
@@ -121,7 +125,10 @@ public final class WakeProofTest {
         over.texts = 0;
         WakeProof.Answer answer = look(new Said(4_000, 6_000), over);
         check(answer.call && answer.known, "unless the PC takes it for one");
-        Asked friend = new Asked("Hey Alter.", "Hey Alter, was geht?", null);
+        Asked near = new Asked("Hey Ottawa.", "Hey Ottawa, was", "Hey Ottawa, was hat Anna geschrieben?");
+        near.meant = "unsure";
+        check(look(new Said(3_500, 6_000), near) == WakeProof.OPEN && near.judged() && !WakeProof.OPEN.known, "in doubt near the words it wakes and stays in doubt: nobody confirmed it");
+        Asked friend = new Asked("Hey Alter.", "Hey Alter, was", "Hey Alter, was geht?");
         check(!look(new Said(2_500, 6_000), friend).call && !friend.did.contains("named"), "“Hey Alter” is a greeting among friends: " + friend.did);
 
         Said breath = new Said(0, 0);
@@ -143,6 +150,19 @@ public final class WakeProofTest {
         check(look(new Said(3_500, 6_000), late) == WakeProof.OPEN && late.judged(), "near the words, and no judgement: it wakes, the take checks itself");
         late = new Asked("Hey Ottawa.", null, null);
         check(look(new Said(3_500, 6_000), late) == WakeProof.OPEN, "the same when only the name alone could be heard");
+        for (String name : new String[] { "Autark", "Hä?" }) {
+            late = new Asked(name, null, null);
+            check(look(new Said(3_500, 6_000), late) == WakeProof.OPEN && !late.judged(), "“" + name + "”, and nobody could hear what stood behind it: it wakes");
+        }
+        late = new Asked("Hey Ottawa.", "Hey Ottawa, was", "Hey Ottawa, was hat Anna geschrieben?");
+        late.silent = true;
+        check(look(new Said(3_500, 6_000), late) == WakeProof.OPEN && late.did.contains("named") && !late.judged(), "no answer in time: it wakes, and no second question makes it longer: " + late.did);
+        Said long_ = new Said(3_500, 6_000);
+        long_.passed = SpokenAudio.samples(WakeProof.LOOK_MS);
+        late = new Asked("Hey Ottawa.", "Hey Ottawa, was", "Hey Ottawa, was hat Anna geschrieben?");
+        check(look(long_, late) == WakeProof.OPEN && !late.did.contains("named") && !late.judged(), "the hearing took too long already: nobody is asked any more: " + late.did);
+        late = new Asked("Wir ernähren", "Wir ernähren uns", "Wir ernähren uns hauptsächlich von Gemüse");
+        check(look(long_, late) == WakeProof.NONE && !late.judged(), "and talk far from the words is none all the same: " + late.did);
         late = new Asked("Autark, ruf", "Autark, ruf Thomas", "Autark, ruf Thomas an");
         late.meant = null;
         check(look(new Said(3_500, 6_000), late) == WakeProof.OPEN, "a request behind the bare name is not lost when no PC judges it");

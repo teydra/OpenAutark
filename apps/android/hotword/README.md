@@ -195,7 +195,11 @@ The look asks what the text check asks, only earlier, and ends with the first an
 1. Only the words themselves, cut out of the sound in three lengths: are they written down as "Hey Autark"? Then it was a call, and the look is over.
 2. The first seconds as one text: do they hold the words? Near them ("Hey Ottawa, …"), the small model on the PC is asked, as before.
 3. All that was said up to a pause of 0.7 s, 3.5 s at most: the PC judges whether it was meant for Autark. A clear no: nothing
-   happens. In doubt it counts only when the text is near the words, greeting included. When no PC answers, near the words is enough.
+   happens. In doubt it counts only when the text is near the words, greeting included, and the take stays in doubt: nothing is sent or
+   called until the PC is sure. When no PC answers, near the words is enough, and what nobody could hear wakes the phone as before.
+
+From 8 s behind the hit nobody is asked any more, so a look ends within 15 s; a clear call takes less than one. Several hits during one look
+wait for their own, each with all that was said since.
 
 For these hits the name without its "Hey" does not count by itself: "Autark" and nothing behind it is let go, "Autark, ruf Thomas an" goes to the PC. "Hey Alter"
 is no call either (`WakeWord.called`, `bare`). The text of a take that has begun is read as before. With no PC and no plan to ask, every hit counts as it did before.

@@ -10,6 +10,9 @@
 // Never: sends or keeps sound, touches Android, or closes a take's microphone by a late stop() of the listener.
 package com.teydralab.autark.android.phoneuse;
 
+import java.util.ArrayList;
+import java.util.List;
+
 final class WakeEar implements WakeWord {
     /** Tells from the sound that the words just ended (WordEar). */
     interface Spotter {
@@ -58,8 +61,8 @@ final class WakeEar implements WakeWord {
     private boolean gone;
     /** A hit is looked at: so much of what is kept lies before it; -1: none is. */
     private int mark = -1;
-    /** The same for a later one that waits for its look; -1: none. */
-    private int next = -1;
+    /** The same for the later ones that wait for their look, in order. */
+    private final List<Integer> later = new ArrayList<>();
     private Thread looks;
     /** What the look at the words found; null: there was none. */
     private WakeProof.Answer proved;
@@ -99,7 +102,8 @@ final class WakeEar implements WakeWord {
             sounded = false;
             lift = null;
             proved = null;
-            mark = next = -1;
+            mark = -1;
+            later.clear();
         }
         if (mic.start((block, count) -> sound(block, count, heard, turned), () -> gone(lost))) return true;
         synchronized (this) { phase = Phase.OVER; }
@@ -168,7 +172,7 @@ final class WakeEar implements WakeWord {
     private synchronized void unsure(Runnable heard, Runnable turned) {
         if (phase != Phase.LISTENING) return;
         if (mark >= 0) {
-            if (kept - Math.max(mark, next) >= SpokenAudio.RATE) next = kept;
+            if (kept - (later.isEmpty() ? mark : later.get(later.size() - 1)) >= SpokenAudio.RATE) later.add(kept);
             return;
         }
         mark = kept;
@@ -192,13 +196,15 @@ final class WakeEar implements WakeWord {
                 if (call) {
                     proved = answer.known ? answer : null;
                     words(mark, kept - mark);
-                    mark = next = -1;
+                    mark = -1;
+                    later.clear();
                 } else {
                     none++;
-                    int later = next < 0 ? kept : next; // of the sound before it only `back` stays, as before every hit
-                    kept -= Math.max(0, later - back);
-                    mark = next < 0 ? -1 : Math.min(back, next);
-                    next = -1;
+                    boolean more = !later.isEmpty();
+                    int next = more ? later.remove(0) : kept, over = Math.max(0, next - back); // of the sound before it only `back` stays, as before every hit
+                    mark = more ? next - over : -1;
+                    kept -= over;
+                    later.replaceAll((one) -> one - over);
                 }
             }
         } while (!call && proving());
@@ -209,7 +215,8 @@ final class WakeEar implements WakeWord {
 
     /** Whoever looks at a hit stops: its answer counts no more. */
     private void leave() {
-        mark = next = -1;
+        mark = -1;
+        later.clear();
         if (looks != null) looks.interrupt();
         looks = null;
         notifyAll();
@@ -234,7 +241,7 @@ final class WakeEar implements WakeWord {
         kept = Math.min(most, kept + count);
         if (mark < 0) return;
         mark = Math.max(0, mark - over);
-        if (next >= 0) next = Math.max(0, next - over);
+        later.replaceAll((one) -> Math.max(0, one - over));
         notifyAll(); // the look waits for it
     }
 

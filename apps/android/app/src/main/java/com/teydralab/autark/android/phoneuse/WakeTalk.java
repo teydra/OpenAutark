@@ -124,6 +124,7 @@ final class WakeTalk implements SpokenTurn.Phone {
         long now = SystemClock.elapsedRealtime();
         turn.doubt(take.doubted(), now);
         turn.softTo(take.softTo());
+        if (take.ahead()) turn.ahead();
         turn.tick(now, take.spokeAt());
         if (!over) main.postDelayed(ticking, TICK_MS);
     }

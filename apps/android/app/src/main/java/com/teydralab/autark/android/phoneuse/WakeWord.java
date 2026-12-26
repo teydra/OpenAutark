@@ -21,7 +21,7 @@ public interface WakeWord {
     /** After `heard`: the microphone, still open, as a take's source from just before the words on; null when there is none. */
     MicSource take();
 
-    /** Whether it heard something it is not certain of and has that looked at (WakeProof): nobody saw or felt anything yet. A few seconds, at most ten. */
+    /** Whether it heard something it is not certain of and has that looked at (WakeProof): nobody saw or felt anything yet. A few seconds, at most fifteen. */
     default boolean proving() { return false; }
 
     /** Stops listening (main thread); the microphone is released when this returns. One that a take has stays the take's. */
