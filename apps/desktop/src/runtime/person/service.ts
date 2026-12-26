@@ -1,75 +1,43 @@
 // My ID while Autark runs (23.12.2026): takes the lock when this device has a key, keeps the connection and the lines to the
-// person's other devices, and does what the person presses. One process per PC speaks; the others only look, and say whose
-// window it is. `hand over`: an agent of another company may act too, and its own process signs that itself, so it asks for
-// the lock with a file beside it. The holder lets go of the lock; it never signs because another process says that somebody
-// pressed something.
+// person's other devices, and does what the person presses. One process speaks. Another can ask for the lock; the holder
+// lets go of it but never signs on the other process's word.
 // - No key: no lock, no connection. A device that is alone in every company begins by itself (alone.ts); others are asked.
 // - `sealed`: tried again when the menu opens or the PC wakes. A new key instead of a silent one is only the person's press.
 // Owns: when this device speaks, and the order of leaving and beginning. Never: who may press (own-screen.ts), the words of
-// the menu (view.ts), how joining goes (joining.ts, join/*).
+// the menu (view.ts), how joining goes (joining.ts, join/*), how the lock is taken and changes hands (holder.ts, hand-over.ts).
 
-import fs from 'node:fs';
 import { WorkforceError } from '../../shared/errors.ts';
 import type { MyId, MyIdFalls } from '../../shared/model/my-id.ts';
 import { longOf, personNumberOf, type ScanCode } from '../../shared/person/index.ts';
-import type { Clock, Logger } from '../contracts.ts';
-import type { Host } from '../host.ts';
-import type { SocketLike } from '../devices/channel.ts';
 import { fingerprintOf, fromB64url } from '../devices/keys.ts';
-import type { Timers } from '../devices/mesh.ts';
-import type { RelayClientDeps } from '../devices/rendezvous/relay-shapes.ts';
-import { entryId } from './line.ts';
-import type { DeskState, Entered } from './join/desk.ts';
+import { Departure } from './departure.ts';
+import type { MyIdDeps } from './deps.ts';
+import { HandOver } from './hand-over.ts';
+import { healing } from './healing.ts';
+import { Holder } from './holder.ts';
+import { entryId, signedBy } from './line.ts';
+import type { AgentEntered, Entered } from './join/desk.ts';
 import type { Target } from './join/run.ts';
-import { Joining, type NearFind } from './joining.ts';
+import { Joining, staysIn } from './joining.ts';
 import { Links, type Way } from './links.ts';
 import type { Look } from './look.ts';
 import { PersonMeeting } from './meeting.ts';
-import type { Near, NearHear } from './near.ts';
-import { Notes, type Card } from './notes.ts';
-import { isPress, type Press } from './own-screen.ts';
-import { Said } from './said.ts';
-import type { PersonStore } from './store.ts';
+import { Notes } from './notes.ts';
+import { onlyAPress, type Press } from './own-screen.ts';
+import { Said, type SaidLine } from './said.ts';
 import type { Speaker } from './speaker.ts';
-import { fallsOf, viewOf } from './view.ts';
+import { fallsOf, joinViewOf, viewOf } from './view.ts';
 
 const BUSY_MS = 30_000;
 const SEALED_MS = 5_000;
-/** How often the holder looks whether another process of this PC wants the lock, and how long that one waits for it. */
-const WANTED_MS = 1_000;
-const HAND_OVER_MS = 8_000;
-/** How long a device that begins anew waits for the others to hear that it left. */
-const LEAVE_MS = 5_000;
 
-export interface MyIdDeps {
-  store: PersonStore;
-  clock: Clock;
-  timers: Timers;
-  log: Logger;
-  /** This company's id, for the other windows; null: the first one of this PC. */
-  company: string | null;
-  card(): Card;
-  /** This device has no other own device beside it in any company (alone.ts). */
-  alone(): boolean;
-  /** Companies of this person on this device. */
-  companies(): number;
-  changed(): void;
-  /** The own network, when this PC may listen there without a question (near.ts). */
-  near?: (hear: NearHear) => Pick<Near, 'way' | 'refresh' | 'stop' | 'places'>;
-  /** Who has a number on the own network (join/near-ask.ts). */
-  nearFind?: NearFind;
-  /** Tells the person that a new device asks while no menu is open (notice.ts). */
-  host?: Pick<Host, 'notify' | 'unnotify'>;
-  relay?: { url?: string; socket?: RelayClientDeps['socket']; random?: () => number };
-}
+export type { MyIdDeps };
 
+/** Who began this device's own request, for whom, and whether the person gives up the My ID it is in for that. */
+interface Joins { press: Press; to?: Target; instead?: boolean }
 interface Speaking { speaker: Speaker; links: Links; meeting: PersonMeeting; near?: ReturnType<NonNullable<MyIdDeps['near']>> }
 
-/** Nothing here is signed for a caller that did not go through own-screen.ts. */
-function onlyAPress(press: Press): void {
-  if (!isPress(press)) throw new WorkforceError('forbidden', 'Only you can do this, in Autark on this PC.');
-}
-
+const closing = () => new WorkforceError('unavailable', 'Autark is closing.');
 const newer = () => new WorkforceError('conflict', 'A newer version of Autark wrote the list of your devices. Update Autark on this PC.');
 
 export class MyIdService {
@@ -78,11 +46,14 @@ export class MyIdService {
   readonly #deps: MyIdDeps;
   readonly #notes: Notes;
   readonly #joining: Joining;
+  readonly #handOver: HandOver;
+  readonly #holder: Holder;
+  readonly #departure: Departure;
   #speaking: Speaking | undefined;
-  /** Holds the lock for this device's own request while it is in no My ID. */
+  /** Holds the lock for this device's own request while it is in no My ID that it can speak for. */
   #joiner: Speaker | undefined;
-  /** Who began that request, and who typed digits here last. */
-  #joins: Press | undefined;
+  #joins: Joins | undefined;
+  /** Who typed digits here last. */
   #types: Press | undefined;
   /** Counts connect, again and cancel: what still waits for its turn is overtaken by the next of them. */
   #asked = 0;
@@ -93,8 +64,7 @@ export class MyIdService {
   #held = 0;
   /** speak() has answered once since the start (view.ts `opened`). */
   #opened = false;
-  #timer: ReturnType<Timers['set']> | undefined;
-  #watch: ReturnType<Timers['set']> | undefined;
+  #timer: ReturnType<MyIdDeps['timers']['set']> | undefined;
   /** One change of who speaks at a time: a press waits for the start before it. */
   #turn: Promise<unknown> = Promise.resolve();
   #stopped = false;
@@ -102,18 +72,28 @@ export class MyIdService {
   constructor(deps: MyIdDeps) {
     this.#deps = deps;
     this.said = new Said(deps.clock);
-    this.#notes = new Notes(deps.store.notes);
+    this.#notes = new Notes(deps.store.notes, healing(deps, () => this.#speaking, () => this.#noted()));
+    this.#departure = new Departure(deps, this.#notes, () => this.#quiet());
+    this.#handOver = new HandOver(deps.store.notes + '.wanted', deps.clock, deps.timers);
+    this.#holder = new Holder(deps.store, this.#notes, this.#handOver);
     this.#joining = new Joining(deps, this.#notes, {
       speaker: (resumes) => this.#forJoining(resumes),
-      leave: () => this.#next(async () => { if (this.#look().is === 'in') await this.#leave(this.#joins!); }),
+      leave: () => this.#next(async () => { if (this.#look().is === 'in' && !this.#joiner?.silent) await this.#leave(this.#joins?.press.agent); }),
       came: () => {
         const speaker = this.#speaking?.speaker ?? this.#joiner!;
         this.#joiner = undefined;
         this.#quiet({ keep: true });
         this.#speak(speaker);
       },
-      idle: () => { this.#joiner?.release(); this.#joiner = undefined; },
-      signed: (entry) => { if (this.#types) this.#signed(entry, this.#types); },
+      idle: () => {
+        if (!this.#joiner) return;
+        this.#holder.release(this.#joiner);
+        this.#joiner = undefined;
+        const look = this.#look();
+        // A look at the old key that came due meanwhile found the lock in use and set no next one.
+        if (!look.joining?.by && (look.is === 'in' || this.#departure.pending(look))) void this.start();
+      },
+      signed: (entry) => { if (this.#types) this.#notes.signed(entry, this.#types.agent); },
       listChanged: () => this.#listChanged(),
     });
   }
@@ -123,15 +103,17 @@ export class MyIdService {
 
   stop(): void {
     this.#stopped = true;
+    this.#asked++;
     if (this.#timer !== undefined) this.#deps.timers.clear(this.#timer);
     this.#joining.run.stop();
     this.#quiet();
-    this.#joiner?.release();
+    this.#holder.release(this.#joiner);
     this.#joiner = undefined;
   }
 
   /** The PC woke, its network changed, or the devices of a company did. */
   wake(): void {
+    this.#departure.check();
     const now = this.#speaking;
     if (now) { now.meeting.nudge(); now.near?.refresh(); now.links.wake(); this.#joining.wake(); }
     if (!now || this.#look().joining?.by) void this.start();
@@ -140,28 +122,22 @@ export class MyIdService {
   /** This device has another name now: its others hear it. */
   renamed(): void { this.#speaking?.links.tell(); }
 
-  /** `window`: the caller is a window of this PC. Only there the two digits may be seen: whoever reads them types them. */
+  /** `window`: the caller is a window of this PC. Only there the two digits are seen. */
   async get({ window = false }: { window?: boolean } = {}): Promise<MyId> {
-    if (this.#sealed === 'sealed' && this.#deps.clock.now() - this.#sealedAt > SEALED_MS) void this.start(); // the menu opened: try again
     const { alone, companies, card } = this.#deps;
     const now = this.#speaking;
     const look = this.#look();
+    const { run } = this.#joining;
+    const joins = look.joining?.by ? run.state() !== undefined : run.busy; // a request of its own has the lock, or says why it stopped
+    if (this.#sealed === 'sealed' && !joins && this.#deps.clock.now() - this.#sealedAt > SEALED_MS) void this.start(); // the menu opened: try again
     const kept = this.#notes.read();
     const number = look.root && kept.number === look.root ? await personNumberOf(await longOf(look.root)) : undefined;
     const elsewhere = this.#busy && !now;
-    const { quiet, run } = this.#joining;
-    // The other window's word that somebody asks there; past its time that window may be gone.
-    const there = kept.asking && kept.asking.until > this.#deps.clock.now() ? kept.asking : undefined;
-    const asking: DeskState | undefined = elsewhere ? there : this.#joining.asking;
-    const { digits, ...joining } = run.state() ?? {};
     const view = viewOf({
       look, kept, number, card: card(), companies: companies(), alone: alone(),
       silent: this.#sealed, opened: this.#opened, elsewhere, waits: now ? now.meeting.waits : 'soon', online: (key) => now?.links.online(key) ?? false,
     });
-    return {
-      ...view, ...(asking ? { asking: { count: asking.count, kind: asking.kind, until: asking.until, ...(asking.scanned ? { scanned: true } : {}), ...(asking.full ? { full: true } : {}) } } : {}),
-      ...(quiet ? { quiet } : {}), ...(run.state() ? { joining: { ...joining, ...(digits && window ? { digits } : {}) } } : {}),
-    };
+    return { ...view, ...joinViewOf(this.#joining, window, elsewhere, kept, this.#deps.clock.now()) };
   }
 
   falls(key: string): MyIdFalls[] { return fallsOf(this.#look(), this.#notes.read(), key); }
@@ -170,21 +146,25 @@ export class MyIdService {
   first({ instead = false }: { instead?: boolean }, press: Press): Promise<MyId> {
     return this.#next(async () => {
       onlyAPress(press);
-      const { is } = this.#look();
+      const { is, me } = this.#look();
       if (is === 'newer') throw newer();
+      if (!instead && this.#sealed === 'sealed' && is !== 'none') throw new WorkforceError('unavailable', 'The key of this device can\'t be opened right now. Try again in a minute.');
+      if (!instead && is === 'in') throw new WorkforceError('conflict', 'This device already has a My ID.');
       if (this.#joining.run.bound) throw new WorkforceError('conflict', 'This device is joining a My ID right now.');
       this.#joining.run.cancel();
-      if (is === 'in' && !this.#sealed) {
-        if (!instead) throw new WorkforceError('conflict', 'This device already has a My ID.');
-        await this.#leave(press);
-      }
+      if (is === 'in' && this.#speaking) await this.#leave(press.agent);
       this.#quiet();
-      const speaker = await this.#lock({ anew: true, wait: press.agent !== undefined });
+      const speaker = await this.#holder.take({ anew: true, wait: press.agent !== undefined });
       try {
         if (is === 'lost' || is === 'damaged') speaker.startOver();
+        // This window had no lines. If the key opens now, leave with it before beginning anew.
+        const now = this.#look();
+        if (now.is === 'in') {
+          if (!instead || me !== now.me) throw new WorkforceError('conflict', 'This device already has a My ID.');
+          if (!speaker.silent) this.#notes.signed(entryId(speaker.leave()), press.agent);
+        }
         await speaker.begin();
-      } catch (error) { speaker.release(); throw error; }
-      this.#sealed = undefined;
+      } catch (error) { this.#holder.release(speaker); throw error; }
       this.#speak(speaker);
       return this.get();
     });
@@ -193,13 +173,13 @@ export class MyIdService {
   remove({ key, asked, mine }: { key: string; asked: readonly string[]; mine: readonly string[] }, press: Press): Promise<{ ok: true } | { no: 'changed' | 'full' }> {
     return this.#next(async () => {
       onlyAPress(press);
-      if (!this.#speaking) this.#speak(await this.#lock({ wait: press.agent !== undefined }));
+      if (!this.#speaking) this.#speak(await this.#holder.take({ wait: press.agent !== undefined }));
       const { speaker, links, meeting } = this.#speaking!;
       const entry = speaker.remove(key, { asked, mine });
       // 'full': one more would finish the My ID, and a finished list goes to nobody: the others would go on trusting the removed one.
       if (entry === 'changed' || entry === 'full') return { no: entry };
       if (entry === 'nothing') throw new WorkforceError('not_found', 'This device is not in your list any more.');
-      this.#signed(entryId(entry), press);
+      this.#notes.signed(entryId(entry), press.agent);
       links.tell();
       meeting.refresh(); // still whom it was: those that are out have to hear it
       this.#deps.changed();
@@ -215,17 +195,19 @@ export class MyIdService {
     const mine = ++this.#asked;
     await this.#next(async () => {
       if (mine !== this.#asked) return;
-      const { is, root } = this.#look();
-      if (is === 'newer') throw newer();
-      if (is === 'in' && !this.#sealed) {
-        const own = root && await personNumberOf(await longOf(root));
-        if (mine !== this.#asked) return;
-        if (own === ('number' in to ? to.number : to.code.number)) throw new WorkforceError('conflict', 'This device is in this My ID already.');
-        if (!instead) throw new WorkforceError('conflict', 'This device already has a My ID.');
-      }
-      this.#joins = press;
+      if (this.#look().is === 'newer') throw newer();
+      const joins = { press, to, instead };
+      const no = await this.#stays(joins);
+      if (mine !== this.#asked) return;
+      if (no) throw no;
+      this.#joins = joins;
       await this.#joining.run.start(to);
     });
+  }
+
+  async #stays({ to, instead }: Joins): Promise<WorkforceError | undefined> {
+    const { is, root } = this.#look();
+    return is === 'in' && !this.#sealed && to ? staysIn(root, to, instead) : undefined;
   }
 
   /** "New numbers", or once more for a list that never came. */
@@ -234,22 +216,43 @@ export class MyIdService {
     const mine = ++this.#asked;
     await this.#next(async () => {
       if (mine !== this.#asked) return;
-      this.#joins = press;
+      this.#joins = { ...this.#joins, press };
       const { joining } = this.#look();
       if (joining?.by) await this.#joining.run.resume(joining); else await this.#joining.run.again();
     });
   }
 
-  /** Also what has not begun yet, because it waits for its turn or for the key. */
-  joinCancel(press: Press): void { onlyAPress(press); this.#asked++; this.#joining.run.cancel(); }
+  /** With a wait named, take back just that entry. Otherwise end this device's own request, even before its turn. */
+  joinCancel(press: Press, waiting?: string): void {
+    onlyAPress(press);
+    if (waiting !== undefined) return this.#joining.cancelEntry(waiting);
+    this.#asked++; this.#joining.run.cancel();
+  }
 
   /** Two digits a new device shows, 0-9 (the field turns other scripts' digits into these). */
-  async enter(digits: string, press: Press): Promise<Entered> {
-    onlyAPress(press);
-    if (!/^[0-9]{2}$/.test(digits)) throw new WorkforceError('bad_request', 'Type the two digits.');
-    await this.#next(async () => { if (!this.#speaking) this.#speak(await this.#lock({ wait: press.agent !== undefined })); });
+  async enter(digits: string, press: Press, group = this.#joining.entry?.group): Promise<Entered> {
+    if (press.agent !== undefined) throw new WorkforceError('forbidden', 'An agent enters only what the person said to it.');
+    await this.#toEnter(digits, press);
+    if (group !== this.#joining.entry?.group) return { no: 'none' };
     this.#types = press;
     return this.#joining.enter(digits);
+  }
+  /** The same by an agent of this device, with the line in which the person said them to it. */
+  async agentEnters(digits: string, line: SaidLine, press: Press): Promise<AgentEntered> {
+    const group = this.#joining.entry?.group;
+    await this.#toEnter(digits, press);
+    if (group !== this.#joining.entry?.group) return { no: 'none' };
+    this.#types = press;
+    return this.#joining.agentEnters(digits, line);
+  }
+
+  /** An agent's entry was wrong: the next digits count only when the person types them here. */
+  get onlyTyped(): boolean { return this.#joining.onlyTyped; }
+
+  async #toEnter(digits: string, press: Press): Promise<void> {
+    onlyAPress(press);
+    if (!/^[0-9]{2}$/.test(digits)) throw new WorkforceError('bad_request', 'Type the two digits.');
+    await this.#next(async () => { if (!this.#speaking) this.#speak(await this.#holder.take({ wait: press.agent !== undefined })); });
   }
 
   async decline(press: Press): Promise<void> { onlyAPress(press); await this.#joining.decline(); }
@@ -259,12 +262,29 @@ export class MyIdService {
   codeClosed(): void { this.#joining.codeClosed(); }
 
   async #forJoining(waits = false): Promise<Speaker> {
+    if (this.#stopped) throw closing();
     if (this.#speaking) return this.#speaking.speaker;
     if (this.#joiner) return this.#joiner;
-    const { is } = this.#look();
-    const speaker = await this.#lock({ anew: true, waits, wait: this.#joins?.agent !== undefined });
-    try { if (is === 'lost' || is === 'damaged') speaker.startOver(); } catch (error) { speaker.release(); throw error; }
-    this.#sealed = undefined;
+    const speaker = await this.#holder.take({ anew: true, waits, wait: this.#joins?.press.agent !== undefined });
+    let is: Look['is'];
+    try {
+      if (this.#stopped || (!waits && !this.#joining.run.busy)) throw closing();
+      ({ is } = this.#look());
+      if (is === 'lost' || is === 'damaged') speaker.startOver();
+    } catch (error) { this.#holder.release(speaker); throw error; }
+    if (is !== 'in' || speaker.silent) return this.#join(speaker, is);
+    // Another process held the lock at the start, or its key opens again: it speaks for the My ID it is in, and leaves that one like any other.
+    this.#speak(speaker);
+    const no = waits ? undefined : await this.#stays(this.#joins!);
+    if (no) throw no;
+    return speaker;
+  }
+
+  /** It holds the lock and has no lines. A silent key goes on saying why until a new one takes its place. */
+  #join(speaker: Speaker, is: Look['is']): Speaker {
+    this.#busy = false;
+    this.#opened = true;
+    this.#sealed = is === 'in' ? speaker.silent : undefined;
     return this.#joiner = speaker;
   }
 
@@ -283,7 +303,7 @@ export class MyIdService {
   // ---------------------------------------------------------------- who speaks
 
   #next<T>(work: () => Promise<T>): Promise<T> {
-    const run = this.#turn.then(() => { if (this.#stopped) throw new WorkforceError('unavailable', 'Autark is closing.'); return work(); });
+    const run = this.#turn.then(() => { if (this.#stopped) throw closing(); return work(); });
     this.#turn = run.catch(() => undefined);
     return run;
   }
@@ -292,15 +312,16 @@ export class MyIdService {
 
   /** What this device is decides whether it speaks at all; only a device that is alone begins without a press. */
   async #begin(): Promise<void> {
-    const { is, list, me, joining } = this.#look();
+    const look = this.#look();
+    const { is, joining } = look;
     const joins = joining?.by !== undefined; // its word went out, and no list came
     if (this.#speaking || this.#joiner) { if (joins) await this.#joining.run.resume(joining); return; }
-    const kept = this.#notes.read();
-    const leaving = is === 'left' && list?.find((entry) => entry.t === 'leave' && entry.by === me);
-    const untold = leaving && Object.hasOwn(kept.knows, entryId(leaving));
-    if (is !== 'in' && !untold && !joins && !(is === 'none' && this.#deps.alone())) return;
-    const goesOn = joins && is !== 'in'; // a silent key in a list stays silent, and one whose word went out is waited for
-    const speaker = await this.#deps.store.speak({ anew: goesOn, waits: goesOn });
+    const leaving = this.#departure.pending(look);
+    if (is !== 'in' && !joins && !(is === 'none' && this.#deps.alone()) && !leaving) return;
+    if (leaving === 'unread' && !joins) { this.#later(BUSY_MS); return; }
+    // A silent key in a list stays silent. Once the word of a new one is out, that one is waited for, and the old one is not in its way.
+    const speaker = await this.#holder.speak({ anew: joins, waits: joins });
+    if (this.#stopped) { if (typeof speaker !== 'string') this.#holder.release(speaker); return; }
     if (typeof speaker === 'string') {
       const before = `${this.#busy} ${this.#sealed} ${this.#opened}`;
       this.#opened = true;
@@ -311,38 +332,32 @@ export class MyIdService {
       return;
     }
     this.#sealed = undefined;
+    let now: Look;
     // The lock is held only now: another process may have begun in the meantime, and two numbers would be two people.
-    try { if (!this.#stopped && !joins && is === 'none' && this.#look().is === 'none') await speaker.begin(); } catch (error) { speaker.release(); throw error; }
-    if (!joins || is === 'in' || untold) this.#speak(speaker);
-    else if (this.#stopped) speaker.release();
-    else { this.#opened = true; this.#joiner = speaker; }
+    try {
+      if (!joins && is === 'none' && this.#look().is === 'none') await speaker.begin();
+      now = this.#look();
+      if (now.is === 'in' || now.is === 'left') this.#notes.mend(signedBy(now.me, now.list)); // Autark can end between an entry and its note
+    } catch (error) { this.#holder.release(speaker); throw error; }
+    if (this.#stopped) { this.#holder.release(speaker); return; }
+    if (!speaker.silent && (now.is === 'in' || this.#departure.start(now))) this.#speak(speaker);
+    else if (!joins) { this.#holder.release(speaker); return; }
+    else this.#join(speaker, now.is);
     if (joins && !this.#stopped) await this.#joining.run.resume(joining);
   }
 
-  async #lock({ anew = false, waits = false, wait = false }): Promise<Speaker> {
-    const { store, clock } = this.#deps;
-    const until = clock.now() + HAND_OVER_MS;
-    let speaker = await store.speak({ anew, waits });
-    for (; speaker === 'busy' && wait && clock.now() < until; speaker = await store.speak({ anew, waits })) {
-      try { fs.writeFileSync(this.#wanted, ''); } catch { /* the next round */ }
-      await new Promise<void>((resolve) => { this.#deps.timers.set(resolve, WANTED_MS / 4); });
-    }
-    if (typeof speaker !== 'string') return speaker;
-    if (speaker === 'busy') throw new WorkforceError('conflict', 'Another window of Autark on this PC holds your My ID. Open it there.');
-    throw new WorkforceError('unavailable', 'The key of this device cannot be opened right now.');
-  }
-
-  get #wanted(): string { return this.#deps.store.notes + '.wanted'; }
-
   #speak(speaker: Speaker): void {
-    if (this.#stopped) { speaker.release(); throw new WorkforceError('unavailable', 'Autark is closing.'); } // opening the key takes seconds
+    if (this.#stopped) { this.#holder.release(speaker); throw closing(); } // opening the key takes seconds
     const { store, clock, timers, log, card, relay = {}, near } = this.#deps;
     const notes = this.#notes;
     this.#busy = false;
+    this.#sealed = undefined;
     this.#opened = true;
     this.#held = 0;
-    notes.change((kept) => { kept.company = this.#deps.company; delete kept.asking; }); // left by a window that broke off
-    const noted = () => this.#deps.changed();
+    if (this.#timer !== undefined) timers.clear(this.#timer);
+    this.#timer = undefined;
+    notes.change((kept) => { kept.company = this.#deps.company; delete kept.asking; }, 'company'); // left by a window that broke off
+    const noted = () => this.#noted();
     const ways: Way[] = [];
     const links = new Links({
       store, speaker, notes, clock, timers, card, ways, noted, sign: (data) => fromB64url(speaker.sign(data)),
@@ -354,15 +369,15 @@ export class MyIdService {
     });
     const meeting = new PersonMeeting({
       store, speaker, notes, clock, timers, log, ...relay, incoming: (wire) => { void links.answer(wire, 'meeting'); }, changed: noted,
-      ask: (knock) => { this.#joining.hear(knock); }, full: this.#joining.full,
+      ask: (knock) => { this.#joining.hear(knock); }, full: this.#joining.full, reached: this.#joining.reached,
       pins: () => links.pins(), presence: () => links.wake(),
       other: () => { this.#quiet({ keep: true }); this.#speak(speaker); },
     });
-    const { me, root } = this.#look();
-    if (me && root) this.#joining.open({ speaker, meeting, root, me });
+    const { me, root, is } = this.#look();
+    if (me && root && is === 'in') this.#joining.open({ speaker, meeting, root, me });
     const own = me && root ? near?.({
-      asks: this.#joining.asks, long: longOf(root), self: fingerprintOf(fromB64url(me)), known: () => links.known(),
-      incoming: (wire) => links.answer(wire, 'near'), found: () => links.wake(),
+      asks: { ...this.#joining.asks, take: links.takeAsk }, long: longOf(root), self: fingerprintOf(fromB64url(me)), known: () => links.known(),
+      incoming: (wire, address) => links.answer(wire, 'near', address), found: (fp) => links.found(fp),
     }) : undefined;
     this.#joining.near(own);
     if (own) ways.push(own.way);
@@ -373,6 +388,9 @@ export class MyIdService {
     this.#watchFor();
     noted();
   }
+
+  /** Only names, times or who has heard what: the screen may ask again. */
+  #noted(): void { this.#departure.check(); this.#deps.changed(); }
 
   /** Another device removed this one: it has nothing left to tell and lets nobody in. True: so it is. The lock and the connection go
    *  as soon as its last word is with the other side (links.ts, `end`); whatever the person does here meanwhile ends that at once. */
@@ -388,30 +406,29 @@ export class MyIdService {
 
   /** Another process of this PC wants the lock for a press of its own. */
   #watchFor(): void {
-    this.#watch = this.#deps.timers.set(() => {
-      this.#watch = undefined;
-      if (!this.#speaking) return;
-      if (fs.existsSync(this.#wanted) && !this.#joining.run.busy) { // the digits stand on the screen of this window
-        try { fs.rmSync(this.#wanted, { force: true }); } catch { /* next time */ }
-        this.#quiet();
-        this.#busy = true;
-        this.#later(BUSY_MS);
-        this.#deps.changed();
-      } else this.#watchFor();
-    }, WANTED_MS);
+    const free = () => { // not while digits stand on this window, or typed ones wait or are tried here: the other process knows of neither
+      const { run, entry } = this.#joining;
+      return !run.busy && !entry?.waiting && !entry?.checking;
+    };
+    this.#handOver.watch(free, () => {
+      this.#quiet();
+      this.#busy = true;
+      this.#later(BUSY_MS);
+      this.#deps.changed();
+    });
   }
 
   #quiet({ keep = false } = {}): void {
     const now = this.#speaking;
     this.#speaking = undefined;
-    if (this.#watch !== undefined) this.#deps.timers.clear(this.#watch);
-    this.#watch = undefined;
+    this.#departure.stop();
+    this.#handOver.stop();
     if (now) this.#joining.close();
     now?.near?.stop();
     now?.links.stop();
     now?.meeting.stop();
     if (keep || !now) return;
-    if (this.#joining.run.busy) this.#joiner = now.speaker; else now.speaker.release();
+    if (this.#joining.run.busy) this.#joiner = now.speaker; else this.#holder.release(now.speaker);
   }
 
   #later(ms: number): void {
@@ -420,24 +437,13 @@ export class MyIdService {
     this.#timer = this.#deps.timers.set(() => { this.#timer = undefined; void this.start(); }, ms);
   }
 
-  /** What stands beside an entry signed here: who has heard it, and the agent that did it. */
-  #signed(id: string, { agent }: Press): void {
-    this.#notes.change((kept) => { kept.knows[id] = []; if (agent) kept.agents[id] = agent; });
-  }
-
   /** It says so to every device it reaches within a few seconds, because the old key is gone after the new beginning. */
-  async #leave(press: Press): Promise<void> {
-    if (!this.#speaking) this.#speak(await this.#lock({ wait: press.agent !== undefined }));
+  async #leave(agent: string | undefined): Promise<void> {
+    if (!this.#speaking) this.#speak(await this.#holder.take({ wait: agent !== undefined }));
     const { speaker, links } = this.#speaking!;
-    const id = entryId(speaker.leave());
-    this.#signed(id, press);
-    const there = links.pins().filter(({ pub }) => links.online(pub)).map(({ pub }) => pub);
-    links.tell();
-    const { clock, timers } = this.#deps;
-    for (const until = clock.now() + LEAVE_MS; clock.now() < until;) {
-      const knows = this.#notes.read().knows[id] ?? [];
-      if (there.every((key) => knows.includes(key) || !links.online(key))) return; // whoever hears that this device left ends its line
-      await new Promise<void>((resolve) => { timers.set(resolve, 100); });
-    }
+    this.#notes.signed(entryId(speaker.leave()), agent);
+    this.#joining.close();
+    if (this.#departure.start(this.#look())) await this.#departure.tell(links);
+    else this.#quiet();
   }
 }

@@ -1,11 +1,12 @@
-// What went wrong so far, on disk beside the notes (My ID, joining): with two digits every guess is worth 1 in 100, so neither a
-// restart nor another process of this PC that takes over may begin to count anew.
+// What went wrong so far, on disk beside the notes (My ID, joining): the counts go on after a restart, and in another process of
+// this PC that takes over.
 // - The new device: requests for a number that ended with a wrong proof, in a row. After the fifth, typing this number rests for
 //   an hour. "In a row" is since the last completed join; one that ran out or found nobody changes nothing. Another number has a
 //   count of its own.
 // - The older device: requests that were declined, ran out or got wrong digits. After three it no longer rings.
-// - A guess is written down before it is looked at. When that fails, nobody gets the guess (`wrong` says false).
-// Only the process that holds the lock writes here. Owns: these two counts. Never: names, digits, the number itself in plain.
+// - Whether an agent's entry was wrong. From then on no agent of this PC enters, until the person has typed two digits here herself.
+// - A try is written down before the proof is looked at. When that fails, nothing is tried (`wrong` says false).
+// Only the process that holds the lock writes here. Owns: these counts and that mark. Never: names, digits, the number itself in plain.
 
 import { createHash } from 'node:crypto';
 import fs from 'node:fs';
@@ -17,7 +18,7 @@ export const MISSED = 3;
 const MOST_NUMBERS = 32;
 
 interface Row { wrong: number; rest?: number }
-interface Kept { v: 1; missed: number; numbers: Record<string, Row> }
+interface Kept { v: 1; missed: number; typed?: true; numbers: Record<string, Row> }
 
 const nameOf = (number: string): string => createHash('sha256').update(`wf-my-id-tries|${number}`).digest('hex').slice(0, 24);
 const count = (value: unknown): number => Number.isSafeInteger(value) && (value as number) > 0 ? value as number : 0;
@@ -35,9 +36,15 @@ export class Tries {
 
   /** Until when typing this number rests; undefined: it does not. */
   rest(number: string): number | undefined {
-    const rest = this.#read()?.numbers[nameOf(number)]?.rest;
+    const name = nameOf(number);
+    const rest = this.#read()?.numbers[name]?.rest;
     const now = this.#clock.now();
-    return rest !== undefined && rest > now ? Math.min(rest, now + REST_MS) : undefined; // a clock set back makes it no longer
+    if (rest === undefined || rest <= now) return undefined;
+    const most = now + REST_MS;
+    if (rest <= most) return rest;
+    // The clock was set back: an hour from now, written down, or every look would begin a new one.
+    this.#change((kept) => { const row = kept.numbers[name]; if (row) row.rest = most; });
+    return most;
   }
 
   /** Counts one, before the proof is looked at. False: it could not be written, so it must not be looked at. */
@@ -67,10 +74,15 @@ export class Tries {
   // ---------------------------------------------------------------- the older device
 
   get quiet(): boolean { return (this.#read()?.missed ?? 0) >= MISSED; }
-  /** False: it could not be written down, so nobody may guess now. */
-  miss(): boolean { return this.#change((kept) => { kept.missed++; }); }
-  /** The one counted last was nothing the person did wrong. */
-  unmiss(): void { this.#change((kept) => { kept.missed = Math.max(0, kept.missed - 1); }); }
+  /** An agent's entry was wrong, or nobody can tell: the next digits are the person's own. */
+  get onlyTyped(): boolean { const kept = this.#read(); return !kept || kept.typed === true; }
+  /** The person typed two digits here, or what an agent entered was not wrong. */
+  agentsMay(): void { this.#change((kept) => { delete kept.typed; }); }
+
+  /** False: it could not be written down, so nothing is tried now. `agent`: it counts as wrong until `agentsMay`. */
+  miss(agent = false): boolean { return this.#change((kept) => { kept.missed++; if (agent) kept.typed = true; }); }
+  /** The one counted last does not count. */
+  unmiss(): void { this.#change((kept) => { kept.missed = Math.max(0, kept.missed - 1); delete kept.typed; }); }
   /** Somebody came in, or the person opened the code: it rings again. */
   loud(): void { this.#change((kept) => { kept.missed = 0; }); }
 
@@ -82,6 +94,7 @@ export class Tries {
     try {
       const value = JSON.parse(text) as Partial<Kept> | null;
       kept.missed = count(value?.missed);
+      if (value?.typed === true) kept.typed = true;
       for (const [name, row] of Object.entries(value?.numbers ?? {}).slice(0, MOST_NUMBERS)) kept.numbers[name] = { wrong: count(row?.wrong), ...(count(row?.rest) ? { rest: row.rest! } : {}) };
     } catch { /* not ours: it was forced to the disk before it got this name, so no power cut leaves it like that */ }
     return kept;

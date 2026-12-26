@@ -37,6 +37,8 @@ export interface MeetingDeps {
   /** A new device asks to join; `full`: the server had no place left for one. */
   ask(knock: Knock): void;
   full(): void;
+  /** New devices find this one by its number now, or not any more. */
+  reached(at: boolean): void;
   /** The number belonged to somebody else: there is a new key, so this connection is over and a new one is needed. */
   other(): void;
   changed(): void;
@@ -62,7 +64,7 @@ export class PersonMeeting {
       numbersOnly: true, log: deps.log, timers: deps.timers, ...(deps.socket ? { socket: deps.socket } : {}), ...(deps.random ? { random: deps.random } : {}),
       events: {
         changed: () => this.#moved(),
-        hello: () => { this.#have = false; this.#client.setPeers(this.#deps.pins(), false); },
+        hello: () => { this.#have = false; this.#deps.reached(false); this.#client.setPeers(this.#deps.pins(), false); },
         presence: () => this.#deps.presence(),
         incoming: (tunnel) => this.#deps.incoming(tunnel),
         pair: () => Promise.reject(new Error('no pairing here')), // a person's device is asked with `ask`; the server sends it no `pair`
@@ -107,6 +109,7 @@ export class PersonMeeting {
     if (this.#stopped) return;
     const connected = this.#client.state().status === 'connected';
     if (connected === this.#connected) return;
+    if (!connected) this.#deps.reached(false);
     this.#connected = connected;
     this.#round++;
     this.#clear();
@@ -134,6 +137,7 @@ export class PersonMeeting {
     if (!took) return;
     if (took.is === 'have') {
       this.#have = true;
+      this.#deps.reached(true);
       this.refresh();
       this.#say(undefined);
       return;

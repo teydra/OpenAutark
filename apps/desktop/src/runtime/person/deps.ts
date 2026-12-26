@@ -1,0 +1,33 @@
+// What My ID needs from the Autark around it: the record on disk, the clock, this device's name, and the two ways to its others.
+// Owns: the shape only. Never: who fills it in (start.ts; the tests), and what is done with it (service.ts, joining.ts).
+
+import type { Clock, Logger } from '../contracts.ts';
+import type { Timers } from '../devices/mesh.ts';
+import type { RelayClientDeps } from '../devices/rendezvous/relay-shapes.ts';
+import type { Host } from '../host.ts';
+import type { NearFind } from './joining.ts';
+import type { Near, NearHear } from './near.ts';
+import type { Card } from './notes.ts';
+import type { PersonStore } from './store.ts';
+
+export interface MyIdDeps {
+  store: PersonStore;
+  clock: Clock;
+  timers: Timers;
+  log: Logger;
+  /** This company's id, for the other windows; null: the first one of this PC. */
+  company: string | null;
+  card(): Card;
+  /** This device has no other own device beside it in any company (alone.ts). */
+  alone(): boolean;
+  /** Companies of this person on this device. */
+  companies(): number;
+  changed(): void;
+  /** The own network, when this PC may listen there without a question (near.ts). */
+  near?: (hear: NearHear) => Pick<Near, 'way' | 'refresh' | 'stop' | 'places'>;
+  /** Who has a number on the own network (join/near-ask.ts). */
+  nearFind?: NearFind;
+  /** Tells the person that a new device asks while no menu is open (notice.ts). */
+  host?: Pick<Host, 'notify' | 'unnotify'>;
+  relay?: { url?: string; socket?: RelayClientDeps['socket']; random?: () => number };
+}

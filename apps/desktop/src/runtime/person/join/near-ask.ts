@@ -5,8 +5,8 @@
 //   new -> old  GET /ask?n=..&m=..            WebSocket; without the right check value it is closed before it opens
 //   old -> new  { root, entries: [one] }      what the server would say about this one device, checked the same way
 //   new -> old  { t: 'ask', scanned?, e, c }  once; then { t: 'say', c } both ways and { t: 'end', code? }
-// The check value has the number as its key. It keeps the network quiet and is no proof of anything: who listens here can try all
-// numbers against it, as whoever has the number may ask anyway. What lets a device in are the two digits alone.
+// The check value has the number as its key. It keeps the network quiet and proves nothing: what lets a device in are
+// the two digits alone.
 // Owns: these messages, both sides. Never: how many may ask (desk.ts), the listener and its port (near.ts).
 
 import { createHmac, randomBytes, timingSafeEqual } from 'node:crypto';
@@ -30,7 +30,7 @@ const DIAL_MS = 4_000;
 /** So long it listens for answers. */
 const LISTEN_MS = 3_000;
 const AGAIN_MS = 1_000;
-/** More than a home has; anybody on this network can answer. */
+/** So many answers are taken at most, more than a home has devices. */
 const MOST = 8;
 
 const tag = (number: string, text: string): string => createHmac('sha256', number).update(`wf-my-id-near-v1|${text}`).digest('base64url');
@@ -151,7 +151,7 @@ function dial(place: string, number: string, timers: Timers): Promise<Found | un
         timers.clear(timer);
         const idle = timers.set(() => { if (!asked) wire.close(1000); }, FIRST_MS);
         resolve({
-          person,
+          person, near: true,
           ask: async (fp: string, { e, c, scanned }: First) => {
             timers.clear(idle);
             if (asked || talk.over || fp !== person.devices[0]!.fp) throw new Error('This device is not here any more.');

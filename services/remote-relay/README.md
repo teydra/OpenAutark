@@ -69,8 +69,9 @@ What it does:
   person; the device proves with a chain of signatures that it belongs to that person, and whoever searches the number
   gets the same chains and checks them. A number from before never has the same digits. A new device asks one of the
   found devices to let it in (`src/asks.ts`): the server only passes the messages on, for five minutes at most, and a
-  device holds two such requests at a time, from two addresses (scanned ones are not counted). **What is stored** is the number, the hash of the root
-  key it belongs to, and whether it is set up – no device, no address, no name; the addresses that the limits count stay in
+  device holds two such requests at a time, from two addresses (scanned ones are not counted): with both taken the next one
+  gets `full` and the device hears of it, with one free a second one from the same address gets `same_address`. **What is
+  stored** is the number, the hash of the root key it belongs to, and whether it is set up – no device, no address, no name; the addresses that the limits count stay in
   memory. The store is a Firestore database (`src/number-store.ts`): put the service account's JSON file, as it is or in
   base64, into `RELAY_NUMBERS_ACCOUNT` and let nobody but that account read or write there. Without it, or when it does not
   answer, everything else goes on and only new numbers wait. `GET /healthz` shows `numbersOn`.
@@ -146,7 +147,7 @@ with the slow lane) and `src/limits.ts` in its
 | `RELAY_NUMBER_COMMANDS_PER_MINUTE` | 30 | "take it" and "I have it" per client address |
 | `RELAY_MISSES_PER_HOUR` | 30 | searches for a number that nobody answers, per client address; after that it rests for an hour |
 | `RELAY_MAX_NAMED` | 8 | devices named for one number |
-| `RELAY_MAX_NAMED_PER_ADDRESS` | 4 | of those, behind one client address |
+| `RELAY_MAX_NAMED_PER_ADDRESS` | 4 | of those, behind one client address. Never below 4: the app takes an answer with fewer than 4 for complete |
 | `RELAY_ASKS_PER_DEVICE` | 2 | requests to join that a device holds at a time |
 | `RELAY_ASKS_PER_MINUTE` | 30 | requests to join per client address |
 | `RELAY_ASK_MS` | 300000 | how long a request to join lasts |

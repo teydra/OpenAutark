@@ -10,7 +10,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { WorkforceError } from '../../../src/shared/errors.ts';
 import type { ClientScope } from '../../../src/shared/api/protocol.ts';
-import { useOutsideFolder } from '../../../src/runtime/computer/outside.ts';
+import { intoOwnWindow, OUTSIDE_SLACK_MS, useOutsideFolder } from '../../../src/runtime/computer/outside.ts';
 import { watched } from '../../../src/runtime/devices/tools.ts';
 import { pressOf, type AgentRule, type Press } from '../../../src/runtime/person/own-screen.ts';
 import { createHandlerTable } from '../../../src/runtime/rpc/handlers/index.ts';
@@ -18,7 +18,7 @@ import { scopeDenial } from '../../../src/runtime/rpc/table.ts';
 import { longOf, personNumberOf, scanText } from '../../../src/shared/person/index.ts';
 import type { ToolDef } from '../../../src/runtime/tools/types.ts';
 import { open, root, TWO, WINDOW, type Company } from './app.ts';
-import { comesIn, home, type Home } from './homes.ts';
+import { comesIn, home, press as pressed, type Home } from './homes.ts';
 
 const table = createHandlerTable();
 const forbidden = (error: unknown) => error instanceof WorkforceError && error.code === 'forbidden';
@@ -46,7 +46,7 @@ async function desk(t: TestContext): Promise<Desk> {
 /** Every call that needs the person's own press, with params that would do. */
 const NEEDS_A_PRESS = (laptop: Home) => [
   ['myId.remove', { key: laptop.pc.me, asked: [], mine: [] }], ['myId.first', { instead: true }],
-  ['myId.connect', { number: NINE, instead: true }], ['myId.connect', { url: SCANNED, instead: true }], ['myId.again', {}], ['myId.cancel', {}],
+  ['myId.connect', { number: NINE, instead: true }], ['myId.connect', { url: SCANNED, instead: true }], ['myId.again', {}], ['myId.cancel', {}], ['myId.cancel', { waiting: 'pending' }],
   ['myId.enter', { digits: '42' }], ['myId.decline', {}],
 ] as const;
 
@@ -141,16 +141,19 @@ test('what such a door could hand on instead of a press is refused', async (t) =
     await assert.rejects(office.service.join({ number: NINE }, { instead: true }, press), forbidden);
     await assert.rejects(office.service.joinAgain(press), forbidden);
     assert.throws(() => office.service.joinCancel(press), forbidden);
+    assert.throws(() => office.service.joinCancel(press, 'pending'), forbidden);
     await assert.rejects(office.service.enter('42', press), forbidden);
+    await assert.rejects(office.service.agentEnters('42', { at: Date.now(), body: '42' }, press), forbidden);
     await assert.rejects(office.service.decline(press), forbidden);
   }
+  await assert.rejects(office.service.enter('42', pressed('Ida')), forbidden, 'an agent has a way of its own, with what the person said');
   assert.deepEqual(await keys(), was);
 });
 
 /** Who outside runtime/person/ may reach the person's service or key at all, and why. */
 const KNOWN = [
   'calls/live/utterance.ts', // SAYS: the person's words in a call
-  'devices/tools.ts', // asks only whether it is on, to note another device's click
+  'computer/outside.ts', // asks only whether it is on, to note whose hands are on the screen
   'main.ts', // starts it, wakes it, stops it
   'rpc/handlers/chats.ts', // SAYS: the first line of a new chat
   'rpc/handlers/messages.ts', // SAYS: a line in a chat
@@ -162,7 +165,7 @@ const SAYS = ['calls/live/utterance.ts', 'rpc/handlers/chats.ts', 'rpc/handlers/
 test('no other part of the runtime reaches the person\'s service or key: a new one is a decision, made here', () => {
   const src = path.resolve(import.meta.dirname, '../../../src/runtime');
   // shared/person is the bare rule of the list: it holds no key and no service.
-  const reaches = /from '[^']*(?<!shared)\/person\/|import\('[^']*(?<!shared)\/person\/|\b(services|s|parts|ctx)\.myId\b/;
+  const reaches = /from '[^']*(?<!shared)\/person\/|import\('[^']*(?<!shared)\/person\/|\b(services|s|parts|ctx)\??\.myId\b/;
   const found = (readdirSync(src, { recursive: true }) as string[]).map((name) => name.replaceAll('\\', '/'))
     .filter((name) => name.endsWith('.ts') && !name.startsWith('person/') && reaches.test(readFileSync(path.join(src, name), 'utf8')));
   assert.deepEqual(found.sort(), KNOWN);
@@ -204,9 +207,41 @@ test('another company\'s process carried that click: its note counts here too', 
   assert.equal((await keys()).length, 2);
 });
 
-test('looking from another device locks nobody out, and neither does this PC\'s own agent at work', async (t) => {
+test('looking from another device locks nobody out, and neither does this PC\'s own agent at work in another window', async (t) => {
   const { app, laptop } = await desk(t);
   await clicks(app, 'Ben PC', 'computer.ui_tree')();
-  await clicks(app, undefined)();
+  // Its step runs while the person presses here: computer/own-window.ts notes only what goes into Autark's own window.
+  await clicks(app, undefined)(async () => {
+    assert.deepEqual(await app.call('myId.remove', { key: laptop.pc.me, asked: [], mine: [] }, WINDOW), { ok: true });
+  });
+});
+
+const agentHere = (error: unknown) => forbidden(error) && /^An agent is working in Autark's window right now.*devices\.add_mine/.test((error as Error).message);
+
+test('an agent that works in this very window is not the person: not while its input goes out, and not a moment later', async (t) => {
+  const { app, laptop, office, keys } = await desk(t);
+  const was = await keys();
+  const none = async () => { for (const [method, params] of NEEDS_A_PRESS(laptop)) await assert.rejects(app.call(method, params, WINDOW), agentHere, method); };
+  await intoOwnWindow(none);
+  await none();
+  assert.deepEqual(await keys(), was);
+  const { is, joining } = await office.get();
+  assert.deepEqual({ is, joining }, { is: 'in', joining: undefined });
+});
+
+test('and once it has stopped for a few seconds the person\'s press counts again', async (t) => {
+  const { app, laptop, office, keys } = await desk(t);
+  const then = Date.now() - OUTSIDE_SLACK_MS - 1;
+  await intoOwnWindow(() => {}, () => then);
   assert.deepEqual(await app.call('myId.remove', { key: laptop.pc.me, asked: [], mine: [] }, WINDOW), { ok: true });
+  assert.deepEqual(await keys(), [office.pc.me]);
+});
+
+test('an agent of another company\'s process that works in this window: its note counts here too', async (t) => {
+  const { app, laptop, keys } = await desk(t);
+  const folder = path.join(outside, String(round));
+  await intoOwnWindow(() => {});
+  useOutsideFolder(folder); // this process remembers nothing itself
+  for (const [method, params] of NEEDS_A_PRESS(laptop)) await assert.rejects(app.call(method, params, WINDOW), agentHere, method);
+  assert.equal((await keys()).length, 2);
 });

@@ -28,13 +28,16 @@ export interface Home {
   get(): Promise<MyId>;
   /** Autark ends and starts again; `more` changes what it finds. */
   restart(more?: Partial<MyIdDeps>): Promise<void>;
+  /** Another Autark on the same PC, with the same record; nothing runs before `start`. */
+  beside(more?: Partial<MyIdDeps>): Home;
   stop(): void;
 }
 
 /** A PC with the service on it; nothing runs before `start`. */
 export async function home(t: TestContext, name: string, at: Server | undefined, more: Partial<MyIdDeps> = {}): Promise<Home> {
   let self: Home | undefined;
-  t.after(() => self?.stop()); // before the folder goes (pcs.ts)
+  const others: MyIdService[] = [];
+  t.after(() => { self?.stop(); for (const one of others) one.stop(); }); // before the folder goes (pcs.ts)
   const one = await pc(t, name);
   one.speaker.release();
   one.now = Date.now;
@@ -53,6 +56,7 @@ export async function home(t: TestContext, name: string, at: Server | undefined,
     pc: one, service: made({}), lines, events: 0,
     get: () => self!.service.get(),
     restart: async (extra = {}) => { self!.service.stop(); self!.service = made(extra); await self!.service.start(); },
+    beside: (extra = {}) => { const service = made(extra); others.push(service); return { ...self!, service, get: () => service.get(), stop: () => service.stop() }; },
     stop: () => self!.service.stop(),
   };
   return self;
