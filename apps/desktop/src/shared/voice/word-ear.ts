@@ -123,7 +123,7 @@ export class WordEar {
   private readonly point: Layer[] = [];
   /** So many of the latest rows decide what next() answers. */
   private readonly reach: number;
-  private readonly window = new Float32Array(WINDOW);
+  private readonly frame = new Float32Array(WINDOW);
   private filled = 0;
   private readonly re = new Float32Array(WINDOW);
   private readonly im = new Float32Array(WINDOW);
@@ -162,10 +162,10 @@ export class WordEar {
 
   /** The next sample; every 20 ms the numbers of the last 32 ms (the same array each time), else null. */
   add(sample: number): Float32Array | null {
-    this.window[this.filled++] = sample / 32768;
+    this.frame[this.filled++] = sample / 32768;
     if (this.filled < WINDOW) return null;
     this.numbers();
-    this.window.copyWithin(0, HOP);
+    this.frame.copyWithin(0, HOP);
     this.filled = WINDOW - HOP;
     return this.row;
   }
@@ -197,9 +197,9 @@ export class WordEar {
 
   // The window as it stands, as the net wants it (front.py's bytes over 64), into `row`.
   private numbers(): void {
-    const { re, im, window, level, row } = this;
+    const { re, im, frame, level, row } = this;
     for (let i = 0; i < WINDOW; i++) {
-      re[REVERSED[i]!] = window[i]! * HANN[i]!;
+      re[REVERSED[i]!] = frame[i]! * HANN[i]!;
       im[REVERSED[i]!] = 0;
     }
     for (let size = 2; size <= WINDOW; size *= 2) {
