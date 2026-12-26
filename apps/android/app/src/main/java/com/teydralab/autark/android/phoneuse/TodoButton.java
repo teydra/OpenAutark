@@ -3731,12 +3731,12 @@ final class TodoButton {
 
     /** Back to the dot; the text, the shots and the files stay for the next opening;
      *  a running audio recording is attached. 26.12.2026 (Stanislaus): a dictation records on – the dot shows it
-     *  (renderTake), the panel's mic ends it. Only a "Hey Autark" turn's take ends with the panel. */
+     *  (renderTake), the panel's mic ends it. Only a take "Hey Autark" began ends with the panel. */
     private void collapse() {
         closeCamera(); // a running video is kept
         cameraOnAttach = false;
         leaveCallTake(); // closed while it listened for whom: no call, the words wait in the draft
-        if (talk != null) finishDictation();
+        if (talk != null || dictation != null && dictation == wakeWords) finishDictation(); // "Hey Autark" may be a false start
         stopAudio(true);
         show(Look.DOT);
     }
