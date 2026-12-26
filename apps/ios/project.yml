@@ -234,6 +234,22 @@ targets:
         GENERATE_INFOPLIST_FILE: YES
         TARGETED_DEVICE_FAMILY: "1"
         CODE_SIGN_STYLE: Automatic
+  LabTests:
+    type: bundle.ui-testing
+    platform: iOS
+    sources: [lab]
+    dependencies:
+      - target: Autark
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: com.teydralab.autark.labtests
+        PRODUCT_NAME: LabTests
+        GENERATE_INFOPLIST_FILE: YES
+        TARGETED_DEVICE_FAMILY: "1"
+        CODE_SIGN_STYLE: Automatic
+        CLANG_ENABLE_OBJC_ARC: YES
+        SWIFT_OBJC_BRIDGING_HEADER: lab/Lock.h
+
 schemes:
   Autark:
     build:
@@ -274,3 +290,16 @@ schemes:
       gatherCoverageData: false
       targets:
         - name: AutarkE2EUITests
+  Lab:
+    build:
+      targets:
+        Autark: all
+        AutarkCore: all
+        AutarkWidgets: all
+        AutarkShare: all
+        LabTests: [test]
+    test:
+      config: Debug
+      gatherCoverageData: false
+      targets:
+        - name: LabTests

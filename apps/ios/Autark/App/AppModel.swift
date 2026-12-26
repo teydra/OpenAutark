@@ -72,7 +72,7 @@ final class AppModel: ObservableObject {
     /// The app's one model: the SwiftUI scene and the App Intents (which may launch the app in the background) share it.
     static let shared: AppModel = ProcessInfo.processInfo.environment["XCTestConfigurationFilePath"] != nil
         ? AppModel()
-        : AppModel(notices: SystemNoticeCenter(), pushPlatform: SystemPushPlatform())
+        : LabWorld.model()
 
     /// How long a phone without a certificate waits for a device of the company to remove its row (Android's FORGET_PC_MS).
     static let forgetOnPcMs = 3_000
