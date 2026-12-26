@@ -114,11 +114,9 @@ public final class WakeProofTest {
         Asked over = new Asked("Autark", "Autark ist echt", "Autark ist echt gut geworden, finde ich");
         check(!look(talk, over).call && over.did.contains("meant Autark ist echt gut geworden, finde ich"), "talk about Autark: the PC hears the whole of it: " + over.did);
         check(talk.waited() == WakeProof.MOST_MS, "and not for ever: " + talk.waited());
-        for (String unsure : new String[] { "unsure", null }) {
-            over = new Asked("Autark", "Autark ist echt", "Autark ist echt gut");
-            over.meant = unsure;
-            check(!look(new Said(4_000, 6_000), over).call, "in doubt the bare name is none: " + unsure);
-        }
+        over = new Asked("Autark", "Autark ist echt", "Autark ist echt gut");
+        over.meant = "unsure";
+        check(!look(new Said(4_000, 6_000), over).call, "in doubt the bare name is none");
         over.meant = "yes";
         over.texts = 0;
         WakeProof.Answer answer = look(new Said(4_000, 6_000), over);
@@ -145,6 +143,12 @@ public final class WakeProofTest {
         check(look(new Said(3_500, 6_000), late) == WakeProof.OPEN && late.judged(), "near the words, and no judgement: it wakes, the take checks itself");
         late = new Asked("Hey Ottawa.", null, null);
         check(look(new Said(3_500, 6_000), late) == WakeProof.OPEN, "the same when only the name alone could be heard");
+        late = new Asked("Autark, ruf", "Autark, ruf Thomas", "Autark, ruf Thomas an");
+        late.meant = null;
+        check(look(new Said(3_500, 6_000), late) == WakeProof.OPEN, "a request behind the bare name is not lost when no PC judges it");
+        Asked cut = new Asked(null, null, null);
+        cut.reachable = false;
+        check(look(new Said(0, 0), cut) == WakeProof.OPEN && cut.did.isEmpty(), "a cut without a voice is nobody's answer: " + cut.did);
         Asked talk = new Asked("Wir ernähren", "Wir ernähren uns", "Wir ernähren uns hauptsächlich von Gemüse");
         talk.refuses = true;
         check(look(new Said(3_500, 6_000), talk) == WakeProof.NONE, "talk far from them is none without the PC");

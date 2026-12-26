@@ -192,13 +192,13 @@ where it would have begun, so nothing said is lost. When the net becomes certain
 
 The look asks what the text check asks, only earlier, and ends with the first answer:
 
-1. The name alone, cut out three times: is it written down as the words? Then it was a call, and the look is over.
+1. Only the words themselves, cut out of the sound in three lengths: are they written down as "Hey Autark"? Then it was a call, and the look is over.
 2. The first seconds as one text: do they hold the words? Near them ("Hey Ottawa, …"), the small model on the PC is asked, as before.
-3. All that was said up to a pause of 0.7 s, 3.5 s at most: the PC judges whether it was meant for Autark. A clear no: nothing happens. In doubt, or without an answer, it
-   counts only when the text is near the words.
+3. All that was said up to a pause of 0.7 s, 3.5 s at most: the PC judges whether it was meant for Autark. A clear no: nothing
+   happens. In doubt it counts only when the text is near the words, greeting included. When no PC answers, near the words is enough.
 
-For these hits the bare name does not count by itself: "Autark" and nothing behind it is let go, "Autark, ruf Thomas an" goes to the PC. "Hey Alter" is no call
-either (`WakeWord.called`, `bare`). The text of a take that has begun is read as before. With no PC and no plan to ask, every hit counts as it did before.
+For these hits the name without its "Hey" does not count by itself: "Autark" and nothing behind it is let go, "Autark, ruf Thomas an" goes to the PC. "Hey Alter"
+is no call either (`WakeWord.called`, `bare`). The text of a take that has begun is read as before. With no PC and no plan to ask, every hit counts as it did before.
 The phone's log counts them: `3 looked at first, 2 of them no call`.
 
 Starts of today's ear on the same recordings, before → those the phone still answers at once; the rest is looked at first:
@@ -207,7 +207,7 @@ Starts of today's ear on the same recordings, before → those the phone still a
 |---|---|---|
 | talk, 1.7 hours | 18 → **4** | 14 → **4** |
 | music, 4.2 hours | 19 → **1** | 14 → **1** |
-| breaths and coughs, 334 pieces of the 32 hours above | 24 → **4** | 21 → **4** |
+| breaths and coughs, the 334 pieces of the 32 hours above, each counted by itself | 24 → **4** | 21 → **4** |
 | "Autark" alone, 45 voices | 14 → **1** | 11 → **1** |
 | "Hey Alter", 45 voices | 29 → **4** | 29 → **4** |
 | 400 names and words that sound like it | 34 → **7** | 23 → **7** |
@@ -216,23 +216,24 @@ Starts of today's ear on the same recordings, before → those the phone still a
 | the same calls in a room that echoes | 86 → 10 | 70 → 10 |
 | 37 soft calls at three rooms and four loudnesses, 444 tries | 309 → 238 | 304 → 238 |
 
-So in talk and music the phone answers a wrong hit at once 0.8 times an hour instead of 6.2 (locked). No call is missed by the ear that it heard before: the limits and
+So in talk and music the phone answers a wrong hit at once 0.8 times an hour instead of 6.2 (locked). The ear hears every call it heard before: the limits and
 the gate are the same. A call that is far away or very soft is answered later, by the time the look takes.
 
 What the look then finds, by the texts of 445 hits written down earlier (the net at 0.58, a recognizer on a PC):
 
-| Hits | Texts that prove the call, before → now | Near the words, the PC is asked | The PC judges the whole | Let go |
+| Hits | Taken as a call by the text, before → now | Near the words, the PC is asked | The PC judges the whole | Let go |
 |---|---|---|---|---|
 | 139 calls, quiet and in a room | 135 → 135 | 4 → 4 | 0 | 0 |
 | 283 calls over a television or music | 169 → 167 | 38 → 37 | 55 | 24 |
 | 23 names and words that sound like it | 1 → 1 | 16 → 16 | 6 | 0 |
 
-The two calls that lose their proof were written down as the bare name. Of the 79 in the last two columns 76 were thrown away before as well. How many of the talk and music hits the
+The two calls that lose their proof were written down as the bare name. Of the 79 in the last two columns 76 were thrown away before as well, so up to 3 of the 283
+over a television or music can be lost now. For the soft calls this was not counted. How many of the talk and music hits the
 look lets through is not counted on these recordings. The text check alone kept none of them in the 8.5 hours
-of the table further up, and one of 150 in a longer count of 18.3 hours of talk.
+of the table further up, and one of the 150 of another count, over 18.3 hours of talk.
 
-0.93 was chosen on these recordings, so they are no test of it; every second one taken by itself says the same (0.90 answers 5 of the bare names at once instead of 1, 0.95 takes 18 more
-soft calls to the look). It belongs to this net, like the numbers above.
+0.93 was chosen on these recordings, so they are no test of it; each half of them taken by itself gives the same value (at 0.90, 5 of the 45 "Autark" alone would be answered
+at once instead of 1; at 0.95, 18 more soft calls would have to be looked at first). It belongs to this net, like the numbers above.
 
 What it costs: a hit at 0.93 or more waits for the look for a voice too, 60 to 140 ms on two PCs; before, 0.9 was enough without one. And the sound of a hit that is
 no call goes to the recognizer while the phone shows nothing; before, it went there as well, and the phone had vibrated. Not measured: how long a look takes on a phone, and a real

@@ -100,10 +100,11 @@ final class WakeProof {
         /** The sound so far, made louder where the call was soft. */
         private short[] loud = new short[0];
         private Lift lift;
-        /** The next cut of the name nobody heard yet, what the ones before were written down as, and whether anybody spoke in one. */
+        /** The next cut of the name nobody heard yet, what the ones before were written down as, whether anybody spoke in one, and
+         *  whether anybody could hear one: a cut without a voice is written down as nothing without being asked. */
         private int cut;
         private final List<String> written = new ArrayList<>();
-        private boolean alone, voice;
+        private boolean alone, voice, answered;
 
         Look(Sound sound, Help help) {
             this.sound = sound;
@@ -116,12 +117,12 @@ final class WakeProof {
             for (int[] piece : WakeCheck.CUTS) longest = Math.max(longest, piece[1]);
             more(SpokenAudio.samples(longest));
             if (names(true)) return call(null, false);
-            if (written.isEmpty() && !help.reachable()) return OPEN; // no plan and no PC: waiting brings nobody
+            if (!answered && !help.reachable()) return OPEN; // no plan and no PC: waiting brings nobody
             if (cut == WakeCheck.CUTS.length && !voice) return NONE;
             more(SpokenAudio.samples(AFTER_MS));
             String first = heard();
             if (first != null && WakeWord.called(first) || names(false)) return call(first, false);
-            if (first == null && written.isEmpty()) return OPEN;
+            if (first == null && !answered) return OPEN;
             if (near(first)) {
                 Boolean named = named(first);
                 if (named == null) return OPEN;
@@ -137,8 +138,8 @@ final class WakeProof {
             if (all.trim().isEmpty() || WakeWord.bareAlone(all)) return NONE;
             String meant = meant(all);
             if ("yes".equals(meant)) return call(all, WakeWord.near(all));
-            if ("no".equals(meant) || !near(all)) return NONE;
-            return meant == null ? OPEN : call(all, true);
+            if (meant == null) return WakeWord.near(all) ? OPEN : NONE; // no PC judges it: the bare name with a request behind it counts as before
+            return "no".equals(meant) || !near(all) ? NONE : call(all, true);
         }
 
         private Answer call(String first, boolean bent) { return new Answer(true, true, alone, List.copyOf(written), first, bent); }
@@ -163,7 +164,7 @@ final class WakeProof {
             while (cut < WakeCheck.CUTS.length && !(early && sound.since() >= SpokenAudio.samples(AFTER_MS))) {
                 byte[] name = WakeCheck.name(loud, hit, WakeCheck.CUTS[cut][0], WakeCheck.CUTS[cut][1]);
                 String said;
-                try { said = name == null ? "" : help.hear(name); }
+                try { said = name == null ? "" : help.hear(name); answered |= name != null; }
                 catch (HeldAudio.Unheard nobody) { return false; } // the PC's model may still be waking: once more behind the first seconds
                 cut++;
                 voice |= name != null;
@@ -194,7 +195,7 @@ final class WakeProof {
         }
 
         private boolean nearly() {
-            for (String said : written) if (near(said)) return true;
+            for (String said : written) if (WakeWord.near(said)) return true;
             return false;
         }
 
