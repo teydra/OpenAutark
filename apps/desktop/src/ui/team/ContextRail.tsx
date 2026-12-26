@@ -94,9 +94,15 @@ export function ContextRail({ root, areas, sections, tools, stops }: RailProps) 
     const sized = new ResizeObserver(() => { cancelAnimationFrame(sizing); sizing = requestAnimationFrame(measure); });
     for (const node of [box, named.current!, track.current!]) sized.observe(node);
     // Whoever scrolls by hand while a jump still holds its block has the say: a wheel, a press on the text or the scrollbar,
-    // a key that scrolls. A press on the rail is a jump of its own, and so is a key the ticks took.
-    const letGo = () => { cancelAnimationFrame(jumping.current); jumping.current = 0; };
-    const onPress = (event: Event) => { if (!(event.target as Element).closest('.ctx-rail')) letGo(); };
+    // a key that scrolls. Only ticks jump on pointerdown; a swipe may start over a button without ever clicking it.
+    const letGo = () => {
+      if (!jumping.current) return;
+      cancelAnimationFrame(jumping.current);
+      jumping.current = 0;
+      pressed.current = undefined; // a scroll straight to the bottom must not keep the interrupted stop marked
+      onScroll();
+    };
+    const onPress = (event: Event) => { if (!(event.target as Element).closest('.ctx-ticks')) letGo(); };
     const onKey = (event: KeyboardEvent) => { if (SCROLLS.has(event.key) && !event.defaultPrevented) letGo(); };
     box.addEventListener('scroll', onScroll, { passive: true });
     box.addEventListener('wheel', letGo, { passive: true });
