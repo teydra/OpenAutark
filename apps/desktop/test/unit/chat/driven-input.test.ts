@@ -72,10 +72,20 @@ test('RPC messages.send: a line typed by an agent into the window or the phone a
   const bubble = await phone.call<Message>('messages.send', { conversationId: chat.id, body: 'bubble test', via: 'phone' });
   assert.equal(bubble.authorKind, 'agent');
   assert.equal(bubble.authorId, 'ag_sara');
-  assert.equal((await phone.request('messages.send', input)).error?.code, 'forbidden');
+  const fromPhone = { ...input, clientId: 'phone-replay' };
+  assert.equal((await phone.request('messages.send', fromPhone)).error?.code, 'forbidden');
   assert.equal(f.chats.messages(chat.id).some((m) => m.body === input.body), false);
 
-  resetDriven();
+  resetDriven(); // The first reply was lost. Even after the typing has expired, a retry is not consent.
+  const reopened = new TestClient(f.server, OWNER);
+  for (const draft of [input, fromPhone]) {
+    const replay = await reopened.request('messages.send', draft);
+    assert.equal(replay.error?.code, 'forbidden');
+    assert.equal(replay.error?.details?.agentId, 'ag_sara');
+  }
+  assert.equal(f.chats.messages(chat.id).some((m) => m.body === input.body), false);
+  const reviewed = await reopened.call<Message>('messages.send', { ...input, clientId: 'after-review' });
+  assert.equal(reviewed.authorId, HUMAN_ID);
   const own = await window.call<Message>('messages.send', { conversationId: chat.id, body: 'stop, nimm lieber den zweiten Link' });
   assert.equal(own.authorKind, 'human');
   assert.equal(own.authorId, HUMAN_ID);

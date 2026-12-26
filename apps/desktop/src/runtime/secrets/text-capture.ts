@@ -26,7 +26,7 @@ import { appRanges, findKeys, inHandle } from '../../shared/secrets/token-patter
 import { ownChats, type OwnDeps } from '../chat/own-pair.ts';
 import type { RuntimeServices } from '../contracts.ts';
 import { actorOf } from '../rpc/actor.ts';
-import { checkChatTarget } from '../rpc/chat-target.ts';
+import { checkChatTarget, screenAuthor } from '../rpc/chat-target.ts';
 import { id, input, optText } from '../rpc/params.ts';
 import type { Handler, HandlerTable, MethodSpec } from '../rpc/table.ts';
 import type { JsonSchema } from '../tools/types.ts';
@@ -176,7 +176,7 @@ export function showHandleIn(s: Services, message: Message, value: string, secre
  */
 export function addKeysSaved<M extends 'messages.send' | 'messages.edit'>(table: HandlerTable, method: M, params: JsonSchema, handler: Handler<M>, spec: Pick<MethodSpec, 'person'> = {}): void {
   table.add(method, { agent: 'open', ...spec, params }, (params, ctx) => { // a chat line: the team's own work
-    const o = (params ?? {}) as unknown as { body?: unknown; conversationId?: unknown; chatRef?: unknown; id?: unknown; marks?: unknown };
+    const o = (params ?? {}) as unknown as { body?: unknown; conversationId?: unknown; chatRef?: unknown; clientId?: unknown; id?: unknown; marks?: unknown };
     const agents = ctx.scope.kind === 'owner' && (ctx.scope.agentId !== undefined || ctx.scope.plugin !== undefined); // a plugin's line is its own too
     // Only the owner's own lines (his window, his phones): a person of the organisation's text never goes into his catalog.
     if (agents || (ctx.scope.kind !== 'owner' && ctx.scope.kind !== 'device') || typeof o.body !== 'string' || !findKeys(o.body).length) return handler(params, ctx);
@@ -188,6 +188,7 @@ export function addKeysSaved<M extends 'messages.send' | 'messages.edit'>(table:
     const check = () => {
       actorOf(ctx).mayAct(conversationId); // another CEO's own chat takes no line from here
       checkChatTarget(ctx.services, conversationId, chatRef);
+      if (chatRef !== undefined) screenAuthor(ctx, chatRef, o.clientId);
     };
     check();
     return saveKeysIn(ctx.services, o.body, conversationId, chatRef === undefined ? undefined : check).then(({ text }) => {
