@@ -105,7 +105,11 @@ async function company(t: TestContext, companies: { first: string; dir: string }
   return {
     app, dataDir, db: h.db, heard, ran, opened, removed, runtimeFile, rpc, call,
     /** The names its agent's companies.list gives. */
-    listed: async () => (JSON.parse(textOf(await call('companies.list'))) as { companies: Array<{ name: string }> }).companies.map((entry) => entry.name),
+    listed: async () => {
+      const answer = textOf(await call('companies.list'));
+      assert.match(answer, /^\s*\{/, 'companies.list answered with a list, not an error');
+      return (JSON.parse(answer) as { companies: Array<{ name: string }> }).companies.map((entry) => entry.name);
+    },
     /** What its agent hears that runs a tool in the company it names. */
     into: async (wanted: string) => textOf(await call('tools.call', { name: 'notes.jot', args: {}, company: wanted })),
     tools: () => heard.filter((frame) => frame.method === 'companies.tool').map((frame) => frame.params),
@@ -412,6 +416,8 @@ test('the company methods: an agent and a script see their own user\'s companies
   await studio.rpc('companies.open', { create: true }, AGENT);
   await studio.rpc('companies.open', { id: 'company-2' }, WINDOW);
   assert.deepEqual(studio.opened, [{ id: 'company-3' }, { id: 'company-4', create: true }, { id: 'company-2' }], 'a new one is its own user\'s (rpc/new-company-user.test.ts)');
+  await studio.rpc('companies.open', { id: 'company-9', create: true }, WINDOW);
+  assert.deepEqual(studio.opened.at(-1), { id: 'company-9', create: true }, 'the person can name a folder not yet in the list');
   await studio.rpc('companies.remove', { id: 'company-3' }, AGENT);
   await studio.rpc('companies.remove', { id: 'company-2' }, WINDOW);
   await works.rpc('companies.remove', { id: 'company-2' }, SCRIPT);
