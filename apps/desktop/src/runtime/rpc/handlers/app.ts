@@ -81,6 +81,15 @@ export function register(table: HandlerTable): void {
   } }, (params, ctx) => {
     return ctx.extras.voice.localModels();
   });
+  table.add('voice.hearWake', { agent: 'person', params: {
+    type: 'object',
+    description: 'reads one short take of this PC\'s "Hey Autark" listener with the local speech model; nothing is stored or sent anywhere.',
+    properties: { wav: { type: ['string', 'null'], maxLength: 700_000 } },
+    additionalProperties: false,
+  } }, async (params, ctx) => {
+    if (ctx.scope.kind === 'device') throw new WorkforceError('forbidden', 'Only Autark on this PC listens for its own words.');
+    return { text: await ctx.extras.voice.hearLocal(Buffer.from(text(input(params), 'wav', { max: 700_000 }), 'base64')) };
+  });
   table.add('voice.pullLocal', { agent: 'setup', secure: true, params: {
     type: 'object',
     description: 'downloads a local speech model (sha256-checked) and chooses it; progress arrives as `voice.pull`.',

@@ -492,7 +492,7 @@ final class TodoButton {
     /** BubbleSettings (or the gear strip) changed the lock-screen choice: the bubble follows at once. Held here: the
      *  preferences keep only a weak reference to it. */
     private final SharedPreferences.OnSharedPreferenceChangeListener lockChoice = (preferences, key) -> {
-        boolean lock = BubbleLock.KEY.equals(key) || BubbleLock.OLD_EAR.equals(key);
+        boolean lock = BubbleLock.KEY.equals(key) || BubbleLock.OLD_EAR.equals(key) || BubbleLock.CALLS_KEY.equals(key);
         if (lock) {
             BubbleTyping.lockChanged(false);
             main.post(this::lockChoiceChanged);
@@ -1085,10 +1085,12 @@ final class TodoButton {
             dropOver();
             if (wakeTake) stopWake();
             dropSentPage();
+            endCards();
             main.post(() -> putAway());
         }
         if (opening) {
             hearApp();
+            openedOver = place.getBoolean(HeyHint.SEEN, false) ? "" : frontPackage(); // before a window of the panel's own is there
             if (!locked() && !cameraOnAttach) { over = new BubbleOver(service, windows); standIn(over); }
         }
         root.setVisibility((next == Look.PANEL && over == null) || (dodging && next == Look.TAB) ? View.GONE : View.VISIBLE); // the dodge: hidden in the open app
@@ -1131,6 +1133,7 @@ final class TodoButton {
         spotHeight = -1; // the panel starts standing; keepSend measures it now and every change after that moves its top
         keepSend();
         if (!opening) return;
+        loadSoon();
         if (over == null) { BubbleTyping.begin(service, host); return; }
         over.grow(closeIcon);
         turnMark(true, BubbleTyping.GROW_MS);
@@ -2045,6 +2048,8 @@ final class TodoButton {
         background.setColor(PANEL_BG);
         background.setCornerRadius(dp(16));
         view.setBackground(background); // opaque, and no alpha on the panel: nothing below shows through
+        cards = new BubbleCards(service); // the first "Hey Autark" and meetings soon, over everything else
+        view.addView(cards, new LinearLayout.LayoutParams(-1, -2));
         // above the head: the quick area the arrow opens
         quick = new LinearLayout(service);
         quick.setOrientation(LinearLayout.VERTICAL);
@@ -2165,6 +2170,88 @@ final class TodoButton {
         say(callSaid); // a panel opened again during its call says whom it speaks with
         renderHead();
         return view;
+    }
+
+    // ------------------------------------------------------------------ the cards: the first "Hey Autark" and meetings soon
+
+    private BubbleCards cards;
+    /** The package the panel opened over (the hint is for the home screen), and when the hint showed. */
+    private String openedOver = "";
+    private long hintShownAt;
+    private int soonRound;
+
+    private String frontPackage() {
+        android.view.accessibility.AccessibilityNodeInfo front = service.getRootInActiveWindow();
+        return front == null || front.getPackageName() == null ? "" : front.getPackageName().toString();
+    }
+
+    /** "Hey Autark" listens: the first time on the home screen a card says what can be said. It only lies above; the take goes on. */
+    private void showHint() {
+        if (cards == null || look != Look.PANEL || cards.hinting()
+                || !HeyHint.due(place.getBoolean(HeyHint.SEEN, false), guarded(), openedOver, service.homePackage())) return;
+        int before = panelHeight();
+        cards.showHint(HeyHint.german(language()), () -> endHint(true));
+        hintShownAt = SystemClock.elapsedRealtime();
+        moveBy(before);
+    }
+
+    private void endHint(boolean tapped) {
+        if (cards == null || !cards.hinting()) return;
+        if (HeyHint.read(SystemClock.elapsedRealtime() - hintShownAt, tapped)) place.edit().putBoolean(HeyHint.SEEN, true).apply();
+        int before = panelHeight();
+        cards.hideHint();
+        moveBy(before);
+    }
+
+    /** The open panel asks the PC what starts soon. An older PC without any of it, no link or the lock show nothing. */
+    private void loadSoon() {
+        int round = ++soonRound;
+        UseLink link = UseLink.linked();
+        if (link == null || !BubbleLock.readable(locked())) return;
+        try {
+            quickWork.execute(() -> {
+                try {
+                    List<SoonMeetings.Meeting> found = SoonMeetings.load((method, query) -> link.request(method, query, QUICK_MS), System.currentTimeMillis());
+                    main.post(() -> showSoon(round, found));
+                } catch (InterruptedException stop) { Thread.currentThread().interrupt(); }
+                catch (Exception refused) { /* no card */ }
+            });
+        } catch (java.util.concurrent.RejectedExecutionException gone) { /* the button is closing */ }
+    }
+
+    private void showSoon(int round, List<SoonMeetings.Meeting> found) {
+        if (round != soonRound || closed || look != Look.PANEL || cards == null || !BubbleLock.readable(locked())) return;
+        int before = panelHeight();
+        cards.showMeetings(found, System.currentTimeMillis(), HeyHint.german(language()), this::joinMeeting);
+        moveBy(before);
+    }
+
+    /** The person's tap, nothing else, joins. */
+    private void joinMeeting(SoonMeetings.Meeting meeting) {
+        if (aiTap()) return;
+        if (meeting.room != null) { joinRoom(meeting); return; }
+        if (!UnlockThen.open(service, new Intent(Intent.ACTION_VIEW, android.net.Uri.parse(meeting.url)))) { say("No app on this phone opens that link."); return; }
+        collapse();
+    }
+
+    /** An Autark meeting is its chat's call: the Call button's way there, which joins the one that runs. */
+    private void joinRoom(SoonMeetings.Meeting meeting) {
+        if (busy || locked()) return;
+        if (DotCall.PHONE.active()) { say("A call is already running."); return; }
+        if (!Mic.allowed(service)) { withMic(() -> joinMeeting(meeting)); return; }
+        UseLink link = UseLink.linked();
+        if (link == null || !link.reachable()) { say(UseLink.UNLINKED); return; }
+        String route = PhoneRoutes.call(meeting.room);
+        if (route == null) { say("This meeting cannot be joined from here."); return; }
+        spokenCall = false;
+        startCall(link, meeting.room, meeting.title, route, look == Look.PANEL);
+    }
+
+    /** The panel closes: a hint that was barely there comes again, and the next opening asks anew. */
+    private void endCards() {
+        soonRound++;
+        endHint(false);
+        if (cards != null) cards.hideMeetings();
     }
 
     // ------------------------------------------------------------------ the quick area
@@ -2910,6 +2997,8 @@ final class TodoButton {
     private void renderSettings() {
         // R27 (#83): the gear's strip changes everything in place – a tap moves the lock-screen choice on, no dialog
         quick.addView(quickRow(BubbleLock.row(lockChoiceNow()), this::cycleLock, true));
+        // the same setting's second half: a tap opens its dialog, which warns before calls are allowed (BubbleSettings)
+        quick.addView(quickRow(BubbleLock.callsRow(place.getString(BubbleLock.CALLS_KEY, null)), this::openLockSettings, true));
         // 28.11.2026 "Include phone audio": a tap switches it; where Android cannot, the row only says so (greyed)
         if (PhoneAudio.available()) quick.addView(quickRow(PhoneAudioText.row(PhoneAudio.on(service)), this::togglePhoneAudio, true));
         else quick.addView(quickRow(PhoneAudioText.row(false), null, false));
@@ -3073,6 +3162,13 @@ final class TodoButton {
         if (locked()) { say(UNLOCK); return; }
         BubbleSettings.choose(place, BubbleLock.next(lockChoiceNow()));
         switched(); // the row shows the new choice; no explaining sentence (the owner, 20.12.2026)
+    }
+
+    /** The lock-screen dialog – unlocked only, as the row above it. The panel folds, it would cover it. */
+    private void openLockSettings() {
+        if (locked()) { say(UNLOCK); return; }
+        collapse();
+        BubbleSettings.open(service);
     }
 
     private ImageView icon(int actionId, int drawable, String says, Runnable action) {
@@ -4355,6 +4451,10 @@ final class TodoButton {
             callByVoice(link, chat, name, dark);
         }
 
+        @Override public BubbleLock.Calls calls() { return lockedCalls(); }
+
+        @Override public void askCalls() { askLockedCalls(); }
+
         @Override public void hangUp() {
             if (stopWord != this) return;
             callOff = true;
@@ -4586,6 +4686,7 @@ final class TodoButton {
         }
         showWaves(mine[0]);
         say(PhoneAudioText.line(why)); // the orange mic and the waves say it listens (Stanislaus, 20.12.2026: no hint under it)
+        if (talks && !dark) showHint();
     }
 
     private void showWaves(Dictation take) {
@@ -5525,9 +5626,9 @@ final class TodoButton {
         callChat = chat;
         callCompany = link.origin();
         callName = title;
-        callInitial = DotCall.initial(title);
+        callInitial = DotCall.initial(locked() ? null : title); // a locked phone shows no name, not even its first letter
         callRoute = route;
-        agentInitial(link, chat);
+        if (!locked()) agentInitial(link, chat);
         if (behind && MainActivity.callBehind(route)) {
             if (look == Look.PANEL) {
                 endTyping();
@@ -5537,8 +5638,17 @@ final class TodoButton {
         } else callInApp();
     }
 
-    /** "Hey Autark, call …" or "join …". On the locked phone it starts once the phone is unlocked (whenOpen): whoever unlocks it is the
-     *  owner. The turn said that already (SpokenTurn). A phone an agent holds open is not unlocked by him. */
+    /** Whether "Hey Autark" may call from the locked phone: the owner's choice (BubbleLock.Calls). */
+    private BubbleLock.Calls lockedCalls() { return BubbleLock.calls(place.getString(BubbleLock.CALLS_KEY, null)); }
+
+    /** He never chose: the settings' dialog asks him once the phone is unlocked. Not for a phone an agent holds open. */
+    private void askLockedCalls() {
+        if (locked()) whenOpen(() -> { collapse(); BubbleSettings.askCalls(service); });
+    }
+
+    /** "Hey Autark, call …" or "join …". On the locked phone it starts at once only where the owner allowed that; else once the phone
+     *  is unlocked (whenOpen): whoever unlocks it is the owner. Never chosen: nothing is dialled, he is asked. The turn said all that
+     *  already (SpokenTurn). A phone an agent holds open is not unlocked by him. */
     private void callByVoice(UseLink link, String chat, String name, boolean dark) {
         String route = PhoneRoutes.call(chat);
         spokenCall = dark;
@@ -5547,6 +5657,10 @@ final class TodoButton {
         if (route == null) { callUnheard("This chat cannot be called.", "Diesen Chat kann ich nicht anrufen."); return; }
         if (!guarded()) { spokenCall = false; startCall(link, chat, name, route, true); return; }
         if (!locked()) { callUnheard("An agent is working on this phone. Try the call again when it is done.", "Gerade arbeitet ein Agent am Handy. Versuch den Anruf danach noch einmal."); return; }
+        BubbleLock.Calls calls = lockedCalls();
+        if (calls == BubbleLock.Calls.ASK) { endStopWord(); askLockedCalls(); return; }
+        // A page behind the lock takes it; without one the app would have to open, and Android asks for the unlock first (callInApp).
+        if (calls == BubbleLock.Calls.ALLOW) { startCall(link, chat, name, route, true); return; }
         whenOpen(() -> {
             spokenCall = false;
             UseLink now = UseLink.linked();
@@ -5828,7 +5942,7 @@ final class TodoButton {
         DotCall.Dot state = DotCall.PHONE.dot();
         boolean on = state != DotCall.Dot.NONE;
         renderCallIcon();
-        String says = BubbleTarget.callSays(state, callName);
+        String says = BubbleTarget.callSays(state, guarded() ? null : callName); // "Calling…" alone on the lock screen
         if (!java.util.Objects.equals(says, callSaid)) { callSaid = says; say(says); }
         if (dot == null || root == null) return;
         if (!on && !callShown) return;

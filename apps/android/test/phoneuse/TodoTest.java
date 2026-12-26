@@ -722,7 +722,7 @@ public final class TodoTest {
         check(Arrays.equals(BubbleLock.ORDER, new String[] {"send", "keep", "off"}));
         // S9 check 27.11.2026: the row fits the 264 dp panel (its › cut off with the long label) – every row short
         for (String value : BubbleLock.ORDER) check(BubbleLock.row(value).length() <= 30);
-        for (String value : BubbleLock.ORDER) check(!BubbleLock.explain(value).isEmpty());
+        for (String value : BubbleLock.ORDER) check(!BubbleLock.sendLabel(value, false).isEmpty() && !BubbleLock.sendLabel(value, true).equals(BubbleLock.sendLabel(value, false)));
         check(!BubbleLock.readable(true) && BubbleLock.readable(false)); // a locked phone shows no message words
     }
 
@@ -804,7 +804,7 @@ public final class TodoTest {
         // the settings dialog: the App info entry, nothing changes while locked
         check(manifest.contains("android:name=\".phoneuse.BubbleSettings\" android:exported=\"true\"") && manifest.contains("android.intent.action.APPLICATION_PREFERENCES"));
         check(settings.contains("keyguard.isKeyguardLocked()") && settings.indexOf("isKeyguardLocked()") < settings.indexOf("choose(place, ")
-                && settings.contains("setSingleChoiceItems(") && settings.contains("BubbleLock.ORDER[which]"));
+                && settings.contains("BubbleLock.sendLabel(BubbleLock.ORDER[i], german)") && settings.contains("choose(place, BubbleLock.ORDER[i])"));
     }
 
     /** phone.act press wakeup (27.11.2026, S9 on Android 10 with Always-on Display stayed dark): the activity first, below Android 14 a short wake lock, the error last. */

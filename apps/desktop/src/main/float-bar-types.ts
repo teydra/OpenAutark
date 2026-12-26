@@ -62,6 +62,8 @@ export interface FloatView {
   done?: boolean;
   /** The icon was clicked while it is out: pulse, so the person sees where it is. */
   here?: boolean;
+  /** "Hey Autark" is on: the page listens and shows it (float-hey.ts). */
+  ear?: true;
   /** The page's call (the pill; a folded tab shows it as its colour); `title` is "Calling…" until the page reports it. */
   call?: { title: string };
   quick?: QuickLine[]; // the panel's quick area, open: the phone's rows (float-quick.ts)
@@ -84,5 +86,6 @@ export type FloatAction =
   | { act: 'send'; text: string; call?: boolean }
   | { act: 'hold' }
   | { act: 'quick'; wav: string }
+  | { act: 'ear'; pcm: string } // a piece of the listening microphone (float-hey.ts), never a take
   | { act: 'hide' } | { act: 'app' }
   | { act: 'hangup' } | { act: 'details' } | { act: 'go'; to: string };
