@@ -3735,7 +3735,7 @@ final class TodoButton {
     private void collapse() {
         closeCamera(); // a running video is kept
         cameraOnAttach = false;
-        leaveCallTake(); // closed while it listened for whom: no call, the words wait in the draft
+        if (sendAfter == null) leaveCallTake(); // closed while it listened for whom: no call, the words wait in the draft; a waiting Send goes on
         if (talk != null || dictation != null && dictation == wakeWords) finishDictation(); // "Hey Autark" may be a false start
         stopAudio(true);
         show(Look.DOT);
