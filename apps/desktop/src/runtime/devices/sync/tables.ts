@@ -2,8 +2,7 @@
 // spaces, people, chats with their members, agents, tasks, the calendar, accounts (metadata; a plan's login: kinds/logins.ts),
 // messages (a streaming answer too, with its live values) and the chats' shared notes – in this order, so what a row points at arrives before
 // it. Per table: its key (`key`, default id), what never leaves this PC (`skip`: per-PC counters, cursors, live
-// state), what travels but is no change on its own (`soft`: updated_at), the row as it
-// leaves (`view`), how an incoming one is written – through the repositories that keep the full-text indexes
+// state), what travels but is no change on its own (`soft`: updated_at), the row as it leaves (`view`), how an incoming one is written – through the repositories that keep the full-text indexes
 // (messages, tasks) or as an upsert of its columns – and the service event that follows. Which rows an employee's
 // PC gets: the chats its person is or was in (so a removal arrives), their messages the person may read, the tasks
 // the person may read (people/access.ts – so a reassignment in their chats arrives; what comes back: employee.ts).
