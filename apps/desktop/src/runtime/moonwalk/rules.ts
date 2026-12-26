@@ -11,7 +11,6 @@ c 923 "old" "new"   change only this piece of the text in field 923
 s 923 "text"   like t and then Enter
 w "text"   type where the cursor is
 k ctrl+s   press keys
-o 923   double-click
 r 923   right-click, its menu comes next
 h 923   only point at it
 d 923 941   drag 923 and drop it on 941; d 923 before 941 or d 923 after 941 drops it just above or just below

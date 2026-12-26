@@ -50,6 +50,8 @@ function preview(ctx: ToolContext, run: MoonRun): MoonRun {
   return async (call) => {
     if (call.op !== 'end') active(ctx);
     if (call.op === 'do') {
+      // A single approval cannot cover what replaces the first target between clicks.
+      if (call.step.do === 'double') return { why: 'No double-clicks in this preview. Choose a single action.' };
       const { last, held } = readKey(call.step.keys ?? '');
       if (call.step.do === 'upload' || call.step.do === 'secret' || (call.step.do === 'key'
         && ((last === 'v' && (held & 6)) || (last === 'insert' && (held & 8))))) {
