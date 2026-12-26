@@ -32,6 +32,8 @@ export function hashOf(value: unknown): string {
 /** In a line's `h`, where a hash stands otherwise: its row was removed on this PC as old (`keptOld`). */
 export const OLD = 'old';
 
+// These two kinds describe folders between PCs, never a change on the phone (kinds/folders.ts).
+const OUTSIDE_FOLDERS = "AND kind NOT IN ('folders', 'folder_files')";
 const NEXT = '(SELECT COALESCE(MAX(seq), 0) + 1 FROM feed)';
 const CLOCK = '(SELECT COALESCE(MAX(l), 0) + 1 FROM feed)';
 const SELF = "COALESCE((SELECT id FROM devices WHERE self = 1), '')";
@@ -91,9 +93,24 @@ export class Feed {
     return kind.keys().filter((key) => !held.has(key));
   }
 
+  // A phone can stay at the same place for hours while a folder is indexed. Check only the new part of a
+  // known folder-only stretch. Every change goes to a new seq; nothing can be added in the middle.
+  private folders?: { after: number; through: number };
+
+  onlyFolders(after: number, through: number): boolean {
+    const known = this.folders;
+    const extend = known && known.after <= after && after <= known.through && known.through <= through;
+    const start = extend ? known.through : after;
+    if (start >= through) return true;
+    const other = this.db.get(`SELECT 1 FROM feed WHERE seq > ? AND seq <= ? ${OUTSIDE_FOLDERS} LIMIT 1`, [start, through]);
+    if (other) return false;
+    this.folders = { after: extend ? known.after : after, through };
+    return true;
+  }
+
   /** How many lines follow position `seq`. */
-  count(seq: number): number {
-    return Number(this.db.get<{ n: number }>('SELECT COUNT(*) AS n FROM feed WHERE seq > ?', [seq])?.n ?? 0);
+  count(seq: number, skipFolders = false): number {
+    return Number(this.db.get<{ n: number }>(`SELECT COUNT(*) AS n FROM feed WHERE seq > ? ${skipFolders ? OUTSIDE_FOLDERS : ''}`, [seq])?.n ?? 0);
   }
 
   /** Writes the line of (kind, id) as given, at the end of the list. */

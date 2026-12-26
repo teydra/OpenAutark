@@ -6,11 +6,13 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { agent } from '../chat/harness.ts';
+import { CHANGED_METHOD } from '../../../src/runtime/devices/sync/notices.ts';
+import { behindOf, syncHealth } from '../../../src/runtime/devices/sync/health.ts';
 import type { Ask, Page } from '../../../src/runtime/devices/sync/serve.ts';
 import type { FeedPage } from '../../../src/shared/api/methods-receipts.ts';
 import type { DeviceEntry } from '../../../src/runtime/numbers/types.ts';
 import { PhoneUnits, type UnitBackend } from '../../../src/ui/pwa/units.ts';
-import { makePc, Net, record, settle, slow, type Pc } from './sync-net.ts';
+import { link, makePc, Net, record, settle, slow, type Pc } from './sync-net.ts';
 
 const APP = 'dev_app';
 const PC_ASKS: Ask = { who: ['human:ceo', 'human:ceo'] };
@@ -18,7 +20,8 @@ const PC_ASKS: Ask = { who: ['human:ceo', 'human:ceo'] };
 /** A PC with a chat, and a device of its owner's that asks it; `files`: notes that many lines of a kind no phone keeps. */
 async function company(kind: DeviceEntry['kind'], pageSize: number) {
   // Stub the manifest, not the rule for sharing it: 'file' goes between CEO PCs, an unknown kind does not.
-  const pc = makePc(new Net(), 'dev_a', { pageSize, more: [slow('file', { keys: () => [] }), slow('many-files', { keys: () => [] })] });
+  const net = new Net();
+  const pc = makePc(net, 'dev_a', { pageSize, more: [slow('file', { keys: () => [] }), slow('many-files', { keys: () => [] })] });
   pc.repo.upsert(record(APP, { kind: kind === 'web' ? 'browser' : kind }));
   pc.numbers.know({ list: 'devices', entry: { n: 2, user: 1, kind, name: APP, key: `key_${APP}`, commOnly: false, addedAt: pc.h.clock.now() } });
   pc.h.org.add(agent('ag_mara', 'Mara'));
@@ -26,7 +29,7 @@ async function company(kind: DeviceEntry['kind'], pageSize: number) {
   await settle();
   let made = 0;
   return {
-    pc,
+    pc, net,
     say: (body: string) => pc.h.chats.send({ conversationId: chat.id, authorId: 'human', body }),
     files: (count: number) => { for (let i = 0; i < count; i++) pc.sync.core.feed.touch('file', `f${++made}`, { gone: false, h: 'h', by: 'dev_a' }); },
     ask: (ask: Ask) => pc.sync.core.serve(ask, APP) as Promise<Page>,
@@ -34,14 +37,19 @@ async function company(kind: DeviceEntry['kind'], pageSize: number) {
 }
 
 /** The phone app's own store of lines (ui/pwa/units.ts), asking `pc`; `asked`: the positions it asked after. */
-function appOf(pc: Pc) {
+function appOf(pc: Pc, onAnswer?: (n: number) => void) {
   const data = new Map<string, unknown>();
   const backend: UnitBackend = {
     get: async (key) => data.get(key), set: async (key, value) => { data.set(key, value); }, delete: async (key) => { data.delete(key); },
     entries: async (prefix) => [...data].filter(([key]) => key.startsWith(prefix)),
   };
   const asked: number[] = [];
-  const units = new PhoneUnits(backend, async (ask) => { asked.push(ask.after ?? 0); return JSON.parse(JSON.stringify(await pc.sync.core.serve(ask, APP))) as FeedPage; });
+  const units = new PhoneUnits(backend, async (ask) => {
+    asked.push(ask.after ?? 0);
+    const page = await pc.sync.core.serve(ask, APP);
+    onAnswer?.(asked.length);
+    return JSON.parse(JSON.stringify(page)) as FeedPage;
+  });
   return { units, asked, bodies: async () => (await units.read('messages')).map((row) => row.s?.body).sort() };
 }
 
@@ -64,6 +72,51 @@ for (const kind of ['phone', 'web'] as const) {
     await app.units.pull();
     assert.deepEqual(await app.bodies(), ['one', 'three', 'two']);
     pc.detach();
+  });
+}
+
+for (const kind of ['phone', 'web'] as const) {
+  test(`a ${kind} finishes while folders change between every answer, then wakes for a chat`, async (t) => {
+    const { pc, net, say } = await company(kind, 500);
+    const client = makePc(net, APP, { kind });
+    t.after(() => { pc.detach(); client.detach(); });
+    const core = pc.sync.core;
+    let made = 0;
+    const indexing = () => {
+      core.feed.touch('folder_files', `docs/member/${++made}`, { gone: false, h: 'h', by: pc.id });
+      core.feed.touch('folders', 'docs/member/state', { gone: false, h: String(made), by: pc.id });
+    };
+    say('first');
+    const app = appOf(pc, (n) => {
+      assert.ok(n <= 8, 'kept asking after every chat had arrived');
+      indexing(); // between the answer and its acknowledgement, including the final one
+      if (n === 1) { core.offline(APP); core.online(APP); }
+    });
+    core.online(APP);
+    await app.units.pull();
+    assert.equal(app.units.filled.value, true);
+    assert.deepEqual(await app.bodies(), ['first']);
+    const [health] = syncHealth(pc.h.services);
+    assert.equal(health.behind, 0);
+    const device = { ...pc.repo.get(APP)!, n: health.n };
+    const behind = () => behindOf(pc.h.db, device, health.linkedAt! + 600_000);
+    assert.deepEqual(behind(), {});
+
+    const wakes: number[] = [];
+    client.handlers.set(CHANGED_METHOD, async () => { wakes.push(made); await app.units.pull(); return { ok: true }; });
+    core.offline(APP);
+    indexing(); core.online(APP);
+    await settle();
+    for (let n = 0; n < 3; n++) { indexing(); core.poke(); await settle(); }
+    assert.equal(wakes.length, 0, 'folder indexing alone needs no pull');
+    say('second');
+    indexing(); // the last change is NOT the chat
+    assert.deepEqual(behind(), { behindSince: health.linkedAt });
+    await settle();
+    assert.equal(wakes.length, 1);
+    assert.deepEqual(await app.bodies(), ['first', 'second']);
+    indexing(); core.poke(); await settle();
+    assert.equal(wakes.length, 1, 'quiet again after the chat');
   });
 }
 
@@ -99,6 +152,25 @@ test('a line noted while an answer is being read comes with the next one', async
   const next = await ask({ after: page.next, epoch: page.epoch });
   assert.ok(next.rows.some((row) => row.k === 'messages' && row.s?.body === 'two'));
   pc.detach();
+});
+
+test('a change to a synced folder alone wakes another PC and reaches it', async (t) => {
+  const net = new Net();
+  const pc = (id: string) => makePc(net, id, { more: [slow('folder_files', { keys: () => [] })] });
+  const a = pc('dev_a'), b = pc('dev_b');
+  t.after(() => { a.detach(); b.detach(); });
+  link(a, b);
+  await settle();
+  net.calls.length = 0;
+  const key = 'docs/member/note';
+  a.sync.core.feed.touch('folder_files', key, { gone: false, h: 'new', by: a.id });
+  a.sync.core.poke();
+  assert.equal(syncHealth(a.h.services)[0].behind, 1);
+  await settle();
+  assert.ok(net.calls.some((c) => c.from === a.id && c.to === b.id && c.method === CHANGED_METHOD));
+  assert.ok(net.calls.some((c) => c.from === a.id && c.to === b.id && c.method === 'rows'
+    && (c.params as Page).rows.some((row) => row.k === 'folder_files' && row.id === key)));
+  assert.equal(syncHealth(a.h.services)[0].behind, 0);
 });
 
 test('another PC gets the lines of every kind, page by page as before', async () => {
