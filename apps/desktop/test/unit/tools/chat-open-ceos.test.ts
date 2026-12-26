@@ -7,8 +7,10 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import type { RuntimeServices } from '../../../src/runtime/contracts.ts';
 import type { UserEntry } from '../../../src/runtime/numbers/types.ts';
+import { lineLabel } from '../../../src/runtime/context/render.ts';
 import { findOrCreateDirect } from '../../../src/runtime/chat/direct.ts';
 import { ownChats } from '../../../src/runtime/chat/own-pair.ts';
+import { namedOne } from '../../../src/runtime/tools/builtin/chat-joins.ts';
 import { chatTools } from '../../../src/runtime/tools/builtin/chat.ts';
 import type { ToolContext } from '../../../src/runtime/tools/types.ts';
 import type { ConversationSettings } from '../../../src/shared/model/chat.ts';
@@ -28,9 +30,10 @@ function setup() {
     h.db.run(`INSERT INTO people (id, name, status, scopes, created_at, updated_at) VALUES (?, ?, 'active', ?, 0, 0)`, [id, name, scopes]);
   person(LENA, 'Lena', '{"spaces":"all","role":"ceo"}');
   person(BEN, 'Ben', '{"spaces":"all"}');
+  let profile = 'Sam';
   const names: Record<string, string> = { human: 'Sam', [LENA]: 'Lena', [BEN]: 'Ben' };
   Object.assign(h.services, {
-    settings: { get: () => ({ profile: { name: 'Sam', timezone: 'UTC' } }) },
+    settings: { get: () => ({ profile: { name: profile, timezone: 'UTC' } }) },
     people: { nameOf: (id: string) => names[id], get: () => undefined },
   });
   h.org.add(agent(AVA, 'Ava'));
@@ -40,7 +43,8 @@ function setup() {
   const chat = (settings: ConversationSettings, title?: string) =>
     h.chats.create({ agentIds: [AVA], createdBy: 'human', settings, ...(title ? { title } : {}) }).id;
   /** From here on this is the PC of CEO `user`. Chats made before keep only the mark they were given. */
-  const pcOf = (user: 1 | 2, users: UserEntry[] = [FIRST, SECOND, STAFF]) => {
+  const pcOf = (user: 1 | 2, users: UserEntry[] = [{ ...FIRST, name: 'Sam' }, SECOND, STAFF]) => {
+    profile = user === 2 ? 'Lena' : 'Sam';
     const numbers = new FakeNumbers(h.bus, { user, device: user });
     for (const entry of users) numbers.know({ list: 'users', entry });
     for (const n of [1, 2]) numbers.know({ list: 'devices', entry: { n, user: n, kind: 'pc', name: `PC ${n}`, key: `key_${n}`, commOnly: false, addedAt: 0 } });
@@ -54,7 +58,9 @@ function setup() {
     const out = await runToday(chatTools, 'chat.open', args, ctx);
     const text = (out.content[0] as { text: string }).text;
     assert.notEqual(out.isError, true, text);
-    return (JSON.parse(text) as { chatId: string }).chatId;
+    const { chatId, title } = JSON.parse(text) as { chatId: string; title: string };
+    if (args.with === 'Lena' || args.with === ' sam ') assert.equal(title, args.with === 'Lena' ? 'Lena' : 'Sam');
+    return chatId;
   };
   const seen = (id: string) => ({
     ownOf: h.chats.get(id)?.settings.ownOf,
@@ -64,7 +70,54 @@ function setup() {
   return { ...h, services, chat, pcOf, opens, seen, group };
 }
 
+test('the second profile and her record name one person; a different Lena still needs an id', () => {
+  const h = setup();
+  h.pcOf(2);
+  const ctx = { services: h.services } as ToolContext;
+  assert.equal(namedOne(ctx, 'Lena'), LENA);
+  assert.equal(namedOne(ctx, 'Sam'), 'human');
+  h.org.add(agent('ag_other', 'Lena'));
+  const two = namedOne(ctx, 'Lena');
+  assert.ok(typeof two !== 'string' && two.refused.includes('fits') && two.refused.includes('ag_other'));
+});
+
 for (const user of [1, 2] as const) {
+  test(`on PC ${user}, a CEO's name opens that CEO's 1:1 even from the other one's chat`, async () => {
+    const h = setup();
+    const [his, hers] = [h.chat({ ...PAIR, ownOf: 'human' }), h.chat({ ...PAIR, ownOf: LENA })];
+    h.pcOf(user);
+    assert.equal(await h.opens({ with: ' sam ' }, { conversationId: hers }), his);
+    assert.equal(await h.opens({ with: 'Lena' }, { conversationId: his }), hers);
+    for (const named of ['Sam', ['Sam'], [AVA, 'Sam']]) {
+      const topic = await h.opens({ with: named, title: 'Garden' }, { conversationId: hers });
+      assert.equal(h.seen(topic).ownOf, 'human');
+    }
+    const topic = await h.opens({ with: ['Lena'], title: 'Plans' }, { conversationId: his });
+    assert.deepEqual(h.seen(topic).members, [AVA, LENA]);
+    const group = await h.opens({ with: ['Lena', 'Sam', CLEO] });
+    assert.deepEqual(h.seen(group).members, [AVA, CLEO, 'human', LENA]);
+  });
+
+  test(`on PC ${user}, the agent reads both CEOs' own names and numbers, and the writer in a group`, () => {
+    const h = setup();
+    const [his, hers, group] = [h.chat({ ...PAIR, ownOf: 'human' }), h.chat({ ...PAIR, ownOf: LENA }), h.group()];
+    h.pcOf(user);
+    const ctx = { services: h.services, agentId: AVA, humanName: user === 1 ? 'Sam' : 'Lena', now: 1000, zone: 'UTC' };
+    const label = (conversationId: string, key?: string) => {
+      const line = { id: 'msg_example01', conversationId, authorId: 'human', authorKind: 'human', kind: 'text',
+        createdAt: 1000, seq: 1, silent: false, meta: key ? { device: key } : {} } as const;
+      return lineLabel(ctx, line);
+    };
+    assert.ok(label(hers).includes('"Lena" · Lena (CEO) ·'));
+    assert.ok(label(his).includes('"Sam" · Sam (CEO) ·'));
+    assert.ok(label(hers, 'key_2').includes('"Lena" · Lena (CEO) 2.2 ·'));
+    assert.ok(label(his, 'key_1').includes('"Sam" · Sam (CEO) 1.1 ·'));
+    assert.ok(label(group, 'key_1').includes(' · Sam (CEO) 1.1 ·'));
+    assert.ok(label(group).includes(` · ${ctx.humanName} (CEO) ·`));
+    assert.ok(label(group, 'key_2').includes(' · Lena (CEO) 2.2 ·'));
+    assert.ok(label(group, 'key_unknown').includes(` · ${ctx.humanName} (CEO) `));
+  });
+
   test(`on the PC of CEO ${user}, "human" is the CEO in whose own chat the turn runs, elsewhere this PC's`, async () => {
     const h = setup();
     const [his, hers, group] = [h.chat({ ...PAIR, ownOf: 'human' }), h.chat({ ...PAIR, ownOf: LENA }), h.group()];

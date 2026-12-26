@@ -27,7 +27,7 @@ const STAFF: UserEntry = { n: 3, kind: 'human', name: 'Ben', role: 'member', ref
 const DEVICES = { 1: ['dev_pc1', 'dev_phone1'], 2: ['dev_pc2', 'dev_phone2'] };
 
 /** The PC of user `user`, with each CEO's own 1:1 with Ava. */
-function setup(t: TestContext, user: 1 | 2 | 3, users: UserEntry[] = [FIRST, SECOND, STAFF]) {
+function setup(t: TestContext, user: 1 | 2 | 3, users: UserEntry[] = [{ ...FIRST, name: 'Sam' }, SECOND, STAFF]) {
   const h = harness();
   const names: Record<string, string> = { human: 'Sam', [LENA]: 'Lena', [BEN]: 'Ben' };
   for (const [id, scopes] of [[LENA, '{"spaces":"all","role":"ceo"}'], [BEN, '{"spaces":"all"}']] as const) {
@@ -187,6 +187,18 @@ test('the second CEO named by record or name is rung in her own chat, not in a s
     assert.deepEqual((await h.invite({ call: 'call_t', people: [to] })).result?.refused, [], to);
     assert.deepEqual([h.rung()?.chat, h.rung()?.user], [h.own[2], 2]);
     h.rungOnly(2, to);
+  }
+});
+
+test('on the second PC either CEO can be rung and invited by name from the other chat', async (t) => {
+  for (const [to, user, other] of [['Sam', 1, 2], ['Lena', 2, 1]] as const) {
+    const h = setup(t, 2);
+    assert.equal((await h.call({ to }, h.own[other])).result?.chatId, h.own[user]);
+    assert.deepEqual(h.rung()?.devices, DEVICES[user]);
+    h.clock.advance(60_000);
+    h.hub.open({ callId: 'call_t', conversationId: h.own[user], lead: AVA, agents: [{ id: AVA, name: 'Ava' }] });
+    assert.deepEqual((await h.invite({ call: 'call_t', people: [to] }, h.own[other])).result?.refused, []);
+    h.rungOnly(user, to);
   }
 });
 

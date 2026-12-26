@@ -18,6 +18,7 @@ import type { ToolContext } from '../types.ts';
 import { HUMAN_ID, SYSTEM_ID } from '../../../shared/ids.ts';
 import type { Conversation } from '../../../shared/model/chat.ts';
 import { isHumanActor, isPersonId, type Person } from '../../../shared/model/people.ts';
+import { ownChats } from '../../chat/own-pair.ts';
 import { humanAliases } from '../../chat/mentions.ts';
 import { mayUseAgent } from '../../people/access.ts';
 import { PeopleRepo } from '../../people/repo.ts';
@@ -26,9 +27,21 @@ import { authorName, memberRefusal } from './util.ts';
 /** An id as the runtime makes them (ag_…, per_…); one that is no known id is an agent's name after its prefix (B-080). */
 const ID_LIKE = /^[a-z]{2,4}_\S+$/;
 
+/** A word that follows the chat rather than naming a particular CEO. */
+const ANY_CEO = new Set([HUMAN_ID, ...humanAliases(undefined)].map((word) => word.toLowerCase()));
+export const ceoAlias = (name: string): boolean => ANY_CEO.has(name.trim().toLowerCase());
+
 /** Everyone a name may stand for: the owner, colleagues who are not revoked, the org's agents. */
 function directory(ctx: ToolContext): Array<{ id: string; name: string }> {
-  const owner = humanAliases(ctx.services.settings).map((name) => ({ id: HUMAN_ID, name })); // the profile name first
+  // Names belong to records on every PC. Only the fixed aliases ("CEO", "You", …) follow the current chat.
+  const own = ownChats(ctx.services);
+  const owner = humanAliases(ctx.services.settings).map((name) => ({
+    id: own?.several && !ceoAlias(name) ? own.me : HUMAN_ID, name,
+  }));
+  if (own?.several && own.me !== HUMAN_ID) {
+    const first = own.ceos.find((user) => user.ref === HUMAN_ID && user.status === 'active');
+    if (first) owner.unshift({ id: HUMAN_ID, name: first.name });
+  }
   let people: Array<{ id: string; name: string }> = [];
   try { people = ctx.services.db.all<{ id: string; name: string }>(`SELECT id, name FROM people WHERE status <> 'revoked' AND id <> ?`, [HUMAN_ID]); } catch { /* no people table */ }
   return [...owner, ...people, ...ctx.services.org.list().map((agent) => ({ id: agent.id, name: agent.name }))];
@@ -46,9 +59,13 @@ function fitting(entries: Array<{ id: string; name: string }>, wanted: string): 
  * people it rings (07.12.2026: an agent passed a colleague's name and nobody was rung).
  */
 export function namedOne(ctx: ToolContext, raw: string): string | { refused: string } {
+  return resolveName(ctx, raw, () => directory(ctx));
+}
+
+function resolveName(ctx: ToolContext, raw: string, names: () => ReturnType<typeof directory>): string | { refused: string } {
   const value = raw.trim();
   if (isHumanActor(value) || ctx.services.org.get(value)) return value;
-  const all = directory(ctx);
+  const all = names();
   // B-080 (live: a guessed "ag_nora" for Nora): an id-like value that is no known id is an agent's name after its prefix –
   // unless it is somebody's full name (R85 C: "qa_lena").
   const fits = ID_LIKE.test(value) && !all.some((entry) => entry.name.trim().toLowerCase() === value.toLowerCase())
@@ -62,7 +79,7 @@ export function namedOne(ctx: ToolContext, raw: string): string | { refused: str
 /** B-080: the refusal's list – agents and colleagues (at most 12), then the owner. */
 function whoExists(all: Array<{ id: string; name: string }>): string {
   const owner = all.find((entry) => entry.id === HUMAN_ID);
-  const others = all.filter((entry) => entry.id !== HUMAN_ID);
+  const others = all.filter((entry, i) => entry.id !== HUMAN_ID && all.findIndex((other) => other.id === entry.id) === i);
   const agentsFirst = [...others.filter((entry) => !isPersonId(entry.id)), ...others.filter((entry) => isPersonId(entry.id))];
   const listed = agentsFirst.slice(0, 12).map((entry) => `${entry.name} (${entry.id})`);
   return [...listed, ...(agentsFirst.length > 12 ? ['…'] : []), owner ? `${owner.name} (human)` : 'the person (human)'].join(', ');
@@ -70,15 +87,23 @@ function whoExists(all: Array<{ id: string; name: string }>): string {
 
 /** The member ids `raws` name, once each – every one a member an agent may add (util.ts memberRefusal) – or why not. */
 export function namedMembers(ctx: ToolContext, raws: readonly string[]): string[] | string {
-  const ids: string[] = [];
+  const choices = namedChoices(ctx, raws);
+  return typeof choices === 'string' ? choices : [...new Set(choices.map(({ id }) => id))];
+}
+
+/** Keep the spelling beside each checked id: chat.open distinguishes a CEO's name from "human". */
+export function namedChoices(ctx: ToolContext, raws: readonly string[]): Array<{ id: string; said: string }> | string {
+  const choices: Array<{ id: string; said: string }> = [];
+  let all: ReturnType<typeof directory> | undefined;
+  const names = () => (all ??= directory(ctx));
   for (const raw of raws) {
-    const id = namedOne(ctx, raw);
+    const id = resolveName(ctx, raw, names);
     if (typeof id !== 'string') return id.refused;
     const why = memberRefusal(ctx, id);
     if (why) return why;
-    if (!ids.includes(id)) ids.push(id);
+    choices.push({ id, said: raw });
   }
-  return ids;
+  return choices;
 }
 
 const isAgentId = (id: string): boolean => !isHumanActor(id) && id !== SYSTEM_ID && !id.startsWith('ext:');
