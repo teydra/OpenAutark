@@ -133,8 +133,8 @@ public final class BubbleFoldTest {
     private static void dictationLivesOn() throws Exception {
         String button = source("TodoButton");
         String collapse = part(button, "private void collapse() {", "\n    }");
-        check(collapse.contains("if (talk != null) finishDictation();") && collapse.split("finishDictation", -1).length == 2
-                && !collapse.contains("dropDictation"), "folding or a tap beside never ends a dictation");
+        check(collapse.contains("if (talk != null || dictation != null && dictation == wakeWords) finishDictation();") && collapse.split("finishDictation", -1).length == 2
+                && !collapse.contains("dropDictation"), "folding or a tap beside ends only a take \"Hey Autark\" began");
         check(part(button, "private void show(Look next) {", "\n    }").contains("renderTake();")
                 && part(button, "private void keepAwake() {", "\n    }").contains("renderTake();"), "the dot follows every look and every take");
         String mark = part(button, "private void renderTake() {", "\n    }");
