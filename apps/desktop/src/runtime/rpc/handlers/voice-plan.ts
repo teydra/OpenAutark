@@ -17,6 +17,7 @@
 import '../../../shared/api/methods-voice-plan.ts'; // the method shape (module augmentation)
 import { WorkforceError } from '../../../shared/errors.ts';
 import { planHears } from '../../../shared/model/models-uses.ts';
+import { accountTerms } from '../../../shared/voice/hint.ts';
 import { fromB64url, verifyEd25519 } from '../../devices/keys.ts';
 import { relayPhone } from '../../devices/rendezvous/phone.ts';
 import { DevicesRepo } from '../../devices/repo.ts';
@@ -82,6 +83,7 @@ export function register(table: HandlerTable): void {
     s.log.info('plan login to phone', { fresh: o.fresh === true }); // never the token or the account id
     const account = planAccount(s);
     const hearing = account && phoneHearing(s, account);
-    return { ...login, ...(hint ? { language: hint } : {}), ...(hearing ? { hearing } : {}) };
+    const names = account ? accountTerms([account]) : []; // what the phone takes off its own hearing (AccountFill.java)
+    return { ...login, names, ...(hint ? { language: hint } : {}), ...(hearing ? { hearing } : {}) };
   });
 }
