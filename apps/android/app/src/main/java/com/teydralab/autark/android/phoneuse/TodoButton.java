@@ -494,7 +494,7 @@ final class TodoButton {
             settleSoon(); // unlocked: the panel leaves the lock screen's window
             main.post(() -> { sync(); opened(); });
             // a take behind the folded or typing panel ends with the screen; a lock-screen panel keeps its own (holdCut)
-            if (off && talk == null && (look != Look.PANEL || activity != null)) { leaveCallTake(); finishDictation(); }
+            if (off && talk == null && (look != Look.PANEL || activity != null)) { if (sendAfter == null) leaveCallTake(); finishDictation(); }
         }
     };
     /** BubbleSettings (or the gear strip) changed the lock-screen choice: the bubble follows at once. Held here: the
@@ -3819,7 +3819,7 @@ final class TodoButton {
     private void collapse() {
         closeCamera(); // a running video is kept
         cameraOnAttach = false;
-        leaveCallTake(); // closed while it listened for whom: no call, the words wait in the draft
+        if (sendAfter == null) leaveCallTake(); // closed while it listened for whom: no call, the words wait in the draft; a waiting Send goes on
         if (talk != null || dictation != null && dictation == wakeWords) finishDictation(); // "Hey Autark" may be a false start
         stopAudio(true);
         show(Look.DOT);
@@ -4304,7 +4304,7 @@ final class TodoButton {
 
     /** Autark's page is given the microphone now (main thread): it goes first, and the listener comes back after it. */
     void microphone() {
-        if (talk == null) { leaveCallTake(); finishDictation(); } // hands the microphone over, words kept; no call from half a take
+        if (talk == null) { if (sendAfter == null) leaveCallTake(); finishDictation(); } // words kept, a waiting Send goes on; no call from half a take
         micWatch.given(SystemClock.elapsedRealtime());
         stopWake();
         voiceChanged();
