@@ -144,6 +144,21 @@ export class Feed {
     );
   }
 
+  /**
+   * Another PC's version `l` of the plan `id`, which stays as it is here: nothing is sent, but the next change made here goes above it.
+   * Kept as a line of its own below place 0, before every position, so no other device is ever told of it. Also when this list is
+   * further already: a change of that plan from another PC of this person may still be behind `l` (apply.ts).
+   */
+  past(id: string, l: number): void {
+    if (l <= this.passed(id)) return;
+    this.db.run("INSERT INTO feed (kind, id, seq, l, at) VALUES ('clock', ?, (SELECT MIN(COALESCE(MIN(seq), 0), 0) - 1 FROM feed), ?, 0) ON CONFLICT (kind, id) DO UPDATE SET l = excluded.l", [id, l]);
+  }
+
+  /** The largest version of `id` that `past` was told of, 0 without one. */
+  passed(id: string): number {
+    return this.get('clock', id)?.l ?? 0;
+  }
+
   /** The id of this list: a device that holds a position in another one starts from zero. */
   epoch(): string {
     const kv = new KvRepo(this.db);

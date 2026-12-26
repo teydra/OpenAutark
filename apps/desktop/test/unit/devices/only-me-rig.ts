@@ -33,7 +33,7 @@ export const version = (pc: Pc) => pc.sync.core.feed.get('accounts', ID)!;
 export const rowOf = (pc: Pc) => ({ ...pc.h.db.get<Record<string, unknown>>('SELECT * FROM accounts WHERE id = ?', [ID])! });
 export const save = (pc: Pc, patch: Partial<Account>) => { pc.h.clock.advance(1000); const next = plan(patch); repo(pc).save(next); pc.h.bus.emit('account.upserted', next); };
 /** This PC's person takes the plan off the company, as the service does it (accounts/service.ts remove). */
-export const removeAt = (pc: Pc) => { pc.h.clock.advance(1000); repo(pc).remove(ID); noteRemoved(here(pc), ID); pc.h.bus.emit('account.removed', { id: ID } as never); };
+export const removeAt = (pc: Pc, id = ID) => { pc.h.clock.advance(1000); repo(pc).remove(id); noteRemoved(here(pc), id); pc.h.bus.emit('account.removed', { id } as never); };
 const here = (pc: Pc) => ({ db: pc.h.db, app: undefined, numbers: pc.numbers });
 /** This PC's person uses the switch "Who uses it", at `now`: what comes of it is the switch's own (accounts/switches.ts). */
 export function choose(pc: Pc, patch: { thisPcOnly: boolean; ceos?: boolean }, now: number): void {
