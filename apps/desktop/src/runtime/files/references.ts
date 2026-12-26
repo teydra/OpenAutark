@@ -39,7 +39,8 @@ export const MESSAGE_LIMIT = 100;
 
 /** One query per kind; `?1` is the file id, `chat` the conversation the use belongs to (or NULL). Settings: see inSettings. */
 const OTHER_SQL: Record<Exclude<MediaUseKind, 'settings'>, string> = {
-  draft: 'SELECT conversation_id AS chat FROM drafts WHERE instr(attachments, ?1) > 0 LIMIT 1',
+  draft: `SELECT conversation_id AS chat FROM drafts WHERE instr(attachments, ?1) > 0
+    UNION ALL SELECT NULL AS chat FROM held_drafts WHERE instr(attachments, ?1) > 0 LIMIT 1`,
   task: 'SELECT conversation_id AS chat FROM tasks WHERE instr(widget, ?1) > 0 OR instr(result, ?1) > 0 OR instr(notes, ?1) > 0 LIMIT 1',
   knowledge: `SELECT NULL AS chat FROM knowledge WHERE instr(source, ?1) > 0 OR instr(body, ?1) > 0
     UNION ALL SELECT NULL AS chat FROM kv WHERE ns = '${MEMORY_BLOBS_NS}' AND instr(value, ?1) > 0 LIMIT 1`,

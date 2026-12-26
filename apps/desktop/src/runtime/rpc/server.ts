@@ -35,6 +35,7 @@ import { WorkforceError, toErrorData, type WorkforceErrorData } from '../../shar
 import type { LiveCall, PhoneRing } from '../../shared/model/call.ts';
 import type { Device } from '../../shared/model/devices.ts';
 import type { AgentActivity, Run, RunItem } from '../../shared/model/runs.ts';
+import { chatEvent } from './chat-target.ts';
 import type { Logger, RuntimeServices } from '../contracts.ts';
 import { withCaller } from './caller.ts';
 import { OwnDevices } from './own-devices.ts';
@@ -316,6 +317,7 @@ export class RpcServer {
     if (event === 'person.upserted' || event === 'settings.updated') this.dropPeople(event === 'person.upserted' ? data as Person : undefined); // revoked or rights changed
     if (event === 'numbers.changed' || event === 'person.upserted') this.ownDevices.look();
     if (!this.clients.size) return;
+    if (event.startsWith('message.')) data = chatEvent(this.deps.services(), event, data);
     if (event === 'settings.updated' || event === 'person.upserted') this.ownSettings.look(this.clients);
     let topic: Topic;
     if (event === 'run.item') {

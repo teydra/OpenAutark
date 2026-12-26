@@ -3,6 +3,8 @@
 // linked PCs (read cursors by message id), and the device a person's cursor last moved on (migration 150).
 // Never: emits events, wakes agents or decides policy (that is chat/service.ts).
 
+import { randomUUID } from 'node:crypto';
+import { WorkforceError } from '../../shared/errors.ts';
 import { int, json, toJson, type Db } from '../db/database.ts';
 import { compact, nul } from '../store/rows.ts';
 import type { Conversation, Member } from '../../shared/model/chat.ts';
@@ -24,9 +26,9 @@ export class ConversationRepo {
 
   insert(c: Conversation): void {
     this.db.run(
-      `INSERT INTO conversations (id, title, title_named, space_id, created_by, pinned, settings, last_message_at, last_seq, created_at, updated_at)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-      [c.id, c.title, int(c.titleNamed), nul(c.spaceId), c.createdBy, int(c.pinned), toJson(c.settings), nul(c.lastMessageAt), c.lastSeq, c.createdAt, c.updatedAt],
+      `INSERT INTO conversations (id, title, title_named, space_id, created_by, pinned, settings, last_message_at, last_seq, created_at, updated_at, chat_ref)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+      [c.id, c.title, int(c.titleNamed), nul(c.spaceId), c.createdBy, int(c.pinned), toJson(c.settings), nul(c.lastMessageAt), c.lastSeq, c.createdAt, c.updatedAt, c.chatRef ?? randomUUID()],
     );
   }
 
@@ -211,27 +213,35 @@ export class ConversationRepo {
   // ------------------------------------------------------------- drafts
 
   draft(conversationId: string): { text: string; attachments: unknown[] } | undefined {
-    const row = this.db.get<Row>('SELECT text, attachments FROM drafts WHERE conversation_id = ?', [conversationId]);
+    const row = this.db.get<Row>('SELECT d.text, d.attachments FROM drafts d JOIN conversations c ON d.conversation_id = c.id AND d.chat_ref = c.chat_ref WHERE d.conversation_id = ?', [conversationId]);
     return row ? { text: String(row.text), attachments: json<unknown[]>(row.attachments, []) } : undefined;
   }
 
   drafts(ids: string[]): Map<string, string> {
     const out = new Map<string, string>();
     if (!ids.length) return out;
-    const rows = this.db.all<Row>(`SELECT conversation_id, text FROM drafts WHERE conversation_id IN (${ids.map(() => '?').join(',')})`, ids);
+    const rows = this.db.all<Row>(`SELECT d.conversation_id, d.text FROM drafts d JOIN conversations c ON d.conversation_id = c.id AND d.chat_ref = c.chat_ref WHERE d.conversation_id IN (${ids.map(() => '?').join(',')})`, ids);
     for (const row of rows) if (String(row.text)) out.set(String(row.conversation_id), String(row.text));
     return out;
   }
 
-  saveDraft(conversationId: string, text: string, attachments: unknown[], at: number, secrets: string[] = []): void {
+  saveDraft(conversationId: string, text: string, attachments: unknown[], at: number, secrets: string[] = [], chatRef?: string): void {
+    // Internal callers save the current draft. An older client ('') cannot confirm or clear a bound one.
+    const ref = chatRef ?? this.get(conversationId)?.chatRef;
+    const previous = this.db.get<Row>('SELECT chat_ref FROM drafts WHERE conversation_id = ?', [conversationId]);
+    if (previous?.chat_ref && previous.chat_ref !== ref) throw new WorkforceError('unavailable', 'Refresh the chat before saving.');
+    if (previous && !previous.chat_ref && ref) {
+      this.db.run(`INSERT INTO held_drafts SELECT conversation_id, chat_ref, text, attachments, updated_at, secret_ids
+        FROM drafts WHERE conversation_id = ?`, [conversationId]);
+    }
     if (!text.trim() && !attachments.length && !secrets.length) {
       this.db.run('DELETE FROM drafts WHERE conversation_id = ?', [conversationId]);
       return;
     }
     this.db.run(
-      `INSERT INTO drafts (conversation_id, text, attachments, updated_at, secret_ids) VALUES (?, ?, ?, ?, ?)
-       ON CONFLICT(conversation_id) DO UPDATE SET text = excluded.text, attachments = excluded.attachments, updated_at = excluded.updated_at, secret_ids = excluded.secret_ids`,
-      [conversationId, text, toJson(attachments), at, toJson(secrets)],
+      `INSERT INTO drafts (conversation_id, text, attachments, updated_at, secret_ids, chat_ref) VALUES (?, ?, ?, ?, ?, ?)
+       ON CONFLICT(conversation_id) DO UPDATE SET text = excluded.text, attachments = excluded.attachments, updated_at = excluded.updated_at, secret_ids = excluded.secret_ids, chat_ref = excluded.chat_ref`,
+      [conversationId, text, toJson(attachments), at, toJson(secrets), ref || null],
     );
   }
 

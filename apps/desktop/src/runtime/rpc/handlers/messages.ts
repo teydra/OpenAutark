@@ -26,6 +26,7 @@ import type { RuntimeServices } from '../../contracts.ts';
 import { bad, id, input, notFound, optBool, optId, optMemberIds, optNum, optOneOf, optText, text, type Obj } from '../params.ts';
 import type { HandlerContext, HandlerTable } from '../table.ts';
 import { actorOf, readerDevice, type Actor } from '../actor.ts';
+import { checkChatTarget } from '../chat-target.ts';
 import { asPlugin, lineKey, ownLine, pluginIn, placeOf, without, type PluginWriter } from '../plugin-writes.ts';
 import { membership } from '../../people/access.ts';
 import { rememberConversation } from './system.ts';
@@ -49,7 +50,7 @@ const MAX_ATTACHMENTS = 20;
 const SEND_PARAMS = {
   type: 'object', description: "A line carries no model choice (the agent's own model decides); secrets: catalog handles; marks: dictation marks (B-082); speech: a line said live (SM8); via: 'phone' for a line typed into the phone's use bubble.",
   properties: {
-    conversationId: { type: 'string', maxLength: 128 }, body: { type: ['string', 'null'], maxLength: MAX_BODY },
+    conversationId: { type: 'string', maxLength: 128 }, chatRef: { type: 'string' }, body: { type: ['string', 'null'], maxLength: MAX_BODY },
     attachments: { type: ['array', 'null'], maxItems: MAX_ATTACHMENTS }, mentions: { type: ['array', 'null'], items: { type: 'string' }, maxItems: 50 },
     priority: { enum: ['normal', 'important', null] }, silent: { type: ['boolean', 'null'] }, replyTo: { type: ['string', 'null'], maxLength: 128 },
     clientId: { type: ['string', 'null'], maxLength: 100 }, speech: { type: ['object', 'null'] }, secrets: {}, ultra: { type: ['boolean', 'null'] }, marks: {}, via: { enum: ['phone', null] },
@@ -115,7 +116,7 @@ export function levelOf(o: Obj): { priority?: 'normal' | 'important'; silent?: b
 }
 
 /** What only the person's lines carry: an agent's own wf sends text, attachments, mentions, a level and replyTo. */
-const PERSON_ONLY = ['speech', 'secrets', 'ultra', 'marks'] as const;
+const PERSON_ONLY = ['speech', 'secrets', 'ultra', 'marks', 'chatRef'] as const;
 
 /**
  * B-085: messages.send from an agent's own wf (owner scope with agentId, http/ws.ts) posts as that agent – its member
@@ -168,6 +169,7 @@ export function registerMessages(table: HandlerTable): void {
     type: 'object',
     properties: {
       conversationId: { type: ['string', 'null'], maxLength: 128 },
+      chatRef: { type: 'string', maxLength: 128 },
       beforeSeq: { type: ['integer', 'null'], minimum: 0 },
       before: { type: ['string', 'null'], maxLength: 128 },
       limit: { type: ['integer', 'null'], minimum: 1, maximum: 200 },
@@ -176,6 +178,7 @@ export function registerMessages(table: HandlerTable): void {
     const o = input(params);
     const who = actorOf(ctx);
     const { chat, from } = who.reads(id(o, 'conversationId'));
+    checkChatTarget(ctx.services, chat.id, params.chatRef);
     // phone-local 02.12.2026: a phone that reads its local store names its oldest line by id (its seqs are its own) – this PC's seq of it
     const before = optId(o, 'before');
     const at = before === undefined ? undefined : ctx.services.chats.message(before);
@@ -187,6 +190,7 @@ export function registerMessages(table: HandlerTable): void {
   addKeysSaved(table, 'messages.send', SEND_PARAMS, (params, ctx) => {
     const o = input(params);
     const conversationId = id(o, 'conversationId');
+    checkChatTarget(ctx.services, conversationId, params.chatRef); // also after queued key capture
     const own = asPlugin(ctx, (plugin) => sendAsPlugin(ctx, plugin, conversationId, o));
     if (own) return own;
     const chat = chatOrThrow(ctx.services, conversationId);
@@ -210,13 +214,13 @@ export function registerMessages(table: HandlerTable): void {
     const typist = driver ? ctx.services.org.get(driver) : undefined;
     if (typist && typist.archivedAt === undefined) {
       if (!ctx.services.chats.members(conversationId).some((m) => m.memberId === typist.id && m.leftAt === undefined)) throw new WorkforceError('forbidden', `${typist.name} is typing on this screen and is no member of this chat: the line is not sent in the person's name.`, { details: { agentId: typist.id } });
-      const typed = ctx.services.chats.send({ conversationId, body, attachments, authorId: typist.id, authorKind: 'agent', clientId: optText(o, 'clientId', { max: 100 }), meta: { typedBy: typist.id } });
+      const typed = ctx.services.chats.send({ conversationId, chatRef: params.chatRef, body, attachments, authorId: typist.id, authorKind: 'agent', clientId: optText(o, 'clientId', { max: 100 }), meta: { typedBy: typist.id } });
       rememberConversation(ctx, conversationId);
       return typed;
     }
     const callId = device && log ? log.start(conversationId, device, ctx.signal, typeof speech?.call === 'string' ? speech.call : undefined) : undefined;
     const message = ctx.services.chats.send({
-      conversationId, body, attachments, mentions, ...level,
+      conversationId, chatRef: params.chatRef, body, attachments, mentions, ...level,
       replyTo: optId(o, 'replyTo'),
       clientId: optText(o, 'clientId', { max: 100 }), authorId: HUMAN_ID, authorKind: 'human', readOn: readerDevice(ctx), // migration 150: where he read
       speech: o.speech as SendMessageInput['speech'], // SM8: validated and capped by the chat service (chat/speech-meta.ts)
