@@ -185,7 +185,7 @@ test('a compaction without a handover, the other account and back: its own work 
   assert.match(away.text, /\[taken out – restore: /);
   assert.ok(!h.pending(), 'taken up there, where its own work was shown');
   const back = await h.run('acc_a', {});
-  assert.equal(back.session, undefined, 'not made from its parent again');
+  assert.equal(back.session, 'fork_2', 'it only put an item away: it keeps its parent\'s context');
   for (const own of [DONE.text!, 'The music fits.']) assert.equal(count(back.text, own), 1, `${own} once\n${back.text}`);
   assert.equal(count(back.text, 'Saved 38 seconds.'), 0);
 });
