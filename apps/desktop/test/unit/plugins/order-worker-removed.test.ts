@@ -199,6 +199,7 @@ for (const want of ['install', 'remove'] as const) {
     breaks = true;
     let order = one.send(one.s.put(CLOCK, LATER), COMPANY, 'human');
     await over(one, order);
+    assert.match(one.warned.join('\n'), /could not be carried out.*held/, 'the log names what held it');
     if (want === 'remove') { order = one.send(one.s.put(CLOCK, LATER), COMPANY, 'human', { want }); await over(one, order); }
     assert.deepEqual(how(one, order), [false, 'failed', 'other']);
     one.w.store.start(); // the next start of Autark, or an hour later

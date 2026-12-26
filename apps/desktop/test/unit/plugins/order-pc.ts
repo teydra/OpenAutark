@@ -31,6 +31,7 @@ export async function pc(t: TestContext, key: string, options: WorldOptions = {}
   let { user } = me;
   const rows = new OrderRows(db);
   const notices: Array<Pick<NotificationInput, 'title' | 'body' | 'route'>> = [];
+  const warned: string[] = [];
   const online = new Set<string>();
   let bars: PluginChoice['bars'] = {};
   let only: PluginChoice['only'] = {};
@@ -53,13 +54,14 @@ export async function pc(t: TestContext, key: string, options: WorldOptions = {}
   worker = new OrderWorker({
     ...shared, bus: w.fixture.bus, secure: () => !w.state.trust,
     deviceKey: (id) => Object.keys(LINKED).find((one) => LINKED[one] === id), notify: (notice) => { notices.push(notice); },
+    log: { warn: (message, details) => { warned.push(`${message}: ${JSON.stringify(details)}`); } },
   });
   desk = new OrderDesk({ ...shared, worker, online: (id) => online.has(id), changed: () => { news++; }, newId: () => `d${String(++ordered).padStart(15, '0')}` });
   worker.start();
   desk.start();
   let made = 0;
   return {
-    s, w, rows, notices, worker, desk, people, online, bars: () => bars, only: () => only, news: () => news,
+    s, w, rows, notices, warned, worker, desk, people, online, bars: () => bars, only: () => only, news: () => news,
     /** An order for the version this entry names, brought by a PC of its orderer. */
     send(entry: Entry, scope: Order['scope'], orderer: string, more: Partial<Order> = {}): Order {
       const { commit, hash, dashboard, program, internet } = entry;
