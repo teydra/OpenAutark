@@ -27,6 +27,8 @@
 // A no is no end any more where a turn hears every pause (patient; the owner, 23.12.2026: it stopped while he was still speaking):
 // the take is in doubt then (Dictation.doubted), and the PC judges all that was said (SpokenTurn). The PC's model is asked about a near
 // text once: later that judgement asks more. A take without the words (always) still ends on a no: any voice starts one.
+// A hit the ear was not certain of went through all this before the take began (WakeProof, 26.12.2026): what that found comes along
+// (proved), and nothing is heard twice.
 // Never: Android, or a take dropped for want of a hearing – nobody could hear it now, so it goes on unchecked and ends on quiet.
 package com.teydralab.autark.android.phoneuse;
 
@@ -119,7 +121,7 @@ final class WakeCheck {
     boolean alone(boolean early) throws InterruptedException {
         while (!alone && cuttable && cut < CUTS.length && !(early && handed)) {
             if (Thread.currentThread().isInterrupted()) return false; // the take was dropped: nothing more of it goes out
-            byte[] name = name(CUTS[cut][0], CUTS[cut][1]);
+            byte[] name = name(first, hit, CUTS[cut][0], CUTS[cut][1]);
             try {
                 String said = name == null ? "" : again.hear(name, "");
                 written.add(said);
@@ -134,13 +136,21 @@ final class WakeCheck {
         return alone;
     }
 
-    /** The recording of the name alone, from `before` ms before the moment the net heard it to `after` ms behind it; null when
-     *  nobody speaks in it. */
-    private byte[] name(int before, int after) {
+    /** Before the take starts: what a look at the words found already (WakeProof). Nobody hears the name alone again. */
+    void proved(WakeProof.Answer answer) {
+        cut = CUTS.length;
+        written.addAll(answer.written);
+        alone = answer.alone;
+        bent = answer.bent;
+    }
+
+    /** The recording of the name alone out of `sound`, from `before` ms before the moment the net heard it (`hit`) to `after` ms
+     *  behind it; null when nobody speaks in it. */
+    static byte[] name(short[] sound, int hit, int before, int after) {
         int from = Math.max(0, hit - SpokenAudio.samples(before)), length = hit + SpokenAudio.samples(after) - from;
-        if (SpokenAudio.voicedSpan(first, from, from + length) == null) return null;
+        if (SpokenAudio.voicedSpan(sound, from, from + length) == null) return null;
         short[] pcm = new short[length + SpokenAudio.samples(HUSH_MS)];
-        System.arraycopy(first, from, pcm, 0, length);
+        System.arraycopy(sound, from, pcm, 0, length);
         return SpokenAudio.wav(pcm, 0, pcm.length);
     }
 

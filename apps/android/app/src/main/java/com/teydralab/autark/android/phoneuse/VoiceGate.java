@@ -7,6 +7,7 @@
 // worth, on silence: a listener ends with the call it hears, so its first hit is mostly its only one, and has to be answered fast.
 // It is generous: a call that is lost is worse than a wrong start. But the voice has to be where the words were, not somewhere in the two
 // seconds: a breath or a cough before them is no call (25.12.2026; hotword/README.md, "Only with a voice").
+// And it says of a hit whether it is certain (unsure): only then the phone answers before anybody looked closer (WakeProof).
 // Never: keeps sound beyond those two seconds, says what was heard, touches Android, or is used by two threads at once.
 package com.teydralab.autark.android.phoneuse;
 
@@ -30,6 +31,9 @@ final class VoiceGate implements WakeEar.Spotter {
     /** Where the words' net is this sure, no voice is asked for: of the whispers without any voice half are kept by it, and of the
      *  sounds that were no call hardly one gets there. */
     static final float SURE = 0.9f;
+    /** From here on the words' net is certain, together with a voice as above: the phone answers at once. Any other hit is looked at
+     *  first (unsure, WakeProof). Of 145 clear calls 136 lie above it, of 37 starts by talk and music 5 (26.12.2026). */
+    static final float CERTAIN = 0.93f;
     /** So long after its last block a hit without a voice is over, and counts as one that was let go. */
     private static final int OVER = SpokenAudio.RATE;
 
@@ -53,6 +57,8 @@ final class VoiceGate implements WakeEar.Spotter {
     private long without = -1;
     /** The microphone's thread alone writes it. */
     private volatile int gone;
+    /** The last hit was none it is certain of. */
+    private boolean unsure;
 
     /** `load`: the voice net, fetched with the first sound; one that cannot be had lets every hit through. `log`: how long a hit's
      *  look took, and that a hit was none (the microphone's thread). */
@@ -64,13 +70,17 @@ final class VoiceGate implements WakeEar.Spotter {
 
     @Override public float sure() { return words.sure(); }
 
+    @Override public boolean unsure() { return unsure; }
+
     @Override public String tally() { return words.tally() + ", " + gone + " hits let go for want of a voice"; }
 
     @Override public boolean heard(short[] sound, int count) {
         for (int i = 0; i < count; i++) ring[(int) (total++ % ring.length)] = sound[i];
         ready();
         boolean sure = words.heard(sound, count);
-        if (sure && (words.sure() >= SURE || look(words.sure()))) {
+        boolean voiced = sure && look(words.sure());
+        if (voiced || sure && words.sure() >= SURE) {
+            unsure = !voiced || words.sure() < CERTAIN;
             if (without >= 0) gone--; // it was a call after all
             without = -1;
             return true;

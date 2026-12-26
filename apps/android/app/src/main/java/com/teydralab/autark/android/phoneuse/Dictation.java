@@ -124,14 +124,32 @@ final class Dictation {
         this.checkerWhole = first;
         this.checker = (wav, before) -> firstSaid = first.hear(wav, before);
         check.again(alone(link, language));
-        check.near(this::named);
+        check.near((text) -> named(link, text));
     }
 
     /** A worker thread: whether the PC takes a text near the name for it (WakeCheck.Near); null when no PC is in reach, or it went meanwhile. */
-    private Boolean named(String text) throws Exception {
+    static Boolean named(UseLink link, String text) throws Exception {
         if (link == null || !link.reachable()) return null;
         try { return WakeCheck.yes(link.request("calls.said", WakeCheck.question(text), WakeCheck.NAME_MS)); }
         catch (UseLink.Refused refused) { if (!link.reachable()) return null; throw refused; }
+    }
+
+    /** Who hears and judges a hit the ear was not certain of (WakeProof), as a take's first seconds (WakeCheck) and a take in doubt are; null: nobody. */
+    static WakeProof.Help looks(String language, boolean locked) {
+        UseLink link = UseLink.linked();
+        if (link == null) return null;
+        HeldAudio.Hearer alone = alone(link, language);
+        return new WakeProof.Help() {
+            @Override public String hear(byte[] wav) throws HeldAudio.Unheard, InterruptedException { return alone.hear(wav, ""); }
+
+            @Override public Boolean named(String text) throws Exception { return Dictation.named(link, text); }
+
+            @Override public String meant(String text) throws Exception {
+                return link.reachable() ? WakeProof.meant(link.request("calls.said", WakeProof.question(text, locked), WakeProof.JUDGE_MS)) : null;
+            }
+
+            @Override public boolean reachable() { return link.reachable(); }
+        };
     }
 
     /** What nobody could hear, as recordings of the draft (read in done). */
@@ -183,6 +201,12 @@ final class Dictation {
         check.words(mic.words());
         this.sure = sure;
         this.wrong = wrong;
+        WakeProof.Answer proved = mic.proved();
+        if (always || proved == null) return;
+        check.proved(proved); // it was looked at before the phone answered: the take is somebody's from the start
+        firstSaid = proved.first;
+        confirmed = true;
+        main.post(() -> { if (!cancelled) sure.run(); });
     }
 
     /** The words of a take so far (main thread); null when something of it could not be heard now. */
@@ -285,7 +309,7 @@ final class Dictation {
 
     /** Who hears the name of "Hey Autark" alone (WakeCheck.alone): the person's plan from this phone, else the PC, and only for a
      *  moment (NameHearer): the words after it wait on the same worker. */
-    private static HeldAudio.Hearer alone(UseLink link, String language) {
+    static HeldAudio.Hearer alone(UseLink link, String language) {
         if (link == null) return (wav, before) -> { throw new HeldAudio.Unheard("no link"); };
         return new NameHearer((wav, asked, ms) -> link.hearing().soon(wav, asked, ms), link::request, language, SystemClock::elapsedRealtime);
     }

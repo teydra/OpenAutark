@@ -100,12 +100,14 @@ public final class Hotword {
     static boolean anyVoice(Context context, boolean locked) { return !locked && on(context) && always(); }
 
     /** A new listener, its microphone not open yet (WakeEar over the bubble's Mic, WordEar hears the words behind SoundGate, and
-     *  VoiceGate lets them count only with a voice in them). */
-    static WakeWord listener(Context context, boolean locked) {
+     *  VoiceGate lets them count only with a voice in them); a hit it is not certain of is looked at before it counts (WakeProof).
+     *  `language`: what the person speaks. */
+    static WakeWord listener(Context context, boolean locked, String language) {
         WakeEar.Spotter ear = anyVoice(context, locked) ? new VoiceStart() : new WordEar(net(context, R.raw.hey_autark), locked ? WordEar.LOCKED : 0); // b1 G2: any voice, else the words
         if (ear instanceof WordEar) ear = new SoundGate((WordEar) ear); // the net rests while nothing stands out from the room
         if (ear instanceof SoundGate) ear = new VoiceGate(ear, () -> new VoiceEar(net(context, R.raw.silero_vad)), (line) -> android.util.Log.i("autark", "Hey Autark: " + line)); // before anything vibrates
-        return new WakeEar(new Mic(context, true), ear, SpokenAudio.samples(BACK_MS), ear instanceof VoiceGate);
+        WakeProof proof = ear instanceof VoiceGate ? new WakeProof(() -> Dictation.looks(language, locked)) : null; // a hit it is not certain of
+        return new WakeEar(new Mic(context, true), ear, SpokenAudio.samples(BACK_MS), ear instanceof VoiceGate, proof);
     }
 
     /** One of the app's own small nets, as WordEar and VoiceEar read it. */

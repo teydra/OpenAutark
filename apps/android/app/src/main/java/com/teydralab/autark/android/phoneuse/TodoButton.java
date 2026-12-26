@@ -4019,7 +4019,8 @@ final class TodoButton {
         boolean dark = guarded(), on = !closed && Hotword.on(service);
         UseLink pc = UseLink.linked();
         boolean darkToo = dark && Hotword.locked(service), reached = pc != null && pc.reachable();
-        if (wake != null && !wakeTake && (wakeDark != dark || wakeAny != Hotword.anyVoice(service, dark))) stopWake(); // locked or unlocked meanwhile: the other ear
+        boolean proving = wake != null && !wakeTake && wake.proving(); // it says so itself when that is over
+        if (wake != null && !wakeTake && !proving && (wakeDark != dark || wakeAny != Hotword.anyVoice(service, dark))) stopWake(); // locked or unlocked meanwhile: the other ear
         AudioManager audio = service.getSystemService(AudioManager.class);
         boolean calling = audio != null && audio.getMode() != AudioManager.MODE_NORMAL;
         if (micWatch.call(calling)) wakePace.free(); // a call is over: the microphone is there again
@@ -4030,7 +4031,7 @@ final class TodoButton {
         if (who != null) wakeRest.there(seen, SystemClock.uptimeMillis(), who);
         boolean left = state.may() && after != WakeRest.ALWAYS && !inUse();
         wakeSense.on(left);
-        if (left && wakeRest.rests(seen, SystemClock.uptimeMillis(), after)) state = WakeWhen.RESTS;
+        if (left && !proving && wakeRest.rests(seen, SystemClock.uptimeMillis(), after)) state = WakeWhen.RESTS;
         // the switch off, a new screen-on or Autark coming to the front start the pause anew: it tries at once
         if (wakeSeenDark && !dark) wakePace.free();
         wakeSeenDark = dark;
@@ -4154,7 +4155,7 @@ final class TodoButton {
     private void listen() {
         Hotword.follow(service); // the service may have lost the microphone type meanwhile (a new process)
         boolean dark = guarded();
-        WakeWord listener = Hotword.listener(service, dark);
+        WakeWord listener = Hotword.listener(service, dark, language());
         wakeDark = dark;
         wakeAny = Hotword.anyVoice(service, dark);
         // both come from the microphone's thread: a listener that was stopped meanwhile has nothing to say any more
