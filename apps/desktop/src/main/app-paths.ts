@@ -105,9 +105,12 @@ export function launchFlags(argv: readonly string[]): { background: boolean; lau
 /**
  * A start that found this company's app already here. One that comes while it is ending starts it anew afterwards (shutdown.ts
  * startAgain) – not the launcher's: there the wake helper does. Any other shows the window, unless it is a background start.
+ * `moves` (Linux, linux-service.ts takeScreen): the start came from the person's desktop and this app is on a virtual screen, where
+ * nobody sees it. Then it ends and starts anew over there: when they open it, and already when they sign in.
  */
-export function secondStart(argv: readonly string[], running: { startAgain(window: boolean | 'rest'): boolean } | null, show: () => void): void {
-  const { background, launcher, restOnly } = launchFlags(argv);
+export function secondStart(argv: readonly string[], running: { startAgain(window: boolean | 'rest'): boolean; requestStop(): void } | null, show: () => void, moves: () => boolean = () => false): void {
+  const { background, launcher, restOnly, signIn } = launchFlags(argv);
+  if (running && !launcher && (signIn || !background) && moves()) running.requestStop();
   if (!launcher && running?.startAgain(restOnly ? 'rest' : !background)) return;
   if (!background) show();
 }
