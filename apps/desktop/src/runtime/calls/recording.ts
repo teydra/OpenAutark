@@ -388,13 +388,13 @@ export class Recordings {
     if (words) attachments.push(toAttachment(await this.s.files.put(Buffer.from(transcript, 'utf8'), `${name} transcript.md`, 'text/markdown')));
     for (const track of rec.tracks.values()) {
       if (!track.bytes) continue;
-      const who = track.name.replace(/[^\p{L}\p{N} _-]+/gu, ' ').trim() || 'Someone', from = Math.floor(track.at / 1000);
+      const who = track.name.replace(/[^\p{L}\p{N} _-]+/gu, ' ').replace(/\s+/g, ' ').trim() || 'Someone', from = Math.floor(track.at / 1000);
       // Its number keeps two of one name apart; `from` is where it goes on the timeline of the mix.
       const own = path.join(rec.dir, `${name} - track ${track.n} ${who} from ${two(Math.floor(from / 60))}m${two(from % 60)}s.webm`);
       const durationMs = Math.max(0, long - track.at), source = trackFile(rec.dir, track.n);
       if (!(await writeWithDuration(source, own, durationMs))) await copyFile(source, own);
       const stored = await this.s.files.putPath(own, 'audio/webm');
-      attachments.push({ ...toAttachment(stored), mime: 'audio/webm', durationMs });
+      attachments.push({ ...toAttachment(stored), name: path.basename(own), mime: 'audio/webm', durationMs }); // the same bytes stored before keep their old name
       // What this file says is in the transcript already, so nothing transcribes it a second time.
       const spoken = said.filter((line) => line.name === track.name).map((line) => `[${clock(line.at)}] ${line.text}`).join('\n');
       if (words && spoken) storeHearing(this.s, stored.id, spoken);
