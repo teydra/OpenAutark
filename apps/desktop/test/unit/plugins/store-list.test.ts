@@ -52,15 +52,14 @@ test('without any list the reason is said', async (t) => {
   await assert.rejects(w.store.find(), { code: 'unavailable', details: { answered: 503 } }, 'the window can say that it is GitHub');
 });
 
-test('as long as there never was a list the store is not open yet: no error, also offline and after a restart, and it opens by itself', async (t) => {
+for (const body of [404, JSON.stringify({ v: 1, run: 1, at: '2026-12-25', plugins: [] })]) test(
+  `before the first list (${body === 404 ? '404' : 'empty'}): no error, even offline and after a restart; the first plugin opens the store`, async (t) => {
   const { s, w } = await market(t);
   const closed = { at: '', total: 0, plugins: [], notYet: true };
-  for (const body of [404, JSON.stringify({ v: 1, run: 1, at: '2026-12-25', plugins: [] })]) {
-    s.served.set(LIST, body);
-    assert.deepEqual(await w.store.find(), closed, String(body));
-    assert.match(foundText(await w.store.find('water'), 'water'), /^The plugin store is not open yet: /, 'an agent hears it too, not that nothing was found');
-    await assert.rejects(w.store.install('ada.one', CLICK), { code: 'unavailable', message: 'The plugin store is not open yet.' });
-  }
+  s.served.set(LIST, body);
+  assert.deepEqual(await w.store.find(), closed, String(body));
+  assert.match(foundText(await w.store.find('water'), 'water'), /^The plugin store is not open yet: /, 'an agent hears it too, not that nothing was found');
+  await assert.rejects(w.store.install('ada.one', CLICK), { code: 'unavailable', message: 'The plugin store is not open yet.' });
   s.served.set(LIST, 500);
   assert.deepEqual(await w.store.find('water'), closed, 'a failure after that changes nothing');
   await w.quit();

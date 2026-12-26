@@ -97,8 +97,8 @@ test('a store that does not answer says what to do, keeps the rest of the page a
   const first = await page({ list: [plugin('garden')], store: () => answer([]), fails });
   assert.doesNotMatch(first.text(), /store|Looking/i, 'offline on first use: there might not even be a store yet');
   const link = await page({ list: [], store: () => answer([]), entry: 'maria-k.tides', fails });
-  await until(() => link.text().includes('The store could not be opened'));
-  assert.match(link.text(), /The store could not be opened/, 'the person came through a link');
+  assert.deepEqual(link.sent('plugins.find'), [{ query: 'maria-k.tides' }]);
+  assert.doesNotMatch(link.text(), /store|Looking/i, 'nor does a link mean that the store has opened');
   const at = await page({ list: [plugin('garden'), fromStore()], store: () => answer([offered('clouds')]), fails });
   assert.match(at.text(), /The store could not be openedThe store can't be reached\. Check that this PC is online, then try again\./);
   assert.match(at.text(), /Garden/);

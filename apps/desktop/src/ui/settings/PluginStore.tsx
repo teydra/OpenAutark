@@ -81,9 +81,9 @@ export function PluginStore(props: { entry: PluginEntry; installed: readonly Plu
   const missed = found && found.text === entry.id && !found.plugins.some((plugin) => plugin.id === entry.id);
   const status = looking ? 'Looking…' : missed ? 'This plugin is not in the store. It was taken out, or the link has a mistake.' : found ? foundText(found.text, found.total, found.plugins.length) : '';
   const old = found ? oldList(found.at) : '';
-  // On first use offline we cannot even know if the store has opened. Show failures only to somebody
-  // who came for it (a link or a search), or has already installed something from it.
-  const expected = entry.id !== undefined || typed !== undefined || installed?.some((one) => one.store);
+  // A link may name a local folder. Even through a link, a first visit offline says nothing of a store
+  // until we know it has opened: the person could type in its search, or installed something from it.
+  const expected = typed !== undefined || installed?.some((one) => one.store);
   if (found ? found.notYet : !error || !expected) return null;
   const here = (plugin: StorePlugin) => (installed ? installed.some((one) => one.store?.id === plugin.id) : plugin.installed !== undefined);
   return (
