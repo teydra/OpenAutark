@@ -22,7 +22,7 @@ const uploads: string[] = [];
 const saves: Params[] = [];
 const openers: Array<() => void> = [];
 const stored = async (params: Params) => ({
-  id: params.clientId, conversationId: params.conversationId, seq: sent.length, authorId: session.peek()?.person?.id ?? 'human', authorKind: 'human', kind: 'text',
+  id: params.clientId, conversationId: params.conversationId, seq: sent.length, authorId: 'human', authorKind: 'human', kind: 'text',
   body: params.body, attachments: params.attachments ?? [], mentions: [], priority: 'normal', state: 'final', silent: false, meta: { chatRef: String(params.chatRef) }, createdAt: 1000,
 }) as unknown as Message;
 const refuse = async () => { throw new RpcError({ code: 'bad_request', message: 'Try another file.' }); };

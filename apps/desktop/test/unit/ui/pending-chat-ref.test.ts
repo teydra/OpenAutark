@@ -21,7 +21,7 @@ const sent: Params[] = [];
 const uploads: Params[] = [];
 const openers: Array<() => void> = [];
 const final = (p: Params) => ({
-  id: p.clientId, conversationId: p.conversationId, seq: sent.length, authorId: 'per_a', authorKind: 'human', kind: 'text',
+  id: p.clientId, conversationId: p.conversationId, seq: sent.length, authorId: 'human', authorKind: 'human', kind: 'text',
   body: p.body, attachments: p.attachments ?? [], mentions: [], priority: 'normal', state: 'final', silent: false, meta: { chatRef: p.chatRef }, createdAt: 1000,
 }) as unknown as Message;
 let answer: (p: Params) => Promise<unknown> = async (p) => final(p);
@@ -94,7 +94,7 @@ test('a chat list echo and unproven answers do not release or spin; retry the sa
   t.after(() => { answer = async (p) => final(p); });
   view([chat, ref]);
   await connect();
-  const invalid = [{ meta: {} }, { meta: { chatRef: 'different' } }, { authorId: 'per_b' }, { state: 'sending' }, { id: 'other' }, { conversationId: '6' }];
+  const invalid = [{ meta: {} }, { meta: { chatRef: 'different' } }, { authorId: 'per_b' }, { authorId: 'per_a' }, { authorKind: 'agent' }, { state: 'sending' }, { id: 'other' }, { conversationId: '6' }];
   answer = async (p) => ({ ...final(p), ...invalid[calls(id).length - 1] });
   assert.equal(await queueLine(make(chat, ref, id)), false);
   putMessage(final(calls(id)[0]!), true);

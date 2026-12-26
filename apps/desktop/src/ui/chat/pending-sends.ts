@@ -249,11 +249,11 @@ const connected = () => authorConnected() && !!session.peek()?.chatRefs;
 
 async function attempt(entry: BoundLine): Promise<Delivered> {
   const target = targetHere(entry), connection = session.peek();
-  if (!target || !connected() || !connection) return 'waiting';
+  if (!target || !connected() || !connection || (connection.kind === 'person' && !connection.person?.id)) return 'waiting';
   const line = { ...entry, ...target };
-  const author = connection.kind === 'person' ? connection.person?.id : HUMAN_ID;
+  // The bound record belongs to the real author; the RPC projects every sender's own lines to HUMAN_ID.
   const check = () => {
-    if (!author || session.peek() !== connection || !here(line) || !authorConnected()) throw new RpcError({ code: 'unavailable', message: 'Waiting for the connection.' });
+    if (session.peek() !== connection || !here(line) || !authorConnected()) throw new RpcError({ code: 'unavailable', message: 'Waiting for the connection.' });
     checkChatTarget(target);
   };
   mark(line, undefined);
@@ -261,7 +261,7 @@ async function attempt(entry: BoundLine): Promise<Delivered> {
     const params = await withFiles(line, target, check);
     check();
     const message = await rpc.call('messages.send', params);
-    if (message?.id === line.id && message.state === 'final' && message.authorKind === 'human' && message.authorId === author
+    if (message?.id === line.id && message.state === 'final' && message.authorKind === 'human' && message.authorId === HUMAN_ID
       && message.conversationId === target.conversationId && message.meta?.chatRef === line.chatRef) {
       settle(line, message);
       return 'sent';
