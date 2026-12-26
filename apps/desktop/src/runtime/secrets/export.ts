@@ -7,7 +7,8 @@
 // login's or card's field without a column (or a second one for the same column) a row of its own, "<name> · <field>" with
 // its kind, so no value stays behind. A group of free fields ('other') has no row in this format and counts as skipped,
 // like an entry whose value cannot be decrypted here; a named id that is no entry comes back as notFound. A field's id
-// names its group; what the app keeps for itself is left out unless named (units.ts catalogUnits). The file: mode 0600,
+// names its group; what the app keeps for itself is left out unless named (units.ts catalogUnits), a key it holds for one
+// agent also then (app-key.ts; it counts as skipped). The file: mode 0600,
 // by default ~/Downloads/autark-secrets-<date>.csv; a folder given gets that name inside it; a path inside the data
 // folder (synced, the agents' workspace) gets the default; a name that is taken gets " (2)" … – nothing is overwritten.
 // Sicher-Runde 19.11.2026 (REVIEW-2 1): `withoutPayment` (an agent's export in Secure mode, tools/builtin/secrets.ts) leaves
@@ -20,6 +21,7 @@ import os from 'node:os';
 import path from 'node:path';
 import type { RuntimeServices } from '../contracts.ts';
 import type { SecretExportSummary } from '../../shared/model/security.ts';
+import { APP_KEY } from './app-key.ts';
 import { hostOf } from './service.ts';
 import { catalogUnits, readUnit, type SecretUnit } from './units.ts';
 import { isPayment } from '../security/policy.ts';
@@ -131,6 +133,7 @@ export async function exportSecrets(
   let skipped = 0;
   let payment = 0;
   for (const [id, asked] of named) {
+    if (db.get('SELECT 1 FROM secrets WHERE id = ? AND kind = ?', [id, APP_KEY])) { skipped++; continue; }
     let unit: SecretUnit | undefined;
     try { unit = await readUnit(db, (cipher) => services.host.decrypt(cipher), id); } catch { skipped++; continue; } // a value this PC cannot decrypt
     if (!unit) { notFound.push(asked); continue; }

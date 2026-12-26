@@ -10,13 +10,15 @@
 // and the person's yes, and lose them only by their own row, from the PC where the value was changed (accounts/new-key.ts, 3.1.44).
 // Only where it takes the place of another value of this PC's own (first sync, below) it is one. An error is logged by its code only – its text could quote a value. An entry this PC's keychain cannot
 // decrypt although it works is Unreadable: not asked for again until it reads (stuck.ts); a keychain that fails altogether
-// is a fault that passes.
+// is a fault that passes. A key the app holds for one agent (secrets/app-key.ts, owner 24.12.2026) travels the same way, so
+// the agent has one voice on all of them; two made before the first sync become the arriving one, without a copy.
 // Owns: reading and writing a secret unit. Never: logs, journals or returns a value, or keeps one outside the vault.
 
 import type { RuntimeServices } from '../../../contracts.ts';
 import type { Db } from '../../../db/database.ts';
 import { WorkforceError } from '../../../../shared/errors.ts';
 import type { SecretGroupKind, SecretInfo } from '../../../../shared/model/security.ts';
+import { APP_KEY } from '../../../secrets/app-key.ts';
 import { fieldRows, groupRow } from '../../../secrets/groups.ts';
 import { newEntryId } from '../../../secrets/entry-id.ts';
 import { readUnit, type SecretUnit } from '../../../secrets/units.ts';
@@ -67,7 +69,7 @@ export function secretKind(s: RuntimeServices): Kind {
       s.log.info('own unreadable secret kept beside the linked device\'s', { id, copy: s.secrets.setAside(id) });
       return true;
     }
-    if (!own || valuesOf(own) === valuesOf(incoming)) return false;
+    if (!own || own.kind === APP_KEY || valuesOf(own) === valuesOf(incoming)) return false;
     const vault = s.secrets;
     const copy = newEntryId(vault.list(), vault.groups(), own.label);
     if (own.group) {
@@ -88,7 +90,7 @@ export function secretKind(s: RuntimeServices): Kind {
       const moved = (!ctx.local || (ctx.local.at === 0 && ctx.at === 0)) && existsHere(db, id) && await keepOwn(id, unit);
       const synced = { synced: !moved };
       if (!unit.group) {
-        await vault.save({ id, kind: unit.kind as SecretInfo['kind'], ...(unit.value !== undefined ? { value: unit.value } : {}), ...common(unit) }, synced);
+        await vault.save({ id, kind: unit.kind as SecretInfo['kind'], ...(unit.value !== undefined ? { value: unit.value } : {}), ...common(unit) }, unit.kind === APP_KEY ? { ...synced, app: true } : synced);
         return;
       }
       const local = fieldRows(db, id);
