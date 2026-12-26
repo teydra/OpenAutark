@@ -145,7 +145,7 @@ public final class WakeProofTest {
         check(look(new Said(3_500, 6_000), late) == WakeProof.OPEN && late.judged(), "near the words, and no judgement: it wakes, the take checks itself");
         late = new Asked("Hey Ottawa.", null, null);
         check(look(new Said(3_500, 6_000), late) == WakeProof.OPEN, "the same when only the name alone could be heard");
-        Asked talk = new Asked("Und dann", "Und dann gehen wir", "Und dann gehen wir nach Hause");
+        Asked talk = new Asked("Wir ernähren", "Wir ernähren uns", "Wir ernähren uns hauptsächlich von Gemüse");
         talk.refuses = true;
         check(look(new Said(3_500, 6_000), talk) == WakeProof.NONE, "talk far from them is none without the PC");
         Asked gone = new Asked("Hey Ottawa.", "Hey Ottawa, was", null);
