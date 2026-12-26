@@ -31,7 +31,7 @@ import type { CallShare, CallShareKind } from '../../shared/model/call-share.ts'
 import type { Message } from '../../shared/model/chat.ts';
 import type { RuntimeServices } from '../contracts.ts';
 import { callRowId, withLine, deviceNote, followLines, handoffOf, joinOf, lineOf, personHere, quiet, signsAs, soundToHolder, takenRow, thisPc, unsigned, writeCallRow, type AudioHandoff, type RecordingNote } from './call-row.ts';
-import { noteByPeer, notedHere, recordingToHolder } from './call-peer.ts';
+import { noteByPeer, notedHere, pcLeft, recordingToHolder } from './call-peer.ts';
 import { HeardNotes, onAgain } from './heard-notes.ts';
 import { earlierStay, phoneElsewhere, phoneKey } from './phone-legs.ts';
 import { isOver, legStay, movedOn, othersStay, over, sameStay, stayed } from './stay.ts';
@@ -314,7 +314,7 @@ export class CallLog {
     const row = this.message(conversationId, callId);
     const record = row ? callRecord(row) : undefined;
     if (!row || !record || row.conversationId !== conversationId) throw new WorkforceError('not_found', 'Call not found.', { details: { callId } });
-    return { row, record, state: callState(record, this.s.clock.now()) };
+    return { row, record, state: pcLeft(this.s, record.pc) ? 'ended' : callState(record, this.s.clock.now()) }; // also a late tap on the old ring
   }
 
   /** A device of this PC in a call, so not lost (any more): its connection closing makes it leave – after the grace of call-members.ts. */
