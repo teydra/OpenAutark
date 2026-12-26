@@ -8,7 +8,7 @@
 // microphone, and WakeTalk does what is said after the words. It lives in the accessibility service, so the switch shows as on
 // only where that is there and the microphone is allowed (ready), and turning it on asks for what is missing. On the
 // locked phone it listens unless the bubble's one choice for it is Off (BubbleLock, the owner, 23.12.2026; the switch of its own it had,
-// BubbleLock.OLD_EAR, only counts where somebody turned it off): that costs battery day and night, and anybody near the phone can say the words – what they may
+// BubbleLock.OLD_EAR, only counts where somebody turned it off): where nobody is at the dark phone it rests after a while (WakeRest), and anybody near the phone can say the words – what they may
 // do there says BubbleLock. Its switch stands in the bubble's gear strip and nowhere else.
 // Weighed and not taken: becoming the phone's default assistant (VoiceInteractionService) – it would take the person's own
 // assistant from the side key, and Android gives its hardware listener only to apps the phone's maker installed.

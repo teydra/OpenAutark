@@ -12,6 +12,7 @@ import { MAX_MOUTHS, PLAN_LIVE_PER_LOGIN } from '../../../shared/model/call-live
 import type { Account } from '../../../shared/model/providers.ts';
 import { accountUsable } from '../../../shared/model/plan-roles.ts';
 import { VOICE_NAME } from '../../../shared/model/voice-line.ts';
+import { programMissing } from '../../accounts/failure.ts';
 import { DEFAULT_REALTIME_MODEL } from '../realtime/openai.ts';
 import { CODEX_LIVE_MODEL, GPT_LIVE_MODEL } from './live-webrtc.ts';
 
@@ -57,10 +58,15 @@ export function planOffWhy(accounts: readonly Account[]): string {
   return 'Live voice can\'t run while this ChatGPT account does not work on this PC – see the account\'s line.';
 }
 
+/** A call needs the plan's login file, not the program Codex (login-token.ts). A phone never installs that program by itself, so an
+ *  account whose login came over from the PC stands on "Codex is not installed." there and still carries a call. */
+const carriesCall = (account: Account): boolean => accountUsable(account) || (account.enabled && programMissing(account));
+
 /** Every engine in order, each available or with its reason. */
 export function engineCandidates(input: ChoiceInput): EngineCandidate[] {
   const out: EngineCandidate[] = [];
-  const plans = input.accounts.filter((account) => account.provider === 'codex' && accountUsable(account) && !!account.home).sort((a, b) => a.priority - b.priority);
+  const plans = input.accounts.filter((account) => account.provider === 'codex' && carriesCall(account) && !!account.home)
+    .sort((a, b) => Number(accountUsable(b)) - Number(accountUsable(a)) || a.priority - b.priority);
   const open = plans.filter((account) => !input.held?.(account));
   const free = open.find((account) => input.liveOn(account.id) < PLAN_LIVE_PER_LOGIN);
   if (plans.length) {

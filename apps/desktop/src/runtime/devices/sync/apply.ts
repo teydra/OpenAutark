@@ -13,6 +13,7 @@ import { removalMark, removedBy, withWord } from '../../accounts/only-me.ts';
 import { holdsAgain } from '../../accounts/removed-rows.ts';
 import { DevicesRepo } from '../repo.ts';
 import { addTheirOwn, heldAs } from '../../company/rules.ts';
+import { holdChats } from './chat-hold.ts';
 import type { DeviceEntry } from '../../numbers/types.ts';
 import { companyPcs, madeByOther, taken, userOf, type Self, type Taken } from './access.ts';
 import { bringsBack, keepOne } from './keep-one.ts';
@@ -20,7 +21,7 @@ import { hangAgain, letGo, waits } from './hangs.ts';
 import { areaKey } from './kinds/area.ts';
 import { ASSIGNED, deviceOf, noteLeftOut, personKey } from './kinds/assigned.ts';
 import { companyCounts, followed, moveStatus, takeSetup, withdrawnAt } from './employee.ts';
-import { hashOf, type Entry } from './feed.ts';
+import { hashOf, OLD, type Entry } from './feed.ts';
 import { selfId } from './home.ts';
 import { KvRepo } from '../../store/kv.ts';
 import { joinedAt } from './own-room.ts';
@@ -41,15 +42,23 @@ function newer(wire: Wire, line: Entry, from: Peer, self: Self): boolean {
   return wire.at !== line.at ? wire.at > line.at : wire.by > line.by;
 }
 
-/** Writes the lines of an answer that are newer than what is here; returns those that did not work. */
-export async function applyLines(sync: DeviceSync, incoming: readonly unknown[], from: Peer, first: boolean): Promise<Array<[string, string]>> {
+/** What an answer says of its lines (chats-first.ts). `inOrder`: a chat's come in their order; `marks`: the owner's own read marks come with them. */
+export interface Answered { inOrder?: boolean; marks?: boolean }
+
+/** Writes the lines of an answer that are newer than what is here; returns those that did not work. The chat list hears of them once, at the end (chat-hold.ts). */
+export async function applyLines(sync: DeviceSync, incoming: readonly unknown[], from: Peer, first: boolean, answered: Answered = {}): Promise<Array<[string, string]>> {
+  const told = holdChats(sync.s);
+  try { return await writeLines(sync, incoming, from, first, answered); } finally { told(); }
+}
+
+async function writeLines(sync: DeviceSync, incoming: readonly unknown[], from: Peer, first: boolean, { inOrder, marks }: Answered): Promise<Array<[string, string]>> {
   const self = sync.self();
   if (!self) throw new WorkforceError('unavailable', 'This device has no number yet.');
   const { s } = sync;
   // Kind order (what a line names first), within a kind in the order made (a chat line's place here); who is a CEO before
   // whose a device is. A removed to-do comes last: what hangs on it is let go here (hangs.ts), which is a change of that row
   // and would beat the one that came with it.
-  const made = (wire: Wire) => (wire.k === ASSIGNED ? (wire.id.startsWith(personKey('')) ? 0 : 1) : typeof wire.s?.created_at === 'number' ? wire.s.created_at : wire.k === 'tasks' && !wire.s ? Number.MAX_SAFE_INTEGER : 0);
+  const made = (wire: Wire) => (inOrder && wire.k === 'messages' ? 0 : wire.k === ASSIGNED ? (wire.id.startsWith(personKey('')) ? 0 : 1) : typeof wire.s?.created_at === 'number' ? wire.s.created_at : wire.k === 'tasks' && !wire.s ? Number.MAX_SAFE_INTEGER : 0);
   const wires = incoming.filter((raw): raw is Wire => valid(sync, raw))
     .sort((a, b) => (sync.order.get(a.k)! - sync.order.get(b.k)!) || made(a) - made(b));
   // An id I made that another device still holds (a restored or reinstalled device): my counter never hands it out again.
@@ -80,6 +89,7 @@ export async function applyLines(sync: DeviceSync, incoming: readonly unknown[],
       if (!took || sync.refused.has(`${key}@${wire.l}.${wire.at}`)) continue;
       if (wire.k === 'area' && isStamp(took.wire.id)) sync.numbers.atLeast(took.wire.id);
       const line = sync.feed.get(took.wire.k, took.wire.id);
+      if (took.wire.s && line?.h === OLD && !sync.kinds.get(took.wire.k)!.has(took.wire.id)) continue; // removed here as old (feed.ts keptOld): it does not come back
       const stands = line && sync.kinds.get(wire.k)!.stands?.(took.wire.id, took.wire.s, line.gone, self.user.ref);
       if (line && stands === 'here' && line.gone && self.user.role === 'ceo') { // the other one goes on saying it: the removal goes out above it
         if (!newer(wire, line, from, self)) continue;
@@ -103,6 +113,10 @@ export async function applyLines(sync: DeviceSync, incoming: readonly unknown[],
         again = true;
         continue;
       }
+      const ctx: Ctx = { s, first: first && !took.person, ...(marks && from.user.n === self.user.n ? { marks } : {}), from, at: wire.at, by: wire.by, ...(line ? { local: { at: line.at } } : {}), overtaken: () => {
+        const now = sync.feed.get(took.wire.k, took.wire.id);
+        return now !== undefined && !newer(took.wire, now, from, self);
+      } };
       // A member's PC now back with a CEO can take the row of the very version it heard without the row.
       // Compare with the company's original version, not a local bump. Keep the version when the row returns.
       const withdrawn = line && wire.k === 'accounts' && wire.s && self.user.role === 'ceo' && from.user.role === 'ceo'
@@ -116,6 +130,11 @@ export async function applyLines(sync: DeviceSync, incoming: readonly unknown[],
         // the later choice of whose alone a plan is, and on a member's PC for the company's word on a plan of the company's.
         const counts = took.back === 'choice' || (took.back === 'company' && companyCounts(s.db, wire, line)) || (took.back === 'gone' ? !line.gone : took.back === 'theirs' && wire.at > line.at && (line.gone || wire.by === line.by));
         if (!counts && (stands !== 'came' || from.user.role !== 'ceo')) {
+          if (joined(sync, took.wire, ctx, line)) {
+            applied.push({ took, existed: true, ctx });
+            news.push(() => announce(sync, took, true, ctx, self.id));
+            continue;
+          }
           if (!line.gone) news.push(() => cameAgain(sync, took, from));
           if (!line.gone) failed.push(...withPlan(sync.feed, wire, wires, true));
           continue;
@@ -125,10 +144,6 @@ export async function applyLines(sync: DeviceSync, incoming: readonly unknown[],
         else if (counts) took.wire = { ...took.wire, l: line.l + 1 }; // still that person's change, so the company's other PCs know it as one
         else if (!took.scoped) took.wire = { ...took.wire, l: line.l + 1, at: s.clock.now(), by: self.id }; // above the line it beats, so it wins on an older app too
       }
-      const ctx: Ctx = { s, first: first && !took.person, from, at: wire.at, by: wire.by, ...(line ? { local: { at: line.at } } : {}), overtaken: () => {
-        const now = sync.feed.get(took.wire.k, took.wire.id);
-        return now !== undefined && !newer(took.wire, now, from, self);
-      } };
       if (took.back === 'gone') letGo(sync, took.wire.id, ctx);
       const existed = sync.kinds.get(took.wire.k)!.has(took.wire.id);
       const outcome = await write(sync, took, ctx, existed, line, self.user.role === 'member' ? wire.l : undefined);
@@ -186,6 +201,14 @@ function valid(sync: DeviceSync, raw: unknown): raw is Wire {
   const wire = raw as Wire;
   return Boolean(wire) && typeof wire.k === 'string' && sync.kinds.has(wire.k) && typeof wire.id === 'string' && wire.id.length > 0 && wire.id.length <= 1100
     && Number.isFinite(wire.l) && Number.isFinite(wire.at) && typeof wire.by === 'string' && (wire.s === null || (typeof wire.s === 'object' && !Array.isArray(wire.s)));
+}
+
+/** An older state joins what is here (kind.ts `joins`); true when that moved something: its trigger noted it as a change of this device, so the others hear of it. */
+function joined(sync: DeviceSync, { k, id, s: state }: Wire, ctx: Ctx, line: Entry): boolean {
+  const kind = sync.kinds.get(k)!;
+  if (!kind.joins || !state || line.gone || kind.skips?.(id, ctx, state) || !kind.has(id)) return false;
+  sync.s.db.tx(() => kind.write(id, state, ctx, true));
+  return sync.feed.get(k, id)?.seq !== line.seq;
 }
 
 /** Writes one line and notes it with the version it came with; 'same': what is here says the same already. */

@@ -15,6 +15,7 @@ import type { Db } from '../db/database.ts';
 import type { ConversationRepo } from './conversation-repo.ts';
 import { pickLead } from './lead.ts';
 import { cleanSettings } from './clean-settings.ts';
+import { withKeep } from './keep.ts';
 import { isPersonId } from '../../shared/model/people.ts';
 import { ownChats, type OwnDeps } from './own-pair.ts';
 import { activePerson } from '../people/repo.ts';
@@ -54,7 +55,8 @@ export function createConversation(deps: CreateDeps, input: Parameters<ChatServi
     createdBy: input.createdBy,
     pinned: false,
     // F-52: people without the owner – marked as the people's chat until the owner joins.
-    settings: cleanSettings({ ...input.settings, ...(people.length && !withHuman ? { peopleChat: true } : {}), ...(own?.several ? { ownOf: own.me } : {}) }),
+    // A new chat keeps its messages for a month until someone sets another time (chat/keep.ts).
+    settings: cleanSettings(withKeep({}, { ...input.settings, keep: input.settings?.keep ?? 'month', ...(people.length && !withHuman ? { peopleChat: true } : {}), ...(own?.several ? { ownOf: own.me } : {}) }, now)),
     lastSeq: 0,
     createdAt: now,
     updatedAt: now,

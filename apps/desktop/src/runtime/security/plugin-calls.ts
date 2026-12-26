@@ -77,7 +77,7 @@ export function pluginRefusal(method: string, params: Record<string, unknown>, p
 /** The events a plugin hears, each with the call that reads the same: without that call on PLUGINS_READ it is held back. */
 export const PLUGINS_HEAR: Readonly<Partial<Record<EventName, MethodName>>> = {
   'conversation.upserted': 'chats.list', 'conversation.removed': 'chats.list',
-  'message.created': 'messages.list', 'message.updated': 'messages.list', 'message.removed': 'messages.list',
+  'message.created': 'messages.list', 'message.updated': 'messages.list', 'message.removed': 'messages.list', 'messages.oldRemoved': 'messages.list',
   'notes.updated': 'notes.get', 'sync.seen': 'sync.receipts', 'calls.state': 'calls.state', 'media.upserted': 'media.list',
   'task.upserted': 'tasks.list', 'task.removed': 'tasks.list',
   'calendar.upserted': 'calendar.list', 'calendar.removed': 'calendar.list', 'calendar.sources': 'calendar.sources',

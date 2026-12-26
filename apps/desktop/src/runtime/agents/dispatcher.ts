@@ -15,6 +15,7 @@ import { hasPerson, type SteerResult, type Taken } from './dispatch-steer.ts';
 import { FoldRetries } from './dispatch-fold.ts'; // B-080
 import { AccountGate } from './dispatch-gate.ts'; // Einfach-Runde 2 point 3
 import type { HeldWork } from '../../shared/api/events.ts';
+import { ringHeld } from './held-chat.ts';
 import { IncomingLines, SETTLE_MS, taskOf } from './dispatch-incoming.ts';
 import { LiveStatus } from './dispatch-live.ts';
 import { abortTurn, RunningTurns, setModelInTurn, type RunEntry, type TurnDeps } from './dispatch-runs.ts';
@@ -278,9 +279,10 @@ export class DispatcherImpl implements Dispatcher {
 
   /** Starts the next turn of an agent when it has due wakes (07.11.2026: at once – no slot to wait for); true when started. */
   pump(agentId: string): boolean {
-    if (!this.started || this.halted || this.runs.has(agentId)) return false;
+    if (!this.started || this.halted) return false;
     const services = this.deps.services();
     try {
+      if (this.runs.has(agentId)) { ringHeld(services, agentId); return false; } // a part that stays in a chat does not wait for this turn
       const home = homeElsewhere(services, agentId);
       if (home && fromEmployer(services.db, agentId)) { services.wakes.done(services.wakes.claim(agentId).map((wake) => wake.id)); return false; } // 21.11.2026: my employer's agent – the company delivers the line itself
       if (home) { noteAway(services, agentId, home); return false; } // its home PC runs it: the wakes stay unclaimed for the hand-over
@@ -307,9 +309,11 @@ export class DispatcherImpl implements Dispatcher {
       this.held.add(agentId); // paused by the human or a manager: wakes wait (onAgentChanged)
       return false;
     }
+    const now = services.clock.now();
+    ringHeld(services, agentId, now); // lines in a chat where a part of it stays are that part's, and no turn here
     if (!this.accounts.allows(agentId)) return false; // Einfach-Runde 2 point 3: nothing claimed – its wakes wait for an account (dispatch-gate.ts)
 
-    const wakes = services.wakes.claim(agentId);
+    const wakes = services.wakes.claim(agentId, now);
     if (!wakes.length) return false;
     const groups = groupWakes(wakes);
     const stale = groups.filter((group) => isStaleMessageGroup(services.chats, agentId, group) || isStaleHandOver(group, (id) => taskOf(services, id)?.status));

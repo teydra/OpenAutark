@@ -19,12 +19,13 @@ import { excerpt } from '../../shared/text/chat-names.ts';
 import { repeatText } from '../../shared/model/repeat.ts';
 import { namesFor, waitWords, type NoteNames } from '../tasks/names.ts';
 import { relatedWork } from '../tasks/related.ts';
+import { partIn, staysHere } from './stay-words.ts';
 import { dayName, dueText, todoWhen } from './time.ts';
 import { taskAge, renderTask } from './task-text.ts';
 import { said, saidTitle, wordsOf } from '../../shared/text/plugin-label.ts';
 import { isPluginAuthor } from '../../shared/model/external-contacts.ts';
 
-export type QuestDeps = Pick<RuntimeServices, 'tasks' | 'clock' | 'org' | 'settings'> & Partial<Pick<RuntimeServices, 'chats' | 'people' | 'db'>>;
+export type QuestDeps = Pick<RuntimeServices, 'tasks' | 'clock' | 'org' | 'settings'> & Partial<Pick<RuntimeServices, 'chats' | 'people' | 'db' | 'splits'>>;
 
 /** "Other:" shows this many to-dos, then a count. */
 const OTHER_MAX = 5;
@@ -206,6 +207,14 @@ function threadSince(s: QuestDeps, ids: readonly string[], about: ReadonlyMap<st
   return lines.length > THREAD_MAX ? [`  (+${lines.length - THREAD_MAX} earlier)`, ...lines.slice(-THREAD_MAX)] : lines;
 }
 
+/** "Thread since my last line: …" and those lines; of a thread where a part of the reader stays, the part's name in their place. */
+function threadNews(s: QuestDeps, ids: readonly string[], about: ReadonlyMap<string, Pick<Task, 'title' | 'createdBy'>>, readerId: string, names: NoteNames, now: number): string[] {
+  const held = ids.flatMap((id) => partIn(s, readerId, id) ?? []);
+  const news = threadSince(s, ids.filter((id) => !held.some((part) => part.stay.conversationId === id)), about, readerId, names, now);
+  const said = held.length ? `${held.map((part) => staysHere(part.split.title)).join(', ')}.` : news.length ? '' : 'nothing new.';
+  return [`Thread since my last line: ${said}`.trimEnd(), ...news];
+}
+
 /**
  * The quest as it stands now (a to-do in a quest: its quest; a lone to-do: itself): done-when, every owner's open to-dos
  * with their state, the person's done ones counted, and the thread lines since my last line there.
@@ -217,8 +226,7 @@ export function questSnapshot(s: QuestDeps, task: TaskView, readerId: string, zo
   const owner = ownerOf(quest);
   const head = `${said(quest.createdBy, quest.title, 120)} · ${quest.id}${owner === readerId ? '' : ` · ${names.nameOf(owner)}'s`}`;
   if (!isQuest(quest)) {
-    const news = threadSince(s, [quest.id], new Map([[quest.id, quest]]), readerId, names, now);
-    return [`${head} · ${todoState(quest, names, now)}`, `Thread since my last line: ${news.length ? '' : 'nothing new.'}`.trimEnd(), ...news];
+    return [`${head} · ${todoState(quest, names, now)}`, ...threadNews(s, [quest.id], new Map([[quest.id, quest]]), readerId, names, now)];
   }
   const lines = [`${head} – done when ${said(quest.createdBy, quest.doneWhen?.trim().replace(/\.+$/, '') || '') || 'not set yet'}.`]; // "…abgegeben." ends once (real run 20.11.)
   if (quest.id !== task.id) { // a to-do's turn keeps its quest's words and decisions (round 15)
@@ -244,9 +252,7 @@ export function questSnapshot(s: QuestDeps, task: TaskView, readerId: string, zo
   if (ended.length) lines.push(`Ended (${ended.length}${shown.length < ended.length ? `, newest ${shown.length}` : ''}):`, ...shown.map((todo) =>
     `  - ${saidTitle(todo.createdBy, todo.title, 100)} · ${todo.id} · ${names.nameOf(ownerOf(todo))} · ${todo.status} ${dueText(todo.completedAt ?? todo.updatedAt, zone, now)}${todo.result?.summary ? `: ${said(todo.result.plugin, todo.result.summary, 120)}` : ''}`));
   const ids = [quest.id, ...todos.filter((todo) => !isFinished(todo.status)).map((todo) => todo.id)];
-  const news = threadSince(s, ids, new Map([quest, ...todos].map((item) => [item.id, item])), readerId, names, now);
-  lines.push(`Thread since my last line: ${news.length ? '' : 'nothing new.'}`.trimEnd(), ...news);
-  return lines;
+  return [...lines, ...threadNews(s, ids, new Map([quest, ...todos].map((item) => [item.id, item])), readerId, names, now)];
 }
 
 /** The snapshot's label: a to-do in a quest shows its quest, anything else itself. */
