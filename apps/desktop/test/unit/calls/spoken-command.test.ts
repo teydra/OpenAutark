@@ -7,6 +7,7 @@ import assert from 'node:assert/strict';
 import type { ConversationSummary } from '../../../src/shared/model/chat.ts';
 import { spokenCommand, type SpokenInput } from '../../../src/runtime/calls/spoken-command.ts';
 import type { ReadingAsk, SpokenReading, Want } from '../../../src/runtime/calls/spoken-reading.ts';
+import { bareOrder } from '../../../src/runtime/calls/spoken-closing.ts';
 import { ended, nearlyEnded, soundOf } from '../../../src/runtime/calls/spoken-words.ts';
 import { END_WORD } from '../../../src/shared/model/call-spoken.ts';
 
@@ -946,4 +947,24 @@ test('a number in a name is no place in the question: "Ana 2", "two" and "zwei" 
   // said in words right away, it names one and asks nobody
   for (const words of ['Call Ana two', 'Ruf Ana zwei an', 'Call Ana 2.']) assert.deepEqual(await read(words, nobody, [], family), ana(2), words);
   assert.deepEqual(await read('Call Ana twenty two', nobody, [], family), ana(22));
+});
+
+test('asked "Ana 6 or Ana 2?": a corrected name wins, never the old one, and nobody who was not offered or named gets it', async () => {
+  const family = [chat('c-a6', 'Ana 6', ['a6']), chat('c-a2', 'Ana 2', ['a2']), chat('c-bo', 'Bo', ['bo'])];
+  const text = 'the tiles come on Monday';
+  const to = (n: number) => ({ kind: 'send', text, to: { kind: 'chat', id: `c-a${n}`, name: `Ana ${n}` } });
+  for (const among of [['c-a6', 'c-a2'], ['c-a2', 'c-a6']]) {
+    const asked = { action: 'tell' as const, among, text };
+    for (const words of ['Ana 6, I mean Ana 2', 'Ana 6, ich meine Ana zwei', 'Nein, Ana 2', 'No, Ana 2']) assert.deepEqual(await read({ words, asked }, nobody, [], family), to(2), words);
+    for (const words of ['Ana 2, I mean Ana 6', 'No, Ana 6']) assert.deepEqual(await read({ words, asked }, nobody, [], family), to(6), words);
+    // two numbers and no correction that can be told: asked again, nothing goes out
+    for (const words of ['Ana 6. Ana 2.', 'Ana two not six']) assert.equal((await read({ words, asked }, nobody, [], family)).kind, 'ask', words);
+  }
+  // "two" is no member of a family that was not named
+  for (const among of [['c-bo', 'c-a6'], ['c-a6', 'c-bo']]) assert.equal((await read({ words: 'two', asked: { action: 'tell', among, text } }, nobody, [], family)).kind, 'ask', among.join());
+});
+
+test('"send to task" alone is no task; a list to be sent is content', async () => {
+  for (const words of ['Send to task.', 'Schick das an die Tasks', 'Send it to my tasks']) assert.equal(bareOrder(words), true, words);
+  for (const words of ['Schick mir die Liste.', 'Send me the task list.', 'Send the list.']) assert.equal(bareOrder(words), false, words);
 });

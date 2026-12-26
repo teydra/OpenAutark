@@ -437,7 +437,7 @@ async function answered(input: SpokenInput, asked: SpokenAsk, all: readonly Call
     const instead = action === 'tell' && rings; // "no, call Thomas instead": he is called, and the phone keeps the message
     // of those it was asked about, the words must not name several still; anyone else as with a first wish
     const still = heardNames(said, among).map((hit) => hit.target);
-    const others = !target ? [] : !among.includes(target) ? alike(target, all, said) : still.length > 1 ? still.filter((one) => one !== target) : [];
+    const others = !target ? [] : !among.includes(target) ? alike(target, all, said) : still.length > 1 || (still.length && !said.some((word) => word === 'not' || word === 'nicht')) ? still.filter((one) => one !== target) : [];
     // one of those it was asked about need not be named ("the second one"); anybody else, a name with a "no" behind it, and what is no yes to them, is asked about once more
     const whom = target && (unheard(target, all, input.words, { sure: among.includes(target) ? 1 : reading.sure, back: [] }) ?? refused(target, among, all, input.words, { yes: YES.test(said[0] ?? ''), instead }));
     if (target && whom) return ask(instead ? kindOf(target) : action, beside(whom, target), about);
