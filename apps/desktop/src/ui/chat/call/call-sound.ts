@@ -1,6 +1,7 @@
 // C38: the sound of the people in this window's calls as it arrives, for the one that needs the streams themselves and not a
 // loudspeaker (meeting/recorder.ts records the meeting). people-call.ts, where every stream comes in, reports each here.
-// The microphone a call has open stands here too, for the same listener (meeting/own-microphone.ts), which takes a copy of it.
+// The microphone a call has open stands here too, for the same listener (meeting/own-microphone.ts), which takes a copy of it,
+// and whether it stays silent although it was opened again (call-microphone.ts), for the word on the screens (call-phase.ts).
 // Owns: these lists. Never: plays, sends or keeps sound. What this PC plays of its own agents is voice-out.ts.
 
 import { signal } from '@preact/signals';
@@ -30,4 +31,14 @@ export function microphoneIn(stream: MediaStream | null | undefined, open: boole
   if (!stream) return;
   if (open) microphones.add(stream); else microphones.delete(stream);
   callMicrophone.value = [...microphones].at(-1) ?? null;
+}
+
+const silent = new Set<object>();
+/** A microphone of this window's call gives no sound, also after it was opened again (7.1.33). */
+export const microphoneSilent = signal(false);
+
+/** Whether `owner`'s microphone gives sound; each takes back only its own word, so a call that ends says nothing about the next. */
+export function microphoneGives(owner: object, sound: boolean): void {
+  if (sound) silent.delete(owner); else silent.add(owner);
+  microphoneSilent.value = silent.size > 0;
 }

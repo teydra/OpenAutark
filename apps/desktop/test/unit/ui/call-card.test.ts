@@ -221,6 +221,7 @@ test('link down (Konrad 03.12.2026, S9): the card says "Connection lost" with no
   assert.equal(statusLine('lost', T0, T0 + 3_725_000), 'Connection lost', 'the clock does not run on');
   assert.equal(statusLine('lost', undefined, T0), 'Connection lost');
   assert.equal(statusLine('listening', T0, T0 + 83_000), 'Listening · 1:23', 'with the link up nothing changed');
+  assert.equal(statusLine('deaf', T0, T0 + 83_000), 'No sound from your microphone', '7.1.33: no clock either');
   // the row: a running or ringing call's state is unknown while the link is down
   const running = record();
   assert.equal(itemLine(running, T0 + 5000, true), `Connection lost · ${time(T0)}`);

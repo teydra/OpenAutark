@@ -1,12 +1,13 @@
-// A dictation's microphone that stays live (owner 19.12.2026: on the phone every now and then a take shows no waves and
-// transcribes nothing, the next one works): one that opened but delivers no blocks – from the start or later – is closed and
-// opened again by itself, in the same take. In the Android app only exact zeros since it opened count as dead, too (another
-// recorder still holds the microphone); on a computer they do not: a headset that mutes pauses gives real zeros. Zeros after
-// something was heard are left alone everywhere. The wait doubles with every try in a row and the tries end, so a microphone
-// that is switched off is not opened for ever; one that could not be opened again (another app has it) is asked for until it
-// can: the take never runs on with none. Quiet is counted in checks, not read off a clock: a page that was busy gets its
-// waiting blocks between two checks, so it never takes its own delay for a dead microphone. The bubble's own microphone does
-// the same in the app (apps/android phoneuse/LiveMic.java).
+// A microphone that stays live, for a dictation and, since 7.1.33, for a call (owner 19.12.2026: on the phone every now and
+// then a take shows no waves and transcribes nothing, the next one works): one that opened but delivers no blocks – from the
+// start or later – is closed and opened again by itself, in the same take or call. In the Android app only exact zeros since it
+// opened count as dead, too (another recorder still holds the microphone); on a computer they do not: a headset that mutes
+// pauses gives real zeros. Zeros after something was heard are left alone everywhere. The wait doubles with every try in a row
+// and the tries end, so a microphone that is switched off is not opened for ever; one that could not be opened again (another
+// app has it) is asked for until it can: the take never runs on with none. `signs` tell a call which one is in use and that it
+// stays silent. Quiet is counted in checks, not read off a clock: a page that was busy gets its waiting blocks between two
+// checks, so it never takes its own delay for a dead microphone. The bubble's own microphone does the same in the app
+// (apps/android phoneuse/LiveMic.java).
 // Owns: the watch and the reopening. Never: opens a microphone itself (`open` does), changes blocks, or leaves one open after close().
 
 import { isAndroidApp } from '../pwa/native.ts';
@@ -21,16 +22,31 @@ const QUIET_CHECKS = 7;
 const QUIET_CHECKS_BROWSER = 20;
 const TRIES = 4;
 
+/** What a call hears about its microphone (a dictation needs none of it). */
+export interface LiveSigns<S> {
+  /** The microphone in use from here on; null: a silent one was closed and the next one is being opened. */
+  source?(source: S | null): void;
+  /** It stays silent although it was opened again (true), or sound came after all (false). */
+  deaf?(deaf: boolean): void;
+}
+
 /** Opens a microphone through `open` and keeps it live until close(). The first opening's error is the caller's. */
-export async function liveMicrophone(onSamples: SampleListener, open: (onSamples: SampleListener) => Promise<Source>): Promise<Source> {
+export async function liveMicrophone<S extends Source>(onSamples: SampleListener, open: (onSamples: SampleListener) => Promise<S>, signs: LiveSigns<S> = {}): Promise<Source> {
   const android = isAndroidApp();
   const patience = android ? QUIET_CHECKS : QUIET_CHECKS_BROWSER;
-  let source: Source | null = null;
+  let source: S | null = null;
   let timer: ReturnType<typeof setTimeout> | undefined;
   let ended = false;
   let opening = 0;
   let quiet = 0;
   let tries = 0;
+  let silent = false;
+
+  const say = (now: boolean): void => {
+    if (now === silent) return;
+    silent = now;
+    signs.deaf?.(now);
+  };
 
   /** The listener of the next opening; blocks of an earlier one are dropped from here on. */
   const listener = (): SampleListener => {
@@ -39,7 +55,7 @@ export async function liveMicrophone(onSamples: SampleListener, open: (onSamples
     return (samples, sampleRate) => {
       if (ended || mine !== opening) return;
       heard ||= !android || samples.some((value) => value !== 0);
-      if (heard) { quiet = 0; tries = 0; }
+      if (heard) { quiet = 0; tries = 0; say(false); }
       onSamples(samples, sampleRate);
     };
   };
@@ -54,23 +70,28 @@ export async function liveMicrophone(onSamples: SampleListener, open: (onSamples
   };
 
   const reopen = async (): Promise<void> => {
+    if (tries) say(true); // the one opened in its place gave nothing either
     tries = Math.min(tries + 1, TRIES);
     console.warn('[workforce] the microphone gives no sound: opened again');
     source?.close(); // first: the phone gives the sound to one recorder only
     source = null;
+    signs.source?.(null);
     try {
       const next = await open(listener());
       if (ended) { next.close(); return; }
       source = next;
+      signs.source?.(next);
     } catch (error) {
       console.warn('[workforce] the microphone did not open again', error);
       if (ended) return;
+      say(true);
     }
     quiet = 0;
     watch();
   };
 
   source = await open(listener());
+  signs.source?.(source);
   quiet = 0;
   watch();
   return {

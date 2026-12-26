@@ -6,6 +6,9 @@ since the version its PC ran before, looks through its company and puts right wh
 here before it ships (the release check looks for it). A beta version (X.Y.Z-beta.N) has its own section; the official
 one after it names what came since its last beta, for who skips the betas reads their sections too.
 
+## 0.3.76-beta.11
+- A call notices when your microphone gives no sound (7.1.33): until now such a call stayed open, said "Listening" and heard nothing. Now it opens the microphone again by itself, in the same call, on the phone after less than a second, on a PC or in a browser after about two. When that does not help, the call says "No sound from your microphone", on the phone's call screen and on the call card, until sound comes. This holds for the live voices on an OpenAI key or a Google key and for the voice conversation in a chat. Not covered: the live voice of the ChatGPT plan. Nothing to repair; when the words stay, another app may hold the microphone, or it is switched off.
+
 ## 0.3.76-beta.10
 - A phone or browser fills faster in a company with many files (2.1.290): the PC went through its whole list of changes page by page, also through the files, of which a phone keeps nothing. So the first load was hundreds of empty answers, over a minute long with tens of thousands of files. Now it passes them in one step and sends only what the phone keeps. How it showed: a phone that had just joined such a company showed all of its chats and tasks only after a minute or more. The PC needs this version, the phone does not. Nothing to repair.
 - One plan that two CEOs both keep to themselves (5.1.48): when each of them had chosen “Only me” for the same plan while their PCs were not connected, the two PCs afterwards sent it back and forth without end. Now each PC keeps its own CEO's choice and sends nothing more about it. It is sure to stop once both CEOs' PCs have this version. Nothing to repair.

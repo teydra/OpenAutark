@@ -39,7 +39,7 @@ const STUBS: Record<string, string> = {
 };
 
 const bundle = await build({
-  stdin: { resolveDir: UI, loader: 'ts', contents: `export { h, render } from 'preact'; export { InCall } from './calls/InCall.tsx'; export { phoneRoutes } from './calls/phone-route.ts';` },
+  stdin: { resolveDir: UI, loader: 'ts', contents: `export { h, render } from 'preact'; export { InCall } from './calls/InCall.tsx'; export { phoneRoutes } from './calls/phone-route.ts'; export * as callSound from './chat/call/call-sound.ts';` },
   bundle: true, write: false, format: 'iife', globalName: 'page', jsx: 'automatic', jsxImportSource: 'preact', logLevel: 'silent',
   plugins: [{
     name: 'stubs',
@@ -88,7 +88,7 @@ class Node {
 const state = { conversationId: 'c1', callId: 'k1', startedAt: 0, agents: [], lead: '', caption: [], voice: undefined };
 
 /** The in-call screen drawn while the app says `routes`; `tap` presses the sound button and returns what the page sent the app. `call`: how far the voice is. */
-function screen(routes: { routes: string[]; current?: string; error?: string } | null, call: { voice?: object; legIsConnecting?: boolean; voiceChats?: object[]; realtime?: 'connecting' | 'listening' | 'speaking'; linkIsLost?: boolean } = {}) {
+function screen(routes: { routes: string[]; current?: string; error?: string } | null, call: { voice?: object; legIsConnecting?: boolean; voiceChats?: object[]; realtime?: 'connecting' | 'listening' | 'speaking'; linkIsLost?: boolean; micIsSilent?: boolean } = {}) {
   const body = new Node('body');
   const document = Object.assign(new Node('#document'), { body, createElement: (name: string) => new Node(name), createElementNS: (_: string, name: string) => new Node(name), createTextNode: (data: string) => new Node('#text', data), addEventListener() {}, removeEventListener() {} });
   // the screen's clock ticks every second; its timers must not keep this test process alive
@@ -97,6 +97,7 @@ function screen(routes: { routes: string[]; current?: string; error?: string } |
   context.window = context.self = context;
   vm.runInNewContext(`${bundle.outputFiles[0]!.text}\nglobalThis.page = page;`, context);
   context.page.phoneRoutes.value = routes;
+  if (call.micIsSilent) context.page.callSound.microphoneGives?.({}, false);
   const root = body.appendChild(new Node('div'));
   context.page.render(context.page.h(context.page.InCall, { state: { ...state, voice: call.voice }, layout: 'phone', onHangUp() {} }), root);
   const button = root.all().find((node) => (node.attributes.class ?? '').split(' ').includes('sound'));
@@ -154,6 +155,8 @@ test('the call screen says Listening or Speaking once the voice is up – never 
   assert.match(text({ voice, realtime: 'listening' }), /Listening/);
   assert.doesNotMatch(text({ voice, realtime: 'listening' }), /Speaking/);
   assert.match(text({ voice, realtime: 'speaking' }), /Speaking/);
+  assert.match(text({ voice, realtime: 'listening', micIsSilent: true }), /No sound from your microphone/, '7.1.33: never Listening with a dead microphone');
+  assert.doesNotMatch(text({ voice, realtime: 'listening', micIsSilent: true }), /Listening/);
   assert.doesNotMatch(text({ voice, realtime: 'connecting', legIsConnecting: true }), /Listening|Speaking/, 'the title says Connecting…, no second word');
   assert.doesNotMatch(text({}), /Listening|Speaking/, 'no voice named yet');
   assert.match(text({ voiceChats: [{ conversationId: 'c1', phase: 'speaking' }] }), /Speaking/, 'the chat\'s plain voice conversation too');

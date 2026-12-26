@@ -108,6 +108,7 @@ test('self barge-in: only with echo cancellation, only above the echo, only when
   let loud = 0;
   for (let at = 0; at + BLOCK <= taken.length; at += BLOCK) if (rms(taken.subarray(at, at + BLOCK)) > 0.2) loud += 1;
   assert.equal(loud, 6 + 3, 'with the blocks held before the barge-in fired: the first word whole');
+  r.capture.close();
 
   const plain = rig({ aec: false, bargeIn: () => true });
   await plain.capture.open();
@@ -117,6 +118,7 @@ test('self barge-in: only with echo cancellation, only above the echo, only when
   plain.run(0, 1400);
   await plain.tick();
   assert.deepEqual([plain.barged, plain.uploads.length], [[], 0], 'without echo cancellation the echo guard stays');
+  plain.capture.close();
 
   const refused = rig({ aec: true, bargeIn: () => false });
   await refused.capture.open();
@@ -126,6 +128,7 @@ test('self barge-in: only with echo cancellation, only above the echo, only when
   refused.run(0, 1400);
   await refused.tick();
   assert.equal(refused.barged.length > 0 && refused.uploads.length === 0, true, 'nothing of the loop was read: no take');
+  refused.capture.close();
 });
 
 /** Block levels (85 ms each) of a normal voice, measured in the group call of Autark 0.3.42: it dips between its syllables, mean 0.04, peaks 0.09. */
@@ -221,6 +224,7 @@ test('B-082: the turn models load with the conversation and decide from the next
   assert.ok(heard > 0, 'Silero hears the frames');
   assert.equal(asked, 1, 'Smart Turn asked once at the pause');
   assert.equal(r.uploads.length, 1);
+  r.capture.close();
 
   const warned: unknown[] = [];
   const warn = console.warn;
@@ -235,6 +239,7 @@ test('B-082: the turn models load with the conversation and decide from the next
     await failing.tick();
     assert.equal(failing.uploads.length, 1, 'the level detector cut the line');
     assert.equal(warned.length, 1, 'one log line');
+    failing.capture.close();
   } finally { console.warn = warn; }
 });
 

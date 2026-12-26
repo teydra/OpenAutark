@@ -18,6 +18,7 @@ import { pcm16Samples, pcm16Wav } from '../../../shared/voice/wav.ts';
 import { createTurnDetector, type TurnModels } from '../../lib/turn-detect.ts';
 import { BARGE_IN, BargeInDetector, echoCancelled } from '../../lib/barge-in.ts';
 import { deviceSpeech } from './device-speech.ts';
+import { CallMicrophone } from '../call/call-microphone.ts';
 import { callMuted } from '../call/mute.ts';
 
 /** After a spoken reply its tail (room echo, a slow speaker) is not taken for the person. */
@@ -53,7 +54,7 @@ export interface CaptureDeps {
 
 export const browserCapture: CaptureDeps = {
   // 85 ms blocks, as before PCM: the barge-in levels are tuned to them (a 32 ms block dips between syllables); the turn detector frames itself.
-  openMicrophone: (onSamples) => openMicrophone(onSamples, { sampleRate: PCM_RATE, blockMs: 85, sinkless: true }), // sinkless: as in call/realtime-call.ts
+  openMicrophone: (onSamples) => openMicrophone(onSamples, { sampleRate: PCM_RATE, blockMs: 85, sinkless: true, watched: true }), // sinkless: as in call/realtime-call.ts
   upload: (blob, name) => uploadRef(blob, name),
   now: () => Date.now(),
   speaking: () => deviceSpeech.speaking(ECHO_TAIL_MS),
@@ -69,7 +70,7 @@ export class ConversationCapture {
   private readonly deps: CaptureDeps;
   private micId: string | null = null;
   private status: VoiceSessionView['status'] = 'starting';
-  private mic: Microphone | null = null;
+  private mic: CallMicrophone | null = null;
   private take: Uint8Array[] | null = null; // the running take's 16 kHz PCM16
   private preRoll: Uint8Array[] = [];
   private preBytes = 0;
@@ -95,10 +96,8 @@ export class ConversationCapture {
   /** Opens the microphone (blocks before the first `follow` are dropped). */
   async open(): Promise<void> {
     this.deps.turnModels?.().then((models) => { if (!this.closed) this.models = models; }, modelsLost);
-    const mic = await this.deps.openMicrophone((samples, rate) => this.samples(samples, rate));
-    if (this.closed) { mic.close(); return; } // stopped while the microphone opened
-    this.mic = mic;
-    this.aec = echoCancelled(mic.stream);
+    this.mic = new CallMicrophone((samples, rate) => this.samples(samples, rate), (onSamples) => this.deps.openMicrophone(onSamples), { opened: (mic) => { this.aec = echoCancelled(mic.stream); } });
+    await this.mic.open();
   }
 
   /** Follows the microphone's view; the first view binds the capture to its id. */
