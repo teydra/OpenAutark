@@ -81,7 +81,23 @@ export const paidHere = ({ page, last, fill }: Stand): boolean =>
  */
 function show(at: Stand, n: number | undefined, button: string, kind: string): PressShown {
   const { page, last, lastPress } = at;
-  const lines = last.lines.map(readable);
+  // An early look at Search can cover a plain query in its own search field, not a change
+  // to the form or its terms. Extract amounts from the original lines even for searches.
+  const search = kind.startsWith(FORMS.search);
+  const fields = new Map<string, string>();
+  if (search) for (const m of page.order) {
+    const e = entersOf(page.enter[m]);
+    if (page.kinds[m] !== 'field' || !('how' in e) || e.how !== 'search' || e.name !== button) continue;
+    const state = page.state[m];
+    if (!/^"[\p{L}\p{M}\d .,'-]{0,160}"$/u.test(state)) continue;
+    const name = nameOnly(page, m);
+    const start = `[field ${m}${name ? ` ${name}` : ''}`;
+    fields.set(`${start} ${state}]`, `${start}]`);
+  }
+  const lines = last.lines.map((line) => {
+    for (const [token, field] of fields) line = line.replace(token, () => field);
+    return readable(line);
+  });
   const line = lineOf(last, n);
   const from = Math.max(0, line - 4);
   const to = line < 0 ? 8 : line + 4;
@@ -93,10 +109,9 @@ function show(at: Stand, n: number | undefined, button: string, kind: string): P
   const mid = n === undefined ? -1 : page.order.indexOf(n);
   const far = (m: number): number => Math.abs(page.order.indexOf(m) - mid);
   const near10 = new Set([...full].sort((a, b) => far(a) - far(b)).slice(0, 10));
-  const search = kind.startsWith(FORMS.search);
   const filled = full.filter((m) => near10.has(m)).map((m) => (search && page.kinds[m] === 'field' ? nameOf(page, m)
     : `${nameOf(page, m)} ${stateOf(at, m).replace(/^("(?:[^"]*)") of [^]*$/, '$1')}`));
-  const amounts = amountsIn(lines.join('\n'));
+  const amounts = amountsIn(last.lines.map(readable).join('\n'));
   // Keep the window's introduction and the vicinity of the press. Farther away only notices count,
   // not the labels of other buttons or the contents of unrelated fields.
   const front = inside(last);

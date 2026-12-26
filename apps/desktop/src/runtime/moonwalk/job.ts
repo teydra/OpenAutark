@@ -557,6 +557,20 @@ class Walk {
       await this.look(false);
       if (target(at, c) !== chosen) return this.refuse(line, changed);
     }
+    // Typing can change the price, the default button or the focus. Treat Enter as a separate
+    // action: weigh the filled form and never send the text again if the key is refused.
+    const submit = c.enter && c.n !== undefined && !page.ask && page.kinds[c.n] === 'field';
+    let action: MoonLine = c.enter ? { ...c, enter: false } : c;
+    let value: string | undefined;
+    if (submit && c.n !== undefined) {
+      const why = await this.hand(action);
+      if (why) { this.failed.push(why); return; }
+      this.keep(action, nameOf(page, c.n), null);
+      await this.look(false);
+      if (page.focus !== c.n || target(at, c) !== chosen) return this.refuse(line, changed);
+      value = page.state[c.n];
+      action = { do: 'key', keys: 'enter' };
+    }
     let press = weigh(at, c);
     let once: Pressed | null = null;
     for (let attempt = 0; press; attempt += 1) {
@@ -564,6 +578,7 @@ class Walk {
       if (!passed) return;
       await this.look(false);
       if (target(at, c) !== chosen) return this.refuse(line, changed);
+      if (submit && c.n !== undefined && (page.focus !== c.n || page.state[c.n] !== value)) return this.refuse(line, changed);
       const now = weigh(at, c);
       if (!now) return this.refuse(line, changed);
       if (samePress(press, now)) {
@@ -583,7 +598,7 @@ class Walk {
     }
     const label = nameOf(page, c.n);
     const from = performance.now();
-    let why = await this.hand(c);
+    let why = await this.hand(action);
     // A redraw can remove a button before the first press reaches it. Never replay a key or partially completed command.
     if (why && c.do === 'press' && /^\d+ (?:".*?" )?is not on the page any more/.test(why)) {
       await this.settle();
@@ -594,7 +609,10 @@ class Walk {
     }
     this.note({ line, name: label, ms: Math.round(performance.now() - from), ...(why ? { why } : {}) });
     if (why) this.failed.push(why);
-    else this.keep(c, label, once);
+    else {
+      this.keep(action, label, once);
+      if (submit) this.lastOne = c;
+    }
   }
 
   /** What a command that went changes for those after it, and for the result. */
