@@ -239,10 +239,11 @@ export function register(table: HandlerTable): void {
     ctx.services.chats.remove(conversationId);
     return { ok: true };
   });
-  table.add('chats.markRead', { ...PEOPLE, params: { type: 'object', properties: { id: { type: ['string', 'null'], maxLength: 128 }, seq: { type: ['integer', 'null'], minimum: 0 }, messageId: { type: ['string', 'null'], maxLength: 128 } } } }, (params, ctx) => {
+  table.add('chats.markRead', { ...PEOPLE, params: { type: 'object', properties: { chatRef: { type: 'string', maxLength: 128 }, id: { type: ['string', 'null'], maxLength: 128 }, seq: { type: ['integer', 'null'], minimum: 0 }, messageId: { type: ['string', 'null'], maxLength: 128 } } } }, (params, ctx) => {
     const o = input(params);
     const who = actorOf(ctx);
     const { chat, member, readOnly } = who.reads(id(o));
+    checkChatTarget(ctx.services, chat.id, params.chatRef);
     if (asideScope(ctx.scope)) return { ok: true }; // 14.1.8: an agent has the app open on its own screen – the person read nothing. No error: the page would take its mark back and send it again
     // phone-local 02.12.2026: a phone that reads its local store names the newest line it read by id (its seqs are its own) – this PC's seq of it; a line not here (yet) moves nothing
     const line = optId(o, 'messageId');

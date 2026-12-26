@@ -1,6 +1,7 @@
 // A chat number is an address for this view, not an identity to store across restarts.
 // Owns: the unique match in this page's summaries and the live link check. Never: chooses an author or moves stored rows.
-import { computed } from '@preact/signals';
+import { computed, effect } from '@preact/signals';
+import { rpc } from './rpc.ts';
 import { session, sessionConfirmed } from './session.ts';
 import { conversations } from './store.ts';
 
@@ -37,4 +38,20 @@ export function checkChatTarget(target: ChatTarget): void {
   if (!sessionConfirmed() || !session.peek()?.chatRefs || resolveChat(target.chatRef)?.conversationId !== target.conversationId) {
     throw new Error('Waiting for this chat to reconnect.');
   }
+}
+
+/** A voice retry wakes on socket open, before session.info. Wait for that answer, never dispatch on the cached session. */
+export async function waitForChatTarget(target: ChatTarget, timeoutMs = 5000): Promise<void> {
+  if (rpc.status.peek() !== 'open' || !sessionConfirmed()) {
+    let stop: (() => void) | undefined;
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    try {
+      await new Promise<void>((resolve, reject) => {
+        timer = setTimeout(() => reject(new Error('Waiting for this chat to reconnect.')), timeoutMs);
+        stop = effect(() => { if (rpc.status.value === 'open' && session.value && sessionConfirmed()) resolve(); });
+      });
+    } finally { stop?.(); clearTimeout(timer); }
+  }
+  if (rpc.status.peek() !== 'open') throw new Error('Waiting for this chat to reconnect.');
+  checkChatTarget(target);
 }

@@ -49,7 +49,7 @@ test('a new chat keeps a month: what is older goes, one event tells of it', asyn
   daily(h, chat.id, 45);
   await removeOldLines(h.services);
   assert.deepEqual(bodies(h, chat.id), numbers(15, 45), 'line 15 is exactly 30 days old and stays');
-  assert.deepEqual(h.of('messages.oldRemoved'), [{ conversationId: chat.id, before: h.clock.now() - 30 * DAY }]);
+  assert.deepEqual(h.of('messages.oldRemoved'), [{ conversationId: chat.id, chatRef: chat.chatRef, before: h.clock.now() - 30 * DAY }]);
   await removeOldLines(h.services);
   assert.equal(h.of('messages.oldRemoved').length, 1, 'nothing went, so nothing is told');
 });
@@ -196,17 +196,27 @@ test('an old line that arrives between two portions and is not read yet stays, a
   assert.ok(h.of('messages.oldRemoved').every((event) => event.before <= lines[600]!.createdAt), 'no page drops it either');
 });
 
+test('a late catch-up cannot clear the new occupant of a chat number', async () => {
+  const h = setup();
+  const { chat } = many(h, 30);
+  await removeOldLines(h.services);
+  assert.ok(chat.chatRef);
+  assert.equal(oldRemoved(h.db)[0]!.chatRef, chat.chatRef);
+  h.db.run('UPDATE conversations SET chat_ref = ? WHERE id = ?', ['another', chat.id]);
+  assert.deepEqual(oldRemoved(h.db), []);
+});
+
 test('what went is noted for a phone that was away: up to a line that came late, never less than before, and not for a deleted chat', async () => {
   const h = setup();
   const { chat, lines } = many(h, 30);
   assert.deepEqual(oldRemoved(h.db), []);
   await removeOldLines(h.services);
-  const gone = [{ conversationId: chat.id, before: lines[20]!.createdAt }];
+  const gone = [{ conversationId: chat.id, chatRef: chat.chatRef, before: lines[20]!.createdAt }];
   assert.deepEqual(oldRemoved(h.db), gone);
   const late = answer(h, chat.id, 'written offline two months ago');
   h.db.run('UPDATE messages SET created_at = ? WHERE id = ?', [lines[5]!.createdAt, late.id]);
   await removeOldLines(h.services);
-  assert.deepEqual(oldRemoved(h.db), [{ conversationId: chat.id, before: lines[5]!.createdAt }], 'it stands here, unread');
+  assert.deepEqual(oldRemoved(h.db), [{ conversationId: chat.id, chatRef: chat.chatRef, before: lines[5]!.createdAt }], 'it stands here, unread');
   readAll(h, chat.id);
   await removeOldLines(h.services);
   assert.equal(oldRemoved(h.db)[0]!.before >= gone[0]!.before, true);
