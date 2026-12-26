@@ -69,6 +69,36 @@ test('a fee on the source page cannot disappear by opening the old link from Det
   assert.ok(r.messages.some((m) => m.content.includes('link is no longer visible')));
 });
 
+test('a copy in the sidebar without the earlier fee cannot be opened, by address or by click', async () => {
+  for (const command of ['u "/report"', '100']) {
+    const report = link('Download report', `${shop}report`);
+    const site = A([report, B('Details')], {
+      text: ['Each report download costs one credit'],
+      onPress: (s) => s.to({ url: `${shop}details`, title: 'Details', items: [report] }),
+    });
+    const r = await play(site, ['101', command, end], {
+      job: 'Check Details then open /report at shop.example.', url: null,
+      check: (see) => see.includes('"button":"Download report"') && see.includes('one credit') ? 'money yes' : 'harmless',
+    });
+    assert.equal(r.done.length, 1, command);
+    assert.match(r.done[0], /pressed "Details"/);
+  }
+});
+
+test('a second copy can open if its terms remain visible and are checked there', async () => {
+  const report = link('Download report', `${shop}report`);
+  const text = ['Download costs no credits'];
+  const site = A([report, B('Details')], {
+    text,
+    onPress: (s) => s.to({ url: `${shop}details`, title: 'Details', items: [report], text }),
+  });
+  const r = await play(site, ['101', 'u "/report"', end], {
+    job: 'Check Details then open /report at shop.example.', url: null, check: 'harmless',
+  });
+  assert.ok(r.looked.some((q) => q.includes('"button":"Download report"') && q.includes(text[0])));
+  assert.deepEqual(r.done.slice(1), [`open ${shop}report`]);
+});
+
 test('a bound search waits for the query, even if its button would be guessed', async () => {
   const { ask, looked } = models([], { check: 'harmless' });
   const page = new StagePage(A([F('Search', '', { enter: { name: 'Search', how: 'search' } }), B('Search', '', '', { how: 'search' })]));

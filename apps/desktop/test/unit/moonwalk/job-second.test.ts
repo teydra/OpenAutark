@@ -39,9 +39,20 @@ const blockedRepeat = (r: Played): boolean => once(r) && r.messages.some((m) => 
 point(3, 'a button judged final stays protected when a counter changes', A([B('Email receipt')], {
   onPress: (s) => s.same({ text: ['Count: 1'] }),
 }), ['100', '100', END], { job: 'Email the receipt.', check: 'final yes' }, blockedRepeat);
-const counterRows = (): Site => A([B('Send', 'Anna 0'), B('Send', 'Ben 0')], {
-  onPress: (s) => s.same({ items: [B('Send', 'Anna 1'), B('Send', 'Ben 0')] }),
+const counterRows = (sorted = false): Site => A([B('Send', 'Anna 0'), B('Send', 'Ben 0')], {
+  onPress: (s) => {
+    const items = [B('Send', 'Anna 1'), B('Send', 'Ben 0')];
+    s.same({ items: sorted ? items.reverse() : items });
+  },
 });
+point(3, 'sorting by sent count cannot send to Anna again', counterRows(true), ['100', '102', END], SEND, blockedRepeat);
+point(3, 'Ben can still receive his copy after sorting by sent count', counterRows(true), ['100', '101', END],
+  { job: 'Send the report to Anna and Ben.', check: 'final yes' },
+  (r) => count(r, /pressed .* of Anna /) === 1 && count(r, /pressed .* of Ben /) === 1);
+point(3, 'opening the same Send link by address after clicking it hands back', A([
+  B('Send', '', '', { how: 'soft', to: 'https://shop.example/send' }),
+]), ['100', 'u "/send"', END], { ...SEND, url: null },
+  (r) => once(r) && r.done.length === 1 && r.end === 'stopped' && r.answer.includes('was pressed once already'));
 point(3, 'a new row count is not a new Send', counterRows(), ['100', '102', END], SEND, blockedRepeat);
 point(3, 'Send on the other row is still distinct', counterRows(), ['100', '101', END],
   { job: 'Send the report to Anna and Ben.', check: 'final yes' }, (r) => count(r, press) === 2);

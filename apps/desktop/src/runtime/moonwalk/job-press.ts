@@ -21,8 +21,8 @@ export interface Stand {
   /** What this answer wrote since the page was read, by number. */
   fill: Map<number, string>;
   typed: Set<number>;
-  /** Remember destinations, not stale labels or approval. A known link needs its source in view. */
-  links: Set<string>;
+  /** Exact destinations and the notices seen with each. Never an earlier approval. */
+  links: Map<string, string[][]>;
   /** The sites the job itself named. */
   mine: Set<string>;
   /** The last press as the next look gets it. */

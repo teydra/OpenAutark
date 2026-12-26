@@ -15,7 +15,6 @@ export interface Pressed {
   what: string;
   buttons: string[] | null;
   row: unknown;
-  position: number | undefined;
   repeated: boolean;
   name: string;
   url: string;
@@ -46,6 +45,8 @@ export const RETRY = /^(?:try (?:it )?again|retry|repeat|once more|erneut|nochma
  * any of the buttons beside the field. An empty list means no button can be ruled out; null means not a button.
  */
 function buttonsOf({ page }: Stand, c: MoonLine, press: Press): string[] | null {
+  // open() binds a visible link to its button. Typing its address cannot spend a second press.
+  if (c.do === 'address' && press.at !== undefined) return [press.name];
   const key = c.do === 'key' ? readKey(c.keys ?? '').last : '';
   const n = c.enter ? c.n : page.focus;
   if (c.enter || key === 'enter') {
@@ -91,7 +92,6 @@ export function record(at: Stand, c: MoonLine, press: Press): Pressed {
     what,
     buttons,
     row: press.at !== undefined && page.kinds[press.at] === 'field' ? undefined : press.press.row,
-    position: press.at === undefined ? undefined : page.index[press.at],
     repeated: false,
     name: press.name,
     url: page.raw ?? '',
@@ -137,8 +137,8 @@ export function twice(p: Pressed, now: Pressed): boolean {
   const names = now.buttons;
   if (p.buttons && names) {
     if (p.row && now.row && p.row !== now.row) {
-      // A sent-count update can give the same row a new number without changing its recipient.
-      if (p.drops || p.position !== now.position || typeof p.row !== 'string' || typeof now.row !== 'string'
+      // Sorting by sent count can change both the digits and the position of the same recipient.
+      if (p.drops || typeof p.row !== 'string' || typeof now.row !== 'string'
         || p.row.replace(/\d+/g, '#') !== now.row.replace(/\d+/g, '#')) return false;
     }
     if (p.buttons.length && names.length && !p.buttons.some((name) => names.includes(name))) return false;

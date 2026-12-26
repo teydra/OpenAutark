@@ -1,5 +1,7 @@
 // What must still be true when the hands move. These keys stay here: they can contain the address of a private page.
 // Owns: binding a command to its target, and a verdict to what was checked. Never: a verdict or a browser call.
+import { isNotice } from './guard.ts';
+import { flat, quiet, readable } from './job-text.ts';
 import { inside, visibleLink } from './job-press.ts';
 import type { Press, Stand } from './job-press.ts';
 import type { MoonLine } from './words.ts';
@@ -30,6 +32,24 @@ export function samePress(before: Press, now: Press): boolean {
   return a.length === b.length && a.every((line, i) => still(line, b[i]));
 }
 
+// A second link to the same report may omit a charge stated beside the first one.
+// Compare locally; never send an old page or field contents along with the new one.
+function notices(last: Stand['last']): string[] {
+  return quiet(last).lines.map(readable).filter(isNotice);
+}
+
+/** Store one list per look, shared by all its destinations. A later sighting cannot erase earlier terms. */
+export function rememberLinks({ page, last, links }: Stand): void {
+  const destinations = new Set(page.order.filter((n) => page.to[n]).map((n) => flat(page.to[n])));
+  if (!destinations.size) return;
+  const terms = notices(last);
+  for (const href of destinations) {
+    const history = links.get(href) ?? [];
+    if (terms.length) history.push(terms);
+    links.set(href, history);
+  }
+}
+
 /** A number can be reused on another page. And two identical buttons are numbered by their order on this one. */
 export function target({ page, last, links }: Stand, c: MoonLine): string | null {
   // A remembered address alone loses the row and fee notices that went with its link.
@@ -39,6 +59,15 @@ export function target({ page, last, links }: Stand, c: MoonLine): string | null
   const focus = c.do === 'key' || c.do === 'write' ? page.focus : null;
   const refs = [c.n, c.to, focus, link].filter((n): n is number => n !== undefined && n !== null);
   if (refs.some((n) => page.index[n] === undefined)) return null;
+  // This includes clicking the copy or using its key, not just opening it by address.
+  let current: Set<string> | undefined;
+  for (const n of refs) {
+    if (!page.to[n]) continue;
+    const history = links.get(flat(page.to[n]));
+    if (!history?.length) continue;
+    const shown = current ??= new Set(notices(last));
+    if (history.some((terms) => terms.some((term) => !shown.has(term)))) return null;
+  }
   const things = refs.map((n) => {
     const twins = page.order.some((k) => k !== n && page.kinds[k] === page.kinds[n] && page.what[k] === page.what[n]);
     return [n, page.kinds[n], page.what[n], page.how[n], page.to[n], page.enter[n], twins ? page.order : null];

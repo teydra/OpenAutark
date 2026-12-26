@@ -10,7 +10,7 @@ async function stand(text: string[] = []): Promise<Stand> {
   const others = Array.from({ length: 10 }, (_, i) => B(`Link ${i}`));
   const page = new StagePage(A([B('Continue'), ...others, B('Pay by invoice'), F('Memo', 'Costs on another order')], { text }));
   const last = { ...await page.look(), login: false };
-  return { page, last, fill: new Map(), typed: new Set(), links: new Set(), mine: new Set(), lastPress: '' };
+  return { page, last, fill: new Map(), typed: new Set(), links: new Map(), mine: new Set(), lastPress: '' };
 }
 
 function button(at: Stand) {
