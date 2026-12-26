@@ -35,7 +35,7 @@ import type { FormKind } from './endpoint.ts';
 import { foundText } from './extra-usage.ts';
 import { awayAsk } from './away-sign-in.ts';
 import { watchCliInstalls } from './phone-clis.ts';
-import { detectedView, groupAccounts, needsSignIn, PC_CLIS, planTitle, providerGroup, runningFirst, stateLabel } from './providers.ts';
+import { detectedView, groupAccounts, needsSignIn, PC_CLIS, planTileConnected, planTitle, providerGroup, runningFirst, stateLabel } from './providers.ts';
 
 type Cli = DetectionReport['clis'][number];
 type Tile = Cli['provider'] | FormKind;
@@ -217,7 +217,7 @@ export function ModelSetup(props: { connections?: boolean }) {
           const name = tile === 'api' ? 'API key' : tile === 'local' ? 'Local server' : tileName(tile);
           const working = planTileBusy(flow, tile) || (busy && pending === tile);
           const pressed = isForm && editor?.kind === tile && !editor.plan;
-          const connected = !isForm && all.some((account) => account.provider === tile && account.auth === 'cli');
+          const connected = !isForm && planTileConnected(tile, all);
           return (
             <button key={tile} type="button" class={`model-setup-tile tile-${tile}`} aria-busy={working} aria-pressed={isForm ? pressed : undefined}
               disabled={working} onClick={() => add(tile)}>
