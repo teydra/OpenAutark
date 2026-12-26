@@ -360,6 +360,10 @@ public final class WakeWordTest {
                 && sends.contains("boolean mayUseField = current && (draftEmpty() || !request.separate(visibleDraft != null, before));")
                 && sends.indexOf("visibleDraft.current()") < sends.indexOf("wakeEnded();"),
                 "a PC edit, a changed screenshot or a file still arriving keeps the draft out of every spoken send");
+        String draftOrder = part(button, "        private void sendDraft(", "\n        }");
+        check(sends.contains("if (request.text.isEmpty()) { sendDraft(request); return; }") && draftOrder.contains("drafted() && link == UseLink.linked()")
+                && draftOrder.indexOf("drafted()") < draftOrder.indexOf("wakeEnded();") && draftOrder.contains("if (!goes) return;"),
+                "a spoken order for the draft alone takes it only as he saw it");
         check(snapshot.contains("final BubbleNow.Row row = openRow;")
                 && sends.contains("BubbleNow.Row before = visibleDraft == null ? null : visibleDraft.row;")
                 && sends.contains("boolean sameLink = link == UseLink.linked() && (openRow == null || link.origin().equals(openPlace));")

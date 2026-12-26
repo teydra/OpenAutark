@@ -26,6 +26,8 @@ final class WakeTalk implements SpokenTurn.Phone {
     interface Host {
         /** Whether whoever speaks may be anybody now (the phone is locked) and the words go by that. */
         boolean locked();
+        /** A draft stands in the open panel, as it was when the turn began: "send to Tasks" alone takes it. */
+        default boolean drafted() { return false; }
         /** The phone locked in the middle of the turn. Whether all of it waits for the owner from now on (BubbleLock.KEEP). */
         boolean lock();
         /** The phone locked, and its lock takes the bubble away (Off): the bubble ends the turn now, which does nothing more. */
@@ -159,6 +161,7 @@ final class WakeTalk implements SpokenTurn.Phone {
             Map<String, Object> params = Json.map("words", since, "final", last, "places", true);
             params.put("tasksDestination", true); // older phones would deliver a Tasks order to the selected chat
             if (locked) params.put("locked", true);
+            else if (host.drafted()) params.put("draft", true);
             if (doubt) params.put("doubt", true);
             else if (amid) params.put("amid", true);
             // the take's first words, and no answer: the name can only stand there

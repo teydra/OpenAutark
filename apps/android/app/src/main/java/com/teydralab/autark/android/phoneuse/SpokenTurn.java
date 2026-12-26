@@ -500,10 +500,10 @@ final class SpokenTurn {
             else if (join) say(line("Joining " + name + ".", "Ich gehe in " + name + "."), line("Joining the meeting.", "Ich gehe ins Meeting."));
             else say(line("Calling " + name + ".", "Ich rufe " + name + " an."), line("The call starts.", "Der Anruf startet."));
             phone.call(chat, name, text.isEmpty() ? null : text); // while the line is said; one that follows from the call comes after it
-        } else if (!text.isEmpty() && (kind.equals("send") || last && kind.equals("note") && keeps())) {
+        } else if ((!text.isEmpty() || takesDraft(read, kind)) && (kind.equals("send") || last && kind.equals("note") && keeps())) {
             send(request(read, text));
         } else if (!last && kind.equals("note") && keeps()) {
-            noted = text.isEmpty() ? null : request(read, text);
+            noted = text.isEmpty() && !takesDraft(read, kind) ? null : request(read, text);
         } else if (kind.equals("ask")) {
             ask(read, now);
         } else if (last) { // quiet for long, and nothing that acts
@@ -542,6 +542,11 @@ final class SpokenTurn {
         if (!read.isEmpty() && words) unsure = true;
         if (last && talked && read.isEmpty()) unsure = true; // no answer is not a no
         if (last) finish(null, talked && !nothing ? "" : null);
+    }
+
+    /** "Send to Tasks" alone: the PC answers so only when told of a draft on screen, and then that draft is what goes. */
+    private boolean takesDraft(Map<?, ?> read, String kind) {
+        return !locked && kind.equals("note") && Boolean.TRUE.equals(read.get("tasks")) && "".equals(read.get("text"));
     }
 
     private Request request(Map<?, ?> read, String text) {

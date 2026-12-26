@@ -4468,8 +4468,11 @@ final class TodoButton {
             take.cancel();
         }
 
+        @Override public boolean drafted() { return !dark() && visibleDraft != null && visibleDraft.filled() && visibleDraft.current(); }
+
         @Override public void send(SpokenTurn.Request request, java.util.function.Consumer<Boolean> sent) {
             if (dictation != take) return;
+            if (request.text.isEmpty()) { sendDraft(request); return; }
             if (dark()) { sendLocked(request, (kept) -> { went = kept; sent.accept(kept); }); return; }
             // Even an empty field can change destination, or receive words or files from DraftSync, while
             // the PC reads the order or the quiet timer runs. Check before wakeEnded releases the take.
@@ -4485,6 +4488,18 @@ final class TodoButton {
             putWords(request.text);
             handsFree = true;
             submit(false, request);
+            handsFree = false;
+        }
+
+        /** "Send to Tasks" alone: the draft he sees goes there, and only as he saw it. */
+        private void sendDraft(SpokenTurn.Request order) {
+            boolean goes = drafted() && link == UseLink.linked();
+            take.cancel();
+            WakeLine.done(service);
+            wakeEnded();
+            if (!goes) return; // it changed meanwhile: it stays where it is
+            handsFree = true;
+            submit(false, order);
             handsFree = false;
         }
 

@@ -189,8 +189,8 @@ async function commandOf(s: S, input: SpokenInput, chats: readonly ConversationS
   if (answer) return answer;
 
   const rest: SpokenCommand = input.final ? { kind: 'request', text: sent ?? words } : { kind: 'more' };
-  const whole = plain(sent ?? words);
-  if (!whole.length || bareOrder(sent ?? words)) return rest; // nothing to send: no task or message is made of the order itself
+  const whole = plain(sent ?? words); // an order alone makes nothing; "send to Tasks" over a draft the phone shows means that draft
+  if (!whole.length || bareOrder(sent ?? words)) return whole.length && input.draft && input.tasksDestination && !input.locked && !input.amid ? { kind: 'note', text: '', tasks: true, done: true } : rest;
   const short = whole.length <= COMMAND_WORDS;
   const kindOf = (target: CallTarget, want: SpokenReading['want']) => (want === 'join' || target.room || running.has(target.id) ? 'join' : 'call');
   /** What was dictated around the order and stays. Of a call that was taken back nothing does; what came before that one does, however short it is – only a single word that leads into the order is what was made of our name ("Hey, all, I called Thomas."). */

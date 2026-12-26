@@ -295,6 +295,19 @@ public final class SpokenTurnTest {
             check(f.sent.separate(false, null) && f.sent.separate(true, row) && !f.sent.separate(true, null),
                     "leave hidden and chat drafts alone, not the open Tasks draft");
         }
+        // "send to Tasks" alone over a draft on screen: it waits like a note, then asks for the draft; never on a locked phone
+        Object draftOrder = said("note", "text", "", "tasks", true, "done", true);
+        Fake draft = new Fake(false, false);
+        draft.speak(1_600).quiet(1_400).answer(draftOrder);
+        check(draft.sent == null, "he may still go on");
+        draft.quiet(SpokenTurn.NOTE_MS);
+        check(draft.sent != null && draft.sent.tasks && draft.sent.text.isEmpty(), "the draft goes to Tasks, with no words of the order");
+        draft = new Fake(false, false);
+        draft.speak(1_600).quiet(1_400).answer(draftOrder).quiet(1_000).speak(1_000).quiet(1_400);
+        check(draft.sent == null, "going on speaking takes it back");
+        draft = new Fake(true, true);
+        draft.speak(1_600).quiet(1_400).answer(draftOrder).quiet(SpokenTurn.NOTE_MS);
+        check(draft.sent == null, "a locked phone sends no draft");
         SpokenTurn.Request field = new SpokenTurn.Request("Buy milk", null, 0, false);
         check(!field.placed() && !field.separate(true, row) && field.separate(false, row), "a plain send follows the visible field");
 
