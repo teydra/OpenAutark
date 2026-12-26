@@ -16,8 +16,9 @@
 // The attempt after a restart's put-back reads why it runs again (RESTART_NOTE in its input; the runner notes it at the start).
 // A part that stays with a chat or task (stays.ts) rests again when its last turn had come to its end, by the rules of
 // stay-life.ts stayTurn; one whose turn was cut runs again from the same bookmark, with the same notes, unless a person had
-// stopped that turn: then it rests, or ends where its turn's end would have ended it. Its runs count since it last
-// rested. One whose place went while the app was off ends here (runner.ts leavePlaces).
+// stopped that turn: then it rests, or ends where its turn's end would have ended it. How far that turn had read is known
+// only from its start: a line that reached it later counts as unread, and the part starts for it. Its runs count since it
+// last rested. One whose place went while the app was off ends here (runner.ts leavePlaces).
 // Owns: those repairs and the put-back rule. Never: runs a turn, or re-wakes a group that settled before the restart (its wake is durable).
 
 import { SPLIT_LIMITS, type Split } from '../../shared/model/splits.ts';

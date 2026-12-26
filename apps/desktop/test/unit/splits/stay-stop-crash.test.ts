@@ -1,13 +1,13 @@
 // Piece A: the app ends right after a person's Stop, before the cut turn of a staying part reported its end (src/runtime/splits/
 // stays.ts stopStay, reconcile.ts). The Stop stands in the part's stay, so the next start does what that end would have done:
-// it rests with all it was stopped at read, or it ends where its place is gone or it had been called back. A pause says no to
-// nothing: after a crash that turn runs again.
+// it rests with all that turn began with read, or it ends where its place is gone or it had been called back. A line the turn
+// never had stays unread, with and without a crash. A pause says no to nothing: after a crash that turn runs again.
 // Owns: these assertions only. Never: a Stop without a crash (stay-cut.test.ts), an engine, real waiting.
 
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { HUMAN_ID } from '../../../src/shared/ids.ts';
-import { STAY_WAIT } from '../../../src/runtime/splits/stays.ts';
+import { noteStay, STAY_WAIT } from '../../../src/runtime/splits/stays.ts';
 import { AVA, resting, stayWorld, type StayWorld } from './stay-world.ts';
 
 const settled = () => new Promise<void>((resolve) => setImmediate(resolve));
@@ -41,19 +41,47 @@ test('stopped where it stays, then a crash: it rests with that line and note rea
   assert.notEqual(w.row(groupId).error, STAY_WAIT);
 });
 
-test('stopped before its turn had read anything, then a crash: what waited for it is read as well', () => {
+/** In its first piece of work it says that it stays: that turn began before, so it has nothing of its new place. A line and a note come there. */
+function firstWork(w: StayWorld) {
+  const { id } = w.row(w.split([{ title: 'Backups', brief: 'Look after the backups.' }]));
+  w.splits.stayWith(id, { conversationId: w.task, taskId: w.task });
+  noteStay(w.s, id, 'The server moved to a new address.');
+  return { id, line: w.says('Please use the new server.') };
+}
+const lastNotes = (lanes: StayWorld['lanes']) => lanes.turns.at(-1)!.notes.map((note) => note.text).join('\n');
+
+test('stopped in the turn in which it came to its place: a line and a note that turn never had are not lost', () => {
   const w = stayWorld();
-  const { id, line } = atWork(w);
-  const { given: _given, had: _had, ...early } = w.stay(id)!;
-  w.db.run('UPDATE kv SET value = ? WHERE ns = ? AND key = ?', [JSON.stringify(early), 'split.stay', `${AVA} ${w.task}`]);
-  assert.equal(w.stay(id)!.had, undefined);
+  const { id, line } = firstWork(w);
+  stopThere(w);
+  w.lanes.end(id, 'stopped');
+  assert.equal(w.starts(id), 2, 'it starts for them');
+  assert.match(lastNotes(w.lanes), /The server moved/);
+  assert.ok(w.stay(id)!.seen < line.seq);
+});
+
+test('the same Stop, then a crash: they are not lost either', () => {
+  const w = stayWorld();
+  const { id, line } = firstWork(w);
   stopThere(w);
   const { splits, lanes } = w.restart();
   splits.pump();
-  assert.equal(w.starts(id, lanes), 0);
-  assert.deepEqual([w.stay(id)!.seen, w.stay(id)!.notes], [line.seq, []]);
+  assert.equal(w.starts(id, lanes), 1, 'it starts for them');
+  assert.match(lastNotes(lanes), /The server moved/);
+  assert.ok(w.stay(id)!.seen < line.seq);
 });
 
+test('stopped, then it changes its place before that turn is over, then a crash: the Stop holds at the new place', () => {
+  const w = stayWorld();
+  const press = w.newTask('Press');
+  const { groupId, id } = atWork(w);
+  stopThere(w);
+  w.splits.stayWith(id, { conversationId: press, taskId: press });
+  const { splits, lanes } = w.restart();
+  splits.pump();
+  assert.equal(w.starts(id, lanes), 0);
+  assert.deepEqual([w.stay(id)!.conversationId, w.stay(id)!.rests, w.row(groupId).error], [press, true, STAY_WAIT]);
+});
 test('a pause, then a crash: that turn runs again with the same line and note', () => {
   const w = stayWorld();
   const { id, line } = atWork(w);
@@ -113,4 +141,24 @@ test('its cloud job ends with that Stop, although the cloud machines are there o
   assert.deepEqual(jobs.stopped, ['job_1']);
   assert.deepEqual(w.db.all("SELECT key FROM kv WHERE ns = 'split.command'"), [], 'its end comes to nobody');
   assert.equal(w.starts(id, lanes), 0);
+});
+
+test('that cloud job ended while the app was off and says so before the row is gone: no later turn hears of it', () => {
+  const w = stayWorld();
+  const { id } = atWork(w);
+  const jobs = { open: () => [], get: () => undefined, stop: () => {}, openFor: () => false };
+  Object.assign(w.s, { cloud: { jobs } });
+  w.splits.commandStarted(id, { id: 'job_1', command: 'npm test', cloud: true });
+  stopThere(w);
+  Object.assign(w.s, { cloud: undefined });
+  const { splits, lanes } = w.restart();
+  lanes.usable = false; // the dispatcher has not started
+  Object.assign(w.s, { cloud: { jobs } });
+  assert.equal(splits.commandEnded(id, 'job_1', 'My cloud job "npm test" (job_1) ended with exit code 0.'), true);
+  splits.settleCommands();
+  lanes.free();
+  assert.equal(w.starts(id, lanes), 0, 'nothing starts for it');
+  w.says('And tonight?', w.task, splits);
+  assert.equal(w.starts(id, lanes), 1);
+  assert.doesNotMatch(lastNotes(lanes), /job_1|ended my turn to wait/);
 });

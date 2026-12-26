@@ -105,10 +105,10 @@ export function moveStay(core: SplitCore, split: Split, at?: { conversationId: s
     if (split.status === 'running') hadRead(deps, split.id);
     if (held) letGo(core, split, 'open', true);
     const waits = split.status === 'queued' && split.error === COMMAND_WAIT; // its turn is over: with a place it rests there
-    const { rests = waits, restedAt = waits ? core.now() : undefined, notes = [], given, called, goesOn } = held ?? {};
+    const { rests = waits, restedAt = waits ? core.now() : undefined, notes = [], given, called, goesOn, stopped } = held ?? {};
     if (at) {
       const stay = beginStay(deps, { ...at, splitId: split.id, agentId: split.agentId, owner }, {
-        rests, notes, ...(restedAt !== undefined ? { restedAt } : {}), ...(given !== undefined ? { given } : {}), ...(called !== undefined ? { called } : {}), ...(goesOn ? { goesOn } : {}),
+        rests, notes, ...(restedAt !== undefined ? { restedAt } : {}), ...(given !== undefined ? { given } : {}), ...(called !== undefined ? { called } : {}), ...(goesOn ? { goesOn } : {}), ...(stopped !== undefined ? { stopped } : {}),
       });
       if (waits) core.repo.updateSplit(split.id, { error: STAY_WAIT });
       return { stay, notes: [] };

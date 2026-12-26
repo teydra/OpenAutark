@@ -169,7 +169,7 @@ export class PartCommands {
     if (!split) { if (row) this.remove(row); return false; }
     if (!row) return this.stopped(split);
     if (note === undefined) { this.remove(row); return true; }
-    if (row.note !== undefined) return true;
+    if (row.note !== undefined || row.dropped) return true; // dropped: told before settle() took the row out
     const { held: _held, heldAt: _heldAt, news: _news, ...rest } = row;
     this.kv().set(NS, keyOf(row), { ...rest, note } satisfies Row, this.deps.clock.now());
     if (split.status === 'running') this.tellPart(split, id, note);
@@ -183,7 +183,7 @@ export class PartCommands {
     const split = this.deps.repo.getSplit(splitId);
     if (!split) return false;
     const row = this.row(splitId, id);
-    if (!row || row.note !== undefined) return true;
+    if (!row || row.note !== undefined || row.dropped) return true;
     this.kv().set(NS, keyOf(row), { ...row, held: over(split) ? '' : note, heldAt: this.deps.clock.now() } satisfies Row, this.deps.clock.now());
     this.given.delete(keyOf(row)); // a second sign-out in one attempt has the same words and is not read yet
     if (split.status === 'running') this.tellPart(split, id, note);

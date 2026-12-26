@@ -59,8 +59,8 @@ export interface Stay {
   owner?: string;
 }
 
-/** What a part takes along to its next place: whether it rests or goes on, the notes it has not had, a call back. */
-export type Carried = Pick<Stay, 'rests' | 'goesOn' | 'restedAt' | 'notes' | 'given' | 'called'>;
+/** What a part takes along to its next place: whether it rests or goes on, the notes it has not had, a call back, a person's Stop. */
+export type Carried = Pick<Stay, 'rests' | 'goesOn' | 'restedAt' | 'notes' | 'given' | 'called' | 'stopped'>;
 
 type Store = { db: Db } & Pick<RuntimeServices, 'clock'>;
 
@@ -165,11 +165,14 @@ export function callStay(s: Store, splitId: string, wake: boolean): void {
   });
 }
 
-/** A person stopped the turn that runs. One that had not begun yet was stopped at what waited for it: that is read as well. */
+/**
+ * A person stopped the turn that runs. What it had read stays as startStay kept it: in a turn that began before the part
+ * came to this place that is nothing, so a line or note from here is still to come.
+ */
 export function stopStay(s: Store, splitId: string, why: string): void {
   s.db.tx(() => {
     const stay = stayOf(s.db, splitId);
-    if (stay) save(s, { ...stay, given: stay.given ?? stay.notes.length, had: stay.had ?? stay.rung, stopped: why });
+    if (stay) save(s, { ...stay, stopped: why });
   });
 }
 
