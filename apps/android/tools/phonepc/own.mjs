@@ -143,7 +143,7 @@ async function main() {
 
   if (apk) await part('a page that stops again and again', async () => {
     const chat = `#/chat/${encodeURIComponent(phone.chat)}`, ends = [];
-    const stops = () => { ends.push(Date.now()); return phone.pageStops(); };
+    const stops = async () => { const { ended, at } = await phone.pageStops(); ends.push(ended); return at; };
     await phone.page.go(chat);
     const behind = await phone.pageStopsBehind(); // counts for no place: the first stop in front is still a first one
     need(behind.rests || behind.apart > 60, `stopped twice within ${behind.apart} s behind the home screen, and the app opened it there once more`);

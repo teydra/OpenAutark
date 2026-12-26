@@ -41,7 +41,7 @@ async function linked(t: TestContext, owner: number) {
   startRouteAnswers(s, a.mesh);
   startContextAnswers(s, a.mesh);
   new RemoveSelf({ s, company: { selfKey: self.pub, remove: (key: string) => { removed.push(key); } } as never, mesh: a.mesh });
-  wireMeetingRelay(s, { log: { onEnd: () => () => undefined } as never, rings: {} as never });
+  wireMeetingRelay(s, { log: { onEnd: () => () => undefined, onStart: () => () => undefined } as never, rings: {} as never });
   t.after(() => stopMeetingRelay(s));
   return {
     removed, key: other.pub, give: (to: number) => numbers.put({ list: 'devices', entry: { ...theirs, user: to } }),

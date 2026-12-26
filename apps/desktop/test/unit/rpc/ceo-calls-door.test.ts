@@ -1,6 +1,6 @@
 // Two CEOs of one company, at the door of one PC: the calls of the other's own chat with an agent. A running one stands in no
 // list of running calls, unless the person of this PC is in it with one of their devices: a live voice ends once its call has
-// left that list. A ring stays as it is. The Calls page leaves them out before its limit counts.
+// left that list. A ring there shows only on a device it names. The Calls page leaves them out before its limit counts.
 // Owns: calls.live as answer and as event, and calls.recent, through the real server (rpc/ring-device.ts, rpc/own-events.ts,
 // calls/cleared.ts). Never: who is rung (calls/live), starting or ending a call (calls/call-log.ts), or audio.
 
@@ -11,6 +11,7 @@ import { createCalls, stopCalls } from '../../../src/runtime/calls/wiring.ts';
 import type { UserEntry } from '../../../src/runtime/numbers/types.ts';
 import { SYSTEM_ID } from '../../../src/shared/ids.ts';
 import type { CallJoin, CallRecord } from '../../../src/shared/model/call.ts';
+import type { RingDevice } from '../../../src/shared/model/call-live.ts';
 import { type At, FIRST, OTTO, pc } from './ceo-pc.ts';
 import { settle, TestClient } from './s1-helpers.ts';
 
@@ -60,12 +61,21 @@ for (const user of [1, 2] as const) {
     for (const client of [at.window, at.phone]) assert.deepEqual([await live(client), told(client)], [['call_mine'], ['call_mine']]);
   });
 
-  test(`CEO ${user}: a ring in the other CEO's chat is listed as before`, async (t) => {
+  test(`CEO ${user}: a ring in the other CEO's chat is listed only on a device it names`, async (t) => {
     const { at, rings } = withCalls(t, user);
-    const { callId } = await rings.ring({ conversationId: at.theirs.id, agentId: OTTO, why: 'Budget' });
-    for (const client of [at.window, at.phone]) assert.deepEqual(await live(client), [callId]);
+    const ring = async (conversationId: string, devices?: RingDevice[]) => (await rings.ring({ conversationId, agentId: OTTO, why: 'Budget', devices })).callId;
+    const lists = async () => [await live(at.window), await live(at.phone)];
+    await ring(at.theirs.id);
+    assert.deepEqual(await lists(), [[], []], 'it names nobody, so it is for the other CEO');
+    const mine = await ring(at.mine.id);
+    assert.deepEqual(await lists(), [[mine], [mine]], 'a ring in their own chat as before');
   });
 
+  test(`CEO ${user}: a ring in the other CEO's chat that names this person's phone is listed there`, async (t) => {
+    const { at, rings } = withCalls(t, user);
+    const { callId } = await rings.ring({ conversationId: at.theirs.id, agentId: OTTO, why: 'Budget', devices: [{ device: 'dev_phone', name: 'Phone', alert: 'sound' }] });
+    assert.deepEqual([await live(at.window), await live(at.phone)], [[], [callId]]);
+  });
   test(`CEO ${user}: newer calls of the other CEO do not push one's own off the Calls page`, async (t) => {
     const { at, call } = withCalls(t, user);
     const over = { endedAt: at.clock.now() + 60_000 };
