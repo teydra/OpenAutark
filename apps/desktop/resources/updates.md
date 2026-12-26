@@ -6,6 +6,9 @@ since the version its PC ran before, looks through its company and puts right wh
 here before it ships (the release check looks for it). A beta version (X.Y.Z-beta.N) has its own section; the official
 one after it names what came since its last beta, for who skips the betas reads their sections too.
 
+## 0.3.76-beta.11
+- Agents count what you have just told them (14.1.51): the default text on how an agent works has one short paragraph more. Where the missing fact was all that held it back, the agent goes on; a question why it did something is answered as a question, not taken as a correction; a refusal names the one deciding fact and where it has it from; a guess or a remark does not grow into a rule, ban or promise; a limit really set holds until it ends or is lifted. In test runs with and without the paragraph there was no reliable difference, so it states the behaviour and is no measured gain. A company that keeps its own copy of this text is not changed. Nothing to repair.
+
 ## 0.3.76-beta.10
 - Quick access on phones is more exact: `phone.shortcuts` says when the phone did not answer everything and asks it again sooner, and it finds an app installed a moment ago. `phone.open` says so when it cannot tell whether the page came up.
 - A phone or browser fills faster in a company with many files (2.1.290): the PC went through its whole list of changes page by page, also through the files, of which a phone keeps nothing. So the first load was hundreds of empty answers, over a minute long with tens of thousands of files. Now it passes them in one step and sends only what the phone keeps. How it showed: a phone that had just joined such a company showed all of its chats and tasks only after a minute or more. The PC needs this version, the phone does not. Nothing to repair.
