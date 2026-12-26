@@ -12,20 +12,18 @@
 // or the chat.
 
 import { batch, effect, signal } from '@preact/signals';
-import type { RealtimeOut } from '../../../shared/model/call.ts';
-import { REALTIME_RATE, TAKEN_OVER } from '../../../shared/model/call.ts';
+import { REALTIME_RATE, TAKEN_OVER, type RealtimeOut } from '../../../shared/model/call.ts';
 import type { VoiceEngineId, VoiceEngineOffer } from '../../../shared/model/call-live.ts';
 import type { VoiceSound } from '../../../shared/model/voice-sound.ts';
 import { fallbackLine } from '../../../shared/model/voice-line.ts';
 import { CALL_LOST, ON_OTHER_DEVICE } from '../../../shared/voice/conversation-parts.ts';
-import { openMicrophone } from '../../lib/microphone.ts';
-import type { Microphone, SampleListener } from '../../lib/microphone.ts';
+import { openMicrophone, type Microphone, type SampleListener } from '../../lib/microphone.ts';
 import { meterLevel, Pcm16Encoder, rms } from '../../lib/pcm.ts';
 import { pcm16Samples } from '../../../shared/voice/wav.ts';
 import { rpc } from '../../lib/rpc.ts';
 import { connectionFailure } from '../../lib/rpc-error.ts';
 import { voiceSessions } from '../../lib/shell-state.ts';
-import { sendNative } from '../../pwa/native-port.ts';
+import { onNative, sendNative } from '../../pwa/native-port.ts';
 import { liveCalls } from './call-notices.ts';
 import { microphoneIn } from './call-sound.ts';
 import { micMeter, playMeter } from './levels.ts';
@@ -385,9 +383,12 @@ export async function startLive(conversationId: string, onEnd: VoiceEnd, output?
   const clearBefore = () => { if (!current && !opening) realtimeChat.value = null; };
   try {
     opening++;
-    try { started = await open(); } finally { opening--; }
+    const removed = new Set<string>(); // the PC is known only once calls.start answers
+    const off = onNative('pc.removed', ({ deviceId }) => { if (typeof deviceId === 'string' && deviceId) removed.add(deviceId); });
+    try { started = await open(); } finally { opening--; off(); }
     if (!still()) { clearBefore(); discardRealtimeOutput(output); leaveUnheld(deps.call, conversationId, started.callId, !still.hungUp()); return; }
     if (started.joined) throw new LiveFailed(started.own ? ON_OTHER_DEVICE : 'This device is in the call beside another one.', started.callId, true, started.own);
+    if (removed.size && removed.has(started.holder.split('/')[0]!)) { clearBefore(); discardRealtimeOutput(output); onEnd(CALL_LOST); return; }
     if (started.voice && started.voice.transport !== 'webrtc') throw failed('The call runs on another voice.');
   } catch (error) {
     clearBefore();

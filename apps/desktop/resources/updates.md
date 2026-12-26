@@ -7,6 +7,7 @@ here before it ships (the release check looks for it). A beta version (X.Y.Z-bet
 one after it names what came since its last beta, for who skips the betas reads their sections too.
 
 ## 0.3.76-beta.11
+- When a PC is taken off an Android phone's list, the phone now ends a live voice call with that PC at once (7.1.35). The microphone could stay connected to the voice even after the PC was gone. A short break in the connection or a switch to another route is not a removal. The phone needs the update. Nothing to repair.
 - When your phone switches PCs during a call, the old PC can say you left before the new one says you joined (7.1.35). If the last other device left in that gap, the call could end under you. It now waits up to 30 seconds from the switch, even if the same news comes twice. A phone that never arrived no longer counts against a later hang-up. Calls already ended cannot be brought back.
 - When you remove the PC that rang, the other devices stop ringing too (7.1.35). Before, they could ring until the time was up and a late tap could still take the call. A PC that has only gone offline keeps its ring. Old call entries stay as they are; there is nothing to repair.
 

@@ -60,6 +60,8 @@ public final class LinkDownTest {
         final List<String> states = java.util.Collections.synchronizedList(new ArrayList<>());
         /** Runs at the start of a "down" state call, before it is recorded (a test holds the report mid-way with it). */
         volatile Runnable onDown;
+        final List<String> removed = new ArrayList<>();
+        @Override public void pcRemoved(String deviceId) { removed.add(deviceId); }
         @Override public void frame(Map<String, Object> frame) {}
         @Override public void state(boolean up, String pc) {
             Runnable hold = onDown;
@@ -128,6 +130,7 @@ public final class LinkDownTest {
         String root = System.getProperty("autark.android");
         Map<String, Object> link = Json.object(new String(Files.readAllBytes(Paths.get(root, "../desktop/test/link-vectors/link-v1.json")), StandardCharsets.UTF_8));
         @SuppressWarnings("unchecked") Map<String, Object> handshake = (Map<String, Object>) link.get("handshake");
+        removedPcIsNotJustDown(handshake);
         endedChannelIsReportedAtOnce(handshake);
         loopReportsWhenItFailsBeforeSettle(handshake);
         anotherChannelCarriesThePage(handshake);
@@ -168,6 +171,25 @@ public final class LinkDownTest {
                 rig.connection.stop();
             }
         }
+    }
+
+    /** A second PC can carry the page while the live voice still belongs to the first, even after its channel broke. */
+    private static void removedPcIsNotJustDown(Map<String, Object> h) throws Exception {
+        Rig rig = new Rig(h, "ws://127.0.0.1:1/relay");
+        PhoneConnection.Pc a = rig.connection.pcs().get(0), b = rig.connection.pcs().get(1);
+        rig.channelA(true);
+        rig.channelB();
+        rig.connection.settleNow();
+        rig.pipes.get(0).drop();
+        rig.connection.settleNow();
+        rig.connection.updatePcs(Arrays.asList(b, a));
+        check(rig.page.removed.isEmpty(), "a drop, a move and a new order are no removal");
+        rig.connection.updatePcs(Arrays.asList(b));
+        rig.connection.updatePcs(Arrays.asList(b));
+        check(rig.page.removed.equals(Arrays.asList("dev_a")), "only the removed PC and only once: " + rig.page.removed);
+        rig.connection.stop();
+        rig.connection.updatePcs(Arrays.asList(a));
+        check(rig.page.removed.size() == 1, "an old company says nothing more");
     }
 
     /** (1) + (5): the channel's end tells the page's side now – on the caller's thread, with no loop running – and only once. */
