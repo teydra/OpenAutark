@@ -564,9 +564,10 @@ test('a large recording on its way can be stopped, in the voice player and on a 
     const answer = hold(app);
     view.tap();
     await until('it can be stopped', () => !!view.stop());
+    assert.match(view.text(), /0 %/, 'it says how far it is');
     view.stop()!.fire('Click');
     await until('it is offered again', () => !view.stop() && view.root.all('spinner').length === 0);
-    assert.doesNotMatch(view.text(), /Loading|Could not/, 'a stop is no failure');
+    assert.doesNotMatch(view.text(), /Loading|Could not|%/, 'a stop is no failure');
     answer();
     await wait(50);
     assert.equal(view.src(), undefined);
