@@ -6,6 +6,9 @@ since the version its PC ran before, looks through its company and puts right wh
 here before it ships (the release check looks for it). A beta version (X.Y.Z-beta.N) has its own section; the official
 one after it names what came since its last beta, for who skips the betas reads their sections too.
 
+## 0.3.76-beta.11
+- When a live voice cannot connect and voice chat takes over, the call stays on screen with End. For a moment you used to see the chat with Join instead (7.1.38). Nothing to fix on older devices.
+
 ## 0.3.76-beta.10
 - A phone or browser fills faster in a company with many files (2.1.290): the PC went through its whole list of changes page by page, also through the files, of which a phone keeps nothing. So the first load was hundreds of empty answers, over a minute long with tens of thousands of files. Now it passes them in one step and sends only what the phone keeps. How it showed: a phone that had just joined such a company showed all of its chats and tasks only after a minute or more. The PC needs this version, the phone does not. Nothing to repair.
 - One plan that two CEOs both keep to themselves (5.1.48): when each of them had chosen “Only me” for the same plan while their PCs were not connected, the two PCs afterwards sent it back and forth without end. Now each PC keeps its own CEO's choice and sends nothing more about it. It is sure to stop once both CEOs' PCs have this version. Nothing to repair.

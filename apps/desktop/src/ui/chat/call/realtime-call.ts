@@ -36,7 +36,7 @@ import type { LegAudio, LegPeer } from './leg-peer.ts';
 import { VoiceSight } from './voice-sight.ts';
 import { callMuted, heardSamples, setCallMuted } from './mute.ts';
 import { phoneSound } from './phone-sound.ts';
-import { cancelStart, conversationOpens, goesOnIn, sameTurn, startingChat, startsNow } from './start-turn.ts';
+import { cancelStart, connectingIn, conversationOpens, keepConnecting, goesOnIn, sameTurn, startingChat, startsNow } from './start-turn.ts';
 import { silentTrack } from './quiet-line.ts';
 import { browserTurnFeed, feedTurns } from './turn-feed.ts';
 import { openVoiceOut, type VoiceOut } from './voice-out.ts';
@@ -58,12 +58,13 @@ export const realtimePhase = signal<'connecting' | 'listening' | 'speaking'>('co
 
 /** This device's realtime voice for the chat is still on its way: nobody hears the person yet. */
 export function legConnecting(conversationId: string): boolean {
-  return realtimeChat.value === conversationId && realtimePhase.value === 'connecting';
+  if (realtimeChat.value === conversationId) return realtimePhase.value === 'connecting';
+  return connectingIn.value === conversationId && !voiceSessions.value.some((chat) => chat.conversationId === conversationId);
 }
 
 /** Voice or realtime voice runs in this chat on this device, or the one goes on with the call after the other ended (7.1.30). */
 export function talking(conversationId: string): boolean {
-  return realtimeChat.value === conversationId || goesOnIn.value === conversationId || voiceSessions.value.some((chat) => chat.conversationId === conversationId);
+  return realtimeChat.value === conversationId || goesOnIn.value === conversationId || connectingIn.value === conversationId || voiceSessions.value.some((chat) => chat.conversationId === conversationId);
 }
 
 export interface RealtimeDeps {
@@ -417,7 +418,7 @@ export async function startLive(conversationId: string, onEnd: VoiceEnd, output?
   } catch (error) {
     const elsewhere = !ended && await heldElsewhere(deps.call, started.callId, started.holder); // shown as connecting until the PC said so
     close();
-    stopped(session, () => !elsewhere);
+    stopped(session, () => { if (!ended && !elsewhere) keepConnecting(conversationId, still); return !elsewhere; });
     if (ended) return; // hung up while it connected, or its end is told already: no other voice opens the microphone again
     ended = true;
     if (elsewhere) { discardRealtimeOutput(output); onEnd(TAKEN_OVER); return; } // no other voice may take it back

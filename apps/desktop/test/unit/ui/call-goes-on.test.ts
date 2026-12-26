@@ -16,7 +16,7 @@ import type { LegAudio, LegPeer } from '../../../src/ui/chat/call/leg-peer.ts';
 import { notStarted } from '../../../src/ui/chat/call/lost-pc.ts';
 import type { MediaLegDeps } from '../../../src/ui/chat/call/media-leg.ts';
 import { callMuted, setCallMuted } from '../../../src/ui/chat/call/mute.ts';
-import { LATE_ROW_MS, realtimeChat, realtimePhase, startLive, startRealtime, stopRealtime, talking, type RealtimeDeps } from '../../../src/ui/chat/call/realtime-call.ts';
+import { LATE_ROW_MS, legConnecting, realtimeChat, realtimePhase, startLive, startRealtime, stopRealtime, talking, type RealtimeDeps } from '../../../src/ui/chat/call/realtime-call.ts';
 import * as turns from '../../../src/ui/chat/call/start-turn.ts';
 import { staying } from '../../../src/ui/chat/call/stay.ts';
 import { ConversationCancelled, PageConversation, type PageConversationDeps } from '../../../src/ui/chat/composer/pwa-conversation.ts';
@@ -324,11 +324,16 @@ test('gap 5: Mute pressed while the live voice connects holds when that voice do
   assert.equal(realtimeChat.peek(), CHAT, 'connecting');
   setCallMuted(true);
   const muted = mutes(t);
+  const shown: boolean[] = [];
+  t.after(effect(() => { shown.push(talking(CHAT)); }));
   answer();
   await flush();
   assert.equal(p.mics.length, 1, 'the conversation takes the call');
+  assert.deepEqual([realtimeChat.peek(), legConnecting(CHAT), talking(NEXT)], [null, true, false], '7.1.38: still Connecting, but the live leg is gone');
   p.mics[0]!.resolve();
   await started;
+  assert.deepEqual([...new Set(shown)], [true], '7.1.38: End throughout, no Join between voices');
+  assert.equal(legConnecting(CHAT), false);
   assert.deepEqual([voiceSessions.peek().length, muted(), p.left], [1, [true], []]);
 });
 
@@ -345,6 +350,7 @@ test('a start that ends without any voice leaves nothing muted; the Mute of anot
   await started;
   assert.deepEqual([voiceSessions.peek().length, realtimeChat.peek(), callMuted.peek()], [0, null, false]);
 
+  assert.equal(talking(CHAT), false, '7.1.38: neither voice started');
   const failed = p.page.start(CHAT).catch(() => undefined);
   await flush();
   const answered = Promise.withResolvers<void>();

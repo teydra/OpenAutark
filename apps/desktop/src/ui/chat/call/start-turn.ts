@@ -18,6 +18,14 @@ const stillAt = (mine: number): Still => Object.assign(() => turn === mine, { hu
 const starting = signal<string | null>(null);
 /** The chat whose start is on its way now (null: none). */
 export const startingChat: ReadonlySignal<string | null> = starting;
+// 7.1.38: this start already showed its live leg. Keep End in place while the conversation takes over after a
+// failed connection. Unlike goesOnIn, this is still the original start, not a call that was already talking.
+const connecting = signal<string | null>(null);
+export const connectingIn: ReadonlySignal<string | null> = connecting;
+/** Only the start that still owns this turn can keep its call on screen. */
+export function keepConnecting(chat: string, still: Still): void {
+  if (still() && starting.peek() === chat) connecting.value = chat;
+}
 const goesOn = signal<string | null>(null);
 /** The chat whose start on its way goes on with a call this device is in (null: none). */
 export const goesOnIn: ReadonlySignal<string | null> = goesOn;
@@ -28,8 +36,8 @@ export const START_ASK_MS = 30_000;
 let began = 0;
 let longest = START_ASK_MS;
 
-/** Both at once: between them the call would be gone for a moment. */
-function show(chat: string | null, inCall = false): void { batch(() => { starting.value = chat; goesOn.value = inCall ? chat : null; }); }
+/** All at once: between them the call would be gone for a moment. */
+function show(chat: string | null, inCall = false): void { batch(() => { starting.value = chat; connecting.value = null; goesOn.value = inCall ? chat : null; }); }
 
 /** Runs a start of `conversationId` from its tap. It ends one on its way in another chat like a hang-up there, but never a call that goes on by itself. `askMs`: how long its questions may wait for the link, in all. `inCall`: it goes on with the call this device is in (goesOnIn). */
 export async function inTurn<T>(conversationId: string, run: (still: Still) => Promise<T>, askMs = START_ASK_MS, inCall = false): Promise<T> {
