@@ -331,8 +331,8 @@ final class TodoButton {
     private AudioNote recording;
     /** The small pictures of photos, screenshots and picked images. */
     private final Map<TodoPost.Item, Bitmap> fileThumbs = new HashMap<>();
+    private int takeShown; // what the dot and the tab show of a take (renderTake)
     /** The panel's dictation take, or null; whether the PC hears it now; whether Send waits for its words. */
-    private boolean takeShown; // the dot and the tab show a recording take (renderTake)
     private Dictation dictation;
     private boolean transcribing;
     /** Android's question for a take with the phone's sound is open (PhoneAudioAsk). */
@@ -438,6 +438,7 @@ final class TodoButton {
             }
             boolean ended = micWatch.records(SystemClock.elapsedRealtime(), others);
             if (ended) wakePace.free();
+            renderTake(); // a take another app silences shows grey
             followWake();
         }
     };
@@ -489,7 +490,7 @@ final class TodoButton {
             settleSoon(); // unlocked: the panel leaves the lock screen's window
             main.post(() -> { sync(); opened(); });
             // a take behind the folded or typing panel ends with the screen; a lock-screen panel keeps its own (holdCut)
-            if (off && talk == null && (look != Look.PANEL || activity != null)) finishDictation();
+            if (off && talk == null && (look != Look.PANEL || activity != null)) { leaveCallTake(); finishDictation(); }
         }
     };
     /** BubbleSettings (or the gear strip) changed the lock-screen choice: the bubble follows at once. Held here: the
@@ -755,7 +756,7 @@ final class TodoButton {
         int stored = TodoPlace.clamp(place.getInt("y", screen[1] / 3), dp(DOT_DP), screen[1]);
         int bottom = service.agentBottom();
         int y = TodoPlace.clearOf(stored, dp(DOT_DP), service.agentTop(), bottom > 0 ? bottom + dp(4) : 0, screen[1]);
-        dot.setVisibility(y == TodoPlace.HIDDEN ? View.INVISIBLE : View.VISIBLE);
+        dot.setVisibility(y == TodoPlace.HIDDEN && takeShown == 0 ? View.INVISIBLE : View.VISIBLE); // a recording dot never hides
         if (y == TodoPlace.HIDDEN || y == params.y) return;
         params.y = y;
         update();
@@ -1564,7 +1565,7 @@ final class TodoButton {
     // ------------------------------------------------------------------ the dot and the tab
 
     private View makeDot() {
-        takeShown = false; // a new window's dot starts plain
+        takeShown = 0; // a new window's dot starts plain
         FrameLayout view = new FrameLayout(service);
         dotRound = new GradientDrawable();
         dotRound.setShape(GradientDrawable.OVAL);
@@ -1900,7 +1901,7 @@ final class TodoButton {
         holdEnded = null;
         hold.reset();
         keepAwake();
-        if (dotRound != null && !takeShown) dotRound.setStroke(0, Color.TRANSPARENT); // a recording take keeps its ring
+        if (dotRound != null && takeShown == 0) dotRound.setStroke(0, Color.TRANSPARENT); // a recording take keeps its ring
     }
 
     private String language() { return SpeechLang.tag(profileLanguage, Locale.getDefault().toLanguageTag()); }
@@ -3691,6 +3692,8 @@ final class TodoButton {
 
     /** Open the draft without capturing a page the person has not sent. */
     private void open() {
+        // behind a file picker the panel cannot open: the red dot's tap ends the take, its words kept
+        if (busy && dictation != null && !transcribing) { finishDictation(); return; }
         if (busy || hold.active() || look == Look.PANEL) return;
         show(Look.PANEL);
         shared.news(null);
@@ -4191,7 +4194,7 @@ final class TodoButton {
 
     /** Autark's page is given the microphone now (main thread): it goes first, and the listener comes back after it. */
     void microphone() {
-        if (talk == null) finishDictation(); // a take behind the panel hands the microphone over, its words kept
+        if (talk == null) { leaveCallTake(); finishDictation(); } // hands the microphone over, words kept; no call from half a take
         micWatch.given(SystemClock.elapsedRealtime());
         stopWake();
         voiceChanged();
@@ -4682,6 +4685,7 @@ final class TodoButton {
         attach(take.kept());
         post.spoken(take.spoken(), text);
         afterDraft(take::taken);
+        boolean spokenTurn = take == wakeWords;
         if (take == wakeWords) { // said to a phone whose bubble is put away: what stays as a draft is seen, now or once it is unlocked
             wakeWords = null;
             if (place.getBoolean(HIDDEN, false) && !draftEmpty()) summoned = true;
@@ -4702,7 +4706,7 @@ final class TodoButton {
             }
         }
         say(problem != null ? problem : !take.kept().isEmpty() ? heldLine() : text.isEmpty() ? "Didn't catch that." : null);
-        if (look != Look.PANEL && sendAfter == null && (problem != null || !text.isEmpty() || !take.kept().isEmpty()))
+        if (look != Look.PANEL && !spokenTurn && sendAfter == null && (problem != null || !text.isEmpty() || !take.kept().isEmpty()))
             Toast.makeText(service, problem != null ? problem : "Dictation ended – your words are kept in the bubble.", Toast.LENGTH_LONG).show();
         TodoPost.Page picture = sendAfter;
         BubbleNow.Row to = sendRow;
@@ -5853,19 +5857,21 @@ final class TodoButton {
     }
 
     /** A dictation that records is seen on the folded bubble at once: a red ring and a red microphone on the dot, a red
-     *  edge tab. The dot's tap opens the panel, whose mic ends it. */
+     *  edge tab; grey while Android gives it silence because another app has the microphone (it records on, and goes on
+     *  hearing when that app is done). The dot's tap opens the panel, whose mic ends it. */
     private void renderTake() {
-        boolean on = dictation != null && !transcribing;
-        if (on == takeShown || dot == null || tabBar == null) return;
-        takeShown = on;
-        dotRound.setStroke(on ? dp(3) : 0, on ? RED : Color.TRANSPARENT);
-        dotMark.setImageResource(on ? R.drawable.ic_todo_mic : R.drawable.ic_stat_autark);
-        if (on) dotMark.setColorFilter(RED); else dotMark.clearColorFilter();
-        dot.setAlpha(on ? 1f : 0.72f);
-        dot.setContentDescription(on ? "Autark to-do, recording" : "Autark to-do");
-        ((GradientDrawable) tabBar.getBackground()).setColor(on ? RED : PANEL_BG);
+        int take = dictation == null || transcribing ? 0 : wakeHushed ? 2 : 1;
+        if (take == takeShown || dot == null || tabBar == null) return;
+        takeShown = take;
+        int color = take == 2 ? Color.GRAY : RED;
+        dotRound.setStroke(take > 0 ? dp(3) : 0, take > 0 ? color : Color.TRANSPARENT);
+        dotMark.setImageResource(take > 0 ? R.drawable.ic_todo_mic : R.drawable.ic_stat_autark);
+        if (take > 0) dotMark.setColorFilter(color); else dotMark.clearColorFilter();
+        dot.setAlpha(take > 0 ? 1f : 0.72f);
+        dot.setContentDescription(take == 0 ? "Autark to-do" : take == 1 ? "Autark to-do, recording"
+                : "Autark to-do, recording paused: another app has the microphone");
+        ((GradientDrawable) tabBar.getBackground()).setColor(take > 0 ? color : PANEL_BG);
     }
-
     /** The dot's tap during the call: the person's, never the AI's. */
     private void endCall() {
         if (aiTap()) return;
