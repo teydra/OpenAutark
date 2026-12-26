@@ -21,6 +21,9 @@ export async function until(read, ok, what, ms = 60_000, step = 500) {
   }
 }
 
+/** What `wait` gives, unless the `work` it waits for fails first: then that is said at once, and not that the time ran out. */
+export const unless = (work, wait) => Promise.race([wait, work.then(() => wait)]);
+
 /** `fact`: one line of the summary. `step`: on its own – what fails is said, and the steps after it still show what they can (`must`:
  *  nothing works without it). `cleanup`: what has to end, newest first. `run`: the whole, with an end of its own after `minutes`. */
 export function proof(out) {

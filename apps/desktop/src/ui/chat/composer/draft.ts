@@ -21,6 +21,7 @@ import { Outbox, pageStorage, type Delivered } from '../../lib/outbox.ts';
 import { RpcError, rpc } from '../../lib/rpc.ts';
 import { toastError } from '../../lib/toasts.ts';
 import { draftFields, LOCAL_PREFIX, type Draft, type Fields } from './draft-fields.ts';
+import { unanswered } from '../../lib/rpc-error.ts';
 import { shiftMarks } from './draft-marks.ts';
 import { draftRows, isBlank, savedPart, wasBefore } from './draft-rows.ts';
 import { forgetRecording } from './draft-speech.ts';
@@ -106,7 +107,7 @@ async function trySave(scope: Fields, save: DraftSave): Promise<{ outcome: Deliv
       if (error instanceof UploadRefused || (error instanceof RpcError && error.code !== 'unavailable')) refused.add(save);
       return waiting; // only a confirmed save may forget this device's file
     }
-    outcome = !draftConnected() || active.peek() !== scope || error instanceof RpcError && error.code === 'unavailable' && rpc.status.peek() !== 'open' ? 'waiting' : 'refused';
+    outcome = !draftConnected() || active.peek() !== scope || unanswered(error, rpc.status.peek() === 'open') ? 'waiting' : 'refused';
   }
   // A newer save owns the row, but Attach still needs this particular answer.
   const confirmed = outcome === 'sent';
