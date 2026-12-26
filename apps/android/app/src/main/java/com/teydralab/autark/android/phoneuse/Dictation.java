@@ -79,6 +79,8 @@ final class Dictation {
     /** They did not, and nobody judged the take yet. */
     private volatile boolean doubted;
     private boolean hidden;
+    /** The words soFar gave last, with the name. */
+    private String given = "";
     /** The worker, in doubt: the take's text heard in one piece, and up to which text of its pieces that reaches. */
     private String wholeSaid, wholeOf;
     private volatile boolean patient, deaf, later;
@@ -208,8 +210,9 @@ final class Dictation {
         this.wrong = wrong;
         WakeProof.Answer proved = mic.proved();
         if (always || proved == null) return;
-        check.proved(proved); // it was looked at before the phone answered: the take is somebody's from the start
+        check.proved(proved); // it was looked at before the phone answered: the take is somebody's from the start, or in doubt
         firstSaid = proved.first;
+        if (doubted = !proved.known) return;
         confirmed = true;
         main.post(() -> { if (!cancelled) sure.run(); });
     }
@@ -233,19 +236,26 @@ final class Dictation {
                 if (!confirmed) {
                     if (!patient) return;
                     all = whole(all);
-                    if (WakeWord.heard(all)) checked(true); // in one piece the name came out right
+                    if (check.says(all)) checked(true); // in one piece the name came out right
                 }
             }
             String text = all;
             main.post(() -> {
                 if (cancelled || take.closed()) return;
-                String rest = called ? check.after(text, firstSaid) : text;
+                String rest = rest(text);
+                if (whole) given = text;
                 hidden = whole && called && confirmed && check.hidden(text, rest);
                 said.words(whole ? rest : null);
             });
         });
         return begun;
     }
+
+    /** The take's words for its turn: without the name – but in doubt with it, as that is what the PC judges. */
+    private String rest(String text) { return called && !doubted() ? check.after(text, firstSaid) : text; }
+
+    /** How long the words soFar gave last are by now (main thread): once a doubt is over, the name is gone from them. */
+    int given() { return rest(given).length(); }
 
     /** Whether the words soFar just gave may still begin with what was made of the name, though the take is sure of it (main thread). */
     boolean hidden() { return hidden; }
@@ -375,7 +385,7 @@ final class Dictation {
             } else if (held.words().isEmpty() && take.silent()) {
                 line = "Android gives the bubble no microphone right now – open the app and dictate there.";
             }
-            String heard = called ? check.after(text(), firstSaid) : held.words();
+            String heard = called ? rest(text()) : held.words();
             if (line == null && kept.isEmpty()) closing = readClosing(heard);
             // An order's recording contains words that do not belong to the message.
             if (closing == null && !called && !heard.isEmpty() && !cancelled) spoken = sound.whole(held);

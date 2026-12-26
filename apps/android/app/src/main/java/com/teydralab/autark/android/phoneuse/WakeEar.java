@@ -194,7 +194,7 @@ final class WakeEar implements WakeWord {
                 looked++;
                 call = answer.call;
                 if (call) {
-                    proved = answer.known ? answer : null;
+                    proved = answer == WakeProof.OPEN ? null : answer;
                     words(mark, kept - mark);
                     mark = -1;
                     later.clear();
@@ -239,6 +239,7 @@ final class WakeEar implements WakeWord {
         }
         int most = phase == Phase.LISTENING && mark < 0 ? back : KEEP, over = Math.max(0, kept + count - most);
         kept = Math.min(most, kept + count);
+        if (phase == Phase.HEARD) hit = Math.max(0, hit - over);
         if (mark < 0) return;
         mark = Math.max(0, mark - over);
         later.replaceAll((one) -> Math.max(0, one - over));

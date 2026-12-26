@@ -69,8 +69,8 @@ final class WakeTalk implements SpokenTurn.Phone {
     private final Runnable ticking = this::tick;
     private final Runnable voiceLate = this::voiceLate;
     private boolean over;
-    /** The take's text so far (its length), and from where it is the answer to the phone's last line. */
-    private int heard, from;
+    /** From where in the take's text it is the answer to the phone's last line. */
+    private int from;
     private int lines;
     private boolean speaking, aloud = true;
     private String said; // the last line
@@ -149,8 +149,7 @@ final class WakeTalk implements SpokenTurn.Phone {
             if (over) return;
             if (words == null) { answer(look, null); return; } // the PC did not hear all of it now
             lockedMeanwhile();
-            heard = words.length();
-            String since = words.substring(Math.min(from, heard)).trim();
+            String since = words.substring(Math.min(from, words.length())).trim();
             if (since.codePoints().noneMatch(Character::isLetterOrDigit)) { answer(look, Json.map("kind", "request", "text", "")); return; }
             boolean doubt = take.doubted();
             turn.doubt(doubt, SystemClock.elapsedRealtime());
@@ -191,7 +190,7 @@ final class WakeTalk implements SpokenTurn.Phone {
         }
     }
 
-    @Override public void fresh() { from = heard; }
+    @Override public void fresh() { from = take.given(); }
 
     /** The vibration came at the hit (WakeLine.woke). Here the words are read, and he waits: a locked phone that rings says so once
      *  more with a tone, as it may lie where nobody feels it. A lit one shows it. */
@@ -246,7 +245,7 @@ final class WakeTalk implements SpokenTurn.Phone {
         main.postDelayed(() -> {
             if (over || speaking) return;
             take.deaf(false);
-            from = heard;
+            from = take.given();
             turn.spoken(SystemClock.elapsedRealtime(), aloud);
         }, ECHO_MS);
     }

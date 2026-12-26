@@ -28,7 +28,8 @@
 // the take is in doubt then (Dictation.doubted), and the PC judges all that was said (SpokenTurn). The PC's model is asked about a near
 // text once: later that judgement asks more. A take without the words (always) still ends on a no: any voice starts one.
 // A hit the ear was not certain of went through all this before the take began (WakeProof, 26.12.2026): what that found comes along
-// (proved), and nothing is heard twice.
+// (proved), and nothing is heard twice. Where it could not say it, the take starts in doubt, and the bare name does not end that
+// doubt here either (says): else "Autark" in a sentence about it would make such a take somebody's.
 // Never: Android, or a take dropped for want of a hearing – nobody could hear it now, so it goes on unchecked and ends on quiet.
 package com.teydralab.autark.android.phoneuse;
 
@@ -88,6 +89,8 @@ final class WakeCheck {
     /** The worker: the next cut nobody heard yet, and whether one held the words. */
     private int cut;
     private volatile boolean alone;
+    /** The ear was not certain of the hit, and a look at it left it open (WakeProof): the name counts only with its greeting. */
+    private boolean strict;
     /** What the cuts were written down as: nothing but the name, in the recognizer's words for it (after). */
     private final List<String> written = new CopyOnWriteArrayList<>();
 
@@ -125,7 +128,7 @@ final class WakeCheck {
             try {
                 String said = name == null ? "" : again.hear(name, "");
                 written.add(said);
-                alone = WakeWord.heard(said);
+                alone = says(said);
             }
             catch (HeldAudio.Unheard nobody) { // nor the next one now: the take's own hearing waits
                 if (!early) cut = CUTS.length;
@@ -136,13 +139,17 @@ final class WakeCheck {
         return alone;
     }
 
-    /** Before the take starts: what a look at the words found already (WakeProof). Nobody hears the name alone again. */
+    /** Before the take starts: what a look at the words found already (WakeProof). No cut it heard is heard again. */
     void proved(WakeProof.Answer answer) {
-        cut = CUTS.length;
+        strict = !answer.known;
+        cut = strict ? answer.written.size() : CUTS.length;
         written.addAll(answer.written);
         alone = answer.alone;
         bent = answer.bent;
     }
+
+    /** Whether a text of this take holds the words. */
+    boolean says(String text) { return strict ? WakeWord.called(text) : WakeWord.heard(text); }
 
     /** The recording of the name alone out of `sound`, from `before` ms before the moment the net heard it (`hit`) to `after` ms
      *  behind it; null when nobody speaks in it. */
@@ -157,8 +164,8 @@ final class WakeCheck {
     /** A worker thread: whether this text of the take holds the words. When it does not, the name alone is heard, and the PC is
      *  asked only when that did not hold them either and the text is near. null: near, and no PC is there to say it. */
     Boolean holds(String text) throws InterruptedException {
-        if (WakeWord.heard(text) || alone(false)) return true;
-        if (asked || !WakeWord.near(text)) return false;
+        if (says(text) || alone(false)) return true;
+        if (asked || !WakeWord.near(text) || strict && WakeWord.bare(text)) return false;
         asked = true;
         Boolean named;
         try { named = near.named(text); }

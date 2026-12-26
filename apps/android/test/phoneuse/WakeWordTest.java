@@ -237,8 +237,11 @@ public final class WakeWordTest {
         for (String[] one : twice) check(one[2].equals(WakeWord.after(one[0], one[1])), "“" + one[0] + "” after “" + one[1] + "” gives “" + WakeWord.after(one[0], one[1]) + "”");
         greeted();
         String takes = source("app/src/main/java/com/teydralab/autark/android/phoneuse/Dictation.java");
-        check(takes.contains("-> firstSaid = first.hear(wav, before);") && takes.contains("check.after(text, firstSaid)") && takes.contains("called ? check.after(text(), firstSaid) : held.words()"),
-                "the take keeps what its check heard and cuts its text by it");
+        check(takes.contains("-> firstSaid = first.hear(wav, before);") && takes.contains("called && !doubted() ? check.after(text, firstSaid) : text") && takes.contains("called ? rest(text()) : held.words()"),
+                "the take keeps what its check heard and cuts its text by it, once it is in no doubt");
+        String talks = source("app/src/main/java/com/teydralab/autark/android/phoneuse/WakeTalk.java");
+        check(takes.contains("int given() { return rest(given).length(); }") && talks.split("from = take\\.given\\(\\);", -1).length == 3 && !talks.contains("from = heard"),
+                "the next answer begins behind the words as they are by then: the name leaves them when a doubt ends");
         check(takes.contains("void deaf(boolean on) { deaf = on; mic.own(on); }"), "the microphone is told when the phone itself speaks: a soft call's lift does not follow it (Lift)");
         // 23.12.2026: the name written down as other words – near them, so the PC's model is asked (WakeCheck.holds)
         for (String near : new String[] { "Hey Ottawa, was hat Anna geschrieben?", "Aotar, tell the team that I am sick.", "Her Otter ruft die anderen Maya an." }) {
@@ -254,7 +257,7 @@ public final class WakeWordTest {
         String named = part(takes, "    static Boolean named(UseLink link, String text) throws Exception {", "\n    }");
         check(takes.contains("check.near((text) -> named(link, text));") && named.contains("if (link == null || !link.reachable()) return null;")
                 && named.contains("return WakeCheck.yes(link.request(\"calls.said\", WakeCheck.question(text), WakeCheck.NAME_MS));") && named.contains("catch (UseLink.Refused refused) { if (!link.reachable()) return null; throw refused; }")
-                && takes.contains("checked(check.holds(all));") && takes.split("WakeWord\\.heard\\(", -1).length == 2 && takes.contains("all = whole(all);\n                    if (WakeWord.heard(all)) checked(true);"),
+                && takes.contains("checked(check.holds(all));") && !takes.contains("WakeWord.heard(") && takes.contains("all = whole(all);\n                    if (check.says(all)) checked(true);"),
                 "both hearings of a take decide by the check, and it asks the PC, whose silence is no \"no\" when it is not there; heard once more in one piece, the plain name is enough");
         check(takes.contains("if (words == null || cancelled) return;") && takes.contains("main.post(() -> { if (!cancelled) say.run(); });"), "an answer after the take was cancelled does not bring it back");
 
@@ -448,7 +451,7 @@ public final class WakeWordTest {
         String says = part(talk, "    @Override public void say(String line) {", "    private void voiceEnded() {"), tells = part(talk, "    static void tell(", "PhoneSpeech[] one");
         check(says.indexOf("if (!aloud) {") >= 0 && says.indexOf("if (!aloud) {") < says.indexOf("voice.speak(") && says.contains("if (locked) WakeLine.show(context, line);")
                 && tells.contains("if (!WakeLine.aloud(context)) { WakeLine.show("), "a silenced phone shows its line and says nothing");
-        check(talk.contains("@Override public void fresh() { from = heard; }"), "what was read and was no \"stopp\" stays out of the next look");
+        check(talk.contains("@Override public void fresh() { from = take.given(); }"), "what was read and was no \"stopp\" stays out of the next look");
         // 23.12.2026 (8.1.12): a turn that listens once more after "I did not understand that." runs on by itself for up to eight
         // seconds. Whoever puts the bubble away meanwhile, on the red x or on the app's icon, has ended it: nothing more is asked or said
         String puts = "        place.edit().putBoolean(HIDDEN, true).apply();\n        sync();";

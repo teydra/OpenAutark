@@ -52,6 +52,9 @@ public final class WakeProofTest {
         String meant = "no";
         boolean reachable = true, refuses, silent;
         int loudest, texts;
+        /** Each hearing takes so long (ms) of this sound. */
+        Said during;
+        int takes;
 
         Asked(String name, String first, String whole) {
             this.name = name;
@@ -64,6 +67,7 @@ public final class WakeProofTest {
             boolean cut = wav.length < 2 * SpokenAudio.samples(2_000); // the longest cut of the name and its hush are 1.7 s
             String said = cut ? name : texts++ == 0 ? first : whole;
             did.add(cut ? "name" : texts == 1 ? "first" : "whole");
+            if (during != null) during.passed = during.since() + SpokenAudio.samples(takes);
             if (said == null) throw new HeldAudio.Unheard("nobody");
             return said;
         }
@@ -86,6 +90,11 @@ public final class WakeProofTest {
     }
 
     private static WakeProof.Answer look(Said said, Asked asked) throws Exception { return new WakeProof(() -> asked).look(said); }
+
+    /** It wakes, and nobody could say it was the words: the take starts in doubt with what was heard. */
+    private static boolean doubt(WakeProof.Answer answer, String first, String... written) {
+        return answer.call && !answer.known && answer != WakeProof.OPEN && !answer.alone && !answer.bent && java.util.Objects.equals(first, answer.first) && answer.written.equals(List.of(written));
+    }
 
     private static void calls() throws Exception {
         Said said = new Said(1_600, 6_000);
@@ -127,7 +136,13 @@ public final class WakeProofTest {
         check(answer.call && answer.known, "unless the PC takes it for one");
         Asked near = new Asked("Hey Ottawa.", "Hey Ottawa, was", "Hey Ottawa, was hat Anna geschrieben?");
         near.meant = "unsure";
-        check(look(new Said(3_500, 6_000), near) == WakeProof.OPEN && near.judged() && !WakeProof.OPEN.known, "in doubt near the words it wakes and stays in doubt: nobody confirmed it");
+        check(doubt(look(new Said(3_500, 6_000), near), "Hey Ottawa, was", "Hey Ottawa.", "Hey Ottawa.", "Hey Ottawa.") && near.judged(), "in doubt near the words it wakes and stays in doubt: nobody confirmed it");
+        Asked cut = new Asked("Hey Ottawa.", "Wir ernähren uns", "Wir ernähren uns von Gemüse");
+        cut.meant = "unsure";
+        check(doubt(look(new Said(3_500, 6_000), cut), "Wir ernähren uns", "Hey Ottawa.", "Hey Ottawa.", "Hey Ottawa."), "also when only the name heard alone was near them");
+        cut.meant = "no";
+        cut.texts = 0;
+        check(look(new Said(3_500, 6_000), cut) == WakeProof.NONE, "but a no of the PC is one");
         Asked friend = new Asked("Hey Alter.", "Hey Alter, was", "Hey Alter, was geht?");
         check(!look(new Said(2_500, 6_000), friend).call && !friend.did.contains("named"), "“Hey Alter” is a greeting among friends: " + friend.did);
 
@@ -147,26 +162,24 @@ public final class WakeProofTest {
         check(look(new Said(1_600, 6_000), waking) == WakeProof.OPEN && waking.did.size() > 2, "a PC whose ear still wakes up is asked again: " + waking.did);
         Asked late = new Asked("Hey Ottawa.", "Hey Ottawa, was", "Hey Ottawa, was hat Anna geschrieben?");
         late.refuses = true;
-        check(look(new Said(3_500, 6_000), late) == WakeProof.OPEN && late.judged(), "near the words, and no judgement: it wakes, the take checks itself");
+        check(doubt(look(new Said(3_500, 6_000), late), "Hey Ottawa, was", "Hey Ottawa.", "Hey Ottawa.", "Hey Ottawa.") && late.judged(), "near the words, and no judgement: it wakes, in doubt");
         late = new Asked("Hey Ottawa.", null, null);
-        check(look(new Said(3_500, 6_000), late) == WakeProof.OPEN, "the same when only the name alone could be heard");
+        check(doubt(look(new Said(3_500, 6_000), late), null, "Hey Ottawa.", "Hey Ottawa.", "Hey Ottawa."), "the same when only the name alone could be heard");
         for (String name : new String[] { "Autark", "Hä?" }) {
             late = new Asked(name, null, null);
-            check(look(new Said(3_500, 6_000), late) == WakeProof.OPEN && !late.judged(), "“" + name + "”, and nobody could hear what stood behind it: it wakes");
+            check(doubt(look(new Said(3_500, 6_000), late), null, name, name, name) && !late.judged(), "“" + name + "”, and nobody could hear what stood behind it: it wakes, in doubt");
         }
         late = new Asked("Hey Ottawa.", "Hey Ottawa, was", "Hey Ottawa, was hat Anna geschrieben?");
         late.silent = true;
-        check(look(new Said(3_500, 6_000), late) == WakeProof.OPEN && late.did.contains("named") && !late.judged(), "no answer in time: it wakes, and no second question makes it longer: " + late.did);
-        Said long_ = new Said(3_500, 6_000);
-        long_.passed = SpokenAudio.samples(WakeProof.LOOK_MS);
-        late = new Asked("Hey Ottawa.", "Hey Ottawa, was", "Hey Ottawa, was hat Anna geschrieben?");
-        check(look(long_, late) == WakeProof.OPEN && !late.did.contains("named") && !late.judged(), "the hearing took too long already: nobody is asked any more: " + late.did);
-        late = new Asked("Wir ernähren", "Wir ernähren uns", "Wir ernähren uns hauptsächlich von Gemüse");
-        check(look(long_, late) == WakeProof.NONE && !late.judged(), "and talk far from the words is none all the same: " + late.did);
+        check(doubt(look(new Said(3_500, 6_000), late), "Hey Ottawa, was", "Hey Ottawa.", "Hey Ottawa.", "Hey Ottawa.") && late.did.contains("named") && !late.judged(), "no answer in time: it wakes, and no second question makes it longer: " + late.did);
         late = new Asked("Autark, ruf", "Autark, ruf Thomas", "Autark, ruf Thomas an");
         late.meant = null;
-        check(look(new Said(3_500, 6_000), late) == WakeProof.OPEN, "a request behind the bare name is not lost when no PC judges it");
-        Asked cut = new Asked(null, null, null);
+        check(doubt(look(new Said(3_500, 6_000), late), "Autark, ruf Thomas", "Autark, ruf", "Autark, ruf", "Autark, ruf"), "a request behind the bare name is not lost when no PC judges it");
+        late = new Asked("Hey Ottawa.", "Hey Ottawa, was", null);
+        late.named = null;
+        late.reachable = false;
+        check(look(new Said(3_500, 6_000), late) == WakeProof.OPEN, "without a PC nobody would end a doubt: the take checks itself");
+        Asked cut = new Asked(null, null, null); // no plan, no PC
         cut.reachable = false;
         check(look(new Said(0, 0), cut) == WakeProof.OPEN && cut.did.isEmpty(), "a cut without a voice is nobody's answer: " + cut.did);
         Asked talk = new Asked("Wir ernähren", "Wir ernähren uns", "Wir ernähren uns hauptsächlich von Gemüse");
@@ -174,7 +187,31 @@ public final class WakeProofTest {
         check(look(new Said(3_500, 6_000), talk) == WakeProof.NONE, "talk far from them is none without the PC");
         Asked gone = new Asked("Hey Ottawa.", "Hey Ottawa, was", null);
         gone.named = null;
-        check(look(new Said(3_500, 6_000), gone) == WakeProof.OPEN && !gone.judged(), "the PC went meanwhile");
+        check(doubt(look(new Said(3_500, 6_000), gone), "Hey Ottawa, was", "Hey Ottawa.", "Hey Ottawa.", "Hey Ottawa.") && !gone.judged(), "the PC was gone for a moment");
+    }
+
+    /** A look has its time from its own beginning, and one that waited behind another ends before the listener forgets its sound. */
+    private static void late() throws Exception {
+        Asked slow = new Asked("Hey Ottawa.", "Hey Ottawa, was", "Hey Ottawa, was hat Anna geschrieben?");
+        slow.during = new Said(3_500, 6_000);
+        slow.takes = 3_000;
+        check(doubt(look(slow.during, slow), "Hey Ottawa, was", "Hey Ottawa.", "Hey Ottawa.") && slow.did.equals(List.of("name", "first", "name")), "after eight seconds nobody hears or judges any more: " + slow.did);
+        Asked talk = new Asked("Wir ernähren", "Wir ernähren uns", "Wir ernähren uns hauptsächlich von Gemüse");
+        talk.during = new Said(3_500, 6_000);
+        talk.takes = 3_000;
+        check(look(talk.during, talk) == WakeProof.NONE && talk.did.equals(List.of("name", "first", "name")), "and talk far from the words is none all the same: " + talk.did);
+
+        Said waited = new Said(3_500, 6_000);
+        waited.passed = SpokenAudio.samples(WakeProof.LOOK_MS + 500);
+        Asked behind = new Asked("Hey Ottawa.", "Hey Ottawa, was hat Anna geschrieben?", null);
+        behind.named = true;
+        check(look(waited, behind).known && behind.did.contains("named"), "one that waited behind another is asked about as well: " + behind.did);
+        waited.passed = SpokenAudio.samples(WakeProof.LAST_MS);
+        behind = new Asked("Hey Autark.", "Hey Autark.", "Hey Autark.");
+        check(doubt(look(waited, behind), null) && behind.did.isEmpty(), "but not once its sound is about to go: the take hears it, in doubt: " + behind.did);
+        behind.reachable = false;
+        check(look(waited, behind) == WakeProof.OPEN && behind.did.isEmpty(), "or checks itself, without a PC");
+        check(WakeProof.LAST_MS + WakeCheck.NAME_MS + WakeCheck.HIT_MS < 20_000, "the last answer comes before the listener forgets the words (WakeEar.KEEP)");
     }
 
     private static void question() {
@@ -188,6 +225,7 @@ public final class WakeProofTest {
         calls();
         noCalls();
         nobodyThere();
+        late();
         question();
         System.out.println("WakeProofTest: " + assertions + " assertions passed");
     }

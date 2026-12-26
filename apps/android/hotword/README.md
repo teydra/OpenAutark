@@ -195,11 +195,15 @@ The look asks what the text check asks, only earlier, and ends with the first an
 1. Only the words themselves, cut out of the sound in three lengths: are they written down as "Hey Autark"? Then it was a call, and the look is over.
 2. The first seconds as one text: do they hold the words? Near them ("Hey Ottawa, …"), the small model on the PC is asked, as before.
 3. All that was said up to a pause of 0.7 s, 3.5 s at most: the PC judges whether it was meant for Autark. A clear no: nothing
-   happens. In doubt it counts only when the text is near the words, greeting included, and the take stays in doubt: nothing is sent or
-   called until the PC is sure. When no PC answers, near the words is enough, and what nobody could hear wakes the phone as before.
+   happens. In doubt it counts only when one of the texts is near the words, greeting included, and the take stays in doubt: nothing is
+   sent or called until the PC is sure. The same when no PC answers in time.
 
-From 8 s behind the hit nobody is asked any more, so a look ends within 15 s; a clear call takes less than one. Several hits during one look
-wait for their own, each with all that was said since.
+A take in doubt keeps what the look has heard, so no cut is heard twice, and "Autark" without its greeting does not end the doubt. When neither a
+PC nor a plan is in reach, the phone wakes as before and the take checks itself.
+
+After 8 s of a look nobody is asked any more; the one answer still under way has 5 s at most, so a look ends within about 13 s. Several hits during
+one look wait for their own, each with all that was said since; 12 s behind its hit the asking ends for those too, because the listener keeps
+20 s of sound.
 
 For these hits the name without its "Hey" does not count by itself: "Autark" and nothing behind it is let go, "Autark, ruf Thomas an" goes to the PC. "Hey Alter"
 is no call either (`WakeWord.called`, `bare`). The text of a take that has begun is read as before. With no PC and no plan to ask, every hit counts as it did before.

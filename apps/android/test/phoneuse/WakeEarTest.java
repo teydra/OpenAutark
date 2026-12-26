@@ -412,9 +412,10 @@ public final class WakeEarTest {
     private static final class Hearing implements WakeProof.Help {
         final java.util.concurrent.BlockingQueue<String> says = new java.util.concurrent.LinkedBlockingQueue<>();
         final AtomicInteger asked = new AtomicInteger();
+        volatile String meant = "no";
         @Override public String hear(byte[] wav) throws InterruptedException { asked.incrementAndGet(); return says.take(); }
         @Override public Boolean named(String text) { return false; }
-        @Override public String meant(String text) { return "no"; }
+        @Override public String meant(String text) { return meant; }
         @Override public boolean reachable() { return true; }
     }
 
@@ -502,15 +503,37 @@ public final class WakeEarTest {
             check(stop ? sure == null : sure.words() == back && sure.late() < SpokenAudio.RATE && sure.proved() == null, "the certain one is the take's");
         }
 
+        // nobody could say it: it wakes, and the take gets what was heard, for its doubt
+        Hand near = new Hand();
+        Hearing unsure = new Hearing();
+        unsure.meant = "unsure";
+        AtomicInteger maybe = new AtomicInteger();
+        WakeEar doubt = new WakeEar(near, hits(java.util.Map.of(50, 2)), back, true, new WakeProof(() -> unsure));
+        doubt.start(maybe::incrementAndGet, () -> { });
+        near.says(120);
+        for (int i = 0; i < 5; i++) unsure.says.add("Hey Ottawa.");
+        until(() -> maybe.get() == 1, "it wakes");
+        WakeProof.Answer open = doubt.take().proved();
+        check(open != null && !open.known && open.written.size() == WakeCheck.CUTS.length && "Hey Ottawa.".equals(open.first), "the take knows that nobody could say it");
+
+        // nobody takes it for so long that the first of it is gone: the words lie so much earlier
+        Hand slow = new Hand();
+        WakeEar waits = new WakeEar(slow, hits(java.util.Map.of(50, 1)), back, true, null);
+        waits.start(() -> { }, () -> { });
+        slow.says(50);
+        int keep = 20 * SpokenAudio.RATE, blocks = (keep - back) / LiveMic.BLOCK + 11, gone = back + blocks * LiveMic.BLOCK - keep;
+        slow.says(blocks);
+        check(gone > 0 && waits.take().words() == back - gone, "the place of the words moves with what is kept");
+
         // nobody to ask, or a look that breaks: as before there was one
         for (java.util.function.Supplier<WakeProof.Help> nobody : List.<java.util.function.Supplier<WakeProof.Help>>of(() -> null, () -> { throw new IllegalStateException("broken"); })) {
             Hand hand = new Hand();
             AtomicInteger once = new AtomicInteger();
-            WakeEar open = new WakeEar(hand, hits(java.util.Map.of(50, 2)), back, true, new WakeProof(nobody));
-            open.start(once::incrementAndGet, () -> { });
+            WakeEar alone = new WakeEar(hand, hits(java.util.Map.of(50, 2)), back, true, new WakeProof(nobody));
+            alone.start(once::incrementAndGet, () -> { });
             hand.says(50);
             until(() -> once.get() == 1, "it wakes");
-            check(open.take().proved() == null, "and the take checks itself");
+            check(alone.take().proved() == null, "and the take checks itself");
         }
     }
 

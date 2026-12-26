@@ -5,8 +5,9 @@
 // So such a hit is looked at before anybody sees or feels something, while the listener keeps all that is said: the name alone is
 // heard as in WakeCheck, then the first seconds, and what they leave open the PC judges once the person pauses (calls.said `doubt`).
 // The name counts here only with its greeting (WakeWord.called): the same word alone is mostly talk about Autark.
-// A hit without a voice in it, or with nothing behind the bare name, ends on the phone. Where nobody can hear it now, it wakes as
-// it did before, and the take checks itself: a call without internet is not lost.
+// A hit without a voice in it, or with nothing behind the bare name, ends on the phone. One that was heard, and that nobody could
+// judge, wakes when any of its hearings is near the words, and its take starts in doubt: what is not sure rings nobody. Where nobody
+// can hear it now, or no PC is there to judge, it wakes as it did before, and the take checks itself: a call without internet is not lost.
 // The sound of a soft call is made louder first, as its take will be (Lift): else every hearing takes it for silence.
 // Never: Android, the microphone, showing or doing anything, or keeping sound or words beyond its answer.
 package com.teydralab.autark.android.phoneuse;
@@ -26,9 +27,11 @@ final class WakeProof {
     private static final int STEP_MS = 250;
     /** So long the PC has to judge. */
     static final long JUDGE_MS = 4_000;
-    /** So long after the hit nobody is asked for a judgement any more. With the last answer still out a look ends within fifteen seconds
-     *  – the listener keeps all that is said for longer (WakeEar.KEEP); a clear call takes less than one. */
+    /** So long after a look began nobody is asked for anything any more; a clear call takes less than one second. */
     static final int LOOK_MS = 8_000;
+    /** And so long after its hit, for one that waited behind another look: with the last answer still out (WakeCheck.NAME_MS) the
+     *  listener has all of it yet, from before the words on (WakeEar.KEEP). */
+    static final int LAST_MS = 12_000;
     /** The first seconds as WakeCheck hears them, from the hit on. */
     private static final int AFTER_MS = WakeCheck.CHECK_MS - WakeCheck.HIT_MS;
 
@@ -61,7 +64,7 @@ final class WakeProof {
     static final class Answer {
         /** It wakes. */
         final boolean call;
-        /** Somebody heard it, so the take need not be checked again. */
+        /** The words were there, so the take need not be checked again. Not so where nobody could say it: its take starts in doubt. */
         final boolean known;
         /** The name heard alone was the words; and what each hearing of it wrote (WakeCheck.after). */
         final boolean alone;
@@ -82,7 +85,7 @@ final class WakeProof {
     }
 
     static final Answer NONE = new Answer(false, true, false, List.of(), null, false);
-    /** Nobody could say it: the take starts and checks itself. */
+    /** Nobody could hear it, or no PC is there to judge: the take starts and checks itself. */
     static final Answer OPEN = new Answer(true, false, false, List.of(), null, false);
 
     private final Supplier<Help> help;
@@ -108,6 +111,8 @@ final class WakeProof {
         private int cut;
         private final List<String> written = new ArrayList<>();
         private boolean alone, voice, answered;
+        /** So much sound lay behind the hit when the look began. */
+        private int begun;
 
         Look(Sound sound, Help help) {
             this.sound = sound;
@@ -116,6 +121,8 @@ final class WakeProof {
         }
 
         Answer answer() throws InterruptedException {
+            begun = sound.since();
+            if (late()) return open(null); // it waited too long behind another one: the take hears it
             int longest = 0;
             for (int[] piece : WakeCheck.CUTS) longest = Math.max(longest, piece[1]);
             more(SpokenAudio.samples(longest));
@@ -128,23 +135,27 @@ final class WakeProof {
             if (first == null && !answered) return OPEN;
             if (near(first)) {
                 Boolean named = named(first);
-                if (named == null) return OPEN;
+                if (named == null) return open(first);
                 if (named) return call(first, true);
             }
             String all = pause() ? heard() : first;
             if (all == null) { // nobody could hear now whether a request stood behind it
-                if (first == null || WakeWord.near(first)) return OPEN;
+                if (first == null || WakeWord.near(first)) return open(first);
                 all = first;
             }
             if (WakeWord.called(all)) return call(all, false);
             if (all.trim().isEmpty() || WakeWord.bareAlone(all)) return NONE;
             String meant = meant(all);
             if ("yes".equals(meant)) return call(all, WakeWord.near(all));
-            if (meant == null) return WakeWord.near(all) ? OPEN : NONE; // no PC judges it: the bare name with a request behind it counts as before
-            return "no".equals(meant) || !near(all) ? NONE : OPEN; // unsure: it wakes, and stays in doubt – what is not sure rings nobody
+            if ("no".equals(meant)) return NONE;
+            // unsure, or no judgement; without one the bare name with a request behind it counts as before
+            return near(all) || near(first) || written.stream().anyMatch(Look::near) || meant == null && WakeWord.near(all) ? open(first) : NONE;
         }
 
         private Answer call(String first, boolean bent) { return new Answer(true, true, alone, List.copyOf(written), first, bent); }
+
+        /** It wakes, and nobody could say it was the words: the take starts in doubt with what was heard. Without a PC nobody would end that doubt. */
+        private Answer open(String first) { return help.reachable() ? new Answer(true, false, false, List.copyOf(written), first, false) : OPEN; }
 
         /** Waits for the sound up to there and makes it louder where the call was soft (Lift goes through it once, in order). */
         private void more(int after) throws InterruptedException {
@@ -163,7 +174,7 @@ final class WakeProof {
 
         /** Whether the name heard alone is the words. `early`: only until the first seconds are there – they say more. */
         private boolean names(boolean early) throws InterruptedException {
-            while (cut < WakeCheck.CUTS.length && !(early && sound.since() >= SpokenAudio.samples(AFTER_MS))) {
+            while (cut < WakeCheck.CUTS.length && !late() && !(early && sound.since() >= SpokenAudio.samples(AFTER_MS))) {
                 byte[] name = WakeCheck.name(loud, hit, WakeCheck.CUTS[cut][0], WakeCheck.CUTS[cut][1]);
                 String said;
                 try { said = name == null ? "" : help.hear(name); answered |= name != null; }
@@ -176,10 +187,11 @@ final class WakeProof {
             return false;
         }
 
-        /** The words of all the sound there is; "" without a voice, null when nobody could hear it now. */
+        /** The words of all the sound there is; "" without a voice, null when nobody could hear it now, or it is too late to ask. */
         private String heard() throws InterruptedException {
             int[] voiced = SpokenAudio.voicedSpan(loud, 0, loud.length);
             if (voiced == null) return "";
+            if (late()) return null;
             try { return help.hear(SpokenAudio.wav(loud, voiced[0], voiced[1])); }
             catch (HeldAudio.Unheard nobody) { return null; }
         }
@@ -198,7 +210,7 @@ final class WakeProof {
 
         private static boolean near(String text) { return text != null && WakeWord.near(text) && !WakeWord.bare(text); }
 
-        private boolean late() { return sound.since() >= SpokenAudio.samples(LOOK_MS); }
+        private boolean late() { return sound.since() >= Math.min(begun + SpokenAudio.samples(LOOK_MS), SpokenAudio.samples(LAST_MS)); }
 
         private Boolean named(String text) throws InterruptedException {
             try { return late() ? null : help.named(text); }
