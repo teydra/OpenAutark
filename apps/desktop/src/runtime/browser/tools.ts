@@ -44,6 +44,7 @@ import { waitNeeds } from '../waits/condition.ts';
 import { readSteps, runWithWaits, type WithWait } from '../waits/steps.ts';
 import { inspectTools } from './inspect-tools.ts';
 import { snapshotTool } from './snapshot-tool.ts';
+import { moonTool } from './moon-tool.ts';
 import { secretTools } from './secret-tools.ts';
 import { otherPcTabs } from './other-pc-tabs.ts';
 import { GLOBAL_SPACE } from '../../shared/api/workspace-browser.ts';
@@ -334,5 +335,5 @@ export function browserTools(browser: BrowserService, computer?: ComputerService
     },
   });
 
-  return [open, snapshotTool(browser, places), act, screenshot, tabs, ...inspectTools(browser, places), ...secretTools(browser)];
+  return [open, snapshotTool(browser, places), act, moonTool(browser, places), screenshot, tabs, ...inspectTools(browser, places), ...secretTools(browser)];
 }
