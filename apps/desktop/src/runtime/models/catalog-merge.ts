@@ -20,6 +20,7 @@ import { json, toJson } from '../db/database.ts';
 import { CATEGORIES, TIERS, relCostOfPrices, type PriorEntry, type Priors } from './priors.ts';
 import { feedKey, type FeedPrices } from './price-feed.ts';
 import { clampEffort, normalizeEffort, normalizeEfforts } from './efforts.ts';
+import { oneLineName, unclearId } from './one-line-name.ts';
 import { staticMediaModel } from '../media/providers/models.ts';
 
 // B-058 G7: a listing says whether the model hears audio input (Codex model/list inputModalities 'audio'); undefined = not reported.
@@ -327,10 +328,10 @@ export function sanitizeListing(models: readonly EngineModel[]): EngineModel[] {
   const out: EngineModel[] = [];
   for (const model of models) {
     if (!model || typeof model.model !== 'string' || !model.model.trim() || model.model.length > 200 || model.hidden || seen.has(model.model)) continue;
-    if (UNUSABLE_NAME.test(bare(model.model))) continue;
+    if (UNUSABLE_NAME.test(bare(model.model)) || unclearId(model.model)) continue;
     seen.add(model.model);
     out.push({
-      model: model.model, name: typeof model.name === 'string' ? model.name.slice(0, 200) : model.model,
+      model: model.model, name: oneLineName(model.name, 200) || model.model,
       efforts: normalizeEfforts(Array.isArray(model.efforts) ? model.efforts : []),
       defaultEffort: normalizeEffort(model.defaultEffort),
       vision: typeof model.vision === 'boolean' ? model.vision : undefined,

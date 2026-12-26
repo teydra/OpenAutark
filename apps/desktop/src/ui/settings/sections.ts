@@ -96,6 +96,9 @@ const ROWS: ReadonlyArray<Pick<SectionInfo, 'id' | 'icon' | 'requires' | 'keywor
   { id: 'apps', icon: 'squares-four', requires: ['apps.list'], keywords: [
     'apps', 'connected apps', 'connections', 'integrations', 'mcp', 'mcp servers', 'notion', 'linear', 'github', 'zapier', 'mail', 'mailbox', 'email', 'reconnect', 'sign in', 'tools', 'add by address', 'token', 'test',
   ] },
+  { id: 'plugins', icon: 'plus', requires: ['plugins.list'], keywords: [
+    'plugins', 'plugin', 'dashboard', 'dashboards', 'extension', 'extensions', 'add-on', 'widget', 'own page', 'import', 'pause', 'plus icon', 'tools for agents', 'code',
+  ] },
   { id: 'about', icon: 'info', requires: [], keywords: ['beta',
     'version', 'update', 'download', 'restart', 'backup', 'back up to', 'restore', 'data folder', 'autark folder', 'settings.json', 'export', 'chats', 'chat export',
   ] },

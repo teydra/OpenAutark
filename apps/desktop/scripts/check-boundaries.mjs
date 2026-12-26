@@ -63,11 +63,13 @@ export const ENTRIES = [
   'src/ui/preview/page.ts', // 17.11.2026: the video preview window's page with mediabunny inside (app/media-preview-page.js, main/media-preview.ts)
   'src/runtime/devices/sleeper-main.ts', // 19.11.2026: the wake helper (app/sleeper.mjs, main/sleeper.ts)
   'src/runtime/calls/relay/relay-main.ts', // 22.12.2026: the meeting relay's own process (app/relay.mjs, calls/relay/relay-process.ts)
+  'src/runtime/plugins/host/host-main.ts', // 25.12.2026: a plugin's own process (app/plugin-host.mjs, plugins/host/process.ts)
   'src/runtime/calls/relay/firewall.ts', // from here to the bridge page by scripts/meeting-relay-check.mjs, which runs the relay without the app
   'src/runtime/calls/relay/relay-host.ts',
   'src/runtime/calls/relay/relay-process.ts',
   'src/runtime/http/pinhole.ts',
   'src/runtime/http/portmap.ts',
+  'src/ui/plugins/look-page.tsx', // 25.12.2026: the page a plugin's dashboard is drawn in for plugins.look (app/plugin-look-page.js, main/plugin-look.ts)
   'src/ui/meeting/picture-page.ts', // 22.12.2026: the page that sends what an agent shows in a call (app/call-picture-page.js, main/picture-window.ts)
   'src/ui/meeting/bridge-page.ts', // 19.12.2026: the page that carries a call's sound into an outside meeting (app/meeting-bridge-page.js, main/bridge-window.ts)
   'src/ui/meeting/guest-page.ts', // 18.12.2026: the guest's meeting page in a browser, shipped by apps/website (build.mjs /meet)

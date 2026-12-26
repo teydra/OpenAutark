@@ -67,6 +67,9 @@ const plainNote = (wake: Wake): boolean => {
  */
 const quietPickup = (wake: Wake): boolean => wake.reason === 'review' && !wake.taskId && isQuietWake(wake);
 
+/** A wake about nothing but lines of its chat: once somebody read them, there is nothing left in it. */
+export const linesOnly = (wake: Wake): boolean => (wake.reason === 'message' && plainNote(wake)) || quietPickup(wake);
+
 /**
  * B-054: the group a wake joins – its chat and task as before; only a wake with neither also by its origin's source,
  * so chat-free, task-free work of different sources runs as separate turns (each on its own thread, origin.ts).
@@ -188,8 +191,7 @@ export function notesOf(group: WakeGroup): Array<{ text: string; at: number; rea
  */
 export function isStaleMessageGroup(chats: Pick<ChatService, 'members' | 'messages'>, agentId: string, group: WakeGroup): boolean {
   if (!group.conversationId || group.taskId) return false;
-  const unseenOnly = (wake: Wake) => (wake.reason === 'message' && plainNote(wake)) || quietPickup(wake);
-  if (!group.wakes.every(unseenOnly)) return false;
+  if (!group.wakes.every(linesOnly)) return false;
   try {
     const member = chats.members(group.conversationId).find((item) => item.memberId === agentId && !item.leftAt);
     if (!member) return true;

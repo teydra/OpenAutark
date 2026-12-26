@@ -12,6 +12,7 @@ import { allActivity } from '../chat/live.ts';
 import { HUMAN_ID } from '../../shared/ids.ts';
 import { excerpt } from '../../shared/text/chat-names.ts';
 import { chatTitleFor, memberName } from '../chat/titles.ts';
+import { roomTitle } from './plugin-lines.ts';
 import { clockText, profileZone } from './time.ts';
 
 export const WRITING_HEADER = '## Working with a person now';
@@ -26,7 +27,7 @@ export function where(services: Pick<RuntimeServices, 'db' | 'chats' | 'org' | '
   const person = active.find((member) => member.kind === 'human');
   if (active.length === 2 && person) return `a 1:1 with ${memberName(services, person.memberId) ?? (person.memberId === HUMAN_ID ? 'the person' : 'a person')}`;
   const title = excerpt(chatTitleFor(services, chatId, authorId), 60);
-  return title ? `${chatId} "${title}"` : chatId;
+  return title ? `${chatId} ${roomTitle(services, chatId, title)}` : chatId;
 }
 
 /** Whether a person is an active member of the chat. */

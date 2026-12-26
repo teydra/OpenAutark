@@ -9,6 +9,7 @@
 
 import path from 'node:path';
 import { spawn as spawnProcess } from '../host/child-process.ts';
+import { appStart } from '../host/linux-screen.ts';
 import { inServiceOfItsOwn, type ServiceRun } from './linux-service.ts';
 
 /** `sh -c … autark-relaunch <pid> <program> <args…>`: positional values, so no path needs quoting. After 60 s of a
@@ -38,7 +39,7 @@ export function startAfterQuit(next: Successor, electronRelaunch: (options: { ex
     electronRelaunch({ execPath: next.execPath, args: next.args });
     return;
   }
-  const args = ['-c', RELAUNCH_SCRIPT, 'autark-relaunch', String(next.pid), next.execPath, ...next.args];
+  const args = ['-c', RELAUNCH_SCRIPT, 'autark-relaunch', String(next.pid), ...appStart(next.execPath, next.args, 'linux').flat()];
   if (service('/bin/sh', args)) return;
   const child = spawn('/bin/sh', args, {
     detached: true,

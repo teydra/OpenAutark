@@ -1,7 +1,8 @@
 // B-057 – the turn pipeline's split parts (S2/S5/S9/S10/S12/S15), called with one line from each phase. A split's turn
 // (TurnRequest.split, started on its own dispatcher lane – dispatch-lanes.ts) is its parent agent working on one part:
 //   plan   – its own thread `split:<id>`, no task or member cursor (its run carries the chat its work is for – the
-//            part's `chat`), in the parent's mode at the split while it still exists;
+//            part's `chat`), in the parent's mode at the split while it still exists; 25.12.2026: one that stays in a chat
+//            (splits/stays.ts) has that chat as its own and reads it from its own bookmark on, never from the agent's read mark;
 //   route  – the model and effort it names, else its origin's effort on the agent's own model (routing/router.ts: else the
 //            model its session, or its origin's, is on); B-083: its temperature goes on the plan, engines that take one send it;
 //   session – the first turn without a binding on its thread is seeded from its parent (splits/fork.ts) and that ref is
@@ -16,7 +17,7 @@
 //            returned); the split service hears how the run ended (B-080: a
 //            done run that brought nothing back – no last words, no note to its origin, no files – fails, NOTHING_BACK; one
 //            whose words say it did not finish fails with them, one that compacted last goes on, one that ended itself has
-//            ended even when its turn failed after that – splits/ended.ts).
+//            ended even when its turn failed after that – splits/ended.ts); of one that stays, also how far it read its chat.
 // For the agent's own (non-split) turns: the "Split results" block of its parts that came back joins the turn input, and the
 // turn's end lets the split service start the groups it created (afterParentTurn) and gather the parts it showed ('done').
 // Owns: those split rules of the pipeline. Never: runs or stops a turn, touches the parent's session, ledger or chat
@@ -32,15 +33,19 @@ import type { Run, RunStatus } from '../../shared/model/runs.ts';
 import type { WorkforceErrorData } from '../../shared/errors.ts';
 import { splitThread, type SplitTurn } from '../../shared/model/splits.ts';
 import { effectsKnown } from '../context/recent-actions.ts';
+import { unseenAttachments } from '../context/delta.ts';
 import { seedSplitSession, type SeedResult } from '../splits/fork.ts';
 import { SHUTDOWN_CUT } from '../splits/reconcile.ts';
 import { FROM_HANDOVER, NOTHING_BACK, partEnd } from '../splits/ended.ts';
 import { endedItself, resultOf } from '../splits/results.ts';
+import { stayOf, type Stay } from '../splits/stays.ts';
 import { isPaidLock } from '../accounts/paid-lock.ts';
 import { readFold } from './compact.ts';
+import { newestAsk } from './held-chat.ts';
+import { WRITTEN_CALL_LINE } from './net-repeat.ts';
 import { SessionStore, type SessionBinding } from './sessions.ts';
 import { recordStart, startOf } from './stable-delta.ts';
-import type { AttemptResult, RoutedTurn, TurnPlan, TurnRequest } from './turn-types.ts';
+import { hadTo, type AttemptResult, type RoutedTurn, type TurnPlan, type TurnRequest } from './turn-types.ts';
 
 const FOCUS_CHARS = 4000;
 
@@ -59,12 +64,22 @@ export function planSplit(services: RuntimeServices, request: TurnRequest, resol
   }
   const on = new SessionStore(services.db).newest(agent.id, thread)?.model ?? parent?.model ?? origin;
   const effort = split.effort ?? parent?.effort;
+  const place = request.conversationId ? placeOf(services, split.splitId, request.conversationId) : undefined;
+  const asked = place && newestAsk(services, place.conversationId, place.seen, { came: place.came });
   return {
     agent, mode: resolveMode(services, [split.modeKey, agent.mode]), ...(request.origin ? { origin: request.origin } : {}),
-    thread, memberCursor: 0, focus: request.notes.map((note) => note.text).join('\n').slice(-FOCUS_CHARS),
+    thread, ...(place ? { conversationId: place.conversationId } : {}), memberCursor: place?.seen ?? 0, ...(place?.came ? { came: place.came } : {}),
+    focus: asked?.body ?? request.notes.map((note) => note.text).join('\n').slice(-FOCUS_CHARS),
     ...(on ? { on } : {}), ...(effort ? { effort } : {}), ...(split.temperature !== undefined ? { temperature: split.temperature } : {}), // B-083
-    needsVision: false, split,
+    needsVision: place !== undefined && unseenAttachments(services, { agentId: agent.id, conversationId: place.conversationId, sinceSeq: place.seen }).some((file) => file.mime.startsWith('image/')),
+    split,
   };
+}
+
+/** Its place in the chat its lane was started for; undefined when it left that place, or the chat went, before the turn was planned. */
+function placeOf(services: RuntimeServices, splitId: string, conversationId: string): Stay | undefined {
+  const stay = stayOf(services.db, splitId);
+  return stay?.conversationId === conversationId && services.chats.get(conversationId) ? stay : undefined;
 }
 
 /** A split's folder: its own (a worktree) or its group's (the parent's at the split); undefined = the usual folder. */
@@ -138,13 +153,16 @@ export function splitResults(services: RuntimeServices, plan: Pick<TurnPlan, 'ag
   }
 }
 
+/** How far a finished turn had its own chat (input and folded lines), how far chat.read showed it that chat besides, and its answer. */
+export interface TurnReach { had: number; readTo: number; answer: string }
+
 /** turn-finish: a split's run end goes to the split service; the agent's own turn starts its new groups and gathers the shown ones. */
-export function splitTurnEnded(services: RuntimeServices, plan: TurnPlan, turn: Pick<RoutedTurn, 'splitParts'>, request: TurnRequest, attempt: AttemptResult, status: RunStatus): void {
+export function splitTurnEnded(services: RuntimeServices, plan: TurnPlan, turn: Pick<RoutedTurn, 'splitParts'>, request: TurnRequest, attempt: AttemptResult, status: RunStatus, reach: TurnReach): void {
   const splits = services.splits;
   if (!splits) return;
   try {
     if (plan.split) {
-      splits.onSplitRunEnd(plan.split.splitId, splitEnd(services, { agentId: plan.agent.id, splitId: plan.split.splitId }, request, attempt, status));
+      splits.onSplitRunEnd(plan.split.splitId, splitEnd(services, { agentId: plan.agent.id, splitId: plan.split.splitId, chat: plan.conversationId }, request, attempt, status, reach));
       return;
     }
     if (status === 'done' && turn.splitParts?.length) splits.markGathered(request.runId, turn.splitParts);
@@ -161,16 +179,21 @@ export { NOTHING_BACK };
  * of it is unknown (and it is no setup error). B-080: a done run counts as done when it brought something back – its last
  * words or a note to its origin (splits/results.ts resultOf; turn-finish journaled its Answer before this) or files – and
  * when it neither says it did not finish nor goes on from a handover (splits/ended.ts partEnd). A part that ended itself
- * (agents.split_tell {end}) is judged by what it said there, however its turn ended after that call.
+ * (agents.split_tell {end}) is judged by what it said there, however its turn ended after that call. One that stays has
+ * nothing to bring back while it stays: it answers in its chat, or it was only listening. A tool call it merely wrote is no
+ * answer, though: it runs again.
  */
-function splitEnd(services: RuntimeServices, part: { agentId: string; splitId: string }, request: TurnRequest, attempt: AttemptResult, status: RunStatus): SplitRunEnd {
+function splitEnd(services: RuntimeServices, part: { agentId: string; splitId: string; chat?: string }, request: TurnRequest, attempt: AttemptResult, status: RunStatus, reach: TurnReach): SplitRunEnd {
   const runId = request.runId;
   const kind = request.control.stopKind;
-  if (status === 'interrupted' && kind === 'human') return { runId, status: 'stopped' };
+  const stay = stayOf(services.db, part.splitId);
+  if (status === 'interrupted' && kind === 'human') return { runId, status: 'stopped', ...readOf(stay, part.chat, request, reach.had) };
   if (status === 'done' || endedItself(services.runs, { id: runId })) {
+    if (stay && reach.answer === WRITTEN_CALL_LINE) return { runId, status: 'failed', retryable: true, error: WRITTEN_CALL_LINE };
+    const read = readOf(stay, part.chat, request, Math.max(reach.had, reach.readTo));
     const end = partEnd(services, part, runId);
-    if (end) return 'goesOn' in end ? { runId, status: 'failed', retryable: true, goesOn: true, error: FROM_HANDOVER } : { runId, status: 'failed', unfinished: true, error: end.unfinished };
-    return resultOf(services.runs, { id: runId }) || attempt.result.files?.length ? { runId, status: 'done' } : { runId, status: 'failed', retryable: true, error: NOTHING_BACK };
+    if (end) return 'goesOn' in end ? { runId, status: 'failed', retryable: true, goesOn: true, error: FROM_HANDOVER, ...read } : { runId, status: 'failed', unfinished: true, error: end.unfinished, ...read };
+    return stay || resultOf(services.runs, { id: runId }) || attempt.result.files?.length ? { runId, status: 'done', ...read } : { runId, status: 'failed', retryable: true, error: NOTHING_BACK };
   }
   // S14: a shutdown cut is no failure of the part – it runs again (its next turn resumes its session and sees its earlier
   // actions in the recap), like the main lane's wakes that a shutdown releases.
@@ -185,6 +208,16 @@ function splitEnd(services: RuntimeServices, part: { agentId: string; splitId: s
   // 30.11.2026: so does a turn the cost lock cut or refused (accounts/paid-lock.ts).
   const wait = status !== 'interrupted' && retryable && (result.stop === 'limit' || result.error?.code === 'rate_limited' || isPaidLock(result.error));
   return { runId, status: 'failed', retryable, error, ...(wait ? { wait: true } : {}) };
+}
+
+/**
+ * How far this turn read the chat in which its part stays now. That can be another chat than the turn's own – a part gets or
+ * changes its place while it works –, and of that one it has only what was folded in. Nothing said: it counts as unread.
+ */
+function readOf(stay: Stay | undefined, own: string | undefined, request: TurnRequest, read: number): { read?: number } {
+  if (!stay) return {};
+  const to = stay.conversationId === own ? read : hadTo(request.control, stay.conversationId, own);
+  return to > 0 ? { read: to } : {};
 }
 
 /** turn.ts failBeforeEngine: a split's run that never reached its engine (no model or account, a limit …). */

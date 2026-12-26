@@ -5,8 +5,7 @@
 //  * macOS: the login item plus a LaunchAgent (KeepAlive {SuccessfulExit: false}: started at sign-in,
 //    restarted when it exits with an error); Linux: an XDG autostart entry plus a systemd --user service
 //    (Restart=on-failure) and a timer that starts it once after sign-in. Both start `--background --launcher`;
-//    a PC with no screen at all gets Xvfb from the service first (HEADLESS_DISPLAY, gap b5 G2)
-//    (launcher.ts decides at once).
+//    (launcher.ts decides at once); on a PC with no screen at all the app gets a virtual one (host/linux-screen.ts).
 // 12.1.3 (23.12.2026): with it off, "Wake while closed" alone (mode 'wake') registers the task, the LaunchAgent, or the units –
 // never a login item or autostart entry, which would open the app at every sign-in.
 // Only in packaged builds outside test mode (it would register electron.exe); turning both off
@@ -17,6 +16,7 @@
 // (launcher.ts) or imports electron at runtime (types only).
 
 import { execFile } from '../host/child-process.ts';
+import { linuxScreen } from '../host/linux-screen.ts';
 import { mkdir, readFile, rm, writeFile } from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
@@ -69,34 +69,23 @@ function quoteUnit(value: string): string {
   return `"${value.replace(/\\/g, '\\\\').replace(/"/g, '\\"').replace(/%/g, '%%')}"`;
 }
 
-/**
- * Gap b5 G2 (20.12.2026; owner: computer use on a PC "ohne Bildschirm"): a PC with no screen at all – no DISPLAY,
- * no WAYLAND_DISPLAY, no X server or Wayland socket of anyone (a server, monitors unplugged before boot, a lingering
- * user session) – gets a virtual one: Xvfb (the package recommends xvfb) on the first free display from :99, 1920x1080,
- * no TCP, so the app and computer.* run there. A real screen is never covered; without Xvfb it starts as before.
- * Xvfb lives in the service's cgroup and ends with it. POSIX sh; `$1` is the app (systemd: `$` and `%` doubled).
- */
-const NO_SCREEN = '[ -z "$DISPLAY" ] && [ -z "$WAYLAND_DISPLAY" ] && ! ls /tmp/.X11-unix/X* "${XDG_RUNTIME_DIR:-/nonexistent}"/wayland-* >/dev/null 2>&1';
-export const HEADLESS_DISPLAY = [
-  // A sign-in start (our XDG autostart entry, `$a`, exists) means a graphical login is expected: give it up to 90 s to bring its screen
-  // before deciding, so Xvfb is not chosen (and kept for the whole run) just because the service came up ahead of the desktop.
-  `i=0; while [ -e "$a" ] && [ $i -lt 90 ] && ${NO_SCREEN}; do sleep 1; i=$((i+1)); done;`,
-  `if ${NO_SCREEN} && command -v Xvfb >/dev/null 2>&1; then`,
-  'n=99; while [ -e /tmp/.X$n-lock ]; do n=$((n+1)); done;',
-  'Xvfb :$n -screen 0 1920x1080x24 -nolisten tcp >/dev/null 2>&1 & export DISPLAY=:$n;',
-  'i=0; while [ ! -e /tmp/.X11-unix/X$n ] && [ $i -lt 50 ]; do sleep 0.1; i=$((i+1)); done;',
-  'fi; exec "$@"',
-].join(' ');
+/** What the service does before its screen is chosen (host/linux-screen.ts): a sign-in start (our XDG autostart entry, `$a`, exists) means a
+ *  graphical login is expected. It gets up to 90 s to bring its screen, so Xvfb is not chosen (and kept for the whole run) just because the
+ *  service came up ahead of the desktop. */
+const SIGN_IN_WAIT = 'i=0; while [ -e "$a" ] && [ $i -lt 90 ] && ! real; do sleep 1; i=$((i+1)); done;';
+
+/** How the service's start line ends, and only this app writes it so: the app and its arguments (`$1` and on for the sh text before it). */
+const startLine = (input: { executable: string; company?: string | null }) => ` sh ${quoteUnit(input.executable)} ${launcherArgs(input.company).join(' ')}`;
 
 export function linuxUnits(input: { name: string; executable: string; company?: string | null }): { service: string; timer: string; serviceName: string; timerName: string } {
   const base = `${slug(input.name)}-launcher`;
   const name = input.name.replace(/[\r\n]/g, ' ');
-  const script = `a="\${XDG_CONFIG_HOME:-$HOME/.config}/autostart/${slug(input.name)}.desktop"; ${HEADLESS_DISPLAY}`.replace(/\$/g, '$$$$').replace(/%/g, '%%');
+  const script = `a="\${XDG_CONFIG_HOME:-$HOME/.config}/autostart/${slug(input.name)}.desktop"; ${linuxScreen(SIGN_IN_WAIT)} exec "$@"`.replace(/\$/g, '$$$$').replace(/%/g, '%%'); // systemd: `$` and `%` doubled
   return {
     serviceName: `${base}.service`,
     timerName: `${base}.timer`,
     service: ['[Unit]', `Description=${name}: keep agents running`, '', '[Service]', 'Type=simple',
-      `ExecStart=/bin/sh -c '${script}' sh ${quoteUnit(input.executable)} ${launcherArgs(input.company).join(' ')}`, 'Restart=on-failure', 'RestartSec=30', ''].join('\n'),
+      `ExecStart=/bin/sh -c '${script}'${startLine(input)}`, 'Restart=on-failure', 'RestartSec=30', ''].join('\n'),
     timer: ['[Unit]', `Description=${name}: start after sign-in`, '', '[Timer]', 'OnStartupSec=2min',
       `Unit=${base}.service`, '', '[Install]', 'WantedBy=timers.target', ''].join('\n'),
   };
@@ -190,13 +179,13 @@ export async function applyLauncher(mode: LaunchMode, deps: LauncherDeps): Promi
   }
 }
 
-/** A .deb installed while the AppImage runs: the sign-in start moves to the package now, not only at the next start. Only an entry (for "Wake while closed" alone: a service) still exactly as written for the AppImage. */
+/** A .deb installed while the AppImage runs: the sign-in start moves to the package now, not only at the next start. Only an entry still exactly as written for the AppImage (for "Wake while closed" alone: a service that starts it; the sh text before that is another one in each version). */
 export async function followPackage(deps: LauncherDeps, appImage: string): Promise<void> {
   if (deps.platform !== 'linux' || deps.executable === appImage) return;
   const old = { name: deps.name, executable: appImage, company: deps.company };
-  const entry = await readText(autostartFile(deps.configHome, deps.name)), units = linuxUnits(old);
+  const entry = await readText(autostartFile(deps.configHome, deps.name));
   if (entry === linuxAutostartEntry(old)) await applyLauncher('login', deps);
-  else if (entry === undefined && await readText(path.join(deps.configHome, 'systemd', 'user', units.serviceName)) === units.service) await applyLauncher('wake', deps);
+  else if (entry === undefined && (await readText(path.join(deps.configHome, 'systemd', 'user', linuxUnits(old).serviceName)))?.includes(`'${startLine(old)}\n`)) await applyLauncher('wake', deps);
 }
 
 /** Runs a command without a window or shell (15 s limit unless given); never rejects. */

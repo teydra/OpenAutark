@@ -43,8 +43,10 @@ import { completeWrittenPaths } from './written-paths.ts';
 import { canReclaim, chatFileIds, messageFileIds, queueReclaim } from './reclaim.ts';
 import { unmarked, withDevice, withSpeech } from './speech-meta.ts';
 import { cleanSettings } from './clean-settings.ts';
+import { withKeep } from './keep.ts';
 import { ChatLive, handedChat } from './live.ts';
 import { isPersonId } from '../../shared/model/people.ts';
+import { externalMemberLabel, isPluginAuthor } from '../../shared/model/external-contacts.ts';
 import { heardThroughPort } from '../../shared/model/call.ts';
 import '../contracts/people.ts';
 import '../../shared/api/methods-receipts.ts'; // the 'sync.seen' event (module augmentation)
@@ -114,7 +116,7 @@ export class ChatServiceImpl implements ChatService {
     const renamed = patch.title !== undefined && patch.title.trim() && patch.title.trim() !== conversation.title;
     if (patch.pinned !== undefined) conversation.pinned = patch.pinned;
     const image = conversation.settings.image;
-    if (patch.settings) conversation.settings = cleanSettings({ ...conversation.settings, ...patch.settings });
+    if (patch.settings) conversation.settings = cleanSettings(withKeep(conversation.settings, patch.settings, now));
     if (renamed) { conversation.title = patch.title!.trim(); conversation.titleNamed = true; conversation.settings = { ...conversation.settings, namedBy: by }; }
     conversation.updatedAt = now;
     this.convs.update(conversation);
@@ -217,7 +219,7 @@ export class ChatServiceImpl implements ChatService {
       // was caught up before (its cursor is otherwise advanced by the turn integration).
       if (authorKind === 'human') this.convs.advanceRead(conversation.id, input.authorId, message.seq, input.readOn);
       else this.convs.advanceReadIfCaughtUp(conversation.id, input.authorId, message.seq);
-      if (!conversation.titleNamed && !conversation.settings.direct && authorKind === 'human' && message.kind === 'text' && !message.meta.call && input.deliver !== false && !this.hadHumanText(conversation.id, message.seq)) {
+      if (!conversation.titleNamed && !conversation.title && !conversation.settings.direct && authorKind === 'human' && message.kind === 'text' && !message.meta.call && input.deliver !== false && !this.hadHumanText(conversation.id, message.seq)) {
         const title = deriveTitle(message.body);
         if (title) { conversation.title = title; conversation.updatedAt = now; this.convs.update(conversation); }
       }
@@ -387,6 +389,7 @@ export class ChatServiceImpl implements ChatService {
 
   private nameOf(memberId: string): string {
     if (memberId === HUMAN_ID) return 'You';
+    if (isPluginAuthor(memberId)) return externalMemberLabel(memberId)!;
     if (memberId.startsWith('ext:')) return memberId.split(':').pop() || memberId; // C8: 'Added Research-Bot', '@Research-Bot'
     if (isPersonId(memberId)) return this.s.people?.nameOf(memberId) ?? 'Former colleague'; // F-52: people of the organisation
     return this.s.org?.get(memberId)?.name ?? memberId;

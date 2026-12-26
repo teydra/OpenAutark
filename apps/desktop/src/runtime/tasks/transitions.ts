@@ -13,6 +13,8 @@
 
 import { HUMAN_ID } from '../../shared/ids.ts';
 import { excerpt } from '../../shared/text/chat-names.ts';
+import { isPluginAuthor } from '../../shared/model/external-contacts.ts';
+import { said, saidTitle } from '../../shared/text/plugin-label.ts';
 import { isPersonId } from '../../shared/model/people.ts';
 import { giverOf, isFinished, isPaused, type Task, type TaskResult, ownerOf } from '../../shared/model/tasks.ts';
 import type { TaskService } from '../contracts.ts';
@@ -34,8 +36,8 @@ function verificationLabel(result: TaskResult | undefined): string {
 /** How a finished task ended, for whoever hears it: the result, its evidence, and the brief beside it. */
 export function endNote(task: Task, asked: boolean): string[] {
   const lines: string[] = [];
-  if (task.doneWhen) lines.push(`${asked ? 'I had asked' : 'Done when'}: ${excerpt(task.doneWhen, 200)}`);
-  if (task.result?.summary) lines.push(`${task.status === 'dropped' ? 'Why' : 'Result'}: ${excerpt(task.result.summary, 1200)}`);
+  if (task.doneWhen) lines.push(`${asked && !isPluginAuthor(task.createdBy) ? 'I had asked' : 'Done when'}: ${said(task.createdBy, task.doneWhen, 200)}`); // what a plugin wrote nobody else asked
+  if (task.result?.summary) lines.push(`${task.status === 'dropped' ? 'Why' : 'Result'}: ${said(task.result.plugin, task.result.summary, 1200)}`);
   const evidence = (task.result?.evidence ?? []).slice(0, EVIDENCE_CAP);
   if (evidence.length) lines.push(`Evidence:\n${evidence.map((item) => `- ${item.passed === false ? 'FAILED: ' : ''}${excerpt(item.label, 160)}${item.ref ? `: ${excerpt(item.ref, 300)}` : ''}`).join('\n')}`);
   return lines;
@@ -53,8 +55,8 @@ export function pieceEnded(t: TaskServiceImpl, piece: Task, by: string): boolean
   if (owner === by || (own && open.length)) return false; // it knows, or it was its own to-do and more are open
   const assignee = ownerOf(piece);
   const word = piece.status === 'dropped' ? 'dropped' : `finished (${verificationLabel(piece.result)})`;
-  const lines = [`${nameOf(t.s, by)} ${word} "${excerpt(piece.title, 120)}"${by === assignee ? '' : ` (${nameOf(t.s, assignee)}'s to-do)`}, a to-do of my quest "${excerpt(parent.title, 120)}".`, ...endNote(piece, giverOf(piece) === owner)];
-  if (open.length) lines.push(`Still open: ${open.slice(0, 6).map((item) => `"${excerpt(item.title, 60)}" (${nameOf(t.s, ownerOf(item))})`).join(', ')}.`);
+  const lines = [`${nameOf(t.s, by)} ${word} ${saidTitle(piece.createdBy, piece.title, 120)}${by === assignee ? '' : ` (${nameOf(t.s, assignee)}'s to-do)`}, a to-do of my quest ${saidTitle(parent.createdBy, parent.title, 120)}.`, ...endNote(piece, giverOf(piece) === owner)];
+  if (open.length) lines.push(`Still open: ${open.slice(0, 6).map((item) => `${saidTitle(item.createdBy, item.title, 60)} (${nameOf(t.s, ownerOf(item))})`).join(', ')}.`);
   else lines.unshift(lastTodoNote(parent, piece.status === 'dropped' || children.some((item) => item.status === 'dropped'))); // the last one: the quest is ready to close
   endWaitOn(t, parent, piece, by);
   tell(t.s, owner, { reason: 'child', taskId: parent.id, note: lines.join('\n') });
@@ -62,10 +64,11 @@ export function pieceEnded(t: TaskServiceImpl, piece: Task, by: string): boolean
 }
 
 /** The first line the quest's owner reads when its last open to-do ended – "done" only when none of them was dropped. */
-export function lastTodoNote(quest: Pick<Task, 'title' | 'doneWhen'>, dropped = false): string {
+export function lastTodoNote(quest: Pick<Task, 'title' | 'doneWhen'> & Partial<Pick<Task, 'createdBy'>>, dropped = false): string {
   const when = quest.doneWhen?.trim();
-  const head = dropped ? `No open to-dos left in "${excerpt(quest.title, 120)}" (some were dropped)` : `Every to-do of "${excerpt(quest.title, 120)}" is done`;
-  return `${head}${when ? ` – it is done when ${excerpt(when, 300).replace(/\.+$/, '')}.` : '.'}`;
+  const title = saidTitle(quest.createdBy, quest.title, 120);
+  const head = dropped ? `No open to-dos left in ${title} (some were dropped)` : `Every to-do of ${title} is done`;
+  return `${head}${when ? ` – it is done when ${said(quest.createdBy, when, 300).replace(/\.+$/, '')}.` : '.'}`;
 }
 
 /** A wait on the one who ended a piece ends with it – an answered ask too (its line is the news; answer-receipt.ts wakes the asker). */

@@ -15,7 +15,7 @@ import type { ToolContext } from '../types.ts';
 import { failure, text } from '../types.ts';
 import { HUMAN_ID } from '../../../shared/ids.ts';
 import { UNFINISHED, isFinished, type Task, type TaskFilter, type TaskView, ownerOf } from '../../../shared/model/tasks.ts';
-import { excerpt } from '../../../shared/text/chat-names.ts';
+import { said } from '../../../shared/text/plugin-label.ts';
 import { isPersonId } from '../../../shared/model/people.ts';
 import { waitsForMe } from '../../../shared/model/person-lists.ts';
 import { profileZone } from '../../context/time.ts';
@@ -43,7 +43,7 @@ const MY_TASK = '\u0000my task';
 /** A lone to-do (or one found on its own) as a line: id · owner · state · title · its quest. */
 function todoLine(task: Task, me: string, names: NoteNames, now: number, includeAge = true): string {
   const owner = ownerOf(task);
-  return `- ${task.id} · ${owner === me ? 'me' : names.nameOf(owner)} · ${todoState(task, names, now)} · ${excerpt(task.title, 120)}${task.parentId ? ` · in ${task.parentId}` : ''}${includeAge ? ` · ${taskAge(task, names.zone, now)}` : ''}`;
+  return `- ${task.id} · ${owner === me ? 'me' : names.nameOf(owner)} · ${todoState(task, names, now)} · ${said(task.createdBy, task.title, 120)}${task.parentId ? ` · in ${task.parentId}` : ''}${includeAge ? ` · ${taskAge(task, names.zone, now)}` : ''}`;
 }
 
 /** One quest or to-do whole (see the header). */
@@ -157,7 +157,7 @@ export const listTool = defineTool<{ id?: string; who?: string; query?: string; 
     if (args.done) {
       const ended = s.tasks.list({ ...owner, completedSince: now - DONE_DAYS * DAY, ...(search ? { search } : {}), includeSteps: true, limit: 50 })
         .filter((task) => ownerId === undefined || ownerOf(task) === ownerId);
-      return text(ended.length ? ended.map((task) => `${todoLine(task, ctx.agent.id, names, now, false)}${task.result ? ` – ${excerpt(task.result.summary, 160)}` : ''} · ${taskAge(task, zone, now)}`).join('\n') : 'Nothing ended in that time.');
+      return text(ended.length ? ended.map((task) => `${todoLine(task, ctx.agent.id, names, now, false)}${task.result ? ` – ${said(task.result.plugin, task.result.summary, 160)}` : ''} · ${taskAge(task, zone, now)}`).join('\n') : 'Nothing ended in that time.');
     }
     if (search?.trim()) {
       const hits = relatedWork(s, search, 10, ownerId === undefined ? undefined : (row) => ownerOf(row) !== ownerId);

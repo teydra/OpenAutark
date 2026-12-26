@@ -7,6 +7,7 @@ import type { Stats } from 'node:fs';
 import type { RuntimeServices } from '../contracts.ts';
 import type { Message } from '../../shared/model/chat.ts';
 import { memberName } from '../chat/titles.ts';
+import { wordsOf } from '../../shared/text/plugin-label.ts';
 import { excerpt } from '../../shared/text/chat-names.ts';
 import { readPrograms } from '../system/memory-reading.ts';
 import type { Probe } from './engine.ts';
@@ -71,7 +72,7 @@ export function replyProbe(services: RuntimeServices, agentId: string, chats: Re
     reply = message;
     heard();
   });
-  const line = () => reply && `\n${memberName(services, reply.authorId) ?? 'someone'} in ${reply.conversationId} (#${reply.seq}): "${excerpt(reply.body, 600)}"`;
+  const line = () => reply && `\n${memberName(services, reply.authorId) ?? 'someone'} in ${reply.conversationId} (#${reply.seq}): "${excerpt(wordsOf(reply.authorId, reply.body), 600)}"`;
   return {
     close: off,
     until: (signal) => new Promise((resolve) => {
