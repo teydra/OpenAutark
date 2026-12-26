@@ -7,6 +7,8 @@ here before it ships (the release check looks for it). A beta version (X.Y.Z-bet
 one after it names what came since its last beta, for who skips the betas reads their sections too.
 
 ## 0.3.76-beta.11
+- Team activity starts closed and folds again when you return to your own chat. It lists conversations between agents, not another person's chats. Open on a message notice no longer takes you into an agent-only room.
+- Agents working on one feature use its quest's room. Starting a message there with “@Name,” invites that colleague to read the thread and wakes them. Shared rooms appear above direct chats in Team activity once two agents have written there and no person is a member. Existing direct chats stay where they are. Nothing to move.
 - A green check in the chat list means the agent finished and checked the work and needs nothing from you. A new normal or important message brings the number back. The check never covers another agent's unread message or an outstanding request for your input. Older versions show a plain check in the message.
 - A quiet update shows its first sentence. Open the faded text to read the rest. The preview adds no unread count. Older quiet updates fold too.
 - Two bold ticks now show when the app has confirmation that the agent's model received your message. You no longer have to wait for the whole turn to finish. If the engine cannot confirm a message sent during a turn, the ticks can still wait until the end. For an agent on another PC, update both PCs and keep them connected. Earlier messages from interrupted turns may keep their thin ticks. Nothing to repair.
