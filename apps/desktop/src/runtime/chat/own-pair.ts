@@ -3,7 +3,7 @@
 // else what the chat's id shows – the device it was made on, and whose that device was then –, unless somebody left it: then
 // it was a group, which both CEOs may have used. What cannot be told stays unknown, and an unknown chat is treated as before:
 // every CEO has it. With one CEO nothing here changes anything.
-// Owns: whose own chat or writing device this is. Never: writes, guesses, or assigns an owner to groups, people's chats, a voice room, a task's room.
+// Owns: whose own chat, group seat or writing device this is. Never: writes, guesses, or assigns an owner to groups, people's chats, a voice room, a task's room.
 
 import { HUMAN_ID } from '../../shared/ids.ts';
 import type { Conversation, ConversationSettings, Member } from '../../shared/model/chat.ts';
@@ -131,6 +131,14 @@ export function ownChats(s: OwnDeps): OwnChats | undefined {
       GROUP BY conversation_id HAVING COUNT(*) <= 2 AND SUM(kind = 'human') = 1`).map((row) => row.id).filter(theirs);
   const isCeo: OwnChats['isCeo'] = (ref) => ceos.some((user) => user.ref === ref && user.status === 'active');
   return { me, several, ceos, ceoOn, of, inChat, theirs, allTheirs, isCeo, others, hiddenFrom };
+}
+
+/** In a group the human seat can name the first CEO only if all other active CEOs have separate
+ * seats. A topic that grew into a group may still mark that seat for a different CEO. */
+export function firstCeoSeated(own: OwnChats, chat: Chat, members: readonly InChat[]): boolean {
+  if (!own.isCeo(HUMAN_ID) || (chat.settings.ownOf && chat.settings.ownOf !== HUMAN_ID)) return false;
+  return own.ceos.every((ceo) => ceo.status !== 'active' || members.some((member) =>
+    member.kind === 'human' && member.leftAt === undefined && member.memberId === ceo.ref));
 }
 
 /** `chats` without the own ones of another CEO: what a list for the person at this PC shows. */

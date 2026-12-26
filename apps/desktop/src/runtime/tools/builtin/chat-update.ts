@@ -135,13 +135,13 @@ function add(ctx: ToolContext, chat: Conversation, given: string[]): Step {
   if (!named.length) return { refused: 'Name the members to add.' };
   const members = ctx.services.chats.members(chat.id);
   const present = activeIds(members);
-  // In a later CEO's own chat the human row seats that CEO, not the first one.
+  // A topic that grew into a group is no longer an own chat, but its human seat has not changed.
   const own = present.includes(HUMAN_ID) || named.some(({ id }) => id === HUMAN_ID) ? ownChats(ctx.services) : undefined;
-  const owner = own?.several && present.includes(HUMAN_ID) ? own.of(chat, members) : undefined;
-  if (owner && owner !== HUMAN_ID && named.some(({ id, said }) => id === HUMAN_ID && !ceoAlias(said))) {
-    return nothing('This chat belongs to another CEO. Start a group with chat.open and name both CEOs.');
+  const seated = own?.several && present.includes(HUMAN_ID) ? chat.settings.ownOf ?? own.of(chat, members) : undefined;
+  if (seated && seated !== HUMAN_ID && named.some(({ id, said }) => id === HUMAN_ID && !ceoAlias(said))) {
+    return nothing('Another CEO is seated here. Start a group with chat.open and name both CEOs.');
   }
-  const ids = [...new Set(named.map(({ id }) => id === owner ? HUMAN_ID : id))];
+  const ids = [...new Set(named.map(({ id }) => id === seated ? HUMAN_ID : id))];
   const joining = ids.filter((id) => !present.includes(id));
   if (joining.includes(HUMAN_ID)) return nothing(own?.several
     ? 'A CEO is not added as the owner of a room. Start a group with chat.open and use their full name.'

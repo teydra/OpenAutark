@@ -133,6 +133,32 @@ for (const user of [1, 2] as const) {
     assert.deepEqual(h.seen(group).members, [AVA, CLEO, 'human', LENA]);
   });
 
+  test(`on PC ${user}, adding an agent to a topic keeps the same CEO seated under human`, async () => {
+    const h = setup();
+    const hers = h.chat({ ...PAIR, ownOf: LENA });
+    h.pcOf(user);
+    const chat = await h.opens({ with: 'human', title: 'Plans' }, { conversationId: hers });
+    const add = (name: string) => h.run('chat.update', { chat, add: [name] });
+    assert.notEqual((await add(CLEO)).isError, true);
+    assert.equal((await add('Sam')).isError, true);
+    assert.notEqual((await add('Lena')).isError, true);
+    assert.deepEqual(h.seen(chat), { ownOf: LENA, members: [AVA, CLEO, 'human'] });
+  });
+
+  test(`on PC ${user}, an untitled group names both CEOs without making either its owner or writer`, async () => {
+    const h = setup();
+    h.pcOf(user);
+    const out = await h.run('chat.open', { with: ['Sam', 'Lena'] });
+    const { chatId, title } = JSON.parse((out.content[0] as { text: string }).text) as { chatId: string; title: string };
+    assert.equal(title, 'Sam, Lena');
+    assert.equal(ownChats(h.services)!.inChat(chatId), undefined);
+    const ctx = { services: h.services, agentId: AVA, humanName: user === 1 ? 'Sam' : 'Lena', now: 1000, zone: 'UTC' };
+    const line = { conversationId: chatId, authorId: 'human', authorKind: 'human', kind: 'text',
+      createdAt: 1000, seq: 1, silent: false } as const;
+    assert.ok(lineLabel(ctx, line).includes(`"Sam, Lena" · ${ctx.humanName} (CEO) ·`));
+    assert.ok(lineLabel(ctx, { ...line, meta: { device: 'key_2' } }).includes('"Sam, Lena" · Lena (CEO) 2.2 ·'));
+  });
+
   test(`on PC ${user}, a CEO's name opens that CEO's 1:1 even from the other one's chat`, async () => {
     const h = setup();
     const [his, hers] = [h.chat({ ...PAIR, ownOf: 'human' }), h.chat({ ...PAIR, ownOf: LENA })];

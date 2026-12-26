@@ -4,7 +4,7 @@
 
 import { HUMAN_ID } from '../../shared/ids.ts';
 import type { Conversation, Member, Message } from '../../shared/model/chat.ts';
-import { ownChats, type OwnChats } from '../chat/own-pair.ts';
+import { firstCeoSeated, ownChats, type OwnChats } from '../chat/own-pair.ts';
 import type { RuntimeServices } from '../contracts.ts';
 import { writingDevice } from './user-device.ts';
 import type { UserEntry } from '../numbers/types.ts';
@@ -13,7 +13,7 @@ type Context = { services: RuntimeServices };
 export type Author = Pick<Message, 'authorId' | 'authorKind'> & Partial<Pick<Message, 'conversationId' | 'createdAt' | 'meta'>>;
 interface Snapshot {
   own: OwnChats;
-  rooms: Map<string, { owner: UserEntry | undefined; group: boolean }>;
+  rooms: Map<string, { titleCeo: UserEntry | undefined; group: boolean }>;
 }
 const snapshots = new WeakMap<Context, Snapshot | null>();
 
@@ -29,15 +29,15 @@ function snapshot(ctx: Context): Snapshot | null {
   return next;
 }
 
-/** The title of a pair follows its owner too. Chat tools already have the chat and its members in hand. */
-export function chatOwner(ctx: Context, chat: Conversation, members: readonly Member[]): UserEntry | undefined {
+/** Whose name to show for human in a title. In groups a seat names neither the owner nor the writer. */
+export function titleCeo(ctx: Context, chat: Conversation, members: readonly Member[]): UserEntry | undefined {
   const view = snapshot(ctx);
   if (!view) return undefined;
-  const ref = view.own.of(chat, members);
+  const ref = view.own.of(chat, members) ?? (members.length > 2 && firstCeoSeated(view.own, chat, members) ? HUMAN_ID : undefined);
   return view.own.ceos.find((user) => user.ref === ref);
 }
 
-/** Without a line, the CEO who names the 1:1. In a group only the writer of an actual line can be named. */
+/** Without a line, the name in the title. In a group only the writing device can identify a line's author. */
 export function chatCeo(ctx: Context, id: string, line?: Author): UserEntry | undefined {
   const view = snapshot(ctx);
   if (!view) return undefined;
@@ -46,11 +46,12 @@ export function chatCeo(ctx: Context, id: string, line?: Author): UserEntry | un
   if (!room) {
     const chat = ctx.services.chats.get(id);
     const members = chat ? ctx.services.chats.members(id).filter((member) => !member.leftAt && member.kind !== 'external') : [];
-    room = { owner: chat && chatOwner(ctx, chat, members), group: members.length > 2 };
+    room = { titleCeo: chat && titleCeo(ctx, chat, members), group: members.length > 2 };
     rooms.set(id, room);
   }
-  const key = line?.meta?.device;
-  if (!room.group || !key || typeof key !== 'string' || line?.createdAt === undefined) return room.owner;
+  if (!room.group || !line) return room.titleCeo;
+  const key = line.meta?.device;
+  if (!key || typeof key !== 'string' || line.createdAt === undefined) return undefined;
   const device = writingDevice(ctx, key);
   const ref = device === undefined ? undefined : own.ceoOn(device, line.createdAt);
   return own.ceos.find((user) => user.ref === ref);

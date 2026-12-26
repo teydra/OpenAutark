@@ -122,6 +122,35 @@ for (const user of [1, 2] as const) {
     }
   });
 
+  test(`on PC ${user}, a local CEO named in a group invitation needs a seat, including a shared one`, async (t) => {
+    const name = user === 1 ? 'Sam' : 'Lena';
+    const h = setup(t, user);
+    const without = h.chats.create({ agentIds: [AVA, CLEO], humans: false, people: [BEN], createdBy: AVA }).id;
+    const invite = async (callId: string, conversationId: string) => {
+      h.hub.open({ callId, conversationId, lead: AVA, agents: [{ id: AVA, name: 'Ava' }] });
+      return (await h.invite({ call: callId, people: [name] })).result;
+    };
+    const absent = await invite('call_w', without);
+    assert.deepEqual([absent?.ringing, absent?.refused.length, h.asked.length], [[], 1, 0]);
+    const topic = h.chats.create({ agentIds: [AVA], createdBy: AVA, title: 'Plans', settings: { ownOf: user === 1 ? LENA : 'human' } }).id;
+    h.chats.setMembers(topic, { add: [CLEO] }, AVA);
+    const marked = await invite('call_t', topic);
+    assert.deepEqual([marked?.ringing, marked?.refused.length, h.asked.length], [[], 1, 0]);
+    assert.deepEqual((await invite('call_g', h.group))?.refused, []);
+    h.rungOnly(user, name);
+  });
+
+  test(`on PC ${user}, a call rings the other CEO after a topic grows into a group with both`, async (t) => {
+    const h = setup(t, user);
+    const topic = h.chats.create({ agentIds: [AVA], createdBy: AVA, title: 'Plans', settings: { ownOf: 'human' } }).id;
+    h.chats.setMembers(topic, { add: [CLEO, LENA] }, AVA);
+    h.hub.open({ callId: 'call_t', conversationId: topic, lead: AVA, agents: [{ id: AVA, name: 'Ava' }] });
+    const { result } = await h.invite({ call: 'call_t', people: [other === 1 ? 'Sam' : 'Lena'] });
+    assert.deepEqual(result?.refused, []);
+    assert.deepEqual([h.rung()?.chat, h.rung()?.user], [topic, other]);
+    h.rungOnly(other);
+  });
+
   test(`on the PC of CEO ${user}, call.invite rings "human" by the chat the call runs in`, async (t) => {
     const h = setup(t, user);
     const call = (callId: string, conversationId: string) => h.hub.open({ callId, conversationId, lead: AVA, agents: [{ id: AVA, name: 'Ava' }] });
