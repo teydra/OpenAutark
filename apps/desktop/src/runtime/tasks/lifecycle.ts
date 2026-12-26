@@ -108,7 +108,8 @@ export class TaskLifecycle {
   /** Done or dropped (see the header). */
   finished(task: Task, by: string, before: Task): void {
     const s = this.t.s;
-    const closing = task.kind === 'quest' ? openTodos(this.t, task.id).length : 0; // the open to-dos that end with the quest
+    const todos = task.kind === 'quest' ? openTodos(this.t, task.id) : []; // the open to-dos that end with the quest
+    const closing = todos.length;
     if (!answeredTodo(this.t, task) && !withdrawnAsk(task, by)) {
       const done = task.status === 'done';
       const ended = closing ? ` · ${closing} open to-do${closing === 1 ? '' : 's'} ended` : '';
@@ -119,7 +120,7 @@ export class TaskLifecycle {
     }
     s.wakes.cancelTask(task.id, ['retry', 'review', 'task', 'schedule']);
     withdrawWait(s, before);
-    stopRuns(this.t, task, by);
+    stopRuns(this.t, task, by, todos);
     if (task.assigneeKind === 'human' && task.status === 'dropped') releaseAppFiles(s, task.widget, []);
     if (closing) closeTodos(this.t, task);
     // an answered ask: the person's own line reaches whoever asked (answer-receipt.ts) – no second word. 22.12.2026: a plain
@@ -177,7 +178,7 @@ export class TaskLifecycle {
       withdrawWait(s, gone);
       releaseAppFiles(s, gone.widget, []); // a removed mini-app to-do's takes go to the clean-up
     }
-    stopRuns(this.t, task, by);
+    stopRuns(this.t, task, by, parts);
     for (const gone of [task, ...parts]) waitsEnded(this.t, gone, 'removed');
     stoodStill(this.t, task, by, `was removed by ${nameOf(s, by)} before it was finished.`);
   }

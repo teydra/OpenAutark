@@ -8,6 +8,7 @@
 //   waits        – a background command or cloud job it started still runs, or ended unread, and its last words do not
 //                  open with "Finished" (waitsForCommand, 2.1.177): it goes on when that ends. 6.1.43: also after "Not
 //                  finished yet: the tests still run" – 42 of the 81 parts that ever failed in one company had said so.
+//   stays        – it has a place (stays.ts): its turn is over and it rests, whatever its last words are (stay-life.ts).
 // A part that ended itself (agents.split_tell {to: "origin", end}) is finished with what it said there, also when its turn
 // fails, crashes or is cut off after that call: it does not run again. The person's Stop still stops it.
 // And which ends wake the origin while the siblings still work (comesAtOnce): a part that chose so as it ended itself, or
@@ -18,16 +19,17 @@
 
 import type { RunJournal } from '../contracts.ts';
 import type { Db } from '../db/database.ts';
-import type { RunItem } from '../../shared/model/runs.ts';
+import type { Run, RunItem } from '../../shared/model/runs.ts';
 import { splitThread, type Split } from '../../shared/model/splits.ts';
 import { foldPending, readFold } from '../agents/compact.ts';
 import { endedItself, resultOf } from './results.ts';
+import { stayOf } from './stays.ts';
 import { runsBySplit } from './views.ts';
 
 export const SELF_STOPPED = 'Stopped by its agent.';
 /** Why a part that compacted is queued again. */
 export const FROM_HANDOVER = 'It compacted its context; it goes on from its handover.';
-/** How many turns a part may have in all when it goes on after compacting. */
+/** How many turns a part may have in all when it goes on after compacting (one that stays: since it last rested). */
 export const GOES_ON = 20;
 /** B-080: why a part whose run ended without bringing anything back failed (it runs once more – runner.ts). */
 export const NOTHING_BACK = 'It ended without last words or a note to its origin – nothing came back.';
@@ -66,10 +68,17 @@ function compactedLast(db: Db, agentId: string, splitId: string, items: readonly
   return fold !== undefined && foldPending(fold) && fold.at >= items[0]!.createdAt; // a call without changes compacts nothing
 }
 
+/** The turns that count for a part's limits: all of its life, of a part that stays those since it last rested – its days there are many turns. */
+export function turnsOf(deps: { runs: RunJournal; db: Db }, splitId: string): Run[] {
+  const runs = runsBySplit(deps.runs, [splitId]).get(splitId) ?? [];
+  const since = stayOf(deps.db, splitId)?.restedAt;
+  return since === undefined ? runs : runs.filter((run) => (run.startedAt ?? 0) > since);
+}
+
 /** A part with an open background command (commands.ts) ended its turn: does it wait for that command? Not when it ended itself or says "Finished", nor beyond GOES_ON turns; "Not finished" is no end while something runs. */
-export function waitsForCommand(runs: RunJournal, splitId: string, runId: string): boolean {
-  if (endedItself(runs, { id: runId }) || /^finished\b/i.test(opening(resultOf(runs, { id: runId })))) return false;
-  return (runsBySplit(runs, [splitId]).get(splitId) ?? []).length < GOES_ON;
+export function waitsForCommand(deps: { runs: RunJournal; db: Db }, splitId: string, runId: string): boolean {
+  if (endedItself(deps.runs, { id: runId }) || /^finished\b/i.test(opening(resultOf(deps.runs, { id: runId })))) return false;
+  return turnsOf(deps, splitId).length < GOES_ON;
 }
 
 /** How the part of a run that ended 'done' stands; undefined: it ended as its run did. */
@@ -78,7 +87,7 @@ export function partEnd(deps: { runs: RunJournal; db: Db }, part: { agentId: str
   let items: RunItem[] = [];
   try { items = deps.runs.items(runId); } catch { /* judged by its words */ }
   if (!endedItself(deps.runs, { id: runId }) && !/^finished\b/i.test(opening(text)) && compactedLast(deps.db, part.agentId, part.splitId, items)) {
-    return (runsBySplit(deps.runs, [part.splitId]).get(part.splitId) ?? []).length < GOES_ON ? { goesOn: true } : { unfinished: TOO_OFTEN };
+    return turnsOf(deps, part.splitId).length < GOES_ON ? { goesOn: true } : { unfinished: TOO_OFTEN };
   }
   const line = notFinished(text);
   return line ? { unfinished: line } : undefined;
