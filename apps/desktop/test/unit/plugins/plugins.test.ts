@@ -77,6 +77,8 @@ test('a page that ran into its time limit is not built again on every open, only
   await assert.rejects(call('plugins.open', { id: 'slow' }), /takes too long to put together/);
   assert.ok(known.get('slow')!.late! >= first, 'after a while it is tried again');
 
+  // The usual limit from here on: on a busy PC a small page can take 40 ms too, and then the folder's own name stands in its row.
+  (plugins as unknown as { deps: { buildMs?: number } }).deps.buildMs = undefined;
   write('slow/index.html', '<title>Quick</title>quick now');
   assert.equal((await list())[0].title, 'Quick');
   assert.match((await call<{ html: string }>('plugins.open', { id: 'slow' })).html, /quick now/);
