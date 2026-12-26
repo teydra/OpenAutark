@@ -71,8 +71,8 @@ export default async (autark) => {
 </script>
 ```
 
-Each value the code keeps reaches the open page through `wf.on('state', fn)`. That the focus time is over writes nothing, so a slow
-timer looks for it. The code alone writes the state here: a button asks a method that does it, so neither overwrites the other. The page
+A new value the code keeps reaches the open page through `wf.on('state', fn)`; of several within a moment, the newest. That the focus
+time is over writes nothing, so a slow timer looks for it. The code alone writes the state here: a button asks a method that does it, so neither overwrites the other. The page
 cannot read the code's files, so what is in them comes from a method.
 
 ## Watching something over days
@@ -135,7 +135,7 @@ export default (autark) => {
 | `await autark.secret.get(name)`, `.set(name, value)` | a key the code gets by itself, such as what a login gives for the next one: a text of up to 16 KB under each name, up to 20 names from letters, digits, `_`, `.` and `-`, `undefined` when there is none, `null` takes it out. Setting one starts nothing again. A key the person has is a field in `settings` |
 | `await autark.rpc(method, params)` | the calls that `wf call rpc.methods` marks with `plugin`, with their params, all of the table in `autark/plugins` among them: it reads what is in Autark, and the lines and tasks it writes stand under the plugin's name (below). Any other is refused, with a sentence that says what works instead: files of this PC the code reads itself with `node:fs`, and what a tool answered an agent or what lies on the person's other PCs does not come through this call |
 | `autark.provider({id, name, protocol, url, models?, key?})` | models from somewhere else. `protocol` is `openai-chat`, `openai-responses`, `anthropic` or `decision`; an example and the rest stand in "A model provider" below. A service that wants headers of its own: the code runs a small server on 127.0.0.1 that adds them, and `url` names that |
-| `autark.state.get()`, `.set(value)` | one value of up to 256 KB. It stays through a pause, a restart and changed files; Remove in Settings deletes it with the plugin's log. It is the same one the dashboard has as `wf.state`, so only one of the two writes it; open dashboards hear each new one with `wf.on('state', fn)` |
+| `autark.state.get()`, `.set(value)` | one value of up to 256 KB. It stays through a pause, a restart and changed files; Remove in Settings deletes it with the plugin's log. It is the same one the dashboard has as `wf.state`, so only one of the two writes it; open dashboards hear a new one with `wf.on('state', fn)`, of several within a moment the newest |
 | `autark.log(…)`, `console.log(…)` | a line in `<data>/logs/plugins/<folder>.log` |
 | `autark.id`, `autark.dir`, `autark.data` | the folder's name, its path (relative file paths count from it), and the path of a second folder for the files the code writes: it is there once the code asks for it, an update keeps it, Remove deletes it. A list that grows goes there (`path.join(autark.data, 'list.json')`), and the state holds what the page shows of it |
 
