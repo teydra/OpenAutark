@@ -44,7 +44,7 @@ jobs:
         working-directory: apps/desktop
         run: |
           npm ci --ignore-scripts --no-fund --no-audit
-          node scripts/build.mjs --only cli,wf
+          node scripts/build.mjs --only cli,wf,pluginhost
           node scripts/runtime-tarball.mjs
           mkdir -p "$RUNNER_TEMP/parts"
           cp dist/autark-runtime-linux-x64.tar.gz "$RUNNER_TEMP/parts/runtime.tar.gz"

@@ -61,8 +61,6 @@ export interface VoiceEngineOffer {
   /** "ChatGPT Live · your plan", "GPT-Live · API key". */
   label: string;
   paid: 'plan' | 'api' | 'free';
-  /** codex-live: not an official OpenAI way – every place that shows it says so. */
-  unofficial?: true;
   /** API engines: list price per call minute, for the label ("~$0.05/min"). */
   perMinuteUsd?: number;
   available: boolean;
@@ -79,7 +77,6 @@ export interface CallVoiceState {
   agentId?: string;
   account?: string; // the account's label – never a token, an account id or an email
   paid: 'plan' | 'api' | 'free';
-  unofficial?: true;
   /** quiet: it listens and speaks only when addressed (Gate live: false). */
   mode: 'live' | 'quiet';
   wordsSpoken: number;
@@ -234,6 +231,8 @@ export interface LiveVoiceEvents {
   /** A finished voice answer: text, words spoken, how much the person heard (barge-in). `unasked`: a filler the voice said on its own – it stands in the transcript, the agents get no line of it (voice/live-answers.ts Asked). `by`: the agent whose row it is, when the engine stored it itself; else the speaker the hub knows. */
   said(text: string, heard: { words: number; heardChars?: number; unasked?: true; by?: string }): void;
   speechStarted(): void;
+  /** They stopped, where the engine says so: words may follow, or it was only a sound. */
+  speechEnded?(): void;
   /** How loud one more piece of the person's own sound was (its highest sample, 0–32768), where the engine sends that sound back: it comes well before their first word. */
   micLevel?(peak: number): void;
   answerStarted(): void;
@@ -261,6 +260,8 @@ export interface LiveVoiceSession extends VoiceHush {
   tell(text: string): void;
   /** A line typed into the chat during the call: a person's own words as context, never system authority. */
   typed?(text: string): void;
+  /** What the person said to a session that never answered: their own words again, to be answered now. An engine without it is told of them (tell). */
+  asked?(words: string): void;
   /** New standing instructions from now on. */
   redirect(instructions: string): void;
   setQuiet(quiet: boolean): void;
@@ -271,8 +272,8 @@ export interface LiveVoiceSession extends VoiceHush {
 
 export interface LiveVoiceEngine {
   readonly id: VoiceEngineId;
-  /** webrtc engines get the device's SDP offer and return the answer SDP. */
-  open(config: LiveVoiceConfig, events: LiveVoiceEvents, media: { offer?: string; source?: AudioSource }, signal?: StopSignal): Promise<{ session: LiveVoiceSession; answer?: string }>;
+  /** webrtc engines get the device's SDP offer and return the answer SDP; `model`: the one that opened, when several could (calls/realtime/newest.ts). */
+  open(config: LiveVoiceConfig, events: LiveVoiceEvents, media: { offer?: string; source?: AudioSource }, signal?: StopSignal): Promise<{ session: LiveVoiceSession; answer?: string; model?: string }>;
 }
 
 /** The hub as the other runtime parts use it (P3's Gate and tools, P4's voice calls). */
@@ -285,6 +286,8 @@ export interface CallLiveHub {
   configure(callId: string, init: { scope: CallScope['kind']; lead?: string; roles?: Record<string, CallRole>; why?: string }): CallLiveState;
   setRole(callId: string, agentId: string, role: CallRole, by: CallRoleBy, why?: string): CallLiveState;
   setVoiceMode(callId: string, mode: 'live' | 'quiet'): void;
+  /** The shared voice goes on with another model (a renewal): the call shows that one, and its lines name it. */
+  setVoiceModel(callId: string, model: string): void;
   setGate(callId: string, gate: { pending: boolean }): void;
   setPeople(callId: string, people: CallPersonState[]): void;
   /** VoiceCalls hands over a session of the call; the hub returns the events sink for it. Without `mouth` it is the shared voice (speaks for every agent in, hears the call); with one, that agent's own mouth – deaf unless `mouth.ear`. */

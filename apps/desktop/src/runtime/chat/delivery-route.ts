@@ -12,7 +12,9 @@
 // Running agents of a group hear a person's un-quiet line at their next step (hearAll); 'mentions' agents only their
 // mentions. Agents talking without a person, task progress or work between lines end in the loop guard
 // (loop-guard.ts); an @mention of a colleague or a line from a turn that did work (journalWorked) always wakes and ends
-// the pause. A wake handed over from another PC is delivered like a local line (deliverHandedOver). In a task's room
+// the pause. A plugin's line (a program, not a person) wakes whom it addresses like any outside line, but is never
+// urgent to an agent, and plugin-guard.ts ends an endless exchange with it. A wake handed over from another PC is
+// delivered like a local line (deliverHandedOver). In a task's room
 // every wake carries a task (the woken agent's own there, else the room's), and a person's line without @mention is the
 // task owner's (else the room's lead); a line of the one a task waits on wakes its owner with that task.
 // Owns: those routing steps and the guards' counters. Never: notifies the person, decides importance, asks a model, or
@@ -25,6 +27,9 @@ import { isTaskRoom, taskInRoom, taskRoomState } from '../tasks/thread.ts';
 import { markAddressed } from './addressed.ts'; // privacy fix 15.11.2026: which person's lines reached whom
 import { isDirect } from './direct.ts';
 import { LoopGuard, type LoopGuardOptions } from './loop-guard.ts';
+import { PLUGIN_ACCOUNT, pluginAccount } from './plugin-account.ts';
+import { PLUGIN_LIMITS, PluginGuard } from './plugin-guard.ts';
+import { externalMemberLabel, isPluginAuthor, pluginKey } from '../../shared/model/external-contacts.ts';
 import { isPersonMention } from './mentions.ts';
 import { GROUP_NOTE, NUDGE_MS, nudgeKey, nudgeNote, reminderHolder, topAgents } from './group-wake.ts';
 import { replyModeOf, replyModeSplit } from './reply-modes.ts';
@@ -48,6 +53,7 @@ interface Urgency { urgent?: boolean }
 export class DeliveryRouter {
   private readonly s: DeliveryDeps;
   private readonly guard: LoopGuard;
+  private readonly plugins = new PluginGuard();
 
   constructor(deps: DeliveryDeps, options: LoopGuardOptions = {}) {
     this.s = deps;
@@ -57,6 +63,7 @@ export class DeliveryRouter {
   /** Real task progress breaks agent ping-pong. */
   progress(conversationId: string): void {
     this.guard.reset(conversationId);
+    this.plugins.progress(conversationId);
   }
 
   /**
@@ -74,7 +81,50 @@ export class DeliveryRouter {
     return false;
   }
 
+  /**
+   * Counts a plugin's line that would wake an agent (plugin-guard.ts); false when its lines wake nobody here for now. While the
+   * plugin's account rests (plugin-account.ts) none does in any chat, and none counts here.
+   */
+  private pluginLine(message: Message): boolean {
+    const account = pluginAccount(this.s);
+    const plugin = pluginKey(message.authorId);
+    const full = account.full(plugin, this.s.clock.now());
+    if (full) {
+      const most = full === 'hour' ? `${PLUGIN_ACCOUNT.perHour} times in an hour` : `${PLUGIN_ACCOUNT.perDay} times in a day`;
+      if (account.tell(plugin, message.conversationId)) this.pluginPause(message.conversationId, message.authorId, `all_${full}`, `its lines and tasks woke agents ${most}, the most they can over all chats`);
+      return false;
+    }
+    const verdict = this.plugins.pluginLine(message.conversationId, message.authorId, this.s.clock.now());
+    if (verdict === 'hour') this.pluginPause(message.conversationId, message.authorId, verdict, `more than ${PLUGIN_LIMITS.perHour} of its lines in an hour`);
+    if (verdict === 'day') this.pluginPause(message.conversationId, message.authorId, verdict, `more than ${PLUGIN_LIMITS.perDay} of its lines in a day`);
+    return verdict === 'ok';
+  }
+
+  /** An agent's line where a plugin wrote: a pause that begins with it holds for the plugin's next lines, never for this one. */
+  private besidePlugin(message: Message): void {
+    const { conversationId } = message;
+    if (!this.plugins.has(conversationId)) return;
+    const work = this.inCall(conversationId) || this.worked(message);
+    if (this.plugins.agentLine(conversationId, message.authorId, this.s.clock.now(), work) === 'ok') return;
+    const parties = this.plugins.parties(conversationId);
+    if (!parties) return;
+    this.pluginPause(conversationId, parties.plugin, 'back_and_forth', 'back-and-forth without work in between');
+    this.escalate(conversationId, [parties.plugin, ...parties.agents]);
+  }
+
+  private pluginPause(conversationId: string, pluginId: string, guard: string, why: string): void {
+    this.s.log?.warn('plugin guard paused chat', { conversationId, pluginId, guard });
+    this.s.chats.status(conversationId, { type: 'note', text: `Agent replies to ${this.nameOf(pluginId)} paused: ${why}`, details: { guard } });
+  }
+
   route(message: Message, members: Member[], important: boolean, evidence?: WakeInitiatorEvidence): void {
+    if (message.authorKind === 'human' && message.kind === 'text') pluginAccount(this.s).release(message.conversationId, this.s.clock.now());
+    const spread = () => this.spread(message, members, important, evidence);
+    if (!isPluginAuthor(message.authorId)) return spread();
+    pluginAccount(this.s).counting(this.s.wakes, pluginKey(message.authorId), this.s.clock.now(), message.conversationId, spread);
+  }
+
+  private spread(message: Message, members: Member[], important: boolean, evidence?: WakeInitiatorEvidence): void {
     if (message.kind !== 'text') return; // task anchors and answer receipts wake explicitly
     const deaf = deafAgents(this.s, message);
     const agents = members.filter(m => m.kind === 'agent' && m.memberId !== message.authorId && !deaf.has(m.memberId)).map(m => m.memberId);
@@ -82,11 +132,15 @@ export class DeliveryRouter {
     const mentioned = message.mentions.filter(id => agents.includes(id));
     // B-080: our agent's @mention of a colleague is addressed.
     const toColleague = message.authorKind === 'agent' && mentioned.length > 0;
+    if (agentLike) this.besidePlugin(message);
     if (agentLike && agents.length && !this.agentLine(message, toColleague)) return;
     if (!agents.length) return;
     // Whoever has a task waiting on the writer hears this line with that task, whatever the routing below decides – after the
     // loop guard (08.12.2026): a wait no longer ends on a line, so two agents waiting on each other would talk unbounded.
     const waiters = agents.filter(agentId => this.waitingTask(message.conversationId, agentId, message.authorId));
+    const plugin = message.authorKind === 'external' && isPluginAuthor(message.authorId);
+    const toPeople = !mentioned.length && message.mentions.some(id => id !== message.authorId && isPersonMention(id));
+    if (plugin && (waiters.length || mentioned.length || !toPeople) && !this.pluginLine(message)) return;
     if (waiters.length) this.wakeAll(message, waiters, { fold: true });
 
     if (agentLike) {
@@ -97,9 +151,12 @@ export class DeliveryRouter {
       if (named.length) this.wakeAll(message, named, important ? { urgent: true } : { fold: true });
       return;
     }
-    if (message.authorKind === 'human') this.guard.reset(message.conversationId);
+    if (message.authorKind === 'human') {
+      this.guard.reset(message.conversationId);
+      this.plugins.reset(message.conversationId);
+    }
     // K3: addressed only to people (the owner, a colleague) – no agent is woken or steered.
-    if (!mentioned.length && message.mentions.some(id => id !== message.authorId && isPersonMention(id))) return;
+    if (toPeople) return;
     // audit 20.12.2026: the person's pause goes before every queue. Said into a call it is a sentence like any other (2.1.153).
     if (message.authorKind === 'human' && !message.meta?.call && isPauseLine(message.body)) {
       const names = pauseTeam(this.s, mentioned.length ? mentioned : agents);
@@ -108,8 +165,8 @@ export class DeliveryRouter {
     }
     if (message.authorKind === 'human' && !message.silent && agents.length > 1) this.hearAll(message, agents, mentioned); // B-080
 
-    // Rule 2: an important line reaches every agent of the chat, whatever their reply mode.
-    if (important) { this.wakeAll(message, agents, { urgent: true }); return; }
+    // Rule 2: an important line reaches every agent of the chat, whatever their reply mode – a plugin's only whom a normal one would.
+    if (important && !plugin) { this.wakeAll(message, agents, { urgent: true }); return; }
     if (mentioned.length) { this.wakeAll(message, mentioned, { evidence }); return; } // rule 1
     if (message.silent) return; // rule 5: a quiet line wakes only who it @mentions (pickup: chat/quiet-pickup.ts)
     this.wakeUnaddressed(message, members, agents, isTaskRoom(this.s, message.conversationId), evidence);
@@ -228,7 +285,7 @@ export class DeliveryRouter {
       if (!message.silent || options.fold) for (const agentId of agentIds) this.fold(agentId, message.conversationId); // B-080: every un-quiet line that wakes an agent, a colleague's too; an @mention always
       return;
     }
-    for (const agentId of agentIds) this.urge(agentId, message.conversationId); // external authors are important only when trusted
+    for (const agentId of agentIds) this.urge(agentId, message.conversationId); // never for a plugin's line (route)
   }
 
   /** A line that might be folded into an existing turn cannot attribute a later turn. */
@@ -293,14 +350,20 @@ export class DeliveryRouter {
     this.s.log?.warn('loop guard paused chat', { conversationId: message.conversationId, verdict });
     this.s.chats.status(message.conversationId, { type: 'note', text, details: { guard: verdict } });
     // A loop (two alternating, or a group discussion): hand the situation to the lead, unless the lead took part in it.
-    if (verdict !== 'ping_pong') return;
-    const lead = this.s.chats.lead(message.conversationId);
-    const loop = this.guard.pair(message.conversationId);
+    if (verdict === 'ping_pong') this.escalate(message.conversationId, this.guard.pair(message.conversationId));
+  }
+
+  private nameOf(id: string): string {
+    return this.s.org?.get(id)?.name ?? externalMemberLabel(id) ?? id;
+  }
+
+  private escalate(conversationId: string, loop: string[]): void {
+    const lead = this.s.chats.lead(conversationId);
     if (lead && !loop.includes(lead)) {
       // B-080: the lead's wake note is read by its AI – in its own voice.
-      const names = nameList(loop.map((id) => this.s.org?.get(id)?.name ?? id));
+      const names = nameList(loop.map((id) => this.nameOf(id)));
       const note = `${names} answered each other here again and again with no work between the lines – I see what they are missing and settle it in this chat.`;
-      this.s.wakes.wake({ agentId: lead, reason: 'review', conversationId: message.conversationId, note, coalesceKey: `guard:${message.conversationId}` });
+      this.s.wakes.wake({ agentId: lead, reason: 'review', conversationId, note, coalesceKey: `guard:${conversationId}` });
     }
   }
 }

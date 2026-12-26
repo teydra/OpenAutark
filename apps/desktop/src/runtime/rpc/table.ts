@@ -26,7 +26,7 @@ import type { ClientScope, Topic } from '../../shared/api/protocol.ts';
 import type { RuntimeServices } from '../contracts.ts';
 import type { CallVia } from './connection.ts';
 import type { RpcExtras } from './extras.ts';
-import { checkCall } from '../security/rpc-guard.ts';
+import { checkCall, isPersonScope } from '../security/rpc-guard.ts';
 import type { RpcNeed } from '../security/rpc-needs.ts';
 import type { JsonSchema } from '../tools/types.ts';
 import { validate } from '../tools/validate.ts';
@@ -149,7 +149,7 @@ export class HandlerTable {
 /** An owner session that is not the person passes security/rpc-guard.ts with the method's need first; every other session goes straight in. */
 function guarded(method: string, need: RpcNeed, handler: Handler<MethodName>): Handler<MethodName> {
   return (params, ctx) => {
-    if (!ctx.scope || ctx.scope.kind !== 'owner' || (ctx.scope.person && !ctx.scope.agentId)) return handler(params, ctx); // no scope: the runtime itself
+    if (!ctx.scope || ctx.scope.kind !== 'owner' || isPersonScope(ctx.scope)) return handler(params, ctx); // no scope: the runtime itself
     return checkCall(method, need, params, ctx).then(() => handler(params, ctx));
   };
 }

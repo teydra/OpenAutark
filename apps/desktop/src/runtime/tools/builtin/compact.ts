@@ -9,6 +9,7 @@ import { threadKey } from '../../../shared/model/origin.ts';
 import { applyFold, byItem, HANDOVER_CHARS, hardLimit, HOW_TO_COMPACT, MIN_HANDOVER_CHARS, readFold, REWRITE_CHARS, type FoldChange } from '../../agents/compact.ts';
 import { SessionStore } from '../../agents/sessions.ts';
 import { contextItems, itemRef, itemText, originalItem } from '../../context/items.ts';
+import { goneLine } from '../../context/gone-lines.ts';
 import { storeIdOf } from '../../context/message-ref.ts';
 import { settleOrders, type OrdersChange } from '../../context/orders.ts';
 import { whole } from '../outputs.ts';
@@ -50,7 +51,7 @@ function storeIds(ctx: ToolContext, args: FoldChange & OrdersChange) {
 
 const compact = defineTool<FoldChange & OrdersChange>({
   name: 'compact',
-  description: 'Makes my context small: I hand over to myself and drop what is used up. Good moments are a finished piece, a new topic, a context grown large, or Autark asking. Without arguments it shows how, with my items and their ids. What goes is not lost: context.restore returns an original.',
+  description: 'Makes my context small: I hand over to myself and drop what is used up. Good moments are a finished piece, a new topic, a context grown large, or Autark asking. Without arguments it shows how, with my items and their ids. What goes is not lost: context.restore returns an original, a chat line for as long as its chat keeps it.',
   inputSchema: {
     type: 'object',
     properties: {
@@ -113,7 +114,7 @@ const restore = defineTool<{ id: string }>({
   describe: (args) => internal(`Restore ${args.id}`),
   async run(args, ctx) {
     const original = originalItem(ctx.services, ctx.agent.id, storeIdOf(ctx.services.chats, args.id, ctx.conversationId));
-    return whole(text(original ?? `No item of mine is ${args.id}; chat.read with query finds older lines.`)); // bounded by originalItem, not cut again
+    return whole(text(original ?? goneLine(ctx.services, ctx.agent.id, args.id, ctx.conversationId) ?? `No item of mine is ${args.id}; chat.read with query finds older lines.`)); // bounded by originalItem, not cut again
   },
 });
 

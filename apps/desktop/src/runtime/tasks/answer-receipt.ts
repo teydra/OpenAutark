@@ -11,6 +11,8 @@
 
 import { HUMAN_ID, SYSTEM_ID } from '../../shared/ids.ts';
 import { excerpt } from '../../shared/text/chat-names.ts';
+import { saidTitle } from '../../shared/text/plugin-label.ts';
+import { isPluginAuthor } from '../../shared/model/external-contacts.ts';
 import { isHumanActor } from '../../shared/model/people.ts';
 import type { Message } from '../../shared/model/chat.ts';
 import type { Task, TaskResult } from '../../shared/model/tasks.ts';
@@ -48,10 +50,10 @@ export interface AnswerPost {
   wake: boolean;
 }
 
-/** The agent that asked: the asking message's author, else the to-do's creator (never the person or the host). */
+/** The agent that asked: the asking message's author, else the to-do's creator (never the person, the host or a plugin, which reads the answer on its task). */
 export function authorOf(message: Message | undefined, task: Task | undefined): string | undefined {
   if (message?.authorKind === 'agent') return message.authorId;
-  return task && task.createdBy !== HUMAN_ID && task.createdBy !== SYSTEM_ID ? task.createdBy : undefined;
+  return task && task.createdBy !== HUMAN_ID && task.createdBy !== SYSTEM_ID && !isPluginAuthor(task.createdBy) ? task.createdBy : undefined;
 }
 
 /**
@@ -63,7 +65,7 @@ export function askerOf(s: { chats: Pick<ReceiptDeps['chats'], 'message'> }, tas
   if (task.assigneeKind !== 'human') return undefined;
   const line = task.messageId ? s.chats.message(task.messageId) : undefined;
   const who = line && line.taskId === task.id ? authorOf(line, task) : task.createdBy;
-  return !who || who === SYSTEM_ID || isHumanActor(who) ? undefined : who;
+  return !who || who === SYSTEM_ID || isHumanActor(who) || isPluginAuthor(who) ? undefined : who;
 }
 
 /** Posts the person's line and wakes the author (see the header). */
@@ -90,7 +92,7 @@ export function postAnswer(s: ReceiptDeps, post: AnswerPost): void {
   const parent = top && s.tasks ? taskInRoom({ tasks: s.tasks }, top, author) ?? top : top;
   if (!chat) {
     const about = post.task?.title ?? post.question;
-    const title = about ? ` "${excerpt(about, 120)}"` : '';
+    const title = about ? ` ${saidTitle(post.task?.createdBy, about, 120)}` : '';
     s.wakes.wake({
       agentId: author, reason: 'answer', taskId: parent ?? post.task?.id,
       note: `Reply to my to-do${title}:\n${answerLines(post.text, post.files)}`, coalesceKey: `answer:${post.blockKey}`,

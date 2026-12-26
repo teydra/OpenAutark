@@ -315,6 +315,18 @@ async function main() {
     await runs('refused', "return autark.ask('READ_CALENDAR');", /denied/, { button: NO });
   });
 
+  await part('Android’s question goes before anybody answered: it waits as a notification, and nobody is said to have refused', async () => {
+    await home(); await sleep(12_000); await closed();
+    const turn = await begins('taken-away', "return autark.ask('READ_CONTACTS');");
+    await until(() => posted(NEEDS), Boolean, 'Autark’s notification', 60_000, 700); await fromTheShade(/needs you$/);
+    const asks = await comes('GrantPermissionsActivity');
+    await shell(`am crash ${asks.split('/')[0]}`); // what Android also does by itself when that app hangs: it ends Autark's window with it
+    await until(() => posted(NEEDS), Boolean, 'the question as a notification again', 20_000, 700);
+    const { text, did } = await attended(turn, NO, 'taken-away');
+    fact(`taken-away, by ${asks}: ${clip(text.replace(/\s+/g, ' '), 200)} – then ${did}`);
+    need(/denied/.test(text) && /notification.*question/.test(did), 'the person was not asked again');
+  });
+
   await part('Without the accessibility service: Android’s question about the location, then the position', async () => {
     need(!await phone.serviceOn(), 'the accessibility service is on already');
     await home(); await sleep(12_000); log(`on the screen: ${await closed()}`);

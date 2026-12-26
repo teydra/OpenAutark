@@ -17,6 +17,7 @@ import { legacyNativeShell } from '../engines/call-rules.ts';
 import type { RunPlace } from './acl.ts';
 import { colleaguesCall } from './run-text.ts';
 import { partOf } from './saved-runs.ts';
+import { rowAuthor, rowWords, type AuthorRow } from './row-author.ts';
 
 /** A chat is tagged once this many of its lines are untagged, at most BATCH lines at a time. */
 export const TAG_FROM = 30;
@@ -158,8 +159,8 @@ export function chatNote(folder: string, range: Range) {
 }
 
 /** The numbered lines a chat range is tagged from. */
-export function chatPrompt(lines: Array<{ seq: number; body: string; name: string | null; author_kind: string }>): string {
-  return lines.map((line) => `#${line.seq} ${line.name ?? (line.author_kind === 'human' ? 'Person' : line.author_kind)}: ${clip(line.body, LINE_CHARS)}`).join('\n');
+export function chatPrompt(lines: Array<AuthorRow & { seq: number; body: string }>): string {
+  return lines.map((line) => `#${line.seq} ${rowAuthor(line, 'Person')}: ${clip(rowWords(line), LINE_CHARS)}`).join('\n');
 }
 export interface TurnRow extends RunPlace { id: string; ended_at: number; engine: string | null; model: string | null; trigger: string; initiator_message_seq: number | null }
 
@@ -193,10 +194,10 @@ export function turnDigest(db: Db, run: TurnRow, zone?: string, forColleague = f
   }
   const lines = [head.join(' · ')];
   if (run.conversation_id && run.initiator_message_seq != null) {
-    const asked = db.get<{ body: string; name: string | null; author_kind: string }>(
-      `SELECT m.body, m.author_kind, a.name FROM messages m LEFT JOIN agents a ON a.id = m.author_id WHERE m.conversation_id = ? AND m.seq = ?`,
+    const asked = db.get<AuthorRow & { body: string }>(
+      `SELECT m.body, m.author_kind, m.author_id, a.name FROM messages m LEFT JOIN agents a ON a.id = m.author_id WHERE m.conversation_id = ? AND m.seq = ?`,
       [run.conversation_id, run.initiator_message_seq]);
-    if (asked?.body) lines.push(`  woken by ${asked.name ?? (asked.author_kind === 'human' ? 'the person' : asked.author_kind)}: ${clip(asked.body, ASK_CHARS)}`);
+    if (asked?.body) lines.push(`  woken by ${rowAuthor(asked, 'the person')}: ${clip(rowWords(asked), ASK_CHARS)}`);
   }
   const items = db.all<{ kind: string; name: string | null; data: string }>(
     `SELECT kind, name, data FROM run_items WHERE run_id = ? AND (kind = 'tool_call' OR (kind = 'note' AND name = 'Answer') OR kind = 'error') ORDER BY seq`, [run.id]);
@@ -281,7 +282,7 @@ export class Tagger {
       const folder = `chats/${conversationId}`;
       const tagged = s.knowledge.memoryFiles(folder).reduce((last, rel) => Math.max(last, Number(RANGE_NOTE.exec(rel)?.[3] ?? 0)), 0);
       const lines = s.db.all<{ seq: number; body: string; name: string | null; author_kind: string }>(
-        `SELECT m.seq, m.body, m.author_kind, a.name FROM messages m LEFT JOIN agents a ON a.id = m.author_id
+        `SELECT m.seq, m.body, m.author_kind, m.author_id, a.name FROM messages m LEFT JOIN agents a ON a.id = m.author_id
          WHERE m.conversation_id = ? AND m.seq > ? AND m.kind IN ('text', 'answer') AND m.state = 'final' AND m.body != '' ORDER BY m.seq LIMIT ?`,
         [conversationId, tagged, BATCH]);
       if (lines.length < TAG_FROM) return 0;

@@ -43,13 +43,15 @@ import { completeWrittenPaths } from './written-paths.ts';
 import { canReclaim, chatFileIds, messageFileIds, queueReclaim } from './reclaim.ts';
 import { unmarked, withDevice, withSpeech } from './speech-meta.ts';
 import { cleanSettings } from './clean-settings.ts';
+import { withKeep } from './keep.ts';
 import { ChatLive, handedChat } from './live.ts';
+import { heldBack } from '../devices/sync/chat-hold.ts';
 import { isPersonId } from '../../shared/model/people.ts';
+import { externalMemberLabel, isPluginAuthor } from '../../shared/model/external-contacts.ts';
 import { heardThroughPort } from '../../shared/model/call.ts';
 import '../contracts/people.ts';
 import '../../shared/api/methods-receipts.ts'; // the 'sync.seen' event (module augmentation)
 import { chatSection } from '../../shared/text/chat-sections.ts';
-
 
 /** The lifecycle's deps plus settings (the human's profile name as an @mention alias, chat/mentions.ts). */
 export type ChatDeps = CoreDeps & Partial<Pick<RuntimeServices, 'settings' | 'people' | 'usage' | 'wakes' | 'numbers'>>;
@@ -114,7 +116,7 @@ export class ChatServiceImpl implements ChatService {
     const renamed = patch.title !== undefined && patch.title.trim() && patch.title.trim() !== conversation.title;
     if (patch.pinned !== undefined) conversation.pinned = patch.pinned;
     const image = conversation.settings.image;
-    if (patch.settings) conversation.settings = cleanSettings({ ...conversation.settings, ...patch.settings });
+    if (patch.settings) conversation.settings = cleanSettings(withKeep(conversation.settings, patch.settings, now));
     if (renamed) { conversation.title = patch.title!.trim(); conversation.titleNamed = true; conversation.settings = { ...conversation.settings, namedBy: by }; }
     conversation.updatedAt = now;
     this.convs.update(conversation);
@@ -217,7 +219,7 @@ export class ChatServiceImpl implements ChatService {
       // was caught up before (its cursor is otherwise advanced by the turn integration).
       if (authorKind === 'human') this.convs.advanceRead(conversation.id, input.authorId, message.seq, input.readOn);
       else this.convs.advanceReadIfCaughtUp(conversation.id, input.authorId, message.seq);
-      if (!conversation.titleNamed && !conversation.settings.direct && authorKind === 'human' && message.kind === 'text' && !message.meta.call && input.deliver !== false && !this.hadHumanText(conversation.id, message.seq)) {
+      if (!conversation.titleNamed && !conversation.title && !conversation.settings.direct && authorKind === 'human' && message.kind === 'text' && !message.meta.call && input.deliver !== false && !this.hadHumanText(conversation.id, message.seq)) {
         const title = deriveTitle(message.body);
         if (title) { conversation.title = title; conversation.updatedAt = now; this.convs.update(conversation); }
       }
@@ -327,7 +329,7 @@ export class ChatServiceImpl implements ChatService {
     const moved = this.convs.advanceRead(conversationId, memberId, seq, device);
     // F-52: a person's unread too; an agent's cursor is the third tick of the person's lines (ui/chat/receipts.ts) – the window learns it moved
     if (!moved) return;
-    this.emitConversation(conversationId);
+    if (!heldBack(this.s, conversationId)) this.emitConversation(conversationId);
     // A phone does not get the agent's cursor in a summary (its chats are its own store's): it reads "had it in a model call" per line from sync.receipts, so the ticks read again here (ui/chat/line-receipts.ts).
     if (memberId !== HUMAN_ID && !isPersonId(memberId)) this.s.bus.emit('sync.seen', {});
   }
@@ -387,6 +389,7 @@ export class ChatServiceImpl implements ChatService {
 
   private nameOf(memberId: string): string {
     if (memberId === HUMAN_ID) return 'You';
+    if (isPluginAuthor(memberId)) return externalMemberLabel(memberId)!;
     if (memberId.startsWith('ext:')) return memberId.split(':').pop() || memberId; // C8: 'Added Research-Bot', '@Research-Bot'
     if (isPersonId(memberId)) return this.s.people?.nameOf(memberId) ?? 'Former colleague'; // F-52: people of the organisation
     return this.s.org?.get(memberId)?.name ?? memberId;

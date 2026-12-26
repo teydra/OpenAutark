@@ -11,7 +11,7 @@ import type { MethodName } from '../api/methods.ts';
 export const SETTINGS_PAGES = [
   'general', 'pc', 'security', 'devices', // this device; on a phone 'pc' and 'security' are the PC's
   'profile', 'calendar', 'meetings', // this user
-  'team', 'models', 'skills', 'secrets', 'apps', // this company
+  'team', 'models', 'skills', 'secrets', 'apps', 'plugins', // this company
   'about', // the app itself
 ] as const;
 export type SettingsPage = (typeof SETTINGS_PAGES)[number];
@@ -124,6 +124,11 @@ export const PAGE_INFO: Readonly<Record<SettingsPage, SettingsPageInfo>> = {
       'apps.list', 'apps.add', 'apps.validateAdd', 'apps.setEnabled', 'apps.setToken', 'apps.reconnect', 'apps.remove', 'apps.mailSignIn',
       'github.status', 'github.signIn', 'github.signOut',
     ],
+  },
+  plugins: {
+    title: 'Plugins', scope: 'company', about: 'what anyone adds to Autark, one folder each: which dashboards stand in the bar, pause, remove',
+    file: { path: 'plugins', label: 'Open the plugins folder' }, keys: ['plugins', 'preferences.pluginsIntroSeen'],
+    methods: ['plugins.list', 'plugins.add', 'plugins.allow', 'plugins.remove'],
   },
   about: {
     title: 'About', about: 'update, beta versions, restart, backup and restore, chat export, data retention',

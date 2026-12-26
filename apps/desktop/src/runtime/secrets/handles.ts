@@ -6,7 +6,8 @@
 // Rules (owner 29.10.2026, secrets as a catalog like skills, with its Nachtrag – a catalog
 // with ZERO restrictions, card data included):
 // * Every secret works in every sink and for every host: a password, a login's field, a card's
-//   field, a key, a token, a note, a 2FA key (its current code); the summary says a command can read it.
+//   field, a key, a token, a note, a 2FA key (its current code); the summary says a command can read it. Not in that
+//   catalog: a key the app holds for one agent (app-key.ts, owner 24.12.2026) – its handle works in no sink.
 // * The value is protected instead of refused: what comes back from a call that received values (a command's output,
 //   a response, an error) is masked (`maskValues`) – each value and its base64, URL and hex forms, a card number also
 //   in digit groups, every run of it covering at least half of the value (a value printed in parts; 17.11.2026: no
@@ -28,6 +29,7 @@ import type { SecretInfo } from '../../shared/model/security.ts';
 import { WorkforceError } from '../../shared/errors.ts';
 import type { ActionDescription, ToolContext } from '../tools/types.ts';
 import { onThisPc } from '../computer/seen.ts';
+import { APP_KEY, appKeyRefusal } from './app-key.ts';
 import { encodings, handleFor } from './redact.ts';
 
 const HANDLE = /secret:\/\/([A-Za-z0-9_-]{1,128})/g;
@@ -59,7 +61,7 @@ export function handlesIn(values: Iterable<string>): string[] {
 const quoted = (value: string) => value.replace(/["\s]+/g, ' ').trim().slice(0, 60);
 const nameOf = (info: SecretInfo) => (info.group ? `${info.field ?? 'field'} of ${info.group.label}` : info.label);
 
-/** The secrets `ids` name, or why one cannot be used (only: it is not in the catalog). */
+/** The secrets `ids` name, or why one cannot be used (it is not in the catalog, or the app holds it for an agent). */
 export function judgeHandles(ctx: ToolContext, ids: readonly string[]): { infos: SecretInfo[] } | { problem: string } {
   if (!ids.length) return { infos: [] };
   const all = ctx.services.secrets.list();
@@ -67,6 +69,7 @@ export function judgeHandles(ctx: ToolContext, ids: readonly string[]): { infos:
   for (const id of ids) {
     const info = all.find((entry) => entry.id === id);
     if (!info) return { problem: `secret://${id} is not in the secrets catalog (secrets.list).` };
+    if (info.kind === APP_KEY) return { problem: appKeyRefusal(id) };
     infos.push(info);
   }
   return { infos };

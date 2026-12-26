@@ -21,7 +21,7 @@ function closed(patch: Partial<CompanyRestDeps> = {}) {
   const deps: CompanyRestDeps = {
     packaged: true,
     waker: { script: 'sleeper.js', helper: 'WakeHelper.exe', dataDir: 'data' } as CompanyRestDeps['waker'],
-    holds: async () => true, wakeHelper: () => true, window: () => false, bubble: () => false, passingScreen: false, appImage: false, updating: () => false,
+    holds: async () => true, wakeHelper: () => true, window: () => false, bubble: () => false, passingScreen: false, unseen: false, appImage: false, updating: () => false,
     ask: async () => quiet,
     rest: (awake) => { rests.push(awake); return true; },
     log: (line) => { lines.push(line); },
@@ -82,6 +82,13 @@ test('while the window is open the runtime is not even asked, and closing it sta
   await c.looks(LOOKS);
   assert.deepEqual(c.rests, []);
   await c.looks(1);
+  assert.deepEqual(c.rests, [false]);
+});
+
+test('on a virtual screen of ours an open window keeps nothing awake: nobody sees it or can close it', async () => {
+  const c = closed({ window: () => true, unseen: true });
+  assert.deepEqual(mainReasons(c.deps), []);
+  await c.looks(LOOKS + 1);
   assert.deepEqual(c.rests, [false]);
 });
 

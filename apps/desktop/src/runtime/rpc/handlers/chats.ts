@@ -7,6 +7,7 @@
 // the agent) – settings.mode is not written. B-078: settings.parentId places a chat under another one (null: back on top;
 // chat/children.ts checks it). Quests 20.11.2026: chats.thread finds or makes a task's room (tasks/thread.ts – rebuild
 // tasks P6: no message threads); chats.threadNews names the tasks whose room has unread lines.
+// Old messages go by themselves (chat/old-lines.ts): chats.oldLines says what a time would take, chats.oldRemoved what went.
 // One handler for every caller (point 22, rpc/actor.ts): a person of the organisation (F-52) lists, opens, reads and
 // searches only chats they read (people/access.ts chatAccess – F13 a CEO every company chat), from their visible time on,
 // ids in their view; starts chats and changes members by their own rules (people/rpc-chats.ts); opens a task's room only
@@ -15,12 +16,13 @@
 
 import { WorkforceError } from '../../../shared/errors.ts';
 import { HUMAN_ID } from '../../../shared/ids.ts';
-import type { ConversationSettings, ConversationSummary } from '../../../shared/model/chat.ts';
+import { KEEP_TIMES, type ConversationSettings, type ConversationSummary, type KeepTime } from '../../../shared/model/chat.ts';
 import { OUTSIDE_LINK_HELP, OUTSIDE_LINK_MAX, outsideLinkOf } from '../../../shared/model/meeting-addresses.ts';
 import { meetingLink } from '../../../shared/model/outside-meeting.ts';
 import { isHumanActor } from '../../../shared/model/people.ts';
 import { chatTitleFor, memberName } from '../../chat/titles.ts';
 import { setParent } from '../../chat/children.ts';
+import { oldLines, oldRemoved } from '../../chat/old-lines.ts';
 import { membership } from '../../people/access.ts';
 import { saidHere } from '../../person/said.ts';
 import { asideScope } from '../../security/person-click.ts';
@@ -39,7 +41,7 @@ import { offerMoment } from '../../offers/offers.ts';
 
 const MAX_BODY = 100_000;
 /** Chat settings a client may send. Never 'system': only the runtime marks app-owned chats (C1). */
-const SETTINGS_KEYS = ['notifications', 'sound', 'mode', 'image', 'hiddenFromList', 'parentId', 'everyone', 'guests', 'outsideLink', 'outsideAgents'] as const; // No model, effort or temperature (15.12.2026: a chat carries no model choice). No 'history': nobody sets what a later joiner reads (people/history-seam.ts)
+const SETTINGS_KEYS = ['notifications', 'sound', 'mode', 'image', 'hiddenFromList', 'parentId', 'everyone', 'guests', 'outsideLink', 'outsideAgents', 'keep'] as const; // No model, effort or temperature (15.12.2026: a chat carries no model choice). No 'history': nobody sets what a later joiner reads (people/history-seam.ts)
 
 /** Chat settings a phone/browser may change: all but hiding a chat from the list (the owner's window changes all). */
 function checkDeviceSettings(ctx: HandlerContext, settings: Partial<ConversationSettings> | undefined): void {
@@ -74,6 +76,7 @@ function settingsOf(value: unknown): Partial<ConversationSettings> | undefined {
   if (out.guests !== undefined) optOneOf(out, 'guests', ['ask', 'direct', 'off']);
   if (out.outsideLink !== undefined) out.outsideLink = outsideLink(out.outsideLink);
   if (out.outsideAgents !== undefined) out.outsideAgents = ids(out, 'outsideAgents', 50); // b2 G6: who may join the link
+  if (out.keep !== undefined) optOneOf(out, 'keep', KEEP_TIMES);
   return out as Partial<ConversationSettings>;
 }
 
@@ -87,7 +90,7 @@ function searchCaller(ctx: HandlerContext): Actor | { kind: 'agent'; id: string 
   if (scope?.kind === 'person' || scope?.kind === 'device') {
     if (isIdLike(scope.deviceId) && !('agentId' in scope)) return actorOf(ctx);
   } else if (scope?.kind === 'owner') {
-    if (isPersonScope(scope) || scope.page) return actorOf(ctx); // a page's scope is the runtime's own (rpc/page-client.ts); it finds what its window finds
+    if (isPersonScope(scope) || scope.page || scope.plugin !== undefined) return actorOf(ctx); // a page's and a plugin's scope are the runtime's own (rpc/page-client.ts, plugins/host/process.ts); they find what the person's window finds
     const id = scope.agentId;
     if (!scope.person && !scope.main && !scope.desktop && isIdLike(id) && !isHumanActor(id) && !id.startsWith('ext:')) {
       const agent = ctx.services.org.get(id);
@@ -169,6 +172,23 @@ export function register(table: HandlerTable): void {
       delete settings.parentId;
     }
     return ctx.services.chats.update(conversationId, { title: optText(o, 'title', { max: 120 }), pinned: optBool(o, 'pinned'), settings }, HUMAN_ID);
+  });
+  table.add('chats.oldLines', { agent: 'open', params: {
+    type: 'object',
+    description: 'what `settings.keep` with this time would take from the chat today; offer: a chat without a time that is worth asking about (runtime/chat/old-lines.ts).',
+    properties: { id: { type: 'string', maxLength: 128 }, keep: { type: 'string', enum: [...KEEP_TIMES] } },
+    required: ['id', 'keep'],
+    additionalProperties: false,
+  } }, (params, ctx) => {
+    const o = input(params);
+    const who = actorOf(ctx);
+    const { chat } = who.reads(id(o));
+    who.mayAct(chat.id); // only whoever can set the time is asked
+    return oldLines(ctx.services, chat, o.keep as KeepTime, ctx.services.clock.now());
+  });
+  table.add('chats.oldRemoved', { ...PEOPLE, params: { type: 'object', description: 'Per chat: messages from before this time went from this PC as old – a phone that was away lets its copies go too.' } }, (_params, ctx) => {
+    const who = actorOf(ctx);
+    return oldRemoved(ctx.services.db).filter((chat) => who.access(chat.conversationId));
   });
   table.add('chats.thread', { ...PEOPLE, params: {
     type: 'object',

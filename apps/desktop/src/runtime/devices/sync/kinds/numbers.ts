@@ -4,7 +4,8 @@
 // keeps the lists and their next free number; the sync keeps only their versions. Whose a device is and a user's role are no
 // part of these two: an entry brings them only when it is new here, after that their own kind decides (assigned.ts). A
 // PC's security held here changes only by a CEO user's device: against a member's row it stays and goes back (2.1.83), and
-// between two CEO's PCs the one set last on a member's PC's row stays (`securityAt`, 3.1.25 follow-up).
+// between two CEO's PCs the one set last on a member's PC's row stays (`securityAt`, 3.1.25 follow-up). A PC whose own row
+// comes without its security says it again (5.1.50).
 // Owns: the two kinds. Never: hands out numbers or decides who may change an entry (access.ts).
 
 import { pcSecurityOf, sameSecurity } from '../../../../shared/model/security-settings.ts';
@@ -90,7 +91,10 @@ export function numberKinds(s: RuntimeServices, numbers: Numbers): Kind[] {
       const heldAt = ceoHere && here && !ceo(here.user) ? here.securityAt ?? 0 : 0;
       const fromCeo = ctx.from.user.role === 'ceo';
       const at = fromCeo ? came ?? heldAt : heldAt;
-      const kept = held !== undefined && entry.security !== undefined && (!fromCeo || at < heldAt) && !sameSecurity(entry.security, held);
+      // 5.1.50: this PC's own row that came without a security is from a device that never heard of it (the PC that linked this
+      // one wrote it first). 'kept' tells it, by this PC alone, so no two devices answer each other; an app before 151 stays without.
+      const own = here !== undefined && here.n === numbers.self()?.device;
+      const kept = held !== undefined && (entry.security === undefined ? own : (!fromCeo || at < heldAt) && !sameSecurity(entry.security, held));
       const securityAt = ceoHere ? Math.max(at, heldAt) : 0;
       const before = Boolean(entry.key && liveDevice(numbers, entry.key));
       numbers.put({ list: 'devices', entry: { ...entry, ...(here ? { user: here.user } : {}), ...(kept ? { security: held } : {}), ...(securityAt ? { securityAt } : {}) } });

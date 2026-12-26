@@ -30,6 +30,7 @@ import { loadSnapshots } from './load.ts';
 import { can, loadSession, session } from './session.ts';
 import { countNow, endOfToday } from '../../shared/model/todo-later.ts';
 import { loadPeople, personName } from './people.ts';
+import { pluginLabel } from './plugin-author.ts';
 import { dayZone, loadDay, setDaySession, setDayZone } from './day-store.ts';
 import { selfIdentity } from './self-identity.ts';
 import { SYSTEM_ID } from '../../shared/ids.ts';
@@ -38,17 +39,22 @@ import { behind, messages, newEpoch, putMessage, refreshSoon } from './chat-line
 import { readsLocal } from './local-store.ts';
 import { PACE, againIn } from '../../shared/flow/again.ts';
 import { seedDrafts } from '../chat/composer/draft.ts';
+import { moves } from './moved-ids.ts';
 import { finishedWindow, replaceTasks, taskViews, tasks, todos } from './task-map.ts';
 import type { Task } from '../../shared/model/tasks.ts';
 
 export { route, isMobile };
 export { isSending };
 export {
-  dropMessage, forgetChat, historyComplete, listIsLive, loadMessages, loadOlder, markRead, messages, messagesFor, newestLine, onListChange,
-  putMessage, restoreList,
+  dropBefore, dropMessage, forgetChat, historyComplete, listIsLive, loadMessages, loadOlder, markRead, messages, messagesFor, newestLine,
+  onListChange, putMessage, restoreList,
 } from './chat-lines.ts';
 
 export const conversations = signal<ConversationSummary[]>([]);
+/** The PC is taking in a linked device's chats (chats.loading): the rows hold still until chats.loaded. */
+export const chatsLoading = signal(false);
+/** It takes a while (store-events.ts): the list's header shows the sign. */
+export const loadingSign = signal(false);
 /** The chat route's chat – only for what is about the route (the Chats tab remembers it, the chat list marks it); whatever
  *  asks which chat is on screen reads `shownConversationId` (a task's room counts, 04.12.2026). */
 export const activeConversationId = computed<string | null>(() => (route.value.view === 'chat' ? route.value.id : null));
@@ -122,26 +128,71 @@ export function removeById<T extends { id: string }>(list: Signal<T[]>, id: stri
   if (list.value.some((entry) => entry.id === id)) list.value = list.value.filter((entry) => entry.id !== id);
 }
 
-/** Puts a summary into the conversations signal without its `last`, which goes into the chat's list (no second copy, owner 29.11.2026); returns the row as kept. */
+/** Puts a summary into the conversations signal without its `last`, which goes into the chat's list (no second copy, owner 29.11.2026); returns the row as kept. One that says nothing new changes nothing. */
 export function upsertChat(chat: ConversationSummary, refresh = true): ConversationSummary {
   const { last, ...row } = chat;
-  upsertById(conversations, row);
-  if (last) putMessage(last, true, refresh && !messages.get(row.id)?.peek().some((line) => line.id === last.id));
+  batch(() => { // a new row is never seen with the line before its own (chat/row-preview.ts rowLine)
+    fromEvent(() => { if (!same(conversationMap.peek().get(row.id), row)) upsertById(conversations, row); }); // the line below once only: a load replaces no lines, and a newer event may have changed it
+    const line = last && messages.get(row.id)?.peek().find((held) => held.id === last.id);
+    if (last && !same(line, last)) putMessage(last, true, refresh && !line);
+  });
   return row;
+}
+
+/** The chats a linked device brought (chats.loaded) in one step: the list is drawn once, however many they are. */
+export function upsertChats(chats: readonly ConversationSummary[]): void {
+  batch(() => {
+    const rows = new Map(chats.map(({ last: _last, ...row }) => [row.id, row]));
+    fromEvent(() => {
+      const held = conversations.peek(), known = new Set(held.map((chat) => chat.id));
+      conversations.value = [...held.map((chat) => rows.get(chat.id) ?? chat), ...[...rows.values()].filter((row) => !known.has(row.id))];
+    });
+    putNewest(chats);
+  });
+}
+
+/**
+ * The person reads a chat while a linked device's chats come in: its dot goes now. The PC tells the chat's row only with the
+ * others (runtime/devices/sync/chat-hold.ts heldBack), so the chat does not jump up under the person's hand.
+ */
+export function readWhileLoading(id: string): void {
+  if (chatsLoading.peek()) fromEvent(() => {
+    const row = conversationMap.peek().get(id);
+    if (row?.unread) upsertById(conversations, { ...row, unread: 0 });
+  });
+}
+
+/** What the PC said before, said again. */
+const same = (held: unknown, next: unknown): boolean => JSON.stringify(held) === JSON.stringify(next);
+
+/** Each chat's `last` goes into its list; lists lacking it catch up, newest first, at most CATCH_UP_MAX. */
+function putNewest(chats: readonly ConversationSummary[]): void {
+  let caught = 0;
+  for (const chat of chats.filter((one) => one.last).sort((a, b) => (b.last?.createdAt ?? 0) - (a.last?.createdAt ?? 0))) {
+    const last = chat.last as Message, list = messages.get(chat.id)?.peek(), missing = !!list && behind(list, last);
+    putMessage(last, true, false);
+    if (missing && caught < CATCH_UP_MAX) { refreshSoon(chat.id); caught += 1; }
+  }
 }
 
 export function agentName(id: string): string {
   if (id === 'human') return selfIdentity(settings.value?.profile).name; // the caller, as the profile button names it
   if (id === SYSTEM_ID) return 'Autark'; // the app's own to-dos (a sign-out, B-047 D10) – not "Former member" (owner 23.11.2026)
-  return knownAgentMap.value.get(id)?.name ?? personName(id) ?? 'Former member'; // F-52: people of the organisation (lib/people.ts)
+  return knownAgentMap.value.get(id)?.name ?? personName(id) ?? pluginLabel(id) ?? 'Former member'; // F-52: people of the organisation (lib/people.ts)
 }
 
 // ------------------------------------------------------------------ loaders
 
-/** The most chats one (re)connect refreshes; the others refresh when opened or when their next line comes. */
+/** The most chats one (re)connect, or one chats.loaded, refreshes; the others refresh when opened or when their next line comes. */
 const CATCH_UP_MAX = 20;
 /** A failed loadAll asks again on the same open socket by itself (owner 27.11.2026: no Try now), on the page pace (shared/flow/again.ts). */
 let retryLoad: ReturnType<typeof setTimeout> | undefined, loadFailures = 0;
+/** What came for the lists a load replaces while it reads them: done once more when they are in, or a list read before it would undo it. */
+let meanwhile: Array<() => void> | undefined;
+export function fromEvent(change: () => void): void {
+  change();
+  meanwhile?.push(change);
+}
 
 const fetching = new Map<string, Promise<ConversationSummary | undefined>>();
 
@@ -250,21 +301,23 @@ export async function loadAll(): Promise<void> {
   newEpoch(); // a (re)connect: the lines held here may carry another PC's seqs now
   const local = readsLocal(); // a phone app: chats, lines, tasks, agents and people are its local store's
   clearTimeout(retryLoad); retryLoad = undefined;
-  const received = settingsReceived;
+  const received = settingsReceived, came: Array<() => void> = [], ids = moves;
   try {
     await loadSession(rpc.call, attempt?.accept);
     if (current && !current()) return;
     void loadPeople(current); // F-52: people of the organisation (only when this connection may read them; a phone app's are its units')
     const follows = can('agents.follow'); // who works comes by itself (lib/follow-work.ts); an older PC is asked for it here
     const scoped = (method: MethodName) => !(follows && method === 'agents.activity') && (session.peek() === null || can(method));
+    meanwhile = came;
     const snapshot = await loadSnapshots({ call: rpc.call, optional: can, scoped, finishedSince: finishedWindow(), local });
-    if (current && !current()) return;
+    if ((current && !current()) || ids !== moves) return; // after moved ids a load of its own is under way (store-events.ts)
     batch(() => {
       if (settingsReceived === received) settings.value = snapshot.settings; // else a newer state came while this one was read
       if (!local) {
         conversations.value = keepOpenChat(snapshot.chats.map(({ last: _last, ...row }) => row), current); // `last` goes into the chat's list below
         allAgents.value = snapshot.agents;
         replaceTasks([snapshot.tasks, snapshot.todos, snapshot.finished ?? []], snapshot.finished !== undefined); // the one task map's one reload
+        for (const change of came) change();
       }
       if (!follows) activity.value = snapshot.activity;
       if (snapshot.accounts) accounts.value = snapshot.accounts;
@@ -279,15 +332,9 @@ export async function loadAll(): Promise<void> {
     if (current && !current()) return;
     if (attempt) attempt.admit();
     else void loadDay(undefined, { tz: settings.peek()?.profile?.timezone }); // the shown settings: a newer state may have come during the load
-    // Each chat's `last` goes into its list; lists lacking it catch up – the open chat first, then at most CATCH_UP_MAX.
     const open = shownConversationId.value;
-    if (open && messages.has(open)) refreshSoon(open); // none in a phone app (chat-lines.ts)
-    let caught = 0;
-    for (const chat of snapshot.chats.filter((one) => one.last).sort((a, b) => (b.last?.createdAt ?? 0) - (a.last?.createdAt ?? 0))) {
-      const last = chat.last as Message, list = messages.get(chat.id)?.peek(), missing = !!list && behind(list, last);
-      putMessage(last, true, false);
-      if (missing && caught < CATCH_UP_MAX) { refreshSoon(chat.id); caught += 1; }
-    }
+    if (open && messages.has(open)) refreshSoon(open); // the open chat first; none in a phone app (chat-lines.ts)
+    putNewest(snapshot.chats);
     void loadSystemInfo(current);
     // The model catalog every picker and model name reads (models.updated keeps it fresh between connects).
     if (can('models.list')) void loadModels(false, current).catch(() => undefined);
@@ -299,6 +346,8 @@ export async function loadAll(): Promise<void> {
       retryLoad = undefined;
       if (rpc.status.peek() === 'open') void loadAll();
     }, againIn(++loadFailures, PACE.page));
+  } finally {
+    if (meanwhile === came) meanwhile = undefined; // a newer load holds its own
   }
 }
 
@@ -318,16 +367,17 @@ export function receiveSettings(next: Settings): void {
 }
 let missed: Settings | undefined;
 
+/** A change over what is there, as the PC merges it (runtime/settings/validate.ts): objects into each other, a list or a value replaces. */
+function changed(base: unknown, patch: unknown): unknown {
+  const plain = (value: unknown): value is Record<string, unknown> => typeof value === 'object' && value !== null && !Array.isArray(value);
+  if (!plain(base) || !plain(patch)) return patch;
+  return { ...base, ...Object.fromEntries(Object.entries(patch).map(([key, value]) => [key, changed(base[key], value)])) };
+}
+
 /** Optimistic settings change (local first, then persisted; reverts on error). */
 export async function updateSettings(patch: SettingsPatch): Promise<void> {
   const before = settings.value;
-  if (before) {
-    const next = { ...before } as Record<string, unknown>;
-    for (const [key, value] of Object.entries(patch)) {
-      next[key] = { ...(before as unknown as Record<string, object>)[key], ...(value as object) };
-    }
-    settings.value = next as unknown as Settings;
-  }
+  if (before) settings.value = changed(before, patch) as Settings;
   unanswered++;
   let saved: Settings;
   try {

@@ -1,7 +1,7 @@
 // Calls rebuilt (DESIGN 07.12.2026 §2.4): the in-call screen's rules (src/ui/calls/in-call-model.ts) on the fake live
 // states (src/ui/calls/fake-live.ts): who is in (lead first), who listens ("Listening: Cleo, Dan +8"), who knocks, the
 // Digest line under each face, the caption (partial and cut-by-barge-in lines), Luna's line for 5 s,
-// the engine badge with "unofficial" and the price, the pill and the green bar.
+// the engine badge with the price, the pill and the green bar.
 // Owns: these assertions. Never: renders (test/ui/calls-incall-window.test.mjs).
 
 import { test } from 'node:test';
@@ -63,19 +63,19 @@ test('the face says why an agent came in, without naming a model: a name said as
   assert.equal(whyLine({ by: 'gate' }), undefined);
 });
 
-test('the engine badge and its details: "unofficial" for the plan voice, the money so far for an API key', () => {
+test('the engine badge and its details: "your plan" for the plan voice, the money so far for an API key', () => {
   const plan = fakeLive('normal', 'c1', NOW).voice!;
   assert.equal(engineBadge(plan), 'ChatGPT Live');
   assert.equal(engineBadge({ ...plan, mode: 'quiet' }), 'ChatGPT Live · quiet');
   assert.equal(engineBadge(undefined), 'Voice');
-  assert.equal(costLine(plan, 0), 'your plan · unofficial');
+  assert.equal(costLine(plan, 0), 'your plan');
   const api = fakeLive('api', 'c1', NOW).voice!;
   assert.equal(costLine(api, 250_000, 0.05), 'API key · ~$0.05/min · 4:10 so far ≈ $0.21');
   assert.equal(costLine({ paid: 'free' }, 0), 'free');
   const rows = Object.fromEntries(engineDetails(plan, 60_000));
   assert.equal(rows.Voice, 'ChatGPT Live');
   assert.equal(rows.Model, 'gpt-live-1.2-codex');
-  assert.equal(rows.Cost, 'your plan · unofficial');
+  assert.equal(rows.Cost, 'your plan');
   assert.equal(rows['Words spoken'], '312');
   assert.equal(rows.Mode, 'live');
 });

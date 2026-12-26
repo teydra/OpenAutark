@@ -154,6 +154,9 @@ test('decision and embedding models are specialists: −1 ("never") for every ot
   const embed = buildModel({ provider: 'ollama', engine: 'compatible', listed: { model: 'nomic-embed-text-v2', name: 'x', efforts: [] }, priors: Priors.empty() });
   assert.equal(embed.strengths.chat, -1);
   assert.equal(embed.strengths.embeddings, undefined);
+  const chat = (model: string) => buildModel({ provider: 'openrouter', engine: 'compatible', listed: { model, name: model, efforts: [] }, priors: Priors.empty() }).strengths.chat;
+  for (const model of ['all-minilm:l6-v2', 'sentence-transformers/all-mpnet-base-v2', 'paraphrase-multilingual', 'intfloat/multilingual-e5-large', 'e5-base-v2', 'baai/bge-m3']) assert.equal(chat(model), -1, model);
+  for (const model of ['minimax/minimax-m3', 'openbmb/minicpm5-9b', 'google/gemma4-e4b']) assert.equal(chat(model), undefined, `${model} writes`);
   const general = buildModel({ provider: 'openrouter', engine: 'compatible', listed: { model: 'anthropic/claude-opus-5-5', name: 'Opus', efforts: [] }, priors: Priors.empty() });
   assert.deepEqual(general.strengths, {});
   assert.equal(general.tier, 'strong');

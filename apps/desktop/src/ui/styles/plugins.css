@@ -1,0 +1,31 @@
+/* A plugin's dashboard (#/dashboard), its icon in the bar, and the explanation with the ways to one (ui/plugins).
+ * Owns: .plugin-*. Never: the bars themselves (shell.css, mobile.css) or Settings › Plugins (settings.css). */
+.plugin-icon { display: block; flex: none; object-fit: contain; border-radius: 4px; }
+.plugin-letter {
+  display: grid; place-items: center; flex: none; box-sizing: border-box; width: var(--size); height: var(--size);
+  border: 1.5px solid currentColor; border-radius: 28%; font-size: calc(var(--size) * .56); font-weight: 650; line-height: 1;
+}
+
+.plugin-view { overflow: hidden auto; }
+.plugin-view > .pane-page-frame { flex: 1 1 0; }
+.plugin-wait { position: absolute; inset: 0; display: grid; place-items: center; background: var(--surface); }
+
+.plugin-problem, .plugin-ways { display: flex; flex-direction: column; align-items: center; gap: 12px; width: 100%; max-width: 480px; margin: auto; padding: 32px 20px; text-align: center; }
+:is(.plugin-problem, .plugin-ways) > h3 { margin: 0; font-size: calc(18px * var(--ui-text, 1)); font-weight: 600; line-height: 1.35; overflow-wrap: anywhere; }
+:is(.plugin-problem, .plugin-ways) > p { margin: 0; color: var(--secondary); font-size: calc(14px * var(--ui-text, 1)); line-height: 1.5; overflow-wrap: anywhere; }
+.plugin-problem-actions { display: flex; flex-wrap: wrap; justify-content: center; gap: 8px; margin-top: 8px; }
+
+.plugin-ways-disc { display: grid; place-items: center; flex: none; width: 72px; height: 72px; border-radius: 50%; background: var(--hover); color: var(--muted); }
+.plugin-ways > ul { width: 100%; margin: 8px 0; padding: 0; border: 1px solid var(--line); border-radius: var(--r-lg); overflow: hidden; list-style: none; }
+.plugin-ways > ul > li + li { border-top: 1px solid var(--line); }
+.plugin-way { display: flex; align-items: center; gap: 12px; width: 100%; min-height: 60px; padding: 10px 14px; color: var(--text); text-align: left; }
+.plugin-way:hover { background: var(--hover); }
+.plugin-way:focus-visible { outline-offset: -2px; }
+.plugin-way:disabled { opacity: .6; }
+.plugin-way > .icon { flex: none; color: var(--muted); }
+.plugin-way-icon { display: grid; place-items: center; flex: none; width: 24px; color: var(--secondary); }
+.plugin-way-text { display: flex; flex-direction: column; flex: 1 1 auto; gap: 2px; min-width: 0; font-size: calc(14px * var(--ui-text, 1)); overflow-wrap: anywhere; }
+.plugin-way-text > b { font-weight: 600; }
+.plugin-way-text > span { color: var(--secondary); font-size: calc(13px * var(--ui-text, 1)); }
+.plugin-ways > .plugin-ways-note { color: var(--muted); font-size: calc(12px * var(--ui-text, 1)); }
+.plugin-ways > .button { min-width: 120px; margin-top: 4px; }

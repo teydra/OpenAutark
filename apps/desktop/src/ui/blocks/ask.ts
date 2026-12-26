@@ -18,6 +18,7 @@ import { HUMAN_ID, newId } from '../../shared/ids.ts';
 import type { AskView } from '../../shared/model/ask-view.ts';
 import { isFinished, type Task, ownerOf } from '../../shared/model/tasks.ts';
 import { durationClock } from '../../shared/text/media-ref.ts';
+import { movedKey, onIdsMoved } from '../lib/moved-ids.ts';
 import { rpc } from '../lib/rpc.ts';
 import { onNative } from '../pwa/native-port.ts';
 
@@ -69,6 +70,12 @@ export async function submitSnooze(target: AskTarget, until: number): Promise<nu
 const answered = new Map<string, string>();
 const listeners = new Set<() => void>();
 let listening = false;
+
+onIdsMoved((to) => {
+  const held = [...answered];
+  answered.clear();
+  for (const [key, summary] of held) answered.set(movedKey(key, to), summary);
+});
 
 function markAnswered(key: string, summary: string): void {
   answered.set(key, summary);

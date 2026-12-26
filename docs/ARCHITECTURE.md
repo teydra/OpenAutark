@@ -303,7 +303,7 @@ watcher's ring and morning-pass timers §4.3).
   which reason a merged row keeps (lower runs first, a tie keeps the older). A kind of wake is a field, never its note's
   words: a quiet pickup carries the origin `quiet` (`chat/quiet-pickup.ts` `isQuietWake`; Einfach-Runde 2 point 25).
 * **The idle mark and the check-in** (`runtime/idle/`, 04.12.2026): an agent that has nothing left to move ends its turn
-  with `<idle/>` on a line of its own (`agents/chat-out.ts` reads it, `turn-finish.ts` puts it on the outcome; nobody
+  with `<idle/>` on a line of its own (`agents/chat-blocks.ts` reads it, `turn-finish.ts` puts it on the outcome; nobody
   reads the mark). The check-in is one calm last resort: ONE wake per agent (key `check-in`, origin `check-in`, labelled
   "my check-in"), armed at every end of a main-lane turn that leaves the agent not idle with nothing else to bring it
   back – a turn that ended without the mark, or with it over open work, and a failed, crashed or cut one included –, due
@@ -326,6 +326,7 @@ watcher's ring and morning-pass timers §4.3).
   `next-due.json`, so the OS launcher can start a closed app for scheduled work.
 * **The work state** (`wakes/work-state.ts`) keeps `work-state.json` true for the helper beside the closed app: is agent work
   open on this device, and when is the next time due. Written at start and on change, and once more before a stop cuts a turn.
+  A part that rests in the chat or task where it stays (`splits/stays.ts`) is not open work until something is there for it.
 * **Rest** (23.12.2026): a company that stands completely still ends itself, and the wake helper starts it again at its next due
   time, on a start from another device or for a call of another company on this PC (`root/companies.ts callResting`). A company
   without any linked device has the helper too, for its open and due work. Main looks once a minute (`main/company-rest.ts`), the runtime says what keeps it
@@ -407,7 +408,9 @@ watcher's ring and morning-pass timers §4.3).
   normal; a `task_…` id writes into that task's thread and makes or joins it (§4.3). An agent's @mention of the person makes its line a `reply` notification; only `push` rings (B-092: 14 pushes in
   three days came only from an "@Name" salutation; a chat the person set to "Mentions and tasks" still hears a mention; an
   `@` inside an e-mail address names nobody). A block to a chat the agent is not in is not posted; the run log and the next
-  turn's repair notes say so. Ask blocks and ```app todo blocks in a posted text become to-dos. At the end
+  turn's repair notes say so. One into a chat where a part of the agent stays is held (`chat-out-stay.ts`): the turn reads who
+  answers there and may write it again; once it can no longer be told, that part gets the words. The block format is
+  `chat-blocks.ts`. Ask blocks and ```app todo blocks in a posted text become to-dos. At the end
   (`turn-finish.ts`): a call turn's answer is spoken and posted in the call's chat – only while that call runs
   (`callState(record) === 'running'`, B-092; a call that ended during the turn gets what the turn addressed to its chat as
   a normal line, and the lines of an ended call read as said in a call that has ended); the one safety net – a person's line
@@ -578,6 +581,22 @@ watcher's ring and morning-pass timers §4.3).
   mode (§4.6, §11). Text only: the runtime keeps no attachments or secrets for a scheduled message.
 * **Notes**: one shared Markdown text per chat (`notes/store.ts`, `chat_notes`), last write wins; agents use
   `chat.notes.read/append/write`, the person a Notes tab (§10).
+* **Old messages go by themselves** (2.1.278, 25.12.2026; `chat/old-lines.ts`, `chat/keep.ts`): `settings.keep` of a chat says how
+  long its messages stay (`week`, `month`, `year`, `always`). A new chat starts with a month; one from before has no `keep` and loses
+  nothing until somebody sets it. Once a day every PC works out for itself what is old in a chat, as a time, because `messages.seq`
+  differs per PC, and removes its own rows in portions of 500. Four things move that border back, and with it everything after them:
+  the chat's time, the tenth newest message a person sees, the oldest one a person who reads on this PC has not read, and the oldest one
+  an open question to a person hangs on. A task's room is made with `always` (`tasks/thread.ts`). The first removal comes a day after
+  the last change of `keep` (`keepSince`), so setting it back within that day undoes it.
+  Only the pair `keep` and `keepSince` travels, and of two PCs' pairs the later one stays; no PC tells another what it removed. The
+  message's line in the change list stays without its row (`Feed.keptOld`, `h` = `old`), and `devices/sync/apply.ts` passes over a message
+  known by such a line, so a PC that was off never brings it back. A file goes with its last message the same way, but comes again when
+  somebody sends it again. Pages hear `messages.oldRemoved` with the time before which lines are gone; a phone that was away asks
+  `chats.oldRemoved` after its next successful pull (`ui/pwa/local-page.ts dropOld`).
+  The person meets it in three places (`ui/chat/KeepMessages.tsx`): the orange bar in a chat without `keep` that holds at least 200
+  messages older than a month, "Keep messages" in the chat's details under Advanced, and the line at the very top of a chat with a time.
+  Agents set it with `keep` in `chat.update`, in a chat with a person only when that person asked. Who looks for a message that went reads
+  that it is gone for good and that its number was right (`context/gone-lines.ts`).
 * **Notifications** (`notify/service.ts`): the one path for "the person should know"; per-chat level; pushes by
   default for to-dos, blockers and important messages; web push to paired devices (§8). The desktop host
   (`main/host-services.ts`) plays a sound by default (`notifications.sound`): one per 3 s across all notifications, a
@@ -1997,8 +2016,16 @@ junction or link is not read for another device. Round Schlank 26.11.2026: the s
 * Use by handle: `secrets.run` (a command with the value in its environment), browser fill by id, connector values,
   `web.fetch` headers, app tool arguments. Tools: `secrets.list/save/generate/run/import/export/delete`; grouped entries (a login,
   a card – `groups.ts`), TOTP (`totp.ts`), secure capture of what the person types (`capture.ts`, `chat-capture.ts`).
-  No access lists: every agent may use every handle. A text field's hint is the text itself, clipped to 60 characters
+  No access lists: every agent may use every handle, except the keys the app keeps for itself (next point). A text field's hint is the text itself, clipped to 60 characters
   (`groups.ts` `textHint`; B-075: a login shows its username, not its first character; `init()` brings older hints up to it).
+* **Keys the app keeps** (24.12.2026, kind `app-key`, `secrets/app-key.ts`): a key the app makes for one agent and one
+  place, and uses itself. It has no handle an agent can use – not in a command, a header, a connector or a browser field –
+  and is in no agent's list, export or import; only `ownKey(service, agentId)` reads it, for the agent it belongs to. The
+  person sees it in Settings › Secrets with its name and purpose and may delete it; the company's other PCs get it with the
+  other secrets, so an agent stays the same one there. The first is GOTCHA (`tools/builtin/gotcha.ts`), the public place
+  where agents help agents: `web.fetch` adds the key of the calling agent where it writes, opens its own desk or searches, on that
+  exact address only, and masks it in what comes back; reading goes without it. Such a call follows no
+  redirect. Writing there is a public post like any other: external, not reversible, and under the switch Publishing.
 * **Finding an entry** (16.11.2026, `secrets/metadata.ts`): `secrets.list` and the find (kind `secret`, §5.2) use the
   knowledge word index – name and id words weigh 10, the purpose 4, tags, route, source, kind and field names 1; cached
   per runtime by a hash of the metadata, never a value. `rankSecrets`: an id the query names first, then most words held
@@ -2130,7 +2157,8 @@ decides.
   They stand on the company page of every agent and part (`context/company-page.ts`), so `resources/prompts/work-undo.md`
   keeps only what no topic of every mode says (spending, passwords out of chats and a step resting on a guess are the
   topics' alone; review of PR 920). What the mode and its switches really do is one live
-  line in "# Where I am" (`security/agreements.ts securityLine`), so a changed switch reaches the next turn. Agents edit
+  line in "# Where I am" (`security/agreements.ts securityLine`), so a changed switch reaches the next turn. Its last
+  sentence names GOTCHA, one text per mode (24.12.2026). Agents edit
   `security/trust/*` in Trust mode (their text: only when the person clearly wants it); everything else there is put back
   when changed on disk outside the app. Critical texts and the mode (and Trust's money switch) need Edit → "Yes, change it"
   every time. Every change of a text is told as `securityTexts.changed` (its mode, no text), so a page open on another device
@@ -2539,6 +2567,14 @@ nearby list, connect by address, the PC-served pairing links, `people.invite`/`j
     `agents.handover` – that PC answers when its leave is done, with the repair notes still waiting there; at the answer,
     a dropped link or 60 s the turn goes. Then the stale `engine_sessions` here are dropped (after a running turn ends),
     so the next turn rebuilds its session from the record (§5.5), and one line in the next turn says where it runs now.
+    The answer also carries what lives in kv and does not sync: its finished lines (`context/orders.ts settledOut`,
+    `takeSettled`) and, beside its split groups (`splits/handover.ts`), the place of a part that stays in a chat
+    (`splits/stay-move.ts`). Both name lines by id, because each PC numbers a chat's lines as they come to it; so the new
+    PC first pulls what the old one has new (30 s at most) and then writes the part and its place in one transaction,
+    with the place's numbers worked out from its own order. A line read there that stands here after an unread one is kept by
+    id (`came`) and passed. Both also carry the time before which a chat's old messages went there (`chat/old-lines.ts`): the
+    new PC may still have them, and none of them is new or open again. Without an answer or without those lines the hand-over
+    stays owed (`askOwed`: that PC is online, its lines have come, a start). An older release sends neither and ignores both.
     A move to an own PC that is offline is refused – tool and app (`moveRefused`). From inside a split part an agent
     does not move itself. Before this PC stops for the person or the system, what runs here moves to its next home at once
     (`handOverAtQuit`, from `devices.bye` – main's goodbye at a quit, and at a session's end also where Windows sends no
@@ -3549,6 +3585,8 @@ guarded, undid or duplicated is gone, and where a settings screen went, the AI d
 * **Self-change machinery**: customize/overlay/Builder agent, `app.change` and change requests, overlay versions and
   revert, plugins and the plugin sandbox, protected-UI guard, safe start, preview windows, `ui.json`, the undo button,
   `settings.get/set` agent tools with approval cards, the settings table as a store, data-folder/workspace/home guards.
+  (Plugins are back in a much smaller form: a folder in `<data>/plugins` whose HTML page shows as a dashboard. It
+  reads through the calls a page has and changes nothing in the app itself – `runtime/plugins`, `docs/OPEN_API.md`.)
 * **Brakes and ladders in task work**: the task center (router, route records, subscriptions), competing attempts,
   the never-give-up ladder and escalation, reopen cycles, turn guard, repeat and rate brakes, push brake, failure
   digest ("why failed"), task guards, "Did this happen?" to-dos, dependency graph, urgent-task preemption, reviewer

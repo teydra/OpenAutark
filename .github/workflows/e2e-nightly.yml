@@ -1,6 +1,6 @@
 # Owns: the nightly run of the end-to-end tests on main (apps/desktop/test/e2e): the built headless runtime with its fake engine, and
 # the runtime's own page in the Chrome that is installed on the runner. Each file runs by itself (apps/desktop/scripts/e2e-night.mjs);
-# the run's summary names the red ones. No pull request waits for it: the files take about an hour together, and a pull request has
+# the run's summary names the red ones. No pull request waits for it: it takes nine minutes (25.12.2026), and a pull request has
 # the unit and window tests.
 # Who hears of a red night: the Runtime Builder's to-do 6.1.32 watches the failed runs of this file and hands each red test to its area.
 # Never: uses a secret, a model account or a person's data, or publishes anything.
@@ -8,7 +8,9 @@ name: End-to-end tests
 
 on:
   schedule:
-    - cron: '37 1 * * *'
+    # GitHub starts our scheduled runs late: 5 to 8 hours in the week to 25.12.2026, up to 20 hours in the middle of December. Asked for
+    # at 20:37 UTC, the run is over by the morning; asked for at 01:37, it had not begun at 09:00 in Vienna (6.1.32).
+    - cron: '37 20 * * *'
   workflow_dispatch:
     inputs:
       files:

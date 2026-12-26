@@ -107,7 +107,7 @@ export const setOnlyMe = (task: Task, only: boolean) => change(task, { private: 
 export const rename = (task: Task, title: string) => change(task, { title }, 'Could not rename it', true);
 export const setTime = (task: Task, at: number | null) => change(task, { at }, 'Could not set the time');
 
-/** "Remove" on a to-do the person added: gone at once. */
+/** "Remove" on a to-do the person added or a plugin made: gone at once. */
 export async function removeOwn(task: Task): Promise<void> {
   const done = await attempt(() => rpc.call('todos.remove', { id: task.id }), 'Could not remove it');
   if (done) dropTask(task.id);

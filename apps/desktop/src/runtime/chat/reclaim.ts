@@ -15,6 +15,8 @@ import { APP_FILES_NS } from '../tasks/app-files.ts';
 
 /** kv keys `<messageId>:…` of the messages of chat `?`. */
 export const OF_CHAT_MESSAGE = `substr(key, 1, instr(key, ':') - 1) IN (SELECT id FROM messages WHERE conversation_id = ?)`;
+/** The same keys of `count` messages, each a parameter. */
+export const ofMessages = (count: number): string => `substr(key, 1, instr(key, ':') - 1) IN (${Array.from({ length: count }, () => '?').join(', ')})`;
 
 const attachmentIds = (list: unknown): string[] => (Array.isArray(list) ? list : [])
   .map((item) => (item && typeof item === 'object' ? (item as { fileId?: unknown }).fileId : undefined))
@@ -51,8 +53,17 @@ export function chatFileIds(db: Db, conversation: Pick<Conversation, 'id' | 'set
  * so nothing holds them any more. A take already queued is left out: it keeps its due time (a hold).
  */
 export function chatAppTakes(db: Db, conversationId: string): string[] {
+  return appTakes(db, OF_CHAT_MESSAGE, [conversationId]);
+}
+
+/** The same for single messages. */
+export function messageAppTakes(db: Db, messageIds: readonly string[]): string[] {
+  return appTakes(db, ofMessages(messageIds.length), messageIds);
+}
+
+function appTakes(db: Db, of: string, params: readonly string[]): string[] {
   const ids = new Set<string>();
-  const rows = db.all<{ value: string }>(`SELECT value FROM kv WHERE ns = ? AND ${OF_CHAT_MESSAGE}`, [APP_FILES_NS, conversationId]);
+  const rows = db.all<{ value: string }>(`SELECT value FROM kv WHERE ns = ? AND ${of}`, [APP_FILES_NS, ...params]);
   for (const row of rows) {
     const listed = json<{ ids?: unknown } | null>(row.value, null)?.ids;
     for (const id of Array.isArray(listed) ? listed : []) if (typeof id === 'string' && FILE_ID.test(id)) ids.add(id);

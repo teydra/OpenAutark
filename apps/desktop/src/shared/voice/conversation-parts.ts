@@ -8,7 +8,7 @@ import type { EventMap } from '../api/events.ts';
 import type { MethodName, ParamsOf, ResultOf } from '../api/methods.ts';
 import type { Topic } from '../api/protocol.ts';
 import { callDevices, callHolder, type CallRecord } from '../model/call.ts';
-import type { Attachment, SpeechMeta } from '../model/chat.ts';
+import type { Attachment, Message, SpeechMeta } from '../model/chat.ts';
 import { samePhone } from '../model/same-phone.ts';
 import { linkWords } from '../text/clean.ts';
 
@@ -25,6 +25,8 @@ export interface VoiceSessionEntry extends VoiceSessionView {
   listening: boolean;
   /** Replies of this chat waiting to be read aloud. */
   queued?: number;
+  /** The last line went to the chat as its recording, and no words came out of it there either. */
+  unheard?: boolean;
 }
 
 /** The runtime surface a conversation needs (the app's rpc). */
@@ -80,6 +82,9 @@ export interface TalkingChat {
   /** Owner 19.11.2026: the newest person's line of the call, said on any device of it (its seq), and this device's lines on their way. */
   heard?: number;
   out?: number;
+  /** The recording its last line went as (sendAudio), until words are understood or an agent answers; and that no words came out of it (recordingHeard, noWordsYet). */
+  recording?: string;
+  unheard?: boolean;
   /** Owner 19.11.2026: the last words said in the call by others (agents, the person on another device), by row – the echo check. */
   lately?: Map<string, string>;
   /** The agent whose line was read last (its name goes in front when another one speaks). */
@@ -168,6 +173,36 @@ export async function lostCalls(rpc: ConversationRpc, chats: () => readonly Talk
   return asked.filter(({ chat, callId }) => chats().includes(chat) && chat.callId === callId && quiet(chat)
     && !live.calls.some((call) => call.callId === callId)).map(({ chat }) => chat);
 }
+/** Words are understood, or an agent answered: nothing is left to say about a recording. */
+export function understood(chat: TalkingChat): void {
+  chat.recording = undefined;
+  chat.unheard = undefined;
+}
+
+/**
+ * What the runtime says about the chat's last recording, which it hears itself (runtime/media/dictation.ts): no words for good
+ * (meta.dictation.failed), or its words, however late. True when that changed what the screen shows. Told apart by the file, so
+ * an older recording or another device's changes nothing.
+ */
+export function recordingHeard(chat: TalkingChat, message: Message): boolean {
+  const dictation = message.meta?.dictation as { fileId?: unknown; failed?: unknown } | undefined;
+  if (chat.recording === undefined || dictation?.fileId !== chat.recording) return false;
+  const before = chat.unheard;
+  if (dictation.failed === true) chat.unheard = true; else understood(chat);
+  return chat.unheard !== before;
+}
+
+/** UNHEARD_AFTER_MS after `recording` went out: true when it now counts as not understood. */
+export function noWordsYet(chat: TalkingChat, recording: string): boolean {
+  if (chat.recording !== recording || chat.unheard) return false;
+  chat.unheard = true;
+  return true;
+}
+/**
+ * How long a recording may take to become words before the screen says that there are none. Where nothing can be reached, the
+ * runtime tries again after a minute and gives up after half an hour (hear-file.ts): nobody waits that long before a screen.
+ */
+export const UNHEARD_AFTER_MS = 8_000;
 export const REPLY_TIMEOUT_MS = 120_000;
 export const TRANSCRIBE_TIMEOUT_MS = 130_000;
 /** What voice.transcribe accepts as `language`. */
