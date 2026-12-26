@@ -156,23 +156,13 @@ export class ChatServiceImpl implements ChatService {
     removeConversation(this.core(), conversation.id);
   }
 
-  // ------------------------------------------------------------- messages
-
   send(input: SendInput, evidence?: RunInitiatorEvidence): Message {
     const conversation = this.require(input.conversationId, input.chatRef);
     const now = this.s.clock.now();
     const id = messageIdFor(conversation.id, input.clientId, now);
     const authorKind = input.authorKind ?? (input.authorId === HUMAN_ID ? 'human' : input.authorId === SYSTEM_ID ? 'system' : 'agent');
-    const existing = input.clientId ? this.msgs.sent(conversation.id, input.clientId) : undefined;
-    if (existing) { // the same line given again – here or, after the sync, on another PC: the same result, no new events
-      const same = existing.conversationId === conversation.id && existing.authorId === input.authorId;
-      if (input.chatRef !== undefined && (!same || existing.authorKind !== authorKind || existing.id !== id
-        || existing.meta.chatRef !== input.chatRef || existing.state !== 'final')) {
-        throw new WorkforceError('unavailable', 'Waiting for the sent line to match this chat.');
-      }
-      if (same) return existing;
-      throw new WorkforceError('conflict', 'This message id names another message.', { details: { conversationId: conversation.id } });
-    }
+    const existing = input.clientId ? this.msgs.retry(id, conversation.id, input.authorId, authorKind, input.chatRef) : undefined;
+    if (existing) return existing;
     const members = this.convs.members(conversation.id);
     if (authorKind === 'agent' && !members.some(m => m.memberId === input.authorId)) {
       throw new WorkforceError('forbidden', 'Only members can post in this chat.', { details: { conversationId: conversation.id } });
