@@ -1,0 +1,113 @@
+// The place of a part that stays (stays.ts) goes along when its agent moves to another PC. handover.ts carries it beside the
+// part's own rows and writes both in one transaction; this file says what of it travels and where it stands on the new PC.
+// A place is told in numbers of lines (`from`, `seen`, `rung`), and a number means nothing on another PC: each PC counts the
+// lines of a chat as they come to it, so two that wrote while the link was down have them in another order. So the lines
+// themselves travel, by their ids, each as what it was there:
+//   main – up to `from`: the main part's; `owed` – those of them it has not read yet;
+//   read – the part has read them; open – they rang for it and it has not. What only the turn that the move cut was given is open.
+// Here the chat is walked once in this PC's order, and the numbers fall out of it. A line the other PC did not know stands for
+// itself: unread. Where one stands before a line that was read there, no bookmark can say both; the read one is kept by name
+// (`came`), so it is answered once.
+// Each PC removes a chat's old messages by itself (chat/old-lines.ts), so the other PC cannot name what went there and still stands
+// here: `gone` says up to which time that is, and only what it names as unread from before then is unread here.
+// Not a cursor's one id: with "read up to X" the lines that stand before X only here would be lost, those after X only here
+// answered twice.
+// Owns: what of a place travels and its numbers here. Never: which parts travel or go on (handover.ts), nor when.
+
+import type { RuntimeServices } from '../contracts.ts';
+import type { Db } from '../db/database.ts';
+import { OLD_GONE } from '../chat/lifecycle.ts';
+import { KvRepo } from '../store/kv.ts';
+import { keepStay, type Stay } from './stays.ts';
+
+/** At most this many lines of each kind travel, the newest; what is older than all of them counts as they do. */
+export const LINES = 500;
+/** At most this many notes, each at most this long. */
+const NOTES = 100;
+const NOTE_CHARS = 20_000;
+
+type Place = Pick<Stay, 'splitId' | 'conversationId' | 'taskId' | 'since' | 'rests' | 'goesOn' | 'restedAt' | 'notes' | 'called' | 'owner'>;
+export interface StayWire extends Place { main: string[]; owed: string[]; read: string[]; open: string[]; gone?: number }
+
+/** The agent's read mark in this chat here; undefined while it is no member. */
+const markOf = (db: Db, agentId: string, conversationId: string): number | undefined =>
+  db.get<{ seq: number }>('SELECT read_seq AS seq FROM members WHERE conversation_id = ? AND member_id = ? AND left_at IS NULL', [conversationId, agentId])?.seq;
+
+/** This place as it leaves with its agent. */
+export function placeOut(db: Db, stay: Stay): StayWire {
+  const { splitId, agentId, conversationId, taskId, since, from, seen, rung, rests, goesOn, restedAt, notes, called, owner, came = [] } = stay;
+  const lines = (after: number, upTo: number) => db.all<{ id: string }>(
+    `SELECT id FROM messages WHERE conversation_id = ? AND author_id <> ? AND kind <> 'status' AND state <> 'streaming' AND seq > ? AND seq <= ?
+     ORDER BY seq DESC LIMIT ?`, [conversationId, agentId, after, upTo, LINES]).map((line) => line.id);
+  const gone = new KvRepo(db).get<number>(OLD_GONE, conversationId);
+  return {
+    splitId, conversationId, since, rests, notes: notes.slice(-NOTES),
+    ...(taskId ? { taskId } : {}), ...(owner ? { owner } : {}), ...(goesOn ? { goesOn } : {}), ...(restedAt !== undefined ? { restedAt } : {}), ...(called !== undefined ? { called } : {}),
+    main: lines(0, from), owed: lines(Math.min(markOf(db, agentId, conversationId) ?? from, from), from),
+    read: [...came, ...lines(from, seen)].slice(0, LINES), open: lines(seen, rung).filter((id) => !came.includes(id)),
+    ...(gone !== undefined ? { gone } : {}),
+  };
+}
+
+const isText = (value: unknown): value is string => typeof value === 'string' && value.length > 0;
+const isTime = (value: unknown): value is number => typeof value === 'number' && Number.isFinite(value);
+const ids = (value: unknown): string[] => (Array.isArray(value) ? value.filter(isText).slice(0, LINES) : []);
+
+/** The places in a hand-over answer, by their part, each field checked: one without what a place needs is left out. Undefined: the other PC sends none (an older release). */
+export function placesIn(wire: unknown): Map<string, StayWire> | undefined {
+  if (!Array.isArray(wire)) return undefined;
+  const found = new Map<string, StayWire>();
+  for (const row of wire as Array<Partial<Record<keyof StayWire, unknown>> | null>) {
+    if (!row || !isText(row.splitId) || !isText(row.conversationId) || !isTime(row.since) || typeof row.rests !== 'boolean') continue;
+    const notes = (Array.isArray(row.notes) ? row.notes as Array<Partial<Stay['notes'][number]> | null> : [])
+      .flatMap((note) => (note && isText(note.text) && isTime(note.at) ? [{ text: note.text.slice(0, NOTE_CHARS), at: note.at }] : [])).slice(-NOTES);
+    found.set(row.splitId, {
+      splitId: row.splitId, conversationId: row.conversationId, since: row.since, rests: row.rests, notes,
+      ...(isText(row.taskId) ? { taskId: row.taskId } : {}), ...(isText(row.owner) ? { owner: row.owner } : {}),
+      ...(row.goesOn === true ? { goesOn: true as const } : {}),
+      ...(isTime(row.restedAt) ? { restedAt: row.restedAt } : {}), ...(typeof row.called === 'boolean' ? { called: row.called } : {}),
+      main: ids(row.main), owed: ids(row.owed), read: ids(row.read), open: ids(row.open), ...(isTime(row.gone) ? { gone: row.gone } : {}),
+    });
+  }
+  return found;
+}
+
+/** The number here from which on a list of the wire says of every line what it was; 0 when it holds them all. */
+const firstOf = (db: Db, conversationId: string, list: string[]): number => (list.length < LINES ? 0 : Number(db.get<{ seq: number | null }>(
+  'SELECT min(seq) AS seq FROM messages WHERE conversation_id = ? AND id IN (SELECT value FROM json_each(?))', [conversationId, JSON.stringify(list)])?.seq ?? 0));
+
+/**
+ * The place as it stands here; it wins over an older one of this part or in this chat. `late`: the agent has worked here
+ * since it came (its hand-over was owed), so what its main part has read here meanwhile is answered too.
+ */
+export function placeHere(s: RuntimeServices, agentId: string, wire: StayWire, late: boolean): void {
+  const { main, owed, read, open, gone = 0, ...place } = wire;
+  const { conversationId } = wire;
+  const mark = markOf(s.db, agentId, conversationId);
+  const here = late ? mark ?? 0 : 0;
+  const [mains, owes, reads, opens] = [main, owed, read, open].map((list) => new Set(list)) as [Set<string>, Set<string>, Set<string>, Set<string>];
+  const [mainsFrom, readsFrom] = [firstOf(s.db, conversationId, main), firstOf(s.db, conversationId, read)];
+  let from = Math.max(0, mainsFrom - 1);
+  let seen = from;
+  let rung = 0;
+  let unread = 0; // the first line the main part still owes
+  let step: 'main' | 'read' | 'open' = 'main';
+  const came: string[] = [];
+  for (const line of s.db.all<{ id: string; seq: number; at: number; own: number; streams: number }>(
+    `SELECT id, seq, created_at AS at, (author_id = ? OR kind = 'status') AS own, state = 'streaming' AS streams FROM messages WHERE conversation_id = ? AND seq > ? ORDER BY seq`,
+    [agentId, conversationId, from])) {
+    const { id, seq } = line;
+    const owe = owes.has(id) && seq > here;
+    const answered = !line.streams && !owe && (mains.has(id) || seq <= here || (line.at < gone && !opens.has(id)));
+    const had = answered || (!line.streams && !owe && (reads.has(id) || seq < readsFrom));
+    if (step === 'main' && (line.own || answered || owe)) { from = seen = seq; if (owe) unread ||= seq; continue; }
+    if (step !== 'open' && (line.own || had)) { step = 'read'; seen = seq; continue; }
+    step = 'open';
+    if (line.own) continue;
+    if (had) came.push(id);
+    else if (owe || opens.has(id)) rung = seq;
+  }
+  keepStay(s, { ...place, agentId, from, seen, rung: Math.max(seen, rung), ...(came.length ? { came } : {}) });
+  // Its read mark does not travel; left behind `from`, the main part would have a turn beside the part's for lines answered long ago.
+  if (mark !== undefined) s.chats.markRead(conversationId, agentId, unread ? unread - 1 : from);
+}

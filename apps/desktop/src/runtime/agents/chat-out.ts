@@ -9,7 +9,7 @@
 // A block to a chat the agent is no member of is not posted; the run log notes it in one line and the agent's next turn
 // reads it (its repair notes). A block posts once per run into each chat (by its addresses and text), however often it is
 // seen again; one that did not arrive gets another chance when it is written again after the text it came in (30.11.2026).
-// Owns: the block format (chatBlocks), the outbox of one run (ChatOutbox) and what it posted. Never: decides who is woken
+// Owns: the outbox of one run (ChatOutbox) and what it posted; the block format is agents/chat-blocks.ts. Never: decides who is woken
 // or notified (delivery does), posts a block before its closing tag (but the final text's last open block, at the end).
 // 17.11.2026 (runtime fixes, BEFUND-RUNTIME-JAN §1): a whole text – a commentary segment before a tool call, or the final
 // text – ends its blocks: an open last block closes at its end, a block left open before the next opener closes there
@@ -31,12 +31,6 @@
 // summary is no text of mine. The running turn is told to write again what is missing (an aside: no call waits for it);
 // only when it cannot be told, the next turn is (untold). Neither counts as having addressed a chat. Each chat of a block
 // on its own: one that fails never keeps the block from the others; a failed block may be written again (release).
-// 04.12.2026 (idle mark, DESIGN B1): chatBlocks also reads the mark – `<idle/>` (`<idle>`, `<idle />`,
-// `<idle></idle>`), not inside a ``` fence, leaves `rest` and every block body (stripIdle), and `idle` is true for a whole
-// text – so the mark never reaches a chat, a spoken answer or the live bar; finishTurn puts it on the turn's outcome.
-// 08.12.2026 (Sara, 3.4.6: a short reply was stored as "ok<idle/>"): the mark counts anywhere, not only on a line of its
-// own – beside words too. Quoted it stays: inside a ``` fence or a multiline inline code span. A line the mark leaves
-// empty goes; one with words keeps them, without the space left at its end.
 // 06.12.2026 (owner: "hier schreiben jetzt irgendwie alle"; five agents answered one group line within a minute, none
 // seeing the others): the pre-send look. Just before a block posts into a chat, the lines others wrote there that this turn
 // has not seen – after the turn's own input and what was folded in (`seenSeq`), else since the outbox started – hold it
@@ -45,104 +39,25 @@
 // that can no longer be told (final text, or it ended before its next Autark tool result: `lost`) gets a wake with the held
 // block instead (`wakeOnHold`), else the block posts as before. A confirmed hold or a refusal (authorization, an imitated
 // tool call) keeps a written call's failed line (turn-finish.ts) from going there; an ordinary failed send does not.
-// 09.12.2026 (task 24.4.47, follow-up of #392): a `</chat>` inside inline code or a ``` fence is quoted text – the block closes
-// at the first real one (as an opener right after a backtick is prose); `</chat >` in any case closes a block too; chat.send
-// strips the idle mark from its text (stripIdle) – it never shows in a chat and does not make the turn idle.
 // 06.12.2026 (feedback: a chat.send tool): where one line lands and how it posts is agents/chat-line.ts, shared with the
-// chat.send tool; this outbox keeps the block syntax, the once-per-run rule, the hold and the notes. Which lines count as new
+// chat.send tool; this outbox keeps the once-per-run rule, the hold and the notes. Which lines count as new
 // is agents/pre-send.ts, shared with chat.send's own look.
+// 25.12.2026: into a chat where another part of me stays (splits/stays.ts) no block goes out beside it: agents/chat-out-stay.ts.
 
 import type { RuntimeServices } from '../contracts.ts';
+import type { StayingPart } from '../context/stay-words.ts';
 import { WorkforceError } from '../../shared/errors.ts';
 import { imitatedCall } from '../engines/call-rules.ts';
 import { roomOf } from '../tasks/thread.ts';
-import { lineTarget, postLine, type ChatLevel } from './chat-line.ts';
-import { quotedTags, type InlineSeen } from './chat-quoted.ts';
-import { idleMarks, markedAt, stripIdle, tidy } from './idle-mark.ts';
+import { chatBlocks, closesTag, type ChatBlock } from './chat-blocks.ts';
+import { lineTarget, postLine } from './chat-line.ts';
+import { handWords, handedNote, otherPartIn, staysNote } from './chat-out-stay.ts';
+import type { InlineSeen } from './chat-quoted.ts';
 import { heldNote, heldWakeNote, linesSince, type NewLine } from './pre-send.ts';
 import { refusalText } from './declined.ts';
 import { groupNotAsked, notMineNote, notMineText } from './not-mine.ts';
 
-/** One addressed block: its chats, level, files (workspace paths, file ids or stored-at paths) and text. */
-export interface ChatBlock { to: string[]; level: ChatLevel; files: string[]; body: string }
-
-const OPEN = /<chat\b([^>]*)>/g;
-/** A closing tag: `</chat>`, also `</chat >` and any case (09.12.2026). */
-const CLOSE = /<\/chat\s*>/gi;
-
-function attributes(raw: string): Pick<ChatBlock, 'to' | 'level' | 'files'> {
-  const value = (name: string) => new RegExp(`\\b${name}\\s*=\\s*"([^"]*)"`).exec(raw)?.[1] ?? new RegExp(`\\b${name}\\s*=\\s*'([^']*)'`).exec(raw)?.[1];
-  const bare = raw.replace(/\b\w+\s*=\s*("[^"]*"|'[^']*')/g, ' ');
-  const level: ChatLevel = /\bpush\b/.test(bare) ? 'push' : /\bquiet\b/.test(bare) ? 'quiet' : 'normal';
-  const to = [...new Set((value('to') ?? '').split(/[\s,]+/).map((id) => id.trim()).filter(Boolean))];
-  const files = (value('files') ?? '').split(/[,;\n]/).map((file) => file.trim()).filter(Boolean);
-  return { to, level, files };
-}
-
-/** The closing tags of `text` outside code, in order – matched in the text as written, a tag counts when it starts in no quote. */
-const closingTags = (text: string, quoted: ReadonlySet<number>): Array<{ at: number; length: number }> =>
-  [...text.matchAll(CLOSE)].filter((match) => !quoted.has(match.index ?? 0)).map((match) => ({ at: match.index ?? 0, length: match[0].length }));
-
-/** Whether a closing tag was completed past `before`: it begins at the last `<` before it at the earliest. */
-const closesTag = (text: string, before: number): boolean => {
-  const from = Math.max(0, text.lastIndexOf('<', before - 1));
-  return [...text.slice(from).matchAll(CLOSE)].some((match) => from + match.index + match[0].length > before);
-};
-
-/** An opener that addresses chats: it names to= and is no quote in prose (`<chat …>` right after a backtick). */
-const addressing = (text: string, match: RegExpMatchArray): boolean => /\bto\s*=/.test(match[1] ?? '') && text[(match.index ?? 0) - 1] !== '`';
-
-/**
- * The complete blocks in `text`, in order, `rest` – the text outside them – and `around`, that text piece by piece:
- * before each block and after the last (blocks.length + 1, for a reader that needs the order). `final`: `text` is a whole text (a
- * commentary segment or the final text) – an open block ends where the next opener begins, or at the end of the text.
- * Otherwise (a stream buffer) the last open block stays out of `blocks` (`open` is true), and an opener left open before
- * the next one is skipped: its own whole text posts it, it never takes a later block's closing tag.
- * 04.12.2026: idle marks leave `rest` and the bodies; `idle` – one was there – only for a whole text (`final`).
- * 09.12.2026 (#503): tags and marks are matched in the text as written; quotedTags only says which of them are code. A
- * stream buffer is always read from its start (`from`: only openers at or after it count) – a cut-off remainder would not know
- * whether its first line begins inside a fence or a code span – and `through` is where the last real closing tag ends.
- */
-export function chatBlocks(text: string, options: { final?: boolean; from?: number; seen?: InlineSeen } = {}): { blocks: ChatBlock[]; rest: string; around: string[]; open: boolean; idle: boolean; through: number; waiting: boolean } {
-  const blocks: ChatBlock[] = [];
-  const outside: string[] = [];
-  const first = options.from ?? 0;
-  const candidates = [...text.matchAll(OPEN)].filter((match) => addressing(text, match));
-  const leadingSpace = /\s*/y;
-  const bodies = candidates.map((match) => {
-    leadingSpace.lastIndex = match.index + match[0].length;
-    leadingSpace.exec(text);
-    return { tag: match.index, body: leadingSpace.lastIndex };
-  });
-  const { at: quoted, waiting } = quotedTags(text, { streaming: !options.final, bodies, seen: options.seen });
-  const openers = candidates.filter((match) => match.index >= first && !quoted.has(match.index)); // quoted: prose
-  const closes = closingTags(text, quoted).filter((tag) => tag.at >= first);
-  const marks = idleMarks(text, quoted).filter((mark) => mark.at >= first);
-  let at = first;
-  let open = false;
-  for (const [index, match] of openers.entries()) {
-    const from = match.index ?? 0;
-    if (from < at) continue; // inside an earlier block
-    const start = from + match[0].length;
-    const found = closes.find((tag) => tag.at >= start);
-    const close = found?.at ?? -1;
-    const next = openers.slice(index + 1).find((later) => (later.index ?? 0) >= start)?.index ?? -1;
-    const closed = close >= 0 && (next < 0 || close < next);
-    if (!closed && !options.final) {
-      if (next < 0) { open = true; break; }
-      continue; // a stale opener in a stream buffer: its whole text posts it
-    }
-    const end = closed ? close : next >= 0 ? next : text.length;
-    outside.push(markedAt(text, marks, at, from));
-    blocks.push({ ...attributes(match[1] ?? ''), body: tidy(markedAt(text, marks, start, end)).text.trim() });
-    at = closed ? close + found!.length : end;
-  }
-  outside.push(markedAt(text, marks, at, text.length));
-  const rest = tidy(outside.join('')).text;
-  const last = closes.at(-1);
-  const around = outside.map((piece) => tidy(piece).text);
-  return { blocks, rest: rest.replace(/\n{3,}/g, '\n\n').trim(), around, open, idle: options.final === true && marks.length > 0, through: Math.max(at, last ? last.at + last.length : 0), waiting };
-}
+export { chatBlocks, type ChatBlock } from './chat-blocks.ts';
 
 /** The repair note of a block to a chat I am no member of (the agent's next turn reads it). */
 export const notMemberNote = (id: string) => `My <chat to="${id}"> block was not posted: I am no member of a chat ${id} (chat.list shows mine).`;
@@ -155,6 +70,8 @@ export const UNSEEN_NOTE = 'Text I wrote before a tool call reached Autark only 
 
 /** One block as the outbox knows it: posted once per run into each of its chats. */
 const blockKey = (block: ChatBlock) => `${block.level}|${block.to.join(',')}|${block.body}`;
+/** A block held for one of its chats. `line` is what the turn is told: the lines it missed there, or that `part` stays there. */
+interface HeldFor { block: ChatBlock; to: string; chatId: string; key: string; line: string; part: StayingPart | undefined }
 
 /** The outbox of one run: posts each block once, as soon as it is complete. */
 export class ChatOutbox {
@@ -195,6 +112,8 @@ export class ChatOutbox {
   private toldUnseen = false;
   /** 06.12.2026: chats a block of this run was held for (once each); a later block there posts without a look. */
   readonly holds: string[] = [];
+  /** Chats of which this run was told that another part of me stays there; a later block there goes out. */
+  private readonly asked = new Set<string>();
   /** blockKeys that were held, with where: 'stream', or the number of the whole text (`texts`) they came in. */
   private readonly heldKeys = new Map<string, 'stream' | number>();
   /** Whole texts taken so far (take with whole). */
@@ -203,15 +122,18 @@ export class ChatOutbox {
   private readonly seenSeq?: (conversationId: string) => number | undefined;
   /** Whether a held block that the turn can no longer be told about wakes the agent (false: it posts as before). */
   private readonly wakeOnHold: boolean;
+  /** Set when a part of me writes: its own chat holds nothing for it. */
+  private readonly splitId?: string;
   private readonly started: number;
 
-  constructor(services: RuntimeServices, input: { agentId: string; runId: string; skip?: string; seenSeq?: (conversationId: string) => number | undefined; wakeOnHold?: boolean }) {
+  constructor(services: RuntimeServices, input: { agentId: string; runId: string; skip?: string; seenSeq?: (conversationId: string) => number | undefined; wakeOnHold?: boolean; splitId?: string }) {
     this.services = services;
     this.agentId = input.agentId;
     this.runId = input.runId;
     this.skip = input.skip;
     this.seenSeq = input.seenSeq;
     this.wakeOnHold = input.wakeOnHold ?? false;
+    this.splitId = input.splitId;
     this.started = services.clock.now();
   }
 
@@ -348,45 +270,45 @@ export class ChatOutbox {
     }
   }
 
-  /**
-   * 06.12.2026: holds `block` for `to` (once per chat and run): the running turn is told the lines it missed; when it can no
-   * longer be told, a wake brings them (`wakeOnHold`). False: nobody could be told – the block posts as before.
-   */
-  private async hold(block: ChatBlock, to: string, conversationId: string, news: NewLine[], key: string, source: 'stream' | number): Promise<boolean> {
-    const line = heldNote(to, news);
+  /** 06.12.2026: the running turn is told of a held block; when it can no longer be, the words go `elsewhere`. False: nobody could be told – it posts as before. */
+  private async hold(held: HeldFor, source: 'stream' | number): Promise<boolean> {
     const tell = this.tell;
-    const lost = () => { this.queue = this.queue.then(() => this.heldLost(block, to, conversationId, key, line)).catch(() => { /* logged in post */ }); };
-    const told = tell ? await Promise.resolve().then(() => tell(`[chat delivery] ${line}`, false, lost)).catch(() => false) : false;
-    if (told !== false) {
-      this.holds.push(conversationId);
-      this.heldKeys.set(key, source);
-      this.record(line, 'chat block held');
-      return true;
-    }
-    return this.wakeHeld(block, to, conversationId, line);
+    const lost = () => { this.queue = this.queue.then(() => this.heldLost(held)).catch(() => { /* logged in post */ }); };
+    const told = tell ? await Promise.resolve().then(() => tell(`[chat delivery] ${held.line}`, false, lost)).catch(() => false) : false;
+    if (told === false) return this.elsewhere(held);
+    this.holds.push(held.chatId);
+    if (held.part) this.asked.add(held.chatId);
+    this.heldKeys.set(held.key, source);
+    this.record(held.line, 'chat block held');
+    return true;
   }
 
-  /** A held block the turn can no longer be told about: a wake brings the lines and the block (`wakeOnHold`); false: none. */
-  private wakeHeld(block: ChatBlock, to: string, conversationId: string, line: string): boolean {
+  /** A held block the turn can no longer be told about: the part that stays there gets its words, else a wake brings it with the lines (`wakeOnHold`). False: neither. */
+  private async elsewhere({ block, to, chatId, key, line, part }: HeldFor): Promise<boolean> {
+    if (part ? !(await handWords(this.services, this.agentId, this.splitId, part, to, block)) : !this.wakeHeld(block, to, chatId)) return false;
+    if (part) { this.notes.push(handedNote(to, part)); this.asked.delete(chatId); } // the next block there is the part's too
+    if (!this.holds.includes(chatId)) this.holds.push(chatId);
+    this.delivered.add(`${to}|${key}`);
+    this.record(part ? handedNote(to, part) : `${line} (My turn had ended: a new turn brings it.)`, 'chat block held');
+    return true;
+  }
+
+  private wakeHeld(block: ChatBlock, to: string, conversationId: string): boolean {
     if (!this.wakeOnHold) return false;
     try {
       this.services.wakes.wake({ agentId: this.agentId, reason: 'message', conversationId, note: heldWakeNote(to, block.body), coalesceKey: `held:${conversationId}` });
+      return true;
     } catch (error) {
       this.services.log.warn('the wake for a held block failed', { runId: this.runId, conversationId, error: String(error) });
       return false;
     }
-    if (!this.holds.includes(conversationId)) this.holds.push(conversationId);
-    this.record(`${line} (My turn had ended: a new turn brings it.)`, 'chat block held');
-    return true;
   }
 
-  /** The note of a held block never reached the turn: unless it was written again meanwhile, a wake brings it, else it posts as written. */
-  private async heldLost(block: ChatBlock, to: string, conversationId: string, key: string, line: string): Promise<void> {
-    if (!this.heldKeys.has(key)) return; // written again: it went its way
-    this.heldKeys.delete(key);
-    if (!this.wakeHeld(block, to, conversationId, line)) await this.post(block, false, key);
+  /** The note of a held block never reached the turn: unless it was written again meanwhile, it goes `elsewhere`, else out as written. */
+  private async heldLost(held: HeldFor): Promise<void> {
+    if (!this.heldKeys.has(held.key) || this.delivered.has(`${held.to}|${held.key}`)) return; // written again: it went its way
+    if (!(await this.elsewhere(held))) await this.post({ ...held.block, to: [held.to] }, false, held.key);
   }
-
   /** A refusal before delivery must also stop the fallback in the task part's room. */
   private refuseTarget(to: string): void {
     this.refused.add(to);
@@ -410,11 +332,11 @@ export class ChatOutbox {
         }
         chatId = where.conversationId;
         if (notMineText(block.body) && groupNotAsked(this.services, this.agentId, where.conversationId)) { this.delivered.add(target); this.record(notMineNote(to), 'chat block not posted'); continue; } // audit 20.12.2026
-        // 06.12.2026: the pre-send look – once per chat and run.
-        if (!this.holds.includes(where.conversationId)) {
-          const news = this.newLines(where.conversationId);
-          if (news.length && await this.hold(block, to, where.conversationId, news, key, source)) continue;
-        }
+        // 06.12.2026: the pre-send look – once per chat and run. In a chat where another part of me stays, what is new there is that part's.
+        const part = this.asked.has(chatId) ? undefined : otherPartIn(this.services, this.agentId, chatId, this.splitId);
+        const news = part || this.holds.includes(chatId) ? [] : this.newLines(chatId);
+        const line = part ? staysNote(to, part) : news.length ? heldNote(to, news) : undefined;
+        if (line && await this.hold({ block, to, chatId, key, line, part }, source)) continue;
         const { message, fileErrors } = await postLine(this.services, { agentId: this.agentId, runId: this.runId, to, target: where, level: block.level, body: block.body, files: block.files });
         if (fileErrors.length) this.note(`Files of my block to ${to}: ${fileErrors.join(' ')} The text went out without them.`, live);
         this.delivered.add(target);

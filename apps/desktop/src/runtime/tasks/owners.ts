@@ -179,13 +179,16 @@ export function onPersonLine(t: TaskServiceImpl, message: Message): void {
  * once (takenLine), and the tool boundary refuses its further outside steps (tools/task-taken.ts). The one who made the
  * change hears nothing of its own change. A turn cut here, now or after its grace, was not stopped by a person: it says so
  * (interrupt's `taken`), so a server it left running on a done task goes on (tasks/ownership.ts afterTurn).
+ * `parts`: the to-dos that end with their quest. Nobody would tell a split part at work on one of them, so it stops too.
  */
-export function stopRuns(t: TaskServiceImpl, task: Task, by: string): void {
+export function stopRuns(t: TaskServiceImpl, task: Task, by: string, parts: readonly Task[] = []): void {
   const dispatcher = t.s.dispatcher;
   if (typeof dispatcher?.activity !== 'function') return;
   if (!isHumanActor(by)) { tellRuns(t, dispatcher, task, by); return; }
   let running: Array<{ agentId: string; conversationId?: string }>;
-  try { (t.s as Partial<Pick<RuntimeServices, 'splits'>>).splits?.stop({ taskId: task.id }, by, undefined, true); } catch (error) { t.s.log?.warn('stopping the task\'s splits failed', { taskId: task.id, error: String(error) }); }
+  for (const { id } of [task, ...parts]) {
+    try { (t.s as Partial<Pick<RuntimeServices, 'splits'>>).splits?.stop({ taskId: id }, by, undefined, true); } catch (error) { t.s.log?.warn('stopping the task\'s splits failed', { taskId: id, error: String(error) }); }
+  }
   try { running = dispatcher.activity().filter(run => run.taskId === task.id); } catch { return; }
   for (const run of running) {
     dispatcher.interrupt(run.agentId, run.conversationId, true).catch((error: unknown) => {

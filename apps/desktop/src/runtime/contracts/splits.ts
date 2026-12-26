@@ -8,6 +8,7 @@
 import type { Origin } from '../../shared/model/origin.ts';
 import type { Run } from '../../shared/model/runs.ts';
 import type { SplitGroupView, SplitPartInput, SplitTurn, SplitView } from '../../shared/model/splits.ts';
+import type { Stay } from '../splits/stays.ts';
 /** The session seeding hook's shapes (splits/fork.ts seedSplitSession, called by the turn pipeline). */
 export type { SeedArgs, SeedResult, SeedRoute } from '../splits/fork.ts';
 
@@ -24,7 +25,9 @@ export interface SplitCreateContext { agentId: string; runId: string; conversati
  */
 export interface SplitRunEnd { runId: string; status: 'done' | 'failed' | 'stopped'; retryable?: boolean; error?: string; requeue?: boolean; goesOn?: boolean; unfinished?: boolean;
   /** Sent with status 'failed' + retryable: no account could run it now (a usage limit or an outage) – it waits for one without using an attempt (splits/holds.ts). */
-  wait?: boolean }
+  wait?: boolean;
+  /** A part that stays with a chat (splits/stays.ts), when its turn came to its end: the last line there this turn had read. */
+  read?: number }
 
 /** A running split lane of the dispatcher. */
 export interface SplitLane { agentId: string; splitId: string; runId: string }
@@ -73,6 +76,11 @@ export interface SplitService {
   markBranch?(splitId: string, branch: NonNullable<SplitView['branch']>): void;
   /** B-057 S4: how the split's session was seeded (splits/fork.ts SeedResult → Split.fork), recorded by the turn pipeline at its first start. Optional for fakes. */
   markFork?(splitId: string, fork: NonNullable<SplitView['fork']>): void;
+  /**
+   * The part stays with this chat from now on (splits/stays.ts), or lets go of its place (`at` left out). `read`: how far the
+   * turn that says so has that chat. Throws when another part of the agent stays there. Undefined: it stays nowhere now.
+   */
+  stayWith?(splitId: string, at?: { conversationId: string; taskId?: string; read?: number }): Stay | undefined;
   /** B-057 R1-4: the agent's groups still at work (pending or running; B-080: from every thread, `thread`'s first, then newest first, at most `limit`, else all) – the 'splits' line of its own turns. Optional for fakes. */
   activeOn?(agentId: string, thread: string, limit?: number): SplitProgress[];
 }

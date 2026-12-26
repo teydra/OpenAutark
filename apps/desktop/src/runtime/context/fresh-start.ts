@@ -5,7 +5,8 @@
 // latest answers that stayed in its run log, its tool calls and what it folded (context/items.ts), and the earlier pieces recall
 // finds for what this turn is about – a tagged range with its lines whole, a note, a skill (knowledge/recall.ts; never a line a
 // newer one replaced). The person's open lines stand whole (context/orders.ts),
-// the rest within a budget, kept and newest first. A message this turn brings as new is left out here. Ordered for prompt
+// the rest within a budget, kept and newest first. A message this turn brings as new is left out here. A part that stays in a chat
+// (splits/stays.ts) looks back on that chat, and what is said there meanwhile stands in no look back of the main thread. Ordered for prompt
 // caching: what changes from turn to turn comes last. An engine that takes no earlier turns gets the same as text (freshText).
 // A session whose engine compacted it gets the handover once more, under its time (handoverAgain).
 // Owns: that list. Never: advances a cursor, or fails a turn (a part that cannot be read is left out).
@@ -16,9 +17,11 @@ import type { RecallPiece } from '../../shared/model/knowledge.ts';
 import { PIECE_CHARS, RECALL_CHARS, RECALL_PIECES, WHOLE_LINE } from '../knowledge/recall.ts';
 import type { EarlierTurn } from '../engines/types.ts';
 import { MAIN_THREAD } from '../../shared/model/origin.ts';
+import { isSplitThread, splitThread } from '../../shared/model/splits.ts';
 import { hasMarks, MARKS_LEGEND } from '../../shared/voice/marks.ts';
 import { chatToolOn } from '../agents/chat-tool.ts';
 import { byItem, readFold, type Fold } from '../agents/compact.ts';
+import { heldFrom, stayOf, type Stay } from '../splits/stays.ts';
 import { renderContext } from './delta.ts';
 import { attachmentLines, bodyText, lineLabel, liveVoiceLine, renderMessages, stateNote, type RenderContext } from './render.ts';
 import { contextItems, itemRef, itemText, type ContextItem } from './items.ts';
@@ -75,9 +78,16 @@ const ORDERS_UNREAD = 'The person\'s open lines could not be read just now: chat
 export function freshStart(services: RuntimeServices, input: FreshStart): EarlierTurn[] {
   let fold: Fold | undefined;
   try { fold = readFold(services.db, input.agentId, input.thread); } catch { fold = undefined; }
-  const all = contextItems(services, input.agentId, input.thread); // never throws: an unreadable part is left out
+  const { stay, held } = placesOf(services, input);
+  let all = contextItems(services, input.agentId, input.thread); // never throws: an unreadable part is left out
   fold = byItem(fold, all);
-  const open = input.forPart || input.thread !== MAIN_THREAD ? NO_ORDERS : input.orders !== undefined ? input.orders ?? undefined : readOrders(services, input);
+  if (held.size) all = all.filter((item) => !item.message || !isHeld(held, item.message));
+  const { unseen } = input;
+  /** A line that stands elsewhere: below as new, or with the part that stays in its chat. */
+  const elsewhere = (line: { conversationId: string; seq: number }) =>
+    isHeld(held, line) || (line.conversationId === unseen?.conversationId && line.seq > unseen.after);
+  const open = input.forPart || !(stay || input.thread === MAIN_THREAD) ? NO_ORDERS : input.orders !== undefined ? input.orders ?? undefined
+    : readOrders(services, { agentId: input.agentId, given: input.given, ...(stay ? { forPart: stay.splitId } : {}) });
   const before = earlierItems(services, input, fold, all, open ?? NO_ORDERS);
   const marked = before.turns.some((turn) => hasMarks(turn.text));
   const record = [
@@ -86,7 +96,7 @@ export function freshStart(services: RuntimeServices, input: FreshStart): Earlie
     input.answers,
     before.record && `My earlier items, oldest first (each starts with its id, a message with its chat and number; originals: context.restore):\n${before.record}`,
     // Recall that brought nothing this turn does not show yet (a lone rare word, only lines shown already) leaves it to the plain search.
-    (input.recalled && recalledText(services, input, input.recalled, before.shown)) || hitLines(services, input, before.shown),
+    (input.recalled && recalledText(services, input, input.recalled, before.shown, elsewhere)) || hitLines(services, input, before.shown, elsewhere),
   ].filter(Boolean).join('\n\n');
   if (!fold?.handover && !before.turns.length && !record) return [];
   return [
@@ -113,13 +123,29 @@ export function handoverAgain(services: RuntimeServices, agentId: string, thread
   }
 }
 
-/** The person's open lines without those `given` (ids) and `held` (revisions), those a running turn `reached` too (orders.ts); undefined when they cannot be read. */
-export function readOrders(services: RuntimeServices, { agentId, given, reached }: Pick<FreshStart, 'agentId' | 'given'> & { reached?: ReadonlyMap<string, number> }, held?: readonly string[]): OpenOrders | undefined {
-  try { return openOrders(services, agentId, new Set(given), held && new Set(held), reached); } catch (error) {
+/** The person's open lines without those `given` (ids) and `held` (revisions), those a running turn `reached` too; with
+ *  `forPart` those of the part with this split id (orders.ts); undefined when they cannot be read. */
+export function readOrders(services: RuntimeServices, { agentId, given, reached, forPart }: Pick<FreshStart, 'agentId' | 'given'> & { reached?: ReadonlyMap<string, number>; forPart?: string }, held?: readonly string[]): OpenOrders | undefined {
+  try { return openOrders(services, agentId, new Set(given), held && new Set(held), reached, forPart); } catch (error) {
     services.log.warn('the person\'s open lines could not be read', { agentId, error: String(error) });
     return undefined;
   }
 }
+
+/** Where parts stay: `stay` – this thread's own chat, when it is such a part –, `held` – for the main thread the chats its parts
+ *  stay in, each with the line after which they are theirs. */
+function placesOf(services: RuntimeServices, { agentId, thread }: FreshStart): { stay?: Stay; held: ReadonlyMap<string, number> } {
+  try {
+    if (thread === MAIN_THREAD) return { held: heldFrom(services.db, agentId) };
+    const stay = isSplitThread(thread) ? stayOf(services.db, thread.slice(splitThread('').length)) : undefined;
+    return { stay: stay?.agentId === agentId ? stay : undefined, held: new Map() };
+  } catch (error) {
+    services.log.warn('the chats my parts stay in could not be read', { agentId, error: String(error) });
+    return { held: new Map() };
+  }
+}
+
+const isHeld = (held: ReadonlyMap<string, number>, line: { conversationId: string; seq: number }) => line.seq > (held.get(line.conversationId) ?? Infinity);
 
 /** A text of the agent's own that a role can carry: what its live voice said, a note or an imported line keeps its label. */
 const isOwnText = (agentId: string, message: Message) =>
@@ -204,7 +230,7 @@ export const RECALLED_HEADER = 'Earlier pieces that may belong to this, from my 
 
 /** Recall's pieces as text, best first: each under its id, title and summary, its lines whole – none this turn shows already, a
  *  newer line replaced or a line twice –, a piece within PIECE_CHARS and all of them within RECALL_CHARS. */
-function recalledText(services: RuntimeServices, input: FreshStart, pieces: readonly RecallPiece[], shown: Set<string>): string | undefined {
+function recalledText(services: RuntimeServices, input: FreshStart, pieces: readonly RecallPiece[], shown: Set<string>, elsewhere: (line: RecallPiece['lines'][number]) => boolean): string | undefined {
   if (!pieces.length) return undefined;
   try {
     const replaced = replacedLines(services, input.agentId);
@@ -216,7 +242,7 @@ function recalledText(services: RuntimeServices, input: FreshStart, pieces: read
     for (const piece of pieces) {
       if (out.length >= RECALL_PIECES) break;
       const messages = piece.lines
-        .filter((line) => !shown.has(line.messageId) && !replaced.has(line.messageId) && !taken.has(line.messageId) && !(line.conversationId === unseen?.conversationId && line.seq > unseen.after))
+        .filter((line) => !shown.has(line.messageId) && !replaced.has(line.messageId) && !taken.has(line.messageId) && !elsewhere(line))
         .flatMap((line) => services.chats.message(line.messageId) ?? []);
       if (piece.kind === 'line' && !messages.length) continue; // a lone line this turn has already
       const head = piece.kind === 'line' ? '' : clip(`${piece.id} ${piece.title}${piece.text ? ` — ${piece.text}` : ''}`, PIECE_CHARS);
@@ -248,13 +274,13 @@ function recalledText(services: RuntimeServices, input: FreshStart, pieces: read
   }
 }
 
-function hitLines(services: RuntimeServices, input: FreshStart, shown: Set<string>): string | undefined {
+function hitLines(services: RuntimeServices, input: FreshStart, shown: Set<string>, elsewhere: (line: Message) => boolean): string | undefined {
   const words = input.focus?.trim().slice(0, 500);
   if (!words) return undefined;
   try {
     const replaced = replacedLines(services, input.agentId);
     const hits = services.chats.search(words, { memberId: input.agentId, limit: 40, ranked: true }).map((hit) => hit.message)
-      .filter((message: Message) => !shown.has(message.id) && !replaced.has(message.id) && !(message.conversationId === input.unseen?.conversationId && message.seq > input.unseen.after)).slice(0, HITS);
+      .filter((message: Message) => !shown.has(message.id) && !replaced.has(message.id) && !elsewhere(message)).slice(0, HITS);
     if (!hits.length) return undefined;
     const rendered = renderMessages(renderContext(services, input.agentId), hits, { images: false }).lines;
     return `Older lines that may belong to this (chat.read with query finds more):\n${rendered.map((line) => clip(line, HIT_CHARS)).join('\n')}`;

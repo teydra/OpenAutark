@@ -13,6 +13,7 @@ import { Icon } from '../../lib/ui.tsx';
 import { ActionButton, Group, Row, Select, Toggle } from '../../settings/controls.tsx';
 import { archive, changeImage, leave, parentChoices, remove, rename, setMuted, setParent, setPinned, unarchive } from '../chat-actions.ts';
 import { leaveShown } from '../leave.ts';
+import { KeepChoice } from '../KeepMessages.tsx';
 import { isTaskRoom } from '../threads.ts';
 
 /** The chat it sits under, or the top of the list; no row when there is nothing to choose. */
@@ -39,6 +40,7 @@ function Rows(props: { chat: ConversationSummary }) {
       {named && <Row label="Name"><ActionButton label="Rename" onClick={() => void rename(chat)} /></Row>}
       {named && <Row label="Image"><ActionButton label="Change" onClick={() => void changeImage(chat)} /></Row>}
       {editable && !task && <Under chat={chat} />}
+      {editable && !task && <Row label="Keep messages" hint={(chat.settings.keep ?? 'always') !== 'always' && 'Older ones are removed. The last 10 always stay.'}><KeepChoice chat={chat} /></Row>}
       {!task && leaveShown(chat, isPersonSession(), can('chats.members')) && <Row label="Leave chat"><ActionButton label="Leave" class="danger" onClick={() => void leave(chat)} /></Row>}
       {!task && can(archived ? 'chats.unarchive' : 'chats.archive') && (
         <Row label={archived ? 'Archived' : 'Archive chat'}><ActionButton label={archived ? 'Unarchive' : 'Archive'} onClick={() => void (archived ? unarchive(chat) : archive(chat))} /></Row>

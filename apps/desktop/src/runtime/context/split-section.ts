@@ -5,7 +5,8 @@
 // - 'splits', an agent's own turn while groups of its parts work – "## My parts": per group (this thread's first, others
 //   named with their chat's title) one line per part: status, model · effort · temperature, a working part's last
 //   RECENT_STEPS steps, its last note and its result's first line; above PARTS_FULL parts only working and unfinished
-//   ones, the rest as counts (shownParts); beyond ACTIVE_SHOWN groups one line each. What parts said is splits/live-lines.ts. ULTRA_NOTE stays for older messages.
+//   ones, the rest as counts (shownParts); beyond ACTIVE_SHOWN groups one line each. A part that stays with a task or chat
+//   (stay-words.ts) always has its line, however old or large its group: where, since when, whether it rests, its last line there. What parts said is splits/live-lines.ts. ULTRA_NOTE stays for older messages.
 // Owns: those texts and which sections a part leaves out. Never: carries a part's brief, decides a split's lifecycle,
 // or shows another agent's work.
 
@@ -13,10 +14,11 @@ import type { RuntimeServices } from '../contracts.ts';
 import type { SplitProgress } from '../contracts/splits.ts';
 import type { Agent } from '../../shared/model/org.ts';
 import type { AgentActivity, RunItem } from '../../shared/model/runs.ts';
-import { HUMAN_ID } from '../../shared/ids.ts';
 import { ACTIVE_SHOWN, TOLD_ORIGIN, isSplitThread, splitThread, type SplitGroupView, type SplitView } from '../../shared/model/splits.ts';
-import { displayTitle, excerpt } from '../../shared/text/chat-names.ts';
+import { excerpt } from '../../shared/text/chat-names.ts';
 import { answerOf } from '../splits/results.ts';
+import { stayOf } from '../splits/stays.ts';
+import { chatTitle, lastSaid, stayingParts, staysSince, type StayServices, type StayingPart } from './stay-words.ts';
 
 /** Sections a part's turn leaves out: its origin's own work, and the receipts its origin is told once (context/read-receipts.ts). */
 export const SPLIT_SKIP: ReadonlySet<string> = new Set(['quests', 'people-lists', 'related', 'read']);
@@ -37,20 +39,29 @@ export function ultraNote(message: { authorKind?: string; meta?: { ultra?: unkno
 export const PART_STANDS = 'All of my standing text holds here as in my own turns: I carry the piece to its end the way I would. '
   + 'What my brief leaves open I decide; a limit it names is my origin\'s word.';
 
-/** A split turn's facts as the split service has them (both absent when it does not know the split). */
-export interface SplitFacts { split?: SplitView; group?: SplitGroupView }
+/** A split turn's facts as the split service has them (both absent when it does not know the split); `stay`: where it stays and since when. */
+export interface SplitFacts { split?: SplitView; group?: SplitGroupView; stay?: string }
 
 /** The facts of a split's thread; undefined for every other thread. */
-export function splitFacts(services: Pick<RuntimeServices, 'splits' | 'log'>, thread: string | undefined): SplitFacts | undefined {
+export function splitFacts(services: StayServices & Pick<RuntimeServices, 'log'>, thread: string | undefined): SplitFacts | undefined {
   if (!thread || !isSplitThread(thread)) return undefined;
   try {
     const found = services.splits?.get(thread.slice(splitThread('').length));
-    return found ? { split: found.split, group: found.group } : {};
+    const stay = found && services.db ? stayOf(services.db, found.split.id) : undefined;
+    return found ? { split: found.split, group: found.group, ...(stay ? { stay: staysSince(services, stay) } : {}) } : {};
   } catch (error) {
     services.log?.debug('split facts unavailable', { thread, error: String(error) });
     return {};
   }
 }
+
+const TELLS = 'What would change another\'s piece I tell them as soon as I see it (`agents.split_tell`).';
+/** Where a part's work goes when it ends with this turn, and that it may take a place itself (owner 25.12.2026: "or when they self want to") … */
+const ENDS = 'My result goes back to my origin the moment I end, also while my other parts still work: finished, with what shows it, or not finished, with what is missing. My last step is `agents.split_tell` {to: "origin", end, text}: end "wake" when my result lets my origin start or decide something now, "quiet" when it only counts beside the others. What a chat should see now I post there myself.'
+  + ' Only when my piece goes on in one task or chat for days do I stay there instead of ending: `agents.split_tell` {to: "origin", stay: "<its id>"}, and new lines there come to me.';
+/** … and when it stays with a task or chat. */
+const staysOn = (place: string) => `I stay with ${place}: new lines there come to me and not to my origin, and my answer goes out there with \`chat.send\`, because nobody reads my last words. Whoever writes there writes to all of me, and only I see it. So a line beside my piece gets its answer too, also when my brief holds me to one job: I give it myself, or where I cannot, I ask my origin (\`agents.split_tell\` {to: "origin", text}) and say there what comes of it. When a turn is over I rest until something new comes. `
+  + 'When the work there is over I end myself: `agents.split_tell` {to: "origin", end, text}, end "wake" when my origin can start or decide something with it now, else "quiet"; text is my result and names the lines there that hold for longer.';
 
 /** The 'split' section of a part's turn: which piece of the whole is mine, who has the rest, and where my work goes. */
 export function splitSection(facts: SplitFacts): string {
@@ -62,7 +73,7 @@ export function splitSection(facts: SplitFacts): string {
     `## My part #${split.idx} of ${split.of}`,
     `This turn is a part of me that owns ${piece}${group?.goal ? ` (the whole: ${excerpt(group.goal, 400)})` : ''}; my origin${others.length ? ' and my other parts carry' : ' carries'} the rest. ${PART_STANDS}`,
     ...(others.length ? [`My other parts: ${others.join('; ')}.`] : []),
-    'What would change another\'s piece I tell them as soon as I see it (`agents.split_tell`). My result goes back to my origin the moment I end, also while my other parts still work: finished, with what shows it, or not finished, with what is missing. My last step is `agents.split_tell` {to: "origin", end, text}: end "wake" when my result lets my origin start or decide something now, "quiet" when it only counts beside the others. What a chat should see now I post there myself.',
+    `${TELLS} ${facts.stay ? staysOn(facts.stay) : ENDS}`,
     split.worktree
       ? `I work in my own git worktree${split.branch?.name ? ` (branch ${split.branch.name})` : ''} and leave my changes uncommitted: the app commits them on that branch when I end, and my origin merges it.`
       : 'We share the working folder, so I keep to the files of my part.',
@@ -76,23 +87,7 @@ const LINE_CHARS = 640;
 /** A working part's newest steps shown here (owner 13.11.2026: "was die gerade sagen … nicht Kontext überfüllt"). */
 export const RECENT_STEPS = 3;
 
-type ActiveServices = Pick<RuntimeServices, 'splits'> & Partial<Pick<RuntimeServices, 'chats' | 'org' | 'settings' | 'people' | 'runs' | 'dispatcher' | 'tasks'>>;
-
-/** A chat's title as this agent sees it (shared/text/chat-names.ts displayTitle; a task's own thread by its task); 'another chat' when it cannot be read. */
-function chatTitle(services: ActiveServices, agentId: string, conversationId: string): string {
-  try {
-    const task = services.tasks?.get(conversationId); // a task's room: a task has its id
-    if (task) return task.title;
-    const chat = services.chats?.get(conversationId);
-    if (!chat) return 'another chat';
-    const human = (() => { try { return services.settings?.get().profile.name?.trim() || 'the CEO'; } catch { return 'the CEO'; } })();
-    const nameOf = (id: string) => (id === HUMAN_ID ? human : services.org?.get(id)?.name ?? services.people?.get(id)?.name);
-    const members = (services.chats?.members(conversationId) ?? []).filter((member) => !member.leftAt);
-    return displayTitle(chat, members, agentId, nameOf) || 'Untitled chat';
-  } catch {
-    return 'another chat';
-  }
-}
+type ActiveServices = StayServices & Partial<Pick<RuntimeServices, 'runs' | 'dispatcher'>>;
 
 /** B-080: where a group was split, when that is not this turn's thread – '' for this thread (and for this chat's other threads). */
 function splitWhere(services: ActiveServices, agentId: string, group: SplitProgress, thread: string, conversationId: string | undefined): string {
@@ -101,10 +96,11 @@ function splitWhere(services: ActiveServices, agentId: string, group: SplitProgr
   return ' (split outside a chat)';
 }
 
-/** How far a group is, in a few words. */
-function groupState(group: SplitProgress): string {
+/** How far a group is, in a few words (`rest`: how many of its parts rest where they stay). */
+function groupState(group: SplitProgress, rest: number): string {
+  const waiting = group.waiting - rest;
   return group.status === 'pending' ? `${group.parts} parts, not started yet (they start when the turn that split them ends)`
-    : `${group.done} of ${group.parts} done, ${group.running} running${group.waiting ? `, ${group.waiting} not started yet` : ''}${group.ended ? `, ${group.ended} did not finish` : ''}`;
+    : `${group.done} of ${group.parts} done, ${group.running} running${rest ? `, ${rest} at rest` : ''}${waiting ? `, ${waiting} not started yet` : ''}${group.ended ? `, ${group.ended} did not finish` : ''}`;
 }
 
 function partStatus(part: SplitView): string {
@@ -115,6 +111,14 @@ function partStatus(part: SplitView): string {
     case 'done': return 'done';
     default: return `${part.status}${part.error ? ` (${excerpt(part.error, 80)})` : ''}`;
   }
+}
+
+const restsNow = (part: StayingPart): boolean => part.split.status === 'queued' && part.stay.rests;
+
+/** A part that stays somewhere: where and since when, and what it does there now. */
+function stayStatus(services: ActiveServices, part: StayingPart): string {
+  const now = part.split.status === 'running' ? 'works now' : restsNow(part) ? 'rests' : partStatus(part.split);
+  return `stays with ${staysSince(services, part.stay)}, ${now}`;
 }
 
 /**
@@ -148,9 +152,11 @@ function partActivity(services: ActiveServices, part: SplitView): string[] {
   return out;
 }
 
-/** One line of "My parts" (`live`: the part's activity row while its turn runs). */
-function partLine(services: ActiveServices, part: SplitView, live: AgentActivity | undefined): string {
-  const facts = [partStatus(part), partModel(part, live), ...partActivity(services, part)].filter(Boolean);
+/** One line of "My parts" (`live`: the part's activity row while its turn runs; `staying`: its place, when it stays somewhere). */
+function partLine(services: ActiveServices, part: SplitView, live: AgentActivity | undefined, staying: StayingPart | undefined): string {
+  const said = staying && lastSaid(services, staying.stay);
+  const facts = [staying ? stayStatus(services, staying) : partStatus(part), partModel(part, live), ...partActivity(services, part),
+    ...(said ? [`last said there: "${excerpt(said, 140)}"`] : [])].filter(Boolean);
   return excerpt(`- #${part.idx} ${excerpt(part.title, 80)} – ${facts.join(' · ')}`, LINE_CHARS);
 }
 
@@ -174,13 +180,14 @@ function foldedState(part: SplitView): string {
 
 /**
  * 08.12.2026: which parts of a group get their own line – every part in a group up to PARTS_FULL; in a bigger one the
- * parts that need me (working, ended without finishing; NEEDS_SHOWN at most) – and the rest as one count line per state.
+ * parts that need me (working, ended without finishing; NEEDS_SHOWN at most) and those that stay somewhere (`staying`, by
+ * id) – and the rest as one count line per state.
  */
-export function shownParts(parts: readonly SplitView[]): { full: SplitView[]; folded?: string } {
+export function shownParts(parts: readonly SplitView[], staying: ReadonlyMap<string, unknown> = new Map()): { full: SplitView[]; folded?: string } {
   if (parts.length <= PARTS_FULL) return { full: [...parts] };
   const working = parts.filter((part) => part.status === 'running');
   const unfinished = parts.filter((part) => part.status !== 'running' && foldedState(part) === 'did not finish');
-  const picked = new Set([...working, ...unfinished].slice(0, NEEDS_SHOWN).map((part) => part.id));
+  const picked = new Set([...[...working, ...unfinished].slice(0, NEEDS_SHOWN), ...parts.filter((part) => staying.has(part.id))].map((part) => part.id));
   const full = parts.filter((part) => picked.has(part.id));
   const counts = new Map<string, number>();
   for (const part of parts) if (!picked.has(part.id)) counts.set(foldedState(part), (counts.get(foldedState(part)) ?? 0) + 1);
@@ -202,15 +209,23 @@ export function activeSplitsLine(services: ActiveServices, agentId: string, thre
   if (!groups.length) return '';
   let live: AgentActivity[] = [];
   try { live = services.dispatcher?.activity() ?? []; } catch { live = []; }
-  const head = (group: SplitProgress) => `Group ${group.id} "${excerpt(group.goal, 120)}"${splitWhere(services, agentId, group, thread, conversationId)} – ${groupState(group)}`;
+  const staying = new Map(stayingParts(services, agentId).map((part) => [part.split.id, part]));
+  const line = (part: SplitView) => partLine(services, part, live.find((item) => item.split?.id === part.id), staying.get(part.id));
+  const staysOf = (group: SplitProgress) => [...staying.values()].filter((part) => part.group.id === group.id);
+  const head = (group: SplitProgress) => `Group ${group.id} "${excerpt(group.goal, 120)}"${splitWhere(services, agentId, group, thread, conversationId)} – ${groupState(group, staysOf(group).filter(restsNow).length)}`;
   const blocks = groups.map((group) => {
     let view: SplitGroupView | undefined;
     try { view = services.splits?.list({ groupId: group.id, limit: 1 })[0]; } catch { view = undefined; }
-    const { full, folded } = shownParts(view?.splits ?? []);
-    return [`${head(group)}:`, ...full.map((part) => partLine(services, part, live.find((item) => item.split?.id === part.id))), ...(folded ? [folded] : [])].join('\n');
+    const { full, folded } = shownParts(view?.splits ?? [], staying);
+    return [`${head(group)}:`, ...full.map(line), ...(folded ? [folded] : [])].join('\n');
   });
-  const others = all.slice(ACTIVE_SHOWN).map(head);
-  if (others.length > GROUPS_NAMED) others.splice(GROUPS_NAMED, others.length, `+ ${others.length - GROUPS_NAMED} more groups`);
+  const older = all.slice(ACTIVE_SHOWN);
+  const named = older.filter((group, at) => at < GROUPS_NAMED || staysOf(group).length); // a part that stays is seen from however old a group
+  const others = named.map((group) => {
+    const kept = staysOf(group).map((part) => line(part.split));
+    return kept.length ? `${head(group)}:\n${kept.join('\n')}` : head(group);
+  });
+  if (older.length > named.length) others.push(`+ ${older.length - named.length} more groups`);
   if (others.length) blocks.push(...others, 'agents.split_results {"group"} shows one of these groups.');
   // A header, so a resumed session's delta names it "My parts" (agents/volatile-delta.ts sectionTitle).
   return `${ACTIVE_HEADER}\n${blocks.join('\n')}\n${ACTIVE_TAIL}`;

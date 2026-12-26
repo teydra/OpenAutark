@@ -75,10 +75,10 @@ test("a meeting reaches a second person as a meeting: in her Meetings with its l
   const rows = await anna.client.call<ConversationSummary[]>('chats.list');
   const meetings = roomList(rows, { query: '', title: (chat) => chat.title });
   assert.deepEqual(meetings.map((chat) => chat.id), [weekly, COMPANY_ROOM_ID], 'both are in her Meetings, in the chat list\'s order: the one with a newer line first');
-  assert.deepEqual(meetings[0].settings, { room: true, outsideLink: link }, 'nothing of the owner\'s own choices comes along');
+  assert.deepEqual(meetings[0].settings, { room: true, outsideLink: link, keep: 'month' }, 'nothing of the owner\'s own choices comes along; how long messages stay is everyone\'s to know');
   assert.ok(meetings[0].unread > 0, 'her unread lines stand on the meeting');
   const seen = (id: string) => viewSummary(anna.person.id, r.chats.summary(id), { unread: 0, from: 0 }).settings;
-  assert.deepEqual(seen(COMPANY_ROOM_ID), { room: true, everyone: true }, 'she sees that everyone is invited');
+  assert.deepEqual(seen(COMPANY_ROOM_ID), { room: true, everyone: true, keep: 'month' }, 'she sees that everyone is invited');
   const plain = findOrCreateDirect(r.services, 'human', anna.person.id, { createdBy: 'human' });
   assert.equal('room' in seen(plain), false, 'a chat stays a chat');
 });
