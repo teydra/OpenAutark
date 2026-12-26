@@ -16,7 +16,7 @@ const STAYS = 5;
 const FRONT_LOOKS = 8;
 
 /** `refused`: Android has it not on a second screen; `elsewhere`: it came up in front of the person; `front`: the app it led on to;
- *  `stateUnknown`: its app shows, but the page that showed before the start does too. */
+ *  `stateUnknown`: a window shows, but the requested page could not be confirmed. */
 export interface EntryOpened { opened?: string; front?: string; stateUnknown?: boolean; elsewhere?: string; nothing?: string; refused?: string }
 
 export interface EntryDeps {
@@ -52,13 +52,16 @@ export async function openEntry(entry: PhoneEntry, { display, start, adb, state,
   if ('refused' in started) return { refused: started.refused };
   let shows: string | undefined;
   const enough = entry.kind === 'settings' ? STAYS : 1;
-  // A page of an app that showed already is proven by another activity only: one that closed itself leaves the old one there again.
-  const again = (entry.kind === 'settings' || entry.kind === 'shortcut') && before.package === started.package;
+  // PhoneDisplay.state omits both fields on an empty screen. Empty strings mean a window whose app Android could not name.
+  const empty = before.package === undefined && before.activity === undefined;
+  const page = entry.kind === 'settings' || entry.kind === 'shortcut';
+  const again = page && !empty && (!before.package || before.package === started.package);
   for (let look = 0, seen = 0, old = 0; look < LOOKS + seen + old; look++) {
     await pause();
     const now = await top();
-    shows = now.package;
-    const same = again && now.activity === before.activity;
+    shows = now.package ?? (now.activity === undefined ? undefined : '');
+    // A page can close itself and leave the old one there again. Only two known, different activities rule that out.
+    const same = again && (!before.package || !before.activity || !now.activity || now.activity === before.activity);
     seen = shows === started.package && !same ? seen + 1 : 0;
     old = shows === started.package && same ? old + 1 : 0;
     if (seen === enough) return { opened: started.package };
@@ -67,6 +70,6 @@ export async function openEntry(entry: PhoneEntry, { display, start, adb, state,
   }
   // A place has no app of its own: the person's home screen in front of them is theirs, not this one gone astray.
   if (app !== undefined && await held() === started.package) return { elsewhere: started.package };
-  if (shows === started.package) return { opened: started.package, stateUnknown: true }; // it still changed at the last look
+  if (shows === '' || shows === started.package) return { opened: started.package, stateUnknown: true }; // it still changed at the last look
   return shows !== undefined && shows !== before.package ? { opened: started.package, front: shows } : { nothing: started.package };
 }

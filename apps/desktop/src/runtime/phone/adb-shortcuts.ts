@@ -120,7 +120,7 @@ const TEXT_END = /, resId=-?\d+\[[^\]]*\]$/;
 
 /** Enabled shortcuts whose last intent – the one that shows – stands in the answer whole. An app's text may have several lines; only its first is
  *  read, as the label, and the next entry begins after its end. */
-export function parseShortcuts(out: string): Shortcut[] {
+export function parseShortcuts(out: string, incomplete?: () => void): Shortcut[] {
   const found: Shortcut[] = [];
   let pkg = '';
   let now: { id: string; off: boolean; label?: string } | undefined;
@@ -133,7 +133,10 @@ export function parseShortcuts(out: string): Shortcut[] {
     if (line.startsWith('ShortcutInfo {')) {
       const [, id, flags] = /^ShortcutInfo \{id=(.*), flags=0x[0-9a-f]+ \[(.*?)\]/s.exec(line) ?? [];
       now = id === undefined ? undefined : { id, off: /Dis/.test(flags) }; // Android writes the flags in one word: DisMan
-      if (!now) pkg = ''; // an id of several lines: where it ends does not show, so the rest of this app is left out
+      if (!now) { // an id of several lines: where it ends does not show, so the rest of this app is left out
+        incomplete?.();
+        pkg = '';
+      }
       continue;
     }
     const [, name, words] = /^(shortLabel|longLabel|disabledMessage)=(.*)$/s.exec(line) ?? [];
@@ -151,10 +154,10 @@ export function parseShortcuts(out: string): Shortcut[] {
   return found;
 }
 
-/** The last intent; undefined: it has data or extras, calls, or leaves its app. */
+/** The last intent; undefined: it has data, an identifier or extras, calls, or leaves its app. */
 function startOfDump(line: string, pkg: string): Pick<Shortcut, 'target' | 'start'> | undefined {
   const [, words] = /Intent \{ ([^{}]*) \}\/null\]$/.exec(line) ?? [];
-  if (words === undefined || !PACKAGE.test(pkg) || /(^| )dat=|\(has /.test(words)) return undefined;
+  if (words === undefined || !PACKAGE.test(pkg) || /(^| )(dat|id)=|\(has /.test(words)) return undefined;
   const word = (name: string) => new RegExp(`(?:^| )${name}=(\\S+)`).exec(words)?.[1];
   const [, owner, activity] = COMPONENT.exec(word('cmp') ?? '') ?? [];
   const action = word('act');
@@ -230,7 +233,7 @@ export async function startOf(entry: PhoneEntry, run: (command: string) => Promi
   /** What the phone says now; one that gives no answer has not said that the entry is gone. */
   const sure = async (questions: string[]): Promise<string> => {
     const said = await run([...questions, 'true'].join('\n'));
-    if (!answered(questions, said)) throw new WorkforceError('unavailable', 'The phone did not answer whether it still has this entry; nothing was opened. The same call again asks it once more.');
+    if (!answered(questions, said)) throw new WorkforceError('unavailable', 'The phone did not answer whether it still has this entry; nothing was opened. Try once more after a pause. If the phone still does not answer, use the menus instead.');
     return said;
   };
   const isOpen = async (item: Pick<Shortcut, 'target'>): Promise<boolean> => openShortcuts([item], await sure(LIST.targets([item]))).length > 0;
@@ -258,7 +261,9 @@ export async function startOf(entry: PhoneEntry, run: (command: string) => Promi
   if (!PACKAGE.test(entry.package)) throw new WorkforceError('bad_request', 'This is no app package.');
   const told = entry.intent === undefined ? undefined : ownIntent(entry.intent, entry.package);
   if (told !== undefined && await isOpen({ target: componentOf(told) })) return start([shQuote(told)], entry.package);
-  const now = parseShortcuts(await sure([dump(entry.package)])).find((item) => item.package === entry.package && item.id === entry.id);
+  let incomplete = false;
+  const now = parseShortcuts(await sure([dump(entry.package)]), () => { incomplete = true; }).find((item) => item.package === entry.package && item.id === entry.id);
+  if (!now && incomplete) throw new WorkforceError('unavailable', 'The phone gave an incomplete list. This shortcut could not be checked; nothing was opened.');
   if (now && await isOpen(now)) return start(now.start, entry.package);
   if (display !== undefined && told === undefined) return { refused: 'Android tells ADB too little about this shortcut to start it on a second screen.' };
   throw new WorkforceError('not_found', 'The app no longer offers this shortcut. phone.shortcuts lists what it has now.');
