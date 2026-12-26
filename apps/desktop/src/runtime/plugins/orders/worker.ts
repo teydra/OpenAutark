@@ -19,6 +19,7 @@ import { isCeo, severalCeos } from '../../company/rules.ts';
 import type { Logger } from '../../contracts.ts';
 import type { Numbers } from '../../numbers/types.ts';
 import type { Plugins } from '../service.ts';
+import { WaitingForFolder } from '../store/ordered.ts';
 import type { PluginStore } from '../store/service.ts';
 import { OrderChoice } from './choice.ts';
 import { OrderMet } from './met.ts';
@@ -325,6 +326,7 @@ export class OrderWorker {
     if (wait && this.deps.now() < wait.at) { this.retryAt(wait.at); return { is: 'later' }; }
     try { return await this.do(held); } catch (error) {
       this.going = undefined;
+      if (error instanceof WaitingForFolder) return this.later();
       if (order.want === 'remove' && heldFolder(error)) return this.later();
       const removed = this.deps.rows.met(order) && !await this.met.folderOf(order.plugin) && !this.deps.store.aside(order.plugin); // under the store's hands
       if (removed || error instanceof CountsNoMore || this.isOver(order)) return { is: 'again' }; // a no takes no other word in its place

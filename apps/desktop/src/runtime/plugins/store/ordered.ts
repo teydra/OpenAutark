@@ -1,6 +1,6 @@
 // What the store (service.ts) and the orders between PCs (plugins/orders) say to each other about an install: what an order
 // asks for, what a step that also means other PCs came to, and why a PC could not install it as it was ordered.
-// Owns: these three shapes. Never: installs, or decides whether an order counts (orders/rules.ts).
+// Owns: these shapes. Never: installs, or decides whether an order counts (orders/rules.ts).
 
 import { WorkforceError } from '../../../shared/errors.ts';
 import type { PluginParts } from '../../../shared/model/plugin-access.ts';
@@ -28,6 +28,9 @@ export interface ForOthers {
   /** The folder on this PC, when it was meant too. */
   plugin?: string;
 }
+
+/** The preceding update left the old folder aside. Try the order once it is back. */
+export class WaitingForFolder extends Error {}
 
 /** This PC could install the plugin, but not as it was ordered. */
 export class NotAsOrdered extends WorkforceError {

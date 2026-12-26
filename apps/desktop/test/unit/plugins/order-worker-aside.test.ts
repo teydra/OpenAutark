@@ -22,20 +22,21 @@ const over = (one: Pc, order: Order) => until(`${order.id} is over`, () => ['don
 const how = (one: Pc, order: Order) => { const { stage, why } = one.rows.note(order) ?? {}; return [one.here(), stage, why]; };
 
 /** No other event is needed to look again. A failure is an answer too, so it fails the assertion without a timeout. */
-async function waits(one: Pc, order: Order): Promise<void> {
+async function waits(one: Pc, order: Order, stage?: 'works'): Promise<void> {
   const timers = one.worker as unknown as { retry?: NodeJS.Timeout };
   await until('a retry is set', () => !!timers.retry || ['done', 'failed', 'ended'].includes(one.rows.note(order)?.stage ?? ''));
   assert.ok(timers.retry);
-  assert.equal(one.rows.note(order), undefined);
+  assert.equal(one.rows.note(order)?.stage, stage);
 }
 
 /** Cleo's PC with the clock a CEO ordered; the next update after `breaks()` ends with the earlier folder put away. */
 async function withClock(t: TestContext) {
   let stopAt = '';
   const one = await pc(t, 'cleo-1', { store: { step: (at) => { if (at === stopAt) { stopAt = ''; throw new Crash('held'); } } } });
-  await one.stands(one.send(one.s.put(CLOCK, PAGE), COMPANY, 'human'), 'done');
+  const first = one.s.put(CLOCK, PAGE);
+  await one.stands(one.send(first, COMPANY, 'human'), 'done');
   await rest();
-  return { one, breaks: (at = 'move') => { stopAt = at; } };
+  return { one, first, breaks: (at = 'move') => { stopAt = at; } };
 }
 
 for (const want of ['install', 'remove', 'pause', 'resume'] as const) {
@@ -58,30 +59,33 @@ for (const want of ['install', 'remove', 'pause', 'resume'] as const) {
   });
 }
 
-test('a removal that stands in line behind an update that breaks off is done once the folder is back', async (t) => {
-  const { one, breaks } = await withClock(t);
-  const later = one.s.put(CLOCK, LATER);
-  one.w.state.ahead += 2 * 60 * 60_000; // the store looks at the newer list
-  const { shown } = await look(one.w, CLOCK);
-  let free = (): void => undefined;
-  let queued = false;
-  void one.w.store.inTurn(CLOCK, () => new Promise<void>((resolve) => { free = resolve; }));
-  breaks();
-  const update = assert.rejects(one.w.store.install(CLOCK, CLICK, { shown, agreed: true }), Crash);
-  const inTurn = one.w.store.inTurn.bind(one.w.store);
-  one.w.store.inTurn = (id, work) => { queued = true; return inTurn(id, work); };
-  const order = one.send(later, COMPANY, 'human', { want: 'remove' });
-  await until('the removal stands in line', () => queued);
-  free();
-  await update;
-  await waits(one, order);
-  assert.equal(one.here(), false);
-  await one.w.store.tick();
-  one.worker.poke();
-  await over(one, order);
-  await rest();
-  assert.deepEqual(how(one, order), [false, 'done', undefined]);
-});
+for (const want of ['remove', 'install'] as const) {
+  test(`an order to ${want} the earlier version queued behind an interrupted update waits for the folder to come back`, async (t) => {
+    const { one, first, breaks } = await withClock(t);
+    const later = one.s.put(CLOCK, LATER);
+    one.w.state.ahead += 2 * 60 * 60_000; // the store looks at the newer list
+    const { shown } = await look(one.w, CLOCK);
+    assert.equal(shown, later.hash);
+    let free = (): void => undefined;
+    let queued = false;
+    void one.w.store.inTurn(CLOCK, () => new Promise<void>((resolve) => { free = resolve; }));
+    breaks();
+    const update = assert.rejects(one.w.store.install(CLOCK, CLICK, { shown, agreed: true }), Crash);
+    const inTurn = one.w.store.inTurn.bind(one.w.store);
+    one.w.store.inTurn = (id, work) => { queued = true; return inTurn(id, work); };
+    const order = one.send(first, COMPANY, 'human', { want });
+    try { await until('the order stands in line', () => queued); } finally { free(); }
+    await update;
+    await waits(one, order, want === 'install' ? 'works' : undefined);
+    assert.equal(one.here(), false);
+    await one.w.store.tick();
+    one.worker.poke();
+    await over(one, order);
+    await rest();
+    assert.deepEqual(how(one, order), [want === 'install', 'done', undefined]);
+    if (want === 'install') assert.equal((await one.w.store.folderOf(CLOCK))?.hash, first.hash);
+  });
+}
 
 test('a folder that gets another name while its removal stands in line is removed all the same', async (t) => {
   const { one } = await withClock(t);

@@ -22,7 +22,7 @@ import { accessIn, checkAccess, devicesIn, grown } from './access.ts';
 import { markOf, type StoreFile } from './files-list.ts';
 import { isExactly } from './folder-files.ts';
 import { isStoreId, nameOf, ownerOf, STORE_NS, StoreLists, type StoreEntry, type TakenOut } from './list.ts';
-import { NotAsOrdered, type ForOthers, type OrderedInstall } from './ordered.ts';
+import { NotAsOrdered, WaitingForFolder, type ForOthers, type OrderedInstall } from './ordered.ts';
 import { bringAlong, keptOf } from './own-files.ts';
 import { StoreRecords, type StoreRecord } from './record.ts';
 import { FilesGone, KEPT_MS, SideFolders, type Side } from './side.ts';
@@ -283,6 +283,8 @@ export class PluginStore {
   }
 
   private async byOrder(id: string, order: OrderedInstall): Promise<string> {
+    // An update ahead of this order may have put away exactly the version it asks for, even if the list has moved on.
+    if (this.aside(id) && !await this.records.folderOf(id)) throw new WaitingForFolder();
     await this.lists.look();
     await this.lists.lookOut();
     this.takeOut();
