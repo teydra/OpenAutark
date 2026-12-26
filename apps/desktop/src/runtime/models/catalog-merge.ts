@@ -39,7 +39,8 @@ const SPECIALTIES: ReadonlySet<string> = new Set(['decision', 'embeddings', ...M
 export const DECISION_NAME = /^(nimble|tev1|jev|pplx-decider|strands-decider|clef|clef-flash|laya|kev|d1|elephant|mammoth|julia|lev|openjev)([:\-_.]|$)/;
 /** The kind of a call model (gpt-realtime, Gemini Live): it only streams a conversation, a written turn sent to it is refused. */
 const REALTIME = 'realtime';
-const EMBEDDING_NAME = /(embed|rerank|^bge-|^e5-|^gte-)/;
+/** Embedding and reranking models by name; all-minilm, all-mpnet, paraphrase-multilingual and multilingual-e5 do not say "embed" (8.1.39). */
+const EMBEDDING_NAME = /(embed|rerank|minilm|mpnet|^paraphrase-|^bge-|(^|-)e5-|^gte-)/;
 /** Media function model names (bare, lower case) as OpenAI-compatible /models listings report them.
  *  B-058: Nano Banana and Z-Image images, Gemini Omni / Grok Imagine and other video families, ElevenLabs
  *  (eleven_* speech, scribe_* transcription), Groq's Orpheus speech (never chat; listings drop it, UNUSABLE_NAME), Stable Audio
