@@ -68,6 +68,9 @@ export class AnswerNotices {
     const sender = this.other(from);
     const own = ownChats(s);
     if (!sender || !own?.several || own.me === sender || own.inChat(conversationId) !== own.me) return;
+    // Remember admission, not display: a duplicate after expiry or disconnect is not a new answer.
+    if (this.seen.size >= LIMIT) this.seen.delete(this.seen.values().next().value!);
+    this.seen.add(id);
     if (this.pending.size >= LIMIT) this.pending.delete(this.pending.keys().next().value!);
     this.pending.set(id, { from, id, conversationId, l, sender, owner: own.me, until: s.clock.now() + 60_000 });
     this.check(id);
@@ -97,8 +100,6 @@ export class AnswerNotices {
     if (m.silent && !named) return;
     const level = chat.settings.notifications;
     const kind = messageLevel(m) === 'important' || (named && level === 'mentions') ? 'important' : 'reply';
-    if (this.seen.size >= LIMIT) this.seen.delete(this.seen.values().next().value!);
-    this.seen.add(id);
     if (!levelAllows(level, kind)) return;
     s.notifications.notify({
       kind, conversationId, taskId: m.taskId,

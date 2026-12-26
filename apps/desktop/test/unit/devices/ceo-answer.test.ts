@@ -71,8 +71,8 @@ test('the row can arrive first: only its live hint counts, and the receiving PC 
   assert.deepEqual(asker.h.notified.map(n => [n.title, n.body]), [['Otto', 'Five']]);
 });
 
-test('a late row is history, not a fresh answer; the next live answer still rings', async (t) => {
-  const { make } = company(t);
+for (const why of ['expiry', 'disconnect']) test('a late row stays history after ' + why + ', even with a repeated hint', async (t) => {
+  const { net, make } = company(t);
   const host = make('dev_host', 1);
   const asker = make('dev_asker', 2);
   link(host, asker);
@@ -81,16 +81,30 @@ test('a late row is history, not a fresh answer; the next live answer still ring
   say(asker, chat, 'Check this');
   await settled();
   const changed = asker.handlers.get(CHANGED_METHOD)!;
+  let hint: unknown;
   asker.handlers.set(CHANGED_METHOD, async (params, from) => {
-    const result = await changed(params, from);
-    if (params && typeof params === 'object' && 'answer' in params) asker.h.clock.advance(120_000);
+    const result = changed(params, from);
+    if (params && typeof params === 'object' && 'answer' in params) {
+      hint = params;
+      if (why === 'expiry') asker.h.clock.advance(120_000);
+      else net.part(host, asker);
+    }
     return result;
   });
   say(host, chat, 'Late', AGENT);
   await settled();
+  assert.ok(hint);
+  asker.handlers.set(CHANGED_METHOD, changed);
+  if (why === 'disconnect') {
+    net.together(host, asker);
+    host.sync.core.online(asker.id);
+    asker.sync.core.online(host.id);
+    await settled();
+  }
   assert.deepEqual(lines(asker, chat).at(-1), [AGENT, 'Late']);
   assert.equal(asker.h.notified.length, 0);
-  asker.handlers.set(CHANGED_METHOD, changed);
+  await changed(hint, host.id);
+  assert.equal(asker.h.notified.length, 0, 'a duplicate cannot restart the wait');
   say(host, chat, 'On time', AGENT);
   await settled();
   assert.deepEqual(asker.h.notified.map(n => n.body), ['On time']);
