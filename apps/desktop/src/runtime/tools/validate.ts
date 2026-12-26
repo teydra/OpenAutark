@@ -122,8 +122,8 @@ function check(value: unknown, schema: Schema, path: string, errors: string[], s
     const takes = Object.keys(properties);
     for (const [key, item] of Object.entries(record)) {
       const childPath = path ? `${path}.${key}` : key;
-      if (properties[key]) {
-        if (item !== undefined) check(item, properties[key], childPath, errors, subject);
+      if (Object.hasOwn(properties, key)) { // its own: `constructor` and `__proto__` are names like any other
+        if (item !== undefined) check(item, properties[key]!, childPath, errors, subject);
       } else if (schema.additionalProperties === false) {
         errors.push(`${childPath}: unknown property – ${path ? `${path} takes` : `${subject} takes`} ${takes.length ? takes.join(', ') : 'none'}`);
       } else if (schema.additionalProperties && typeof schema.additionalProperties === 'object') {
@@ -178,7 +178,7 @@ export function coerce(value: unknown, schema: JsonSchema): unknown {
   const record = value as Record<string, unknown>;
   let next: Record<string, unknown> | undefined;
   for (const [key, item] of Object.entries(record)) {
-    const child = s.properties?.[key] ?? (typeof s.additionalProperties === 'object' ? s.additionalProperties : undefined);
+    const child = (s.properties && Object.hasOwn(s.properties, key) ? s.properties[key] : undefined) ?? (typeof s.additionalProperties === 'object' ? s.additionalProperties : undefined);
     if (!child) continue;
     const changed = coerce(item, child);
     if (changed !== item) (next ??= { ...record })[key] = changed;

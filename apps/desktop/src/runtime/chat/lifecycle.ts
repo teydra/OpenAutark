@@ -45,7 +45,9 @@ export interface ChatCore {
 
 const OPEN: TaskStatus[] = ['open', 'waiting'];
 /** Saved mini-app state (rpc/handlers/blocks.ts STATE_NS). */
-const BLOCK_STATE = 'block_state';
+export const BLOCK_STATE = 'block_state';
+/** Per chat: messages from before this time went from this PC as old (chat/old-lines.ts). */
+export const OLD_GONE = 'old_lines_gone';
 
 export function archiveConversation(core: ChatCore, conversation: Conversation): void {
   conversation.archivedAt = core.s.clock.now();
@@ -113,6 +115,7 @@ export function removeConversation(core: ChatCore, id: string): void {
     core.s.db.run(`UPDATE schedules SET conversation_id = NULL WHERE conversation_id = ? AND kind <> 'message' AND task_id IS NOT NULL`, [id]);
     if (canReclaim(core.s.files)) takes = chatAppTakes(core.s.db, id);
     for (const ns of [BLOCK_STATE, APP_FILES_NS]) core.s.db.run(`DELETE FROM kv WHERE ns = ? AND ${OF_CHAT_MESSAGE}`, [ns, id]);
+    new KvRepo(core.s.db).delete(OLD_GONE, id);
     core.convs.delete(id);
   });
   queueReclaim(core.s.files, takes);

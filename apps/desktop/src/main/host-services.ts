@@ -71,6 +71,7 @@ export interface HostServicesDeps extends TimerHooks {
   pdf?(html: string): Promise<Uint8Array>;
   meeting?(ask: Args<'meeting'>): Promise<Result<'meeting'>>; // 19.12.2026: main/meeting-window.ts
   picture?(ask: Args<'picture'>): Promise<Result<'picture'>>; // 22.12.2026: main/picture-window.ts
+  look?(ask: Args<'plugin.look'>): Promise<Result<'plugin.look'>>; // 25.12.2026: main/plugin-look.ts
   macRights?(need: MacRight): void; // 22.12.2026: main/mac-rights/rights.ts
   /** B-055: agents in the person's side browser (main/side-driver); missing = 'unavailable'. */
   sideBrowser?: (call: SideBrowserCall) => Promise<SideBrowserResult>;
@@ -191,6 +192,8 @@ export class HostServices {
       case 'picture':
         if (!this.deps.picture) throw new WorkforceError('unavailable', 'Showing something in a call needs the desktop app.');
         return this.deps.picture(args as unknown as Args<'picture'>);
+      case 'plugin.look': if (!this.deps.look) throw new WorkforceError('unavailable', 'Drawing a dashboard needs the desktop app.');
+        return this.deps.look(args as unknown as Args<'plugin.look'>);
       case 'mac.rights': { // an agent's work stopped at a right macOS has not given
         const { need } = args as Args<'mac.rights'>;
         if (!MAC_RIGHTS.includes(need)) bad('Invalid need.');

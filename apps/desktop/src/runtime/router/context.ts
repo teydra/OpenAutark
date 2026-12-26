@@ -13,6 +13,7 @@ import type { Agent } from '../../shared/model/org.ts';
 import type { Attachment } from '../../shared/model/chat.ts';
 import { HUMAN_ID } from '../../shared/ids.ts';
 import { excerpt } from '../../shared/text/chat-names.ts';
+import { said, saidTitle } from '../../shared/text/plugin-label.ts';
 import { kindOf } from '../../shared/model/agent-kind.ts';
 import { relatedWork } from '../tasks/related.ts';
 import { jobOf } from '../org/system-parts.ts';
@@ -58,10 +59,10 @@ const label = (name: string, role: string | undefined): string => excerpt(role?.
 /** Titles of the open work `who` owns: quests first, then to-dos, newest move first. */
 function openTitles(s: ContextDeps, who: string): string[] {
   try {
-    const rows = s.db.all<{ title: string }>(
-      `SELECT title FROM tasks WHERE status IN ('open', 'waiting') AND ${who === HUMAN_ID ? `assignee_kind = 'human' AND (assignee_id IS NULL OR assignee_id = 'human')` : 'assignee_id = ?'}
+    const rows = s.db.all<{ title: string; created_by: string }>(
+      `SELECT title, created_by FROM tasks WHERE status IN ('open', 'waiting') AND ${who === HUMAN_ID ? `assignee_kind = 'human' AND (assignee_id IS NULL OR assignee_id = 'human')` : 'assignee_id = ?'}
        ORDER BY CASE WHEN kind = 'quest' THEN 0 ELSE 1 END, updated_at DESC LIMIT ?`, who === HUMAN_ID ? [OPEN_TITLES] : [who, OPEN_TITLES]);
-    return rows.map((row) => excerpt(String(row.title), TITLE_CHARS));
+    return rows.map((row) => said(row.created_by, String(row.title), TITLE_CHARS));
   } catch { return []; }
 }
 
@@ -118,6 +119,8 @@ export function personTarget(s: ContextDeps, person: { id: string; name: string;
 export interface RouteWork {
   /** The work's own row, when it has one (row first, owner after) – never its own "similar work". */
   id?: string;
+  /** Who made it: a plugin's title and notes stand as its words. */
+  createdBy?: string;
   title: string;
   notes: string;
   files?: Pick<Attachment, 'name'>[];
@@ -136,13 +139,13 @@ export function routeContext(s: ContextDeps, work: RouteWork, targets: readonly 
   };
   let similar: string[] = [];
   try {
-    similar = relatedWork(s, `${work.title}\n${notes}`, SIMILAR, (row) => row.id === work.id).map((hit) => `- "${excerpt(hit.title, 100)}" – ${holder(hit.assigneeKind, hit.assigneeId)}`);
+    similar = relatedWork(s, `${work.title}\n${notes}`, SIMILAR, (row) => row.id === work.id).map((hit) => `- ${saidTitle(hit.createdBy, hit.title, 100)} – ${holder(hit.assigneeKind, hit.assigneeId)}`);
   } catch (error) { s.log?.warn('router: similar work unreadable', { error: String(error) }); }
   const parts = [
     '## The work',
     `From: ${work.from}`,
-    `Title: ${work.title.trim()}`,
-    ...(notes ? [`Notes: ${excerpt(notes, NOTES_CHARS)}`] : []),
+    `Title: ${said(work.createdBy, work.title.trim())}`,
+    ...(notes ? [`Notes: ${said(work.createdBy, notes, NOTES_CHARS)}`] : []),
     ...(files.length ? [`Files: ${files.join(', ')}`] : []),
     ...(similar.length ? ['', '## Similar open work (who holds it)', ...similar] : []),
     '', '## Targets',

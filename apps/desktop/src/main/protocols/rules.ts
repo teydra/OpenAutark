@@ -87,9 +87,13 @@ export function ortDirOf(appRoot: string): string {
 export type SandboxRoute =
   | { kind: 'lib'; file: string }
   | { kind: 'app'; messageId: string; blockIndex: number }
-  | { kind: 'page'; name: string };
+  | { kind: 'page'; name: string }
+  | { kind: 'plugin'; id: string };
 
-/** wf-sandbox://lib/<file> → shipped sandbox runtime; wf-sandbox://app/<messageId>/<n> → app block; wf-sandbox://page/<name> → a view in <data>/pages. */
+/**
+ * wf-sandbox://lib/<file> → shipped sandbox runtime; wf-sandbox://app/<messageId>/<n> → app block; wf-sandbox://page/<name> →
+ * a view in <data>/pages; wf-sandbox://plugin/<id> → the dashboard of a plugin in <data>/plugins.
+ */
 export function routeSandboxUrl(url: string): SandboxRoute | null {
   let parsed: URL;
   try { parsed = new URL(url); } catch { return null; }
@@ -103,10 +107,11 @@ export function routeSandboxUrl(url: string): SandboxRoute | null {
     if (!match) return null;
     return { kind: 'app', messageId: match[1], blockIndex: Number(match[2]) };
   }
-  if (parsed.host === 'page') {
+  if (parsed.host === 'page' || parsed.host === 'plugin') {
     let name: string;
     try { name = decodeURIComponent(parsed.pathname.replace(/^\/+/, '')); } catch { return null; }
-    return name && !/[/\\\0]/.test(name) ? { kind: 'page', name } : null;
+    if (!name || /[/\\\0]/.test(name)) return null;
+    return parsed.host === 'page' ? { kind: 'page', name } : { kind: 'plugin', id: name };
   }
   return null;
 }

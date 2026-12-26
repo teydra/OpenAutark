@@ -60,6 +60,18 @@ test('models of features Autark no longer has go from the data folder; every mod
   assert.ok(existsSync(path.join(roots.data, 'embedding-minilm-l12-int8', 'notes.md')));
 });
 
+test('the pictures of a dashboard (plugins.look) go when nobody looked at it for two days; a newer look\'s stay', async (t) => {
+  const dir = mkdtempSync(path.join(tmpdir(), 'own-leftovers-looks-'));
+  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  const roots = { temp: path.join(dir, 'temp'), os: path.join(dir, 'system'), data: path.join(dir, 'data') };
+  const folder = path.join(roots.temp, 'plugin-looks', 'My day');
+  mkdirSync(folder, { recursive: true });
+  writeFileSync(path.join(folder, '360-light.png'), '12345');
+  assert.deepEqual(await clearLeftovers(roots, Date.now() + OLD_MS - 60_000), { files: 0, bytes: 0 });
+  assert.deepEqual(await clearLeftovers(roots, Date.now() + OLD_MS + 60_000), { files: 1, bytes: 5 });
+  assert.equal(existsSync(folder), false);
+});
+
 test('missing folders are no error', async () => {
   const none = path.join(tmpdir(), 'own-leftovers-test-missing');
   assert.deepEqual(await clearLeftovers({ temp: none, os: none, data: none }, Date.now() + OLD_MS * 2), { files: 0, bytes: 0 });

@@ -23,7 +23,8 @@
 // a raw call line, so heldBack does not apply – goes into the running turn as it is (steerRelay); 'next' only
 // on an engine whose steered text waits for the turn's next model request (LANDS_AT_NEXT_REQUEST; B-080: Claude Code
 // too – a stdin line without priority is queued "next" and folded in between tool calls, live 07.11.2026 23:41). It moves no
-// cursor: the call lines it speaks of reach the next turn's delta as usual. Its text is journaled, so it stands in my record.
+// cursor: the call lines it speaks of reach the next turn's delta as usual (25.12.2026: only a part that stays in the call's chat
+// has them read by it, held-chat.ts relayedLines). Its text is journaled, so it stands in my record.
 // 07.11.2026 (owner: a normal line reaches the agent at its next step, from any chat): steerOther folds the unseen lines of
 // ANOTHER chat into the agent's running main turn – 13.11.2026: one context, so they come as plain new lines (each names its
 // chat). Its cursor is per chat in control.others, from the agent's read cursor there – which the fold never moves; the
@@ -48,6 +49,7 @@
 // 08.12.2026: steeredSeq and others only say what was offered (never twice); on an engine that confirms later (Claude Code,
 // the HTTP loop) the lines stay in control.unconfirmed until a model request has them, and the finish reads no further.
 // 25.12.2026 (6.1.39): only the session that was told has a note or a line: control.told takes both back when the run goes on without it.
+// 25.12.2026: into the turn of a part that stays in a chat go the lines there it has not read; a main turn gets none of them (held-chat.ts).
 // Owns: that rendering, the steer call, control.steeredSeq after a successful steer, control.others and control.unconfirmed.
 // Never: includes the agent's own lines among the new ones or other status lines, skips past a line that is held back (it must reach
 // the agent later in full; a row still streaming holds no final text and is passed – its answer takes a new seq at
@@ -64,10 +66,13 @@ export const NEW_LINES = 'New lines while I work:';
 import { isHumanActor } from '../../shared/model/people.ts';
 import { renderContext } from '../context/delta.ts';
 import { viaNote } from '../context/via-note.ts';
+import { isPluginAuthor } from '../../shared/model/external-contacts.ts';
+import { pluginQuote } from '../../shared/text/plugin-label.ts';
 import { agentBody, attachmentLines, bodyText, changeNotice, lineIndex, lineLabel, neutralize, replyLine, stateNote, type RenderContext } from '../context/render.ts';
 import { elideApps } from '../../shared/blocks/fences.ts';
 import { hasMarks, MARKS_LEGEND } from '../../shared/voice/marks.ts';
 import { isRecording } from '../context/attachments.ts';
+import { foldWindow, type FoldWindow } from './held-chat.ts';
 import { WHOLE_CHARS } from '../tools/outputs.ts';
 import { ultraNote } from '../context/split-section.ts'; // B-057 S17: a steered line that suggested Ultra keeps its note
 import type { EngineId } from '../../shared/model/providers.ts';
@@ -105,7 +110,8 @@ export function heldBack(message: Message): boolean {
 function render(ctx: RenderContext, message: Message, byId: ReadonlyMap<string, Message>, max?: number): string {
   const cut = (cap: number) => {
     const raw = elideApps(agentBody(message)); // B-082: a person's hidden marks written in, a mini-app elided, as in the delta
-    return neutralize(raw.length > cap ? `${raw.slice(0, cap)}…` : raw).trim();
+    const words = raw.length > cap ? `${raw.slice(0, cap)}…` : raw;
+    return isPluginAuthor(message.authorId) ? pluginQuote(words) : neutralize(words).trim();
   };
   const body = max === undefined && message.authorKind === 'human' ? bodyText(message, WHOLE_CHARS) : cut(max ?? MAX_BODY);
   const state = stateNote(message);
@@ -116,7 +122,8 @@ function render(ctx: RenderContext, message: Message, byId: ReadonlyMap<string, 
   const via = note ? ` ${note}` : '';
   const reply = replyLine(ctx, message, byId);
   const secrets = secretLines(ctx.services, ctx.agentId, message.meta?.secrets).join('\n');
-  const files = message.attachments.length ? attachmentLines(ctx, message.attachments, undefined, false).lines.join('\n') : ''; // B-080: each file with its place
+  const named = message.attachments.length ? attachmentLines(ctx, message.attachments, undefined, false).lines.join('\n') : ''; // B-080: each file with its place
+  const files = isPluginAuthor(message.authorId) ? pluginQuote(named) : named;
   return `${lineLabel(ctx, message)} ${reply ? `${reply} ` : ''}${flag}${body}${task}${ultraNote(message)}${via}${secrets ? `\n${secrets}` : ''}${files ? `\n${files}` : ''}${state ? `\n${state}` : ''}`;
 }
 
@@ -126,12 +133,13 @@ export interface EarlierFrom { after: number; runId?: string }
 /**
  * Unseen lines of `conversationId` for `agentId` after `afterSeq`; undefined when nothing is new. `earlier`: with new
  * lines, the text also carries the lines of that chat after `earlier.after` up to the first new one as earlier ones (see the header).
+ * `until`: later lines are not this turn's; `came`: these it has read all the same, they are passed (both held-chat.ts foldWindow).
  */
 export function steerInput(
   services: RuntimeServices, agentId: string, conversationId: string, afterSeq: number, heading = NEW_LINES,
-  earlier?: EarlierFrom,
+  earlier?: EarlierFrom, { until = Infinity, came }: Pick<FoldWindow, 'until' | 'came'> = {},
 ): SteerInput | undefined {
-  const messages = services.chats.messages(conversationId, { afterSeq, limit: MAX_LINES });
+  const messages = services.chats.messages(conversationId, { afterSeq, limit: MAX_LINES }).filter((message) => message.seq <= until);
   const ctx = renderContext(services, agentId);
   const { byId, latest } = lineIndex(messages);
   let lastSeq = afterSeq;
@@ -142,6 +150,7 @@ export function steerInput(
   let chars = 0;
   for (const message of messages) {
     const own = message.authorId === agentId;
+    if (came?.includes(message.id)) { lastSeq = message.seq; continue; }
     if (!own && message.state === 'streaming') { // no final text yet: with a line after it, its answer takes a new seq at the end (B-080: a visible row too)
       lastSeq = message.seq;
       continue;
@@ -207,7 +216,7 @@ function earlierLines(services: RuntimeServices, ctx: RenderContext, conversatio
  */
 export type SteerResult = 'all' | 'held' | 'refused';
 
-type SteeredRun = { agentId: string; runId: string; control: TurnControl };
+type SteeredRun = { agentId: string; runId: string; control: TurnControl; split?: { splitId: string } };
 
 /** Runs once the turn has a note; what it returns makes the note unread again. */
 export type Taken = () => void | (() => void);
@@ -263,7 +272,7 @@ export async function steerTurn(services: RuntimeServices, run: SteeredRun, conv
   if (not) return not;
   const from = Math.max(run.control.lastSeq, run.control.steeredSeq);
   let input: SteerInput | undefined;
-  try { input = steerInput(services, run.agentId, conversationId, from); } catch (error) {
+  try { input = steerInput(services, run.agentId, conversationId, from, NEW_LINES, undefined, foldWindow(services, run, conversationId)); } catch (error) {
     services.log.warn('steer input failed', { agentId: run.agentId, error: String(error) });
     return 'refused';
   }
@@ -274,11 +283,8 @@ export async function steerTurn(services: RuntimeServices, run: SteeredRun, conv
   return input.held ? 'held' : 'all';
 }
 
-/** The running main turn as steerOther sees it (dispatch-runs.ts RunEntry). */
-export interface RunningWork {
-  agentId: string;
-  runId: string;
-  control: TurnControl;
+/** The running main turn as steerOther sees it (dispatch-runs.ts RunEntry); a part's own when it took its place there in this very turn. */
+export interface RunningWork extends SteeredRun {
   conversationId?: string;
   taskId?: string;
   origin?: { label: string };
@@ -300,8 +306,9 @@ export async function steerOther(services: RuntimeServices, run: RunningWork, co
     const member = services.chats.members(conversationId).find((item) => item.memberId === run.agentId && !item.leftAt);
     if (!member) return 'held';
     const folded = others.get(conversationId)?.seq ?? 0; // where this turn's folds of that chat reached (0: none yet); earlier lines start after it
-    from = Math.max(member.readSeq, folded);
-    input = steerInput(services, run.agentId, conversationId, from, NEW_LINES, { after: folded, runId: run.runId });
+    const { after = member.readSeq, ...window } = foldWindow(services, run, conversationId);
+    from = Math.max(after, folded);
+    input = steerInput(services, run.agentId, conversationId, from, NEW_LINES, { after: folded, runId: run.runId }, window);
   } catch (error) {
     services.log.warn('steer input of another chat failed', { agentId: run.agentId, conversationId, error: String(error) });
     return 'refused';
@@ -337,12 +344,23 @@ const LANDS_AT_NEXT_REQUEST: ReadonlySet<EngineId> = new Set<EngineId>(['codex',
 /**
  * D15: a live voice's relay text into the running turn (calls/talker.ts). 'now': any engine that steers;
  * 'next': only one of LANDS_AT_NEXT_REQUEST. True when the turn took it and still runs (journaled as a run
- * note); false = not steered (the caller interrupts, digests or wakes). Never moves a cursor.
+ * note); false = not steered (the caller interrupts, digests or wakes). `lines`: lines of the call's chat the turn has read with
+ * it; without them no cursor moves.
  */
-export async function steerRelay(services: RuntimeServices, run: SteeredRun, text: string, mode: 'now' | 'next', stillRunning: () => boolean): Promise<boolean> {
+export async function steerRelay(services: RuntimeServices, run: RunningWork, text: string, mode: 'now' | 'next', stillRunning: () => boolean, lines?: OfferedLines): Promise<boolean> {
   const engine = run.control.engine;
   if (!engine?.steer || !text.trim()) return false;
   if (mode === 'next' && !LANDS_AT_NEXT_REQUEST.has(engine.id)) return false;
   // journaled with its text, for whoever reads the run; a rebuilt input does not hold it
-  return await push(services, run, text, { relayed: { mode, chars: text.length } }, stillRunning) === 'all';
+  if (await push(services, run, text, { relayed: { mode, chars: text.length } }, stillRunning, lines) === 'refused') return false;
+  if (lines) offered(run, lines);
+  return true;
+}
+
+/** The turn was told these lines of its chat or of another one, and is not told them again. */
+function offered({ control, conversationId }: RunningWork, lines: OfferedLines): void {
+  if (lines.conversationId === conversationId) { control.steeredSeq = Math.max(control.steeredSeq, lines.upTo); return; }
+  const others = (control.others ??= new Map());
+  const seen = others.get(lines.conversationId);
+  others.set(lines.conversationId, { ...seen, seq: Math.max(seen?.seq ?? 0, lines.upTo) });
 }

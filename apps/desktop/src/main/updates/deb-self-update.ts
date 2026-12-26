@@ -21,6 +21,7 @@
 
 import { createReadStream, closeSync, fstatSync, openSync, readFileSync, statSync } from 'node:fs';
 import { spawn as spawnProcess } from '../../host/child-process.ts';
+import { appStart } from '../../host/linux-screen.ts';
 import { RELAUNCH_SCRIPT } from '../app-relaunch.ts';
 import { installedPackageVersion } from '../linux-package.ts';
 import { compareAppVersions } from '../../shared/model/devices.ts';
@@ -160,7 +161,7 @@ export function debSelfUpdate(updater: Updater, deps: DebUpdateDeps): void {
     const company = companyArg(deps.args);
     const launch: HelperLaunch = {
       command: '/bin/sh',
-      args: ['-c', RELAUNCH_SCRIPT, 'autark-relaunch', String(deps.pid), deps.exe, '--updated', ...(company ? [company] : [])],
+      args: ['-c', RELAUNCH_SCRIPT, 'autark-relaunch', String(deps.pid), ...appStart(deps.exe, ['--updated', ...(company ? [company] : [])], 'linux').flat()],
       env: {},
       cwd: '/',
       verbatim: false,

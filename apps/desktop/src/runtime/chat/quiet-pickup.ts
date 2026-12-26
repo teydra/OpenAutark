@@ -1,6 +1,6 @@
 // Quiet pickup: a person's quiet line wakes no agent it does not @mention – the agent it is meant for picks it up when
 // done. At an agent's idle moment (agents/dispatcher.ts), pickUpQuiet looks in its chats for final quiet text or answer
-// lines of a person (never an agent's, never a live-call line) above its read cursor and younger than QUIET_WINDOW_MS. It
+// lines of a person (never an agent's or a plugin's, never a live-call line) above its read cursor and younger than QUIET_WINDOW_MS. It
 // takes only what a normal line would address to it: never a line that @mentions anyone; a reply to an agent's line only
 // for that agent; else the chat's one agent, or in a group the 'all' agents and the usual fallback (lead, else first
 // 'auto'). Each chat (newest first, at most MAX_QUIET_CHATS) gets ONE 'review' wake under `quiet:<chat>` with QUIET_NOTE
@@ -14,7 +14,9 @@
 import type { Message } from '../../shared/model/chat.ts';
 import type { RuntimeServices, Wake } from '../contracts.ts';
 import { ORIGINS } from '../../shared/model/origin.ts';
+import { PLUGIN_AUTHOR_LIKE } from '../../shared/model/external-contacts.ts';
 import { KvRepo } from '../store/kv.ts';
+import { personLine } from './addressed.ts';
 import { replyModeSplit } from './reply-modes.ts';
 
 /** Older quiet lines are not picked up any more: a pickup, not an archive sweep. */
@@ -41,7 +43,7 @@ const UNSEEN_QUIET = `
   LEFT JOIN messages r ON r.id = x.reply_to
   WHERE m.member_id = ? AND m.left_at IS NULL
     AND x.silent = 1 AND x.state = 'final' AND x.kind IN ('text', 'answer') AND x.created_at >= ?
-    AND x.author_kind IN ('human', 'external') AND json_extract(x.meta, '$.call') IS NULL
+    AND x.author_kind IN ('human', 'external') AND x.author_id NOT LIKE '${PLUGIN_AUTHOR_LIKE}' AND json_extract(x.meta, '$.call') IS NULL
   ORDER BY x.created_at DESC, x.conversation_id, x.seq DESC`;
 
 interface QuietRow { id: string; seq: number; author: string; kind: string; mentions: string; replied: string | null }
@@ -51,7 +53,7 @@ export type QuietPickupDeps = Pick<RuntimeServices, 'db' | 'wakes' | 'clock' | '
 /** Whether an arriving message is a person's quiet line a pickup may take (the query's filter): final text or answer, no call line, no @mention. */
 export function quietPickupLine(message: Pick<Message, 'silent' | 'state' | 'kind' | 'authorKind' | 'authorId' | 'mentions' | 'meta'>): boolean {
   return message.silent && message.state === 'final' && (message.kind === 'text' || message.kind === 'answer')
-    && (message.authorKind === 'human' || message.authorKind === 'external')
+    && personLine(message)
     && message.meta.call == null && !message.mentions.some((id) => id !== message.authorId);
 }
 
