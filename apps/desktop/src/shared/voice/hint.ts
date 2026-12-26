@@ -8,8 +8,10 @@
 // the plan login's own name for a take without speech. We give that endpoint no hint, so nothing above can stop it: a
 // transcript whose words only spell an account term, in any order ("Muster Lernraum" for lernraummuster@…),
 // counts as no speech (isOnlyAccountName) wherever a transcript arrives.
-// Owns: taking addresses and the given account terms out of a hint text, the account terms of a list of accounts, and
-// telling a transcript that is only an account's name. Never: reads accounts itself or decides who is allowed in a hint beyond that.
+// 26.12.2026 (owner: "these two words before this sentence … that is the profile name"): the same endpoint also sets the name
+// before or after words that were really said, for a pause (withoutAccountFill, per request; on the phone AccountFill.java).
+// Owns: taking addresses and the given account terms out of a hint text, the account terms of a list of accounts,
+// telling a transcript that is only an account's name, and taking that name off the ends of a hearing. Never: reads accounts itself or decides who is allowed in a hint beyond that.
 
 const ADDRESS = /[A-Za-z0-9._%+'-]+@[A-Za-z0-9-]+(?:\.[A-Za-z0-9-]+)+/g;
 /** A shorter local part or label would take ordinary words out of a hint. */
@@ -71,6 +73,32 @@ export function isOnlyAccountName(text: string, terms: readonly string[] = []): 
   const keys = terms.map((term) => nameWords(term).join('')).filter((key) => key.length >= MIN_TERM && key.length === length);
   if (!keys.length) return false;
   return orders(words).some((order) => keys.includes(order.join('')));
+}
+
+/** A sentence with its closing marks and the space after it, or the rest of a line. */
+const SENTENCE = /[^\n]*?(?:[.!?…](?=\s|$)|(?=\n)|$)\s*/gu;
+/** A title or an initial before a full stop ("Dr.", "J."): no sentence ends there. */
+const ABBREVIATION = /(?<!\p{L})(?:\p{Lu}|Dr|Mag|Prof|Ing|Dipl|DI|Hr|Fr|Mr|Mrs|Ms|St)\.\s*$/u;
+/** Words that are over: a name after them on an open line ("My name is:", a greeting and a comma) was meant. */
+const ENDED = /[.!?…]\s*$/u;
+
+/** The terms a fill is made of: the addresses only. Labels are product names ("Claude Code", "Codex 2"), which people say. */
+export const fillTerms = (accounts: ReadonlyArray<{ email?: string }>): string[] => accountTerms(accounts.map(({ email }) => ({ email })));
+
+/**
+ * One hearing without the login's name the plan's dictation wrote for a pause before or after the words
+ * ("Muster Lernraum. Und diese …", 26.12.2026): only a first or last sentence that is nothing but a name of two or
+ * more words goes. A name inside a sentence, as a question or between other sentences stays. Nothing to take out: the
+ * text unchanged.
+ */
+export function withoutAccountFill(text: string, terms: readonly string[] = []): string {
+  const parts = text.match(SENTENCE)?.filter(Boolean) ?? [];
+  const fill = (part: string): boolean => nameWords(part).length >= 2 && !/[?!]\s*$/.test(part) && isOnlyAccountName(part, terms);
+  let from = 0;
+  let to = parts.length;
+  while (from < to && fill(parts[from]!)) from++;
+  while (to > from && fill(parts[to - 1]!) && ENDED.test(parts[to - 2] ?? '') && !ABBREVIATION.test(parts[to - 2]!)) to--;
+  return from === 0 && to === parts.length ? text : parts.slice(from, to).join('').trim();
 }
 
 /** True when a learned word is an address or holds an account term as a whole word ("Project Nora Feld"): it stays out of a hint. */
