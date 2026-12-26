@@ -442,7 +442,7 @@ async function answered(input: SpokenInput, asked: SpokenAsk, all: readonly Call
     const whom = target && (unheard(target, all, input.words, { sure: among.includes(target) ? 1 : reading.sure, back: [] }) ?? refused(target, among, all, input.words, { yes: YES.test(said[0] ?? ''), instead }));
     if (target && whom) return ask(instead ? kindOf(target) : action, beside(whom, target), about);
     if (target && !others.length) return instead ? act(kindOf(target), target, about) : done(target);
-    if (target && (instead || !among.length)) return ask(instead ? kindOf(target) : action, [target, ...others], about);
+    if (target && (instead || !among.length || input.final)) return ask(instead ? kindOf(target) : action, [target, ...others], about);
     if (reading.want === 'stop') return { kind: 'stop' };
   }
   return input.final ? { kind: 'request', text: [about, input.words.trim()].filter(Boolean).join(' ') } : { kind: 'more' };

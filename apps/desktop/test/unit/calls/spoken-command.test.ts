@@ -968,3 +968,13 @@ test('"send to task" alone is no task; a list to be sent is content', async () =
   for (const words of ['Send to task.', 'Schick das an die Tasks', 'Send it to my tasks']) assert.equal(bareOrder(words), true, words);
   for (const words of ['Schick mir die Liste.', 'Send me the task list.', 'Send the list.']) assert.equal(bareOrder(words), false, words);
 });
+test('a short order with no word of direction is still empty, and an unclear correction is asked about again', async () => {
+  for (const words of ['Send task', 'Submit task', 'Task senden', 'Aufgabe abschicken', 'Send off the task', 'Schick es zum Task', 'Schick mir das in die Tasks']) assert.equal(bareOrder(words), true, words);
+  for (const words of ['Schick mir die Tasks', 'Send me the tasks', 'Schick die Liste']) assert.equal(bareOrder(words), false, words);
+  const family = [chat('c-a6', 'Ana 6', ['a6']), chat('c-a2', 'Ana 2', ['a2'])];
+  const asked = { action: 'call' as const, among: ['c-a6', 'c-a2'] };
+  for (const words of ['Ana 6, I mean the other one', 'Ana 6, ich meinte die andere']) {
+    const read1 = await read({ words, final: true, asked }, says('call', 'Ana 2'), [], family);
+    assert.equal(read1.kind, 'ask', words);
+  }
+});
