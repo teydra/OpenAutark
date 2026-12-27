@@ -70,8 +70,8 @@
    "minApp": "0.3.75"
   },
   "prompts/work-handing-over.md": {
-   "v": 2,
-   "sha256": "4f84a976ca81d8211353c59877eadf94a3cc3c1f6cef4e12e514fd5f540a2871",
+   "v": 3,
+   "sha256": "acff7ee41ea19dece5ae19e79b5e0a1d1c653e9ddc946e65b2486a91b7a57aba",
    "minApp": "0.3.76-beta.11"
   },
   "prompts/work-keeping.md": {
@@ -80,8 +80,8 @@
    "minApp": "0.3.76-beta.11"
   },
   "prompts/work-leading.md": {
-   "v": 4,
-   "sha256": "878cf96719f5a781054c833b26c530020109a732b599848fe47e9101dc940b08",
+   "v": 5,
+   "sha256": "16aa8ebad41490f967e80a1cbda309118c4eb8320676fecca49cb319702afa95",
    "minApp": "0.3.71"
   },
   "prompts/work-talking.md": {

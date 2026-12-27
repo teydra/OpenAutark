@@ -127,7 +127,7 @@ export function waitOf(ctx: ToolContext, line: string): Omit<TaskWait, 'since'> 
   return { on: 'outside', why };
 }
 
-const AT_PROPERTY = { ...WHEN_PROPERTY, description: `When it happens: a person gets one notice then, an agent is woken for it. None for work that starts now; "" clears it. A time on my own to-do comes back as a note from me. ${String(WHEN_PROPERTY.description)}` };
+const AT_PROPERTY = { ...WHEN_PROPERTY, description: `When it happens: a person gets one notice then and does it, an agent is woken for it then; work that starts now has none, "" clears it. A time I set on my own to-do comes back to me then as a note I wrote myself. ${String(WHEN_PROPERTY.description)}` };
 const REPEAT_PROPERTY = { type: 'string', maxLength: 20, description: `It comes again after at: ${REPEAT_HINT}. Done closes one round; "" ends the repeating.` };
 const ASK_TYPES_TEXT = '"choice" | "confirm" | "form" | "checklist" | "review" | "upload" | "record" | "app"';
 
@@ -371,7 +371,7 @@ const asNew = ({ id: _id, ...args }: Record<string, unknown>): Record<string, un
 
 const saveTool = defineTool<SaveArgs>({
   name: 'tasks.save',
-  description: 'Adds a to-do or changes one: without id it is new, with id only what I name changes. A task outlives my context and reaches someone else: an ask in the asker\'s words, with at (a time) or when (an event) to wake me or remind them. For a colleague, doneWhen names the outcome: they own it, I hear how it ends. What only the person can answer goes in ask, so question and answer stay with the work. A goal with several steps: its own quest (quest: "new"). People act on what a task says, so I correct it the moment it stops being true and close it once done or no longer needed.',
+  description: 'Adds a to-do or changes one: without id it is new, with id only what I name changes. A task outlives my context and reaches someone else: an ask in the asker\'s words, with at (a time) or when (an event) to wake me or remind them. For a colleague, doneWhen names the outcome: they own it, I hear how it ends. What only the person can answer I put to them here too (ask), so the question and its answer stay with the work. A goal with several steps: its own quest (quest: "new"). People act on what a task says, so I change it the moment it stops being true and close it once done or no longer needed.',
   inputSchema: {
     type: 'object',
     properties: {
@@ -385,7 +385,7 @@ const saveTool = defineTool<SaveArgs>({
       when: { type: 'object', description: 'Wakes its agent at each change, until the task ends; {} takes it off. One of: {page: url, part: "the words just before the value"}, {folder: path}, {mail: {from, subject}} in any connected mailbox, {notification: {app, from, text, phone}} on the person\'s phone, or {hook: true}, which returns a URL other programs call.' },
       after: { ...FIELD_SCHEMA.dependsOn, description: 'The to-dos it waits for; it starts when the last one ends. A new list replaces the old one.' },
       waiting: { type: 'string', description: 'What it waits on, one line, beginning with the name or task id where there is one. This alone marks it waiting; "" ends the wait.' },
-      quest: { type: 'string', description: 'The quest it belongs to (a to-do\'s id means its quest), "none", or "new": this item is the quest, its title the goal; its to-dos follow with quest: <its id>. Default: the quest this turn began in.' },
+      quest: { type: 'string', description: 'The quest it belongs to (a to-do\'s id means its quest), "none", or "new": this item is itself the quest, its title the goal, and its to-dos follow with quest: <its id>. Default: the quest this turn began in.' },
       priority: { type: 'string', enum: [...PRIORITIES] },
       minutes: { ...FIELD_SCHEMA.minutes, description: 'How long a person needs; their calendar shows it.' },
       effort: { ...EFFORT_PROPERTY, description: 'For a colleague: the effort of their work from its first turn.' },
