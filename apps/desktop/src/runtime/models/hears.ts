@@ -1,8 +1,8 @@
 // What a model takes in beside text, and what really gets there on its route (22.12.2026, 2.1.100: agents saw nowhere which
-// model can take a recording; 27.12.2026, Stanislaus: "multimodal" hid whether a model hears or only reads the words). What a model can and what our engines hand over are two things: a recording
+// model can take a recording; 27.12.2026: "multimodal" hid whether a model hears or only reads the words). What a model can and what our engines hand over are two things: a recording
 // goes out through the compatible chat adapter, Codex (localAudio) and an ACP agent that declares audio; Claude Code and the
-// Anthropic and OpenAI adapters write a note in its place. A video goes to no model on any engine – media.view shows its
-// frames and words –, so no text of ours names a model for video, also where the provider lists it.
+// Anthropic and OpenAI adapters write a note in its place. Here media.view gives frames and words; a model that
+// hears in its turn (hearsInTurn) can also get the original sound of a chosen part. Provider support alone is not enough.
 // Only the recordings of people's lines go along by themselves (context/voice-input.ts); any other sound file, also one an
 // agent made or was given for a part, is heard through media.listen alone, and the legend says so.
 // Who says a model hears: its account's own listing (OpenRouter's architecture.input_modalities, Codex's inputModalities, an
@@ -53,4 +53,4 @@ export function takesIn(model: Hearing): string | undefined {
 }
 
 /** What `takesIn`'s words mean, once above the rows, and how to check a sound on a model that hears nothing. */
-export const INPUTS_LEGEND = '"takes in" = what reaches the model itself beside text; "sound": it hears a recording a person sends (tone, noise, music), the others read its words. No model gets a video whole: media.view gives frames, words and sound tags. Any other sound file, also one I made, reaches no model by itself: media.listen lets a connected model that hears judge a stored one by its file id, or a video\'s sound.';
+export const INPUTS_LEGEND = '"takes in" = what reaches the model here. With "sound" it hears a person’s recording, otherwise it reads the words. media.view shows video frames, saved words and sound tags; with start and end (up to 60 s), a model with pictures and sound gets the frames and actual audio together. For other recordings or a second ear: media.listen (file id or path).';

@@ -43,7 +43,9 @@ test('HostServices media.analyze: checked arguments, the analyzer\'s keyframes i
   assert.equal(result.frames[0].data.buffer.byteLength, 3, 'a view of a larger buffer is copied before it is posted');
   assert.deepEqual(await ask(host, { fileId: ID }).then(() => asked.at(-1)), { fileId: ID, frames: KEYFRAME_LIMITS.defaultFrames });
 
-  for (const args of [{}, { fileId: 'xyz' }, { fileId: ID, frames: 0 }, { fileId: ID, frames: 13 }, { fileId: ID, frames: '3' }]) {
+  assert.deepEqual(await ask(host, { fileId: ID, frames: 4, startMs: 40_000, endMs: 43_000 }).then(() => asked.pop()), { fileId: ID, frames: 4, startMs: 40_000, endMs: 43_000 }, 'the asked part goes on');
+
+  for (const args of [{ fileId: ID, startMs: 1000 }, {}, { fileId: 'xyz' }, { fileId: ID, frames: 0 }, { fileId: ID, frames: 13 }, { fileId: ID, frames: '3' }]) {
     await rejectsWith(ask(host, args), 'bad_request');
   }
   assert.equal(asked.length, 2, 'refused requests never reach the analyzer');

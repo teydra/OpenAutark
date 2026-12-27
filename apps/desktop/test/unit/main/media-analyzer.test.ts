@@ -64,6 +64,21 @@ test('a recording without a duration is measured by seeking to its end; a short 
   } finally { s.temp.cleanup(); }
 });
 
+test('one part: its frames lie in even steps inside it, each drawn at its own moment; it ends with the video at the latest', async () => {
+  const s = analyzerSetup();
+  try {
+    const id = s.put(CLIP);
+    const part = await s.analyzer.analyze({ fileId: id, frames: 4, startMs: 2000, endMs: 4000 });
+    assert.equal(part.durationMs, 4800, 'still the whole video\'s length');
+    assert.deepEqual(part.frames.map((frame) => frame.atMs), [2250, 2750, 3250, 3750]);
+    assert.deepEqual(part.frames.map((frame) => greyOf(frame.data)), [200, 90, 90, 240]);
+    assert.deepEqual(part.frames.map((frame) => frame.scene), [false, true, false, true]);
+    const tail = await s.analyzer.analyze({ fileId: id, frames: 2, startMs: 4000, endMs: 9000 });
+    assert.deepEqual(tail.frames.map((frame) => frame.atMs), [4200, 4600]);
+    await rejectsWith(s.analyzer.analyze({ fileId: id, startMs: 4800, endMs: 6000 }), 'unavailable', /ends before this part starts/);
+  } finally { s.temp.cleanup(); }
+});
+
 test('clear failures: bad request, missing blob, not decodable, sound only – a failed job closes the window', async () => {
   const s = analyzerSetup();
   try {

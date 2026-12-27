@@ -10,6 +10,7 @@ import { withMediaHook } from '../../../src/runtime/media/hook.ts';
 import { MediaRepo } from '../../../src/runtime/media/repo.ts';
 import { MediaService } from '../../../src/runtime/media/service.ts';
 import { storeForRun } from '../../../src/runtime/tools/builtin/media-common.ts';
+import { mediaCopy } from '../../../src/runtime/tools/builtin/media-file.ts';
 import { mediaView } from '../../../src/runtime/tools/builtin/media-view.ts';
 import { MAX_TEXT_CHARS } from '../../../src/runtime/tools/outputs.ts';
 import { Registry } from '../../../src/runtime/tools/registry.ts';
@@ -73,6 +74,17 @@ for (const user of [1, 2] as const) {
     const result = await registry.call('test.rows', {}, ctx, 'one');
     assert.ok(!result.isError);
     await check(4); // generated, cut text, image for conversion, combined text
+  });
+
+  test(`CEO ${user}: temporary audio and video copies use the working chat before decoding`, async (t) => {
+    const { ctx, paths, check } = await setup(t, user);
+    for (const [name, mime, verb] of [['mix.wav', 'audio/wav', 'listen to'], ['clip.mp4', 'video/mp4', 'view']] as const) {
+      const file = path.join(paths.workspace, name);
+      writeFileSync(file, name);
+      const copy = await mediaCopy(ctx, file, mime, verb);
+      assert.ok('info' in copy);
+    }
+    await check(2);
   });
 
   test(`CEO ${user}: a file stored for image conversion uses the working chat`, async (t) => {

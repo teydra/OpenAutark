@@ -67,7 +67,11 @@ export interface PageEnv {
  * shortest look without frame callbacks, the job's budget for looking again and the time after
  * which the job stops waiting at all.
  */
-export interface PageSpec { task: 'keyframes'; samples: number; edge: number; quality: number; grid: number; waitMs: number; lookMs: number; budgetMs: number; deadlineMs: number }
+export interface PageSpec {
+  task: 'keyframes'; samples: number; edge: number; quality: number; grid: number; waitMs: number; lookMs: number; budgetMs: number; deadlineMs: number;
+  /** Only this part of the video is sampled (clipped to the video's end); none = all of it. */
+  range?: { startMs: number; endMs: number };
+}
 
 /** B-058: the page functions of the other tasks (served with this one; tests pass them too). */
 export interface PageTasks {
@@ -75,7 +79,7 @@ export interface PageTasks {
   image?(env: unknown, spec: unknown): Promise<void>;
 }
 
-/** The job, start to end; every failure is posted as its stage ('decode', 'no-video', 'duration', 'seek', 'encode'). */
+/** The job, start to end; every failure is posted as its stage ('decode', 'no-video', 'duration', 'past-end', 'seek', 'encode'). */
 export async function analyzerPage(env: PageEnv = globalThis as unknown as PageEnv, tasks: PageTasks = {}): Promise<void> {
   const post = async (path: string, body: string | ArrayBuffer, type: string): Promise<Response> => {
     const response = await env.fetch(path, { method: 'POST', body, headers: { 'Content-Type': type } });
@@ -212,13 +216,17 @@ export async function analyzerPage(env: PageEnv = globalThis as unknown as PageE
     }
     if (!(duration > 0)) { stage = 'duration'; throw new Error(stage); }
 
+    const from = spec.range ? spec.range.startMs / 1000 : 0;
+    const span = (spec.range ? Math.min(duration, spec.range.endMs / 1000) : duration) - from;
+    if (!(span > 0)) { stage = 'past-end'; throw new Error(stage); }
+
     stage = 'seek';
     if (!sketch) throw new Error(stage);
-    const count = Math.max(1, Math.min(spec.samples, Math.floor(duration * 30)));
+    const count = Math.max(1, Math.min(spec.samples, Math.floor(span * 30)));
     const samples: Array<{ atMs: number; change: number; dark: boolean }> = [];
     let previous: Float32Array | null = null;
     for (let i = 0; i < count; i++) {
-      const seconds = (duration * (i + 0.5)) / count;
+      const seconds = from + (span * (i + 0.5)) / count;
       const grey = await seek(seconds);
       let sum = 0;
       let diff = 0;
