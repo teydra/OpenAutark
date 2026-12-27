@@ -8,7 +8,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { agent } from '../chat/harness.ts';
 import { flush, setup } from '../dispatcher/fakes.ts';
-import { joinToday, link, makePc, Net, record, relink, settle, type Pc } from './sync-net.ts';
+import { joinToday, link, makePc, Net, record, relink, settle, unitCalls, type Pc } from './sync-net.ts';
 import { noteAway, settleAway } from '../../../src/runtime/agents/dispatch-wait-lines.ts';
 import { settleAll } from '../../../src/runtime/company/rows.ts';
 import type { RuntimeServices } from '../../../src/runtime/contracts.ts';
@@ -44,22 +44,35 @@ function dbOrg(pc: Pc): void {
   });
 }
 
-/** Stan's PC dev_a, where Mira lives, and Lena's PC dev_e, which joined the company as a member's; `role` changes hers on both. */
-async function company() {
+/** Stan's PC dev_a, where Mira normally lives, and Lena's PC dev_e, which joined the company as a member's; `role` changes hers on both. */
+async function company(settings = full, memberHome?: string) {
   const net = new Net();
   const a = makePc(net, 'dev_a');
   const e = makePc(net, 'dev_e');
   dbOrg(a);
   dbOrg(e);
   a.h.db.run(`INSERT INTO people (id, name, status, created_at, updated_at) VALUES (?, 'Lena', 'active', 0, 0)`, [PER_LENA]);
-  a.h.org.add(agent(MIRA, 'Mira', { createdAt: a.h.clock.now() - 20_000 }));
+  a.h.org.add(agent(MIRA, 'Mira', { createdAt: a.h.clock.now() - 20_000, deviceId: memberHome }));
+  a.h.db.run('UPDATE agents SET model_policy = ?, permissions = ?, budget = ? WHERE id = ?', [settings.model_policy, settings.permissions, settings.budget, MIRA]);
   joinToday(a, e, PER_LENA);
+  if (memberHome) {
+    const member = net.member('per_other00001');
+    for (const pc of [a, e]) {
+      pc.numbers.know({ list: 'devices', entry: entry(3, member.n, memberHome) });
+      pc.repo.upsert(record(memberHome, { personId: member.ref }));
+    }
+  }
   relink(net);
   await settle();
   const lists = createNumbers({ db: e.h.db, clock: e.h.clock, stampIds: true });
   const role = async (next: Role) => {
     const hers = { ...net.member(PER_LENA), role: next };
-    for (const pc of [a, e]) pc.numbers.know({ list: 'users', entry: hers });
+    net.users.set(hers.n, hers); // link() copies this list back to both PCs
+    for (const pc of [a, e]) {
+      pc.numbers.know({ list: 'users', entry: hers });
+      // Once a CEO has the people row, that row says their role to the real numbers island.
+      pc.h.db.run('UPDATE people SET scopes = ? WHERE id = ?', [JSON.stringify(next === 'ceo' ? { role: next } : {}), PER_LENA]);
+    }
     lists.put({ list: 'users', entry: hers });
     settleAll(e.h.db, lists); // as service.ts does when lists came
     if (next === 'ceo') link(a, e); else link(a, e, PER_LENA);
@@ -75,7 +88,7 @@ async function company() {
     const count = (pc: Pc) => pc.h.wakeRows().filter((wake) => wake.agent_id === MIRA && wake.conversation_id === chat).length;
     return { a: count(a), e: count(e), sent: net.calls.slice(calls).filter((call) => call.method === WAKES_METHOD).length };
   };
-  return { a, e, role, ask };
+  return { net, a, e, role, ask };
 }
 
 test('a member who became a CEO: what they write to an agent wakes it on the PC it lives on', async () => {
@@ -91,6 +104,213 @@ test('a member who became a CEO: what they write to an agent wakes it on the PC 
 
   await role('member');
   assert.equal((await ask('cnv_again')).sent, 0, 'a member again: as before');
+});
+
+test('the later CEO sends a chat line: it arrives and wakes Mira once, on her home PC alone', async () => {
+  const { net, a, e, role } = await company();
+  await role('ceo');
+  const chat = e.h.chats.create({ agentIds: [MIRA], createdBy: 'human' });
+  const line = e.h.chats.send({ conversationId: chat.id, authorId: 'human', body: 'Hello Mira' });
+  e.sync.resume(a.id);
+  await settle();
+  assert.ok(a.h.chats.messages(chat.id).some((m) => m.id === line.id && m.body === line.body));
+  const wakes = (pc: Pc) => pc.h.wakes.list(MIRA).filter((w) => w.reason === 'message' && w.conversationId === chat.id);
+  assert.equal(wakes(a).length, 1);
+  assert.equal(wakes(e).length, 0);
+  a.h.wakes.done(a.h.wakes.claim(MIRA).map((w) => w.id));
+  relink(net);
+  await settle();
+  assert.equal(wakes(a).length + wakes(e).length, 0);
+  assert.equal(net.calls.filter((call) => call.method === WAKES_METHOD).length, 1);
+});
+
+const CHOICE = JSON.stringify({ pin: 'provider:model' });
+const RIGHTS = JSON.stringify({ tools: ['read'] });
+const BUDGET = JSON.stringify({ limit: 3 });
+const setupOf = (pc: Pc) => pc.h.db.get<{ model_policy: string; permissions: string; budget: string }>(
+  'SELECT model_policy, permissions, budget FROM agents WHERE id = ?', [MIRA]);
+const full = { model_policy: CHOICE, permissions: RIGHTS, budget: BUDGET };
+const defaults = { model_policy: '{}', permissions: '{}', budget: '{}' };
+
+function rename(pc: Pc): void {
+  pc.h.org.add({ ...pc.h.org.require(MIRA), name: 'Maria', updatedAt: pc.h.clock.now() + 1 });
+  pc.h.bus.emit('agent.upserted', pc.h.org.require(MIRA));
+}
+
+test('the later CEO reads the settings even at the same version; a rename keeps them on both PCs', async () => {
+  const { a, e, role } = await company();
+  assert.equal(setupOf(e)?.model_policy, '{}');
+  await role('ceo');
+  assert.deepEqual({ ...setupOf(e) }, full);
+  rename(e);
+  await settle();
+  for (const pc of [a, e]) {
+    assert.equal(pc.h.org.require(MIRA).name, 'Maria');
+    assert.deepEqual({ ...setupOf(pc) }, full);
+  }
+});
+
+function earlier(e: Pc): void {
+  new KvRepo(e.h.db).delete('sync.feed', 'agentSetup');
+  e.h.db.run("UPDATE feed SET h = '' WHERE kind = 'agents' AND id = ?", [MIRA]);
+}
+
+for (const when of ['before filling', 'after filling', 'after relay upgrade']) test(`a new CEO’s second PC meets the earlier app: rename ${when}`, async () => {
+  const expected = when === 'after relay upgrade' ? defaults : full;
+  const { net, a, e, role } = await company(expected);
+  net.part(a, e);
+  earlier(e); // no mark: the old app passes on all three SQLite defaults as strings
+  const other = makePc(net, 'dev_second', { user: e.device.user });
+  dbOrg(other);
+  net.part(a, other);
+  link(e, other);
+  await settle();
+  assert.equal(new KvRepo(other.h.db).get('sync.origin', 'agents/' + MIRA), a.id);
+  assert.deepEqual({ ...setupOf(other) }, defaults);
+  net.part(e, other);
+  await role('ceo');
+  link(e, other); // both now CEOs, but the earlier app still has only the member's copy
+  if (when === 'before filling') rename(other);
+  const sent = unitCalls(net, 'agents').length;
+  net.together(e, other);
+  relink(net);
+  await settle();
+  assert.ok(unitCalls(net, 'agents').slice(sent).includes(e.id + '>' + other.id));
+  assert.equal(await other.sync.core.itemOf('agents', MIRA), undefined);
+  const target = when === 'after relay upgrade' ? e : other;
+  if (target === e) e.restart(); // the upgraded relay can now pass on genuine defaults
+  else net.part(e, other);
+  link(a, target);
+  net.together(a, target);
+  relink(net);
+  await settle();
+  assert.deepEqual({ ...setupOf(other) }, expected);
+  if (when !== 'before filling') rename(other);
+  await settle();
+  assert.equal(a.h.org.require(MIRA).name, 'Maria');
+  assert.deepEqual({ ...setupOf(a) }, expected);
+});
+
+async function offline(change: string, app: 'current' | 'earlier', memberHome?: string) {
+  const { net, a, e, role } = await company(full, memberHome);
+  assert.equal(e.h.org.require(MIRA).deviceId, memberHome ?? a.id);
+  assert.deepEqual({ ...setupOf(e) }, defaults);
+  assert.equal(new KvRepo(e.h.db).get('sync.origin', 'agents/' + MIRA), a.id);
+  net.part(a, e);
+  if (app === 'earlier') earlier(e);
+  await role('ceo');
+  for (const step of change.split(' then ')) {
+    if (step === 'rename') rename(e);
+    else {
+      e.h.org.add({ ...e.h.org.require(MIRA), deviceId: undefined });
+      e.h.bus.emit('agent.upserted', e.h.org.require(MIRA));
+    }
+  }
+  const edit = e.sync.core.feed.get('agents', MIRA)!;
+  assert.equal(edit.by, e.id);
+  assert.ok(edit.l > a.sync.core.feed.get('agents', MIRA)!.l);
+  e.restart();
+  if (memberHome) assert.equal(e.sync.core.peer(memberHome)?.user.role, 'member');
+  assert.equal(await e.sync.core.itemOf('agents', MIRA), undefined);
+  net.together(a, e);
+  relink(net);
+  await settle();
+  for (const pc of [a, e]) {
+    const mira = pc.h.org.require(MIRA);
+    assert.equal(mira.name, change.includes('rename') ? 'Maria' : 'Mira');
+    assert.equal(mira.deviceId ?? pc.id, change.includes('move') ? e.id : memberHome ?? a.id);
+    assert.deepEqual({ ...setupOf(pc) }, full);
+  }
+}
+
+test('a rename before the full row waits across a restart, then travels with the settings', () => offline('rename', 'current'));
+test("an earlier app's rename gets the settings from the company when the agent runs on a member's PC", () => offline('rename', 'earlier', 'dev_b'));
+for (const change of ['rename', 'move', 'rename then move', 'move then rename']) {
+  test(`an earlier app's offline ${change} travels after upgrade with the company's settings`, () => offline(change, 'earlier'));
+}
+
+test('an exact company version survives the upgrade scan even after a local edit', async () => {
+  const { net, a, e, role } = await company();
+  net.part(a, e);
+  await role('ceo');
+  const current = (await a.sync.core.itemOf('agents', MIRA))!;
+  rename(e);
+  new KvRepo(e.h.db).delete('sync.feed', 'agentSetup');
+  e.restart();
+  await e.sync.receive([{ ...current, l: current.l - 1 }], a.id);
+  assert.equal(await e.sync.core.itemOf('agents', MIRA), undefined);
+  await e.sync.receive([current], a.id);
+  assert.deepEqual({ ...setupOf(e) }, full);
+  assert.equal(e.h.org.require(MIRA).name, 'Maria');
+});
+
+test('an earlier local edit waits for its source, not a third PC’s older copy', async () => {
+  const { net, a, e, role } = await company();
+  net.part(a, e);
+  const third = makePc(net, 'dev_third');
+  net.part(third, e);
+  link(third, e, PER_LENA);
+  const current = (await a.sync.core.itemOf('agents', MIRA))!;
+  const stale = { ...current, l: current.l - 1 };
+  await e.sync.receive([stale], third.id);
+  const kv = new KvRepo(e.h.db);
+  assert.equal(kv.get('sync.origin', 'agents/' + MIRA), a.id, 'a skipped version does not change the source');
+  earlier(e);
+  kv.set('sync.origin', 'agents/' + MIRA, third.id, 0); // earlier apps did change it
+  await role('ceo');
+  link(third, e);
+  rename(e);
+  e.restart();
+  await e.sync.receive([stale], third.id);
+  assert.equal(await e.sync.core.itemOf('agents', MIRA), undefined);
+  await e.sync.receive([current], a.id);
+  assert.deepEqual({ ...setupOf(e) }, full);
+});
+
+test('defaults of a local agent and of an agent moved here by the company still travel after upgrade', async () => {
+  const { net, a, e, role } = await company();
+  a.h.db.run("UPDATE agents SET device_id = ?, model_policy = '{}', permissions = '{}', budget = '{}' WHERE id = ?", [e.id, MIRA]);
+  a.h.bus.emit('agent.upserted', a.h.org.require(MIRA));
+  await settle();
+  assert.equal(e.h.org.require(MIRA).deviceId, undefined);
+  assert.equal(e.sync.core.feed.get('agents', MIRA)?.by, a.id);
+  net.part(a, e);
+  await role('ceo');
+  earlier(e);
+  e.h.org.add(agent('ag_local', 'Local'));
+  e.restart();
+  for (const id of ['ag_local', MIRA]) assert.equal((await e.sync.core.itemOf('agents', id))?.s?.model_policy, '{}');
+});
+
+test('the first pull after an upgrade also asks for the agent an earlier app already passed', async () => {
+  const { net, a, e, role } = await company();
+  net.part(a, e);
+  await role('ceo');
+  // Earlier app: a member copy, no setup mark, already through the list as a CEO.
+  earlier(e);
+  const kv = new KvRepo(e.h.db);
+  kv.set('sync.pos', a.id, {
+    after: a.sync.core.feed.latest(), epoch: a.sync.core.feed.epoch() + '.other', retry: [], first: false,
+    ownRow: true, cleared: true, terms: true, back: true, deviceUse: true, plans: true,
+  }, 0);
+  e.restart();
+  net.together(a, e);
+  relink(net);
+  await settle();
+  assert.deepEqual({ ...setupOf(e) }, full);
+});
+
+test('a CEO who was a member again gets the model chosen meanwhile', async () => {
+  const { a, e, role } = await company();
+  await role('ceo');
+  await role('member');
+  a.h.org.add({ ...a.h.org.require(MIRA), name: 'Mia', modelPolicy: { pin: 'provider:second' }, updatedAt: a.h.clock.now() });
+  a.h.bus.emit('agent.upserted', a.h.org.require(MIRA));
+  await settle();
+  assert.equal(e.h.org.require(MIRA).name, 'Mia');
+  assert.notEqual(e.h.org.require(MIRA).modelPolicy.pin, 'provider:second');
+  await role('ceo');
+  assert.equal(e.h.org.require(MIRA).modelPolicy.pin, 'provider:second');
 });
 
 // ------------------------------------------------------------------ Lena's PC alone
