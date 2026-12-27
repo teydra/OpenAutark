@@ -29,6 +29,7 @@ import { hearsInTurn, inputsLegend, inputsTag } from '../models/hears.ts';
 import { LOCAL_PROVIDERS } from '../engines/http/common.ts';
 import { takesTemperature } from '../engines/http/temperature.ts'; // B-083
 import { familyOf } from '../../shared/model/family.ts';
+import { excerpt } from '../../shared/text/chat-names.ts';
 import type { PoolEntry } from './pool.ts';
 import { personNote } from './uses-settings.ts';
 
@@ -181,6 +182,21 @@ export function scoresText({ scores, efforts }: Pick<ModelInfo, 'scores' | 'effo
 /** Models named in the table. */
 export const FACTS_MODELS = 8;
 
+/**
+ * A display name, not necessarily app text. A server can supply it. The live prompt keeps free-form names in the
+ * quoted part, apart from the structured model table.
+ */
+export const modelLabel = (name: string): string => excerpt(name, 60) || 'unnamed';
+
+/** A single model id, or a family and version. Other display names are mapped in the quoted part. */
+export function liveModelLabel(name: string, alias: string, details: string[]): string {
+  const label = modelLabel(name);
+  if (/^[A-Za-z0-9][A-Za-z0-9._:/-]*$/.test(label)
+    || /^(?:GPT[- ]\d+(?:\.\d+)?(?:[- ](?:Sol|Terra|Luna|Astra))?|Claude (?:Sonnet|Haiku|Opus|Fable) \d+(?:\.\d+)?)$/i.test(label)) return label;
+  details.push(alias + ': ' + label);
+  return alias;
+}
+
 const SOURCES = ['plan', 'local', 'endpoint', 'API key'] as const;
 
 /** One model of the prompt table with the routes to it. Only that table groups: models.list and routing keep every route,
@@ -250,7 +266,7 @@ const COST_COLUMNS: ReadonlyArray<{ name: string; test: ScoreSource; kind: CostK
  * stands, as it decides between models wherever a bad solution is dear (25.12.2026, Stanislaus: really helpful, never hide it):
  * when no test measured enough rows, the column our estimates fill best. In a column that stands they fill the other gaps too.
  */
-export function factsTable(entries: readonly PoolEntry[], recent: readonly { model: string; count: number }[] = [], notes?: Record<string, string>): string {
+export function factsTable(entries: readonly PoolEntry[], recent: readonly { model: string; count: number }[] = [], notes?: Record<string, string>, details?: string[]): string {
   if (!entries.length) return '';
   const counts = new Map(recent.map(({ model, count }) => [model, count]));
   const options = entries.slice().sort((a, b) => a.model.id.localeCompare(b.model.id))
@@ -288,14 +304,21 @@ export function factsTable(entries: readonly PoolEntry[], recent: readonly { mod
   const dated = shown.some(({ released }) => released);
   const steps = shown.map(({ model, scores }) => effortNote(scores?.note, model.efforts));
   const stepped = steps.some(Boolean);
-  const rows = shown.map(({ model, price, note, sources, scores, inputs, released }, row) => [
-    inputs ? `${model.name} (${inputs})` : model.name, ...(dated ? [released ?? NOT_MEASURED] : []),
+  // With a separate channel for prose, even a one-line settings note stays out of the system message.
+  const labels = shown.map(({ model }, row) => details ? liveModelLabel(model.name, `Model ${row + 1}`, details) : modelLabel(model.name));
+  const field = (row: number, kind: string, value: string): string => {
+    if (!details || value === NOT_MEASURED || !value) return value;
+    details.push(`${labels[row]} – ${kind}: ${value.replace(/\s+/g, ' ')}`);
+    return 'see Model details';
+  };
+  const rows = shown.map(({ price, note, sources, scores, inputs, released, model }, row) => [
+    inputs ? `${labels[row]} (${inputs})` : labels[row], ...(dated ? [released && details && !/^\d{4}-\d{2}-\d{2}$/.test(released) ? field(row, 'released', released) : released ?? NOT_MEASURED] : []),
     scores ? byEffort(scores, scores.overall, (entry) => entry.overall, model.efforts, true) : NOT_MEASURED,
     scores ? byEffort(scores, scores.intelligence, (entry) => entry.intelligence, model.efforts, false) : NOT_MEASURED,
-    scores?.votes ?? NOT_MEASURED, scores ? boardsOf(scores.firsts) : NOT_MEASURED,
+    scores?.votes ?? NOT_MEASURED, scores ? (scores.firsts ? field(row, 'rank 1', boardsOf(scores.firsts)) : FIRST_ON_NONE) : NOT_MEASURED,
     rates(price), ...kept.map((index) => cells[row][index] || NOT_MEASURED), SOURCES.filter((source) => sources.has(source)).join(' or ') || NOT_MEASURED,
-    ...(stepped ? [steps[row] ?? NOT_MEASURED] : []), note,
-  ].map((cell) => String(cell).replace(/\\?\|/g, '\\|')).join(' | ')); // a "|" in a name or a note would open a column of its own
+    ...(stepped ? [field(row, 'effort', steps[row] ?? NOT_MEASURED)] : []), field(row, 'note', note),
+  ].map((cell) => String(cell).replace(/\s+/g, ' ').replace(/\\?\|/g, '\\|')).join(' | ')); // a line break or a "|" in a name or a note would open a row or a column of its own
   const head = [TABLE_HEAD, estimated ? `${ESTIMATED_MEANS}.` : '', inputsLegend(shown.map(({ inputs }) => inputs)), left.length ? `Left out, too few of these models measured: ${left.join(', ')}.` : ''].filter(Boolean).join(' ');
   const columns = ['model', ...(dated ? ['released'] : []), 'overall', 'intelligence', "Arena (people's votes)", 'Arena rank 1 on', '$ per 1M tokens in / out', ...kept.map((index) => COST_COLUMNS[index].name), 'paid by', ...(stepped ? ['effort note'] : []), "note (Autark's or the person's own)"].join(' | ');
   const more = ranked.length - rows.length;

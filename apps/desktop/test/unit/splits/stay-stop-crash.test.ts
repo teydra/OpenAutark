@@ -1,13 +1,14 @@
 // Piece A: the app ends right after a person's Stop, before the cut turn of a staying part reported its end (src/runtime/splits/
 // stays.ts stopStay, reconcile.ts). The Stop stands in the part's stay, so the next start does what that end would have done:
 // it rests with all that turn began with read, or it ends where its place is gone or it had been called back. A line the turn
-// never had stays unread, with and without a crash. A pause says no to nothing: after a crash that turn runs again.
+// never had stays unread, with and without a crash. A pause says no to nothing: after a crash that turn runs again. A Stop holds
+// for its own turn only: one left standing from an earlier turn stops no later one (stays.ts startStay).
 // Owns: these assertions only. Never: a Stop without a crash (stay-cut.test.ts), an engine, real waiting.
 
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { HUMAN_ID } from '../../../src/shared/ids.ts';
-import { noteStay, STAY_WAIT } from '../../../src/runtime/splits/stays.ts';
+import { noteStay, stopStay, STAY_WAIT } from '../../../src/runtime/splits/stays.ts';
 import { AVA, resting, stayWorld, type StayWorld } from './stay-world.ts';
 
 const settled = () => new Promise<void>((resolve) => setImmediate(resolve));
@@ -37,6 +38,15 @@ test('stopped where it stays, then a crash: it rests with that line and note rea
   w.says('And tonight?', w.task, splits);
   assert.equal(w.starts(id, lanes), 1);
   assert.equal(w.starts(id, w.restart().lanes), 1, 'the Stop held for its own turn only: this one runs again');
+});
+
+test('a Stop that an older version left in its place: a later turn the person wants runs again after a crash', () => {
+  const w = stayWorld();
+  const { id } = resting(w);
+  stopStay(w.s, id, 'Stopped by the person.'); // 0.3.76-beta.10 does not know it, and keeps it while the part rests
+  w.says('Did last night work?');
+  assert.equal(w.starts(id), 2);
+  assert.equal(w.starts(id, w.restart().lanes), 1);
 });
 
 /** In its first piece of work it says that it stays: that turn began before, so it has nothing of its new place. A line and a note come there. */

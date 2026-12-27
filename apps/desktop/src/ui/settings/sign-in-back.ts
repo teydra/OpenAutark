@@ -4,14 +4,15 @@
 // ended it, the link comes up again, and in a company with several PCs it may come up on another one, which knows nothing of
 // this sign-in – so the app names the PC the sign-in ran on and moves the page there first, and an answer the
 // connection swallowed is handed over again (the runtime takes the same answer twice).
-// A page that starts or reconnects asks for the sign-in this phone still has open, so its sheet is there again.
-// Owns: those two ways. Never: keeps the answer beyond the hand-over, logs or shows it, or decides whether it worked.
+// A page that starts or reconnects asks for the sign-in this phone still has open, so its sheet is there again – first it
+// tells the PC what the person cancelled meanwhile (3.1.93).
+// Owns: those ways. Never: keeps the answer beyond the hand-over, logs or shows it, or decides whether it worked.
 
 import { atRingingPc } from '../calls/accepted-call.ts';
 import { connectionFailure } from '../lib/rpc-error.ts';
 import { rpc } from '../lib/rpc.ts';
 import { consumeNative, nativeCan, onNative, sendNative } from '../pwa/native-port.ts';
-import { awaySignIn, besideAwaySignIn, closedAwaySignIn, openAwaySignIn, signedIn, switchToCode } from './away-sign-in.ts';
+import { awaySignIn, besideAwaySignIn, cancelledSignIn, closedAwaySignIn, openAwaySignIn, signedIn, switchToCode, tellCancelled } from './away-sign-in.ts';
 
 /** How long an answer is tried again; a provider's code lives a few minutes. */
 const GIVE_UP_MS = 5 * 60_000;
@@ -59,7 +60,8 @@ async function back(id: string, query: string, pc: string | undefined, againMs: 
     sendNative({ t: 'signin.done', id });
     if (ok) return signedIn(id);
     const now = awaySignIn.peek();
-    if (!now || now.id === id) awaySignIn.value = { id, url: now?.url ?? '', returns: true, failed: true };
+    // no sheet returns for a cancelled sign-in whose answer was still on its way here (3.1.93)
+    if (now ? now.id === id : !cancelledSignIn(id)) awaySignIn.value = { id, url: now?.url ?? '', returns: true, failed: true };
   } finally { handing.delete(id); }
 }
 
@@ -81,6 +83,7 @@ export function startSignInBack(againMs = AGAIN_MS): () => void {
       if (typeof query === 'string' && query) void back(id, query, typeof pc === 'string' ? pc : undefined, againMs);
       else if (typeof error === 'string' && (awaySignIn.peek()?.returns || awaySignIn.peek()?.id !== id)) void switchToCode(id); // the phone could not listen there, or has no browser the app can open (a sheet that waits for no answer just stays)
     }),
+    rpc.onOpening(tellCancelled),
     rpc.onOpen(() => { void resume(); }),
   ];
   return () => { for (const off of offs) off(); ridden = undefined; };

@@ -90,7 +90,7 @@ test('codex: a resumed thread gets the change as a developer message appended to
   assert.ok(!JSON.stringify(start).includes(SYSTEM_TAG));
   assert.deepEqual(h.requests.filter((request) => JSON.stringify(request).includes('Short and exact')).map((request) => request.method), ['thread/inject_items'], 'the instructions are not swapped');
   assert.deepEqual(records[0].developer, DEVELOPER, 'the record shows what joined the thread');
-  assert.deepEqual(engineInput(records[0])?.input, [`--- developer ---\n${NEWS}`, LIVE, 'hello'], 'and the context view shows it under its role, first');
+  assert.deepEqual(engineInput(records[0])?.input, [{ role: 'developer', text: NEWS }, LIVE, 'hello'], 'and the context view shows it under its role, first');
 });
 
 test('codex: no change, no developer message; once per turn that brings it', async (t) => {
