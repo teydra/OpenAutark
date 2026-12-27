@@ -198,6 +198,9 @@ The look asks what the text check asks, only earlier, and ends with the first an
    happens. In doubt it counts only when one of the texts is near the words, greeting included, and the take stays in doubt: nothing is
    sent or called until the PC is sure. The same when no PC answers in time.
 
+Without that clear no, a hit is let go only when all three cuts were heard. On a slow network one may get no answer, or no time: then the take starts
+in doubt and hears it itself, because the first seconds alone kept 60 % of the calls, and 79 % with the cuts (table further down).
+
 A take in doubt keeps what the look has heard, so no cut is heard twice, and "Autark" without its greeting does not end the doubt. When neither a
 PC nor a plan is in reach, the phone wakes as before and the take checks itself.
 

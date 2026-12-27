@@ -6,7 +6,8 @@
 // heard as in WakeCheck, then the first seconds, and what they leave open the PC judges once the person pauses (calls.said `doubt`).
 // The name counts here only with its greeting (WakeWord.called): the same word alone is mostly talk about Autark.
 // A hit without a voice in it, or with nothing behind the bare name, ends on the phone. One that was heard, and that nobody could
-// judge, wakes when any of its hearings is near the words, and its take starts in doubt: what is not sure rings nobody. Where nobody
+// judge, wakes when any of its hearings is near the words, or when the name alone was not heard to the end in time, and its take
+// starts in doubt: what is not sure rings nobody. Where nobody
 // can hear it now, or no PC is there to judge, it wakes as it did before, and the take checks itself: a call without internet is not lost.
 // The sound of a soft call is made louder first, as its take will be (Lift): else every hearing takes it for silence.
 // Never: Android, the microphone, showing or doing anything, or keeping sound or words beyond its answer.
@@ -144,18 +145,22 @@ final class WakeProof {
                 all = first;
             }
             if (WakeWord.called(all)) return call(all, false);
-            if (all.trim().isEmpty() || WakeWord.bareAlone(all)) return NONE;
+            if (all.trim().isEmpty() || WakeWord.bareAlone(all)) return none(first);
             String meant = meant(all);
             if ("yes".equals(meant)) return call(all, WakeWord.near(all));
             if ("no".equals(meant)) return NONE;
             // unsure, or no judgement; without one the bare name with a request behind it counts as before
-            return near(all) || near(first) || written.stream().anyMatch(Look::near) || meant == null && WakeWord.near(all) ? open(first) : NONE;
+            return near(all) || near(first) || written.stream().anyMatch(Look::near) || meant == null && WakeWord.near(all) ? open(first) : none(first);
         }
 
         private Answer call(String first, boolean bent) { return new Answer(true, true, alone, List.copyOf(written), first, bent); }
 
         /** It wakes, and nobody could say it was the words: the take starts in doubt with what was heard. Without a PC nobody would end that doubt. */
         private Answer open(String first) { return help.reachable() ? new Answer(true, false, false, List.copyOf(written), first, false) : OPEN; }
+
+        /** It was not the words, once every cut of the name was heard. One nobody could hear, or had the time for, may still have been:
+         *  the first seconds alone kept 60 of 100 calls, with the cuts it were 79 (hotword/README.md). So it is as open as a hit nobody looked at. */
+        private Answer none(String first) { return cut < WakeCheck.CUTS.length ? open(first) : NONE; }
 
         /** Waits for the sound up to there and makes it louder where the call was soft (Lift goes through it once, in order). */
         private void more(int after) throws InterruptedException {
