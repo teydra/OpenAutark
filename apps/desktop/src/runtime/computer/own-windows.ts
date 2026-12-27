@@ -25,7 +25,7 @@ const CLOSE_BOX = { width: 48, macWidth: 24, height: 32 };
 
 interface Visible { hwnd: number; pid?: number; rect?: number[]; scale?: number; minimized?: boolean; foreground?: boolean }
 /** One read of the windows: those shown, front to back, every window that exists, and whether that includes hidden ones. */
-export interface Seen { visible: Visible[]; all: Set<number>; whole: boolean }
+export interface Seen { visible: Visible[]; elsewhere: Visible[]; all: Set<number>; whole: boolean }
 /** Runs before a step, on the windows as they are: refuses, or notes where the agent works. */
 export type StepCheck = (seen: Seen | undefined) => void;
 
@@ -49,7 +49,7 @@ export class OwnWindows {
     if (!caller) return this.personStep(run);
     const seen = await this.look();
     check?.(seen);
-    const mine: Pending | undefined = seen && { caller, at: this.deps.now(), known: new Set(seen.all) };
+    const mine: Pending | undefined = seen?.whole ? { caller, at: this.deps.now(), known: new Set(seen.all) } : undefined;
     if (mine) this.pending.push(mine);
     try { return await run(); } finally {
       if (mine) mine.until = this.deps.now() + LATE_WINDOW_MS;
@@ -57,7 +57,7 @@ export class OwnWindows {
     }
   }
 
-  /** Input that opens nothing (move, scroll): read first, or it hides the person's input before it. */
+  /** Input that opens nothing (move, scroll, bringing a window to the front): read first, or it hides the person's input before it. */
   async passing<T>(caller: ComputerCaller | undefined, run: () => Promise<T>): Promise<T> {
     if (!caller) return this.personStep(run);
     await this.look();
@@ -87,7 +87,7 @@ export class OwnWindows {
         const ahead = seen?.visible.find((window) => window.foreground);
         // Ctrl+Q / Cmd+Q quits the program: every window of it closes, not only the one in front.
         const quits = vks[vks.length - 1] === 0x51 && ahead?.pid !== undefined;
-        for (const hwnd of quits ? seen!.visible.filter((window) => window.pid === ahead!.pid).map((window) => window.hwnd) : [ahead?.hwnd]) this.requireOwn(caller, hwnd, asked);
+        for (const hwnd of quits ? [...seen!.visible, ...seen!.elsewhere].filter((window) => window.pid === ahead!.pid).map((window) => window.hwnd) : [ahead?.hwnd]) this.requireOwn(caller, hwnd, asked);
       }
       this.worked(caller, front(seen));
     };
@@ -134,8 +134,7 @@ export class OwnWindows {
     const idle = typeof presence?.idleMs === 'number' && !presence.idleUnknown ? presence.idleMs : undefined;
     // The newest input is the person's unless it is the helper's own (the same 150 ms slack as presence.ts).
     if (idle !== undefined && !(typeof presence!.injectedAgoMs === 'number' && idle + 150 >= presence!.injectedAgoMs)) this.personAt = Math.max(this.personAt, now - idle);
-    // The lock screen or a UAC prompt lists only its own windows.
-    if (brokerState.via === 'broker' && (brokerState.desktop ?? 'default').toLowerCase() !== 'default') return undefined;
+    if (secureDesktop()) return undefined;
     const pids = new Map(seen.visible.map((window) => [window.hwnd, window.pid]));
     // Gone, or its number now stands for another program's window.
     for (const [hwnd, owned] of this.owned) if (!seen.all.has(hwnd) || (pids.has(hwnd) && pids.get(hwnd) !== owned.pid)) this.owned.delete(hwnd);
@@ -169,12 +168,15 @@ export class OwnWindows {
   /** `all: true` also lists hidden windows (Windows): one only shown, or brought from another virtual desktop, is not new. */
   private async read(): Promise<Seen | undefined> {
     const list = await this.deps.helper().call<unknown>('windows', { all: true }).catch(() => undefined);
-    if (!Array.isArray(list)) return undefined;
+    if (!Array.isArray(list) || secureDesktop()) return undefined; // the desktop this very list came from
     const windows = list.filter((item): item is Visible & { hidden?: boolean } => typeof item?.hwnd === 'number');
     const whole = this.deps.platform() !== 'win32' || list.some((item) => item?.all === true);
-    return { visible: windows.filter((window) => !window.hidden), all: new Set(windows.map((window) => window.hwnd)), whole };
+    return { visible: windows.filter((window) => !window.hidden), elsewhere: windows.filter((window) => window.hidden && window.pid !== undefined), all: new Set(windows.map((window) => window.hwnd)), whole };
   }
 }
+
+/** The lock screen or a UAC prompt lists only its own windows. */
+const secureDesktop = (): boolean => brokerState.via === 'broker' && (brokerState.desktop ?? 'default').toLowerCase() !== 'default';
 
 const front = (seen: Seen | undefined): number | undefined => seen?.visible.find((window) => window.foreground)?.hwnd;
 

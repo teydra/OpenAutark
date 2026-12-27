@@ -38,6 +38,7 @@ class Desktop implements HelperClient {
   async call<T>(op: HelperOp, args: Record<string, unknown> = {}): Promise<T> {
     if (op === 'windows') return [...this.windows.filter((window) => args.all || !window.hidden).map((window) => ({ process: 'app', pid: window.hwnd, ...window })), ...(args.all && !this.old ? [{ all: true }] : [])] as T;
     if (op === 'presence') return { idleMs: this.now - Math.max(this.personAt, this.injectedAt), injectedAgoMs: Number.isFinite(this.injectedAt) ? this.now - this.injectedAt : null } as T;
+    if (op === 'focus_window') { this.front(Number(args.hwnd)); return { focused: true } as T; }
     if (op === 'find') return { nodes: this.nodes } as T;
     if (['click', 'path', 'key', 'type', 'act'].includes(op)) {
       this.done.push(op);
@@ -58,7 +59,7 @@ class Desktop implements HelperClient {
   person(): void { this.personAt = this.now; }
 }
 
-function service(desk: Desktop): ComputerService {
+function service(desk: Desktop, platform: NodeJS.Platform = 'win32'): ComputerService {
   const host = {
     kind: 'electron', encrypt: async () => new Uint8Array(), decrypt: async () => '', notify: async () => false,
     openExternal: async () => {}, openPath: async () => {}, onPower: () => () => {}, keepAwake: () => () => {},
@@ -66,7 +67,7 @@ function service(desk: Desktop): ComputerService {
     async idleSeconds() { return 60; },
   } as Host;
   return new ComputerService({
-    host, supervisor: { spawn: () => { throw new Error('no processes in tests'); } }, resourcesDir: '/r', log: new MemoryLogger(), helper: desk, platform: 'win32', now: () => desk.now,
+    host, supervisor: { spawn: () => { throw new Error('no processes in tests'); } }, resourcesDir: '/r', log: new MemoryLogger(), helper: desk, platform, now: () => desk.now,
   });
 }
 
@@ -303,4 +304,47 @@ test('an older helper makes no window anyone\'s', async () => {
   desk.old = true;
   await opens(ada, 5);
   assert.equal(await mine(ada, 5), false);
+});
+
+test('a UAC prompt that closes between the list and the input times gives no window to the agent', async () => {
+  const { desk, computer, mine } = rig();
+  const call = desk.call.bind(desk);
+  let prompt = true;
+  desk.call = (async (op: HelperOp, args?: Record<string, unknown>) => {
+    if (op === 'windows' && prompt) {
+      brokerState.desktop = 'Winlogon';
+      return [{ hwnd: 90, pid: 90, title: 'UAC', rect: [0, 0, 400, 300], foreground: true }, { all: true }];
+    }
+    if (op === 'presence') { prompt = false; brokerState.desktop = 'Default'; }
+    return call(op, args);
+  }) as Desktop['call'];
+  Object.assign(brokerState, { via: 'broker', desktop: 'Default' });
+  try {
+    await computer.key({ combo: 'enter', caller: ada });
+    assert.equal(await mine(ada, 1), false);
+  } finally { Object.assign(brokerState, { via: 'powershell', desktop: undefined }); }
+});
+
+test("bringing another window to the front does not hide the person's work in mine", async () => {
+  const { desk, computer, opens, close } = rig();
+  await opens(ada, 5);
+  desk.person();
+  desk.now += 3_000;
+  await computer.focusWindow(1, undefined, ada);
+  desk.now += 9_000;
+  await assert.rejects(close(ada, 5), /The person has used this window/);
+});
+
+test("ctrl+q also spares the program's window on another virtual desktop", async () => {
+  const { desk, computer, opens } = rig();
+  await opens(ada, 5);
+  desk.windows.push({ hwnd: 40, pid: 5, title: 'Elsewhere', rect: [0, 0, 800, 600], hidden: true });
+  await assert.rejects(computer.key({ combo: 'ctrl+q', caller: ada }), PERSONS);
+});
+
+test("a Mac's close button is top left", async () => {
+  const desk = new Desktop();
+  const computer = service(desk, 'darwin');
+  await assert.rejects(computer.click({ x: 10, y: 10, caller: ada, ...quick }), PERSONS);
+  await computer.click({ ...X, caller: ada, ...quick });
 });

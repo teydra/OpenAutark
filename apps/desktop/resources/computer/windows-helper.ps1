@@ -1529,14 +1529,26 @@ namespace WorkforceHelper
                 {
                     shown++;
                     Dictionary<string, object> one = Describe(hwnd, foreground, names);
-                    if (all) one["scale"] = Scale(hwnd);
+                    double scale = all ? Scale(hwnd) : 0;
+                    if (scale > 0) one["scale"] = scale;
                     result.Add(one);
                 }
-                else if (all) result.Add(new Dictionary<string, object> { { "hwnd", hwnd.ToInt64() }, { "hidden", true } });
+                else if (all)
+                {
+                    Dictionary<string, object> other = new Dictionary<string, object> { { "hwnd", hwnd.ToInt64() }, { "hidden", true } };
+                    // a titled window on another virtual desktop: whose program it is (Ctrl+Q closes it too)
+                    if (Native.IsWindowVisible(hwnd) && Native.GetWindowTextLength(hwnd) > 0)
+                    {
+                        uint pid;
+                        Native.GetWindowThreadProcessId(hwnd, out pid);
+                        other["pid"] = (int)pid;
+                    }
+                    result.Add(other);
+                }
                 return all ? result.Count < 5000 : shown < 200;
             }, IntPtr.Zero);
             // says that hidden windows are in the list: an older helper ignores all
-            if (all) result.Add(new Dictionary<string, object> { { "all", true } });
+            if (all && result.Count < 5000) result.Add(new Dictionary<string, object> { { "all", true } });
             return result;
         }
 
@@ -1549,7 +1561,7 @@ namespace WorkforceHelper
                 if (Native.GetDpiForMonitor(Native.MonitorFromWindow(hwnd, 2), 0, out x, out y) == 0 && x > 0) return x / 96.0;
             }
             catch (Exception) { }
-            return 1.0;
+            return 0;
         }
 
         public static Dictionary<string, object> Focus(IntPtr hwnd)

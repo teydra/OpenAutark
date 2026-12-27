@@ -188,7 +188,7 @@ export class ComputerService {
     await this.guardHuman();
     const end = this.lease.begin(caller, id);
     try {
-      const result = await this.helper().call<{ focused?: boolean }>('focus_window', { hwnd: id }, { signal });
+      const result = await this.own.passing(caller, () => this.helper().call<{ focused?: boolean }>('focus_window', { hwnd: id }, { signal }));
       const shared = this.windowMemory.use(caller, id);
       return { focused: result?.focused === true, ...(shared ? { shared } : {}) };
     } finally { end(); }
@@ -313,7 +313,7 @@ export class ComputerService {
   inputDeps(): ComputerInputDeps {
     return { supervisor: this.deps.supervisor, recorder: unpackedPath(`${this.deps.resourcesDir}\\computer\\windows-record.ps1`),
       helper: () => this.helper(), lease: this.lease, guardHuman: () => this.guardHuman(), windows: (signal) => this.windows(signal),
-      setRecording: (on) => { this.recording = on; }, platform: this.platform };
+      setRecording: (on) => { this.recording = on; }, platform: this.platform, own: this.own };
   }
   /** The PC's other programs: which are in use, and the request to one to close (computer.memory, the regular cleaning). */
   programs(): PcPrograms {
