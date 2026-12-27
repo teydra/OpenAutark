@@ -44,6 +44,23 @@ function mateRows(db: Db, agentId: string): MateRow[] {
   }));
 }
 
+const MEETINGS = `SELECT id FROM conversations WHERE json_extract(settings, '$.meeting') IS NOT NULL`;
+
+/** SQL over `runs`: not made in a restricted meeting, one of its tasks or a part of one – for what gets written down for others. */
+export const NOT_FROM_MEETING = `COALESCE(conversation_id, '') NOT IN (${MEETINGS})
+  AND COALESCE(task_id, '') NOT IN (SELECT id FROM tasks WHERE conversation_id IN (${MEETINGS}))
+  AND COALESCE(split_id, '') NOT IN (SELECT s.id FROM splits s JOIN split_groups g ON g.id = s.group_id
+    WHERE g.conversation_id IN (${MEETINGS}) OR g.task_id IN (SELECT id FROM tasks WHERE conversation_id IN (${MEETINGS})))`;
+
+/**
+ * A restricted meeting (shared/model/meeting.ts) the agent was not invited to: what was said or done there is not for it.
+ * Without an agent: any restricted meeting – what is written down for everybody.
+ */
+export function shutMeeting(db: Db, chatId: string, agentId = ''): boolean {
+  return db.get(`SELECT 1 FROM conversations c WHERE c.id = ? AND c.id IN (${MEETINGS})
+    AND NOT EXISTS (SELECT 1 FROM members m WHERE m.conversation_id = c.id AND m.member_id = ? AND m.left_at IS NULL)`, [chatId, agentId]) !== undefined;
+}
+
 /** The columns of a run (table `runs`) that say whose it is. */
 export interface RunPlace { agent_id: string; conversation_id: string | null; task_id: string | null; split_id: string | null }
 
@@ -63,7 +80,7 @@ export function runReach(db: Db, agentId: string): (run: RunPlace) => string | u
   const outside = (space: string | null) => space === null || !shut.has(space);
   const chat = (id: string | null) => id === null || once(`chat ${id}`, () => {
     const row = db.get<{ space_id: string | null }>('SELECT space_id FROM conversations WHERE id = ?', [id]);
-    return row !== undefined && outside(row.space_id);
+    return row !== undefined && outside(row.space_id) && !shutMeeting(db, id, agentId);
   });
   const task = (id: string | null) => id === null || once(`task ${id}`, () => {
     const row = db.get<{ space_id: string | null; conversation_id: string | null }>('SELECT space_id, conversation_id FROM tasks WHERE id = ?', [id]);

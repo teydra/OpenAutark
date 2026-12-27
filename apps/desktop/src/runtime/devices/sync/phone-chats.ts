@@ -32,7 +32,7 @@ const TURNS_NS = 'sync.phone.chats';
 /** Since when this PC leaves a chat out for a CEO's phones (`out`), or gives it again. */
 interface Turn { at: number; out: boolean }
 
-/** What to leave out for `to`; undefined: nothing – it is a PC or an employee's, or the company never had such a chat. */
+/** What to leave out for `to`; undefined: nothing – it is a PC or an employee's, or the company has no such chat. */
 export function phoneChats(s: Pick<RuntimeServices, 'db' | 'numbers' | 'clock'>, to: Peer): PhoneChats | undefined {
   if (!windowed(to.device) || to.user.role !== 'ceo') return undefined;
   const own = ownChats(s);
@@ -41,7 +41,7 @@ export function phoneChats(s: Pick<RuntimeServices, 'db' | 'numbers' | 'clock'>,
   for (const row of s.db.all<Row>(
     `SELECT c.id, c.created_by AS createdBy, c.created_at AS createdAt, c.settings, m.member_id AS memberId, m.kind
      FROM conversations c JOIN members m ON m.conversation_id = c.id AND m.left_at IS NULL
-     WHERE ? OR c.settings LIKE '%"ownOf"%'`, [own.several ? 1 : 0])) {
+     WHERE ? OR c.settings LIKE '%"ownOf"%' OR c.settings LIKE '%"meeting":"restricted"%'`, [own.several ? 1 : 0])) {
     const held = chats.get(row.id) ?? { chat: { id: row.id, createdBy: row.createdBy, createdAt: Number(row.createdAt), settings: json<ConversationSettings>(row.settings, {}) }, members: [] };
     held.members.push({ memberId: row.memberId, kind: row.kind });
     chats.set(row.id, held);

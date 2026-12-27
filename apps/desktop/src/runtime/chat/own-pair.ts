@@ -3,7 +3,7 @@
 // else what the chat's id shows – the device it was made on, and whose that device was then –, unless somebody left it: then
 // it was a group, which both CEOs may have used. What cannot be told stays unknown, and an unknown chat is treated as before:
 // every CEO has it. With one CEO nothing here changes anything.
-// A restricted meeting (shared/model/meeting.ts) is stricter: it is another's own for every CEO who is not invited.
+// A restricted meeting (shared/model/meeting.ts) is stricter: it is shut to every CEO who is not invited, also the only one.
 // Owns: whose own chat with one agent a chat is. Never: writes, guesses, or speaks about groups, people's chats, a voice room, a task's room.
 
 import { HUMAN_ID } from '../../shared/ids.ts';
@@ -99,7 +99,7 @@ export function ownChats(s: OwnDeps): OwnChats | undefined {
     return maker !== undefined && wasGroup(chat.id) ? undefined : maker;
   };
   const hiddenFrom: OwnChats['hiddenFrom'] = (ref, chat, members) => {
-    if (several && isRestricted(chat.settings)) return !inMeeting(ref, chat.settings, members);
+    if (isRestricted(chat.settings)) return !inMeeting(ref, chat.settings, members);
     const owner = whose(chat, members);
     return owner !== undefined && owner !== ref && !isTaskRoom(chat.id); // a task's room is the company's
   };

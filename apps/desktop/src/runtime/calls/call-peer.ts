@@ -29,7 +29,7 @@ import { deviceRow } from '../numbers/store.ts';
 import { membership } from '../people/access.ts';
 import { invited } from '../chat/own-pair.ts';
 import { HUMAN_ID } from '../../shared/ids.ts';
-import { isRestricted } from '../../shared/model/meeting.ts';
+import { isMeeting, isRestricted } from '../../shared/model/meeting.ts';
 import { OWNER_ALIAS } from '../../shared/model/people.ts';
 import { audioEpoch, audioLegs } from '../../shared/model/call-audio.ts';
 import { ownerHere, ownLeg } from './live/call-people.ts';
@@ -128,6 +128,9 @@ function liveHere(log: LiveLegs, conversationId: string, callId: string, who: st
   return log.live(conversationId, callId, who.slice(who.indexOf('/device:') + '/device:'.length));
 }
 
+/** A company room or a restricted meeting: every two legs in its call see and hear each other. */
+const meets = (s: RuntimeServices, conversationId: string): boolean => quiet(() => isMeeting(s.chats.get(conversationId)?.settings ?? {}), false);
+
 /**
  * Whether the leg `deviceKey` of this PC and `device` talk to each other: an agent's picture with every device that can show it, in any
  * kind of call; else in a room every two legs, in a call this PC's window and the PC windows of the other people.
@@ -146,7 +149,7 @@ export function callPeers(s: RuntimeServices, conversationId: string, callId: st
   if (!record || !callMember(record, me) || !liveHere(log, conversationId, callId, me)) return { me, audio: false, epoch: 0, peers: [] }; // no row, no sound: the device keeps its mic and playback off
   const sound = new Set([...audioLegs(record), ...pictureLegs(record).map(callHolder)]); // what a picture plays is always heard
   const heard = { me, audio: sound.has(me), epoch: audioEpoch(record) };
-  const room = isRoom(s, conversationId);
+  const room = meets(s, conversationId);
   const owner = ownerHere(s);
   const peers = new Map<string, CallPeer>();
   for (const device of [...callDevices(record), ...pictureLegs(record)]) {
@@ -231,7 +234,7 @@ export function servePeer(s: RuntimeServices, params: unknown, from: string, log
   const data = o.op === 'signal' ? callSignal(o.data) : undefined;
   if (!data || typeof o.from !== 'string' || typeof o.to !== 'string' || !o.from.startsWith(`${from}/`)) throw new WorkforceError('bad_request', 'Not a call signal for this PC.');
   const pictures = [o.from, o.to].filter((id) => pictureAgent({ participant: id.slice(id.indexOf('/') + 1) })).length;
-  if (pictures || isRoom(s, o.conversationId)) {
+  if (pictures || meets(s, o.conversationId)) {
     const devices = [...callDevices(record), ...pictureLegs(record)].filter(roomLeg);
     if (!pc || pictures > 1 || !o.to.startsWith(`${pc}/`) || o.from === o.to || !devices.some((device) => callHolder(device) === o.from) || !devices.some((device) => callHolder(device) === o.to) || !liveHere(log, o.conversationId, o.callId, o.to)) throw new WorkforceError('forbidden', 'Both devices must be in the running call.');
   } else if (o.to !== callHolder({ ...(pc ? { pc } : {}), participant: 'device:pc' })) {

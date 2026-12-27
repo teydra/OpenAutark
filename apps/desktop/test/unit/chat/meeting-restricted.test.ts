@@ -11,11 +11,17 @@ import { personMayJoin } from '../../../src/runtime/calls/live/calls-chat.ts';
 import { OwnEvents } from '../../../src/runtime/rpc/own-events.ts';
 import { closedBy, meetingUrlOf } from '../../../src/runtime/calls/outside/rights.ts';
 import { keepEveryoneIn } from '../../../src/runtime/chat/everyone.ts';
+import { phoneChats } from '../../../src/runtime/devices/sync/phone-chats.ts';
 import type { UserEntry } from '../../../src/runtime/numbers/types.ts';
+import type { Peer } from '../../../src/runtime/devices/sync/kinds/kind.ts';
 import type { RuntimeServices } from '../../../src/runtime/contracts.ts';
 import type { ClientScope } from '../../../src/shared/api/protocol.ts';
 import type { ConversationSummary, Message } from '../../../src/shared/model/chat.ts';
 import type { Person } from '../../../src/shared/model/people.ts';
+import type { AgentActivity } from '../../../src/shared/model/runs.ts';
+import { toldLatelySection } from '../../../src/runtime/context/prompt-volatile.ts';
+import { writingNowSection } from '../../../src/runtime/context/writing-now.ts';
+import { NOT_FROM_MEETING, runReach, shutMeeting } from '../../../src/runtime/knowledge/acl.ts';
 
 const WORD = 'harbour';
 
@@ -146,7 +152,7 @@ test('with two CEOs neither sees the other one’s meeting', async () => {
 
 test('the outside link of an invite-only meeting is closed to agents who are not in it', () => {
   const outsideLink = 'https://meet.google.com/abc-defg-hij';
-  const chat = { id: 'c1', settings: { meeting: 'restricted' as const, outsideLink }, members: [{ memberId: 'ag_in' }, { memberId: 'ag_left', leftAt: '1' }] };
+  const chat = { id: 'c1', settings: { meeting: 'restricted' as const, outsideLink }, members: [{ memberId: 'ag_in' }, { memberId: 'ag_left', leftAt: 1 }] };
   const url = meetingUrlOf(outsideLink)!;
   assert.equal(closedBy([chat], url, 'ag_in'), undefined);
   assert.equal(closedBy([chat], url, 'ag_out'), chat);
@@ -164,4 +170,46 @@ test('a new company meeting holds every person, so each one lists it – also wh
   const late = await r.join('Dora Lind');
   assert.ok(holds(id, late.person.id), 'who joins later');
   off();
+});
+
+test('with one CEO too, a meeting the CEO is not invited to stays shut, also on the CEO’s phone', async () => {
+  const f = await setup();
+  const { r, anna, services } = f;
+  const numbers = new FakeNumbers(r.bus, { user: 1, device: 1 });
+  numbers.know({ list: 'users', entry: FIRST });
+  numbers.know({ list: 'devices', entry: { n: 1, user: 1, kind: 'pc', name: 'PC', key: 'key_1', commOnly: false, addedAt: 0 } });
+  services.numbers = numbers;
+
+  const { id } = await anna.client.call<ConversationSummary>('chats.create', { title: 'Hers', access: 'restricted', firstMessage: `her ${WORD}` });
+  await shut(f, r.owner, id, 'the CEO');
+  assert.ok(personMayJoin(services, id), 'no call for the CEO');
+  assert.equal(new OwnEvents(() => services).theirsFor({ kind: 'owner', page: true })?.(id), true, 'nor any event');
+  const phone = { user: FIRST, device: { n: 2, user: 1, kind: 'phone', name: 'Phone', key: 'key_2', commOnly: true, addedAt: 0 } } as unknown as Peer;
+  const wire = { k: 'messages', id: 'm1', by: 'x', s: { conversation_id: id } } as unknown as Parameters<NonNullable<ReturnType<typeof phoneChats>>['give']>[0];
+  const given = phoneChats(services, phone);
+  assert.ok(given, 'the phone has something left out');
+  assert.equal(given.give(wire), undefined, 'none of its lines');
+  assert.ok((await f.listed(anna.client)).includes(id));
+});
+
+test('what happens in an invite-only meeting stays out of other agents’ prompts, the runs they find and what gets summed up', async () => {
+  const f = await setup();
+  const { r, anna, services } = f;
+  const make = (access: 'restricted' | 'company') => r.owner.call<ConversationSummary>('chats.create', { title: `${access} ${WORD}`, access, agentIds: ['ag_research'], people: [anna.person.id] });
+  const closed = await make('restricted'), open = await make('company');
+  for (const { id } of [closed, open]) services.chats.send({ conversationId: id, authorId: 'ag_research', authorKind: 'agent', body: `${WORD} said here` });
+
+  const told = toldLatelySection(services, 'ag_manager');
+  assert.ok(told.includes(open.id) && !told.includes(closed.id), told);
+  const runs = [closed, open].map(({ id }) => ({ agentId: 'ag_research', conversationId: id, startedAt: services.clock.now() })) as unknown as AgentActivity[];
+  const writing = writingNowSection(services as unknown as Parameters<typeof writingNowSection>[0], 'ag_manager', runs);
+  assert.ok(writing.includes(open.id) && !writing.includes(closed.id), writing);
+
+  const run = (conversation_id: string) => ({ agent_id: 'ag_research', conversation_id, task_id: null, split_id: null });
+  assert.ok(runReach(services.db, 'ag_manager')(run(open.id)), 'a teammate finds the run of a company meeting');
+  assert.equal(runReach(services.db, 'ag_manager')(run(closed.id)), undefined, 'never of an invite-only one');
+  assert.equal(runReach(services.db, 'ag_research')(run(closed.id)), 'mine');
+  [closed, open].forEach(({ id }, n) => services.db.run("INSERT INTO runs (id, agent_id, conversation_id, trigger, status, started_at, ended_at, model) VALUES (?, 'ag_research', ?, 'message', 'done', 1, 2, 'm')", [`run_${n}`, id]));
+  assert.deepEqual(services.db.all<{ id: string }>(`SELECT id FROM runs WHERE ${NOT_FROM_MEETING}`).map((row) => row.id), ['run_1'], 'its turns are not summed up into notes');
+  assert.deepEqual([shutMeeting(services.db, closed.id), shutMeeting(services.db, closed.id, 'ag_research'), shutMeeting(services.db, open.id)], [true, false, false]);
 });
