@@ -141,3 +141,15 @@ test('a direct or task reply follows the original room, never the chat now at th
   conversations.value = [];
   assert.equal(roomFromReply(old), old.id);
 });
+
+test('opening a delayed direct reply navigates only to the current address of the requested chat', async (t) => {
+  const { openDirect } = await import('../../../src/ui/chat/direct.ts');
+  const { rpc } = await import('../../../src/ui/lib/rpc.ts');
+  const { go } = await import('../../../src/ui/lib/router.ts');
+  const opened: string[] = [];
+  t.mock.method(go, 'chat', (id: string) => opened.push(id));
+  t.mock.method(rpc, 'call', async () => row('1.1.4', 'ref-a'));
+  conversations.value = [row('1.1.4', 'ref-b'), row('1.2.4', 'ref-a')];
+  assert.equal(await openDirect('ag_ava'), true);
+  assert.deepEqual(opened, ['1.2.4']);
+});
