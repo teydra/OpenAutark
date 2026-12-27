@@ -159,6 +159,10 @@ export interface MyLoad {
   id: string; holder: string; person: string; at: number;
   company: string; name: string; on: string; silent: string[]; agent?: string;
 }
+export interface MyLoadNo {
+  reason: 'late' | 'claim' | 'gone' | 'loading' | 'rights' | 'removed' | 'below' | 'accept' | 'busy';
+  code?: string; at?: number; above?: string;
+}
 export interface MyLoads { loads: MyLoad[]; waiting: Array<{ key: string; by: string }> }
 
 /** What one company of this PC has the one that holds the lines to the person's devices do (runtime/person/line-ticket.ts). */
