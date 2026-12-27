@@ -8,7 +8,7 @@ one after it names what came since its last beta, for who skips the betas reads 
 
 ## 0.3.77-beta.1
 
-- Settings › Devices now shows which devices are on hold and who can confirm them. Update the other PCs too.
+- A device may be on hold right after the update. Update the other PCs first. If it stays on hold, open Settings › Devices and choose Keep if you recognise it, or Remove if you don’t.
 
 ## 0.3.76
 - If a confirmation on your phone needs another tap, the request stays open. You can also confirm on your PC. Update both the phone and the PC. Nothing to repair.

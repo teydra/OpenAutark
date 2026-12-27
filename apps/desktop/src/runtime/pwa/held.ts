@@ -87,7 +87,7 @@ export function ownerHeld(s: Partial<Pick<RuntimeServices, 'numbers'>>, subs: He
     if (sub.person) return false;
     if (sub.device === undefined) return !several;
     const device = numbers?.device(sub.device);
-    if (!numbers || !device || device.removedAt !== undefined || numbers.user(device.user)?.role !== 'ceo') return false;
+    if (!numbers || !device || device.removedAt !== undefined || numbers.held?.(device) || numbers.user(device.user)?.role !== 'ceo') return false;
     return !several || device.user === user;
   });
 }

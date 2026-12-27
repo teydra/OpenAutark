@@ -143,7 +143,7 @@ for (const known of [true, false]) test(`honest: a removal by a phone that was o
   assert.deepEqual([keyOf(b), theirs.key, mine.key].map((key) => live(c, key)), [false, false, true]);
 });
 
-test('a later date in the signer’s row changes neither the removal nor what goes with it', async () => {
+test("a removal stays as it was when the signer's row is told again", async () => {
   const devs = await companyOf('Beta', 'Gamma', 'Delta', 'Epsilon');
   const [a, b, c, d, e] = devs;
   const word = saysOut(d, keyOf(b));
