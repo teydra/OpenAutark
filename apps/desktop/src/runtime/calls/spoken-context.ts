@@ -8,7 +8,7 @@ import type { CallTarget } from './auto-target.ts';
 import { ask as askChoices } from './spoken-choices.ts';
 import { heardNames } from './spoken-names.ts';
 import { uncalled } from './spoken-whom.ts';
-import { asksToRing, calling, ended, givenUp, pieces, plain, saidFirst, saysSo, stops, tellsAt, tellsBehind, verb } from './spoken-words.ts';
+import { asksToRing, calling, ended, FILLER, givenUp, pieces, plain, saidFirst, saysSo, stops, tellsAt, tellsBehind, verb } from './spoken-words.ts';
 
 /** Speech recognizers often give neither quotation marks nor a colon. Look for an introduction to
  * written words, not just "note": "Make a note. Call Thomas." can be a real order. */
@@ -82,6 +82,29 @@ function fresh(parts: readonly string[]): boolean {
   return false;
 }
 
+/** The recognizer can omit every pause. A new task after "cancel that" does not
+ * revive a call. Match the last withdrawal, not the first of several corrections. */
+function cancellation(words: readonly string[]) {
+  const line = words.join(' ');
+  const drop = / (?:never ?mind(?: it| that)?|(?:forget|scratch|skip|drop|cancel|leave)(?: about)? (?:it|that)|(?:cancel|forget) (?:the|this) (?:call|meeting)|cancel|stop|stopp|abbrechen|abbruch|lass (?:es|das|mal|gut sein)|vergiss (?:es|das)|(?:doch|lieber) nicht|olvidal[oa]|dejal[oa]|cancela|laisse tomber|oublie ca)(?= |$)/g;
+  const last = [...line.matchAll(drop)].at(-1);
+  if (!last) return;
+  const before = line.slice(0, last.index).split(' ');
+  if (!asksToRing(before)) return;
+  const end = last.index + last[0].length;
+  return { before, prefix: line.slice(0, end), after: end === line.length ? [] : line.slice(end + 1).split(' ') };
+}
+
+/** A renewal must name the proposed chat itself with the right verb. A bare mention
+ * or a request to join an existing meeting must not start a new call. */
+function direct(words: readonly string[], all: readonly CallTarget[], action?: 'call' | 'join', id?: string): boolean {
+  return heardNames(words, all).some((hit) => {
+    const order = verb(words.slice(0, hit.from));
+    return order && (!action || order.kind === action) && (!id || hit.target.id === id)
+      && words.every((word, i) => FILLER.has(word) || (i >= hit.from && i < hit.from + hit.count));
+  });
+}
+
 /** Tasks can hand a cancelled call to a helper. Check the actual outgoing words, also
  * when recognition ran the cancellation into the call or the next request. */
 function withdrawnCall(text: string, needMore = false): boolean {
@@ -95,9 +118,8 @@ function withdrawnCall(text: string, needMore = false): boolean {
   if (!needMore && fresh(order)) return true;
   if (order.slice(1).some((piece, i) => (!needMore || i < order.length - 2)
     && (givenUp(piece) || /^(no|nein|nee)$/.test(plain(piece).join(' '))))) return true;
-  const line = plain(order.join('')).join(' ');
-  const drop = / (?:never ?mind|forget (?:it|that)|scratch that|lass es|vergiss (?:es|das)|olvidal[oa])\b/.exec(line);
-  return !!drop && (!needMore || drop.index + drop[0].length < line.length);
+  const drop = cancellation(plain(text));
+  return !!drop && (!needMore || drop.after.length > 0);
 }
 
 /** A report may itself contain a full command. Even a plain note goes to a task router on
@@ -137,6 +159,22 @@ export function inContext(input: Turn, all: readonly CallTarget[], command: Spok
   if ((command.kind === 'join' || command.kind === 'call') && reported(text)) {
     const target = all.find((one) => one.id === command.conversationId);
     if (!target || uncalled(target, all, text)) return rest;
+  }
+  if (command.kind === 'call' || command.kind === 'join') {
+    // "Never mind the time" and "lass es klingeln" modify the call, not cancel it.
+    const modifier = /(?:\bnever\s*mind\s+(?:the|my|your|his|her)\s+[\p{L}\p{N}]+|\blass es klingeln)[.!?]*\s*$/iu;
+    const drop = cancellation(modifier.test(text) ? plain(text.replace(modifier, '')) : words);
+    if (drop) {
+      if (/["“”„«»’']/u.test(text) || !direct(drop.before, all)
+        || !direct(drop.after, all, command.kind, command.conversationId)) return rest;
+      // Only remove this exact withdrawn order. An answer can carry an unrelated
+      // earlier draft, even one quoting a cancelled call.
+      if (command.text && command.text !== input.asked?.text) {
+        if (plain(command.text).join(' ') !== drop.prefix) return rest;
+        const { text: _old, ...renewed } = command;
+        return renewed;
+      }
+    }
   }
   const sending = command.kind === 'note' || command.kind === 'send' || (command.kind === 'more' && command.done);
   // The explicit end word still sends the whole dictation to the selected destination. It
