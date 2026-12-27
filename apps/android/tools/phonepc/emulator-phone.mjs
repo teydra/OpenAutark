@@ -123,6 +123,9 @@ export class EmulatorPhone {
     kept.push(await look(`dumpsys activity services ${APP} | head -60; ps -A -o USER,PID,PPID,ARGS | grep -E 'proot|runtime-cli|${APP}' | grep -v grep; tail -n 60 ${PRIVATE}/logs/runtime.log 2>/dev/null; logcat -d -t 150 -s PhonePc AndroidRuntime ActivityManager`).catch((error) => error.message));
     kept.push(`Android's report of Autark giving no answer, its main thread: ${report ?? await this.whereItStood().catch((error) => error.message)}`);
     writeFileSync(path.join(this.out, `failed-${this.pictures}.txt`), kept.join('\n\n'));
+    // Which window got the last touches, and what lay over it: a tap that does nothing leaves no other trace. Chosen lines only: Android's
+    // whole list also holds the keys that were typed, a pairing code among them, and its events the links that were opened.
+    writeFileSync(path.join(this.out, `failed-${this.pictures}-windows.txt`), await look(`logcat -d -b events | grep -E 'input_interaction|input_focus|wm_on_(resume|top_resumed)' | tail -n 40; dumpsys input | grep -E '^ *[0-9]+: name=|Focused|MotionEvent\\('`).catch((error) => error.message));
     this.log(clip(kept.join('\n'), 6000));
   }
 

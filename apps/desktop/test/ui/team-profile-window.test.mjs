@@ -90,6 +90,22 @@ test('team list, agent page and person page: added and edited in place, desktop 
   await view.getByRole('button', { name: 'System prompt' }).click();
   await view.locator('.profile-text textarea').first().waitFor();
   await shot('team-03-prompt-open');
+  const template = view.getByLabel('Instructions template', { exact: true });
+  const original = await template.inputValue();
+  const custom = original.replace('# How I work', '# Our way').replace('{{how}}', '{{how}}\nRead the brief first.');
+  assert.notEqual(original, custom);
+  await template.fill(custom);
+  await view.getByRole('button', { name: 'Save for all agents' }).click();
+  await view.getByText('What this agent reads · saved instructions', { exact: true }).click();
+  const saved = view.getByLabel('Saved instructions', { exact: true });
+  await until(async () => (await saved.inputValue()).includes('Read the brief first.'), 'saved company edit reaches the preview');
+  assert.match(await saved.inputValue(), /# Our way\n/);
+  assert.doesNotMatch(await saved.inputValue(), /^# How I work$/m);
+  const other = await rpc.call('agents.prompt', { agentId: ravi.id });
+  assert.ok(other.parts.some(({ text }) => text.includes('Read the brief first.')));
+  await view.getByRole('button', { name: 'Restore default' }).click();
+  await view.getByRole('button', { name: 'Delete template for all agents' }).click();
+  await until(async () => (await template.inputValue()) === original, 'reset restores the template');
   await view.getByRole('button', { name: 'System prompt' }).click();
   // Activity: its own page – the steps, newest first, and the context its model has.
   await view.getByRole('button', { name: 'Activity' }).click();

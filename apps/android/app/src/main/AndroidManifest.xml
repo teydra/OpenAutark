@@ -162,8 +162,8 @@
             android:theme="@android:style/Theme.Translucent.NoTitleBar"
             android:taskAffinity="" android:excludeFromRecents="true"
             android:configChanges="orientation|screenSize|keyboardHidden|keyboard|navigation|screenLayout|smallestScreenSize" />
-        <!-- The bubble on the lock screen (phoneuse/BubbleSettings): Android's App info shows it as "Additional settings in
-             the app"; it changes nothing while the phone is locked. -->
+        <!-- The locked phone's setting: calls and what is sent there (phoneuse/BubbleSettings). Android's App info shows it as
+             "Additional settings in the app"; it changes nothing while the phone is locked. -->
         <activity android:name=".phoneuse.BubbleSettings" android:exported="true"
             android:theme="@android:style/Theme.Translucent.NoTitleBar" android:excludeFromRecents="true"
             android:taskAffinity="" android:noHistory="true">
