@@ -13,7 +13,7 @@ import { thePc } from './place.ts';
 type Grew = NonNullable<StoreLook['update']>['grew'];
 type Out = NonNullable<PluginStoreInfo['out']>;
 
-export const STORE_HINT = 'Plugins other people made. A program lets them in by fixed rules, and no person reads their code. What you install goes onto the PC this company runs on.';
+export const STORE_HINT = 'Plugins other people made. A program lets them in by fixed rules, and no person reads their code. What you install goes onto the PC this company runs on. Each install and each star rating is added to a public list, without your name: the plugin, the time and a key that is the same for everything this Autark adds there.';
 export const FROM_STORE_HINT = 'If a plugin is taken out of the store, Autark switches it off here. Autark looks for this once a day while it runs. It cannot undo what a plugin did before.';
 export const ENDED = 'No longer in the store. It keeps working here and gets no updates.';
 /** The version moved between the two steps. */
