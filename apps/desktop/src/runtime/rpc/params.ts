@@ -4,7 +4,7 @@
 // Never: business rules (services validate meaning), logging of values (params may hold secrets).
 
 import { WorkforceError } from '../../shared/errors.ts';
-import { readCode } from '../../shared/company/index.ts';
+import { readPairCode, type PairCode } from '../../shared/company/index.ts';
 
 export type Obj = Record<string, unknown>;
 
@@ -44,10 +44,10 @@ export function text(o: Obj, key: string, options: TextOptions = {}): string {
   return value;
 }
 
-/** A Company ID or My ID, typed or as its QR's link: its nine digits. */
-export function pairCode(o: Obj, key: string): string {
+/** A Company ID or My ID, typed or as its QR's link: its nine digits, and the company's key when the link names it. */
+export function pairCode(o: Obj, key: string): PairCode {
   const typed = text(o, key, { max: 200 });
-  try { return readCode(typed); } catch (error) { throw new WorkforceError('bad_request', error instanceof Error ? error.message : String(error)); }
+  try { return readPairCode(typed); } catch (error) { throw new WorkforceError('bad_request', error instanceof Error ? error.message : String(error)); }
 }
 
 export function optText(o: Obj, key: string, options: TextOptions = {}): string | undefined {

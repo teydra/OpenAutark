@@ -52,7 +52,7 @@ final class OfferRows {
     }
 
     /** The company `key` joins the list behind the one on screen; returns its id. Null, and nothing changes: the pairing is
-     *  another company's, or one of its PCs stands in another company's row, which Companies.add would then take over. */
+     *  another company's, or one of its PCs stands in the row of another company or of one whose key is not known. */
     static String add(Companies companies, String key, List<PhoneConnection.Paired> extras, PhoneConnection.Paired paired) {
         if (paired.company == null || !paired.company.companyPub.equals(key)) return null;
         String shown = companies.chosen();

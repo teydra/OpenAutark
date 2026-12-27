@@ -225,13 +225,13 @@ async function storeOutputs(core: ChatCore, message: Message, refs: boolean, fil
   const stored: string[] = [];
   try {
     if (refs) {
-      const imported = await importOutputs(deps, { body, agentId: message.authorId }); // F-52: files its readers may see
+      const imported = await importOutputs(deps, { body, agentId: message.authorId, conversationId: message.conversationId }); // F-52: files its readers may see
       body = imported.body;
       notes.push(...imported.notes);
       stored.push(...imported.files.map((file) => file.id));
     }
     if (files) {
-      const result = await storeEngineFiles(deps, files);
+      const result = await storeEngineFiles(deps, files, message.conversationId);
       added.push(...result.attachments);
       for (const error of result.errors) s.log?.warn('engine file not stored', { messageId: message.id, error });
     }

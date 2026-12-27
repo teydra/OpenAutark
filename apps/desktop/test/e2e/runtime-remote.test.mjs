@@ -1,7 +1,7 @@
 // End-to-end (Remote, 23.10.2026; identity-sync P5: "Enter a code" – a Company ID or My ID): two headless runtimes on this
-// machine. B enters the My ID of A's person → found by a loopback discovery probe → A shows the request with the same 4-digit code (Settings › Devices – no
-// decision to-do any more) → A's person accepts (remote.decide) → both list each other and connect. Then once more, declined;
-// then with requests turned off on A nothing answers. Discovery stays on loopback
+// machine. B enters the My ID of A's person → found by a loopback discovery probe → B shows an 8-digit code, A the request
+// (Settings › Devices – no decision to-do any more) → A's person types it there and accepts (remote.decide) → both list
+// each other and connect. Then once more, declined; then with requests turned off on A nothing answers. Discovery stays on loopback
 // (WORKFORCE_DISCOVERY_TARGETS: each runtime listens on its own 127.0.0.x, probes go to both).
 // The request travels over the peer listeners' advertised addresses – a test profile's listener stays on 127.0.0.1 and
 // advertises that (devices/connect.ts, 19.11.2026), so an Autark of the person on this PC holding the peer port on the
@@ -16,7 +16,7 @@ import assert from 'node:assert/strict';
 import { spawn } from 'node:child_process';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { startRuntime, connectYes } from './lib/runtime-client.mjs';
+import { acceptOn, connectYes, shownCode, startRuntime } from './lib/runtime-client.mjs';
 
 const A_ENV = { WORKFORCE_DISCOVERY_TARGETS: '127.0.0.2,127.0.0.3' };
 const B_ENV = { WORKFORCE_DISCOVERY_TARGETS: '127.0.0.3,127.0.0.2' };
@@ -76,12 +76,18 @@ test('two runtimes connect with a My ID; the target\'s person accepts with the s
   const out = await connectYes(b.client, group(aState.self.myId));
   assert.equal(out.status, 'waiting', JSON.stringify(out));
   assert.equal(out.deviceId, aId);
-  assert.match(out.code, /^\d{4}$/);
+  const code = await shownCode(b.client);
+  assert.match(code, /^\d{8}$/, 'after typed digits B shows eight');
+  assert.equal(out.check, undefined, 'and has nothing to type');
   const incoming = await until(() => a.client.call('remote.state').then((state) => state.incoming), (list) => list.length === 1, 'the request on A');
-  assert.equal(incoming[0].code, out.code, 'both screens show the same match code');
+  assert.equal('code' in incoming[0], false, 'A shows no code to copy');
+  assert.equal(incoming[0].digits, 8);
   assert.equal(incoming[0].deviceId, bId);
-  assert.equal((await a.client.call('todos.list')).filter((task) => task.title.endsWith(`code ${out.code}`)).length, 0, 'no decision to-do');
-  await a.client.call('remote.decide', { id: incoming[0].id, accept: true });
+  const id = incoming[0].id;
+  await assert.rejects(a.client.call('remote.decide', { id, accept: true }), /^Error: Type the code .+ shows\.$/, 'no Accept without it');
+  await assert.rejects(a.client.call('remote.decide', { id, accept: true, code: `${(Number(code[0]) + 1) % 10}${code.slice(1)}` }), /That is not the code .+ shows\. 2 tries left\./);
+  assert.equal((await a.client.call('todos.list')).filter((task) => task.title.includes('asks to join')).length, 0, 'no decision to-do');
+  await acceptOn(a.client, b.client, id);
   await until(() => b.client.call('remote.state').then((state) => state.outgoing?.status), (status) => status === 'accepted', 'B to hear the acceptance');
   await until(() => a.client.call('devices.list').then((list) => list.find((device) => device.id === bId)?.status), (status) => status === 'online', 'A to list B online');
   await until(() => b.client.call('devices.list').then((list) => list.find((device) => device.id === aId)?.status), (status) => status === 'online', 'B to list A online');
@@ -125,9 +131,8 @@ test('through a local meeting server with LAN discovery off: found by its code, 
   assert.equal(out.status, 'waiting', JSON.stringify(out));
   assert.equal(out.deviceId, aId);
   const incoming = await until(() => a.client.call('remote.state').then((state) => state.incoming), (list) => list.length === 1, 'the request on A');
-  assert.equal(incoming[0].code, out.code, 'the same code on both screens');
   assert.match(String(incoming[0].address ?? ''), /^relay:[0-9a-f]{16}$/, 'it came through the meeting server');
-  await a.client.call('remote.decide', { id: incoming[0].id, accept: true });
+  await acceptOn(a.client, b.client, incoming[0].id);
   await until(() => b.client.call('remote.state').then((state) => state.outgoing?.status), (status) => status === 'accepted', 'B to hear the acceptance');
   await until(() => a.client.call('devices.list').then((list) => list.find((device) => device.id === bId)?.status), (status) => status === 'online', 'A to list B online');
   await until(() => b.client.call('devices.list').then((list) => list.find((device) => device.id === aId)?.status), (status) => status === 'online', 'B to list A online');

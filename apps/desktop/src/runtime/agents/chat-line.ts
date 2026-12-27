@@ -52,7 +52,7 @@ export async function postLine(services: RuntimeServices, input: {
   meta?: Record<string, unknown>; // Beta: a call turn's line into its call's chat carries the call (agents/chat-tool.ts)
 }): Promise<{ message: Message; fileErrors: string[] }> {
   const { conversationId, taskRoom } = input.target;
-  const files = input.files.length ? await importFiles(services, input.agentId, input.files) : undefined;
+  const files = input.files.length ? await importFiles(services, input.agentId, input.files, conversationId) : undefined;
   const quiet = input.level === 'quiet' || (taskRoom && input.level === 'normal' && !asks(input.body)); // a task's room: quiet by default
   const message = services.chats.send({
     conversationId, body: input.body, authorId: input.agentId, authorKind: 'agent', runId: input.runId,

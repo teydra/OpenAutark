@@ -13,6 +13,7 @@ import type { DeviceIdentity } from '../devices/identity.ts';
 import type { PeerInfo } from '../devices/pair-proof.ts';
 import type { DeviceEntry, Numbers } from '../numbers/types.ts';
 import type { Company } from '../company/index.ts';
+import type { FindBy } from '../devices/rendezvous/relay-shapes.ts';
 import type { Found } from './find.ts';
 import type { ShownMesh } from './shown.ts';
 import type { Timers } from './requests.ts';
@@ -73,7 +74,7 @@ export interface RemoteDeps {
   alreadyHere?(company: string): string | undefined;
   /** lso: addresses the hello probe goes to besides this network's broadcasts (a code typed with "@ <IPv4>"). */
   lan?(also?: string[]): Promise<Candidate[]>;
-  meeting?(code: string, signal: AbortSignal): Promise<Found[]>;
+  meeting?(code: string, signal: AbortSignal, by?: FindBy): Promise<Found[]>;
   holdListener?(): Promise<(() => void) | undefined>;
   peerPort?(): number | undefined;
   /** A request is shown here: one notification for the person. */

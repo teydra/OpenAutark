@@ -3,10 +3,13 @@
 // identity-sync P5's request (30.11.2026) against a stand-in for the accepting PC written from runtime/remote/requests.ts
 // and accept.ts, every message through JSON as on the wire: remote1 v 2 with the code and device {id, name, kind:'phone',
 // pub, addresses:[]} (no role, no target), the answer's certificate checked against the code and the device found (a
-// certificate of another company, a code it does not prove, another key: refused), the transcript's role ('company',
+// certificate of another company, a code it does not prove, another key: refused; values that cannot be used: a message), the transcript's role ('company',
 // 'personal:<user>'), the accepted grant opened with the session key into device id (P8: no token), certificate, row, company,
-// numbers, the company's private key and the PCs not removed (a grant sealed with another key or for another phone: refused).
-// Never: a network test (the interop harness and a real device do that).
+// numbers, the company's private key and the PCs not removed (a grant sealed with another key, for another phone or from
+// another company than the certificate that answered: refused), the end of the whole wait, the one more try as a new
+// device, and the code typed on the PC (`types`): four digits, or eight after nine typed ones, whose last four the PC proves first;
+// and what of the other device's words reaches the screen, what ends a request there, and the rest between two waits.
+// Never: a network test (the interop harness and a real device do that), a wait whose answer is lost (relay/PairWayTest), or digits typed again (relay/TypedAgainTest).
 package com.teydralab.autark.android.relay;
 
 import java.io.IOException;
@@ -30,8 +33,15 @@ public final class RemotePairTest {
         personalJoin();
         refusals();
         longGrant();
-        lostAnswer();
+        wholeWait();
+        againAsNew();
         aboutItself();
+        typedThere();
+        provesFirst();
+        plainNames();
+        ownSentences();
+        endsThere();
+        restsBetween();
         System.out.println(assertions + " phone pairing (SAS, P5 request and grant) assertions passed.");
     }
 
@@ -48,6 +58,9 @@ public final class RemotePairTest {
         equal("8629", RemotePair.code(t, na, nb));
         equal("30e2N-SIxf7uJVX2uehSOYY4OYeC8rTIEb9xP9Dn_xY", RemotePair.mac(fill(32, 5), "remote-accept", a, Crypto.b64url(t)));
         equal("PTqd7ef_lYKBJOEU4Edkrk2Gi6e3T9SYRT8MwDY96NI", RemotePair.mac(fill(32, 5), "remote-wait", "sess"));
+        equal("_-5Iz3XHIhU4bLokYSTzTJG-bCl9jkqdrr5o7WMAA1k", RemotePair.mac(fill(32, 5), "remote-typed", "sess", "0127")); // the last four digits as text, a zero in front stays
+        equal("qOrtVV2ZIfKqdDoUewo7Uw3qPJ518e68a9L4G0ou8vg", RemotePair.mac(fill(32, 5), "remote-typed", "sess", "0127", 2)); // the second try
+        equal("FTGNTnnbo99GYlWXlqBY413sEnY-pp8dLtKFueo_YYs", RemotePair.mac(fill(32, 5), "remote-again", "sess", 1)); // the first try was wrong
         equal("77662d72656d6f74652d763120427c1db4ffb7d7", Crypto.hex(RemotePair.signed("B", t)).substring(0, 40));
         check(RemotePair.newDeviceId().matches("dev_[0-9a-z]{20}"), "a new device id");
         equal("company", Proofs.role("company", 0));
@@ -200,6 +213,30 @@ public final class RemotePairTest {
         StandIn notMine = new StandIn(id, "company", 0);
         notMine.grantFor = OTHER; // a grant whose certificate is for another key
         refused(() -> { RemotePair p = new RemotePair(notMine, PHONE_SEED, "dev_phone0000000000001", "P"); p.await(p.ask(id, PC, COMPANY), () -> false); }, "not for this phone");
+        StandIn another = new StandIn(id, "company", 0);
+        another.grantSeed = OTHER_SEED; // a whole grant for this phone, but not of the company whose certificate answered
+        refused(() -> { RemotePair p = new RemotePair(another, PHONE_SEED, "dev_phone0000000000001", "P"); p.await(p.ask(id, PC, COMPANY), () -> false); }, "from another company than the one you asked for");
+        equal("remoteCancel", another.seen.get(another.seen.size() - 1).get("kind")); // the other device takes its entry back
+        // a value of the wrong length, no base64url, a key that gives no secret: a message, never another kind of error
+        for (String eph : new String[] { "AAAA", "not base64!", repeat('A', 43), repeat('A', 200) }) {
+            StandIn odd = new StandIn(id, "company", 0);
+            odd.eph1 = eph;
+            unusable(odd);
+        }
+        for (String value : new String[] { "AAAA", "not base64!", repeat('A', 86), repeat('A', 200) }) {
+            StandIn sig = new StandIn(id, "company", 0), na = new StandIn(id, "company", 0);
+            sig.sig2 = value;
+            na.na2 = value;
+            unusable(sig);
+            unusable(na);
+        }
+    }
+
+    private static void unusable(StandIn pc) {
+        assertions++;
+        try { new RemotePair(pc, PHONE_SEED, "dev_phone0000000000001", "P").ask(pc.typed, PC, COMPANY); }
+        catch (IOException error) { check(error.getMessage() != null && error.getMessage().contains("Autark"), "it says what to do: " + error); return; }
+        throw new AssertionError("accepted a value that cannot be used");
     }
 
     /** 0.3.68: a grant too long for one meeting server frame comes in MAC'd pieces; one that fails is asked for again, and only the whole opens. */
@@ -216,15 +253,24 @@ public final class RemotePairTest {
         equal(pc.parts + 3, pc.seen.size() - 3); // three failures, each asked again
         check(pc.parts > 2, "several pieces");
 
-        StandIn gone = new StandIn(code, "personal", 2);
-        gone.partSize = 1_000;
-        gone.failParts = 4;
-        refused(() -> { RemotePair p = new RemotePair(gone, PHONE_SEED, "dev_phone0000000000001", "P"); p.partPauseMs = 1; p.await(p.ask(code, PC, COMPANY), () -> false); }, "did not arrive completely");
+        for (boolean back : new boolean[] { true, false }) { // no way to the PC for 50 s, and for good: a piece is asked for as long as the PC holds it
+            StandIn away = new StandIn(code, "personal", 2);
+            away.partSize = 1_000;
+            away.failParts = back ? 20 : 1_000;
+            long[] clock = { 0 };
+            RemotePair p = new RemotePair(away, PHONE_SEED, "dev_phone0000000000001", "P");
+            p.now = () -> clock[0];
+            p.sleep = (ms) -> clock[0] += ms;
+            RemotePair.Asked asked = p.ask(code, PC, COMPANY);
+            if (back) check(p.await(asked, () -> false).company.user == 2, "the whole grant after 50 s");
+            else refused(() -> p.await(asked, () -> false), "did not arrive completely");
+            equal(back ? 50_000L : RemotePair.PART_MS, clock[0]);
+        }
         StandIn ended = new StandIn(code, "personal", 2);
         ended.partSize = 1_000;
         ended.partsEnded = true; // its request ended: no second try
         refused(() -> { RemotePair p = new RemotePair(ended, PHONE_SEED, "dev_phone0000000000001", "P"); p.await(p.ask(code, PC, COMPANY), () -> false); }, "did not arrive completely");
-        equal(4, ended.seen.size());
+        equal(5, ended.seen.size()); // and the word that it ends
         StandIn mixed = new StandIn(code, "personal", 2);
         mixed.partSize = 1_000;
         mixed.mixParts = true; // a piece that is not the one asked for never opens
@@ -238,17 +284,32 @@ public final class RemotePairTest {
         equal("remoteCancel", stopped.seen.get(stopped.seen.size() - 1).get("kind")); // Back between two pieces: the PC hears it too
     }
 
-    /** An older Autark's long answer never arrives: the phone names that cause; a failure before that keeps its own words. */
-    private static void lostAnswer() throws Exception {
-        String code = Crypto.personalId(COMPANY, 2);
-        for (long after : new long[] { RemotePair.LOST_MS + 1, 5_000 }) {
-            StandIn pc = new StandIn(code, "personal", 2);
-            pc.silent = true;
+    /** Nobody accepts: the whole wait ends, not each answer alone, and the other device hears it. */
+    private static void wholeWait() throws Exception {
+        String code = Crypto.companyId(COMPANY);
+        StandIn pc = new StandIn(code, "company", 0);
+        pc.pending = 1_000;
+        RemotePair pair = new RemotePair(pc, PHONE_SEED, "dev_phone0000000000001", "Pixel 8");
+        long[] clock = { 0 };
+        pair.now = () -> clock[0] += 50_000;
+        RemotePair.Asked asked = pair.ask(code, PC, COMPANY);
+        refused(() -> pair.await(asked, () -> false), "Nobody accepted it in time.");
+        check(clock[0] > RemotePair.REQUEST_MS && pc.seen.size() < 12, "after the time the other device holds a request, no sooner: " + clock[0]);
+        equal("remoteCancel", pc.seen.get(pc.seen.size() - 1).get("kind"));
+    }
+
+    /** `again` counts only for a phone on its way back; any other declined answer is final. */
+    private static void againAsNew() throws Exception {
+        String code = Crypto.companyId(COMPANY);
+        Map<String, Object> proof = Proofs.back(new PhoneConnection.Paired("wss://relay", Crypto.b64url(Crypto.newSeed()), "dev_old0000000000001", Collections.emptyList()), 7, PHONE);
+        for (boolean back : new boolean[] { true, false }) for (boolean again : new boolean[] { true, false }) {
+            StandIn pc = new StandIn(code, "company", 0);
+            pc.declined = again ? Json.map("ok", true, "status", "declined", "reason", "Not this way.", "again", true) : Json.map("ok", true, "status", "declined", "reason", "Not this way.");
             RemotePair pair = new RemotePair(pc, PHONE_SEED, "dev_phone0000000000001", "Pixel 8");
+            if (back) pair.back = proof;
             RemotePair.Asked asked = pair.ask(code, PC, COMPANY);
-            long[] clock = { 0 };
-            pair.now = () -> clock[0]++ == 0 ? 0 : after;
-            refused(() -> pair.await(asked, () -> false), after > RemotePair.LOST_MS ? "too old for an account with several companies" : "No answer in time.");
+            try { pair.await(asked, () -> false); throw new AssertionError("accepted"); }
+            catch (IOException error) { check((error instanceof RemotePair.AskAgain) == (back && again) && "Not this way.".equals(error.getMessage()), "back " + back + ", again " + again + ": " + error); }
         }
     }
 
@@ -258,6 +319,7 @@ public final class RemotePairTest {
         StandIn pc = new StandIn(code, "personal", 2);
         pc.pending = 2;
         RemotePair pair = new RemotePair(pc, PHONE_SEED, "dev_phone0000000000001", "Pixel 8");
+        pair.againPauseMs = 1;
         pair.have = Collections.singletonList(OTHER);
         pair.mark = mark;
         pair.await(pair.ask(code, PC, COMPANY), () -> false);
@@ -286,6 +348,216 @@ public final class RemotePairTest {
         for (Map<String, Object> body : knows.seen) check(!Json.write(body).contains("dev_old0000000000001"), "the meeting server does not read the old entry");
     }
 
+    private static RemotePair phone(StandIn pc, boolean digitsAlone) {
+        RemotePair pair = new RemotePair(pc, PHONE_SEED, "dev_phone0000000000001", "Pixel 8");
+        pair.digitsAlone = digitsAlone;
+        pair.againPauseMs = 1;
+        pair.have = Collections.singletonList(OTHER);
+        pair.back = Proofs.back(new PhoneConnection.Paired("wss://relay", Crypto.b64url(Crypto.newSeed()), "dev_old0000000000001", Collections.emptyList()), 7, PHONE);
+        return pair;
+    }
+
+    /** The PC takes the code typed: four digits when the phone holds the company's key, eight after nine typed ones; an older PC changes nothing. */
+    private static void typedThere() throws Exception {
+        String code = Crypto.companyId(COMPANY);
+        StandIn known = new StandIn(code, "company", 0);
+        known.types = true;
+        RemotePair byKey = phone(known, false);
+        RemotePair.Asked four = byKey.ask(code, PC, COMPANY);
+        check(four.types && four.last == null && known.code.equals(four.shown()), "with the key: the four digits of the exchange");
+        check(!known.seen.get(1).containsKey("digits") && Boolean.TRUE.equals(known.seen.get(1).get("back")), "and remote2 as ever");
+        byKey.await(four, () -> false);
+        check(known.seen.size() == 3 && known.seen.get(2).containsKey("about") && !known.seen.get(2).containsKey("proved"), "one wait, with what it holds at once");
+
+        TreeSet<String> lasts = new TreeSet<>();
+        for (int i = 0; i < 8; i++) {
+            StandIn pc = new StandIn(code, "company", 0);
+            pc.types = true;
+            pc.pending = 2;
+            RemotePair pair = phone(pc, true);
+            RemotePair.Asked asked = pair.ask(code, PC, COMPANY);
+            check(asked.last != null && asked.last.matches("[0-9]{4}") && (pc.code + asked.last).equals(asked.shown()), "eight digits: the exchange's, then the phone's own");
+            lasts.add(asked.last);
+            check(Json.num(pc.seen.get(1), "digits", 0) == 8 && !pc.seen.get(1).containsKey("back"), "remote2 says eight, and nothing of a way back");
+            pc.hand = asked.shown();
+            RemotePair.Accepted accepted;
+            try { accepted = pair.await(asked, () -> false); }
+            catch (IOException error) { throw new AssertionError("the right digits bring the company, not: " + error.getMessage()); }
+            equal(COMPANY, accepted.company.companyPub);
+            equal(6, pc.seen.size()); // two waits undecided, the one that was typed, the one that brings the answer
+            for (int wait = 2; wait < 5; wait++) check(!pc.seen.get(wait).containsKey("about") && !pc.seen.get(wait).containsKey("proved"), "not a word before the proof");
+            check(pc.seen.get(5).containsKey("about") && Boolean.TRUE.equals(pc.seen.get(5).get("proved")), "then what it holds, and that it was right");
+            for (Map<String, Object> body : pc.seen) for (Object value : body.values()) check(!asked.last.equals(String.valueOf(value)) && !asked.shown().equals(String.valueOf(value)), "the digits are in no message");
+        }
+        check(lasts.size() > 1, "new ones for every request");
+
+        for (Object says : new Object[] { null, "true", 1 }) { // an older PC: as before
+            StandIn old = new StandIn(code, "company", 0);
+            old.types = says;
+            RemotePair.Asked asked = phone(old, true).ask(code, PC, COMPANY);
+            check(!asked.types && asked.last == null && old.code.equals(asked.shown()) && !old.seen.get(1).containsKey("digits"), "types " + says + ": the four digits, and no word of eight");
+        }
+    }
+
+    /** Eight digits: whatever comes in place of the one right proof ends the request for good, and nothing is told or taken. */
+    private static void provesFirst() throws Exception {
+        String code = Crypto.companyId(COMPANY);
+        for (String how : new String[] { "other digits", "no proof", "the accepted answer at once", "the proof of something else" }) {
+            StandIn pc = new StandIn(code, "company", 0);
+            pc.types = true;
+            RemotePair pair = phone(pc, true);
+            RemotePair.Asked asked = pair.ask(code, PC, COMPANY);
+            pc.hand = how.equals("other digits") ? pc.code + String.format(java.util.Locale.ROOT, "%04d", (Integer.parseInt(asked.last) + 1) % 10_000) : asked.shown();
+            if (how.equals("no proof")) pc.typedMac = "";
+            if (how.equals("the proof of something else")) pc.typedMac = RemotePair.mac(pc.key, "remote-wait", "sess1");
+            pc.unasked = how.equals("the accepted answer at once");
+            refused(() -> pair.await(asked, () -> false), RemotePair.NOT_THESE);
+            equal(4, pc.seen.size());
+            equal("remoteCancel", pc.seen.get(3).get("kind"));
+            check(!pc.seen.get(2).containsKey("about") && !pc.seen.get(2).containsKey("proved"), how + ": it heard nothing");
+        }
+        StandIn twice = new StandIn(code, "company", 0); // right once is enough: a second one is no answer
+        twice.types = true;
+        twice.typedTwice = true;
+        RemotePair pair = phone(twice, true);
+        RemotePair.Asked asked = pair.ask(code, PC, COMPANY);
+        twice.hand = asked.shown();
+        refused(() -> pair.await(asked, () -> twice.seen.size() > 9), RemotePair.NOT_THESE);
+        equal("remoteCancel", twice.seen.get(twice.seen.size() - 1).get("kind"));
+        for (boolean proved : new boolean[] { false, true }) { // the way back counts for a proven device only
+            StandIn no = new StandIn(code, "company", 0);
+            no.types = true;
+            Map<String, Object> declined = Json.map("ok", true, "status", "declined", "reason", "Not this way.", "again", true);
+            if (proved) no.declinedThen = declined; else no.declined = declined;
+            RemotePair home = phone(no, true);
+            RemotePair.Asked back = home.ask(code, PC, COMPANY);
+            no.hand = back.shown();
+            try { home.await(back, () -> false); throw new AssertionError("accepted"); }
+            catch (IOException error) { check((error instanceof RemotePair.AskAgain) == proved && (proved ? "Not this way." : RemotePair.NOT_ACCEPTED).equals(error.getMessage()), "proved " + proved + ": " + error); }
+        }
+        StandIn over = new StandIn(code, "company", 0); // a request that ended there is no wrong code
+        over.types = true;
+        over.declined = Json.map("ok", true, "status", "expired");
+        RemotePair late = phone(over, true);
+        RemotePair.Asked waiting = late.ask(code, PC, COMPANY);
+        refused(() -> late.await(waiting, () -> false), RemotePair.FORGOTTEN); // long before its time: PairWayTest has the sentences at its end
+        equal("remoteCancel", over.seen.get(over.seen.size() - 1).get("kind"));
+        StandIn eight = new StandIn(code, "company", 0); // eight digits typed there, four shown here
+        eight.types = true;
+        eight.declined = Json.map("ok", true, "status", "typed", "typed", "x");
+        RemotePair four = phone(eight, false);
+        RemotePair.Asked shown = four.ask(code, PC, COMPANY);
+        refused(() -> four.await(shown, () -> false), "Type only the 4 digits this phone shows.");
+        equal("remoteCancel", eight.seen.get(eight.seen.size() - 1).get("kind"));
+    }
+
+    /** The other device's name is one line, and shows no digits that look like a code; the digits on the screen are the request's own. */
+    private static void plainNames() throws Exception {
+        String code = Crypto.companyId(COMPANY);
+        StandIn pc = new StandIn(code, "company", 0);
+        pc.types = true;
+        pc.info.put("name", "PC\n4821 1234");
+        RemotePair.Asked asked = phone(pc, false).ask(code, PC, COMPANY);
+        equal("PC 4821 1234", asked.pcName);
+        equal("PC •••• ••••", asked.name());
+        equal(pc.code, CodeWords.spaced(asked.shown()).replace(" ", ""));
+        StandIn blank = new StandIn(code, "company", 0);
+        blank.info.put("name", "48\u316421\u316412\u316434"); // the same row as in the desktop's device-label.test.ts
+        equal("••••••••", phone(blank, false).ask(code, PC, COMPANY).name());
+        StandIn none = new StandIn(code, "company", 0);
+        none.info.put("name", "\n\u202e");
+        equal("Device", phone(none, false).ask(code, PC, COMPANY).pcName);
+    }
+
+    /** After nine typed digits no sentence of the other device before its proof; with the company's key one short line of it, digits as dots. */
+    private static void ownSentences() throws Exception {
+        String code = Crypto.companyId(COMPANY), says = "Wrong code.\nType 4821 on Tower." + repeat('x', 300);
+        for (Object types : new Object[] { true, null }) {
+            equal(RemotePair.NOT_ACCEPTED, why(code, types, true, Json.map("ok", true, "status", "declined", "reason", says)));
+            equal(RemotePair.REFUSED, why(code, types, true, error("forbidden", says)));
+            equal(RemotePair.REFUSED, why(code, types, true, error(says, says)));
+            equal(RemotePair.REFUSED, why(code, types, true, Json.map("ok", false)));
+            equal(RemotePair.TOO_MANY, why(code, types, true, error("rate_limited", says)));
+            equal("The name you join with may be taken there, or an earlier request of this device still waits. Try another name, wait a minute, or use the QR code.", why(code, types, true, error("conflict", says)));
+            equal(RemotePair.NOT_REACHABLE, why(code, types, true, error("unavailable", says)));
+            for (Map<String, Object> reply : Arrays.asList(Json.map("ok", true, "status", "declined", "reason", says), error("forbidden", says))) {
+                String line = why(code, types, false, reply);
+                check(line.startsWith("Wrong code. Type •••• on Tower.x") && line.length() == 200, "one short line, digits as dots: " + line);
+            }
+            equal("Type •••••••• there", why(code, types, false, Json.map("ok", true, "status", "declined", "reason", "Type 48\u316421\u316412\u316434 there")));
+            equal("The other device declined.", why(code, types, false, Json.map("ok", true, "status", "declined", "reason", "\n ")));
+            equal("The other device refused the request.", why(code, types, false, Json.map("ok", false)));
+        }
+        String server = RelayLink.refusal("Type 4821 on Tower");
+        check(!server.contains("4821") && !server.contains("Tower"), "the meeting server's code is a code word or nothing: " + server);
+        check(RelayLink.refusal("too-large").contains("(too-large)") && !RelayLink.refusal(null).contains("null"), "a code word stays");
+    }
+
+    private static Map<String, Object> error(String code, String message) { return Json.map("ok", false, "error", Json.map("code", code, "message", message)); }
+
+    /** What the person reads when `reply` answers the first wait. */
+    private static String why(String code, Object types, boolean digitsAlone, Map<String, Object> reply) throws Exception {
+        StandIn pc = new StandIn(code, "company", 0);
+        pc.types = types;
+        pc.declined = reply;
+        RemotePair pair = phone(pc, digitsAlone);
+        RemotePair.Asked asked = pair.ask(code, PC, COMPANY);
+        try { pair.await(asked, () -> false); } catch (IOException error) { return String.valueOf(error.getMessage()); }
+        throw new AssertionError("accepted");
+    }
+
+    /** Whatever ends the wait on this phone is told to the other device, once; what that device ended itself is not. */
+    private static void endsThere() throws Exception {
+        String code = Crypto.companyId(COMPANY);
+        for (String how : new String[] { "no answer", "expired", "an unknown status", "a wrong proof of the acceptance", "a grant that does not open", "pieces that end", "an error", "declined" }) {
+            StandIn pc = new StandIn(code, "company", 0);
+            if (how.equals("no answer")) pc.silent = true;
+            if (how.equals("expired")) pc.declined = Json.map("ok", true, "status", "expired");
+            if (how.equals("an unknown status")) pc.declined = Json.map("ok", true, "status", "later");
+            if (how.equals("a wrong proof of the acceptance")) pc.declined = Json.map("ok", true, "status", "accepted", "device", pc.info, "mac", "x", "grant", "x");
+            if (how.equals("a grant that does not open")) pc.sealWrong = true;
+            if (how.equals("pieces that end")) { pc.partSize = 1_000; pc.partsEnded = true; }
+            if (how.equals("an error")) pc.declined = error("forbidden", "No.");
+            if (how.equals("declined")) pc.declined = Json.map("ok", true, "status", "declined", "reason", "No.");
+            RemotePair pair = phone(pc, false);
+            long[] clock = { 0 };
+            pair.now = () -> clock[0];
+            pair.sleep = (ms) -> clock[0] += ms;
+            RemotePair.Asked asked = pair.ask(code, PC, COMPANY);
+            try { pair.await(asked, () -> false); throw new AssertionError("accepted: " + how); } catch (IOException expected) { assertions++; }
+            pair.cancel(); // Back after it: nothing more to tell
+            int told = 0;
+            for (Map<String, Object> body : pc.seen) if ("remoteCancel".equals(body.get("kind"))) told++;
+            check(told == (how.equals("declined") ? 0 : 1), how + ": told " + told + " times");
+        }
+    }
+
+    /** 'pending' at once: a rest before the next wait, which Back ends; one that took its time needs none. */
+    private static void restsBetween() throws Exception {
+        String code = Crypto.companyId(COMPANY);
+        equal(3_000L, new RemotePair(new StandIn(code, "company", 0), PHONE_SEED, "dev_phone0000000000001", "P").againPauseMs);
+        StandIn quick = new StandIn(code, "company", 0);
+        quick.pending = 2;
+        RemotePair pair = phone(quick, false);
+        pair.againPauseMs = 200;
+        RemotePair.Asked asked = pair.ask(code, PC, COMPANY);
+        long from = System.nanoTime();
+        pair.await(asked, () -> false);
+        check(System.nanoTime() - from >= 390_000_000L, "two rests of 200 ms");
+        for (boolean back : new boolean[] { true, false }) {
+            StandIn pc = new StandIn(code, "company", 0);
+            pc.pending = 1;
+            RemotePair waits = phone(pc, false);
+            waits.againPauseMs = 6_000;
+            long[] clock = { 0 };
+            if (!back) waits.now = () -> clock[0] += 2_000;
+            RemotePair.Asked request = waits.ask(code, PC, COMPANY);
+            long start = System.nanoTime();
+            if (back) refused(() -> waits.await(request, () -> pc.seen.size() > 2), "Cancelled."); else waits.await(request, () -> false);
+            check(System.nanoTime() - start < 3_000_000_000L, back ? "Back does not wait for the rest" : "a slow 'pending' needs no rest");
+        }
+    }
+
     /** The accepting PC as runtime/remote/requests.ts answers – every message goes through JSON, as on the wire. */
     static final class StandIn implements RemotePair.Transport {
         final String typed, kind;
@@ -300,11 +572,25 @@ public final class RemotePairTest {
         int pending;
         private String sealed;
         String grantFor = PHONE;
+        /** The company the main grant is of. */
+        byte[] grantSeed = COMPANY_SEED;
+        /** In place of the right values, where set: remote1's key, remote2's nonce and signature; and the answer to a wait. */
+        String eph1, na2, sig2;
+        Map<String, Object> declined;
+        /** The code is typed here: remote1's `types`, and all the digits the person typed. */
+        Object types;
+        volatile String hand;
+        /** In place of the right proof ("": none); the accepted answer without one; a proof again and again; the answer after it. */
+        String typedMac;
+        boolean unasked, typedTwice;
+        Map<String, Object> declinedThen;
+        private boolean eight;
         String role, code, refuse;
         List<String> people = Arrays.asList("Ana");
         private Map<String, Object> phone;
         private byte[][] eph;
-        private byte[] na, t, key;
+        private byte[] na, t;
+        byte[] key;
 
         StandIn(String typed, String kind, long user) { this.typed = typed; this.kind = kind; this.user = user; }
 
@@ -333,6 +619,8 @@ public final class RemotePairTest {
                     String companyPub = pub(certSeed);
                     Map<String, Object> reply = Json.map("ok", true, "session", "sess1", "device", info, "eph", Crypto.b64url(eph[1]), "commit", commit,
                             "kind", kind, "company", "Teydra Lab", "cert", cert(certSeed, companyPub, 1, 1, PC));
+                    if (types != null) reply.put("types", types);
+                    if (eph1 != null) reply.put("eph", eph1);
                     if ("personal".equals(kind)) { reply.put("user", user); reply.put("person", "Ana"); }
                     else reply.put("people", people);
                     return reply;
@@ -342,7 +630,10 @@ public final class RemotePairTest {
                     byte[] nb = Crypto.fromB64url(Json.str(body, "nb"));
                     if (!Crypto.verify(Crypto.fromB64url(Json.str(phone, "pub")), RemotePair.signed("B", t), Crypto.fromB64url(Json.str(body, "sig")))) return Json.map("ok", false, "error", Json.map("code", "forbidden", "message", "B"));
                     code = RemotePair.code(t, na, nb);
+                    eight = Json.num(body, "digits", 4) == 8;
                     Map<String, Object> shown = Json.map("ok", true, "na", Crypto.b64url(na), "sig", Crypto.b64url(Crypto.sign(PC_SEED, RemotePair.signed("A", t))));
+                    if (na2 != null) shown.put("na", na2);
+                    if (sig2 != null) shown.put("sig", sig2);
                     if (takesName && body.containsKey("name")) shown.put("named", true);
                     return shown;
                 }
@@ -354,7 +645,15 @@ public final class RemotePairTest {
                         return Json.map("ok", true, "status", "part", "part", part, "grant", sealed.substring(from, Math.min(sealed.length(), from + partSize)));
                     }
                     if (!RemotePair.mac(key, "remote-wait", "sess1").equals(body.get("mac"))) return Json.map("ok", true, "status", "expired");
+                    if (declined != null) return declined;
                     if (pending-- > 0) return Json.map("ok", true, "status", "pending");
+                    if (eight && !unasked && (typedTwice || !Boolean.TRUE.equals(body.get("proved")))) {
+                        if (hand == null) return Json.map("ok", true, "status", "pending");
+                        Map<String, Object> proof = Json.map("ok", true, "status", "typed");
+                        if (!"".equals(typedMac)) proof.put("typed", typedMac != null ? typedMac : RemotePair.mac(key, "remote-typed", "sess1", hand.substring(4)));
+                        return proof;
+                    }
+                    if (declinedThen != null) return declinedThen;
                     Map<String, Object> main = grant();
                     Map<String, Object> extra = grant();
                     extra.put("company", Json.map("key", Json.map("pub", OTHER)));
@@ -383,8 +682,8 @@ public final class RemotePairTest {
                     Json.map("n", 2, "user", 1, "kind", "pc", "name", "Notebook", "key", pub(fill(32, 0x44)), "ref", "dev_pc0000000002", "addedAt", 1),
                     Json.map("n", 3, "user", 2, "kind", "phone", "name", "Pixel 8", "key", PHONE, "ref", "dev_phone0000000000001", "addedAt", 1),
                     Json.map("n", 4, "user", 1, "kind", "pc", "name", "Old PC", "key", pub(fill(32, 0x55)), "ref", "dev_pc0000000004", "addedAt", 1)));
-            return Json.map("v", 1, "company", Json.map("key", Json.map("pub", COMPANY, "pkcs8", "MC4CAQAwBQYDK2VwBCIEIMHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHB", "gen", 1, "madeAt", 1), "name", "Teydra Lab"),
-                    "cert", cert(COMPANY_SEED, COMPANY, 3, 2, grantFor), "row", row, "me", Json.map("user", 2, "device", 3),
+            return Json.map("v", 1, "company", Json.map("key", Json.map("pub", pub(grantSeed), "pkcs8", "MC4CAQAwBQYDK2VwBCIEIMHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHB", "gen", 1, "madeAt", 1), "name", "Teydra Lab"),
+                    "cert", cert(grantSeed, pub(grantSeed), 3, 2, grantFor), "row", row, "me", Json.map("user", 2, "device", 3),
                     "users", Collections.emptyList(), "devices", devices,
                     "removed", Collections.singletonList(Json.map("key", pub(fill(32, 0x55)), "at", 1, "by", PC, "sig", repeat('r', 86))),
                     "phone", Json.map("deviceId", "dev_phone0000000000001"));

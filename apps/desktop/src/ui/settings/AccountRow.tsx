@@ -188,6 +188,8 @@ export function AccountRow(props: { account: Account; siblings: readonly Account
     : account.enabled && account.state === 'error' ? account.checkMessage : newKey; // why its check fails on this PC
   const tier = cli ? planLabel(account.plan) : undefined;
   const share = cli && canShare(account.provider) ? planUsers(account) : undefined;
+  // A blank sign-in can still become any login. Off and back on changes needs_login to disabled, then unknown.
+  const pending = share?.value === 'me' && !account.email?.trim() && account.state !== 'ok' && account.state !== 'cooling';
   return (
     <Row
       class={`account-row provider-${account.provider}${plan ? ' plan' : ''}${running ? ' running' : ''}`} menu={menu}
@@ -204,9 +206,9 @@ export function AccountRow(props: { account: Account; siblings: readonly Account
         {reset?.kind === 'none' && <div class="account-reset-line">{NO_RESET}</div>}
         {reset?.kind === 'link' && <div class="account-reset-line"><a href={reset.url} target="_blank" rel="noreferrer">{reset.label}</a> · {reset.note}</div>}
         {share && (
-          <div class="account-share" title={share.title}>
+          <div class="account-share" title={pending ? 'Sign in before sharing this plan.' : share.title}>
             <span>Who uses it</span>
-            <Segmented label={`Who uses ${account.label}`} value={share.value} options={share.options} disabled={busy} onChange={(who) => update(usersPatch(who))} />
+            <Segmented label={`Who uses ${account.label}`} value={share.value} options={share.options} disabled={busy || pending} onChange={(who) => update(usersPatch(who))} />
           </div>
         )}
         {(listed.length > 0 || extra?.possible) && (

@@ -4,7 +4,7 @@
 
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { settle, World, type Dev } from './rig.ts';
+import { acceptOn, settle, World, type Dev } from './rig.ts';
 
 async function join(code: (a: Dev) => string, timezone: (() => string | undefined) | undefined, name?: string) {
   const world = new World();
@@ -14,7 +14,7 @@ async function join(code: (a: Dev) => string, timezone: (() => string | undefine
   a.company.ids(); // worked out from the first time they are asked for
   await settle();
   await world.ask(b, code(a), name);
-  await a.remote.decide(a.remote.state().incoming[0]!.id, true);
+  await acceptOn(a, a.remote.state().incoming[0]!.id);
   await settle(20);
   assert.equal(b.remote.state().outgoing?.status, 'accepted');
   return got;

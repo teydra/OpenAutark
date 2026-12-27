@@ -95,3 +95,11 @@ test('the one pairing flow carries the tick: remote.decide takes replace, never 
   assert.equal(readDecide({ id, accept: true }).replace, undefined);
   assert.equal(readDecide({ id, accept: true, replace: false }).replace, undefined);
 });
+
+test('remote.decide takes the typed code as it was typed; one that is missing stays missing', () => {
+  const id = 'rr_0123456789abcdef';
+  assert.equal(readDecide({ id, accept: true, code: '4536 8127' }).code, '4536 8127');
+  assert.equal('code' in readDecide({ id, accept: true }), false);
+  assert.throws(() => readDecide({ id, accept: true, code: '4'.repeat(21) }), /code/);
+  assert.throws(() => readDecide({ id, accept: true, code: 4536 }), /code/);
+});

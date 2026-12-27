@@ -197,7 +197,7 @@ export class ChunkUploads {
       // Both paths keep the client's mime hint; the streamed one's temp file carries the real name.
       const file = session.bytes <= (this.deps.inMemoryMax ?? PUT_IN_MEMORY_MAX)
         ? await this.deps.files.put(new Uint8Array(await readFile(session.file)), session.name, session.mime)
-        : await this.deps.files.putPath(session.file, session.mime, { take: true });
+        : await this.deps.files.putPath(session.file, session.mime, undefined, { take: true });
       const { owner, conversationId, chatRef } = session;
       this.done.set(session.id, { owner, conversationId, chatRef, last: input.index, received: session.bytes, file, at: this.deps.clock.now() });
       return { received: session.bytes, file };

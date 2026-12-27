@@ -9,7 +9,7 @@ import path from 'node:path';
 import { companyOwnership, sqliteCode } from '../../host/company-ownership.ts';
 import { WorkforceError } from '../../shared/errors.ts';
 import { nextCompanyId, REMOVED_FILE, type CompanyEntry, type LocalProfile, type ProfileCompanyInput } from '../../shared/model/companies.ts';
-import { validRemoteId } from '../../shared/model/remote.ts';
+import { isPairText } from '../../shared/company/index.ts';
 import { otherCompanies } from '../accounts/company-homes.ts';
 import { companyFolder, loginsFolder } from './companies.ts';
 import { hasOwners, joinUsers, seenIn, type Seen } from './home-owners.ts';
@@ -287,7 +287,7 @@ export function createForLocalUser(app: App, input: { profileId: string; company
  * not membership: the new window must still ask and be accepted. */
 export function joinForLocalUser(app: App, input: { profileId: string; start: 'join'; code: string }): string {
   if (!input || typeof input.profileId !== 'string' || !input.profileId || input.start !== 'join'
-    || typeof input.code !== 'string' || !validRemoteId(input.code)
+    || !isPairText(input.code)
     || Object.keys(input).some((key) => key !== 'profileId' && key !== 'start' && key !== 'code')) {
     throw new WorkforceError('bad_request', 'Choose a profile and enter a code.');
   }

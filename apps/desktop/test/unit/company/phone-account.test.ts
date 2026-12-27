@@ -4,7 +4,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { giveUser } from '../../../src/runtime/numbers/index.ts';
 import { ask, type Body } from './phone.ts';
-import { World, settle, type Dev } from './rig.ts';
+import { acceptOn, World, settle, type Dev } from './rig.ts';
 
 const message = (reply: Body) => (reply.error as { message: string } | undefined)?.message ?? '';
 
@@ -25,7 +25,7 @@ test('the account is there when the request first shows; a new one becomes a new
   const phone = await ask(dev, { name: 'Isa', new: true });
   assert.equal(phone.second.named, true);
   assert.equal(dev.shown[0].proposedName, 'Isa', 'the very first view names it');
-  dev.remote.decide(dev.shown[0].id, true);
+  acceptOn(dev, dev.shown[0].id);
   assert.equal((await phone.wait()).status, 'accepted');
   assert.equal(dev.numbers.users().filter((user) => user.name === 'Isa').length, 1);
 });
@@ -40,7 +40,7 @@ test('a new account is refused when its name is taken – at once, after a renam
   const phone = await ask(dev, { name: 'Isa', new: true });
   assert.match(message(await phone.rename('Ana')), /already in this company/);
   addPerson(dev, 'per_isa', 'Isa');
-  assert.throws(() => dev.remote.decide(dev.shown[0].id, true), /already in this company/);
+  assert.throws(() => acceptOn(dev, dev.shown[0].id), /already in this company/);
   dev.remote.decide(dev.shown[0].id, false);
   assert.equal((await phone.wait()).status, 'declined', 'declining still works');
 });
@@ -49,7 +49,7 @@ test('an account already on the phone joins as the person of that name; a name t
   const dev = await desk();
   const ana = addPerson(dev, 'per_ana', 'Ana');
   const phone = await ask(dev, { name: 'Ana', new: false });
-  dev.remote.decide(dev.shown[0].id, true);
+  acceptOn(dev, dev.shown[0].id);
   assert.equal((await phone.wait()).status, 'accepted');
   assert.equal(dev.numbers.devices().some((device) => device.kind === 'phone' && device.user === ana), true);
   addPerson(dev, 'per_ana2', 'ana');

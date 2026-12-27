@@ -217,7 +217,7 @@ test('putPath with take: the caller\'s own temp file becomes the blob, nothing i
   try {
     const write = (name: string, content: string) => { const file = path.join(dir, name); writeFileSync(file, content); return file; };
     const taken = write('film.txt', 'one');
-    const ref = await store.putPath(taken, undefined, { take: true });
+    const ref = await store.putPath(taken, undefined, undefined, { take: true });
     assert.equal(ref.name, 'film.txt');
     assert.equal(ref.size, 3);
     assert.equal(ref.id, createHash('sha256').update('one').digest('hex'));
@@ -226,7 +226,7 @@ test('putPath with take: the caller\'s own temp file becomes the blob, nothing i
     const copied = write('mine.txt', 'two');
     await store.putPath(copied);
     assert.equal(existsSync(copied), true, 'a file of the person stays where it is');
-    assert.equal((await store.putPath(write('again.txt', 'one'), undefined, { take: true })).id, ref.id, 'the same content is stored once');
+    assert.equal((await store.putPath(write('again.txt', 'one'), undefined, undefined, { take: true })).id, ref.id, 'the same content is stored once');
     assert.equal(Buffer.from(await store.read(ref.id)).toString(), 'one');
     assert.deepEqual(readdirSync(path.join(dir, 'blobs', 'tmp')), []);
   } finally { cleanup(); }
@@ -247,7 +247,7 @@ test('putPath: a file is refused for the room there is, not for its size; a take
     const small = path.join(dir, 'small.txt');
     writeFileSync(small, 'small');
     assert.equal((await store.putPath(small)).size, 5, 'a small file goes in, also into the room kept free');
-    assert.equal((await store.putPath(film, undefined, { take: true })).size, 26 * MB);
+    assert.equal((await store.putPath(film, undefined, undefined, { take: true })).size, 26 * MB);
   } finally { cleanup(); }
 });
 

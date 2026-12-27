@@ -180,7 +180,7 @@ export class Blobs implements FileStore, Reclaimer {
    * `take`: the source is the caller's own temp file and becomes the blob itself (renamed), so some GB need no second room on
    * the disk; what is left of it the caller removes. Without it the source stays as it is and is copied.
    */
-  async putPath(source: string, mime?: string, options: { take?: boolean } = {}): Promise<FileRef> {
+  async putPath(source: string, mime?: string, _conversationId?: string, options: { take?: boolean } = {}): Promise<FileRef> {
     const take = options.take === true;
     let info;
     try { info = await stat(source); } catch { throw new WorkforceError('not_found', 'The file could not be found.'); }

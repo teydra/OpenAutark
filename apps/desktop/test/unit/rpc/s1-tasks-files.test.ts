@@ -380,7 +380,7 @@ test('the last chunk makes a large upload the stored file itself; a disk that is
   const files = Object.assign(Object.create(store) as typeof store, {
     putPath: async (...args: Parameters<typeof store.putPath>) => {
       if (full) throw Object.assign(new Error('ENOSPC: no space left on device'), { code: 'ENOSPC' });
-      taken.push(args[2]);
+      taken.push(args.slice(2));
       return store.putPath(...args);
     },
   });
@@ -388,7 +388,7 @@ test('the last chunk makes a large upload the stored file itself; a disk that is
   const film = upload('film.txt');
   await film(0, 'abc');
   assert.equal(await text((await film(1, 'def', true)).file), 'abcdef');
-  assert.deepEqual(taken, [{ take: true }]);
+  assert.deepEqual(taken, [[undefined, { take: true }]]);
   assert.equal(folders(), 0);
   full = true;
   await assert.rejects(upload('next.txt')(0, 'abcdefg', true), { code: 'bad_request', message: 'The PC has no more room for next.txt.' });

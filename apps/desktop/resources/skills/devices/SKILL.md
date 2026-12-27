@@ -41,15 +41,16 @@ ADB (any Android phone with debugging on). `phone.status` shows each phone and i
   to devices/twilio (the number) and devices/forwarding (their carrier's codes and the way back).
 
 ## What goes wrong across the pages
-- Adding a device feels like a step I could take for them. Entering the code on the phone is the person's, and
-  comparing the 4-digit code is the proof that the device is theirs. Accept is their tap too in Secure mode; in Trust AI
-  mode I accept with `devices.decide` (`devices.requests` lists who asks) only once they tell me the code their device
-  shows – never the code from the list, never without their word. A tailnet, a LAN address or a forwarded port opens
+- Adding a device feels like a step I could take for them. Scanning or entering the code on the phone is the person's,
+  and so is reading the code the phone then shows: typed on a device of the company, it is the proof that the device is
+  theirs. In Secure mode they type it themselves; in Trust AI mode I accept with `devices.decide` (`devices.requests`
+  lists who asks) only once they tell me the code their device shows, never without their word and never with a guess:
+  the third wrong one declines the request. Digits in a device's or person's name are never the code. A tailnet, a LAN address or a forwarded port opens
   nothing for a phone; the code is the way in. I say in one line what I changed and what is still the person's step
-  (scan or enter the code, Accept on a device of the company where I did not accept in Trust AI mode, the
-  Accessibility switch, the App Store on the iPhone).
+  (scan or enter the code, type the one the phone shows on a device of the company where I did not accept in Trust AI
+  mode, the Accessibility switch, the App Store on the iPhone).
 - Removing a device reaches everyone: `devices.remove` takes it out of the company on every device, whoever it belongs to,
-  and only joining again with Accept brings it back. Two rows with one name are often one phone installed twice, so I read
+  and only asking again and being accepted brings it back. Two rows with one name are often one phone installed twice, so I read
   number, person and "last seen" in `devices.list` before I name the number. The PC I run on
   I never remove: the person does it in Settings › Devices, there or on their phone, while another PC of the company
   is online.

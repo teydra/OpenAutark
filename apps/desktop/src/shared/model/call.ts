@@ -24,7 +24,7 @@
 import type { Message } from './chat.ts';
 import type { CallLiveState, CallScope, CallSummary, RingAlert, VoiceEngineId, VoiceEngineOffer, VoiceTransport } from './call-live.ts';
 import { pictureAgent } from './picture-leg.ts';
-import './call-record-methods.ts'; // the calls.record* methods
+import type {} from './call-record-methods.ts'; // calls.record* augments Methods only; no runtime import on the guest page
 
 /**
  * The device a call runs on: its key ('pc' for this PC's window, else the paired device id) and its label. `personId`: the

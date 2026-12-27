@@ -8,12 +8,12 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { removalText } from '../../../src/shared/company/index.ts';
 import { b64url, fingerprintOf, fromB64url } from '../../../src/runtime/devices/keys.ts';
-import { World, linkedIds, settle, type Dev } from './rig.ts';
+import { acceptOn, World, linkedIds, settle, type Dev } from './rig.ts';
 
 async function join(world: World, holder: Dev, dev: Dev, code: string, name?: string): Promise<void> {
   await world.ask(dev, code, name);
   const row = holder.remote.state().incoming.find((entry) => !entry.via) ?? holder.remote.state().incoming[0];
-  await holder.remote.decide(row.id, true);
+  await acceptOn(holder, row.id);
   await settle(20);
   assert.equal(dev.remote.state().outgoing?.status, 'accepted', `${dev.name} joined`);
 }
@@ -94,7 +94,7 @@ test('a removed device\'s copy of the company key buys it nothing: its removals 
   await settle();
   const b = await world.add('Beta', 'http://10.0.0.2:47812', { setUp: false });
   await world.ask(b, a.company.ids().companyId!, 'Bea');
-  await a.remote.decide(a.remote.state().incoming[0].id, true);
+  await acceptOn(a, a.remote.state().incoming[0].id);
   await settle(20);
   const d = await world.add('Delta', 'http://10.0.0.4:47812', { setUp: false });
   await join(world, a, d, a.company.ids().myId!);

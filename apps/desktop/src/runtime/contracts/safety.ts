@@ -120,13 +120,15 @@ export interface McpHub {
 }
 
 export interface FileStore {
-  put(data: Uint8Array, name: string, mime?: string): Promise<FileRef>;
+  /** The optional working chat on put/putPath is for the Media hook, not the blob itself. */
+  put(data: Uint8Array, name: string, mime?: string, conversationId?: string): Promise<FileRef>;
   /** Hold a derived blob while in use. Only newly created, unshared bytes may be reclaimed afterwards. */
   putTemporary?(data: Uint8Array, name: string, mime: string, holdMs: number): Promise<{ ref: FileRef; release(): void }>;
   /** Bytes another PC sent for one use: release() takes them away again unless they were or are stored here anyway; their row stays. */
   borrow?(data: Uint8Array, name: string, mime: string): Promise<{ ref: FileRef; release(): Promise<void> }>;
-  /** `mime` (addition R3): the client's type hint, used like put()'s when sniffing finds nothing. `take`: the file at `path` is the caller's own temp file and may become the stored one (no second copy on the disk); without it the source stays. */
-  putPath(path: string, mime?: string, options?: { take?: boolean }): Promise<FileRef>;
+  /** `mime` (addition R3): the client's type hint, used like put()'s when sniffing finds nothing. */
+  // Only for a caller-owned temp file: take lets the store move it instead of making a second copy.
+  putPath(path: string, mime?: string, conversationId?: string, options?: { take?: boolean }): Promise<FileRef>;
   get(id: string): FileRef | undefined;
   path(id: string): string; // absolute path of the blob
   /** B-080: path(id) with the bytes here – fetched from another of the person's PCs first when only the row came over. */
@@ -177,6 +179,8 @@ export type NotificationChannel = (input: NotificationInput & { id: string; sile
 /** How a notice travels, for a caller that knows more than its kind says (a request to join, devices/join-notices.ts).
  *  Never part of the notice itself, so no receiver sees it. */
 export interface NoticeWay {
+  /** This PC alone (window and local OS notice); takes precedence over now and push. */
+  pcOnly?: boolean;
   /** The phones hear it at once, also while the person is at this PC: it can only be answered for a few minutes. */
   now?: boolean;
   /** Web push: 'all' (default) also to the phones of my other PCs, 'own' only to this PC's, 'none' because another PC pushes it. */

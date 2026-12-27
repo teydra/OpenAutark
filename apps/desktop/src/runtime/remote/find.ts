@@ -2,18 +2,24 @@
 // hello, devices/discovery.ts), then the meeting server (protocol 2 finds devices under a Company ID and the Personal IDs
 // they answer for; one still connecting is waited for – a free host wakes slowly). Every answer is only a hint: its
 // certificate must be signed by the company key and prove the code – the Company ID of that key, or the Personal ID of a
-// user it answers for – and the pairing request itself then proves the device's key (shared/link/sas.ts); the person
-// compares the 4-digit code. Answers naming the same device with different keys stay separate (an impostor never hides
-// the real one). Nothing found: not_found says what was searched and names a meeting server that is off or not reachable.
-// Owns: the candidate search, the proof check and the not_found text. Never: trusts a candidate whose certificate does not prove the code.
+// user it answers for – and the pairing request itself then proves the device's key (shared/link/sas.ts). What else the
+// person gave narrows the search on both ways: the company's key of a pair link, the bind of a join code (`by`). With the
+// digits alone the code to type is longer (join.ts), and digits that fit devices of more than one company find
+// nobody. Answers naming the same device with different keys stay separate (an impostor never hides the real one).
+// Nothing found: not_found says what was searched and names a meeting server that is off or not reachable.
+// Owns: the candidate search, the proof check and the not_found texts. Never: trusts a candidate whose certificate does not prove the code.
 
 import { WorkforceError } from '../../shared/errors.ts';
-import { certOk, companyIdOf, personalIdOf, type Cert } from '../../shared/company/index.ts';
+import { b64url } from '../../shared/bytes.ts';
+import { bindOf, certOk, companyIdOf, personalIdOf, type Cert } from '../../shared/company/index.ts';
 import type { HeldHere, JoinKind } from '../../shared/model/remote.ts';
+import { SEVERAL_COMPANIES, type FindBy } from '../devices/rendezvous/relay-shapes.ts';
+
+export type { FindBy } from '../devices/rendezvous/relay-shapes.ts';
 
 /** A device found for a code: where to send the request (http(s) base URLs or the meeting server's `relay:<fp>`) and what it showed. */
 export interface Found {
-  deviceId: string; name: string; fingerprint: string; pub: string; addresses: string[]; cert: unknown;
+  deviceId: string; fingerprint: string; pub: string; addresses: string[]; cert: unknown;
   /** The user whose Personal ID the meeting server found it under (absent: the Company ID). */
   as?: number;
   /** The users it answers for (a LAN answer). */
@@ -28,13 +34,15 @@ export interface FindDeps {
   /** LAN hello answers (discovery.ts `discover`). */
   lan?(): Promise<Found[]>;
   /** The meeting server's devices under this code (devices/rendezvous/service.ts); off or not reachable: rejects 'unavailable' with the reason. */
-  meeting?(code: string, signal: AbortSignal): Promise<Found[]>;
+  meeting?(code: string, signal: AbortSignal, by?: FindBy): Promise<Found[]>;
 }
 
 /** How long the meeting server lookup may take, waiting for a server that is still connecting (a free host's cold start). */
 export const MEETING_TIMEOUT_MS = 45_000;
 export const MEETING_OFF = 'Meeting server off (devices.relay)';
 export const MEETING_UNREACHABLE = 'Meeting server not reachable';
+
+export const NO_INVITE_DEVICE = 'No device of the company that made this join code is online. Start that device, or check that this one reaches the meeting server.';
 
 /** not_found: what was searched and what to do; `meeting` is why devices in other networks could not be asked. */
 export function notFoundText(meeting?: string): string {
@@ -53,13 +61,20 @@ export async function proves(found: Found, code: string): Promise<Proven | undef
   return undefined;
 }
 
-async function provenAll(list: readonly Found[], code: string, self: string): Promise<Proven[]> {
+/** Is it a device of the company – or, for a join code, the one device – that `by` names? */
+async function fits(found: Proven, by: FindBy): Promise<boolean> {
+  if (by.company && by.company !== found.proof.company) return false;
+  return !by.bind || by.bind === b64url(await bindOf(found.proof.company, found.pub));
+}
+
+async function provenAll(list: readonly Found[], code: string, self: string, by: FindBy): Promise<Proven[]> {
   const out: Proven[] = [];
   for (const found of list) {
     if (found.deviceId === self) continue;
     const proven = await proves(found, code);
-    if (proven) out.push(proven);
+    if (proven && await fits(proven, by)) out.push(proven);
   }
+  if (new Set(out.map((found) => found.proof.company)).size > 1) throw new WorkforceError('conflict', SEVERAL_COMPANIES);
   // a Personal ID: that person's own devices before the CEOs' devices that answer for it
   return out.sort((a, b) => Number(a.kind === 'personal' && a.proof.user !== a.user) - Number(b.kind === 'personal' && b.proof.user !== b.user));
 }
@@ -85,16 +100,17 @@ export function refuseHeld(found: readonly Proven[], held: ((company: string) =>
   }
 }
 
-/** The devices of the company `code` names: on this network, else at the meeting server; none: not_found. */
-export async function findCode(deps: FindDeps, code: string): Promise<Proven[]> {
-  const near = await provenAll(await (deps.lan?.().catch((): Found[] => []) ?? Promise.resolve([])), code, deps.self);
+/** The devices of the company `code` (and `by`) names: on this network, else at the meeting server; none: not_found. */
+export async function findCode(deps: FindDeps, code: string, by: FindBy = {}): Promise<Proven[]> {
+  const near = await provenAll(await (deps.lan?.().catch((): Found[] => []) ?? Promise.resolve([])), code, deps.self, by);
   if (near.length) return near;
   let gap: string | undefined;
-  const far = await deps.meeting?.(code, AbortSignal.timeout(MEETING_TIMEOUT_MS)).catch((error: unknown): Found[] => {
+  const far = await deps.meeting?.(code, AbortSignal.timeout(MEETING_TIMEOUT_MS), by).catch((error: unknown): Found[] => {
+    if (error instanceof WorkforceError && error.code === 'conflict') throw error; // SEVERAL_COMPANIES
     gap = error instanceof WorkforceError && error.code === 'unavailable' ? error.message : MEETING_UNREACHABLE;
     return [];
   }) ?? [];
-  const hits = await provenAll(far, code, deps.self);
+  const hits = await provenAll(far, code, deps.self, by);
   if (hits.length) return hits;
-  throw new WorkforceError('not_found', notFoundText(gap));
+  throw new WorkforceError('not_found', by.bind && !gap ? NO_INVITE_DEVICE : notFoundText(gap));
 }

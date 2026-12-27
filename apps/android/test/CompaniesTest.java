@@ -1,5 +1,6 @@
 // Owns: executable checks of the phone's company list (B-084) with a map as the store – the 0.3.x 'pairing' move to c1
-// on port 47920, one never-reused port per company, the replace-by-PC-fingerprint rule, cards, remove and the page list
+// on port 47920, one never-reused port per company, which record a pairing replaces (its company
+// key's; one from before the keys by the PC that answered), cards, remove and the page list
 // without keys; identity-sync P5: the company record (certificate, row, private key next to the seed), the
 // same-company replace and a re-enrolment's update. Never: claims SharedPreferences or WebView behaviour.
 package com.teydralab.autark.android;
@@ -60,12 +61,12 @@ public final class CompaniesTest {
         equal(47921, companies.port());
         equal(2, companies.size());
 
-        // Pairing again with a PC that c1 already has replaces c1's keys and keeps its id, port, name and logo; whose name and
+        // Pairing again, answered by a PC that c1 has: replaces c1's keys and keeps its id, port, name and logo; whose name and
         // picture the card had is not kept: another person may have paired it.
         check(companies.setCurrent("c1"));
         companies.setCard("Teydra Lab", "data:image/jpeg;base64,AAAA", " Sam ", "data:image/png;base64,BBBB");
         companies.setCurrent("c2");
-        String again = companies.add(new PhoneConnection.Paired("wss://relay.test", "seed1b", "dev_1b", Arrays.asList(c, a)));
+        String again = companies.add(new PhoneConnection.Paired("wss://relay.test", "seed1b", "dev_1b", Arrays.asList(c, a), null, a.fingerprint));
         equal("c1", again);
         equal(2, companies.size());
         equal(47920, companies.port());
@@ -133,6 +134,7 @@ public final class CompaniesTest {
         keeping.setCard("Kept", null, null, null);
         check(keeping.current() != null && "d".equals(keeping.current().deviceId) && !kept.get("list").contains("tok-old"), "an old record's token goes at the next save");
         membership();
+        whichRecord();
         System.out.println(assertions + " company list assertions passed.");
     }
 
@@ -220,6 +222,51 @@ public final class CompaniesTest {
         equal("c1", companies.currentId());
         equal(2, ((List<?>) Json.parse(companies.listJson(null))).size());
         equal("c1", new Companies(store, new MapStore()).currentId());
+    }
+
+    /** Which stored record a pairing is of: the company's key decides; only a record without one goes by the PC that answered. */
+    private static void whichRecord() {
+        byte[] phoneSeed = Crypto.random(32), oneSeed = Crypto.random(32), twoSeed = Crypto.random(32), threeSeed = Crypto.random(32);
+        String seed = Crypto.b64url(phoneSeed), phone = Crypto.b64url(Crypto.ed25519Public(phoneSeed));
+        Membership one = member(oneSeed, phone), two = member(twoSeed, phone), three = member(threeSeed, phone);
+        PhoneConnection.Pc a = pc("PC A"), b = pc("PC B"), c = pc("PC C");
+
+        // both companies name PC B: the key says which record it is, not the last record with that PC
+        Companies companies = new Companies(new MapStore(), new MapStore());
+        equal("c1", companies.add(new PhoneConnection.Paired("wss://relay.test", seed, "dev_one", Arrays.asList(a, b), one, a.fingerprint)));
+        equal("c2", companies.add(new PhoneConnection.Paired("wss://relay.test", seed, "dev_two", Arrays.asList(b), two, b.fingerprint)));
+        equal("c1", companies.add(new PhoneConnection.Paired("wss://relay.test", "seed one again", "dev_one2", Arrays.asList(b), one, b.fingerprint)));
+        equal(2, companies.size());
+        companies.setCurrent("c2");
+        check("dev_two".equals(companies.current().deviceId) && two.companyPub.equals(companies.current().company.companyPub), "the other company's record is as it was");
+
+        // a third company that names their PCs, and is answered by one of them, replaces neither
+        equal("c3", companies.add(new PhoneConnection.Paired("wss://relay.test", seed, "dev_three", Arrays.asList(a, b), three, a.fingerprint)));
+        equal(3, companies.size());
+        companies.setCurrent("c1");
+        check("dev_one2".equals(companies.current().deviceId) && one.companyPub.equals(companies.current().company.companyPub), "another company key never replaces a record");
+
+        // a record from before the keys: a PC the grant only names does not make it that company
+        Companies old = new Companies(new MapStore(), new MapStore());
+        equal("c1", old.add(new PhoneConnection.Paired("wss://relay.test", "old seed", "dev_old", Arrays.asList(a))));
+        equal("c2", old.add(new PhoneConnection.Paired("wss://relay.test", seed, "dev_two", Arrays.asList(b, a), two, b.fingerprint)));
+        old.setCurrent("c1");
+        check("old seed".equals(old.current().seed) && old.current().company == null, "the old record is as it was");
+        // the PC of that record answered and proved its key: the same company, which has its key from now on
+        equal("c1", old.add(new PhoneConnection.Paired("wss://relay.test", seed, "dev_one", Arrays.asList(c, a), one, a.fingerprint)));
+        check(old.size() == 2 && one.companyPub.equals(old.current().company.companyPub), "the PC that answered stands in it");
+        equal("c3", old.add(new PhoneConnection.Paired("wss://relay.test", seed, "dev_three", Arrays.asList(a), three, a.fingerprint)));
+        equal(3, old.size());
+
+        // what comes along with another company stands beside no record that may be the same company
+        Companies beside = new Companies(new MapStore(), new MapStore());
+        beside.add(new PhoneConnection.Paired("wss://relay.test", "old seed", "dev_old", Arrays.asList(a)));
+        check(beside.add(new PhoneConnection.Paired("wss://relay.test", seed, "dev_one", Arrays.asList(a), one), true) == null && beside.size() == 1, "not beside a record without a key that names its PC");
+        equal("c2", beside.add(new PhoneConnection.Paired("wss://relay.test", seed, "dev_two", Arrays.asList(b), two), true));
+    }
+
+    private static Membership member(byte[] companySeed, String phone) {
+        return Membership.of(grant(companySeed, Crypto.b64url(Crypto.ed25519Public(companySeed)), phone), phone);
     }
 
     /** A company the account got later: it comes in behind the one on screen, once; a forgotten one comes back by a pairing only. */
