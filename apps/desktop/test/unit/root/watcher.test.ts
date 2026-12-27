@@ -7,6 +7,7 @@
 //   an outside edit of the same size is; a nudge always is;
 // - no file name → every owner checks everything; after an error the watcher is armed again on the next use
 //   (not before REARM_MS, the folder created again), and every owner checks once;
+// - watches() and quiet() say whether an entry's changes are reported and whether all of them were handed over;
 // - with the real fs.watch (this system's default mode): an edit below an owned folder arrives, the app's own
 //   atomic write does not, and a removed and recreated owner folder is still watched.
 // Owns: these assertions only.
@@ -193,6 +194,33 @@ test('after an error: armed again on the next use, not before REARM_MS, the fold
   } finally { t.cleanup(); }
 });
 
+test('quiet: only once everything reported for the entry was handed over; watches: only while the system reports', () => {
+  const t = setup({ debounceMs: 60_000 });
+  try {
+    t.own('agents');
+    t.own('modes');
+    assert.ok(t.root.watches('agents') && t.root.quiet('agents'));
+    t.fake.fire('agents/ag_1/SYSTEM.md.4711.tmp');
+    assert.ok(t.root.quiet('agents'), 'a dropped event is nothing to wait for');
+    t.fake.fire('agents/ag_1/SYSTEM.md');
+    assert.equal(t.root.quiet('agents'), false);
+    assert.ok(t.root.quiet('modes'), 'another entry has nothing to do with it');
+    t.root.flush('agents');
+    assert.ok(t.root.quiet('agents'));
+
+    t.fake.fail();
+    assert.equal(t.root.watches('agents'), false);
+    t.time.advance(REARM_MS + 1);
+    t.root.ensure();
+    assert.ok(t.root.watches('agents'));
+    assert.equal(t.root.quiet('agents'), false, 'what came meanwhile is not looked at yet');
+    t.root.flush();
+    assert.ok(t.root.quiet('agents'));
+    t.root.stop();
+    assert.equal(t.root.watches('agents'), false);
+  } finally { t.cleanup(); }
+});
+
 test('a refused start is tried again on the next use; without a watch, nudges still go through the debounce', () => {
   const temp = tempDir('wf-root-');
   try {
@@ -210,6 +238,7 @@ test('a refused start is tried again on the next use; without a watch, nudges st
     const heard: Array<string | undefined> = [];
     quiet.register('agents', (event) => { heard.push(event.parts?.join('/')); });
     assert.equal(quiet.start(), false);
+    assert.equal(quiet.watches('agents'), false);
     quiet.nudge('agents', ['ag_1', 'SYSTEM.md']);
     quiet.nudge('custom');
     quiet.flush();
