@@ -7,6 +7,7 @@ here before it ships (the release check looks for it). A beta version (X.Y.Z-bet
 one after it names what came since its last beta, for who skips the betas reads their sections too.
 
 ## 0.3.77-beta.1
+- Autark now asks Codex to unload an idle conversation from memory after five minutes, or after one minute when other agents need memory. The next message reopens the conversation with its history. No action needed.
 - Setup and Settings > Models now explain that your own Claude Code hooks, including PreToolUse and Stop, do not run for Autark agents. Which checks run has not changed. Nothing to repair. Not tried on a real phone yet.
 - At the top of Chats on PC and phone, “New chat” starts a separate chat with the people and agents you pick. “New agent” (also in Settings › Team) opens a chat with the agent you create. You only see the buttons you may use. Nothing to repair.
 - Google Antigravity counts two weekly limits apart, one for Gemini models and one for Claude and GPT models (1.9.5). When one is used up, only its models wait and the others keep running. Until now the whole account was put on hold, for days. A hold from before lifts by itself where the stored limits show which of the two it was for. The model list shows both. Nothing to repair.

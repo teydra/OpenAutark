@@ -18,8 +18,8 @@ export interface MemoryDeps {
   /** How late the runtime's event loop is in milliseconds (system/loop-lag.ts); undefined while unknown. */
   lag?: () => number | undefined;
   /**
-   * Autark frees its own memory (idle engine processes, hidden browser tabs) – before any turn waits (relieve() says how often).
-   * Resolves with what it freed in words ("2 idle engine processes"), or undefined when nothing went.
+   * Autark frees its own memory (idle conversations, hidden browser tabs) – before any turn waits (relieve() says how often).
+   * Resolves with what it freed in words ("2 idle conversations"), or undefined when nothing went.
    */
   relieve?: () => Promise<string | undefined | void>;
   /** A wait passed LONG_WAIT_MS for the first time since the queue was last empty – a bare trigger (the state is in state()). */
