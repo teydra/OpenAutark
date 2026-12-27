@@ -104,8 +104,7 @@ test('many small folders, one after another, hold nothing up together: everythin
   const turn = (): void => { longest = Math.max(longest, time - seen); seen = time; if (on) setImmediate(turn); };
   setImmediate(turn);
   const counts = new Counts(store);
-  for (const folder of folders) assert.equal((await counts.of(folder, ['a', 'b'])).waiting.get('b'), 1);
-  on = false;
+  try { for (const folder of folders) assert.equal((await counts.of(folder, ['a', 'b'])).waiting.get('b'), 1); } finally { on = false; }
   await othersTurn();
   assert.equal(time, 450);
   assert.ok(longest <= 30, `everything else waited ${longest} ms`);
