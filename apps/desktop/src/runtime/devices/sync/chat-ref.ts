@@ -2,6 +2,8 @@
 // Owns: one reference for the same chat on every PC, its draft kept with it, and re-offering history with its parent.
 // Never: hands a draft, pending send, recording or receipt to another chat.
 
+import { isStamp } from '../../../shared/stamp.ts';
+import { taskRoom } from './deleted-chats.ts';
 import type { ConversationSettings } from '../../../shared/model/chat.ts';
 import { ConversationRepo } from '../../chat/conversation-repo.ts';
 import { laterKeep } from '../../chat/keep.ts';
@@ -12,6 +14,29 @@ import type { State, Wire } from './kinds/kind.ts';
 
 /** kv: the lines of the change list, from (key) to (value), that carry a chat's reference out under the version it had. */
 const AGAIN_NS = 'sync.again';
+
+/** A PC restored from a copy can start a different chat under a number another PC still uses.
+ * Neither version may replace the other. Keep each one where it is, including the draft and the members.
+ * A task room, by contrast, can be opened independently on both PCs. A reference derived at upgrade
+ * can differ from the original, but two references minted at creation never name the same chat.
+ * Check after access and before even joining read marks. Parents precede their lines in one answer. */
+export function otherChat(db: Db): (wire: Wire) => boolean {
+  const apart = new Set<string>();
+  return ({ k, id, s: row, chatRef, chatCreatedAt }) => {
+    if (k === 'messages' || k === 'tasks') return typeof row?.conversation_id === 'string' && apart.has(row.conversation_id);
+    const parent = k === 'conversations' && row;
+    if (!parent && k !== 'chat_notes' && k !== 'reads') return false;
+    if (apart.has(id)) return true;
+    if (!isStamp(id) || (!parent && !chatRef)) return false;
+    const here = db.get<{ chat_ref: string; created_at: number }>('SELECT chat_ref, created_at FROM conversations WHERE id = ?', [id]);
+    const ref = parent ? parent.chat_ref : chatRef;
+    if (!here || here.chat_ref === ref || taskRoom(db, id)) return false;
+    const began = parent ? parent.created_at : chatCreatedAt;
+    if (here.created_at === began && !(here.chat_ref.startsWith('c_') && typeof ref === 'string' && ref.startsWith('c_'))) return false;
+    if (parent) apart.add(id);
+    return true;
+  };
+}
 
 /** New chats carry a reference. A PC updating later may derive a different one (ConversationRepo.refFor),
  * especially if the number moved. The same version and the same beginning are the same chat: a member takes the company's reference, of two

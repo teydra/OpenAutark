@@ -28,7 +28,7 @@ import { KvRepo } from '../../store/kv.ts';
 import { joinedAt } from './own-room.ts';
 import { withPlan } from './plan-owner.ts';
 import { seatAt } from './seat.ts';
-import { noteAgain, settledChat } from './chat-ref.ts';
+import { noteAgain, otherChat, settledChat } from './chat-ref.ts';
 import { Refused, Unreadable, type Ctx, type Kind, type Peer, type State, type Wire, type Written } from './kinds/kind.ts';
 import { deliveryMessage, queueDelivery } from '../../chat/delivery-recovery.ts';
 import type { DeviceSync } from './pull.ts';
@@ -65,6 +65,7 @@ async function writeLines(sync: DeviceSync, incoming: readonly unknown[], from: 
     .sort((a, b) => (sync.order.get(a.k)! - sync.order.get(b.k)!) || made(a) - made(b));
   // An id I made that another device still holds (a restored or reinstalled device): my counter never hands it out again.
   for (const wire of wires) if (isStamp(wire.id)) sync.numbers.atLeast(wire.id);
+  const differentChat = otherChat(s.db);
   const failed: Array<[string, string]> = [];
   const applied: Array<{ took: Taken; existed: boolean; ctx: Ctx }> = [];
   const news: Array<() => void> = []; // told once all is written, in this order
@@ -89,6 +90,7 @@ async function writeLines(sync: DeviceSync, incoming: readonly unknown[], from: 
         if (!line || newer(wire, line, from, self)) noteLeftOut(s.db, wire.id, wire.l, s.clock.now());
       }
       if (!took || sync.refused.has(`${key}@${wire.l}.${wire.at}`)) continue;
+      if (differentChat(took.wire)) continue;
       if (took.back === 'rests') { // a plan each of two CEOs keeps their own word on (plan-owner.ts)
         sync.feed.past(took.wire.id, wire.l);
         continue;

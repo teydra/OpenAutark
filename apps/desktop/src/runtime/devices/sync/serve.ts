@@ -186,6 +186,8 @@ function noteHas(sync: DeviceSync, peer: Peer, after: number): number {
 export async function wireOf(sync: DeviceSync, line: Entry): Promise<Wire | undefined> {
   const kind = sync.kinds.get(line.kind);
   if (!kind) return undefined;
+  const chat = line.kind === 'reads' || line.kind === 'chat_notes'
+    ? sync.s.db.get<{ chatRef: string; chatCreatedAt: number }>('SELECT chat_ref AS chatRef, created_at AS chatCreatedAt FROM conversations WHERE id = ?', [line.id]) : undefined;
   const state = line.gone && !kind.removal ? null : (await kind.read(line.id)) ?? null;
   if (!state && !line.gone && !(kind.retract && kind.has(line.id))) return undefined;
   if (line.kind === 'agents' && state && line.h.startsWith(SHORT)) {
@@ -195,7 +197,7 @@ export async function wireOf(sync: DeviceSync, line: Entry): Promise<Wire | unde
   // A withdrawal heard as a member can never speak for the company, not even before the gift settles.
   if (line.kind === 'accounts' && line.gone && sync.self()?.user.role === 'ceo' && withdrawnAt(sync.s.db, line) !== undefined) return undefined;
   const who = line.gone && line.kind === 'accounts' ? removedBy(line.h) : undefined;
-  return { k: line.kind, id: line.id, l: line.l, at: line.at, by: line.by, s: state, ...(who ? { who } : {}) };
+  return { k: line.kind, id: line.id, l: line.l, at: line.at, by: line.by, s: state, ...chat, ...(who ? { who } : {}) };
 }
 
 /** A person's line, for their device's: one who came with the lists alone has none until the next look, and gets it here – at 0, as there (pull.ts). */
