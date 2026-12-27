@@ -7,6 +7,7 @@ import type { SpokenAsk, SpokenJudged } from '../../shared/model/call-spoken.ts'
 import type { CallTarget } from './auto-target.ts';
 import { ask as askChoices } from './spoken-choices.ts';
 import { heardNames } from './spoken-names.ts';
+import { uncalled } from './spoken-whom.ts';
 import { calling, ended, givenUp, pieces, plain, saidFirst, saysSo, stops, tellsAt, tellsBehind } from './spoken-words.ts';
 
 /** Speech recognizers often give neither quotation marks nor a colon. Look for an introduction to
@@ -84,7 +85,7 @@ function fresh(text: string): boolean {
 
 /** A report may itself contain a full command. Even a plain note goes to a task router on
  * some phones. Keep the whole quote in the draft instead, across a pause or without one. */
-function reported(text: string): boolean {
+export function reported(text: string): boolean {
   const parts = pieces(text);
   return parts.some((piece, i) => {
     const words = plain(piece);
@@ -115,6 +116,11 @@ export function inContext(input: Turn, all: readonly CallTarget[], command: Spok
   if (command.kind === 'request' || (command.kind === 'more' && !command.done)) return command;
   const rest: SpokenJudged = input.final || input.closingOnly ? { kind: 'request', text } : { kind: 'more' };
   const words = plain(text);
+  // Joining is just as audible as calling. A separate fresh order after the report still counts.
+  if ((command.kind === 'join' || command.kind === 'call') && reported(text)) {
+    const target = all.find((one) => one.id === command.conversationId);
+    if (!target || uncalled(target, all, text)) return rest;
+  }
   const sending = command.kind === 'note' || command.kind === 'send' || (command.kind === 'more' && command.done);
   // The explicit end word still sends the whole dictation to the selected destination. It
   // does not pick a person named inside the quote, nor can a quiet timeout stand in for it.

@@ -63,3 +63,30 @@ test('hold a quote in a draft, keep it whole in an addressed message, never exec
   assert.equal(sent.text, send);
   assert.equal(posts(), 0);
 });
+
+test('a report cannot join the call it describes, even during speech', async () => {
+  const { h } = company();
+  const wants = ['call', 'join', 'tell', 'add', 'note', 'task'] as const;
+  for (const words of reports) for (const locked of [false, true]) for (const final of [false, true]) for (const amid of [true, false]) for (const want of wants) {
+    const found = await spokenCommand(h.services, { words, locked, final, amid, places: true, tasksDestination: true }, chats, new Set(['Thomas']), async (ask) => ({
+      want, risk: 'none', place: ask.places.find((p) => p.id === 'Thomas'), sure: .99, done: true,
+    }));
+    assert.ok(found.kind === 'ask' || found.kind === 'request' || (found.kind === 'more' && !found.done), want + ': ' + words + ' -> ' + JSON.stringify(found));
+  }
+  for (const words of ['Join Thomas.', reports[2] + ' Now call Thomas again.', reports[2] + ' Now call him again.']) {
+    const found = await spokenCommand(h.services, { words, places: true }, chats, new Set(['Thomas']), async (ask) => ({
+      want: 'call', place: ask.places.find((p) => p.id === 'Thomas'), sure: .99,
+    }));
+    assert.equal(found.kind, 'join', words);
+  }
+});
+
+test('the explicit end word sends the report to the default destination, not into the reported call', async () => {
+  const { h } = company();
+  for (const words of reports) for (const locked of [false, true]) for (const want of ['call', 'join'] as const) for (const running of [new Set<string>(), new Set(['Thomas'])]) {
+    const found = await spokenCommand(h.services, { words: words + ' Mission complete', locked, places: true, tasksDestination: true }, chats, running, async (ask) => ({
+      want, risk: 'none', place: ask.places.find((p) => p.id === 'Thomas'), sure: .99,
+    }));
+    assert.deepEqual(found, { kind: 'send', text: words.slice(0, -1) }, words);
+  }
+});
