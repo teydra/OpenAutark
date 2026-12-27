@@ -34,6 +34,13 @@ type Steps = ReadonlyMap<string, OfferStep>;
 /** The rows (undefined until the first answer), why the last look failed, and the taps. */
 const legacyRows = signal<OfferRow[] | undefined>(undefined);
 const ownRows = signal<MyCompany[]>([]);
+/** What My ID listed last. It outlives the closed menu: "Press Accept on Office PC" belongs to the company, not to the open page. */
+let listed: ReadonlySet<string> = new Set();
+/** A new list from My ID; none: the menu closes. */
+export function takeOwn(rows?: MyCompany[]): void {
+  if (rows) listed = new Set(rows.map(({ key }) => key));
+  ownRows.value = rows ? keepRows(ownRows.peek(), rows, offerSteps.peek()) : [];
+}
 const scanning = signal(false);
 
 /** The menu alone shows the person line. The one company has one tile, even when it came both ways. */
@@ -79,9 +86,8 @@ export function keepRows<T extends OfferRow>(shown: T[], offers: T[], steps: Ste
 /** A new list: a company offered again is not in any more, and one that waited for an Accept and is gone has it. */
 export function takeOffers(offers: OfferRow[]): void {
   const offered = new Set(offers.filter((row) => !row.load?.person).map((offer) => offer.key));
-  const person = new Set(ownRows.peek().map(({ key }) => key));
-  for (const key of missed) if (!offered.has(key) && !person.has(key)) missed.delete(key); // nothing is left to say of it
-  const steps = new Map([...offerSteps.peek()].filter(([key, { at }]) => person.has(key) || (at === 'in' ? !offered.has(key) : at === 'asking' || at === 'window' ? offered.has(key) : true)));
+  for (const key of missed) if (!offered.has(key) && !listed.has(key)) missed.delete(key); // nothing is left to say of it
+  const steps = new Map([...offerSteps.peek()].filter(([key, { at }]) => listed.has(key) || (at === 'in' ? !offered.has(key) : at === 'asking' || at === 'window' ? offered.has(key) : true)));
   legacyRows.value = keepRows(legacyRows.peek() ?? [], offers, steps);
   offerSteps.value = steps;
   offersFailed.value = null;
@@ -191,7 +197,7 @@ const ADDING_LOOK_MS = 5_000;
 export function useOffers(shown: boolean): void {
   const person = MY_ID_ON && shown && !phone() && myIdHere() && myId.value?.is === 'in';
   useEffect(() => {
-    if (!person) return undefined;
+    if (!person) { if (shown) listed = new Set(); return undefined; }
     scanning.value = true;
     const finish = setTimeout(() => { scanning.value = false; }, 6_000);
     let look = 0;
@@ -211,12 +217,12 @@ export function useOffers(shown: boolean): void {
         }
         if (rows.length) scanning.value = false;
         loadNews.value = news;
-        ownRows.value = keepRows(before, rows, offerSteps.peek());
+        takeOwn(rows);
       } catch { /* a transient error must not route a tap over a company instead */ }
     };
     void read();
     const timer = setInterval(() => { if (document.visibilityState === 'visible') void read(); }, 2_000);
-    return () => { ++look; clearInterval(timer); clearTimeout(finish); scanning.value = false; ownRows.value = []; loadNews.value = { loads: [], waiting: [] }; };
+    return () => { ++look; clearInterval(timer); clearTimeout(finish); scanning.value = false; takeOwn(); loadNews.value = { loads: [], waiting: [] }; };
   }, [person]);
   const online = shown ? deviceList.items.value.filter((device) => device.status === 'online').map((device) => device.id).join() : '';
   useEffect(() => {
@@ -349,7 +355,7 @@ export function offerLine(row: OfferRow, now: OfferStep | undefined): string {
     if (row.load.stage === 'busy') return 'This company is busy. Please try again in a moment.';
     if (row.load.stage === 'asking' && !isAdding(row, now)) {
       if (row.load.retryHint) return row.load.retryHint;
-      if (row.off) return row.on ? `Turn on ${holders(row, 'or')} and try again.` : 'Turn on your other device and try again.';
+      if (row.off) return row.on ? `Turn on ${row.on} and try again.` : 'Turn on your other device and try again.';
       return now?.at === 'failed' ? now.text : 'Adding this company stopped. You can try again.';
     }
     if (row.off && row.on) return `Loading waits. Turn on ${holders(row, 'or')} and it goes on by itself.`;

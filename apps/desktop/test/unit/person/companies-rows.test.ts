@@ -243,8 +243,8 @@ test('an add from before My ID keeps its row and its Stop; one by My ID keeps th
 test('two devices have it: one row, an online one is named first; offline only when both are', async (t) => {
   const { rows, tell, office, laptop, own, pass, away, cards } = await desk(t);
   const tablet = await pc(t, 'tablet');
-  cards[tablet.me] = { name: 'Tablet', kind: 'pc' };
   assert.equal(await joins(tablet, office), 'in');
+  cards[tablet.me] = { name: 'Tablet', kind: 'pc' };
   own.noted();
   for (const from of [laptop.me, tablet.me]) tell({ n, rows: [{ ...row, digest: undefined }] }, from);
   const shown = () => rows.menu().map(({ on, also, off }) => [on, ...also ?? [], off ? 'off' : 'on']);

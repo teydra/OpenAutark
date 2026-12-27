@@ -193,7 +193,7 @@ test('the owner\'s window sees them; a session that may not list them does not',
 
 const { myIdOn } = await import('../../../src/ui/shell/my-id/door.ts');
 const { myId } = await import('../../../src/ui/shell/my-id/state.ts');
-const { askForOffer, openAdded, oldOffer } = await import('../../../src/ui/settings/company-offers.ts');
+const { askForOffer, missedOffer, openAdded, oldOffer, takeOwn } = await import('../../../src/ui/settings/company-offers.ts');
 const { loadedText, loadStep, missedText, olderText, warningText, OTHER_USER, NOT_ADDED } = await import('../../../src/ui/settings/company-load.ts');
 
 const own = { ...LAB, own: true as const, on: 'Office PC' };
@@ -239,7 +239,7 @@ test('one tile: online, offline, deleted, asking, still asking, loading and out 
   assert.equal(offerLine({ ...both, adding: 20_000 }, undefined), 'Still adding it. Office PC is opening North Star. This can take a few minutes.');
   assert.equal(offerLine({ ...both, load }, undefined), 'North Star is coming from Office PC. You can go on working.');
   assert.equal(offerLine({ ...both, load, off: true }, undefined), 'Loading waits. Turn on Office PC or Kitchen PC and it goes on by itself.');
-  assert.equal(offerLine({ ...both, load: { ...load, stage: 'asking' }, off: true }, undefined), 'Turn on Office PC or Kitchen PC and try again.');
+  assert.equal(offerLine({ ...both, load: { ...load, stage: 'asking' }, off: true }, undefined), 'Office PC and Kitchen PC are offline. Turn on one of them to add North Star.');
   assert.equal(canAdd({ ...own, off: true }, undefined), false);
   assert.equal(offerLine({ ...own, off: true }, undefined), 'Office PC is offline. Turn it on to add North Star.');
   assert.equal(offerLine({ ...own, again: true }, undefined), 'You deleted it from this device.');
@@ -282,6 +282,7 @@ test('a refusal says why; joining is a second press except for Accept', async (t
   for (const [reason, text] of reasons) {
     const calls = answer({ 'myId.load': { reason, on: own.on, above: 'S23', at: new Date(2026, 11, 23).getTime(), code: CODE },
       'companies.offers': { offers: [] }, 'companies.list': { companies: [] }, 'profiles.createCompany': {} });
+    takeOwn([{ ...LAB, on: own.on }]);
     await addOffer(own);
     const step = offerSteps.peek().get(own.key);
     assert.equal(offerLine(own, step), text);
@@ -292,6 +293,27 @@ test('a refusal says why; joining is a second press except for Accept', async (t
     assert.ok(!calls.some(({ method }) => method === 'companies.addHere'));
   }
   assert.equal(offerLine(own, loadStep(own.name, { reason: 'future', on: '' } as never)), NOT_ADDED);
+});
+
+test('the menu closes on the way: what a company of My ID still has to say is there at the next opening, until My ID lists it no more', async (t) => {
+  withId(t);
+  t.after(() => takeOwn([]));
+  const offers = { 'companies.offers': { offers: [] }, 'companies.list': { companies: [] }, 'profiles.createCompany': {} };
+  for (const [reason, at] of [['accept', 'window'], ['rights', 'failed']] as const) {
+    answer({ ...offers, 'myId.load': { reason, on: own.on, code: CODE } });
+    takeOwn([{ ...LAB, on: own.on }]);
+    const tap = addOffer(own);
+    takeOwn();
+    await tap;
+    takeOffers([]);
+    assert.equal(offerSteps.peek().get(own.key)?.at, at);
+    assert.equal(missedOffer(), reason === 'rights' ? own.key : undefined);
+  }
+  offerSteps.value = new Map([[own.key, { at: 'window', on: own.on }]]);
+  takeOwn([]);
+  takeOffers([]);
+  assert.equal(offerSteps.peek().has(own.key), false, 'it is in, or nobody has it any more');
+  assert.equal(missedOffer(), undefined);
 });
 
 test('Show opens the speaking window, even the first one; receipts name who pressed', async (t) => {
