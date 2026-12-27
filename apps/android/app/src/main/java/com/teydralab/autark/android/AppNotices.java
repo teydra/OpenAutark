@@ -6,10 +6,11 @@
 // outstanding notice. A notice with its own tag and closeAfterMs (the PC's due notice, "3 to-dos due", built once by the
 // runtime) replaces the one under that tag and goes by itself. A one-tap ask (the PC's `buttons`, up to three) shows them as
 // its actions; a tap answers the to-do without opening the app (NoticeAnswer). A chat's notice has a Reply field (NoticeReply).
+// Only that exact notice can be changed by its reply: a failure after replacement has a notice of its own.
 // A 'notify' with `clear` (read or done elsewhere, runtime/pwa/read-clear.ts) takes that chat's or to-do's notice away. Asks once for the notification permission on Android 13+. Also the look every notification of the
 // app shares (branded: the Autark mark res/drawable/ic_stat_autark, which Android tints for light and dark bars, and the
 // Autark orange in the shade). A ring ('notify' of kind 'call') is CallNotice's. Never: shows anything while the app is
-// open, or a route that is not one of the phone UI's places.
+// open (except the outcome of an explicit reply), or a route that is not one of the phone UI's places.
 package com.teydralab.autark.android;
 
 import android.Manifest;
@@ -28,10 +29,11 @@ import com.teydralab.autark.android.relay.Json;
 import java.util.Collections;
 import java.util.List;
 import java.util.Map;
+import java.util.UUID;
 
 public final class AppNotices {
     private static final String CHANNEL = "messages";
-    private static final int ID = 4120;
+    private static final int ID = 4120, FAILED_REPLY = 4122;
     private static volatile boolean resumed;
 
     /** The Autark orange (the mark's dot in autark_icon.png). */
@@ -52,7 +54,7 @@ public final class AppNotices {
     /** The app is on screen now (phoneuse/AskNotice: a question then needs no notification). */
     public static boolean onScreen() { return resumed; }
 
-    /** One 'notify' event's data ({kind, title, body, conversationId?, taskId?, toast?, push?, route?, tag?, closeAfterMs?}) from the PC. */
+    /** One 'notify' event's data ({kind, title, body, conversationId?, chatRef?, taskId?, toast?, push?, route?, tag?, closeAfterMs?}) from the PC. */
     public static void event(Context context, Map<String, Object> data) {
         if ("call".equals(Json.str(data, "kind"))) { CallNotice.show(context, data); return; }
         if (Boolean.TRUE.equals(data.get("clear"))) { // read or handled elsewhere (runtime/pwa/read-clear.ts): its notice goes
@@ -64,15 +66,15 @@ public final class AppNotices {
         String tag = PhoneRoutes.tag(Json.str(data, "tag"), Json.str(data, "conversationId"), Json.str(data, "taskId"));
         Object buttons = data.get("buttons"); // a one-tap ask's answers (the PC's noticeButtons): each a button that answers its to-do
         notify(context, Json.str(data, "title"), Json.str(data, "body"), route, tag, Json.num(data, "closeAfterMs", 0),
-                Json.str(data, "taskId"), buttons instanceof List ? (List<?>) buttons : Collections.emptyList());
+                Json.str(data, "taskId"), buttons instanceof List ? (List<?>) buttons : Collections.emptyList(), Json.str(data, "chatRef"));
     }
 
     /** Shows (or replaces) the notification with this tag; nothing while the app is on screen. */
-    public static void notify(Context context, String title, String text, String route, String tag) { notify(context, title, text, route, tag, 0, null, Collections.emptyList()); }
+    public static void notify(Context context, String title, String text, String route, String tag) { notify(context, title, text, route, tag, 0, null, Collections.emptyList(), null); }
 
     /** The same; `closeAfterMs` > 0: Android removes it by itself after that long (the PC's due notice); `buttons` (at most
-     *  three, Android shows no more) answer the to-do `taskId` (NoticeAnswer). */
-    static void notify(Context context, String title, String text, String route, String tag, long closeAfterMs, String taskId, List<?> buttons) {
+     *  three, Android shows no more) answer the to-do `taskId` (NoticeAnswer); `chatRef`: the chat's reference for its Reply field. */
+    static synchronized void notify(Context context, String title, String text, String route, String tag, long closeAfterMs, String taskId, List<?> buttons, String chatRef) {
         if (resumed || PhoneRoutes.valid(route) == null) return;
         NotificationManager manager = context.getSystemService(NotificationManager.class);
         if (manager == null) return;
@@ -92,7 +94,11 @@ public final class AppNotices {
             if (buttons.get(i) instanceof String label) builder.addAction(new Notification.Action.Builder(null, label, NoticeAnswer.tap(app, taskId, label, tag)).build());
         }
         String chat = PhoneRoutes.replyChat(tag); // a chat's notice: a Reply field that sends the line without opening the app
-        if (chat != null) builder.addAction(NoticeReply.action(app, chat, tag));
+        if (chat != null && chatRef != null && !chatRef.trim().isEmpty()) {
+            String instance = UUID.randomUUID().toString();
+            builder.getExtras().putString(NoticeReply.INSTANCE, instance);
+            builder.addAction(NoticeReply.action(app, chat, chatRef, tag, instance));
+        }
         try { manager.notify(tag, ID, builder.build()); } catch (RuntimeException error) { /* notifications not allowed */ }
     }
 
@@ -118,13 +124,39 @@ public final class AppNotices {
     }
 
     /** The notification under this tag goes (its ask was answered from it). */
-    static void cancel(Context context, String tag) {
+    static synchronized void cancel(Context context, String tag) {
         NotificationManager manager = context.getSystemService(NotificationManager.class);
         if (manager != null) manager.cancel(tag, ID);
     }
 
+    /** Null line: sent. Serialize the check and update with new notices: the tag alone may now belong
+     *  to another chat. An older app's action without an instance cannot prove which notice it was. */
+    static synchronized void replied(Context app, String tag, String instance, String line) {
+        NotificationManager manager = app.getSystemService(NotificationManager.class);
+        if (manager == null) return;
+        try {
+            for (StatusBarNotification shown : manager.getActiveNotifications()) {
+                if (instance == null || shown.getId() != ID || tag == null || !tag.equals(shown.getTag())
+                        || !instance.equals(shown.getNotification().extras.getString(NoticeReply.INSTANCE))) continue;
+                if (line == null) manager.cancel(tag, ID);
+                else manager.notify(tag, ID, Notification.Builder.recoverBuilder(app, shown.getNotification())
+                        .setRemoteInputHistory(new CharSequence[] { line }).setOnlyAlertOnce(true).build());
+                return;
+            }
+        } catch (RuntimeException error) { /* keep a failed reply separately below */ }
+        if (line == null) return;
+        // The original was dismissed, read elsewhere, or replaced. No Reply action or old chat number here.
+        try {
+            Intent open = new Intent(app, MainActivity.class).putExtra(PhoneRoutes.EXTRA, "#/chats").addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+            PendingIntent tap = PendingIntent.getActivity(app, FAILED_REPLY, open.setAction("autark.failedReply"), PendingIntent.FLAG_IMMUTABLE);
+            manager.notify(UUID.randomUUID().toString(), FAILED_REPLY, branded(new Notification.Builder(app, CHANNEL))
+                    .setContentTitle("Autark").setContentText(line).setStyle(new Notification.BigTextStyle().bigText(line))
+                    .setContentIntent(tap).setAutoCancel(true).build());
+        } catch (RuntimeException error) { /* notifications not allowed */ }
+    }
+
     /** Message notifications clear on resume; incoming calls have their own lifetime. */
-    public static void clear(Context context) {
+    public static synchronized void clear(Context context) {
         NotificationManager manager = context.getSystemService(NotificationManager.class);
         if (manager == null) return;
         for (StatusBarNotification shown : manager.getActiveNotifications()) {

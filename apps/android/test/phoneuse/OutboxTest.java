@@ -439,6 +439,25 @@ public final class OutboxTest {
         gone = outbox.round((method, params) -> { throw new Outbox.Refused("That run is over.", "not_found"); }, HERE);
         check(gone.refused.size() == 1 && gone.held.isEmpty() && outbox.isEmpty(), "only a line for a run that is over ends with it");
 
+        File older = new File(folder, "e8-x");
+        check(older.mkdirs(), "old chat line folder");
+        Files.write(new File(older, "0.bin").toPath(), new byte[] { 1 });
+        Files.write(new File(older, "entry.json").toPath(), Json.write(Json.map("place", HERE, "clientId", "old",
+                "text", "Call back", "at", 8, "kind", "line", "fields", Json.map("chat", "ch_1"),
+                "files", List.of(Json.map("stored", "0.bin", "name", "clip.wav", "mime", "audio/wav")))).getBytes(StandardCharsets.UTF_8));
+        for (int attempt = 0; attempt < 2; attempt++) {
+            Outbox restored = new Outbox(folder);
+            Outbox.Round held = restored.round((m, p) -> { throw new AssertionError(m); }, HERE);
+            check(held.held.size() == 1 && held.refused.isEmpty(), "an old chat line stays for review, also after Send");
+            Outbox.Entry old = new Outbox(folder).waiting(HERE).get(0);
+            check("old".equals(old.clientId) && "Call back".equals(old.text) && old.files.size() == 1
+                    && new File(older, "0.bin").isFile(), "old text and recording stay together");
+            if (attempt == 0) restored.release(old);
+            else restored.drop(old.id);
+        }
+        check(Outbox.forGood("messages.send", "conflict") && !Outbox.forGood("tasks.addLine", "conflict"),
+                "an archived chat waits for the person, not the next round");
+
         File broken = new File(folder, "e9-x");
         broken.mkdirs();
         Files.write(new File(broken, "entry.json").toPath(), Json.write(Json.map("place", HERE, "clientId", "c", "text", "t", "at", 9, "kind", "chat", "fields", Json.map("name", "x"), "files", List.of())).getBytes(java.nio.charset.StandardCharsets.UTF_8));

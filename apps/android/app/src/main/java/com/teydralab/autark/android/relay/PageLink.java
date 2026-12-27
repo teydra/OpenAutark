@@ -45,6 +45,9 @@ public final class PageLink {
         void error(String message, String code);
     }
 
+    /** A caller with its own deadline can stop waiting. An answer or write already underway can race the cancellation. */
+    public interface TimedAnswer extends Answer { void pending(Runnable cancel); }
+
     /** How the app answers a call of the device (once, any thread). */
     public interface Reply {
         default Object peer() { return this; }
@@ -160,6 +163,16 @@ public final class PageLink {
         call(channels.used(), id, call, answer);
     }
 
+    /** One sequence of app calls (no subscriptions). A capability learned on one channel must never
+     *  authorize a send on its replacement. Check the route, then write only on the captured channel. */
+    public interface Pinned { void call(String method, Map<String, Object> params, Answer answer); }
+
+    public Pinned pinned() {
+        PeerChannel channel = channels.used();
+        return (method, params, answer) ->
+                appCallOn(channel == channels.used() ? channel : null, method, params, answer);
+    }
+
     /** The same on `channel`, also one the page does not ride (Door: the small tunnel before the page has it); no call about topics. */
     void appCallOn(PeerChannel channel, String method, Map<String, Object> params, Answer answer) {
         long id = nextApp.decrementAndGet();
@@ -168,8 +181,24 @@ public final class PageLink {
 
     private void call(PeerChannel channel, long id, Map<String, Object> call, Answer answer) {
         if (channel == null || channel.isClosed()) { if (answer != null) answer.error(UNLINKED, "unavailable"); return; }
-        if (answer != null) { appCalls.put(id, answer); callChannel.put(id, channel); }
-        send(channel, call);
+        if (answer != null) {
+            appCalls.put(id, answer);
+            callChannel.put(id, channel);
+            if (channel.isClosed()) { // channelClosed may already have run before the call was registered
+                callChannel.remove(id);
+                if (appCalls.remove(id) != null) answer.error(UNLINKED, "unavailable");
+                return;
+            }
+        }
+        if (answer instanceof TimedAnswer) {
+            ((TimedAnswer) answer).pending(() -> {
+                if (!appCalls.remove(id, answer)) return;
+                callChannel.remove(id);
+                if (!leaving.isEmpty()) out.execute(this::quiet);
+            });
+            // A backed-up writer must not start a new send after its caller stopped waiting.
+            out.execute(() -> { if (!channel.isClosed() && appCalls.containsKey(id)) channel.send(call); });
+        } else send(channel, call);
     }
 
     /** The app serves calls of `method` from the device (phoneUse.request). */

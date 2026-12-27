@@ -2773,9 +2773,10 @@ final class TodoButton {
         UseLink link = UseLink.linked();
         if (link == null || !link.origin().equals(place)) return row;
         try {
-            Object info = link.request("session.info", Json.map(), QUICK_MS);
+            UseLink.Pinned pinned = link.pinned();
+            Object info = pinned.request("session.info", Json.map(), QUICK_MS);
             if (!(info instanceof Map) || !Boolean.TRUE.equals(((Map<?, ?>) info).get("taskRefs"))) return row;
-            BubbleNow.Row room = row.room(link.request("chats.thread",
+            BubbleNow.Row room = row.room(pinned.request("chats.thread",
                     Json.map("taskId", row.id, "taskCreatedAt", row.taskCreatedAt), QUICK_MS));
             if (room != null) return room;
         } catch (UseLink.Refused | RuntimeException unavailable) { /* keep the original */ }
@@ -5522,8 +5523,9 @@ final class TodoButton {
      *  answer or a passing refusal waits – a socket that answered nothing in time is dropped and connects anew (20.11.: six
      *  recordings arrived after 14 hours on a dead socket), instead of a ping before every send. */
     private Outbox.Wire wire(UseLink link) {
+        UseLink.Pinned pinned = link.pinned();
         return (method, params) -> {
-            try { return link.request(method, params, CALL_MS); }
+            try { return pinned.request(method, params, CALL_MS); }
             catch (UseLink.Refused refused) {
                 if (refused.late) link.reconnect();
                 if (!refused.late && (Outbox.forGood(method, refused.code)
