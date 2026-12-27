@@ -138,7 +138,7 @@ jobs:
             sleep 10
           done
           echo "::error::$FEED_URL does not serve the uploaded file (want $want, got $got)"; exit 1
-      - name: Check the figures # check.mts: each raw figure of the models we know best beside its source; the feed is out already, a red run makes a wrong one seen
+      - name: Check the figures # check.mts: each raw figure of every line's newest model beside its source; the feed is out already, a red run makes a wrong one seen
         if: env.TABLE_FAILED != '1' && (github.event_name != 'schedule' || github.event.schedule == '23 4 * * *')
         env:
           OPENROUTER_API_KEY: ${{ secrets.OPENROUTER_API_KEY }}

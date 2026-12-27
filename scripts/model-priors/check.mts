@@ -1,4 +1,5 @@
-// Checks the model table's raw figures against the sources as they stand now (20.12.2026): for the models in CHECKED, each
+// Checks the model table's raw figures against the sources as they stand now (20.12.2026): for the newest version of each
+// model line in the table (table.mts currentRows), or the ones --model names, each
 // source's figures as the table was built from them – table.json's `sources`; AA's from the answer given with --aa (the
 // openrouter-aa.json a table.mts --save run kept on this PC), as no AA figure is published (21.12.2026) – beside the same
 // source read now, and the table's Arena first places beside Arena's. Each raw value is printed with its link; exit 1 when
@@ -8,7 +9,7 @@
 // AA comes via OpenRouter as in table.mts: with OPENROUTER_API_KEY from its Data API, else from its public model list; the
 // key is never printed, and in GitHub Actions, whose log is public, neither are AA's figures: only whether they are the
 // same. Without --aa, AA is not checked, which fails the check: no source passes unchecked. An --aa answer whose figures do not match the table's aaDigest fails as well. A source that lists a model neither then nor now marks
-// nothing ("–"); a model no source lists fails.
+// nothing ("–"); a model no source lists fails, and so does a table without a model to check.
 // The workflow .github/workflows/model-priors.yml runs it once a day and after each change of the table's scripts (22.12.2026).
 // Owns: the comparison and its exit code. Never: writes a file, or changes the table.
 
@@ -18,11 +19,9 @@ import { fileURLToPath, pathToFileURL } from 'node:url';
 import { parseArgs } from 'node:util';
 import { AA_VIA, fetchText, FIRSTS, matchModels, RECORDS, SOURCE_IDS, SOURCES, URLS } from './sources.mts';
 import type { Answer, Answers, Env, Figure, First, SourceId } from './sources.mts';
-import { aaDigest, firstsText, readLast } from './table.mts';
+import { aaDigest, currentRows, firstsText, readLast } from './table.mts';
 import type { Row } from './table.mts';
 
-/** The models Stanislaus checks the table by (20.12.2026), each in its newest version. */
-export const CHECKED = ['Claude Fable 5.2', 'Claude Opus 5.5', 'Claude Sonnet 5.5', 'Claude Haiku 5.5', 'GPT-6.3 Astra', 'GPT-6.2 Sol', 'GPT-6 Luna', 'Gemini 4 Neon'];
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 const ARENA_DATA = 'https://huggingface.co/datasets/lmarena-ai/leaderboard-dataset';
 /** Arena's dataset server answers 503 now and then: a read is tried this often, a little longer apart each time. */
@@ -128,11 +127,14 @@ export async function main(args: readonly string[], env: Env, print: (line: stri
     now[id] = await reading(async () => read(recorded ? readFileSync(path.join(recorded, recordedFile), 'utf8') : await fetchText(id, undefined, env)), recorded ? 1 : TRIES);
   }
   const firsts = await reading(async () => FIRSTS.read(recorded ? readFileSync(path.join(recorded, FIRSTS.file), 'utf8') : await FIRSTS.text()), recorded ? 1 : TRIES);
-  const compared = compare(stored, now, values.model?.length ? values.model : CHECKED, rows, firsts, env.GITHUB_ACTIONS === 'true' ? ['aa'] : []);
-  const differ = compared.differ + (notBuiltFrom ? 1 : 0);
+  // no model is named here: a new version is checked from the day the table has it (26.12.2026)
+  const models = values.model?.length ? values.model : currentRows(rows).map((row) => row.name);
+  const compared = compare(stored, now, models, rows, firsts, env.GITHUB_ACTIONS === 'true' ? ['aa'] : []);
+  const differ = compared.differ + (notBuiltFrom ? 1 : 0) + (models.length ? 0 : 1);
   const shown = path.relative(process.cwd(), file);
   print(`The raw figures of ${shown && !shown.startsWith('..') ? shown : file} against the sources now${recorded ? ` (as recorded in ${recorded})` : ''}: stored → now.`);
   if (notBuiltFrom) print(`✖ ${SOURCES.aa.name}: ${values.aa} is not the answer the table was built from (${digest ? 'its digest differs' : 'the table names none'}) – ${linkOf('aa')}`);
+  if (!models.length) print('✖ no model to check: the table has no current row (table.mts currentRows).');
   for (const line of [...compared.lines, '']) print(line);
   print(differ ? `✖ ${differ} value(s) differ from the sources now: rebuild the table (table.mts) or look into the source.` : '✔ Every raw value matches the sources now.');
   return differ ? 1 : 0;

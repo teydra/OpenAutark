@@ -226,6 +226,19 @@ test('the check: each stored raw figure beside the source now, with its link; an
     assert.match(text, /^ {2}✔ Artificial Analysis ".*": .* – https:\/\/openrouter\.ai\/api\/v1\/models$/m);
     assert.match(text, /✔ Every raw value matches the sources now\.$/);
 
+    // without --model: the newest version of each line the table has, so a new one is checked by itself (26.12.2026)
+    const { rows: built } = JSON.parse(readFileSync(table, 'utf8')) as { rows: Row[] };
+    const newest: string[] = [];
+    assert.equal(await check(['--table', table, '--aa', aa, '--live', FIXTURE], NO_KEY, (line) => newest.push(line)), 0, newest.join('\n'));
+    const current = currentRows(built).map((entry) => entry.name);
+    assert.ok(current.includes('Claude Fable 5.2') && current.length > 1, current.join(', '));
+    assert.deepEqual(newest.filter((line) => built.some((entry) => entry.name === line)), current, 'each current row, and no older version');
+    const empty = path.join(dir, 'empty.json');
+    writeFileSync(empty, JSON.stringify({ ...JSON.parse(readFileSync(table, 'utf8')), rows: [] }));
+    const none: string[] = [];
+    assert.equal(await check(['--table', empty, '--aa', aa, '--live', FIXTURE], NO_KEY, (line) => none.push(line)), 1, 'a table without rows never passes');
+    assert.match(none.join('\n'), /✖ no model to check/);
+
     // the log of a workflow run is public: there AA's lines say the same or differs, never a figure (21.12.2026)
     const aaLines = async (table: string, env: Record<string, string>) => {
       const lines: string[] = [];
