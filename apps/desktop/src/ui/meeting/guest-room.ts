@@ -31,6 +31,8 @@ export interface GuestMedia {
   videoCodecs(): unknown[];
   /** This device sends and takes a camera in 720p (not a phone). */
   readonly large: boolean;
+  readonly adjustable: boolean;
+  setVolume(percent: number): void;
   /** Plays what `key` sends (null: stops). */
   play(key: string, stream: MediaStream | null): void;
   meter(stream: MediaStream): (() => number) | null;
@@ -50,6 +52,8 @@ export interface GuestState {
   legacy: boolean;
   /** Before Join the guest's choice; from then on false only while the microphone is open or Join itself asks for it. */
   muted: boolean;
+  /** What I hear, 0 (speaker off) to 100. Only for this tab, including a rejoin. */
+  volume: number;
   /** The one picture this guest shows or will show: a page sends camera or screen, as the app does. */
   picture?: { kind: CallShareKind; stream: MediaStream };
   people: GuestPerson[];
@@ -68,7 +72,7 @@ const LINK_PROBLEM = 'This link is not complete. Ask for a new one.';
 const NAME_PROBLEM = 'Enter your name first.';
 
 export class GuestRoom {
-  state: GuestState = { phase: 'join', legacy: false, muted: false, people: [], lines: [], speaking: new Set() };
+  state: GuestState = { phase: 'join', legacy: false, muted: false, volume: 100, people: [], lines: [], speaking: new Set() };
   private session: GuestSession | undefined;
   private audio: PeopleAudio | undefined;
   private you = '';
@@ -86,6 +90,7 @@ export class GuestRoom {
   private readonly speech = new Speaking();
   private timer: ReturnType<typeof setInterval> | undefined;
   private said = 0;
+  private lastVolume = 100;
   /** Counts the tries to come in: what an earlier one still brings no longer counts. */
   private run = 0;
   private readonly media: GuestMedia;
@@ -101,6 +106,18 @@ export class GuestRoom {
   private set(next: Partial<GuestState>): void {
     this.state = { ...this.state, ...next };
     this.changed();
+  }
+
+  get adjustable(): boolean { return this.media.adjustable; }
+
+  toggleSpeaker(): void { this.setVolume(this.state.volume ? 0 : this.lastVolume); }
+
+  setVolume(percent: number): void {
+    if (!Number.isFinite(percent)) return;
+    const volume = Math.min(100, Math.max(0, Math.round(percent)));
+    if (volume) this.lastVolume = volume;
+    this.media.setVolume(volume);
+    this.set({ volume });
   }
 
   /** Who is on the screen, by the app's own rules (meeting-model.ts). */
@@ -321,9 +338,24 @@ export class GuestRoom {
   }
 }
 
-/** The browser's own devices. Made inside a click, so the browser lets it play sound. */
+/** Some phones leave the level to the hardware buttons. Mute works independently of it. */
+function canSetVolume(): boolean {
+  try {
+    const probe = new Audio();
+    probe.volume = 0.5;
+    return probe.volume === 0.5;
+  } catch { return false; }
+}
+
+/** The browser's own devices. The first click that needs sound opens the audio context. */
 export function browserMedia(): GuestMedia {
   const players = new Map<string, HTMLAudioElement>();
+  const adjustable = canSetVolume();
+  let volume = 100;
+  const apply = (player: HTMLAudioElement) => {
+    if (adjustable && volume) player.volume = volume / 100;
+    player.muted = !volume;
+  };
   let context: AudioContext | undefined;
   let out: MediaStreamAudioDestinationNode | undefined;
   let mic: MediaStream | undefined;
@@ -350,10 +382,20 @@ export function browserMedia(): GuestMedia {
     peer: (relays) => new RTCPeerConnection({ iceServers: [{ urls: [...DEFAULT_STUN] }, ...relays], bundlePolicy: 'max-bundle' }) as unknown as PeerLike,
     videoCodecs: () => RTCRtpReceiver.getCapabilities?.('video')?.codecs.filter((codec) => /\/(vp8|rtx)$/i.test(codec.mimeType)) ?? [],
     large: !handheld(),
+    adjustable,
+    setVolume(percent) {
+      volume = percent;
+      for (const player of players.values()) {
+        apply(player);
+        // A tap can also resume sound the browser blocked when the stream arrived.
+        if (volume && player.paused) void player.play().catch(() => undefined);
+      }
+    },
     play(key, stream) {
       const player = players.get(key) ?? (stream ? new Audio() : undefined);
       if (!player) return;
       players.set(key, player);
+      if (stream) apply(player);
       player.autoplay = true;
       if (player.srcObject !== stream) player.srcObject = stream;
       if (stream) void player.play().catch(() => undefined); else players.delete(key);
