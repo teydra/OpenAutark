@@ -183,6 +183,9 @@ test('a company that just began goes once, only after both listed; ties only whe
   assert.deepEqual(words(), [[], [key]]);
   assert.equal(rows.ties(key)[0]?.person, office.me);
   assert.equal(calls.some(({ kind }) => kind === 'ties'), false);
+  tell({ n, rows: [] });
+  await pass(ROUND_MS);
+  assert.equal(calls.some(({ kind }) => kind === 'ties'), false, 'the other one has not said that it is in it');
   tell({ n, rows: [{ key, name: 'Both', state: 'here' }] });
   await pass(ROUND_MS);
   assert.deepEqual(calls.at(-1), { kind: 'ties', key: laptop.me, body: rows.ties(key) });
