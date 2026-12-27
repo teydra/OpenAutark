@@ -25,10 +25,12 @@ interface Batch {
 const batches = new WeakMap<object, Map<string, Batch>>();
 const key = (kind: string, id: string) => kind + ':' + id;
 
-export function stopOffers(s: object, call: string): void {
+export function stopOffers(s: object, call: string, ended = true): void {
   const batch = batches.get(s)?.get(call);
   if (!batch) return;
-  batches.get(s)?.delete(call);
+  // A paused room discards every word and outstanding offer, but not who already got one.
+  if (ended) batches.get(s)?.delete(call);
+  else batches.get(s)?.set(call, { seen: batch.seen, next: batch.next, lines: [], until: new Map(), match: matchRoom });
   clearTimeout(batch.timer);
   batch.active?.abort();
   batch.lines.length = 0;
@@ -49,6 +51,7 @@ export function roomSpeech(s: RuntimeServices, line: RoomSpeech, match = matchRo
   const batch: Batch = rooms.get(room.call) ?? { lines: [], seen: new Set(), until: new Map(), next: 0, match };
   if (batch.active || batch.next > s.clock.now() || batch.seen.size >= 24) return;
   rooms.set(room.call, batch);
+  if (!batch.lines.length) batch.match = match;
   batch.lines.push({ ...line, text });
   if (batch.lines.length > 12) batch.lines.shift();
   batch.timer ??= setTimeout(() => { void flushRoomSpeech(s, room.call); }, WINDOW);
@@ -98,5 +101,5 @@ export function suggestion(s: RuntimeServices, room: Current, kind: string, id: 
 export function dismiss(s: RuntimeServices, room: Current, kind: string, id: string): void {
   const batch = batches.get(s)?.get(room.call);
   batch?.until.delete(key(kind, id));
-  batch?.seen.add(key(kind, id));
+  // Anyone who received an offer is already counted. Merely being inside must not fill the limit.
 }

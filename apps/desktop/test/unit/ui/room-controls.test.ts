@@ -63,7 +63,8 @@ const settle = () => new Promise<void>((done) => setImmediate(done));
 const plain = (value: unknown) => JSON.parse(JSON.stringify(value));
 
 async function screen(first: RoomTopic = topic, who = { kind: 'owner', secure: true }) {
-  const lab = { who, chat, topics: [first], sent: [] as unknown[], joins: [] as unknown[], errors: [] as string[], blocked: [] as string[] };
+  const lab = { who: { ...who, allowedMethods: ['calls.roomTopics', 'calls.roomReply', 'calls.start'] },
+    chat: first.offer ? { ...chat, settings: { room: true, roomMatching: true, roomEntry: 'ask' } } : chat, topics: [first], sent: [] as unknown[], joins: [] as unknown[], errors: [] as string[], blocked: [] as string[] };
   let poll: () => void = () => assert.fail('the stage did not subscribe');
   const context = vm.createContext({
     lab, document: tinyDocument, queueMicrotask, console,

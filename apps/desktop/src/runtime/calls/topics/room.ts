@@ -45,7 +45,7 @@ function clearRoom(s: RuntimeServices, chat: string, call: string): void {
 export function watchRooms(s: RuntimeServices, log: CallLog): () => void {
   const end = log.onEnd((chat, call) => clearRoom(s, chat, call));
   const change = s.bus.on('conversation.upserted', room => {
-    if (!roomMatching(room)) for (const c of log.running()) if (c.conversationId === room.id) stopOffers(s, c.callId);
+    if (!roomMatching(room)) for (const c of log.running()) if (c.conversationId === room.id) stopOffers(s, c.callId, false);
   });
   const remove = s.bus.on('conversation.removed', ({ id }) => {
     for (const c of log.running()) if (c.conversationId === id) clearRoom(s, id, c.callId);

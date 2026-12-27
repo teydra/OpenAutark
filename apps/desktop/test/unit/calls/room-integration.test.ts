@@ -107,6 +107,9 @@ test('a Company Room offer is private, not membership or a call; declining it st
   assert.ok(!JSON.stringify(h.f.chats.messages(target.conversationId)).includes(WORDS));
 
   await h.reply(ben, 'decline');
+  for (const roomMatching of [false, true]) {
+    await h.as(ada).call('chats.update', { id: target.conversationId, settings: { roomMatching } });
+  }
   h.f.clock.advance(61_000);
   roomSpeech(s, speech, async (_s, _text, candidates) => {
     choices.push(candidates.map(c => c.id));
