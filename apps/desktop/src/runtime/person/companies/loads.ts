@@ -32,11 +32,15 @@ function load(value: unknown, now: number): Row | undefined {
   };
 }
 
-/** The newest stands first. One that is known stays where and as it is: it can only be settled, and nothing opens it again. */
+/**
+ * The newest stands first. One that is known stays where and as it is: it can only be settled, and nothing opens it again. One
+ * still on its way was never ended, so the device may be in: it is said from now on, and the end of a second try takes nothing.
+ */
 function put(loads: Row[], one: Row): void {
   const was = loads.find(({ holder, id }) => holder === one.holder && id === one.id);
-  if (!was) loads.unshift(one);
-  else if (!one.unconfirmed) delete was.unconfirmed;
+  if (!was) { loads.unshift(one); return; }
+  delete was.way;
+  if (!one.unconfirmed) delete was.unconfirmed;
 }
 
 /** What stays, the newest first. A company given to the same device again and again pushes out no other one, nor does one on its way. */

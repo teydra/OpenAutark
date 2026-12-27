@@ -177,6 +177,8 @@ test('a hand-over on its way is on the disk and is not said, until it stands, go
   }
   book.hear(other.me, [{ ...given(other, desk, 5), way: true }]);
   assert.ok(ids().includes(5), 'the word of another device hides nothing');
+  assert.ok(book.note(way(6)) && book.note(way(6)) && book.end(open(6).id, false));
+  assert.ok(ids().includes(6), 'asked again while the end of the first try is unknown: the device may be in');
 });
 
 test('those on their way push out nothing that was given', async (t) => {

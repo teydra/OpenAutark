@@ -128,7 +128,8 @@ export class LoadHolder {
     const issuer = entries.find((entry) => entry.folder === folder);
     const dir = issuer && companyFolder(app, issuer.id);
     if (!here || !dir || !belongs({ ...app, dataDir: dir }, person)) return denied();
-    const request = await call(dir, 'profiles.takeLoad', { ticket, folder: here.folder }, { timeoutMs: 15_000 }) as Request;
+    // Nothing is written yet, and the other company is to know it.
+    const request = await call(dir, 'profiles.takeLoad', { ticket, folder: here.folder }, { timeoutMs: 15_000 }).catch(denied) as Request;
     if (!request?.ask || typeof request.peer !== 'string' || typeof request.n !== 'string') return denied();
     const { ask, peer } = request;
     return remote.handOver({

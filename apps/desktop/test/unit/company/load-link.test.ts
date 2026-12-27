@@ -97,6 +97,31 @@ for (const { body } of examples.loads as { body: Load }[]) {
     assert.equal(place()!.removedAt, removedAt, 'asked twice, done once');
   });
 
+  test(body.kind + ': another PC gives the number away meanwhile, and the place can still be taken back', async () => {
+    const { desk, here, state, place } = await asks(body);
+    await desk.remote.handOver(here);
+    const { n } = place()!;
+    desk.numbers.put({ list: 'devices', entry: { ...place()!, key: Buffer.alloc(32, 7).toString('base64url'), ref: 'other', name: 'Other' } });
+    assert.deepEqual([desk.numbers.device(n)?.ref, place()!.n === n], ['other', false]);
+    state.undo!();
+    assert.ok(place()!.removedAt !== undefined);
+    assert.equal(desk.numbers.device(n)?.removedAt, undefined, 'the other device stays');
+  });
+
+  test(body.kind + ': taking it back never says that it is done while the device is in', async () => {
+    const { desk, here, state, place } = await asks(body);
+    await desk.remote.handOver(here);
+    desk.db.run('CREATE TRIGGER stays BEFORE UPDATE OF revoked_at ON devices BEGIN SELECT RAISE(IGNORE); END');
+    assert.throws(state.undo!, /still stands/);
+    desk.db.run('DROP TRIGGER stays');
+    desk.db.run('UPDATE devices SET added_at = added_at + 1 WHERE id = ?', [place()!.ref]);
+    assert.throws(state.undo!, /place changed/, 'somebody added it again: that is not this place');
+    assert.equal(place()!.removedAt, undefined);
+    desk.db.run('UPDATE devices SET added_at = added_at - 1 WHERE id = ?', [place()!.ref]);
+    state.undo!();
+    assert.ok(place()!.removedAt !== undefined);
+  });
+
   test(body.kind + ': the write fails: half a place is no clear no, and without any the asker may go on', async () => {
     const { desk, here, place, device } = await asks(body);
     const stored = () => desk.repo.list().some(({ publicKey }) => publicKey === device);

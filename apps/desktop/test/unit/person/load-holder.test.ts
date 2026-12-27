@@ -273,7 +273,7 @@ test('taking the place back: the answer is lost and the Company ID changes, and 
   assert.deepEqual(onDisk(), []);
 });
 
-for (const wrote of [false, true]) test('the call to the company fails: ' + (wrote ? 'its answer got lost, so the add is known' : 'it was never reached, so nothing is said'), async (t) => {
+for (const [fails, wrote] of [['it was never reached, so nothing is said', false], ['it cannot ask back, so nothing is said', false], ['its answer got lost, so the add is known', true]] as const) test('the call to the company fails: ' + fails, async (t) => {
   const { add, speak, tap, line, hooks, onDisk } = await pc(t);
   const [one, two] = [await add(null, 'One'), await add('company-2', 'Two')];
   await one.start();
@@ -281,8 +281,8 @@ for (const wrote of [false, true]) test('the call to the company fails: ' + (wro
   speak(one);
   if (wrote) hooks.set('Two profiles.handOver done', () => { throw new Error('the answer got lost'); });
   else line.call = (dir, method, ...rest) => {
-    if (method === 'profiles.handOver') two.stop();
-    return callCompany(dir, method, ...rest);
+    if (method === 'profiles.handOver' && fails.startsWith('it was never')) two.stop();
+    return method === 'profiles.takeLoad' ? Promise.reject(new Error('not now')) : callCompany(dir, method, ...rest);
   };
   await assert.rejects(one.hear('load', tap(pcLoad, two.company)));
   assert.deepEqual([one.kinds(), two.places().length], [['wait'], wrote ? 1 : 0], 'never a clear no: it can be in');

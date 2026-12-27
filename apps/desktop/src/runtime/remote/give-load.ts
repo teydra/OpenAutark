@@ -87,12 +87,19 @@ export async function giveLoad(deps: RemoteDeps, home: AtHome, holder: JoinerInf
   const row = deps.numbers()?.deviceByKey(device);
   // After a write a failure is never a clear "no": the asker cannot take this key to another holder.
   if (!row || row.user !== user || row.ref !== ref || row.kind !== kind || row.removedAt !== undefined) throw new Error('The place changed.');
-  const { addedAt, n: number } = row;
-  // The row itself says that it is this one: the company's own key may have changed since (Settings › Devices, a new Company ID).
+  const { addedAt } = row;
+  const standing = () => {
+    const now = deps.numbers()!.deviceByKey(device);
+    return now?.removedAt === undefined ? now : undefined;
+  };
+  // The row itself says that it is this one: the company's own key may have changed since (Settings › Devices, a new Company ID),
+  // and so may its number, when another PC gave that one away at the same time. While the device is in, this never ends well.
   const undo = () => {
-    const still = deps.numbers()?.deviceByKey(device);
-    if (still && still.user === user && still.n === number && still.addedAt === addedAt && still.ref === ref &&
-        still.removedAt === undefined) company.remove(device);
+    const now = standing();
+    if (!now) return;
+    if (now.user !== user || now.ref !== ref || now.addedAt !== addedAt) throw new Error('The place changed.');
+    company.remove(device);
+    if (standing()) throw new Error('The place still stands.');
   };
   // Linking may yield back to the event loop after it writes a row. Do not let a change there leave this process.
   const refused = check();
