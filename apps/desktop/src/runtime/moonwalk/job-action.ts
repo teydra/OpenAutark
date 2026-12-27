@@ -51,7 +51,9 @@ async function mayGo(walk: JobState, c: MoonLine, line: string): Promise<boolean
 async function pass(walk: JobState, c: MoonLine, line: string, press: Press): Promise<{ once: Pressed | null } | null> {
   const { page, at } = walk;
   const now = record(at, c, press);
-  const same = walk.pressed.find((p) => twice(p, now)) ?? (RETRY.test(press.name) ? walk.pressed.find(isOpen) : undefined);
+  // "Try again" names nothing. It means a press nobody knows the end of, or the last one.
+  const same = walk.pressed.find((p) => twice(p, now))
+    ?? (RETRY.test(press.name) ? walk.pressed.find((p) => isOpen(p) || (!p.refused && !p.acted)) : undefined);
   if (same) {
     if (isOpen(same) || same.repeated) {
       walk.held += 1;

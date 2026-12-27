@@ -135,6 +135,16 @@ class Walk extends JobState {
       return;
     }
     const whole = on?.lines.find((l) => bare(l).includes(want));
+    if (how === 'done') {
+      // Told once and still nowhere, or a final press the page never answered: "done" would only be the model's word.
+      const silent = this.pressed.find((p) => !p.refused && !p.changed && !(whole && !p.before.has(whole)));
+      const why = want && !on ? 'No page I saw shows this, so it is not confirmed'
+        : silent ? `"${silent.name}" was pressed once and no page shows that it worked, so this is not confirmed` : '';
+      if (why) {
+        this.end = { end: 'stopped', answer: `${why}: ${answer}`, shown: null };
+        return;
+      }
+    }
     this.end = {
       end,
       answer,
