@@ -187,7 +187,7 @@ class Published<T> {
     const value = got.status === 'new' ? this.source.read(text) : undefined;
     if (got.status === 'new' && value === undefined && this.source.unread) throw new WorkforceError('unavailable', this.source.unread, { details: { answered: 200 } });
     this.asked = this.now();
-    if (value === undefined || (before !== undefined && !this.source.follows(value, before))) return;
+    if (got.status !== 'new' || value === undefined || (before !== undefined && !this.source.follows(value, before))) return;
     this.good = { value, ...(got.etag ? { etag: got.etag } : {}) };
     this.kv.set(STORE_NS, this.source.key, { text, ...(got.etag ? { etag: got.etag } : {}) } satisfies Kept, this.asked);
     this.onNew();
