@@ -10,7 +10,7 @@ import { Spinner } from '../../lib/ui.tsx';
 
 export function MessageSearch(props: { conversationId: string; query: string; onOpen?: () => void }) {
   const text = props.query.trim();
-  const { hits, error } = useFindInChat(text, 2, props.conversationId);
+  const { hits, error, current } = useFindInChat(text, 2, props.conversationId);
   if (text.length < 2) return null;
   return (
     <section class="details-section" aria-label="Messages">
@@ -22,7 +22,7 @@ export function MessageSearch(props: { conversationId: string; query: string; on
         <ul class="details-hits">
           {hits.map(({ message, snippet }) => (
             <li key={message.id}>
-              <button type="button" class="details-hit" onClick={() => { focusMessage.value = { conversationId: props.conversationId, messageId: message.id }; props.onOpen?.(); }}>
+              <button type="button" class="details-hit" onClick={() => { if (!current()) return; focusMessage.value = { conversationId: props.conversationId, messageId: message.id }; props.onOpen?.(); }}>
                 <span class="details-hit-head">
                   <span>{message.authorKind === 'human' ? 'You' : agentName(message.authorId)}</span>
                   <time class="tabular">{listTime(message.createdAt)}</time>

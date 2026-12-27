@@ -7,9 +7,9 @@
 // slider, it never closes the area). One passive listener set on the phone frame's main
 // element (shell/MobileShell.tsx); no animation of its own, so nothing else moves.
 // F30 (owner 16.11.2026: "auf dem Handy … zur Seite schweifen", to reply): a swipe towards the right that starts on a
-// message while the messages show replies to that message (chatSwipe) – the composer's reply quote and its field's
-// focus are the feedback. With the area open the same swipe still goes back to the messages; a swipe towards the left
-// still opens the area; a start on a status line, a task card or empty room is no reply.
+// message replies to that message (chatSwipe), also while the area is open above it (1.10.5) – the composer's reply
+// quote and its field's focus are the feedback. A start beside a message (a status line, a task card, empty room) is no
+// reply: it closes the area; a swipe towards the left still opens the area.
 // 17.11.2026 (the owner: copying text on the phone): a touch that selects text – a long press that began a selection, or a drag of its handles – is never a
 // swipe: with a selection at the start or the end of the touch the gesture does nothing, so extending a selection sideways cannot reply or switch the area.
 // R10 (the owner: "zur Seite schweifen", like other messengers): while such a reply swipe is under way the message
@@ -65,7 +65,7 @@ export function showPull(element: HTMLElement, px: number): void {
   element.style.setProperty('--reply-icon', REPLY_ICON);
 }
 
-/** Which messages a reply swipe may pull (those it would reply to: the area closed, a message this connection may answer). */
+/** Which messages a reply swipe may pull (those it would reply to: a message this connection may answer). */
 export interface PullCheck { can(chatId: string, messageId: string): boolean }
 
 /** What a finished touch means (pure): the area, the messages, or nothing. */
@@ -77,10 +77,10 @@ export function swipeTurn(start: { x: number; y: number }, end: { x: number; y: 
   return dx < 0 ? 'area' : 'messages';
 }
 
-/** What a finished sideways swipe does in a chat (pure): towards the right on a message while the area is closed it
- *  replies to that message; otherwise it is the area or the messages. */
-export function chatSwipe(to: Exclude<SwipeTurn, null>, messageId: string | undefined, areaOpen: boolean): Exclude<SwipeTurn, null> | 'reply' {
-  return to === 'messages' && messageId && !areaOpen ? 'reply' : to;
+/** What a finished sideways swipe does in a chat (pure): towards the right on a message it replies to that message;
+ *  otherwise it is the area or the messages. */
+export function chatSwipe(to: Exclude<SwipeTurn, null>, messageId: string | undefined): Exclude<SwipeTurn, null> | 'reply' {
+  return to === 'messages' && messageId ? 'reply' : to;
 }
 
 /** The message a touch starts on: a text message's row (`article.message`), not a status line or a task card. */

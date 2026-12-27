@@ -27,7 +27,7 @@ import { createForProfile, localProfile, profileEntries, profileLogins } from '.
 import { createHandlerTable } from '../../../src/runtime/rpc/handlers/index.ts';
 import { silentLog } from '../devices/fakes.ts';
 import { ask, phoneKeys, type PhoneKeys } from './phone.ts';
-import { World, settle, type Dev } from './rig.ts';
+import { codeFor, World, settle, type Dev } from './rig.ts';
 import { until } from './stage.ts';
 
 export const tmp = mkdtempSync(path.join(os.tmpdir(), 'autark-offers-'));
@@ -326,7 +326,7 @@ export function share(from: Dev, to: Dev): void {
 export async function accept(pc: Pc, dir: string): Promise<void> {
   const dev = pc.devs.get(dir)!;
   const row = dev.remote.state().incoming[0]!;
-  await handlers.get('remote.decide')!.handler({ id: row.id, accept: true } as never, {
+  await handlers.get('remote.decide')!.handler({ id: row.id, accept: true, code: codeFor(dev, row.id) } as never, {
     scope: owner, services: { host: { app: pc.app(dir) } }, extras: { remote: dev.remote },
   } as never);
   await settle(20);

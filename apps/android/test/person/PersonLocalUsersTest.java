@@ -70,7 +70,7 @@ public final class PersonLocalUsersTest {
         equal(null, users.look(), "nobody was set up");
         equal(Why.NO_USERS, why(() -> users.create("Ben", null)), "a second user before the first");
         equal(Why.NO_USERS, why(() -> users.confirm(held.links, STRANGER, held)), "companies for nobody");
-        equal(Why.NO_USERS, why(() -> users.expect(pub("phone 2"), pub("Birch"), prints("PC B"), STRANGER, held)), "a pairing for nobody");
+        equal(Why.NO_USERS, why(() -> users.expect(pub("phone 2"), pub("Birch"), prints("PC B").get(0), STRANGER, held)), "a pairing for nobody");
         equal(Why.NO_USERS, why(() -> users.select(STRANGER)), "nobody to select");
         equal(Why.NO_USERS, why(() -> users.keepLast(held.links.get(0), STRANGER)), "nobody's last company");
         users.settle(held);
@@ -144,7 +144,7 @@ public final class PersonLocalUsersTest {
         LocalUser ana = users.begin("Ana", null, NONE, held);
         equal(NONE, users.look().links(ana, held), "a user without a company");
         LocalUser ben = users.create("Ben", null);
-        equal(Fit.Is.NEW, users.look().fit(pub("Aster"), prints("PC A"), ben, held).is, "their first company would be a new one");
+        equal(Fit.Is.NEW, users.look().fit(pub("Aster"), prints("PC A").get(0), ben, held).is, "their first company would be a new one");
     }
 
     // ------------------------------------------------------------------ whose a company is
@@ -310,38 +310,42 @@ public final class PersonLocalUsersTest {
         fit("NEW", "NEW", "another company of another PC", now, ana, ben, held, "Elder", "PC F");
         fit("NEW", "NEW", "nothing known of it but another PC", now, ana, ben, held, null, "PC F");
         fit("AGAIN c1", "BLOCKED", "the same company by its key, on another PC", now, ana, ben, held, "Aster", "PC F");
-        fit("AGAIN c1", "BLOCKED", "the same PC, and its company not known", now, ana, ben, held, null, "PC A");
-        fit("AGAIN c2", "BLOCKED", "the same PC, and only now its company", now, ana, ben, held, "Elder", "PC C");
-        fit("AGAIN c1", "BLOCKED", "the same PC and another company: the saved list has one place for a PC", now, ana, ben, held, "Elder", "PC A");
-        fit("AGAIN c2", "BLOCKED", "one by the company, one by the PC: the PC has the last word", now, ana, ben, held, "Aster", "PC B");
-        fit("AGAIN c2", "BLOCKED", "two by their PCs: the last of them", now, ana, ben, held, "Elder", "PC A", "PC B");
+        fit("NEW", "NEW", "the PC alone does not identify a company with a key", now, ana, ben, held, null, "PC A");
+        fit("AGAIN c2", "BLOCKED", "the answering PC identifies a legacy row", now, ana, ben, held, "Elder", "PC C");
+        fit("NEW", "NEW", "the same PC and another company", now, ana, ben, held, "Elder", "PC A");
+        fit("AGAIN c1", "BLOCKED", "the company takes precedence over a legacy PC", now, ana, ben, held, "Aster", "PC B");
+        fit("NEW", "NEW", "no answering PC and no matching company", now, ana, ben, held, "Elder", null);
         fit("BLOCKED", "AGAIN c3", "the other's company by its key", now, ana, ben, held, "Cedar", "PC F");
-        fit("BLOCKED", "AGAIN c3", "the other's company by its PC", now, ana, ben, held, null, "PC D");
-        fit("BLOCKED", "BLOCKED", "the other's company on a PC of hers: no two users have one company", now, ana, ben, held, "Cedar", "PC A");
-        fit("BLOCKED", "BLOCKED", "her company on a PC of the other's", now, ana, ben, held, "Aster", "PC D");
-        fit("BLOCKED", "AGAIN c3", "it touches one of each, and only the first is hers", now, ana, ben, held, null, "PC A", "PC D");
-        fit("BLOCKED", "BLOCKED", "it touches hers and nobody's, and that one is the last", now, ana, ben, held, null, "PC A", "PC E");
+        fit("NEW", "NEW", "a PC of the other's but no company key", now, ana, ben, held, null, "PC D");
+        fit("BLOCKED", "AGAIN c3", "the other's company on a PC of hers", now, ana, ben, held, "Cedar", "PC A");
+        fit("AGAIN c1", "BLOCKED", "her company on a PC of the other's", now, ana, ben, held, "Aster", "PC D");
+        fit("BLOCKED", "AGAIN c3", "the other's company even without an answering PC", now, ana, ben, held, "Cedar", null);
+        fit("AGAIN c2", "BLOCKED", "a legacy row by its answering PC alone", now, ana, ben, held, null, "PC B");
         fit("BLOCKED", "BLOCKED", "nobody's company by its key", now, ana, ben, held, "Daisy", "PC F");
-        fit("BLOCKED", "BLOCKED", "nobody's company by its PC", now, ana, ben, held, null, "PC E");
-        equal(Fit.Is.BLOCKED, now.fit(pub("Elder"), prints("PC F"), new LocalUser("2b6f7a1e-7c1b-4f0e-9a51-0c2f3f0f7f11", "Ana", null), held).is, "for somebody who is not on this phone");
+        fit("NEW", "NEW", "nobody's keyed company by its PC alone", now, ana, ben, held, null, "PC E");
+        equal(Fit.Is.BLOCKED, now.fit(pub("Elder"), prints("PC F").get(0), new LocalUser("2b6f7a1e-7c1b-4f0e-9a51-0c2f3f0f7f11", "Ana", null), held).is, "for somebody who is not on this phone");
     }
 
-    private static void fit(String forAna, String forBen, String what, UsersNow now, LocalUser ana, LocalUser ben, HeldLinks held, String company, String... pcs) {
+    private static void fit(String forAna, String forBen, String what, UsersNow now, LocalUser ana, LocalUser ben, HeldLinks held, String company, String pc) {
         String key = company == null ? null : pub(company);
-        equal(forAna, said(now.fit(key, prints(pcs), ana, held)), what + ", for Ana");
-        equal(forBen, said(now.fit(key, prints(pcs), ben, held)), what + ", for Ben");
+        String answered = pc == null ? null : prints(pc).get(0);
+        equal(forAna, said(now.fit(key, answered, ana, held)), what + ", for Ana");
+        equal(forBen, said(now.fit(key, answered, ben, held)), what + ", for Ben");
     }
 
     private static String said(Fit fit) { return fit.place == null ? fit.is.name() : fit.is + " " + fit.place.row; }
 
-    /** Two saved ones of one company, each with a key of its own: a pairing that knows no PC of them takes the place of the last. */
+    /** Two saved ones of one company, each with a key of its own: the first matching row decides. */
     private void oneCompanyTwice() {
         HeldLinks held = held(row(1, "phone 1", "Aster", "PC A"), row(2, "phone 2", "Aster", "PC B"));
-        LocalUser ana = users.begin("Ana", null, held.links.subList(0, 1), held);
-        equal("BLOCKED", said(users.look().fit(pub("Aster"), prints("PC F"), ana, held)), "the last of them is nobody's");
-        equal("AGAIN c1", said(users.look().fit(pub("Aster"), prints("PC A"), ana, held)), "hers is paired again by its PC");
+        LocalUser ana = users.begin("Ana", null, held.links.subList(1, 2), held);
+        equal("BLOCKED", said(users.look().fit(pub("Aster"), prints("PC F").get(0), ana, held)), "the first of them is nobody's");
+        equal("BLOCKED", said(users.look().fit(pub("Aster"), prints("PC B").get(0), ana, held)), "her PC does not change the row");
         users.confirm(held.links, ana, held);
-        equal("AGAIN c2", said(users.look().fit(pub("Aster"), prints("PC F"), ana, held)), "both are hers, and it takes the last one's place");
+        equal("AGAIN c1", said(users.look().fit(pub("Aster"), prints("PC F").get(0), ana, held)), "both are hers, and it takes the first one's place");
+        HeldLinks legacy = held(row(1, "phone 1", null, "PC A"), row(2, "phone 2", null, "PC A"));
+        equal("AGAIN c1", said(users.look().fit(pub("Aster"), prints("PC A").get(0), ana, legacy)), "the first legacy row with the answering PC also wins");
+        equal("NEW", said(users.look().fit(pub("Aster"), null, ana, legacy)), "without an answer no legacy row matches");
     }
 
     /** A row that cannot be told apart stops only the pairing that would take its place. */
@@ -350,13 +354,13 @@ public final class PersonLocalUsersTest {
         LocalUser ana = users.begin("Ana", null, held.links, held);
         HeldLinks mixed = held(row(1, "phone 1", "Aster", "PC A"), row(2, "phone 2", "Birch", "PC B"), new HeldLinks.Saved("c3", 47922, "dev_x", null, prints("PC C")));
         UsersNow now = users.look();
-        equal("NEW", said(now.fit(pub("Elder"), prints("PC F"), ana, mixed)), "a row that does not read stands beside a new company");
-        equal("AGAIN c1", said(now.fit(pub("Aster"), prints("PC A"), ana, mixed)), "and beside hers, paired again");
-        equal("BLOCKED", said(now.fit(pub("Elder"), prints("PC C"), ana, mixed)), "its own place is not given away, by its PC");
+        equal("NEW", said(now.fit(pub("Elder"), prints("PC F").get(0), ana, mixed)), "a row that does not read stands beside a new company");
+        equal("AGAIN c1", said(now.fit(pub("Aster"), prints("PC A").get(0), ana, mixed)), "and beside hers, paired again");
+        equal("BLOCKED", said(now.fit(pub("Elder"), prints("PC C").get(0), ana, mixed)), "its own place is not given away, by its PC");
         HeldLinks twins = held(row(1, "phone 1", "Aster", "PC A"), row(2, "phone 1", "Aster", "PC B"));
-        equal("BLOCKED", said(now.fit(pub("Aster"), prints("PC F"), ana, twins)), "nor by its company");
-        equal("NEW", said(now.fit(pub("Elder"), prints("PC F"), ana, twins)), "while another company comes beside them");
-        equal("NEW", said(now.fit(pub("Aster"), prints("PC A"), ana, held())), "with no company saved, every one is new");
+        equal("BLOCKED", said(now.fit(pub("Aster"), prints("PC F").get(0), ana, twins)), "nor by its company");
+        equal("NEW", said(now.fit(pub("Elder"), prints("PC F").get(0), ana, twins)), "while another company comes beside them");
+        equal("NEW", said(now.fit(pub("Aster"), prints("PC A").get(0), ana, held())), "with no company saved, every one is new");
     }
 
     // ------------------------------------------------------------------ a pairing that is expected, until it is among the saved ones
@@ -364,9 +368,9 @@ public final class PersonLocalUsersTest {
     private void aPairingOfTheSecondUser() {
         HeldLinks before = held(row(1, "phone 1", "Aster", "PC A")), after = held(row(1, "phone 1", "Aster", "PC A"), row(2, "phone 2", "Birch", "PC B"));
         LocalUser ana = users.begin("Ana", null, before.links, before), ben = users.create("Ben", null);
-        equal("NEW", said(users.expect(pub("phone 2"), pub("Birch"), prints("PC B"), ben, before)), "a new company for the second user");
+        equal("NEW", said(users.expect(pub("phone 2"), pub("Birch"), prints("PC B").get(0), ben, before)), "a new company for the second user");
         int written = disk.steps;
-        users.expect(pub("phone 2"), pub("Birch"), prints("PC B"), ben, before);
+        users.expect(pub("phone 2"), pub("Birch"), prints("PC B").get(0), ben, before);
         users.settle(before);
         equal(written, disk.steps, "said twice it is one, and until it is saved nobody gets anything");
         equal(Arrays.asList("c2"), ids(users.look().unassigned(after)), "saved it is nobody's for a moment");
@@ -388,7 +392,7 @@ public final class PersonLocalUsersTest {
         HeldLinks before = held(row(1, "phone 1", "Aster", "PC A"), row(2, "phone 2", "Birch", "PC B"));
         LocalUser ana = users.begin("Ana", null, before.links, before), ben = users.create("Ben", null);
         users.keepLast(before.links.get(0), ana);
-        equal("AGAIN c1", said(users.expect(pub("phone 7"), pub("Aster"), prints("PC A"), ana, before)), "before it is saved it is known as one of theirs, again");
+        equal("AGAIN c1", said(users.expect(pub("phone 7"), pub("Aster"), prints("PC A").get(0), ana, before)), "before it is saved it is known as one of theirs, again");
         HeldLinks after = held(row(1, "phone 7", "Aster", "PC A"), row(2, "phone 2", "Birch", "PC B"));
         equal(Arrays.asList("c1"), ids(users.look().unassigned(after)), "saved in its row it is another one, and nobody's for a moment");
         equal(null, users.look().last(ana, after), "and in front of nobody");
@@ -402,7 +406,7 @@ public final class PersonLocalUsersTest {
         HeldLinks unsaid = held(row(1, "phone 8", "Aster", "PC A"), row(2, "phone 2", "Birch", "PC B")); // paired without a word to this list
         users.settle(unsaid);
         equal(Arrays.asList("c1"), ids(users.look().unassigned(unsaid)), "without a word it could be anybody's");
-        equal(Fit.Is.BLOCKED, users.look().fit(pub("Aster"), prints("PC A"), ana, unsaid).is, "and no pairing takes its place");
+        equal(Fit.Is.BLOCKED, users.look().fit(pub("Aster"), prints("PC A").get(0), ana, unsaid).is, "and no pairing takes its place");
         users.confirm(unsaid.links, ana, unsaid);
         equal(unsaid.links, users.look().links(ana, unsaid), "until the person says whose it is");
     }
@@ -412,23 +416,23 @@ public final class PersonLocalUsersTest {
         users.begin("Ana", null, held.links, held);
         LocalUser ben = users.create("Ben", null);
         int written = disk.steps;
-        equal("BLOCKED", said(users.expect(pub("phone 2"), pub("Aster"), prints("PC A"), ben, held)), "the second user tries the first one's company");
+        equal("BLOCKED", said(users.expect(pub("phone 2"), pub("Aster"), prints("PC A").get(0), ben, held)), "the second user tries the first one's company");
         equal(written, disk.steps, "nothing is noted");
         HeldLinks anyway = held(row(1, "phone 2", "Aster", "PC A"));
         users.settle(anyway);
         equal(NONE, users.look().links(ben, anyway), "and were it saved all the same, it would not be theirs");
-        equal(Why.NO_SUCH_USER, why(() -> users.expect(pub("phone 2"), pub("Birch"), prints("PC B"), STRANGER, held)), "nobody expects one for somebody who is not here");
+        equal(Why.NO_SUCH_USER, why(() -> users.expect(pub("phone 2"), pub("Birch"), prints("PC B").get(0), STRANGER, held)), "nobody expects one for somebody who is not here");
     }
 
     private void aPairingThatNeverCame() {
         HeldLinks held = held(row(1, "phone 1", "Aster", "PC A"));
         LocalUser ana = users.begin("Ana", null, held.links, held), ben = users.create("Ben", null);
-        for (int i = 0; i < UsersNow.MOST_NOTES; i++) users.expect(pub("never " + i), null, prints("PC F"), ben, held);
+        for (int i = 0; i < UsersNow.MOST_NOTES; i++) users.expect(pub("never " + i), null, prints("PC F").get(0), ben, held);
         HeldLinks other = held(row(1, "phone 1", "Aster", "PC A"), row(2, "phone 2", "Birch", "PC B"));
         users.settle(other);
         equal(Arrays.asList("c2"), ids(users.look().unassigned(other)), "it gives its user no other company");
 
-        users.expect(pub("never 8"), null, prints("PC F"), ana, held);
+        users.expect(pub("never 8"), null, prints("PC F").get(0), ana, held);
         HeldLinks late = held(row(1, "phone 1", "Aster", "PC A"), row(3, "never 0", "Cedar", "PC C"), row(4, "never 1", "Daisy", "PC D"), row(5, "never 8", "Elder", "PC E"));
         users.settle(late);
         UsersNow now = new LocalUsers(disk).look();
@@ -440,7 +444,7 @@ public final class PersonLocalUsersTest {
     private void aPairingWithSeveralCompanies() {
         HeldLinks before = held(row(1, "phone 1", "Aster", "PC A"));
         LocalUser ana = users.begin("Ana", null, before.links, before), ben = users.create("Ben", null);
-        users.expect(pub("phone 2"), pub("Birch"), prints("PC B"), ben, before);
+        users.expect(pub("phone 2"), pub("Birch"), prints("PC B").get(0), ben, before);
         HeldLinks mixed = held(row(1, "phone 1", "Aster", "PC A"), row(2, "phone 2", "Birch", "PC B"), row(3, "phone 2", null, "PC C"));
         users.settle(mixed);
         equal(NONE, users.look().links(ben, mixed), "while they cannot be told apart nobody gets them");
@@ -454,7 +458,7 @@ public final class PersonLocalUsersTest {
     private void theirWordComesFirst() {
         HeldLinks before = held(row(1, "phone 1", "Aster", "PC A"));
         LocalUser ana = users.begin("Ana", null, before.links, before), ben = users.create("Ben", null);
-        users.expect(pub("phone 2"), pub("Birch"), prints("PC B"), ben, before);
+        users.expect(pub("phone 2"), pub("Birch"), prints("PC B").get(0), ben, before);
         HeldLinks after = held(row(1, "phone 1", "Aster", "PC A"), row(2, "phone 2", "Birch", "PC B"), row(3, "phone 2", "Cedar", "PC C"));
         users.confirm(after.links.subList(1, 2), ana, after);
         users.settle(after);
@@ -466,10 +470,10 @@ public final class PersonLocalUsersTest {
     private void aKeyThatIsAnothers() {
         HeldLinks held = held(row(1, "phone 1", "Aster", "PC A"));
         LocalUser ana = users.begin("Ana", null, held.links, held), ben = users.create("Ben", null);
-        users.expect(pub("phone 2"), pub("Birch"), prints("PC B"), ben, held);
+        users.expect(pub("phone 2"), pub("Birch"), prints("PC B").get(0), ben, held);
         UsersNow now = users.look();
-        equal(Why.ANOTHERS, why(() -> users.expect(pub("phone 1"), pub("Elder"), prints("PC F"), ben, held)), "a key that is in a company of the first user");
-        equal(Why.ANOTHERS, why(() -> users.expect(pub("phone 2"), pub("Birch"), prints("PC B"), ana, held)), "a key that is expected for the second");
+        equal(Why.ANOTHERS, why(() -> users.expect(pub("phone 1"), pub("Elder"), prints("PC F").get(0), ben, held)), "a key that is in a company of the first user");
+        equal(Why.ANOTHERS, why(() -> users.expect(pub("phone 2"), pub("Birch"), prints("PC B").get(0), ana, held)), "a key that is expected for the second");
         equal(now, new LocalUsers(disk).look(), "neither changes whose it is");
         HeldLinks after = held(row(1, "phone 1", "Aster", "PC A"), row(2, "phone 2", "Birch", "PC B"));
         users.settle(after);
@@ -480,7 +484,7 @@ public final class PersonLocalUsersTest {
         HeldLinks held = held(row(1, "phone 1", "Aster", "PC A"));
         LocalUser ana = users.begin("Ana", null, held.links, held);
         users.create("Ben", null);
-        equal(Fit.Is.NEW, users.expect(pub("phone 1"), pub("Birch"), prints("PC B"), ana, held).is, "one more company with the key of theirs");
+        equal(Fit.Is.NEW, users.expect(pub("phone 1"), pub("Birch"), prints("PC B").get(0), ana, held).is, "one more company with the key of theirs");
         HeldLinks after = held(row(1, "phone 1", "Aster", "PC A"), row(2, "phone 1", "Birch", "PC B"));
         users.settle(after);
         equal(after.links, users.look().links(ana, after), "both are theirs");
@@ -492,7 +496,7 @@ public final class PersonLocalUsersTest {
         int written = disk.steps;
         for (String bad : Arrays.asList(null, "", "AAAA")) {
             boolean refused = false;
-            try { users.expect(bad, pub("Aster"), prints("PC A"), ana, held); } catch (IllegalArgumentException expected) { refused = true; }
+            try { users.expect(bad, pub("Aster"), prints("PC A").get(0), ana, held); } catch (IllegalArgumentException expected) { refused = true; }
             check(refused, "a pairing without a key of this phone is none");
         }
         equal(written, disk.steps, "and nothing is noted");
@@ -592,7 +596,7 @@ public final class PersonLocalUsersTest {
         LocalUser ana = users.begin("Ana", "p1", held.links, held);
         UsersNow now = users.look();
         List<String> words = new ArrayList<>(Arrays.asList(saved.toString(), held.toString(), held.links.toString(), ana.toString(), now.toString()));
-        words.add(now.fit(pub("Aster"), prints("PC A"), ana, held).toString());
+        words.add(now.fit(pub("Aster"), prints("PC A").get(0), ana, held).toString());
         words.add(String.valueOf(new UsersError(Why.CHANGED)));
         for (String word : words)
             for (String secret : Arrays.asList(ana.id, "Ana", "p1", "dev_", "c1", "4792", pub("phone 1"), pub("Aster"), prints("phone 1").get(0), prints("Aster").get(0), prints("PC A").get(0)))

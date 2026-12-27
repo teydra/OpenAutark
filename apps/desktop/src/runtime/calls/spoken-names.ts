@@ -77,7 +77,7 @@ const ORDINALS = [/^(first|erste[nrs]?)$/, /^(second|zweite[nrs]?)$/, /^(third|d
 const CORRECTS = /^(nein|no|mean|meant|meine|meinte)$/;
 
 /** An answer to a question back by a place in it ("the second one") or by the number in a name ("Ana 2"). `only` says whether nothing else was said. `pick`: the one meant. `again`: several have that number, or nobody has (then it is empty), so it is asked again. Undefined: the words say neither, or more than that. */
-export function byPlaceOrNumber(said: readonly string[], among: readonly CallTarget[], all: readonly CallTarget[], named: readonly string[], only: (these: readonly string[], no: boolean) => boolean): { pick: CallTarget } | { again: CallTarget[] } | undefined {
+export function byPlaceOrNumber(said: readonly string[], among: readonly CallTarget[], all: readonly CallTarget[], named: readonly string[], only: (these: readonly string[], no: boolean) => boolean): { pick: CallTarget } | { again: CallTarget[]; more?: boolean } | undefined {
   // With numbers in the names ("Ana 6 or Ana 2?"), "two" is somebody's name and no place in the question: only "the second one" is that
   const numbered = among.some(numberOf);
   const places = numbered ? ORDINALS : NTH;
@@ -89,7 +89,7 @@ export function byPlaceOrNumber(said: readonly string[], among: readonly CallTar
   const numbers = [...new Set(digits.filter((_, at) => at > fix && counts(at)))];
   if (!numbers.length) return nth >= 0 && among[nth] && only([...named, ...said.filter((word) => places[nth].test(word))], true) ? { pick: among[nth] } : undefined;
   // two numbers and nothing that says which: asked again, never the first one. A longer sentence is the model's to read
-  if (numbers.length > 1) return said.length <= COMMAND_WORDS ? { again: [] } : undefined;
+  if (numbers.length > 1) return said.length <= COMMAND_WORDS ? { again: [], more: !only([...named, ...said.filter((_, at) => counts(at) || digits[at] === '')], true) } : undefined; // more: words beside the numbers, which waiting words keep
   const [spoken] = numbers;
   const familyOf = (target: CallTarget) => soundOf(plain(target.name)[0] ?? '');
   const family = new Set(among.map(familyOf));

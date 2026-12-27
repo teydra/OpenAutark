@@ -17,7 +17,7 @@ import { fileURLToPath } from 'node:url';
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const LIMIT_MS = 8 * 60_000;
 /** Not at night, with the reason. */
-const LEFT_OUT = [[/^runtime-real/, 'needs a signed-in model account']];
+const LEFT_OUT = [[/^runtime-real/, 'needs a signed-in model account'], [/^meeting-media-proof/, 'opt-in: MEETING_PROOF, Linux with turnserver']];
 const BROWSER = /^(pwa|browser|meeting-guest|phone-app)-?/;
 
 /** Which files a job runs, and which none runs, with the reason. */

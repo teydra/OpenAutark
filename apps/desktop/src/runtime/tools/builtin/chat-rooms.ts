@@ -19,11 +19,10 @@ import { failure, json } from '../types.ts';
 import { HUMAN_ID } from '../../../shared/ids.ts';
 import { isPersonId } from '../../../shared/model/people.ts';
 import { findDirect, findOrCreateDirect } from '../../chat/direct.ts';
-import { humanAliases } from '../../chat/mentions.ts';
 import { ownChats } from '../../chat/own-pair.ts';
 import { setParent } from '../../chat/children.ts';
 import { meetingTime } from './chat-meeting-time.ts';
-import { namedMembers, scopeRefusal } from './chat-joins.ts';
+import { ceoAlias, namedChoices, scopeRefusal } from './chat-joins.ts';
 import { defineTool, internal, memberIds, readChat, viewTitle } from './util.ts';
 
 const MEMBER = { type: 'string', minLength: 1, maxLength: 200 };
@@ -35,25 +34,22 @@ function answer(ctx: ToolContext, chatId: string): ReturnType<typeof json> {
   return json({ ok: true, chatId, title: viewTitle(ctx, ctx.services.chats.get(chatId)!, ctx.services.chats.members(chatId)) });
 }
 
-/** Words for the person of a chat; any other word that stands for `human` is the name of this PC's CEO (chat-joins.ts namedOne). */
-const ANY_CEO = new Set([HUMAN_ID, ...humanAliases(undefined)].map((word) => word.toLowerCase()));
-
 /**
  * With two CEOs, which one `other` is: by their record, or as `human` the one whose own chat this turn is in; undefined: this PC's, or no CEO.
- * `said`, the agent's own word for them: this PC's CEO called by name is that CEO in every chat.
+ * `said`, the agent's own word for them: a name stands for the same CEO in every chat.
  */
 export function ceoMeant(ctx: ToolContext, other: string, said: string = HUMAN_ID): string | undefined {
   const own = other === HUMAN_ID || isPersonId(other) ? ownChats(ctx.services) : undefined;
   if (!own?.several) return undefined;
   if (other !== HUMAN_ID) return own.isCeo(other) ? other : undefined;
-  if (!ANY_CEO.has(said.trim().toLowerCase())) return own.me;
+  if (!ceoAlias(said)) return HUMAN_ID;
   const room = readChat(ctx);
   return room === undefined ? undefined : own.inChat(room);
 }
 
 /** The agent's default 1:1 with `other`: an existing one as it is (nothing new is opened), else checked and made (findOrCreateDirect). */
-function openDirect(ctx: ToolContext, other: string): ReturnType<typeof json> | ReturnType<typeof failure> {
-  const whose = ceoMeant(ctx, other);
+function openDirect(ctx: ToolContext, other: string, said: string): ReturnType<typeof json> | ReturnType<typeof failure> {
+  const whose = ceoMeant(ctx, other, said);
   const row = whose === undefined ? other : HUMAN_ID; // both CEOs' own rows say `human`
   const found = findDirect(ctx.services, ctx.agent.id, row, false, whose)
     ?? (row === other ? undefined : findDirect(ctx.services, ctx.agent.id, other)); // one that names them by their record, from before
@@ -80,22 +76,20 @@ const more = (args: { title?: unknown; hidden?: unknown; parent?: unknown; room?
   (typeof args.title === 'string' && args.title.trim() !== '') || !!args.hidden || !!args.parent || !!args.room;
 
 /** A new chat of the agent and `ids`, which the agent leads; `nothing` starts a refusal. */
-function newChat(ctx: ToolContext, ids: string[], args: OpenArgs, nothing: string): ReturnType<typeof json> | ReturnType<typeof failure> {
+function newChat(ctx: ToolContext, ids: string[], args: OpenArgs, nothing: string, said?: string): ReturnType<typeof json> | ReturnType<typeof failure> {
   const why = scopeRefusal(ctx, [], [ctx.agent.id, ...ids]);
   if (why) return failure(`${nothing} ${why}`);
   const restricted = args.access === 'restricted';
   // createConversation makes a restricted meeting's human row this PC's CEO, even in a group.
-  // Never substitute that CEO for the one whose own chat this turn is in.
+  // Never substitute that CEO for another one, meant by their name or by the chat this turn is in.
   if (restricted && ids.includes(HUMAN_ID)) {
-    const names = Array.isArray(args.with) ? args.with : [args.with];
-    const generic = names.some((name) => ANY_CEO.has(name.trim().toLowerCase()));
-    const meant = generic ? ceoMeant(ctx, HUMAN_ID) : undefined;
-    if (meant && meant !== ownChats(ctx.services)?.me) return failure(`${nothing} This meeting would invite a different CEO. Name the person by their own record instead.`);
+    const meant = ceoMeant(ctx, HUMAN_ID, said);
+    if (meant && meant !== ownChats(ctx.services)?.me) return failure(`${nothing} This meeting would invite a different CEO than the one meant. Ask for it from that CEO's own PC.`);
   }
   const time = args.start === undefined ? undefined : meetingTime(ctx, args.start, args.end);
   if (time && 'refused' in time) return failure(`${nothing} ${time.refused}`);
   const hidden = args.hidden || testTitle(args.title); // an agent's test chat stays out of the person's list
-  const ownOf = !restricted && ids.length === 1 && ids[0] === HUMAN_ID && !args.room ? ceoMeant(ctx, HUMAN_ID) : undefined;
+  const ownOf = !restricted && ids.length === 1 && ids[0] === HUMAN_ID && !args.room ? ceoMeant(ctx, HUMAN_ID, said) : undefined;
   const settings = {
     ...(hidden ? { hiddenFromList: true } : {}),
     ...(args.room ? { room: true as const } : {}),
@@ -160,17 +154,32 @@ const openChat = defineTool<OpenArgs>({
       if (!args.start?.trim() || (args.end !== undefined && !args.end.trim())) return failure('Give a start and a later end, or omit end for a one-hour meeting.');
     }
     const list = Array.isArray(args.with);
-    const named = namedMembers(ctx, list ? memberIds({ members: args.with as string[] }) : [args.with as string], args.access === 'restricted');
+    const named = namedChoices(ctx, list ? memberIds({ members: args.with as string[] }) : [args.with as string], args.access === 'restricted');
     if (typeof named === 'string') return failure(named);
     if (!list) {
-      const [other] = named;
+      const other = named[0]?.id;
       if (!other || other === ctx.agent.id) return failure('Choose someone else: a 1:1 is with another member.');
-      return more(args) ? newChat(ctx, [other], args, 'Nothing was opened.') : openDirect(ctx, other);
+      return more(args) ? newChat(ctx, [other], args, 'Nothing was opened.', named[0].said) : openDirect(ctx, other, named[0].said);
     }
-    const ids = named.filter((id) => id !== ctx.agent.id);
+    const explicit = named.find(({ id, said }) => id === HUMAN_ID && !ceoAlias(said));
+    const members = new Set(named.map(({ id }) => id));
+    members.delete(ctx.agent.id);
+    if (named.length > 1 && named.some(({ id, said }) => id === HUMAN_ID && ceoAlias(said))) {
+      const own = ownChats(ctx.services);
+      if (own?.several) {
+        const room = readChat(ctx);
+        const alias = (room && own.inChat(room)) || own.me;
+        if (alias !== HUMAN_ID && explicit) {
+          return failure('Nothing was created: the alias and the name mean different CEOs. Name each CEO by their full name.');
+        }
+        // If this CEO is already named by their own record, a second seat would look like another CEO.
+        if (alias !== HUMAN_ID && members.has(alias)) members.delete(HUMAN_ID);
+      }
+    }
+    const ids = [...members];
     // A work room of the agent alone (others join later, chat.update add) needs a title – as before B-050.
     if (!ids.length && !args.title?.trim()) return failure('Nothing was created: name at least one other in with, or a title for a room of my own.');
-    return newChat(ctx, ids, args, 'Nothing was created.');
+    return newChat(ctx, ids, args, 'Nothing was created.', explicit?.said);
   },
 });
 

@@ -226,7 +226,7 @@ export async function createCore(options: CoreOptions): Promise<Core> {
   // A file row that came from another of the person's PCs gets its bytes from there when it is first read (devices/sync/blobs.ts).
   const blobs = new Blobs({ db, blobs: paths.blobs, clock, log, pdfText: extractPdfText, missing: (id) => needBlob(s, id) });
   const keepBlob = blobs.put.bind(blobs); // long tool outputs stay out of the media library
-  s.files = withMediaHook(blobs, (file) => media.onFileStored(file), log);
+  s.files = withMediaHook(blobs, (file, ctx) => media.onFileStored(file, ctx), log);
   onArrival(s.files, (id) => media.arrived(id)); // B-080 F4: bytes a pull brought later are probed then
 
   if (host.noScreen) s.phonePrograms = new PhonePrograms();

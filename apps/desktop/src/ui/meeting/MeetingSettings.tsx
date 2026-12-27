@@ -9,12 +9,13 @@ import { useEffect, useState } from 'preact/hooks';
 import { HUMAN_ID } from '../../shared/ids.ts';
 import type { ConversationSettings, ConversationSummary, GuestAccess } from '../../shared/model/chat.ts';
 import { isMeeting, isRestricted, whenOf, type MeetingWhen } from '../../shared/model/meeting.ts';
+import { meetingLink } from '../../shared/model/outside-meeting.ts';
 import { hangUp, inCallHere } from '../chat/call/CallHeader.tsx';
 import { archive, changeImage, remove, rename, setEveryone, setMuted, setOutsideAgents, setOutsideLink } from '../chat/chat-actions.ts';
 import { Members, visibleMemberRows } from '../chat/details/Members.tsx';
 import { Panel } from '../lib/panel.tsx';
 import { openExternal } from '../lib/platform.ts';
-import { closeMeetingSettings, navigate, route } from '../lib/router.ts';
+import { closeMeetingSettings, leaveGone, route, showsChat } from '../lib/router.ts';
 import { rpc } from '../lib/rpc.ts';
 import { can } from '../lib/session.ts';
 import { agentName, conversationMap, ensureConversation } from '../lib/store.ts';
@@ -55,7 +56,7 @@ function invite(conversationId: string): void {
 /** The meeting is gone: this device leaves it, and the Meetings list shows. */
 function gone(conversationId: string): void {
   if (inCallHere(conversationId)) hangUp(conversationId, runningMeeting(conversationId).callId);
-  if (route.peek().view === 'meeting') navigate({ view: 'calls' }, { replace: true });
+  if (route.peek().view === 'meeting') leaveGone({ view: 'calls' }, showsChat(conversationId));
   else closeMeetingSettings();
 }
 
@@ -65,6 +66,7 @@ function Rows(props: { chat: ConversationSummary }) {
   const name = meetingName(chat);
   const editable = can('chats.update');
   const restricted = isRestricted(chat.settings);
+  const zoom = outsideLink && meetingLink(outsideLink)?.service === 'zoom';
   const guests = guestAccess(chat.id);
   return (
     <>
@@ -80,12 +82,12 @@ function Rows(props: { chat: ConversationSummary }) {
           </Row>
         )}
         {(editable || outsideLink) && (
-          <Row label="Google Meet, Teams or Zoom" hint={restricted ? 'Opens in that app. People there are not connected to this call' : 'The link of this meeting only'}>
+          <Row label="Google Meet, Teams or Zoom" hint={zoom ? 'Open the link yourself. Calls and agents cannot join Zoom.' : restricted ? 'Opens in that app. People there are not connected to this call' : 'The link of this meeting only'}>
             {editable && <TextField label="Meeting link" placeholder="Link, Meet code or Zoom number" wide value={outsideLink ?? ''} onCommit={(link) => void setOutsideLink(chat, link)} />}
             {outsideLink && <ActionButton label="Open" onClick={() => openExternal(outsideLink)} />}
           </Row>
         )}
-        {editable && outsideLink && <OutsideRows chat={chat} />}
+        {editable && outsideLink && !zoom && <OutsideRows chat={chat} />}
         {editable && !restricted && (
           <Row label="Invite everyone" hint="Everyone in the company, people who join later too">
             <Toggle label="Invite everyone" checked={chat.settings.everyone === true} onChange={(on) => void setEveryone(chat, on)} />
@@ -127,7 +129,7 @@ function TimeRow({ chat }: { chat: ConversationSummary }) {
   const save = async (next: MeetingWhen | null) => {
     setBusy(true);
     try {
-      await rpc.call(method, { id: chat.id, when: next });
+      await rpc.call(method, { id: chat.id, ...(chat.chatRef ? { chatRef: chat.chatRef } : {}), when: next });
       close();
     } catch (error) {
       setProblem(error instanceof Error ? error.message : 'Time not saved');

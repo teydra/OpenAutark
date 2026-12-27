@@ -114,6 +114,8 @@ export interface ChatService {
   list(options?: { includeHidden?: boolean; search?: string; forMember?: string; threads?: boolean }): ConversationSummary[];
   get(id: string): Conversation | undefined;
   summary(id: string): ConversationSummary;
+  /** Already read conversations, in the same order, sharing the list lookups. */
+  summaries(conversations: Conversation[]): ConversationSummary[];
   members(id: string): Member[];
   /** `settings` (C2): applied at creation, so a hidden or system chat never shows in the main list first. `id` (runtime only): a task's thread is made with its task's id (tasks/thread.ts). */
   create(input: { id?: string; title?: string; agentIds: string[]; humans?: boolean; people?: string[]; createdBy: string; spaceId?: string; lead?: string; settings?: Partial<ConversationSettings> }): Conversation; // people (F-52): person ids, members as 'human'
@@ -155,7 +157,7 @@ export interface ChatService {
   markRead(conversationId: string, memberId: string, seq: number, device?: string): void;
   search(text: string, options?: { conversationId?: string; memberId?: string; limit?: number; excludeConversations?: readonly string[]; ranked?: boolean }): Array<{ message: Message; snippet: string }>;
   draft(conversationId: string): { text: string; attachments: unknown[] } | undefined;
-  saveDraft(conversationId: string, text: string, attachments?: unknown[], secrets?: string[]): void;
+  saveDraft(conversationId: string, text: string, attachments?: unknown[], secrets?: string[], chatRef?: string): void;
   // --- additions (A2)
   /** The agent that answers un-addressed messages and picks owners for team tasks. */
   lead(conversationId: string): string | undefined;

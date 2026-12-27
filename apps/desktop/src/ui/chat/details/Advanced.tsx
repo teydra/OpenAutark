@@ -11,6 +11,7 @@ import { can } from '../../lib/session.ts';
 import { conversationMap, conversations } from '../../lib/store.ts';
 import { Icon } from '../../lib/ui.tsx';
 import { ActionButton, Group, Row, Select, Toggle } from '../../settings/controls.tsx';
+import { underArchived } from '../archive.ts';
 import { archive, changeImage, leave, parentChoices, remove, rename, setMuted, setParent, setPinned, unarchive } from '../chat-actions.ts';
 import { leaveShown } from '../leave.ts';
 import { KeepChoice } from '../KeepMessages.tsx';
@@ -32,7 +33,7 @@ function Rows(props: { chat: ConversationSummary }) {
   const editable = can('chats.update');
   const task = isTaskRoom(chat);
   const named = editable && !task && !chat.settings.direct; // the default 1:1 is named after the other member
-  const archived = chat.archivedAt !== undefined;
+  const archived = underArchived(chat);
   return (
     <Group>
       {editable && <Row label="Notifications"><Toggle label="Notifications" checked={chat.settings.notifications !== 'off'} onChange={(on) => void setMuted(chat, !on)} /></Row>}

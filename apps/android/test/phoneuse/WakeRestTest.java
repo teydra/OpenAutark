@@ -65,6 +65,17 @@ public final class WakeRestTest {
         check(log.get(1).endsWith("the processor slept 0 % of it"), "a rest that ends in the same moment divides by nothing");
     }
 
+    /** In a rest the phone is told not to listen at all (its switch, no company), and may again later, still dark: no silent second rest. */
+    private static void stopped() {
+        List<String> log = new ArrayList<>();
+        WakeRest rest = new WakeRest(0, log::add);
+        rest.ends(5 * MIN, 0, "nothing to end");
+        check(log.isEmpty() && rest.rests(30 * MIN, 0), "without a rest there is nothing to end, and the time is not started anew");
+        rest.ends(35 * MIN, 5 * MIN, "no rest is due any more");
+        check(log.size() == 2 && log.get(1).equals("the rest ends after 300 s: no rest is due any more; the processor slept 0 % of it"), log.toString());
+        check(rest.rests(60 * MIN, 5 * MIN) && log.size() == 3 && log.get(2).startsWith("no activity for 3600 s, it rests"), "nobody came meanwhile: it rests at once, and the log says so");
+    }
+
     public static void main(String[] args) {
         WakeRest.Shake shake = new WakeRest.Shake();
         check(!shake.sample(0, 0, 0, 9.81f) && !shake.sample(50_000_000, 18, 0, 0)
@@ -76,6 +87,7 @@ public final class WakeRestTest {
         anew();
         answeredLate();
         asleep();
+        stopped();
         System.out.println("WakeRestTest: " + assertions + " assertions passed");
     }
 }

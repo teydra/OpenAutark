@@ -8,13 +8,13 @@
 import { createHmac, timingSafeEqual } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import path from 'node:path';
-import { parseRuntimeFile, RUNTIME_FILE, type CompanyEntry, type CompanyToolCall } from '../../shared/model/companies.ts';
+import { NO_COMPANY, parseRuntimeFile, RUNTIME_FILE, type CompanyEntry, type CompanyToolCall } from '../../shared/model/companies.ts';
 import { companyFolder, listCompanies } from './companies.ts';
 import { companiesOfUser, severalUsers } from './local-users.ts';
 import type { App } from './person.ts';
 
-/** What a call hears that this company does not take from its sender: the same as from a company that does not exist. */
-export const NO_COMPANY = 'There is no such company on this PC (companies.list).';
+/** A call that this company does not take from its sender hears the same as one for a company that does not exist. */
+export { NO_COMPANY };
 
 type Signed = Pick<CompanyToolCall, 'name' | 'agentId' | 'runId' | 'callId'>;
 

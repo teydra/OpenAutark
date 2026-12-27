@@ -14,7 +14,7 @@ import { type At, code, FIRST, LENA, listed, MARA, OTTO, pc, SECOND } from './ce
 import { settle, TestClient } from './s1-helpers.ts';
 
 for (const user of [1, 2] as const) {
-  test(`CEO ${user}: a withdrawn meeting clears the open window and phone by id only`, async (t) => {
+  test(`CEO ${user}: a withdrawn meeting clears the open window and phone by id and reference only`, async (t) => {
     const at = pc(t, user);
     const clients = [at.window, at.phone];
     for (const client of clients) await client.call('events.subscribe', { topics: ['chats'] });
@@ -30,7 +30,9 @@ for (const user of [1, 2] as const) {
     for (const client of clients) {
       const removed = client.events('conversation.removed');
       assert.ok(removed.length);
-      for (const event of removed) assert.deepEqual(event.data, { id });
+      const { chatRef } = at.chats.get(id)!;
+      assert.ok(chatRef);
+      for (const event of removed) assert.deepEqual(event.data, { id, chatRef });
       assert.doesNotMatch(JSON.stringify(client.events('conversation.upserted')), /Later title|Never invited/);
     }
   });
@@ -140,7 +142,9 @@ for (const user of [1, 2] as const) {
 test('the first CEO reads the other CEO\'s chat by its id, and leaves no trace of having read it', async (t) => {
   const at = pc(t, 1);
   const { id, answer } = at.theirs;
-  assert.equal((await at.window.call<{ id: string }>('chats.get', { id })).id, id);
+  const other = await at.window.call<{ id: string; readOnly?: boolean }>('chats.get', { id });
+  assert.deepEqual([other.id, other.readOnly], [id, true]);
+  assert.equal((await at.window.call<{ readOnly?: boolean }>('chats.get', { id: at.mine.id })).readOnly, undefined);
   assert.deepEqual((await at.window.call<Message[]>('messages.list', { conversationId: id })).map((line) => line.body), ['question zebra', 'answer zebra']);
   const cursor = (chat: string) => at.chats.members(chat).find((member) => member.memberId === 'human')?.readSeq;
   const before = cursor(id);

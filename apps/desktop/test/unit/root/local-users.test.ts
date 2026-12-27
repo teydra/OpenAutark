@@ -8,9 +8,9 @@ import path from 'node:path';
 import { after, test } from 'node:test';
 import { REMOVED_FILE } from '../../../src/shared/model/companies.ts';
 import { listCompanies } from '../../../src/runtime/root/companies.ts';
-import { createLocalUser, listLocalUsers, openLocalUser, usersApart, withLocalUser } from '../../../src/runtime/root/local-users.ts';
-import { bind, bindingFile, LEGACY, profileFile } from '../../../src/runtime/root/person.ts';
-import { localProfile, profileEntries, profileLogins, saveProfile } from '../../../src/runtime/root/profiles.ts';
+import { companiesOfUser, createLocalUser, listLocalUsers, openLocalUser, usersApart, withLocalUser } from '../../../src/runtime/root/local-users.ts';
+import { bind, bindingFile, LEGACY, profileFile, startPerson } from '../../../src/runtime/root/person.ts';
+import { createForLocalUser, localProfile, profileEntries, profileLogins, saveProfile } from '../../../src/runtime/root/profiles.ts';
 
 const tmp = mkdtempSync(path.join(os.tmpdir(), 'autark-local-users-'));
 after(() => rmSync(tmp, { recursive: true, force: true }));
@@ -298,4 +298,23 @@ test('an older binding names its person separately from its store even when the 
   assert.deepEqual(openLocalUser(app, added.id).companies, []);
   assert(!existsSync(bindingFile(pending.dataDir)));
   assert.equal(readFileSync(file, 'utf8'), 'unreadable');
+});
+
+test("an added user's company whose binding file is lost stays theirs, by what its last start recorded", (t) => {
+  usersApart.on = true;
+  t.after(() => { usersApart.on = false; });
+  const { app, dir, setup } = pc();
+  const first = setup(1);
+  startPerson(first);
+  const kim = createLocalUser(app, 'Kim').id;
+  const id = createForLocalUser(app, { profileId: kim, company: 'Kims' });
+  const theirs = { companies: app.companies, dataDir: path.join(dir, id) };
+  writeFileSync(path.join(theirs.dataDir, 'settings.json'), JSON.stringify({ profile: { name: 'Kim', company: 'Kims' } }));
+  startPerson(theirs);
+  const ids = (from: typeof theirs) => companiesOfUser(from).map((row) => row.id);
+  assert.deepEqual([ids(first), ids(theirs)], [[null], [id]]);
+  rmSync(bindingFile(theirs.dataDir));
+  assert.deepEqual([ids(first), ids(theirs)], [[null], [id]]);
+  assert.equal(startPerson(theirs).id, kim, 'and its next start says so again');
+  assert.equal(JSON.parse(readFileSync(bindingFile(theirs.dataDir), 'utf8')).id, kim);
 });

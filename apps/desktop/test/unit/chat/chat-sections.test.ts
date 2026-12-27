@@ -155,6 +155,6 @@ test('the window snapshot loads chats with includeHidden, so team rooms survive 
   };
   const call = (async (method: string, params?: unknown) => { asked.push({ method, params }); return answers[method](params); }) as unknown as LoadCall;
   const snapshot = await loadSnapshots({ call, optional: () => false });
-  assert.deepEqual(asked.find((entry) => entry.method === 'chats.list')?.params, { includeHidden: true });
+  assert.deepEqual(asked.find((entry) => entry.method === 'chats.list')?.params, { includeHidden: true, rooms: true });
   assert.deepEqual(snapshot.chats.map((c) => [c.id, chatSection(c)]), [['ch_room', 'team'], ['ch_todo', 'system']]);
 });

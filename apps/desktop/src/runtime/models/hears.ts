@@ -1,8 +1,10 @@
-// What a model takes in besides text and images, and what really gets there on its route (22.12.2026, 2.1.100: agents saw
-// nowhere which model can take a recording). What a model can and what our engines hand over are two things: a recording
+// What a model takes in beside text, and what really gets there on its route (22.12.2026, 2.1.100: agents saw nowhere which
+// model can take a recording; 27.12.2026: "multimodal" hid whether a model hears or only reads the words). What a model can and what our engines hand over are two things: a recording
 // goes out through the compatible chat adapter, Codex (localAudio) and an ACP agent that declares audio; Claude Code and the
-// Anthropic and OpenAI adapters write a note in its place. A video goes to no model on any engine – media.view shows its
-// frames and words –, so no text of ours names a model for video, also where the provider lists it.
+// Anthropic and OpenAI adapters write a note in its place. OpenRouter can take a clip (takesClip). Else media.view gives frames and words; a model that
+// hears in its turn (hearsInTurn) can also get the original sound of a chosen part. Provider support alone is not enough.
+// Only the recordings of people's lines go along by themselves (context/voice-input.ts); any other sound file, also one an
+// agent made or was given for a part, is heard through media.listen alone, and the legend says so.
 // Who says a model hears: its account's own listing (OpenRouter's architecture.input_modalities, Codex's inputModalities, an
 // ACP agent's audio capability), else our prior (caps.audioIn), else, for chat completions, a family known to hear.
 // The rules stood in decision/listener.ts, which still hands them on; routing reads them here without the listening turn.
@@ -40,17 +42,26 @@ export function listenEngine(model: Pick<ModelInfo, 'engine'>): EngineId {
   return OWN_AUDIO_ENGINES.has(model.engine) ? model.engine : 'compatible';
 }
 
-const HEARS = 'hears audio';
-
 /**
- * The word for what a turn on this model takes, where it is not the usual text and images: "hears audio", or "text only" for
- * one known to see no images (unknown stays unsaid). Nearly every model sees images, so that is no news in every prompt.
+ * What a turn on this model gets beside text, as its route hands it on – for the model table and models.list, so both say
+ * the same; undefined while nobody told whether it sees images and it hears nothing.
  */
-export function inputsTag(model: Hearing): string | undefined {
-  if (hearsInTurn(model)) return HEARS;
-  return model.caps.vision === false ? 'text only' : undefined;
+export function takesIn(model: Hearing): string | undefined {
+  const ordinary = stillInputs(model);
+  if (!takesClip(model)) return ordinary;
+  return ordinary && ordinary !== 'text only' ? ordinary + ', video' : 'video';
 }
 
-/** What `HEARS` means, once above the rows that carry it; '' when none of `tags` does. */
-export const inputsLegend = (tags: ReadonlyArray<string | undefined>): string => (tags.some((tag) => tag?.startsWith(HEARS))
-  ? `"${HEARS}": takes a recording itself, the others get its words; a video reaches no model whole, only as frames and words (media.view).` : '');
+/** Only an engine with a video wire format, on a route with explicit input metadata (catalog-merge.ts). */
+export function takesClip(model: Hearing): boolean {
+  return model.engine === 'compatible' && !model.functions?.length && model.caps.videoIn === true;
+}
+
+function stillInputs(model: Hearing): string | undefined {
+  const sees = model.caps.vision;
+  if (hearsInTurn(model)) return sees ? 'pictures, sound' : sees === false ? 'sound, no pictures' : 'sound';
+  return sees === undefined ? undefined : sees ? 'pictures' : 'text only';
+}
+
+/** What `takesIn`'s words mean, once above the rows, and how to check a sound on a model that hears nothing. */
+export const INPUTS_LEGEND = '"takes in" = what reaches the model here. With "sound" it hears a person’s recording, otherwise it reads the words. media.view shows video frames, saved words and sound tags; with start and end (up to 60 s), a model with pictures and sound gets the frames and actual audio together. With "video", ask for the clip itself (video:true, up to 30 s). For other recordings or a second ear: media.listen (file id or path).';

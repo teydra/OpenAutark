@@ -2,8 +2,9 @@
 // version vectors behind the ticks) laid over what this device has kept (lib/kept-ticks.ts), the higher of the two. A line that
 // was confirmed once therefore keeps its two ticks after a reload, without a connection and in a group that got a new member.
 // Asked again when the shown lines change (an edited line is a new version), when a device of an addressed member confirmed a
-// newer line ('sync.seen'), an agent had newer lines in a model call ('sync.seen' too – the PC only sends it when one did,
-// bold ticks 2.1.34) and when the connection is back (a phone that was away missed those). A connection that may not ask (a
+// newer line ('sync.seen'), an agent had newer lines in a model call, here or on another PC ('sync.seen' too, bold ticks
+// 2.1.34 and 26.1.15; also once when a link to another PC of a CEO comes up, for what was read meanwhile) and when the
+// connection is back (a phone that was away missed those). A connection that may not ask (a
 // person's own variant, or no session yet) asks nothing; what is kept still shows.
 // Owns: loading and refreshing the receipts, keeping a tick that rose. Never: decides a tick (receipts.ts) or draws one
 // (Receipt.tsx).

@@ -25,7 +25,7 @@ import { staticMediaModel } from '../media/providers/models.ts';
 
 // B-058 G7: a listing says whether the model hears audio input (Codex model/list inputModalities 'audio'); undefined = not reported.
 // B-066: `uses` – what settings.json says the model is for (models/catalog-named.ts).
-declare module '../engines/types.ts' { interface EngineModel { audioIn?: boolean; uses?: readonly ModelUse[] } }
+declare module '../engines/types.ts' { interface EngineModel { audioIn?: boolean; videoIn?: boolean; uses?: readonly ModelUse[] } }
 
 export type Tier = ModelInfo['tier'];
 
@@ -251,6 +251,8 @@ export function buildModel(input: BuildInput): ModelInfo {
   const caps: ModelCaps = { ...(prior?.caps ?? {}) };
   if (typeof listed.vision === 'boolean') caps.vision = listed.vision;
   if (typeof listed.audioIn === 'boolean') caps.audioIn = listed.audioIn;
+  if (engine === 'compatible' && provider === 'openrouter' && listed.videoIn === true) caps.videoIn = true;
+  else delete caps.videoIn;
   if (typeof listed.tools === 'boolean') caps.tools = listed.tools; // a server that says so (ollama-context.ts): the router prefers models that can call tools
   if (typeof listed.contextTokens === 'number' && listed.contextTokens > 0) caps.contextTokens = listed.contextTokens;
   if (listed.uses?.length) caps.uses = listed.uses;
@@ -316,7 +318,7 @@ export function listingsFromRows(rows: readonly ModelInfo[], at: number): Map<st
     for (const accountId of info.accounts) {
       let listing = out.get(accountId);
       if (!listing) out.set(accountId, (listing = { models: [], at }));
-      listing.models.push({ model: info.model, name: info.name, efforts: info.efforts, defaultEffort: info.defaultEffort, vision: info.caps.vision, audioIn: info.caps.audioIn, contextTokens: info.caps.contextTokens, tools: info.caps.tools });
+      listing.models.push({ model: info.model, name: info.name, efforts: info.efforts, defaultEffort: info.defaultEffort, vision: info.caps.vision, audioIn: info.caps.audioIn, videoIn: info.caps.videoIn, contextTokens: info.caps.contextTokens, tools: info.caps.tools });
     }
   }
   return out;
@@ -336,6 +338,7 @@ export function sanitizeListing(models: readonly EngineModel[]): EngineModel[] {
       defaultEffort: normalizeEffort(model.defaultEffort),
       vision: typeof model.vision === 'boolean' ? model.vision : undefined,
       audioIn: typeof model.audioIn === 'boolean' ? model.audioIn : undefined,
+      videoIn: model.videoIn === true ? true : undefined,
       tools: typeof model.tools === 'boolean' ? model.tools : undefined,
       contextTokens: typeof model.contextTokens === 'number' && Number.isFinite(model.contextTokens) ? model.contextTokens : undefined,
     });

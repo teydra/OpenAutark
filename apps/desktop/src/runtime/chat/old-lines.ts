@@ -88,10 +88,12 @@ export function wentOld(db: Db, messageId: string): boolean {
 }
 
 /** Per chat: everything from before this time went here as old. A line that came late and still stands ends it. */
-export function oldRemoved(db: Db): Array<{ conversationId: string; before: number }> {
-  return new KvRepo(db).list<number>(OLD_GONE).map(({ key, value }) => {
+export function oldRemoved(db: Db): Array<{ conversationId: string; chatRef: string; before: number }> {
+  return new KvRepo(db).list<number>(OLD_GONE).flatMap(({ key: chatRef, value }) => {
+    const key = db.get<{ id: string }>('SELECT id FROM conversations WHERE chat_ref = ?', [chatRef])?.id;
+    if (!key) return [];
     const oldest = db.get<{ at: number | null }>('SELECT MIN(created_at) AS at FROM messages WHERE conversation_id = ?', [key])?.at;
-    return { conversationId: key, before: Math.min(value, Number(oldest ?? value)) };
+    return [{ conversationId: key, chatRef, before: Math.min(value, Number(oldest ?? value)) }];
   });
 }
 
@@ -124,8 +126,10 @@ export async function removeOldLines(s: Services, stopped: () => boolean = () =>
 
 /** The oldest ones, as things stand now. A page drops only what one portion took: the next one may have another border. */
 function removePortion(s: Services, conversationId: string): number {
-  const chat = s.db.get<{ settings: string }>('SELECT settings FROM conversations WHERE id = ?', [conversationId]);
-  const before = chat && oldBefore(s.db, conversationId, json<ConversationSettings>(chat.settings, {}), s.clock.now());
+  const chat = s.db.get<{ settings: string; chat_ref: string }>('SELECT settings, chat_ref FROM conversations WHERE id = ?', [conversationId]);
+  const chatRef = chat?.chat_ref;
+  if (!chat || !chatRef) return 0;
+  const before = oldBefore(s.db, conversationId, json<ConversationSettings>(chat.settings, {}), s.clock.now());
   if (before === undefined) return 0;
   const rows = s.db.all<{ id: string; kind: Message['kind']; body: string; attachments: string; created_at: number }>(
     'SELECT id, kind, body, attachments, created_at FROM messages WHERE conversation_id = ? AND created_at < ? ORDER BY created_at LIMIT ?', [conversationId, before, PORTION]);
@@ -142,9 +146,9 @@ function removePortion(s: Services, conversationId: string): number {
     s.db.run(`DELETE FROM messages_fts WHERE rowid IN (SELECT rowid FROM messages WHERE id IN ${these})`, ids);
     s.db.run(`DELETE FROM messages WHERE id IN ${these}`, ids);
     new Feed(s.db, () => s.clock.now()).keptOld('messages', ids);
-    notes.set(OLD_GONE, conversationId, Math.max(gone, notes.get<number>(OLD_GONE, conversationId) ?? 0), s.clock.now());
-    if (ids.includes(String(read))) notes.set(OLD_READ, conversationId, read, s.clock.now());
+    notes.set(OLD_GONE, chatRef, Math.max(gone, notes.get<number>(OLD_GONE, chatRef) ?? 0), s.clock.now());
+    if (ids.includes(String(read))) notes.set(OLD_READ, chatRef, read, s.clock.now());
   });
-  s.bus.emit('messages.oldRemoved', { conversationId, before: gone });
+  s.bus.emit('messages.oldRemoved', { conversationId, chatRef, before: gone });
   return rows.length;
 }

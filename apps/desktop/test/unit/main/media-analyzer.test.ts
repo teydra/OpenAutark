@@ -51,6 +51,38 @@ test('a job: the opening shot, the scene changes and even coverage as JPEGs ≤ 
   } finally { s.temp.cleanup(); }
 });
 
+test('motion preview: one opening, a sharp cut and tiny changes four times a second, no repeat of the still half', async () => {
+  const s = analyzerSetup();
+  try {
+    const scenes: Clip['scenes'] = [[0, 40]];
+    for (let i = 0; i < 8; i++) scenes.push([2000 + i * 250, 150 + i * 9]);
+    const fileId = s.put({ ...CLIP, durationMs: 4000, scenes });
+    const part = { fileId, startMs: 0, endMs: 4000 };
+    const p = await s.analyzer.analyze({ ...part, frames: 12, adaptive: true });
+    assert.deepEqual([p.sampled, p.unchanged], [16, 7]);
+    assert.deepEqual(p.frames.map((f) => f.atMs), [125, 2125, 2375, 2625, 2875, 3125, 3375, 3625, 3875]);
+    assert.deepEqual(p.frames.map((f) => f.width), [768, 768, 192, 192, 192, 192, 192, 192, 192]);
+    assert.deepEqual(p.frames.map((f) => greyOf(f.data)), scenes.map(([, grey]) => grey));
+    const sharp = await s.analyzer.analyze({ ...part, frames: 6 });
+    assert.equal(sharp.frames.length, 6);
+    assert.ok(sharp.frames.every((f) => f.width === 768), 'explicit close look remains uniformly sharp');
+  } finally { s.temp.cleanup(); }
+});
+
+test('motion preview: even one moving spot counts; steady pictures drop out, gradual fades add up', async () => {
+  const s = analyzerSetup();
+  try {
+    const still: Clip = { ...CLIP, durationMs: 2000, scenes: [[0, 70]] };
+    const preview = (clip: Clip) => s.analyzer.analyze({ fileId: s.put(clip), frames: 12, adaptive: true });
+    const p = await preview(still);
+    assert.deepEqual([p.sampled, p.unchanged, p.frames.length], [8, 7, 1]);
+    const cursor = await preview({ ...still, cursor: true });
+    assert.deepEqual([cursor.sampled, cursor.unchanged, cursor.frames.length], [8, 0, 8]);
+    const fade = await preview({ ...still, scenes: Array.from({ length: 8 }, (_, i) => [i * 250, 70 + i]) });
+    assert.deepEqual(fade.frames.map((f) => greyOf(f.data)), [70, 73, 76]);
+  } finally { s.temp.cleanup(); }
+});
+
 test('a recording without a duration is measured by seeking to its end; a short clip gets fewer frames', async () => {
   const s = analyzerSetup();
   try {
@@ -61,6 +93,21 @@ test('a recording without a duration is measured by seeking to its end; a short 
     const short = await s.analyzer.analyze({ fileId: s.put({ width: 640, height: 360, durationMs: 300, scenes: [[0, 120]] }), frames: 12 });
     assert.equal(short.frames.length, 9);
     assert.ok(short.frames.every((frame) => frame.width === 640 && frame.height === 360), 'small videos are not scaled up');
+  } finally { s.temp.cleanup(); }
+});
+
+test('one part: its frames lie in even steps inside it, each drawn at its own moment; it ends with the video at the latest', async () => {
+  const s = analyzerSetup();
+  try {
+    const id = s.put(CLIP);
+    const part = await s.analyzer.analyze({ fileId: id, frames: 4, startMs: 2000, endMs: 4000 });
+    assert.equal(part.durationMs, 4800, 'still the whole video\'s length');
+    assert.deepEqual(part.frames.map((frame) => frame.atMs), [2250, 2750, 3250, 3750]);
+    assert.deepEqual(part.frames.map((frame) => greyOf(frame.data)), [200, 90, 90, 240]);
+    assert.deepEqual(part.frames.map((frame) => frame.scene), [false, true, false, true]);
+    const tail = await s.analyzer.analyze({ fileId: id, frames: 2, startMs: 4000, endMs: 9000 });
+    assert.deepEqual(tail.frames.map((frame) => frame.atMs), [4200, 4600]);
+    await rejectsWith(s.analyzer.analyze({ fileId: id, startMs: 4800, endMs: 6000 }), 'unavailable', /ends before this part starts/);
   } finally { s.temp.cleanup(); }
 });
 

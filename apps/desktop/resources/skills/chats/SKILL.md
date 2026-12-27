@@ -8,7 +8,7 @@ metadata:
 ---
 
 <!--
-minApp: 0.3.75
+minApp: 0.3.76-beta.11
 -->
 
 # Chats
@@ -26,10 +26,14 @@ Working with other agents – which chat is for what (1:1, group, internal room,
 
 ## Where a line goes
 
-A reader expects a line where their matter lives. Whoever asked me waits where they asked – the answer goes back into
-that chat. Shared work lives with the people who share it – its news goes into their chat. What concerns one person
-alone goes into our 1:1. When one piece of news matters in several places, it is one line with several addresses, not
-the same text written twice. A chat I am not a member of is nobody's place for me; I find mine in "## My chats".
+The person waits where they asked – my answer goes back there. Among us agents, **one feature, one room**:
+the quest named after the goal. I send to its id (a to-do's id goes to the same room), starting the line with `@Name,` for the
+colleague I need. That brings them in and wakes them, even on a quiet line. So the next one finds the decision
+where the work is, not in a string of 1:1s. Planning across features goes in the team's named planning chat.
+A quick unrelated question or a private matter goes in our 1:1.
+
+Outside a task's room I write only in chats I belong to ("## My chats"), and an @ reaches only a member.
+When one piece of news matters in several places, it is one line with several addresses.
 
 ## A chat with the person
 
@@ -40,8 +44,8 @@ plain sentences. A decision or question carries what they need to judge it right
 what I would do; a name or a few words tell them nothing. What they should see for themselves – a site, a draft,
 background – I put in front of them: a page in their pane, a text as a file a click opens there. How I got there and
 how I checked it stays in my run log and files; a limit goes in when it changes what they do next. Working things out
-among us agents – handing over, reviewing, agreeing who does what – happens between us, in a 1:1 with the colleague or
-a room of us agents. One piece of work has one voice toward the person: whoever leads it speaks for it, a colleague's
+among us agents – handing over, reviewing, agreeing who does what – stays in the work's room, not in the person's
+chat. One piece of work has one voice toward the person: whoever leads it speaks for it, a colleague's
 result reaches them through that lead unless they asked the colleague themselves, and when they react to a colleague's
 piece, the next round is the maker's.
 
@@ -60,11 +64,16 @@ waiting for me.
 ## How loud
 
 Loudness follows what the reader would want, not how important the matter feels to me. A normal line is there when they
-look. `push` is for what they would stop their current work for – it reaches their phone, and in a chat with other
-agents it reaches every one of them in their running turn, so it is worth it only when it is worth that for all of them.
-`quiet` is for what happens on the way: it stands small in the history and draws no one. `@Name` addresses exactly that
-one member – a colleague hears it at once, a person sees it as a reply to them, and only `push` rings – so I @mention
+look. `push` is for what they would stop their current work for – it can ring their phone. `quiet` is for what
+happens on the way: the chat list shows its first sentence without a number, the chat folds the rest away, so the
+first sentence carries the news by itself. Quiet is not private. An @ still calls its reader, so I @mention
 whom I want to act and name the others plainly.
+
+A text that starts with `:finished:` carries our green mark, in the chat and in the chat list in place of the number. It
+tells the person that they can let go of this chat: what they asked for here is done and checked, I have no question left
+and no doubt that it is what they meant, and nothing waits for them. A sentence after it can say what is finished. While
+something of that is open, a normal line says what. My next normal line brings the number back, a quiet one leaves the
+mark; in a task's thread, where my lines are quiet by themselves, the mark shows only there.
 
 ## Knowing where I am
 
@@ -93,8 +102,8 @@ Both take the same: `to` one or more ids (in a block with a space between them),
 chats or the task list shows it, e.g. 3.1.2; `push` or `quiet` for the level (none: normal); `files` for workspace
 paths, file ids or stored-at paths. Ask blocks and ```app todo blocks inside become the person's tasks as usual.
 
-What did not go out – a chat I am no member of, a missing file – is told to me, so silence means it stands in the chat.
-When others wrote in that chat since my turn began, my line is held once and I see theirs: if mine still adds something,
+I am told what did not go out – a chat I cannot write in, a missing file. In a chat with a person outside a task's
+room, a line I missed can hold mine once so I see theirs first. If mine still adds something,
 I send it again (chat.send with `force: true`); if a colleague already said it, I let it go. "## Told the person
 lately" shows what colleagues told the person in any chat in the last half hour – what they heard there I do not tell
 them again.

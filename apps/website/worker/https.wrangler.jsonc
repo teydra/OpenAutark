@@ -1,0 +1,12 @@
+{
+  "name": "openautark-https",
+  "main": "./https.mjs",
+  "compatibility_date": "2026-09-17",
+  "workers_dev": false,
+  "preview_urls": false,
+  "routes": [
+    { "pattern": "http://openautark.com/*", "zone_name": "openautark.com" },
+    { "pattern": "http://www.openautark.com/*", "zone_name": "openautark.com" }
+  ],
+  "observability": { "enabled": false }
+}

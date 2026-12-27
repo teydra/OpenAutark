@@ -1,7 +1,7 @@
 // Two CEOs of one company, at the door of one PC: the calls of the other's own chat with an agent. A running one stands in no
 // list of running calls, unless the person of this PC is in it with one of their devices: a live voice ends once its call has
 // left that list. A ring there shows only on a device it names. The Calls page leaves them out before its limit counts.
-// Owns: calls.live as answer and as event, and calls.recent, through the real server (rpc/ring-device.ts, rpc/own-events.ts,
+// Owns: calls.live, ring ends after reconnect, and calls.recent, through the real server (rpc/ring-device.ts, rpc/own-events.ts,
 // calls/cleared.ts). Never: who is rung (calls/live), starting or ending a call (calls/call-log.ts), or audio.
 
 import { test, type TestContext } from 'node:test';
@@ -13,7 +13,7 @@ import { SYSTEM_ID } from '../../../src/shared/ids.ts';
 import type { CallJoin, CallRecord } from '../../../src/shared/model/call.ts';
 import type { RingDevice } from '../../../src/shared/model/call-live.ts';
 import { type At, FIRST, OTTO, pc } from './ceo-pc.ts';
-import { settle, TestClient } from './s1-helpers.ts';
+import { OWNER, PHONE, settle, TestClient } from './s1-helpers.ts';
 
 const session = (at: At) => new TestClient(at.server, { kind: 'owner', agentId: OTTO });
 
@@ -76,6 +76,27 @@ for (const user of [1, 2] as const) {
     const { callId } = await rings.ring({ conversationId: at.theirs.id, agentId: OTTO, why: 'Budget', devices: [{ device: 'dev_phone', name: 'Phone', alert: 'sound' }] });
     assert.deepEqual([await live(at.window), await live(at.phone)], [[], [callId]]);
   });
+  test(`CEO ${user}: a phone that reconnects during a ring hears when another PC answers`, async (t) => {
+    const { at, call } = withCalls(t, user);
+    at.window.detach();
+    at.phone.detach(); // no listener on the server when the ring arrives
+    const row = call(at.theirs.id, 'call_far', 'user:9', {
+      ring: { by: OTTO, why: 'Budget', until: at.clock.now() + 60_000, devices: ['dev_phone'] },
+    });
+    const window = new TestClient(at.server, OWNER);
+    const phone = new TestClient(at.server, PHONE);
+    for (const client of [window, phone]) await client.call('events.subscribe', { topics: ['system'] });
+    assert.deepEqual([await live(window), await live(phone)], [[], ['call_far']]);
+    assert.deepEqual(phone.events('notify'), [], 'it learned of the ring only through calls.live');
+
+    assert.ok(writeCallRow(at.services, row, (record) => ({ ...record, ring: { ...record.ring!, answeredAt: at.clock.now() } })));
+    await settle();
+    assert.deepEqual(window.events('notify'), []);
+    assert.deepEqual(phone.events('notify').map((event) => (event.data as { call: unknown }).call), [
+      { id: 'call_far', until: 0, devices: [{ device: 'dev_phone', name: 'dev_phone', alert: 'sound' }] },
+    ]);
+  });
+
   test(`CEO ${user}: newer calls of the other CEO do not push one's own off the Calls page`, async (t) => {
     const { at, call } = withCalls(t, user);
     const over = { endedAt: at.clock.now() + 60_000 };

@@ -19,8 +19,14 @@ export const PREVIEW_LIMITS = {
   jobMs: 40 * 60_000, stallMs: 90_000, waiting: 4, maxOutputBytes: 512 * 1024 * 1024,
 } as const;
 
-/** A finished copy: the temp file main wrote it to (the runtime stores it and removes the file), its size, picture, length and type. */
+/** A one-use cut for media.view. */
+export const CLIP_LIMITS = { ms: 30_000, bytes: 8 * 1024 * 1024 } as const;
+export interface ClipRange { startMs: number; endMs: number }
+
+/** A finished copy: the runtime removes the temp file after reading it. */
 export interface VideoPreview {
+  /** A trimmed copy made for a single tool call, never a playback preview. */
+  clip?: ClipRange;
   file: string;
   size: number;
   width: number;
@@ -32,18 +38,26 @@ export interface VideoPreview {
 const FILE_ID = /^[a-f0-9]{64}$/;
 const VIDEO_MIME = /^video\/[a-z0-9][a-z0-9.+-]{0,63}$/i;
 
-export interface PreviewRequest { fileId: string; mime?: string }
+export type PreviewRequest = { fileId: string; mime?: string; clip?: ClipRange };
 
 /** The host op's arguments, checked: a blob id and an optional video MIME type. */
-export function previewRequest(input: { fileId?: unknown; mime?: unknown }): PreviewRequest {
+export function previewRequest(input: { fileId?: unknown; mime?: unknown; clip?: unknown }): PreviewRequest {
   if (typeof input.fileId !== 'string' || !FILE_ID.test(input.fileId)) throw new WorkforceError('bad_request', 'A preview needs the id of a stored video.');
   if (input.mime !== undefined && (typeof input.mime !== 'string' || !VIDEO_MIME.test(input.mime))) throw new WorkforceError('bad_request', 'A preview is made of a video.');
-  return { fileId: input.fileId, ...(typeof input.mime === 'string' ? { mime: input.mime.toLowerCase() } : {}) };
+  let clip: ClipRange | undefined;
+  if (input.clip !== undefined) {
+    const { startMs, endMs } = (input.clip ?? {}) as Partial<ClipRange>;
+    if (typeof startMs !== 'number' || typeof endMs !== 'number' || !Number.isSafeInteger(startMs) || !Number.isSafeInteger(endMs)
+        || startMs < 0 || endMs < startMs + 100 || endMs - startMs > CLIP_LIMITS.ms) throw new WorkforceError('bad_request', 'Choose a video clip of 0.1 to 30 seconds.');
+    clip = { startMs, endMs };
+  }
+  return { fileId: input.fileId, ...(clip ? { clip } : {}), ...(typeof input.mime === 'string' ? { mime: input.mime.toLowerCase() } : {}) };
 }
 
 /** What the preview page is told: the numbers it works to (it never decides them from the file). */
 export interface PreviewSpec {
   task: 'preview';
+  clip?: ClipRange;
   shortEdge: number;
   targetBitrate: number;
   minBitrate: number;
@@ -55,10 +69,10 @@ export interface PreviewSpec {
   mime: string;
 }
 
-export function previewSpec(size: number, mime: string): PreviewSpec {
+export function previewSpec(size: number, mime: string, clip?: ClipRange): PreviewSpec {
   return {
-    task: 'preview', shortEdge: PREVIEW_LIMITS.shortEdge, targetBitrate: PREVIEW_LIMITS.targetBitrate, minBitrate: PREVIEW_LIMITS.minBitrate,
-    maxBitrate: PREVIEW_LIMITS.maxBitrate, maxFps: PREVIEW_LIMITS.maxFps, maxDurationMs: PREVIEW_LIMITS.maxDurationMs, chunkBytes: PREVIEW_LIMITS.chunkBytes, size, mime,
+    task: 'preview', ...(clip ? { clip } : {}), shortEdge: clip ? 480 : PREVIEW_LIMITS.shortEdge, targetBitrate: PREVIEW_LIMITS.targetBitrate, minBitrate: PREVIEW_LIMITS.minBitrate,
+    maxBitrate: PREVIEW_LIMITS.maxBitrate, maxFps: clip ? 24 : PREVIEW_LIMITS.maxFps, maxDurationMs: PREVIEW_LIMITS.maxDurationMs, chunkBytes: PREVIEW_LIMITS.chunkBytes, size, mime,
   };
 }
 

@@ -21,7 +21,7 @@ import { fingerprint } from '../../shared/link/crypto.ts';
 import { fromSender, openJson, sealJson, toBox, type CounterCipher } from '../../shared/link/seal.ts';
 import type { Tunnel } from '../../shared/link/tunnel.ts';
 import { callSignal, type CallSignal } from '../../shared/model/call.ts';
-import { mediaRelayLogin, mediaRelays, type GuestRelays, type MediaRelay, type MediaRelayLogin } from '../../shared/model/media-relay.ts';
+import { mediaRelays, serverRelayLogin, type GuestRelays, type MediaRelay, type MediaRelayLogin } from '../../shared/model/media-relay.ts';
 import { DEFAULT_RELAY } from '../../shared/model/relay.ts';
 import { guestCode, hostOf, newToken, readGuestCode, type GuestCode } from './guest-code.ts';
 import { endpoint, identity, type Json } from './guest-endpoint.ts';
@@ -103,8 +103,8 @@ export interface HostEvents {
 
 interface Peer extends HostedGuest { cipher: CounterCipher; wire?: Tunnel; gone?: true; coming?: true; ice?: MediaRelay[]; mayWrite(): boolean; maySignal(): boolean }
 
-/** Opens a meeting to guests. Nobody is let in before `direct(true)` or `admit`. */
-export async function hostGuests(events: HostEvents, relay = DEFAULT_RELAY) {
+/** Opens a meeting to guests. Nobody is let in before `direct(true)` or `admit`. `stun`: this app's STUN servers. */
+export async function hostGuests(events: HostEvents, relay = DEFAULT_RELAY, stun: readonly string[] = []) {
   const token = newToken();
   const tries = budget(20); // whoever tries out tokens gets nowhere: 2^48 of them, two a second
   const peers = new Map<string, Peer>(); // by relay identity, which stays here
@@ -189,7 +189,7 @@ export async function hostGuests(events: HostEvents, relay = DEFAULT_RELAY) {
     else if (!company && login && Date.now() < login.until) tell(peer, { ice: login.servers });
   }
   function gotRelay(answer: Json): void {
-    const next = mediaRelayLogin(answer);
+    const next = serverRelayLogin(answer, relay, stun);
     if (next) {
       login = { servers: next.servers, until: Date.now() + next.ttl * 1000 };
       askIn(next.ttl * 750);

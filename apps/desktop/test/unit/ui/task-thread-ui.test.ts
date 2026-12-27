@@ -20,6 +20,7 @@ import type { TaskView } from '../../../src/shared/model/tasks.ts';
 import { hasThreadNews, isTaskRoom } from '../../../src/ui/chat/threads.ts';
 import { nestChats } from '../../../src/ui/chat/list-order.ts';
 import { shareChats } from '../../../src/ui/workspace/share-tab.ts';
+import { lastChatId, rememberLastChat } from '../../../src/ui/shell/navigation.ts';
 import { parseRoute, roomOpensTask } from '../../../src/ui/lib/router.ts';
 import { activeConversationId, conversations, roomOf, route, shownConversationId } from '../../../src/ui/lib/store.ts';
 import { atToastTarget } from '../../../src/ui/lib/store-events.ts';
@@ -67,6 +68,49 @@ test('a chat route to a task\'s thread opens the task (search hit, notification 
   assert.equal(roomOpensTask(at, undefined), undefined, 'not known yet: it stays until the summary says so');
   assert.equal(roomOpensTask(parseRoute('#/chat/ch_ab12cd34'), chat('ch_ab12cd34')), undefined);
   assert.equal(roomOpensTask({ view: 'tasks' }, chat(TASK, { task: true })), undefined);
+});
+
+test('the desktop remembers only my chat, and checks again on return after membership changed', (t) => {
+  const saved = Object.getOwnPropertyDescriptor(globalThis, 'localStorage');
+  const storage = new Map<string, string>();
+  Object.defineProperty(globalThis, 'localStorage', { configurable: true, value: {
+    getItem: (key: string) => storage.get(key) ?? null,
+    setItem: (key: string, value: string) => { storage.set(key, value); },
+  } });
+  const before = route.peek(), original = conversations.peek();
+  conversations.value = [];
+  route.value = { view: 'chat', id: '1.1.1' };
+  const stop = rememberLastChat();
+  t.after(() => {
+    stop();
+    route.value = before;
+    conversations.value = original;
+    if (saved) Object.defineProperty(globalThis, 'localStorage', saved);
+    else Reflect.deleteProperty(globalThis, 'localStorage');
+  });
+  assert.equal(lastChatId(), null, 'the route arrived before the chat');
+  const mine = chat('1.1.1');
+  const team = chat('team');
+  team.members[0] = { ...team.members[0], memberId: 'ag_a', kind: 'agent' };
+  const staff = chat('staff');
+  staff.members[0].memberId = 'per_1';
+  const notMine = [team, staff, chat('by-id', { readOnly: true }), chat('old', { archivedAt: 2 }), chat(TASK, { task: true })];
+  conversations.value = [mine, ...notMine];
+  assert.equal(lastChatId(), mine.id);
+  for (const other of notMine) {
+    route.value = { view: 'chat', id: other.id };
+    assert.equal(lastChatId(), mine.id, 'visiting ' + other.id + ' keeps my previous chat');
+  }
+  route.value = { view: 'tasks' };
+  const left = chat(mine.id);
+  left.members[0].leftAt = 3;
+  left.members.push({ ...team.members[0], conversationId: left.id });
+  conversations.value = [left];
+  assert.equal(lastChatId(), null, 'now an agent room');
+  for (const other of notMine) {
+    conversations.value = [{ ...other, id: left.id }];
+    assert.equal(lastChatId(), null, 'an older window could have remembered ' + other.id);
+  }
 });
 
 test('hasThreadNews: the store\'s summary of the thread says it once the store holds it', () => {

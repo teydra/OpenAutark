@@ -43,7 +43,7 @@ const TOOLS = [...HUB.map((name) => `mcp__workforce__${name}`), ...OWN].map((nam
 
 const SKILLS = ['memory', 'rich-answers', 'tasks', 'release-notes', 'briefing', 'devices', 'learning-a-field', 'publish', 'representation', 'splitting',
   'team', 'thinking-in-pieces', 'chats', 'money', 'skills', 'writing-style', 'travel-bookings'];
-const HEADER = 'model | released | overall | intelligence | Arena (people’s votes) | $ per 1M tokens in / out | paid by | note';
+const HEADER = 'model | released | takes in | overall | intelligence | Arena (people’s votes) | $ per 1M tokens in / out | paid by | note';
 const models = (rows) => `# Models
 For each piece I take as little model and effort as manages its hardest step well, rework counted. Where others build on the result, what counts is how rarely it fails.
 Benchmark figures, not our price; "–" = not measured, never zero.
@@ -51,11 +51,11 @@ ${HEADER}
 ${rows.join('\n')}
 Sources: made up for a test (CC BY 4.0).`;
 const ROWS = [
-  'Aurora Large 5.2 | 2026-11-09 | 65 (max) | 61 | 1505 | 8 / 40 | plan | for leading, hard decisions, final judgement; multimodal (pictures, files)',
-  'Aurora 5.6 | 2026-12-21 | 63 (high) | 65 | 1494 | 4 / 20 | plan | for leading and hard decisions; strong at 3D scenes and games',
-  'Aurora Mini 5.6 | 2026-12-21 | 58 (max) | 57 | 1492 | 2 / 10 | plan | for most parts of a job, not final judgement',
-  'Aurora Nano 5.5 | 2026-10-07 | 34 (high) | 35 | 1424 | 0.1 / 0.5 | plan | for simple parts with clear instructions',
-  'Borealis-6-Swift | 2026-09-22 | 28 (max) | 26 | 1441 | 0.1 / 0.5 | plan | weak overall: only bulk work and tiny pieces with an example',
+  'Aurora Large 5.2 | 2026-11-09 | pictures, sound | 65 (max) | 61 | 1505 | 8 / 40 | plan | for leading, hard decisions, final judgement',
+  'Aurora 5.6 | 2026-12-21 | pictures | 63 (high) | 65 | 1494 | 4 / 20 | plan | for leading and hard decisions; strong at 3D scenes and games',
+  'Aurora Mini 5.6 | 2026-12-21 | pictures | 58 (max) | 57 | 1492 | 2 / 10 | plan | for most parts of a job, not final judgement',
+  'Aurora Nano 5.5 | 2026-10-07 | pictures; sound on API key | 34 (high) | 35 | 1424 | 0.1 / 0.5 | plan | for simple parts with clear instructions',
+  'Borealis-6-Swift | 2026-09-22 | text only | 28 (max) | 26 | 1441 | 0.1 / 0.5 | plan | weak overall: only bulk work and tiny pieces with an example',
 ];
 const notes = '# My notes\n- The release goes out on Fridays; Alex wants one short line about it, not a report.\n- Tests run on the cloud machine when this PC is busy.';
 const skills = `# My skills

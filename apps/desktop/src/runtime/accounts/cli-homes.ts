@@ -1,7 +1,7 @@
 // CLI accounts with homes of their own (Codex, Claude Code, Kimi Code, Gemini CLI – AF-024, Grok Build – #28): adding one creates
 // <accounts>/<provider>/<id> (CODEX_HOME, CLAUDE_CONFIG_DIR, KIMI_CODE_HOME, GEMINI_CLI_HOME, GROK_HOME) and starts its sign-in. One that never
 // signed in (could not start, stopped after the wait, closed) stays the provider's one entry: the next add signs in to it
-// instead of adding another (unfinished). 16.11.2026: <accounts> (Paths.accounts) is this
+// unless it predates a removal (unfinished). 16.11.2026: <accounts> (Paths.accounts) is this
 // PC's one folder of plan logins, outside every company's data folder (<Autark Companies>/logins): one home per login,
 // shared by every company on this PC that has the same local profile (personLogins). sharedLogins lists them, whichever company made them (accounts/adoption.ts adopts
 // one a company has no row for); removing an account drops only its row – the home is the login's, not the row's; signing
@@ -19,6 +19,7 @@
 // homes' notes, whose login a home holds and the sign-out marks. Never: decides who signed in (signer.ts), signs in itself (the service's login does), deletes a home or writes into a
 // CLI's default home.
 
+import { createHash } from 'node:crypto';
 import os from 'node:os';
 import * as path from 'node:path';
 import { promises as fsp, lstatSync, readdirSync, readFileSync } from 'node:fs';
@@ -29,6 +30,7 @@ import { byAddress } from './address-home.ts';
 import { homeKey } from './company-homes.ts';
 import { claimDefault, claimHome, knownHomes, sharedWithOthers } from './home-access.ts';
 import type { AccountServiceDeps } from './service-shape.ts';
+import { isPlanProvider } from '../../shared/model/plan-roles.ts';
 import type { Account, ProviderId } from '../../shared/model/providers.ts';
 import type { Db } from '../db/database.ts';
 import { KvRepo } from '../store/kv.ts';
@@ -42,6 +44,23 @@ import { writeWholeSync } from '../devices/files/writer.ts';
 
 /** kv namespace of the sign-out marks of plans without a home of their own (a CLI's default home). */
 export const SIGNED_OUT = 'accounts.signed-out';
+const DISABLED_CHECK = 'accounts.disabled-check';
+type CheckedLogin = { id: string; createdAt: number; checkedAt?: number | null; home?: string | null; email?: string | null };
+// Only a fingerprint in this company: another row, home, address or check cannot inherit a success.
+function fingerprint({ createdAt, checkedAt, home, email }: CheckedLogin): string {
+  return createHash('sha256').update(JSON.stringify([createdAt, checkedAt, home, email])).digest('hex');
+}
+export function hasDisabledCheck(kv: KvRepo, row: CheckedLogin): boolean {
+  return row.checkedAt != null && kv.get<string>(DISABLED_CHECK, row.id) === fingerprint(row);
+}
+/** Disable replaces the state, not the login. Remember only an actual success, never a bare checked_at. */
+export function keepKeychainCheck(db: Db, account: Account, enabled: boolean, now: number): void {
+  if (account.provider !== 'claude' || account.auth !== 'cli' || (!enabled && !account.enabled && account.state === 'disabled')) return;
+  const kv = new KvRepo(db);
+  if (!enabled && account.enabled && (account.state === 'ok' || account.state === 'cooling') && account.checkedAt !== undefined && account.email?.trim()) {
+    kv.set(DISABLED_CHECK, account.id, fingerprint(account), now);
+  } else kv.delete(DISABLED_CHECK, account.id);
+}
 const NOTE = '.autark-login.json';
 
 /** The app's own note in a home of its own: whose login it is (`who`: the workspace that came with it from another PC, planWho), when the person signed out of it, and whether this person or somebody else signed in (signer.ts; 'open': a sign-in runs, `was` and `stamp` say what was here before it, `pid` and `by` which program of which company runs it). A CLI's default home has the same note elsewhere (signer.ts placeOf). */
@@ -257,12 +276,15 @@ export interface CliHomeDeps {
   /** Stores and announces an account (AccountService). */
   save(account: Account): Account;
   /** A new account row with the service's defaults (label, priority, id). */
-  blank(provider: ProviderId, patch: Partial<Account>): Account;
+  blank(provider: ProviderId, patch: Partial<Account>, after?: number): Account;
   /** The service's sign-in; `url`: the sign-in page it printed. */
   login(id: string, away: boolean, fresh?: boolean, ask?: AwayAsk): Promise<SignInStart>;
   require(id: string): Account;
-  /** Whether an entry nobody signed in to yet may take this person's next sign-in (switches.ts); without it every one may. */
+  /** Whether an entry nobody signed in to yet may take this person's next sign-in (switches.ts); without it Claude and Codex start new ones. */
   reusable?(account: Account): boolean;
+  lastRemoval?(provider: ProviderId): number;
+  /** Exclude copies still waiting for cleanup, both for offers and when choosing a home for the default login. */
+  active(logins: SharedLogin[]): SharedLogin[];
   mkdir?: (dir: string) => Promise<void>;
 }
 
@@ -289,9 +311,11 @@ export class CliHomes {
   }
 
   private async entry(provider: ProviderId, chosenLabel: string | undefined, label: string): Promise<Account> {
-    const pending = this.unfinished(provider);
+    // Check an unfinished entry against the same removal time as a new one.
+    const after = isPlanProvider(provider) ? this.deps.lastRemoval?.(provider) ?? 0 : 0;
+    const pending = this.unfinished(provider, after);
     if (pending) return this.deps.save({ ...pending, label: chosenLabel ?? pending.label });
-    const account = this.deps.blank(provider, { auth: 'cli', label, state: 'needs_login' });
+    const account = this.deps.blank(provider, { auth: 'cli', label, state: 'needs_login' }, after);
     account.home = this.homeFor(provider, account.id);
     await this.mkdir(account.home);
     return this.deps.save(account);
@@ -301,11 +325,12 @@ export class CliHomes {
    * The provider's entry added here that never signed in: still signed out, no address on it or in its home's note, no
    * sign-out mark (an entry the person signed out stays as it is) and no login file in its home.
    */
-  private unfinished(provider: ProviderId): Account | undefined {
+  private unfinished(provider: ProviderId, after: number): Account | undefined {
     const file = loginFiles(provider)[0];
     return this.deps.repo.list().find((account) => {
       if (account.provider !== provider || account.auth !== 'cli' || account.state !== 'needs_login' || account.detected || account.email || !account.home) return false;
-      if (this.deps.reusable?.(account) === false) return false;
+      if (after && account.createdAt <= after) return false;
+      if (this.deps.reusable ? !this.deps.reusable(account) : isPlanProvider(provider)) return false;
       const note = readNote(account.home);
       return !note.email && note.signedOut === undefined && !(file && loginIn(provider, loginDir(account)!, file));
     });
@@ -339,16 +364,13 @@ export class CliHomes {
     return (this.deps.mkdir ?? ((folder) => fsp.mkdir(folder, { recursive: true }).then(() => undefined)))(dir);
   }
 
-  /**
-   * A login found in the default home as its account: Codex in a home of its own with a copy of that login – the home
-   * of that login another company here runs already (its note's e-mail, no other login in it), else a new one; others as given.
-   */
+  /** Codex runs on a copy of the default login. Reuse an eligible home of that login, never one awaiting cleanup. */
   found(account: Account): Account {
     if (account.provider !== 'codex' || account.home) return account;
     const from = defaultHome('codex', this.deps.env ?? process.env, this.deps.homeDir ?? os.homedir());
     const login = from ? loginIn('codex', from, loginFiles('codex')[0])?.json : undefined;
     const used = new Set(this.deps.repo.list().flatMap((other) => (other.home ? [homeKey(other.home)] : [])));
-    const mine = personLogins(this.deps.accounts, this.deps.app).find((shared) => shared.provider === 'codex' && sameEmail(shared.email, login && loginEmail('codex', login))
+    const mine = this.eligible(personLogins(this.deps.accounts, this.deps.app)).find((shared) => shared.provider === 'codex' && sameEmail(shared.email, login && loginEmail('codex', login))
       && !used.has(homeKey(shared.home)) && sameOwner('codex', login, loginIn('codex', shared.home, loginFiles('codex')[0])?.json) !== false);
     const home = mine?.home ?? this.homeFor('codex', account.id);
     if (!this.take(home) && !mine) void this.mkdir(home).catch(() => undefined); // its sign-in runs there
@@ -356,9 +378,12 @@ export class CliHomes {
   }
 
   /** The logins to offer this company: only those its person signed in to, whoever else shares theirs with a company here (signer.ts). */
-  shared(): SharedLogin[] {
+  shared(): SharedLogin[] { return this.eligible(this.inReach()); }
+
+  private eligible(logins: SharedLogin[]): SharedLogin[] {
     const { app } = this.deps;
-    return this.inReach().filter((login) => login.signer === 'own' || (!login.signer && (!app?.companies || surelyOwn(app, login.home))));
+    const mine = logins.filter((login) => login.signer === 'own' || (!login.signer && (!app?.companies || surelyOwn(app, login.home))));
+    return this.deps.active(mine);
   }
 
   /** Current plan homes are profile-wide. Older companies can still hold their own under accounts/. */

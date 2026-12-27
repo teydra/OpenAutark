@@ -246,6 +246,7 @@ export function holdRefusal(hold: AccountHold): (typeof PLAN_REFUSALS)[PlanRefus
 export interface ModelCaps {
   vision?: boolean;
   audioIn?: boolean;
+  videoIn?: boolean;
   tools?: boolean;
   computerUse?: boolean;
   structuredOutput?: boolean;

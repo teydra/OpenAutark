@@ -24,7 +24,8 @@ const STUBS: Record<string, string> = {
   'lib/self-identity.ts': `export const selfIdentity = () => ({ name: 'Ada' });`,
   'lib/avatar.tsx': 'export const Avatar = () => null;',
   'lib/panel.tsx': 'export const Panel = (props) => props.children;',
-  'lib/router.ts': `import { signal } from '@preact/signals'; export const route = signal({ view: 'meeting', chat: 'c1' }); export const navigate = () => {}; export const closeMeetingSettings = () => {};`,
+  'lib/router.ts': `import { signal } from '@preact/signals'; export const route = signal({ view: 'meeting', chat: 'c1' }); export const navigate = () => {}; export const closeMeetingSettings = () => {}; export const back = () => {};
+    export const leaveGone = () => {}; export const showsChat = (id) => (at) => at.chat === id;`,
   'lib/session.ts': `import { signal } from '@preact/signals';
     export const session = lab.session = signal({ kind: 'owner' });
     export const can = (method) => !lab.allowed || lab.allowed.includes(method);`,

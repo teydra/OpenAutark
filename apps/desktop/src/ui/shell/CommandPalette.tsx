@@ -10,22 +10,22 @@
 // Owns: the palette dialog, ranking and keyboard navigation. Never: implements the actions' business logic.
 
 import { iosStoreTextOnly } from '../lib/store-text-only.ts';
-import { useEffect, useMemo, useRef, useState } from 'preact/hooks';
+import { computed } from '@preact/signals';
+import { useEffect, useLayoutEffect, useRef, useState } from 'preact/hooks';
 import { Icon, Dialog } from '../lib/ui.tsx';
 import type { IconName } from '../lib/ui.tsx';
 import { Marked } from '../lib/mark.tsx';
-import { chatSection } from '../../shared/text/chat-sections.ts';
-import { agents, conversations, isMobile } from '../lib/store.ts';
+import { listSection } from '../chat/archive.ts';
+import { agents, conversationMap, conversations, isMobile, shownConversationId } from '../lib/store.ts';
 import { chatTitle } from '../lib/chat-face.tsx';
 import { isTaskRoom } from '../chat/threads.ts';
 import { go, navigate } from '../lib/router.ts';
-import { can } from '../lib/session.ts';
+import { can, session } from '../lib/session.ts';
 import { platform } from '../lib/platform.ts';
 import { searchSections, visibleSections } from '../settings/sections.ts';
 import { settingsWords, useSettingsWords } from '../settings/settings-words.ts';
 import { settingsSearch } from '../settings/SettingsNav.tsx';
 import { composerFill, paletteOpen, shortcutsOpen } from '../lib/shell-state.ts';
-import { shownConversationId } from '../lib/store.ts';
 import { DESTINATIONS } from '../lib/vocab.ts';
 import { setupAgainAllowed, startSetupAgain } from '../onboarding/setup-again.ts';
 import { paletteActions } from './gates.ts';
@@ -70,13 +70,22 @@ function buildEntries(): Entry[] {
     ...setup,
     ...shortcuts,
   ];
-  const chats: Entry[] = conversations.value
-    .filter((chat) => !chat.archivedAt && chatSection(chat) !== 'system' && !isTaskRoom(chat)) // a task's room opens in its task
+  const viewer = session.value;
+  const chats = conversations.value
+    .filter((chat) => ['main', 'team'].includes(listSection(chat) ?? '') && !isTaskRoom(chat)) // none of "Archived"; a task's room opens in its task
     .sort((a, b) => (b.lastMessageAt ?? 0) - (a.lastMessageAt ?? 0))
-    .map((chat) => ({
-      id: `c:${chat.id}`, group: 'Chats', label: chatTitle(chat) || 'Untitled chat', hint: chatSection(chat) === 'team' ? 'Team activity' : undefined,
-      icon: 'chat-circle', run: () => navigate({ view: 'chat', id: chat.id }),
-    }));
+    .map((chat): Entry => {
+      const label = chatTitle(chat), section = listSection(chat);
+      return {
+        id: `c:${section}:${chat.id}`, group: 'Chats', label, hint: section === 'team' ? 'Team activity' : undefined,
+        icon: 'chat-circle', run: () => {
+          // A click can beat the next render. Recheck the viewer and the live row.
+          const now = conversationMap.peek().get(chat.id);
+          if (viewer !== session.peek() || !now || isTaskRoom(now) || listSection(now) !== section || chatTitle(now) !== label) return;
+          navigate({ view: 'chat', id: now.id });
+        },
+      };
+    });
   const agentEntries: Entry[] = agents.value
     .filter((agent) => !agent.archivedAt)
     .map((agent) => ({ id: `g:${agent.id}`, group: 'Agents', label: agent.name, hint: agent.role, icon: 'user', run: () => go.agent(agent.id) }));
@@ -131,14 +140,17 @@ function settingsHits(query: string, scored: ReadonlyArray<{ entry: Entry; s: nu
     }));
 }
 
+// Follow membership and names while open, without rebuilding every entry for each keystroke.
+const liveEntries = computed(() => paletteOpen.value ? buildEntries() : []);
+
 export function CommandPalette() {
   const open = paletteOpen.value;
   const [query, setQuery] = useState('');
-  const [active, setActive] = useState(0);
+  const [activeId, setActiveId] = useState<string>();
   const inputRef = useRef<HTMLInputElement>(null);
   const listRef = useRef<HTMLDivElement>(null);
   useEffect(() => { if (open) watchWorkStop(); }, [open]); // the brake entry knows whether work is stopped
-  const entries = useMemo(() => (open ? buildEntries() : []), [open, workStop.value?.stopped]);
+  const entries = liveEntries.value;
   const q = query.trim().toLowerCase();
   useSettingsWords(open && q !== ''); // F20: what the settings pages hold, read while the query holds text
   const scored = entries.map((entry) => ({ entry, s: score(entry, q) }));
@@ -148,20 +160,26 @@ export function CommandPalette() {
     .slice(0, q ? 40 : 14)
     .map((item) => item.entry);
 
+  // A chat may move up or disappear while selected. Enter still means that row, not its replacement.
+  const active = activeId === undefined ? 0 : results.findIndex((entry) => entry.id === activeId);
+
   // The query is cleared when the palette closes, never after it opens: an effect after opening
   // could land after the first typed characters and wipe them.
   useEffect(() => {
     if (open) requestAnimationFrame(() => inputRef.current?.focus());
-    else { setQuery(''); setActive(0); }
+    else { setQuery(''); setActiveId(undefined); }
   }, [open]);
-  useEffect(() => { setActive(0); }, [q]);
+  const firstId = results[0]?.id;
+  useLayoutEffect(() => {
+    if (open && activeId === undefined && firstId !== undefined) setActiveId(firstId);
+  }, [open, activeId, firstId]);
   useEffect(() => { listRef.current?.querySelector('[aria-selected=true]')?.scrollIntoView({ block: 'nearest' }); }, [active]);
 
   const close = () => { paletteOpen.value = false; };
   const runEntry = (entry: Entry | undefined) => { if (!entry) return; close(); entry.run(); };
   const onKeyDown = (event: KeyboardEvent) => {
-    if (event.key === 'ArrowDown') { event.preventDefault(); setActive((active + 1) % Math.max(1, results.length)); }
-    else if (event.key === 'ArrowUp') { event.preventDefault(); setActive((active - 1 + results.length) % Math.max(1, results.length)); }
+    if (event.key === 'ArrowDown') { event.preventDefault(); setActiveId(results[(active + 1) % Math.max(1, results.length)]?.id); }
+    else if (event.key === 'ArrowUp') { event.preventDefault(); setActiveId(results[(Math.max(0, active) - 1 + results.length) % Math.max(1, results.length)]?.id); }
     else if (event.key === 'Enter') { event.preventDefault(); runEntry(results[active]); }
   };
 
@@ -172,7 +190,7 @@ export function CommandPalette() {
         <Icon name="magnifying-glass" size={18} />
         <input ref={inputRef} class="palette-input" placeholder="Search" value={query} aria-label="Search commands"
           role="combobox" aria-expanded="true" aria-controls="palette-list"
-          onInput={(event) => setQuery((event.target as HTMLInputElement).value)} onKeyDown={onKeyDown} />
+          onInput={(event) => { setQuery(event.currentTarget.value); setActiveId(undefined); }} onKeyDown={onKeyDown} />
       </div>
       <div class="palette-list" id="palette-list" role="listbox" ref={listRef}>
         {results.map((entry, index) => {
@@ -182,7 +200,7 @@ export function CommandPalette() {
             <div key={entry.id}>
               {header && <div class="menu-title">{header}</div>}
               <button type="button" role="option" aria-selected={index === active} class="palette-row"
-                onMouseMove={() => { if (index !== active) setActive(index); }} onClick={() => runEntry(entry)}>
+                onMouseMove={() => { if (index !== active) setActiveId(entry.id); }} onClick={() => runEntry(entry)}>
                 <Icon name={entry.icon} size={17} />
                 <span class="palette-label"><Marked text={entry.label} query={q} /></span>
                 {entry.hint && <span class="menu-hint">{entry.hint}</span>}

@@ -5,6 +5,7 @@
 // AppShortcutsProvider that lists them under "Autark" without any setup. The sending ones run in the app's process without opening
 // it: QuickCenter starts the connection, waits for the PC and sends (QuickSend). Einfach-Runde 2 point 23: a screenshot without a
 // chosen chat is a task (tasks.addLine, kept in the inbox until it went); with a chat, and a reply, it stays a chat line.
+// "Talk to Autark" (TalkIntent.swift, iOS 18) is listed here too; it is the one action that also goes out from the App Store build.
 // Never: sends to a chat the person did not pick or use last.
 // App Store build (APP_STORE, 03.12.2026): the screenshot and reply intents only stage a draft – they open the app (openAppWhenRun),
 // need the device's own unlock (requiresLocalDeviceAuthentication) and hand a validated image / text and an explicitly picked chat
@@ -233,6 +234,8 @@ struct AutarkShortcuts: AppShortcutsProvider {
                     shortTitle: "Antwort vorbereiten", systemImageName: "text.bubble")
         AppShortcut(intent: OpenChatIntent(), phrases: ["\(.applicationName) öffnen", "Open \(.applicationName)"],
                     shortTitle: "Autark öffnen", systemImageName: "bubble.left.and.text.bubble.right")
+        AppShortcut(intent: TalkIntent(), phrases: ["Talk to \(.applicationName)", "Mit \(.applicationName) sprechen"],
+                    shortTitle: "Talk to Autark", systemImageName: "mic.circle")
     }
 #else
     static var appShortcuts: [AppShortcut] {
@@ -244,6 +247,8 @@ struct AutarkShortcuts: AppShortcutsProvider {
                     shortTitle: "Diktat", systemImageName: "mic.fill")
         AppShortcut(intent: OpenChatIntent(), phrases: ["\(.applicationName) öffnen", "Open \(.applicationName)"],
                     shortTitle: "Autark öffnen", systemImageName: "bubble.left.and.text.bubble.right")
+        AppShortcut(intent: TalkIntent(), phrases: ["Talk to \(.applicationName)", "Mit \(.applicationName) sprechen"],
+                    shortTitle: "Talk to Autark", systemImageName: "mic.circle")
     }
 #endif
 }

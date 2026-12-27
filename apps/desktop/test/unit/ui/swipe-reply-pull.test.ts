@@ -98,7 +98,7 @@ test('a touch that starts as a scroll never pulls, a cancel lets go, a message t
   const refused = swiper(false);
   refused.fire('touchstart', 100);
   refused.fire('touchmove', 200);
-  assert.equal(refused.message.attrs.get('data-reply-pull'), undefined, 'the area is open or the message cannot be answered');
+  assert.equal(refused.message.attrs.get('data-reply-pull'), undefined, 'the message cannot be answered');
 
   const edge = swiper(true);
   edge.fire('touchstart', EDGE_PX - 4);

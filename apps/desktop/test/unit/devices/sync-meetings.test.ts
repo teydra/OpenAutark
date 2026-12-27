@@ -50,6 +50,9 @@ test('a synced meeting moves once, disappears on withdrawal, and disappears agai
   clock.advance(1000);
   chats.setMembers(id, { add: [BEN] }, 'human');
   await calendars(first, first);
+  const ref = chats.get(id)?.chatRef;
+  assert.ok(ref);
+  assert.equal(ben.h.chats.get(id)?.chatRef, ref);
 
   clock.advance(1000);
   chats.update(id, { settings: { when: next } }, 'human');
@@ -74,6 +77,8 @@ test('a synced meeting moves once, disappears on withdrawal, and disappears agai
   assert.ok(old?.archivedAt);
   assert.equal(old.title, '');
   assert.equal(old.settings.when, undefined);
+  assert.equal(old.chatRef, ref, 'the open window of the former invitee can remove it');
+  assert.equal(laptop.h.chats.get(id)?.chatRef, ref);
   assert.equal(chats.get(id)?.title, 'After withdrawal');
 
   assert.equal(laptop.h.chats.get(id)?.title, '');
@@ -84,6 +89,7 @@ test('a synced meeting moves once, disappears on withdrawal, and disappears agai
   clock.advance(1000);
   chats.setMembers(id, { add: [BEN] }, 'human');
   await calendars(first, first);
+  assert.equal(ben.h.chats.get(id)?.chatRef, ref);
 
   clock.advance(1000);
   chats.archive(id);

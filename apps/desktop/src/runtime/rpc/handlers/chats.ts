@@ -15,6 +15,7 @@
 // A meeting's time (when) is set here; meetings.upcoming lists the ones ahead that the caller reads.
 // Never: business logic – it delegates to the chat service.
 
+import { checkChatTarget } from '../chat-target.ts';
 import { WorkforceError } from '../../../shared/errors.ts';
 import { HUMAN_ID } from '../../../shared/ids.ts';
 import { KEEP_TIMES, type ConversationSettings, type ConversationSummary, type KeepTime } from '../../../shared/model/chat.ts';
@@ -27,12 +28,14 @@ import { INVITED_ADD } from '../../chat/members-change.ts';
 import { chatTitleFor, memberName } from '../../chat/titles.ts';
 import { setParent } from '../../chat/children.ts';
 import { oldLines, oldRemoved } from '../../chat/old-lines.ts';
-import { membership } from '../../people/access.ts';
+import { SHARED_ROOMS, sharedRooms } from '../../chat/shared-rooms.ts';
+import { membership, readsTask } from '../../people/access.ts';
 import { saidHere } from '../../person/said.ts';
 import { asideScope } from '../../security/person-click.ts';
 import { isPersonScope } from '../../security/rpc-guard.ts';
 import { chatNeed } from '../../security/rpc-needs.ts';
 import { threadNews, threadOf } from '../../tasks/thread.ts';
+import { sidebarChat } from '../../../shared/text/chat-sections.ts';
 import { displayTitle } from '../../../shared/text/chat-names.ts';
 import { id, ids, input, isIdLike, num, onlyKeys, optBool, optId, optIds, optMemberIds, optNum, optOneOf, optText, text } from '../params.ts';
 import type { HandlerContext, HandlerTable } from '../table.ts';
@@ -118,22 +121,31 @@ function searchCaller(ctx: HandlerContext): Actor | { kind: 'agent'; id: string 
 function named(services: HandlerContext['services'], who: Actor, summary: ConversationSummary): ConversationSummary {
   const seen = who.summary(summary);
   const active = summary.members.filter((member) => member.leftAt === undefined);
+  if (summary.task) return seen; // a shared room already carries its task title, subject to the caller's task access
   const title = displayTitle(summary, active, who.id, (memberId) => memberName(services, memberId));
   return title ? { ...seen, displayTitle: title } : seen;
 }
 
 export function register(table: HandlerTable): void {
   // ---------------------------------------------------------------- chats
-  table.add('chats.list', { ...PEOPLE, params: { type: 'object', properties: { includeHidden: { type: ['boolean', 'null'] }, search: { type: ['string', 'null'], maxLength: 200 } } } }, (params, ctx) => {
+  table.add('chats.list', { ...PEOPLE, params: { type: 'object', properties: { includeHidden: { type: ['boolean', 'null'] }, search: { type: ['string', 'null'], maxLength: 200 }, rooms: { type: ['boolean', 'null'] } } } }, (params, ctx) => {
     const o = input(params);
     const who = actorOf(ctx);
+    const search = optText(o, 'search', { max: 200, allowEmpty: true });
     const chats = who.person ? personChats(ctx.services, who.person) // their chats with their counts, never an app-owned one
-      : who.listed(ctx.services.chats.list({ includeHidden: optBool(o, 'includeHidden'), search: optText(o, 'search', { max: 200, allowEmpty: true }) }));
-    return chats.map((chat) => named(ctx.services, who, chat));
+      : who.listed(ctx.services.chats.list({ includeHidden: optBool(o, 'includeHidden'), search }));
+    const roomIds = optBool(o, 'rooms') ? sharedRooms(ctx.services.db, SHARED_ROOMS, {
+      personId: who.person?.id, search, nameOf: (id) => memberName(ctx.services, id),
+    }) : [];
+    const readable = roomIds.map((id) => who.access(id)?.chat).filter((chat) => chat !== undefined);
+    const rooms = readable.length ? who.listed(ctx.services.chats.summaries(readable)) : [];
+    return [...chats, ...rooms].map((chat) => named(ctx.services, who, chat)).filter((chat) => !chat.task || chat.shared);
   });
   table.add('chats.get', { ...PEOPLE, params: { type: 'object', properties: { id: { type: ['string', 'null'], maxLength: 128 } } } }, (params, ctx) => {
     const who = actorOf(ctx);
-    return named(ctx.services, who, ctx.services.chats.summary(who.reads(id(input(params))).chat.id));
+    const access = who.reads(id(input(params)));
+    const summary = named(ctx.services, who, ctx.services.chats.summary(access.chat.id));
+    return access.readOnly ? { ...summary, readOnly: true } : summary;
   });
   table.add('chats.create', { ...PEOPLE, agent: chatNeed, params: {
     type: 'object',
@@ -181,6 +193,7 @@ export function register(table: HandlerTable): void {
     type: 'object',
     properties: {
       id: { type: ['string', 'null'], maxLength: 128 },
+      chatRef: { type: 'string', maxLength: 128 },
       title: { type: ['string', 'null'], maxLength: 120 },
       pinned: { type: ['boolean', 'null'] },
       settings: { type: ['object', 'null'] },
@@ -192,6 +205,7 @@ export function register(table: HandlerTable): void {
     const settings = settingsOf(o.settings);
     checkDeviceSettings(ctx, settings);
     const conversationId = id(o);
+    checkChatTarget(ctx.services, conversationId, o.chatRef);
     actorOf(ctx).mayAct(conversationId);
     // An invite-only meeting: who else comes in is a person's decision, never an agent's (chat/members-change.ts holds the members).
     if (settings && ['guests', 'outsideLink', 'outsideAgents'].some((key) => key in settings) && !isPersonScope(ctx.scope) && isRestricted(ctx.services.chats.get(conversationId)?.settings ?? {})) {
@@ -214,6 +228,7 @@ export function register(table: HandlerTable): void {
     description: 'A member of the organisation sets, moves or clears the time of a meeting they started and still belong to.',
     properties: {
       id: { type: 'string', maxLength: 128 },
+      chatRef: { type: 'string', maxLength: 128 },
       when: { type: ['object', 'null'], properties: { start: { type: 'number' }, end: { type: 'number' } }, required: ['start', 'end'], additionalProperties: false },
     },
     required: ['id', 'when'],
@@ -223,6 +238,7 @@ export function register(table: HandlerTable): void {
     if (!who.person) throw new WorkforceError('forbidden', 'Only organisation members use this method.');
     const o = input(params);
     const { chat, member } = who.reads(id(o));
+    checkChatTarget(ctx.services, chat.id, o.chatRef);
     if (!member || chat.createdBy !== who.id) throw new WorkforceError('forbidden', 'Only the person who started the meeting can change its time here.');
     if (!isMeeting(chat.settings)) throw new WorkforceError('bad_request', 'Only a meeting has a time.');
     const when = meetingWhen(o.when, ctx.services.clock.now());
@@ -308,10 +324,11 @@ export function register(table: HandlerTable): void {
     ctx.services.chats.remove(conversationId);
     return { ok: true };
   });
-  table.add('chats.markRead', { ...PEOPLE, params: { type: 'object', properties: { id: { type: ['string', 'null'], maxLength: 128 }, seq: { type: ['integer', 'null'], minimum: 0 }, messageId: { type: ['string', 'null'], maxLength: 128 } } } }, (params, ctx) => {
+  table.add('chats.markRead', { ...PEOPLE, params: { type: 'object', properties: { chatRef: { type: 'string', maxLength: 128 }, id: { type: ['string', 'null'], maxLength: 128 }, seq: { type: ['integer', 'null'], minimum: 0 }, messageId: { type: ['string', 'null'], maxLength: 128 } } } }, (params, ctx) => {
     const o = input(params);
     const who = actorOf(ctx);
     const { chat, member, readOnly } = who.reads(id(o));
+    checkChatTarget(ctx.services, chat.id, params.chatRef);
     if (asideScope(ctx.scope)) return { ok: true }; // 14.1.8: an agent has the app open on its own screen – the person read nothing. No error: the page would take its mark back and send it again
     // phone-local 02.12.2026: a phone that reads its local store names the newest line it read by id (its seqs are its own) – this PC's seq of it; a line not here (yet) moves nothing
     const line = optId(o, 'messageId');
@@ -325,6 +342,7 @@ export function register(table: HandlerTable): void {
     type: 'object',
     properties: {
       text: { type: ['string', 'null'], maxLength: 200 },
+      sidebar: { type: ['boolean', 'null'] },
       conversationId: { type: ['string', 'null'], maxLength: 128 },
       limit: { type: ['integer', 'null'], minimum: 1, maximum: 100 },
     },
@@ -349,9 +367,20 @@ export function register(table: HandlerTable): void {
         return { message, conversationTitle: titles.get(chatId)!, snippet };
       });
     }
+    const sidebar = !conversationId && optBool(o, 'sidebar');
     const chats = new Map<string, { title: string; from: number } | null>(); // K2: titled as the caller sees it; a person's hits from their visible time on
     const reads = (chatId: string) => {
-      if (!chats.has(chatId)) { const access = who.access(chatId); chats.set(chatId, access && (!access.readOnly || conversationId) ? { title: chatTitleFor(ctx.services, chatId, who.id), from: access.from } : null); }
+      if (!chats.has(chatId)) {
+        const access = who.access(chatId);
+        const shown = access && (!access.readOnly || conversationId) && (!sidebar ||
+          sidebarChat({ settings: access.chat.settings, members: ctx.services.chats.members(chatId) }, who.id));
+        // A company chat may be readable even though its task is not. Its title is no search result then,
+        // and the sidebar must not offer a jump through a task the reader cannot open.
+        const task = shown && who.person ? ctx.services.tasks?.get(chatId) : undefined;
+        const hiddenTask = task && who.person && !readsTask(ctx.services.db, who.id, task);
+        if (!access || !shown || (sidebar && hiddenTask)) chats.set(chatId, null);
+        else chats.set(chatId, { title: hiddenTask ? '' : task?.title ?? chatTitleFor(ctx.services, chatId, who.id), from: access.from });
+      }
       return chats.get(chatId);
     };
     // More than asked for: some are in chats this caller does not have. Another CEO's own chats are full of the same words, so
@@ -361,7 +390,7 @@ export function register(table: HandlerTable): void {
       const found = ctx.services.chats.search(query, { conversationId, limit: limit * 4, ...(without.size ? { excludeConversations: [...without] } : {}) });
       const seen = found.filter(({ message }) => { const chat = reads(message.conversationId); return !!chat && message.createdAt >= chat.from; }).slice(0, limit);
       const left = without.size;
-      if (seen.length < limit && !conversationId) for (const { message } of found) if (who.others(message.conversationId)) without.add(message.conversationId);
+      if (seen.length < limit && !conversationId) for (const { message } of found) if (sidebar ? !reads(message.conversationId) : who.others(message.conversationId)) without.add(message.conversationId);
       if (without.size === left) return seen.map(({ message, snippet }) => ({ message: who.message(message), conversationTitle: reads(message.conversationId)!.title, snippet }));
     }
   });

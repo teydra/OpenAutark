@@ -26,7 +26,7 @@ import { cp, mkdtemp, mkdir, rm } from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
-import { startRuntime, connectYes } from './lib/runtime-client.mjs';
+import { acceptOn, connectYes, startRuntime } from './lib/runtime-client.mjs';
 
 const A_ENV = { WORKFORCE_DISCOVERY_TARGETS: '127.0.0.2,127.0.0.3' };
 const B_ENV = { WORKFORCE_DISCOVERY_TARGETS: '127.0.0.3,127.0.0.2' };
@@ -109,9 +109,9 @@ test('an agent works on one PC, moves by command and finds its chats, tasks and 
   if (!peer.addresses.length) { t.skip('this machine has no address for the peer listener'); return; }
   const aId = (await live.a.client.call('remote.state')).self.deviceId;
   const bId = (await live.b.client.call('remote.state')).self.deviceId;
-  await connectYes(live.b.client, (await live.a.client.call('remote.state')).self.myId);
+  await connectYes(live.b.client, (await live.a.client.call('remote.qr')).myId.url);
   const incoming = await until(() => live.a.client.call('remote.state').then((state) => state.incoming), (list) => list.length === 1, 'the request on A');
-  await live.a.client.call('remote.decide', { id: incoming[0].id, accept: true });
+  await acceptOn(live.a.client, live.b.client, incoming[0].id);
   await until(() => status(live.a, bId), (value) => value === 'online', 'A to list B online');
   await until(() => status(live.b, aId), (value) => value === 'online', 'B to list A online');
   t.diagnostic(`linked: A ${aId}, B ${bId} (B ${bId < aId ? '<' : '>'} A)`);

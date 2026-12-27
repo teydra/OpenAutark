@@ -2,17 +2,20 @@
 // (chat/own-pair.ts). Its list row goes to nobody but its CEO, and neither does what the agent's page shows of the work in it:
 // its runs (a part's counts to the chat its split was made in too), their items, their parts, and in the running work the step, the note and the chat – there the agent only works.
 // The notice of an answer in it (person.notice) carries the answer's words, so it stays away too; that CEO's phone gets it from
-// the bus (pwa/person-push.ts).
+// the bus (pwa/person-push.ts). A call notice there says why the agent rings, so only the devices the ring names hear it and
+// its end, as in calls.live (rpc/ring-device.ts). Both notices name the devices themselves.
+// Ordinary notices and their clears follow the chat's lines.
 // Its lines go to the first CEO too, who may read a chat of the company by its id (rpc/actor.ts), never to a later one. A
 // removal passes: it names an id and nothing else. Whose a chat is is asked once and kept until that chat, a task (its room
 // has the task's id), a person or a device changes, because every line of a running turn comes by here; where nothing is told
 // apart (a member's PC, or before the numbers are given) that is asked again each time.
 // A page in that window (rpc/page-client.ts) hears no more of it than the window does.
-// Owns: that answer for one event. Never: says whose a chat is, what a call answers (rpc/actor.ts), or what an employee hears
-// (people/events.ts); an agent's own session hears what it did before, but nothing of a restricted meeting it is no member of.
 // A restricted meeting this PC's CEO is not in is kept from them on its own topic too.
+// Owns: that answer for one event, the chats a run tells of, and whether a caller may stop work for them (runs.cancel,
+// splits.stop). Never: says whose a chat is, what a call answers (rpc/actor.ts), or what an employee hears
+// (people/events.ts); an agent's own session hears what it did before, but nothing of a restricted meeting it is no member of.
 
-import type { EventName } from '../../shared/api/events.ts';
+import type { EventMap, EventName } from '../../shared/api/events.ts';
 import type { ClientScope, Topic } from '../../shared/api/protocol.ts';
 import { HUMAN_ID } from '../../shared/ids.ts';
 import type { CalendarEvent } from '../../shared/model/calendar.ts';
@@ -21,14 +24,16 @@ import { inMeeting, isRestricted } from '../../shared/model/meeting.ts';
 import { isHumanActor } from '../../shared/model/people.ts';
 import { ownChats, type OwnChats } from '../chat/own-pair.ts';
 import type { RuntimeServices } from '../contracts.ts';
+import type { Actor } from './actor.ts';
 import { showsPerson } from './page-client.ts';
+import { ringForDevice } from './ring-device.ts';
 
 const CHAT = 'chat:';
 /** What can change whose a chat is, for every chat; and for the one whose id it names. */
 const WHOSE: ReadonlySet<EventName> = new Set<EventName>(['numbers.changed', 'person.upserted', 'device.upserted']);
 const ITS_OWN: ReadonlySet<EventName> = new Set<EventName>(['conversation.upserted', 'conversation.removed', 'task.upserted', 'task.removed']);
 /** Outside a chat's own topic: the events that tell of one chat. */
-const TELLS: ReadonlySet<EventName> = new Set<EventName>(['conversation.upserted', 'run.upserted', 'run.item', 'split.upserted', 'person.notice', 'calendar.upserted']);
+const TELLS: ReadonlySet<EventName> = new Set<EventName>(['conversation.upserted', 'run.upserted', 'run.item', 'split.upserted', 'person.notice', 'notify', 'calendar.upserted']);
 /** Runs whose chat is kept: their items stream, and each names only its run, which never changes its chat. */
 const RUNS_MAX = 512;
 
@@ -53,6 +58,17 @@ export function chatsOfRun(s: Partial<Pick<RuntimeServices, 'splits'>>, run: Pic
   return [...new Set([run.conversationId, parent])].filter((chat): chat is string => !!chat);
 }
 
+/**
+ * A Stop of work for `chats`: one chat that is not another CEO's own is enough, and so is no chat at all. Else `missing` answers
+ * for a caller who does not read them, and mayAct for the first CEO, who may only read.
+ */
+export function mayStop(who: Pick<Actor, 'others' | 'access' | 'mayAct'>, chats: readonly string[], missing: () => never): void {
+  if (!chats.length || chats.some((chat) => !who.others(chat))) return;
+  const read = chats.find((chat) => who.access(chat));
+  if (read === undefined) missing();
+  else who.mayAct(read);
+}
+
 export class OwnEvents {
   private readonly services: () => RuntimeServices;
   private rule: OwnChats | null | undefined;
@@ -72,6 +88,7 @@ export class OwnEvents {
       const { meetingId } = data as CalendarEvent;
       if (meetingId) this.theirs.delete(meetingId);
     }
+    else if (event === 'chats.loaded') for (const { id } of (data as EventMap['chats.loaded']).chats) this.theirs.delete(id);
   }
 
   /** Nobody listens any more, so nothing tells what changes: the next one asks again. */
@@ -91,8 +108,14 @@ export class OwnEvents {
     if (!chats.length) return false; // e.g. a calendar row of no meeting: nobody's chat to ask about
     const own = agentId ? null : this.own();
     if (!own) return chats.some((chat) => this.shut(agentId ?? HUMAN_ID, chat));
-    // The first CEO reads another's own chat by its id, never a restricted meeting they are not in.
-    return chats.some((chat) => this.other(own, chat) && (!inChat || own.me !== HUMAN_ID || this.restricted(chat)));
+    // The first CEO reads another's own chat by its id, and hears its ordinary notices; never a restricted meeting they are not in.
+    const ordinary = event === 'notify' && !(data as EventMap['notify']).call;
+    const mayRead = (inChat || ordinary) && own.me === HUMAN_ID;
+    const kept = chats.filter((chat) => this.other(own, chat) && (!mayRead || this.restricted(chat)));
+    if (!kept.length) return false;
+    const call = event === 'notify' ? (data as EventMap['notify']).call : undefined;
+    // A ring that names this device may sound for another CEO's chat, never for a meeting without them.
+    return !call?.devices || kept.some((chat) => this.restricted(chat)) || !ringForDevice(this.services(), scope, call);
   }
 
   /** A hidden meeting can still be open in a former invitee's window. Clear it by id only. */
@@ -121,6 +144,12 @@ export class OwnEvents {
     const theirs = work.active.length ? this.theirsFor(scope) : undefined;
     const active = theirs ? withoutTheirs(work.active, theirs) : work.active;
     return active === work.active ? work : { ...work, active };
+  }
+
+  /** Apply the same rule as for individual rows, sharing the original batch when all are visible. */
+  loaded(scope: ClientScope, news: EventMap['chats.loaded']): EventMap['chats.loaded'] {
+    const chats = news.chats.filter((chat) => !this.hides(scope, 'chats', 'conversation.upserted', chat));
+    return chats.length === news.chats.length ? news : { chats };
   }
 
   /** Whether a chat is kept from a person's connection: another CEO's own, or, where nothing tells CEOs apart, a restricted meeting without their row. */

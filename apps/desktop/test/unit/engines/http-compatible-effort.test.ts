@@ -7,7 +7,7 @@ import { CompatibleEngine } from '../../../src/runtime/engines/http/compatible.t
 import { compatibleEffort, compatibleReasoning } from '../../../src/runtime/engines/http/compatible.ts';
 import { buildModel } from '../../../src/runtime/models/catalog-merge.ts';
 import { clampEffort } from '../../../src/runtime/models/efforts.ts';
-import { inputsTag } from '../../../src/runtime/models/hears.ts';
+import { takesIn } from '../../../src/runtime/models/hears.ts';
 import { Priors } from '../../../src/runtime/models/priors.ts';
 import { account, turnInput } from './fakes.ts';
 import { sendJson, sendSse, serve } from './http-fixture.ts';
@@ -78,13 +78,13 @@ test('2.1.100: a listing that names its models\' inputs (OpenRouter\'s, 22.12.20
   const listed = await new CompatibleEngine({ apiKey: async () => 'fixture-key' }).listModels(account({ provider: 'openrouter', baseUrl: `${server.url}/v1` }));
   const tags = Object.fromEntries(listed.map((row) => {
     const { caps, model } = buildModel({ provider: 'openrouter', engine: 'compatible', listed: row, priors: Priors.empty() });
-    return [model, [caps.vision, caps.audioIn, inputsTag({ engine: 'compatible', model, caps })]];
+    return [model, [caps.vision, caps.audioIn, takesIn({ engine: 'compatible', model, caps })]];
   }));
   assert.deepEqual(tags, {
-    'anthropic/claude-opus-5.6': [true, false, undefined],
-    'openai/gpt-6.3-astra': [true, true, 'hears audio'],
+    'anthropic/claude-opus-5.6': [true, false, 'pictures'],
+    'openai/gpt-6.3-astra': [true, true, 'pictures, sound'],
     'z-ai/glm-5.3': [false, false, 'text only'],
-    'google/gemini-3.8-flash': [undefined, undefined, 'hears audio'],
+    'google/gemini-3.8-flash': [undefined, undefined, 'sound'],
     'odd/list': [undefined, undefined, undefined],
   });
 });
@@ -119,3 +119,48 @@ test('effort: DeepSeek disable is limited to documented models, no aliases in ca
   assert.deepEqual(compatibleEffort('deepseek', { id: 'old-or-unknown', ...metadata }), { efforts: ['low', 'high', 'max'], wire: 'deepseek' });
   assert.deepEqual(compatibleEffort('deepseek', { id: 'deepseek-v4-pro', ...metadata }), { efforts: ['none', 'low', 'high', 'max'], wire: 'deepseek' });
 });
+
+for (const mode of ['video', 'refused', 'pictures'] as const) {
+  test('video tool result over HTTP: ' + mode, async (t) => {
+    const id = 'future/reader';
+    let turn = 0;
+    const listedVideo = mode !== 'pictures';
+    const server = await serve((req, res) => {
+      if (req.path.endsWith('/models')) {
+        sendJson(res, 200, { data: [{ id, architecture: { input_modalities: ['text', 'image', ...(listedVideo ? ['video'] : [])] } }] });
+        return;
+      }
+      turn++;
+      if (turn === 2 && mode === 'refused') {
+        sendJson(res, 400, { error: { message: 'Video data URL not supported' } });
+        return;
+      }
+      if (turn === 1 || (turn === 2 && mode === 'video')) {
+        const tool_calls = [{ index: 0, id: 'tool' + turn, type: 'function', function: { name: 'media__view', arguments: '{}' } }];
+        sendSse(res, [{ choices: [{ delta: { tool_calls }, finish_reason: 'tool_calls' }] }, '[DONE]']);
+        return;
+      }
+      sendSse(res, [{ choices: [{ delta: { content: 'ok' }, finish_reason: 'stop' }] }, '[DONE]']);
+    });
+    t.after(() => server.close());
+    const acc = account({ provider: 'openrouter', baseUrl: server.url + '/v1' });
+    const engine = new CompatibleEngine({ apiKey: async () => 'fixture-key' });
+    const [listed] = await engine.listModels(acc);
+    const model = buildModel({ provider: 'openrouter', engine: 'compatible', listed, priors: Priors.empty() });
+    assert.equal(takesIn(model), listedVideo ? 'pictures, video' : 'pictures');
+    assert.equal(takesIn(buildModel({ provider: 'compatible', engine: 'compatible', listed, priors: Priors.empty() })), 'pictures');
+    const tools = [{ name: 'media.view', description: 'Look', inputSchema: { type: 'object', properties: {} } }];
+    let calls = 0;
+    const callTool = async () => ({ content: ++calls === 1
+      ? [{ type: 'video', mime: 'video/mp4', dataBase64: 'YWJj' }]
+      : [{ type: 'text', text: 'next' }] });
+    const result = await engine.run(turnInput({ account: acc, model: id, effort: 'none', tools, callTool }).input);
+    assert.equal(result.stop, 'done', JSON.stringify(result.error));
+    const hits = server.hits('/v1/chat/completions');
+    assert.equal(hits.length, listedVideo ? 3 : 2);
+    const has = hits.map((h) => JSON.stringify(h.body).includes('data:video/mp4;base64,YWJj'));
+    assert.deepEqual(has, listedVideo ? [false, true, false] : [false, false]);
+    if (listedVideo) assert.deepEqual(hits[1].body.messages.at(-1).content.at(-1), { type: 'video_url', video_url: { url: 'data:video/mp4;base64,YWJj' } });
+    if (mode === 'refused') assert.match(JSON.stringify(hits[2].body), /Video input refused/);
+  });
+}

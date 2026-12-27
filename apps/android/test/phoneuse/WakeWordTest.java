@@ -82,6 +82,7 @@ public final class WakeWordTest {
         String screen = part(button, "    private final BroadcastReceiver lockChanged", "    private final SharedPreferences.OnSharedPreferenceChangeListener lockChoice");
         check(begins.contains("new IntentFilter(Intent.ACTION_SCREEN_OFF)") && begins.contains("filter.addAction(Intent.ACTION_SCREEN_ON);") && begins.contains("filter.addAction(Intent.ACTION_USER_PRESENT);")
                 && screen.contains("main.post(() -> { sync(); opened(); });") && part(button, "    private void sync() {", "    // ---").contains("followWake();"), "event: the screen and the lock");
+        check(screen.contains("\n            wakeRest.there("), "a press so short that the screen is dark again before followWake looks: the receiver itself ends the rest, on every one of its broadcasts");
         check(button.contains("if (Hotword.KEY.equals(key) || lock) main.post(this::followWake);"), "event: the switch and the choice for the locked phone");
         check(part(button, "        @Override public void onRecordingConfigChanged(", "\n        }").contains("followWake();") && begins.contains("registerAudioRecordingCallback(recordings, main)"),
                 "event: another app's recording, and the app's own hushed one");
@@ -353,6 +354,8 @@ public final class WakeWordTest {
         check(rests > follow.indexOf("WakeWhen state = WakeWhen.now(") && rests > 0 && rests < follow.indexOf("state.may()", rests) && rests < follow.indexOf("listen();") && !WakeWhen.RESTS.may()
                 && follow.contains("boolean left = state.may() && !interactive;"),
                 "a rest is a state that may not listen, set before anything opens or closes the microphone");
+        check(follow.indexOf("if (!left) wakeRest.ends(seen, SystemClock.uptimeMillis(), ") > rests && part(button, "    void close() {", "\n    }\n").contains("wakeRest.ends("),
+                "a rest that is not due any more, or whose service goes off, has its end in the log too, and the next one its beginning");
         check(follow.contains("state != WakeWhen.HIDDEN && state != WakeWhen.RESTS;") && follow.contains("boolean hold = wakePace.holds(now, reached, gap) && would;") && follow.contains("wakePace.rings(now, would && !gives)"),
                 "a rest holds no processor and rings no alarm for the microphone that is closed on purpose");
         check(follow.contains("if (interactive) wakeRest.there(seen, SystemClock.uptimeMillis(), \"the screen is on\");")

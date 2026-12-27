@@ -142,6 +142,8 @@ function render(next) {
     shown.classList.add('here');
   }
   const field = $('text');
+  if (view.done) { clearTimeout(typed); field.value = view.text || ''; } // sent, also by voice: what went out does not come back
+  field.readOnly = !!view.sending;
   if (document.activeElement !== field || field.value === '') field.value = view.text || '';
   if (view.look !== 'panel' && document.activeElement !== field) field.value = view.text || '';
   if (view.add && view.add.n !== added) {
@@ -352,7 +354,7 @@ let added = 0; // the last spoken words taken into the field
 let typed = 0; // main has the words while they are typed, so a page that dies does not take them along
 function keepText() {
   clearTimeout(typed);
-  typed = setTimeout(() => { if (!busy && !hearing) ask({ act: 'text', text: $('text').value }).catch(() => {}); }, 400);
+  typed = setTimeout(() => { if (!busy && !hearing && !view.sending) ask({ act: 'text', text: $('text').value }).catch(() => {}); }, 400);
 }
 
 async function post(call) {
@@ -361,7 +363,10 @@ async function post(call) {
   if (rec) await micToggle(); else if (hearing) await hearing.done; // the take's words go along
   if (busy) return; // a second tap waited for the same words
   busy = true; say(call ? 'Calling…' : 'Sending…');
-  await act({ act: 'send', text: $('text').value, call });
+  const field = $('text');
+  field.readOnly = true; // what would be typed now is neither sent nor kept
+  await act({ act: 'send', text: field.value, call });
+  field.readOnly = !!view.sending;
   busy = false;
 }
 

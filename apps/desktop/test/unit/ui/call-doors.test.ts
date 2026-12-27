@@ -106,14 +106,16 @@ test("7.1.19: a meeting's Join tapped twice joins once", async () => {
 test('7.1.19: a call to picked agents goes on in the call the sheet has opened; a call of the chat itself starts as ever', async () => {
   const started: unknown[] = [];
   const { startScoped } = await page(`export { startScoped } from './calls/call-live-store.ts';`, ['calls/call-live-store.ts'], {
-    'lib/rpc.ts rpc': { call: async () => ({ callId: 'call_7', live: { callId: 'call_7', conversationId: 'ch_calls', seq: 1 } }), on: () => () => {} },
+    'chat/call/call-target.ts scopeOrigin': () => ({ author: 'owner', chatRef: 'source' }),
+    'chat/call/call-target.ts openedTarget': async (conversationId: string, chatRef: string, author: string) => ({ conversationId, chatRef, author }),
+    'lib/rpc.ts rpc': { call: async (_method: string, params: { chatRef: string }) => ({ callId: 'call_7', chatRef: params.chatRef === 'source' ? 'returned' : undefined, live: { callId: 'call_7', conversationId: 'ch_calls', seq: 1 } }), on: () => () => {} },
     'chat/call/call-start.ts startCall': async (...args: unknown[]) => { started.push(['start', ...args]); },
     'chat/call/call-start.ts startOpened': async (...args: unknown[]) => { started.push(['opened', ...args]); },
     'chat/call/call-notices.ts liveCalls': signalOf([]), 'lib/store.ts settings': signalOf(null), 'lib/store.ts systemInfo': signalOf(null),
   }) as unknown as { startScoped(params: { conversationId: string; scope?: object }): Promise<string> };
   assert.equal(await startScoped({ conversationId: 'ch_1', scope: { kind: 'agents', agentIds: ['ag_ada'] } }), 'ch_calls');
   assert.equal(await startScoped({ conversationId: 'ch_1' }), 'ch_1');
-  assert.deepEqual(started, [['opened', 'ch_calls', 'call_7'], ['start', 'ch_1']]);
+  assert.deepEqual(started, [['opened', 'ch_calls', 'call_7', { conversationId: 'ch_calls', chatRef: 'returned', author: 'owner' }], ['start', 'ch_1']]);
 });
 
 test('a meeting with a time stands once on the page: its card under Upcoming, not again in its group', async () => {

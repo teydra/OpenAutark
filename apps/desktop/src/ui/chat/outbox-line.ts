@@ -1,12 +1,18 @@
-// On this device a queued line can outlive an app update.
-// Owns: keeping the old and current chat outbox formats readable. Never: delivery or UI changes.
-import type { ParamsOf } from '../../shared/api/methods.ts';
+// A line retained for delivery keeps its identity independently of its chat's current number.
+// Owns: the v2 storage shape and key. Never: reads the number-only 'chat:' rows (earlier-unsent.ts).
 import type { MessageLevel, SpeechMeta } from '../../shared/model/chat.ts';
 import type { TextMarks } from '../../shared/voice/marks.ts';
+import type { AttachedTake } from '../pwa/takes.ts';
 import type { Draft } from './composer/draft.ts';
 
 /** A line as the outbox keeps it until a PC has it: the sent Draft, and what goes to the PC. */
 export interface OutboxLine extends Draft {
+  /** The original author and chat. Required even for plain text and captures whose chips have not been relinked yet. */
+  recordKey: string;
+  /** Only legacy lines lack this. A new line is never shown or sent without it. */
+  chatRef?: string;
+  /** Browser-only proof of which attached captures the acknowledged message releases. */
+  recordings?: AttachedTake[];
   /** The message's id, made by this page (messages.send `clientId`). */
   id: string;
   conversationId: string;
@@ -25,36 +31,23 @@ export interface OutboxLine extends Draft {
   held?: Record<string, Blob>;
   /** The draft saves this line took over (composer/draft.ts savedRevisions): left behind by a page that ended, they are no draft. */
   draftRevisions?: string[];
-  /** Final refusal: this entry can only be handed back to the field, never delivered again. */
+  /** Final refusal, even if its author left before the answer: this entry can only be handed back to the field, never delivered again. */
   refused?: string;
+  /** An agent was using this screen. Even returning the refusal to the draft needs an explicit choice. */
+  review?: true;
+  /** It waited under an older version, which kept no author with it (earlier-unsent.ts). */
+  earlier?: true;
 }
 
-/** The entry a page before this round kept (params for the PC and a copy of the draft) – read once, then written as OutboxLine. */
-export interface EarlierLine {
-  id: string;
-  conversationId: string;
-  at: number;
-  params: ParamsOf<'messages.send'>;
-  draft: Pick<Draft, 'text' | 'secrets' | 'level' | 'replyTo' | 'marks'>;
-  dictated?: true;
-  held?: Record<string, Blob>;
-}
+export type BoundLine = OutboxLine & { chatRef: string };
 
-export const valid = (value: unknown): value is OutboxLine | EarlierLine => {
-  const line = value as Partial<OutboxLine & EarlierLine> | null;
-  if (!line || typeof line.id !== 'string' || typeof line.conversationId !== 'string' || typeof line.at !== 'number') return false;
-  return (!!line.params && !!line.draft) || (typeof line.body === 'string' && typeof line.text === 'string');
-};
+/** Separate even two authors' copies of a message id. The record key already includes the chat reference. */
+export const lineKey = (line: Pick<OutboxLine, 'recordKey' | 'id'>): string => line.recordKey + ':' + line.id;
 
-export function upgrade(value: OutboxLine | EarlierLine): OutboxLine {
-  if (!('params' in value)) return value;
-  const { params, draft } = value;
-  return {
-    id: value.id, conversationId: value.conversationId, at: value.at,
-    text: draft.text, attachments: [...(params.attachments ?? [])], secrets: draft.secrets, level: draft.level ?? 'normal',
-    ...(draft.replyTo ? { replyTo: draft.replyTo } : {}), ...(draft.marks ? { marks: draft.marks } : {}),
-    body: params.body, mentions: params.mentions ?? [], as: params.silent ? 'silent' : params.priority === 'important' ? 'important' : 'normal',
-    ...(params.speech ? { speech: params.speech } : {}), ...(params.marks ? { sentMarks: params.marks } : {}),
-    ...(value.held ? { held: value.held } : {}),
-  };
+export function valid(value: unknown): value is BoundLine {
+  const line = value as Partial<OutboxLine> | null;
+  return !!line && typeof line.id === 'string' && !!line.id && typeof line.conversationId === 'string' && typeof line.at === 'number'
+    && (line.review === undefined || (line.review === true && typeof line.refused === 'string' && !!line.refused))
+    && typeof line.chatRef === 'string' && !!line.chatRef && typeof line.recordKey === 'string' && !!line.recordKey
+    && typeof line.body === 'string' && typeof line.text === 'string' && Array.isArray(line.attachments);
 }

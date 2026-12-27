@@ -43,8 +43,8 @@ export type OptionalSnapshot = 'accounts.list' | 'usage.list';
 export const SCOPED_SNAPSHOTS = ['chats.list', 'agents.activity', 'tasks.list'] as const;
 export type ScopedSnapshot = typeof SCOPED_SNAPSHOTS[number];
 
-/** The chat snapshot: every section (main, team, system) in one list. */
-export const CHAT_LIST = { includeHidden: true } as const;
+/** The chat snapshot: every section (main, team, system) in one list, with the tasks' rooms agents share (chat/team-activity.ts). */
+export const CHAT_LIST = { includeHidden: true, rooms: true } as const;
 
 /** The to-dos asked for: todos.list's largest page (the Tasks page's calendar and the badge need them all). */
 export const TODO_LIMIT = 200;
@@ -66,6 +66,7 @@ export interface Snapshots {
   /** What finished since `finishedSince`, every level; undefined when not asked for ([] when refused). */
   finished?: TaskView[];
   drafts: Record<string, string>;
+  draftRefs?: Record<string, string>;
   secretDrafts?: Record<string, string[]>;
   /** B-082: the saved files of a draft (a kept take), only for drafts that have some. */
   draftFiles?: Record<string, Attachment[]>;
@@ -76,6 +77,8 @@ export interface Snapshots {
 
 export interface LoadOptions {
   call: LoadCall;
+  /** A PC with chat references can leave legacy, number-only drafts out of the snapshot. */
+  boundDrafts?: boolean;
   /** May this client ask for an optional snapshot? (session.ts can(); false → empty, not asked) */
   optional(method: OptionalSnapshot): boolean;
   /**
@@ -132,11 +135,12 @@ export async function loadSnapshots(options: LoadOptions): Promise<Snapshots> {
     scoped(options, 'agents.activity', undefined),
     local ? none<TaskView>() : call('todos.list', { limit: TODO_LIMIT }),
     local ? none<TaskView>() : scoped(options, 'tasks.list', { status: OPEN_STATUSES }),
-    call('ui.state'),
+    options.boundDrafts ? call('ui.state', { boundDrafts: true }) : call('ui.state'),
     since > 0 ? scoped(options, 'tasks.list', { status: ['done', 'dropped'], completedSince: since, includeSteps: true, limit: 500 }) : undefined,
   ]);
   const [accounts, usage] = await optional;
   return { settings, chats, agents, activity, todos, tasks, ...(finished ? { finished } : {}), drafts: uiState.drafts,
+    ...(uiState.draftRefs ? { draftRefs: uiState.draftRefs } : {}),
     ...(uiState.secretDrafts ? { secretDrafts: uiState.secretDrafts } : {}),
     ...(uiState.draftFiles ? { draftFiles: uiState.draftFiles } : {}), accounts: listOf(accounts), usage: listOf(usage) };
 }

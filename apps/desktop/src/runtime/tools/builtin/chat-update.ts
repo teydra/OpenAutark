@@ -21,7 +21,8 @@
 //    agents; never a default 1:1 (K1: the one chat of its pair, the person's to hide) or a chat with colleagues or outside
 //    members (they could not write there any more); one quiet line names the agent.
 //    With asked: true (the person asked for it) also the person's own chat, and in Trust AI mode (CEO 21.12.2026) one
-//    with colleagues or outside members – by this company's own agent alone; archive false brings a chat back.
+//    with colleagues or outside members – by this company's own agent alone; archive false brings a chat back, also one
+//    with a person in it that is only hidden from the list.
 //  - pinned, muted: the person's list and notifications, when they ask for it (owner 17.12.2026: the agents do this, the
 //    chat's right-click menu is gone).
 //  - keep: how long the chat keeps its messages (chat/old-lines.ts) – with a person in it on their wish (asked), in a room of
@@ -38,13 +39,17 @@ import { HUMAN_ID } from '../../../shared/ids.ts';
 import { KEEP_TIMES, REPLY_MODES, type Conversation, type KeepTime, type Member, type ReplyMode } from '../../../shared/model/chat.ts';
 import type { TaskStatus } from '../../../shared/model/tasks.ts';
 import { DIRECT_STAYS_TWO, INVITED_ADD } from '../../chat/members-change.ts';
-import { isMeeting, isRestricted } from '../../../shared/model/meeting.ts';
+import { isMeeting, isRestricted, whenOf } from '../../../shared/model/meeting.ts';
+import { dueText } from '../../context/time.ts';
+import { dayZone } from '../../day/clock.ts';
+import { hiddenWithPerson } from '../../../shared/text/chat-sections.ts';
 import { meetingTime } from './chat-meeting-time.ts';
 import { setParent } from '../../chat/children.ts';
 import { replyModeOf, setReplyMode } from '../../chat/reply-modes.ts';
 import { isTaskRoom } from '../../tasks/thread.ts';
-import { colleagueRefusal, namedMembers, scopeRefusal } from './chat-joins.ts';
-import { authorName, defineTool, internal, memberIds, resolveChat } from './util.ts';
+import { ownChats } from '../../chat/own-pair.ts';
+import { ceoAlias, colleagueRefusal, namedChoices, scopeRefusal } from './chat-joins.ts';
+import { authorName, defineTool, internal, memberIds, parseWhen, resolveChat } from './util.ts';
 
 const IDS = { type: 'array', items: { type: 'string', minLength: 1, maxLength: 200 }, minItems: 1, maxItems: 30 };
 const APP_CHAT = 'This chat belongs to the app: its members, name, lead and place in the list stay as they are.';
@@ -132,12 +137,22 @@ function rename(ctx: ToolContext, chat: Conversation, given: string, asked: bool
 }
 
 function add(ctx: ToolContext, chat: Conversation, given: string[]): Step {
-  const ids = namedMembers(ctx, memberIds({ members: given }), isRestricted(chat.settings));
-  if (typeof ids === 'string') return { refused: ids };
-  if (!ids.length) return { refused: 'Name the members to add.' };
-  const present = activeIds(ctx.services.chats.members(chat.id));
+  const named = namedChoices(ctx, memberIds({ members: given }), isRestricted(chat.settings));
+  if (typeof named === 'string') return { refused: named };
+  if (!named.length) return { refused: 'Name the members to add.' };
+  const members = ctx.services.chats.members(chat.id);
+  const present = activeIds(members);
+  // A topic that grew into a group is no longer an own chat, but its human seat has not changed.
+  const own = present.includes(HUMAN_ID) || named.some(({ id }) => id === HUMAN_ID) ? ownChats(ctx.services) : undefined;
+  const seated = own?.several && present.includes(HUMAN_ID) ? chat.settings.ownOf ?? own.of(chat, members) : undefined;
+  if (seated && seated !== HUMAN_ID && named.some(({ id, said }) => id === HUMAN_ID && !ceoAlias(said))) {
+    return nothing('Another CEO is seated here. Start a group with chat.open and name both CEOs.');
+  }
+  const ids = [...new Set(named.map(({ id }) => id === seated ? HUMAN_ID : id))];
   const joining = ids.filter((id) => !present.includes(id));
-  if (joining.includes(HUMAN_ID)) return nothing(NO_OWNER_INVITE);
+  if (joining.includes(HUMAN_ID)) return nothing(own?.several
+    ? 'A CEO is not added as the owner of a room. Start a group with chat.open and use their full name.'
+    : NO_OWNER_INVITE);
   if (joining.length && chat.settings.direct) return nothing(DIRECT_STAYS_TWO);
   if (joining.length && isRestricted(chat.settings) && chat.createdBy !== ctx.agent.id) return nothing(INVITED_ADD);
   const why = colleagueRefusal(ctx, chat, joining) ?? scopeRefusal(ctx, present, joining);
@@ -200,7 +215,7 @@ function keepFor(ctx: ToolContext, chat: Conversation, keep: KeepTime, asked: bo
 
 function archive(ctx: ToolContext, chat: Conversation, on: boolean, asked: boolean): Step {
   if (!on) {
-    if (chat.archivedAt === undefined) return { note: 'This chat is not archived.' };
+    if (chat.archivedAt === undefined && !hiddenWithPerson({ settings: chat.settings, members: ctx.services.chats.members(chat.id) })) return { note: 'This chat is not archived.' };
     ctx.services.chats.unarchive(chat.id);
     return { done: { archived: false } };
   }

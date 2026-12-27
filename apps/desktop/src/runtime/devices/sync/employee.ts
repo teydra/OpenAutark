@@ -90,6 +90,8 @@ export function asPerson<T extends Unit>(item: T, personId: string, toPerson: bo
           id: item.id, title: '', title_named: 0, space_id: null, created_by: SYSTEM_ID, pinned: 0,
           settings: WITHDRAWN, created_at: left.joined_at, updated_at: left.left_at, archived_at: left.left_at,
           members: [{ member_id: HUMAN_ID, kind: 'human', role: 'member', joined_at: left.joined_at, left_at: left.left_at }],
+          // The same reference: their window can remove it, and a draft stays for the next invitation.
+          ...(typeof row.chat_ref === 'string' ? { chat_ref: row.chat_ref } : {}),
         } };
       }
     }

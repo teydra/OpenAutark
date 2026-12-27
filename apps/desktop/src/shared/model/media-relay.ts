@@ -1,9 +1,10 @@
 // The relay for a call's sound and pictures (TURN), where two devices have no direct way to each other: a PC of the company
 // (runtime/calls/relay), else one the meeting server names (services/remote-relay/src/turn.ts). Here is its login – never
 // stored – and the check every reader does first, because it comes from another machine (the company's PC, the meeting
-// server; for a guest, the meeting's host). What runs through a relay stays encrypted between the two devices: it sees
-// their addresses and how much, never what.
-// Owns: that shape, its check and the method calls.relay (augmenting Methods). Never: asks for a login or connects.
+// server; for a guest, the meeting's host). The meeting server's answer is read for the hosts it can really hand out logins
+// for: its own, its hosted provider's, and those this app's own STUN list names (a relay of one's own answers STUN too).
+// What runs through a relay stays encrypted between the two devices: it sees their addresses and how much, never what.
+// Owns: that shape, its checks and the method calls.relay (augmenting Methods). Never: asks for a login or connects.
 
 /** One entry of RTCConfiguration.iceServers. */
 export interface MediaRelay { urls: string[]; username: string; credential: string }
@@ -38,6 +39,23 @@ export function mediaRelayLogin(answer: { servers?: unknown; ttl?: unknown }): M
   const servers = mediaRelays(answer.servers);
   const ttl = Number(answer.ttl);
   return servers.length && ttl >= MIN_TTL ? { servers, ttl: Math.min(ttl, MAX_TTL) } : undefined;
+}
+
+/** The hosted relay a meeting server gives logins for (services/remote-relay/src/turn.ts, hostedTurn). */
+const HOSTED = 'turn.cloudflare.com';
+
+declare const URL: new (input: string) => { hostname: string }; // the shared layer has no DOM types
+
+/** The host in the address of a relay, a STUN server or the meeting server, written one way ('': none). */
+function hostOf(address: string): string {
+  try { return new URL(address.replace(/^[a-z]+:(?:\/\/)?/i, 'http://')).hostname; } catch { return ''; }
+}
+
+/** The meeting server's answer as a login: `server` is its address as this app has it, `stun` this app's STUN servers. */
+export function serverRelayLogin(answer: { servers?: unknown; ttl?: unknown }, server: string, stun: readonly string[] = []): MediaRelayLogin | undefined {
+  const hosts = new Set([HOSTED, ...[server, ...stun].map(hostOf).filter(Boolean)]);
+  const servers = mediaRelays(answer.servers).map((entry) => ({ ...entry, urls: entry.urls.filter((url) => hosts.has(hostOf(url))) }));
+  return mediaRelayLogin({ servers, ttl: answer.ttl });
 }
 
 declare module '../api/methods.ts' {

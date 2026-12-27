@@ -27,6 +27,8 @@ import { soundsText, soundTagger, timeText, type SoundReport } from '../../media
 import { formatMoney } from '../../spend/ledger.ts';
 import type { ActionDescription, ToolContext, ToolOutput } from '../types.ts';
 import { FILE_ID_PROPERTY, failure, json } from '../types.ts';
+import { workspaceResource } from './files.ts';
+import { mediaCopy, mediaPath } from './media-file.ts';
 import { mediaFileId, readableMedia, untilStopped, view } from './media-common.ts';
 import { hearsHere, localHearing, soundsOf, soundsView } from './media-hearing.ts';
 import { DECODE_END_MS, LISTEN_SPAN_MS, listenPlan, listenUsd, moreAfter, type ListenPlan } from './media-listen-plan.ts';
@@ -153,39 +155,55 @@ function stoppedListen(ctx: ToolContext, job: Promise<Heard>, fileId: string, us
   return { ...failure(`${STOPPED} ${CHARGED_NOTE}`), effect: { status: 'unknown' } };
 }
 
-export const listen = defineTool<{ file: string; question: string; start?: number; end?: number }>({
+/** Paths have a file-read gate, not a provider estimate. Only a stored id can request a billed listen. */
+async function listenFile(ctx: ToolContext, given: string) {
+  const source = await mediaPath(ctx, given);
+  if ('refused' in source) return source;
+  if ('stored' in source) return readableMedia(ctx, source.stored, 'listen to');
+  if (!/^(audio|video)\//.test(source.mime)) return { refused: failure(NOT_HEARD) };
+  return mediaCopy(ctx, source.real, source.mime, 'listen to');
+}
+
+export const listen = defineTool<{ file?: string; path?: string; question: string; start?: number; end?: number }>({
   name: 'media.listen',
   oldFields: { fileId: 'file' },
-  description: 'Listens to a stored recording or video and answers my question about its sound. That can be who speaks, the tone, what happens. Without a listening model this PC returns sound tags with times and the transcript. For the words alone, media.transcribe is the tool.',
+  description: 'Listens to a stored recording or video and answers my question about its sound. Or pass a path on this PC (no pay-per-use model). Without a listening model this PC returns sound tags with times and any saved transcript. For the words alone, media.transcribe is the tool.',
   inputSchema: {
     type: 'object',
     properties: {
-      file: { ...FILE_ID_PROPERTY, description: 'The 64-character name at the end of the file\'s "stored at" path., or a media: reference with a time span.' },
+      file: { ...FILE_ID_PROPERTY, description: 'The 64-character name at the end of the file\'s "stored at" path, or a media: reference with a time span.' },
+      path: { type: 'string', minLength: 1, maxLength: 1024, description: 'A recording or video on this PC instead of file.' },
       question: { type: 'string', minLength: 1, maxLength: QUESTION_CHARS },
       start: { type: 'number', minimum: 0, maximum: 86_400, description: 'Seconds; default 0.' },
       end: { type: 'number', minimum: 0, maximum: 86_400, description: `Seconds; at most ${LISTEN_SPAN_MS / 60_000} minutes after start, and within the first ${DECODE_END_MS / 60_000} minutes unless the file is a WAV.` },
     },
-    required: ['file', 'question'], additionalProperties: false,
+    required: ['question'], additionalProperties: false,
   },
   category: 'read',
-  needs: {},
-  describe: (args, ctx) => listenAction(ctx, args),
+  needs: { files: ['path'] },
+  describe: (args, ctx) => args.path
+    ? internal(`Listen to ${clip(args.path, 70)}`, workspaceResource(ctx.services.paths.workspace, args.path))
+    : listenAction(ctx, { ...args, file: args.file ?? '' }),
   async run(args, ctx) {
-    const found = readableMedia(ctx, args.file, 'listen to');
-    if ('refused' in found) return found.refused;
-    const { info } = found;
-    const planned = planOf(ctx, info, args);
-    if ('refused' in planned) return failure(planned.refused);
+    if (Boolean(args.file) === Boolean(args.path)) return failure('Pass one of file (a stored recording or video) or path (a recording or video on this PC).');
     const question = args.question.trim();
     if (!question) return failure('Ask a question about the recording.');
+    if (ctx.signal.aborted) return failure(STOPPED);
+    const found = args.file ? readableMedia(ctx, args.file, 'listen to') : await listenFile(ctx, args.path!);
+    if ('refused' in found) return found.refused;
+    const { info } = found;
+    const planned = planOf(ctx, info, { ...args, file: args.file ?? info.fileId });
+    if ('refused' in planned) return failure(planned.refused);
     const choice = optionsOf(ctx);
     if (ctx.signal.aborted) return failure(STOPPED);
-    if (!choice?.models.length) return localHearing(ctx, info, planned, question); // G9: heard on this PC
+    const local = (why?: string) => localHearing(ctx, info, planned, question, args.path ? 'path' : 'file', why);
+    if (!choice?.models.length) return local(); // G9: heard on this PC
     // 30.11.2026: only paid use could listen and it is off – heard on this PC instead, saying why (accounts/paid-lock.ts)
-    if (!choice.free && !choice.mayPay && choice.paid.length) return localHearing(ctx, info, planned, question, PAID_OFF);
+    if (!choice.free && !choice.mayPay && choice.paid.length) return local(PAID_OFF);
+    if (args.path && !choice.free && choice.mayPay) return local('For a pay-per-use model, ask again with file: media.fileId instead of path.');
     const gate = planned.original ? undefined : hearsHere(ctx, info);
     if (gate && !gate.ok) return failure(gate.reason);
-    const usd = choice.mayPay ? listenUsd(planned.seconds) : undefined;
+    const usd = !args.path && choice.mayPay ? listenUsd(planned.seconds) : undefined;
 
     ctx.status('listening to the recording');
     const s = ctx.services;

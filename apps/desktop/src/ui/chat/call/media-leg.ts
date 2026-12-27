@@ -72,8 +72,6 @@ export class MediaLeg {
   private speaking = false;
   /** The connection that is to replace this one (`renew`). */
   private renewing: LegPeer | null = null;
-  /** How often another microphone was picked: the last pick wins, whichever opens first. */
-  private picks = 0;
   private micLevel: LevelReader | null = null;
   private voiceLevel: LevelReader | null = null;
   /** The shared voice on its way to the other people in the call. */
@@ -81,7 +79,7 @@ export class MediaLeg {
   private readonly off: Array<() => void> = [];
   /** The agents' own voices beside the shared one (F3). */
   private readonly mouths: Mouths;
-  private readonly mics = new MicLine();
+  private readonly mics: MicLine;
   private readonly micVoice = new MicVoice();
   private readonly sight: VoiceSight | undefined;
   private readonly playback: PlaybackWatch;
@@ -93,6 +91,7 @@ export class MediaLeg {
     this.deps = deps;
     this.events = events;
     this.mouths = new Mouths(callId, deps);
+    this.mics = new MicLine((constraints) => deps.mic(constraints), (next, wanted) => this.adopt(next, wanted));
     this.sight = deps.sight?.(callId);
     this.playback = new PlaybackWatch({
       now: deps.now,
@@ -131,6 +130,7 @@ export class MediaLeg {
     });
     this.going();
     microphoneIn(this.stream, true);
+    this.mics.watch(this.stream);
     const pc = d.peer();
     this.pc = pc;
     const audio = d.audio();
@@ -172,16 +172,21 @@ export class MediaLeg {
   async setInput(input: string | undefined): Promise<void> {
     rememberAudio({ input });
     if (!this.pc || this.closed || this.hung) return;
-    const pick = ++this.picks;
-    const next = await this.deps.mic(inputConstraints(input));
-    if (!await this.mics.put(this.pc, next, pick === this.picks, () => !this.closed && !this.hung)) return;
+    await this.mics.pick(input);
+  }
+
+  /** `next` takes the line and is the leg's microphone from here; false: a later pick or a hang-up, and it is closed. */
+  private async adopt(next: MediaStream, wanted: boolean): Promise<boolean> {
+    if (!await this.mics.put(this.pc, next, wanted, () => !this.closed && !this.hung)) return false;
     microphoneIn(next, true);
     microphoneIn(this.stream, false);
     for (const old of this.stream?.getAudioTracks() ?? []) old.stop();
     this.stream = next;
+    this.mics.watch(next);
     this.micLevel = this.deps.meter(next);
     this.mouths.setMic(next);
     this.mics.carry(this.pc, next);
+    return true;
   }
 
   /** Another speaker during the call (remembered for the next one too). */

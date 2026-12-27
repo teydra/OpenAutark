@@ -146,13 +146,13 @@ public final class CompanyVectorsTest {
             });
             link.connect(server.url());
             server.foundEntries = Json.write(java.util.Arrays.asList(entry(pcSeed, pc, pcCert, 2), entry(helperSeed, helper, null, 0), badBox, entry(phoneSeed, phone, phoneCert, 2), entry(pcSeed, pc, stranger, 2)));
-            List<RelayLink.Found> found = link.find(personal2);
+            List<RelayLink.Found> found = link.find(PairTarget.of(personal2));
             check(found.size() == 2 && Crypto.b64url(found.get(0).publicKey).equals(phone) && Crypto.b64url(found.get(1).publicKey).equals(pc), "a My ID: user 2's own device, then the device answering for user 2 – no device from before, no bad box, no stranger");
             check(found.get(0).cert.user == 2 && found.get(0).fingerprint.equals(Crypto.fingerprint(Crypto.fromB64url(phone))) && found.get(0).box != null, "with its certificate, fingerprint and box");
             server.foundEntries = Json.write(java.util.Arrays.asList(entry(pcSeed, pc, pcCert, 0), entry(pcSeed, pc, phoneCert, 0)));
-            found = link.find(companyId);
+            found = link.find(PairTarget.of(companyId));
             check(found.size() == 1 && found.get(0).cert.device == 1, "the Company ID: a certificate shown for another key is skipped");
-            check(link.find(personal2).isEmpty(), "a Company ID entry without `as` does not prove a My ID");
+            check(link.find(PairTarget.of(personal2)).isEmpty(), "a Company ID entry without `as` does not prove a My ID");
             server.foundEntries = Json.write(java.util.Arrays.asList(entry(pcSeed, pc, pcCert, 0), entry(helperSeed, helper, null, 0)));
             RelayLink.Found waiting = link.findKey(Crypto.fromB64url(helper));
             check(waiting != null && waiting.cert == null && waiting.fingerprint.equals(Crypto.fingerprint(Crypto.fromB64url(helper))), "a wake helper by exactly its key");

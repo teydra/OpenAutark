@@ -1,0 +1,72 @@
+// A chat's number routes a row; only its reference identifies it across number changes.
+// Owns: one reference for the same chat on every PC, its draft kept with it, and re-offering history with its parent.
+// Never: hands a draft, pending send, recording or receipt to another chat.
+
+import type { ConversationSettings } from '../../../shared/model/chat.ts';
+import { ConversationRepo } from '../../chat/conversation-repo.ts';
+import { laterKeep } from '../../chat/keep.ts';
+import { json, type Db } from '../../db/database.ts';
+import { KvRepo } from '../../store/kv.ts';
+import type { Entry, Feed } from './feed.ts';
+import type { State, Wire } from './kinds/kind.ts';
+
+/** kv: the lines of the change list, from (key) to (value), that carry a chat's reference out under the version it had. */
+const AGAIN_NS = 'sync.again';
+
+/** New chats carry a reference. A PC updating later may derive a different one (ConversationRepo.refFor),
+ * especially if the number moved. The same version and the same beginning are the same chat: a member takes the company's reference, of two
+ * company PCs the higher one stands. 'ours': the other PC has to hear this one's again. Called after the access check. */
+export function settledChat(wire: Wire, line: Entry, company: { from: boolean; self: boolean }, read: () => State | undefined): State | 'ours' | undefined {
+  if (wire.k !== 'conversations' || line.gone || wire.l <= 0 || wire.l !== line.l || wire.at !== line.at || wire.by !== line.by) return;
+  const ref = wire.s?.chat_ref;
+  if (typeof ref !== 'string' || !ref) return; // an older PC holds none
+  const here = read();
+  if (typeof here?.chat_ref !== 'string' || here.chat_ref === ref || here.created_at !== wire.s?.created_at) return;
+  if (company.from && (!company.self || ref > here.chat_ref)) return { ...here, chat_ref: ref };
+  return company.self ? 'ours' : undefined;
+}
+
+/** The row of this chat goes out once more under the version it has, also to the PC that wrote that version. */
+export function noteAgain(db: Db, feed: Feed, line: Entry, now: number): void {
+  feed.put(line.kind, line.id, line);
+  const seq = feed.latest();
+  new KvRepo(db).set(AGAIN_NS, String(seq), seq, now);
+}
+
+/** Whether `line` is such a row, noted above or by migration 159. The chat's next change is another line: its writer needs no copy. */
+export const goesAgain = (db: Db, line: Entry): boolean =>
+  line.kind === 'conversations' && new KvRepo(db).list<number>(AGAIN_NS).some((lines) => Number(lines.key) <= line.seq && line.seq <= lines.value);
+
+/** A winning row replaces the previous identity (migration 159 retires its draft), except where it is the same chat.
+ * Return true when this PC kept a later history setting. */
+export function writeChat(db: Db, row: State, existed: boolean, put: (chat: State) => void, keeps = true): boolean {
+  const id = String(row.id);
+  const here = existed ? db.get<{ settings: string; chat_ref: string; created_at: number }>('SELECT settings, chat_ref, created_at FROM conversations WHERE id = ?', [id]) : undefined;
+  const later = here && keeps && laterKeep(json<ConversationSettings>(here.settings, {}), json<ConversationSettings>(String(row.settings), {}));
+  const same = here !== undefined && here.created_at === row.created_at;
+  // An older PC sends no reference: the same number and beginning are this chat, anything else is another one.
+  const ref = typeof row.chat_ref === 'string' && row.chat_ref ? row.chat_ref
+    : same ? here.chat_ref : new ConversationRepo(db).refFor(id, Number(row.created_at));
+  if (later) row.settings = JSON.stringify(later);
+  put({ ...row, chat_ref: ref });
+  if (same && here.chat_ref !== ref) {
+    db.run(
+      `INSERT INTO drafts (conversation_id, text, attachments, updated_at, secret_ids, chat_ref)
+       SELECT conversation_id, text, attachments, updated_at, secret_ids, ? FROM held_drafts
+       WHERE conversation_id = ? AND chat_ref = ? ORDER BY updated_at DESC LIMIT 1`,
+      [ref, id, here.chat_ref],
+    );
+    db.run('DELETE FROM held_drafts WHERE conversation_id = ? AND chat_ref = ?', [id, here.chat_ref]);
+    // Committed history only. Re-sample those lines for phones; don't turn them into
+    // new edits or translate the original sender's proof in message.meta.chatRef.
+    db.run(
+      `WITH replay AS MATERIALIZED (
+         SELECT f.id, (SELECT MAX(seq) FROM feed) + ROW_NUMBER() OVER (ORDER BY f.seq) AS place
+         FROM messages m JOIN feed f ON f.kind = 'messages' AND f.id = m.id
+         WHERE m.conversation_id = ? AND f.gone = 0
+       ) UPDATE feed SET seq = replay.place FROM replay WHERE feed.kind = 'messages' AND feed.id = replay.id`,
+      [id],
+    );
+  }
+  return Boolean(later);
+}

@@ -7,19 +7,21 @@
 // Who works (`running`) is live, never stored: lib/task-map.ts lays it over from the activity.
 // Owns: these per-kind rules. Never: I/O, signals or the store itself (pwa/local-page.ts applies them).
 
-import { HUMAN_ID } from '../../shared/ids.ts';
+import { HUMAN_ID, madeAt } from '../../shared/ids.ts';
 import { callLine, previewable } from '../../shared/model/call.ts';
 import { compact, toConversation, toMember, toMessage, toTask } from '../../shared/model/from-row.ts';
 import { isMeeting } from '../../shared/model/meeting.ts';
 import type { ConversationSummary, Member, Message } from '../../shared/model/chat.ts';
 import { giverOf, type TaskView } from '../../shared/model/tasks.ts';
 import { chatSection } from '../../shared/text/chat-sections.ts';
+import { isFinished, onlyFinished } from '../../shared/text/chat-marks.ts';
 import { isSending, placedLocally } from '../lib/chat-order.ts';
 
 type Row = Record<string, unknown>;
 
-/** The kinds the page reads from its store, in the order it reads them (what a row names first). */
+/** The kinds the page reads from its store; a PC notes them before it answers a phone (runtime/devices/sync/serve.ts). */
 export const PAGE_KINDS = ['people', 'conversations', 'agents', 'tasks', 'messages', 'reads'] as const;
+export type PageKind = (typeof PAGE_KINDS)[number];
 
 /** A line as the page shows it, at its place on this phone. */
 export const lineOf = (row: Row): Message => placedLocally(toMessage(row));
@@ -67,12 +69,14 @@ function membersOf(row: Row, readAt: number): Member[] {
  * A chat's summary (the row chats.list gives, runtime/chat/service.ts) from its row and what the store holds: unread are the
  * person's lines to read after their read mark – shown, not streaming, not their own, not silent (but for the end of a task
  * they gave, as on the PC: runtime/chat/task-done-news.ts) – in a chat of the main list.
- * A read mark naming a line older than the window reads every line of the window as new (they are).
+ * A read mark can name a line that is not here: the PC does not move it when that line is deleted. Its id says when the line
+ * was written, so what stood before it stays read, and a line older than the window leaves every line of the window new.
  */
 export function chatOf(row: Row, facts: ChatFacts): ConversationSummary {
   const stored = facts.lines.filter((line) => !isSending(line));
   const read = facts.readId ?? readIdOf(row);
-  const at = stored.findIndex((line) => line.id === read); // counted by place in the list: lines of one tick share their time
+  let at = stored.findIndex((line) => line.id === read); // counted by place in the list: lines of one tick share their time
+  if (at < 0 && read) { const made = madeAt(read) ?? 0; at = stored.findLastIndex((line) => line.seq < made); }
   const readAt = stored[at]?.seq ?? 0;
   const members = membersOf(row, readAt);
   const newest = stored[stored.length - 1];
@@ -84,7 +88,8 @@ export function chatOf(row: Row, facts: ChatFacts): ConversationSummary {
     return !!task && (giverOf(task) === HUMAN_ID || !!task.ledger.givers?.includes(HUMAN_ID));
   };
   const unread = counts ? stored.slice(at + 1).filter((line) => (!line.silent || news(line)) && line.state !== 'streaming' && line.authorId !== HUMAN_ID && !callLine(line)) : [];
-  const important = unread.filter((line) => line.priority === 'important').length;
+  const room = facts.tasks.get(String(row.id));
+  const important = unread.filter((line) => line.priority === 'important' && !isFinished(line)).length;
   return compact({
     ...toConversation(row),
     lastSeq: newest?.seq ?? 0,
@@ -92,9 +97,15 @@ export function chatOf(row: Row, facts: ChatFacts): ConversationSummary {
     members,
     unread: unread.length,
     ...(important ? { importantUnread: important } : {}),
+    ...(onlyFinished(unread) ? { finished: true as const } : {}),
     openTasks: facts.openTasks,
-    ...(facts.tasks.has(String(row.id)) ? { task: true as const } : {}),
+    ...(room ? { task: true as const, ...(members.length && members.every((member) => member.kind === 'agent') && sharedBy(stored) ? { shared: true as const, displayTitle: room.title } : {}) } : {}),
   });
+}
+
+/** Two or more agents wrote text among `lines` – the PC's rule (runtime/chat/shared-rooms.ts) over the lines this phone holds. */
+function sharedBy(lines: readonly Message[]): boolean {
+  return new Set(lines.filter((line) => line.kind === 'text' && line.authorKind === 'agent').map((line) => line.authorId)).size >= 2;
 }
 
 /** The person's read mark as the chat's row carries it (its members' read_id – the 'reads' unit is newer when there is one). */

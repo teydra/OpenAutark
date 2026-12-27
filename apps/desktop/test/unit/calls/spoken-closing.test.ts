@@ -177,8 +177,12 @@ test('no order, or none the model hears: the words are read as ever, and the ord
 test('nobody is asked while somebody still speaks, or for the answer to a question back', async () => {
   await said({ words: `${TEXT} Send it.`, amid: true }, hears('send', 'Send it.'));
   assert.equal(asked.length, 0);
-  await said({ words: 'Anna Meyer, and send it to her tasks', asked: { action: 'call', among: ['c-meyer', 'c-maier'] } }, hears('send', 'send it'));
+  const open = { action: 'call' as const, among: ['c-meyer', 'c-maier'] };
+  await said({ words: 'Anna Meyer, and send it', asked: open }, hears('send', 'send it'));
   assert.equal(asked.length, 0);
+  // an answer that ends like an order to the tasks is looked at: that order is no answer
+  await said({ words: 'Anna Meyer, and send it to her tasks', asked: open }, hears('send', 'send it'));
+  assert.equal(asked.length, 1);
 });
 
 test('a locked phone holds what an order would send, unless every reading calls it harmless', async () => {

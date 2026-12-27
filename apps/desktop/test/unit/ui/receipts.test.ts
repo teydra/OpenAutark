@@ -65,10 +65,15 @@ test('2.1.34: a phone holds no cursor of an agent (readSeq 0, its own line numbe
   assert.equal(receiptFor({ ...message, seq: 1_766_000_000_000, mentions: ['ag_here', 'ag_here2'] }, phone, here, here, seen), 'seen');
 });
 
-test('2.1.34: `seen` adds nothing to a line that has not reached the agent\'s device, or whose agent runs elsewhere', () => {
-  const everyone = () => true;
-  assert.equal(receiptFor(message, [member('ag_here')], () => false, here, everyone), 'sent', 'not on its device: one tick, whatever `seen` says');
-  assert.equal(receiptFor(message, [member('ag_far')], () => true, here, everyone), 'delivered', 'an agent on another PC: the cursor here says nothing');
+test('2.1.34: `seen` adds nothing to a line that has not reached the agent\'s device', () => {
+  assert.equal(receiptFor(message, [member('ag_here')], () => false, here, () => true), 'sent', 'not on its device: one tick, whatever `seen` says');
+});
+
+test('26.1.15: an agent on another PC – its cursor here says nothing, what its own PC answered (`seen`) does', () => {
+  const far = [member('ag_far', { readSeq: 9 })];
+  assert.equal(receiptFor(message, far, () => true, here), 'delivered', 'the cursor here is a copy');
+  assert.equal(receiptFor(message, far, () => true, here, (id) => id === 'ag_far'), 'seen');
+  assert.equal(receiptFor(message, [member('person', { kind: 'human' })], () => true, here, () => true), 'delivered', 'a person is no agent: no model call');
 });
 
 test('3.1.185: an agent that runs on this device is not "reached" without a receipt – one tick; the receipt makes two', () => {
