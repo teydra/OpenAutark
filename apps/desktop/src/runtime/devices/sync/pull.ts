@@ -32,7 +32,7 @@ import { Unreadable, type Changed, type Kind, type Peer, type State, type Wire }
 import { followMoves, switchTo, takeLists } from './lists.ts';
 import { Looks } from './looks.ts';
 import { asksWithPlan } from './plan-owner.ts';
-import { afterPage, othersNext, POSITION_NS, positionOf, stillAsked, type Position } from './position.ts';
+import { othersNext, positionOf, savePage, type Position } from './position.ts';
 import { sameWho, servePage, whoOf, wireOf, type Ask, type Page, type Who } from './serve.ts';
 import { Stuck } from './stuck.ts';
 import { needsSwitch } from './switch.ts';
@@ -405,17 +405,12 @@ export class DeviceSync {
       if (moves !== this.feed.moves) { chats.news = true; continue; } // ids moved meanwhile, and this answer names the old ones: once more from the same place, the chats first again
       const from = this.peer(id) ?? peer;
       const own = this.self()?.user;
-      const samePerson = own?.n === from.user.n;
       const failed = await this.apply(page.rows, from, position.first, answered);
       if (!current()) return []; // the run after it asks from the saved position
       if (page.rows.some((row) => row?.k === 'devices' || row?.k === ASSIGNED)) keepOne(this);
       chats.wrote();
-      // Never pass a row without also saving every card we still need, including those beyond the next request.
-      const { next, done } = this.s.db.tx(() => {
-        const at = this.s.clock.now();
-        const result = afterPage(position, page, failed, { kv, peer: id, at, most: this.pageSize, lacking, samePerson, chatsFirst: order.chatsFirst, still: stillAsked(own, from) });
-        kv.set(POSITION_NS, id, result.next, at);
-        return result;
+      const { next, done } = savePage(this.s.db, position, page, failed, {
+        kv, at: this.s.clock.now(), most: this.pageSize, lacking, own, from, chatsFirst: order.chatsFirst,
       });
       position = next;
       if (done && (followed || !asksWithPlan(page.rows, failed))) break;

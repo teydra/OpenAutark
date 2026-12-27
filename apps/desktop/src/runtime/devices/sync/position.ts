@@ -47,7 +47,7 @@ export function othersNext(kv: KvRepo, peer: string, at: number): void {
 }
 
 /** Whether what waits to be asked for again of `peer`'s PC still is. */
-export const stillAsked = (own: UserEntry | undefined, peer: Peer) => ([kind]: readonly [string, string]): boolean =>
+const stillAsked = (own: UserEntry | undefined, peer: Peer) => ([kind]: readonly [string, string]): boolean =>
   // A page waiting at a change of role can still name agents from that one-time request (agentSetup).
   kind !== 'agents' || own?.role !== 'ceo' || peer.user.role !== 'member';
 
@@ -85,6 +85,20 @@ export function positionOf(kv: KvRepo, peer: Peer, people: readonly string[], ow
   if (!saved.deviceUse && own?.role === 'ceo' && peer.user.role === 'ceo') asks.push(['settings', 'profile.deviceUse']);
   const again = !saved.back && own?.role === 'ceo' && peer.user.role !== 'ceo';
   return { ...saved, agentSetup, ...(turn ? { planTurn: turn } : {}), ...(again ? { after: 0 } : {}), ownRow: true, cleared: true, terms: true, back: true, deviceUse: true, plans: true, retry: [...asks, ...saved.retry.filter(stillAsked(own, peer))] };
+}
+
+/** Never advance past a row without also saving every card we still need, including those beyond the next request. */
+export function savePage(db: Db, was: Position, page: Page, failed: Position['retry'], options: {
+  kv: KvRepo; at: number; most: number; lacking: LackingCards; own: UserEntry | undefined; from: Peer; chatsFirst?: boolean;
+}): { next: Position; done: boolean } {
+  const { kv, at, most, lacking, own, from, chatsFirst } = options;
+  return db.tx(() => {
+    const result = afterPage(was, page, failed, {
+      kv, at, most, lacking, chatsFirst, peer: from.id, samePerson: own?.n === from.user.n, still: stillAsked(own, from),
+    });
+    kv.set(POSITION_NS, from.id, result.next, at);
+    return result;
+  });
 }
 
 /** The failed and skipped lines have first claim on the next request. When they do not all fit (including a link to
