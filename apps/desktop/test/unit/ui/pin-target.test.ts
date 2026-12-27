@@ -84,6 +84,9 @@ test('the shell keeps the original chat of every talking session through a chang
   const first = { id: 'a', conversationId: 'ch_other', chatRef: 'other', status: 'listening' as const, listening: true };
   const second = { id: 'b', conversationId: 'ch_pin', chatRef: 'pin', status: 'responding' as const, listening: false };
   assert.equal(voiceChats(first)[0].chatRef, 'other');
+  const published = { ...second, roomPublished: 'shown-at-the-tap' };
+  assert.equal(voiceChats(published)[0].roomPublished, published.roomPublished);
+  assert.equal(voiceChats(first, [first, published])[1].roomPublished, published.roomPublished);
   voiceSessions.value = voiceChats(first, [first, second]);
   route.value = { view: 'chat', id: 'ch_pin' };
   browserPages.value = [page];
