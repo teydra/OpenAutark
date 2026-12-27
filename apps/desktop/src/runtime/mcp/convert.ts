@@ -52,6 +52,7 @@ export function toCallResult(output: ToolOutput): McpCallResult {
   const content: McpContent[] = [];
   for (const part of output.content ?? []) {
     if (part.type === 'text') { if (part.text) content.push({ type: 'text', text: part.text }); }
+    else if (part.type === 'video') content.push({ type: 'text', text: '[clip not sent on this connection; use media.view without video]' });
     else if (part.dataBase64) content.push({ type: part.type, data: part.dataBase64, mimeType: part.mime });
   }
   const isError = Boolean(output.isError);

@@ -32,7 +32,7 @@ export const TASKS = { audio: audioPage, image: imagePage } as const;
  * new picture is presented, with its media time; `frameCallbacks: false` = they never fire (a
  * window that presents nothing).
  */
-export interface Clip { width: number; height: number; durationMs: number; scenes: Array<[number, number]>; recording?: boolean; lagMs?: number[]; frameCallbacks?: boolean }
+export interface Clip { width: number; height: number; durationMs: number; scenes: Array<[number, number]>; recording?: boolean; cursor?: boolean; lagMs?: number[]; frameCallbacks?: boolean }
 
 /** A minimal JPEG: SOI, a comment segment, a baseline frame header of the size, EOI. */
 export function jpeg(width: number, height: number, comment = ''): Uint8Array<ArrayBuffer> {
@@ -119,6 +119,8 @@ class FakeVideo implements PageVideo {
     for (const callback of waiting) callback(Date.now(), { mediaTime: at });
   }
 
+  cursor(): number { return this.clip?.cursor ? Math.floor(this.shown * 4) % 64 : -1; }
+
   /** The grey of the scene in the presented picture. */
   grey(): number {
     let grey = 0;
@@ -152,18 +154,21 @@ export class FakeCanvas implements PageCanvas {
   /** Each rectangle filled: its colour and x, y, width, height. */
   readonly fills: Array<{ style: string; rect: number[] }> = [];
   private grey = 0;
+  private cursor = -1;
   getContext() {
     const paint = {
       imageSmoothingEnabled: false, imageSmoothingQuality: 'low', fillStyle: '#000000',
       fillRect: (...rect: number[]) => { this.fills.push({ style: paint.fillStyle, rect }); },
       drawImage: (image: unknown, ...place: number[]) => {
         this.draws.push({ image, place });
-        if (image instanceof FakeVideo) this.grey = image.grey();
+        if (image instanceof FakeVideo) { this.grey = image.grey(); this.cursor = image.cursor(); }
         else this.drawn = pictureOf(image);
       },
-      getImageData: (_x: number, _y: number, width: number, height: number) => ({
-        data: new Uint8ClampedArray(width * height * 4).fill(this.drawn ? (this.drawn.alpha ? 0 : 255) : this.grey),
-      }),
+      getImageData: (_x: number, _y: number, width: number, height: number) => {
+        const data = new Uint8ClampedArray(width * height * 4).fill(this.drawn ? (this.drawn.alpha ? 0 : 255) : this.grey);
+        if (this.cursor >= 0) data.fill(255, this.cursor * 4, this.cursor * 4 + 3);
+        return { data };
+      },
     };
     return paint;
   }

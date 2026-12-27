@@ -35,8 +35,8 @@ export function messageIdFor(conversationId: string, clientId: string | undefine
   return `msg_${createHash('sha256').update(`${conversationId}\n${clientId}`).digest('hex').slice(0, 32)}`;
 }
 
-/** What counts as unread for a reader (twice its id): not silent, not streaming, not its own, no call's line (3.1.91). */
-const UNREAD_SQL = `(silent = 0 OR ${taskDoneNewsSql('messages', '?')}) AND state != 'streaming' AND author_id != ? AND NOT ${CALL_LINE_SQL}`;
+/** What counts as unread for a reader (twice its id), over `messages`: not silent, not streaming, not its own, no call's line (3.1.91). */
+export const UNREAD_SQL = `(silent = 0 OR ${taskDoneNewsSql('messages', '?')}) AND state != 'streaming' AND author_id != ? AND NOT ${CALL_LINE_SQL}`;
 /** What a person sees: a non-silent line that is no call's, or a call's own item (3.1.91). */
 const VISIBLE_SQL = `((silent = 0 AND NOT ${CALL_LINE_SQL}) OR ${CALL_ITEM_SQL})`;
 

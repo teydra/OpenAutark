@@ -82,6 +82,7 @@ export class OwnEvents {
   heard(event: EventName, data: unknown): void {
     if (WHOSE.has(event)) this.forget();
     else if (ITS_OWN.has(event)) this.theirs.delete((data as { id: string }).id);
+    else if (event === 'chats.loaded') for (const { id } of (data as EventMap['chats.loaded']).chats) this.theirs.delete(id);
   }
 
   /** Nobody listens any more, so nothing tells what changes: the next one asks again. */
@@ -122,6 +123,12 @@ export class OwnEvents {
     const own = work.active.length && showsPerson(scope) ? this.own() : null;
     const active = own ? withoutTheirs(work.active, (chat) => this.other(own, chat)) : work.active;
     return active === work.active ? work : { ...work, active };
+  }
+
+  /** Apply the same rule as for individual rows, sharing the original batch when all are visible. */
+  loaded(scope: ClientScope, news: EventMap['chats.loaded']): EventMap['chats.loaded'] {
+    const chats = news.chats.filter((chat) => !this.hides(scope, 'chats', 'conversation.upserted', chat));
+    return chats.length === news.chats.length ? news : { chats };
   }
 
   /** Whether a chat is another CEO's own, for a connection of `scope`; undefined: nothing is kept from it. */

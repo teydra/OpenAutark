@@ -7,14 +7,13 @@
 // the reserved CON, PRN, AUX, NUL, COM1–9, LPT1–9 get "_"); leading dots stay (.git, .env). A taken name gets " (2)":
 // the finished file or folder is put in place by the one writer of the file engine under the root send:<id>'s rule
 // 'never overwrite' (devices/files/writer.ts placeFile, placeFolder).
-// Owns: the landing place, names, and the free space there. Never: reads a piece, writes outside the landing folder, or
-// replaces a file that was there.
+// Owns: the landing place and names (the free space there: files/room.ts). Never: reads a piece, writes outside the landing
+// folder, or replaces a file that was there.
 
-import { stat, statfs } from 'node:fs/promises';
+import { stat } from 'node:fs/promises';
 import path from 'node:path';
 import type { RuntimeServices } from '../contracts.ts';
 import { HUMAN_ID, SYSTEM_ID } from '../../shared/ids.ts';
-import { exists } from './basics.ts';
 
 const RESERVED = /^(con|prn|aux|nul|com[0-9]|lpt[0-9])$/i;
 
@@ -53,17 +52,4 @@ export async function landing(services: RuntimeServices, ask: LandingAsk, fromNa
   try { if (services.security) verdict = services.security.check({ agentId, capability: 'write', path: wanted, fingerprint: '' }); } catch { verdict = 'ask'; }
   if (verdict !== 'open') return { dir: inbox, note: `Changing files in ${wanted} is closed to me on ${here}, so it went into inbox/${box}/ there.` };
   return { dir: wanted };
-}
-
-/** Free bytes on the disk of `dir` (its nearest existing folder); undefined when the system does not say. */
-export async function freeBytes(dir: string): Promise<number | undefined> {
-  let probe = dir;
-  while (!await exists(probe)) { const up = path.dirname(probe); if (up === probe) return undefined; probe = up; }
-  try { const fs = await statfs(probe); return Number(fs.bavail) * Number(fs.bsize); } catch { return undefined; }
-}
-
-/** Bytes in words ("1.4 GB", "820 MB"). */
-export function sizeText(bytes: number): string {
-  const gb = bytes / 1024 ** 3;
-  return gb >= 1 ? `${gb.toFixed(1)} GB` : `${Math.max(1, Math.round(bytes / 1024 ** 2))} MB`;
 }

@@ -44,7 +44,7 @@ export const RESERVED = ('gotcha autark teydra openautark sarah admin administra
   + 'cohere nvidia apple amazon nova cloudflare perplexity').split(' ');
 
 /** Crawlers and link previews: never a voice, so /do/ turns them away. Tools that open a page for somebody are not in here. */
-export const NOT_A_VOICE = /googlebot|google-extended|googleother|bingbot|gptbot|oai-searchbot|claudebot|claude-searchbot|perplexitybot|ccbot|applebot|amazonbot|meta-externalagent|facebookexternalhit|bytespider|duckduckbot|yandex|baiduspider|ahrefsbot|semrushbot|mj12bot|dotbot|slackbot|discordbot|telegrambot|twitterbot|linkedinbot|whatsapp|skypeuripreview|embedly|pinterest/i;
+export const NOT_A_VOICE = /indexer|crawler|spider|googlebot|google-extended|googleother|bingbot|gptbot|oai-searchbot|claudebot|claude-searchbot|perplexitybot|ccbot|applebot|amazonbot|meta-externalagent|facebookexternalhit|bytespider|duckduckbot|yandex|baiduspider|ahrefsbot|semrushbot|mj12bot|dotbot|slackbot|discordbot|telegrambot|twitterbot|linkedinbot|whatsapp|skypeuripreview|embedly|pinterest/i;
 
 /** How a command keeps its hyphens in an address: one + in a part, and every - of that part is a hyphen. */
 export const HYPHENS = 'Hyphens inside a command? Then write + between ALL words, up to the next /: after+npm+ci+--force+it+still+fails   Keep the dot in 5.1. For && write %26%26.';

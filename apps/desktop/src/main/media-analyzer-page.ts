@@ -71,6 +71,7 @@ export interface PageSpec {
   task: 'keyframes'; samples: number; edge: number; quality: number; grid: number; waitMs: number; lookMs: number; budgetMs: number; deadlineMs: number;
   /** Only this part of the video is sampled (clipped to the video's end); none = all of it. */
   range?: { startMs: number; endMs: number };
+  tinyEdge?: number;
 }
 
 /** B-058: the page functions of the other tasks (served with this one; tests pass them too). */
@@ -123,11 +124,13 @@ export async function analyzerPage(env: PageEnv = globalThis as unknown as PageE
     small.width = grid;
     small.height = grid;
     const sketch = small.getContext('2d', { willReadFrequently: true });
+    let colors: ArrayLike<number> = [];
     /** The small grey signature of the picture the video shows now. */
     const signature = (): Float32Array => {
       if (!sketch) throw new Error(stage);
       sketch.drawImage(video, 0, 0, grid, grid);
       const pixels = sketch.getImageData(0, 0, grid, grid).data;
+      if (spec.tinyEdge) colors = pixels;
       const grey = new Float32Array(grid * grid);
       for (let p = 0; p < grey.length; p++) grey[p] = 0.299 * pixels[p * 4] + 0.587 * pixels[p * 4 + 1] + 0.114 * pixels[p * 4 + 2];
       return grey;
@@ -222,8 +225,22 @@ export async function analyzerPage(env: PageEnv = globalThis as unknown as PageE
 
     stage = 'seek';
     if (!sketch) throw new Error(stage);
-    const count = Math.max(1, Math.min(spec.samples, Math.floor(span * 30)));
-    const samples: Array<{ atMs: number; change: number; dark: boolean }> = [];
+    const count = Math.max(1, Math.min(spec.samples, spec.tinyEdge ? Math.ceil(span * 4) : Math.floor(span * 30)));
+    // Compare with the last distinct picture so a gradual fade adds up. Use local RGB differences too:
+    // a cursor on an otherwise still desktop, or a switch between two colors of the same grey.
+    let reference: ArrayLike<number> | undefined;
+    const unchanged = () => {
+      if (!reference) return false;
+      let total = 0;
+      let spots = 0;
+      for (let p = 0; p < colors.length; p += 4) {
+        const delta = Math.max(Math.abs(colors[p] - reference[p]), Math.abs(colors[p + 1] - reference[p + 1]), Math.abs(colors[p + 2] - reference[p + 2]));
+        if (delta >= 50 || (delta >= 18 && ++spots >= 2)) return false;
+        total += delta;
+      }
+      return total < colors.length / 4 * 3;
+    };
+    const samples: Array<{ atMs: number; change: number; dark: boolean; still?: boolean }> = [];
     let previous: Float32Array | null = null;
     for (let i = 0; i < count; i++) {
       const seconds = from + (span * (i + 0.5)) / count;
@@ -234,24 +251,28 @@ export async function analyzerPage(env: PageEnv = globalThis as unknown as PageE
         sum += grey[p];
         if (previous) diff += Math.abs(grey[p] - previous[p]);
       }
-      samples.push({ atMs: Math.round(seconds * 1000), change: previous ? Math.min(1, diff / (grey.length * 255)) : 1, dark: sum / grey.length < 16 });
+      const still = !!spec.tinyEdge && unchanged();
+      if (!still) reference = colors;
+      samples.push({ ...(still ? { still } : {}), atMs: Math.round(seconds * 1000), change: previous ? Math.min(1, diff / (grey.length * 255)) : 1, dark: sum / grey.length < 16 });
       previous = grey;
     }
     const facts = { durationMs: Math.max(1, Math.round(duration * 1000)), width: video.videoWidth, height: video.videoHeight, samples };
-    const picked = await (await post('samples', JSON.stringify(facts), 'application/json')).json() as { times: number[] };
+    const picked = await (await post('samples', JSON.stringify(facts), 'application/json')).json() as { times: number[]; tiny?: number[] };
 
-    const scale = Math.min(1, spec.edge / Math.max(video.videoWidth, video.videoHeight));
     const canvas = env.document.createElement('canvas');
-    canvas.width = Math.max(1, Math.round(video.videoWidth * scale));
-    canvas.height = Math.max(1, Math.round(video.videoHeight * scale));
     const paint = canvas.getContext('2d');
     if (!paint) throw new Error(stage);
     for (const atMs of picked.times) {
       stage = 'seek';
       await seek(atMs / 1000);
+      const tiny = picked.tiny?.includes(atMs);
+      const edge = tiny && spec.tinyEdge ? spec.tinyEdge : spec.edge;
+      const scale = Math.min(1, edge / Math.max(video.videoWidth, video.videoHeight));
+      canvas.width = Math.max(1, Math.round(video.videoWidth * scale));
+      canvas.height = Math.max(1, Math.round(video.videoHeight * scale));
       paint.drawImage(video, 0, 0, canvas.width, canvas.height);
       stage = 'encode';
-      const jpeg = await new Promise<Blob | null>((resolve) => canvas.toBlob(resolve, 'image/jpeg', spec.quality));
+      const jpeg = await new Promise<Blob | null>((resolve) => canvas.toBlob(resolve, 'image/jpeg', tiny ? 0.48 : spec.quality));
       if (!jpeg) throw new Error(stage);
       await post(`frame?at=${atMs}`, await jpeg.arrayBuffer(), 'image/jpeg');
     }

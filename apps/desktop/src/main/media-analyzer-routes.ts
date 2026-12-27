@@ -24,6 +24,7 @@ import { body, hiddenJob, jobRoute, parseJson, readBody, status, streamBlob, typ
 const HOST = 'media-analyzer';
 export const ANALYZER_ORIGIN = `wf-file://${HOST}`;
 const JOB_ROUTE = /^\/job\/(\d{1,9})\/(spec|video|samples|frame|pcm|image|done|fail)?$/;
+const TINY_EDGE = 192;
 /** Waits for a seek's picture (media-analyzer-page.ts header): ≤ 1.5 s for a presented frame, ≥ 80 ms per look without frame callbacks, 4 s of looking again per job. */
 const PAGE_SPEC = { edge: KEYFRAME_LIMITS.edge, quality: 0.82, grid: 24, waitMs: 1500, lookMs: 80, budgetMs: 4000, deadlineMs: KEYFRAME_LIMITS.jobMs - 5000 };
 const MAX_JSON_BYTES = 64 * 1024;
@@ -70,6 +71,7 @@ export type Job = HiddenJob<JobResult> & {
   facts?: VideoFacts;
   /** Set when samples arrive, before their body is read: concurrent posts cannot both pass. */
   sampling: boolean;
+  tiny?: Set<number>;
   picks?: Map<number, boolean>; // atMs → chosen for a scene change
   /** Picked moments a frame was posted for, reserved before its body is read (each moment once). */
   taken: Set<number>;
@@ -121,7 +123,7 @@ function specOf(job: Job): PageSpec | AudioSpec | ImageSpec {
   if (task.kind === 'audio') return audioSpec(task.request, job.size, job.mime);
   if (task.kind === 'image') return imageSpec(task.request, job.mime);
   const range = partOf(task.request);
-  return { task: 'keyframes', ...PAGE_SPEC, edge: frameEdge(job), samples: samplesFor(task.request), ...(range ? { range } : {}) };
+  return { task: 'keyframes', ...PAGE_SPEC, ...(task.request.adaptive ? { grid: 64, tinyEdge: Math.min(frameEdge(job), TINY_EDGE) } : {}), edge: frameEdge(job), samples: samplesFor(task.request), ...(range ? { range } : {}) };
 }
 
 /** The page's signatures → the moments to draw (once per job, even when posted at the same time). */
@@ -137,7 +139,8 @@ async function samples(job: Job, request: Request, asked: KeyframeRequest): Prom
   const picks = picksFor(asked, facts.samples);
   job.facts = facts;
   job.picks = new Map(picks.map((pick) => [pick.atMs, pick.scene]));
-  return json({ times: picks.map((pick) => pick.atMs) });
+  if (asked.adaptive) job.tiny = new Set(picks.filter((p) => p.tiny).map((p) => p.atMs));
+  return json({ times: picks.map((pick) => pick.atMs), ...(job.tiny ? { tiny: [...job.tiny] } : {}) });
 }
 
 /** One JPEG at a picked moment: once each (even when posted at the same time), ≤ 1.5 MB, its frame header within the edge. */
@@ -149,7 +152,7 @@ async function frame(job: Job, request: Request, at: string): Promise<Response> 
   const bytes = await readBody(request, MAX_FRAME_BYTES);
   if (job.settled) return status(410); // done, failed or timed out while the body was read
   const size = bytes ? jpegSize(bytes) : null;
-  const edge = frameEdge(job);
+  const edge = job.tiny?.has(atMs) ? Math.min(TINY_EDGE, frameEdge(job)) : frameEdge(job);
   if (!bytes || !size || size.width > edge || size.height > edge) {
     job.finish(failure(job, 'encode'));
     return status(400);
@@ -205,7 +208,11 @@ async function done(job: Job, request: Request): Promise<Response> {
   }
   const facts = job.facts;
   if (!facts || !job.frames.length) job.finish(new WorkforceError('unavailable', 'No frame could be taken from this video.'));
-  else job.finish({ durationMs: facts.durationMs, width: facts.width, height: facts.height, frames: [...job.frames].sort((a, b) => a.atMs - b.atMs) });
+  else job.finish({
+    durationMs: facts.durationMs, width: facts.width, height: facts.height,
+    frames: [...job.frames].sort((a, b) => a.atMs - b.atMs),
+    ...(job.tiny ? { sampled: facts.samples.length, unchanged: facts.samples.filter((s) => s.still).length } : {}),
+  });
   return status(204);
 }
 

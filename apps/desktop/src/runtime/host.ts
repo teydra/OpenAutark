@@ -4,7 +4,7 @@
 // Never: lets the runtime import `electron` – everything Electron-specific comes through here.
 
 import type { AppInfo, DecodedAudio, HostOps, ImageRegion, Keyframes, NormalizedImage, PowerEvent } from '../shared/api/host-bridge.ts';
-import type { VideoPreview } from '../shared/model/video-preview.ts';
+import type { PreviewRequest, VideoPreview } from '../shared/model/video-preview.ts';
 import type { SideBrowserCall, SideBrowserResult } from '../shared/model/side-browser.ts'; // B-055
 import type { CompanyStart } from '../shared/model/companies.ts'; // B-078
 
@@ -16,7 +16,7 @@ export interface HostMedia {
    * With `startMs` and `endMs` (both or none) `frames` pictures spread evenly over that part instead.
    * Rejects with a user-safe WorkforceError (format not supported, no picture, a part past the end, timeout, busy).
    */
-  keyframes(input: { fileId: string; mime?: string; frames: number; edge?: number; startMs?: number; endMs?: number }): Promise<Keyframes>;
+  keyframes(input: { fileId: string; mime?: string; frames: number; edge?: number; adaptive?: boolean; startMs?: number; endMs?: number }): Promise<Keyframes>;
   /**
    * B-058 G6: any recording or video the window can decode (blob id) as 16 kHz mono PCM16, from `startMs`
    * for at most `maxMs` (AUDIO_DECODE_LIMITS; a long MP3/OGG/WebM is read only up to the span, MP4/M4A/MOV
@@ -37,7 +37,7 @@ export interface HostMedia {
    * (shared/model/video-preview.ts) – written by main's hidden preview window to a temp file of main's own; the caller stores it and removes the
    * file. Missing on hosts without app windows. Rejects with a user-safe WorkforceError (not supported, too long, no encoder, timeout, busy).
    */
-  preview?(input: { fileId: string; mime?: string }): Promise<VideoPreview>;
+  preview?(input: PreviewRequest): Promise<VideoPreview>;
 }
 
 export interface HostCapture {

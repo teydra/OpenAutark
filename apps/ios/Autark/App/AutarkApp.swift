@@ -15,6 +15,7 @@ struct AutarkApp: App {
     /// in the background for them: the handler is set before any scene exists.
     init() {
         QuickBridge.handler = { command in await QuickCenter.handle(command) }
+        TalkBridge.stop = { keep in await TalkCenter.shared.stop(keep: keep) }
     }
     @Environment(\.scenePhase) private var scenePhase
 

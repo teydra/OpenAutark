@@ -1,6 +1,6 @@
 // "Hey Autark" on the PC (src/main/float-hey.ts): the listener with the phone's own net and clips – only the words at the
 // start of an utterance act, made-up sounds start nothing, a locked PC hears nothing, and only the order to send to
-// Tasks sends by voice.
+// Tasks and "Moonwalk, …" send by voice.
 // Owns: these assertions. Never: a microphone, a speech model or a real person.
 
 import { test } from 'node:test';
@@ -48,6 +48,18 @@ test('the phone\'s clips: only "Hey Autark" at the start acts', async (t) => {
   }
   assert.ok(rig.said.some((words) => /^call peter/i.test(words)), rig.said.join(' | '));
   t.diagnostic(`${rig.said.length} acted of ${clips.length} clips`);
+});
+
+test('the name alone and "Hey Alter" never open the PC microphone for a follow-up', async () => {
+  const sound = pcm('vctk-3.wav');
+  for (const text of ['Autark.', '„AUTARK!“', 'Hey Alter!', 'hey,   ALTER…']) {
+    const rig = listener(() => text);
+    await play(rig.ear, sound);
+    assert.deepEqual([rig.heard.length, rig.listens, rig.said], [1, [], []], text);
+  }
+  const rig = listener(() => 'Autark, call Peter');
+  await play(rig.ear, sound);
+  assert.deepEqual([rig.listens, rig.said], [[], ['Call Peter']]);
 });
 
 test('a bare "Hey Autark" waits for the request', async () => {
@@ -158,6 +170,25 @@ test('a question back or a stop keeps what was said as the draft', async () => {
 });
 
 const PANEL: Partial<FloatView> = { look: 'panel' };
+
+test('"Moonwalk, …" goes to the tasks by itself, and never takes an older draft along', async () => {
+  const words = 'Moonwalk, open the page with the prices', order: SpokenCommand = { kind: 'note', text: words, tasks: true };
+  const alone = await spoken(words, order);
+  assert.deepEqual([alone.sent, alone.text, alone.called], [[words], '', []]);
+  const visible = await spoken(words, order, { shows: PANEL });
+  assert.deepEqual(visible.bare, [true], 'an older screenshot or recording stays');
+  for (const shows of [PANEL, {}]) { // in sight or not
+    const drafted = await spoken(words, order, { draft: 'the offer for Peter', shows });
+    assert.deepEqual([drafted.sent, drafted.text, drafted.acts], [[], `the offer for Peter ${words}`, ['text', 'open']]);
+    assert.match(drafted.notes[0]!, /draft is still open/);
+  }
+  const failed = await spoken(words, order, { sends: false });
+  assert.deepEqual([failed.text, failed.acts.at(-1)], [words, 'open']); // not lost
+  const late = await spoken(words, order, { overtaken: () => true });
+  assert.deepEqual([late.sent, late.text], [[], words]);
+  const held = await spoken(words, { ...order, hold: true });
+  assert.deepEqual([held.sent, held.text], [[], words]);
+});
 
 test('the order to send to Tasks sends the draft and what was said, and only that order', async () => {
   const both = await spoken('buy milk, send it to my tasks', { kind: 'send', text: 'buy milk', tasks: true }, { draft: 'and bread', shows: PANEL });

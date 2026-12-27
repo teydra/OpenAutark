@@ -9,7 +9,7 @@ import { client, cloudEnv, names, option } from './cloud.mjs';
 // Opened because a person or an agent asked for it right now. These count as readers.
 const AI = /ChatGPT-User|Claude-User|Claude-Code|Perplexity-User|MistralAI-User|Gemini-Deep-Research|DuckAssistBot|meta-externalfetcher/i;
 // Collects for itself. These do not count.
-const CRAWLER = /bot\b|crawl|spider|slurp|preview|externalhit|monitor|scan|Googlebot|GPTBot|ClaudeBot|CCBot|Bytespider/i;
+const CRAWLER = /bot\b|crawl|indexer|spider|slurp|preview|externalhit|monitor|scan|Googlebot|GPTBot|ClaudeBot|CCBot|Bytespider/i;
 const NUMBER = /^\/([1-9]\d{0,8})(?:\.md|\.json)?$/;
 
 const QUERY = `query ($zone: string!, $host: string!, $from: Time!, $to: Time!, $after: string!) { viewer { zones(filter: { zoneTag: $zone }) {

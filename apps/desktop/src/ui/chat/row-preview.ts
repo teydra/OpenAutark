@@ -7,7 +7,8 @@
 // agents work the line says who and what in the chat header's own words (`live`: live-text.ts liveStatus over the chat's
 // running runs – "Manager: running a command, Ava: running a command +2", '' while nobody works; one source for who is
 // working), otherwise it stays empty.
-// Owns: the line's text. Never: markup, fetching older messages.
+// While a linked device's chats come in, a row keeps its line and time until its place changes too (rowLine).
+// Owns: which line a row stands for, and its text. Never: markup, fetching older messages.
 
 import { callRecord, callState } from '../../shared/model/call.ts';
 import type { ConversationSummary, Message } from '../../shared/model/chat.ts';
@@ -17,7 +18,28 @@ import { callLost } from './call/call-away.ts';
 import { previewText } from '../../shared/text/chat-names.ts';
 import { finishedWords, firstSentence, isFinished, isNote } from '../../shared/text/chat-marks.ts';
 import { plainPreview, time } from '../lib/format.ts';
-import { newestLine, newestNote } from '../lib/store.ts';
+import { chatsLoading, conversationMap, isSending, messages, newestLine, newestNote } from '../lib/store.ts';
+
+/** The line each row stood for when it was last drawn, by the row as the store holds it: a chat that changed is a new row. */
+const stood = new WeakMap<ConversationSummary, { last: Message | undefined; note: Message | undefined }>();
+
+/**
+ * The line a row stands for: its chat's newest. While the PC takes in a linked device's chats (chatsLoading) the lines come one
+ * by one and the rows all at once, so a row keeps its line, as that line is now, until the row itself is a new one. What the
+ * person sends shows at once.
+ */
+export function rowLine(chat: ConversationSummary, showNote = false): Message | undefined {
+  const newest = newestLine(chat.id), row = conversationMap.value.get(chat.id) ?? chat;
+  const before = chatsLoading.value && stood.get(row);
+  if (before && !(newest && isSending(newest))) {
+    const line = (showNote && before.note) || before.last;
+    const now = line && messages.get(chat.id)?.peek().find((held) => held.id === line.id);
+    if (now || !line || !isSending(line)) return now ?? line; // a page loaded meanwhile may lack it; one that was not sent after all is gone
+  }
+  const note = newestNote(chat.id);
+  stood.set(row, { last: newest, note });
+  return (showNote && note) || newest; // a quiet message can supply the words, never the time
+}
 
 /** A line's words in the row: a silent message says its first sentence, a finished one its words (the row's green mark is the sign). */
 function lineText(line: Message): string {
@@ -30,7 +52,7 @@ function lineText(line: Message): string {
 export function rowPreview(chat: ConversationSummary, nameOf: (id: string) => string | undefined, live?: () => string): string {
   const showNote = !chat.unread || chat.finished; // beside a number stands the line it counts
   // The phone's first screen has only the summary. A live line always wins over a saved preview.
-  const last = (showNote ? newestNote(chat.id) : undefined) ?? newestLine(chat.id) ?? (showNote ? chat.note : undefined) ?? chat.last;
+  const last = rowLine(chat, showNote) ?? (showNote ? chat.note : undefined) ?? chat.last;
   if (chat.draft) return `Draft: ${plainPreview(chat.draft, 120)}`;
   if (!last) return '';
   const call = callRecord(last); // 3.1.91: a call is one item – "Call ended · 0:48", never one of its lines

@@ -25,7 +25,7 @@ import type { Settings } from '../../../src/shared/model/system.ts';
 import { parseWav } from '../../../src/shared/voice/wav.ts';
 
 const ID = 'a'.repeat(64);
-/** A file may hold this much in the tests of a take too long for one (the app: 300 MB, nearly three hours of WAV). */
+/** A file may hold this much in the tests of a take too long for one (the app with an older PC: 300 MB, nearly three hours of WAV). */
 const SMALL_FILE = 20 * 1024 * 1024;
 
 function setup(options: { text?: string; transcribeError?: unknown; openGate?: Promise<void>; heard?: (call: number) => unknown; offline?: boolean; direct?: boolean; cutter?: DictationDeps['cutter']; most?: number } = {}) {
@@ -64,7 +64,7 @@ function setup(options: { text?: string; transcribeError?: unknown; openGate?: P
     ...(options.cutter ? { cutter: options.cutter } : {}),
   };
   return {
-    dictation: new Dictation(deps, options.most), log, uploads, befores, held, dropped, notices,
+    dictation: new Dictation(deps, options.most === undefined ? undefined : () => options.most!), log, uploads, befores, held, dropped, notices,
     speak: (seconds: number) => listeners.at(-1)!(new Float32Array(16_000 * seconds).fill(0.25), 16_000),
     /** `ms` of microphone blocks (32 ms each) at `level`. */
     say: (ms: number, level = 0.25) => { for (let at = 0; at < ms; at += 32) listeners.at(-1)!(new Float32Array(512).fill(level), 16_000); },

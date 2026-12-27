@@ -4,9 +4,15 @@
 // give no answer; a phone and a PC; who is asked nothing; what a ticket is good for.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
+import { writeFileSync } from 'node:fs';
+import path from 'node:path';
+import { listCompanies } from '../../../src/runtime/root/companies.ts';
 import { folderOf } from '../../../src/shared/model/companies.ts';
 import { phoneScope } from '../../../src/runtime/devices/phones/scope.ts';
 import { comesBack, stillIn } from '../../../src/ui/settings/connect-text.ts';
+import { LOCAL_USERS_ON } from '../../../src/shared/model/local-user-picker.ts';
+import { createLocalUser, usersApart } from '../../../src/runtime/root/local-users.ts';
+import { createForLocalUser } from '../../../src/runtime/root/profiles.ts';
 import { askElsewhere, FIRST, listed, loopback, OWNER, owner, Phone, pressRemove, SHOP, twoPcs, WINERY, withBea } from '../company/account-rig.ts';
 import { settle, type Dev } from '../company/rig.ts';
 
@@ -48,6 +54,17 @@ test('Remove names the other companies of the person that have the phone, and th
   b1.company.remove(Phone.pub(phone.keys.get(b1.company.keys.pub()!)!));
   await settle(20);
   assert.deepEqual((await askElsewhere(one, a1Dir, id))!.companies.map(({ name }) => name), [WINERY], 'one it was removed from is not named');
+});
+
+test("another user's company of the same name does not change what the person's own is called", async (t) => {
+  usersApart.on = true;
+  t.after(() => { usersApart.on = LOCAL_USERS_ON; });
+  const { one, a1Dir, id } = await inBoth('else-namesake');
+  const app = one.app(a1Dir);
+  const other = createForLocalUser(app, { profileId: createLocalUser(app, 'Kim').id, company: SHOP });
+  writeFileSync(path.join(one.dir(other), 'settings.json'), JSON.stringify({ profile: { name: 'Kim', company: SHOP } }));
+  assert.equal(listCompanies(app).filter(({ label }) => label === SHOP).length, 2, 'both shops have their names on disk');
+  assert.deepEqual((await askElsewhere(one, a1Dir, id))!.companies, [{ folder: SHOP_FOLDER, name: SHOP }]);
 });
 
 test('with the box the phone leaves both companies, and each keeps that its own person removed it', async () => {

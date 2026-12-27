@@ -8,6 +8,7 @@ import type { FSWatcher } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { harness } from '../chat/harness.ts';
+import { Db } from '../../../src/runtime/db/database.ts';
 import { WorkforceError } from '../../../src/shared/errors.ts';
 import { DevicesRepo, type DeviceRecord } from '../../../src/runtime/devices/repo.ts';
 import { CHANGED_METHOD, DeviceSync, PULL_METHOD, type Page } from '../../../src/runtime/devices/sync/pull.ts';
@@ -16,6 +17,7 @@ import type { Kind, State } from '../../../src/runtime/devices/sync/kinds/kind.t
 import { servePiece } from '../../../src/runtime/devices/sync/kinds/files.ts';
 import { FOLDER_METHOD, pulledFolders, serveFolders } from '../../../src/runtime/devices/sync/kinds/folders.ts';
 import { HAD_METHOD, serveHad } from '../../../src/runtime/devices/sync/had-ask.ts';
+import { followLists, PLUGINS_METHOD, pulledPlugins, servePlugins } from '../../../src/runtime/devices/sync/kinds/plugin-orders.ts';
 import { startLane } from '../../../src/runtime/devices/sync/lane.ts';
 import { WakeHandOver, WAKES_METHOD } from '../../../src/runtime/devices/sync/wakes.ts';
 import { LISTS_METHOD, receiveLists } from '../../../src/runtime/devices/sync/lists.ts';
@@ -51,8 +53,9 @@ export class FakeNumbers implements Numbers {
   userOf(ref: string) { return this.users().find((user) => user.ref === ref); }
   devices(options: { withRemoved?: boolean } = {}) { return [...this.deviceList.values()].filter((device) => options.withRemoved || device.removedAt === undefined); }
   device(n: number) { return this.deviceList.get(n); }
-  deviceByKey(key: string) { return [...this.deviceList.values()].find((device) => device.key === key); }
-  deviceByRef(ref: string) { return [...this.deviceList.values()].find((device) => device.ref === ref || device.key === `key_${ref}`); }
+  /** One that came back under its key speaks for it, not its removed entry. */
+  deviceByKey(key: string) { const all = [...this.deviceList.values()].filter((device) => device.key === key); return all.find((device) => device.removedAt === undefined) ?? all[0]; }
+  deviceByRef(ref: string) { const all = [...this.deviceList.values()].filter((device) => device.ref === ref || device.key === `key_${ref}`); return all.find((device) => device.removedAt === undefined) ?? all[0]; }
   deviceNow(id: string) { return this.deviceByKey(id) ?? this.deviceByRef(id); }
   /** The highest counter of each user seen elsewhere for this device (atLeast). */
   readonly seen: string[] = [];
@@ -130,9 +133,9 @@ export function slow(name: string, over: Partial<Kind>): Kind {
 }
 
 /** One device on `net`; `kind` 'phone' or 'web' pulls only by itself; `dataDir`: a folder for the files beside its companies; `more`: kinds beside the real ones. */
-export function makePc(net: Net, id: string, options: { kind?: DeviceEntry['kind']; user?: number; kinds?: KindOptions; pageSize?: number; dataDir?: string; more?: Kind[] } = {}) {
+export function makePc(net: Net, id: string, options: { kind?: DeviceEntry['kind']; user?: number; kinds?: KindOptions; pageSize?: number; dataDir?: string; file?: string; more?: Kind[] } = {}) {
   options = { ...options, kinds: { ...SAFE, ...options.kinds } };
-  const h = harness();
+  const h = harness(options.file ? { db: new Db(options.file) } : {});
   if (options.dataDir) Object.assign(h.services.host, { app: { dataDir: options.dataDir } });
   const repo = new DevicesRepo(h.db);
   repo.upsert(record(id, { self: true }));
@@ -187,7 +190,9 @@ function startSync(h: ReturnType<typeof harness>, numbers: FakeNumbers, handlers
   handlers.set(WAKES_METHOD, async (params, from) => wakes.receive(params, from));
   handlers.set('sync.file', async (params, from) => servePiece(h.services, params, from));
   if (h.services.paths) handlers.set(FOLDER_METHOD, async (params, from) => serveFolders(core, params, from));
-  const offs = [core.attach(), wakes.attach(), core.onPulled((peer) => { wakes.resume(peer); if (h.services.paths) void pulledFolders(core, peer); }), startLane(core)];
+  handlers.set(PLUGINS_METHOD, async (params, from) => servePlugins(core, params, from));
+  const offs = [core.attach(), wakes.attach(), core.onPulled((peer) => { wakes.resume(peer); if (h.services.paths) void pulledFolders(core, peer); void pulledPlugins(core, peer); }),
+    startLane(core), followLists(h.services, numbers, core)];
   const sync = {
     core,
     wakes,
@@ -230,7 +235,7 @@ export function link(a: Pc, b: Pc, person?: string): void {
  */
 export function joinToday(a: Pc, pc: Pc, person?: string, options: { by?: Pc; mine?: Pc[]; at?: number } = {}): void {
   const net = nets.get(a)!;
-  const { db, clock, services } = pc.h;
+  const { bus, db, clock, services } = pc.h;
   const user = person ? net.member(person) : OWNER;
   const hers = (options.mine ?? []).map((other) => {
     const own = other.h.db.get<{ at: number; by: number | null }>('SELECT added_at AS at, added_by AS by FROM devices WHERE self = 1')!;
@@ -238,7 +243,7 @@ export function joinToday(a: Pc, pc: Pc, person?: string, options: { by?: Pc; mi
   });
   const theirs = [{ ...a.device, ref: a.id, addedAt: 1000 }, { ...a.device, n: 90, name: 'Office', key: 'key_office', ref: 'dev_office', addedAt: 2000 }, ...hers];
   const me = { ...pc.device, user: user.n, ref: pc.id, addedAt: options.at ?? clock.now(), addedBy: (options.by ?? a).device.n };
-  const numbers = createNumbers({ db, clock, stampIds: true });
+  const numbers = createNumbers({ bus, db, clock, stampIds: true });
   numbers.join({ users: [...net.users.values()], devices: [...theirs, me] }, { user: user.n, device: me.n });
   settleRows(db, numbers, theirs, services.log);
   const rows = (): string[] => db.all<{ id: string; at: number }>(`SELECT id, paired_at AS at FROM devices WHERE self = 0 AND json_extract(allow, '$.joinedAs') IS ${person ? '' : 'NOT '}'employee' ORDER BY id`).map((row) => `${row.id} ${row.at}`);

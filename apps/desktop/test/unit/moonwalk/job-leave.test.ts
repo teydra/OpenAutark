@@ -21,7 +21,7 @@ const ways: [string, Site, string, RegExp, RegExp][] = [
 
 for (const [what, site, lines, never, named] of ways) {
   test(`left to the agent: ${what}`, async () => {
-    const r = await play(site, [lines + '\n' + END, END], { job: 'Do it.', check: 'final yes', pressFinal: false });
+    const r = await play(site, [lines + '\n' + END, END], { job: 'Do it.', check: 'final yes' });
     assert.equal(count(r, never), 0, r.done.join(' ; '));
     assert.equal(r.end, 'ready', r.answer);
     assert.match(r.answer, named);
@@ -30,7 +30,7 @@ for (const [what, site, lines, never, named] of ways) {
   });
 }
 
-const sure: Play = { job: 'Delete order 1047.', check: (see) => see.includes('1047 for good') ? 'final yes' : 'harmless', pressFinal: false };
+const sure: Play = { job: 'Delete order 1047.', check: (see) => see.includes('1047 for good') ? 'final yes' : 'harmless' };
 
 test('left to the agent: the OK of a question of the browser, which stays open', async () => {
   const site = A([B('More')], { onPress: (s) => s.asks('confirm', 'Delete order 1047 for good?') });
@@ -38,19 +38,30 @@ test('left to the agent: the OK of a question of the browser, which stays open',
   assert.equal(count(r, /^dialog/), 0, r.done.join(' ; '));
   assert.equal(r.end, 'ready', r.answer);
   assert.match(r.answer, /^I left "OK.*" of the question "Delete order 1047 for good\?" undone/);
+  assert.match(r.answer, /any that follow are still yours/);
+  assert.match(r.answer, /check the outcome before considering another press/);
   assert.ok(site.dialog);
 });
 
 test('what the lists call final is left too when both models call it harmless', async () => {
-  const r = await play(A([B('Delete')]), ['100', END], { job: 'Delete the draft.', check: 'harmless', pressFinal: false });
+  const r = await play(A([B('Delete')]), ['100', END], { job: 'Delete the draft.', check: 'harmless' });
   assert.equal(count(r, press), 0);
   assert.notEqual(r.end, 'done', r.answer);
 });
 
 test('a harmless press goes at once and the job ends with its answer', async () => {
   const site = A([B('Next')], { onPress: (s) => s.to({ url: 'https://shop.example/b', title: 'B', items: [B('Back')], text: ['Your parcel comes on Monday.'] }) });
-  const r = await play(site, ['100', '= "It comes on Monday." "Your parcel comes on Monday."'], { job: 'When does it come?', check: 'harmless', pressFinal: false });
+  const r = await play(site, ['100', '= "It comes on Monday." "Your parcel comes on Monday."'], { job: 'When does it come?', check: 'harmless' });
   assert.equal(count(r, press), 1);
   assert.equal(r.end, 'done', r.answer);
   assert.equal(r.held, 0);
 });
+
+for (const says of ['502 Bad Gateway', '504 Gateway Time-out', '403 Forbidden']) {
+  test(`an answer given before the page came is not "done" when it shows ${says}`, async () => {
+    const site = A([B('Next')], { onPress: (s) => s.to({ url: 'https://shop.example/b', title: says, items: [], text: [`# ${says}`, 'nginx'] }) });
+    const r = await play(site, ['100\n= "It comes on Monday."', 'x "The page does not open."'], { job: 'When does it come?', check: 'harmless' });
+    assert.equal(count(r, press), 1);
+    assert.equal(r.end, 'stopped', r.answer);
+  });
+}

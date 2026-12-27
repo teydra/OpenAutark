@@ -35,7 +35,7 @@ export interface OwnChromeOptions {
   /** Where Chrome or Edge is installed (tests: a fake). */
   env?: ChannelEnv;
   /** Starts the browser on its own (tests: a recorder); answers the start error once it is known. */
-  start?: (exe: string, args: string[]) => () => Error | undefined;
+  start?: (exe: string, args: string[], started: (getPid: () => number | undefined) => void) => () => Error | undefined;
   /** Test seam for the bounded look for the window. */
   findMs?: number;
 }
@@ -52,10 +52,13 @@ export async function openInOwnChrome(
   const channel = detectChannel(env);
   const browser = channel === 'chrome' ? 'Chrome' : 'Edge';
   const exe = channelCandidates(channel, env).find((file) => env.exists(file))!;
+  let childPid: (() => number | undefined) | undefined;
+  let foundId: number | undefined;
   const { window, focused } = await computer.inFront(step.caller, async () => {
     const screens = await computer.screens();
     const before = new Set((await computer.windows(step.signal)).map((open) => open.hwnd));
-    const failed = (options.start ?? startDetached)(exe, ['--new-window', target]);
+    const args = ['--new-window', target];
+    const failed = (options.start ?? startDetached)(exe, args, (getPid) => { childPid = getPid; });
     const ours = (open: WindowInfo) => !before.has(open.hwnd) && open.process.toLowerCase() === PROCESS[browser] && open.title.includes(TITLE[browser]) && onScreen(open, screens);
     const found = await newWindow(computer, ours, step.signal, options.findMs ?? FIND_MS, failed, browser);
     // B-080: the same caller's lease again inside this one (a nested step of the same holder). Its presence check refusing
@@ -64,7 +67,11 @@ export async function openInOwnChrome(
       if (isPresenceRefusal(error)) return false;
       throw error;
     });
+    if (focused) foundId = found.hwnd;
     return { window: found, focused };
+  }, () => {
+    const pid = childPid?.();
+    return pid && foundId ? { pid, hwnd: foundId } : undefined;
   });
   const tree = await computer.uiTree({ window: window.hwnd, signal: step.signal, caller: step.caller });
   const frame = tree.truncated ? undefined : frameOnly(tree.window.title || window.title, tree.text);
@@ -72,10 +79,11 @@ export async function openInOwnChrome(
 }
 
 /** Starts the browser detached from the runtime, its output ignored. */
-function startDetached(exe: string, args: string[]): () => Error | undefined {
+function startDetached(exe: string, args: string[], started: (getPid: () => number | undefined) => void): () => Error | undefined {
   let failure: Error | undefined;
   const child = spawnDesktopApp(exe, args, { detached: true, stdio: 'ignore' });
   child.on('error', (error) => { failure = error; });
+  started(() => child.exitCode === null && child.signalCode === null ? child.pid : undefined);
   child.unref();
   return () => failure;
 }

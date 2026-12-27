@@ -1,7 +1,7 @@
 // What a model takes in beside text, and what really gets there on its route (22.12.2026, 2.1.100: agents saw nowhere which
 // model can take a recording; 27.12.2026: "multimodal" hid whether a model hears or only reads the words). What a model can and what our engines hand over are two things: a recording
 // goes out through the compatible chat adapter, Codex (localAudio) and an ACP agent that declares audio; Claude Code and the
-// Anthropic and OpenAI adapters write a note in its place. Here media.view gives frames and words; a model that
+// Anthropic and OpenAI adapters write a note in its place. OpenRouter can take a clip (takesClip). Else media.view gives frames and words; a model that
 // hears in its turn (hearsInTurn) can also get the original sound of a chosen part. Provider support alone is not enough.
 // Only the recordings of people's lines go along by themselves (context/voice-input.ts); any other sound file, also one an
 // agent made or was given for a part, is heard through media.listen alone, and the legend says so.
@@ -47,10 +47,21 @@ export function listenEngine(model: Pick<ModelInfo, 'engine'>): EngineId {
  * the same; undefined while nobody told whether it sees images and it hears nothing.
  */
 export function takesIn(model: Hearing): string | undefined {
+  const ordinary = stillInputs(model);
+  if (!takesClip(model)) return ordinary;
+  return ordinary && ordinary !== 'text only' ? ordinary + ', video' : 'video';
+}
+
+/** Only an engine with a video wire format, on a route with explicit input metadata (catalog-merge.ts). */
+export function takesClip(model: Hearing): boolean {
+  return model.engine === 'compatible' && !model.functions?.length && model.caps.videoIn === true;
+}
+
+function stillInputs(model: Hearing): string | undefined {
   const sees = model.caps.vision;
   if (hearsInTurn(model)) return sees ? 'pictures, sound' : sees === false ? 'sound, no pictures' : 'sound';
   return sees === undefined ? undefined : sees ? 'pictures' : 'text only';
 }
 
 /** What `takesIn`'s words mean, once above the rows, and how to check a sound on a model that hears nothing. */
-export const INPUTS_LEGEND = '"takes in" = what reaches the model here. With "sound" it hears a person’s recording, otherwise it reads the words. media.view shows video frames, saved words and sound tags; with start and end (up to 60 s), a model with pictures and sound gets the frames and actual audio together. For other recordings or a second ear: media.listen (file id or path).';
+export const INPUTS_LEGEND = '"takes in" = what reaches the model here. With "sound" it hears a person’s recording, otherwise it reads the words. media.view shows video frames, saved words and sound tags; with start and end (up to 60 s), a model with pictures and sound gets the frames and actual audio together. With "video", ask for the clip itself (video:true, up to 30 s). For other recordings or a second ear: media.listen (file id or path).';

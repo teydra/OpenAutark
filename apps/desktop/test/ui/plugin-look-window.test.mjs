@@ -24,6 +24,8 @@ const GARDEN = (api) => `<title>Garden</title><style>body { margin: 16px; } #end
 <script>
   wf.ready.then(async () => {
     document.getElementById('agents').textContent = String((await wf.rpc('agents.list')).length);
+    if ((await wf.call('beds').catch(() => [])).length === 2) await wf.rpc('system.info');
+    await wf.call('bees').catch(() => undefined);
     await wf.state.set({ seen: 1 });
     await wf.rpc('plugins.remove', { id: 'garden' }).catch(() => undefined);
     await wf.open('${api}opened').catch(() => undefined);
@@ -92,7 +94,7 @@ test('plugins.look: a dashboard as pictures, drawn by the app', { timeout: 300_0
   const api = `http://127.0.0.1:${outside.address().port}/`;
   await plugin('garden', GARDEN(api));
   const before = await windows();
-  const told = await rpc.call('plugins.look', { id: 'garden' });
+  const told = await rpc.call('plugins.look', { id: 'garden', answers: { beds: ['Roses', 'Beans'] } });
   assert.deepEqual(told.pictures.map(({ width, dark }) => [width, dark]), [[360, false], [360, true], [1200, false], [1200, true]]);
   for (const picture of told.pictures) {
     const name = path.basename(picture.file);
@@ -109,6 +111,9 @@ test('plugins.look: a dashboard as pictures, drawn by the app', { timeout: 300_0
   assert.ok(told.calls.some(({ method, error }) => method === 'agents.list' && !error));
   assert.match(told.calls.find(({ method }) => method === 'plugins.remove')?.error ?? '', /not one of the calls a page has/);
   assert.ok((await stat(path.join(folder, 'garden', 'index.html'))).isFile(), 'the folder is still there');
+  // the plugin's own functions: a sample that came with the look is its answer, one without is named
+  assert.ok(told.calls.some(({ method }) => method === 'system.info'), 'wf.call gave the sample');
+  assert.ok(told.problems.some((line) => /missing in the picture: "bees"\./.test(line)), JSON.stringify(told.problems));
   assert.ok(told.problems.some((line) => /nothingHere is not defined/.test(line)), JSON.stringify(told.problems));
   const listed = (await rpc.call('plugins.list')).find(({ id }) => id === 'garden');
   assert.equal(listed.problem, undefined, 'its error in a look is no problem of the plugin');
