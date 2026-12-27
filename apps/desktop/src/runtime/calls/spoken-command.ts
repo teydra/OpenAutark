@@ -38,7 +38,7 @@ import { dayZone } from '../day/clock.ts';
 import { othersRead } from '../tasks/thread.ts';
 import { callTargets, type CallTarget } from './auto-target.ts';
 import { bareOrder, beforeOrders, onlyReply, orderAlone, closes, tasksAtEnd, reportedEnding, type AskClosing, type Closing } from './spoken-closing.ts';
-import { inContext } from './spoken-context.ts';
+import { inContext, reported } from './spoken-context.ts';
 import { readOnce, spokenPlaces, TOTAL_MS, type ReadSpoken } from './spoken-model.ts';
 import type { ReadingAsk, SpokenPlace, SpokenReading } from './spoken-reading.ts';
 import { alike, AROUND, ENDS, fromOrder, heardNames, NO, orderIn, refused, saysMore, tellsOn, uncalled, unheard, untaken, unwritten, VERY_SURE } from './spoken-whom.ts';
@@ -262,11 +262,11 @@ async function commandOf(s: S, input: SpokenInput, chats: readonly ConversationS
     if (input.final || reading.done === undefined) return rest;
     return reading.done && reading.sure >= SURE ? { ...placed('note', words, reading), kind: 'more', done: true } : { kind: 'more', done: false };
   };
-
   /** A request the person has ended: a short order to call is one, everything else goes out. */
   const finished = (text: string, reading?: SpokenReading): SpokenCommand => {
     const calls = reading && (short || reading.back) && (reading.want === 'call' || reading.want === 'join') && reading.sure >= SURE;
     const target = calls ? all.find((one) => one.id === reading.place?.id) : undefined;
+    if (target && !reading?.back && reported(text) && uncalled(target, all, text)) return placed('send', text);
     return target && reading ? whomOf(target, reading, text) ?? callOf(target, reading, text) : sending(text, reading);
   };
   /** What the order at the end does with the text before it. No guessed recipient: the phone knows the selected field. */
