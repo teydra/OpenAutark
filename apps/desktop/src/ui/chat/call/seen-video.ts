@@ -13,8 +13,8 @@ import type { LiveCall } from '../../../shared/model/call.ts';
 import { CALL_VIDEOS_MAX, type LookTile } from '../../../shared/model/call-share.ts';
 import { liveInChat, liveStates } from '../../calls/call-live-store.ts';
 import { rpc } from '../../lib/rpc.ts';
-import { can } from '../../lib/session.ts';
-import { callShare, pictures, shownNow, type Taken } from './call-view.ts';
+import { can, sessionConnection } from '../../lib/session.ts';
+import { callShare, pictures, showing, shownNow, type Taken } from './call-view.ts';
 import { peopleCalls, peopleVideo, seenPeers, type PersonVideo } from './people-call.ts';
 import { SEEN_LABEL, seenLayout, voiceSize, type SeenTile } from './seen-layout.ts';
 import { lastLook } from './share-link.ts';
@@ -62,10 +62,11 @@ function firstPicture(video: HTMLVideoElement): Promise<boolean> {
 }
 
 /** What this device itself shows, as call-view.ts gives it: only the marked part when one is marked. */
-async function own(conversationId: string): Promise<Source | undefined> {
-  const kind = callShare.peek()?.kind;
+async function own(conversationId: string, callId: string): Promise<Source | undefined> {
+  const share = callShare.peek();
+  if (!share || !showing(share, callId)) return undefined;
   const shown = await shownNow(conversationId);
-  return kind && shown ? { image: shown.canvas, width: shown.canvas.width, height: shown.canvas.height, kind } : undefined;
+  return shown ? { image: shown.canvas, width: shown.canvas.width, height: shown.canvas.height, kind: share.kind } : undefined;
 }
 
 /** Room for the check words of a picture that goes to the live voice, large enough to survive its shrinking. */
@@ -73,9 +74,11 @@ const CHECK_STRIP = 64;
 
 /** The tiles in one picture; one whose video does not come is left out, and `drawn` says which are in it. `into`: the live voice's canvas, with its check words above (voice-sight.ts); nothing is painted once `still` says the choice has changed. */
 export async function composed(callId: string, conversationId: string, tiles: readonly LookTile[], into?: { canvas: HTMLCanvasElement; check: string; still(): boolean }): Promise<Taken | null> {
-  const sources = await Promise.all(tiles.map((tile) => (tile.from ? received(callId, tile.from) : own(conversationId))));
+  const share = callShare.peek();
+  const sources = await Promise.all(tiles.map((tile) => (tile.from ? received(callId, tile.from) : own(conversationId, callId))));
   const drawn = sources.flatMap((source, index) => (source ? [{ ...source, index, name: tiles[index].name }] : []));
   if (!drawn.length || (into && !into.still())) return null;
+  if (drawn.some(({ index }) => !tiles[index].from) && (!share || !showing(share, callId))) return null;
   const layout = seenLayout(drawn);
   const top = into ? CHECK_STRIP : 0;
   const width = Math.max(layout.width, into ? 480 : 0);
@@ -102,12 +105,19 @@ export async function composed(callId: string, conversationId: string, tiles: re
 async function answer(ask: EventMap['calls.look'], tiles: readonly LookTile[]): Promise<void> {
   const mine = told.get(ask.callId);
   if (!mine?.device || mine.device !== ask.device) return;
+  const share = callShare.peek();
+  const link = sessionConnection();
+  const includesOwn = tiles.some((tile) => !tile.from);
+  const valid = () => !includesOwn || (share && share.conversationId === mine.conversationId
+    && showing(share, ask.callId) && sessionConnection() === link && told.get(ask.callId)?.device === mine.device);
+  if (!valid()) return;
   looking += 1;
   try {
-    const frames = await pictures(ask.frames, () => composed(ask.callId, mine.conversationId, tiles));
+    const frames = await pictures(ask.frames, async () => valid() ? composed(ask.callId, mine.conversationId, tiles) : null);
+    if (!valid()) return;
     const sent = await rpc.call('calls.lookFrame', { requestId: ask.requestId, frames }).catch(() => undefined); // none too: the agent need not wait
     const mineToo = frames.some((frame) => frame.drawn?.some((index) => !tiles[index].from));
-    if (sent?.taken && mineToo && callShare.peek()) lastLook.value = { by: ask.by, at: Date.now() };
+    if (sent?.taken && mineToo && valid()) lastLook.value = { by: ask.by, at: Date.now() };
   } finally {
     looking -= 1;
     release();

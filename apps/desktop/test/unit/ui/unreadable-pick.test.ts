@@ -3,7 +3,7 @@
 // Owns: these assertions. Never: a real picker, storage or network.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import type { Attachment } from '../../../src/shared/model/chat.ts';
+import type { Attachment, ConversationSummary } from '../../../src/shared/model/chat.ts';
 import type { OutboxLine } from '../../../src/ui/chat/pending-sends.ts';
 
 Object.assign(globalThis, { indexedDB: {} });
@@ -29,14 +29,20 @@ Object.assign(rpc, {
   },
 });
 rpc.status.value = 'closed';
-const { draftFor, saveDraftLocally, startDraftSaves, updateDraft } = await import('../../../src/ui/chat/composer/draft.ts');
+const { conversations } = await import('../../../src/ui/lib/store.ts');
+const { recordKey } = await import('../../../src/ui/chat/composer/record-take.ts');
+const { draftFor, draftsReady, saveDraftLocally, startDraftSaves, updateDraft } = await import('../../../src/ui/chat/composer/draft.ts');
 const { queueLine, startChatOutbox } = await import('../../../src/ui/chat/pending-sends.ts');
 const { holdChip, saveLocalFile, stageFile, uploadLocalFile } = await import('../../../src/ui/lib/local-files.ts');
 const { withPickedLock } = await import('../../../src/ui/lib/local-file-store.ts');
 const { loadSession } = await import('../../../src/ui/lib/session.ts');
 const { toasts } = await import('../../../src/ui/lib/toasts.ts');
+const target = (conversationId: string) => ({ conversationId, chatRef: 'ref:' + conversationId });
+conversations.value = ['late', 'gone', 'mixed', 'alone', 'tight', 'restart', 'up'].map((id) =>
+  ({ id, chatRef: target(id).chatRef } as ConversationSummary));
 const who = async (device: string) => {
-  await loadSession(async () => ({ kind: 'device', device, secure: true, allowedMethods: [] }));
+  await loadSession(async () => ({ kind: 'device', device, chatRefs: true, secure: true, allowedMethods: [] }));
+  await draftsReady();
   await withPickedLock(async () => {});
 };
 await who('A');
@@ -44,9 +50,9 @@ startDraftSaves();
 startChatOutbox();
 
 const make = (id: string, text: string, attachments: Attachment[]): OutboxLine => ({
-  id, recordKey: 'composer:owner:' + id, conversationId: id, at: Date.now(), text, attachments, level: 'normal', body: text, mentions: [], as: 'normal',
+  id: 'msg_' + id, recordKey: recordKey(id), ...target(id), at: Date.now(), text, attachments, level: 'normal', body: text, mentions: [], as: 'normal',
 });
-const pick = (chat: string, name: string) => stageFile(new File(['abc'], name, { type: 'image/png' }), { conversationId: chat });
+const pick = (chat: string, name: string) => stageFile(new File(['abc'], name, { type: 'image/png' }), target(chat));
 /** What a phone does with a photo that changed after the pick: the File is there, but each read of it fails (or the first `times`). */
 const unreadable = (chat: string, name: string, times = Infinity) => {
   const file = new File(['abc'], name, { type: 'image/png' });
@@ -54,7 +60,7 @@ const unreadable = (chat: string, name: string, times = Infinity) => {
   const part = file.slice.bind(file);
   const arrayBuffer = () => Promise.reject(new DOMException('The file could not be read.', 'NotReadableError'));
   Object.defineProperties(file, { arrayBuffer: { value: arrayBuffer }, slice: { value: (...at: number[]) => ++reads <= times ? { arrayBuffer } : part(...at) } });
-  return { chip: stageFile(file, { conversationId: chat }), reads: () => reads };
+  return { chip: stageFile(file, target(chat)), reads: () => reads };
 };
 const takeOut = (chat: string, chip: Attachment) => () => {
   const { attachments } = draftFor(chat).peek();
@@ -65,7 +71,8 @@ const takeOut = (chat: string, chip: Attachment) => () => {
 };
 const notes = (chat: string) => toasts.peek().filter((toast) => toast.conversationId === chat);
 type Kept = { text: string; attachments: unknown[]; lost?: string[] };
-const storedDraft = (chat: string) => disk.get(`draft:device%3AA/${chat}`) as Kept | undefined;
+const draftKey = (chat: string) => 'picked-draft-v2:device%3AA/' + encodeURIComponent(target(chat).chatRef);
+const storedDraft = (chat: string) => disk.get(draftKey(chat)) as Kept | undefined;
 
 test('a photo the phone is still writing is read again and stored', async () => {
   const { chip, reads } = unreadable('late', 'late.png', 1);
@@ -97,7 +104,7 @@ test('sent offline with an unreadable photo: words and the other photo are back 
   assert.match(field.notSent ?? '', /bad\.png could not be read.*back in the field\. Please add bad\.png again\.$/);
   assert.equal(storedDraft('mixed')?.text, 'typed words');
   assert.deepEqual(storedDraft('mixed')?.attachments, [good]);
-  assert.ok(!disk.has('chat:mixed'));
+  assert.ok(!disk.has(`chat-v2:${recordKey('mixed')}:msg_mixed`));
   assert.deepEqual(sent, []);
 });
 
@@ -110,7 +117,7 @@ test('an unreadable photo sent alone: a lasting note, no empty message in the fi
   assert.equal(note?.title, 'This message could not be sent');
   assert.match(note?.body ?? '', /only\.png/);
   assert.doesNotMatch(note?.body ?? '', /back in the field/);
-  assert.ok(!disk.has('chat:alone'));
+  assert.ok(!disk.has(`chat-v2:${recordKey('alone')}:msg_alone`));
 });
 
 test('no room for the photo: the stored draft still has the words, and after a restart the field names what is missing', async () => {
@@ -121,9 +128,9 @@ test('no room for the photo: the stored draft still has the words, and after a r
   assert.equal(storedDraft('tight')?.text, 'long thought');
   assert.deepEqual([storedDraft('tight')?.attachments, storedDraft('tight')?.lost], [[], ['big.png']]);
   assert.deepEqual(draftFor('tight').peek().attachments, [chip], 'this page still has it');
-  const copy = { ...storedDraft('tight')!, conversationId: 'restart', revision: 'before the restart' };
+  const copy = { ...storedDraft('tight')!, ...target('restart'), revision: 'before the restart' };
   await who('B');
-  disk.set('draft:device%3AA/restart', copy);
+  disk.set(draftKey('restart'), copy);
   await who('A');
   assert.equal(draftFor('restart').peek().text, 'long thought');
   assert.match(draftFor('restart').peek().notSent ?? '', /^Not kept on this device: big\.png\./);
@@ -134,6 +141,6 @@ test('a photo that became unreadable before its upload is refused, not tried for
   rpc.status.value = 'open';
   await who('A');
   const { chip } = unreadable('up', 'moved.png');
-  await assert.rejects(uploadLocalFile(chip, 'up'), /moved\.png could not be read/);
+  await assert.rejects(uploadLocalFile(chip, target('up')), /moved\.png could not be read/);
   rpc.status.value = 'closed';
 });

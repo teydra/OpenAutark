@@ -13,7 +13,6 @@
 
 import type { RuntimeServices } from '../contracts.ts';
 import type { Account, Effort, RouteDecision } from '../../shared/model/providers.ts';
-import type { Run } from '../../shared/model/runs.ts';
 import { toErrorData, type WorkforceErrorData } from '../../shared/errors.ts';
 import type { StatusLine } from '../../shared/model/chat.ts';
 import { buildTurn, planTurn, routeRequest, visionUnavailable, withoutImages } from './turn-prepare.ts';
@@ -32,7 +31,7 @@ import { declinedLine, guarded, likeModel, refusalText } from './declined.ts';
 import { defaultNeeds } from '../security/needs.ts';
 import { DETAILED, accountName, causeOf, restartNote } from './restart-note.ts';
 import { clockText, profileZone } from '../context/time.ts';
-import { postRunLine, routeLine, type SwitchFrom } from './route-line.ts';
+import { postRunLine, routeLine, switchedFrom } from './route-line.ts';
 import { takeNextRoute } from './next-route.ts';
 import { applyAsk, dropAsk } from './model-ask.ts';
 import { PERSON_REMEDY, PROGRAM_ENDED } from '../system/phone-programs.ts';
@@ -41,29 +40,9 @@ import { splitTurnFailed } from './split-turn.ts'; // B-057
 import { addCache, declinedError, isDeclined } from '../engines/shared.ts';
 import { hadTo, type AttemptResult, type RoutedTurn, type TurnOutcome, type TurnPlan, type TurnRequest } from './turn-types.ts';
 
-/** Runs looked at for my last done turn. */
-const SWITCH_WINDOW = 50;
-
 /** The account a route names, when the service has it (a name for the restart line; a test's fake may not). */
 function accountOf(services: RuntimeServices, id: string): Account | undefined {
   try { return services.accounts.get(id); } catch { return undefined; }
-}
-
-/**
- * The switch line's base: what my last done turn ran on, in whichever chat (one context – the line stands once, in the chat
- * of the turn that switched); none: a first turn, no line. B-083: with the temperature that turn ran with; `at`: when it
- * began (a start model set since is new).
- */
-export function switchedFrom(services: Pick<RuntimeServices, 'runs' | 'log'>, plan: Pick<TurnPlan, 'agent'>): SwitchFrom | undefined {
-  let last: Run | undefined;
-  try { last = services.runs.list(plan.agent.id, SWITCH_WINDOW).find((run) => !run.splitId && run.model && run.status === 'done'); } catch (error) { // B-057: never a split's run
-    services.log.warn('reading the last turn failed', { agentId: plan.agent.id, error: String(error) });
-  }
-  if (!last?.model) return undefined;
-  return {
-    modelId: last.model, effort: last.effort ?? 'medium',
-    ...(last.route?.temperature !== undefined ? { temperature: last.route.temperature } : {}), ...(last.startedAt !== undefined ? { at: last.startedAt } : {}),
-  };
 }
 
 /** B-083: the route a turn runs on, with its temperature – the agent's own request (plan) over the person's suggestion (router). */
@@ -193,6 +172,7 @@ export class TurnExecutor {
     const chatRun = chatToolOn(services) ? noteChatRun(request.runId, call) : undefined;
     const out = chatRun ? undefined : new ChatOutbox(services, {
       agentId: plan.agent.id, runId: request.runId, seenSeq, wakeOnHold: !plan.split,
+      ...(plan.split ? { splitId: plan.split.splitId } : {}),
       ...(plan.callId && plan.conversationId ? { skip: plan.conversationId } : {}),
     });
     // ★2 (agents/declined.ts): `words` is the attempt as it stood when it only refused in words – it stands when no other model may take the turn.
@@ -400,8 +380,10 @@ export class TurnExecutor {
    * (identity stays the agent) that says why: "Mara → X · high – my model" (RT5, switch-line.ts; the agent reads it too).
    */
   private announceSwitch(services: RuntimeServices, plan: TurnPlan, runId: string, turn: RoutedTurn): void {
-    const of = { agent: plan.agent.name, sent: this.runsOn(turn).sent, ownTemperature: plan.temperature !== undefined };
-    const line = routeLine(turn.route, turn.modelName, switchedFrom(services, plan), of);
+    const from = switchedFrom(services, plan);
+    // The temperature a part began with is no switch either; the plan holds it on every turn of it.
+    const of = { agent: plan.agent.name, sent: this.runsOn(turn).sent, ownTemperature: plan.temperature !== undefined && (!plan.split || from !== undefined) };
+    const line = routeLine(turn.route, turn.modelName, from, of);
     if (line) this.statusLine(services, plan, runId, 'model_switched', line.text, line.details);
   }
 
@@ -429,7 +411,7 @@ export class TurnExecutor {
     const paused = wait !== undefined && accountOutage(error);
     services.runs.finish(request.runId, { status: paused ? 'interrupted' : 'failed', endedAt: services.clock.now(), error: message });
     let messageId: string | undefined;
-    const member = plan.conversationId !== undefined && isMember(services, plan.conversationId, plan.agent.id);
+    const member = !plan.split && plan.conversationId !== undefined && isMember(services, plan.conversationId, plan.agent.id); // a part's failed start is tried again by its own service; Retry on a bubble would run the agent's own turn
     if (!paused && plan.conversationId && member) {
       messageId = services.chats.postAgentMessage(plan.conversationId, plan.agent.id, request.runId, { body: '', state: 'failed', meta: { error: message } }).id;
     }

@@ -17,7 +17,7 @@ import { addBackLayer } from './back-layers.ts';
 import { longPress } from './long-press.ts';
 import { createPortal } from 'preact/compat';
 import { useEffect, useRef, useState } from 'preact/hooks';
-import { Menu } from './popover.tsx';
+import { Menu, endPressHere } from './popover.tsx';
 import type { MenuSection } from './popover.tsx';
 import { sendNative } from '../pwa/native-port.ts';
 
@@ -73,6 +73,7 @@ export function useContextMenu(build: (open: MenuOpen) => MenuSection[], options
   const open = (x: number, y: number, at: HTMLElement | null) => {
     if (touch.current) dropTouchSelection();
     openContextMenu(x, y, build({ touch: touch.current, at }));
+    if (touch.current && current.peek()) endPressHere();
   };
   return {
     onContextMenu: (event: MouseEvent) => {

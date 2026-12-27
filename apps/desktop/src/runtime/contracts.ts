@@ -155,7 +155,7 @@ export interface ChatService {
   markRead(conversationId: string, memberId: string, seq: number, device?: string): void;
   search(text: string, options?: { conversationId?: string; memberId?: string; limit?: number; excludeConversations?: readonly string[]; ranked?: boolean }): Array<{ message: Message; snippet: string }>;
   draft(conversationId: string): { text: string; attachments: unknown[] } | undefined;
-  saveDraft(conversationId: string, text: string, attachments?: unknown[], secrets?: string[]): void;
+  saveDraft(conversationId: string, text: string, attachments?: unknown[], secrets?: string[], chatRef?: string): void;
   // --- additions (A2)
   /** The agent that answers un-addressed messages and picks owners for team tasks. */
   lead(conversationId: string): string | undefined;
@@ -321,7 +321,7 @@ export interface ContextService {
   /** Addition (R3-C): extracts text of unseen text/PDF attachments so the next delta() can
    * include it (delta() is synchronous; a PDF never extracted before is otherwise only named). `model`: the turn's model –
    * one that cannot hear audio waits for a recording's tagged hearing-again (voice/retake.ts file()); absent: no wait. */
-  prepare?(input: { agentId: string; conversationId: string; sinceSeq: number; model?: Pick<ModelInfo, 'engine' | 'model' | 'caps' | 'functions'> }): Promise<void>;
+  prepare?(input: { agentId: string; conversationId: string; sinceSeq: number; until?: number; model?: Pick<ModelInfo, 'engine' | 'model' | 'caps' | 'functions'> }): Promise<void>;
 }
 
 /** Everything a tool or module may reach. Filled by the composition root. */

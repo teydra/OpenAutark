@@ -70,6 +70,7 @@ export function stopSteps(core: Core, network: Network): StopStep[] {
     { name: 'PC cleanup', run: () => network.cleanup?.stop() }, // before the computer service its closing runs through
     { name: 'browser', run: () => network.browser.close?.() },
     { name: 'computer', run: () => network.computer.dispose?.() },
+    { name: 'plugin code', run: () => network.pluginCode?.stop() }, // before rpc and the processes: each is told to stop and awaited, so its folder is free
     { name: 'rpc', run: () => network.rpc.close() },
     { name: 'browser copies', run: () => clearBrowserTmp(s.paths.temp) }, // after rpc: no import can start anymore
     { name: 'devices', run: () => network.devices?.stop() }, // the meeting server connection, connect requests and LAN answers
@@ -85,6 +86,7 @@ export function stopSteps(core: Core, network: Network): StopStep[] {
     { name: 'memory budget', run: () => s.pcMemory?.stop() }, // the ledger of all companies here; this one's entry counts no longer once its process ended
     { name: 'system status', run: () => s.status?.stop() }, // Einfach-Runde 29.11.2026: STATUS.md follows the bus no longer
     { name: 'memory', run: () => core.knowledge?.stopMemory?.() }, // <data>/memory leaves the data folder watcher
+    { name: 'plugins', run: () => s.plugins?.stop() }, // <data>/plugins leaves the data folder watcher, no list is told any more
     { name: 'secret files', run: () => s.secretFiles?.stop() }, // B-044: <data>/secrets leaves the data folder watcher
     { name: 'settings file', run: () => s.settings?.close?.() }, // B-044: settings.json leaves the data folder watcher
     { name: 'agent core', run: () => s.agentCore?.stop() }, // wave 3: the agent folders (SYSTEM.md, Main Skills) leave the data folder watcher

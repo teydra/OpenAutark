@@ -11,7 +11,7 @@
 import type { Db } from '../db/database.ts';
 
 /** Columns that hold words people or agents wrote, never an id. */
-const FREE_TEXT = new Set(['body', 'text', 'title', 'name', 'description', 'summary', 'note', 'status_note', 'instructions', 'error', 'text_preview', 'hint', 'label']);
+const FREE_TEXT = new Set(['body', 'text', 'title', 'name', 'description', 'summary', 'note', 'status_note', 'instructions', 'error', 'text_preview', 'hint', 'label', 'attachments']);
 /** Tables the rewrite never touches: the devices list (no stamp lives there), the schema mark. */
 const SKIP = new Set(['devices', 'meta', 'sqlite_sequence']);
 const STAMP = /(^|")([1-9]\d{0,8})\.(\d{1,9})\.([1-9]\d{0,14})(?=$|")/g;

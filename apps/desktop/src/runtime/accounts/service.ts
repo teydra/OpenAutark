@@ -312,7 +312,7 @@ export class AccountServiceImpl implements AccountServiceContract {
   pendingLogin(device: string): ({ id: string; url: string } & AwaySignIn) | undefined { return this.signIns.pending(device); }
 
   /**
-   * Signs out through the CLI (Codex, Claude Code); ACP plans have none Workforce could start. A home of its own is the
+   * Signs out through the CLI (Codex, Claude Code), or without it here (sign-in.ts); ACP plans have none Workforce could start. A home of its own is the
    * login's on this PC, so this signs it out for every company using it; it stays signed out: no login from a linked PC comes back.
    * One another person may run too, or that may be another plan's, stays signed in: only this company's account leaves it, for a home of its own.
    */
@@ -400,7 +400,7 @@ export class AccountServiceImpl implements AccountServiceContract {
     const fresh = this.require(id);
     if (result.state === 'needs_login' && this.retake(fresh)) return fresh; // the default home's newer login, checked next
     this.installs.follow(fresh, result);
-    const next = this.readings.after(fresh, result, background, this.now());
+    const next = this.readings.after(fresh, result.missing && signedOut.has(this.deps.db, fresh) ? { ...result, state: 'needs_login' } : result, background, this.now()); // no program here to say it: the person's sign-out stands
     if (!next) return fresh;
     const saved = this.save(next);
     if (result.state === 'ok') signedOut.clear(this.deps.db, saved); // a login works here again: the sign-out mark ends

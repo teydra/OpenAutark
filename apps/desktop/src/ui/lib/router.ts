@@ -1,9 +1,10 @@
 // Hash router for the single shell. Views:
 //   #/tasks[/<taskId>][?date=<YYYY-MM-DD>][&owner=<agentId>] (the default) · #/chats · #/chat/<id> · #/calls (the Calls page)
+//   · #/dashboard[/<plugin>] (that plugin's dashboard, else the first in the bar, or the ways to one: plugins/DashboardView.tsx)
 //   · #/team[/<agentId>] · #/team/<agentId>/activity · #/team/<agentId>/split/<splitId> · #/team/person/<personId>
 //   · #/team/person/new (F13: Add person – a page, person ids are 'per_…')
 //   · #/settings[/<page>]  (a split's page under its agent; a Settings page, or an older name mapped to the page that
-//     holds those rows, see settingsPage)
+//     holds those rows, see settingsPage) · #/settings/plugins/discover (its page of new ones)
 // The Tasks page: `task` is the open task – its room's chat in the main zone, 04.12.2026 (a task id in the path; an older
 // ?task= still opens it), `date` the calendar's day (none: today), `owner` narrows "AI at work" to one agent (an agent's
 // "All tasks"). Any other address opens the Tasks page.
@@ -28,12 +29,13 @@ import { SETTINGS_PAGES, type SettingsPage } from '../../shared/model/settings-p
 
 export type Route =
   | { view: 'chats' }
+  | { view: 'dashboard'; id?: string }
   | { view: 'calls'; chat?: string; settings?: string }
   | { view: 'meeting'; chat: string; messages?: true; settings?: true }
   | { view: 'chat'; id: string }
   | { view: 'tasks'; task?: string; date?: string; owner?: string }
   | { view: 'team'; agentId?: string; personId?: string; splitId?: string; activity?: true | 'context' }
-  | { view: 'settings'; section?: string };
+  | { view: 'settings'; section?: string; entry?: string };
 
 export type RouteView = Route['view'];
 
@@ -62,10 +64,11 @@ export function settingsPage(section: string | undefined): SettingsPage | undefi
   return page ?? (Object.hasOwn(PAGE_OF, name) ? PAGE_OF[name] : undefined);
 }
 
-/** A settings route for a section name, mapped to its page. */
-function settingsRoute(section: string | undefined): Route {
+/** A settings route for a section name, mapped to its page; `entry`: the one plugin the Plugins page opens at. */
+function settingsRoute(section: string | undefined, entry?: string): Route {
   const page = settingsPage(section);
-  return page ? { view: 'settings', section: page } : { view: 'settings' };
+  if (!page) return { view: 'settings' };
+  return { view: 'settings', section: page, ...(entry && page === 'plugins' ? { entry } : {}) };
 }
 
 /** The Team directory has one destination. Legacy person and agent details keep their own routes. */
@@ -80,6 +83,7 @@ export function parseRoute(hash: string): Route {
     case 'chat': return parts[1] ? { view: 'chat', id: parts[1] } : { view: 'chats' };
     case 'chats': return { view: 'chats' };
     case 'meeting': return !parts[1] ? { view: 'calls' } : { view: 'meeting', chat: parts[1], ...(parts[2] === 'chat' ? { messages: true as const } : parts[2] === 'settings' ? { settings: true as const } : {}) }; // 3.1.184: a room's meeting screen
+    case 'dashboard': return parts[1] ? { view: 'dashboard', id: parts[1] } : { view: 'dashboard' };
     case 'calls': return parts[1] && parts[2] === 'settings' ? { view: 'calls', settings: parts[1] } : parts[1] ? { view: 'calls', chat: parts[1] } : { view: 'calls' }; // Calls rebuilt 07.12.2026: the Calls page; 3.1.91: a chat opened from it
     case 'tasks': {
       const search = new URLSearchParams(query);
@@ -95,12 +99,12 @@ export function parseRoute(hash: string): Route {
       if (parts[1] && parts[2] === 'context') return { view: 'team', agentId: parts[1], activity: 'context' };
       if (parts[1] && (parts[2] === 'activity' || parts[2] === 'work')) return { view: 'team', agentId: parts[1], activity: true }; // 'work': the old bookmark
       return parts[1] ? { view: 'team', agentId: parts[1] } : teamDirectory();
-    case 'settings': return settingsRoute(parts[1]);
+    case 'settings': return settingsRoute(parts[1], parts[2]);
     default: return { view: 'tasks' };
   }
 }
 
-const VIEWS: ReadonlySet<string> = new Set(['chat', 'chats', 'meeting', 'calls', 'tasks', 'team', 'settings']);
+const VIEWS: ReadonlySet<string> = new Set(['chat', 'chats', 'meeting', 'calls', 'tasks', 'team', 'settings', 'dashboard']);
 
 /**
  * An address of this app that someone else wrote (a page's wf.open) as its route; undefined when it is no address of the app
@@ -120,6 +124,7 @@ export function formatRoute(route: Route): string {
   const enc = encodeURIComponent;
   switch (route.view) {
     case 'chat': return `#/chat/${enc(route.id)}`;
+    case 'dashboard': return route.id ? `#/dashboard/${enc(route.id)}` : '#/dashboard';
     case 'tasks': {
       const query = [route.date && `date=${enc(route.date)}`, route.owner && `owner=${enc(route.owner)}`].filter(Boolean).join('&');
       return `#/tasks${route.task ? `/${enc(route.task)}` : ''}${query ? `?${query}` : ''}`;
@@ -129,7 +134,7 @@ export function formatRoute(route: Route): string {
       if (route.agentId && route.splitId) return `#/team/${enc(route.agentId)}/split/${enc(route.splitId)}`;
       if (route.agentId && route.activity) return `#/team/${enc(route.agentId)}/${route.activity === 'context' ? 'context' : 'activity'}`;
       return route.agentId ? `#/team/${enc(route.agentId)}` : formatRoute(teamDirectory());
-    case 'settings': return route.section ? `#/settings/${enc(route.section)}` : '#/settings';
+    case 'settings': return route.section ? `#/settings/${enc(route.section)}${route.entry ? `/${enc(route.entry)}` : ''}` : '#/settings';
     case 'calls': return route.settings ? `#/calls/${enc(route.settings)}/settings` : route.chat ? `#/calls/${enc(route.chat)}` : '#/calls';
     case 'meeting': return `#/meeting/${enc(route.chat)}${route.messages ? '/chat' : route.settings ? '/settings' : ''}`;
     default: return `#/${route.view}`;
@@ -156,7 +161,7 @@ export function roomOpensTask(at: Route, chat: { task?: true } | undefined): Rou
 
 /** `up`: this step is itself a Back, so it notes no place to return to. */
 export function navigate(requested: Route, options: { replace?: boolean; fromGroupInfo?: boolean; up?: boolean } = {}): void {
-  const next = requested.view === 'settings' ? settingsRoute(requested.section)
+  const next = requested.view === 'settings' ? settingsRoute(requested.section, requested.entry)
     : requested.view === 'team' && !requested.agentId && !requested.personId ? teamDirectory()
     : requested;
   const hash = formatRoute(next);
@@ -178,14 +183,17 @@ const ORIGIN = 'autark-settings-origin';
 /** On an entry that opened Settings from another area: that area's address, kept while the computer's page list replaces the page. */
 const WORK_BEHIND = 'autark-settings-work';
 
+/** A Settings page without its `entry` (Plugins' Discover): switching that keeps the place behind it. */
+const pageOf = (at: Route): string => formatRoute(at.view === 'settings' ? { view: 'settings', section: at.section } : at);
+
 function originMark(current: Route, next: Route): Record<string, string> {
   if (next.view !== 'settings' || (current.view === 'settings' && (current.section || !next.section))) return {};
-  return { [ORIGIN]: formatRoute(next), ...(current.view === 'settings' ? {} : { [WORK_BEHIND]: formatRoute(current) }) };
+  return { [ORIGIN]: pageOf(next), ...(current.view === 'settings' ? {} : { [WORK_BEHIND]: formatRoute(current) }) };
 }
 
 /** True when the place Settings was opened from is right behind this entry (a replacement keeps history.state, so the address must still match). */
 export function settingsOriginBehind(current: Route): boolean {
-  return current.view === 'settings' && canGoBack() && (history.state as Record<string, unknown>)[ORIGIN] === formatRoute(current);
+  return current.view === 'settings' && canGoBack() && (history.state as Record<string, unknown>)[ORIGIN] === pageOf(current);
 }
 
 /**

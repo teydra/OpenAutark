@@ -84,6 +84,25 @@ export function saveTake(key: string, take: ReturnType<typeof newTake>, replaces
   });
 }
 
+/** An older version's recording gets its place under today's key, or beside the one that waits there; true once it has. */
+export function adoptTake(from: string, key: string): Promise<boolean> {
+  return serial(async () => {
+    let moved = false;
+    await writeOnly((store, needs) => {
+      moved = false;
+      const row = store.get(from), there = store.get(TAKE_PREFIX + key);
+      there.onsuccess = () => {
+        const take = row.result as StoredTake | undefined, now = there.result as StoredTake | undefined;
+        if (!(take?.blob instanceof Blob) || !take.blob.size) return;
+        putOnly(store, take, now?.blob.size && !sameTake(now, take) ? olderKey(key, take) : TAKE_PREFIX + key, needs);
+        store.delete(from);
+        moved = true;
+      };
+    });
+    return moved;
+  });
+}
+
 /** One take that stepped aside gets its place under the key back; one another window stored there meanwhile stays and is it. */
 async function olderTake(key: string): Promise<StoredTake | undefined> {
   let found: StoredTake | undefined;

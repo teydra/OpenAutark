@@ -22,6 +22,7 @@ import { SECURITY_LABELS, TRUST_TOPICS, type SecurityTopic } from '../../shared/
 import { kindOf } from '../../shared/model/agent-kind.ts';
 import { writeAtomic } from '../root/text-doc.ts';
 import { chooseParts, type PromptName } from '../context/templates.ts';
+import { DEFAULT_INSTRUCTIONS, instructions, saveInstructions } from '../context/instructions.ts';
 import { identityValues, stableSections } from '../context/prompt-stable.ts';
 import { ownHowIWork, WORK_HEADING } from '../org/system-parts.ts';
 import { STANDARD, standardValues } from '../org/standard.ts';
@@ -91,8 +92,23 @@ export function companyBlocks(s: RuntimeServices): TextBlock[] {
   return (Object.keys(COMPANY_TEXTS) as CompanyTextId[]).map((id) => companyBlock(s, id)).filter((block) => block.id !== 'language' || block.text);
 }
 
+/** The template is company-wide; its resolved preview, like SYSTEM.md, belongs to one agent. */
+function masterBlock(s: RuntimeServices, read = instructions(prompts(s))): NonNullable<PromptView['instructions']> {
+  const source = read.draft ?? read.layout?.source ?? DEFAULT_INSTRUCTIONS;
+  const text = s.secrets.redact(source);
+  const problem = text === source ? read.problem : 'A secret is hidden here. Edit prompts/instructions.md on disk instead.';
+  return {
+    id: 'instructions', title: 'Instructions template', level: read.layout || read.problem ? 'company' : 'standard',
+    text, standard: DEFAULT_INSTRUCTIONS, levels: text === source ? ['company'] : [], ...(problem && { problem }),
+  };
+}
+
 /** The company page, or a copy of 'how' or 'language' from before (null, or the standard's text: removed – the standard stands again). */
 export function setCompanyText(s: RuntimeServices, id: string, text: string | null): TextBlock {
+  if (id === 'instructions') {
+    saveInstructions(prompts(s), text);
+    return masterBlock(s);
+  }
   if (!isCompanyText(id)) throw new WorkforceError('bad_request', 'The company\'s texts are "company-how", and "how" or "language" where a copy stands; the security texts are in Settings › Security.');
   const set = prompts(s);
   const { name } = COMPANY_TEXTS[id];
@@ -122,7 +138,7 @@ function previewRoute(s: RuntimeServices, agent: Agent): RouteDecision {
   let engine: RouteDecision['engine'] = 'claude';
   let modelId = agent.modelPolicy?.pin && agent.modelPolicy.pin !== 'auto' ? agent.modelPolicy.pin : '';
   try {
-    const last = s.runs.list(agent.id, 10).find((run) => !run.splitId && run.engine);
+    const last = (s.runs.listTopLevel?.(agent.id, 10) ?? s.runs.list(agent.id, 10)).find((run) => !run.splitId && run.engine);
     if (last?.engine) engine = last.engine;
     if (!modelId && last?.model) modelId = last.model;
   } catch { /* the defaults */ }
@@ -181,9 +197,13 @@ export function agentPrompt(s: RuntimeServices, agentId: string): PromptView {
   const agent = agentOf(s, agentId);
   const set = prompts(s);
   const mode = s.modes.get(agent.mode);
-  const sections = stableSections(s, set, { agent, mode, route: previewRoute(s, agent) });
-  const parts = sections.map((section) => ({ name: section.name, title: (section.text.split('\n', 1)[0] ?? '').replace(/^#+\s*/, '').trim() || section.name, text: s.secrets.redact(section.text) }));
-  return { parts, blocks: agentBlocks(s, agent), values: identityValues(s, agent) };
+  const master = instructions(set);
+  const sections = stableSections(s, set, { agent, mode, route: previewRoute(s, agent) }, master);
+  const parts = sections.map((section) => {
+    const text = s.secrets.redact(section.text);
+    return { name: section.name, title: (text.split('\n', 1)[0] ?? '').replace(/^#+\s*/, '').trim() || section.name, text };
+  });
+  return { parts, instructions: masterBlock(s, master), blocks: agentBlocks(s, agent), values: identityValues(s, agent) };
 }
 
 /** Writes an agent's own copy of a text (null: removed – the company's text or the standard stands for it again). */

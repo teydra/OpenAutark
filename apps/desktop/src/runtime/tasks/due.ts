@@ -29,8 +29,11 @@ import { clockText, dayKey, dayName, dueText } from '../context/time.ts';
 import { NoticedMarks, noticeKey } from '../calendar/noticed.ts';
 import { CalendarRepo } from '../calendar/repo.ts';
 import type { CalendarEvent } from '../../shared/model/calendar.ts';
+import { externalMemberLabel, isPluginAuthor } from '../../shared/model/external-contacts.ts';
+import { saidTitle, wordsOf } from '../../shared/text/plugin-label.ts';
 import { addFacts } from './changes.ts';
 import { tell } from './give.ts';
+import { noticeTitle } from './names.ts';
 import type { TaskServiceImpl } from './service.ts';
 
 /** How long a ring that came due while this PC was away waits for the sync. */
@@ -189,7 +192,7 @@ export class TaskTimes implements ClockSource {
       addFacts(draft, late);
       if (auto) draft.at = deadline; // "Later" reminded before the deadline: that is its time again
     }));
-    const item = { who: ownerOf(task)!, title: excerpt(task.title, 80), body: excerpt(task.notes, 160), taskId: task.id };
+    const item = { who: ownerOf(task)!, title: noticeTitle(task), body: excerpt(task.notes, 160), taskId: task.id };
     if (task.widget?.type === 'timer') tell(this.s, item.who, { kind: 'todo', title: item.title, body: item.body, taskId: task.id });
     else rings.push(item);
   }
@@ -228,9 +231,10 @@ const NOTE_MAX = 400;
  */
 export function wakeNote(task: Task, now: number, zone: string, tail: readonly string[] = []): string {
   const set = timeSetOf(task);
-  const title = `"${excerpt(task.title, 80)}"`;
+  const title = saidTitle(task.createdBy, task.title, 80);
   if (set.by !== ownerOf(task)) return [`It is time for ${title} (${task.id}).`, ...tail].join(' ');
-  const notes = excerpt(task.notes, NOTE_MAX);
+  const words = excerpt(wordsOf(task.createdBy, task.notes), NOTE_MAX);
+  const notes = words && isPluginAuthor(task.createdBy) ? `the notes of ${externalMemberLabel(task.createdBy)}: ${words}` : words; // never as mine
   return [`${notedWhen(set.at, now, zone)} I noted for myself: ${sentence(notes ? `${title} – ${notes}` : title)}`, `Now it is ${dueText(now, zone, now)}.`, ...tail].join(' ');
 }
 

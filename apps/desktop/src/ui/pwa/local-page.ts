@@ -17,6 +17,8 @@
 // place in one step (storeRead). Until then rows that arrive wait (they are on disk already), a chat's summary is the last
 // start's – never one counted from a part of its lines – and what somebody else put into a list meanwhile (a line on its way,
 // an action's answer) stays. What the store no longer holds goes with that step.
+// The PC's old messages go once a day (runtime/chat/old-lines.ts) and its change list does not say so: an event tells of the chat
+// on the screen, for the others the phone asks when it links up or comes to the front (install.ts); `dropOld` takes them out here.
 // Owns: reading the store into the signals, whether it was filled once, and keeping them current; a phone app's one store.
 // Never: writes a unit (the PC stamps every action), calls the PC, or runs outside a phone app.
 
@@ -27,15 +29,16 @@ import type { ConversationSummary, Message } from '../../shared/model/chat.ts';
 import type { Person } from '../../shared/model/people.ts';
 import type { TaskView } from '../../shared/model/tasks.ts';
 import { activity, allAgents, conversationMap, conversations, removeById, shownConversationId, upsertById } from '../lib/store.ts';
-import { dropMessage, forgetChat, messages, onListChange, onOpen, onRead, putMessage, setLocalLines } from '../lib/chat-lines.ts';
+import { dropBefore, forgetChat, forgetLines, linesBefore, messages, onListChange, onOpen, onRead, setLocalLines } from '../lib/chat-lines.ts';
 import { storeFilled, storeRead, whenStoreRead } from '../lib/local-store.ts';
 import { dropTask, putTasks, runningIds, taskViews } from '../lib/task-map.ts';
 import { takePeople } from '../lib/people.ts';
 import { session } from '../lib/session.ts';
-import { FirstScreen, readFirstLines, readFirstList } from './first-screen.ts';
-import { mergedLines, openTasksByChat, stampOf, turns, type ShownLine } from './local-lists.ts';
+import { FirstScreen, firstWindow, readFirstList } from './first-screen.ts';
+import { likelyNext, mergedLines, openTasksByChat, stampOf, turns, type ShownLine } from './local-lists.ts';
 import { idbUnitBackend, PhoneUnits, type HeldRow, type UnitChange } from './units.ts';
-import { chatOf, chatTitleOf, lineOf, marksOf, taskOf, type PageKind } from './unit-views.ts';
+import { LocalHistory, localLine, parentOf } from './local-history.ts';
+import { chatOf, chatTitleOf, marksOf, taskOf, type PageKind } from './unit-views.ts';
 import { onPhoneLink } from './phone-link.ts';
 import { rpc } from '../lib/rpc.ts';
 
@@ -43,8 +46,6 @@ type Row = Record<string, unknown>;
 
 /** Rows read in one step: few enough that a tap waits some milliseconds at most. */
 const PART = 300;
-/** The chats whose newest lines are fetched before a tap asks for them: about what a phone's list shows. */
-const NEXT_CHATS = 12;
 
 export interface StartOptions {
   /** What else belongs on the first screen (pwa/device-copy.ts: the app's snapshot), applied together with it. */
@@ -68,8 +69,7 @@ export class LocalPage {
   /** Per chat: the line the person read here, until the PC's 'reads' unit reaches it. */
   private readonly readHere = new Map<string, string>();
   private readonly people = new Map<string, Person>();
-  /** A line's chat (a removal names only the line). */
-  private readonly lineChat = new Map<string, string>();
+  private readonly history = new LocalHistory();
   /** Chats whose summary is made again at the next flush. */
   private readonly dirty = new Set<string>();
   private applying = false;
@@ -104,6 +104,9 @@ export class LocalPage {
     this.stops.push(this.units.onChange((changes) => { if (this.ready) this.apply(changes); else this.early.push(...changes); }));
     this.stops.push(onRead((id, lineId) => this.readLocally(id, lineId)));
     this.stops.push(onOpen(async (id) => { if (!(await this.open(id))) await whenStoreRead(); }));
+    this.stops.push(rpc.on('messages.oldRemoved', ({ conversationId, chatRef, before }) => {
+      void this.dropOld(conversationId, before, chatRef).catch((error: unknown) => { console.warn('[local] old lines stay until the next link', error); });
+    }));
     // Who works is live: the running task ids lie over the stored rows (lib/task-map.ts).
     this.stops.push(effect(() => { runningIds.value = new Set(activity.value.flatMap((entry) => (entry.taskId ? [entry.taskId] : []))); }));
     await this.firstScreen(run, along).catch((error: unknown) => console.warn('[local] the first screen could not be read', error));
@@ -112,7 +115,7 @@ export class LocalPage {
     shown?.();
     let whole = { chats: 0, place: (): void => undefined };
     try {
-      if (run === this.run) await Promise.all(this.likelyNext().map((id) => this.bring(id)));
+      if (run === this.run) await Promise.all(likelyNext(this.shownChats).map((id) => this.bring(id)));
       if (run === this.run) [whole] = await Promise.all([this.readStore(run), this.units.readFilled().catch(() => undefined)]); // unknown whether it was filled: the next whole pull says it
     } catch (error) { console.warn('[local] the store could not be read', error); } // its changes still come: the page fills as units arrive
     if (run !== this.run) return 0;
@@ -148,15 +151,9 @@ export class LocalPage {
     storeRead.value = true;
   }
 
-  /** The app leaves the screen: what the next start shows first is written now. */
-  leave(): Promise<void> {
-    return this.first.save();
-  }
+  leave(): Promise<void> { return this.first.save(); }
 
-  /** A removed device: the store and its first screen go. */
-  async forget(): Promise<void> {
-    await Promise.all([this.units.forget(), this.first.forget()]);
-  }
+  async forget(): Promise<void> { await Promise.all([this.units.forget(), this.first.forget()]); }
 
   /** What a start shows first: the agents and people (few), the chat list and the open chat's newest lines, with what comes `along`. */
   private async firstScreen(run: number, along?: Promise<() => void>): Promise<void> {
@@ -184,13 +181,6 @@ export class LocalPage {
     if (room && room !== asked) await this.bring(room);
   }
 
-  /** The chats at the top of the list: one of them is most likely tapped next. */
-  private likelyNext(): string[] {
-    return conversations.peek().filter((chat) => this.shownChats.has(chat.id) && !chat.task)
-      .sort((a, b) => Number(b.pinned) - Number(a.pinned) || (b.lastMessageAt ?? 0) - (a.lastMessageAt ?? 0))
-      .slice(0, NEXT_CHATS).map((chat) => chat.id);
-  }
-
   /** A broken task must not cost the page its other tasks or the history that comes after them. */
   private task(row: Row): TaskView | undefined {
     try { return taskOf(row, this.title); }
@@ -203,7 +193,7 @@ export class LocalPage {
     if (fresh.length) putTasks(fresh);
   }
 
-  /** Before the store is read: a chat's newest lines, with its row (or its task's) when the list did not name it. False: the phone keeps no first screen of it. */
+  /** Before the whole store: newest lines checked against their own chat row. */
   private bring(id: string): Promise<boolean> {
     let coming = this.brought.get(id);
     if (!coming) {
@@ -229,28 +219,27 @@ export class LocalPage {
   }
 
   private async newestLines(id: string, run: number): Promise<boolean> {
-    const [ids, tasks, chats] = await Promise.all([
-      readFirstLines(this.units.backend, id),
-      taskViews.peek().has(id) ? [] : this.units.pick('tasks', [id]),
-      conversationMap.peek().has(id) ? [] : this.units.pick('conversations', [id]),
+    const [{ chat, shown }, tasks] = await Promise.all([
+      firstWindow(this.units, id), taskViews.peek().has(id) ? [] : this.units.pick('tasks', [id]),
     ]);
-    const rows = ids?.length ? await this.units.pick('messages', ids) : [];
-    if (this.ready || run !== this.run) return true; // the whole store was faster, or the page ended
-    batch(() => {
+    if (this.ready || run !== this.run) return true;
+    return batch(() => {
       this.showTasks(tasks.map((row) => this.task(row.s)).filter((task) => task !== undefined));
-      const lines = rows.map((row) => {
-        const line = lineOf(row.s);
-        this.shownLines.set(line.id, { line, stamp: stampOf(row) });
-        return line;
-      });
-      if (ids) setLocalLines(id, mergedLines(messages.get(id)?.peek(), lines, this.shownLines, true));
-      for (const row of chats) {
-        if (conversationMap.peek().has(id)) continue;
-        this.shownChats.add(id); // it is being opened: nothing in it counts as unread
-        conversations.value = [...conversations.peek(), chatOf(row.s, { lines, readId: lines.at(-1)?.id, marks: false, openTasks: 0, tasks: taskViews.peek() })];
+      const here = conversationMap.peek().get(id);
+      if (here && (!chat || here.chatRef !== parentOf(chat))) {
+        if (!this.shownChats.has(id)) return false; // a live summary, not ours to replace
+        removeById(conversations, id);
+        if (chat) forgetLines(id); else forgetChat(id);
       }
+      if (!chat) return false;
+      const lines = shown?.map((one) => { this.shownLines.set(one.line.id, one); return one.line; }) ?? [];
+      if (shown) setLocalLines(id, mergedLines(messages.get(id)?.peek(), lines, this.shownLines, true));
+      if (!conversationMap.peek().has(id)) {
+        this.shownChats.add(id);
+        conversations.value = [...conversations.peek(), chatOf(chat, { lines, readId: lines.at(-1)?.id, marks: false, openTasks: 0, tasks: taskViews.peek() })];
+      }
+      return !!shown;
     });
-    return ids !== undefined;
   }
 
   /**
@@ -283,19 +272,20 @@ export class LocalPage {
     const byChat = new Map<string, Message[]>();
     await all('messages', (row) => {
       const shown = this.shownLines.get(row.id);
-      const line = shown?.stamp === stampOf(row) ? shown.line : lineOf(row.s); // what is drawn already stays the same object
-      this.lineChat.set(line.id, line.conversationId);
+      const line = shown?.stamp === stampOf(row) ? shown.line : localLine(row.s); // what is drawn already stays the same object
+      if (!this.history.include(line, this.chats.get(line.conversationId))) return;
       const list = byChat.get(line.conversationId);
       if (list) list.push(line); else byChat.set(line.conversationId, [line]);
     });
-    const complete = !failed.has('messages');
+    const complete = !failed.has('messages') && !failed.has('conversations');
     const views = taskViews.peek();
     const open = openTasksByChat(views);
     const marks = this.counted = hasMarks();
     const make = (id: string): Made => {
       const here = messages.get(id)?.peek();
-      const lines = mergedLines(here, byChat.get(id) ?? [], this.shownLines, complete);
-      const known = complete || lines.length > 0 || !conversationMap.peek().has(id);
+      const replaced = this.chats.has(id) && parentOf(this.chats.get(id)) !== conversationMap.peek().get(id)?.chatRef;
+      const lines = mergedLines(replaced ? undefined : here, byChat.get(id) ?? [], this.shownLines, complete);
+      const known = replaced || complete || lines.length > 0 || !conversationMap.peek().has(id);
       return { here, lines, chat: known ? this.summary(id, lines, { marks, open, tasks: views }) : undefined };
     };
     const ready = new Map<string, Made>();
@@ -311,6 +301,7 @@ export class LocalPage {
       if (!failed.has('conversations')) for (const id of this.shownChats) if (!this.chats.has(id)) { next.delete(id); forgetChat(id); }
       for (const [id, made] of ready) {
         const { here, lines, chat } = messages.get(id)?.peek() === made.here ? made : make(id); // its list changed meanwhile
+        if (chat && next.has(id) && next.get(id)?.chatRef !== chat.chatRef) { forgetLines(id); this.readHere.delete(id); }
         if (here || lines.length) setLocalLines(id, lines);
         if (chat) next.set(id, chat);
       }
@@ -329,11 +320,15 @@ export class LocalPage {
         const put: TaskView[] = [];
         for (const { k, id, s } of changes) {
           if (k === 'messages') {
-            if (s) { const line = lineOf(s); this.lineChat.set(id, line.conversationId); putMessage(line, true, false); } // the chat's summary follows (touch)
-            else { const chat = this.lineChat.get(id); this.lineChat.delete(id); if (chat) dropMessage(chat, id); }
+            this.history.change(id, s, this.chats);
           } else if (k === 'conversations') {
+            const prior = this.chats.get(id);
+            const known = conversationMap.peek().get(id);
+            const changed = prior ? parentOf(prior) !== parentOf(s ?? undefined) : !!known && known.chatRef !== parentOf(s ?? undefined);
+            if (changed || !s) { this.marks.delete(id); this.readHere.delete(id); }
             if (s) { this.chats.set(id, s); this.dirty.add(id); }
-            else { this.chats.delete(id); this.marks.delete(id); this.readHere.delete(id); removeById(conversations, id); forgetChat(id); this.first.changed([id]); }
+            else { this.chats.delete(id); removeById(conversations, id); this.first.changed([id]); }
+            this.history.replace(id, s, changed);
           } else if (k === 'reads') {
             this.marks.set(id, marksOf(s));
             this.dirty.add(id);
@@ -362,6 +357,21 @@ export class LocalPage {
     } finally {
       this.applying = false;
     }
+  }
+
+  /**
+   * Wait for the full list, then remove only confirmed old rows. Readers see the list until all have heard of them.
+   */
+  async dropOld(id: string, before: number, chatRef?: string): Promise<void> {
+    if (!chatRef || !Number.isFinite(before)) return;
+    const run = this.run, matches = () => run === this.run && parentOf(this.chats.get(id)) === chatRef;
+    await whenStoreRead();
+    if (!matches()) return;
+    await this.units.dropOld(id, chatRef, before, linesBefore(id, before), matches, (removed, tell) => {
+      this.history.beforeDrop(removed);
+      tell();
+      if (matches()) dropBefore(id, before, new Set(removed));
+    });
   }
 
   /** A chat's lines changed (a unit, a line on its way, an action's answer, an older page): its summary follows. */

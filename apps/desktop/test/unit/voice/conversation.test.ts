@@ -37,6 +37,7 @@ function setup(heard: string[] = [], options: { gate?: Promise<unknown>; noCalls
   let id = 0;
   let transcribeError: Error | undefined;
   let sendError: Error | undefined;
+  let sending: (() => void) | undefined;
   const rpc: ConversationRpc = {
     call: (async (method: string, params: Record<string, unknown>) => {
       if (method === 'chats.get') return { id: params.id, title: params.id === 'ch_b' ? 'Research' : 'Main' };
@@ -58,6 +59,7 @@ function setup(heard: string[] = [], options: { gate?: Promise<unknown>; noCalls
         const speech = params.speech as { live?: boolean; cut?: boolean; call?: string } | undefined;
         const files = (params.attachments as Array<{ fileId: string }> | undefined)?.map((attachment) => attachment.fileId);
         sent.push({ conversationId: params.conversationId as string, body: params.body as string, live: speech?.live, ...(speech?.cut ? { cut: speech.cut } : {}), ...(speech?.call ? { call: speech.call } : {}), ...(files ? { attachments: files } : {}) });
+        sending?.();
         const call = speech?.call ?? options.runtimeCall; // runtimeCall: the runtime opens the device's call for a line that names none
         return { seq: ++seq, meta: call ? { call: { id: call } } : {} };
       }
@@ -92,8 +94,14 @@ function setup(heard: string[] = [], options: { gate?: Promise<unknown>; noCalls
   const said = (conversationId: string, callId: string, body: string, authorId = 'human') => {
     emit('message.created', { id: `m${++seq}`, conversationId, seq, authorKind: 'human', authorId, kind: 'text', state: 'final', body, meta: { call: { id: callId, participant: 'device:dev_other', name: 'Other' } } } as unknown as Message);
   };
+  /** The runtime heard the recording `fileId` of this device's line itself: its words, or none for good (runtime/media/dictation.ts). */
+  const recording = (conversationId: string, fileId: string, body?: string) => {
+    emit('message.updated', { id: `line_${fileId}`, conversationId, seq, authorKind: 'human', authorId: 'human', kind: 'text', state: 'final', body: body ?? '', meta: { call: { id: `call_${conversationId}` }, dictation: { fileId, ...(body === undefined ? { failed: true } : {}) } } } as unknown as Message);
+  };
   return {
-    voice, sent, spoken, readOut, states, reply, emit, list, timers, options, said, ended, starts, working, transcribed, elsewhere,
+    voice, sent, spoken, readOut, states, reply, emit, list, timers, options, said, ended, starts, working, transcribed, elsewhere, recording,
+    /** Something that happens while a line is being sent, before the PC's answer to it. */
+    whileSending: (fn: (() => void) | undefined) => { sending = fn; },
     /** The reply timers run out now. */
     elapse: async () => { for (const fn of timers.splice(0)) fn(); await tick(); },
     mic: () => voice.view(),
@@ -270,6 +278,9 @@ test('B-082: lines are heard live; a line that cannot be heard goes as its recor
   assert.equal(t.voice.active, true, 'the conversation goes on');
   assert.deepEqual(t.sent, [{ conversationId: 'ch_a', body: '', live: true, call: 'call_ch_a', attachments: ['f1'] }], 'the line as its recording, a line of the call');
   assert.equal(t.voice.sessions()[0].status, 'responding', 'the reply to it is awaited');
+  assert.equal(t.states.at(-1)?.chats?.[0].unheard, undefined, 'the runtime still listens to the recording');
+  t.recording('ch_a', 'f1');
+  assert.equal(t.states.at(-1)?.chats?.[0].unheard, true, 'no words for good: the call screen can say so');
   assert.deepEqual([t.ended, t.states.at(-1)?.error], [[], undefined]);
   t.reply('ch_a', 'Verstanden.');
   assert.deepEqual(t.spoken, ['Verstanden.']);
@@ -277,6 +288,86 @@ test('B-082: lines are heard live; a line that cannot be heard goes as its recor
   t.failTranscription(undefined);
   await t.voice.utterance(view.id, 'f2');
   assert.deepEqual(t.sent.at(-1), { conversationId: 'ch_a', body: 'Und dann?', live: true, call: 'call_ch_a' }, 'the next line is heard again');
+});
+
+test('a phone alone with nothing that turns speech into text: the call keeps saying so until words are understood again', async () => {
+  const t = setup(['Und dann?']);
+  const view = await t.voice.start('ch_a');
+  assert.equal(t.voice.sessions()[0].unheard, undefined);
+  t.failTranscription(new Error('No way to transcribe.'));
+  await t.voice.utterance(view.id, 'f1');
+  await tick();
+  await t.elapse();
+  assert.deepEqual([t.voice.sessions()[0].status, t.voice.sessions()[0].unheard], ['listening', true], 'no reply came: it still says why');
+  t.failTranscription(undefined);
+  await t.voice.utterance(view.id, 'f2');
+  assert.equal(t.voice.sessions()[0].unheard, undefined, 'understood again');
+});
+
+test('an agent that answers the recording has understood it: the note goes', async () => {
+  const t = setup();
+  const view = await t.voice.start('ch_a');
+  t.failTranscription(new Error('No way to transcribe.'));
+  await t.voice.utterance(view.id, 'f1');
+  await tick();
+  t.recording('ch_a', 'f1');
+  assert.equal(t.voice.sessions()[0].unheard, true);
+  t.reply('ch_a', 'Verstanden.');
+  assert.equal(t.voice.sessions()[0].unheard, undefined);
+  t.recording('ch_a', 'f1');
+  await t.elapse();
+  assert.equal(t.voice.sessions()[0].unheard, undefined, 'answered is answered');
+});
+
+// A second reading of the first version (25.12.2026): one failed voice.transcribe is not the end, the runtime hears the
+// recording itself – the screen must not say "can't be understood" over words that stand in the chat a moment later.
+test('a recording the runtime then understands: the call never says that the words were not understood', async () => {
+  const t = setup();
+  const view = await t.voice.start('ch_a');
+  t.failTranscription(new Error('The time ran out.'));
+  await t.voice.utterance(view.id, 'f1');
+  await tick();
+  t.recording('ch_a', 'f1', 'Und dann?');
+  await t.elapse();
+  assert.deepEqual(t.states.filter((state) => state.chats.some((chat) => chat.unheard)), []);
+});
+
+test('the runtime can say that a recording has no words before it answers that the line was sent', async () => {
+  const t = setup();
+  const view = await t.voice.start('ch_a');
+  t.failTranscription(new Error('Speech to text is not set up yet.'));
+  t.whileSending(() => t.recording('ch_a', 'f1'));
+  await t.voice.utterance(view.id, 'f1');
+  await tick();
+  assert.equal(t.voice.sessions()[0].unheard, true, 'at once, without waiting');
+});
+
+// A login that ran out, ChatGPT not reachable: the runtime counts both as passing and tries for half an hour before it says "failed".
+test('a recording that stays without words is told after a few seconds; words that come later take it back', async () => {
+  const t = setup();
+  const view = await t.voice.start('ch_a');
+  t.failTranscription(new Error('ChatGPT cannot be reached.'));
+  await t.voice.utterance(view.id, 'f1');
+  await tick();
+  assert.equal(t.voice.sessions()[0].unheard, undefined, 'not yet');
+  await t.elapse();
+  assert.equal(t.voice.sessions()[0].unheard, true);
+  assert.equal(t.states.at(-1)?.chats[0].unheard, true, 'the screen was told');
+  t.recording('ch_a', 'f0');
+  t.recording('ch_a', 'f0', 'An older one.');
+  assert.equal(t.voice.sessions()[0].unheard, true, 'another recording says nothing about this one');
+  t.recording('ch_a', 'f1', 'Und dann?');
+  assert.equal(t.states.at(-1)?.chats[0].unheard, undefined);
+});
+
+test('another recording of the chat that has no words (said on another device, or earlier) leaves this call alone', async () => {
+  const t = setup(['Hallo.']);
+  const view = await t.voice.start('ch_a');
+  t.recording('ch_a', 'f_other');
+  await t.voice.utterance(view.id, 'f1');
+  t.recording('ch_a', 'f_other');
+  await t.elapse();
+  assert.equal(t.voice.sessions()[0].unheard, undefined);
 });
 
 test('B-082: a line neither heard nor sent asks to say it again; the conversation goes on and listens', async () => {

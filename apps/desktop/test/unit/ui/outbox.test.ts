@@ -131,7 +131,7 @@ test('a round that ended waiting comes back after 5 s, 10 s … while connected 
   assert.equal(tries, 8, 'after a sent the wait starts at 5 s again');
 });
 
-test('lanes go side by side, each in its order; a waiting one ends its own lane only, and one timer brings back what waits', async (t) => {
+test('queues go side by side, each in its order; a waiting one ends its own queue only, and one timer brings back what waits', async (t) => {
   t.mock.timers.enable({ apis: ['setTimeout'] });
   const box = await filled([['a1', 1], ['b1', 2], ['a2', 3], ['b2', 4]]);
   const seen: string[] = [];
@@ -142,7 +142,7 @@ test('lanes go side by side, each in its order; a waiting one ends its own lane 
     if (entry.id !== 'a1') return 'sent';
     if (answer === 'waiting') await new Promise<void>((resolve) => { release = resolve; });
     return answer;
-  }, { lane: (entry) => entry.id[0]!, connected: () => true });
+  }, { queueKey: (entry) => entry.id[0]!, connected: () => true });
   const all = delivery.run();
   await settle();
   assert.deepEqual(seen, ['a1', 'b1', 'b2'], 'b goes out while a1 is still on its way');
@@ -158,7 +158,7 @@ test('lanes go side by side, each in its order; a waiting one ends its own lane 
   assert.deepEqual(await box.list(), []);
 });
 
-test('something new in one lane gives the lanes at rest a go too: no second try of its own, none beside a running round', async (t) => {
+test('something new in one queue gives the queues at rest a go too: no second try of its own, none beside a running round', async (t) => {
   t.mock.timers.enable({ apis: ['setTimeout'] });
   const box = await filled([['a1', 1], ['b1', 2], ['c1', 3]]);
   const seen: string[] = [];
@@ -168,13 +168,13 @@ test('something new in one lane gives the lanes at rest a go too: no second try 
     seen.push(entry.id);
     if (entry.id === 'c1') { await new Promise<void>((resolve) => { release = resolve; }); return 'sent'; }
     return down ? 'waiting' : 'sent';
-  }, { lane: (entry) => entry.id[0]!, connected: () => true });
+  }, { queueKey: (entry) => entry.id[0]!, connected: () => true });
   const all = delivery.run();
   await settle();
   assert.deepEqual(seen, ['a1', 'b1', 'c1']);
   await delivery.run('b');
   await settle();
-  assert.deepEqual(seen.slice(3).sort(), ['a1', 'b1'], 'each waiting lane once; c1 is still on its way');
+  assert.deepEqual(seen.slice(3).sort(), ['a1', 'b1'], 'each waiting queue once; c1 is still on its way');
   down = false;
   await box.put({ id: 'd1', at: 4 });
   await delivery.run('d');
@@ -186,21 +186,21 @@ test('something new in one lane gives the lanes at rest a go too: no second try 
   assert.equal(seen.filter((id) => id === 'c1').length, 1);
 });
 
-test('an entry whose lane takes another name on its way is not tried a second time beside it; the new lane goes on after it, in order', async () => {
+test('an entry whose queue takes another name on its way is not tried a second time beside it; the new queue goes on after it, in order', async () => {
   for (const outcome of ['waiting', 'sent'] as const) {
     const box = await filled([['a1', 1], ['a2', 2]]);
     const seen: string[] = [];
-    let lane = 'old';
+    let queue = 'old';
     let release!: () => void;
     const delivery = box.delivery(async (entry) => {
       seen.push(entry.id);
       if (seen.length > 1) return 'sent';
       await new Promise<void>((resolve) => { release = resolve; });
       return outcome;
-    }, { lane: () => lane, connected: () => false });
+    }, { queueKey: () => queue, connected: () => false });
     const before = delivery.run();
     await settle();
-    lane = 'new';
+    queue = 'new';
     const after = delivery.run();
     await settle();
     assert.deepEqual(seen, ['a1'], 'one try at a time');
@@ -209,6 +209,51 @@ test('an entry whose lane takes another name on its way is not tried a second ti
     assert.deepEqual(seen, outcome === 'sent' ? ['a1', 'a2'] : ['a1', 'a1', 'a2']);
     assert.deepEqual(await box.list(), []);
   }
+});
+
+test("'paused' stops its own queue and waits for a wake-up: no timer, and the entry stays", async (t) => {
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  const box = await filled([['a1', 1], ['a2', 2], ['b1', 3]]);
+  const seen: string[] = [];
+  let open = false;
+  const delivery = box.delivery(async (entry) => {
+    seen.push(entry.id);
+    return entry.id === 'a1' && !open ? 'paused' : 'sent';
+  }, { queueKey: (entry) => entry.id[0]!, connected: () => true });
+  await delivery.run();
+  assert.deepEqual(seen, ['a1', 'b1']);
+  assert.deepEqual((await box.list()).map((entry) => entry.id), ['a1', 'a2']);
+  t.mock.timers.tick(60 * 60_000); await settle();
+  assert.equal(seen.length, 2, 'no timer of its own');
+  open = true;
+  await delivery.run();
+  assert.deepEqual(seen.slice(2), ['a1', 'a2']);
+  assert.deepEqual(await box.list(), []);
+});
+
+test('an entry that leaves while a list reads the storage does not come back with that list', async () => {
+  const kv = memoryKv();
+  let gate: Promise<void> | undefined;
+  const slow: KeyValue = { ...kv, values: async (prefix) => { const rows = await kv.values(prefix); await gate; return rows; } };
+  const box = new Outbox({ ...kind, gone: () => assert.fail('it left here, no other page took it') }, slow);
+  const a = { id: 'a', at: 1 };
+  await box.put(a);
+  await box.put({ id: 'b', at: 2 });
+  let release!: () => void;
+  gate = new Promise<void>((resolve) => { release = resolve; });
+  const reading = box.list();
+  await settle();
+  const removed = box.remove('a');
+  release();
+  assert.deepEqual((await reading).map((entry) => entry.id), ['b']);
+  await removed;
+  assert.equal(await box.get('a'), undefined);
+  // Removed, kept and removed again: the end of the first remove does not speak for the second.
+  await box.put(a);
+  const first = box.remove('a'), kept = box.put(a), list = box.list(), last = box.remove('a');
+  assert.deepEqual((await list).map((entry) => entry.id), ['b']);
+  await Promise.all([first, kept, last]);
+  assert.deepEqual((await box.list()).map((entry) => entry.id), ['b']);
 });
 
 test('start runs a round after every (re)connect and every online; once', async () => {

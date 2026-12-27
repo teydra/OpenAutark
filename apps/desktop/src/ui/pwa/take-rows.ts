@@ -1,7 +1,7 @@
 // The rows of unsent recordings in this device's store (pwa/idb.ts): their names, which row belongs to which recording, and how
 // much sound a row holds. Everything here runs inside a transaction its caller opened: idb.ts, which keeps the index of the
 // recordings a waiting chat line sends with every line it writes or deletes, and takes.ts, which keeps the recordings themselves.
-// Owns: 'take:<draftKey>', 'take-older:<draftKey>|<at>:<id>', 'take-attached:<draftKey>|<id>', 'take-line:<draftKey>|chat:<line>'
+// Owns: 'take:<draftKey>', 'take-older:<draftKey>|<at>:<id>', 'take-attached:<draftKey>|<id>', 'take-line:<draftKey>|chat-v2:<line>'
 // and 'take-lines-indexed' (what each is for: idb.ts). Never: opens a transaction, waits inside one, or imports idb.ts.
 
 /** The time orders takes. It identifies one only on older devices' rows that have no id. */
@@ -70,12 +70,28 @@ export function collectRecovered(store: IDBObjectStore, key: string, ref: Attach
   }
 }
 
+/** An opaque reference, never a number, together with the original author. Legacy keys remain separate. */
+export function recordKeyFor(scope: string, chatRef: string): string {
+  return scope && chatRef ? 'composer-v2:' + encodeURIComponent(scope) + ':' + encodeURIComponent(chatRef) : '';
+}
+
+type Line = { recordKey?: string; recordings?: AttachedTake[]; chatRef?: string; id?: string };
+
+function matchesLine(name: string, line: Line): boolean {
+  const key = line.recordKey;
+  if (!key) return false;
+  if (name.startsWith('chat:')) return !key.startsWith('composer-v2:');
+  if (!line.chatRef || !line.id || name !== 'chat-v2:' + key + ':' + line.id) return false;
+  const [version, author, ref, ...more] = key.split(':');
+  return version === 'composer-v2' && !!author && !more.length && ref === encodeURIComponent(line.chatRef);
+}
+
 // A per-draft index of the message outbox's capture ids only. No chat bodies or blobs to load on every visit.
 const linePrefix = (key: string) => 'take-line:' + key + '|';
 /** With every chat line that is put: which recordings it sends. */
 export function indexLine(store: IDBObjectStore, name: string, value: unknown, needs: Needs): void {
-  const line = value as { recordKey?: string; recordings?: AttachedTake[] } | null;
-  if (!line?.recordKey || !Array.isArray(line.recordings) || !line.recordings.length) return;
+  const line = value as Line | null;
+  if (!line?.recordKey || !matchesLine(name, line) || !Array.isArray(line.recordings) || !line.recordings.length) return;
   store.put(line.recordings, linePrefix(line.recordKey) + name);
   for (const ref of line.recordings) collectRecovered(store, line.recordKey, ref, true, needs);
 }
@@ -84,7 +100,7 @@ export function indexLine(store: IDBObjectStore, name: string, value: unknown, n
 export function unindexLine(store: IDBObjectStore, name: string): void {
   const row = store.get(name);
   row.onsuccess = () => {
-    if (row.result?.recordKey && row.result.recordings?.length) store.delete(linePrefix(row.result.recordKey) + name);
+    if (row.result?.recordKey && row.result.recordings?.length && matchesLine(name, row.result)) store.delete(linePrefix(row.result.recordKey) + name);
   };
 }
 
@@ -103,15 +119,17 @@ export function queuedTakes(store: IDBObjectStore, key: string, legacy: boolean,
   };
   if (!legacy) return read();
   // Only for backups written before the index. Backfill once, in this same transaction.
-  const marker = 'take-lines-indexed';
+  const bound = key.startsWith('composer-v2:');
+  const marker = bound ? 'take-lines-indexed-v2' : 'take-lines-indexed';
+  const prefix = bound ? 'chat-v2:' : 'chat:';
   const built = store.get(marker);
   built.onsuccess = () => {
     if (built.result) return read();
-    const lines = store.openCursor(IDBKeyRange.bound('chat:', 'chat:\uffff'));
+    const lines = store.openCursor(IDBKeyRange.bound(prefix, prefix + '\uffff'));
     lines.onsuccess = () => {
       const cursor = lines.result;
       if (cursor) {
-        indexLine(store, 'chat:' + cursor.value?.id, cursor.value, needs);
+        indexLine(store, String(cursor.key), cursor.value, needs);
         cursor.continue();
       } else {
         store.put(true, marker);

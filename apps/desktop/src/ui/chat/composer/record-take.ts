@@ -1,5 +1,5 @@
 // The composer's recordings (F23, owner 16.11.2026: audio and video "direkt angehängt an die Nachricht, also nicht
-// transkribiert"): the key a chat's take is kept under until the draft holds it (IndexedDB 'take:composer:<identity>:<chat id>',
+// transkribiert"): the key a chat's take is kept under until the draft holds it (IndexedDB 'take:composer-v2:<identity>:<chat ref>',
 // pwa/takes.ts, written by blocks/ui/recorder.ts – never one of an ask widget's keys), its file name, and the one upload
 // that turns it into an attachment chip of the draft: chunked with progress (lib/files.ts uploadBlob, a person's device
 // with the chat's id), as large as any other file may be (lib/files.ts MAX_FILE_BYTES, refused here before a byte goes).
@@ -11,38 +11,43 @@
 import { signal } from '@preact/signals';
 import type { Attachment } from '../../../shared/model/chat.ts';
 import { heldTakes } from '../../blocks/ui/media-devices.ts';
-import { MAX_FILE_BYTES, uploadMedia as mediaUpload, type UploadRpc } from '../../lib/files.ts';
+import { MAX_FILE_BYTES, tooLargeToSend, uploadMedia as mediaUpload, type UploadRpc } from '../../lib/files.ts';
 import { platform } from '../../lib/platform.ts';
+import { checkChatTarget } from '../../lib/chat-target.ts';
+import { recordKeyFor } from '../../pwa/take-rows.ts';
 import { authorConnected } from '../../lib/draft-author.ts';
 import { takeExtension, takeTime } from '../../lib/take-name.ts';
 import { forgetAttached, keepAttached, recoverAttached, sameTake, takeGone, type AttachedTake, type TakeRef } from '../../pwa/takes.ts';
-import { draftFor, draftKnown, draftScope, draftsReady, saveDraftNow, updateDraft } from './draft.ts';
+import { draftFor, draftKnown, draftScope, draftTarget, draftsReady, saveDraftNow, updateDraft } from './draft.ts';
 
 export type RecordKind = 'audio' | 'video';
 
 /** Where a chat's composer keeps its take until the draft holds it (and the take guard's key). */
 export function recordKey(conversationId: string): string {
-  // Legacy compose:<chat> has no author. It stays untouched, never offered to a guessed user.
-  const scope = draftScope();
-  return scope ? `composer:${scope}:${encodeURIComponent(conversationId)}` : '';
+  return recordKeyFor(draftScope(), draftTarget(conversationId)?.chatRef ?? '');
 }
+export { recordKeyFor };
 
 // Local only: never put a browser's take id on an uploaded file.
-const captures = new WeakMap<Attachment, AttachedTake>();
-export function recordingsOf(files: Attachment[]): AttachedTake[] {
-  return files.flatMap((file) => captures.get(file) ?? []);
+const captures = new WeakMap<Attachment, { key: string; ref: AttachedTake }>();
+export function recordingsOf(files: Attachment[], key: string): AttachedTake[] {
+  return files.flatMap((file) => {
+    const capture = captures.get(file);
+    return capture && capture.key === key ? [capture.ref] : [];
+  });
 }
 
-export function linkChips(files: Attachment[], refs: AttachedTake[]): void {
+export function linkChips(files: Attachment[], refs: AttachedTake[], key?: string): void {
+  if (!key) return;
   for (const ref of refs) {
     const chip = files.find((file) => file.fileId === ref.fileId);
-    if (chip) captures.set(chip, ref);
+    if (chip) captures.set(chip, { key, ref });
   }
 }
 
 export function forgetChip(conversationId: string, file: Attachment): void {
-  const ref = captures.get(file);
-  if (ref) void forgetAttached(recordKey(conversationId), ref);
+  const capture = captures.get(file);
+  if (capture && capture.key === recordKey(conversationId)) void forgetAttached(capture.key, capture.ref);
 }
 
 /** Match surviving chips to their local ids; a missing one is offered again – once the draft is known: until the PC's drafts
@@ -50,14 +55,16 @@ export function forgetChip(conversationId: string, file: Attachment): void {
 export async function recoverChips(conversationId: string): Promise<void> {
   const key = recordKey(conversationId);
   const field = draftFor(conversationId);
+  const same = () => recordKey(conversationId) === key && draftFor(conversationId) === field;
   await draftsReady();
-  if (!key || recordKey(conversationId) !== key) return;
+  if (!key || !same()) return;
   return recoverAttached(key, (ref) => {
+    if (!same()) return undefined;
     const chip = field.peek().attachments.find((file) => file.fileId === ref.fileId);
     if (!chip) return draftKnown(conversationId) ? false : undefined;
     const known = captures.get(chip);
-    if (known) return sameTake(known, ref);
-    captures.set(chip, ref);
+    if (known) return known.key === key && sameTake(known.ref, ref);
+    captures.set(chip, { key, ref });
     return true;
   });
 }
@@ -84,10 +91,13 @@ export function phoneCamera(): boolean {
 
 /** Capture the intended chat and author before the first read, never after reconnecting. */
 export function chatUploadGuard(conversationId: string): () => void {
-  const key = recordKey(conversationId);
+  const target = draftTarget(conversationId);
+  const author = draftScope();
+  if (!target) throw new Error('Waiting for this chat to reconnect.');
   const check = () => {
-    if (!key || recordKey(conversationId) !== key) throw new Error('The active user changed. The recording was not discarded.');
+    if (!author || draftScope() !== author) throw new Error('The active user changed. The recording was not discarded.');
     if (!authorConnected()) throw new Error('Connect to attach the file.');
+    checkChatTarget(target);
   };
   check();
   return check;
@@ -95,7 +105,10 @@ export function chatUploadGuard(conversationId: string): () => void {
 
 /** One recording or video into the store for this chat (lib/files.ts uploadMedia), only while its author is the one connected. */
 export async function uploadMedia(blob: Blob, name: string, conversationId: string, onProgress?: (ratio: number) => void, via?: UploadRpc): Promise<Attachment> {
-  return mediaUpload(blob, name, conversationId, onProgress, via, blob.size > MAX_FILE_BYTES ? undefined : chatUploadGuard(conversationId));
+  if (blob.size > MAX_FILE_BYTES) throw new Error(tooLargeToSend(name));
+  const target = draftTarget(conversationId);
+  if (!target) throw new Error('Waiting for this chat to reconnect.');
+  return mediaUpload(blob, name, target, onProgress, via, chatUploadGuard(conversationId));
 }
 
 /** Chats whose take is being attached right now. */
@@ -157,7 +170,8 @@ export function attachTake(conversationId: string, take: TakeToAttach, options: 
     const fileId = attachment.fileId;
     await keepAttached(key, { id, at, blob, seconds, mime: take.mime }, fileId);
     const chip = current.find((file) => file.fileId === fileId)!;
-    captures.set(chip, { id, at, fileId });
+    checkSession();
+    captures.set(chip, { key, ref: { id, at, fileId } });
     return attachment;
   })();
   running.set(key, { take, job });

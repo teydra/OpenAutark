@@ -1,6 +1,6 @@
-// The agent's context as a list of items (CEO 14.12.2026): the chat lines it has read or written and the tool calls of its
-// runs, oldest first. Built from what the runtime stores anyway – messages and the run journal (a long output whole in a
-// blob) – so an original is never lost (an older copy of a repeated call shows only its id); a fold (agents/compact.ts) only decides what a fresh session shows.
+// The agent's context as a list of items (CEO 14.12.2026): the chat lines it has read or written (for a part that stays in a
+// chat, splits/stays.ts, those of that chat) and the tool calls of its runs, oldest first. Built from what the runtime stores
+// anyway – messages and the run journal (a long output whole in a blob) – so an original is never lost (an older copy of a repeated call shows only its id); a fold (agents/compact.ts) only decides what a fresh session shows.
 // Owns: the list, an item's text and its original. Never: writes anything, another agent's items.
 
 import { readFileSync } from 'node:fs';
@@ -14,6 +14,7 @@ import { renderContext } from './delta.ts';
 import { renderMessages } from './render.ts';
 import { cutText, deviceOf } from '../tools/outputs.ts';
 import { byItem, readFold } from '../agents/compact.ts';
+import { stayOf } from '../splits/stays.ts';
 import { messageRef } from './message-ref.ts';
 
 export interface ContextItem {
@@ -75,19 +76,31 @@ function runItems(services: RuntimeServices, agentId: string, thread: string): C
   return scopeRuns(services, { agentId, splitId }, RUNS).filter(own).flatMap((run) => callItems(services.runs.items(run.id)));
 }
 
+/** The newest `perChat` lines of a chat: those up to `read` and the agent's own. */
+function linesOf(services: RuntimeServices, agentId: string, chatId: string, read: number, perChat = LINES_PER_CHAT): Message[] {
+  return services.chats.messages(chatId, { limit: perChat })
+    .filter((message) => message.state !== 'streaming' && (message.seq <= read || message.authorId === agentId));
+}
+
 /** The lines the agent has read (and its own) in its newest chats, the newest `perChat` of each. */
 export function readLines(services: RuntimeServices, agentId: string, perChat = LINES_PER_CHAT): Message[] {
   const chats = services.chats.list({ forMember: agentId, includeHidden: true, threads: true }).slice(0, CHATS);
   return chats.flatMap((chat) => {
     const read = services.chats.members(chat.id).find((member) => member.memberId === agentId)?.readSeq ?? 0;
-    return services.chats.messages(chat.id, { limit: perChat })
-      .filter((message) => message.state !== 'streaming' && (message.seq <= read || message.authorId === agentId));
+    return linesOf(services, agentId, chat.id, read, perChat);
   });
 }
 
-/** A split's part has no lines of its own. */
+/** A split's part has no lines of its own, unless it stays in a chat: then those of that chat, as far as it has read them. */
+function placeLines(services: RuntimeServices, agentId: string, splitId: string): Message[] {
+  const stay = stayOf(services.db, splitId);
+  if (stay?.agentId !== agentId || !services.chats.members(stay.conversationId).some((member) => member.memberId === agentId)) return [];
+  return linesOf(services, agentId, stay.conversationId, stay.seen);
+}
+
 function messageItems(services: RuntimeServices, agentId: string, thread: string): ContextItem[] {
-  return thread === MAIN_THREAD ? readLines(services, agentId).map((message) => ({ id: message.id, at: message.createdAt, message })) : [];
+  const lines = thread === MAIN_THREAD ? readLines(services, agentId) : placeLines(services, agentId, thread.slice(splitThread('').length));
+  return lines.map((message) => ({ id: message.id, at: message.createdAt, message }));
 }
 
 export function contextItems(services: RuntimeServices, agentId: string, thread: string): ContextItem[] {

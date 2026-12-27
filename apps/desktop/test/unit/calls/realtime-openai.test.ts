@@ -61,7 +61,7 @@ function recorder() {
     for (const waiter of waiters.filter((entry) => entry.name === name)) { waiters.splice(waiters.indexOf(waiter), 1); waiter.resolve(); }
   };
   const events: VoiceEngineEvents = {
-    audio: (pcm) => note('audio', [...pcm]), speechStarted: () => note('speechStarted'), answerStarted: () => note('answerStarted'),
+    audio: (pcm) => note('audio', [...pcm]), speechStarted: () => note('speechStarted'), speechEnded: () => note('speechEnded'), answerStarted: () => note('answerStarted'),
     answerDone: () => note('answerDone'), heard: (text) => note('heard', text), said: (text) => note('said', text),
     heardPartial: (text) => note('heardPartial', text), toolCall: async () => 'There is no such tool.',
     handOver: (request) => note('handOver', request), error: (message) => note('error', message), closed: (reason) => note('closed', reason),
@@ -105,13 +105,14 @@ test('a session: key in the header, session and history sent, audio both ways, t
   assert.equal((await fake.next('input_audio_buffer.append')).audio, Buffer.from([1, 0, 2, 0]).toString('base64'));
 
   fake.send({ type: 'input_audio_buffer.speech_started' });
+  fake.send({ type: 'input_audio_buffer.speech_stopped' });
   fake.send({ type: 'conversation.item.input_audio_transcription.completed', transcript: ' What is next? ' });
   fake.send({ type: 'response.created' });
   fake.send({ type: 'response.output_audio.delta', item_id: 'item_9', delta: Buffer.from([7, 0]).toString('base64') });
   fake.send({ type: 'response.output_audio_transcript.done', transcript: 'The cut.' });
   fake.send({ type: 'response.done' });
   await r.until('answerDone');
-  assert.deepEqual(r.seen.slice(0, 6), [['speechStarted', undefined], ['heard', 'What is next?'], ['answerStarted', undefined], ['audio', [7, 0]], ['said', 'The cut.'], ['answerDone', undefined]]);
+  assert.deepEqual(r.seen.slice(0, 7), [['speechStarted', undefined], ['speechEnded', undefined], ['heard', 'What is next?'], ['answerStarted', undefined], ['audio', [7, 0]], ['said', 'The cut.'], ['answerDone', undefined]]);
 
   // The person talks over the next answer: server VAD cuts it (speech_started while answering), then the
   // device reports how much it played – truncated to that, without a second cancel.

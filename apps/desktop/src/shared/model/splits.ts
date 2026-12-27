@@ -1,7 +1,7 @@
 // Splits (B-057 "Ultra mode", owner 29.10.2026 – an agent splits itself up; B-083, owner 08.11.2026: Ultra is one being):
 // a persistent agent starts parts of ITSELF that run in parallel under its own identity, each with one piece of the work;
 // their notes and results come back to the agent that split (its origin), whose answer is the one that goes out. A group is
-// one `agents.split` call (parts #1 … #N; a part's own agents.split adds parts to its group, at most partsPerCall in all);
+// one `agents.split` call (parts #1 … #N; a part's own agents.split adds parts to its group, at most partsPerCall not ended);
 // a split is one part. Parts are no agents and no tasks: they run under the agent's id (runs.split_id names them), on their
 // own native session thread `split:<splitId>`, never as a chat member of their own. Splitting is the agent's own call
 // (owner 08.11.2026: "Die soll es einfach selbst erkennen"); MessageMeta.ultra of older messages stays readable.
@@ -74,7 +74,8 @@ export type SplitRunView = Pick<Run, 'id' | 'model' | 'effort' | 'engine' | 'sta
   | 'summary' | 'error' | 'startedAt' | 'endedAt' | 'inputTokens' | 'outputTokens'>;
 /** A split with its newest run (`run`) and how many runs it had (`runs`; a retry is a second run). */
 export interface SplitView extends Split { run?: SplitRunView; runs: number;
-  /** 2.1.189: its turn is over and it waits for a command it left running – for what, in plain words, and since when. */ waits?: { line: string; since: number } }
+  /** 2.1.189: its turn is over and it waits for a command it left running – for what, in plain words, and since when. `stays`: it lives on in a task or chat (true: it rests there, false: it has yet to start). */
+  waits?: { line: string; since: number; stays?: boolean } }
 /** A group with its splits in idx order and the summed cost of their runs. */
 export interface SplitGroupView extends SplitGroup { splits: SplitView[]; costUsd?: number; notionalUsd?: number }
 

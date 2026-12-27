@@ -15,6 +15,7 @@
 import { HUMAN_ID, SYSTEM_ID } from '../../shared/ids.ts';
 import { WorkforceError } from '../../shared/errors.ts';
 import { excerpt } from '../../shared/text/chat-names.ts';
+import { lineOf, saidTitle } from '../../shared/text/plugin-label.ts';
 import { linkWords } from '../../shared/text/clean.ts';
 import { noticeButtons } from '../../shared/blocks/answer-text.ts';
 import { isHumanActor, isPersonId } from '../../shared/model/people.ts';
@@ -32,7 +33,7 @@ import { agentTarget, personTarget, routeContext, ROUTE_CONTEXT_CHARS, uniqueLab
 import { readCompanyPicture } from '../router/picture.ts';
 import { awaitedPc } from '../devices/sync/home.ts';
 import '../contracts/people.ts';
-import { nameOf } from './names.ts';
+import { nameOf, noticeTitle } from './names.ts';
 import { keepLine, keepTarget, type Keep } from './keep.ts';
 import { lineHeard } from './line-heard.ts';
 import { namedIn, NO_REQUEST, stepsOf, STEPS_ARE_WORK, tellNamed } from './named.ts';
@@ -151,7 +152,7 @@ function routerInstructions(s: TaskServiceImpl['s']): string {
  * `keep` (tasks/keep.ts keepTarget) stands beside the owners as one more option; with a single owner only its own pick counts,
  * any other answer leaves the rules.
  */
-export async function pickOwner(t: TaskServiceImpl, task: Pick<Task, 'title' | 'notes' | 'spaceId'> & Partial<Pick<Task, 'id' | 'files'>>, by: string, team?: string, keep?: Target): Promise<Receiver | Keep> {
+export async function pickOwner(t: TaskServiceImpl, task: Pick<Task, 'title' | 'notes' | 'spaceId'> & Partial<Pick<Task, 'id' | 'files' | 'createdBy'>>, by: string, team?: string, keep?: Target): Promise<Receiver | Keep> {
   const s = t.s;
   const manager = unsureDecider(t, by, task.spaceId); // unsure work with a space: its lead; else the personal manager
   const personal = task.spaceId ? unsureDecider(t, by) : manager;
@@ -183,7 +184,7 @@ export async function pickOwner(t: TaskServiceImpl, task: Pick<Task, 'title' | '
     purpose: 'route', type: 'choice', timeoutMs: PICK_TIMEOUT_MS, explain: true, contextChars: ROUTE_CONTEXT_CHARS,
     question: keep ? KEEP_QUESTION : PICK_QUESTION, instructions: routerInstructions(s),
     options: offered.map((target) => target.label),
-    context: routeContext(s, { id: task.id, title: task.title, notes: task.notes, files: task.files, from: fromLine(s, by) }, offered, picture),
+    context: routeContext(s, { id: task.id, createdBy: task.createdBy, title: task.title, notes: task.notes, files: task.files, from: fromLine(s, by) }, offered, picture),
     ...(task.files?.length ? { files: task.files.map((file) => file.fileId) } : {}),
     ...(avoid.length ? { avoid } : {}),
   });
@@ -430,11 +431,11 @@ export function giveTask(t: TaskServiceImpl, id: string, to: Receiver, by: strin
 export function tellGiven(t: TaskServiceImpl, task: Task, by: string): void {
   const owner = ownerOf(task);
   if (!owner || task.assigneeKind === 'team' || (task.status === 'waiting' && task.waitingOn?.on === 'task')) return; // after other tasks: they hear it once it is free (tasks/depends.ts)
-  const title = excerpt(task.title, 120);
+  const title = by === task.createdBy ? `"${lineOf(by, task.title, 120)}"` : saidTitle(task.createdBy, task.title, 120); // its maker stands in front already
   if (task.assigneeKind === 'agent') {
     if (owner === by && (task.kind === 'quest' || t.isRunning(task.id, owner))) return; // my own quest, or its own turn on it, knows
     if (task.ledger.watch || (task.at !== undefined && task.at > t.s.clock.now())) return; // for later: its time or watch wakes its owner
-    tell(t.s, owner, { reason: 'task', taskId: task.id, ...(owner === by ? {} : { note: `${nameOf(t.s, by)} gave me "${title}".` }) });
+    tell(t.s, owner, { reason: 'task', taskId: task.id, ...(owner === by ? {} : { note: `${nameOf(t.s, by)} gave me ${title}.` }) });
     return;
   }
   if (owner === by) return; // the person's own to-do
@@ -443,5 +444,5 @@ export function tellGiven(t: TaskServiceImpl, task: Task, by: string): void {
   const ask = permission && by === SYSTEM_ID;
   // a one-tap ask is answered from the notice itself; a permission ask, handed on or not, only in the app: a notice's button works on a locked phone too
   const buttons = permission ? undefined : noticeButtons(task.widget);
-  tell(t.s, owner, { kind: 'todo', title: ask ? excerpt(task.title, 120) : `${nameOf(t.s, by)}: ${excerpt(task.title, 80)}`, body: excerpt(linkWords(task.notes), 160), taskId: task.id, ...(buttons ? { buttons } : {}), ...(ask || task.priority > 0 ? { urgent: true } : {}) }); // a Markdown link is its words in a push
+  tell(t.s, owner, { kind: 'todo', title: ask ? excerpt(task.title, 120) : `${nameOf(t.s, by)}: ${by === task.createdBy ? excerpt(task.title, 80) : noticeTitle(task)}`, body: excerpt(linkWords(task.notes), 160), taskId: task.id, ...(buttons ? { buttons } : {}), ...(ask || task.priority > 0 ? { urgent: true } : {}) }); // a Markdown link is its words in a push
 }

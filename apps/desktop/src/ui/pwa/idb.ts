@@ -2,7 +2,7 @@
 // Owns: the 'workforce-pwa' database with one 'kv' object store – this device's one store (in a phone app the units of
 // its window, units.ts: 'unit:<kind>/<key>' and 'units.pos', and its first screen, first-screen.ts: 'first:list' and
 // 'first:chat/<id>', which the page reads – local-page.ts; device-copy.ts: the app
-// snapshot 'offline-scoped' and, in a browser, each chat's newest lines 'chat-lines:<id>') and the page's one
+// snapshot 'offline-bound-v2' and, in a browser, each chat's newest lines 'chat-lines:<id>') and the page's one
 // outbox (lib/outbox.ts: chat lines, feedback reports, dictation pieces not yet on a PC) keep their own keys in it, the
 // profile pictures shown here theirs ('picture:<file id>', kept-pictures.ts), in a phone app the files of its chats theirs
 // ('file:<file id>', 'file-facts:<file id>', 'file-ref:<file id>', 'file-ahead', kept-files.ts), the ticks shown on the person's
@@ -10,10 +10,10 @@
 // ('picked/<scope>/<id>', lib/local-file-store.ts) – and
 // (F07, takes.ts) the unsent takes ('take:<draftKey>', at most TAKE_MAX_BYTES each; 'take-older:<draftKey>|<at>:<id>' one
 // that a newer take of the same draft found there; 'take-attached:<draftKey>|<id>' one that is a chip of the draft or of a line
-// that waits, until the message is confirmed; 'take-line:<draftKey>|chat:<line>' which of them a waiting line sends, an index
+// that waits, until the message is confirmed; 'take-line:<draftKey>|chat-v2:<draftKey>:<line>' which of them a waiting line sends, an index
 // without words or files, complete for older lines once 'take-lines-indexed' is there). The composer's drafts not on a PC yet
-// are 'owner-draft:', 'person-draft:', 'device-draft:' and 'draft-answered:' (chat/composer/draft-fields.ts), one with a picked
-// file is 'draft:<scope>/<chat id>' beside its bytes (chat/composer/draft-store.ts). Two windows share all of it, so what
+// are 'draft-row-v2:<scope>:<chatRef>' (chat/composer/draft-fields.ts), one with a picked file is
+// 'picked-draft-v2:<scope>/<chatRef>' beside its bytes (chat/composer/draft-store.ts). Two windows share all of it, so what
 // depends on another row is read and written in one transaction (idbChange).
 // Never: stores tokens or the vault's secrets (the device token lives in localStorage 'wf.token' only; a chat line that
 // waits for a PC is kept as the person wrote it, a pasted key included, until a PC has it), or
@@ -170,11 +170,11 @@ export async function idbChange(keys: string[], choose: (rows: unknown[]) => Arr
 /** One row. A chat line that waits brings the index of its recordings with it, whichever way it is written. */
 function putRow(store: IDBObjectStore, key: string, value: unknown, needs: Needs): void {
   putOnly(store, value, key, needs);
-  if (key.startsWith('chat:')) indexLine(store, key, value, needs);
+  if (key.startsWith('chat:') || key.startsWith('chat-v2:')) indexLine(store, key, value, needs);
 }
 
-export function idbSet(key: string, value: unknown): Promise<void> {
-  return write((store) => putRow(store, key, value, () => undefined));
+export function idbSet(key: string, value: unknown, allowed?: () => boolean): Promise<void> {
+  return write((store) => { if (!allowed || allowed()) putRow(store, key, value, () => undefined); });
 }
 
 /** idbSet for what exists only on this device: an unsent recording, a line or piece that waits for a PC. */
@@ -184,8 +184,16 @@ export function idbSetOnly(key: string, value: unknown): Promise<void> {
 
 export function idbDelete(key: string): Promise<void> {
   return write((store) => {
-    if (key.startsWith('chat:')) unindexLine(store, key);
+    if (key.startsWith('chat:') || key.startsWith('chat-v2:')) unindexLine(store, key);
     store.delete(key);
+  });
+}
+
+/** Recheck a replaceable cache row at deletion, not on the earlier read that found it. */
+export function idbDeleteIf(key: string, drop: (value: unknown) => boolean): Promise<void> {
+  return write((store) => {
+    const read = store.get(key);
+    read.onsuccess = () => { if (drop(read.result)) store.delete(key); };
   });
 }
 
@@ -200,7 +208,7 @@ export function idbBatch(changes: readonly { key: string; value?: unknown }[]): 
   return writeOnly((store, needs) => {
     for (const { key, value } of changes) {
       if (value !== undefined) { putRow(store, key, value, needs); continue; }
-      if (key.startsWith('chat:')) unindexLine(store, key);
+      if (key.startsWith('chat:') || key.startsWith('chat-v2:')) unindexLine(store, key);
       store.delete(key);
     }
   });
@@ -238,8 +246,9 @@ export function idbSweep(prefix: string, drop: (value: unknown) => boolean): Pro
 }
 
 /** These rows and every one under these prefixes go in one transaction, none of them read: all of them or none. */
-export function idbForget(keys: readonly string[], prefixes: readonly string[] = []): Promise<void> {
+export function idbForget(keys: readonly string[], prefixes: readonly string[] = [], allowed?: () => boolean): Promise<void> {
   return write((store) => {
+    if (allowed && !allowed()) return;
     for (const key of keys) store.delete(key);
     for (const prefix of prefixes) store.delete(IDBKeyRange.bound(prefix, `${prefix}\uffff`));
   });

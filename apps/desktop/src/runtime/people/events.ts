@@ -38,7 +38,7 @@ type ChatsAndSplits = Pick<Services, 'chats' | 'splits'>;
 /** An event frame to send instead of the original one. */
 export interface Replacement { event: EventName; data: unknown }
 
-const CHAT_EVENTS: ReadonlySet<string> = new Set(['message.created', 'message.updated', 'message.removed', 'notes.updated']); // notes.updated (wave 3): the chat's shared notes moved on – ids and numbers only
+const CHAT_EVENTS: ReadonlySet<string> = new Set(['message.created', 'message.updated', 'message.removed', 'messages.oldRemoved', 'notes.updated']); // notes.updated (wave 3): the chat's shared notes moved on – ids and numbers only
 const ORG_EVENTS: ReadonlySet<string> = new Set(['agent.upserted', 'agent.removed', 'agent.activity', 'space.upserted', 'person.upserted', 'person.removed']); // F14: person.removed – ids only
 
 /**
@@ -153,7 +153,8 @@ export function personRemoval(s: Services, scope: PersonScope, topic: Topic, eve
   if (typeof id !== 'string') return undefined;
   const was = s.db.get('SELECT 1 FROM members WHERE conversation_id = ? AND member_id = ? AND left_at IS NOT NULL', [id, scope.personId]);
   if (!was) return undefined;
-  return { event: 'conversation.removed', data: { id } };
+  const { chatRef } = data as ConversationSummary;
+  return { event: 'conversation.removed', data: { id, ...(chatRef ? { chatRef } : {}) } };
 }
 
 /** The payload a person's device receives for an event it may see. */

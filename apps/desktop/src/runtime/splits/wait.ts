@@ -4,7 +4,7 @@
 // holds – until a part that wakes its origin ends (ended.ts comesAtOnce; a quiet end is in the block, and ends no wait), a part asks, all end, the bound, until a line for that turn arrives (a person's line, an
 // important line, a call voice's 'now' – the dispatcher ends the run's wait, so the turn reaches its next step and reads
 // it) or until the call is cut. While a wait is open no part's end wakes the origin and a part's note to it goes into
-// that call's result (gather.ts, service.ts).
+// that call's result (gather.ts, service.ts). A part that stays somewhere (stays.ts) is waited for until it first rests.
 // Owns: the open waits by run, their bound and the notes they collect. Never: starts, ends or stops a part (runner.ts),
 // or writes a row.
 
@@ -33,10 +33,13 @@ interface Open { runId: string; ids: Set<string>; notes: WaitNote[]; end(how: Wa
 
 export class SplitWaits {
   private readonly read: (splitId: string) => Split | undefined;
+  private readonly works: (split: Split) => boolean;
   private readonly open = new Set<Open>();
 
-  constructor(read: (splitId: string) => Split | undefined) {
+  /** `works`: a wait holds for this part (stays.ts awaited: one that stays is not waited for after its first rest). */
+  constructor(read: (splitId: string) => Split | undefined, works: (split: Split) => boolean = (split) => !SPLIT_TERMINAL.includes(split.status)) {
     this.read = read;
+    this.works = works;
   }
 
   /** Does the turn that split this part wait for it right now? */
@@ -104,8 +107,8 @@ export class SplitWaits {
     for (const id of entry.ids) {
       const split = this.read(id);
       if (!split) continue;
-      if (!SPLIT_TERMINAL.includes(split.status)) working = true;
-      else if (comesAtOnce(split)) early = true;
+      if (this.works(split)) working = true;
+      else if (SPLIT_TERMINAL.includes(split.status) && comesAtOnce(split)) early = true;
     }
     if (!working) entry.end('parts');
     else if (early) entry.end('early');

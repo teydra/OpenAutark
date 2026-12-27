@@ -74,6 +74,51 @@ test('Windows helper protocol: changes of desktop are observed per request and d
   }
 });
 
+test('Windows helper: its two extra looks before a press come and go with each config, whichever way it was started', { skip: process.platform !== 'win32' }, () => {
+  const original = readFileSync(file('resources/computer/windows-helper.ps1'), 'utf8').replaceAll('\r\n', '\n');
+  const answer = '$writer.WriteLine($out)\n';
+  assert.equal(original.split(answer).length, 2);
+  // The real script with its real 'config'. Only the desktop is not asked for, and after each answer it says what holds:
+  // a point far outside every screen is refused by whoever looks at it, so nothing is pressed or captured.
+  const script = original.replace('$dpiAware = [WorkforceHelper.Native]::InitDpi()', () => '$dpiAware = $true')
+    .replaceAll('[WorkforceHelper.SecureDesktop]::RequireDefault()', () => '[void]0')
+    .replace(answer, () => answer + [
+      '  $looks = $false',
+      '  try { [WorkforceHelper.Guard]::PointStill(-99999, -99999, 0) } catch { $looks = $true }',
+      '  $writer.WriteLine("$([WorkforceHelper.Guard]::FrontToo) $([WorkforceHelper.Guard]::LookAgain) $looks")',
+    ].join('\n') + '\n');
+  const asked = [
+    [{ appPids: [1], apps: null }, 'False False False'],
+    [{ appPids: [1], apps: null, front: true, again: true }, 'True True True'],
+    [{ appPids: [1], apps: null, again: true }, 'False True True'],
+    [{ appPids: [1], apps: null, front: 1, again: 'true' }, 'False False False'],
+    [{ appPids: [1], apps: null, front: true, again: true }, 'True True True'],
+    [{ appPids: [], apps: null }, 'False False False'],
+  ];
+  const dir = mkdtempSync(path.join(os.tmpdir(), 'autark-gate-unit-'));
+  try {
+    const runner = path.join(dir, 'config-fixture.ps1');
+    writeFileSync(runner, '\ufeff' + script);
+    for (const started of [[], ['-DefaultDesktopOnly']]) {
+      const result = spawnSync('powershell.exe', ['-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-File', runner, ...started], {
+        input: asked.map(([args], i) => JSON.stringify({ id: i + 1, op: 'config', args })).join('\n') + '\n', encoding: 'utf8', timeout: 120_000,
+      });
+      assert.equal(result.error?.message, undefined, result.stderr);
+      assert.equal(result.status, 0, result.stderr);
+      const [ready, ...lines] = result.stdout.trim().split(/\r?\n/);
+      assert.equal(JSON.parse(ready).ready, true);
+      assert.equal(lines.length, asked.length * 2, result.stderr);
+      asked.forEach(([args, holds], i) => {
+        assert.equal(JSON.parse(lines[i * 2]).ok, true, lines[i * 2]);
+        assert.equal(lines[i * 2 + 1], holds, `${started} ${JSON.stringify(args)}`);
+      });
+    }
+  } finally {
+    rmSync(path.join(dir, 'config-fixture.ps1'), { force: true });
+    rmdirSync(dir);
+  }
+});
+
 test('Secure starts the ordinary helper with a process-level desktop guard, not the broker', async () => {
   const { createHelper } = await load('src/runtime/computer/drivers.ts');
   const starts = [];

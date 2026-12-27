@@ -15,6 +15,7 @@ import type { Db } from '../db/database.ts';
 import type { ConversationRepo } from './conversation-repo.ts';
 import { pickLead } from './lead.ts';
 import { cleanSettings } from './clean-settings.ts';
+import { withKeep } from './keep.ts';
 import { isPersonId } from '../../shared/model/people.ts';
 import { ownChats, type OwnDeps } from './own-pair.ts';
 import { activePerson } from '../people/repo.ts';
@@ -44,8 +45,10 @@ export function createConversation(deps: CreateDeps, input: Parameters<ChatServi
   // A given id is a task's thread and a voice room is open to all: the company's, nobody's own.
   const own = withHuman && agentIds.length === 1 && !people.length && input.createdBy === HUMAN_ID && input.id === undefined && !input.settings?.system && !input.settings?.room
     ? ownChats(deps) : undefined;
+  const id = input.id ?? syncedId(deps.db, 'ch', now, input.createdBy); // identity-sync P4: a new chat's id is a stamp
   const conversation: Conversation = {
-    id: input.id ?? syncedId(deps.db, 'ch', now, input.createdBy), // identity-sync P4: a new chat's id is a stamp
+    chatRef: convs.refFor(id, now),
+    id,
     // B-050 K2: without a given title a chat stays untitled – each viewer sees the other members' names
     // (shared/text/chat-names.ts displayTitle) until a first human message names it (chat/service.ts deriveTitle; a line said in a call never does).
     // A given id is a task's thread (tasks/thread.ts): named by its task (chat/titles.ts), never by a first line.
@@ -54,7 +57,8 @@ export function createConversation(deps: CreateDeps, input: Parameters<ChatServi
     createdBy: input.createdBy,
     pinned: false,
     // F-52: people without the owner – marked as the people's chat until the owner joins.
-    settings: cleanSettings({ ...input.settings, ...(people.length && !withHuman ? { peopleChat: true } : {}), ...(own?.several ? { ownOf: own.me } : {}) }),
+    // A new chat keeps its messages for a month until someone sets another time (chat/keep.ts).
+    settings: cleanSettings(withKeep({}, { ...input.settings, keep: input.settings?.keep ?? 'month', ...(people.length && !withHuman ? { peopleChat: true } : {}), ...(own?.several ? { ownOf: own.me } : {}) }, now)),
     lastSeq: 0,
     createdAt: now,
     updatedAt: now,

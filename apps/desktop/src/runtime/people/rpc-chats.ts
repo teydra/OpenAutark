@@ -22,6 +22,7 @@ import type { RuntimeServices } from '../contracts.ts';
 import { direct } from '../rpc/handlers/chat-files.ts';
 import { attachmentsOf, levelOf } from '../rpc/handlers/messages.ts';
 import { actorOf, readerDevice, type Actor } from '../rpc/actor.ts';
+import { checkChatTarget } from '../rpc/chat-target.ts';
 import { bad, id, ids, input, onlyKeys, optBool, optId, optIds, optMemberIds, optText, text, type Obj } from '../rpc/params.ts';
 import type { HandlerContext, HandlerTable } from '../rpc/table.ts';
 import { activePerson } from './repo.ts';
@@ -94,8 +95,9 @@ export function registerPersonChats(table: HandlerTable): void {
     const who = actorOf(ctx);
     const person = who.person!;
     const o = input(params);
-    onlyKeys(o, ['conversationId', 'body', 'attachments', 'mentions', 'priority', 'silent', 'replyTo', 'clientId', 'speech', 'ultra', 'marks']);
+    onlyKeys(o, ['conversationId', 'chatRef', 'body', 'attachments', 'mentions', 'priority', 'silent', 'replyTo', 'clientId', 'speech', 'ultra', 'marks']);
     const { chat, member, from } = who.reads(id(o, 'conversationId'));
+    checkChatTarget(ctx.services, chat.id, params.chatRef);
     if (chat.archivedAt !== undefined) throw new WorkforceError('conflict', 'This chat is archived.');
     const body = text(o, 'body', { max: MAX_BODY, allowEmpty: true, multiline: true });
     const attachments = attachmentsOf(ctx.services, o.attachments);
@@ -118,7 +120,7 @@ export function registerPersonChats(table: HandlerTable): void {
       && !replyTo && o.speech === undefined
       ? { memberId: person.id } : undefined;
     const message = ctx.services.chats.send({
-      conversationId: chat.id, body, attachments,
+      conversationId: chat.id, chatRef: params.chatRef, body, attachments,
       mentions: (optMemberIds(o, 'mentions', 50) ?? []).map(who.real),
       ...levelOf(o), replyTo: quoted && quoted.conversationId === chat.id && quoted.createdAt >= from ? replyTo : undefined,
       clientId: optText(o, 'clientId', { max: 100 }), authorId: person.id, authorKind: 'human', readOn: readerDevice(ctx), // migration 150: where they read

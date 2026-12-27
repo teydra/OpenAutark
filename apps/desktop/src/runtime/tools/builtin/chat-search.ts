@@ -5,6 +5,7 @@
 import { WorkforceError } from '../../../shared/errors.ts';
 import type { ToolContext, ToolOutput } from '../types.ts';
 import { localAgentId, text } from '../types.ts';
+import { goneBefore } from '../../context/gone-lines.ts';
 import { hitLines } from './chat-lines.ts';
 import { resolveChat } from './util.ts';
 
@@ -21,6 +22,6 @@ export function searchChats(args: { query: string; chat?: string; limit?: number
   if (args.chat) resolveChat(ctx, args.chat);
   const limit = Math.min(args.limit ?? SEARCH_LIMIT, SEARCH_MAX);
   const hits = ctx.services.chats.search(args.query, { conversationId: args.chat, memberId, limit });
-  if (!hits.length) return text('No matches.');
-  return text(hitLines(ctx, hits, args.query).join('\n'));
+  const gone = args.chat ? goneBefore(ctx.services, args.chat) : undefined; // the words may have stood there
+  return text([...(hits.length ? hitLines(ctx, hits, args.query) : ['No matches.']), ...(gone ? [gone] : [])].join('\n'));
 }

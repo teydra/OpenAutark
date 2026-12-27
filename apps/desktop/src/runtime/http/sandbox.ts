@@ -4,13 +4,18 @@
 // without a valid token the route answers 403. The UI frames it with sandbox="allow-scripts
 // allow-forms" (no allow-same-origin); the response CSP adds `sandbox` too, so the document runs
 // in an opaque origin even when opened directly.
-// Owns: loading the app HTML of a message and the sandbox document. Never: network access for
-// the frame (CSP connect-src 'none'), device tokens, or serving non-app content.
+// `GET /sandbox/plugin?p=<id>&e=…&t=…` is the same for a plugin's dashboard: the URL comes from `plugins.link`, the document
+// and its policy from runtime/plugins/service.ts (the web only for a plugin that asks for it, never in Secure mode).
+// Owns: loading the app HTML of a message, the sandbox document and these two answers. Never: network access for
+// an app's frame (CSP connect-src 'none'), device tokens, or serving other content.
 
 import type { ServerResponse } from 'node:http';
 import { appHtmlOf } from '../../shared/blocks/parse.ts';
+import { WorkforceError } from '../../shared/errors.ts';
+import { frameHeaders } from '../../shared/files/frame-headers.ts';
 import { isId } from '../../shared/ids.ts';
 import type { Logger, RuntimeServices } from '../contracts.ts';
+import '../contracts/plugins.ts';
 import { BASE_HEADERS, sendError } from './body.ts';
 import { sandboxTokens } from './sandbox-token.ts';
 import { SANDBOX_CSP } from './static.ts';
@@ -22,14 +27,21 @@ function inlineScript(source: string): string {
   return `<script>${source.replace(/<\/script/gi, '<\\/script')}</script>`;
 }
 
+/** The place behind the first `<name>` / `<name …>` (`head` is never `<header>`); undefined: there is none. */
+function behindTag(html: string, name: string): number | undefined {
+  const at = html.search(new RegExp(`<${name}[\\s>]`, 'i'));
+  const end = at === -1 ? -1 : html.indexOf('>', at);
+  return end === -1 ? undefined : end + 1;
+}
+
 /** Wraps app HTML into a document that runs the `wf` helper first (full documents keep their head). */
 export function sandboxDocument(html: string, helper: string | undefined): string {
   const script = helper ? inlineScript(helper) : '';
   if (/^\s*(<!doctype[^>]*>\s*)?<html[\s>]/i.test(html)) {
-    // `<head>` / `<head …>` only – never `<header>`.
-    const head = /<head(?:\s[^>]*)?>/i;
-    if (head.test(html)) return html.replace(head, (match) => `${match}${META}${script}`);
-    return html.replace(/<html(?:\s[^>]*)?>/i, (match) => `${match}<head>${META}${script}</head>`);
+    const head = behindTag(html, 'head');
+    if (head !== undefined) return `${html.slice(0, head)}${META}${script}${html.slice(head)}`;
+    const top = behindTag(html, 'html');
+    return top === undefined ? html : `${html.slice(0, top)}<head>${META}${script}</head>${html.slice(top)}`;
   }
   return `<!doctype html><html><head>${META}${script}</head><body>${html}</body></html>`;
 }
@@ -64,13 +76,35 @@ export class SandboxRoute {
       sendError(res, 404, 'not_found', 'This app is not available.');
       return;
     }
+    await this.send(res, html, SANDBOX_CSP, head);
+  }
+
+  async servePlugin(res: ServerResponse, url: URL, head: boolean): Promise<void> {
+    const id = url.searchParams.get('p') ?? '';
+    const services = this.services();
+    if (!sandboxTokens(services).verifyPlugin(id, url.searchParams.get('e'), url.searchParams.get('t'))) {
+      sendError(res, 403, 'forbidden', 'This dashboard link is invalid or has expired.');
+      return;
+    }
+    let page: { html: string; policy: string } | undefined;
+    try { page = await services.plugins?.open(id); } catch (error) {
+      if (!(error instanceof WorkforceError) || error.code !== 'not_found') throw error;
+    }
+    if (!page) {
+      sendError(res, 404, 'not_found', 'This dashboard is not available.');
+      return;
+    }
+    await this.send(res, page.html, page.policy, head);
+  }
+
+  private async send(res: ServerResponse, html: string, policy: string, head: boolean): Promise<void> {
     const helper = await this.helper();
-    if (helper === undefined) this.log().warn('sandbox helper wf.js missing; app blocks run without it');
+    if (helper === undefined) this.log().warn('sandbox helper wf.js missing; app blocks and dashboards run without it');
     const body = sandboxDocument(html, helper);
     res.writeHead(200, {
       ...BASE_HEADERS,
       'Content-Type': 'text/html; charset=utf-8',
-      'Content-Security-Policy': SANDBOX_CSP,
+      ...frameHeaders(policy),
       'Cache-Control': 'no-store',
       'Content-Length': String(Buffer.byteLength(body)),
     });

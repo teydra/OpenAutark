@@ -1,22 +1,16 @@
-// 16.1.20 – a line an earlier version kept for sending gets its author at page start (src/ui/chat/old-sends.ts): the one that
-// version's app snapshot names, by the very key today's lines carry, and nothing else of it changes. Nobody named: it stays as it
-// was. A write that failed is tried again at the next start; two windows end with one row, and a line sent or named meanwhile by
-// the other one is left alone.
-// Owns: these assertions. Never: shows or sends a line (pending-sends-old.test.ts) or the desktop window (old-sends-desktop.test.ts).
+// A snapshot can name an author, but it says nothing about which chat a number meant when the line was written.
+// Owns: retention of both earlier shapes across page start and author changes. Never: a real connection.
 
 import { test, beforeEach } from 'node:test';
 import assert from 'node:assert/strict';
 import type { SessionInfo } from '../../../src/shared/api/methods.ts';
-import type { KeyValue } from '../../../src/ui/lib/outbox.ts';
 import { installFakeIdb } from '../../helpers/fake-idb.ts';
 
 const db = installFakeIdb();
-const { pageStorage } = await import('../../../src/ui/lib/outbox.ts');
-const { recordKey } = await import('../../../src/ui/chat/composer/record-take.ts');
-const { claimOldLines } = await import('../../../src/ui/chat/old-sends.ts');
+const { startChatOutbox } = await import('../../../src/ui/chat/pending-sends.ts');
+const { conversations, messagesFor } = await import('../../../src/ui/lib/store.ts');
 const { session } = await import('../../../src/ui/lib/session.ts');
 
-const kv = pageStorage!;
 const who = (kind: string, id?: string) => ({ kind, secure: true, allowedMethods: [], ...(id ? { person: { id } } : {}) }) as unknown as SessionInfo;
 const file = { fileId: 'a'.repeat(64), name: 'plan.pdf', mime: 'application/pdf', size: 3 };
 const HELD = 'held/take_1';
@@ -29,7 +23,7 @@ const EARLIER = {
   draft: { text: '/important Look at this', secrets: ['sec_1'], level: 'normal', replyTo: 'msg_before' },
   held: { [HELD]: new Blob(['sound'], { type: 'audio/wav' }) },
 };
-/** Today's shape, still without its author. */
+/** The later shape, still without its author. */
 const TODAY = {
   id: 'msg_today', conversationId: 'ch/today 1', at: 2, text: 'Call me', attachments: [chip], secrets: [], level: 'normal', replyTo: 'msg_before',
   body: 'Call me', mentions: [], as: 'silent', held: { [HELD]: new Blob(['voice'], { type: 'audio/wav' }) },
@@ -45,80 +39,68 @@ async function plain(value: Row | undefined): Promise<unknown> {
   for (const [key, blob] of Object.entries(value.held)) held[key] = `${blob.type}: ${await blob.text()}`;
   return { ...value, held };
 }
-const same = async (line: Row, added: object = {}) => assert.deepEqual(await plain(row(line.id as string)), await plain({ ...line, ...added }));
+const same = async (line: Row) => assert.deepEqual(await plain(row(line.id as string)), await plain(line));
+
+async function open(info: SessionInfo): Promise<void> {
+  session.value = info;
+  startChatOutbox();
+  await db.idle();
+  for (const line of LINES) assert.deepEqual(messagesFor(line.conversationId).peek(), []);
+  assert.equal([...db.data.keys()].some((key) => key.startsWith('chat-v2:')), false);
+}
 
 beforeEach(() => {
   db.full = false;
   db.data.clear();
+  conversations.value = LINES.map((line) => ({ id: line.conversationId, chatRef: 'new-' + line.id })) as never;
   for (const line of LINES) db.data.set(`chat:${line.id}`, structuredClone(line));
 });
 
-for (const [name, was, author] of [
-  ['the owner', who('owner'), 'owner'],
-  ['a device of the owner', who('device'), 'owner'],
-  ['a person', who('person', 'per/1 ä'), 'person:per%2F1%20%C3%A4'],
-] as const) {
-  test(`both old shapes get ${name} the snapshot names as author, and nothing else of them changes`, async () => {
+for (const was of [who('owner'), who('device'), who('person', 'per/1 ä')]) {
+  test(`a ${was.kind} snapshot and matching author still cannot claim either shape`, async () => {
     db.data.set('offline', { v: 5, session: was });
-    session.value = who('person', 'per_other'); // whoever is here now is no evidence
-    await claimOldLines(kv);
-    session.value = was;
-    for (const line of LINES) {
-      await same(line, { recordKey: recordKey(line.conversationId) }); // the key a line of today would carry
-      assert.equal(row(line.id)!.recordKey, `composer:${author}:${encodeURIComponent(line.conversationId)}`);
-    }
-    assert.deepEqual(db.data.get('offline'), { v: 5, session: was }, 'the snapshot is only read');
+    await open(who('person', 'per_other'));
+    await open(was);
+    for (const line of LINES) await same(line);
+    assert.deepEqual(db.data.get('offline'), { v: 5, session: was });
   });
 }
 
-test('without a snapshot that names somebody the lines stay as they were', async () => {
+test('absent and unreadable snapshots leave the lines intact too', async () => {
   for (const snapshot of [undefined, null, 'broken', { not: 'a snapshot' }, { session: null }, { session: who('person') }, { session: who('guest', 'per_a') }]) {
     if (snapshot === undefined) db.data.delete('offline'); else db.data.set('offline', snapshot);
-    await claimOldLines(kv);
-    for (const line of LINES) {
-      await same(line);
-      assert.ok(!('recordKey' in row(line.id)!), JSON.stringify(snapshot));
-    }
+    await open(who('person', 'per_a'));
+    for (const line of LINES) await same(line);
   }
 });
 
-test('a line that has an author keeps it, and what is no line is not touched', async () => {
-  const theirs = { ...TODAY, id: 'msg_theirs', recordKey: 'composer:person:per_b:ch_x' };
-  db.data.set('offline', { session: who('person', 'per_a') });
+test('an author alone is no chat binding; unknown rows are left alone too', async () => {
+  const theirs = { ...TODAY, id: 'msg_theirs', recordKey: 'composer:person:per_b:ch%2Ftoday%201' };
+  db.data.set('offline', { session: who('person', 'per_b') });
   db.data.set('chat:msg_theirs', structuredClone(theirs));
   db.data.set('chat:msg_nothing', { id: 'msg_nothing', note: 'no line' });
-  await claimOldLines(kv);
+  await open(who('person', 'per_b'));
   await same(theirs);
   assert.deepEqual(db.data.get('chat:msg_nothing'), { id: 'msg_nothing', note: 'no line' });
 });
 
-test('a full device: the lines stay as they were, and the next start names them', async () => {
+test('neither a full device nor its recovery reclaims a legacy line', async () => {
   db.data.set('offline', { session: who('person', 'per_a') });
-  db.full = true;
-  await claimOldLines(kv);
-  for (const line of LINES) await same(line);
-  db.full = false;
-  await claimOldLines(kv);
-  for (const line of LINES) await same(line, { recordKey: `composer:person:per_a:${encodeURIComponent(line.conversationId)}` });
+  for (const full of [true, false]) {
+    db.full = full;
+    await open(who('person', 'per_a'));
+    for (const line of LINES) await same(line);
+  }
 });
 
-test('two windows at once end with the same rows', async () => {
-  db.data.set('offline', { session: who('person', 'per_a') });
-  await Promise.all([claimOldLines(kv), claimOldLines(kv)]);
-  for (const line of LINES) await same(line, { recordKey: `composer:person:per_a:${encodeURIComponent(line.conversationId)}` });
-  assert.equal([...db.data.keys()].filter((key) => key.startsWith('chat:')).length, LINES.length);
-});
-
-test('the other window was faster: a line it sent does not come back, and one the PC refused there stays refused', async () => {
+test('a late read never rewrites another window’s deletion or refusal', async () => {
   db.data.set('offline', { session: who('person', 'per_a') });
   const refused = { ...EARLIER, recordKey: 'composer:person:per_a:ch_earlier', refused: 'Not sent: this chat is gone.' };
-  const slow: KeyValue = { ...kv, async get(key) {
-    const snapshot = await kv.get(key); // the lines are listed by now, and none is written yet
-    db.data.delete('chat:msg_today');
-    db.data.set('chat:msg_earlier', structuredClone(refused));
-    return snapshot;
-  } };
-  await claimOldLines(slow);
+  const pending = open(who('person', 'per_a'));
+  db.data.delete('chat:msg_today');
+  db.data.set('chat:msg_earlier', structuredClone(refused));
+  await pending;
+  await open(who('person', 'per_a'));
   assert.equal(row('msg_today'), undefined);
   await same(refused);
 });

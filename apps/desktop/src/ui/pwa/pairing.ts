@@ -6,8 +6,8 @@
 // The mark last seen is kept beside the data ('wf.pairing'). The same one, or none kept yet (the first start after the
 // update): everything as it is, at once. Another one: what the old pairing showed goes first – in one step, and the new mark is
 // written only after it, so a start that was cut off does it again. What was never sent stays: the outbox, drafts, recordings.
-// The snapshot rows (device-copy.ts) stay too and are only not read (ownRow): the older one, 'offline', alone says whose the
-// lines are that an earlier version kept without a name (chat/old-sends.ts). A page without a mark (an older app) works as before.
+// Snapshots (device-copy.ts) stay too. Only this pairing's snapshot is read (ownRow).
+// A page without a mark (an older app) works as before.
 // Owns: the page's mark, 'wf.pairing', and which rows and entries go with a pairing. Never: a token, seed or key in it or in
 // a log, who the person is (the PC says that), or anything unsent.
 

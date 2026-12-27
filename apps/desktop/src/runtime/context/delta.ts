@@ -5,6 +5,8 @@
 // person's ticks then say "read"; a resumed session gets no second chance at it): the ones that window leaves out – before
 // it, or synced in late with an old time – come too, at most DELTA_LIMIT, from the agent's joining on (owedLines), and the
 // size budget goes to people's lines first.
+// 25.12.2026: a part that stays in a chat and came with its agent from another PC can have read a line there that stands here
+// after one it has not (splits/stay-move.ts): `came` names it, and it is passed, not shown.
 // What its live voice said in a call always shows ("(my live voice said: …)", the newest MAX_VOICE_LINES). The new
 // lines carry image inputs (at most 8); an image seen earlier is never attached again. The recordings of people's voice
 // messages among the shown lines go along too (voice-input.ts), for the turn to attach when its model hears audio. A chat's history for a turn
@@ -92,8 +94,8 @@ function owedLines(services: RuntimeServices, agentId: string, conversationId: s
 }
 
 /** The newest unseen lines within the window and the reach. */
-function windowOf(services: RuntimeServices, conversationId: string, sinceSeq: number): { newest: Message[]; unseen: Message[]; fresh: Message[] } {
-  const newest = services.chats.messages(conversationId, { limit: DELTA_LIMIT });
+function windowOf(services: RuntimeServices, conversationId: string, sinceSeq: number, until?: number): { newest: Message[]; unseen: Message[]; fresh: Message[] } {
+  const newest = services.chats.messages(conversationId, { limit: DELTA_LIMIT, ...(until === undefined ? {} : { beforeSeq: until + 1 }) });
   const unseen = newest.filter((message) => message.seq > sinceSeq);
   // The reach: lines older than CHAT_DAYS before the newest unseen one stay out (named below, read by date when they matter).
   const reach = (unseen.at(-1)?.createdAt ?? 0) - CHAT_DAYS * DAY_MS;
@@ -104,6 +106,10 @@ export interface DeltaInput {
   agent: Agent;
   conversationId: string;
   sinceSeq: number;
+  /** 25.12.2026: the last line it may show; those after it are for the part of the agent that stays in this chat (agents/held-chat.ts). */
+  until?: number;
+  /** Ids of lines after `sinceSeq` that the part whose turn it is has read all the same (splits/stays.ts `came`). */
+  came?: readonly string[];
   /**
    * 2.1.84 (owner 21.12.2026): the turn's model hears audio (models/hears.ts hearsInTurn) – a recording that goes along
    * as audio shows only its first and last words around "[recording N, m:ss, audio attached]" (render.ts heardBody).
@@ -114,7 +120,7 @@ export interface DeltaInput {
 export function buildDelta(services: RuntimeServices, texts: AttachmentTexts, input: DeltaInput): DeltaResult {
   const { agent, conversationId, sinceSeq } = input;
   const base = renderContext(services, agent.id);
-  const { newest, unseen, fresh } = windowOf(services, conversationId, sinceSeq);
+  const { newest, unseen, fresh } = windowOf(services, conversationId, sinceSeq, input.until);
   const owed = owedLines(services, agent.id, conversationId, sinceSeq, fresh);
   let lastSeq = sinceSeq;
   for (const message of fresh) lastSeq = Math.max(lastSeq, message.seq);
@@ -148,7 +154,7 @@ export function buildDelta(services: RuntimeServices, texts: AttachmentTexts, in
     const start = owed.findLast((m) => m.authorId === HUMAN_ID && m.meta?.via === 'start');
     if (start) greeting = services.chats.messages(conversationId, { afterSeq: start.seq, limit: 1 }).find(isGreeting);
   }
-  const visible = [...owed, ...settled.filter((message) => !own(message) || voiced.has(message))];
+  const visible = [...owed, ...settled.filter((message) => !own(message) || voiced.has(message))].filter((message) => !input.came?.includes(message.id));
   const question = greeting?.seq;
   const answered = question !== undefined && visible.some((m) => m.seq > question && m.authorId === HUMAN_ID && m.meta?.via !== 'start');
   const brief = answered ? quoteHeaders(setupBrief(services)) : '';
@@ -183,9 +189,12 @@ export function buildDelta(services: RuntimeServices, texts: AttachmentTexts, in
   };
 }
 
+/** The chat's new lines as delta() has them in its window, none after `until` (what a plugin is told before a turn: plugins/turn-lines.ts). */
+export const unseenLines = (services: RuntimeServices, conversationId: string, sinceSeq: number, until?: number): Message[] => windowOf(services, conversationId, sinceSeq, until).unseen;
+
 /** Attachments of the new lines delta() would render: the window and people's lines it leaves out (for AttachmentTexts.prepare, and whether the turn needs vision). */
-export function unseenAttachments(services: RuntimeServices, input: { agentId: string; conversationId: string; sinceSeq: number }): Message['attachments'] {
-  const { fresh } = windowOf(services, input.conversationId, input.sinceSeq);
+export function unseenAttachments(services: RuntimeServices, input: { agentId: string; conversationId: string; sinceSeq: number; until?: number }): Message['attachments'] {
+  const { fresh } = windowOf(services, input.conversationId, input.sinceSeq, input.until);
   return [...owedLines(services, input.agentId, input.conversationId, input.sinceSeq, fresh), ...fresh.filter((message) => message.authorId !== input.agentId)]
     .flatMap((message) => message.attachments);
 }

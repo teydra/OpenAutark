@@ -123,6 +123,7 @@ jobs:
             task_ci_keyring_password=$(openssl rand -hex 32)
             printf "%s" "$task_ci_keyring_password" | gnome-keyring-daemon --daemonize --unlock --components=secrets --control-directory="$GNOME_KEYRING_CONTROL"
             unset task_ci_keyring_password
+            bash ../../.github/release-ci/secret-service-ready.sh
             printf "%s" test-only-keyring-check | timeout 20 secret-tool store --label=Workforce-CI-Check app workforce-release-ci
             node scripts/native-release-check.cjs
           '

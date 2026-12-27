@@ -10,6 +10,7 @@
 // chat messages or reading aloud.
 
 import type { VoiceSessionView } from '../../../shared/voice/conversation.ts';
+import type { ChatTarget } from '../../lib/chat-target.ts';
 import { uploadRef } from '../../lib/files.ts';
 import { openMicrophone } from '../../lib/microphone.ts';
 import type { Microphone, SampleListener } from '../../lib/microphone.ts';
@@ -43,7 +44,7 @@ export interface CaptureSink {
 
 export interface CaptureDeps {
   openMicrophone(onSamples: SampleListener): Promise<Microphone>;
-  upload(blob: Blob, name: string): Promise<{ id: string }>;
+  upload(blob: Blob, name: string, target?: ChatTarget & { beforeCall(): void }): Promise<{ id: string }>;
   now(): number;
   /** This device reads something aloud now (or just stopped): the microphone may hear it (echo guard). */
   speaking?(): boolean;
@@ -54,7 +55,7 @@ export interface CaptureDeps {
 export const browserCapture: CaptureDeps = {
   // 85 ms blocks, as before PCM: the barge-in levels are tuned to them (a 32 ms block dips between syllables); the turn detector frames itself.
   openMicrophone: (onSamples) => openMicrophone(onSamples, { sampleRate: PCM_RATE, blockMs: 85, sinkless: true }), // sinkless: as in call/realtime-call.ts
-  upload: (blob, name) => uploadRef(blob, name),
+  upload: (blob, name, target) => uploadRef(blob, name, undefined, undefined, target),
   now: () => Date.now(),
   speaking: () => deviceSpeech.speaking(ECHO_TAIL_MS),
   turnModels: () => import('../../lib/turn-models.ts').then((loaded) => loaded.loadTurnModels()),

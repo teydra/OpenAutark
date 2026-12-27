@@ -60,7 +60,7 @@ test('a page\'s frame: its own route, an open CSP in an opaque origin, wf.js fir
   assert.equal(routeSandboxUrl('wf-sandbox://page/'), null);
   assert.ok(subFrameNavigationAllowed('wf-sandbox://page/board'));
   const handlers = new ProtocolHandlers({
-    uiDir: '', sandboxLibDir: '', blobsDir: '', appHtml: async () => '',
+    uiDir: '', sandboxLibDir: '', blobsDir: '', appHtml: async () => '', pluginDocument: async () => ({ html: '', policy: '' }),
     pageHtml: async (name) => { if (name !== 'board') throw Object.assign(new Error('no'), { code: 'not_found' }); return '<h1>Board</h1>'; },
   });
   const response = await handlers.sandbox(new Request('wf-sandbox://page/board'));

@@ -39,6 +39,8 @@ export async function entriesIn(reply: Record<string, unknown>): Promise<RelayEn
 
 /** So many devices of one person the server names (services/remote-relay). */
 const MAX_OWN = 8;
+/** And of these so many behind one address. An answer with fewer in all left nobody out, whatever addresses they have. */
+const MAX_BEHIND_ONE = 4;
 const verify: Verify = (key, text, sig) => verifyEd25519(key, Buffer.from(text, 'utf8'), sig);
 
 /** The devices in a `found` answer for the person's number `digits`, at most 8: their key gives these very digits, the signatures lead
@@ -54,7 +56,7 @@ export async function personIn(reply: Record<string, unknown>, digits: string): 
     const proof = proofOk({ root, links }, pub, verify);
     if (proof) devices.push({ fp: fingerprintOf(fromB64url(pub)), pub, box: box as string, links: proof.links });
   }
-  return devices.length ? { root, devices } : undefined;
+  return devices.length ? { root, ...(reply.entries.length < MAX_BEHIND_ONE ? { whole: true as const } : {}), devices } : undefined;
 }
 
 /** The answer to `take` and `have`. Without `yes` it is neither yes nor no: why, and the seconds the server asks to wait. */

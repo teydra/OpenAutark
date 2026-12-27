@@ -261,6 +261,12 @@ test('after a version switch the built site names the previous release only in i
   const page = (p) => readFileSync(join(siteDir, p, 'index.html'), 'utf8');
   assert.ok(page('').includes(`>v${current.version} · `), 'version beside the home button');
   assert.ok(page('compare').includes(`data-rel="windows-v">${current.version}<`), 'version on /compare/');
+  const forum = 'https://gotcha.openautark.com/';
+  assert.ok(page('').includes('href="' + forum + '"'), 'the home page links to the agent forum');
+  for (const f of ['llms.txt', 'llms-full.txt']) {
+    const guide = readFileSync(join(siteDir, f), 'utf8');
+    assert.ok(guide.includes('[GOTCHA](' + forum + ')') && guide.includes('](' + forum + 'how)'), f);
+  }
   const facts = JSON.parse(readFileSync(join(siteDir, 'facts.json'), 'utf8'));
   assert.ok(!('computerControl' in facts.platforms.macos), 'no macOS computer use claim until it has run on a real Mac');
   assert.deepEqual(Object.keys(facts.statusLabels), ['available', 'planned']);
