@@ -79,10 +79,11 @@ export class AdbOpen {
   private async shortcuts(device: string, apps: PhoneEntries['apps']): Promise<{ items: Shortcut[]; whole: boolean }> {
     const dumps = LIST.shortcuts(apps);
     const told = await this.lists(device, dumps);
-    const found = parseShortcuts(told);
+    let complete = answered(dumps, told);
+    const found = parseShortcuts(told, () => { complete = false; });
     const targets = LIST.targets(found);
     const said = await this.lists(device, targets);
-    return { items: openShortcuts(found, said), whole: answered(dumps, told) && answered(targets, said) };
+    return { items: openShortcuts(found, said), whole: complete && answered(targets, said) };
   }
 
   /** Starts one listed entry in front of the person, or on the second screen `display`; `refused`: why Android has it not there.
@@ -126,21 +127,23 @@ export class AdbOpen {
       if (look) await this.deps.wait(LOOK_MS);
       const now = await this.look(device, step);
       if (!now) return { opened, stateUnknown: true };
-      if (now.locked || now.biometric) return this.after(device, opened, before, step);
+      if (now.locked || now.biometric) return this.after(device, opened, before, step, true);
       front = now.front?.pkg;
       if (front !== undefined) seen = front === opened ? seen + 1 : 0;
       if (seen < enough) continue;
-      const told = await this.after(device, opened, before, step);
+      const told = await this.after(device, opened, before, step, true);
       return told === opened && kind !== 'app' && (before?.front === undefined || before.front.pkg === opened) ? { opened, stateUnknown: true } : told;
     }
     return front === undefined ? { opened, stateUnknown: true } : { opened, front };
   }
 
-  private async after(device: string, opened: string, before: PhoneState | undefined, step?: PhoneStepOptions): Promise<PhoneOpened> {
+  private async after(device: string, opened: string, before: PhoneState | undefined, step?: PhoneStepOptions, checkFront = false): Promise<PhoneOpened> {
     const after = await this.look(device, step);
     if (after?.locked && (before?.locked || !before)) return { opened, behind: true };
     if (after?.biometric) return { opened, biometric: true };
-    return before ? opened : { opened, stateUnknown: true };
+    // A settings page can close itself even after several good samples. The last look counts too.
+    if (checkFront && after?.front?.pkg !== opened) return after?.front ? { opened, front: after.front.pkg } : { opened, stateUnknown: true };
+    return before && after ? opened : { opened, stateUnknown: true };
   }
 
   /** undefined: the phone did not say. A stopped run ends here: before the start nothing opens any more, after it nothing is reported. */
