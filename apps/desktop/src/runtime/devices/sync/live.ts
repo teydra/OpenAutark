@@ -12,6 +12,7 @@ import { GAP_MS, type ChatLive } from '../../chat/live.ts';
 import { anybodyLooks, onLook } from '../../chat/looking.ts';
 import type { RuntimeServices } from '../../contracts.ts';
 import type { StopHere } from '../../rpc/handlers/org.ts';
+import { withoutCallWords } from '../../rpc/own-events.ts';
 import { isOwnPc, pcPerson } from './home.ts';
 import { ceoReads, chatOfRun } from './co-ceo.ts';
 import { FOLLOW_METHOD, LiveOut, type LiveAnswer, type LiveNotice } from './live-wire.ts';
@@ -171,7 +172,8 @@ export class LiveSync {
 
   /** What `peer` may hear of: another CEO's PC only the work of the chats its person reads – all it is ever told comes from here. */
   private view(runs: AgentActivity[], peer: string): AgentActivity[] {
-    return isOwnPc(this.s.db, peer) ? runs : this.shown(runs, peer);
+    const calm = withoutCallWords(this.s.db, '', runs); // before it leaves this PC: the other one may not know of the call yet
+    return isOwnPc(this.s.db, peer) ? calm : this.shown(calm, peer);
   }
 
   private outOf(peer: string): LiveOut {

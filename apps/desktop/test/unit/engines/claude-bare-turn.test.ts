@@ -7,7 +7,7 @@
 
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { CORE_TOOLS } from '../../../src/runtime/engines/claude/lean.ts';
+import { CORE_TOOLS, READING_TOOLS } from '../../../src/runtime/engines/claude/lean.ts';
 import { turnInput } from './fakes.ts';
 import { claudeAccount, claudeSetup } from './claude-fixture.ts';
 
@@ -52,6 +52,12 @@ test('claude: a turn without the hub that still names tools is an agent turn: th
   assert.deepEqual(args[args.indexOf('--tools') + 1].split(','), CORE_TOOLS);
   assert.equal(args.filter((arg) => arg === '--tools').length, 1);
   assert.equal(args.includes('--no-session-persistence'), false);
+});
+
+test('claude: a read-only agent turn (a private phone call) keeps no built-in tool that writes a file', async () => {
+  const args = await argsOf({ readOnly: true });
+  assert.deepEqual(args[args.indexOf('--tools') + 1].split(','), READING_TOOLS);
+  assert.deepEqual(READING_TOOLS.filter((tool) => tool === 'Edit' || tool === 'Write'), []);
 });
 
 test('claude: a turn stopped before its CLI starts starts none and makes no model call (as codex/turn.ts)', async () => {

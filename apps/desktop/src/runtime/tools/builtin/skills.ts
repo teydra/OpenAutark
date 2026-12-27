@@ -18,7 +18,7 @@ import { isCoreFolderName } from '../../agent-core/layout.ts';
 import '../../contracts/agent-core.ts';
 import { failure, json } from '../types.ts';
 import { skillInstallTool } from './skill-install.ts';
-import { defineTool, internal } from './util.ts';
+import { defineTool, inPrivateCall, internal } from './util.ts';
 import { entryId } from './library.ts';
 import { fallbackDescription, stripInvisible } from '../../../shared/text/external.ts';
 import { entryVersion, isDocumentFile, type CatalogRow } from '../../../shared/model/library.ts';
@@ -73,6 +73,7 @@ const saveSkill = defineTool<{ name: string; description?: string; text: string;
   },
   describe: (args) => internal(args.page ? `Save page ${args.page} of skill ${args.name}` : `Save ${args.main ? 'main ' : ''}skill ${args.name}`, args.name),
   async run(args, ctx) {
+    if (inPrivateCall(ctx)) return failure('This is a private phone call, and a skill outlives it for others to read: none is saved from here.');
     if (!/^[a-z0-9]+(?:-[a-z0-9]+)*$/.test(args.name)) return failure('name must be lowercase words joined by hyphens.');
     if (args.page !== undefined) return savePage(ctx, args);
     const existing = ctx.services.skills.get(args.name, ctx.agent.id);

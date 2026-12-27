@@ -21,7 +21,7 @@ import { isPluginAuthor } from '../../shared/model/external-contacts.ts';
 import '../contracts/agent-core.ts';
 import { holdsAt, itemOfEntry, type MemoryTree } from './memory-tree.ts';
 import { RANGE_NOTE, RUNTIME_NOTE, turnDigest, turnsBetween } from './tagger.ts';
-import { runReach } from './acl.ts';
+import { noteShut, runReach } from './acl.ts';
 import { rowAuthor } from './row-author.ts';
 import { RUN_COLUMNS, runStepText, runText, type SavedRunRow } from './run-text.ts';
 
@@ -84,7 +84,7 @@ function chatRows(services: RuntimeServices, agentId: string, conversationId: st
 function openNote(services: RuntimeServices, tree: MemoryTree, agentId: string, ref: string, page?: number): Opened {
   const rel = tree.fileRel(ref);
   const entry = tree.read(rel);
-  if (!entry) return gone();
+  if (!entry || noteShut(services.db, agentId, rel)) return gone();
   const item = itemOfEntry(entry);
   const zone = profileZone(services);
   const now = services.clock.now();

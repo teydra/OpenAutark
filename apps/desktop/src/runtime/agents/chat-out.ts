@@ -50,7 +50,7 @@ import { WorkforceError } from '../../shared/errors.ts';
 import { imitatedCall } from '../engines/call-rules.ts';
 import { roomOf } from '../tasks/thread.ts';
 import { chatBlocks, closesTag, type ChatBlock } from './chat-blocks.ts';
-import { lineTarget, postLine } from './chat-line.ts';
+import { lineTarget, postLine, refuseOutsideCall } from './chat-line.ts';
 import { handWords, handedNote, otherPartIn, staysNote } from './chat-out-stay.ts';
 import type { InlineSeen } from './chat-quoted.ts';
 import { heldNote, heldWakeNote, linesSince, type NewLine } from './pre-send.ts';
@@ -331,6 +331,7 @@ export class ChatOutbox {
           continue;
         }
         chatId = where.conversationId;
+        refuseOutsideCall(this.services, this.agentId, this.runId, chatId); // before any hold: a held block goes on to that chat's part or wake
         if (notMineText(block.body) && groupNotAsked(this.services, this.agentId, where.conversationId)) { this.delivered.add(target); this.record(notMineNote(to), 'chat block not posted'); continue; } // audit 20.12.2026
         // 06.12.2026: the pre-send look – once per chat and run. In a chat where another part of me stays, what is new there is that part's.
         const part = this.asked.has(chatId) ? undefined : otherPartIn(this.services, this.agentId, chatId, this.splitId);

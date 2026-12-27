@@ -123,3 +123,40 @@ test('agents.log tool: a colleague\'s turns as lines – start, steps with outco
   const unknown = await logTool.run({ agent: 'Nobody' }, ctxFor(h));
   assert.equal(unknown.isError, true);
 });
+
+test('agents.log filters a restricted meeting, its task and its split before paging a colleague’s turns', async () => {
+  const h = toolSetup();
+  const mia = h.org.add(agent('ag_mia', 'Mia'));
+  // The org is a fake; the split group needs its agent in the database.
+  h.db.run("INSERT INTO agents (id, name, avatar, created_by, created_at, updated_at) VALUES (?, ?, '{}', 'human', 0, 0)", [mia.id, mia.name]);
+  const guest = h.org.add(agent('ag_guest', 'Guest'));
+  const room = h.chats.create({ title: 'Private caller', createdBy: 'human', agentIds: [mia.id, guest.id], settings: { meeting: 'restricted' } });
+  const task = h.tasks.create({ title: 'Private task', conversationId: room.id, createdBy: mia.id, assigneeKind: 'agent', assigneeId: mia.id });
+  const journal = new Journal({ db: h.db, bus: h.bus, clock: h.clock });
+  const turn = (id: string, place: { conversationId?: string; taskId?: string; splitId?: string }) => {
+    journal.start({ id, agentId: mia.id, trigger: place.splitId ? 'split' : place.taskId ? 'task' : 'message', ...place });
+    journal.item(id, { kind: 'note', data: { text: id, commentary: true } });
+    journal.finish(id, {});
+    h.clock.set(h.clock.now() + 1000);
+  };
+  turn('ordinary', { conversationId: h.chat.id });
+  turn('private_chat', { conversationId: room.id });
+  turn('private_task', { taskId: task.id });
+  h.db.run("INSERT INTO split_groups (id, agent_id, parent_run_id, conversation_id, thread, goal, created_at) VALUES ('g_1', ?, 'private_chat', ?, 'main', 'Plan', ?)", [mia.id, room.id, h.clock.now()]);
+  h.db.run("INSERT INTO splits (id, group_id, agent_id, idx, title, brief, created_at) VALUES ('s_1', 'g_1', ?, 1, 'Check', 'Check it', ?)", [mia.id, h.clock.now()]);
+  turn('private_split', { splitId: 's_1' });
+  turn('missing_chat', { conversationId: 'cv_gone' });
+
+  const log = async (reader: typeof mia, turns = 5) => {
+    const out = await agentLogTools[0].run({ agent: mia.id, turns }, ctxFor(h, { agent: reader }));
+    assert.ok(!out.isError);
+    return out.content.map((part) => part.type === 'text' ? part.text : '').join('');
+  };
+  const outside = await log(h.tom, 1);
+  assert.match(outside, /Update: ordinary/);
+  assert.doesNotMatch(outside, /private|missing_chat|Earlier turns/i);
+  const invited = await log(guest);
+  for (const word of ['Private caller', 'private_chat', 'private_task', 'private_split']) assert.ok(invited.includes(word), word);
+  assert.doesNotMatch(invited, /missing_chat/);
+  assert.match(await log(mia), /missing_chat/, 'the agent keeps its own log');
+});

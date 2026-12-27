@@ -9,7 +9,7 @@ import { HUMAN_ID } from '../../../shared/ids.ts';
 import '../../../shared/api/methods-splits.ts'; // the method shapes (module augmentation)
 import '../../contracts/splits.ts'; // RuntimeServices.splits
 import { bad, id, input, notFound, optBool, optId, optNum } from '../params.ts';
-import { actorOf } from '../actor.ts';
+import { actorOf, keptCallWork } from '../actor.ts';
 import { mayStop } from '../own-events.ts';
 import { showsPerson } from '../page-client.ts';
 import type { HandlerContext, HandlerTable } from '../table.ts';
@@ -28,6 +28,11 @@ export function splitForReader(ctx: Pick<HandlerContext, 'scope' | 'services'>, 
       return !!access && !access.readOnly;
     } catch { return false; } // an expired or unresolved reader gets only the generic words
   });
+}
+
+/** A group holds goal, briefs and results: of an agent that heard a private call they are its own and the person's. */
+function hiddenFrom(ctx: Pick<HandlerContext, 'services'>, who: ReturnType<typeof actorOf>, group: SplitGroupView): boolean {
+  return keptCallWork(ctx.services.db, who, group.agentId);
 }
 
 export function register(table: HandlerTable): void {
@@ -54,6 +59,7 @@ export function register(table: HandlerTable): void {
     const who = actorOf(ctx);
     const named = Boolean(query.groupId || query.parentRunId || query.conversationId); // as a chat by its id: the first CEO may look
     return (ctx.services.splits?.list(query) ?? [])
+      .filter((group) => !hiddenFrom(ctx, who, group))
       .filter(({ conversationId: chat }) => !chat || !who.others(chat) || (named && who.access(chat) !== undefined))
       .map((group) => splitForReader(ctx, group, who));
   });
@@ -68,6 +74,7 @@ export function register(table: HandlerTable): void {
     const splitId = id(o);
     const found = ctx.services.splits?.get(splitId) ?? notFound('Split', { id: splitId });
     const who = actorOf(ctx);
+    if (hiddenFrom(ctx, who, found.group)) return notFound('Split', { id: splitId });
     const chat = found.group.conversationId;
     if (chat && who.others(chat) && !who.access(chat)) return notFound('Split', { id: splitId });
     const group = splitForReader(ctx, found.group, who);

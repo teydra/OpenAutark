@@ -39,6 +39,8 @@ const CLAUDE_AUTOCOMPACT = RUN_TOKENS + 33_000;
 
 /** Claude Code's built-in tools an agent turn keeps: the execution core and its own web search. Everything else comes from our hub. The same on every platform. */
 export const CORE_TOOLS: readonly string[] = ['Read', 'Edit', 'Write', 'Glob', 'Grep', 'WebSearch'];
+/** Those a `readOnly` agent turn keeps (a private phone call's): none that writes a file. */
+export const READING_TOOLS: readonly string[] = CORE_TOOLS.filter((tool) => tool !== 'Edit' && tool !== 'Write');
 
 /**
  * Orders in Claude Code's built-in tool texts that no turn gets (CEO 20.12.2026: no "you must" in what the model sees), each the

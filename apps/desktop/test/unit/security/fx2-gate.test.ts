@@ -191,6 +191,7 @@ test('fingerprints hold what a step does, not its free text', () => {
 const INTERNAL: ReadonlySet<string> = new Set([
   'agents.split_merge', // merges an agent's own parts
   'calendar.save', // a new entry nobody is invited to stays the person's own; everything else needs message (tested below)
+  'call.incoming', // default reads only; each button needs message (below)
   'call.phone', // its default action only reads; set needs setup (calls/phone-policy.test.ts)
   'call.show', // without a source it only goes back to my own look; a source needs message with computer or read (tool-needs.test.ts beside this)
   'cloud.job', // shows or ends a job of my own; giving one needs commands (cloud.run)
@@ -213,6 +214,13 @@ test('every built-in and device tool of a changing category maps to a switch, or
     .filter((tool) => needsOf(tool, { ...required(tool), agent: 'ag_other' }, action(), { agentId: 'ag_a' }).length === 0)
     .map((tool) => `${tool.name} (${tool.category})`);
   assert.deepEqual(unmapped, []);
+});
+
+test('call.incoming reads by default but every call button needs message', () => {
+  const tool = realTool('call.incoming');
+  const need = (args: Record<string, unknown>) => caps(needsOf(tool, args, action(), ctx()));
+  assert.deepEqual(need({}), []);
+  for (const button of ['answer', 'decline', 'hangup']) assert.deepEqual(need({ action: button }), [['message', null]]);
 });
 
 test('calendar.save needs message unless it creates an entry nobody is invited to (invitations, changes, cancellations and answers reach people)', () => {
