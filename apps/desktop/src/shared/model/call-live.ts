@@ -265,7 +265,7 @@ export interface LiveVoiceSession extends VoiceHush {
   /** New standing instructions from now on. */
   redirect(instructions: string): void;
   setQuiet(quiet: boolean): void;
-  /** The person hung up: the voice is silent and answers nothing more, but the transcript of their last words comes about 1 s after the speech – resolves once that line went out (heard) or after `maxMs`. The same promise for every caller; close() still ends the session at once. Engines without it close at once. `ask`, called after that line: the voice is told what it returns and gets a silent last turn, in which it can only hand work over (runtime/calls/voice/last-turn.ts); the promise resolves when that is over too. */
+  /** The person hung up: the voice is silent and answers nothing more, but the transcript of their last words comes about 1 s after the speech – resolves once that line went out (heard) or after `maxMs`. The same promise for every caller; a later call with `maxMs` 0 ends the wait, and what was heard so far goes out; close() still ends the session at once. Engines without it close at once. `ask`, called after that line: the voice is told what it returns and gets a silent last turn, in which it can only hand work over (runtime/calls/voice/last-turn.ts); the promise resolves when that is over too. */
   drain?(maxMs: number, ask?: () => string | undefined): Promise<void>;
   close(): void;
 }

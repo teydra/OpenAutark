@@ -86,7 +86,7 @@ export function stopSteps(core: Core, network: Network): StopStep[] {
     { name: 'memory budget', run: () => s.pcMemory?.stop() }, // the ledger of all companies here; this one's entry counts no longer once its process ended
     { name: 'system status', run: () => s.status?.stop() }, // Einfach-Runde 29.11.2026: STATUS.md follows the bus no longer
     { name: 'memory', run: () => core.knowledge?.stopMemory?.() }, // <data>/memory leaves the data folder watcher
-    { name: 'plugins', run: () => s.plugins?.stop() }, // <data>/plugins leaves the data folder watcher, no list is told any more
+    { name: 'plugins', run: () => { s.pluginStore?.stop(); return s.plugins?.stop(); } }, // <data>/plugins leaves the data folder watcher, no list is told any more
     { name: 'secret files', run: () => s.secretFiles?.stop() }, // B-044: <data>/secrets leaves the data folder watcher
     { name: 'settings file', run: () => s.settings?.close?.() }, // B-044: settings.json leaves the data folder watcher
     { name: 'agent core', run: () => s.agentCore?.stop() }, // wave 3: the agent folders (SYSTEM.md, Main Skills) leave the data folder watcher

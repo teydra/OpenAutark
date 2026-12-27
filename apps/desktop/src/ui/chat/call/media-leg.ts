@@ -18,6 +18,8 @@ import { effect } from '@preact/signals';
 import { TAKEN_OVER } from '../../../shared/model/call.ts';
 import { ARRIVAL, CUT_MAX_MS, MIC_LOUD, MOUTH, OUTPUT_CUT, PHONE_SOUND, PLAYBACK, VOICE_ENDED, VOICE_RENEW, type PlaybackEvent } from '../../../shared/model/call-voice-keys.ts';
 import { fallbackLine } from '../../../shared/model/voice-line.ts';
+import { CALL_LOST } from '../../../shared/voice/conversation-parts.ts';
+import { onNative } from '../../pwa/native-port.ts';
 import { audioChoice, inputConstraints, rememberAudio } from './audio-devices.ts';
 import { microphoneIn } from './call-sound.ts';
 import type { LegAudio, LegChannel, LegEvents, LegPeer, LevelReader, MediaLegDeps } from './leg-peer.ts';
@@ -62,6 +64,8 @@ export class MediaLeg {
   /** Ends a start that is under way (`start`); null: the voice is connected, a hang-up leaves last words to wait for. */
   private quit: (() => void) | null = null;
   private line: QuietLine | null = null;
+  /** A removed PC loses even the silent last turn, so this one outlives hangUp's other listeners. */
+  private offRemoval?: () => void;
   private seen = false;
   private goneAt = 0;
   private loudAt = 0;
@@ -103,6 +107,9 @@ export class MediaLeg {
 
   /** Opens the microphone, offers, and plays the answer; throws when the voice cannot connect (the caller falls back), at once when the call ends meanwhile. */
   async start(): Promise<void> {
+    this.offRemoval = onNative('pc.removed', ({ deviceId }) => {
+      if (typeof deviceId === 'string' && deviceId && this.holder.startsWith(`${deviceId}/`)) this.end(CALL_LOST);
+    });
     const ended = new Promise<never>((_, no) => { this.quit = () => no(new Error('The call ended while it started.')); });
     await Promise.race([this.connect(), ended]);
   }
@@ -204,6 +211,7 @@ export class MediaLeg {
   stop(): void {
     if (this.closed) return;
     this.closed = true;
+    this.offRemoval?.();
     this.quit?.();
     this.mics.close();
     closePeer(this.renewing);

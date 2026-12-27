@@ -32,6 +32,8 @@ export interface SpeechToText {
   hearAlone?(fileId: string, options: HearOptions): Promise<Hearing>;
   /** B-047 D14 (voice/local/service.ts): this PC's local speech models and whether the engine runs here. */
   localModels(): LocalSpeechModels;
+  /** One short WAV read by this PC's own speech model (the "Hey Autark" listener), never a service. */
+  hearLocal(bytes: Uint8Array): Promise<string>;
   /** 09.12.2026: a call starts here – the local speech-to-text model loads now when it hears first, so the first line does not wait for it. Never throws. */
   warm?(): void;
   /** B-047 D14: downloads a local speech model and chooses it unless `choose` says no (progress: bus 'voice.pull'). */

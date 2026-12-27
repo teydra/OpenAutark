@@ -146,11 +146,13 @@ for (const kind of SESSIONS) {
     const h = rig(kind);
     h.say(LOGO);
     await h.turn(LOGO_DONE);
-    const kept = () => new KvRepo(h.services.db).list<{ orders?: string[] }>(VOLATILE_SENT_NS);
+    // Which sections the session may still hold stays known, so one that is gone meanwhile can be taken back; none counts as given.
+    const given = () => new KvRepo(h.services.db).list<{ sections: Record<string, { hash: string }>; orders?: string[] }>(VOLATILE_SENT_NS)
+      .map(({ value }) => ({ orders: value.orders, hashes: [...new Set(Object.values(value.sections).map(({ hash }) => hash))] }));
     let after: unknown;
     h.say(SHORT);
-    await h.turn(SHORT_DONE, { compacts: true, told: () => { after = kept(); } });
-    assert.deepEqual(after, [], 'forgotten as soon as the engine says so, not only when the turn ends');
+    await h.turn(SHORT_DONE, { compacts: true, told: () => { after = given(); } });
+    assert.deepEqual(after, [{ orders: undefined, hashes: [''] }], 'forgotten as soon as the engine says so, not only when the turn ends');
   });
 
   test(`${kind}: a turn stopped while the model worked: what it was given is not given again`, async () => {

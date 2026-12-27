@@ -10,12 +10,13 @@
 // development or test mode; a failing command is logged, never thrown. B-072: another company has its own of each,
 // started with --company=<id>, and leaves the login item to the first company. 12.1.3: "Wake while closed" alone registers the
 // same task, agent or units, never a login item; only both switches off remove them; when the session began (sessionStart).
+// 27.12.2026, Linux: the drop-ins for the scopes the app runs in (what systemd does after a memory kill, and after an end with an error).
 // Owns: these assertions only. Never: runs schtasks, launchctl or systemctl, registers a task or touches the real profile.
 
 import { test, after } from 'node:test';
 import assert from 'node:assert/strict';
 import { execFileSync, spawnSync } from 'node:child_process';
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { linuxScreen } from '../../../src/host/linux-screen.ts';
@@ -256,6 +257,37 @@ test('Linux: the autostart entry plus a systemd user service (restart on failure
   await applyLauncher('login', plain.deps);
   assert.match(plain.lines[0], /no systemd user session/);
   assert.ok(existsSync(autostartFile(plain.deps.configHome, plain.deps.name)), 'the sign-in start still works');
+});
+
+test('Linux: systemd leaves the app alone when a program in its scope is killed for memory, and starts the service after an end with an error', async () => {
+  const h = harness('linux', 'linux-scope');
+  const reload = ['systemctl', '--user', 'daemon-reload'];
+  const dir = path.join(h.deps.configHome, 'systemd', 'user', 'app-autark-.scope.d');
+  const files = () => Object.fromEntries(readdirSync(dir).sort().map((name) => [name, readFileSync(path.join(dir, name), 'utf8')]));
+  const memory = { 'memory.conf': '[Scope]\nOOMPolicy=continue\n' };
+  const first = { 'autark-launcher.conf': '[Unit]\nOnFailure=autark-launcher.service\n' };
+  const second = { 'autark-company-2-launcher.conf': '[Unit]\nOnFailure=autark-company-2-launcher.service\n' };
+  await applyLauncher('login', h.deps);
+  assert.ok(!existsSync(dir), 'in no scope of its own: nothing to say');
+  assert.match(readFileSync(path.join(dir, '..', 'autark-launcher.service'), 'utf8'), /^OOMPolicy=continue$/m, 'the same for what stays in the service');
+
+  const deps = { ...h.deps, scope: 'app-autark-' }, other = { ...deps, name: 'Autark company-2', company: 'company-2' };
+  h.calls.length = 0;
+  await applyLauncher('login', deps);
+  assert.deepEqual(files(), { ...memory, ...first });
+  assert.deepEqual(h.calls, [reload], 'the scope that already runs gets them as well');
+  await applyLauncher('login', deps);
+  assert.equal(h.calls.length, 1, 'unchanged: no reload');
+  await applyLauncher('wake', other);
+  assert.deepEqual(files(), { ...memory, ...first, ...second });
+  await applyLauncher('off', deps);
+  assert.deepEqual(files(), { ...memory, ...second }, 'only its own start goes, the memory rule stays');
+  assert.deepEqual(h.calls.at(-1), reload);
+
+  const off = harness('linux', 'linux-scope-off');
+  await applyLauncher('off', { ...off.deps, scope: 'app-autark-' });
+  assert.deepEqual(readdirSync(path.join(off.deps.configHome, 'systemd', 'user', 'app-autark-.scope.d')), ['memory.conf'], 'with both switches off too');
+  assert.deepEqual(off.calls, [reload]);
 });
 
 test('B-072: another company keeps its own task, LaunchAgent, units and entry, started with --company=<id>; the first stays as it was', async () => {

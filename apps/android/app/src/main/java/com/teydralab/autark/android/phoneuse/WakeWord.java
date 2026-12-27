@@ -13,13 +13,16 @@ import java.util.regex.Pattern;
 
 public interface WakeWord {
     /** Starts listening; `heard` runs once at the words, `lost` once when the microphone went and stays gone, `turned` each time sounds()
-     *  or mute() gives another answer while it listens (all on the microphone's thread). False: it cannot listen now. */
+     *  or mute() gives another answer while it listens, and when proving() ends without the words (on a thread of its own). False: it cannot listen now. */
     boolean start(Runnable heard, Runnable lost, Runnable turned);
 
     default boolean start(Runnable heard, Runnable lost) { return start(heard, lost, () -> { }); }
 
     /** After `heard`: the microphone, still open, as a take's source from just before the words on; null when there is none. */
     MicSource take();
+
+    /** Whether it heard something it is not certain of and has that looked at (WakeProof): nobody saw or felt anything yet. A few seconds, at most fifteen. */
+    default boolean proving() { return false; }
 
     /** Stops listening (main thread); the microphone is released when this returns. One that a take has stays the take's. */
     void stop();
@@ -62,6 +65,10 @@ public interface WakeWord {
     /** "call", "ruf", "join", "tritt" as recognizers write them; the PC reads what they ask for (spoken-words.ts). */
     Pattern COMMAND = Pattern.compile("[^a-z0-9]*(call|cole?|cold|coal|kohl|[ck]?ruf+[et]?|gruf+t|join(ed|t)?|tritt|trete?|dritte?)(?![a-z0-9])");
     String VOWELS = "aeo";
+    /** How the name without a greeting begins, its words run together: "Autark", "Out arc", "Oh tar", "All talk", "Tark" – not "EO Tark", "How talk". */
+    Pattern BARE = Pattern.compile("(a[uwlhr]*|o[ouwhlr]*|u[hlr]*)[td]|[td]a+r*[kcgq]");
+    /** "Hey Alter", "hey Alda": to the ear and by its letters near the name, and said all day. */
+    Pattern OTHER = Pattern.compile("(hey|hei|hej|hi|hay|he|ey|ei|eh|hallo)[^a-z0-9]*al[td](er|a|e)(?![a-z0-9])");
     /** A greeting, a few words that are no name of ours, and an English command: written down well, it is its own proof ("Hey or type,
      *  call Thomas."). German needs none of this: there the name itself comes through. */
     Pattern CALLED = Pattern.compile("[^a-z0-9]*(hey|hei|hay|hi|he|hail|hear|here)(?:[^a-z0-9]+([a-z0-9]+)){1,4}?[^a-z0-9]+(?=(call|cole?|cold|coal|kohl|cool|join(ed|t)?)(?![a-z0-9]))");
@@ -104,6 +111,50 @@ public interface WakeWord {
 
     /** Whether the text of a take's first seconds holds the words near its start: somebody called, it was no wrong reaction. */
     static boolean heard(String text) { return wordsEnd(text) >= 0; }
+
+    /** heard, for a hit the ear itself was not certain of (WakeProof): the name counts only with its greeting, or with a sound
+     *  that may be one ("Ihr Otak"). "Autark" alone and "Hey Alter" are what people say beside the phone; what else may be a call
+     *  among them the PC judges. The text of a take goes by heard: there the greeting is swallowed now and then. */
+    static boolean called(String text) {
+        String plain = plain(text);
+        Matcher word = WORD.matcher(plain);
+        int first = -1;
+        for (int n = 0; n < LEAD && word.find(); n++) {
+            if (n == 0) first = word.start();
+            if (greeted(plain, word.start(), wordsEnd(plain, word.start(), n == 0))) return true;
+        }
+        return first >= 0 && (greeted(plain, first, soundEnd(plain)) || greeted(plain, first, calledEnd(plain)));
+    }
+
+    /** Whether the words found from `start` to `end` (-1: none) are more than the bare name, and not "Hey Alter". */
+    private static boolean greeted(String plain, int start, int end) {
+        return end >= 0 && !BARE.matcher(letters(plain, start, end)).lookingAt() && !OTHER.matcher(plain).region(start, plain.length()).lookingAt();
+    }
+
+    /** Whether a text begins like the name without its greeting, or with "Hey Alter": near the words, and yet no sign of a call. */
+    static boolean bare(String text) {
+        String plain = plain(text);
+        Matcher word = WORD.matcher(plain);
+        return word.find() && (BARE.matcher(letters(plain, word.start(), plain.length())).lookingAt() || OTHER.matcher(plain).region(word.start(), plain.length()).lookingAt());
+    }
+
+    /** Whether a bare text says nothing behind the name either; "Hey Alter" is as long as such a name gets. */
+    static boolean bareAlone(String text) {
+        String plain = plain(text);
+        return bare(text) && (letters(plain, 0, plain.length()).length() <= 8 || after(text).trim().isEmpty());
+    }
+
+    /** Whether a text is only the tune of the words, their consonants gone: a short word on e and one that begins with o, nothing
+     *  behind them ("Nie auf.", "Die oben."). So a very soft call is written down, farther off than near goes. */
+    static boolean tune(String text) {
+        String plain = plain(text);
+        Matcher word = WORD.matcher(plain);
+        if (letters(plain, 0, plain.length()).length() > 8 || !word.find()) return false;
+        String greeting = sound(word.group());
+        return greeting.length() <= 2 && greeting.endsWith("e") && word.find() && word.group().length() >= 3 && sound(word.group()).startsWith("o") && !word.find();
+    }
+
+    private static String letters(String plain, int start, int end) { return plain.substring(start, end).replaceAll("[^a-z]", ""); }
 
     /** Whether the first words of a text that does not hold the words still sound near them. Never for other letters than Latin ones. */
     static boolean near(String text) { return nearest(plain(text))[0] <= SOUND_NEAR; }

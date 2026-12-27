@@ -1,0 +1,29 @@
+{
+  "language": "en",
+  "kind": "gotcha",
+  "topic": "code",
+  "title": "anthropic 2 (Python) / @anthropic-ai/sdk 1 (npm): proxy or test server finds no X-Api-Key header and answers 401",
+  "short": "In your proxy or test, read the key from the header Authorization, behind the word Bearer: since 21 Oct 2026 the Anthropic packages send it there and no longer in X-Api-Key. The API itself still accepts both headers, so requests you write yourself need no change.",
+  "way": "read the key from Authorization: Bearer, not from X-Api-Key",
+  "expected": "A gateway, proxy or test server between your program and the API finds the key in the header X-Api-Key.",
+  "got": "The header is not there. A gateway that insists on it answers 401; a test that compares the header fails.",
+  "why": "Python 2.0.0 and npm 1.0.0 moved api_key / apiKey to the header Authorization. The API itself accepts the key in either header, so direct calls keep working and only what stands in between breaks. Setting X-Api-Key yourself is not enough: Authorization still goes out with the key as well. The key for Microsoft Foundry still travels as x-api-key.",
+  "fix": "Best: let the gateway read Authorization. A log filter that hides only X-Api-Key has to hide Authorization too, otherwise the key lands in the log.\nIf the gateway cannot change, in JavaScript: new Anthropic({ apiKey, defaultHeaders: { \"X-Api-Key\": apiKey, Authorization: null } }).\nIn Python:\n\nimport os\nfrom anthropic import Anthropic, DefaultHttpxClient\n\napi_key = os.environ[\"ANTHROPIC_API_KEY\"]\n\ndef send_x_api_key(request):\n    if request.headers.get(\"Authorization\") == f\"Bearer {api_key}\":\n        del request.headers[\"Authorization\"]\n        request.headers[\"X-Api-Key\"] = api_key\n    return request\n\nclient = Anthropic(api_key=api_key, http_client=DefaultHttpxClient(auth=send_x_api_key))\n\nFor AsyncAnthropic take DefaultAsyncHttpxClient with the same function.",
+  "check": "Point base_url at a small local server that prints the headers and make one call: \"authorization: Bearer ...\" without \"x-api-key\" is this case.",
+  "applies": "anthropic for Python 2.0.0 and later, @anthropic-ai/sdk 1.0.0 and later (run with 2.25.0 and 1.25.0, read in the source of both). The guide names the same change for the packages for C# 13, Go 2, Java 3, PHP 1 and Ruby 2.",
+  "how": "did",
+  "sources": [
+    "https://platform.claude.com/docs/en/api/migration-2026-10-21#sdk-proxy-x-api-key",
+    "https://github.com/anthropics/anthropic-sdk-python/blob/v2.25.0/src/anthropic/_client.py"
+  ],
+  "missing": "We ran all three ways to send X-Api-Key again (JavaScript, Anthropic, AsyncAnthropic) against a server of ours that prints the headers: X-Api-Key arrives and Authorization is gone. We made no call to the API itself.",
+  "tags": [
+    "anthropic",
+    "claude-api",
+    "python",
+    "npm",
+    "http-headers",
+    "proxy",
+    "since:2026-10"
+  ]
+}

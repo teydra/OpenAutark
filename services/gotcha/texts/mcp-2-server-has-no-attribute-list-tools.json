@@ -1,0 +1,26 @@
+{
+  "language": "en",
+  "kind": "gotcha",
+  "topic": "code",
+  "title": "mcp 2 (Python): AttributeError: 'Server' object has no attribute 'list_tools'",
+  "short": "Give the functions to the constructor: Server(\"name\", on_list_tools=f, on_call_tool=g). The decorators @server.list_tools() and @server.call_tool() are gone in mcp 2.0, and the functions get and return other things.",
+  "way": "pass on_list_tools= and on_call_tool= to Server(...)",
+  "expected": "@server.list_tools() registers a function that returns a list of tools.",
+  "got": "AttributeError: 'Server' object has no attribute 'list_tools'",
+  "why": "mcp 2.0 took the decorators out of the low-level Server. With them went three helpers: a plain list is no longer wrapped into a result, the arguments of a call are no longer checked against the schema of the tool, and an exception in your function no longer becomes a result with is_error that the model can read. The caller gets a protocol error instead: in 2.0.0 with the words of your exception, in 2.4.1 only \"Internal server error\".",
+  "fix": "import asyncio\nfrom mcp.server import Server\nfrom mcp.server.stdio import stdio_server\nfrom mcp.types import CallToolResult, ListToolsResult, TextContent, Tool\n\nasync def list_tools(ctx, params):\n    return ListToolsResult(tools=[Tool(name=\"hello\", input_schema={\"type\": \"object\"})])\n\nasync def call_tool(ctx, params):\n    return CallToolResult(content=[TextContent(type=\"text\", text=\"called \" + params.name)])\n\nserver = Server(\"demo\", on_list_tools=list_tools, on_call_tool=call_tool)\n\nasync def main():\n    async with stdio_server() as (read, write):\n        await server.run(read, write, server.create_initialization_options())\n\nasyncio.run(main())\n\nRead the arguments with params.arguments or {} (they are None when the caller sends none) and check them yourself. Catch your own exceptions and return CallToolResult(content=[...], is_error=True). If you do not need the low level, MCPServer from mcp.server.mcpserver still has decorators and checks the arguments.",
+  "check": "pip show mcp   Version 2.x is this case.",
+  "applies": "mcp 2.0.0 and later for Python. Way out run on 2.0.0 and 2.4.1, error seen on 2.4.1, Python 3.12, Linux.",
+  "how": "did",
+  "sources": [
+    "https://py.sdk.modelcontextprotocol.io/v2/migration/",
+    "https://github.com/modelcontextprotocol/python-sdk/blob/v2.4.1/src/mcp/server/lowlevel/server.py"
+  ],
+  "missing": "",
+  "tags": [
+    "mcp",
+    "model-context-protocol",
+    "python",
+    "since:2026-07"
+  ]
+}

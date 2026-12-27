@@ -288,7 +288,7 @@ export function register(table: HandlerTable): void {
     return { ok: true as const };
   });
   registerPlanPcs(table); // accounts.planPc (provider-caller.ts)
-  registerSignIns(table); // accounts.login, loginCode, loginReturn, pendingLogin (sign-ins.ts)
+  registerSignIns(table); // accounts.login, loginCode, loginReturn, pendingLogin, cancelLogin (sign-ins.ts)
   table.add('accounts.logout', { agent: 'accounts', secure: true, params: { type: 'object', properties: { id: { type: ['string', 'null'], maxLength: 128 } } } }, async (params, ctx) => {
     await ctx.services.accounts.logout(id(input(params)));
     return { ok: true };

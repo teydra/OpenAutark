@@ -155,8 +155,10 @@ export function redactedEngine(engine: Engine, lookup: RedactLookup): Engine {
     content: out.content.map((part) => (part.type === 'text' ? { ...part, text: clean(part.text) } : part)),
     ...(out.structured === undefined ? {} : { structured: deep(out.structured) }),
   });
-  const system = (prompt: { stable: string; volatile: string; standing?: string }) => ({
-    stable: clean(prompt.stable), volatile: clean(prompt.volatile), ...(prompt.standing ? { standing: clean(prompt.standing) } : {}),
+  const system = (prompt: EngineTurnInput['system']) => ({
+    stable: clean(prompt.stable), volatile: clean(prompt.volatile),
+    ...(prompt.live ? { live: { own: clean(prompt.live.own), quoted: clean(prompt.live.quoted) } } : {}),
+    ...(prompt.standing ? { standing: clean(prompt.standing) } : {}),
   });
   const run = (input: EngineTurnInput) => engine.run({
     ...input,

@@ -43,10 +43,12 @@ test('one address holds at most 4 sockets before their handshake; a failed one i
   const handset = await identity('Pixel');
   const phone = { id: 'dev_pixel0000001', name: 'Pixel', kind: 'phone' as const, role: 'client' as const, fingerprint: handset.fingerprint, publicKey: b64url(handset.publicKey), addresses: [], caps: {}, status: 'online' as const, self: false };
   const bridge = new PhoneBridge({ identity: pc, log: silentLog, links: { add: () => true }, phone: (fp) => (fp === handset.fingerprint ? phone : undefined) });
+  let proven: () => void = () => undefined;
+  const stands = new Promise<boolean>((resolve) => { proven = () => resolve(true); });
   const listener = new PeerServer({
     pairing: { wellKnown: () => ({ app: 'workforce', protocol: 1, deviceId: pc.deviceId, name: 'Desk', fingerprint: pc.fingerprint }), handle: async () => ({ ok: true }) },
     mesh: { accept: async () => { throw new Error('no PC links here'); } },
-    phones: bridge, log: () => silentLog, config: () => ({ mode: 'lan', port: 0 }), linked: () => true, hosts: () => ['127.0.0.1'],
+    phones: bridge, log: () => ({ ...silentLog, info: (line: string) => { if (line === 'phone connected directly') proven(); } }), config: () => ({ mode: 'lan', port: 0 }), linked: () => true, hosts: () => ['127.0.0.1'],
   });
   await listener.start();
   const port = listener.port()!;
@@ -63,6 +65,8 @@ test('one address holds at most 4 sockets before their handshake; a failed one i
 
   const channel = await connectSecure(wrapWs(await openSocket(`ws://127.0.0.1:${port}/peer/phone`)), handset, pc.fingerprint);
   assert.equal(channel.closed, false, 'the phone gets in again');
+  // the phone's side is done once its proof is sent; the listener still checks it, and until then that socket counts
+  assert.equal(await Promise.race([stands, delay(10_000, false, { ref: false })]), true, 'the listener checked the proof');
   const silent = [];
   for (let i = 0; i < MAX_HANDSHAKES_PER_ADDRESS; i++) silent.push((await raw(port, opened)).status);
   assert.deepEqual(silent, Array(MAX_HANDSHAKES_PER_ADDRESS).fill(101), 'a finished handshake no longer counts for its address');

@@ -149,6 +149,7 @@ try {
             # The two website APKs differ in phone use: only the full one declares the AccessibilityService.
             if ($apkFile -eq $liteBuilt) {
                 if ($siteTree.output -match 'BIND_ACCESSIBILITY_SERVICE|accessibilityservice|UseService|UseDisclosure') { throw 'The lite APK still declares phone use (AccessibilityService).' }
+                if ($siteTree.output -match 'BIND_NOTIFICATION_LISTENER_SERVICE') { throw 'The lite APK still declares the call notification listener.' }
             } elseif (-not ($siteTree.output -match 'BIND_ACCESSIBILITY_SERVICE')) { throw 'The full APK lacks phone use (AccessibilityService).' }
         }
         if ($Unsigned) {

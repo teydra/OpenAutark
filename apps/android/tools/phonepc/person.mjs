@@ -42,7 +42,21 @@ export class Person {
       throw new Error(`${error.message}; there stands: ${clip((await this.words()).replace(/\b\d{3} ?\d{3}\b/g, '……'), 400)}`);
     }
   }
-  async taps(what, ms) { await mine(`input tap ${middle(await this.sees(what, ms))}`); }
+  async taps(what, ms) {
+    let node = await this.sees(what, ms);
+    if (await this.uncovered()) node = await this.sees(what, ms); // the page may have moved a little as the picture went
+    await mine(`input tap ${middle(node)}`);
+  }
+  /** Android's own start picture away from the screen; true: it was still there. On a busy machine it can lie over a page that is already drawn
+   *  and has the focus, and the app's switches ignore a touch under another app's window, as they should: 1 of 61 taps was lost to it
+   *  (27.12.2026). A person sees the picture and waits. One that never goes is said, and the tap tried all the same. */
+  async uncovered() {
+    const over = async () => await mine('dumpsys input | grep -cE "name=.*Splash Screen "') !== '0', from = Date.now();
+    if (!await over()) return false;
+    const went = await until(over, (still) => still === false, 'Android’s start picture to go', 20_000, 300).then(() => true, () => false);
+    this.fact(`Android's start picture lay over the page before a tap; ${went ? `it was gone after ${Date.now() - from} ms` : 'it was still there after 20 s'}`);
+    return true;
+  }
   /** A row the app asked Android's settings to open at. Now and then they open somewhere below it, or at the top of their list: a person scrolls to it then, a little up first, then down. */
   async tapsRow(what) {
     const [width, height] = await screenSize();

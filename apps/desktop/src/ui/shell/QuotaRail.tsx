@@ -68,10 +68,14 @@ function sorted(list: UsageSummary[]): UsageSummary[] {
 }
 
 /** A plan's name with its number, where it has one. */
-const titled = (entry: UsageSummary, numbers: ReadonlyMap<string, number>): string =>
+export const titled = (entry: UsageSummary, numbers: ReadonlyMap<string, number>): string =>
   [planName(entry), numbers.get(entry.accountId)].filter(Boolean).join(' ');
 
-function Details(props: { entry: UsageSummary; next?: UsageSummary; numbers: ReadonlyMap<string, number> }) {
+/** Which plans need a number beside their name (quota-stack.ts). In the runtime's order: a plan keeps its number while the badges re-sort. */
+export const numbersFor = (list: UsageSummary[]): Map<string, number> =>
+  planNumbers(list.filter(hasReading).map((entry) => ({ id: entry.accountId, ink: planInk(entry.provider), name: planName(entry) })));
+
+export function Details(props: { entry: UsageSummary; next?: UsageSummary; numbers: ReadonlyMap<string, number> }) {
   const { entry, next, numbers } = props;
   const limits = entry.limits;
   const now = Date.now();
@@ -156,18 +160,23 @@ function Badge(props: { entry: UsageSummary; next?: UsageSummary; numbers: Reado
   );
 }
 
-export function QuotaRail() {
+/** While a screen shows the plans: the window coming back to the front reads them again. */
+export function useFreshUsage(): void {
   useEffect(() => {
-    signalledAt = Date.now(); // the shell's load just read usage
-    const front = () => signalActivity(); // per instance: the rail and the phone menu may both be mounted
+    signalledAt ||= Date.now(); // the shell's load just read usage; a later mount (the phone's rings) reads nothing new
+    const front = () => signalActivity();
     document.addEventListener('visibilitychange', front);
     window.addEventListener('focus', front);
     return () => { document.removeEventListener('visibilitychange', front); window.removeEventListener('focus', front); };
   }, []);
+}
+
+export function QuotaRail() {
+  useFreshUsage();
   const stack = useRef<HTMLDivElement>(null);
   const [edges, setEdges] = useState({ above: false, below: false });
-  const shown = usage.value.filter(hasReading); // the runtime's order: a plan keeps its number while the badges re-sort
-  const numbers = planNumbers(shown.map((entry) => ({ id: entry.accountId, ink: planInk(entry.provider), name: planName(entry) })));
+  const shown = usage.value.filter(hasReading);
+  const numbers = numbersFor(shown);
   const list = sorted(shown);
   useLayoutEffect(() => {
     const element = stack.current;

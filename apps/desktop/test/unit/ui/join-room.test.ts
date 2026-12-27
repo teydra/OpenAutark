@@ -18,7 +18,7 @@ test('a tap on a chat\'s call, from its button or the phone bubble: a ring is an
     meeting: (id: string) => { steps.push(['meeting', id]); },
     enter: async (id: string, call?: string) => { steps.push(['enter', id, call]); },
   };
-  const room = { id: 'daily', settings: { room: true } }, paula = { id: 'paula', settings: {} };
+  const room = { id: 'daily', settings: { room: true as const } }, paula = { id: 'paula', settings: {} };
   await callTap(paula, undefined, paths);
   await callTap(paula, { callId: 'c1', state: 'running' }, paths);
   await callTap(paula, { callId: 'c2', state: 'ringing' }, paths);

@@ -43,11 +43,12 @@ export interface TextPart { text: string; rows: Rows; section?: string; inside?:
 
 /**
  * A part's text as it is drawn: in pieces, cut too where a part the rail jumps to begins and ends (`cuts`) and around each
- * models table, which is drawn as cards. Joined it is the text again.
+ * models table, which is drawn as cards: the line break behind it goes with it, it would stand as an empty line under the last
+ * card. Joined it is the text again.
  */
 export function textParts(text: string, cuts: ReadonlyArray<{ at: number; to: number; name: string }> = []): TextPart[] {
   const tables = modelTables(text);
-  const marks = [...new Set([0, ...cuts.flatMap((cut) => [cut.at, cut.to]), ...tables.flatMap((table) => [table.from, table.to]), text.length])].sort((a, b) => a - b);
+  const marks = [...new Set([0, ...cuts.flatMap((cut) => [cut.at, cut.to]), ...tables.flatMap((table) => [table.from, table.to + 1]), text.length])].filter((mark) => mark <= text.length).sort((a, b) => a - b);
   return marks.slice(1).flatMap((end, i) => {
     const from = marks[i]!, table = tables.find((one) => one.from === from), cut = cuts.find((one) => one.at <= from && from < one.to);
     const slice = text.slice(from, end);
