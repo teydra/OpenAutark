@@ -694,6 +694,12 @@ watcher's ring and morning-pass timers §4.3).
   it stands now (`questSnapshot`: done-when, every owner's open to-dos with waits and since when, the thread lines since my
   last line there); `## Related open work` when a person's new line is about others' open work (`relatedWork`, top 3). A
   hand-over of a `context.fold` is written by the agent itself (§5.1).
+* **Across jobs** (`context/work-together.ts`): in Full Autark a lead sees which explicit waits share a person’s
+  to-do, and an open item of their own to check while waiting. At most three waits, from already loaded work they own;
+  no private, paused, future or watched tasks. The facts leave with the wait. No extra wake or message: the existing
+  `agents/go-on.ts` review turn checks for an answer and keeps independent work moving. The shipped Thinking default
+  distinguishes a thought from a request, and the reason for a correction from its scope. Leading adds pacing across jobs;
+  greater capability does not change authority.
 * **The watcher** (`tasks/watch.ts`; nothing in it wakes an agent on a timer of its own – `next_at`, the per-task looks,
   the stall pause and the 2-day nudges are gone): an owner for an ownerless row (`give.ts pickOwner`),
   an archived agent's work to its successor (`owners.ts`), the follow-up of an owner's turn (§4.4), recovery at start, and

@@ -121,11 +121,15 @@ export interface AroundInput {
   split?: boolean;
 }
 
+/** One reading for both the mode line and the work shown to a lead. */
+export function fullHere(services: RuntimeServices, input: AroundInput): boolean {
+  return !input.split && safe(() => inFullAutark(services, input.agent.id), false);
+}
+
 /** The rest of "# Where I am", one line per subject: nothing here quotes a text somebody else wrote. */
-export function aroundSection(services: RuntimeServices, input: AroundInput, selected: string[] = []): string {
+export function aroundSection(services: RuntimeServices, input: AroundInput, selected: string[] = [], full = fullHere(services, input)): string {
   const { agent } = input;
   const security = safe(() => securityOf(services.settings.get()), securityOf(undefined));
-  const full = !input.split && safe(() => inFullAutark(services, agent.id), false);
   return [
     safe(() => numbersLine(services, agent), ''),
     `Whatever a person sets in the app is a file in the data folder, which I can read ${security.mode === 'trust' ? 'and change there as well' : 'there as well'}.`,
