@@ -82,6 +82,18 @@ The Worker fails closed on a missing or wrong-size object, supports HEAD and
 ranged downloads, and does not discover newer R2 objects. Never overwrite an old R2
 key.
 
+## From http to https
+
+`worker/https.mjs` is a small Worker of its own (`openautark-https`). Its two routes begin
+with `http://`, so it only sees plain http requests to openautark.com and
+www.openautark.com and sends them on to the same address on `https://`. The website's
+Worker, its downloads and every other name of the zone are not part of it, and
+`npm run deploy` does not touch it. After a change to it:
+
+```sh
+npx --no-install wrangler deploy --config worker/https.wrangler.jsonc
+```
+
 ## Rolling back
 
 Restore the reviewed source snapshot (including map, facts and copy) to a new
