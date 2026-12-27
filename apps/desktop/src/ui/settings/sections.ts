@@ -42,7 +42,9 @@ const APPEARANCE_WORDS = ['appearance', 'text size', 'labels'];
 const ROWS: ReadonlyArray<Pick<SectionInfo, 'id' | 'icon' | 'requires' | 'keywords'>> = [
   // This phone or browser
   // General needs no right (review of PR 834): away from the PC it holds only what the screen keeps for itself, so a colleague's or a plain-LAN phone sets its own text size too.
-  { id: 'general', icon: 'gear-six', requires: [], keywords: [...APPEARANCE_WORDS, 'phone audio'] },
+  { id: 'general', icon: 'gear-six', requires: [], keywords: [...APPEARANCE_WORDS, 'phone audio',
+    'theme', 'dark', 'light', 'enter sends', 'send', 'sound', 'notifications', 'ringtone', 'ring tone', 'ring',
+  ] },
   // The PC
   { id: 'pc', icon: 'app-window', requires: ['settings.update'], keywords: [
     'tray', 'close', 'login', 'startup', 'start with windows', 'behavior', 'keep running', 'screen', 'keep awake', 'sleep', 'broker', 'desktop broker', 'mac', 'macos', 'accessibility', 'full disk access', 'screen recording', 'permission',
@@ -62,10 +64,6 @@ const ROWS: ReadonlyArray<Pick<SectionInfo, 'id' | 'icon' | 'requires' | 'keywor
     'device name', 'add a colleague', 'agents may work on this phone', 'phone use', 'whole version', 'full version', 'lite', 'use its screen and apps', 'code from agents', 'run agents on this phone', 'cloud machine', 'cloud', 'linux', 'vm', 'server',
   ] },
   // This user
-  { id: 'profile', icon: 'user', requires: ['settings.update'], keywords: [
-    'profile', 'name', 'your name', 'photo', 'picture', 'avatar', 'theme', 'dark', 'light', 'enter sends', 'send', 'sound', 'notifications',
-    'ringtone', 'ring tone', 'ring',
-  ] },
   { id: 'calendar', icon: 'calendar-blank', requires: ['calendar.sources'], keywords: [
     'calendar', 'calendars', 'connect a calendar', 'google', 'google calendar', 'ics', 'ical', 'subscribe', 'sync', 'reconnect', 'tasks', 'working hours',
     'work start', 'work end', 'client id', 'client secret', 'own google app',

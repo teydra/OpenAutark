@@ -111,7 +111,7 @@ export function mountLocalUsers(invoke: (action: PickerAction) => Promise<Picker
     if (result.name.trim()) {
       main.append(button('New company', 'primary', () => edit('newCompany', result)),
         button('Join an existing company', '', () => edit('join', result)));
-    } else main.append(node('p', 'hint', 'Set your name in Settings › Profile before adding a company.'));
+    } else main.append(node('p', 'hint', 'Set your name in the profile menu (Your account) before adding a company.'));
   }
 
   function failure({ reason }: Failure) {
