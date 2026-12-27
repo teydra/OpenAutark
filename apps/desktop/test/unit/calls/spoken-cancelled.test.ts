@@ -3,8 +3,10 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { HUMAN_ID } from '../../../src/shared/ids.ts';
+import { inContext } from '../../../src/runtime/calls/spoken-context.ts';
 import { spokenCommand } from '../../../src/runtime/calls/spoken-command.ts';
 import { addLine } from '../../../src/runtime/tasks/line.ts';
+import type { SpokenAsk } from '../../../src/shared/model/call-spoken.ts';
 import type { ConversationSummary } from '../../../src/shared/model/chat.ts';
 import { agent, harness } from '../chat/harness.ts';
 
@@ -120,16 +122,15 @@ test('a cancellation without pauses cannot ring, queue a helper or lose the seco
   const { services } = harness();
   for (const words of [
     'Call Thomas cancel that buy milk', 'Call Thomas. Cancel that buy milk.', 'Call Thomas cancel it. Buy milk.',
-    'Call Thomas cancel buy milk', 'Join Thomas cancel the meeting buy milk', 'Call Thomas stop buy milk',
+    'Call Thomas and tell him hello cancel that buy milk', 'Call Thomas cancel buy milk', 'Join Thomas cancel the meeting buy milk', 'Call Thomas stop buy milk',
     'Call Thomas never mind buy milk', 'Call Thomas cancel the call buy milk', 'Join Thomas scratch that buy milk',
     'Ruf Thomas an vergiss es Milch kaufen', 'Llama a Thomas olvídalo compra leche',
-  ]) for (const want of ['call', 'task', 'note', 'stop'] as const) {
+  ]) for (const want of ['tell', 'call', 'task', 'note', 'stop'] as const) {
     for (const locked of [false, true]) for (const final of [false, true]) {
       const result = await spokenCommand(services, { words, places: true, tasksDestination: true, locked, final }, chats, new Set(),
-        async (ask) => ({ want, sure: .99, done: true, risk: 'none', place: want === 'call' ? ask.places.find((p) => p.id === 'Thomas') : undefined }));
+        async (ask) => ({ want, sure: .99, done: true, risk: 'none', place: want === 'call' || want === 'tell' ? ask.places.find((p) => p.id === 'Thomas') : undefined }));
       const why = [words, want, locked, final, JSON.stringify(result)].join(' ');
-      if (result.kind === 'ask') assert.equal(result.text, words, why);
-      else if (result.kind === 'stop') assert.equal(result.text, words, why);
+      if (result.kind === 'stop') assert.equal(result.text, words, why);
       else assert.deepEqual(result, final ? { kind: 'request', text: words } : { kind: 'more' }, why);
     }
   }
@@ -163,4 +164,140 @@ test('a later verb is not necessarily a new call, and a prior draft is not part 
   }
   const reply = await read('Call Thomas cancel that call Clara', prior);
   assert.ok(reply.kind === 'call' && reply.conversationId === 'Clara' && reply.text === prior, JSON.stringify(reply));
+});
+
+test('confirmation of an ordinary call still works and an addressed quotation stays intact', async () => {
+  const { services } = harness();
+  const text = 'Tell Clara exactly: “Call Thomas cancel that buy milk”';
+  for (const locked of [false, true]) {
+    const words = locked ? 'Thomas' : 'Yes';
+    const answer = await spokenCommand(services, { words, places: true, locked, final: true,
+      asked: { action: 'call', among: ['Thomas'] } }, chats, new Set());
+    assert.deepEqual(answer, { kind: 'call', conversationId: 'Thomas', name: 'Thomas' });
+    const reply = await spokenCommand(services, { words: 'Clara', places: true, locked, final: true,
+      asked: { action: 'tell', text, among: ['Thomas', 'Clara'] } }, chats, new Set());
+    assert.ok(reply.kind === 'send' && reply.to?.id === 'Clara' && reply.text === text, JSON.stringify(reply));
+  }
+});
+
+test('the last call-and-tell fallback must not build a new question for a cancelled call', () => {
+  const people = [{ id: 'Thomas', name: 'Thomas', label: 'Thomas' }];
+  const words = 'Call Thomas and tell him hello cancel that buy milk';
+  for (const locked of [false, true]) for (const final of [false, true]) {
+    const check = (text: string) => inContext({ words: text, places: true, locked, final }, people, { kind: 'note', text: 'hello' });
+    assert.deepEqual(check(words), final ? { kind: 'request', text: words } : { kind: 'more' });
+    const text = 'Call Thomas and tell him hello';
+    assert.deepEqual(check(text), { kind: 'ask', action: 'call', among: [{ conversationId: 'Thomas', name: 'Thomas' }], text });
+  }
+});
+
+const two = [['t1', 'Thomas Maier'], ['t2', 'Thomas Huber']].map(([id, name]) => ({ ...chats[0], id, title: name, displayTitle: name })) as typeof chats;
+const calls = (words: string, among = chats, id = 'Thomas') => spokenCommand(harness().services,
+  { words, places: true, tasksDestination: true, final: false }, among, new Set(),
+  async (ask) => ({ want: 'call', sure: .99, done: true, place: ask.places.find((p) => p.id === id) }));
+
+test('what the other one is to cancel or stop is the topic of the call, not its end', async () => {
+  for (const words of [
+    'Call Thomas and tell him to cancel the meeting.', 'Call Thomas and tell him to cancel it.', 'Call Thomas to cancel the meeting.',
+    'Call Thomas, he should stop the delivery.', 'Call Thomas about the cancel button.', 'Call Thomas at the bus stop.',
+    'Call Thomas and ask him to drop it off tomorrow.', 'Call Thomas. Tell him to skip it.', 'Call Thomas and tell him not to stop.',
+    'Ruf Thomas an und sag ihm, er soll das Treffen abbrechen.', 'Ruf Thomas an, er soll es lieber nicht kaufen.',
+    'Call Thomas and tell him I have to cancel the meeting.', 'Call Thomas and ask him if we can cancel it.', 'Call Thomas and say we should cancel the order.', 'Call Thomas because the machine will not stop.',
+    'Ruf Thomas an und sag ihm, ich muss das Treffen abbrechen.', 'Ruf Thomas an und frag, ob er den Auftrag abbrechen kann.', 'Ruf Thomas an und sag ihm, wir kommen doch nicht.',
+  ]) {
+    const one = await calls(words);
+    assert.ok(one.kind === 'call' && one.conversationId === 'Thomas', words + ' ' + JSON.stringify(one));
+    const which = await calls(words, two, 't1');
+    assert.ok(which.kind === 'ask' && which.among.length === 2, words + ' ' + JSON.stringify(which));
+  }
+});
+
+test('the same words that give the call itself up neither ring nor ask', async () => {
+  for (const words of [
+    'Call Thomas. I want to cancel that.', 'Call Thomas I want to cancel that', 'Call Thomas, I told you to cancel that.', 'Call Thomas. He should. Stop.',
+    'Call Thomas, tell him to come, cancel that.', 'Call Thomas and tell him to stop it. Cancel the call.', 'Call Thomas and tell him to wait never mind buy milk',
+    'Call Thomas to stop', 'Ruf Thomas an, er soll das machen. Lieber nicht. Milch kaufen.', 'Ruf Thomas an, er soll kommen, vergiss es.', 'Ruf Thomas an abbrechen',
+    'Call Thomas and tell him hello I want to cancel that buy milk', 'Call Thomas and tell him I have to cancel it. Cancel that.', 'Call Thomas. We should cancel that.', 'Call Thomas at the bus stop cancel that buy milk',
+    'Ruf Thomas an, ich will doch nicht.', 'Ruf Thomas an, ich muss das abbrechen.', 'Ruf Thomas an und sag ihm, ich komme, lieber nicht, Milch kaufen.',
+  ]) for (const [among, id] of [[chats, 'Thomas'], [two, 't1']] as const) {
+    const result = await calls(words, among, id);
+    assert.ok((result.kind === 'more' && !result.done) || result.kind === 'stop', words + ' ' + id + ' ' + JSON.stringify(result));
+  }
+});
+
+/** Nothing goes out: the whole words stay, or the phone goes on listening. */
+const kept = (final: boolean, text: string) => (final ? { kind: 'request', text } : { kind: 'more' });
+const states = [false, true].flatMap((locked) => [false, true].map((final) => ({ locked, final })));
+
+/** Turns as the phone and the PC run them: only a question back carries a name and a topic into the next one
+ * (SpokenTurn.ask, float-hey.ts). The stand-in knows what a model can know: an order and a name in these very words. */
+function talking(state: { locked: boolean; final: boolean }, sure = .99) {
+  const { services } = harness();
+  const hear = (words: string, asked?: SpokenAsk) => spokenCommand(services, { words, places: true, tasksDestination: true, ...state, ...(asked ? { asked } : {}) },
+    chats, new Set(), async (ask) => {
+      const place = ask.places.filter((p) => words.includes(p.id)).at(asked ? -1 : 0);
+      return place && /^(call|ruf)/i.test(words) ? { want: 'call', sure, done: true, place } : { want: 'talk', sure: .99 };
+    });
+  return async (first: string, answer: string) => {
+    const reply = await hear(first);
+    const asked = reply.kind === 'ask' ? { action: reply.action, among: reply.among.map((one) => one.conversationId), ...(reply.text ? { text: reply.text } : {}) } : undefined;
+    return { reply, next: await hear(answer, asked) };
+  };
+}
+
+test('a cancellation run into the call or into "he can" is neither rung nor asked about', async () => {
+  const { services } = harness();
+  for (const text of [
+    'Call Thomas cancel that buy milk', 'Ruf Thomas an stop Milch kaufen', 'Call Thomas as soon as he can never mind buy milk', 'Call Thomas when he can stop buy milk',
+    'Call Thomas he should, cancel that, buy milk', 'Call Thomas if he can cancel that buy milk', "Call Thomas I can't cancel that buy milk",
+    'Call Thomas and tell him to cancel it buy milk', 'Call Thomas about the train stop buy milk', 'Ruf Thomas an sobald er kann lieber nicht Milch kaufen',
+    'Ruf Thomas an er soll das machen abbrechen Milch kaufen', "Call Thomas don't call him buy milk", "Call Thomas don't call him Buy milk", "Call Thomas don't call Thomas buy milk",
+    'Ruf Thomas an ruf ihn nicht an Milch kaufen', 'Ruf Thomas an hat sich erledigt Milch kaufen',
+  ]) for (const { locked, final } of states) {
+    const why = [text, locked, final].join(' ');
+    const hear = (words: string, sure: number) => spokenCommand(services, { words, places: true, tasksDestination: true, locked, final }, chats, new Set(),
+      async (ask) => ({ want: 'call', sure, done: true, place: ask.places.find((p) => p.id === 'Thomas') }));
+    for (const sure of [.99, .6, .3]) {
+      assert.deepEqual(await hear(text, sure), kept(final, text), sure + ' ' + why);
+      // The phone still listens: the answer comes behind the same words, and a stubborn model names him again.
+      for (const more of [' Yes', '. Yes.', '. Thomas.']) assert.deepEqual(await hear(text + more, sure), kept(final, text + more), more + ' ' + sure + ' ' + why);
+    }
+    const asks = inContext({ words: text, places: true, locked, final }, chats.map(({ id }) => ({ id, name: id, label: id })),
+      { kind: 'ask', action: 'call', among: [{ conversationId: 'Thomas', name: 'Thomas' }], text });
+    assert.deepEqual(asks, kept(final, text), why);
+  }
+});
+
+test('after a cancelled call a later "yes" or name finds nothing to pick up, and a new call has no old topic', async () => {
+  for (const state of states) for (const sure of [.99, .6]) for (const text of ['Call Thomas cancel that buy milk', 'Call Thomas. Never mind. Buy milk.', 'Ruf Thomas an vergiss es Milch kaufen']) {
+    const talk = talking(state, sure), why = JSON.stringify([text, state, sure]);
+    for (const words of ['Yes', 'Thomas', 'The first one']) {
+      const { reply, next } = await talk(text, words);
+      assert.deepEqual(reply, kept(state.final, text), why);
+      assert.deepEqual(next, kept(state.final, words), words + ' ' + why);
+    }
+    for (const name of ['Clara', 'Thomas']) assert.deepEqual((await talk(text, 'Call ' + name)).next, { kind: 'call', conversationId: name, name }, why);
+  }
+});
+
+test('a topic that only speaks of cancelling still rings, or is asked about, and "yes" takes it along', async () => {
+  for (const state of states) for (const text of ['Call Thomas and tell him to cancel the meeting', 'Call Thomas and tell him to cancel the meeting.']) {
+    const why = JSON.stringify([text, state]);
+    const sure = (await talking(state)(text, 'Yes')).reply;
+    assert.ok(sure.kind === 'call' && sure.conversationId === 'Thomas', why + JSON.stringify(sure));
+    for (const words of ['Yes', 'Thomas']) {
+      const { reply, next } = await talking(state, .5)(text, words);
+      assert.deepEqual(reply, { kind: 'ask', action: 'call', among: [{ conversationId: 'Thomas', name: 'Thomas' }], text }, why);
+      assert.deepEqual(next, { kind: 'call', conversationId: 'Thomas', name: 'Thomas', text }, words + ' ' + why);
+    }
+  }
+});
+test('what cannot be stopped, or is his to cancel, still is what the call is about', async () => {
+  for (const words of [
+    "Call Thomas and tell him I can't stop the car.", 'Call Thomas and ask him if he can cancel it.', 'Call Thomas, he will not cancel the order.',
+    'Call Thomas and tell him to cancel that meeting.', "Call Thomas, the machine won't stop.", 'Call Thomas and tell him to skip it and come home.', "Call Thomas, don't call Clara.", "Call Thomas. Don't call him Tom.",
+  ]) {
+    const one = await calls(words);
+    assert.ok(one.kind === 'call' && one.conversationId === 'Thomas', words + ' ' + JSON.stringify(one));
+  }
 });

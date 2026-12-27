@@ -8,7 +8,7 @@ import type { CallTarget } from './auto-target.ts';
 import { ask as askChoices } from './spoken-choices.ts';
 import { heardNames } from './spoken-names.ts';
 import { uncalled } from './spoken-whom.ts';
-import { asksToRing, calling, ended, FILLER, givenUp, pieces, plain, saidFirst, saysSo, stops, tellsAt, tellsBehind, verb } from './spoken-words.ts';
+import { asksToRing, calling, ended, FILLER, givenUp, NO_ABROAD, notRung, pieces, plain, saidFirst, saysSo, stops, tellsAt, tellsBehind, verb } from './spoken-words.ts';
 
 /** Speech recognizers often give neither quotation marks nor a colon. Look for an introduction to
  * written words, not just "note": "Make a note. Call Thomas." can be a real order. */
@@ -82,19 +82,52 @@ function fresh(parts: readonly string[]): boolean {
   return false;
 }
 
+const DROP = '(?:never ?mind(?: it| that)?|(?:forget|scratch|skip|drop|cancel|leave)(?: about)? (?:it|that)|(?:cancel|forget) (?:the|this) (?:call|meeting)|cancel|stop|stopp|(?:don t|do not) (?:bother|do (?:it|that))|abbrechen|abbruch|lass (?:es|das|mal|gut sein)|vergiss (?:es|das)|(?:doch|lieber) nicht|(?<!(?:soll|mich|uns) )nicht anrufen|hat sich (?:schon )?erledigt|olvidal[oa]|dejal[oa]|cancela|laisse[sz]? tomber|oublie[sz]? (?:ca|cela)|annule[sz]?|annulla|lascia(?:mo)? (?:stare|perdere)|esquece|zostaw to|niewazne|nie dzwon|laat maar|vergeet het)';
+/** "Call Thomas don't call him", "ruf ihn nicht an": them, or the name said before. "Don't call Clara" takes back no other call. */
+const UNCALL = / (?:(?:don t|do not|never) (?:call|ring|phone|dial) (\S+)|ruf (\S+)(?: (?:bitte|doch|lieber|mal))? nicht an(?:rufen)?)(?= |$)/g;
+const THEM = /^(him|her|them|it|that|ihn|sie|es|den|die)$/;
+/** "Don't call him Tom." is about his name. */
+const NAMING = /\bcall (?=(?:him|her|them|it|that) \p{Lu}[\p{L}\p{M}]*\s*(?:[.!?,;]|$))/gu;
+
+/** "Tell him to cancel it", "say we have to cancel", "at the bus stop": what the call is about, not its end. Only these forms
+ * count. "I want to cancel that", not told to anybody, still gives the call up, and so does "as soon as he can stop buy milk":
+ * a wrong ring is worse than a draft too many. */
+const MAY = '(?:should|must|can|could|will|would|may|might)';
+const ON = '(?:off|out|and|or|because|by|for|if|when|until|before|after|as|at|on|in|with|now|today|tonight|tomorrow|again|please|next)';
+const WHOSE = '(?:the|a|an|his|her|our|my|your|their|this|all|any|\\p{L}+ing)';
+/** What somebody else is to end, and how the sentence goes on. In "cancel it buy milk" it does not. */
+const END = `(?:(?:forget|scratch|skip|drop|cancel|stop|leave)(?: about)? (?:it|that)(?=$| ${ON}(?: |$)| (?:meeting|appointment|delivery|booking|trip)(?: |$))`
+  + `|(?:cancel|forget) (?:the|this) (?:call|meeting)(?= |$)|(?:cancel|stop)(?=$| (?:${WHOSE}|${ON})(?: |$)))`;
+const SOLL = '(?:soll|sollte|sollen|sollten|muss|mussen|kann|konnen|konnte|konnten|darf|durfen|will|wollen|mochte|mochten)';
+const WHAT = ' (?:es|ihn|sie|(?:das|den|die|dem|unser\\p{L}*|sein\\p{L}*|ihr\\p{L}*|mein\\p{L}*)(?: (?!(?:machen|tun|holen|bringen|kaufen|bezahlen|schicken|sagen|lassen) )\\p{L}+)?)';
+const ABOUT = new RegExp('(?<= |^)(?:' + [
+  '(?:(?<!(?:^| )(?:as|when|whenever|once|if|until|while|because|where|than|what|that) )(?:he|she|they) ' + MAY + '|(?:him|her|them|not|wants|needs|has) to)(?: please| just)? ' + END,
+  '(?:tell|ask|say)(?: him| her| them)?(?: that| if| whether)? (?:i|we|he|she|they) (?:' + MAY + '|(?:want|need|have|had|wants|needs|has) to) ' + END,
+  '(?:call|ring|phone) \\S+(?: (?!(?:i|we|you|want|like|need|have|going|got|try|told) )\\S+)? to ' + END + '(?= \\S)',
+  '(?:(?:' + MAY + '|does|did) not|cannot|(?:won|doesn|didn|can|couldn|wouldn|shouldn) t) ' + END,
+  '(?:(?:the|a)(?: next| last)?|(?:at|to|from|near|by) (?:the|a) (?:bus|tram|train)) (?:stop|cancel)(?= |$)',
+  '(?:(?<!(?:^| )(?:sobald|wenn|falls|bis|solange|wie|weil|was|wo) )(?:er|sie)|(?:sag|sage|frag|frage) (?:ihm|ihr|ihnen) (?:ich|wir)) ' + SOLL + '(?:' + WHAT + ' abbrechen(?= |$)| abbrechen$|(?: (?:es|ihn|sie|das))? (?:doch|lieber) nicht(?= \\p{L}))',
+  '(?:dass|ob) (?:ich|wir|er|sie)(?:' + WHAT + ')? abbrechen(?= ' + SOLL + '(?: |$))',
+  '(?:ich komme|wir kommen)(?: \\p{L}+)? (?:doch|lieber) nicht(?= |$)',
+].join('|') + ')', 'gu');
+/** Where ABOUT may not reach across: the end of a sentence, and a pause right before the withdrawal ("he should, cancel that"). */
+const APART = new RegExp('[.!?…;:\\n]+|,(?=\\s*' + DROP + ')', 'iu');
+
 /** The recognizer can omit every pause. A new task after "cancel that" does not
  * revive a call. Match the last withdrawal, not the first of several corrections. */
-function cancellation(words: readonly string[]) {
-  const line = words.join(' ');
-  const drop = / (?:never ?mind(?: it| that)?|(?:forget|scratch|skip|drop|cancel|leave)(?: about)? (?:it|that)|(?:cancel|forget) (?:the|this) (?:call|meeting)|cancel|stop|stopp|abbrechen|abbruch|lass (?:es|das|mal|gut sein)|vergiss (?:es|das)|(?:doch|lieber) nicht|olvidal[oa]|dejal[oa]|cancela|laisse tomber|oublie ca)(?= |$)/g;
-  const last = [...line.matchAll(drop)].at(-1);
+function cancellation(text: string) {
+  const line = plain(text).join(' ');
+  // Every word keeps its place.
+  const masked = text.split(APART).map((part) => plain(part).join(' ')).filter(Boolean)
+    .map((part) => part.replace(ABOUT, (about) => about.replace(/\S/g, '-'))).join(' ');
+  const uncalled = [...plain(text.replace(NAMING, 'name ')).join(' ').matchAll(UNCALL)].filter((hit) => THEM.test(hit[1] ?? hit[2]) || line.slice(0, hit.index).split(' ').includes(hit[1] ?? hit[2]));
+  const last = [...masked.matchAll(new RegExp(' ' + DROP + '(?= |$)', 'g')), ...uncalled].sort((a, b) => a.index - b.index).at(-1);
   if (!last) return;
   const before = line.slice(0, last.index).split(' ');
   if (!asksToRing(before)) return;
   const end = last.index + last[0].length;
   return { before, prefix: line.slice(0, end), after: end === line.length ? [] : line.slice(end + 1).split(' ') };
 }
-
 /** A renewal must name the proposed chat itself with the right verb. A bare mention
  * or a request to join an existing meeting must not start a new call. */
 function direct(words: readonly string[], all: readonly CallTarget[], action?: 'call' | 'join', id?: string): boolean {
@@ -118,7 +151,7 @@ function withdrawnCall(text: string, needMore = false): boolean {
   if (!needMore && fresh(order)) return true;
   if (order.slice(1).some((piece, i) => (!needMore || i < order.length - 2)
     && (givenUp(piece) || /^(no|nein|nee)$/.test(plain(piece).join(' '))))) return true;
-  const drop = cancellation(plain(text));
+  const drop = cancellation(text);
   return !!drop && (!needMore || drop.after.length > 0);
 }
 
@@ -144,8 +177,35 @@ interface Turn {
   final?: boolean;
 }
 
-/** All three ways out (ordinary, end word, closing order) must agree with the context. */
+/** A cancelled call is never asked about, also not by the fallback below. Only a question
+ * carries a name and a topic into the next turn, so "yes" or "Thomas" finds nothing to pick up. */
 export function inContext(input: Turn, all: readonly CallTarget[], command: SpokenJudged): SpokenJudged {
+  const result = checked(input, all, command);
+  if (result.kind !== 'ask' || !cancelled(input.words, all)) return result;
+  return input.final || input.closingOnly ? { kind: 'request', text: input.words } : { kind: 'more' };
+}
+
+/** Unlike a plain refusal, "No, wait, Anna" can require a question about two
+ * Annas. Leave a bare "no," introducing a correction to the name reader. */
+function cancelled(text: string, all: readonly CallTarget[]): boolean {
+  if (cancellation(text)) return true;
+  const parts = pieces(text);
+  const from = parts.findIndex((part) => asksToRing(plain(part)));
+  return from >= 0 && parts.slice(from + 1).some((part, i, tail) => {
+    const words = plain(part);
+    if (words.length === 1 && (NO_ABROAD.test(words[0]) || /^(no|nein|nee)$/.test(words[0]))) {
+      if (/\?\s*$/.test(part)) return false;
+      if (!/,\s*$/.test(part)) return true;
+      // "No, Maier" can be a correction, "No, buy milk" is a separate request.
+      const next = plain(tail[i + 1] ?? '');
+      return next.length > 1 && !/^(wait|way|warte)$/.test(next[0]) && !heardNames(next, all).length && !asksToRing(next);
+    }
+    return givenUp(part, words) || notRung(part) || /^(no let it be|no gracias)$/.test(words.join(' '));
+  });
+}
+
+/** All three ways out (ordinary, end word, closing order) must agree with the context. */
+function checked(input: Turn, all: readonly CallTarget[], command: SpokenJudged): SpokenJudged {
   const text = input.words;
   if (command.meant && command.meant !== 'yes') return command;
   if (command.kind === 'stop') {
@@ -163,7 +223,7 @@ export function inContext(input: Turn, all: readonly CallTarget[], command: Spok
   if (command.kind === 'call' || command.kind === 'join') {
     // "Never mind the time" and "lass es klingeln" modify the call, not cancel it.
     const modifier = /(?:\bnever\s*mind\s+(?:the|my|your|his|her)\s+[\p{L}\p{N}]+|\blass es klingeln)[.!?]*\s*$/iu;
-    const drop = cancellation(modifier.test(text) ? plain(text.replace(modifier, '')) : words);
+    const drop = cancellation(text.replace(modifier, ''));
     if (drop) {
       if (/["“”„«»’']/u.test(text) || !direct(drop.before, all)
         || !direct(drop.after, all, command.kind, command.conversationId)) return rest;
