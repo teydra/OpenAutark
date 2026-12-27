@@ -534,6 +534,29 @@ test('media leg: a new microphone that is not used closes again – the swap is 
   assert.deepEqual([track(4).stopped, callMicrophone.peek()], [true, null], 'nothing stays open after the call');
 });
 
+for (const [how, end] of [['the call ends', (leg: MediaLeg) => leg.stop()], ['the person hangs up', (leg: MediaLeg) => leg.hangUp()]] as const) {
+  test(`media leg: ${how} in the very moment another microphone took the line – none goes on hearing (7.1.44)`, async () => {
+    for (let step = 0; step < 8; step++) {
+      const h = harness();
+      const leg = new MediaLeg(CALL, ME, h.deps, events().events);
+      await leg.start();
+      const { swaps } = slowSender(h.peer);
+      const picked = leg.setInput('mic-2');
+      await settle();
+      swaps[0].done();
+      let moment = Promise.resolve();
+      for (let i = 0; i < step; i++) moment = moment.then(() => undefined);
+      await moment.then(() => end(leg));
+      await picked;
+      await settle();
+      const hearing = h.mics.map((mic) => mic.stream.tracks[0]).filter((track) => !track.stopped && track.enabled);
+      assert.equal(hearing.length, 0, `step ${step}: a microphone still hears after the end`);
+      leg.stop();
+      assert.deepEqual([h.mics.map((mic) => mic.stream.tracks[0].stopped), callMicrophone.peek()], [[true, true], null], `step ${step}: all closed`);
+    }
+  });
+}
+
 test('mouth: a second connection offers with the agentId, hears nobody, and plays on the same speaker', async () => {
   const kept = new Map<string, string>();
   Object.defineProperty(globalThis, 'localStorage', { configurable: true, value: { getItem: (key: string) => kept.get(key) ?? null, setItem: (key: string, value: string) => { kept.set(key, value); } } });

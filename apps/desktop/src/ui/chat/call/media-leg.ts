@@ -174,7 +174,11 @@ export class MediaLeg {
     if (!this.pc || this.closed || this.hung) return;
     const pick = ++this.picks;
     const next = await this.deps.mic(inputConstraints(input));
-    if (!await this.mics.put(this.pc, next, pick === this.picks, () => !this.closed && !this.hung)) return;
+    await this.mics.put(this.pc, next, pick === this.picks, () => !this.closed && !this.hung, () => this.adopt(next));
+  }
+
+  /** `next` took the line: it is the call's microphone from here, and the old one closes. */
+  private adopt(next: MediaStream): void {
     microphoneIn(next, true);
     microphoneIn(this.stream, false);
     for (const old of this.stream?.getAudioTracks() ?? []) old.stop();
