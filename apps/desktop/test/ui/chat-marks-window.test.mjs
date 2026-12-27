@@ -157,6 +157,7 @@ test('an agent\'s finished sign and silent message, in the list and in the chat'
   // ---- phone width, light
   await rpc.call('settings.update', { preferences: { theme: 'light' } });
   await width(390, 844);
+  await page.locator('.mobile-shell .chat-view .silent-fold').first().waitFor({ timeout: 20_000 }); // the phone layout draws the chat anew: before it, the fold is the wide one
   await until('the fold at phone width', async () => /\bfolded\b/.test(await fold.getAttribute('class')));
   await fold.scrollIntoViewIfNeeded();
   await shot('05-phone-chat-light');
