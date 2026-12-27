@@ -4,7 +4,7 @@
 // Three sections. A change of free memory or disk brings back its own paragraph and not the whole area, and what can hold
 // words others wrote stands apart from what is Autark's own (agents/volatile-delta.ts OWN_SECTIONS: that part goes to the
 // model as a system message, so a line in it speaks with the app's voice):
-// - whereSection: the device with its state, the company, the other companies on this PC;
+// - whereSection: the device with its state, the company, the other companies of the same user on this PC (root/local-users.ts);
 // - aroundSection: how ids work, settings and the security mode – no labels or other free text;
 // - companySection ("# Who and what is here"): people and agents with the roles written for them, the first problem with the
 //   reason a provider gave, devices, folders, sign-ins and the connected apps by the names they came with.
@@ -23,8 +23,8 @@ import { securityOf } from '../../shared/model/system.ts';
 import { deviceUseText } from '../../shared/model/device-use.ts';
 import { pcUseOf } from '../../shared/model/security-settings.ts';
 import { agentFolder } from '../agent-core/layout.ts';
-import { listCompanies } from '../root/companies.ts';
 import { ROOT_README } from '../root/layout.ts';
+import { companiesOfUser } from '../root/local-users.ts';
 import { linkedPhones, type LinkedPhone } from '../phone/linked.ts';
 import { securityLine } from '../security/agreements.ts';
 import { inFullAutark } from '../security/full-autark.ts';
@@ -85,7 +85,7 @@ export function whereSection(services: RuntimeServices, system: SystemFacts = sy
   const name = (self && safe(() => services.numbers?.device(self.device)?.name, undefined)) || system.hostname;
   const state = [osName(system), reading && deviceState(reading)].filter(Boolean).join('; ');
   // CEO 21.12.2026: by name, never by folder (company-3); two of the same name by the day each was made (companyNames).
-  const companies = safe(() => listCompanies(services.host.app), []);
+  const companies = safe(() => companiesOfUser(services.host.app), []);
   const names = companyNames(companies.map((company) => ({ ...company, label: cleanLabel(company.label) })));
   const at = companies.findIndex((company) => company.current);
   const own = at >= 0 ? cleanLabel(companies[at].label) : cleanLabel(safe(() => companyLabel(services.settings.get().profile), companyLabel(undefined)));
