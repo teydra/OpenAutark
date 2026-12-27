@@ -37,7 +37,8 @@ import { recoveryRuns } from './splits/reconcile.ts'; // B-057
 import { reviewTexts } from './context/prompt-updates.ts';
 import { giveFeedTasks } from './texts/tasks.ts';
 import { endSecondOnes } from './tasks/once.ts';
-import { startDataTasks } from './db/quarantine-task.ts';
+import { endCopyTasks, giveCopyTask, startDataTasks } from './db/quarantine-task.ts';
+import { finishPreUpdateCopy } from './db/upgrade.ts';
 import { startFirstAnswer } from './onboarding/first-answer.ts';
 import { useSignInForGitHubApps } from './github/connected-app.ts';
 import { followProfile, profileLogins } from './root/profiles.ts';
@@ -53,7 +54,6 @@ import { startContextAnswers } from './context/context-ask.ts';
 import { startHearingAnswers } from './voice/linked-hearing.ts';
 import { endCallsLeftOpen, finishRecordings } from './calls/wiring.ts';
 import { ensurePwsh } from './accounts/install.ts'; // B-080 wave 3
-import { startTones } from './accounts/tones.ts';
 import { startPosixShellProbe } from './engines/posix-shell.ts'; // task_ss5jx8n6
 import { keepClisCurrent } from './engines/cli-update.ts'; // a provider's new model comes with a new Claude Code or Codex
 import { programsFolder } from './root/companies.ts'; // 22.12.2026: Autark's own CLI copies (accounts/programs.ts)
@@ -142,7 +142,6 @@ export async function createRuntime(options: RuntimeOptions): Promise<Runtime> {
   const watcher = s.rootWatcher;
   const sync = startSync({ s, mesh: core.mesh, tap: watcher ? (listener) => watcher.tap(listener) : undefined });
   links.lap('sync');
-  const offTones = startTones({ db: s.db, bus: s.bus, log }); // 2.1.118: every login's own colour – after the sync listens, so it reaches the other devices
   const offBackWake = wakeWhenBack(s); // B-080: an agent that could not reach a linked PC is woken once when it is back
   const offMoves = startMoves(s, { mesh: core.mesh, sync: sync.core }); // Umzug 21.11.2026: an agent's PC changed – what it runs and its record follow (agents/move.ts)
   startContextAnswers(s, core.mesh); // 23.12.2026: … and what an agent's model was last sent here (context/context-ask.ts)
@@ -269,7 +268,6 @@ export async function createRuntime(options: RuntimeOptions): Promise<Runtime> {
       offPeerOpened();
       myId.stop();
       sync.stop();
-      offTones();
       offBackWake();
       offMoves();
       offOldData();
@@ -289,6 +287,7 @@ export async function createRuntime(options: RuntimeOptions): Promise<Runtime> {
   core.dispatcher.start();
   core.scheduler.arm(); // 12.1.3: the turns the last stop cut are taken up, so work-state.json is written from what is open now
   log.info('runtime ready', { port, ms: Date.now() - startedAt, coreMs, linksMs: Object.values(links.ms).reduce((sum, ms) => sum + ms, 0), links: links.ms, reconcileMs });
+  void finishPreUpdateCopy(s.db, (copy) => { giveCopyTask(s, copy); }, () => { endCopyTasks(s); }); // 25.12.2026 (3.1.8): the pre-update copy of a large database, now that the window has its app
   // B-080 wave 3: PowerShell 7 for the engines' shells where none is found (accounts/install.ts ensurePwsh) – in the
   // background, nothing waits for it; the engines started from now on find it on their PATH (engines/wf-shim.ts).
   if (process.platform === 'win32') {

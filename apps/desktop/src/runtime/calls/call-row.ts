@@ -10,7 +10,7 @@ import { pictureAgent } from '../../shared/model/picture-leg.ts';
 import type { Message } from '../../shared/model/chat.ts';
 import { externalMemberLabel } from '../../shared/model/external-contacts.ts';
 import { samePhone } from '../../shared/model/same-phone.ts';
-import { accountTerms, isOnlyAccountName } from '../../shared/voice/hint.ts';
+import { accountTerms, fillTerms, isOnlyAccountName, withoutAccountFill } from '../../shared/voice/hint.ts';
 import type { RuntimeServices } from '../contracts.ts';
 import { hungUp, isOver, stayed, stayIn } from './stay.ts';
 import { MessageRepo } from '../chat/message-repo.ts';
@@ -24,6 +24,13 @@ export const quiet = <T>(read: () => T, fallback: T): T => { try { return read()
 /** A heard line that only spells a login's name – the voice made it up for silence. */
 export const onlyAccountName = (s: Pick<RuntimeServices, 'accounts'>, text: string): boolean =>
   isOnlyAccountName(text, accountTerms(quiet(() => s.accounts.list(), [])));
+
+/** A heard line's words without the login's name the voice made up for a pause; undefined: it was nothing else. */
+export const heardWords = (s: Pick<RuntimeServices, 'accounts'>, text: string): string | undefined => {
+  const accounts = quiet(() => s.accounts.list(), []);
+  if (isOnlyAccountName(text, accountTerms(accounts))) return undefined;
+  return withoutAccountFill(text, fillTerms(accounts)) || undefined;
+};
 
 /** The devices row (chat send's readOn) of a call leg here, `<pc>/device:<key>`: this PC for 'pc', the paired device's own id; none for another PC's, a program's or an agent's leg. */
 export function legDevice(s: Pick<RuntimeServices, 'db'>, leg: string): string | undefined {
