@@ -109,11 +109,12 @@ export class RealtimeCall {
     void this.pullLoop(onEnd);
   }
 
-  stop(): void {
+  /** `leaving` false: the voice ended by itself. Its session is over on the PC, and the call may go on here in another voice, so nothing says goodbye: that would end the call's recording and hang it up. */
+  stop(leaving = true): void {
     if (this.closed) return;
     this.closed = true;
     const id = this.callId ?? liveCalls.peek().find((one) => one.conversationId === this.conversationId && one.state === 'running')?.callId;
-    this.closeSession = realtimeCloser(this.deps.call, id);
+    if (leaving) this.closeSession = realtimeCloser(this.deps.call, id);
     this.mic?.close();
     this.mic = null;
     this.cut();
@@ -121,7 +122,7 @@ export class RealtimeCall {
     const output = this.output ?? this.prepared;
     void output?.close().catch(() => undefined);
     this.output = null;
-    if (this.sessionId) this.closeSession(this.sessionId);
+    if (this.sessionId) this.closeSession?.(this.sessionId);
   }
 
   private capture(samples: Float32Array, rate: number): void {
@@ -141,12 +142,12 @@ export class RealtimeCall {
     while (!this.closed && this.sessionId) {
       let pull;
       try { pull = await this.deps.call('calls.realtimePull', { sessionId: this.sessionId, after }); } catch { // a lost connection rejects it
-        if (!this.closed) { this.stop(); onEnd(fallbackLine('ended')); }
+        if (!this.closed) { this.stop(false); onEnd(fallbackLine('ended')); }
         return;
       }
       for (const event of pull.events) this.handle(event);
       after = pull.next;
-      if (pull.closed) { if (!this.closed) { this.stop(); onEnd(pull.closed); } return; }
+      if (pull.closed) { if (!this.closed) { this.stop(false); onEnd(pull.closed); } return; }
     }
   }
 
@@ -247,13 +248,13 @@ export function discardRealtimeOutput(output: unknown): void {
 /** Starts realtime voice in `conversationId` on this device (from a tap); `onEnd` runs once it stops by itself; `callId`: the call it takes. */
 export async function startRealtime(conversationId: string, onEnd: VoiceEnd, deps: RealtimeDeps = browserDeps, output?: AudioContext | null, callId?: string, there = false): Promise<void> {
   if (current) replace(current);
-  const call = new RealtimeCall(conversationId, deps, output, callId, there);
+  const call = new RealtimeCall(conversationId, deps, output, callId, there), still = sameTurn();
   enter(call, conversationId);
   try {
     await call.start((reason) => stopped(call, onEnd, reason));
   } catch (error) {
     call.stop();
-    stopped(call, () => true);
+    stopped(call, () => { keepConnecting(conversationId, still); return true; }); // the voice conversation may take over: no Join meanwhile (7.1.38)
     throw error;
   }
 }
