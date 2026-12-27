@@ -69,6 +69,13 @@ public final class BubbleNowTest {
         check(chats.size() == 2 && "ch_team".equals(chats.get(0).id) && "ch_old".equals(chats.get(1).id), "every chat, the newest first, also read ones");
         check(chats.get(0).people && chats.get(0).important && chats.get(0).unread == 3 && !chats.get(1).people && !chats.get(1).important, "who reads there and what is new");
         equal("Bruno|Done with it", chats.get(1).title + "|" + BubbleNow.body(chats.get(1)), "its name and its newest words");
+        BubbleNow.Row bound = BubbleNow.chats(List.of(Json.map("id", "1.2.3", "chatRef", "chat-a", "title", "A"))).get(0);
+        equal("chat-a", BubbleNow.to(bound).get("chatRef"), "chats.list supplies the target");
+        BubbleNow.Row task = BubbleNow.rows(Json.map("rows", List.of(Json.map("kind", "task", "id", "part", "taskCreatedAt", 123)))).get(0);
+        check(task.needsRoom() && task.room(Json.map("id", "room")) == null, "wait for a room identity");
+        BubbleNow.Row room = task.room(Json.map("id", "room", "chatRef", "chat-b"));
+        equal("room", BubbleNow.to(room).get("chat"), "a part uses its room address");
+        equal("chat-b", BubbleNow.to(room).get("chatRef"), "and its room identity");
         check(BubbleNow.chats(null).isEmpty(), "no answer, no chats");
         ZoneId zone = ZoneId.of("Europe/Vienna");
         equal("", BubbleNow.topInList(todo("Idea", "", 0, false, 0, false), 0, zone), "among to-dos \"To-do\" says nothing");

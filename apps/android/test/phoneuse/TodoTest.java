@@ -692,7 +692,7 @@ public final class TodoTest {
         String pasted = button.substring(button.indexOf("private void pastePicture()"), button.indexOf("private void picked("));
         check(button.contains("kept.commitPick(currentText()") && button.contains("outbox.pick(one.file)")
                 && button.contains("shared.picks(outbox, company(), openRow, locked())")
-                && button.contains("!item.fits(to == null ? \"\" : to.id, to != null && to.task, locked(), lockSession)"));
+                && button.contains("!item.fits(to, locked(), lockSession)"));
         check(button.contains("if (!visiblePick(item)) continue;") && button.contains("busy || !visiblePick(item)")
                 && button.contains("shared.park(item);") && button.contains("target.resume()")
                 && button.contains("enter(row, place);") && button.contains("rowChoice != choice"));

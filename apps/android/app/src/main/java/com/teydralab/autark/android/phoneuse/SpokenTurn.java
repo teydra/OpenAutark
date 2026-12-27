@@ -114,6 +114,7 @@ final class SpokenTurn {
          *  If only the draft changed, the words still go to the original destination, on their own. */
         Request apart(BubbleNow.Row before, BubbleNow.Row now, boolean sameLink, boolean mayUseField) {
             if (!sameLink || !placed() && before != now) return new Request(text, placed() ? to : before, at, true, tasks);
+            if (to != null && to.needsRoom()) return this; // open its room on the send worker
             if (mayUseField) return null;
             return placed() ? this : new Request(text, before, 0, false);
         }
@@ -569,7 +570,8 @@ final class SpokenTurn {
         // these, with the name when it was the answer to a question and stands nowhere in them
         // – unless they wait: then the owner sends them himself
         if (locked && people && !hold) return new Request(action == null ? text : text + " (" + name + ")", null, at, false);
-        return new Request(text, new BubbleNow.Row("task".equals(to.get("kind")), id, name, "", 0, false, 0, false, false, people, false), at, hold);
+        return new Request(text, new BubbleNow.Row("task".equals(to.get("kind")), id, name, "", 0, false, 0, false, false, people, false,
+                BubbleNow.reference(to), to.get("taskCreatedAt") instanceof Number ? ((Number) to.get("taskCreatedAt")).longValue() : 0), at, hold);
     }
 
     private void send(Request request) {

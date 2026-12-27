@@ -671,12 +671,19 @@ public final class SpokenTurnTest {
         check(f.speak(3_000).quiet(1_400).answer(note).quiet(SpokenTurn.NOTE_MS + 2_000).told().equals("look"), "locked, and nobody could hear Hey Autark: the room's talk is not sent");
 
         // where and when the words go (2.1.169): the PC's model says it, and it goes along
-        Object builder = said("note", "text", "Tell Builder it is dark", "to", to("chat", "c7", "Builder", false));
+        Map<String, Object> chat = to("chat", "c7", "Builder", false);
+        chat.put("chatRef", "builder-ref");
+        Object builder = said("note", "text", "Tell Builder it is dark", "to", chat);
+        Map<String, Object> task = to("task", "t3", "Phone", false);
+        task.put("taskCreatedAt", 123L);
         for (boolean locked : new boolean[] { true, false }) {
             f = new Fake(false, locked);
             check(f.speak(3_000).quiet(1_400).answer(builder).quiet(SpokenTurn.NOTE_MS).told().startsWith("look | send Tell Builder it is dark to:chat c7 Builder"), "to the agent it is for");
+            check("builder-ref".equals(f.sent.to.chatRef), "a spoken recipient keeps its reference");
             f = new Fake(false, locked);
-            check(f.speak(3_000).quiet(1_400).answer(said("send", "text", "The dot is too big", "to", to("task", "t3", "Phone", false))).told().startsWith("look | send The dot is too big to:task t3 Phone"), "into the task it belongs to");
+            check(f.speak(3_000).quiet(1_400).answer(said("send", "text", "The dot is too big", "to", task)).told().startsWith("look | send The dot is too big to:task t3 Phone"), "into the task it belongs to");
+            check(f.sent.to.needsRoom() && f.sent.to.taskCreatedAt == 123 && f.sent.apart(null, null, true, true) == f.sent,
+                    "a new room is opened by the worker, never sent by task number");
             f = new Fake(false, locked);
             check(f.speak(3_000).quiet(1_400).answer(said("note", "text", "Call Mum tomorrow at nine", "at", 1_798_012_800_000L)).quiet(SpokenTurn.NOTE_MS).told().startsWith("look | send Call Mum tomorrow at nine at:1798012800000"), "a reminder with its time");
         }
