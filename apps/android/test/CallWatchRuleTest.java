@@ -100,6 +100,19 @@ public final class CallWatchRuleTest {
         check(rule.unsent().size() == 20, "bounded");
     }
 
+    private static void sameKey() {
+        CallWatchRule rule = new CallWatchRule();
+        CallWatchRule.Report a = rule.posted(seen("k", CallWatchRule.INCOMING, true, true), "Phone", "Ava");
+        rule.removed("k");
+        rule.posted(seen("k", CallWatchRule.INCOMING, true, true), "Phone", "Ben");
+        CallWatchRule.Report b = rule.posted(seen("k", CallWatchRule.ONGOING, true, false), "Phone", "Ben");
+        check(rule.unsent().size() == 2 && a.call.equals(rule.unsent().get(0).call) && "ended".equals(rule.unsent().get(0).state)
+                && rule.unsent().get(1) == b, "the end of one call waits before the next under the same key");
+        CallWatchRule.Report c = rule.posted(seen("k", CallWatchRule.INCOMING, true, true), "Phone", "Cy");
+        check(rule.unsent().size() == 2 && rule.unsent().get(1) == c, "ringing on an answered key: only the new call's word waits");
+        check("Ava Lee".equals(rule.posted(seen("n", CallWatchRule.INCOMING, true, true), "Phone", "Ava\r\nLee").caller), "no line break");
+    }
+
     private static void cut() {
         CallWatchRule rule = new CallWatchRule();
         String key = new String(new char[300]).replace('\0', 'k'), name = new String(new char[119]).replace('\0', 'n') + "\uD83D\uDE00";
@@ -133,6 +146,7 @@ public final class CallWatchRuleTest {
         plain();
         ignored();
         waiting();
+        sameKey();
         cut();
         wiring();
         System.out.println("CallWatchRuleTest PASS (" + assertions + " checks)");

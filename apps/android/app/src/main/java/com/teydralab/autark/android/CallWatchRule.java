@@ -1,6 +1,6 @@
 // Owns: what another app's notification says about an incoming or running call, for Meetings (CallWatch): 'ringing', 'active' or
 // 'ended', one report per change, which call it is (an app may use one notification key for the next call too) and what the PC
-// has not taken yet (the latest per key, in memory only). The caller is left out of a report until the PC asks. A call is a
+// has not taken yet (the latest per call, in memory only). The caller is left out of a report until the PC asks. A call is a
 // notification of category "call" or with a CallStyle type; Autark's own and missed-call notices are none. Without that type a
 // running time counts as answered, a full-screen request as ringing, anything else still going on as active.
 // Never: imports Android, reads a notification that is no call, or keeps anything on disk.
@@ -94,6 +94,7 @@ final class CallWatchRule {
                 cut(label, LABEL_MAX) == null ? app : cut(label, LABEL_MAX), name, state,
                 state.equals(RINGING) || !next && before.incoming);
         calls.put(seen.key, now);
+        if (next && before != null) unsent.remove(before.call); // the call before is over: the PC closes it with this one
         return queue(now);
     }
 
@@ -130,12 +131,12 @@ final class CallWatchRule {
 
     /** The PC answered this report; a newer one of the same call keeps waiting. */
     void taken(Report report) {
-        if (unsent.get(report.key) == report) unsent.remove(report.key);
+        if (unsent.get(report.call) == report) unsent.remove(report.call);
     }
 
     private Report queue(Report report) {
-        unsent.remove(report.key);
-        unsent.put(report.key, report);
+        unsent.remove(report.call); // by call, not by key: the end of one call waits beside the next one under the same key
+        unsent.put(report.call, report);
         if (unsent.size() > UNSENT_MAX) unsent.remove(unsent.keySet().iterator().next());
         return report;
     }
@@ -146,7 +147,7 @@ final class CallWatchRule {
     }
 
     private static String cut(String text, int max) {
-        String out = text == null ? "" : text.trim();
+        String out = text == null ? "" : text.replaceAll("[\\r\\n]+", " ").trim(); // the PC refuses a line break
         if (out.length() > max) out = out.substring(0, Character.isHighSurrogate(out.charAt(max - 1)) ? max - 1 : max);
         return out.isEmpty() ? null : out;
     }

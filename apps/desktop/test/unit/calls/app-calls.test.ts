@@ -292,6 +292,34 @@ test('after a restart the same call stays one meeting, and one without an end is
   assert.equal(r.times.pending.size, 0);
 });
 
+test('the end of an earlier call under the same key leaves the running one alone', async (t) => {
+  const r = rig(t);
+  const phone = r.ownPhone();
+  await r.on(phone);
+  const a = await r.report(phone);
+  assert.equal((await r.report(phone, { state: 'ended' })).meetingId, a.meetingId);
+  const b = await r.report(phone, { call: 'c2', state: 'active', incoming: true });
+  assert.notEqual(b.meetingId, a.meetingId);
+  assert.deepEqual(await r.report(phone, { state: 'ended' }), { shown: false }); // sent again, its answer was lost
+  assert.equal(r.chats.get(b.meetingId!)!.archivedAt, undefined);
+});
+
+test('a call that could not be closed is tried again', async (t) => {
+  const r = rig(t);
+  const phone = r.ownPhone();
+  await r.on(phone);
+  const first = await r.report(phone);
+  const archive = t.mock.method(r.chats, 'archive', () => { throw new Error('busy'); });
+  r.clock.advance(APP_CALL_OPEN_MS);
+  r.times.fire();
+  assert.equal(new KvRepo(r.db).list('appcalls.open').length, 1);
+  assert.equal(r.times.pending.size, 1);
+  archive.mock.restore();
+  r.times.fire();
+  assert.ok(r.chats.get(first.meetingId!)!.archivedAt);
+  assert.equal(new KvRepo(r.db).list('appcalls.open').length, 0);
+});
+
 test('the switches: an empty name removes the custom one, an absent one keeps it', async (t) => {
   const r = rig(t);
   const whatsapp = async () => (await r.owner.call<{ apps: AppCallRule[] }>('appCalls.list')).apps.find((app) => app.app === WHATSAPP)!;

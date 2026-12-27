@@ -51,7 +51,7 @@ export class AppCallMeetings {
       open = undefined;
     }
     if (report.state === 'ended') {
-      if (!open) return { shown: false };
+      if (!open || open.call !== report.call) return { shown: false }; // the end of an earlier call closes nothing
       this.close(id, open, 'Call ended.');
       return { shown: true, meetingId: open.meetingId };
     }
@@ -124,11 +124,12 @@ export class AppCallMeetings {
   }
 
   private close(id: string, open: OpenCall, text: string): void {
-    new KvRepo(this.s.db).delete(NS, id);
     withdrawCall(this.s, open.personId, open.meetingId);
-    if (!this.standing(open.meetingId)) return;
-    this.line(open.meetingId, text);
-    this.s.chats.archive(open.meetingId);
+    if (this.standing(open.meetingId)) {
+      this.line(open.meetingId, text);
+      this.s.chats.archive(open.meetingId);
+    }
+    new KvRepo(this.s.db).delete(NS, id); // last: a failed archive is tried again
   }
 
   private expire(): void {

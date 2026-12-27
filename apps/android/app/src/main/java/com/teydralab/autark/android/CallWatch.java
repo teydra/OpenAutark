@@ -70,7 +70,8 @@ public final class CallWatch extends NotificationListenerService {
         openLink(); // the link stands before the next call, also after a restart of the phone
         try {
             StatusBarNotification[] shown = getActiveNotifications(); // a call that is on already
-            if (shown != null) for (StatusBarNotification one : shown) onNotificationPosted(one);
+            if (shown == null) return; // nothing is known, so no call may be closed for it
+            for (StatusBarNotification one : shown) onNotificationPosted(one);
         } catch (SecurityException gone) { Log.w(TAG, "the listener went as it connected"); return; }
         tellHere = true;
         UseLink link = UseLink.linked();
@@ -132,7 +133,7 @@ public final class CallWatch extends NotificationListenerService {
     }
 
     private static void deliver(UseLink link, CallWatchRule.Report report, boolean named) {
-        link.callAsync("appCalls.report", named ? report.named() : report.params(), new UseLink.Answer() {
+        link.call("appCalls.report", named ? report.named() : report.params(), new UseLink.Answer() {
             @Override public void result(Object result) {
                 MAIN.post(() -> {
                     if (!named && CallWatchRule.wantsCaller(result) && CALLS.current(report)) deliver(link, report, true);
@@ -146,7 +147,7 @@ public final class CallWatch extends NotificationListenerService {
 
     private static void here(UseLink link) {
         if (!tellHere) return;
-        link.callAsync("appCalls.here", Collections.<String, Object>singletonMap("keys", CALLS.keys()), new UseLink.Answer() {
+        link.call("appCalls.here", Collections.<String, Object>singletonMap("keys", CALLS.keys()), new UseLink.Answer() {
             @Override public void result(Object result) { MAIN.post(() -> tellHere = false); }
             @Override public void error(String message) { if (!PageLink.UNLINKED.equals(message)) MAIN.post(() -> tellHere = false); }
         });

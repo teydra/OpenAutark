@@ -43,7 +43,7 @@ const HERE_MAX = 100;
 
 export function register(table: HandlerTable): void {
   table.add('appCalls.report', {
-    agent: 'open', secure: true, person: 'member',
+    agent: 'open', secure: true, person: 'member', personSecure: true,
     params: {
       type: 'object',
       properties: {
@@ -70,7 +70,7 @@ export function register(table: HandlerTable): void {
   });
 
   table.add('appCalls.here', {
-    agent: 'open', secure: true, person: 'member',
+    agent: 'open', secure: true, person: 'member', personSecure: true,
     params: { type: 'object', properties: { keys: { type: 'array', items: { type: 'string' } } }, required: ['keys'], additionalProperties: false },
   }, (params, ctx) => {
     const phone = phoneOf(ctx);
