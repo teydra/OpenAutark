@@ -7,6 +7,7 @@ import assert from 'node:assert/strict';
 import { TaskRepo } from '../../../src/runtime/tasks/repo.ts';
 import { threadOf } from '../../../src/runtime/tasks/thread.ts';
 import type { Wire } from '../../../src/runtime/devices/sync/kinds/kind.ts';
+import { isStamp } from '../../../src/shared/stamp.ts';
 import { KvRepo } from '../../../src/runtime/store/kv.ts';
 import { AGENT, BEN, company, employee, lines, say, settled } from './ceo-net.ts';
 import { AgentRepo } from '../../../src/runtime/store/agents.ts';
@@ -230,6 +231,79 @@ for (const what of ['chat', 'room', 'both']) for (const ahead of [100, -100]) {
   });
 }
 
+/** The rows of `id` as `from` sends them to another PC of the same person. */
+const sent = async (from: Pc, to: Pc, id: string) =>
+  (await from.sync.core.serve({ who: ['human:ceo', 'human:ceo'] }, to.id)).rows.filter(row => row.s && row.id === id && ['tasks', 'conversations'].includes(row.k));
+
+for (const relay of [false, true]) {
+  test(`a removal that names the task stands, however far ahead the clock was that made it (relay: ${relay})`, async () => {
+    const { net, a, b, c } = three();
+    for (let i = 0; i < 4; i++) await settle();
+    net.up = false;
+    b.h.clock.advance(60 * MINUTE);
+    const { id } = b.h.tasks.create({ title: 'Paint', assigneeKind: 'human', createdBy: 'human' });
+    assert.ok(isStamp(id), 'the rig: a number that can be given out again');
+    await c.sync.receive(await sent(b, c, id), b.id);
+    const other = threadOf(c.h.services, id).chatRef; // C opens the room by itself
+    const room = threadOf(b.h.services, id).chatRef;
+    assert.notEqual(other, room, 'the rig: one room, opened twice');
+    await a.sync.receive(await sent(b, a, id), b.id);
+    assert.equal(a.h.chats.get(id)?.chatRef, room);
+    const from = relay ? c : b, late = await sent(from, a, id);
+    assert.deepEqual(late.map(row => row.k).sort(), ['conversations', 'tasks']);
+    a.h.tasks.remove(id, 'human');
+    if (a.h.chats.get(id)) a.h.chats.remove(id);
+    a.restart();
+    const gone = () => ['tasks', 'conversations'].map(kind => a.sync.core.feed.get(kind, id));
+    const before = gone();
+    assert.ok(before.every(line => line?.gone));
+    await a.sync.receive(late.map(row => ({ ...row, l: 1 })), from.id);
+    a.restart();
+    assert.equal(a.h.tasks.get(id), undefined);
+    assert.equal(a.h.chats.get(id), undefined);
+    assert.deepEqual(gone(), before);
+  });
+}
+test('a removal that names a chat also stands against its row from an app that sends no reference', async () => {
+  const { net, a, b } = three();
+  for (let i = 0; i < 4; i++) await settle();
+  net.up = false;
+  staffed(a, b);
+  a.h.clock.advance(60 * MINUTE);
+  a.h.chats.create({ id: CHAT, agentIds: [AGENT], createdBy: 'human', title: 'Paint' });
+  const late = (await sent(a, b, CHAT)).map(unnamed).map(row => { const { chat_ref: _ref, ...s } = row.s!; return { ...row, l: 1, s }; });
+  await b.sync.receive(late, a.id);
+  assert.equal(b.h.chats.get(CHAT)?.title, 'Paint');
+  // Named as the removal of the row A holds.
+  b.h.chats.remove(CHAT);
+  await b.sync.receive(late, a.id);
+  b.restart();
+  assert.equal(b.h.chats.get(CHAT), undefined);
+  assert.ok(b.sync.core.feed.get('conversations', CHAT)?.gone);
+});
+
+test("a deleted task's room that another CEO opened later does not come back above the removal", async () => {
+  const { net, b, c } = three();
+  for (let i = 0; i < 4; i++) await settle();
+  net.up = false;
+  const { id } = b.h.tasks.create({ title: 'Paint', assigneeKind: 'human', createdBy: 'human' });
+  assert.ok(isStamp(id), 'the rig: a number that can be given out again');
+  await c.sync.receive(await sent(b, c, id), b.id);
+  threadOf(b.h.services, id);
+  b.h.tasks.remove(id, 'human');
+  if (b.h.chats.get(id)) b.h.chats.remove(id);
+  const before = b.sync.core.feed.get('conversations', id);
+  assert.ok(before?.gone);
+  c.h.clock.advance(10 * MINUTE);
+  threadOf(c.h.services, id);
+  const late = (await sent(c, b, id)).map(unnamed); // another CEO's PC does not say when the task began
+  assert.deepEqual(late.map(row => row.k).sort(), ['conversations', 'tasks']);
+  await b.sync.receive(late.map(row => ({ ...row, l: 1 })), c.id);
+  b.restart();
+  assert.equal(b.h.tasks.get(id), undefined);
+  assert.equal(b.h.chats.get(id), undefined);
+  assert.deepEqual(b.sync.core.feed.get('conversations', id), before);
+});
 for (const how of ['older', 'lower', 'wins'] as const) {
   test(`a removal by the company's other PC and the way back of what a member holds (${how})`, async (t) => {
     const { net, make } = company(t, false);

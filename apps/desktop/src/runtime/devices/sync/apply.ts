@@ -98,7 +98,7 @@ async function writeLines(sync: DeviceSync, incoming: readonly unknown[], from: 
       if (wire.k === 'area' && isStamp(took.wire.id)) sync.numbers.atLeast(took.wire.id);
       const line = sync.feed.get(took.wire.k, took.wire.id);
       if (took.wire.s && line?.h === OLD && !sync.kinds.get(took.wire.k)!.has(took.wire.id)) continue; // removed here as old (feed.ts keptOld): it does not come back
-      const stands = line && (laterOne(took.wire, line) ? 'came' : sync.kinds.get(wire.k)!.stands?.(took.wire.id, took.wire.s, line.gone, self.user.ref));
+      const stands = line && (laterOne(s.db, took.wire, line) ? 'came' : sync.kinds.get(wire.k)!.stands?.(took.wire.id, took.wire.s, line.gone, self.user.ref));
       if (line && stands === 'here' && line.gone && self.user.role === 'ceo') { // the other one goes on saying it: the removal goes out above it
         if (!newer(wire, line, from, self)) continue;
         if (wire.k !== 'accounts' || holdsAgain(s.db, took.wire.id, s.clock.now())) {
