@@ -67,11 +67,13 @@ test('one job in this chat on the chosen tab; the model and the report get no pr
   assert.equal(mock.sent.length, 1);
   assert.doesNotMatch(JSON.stringify(mock.sent[0]!.body), /test-marker/);
   assert.match(JSON.stringify(mock.sent[0]!.body), /3 orders are open/);
-  assert.match(textOf(out), /DONE: Three orders\. \[masked\]/);
-  assert.match(textOf(out), /Shown by: 3 orders are open/);
+  assert.match(textOf(out), /Worker said: "Three orders\. \[masked\]"/);
+  assert.match(textOf(out), /Cited text: 3 orders are open/);
   assert.doesNotMatch(JSON.stringify(out), /test-marker|messages|key-of-/);
   const info = out.structured as { end: string; ms: number; dollars: number; calls: number };
-  assert.equal(info.end, 'done');
+  assert.equal(info.end, 'answer');
+  assert.equal((out.structured as { finalAction: string }).finalAction, 'unconfirmed');
+  assert.equal(out.effect?.status, 'unknown');
   assert.equal(info.calls, 1);
   assert.ok(info.ms >= 0);
   assert.equal(info.dollars, spend[0] ?? 0);
@@ -167,6 +169,21 @@ async function composer(first: string, refusal?: string, stop?: AbortController,
   const inputs = calls.flatMap((c) => c.op === 'do' ? [c.step.do] : []);
   return { asked, workers, inputs, out, events };
 }
+
+test('a worker answer is never a delivery receipt, with or without a page quote', async () => {
+  for (const line of ['= "Sent."', '= "Gesendet." "Draft"', '= "Envoyé." "Next"']) {
+    const { workers, inputs, out } = await composer(line);
+    assert.deepEqual(inputs, []);
+    assert.equal(workers.length, 1);
+    assert.equal(out.effect?.status, 'unknown');
+    const info = out.structured as { end: string; finalAction: string };
+    assert.equal(info.end, 'answer');
+    assert.equal(info.finalAction, 'unconfirmed');
+    assert.match(textOf(out), /ANSWER \(no final action confirmed\)/);
+    assert.match(textOf(out), /No input steps recorded/);
+    assert.doesNotMatch(textOf(out), /DONE:/);
+  }
+});
 
 test('a gate refusal stops queued commands and later workers, keeping the previous input and redacting the reason', async () => {
   const { asked, workers, inputs, out } = await composer('t 101 "Hello"\n100\nk Enter\n= "Sent."', 'Declined: test-marker');

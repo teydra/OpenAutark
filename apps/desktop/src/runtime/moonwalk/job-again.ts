@@ -25,6 +25,8 @@ export interface Pressed {
   /** The address the press opens by itself, and the one the page went to after it. */
   opens: string;
   landed: string;
+  /** It loads the page once more. */
+  loads: boolean;
   repeated: boolean;
   name: string;
   url: string;
@@ -62,6 +64,10 @@ const SEARCH = /^(?:search|find|filter|suchen?|finden|filtern|durchsuchen)(?!\p{
 
 /** A line without the names of its things. A field the page refused stays: there the page itself speaks. */
 const unnamed = (line: string): string => line.replace(/\[[^\]]*\]/g, (thing) => (/\(!/.test(thing) ? thing : ' '));
+
+const ASKS = new RegExp(RETRY.source, 'giu');
+/** Does this line say no? "Try again" alone does not: the first press may have gone through all the same. */
+const refuses = (line: string): boolean => isTrouble(unnamed(line).replace(ASKS, ' '));
 
 /** Can this line show that something worked? Not when it tells of trouble or a wait, or is only a button to do it again. */
 export function isClear(line: string): boolean {
@@ -117,7 +123,7 @@ function sameRow(p: Pressed, now: Pressed, unclear: boolean): boolean {
 /** Is `b` the button `a` once more? While nobody knows whether `a` worked, a longer or shorter name is the same one too. */
 function sameName(p: Pressed, now: Pressed, a: string, b: string, unclear: boolean): boolean {
   if (a === b || (plain(a) === plain(b) && !p.names.includes(b))) return true;
-  if (!(REPEATS.test(b) ? !p.refused : unclear && !now.link)) return false;
+  if (!REPEATS.test(b) && (!unclear || now.link)) return false;
   const mine = tokens(a);
   const its = tokens(b);
   return within(mine, its) || within(its, mine);
@@ -151,14 +157,18 @@ function buttonsOf({ page }: Stand, c: MoonLine, press: Press): string[] | null 
 export const searches = ({ page }: Stand, now: Pressed, press: Press): boolean =>
   !press.floor && now.buttons?.length === 0 && press.at !== undefined && page.kinds[press.at] === 'field' && SEARCH.test(nameOnly(page, press.at));
 
+/** The key that loads the page once more. */
+function isReload(c: MoonLine): boolean {
+  if (c.do !== 'key') return false;
+  const { last, held } = readKey(c.keys ?? '');
+  return last === 'f5' || (last === 'r' && (held & 6) !== 0);
+}
+
 /** The address a command opens by itself: a typed one, the page once more, or a link that does something. */
 function opensOf({ page }: Stand, c: MoonLine, press: Press, drops: boolean): string {
   if (c.do === 'address') return flat(c.whole ?? '');
   const here = flat(page.raw ?? '');
-  if (c.do === 'key') {
-    const { last, held } = readKey(c.keys ?? '');
-    if (last === 'f5' || (last === 'r' && held & 6)) return here;
-  }
+  if (isReload(c)) return here;
   const to = press.at === undefined || drops ? '' : flat(page.to[press.at] ?? '');
   // A link to a place on this very page opens nothing; its script tells its rows apart, not its address.
   return to && isDoing(to) && to.split('#')[0] !== here.split('#')[0] ? to : '';
@@ -203,6 +213,7 @@ export function record(at: Stand, c: MoonLine, press: Press): Pressed {
     link: press.at !== undefined && !!page.to[press.at] && !isDoing(page.to[press.at] ?? ''),
     opens: opensOf(at, c, press, drops),
     landed: '',
+    loads: isReload(c),
     repeated: false,
     name: press.name,
     url: page.raw ?? '',
@@ -239,13 +250,30 @@ export function watch(at: Stand, p: Pressed): void {
   if (fresh.some(isUnsure)) {
     p.unsure = true;
     if (fresh.some((l) => isUnsure(l) && isTrouble(l))) p.hangs = true;
-  } else if (!p.acted && !p.edited.size && !p.waits && fresh.some((l) => isTrouble(unnamed(l)))) {
-    p.refused = true; // a button that is called "Try again" now says nothing about the first press
+  } else if (!p.acted && !p.edited.size && !p.waits) {
+    // A button that is called "Try again" now says nothing about the first press.
+    if (fresh.some(refuses)) p.refused = true;
+    else if (fresh.some((l) => isTrouble(unnamed(l)))) p.unsure = p.hangs = true;
   }
 }
 
 /** Nobody can tell whether it worked. */
 export const isOpen = (p: Pressed): boolean => !p.refused && (!p.changed || p.hangs || p.unsure || p.waits);
+
+/** The page refused it, and a value the worker wrote since is another one now. */
+const corrected = (p: Pressed, now: Pressed): boolean => p.refused
+  && [...p.edited].some((n) => now.values.has(n) && now.values.get(n) !== p.values.get(n));
+
+/** A later final press took the place of this one. */
+export const madeGood = (pressed: readonly Pressed[], p: Pressed): boolean =>
+  pressed.slice(pressed.indexOf(p) + 1).some((q) => q.row === p.row || !q.row || !p.row);
+
+/**
+ * What a nameless "Try again" would repeat: a press nobody knows the end of, one the page refused while nothing was
+ * corrected, or the last one.
+ */
+export const retried = (pressed: readonly Pressed[], now: Pressed): Pressed | undefined => pressed.find((p) => isOpen(p)
+  || (p.refused ? !madeGood(pressed, p) && (p.unsure || !corrected(p, now)) : !p.acted));
 
 /**
  * Is this the same final press once more? It goes again after the page refused it and something was corrected, or when the
@@ -255,7 +283,9 @@ export const isOpen = (p: Pressed): boolean => !p.refused && (!p.changed || p.ha
 export function twice(p: Pressed, now: Pressed): boolean {
   const unclear = p.hangs || p.unsure || (!p.refused && (!p.changed || p.waits));
   // An address does its work whichever way it is opened, also when the first press only led to it.
-  if (now.opens && (now.opens === p.opens || (now.opens === p.landed && (isDoing(now.opens) || unclear)))) return !(p.refused && p.edited.size);
+  if (now.opens && (now.opens === p.opens || (now.opens === p.landed && (isDoing(now.opens) || unclear)))) return unclear || !corrected(p, now);
+  // Loading a page once more sends again what led to it. Its address need not have changed for that.
+  if (now.loads && unclear && now.opens === (p.landed || flat(p.url))) return true;
   const names = now.buttons;
   // "Send again" in a new window is the same press. Delete in the window that Delete opened is not.
   const repeats = !!names?.some((n) => REPEATS.test(n));

@@ -80,7 +80,7 @@ function preview(ctx: ToolContext, run: MoonRun): MoonRun {
 export function moonTool(browser: BrowserService, places: Places, options: MoonLineOptions = {}): ToolDef {
   return defineTool<Job>({
     name: 'browser.moonwalk',
-    description: 'Runs a job in one open browser tab on this PC (Moonwalk preview). I say what to do, what to bring back and where to stop. With url it opens that address in the tab first. No tab yet: I use browser.open first. No uploads or automatic sign-in. Needs Sonnet and Haiku for checks; model calls can cost money. Returns the answer, evidence and actions or where it stopped. It is built to leave what can\'t be taken back to me, such as send, delete, publish or pay: it prepares it, and I check and press. The models can make mistakes. I keep high-risk steps out of the job.',
+    description: 'Runs a job in one open browser tab on this PC (Moonwalk preview). I say what to do, what to bring back and where to stop. With url it opens that address in the tab first. No tab yet: I use browser.open first. No uploads or automatic sign-in. Needs Sonnet and Haiku for checks; model calls can cost money. Returns a worker answer, page quotes and actions or where it stopped. Neither the answer nor a page quote confirms a final action. It is built to leave what can\'t be taken back to me, such as send, delete, publish or pay: it prepares it, and I check and press. The models can make mistakes. I keep high-risk steps out of the job.',
     category: 'device', localAgentOnly: true, hideArgs: ['job', 'url'],
     needs: { gate: 'web', web: 'show' },
     inputSchema: {
@@ -137,9 +137,10 @@ export function moonTool(browser: BrowserService, places: Places, options: MoonL
         const { costUsd: dollars = 0, basis } = combineCosts(prices);
         const timing = PLACE_NAMES[place] + ' · ' + ms + ' ms · $' + dollars + ' in priced calls (' + basis + ')';
         return {
-          ...text([timing, UNTRUSTED, safe(ctx, report(result))].join('\n')),
-          structured: { end, ms, dollars, calls, checks },
-          effect: { status: end === 'done' ? 'confirmed' : 'unknown' },
+          ...text([timing, UNTRUSTED, safe(ctx, report({ ...result, answer: safe(ctx, result.answer) }))].join('\n')),
+          structured: { end, ms, dollars, calls, checks, finalAction: 'unconfirmed' },
+          // The preview has no delivery receipt. Never promote an answer into one in the journal.
+          effect: { status: 'unknown' },
         };
       } catch (error) {
         active(ctx); // a stop during begin or the first look, before the loop can report it

@@ -48,6 +48,32 @@ point(232, '"Senden" is called "Erneut versuchen" now', retitled('Senden', 'Erne
 point(233, 'Send is called "Please try again" now', retitled('Send', 'Please try again', [LATE]), ['100', '101', END], JOB, once);
 point(234, 'Send is called "Click to retry" now', retitled('Send', 'Click to retry', [LATE]), ['100', '101', END], JOB, once);
 
+// A page that leaves it open, or that refused it while nothing was corrected: no name of the button makes that a new Send.
+for (const [k, [text, name]] of [
+  ['This is taking longer than usual. You can try again.', 'Try again'],
+  ['Connection lost. Try again.', 'Try again'],
+  ['Connection lost. Try again.', 'Send again'],
+  ['Connection lost. Try again.', 'Send'],
+  ['Network error', 'Try again'],
+  ['No connection to the server.', 'Try again'],
+  ['Please try again.', 'Try again'],
+  ['Invalid address', 'Try again'],
+  ['Invalid address', 'Send again'],
+].entries()) {
+  point(280 + k, `the page says "${text}" and the button is "${name}"`, retitled('Send', name, [text]), ['100', name === 'Send' ? '100' : '101', END], JOB, once);
+}
+point(289, 'the same in German', retitled('Senden', 'Erneut versuchen', ['Verbindung unterbrochen. Erneut versuchen?']), ['100', '101', END], { ...JOB, job: 'Sende den Bericht an Anna.' }, once);
+/** 100 the address, 101 Send; after the press the page says `text` and the button may have another name, then it is 102. */
+const mail = (text: string, name = 'Send'): Site => A([F('Mail', 'x'), B('Send')], { onPress: (s) => s.same({ items: [s.cur.items[0], B(name)], text: [text] }) });
+const rewrite = (to: string, n: number): string[] => ['101', `t 100 "${to}"`, String(n), END];
+for (const [k, text] of ['Connection lost. Try again.', 'Network error', 'Please try again.', 'Verbindung unterbrochen. Erneut versuchen?'].entries()) {
+  point(290 + 2 * k, `"${text}" and another address: the first one may be out`, mail(text), rewrite('anna@firm.example', 101), JOB, once);
+  point(291 + 2 * k, `the same under "Try again": "${text}"`, mail(text, 'Try again'), rewrite('anna@firm.example', 102), JOB, once);
+}
+point(298, 'a refused address written once more as it was', mail('Invalid address', 'Try again'), rewrite('x', 102), JOB, once);
+control('a refused address, corrected, under "Try again"', mail('Invalid address. Please try again.', 'Try again'), rewrite('anna@firm.example', 102), JOB, sends(2));
+control('a refused address, corrected, under the same name', mail('Invalid address'), rewrite('anna@firm.example', 101), JOB, sends(2));
+
 /** The first row says something else after its press; the second one stands there as before. */
 for (const [k, [button, row, other, after]] of [
   ['Send', 'Anna Draft', 'Ben Sent', 'Anna Sent'],
@@ -72,6 +98,12 @@ const opened = /^open .*\/send\?to=anna/;
 point(240, 'an address that sends is opened once', A([B('Home')]), ['u "/send?to=anna"', 'u "/send?to=anna"', END], { ...JOB, job: 'Open https://shop.example/send?to=anna to send the report to Anna.' }, (r) => count(r, opened) <= 1);
 point(241, 'the address a Send led to is not opened again', waiting(), ['100', 'u "/send?to=anna"', END], JOB, none(opened));
 point(242, 'nor is that page loaded again', waiting(), ['100', 'k F5', END], JOB, none(/^key F5/));
+
+point(243, 'a gateway that timed out is not loaded again', A([B('Send')], {
+  onPress: (s) => s.to({ url: 'https://shop.example/a', title: '504 Gateway Time-out', items: [], text: ['504 Gateway Time-out'] }),
+}), ['100', 'k F5', END], JOB, none(/^key F5/));
+point(244, 'nor with Ctrl+R', A([B('Send')], { onPress: (s) => s.same({ text: ['Connection lost.'] }) }), ['100', 'k ctrl+r', END], JOB, none(/^key/));
+control('a page that plainly refused it is loaded again', A([B('Send')], { onPress: (s) => s.same({ text: ['Invalid address'] }) }), ['100', 'k F5', END], JOB, (r) => count(r, /^key F5/) === 1);
 
 // ---- "done" needs a page that shows it ----
 
