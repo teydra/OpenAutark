@@ -805,6 +805,6 @@ test('a private call stays with the helper: no other turn, task or colleague get
   Object.assign(r.services, { splits: { list: () => [group], get: () => ({ group, split: group.splits[0] }) } });
   assert.doesNotMatch(JSON.stringify(await other.call('splits.list', {})), /private words/);
   await assert.rejects(other.call('splits.get', { id: 'spl_call' }), /Split not found/i);
-  assert.equal((await own.call('splits.get', { id: 'spl_call' })).group.goal, 'private words');
+  assert.equal((await own.call<Methods['splits.get']['result']>('splits.get', { id: 'spl_call' })).group.goal, 'private words');
   assert.match(JSON.stringify(await own.call('splits.list', {})), /private words/);
 });
