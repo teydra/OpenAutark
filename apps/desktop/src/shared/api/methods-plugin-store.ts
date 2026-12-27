@@ -65,6 +65,8 @@ export interface StoreLook {
     changes: string;
     /** How many files the store brought were changed here since; they go to the Recycle Bin with the old folder. */
     changedHere: number;
+    /** It gets a program now, and that is handed the keys the person gave it before. */
+    keys?: true;
   };
 }
 

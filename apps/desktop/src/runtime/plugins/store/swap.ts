@@ -97,11 +97,13 @@ export class Placer {
     }
   }
 
-  /** The folder of this plugin still waits to get back into its place. */
-  aside(id: string): boolean {
-    return this.deps.kv.list<Note>(STORE_NS, NOTE).some(({ value: { record, name, away } }) => record.id === id
-      && name !== undefined && away !== undefined && markOfFolder(path.join(this.deps.plugins, away, name)) !== undefined);
+  /** The plugins whose folder still waits to get back into its place: `name` is that place. They are gone from there, not removed. */
+  asides(): Array<{ id: string; name: string }> {
+    return this.deps.kv.list<Note>(STORE_NS, NOTE).flatMap(({ value: { record, name, away } }) => (
+      name !== undefined && away !== undefined && markOfFolder(path.join(this.deps.plugins, away, name)) ? [{ id: record.id, name }] : []));
   }
+
+  private aside(id: string): boolean { return this.asides().some((one) => one.id === id); }
 
   /** Puts it back now, unless something still holds it: then true, and nothing may take its place. Only this plugin's notes: others may be on the move. */
   held(id: string): boolean {

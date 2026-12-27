@@ -38,6 +38,13 @@ export function asksIn(folder: string, before?: string): PluginAsk[] {
     .map((field) => ({ words: excerpt(field.label, MAX_ASK), ...(field.type === 'key' ? { key: true as const } : {}), ...(waitsFor(field) ? {} : { optional: true as const }) }));
 }
 
+/** The version in `folder` takes a key that the one in `before` took already, so what the person gave then is handed on. */
+export function sameKey(folder: string, before: string): boolean {
+  const keysOf = (one: string) => manifestIn(new PluginFiles(one)).settings.filter(({ type }) => type === 'key').map(({ name }) => name);
+  const known = new Set(keysOf(before));
+  return keysOf(folder).some((name) => known.has(name));
+}
+
 export function accessIn(folder: string, files: ReadonlyArray<Pick<StoreFile, 'path'>>): PluginParts {
   const inside = new PluginFiles(folder);
   const manifest = manifestIn(inside);

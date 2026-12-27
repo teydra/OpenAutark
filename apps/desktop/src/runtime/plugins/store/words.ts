@@ -71,7 +71,7 @@ export function installText(answer: StoreLook | StoreDone): string {
     ] : []),
     'What it can access once it is installed:',
     ...answer.access.map((line) => `- ${line}`),
-    ...(asks.length ? [`${asks.join(' ')} They fill it in under Settings, Plugins, not in a chat.`] : []),
+    ...(asks.length ? [`${asks.join(' ')}${answer.asks ? ' They fill it in under Settings, Plugins, not in a chat.' : ''}`] : []),
     `The same call again within 30 minutes ${update ? 'updates to' : 'installs'} exactly these files.`,
   ].join('\n');
 }

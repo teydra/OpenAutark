@@ -41,7 +41,7 @@ export interface PluginSettingsDeps {
   clock: { now(): number };
   /** The plugin as its folder says now; undefined when there is none. */
   plugin(id: string): { title: string; fields: readonly SettingsField[] } | undefined;
-  /** The folders there are, read at this moment; undefined when they could not be read. */
+  /** The plugins that are there or will be put back, read at this moment; undefined when they could not be read. */
   here(): ReadonlySet<string> | undefined;
   /** Whether another PC of the person has this plugin, or may have it. */
   elsewhere(id: string): boolean;

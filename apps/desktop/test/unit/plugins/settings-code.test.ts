@@ -289,3 +289,44 @@ test('with another PC linked, Remove keeps the keys made here and says which; th
   const [field] = (await a.form()).fields;
   assert.deepEqual([field!.set, field!.from?.map(({ id }) => id)], [false, [entry!.id]], 'offered to the person, not given');
 });
+
+test('a folder that an update of the store could not put back yet keeps its values and keys; a deleted one loses them after a minute', SLOW, async (t) => {
+  const a = app(t);
+  a.write('weather', ASKS);
+  await a.appears();
+  await a.fill({ town: 'Vienna', token: KEY });
+  await a.offered();
+  const pause = (paused: string[]) => { a.services.settings.update({ plugins: { paused } } as SettingsPatch); };
+  const twoMinutes = async () => {
+    a.services.pluginSettings!.look();
+    a.clock.advance(120_000);
+    a.services.pluginSettings!.look();
+    await new Promise((done) => setTimeout(done, 100)); // what goes, goes behind a lock
+  };
+  const plugins = path.join(a.paths.data, 'plugins');
+  const [place, away] = [path.join(plugins, 'weather'), '.replaced-0123456789ab'];
+
+  // As store/swap.ts leaves it when something holds the old folder: beside its place, with a note.
+  pause(['weather']); // its process works in the folder
+  await a.offered(false);
+  mkdirSync(path.join(plugins, away));
+  await until('nothing holds the folder', () => { try { renameSync(place, path.join(plugins, away, 'weather')); return true; } catch { return false; } });
+  a.kv.set('plugin-store', 'swap:0123456789ab', { ino: 'none', record: { id: 'ada.weather' }, name: 'weather', away }, 1);
+  await twoMinutes();
+  assert.ok(a.kv.get(NS, 'weather'), 'what the person filled in is still there');
+  assert.equal(a.vault.list().length, 1, 'and so is the key');
+
+  renameSync(path.join(plugins, away, 'weather'), place);
+  a.kv.delete('plugin-store', 'swap:0123456789ab');
+  await a.appears();
+  pause([]);
+  await a.offered();
+  assert.deepEqual(await a.ask<Proof>('proof'), { town: 'Vienna', note: null, token: hash(KEY) }, 'back in its place it runs as before');
+
+  pause(['weather']);
+  await a.offered(false);
+  await until('the folder is deleted', () => { try { rmSync(place, { recursive: true }); return true; } catch { return !existsSync(place); } });
+  await twoMinutes();
+  await until('its values are gone', () => a.kv.get(NS, 'weather') === undefined);
+  assert.deepEqual(a.vault.list(), []);
+});

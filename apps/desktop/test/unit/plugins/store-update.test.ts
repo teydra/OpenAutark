@@ -251,9 +251,11 @@ test('installed again while the folder of before could not get back into its pla
   await assert.rejects(install(w, 'ada.hi'), /the disk said no/);
   assert.ok(!existsSync(w.dir('hi')), 'its place is empty');
   await assert.rejects(look(w, 'ada.hi'), refused('conflict', /still holds its folder from before/));
+  assert.deepEqual([w.store.waiting(), w.plugins.here()?.has('hi'), w.plugins.notGone()?.has('hi')], [['hi'], false, true], 'not there, and not removed either');
   held = false;
   assert.equal((await look(w, 'ada.hi')).update?.changedHere, 0, 'it is an update again, not a new plugin');
   assert.deepEqual(whole(w, 'hi'), { ...ONE, 'mine.txt': 'my own' });
+  assert.deepEqual(w.store.waiting(), []);
   await install(w, 'ada.hi');
   assert.deepEqual(whole(w, 'hi'), { ...TWO, 'mine.txt': 'my own' });
   assert.equal(bins(w).length, 1);

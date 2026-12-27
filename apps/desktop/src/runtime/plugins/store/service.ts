@@ -18,7 +18,7 @@ import { ROOT_PLUGINS } from '../../root/layout.ts';
 import type { KvRepo } from '../../store/kv.ts';
 import type { PluginRunner } from '../code.ts';
 import type { Plugins } from '../service.ts';
-import { accessIn, asksIn, checkAccess, grown } from './access.ts';
+import { accessIn, asksIn, checkAccess, grown, sameKey } from './access.ts';
 import { markOf, type StoreFile } from './files-list.ts';
 import { isExactly } from './folder-files.ts';
 import { isStoreId, nameOf, ownerOf, STORE_NS, StoreLists, type StoreEntry, type TakenOut } from './list.ts';
@@ -170,6 +170,9 @@ export class PluginStore {
   /** Its folder was removed. */
   removed(name: string): void { this.records.drop(name); }
 
+  /** The plugins whose folder an update that broke off could not put back yet: not there, and not removed either. */
+  waiting(): string[] { return this.placer.asides().map(({ name }) => name); }
+
   // ---- the store ----
 
   async find(query = ''): Promise<{ at: string; total: number; plugins: StorePlugin[]; notYet?: true }> {
@@ -238,11 +241,14 @@ export class PluginStore {
     const wasSaid = hash === entry.hash && lost <= (seen?.hash === hash ? seen.lost : 0) && (!caller.person || !ask || said.agreed === true);
     if (!wasSaid) {
       this.shown.set(key, { hash: entry.hash, lost, at: this.deps.now() });
-      const asks = asksIn(side.folder, here && path.join(this.root, here.name));
+      const before = here && path.join(this.root, here.name);
+      const asks = asksIn(side.folder, before);
+      const grew = here ? grown(access, here.record) : [];
+      const keys = before !== undefined && grew.includes('program') && sameKey(side.folder, before);
       return {
         step: 'look', id, shown: entry.hash, title: entry.title, owner: ownerOf(entry.repo), url: treeUrl(entry), ...access, access: accessOf(access), ask,
         ...(asks.length ? { asks } : {}), files: entry.files, bytes: entry.bytes, since: entry.since,
-        ...(here ? { update: { grew: grown(access, here.record), changes: changesUrl(here.record, entry), changedHere: lost } } : {}),
+        ...(here ? { update: { grew, changes: changesUrl(here.record, entry), changedHere: lost, ...(keys ? { keys: true as const } : {}) } } : {}),
       };
     }
     this.shown.delete(key);

@@ -55,7 +55,7 @@ export interface PluginsDeps {
   /** Into this PC's Recycle Bin; undefined on a computer without one. */
   trash(): ((path: string) => Promise<void>) | undefined;
   /** Where a plugin came from, and whether the store took it out. */
-  store?: Pick<PluginStore, 'info' | 'taken' | 'removed'>;
+  store?: Pick<PluginStore, 'info' | 'taken' | 'removed' | 'waiting'>;
   /** What the person gave them; undefined until the catalog of keys is there: so long no row says what is missing. */
   settings?(): Pick<PluginSettingsStore, 'needs' | 'check' | 'look' | 'remove'> | undefined;
   /** How long building one page may take (tests). */
@@ -144,6 +144,12 @@ export class Plugins {
 
   /** The folders that are there at this moment; undefined when they cannot be read. */
   here(): ReadonlySet<string> | undefined { return pluginFoldersNow(this.deps.dataDir); }
+
+  /** Those, and the ones an update of the store will still put back: what the person gave such a plugin is not to go. */
+  notGone(): ReadonlySet<string> | undefined {
+    const here = this.here();
+    return here && new Set([...here, ...(this.deps.store?.waiting() ?? [])]);
+  }
 
   /** What a plugin that is there asks the person for, as its plugin.json says at this moment. */
   asks(id: string): { title: string; fields: readonly SettingsField[] } | undefined {

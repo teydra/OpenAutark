@@ -45,6 +45,30 @@ test('an update names only what the installed version does not ask', async (t) =
   assert.equal((await next({ ...TOWN, unit: { type: 'string', default: 'F' } })).asks, undefined);
 });
 
+test('an update that brings the first program says that it gets the keys given before, and a later one does not', async (t) => {
+  const { s, w } = await market(t);
+  const next = async (files: Files, since: string) => {
+    s.put('ada.weather', files, { since });
+    w.state.ahead += 6 * 60_000;
+    await w.store.find();
+    return look(w, 'ada.weather');
+  };
+  const asks = { token: 'key: a key' };
+  s.put('ada.weather', weather(asks, false));
+  await install(w, 'ada.weather');
+  const seen = await next(weather(asks), '2026-12-24');
+  assert.deepEqual([seen.update?.keys, 'asks' in seen], [true, false]);
+  assert.deepEqual(asksOf(seen), ['Any key you gave it before goes to its new program, which can use it and send it anywhere.']);
+  const answer = await w.store.install('ada.weather', agentOf('agent-1'));
+  assert.equal(answer.step, 'look');
+  assert.match(installText(answer), /Any key the person gave it before goes to its new program, which can use it and send it anywhere\./);
+  assert.doesNotMatch(installText(answer), /They fill it in/, 'there is nothing new to fill in');
+
+  await install(w, 'ada.weather');
+  const later = await next({ ...weather(asks), 'more.txt': 'more' }, '2026-12-25');
+  assert.deepEqual([later.update?.keys, asksOf(later)], [undefined, []], 'that program has them already');
+});
+
 test('without a program the page never gets the key, so nothing says that code could send it', async (t) => {
   const { s, w } = await market(t);
   s.put('ada.weather', weather({ token: 'key: a key' }, false));

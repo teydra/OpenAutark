@@ -48,12 +48,15 @@ export interface PluginAsk {
   optional?: true;
 }
 
-/** Those as sentences. The author's words stand in quotation marks, so they never pass for ours. */
-export function asksOf(plugin: { asks?: readonly PluginAsk[]; program: boolean; update?: object }, who = 'you', quote = (words: string): string => `"${words.replace(/["“”„‟]/g, "'")}"`): string[] {
+/** Those as sentences. The author's words stand in quotation marks, so they never pass for ours. `keys`: api/methods-plugin-store.ts. */
+export function asksOf(plugin: { asks?: readonly PluginAsk[]; program: boolean; update?: { keys?: true } }, who = 'you', quote = (words: string): string => `"${words.replace(/["“”„‟]/g, "'")}"`): string[] {
   const asks = plugin.asks ?? [];
-  if (!asks.length) return [];
   const list = asks.map(({ words, key, optional }) => `${key ? 'a key ' : ''}${quote(words)}${optional ? ' (optional)' : ''}`).join(', ');
-  return [`It ${plugin.update ? 'now also ' : ''}asks ${who} for: ${list}.`, ...(plugin.program && asks.some(({ key }) => key) ? [keyKept(true)] : [])];
+  return [
+    ...(plugin.update?.keys ? [`Any key ${who} gave it before goes to its new program, which can use it and send it anywhere.`] : []),
+    ...(asks.length ? [`It ${plugin.update ? 'now also ' : ''}asks ${who} for: ${list}.`] : []),
+    ...(plugin.program && asks.some(({ key }) => key) ? [keyKept(true)] : []),
+  ];
 }
 
 /** The person ticks once more for these, at install and at every update: a program, or a page with the internet. */

@@ -48,7 +48,7 @@ export function createPlugins(s: RuntimeServices): Plugins {
     tell: (notice) => s.notifications?.notify(offNotice(notice)),
   });
   const settings = new PluginSettingsStore({
-    kv: new KvRepo(s.db), get secrets() { return s.secrets; }, clock: s.clock, log: s.log, plugin: (id) => plugins.asks(id), here: () => plugins.here(),
+    kv: new KvRepo(s.db), get secrets() { return s.secrets; }, clock: s.clock, log: s.log, plugin: (id) => plugins.asks(id), here: () => plugins.notGone(),
     elsewhere: () => otherPcs(s), restart: (id) => runners.get(store)?.restart(id), updated: () => plugins.touched(),
   });
   s.pluginSettings = settings;
