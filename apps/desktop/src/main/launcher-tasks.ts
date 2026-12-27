@@ -12,6 +12,8 @@
 // removes all of it; an unchanged registration is not written again. Never throws (logged). B-072: another company
 // registers its own task, LaunchAgent, units and autostart entry ("<name> <id>", with --company=<id>); the login
 // item stays the first company's. Linux (3.1.102): an AppImage whose .deb has taken over registers the package.
+// 27.12.2026, Linux: one program killed for memory took the whole app with it, and nothing started it again (linux-service.ts says why).
+// Now systemd leaves the rest alone (OOMPolicy), and starts our service once it did end the app after all (OnFailure).
 // Owns: applying the two switches, the macOS/Linux unit texts and the login item. Never: decides a launch
 // (launcher.ts) or imports electron at runtime (types only).
 
@@ -24,6 +26,7 @@ import type { App } from 'electron';
 import { companyArgs } from './companies.ts';
 import { BACKGROUND_FLAG, SIGN_IN_FLAG, type LaunchMode } from './launcher.ts';
 import { linuxPackageDeps, signInProgram } from './linux-package.ts';
+import { ownScope } from './linux-service.ts';
 import { launcherArgs, windowsTask, type RunCommand, type WindowsTaskDeps } from './launcher-windows.ts';
 
 export const MAC_LABEL = 'com.teydralab.workforce.launcher';
@@ -39,6 +42,7 @@ export interface LauncherDeps extends WindowsTaskDeps {
   job?: string | undefined; // macOS: the launchd job this process runs as (XPC_SERVICE_NAME)
   home: string;
   configHome: string; // $XDG_CONFIG_HOME or ~/.config
+  scope?: string | undefined; // Linux: what the names of this app's systemd scopes begin with
 }
 
 const xml = (value: string) => value.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;').replace(/'/g, '&apos;');
@@ -85,7 +89,7 @@ export function linuxUnits(input: { name: string; executable: string; company?: 
     serviceName: `${base}.service`,
     timerName: `${base}.timer`,
     service: ['[Unit]', `Description=${name}: keep agents running`, '', '[Service]', 'Type=simple',
-      `ExecStart=/bin/sh -c '${script}'${startLine(input)}`, 'Restart=on-failure', 'RestartSec=30', ''].join('\n'),
+      `ExecStart=/bin/sh -c '${script}'${startLine(input)}`, 'Restart=on-failure', 'RestartSec=30', 'OOMPolicy=continue', ''].join('\n'),
     timer: ['[Unit]', `Description=${name}: start after sign-in`, '', '[Timer]', 'OnStartupSec=2min',
       `Unit=${base}.service`, '', '[Install]', 'WantedBy=timers.target', ''].join('\n'),
   };
@@ -154,6 +158,20 @@ async function linuxTimer(enabled: boolean, deps: LauncherDeps): Promise<void> {
   if (result.code !== 0) deps.log?.(`launcher timer not enabled: ${result.stderr.trim()}`);
 }
 
+/** What systemd does with the scopes this app runs in, now and at later starts: it leaves the rest alone when the system kills one program in
+ *  them for memory (systemd 253 and newer; older ones skip the line), and an end with an error starts our service, whose start launcher.ts
+ *  decides. A quit is no error. The memory rule stays with both switches off, and every company of this app shares it. */
+async function linuxScope(launcher: boolean, deps: LauncherDeps): Promise<void> {
+  if (!deps.scope) return;
+  const dir = path.join(deps.configHome, 'systemd', 'user', `${deps.scope}.scope.d`);
+  const { serviceName } = linuxUnits(deps);
+  const start = path.join(dir, serviceName.replace(/service$/, 'conf'));
+  let changed = await ensureFile(path.join(dir, 'memory.conf'), '[Scope]\nOOMPolicy=continue\n');
+  if (launcher) changed = await ensureFile(start, `[Unit]\nOnFailure=${serviceName}\n`) || changed;
+  else if (await readText(start) !== undefined) { await rm(start, { force: true }); changed = true; }
+  if (changed) await deps.run('systemctl', ['--user', 'daemon-reload']); // the scope that runs gets them too
+}
+
 async function loginItem(enabled: boolean, deps: LauncherDeps): Promise<void> {
   if (deps.platform === 'linux') {
     const file = autostartFile(deps.configHome, deps.name);
@@ -173,7 +191,7 @@ export async function applyLauncher(mode: LaunchMode, deps: LauncherDeps): Promi
   const parts: Array<[string, () => Promise<void>]> = [];
   if (deps.platform === 'win32') parts.push(['task', () => windowsTask(mode, deps)]); // its sign-in trigger is the login item
   else if (deps.platform === 'darwin') parts.push(['login item', () => loginItem(signIn, deps)], ['launch agent', () => macAgent(launcher, deps)]);
-  else if (deps.platform === 'linux') parts.push(['login item', () => loginItem(signIn, deps)], ['timer', () => linuxTimer(launcher, deps)]);
+  else if (deps.platform === 'linux') parts.push(['login item', () => loginItem(signIn, deps)], ['timer', () => linuxTimer(launcher, deps)], ['scope', () => linuxScope(launcher, deps)]);
   for (const [part, apply] of parts) {
     try { await apply(); } catch (error) { deps.log?.(`launcher ${part} not updated: ${(error as Error)?.message ?? 'error'}`); }
   }
@@ -218,6 +236,7 @@ export function launcherDeps(app: App, input: { platform: string; testMode: bool
     job: process.env.XPC_SERVICE_NAME,
     home: os.homedir(),
     configHome: process.env.XDG_CONFIG_HOME || path.join(os.homedir(), '.config'),
+    get scope() { return input.platform === 'linux' ? ownScope() : undefined; }, // asked each time: Electron makes it while the app starts
     dataDir: input.dataDir,
     run: runCommand,
     log: input.log,
