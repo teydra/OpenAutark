@@ -10,25 +10,36 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import path from 'node:path';
+import type { ConversationSummary } from '../../../src/shared/model/chat.ts';
 import { RpcError, rpc } from '../../../src/ui/lib/rpc.ts';
 
 const sent: string[] = [];
 const gates: Array<{ body: string; release: (ok: boolean) => void }> = [];
-(rpc as unknown as { call: unknown }).call = (method: string, params: { body?: string; clientId?: string }) => {
+(rpc as unknown as { call: unknown }).call = (method: string, params: { body?: string; clientId?: string; conversationId: string; chatRef: string }) => {
   if (method !== 'messages.send') return Promise.resolve({ ok: true });
   sent.push(params.body ?? '');
-  return new Promise((resolve, reject) => gates.push({ body: params.body ?? '', release: (ok) => (ok ? resolve({ id: params.clientId, conversationId: 'ch_busy', body: params.body, attachments: [], meta: {} }) : reject(new RpcError({ code: 'unavailable', message: 'lost' }))) }));
+  return new Promise((resolve, reject) => gates.push({
+    body: params.body ?? '',
+    release(ok) {
+      if (!ok) reject(new RpcError({ code: 'unavailable', message: 'lost' }));
+      else resolve({ ...params, id: params.clientId, authorId: 'human', authorKind: 'human', state: 'final',
+        attachments: [], meta: { chatRef: params.chatRef } });
+    },
+  }));
 };
 const { draftFor, updateDraft } = await import('../../../src/ui/chat/composer/draft.ts');
 const { sendDraft } = await import('../../../src/ui/chat/composer/send.ts');
-const { messagesFor } = await import('../../../src/ui/lib/store.ts');
-const { session } = await import('../../../src/ui/lib/session.ts');
+const { conversations, messagesFor } = await import('../../../src/ui/lib/store.ts');
+const { negotiated, session } = await import('../../../src/ui/lib/session.ts');
+
+negotiated.value = session.value = { kind: 'owner', chatRefs: true, secure: true, allowedMethods: [] };
+rpc.status.value = 'open';
+conversations.value = ['ch_busy', 'ch_late'].map((id) => ({ id, chatRef: 'ref:' + id, members: [{ memberId: 'ag_eva', kind: 'agent' }] } as unknown as ConversationSummary));
 
 const send = (id: string) => sendDraft({ conversationId: id, body: draftFor(id).peek().text, level: 'normal', mentions: () => [] });
 const tick = () => new Promise((resolve) => setTimeout(resolve, 0));
 
 test('the draft is empty right after Send, and a second line can be written and sent while the first is on its way', async () => {
-  session.value = { kind: 'owner', capabilities: [], secrets: true, secure: true, allowedMethods: [] } as never;
   sent.length = 0; gates.length = 0;
   updateDraft('ch_busy', { text: 'first line' });
   const first = send('ch_busy');

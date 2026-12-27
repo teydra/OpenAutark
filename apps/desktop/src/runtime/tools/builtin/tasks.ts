@@ -37,6 +37,9 @@ import { HUMAN_ID, TASK_REF } from '../../../shared/ids.ts';
 import { askProblem, type UiBlock } from '../../../shared/blocks/catalog.ts';
 import { isFinished, type Evidence, type Task, type TaskResult, type TaskWait, ownerOf } from '../../../shared/model/tasks.ts';
 import { askBackLine, droppedAsk } from '../../tasks/ask-back.ts';
+import { shutMeeting } from '../../knowledge/acl.ts';
+import { externalMemberLabel, isPluginAuthor } from '../../../shared/model/external-contacts.ts';
+import { lineOf, said } from '../../../shared/text/plugin-label.ts';
 import type { Effort } from '../../../shared/model/providers.ts';
 import { onlyMeLine, type TaskPatch } from '../../tasks/service.ts';
 import { FIELD_SCHEMA, PRIORITIES, newTaskFields, taskFields } from '../../tasks/fields.ts';
@@ -48,7 +51,7 @@ import { chatIfAny, clip, defineTool, internal } from './util.ts';
 import { REPEAT_HINT, repeatWord } from '../../../shared/model/repeat.ts';
 import { WATCH_FIELDS, watchMade, watchSource, type WhenWatch } from './tasks-watch.ts';
 import { isQuest } from '../../context/quest-text.ts';
-import { DAY_LENGTH, QUEST_TIME, answer, isPerson, keepPersonLine, personTimeRefused, questOf, receiverOf, requireTask, startedBy, timeOf, turnTask } from './tasks-util.ts';
+import { DAY_LENGTH, QUEST_TIME, answer, isPerson, keepPersonLine, personTimeRefused, questOf, receiverOf, requireTask, startedBy, timeOf, titleOf, turnTask } from './tasks-util.ts';
 import { isDayOnly } from '../../../shared/model/day-settings.ts';
 import { namesFor, nameOf } from '../../tasks/names.ts';
 import { similarOpen } from '../../tasks/related.ts';
@@ -78,8 +81,8 @@ function openAsk(ctx: ToolContext, title: string, at: { owner: string; parentId?
  * the last 7 days – answered, dropped or open in another quest. Words only: case, punctuation and spacing do not count. */
 function askedBefore(ctx: ToolContext, title: string, owner: string) {
   const words = (text: string) => text.toLowerCase().match(/[\p{L}\p{N}]+/gu)?.join(' ') ?? '';
-  const rows = ctx.services.db.all<{ id: string; title: string; status: string }>(
-    `SELECT id, title, status FROM tasks WHERE assignee_kind = 'human' AND widget IS NOT NULL AND COALESCE(assignee_id, 'human') = ? AND created_at >= ?
+  const rows = ctx.services.db.all<{ id: string; title: string; status: string; created_by: string }>(
+    `SELECT id, title, status, created_by FROM tasks WHERE assignee_kind = 'human' AND widget IS NOT NULL AND COALESCE(assignee_id, 'human') = ? AND created_at >= ?
      ORDER BY created_at DESC`, [owner, ctx.services.clock.now() - 7 * 86_400_000]);
   return rows.find((row) => words(row.title) === words(title));
 }
@@ -125,7 +128,7 @@ export function waitOf(ctx: ToolContext, line: string): Omit<TaskWait, 'since'> 
   return { on: 'outside', why };
 }
 
-const AT_PROPERTY = { ...WHEN_PROPERTY, description: `When it happens: a person gets one notice then and does it, an agent is woken for it then; work that starts now has none, and "" clears it. A time I set on my own to-do comes back to me then as a note I wrote myself. ${String(WHEN_PROPERTY.description)}` };
+const AT_PROPERTY = { ...WHEN_PROPERTY, description: `When it happens: a person gets one notice then and does it, an agent is woken for it then; work that starts now has none, "" clears it. A time I set on my own to-do comes back to me then as a note I wrote myself. ${String(WHEN_PROPERTY.description)}` };
 const REPEAT_PROPERTY = { type: 'string', maxLength: 20, description: `It comes again after at: ${REPEAT_HINT}. Done closes one round; "" ends the repeating.` };
 const ASK_TYPES_TEXT = '"choice" | "confirm" | "form" | "checklist" | "review" | "upload" | "record" | "app"';
 
@@ -245,7 +248,7 @@ async function add(args: AddArgs, ctx: ToolContext) {
     const same = openAsk(ctx, args.title, { owner: to, parentId, type: widget?.type });
     if (same) return json(answer(ctx, same, { already: true }));
     const before = widget ? askedBefore(ctx, args.title, to) : undefined;
-    if (before) return failure(`Already asked: ${before.id} "${clip(before.title, 120)}" (${before.status}) – its answer or its open line there stands; I read it (tasks.list {id: "${before.id}"}) instead of asking again.`);
+    if (before) return failure(`Already asked: ${before.id} ${titleOf(before.created_by, before.title, 120)} (${before.status}) – its answer or its open line there stands; I read it (tasks.list {id: "${before.id}"}) instead of asking again.`);
   }
   if (typeof time.at === 'number' && isPerson(to)) {
     const refused = personTimeRefused(ctx, to, time.at, { quest: parentId });
@@ -256,8 +259,11 @@ async function add(args: AddArgs, ctx: ToolContext) {
   if (time.day && args.minutes !== undefined) return failure(DAY_LENGTH);
   if (givesToColleague(ctx, to) && !args.doneWhen?.trim()) return failure(GIVE_NEEDS_DONE_WHEN); // A4: the outcome travels with the work
   for (const after of args.after ?? []) requireTask(ctx, after);
+  // A split's part has no chat of its own: what it makes for an invite-only meeting stays part of that meeting.
+  const parent = ctx.split?.parentConversationId;
+  const madeIn = conversationId ?? (parent && shutMeeting(ctx.services.db, parent) ? parent : undefined);
   const task = await ctx.services.tasks.createTo({
-    ...(conversationId ? { conversationId } : {}), ...(ctx.origin ? { origin: ctx.origin } : {}), ...fields, parentId, widget, waitingOn: wait,
+    ...(madeIn ? { conversationId: madeIn } : {}), ...(ctx.origin ? { origin: ctx.origin } : {}), ...fields, parentId, widget, waitingOn: wait,
     ...(later.repeat ? { repeat: later.repeat } : {}), ...(later.watch ? { watch: later.watch } : {}), createdBy: ctx.agent.id, ...(startedBy(ctx) ? { assignedBy: startedBy(ctx) } : {}),
   }, to, to !== ctx.agent.id && !isPerson(to) && args.effort ? { route: { effort: args.effort } } : {});
   if (to === 'team') await ctx.services.tasks.placed(task.id, args.effort ? { effort: args.effort } : undefined, ctx.agent.id); // row first, owner after: my answer names the router's owner and why
@@ -266,10 +272,11 @@ async function add(args: AddArgs, ctx: ToolContext) {
   const hit = similarOpen(ctx.services, task);
   const owner = hit?.assigneeId ? namesFor(ctx.services, profileZone(ctx.services)).nameOf(hit.assigneeId) : 'unassigned';
   const made = ctx.services.tasks.get(task.id) ?? task;
+  const maker = hit && ctx.services.tasks.get(hit.id)?.createdBy;
   return json(answer(ctx, made, {
     ...(line ? { room: line.conversationId } : {}),
     ...(later.watch ? watchMade(task.id, later.watch.on, ctx) : {}), ...nothingWakes(made),
-    ...(hit ? { similar: `Similar open: ${hit.id} ‘${clip(hit.title, 120)}’ (${owner}).` } : {}),
+    ...(hit ? { similar: `Similar open: ${hit.id} ${isPluginAuthor(maker) ? said(maker, hit.title, 120) : `‘${clip(hit.title, 120)}’`} (${owner}).` } : {}),
   }));
 }
 
@@ -304,7 +311,7 @@ async function change(args: SaveArgs, ctx: ToolContext) {
   // "Only me" (tasks/service.ts onlyMeLine): never to an agent or the team, never closed by me – nor its quest while it is open
   if (current.private && ((typeof to === 'string' && !isPerson(to)) || ending)) return failure(onlyMeLine());
   const held = ending ? current.steps?.find((todo) => todo.private && !isFinished(todo.status)) : undefined;
-  if (held) return failure(onlyMeLine(held.title));
+  if (held) return failure(onlyMeLine(isPluginAuthor(held.createdBy) ? `${externalMemberLabel(held.createdBy)}: ${lineOf(held.createdBy, held.title)}` : held.title));
   // A4: a give to a colleague carries the outcome in one line – this call's doneWhen or the one the task has.
   const doneWhen = args.doneWhen !== undefined ? args.doneWhen.trim() : current.doneWhen?.trim();
   if (typeof to === 'string' && to !== ownerOf(current) && givesToColleague(ctx, to) && !doneWhen) return failure(GIVE_NEEDS_DONE_WHEN);
@@ -368,31 +375,31 @@ const asNew = ({ id: _id, ...args }: Record<string, unknown>): Record<string, un
 
 const saveTool = defineTool<SaveArgs>({
   name: 'tasks.save',
-  description: 'Adds a to-do or changes one: without id it is new, with id only what I name changes. A task is how work outlives my context and reaches someone else. What someone asks for becomes one in their words, with a time (at) or an event (when) when it should wake me or remind them later. Work for a colleague names its outcome (doneWhen); they own it from then on and I hear how it ends. What only the person can answer I put to them here too (ask), so the question and its answer stay with the work. A goal with several steps gets its own quest (quest: "new"). People act on what a task says, so I change it the moment it stops being true and close it when it is done or no longer needed.',
+  description: 'Adds a to-do or changes one: without id it is new, with id only what I name changes. A task outlives my context and reaches someone else: an ask in the asker\'s words, with at (a time) or when (an event) to wake me or remind them. For a colleague, doneWhen names the outcome: they own it, I hear how it ends. What only the person can answer I put to them here too (ask), so the question and its answer stay with the work. A goal with several steps: its own quest (quest: "new"). People act on what a task says, so I change it the moment it stops being true and close it once done or no longer needed.',
   inputSchema: {
     type: 'object',
     properties: {
-      id: { type: 'string', description: 'The to-do or quest to change. Without it a title makes a new one; with neither, the change goes to the task this turn began in.' },
-      title: { ...FIELD_SCHEMA.title, description: 'What is to be done, in the words of whoever asked; for a quest, the goal. With ask: the question, one sentence that stands alone.' },
-      notes: { ...FIELD_SCHEMA.notes, description: "What is to be done now and what its owner cannot find without me: the person's words, the facts, what good looks like. It replaces the notes, and I rewrite it after each finished step, so a cut context loses nothing. For a person they are my message in the task's chat, and the first paragraph is the overview their list shows." },
-      for: { type: 'string', description: '"me" (default; with ask, the person of this chat), "person", a colleague or a person by name or id, or "team": the router picks whoever gets it done best now and says why.' },
-      doneWhen: { ...FIELD_SCHEMA.doneWhen, description: 'The outcome in one line: what exists or has changed when it is done. Work for someone else carries it, because they can only own a result that is named.' },
+      id: { type: 'string', description: 'The to-do or quest to change. Without id and title, the change goes to the task this turn began in.' },
+      title: { ...FIELD_SCHEMA.title, description: 'What is to be done, in the asker\'s words; for a quest, the goal. With ask: the question, one sentence that stands alone.' },
+      notes: { ...FIELD_SCHEMA.notes, description: "What is to be done now, and what its owner cannot find without me: the person's words, the facts, what good looks like. Replaces the old notes; rewritten after each finished step, so a cut context loses nothing. For a person: my message in the task's chat, its first paragraph the overview in their list." },
+      for: { type: 'string', description: '"me" (default; with ask, the person of this chat), "person", a colleague or a person by name or id, or "team": the router picks who does it best now and says why.' },
+      doneWhen: { ...FIELD_SCHEMA.doneWhen, description: 'The outcome in one line: what exists or has changed at the end. Work for someone else carries it: only a named result can be owned.' },
       at: AT_PROPERTY,
       repeat: REPEAT_PROPERTY,
-      when: { type: 'object', description: 'Wakes its agent each time this changes, until the task ends; {} takes it off. One of: {page: url, part: "the words just before the value"}, {folder: path}, {mail: {from, subject}} in any connected mailbox, {notification: {app, from, text, phone}} on the person\'s phone, or {hook: true}, which returns a URL other programs call.' },
-      after: { ...FIELD_SCHEMA.dependsOn, description: 'The to-dos it waits for; it starts when the last of them ends. A new list replaces the old one.' },
-      waiting: { type: 'string', description: 'What it waits on, in one line, a name or task id first when it waits on them. This alone marks it waiting; "" ends the wait.' },
-      quest: { type: 'string', description: 'The quest it belongs to (a to-do\'s id means its quest), "none", or "new": this item is itself the quest, its title the goal, and its to-dos follow with quest: <its id>. Default the quest this turn began in.' },
+      when: { type: 'object', description: 'Wakes its agent at each change, until the task ends; {} takes it off. One of: {page: url, part: "the words just before the value"}, {folder: path}, {mail: {from, subject}} in any connected mailbox, {notification: {app, from, text, phone}} on the person\'s phone, or {hook: true}, which returns a URL other programs call.' },
+      after: { ...FIELD_SCHEMA.dependsOn, description: 'The to-dos it waits for; it starts when the last one ends. A new list replaces the old one.' },
+      waiting: { type: 'string', description: 'What it waits on, one line, beginning with the name or task id where there is one. This alone marks it waiting; "" ends the wait.' },
+      quest: { type: 'string', description: 'The quest it belongs to (a to-do\'s id means its quest), "none", or "new": this item is itself the quest, its title the goal, and its to-dos follow with quest: <its id>. Default: the quest this turn began in.' },
       priority: { type: 'string', enum: [...PRIORITIES] },
-      minutes: { ...FIELD_SCHEMA.minutes, description: 'How long a person needs for it; their calendar shows it.' },
-      effort: { ...EFFORT_PROPERTY, description: 'With for a colleague: the effort their work runs at from its first turn.' },
-      ask: { type: 'object', description: `How the person answers: {type: ${ASK_TYPES_TEXT}, …} with that type's fields (ui.help shows them). It stands under the notes in the task's chat, and their answer comes back there as their message. With a deadline and one option marked recommended, that option is taken when no answer came by then; that suits a pick I can undo.` },
-      status: { type: 'string', enum: ['open', 'waiting', 'done', 'dropped'], description: 'done or dropped closes it, a quest with everything in it; open ends a wait, and what is closed only a person opens again. waiting needs its line (waiting), which alone marks it.' },
-      result: { type: 'string', maxLength: 4000, description: 'Done: what came out, in a few lines the person reads. Dropped: why. On one I closed before, it replaces that result.' },
-      evidence: { type: 'array', items: { type: 'object' }, maxItems: 30, description: "What shows the result, each {label, ref, passed}: ref is a path, a link or a check's output. passed says whether a check passed on exactly this build or target; only a passed check shows as Verified." },
-      alsoHandled: { type: 'array', items: { type: 'string', maxLength: 300 }, maxItems: 20, description: 'Side work and fixes done on the way that the team should know, one line each.' },
-      fact: { type: 'string', maxLength: 500, description: "One decision or finding that later turns build on instead of reopening, in one sentence of up to 500 characters. It joins the task's facts (the newest 20 stay); on a quest its to-dos see it too." },
-      quiet: { type: 'boolean', description: 'true: it closes without a notice, when nobody waits to hear of it.' },
+      minutes: { ...FIELD_SCHEMA.minutes, description: 'How long a person needs; their calendar shows it.' },
+      effort: { ...EFFORT_PROPERTY, description: 'For a colleague: the effort of their work from its first turn.' },
+      ask: { type: 'object', description: `How the person answers: {type: ${ASK_TYPES_TEXT}, …}, the fields of each type in ui.help. Stands under the notes in the task's chat; their answer comes back there as their message. With a deadline and one option marked recommended, no answer by then takes that option: good for a pick I can undo.` },
+      status: { type: 'string', enum: ['open', 'waiting', 'done', 'dropped'], description: 'done or dropped closes it, a quest with everything in it; only a person opens it again. open ends a wait; waiting needs its line (waiting).' },
+      result: { type: 'string', maxLength: 4000, description: 'Done: what came out, a few lines the person reads. Dropped: why. On one I closed before: replaces that result.' },
+      evidence: { type: 'array', items: { type: 'object' }, maxItems: 30, description: "What shows the result, each {label, ref, passed}: ref a path, a link or a check's output; passed whether a check passed on exactly this build or target. Only a passed check shows as Verified." },
+      alsoHandled: { type: 'array', items: { type: 'string', maxLength: 300 }, maxItems: 20, description: 'Side work and fixes on the way that the team should know, one line each.' },
+      fact: { type: 'string', maxLength: 500, description: "One decision or finding later turns build on instead of reopening, one sentence of up to 500 characters. Joins the task's facts (the newest 20 stay); on a quest its to-dos see it too." },
+      quiet: { type: 'boolean', description: 'true: closes without a notice, when nobody waits to hear of it.' },
     },
     additionalProperties: false,
   },

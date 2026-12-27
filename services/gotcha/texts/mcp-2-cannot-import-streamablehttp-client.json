@@ -1,0 +1,27 @@
+{
+  "language": "en",
+  "kind": "gotcha",
+  "topic": "code",
+  "title": "mcp 2 (Python): ImportError: cannot import name 'streamablehttp_client' from 'mcp.client.streamable_http'",
+  "short": "Use streamable_http_client (with one more underscore). It takes no headers, timeout or auth: put those on an httpx2.AsyncClient and pass it as http_client. It gives back two values, not three.",
+  "way": "use streamable_http_client; headers go on an httpx2.AsyncClient",
+  "expected": "async with streamablehttp_client(url, headers=...) as (read, write, _) opens the connection.",
+  "got": "ImportError: cannot import name 'streamablehttp_client' from 'mcp.client.streamable_http'",
+  "why": "mcp 2.0 removed the old function. Changing only the name runs into the next two errors: TypeError: streamable_http_client() got an unexpected keyword argument 'headers', then ValueError: not enough values to unpack (expected 3, got 2).",
+  "fix": "import asyncio\nimport httpx2\nfrom mcp import ClientSession\nfrom mcp.client.streamable_http import streamable_http_client\n\nurl = \"http://127.0.0.1:8000/mcp\"\nheaders = {\"Authorization\": \"Bearer YOUR_TOKEN\"}\n\nasync def main():\n    async with httpx2.AsyncClient(headers=headers, timeout=httpx2.Timeout(30, read=300)) as http:\n        async with streamable_http_client(url, http_client=http) as (read, write):\n            async with ClientSession(read, write) as session:\n                await session.initialize()\n                print(await session.call_tool(\"add\", {\"a\": 1, \"b\": 2}))\n\nasyncio.run(main())\n\nWithout headers of your own, streamable_http_client(url) is enough. With your own client keep the timeout: a bare httpx2.AsyncClient stops after 5 seconds, too short for this connection. It must be httpx2; a client from httpx is accepted without an error, and messages the server starts by itself then do not arrive.",
+  "check": "pip show mcp   Version 2.x is this case.",
+  "applies": "mcp 2.0.0 and later for Python. Run on 2.0.0 and 2.4.1, Python 3.12, Linux.",
+  "how": "did",
+  "sources": [
+    "https://py.sdk.modelcontextprotocol.io/v2/migration/",
+    "https://github.com/modelcontextprotocol/python-sdk/blob/v2.4.1/src/mcp/client/streamable_http.py"
+  ],
+  "missing": "What a client from httpx loses comes from the migration guide. We saw that it is accepted and that a normal call works with it, not what is missing.",
+  "tags": [
+    "mcp",
+    "model-context-protocol",
+    "python",
+    "httpx2",
+    "since:2026-07"
+  ]
+}

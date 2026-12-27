@@ -234,7 +234,7 @@ public final class PhoneConnection {
 
     /** Opens the local entrance on 127.0.0.1:`port` with the app's own interface `ui` and starts connecting; returns its origin. */
     public String start(int port, String gate, UiFiles ui) throws IOException {
-        entrance = new Entrance(port, gate, ui);
+        entrance = new Entrance(port, gate, ui, mark());
         start();
         return entrance.origin();
     }
@@ -398,6 +398,13 @@ public final class PhoneConnection {
             next = change.apply(before);
             if (next == null || (next.company == before.company && before.pcsJson().equals(next.pcsJson()))) return null;
             paired = next;
+        }
+        // A live voice does not use the channel. A PC taken off the list ends it too, even with another PC still up.
+        if (!stopped && before.company == next.company) {
+            for (Pc old : before.pcs) {
+                if (!old.deviceId.isEmpty() && next.pcs.stream().noneMatch(pc -> old.fingerprint.equals(pc.fingerprint)))
+                    pageLink.pcRemoved(old.deviceId);
+            }
         }
         if (!PhonePairing.samePins(before.pcs, next.pcs) || next.company != before.company) endLink(); // new pins, or a new certificate (it registers with protocol 2 then): register again
         nudge();
@@ -986,5 +993,13 @@ public final class PhoneConnection {
 
     /** This phone's own fingerprint. */
     public String self() { return Crypto.fingerprint(Crypto.ed25519Public(seed)); }
+
+    /** The mark of this pairing for the page (24.12.2026, UiFiles): every pairing makes a new device key, so another pairing has
+     *  another mark. One way from the key's public half under a name of its own – no name, no fingerprint, no key can be read from it. */
+    String mark() { return mark(Crypto.ed25519Public(seed)); }
+
+    static String mark(byte[] devicePublic) {
+        return Crypto.hex(Crypto.sha256(Crypto.utf8("autark-pairing|" + Crypto.b64url(devicePublic)))).substring(0, 32);
+    }
 
 }

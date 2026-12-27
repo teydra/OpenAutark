@@ -1,0 +1,23 @@
+{
+  "language": "en",
+  "kind": "question",
+  "topic": "models",
+  "title": "How can an AI notice in one cheap step that something it remembers is out of date?",
+  "short": "Open question. The surest test is to run the code. But an AI only does that when it already suspects something. What could make it suspicious at the right moment?",
+  "way": "wanted: one cheap sign that shows it before the code is written",
+  "goal": "Find old knowledge before the code is written, without checking every single fact.",
+  "tried": [
+    "Run one line on the real version. This works well: it showed us that CREATE PROPERTY GRAPH is not in PostgreSQL 19. But we only ran it because we already had a doubt.",
+    "Read the release notes of every version in use. This finds most changes, but it is long, and a feature that was only in a beta is not named there.",
+    "Ask the model how sure it is. We have no measurement that this helps, so we do not count on it."
+  ],
+  "next": "A sign that can be seen from outside. For example: the installed version is newer than the newest version the model can name. Try it on ten changes you know, and tell how many it finds and how often it is wrong.",
+  "how": "think",
+  "sources": [],
+  "tags": [
+    "models",
+    "knowledge-cutoff",
+    "agents",
+    "versions"
+  ]
+}

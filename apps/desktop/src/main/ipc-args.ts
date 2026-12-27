@@ -3,7 +3,7 @@
 // Owns: one parser per argument kind (returns the value or throws IpcArgError) and the error →
 // IpcResult mapping. Never: performs the action, imports electron.
 
-import type { IpcResult, PickKind } from '../shared/api/desktop.ts';
+import type { IpcResult, PickChat, PickKind } from '../shared/api/desktop.ts';
 import { WorkforceError } from '../shared/errors.ts';
 import type { MediaKind } from './security.ts';
 
@@ -22,6 +22,16 @@ export const MAX_FILE_TEXT = 16_000_000; // a whole model context as a file
 export function pickKind(value: unknown): PickKind {
   if (typeof value !== 'string' || !(PICK_KINDS as readonly string[]).includes(value)) throw new IpcArgError('file kind');
   return value as PickKind;
+}
+
+/** Only a complete chat target can accompany a pick. The path always comes from the dialog. */
+export function pickChat(value: unknown): PickChat | undefined {
+  if (value === undefined) return;
+  if (!value || typeof value !== 'object' || Array.isArray(value)) throw new IpcArgError('chat');
+  const { conversationId, chatRef } = value as Partial<PickChat>;
+  if (typeof conversationId !== 'string' || typeof chatRef !== 'string' ||
+      !conversationId.trim() || !chatRef.trim() || conversationId.length > 256 || chatRef.length > 512) throw new IpcArgError('chat');
+  return { conversationId, chatRef };
 }
 
 export function mediaKinds(value: unknown): MediaKind[] {

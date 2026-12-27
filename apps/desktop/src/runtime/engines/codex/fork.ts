@@ -10,8 +10,8 @@
 // Choices: through the parent's turn that split (lastTurnId, when the executor recorded it – native-turns.ts), so a parent
 // turn that runs meanwhile stays out; never ephemeral (a worker may outlive an idle app-server – an ephemeral thread is gone
 // with its process); never attachToSource (it would block deleting the parent: session sweep, Forget); no instruction
-// overrides (the parent's instructions and prefix stay – the worker's identity travels as its first turn's
-// <live> block, engine.ts); the thread settings a resume gets (the lean config, helper-thread.ts; read-only and untrusted, isolation.ts); the worker's model when given (another model of the account is
+// overrides (the parent's instructions and prefix stay – the worker's identity travels in its first turn's
+// live context, engine.ts); the thread settings a resume gets (the lean config, helper-thread.ts; read-only and untrusted, isolation.ts); the worker's model when given (another model of the account is
 // allowed – the cache may be lost; correctness first).
 // Owns: those params and the answer check. Never: starts a turn, touches the parent thread or reads CODEX_HOME files.
 

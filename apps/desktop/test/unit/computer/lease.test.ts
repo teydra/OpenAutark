@@ -122,7 +122,7 @@ test('two agents: the second one\'s pointer and keyboard steps are refused while
   const swapped = await r.computer.act({ ref: 'e5', action: 'click', caller: ben, settleMs: 0 });
   assert.equal(swapped.action, 'invoke', 'Ben\'s click on a button runs as its invoke');
   assert.match(swapped.note ?? '', /^Ran invoke instead of click: Ada is using the mouse and keyboard, so this step used the element's own invoke action and left the mouse alone\./);
-  assert.deepEqual(r.helper.calls.slice(benSave).map((call) => call.args.action), ['set_value', 'invoke']);
+  assert.deepEqual(r.helper.calls.slice(benSave).filter((call) => call.op === 'act').map((call) => call.args.action), ['set_value', 'invoke']);
 
   // Ada goes on; a linked PC's agent with the same id is someone else.
   await r.computer.click({ x: 5, y: 5, caller: ada, ...instant });
@@ -167,7 +167,7 @@ test('each agent has its own refs: another agent\'s later read can never change 
   assert.equal(r.computer.elementRect('e2', ada)?.[0], 10, 'anchors read the caller\'s own observation');
   assert.equal(r.computer.elementRect('e2', ben), undefined);
   await r.computer.act({ ref: 'e2', action: 'invoke', caller: ada, settleMs: 0 });
-  assert.equal(r.helper.calls.at(-1)!.args.expectName, 'Save', 'Ada\'s ref still expects what Ada saw (the helper refuses a renamed element)');
+  assert.equal(r.helper.calls.filter((call) => call.op === 'act').at(-1)!.args.expectName, 'Save', 'Ada\'s ref still expects what Ada saw (the helper refuses a renamed element)');
   await assert.rejects(r.computer.act({ ref: 'e2', action: 'invoke', caller: ben }), /Unknown ref "e2"/, 'Ada\'s ref is not Ben\'s');
   // Without a caller (internal calls) the shared default table works as before.
   const plain = await r.computer.uiTree({ window: 77 });

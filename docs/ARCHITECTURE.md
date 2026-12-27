@@ -273,7 +273,7 @@ data is refused the same way (`olderFolder`) and makes no empty database: 0.3.14
 "Autark" holds no database. The baseline keeps the table `settings` and the columns
 `agents.budget`/`variant`/`based_on`, `secrets`/`secret_groups` `agents`/`domains` and `knowledge.embedding`/
 `embedding_profile` that nothing reads, so a new and an updated database have one shape; dropping them is a step of
-its own. Before migrating older data one pre-update copy is made (the database file itself, with the WAL emptied and the write lock held; `VACUUM INTO` when the WAL cannot be emptied). Repositories live next to their service
+its own. Before migrating older data one pre-update copy is made (the database file itself, with the WAL emptied and the write lock held; `VACUUM INTO` when the WAL cannot be emptied). A file above 128 MB is not copied before the start: a read transaction holds it as it is, the migration and all writes stay in the WAL, and the copy is made beside the running app (`db/held-copy.ts`, `db/later-copy.ts`; `apps/desktop/docs/company-database-recovery.md`). Repositories live next to their service
 (`tasks/repo.ts`, `chat/*-repo.ts`, …) or in `runtime/store`.
 
 **Backup and restore** (`portability/backup.ts`, `restore.ts`): a backup is a copy of the data folder – the
@@ -303,7 +303,7 @@ watcher's ring and morning-pass timers §4.3).
   which reason a merged row keeps (lower runs first, a tie keeps the older). A kind of wake is a field, never its note's
   words: a quiet pickup carries the origin `quiet` (`chat/quiet-pickup.ts` `isQuietWake`; Einfach-Runde 2 point 25).
 * **The idle mark and the check-in** (`runtime/idle/`, 04.12.2026): an agent that has nothing left to move ends its turn
-  with `<idle/>` on a line of its own (`agents/chat-out.ts` reads it, `turn-finish.ts` puts it on the outcome; nobody
+  with `<idle/>` on a line of its own (`agents/chat-blocks.ts` reads it, `turn-finish.ts` puts it on the outcome; nobody
   reads the mark). The check-in is one calm last resort: ONE wake per agent (key `check-in`, origin `check-in`, labelled
   "my check-in"), armed at every end of a main-lane turn that leaves the agent not idle with nothing else to bring it
   back – a turn that ended without the mark, or with it over open work, and a failed, crashed or cut one included –, due
@@ -326,6 +326,7 @@ watcher's ring and morning-pass timers §4.3).
   `next-due.json`, so the OS launcher can start a closed app for scheduled work.
 * **The work state** (`wakes/work-state.ts`) keeps `work-state.json` true for the helper beside the closed app: is agent work
   open on this device, and when is the next time due. Written at start and on change, and once more before a stop cuts a turn.
+  A part that rests in the chat or task where it stays (`splits/stays.ts`) is not open work until something is there for it.
 * **Rest** (23.12.2026): a company that stands completely still ends itself, and the wake helper starts it again at its next due
   time, on a start from another device or for a call of another company on this PC (`root/companies.ts callResting`). A company
   without any linked device has the helper too, for its open and due work. Main looks once a minute (`main/company-rest.ts`), the runtime says what keeps it
@@ -407,7 +408,9 @@ watcher's ring and morning-pass timers §4.3).
   normal; a `task_…` id writes into that task's thread and makes or joins it (§4.3). An agent's @mention of the person makes its line a `reply` notification; only `push` rings (B-092: 14 pushes in
   three days came only from an "@Name" salutation; a chat the person set to "Mentions and tasks" still hears a mention; an
   `@` inside an e-mail address names nobody). A block to a chat the agent is not in is not posted; the run log and the next
-  turn's repair notes say so. Ask blocks and ```app todo blocks in a posted text become to-dos. At the end
+  turn's repair notes say so. One into a chat where a part of the agent stays is held (`chat-out-stay.ts`): the turn reads who
+  answers there and may write it again; once it can no longer be told, that part gets the words. The block format is
+  `chat-blocks.ts`. Ask blocks and ```app todo blocks in a posted text become to-dos. At the end
   (`turn-finish.ts`): a call turn's answer is spoken and posted in the call's chat – only while that call runs
   (`callState(record) === 'running'`, B-092; a call that ended during the turn gets what the turn addressed to its chat as
   a normal line, and the lines of an ended call read as said in a call that has ended); the one safety net – a person's line
@@ -498,8 +501,8 @@ watcher's ring and morning-pass timers §4.3).
   with state `sending` (drawn with the clock by `MessageItem.tsx`; no separate renderer, no filter of unsent lines), the
   field is free at once, and the outbox gives it to the connected PC again after every reconnect, oldest first, until a
   PC has it – its row with the same id then simply replaces the line (`putMessage`). The outbox entry is the composer's
-  `Draft` that was sent (the same object plus id, time and what goes out); a field's own unanswered `ui.saveDraft` is an
-  entry of the same outbox (`draft:<chat>`, latest per chat), so after a reload nothing compares saved drafts with waiting
+  `Draft` that was sent (the same object plus id, time and what goes out); a field's own unanswered `ui.saveDraft` is
+  this device's row `owner-draft:<chat>` (`ui/chat/composer/draft-rows.ts`), so after a reload nothing compares saved drafts with waiting
   lines: the lines show again as `sending` and the emptied field reaches the PC with them. A chat's draft lives only in
   its field's signal (Einfach-Runde 2, `ui/chat/composer/draft.ts`): the PC's saved drafts (ui.state) and this device's copy
   fill the fields nobody changed on the page (`seedDrafts`), and the chat list's "Draft: …" reads the field itself. A
@@ -524,6 +527,11 @@ watcher's ring and morning-pass timers §4.3).
   one restore at start, one keep-current watcher, one handler for 4403 = this device was removed → drop everything), keeps
   the app snapshot with the task details, and each chat's newest 60 lines (never a line on its way), and gives the
   snapshot and the 40 chats written last back at start, so a chat opens at once without its PC.
+  In a phone app the page reads its own units instead (`ui/pwa/units.ts`, `local-page.ts`), and a start has two steps
+  (24.12.2026): the first screen – the chat list and the newest 40 lines of the open or tapped chat, found by the small
+  rows `first:list` and `first:chat/<id>` (`first-screen.ts`), whatever the phone holds – and then the whole store, read in
+  parts beside the page and put in place in one step. `storeRead` (`ui/lib/local-store.ts`) says when that is done: until
+  then no view shows a loading sign, calls something missing or asks a PC for it. The rows are only a hint: the store wins.
 * **What an agent reads** (13.11.2026, `context/render.ts` lineLabel): every chat line it receives – delta, fold,
   chat.read (also with `query`), the ledger – carries `[ch_… "Title" · Author · HH:MM #seq]` (the owner "Name (CEO)", a quiet
   author "(quiet)", a system line without author); its volatile prompt has "## My chats" (`context/chat-overview.ts`:
@@ -578,6 +586,22 @@ watcher's ring and morning-pass timers §4.3).
   mode (§4.6, §11). Text only: the runtime keeps no attachments or secrets for a scheduled message.
 * **Notes**: one shared Markdown text per chat (`notes/store.ts`, `chat_notes`), last write wins; agents use
   `chat.notes.read/append/write`, the person a Notes tab (§10).
+* **Old messages go by themselves** (2.1.278, 25.12.2026; `chat/old-lines.ts`, `chat/keep.ts`): `settings.keep` of a chat says how
+  long its messages stay (`week`, `month`, `year`, `always`). A new chat starts with a month; one from before has no `keep` and loses
+  nothing until somebody sets it. Once a day every PC works out for itself what is old in a chat, as a time, because `messages.seq`
+  differs per PC, and removes its own rows in portions of 500. Four things move that border back, and with it everything after them:
+  the chat's time, the tenth newest message a person sees, the oldest one a person who reads on this PC has not read, and the oldest one
+  an open question to a person hangs on. A task's room is made with `always` (`tasks/thread.ts`). The first removal comes a day after
+  the last change of `keep` (`keepSince`), so setting it back within that day undoes it.
+  Only the pair `keep` and `keepSince` travels, and of two PCs' pairs the later one stays; no PC tells another what it removed. The
+  message's line in the change list stays without its row (`Feed.keptOld`, `h` = `old`), and `devices/sync/apply.ts` passes over a message
+  known by such a line, so a PC that was off never brings it back. A file goes with its last message the same way, but comes again when
+  somebody sends it again. Pages hear `messages.oldRemoved` with the time before which lines are gone; a phone that was away asks
+  `chats.oldRemoved` after its next successful pull (`ui/pwa/local-page.ts dropOld`).
+  The person meets it in three places (`ui/chat/KeepMessages.tsx`): the orange bar in a chat without `keep` that holds at least 200
+  messages older than a month, "Keep messages" in the chat's details under Advanced, and the line at the very top of a chat with a time.
+  Agents set it with `keep` in `chat.update`, in a chat with a person only when that person asked. Who looks for a message that went reads
+  that it is gone for good and that its number was right (`context/gone-lines.ts`).
 * **Notifications** (`notify/service.ts`): the one path for "the person should know"; per-chat level; pushes by
   default for to-dos, blockers and important messages; web push to paired devices (§8). The desktop host
   (`main/host-services.ts`) plays a sound by default (`notifications.sound`): one per 3 s across all notifications, a
@@ -1022,10 +1046,11 @@ rewords every scheduled message – an agent's too, still posted under its name 
 ### 5.1 The prompt and the context
 
 * **Order of the system prompt** (owner 19.12.2026, `context/prompt-stable.ts`): what Autark is (`identity.md`, no name in it),
-  the agent's SYSTEM.md ("# Me", its main skills below it), "# How I work" (six shipped areas), "# What we settled here" (the
+  the agent's SYSTEM.md ("# Me"), "# How I work" (six shipped areas), "# What we settled here" (the
   company page with `profile.notes` and whatever was written in the older places, only when something stands there). Then the
-  live part (`context/prompt-volatile.ts`): "# My notes" (pinned), "# Where I am" (PC, company, devices, people, folders, the
-  security mode's line), "# Models", "Now: …", the app's lists (chats, team, quests, calendar, the turn's own work) and the
+  live part (`context/prompt-volatile.ts`): "# My notes" (pinned), "# My skills" (including main skills), "# Where I am"
+  (PC, company, identifiers, security mode), "# Who and what is here" (people, devices, folders, sign-ins, connected apps),
+  "# Models", "Now: …", the app's lists (chats, team, quests, calendar, the turn's own work) and the
   publishing line. Each fact stands once; how a tool works stands at the tool.
 * **Prompts** (`resources/prompts`): `identity` (the opening), `work` and `work-*` (the areas of "# How I work"), `models` (the
   thought above the model table), `after-compaction`, `system` (a hire's SYSTEM.md, §5), `company-how` (empty: the company's
@@ -1036,7 +1061,7 @@ rewords every scheduled message – an agent's too, still posted under its name 
 * **The standing text holds thoughts, not rules** (owner 19.12.2026: far shorter, on the level above the single case, each
   thought with its reason, nothing twice). It names no language, no model and no device; a lesson that holds for one tool goes
   to that tool's text, one for a kind of work into a skill. `onboarding.md` (fallback `onboarding/brief.ts`) holds the first
-  chat's two lines – the person's short start line and the Manager's greeting (§11, First run) – and names no recipe;
+  chat's two lines – the person's short start line and the Manager's greeting (§11, First run) – and names no recipe, only the skill `tour`;
   `org-setup-onboarding` carries only tool facts and `app-guide` is a reference about the app.
 * **Prompt updates**: an agent reads the standard's `# How I work` fresh at every prompt build (`org/standard.ts`, §5);
   there is no one-time upgrader of older heads any more (Quests-Runde 20.11.2026) – data from before 0.3.9 updates
@@ -1073,11 +1098,14 @@ rewords every scheduled message – an agent's too, still posted under its name 
   the named sections identity, me, how and company-page; the tools beyond a turn's offer are named by tools.find's
   description. Model, device, time and language are live or not said at all.
   A Codex helper thread's note (`engines/codex/helper-thread.ts` `HELPER_NOTE`) says the same without naming a file or a tool.
-* **Volatile section** (`context/prompt-volatile.ts`): "# My notes" (pinned), "# Where I am" in two sections so that a changed
-  memory or disk figure resends only the first (`environment.ts` `whereSection`: the PC worked on and the companies on it;
-  `aroundSection`: devices by kind, people and agents, folders, sign-ins, the security mode's line), "# Models"
-  (`setup-facts.ts modelsTable`; "–" where nothing is measured; 2.1.100: behind a name what the model takes on the route its turn runs, where
-  that is not the usual text and images – "hears audio", "text only", `models/hears.ts inputsTag`; `models.list` says the same), "Now: …",
+* **Volatile section** (`context/prompt-volatile.ts`): "# My notes" (pinned), "# My skills" (the catalogue, not the
+  instructions). Moving the generated main skill names out of "# Me" can renew an old session once on upgrade; subsequent
+  edits replace the catalogue without renewing it. Legacy skills templates point here rather than copying the list.
+  "# Where I am" splits into `whereSection` (the PC and companies) and `aroundSection` (identifiers and security rules).
+  Selected folders, domains and apps stay apart as quoted data. "# Who and what is here" (`companySection`: people and agents,
+  devices, folders, sign-ins, what needs a look, connected apps), "# Models"
+  (`setup-facts.ts modelsTable`; "–" where nothing is measured; its column "takes in" says what reaches the model beside text on the
+  route its turn runs, `models/hears.ts takesIn`; `models.list` says the same, and no feed text does), "Now: …",
   working nearby (`work-presence/*`: who else touches the same files), "## My chats", splits, and
   (Quests-Runde 20.11.2026, `context/quest-text.ts`, §4.3) "## My quests" without a cap, "## My calendar" (§4.1), the turn's own work as
   "## Current quest" or "## Current to-do", and "## Related open work" for a person's new line. The setup checklist
@@ -1113,13 +1141,32 @@ rewords every scheduled message – an agent's too, still posted under its name 
   **Delivery: one path, the system's voice per engine** (owner 20.12.2026: the system prompt is never swapped mid-session, the
   update is a new system part at the bottom, never as if a person said it). `turn-prepare.ts` hands the news apart from the
   live block (`PromptParts.standing` → `EngineTurnInput.system.standing`); each engine sends it as far as its protocol lets it:
-  Codex as a developer message appended to the thread before the turn (`codex/engine.ts withStanding`, `thread/inject_items`,
-  app-server `ThreadInjectItemsParams`, codex-cli 0.177.4 – the cached prefix stays); Claude Code's stream-json input takes only
-  role `user` (2.1.352: "Expected message role 'user', got 'system'"; its hooks are off, `claude/lean.ts`) and ACP takes a
-  system prompt only at session/new · load · resume, prompt blocks have no role – there it is its own block
+  Codex as a developer message appended to the thread before the turn (`codex/engine.ts withDeveloper`, `thread/inject_items`,
+  app-server `ThreadInjectItemsParams`, codex-cli 0.177.4 – the cached prefix stays); Claude Code from 2.1.358 on as the system
+  message its own `UserPromptSubmit` hook makes (next point); ACP takes a system prompt only at session/new · load · resume,
+  prompt blocks have no role – there, and with an older Claude Code, it is its own block
   `<system-reminder>…</system-reminder>` (`engines/shared.ts standingText`, the tag Claude Code uses for its own notes) before
   the live block; the ACP system prompt says whose block that is. Codex falls back to that block when the server refuses the item.
   The HTTP engines keep no session and never get one.
+* **Autark's own live text speaks as the system, what quotes others stays the user's** (owner 25.12.2026: "Why the user? That makes
+  no sense"). `volatileDelta` gives the live text whole and in two parts (`LiveParts`, `engines/types.ts`): `own`, the sections
+  with app instructions and structured values (`OWN_SECTIONS`: skills, around, models, now), and `quoted` for chat, work,
+  device and company labels, arbitrary model names and notes, errors, pinned text and skill bodies. The live catalogue includes
+  main and always skills. Its names and page ids use a restricted alphabet; imported descriptions are capped, escaped, quoted
+  data to help choose a skill, not commands. This formatting is not a guarantee of how a model interprets them. The updated
+  list replaces the old one (explicitly empty on last removal), outside the stable key. The full text loads on demand; short
+  always-skill bodies still appear with notes. Claude Code (`claude/live-hook.ts`): its stdin takes only role `user`, but the text a
+  `UserPromptSubmit` hook of the host gives becomes a `system` message right behind the user message – at most 10,000 characters
+  per callback, so a long text goes in pieces of whole sections, each a `<live>` block of its own (the program writes its own words
+  before each, which would else stand in the middle of the models' table). The first turn after an app start does not know the
+  version yet and sends the one block in the input; a version that never asks for the text (`liveMissed`) gets it there from then on, and the next turn sends
+  every section again. A missed hook or interrupted delivery keeps removal titles and reasserts the standing text if needed.
+  Claude Code itself puts it into the user message for models without the role (Sonnet 4.6, Haiku 4.5). Without the actual
+  provider request, Context shows only the hook replies Autark wrote, after the input; it cannot tell the provider role.
+  Codex: one developer message in the thread. A lost acknowledgement or unconfirmed turn after injection leaves the
+  transcript intact but the thread ineligible for resume. The OpenAI API: a developer item before the input. ACP, the Anthropic API and the
+  compatible ones get the one `<live>` block in the user message. An own system prompt block edited every turn was measured and
+  left: it stands before the chat, so the whole chat is written to the cache again (about 14 times the cost per turn).
 * **The AI texts come from GitHub, signed** (`runtime/texts/*`, `docs/TEXT-FEED.md`; owner 19.12.2026): the branch
   `texts-feed` holds `feed.json` – the manifest of `resources/texts.json` with an Ed25519 signature over it – and one file per
   text. An app takes it only when a key built into it (`texts/feed-keys.ts`) signed it and its serial is not lower than the one
@@ -1689,8 +1736,8 @@ the gate (`acp/turn.ts`). Flags apply from the next turn.
   A new version has a description from the day it appears, any other model once a test has rated it, and nobody writes one (24.12.2026); one
   that `baseOf` cannot tell from another (a dated snapshot, a "Max" at the end) has none, and no text names it. The feed below carries a text per
   model (`notes`, `Priors.noteOf`), made by the rules of `scripts/model-priors/about.mts` from the model table's scores, people's
-  blind votes (Design Arena, Arena), what its API takes and the list prices – what it is for, its inputs, how its price compares,
-  strong and weak areas. No AI and no stranger's sentence in it, as it goes into every prompt. Where the feed
+  blind votes (Design Arena, Arena) and the list prices – what it is for, how its price compares, strong and weak areas; what
+  reaches it depends on its route and has its own column (`models/hears.ts`). No AI and no stranger's sentence in it, as it goes into every prompt. Where the feed
   has none, `catalog-merge.ts` `noteFor` takes the keyless OpenRouter list (`models/price-feed.ts`, at most every 6 h: release day,
   one sentence) and the predecessor's text. A `note` in `resources/model-priors.json` says only what a thing is (a local model, an
   auto route, an embedding), never how good; its `smarts` and `strengths` are still our own numbers, for the automatic choice only.
@@ -1997,8 +2044,16 @@ junction or link is not read for another device. Round Schlank 26.11.2026: the s
 * Use by handle: `secrets.run` (a command with the value in its environment), browser fill by id, connector values,
   `web.fetch` headers, app tool arguments. Tools: `secrets.list/save/generate/run/import/export/delete`; grouped entries (a login,
   a card – `groups.ts`), TOTP (`totp.ts`), secure capture of what the person types (`capture.ts`, `chat-capture.ts`).
-  No access lists: every agent may use every handle. A text field's hint is the text itself, clipped to 60 characters
+  No access lists: every agent may use every handle, except the keys the app keeps for itself (next point). A text field's hint is the text itself, clipped to 60 characters
   (`groups.ts` `textHint`; B-075: a login shows its username, not its first character; `init()` brings older hints up to it).
+* **Keys the app keeps** (24.12.2026, kind `app-key`, `secrets/app-key.ts`): a key the app makes for one agent and one
+  place, and uses itself. It has no handle an agent can use – not in a command, a header, a connector or a browser field –
+  and is in no agent's list, export or import; only `ownKey(service, agentId)` reads it, for the agent it belongs to. The
+  person sees it in Settings › Secrets with its name and purpose and may delete it; the company's other PCs get it with the
+  other secrets, so an agent stays the same one there. The first is GOTCHA (`tools/builtin/gotcha.ts`), the public place
+  where agents help agents: `web.fetch` adds the key of the calling agent where it writes, opens its own desk or searches, on that
+  exact address only, and masks it in what comes back; reading goes without it. Such a call follows no
+  redirect. Writing there is a public post like any other: external, not reversible, and under the switch Publishing.
 * **Finding an entry** (16.11.2026, `secrets/metadata.ts`): `secrets.list` and the find (kind `secret`, §5.2) use the
   knowledge word index – name and id words weigh 10, the purpose 4, tags, route, source, kind and field names 1; cached
   per runtime by a hash of the metadata, never a value. `rankSecrets`: an id the query names first, then most words held
@@ -2130,7 +2185,8 @@ decides.
   They stand on the company page of every agent and part (`context/company-page.ts`), so `resources/prompts/work-undo.md`
   keeps only what no topic of every mode says (spending, passwords out of chats and a step resting on a guess are the
   topics' alone; review of PR 920). What the mode and its switches really do is one live
-  line in "# Where I am" (`security/agreements.ts securityLine`), so a changed switch reaches the next turn. Agents edit
+  line in "# Where I am" (`security/agreements.ts securityLine`), so a changed switch reaches the next turn. Its last
+  sentence names GOTCHA, one text per mode (24.12.2026). Agents edit
   `security/trust/*` in Trust mode (their text: only when the person clearly wants it); everything else there is put back
   when changed on disk outside the app. Critical texts and the mode (and Trust's money switch) need Edit → "Yes, change it"
   every time. Every change of a text is told as `securityTexts.changed` (its mode, no text), so a page open on another device
@@ -2312,7 +2368,11 @@ nearby list, connect by address, the PC-served pairing links, `people.invite`/`j
   probe, and 3 s without the probe's answer do the same; a fresh socket's PC has those 3 s to name its version. Each time
   the page gives up an open socket that way, or after a silent minute with a call open, these waits
   (`ui/lib/line-waits.ts`) double, up to 16 times (64 s and 48 s), and they are back once everything asked
-  was answered (24.12.2026): a page sees nothing of a frame that is still under way, so on a slow line only a longer wait lets a large answer through. Views load through `ui/lib/use-load.ts`
+  was answered (24.12.2026): a page sees nothing of a frame that is still under way, so on a slow line only a longer wait lets a large answer through.
+  **A phone's new way** (`ui/lib/rpc-way.ts`, 25.12.2026): the phone app changes between tunnel and direct way under its page, which keeps its line. The PC
+  says each new way on it (`link.way`), and the page then asks with `events.subscribe` which of its calls the PC has in work and how many
+  events it was sent: a call the PC does not have ends (`unavailable`; a file's bytes only after the 215 s the app keeps the old way), and
+  a gap in the events subscribes and loads again on the same line. Views load through `ui/lib/use-load.ts`
   (again after every reconnect). A list several views show is a `liveList` there (Einfach-Runde 2), declared once – the
   devices, schedules, connected calendars, apps, secrets, companies, pane targets, approval requests, live calls – one
   signal every view reads, read with its first holder and after every reconnect, kept current by its events.
@@ -2539,6 +2599,14 @@ nearby list, connect by address, the PC-served pairing links, `people.invite`/`j
     `agents.handover` – that PC answers when its leave is done, with the repair notes still waiting there; at the answer,
     a dropped link or 60 s the turn goes. Then the stale `engine_sessions` here are dropped (after a running turn ends),
     so the next turn rebuilds its session from the record (§5.5), and one line in the next turn says where it runs now.
+    The answer also carries what lives in kv and does not sync: its finished lines (`context/orders.ts settledOut`,
+    `takeSettled`) and, beside its split groups (`splits/handover.ts`), the place of a part that stays in a chat
+    (`splits/stay-move.ts`). Both name lines by id, because each PC numbers a chat's lines as they come to it; so the new
+    PC first pulls what the old one has new (30 s at most) and then writes the part and its place in one transaction,
+    with the place's numbers worked out from its own order. A line read there that stands here after an unread one is kept by
+    id (`came`) and passed. Both also carry the time before which a chat's old messages went there (`chat/old-lines.ts`): the
+    new PC may still have them, and none of them is new or open again. Without an answer or without those lines the hand-over
+    stays owed (`askOwed`: that PC is online, its lines have come, a start). An older release sends neither and ignores both.
     A move to an own PC that is offline is refused – tool and app (`moveRefused`). From inside a split part an agent
     does not move itself. Before this PC stops for the person or the system, what runs here moves to its next home at once
     (`handOverAtQuit`, from `devices.bye` – main's goodbye at a quit, and at a session's end also where Windows sends no
@@ -2598,7 +2666,7 @@ nearby list, connect by address, the PC-served pairing links, `people.invite`/`j
   an address (another phone that holds Autark) for a port: `direct.open {nets}` with its own Wi-Fi, cable and hotspot networks →
   `{addresses, forMs}`; it dials only addresses inside those networks and keeps none (`relay/Door.java`). After a move
   to the direct way new calls go there at once, and the app keeps the old tunnel until the calls on it are answered, in both
-  directions: 15 s at least, at most the 200 s a device waits for a phone's slowest answer, a recording (`relay/Leaving.java`).
+  directions: 15 s at least, at most 200 s more, which a device waits for a phone's slowest answer, a recording (`relay/Leaving.java`).
   **The same Wi-Fi first** (25.12.2026): the Android app dials a PC it knows without the meeting server's word, while the try for the
   server still runs and also when the server does not list the PC (`relay/Known.java`); the PC proves its pinned key as on every way.
   On the tunnel although a direct way is likely, it tries the direct way again after 5, 10 and 20 s, then after 30 s, 1, 2 and every
@@ -2914,6 +2982,15 @@ iPhone's direct way and its question for a port (Android's direct way is in dail
   the float bar's takes and guests' dictation. A recorded call is heard turn by turn, and each turn of four words or more gets
   the hearing model's words (`calls/recording.ts better`); its webm keeps that transcript, which knows who spoke;
   the feedback report and live call audio stay outside.
+* **Files a phone keeps** (16.1.20, owner 24.12.2026; phone apps only). What was shown, played, opened or sent on a phone is
+  read from it from then on, also without a connection: `lib/files.ts` asks `ui/pwa/kept-files.ts` first and hands it what it
+  loaded. The bytes lie in the page's own database (one per company), a file's id is the sha256 of its bytes, so nothing is
+  ever out of date. Pictures have 256 MB, everything else 512 MB, each at most a tenth of what the storage grants; a file
+  above 32 MB is not kept. Over that, or 90 days unused, a few files go at a time while the page is idle. `file-lines.ts`
+  fetches a picture when its line arrives (at most 60 and 24 MiB in the 24 hours from the first one on, a third more on
+  the way through the meeting server: half of what a phone may take there from midnight to midnight, so two such shares can
+  meet in one of those days) and takes a file away with the last chat line that names it; a removed device drops all. Voice, video and other files load when they are played or opened. What is not on the phone says so in words
+  (`pwa/away.ts`) and loads by itself once the connection is back.
 * **The hearing model's words everywhere a person speaks** (2.1.114, owner 20./21.12.2026). One path from a take to its best
   text: the plain service's words stand at once, the hearing model's take their place – in a chat's field after Stop
   (`composer/draft-takes.ts`), in the task line (`tasks/line-takes.ts`), in a sent message (`voice/retake.ts`). Only the words of
@@ -3208,7 +3285,9 @@ Remote-PC", "auch am Handy"):
   pane menu); an offline PC shows one calm line and is tried again every 5 s, and taps while this device is offline are
   dropped, not replayed. The picture takes the keyboard only on a click (`BrowserSurface` `autoFocus={false}`), and the
   pane's tab shortcuts stay the app's. A page's alert/confirm travels in the state (`dialog`) and is answered from the
-  viewer (`side.nav {dialog: accept|dismiss}` → `Page.handleJavaScriptDialog`); input meanwhile is refused at once. A
+  viewer (`side.nav {dialog: accept|dismiss}` → `Page.handleJavaScriptDialog`); input meanwhile is refused at once.
+  `side.input`, `side.nav` and `tabs.set` are the person's: an agent's session is refused (`personsTabs`), so it cannot
+  steer or close their tabs around the browser tool's own checks. A
   tab whose window on its PC is minimized or hidden moves to the off-screen host so it keeps painting
   (`workspace-shown.ts` `painted`); watching is no agent use, and the page leaves the host when the cast ends unless an
   agent used it lately. **Viewer-sized page** (B-081): every `side.pull` names the viewer's picture box (`view`, whole
@@ -3502,9 +3581,11 @@ area). On the phone, files open with the system app.
   lines into the Manager's first chat in one transaction (`prompts/onboarding.md`, fallback `onboarding/brief.ts`
   `setupLines`): the start line as the person's own ("Sent by Autark when I clicked Start: I've just set up my company
   here – let's begin.", F07, owner 15.11.; stored with `ChatService.send` `deliver: false` – no delivery, notification or
-  title) and the Manager's greeting right below. No model runs and nobody wakes at Start (B-090). The Trust AI
-  greeting offers setup and asks about shared devices, interruptions and privacy. Its `setupGreeting` mark brings
-  that question and the private `{{#brief}}` section to the Manager with the first real reply (`context/delta.ts`),
+  title) and the Manager's greeting right below. No model runs and nobody wakes at Start (B-090). The greeting first
+  offers a tour of everything Autark can do: the skill `tour` (`resources/skills/tour`) lists the functions and how to
+  show each. It offers a call for it only when one can start now (`calls/voice/wiring.ts` `liveCallNow`). The Trust AI
+  greeting also offers setup and asks about shared devices, interruptions and privacy. The `setupGreeting` mark brings
+  the greeting and the private `{{#brief}}` section to the Manager with the first real reply (`context/delta.ts`),
   never as a message from the person. Neither text grants permission. The optional company marker
   `onboarding.deviceSetup` gives new setups a pending question without syncing it as an answer. One free text,
   `profile.deviceUse`, follows the person across their devices and companies. The person edits it in Security;
@@ -3514,7 +3595,7 @@ area). On the phone, files open with the system app.
   read-only (`Device.seat`, `security/pc-security.ts` `refuseOnMemberPc`). It travels with the version of its line in
   the change list, so a CEO's PC that was off does not bring an older one back while the PC that gave the newer one is
   still in the company. An older installation
-  with no text keeps its local `pcUse` until a guided Start; Secure keeps the PC choice and its own greeting. A new profile's language is the PC's display language (main
+  with no text keeps its local `pcUse` until a guided Start; Secure keeps the PC choice and its own greeting; its private section holds the tour alone. A new profile's language is the PC's display language (main
   passes `app.getPreferredSystemLanguages()[0]` as `AUTARK_SYSTEM_LANGUAGE`, `settings/defaults.ts`).
 * **Rich answers** (`shared/blocks`, `ui/blocks`): agents write Markdown with ```mermaid, ```ui blocks from one catalog
   (`shared/blocks/catalog.ts`; validated forgivingly) and ```app mini-tools that run in sandboxed frames
@@ -3549,6 +3630,8 @@ guarded, undid or duplicated is gone, and where a settings screen went, the AI d
 * **Self-change machinery**: customize/overlay/Builder agent, `app.change` and change requests, overlay versions and
   revert, plugins and the plugin sandbox, protected-UI guard, safe start, preview windows, `ui.json`, the undo button,
   `settings.get/set` agent tools with approval cards, the settings table as a store, data-folder/workspace/home guards.
+  (Plugins are back in a much smaller form: a folder in `<data>/plugins` whose HTML page shows as a dashboard. It
+  reads through the calls a page has and changes nothing in the app itself – `runtime/plugins`, `docs/OPEN_API.md`.)
 * **Brakes and ladders in task work**: the task center (router, route records, subscriptions), competing attempts,
   the never-give-up ladder and escalation, reopen cycles, turn guard, repeat and rate brakes, push brake, failure
   digest ("why failed"), task guards, "Did this happen?" to-dos, dependency graph, urgent-task preemption, reviewer
@@ -3784,8 +3867,8 @@ All commands run in `code/apps/desktop`.
 | Headless runtime for Linux PCs | `node scripts/build.mjs --only cli,wf && node scripts/runtime-tarball.mjs` (on Linux) – `dist/autark-runtime-linux-x64.tar.gz` + `.sha256`; see *Cloud PC / headless Linux* below |
 | Call the running app | `node app/wf.mjs call <method> '<json>'`, or `POST /rpc` with the bearer token from `<data>/runtime.json` |
 | Typecheck per layer, import rules | `npm run typecheck`, `npm run boundaries` |
-| Unit tests (4,271; 666 s in the 0.2.9 snapshot, 3,608 s with 4 timing failures at the B-064 check on an overloaded machine) | `npm test`; one area: `node --test "test/unit/<area>/*.test.ts"` |
-| Window tests (Electron) | `npm run test:ui` – every `test/ui/*.test.mjs`, one at a time on a fresh build. CI runs them all on each pull request and each push to main (`build.yml` job `window`, four shards, Linux with its own fonts, so a layout check must not depend on Windows' font); three skip themselves without a recording, a video or an AppImage (`ui-tour.mjs` and `design-tour.mjs` are stale scripts) |
+| Unit tests (4,271; 666 s in the 0.2.9 snapshot, 3,608 s with 4 timing failures at the B-064 check on an overloaded machine) | `npm test`; one area: `node --test "test/unit/<area>/*.test.ts"`. In CI, `suite` divides the same files among seven runners; `unit` runs types, boundaries, meeting server and real RTC once |
+| Window tests (Electron) | `npm run test:ui` – every `test/ui/*.test.mjs`, one at a time on a fresh build. CI runs them all on each pull request and each push to main (`build.yml` job `window`, six shards filled by measured time with `apps/desktop/test/shards/test-shards.mjs`, as the seven shards of the unit tests in job `suite` are, Linux with its own fonts, so a layout check must not depend on Windows' font); three skip themselves without a recording, a video or an AppImage (`ui-tour.mjs` and `design-tour.mjs` are stale scripts) |
 | End-to-end over real WebSocket RPC | `npm run build && npm run test:e2e`; the real-provider tests (`runtime-real*`) skip themselves. Every night GitHub runs the files on main one by one (`e2e-nightly.yml`, `scripts/e2e-night.mjs`), in Linux with Chrome; a new file joins by lying in `test/e2e` |
 | Live checks on this PC (opt-in) | `npm run test:live` with `WORKFORCE_LIVE=1` (real browser window, mouse/keyboard; own test pages) |
 | Windows package | `npm run package -- --win --x64` (`scripts/package-desktop.mjs`, NSIS) |

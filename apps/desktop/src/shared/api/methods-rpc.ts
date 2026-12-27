@@ -17,6 +17,8 @@ export interface RpcMethodInfo {
   person?: 'member' | 'ceo';
   /** A page of <data>/pages has it (`wf.rpc`); it has no method without this mark. */
   page?: true;
+  /** A plugin's own code has it (`autark.rpc`); it has no method without this mark. */
+  plugin?: true;
 }
 
 export interface RpcMethodList {

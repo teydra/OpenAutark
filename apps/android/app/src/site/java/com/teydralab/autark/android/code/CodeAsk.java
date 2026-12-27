@@ -90,15 +90,18 @@ public final class CodeAsk extends Activity {
     @Override public void onRequestPermissionsResult(int code, String[] names, int[] results) {
         super.onRequestPermissionsResult(code, names, results);
         if (code != PERMISSIONS || question == null) return;
-        if (results.length == 0 && !again) { again = true; permissions(); return; } // another question of Android's was in the way
-        boolean seen = results.length != 0 && SystemClock.elapsedRealtime() - asked >= SEEN_MS, denied = false, blocked = false;
+        if (results.length == 0) { // nobody answered: another question of Android's was in the way, or the app that shows it ended
+            if (again) { question.lost(this); finishAndRemoveTask(); } else { again = true; permissions(); }
+            return;
+        }
+        boolean seen = SystemClock.elapsedRealtime() - asked >= SEEN_MS, denied = false, blocked = false;
         for (int i = 0; i < explained.length; i++) {
             String name = question.permissions[i];
             if (checkSelfPermission(name) == PackageManager.PERMISSION_GRANTED) { refused(name, false); continue; }
             denied = true;
             boolean explain = shouldShowRequestPermissionRationale(name);
             // Android explains between the first no and the last. Without that it has not been asked yet, or it asks no more.
-            if (!explain && results.length != 0 && (explained[i] || refused(name) || !seen)) blocked = true;
+            if (!explain && (explained[i] || refused(name) || !seen)) blocked = true;
             if (explain || explained[i]) refused(name, true);
         }
         question.answer(blocked ? "blocked" : denied ? "denied" : "granted", null);
@@ -127,8 +130,10 @@ public final class CodeAsk extends Activity {
     @Override protected void onDestroy() {
         super.onDestroy();
         if (question == null) return;
-        // The person sent the window away: no answer is a no, and without the card Android gives no location.
+        // Without the card Android gives no location, and its question about a change can be shown only once: CodeTrash looks itself what
+        // became of it. A permission nobody answered is no no: Android ends this window too when the app with its question hangs or crashes.
         if (question.kind == CodeQuestion.Kind.WINDOW) question.answer(null, "The window was closed before it was there.");
-        else question.answer(question.kind == CodeQuestion.Kind.CONFIRM ? "no" : "denied", null);
+        else if (question.kind == CodeQuestion.Kind.CONFIRM) question.answer("no", null);
+        else question.lost(this);
     }
 }

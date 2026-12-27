@@ -1,11 +1,13 @@
 // What can be done with a whole chat: rename, image, notifications, pin, put under another chat (B-078), leave (a person's
-// device), archive, unarchive, delete. Shown in the chat's details › Advanced (details/Advanced.tsx) and in a meeting's
+// device), archive, unarchive, delete, how long its messages stay. Shown in the chat's details › Advanced (details/Advanced.tsx) and in a meeting's
 // settings; agents do the same with chat.update. No right-click menu (owner 17.12.2026); export is in Settings > About.
 // Owns: these steps, their confirms and failure notices. Never: renders anything.
 
-import type { ConversationSummary, GuestAccess } from '../../shared/model/chat.ts';
+import type { ConversationSummary, GuestAccess, KeepTime } from '../../shared/model/chat.ts';
 import { askText, confirm } from '../lib/ui.tsx';
 import { pickFiles } from '../lib/field/pick-files.ts';
+import { chatTarget, checkChatTarget, resolveChat } from '../lib/chat-target.ts';
+import { pickedScope } from '../lib/local-file-store.ts';
 import { uploadFile } from '../lib/files.ts';
 import { navigate } from '../lib/router.ts';
 import { rpc } from '../lib/rpc.ts';
@@ -13,6 +15,7 @@ import { activeConversationId, conversations, messages, removeById } from '../li
 import { toastError } from '../lib/toasts.ts';
 import { chatTitle } from '../lib/chat-face.tsx';
 import { archiveNote, listSection } from './archive.ts';
+import { chatUploadGuard, recordKey } from './composer/record-take.ts';
 import { orderChats } from './list-order.ts';
 import { leaveChat, type LeaveEnv } from './leave.ts';
 import { isTaskRoom } from './threads.ts';
@@ -33,12 +36,23 @@ export async function rename(chat: ConversationSummary, words = { title: 'Rename
   if (title && title !== chat.title) await update(chat, { title }, 'Could not rename');
 }
 
+/** The picture and the change go out for whoever was here at the tap, never for another person who came while it was picked or uploaded. */
 export async function changeImage(chat: ConversationSummary): Promise<void> {
-  const [file] = await pickFiles({ accept: 'image/*' });
-  if (!file) return;
   try {
-    const ref = await uploadFile(file);
-    await update(chat, { settings: { image: ref.fileId } }, 'Could not change the image');
+    const target = chatTarget(chat.id), author = recordKey(chat.id), scope = pickedScope();
+    if (!author || !target || target.chatRef !== chat.chatRef) throw new Error('Waiting for this chat to reconnect.');
+    const [file] = await pickFiles({ accept: 'image/*' });
+    if (!file) return;
+    const current = resolveChat(target.chatRef);
+    if (!current || pickedScope() !== scope || recordKey(current.conversationId) !== author) {
+      throw new Error('The active user changed. The picture was not sent.');
+    }
+    const beforeCall = chatUploadGuard(current.conversationId);
+    const ref = await uploadFile(file, undefined, { ...current, beforeCall });
+    beforeCall();
+    if (pickedScope() !== scope || recordKey(current.conversationId) !== author) throw new Error('The active user changed. The picture was not sent.');
+    checkChatTarget(current);
+    await rpc.call('chats.update', { id: current.conversationId, chatRef: current.chatRef, settings: { image: ref.fileId } });
   } catch (error) { toastError(error, 'Could not change the image'); }
 }
 
@@ -86,6 +100,20 @@ export const setEveryone = (chat: ConversationSummary, everyone: boolean): Promi
 export const setOutsideLink = (chat: ConversationSummary, outsideLink: string): Promise<void> => update(chat, { settings: { outsideLink } }, 'Link not saved');
 /** b2 G6: the agents who may join the meeting's outside link; null: every agent of the meeting (JSON null clears). */
 export const setOutsideAgents = (chat: ConversationSummary, agents: string[] | null): Promise<void> => update(chat, { settings: { outsideAgents: agents } as unknown as Patch['settings'] }, 'Not saved');
+export const KEEP_LABEL: Record<KeepTime, string> = { week: 'A week', month: 'A month', year: 'A year', always: 'Always' };
+/** How long the chat's messages stay. Where that takes some away, it asks first; they go at the first daily run a full day later (runtime/chat/old-lines.ts). */
+export async function setKeep(chat: ConversationSummary, keep: KeepTime): Promise<void> {
+  try {
+    const { count } = await rpc.call('chats.oldLines', { id: chat.id, keep });
+    if (count && !await confirm({
+      title: 'Remove old messages?',
+      body: `In a day or two this removes ${count === 1 ? '1 message' : `${count.toLocaleString('en')} messages`} older than ${KEEP_LABEL[keep].toLowerCase()} for good. After that, old ones go every day.`,
+      note: 'The last 10 always stay. For a day you can still change it back in the chat\'s details.',
+      confirmLabel: 'Remove', danger: true,
+    })) return;
+  } catch (error) { toastError(error, 'Could not save'); return; }
+  await update(chat, { settings: { keep } });
+}
 /** Mutes or unmutes the chat's notifications. */
 export const setMuted = (chat: ConversationSummary, muted: boolean): Promise<void> => update(chat, { settings: { notifications: muted ? 'off' : 'default' } });
 export const setPinned = (chat: ConversationSummary, pinned: boolean): Promise<void> => update(chat, { pinned });

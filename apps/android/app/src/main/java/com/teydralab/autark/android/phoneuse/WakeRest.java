@@ -1,20 +1,13 @@
-// Owns: when "Hey Autark" rests (the owner, 25.12.2026: listening day and night took 1 to 1.2 % of the battery an hour, and he wants to know
-// at any moment whether it hears him). On a dark phone nobody was at for the time chosen in the bubble's settings (15 minutes at first) it
-// is silent altogether: no microphone, no alarm, no wake lock. The power button, a lift or a walk with the phone (where it feels them) or
-// the charger brings it back and starts the time anew; so do the words and whatever Autark does with the person. Sound in the room does neither, music
-// neither: nobody could tell by them whether it hears. Here are the course, the choice and its words, and the phone's log says when a
-// rest began, when and why it ended, and how much of it the processor slept. Pure (WakeRestTest); main thread.
-// Never: the microphone, or who is there (TodoButton.wakeThere, WakeSense).
+// Owns: when "Hey Autark" rests. With the screen off, it stops listening after 30 minutes of inactivity.
+// Movement and a detected wake word restart the countdown while listening; only turning the screen on ends a rest.
+// The log says when a rest began, when it ended, and how much of it the processor slept. Pure (WakeRestTest); main thread.
+// Never: the microphone, or reading motion sensors (WakeSense).
 package com.teydralab.autark.android.phoneuse;
 
 import java.util.function.Consumer;
 
 final class WakeRest {
-    /** The SharedPreferences key ("todo_button"): so many minutes it listens on, ALWAYS: no rest. */
-    static final String KEY = "hotword_rest";
-    static final int USUAL = 15, ALWAYS = 0;
-    /** In the order the row goes through them. */
-    private static final int[] MINUTES = { USUAL, 30, 60, ALWAYS };
+    private static final long IDLE_MS = 30 * 60_000L;
     /** During a rest the phone is looked at so often, by the clock that stands still while the processor sleeps: it wakes nothing, and a
      *  screen that went on without its broadcast is found soon – unseen, the phone would stay deaf in the person's hand. */
     static final long CHECK_MS = 10_000;
@@ -29,14 +22,21 @@ final class WakeRest {
         this.log = log;
     }
 
-    /** Somebody is there, `why` in a few words: a rest ends, and the time starts anew. `up`: SystemClock.uptimeMillis. */
+    /** Activity restarts the countdown while listening, but never ends a rest. */
+    void activity(long now) {
+        // A late callback can arrive before the scheduled check after suspend.
+        if (since == NONE && now - seen < IDLE_MS) seen = now;
+    }
+
+    /** The screen is on, or a call was answered – which no resting phone does, but the look at it may have gone on past the end of the time
+     *  (activity() would come too late then): any rest ends, and the time starts anew. `up`: SystemClock.uptimeMillis. */
     void there(long now, long up, String why) {
         seen = now;
         ends(now, up, why);
     }
 
-    /** A rest ends, if one is on. By itself this says nothing of a person (it may not listen at the moment, or is to listen always): the
-     *  time goes on, and where it is over the next rest has its own line. */
+    /** A rest ends, if one is on. By itself this says nothing of a person ("Hey Autark" may just have been switched off): the time goes
+     *  on, and where it is over the next rest has its own line. */
     void ends(long now, long up, String why) {
         if (since == NONE) return;
         long whole = now - since, slept = Math.max(0, whole - (up - ran));
@@ -45,33 +45,33 @@ final class WakeRest {
     }
 
     /** Each look at the dark phone: whether it rests now. */
-    boolean rests(long now, long up, int after) {
-        if (since == NONE && after != ALWAYS && now - seen >= after * 60_000L) {
+    boolean rests(long now, long up) {
+        if (since == NONE && now - seen >= IDLE_MS) {
             since = now;
             ran = up;
-            log.accept("nobody was there for " + (now - seen) / 1000 + " s, it rests until somebody is there");
+            log.accept("no activity for " + (now - seen) / 1000 + " s, it rests until the screen turns on");
         }
         return since != NONE;
     }
 
     /** After rests(): when to look again. */
-    long due(long now, int after) { return since != NONE ? now + CHECK_MS : after == ALWAYS ? Long.MAX_VALUE : seen + after * 60_000L; }
+    long due(long now) { return since != NONE ? now + CHECK_MS : seen + IDLE_MS; }
 
-    /** The stored choice as one of MINUTES. */
-    static int after(int stored) {
-        for (int one : MINUTES) if (one == stored) return one;
-        return USUAL;
+    /** Two distinct jolts in under a second, not one bump or steady acceleration.
+     *  Input in m/s², timestamp from the sensor in ns, not callback time. */
+    static final class Shake {
+        private long first = -1;
+        private boolean high;
+
+        boolean sample(long at, float x, float y, float z) {
+            float square = x*x + y*y + z*z;
+            if (square < 13*13) high = false;
+            if (high || square < 17*17) return false;
+            high = true;
+            if (first < 0 || at - first > 900_000_000L) { first = at; return false; }
+            if (at - first < 100_000_000L) return false;
+            first = -1;
+            return true;
+        }
     }
-
-    /** The row's tap: the next choice, the first after the last. */
-    static int next(int after) {
-        for (int i = 0; i < MINUTES.length; i++) if (MINUTES[i] == after) return MINUTES[(i + 1) % MINUTES.length];
-        return USUAL;
-    }
-
-    /** The row, short enough for the 264 dp panel, and what stands under it unless it always listens. */
-    static String row(int after) { return "Screen off: listens " + (after == ALWAYS ? "always" : after == 60 ? "1 hour" : after + " minutes"); }
-
-    /** `lifts`: this phone feels a lift (WakeSense); nothing is promised that it cannot do. */
-    static String back(boolean lifts) { return lifts ? "Power button or a lift wakes it" : "The power button wakes it"; }
 }

@@ -6,6 +6,7 @@
 
 import { HUMAN_ID } from '../../shared/ids.ts';
 import type { ConversationSummary } from '../../shared/model/chat.ts';
+import { isMeeting } from '../../shared/model/meeting.ts';
 import { displayTitle } from '../../shared/text/chat-names.ts';
 import { memberName, type NameDeps } from '../chat/titles.ts';
 import type { RuntimeServices } from '../contracts.ts';
@@ -28,7 +29,7 @@ export function callTargets(s: S, chats: readonly ConversationSummary[], running
     if (chat.archivedAt !== undefined || chat.task || chat.settings?.system) continue;
     const active = chat.members.filter((member) => member.leftAt === undefined);
     const agents = active.filter((member) => member.kind === 'agent');
-    const room = chat.settings?.room === true;
+    const room = isMeeting(chat.settings ?? {});
     if (!agents.length && !room) continue;
     const name = chat.displayTitle || displayTitle(chat, active, HUMAN_ID, nameOf) || chat.title || chat.id;
     const kind = running.has(chat.id) ? 'meeting running now' : room ? 'meeting room' : agents.length === 1 && active.length <= 2 ? '1:1' : 'group';

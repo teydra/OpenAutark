@@ -12,11 +12,18 @@ const LOG = 'log.jsonl';
 export const SOUND = 'sound.webm';
 
 export interface Start { id: string; conversationId: string; callId: string; device: CallDevice; startedAt: number; title: string; wish?: string }
+/** A speaker's own file beside the mix; it began `at` ms into the recording. `lastAt`: when its last sound came; `cut`: it is not whole (no
+ *  more is written), because it grew too big, the disk too full or not all of it arrived. */
+export interface Track { n: number; name: string; at: number; bytes: number; lastAt: number; cut?: Cut }
+export type Cut = 'long' | 'disk' | 'link';
+/** The last piece written of one count (0: older page, no numbers). */
+export interface Count { piece?: number }
+export const trackFile = (dir: string, n: number): string => path.join(dir, `track-${n}.webm`);
 export interface Turn { turn: number; name: string; at: number; done?: true; text?: string; lost?: true }
 /** One line of the log; together they are the recording as far as it is known. */
-export type Line = { start: Start } | { turn: number; name: string; at: number } | { done: number } | { heard: number; text?: string } | { end: Why; at: number; who?: string } | { posted: string } | { kept: true } | { failed: true };
+export type Line = { start: Start } | { turn: number; name: string; at: number } | { done: number } | { track: number; name: string; at: number } | { cutTrack: number; cut: Cut } | { unsent: true } | { heard: number; text?: string } | { end: Why; at: number; who?: string } | { posted: string } | { kept: true } | { failed: true };
 export interface Recording {
-  start: Start; dir: string; turns: Map<number, Turn>; end?: { why: Why; at: number; who?: string }; posted?: string;
+  start: Start; dir: string; turns: Map<number, Turn>; tracks: Map<number, Track>; end?: { why: Why; at: number; who?: string }; posted?: string;
   /** Its media tags and the media folder's copy were tried (keep); one that failed is in the log, and the message has it all. */
   kept?: true;
   /** Its summary once a model wrote it (summarise): a second try puts it in its place and asks no model again. */
@@ -25,6 +32,12 @@ export interface Recording {
   failed: number;
   /** Bytes of sound, and when the last of it came. */
   bytes: number; lastAt: number;
+  /** Last piece written (0: older page, no numbers). In memory only: a restart finishes a recording, never resumes it. */
+  piece?: number;
+  /** A speaker's file of which nothing came, though the window had sound for it. */
+  unsentTrack?: true;
+  /** Each speaker's own file has a count of its own (in memory, as `piece`). */
+  trackPieces: Map<number, Count>;
   writes: Promise<void>; hearing: Promise<void>; idle?: unknown; lostInARow: number;
   /** The turns a model that hears is hearing once more just now, and how many in a row it could not (better). */
   again: Set<Promise<void>>; missedInARow: number;
@@ -39,6 +52,9 @@ function absent(error: NodeJS.ErrnoException): undefined {
 function take(rec: Recording, line: Line): void {
   if ('start' in line) rec.start = line.start;
   else if ('turn' in line) rec.turns.set(line.turn, { turn: line.turn, name: line.name, at: line.at });
+  else if ('track' in line) rec.tracks.set(line.track, { n: line.track, name: line.name, at: line.at, bytes: 0, lastAt: rec.start.startedAt + line.at });
+  else if ('cutTrack' in line) { const track = rec.tracks.get(line.cutTrack); if (track) track.cut ??= line.cut; }
+  else if ('unsent' in line) rec.unsentTrack = true;
   else if ('done' in line) { const turn = rec.turns.get(line.done); if (turn) turn.done = true; } else if ('heard' in line) {
     const turn = rec.turns.get(line.heard);
     if (turn && line.text !== undefined) turn.text = line.text;
@@ -50,7 +66,7 @@ function take(rec: Recording, line: Line): void {
 }
 
 export function blank(start: Start, dir: string): Recording {
-  return { start, dir, turns: new Map(), failed: 0, bytes: 0, lastAt: start.startedAt, writes: Promise.resolve(), hearing: Promise.resolve(), lostInARow: 0, again: new Set(), missedInARow: 0 };
+  return { start, dir, turns: new Map(), tracks: new Map(), trackPieces: new Map(), failed: 0, bytes: 0, lastAt: start.startedAt, writes: Promise.resolve(), hearing: Promise.resolve(), lostInARow: 0, again: new Set(), missedInARow: 0 };
 }
 
 export async function append(rec: Recording, line: Line): Promise<void> {
@@ -69,5 +85,9 @@ export async function load(dir: string): Promise<Recording | undefined> {
   if (!text.endsWith('\n')) await appendFile(path.join(dir, LOG), '\n').catch(() => undefined);
   rec.lastAt = rec.start.startedAt;
   if (sound) { rec.bytes = sound.size; rec.lastAt = Math.max(rec.lastAt, Math.round(sound.mtimeMs)); }
+  for (const track of rec.tracks.values()) {
+    const own = await stat(trackFile(dir, track.n)).catch(absent);
+    if (own) { track.bytes = own.size; track.lastAt = Math.max(track.lastAt, Math.round(own.mtimeMs)); }
+  }
   return rec;
 }

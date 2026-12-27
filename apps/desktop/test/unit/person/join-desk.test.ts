@@ -1,30 +1,19 @@
-// The device that is in, asked by everybody who may know its number. Each case is one who should not come in, or one who should
-// and must not be kept out by the others.
+// The device that is in and the requests it hears: which of them come in, which do not, and that none of them holds up another.
 
 import assert from 'node:assert/strict';
+import { randomBytes } from 'node:crypto';
 import { mkdirSync, rmSync } from 'node:fs';
 import path from 'node:path';
 import { test } from 'node:test';
 import { standingOf } from '../../../src/shared/person/index.ts';
 import { Tries } from '../../../src/runtime/person/join/tries.ts';
-import { asks, clockOf, comes, deskOf, ended, first, holds, others, settled, someKey, talks, word, type DeskRig } from './join-rig.ts';
+import { JOIN_MS } from '../../../src/runtime/person/join/words.ts';
+import { asks, clockOf, comes, deskOf, ended, first, guesses, holds, others, settled, someKey, talks, types, word, type Asker, type DeskRig } from './join-rig.ts';
 import { until } from './homes.ts';
-import { pc, removes, type Pc } from './pcs.ts';
+import { joins, meet, pc, removes, type Pc } from './pcs.ts';
 
 const inList = (one: Pc) => standingOf(one.store.look().list ?? []).in.size;
 const MINUTE = 60_000;
-/** Digits are typed; the waits inside are let pass once every proof that will come has come. */
-async function types(rig: DeskRig, digits: string, ready?: Promise<unknown>): Promise<unknown> {
-  const done = rig.desk.enter(digits);
-  let over = false;
-  void done.then(() => { over = true; }, () => { over = true; });
-  if (ready) await ready;
-  for (let i = 0; i < 400 && !over; i++) {
-    await new Promise((resolve) => setTimeout(resolve, 5));
-    if (!ready && i > 40 && i % 20 === 0) rig.time.run(6_000);
-  }
-  return done;
-}
 
 test('the right digits let the new device in, and only then its name is known here', async (t) => {
   const rig = await first(t);
@@ -80,7 +69,7 @@ test('a newer request pushes no older one out', async (t) => {
   assert.equal(rig.desk.state()?.count, 2);
 });
 
-test('one entry is one guess for each request it was tried against, and closes all of them: three in a hundred at most', async (t) => {
+test('one entry is one try for each request it was tried against, and closes all of them', async (t) => {
   const rig = await first(t);
   const three = [await asks(rig, { digits: '11' }), await asks(rig, { digits: '12' }), await asks(rig, { digits: '13', address: '192.168.1.66' })];
   await holds(rig, 3);
@@ -139,6 +128,44 @@ test('a right guess that is not sent back in time was a wrong entry, and an end 
   assert.equal(rig.desk.quiet, true, 'the held-back end was counted with the two others');
 });
 
+for (const [how, stops] of [
+  ['gives no word of its own key in time', (rig: DeskRig) => rig.time.run(JOIN_MS)],
+  ['ends it before the word of its own key', (_: DeskRig, one: Asker) => one.talk.end('cancelled')],
+] as const) test(`right digits and a right proof, and then the new device ${how}: a wrong entry like any other, and its place is free`, async (t) => {
+  const rig = await first(t);
+  const one = await asks(rig, { digits: '47' });
+  await holds(rig, 1);
+  const typed = rig.desk.enter('47');
+  await one.prove();
+  one.talk.say({ t: 'gone', key: someKey() });
+  await word(one, 'gone'); // under the keys of the proof: the desk has looked at it and waits for the word
+  assert.equal(rig.desk.state()?.count, 1);
+  stops(rig, one);
+  assert.deepEqual(await typed, { no: 'no-match' });
+  assert.equal(rig.desk.state(), undefined);
+  assert.equal(inList(rig.pc), 1);
+  assert.equal(rig.seen.includes('came'), false);
+  assert.equal(rig.desk.quiet, false);
+  for (let i = 0; i < 2; i++) { await asks(rig); await holds(rig, 1); await rig.desk.decline(); }
+  assert.equal(rig.desk.quiet, true, 'the entry was counted with the two others');
+});
+
+test('the no of the person goes out as a sealed word before the end, to each that asks', async (t) => {
+  const rig = await first(t);
+  const [far, near] = [await asks(rig), await asks(rig, { address: '192.168.1.20' })];
+  await holds(rig, 2);
+  await rig.desk.decline();
+  for (const one of [far, near]) {
+    assert.equal(await ended(one), 'declined');
+    assert.deepEqual(one.words, [{ t: 'declined' }]);
+  }
+  const scan = await asks(rig, { scanned: rig.desk.openCode().value });
+  await word(scan, 'here');
+  await rig.desk.decline();
+  await ended(scan);
+  assert.deepEqual(scan.words, [{ t: 'here' }, { t: 'declined' }]);
+});
+
 test('a request that was tried or refused does not come back: the same words open nothing a second time', async (t) => {
   const rig = await first(t);
   const once = await asks(rig, { digits: '11' });
@@ -153,7 +180,7 @@ test('a request that was tried or refused does not come back: the same words ope
   assert.equal(rig.desk.state(), undefined);
 });
 
-test('one address on the own network has one request, and what it is refused shows nothing', async (t) => {
+test('one address on the own network has one request, and what is refused there never shows as full', async (t) => {
   const rig = await first(t);
   const one = await asks(rig, { address: '192.168.1.66' });
   await holds(rig, 1);
@@ -162,7 +189,7 @@ test('one address on the own network has one request, and what it is refused sho
   assert.equal(rig.desk.state()?.full, undefined);
   const other = await asks(rig, { address: '192.168.1.67' });
   assert.equal(await ended(other), 'full');
-  assert.equal(rig.desk.state()?.full, true);
+  assert.equal(rig.desk.state()?.full, undefined, 'the digits still go to all that are held');
   assert.equal(one.over, false);
 });
 
@@ -199,6 +226,23 @@ test('after three requests that came to nothing it holds the next one without ri
   assert.deepEqual(after.seen, ['came', 'ring']);
 });
 
+test('it rings again once one the person said no to came in through another device', async (t) => {
+  const rig = await first(t);
+  const [tablet, phone] = [await pc(t, 'tablet'), await pc(t, 'phone')];
+  assert.equal(await joins(tablet, rig.pc), 'in');
+  const key = await phone.speaker.newKey();
+  for (const one of [key, someKey(), someKey()]) { await asks(rig, { key: one }); await holds(rig, 1); await rig.desk.decline(); }
+  rig.desk.listed();
+  assert.equal(rig.desk.quiet, true, 'none of them is in');
+  const join = randomBytes(16).toString('base64url');
+  const given = phone.speaker.joinBy({ root: rig.root, by: tablet.me, join });
+  assert.ok(typeof given === 'object');
+  assert.equal(typeof tablet.speaker.letIn({ key, join, ...given }), 'object');
+  meet(tablet, rig.pc);
+  rig.desk.listed();
+  assert.equal(rig.desk.quiet, false);
+});
+
 test('opening the code rings again', async (t) => {
   const rig = await first(t);
   for (let i = 0; i < 3; i++) { await asks(rig); await holds(rig, 1); await rig.desk.decline(); }
@@ -207,7 +251,7 @@ test('opening the code rings again', async (t) => {
   assert.equal(rig.desk.quiet, false);
 });
 
-test('whoever read the code has a place of his own, and the digits are tried against him alone', async (t) => {
+test('a scan has a place of its own, and the digits are tried against it alone', async (t) => {
   const rig = await first(t);
   const phone = await pc(t, 'phone');
   const strangers = await Promise.all(['47', '47', '47'].map((digits) => asks(rig, { digits })));
@@ -220,7 +264,7 @@ test('whoever read the code has a place of his own, and the digits are tried aga
   assert.equal(strangers.some(({ words }) => words.length), false);
 });
 
-test('one code has one place: whoever read it too, from the side, is refused and pushes nobody out', async (t) => {
+test('one code has one place: a second scan of it is refused and pushes nobody out', async (t) => {
   const rig = await first(t);
   const phone = await pc(t, 'phone');
   const { value } = rig.desk.openCode();
@@ -234,8 +278,6 @@ test('one code has one place: whoever read it too, from the side, is refused and
   assert.deepEqual(second.words, []);
 });
 
-/** How many times it was given a guess. */
-const guesses = (one: { words: Array<{ t?: unknown }> }) => one.words.filter(({ t: type }) => type === 'answer').length;
 const gone = (rig: DeskRig) => until('nobody asks any more', () => !rig.desk.state());
 
 test('a scan hears at once that it is held, before anything else; a typed number and a refused scan hear nothing', async (t) => {
@@ -249,7 +291,7 @@ test('a scan hears at once that it is held, before anything else; a typed number
   assert.deepEqual([typed.words, scan.words.length], [[], 1]);
 });
 
-test('a scan that is cut off once its digits show: they are tried against nobody else, also after the code was opened again', async (t) => {
+test('a scan that ends once its digits show: they are tried against nobody else, also after the code was opened again', async (t) => {
   const rig = await first(t);
   const scan = await asks(rig, { digits: '47', scanned: rig.desk.openCode().value });
   await word(scan, 'here');
@@ -342,7 +384,7 @@ test('a device that is in already does not ask to join: it takes no place and ri
   assert.equal(rig.seen.length, rang);
 });
 
-test('a made-up value is refused like any broken request, and says nothing about a code that is open', async (t) => {
+test('a value that does not fit is refused like any broken request while a code is open', async (t) => {
   const rig = await first(t);
   rig.desk.openCode();
   assert.equal(await ended(await asks(rig, { scanned: new Uint8Array(16).fill(7) })), 'unavailable');
@@ -384,7 +426,23 @@ test('a request that comes by both ways is one request, and moves to the own net
   assert.equal(code, undefined);
 });
 
-test('a device that was removed does not come back in with its old key, whatever it guesses', async (t) => {
+test('a request that the server holds is refused on the own network, where another one lies: no digits go to that one', async (t) => {
+  const rig = await first(t);
+  const other = await asks(rig, { digits: '11', address: '192.168.1.30' });
+  const own = await asks(rig, { digits: '47' });
+  await holds(rig, 2);
+  const [mine, theirs] = talks();
+  let code: string | undefined;
+  mine.hear({ word: () => {}, end: (why) => { code = why; } });
+  rig.desk.hear({ talk: theirs, ...own.sent, address: '192.168.1.20' });
+  await until('it is refused there', () => code);
+  assert.deepEqual([code, own.over, rig.desk.state()?.count], ['taken', false, 2]);
+  rig.desk.full();
+  await settled(rig);
+  assert.deepEqual(await types(rig, '47'), { no: 'full' });
+  assert.deepEqual([other.words, own.words], [[], []], 'nobody was given a guess');
+});
+test('a device that was removed does not come back in with its old key', async (t) => {
   const rig = await first(t);
   const phone = await pc(t, 'phone');
   const { in: come } = await comes(phone, rig, { digits: '47' });
@@ -424,7 +482,7 @@ test('when the entry cannot be written down, nobody gets the guess', async (t) =
   assert.equal(((await types(rig, '47', one.prove().then(({ join }) => one.talk.say({ t: 'join', sig: 'x', join })))) as { no?: string }).no, 'no-match');
 });
 
-test('a flood is refused before it is opened, and the one that was there stays', async (t) => {
+test('requests beyond the count are refused before they are opened, and the one that was there stays', async (t) => {
   const rig = await first(t);
   const one = await asks(rig);
   await holds(rig, 1);

@@ -10,6 +10,7 @@
 import { useRef, useState } from 'preact/hooks';
 import { useContextMenu } from '../../lib/context-menu.tsx';
 import type { ConversationSummary, Member } from '../../../shared/model/chat.ts';
+import { isRestricted } from '../../../shared/model/meeting.ts';
 import { agentMembers } from '../../lib/avatar.tsx';
 import { rpc } from '../../lib/rpc.ts';
 import { can } from '../../lib/session.ts';
@@ -119,7 +120,7 @@ export function Members(props: { chat: ConversationSummary; rows: ReturnType<typ
       <h3 class="details-heading">{props.heading}</h3>
       {canEdit && !chat.settings.direct && <AddMember chat={chat} />}
       <ul class="details-members">
-        {members.map((member) => <MemberRow key={member.memberId} chat={chat} member={member} canEdit={canEdit} canRemove={members.length > 1} />)}
+        {members.map((member) => <MemberRow key={member.memberId} chat={chat} member={member} canEdit={canEdit} canRemove={members.length > 1 || isRestricted(chat.settings)} />)}
         {humans.map((member) => <PersonMemberRow key={member.memberId} chat={chat} member={member} canEdit={canEdit} />)}
       </ul>
     </section>

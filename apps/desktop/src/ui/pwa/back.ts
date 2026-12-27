@@ -38,7 +38,8 @@ export function nextBack(current: Route, open: Layers): 'overlay' | 'sheet' | 'p
     case 'team': return teamDirectory();
     case 'tasks': return current.task ? 'task' : false; // an open task closes as its header's Back does; the page is the tab root
     case 'settings': return current.section ? { view: 'settings' } : { view: 'tasks' };
-    case 'chats': return { view: 'tasks' };
+    case 'chats':
+    case 'dashboard': return { view: 'tasks' };
     case 'calls': return current.settings ? { view: 'calls' } : { view: 'tasks' }; // Calls rebuilt 07.12.2026: a tab root like Chats
     case 'meeting': return current.messages || current.settings ? { view: 'meeting', chat: current.chat } : { view: 'calls' }; // 3.1.184: the meeting goes on
   }

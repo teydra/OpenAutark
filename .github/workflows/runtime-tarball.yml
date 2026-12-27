@@ -46,7 +46,7 @@ jobs:
           cache-dependency-path: apps/desktop/package-lock.json
       - run: npm ci --no-fund --no-audit
       - name: Build the headless runtime and pack the tarball
-        run: node scripts/build.mjs --only cli,wf && node scripts/runtime-tarball.mjs
+        run: node scripts/build.mjs --only cli,wf,pluginhost && node scripts/runtime-tarball.mjs
       - name: Check the tarball as a cloud PC gets it
         run: bash ../../.github/release-ci/runtime-tarball-check.sh
       - uses: actions/upload-artifact@v4

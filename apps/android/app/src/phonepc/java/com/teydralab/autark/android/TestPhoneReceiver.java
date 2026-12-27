@@ -130,5 +130,9 @@ public final class TestPhoneReceiver extends BroadcastReceiver {
         } catch (IOException error) { return "failed: " + error; }
     }
 
-    private static void said(String no, String text) { Log.i(TAG, no + " " + text); }
+    /** Twice: Android drops a line of the log when it is busy, and the test would wait for it in vain (25.12.2026: End was pressed and the call over, its answer in no log). */
+    private static void said(String no, String text) {
+        Log.i(TAG, no + " " + text);
+        new android.os.Handler(android.os.Looper.getMainLooper()).postDelayed(() -> Log.i(TAG, no + " " + text), 1500);
+    }
 }

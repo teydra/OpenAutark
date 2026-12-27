@@ -170,6 +170,54 @@ public final class WakeCheckTest {
         whole(any, spoken);
         check(!any.cuttable(), "a take from any voice has no name to hear");
         place(spoken);
+        open(spoken);
+    }
+
+    /** What a look finds whose every cut of the name is written down as `name`, whose first seconds are `first`, and that nobody
+     *  judges; `since`: so much later it began (ms). */
+    private static WakeProof.Answer left(short[] spoken, String name, String first, int since) throws Exception {
+        int[] texts = new int[1];
+        return new WakeProof(() -> new WakeProof.Help() {
+            @Override public String hear(byte[] wav) { return texts[0]++ < WakeCheck.CUTS.length && wav.length < 2 * SpokenAudio.samples(2_000) ? name : first; }
+            @Override public Boolean named(String text) { return false; }
+            @Override public String meant(String text) { return null; }
+            @Override public boolean reachable() { return true; }
+        }).look(new WakeProof.Sound() {
+            @Override public int hit() { return SpokenAudio.samples(WakeCheck.HIT_MS); }
+            @Override public int since() { return SpokenAudio.samples(since); }
+            @Override public short[] until(int after) { return java.util.Arrays.copyOf(spoken, hit() + after); }
+        });
+    }
+
+    /** The ear was not certain, and the look left it open: only the name with its greeting makes the take somebody's. */
+    private static void open(short[] spoken) throws Exception {
+        String about = "Autark, ruf Thomas an.";
+        int[] heard = new int[1], near = new int[1];
+        for (int since : new int[] { 0, WakeProof.LAST_MS }) {
+            boolean looked = since == 0; // else it waited too long, and the take hears the cuts itself
+            WakeProof.Answer found = left(spoken, "Autark", about, since);
+            check(found.call && !found.known && found.written.size() == (looked ? WakeCheck.CUTS.length : 0), "left open, " + found.written);
+            heard[0] = near[0] = 0;
+            WakeCheck take = new WakeCheck();
+            take.again((wav, before) -> { heard[0]++; return "Autark"; });
+            take.near((text) -> { near[0]++; return true; });
+            take.proved(found);
+            whole(take, spoken);
+            check(take.cuttable() && !take.holds(about) && !take.alone(false), "the bare name ends no doubt, in no hearing of it");
+            check(heard[0] == (looked ? 0 : WakeCheck.CUTS.length) && near[0] == 0, "no cut is heard twice, and the PC judges the whole take, not the name: " + heard[0] + ", " + near[0]);
+            check(take.says("Hey Autark, ruf Thomas an.") && take.holds("Hey Autark, ruf Thomas an."), "with its greeting it does");
+            check("Ruf Thomas an.".equals(take.after(about, found.first)), "and once the PC said yes, the bare name goes off the start as ever");
+        }
+        WakeCheck garbled = new WakeCheck();
+        garbled.again((wav, before) -> { throw new HeldAudio.Unheard("nobody"); });
+        garbled.near((text) -> true);
+        garbled.proved(left(spoken, "Hey Ottawa.", "Hey Ottawa, was hat Anna geschrieben?", 0));
+        whole(garbled, spoken);
+        check(garbled.cuttable() && garbled.holds("Hey Ottawa, was hat Anna geschrieben?"), "a greeting and a name written down wrong is still the PC's to know");
+        WakeCheck certain = new WakeCheck();
+        certain.again((wav, before) -> "Autark");
+        whole(certain, spoken);
+        check(certain.cuttable() && certain.alone(false) && certain.says(about), "where the ear was certain, the bare name counts as before");
     }
 
     /** Which sound of the take each cut is, and when none goes out. */

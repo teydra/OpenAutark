@@ -29,9 +29,9 @@ public final class Keys {
     private static final Set<BigInteger> WEAK = Collections.unmodifiableSet(new HashSet<>(Arrays.asList(
             BigInteger.ZERO, BigInteger.ONE, P.subtract(BigInteger.ONE), EIGHTH, P.subtract(EIGHTH))));
 
-    /** Keys found in the main group, so that each is worked out once and not for every signature of it. */
-    static final Set<String> ORDINARY = ConcurrentHashMap.newKeySet();
-    private static final int MOST_ORDINARY = 2_000;
+    /** Points found in the main group - keys, and what signatures begin with - so that each is worked out once and not at every check. */
+    static final Set<BigInteger> ORDINARY = ConcurrentHashMap.newKeySet();
+    private static final int MOST_ORDINARY = 4_000;
 
     private Keys() {}
 
@@ -73,18 +73,22 @@ public final class Keys {
      * Whether `key` signed exactly `text`. Of what is well spelled the library is asked first, so rubbish stays cheap; its yes counts only
      * for a signature and a key without a small part, on which every library agrees. One that throws says no.
      */
-    static boolean signedBy(Verify verify, String key, String text, String sig) {
+    public static boolean signedBy(Verify verify, String key, String text, String sig) {
         if (!isKey(key) || !isSig(sig)) return false;
         try {
             byte[] pub = Crypto.fromB64url(key);
             byte[] raw = Crypto.fromB64url(sig);
-            if (!verify.fits(pub, text, raw)) return false;
-            if (numberIn(Arrays.copyOfRange(raw, 32, 64)).compareTo(ORDER) >= 0 || !Signatures.inMainGroup(Arrays.copyOf(raw, 32))) return false;
-            if (ORDINARY.contains(key)) return true;
-            if (!Signatures.inMainGroup(pub)) return false;
-            if (ORDINARY.size() >= MOST_ORDINARY) ORDINARY.clear();
-            ORDINARY.add(key);
-            return true;
+            if (!verify.fits(pub, text, raw) || numberIn(Arrays.copyOfRange(raw, 32, 64)).compareTo(ORDER) >= 0) return false;
+            return inGroup(Arrays.copyOf(raw, 32)) && inGroup(pub);
         } catch (RuntimeException error) { return false; }
+    }
+
+    private static boolean inGroup(byte[] point) {
+        BigInteger name = numberIn(point);
+        if (ORDINARY.contains(name)) return true;
+        if (!Signatures.inMainGroup(point)) return false;
+        if (ORDINARY.size() >= MOST_ORDINARY) ORDINARY.clear();
+        ORDINARY.add(name);
+        return true;
     }
 }

@@ -36,6 +36,23 @@ test('mint returns a /sandbox/app path whose token verifies for exactly that blo
   assert.ok(!tokens.verify(MSG, 2, p.e, p.t));
 });
 
+test('a plugin\'s token fits its own dashboard until expiry, and no app', () => {
+  const clock = new ManualClock();
+  const tokens = new SandboxTokens(() => clock.now());
+  const { url, expiresAt } = tokens.mintPlugin('Tag & Übersicht');
+  const p = parts(url);
+  assert.equal(p.path, '/sandbox/plugin');
+  assert.equal(new URL(url, 'http://x').searchParams.get('p'), 'Tag & Übersicht');
+  assert.equal(expiresAt, clock.now() + SANDBOX_URL_TTL_MS);
+  assert.ok(tokens.verifyPlugin('Tag & Übersicht', p.e, p.t));
+  assert.ok(!tokens.verifyPlugin('Tag', p.e, p.t));
+  assert.ok(!tokens.verify('plugin', 0, p.e, p.t));
+  const app = parts(tokens.mint(MSG, 0).url);
+  assert.ok(!tokens.verifyPlugin(`${MSG}:0`, app.e, app.t));
+  clock.advance(SANDBOX_URL_TTL_MS);
+  assert.ok(!tokens.verifyPlugin('Tag & Übersicht', p.e, p.t));
+});
+
 test('verify rejects missing, malformed and foreign tokens', () => {
   const clock = new ManualClock();
   const tokens = new SandboxTokens(() => clock.now());

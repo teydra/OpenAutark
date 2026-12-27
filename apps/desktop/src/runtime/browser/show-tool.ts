@@ -14,6 +14,7 @@
 import type { ToolContext, ToolDef } from '../tools/types.ts';
 import { text } from '../tools/types.ts';
 import { defineTool, resolveChat } from '../tools/builtin/util.ts';
+import { gotchaAction, gotchaNeeds } from '../tools/builtin/gotcha.ts';
 import { WorkforceError } from '../../shared/errors.ts';
 import { HUMAN_ID } from '../../shared/ids.ts';
 import { isPersonId } from '../../shared/model/people.ts';
@@ -95,8 +96,8 @@ const show = defineTool<ShowArgs>({
     additionalProperties: false,
   },
   category: 'read',
-  needs: { gate: 'web', web: 'show' },
-  describe: (args) => ({
+  needs: { gate: 'web', web: 'show', more: gotchaNeeds },
+  describe: (args) => (!args.back && args.url && gotchaAction(args.url)) || ({
     summary: args.back ? 'Take my browser back out of the side panes' : args.url ? `Show ${String(args.url).slice(0, 200)} in a side pane` : 'Show my own browser in a side pane',
     reversible: true, external: false,
   }),

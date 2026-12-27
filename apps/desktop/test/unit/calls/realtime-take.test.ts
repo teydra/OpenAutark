@@ -170,3 +170,37 @@ test('a realtime start that fails leaves the ring ringing: the voice conversatio
   assert.equal(late.opened[0].closed, true, 'the engine closes');
   assert.equal(late.record().ring?.answeredAt, undefined);
 });
+
+// The old realtime voice may finish sending its last recording pieces after this same device has pressed Join again.
+for (const stay of [undefined, 'first']) test('7.1.36: late close of a recorded call spares the next stay (before: ' + (stay ?? 'no stay') + ')', async () => {
+  const h = setup();
+  if (stay) h.log.attach(h.chat.id, 'call_ring', { ...PC, stay }, { handoff: true });
+  const first = await h.realtime.open(h.chat.id, PC, undefined, 'call_ring');
+  await h.realtime.pull(first.sessionId, 'pc', 0, AbortSignal.abort());
+  h.log.attach(h.chat.id, 'call_ring', { ...PC, stay: 'next' }, { handoff: true });
+  const me = h.log.who('pc');
+  assert.equal(h.record().stays?.[me], 'next');
+  h.realtime.close(first.sessionId, 'pc');
+  assert.equal(h.opened[0].closed, true);
+  assert.equal(h.record().endedAt, undefined);
+  assert.equal(h.log.holder('call_ring'), me);
+  assert.equal(h.record().out?.includes('next') ?? false, false);
+  h.log.hangUp('call_ring', 'pc', 'next');
+  assert.ok(h.record().endedAt);
+});
+
+test('7.1.36: close still hangs up the same stay that opened realtime voice', async () => {
+  const h = setup();
+  h.log.attach(h.chat.id, 'call_ring', { ...PC, stay: 'first' }, { handoff: true });
+  const voice = await h.realtime.open(h.chat.id, PC, undefined, 'call_ring');
+  h.realtime.close(voice.sessionId, 'pc');
+  assert.ok(h.record().endedAt);
+});
+
+test('7.1.36: an older open cannot claim a new stay while the provider connects', async () => {
+  const h = setup({ beforeOpen: () => { h.log.attach(h.chat.id, 'call_ring', { ...PC, stay: 'next' }, { handoff: true }); } });
+  h.log.attach(h.chat.id, 'call_ring', { ...PC, stay: 'first' }, { handoff: true });
+  await assert.rejects(h.realtime.open(h.chat.id, PC, undefined, 'call_ring'), (error: Error) => error.message === TAKEN_OVER);
+  assert.equal(h.record().stays?.[h.log.who('pc')], 'next');
+  assert.equal(h.record().endedAt, undefined);
+});

@@ -33,7 +33,7 @@ const MEDIA = ['media.listen', 'media.transcribe', 'media.search', 'media.view']
 /** A built-in mode whose work needs more than the base set; a saved mode gets these by the tool families its patterns name. A mode that leads hires. */
 const MODE_CORE: Readonly<Record<string, readonly string[]>> = {
   manager: ['agents.create'],
-  browser: BROWSER, finance: BROWSER, social: [...BROWSER, ...MEDIA], research: BROWSER, web: BROWSER,
+  browser: [...BROWSER, 'browser.moonwalk'], finance: BROWSER, social: [...BROWSER, ...MEDIA], research: BROWSER, web: BROWSER,
   computer: COMPUTER, video: [...MEDIA, 'media.video', 'media.speak'], secretary: ['calendar.list'],
 };
 const FAMILY_CORE: Readonly<Record<string, readonly string[]>> = { browser: BROWSER, computer: COMPUTER, media: MEDIA };

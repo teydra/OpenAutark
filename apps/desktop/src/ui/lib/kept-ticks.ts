@@ -17,6 +17,7 @@ import { signal } from '@preact/signals';
 import { serialQueue } from '../../shared/serial.ts';
 import type { Message } from '../../shared/model/chat.ts';
 import { idbDelete, idbEntries, idbSet, idbSweep } from '../pwa/idb.ts';
+import { holdsCopies } from '../pwa/pairing.ts';
 import { rpc } from './rpc.ts';
 
 const PREFIX = 'ticks:';
@@ -46,7 +47,7 @@ const idbStore: TickStore = {
   all: async () => (await idbEntries(PREFIX)).map(([key, value]) => [key.slice(PREFIX.length), value]),
   put: (id, row) => idbSet(PREFIX + id, row),
   drop: (id) => idbDelete(PREFIX + id),
-  clear: () => idbSweep(PREFIX, () => true),
+  clear: () => idbSweep(PREFIX, holdsCopies),
 };
 
 let store = idbStore;

@@ -13,6 +13,7 @@ import { effect } from '@preact/signals';
 import { useEffect, useState } from 'preact/hooks';
 import { Dictation, DictationCancelled, dictationNote, recordingProblem } from '../../lib/dictation.ts';
 import type { DictationDeps, HeardPiece } from '../../lib/dictation.ts';
+import { takeUpload } from '../../lib/take-chat.ts';
 import { uploadRef } from '../../lib/files.ts';
 import { openMicrophone } from '../../lib/microphone.ts';
 import { PCM_RATE } from '../../lib/pcm.ts';
@@ -116,8 +117,11 @@ export function liveDeps(stream: MediaStream): DictationDeps {
   return {
     problem: recordingProblem,
     openMicrophone: async (onSamples) => hearTake(stream, onSamples) ?? openMicrophone(onSamples, { sampleRate: PCM_RATE, blockMs: BLOCK_MS, stream }),
-    upload: (blob, name) => uploadRef(blob, name),
-    transcribe: (params) => rpc.call('voice.transcribe', { ...params, live: true }),
+    upload: (blob, name, author, chatRef) => uploadRef(blob, name, undefined, undefined, takeUpload(author, chatRef)),
+    transcribe: async (params, author, chatRef) => {
+      takeUpload(author, chatRef);
+      return rpc.call('voice.transcribe', { ...params, live: true });
+    },
     now: () => Date.now(),
     cutter: () => new LiveCutter(),
   };
@@ -136,8 +140,8 @@ export function liveLine(words: LiveWords, started: boolean): string {
 /** The line's tooltip: what it is and how late. */
 export const LIVE_TITLE = 'Heard so far, a few seconds behind';
 
-/** The words heard on `stream` while `on` (recording; `chatId`: context for a listening model). */
-export function useLiveWords(stream: MediaStream | null, on: boolean, chatId?: string): LiveWords {
+/** The words heard on `stream` while `on` (a chat keeps its own binding). */
+export function useLiveWords(stream: MediaStream | null, on: boolean, binding?: { author: string; chatRef: string }): LiveWords {
   const [pieces, setPieces] = useState<readonly HeardPiece[]>([]);
   const [note, setNote] = useState<string | undefined>(undefined);
   useEffect(() => {
@@ -153,11 +157,11 @@ export function useLiveWords(stream: MediaStream | null, on: boolean, chatId?: s
       if (failed) { hearing.cancel(); setNote(failed.error); }
       setPieces(heard);
     });
-    hearing.start(undefined, { language: navigator.language, ...(chatId ? { chatId } : {}) }).catch((error: unknown) => {
+    hearing.start(undefined, { language: navigator.language, ...binding }).catch((error: unknown) => {
       if (!(error instanceof DictationCancelled)) setNote('Live words are not available for this recording.');
     });
     return () => { watch(); hearing.cancel(); };
-  }, [on, stream]);
+  }, [on, stream, binding?.author, binding?.chatRef]);
   const wpm = wordsPerMinute(pieces);
   return { text: liveText(pieces), ...(wpm ? { wpm: Math.round(wpm) } : {}), ...(note ? { note } : {}) };
 }

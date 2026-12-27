@@ -18,7 +18,7 @@ test('made once: a meeting with the person in it, no agent, everyone invited', (
   assert.deepEqual(rooms(h), [COMPANY_ROOM_ID]);
   const room = h.chats.get(COMPANY_ROOM_ID)!;
   assert.equal(room.title, 'Company room');
-  assert.deepEqual(room.settings, { room: true, everyone: true });
+  assert.deepEqual(room.settings, { room: true, everyone: true, keep: 'month', keepSince: h.clock.now() });
   assert.deepEqual(h.chats.members(room.id).map((member) => member.memberId), ['human']);
   assert.deepEqual(h.chats.messages(room.id), [], 'made quietly');
 });

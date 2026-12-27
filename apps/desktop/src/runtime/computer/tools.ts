@@ -47,7 +47,7 @@ import type { Area } from '../secrets/input-place.ts';
 import { describeWindowEntry, enterInWindow } from './input-tools.ts';
 import { callerOf } from './lease.ts';
 import { lockedDesktop, secureDesktopLine, UAC_BY_ELEMENT } from './broker.ts';
-import { MOTION_ARG, withNotes, withOthers } from './tool-notes.ts';
+import { ASKED_ARG, MOTION_ARG, withNotes, withOthers } from './tool-notes.ts';
 import { frameOnly, TREE_DEPTH } from './tree.ts';
 import { batchTool, waitTool } from './flow-tools.ts';
 import { memoryTool } from './memory-tool.ts';
@@ -82,9 +82,9 @@ function screensLine(screens: NonNullable<Screenshot['screens']>, shown: Screens
   return `Screens (display number, top-left in screen coordinates, size): ${list}. ${now}`;
 }
 
-export function windowLine(window: WindowInfo): string {
+export function windowLine(window: WindowInfo, yours = false): string {
   const flags = [
-    window.foreground ? '[foreground]' : '', window.minimized ? '[minimized]' : '', window.app ? '[Autark – this app]' : '',
+    window.foreground ? '[foreground]' : '', window.minimized ? '[minimized]' : '', window.app ? '[Autark – this app]' : '', yours ? '[yours]' : '',
   ].filter(Boolean).join(' ');
   const rect = window.rect ? ` · ${window.rect[0]},${window.rect[1]} ${window.rect[2]}x${window.rect[3]}` : '';
   return `- window ${window.hwnd} "${window.title}" · ${window.process || 'unknown'} (pid ${window.pid})${rect}${flags ? ` ${flags}` : ''}`;
@@ -154,7 +154,7 @@ export function computerTools(computer: ComputerService): ToolDef[] {
 
   const windows = defineTool<Record<string, never>>({
     name: 'computer.windows',
-    description: 'Lists the open windows with id, title, app, position and which is in front. Here I start; computer.ui_tree then reads one.',
+    description: 'Lists the open windows with id, title, app, position and which is in front. Here I start; computer.ui_tree then reads one. [yours]: my own steps opened it and nobody else took it over; I close it once I no longer need it.',
     inputSchema: { type: 'object', properties: {}, additionalProperties: false },
     category: 'device', remote: true,
     needs: { gate: 'computer', app: true },
@@ -163,7 +163,9 @@ export function computerTools(computer: ComputerService): ToolDef[] {
       const list = await computer.windows(ctx.signal);
       if (onThisPc(ctx)) apps.learn(list);
       if (!list.length) return text('No visible windows.');
-      return { ...text(list.map(windowLine).join('\n')), structured: list };
+      const caller = callerOf(ctx);
+      await computer.own.settle();
+      return { ...text(list.map((window) => windowLine(window, computer.own.mine(caller, window.hwnd))).join('\n')), structured: list };
     },
   });
 
@@ -232,12 +234,12 @@ export function computerTools(computer: ComputerService): ToolDef[] {
   const element = elementTool(computer, refLabels, apps);
 
   // `at` here, and a plain point in a drag's from and to, come from computer.act only: the old names keep their schemas.
-  const click = defineTool<{ x?: number; y?: number; at?: Anchor; button?: 'left' | 'right' | 'middle' | 'none'; count?: number; coords?: 'screen' | 'screenshot'; motion?: MotionStyle }>({
+  const click = defineTool<{ x?: number; y?: number; at?: Anchor; button?: 'left' | 'right' | 'middle' | 'none'; count?: number; coords?: 'screen' | 'screenshot'; motion?: MotionStyle; asked?: boolean }>({
     name: 'computer.click', hidden: 'computer.act',
     description: 'Clicks at a screen point; button none only moves the pointer. An element with a ref I act on with computer.act.',
     inputSchema: {
       type: 'object',
-      properties: { x: { type: 'number' }, y: { type: 'number' }, button: { type: 'string', enum: ['left', 'right', 'middle', 'none'] }, count: { type: 'integer', minimum: 1, maximum: 3, description: '2 = double-click.' }, coords: COORDS, motion: MOTION_ARG },
+      properties: { x: { type: 'number' }, y: { type: 'number' }, button: { type: 'string', enum: ['left', 'right', 'middle', 'none'] }, count: { type: 'integer', minimum: 1, maximum: 3, description: '2 = double-click.' }, coords: COORDS, motion: MOTION_ARG, asked: ASKED_ARG },
       required: ['x', 'y'],
       additionalProperties: false,
     },
@@ -259,7 +261,7 @@ export function computerTools(computer: ComputerService): ToolDef[] {
         return withNotes(text(`Pointer at screen ${point.x},${point.y}.`), point.shared);
       }
       ctx.status('clicking');
-      const point = await computer.click({ button: args.button, count: args.count, ...step });
+      const point = await computer.click({ button: args.button, count: args.count, asked: args.asked, ...step });
       // Owner 24.11.2026: a click by coordinates on the secure desktop missed the UAC prompt's Yes – the element way follows it.
       const secure = !computer.usesSecureWindowsHelper() && lockedDesktop() ? `\nThis click went to the Windows secure desktop. ${UAC_BY_ELEMENT}` : '';
       return withNotes(text(`Clicked ${args.button ?? 'left'}${args.count && args.count > 1 ? ` ×${args.count}` : ''} at screen ${point.x},${point.y}. Not verified – observe the result.${secure}`), point.shared);
@@ -298,16 +300,16 @@ export function computerTools(computer: ComputerService): ToolDef[] {
     },
   });
 
-  const key = defineTool<{ keys: string; repeat?: number }>({
+  const key = defineTool<{ keys: string; repeat?: number; asked?: boolean }>({
     name: 'computer.key', hidden: 'computer.act',
     description: 'Presses a key or shortcut in the window in front, e.g. "ctrl+s".',
-    inputSchema: { type: 'object', properties: { keys: { type: 'string', minLength: 1, maxLength: 40 }, repeat: { type: 'integer', minimum: 1, maximum: 50 } }, required: ['keys'], additionalProperties: false },
+    inputSchema: { type: 'object', properties: { keys: { type: 'string', minLength: 1, maxLength: 40 }, repeat: { type: 'integer', minimum: 1, maximum: 50 }, asked: ASKED_ARG }, required: ['keys'], additionalProperties: false },
     category: 'device', remote: true, waitsOn: 'screen',
     needs: { gate: 'computer', app: true },
     describe: (args, ctx) => device(`Press ${args.keys}${args.repeat && args.repeat > 1 ? ` ×${args.repeat}` : ''}`, ctx, false, inFront()),
     async run(args, ctx) {
       forgetFront();
-      await computer.key({ combo: args.keys, repeat: args.repeat, signal: ctx.signal, caller: callerOf(ctx) });
+      await computer.key({ combo: args.keys, repeat: args.repeat, asked: args.asked, signal: ctx.signal, caller: callerOf(ctx) });
       return text(`Pressed ${args.keys}${args.repeat && args.repeat > 1 ? ` ×${args.repeat}` : ''}.`);
     },
   });

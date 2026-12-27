@@ -39,7 +39,7 @@ export const isSpace = (value: unknown): value is string => typeof value === 'st
  * keeps its form ('file@<device>:<path>', pathTabId), a website of that PC is `{id: remoteTabId, panel: 'remote',
  * device, tab: <its web-… id there>, url, title?}`; without `device` it is this PC's.
  */
-export interface SideEntry { id: string; url?: string; by?: string; panel?: string; device?: string; [field: string]: unknown }
+export interface SideEntry { id: string; url?: string; by?: string; used?: boolean; panel?: string; device?: string; [field: string]: unknown }
 /** A panel's id for a path: its kind and the path, and the PC when it is another one ('file@<device>:<path>'). */
 export const pathTabId = (kind: string, key: string, device?: string): string => (device ? `${kind}@${device}:${key}` : `${kind}:${key}`);
 /** The id of PC `device`'s website `tab` shown elsewhere (another PC, a phone). */
@@ -66,6 +66,8 @@ export interface WorkspaceBrowserPage {
   /** Opened in the background (Ctrl/middle click, an agent's page): it does not take the selection. */
   background?: boolean;
   opener?: PageOpener;
+  /** The person took this tab over after an agent opened it (main/workspace-browser.ts): no agent closes it unasked. */
+  used?: boolean;
   /** Playing sound now, and muted by the person. */
   audible?: boolean;
   muted?: boolean;

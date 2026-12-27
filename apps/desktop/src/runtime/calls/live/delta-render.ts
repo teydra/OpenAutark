@@ -33,7 +33,7 @@ export interface SectionView extends DeltaView {
   chatTitle: string;
   /** "3:12" – how long the call runs. */
   elapsed: string;
-  /** "ChatGPT Live on the plan, unofficial"; absent: no voice yet. */
+  /** "ChatGPT Live on the plan"; absent: no voice yet. */
   engine?: string;
   /** "S23 (phone)". */
   devices: string[];

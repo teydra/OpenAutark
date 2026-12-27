@@ -41,6 +41,7 @@ async function openOpenAi(extra: Partial<LiveVoiceConfig> = {}) {
   const engine = createSocketVoice({ engine: 'gpt-realtime', account: account('openai'), key: 'sk-test', connect: wire.connect, onAudio: (chunk) => audio.push(chunk) });
   const opening = engine.open(config('gpt-realtime', extra), s.events, {});
   wire.last().message({ type: 'session.created' });
+  wire.last().message({ type: 'session.updated' });
   const { session } = await opening;
   return { engine, session, socket: wire.last(), audio, s, wire };
 }

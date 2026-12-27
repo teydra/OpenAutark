@@ -15,8 +15,10 @@
 import { HUMAN_ID, SYSTEM_ID } from '../../shared/ids.ts';
 import { WorkforceError } from '../../shared/errors.ts';
 import { excerpt } from '../../shared/text/chat-names.ts';
+import { lineOf, saidTitle } from '../../shared/text/plugin-label.ts';
 import { linkWords } from '../../shared/text/clean.ts';
 import { noticeButtons } from '../../shared/blocks/answer-text.ts';
+import { isPluginAuthor } from '../../shared/model/external-contacts.ts';
 import { isHumanActor, isPersonId } from '../../shared/model/people.ts';
 import { giverOf, isFinished, isPaused, type Task, type TaskView, ownerOf } from '../../shared/model/tasks.ts';
 import type { Agent } from '../../shared/model/org.ts';
@@ -32,7 +34,7 @@ import { agentTarget, personTarget, routeContext, ROUTE_CONTEXT_CHARS, uniqueLab
 import { readCompanyPicture } from '../router/picture.ts';
 import { awaitedPc } from '../devices/sync/home.ts';
 import '../contracts/people.ts';
-import { nameOf } from './names.ts';
+import { nameOf, noticeTitle } from './names.ts';
 import { keepLine, keepTarget, type Keep } from './keep.ts';
 import { lineHeard } from './line-heard.ts';
 import { namedIn, NO_REQUEST, stepsOf, STEPS_ARE_WORK, tellNamed } from './named.ts';
@@ -62,8 +64,8 @@ export interface Routed {
 export type Receiver = { kind: 'agent'; id: string; routed?: Routed } | { kind: 'human'; id?: string; routed?: Routed } | { kind: 'team'; team?: string };
 
 const SELF = new Set(['me', 'self', 'myself']);
-/** One routing call: a few seconds; past this it counts as no answer. */
-const PICK_TIMEOUT_MS = 30_000;
+/** The two tries of a pick: a few seconds each; past this one counts as no answer. The second is patient: on a loaded PC an agent's first step alone took 20 to 50 s (6.1.40). */
+const PICK_TIMEOUTS_MS = [30_000, 60_000] as const;
 const PICK_QUESTION = `Who gets this work? I pick the target that gets it done best and fastest. ${STEPS_ARE_WORK}`;
 const KEEP_QUESTION = `Who gets this line, or is it only to be kept? I pick the target that gets it done best and fastest, and keeping it only when it asks nobody to do anything. ${STEPS_ARE_WORK}`;
 
@@ -151,7 +153,7 @@ function routerInstructions(s: TaskServiceImpl['s']): string {
  * `keep` (tasks/keep.ts keepTarget) stands beside the owners as one more option; with a single owner only its own pick counts,
  * any other answer leaves the rules.
  */
-export async function pickOwner(t: TaskServiceImpl, task: Pick<Task, 'title' | 'notes' | 'spaceId'> & Partial<Pick<Task, 'id' | 'files'>>, by: string, team?: string, keep?: Target): Promise<Receiver | Keep> {
+export async function pickOwner(t: TaskServiceImpl, task: Pick<Task, 'title' | 'notes' | 'spaceId'> & Partial<Pick<Task, 'id' | 'files' | 'createdBy'>>, by: string, team?: string, keep?: Target): Promise<Receiver | Keep> {
   const s = t.s;
   const manager = unsureDecider(t, by, task.spaceId); // unsure work with a space: its lead; else the personal manager
   const personal = task.spaceId ? unsureDecider(t, by) : manager;
@@ -179,11 +181,11 @@ export async function pickOwner(t: TaskServiceImpl, task: Pick<Task, 'title' | '
   const offered = keep && targets.length ? [...targets, keep] : targets;
   if (!ready || offered.length < 2) return fallback();
   const picture = await readCompanyPicture(s).catch(() => '');
-  const ask = (avoid: readonly string[]) => s.decisions!.decide({
-    purpose: 'route', type: 'choice', timeoutMs: PICK_TIMEOUT_MS, explain: true, contextChars: ROUTE_CONTEXT_CHARS,
+  const ask = (timeoutMs: number, avoid: readonly string[]) => s.decisions!.decide({
+    purpose: 'route', type: 'choice', timeoutMs, explain: true, contextChars: ROUTE_CONTEXT_CHARS,
     question: keep ? KEEP_QUESTION : PICK_QUESTION, instructions: routerInstructions(s),
     options: offered.map((target) => target.label),
-    context: routeContext(s, { id: task.id, title: task.title, notes: task.notes, files: task.files, from: fromLine(s, by) }, offered, picture),
+    context: routeContext(s, { id: task.id, createdBy: task.createdBy, title: task.title, notes: task.notes, files: task.files, from: fromLine(s, by) }, offered, picture),
     ...(task.files?.length ? { files: task.files.map((file) => file.fileId) } : {}),
     ...(avoid.length ? { avoid } : {}),
   });
@@ -193,11 +195,11 @@ export async function pickOwner(t: TaskServiceImpl, task: Pick<Task, 'title' | '
   const started = s.clock.now();
   const causes: string[] = [];
   let avoid: string[] = [];
-  for (let attempt = 0; attempt < 2; attempt += 1) {
+  for (const [attempt, timeoutMs] of PICK_TIMEOUTS_MS.entries()) {
     let cause = 'error';
     let failure: string | undefined;
     try {
-      const result = await ask(avoid);
+      const result = await ask(timeoutMs, avoid);
       if (keep && result.choice?.trim() === keep.label) return { kind: 'keep', why: result.reason?.trim() ?? '' };
       const pick = byLabel(result.choice);
       const second = byLabel(result.second?.choice);
@@ -430,11 +432,11 @@ export function giveTask(t: TaskServiceImpl, id: string, to: Receiver, by: strin
 export function tellGiven(t: TaskServiceImpl, task: Task, by: string): void {
   const owner = ownerOf(task);
   if (!owner || task.assigneeKind === 'team' || (task.status === 'waiting' && task.waitingOn?.on === 'task')) return; // after other tasks: they hear it once it is free (tasks/depends.ts)
-  const title = excerpt(task.title, 120);
+  const title = by === task.createdBy ? `"${lineOf(by, task.title, 120)}"` : saidTitle(task.createdBy, task.title, 120); // its maker stands in front already
   if (task.assigneeKind === 'agent') {
     if (owner === by && (task.kind === 'quest' || t.isRunning(task.id, owner))) return; // my own quest, or its own turn on it, knows
     if (task.ledger.watch || (task.at !== undefined && task.at > t.s.clock.now())) return; // for later: its time or watch wakes its owner
-    tell(t.s, owner, { reason: 'task', taskId: task.id, ...(owner === by ? {} : { note: `${nameOf(t.s, by)} gave me "${title}".` }) });
+    tell(t.s, owner, { reason: 'task', taskId: task.id, ...(owner === by ? {} : { note: `${nameOf(t.s, by)} gave me ${title}.` }) });
     return;
   }
   if (owner === by) return; // the person's own to-do
@@ -443,5 +445,5 @@ export function tellGiven(t: TaskServiceImpl, task: Task, by: string): void {
   const ask = permission && by === SYSTEM_ID;
   // a one-tap ask is answered from the notice itself; a permission ask, handed on or not, only in the app: a notice's button works on a locked phone too
   const buttons = permission ? undefined : noticeButtons(task.widget);
-  tell(t.s, owner, { kind: 'todo', title: ask ? excerpt(task.title, 120) : `${nameOf(t.s, by)}: ${excerpt(task.title, 80)}`, body: excerpt(linkWords(task.notes), 160), taskId: task.id, ...(buttons ? { buttons } : {}), ...(ask || task.priority > 0 ? { urgent: true } : {}) }); // a Markdown link is its words in a push
+  tell(t.s, owner, { kind: 'todo', title: ask ? excerpt(task.title, 120) : `${nameOf(t.s, by)}: ${by === task.createdBy ? excerpt(task.title, 80) : noticeTitle(task)}`, body: excerpt(linkWords(task.notes), 160), taskId: task.id, ...(buttons ? { buttons } : {}), ...(ask || task.priority > 0 ? { urgent: true } : {}) }, isPluginAuthor(by) ? task : 'always'); // a Markdown link is its words in a push
 }

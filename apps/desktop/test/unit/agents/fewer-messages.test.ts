@@ -105,6 +105,29 @@ test('pre-send look: a block held in one whole text goes out when a later whole 
   assert.deepEqual(g.tomsLines(), ['Mine too.']);
 });
 
+test('pre-send look: one block to two chats, held in both, and the turn ends without its note: neither chat loses it (25.12.2026)', async () => {
+  const held = async (wakeOnHold: boolean) => {
+    const g = group();
+    const other = g.chats.create({ title: 'Books', agentIds: [g.tom.id, g.mara.id], createdBy: HUMAN_ID, lead: g.tom.id });
+    const lost: Array<() => void> = [];
+    const out = g.outbox({ wakeOnHold, seen: 0, tell: false });
+    out.attach((_line, _aside, gone) => { if (gone) lost.push(gone); return true; });
+    g.say(g.mara.id, 'I take the invoice.');
+    g.chats.send({ conversationId: other.id, authorId: g.mara.id, authorKind: 'agent', body: 'The books are closed.' });
+    out.segment(`<chat to="${g.room.id} ${other.id}">I can look at the invoice.</chat>`);
+    await out.done();
+    const lines = (id: string) => g.chats.messages(id, { limit: 50 }).filter((message) => message.authorId === g.tom.id).map((message) => message.body);
+    assert.deepEqual([lines(g.room.id), lines(other.id), lost.length], [[], [], 2], 'held in both');
+    for (const gone of lost) gone();
+    await out.done();
+    const wakes = (id: string) => g.wakeRows().filter((row) => row.agent_id === g.tom.id && row.note === heldWakeNote(id, 'I can look at the invoice.')).length;
+    return [g.room.id, other.id].map((id) => ({ lines: lines(id), wakes: wakes(id) }));
+  };
+  assert.deepEqual(await held(true), [{ lines: [], wakes: 1 }, { lines: [], wakes: 1 }], 'a wake with it for each chat');
+  const posted = { lines: ['I can look at the invoice.'], wakes: 0 };
+  assert.deepEqual(await held(false), [posted, posted], 'nobody to wake: posted once in each');
+});
+
 test('heldNote names at most five lines, the newest', () => {
   const lines = Array.from({ length: 7 }, (_, i) => ({ author: `A${i}`, at: '17:28', seq: i + 1, text: `line ${i}` }));
   const note = heldNote('ch_x', lines);

@@ -7,7 +7,7 @@ import { CompatibleEngine } from '../../../src/runtime/engines/http/compatible.t
 import { compatibleEffort, compatibleReasoning } from '../../../src/runtime/engines/http/compatible.ts';
 import { buildModel } from '../../../src/runtime/models/catalog-merge.ts';
 import { clampEffort } from '../../../src/runtime/models/efforts.ts';
-import { inputsTag } from '../../../src/runtime/models/hears.ts';
+import { takesIn } from '../../../src/runtime/models/hears.ts';
 import { Priors } from '../../../src/runtime/models/priors.ts';
 import { account, turnInput } from './fakes.ts';
 import { sendJson, sendSse, serve } from './http-fixture.ts';
@@ -78,13 +78,13 @@ test('2.1.100: a listing that names its models\' inputs (OpenRouter\'s, 22.12.20
   const listed = await new CompatibleEngine({ apiKey: async () => 'fixture-key' }).listModels(account({ provider: 'openrouter', baseUrl: `${server.url}/v1` }));
   const tags = Object.fromEntries(listed.map((row) => {
     const { caps, model } = buildModel({ provider: 'openrouter', engine: 'compatible', listed: row, priors: Priors.empty() });
-    return [model, [caps.vision, caps.audioIn, inputsTag({ engine: 'compatible', model, caps })]];
+    return [model, [caps.vision, caps.audioIn, takesIn({ engine: 'compatible', model, caps })]];
   }));
   assert.deepEqual(tags, {
-    'anthropic/claude-opus-5.6': [true, false, undefined],
-    'openai/gpt-6.3-astra': [true, true, 'hears audio'],
+    'anthropic/claude-opus-5.6': [true, false, 'pictures'],
+    'openai/gpt-6.3-astra': [true, true, 'pictures, sound'],
     'z-ai/glm-5.3': [false, false, 'text only'],
-    'google/gemini-3.8-flash': [undefined, undefined, 'hears audio'],
+    'google/gemini-3.8-flash': [undefined, undefined, 'sound'],
     'odd/list': [undefined, undefined, undefined],
   });
 });

@@ -10,16 +10,18 @@
 // development or test mode; a failing command is logged, never thrown. B-072: another company has its own of each,
 // started with --company=<id>, and leaves the login item to the first company. 12.1.3: "Wake while closed" alone registers the
 // same task, agent or units, never a login item; only both switches off remove them; when the session began (sessionStart).
+// 27.12.2026, Linux: the drop-ins for the scopes the app runs in (what systemd does after a memory kill, and after an end with an error).
 // Owns: these assertions only. Never: runs schtasks, launchctl or systemctl, registers a task or touches the real profile.
 
 import { test, after } from 'node:test';
 import assert from 'node:assert/strict';
-import { execFileSync } from 'node:child_process';
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { execFileSync, spawnSync } from 'node:child_process';
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
+import { linuxScreen } from '../../../src/host/linux-screen.ts';
 import { sessionStart, windowsSignedInAt } from '../../../src/host/session-start.ts';
-import { HEADLESS_DISPLAY, applyLauncher, autostartFile, linuxAutostartEntry, linuxUnits, macLaunchAgent, type LauncherDeps } from '../../../src/main/launcher-tasks.ts';
+import { applyLauncher, autostartFile, linuxAutostartEntry, linuxUnits, macLaunchAgent, type LauncherDeps } from '../../../src/main/launcher-tasks.ts';
 import { CRASH_DELAY, armDueStart, crashQuery, windowsTaskName, windowsTaskXml } from '../../../src/main/launcher-windows.ts';
 
 const MIN = 60_000;
@@ -257,6 +259,37 @@ test('Linux: the autostart entry plus a systemd user service (restart on failure
   assert.ok(existsSync(autostartFile(plain.deps.configHome, plain.deps.name)), 'the sign-in start still works');
 });
 
+test('Linux: systemd leaves the app alone when a program in its scope is killed for memory, and starts the service after an end with an error', async () => {
+  const h = harness('linux', 'linux-scope');
+  const reload = ['systemctl', '--user', 'daemon-reload'];
+  const dir = path.join(h.deps.configHome, 'systemd', 'user', 'app-autark-.scope.d');
+  const files = () => Object.fromEntries(readdirSync(dir).sort().map((name) => [name, readFileSync(path.join(dir, name), 'utf8')]));
+  const memory = { 'memory.conf': '[Scope]\nOOMPolicy=continue\n' };
+  const first = { 'autark-launcher.conf': '[Unit]\nOnFailure=autark-launcher.service\n' };
+  const second = { 'autark-company-2-launcher.conf': '[Unit]\nOnFailure=autark-company-2-launcher.service\n' };
+  await applyLauncher('login', h.deps);
+  assert.ok(!existsSync(dir), 'in no scope of its own: nothing to say');
+  assert.match(readFileSync(path.join(dir, '..', 'autark-launcher.service'), 'utf8'), /^OOMPolicy=continue$/m, 'the same for what stays in the service');
+
+  const deps = { ...h.deps, scope: 'app-autark-' }, other = { ...deps, name: 'Autark company-2', company: 'company-2' };
+  h.calls.length = 0;
+  await applyLauncher('login', deps);
+  assert.deepEqual(files(), { ...memory, ...first });
+  assert.deepEqual(h.calls, [reload], 'the scope that already runs gets them as well');
+  await applyLauncher('login', deps);
+  assert.equal(h.calls.length, 1, 'unchanged: no reload');
+  await applyLauncher('wake', other);
+  assert.deepEqual(files(), { ...memory, ...first, ...second });
+  await applyLauncher('off', deps);
+  assert.deepEqual(files(), { ...memory, ...second }, 'only its own start goes, the memory rule stays');
+  assert.deepEqual(h.calls.at(-1), reload);
+
+  const off = harness('linux', 'linux-scope-off');
+  await applyLauncher('off', { ...off.deps, scope: 'app-autark-' });
+  assert.deepEqual(readdirSync(path.join(off.deps.configHome, 'systemd', 'user', 'app-autark-.scope.d')), ['memory.conf'], 'with both switches off too');
+  assert.deepEqual(off.calls, [reload]);
+});
+
 test('B-072: another company keeps its own task, LaunchAgent, units and entry, started with --company=<id>; the first stays as it was', async () => {
   const xml = windowsTaskXml({ name: 'Autark company-2', user: 'DESKTOP-1\\Ann', executable: 'C:\\W.exe', company: 'company-2' });
   assert.match(xml, /<Arguments>--background --launcher --company=company-2<\/Arguments>/);
@@ -363,11 +396,30 @@ test('b5 G2 a PC with no screen at all: the systemd service starts the app on Xv
   const line = linuxUnits({ name: 'Autark', executable: '/opt/a' }).service.split('\n').find((l) => l.startsWith('ExecStart='))!;
   const script = /^ExecStart=\/bin\/sh -c '(.*)' sh "\/opt\/a" --background --launcher$/.exec(line)![1]!;
   assert.doesNotMatch(script.replace(/\$\$/g, ''), /\$/, 'every $ doubled, so systemd leaves the variables to sh');
-  assert.equal(script.replace(/\$\$/g, '$'), `a="\${XDG_CONFIG_HOME:-\$HOME/.config}/autostart/autark.desktop"; ${HEADLESS_DISPLAY}`);
-  assert.match(HEADLESS_DISPLAY, /while \[ -e "\$a" \] && \[ \$i -lt 90 \] && \[ -z "\$DISPLAY"/, 'a sign-in start waits for the graphical session before choosing Xvfb');
-  assert.doesNotMatch(HEADLESS_DISPLAY, /'/, 'no single quote inside the quoted script');
-  assert.match(HEADLESS_DISPLAY, /-z "\$DISPLAY" \] && \[ -z "\$WAYLAND_DISPLAY"/);
-  assert.match(HEADLESS_DISPLAY, /! ls \/tmp\/\.X11-unix\/X\*/, 'an X server of anyone counts as a screen');
-  assert.match(HEADLESS_DISPLAY, /-nolisten tcp/);
-  assert.match(HEADLESS_DISPLAY, /exec "\$@"$/);
+  assert.doesNotMatch(script, /'/, 'no single quote inside the quoted script');
+  const wait = 'i=0; while [ -e "$a" ] && [ $i -lt 90 ] && ! real; do sleep 1; i=$((i+1)); done;'; // a sign-in start waits for the graphical session before choosing Xvfb
+  assert.equal(script.replace(/\$\$/g, '$'), `a="\${XDG_CONFIG_HOME:-$HOME/.config}/autostart/autark.desktop"; ${linuxScreen(wait)} exec "$@"`, 'then the same text as every other start (host/linux-screen.ts)');
+});
+
+test('12.1.16 the service\'s own line in a real sh: after a sign-in it waits for the desktop, 90 rounds at most, and then the app starts', { skip: process.platform === 'linux' ? false : 'needs Linux', timeout: 60_000 }, (t) => {
+  const dir = mkdtempSync(path.join(os.tmpdir(), 'autark unit '));
+  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  const bin = path.join(dir, 'bin'), waited = path.join(dir, 'waited'), desktop = path.join(dir, 'desktop'), config = path.join(dir, 'config');
+  mkdirSync(bin);
+  for (const tool of ['id', 'ls']) symlinkSync(spawnSync('/bin/sh', ['-c', `command -v ${tool}`], { encoding: 'utf8' }).stdout.trim(), path.join(bin, tool)); // and no Xvfb
+  writeFileSync(path.join(bin, 'loginctl'), '#!/bin/sh\nif [ "$1" = show-user ]; then echo Sessions=2; elif [ -e "$STUB/desktop" ]; then echo Type=wayland; fi\n', { mode: 0o755 });
+  writeFileSync(path.join(bin, 'sleep'), '#!/bin/sh\nn=0; [ -e "$STUB/waited" ] && read -r n < "$STUB/waited"; n=$((n+1)); echo $n > "$STUB/waited"\nif [ "$n" = "$DESKTOP_AFTER" ]; then : > "$STUB/desktop"; fi\n', { mode: 0o755 });
+  const line = linuxUnits({ name: 'Autark', executable: '/opt/a' }).service.split('\n').find((l) => l.startsWith('ExecStart='))!;
+  const script = /^ExecStart=\/bin\/sh -c '(.*)' sh "/.exec(line)![1]!.replace(/\$\$/g, '$').replace(/%%/g, '%'); // as systemd hands it on
+  const run = (after = '') => {
+    for (const file of [waited, desktop]) rmSync(file, { force: true });
+    const result = spawnSync('/bin/sh', ['-c', script, 'sh', '/bin/sh', '-c', 'echo "started on [$DISPLAY]"'], { encoding: 'utf8', env: { PATH: bin, HOME: dir, XDG_CONFIG_HOME: config, STUB: dir, DESKTOP_AFTER: after } });
+    assert.deepEqual([result.status, result.stderr, result.stdout], [0, '', 'started on []\n']);
+    return existsSync(waited) ? Number(readFileSync(waited, 'utf8')) : 0;
+  };
+  assert.equal(run(), 0, 'no sign-in start: no desktop is expected, so no wait');
+  mkdirSync(path.join(config, 'autostart'), { recursive: true });
+  writeFileSync(autostartFile(config, 'Autark'), '');
+  assert.equal(run('3'), 3, 'the desktop came in the third round');
+  assert.equal(run(), 90, 'only a login screen: the wait ends');
 });

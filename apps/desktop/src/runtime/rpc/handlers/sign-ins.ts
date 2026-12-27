@@ -1,9 +1,10 @@
-// RPC handlers: the sign-in of a plan's CLI (accounts.login, and what a phone answers with: loginCode, loginReturn, pendingLogin) –
+// RPC handlers: the sign-in of a plan's CLI (accounts.login, and what a phone answers with: loginCode, loginReturn, pendingLogin, cancelLogin) –
 // registered by handlers/providers.ts, whose accounts.add hands its sign-in page on the same way (openOnPc, awayAsk).
 // Owns: param checks for these methods, and where a sign-in page opens. B-091: from a device a sign-in is "away": the person
 // finishes it on the phone (`code`/`paste`/`confirm`; nothing opens on the PC) and accounts.loginCode hands the code the page showed to
 // it. 2.1.110: a phone app that can take the page's answer itself asks with `returns`, hands that answer over with
-// accounts.loginReturn and finds the sign-in it started again with accounts.pendingLogin.
+// accounts.loginReturn and finds the sign-in it started again with accounts.pendingLogin. 3.1.93: the X on the sheet there is
+// accounts.cancelLogin.
 // Never: logs or echoes a sign-in page, a code or an answer.
 
 import { GLOBAL_SPACE } from '../../../shared/api/workspace-browser.ts';
@@ -72,5 +73,11 @@ export function registerSignIns(table: HandlerTable): void {
     const o = input(params);
     return ctx.services.accounts.loginReturn?.(id(o), text(o, 'query', { max: RETURN_QUERY_MAX }), deviceOf(ctx)) ?? notFound('Sign-in answers'); // never logged or echoed
   });
+  table.add('accounts.cancelLogin', { agent: 'accounts', secure: true, params: {
+    type: 'object',
+    description: 'the person closed the sheet of an away sign-in: it ends, unless its answer is already on the way or someone else takes part.',
+    properties: { id: { type: ['string', 'null'], maxLength: 128 } },
+    additionalProperties: false,
+  } }, (params, ctx) => ctx.services.accounts.cancelLogin?.(id(input(params)), deviceOf(ctx)) ?? notFound('Cancelling a sign-in'));
   table.add('accounts.pendingLogin', { agent: 'open', secure: true, params: { type: 'object', properties: {} } }, (_params, ctx) => (ctx.scope.kind === 'device' ? ctx.services.accounts.pendingLogin?.(ctx.scope.deviceId) : undefined) ?? null);
 }

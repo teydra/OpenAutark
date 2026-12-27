@@ -30,7 +30,7 @@ const TABLE_JSON = {
     { key: 'deepseekv41flash 1017', overall: 40, taskCosts: [], solved: [] },
     { key: 'nothing', overall: 0, taskCosts: [], solved: [] },
   ],
-  notes: { claudeopus55: 'for leading; multimodal (pictures, files)', 'deepseekv41flash 1017': 'a dated snapshot', gpt62sol: ' \n' },
+  notes: { claudeopus55: 'for leading; strong at games', 'deepseekv41flash 1017': 'a dated snapshot', gpt62sol: ' \n' },
 };
 
 test('model names and our ids meet on one base; effort labels are read', () => {
@@ -54,7 +54,7 @@ test('the built file: our judgement unchanged, prices and relCost ours, the text
   for (const [index, entry] of feed.models.entries()) {
     for (const field of JUDGEMENT_FIELDS) assert.deepEqual(entry[field], judgment.models[index][field], `${String(entry.match)} ${field}`);
   }
-  const texts = { claudeopus55: 'for leading; multimodal (pictures, files)' };
+  const texts = { claudeopus55: 'for leading; strong at games' };
   assert.deepEqual(feed.notes, texts, 'a dated snapshot and an empty text have none');
   assert.deepEqual(feed.models, judgment.models.map((entry) => ({ ...entry, note: entry.note ?? (String(entry.match).startsWith('claude-opus-5-5') ? texts.claudeopus55 : '') })), "the only field added to our judgement is the table's text, where we say nothing ourselves");
   assert.deepEqual(aaKeys(feed), [], 'no aaIndex, no aaDetails, no AA score');

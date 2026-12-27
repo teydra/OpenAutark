@@ -10,7 +10,7 @@ import { callDevices, isNobodysLeg, LEG_PERSON, type CallJoin, type CallMember, 
 import type { CallAgentState, CallPersonState, CallRole } from '../../../shared/model/call-live.ts';
 import type { RuntimeServices } from '../../contracts.ts';
 import { callRowId, ownerPersonId, quiet, thisPc, writeCallRow } from '../call-row.ts';
-import { isRoomChat } from './calls-chat.ts';
+import { isMeetingChat } from './calls-chat.ts';
 
 /** The owner of this PC as a call row may name them. */
 export interface LegOwner { personId?: string; name?: string; pc?: string }
@@ -44,7 +44,7 @@ export function callPeople(record: CallRecord, fallbackName: string, me: LegOwne
 }
 
 /** Whether the people have this agent before them: it is in, or it listens in a meeting, where everyone there has a tile (3.1.184). Elsewhere who listens is in the background. */
-export const agentSeen = (s: RuntimeServices, conversationId: string, role: CallRole | undefined): boolean => role === 'in' || (role === 'listening' && isRoomChat(s, conversationId));
+export const agentSeen = (s: RuntimeServices, conversationId: string, role: CallRole | undefined): boolean => role === 'in' || (role === 'listening' && isMeetingChat(s, conversationId));
 
 /**
  * The hub's roles changed: the agents in now go onto the call's row (the lead first) – in a meeting also those listening,
@@ -53,7 +53,7 @@ export const agentSeen = (s: RuntimeServices, conversationId: string, role: Call
 export function writePresent(s: RuntimeServices, state: { conversationId: string; callId: string; lead: string; agents: readonly CallAgentState[] }): void {
   const present = state.agents.filter((agent) => agent.role === 'in').map((agent) => agent.agentId).sort((a, b) => Number(b === state.lead) - Number(a === state.lead));
   const rowId = callRowId(s, state.conversationId, state.callId);
-  const listening = isRoomChat(s, state.conversationId) ? state.agents.filter((agent) => agent.role === 'listening').map((agent) => agent.agentId) : undefined;
+  const listening = isMeetingChat(s, state.conversationId) ? state.agents.filter((agent) => agent.role === 'listening').map((agent) => agent.agentId) : undefined;
   if (rowId) writeCallRow(s, rowId, (record) => (record.present?.join() === present.join() && record.listening?.join() === listening?.join() ? record : { ...record, present, ...(listening ? { listening } : {}) }));
 }
 

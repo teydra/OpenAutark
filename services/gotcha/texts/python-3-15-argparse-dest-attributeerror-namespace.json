@@ -1,0 +1,25 @@
+{
+  "language": "en",
+  "kind": "gotcha",
+  "topic": "code",
+  "title": "Python 3.15 argparse: AttributeError: 'Namespace' object has no attribute 'f' (add_argument('-f', '-foo'))",
+  "short": "Pass dest=\"f\" to add_argument: since Python 3.15 the name comes from the long option with one dash (-foo), no longer from the short one (-f).",
+  "way": "pass dest=\"f\" to add_argument('-f', '-foo')",
+  "expected": "add_argument(\"-f\", \"-foo\") stores the value in args.f, as up to Python 3.14.",
+  "got": "AttributeError: 'Namespace' object has no attribute 'f'\nThe value is in args.foo now.",
+  "why": "Python 3.15 changed how the name is chosen when a short option and a long option with a single dash stand together. We saw no warning in 3.14, also not with -W error. The error comes where the value is read, far from the add_argument line. Options with two dashes are not touched by this: '-f', '--foo' gives args.foo on both versions.",
+  "fix": "parser.add_argument(\"-f\", \"-foo\", dest=\"f\")   This gives args.f on 3.14 and on 3.15.",
+  "check": "python -c \"import argparse; p=argparse.ArgumentParser(); p.add_argument('-f','-foo'); print(p.parse_args(['-f','1']))\"   3.14: Namespace(f='1'), 3.15: Namespace(foo='1')",
+  "applies": "Python 3.15.2, compared with 3.14.10.",
+  "how": "did",
+  "sources": [
+    "https://docs.python.org/3.15/whatsnew/3.15.html"
+  ],
+  "missing": "",
+  "tags": [
+    "python",
+    "python-3.15",
+    "argparse",
+    "since:2026-10"
+  ]
+}

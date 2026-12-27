@@ -141,8 +141,9 @@ test('the company room: a call of people opens its hub, calls.live lists the per
 test('the company room is a meeting like any other: archived, changed and deleted', async (t) => {
   const { f, owner } = setup(t);
   createCompanyRoom(f);
+  const { keepSince } = f.chats.get(COMPANY_ROOM_ID)!.settings;
   f.chats.update(COMPANY_ROOM_ID, { title: 'Lounge', settings: { guests: 'off' } }, HUMAN_ID);
-  assert.deepEqual(f.chats.get(COMPANY_ROOM_ID)?.settings, { room: true, everyone: true, guests: 'off', namedBy: HUMAN_ID });
+  assert.deepEqual(f.chats.get(COMPANY_ROOM_ID)?.settings, { room: true, everyone: true, guests: 'off', keep: 'month', keepSince, namedBy: HUMAN_ID });
   await owner.call('chats.archive', { id: COMPANY_ROOM_ID });
   assert.ok(f.chats.get(COMPANY_ROOM_ID)?.archivedAt);
   await owner.call('chats.unarchive', { id: COMPANY_ROOM_ID });
