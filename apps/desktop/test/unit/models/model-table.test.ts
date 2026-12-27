@@ -226,13 +226,12 @@ test('the check: each stored raw figure beside the source now, with its link; an
     assert.match(text, /^ {2}✔ Artificial Analysis ".*": .* – https:\/\/openrouter\.ai\/api\/v1\/models$/m);
     assert.match(text, /✔ Every raw value matches the sources now\.$/);
 
-    // without --model: the newest version of each line the table has, so a new one is checked by itself (26.12.2026)
+    // without --model: every model the table has, so a new one is checked by itself (26.12.2026)
     const { rows: built } = JSON.parse(readFileSync(table, 'utf8')) as { rows: Row[] };
-    const newest: string[] = [];
-    assert.equal(await check(['--table', table, '--aa', aa, '--live', FIXTURE], NO_KEY, (line) => newest.push(line)), 0, newest.join('\n'));
-    const current = currentRows(built).map((entry) => entry.name);
-    assert.ok(current.includes('Claude Fable 5.2') && current.length > 1, current.join(', '));
-    assert.deepEqual(newest.filter((line) => built.some((entry) => entry.name === line)), current, 'each current row, and no older version');
+    const every: string[] = [];
+    assert.equal(await check(['--table', table, '--aa', aa, '--live', FIXTURE], NO_KEY, (line) => every.push(line)), 0, every.join('\n'));
+    assert.ok(built.some((entry) => entry.sources.length === 1) && built.some((entry) => !entry.taskCosts.length), 'the fixture has a model of one source and one without a cost');
+    assert.deepEqual(every.filter((_, index) => every[index - 1] === '').slice(0, -1), built.map((entry) => entry.name), 'each row of the table');
     const empty = path.join(dir, 'empty.json');
     writeFileSync(empty, JSON.stringify({ ...JSON.parse(readFileSync(table, 'utf8')), rows: [] }));
     const none: string[] = [];
@@ -285,6 +284,16 @@ test('the check: each stored raw figure beside the source now, with its link; an
   const dropped = compare({ arena: answer(1, 2) }, { arena: answer(1, 2) }, ['Claude Opus 5.5'], rows, []);
   assert.ok(dropped.lines.includes('  ✖ no source lists it: a name that changed, or a model the sources dropped'), 'every source read and none lists it');
   assert.equal(dropped.differ, 2, 'not in the table, and no source lists it');
+
+  // DeepSWE names the effort beside the model, not in its name, and a list may name one model twice (27.12.2026)
+  const opus = [{ key: keyOf('claude-opus-5.6'), name: 'Claude Opus 5.6' }] as Row[];
+  const deepswe = (high: number): Answers => ({ deepswe: { date: '2026-12-22', figures: [{ name: 'claude-opus-5.6', effort: 'high', score: high }, { name: 'claude-opus-5.6', effort: 'max', score: 70 }] } });
+  const step = compare(deepswe(60), deepswe(61), ['Claude Opus 5.6'], opus, []);
+  assert.equal(step.differ, 1, 'one effort of several changed');
+  assert.ok(step.lines.some((line) => line.startsWith('  ✖ DeepSWE "claude-opus-5.6 (high)": 60 → now 61 – ')) && step.lines.some((line) => line.startsWith('  ✔ DeepSWE "claude-opus-5.6 (max)": 70 – ')), step.lines.join('\n'));
+  const twice = (...scores: number[]): Answers => ({ votes: { date: '2026-12-22', figures: scores.map((score) => ({ name: 'claude-opus-5.6', score })) } });
+  assert.equal(compare(twice(1400, 1420), twice(1420, 1400), ['Claude Opus 5.6'], opus, []).differ, 0, 'the order of two rows of one name is no change');
+  for (const now of [[1410, 1420], [1420], [1420, 1420]]) assert.equal(compare(twice(1400, 1420), twice(...now), ['Claude Opus 5.6'], opus, []).differ, 1, `1400 and 1420 → ${now.join(' and ')}`);
 
   // a name without its maker meets its row as in the table: Arena's "Hy4 (High)" is AA's "Tencent Hy4"
   const hy: Answers = { aa: { date: '2026-12-19', figures: [{ name: 'Tencent Hy4', score: 40 }] }, arena: { date: '2026-12-18', figures: [{ name: 'Hy4 (High)', org: 'tencent', effort: 'high', score: 0.5 }] } };

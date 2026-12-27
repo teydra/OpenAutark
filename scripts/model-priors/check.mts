@@ -1,5 +1,5 @@
-// Checks the model table's raw figures against the sources as they stand now (20.12.2026): for the newest version of each
-// model line in the table (table.mts currentRows), or the ones --model names, each
+// Checks the model table's raw figures against the sources as they stand now (20.12.2026): for every model in the table, or
+// the ones --model names, each
 // source's figures as the table was built from them – table.json's `sources`; AA's from the answer given with --aa (the
 // openrouter-aa.json a table.mts --save run kept on this PC), as no AA figure is published (21.12.2026) – beside the same
 // source read now, and the table's Arena first places beside Arena's. Each raw value is printed with its link; exit 1 when
@@ -9,7 +9,7 @@
 // AA comes via OpenRouter as in table.mts: with OPENROUTER_API_KEY from its Data API, else from its public model list; the
 // key is never printed, and in GitHub Actions, whose log is public, neither are AA's figures: only whether they are the
 // same. Without --aa, AA is not checked, which fails the check: no source passes unchecked. An --aa answer whose figures do not match the table's aaDigest fails as well. A source that lists a model neither then nor now marks
-// nothing ("–"); a model no source lists fails, and so does a table without a model to check.
+// nothing ("–"); a model no source lists fails, and so does a table without a model.
 // The workflow .github/workflows/model-priors.yml runs it once a day and after each change of the table's scripts (22.12.2026).
 // Owns: the comparison and its exit code. Never: writes a file, or changes the table.
 
@@ -17,9 +17,9 @@ import { readFileSync } from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { parseArgs } from 'node:util';
-import { AA_VIA, fetchText, FIRSTS, matchModels, RECORDS, SOURCE_IDS, SOURCES, URLS } from './sources.mts';
+import { AA_VIA, fetchText, FIRSTS, matchModels, RECORDS, SOURCE_IDS, SOURCES, statedEffort, URLS } from './sources.mts';
 import type { Answer, Answers, Env, Figure, First, SourceId } from './sources.mts';
-import { aaDigest, currentRows, firstsText, readLast } from './table.mts';
+import { aaDigest, firstsText, readLast } from './table.mts';
 import type { Row } from './table.mts';
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
@@ -32,6 +32,19 @@ const WAIT_MS = 5000;
 export const linkOf = (id: SourceId) => (id === 'aa' ? AA_VIA.models : URLS[id]);
 /** One raw figure as the source gave it: its score, cost per task and cost per solved task. */
 export const figureText = (figure: Figure) => [`${figure.score}`, ...(figure.cost !== undefined ? [`$${figure.cost} per task`] : []), ...(figure.solved !== undefined ? [`$${figure.solved} per solved task`] : [])].join(', ');
+
+/**
+ * A model's figures in one answer by their name there; the effort stands beside a name that does not state it (DeepSWE keeps
+ * it in a column of its own), and two rows of one name stand together, in one order whichever came first.
+ */
+function figuresOf(answer: Answer, mine: (figure: Figure) => boolean): Map<string, string> {
+  const texts = new Map<string, string[]>();
+  for (const figure of answer.figures.filter(mine)) {
+    const name = figure.effort && !statedEffort(figure.name) ? `${figure.name} (${figure.effort})` : figure.name;
+    texts.set(name, [...(texts.get(name) ?? []), figureText(figure)]);
+  }
+  return new Map([...texts].map(([name, found]) => [name, found.sort().join(' and ')]));
+}
 
 /** What was read now: an answer, or why there is none. */
 export type Now<T> = T | { error: string };
@@ -71,8 +84,8 @@ export function compare(stored: Answers, now: Partial<Record<SourceId, Now<Answe
         lines.push(`  ${mark(false)} ${source}: no stored answer to compare – ${link}`);
         continue;
       }
-      const own = (answer: Answer) => new Map(answer.figures.filter((figure) => keyFor(figure.name) === key).map((figure) => [figure.name, figureText(figure)]));
-      const before = own(stored[id]), after = own(read);
+      const mine = (figure: Figure) => keyFor(figure.name) === key;
+      const before = figuresOf(stored[id], mine), after = figuresOf(read, mine);
       const names = [...new Set([...before.keys(), ...after.keys()])].sort();
       listed += names.length;
       if (!names.length) lines.push(`  – ${source}: none listed, then or now – ${link}`);
@@ -127,14 +140,14 @@ export async function main(args: readonly string[], env: Env, print: (line: stri
     now[id] = await reading(async () => read(recorded ? readFileSync(path.join(recorded, recordedFile), 'utf8') : await fetchText(id, undefined, env)), recorded ? 1 : TRIES);
   }
   const firsts = await reading(async () => FIRSTS.read(recorded ? readFileSync(path.join(recorded, FIRSTS.file), 'utf8') : await FIRSTS.text()), recorded ? 1 : TRIES);
-  // no model is named here: a new version is checked from the day the table has it (26.12.2026)
-  const models = values.model?.length ? values.model : currentRows(rows).map((row) => row.name);
+  // no model is named here: a new one is checked from the day the table has it (26.12.2026)
+  const models = values.model?.length ? values.model : rows.map((row) => row.name);
   const compared = compare(stored, now, models, rows, firsts, env.GITHUB_ACTIONS === 'true' ? ['aa'] : []);
   const differ = compared.differ + (notBuiltFrom ? 1 : 0) + (models.length ? 0 : 1);
   const shown = path.relative(process.cwd(), file);
   print(`The raw figures of ${shown && !shown.startsWith('..') ? shown : file} against the sources now${recorded ? ` (as recorded in ${recorded})` : ''}: stored → now.`);
   if (notBuiltFrom) print(`✖ ${SOURCES.aa.name}: ${values.aa} is not the answer the table was built from (${digest ? 'its digest differs' : 'the table names none'}) – ${linkOf('aa')}`);
-  if (!models.length) print('✖ no model to check: the table has no current row (table.mts currentRows).');
+  if (!models.length) print('✖ no model to check: the table has no row.');
   for (const line of [...compared.lines, '']) print(line);
   print(differ ? `✖ ${differ} value(s) differ from the sources now: rebuild the table (table.mts) or look into the source.` : '✔ Every raw value matches the sources now.');
   return differ ? 1 : 0;
