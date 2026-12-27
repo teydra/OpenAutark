@@ -75,12 +75,18 @@ function madeBefore(db: Db, { k, id, at, s, chatRef, roomTaskAt }: Wire): boolea
 }
 
 /** The other way round: a task or chat that comes and began after the one removed here is another one under its number.
- * That removal says nothing about it, whatever the versions say, and must not go out again above it. */
-export function laterOne({ k, id, s: row, roomTaskAt }: Wire, line: Entry): boolean {
+ * That removal says nothing about it, whatever the versions say, and must not go out again above it. A removal that names
+ * this very one is about it, however far a clock is off; a room opened twice is named by its task's beginning. */
+export function laterOne(db: Db, { k, id, s: row, roomTaskAt }: Wire, line: Entry): boolean {
   if ((k !== 'tasks' && k !== 'conversations') || !row || !line.gone || !isStamp(id)) return false;
-  const ref = removedChat(line)?.chatRef;
-  if (ref && ref === row.chat_ref) return false;
-  return Number((k === 'tasks' ? undefined : roomTaskAt) ?? row.created_at) > line.at + SKEW_MS;
+  const named = removedChat(line);
+  if (named && k === 'tasks' && named.roomTaskAt === row.created_at) return false;
+  if (named && k !== 'tasks' && (row.chat_ref ? named.chatRef === row.chat_ref : named.chatCreatedAt === row.created_at)) return false;
+  if (named && k !== 'tasks' && Number.isSafeInteger(roomTaskAt) && named.roomTaskAt === roomTaskAt) return false;
+  // Another CEO's PC does not say when a room's task began, and the room itself can be opened long after that: with the
+  // task unknown here too, only the versions decide.
+  const began = k === 'tasks' ? row.created_at : roomTaskAt === undefined && taskRoom(db, id) ? taskAt(db, id) : roomTaskAt ?? row.created_at;
+  return Number(began ?? 0) > line.at + SKEW_MS;
 }
 
 const localChat = (db: Db, id: string) => db.get<{ chat_ref: string; created_at: number }>('SELECT chat_ref, created_at FROM conversations WHERE id = ?', [id]);
