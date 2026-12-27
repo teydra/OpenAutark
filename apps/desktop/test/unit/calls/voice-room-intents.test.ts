@@ -102,16 +102,25 @@ test('only the agent who chose to leave goes, after playback, even if a shared v
   assert.deepEqual(split.actions, [], 'never assemble an action across speakers');
 });
 
-test('asking the host never schedules or inherits a self-exit', () => {
+test('asking the host cancels a pending self-exit by the same speaker', () => {
   const v = voice();
   v.reply(LEAVE);
-  v.reply("I'll ask the host to end the meeting for everybody.", 'ben');
-  assert.deepEqual(v.actions, ['end:ben']);
+  v.reply("I'll ask the host to end the meeting for everybody.", 'ava');
+  assert.deepEqual(v.actions, ['end:ava']);
   v.timers.advance(60_000);
-  assert.deepEqual(v.actions, ['end:ben']);
+  assert.deepEqual(v.actions, ['end:ava']);
   v.held.closed = true;
   v.reply(REQUEST);
-  assert.deepEqual(v.actions, ['end:ben']);
+  assert.deepEqual(v.actions, ['end:ava']);
+});
+
+test('closing the shared voice during playback prevents both pending exits', () => {
+  const v = voice();
+  v.reply(LEAVE, 'ava');
+  v.reply(LEAVE, 'ben');
+  v.held.closed = true;
+  v.timers.advance(60_000);
+  assert.deepEqual(v.actions, []);
 });
 
 test('a phone call is not a room: no meeting actions, a direct hang-up still works', () => {

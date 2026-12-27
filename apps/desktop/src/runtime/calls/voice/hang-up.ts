@@ -198,20 +198,34 @@ export interface HangUpDeps {
 
 export class HangUps {
   private readonly deps: HangUpDeps;
+  // Playback belongs to a speaker, even when several share a session. Only a last-agent tool exit is voice-wide.
+  private readonly pending = new WeakMap<Held, Map<string | undefined, Goodbye>>();
   constructor(deps: HangUpDeps) { this.deps = deps; }
 
   /** An event of a voice, before anybody else hears it (voice-calls.ts). */
   event(held: Held, name: keyof LiveVoiceEvents, first?: unknown, agentId?: string): void {
     switch (name) {
-      case 'answerStarted':
+      case 'answerStarted': {
+        const speaker = held.sink?.speakingAs ? held.sink.speakingAs() : held.agentId;
         held.speaking = { seats: held.session && seats.get(held.session), began: this.deps.now(), bytes: 0, open: this.open(held.speaking) };
-        this.stop(held); // it speaks: what it says decides
+        this.stop(this.current(held, speaker)); // only this speaker can take its goodbye back
         return;
+      }
       case 'said': this.said(held, String(first ?? ''), agentId); return;
-      case 'answerDone': if (held.speaking) held.speaking.over = true; if (held.goodbye && held.goodbye.timer === undefined) this.wait(held, ANSWER_MS); return; // an answer without a word
+      case 'answerDone':
+        if (held.speaking) held.speaking.over = true;
+        for (const goodbye of this.pending.get(held)?.values() ?? []) {
+          if (goodbye.timer === undefined) this.wait(held, goodbye, ANSWER_MS); // an answer without a word
+        }
+        return;
       case 'speechStarted': this.other(held, ''); return;
       case 'heardPartial': case 'heard': if (String(first ?? '').trim()) this.other(held, String(first), name === 'heard'); return;
-      case 'delegated': if (held.goodbye) this.wait(held, ANSWER_MS); return;
+      case 'delegated': {
+        const speaker = held.sink?.speakingAs ? held.sink.speakingAs() : held.agentId;
+        const goodbye = this.current(held, speaker);
+        if (goodbye) this.wait(held, goodbye, ANSWER_MS);
+        return;
+      }
       default:
     }
   }
@@ -227,25 +241,36 @@ export class HangUps {
   /** The last agent leaves the call: the voice ends the answer it is in, may still say `soon` a word, then it goes. */
   leaves(held: Held, soon: boolean): void {
     const speaks = held.speaking && !held.speaking.over; // in an answer: its end decides (said)
-    this.stop(held);
-    held.goodbye = { ...held.goodbye, left: true, ...(speaks && soon ? { note: true as const } : {}) }; // it said goodbye before: that still holds, also when another agent comes in now
-    this.wait(held, speaks ? TALK_MS : soon ? ANSWER_MS : 0);
+    const before = this.current(held, held.lastAgent);
+    this.forget(held);
+    const goodbye: Goodbye = { ...before, left: true, ...(speaks && soon ? { note: true as const } : {}) };
+    this.wait(held, goodbye, speaks ? TALK_MS : soon ? ANSWER_MS : 0);
   }
 
-  /** The voice is gone, or stays after all. */
-  forget(held: Held): void { this.stop(held); held.goodbye = undefined; }
+  /** No agents remain, or the voice is gone. */
+  forget(held: Held): void {
+    for (const goodbye of this.pending.get(held)?.values() ?? []) this.stop(goodbye);
+    this.pending.delete(held);
+    held.goodbye = undefined;
+  }
+
+  private current(held: Held, agentId?: string): Goodbye | undefined {
+    return held.goodbye?.left ? held.goodbye : this.pending.get(held)?.get(agentId);
+  }
 
   private said(held: Held, text: string, agentId?: string): void {
-    const before = held.goodbye, now = this.deps.now(), speaking = held.speaking;
+    const now = this.deps.now(), speaking = held.speaking;
     const seat = seatOf(held, agentId);
     if (speaking && agentId && speaking.seats?.get(agentId) !== seat) return; // the answer began on a previous visit
+    const prior = this.current(held, agentId);
+    if (prior) this.cancel(held, prior);
+    const before = prior?.left || prior?.seat === seat ? prior : undefined;
     const open = speaking?.open?.agentId === agentId && speaking?.open?.seat === seat ? speaking?.open : undefined;
     const between = speaking?.heard ?? open?.heard;
     // The same sentence goes on: only the whole of it counts. "I'm" is always written large, so after a comma it goes on unless somebody spoke in between.
     const goesOn = !!open && (/^\s*\p{Ll}/u.test(text) || (!between && /[,;:]$/u.test(open.text) && /^\s*I\b/u.test(text)));
     const wholes = open ? [`${open.text} ${text.trim()}`, `${open.text}${text.trim()}`] : []; // cut between two words, or inside one
     if (!goesOn && !before?.left && ASK_HOST.test(plain(text)) && this.deps.isRoom?.(held)) {
-      this.forget(held); // never turn this request into a pending (or previous) self-exit
       if (speaking) { speaking.over = true; speaking.open = undefined; }
       if (!held.closed && !held.leaving) this.deps.go(held, true, 'end', agentId);
       return;
@@ -259,16 +284,15 @@ export class HangUps {
       speaking.open = left === undefined ? undefined : { text: left, at: now, agentId, seat };
     }
     const says = alone || joined || (!!before?.said && (!before.answered || (!before.asked && (onlyGoodbye(text) || (before.bye === true && thanksBack(plain(text)))))));
-    if (!says && !before?.left) { this.forget(held); return; }
-    this.stop(held);
+    if (!says && !before?.left) return;
     // A shared voice can change speaker while the goodbye plays. A follow-up isn't a new decision to leave.
     const speaker = alone || joined ? { agentId, seat } : { agentId: before?.agentId, seat: before?.seat };
-    held.goodbye = { ...(says ? { said: true as const, ...speaker } : {}), ...(before?.left ? { left: true as const } : {}) };
+    const goodbye: Goodbye = { ...(says ? { said: true as const, ...speaker } : {}), ...(before?.left ? { left: true as const } : {}) };
     const played = PLAYED_MS + Math.max(0, speaking ? speaking.began + speaking.bytes / BYTES_PER_MS - now : 0);
     const heard = joined ? between : speaking?.heard; // somebody spoke into it, or into its first half
     const other = heard ? heard.at + (heard.begins ? TALK_MS : ANSWER_MS) - now : 0;
-    if (heard && other > 0) Object.assign(held.goodbye, { answered: true, asked: heard.asked, bye: heard.bye, more: heard.more });
-    this.wait(held, Math.max(played, other, before?.note ? ANSWER_MS : 0));
+    if (heard && other > 0) Object.assign(goodbye, { answered: true, asked: heard.asked, bye: heard.bye, more: heard.more });
+    this.wait(held, goodbye, Math.max(played, other, before?.note ? ANSWER_MS : 0));
   }
 
   /** The sentence the last answer left open, for the one that begins now. */
@@ -285,27 +309,39 @@ export class HangUps {
       return { asked: asks || (!begins && !whole && before?.asked === true), bye: back && !more, more }; // a piece that wants nothing leaves the one before it
     };
     if (held.speaking) held.speaking.heard = { at: this.deps.now(), begins, ...wants(held.speaking.heard) };
-    if (!held.goodbye) return;
-    Object.assign(held.goodbye, { answered: true }, wants(held.goodbye));
-    if (!begins) held.goodbye.listened = undefined;
-    if (held.goodbye.timer !== undefined) this.wait(held, begins ? TALK_MS : ANSWER_MS);
+    for (const goodbye of this.pending.get(held)?.values() ?? []) {
+      Object.assign(goodbye, { answered: true }, wants(goodbye));
+      if (!begins) goodbye.listened = undefined;
+      if (goodbye.timer !== undefined) this.wait(held, goodbye, begins ? TALK_MS : ANSWER_MS);
+    }
   }
-  private wait(held: Held, ms: number): void {
-    this.stop(held);
-    const goodbye = held.goodbye;
-    if (!goodbye) return;
+
+  private wait(held: Held, goodbye: Goodbye, ms: number): void {
+    this.stop(goodbye);
+    let pending = this.pending.get(held);
+    if (!pending) { pending = new Map(); this.pending.set(held, pending); }
+    pending.set(goodbye.agentId, goodbye);
+    if (goodbye.left) held.goodbye = goodbye; // voice-calls still needs to time playback when nobody can speak
+    const session = held.session;
     goodbye.timer = this.deps.timers.set(() => {
-      if (held.goodbye !== goodbye) return;
-      if (goodbye.said && !goodbye.left && !goodbye.listened && !held.closed && !held.leaving && justLoud(held.levels, held.loudAt, this.deps.now())) { goodbye.listened = goodbye.answered = true; this.wait(held, WORDS_MS); return; }
-      held.goodbye = undefined;
+      if (this.current(held, goodbye.agentId) !== goodbye) return;
+      if (session !== held.session || held.closed || held.leaving) { this.cancel(held, goodbye); return; }
+      if (goodbye.said && !goodbye.left && !goodbye.listened && justLoud(held.levels, held.loudAt, this.deps.now())) { goodbye.listened = goodbye.answered = true; this.wait(held, goodbye, WORDS_MS); return; }
+      this.cancel(held, goodbye);
       const said = goodbye.said === true && goodbye.seat === seatOf(held, goodbye.agentId);
-      if ((said || goodbye.left) && !held.closed && !held.leaving) this.deps.go(held, said, 'leave', goodbye.agentId);
+      if (said || goodbye.left) this.deps.go(held, said, 'leave', goodbye.agentId);
     }, ms);
   }
 
-  private stop(held: Held): void {
-    if (held.goodbye?.timer === undefined) return;
-    this.deps.timers.clear(held.goodbye.timer);
-    held.goodbye.timer = undefined;
+  private cancel(held: Held, goodbye: Goodbye): void {
+    this.stop(goodbye);
+    this.pending.get(held)?.delete(goodbye.agentId);
+    if (held.goodbye === goodbye) held.goodbye = undefined;
+  }
+
+  private stop(goodbye?: Goodbye): void {
+    if (goodbye?.timer === undefined) return;
+    this.deps.timers.clear(goodbye.timer);
+    goodbye.timer = undefined;
   }
 }

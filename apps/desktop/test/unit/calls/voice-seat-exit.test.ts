@@ -83,6 +83,47 @@ test('the agent that spoke leaves after playback, even when the lead changes bef
   assert.deepEqual(w.ended, []);
 });
 
+test('two shared speakers leave on their own playback deadlines', async () => {
+  const w = await two();
+  answer(w.shared, leave);
+  w.timers.advance(PLAYED_MS - 100);
+  w.hub.configure(id, { scope: 'chat', lead: ben });
+  answer(w.shared, leave);
+  w.timers.advance(100);
+  assert.deepEqual(w.roles(), { ag_ava: 'out', ag_ben: 'in' });
+  assert.ok(w.voice.sessionOf(id));
+  w.timers.advance(PLAYED_MS - 100);
+  assert.deepEqual(w.roles(), { ag_ava: 'out', ag_ben: 'out' });
+  assert.equal(w.voice.sessionOf(id), undefined);
+  assert.deepEqual(w.ended, []);
+});
+
+test('asking the host on a shared voice leaves the other speaker’s pending goodbye intact', async () => {
+  const w = await two();
+  answer(w.shared, leave);
+  w.hub.configure(id, { scope: 'chat', lead: ben });
+  answer(w.shared, "I'm asking the host to end this meeting for everyone.");
+  assert.ok(w.context.some((line) => line.startsWith('inform: No new request reached the host.')));
+  assert.deepEqual(w.roles(), { ag_ava: 'in', ag_ben: 'in' });
+  w.pass();
+  assert.deepEqual(w.roles(), { ag_ava: 'out', ag_ben: 'in' });
+  assert.ok(w.voice.sessionOf(id));
+  assert.deepEqual(w.ended, []);
+});
+
+test('rejoining during two goodbyes cancels only the old seat’s exit', async () => {
+  const w = await two();
+  answer(w.shared, leave);
+  w.hub.configure(id, { scope: 'chat', lead: ben });
+  answer(w.shared, leave);
+  w.hub.setRole(id, ava, 'out', 'person');
+  w.hub.setRole(id, ava, 'in', 'person');
+  w.pass();
+  assert.deepEqual(w.roles(), { ag_ava: 'in', ag_ben: 'out' });
+  assert.ok(w.voice.sessionOf(id));
+  assert.deepEqual(w.ended, []);
+});
+
 test('a goodbye cannot evict the same agent on a new visit, even within one clock tick', async () => {
   const w = await two();
   const shared = w.voice.sessionOf(id);
