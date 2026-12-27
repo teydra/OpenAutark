@@ -7,21 +7,22 @@
 .plan-ring-arc.stale { opacity: .55; }
 /* the narrowest phones (large display size): the title keeps the room, the plans stay under Settings › Models */
 @media (max-width: 299px) { .mobile-shell [data-cell=plans] { display: none; } }
-/* the Browser cell and the plans both there: the cells close up to the size of their buttons, so a dashboard's name stays whole */
+/* six cells beside a title (a screen's own one as Meetings' New call, the Browser cell, the plans): the cells close up to
+   the size of their buttons, so "Meetings" and a dashboard's name stay whole */
 @media (max-width: 399px) {
-  .mobile-shell > .mobile-top:has([data-cell=browser]):has([data-cell=plans]) .frame-header-cells { grid-auto-columns: 36px; }
-  .mobile-shell > .mobile-top:has([data-cell=browser]):has([data-cell=plans]) .frame-header-cell { width: 36px; }
-  .mobile-shell > .mobile-top:has([data-cell=browser]):has([data-cell=plans]) .frame-header-cell.slot > .profile-button { width: 36px; height: 36px; padding: 3px; }
-  .mobile-shell > .mobile-top:has([data-cell=browser]):has([data-cell=plans]) .frame-header-title { padding-right: 0; }
-  .mobile-shell > .mobile-top:has([data-cell=browser]):has([data-cell=plans]) .frame-header-line { padding-left: 4px; }
+  .mobile-shell > .mobile-top:has(.frame-header-end > :nth-child(6)) .frame-header-cells { grid-auto-columns: 36px; }
+  .mobile-shell > .mobile-top:has(.frame-header-end > :nth-child(6)) .frame-header-cell { width: 36px; }
+  .mobile-shell > .mobile-top:has(.frame-header-end > :nth-child(6)) .frame-header-cell.slot > .profile-button { width: 36px; height: 36px; padding: 3px; }
+  .mobile-shell > .mobile-top:has(.frame-header-end > :nth-child(6)) .frame-header-title { padding-right: 0; }
+  .mobile-shell > .mobile-top:has(.frame-header-end > :nth-child(6)) .frame-header-line { padding-left: 4px; }
 }
-/* the narrowest desktop windows (400 px up): the window buttons take the room, so the plans stay under Settings › Models
-   and the title takes its padding's room and a smaller size */
+/* the narrowest desktop windows (400 px up): the window buttons take the room, so the plans stay under Settings › Models,
+   Settings in the account menu as before, and the title takes its padding's room and a smaller size */
 @media (max-width: 459px) {
-  :root[data-platform=desktop] .mobile-shell [data-cell=plans] { display: none; }
+  :root[data-platform=desktop] .mobile-shell :is([data-cell=plans], [data-cell=settings]) { display: none; }
   :root[data-platform=desktop] .mobile-shell > .mobile-top .frame-header-title { padding-right: 0; }
-  :root[data-platform=desktop] .mobile-shell > .mobile-top .frame-header-line { padding-left: 4px; }
-  :root[data-platform=desktop] .mobile-shell > .mobile-top :is(.frame-header-text, .title-menu) { font-size: calc(16px * var(--ui-text, 1)); }
+  :root[data-platform=desktop] .mobile-shell > .mobile-top .frame-header-line { padding-left: 0; }
+  :root[data-platform=desktop] .mobile-shell > .mobile-top :is(.frame-header-text, .title-menu) { font-size: calc(15px * var(--ui-text, 1)); }
 }
 /* a narrow desktop window: the header's cells are 32 px (mobile.css) */
 @media (max-width: 519px) { :root[data-platform=desktop] .mobile-shell .plan-rings { width: 32px; height: 32px; } }
