@@ -245,7 +245,13 @@ for (const pageSize of [1, 100]) {
     assert.ok(here.core.feed.get('devices', '9')!.l > there.core.feed.get('devices', '9')!.l);
     assert.deepEqual(await here.pull(LENAS), []);
     assert.deepEqual([9, 10].map((n) => here.numbers.device(n)?.key), ['key_theirs', 'key_mine']);
-    assert.deepEqual([await here.pull(LENAS), here.warned], [[], []]);
+    // The assignment may arrive while the phone still waits for 9. Both must be in by the end of this pull.
+    assert.equal(here.ownerOf('key_theirs'), LENA);
+    assert.ok(here.core.feed.get('assigned', 'device:key_theirs'));
+    const warnings = [...here.warned];
+    assert.ok(warnings.length <= 1);
+    if (warnings.length) assert.match(warnings[0]!, /"key":"device:key_theirs".*that device or its person is not here yet/);
+    assert.deepEqual([await here.pull(LENAS), here.warned], [[], warnings], 'nothing left to retry, no further warning');
   });
 }
 
