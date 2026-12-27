@@ -14,6 +14,8 @@ export interface TimedMeeting extends MeetingWhen {
   id: string;
   title: string;
   access: MeetingAccess;
+  /** Only explicitly company-wide meetings go on every employee’s calendar, not older room-only chats. */
+  everyone: boolean;
   /** The persons in it (HUMAN_ID or per_…), whom its reminder is for. */
   persons: string[];
   createdBy: string;
@@ -34,7 +36,7 @@ function meetingOf(db: Db, row: Row): TimedMeeting | undefined {
   if (!access || !when) return undefined;
   const members = db.all<{ member_id: string }>('SELECT member_id FROM members WHERE conversation_id = ? AND left_at IS NULL', [row.id]);
   const persons = [...new Set(members.filter((m) => isHumanActor(m.member_id)).map((m) => (m.member_id === HUMAN_ID ? settings.ownOf ?? HUMAN_ID : m.member_id)))];
-  return { id: row.id, title: row.title?.trim() || 'Meeting', access, ...when, persons, createdBy: row.created_by, createdAt: row.created_at, updatedAt: row.updated_at };
+  return { id: row.id, title: row.title?.trim() || 'Meeting', access, everyone: settings.everyone === true, ...when, persons, createdBy: row.created_by, createdAt: row.created_at, updatedAt: row.updated_at };
 }
 
 /** The meetings whose time overlaps [from, to), soonest first. */
@@ -50,7 +52,7 @@ export function timedMeeting(db: Db, id: string): TimedMeeting | undefined {
 }
 
 /** Whose calendars it is in. */
-export const calendarOwners = (meeting: TimedMeeting): string[] => (meeting.access === 'company' ? [COMPANY_CALENDAR] : meeting.persons);
+export const calendarOwners = (meeting: TimedMeeting): string[] => (meeting.access === 'company' && meeting.everyone ? [COMPANY_CALENDAR] : meeting.persons);
 
 /** The chat's id, with the person's behind it where each invited person has a row of their own. */
 export const meetingRowId = (meetingId: string, ownerId: string): string =>

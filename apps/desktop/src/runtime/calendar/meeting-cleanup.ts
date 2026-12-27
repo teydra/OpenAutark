@@ -40,8 +40,9 @@ export class MeetingCleanup implements ClockSource {
       this.later.set(meeting.id, now + RETRY_MS);
       try {
         if (this.inCall(meeting.id)) continue;
-        this.s.chats.update(meeting.id, { settings: { when: undefined } }, SYSTEM_ID);
+        // Archive first: if it fails, the time must still be there for the next attempt.
         if (meeting.access === 'restricted') this.s.chats.archive(meeting.id);
+        this.s.chats.update(meeting.id, { settings: { when: undefined } }, SYSTEM_ID);
         this.later.delete(meeting.id);
       } catch (error) {
         this.s.log?.warn('ended meeting not tidied – tried again', { conversationId: meeting.id, error: String(error) });

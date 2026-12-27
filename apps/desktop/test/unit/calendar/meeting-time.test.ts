@@ -16,6 +16,7 @@ import { DevicesRepo } from '../../../src/runtime/devices/repo.ts';
 import { OwnEvents } from '../../../src/runtime/rpc/own-events.ts';
 import { personMayReceive } from '../../../src/runtime/people/events.ts';
 import { calendarTools } from '../../../src/runtime/tools/builtin/calendar.ts';
+import { chatRoomTools } from '../../../src/runtime/tools/builtin/chat-rooms.ts';
 import { chatUpdateTools } from '../../../src/runtime/tools/builtin/chat-update.ts';
 import type { ToolContext } from '../../../src/runtime/tools/types.ts';
 import type { RuntimeServices } from '../../../src/runtime/contracts.ts';
@@ -201,6 +202,31 @@ test('a moved meeting is noticed for its new time only', () => {
   assert.deepEqual(w.ringAt('15:50'), ['Soon: Planning at 16:00'], 'moved again after it was noticed');
 });
 
+test('a reminder already showing is replaced, even when the new time is outside the window or removed', async () => {
+  const w = clockWorld();
+  w.times.join(w.scheduler);
+  w.scheduler.start();
+  w.clock.set(at('09:50'));
+  w.timers.fire();
+  const first = w.soon()[0]!;
+  assert.equal(first.title, 'Soon: Planning at 10:00');
+  w.clock.set(at('09:51'));
+  w.move(at('09:58'), at('11:00'));
+  await Promise.resolve();
+  assert.deepEqual(w.soon().slice(1).map((n) => n.title), ['Soon: Planning at 09:58']);
+  w.move(at('14:00'), at('15:00'));
+  await Promise.resolve();
+  assert.equal(w.soon().at(-1)?.title, 'Meeting reminder withdrawn');
+  assert.equal(w.soon().at(-1)?.closeAfterMs, 6000);
+  assert.deepEqual(w.ringAt('13:50'), ['Soon: Planning at 14:00']);
+  w.chats.update(w.chat.id, { settings: { when: undefined } }, HUMAN_ID);
+  await Promise.resolve();
+  assert.equal(w.soon().at(-1)?.title, 'Meeting reminder withdrawn');
+  assert.equal(w.soon().length, 5);
+  assert.ok(w.soon().every((n) => n.tag === first.tag));
+  await w.scheduler.stop();
+});
+
 test('a meeting without its time, or archived, is not noticed', () => {
   const off = clockWorld();
   off.chats.update(off.chat.id, { settings: { when: undefined } }, HUMAN_ID);
@@ -215,6 +241,7 @@ test('a PC that was off: noticed late while there is still time, never once the 
   const back = clockWorld();
   assert.deepEqual(back.ringAt('09:58'), ['Soon: Planning at 10:00']);
   const missed = clockWorld();
+  assert.deepEqual(missed.ringAt('10:00'), []);
   assert.deepEqual(missed.ringAt('10:05'), []);
   assert.deepEqual(missed.ringAt('12:00'), []);
 });
@@ -309,6 +336,19 @@ function toolCtx(w: Pick<ReturnType<typeof world>, 'org' | 's'>, agentId: string
   return { agent: w.org.get(agentId)!, runId: 'run_1', mode: 'secretary', services: w.s, signal: new AbortController().signal, status: () => {}, conversationId };
 }
 const textOf = (out: { content: Array<{ type: string }> }) => (out.content[0] as unknown as { text: string }).text;
+
+test('an agent room without a company invitation does not publish a company calendar row', async () => {
+  const w = world({ now: '08:00' });
+  const ctx = toolCtx(w, 'ag_mara', w.chat().id);
+  const opened = await chatRoomTools[0]!.run({ with: [], title: 'Review', room: true } as never, ctx);
+  assert.ok(!opened.isError, textOf(opened));
+  const room = w.chats.list({ includeHidden: true }).find((chat) => chat.title === 'Review')!;
+  const set = await chatUpdateTools[0]!.run({ start: `${DAY}T15:00` } as never, toolCtx(w, 'ag_mara', room.id));
+  assert.ok(!set.isError, textOf(set));
+  assert.ok(w.chats.get(room.id)?.settings.when);
+  assert.deepEqual(w.calendar.list('per_outside', at('00:00'), at('23:00')).events, []);
+  assert.ok(!w.upserted().some((row) => row.ownerId === 'company'));
+});
 
 test('the calendar tool shows an invite-only meeting only to an agent in it', async () => {
   const w = clockWorld({ restricted: true });

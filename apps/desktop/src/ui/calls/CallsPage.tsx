@@ -195,16 +195,16 @@ function Room(props: { chat: ConversationSummary; time?: string }) {
 
 /** The meetings with a time that is not over, the running ones first. */
 function useUpcoming(now: number, query: string): UpcomingMeeting[] {
-  const [list, setList] = useState<UpcomingMeeting[]>([]);
+  const [result, setResult] = useState<{ key: string; meetings: UpcomingMeeting[] }>();
   const key = upcomingKey(conversations.value); // asked again when a meeting's time, name or presence changes
   const allowed = can('meetings.upcoming');
   useEffect(() => {
     if (!allowed) return undefined;
     let live = true;
-    rpc.call('meetings.upcoming', {}).then((answer) => { if (live) setList(answer.meetings); }, () => undefined); // the last list stays
+    rpc.call('meetings.upcoming', {}).then((answer) => { if (live) setResult({ key, meetings: answer.meetings }); }, () => { if (live) setResult(undefined); });
     return () => { live = false; };
   }, [key, allowed]);
-  return stillAhead(list, now, query);
+  return allowed && result?.key === key ? stillAhead(result.meetings, now, query) : [];
 }
 
 /** Their cards with the time: a meeting shown here is not listed again below until it is over. */
