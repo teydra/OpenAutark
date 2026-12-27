@@ -131,6 +131,13 @@ final class FakeCompany {
     }
 }
 
+/// Two made-up companies with one Company ID (apps/desktop/test/fixtures/same-number-companies.json): only their keys tell them apart.
+enum SameNumber {
+    static let digits = "811926419"
+    static func first() -> FakeCompany { FakeCompany(seed: Crypto.fromB64url("2tzn-homHuxynlszhAzdWC0mRnhmva6A8tbhoZqE5G8")!, name: "Teydra Lab") }
+    static func second() -> FakeCompany { FakeCompany(seed: Crypto.fromB64url("-dhXwd0lzwQ6D9Hquk2nlTZgoU9UpXHU47ZsTCzQm2U")!, name: "Orchard") }
+}
+
 // MARK: the PC's side of the peer handshake and channel
 
 final class FakePcPeer: PipeListener {
@@ -368,11 +375,35 @@ final class FakePcRemote {
     var onAccepted: ((Bytes) -> Void)?
     /// A different device's certificate in remote1's answer (a forged answer).
     var forgeCert = false
+    /// The company whose grant it hands out on Accept (nil: its own).
+    var grantCompany: FakeCompany?
+    var declineReason = "The person declined on the other device."
+    /// Its decline says `again`, whatever this phone told it.
+    var declinesAgain = false
+    /// How long it holds a wait open before `pending`: the real one up to 55 s. Under a second this phone pauses before it asks again.
+    var hold: TimeInterval = 1.1
+    /// It does not take a goodbye (`back`): that request ends at once, with `again`.
+    var takesNoGoodbye = false
     /// Above 0: the grant comes in pieces of this length; `failParts` requests for the second piece fail first.
     var partSize = 0
     var failParts = 0
+    /// Its person types the code the phone shows (remote1's `types`); false: an older device with its own code and an Accept.
+    var types = false
+    /// Said as remote1's `types` in place of true.
+    var typesSaid: Any?
+    /// What it does wrong once its person typed the digits; `typedForFour`: it says `typed` to a phone with four.
+    enum Slip { case wrongMac, noMac, grantFirst, typedAgain, expired, typedForFour }
+    var slip: Slip?
+    /// It numbers the tries (typed-code.ts): the last four digits its person types at each one, at once. nil: an older device with one answer and no number.
+    var typedEach: [String]? { didSet { decision.complete(true) } }
+    /// The try that stands.
+    private var at = 1
+    /// The step (its `kind`) it answers with an error.
+    var refuses: String?
+    var refusal = (code: "bad_request", message: "Not now.")
     private var sealed = ""
     private var session = ""
+    private var last = ""
     private let ephA = Crypto.x25519Pair()
     private var na = Bytes()
     private var commit = ""
@@ -382,16 +413,24 @@ final class FakePcRemote {
     private(set) var code = ""
     private var acceptedTold = false
     private(set) var wasCancelled = false
+    /// How often the phone said that its request ends.
+    private(set) var cancels = 0
     private(set) var waits = 0
+    /// How many digits the phone shows, as each remote2 said it (4 without a word).
+    private(set) var digits = [Int]()
+    /// Every wait, in order: the phone checked what this device returned for the typed digits.
+    private(set) var provedWaits = [Bool]()
     /// The `about` of every wait, in order; "" for a wait without one.
     private(set) var abouts = [String]()
     /// remote2 said that the phone was in this company before.
     private(set) var comesBack = false
+    /// The same of every request, in order.
+    private(set) var backs = [Bool]()
     /// Who joins, as remote2 said it: "Ana Berg" for someone in the company already, "new Ana Berg" for a new person; nil: it named nobody.
     private(set) var joins: String?
-    /// What the first wait said about the phone, opened as the PC opens it; nil when it does not open.
+    /// What the first wait that told something said about the phone, opened as the PC opens it; nil when it does not open.
     var about: JSONObject? {
-        guard let text = abouts.first, let sealed = Crypto.fromB64url(text) else { return nil }
+        guard let text = abouts.first(where: { !$0.isEmpty }), let sealed = Crypto.fromB64url(text) else { return nil }
         let own = Crypto.hkdf(ikm: key, salt: transcript, info: "wf-about-v1 seal", length: 32)
         return Crypto.open(key: own, counter: 0, sealed: sealed).flatMap { try? Json.object(Crypto.string($0)) }
     }
@@ -410,7 +449,7 @@ final class FakePcRemote {
     var cert: JSONObject { company.cert(key: pubText, device: device, user: user) }
     var info: JSONObject { ["id": deviceId, "name": name, "kind": "pc", "pub": pubText, "addresses": [Any]()] }
 
-    func fail(_ message: String) -> JSONObject { ["ok": false, "error": ["code": "bad_request", "message": message] as JSONObject] }
+    func fail(_ message: String, code: String = "bad_request") -> JSONObject { ["ok": false, "error": ["code": code, "message": message] as JSONObject] }
 
     /// What the code means here: (kind, user), or nil when this device does not answer it.
     func meaning(_ code: String) -> (String, Int)? {
@@ -419,7 +458,20 @@ final class FakePcRemote {
         return nil
     }
 
+    /// The person here types what the phone shows; true: the device takes it. The first four digits have to be this exchange's code.
+    @discardableResult func typedThere(_ shown: String) -> Bool {
+        guard types, shown.count == (digits.last ?? 4), shown.prefix(4) == code else { return false }
+        last = String(shown.dropFirst(4))
+        decision.complete(true)
+        return true
+    }
+
+    /// The proof that `last` was typed at try `n`, and the phone's word that the digits of try `n` were wrong.
+    func proof(_ last: String, _ n: Int) -> String { RemotePair.mac(key: key, label: "remote-typed", parts: n == 1 ? [session, last] : [session, last, n]) }
+    func againMac(_ n: Int) -> String { RemotePair.mac(key: key, label: "remote-again", parts: [session, n]) }
+
     func handle(_ body: JSONObject) -> JSONObject {
+        if let step = refuses, Json.str(body, "kind") == step { return fail(refusal.message, code: refusal.code) }
         switch Json.str(body, "kind") {
         case "remote1":
             guard Json.num(body, "v", 0) == 2, let device = body["device"] as? JSONObject, let ephB = Crypto.fromB64url(Json.str(body, "eph") ?? ""),
@@ -436,6 +488,7 @@ final class FakePcRemote {
             var answer: JSONObject = ["ok": true, "session": session, "commit": commit, "eph": Crypto.b64url(ephA.pub), "device": info, "kind": kind,
                                       "cert": forgeCert ? FakeCompany().cert(key: pubText, device: device.count, user: 1) : cert, "company": company.name]
             if kind == "personal" { answer["user"] = n; answer["person"] = personName }
+            if types { answer["types"] = typesSaid ?? true }
             return answer
         case "remote2":
             guard Json.str(body, "session") == session, let nb = Crypto.fromB64url(Json.str(body, "nb") ?? ""),
@@ -443,6 +496,8 @@ final class FakePcRemote {
                   Crypto.verify(publicKey: pubB, message: RemotePair.signed("B", transcript), signature: Crypto.fromB64url(Json.str(body, "sig") ?? "")) else { return fail("bad remote2") }
             code = RemotePair.code(t: transcript, na: na, nb: nb)
             comesBack = body["back"] as? Bool == true
+            backs.append(comesBack)
+            digits.append(Json.num(body, "digits", 4))
             joins = nil
             if let named = Json.str(body, "name") {
                 let new = body["new"] as? Bool == true
@@ -460,13 +515,31 @@ final class FakePcRemote {
             guard Json.str(body, "session") == session, Json.str(body, "mac") == RemotePair.mac(key: key, label: "remote-wait", parts: [session]) else { return fail("bad mac") }
             waits += 1
             abouts.append(Json.str(body, "about") ?? "")
-            guard let accepted = try? decision.get(timeout: 0.4) else { return ["ok": true, "status": "pending"] }
-            if !accepted { return ["ok": true, "status": "declined", "reason": "The person declined on the other device."] }
+            let proved = body["proved"] as? Bool == true
+            provedWaits.append(proved)
+            if takesNoGoodbye, comesBack { return ["ok": true, "status": "declined", "reason": declineReason, "again": true] }
+            if let each = typedEach, !proved, digits.last == 8, slip != .grantFirst {
+                if Json.str(body, "again") == againMac(at) { at += 1 }
+                guard at <= each.count else { Thread.sleep(forTimeInterval: hold); return ["ok": true, "status": "pending"] }
+                return ["ok": true, "status": "typed", "try": at, "typed": proof(each[at - 1], at)]
+            }
+            guard let accepted = try? decision.get(timeout: hold) else { return ["ok": true, "status": "pending"] }
+            if !accepted {
+                var answer: JSONObject = ["ok": true, "status": "declined", "reason": declineReason]
+                if declinesAgain { answer["again"] = true }
+                return answer
+            }
+            if slip == .typedForFour || (digits.last == 8 && (!proved || slip == .typedAgain) && slip != .grantFirst) {
+                if slip == .expired { return ["ok": true, "status": "expired"] }
+                var answer: JSONObject = ["ok": true, "status": "typed"]
+                if slip != .noMac { answer["typed"] = RemotePair.mac(key: slip == .wrongMac ? Crypto.random(32) : key, label: "remote-typed", parts: [session, last]) }
+                return answer
+            }
             let device: JSONObject = ["id": deviceId, "name": name, "pub": pubText]
             let phonePub = Json.str(phoneInfo, "pub") ?? ""
             if !acceptedTold, let pub = Crypto.fromB64url(phonePub) { acceptedTold = true; onAccepted?(pub) }
             let devices = [["kind": "pc", "key": pubText, "name": name, "ref": deviceId] as JSONObject] + otherDevices
-            let grant = company.grant(phonePub: phonePub, phoneId: "dev_phoneaccepted0001", device: 9, user: user, by: pubText, devices: devices)
+            let grant = (grantCompany ?? company).grant(phonePub: phonePub, phoneId: "dev_phoneaccepted0001", device: 9, user: user, by: pubText, devices: devices)
             sealed = Proofs.sealGrant(sessionKey: key, transcript: transcript, json: Json.write(grant))
             var answer: JSONObject = ["ok": true, "status": "accepted", "device": device,
                                       "mac": RemotePair.mac(key: key, label: "remote-accept", parts: [device, Crypto.b64url(transcript)])]
@@ -474,6 +547,7 @@ final class FakePcRemote {
             return answer
         case "remoteCancel":
             wasCancelled = true
+            cancels += 1
             return ["ok": true]
         default:
             return fail("unknown step")
@@ -548,8 +622,16 @@ final class FakeRelay: WebSocketConnector {
     var helloCount: Int { lock.lock(); defer { lock.unlock() }; return helloCountStore }
     /// The hellos the phones sent (their v, cert, users).
     var hellos: [JSONObject] { lock.lock(); defer { lock.unlock() }; return hellosStore }
+    private var findsStore = [JSONObject]()
+    /// The searches the phones sent. Like an older server this one passes over what a search adds to its digits.
+    var finds: [JSONObject] { lock.lock(); defer { lock.unlock() }; return findsStore }
+    /// It answers a search by digits alone as a newer server does when several companies have them: it says so and names only the
+    /// devices without a certificate (a Pc without a company).
+    var tellsSeveral = false
     /// The protocol the challenge offers (`max`).
     var max = 2
+    /// So many times the socket ends as this phone takes its request back, before the other device hears it.
+    var losesCancels = 0
     /// While true, `connect` fails (the meeting server is down).
     var down = false
     private var peersStore = [FakePcPeer]()
@@ -653,6 +735,14 @@ final class FakeRelay: WebSocketConnector {
         case "find":
             guard let id = Json.str(frame, "id") else { return error("bad_request") }
             lock.lock()
+            findsStore.append(frame)
+            if tellsSeveral, frame["company"] == nil, frame["fp"] == nil {
+                var plain = [Any]()
+                for pc in pcs.values where pc.company == nil { plain.append(["pub": pc.pubText, "box": pc.boxPub, "boxSig": pc.boxSig] as JSONObject) }
+                lock.unlock()
+                socket.deliver(["t": "found", "ref": ref ?? NSNull(), "entries": plain, "several": true] as JSONObject)
+                return
+            }
             var entries = [Any]()
             for pc in pcs.values.sorted(by: { $0.fingerprint < $1.fingerprint }) where devices[pc.fingerprint]?.findable == true {
                 var out: JSONObject = ["pub": pc.pubText, "box": pc.boxPub, "boxSig": pc.boxSig]
@@ -683,6 +773,11 @@ final class FakeRelay: WebSocketConnector {
                 return
             }
             guard request["op"] as? String == "pair", let body = request["body"] as? JSONObject else { return error("failed") }
+            if losesCancels > 0, body["kind"] as? String == "remoteCancel" {
+                losesCancels -= 1
+                spawn("fake-relay-lost") { socket.kill() }
+                return
+            }
             if let company = pc.company, body["kind"] as? String == "remote1" { pc.remote.otherDevices = companyRows(company).filter { Json.str($0, "key") != pc.pubText } }
             spawn("fake-relay-pair") { // the real server holds the request open until the device answers: the same, off this thread
                 let reply = pc.remote.handle(body)

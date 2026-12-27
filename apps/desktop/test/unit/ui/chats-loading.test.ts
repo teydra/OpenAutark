@@ -60,6 +60,28 @@ test('the chats a linked device brought change the list once, and the single eve
   for (const stop of stops) stop();
 });
 
+test('a quiet note and the time of the line before it change together when the batch comes', () => {
+  const withNote = (seq: number) => ({
+    ...summary('ch_a', line('ch_a', 'm' + seq, seq)),
+    note: line('ch_a', 'n' + seq, seq + 1, { silent: true, meta: { level: 'quiet' } }),
+  });
+  const preview = () => [shown('ch_a'), rowLine(row('ch_a'))?.createdAt];
+  upsertChat(withNote(1));
+  assert.deepEqual(preview(), ['n1', 1001]);
+  chatsLoading.value = true;
+  const next = withNote(3);
+  putMessage(next.last!, true);
+  putMessage(next.note, true);
+  assert.deepEqual(preview(), ['n1', 1001]);
+  upsertChats([next]);
+  assert.deepEqual(preview(), ['n3', 1003]);
+  assert.equal('note' in row('ch_a') || 'last' in row('ch_a'), false);
+  assert.deepEqual(ids('ch_a'), ['m1', 'n1', 'm3', 'n3']);
+  chatsLoading.value = false;
+  upsertChat({ ...next, unread: 1 });
+  assert.deepEqual(preview(), ['m3', 1003]);
+});
+
 test('a batch replaces the lines with their chat, not just its number, and no late reply can put the old one back', () => {
   const old = { ...summary('ch_a', line('ch_a', 'before', 9), 1), chatRef: 'ref_old' };
   const next = { ...summary('ch_a', line('ch_a', 'after', 1), 1), chatRef: 'ref_next' };

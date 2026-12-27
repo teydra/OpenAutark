@@ -2,8 +2,8 @@
 // take goes into the draft as an attachment chip (composer/record-take.ts attachTake) – chunked with progress, with the
 // chat's id only on a person's device, the draft saved at once and a backup retained until confirmation; a failed
 // upload rejects and keeps the stored copy for Attach or the next visit; a second Attach while one runs joins it (one
-// chip, one upload); Send waits while the chat's composer records, attaches or holds a take (holdsTake). Recordings and
-// videos are not bound to the 20 MB of other files. Names carry no ':'.
+// chip, one upload); Send waits while the chat's composer records, attaches or holds a take (holdsTake). A recording
+// or a video may be as large as any other file. Names carry no ':'.
 // Owns: these assertions only. Never: a real runtime (rpc.call is a fake), a real IndexedDB (an in-memory one) or rendering.
 
 import { test } from 'node:test';
@@ -78,7 +78,8 @@ const { loadSession, session, sessionDisconnected } = await import('../../../src
 const { draftFor, draftsReady, flushDraft, startDraftSaves, updateDraft } = await import('../../../src/ui/chat/composer/draft.ts');
 const { newTake, saveTake, loadTake, dropTake } = await import('../../../src/ui/pwa/takes.ts');
 const { holdTake, releaseTake } = await import('../../../src/ui/blocks/ui/media-devices.ts');
-const { chatUploadGuard, recoverChips, recordingsOf, MEDIA_MAX_BYTES, attachTake, attachingTake, holdsTake, isMedia, photoName, recordKey, recordName, uploadMedia } = await import('../../../src/ui/chat/composer/record-take.ts');
+const { chatUploadGuard, recoverChips, recordingsOf, attachTake, attachingTake, holdsTake, isMedia, photoName, recordKey, recordName, uploadMedia } = await import('../../../src/ui/chat/composer/record-take.ts');
+const { MAX_FILE_BYTES } = await import('../../../src/ui/lib/files.ts');
 
 const { conversations } = await import('../../../src/ui/lib/store.ts');
 const refOf = (id: string) => `ref/${id}`;
@@ -516,7 +517,7 @@ test('a take above what one chunked upload carries is refused before a byte goes
   chunks.length = 0;
   updateDraft('ch_big', { text: '', attachments: [] });
   await store('ch_big');
-  const big = { size: MEDIA_MAX_BYTES + 1, type: 'video/webm', slice: () => { throw new Error('read'); } } as unknown as Blob;
+  const big = { size: MAX_FILE_BYTES + 1, type: 'video/webm', slice: () => { throw new Error('read'); } } as unknown as Blob;
   await assert.rejects(uploadMedia(big, 'Video.webm', 'ch_big'), /larger than 300 MB/);
   assert.equal(chunks.length, 0);
   assert.ok(await loadTake(recordKey('ch_big')), 'the stored take stays');

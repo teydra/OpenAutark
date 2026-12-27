@@ -36,7 +36,7 @@ const FRAME = {
   './Rail.tsx': `export const destinations = new Proxy({}, { get: () => ({ icon: 'x', views: [], open() {} }) }); export const navBadge = () => 0;`,
   './StatusLine.tsx': 'export const StatusLine = () => null;',
   './UpdateButton.tsx': 'export const UpdateButton = () => null;',
-  '../feedback/cell.tsx': `export const feedbackCell = () => ({ id: 'feedback', placeholder: true });`,
+  '../feedback/cell.tsx': `export const feedbackCells = () => [{ id: 'feedback', placeholder: true }];`,
   '../workspace/attention.ts': 'export const workspaceAttention = { value: false };',
   '../workspace/phone-swipe.ts': 'export const chatSwipe = () => undefined; export const watchChatSwipe = () => undefined;',
   '../workspace/phone-tabs.ts': 'export const phonePane = () => false;',

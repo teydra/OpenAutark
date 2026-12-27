@@ -2,6 +2,9 @@
 // A clientId names the same message on every try. Only a final answer for the original author and
 // chat can release it; a list or event (possibly from another view) is never an acknowledgement.
 // The chat number is only an address. Resolve it again when showing, sending and giving a refusal back.
+// The chats send side by side, each its own lines in order: a large file holds up only the lines behind it in its chat.
+// Refused lines go back one at a time, whichever chat they are from. After a lost connection the upload of a held piece
+// (lib/take-store.ts) or a picked file (lib/local-files.ts) goes on where it stopped (lib/chunk-upload.ts).
 // Rows under the earlier 'chat:' prefix name no author: earlier-unsent.ts brings each in as a line to take back, never to send.
 // Owns: delivery and the handoff of the stored line. Never: renders or guesses a missing identity.
 import type { ParamsOf } from '../../shared/api/methods.ts';
@@ -144,7 +147,7 @@ export function paramsOf(line: BoundLine, attachments: readonly Attachment[] = l
   };
 }
 
-/** The params as they go now: each held chip and picked file uploaded first (again on every try – it may reach another PC). `check` throws once the connection is another one. */
+/** The params as they go now: each held chip and picked file uploaded first (asked for on every try – it may reach another PC; what this PC has of it does not go again). `check` throws once the connection is another one. */
 async function withFiles(line: BoundLine, target: ChatTarget, check: () => void): Promise<ParamsOf<'messages.send'>> {
   if (!line.attachments.some((file) => heldKey(file.fileId) || isLocalFile(file.fileId))) return paramsOf(line);
   const lost = line.attachments.filter((file) => heldKey(file.fileId) && !line.held?.[file.fileId]);
@@ -155,7 +158,7 @@ async function withFiles(line: BoundLine, target: ChatTarget, check: () => void)
   for (const file of line.attachments) {
     check(); // also before starting the next file: a member's upload uses a different RPC
     const sent = isLocalFile(file.fileId) ? await uploadLocalFile(file, target)
-      : heldKey(file.fileId) ? await uploadFile(line.held![file.fileId]!, file.name, { ...target, beforeCall: check }) : file;
+      : heldKey(file.fileId) ? await uploadFile(line.held![file.fileId]!, file.name, { ...target, beforeCall: check, resume: `${lineKey(line)} ${file.fileId}` }) : file;
     attachments.push(sent);
     names.set(file.fileId, sent.fileId);
     if (speech?.recording === file.fileId) speech = { ...speech, recording: sent.fileId }; // a voice message names its recording as uploaded
@@ -174,17 +177,20 @@ function warnUnsaved(line: BoundLine): void {
 
 /** Puts a line into storage, its picked files before it: true once storage holds it all. */
 async function hold(line: BoundLine): Promise<boolean> {
+  // A refusal the field took back while its files were being saved must not return: its words would come twice.
+  const over = () => !!line.refused && !waiting.has(lineKey(line));
   try {
-    if (!line.attachments.some((file) => isLocalFile(file.fileId))) return await box.put(line);
+    if (!line.attachments.some((file) => isLocalFile(file.fileId))) return over() || await box.put(line);
     return await withPickedLock(async () => {
       for (const file of line.attachments) {
         if (!ownFiles(line.attachments, line.chatRef)) throw new Error('Waiting for this device.');
         if (isLocalFile(file.fileId)) await saveLocalFile(file.fileId);
       }
       if (!ownFiles(line.attachments, line.chatRef)) throw new Error('Waiting for this device.');
-      return box.put(line);
+      return over() || box.put(line);
     });
   } catch (error) {
+    if (over()) return true;
     // A file nobody can read never goes out: the words are kept and come back to the field without it.
     if (error instanceof UploadRefused && ownFiles(line.attachments, line.chatRef)) return box.put({ ...line, refused: line.refused ?? notSentText(error) });
     // Stay sendable here. Never release the draft or recordings on the strength of a dangling chip.
@@ -213,6 +219,7 @@ async function removeRefusal(key: string): Promise<void> {
   await box.remove(key);
 }
 
+/** One queue for all chats: their lines are sent side by side, what comes back is kept, read and handed over strictly in turn. */
 const handbacks = box.delivery(async (entry) => {
   const key = lineKey(entry), target = targetHere(entry);
   if (!entry.refused || !target) return 'refused';
@@ -240,6 +247,7 @@ const handbacks = box.delivery(async (entry) => {
 }, {
   // Wait for this session's saved fields to be read before merging, never hold the lock while saving.
   async list() {
+    await keepRefusals();
     const lines = await withPickedLock(() => box.list());
     const queue = [...waiting.values(), ...lines].filter((line) => !line.refused);
     const back: BoundLine[] = [];
@@ -324,7 +332,8 @@ async function refuse(line: BoundLine, reason: string, review?: true): Promise<D
   if (!(await still(line))) return 'refused';
   const key = lineKey(line), back = { ...line, refused: reason, review };
   place(back);
-  if (!(await (releases.has(key) ? hold(back) : box.put(back)))) { unsaved.add(key); warnUnsaved(back); }
+  const kept = await (releases.has(key) ? hold(back) : box.put(back));
+  if (!kept && waiting.has(key)) { unsaved.add(key); warnUnsaved(back); } // else another chat's round gave it back meanwhile
   releases.delete(key);
   await handbacks.run();
   if (returned.has(key) || unsaved.has(key)) void flush().catch(() => undefined);
@@ -338,15 +347,19 @@ export async function adoptLine(line: OutboxLine): Promise<boolean> {
   return hold(line);
 }
 
-/** Oldest first. A refusal needs a field, not a connection. A chat without an address waits for the summaries to change. */
+/**
+ * Each chat's oldest first, the chats side by side: this list is read for each of them. A refusal needs a field, not a connection.
+ * A chat without an address waits for the summaries to change.
+ */
 const delivery = box.delivery(tryLine, {
   async list() {
-    await keepRefusals();
+    // A background read begun offline must not race the next connection’s own round.
+    const link = connected() ? sessionConnection() : undefined;
     let lines = await box.list();
     for (const line of lines) place(line);
-    if (lines.some(canReturn)) { await handbacks.run(); lines = await box.list(); }
+    if (unsaved.size || lines.some(canReturn)) { await handbacks.run(); lines = await box.list(); }
     const stuck = lines.filter((line) => canReturn(line) || unsaved.has(lineKey(line)));
-    const ready = connected() ? lines.filter((line) => !line.refused && targetHere(line)) : [];
+    const ready = link === sessionConnection() && connected() ? lines.filter((line) => !line.refused && targetHere(line)) : [];
     return [...ready, ...stuck.slice(0, 1)];
   },
   queueKey: (line) => line.refused ? '' : line.recordKey, // a storage retry also runs behind a paused line
@@ -388,7 +401,7 @@ export async function queueLine(entry: OutboxLine, kept?: () => void): Promise<b
   void tail.then(() => { if (preparing.get(line.recordKey) === tail) preparing.delete(line.recordKey); });
   if (await prepared) letGo(key);
   else if (releases.has(key)) warnUnsaved(line);
-  await flush();
+  await delivery.run(line.recordKey);
   const outcome = outcomes.get(key);
   outcomes.delete(key);
   if (outcome === 'waiting' || outcome === 'paused') mark(line, 'waiting');

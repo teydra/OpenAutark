@@ -7,7 +7,7 @@ import assert from 'node:assert/strict';
 import { holdChats } from '../../../src/runtime/devices/sync/chat-hold.ts';
 import { noteAgain } from '../../../src/runtime/devices/sync/chat-ref.ts';
 import { chatRefOf } from '../../../src/shared/model/chat-ref.ts';
-import { link, makePc, Net, relink, settle, unitsIn, type Pc } from './sync-net.ts';
+import { joinToday, link, makePc, Net, relink, settle, unitsIn, type Pc } from './sync-net.ts';
 
 const settled = async (): Promise<void> => { for (let i = 0; i < 4; i++) await settle(); };
 const refOn = (pc: Pc, id: string) => pc.h.db.get<{ chat_ref: string }>('SELECT chat_ref FROM conversations WHERE id = ?', [id])?.chat_ref;
@@ -39,9 +39,50 @@ async function twoWithAChat(person?: string): Promise<{ net: Net; a: Pc; b: Pc; 
   return { net, a, b, id };
 }
 
-test('a chat takes its reference from its number and its beginning', async () => {
-  const { a, id } = await twoWithAChat();
-  assert.equal(refOn(a, id), chatRefOf(id, a.h.chats.get(id)!.createdAt));
+test('a PC that updates later derives a reference from the number and time, then takes the original', async () => {
+  const { net, a, b, id } = await twoWithAChat();
+  const ref = refOn(a, id);
+  const derived = chatRefOf(id, b.h.chats.get(id)!.createdAt);
+  assert.notEqual(ref, derived);
+  updatedAlone(b, id, derived);
+  net.up = true;
+  relink(net);
+  await settled();
+  assert.deepEqual([refOn(a, id), refOn(b, id)], [ref, ref]);
+});
+
+test('two PCs independently start the same number in the same millisecond: both chats survive joining and restarting', async () => {
+  const net = new Net();
+  const a = makePc(net, 'dev_a'), b = makePc(net, 'dev_b');
+  const id = '1.1.100', moved = '1.2.100';
+  const create = (pc: Pc, title: string) => pc.h.chats.create({ id, title, agentIds: [], createdBy: 'human' });
+  const company = create(a, 'Company'), local = create(b, 'Local');
+  assert.equal(company.createdAt, local.createdAt);
+  write(a, id, 'Draft A');
+  write(b, id, 'Draft B');
+  joinToday(a, b);
+  assert.equal(b.h.chats.get(moved)?.title, 'Local');
+  relink(net);
+  await settled();
+  const check = () => {
+    for (const pc of [a, b]) {
+      assert.deepEqual([id, moved].map(key => pc.h.chats.get(key)?.title), ['Company', 'Local']);
+      assert.deepEqual([refOn(pc, id), refOn(pc, moved)], [company.chatRef, local.chatRef]);
+    }
+    assert.notEqual(company.chatRef, local.chatRef);
+    assert.deepEqual([draftOn(a, id)?.text, draftOn(b, moved)?.text], ['Draft A', 'Draft B']);
+    assert.equal(draftOn(a, moved) ?? draftOn(b, id), undefined);
+  };
+  check();
+  a.restart();
+  b.restart();
+  relink(net);
+  await settled();
+  say(a, id, 'From A');
+  say(b, moved, 'From B');
+  await settled();
+  check();
+  for (const pc of [a, b]) assert.deepEqual([said(pc, id), said(pc, moved)], [['From A'], ['From B']]);
 });
 
 test('a window hears of a changed reference before a removal under that reference, even while the list is held', async () => {
@@ -87,7 +128,7 @@ for (const [who, first, second] of [['the first PC', '9_ff', '1_aa'], ['the seco
   });
 }
 
-for (const [which, ref] of [['higher', '9_ff'], ['lower', '0_aa']] as const) {
+for (const [which, ref] of [['higher', 'z_ff'], ['lower', '0_aa']] as const) {
   test(`the PC that made the chat hears of the ${which} reference of one that updated after it, and nothing goes to it twice`, async () => {
     const { net, a, b, id } = await twoWithAChat();
     const own = refOn(a, id)!;

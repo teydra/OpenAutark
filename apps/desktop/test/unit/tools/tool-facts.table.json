@@ -96,7 +96,7 @@
   "library.rate": {"gate":["publish fp=5bc726526c468e5f6872600355e8d0ab:publish"],"gateEmpty":["publish fp=176c81074e523b61082fa54317279f9b:publish"],"hidden":[],"vault":[],"core":[],"notOffered":[]},
   "media.describe": {"gate":[],"gateEmpty":[],"hidden":[],"vault":[],"core":[],"notOffered":[]},
   "media.image": {"gate":[],"gateEmpty":[],"hidden":[],"vault":[],"core":[],"notOffered":[]},
-  "media.listen": {"gate":[],"gateEmpty":[],"hidden":[],"vault":[],"core":["social","social/bare","video","video/bare","saved-hands","saved-hands/bare"],"notOffered":[]},
+  "media.listen": {"gate":["read path=/data/path fp=736c88ea498181a3728a075d6d3f017a:read"],"gateEmpty":[],"hidden":[],"vault":[],"core":["social","social/bare","video","video/bare","saved-hands","saved-hands/bare"],"notOffered":[]},
   "media.music": {"gate":[],"gateEmpty":[],"hidden":[],"vault":[],"core":[],"notOffered":[]},
   "media.search": {"gate":[],"gateEmpty":[],"hidden":[],"vault":[],"core":["social","social/bare","video","video/bare","saved-hands","saved-hands/bare"],"notOffered":[]},
   "media.segments": {"gate":[],"gateEmpty":[],"hidden":[],"vault":[],"core":[],"notOffered":[]},

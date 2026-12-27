@@ -1,49 +1,34 @@
 // A device asking to join, as Settings › Devices shows it (identity-sync §3.4, P5 30.11.2026): every device that may
-// accept shows the request (a Company ID: every device of the company; a My ID: only that person's devices),
-// the first answer wins and the others drop the row (remote.updated). The row: its name, its kind, "as Anna's device" or
-// "as a device of the company", "waits on Tower" when another device holds it (Accept here answers there), and the
-// 4-digit code big – accept only when the new device shows the same. Decline answers at once (remote.decide accept false).
-// Accept (CEO 17.12.2026): this side only accepts or declines. The joining device picks whom it joins as – one of the
-// company's people or a new person (connect-rows.tsx JoinAs); a My ID join is that person's device. One line says what
-// Accept does ("Adds Pixel 8 as Anna’s device") and the Accept button. The device keeps the name it gave (request.name).
-// Owns: the request row and its Accept. Never: accepts without the person's click, picks the person, or shows keys.
+// accept shows the request (a Company ID: every device of the company; a My ID: only that person's devices), the first
+// answer wins and the others drop the row (remote.updated). Everything is in the row at once: who asks, what Accept does
+// ("Adds Pixel 8 as Anna’s device", "waits on Tower" when another device holds it), the field for the code the new device
+// shows (typed or pasted, 4 or 8 digits), Accept – on once the code is whole, Enter presses it – and Decline.
+// CEO 17.12.2026: this side only accepts or declines. The joining device picks whom it joins as – one of the company's
+// people or a new person (connect-rows.tsx JoinAs); a My ID join is that person's device. A request that waits on an older
+// device is accepted there: here it has no field.
+// Owns: the request row. Never: accepts without the person's click, picks the person, says which code is right, or shows keys.
 
-import { useState } from 'preact/hooks';
-import type { RemoteIncoming } from '../../shared/model/remote.ts';
+import { useRef, useState } from 'preact/hooks';
+import { codeDigits, olderHolderText, type RemoteIncoming } from '../../shared/model/remote.ts';
 import { companyList } from './settings-lists.ts';
 import { platform } from '../lib/platform.ts';
 import { people } from '../lib/people.ts';
 import { rpc } from '../lib/rpc.ts';
 import { can } from '../lib/session.ts';
 import { Button, Spinner } from '../lib/ui.tsx';
-import { Row, useBusy } from './controls.tsx';
+import { Row, useBusy, useSubmit } from './controls.tsx';
 import { listTime } from '../lib/format.ts';
-import { acceptDeviceLine, existingPersonHint, incomingWords, OWN_PHONE_HINT, replaceable, replaceText, waitsForNameLine } from './connect-text.ts';
+import { acceptDeviceLine, existingPersonHint, incomingWords, OWN_PHONE_HINT, replaceable, replaceText, typedDigits, waitsForNameLine, wholeCode, wrongCodeLine } from './connect-text.ts';
 
 export function IncomingRow(props: { request: RemoteIncoming }) {
   const { request } = props;
-  const [open, setOpen] = useState(false);
-  const [busy, run] = useBusy();
-  const words = incomingWords(request);
-  const decline = () => void run(() => rpc.call('remote.decide', { id: request.id, accept: false }));
-  const decides = can('remote.decide');
-  return (
-    <div class="remote-request">
-      <Row label={<><span class="dot pairing" aria-hidden="true" /> {words.label}</>} hint={words.hint} reserve={2}>
-        <span class="remote-code-big" aria-label={`Code ${request.code.split('').join(' ')}`}>{request.code}</span>
-        {decides && !open && <Button variant="primary" class="small" disabled={busy} onClick={() => setOpen(true)}>Accept…</Button>}
-        {decides && <Button variant="ghost" class="small" disabled={busy} onClick={decline}>Decline</Button>}
-      </Row>
-      {open && <AcceptForm request={request} onClose={() => setOpen(false)} />}
-    </div>
-  );
-}
-
-/** What Accept does – the person is the one the joining device picked (a Company ID) or whose My ID it typed. */
-function AcceptForm(props: { request: RemoteIncoming; onClose: () => void }) {
-  const { request } = props;
   const company = request.kind === 'company';
-  const [busy, run] = useBusy();
+  const field = useRef<HTMLInputElement>(null);
+  const [typed, setTyped] = useState('');
+  // AddBody keys the row by request and try. A retry starts blank and never opts back into removal.
+  const [replace, setReplace] = useState(request.left === undefined);
+  const [declining, run] = useBusy();
+  const form = useSubmit();
   // A Company ID join: the name the joining device picked; one that names nobody waits for it (2.1.83), unless its key is someone's here.
   const named = (request.proposedName ?? '').trim();
   const as = named || request.name.trim();
@@ -51,43 +36,53 @@ function AcceptForm(props: { request: RemoteIncoming; onClose: () => void }) {
   const called = (request.user?.name ?? (request.as === undefined ? as : '')).trim().toLowerCase();
   const known = company && called ? people.value.find((entry) => entry.name.trim().toLowerCase() === called) : undefined;
   const person = company ? request.user ?? known : undefined;
-  // main 9b75c069: a phone that pairs again offers to end the older rows of the same phone (same name, same person, not in use)
-  const [replace, setReplace] = useState(true);
-  const shown = request.deviceKind !== 'phone' ? [] : !company ? request.replaces ?? [] : known ? replaceable(request.replaces, known.id === 'human' ? '' : known.id) : [];
-  if (company && !named && !request.user && request.as !== undefined) return (
-    <div class="remote-accept" aria-label={`Accept ${request.name}`}>
-      <div class="muted">{waitsForNameLine(request.name)}</div>
-      <div class="remote-accept-actions"><Button type="button" variant="secondary" class="small" autoFocus onClick={props.onClose}>Back</Button></div>
-    </div>
-  );
-  const accept = async (who: { folders?: string[] }) => {
-    if (busy) return;
+  const nameless = company && !named && !request.user && request.as !== undefined;
+  const decides = can('remote.decide');
+  const takes = decides && request.types === true && !nameless;
+  const shown = !takes || request.deviceKind !== 'phone' ? [] : !company ? request.replaces ?? [] : known ? replaceable(request.replaces, known.id === 'human' ? '' : known.id) : [];
+  const words = incomingWords(request, company ? acceptDeviceLine({ name: request.name, user: person ? { name: person.name } : undefined }, as) : acceptDeviceLine(request));
+  const whole = wholeCode(request, typed);
+  const wrong = form.error || (takes && request.left ? wrongCodeLine(request.left) : '');
+  const profile = takes && !company && request.account && !request.via && request.deviceKind === 'phone' && platform === 'desktop';
+  const decline = () => void run(() => rpc.call('remote.decide', { id: request.id, accept: false }));
+  const accept = (who: { folders?: string[] }) => whole && void form.submit(async () => {
     const ends = replace && shown.length > 0;
-    const done = await run(() => rpc.call('remote.decide', { id: request.id, accept: true, ...who, ...(request.as !== undefined ? { as: request.as } : {}), ...(ends ? { replace: true } : {}) }), 'Could not accept');
-    if (done) props.onClose();
-  };
-  return (
-    <div class="remote-accept" aria-label={`Accept ${request.name}`}
-      onKeyDown={(event) => { if (event.key === 'Escape') { event.stopPropagation(); props.onClose(); } }}>
-      <div class="field-label">{company ? acceptDeviceLine({ name: request.name, user: person ? { name: person.name } : undefined }, as) : acceptDeviceLine(request)}</div>
-      {company && !person && request.deviceKind !== 'pc' && <div class="muted">{OWN_PHONE_HINT}</div>}
-      {person && <div class="muted">{existingPersonHint(person.name)}</div>}
-      {shown.length > 0 && (
-        <label class="remote-replace" title="Removes the older rows from the company; such a phone joins again with a code">
-          <input type="checkbox" checked={replace} disabled={busy} onChange={(event) => setReplace((event.currentTarget as HTMLInputElement).checked)} /> {replaceText(shown, listTime)}
-        </label>
+    try {
+      await rpc.call('remote.decide', { id: request.id, accept: true, code: codeDigits(typed), ...who, ...(request.as !== undefined ? { as: request.as } : {}), ...(ends ? { replace: true } : {}) });
+    } catch (error) { setTyped(''); field.current?.focus(); throw error; }
+  });
+  const notes = [
+    decides && !request.types ? olderHolderText(request.via?.name ?? 'the device it waits on') : '',
+    nameless ? waitsForNameLine(request.name) : '',
+    takes && company && !person && request.deviceKind !== 'pc' ? OWN_PHONE_HINT : '',
+    takes && person ? existingPersonHint(person.name) : '',
+  ].filter(Boolean);
+  return ( // a form, so Enter in the field presses its first submit button: Accept, or Link profile
+    <form class="remote-request" aria-label={words.label} onSubmit={(event) => event.preventDefault()}>
+      <Row label={<><span class="dot pairing" aria-hidden="true" /> {words.label}</>} reserve={2}
+        hint={<span class={wrong ? 'remote-error' : undefined} role="status" title={wrong || words.hint}>{wrong || words.hint}</span>}>
+        {takes && <input ref={field} class="set-input remote-typed-input" aria-label={`Code ${request.name} shows`} placeholder="Code it shows" value={typed} autoComplete="off" inputMode="numeric"
+          onInput={(event) => { const input = event.currentTarget as HTMLInputElement; input.value = typedDigits(input.value); setTyped(input.value); form.clear(); }} />}
+        {takes && !profile && <Button type="submit" variant="primary" class="small" busy={form.busy} disabled={!whole} onClick={() => accept({})}>Accept</Button>}
+        {decides && <Button variant="ghost" class="small" disabled={declining || form.busy} onClick={decline}>Decline</Button>}
+      </Row>
+      {(notes.length > 0 || shown.length > 0 || profile) && (
+        <div class="remote-accept">
+          {notes.map((note) => <div key={note} class="muted">{note}</div>)}
+          {shown.length > 0 && (
+            <label class="remote-replace" title="Removes the older rows from the company; such a phone joins again with a code">
+              <input type="checkbox" checked={replace} disabled={form.busy} onChange={(event) => setReplace((event.currentTarget as HTMLInputElement).checked)} /> {replaceText(shown, listTime)}
+            </label>
+          )}
+          {profile && <ProfileAccept busy={form.busy} whole={whole} accept={accept} />}
+        </div>
       )}
-      <div class="remote-accept-actions">
-        <Button type="button" variant="secondary" class="small" onClick={props.onClose}>Back</Button>
-        {!company && request.account && !request.via && request.deviceKind === 'phone' && platform === 'desktop'
-          ? <ProfileAccept busy={busy} accept={accept} />
-          : <Button type="button" variant="primary" class="small" busy={busy} autoFocus onClick={() => void accept({})}>Accept</Button>}
-      </div>
-    </div>
+    </form>
   );
 }
 
-function ProfileAccept({ busy, accept }: { busy: boolean; accept: (who: { folders?: string[] }) => Promise<void> }) {
+/** Accept for a phone that takes the whole profile: with its other companies, or this one alone. */
+function ProfileAccept({ busy, whole, accept }: { busy: boolean; whole: boolean; accept: (who: { folders?: string[] }) => void }) {
   const entries = companyList.use();
   const profile = entries.find((entry) => entry.current)?.profile;
   const others = entries.filter((entry) => !entry.current && profile && entry.profile?.id === profile.id);
@@ -95,11 +90,11 @@ function ProfileAccept({ busy, accept }: { busy: boolean; accept: (who: { folder
   if (!companyList.loaded.value && !companyList.error.value) return <span><Spinner inline label="" /> Checking this profile</span>;
   return <div class="remote-accounts">
     {others.length > 0 && <p>{opens ? 'Also open and link' : 'Also link'}: {others.map((entry) => entry.label).join(', ')}</p>}
-    {others.length > 0 && <Button type="button" variant="primary" busy={busy}
-      onClick={() => void accept({ folders: others.map((entry) => entry.folder) })}>
+    {others.length > 0 && <Button type="submit" variant="primary" busy={busy} disabled={!whole}
+      onClick={() => accept({ folders: others.map((entry) => entry.folder) })}>
       Link profile
     </Button>}
-    <Button type="button" variant={others.length ? 'secondary' : 'primary'} busy={busy} onClick={() => void accept({})}>
+    <Button type="submit" variant={others.length ? 'secondary' : 'primary'} busy={busy} disabled={!whole} onClick={() => accept({})}>
       {others.length ? 'This company only' : 'Accept'}
     </Button>
   </div>;

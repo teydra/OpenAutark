@@ -10,7 +10,7 @@ import { randomUUID } from 'node:crypto';
 import { WorkforceError } from '../../../shared/errors.ts';
 import { AUDIO_PORT_LEG, type CallDevice } from '../../../shared/model/call.ts';
 import { LAST_WORDS_MS, type AudioSource } from '../../../shared/model/call-live.ts';
-import { meetingName, type MeetingLink, type MeetingPhase, type MeetingPicture, type MeetingSound } from '../../../shared/model/outside-meeting.ts';
+import { meetingName, ZOOM_PERSON, type MeetingLink, type MeetingPhase, type MeetingPicture, type MeetingSound } from '../../../shared/model/outside-meeting.ts';
 import { NO_CALLS_HERE } from '../../devices/removed-here.ts';
 import type { CallLog } from '../call-log.ts';
 import { MEETING_IDLE_MS, PAID_MAX_MS, PAID_SOON_MS, type Limit, type MeetingSeat } from '../voice/call-limits.ts';
@@ -107,6 +107,7 @@ export class OutsideSeats {
     const here = this.seats.get(ask.agentId);
     if (here && here.meeting.url !== ask.meeting.url) throw new WorkforceError('bad_request', `I am already in another meeting (${meetingName(here.meeting)}): leave it first.`);
     if (here) return this.told(here);
+    if (ask.meeting.service === 'zoom') return { service, phase: 'refused', text: ZOOM_PERSON + ' I cannot join. The person can open the Zoom link themselves.' };
     this.needVoice();
     const seat: Seat = { ...ask, id: randomUUID(), phase: 'joining', answered: false, ready: false, over: false, cut: false, renewing: false, abort: new AbortController(), off: [] };
     this.seats.set(ask.agentId, seat);

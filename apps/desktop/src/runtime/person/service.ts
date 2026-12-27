@@ -9,7 +9,6 @@
 import { WorkforceError } from '../../shared/errors.ts';
 import type { MyId, MyIdFalls } from '../../shared/model/my-id.ts';
 import { longOf, personNumberOf, type ScanCode } from '../../shared/person/index.ts';
-import { fingerprintOf, fromB64url } from '../devices/keys.ts';
 import { Departure } from './departure.ts';
 import type { MyIdDeps } from './deps.ts';
 import { HandOver } from './hand-over.ts';
@@ -19,13 +18,13 @@ import { entryId, signedBy } from './line.ts';
 import type { AgentEntered, Entered } from './join/desk.ts';
 import type { Target } from './join/run.ts';
 import { Joining, staysIn } from './joining.ts';
-import { Links, type Way } from './links.ts';
+import type { Links } from './links.ts';
 import type { Look } from './look.ts';
-import { PersonMeeting } from './meeting.ts';
-import { Notes } from './notes.ts';
+import { Notes, type Kept } from './notes.ts';
 import { onlyAPress, type Press } from './own-screen.ts';
 import { Said, type SaidLine } from './said.ts';
 import type { Speaker } from './speaker.ts';
+import { speakingOf, type Speaking } from './speaking.ts';
 import { fallsOf, joinViewOf, viewOf } from './view.ts';
 
 const BUSY_MS = 30_000;
@@ -35,7 +34,6 @@ export type { MyIdDeps };
 
 /** Who began this device's own request, for whom, and whether the person gives up the My ID it is in for that. */
 interface Joins { press: Press; to?: Target; instead?: boolean }
-interface Speaking { speaker: Speaker; links: Links; meeting: PersonMeeting; near?: ReturnType<NonNullable<MyIdDeps['near']>> }
 
 const closing = () => new WorkforceError('unavailable', 'Autark is closing.');
 const newer = () => new WorkforceError('conflict', 'A newer version of Autark wrote the list of your devices. Update Autark on this PC.');
@@ -118,6 +116,11 @@ export class MyIdService {
     if (now) { now.meeting.nudge(); now.near?.refresh(); now.links.wake(); this.#joining.wake(); }
     if (!now || this.#look().joining?.by) void this.start();
   }
+
+  /** The lines to its others; undefined while another process holds them, or none does (own-devices.ts). */
+  get links(): Links | undefined { return this.#speaking?.links; }
+  /** Names, and which company of this PC speaks. */
+  kept(): Kept { return this.#notes.read(); }
 
   /** This device has another name now: its others hear it. */
   renamed(): void { this.#speaking?.links.tell(); }
@@ -348,45 +351,22 @@ export class MyIdService {
 
   #speak(speaker: Speaker): void {
     if (this.#stopped) { this.#holder.release(speaker); throw closing(); } // opening the key takes seconds
-    const { store, clock, timers, log, card, relay = {}, near } = this.#deps;
-    const notes = this.#notes;
+    const { timers, company } = this.#deps;
     this.#busy = false;
     this.#sealed = undefined;
     this.#opened = true;
     this.#held = 0;
     if (this.#timer !== undefined) timers.clear(this.#timer);
     this.#timer = undefined;
-    notes.change((kept) => { kept.company = this.#deps.company; delete kept.asking; }, 'company'); // left by a window that broke off
-    const noted = () => this.#noted();
-    const ways: Way[] = [];
-    const links = new Links({
-      store, speaker, notes, clock, timers, card, ways, noted, sign: (data) => fromB64url(speaker.sign(data)),
-      changed: () => {
-        if (!this.#gone()) { links.tell(); meeting.refresh(); this.#joining.listed(); }
-        noted();
-      },
-      others: () => meeting.refresh(),
-    });
-    const meeting = new PersonMeeting({
-      store, speaker, notes, clock, timers, log, ...relay, incoming: (wire) => { void links.answer(wire, 'meeting'); }, changed: noted,
-      ask: (knock) => { this.#joining.hear(knock); }, full: this.#joining.full, reached: this.#joining.reached,
-      pins: () => links.pins(), presence: () => links.wake(),
+    this.#notes.change((kept) => { kept.company = company; delete kept.asking; }, 'company'); // left by a window that broke off
+    const now = this.#speaking = speakingOf(this.#deps, {
+      speaker, notes: this.#notes, joining: this.#joining, gone: () => this.#gone(), noted: () => this.#noted(),
       other: () => { this.#quiet({ keep: true }); this.#speak(speaker); },
     });
-    const { me, root, is } = this.#look();
-    if (me && root && is === 'in') this.#joining.open({ speaker, meeting, root, me });
-    const own = me && root ? near?.({
-      asks: { ...this.#joining.asks, take: links.takeAsk }, long: longOf(root), self: fingerprintOf(fromB64url(me)), known: () => links.known(),
-      incoming: (wire, address) => links.answer(wire, 'near', address), found: (fp) => links.found(fp),
-    }) : undefined;
-    this.#joining.near(own);
-    if (own) ways.push(own.way);
-    ways.push(meeting.way);
-    this.#speaking = { speaker, links, meeting, ...(own ? { near: own } : {}) };
-    meeting.start();
-    links.reach();
+    now.meeting.start();
+    now.links.reach();
     this.#watchFor();
-    noted();
+    this.#noted();
   }
 
   /** Only names, times or who has heard what: the screen may ask again. */

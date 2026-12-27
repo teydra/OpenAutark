@@ -8,7 +8,7 @@
 
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { startRuntime, connectYes } from './lib/runtime-client.mjs';
+import { acceptOn, connectYes, startRuntime } from './lib/runtime-client.mjs';
 
 const A_ENV = { WORKFORCE_DISCOVERY_TARGETS: '127.0.0.2,127.0.0.3' };
 const B_ENV = { WORKFORCE_DISCOVERY_TARGETS: '127.0.0.3,127.0.0.2' };
@@ -36,9 +36,9 @@ test('two linked runtimes share agents, tasks and chats; an agent runs on its ho
 
   const aId = (await a.client.call('remote.state')).self.deviceId;
   const bId = (await b.client.call('remote.state')).self.deviceId;
-  await connectYes(b.client, (await a.client.call('remote.state')).self.myId); // Eine-ID: my own ID makes B one of my devices (after B's yes)
+  await connectYes(b.client, (await a.client.call('remote.qr')).myId.url); // Eine-ID: my own ID makes B one of my devices (after B's yes)
   const incoming = await until(() => a.client.call('remote.state').then((state) => state.incoming), (list) => list.length === 1, 'the request on A');
-  await a.client.call('remote.decide', { id: incoming[0].id, accept: true });
+  await acceptOn(a.client, b.client, incoming[0].id);
   await until(() => a.client.call('devices.list').then((list) => list.find((device) => device.id === bId)?.status), (status) => status === 'online', 'A to list B online');
   await until(() => b.client.call('devices.list').then((list) => list.find((device) => device.id === aId)?.status), (status) => status === 'online', 'B to list A online');
 
@@ -76,10 +76,13 @@ test('an employee\'s PC gets her chat in her ids and her reply goes back to the 
 
   const lena = await a.client.call('people.save', { name: 'Lena' });
   const eId = (await e.client.call('remote.state')).self.deviceId;
-  // the company ID, joining as Lena: her PC is the person Lena's (CEO 17.12.2026: the joining side picks)
-  await e.client.call('remote.connect', { code: (await a.client.call('remote.state')).self.companyId, name: 'Lena' });
+  // the link of the Company ID's QR, joining as Lena: her PC is the person Lena's (CEO 17.12.2026: the joining side picks)
+  const asked = await e.client.call('remote.connect', { code: (await a.client.call('remote.qr')).companyId.url, name: 'Lena' });
   const incoming = await until(() => a.client.call('remote.state').then((state) => state.incoming), (list) => list.length === 1, 'the request on A');
-  await a.client.call('remote.decide', { id: incoming[0].id, accept: true });
+  assert.equal(asked.check, undefined);
+  assert.match(asked.code, /^\d{4}$/, 'the link names the company: four digits to type on A');
+  assert.equal('code' in incoming[0], false, 'A shows no code to copy');
+  await acceptOn(a.client, e.client, incoming[0].id);
   await until(() => a.client.call('devices.list').then((list) => list.find((device) => device.id === eId)?.status), (status) => status === 'online', 'A to list her PC online');
 
   const chat = await a.client.call('chats.create', { title: 'With Lena', agentIds: [], people: [lena.id] });

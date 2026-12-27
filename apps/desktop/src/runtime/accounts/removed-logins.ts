@@ -32,7 +32,7 @@ import { keepRemoved, removedIn } from '../root/home-owners.ts';
 import { bound, owners, recorded, used as wasCompany } from '../root/person.ts';
 import { KvRepo } from '../store/kv.ts';
 import { loginStores } from '../system/paths.ts';
-import { ownHomes, planWho, readNote, sameEmail, signedOut, storedHomes } from './cli-homes.ts';
+import { defaultLogin, ownHomes, planWho, readNote, sameEmail, signedOut, storedHomes } from './cli-homes.ts';
 import { homeKey, otherCompanies, otherUse } from './company-homes.ts';
 import { byAddress } from './address-home.ts';
 import { homeLoginKey, loginKey, whoseKey } from './dismissed.ts';
@@ -157,7 +157,7 @@ export class RemovedLogins {
         const at = Math.max(this.deps.now(), account.createdAt, ...keys.map((key) => (known.get(key) ?? 0) + 1));
         keepRemoved(db, person.me, keys.map((key) => [key, at] as const));
       });
-      this.say(account.id, Math.max(this.deps.now(), account.createdAt));
+      this.say(account.id, Math.max(this.deps.now(), account.createdAt), true);
       return true;
     } catch (error) {
       this.deps.log?.warn('removed plan not recorded', { id: account.id, error: String(error) });
@@ -165,9 +165,9 @@ export class RemovedLogins {
     }
   }
 
-  /** That plan is removed from this company as of `at`, and stays so (removed-rows.ts). */
-  private say(id: string, at: number): void {
-    try { this.rows.say({ id, at }); } catch (error) { this.deps.log?.warn('removed plan not kept by its id', { id, error: String(error) }); } // its login is
+  /** That plan is removed from this company as of `at`, and stays so (removed-rows.ts); `clicked`: by the person, just now. */
+  private say(id: string, at: number, clicked = false): void {
+    try { this.rows[clicked ? 'clicked' : 'say']({ id, at }); } catch (error) { this.deps.log?.warn('removed plan not kept by its id', { id, error: String(error) }); } // its login is
   }
 
   /** The sync takes this plan from here (service.ts remove: its row goes in the same step). Never throws, as the sync's own write is under way. */
@@ -178,6 +178,27 @@ export class RemovedLogins {
       this.rows.take(account, account.home);
       if (this.rows.due().length) void this.settle();
     } catch (error) { this.deps.log?.warn('plan the sync took not kept in mind', { id: account.id, error: String(error) }); }
+  }
+
+  /** When this person last removed the login that lies in a CLI's default home here; undefined: never. Their own CLI stays signed in there. */
+  defaultRemoved(provider: ProviderId): number | undefined {
+    const person = this.person();
+    if (!person) return undefined;
+    const { email } = defaultLogin(provider, this.deps.env(), this.deps.homeDir());
+    const times = [...recorded(person.app, (db) => removedIn(db, person.me))].flatMap(([key, at]) => (this.names(key, { provider, home: undefined, email }) ? [at] : []));
+    return times.length ? Math.max(...times) : undefined;
+  }
+
+  /** At Add the address is not known yet: the new sign-in must follow any removal of this provider we already heard.
+   *  A record that cannot be read stops no Add. */
+  lastRemoval(provider: ProviderId): number {
+    const person = this.person();
+    if (!person) return 0;
+    let latest = 0;
+    try {
+      for (const [key, at] of recorded(person.app, (db) => removedIn(db, person.me))) if (key.startsWith(`${provider}:`)) latest = Math.max(latest, at);
+    } catch (error) { this.deps.log?.warn('removed plans not read for a new one', { provider, error: String(error) }); }
+    return latest;
   }
 
   /** What this person's other PCs are told. */

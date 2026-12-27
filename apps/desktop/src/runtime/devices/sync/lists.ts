@@ -153,6 +153,7 @@ export function renumber(core: DeviceSync, moved: Renumbered, all = false): void
     if (all && (moved.users.length || moved.devices.length)) core.s.db.run("DELETE FROM feed WHERE kind IN ('users', 'devices')");
     else for (const kind of ['users', 'devices'] as const) for (const n of new Set(moved[kind].flat())) core.s.db.run('DELETE FROM feed WHERE kind = ? AND id = ?', [kind, String(n)]);
   });
+  core.notices.answers.renamed(moved.ids);
   // a number that an entry left can be another's now: that one's line comes from the device that has it
   const here = { users: core.numbers.users(), devices: core.numbers.devices({ withRemoved: true }) };
   for (const kind of ['users', 'devices'] as const) {

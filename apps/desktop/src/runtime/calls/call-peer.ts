@@ -21,6 +21,7 @@ import { AUDIO_PORT_LEG, callDevices, callHolder, callMember, callSignal, callSt
 import { pictureAgent, pictureLegs } from '../../shared/model/picture-leg.ts';
 import type { Message } from '../../shared/model/chat.ts';
 import { parseStamp } from '../../shared/stamp.ts';
+import type { OwnDeps } from '../chat/own-pair.ts';
 import type { RuntimeServices } from '../contracts.ts';
 import { EVERY_LINK } from '../devices/mesh-methods.ts';
 import { ceoReads } from '../devices/sync/co-ceo.ts';
@@ -53,7 +54,7 @@ export function otherPerson(s: Pick<RuntimeServices, 'db'>, pc: string): boolean
  * chats and in a room (it adds them, calls-chat.ts personMayJoin); another CEO in the chats they read (co-ceo.ts) and in a room.
  * An invite-only meeting: invited people only, on their own PCs as on every other.
  */
-export function takesPart(s: Pick<RuntimeServices, 'db' | 'chats'>, conversationId: string, pc: string | undefined): boolean {
+export function takesPart(s: Pick<RuntimeServices, 'db' | 'chats'> & OwnDeps, conversationId: string, pc: string | undefined): boolean {
   if (!pc || pc === thisPc(s)) return true;
   const link = quiet(() => links(s.db).find(({ record }) => record.id === pc)?.link, undefined);
   if (link?.kind === 'employee') return quiet(() => membership(s.db, link.personId, conversationId), undefined) !== undefined || personMayJoin(s, conversationId, link.personId) === undefined;
@@ -66,8 +67,9 @@ export function takesPart(s: Pick<RuntimeServices, 'db' | 'chats'>, conversation
     const them = ref && ref !== HUMAN_ID ? ref : OWNER_ALIAS;
     return quiet(() => s.chats.members(conversationId), []).some((member) => member.memberId === them && member.leftAt === undefined);
   }
-  if (ownRow(s.db, pc)) return !restricted || invited(s, chat.settings, quiet(() => s.chats.members(conversationId), []));  const person = rowPerson(s.db, pc);
-  return person !== undefined && (isRoom(s, conversationId) || ceoReads(s.db, person, conversationId));
+  if (ownRow(s.db, pc)) return !restricted || invited(s, chat.settings, quiet(() => s.chats.members(conversationId), []));
+  const person = rowPerson(s.db, pc);
+  return person !== undefined && (isRoom(s, conversationId) || ceoReads(s, person, conversationId));
 }
 
 /**

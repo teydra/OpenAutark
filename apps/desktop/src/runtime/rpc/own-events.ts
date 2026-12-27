@@ -2,15 +2,18 @@
 // (chat/own-pair.ts). Its list row goes to nobody but its CEO, and neither does what the agent's page shows of the work in it:
 // its runs (a part's counts to the chat its split was made in too), their items, their parts, and in the running work the step, the note and the chat – there the agent only works.
 // The notice of an answer in it (person.notice) carries the answer's words, so it stays away too; that CEO's phone gets it from
-// the bus (pwa/person-push.ts).
+// the bus (pwa/person-push.ts). A call notice there says why the agent rings, so only the devices the ring names hear it and
+// its end, as in calls.live (rpc/ring-device.ts). Both notices name the devices themselves.
+// Ordinary notices and their clears follow the chat's lines.
 // Its lines go to the first CEO too, who may read a chat of the company by its id (rpc/actor.ts), never to a later one. A
 // removal passes: it names an id and nothing else. Whose a chat is is asked once and kept until that chat, a task (its room
 // has the task's id), a person or a device changes, because every line of a running turn comes by here; where nothing is told
 // apart (a member's PC, or before the numbers are given) that is asked again each time.
 // A page in that window (rpc/page-client.ts) hears no more of it than the window does.
-// Owns: that answer for one event. Never: says whose a chat is, what a call answers (rpc/actor.ts), or what an employee hears
-// (people/events.ts); an agent's own session hears what it did before, but nothing of a restricted meeting it is no member of.
 // A restricted meeting this PC's CEO is not in is kept from them on its own topic too.
+// Owns: that answer for one event, the chats a run tells of, and whether a caller may stop work for them (runs.cancel,
+// splits.stop). Never: says whose a chat is, what a call answers (rpc/actor.ts), or what an employee hears
+// (people/events.ts); an agent's own session hears what it did before, but nothing of a restricted meeting it is no member of.
 
 import type { EventMap, EventName } from '../../shared/api/events.ts';
 import type { ClientScope, Topic } from '../../shared/api/protocol.ts';
@@ -20,14 +23,16 @@ import { isRestricted } from '../../shared/model/meeting.ts';
 import { isHumanActor } from '../../shared/model/people.ts';
 import { ownChats, type OwnChats } from '../chat/own-pair.ts';
 import type { RuntimeServices } from '../contracts.ts';
+import type { Actor } from './actor.ts';
 import { showsPerson } from './page-client.ts';
+import { ringForDevice } from './ring-device.ts';
 
 const CHAT = 'chat:';
 /** What can change whose a chat is, for every chat; and for the one whose id it names. */
 const WHOSE: ReadonlySet<EventName> = new Set<EventName>(['numbers.changed', 'person.upserted', 'device.upserted']);
 const ITS_OWN: ReadonlySet<EventName> = new Set<EventName>(['conversation.upserted', 'conversation.removed', 'task.upserted', 'task.removed']);
 /** Outside a chat's own topic: the events that tell of one chat. */
-const TELLS: ReadonlySet<EventName> = new Set<EventName>(['conversation.upserted', 'run.upserted', 'run.item', 'split.upserted', 'person.notice']);
+const TELLS: ReadonlySet<EventName> = new Set<EventName>(['conversation.upserted', 'run.upserted', 'run.item', 'split.upserted', 'person.notice', 'notify', 'calendar.upserted']);
 /** Runs whose chat is kept: their items stream, and each names only its run, which never changes its chat. */
 const RUNS_MAX = 512;
 
@@ -50,6 +55,17 @@ export function withoutTheirs(active: AgentActivity[], theirs: (chat: string) =>
 export function chatsOfRun(s: Partial<Pick<RuntimeServices, 'splits'>>, run: Pick<Run, 'conversationId' | 'splitId'>): string[] {
   const parent = run.splitId ? s.splits?.get(run.splitId)?.group.conversationId : undefined;
   return [...new Set([run.conversationId, parent])].filter((chat): chat is string => !!chat);
+}
+
+/**
+ * A Stop of work for `chats`: one chat that is not another CEO's own is enough, and so is no chat at all. Else `missing` answers
+ * for a caller who does not read them, and mayAct for the first CEO, who may only read.
+ */
+export function mayStop(who: Pick<Actor, 'others' | 'access' | 'mayAct'>, chats: readonly string[], missing: () => never): void {
+  if (!chats.length || chats.some((chat) => !who.others(chat))) return;
+  const read = chats.find((chat) => who.access(chat));
+  if (read === undefined) missing();
+  else who.mayAct(read);
 }
 
 export class OwnEvents {
@@ -86,8 +102,12 @@ export class OwnEvents {
     if (!agentId && !own) return false;
     const chats = inChat ? [topic.slice(CHAT.length)] : this.chatsOf(event, data);
     if (!own) return chats.some((chat) => !!chat && this.shut(agentId!, chat));
-    // The first CEO reads another's own chat by its id, never a restricted meeting they are not in.
-    return chats.some((chat) => !!chat && this.other(own, chat) && (!inChat || own.me !== HUMAN_ID || this.restricted(chat)));
+    // The first CEO reads another's own chat by its id, and hears its ordinary notices; never a restricted meeting they are not in.
+    const ordinary = event === 'notify' && !(data as EventMap['notify']).call;
+    const mayRead = (inChat || ordinary) && own.me === HUMAN_ID;
+    if (!chats.some((chat) => !!chat && this.other(own, chat) && (!mayRead || this.restricted(chat)))) return false;
+    const call = event === 'notify' ? (data as EventMap['notify']).call : undefined;
+    return !call?.devices || !ringForDevice(this.services(), scope, call);
   }
 
   private restricted(id: string): boolean {
@@ -130,6 +150,7 @@ export class OwnEvents {
   private chatsOf(event: EventName, data: unknown): string[] {
     if (event === 'conversation.upserted') return [(data as { id: string }).id];
     if (event === 'run.upserted') return chatsOfRun(this.services(), data as Run);
+    if (event === 'calendar.upserted') return [(data as { meetingId?: string }).meetingId ?? '']; // a meeting's row names its chat
     if (event !== 'run.item') return [(data as { conversationId?: string }).conversationId ?? ''];
     const { runId } = data as { runId: string };
     if (!this.runs.has(runId)) {

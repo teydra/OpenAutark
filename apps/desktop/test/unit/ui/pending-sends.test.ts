@@ -36,6 +36,7 @@ rpc.status.value = 'open'; // the PC is there and has said whose page this is
 await showChats(
   'ch_now', 'ch_echo', 'ch_same', 'ch_wait', 'ch_order', 'ch_no', 'ch_boom', 'ch_big', 'ch_gone',
   'ch_deny', 'ch_long', 'ch_take', 'ch_held', 'ch_voice', 'ch_edited', 'ch_event', 'ch_again', 'ch_down',
+  'ch_side1', 'ch_side2', 'ch_side3',
 );
 startChatOutbox();
 
@@ -171,9 +172,10 @@ test('3.1.185: an unexpected failure while connected is no refusal – the line 
   assert.deepEqual(shown('ch_boom'), ['keep waiting'], 'and it goes by itself');
 });
 
-test('3.1.185: a held piece over 20 MB is a refusal – the text and the piece come back with the reason, no clock that never ends', async () => {
+test('3.1.185: a held piece over 300 MB is a refusal – the text and the piece come back with the reason, no clock that never ends', async () => {
   messagesFor('ch_big').value = [];
-  const held = await takeStore.hold(new Blob([new Uint8Array(21 * 1024 * 1024)], { type: 'audio/webm' }), 'Recording.webm', 'ch_big', undefined, ref('ch_big'));
+  const piece = Object.defineProperty(new Blob(['x'], { type: 'audio/webm' }), 'size', { value: 301 * 1024 * 1024 }); // its size only, not the memory
+  const held = await takeStore.hold(piece, 'Recording.webm', 'ch_big', undefined, ref('ch_big'));
   updateDraft('ch_big', { text: 'long dictation', attachments: [heldAttachment(held)] });
   const before = calls.length;
   assert.equal(await send('ch_big'), false);
@@ -181,7 +183,7 @@ test('3.1.185: a held piece over 20 MB is a refusal – the text and the piece c
   assert.deepEqual(shown('ch_big'), [], 'the line left the outbox');
   assert.equal(draftFor('ch_big').peek().text, 'long dictation');
   assert.equal(draftFor('ch_big').peek().attachments.length, 1, 'the piece is a held chip in the field again');
-  assert.equal(draftFor('ch_big').peek().notSent, 'Not sent: Recording.webm is larger than 20 MB. Your message is back in the field.');
+  assert.equal(draftFor('ch_big').peek().notSent, 'Not sent: Recording.webm is larger than 300 MB. Your message is back in the field.');
   updateDraft('ch_big', { text: '', attachments: [] }); // the person's field holds the piece now, and as long as its chip stands there the piece stays;
   for (const piece of await takeStore.list()) await takeStore.drop(piece.key, undefined, piece.chatRef); // this test leaves both as it found them
 });
@@ -355,4 +357,38 @@ test('no timer retries while the connection is not open; the next connect gives 
   assert.equal(calls.at(-1)!.clientId, line.id);
   assert.deepEqual(shown('ch_down'), ['offline line']);
   rpc.status.value = 'connecting';
+});
+
+test('two chats are refused at once while a third still sends: each text comes back once to its own field, the third arrives once', async (t) => {
+  t.after(() => { rpc.status.value = 'connecting'; });
+  rpc.status.value = 'open';
+  const refused = ['ch_side1', 'ch_side2'], slow = 'ch_side3';
+  let refuse!: () => void, arrive!: () => void;
+  const refusing = new Promise<void>((resolve) => { refuse = resolve; });
+  const arriving = new Promise<void>((resolve) => { arrive = resolve; });
+  answer = async (params) => {
+    if (params.conversationId === slow) { await arriving; return echo(slow)(params); }
+    await refusing;
+    throw new RpcError({ code: 'bad_request', message: 'refused' });
+  };
+  const before = calls.length;
+  const sending = [...refused, slow].map((chat) => { updateDraft(chat, { text: `words for ${chat}` }); return send(chat); });
+  for (let i = 0; i < 100 && calls.length < before + 3; i++) await new Promise((resolve) => setImmediate(resolve));
+  assert.equal(calls.length, before + 3, 'all three are on their way side by side');
+  refuse();
+  assert.deepEqual(await Promise.all(sending.slice(0, 2)), [false, false]);
+  const back = () => {
+    for (const chat of refused) {
+      assert.equal(draftFor(chat).peek().text, `words for ${chat}`);
+      assert.deepEqual(shown(chat), []);
+    }
+  };
+  back();
+  assert.deepEqual(shown(slow), [`words for ${slow} [sending]`]);
+  arrive();
+  assert.equal(await sending[2], true);
+  await reconnect();
+  back();
+  assert.deepEqual(shown(slow), [`words for ${slow}`]);
+  assert.equal(calls.length, before + 3, 'nothing went a second time');
 });

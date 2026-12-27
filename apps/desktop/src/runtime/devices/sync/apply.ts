@@ -16,12 +16,13 @@ import { addTheirOwn, heldAs } from '../../company/rules.ts';
 import { holdChats } from './chat-hold.ts';
 import type { DeviceEntry } from '../../numbers/types.ts';
 import { companyPcs, madeByOther, taken, userOf, type Self, type Taken } from './access.ts';
+import { complete, filledAgent, missingAt, SHORT } from './agent-setup.ts';
 import { bringsBack, keepOne } from './keep-one.ts';
 import { hangAgain, letGo, waits } from './hangs.ts';
 import { areaKey } from './kinds/area.ts';
 import { ASSIGNED, deviceOf, noteLeftOut, personKey } from './kinds/assigned.ts';
-import { companyCounts, followed, moveStatus, takeSetup, withdrawnAt } from './employee.ts';
-import { hashOf, OLD, type Entry } from './feed.ts';
+import { companyCounts, followed, markOrigin, moveStatus, takeSetup, withdrawnAt } from './employee.ts';
+import { hashOf, OLD, type Entry, type Version } from './feed.ts';
 import { selfId } from './home.ts';
 import { KvRepo } from '../../store/kv.ts';
 import { joinedAt } from './own-room.ts';
@@ -135,6 +136,16 @@ async function writeLines(sync: DeviceSync, incoming: readonly unknown[], from: 
       }
       if (settled && settled !== 'ours') {
         took.wire = { ...took.wire, s: settled }; // identity only, no clock bump over an unseen edit or deletion
+      } else if (line && wire.k === 'agents' && wire.s && line.h.startsWith(SHORT) && companyPcs(self, from)) {
+        const here = sync.kinds.get(wire.k)!.read(wire.id) as State | undefined;
+        if (!here) continue;
+        const full = filledAgent(s.db, line, took.wire, here, from.id, (id) => {
+          const peer = sync.peer(id);
+          return !!peer && companyPcs(self, peer);
+        }, (base) => newer(wire, base, from, self),
+          () => ({ l: Math.max(sync.feed.clock(), wire.l + 1), at: s.clock.now(), by: self.id }));
+        if (!full) continue;
+        took.wire = full;
       } else if (line && withdrawn !== undefined) {
         const equal = wire.l === withdrawn && wire.at === line.at && wire.by === line.by;
         if (!equal && !newer(wire, { ...line, l: withdrawn }, from, self)) continue;
@@ -239,7 +250,7 @@ function joined(sync: DeviceSync, { k, id, s: state }: Wire, ctx: Ctx, line: Ent
 }
 
 /** Writes one line and notes it with the version it came with; 'same': what is here says the same already. */
-async function write(sync: DeviceSync, { wire, scoped, person }: Taken, ctx: Ctx, existed: boolean, line: Entry | undefined, memberVersion?: number): Promise<'applied' | 'partial' | 'same'> {
+async function write(sync: DeviceSync, { wire, scoped, person, agentOrigin }: Taken, ctx: Ctx, existed: boolean, line: Entry | undefined, memberVersion?: number): Promise<'applied' | 'partial' | 'same'> {
   const kind = sync.kinds.get(wire.k)!;
   const { k, id, l, at, by, s: state } = wire;
   if (kind.skips?.(id, ctx, state)) return 'same';
@@ -247,14 +258,21 @@ async function write(sync: DeviceSync, { wire, scoped, person }: Taken, ctx: Ctx
   // Who removed a plan stays known, also under a later removal that names nobody (an older app's word of the same one).
   const mark = k !== 'accounts' ? '' : removalMark(wire.who ?? (line?.gone ? removedBy(line.h) : undefined))
     || (memberVersion === undefined ? '' : `member:${memberVersion}`);
-  const keep = (value: State | null | undefined) => sync.feed.put(k, id, { l, at, by, gone: gone(value), h: value ? hashState(kind, value) : mark });
+  // A member's other PC (o) can be on an earlier app: its SQLite defaults look like a complete setup.
+  const short = k === 'agents' && state && (wire.o || (scoped && !complete(state)));
+  const hash = (value: State) => short ? missingAt(wire, value) : hashState(kind, value);
+  const put = (version: Version) => {
+    sync.feed.put(k, id, version);
+    if (agentOrigin) markOrigin(sync.s.db, state ? { t: k, id } : { t: k, id, gone: true }, agentOrigin, sync.s.clock.now());
+  };
+  const keep = (value: State | null | undefined) => put({ l, at, by, gone: gone(value), h: value ? hash(value) : mark });
   /** A copy here that can never be read is none to compare with: what arrives replaces it. */
   const readable = async () => {
     try { return await kind.read(id); } catch (error) { if (error instanceof Unreadable) return undefined; throw error; }
   };
   // The same content under another version (both held it before): only the version moves. Under the same one nothing does: a line that moves goes out again.
   const held = line !== undefined && line.l === l && line.at === at && line.by === by;
-  if (line && !line.gone && state && !gone(state)) {
+  if (line && !line.gone && state && !gone(state) && !(k === 'agents' && line.h.startsWith(SHORT))) {
     const here = await readable();
     if (here && hashState(kind, here) === hashState(kind, state)) { if (!held || line.h !== hashState(kind, here)) keep(here); return 'same'; }
   }
@@ -265,7 +283,7 @@ async function write(sync: DeviceSync, { wire, scoped, person }: Taken, ctx: Ctx
     if (kept && kind.joins && here && line && !line.gone) {
       sync.feed.settle(k, id, hashState(kind, here));
       sync.feed.past(id, l);
-    } else if (kept) sync.feed.put(k, id, { l: Math.max(sync.feed.clock(), l + 1), at: sync.s.clock.now(), by: selfId(sync.s.db), h: here ? hashState(kind, here) : '' });
+    } else if (kept) put({ l: Math.max(sync.feed.clock(), l + 1), at: sync.s.clock.now(), by: selfId(sync.s.db), h: here ? hash(here) : '' });
     else keep(typeof written === 'object' ? written.left : here ?? state);
     return written === true ? 'partial' : 'applied';
   };

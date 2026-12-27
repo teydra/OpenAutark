@@ -15,8 +15,8 @@
 // Never: uploads or keeps audio.
 
 /** A voice message larger than this as a WAV (about 4 min 20 s) goes compact. A shorter one stays the WAV it is: a model that
- *  hears gets it as it is, and so does a runtime without a window, which has no decoder for Ogg. A longer WAV was neither
- *  played in the chat (files.ts PREVIEW_MAX) nor, over 20 MB, a voice message at all. */
+ *  hears gets it as it is, and so does a runtime without a window, which has no decoder for Ogg. A longer WAV is
+ *  only loaded on a tap on a phone (files.ts PREVIEW_MAX), and there every megabyte counts. */
 export const COMPACT_FROM = 8 * 1024 * 1024;
 /** What the encoder aims at. Spoken German came out at 34 to 36 kbit/s: a minute is about 0.27 MB instead of the WAV's 1.92 MB. */
 export const OPUS_BITRATE = 40_000;

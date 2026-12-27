@@ -11,7 +11,7 @@
 
 import type { BrowserWindow, DesktopCapturerSource } from 'electron';
 import { WorkforceError } from '../shared/errors.ts';
-import { guestName, meetingName, onMeetingSite, privateAddress, privateHost, seatLink, type MeetingAsk, type MeetingCrop, type MeetingLink, type MeetingPage, type MeetingPhase, type MeetingPicture, type MeetingSound, type MeetingTell } from '../shared/model/outside-meeting.ts';
+import { guestName, meetingName, onMeetingSite, privateAddress, privateHost, seatLink, ZOOM_PERSON, type MeetingAsk, type MeetingCrop, type MeetingLink, type MeetingPage, type MeetingPhase, type MeetingPicture, type MeetingSound, type MeetingTell } from '../shared/model/outside-meeting.ts';
 import { BridgeWindow, type BridgeWindowDeps } from './bridge-window.ts';
 import { pickSource, type CaptureSourceDeps } from './capture-source.ts';
 import { CONTROL_RULES, MEETING_WORDS, ROBOT, inPage, lookAtMeeting, pageControls, pressInMeeting, sharingRefused, type MeetingWords } from './meeting-steps.ts';
@@ -111,6 +111,7 @@ export class MeetingWindows {
   private open(id: string, link: string, name: string, camera: boolean): MeetingTell {
     const meeting = seatLink(link); // checked again here: the window opens nothing else
     if (!meeting) throw refuse('This is no meeting link: it must be a public https address.');
+    if (meeting.service === 'zoom') throw refuse(ZOOM_PERSON);
     if (this.seats.has(id)) throw refuse('This seat is taken.');
     const { service, url } = meeting;
     const home = new URL(url).hostname;

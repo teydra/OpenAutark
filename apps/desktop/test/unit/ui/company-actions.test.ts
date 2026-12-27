@@ -26,6 +26,15 @@ test('the company open here: its account pages, Export…, then Delete… – wh
   assert.deepEqual(actions(companyMenu(entry({ current: true }), { canExport: false })), ['profile', 'devices', 'models', 'delete'], 'no folder picker: no Export…');
 });
 
+test('27.12.2026 – the open company: its name and logo first, with the right to them; a phone app that cannot leave has no Delete…', () => {
+  const open = companyMenu(entry({ current: true }), { canExport: true, canEdit: true });
+  assert.deepEqual(actions(open), ['edit', 'profile', 'devices', 'models', 'export', 'delete']);
+  assert.equal(open[0]!.label, 'Name and logo…');
+  assert.deepEqual(actions(companyMenu(entry({ current: true }), { canExport: false, canEdit: true, canDelete: false })), ['edit', 'profile', 'devices', 'models']);
+  assert.deepEqual(actions(companyMenu(entry({ current: false }), { canExport: false, canEdit: true })), ['delete'], 'another company is renamed in its own window');
+  assert.deepEqual(companyMenu(entry({ current: false }), { canExport: false, canDelete: false }), [], 'nothing to offer: no ⋯');
+});
+
 test('another company: Export… (off while it does not run) and Delete…, here or on all my devices', () => {
   const remote = companyMenu(entry({ running: true, role: 'employee' }), OPTS);
   assert.deepEqual(actions(remote), ['export', 'delete']);
@@ -52,8 +61,10 @@ test('the profile menu: a ⋯ on every company row; Export…, Import and one qu
   assert.match(menu, /more: \{ label: `More for \$\{companyMenuName\(company\.label, company\.folder\)\}`, onSelect: \(\) => more\(company\) \},/);
   assert.match(menu, /companyItems\(companies\.value, setActing\)/);
   assert.match(menu, /<Menu anchor=\{ref\.current\} open=\{!!acting\}[^\n]*width=\{256\} class="profile-menu"/, 'the same place and width as the profile menu');
-  assert.match(menu, /companyMenu\(acting, \{ canExport: !!bridge\?\.files\.pickFolder \}\)/);
-  assert.match(menu, /if \(action === 'profile'\) go\.settings\('team'\);\n\s*else if \(action === 'devices'\) go\.settings\('devices'\);\n\s*else if \(action === 'models'\) go\.settings\('models'\);\n\s*else if \(action === 'export'\) void exportCompany\(entry\);\n\s*else void deleteCompany\(entry\);/, 'account pages that exist, no new settings');
+  assert.match(menu, /companyMenu\(acting, \{ canExport: !!bridge\?\.files\.pickFolder, canEdit: !!editor \}\)/);
+  assert.match(menu, /if \(action === 'edit'\) does\.edit\(\);\n\s*else if \(action === 'profile'\) go\.settings\('team'\);\n\s*else if \(action === 'devices'\) go\.settings\('devices'\);\n\s*else if \(action === 'models'\) go\.settings\('models'\);\n\s*else if \(action === 'export'\) does\.export\(\);\n\s*else does\.remove\(\);/, 'account pages that exist, no new settings');
+  assert.match(menu, /edit: \(\) => setEditing\(editor\), export: \(\) => void exportCompany\(acting\), remove: \(\) => void deleteCompany\(acting\),/);
+  assert.match(menu, /<CompanyPanel editor=\{editor\} open=\{editing === editor\} onClose=\{\(\) => setEditing\(null\)\} \/>/);
   assert.match(menu, /const questionFor = \(entry: CompanyEntry\) => deleteQuestion\(entry, companies\.value\.filter\(\(other\) => other\.id !== entry\.id\)\);/);
   assert.match(menu, /const where = await choose\(\{ \.\.\.questionFor\(entry\), value: 'here', confirmLabel: 'Delete', danger: true \}\);/, 'one question, "only this device" picked first');
   assert.match(menu, /if \(where === 'all'\) \{\n\s*if \(!await act\(\(\) => rpc\.call\('companies\.leave', \{ id: entry\.id \}\)/, 'all my devices: the leave');
@@ -62,15 +73,22 @@ test('the profile menu: a ⋯ on every company row; Export…, Import and one qu
   assert.match(menu, /rpc\.call\('companies\.export', \{ id: entry\.id, dir \}\)/);
   assert.match(menu, /async function importCompany\(\): Promise<void> \{[\s\S]*?pick\('restore'\)[\s\S]*?rpc\.call\('companies\.import', \{ path \}\)/);
   assert.match(menu, /\{ label: 'Import a company', icon: '[^']+', description: '[^']+', onSelect: \(\) => \{ void importCompany\(\); \} \}/);
-  assert.doesNotMatch(menu, /DeleteDialog|leaveCompany|confirm\(/);
+  assert.doesNotMatch(menu, /DeleteDialog|leaveCompany/);
+  assert.equal(menu.split('confirm({').length, 2, 'one confirm: the phone asks before the PC writes an export; Delete… asks through choose');
 });
 
 test('Stanislaus 21.12.2026 – the phone list: the same ⋯ and question once the app can leave; the app does it', () => {
   const menu = read('shell', 'ProfileMenu.tsx');
-  assert.match(menu, /const canLeave = nativeCan\('leave'\);/, 'an older app has no ⋯ (it would not understand the message)');
-  assert.match(menu, /\.\.\.\(canLeave \? \{ more: \{ label: `More for \$\{label\}`, onSelect: \(\) => more\(company\) \} \} : \{\}\),/);
+  assert.match(menu, /canDelete: nativeCan\('leave'\),/, 'an older app has no Delete… (it would not understand the message)');
+  assert.match(menu, /\.\.\.\(phoneRows\(company\)\.length \? \{ more: \{ label: `More for \$\{label\}`, onSelect: \(\) => more\(company\) \} \} : \{\}\),/);
   assert.match(menu, /phoneItems\(phoneCompanies\.value, setPhoneActing\)/);
-  assert.match(menu, /\{ label: 'Delete…', description: 'From this device or all your devices', danger: true, onSelect: \(\) => \{ void deletePhoneCompany\(phoneActing\); \} \}/);
+  assert.match(menu, /remove: \(\) => void deletePhoneCompany\(phoneActing\),/);
+  // 27.12.2026: the phone's ⋯ offers for the open company what the PC's does – the same rows and rights; its export goes to
+  // the PC's Downloads folder, not offered for a company that lives on the phone.
+  assert.match(menu, /phoneRows\(phoneActing, !!editor\)/);
+  assert.match(menu, /const own = company\.current && canEditOwnerSettings\(\);\n\s*return companyMenu\(\{ current: company\.current \}, \{\n\s*canEdit: own && canEdit, canExport: own && can\('companies\.export'\) && !phonePcOwns\(company\.id\), canDelete: nativeCan\('leave'\),/);
+  assert.match(menu, /edit: \(\) => setEditing\(editor\), export: \(\) => void exportFromPhone\(companyMenuName\(phoneActing\.name\)\), remove:/);
+  assert.match(menu, /const sure = await confirm\(\{ title: `Export \$\{name\}\?`[\s\S]*?rpc\.call\('companies\.export', \{\}\)/, 'asks first, names no folder');
   assert.match(menu, /choose\(\{ \.\.\.phoneQuestionFor\(company\), value: 'here', confirmLabel: 'Delete', danger: true \}\);\n\s*if \(where\) sendNative\(\{ t: 'leave', id: company\.id, all: where === 'all' \}\);/, 'Cancel sends nothing');
   assert.match(menu, /if \(phonePcOwns\(company\.id\)\) \{ sendNative\(\{ t: 'leave', id: company\.id, all: false \}\); return; \}[^\n]*\n\s*const where = await choose/, 'a company that lives on the phone: only the app asks, no PC keeps it');
 });

@@ -21,12 +21,14 @@
 //    agents; never a default 1:1 (K1: the one chat of its pair, the person's to hide) or a chat with colleagues or outside
 //    members (they could not write there any more); one quiet line names the agent.
 //    With asked: true (the person asked for it) also the person's own chat, and in Trust AI mode (CEO 21.12.2026) one
-//    with colleagues or outside members – by this company's own agent alone; archive false brings a chat back.
+//    with colleagues or outside members – by this company's own agent alone; archive false brings a chat back, also one
+//    with a person in it that is only hidden from the list.
 //  - pinned, muted: the person's list and notifications, when they ask for it (owner 17.12.2026: the agents do this, the
 //    chat's right-click menu is gone).
 //  - keep: how long the chat keeps its messages (chat/old-lines.ts) – with a person in it on their wish (asked), in a room of
 //    agents alone any of them; one quiet line names the agent, since a day is left to set it back.
 //  - leave: the agent goes; the chat's lines no longer reach it.
+//  - start/end: a meeting's time (settings.when; calendar/meetings.ts shows it); "" takes it off.
 // Owns: these rules and the tool's wording. Never: changes members, name, lead or archive of app-owned chats (To-do,
 // Customize), acts in a chat the agent is not a member of, or brings the person into a room.
 
@@ -37,12 +39,16 @@ import { HUMAN_ID } from '../../../shared/ids.ts';
 import { KEEP_TIMES, REPLY_MODES, type Conversation, type KeepTime, type Member, type ReplyMode } from '../../../shared/model/chat.ts';
 import type { TaskStatus } from '../../../shared/model/tasks.ts';
 import { DIRECT_STAYS_TWO, INVITED_ADD } from '../../chat/members-change.ts';
-import { isRestricted } from '../../../shared/model/meeting.ts';
+import { isMeeting, isRestricted, whenOf } from '../../../shared/model/meeting.ts';
+import { dueText } from '../../context/time.ts';
+import { dayZone } from '../../day/clock.ts';
+import { hiddenWithPerson } from '../../../shared/text/chat-sections.ts';
 import { setParent } from '../../chat/children.ts';
 import { replyModeOf, setReplyMode } from '../../chat/reply-modes.ts';
 import { isTaskRoom } from '../../tasks/thread.ts';
-import { colleagueRefusal, namedMembers, scopeRefusal } from './chat-joins.ts';
-import { authorName, defineTool, internal, memberIds, resolveChat } from './util.ts';
+import { ownChats } from '../../chat/own-pair.ts';
+import { ceoAlias, colleagueRefusal, namedChoices, scopeRefusal } from './chat-joins.ts';
+import { authorName, defineTool, internal, memberIds, parseWhen, resolveChat } from './util.ts';
 
 const IDS = { type: 'array', items: { type: 'string', minLength: 1, maxLength: 200 }, minItems: 1, maxItems: 30 };
 const APP_CHAT = 'This chat belongs to the app: its members, name, lead and place in the list stay as they are.';
@@ -59,7 +65,7 @@ export function personNamed(chat: Pick<Conversation, 'titleNamed' | 'createdBy' 
   return by !== undefined ? by === HUMAN_ID : chat.titleNamed && chat.createdBy === HUMAN_ID;
 }
 
-type Args = { chat?: string; title?: string; add?: string[]; remove?: string[]; lead?: string; parent?: string; replyMode?: ReplyMode; pinned?: boolean; muted?: boolean; keep?: KeepTime; archive?: boolean; asked?: boolean; leave?: boolean };
+type Args = { chat?: string; title?: string; add?: string[]; remove?: string[]; lead?: string; parent?: string; replyMode?: ReplyMode; pinned?: boolean; muted?: boolean; start?: string; end?: string; keep?: KeepTime; archive?: boolean; asked?: boolean; leave?: boolean };
 /** One change: what it did (merged into the answer), a note when nothing needed doing, or why it was refused. */
 type Step = { done: Record<string, unknown> } | { note: string } | { refused: string };
 
@@ -130,12 +136,22 @@ function rename(ctx: ToolContext, chat: Conversation, given: string, asked: bool
 }
 
 function add(ctx: ToolContext, chat: Conversation, given: string[]): Step {
-  const ids = namedMembers(ctx, memberIds({ members: given }));
-  if (typeof ids === 'string') return { refused: ids };
-  if (!ids.length) return { refused: 'Name the members to add.' };
-  const present = activeIds(ctx.services.chats.members(chat.id));
+  const named = namedChoices(ctx, memberIds({ members: given }));
+  if (typeof named === 'string') return { refused: named };
+  if (!named.length) return { refused: 'Name the members to add.' };
+  const members = ctx.services.chats.members(chat.id);
+  const present = activeIds(members);
+  // A topic that grew into a group is no longer an own chat, but its human seat has not changed.
+  const own = present.includes(HUMAN_ID) || named.some(({ id }) => id === HUMAN_ID) ? ownChats(ctx.services) : undefined;
+  const seated = own?.several && present.includes(HUMAN_ID) ? chat.settings.ownOf ?? own.of(chat, members) : undefined;
+  if (seated && seated !== HUMAN_ID && named.some(({ id, said }) => id === HUMAN_ID && !ceoAlias(said))) {
+    return nothing('Another CEO is seated here. Start a group with chat.open and name both CEOs.');
+  }
+  const ids = [...new Set(named.map(({ id }) => id === seated ? HUMAN_ID : id))];
   const joining = ids.filter((id) => !present.includes(id));
-  if (joining.includes(HUMAN_ID)) return nothing(NO_OWNER_INVITE);
+  if (joining.includes(HUMAN_ID)) return nothing(own?.several
+    ? 'A CEO is not added as the owner of a room. Start a group with chat.open and use their full name.'
+    : NO_OWNER_INVITE);
   if (joining.length && chat.settings.direct) return nothing(DIRECT_STAYS_TWO);
   if (joining.length && isRestricted(chat.settings) && chat.createdBy !== ctx.agent.id) return nothing(INVITED_ADD);
   const why = colleagueRefusal(ctx, chat, joining) ?? scopeRefusal(ctx, present, joining);
@@ -198,7 +214,7 @@ function keepFor(ctx: ToolContext, chat: Conversation, keep: KeepTime, asked: bo
 
 function archive(ctx: ToolContext, chat: Conversation, on: boolean, asked: boolean): Step {
   if (!on) {
-    if (chat.archivedAt === undefined) return { note: 'This chat is not archived.' };
+    if (chat.archivedAt === undefined && !hiddenWithPerson({ settings: chat.settings, members: ctx.services.chats.members(chat.id) })) return { note: 'This chat is not archived.' };
     ctx.services.chats.unarchive(chat.id);
     return { done: { archived: false } };
   }
@@ -208,6 +224,26 @@ function archive(ctx: ToolContext, chat: Conversation, on: boolean, asked: boole
   ctx.services.chats.status(chat.id, { type: 'note', text: `Archived by ${ctx.agent.name}`, details: { archived: true, by: ctx.agent.id } }, { authorId: ctx.agent.id });
   ctx.services.chats.archive(chat.id);
   return { done: { archived: true } };
+}
+
+/** A meeting's time. Without an end a new start keeps the length it had, else one hour; "" takes the time off. */
+function schedule(ctx: ToolContext, chat: Conversation, start: string, end: string | undefined): Step {
+  if (!isMeeting(chat.settings)) return nothing('Only a meeting (a room) has a time.');
+  const old = chat.settings.when;
+  if (!start.trim()) {
+    if (!old) return { note: 'This meeting has no time.' };
+    ctx.services.chats.update(chat.id, { settings: { when: undefined } }, ctx.agent.id);
+    return { done: { time: 'taken off' } };
+  }
+  const now = ctx.services.clock.now();
+  const zone = dayZone(ctx.services);
+  const from = parseWhen(start, now, zone);
+  const to = end ? parseWhen(end, now, zone) : from === undefined ? undefined : from + (old ? old.end - old.start : 3_600_000);
+  const when = whenOf({ start: from, end: to });
+  if (!when) return nothing('I need a start and a later end, at most 7 days long, e.g. start "2026-11-16T15:00", end "2026-11-16T15:30".');
+  if (when.end <= now) return nothing('That time is already over.');
+  ctx.services.chats.update(chat.id, { settings: { when } }, ctx.agent.id);
+  return { done: { time: `${dueText(when.start, zone, now)} to ${dueText(when.end, zone, now)}` } };
 }
 
 function leave(ctx: ToolContext, chat: Conversation): Step {
@@ -227,6 +263,7 @@ function steps(args: Args, system: boolean): Array<[string, (ctx: ToolContext, c
   if (args.replyMode !== undefined) out.push(['reply mode set', app((ctx, chat) => answerMode(ctx, chat, args.replyMode!))]);
   if (args.pinned !== undefined) out.push([args.pinned ? 'pinned' : 'unpinned', app((ctx, chat) => listed(ctx, chat, { pinned: args.pinned }))]);
   if (args.muted !== undefined) out.push([args.muted ? 'muted' : 'unmuted', app((ctx, chat) => listed(ctx, chat, { muted: args.muted }))]);
+  if (args.start !== undefined) out.push(['meeting time set', app((ctx, chat) => schedule(ctx, chat, args.start!, args.end))]);
   if (args.keep !== undefined) out.push(['time set', app((ctx, chat) => keepFor(ctx, chat, args.keep!, args.asked === true))]);
   if (args.archive !== undefined) out.push([args.archive ? 'archived' : 'unarchived', app((ctx, chat) => archive(ctx, chat, args.archive!, args.asked === true))]);
   if (args.leave) out.push(['left', leave]);
@@ -236,7 +273,7 @@ function steps(args: Args, system: boolean): Array<[string, (ctx: ToolContext, c
 const update = defineTool<Args>({
   name: 'chat.update',
   oldFields: { chatId: 'chat', parentId: 'parent' },
-  description: "Changes a chat I am in, or leaves it. What can change: its name, its members, its lead, the chat it sits under, how I answer there, how long it keeps its messages, and whether it shows in the person's list. I name only what changes; the answer says what was done.",
+  description: "Changes a chat I am in, or leaves it. What can change: its name, its members, its lead, the chat it sits under, how I answer there, how long it keeps its messages, a meeting's start and end, and whether it shows in the person's list. I name only what changes; the answer says what was done.",
   inputSchema: {
     type: 'object',
     properties: {
@@ -249,6 +286,8 @@ const update = defineTool<Args>({
       replyMode: { type: 'string', enum: REPLY_MODES, description: 'How I answer group lines that @mention nobody: auto, the lead or a pick decides; mentions, only when @mentioned; all, every one. A 1:1 always reaches me.' },
       pinned: { type: 'boolean', description: "true pins it to the top of the person's list. The list is theirs, so this follows their wish." },
       muted: { type: 'boolean', description: "true turns the person's notifications for it off, likewise on their wish." },
+      start: { type: 'string', maxLength: 60, description: 'A meeting (room) only: when it starts, an ISO time or e.g. "tomorrow 15:00". It shows in the calendars and its people are reminded. "" takes the time off.' },
+      end: { type: 'string', maxLength: 60, description: 'With start: when it ends. Without it the meeting keeps its length, else one hour.' },
       keep: { type: 'string', enum: KEEP_TIMES, description: 'How long it keeps its messages. Once a day the older ones go for good, for everyone in it, from a day after the change; the last ten always stay. With a person in it only with asked.' },
       archive: { type: 'boolean', description: "true takes it out of the person's list: a chat I started, or any chat with asked (one with colleagues or outside members only in Trust AI mode). Work there goes on, and an important line or an @mention of the person brings it back; false brings it back now." },
       asked: { type: 'boolean', description: 'With archive, title or keep: true when the person asked for it in their own words.' },
@@ -263,7 +302,7 @@ const update = defineTool<Args>({
     const chatId = resolveChat(ctx, args.chat);
     const chat = ctx.services.chats.get(chatId)!;
     const todo = steps(args, Boolean(chat.settings.system));
-    if (!todo.length) return failure('Name what changes: title, add, remove, lead, parent, replyMode, pinned, muted, keep, archive or leave.');
+    if (!todo.length) return failure('Name what changes: title, add, remove, lead, parent, replyMode, pinned, muted, start, keep, archive or leave.');
     const done: Record<string, unknown> = {};
     const said: string[] = [];
     const notes: string[] = [];

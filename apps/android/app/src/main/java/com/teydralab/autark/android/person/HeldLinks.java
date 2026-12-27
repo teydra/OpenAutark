@@ -66,17 +66,12 @@ public final class HeldLinks {
         unclear = Collections.unmodifiableSet(others);
     }
 
-    /**
-     * The row whose place a new pairing would take; null: it comes beside them. It is the last that shares a PC with it, and only where none
-     * does, the last of its company. A row that cannot be told apart counts like any other, as the saved list does not know that it is one.
-     */
-    String place(String company, Collection<String> fingerprints) {
-        String ofPc = null, ofCompany = null;
-        for (Saved one : rows) {
-            if (!Collections.disjoint(one.pcs, fingerprints)) ofPc = one.row;
-            else if (company != null && company.equals(one.company)) ofCompany = one.row;
-        }
-        return ofPc != null ? ofPc : ofCompany;
+    /** The first row of the company, just as in Companies.stored. Only when none matches does the PC that answered
+     *  identify a row without a company key. A row that cannot be told apart still counts, so fit can block it. */
+    String place(String company, String answered) {
+        if (company != null) for (Saved one : rows) if (company.equals(one.company)) return one.row;
+        if (answered != null) for (Saved one : rows) if (one.company == null && one.pcs.contains(answered)) return one.row;
+        return null;
     }
 
     /** Null: it is not here, or cannot be told from another. */

@@ -4,7 +4,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { FIND_FOR_MS, joinOnStart, type HeadlessJoinDeps } from '../../../src/runtime/remote/headless-join.ts';
-import { NO_INVITE_DEVICE } from '../../../src/runtime/remote/join.ts';
+import { NO_INVITE_DEVICE } from '../../../src/runtime/remote/find.ts';
 import { WorkforceError } from '../../../src/shared/errors.ts';
 import type { RemoteOutgoing } from '../../../src/shared/model/remote.ts';
 import { AccountRepo } from '../../../src/runtime/accounts/repo.ts';

@@ -7,7 +7,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { agent, harness } from '../chat/harness.ts';
 import { CallLog, writeCallRow } from '../../../src/runtime/calls/call-log.ts';
-import { servePeer } from '../../../src/runtime/calls/call-peer.ts';
+import { servePeer, takesPart } from '../../../src/runtime/calls/call-peer.ts';
 import { deviceNote, recordingNote } from '../../../src/runtime/calls/call-row.ts';
 import { callRecord, type CallJoin } from '../../../src/shared/model/call.ts';
 import { record } from './sync-net.ts';
@@ -250,6 +250,23 @@ test('live runs go to another CEO\'s PC only for chats its person reads, tab pos
   d.notices.attach();
   tabPositions(d.services as never).send!({ tab: 'web-1' } as never);
   assert.deepEqual(d.calls.map((call) => call.to), ['stan_two']);
+});
+
+test('another CEO\'s own chat with an agent that runs here is theirs: its work, its Stop, its calls – and the first CEO\'s own chat stays his', async (t) => {
+  t.mock.timers.enable({ apis: ['setTimeout', 'Date'], now: 1_000_000 });
+  const d = liveDesk();
+  const hers = d.chats.create({ agentIds: ['ag_tom'], createdBy: 'human', title: '' });
+  const mark = (owner: string) => d.db.run(`UPDATE conversations SET settings = json_set(settings, '$.ownOf', ?) WHERE id = ?`, [owner, hers.id]);
+  d.run('run_hers', hers.id);
+  mark('human');
+  assert.equal(takesPart(d.services, hers.id, 'lena_pc'), false, 'the row says only "human": without her name it is his');
+  await assert.rejects(d.live.cancel({ runId: 'run_hers' }, 'lena_pc'), code('forbidden'));
+  mark('per_lena');
+  assert.equal(takesPart(d.services, hers.id, 'lena_pc'), true);
+  await d.live.cancel({ runId: 'run_hers' }, 'lena_pc');
+  d.now(working('run_hers', [hers.id, d.direct.id]), working('run_direct', [d.direct.id]));
+  t.mock.timers.tick(1);
+  assert.deepEqual(d.told('lena_pc'), [{ runs: [working('run_hers', [hers.id])] }]);
 });
 
 test('another CEO\'s PC never hears of work in a chat its person cannot read: no start, step, end or sign of life', (t) => {

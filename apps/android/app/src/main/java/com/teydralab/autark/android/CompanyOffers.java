@@ -1,7 +1,8 @@
 // Owns: "Add to this phone" (CEO 23.12.2026) between the page and the link: the page's 'offers' is answered with OfferRows.rows,
 // which also goes out by itself when it changed, and 'offerAdd' {key} adds one company with one tap: a company a PC offers
 // through that PC (relay/Offers), one deleted from this phone ("again") or one whose PC wants an Accept (`ask`) as an ordinary
-// pairing request the app starts itself (PairRun.run) – nothing is typed. 'offerAdded' says how it ended; what was added is
+// pairing request the app starts itself (PairRun.run) – nothing is typed here, and OfferCode shows the code a person types on a
+// device of that company. 'offerAdded' says how it ended; what was added is
 // stored also with no screen open (unseen). Main thread; the link reports through MainActivity.offers.
 // 23.12.2026: on a screen an agent works on (AgentScreen) nothing is offered or added: other companies do not show there.
 // Never: adds without a tap, switches the company on screen, or gives the page a key's seed, a code or a goodbye.
@@ -11,6 +12,7 @@ import android.content.Context;
 import com.teydralab.autark.android.pair.DeviceMark;
 import com.teydralab.autark.android.pair.PairRun;
 import com.teydralab.autark.android.pair.PairScreens;
+import com.teydralab.autark.android.relay.CodeWords;
 import com.teydralab.autark.android.relay.Crypto;
 import com.teydralab.autark.android.relay.Json;
 import com.teydralab.autark.android.relay.Offers;
@@ -25,6 +27,8 @@ import org.json.JSONObject;
 
 final class CompanyOffers {
     static final String NOT_ADDED = "This company could not be added now. Try again in a moment.";
+    /** A company deleted from this phone mostly takes it in again within this time, without a person. */
+    private static final long QUIET_MS = 3_000;
     /** The requests of this app that run, whatever screen is open. */
     private static final OfferAsks ASKING = new OfferAsks();
 
@@ -62,7 +66,7 @@ final class CompanyOffers {
         return new PairScreens.Again(wish.paired, wish.at, OfferRows.nameOf(wish), wish.icon, wish.person);
     }
 
-    /** The page asked for the list: one built anew (a rotation) also gets the digits of what still runs, after the rows they belong to. */
+    /** The page asked for the list: one built anew (a rotation) also hears which requests still wait, after the rows they belong to. */
     void send() { sent = null; changed(); ASKING.again(this::asking); }
 
     /** The list goes to the page when it is not what the page has. */
@@ -102,17 +106,32 @@ final class CompanyOffers {
 
     private void request(String key, String relay, String code, String name, String known, LeaveWishes.Wish deleted) {
         if (!ASKING.begin(key)) return;
+        code = key + "#" + code; // PairTarget: only a device of this very company is asked
         String person = OfferRows.joins(companies, known);
         PhoneConnection.Pairing running = new PhoneConnection.Pairing();
         running.have = HeldCompanies.keys(companies, CompanyLink.wishes(app));
         running.mark = DeviceMark.of(app);
         if (person != null) running.whoJoins = () -> running.choose(person, false);
         if (deleted != null) running.comesBack(deleted.paired, deleted.at);
-        PairRun.run(relay, code, name, running, (digits, pcName, joining) -> MainActivity.offers(app, (shown) -> { if (ASKING.digits(key, digits)) shown.asking(key, digits); }),
-                (paired, why) -> MainActivity.offers(app, (shown) -> { ASKING.end(key); shown.store(key, running.companies, paired, why); }));
+        PairRun.run(relay, code, name, running, new PhoneConnection.Codes() {
+            @Override public void code(String digits, String pcName, String joining) { stands(CodeWords.same(joining), digits); }
+            @Override public void type(String digits, String pcName, String joining) { stands(deleted != null ? CodeWords.again(name) : CodeWords.offer(name, pcName), digits); }
+
+            private void stands(String text, String digits) {
+                MainActivity.offers(app, (shown) -> {
+                    if (!ASKING.waits(key)) return; // it ended meanwhile
+                    shown.asking(key);
+                    OfferCode.show(key, text, digits, deleted != null ? QUIET_MS : 0, running::cancel);
+                });
+            }
+        }, (paired, why) -> MainActivity.offers(app, (shown) -> {
+            ASKING.end(key);
+            OfferCode.ended(key);
+            shown.store(key, running.companies, paired, running.cancelled() ? "Cancelled." : why);
+        }));
     }
 
-    private void asking(String key, String digits) { say(key, "asking", true, "digits", digits); }
+    private void asking(String key) { say(key, "asking", true); }
 
     private void store(String key, List<PhoneConnection.Paired> extras, PhoneConnection.Paired paired, String why) {
         String id = paired == null ? null : OfferRows.add(companies, key, extras, paired);

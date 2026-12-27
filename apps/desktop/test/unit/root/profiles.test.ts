@@ -441,6 +441,10 @@ test('the code typed under "+" › Connect goes along to the new company: handed
   assert.equal(localProfile(made)!.id, profileId, 'the profile stays bound');
   dropHandedCode(made);
   assert.equal(handedCode(app), undefined);
+
+  const link = `https://openautark.com/pair/#${Buffer.alloc(32, 7).toString('base64url')}#482913076`;
+  assert.equal(handedCode(other((await submit({ start: 'join', profileId, code: link })).id)), link, 'a link that names its company goes along whole');
+  await assert.rejects(submit({ start: 'join', profileId, code: link.replace('#482913076', '#4829') }), /not complete/);
 });
 
 test('a company made to connect that joins another profile first still connects, with its code', () => {

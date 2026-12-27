@@ -46,7 +46,7 @@ test('a picture and a voice message shown once are there at the next start witho
   const page = link(t);
   const before = await start(1);
   await before.fileUrlReady('picture-1');
-  await before.fileUrlReady('voice-1', before.PHONE_FILE_MAX);
+  await before.fileUrlReady('voice-1', before.ANY_SIZE);
   await settled();
 
   page.online = false;
@@ -54,7 +54,7 @@ test('a picture and a voice message shown once are there at the next start witho
   page.shown.length = 0;
   const after = await start(2);
   assert.match(await after.fileUrlReady('picture-1'), /^blob:/);
-  assert.match(await after.fileUrlReady('voice-1', after.PHONE_FILE_MAX), /^blob:/);
+  assert.match(await after.fileUrlReady('voice-1', after.ANY_SIZE), /^blob:/);
   assert.deepEqual(page.asked, [], 'nothing was asked of the PC');
   assert.deepEqual([page.shown[0]?.type, Buffer.from(await page.shown[0]!.arrayBuffer()).toString()], ['image/png', PICTURE.toString()]);
   assert.equal(Buffer.from(await page.shown[1]!.arrayBuffer()).toString(), VOICE.toString());
@@ -68,7 +68,7 @@ test('what was sent from this phone is kept from the sending, not loaded back', 
   page.online = false;
   page.asked.length = 0;
   const after = await start(4);
-  assert.match(await after.fileUrlReady(attachment.fileId, after.PHONE_FILE_MAX), /^blob:/);
+  assert.match(await after.fileUrlReady(attachment.fileId, after.ANY_SIZE), /^blob:/);
   assert.deepEqual(page.asked, []);
   assert.equal(page.shown.at(-1)?.type, 'audio/webm');
 });

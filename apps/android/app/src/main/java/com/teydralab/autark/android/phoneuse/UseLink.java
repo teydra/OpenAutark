@@ -350,6 +350,7 @@ public final class UseLink {
             reply.result(Json.map("relock", service != null && service.alive(job)));
             return;
         }
+        if ("call".equals(op)) { CallWatch.request(context, request, reply); return; } // the person's own tap in Meetings, no agent's step
         if (!AgentsHere.allowed(context)) { reply.error("off", AgentsHere.refusal(context)); return; } // the phone's own switch, before anything an agent does
         if ("files".equals(op)) { sharedFiles.request(request, reply); return; }
         if ("shell".equals(op)) { FullAccess.request(context, deviceId, request, reply); return; }

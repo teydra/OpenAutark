@@ -5,18 +5,18 @@
 
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { linkedIds, settle, World, type Dev } from '../company/rig.ts';
+import { acceptOn, linkedIds, settle, World, type Dev } from '../company/rig.ts';
 import { open, root } from './app.ts';
 
 test('an old My ID links the person\'s next device inside its company as before, and the links from before stay', async (t) => {
   const world = new World({ realNumbers: true });
   const desk = await world.add('Desk', 'http://10.0.0.1:47812');
-  /** A new device asks with the desk's old My ID, and the person says yes at the desk. */
+  /** A new device asks with the desk's old My ID, and the person types its code at the desk. */
   const links = async (name: string, address: string): Promise<Dev> => {
     const one = await world.add(name, address, { setUp: false });
     await settle();
     await world.ask(one, desk.company.ids().myId!);
-    desk.remote.decide(desk.remote.state().incoming[0]!.id, true);
+    await acceptOn(desk, desk.remote.state().incoming[0]!.id);
     await settle();
     assert.equal(one.remote.state().outgoing?.status, 'accepted', one.remote.state().outgoing?.reason);
     assert.equal(one.company.ids().companyId, desk.company.ids().companyId);
@@ -27,6 +27,7 @@ test('an old My ID links the person\'s next device inside its company as before,
   const old = desk.company.ids();
   const laptop = await links('Laptop', 'http://10.0.0.2:47812');
   const [before] = linkedIds(desk) as [string];
+  for (let n = 0; n < 400 && !desk.mesh.online(before); n++) await settle(1); // the laptop dials by itself, no timer is fired; a slow PC needs longer
   assert.deepEqual([linkedIds(desk).length, desk.mesh.online(before)], [1, true]);
 
   // The update. Both have another own device beside them, so the person is asked, and says yes on both.

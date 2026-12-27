@@ -9,6 +9,7 @@ import type { NearFind } from './joining.ts';
 import type { Near, NearHear } from './near.ts';
 import type { Card } from './notes.ts';
 import type { PersonStore } from './store.ts';
+import type { Kinds } from './talk.ts';
 
 export interface MyIdDeps {
   store: PersonStore;
@@ -23,6 +24,8 @@ export interface MyIdDeps {
   /** Companies of this person on this device. */
   companies(): number;
   changed(): void;
+  /** Who deals with further kinds of messages from the person's other devices (own-devices.ts). */
+  kinds?: Kinds;
   /** The own network, when this PC may listen there without a question (near.ts). */
   near?: (hear: NearHear) => Pick<Near, 'way' | 'refresh' | 'stop' | 'places'>;
   /** Who has a number on the own network (join/near-ask.ts). */

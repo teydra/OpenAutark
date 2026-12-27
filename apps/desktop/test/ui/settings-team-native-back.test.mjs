@@ -48,8 +48,11 @@ test('Android Back from Team details returns to the Settings directory', { timeo
     ['#/team/person/per_fixture', { view: 'team', personId: 'per_fixture' }],
   ]) {
     await open(link, current);
-    assert.deepEqual(await page.evaluate(() => ({
-      handled: window.autarkBack(), hash: location.hash, route: window.currentRoute(),
-    })), { handled: true, hash: '#/settings/team', route: destination });
+    assert.equal(await page.evaluate(() => window.autarkBack()), true);
+    // Back walks the browser's history, so the screen before shows a moment later.
+    await page.waitForFunction(() => {
+      const shown = window.currentRoute();
+      return shown.view === 'settings' && shown.section === 'team';
+    }, undefined, { timeout: 5000 });
   }
 });

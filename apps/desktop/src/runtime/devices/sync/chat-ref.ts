@@ -13,8 +13,8 @@ import type { State, Wire } from './kinds/kind.ts';
 /** kv: the lines of the change list, from (key) to (value), that carry a chat's reference out under the version it had. */
 const AGAIN_NS = 'sync.again';
 
-/** Every PC derives the same reference (ConversationRepo.refFor), unless the chat's number moved between their
- * updates. The same version and the same beginning are the same chat: a member takes the company's reference, of two
+/** New chats carry a reference. A PC updating later may derive a different one (ConversationRepo.refFor),
+ * especially if the number moved. The same version and the same beginning are the same chat: a member takes the company's reference, of two
  * company PCs the higher one stands. 'ours': the other PC has to hear this one's again. Called after the access check. */
 export function settledChat(wire: Wire, line: Entry, company: { from: boolean; self: boolean }, read: () => State | undefined): State | 'ours' | undefined {
   if (wire.k !== 'conversations' || line.gone || wire.l <= 0 || wire.l !== line.l || wire.at !== line.at || wire.by !== line.by) return;

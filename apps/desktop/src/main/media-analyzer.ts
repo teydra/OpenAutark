@@ -69,8 +69,8 @@ export class MediaAnalyzer {
     });
   }
 
-  /** Up to 12 keyframes of a stored video, queued behind a running job. Throws bad_request, conflict, not_found, timeout, unavailable. */
-  analyze(input: { fileId?: unknown; mime?: unknown; frames?: unknown }): Promise<Keyframes> {
+  /** Up to 12 keyframes of a stored video or of one part of it, queued behind a running job. Throws bad_request, conflict, not_found, timeout, unavailable. */
+  analyze(input: Parameters<typeof keyframeRequest>[0]): Promise<Keyframes> {
     return this.enqueue(() => ({ kind: 'keyframes', request: keyframeRequest(input) })) as Promise<Keyframes>;
   }
 
