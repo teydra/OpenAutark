@@ -32,6 +32,7 @@ import { connectPhone, disconnectPhone, discoverPhones, pairPhone, type AdbRun }
 import { inputText, keycode, KEYS } from './adb-args.ts';
 import { AdbOpen } from './adb-open.ts';
 import { AdbRelock } from './adb-relock.ts';
+import { adbTouch } from './adb-touch.ts';
 import { parseAdbState, parseFrontApp } from './adb-state.ts';
 import { maintain, type CheckPhone, type Maintenance } from './maintenance.ts';
 import { SdkTools, type EmulatorArgs } from './sdk-tools.ts';
@@ -334,11 +335,11 @@ export class AdbPhone implements PhoneDriver, PhoneWireless {
   /** What only reads runs again after a repair of the link (adb-link.ts), unless its step was stopped meanwhile. */
   private reads(step: PhoneStepOptions | undefined): LinkRun { return { again: true, before: () => this.admit(step) }; }
 
-  /** One input command (tap, swipe, text, key, link); `ms`: how long it takes. On a locked phone a run's step starts the watch first. */
+  /** One input command (tap, swipe, text, key, link), noted as this PC's (adb-touch.ts); `ms`: how long it takes. On a locked phone a run's step starts the watch first. */
   private async input(device: string, args: string[], step: PhoneStepOptions | undefined, ms = 0): Promise<ExecResult> {
     this.admit(step);
-    if (!step?.job) return this.quiet(device, args.join(' '));
-    const result = await this.quiet(device, this.relock.watched(args.join(' '), ms));
+    if (!step?.job) return adbTouch(() => this.quiet(device, args.join(' ')));
+    const result = await adbTouch(() => this.quiet(device, this.relock.watched(args.join(' '), ms)));
     this.relock.after(device, step.job, text(result.stdout));
     return result;
   }

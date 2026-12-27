@@ -36,7 +36,7 @@ import { securityOf } from '../../shared/model/system.ts';
 import type { HandlerContext } from '../rpc/table.ts';
 import type { SecurityActor } from '../../shared/model/security-log.ts';
 import { PAGES_MAY, pageRefusal } from './page-calls.ts';
-import { asideScope, clickDue, clickRefusal, PAID_STEP } from './person-click.ts';
+import { clickDue, clickRefusal, PAID_STEP, tapAgain, tapRefusal } from './person-click.ts';
 import { pluginRefusal } from './plugin-calls.ts';
 import { fingerprintOf, modeOf, personName } from './policy.ts';
 import { resolveNeed, type RpcNeed } from './rpc-needs.ts';
@@ -52,8 +52,11 @@ export function isPersonScope(scope: ClientScope): boolean {
   return scope.kind === 'device';
 }
 
-/** The person's own click on what costs money: their session, and on a phone the app on the phone's own screen – beside it an agent may be the one who taps. */
-export const isPersonClick = (scope: ClientScope): boolean => isPersonScope(scope) && !asideScope(scope);
+/** The person's own click on what costs money: their session, and on a phone the app on the phone's own screen, where no agent was at work just now (person-click.ts). */
+export const isPersonClick = (scope: ClientScope): boolean => isPersonScope(scope) && tapRefusal(scope) === undefined;
+
+/** The refusal of a call that is not the person's own click: `otherwise`, or, on their phone right after an agent's step, to tap again. */
+export const notTheirClick = (scope: ClientScope, otherwise: string): WorkforceError => new WorkforceError('forbidden', (isPersonScope(scope) ? tapAgain(scope) : undefined) ?? otherwise);
 
 /** An owner session that is not the person (an agent's wf, a runtime.json token) – the only sessions this guard looks at. */
 export const notPerson = (scope: ClientScope): boolean => scope.kind === 'owner' && !isPersonScope(scope);

@@ -76,6 +76,7 @@
 // {id}; 'status' says signIn:true. Without a port it only opens the page over the app until 'signin.done' (signInPage:true).
 // 18.12.2026: 'download' of a stored file names it as `file`, 'saved' says it back, and 'open' {file} opens it from
 // Downloads, answered 'opened' {file, error?, gone?}.
+// 26.12.2026: a frame of the page goes to the PC with the app's own word whose press it may come from (`tap`, LastTap).
 // FCMWSZNH 24.11.2026: 'paste' {name, mime, data (base64)} – a picture from the keyboard's clipboard row (KeyboardContent) – goes to the page, which pastes it into its focused field. Never: addJavascriptInterface, a second port, a message from another origin, a picture of anything but
 // the app's window, or the plan login to the page.
 package com.teydralab.autark.android;
@@ -83,12 +84,17 @@ package com.teydralab.autark.android;
 import android.app.Activity;
 import android.graphics.Bitmap;
 import android.net.Uri;
+import android.os.Build;
 import android.os.Handler;
 import android.os.Looper;
 import android.os.SystemClock;
 import android.util.Base64;
 import android.util.Log;
 import android.view.HapticFeedbackConstants;
+import android.view.InputDevice;
+import android.view.InputEvent;
+import android.view.KeyEvent;
+import android.view.MotionEvent;
 import android.view.PixelCopy;
 import android.view.View;
 import android.view.Window;
@@ -116,6 +122,7 @@ import com.teydralab.autark.android.phoneuse.UseService;
 import com.teydralab.autark.android.relay.Json;
 import com.teydralab.autark.android.relay.PageLink;
 import com.teydralab.autark.android.relay.PhoneConnection;
+import com.teydralab.autark.android.shell.FullAccess;
 import com.teydralab.autark.android.usage.UsageCount;
 import com.teydralab.autark.android.usage.UsageText;
 import org.json.JSONArray;
@@ -170,6 +177,7 @@ final class NativePort {
     /** P8: the current company's connection (its PageLink carries the page's frames), or null. */
     private final Supplier<PhoneConnection> connection;
     private final Listener listener;
+    private final LastTap tap = new LastTap();
     /** P8: the link the page's frames are attached to now, and the page's end of it. */
     private PageLink attached;
     private PageLink.Page sink;
@@ -756,6 +764,24 @@ final class NativePort {
         attached.attach(sink);
     }
 
+    /** A press in the app's window, on its way to the page (MainActivity). Of the keys only those that press what has the focus. */
+    void touched(InputEvent event) {
+        int action;
+        if (event instanceof MotionEvent) action = ((MotionEvent) event).getActionMasked();
+        else if (event instanceof KeyEvent && presses((KeyEvent) event)) action = ((KeyEvent) event).getAction();
+        else return;
+        InputDevice on = event.getDevice();
+        boolean glass = event.isFromSource(InputDevice.SOURCE_TOUCHSCREEN) || event.isFromSource(InputDevice.SOURCE_STYLUS);
+        tap.touched(LastTap.from(event.getDeviceId(), glass, on == null || Build.VERSION.SDK_INT >= 29 && on.isExternal()), action, SystemClock.elapsedRealtime());
+    }
+
+    /** The on-screen keyboard's own keys carry no FLAG_FROM_SYSTEM: they are typing. */
+    private static boolean presses(KeyEvent key) {
+        if ((key.getFlags() & KeyEvent.FLAG_FROM_SYSTEM) == 0) return false;
+        int code = key.getKeyCode();
+        return code == KeyEvent.KEYCODE_ENTER || code == KeyEvent.KEYCODE_NUMPAD_ENTER || code == KeyEvent.KEYCODE_DPAD_CENTER || code == KeyEvent.KEYCODE_SPACE;
+    }
+
     /** P8: one frame of the page ({t:'link', f}) to its link. */
     private void linkFrame(String data) {
         PageLink target = attached;
@@ -766,6 +792,8 @@ final class NativePort {
         if (frame instanceof java.util.Map) {
             @SuppressWarnings("unchecked") java.util.Map<String, Object> map = (java.util.Map<String, Object>) frame;
             if (AgentScreen.aside(activity)) map.put("aside", true); else map.remove("aside"); // where a tap was made is the app's to say, never the page's
+            String by = tap.by(UseService.acted(), FullAccess.used(), SystemClock.elapsedRealtime()); // and so is whose it may be
+            if (by != null) map.put("tap", by); else map.remove("tap");
             target.fromPage(map);
         }
     }
