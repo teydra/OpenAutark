@@ -27,6 +27,37 @@ export class OnAndroid {
   close() { return this.phone.close(); }
   get page() { return this.phone.page; }
 
+  /** The work of one part; where it fails, what the phone shows is kept. Android closes an app that gives no answer for 5 s, and the
+   *  emulator's drawing sometimes stands still that long (also calls.mjs). The company's runtime ends with the app, and the next one has
+   *  another port and token. Where Android's own log says so, the phone is brought back for the parts after it, and a part that can begin
+   *  anew (`again`) runs once more. The summary tells it; twice is a failure. */
+  async part(title, work, again = false) {
+    const frozen = () => this.phone.frozen().catch(() => undefined);
+    for (let run = 1; ; run += 1) {
+      const before = await frozen();
+      const closed = async () => { const now = await frozen(); return before !== undefined && now && now !== before ? now : undefined; };
+      try {
+        await work();
+        if (await closed()) this.rpc = undefined;
+        if (run > 1) this.fact(`${title}: the second run held`);
+        return;
+      } catch (error) {
+        await this.failed(title).catch((gone) => this.log(`nothing kept: ${gone.message}`));
+        const line = await closed();
+        if (!line) throw error;
+        const more = again && run === 1;
+        this.fact(`${title}: Android closed the app as not responding (${clip(line, 120)})${more ? `; it runs once more. What failed: ${clip(error.message, 300)}` : ''}`);
+        const back = await this.afresh().then(() => true, (gone) => { this.log(`the app did not come back: ${gone.message}`); return false; });
+        if (!more || !back) throw error;
+      }
+    }
+  }
+  /** After Android ended the app: its page and the old runtime's door are forgotten, and the new runtime is on. */
+  async afresh() {
+    this.page?.close(); this.phone.page = undefined; this.rpc = undefined;
+    await this.running(240_000);
+  }
+
   async begin(part, model) {
     const { phone } = this;
     await part('a phone with no company, and no PC anywhere', async () => {
