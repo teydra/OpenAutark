@@ -18,7 +18,10 @@ const { armPin, pinTarget, pinToChat } = await import('../../../src/ui/workspace
 
 const page = { id: 'web-1', space: 'global', url: 'https://shop.example/cart', title: 'Cart', back: false, forward: false, loading: false, picking: true as const };
 const pin: PagePick = { tab: page.id, url: page.url, selector: 'button.pay', tag: 'button', box: { x: 1, y: 2, width: 80, height: 32 }, styles: {} };
-const linked = () => loadSession(async () => ({ kind: 'owner', allowedMethods: [], chatRefs: true }) as unknown as SessionInfo);
+const linked = () => {
+  rpc.status.value = 'open';
+  return loadSession(async () => ({ kind: 'owner', allowedMethods: [], chatRefs: true }) as unknown as SessionInfo);
+};
 function show(chatRef: string): void {
   conversations.value = [{ id: 'ch_pin', chatRef, settings: {}, members: [] }] as never;
 }
@@ -69,6 +72,29 @@ test('the picker and the tab both belong to the original chat, not a reused addr
   pinToChat(page.id, pin);
   assert.equal(draftFor('ch_pin').peek().text, before);
   assert.equal(armPin(page.id, true), false, 'even a new picker cannot rebind the tab');
+});
+
+test('the shell keeps the original chat of every talking session through a change of focus', async (t) => {
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  const { voiceChats, voiceSessions } = await import('../../../src/ui/lib/shell-state.ts');
+  const { liveVoice } = await import('../../../src/ui/chat/composer/voice-state.ts');
+  const { route } = await import('../../../src/ui/lib/router.ts');
+  t.after(() => { voiceSessions.value = []; });
+  await linked();
+  const first = { id: 'a', conversationId: 'ch_other', chatRef: 'other', status: 'listening' as const, listening: true };
+  const second = { id: 'b', conversationId: 'ch_pin', chatRef: 'pin', status: 'responding' as const, listening: false };
+  assert.equal(voiceChats(first)[0].chatRef, 'other');
+  voiceSessions.value = voiceChats(first, [first, second]);
+  route.value = { view: 'chat', id: 'ch_pin' };
+  browserPages.value = [page];
+  show('pin');
+  conversations.value = [...conversations.peek(), { id: first.conversationId, chatRef: first.chatRef, settings: {}, members: [] } as never];
+  assert.equal(liveVoice('ch_other')?.id, 'a');
+  assert.equal(liveVoice('ch_pin', 'pin')?.id, 'b');
+  assert.equal(armPin(page.id, true), true);
+  show('replacement');
+  assert.equal(liveVoice('ch_pin'), undefined);
+  assert.equal(armPin(page.id, true), false);
 });
 
 test('realtime pin sends the call reference; a lost link or changed reference cannot send another', async (t) => {
