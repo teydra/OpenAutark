@@ -485,7 +485,7 @@ test('only the confirmed recording releases its backup, not a refusal, a new tak
   sendAnswer = async (params) => {
     started.resolve();
     await finish.promise;
-    return { ...params, id: params.clientId, state: 'final', seq: 1, meta: { chatRef: params.chatRef }, createdAt: 10, authorId: 'per_sender', authorKind: 'human', kind: 'text' };
+    return { ...params, id: params.clientId, state: 'final', seq: 1, meta: { chatRef: params.chatRef }, createdAt: 10, authorId: 'human', authorKind: 'human', kind: 'text' };
   };
   const sent = send();
   await started.promise;
