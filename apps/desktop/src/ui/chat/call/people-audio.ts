@@ -276,6 +276,8 @@ export class PeopleAudio {
       channel.onclose = () => {
         if (this.links.get(id) !== link || link.channel !== channel) return;
         link.slots.select('off', false);
+        delete link.farLarge;
+        this.size(id, link);
         link.farSeen = [];
         this.report(id, link);
       };
@@ -430,6 +432,7 @@ export class PeopleAudio {
     const link = this.links.get(id);
     if (!link) return;
     this.links.delete(id);
+    link.slots.close();
     link.channel?.close();
     if (link.side) { link.side.close(); this.deps.side?.open(id, null); }
     try { link.pc.close(); } catch { /* closed already */ }

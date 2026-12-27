@@ -74,6 +74,9 @@ export class PeerSlots {
   private queue: Promise<void> = Promise.resolve();
   private voiceOn = false;
   private large = false;
+  private sendingLarge = false;
+  private closed = false;
+  private retry?: ReturnType<typeof setTimeout>;
   private selected: 'camera' | 'screen' | 'off' = 'off';
   private heard: { voice?: MediaStream; camera?: MediaStream; screen?: MediaStream } = {};
 
@@ -143,7 +146,28 @@ export class PeerSlots {
     void this.tune();
   }
 
+  /** No outstanding size change belongs to the next peer. */
+  close(): void {
+    this.closed = true;
+    clearTimeout(this.retry);
+  }
+
   private async cap(): Promise<void> {
+    clearTimeout(this.retry);
+    if (this.closed) return;
+    try {
+      await this.applyCap();
+    } finally {
+      // A third device stops the line watcher. If the sender refused to shrink, no later
+      // look or track change need come: try again on the same queue, with fresh parameters.
+      const video = this.out.video;
+      if (!this.closed && this.sendingLarge && !this.large && video?.kind === 'camera' && !video.cap) {
+        this.retry = setTimeout(() => { void this.tune(); }, 1_000);
+      }
+    }
+  }
+
+  private async applyCap(): Promise<void> {
     const video = this.out.video;
     const sender = video ? this[video.kind]?.sender : undefined;
     const parameters = video ? sender?.getParameters?.() : undefined;
@@ -155,6 +179,7 @@ export class PeerSlots {
       degradationPreference: video.kind === 'screen' && !video.cap ? 'maintain-resolution' : 'balanced',
       encodings: parameters.encodings.map((encoding) => ({ ...encoding, maxBitrate: cap.bitrate, maxFramerate: cap.fps, scaleResolutionDownBy })),
     });
+    if (video.kind === 'camera') this.sendingLarge = cap === CAMERA_LARGE;
   }
 
   /** The stream of a remote slot; what shows is what the peer's media-state message says (select), nothing else. */
