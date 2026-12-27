@@ -20,8 +20,6 @@ export class ChatsRun {
   /** One went through in this run, or the other PC said that no chat is missing. */
   private through = false;
   private missing = false;
-  /** All there was came in one answer, so the read marks of its chats too. */
-  private whole = false;
   private free?: () => void;
 
   constructor(s: RuntimeServices) { this.s = s; }
@@ -33,14 +31,13 @@ export class ChatsRun {
   }
 
   /** An answer is here and its lines are written next: how, once this PC knows its own (`ready`; tables and read marks are noted as they change). */
-  async took(page: Page, position: Position, ready: Promise<void>): Promise<Answered> {
+  async took(page: Page, ready: Promise<void>): Promise<Answered> {
     this.round = Boolean(page.chats?.next);
     this.through ||= page.chats !== undefined && !this.round;
     this.missing = this.round || (page.more && !this.through); // an older app sends them among the rest
     if (this.missing && page.rows.length) this.free ??= holdChats(this.s, true);
-    this.whole ||= position.first && !position.after && !page.more;
     if (!page.chats || page.rows.some((row) => !TABLE.has(row?.k) && row?.k !== 'reads')) await ready;
-    return { inOrder: Boolean(page.chats), marks: Boolean(page.chats ?? position.chats ?? this.whole) };
+    return { inOrder: Boolean(page.chats) };
   }
 
   /** Those lines are written: the list is free once no chat is missing, or the run is `over`. */

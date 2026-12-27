@@ -42,8 +42,8 @@ function newer(wire: Wire, line: Entry, from: Peer, self: Self): boolean {
   return wire.at !== line.at ? wire.at > line.at : wire.by > line.by;
 }
 
-/** What an answer says of its lines (chats-first.ts). `inOrder`: a chat's come in their order; `marks`: the owner's own read marks come with them. */
-export interface Answered { inOrder?: boolean; marks?: boolean }
+/** What an answer says of its lines (chats-first.ts). `inOrder`: a chat's come in their order. */
+export interface Answered { inOrder?: boolean }
 
 /** Writes the lines of an answer that are newer than what is here; returns those that did not work. The chat list hears of them once, at the end (chat-hold.ts). */
 export async function applyLines(sync: DeviceSync, incoming: readonly unknown[], from: Peer, first: boolean, answered: Answered = {}): Promise<Array<[string, string]>> {
@@ -51,7 +51,7 @@ export async function applyLines(sync: DeviceSync, incoming: readonly unknown[],
   try { return await writeLines(sync, incoming, from, first, answered); } finally { told(); }
 }
 
-async function writeLines(sync: DeviceSync, incoming: readonly unknown[], from: Peer, first: boolean, { inOrder, marks }: Answered): Promise<Array<[string, string]>> {
+async function writeLines(sync: DeviceSync, incoming: readonly unknown[], from: Peer, first: boolean, { inOrder }: Answered): Promise<Array<[string, string]>> {
   const self = sync.self();
   if (!self) throw new WorkforceError('unavailable', 'This device has no number yet.');
   const { s } = sync;
@@ -117,7 +117,7 @@ async function writeLines(sync: DeviceSync, incoming: readonly unknown[], from: 
         again = true;
         continue;
       }
-      const ctx: Ctx = { s, first: first && !took.person, ...(marks && from.user.n === self.user.n ? { marks } : {}), from, at: wire.at, by: wire.by, ...(line ? { local: { at: line.at } } : {}), overtaken: () => {
+      const ctx: Ctx = { s, first: first && !took.person, ...(from.user.n === self.user.n ? { marks: true } : {}), from, at: wire.at, by: wire.by, ...(line ? { local: { at: line.at } } : {}), overtaken: () => {
         const now = sync.feed.get(took.wire.k, took.wire.id);
         return now !== undefined && !newer(took.wire, now, from, self);
       } };

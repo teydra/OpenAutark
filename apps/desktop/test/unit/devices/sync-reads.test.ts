@@ -12,6 +12,7 @@ import assert from 'node:assert/strict';
 import { agent } from '../chat/harness.ts';
 import { ConversationRepo } from '../../../src/runtime/chat/conversation-repo.ts';
 import { PULL_METHOD } from '../../../src/runtime/devices/sync/pull.ts';
+import type { Ask, Page } from '../../../src/runtime/devices/sync/serve.ts';
 import { gate, link, makePc, Net, settle, unitsIn } from './sync-net.ts';
 
 const LENA = 'per_lena000001';
@@ -154,9 +155,14 @@ for (const comes of ['with its line', 'before its line']) test(`an older mark th
   assert.deepEqual(b.h.chats.messages(chat).map((line) => line.body), ['Line 1', 'Y', 'X']);
   assert.ok(b.h.chats.summary(chat).unread > 0, 'nobody has seen Y');
   assert.equal(a.h.chats.summary(chat).unread, 1, 'and on the other PC neither');
+  const unread = () => [a, b].map((pc) => pc.h.chats.summary(chat).unread);
   reads(b, chat);
   await settle();
-  assert.deepEqual([a, b].map((pc) => pc.h.chats.summary(chat).unread), [0, 0], 'read here, it is read there too');
+  assert.deepEqual(unread(), [1, 0], 'read here, its last line is X; over there Y stands after X, and a dot too many stays rather than one too few');
+  says(b, chat, 'Z');
+  reads(b, chat);
+  await settle();
+  assert.deepEqual(unread(), [0, 0], 'until the next line that is read');
 });
 
 test('three PCs in a row: the further mark of the first reaches the last one through the middle, and they come to rest', async () => {
@@ -189,13 +195,24 @@ test('three PCs in a row: the further mark of the first reaches the last one thr
   assert.equal(net.calls.length, calls, 'nothing goes to and fro');
 });
 
-test('a PC that joins later shows the dots of the one it learns from: neither more nor fewer, and it clears none there', async () => {
+type Serve = (ask: Ask, from: string) => Promise<Page>;
+/** How the first history can come: in one answer or in several, for each reason the other PC has for that. */
+const COMES: Record<string, { pageSize?: number; long?: number; as?: (serve: Serve) => Serve }> = {
+  'in one answer': {},
+  'in two, as the other PC noted something while it answered': { as: (serve) => { let more = true; return async (ask, from) => { const page = await serve(ask, from), said = page.more || more; more = false; return { ...page, more: said }; }; } },
+  'in several, as its lines are long': { long: 400_000 },
+  'in several, from an app that does not know the chats': { pageSize: 2, as: (serve) => ({ chats: _unknown, chatsFirst: _too, ...ask }, from) => serve(ask, from) },
+};
+
+for (const [comes, { pageSize, long = 0, as }] of Object.entries(COMES)) test(`a PC that joins later shows the dots of the one it learns from, neither more nor fewer, and clears none there: its history comes ${comes}`, async () => {
   const net = new Net();
-  const a = makePc(net, 'dev_a');
+  const a = makePc(net, 'dev_a', { pageSize });
   const b = makePc(net, 'dev_b');
+  const plain = a.handlers.get(PULL_METHOD) as Serve, serve = as?.(plain) ?? plain, pages: Page[] = [];
+  a.handlers.set(PULL_METHOD, async (params, from) => { const page = await serve(params as Ask, from); pages.push(page); return page; });
   for (const pc of [a, b]) pc.h.org.add(agent('ag_mara', 'Mara', { deviceId: 'dev_a' }));
   const chat = () => a.h.chats.create({ agentIds: ['ag_mara'], createdBy: 'human' });
-  const says = (id: string, body: string) => a.h.chats.send({ conversationId: id, authorId: 'ag_mara', authorKind: 'agent', body });
+  const says = (id: string, body: string) => a.h.chats.send({ conversationId: id, authorId: 'ag_mara', authorKind: 'agent', body: body.padEnd(long, '.') });
   const half = chat(), whole = chat(), never = chat();
   const one = says(half.id, 'One');
   const all = says(whole.id, 'All of it');
@@ -208,6 +225,8 @@ test('a PC that joins later shows the dots of the one it learns from: neither mo
 
   link(a, b);
   await settle();
+  assert.equal(pages[0].more, comes !== 'in one answer');
+  assert.ok(pages.every((page) => !page.chats), 'and no chat goes ahead of the other lines');
   assert.deepEqual(unread(b), [1, 0, 1], 'the new PC shows the same');
   assert.deepEqual(unread(a), [1, 0, 1], 'and the old one still does');
 

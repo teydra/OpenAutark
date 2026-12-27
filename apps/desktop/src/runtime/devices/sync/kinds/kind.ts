@@ -34,7 +34,7 @@ export interface Peer { id: string; device: DeviceEntry; user: UserEntry }
 /**
  * How a newer change is written: `first` – part of the first catch-up's history; `from` – the device it came from; `at` –
  * the arriving change's time; `by` – the device that made it; `local` – the version here it replaces (none: it is new here);
- * `marks` – the owner's read marks come with that history: their chats are not counted as read;
+ * `marks` – it is a PC of the same person: their read marks come with that history, so their chats are not counted as read;
  * `older` – it is older than the one here and only joins it (Kind.joins): its logical time;
  * `overtaken` – whether a newer one was noted here since this one was looked at (an async kind asks right before it writes).
  */
