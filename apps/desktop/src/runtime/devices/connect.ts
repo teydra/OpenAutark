@@ -1,13 +1,12 @@
 // The devices part of the composition (called once by compose/network.ts): phone access and web push (pwa/*), the
 // company island (runtime/company: key, certificates, trust by the devices list, removals), pairing devices and phones
-// to the company (remote/*: one "Enter a code" field, this network first, then the meeting server; the same 4-digit
-// code on both screens), the meeting server (rendezvous/service.ts), the peer listener other PCs and phone apps dial
+// to the company (remote/*: one "Enter a code" field, this network first, then the meeting server; the new device shows a
+// code, typed on the one that accepts), the meeting server (rendezvous/service.ts), the peer listener other PCs and phone apps dial
 // (http/peer-server.ts with portmap.ts; /peer/phone), the phones island (devices/phones: one RPC connection per phone
 // with the scope its row gives), the device tools with their peer handlers, and the browser's page read for web.fetch.
 // A company exists once its first run is done (settings.onboarding.step 'done', then kept by a kv mark); before, this
 // PC is not findable and shows no codes, and its own accepted request finishes the first run.
-// Settings read here (settings.json): devices.peer, devices.peerPort, devices.findable, devices.relay, devices.rtc,
-// devices.stun, pwa.bind.
+// Settings read here (settings.json): devices.peer, .peerPort, .findable, .relay, .rtc and .stun, and pwa.bind.
 // Owns: this wiring. Never: business logic.
 import path from 'node:path';
 import type { RuntimeServices } from '../contracts.ts';
@@ -33,6 +32,7 @@ import type { CompanyStart } from '../../shared/model/companies.ts';
 import type { PairingHttp, RpcAttach } from '../http/types.ts';
 import { Door } from '../http/door.ts';
 import { LINKING_WINDOW_MS, PeerServer, hasLinkedPc, rememberedPeerPort, type PeerMode } from '../http/peer-server.ts';
+import { OutsideAddress } from '../http/outside-address.ts';
 import { Pinhole } from '../http/pinhole.ts';
 import { peerPortMap } from '../http/portmap.ts';
 import { PushService } from '../pwa/push.ts';
@@ -86,7 +86,7 @@ import { dropHandedCode, handedCode, madeToJoin } from '../root/profiles.ts';
 import { AccountOffers } from '../remote/company-offers.ts';
 import { RemoveElsewhere } from '../remote/remove-elsewhere.ts';
 import { addingHere, proven, useByHand } from '../remote/profile-pc.ts';
-import { PlanOffers } from '../remote/plan-offers.ts';
+import { joinOtherPcs } from '../remote/other-pcs.ts';
 
 import { deviceTools, localCaps, registerDeviceHandlers } from './tools.ts';
 
@@ -288,7 +288,7 @@ export function createDevices(input: DevicesInput): Devices {
       return id;
     },
     lan: (also) => discover({ self: identity.deviceId, ...(also?.length ? { also } : {}) }),
-    meeting: (code, signal) => meeting?.find(code, signal) ?? Promise.resolve([]),
+    meeting: (code, signal, by) => meeting?.find(code, signal, by) ?? Promise.resolve([]),
     holdListener: () => peer?.hold().catch(() => undefined) ?? Promise.resolve(undefined),
     peerPort: () => (selfOnly ? undefined : peer?.port()),
   });
@@ -311,26 +311,16 @@ export function createDevices(input: DevicesInput): Devices {
   });
   offers.start();
   // 2.1.164: the plans the person signed in to on their other PCs are offered here, and this PC's there
-  let planOffers: PlanOffers | undefined;
-  if (s.accounts.setOtherPcs) {
-    planOffers = new PlanOffers({
-      here, device: (id) => devicesRepo.get(id), mesh, now: () => s.clock.now(), log: s.log,
-      own: () => s.accounts.ownOffers?.() ?? Promise.resolve([]),
-      use: (key, everyone) => s.accounts.useFound?.(key, everyone) ?? Promise.reject(new WorkforceError('unavailable', 'Plans cannot be used on that PC.')),
-      removed: () => s.accounts.removedPlans?.() ?? [], removedRows: () => s.accounts.removedRows?.() ?? [],
-      takeRemoved: (logins, rows) => s.accounts.takeRemoved?.(logins, rows) ?? Promise.resolve(false),
-    });
-    s.accounts.setOtherPcs(planOffers);
-  }
+  const plans = joinOtherPcs(s, { here, device: (id) => devicesRepo.get(id), mesh });
   // P8: a phone's channel serves the one frame set with the scope its row gives (devices/phones), and devices.call reaches it
   const whose = { db: s.db, numbers: () => s.numbers };
   const links = new PhoneLinks({ rpc: { attach: (connection, scope) => input.rpc().attach(connection, scope) }, scope: (deviceId) => phoneScope(whose, deviceId), gone: (deviceId) => phoneGone(whose, deviceId), out: () => removedHere(s.db) !== undefined, bus: s.bus, log: s.log });
   mesh.setPhones(links);
   // A phone given to another person, here or by the sync, keeps no link with the scope it had; after the step that changed the list
   let rescoping = false;
-  const offPlans = s.bus.on('device.upserted', (device) => planOffers?.came(device));
+  const offPlans = s.bus.on('device.upserted', (device) => plans?.offers.came(device));
   const offScopes = s.bus.on('numbers.changed', () => {
-    planOffers?.forgetRemoved();
+    plans?.offers.forgetRemoved();
     if (rescoping) return;
     rescoping = true;
     queueMicrotask(() => { rescoping = false; endRemoved(devicesRepo, endHere); links.rescope(); });
@@ -362,13 +352,14 @@ export function createDevices(input: DevicesInput): Devices {
   // 22.12.2026: whoever was off when a company was left here hears it from any company of this PC (rendezvous/courier.ts)
   const courier = new Courier({ dir: parcelsDir(s.host.app), log: s.log, now: () => s.clock.now() });
   courier.start();
+  const stun = () => rtcStun(s.settings.get().devices);
   const listener = new PeerServer({
     pairing: http, mesh, phones: bridge, log: () => s.log, bus: s.bus, remember: rememberedPeerPort(() => s),
     config: () => ({ mode: peerMode(), port: s.settings.get().devices.peerPort }),
     linked: () => hasLinkedPc(mesh.list()) || hasRelayPhone(devicesRepo.list({ kinds: ['phone'] })), // F29: my phone's direct socket
     // B-078: the home router maps the peer port while it listens, b7 G1: and opens its IPv6 firewall for it (a test
     // profile never touches the router)
-    ...(selfOnly || process.env.WORKFORCE_TEST_DATA || process.env.WORKFORCE_FAKE_ENGINE === '1' ? {} : { portmap: peerPortMap({ log: () => s.log }), pinhole: new Pinhole({ log: () => s.log }) }),
+    ...(selfOnly || process.env.WORKFORCE_TEST_DATA || process.env.WORKFORCE_FAKE_ENGINE === '1' ? {} : { portmap: peerPortMap({ log: () => s.log }), pinhole: new Pinhole({ log: () => s.log }), outside: new OutsideAddress({ log: () => s.log, stun, meeting: relayUrl }) }),
     // A test profile's listener stays on this PC (no Windows Firewall question on a shared screen) and says so: it
     // advertises the loopback address it listens on, not this PC's LAN addresses (another Autark may hold that port there).
     ...(selfOnly ? { hosts: () => ['127.0.0.1'], advertise: () => [] }
@@ -387,7 +378,7 @@ export function createDevices(input: DevicesInput): Devices {
     outsidePort: () => (selfOnly ? undefined : listener.outsidePort()),
     phones: bridge,
     company: { relay: () => company.relay(), onChange: (listener) => company.onChange(listener), pins: () => company.removed.pins() }, // P5: protocol 2
-    stun: () => rtcStun(s.settings.get().devices), // 18.11.2026: PC ↔ PC over WebRTC too (rendezvous/pc-rtc.ts)
+    stun, // 18.11.2026: PC ↔ PC over WebRTC too (rendezvous/pc-rtc.ts)
   });
   meeting = meet;
   listener.onChange((state) => { mesh.updateSelf({ addresses: state.addresses }); remote.refresh(); meet.portChanged(); });
@@ -443,6 +434,6 @@ export function createDevices(input: DevicesInput): Devices {
   return {
     pwa, push, company, ownRemovals, leaving, marks: entries.marks, remote, offers, elsewhere, meeting: meet, peer: listener, door, http,
     announceCaps,
-    stop: () => { void door.stop(); offers.stop(); card.stop(); offSettings(); offWakeFile(); offPower(); offNet(); offPeoplePush(); offReadClear(); joinNotices.stop(); offPhones(); screens.stop(); void shell.stop(); appPhones.stop(); adbPhone.stop(); bridge.closeAll(); offPlans(); offScopes(); offLinks(); entries.stop(); links.closeAll(); mesh.setPhones(undefined); mesh.setWaker(undefined); meet.stop(); remote.stop(); leaving.stop(); courier.stop(); ownRemovals.stop(); company.stop(); mesh.setCompany(undefined); responder.close(); },
+    stop: () => { void door.stop(); offers.stop(); card.stop(); offSettings(); offWakeFile(); offPower(); offNet(); offPeoplePush(); offReadClear(); joinNotices.stop(); offPhones(); screens.stop(); void shell.stop(); appPhones.stop(); adbPhone.stop(); bridge.closeAll(); plans?.own.close(); offPlans(); offScopes(); offLinks(); entries.stop(); links.closeAll(); mesh.setPhones(undefined); mesh.setWaker(undefined); meet.stop(); remote.stop(); leaving.stop(); courier.stop(); ownRemovals.stop(); company.stop(); mesh.setCompany(undefined); responder.close(); },
   };
 }

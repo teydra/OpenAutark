@@ -14,7 +14,7 @@ import type { TaskView } from '../../shared/model/tasks.ts';
 import { belongs, localLine, parentOf } from './local-history.ts';
 import { stampOf, type ShownLine } from './local-lists.ts';
 import { isSending } from '../lib/chat-order.ts';
-import { messages, newestLine } from '../lib/chat-lines.ts';
+import { messages, newestLine, newestNote } from '../lib/chat-lines.ts';
 import { conversationMap, conversations } from '../lib/store.ts';
 import { todos } from '../lib/task-map.ts';
 import type { PhoneUnits, UnitBackend } from './units.ts';
@@ -49,9 +49,10 @@ export async function readFirstList(backend: UnitBackend): Promise<FirstList | u
   const row = await backend.get(LIST) as ListRow | undefined;
   if (row?.v !== VERSION || !Array.isArray(row.chats) || !Array.isArray(row.todos)) return undefined;
   return { chats: row.chats.filter((chat) => named(chat) && Array.isArray(chat.members)).map((chat) => {
-    if (!chat.last || belongs(chat.last, chat.id, chat.chatRef)) return chat;
-    const { last: _last, ...rest } = chat;
-    return rest;
+    const row = { ...chat };
+    if (row.last && !belongs(row.last, row.id, row.chatRef)) delete row.last;
+    if (row.note && !belongs(row.note, row.id, row.chatRef)) delete row.note;
+    return row;
   }), todos: row.todos.filter(named) };
 }
 
@@ -77,11 +78,14 @@ export async function firstWindow(units: PhoneUnits, id: string): Promise<{ chat
   return { chat: chat.s, shown };
 }
 
-/** A chat for the list row, with the line its preview shows. */
+/** Keep the last ordinary line for the time and unread preview, and a later quiet note for its words. */
 function listed(chat: ConversationSummary): ConversationSummary {
-  const line = newestLine(chat.id);
-  const { last: _last, ...rest } = chat;
-  return line && !isSending(line) && belongs(line, chat.id, chat.chatRef) ? { ...rest, last: { ...line, body: line.body.slice(0, TEXT) } } : rest;
+  const { last: _last, note: _note, ...rest } = chat;
+  const row: ConversationSummary = rest;
+  for (const [key, line] of [['last', newestLine(chat.id)], ['note', newestNote(chat.id)]] as const) {
+    if (line && !isSending(line) && belongs(line, chat.id, chat.chatRef)) row[key] = { ...line, body: line.body.slice(0, TEXT) };
+  }
+  return row;
 }
 
 function listRow(): ListRow {

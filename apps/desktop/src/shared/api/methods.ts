@@ -11,6 +11,7 @@
 
 import type { Agent, AgentTemplate, Space } from '../model/org.ts';
 import type { Attachment, Conversation, ConversationSettings, ConversationSummary, Member, Message, SendMessageInput } from '../model/chat.ts';
+import type { UpcomingMeeting } from '../model/meeting.ts';
 import type { CreateTaskInput, Task, TaskFilter, TaskView } from '../model/tasks.ts';
 import type { KnowledgeItem, ModeInfo, ModeSaveInput, ModeSaveResult, SkillInfo } from '../model/knowledge.ts';
 import type { AgentActivity, Run, RunItem } from '../model/runs.ts';
@@ -109,16 +110,17 @@ export interface Methods {
   'runs.cancel': { params: { runId: string; agentId?: string; chatId?: string }; result: { ok: true } };
 
   // ----------------------------------------------------------------- chats
-  'chats.list': { params: { includeHidden?: boolean; search?: string } | void; result: ConversationSummary[] };
+  'chats.list': { params: { includeHidden?: boolean; search?: string; rooms?: boolean } | void; result: ConversationSummary[] }; // rooms: also the newest tasks' rooms agents share (ConversationSummary.shared)
   'chats.get': { params: { id: string }; result: ConversationSummary };
-  'chats.create': { params: { title?: string; agentIds: string[]; spaceId?: string; firstMessage?: string; people?: string[]; room?: true; outsideLink?: string }; result: Conversation }; // people (F-52): person ids; room: a meeting, outsideLink: its own Meet, Teams or Zoom link
-  'chats.update': { params: { id: string; chatRef?: string; title?: string; pinned?: boolean; settings?: Partial<ConversationSettings> }; result: Conversation };
+  'chats.create': { params: { title?: string; agentIds: string[]; spaceId?: string; firstMessage?: string; people?: string[]; room?: true; access?: 'company' | 'restricted'; outsideLink?: string; when?: { start: number; end: number } }; result: Conversation }; // people (F-52): person ids; room: a meeting, outsideLink: its own Meet, Teams or Zoom link; when: a meeting's time
+  'meetings.upcoming': { params: { limit?: number; until?: number } | undefined; result: { meetings: UpcomingMeeting[] } }; // meetings with a time that has not ended, soonest first, only what the caller may see
+  'chats.update': { params: { id: string; chatRef?: string; title?: string; pinned?: boolean; settings?: Partial<ConversationSettings>; when?: { start: number; end: number } | null }; result: Conversation }; // when: a meeting's time, null takes it off
   'chats.members': { params: { id: string; add?: string[]; remove?: string[]; lead?: string }; result: Member[] };
   'chats.archive': { params: { id: string }; result: { ok: true } };
   'chats.delete': { params: { id: string }; result: { ok: true } };
   /** Up to `seq` – or, from a phone that reads its local store (its seqs are its own), up to the line `messageId` (phone-local 02.12.2026). */
   'chats.markRead': { params: { id: string; chatRef?: string; seq?: number; messageId?: string }; result: { ok: true } };
-  'chats.search': { params: { text: string; conversationId?: string; limit?: number }; result: Array<{ message: Message; conversationTitle: string; snippet: string }> };
+  'chats.search': { params: { text: string; conversationId?: string; limit?: number; sidebar?: boolean }; result: Array<{ message: Message; conversationTitle: string; snippet: string }> };
   'chats.direct': { params: { memberId: string }; result: ConversationSummary }; // B-050 K1: the caller's default 1:1 with memberId (agent, person or the owner), created on first open
   'chats.export': { params: { conversationIds: string[]; dir?: string }; result: { dir: string; chats: number; messages: number; files: number } }; // B-050 K8 (b): chat folders and their files
   /** The newest page, or the one before `beforeSeq` – or, from a phone that reads its local store, before the line `before` (its id). */

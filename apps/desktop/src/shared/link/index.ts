@@ -10,7 +10,7 @@ export { SecureChannel, REFUSED_CLOSE, type Wire, type CloseWhy } from './channe
 export { dial, answer } from './dial.ts';
 export { RefusedError } from './refusal.ts';
 export type { PeerVersion, Signer } from './handshake.ts';
-export { CounterCipher, PAIR_INFO, TUNNEL_INFO, helloText, boxText, tunnelText, newBox, boxSigned, toBox, fromSender, sealJson, openJson, type Box, type Cipher } from './seal.ts';
+export { CounterCipher, PAIR_INFO, TUNNEL_INFO, helloText, boxText, tunnelText, newBox, boxSigned, toBox, fromSender, sealJson, openJson, TakenKeys, type Box, type Cipher } from './seal.ts';
 export { answerTalk, openTalk } from './talk-seal.ts';
 export { Tunnel, HEADER, CHUNK, MAX_TEXT } from './tunnel.ts';
 export * as sas from './sas.ts';

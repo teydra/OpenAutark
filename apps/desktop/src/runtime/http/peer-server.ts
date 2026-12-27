@@ -16,6 +16,8 @@
 // gives no public IPv4 address (DS-Lite, carrier NAT), it asks the router for an IPv6 pinhole the same way (PCP or UPnP
 // IGDv2, http/pinhole.ts), so a phone on mobile data still dials this PC directly – only while this listener itself is
 // bound on IPv6; an IPv6 address that comes later gets its '::' at the next refresh (a network change), then its pinhole.
+// A forward set by hand on a router that opens no port itself: this PC asks a STUN server for its public IPv4 address
+// (http/outside-address.ts) and names it last. A refresh asks the router and that server again.
 // Nothing here adds rules to this PC's own firewall.
 // Owns: when and where it listens (remembered fallback → configured port → any free port) and
 // its state. Never: client routes (/rpc, /ws, /mcp, /files, the UI), or cutting established peer
@@ -30,6 +32,7 @@ import type { Bus } from '../bus.ts';
 import type { Logger, RuntimeServices } from '../contracts.ts';
 import { globalIpv6, lanAddresses, MAX_PEER_ADDRESSES, peerAddresses, type InterfacesFn } from '../pwa/urls.ts';
 import { KvRepo } from '../store/kv.ts';
+import type { OutsideAddress } from './outside-address.ts';
 import { isBusy, listenOn, reportPort, validPort } from './listen.ts';
 import { PeerRoutes, type PeerListenMode, type PhoneAccept } from './peer.ts';
 import type { Pinhole } from './pinhole.ts';
@@ -72,6 +75,8 @@ export interface PeerServerDeps {
   portmap?: Pick<PortMap, 'map'>;
   /** b7 G1: the router's IPv6 pinhole for the port while open in 'lan' mode (http/pinhole.ts); none in tests. */
   pinhole?: Pick<Pinhole, 'map'>;
+  /** This PC's public IPv4 address while the router names none, for a forward set by hand (http/outside-address.ts); none in tests. */
+  outside?: Pick<OutsideAddress, 'map'>;
 }
 
 /** `six`: this PC listens on IPv6 too, on the same port (only then may the router let IPv6 through to it). */
@@ -131,6 +136,7 @@ export class PeerServer {
 
   private readonly keeper?: PortKeeper;
   private readonly holes?: PortKeeper;
+  private readonly seen?: PortKeeper;
 
   constructor(deps: PeerServerDeps) {
     this.deps = deps;
@@ -139,6 +145,7 @@ export class PeerServer {
     this.keeper = deps.portmap ? new PortKeeper(deps.portmap, (url) => { this.deps.log().info('peer port mapping', { mapped: Boolean(url) }); this.announce(); this.fillGap(); }) : undefined;
     // The IPv6 addresses are advertised anyway (peerAddresses): the pinhole only lets them through the router.
     this.holes = deps.pinhole ? new PortKeeper(deps.pinhole, () => undefined) : undefined;
+    this.seen = deps.outside ? new PortKeeper(deps.outside, () => { this.announce(); }) : undefined;
   }
 
   /** Subscribes to device/settings events and opens the listener if it is needed now. */
@@ -202,8 +209,12 @@ export class PeerServer {
 
   /** Base URLs other PCs dial – read now (DHCP and VPNs change them); the fallback while closed. */
   addresses(): string[] {
-    const mapped = this.open && this.keeper?.url();
-    if (this.open) return [...(mapped ? [mapped] : []), ...(this.deps.advertise?.(this.open.port) ?? peerAddresses(this.open.port, this.deps.interfaces, this.open.mode))].slice(0, MAX_PEER_ADDRESSES);
+    if (this.open) {
+      const mapped = this.keeper?.url();
+      const own = [...(mapped ? [mapped] : []), ...(this.deps.advertise?.(this.open.port) ?? peerAddresses(this.open.port, this.deps.interfaces, this.open.mode))];
+      const seen = mapped ? undefined : this.seen?.url();
+      return seen && !own.includes(seen) ? [...own.slice(0, MAX_PEER_ADDRESSES - 1), seen] : own.slice(0, MAX_PEER_ADDRESSES);
+    }
     try { return this.deps.fallbackAddresses?.() ?? []; } catch { return []; }
   }
 
@@ -261,6 +272,7 @@ export class PeerServer {
       this.set({ status: mode === 'off' ? 'off' : 'closed', mode });
       return;
     }
+    if (this.open && force) { void this.keeper?.again(); void this.seen?.again(); }
     if (this.open) return force ? this.addSix(this.open) : undefined;
     if (this.failedKey === key && !force) return;
     await this.listen(mode, port, key, tailnet ?? this.hostsFor(mode));
@@ -311,12 +323,15 @@ export class PeerServer {
   /**
    * The pinhole only while the mapping leaves its gap: no public IPv4 (DS-Lite, carrier NAT, no NAT-PMP/UPnP, or a router
    * that just lost it) leaves the IPv6 way; once the router maps again it goes. Never without a listener of this PC on
-   * IPv6: the router would let the internet in to whatever else answers on that port.
+   * IPv6: the router would let the internet in to whatever else answers on that port. The same gap has this PC ask for its
+   * public IPv4 address: the person may have set the forward by hand.
    */
   private fillGap(): void {
-    const open = this.open;
-    if (open?.mode === 'lan' && open.six && !this.keeper?.url()) void this.holes?.start(open.port);
+    const open = this.open?.mode === 'lan' && !this.keeper?.url() ? this.open : undefined;
+    if (open?.six) void this.holes?.start(open.port);
     else void this.holes?.stop();
+    if (open) void this.seen?.start(open.port);
+    else void this.seen?.stop();
   }
 
   /**
@@ -385,6 +400,7 @@ export class PeerServer {
     this.open = undefined;
     void this.keeper?.stop();
     void this.holes?.stop();
+    void this.seen?.stop();
     for (const server of open.servers) {
       this.draining.add(server);
       server.once('close', () => this.draining.delete(server));

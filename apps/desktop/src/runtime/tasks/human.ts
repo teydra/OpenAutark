@@ -77,7 +77,7 @@ function askBody(task: Task): string | undefined {
 export function renewAsk(s: Pick<RuntimeServices, 'chats'>, before: Task, task: Task, by: string): void {
   if ((before.title === task.title && before.notes === task.notes) || isHumanActor(by) || !task.messageId || isFinished(task.status)) return;
   const line = s.chats.message(task.messageId);
-  // a line the agent wrote itself keeps its words, also one that asks again in the to-do's room: only chat.send's lines name their level (agents/chat-line.ts)
+  // a line the agent wrote itself keeps its words, also one that asks again in the to-do's room: a line it wrote names its level (agents/chat-line.ts markedLine), postAsk's does not
   const body = line?.taskId === task.id && line.meta.level === undefined ? askBody(task) : undefined;
   if (line && body) s.chats.edit(line.id, body, line.authorId);
 }

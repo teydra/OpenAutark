@@ -1,9 +1,11 @@
 // Owns: the screens – the native connect levels (1 "Connect to Autark" with the big "Scan QR code", "Choose from gallery" (QRPicture) and the small "Enter a code
-// instead"; 2 the full-height scanner with "Choose from gallery"; 2b "Enter a code": a Company ID or My ID, 9 digits grouped 3-3-3 with "Connect"; 3 the wait with the loader (AutarkLoader),
-// "Joining <company> …" and the 4-digit code both screens show, and Cancel – Android's PairScreens), the entrance level (the company's local port is taken) and the page's frame (the phone UI the app
-// carries itself, edge to edge, with the bar areas in the page's own colours; no native cover: the page shows its own connection
-// state), and over any of them the AI data question (ConsentScreen: what is sent, where it goes, Agree / Not now). Light and dark follow
-// the system; the palette is Android's PairLook.
+// instead"; 2 the full-height scanner with "Choose from gallery"; 2b "Enter a code": a Company ID or My ID, 9 digits grouped 3-3-3 with "Connect"; 3 the wait with
+// the loader (AutarkLoader), "Joining <company> … Type this code on <device>." and the code (4 digits, 8 after nine typed ones), and Cancel; with an older device
+// after nine typed digits first "Which code does your other device show?", a field for its 4 digits – Android's PairScreens), the
+// entrance level (the company's local port is taken) and the page's frame (the phone UI the app carries itself, edge to edge, with the
+// bar areas in the page's own colours; no native cover: the page shows its own connection state), over any of them the code of a request
+// from "Add to this phone" (OfferSheet: only its Cancel or the request's end closes it) and the AI data question (ConsentScreen: what is
+// sent, where it goes, Agree / Not now). Light and dark follow the system; the palette is Android's PairLook.
 // Never: pairs, stores or sends anything itself – every action is a call on AppModel.
 import SwiftUI
 import AutarkCore
@@ -38,11 +40,13 @@ struct RootView: View {
                 case .entrance: EntranceScreen(model: model)
                 }
             }
-            .accessibilityHidden(model.askingAiConsent)
-            if model.askingAiConsent { ConsentScreen(model: model).zIndex(1) }
+            .accessibilityHidden(model.askingAiConsent || model.offerCode.card != nil)
+            if let card = model.offerCode.card { OfferSheet(card: card, cancel: model.cancelOffer).accessibilityHidden(model.askingAiConsent).zIndex(1) }
+            if model.askingAiConsent { ConsentScreen(model: model).zIndex(2) }
         }
         .animation(.easeInOut(duration: 0.15), value: model.screen)
         .animation(.easeInOut(duration: 0.15), value: model.askingAiConsent)
+        .animation(.easeInOut(duration: 0.15), value: model.offerCode.card)
     }
 }
 
@@ -127,7 +131,7 @@ struct StartScreen: View {
             Text("Scan My ID in Settings › Devices on your PC or other phone. This phone then uses the same account. New in a company? Scan its Company ID.").font(.system(size: 15)).foregroundStyle(Look.muted).multilineTextAlignment(.center).padding(.top, 8)
             Spacer()
             Text(model.message).font(.system(size: 15)).foregroundStyle(Look.muted).multilineTextAlignment(.center).frame(minHeight: 44).accessibilityIdentifier("message")
-            ForEach(model.offeredAgain, id: \.company) { row in AgainRow(row: row) { model.connect(row.code, again: row) }.padding(.bottom, 12) }
+            ForEach(model.offeredAgain, id: \.company) { row in AgainRow(row: row) { model.connect(PairCode(digits: row.code, company: row.company), again: row) }.padding(.bottom, 12) }
             Button(action: model.showScanner) {
                 Text("Scan QR code").font(.system(size: 17, weight: .semibold)).foregroundStyle(.white).frame(maxWidth: .infinity, minHeight: 56)
                     .background(Look.accent, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
@@ -218,14 +222,6 @@ struct CodeScreen: View {
 
     private var digits: String { model.typed.filter { $0.isASCII && $0.isNumber } }
 
-    /// 3-3-3 grouping of what was typed.
-    private var grouped: String {
-        let d = Array(digits.prefix(9))
-        var out = ""
-        for (i, c) in d.enumerated() { if i > 0 && i % 3 == 0 { out += " " }; out.append(c) }
-        return out
-    }
-
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
             HStack {
@@ -236,7 +232,7 @@ struct CodeScreen: View {
             .frame(height: 48)
             Text("Enter a code").font(.system(size: 26, weight: .bold)).foregroundStyle(Look.ink).padding(.top, 24).accessibilityIdentifier("title")
             Text("Company ID or My ID – the 9 digits under Settings › Devices on a device of the company").font(.system(size: 15)).foregroundStyle(Look.muted).padding(.top, 8)
-            TextField("000 000 000", text: Binding(get: { grouped }, set: { model.typed = String($0.filter { $0.isASCII && $0.isNumber }.prefix(9)); model.message = "" }))
+            TextField("000 000 000", text: Binding(get: { AppModel.grouped(model.typed) }, set: { model.entered($0) }))
                 .keyboardType(.numberPad)
                 .font(.system(size: 34, weight: .semibold, design: .monospaced))
                 .foregroundStyle(Look.ink)
@@ -247,6 +243,9 @@ struct CodeScreen: View {
                 .overlay(RoundedRectangle(cornerRadius: 14, style: .continuous).stroke(Look.line, lineWidth: 1))
                 .padding(.top, 24)
                 .accessibilityIdentifier("code-field")
+            if let note = model.linkNote {
+                Text(note).font(.system(size: 15)).foregroundStyle(Look.ink).fixedSize(horizontal: false, vertical: true).padding(.top, 12).accessibilityIdentifier("link-note")
+            }
             Text(model.message).font(.system(size: 15)).foregroundStyle(Look.muted).frame(minHeight: 44, alignment: .leading).padding(.top, 8).accessibilityIdentifier("message")
             Spacer()
             Button(action: model.connectTyped) {
@@ -265,18 +264,155 @@ struct CodeScreen: View {
 
 // MARK: level 3
 
+/// The code as the person reads it to the other device: large, on one line also with eight digits; VoiceOver reads the digits one by one.
+struct CodeText: View {
+    let code: String?
+    let identifier: String
+
+    var body: some View {
+        Text(CodeWords.spaced(code)).font(.system(size: 44, weight: .bold, design: .monospaced)).foregroundStyle(Look.ink)
+            .lineLimit(1).minimumScaleFactor(0.45)
+            .accessibilityLabel(CodeWords.spoken(code)).accessibilityIdentifier(identifier)
+    }
+}
+
+/// The code of a request that "Add to this phone" started, over the page. A layer of the app's root and no system sheet: nothing swipes it
+/// away or replaces it, and after a look at another app it stands there again.
+struct OfferSheet: View {
+    let card: OfferCode.Card
+    let cancel: () -> Void
+
+    var body: some View {
+        ZStack(alignment: .bottom) {
+            Color.black.opacity(0.4).ignoresSafeArea().accessibilityHidden(true)
+            VStack(spacing: 0) {
+                Text(card.line).font(.system(size: 18, weight: .semibold)).foregroundStyle(Look.ink).multilineTextAlignment(.center)
+                    .fixedSize(horizontal: false, vertical: true).accessibilityAddTraits(.isHeader).accessibilityIdentifier("offer-line")
+                CodeText(code: card.code, identifier: "offer-code").padding(.top, 16).frame(minHeight: 64)
+                Button(action: cancel) {
+                    Text("Cancel").font(.system(size: 17, weight: .medium)).foregroundStyle(Look.link).frame(maxWidth: .infinity, minHeight: 56)
+                }
+                .padding(.top, 8)
+                .accessibilityIdentifier("offer-cancel")
+            }
+            .padding(.top, 28)
+            .padding(.horizontal, 24)
+            .padding(.bottom, 12)
+            .frame(maxWidth: .infinity)
+            .background(Look.bg.clipShape(UnevenRoundedRectangle(topLeadingRadius: 24, topTrailingRadius: 24, style: .continuous)).ignoresSafeArea(edges: .bottom))
+        }
+        .accessibilityElement(children: .contain)
+        .accessibilityAddTraits(.isModal)
+        .onAppear { UIAccessibility.post(notification: .screenChanged, argument: nil) }
+    }
+}
+
 struct WaitingScreen: View {
     @ObservedObject var model: AppModel
 
-    private var spacedCode: String { (model.waiting.code ?? "").map(String.init).joined(separator: " ") }
-
     var body: some View {
+        if model.waiting.asks { OtherCodeScreen(model: model) } else { wait }
+    }
+
+    private var wait: some View {
         VStack(spacing: 0) {
             Spacer()
             AutarkLoader(size: 72, color: Look.ink)
             Text(model.waiting.line).font(.system(size: 18, weight: .semibold)).foregroundStyle(Look.ink).multilineTextAlignment(.center).padding(.top, 24).padding(.horizontal, 24)
-            Text(spacedCode).font(.system(size: 44, weight: .bold, design: .monospaced)).foregroundStyle(Look.ink).padding(.top, 16).frame(minHeight: 56).accessibilityIdentifier("pair-code")
+            CodeText(code: model.waiting.code, identifier: "pair-code").padding(.top, 16).frame(minHeight: 56)
             Spacer()
+            Button("Cancel") { model.backFromLevel() }
+                .font(.system(size: 17, weight: .medium)).foregroundStyle(Look.link).frame(minHeight: 56)
+                .accessibilityIdentifier("cancel")
+        }
+        .padding(.horizontal, 24)
+        .padding(.bottom, 12)
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .background(Look.bg.ignoresSafeArea())
+    }
+}
+
+/// The field for an older device's four digits: typed one by one, nothing is pasted, dropped or filled in (CodeWords.keyed).
+struct KeyedDigits: UIViewRepresentable {
+    let text: String
+    let changed: (String) -> Void
+
+    final class Field: UITextField {
+        override func canPerformAction(_ action: Selector, withSender sender: Any?) -> Bool {
+            action == #selector(UIResponderStandardEditActions.paste(_:)) ? false : super.canPerformAction(action, withSender: sender)
+        }
+        override func didMoveToWindow() {
+            super.didMoveToWindow()
+            if window != nil { DispatchQueue.main.async { [weak self] in _ = self?.becomeFirstResponder() } }
+        }
+    }
+
+    final class Keys: NSObject, UITextFieldDelegate {
+        var changed: (String) -> Void = { _ in }
+        func textField(_ textField: UITextField, shouldChangeCharactersIn range: NSRange, replacementString string: String) -> Bool {
+            if let next = CodeWords.keyed(textField.text ?? "", range, string) {
+                textField.text = next
+                changed(next)
+            }
+            return false
+        }
+    }
+
+    func makeCoordinator() -> Keys { Keys() }
+
+    func makeUIView(context: Context) -> Field {
+        let field = Field()
+        field.delegate = context.coordinator
+        field.keyboardType = .numberPad
+        field.autocorrectionType = .no
+        field.placeholder = "0000"
+        field.font = .monospacedSystemFont(ofSize: 34, weight: .semibold)
+        field.textColor = UIColor(Look.ink)
+        field.accessibilityLabel = "The 4 digits your other device shows"
+        field.accessibilityIdentifier = "other-code"
+        field.setContentHuggingPriority(.defaultLow, for: .horizontal)
+        field.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
+        return field
+    }
+
+    func updateUIView(_ field: Field, context: Context) {
+        context.coordinator.changed = changed
+        if field.text != text { field.text = text }
+    }
+}
+
+/// The person types the 4 digits an older device shows; this phone never shows them first.
+struct OtherCodeScreen: View {
+    @ObservedObject var model: AppModel
+
+    /// The note stays while the field is emptied for the next try, and goes with the next digit.
+    private func typed(_ text: String) {
+        model.answer = text
+        if !text.isEmpty { model.answerNote = "" }
+    }
+
+    var body: some View {
+        VStack(spacing: 0) {
+            ScrollView { // a small phone keeps the field in reach above the keyboard
+                VStack(alignment: .leading, spacing: 0) {
+                    Text(model.waiting.line).font(.system(size: 26, weight: .bold)).foregroundStyle(Look.ink).padding(.top, 24).accessibilityIdentifier("title")
+                    Text(PairRun.hint).font(.system(size: 15)).foregroundStyle(Look.muted).padding(.top, 8)
+                    KeyedDigits(text: model.answer, changed: typed)
+                        .padding(.horizontal, 16)
+                        .frame(height: 72)
+                        .background(Look.card, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
+                        .overlay(RoundedRectangle(cornerRadius: 14, style: .continuous).stroke(Look.line, lineWidth: 1))
+                        .padding(.top, 24)
+                    Text(model.answerNote).font(.system(size: 15)).foregroundStyle(Look.muted).frame(minHeight: 44, alignment: .leading).padding(.top, 8).accessibilityIdentifier("answer-note")
+                }
+                .frame(maxWidth: .infinity, alignment: .leading)
+            }
+            Button(action: model.sendAnswer) {
+                Text("Continue").font(.system(size: 17, weight: .semibold)).foregroundStyle(.white).frame(maxWidth: .infinity, minHeight: 56)
+                    .background(model.answer.count == 4 ? Look.accent : Look.accent.opacity(0.35), in: RoundedRectangle(cornerRadius: 14, style: .continuous))
+            }
+            .disabled(model.answer.count != 4)
+            .accessibilityIdentifier("send-code")
             Button("Cancel") { model.backFromLevel() }
                 .font(.system(size: 17, weight: .medium)).foregroundStyle(Look.link).frame(minHeight: 56)
                 .accessibilityIdentifier("cancel")

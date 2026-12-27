@@ -1,7 +1,7 @@
 // Owns: leaving a company in the app on a simulator, with the meeting server and the PC as in-process stand-ins (TestSupport): the page's
 // 'leave' with a PC there and without one, for the company in front and for another, a deletion the app did not live to end, and a PC's
 // word, also for a company behind the one in front, what the other company's page keeps, this phone alone, and the companies added with one
-// tap (AppOffers). The rules under it (whose word counts, the kept wish, the look) are LeavingTests' and LeaveLookTests', those of an offer
+// tap (AppOffers), a deleted one also beside a company with the same nine digits. The rules under it (whose word counts, the kept wish, the look) are LeavingTests' and LeaveLookTests', those of an offer
 // CompanyOffersTests'; the real page and a real PC are the simulator run's.
 import SwiftUI
 import WebKit
@@ -308,6 +308,34 @@ final class AppLeaveTests: XCTestCase {
         XCTAssertEqual(model.screen, .page)
     }
 
+    func testAnOfferSomeoneHasToTypeACodeForShowsItsSheetUntilTheRequestIsOver() async throws {
+        let home = FakeCompany(), other = FakeCompany(name: "Orchard"), store = MemoryStore(), studio = pc(home, 0x22), laptop = pc(other, 0x24)
+        _ = offering(studio, other) { _ in ["ask": true, "code": other.companyId] }
+        laptop.remote.types = true
+        relay.addPc(studio); relay.addPc(laptop); relay.attachPcs = []
+        _ = Companies(store: store).add(paired(home, studio, seed: 0x31))
+        let model = try model(store)
+        model.start(arguments: [])
+        await waitFor("the offer") { !self.offers(model).isEmpty }
+        say(model, ["t": "offerAdd", "key": other.pub])
+        await waitFor("the sheet") { model.offerCode.card != nil }
+        XCTAssertEqual(model.offerCode.card?.line, "To add Orchard, type this code on \(laptop.remote.name).")
+        XCTAssertEqual(model.offerCode.card?.code, laptop.remote.code, "the key is known: four digits")
+        XCTAssertEqual(model.screen, .page)
+
+        model.cancelOffer()
+        XCTAssertNil(model.offerCode.card)
+        XCTAssertNil(model.adding)
+        await waitFor("the other device hears it") { laptop.remote.wasCancelled }
+
+        say(model, ["t": "offerAdd", "key": other.pub])
+        await waitFor("the sheet again") { model.offerCode.card?.code == laptop.remote.code }
+        XCTAssertTrue(laptop.remote.typedThere(laptop.remote.code))
+        await waitFor("the company added") { model.companies.ids.count == 2 }
+        XCTAssertNil(model.offerCode.card)
+        XCTAssertNil(model.adding)
+    }
+
     func testAFailedTapLeavesTheNextOneFree() async throws {
         let home = FakeCompany(), other = FakeCompany(name: "Orchard"), store = MemoryStore(), studio = pc(home, 0x22)
         let taps = offering(studio, other) { _ in ["off": true, "on": "Laptop"] }
@@ -324,8 +352,8 @@ final class AppLeaveTests: XCTestCase {
     }
 
     func testTheOnlyCompanyDeletedHereComesBackFromTheStartScreen() async throws {
-        let company = FakeCompany(), store = MemoryStore(), studio = pc(company, 0x22)
-        relay.addPc(studio); relay.attachPcs = [studio.attachRow]
+        let company = SameNumber.first(), store = MemoryStore(), studio = pc(company, 0x22), other = pc(SameNumber.second(), 0x24)
+        relay.addPc(studio); relay.addPc(other); relay.attachPcs = [studio.attachRow]
         let phone = paired(company, studio, seed: 0x31), id = Companies(store: store).add(phone)
         let model = try model(store)
         model.start(arguments: [])
@@ -333,11 +361,12 @@ final class AppLeaveTests: XCTestCase {
         say(model, ["t": "leave", "id": id, "all": false])
         let row = try XCTUnwrap(model.offeredAgain.first)
         XCTAssertEqual(row.name, company.name)
-        model.connect(row.code, again: row)
+        model.connect(PairCode(digits: row.code, company: row.company), again: row)
         await waitFor("the request on the PC") { model.waiting.code != nil }
         XCTAssertEqual(model.waiting.line, "Press Accept on one of your devices in \(company.name).")
         XCTAssertTrue(studio.remote.comesBack)
         XCTAssertEqual(studio.remote.joins, "Ana Berg")
+        XCTAssertEqual(other.remote.code, "", "the other company with these nine digits is not asked")
         studio.remote.decision.complete(true)
         await waitFor("the company open") { model.screen == .page }
         XCTAssertNotEqual(model.companies.currentPaired.map { Leaving.key($0) }, Leaving.key(phone), "a fresh key")
@@ -351,14 +380,14 @@ final class AppLeaveTests: XCTestCase {
         model.start(arguments: [])
         say(model, ["t": "leave", "id": id, "all": false])
         let row = try XCTUnwrap(model.offeredAgain.first)
-        model.connect(row.code, again: row)
+        model.connect(PairCode(digits: row.code, company: row.company), again: row)
         await waitFor("the answer") { model.screen == .start }
         XCTAssertEqual(model.message, "No device of \(company.name) is online. Turn one on to add it.")
         XCTAssertEqual(model.offeredAgain.count, 1, "it can be tried again")
     }
 
     func testACompanyDeletedHereComesBackFromTheListBehindThePage() async throws {
-        let one = FakeCompany(), two = FakeCompany(), store = MemoryStore(), first = pc(one, 0x22), second = pc(two, 0x24)
+        let one = SameNumber.first(), two = SameNumber.second(), store = MemoryStore(), first = pc(one, 0x22), second = pc(two, 0x24)
         relay.addPc(first); relay.addPc(second); relay.attachPcs = []
         let companies = Companies(store: store)
         let goes = companies.add(paired(one, first, seed: 0x31)), stays = companies.add(paired(two, second, seed: 0x33))
@@ -370,6 +399,7 @@ final class AppLeaveTests: XCTestCase {
         XCTAssertTrue(model.offeredAgain.isEmpty, "with a company on the phone it stands in the list")
         say(model, ["t": "offerAdd", "key": one.pub])
         await waitFor("the request on the PC") { !first.remote.code.isEmpty }
+        XCTAssertEqual(second.remote.code, "", "the other company with these nine digits is not asked")
         XCTAssertEqual(model.screen, .page)
         first.remote.decision.complete(true)
         await waitFor("the company back") { model.companies.ids.count == 2 }

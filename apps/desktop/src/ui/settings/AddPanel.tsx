@@ -17,10 +17,11 @@ export type AddKind = 'person' | 'device';
 /** The requests (of this kind, or all) and the ID rows (of this kind, or both). */
 export function AddBody(props: { remote?: RemoteState; relay?: RelayState; kind?: AddKind }) {
   const { kind } = props;
-  const incoming = (props.remote?.incoming ?? []).filter((request) => !kind || request.kind === (kind === 'person' ? 'company' : 'personal'));
+  const ofKind = (request: { kind: 'company' | 'personal' }) => !kind || request.kind === (kind === 'person' ? 'company' : 'personal');
+  const incoming = (props.remote?.incoming ?? []).filter(ofKind);
   return (
     <>
-      {incoming.map((request) => <IncomingRow key={request.id} request={request} />)}
+      {incoming.map((request) => <IncomingRow key={request.id + ':' + (request.left ?? 3)} request={request} />)}
       <IdRows self={props.remote?.self} relay={props.relay} {...(kind ? { only: kind === 'person' ? ('company' as const) : ('my' as const) } : {})} />
     </>
   );

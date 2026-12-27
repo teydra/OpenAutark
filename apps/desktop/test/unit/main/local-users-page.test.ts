@@ -4,9 +4,11 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { setImmediate } from 'node:timers/promises';
 import { luhnDigit } from '../../../src/shared/model/remote.ts';
+import { CUT_LINK, codeLink } from '../../../src/shared/company/index.ts';
 import { loaderHtml } from '../../../src/shared/brand/loader.ts';
 import type { PickerAction, PickerResult } from '../../../src/shared/model/local-user-picker.ts';
 import { mountLocalUsers } from '../../../src/preload/local-users-page.ts';
+import { KEYS, NUMBER } from '../company/same-number.ts';
 
 class Part {
   tag: string;
@@ -179,6 +181,30 @@ test('Escape cancels lookup. Switching users discards the entire draft, even whe
   p.quiet();
   assert.match(p.body.text, /First/);
   assert.doesNotMatch(p.body.text, /code|Connect/);
+});
+
+test('Connect takes a pasted pair link: the company\'s key goes along, a link without one gives its digits, one that is not whole says so', async () => {
+  const p = picker();
+  await p.select();
+  p.click('Join an existing company');
+  const link = codeLink(NUMBER, KEYS[0]);
+  p.type(link.replace(KEYS[0]!, KEYS[0]!.slice(1)));
+  assert.ok(p.body.text.includes(CUT_LINK));
+  p.submit();
+  p.quiet();
+  for (const [text, code] of [[` ${link}\n`, link], [link.replaceAll('#', '%23'), link], [codeLink(NUMBER), NUMBER], ['811 926-419', NUMBER]] as const) {
+    p.type(text);
+    assert.doesNotMatch(p.body.text, /not complete|Check the 9 digits/);
+    p.submit();
+    const call = p.next('join');
+    assert.deepEqual(call.action, { op: 'join', code });
+    call.answer({ view: 'error', reason: 'lookup' });
+    await setImmediate();
+  }
+  p.type(`${NUMBER}1`);
+  assert.match(p.body.text, /Check the 9 digits of the code\./);
+  p.submit();
+  p.quiet();
 });
 
 test('a company this PC has already: one fixed sentence in the open form, which takes the next code', async () => {

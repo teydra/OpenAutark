@@ -1,4 +1,4 @@
-// call.outside (CEO 19.12.2026): I sit in a meeting of another service – Meet, Teams, Zoom or a web page – as a guest under my own name – in
+// call.outside (CEO 19.12.2026): I sit in a meeting of another service – Meet, Teams or a web page – as a guest under my own name – in
 // a hidden browser window of Autark's, not in the service's app. My voice speaks and listens there, and I can show a
 // screen, one app's window or an area, with this PC's sound or microphone. The link is mine to name, else the one in the
 // settings of the call's chat. The seat ends with the call it was joined from, or when I leave. Joining and sharing reach
@@ -62,12 +62,12 @@ function shared(args: Args): string {
 const outside = defineTool<Args>({
   name: 'call.outside',
   oldFields: { callId: 'call' },
-  description: 'Joins a meeting outside Autark as a guest under my own name, in a browser window nobody sees; my voice speaks and hears there. All on trial: Google Meet, Microsoft Teams, Zoom and other https meeting pages that take a guest with just a name; no join on Meet or Zoom is proven yet. I press no button that signs in, accepts terms or answers a test for humans, so some meetings stay closed to me (Zoom, and it seems Google Meet, often turn automated browsers away). Once in, I can share a screen, a window or an area, stop sharing, or leave; state tells where I stand.',
+  description: 'Joins a meeting outside Autark as a guest under my own name, in a browser window nobody sees; my voice speaks and hears there. I can try Microsoft Teams, Google Meet and other https meeting pages that take a guest with just a name. Google Meet turned this window away in testing. Zoom links are for people only: Zoom blocks automated web guests. I never sign in, accept terms or answer a test for humans. Once in, I can share a screen, a window or an area, stop sharing, or leave; state tells where I stand.',
   inputSchema: {
     type: 'object',
     properties: {
       action: { type: 'string', enum: ['join', 'share', 'stop_sharing', 'leave', 'state'] },
-      link: { type: 'string', maxLength: 2000, description: "join: the meeting's https link (with its passcode, if it has one), a Meet code or a Zoom number; default the outside link in the settings of the call's chat." },
+      link: { type: 'string', maxLength: 2000, description: "join: the meeting's https link (with its passcode, if it has one), or a Meet code; default the outside link in the settings of the call's chat." },
       call: { type: 'string', maxLength: 64, description: 'join: the Autark call this belongs to; I leave the meeting when it ends. Default the call in this chat, else the one I am part of.' },
       screen: { type: 'integer', minimum: 0, maximum: 15, description: 'share: a whole screen, counted from 0 as computer.screenshot counts them; default 0.' },
       window: { type: 'string', minLength: 1, maxLength: 200, description: "share: one app's window, by words of its title." },
@@ -108,7 +108,7 @@ const outside = defineTool<Args>({
     const { seats, me, call, part, whole } = placeOf(args, ctx); // whole: the call sits there, I speak and show through its seat
     if (!seats) return failure('This Autark runs without a screen, so it has no browser window for a meeting.');
     if (args.action === 'state') return json({ ok: true, ...((whole ? whole.bridges.state(whole.callId) : seats.state(me)) ?? { text: 'I am in no outside meeting.' }) });
-    if (whole && args.action === 'leave') return failure('The whole call is in that meeting, not only me: it leaves when the call ends or the meeting link is taken out of the settings.');
+    if (whole && args.action === 'leave' && whole.bridges.meetingOf(whole.callId)) return failure('The whole call is in that meeting, not only me: it leaves when the call ends or the meeting link is taken out of the settings.');
     if (whole && args.action === 'stop_sharing') { await whole.bridges.unshare(whole.callId); return json({ ok: true }); }
     if (args.action === 'leave') return json({ ok: true, left: await seats.leave(me) });
     if (args.action === 'stop_sharing') return json({ ok: true, ...await seats.unshare(me) });
@@ -123,7 +123,7 @@ const outside = defineTool<Args>({
     const text = linkOf(args, ctx);
     if (!text) return there ? json({ ok: true, ...there }) : failure("No meeting link: name one (link), or the person sets one in the meeting's settings.");
     const meeting = seatLink(outsideLinkOf(text) ?? text);
-    if (!meeting) return failure('This is no meeting link I can open: I take public https meeting links; for Google Meet, Microsoft Teams and Zoom the link of the meeting itself (Zoom with its meeting number, not a personal /my/ link).');
+    if (!meeting) return failure('This is no meeting link I can open: I take public https meeting links; for Google Meet and Microsoft Teams the link of the meeting itself. Zoom links are for people only.');
     const ours = whole?.bridges.state(whole.callId, meeting.url, true);
     if (ours) return ['joining', 'waiting', 'in'].includes(ours.phase) ? json({ ok: true, ...ours, note: 'The whole call goes there, me included: I need no seat of my own.' }) : failure(ours.text);
     const name = meetingName(meeting);

@@ -76,7 +76,9 @@ export function register(table: HandlerTable): void {
     const from = num(o, 'from', { min: 0 });
     const to = num(o, 'to', { min: 0 });
     if (to <= from || to - from > MAX_LIST_RANGE_MS) bad('to', 'a time after from (at most 62 days later)');
-    const list = calendarOf(ctx).list(actorOf(ctx).id, from, to);
+    const who = actorOf(ctx);
+    const all = calendarOf(ctx).list(who.id, from, to);
+    const list = { ...all, events: all.events.filter((row) => !row.meetingId || !who.others(row.meetingId)) }; // an agent: no invite-only meeting it is not in
     return ownCalendar(ctx) && !isSeat(ctx.services.db, 'ever') ? personalCalendar(ctx.services.host.app, list, from, to) : list;
   });
 

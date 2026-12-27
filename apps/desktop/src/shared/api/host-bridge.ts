@@ -72,7 +72,7 @@ export interface HostOps {
   /** MM7: before `ready` – the runtime puts a backup's data in, so main waits longer for `ready`. Answered by RuntimeHost. */
   'runtime.booting': { args: { reason: 'restore' }; result: { ok: true } };
   /** MM4: keyframes of a stored video (blob id) from main's hidden media analyzer window (main/media-analyzer.ts). */
-  'media.analyze': { args: { fileId: string; mime?: string; frames?: number; edge?: number }; result: Keyframes };
+  'media.analyze': { args: { fileId: string; mime?: string; frames?: number; edge?: number; startMs?: number; endMs?: number }; result: Keyframes };
   /** B-055: an agent works in the person's side browser (shared/model/side-browser.ts); answered by main/side-driver. Missing in main = 'unavailable'. */
   sideBrowser: { args: SideBrowserCall; result: SideBrowserResult };
   /** B-058 G6: a stored recording or video (blob id) decoded by main's media analyzer to 16 kHz mono PCM, from `startMs` for at most `maxMs` (AUDIO_DECODE_LIMITS). */

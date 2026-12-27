@@ -21,11 +21,11 @@ import { Icon } from '../lib/ui.tsx';
 import { Header, backCell, searchCell } from '../lib/header.tsx';
 import type { HeaderCell } from '../lib/header.tsx';
 import { messagesFor, route } from '../lib/store.ts';
-import { go, leaveSettings, navigate, settingsOriginBehind } from '../lib/router.ts';
+import { back, go, navigate, settingsOriginBehind } from '../lib/router.ts';
 import { platform } from '../lib/platform.ts';
 import { DESTINATIONS } from '../lib/vocab.ts';
 import { paletteOpen } from '../lib/shell-state.ts';
-import { feedbackCell } from '../feedback/cell.tsx';
+import { feedbackCells } from '../feedback/cell.tsx';
 import { workspaceAttention } from '../workspace/attention.ts';
 import { phonePaneOpen } from '../workspace/phone-pane.ts';
 import { chatSwipe, watchChatSwipe } from '../workspace/phone-swipe.ts';
@@ -70,7 +70,7 @@ function TopRow(props: { view: PhoneView }) {
   const { view } = props;
   const nav = view.header?.();
   const lead = !view.back ? undefined
-    : { ...backCell(leaveSettings), ...(view.back === 'settings' && !settingsOriginBehind(route.value) ? { label: 'All settings' } : {}) };
+    : { ...backCell(back), ...(view.back === 'settings' && !settingsOriginBehind(route.value) ? { label: 'All settings' } : {}) };
   // the update slot first: it takes no room while empty (mobile.css), and when an update arrives it opens left of
   // the magnifier – search and the profile keep their place at the caption controls, the title only gets shorter
   const desktop = platform === 'desktop';
@@ -78,7 +78,7 @@ function TopRow(props: { view: PhoneView }) {
   // screen's own cell beside the Browser one (Calls) leaves the plans out
   const crowded = !!nav?.cells?.length && (desktop || !!phonePane());
   const plans = lead || crowded ? [] : planCells();
-  const cells = [...(desktop ? [UPDATE] : []), nav?.search ? searchCell(nav.search) : PALETTE, ...(nav?.cells ?? []), ...(desktop || phonePane() ? [browserCell()] : []), feedbackCell(), ...plans, ...(lead ? [] : [SETTINGS]), PROFILE]; // pushed screens draw their own row (views.ts); a nav's own cells (Calls: New call) after its search
+  const cells = [...(desktop ? [UPDATE] : []), nav?.search ? searchCell(nav.search) : PALETTE, ...(nav?.cells ?? []), ...(desktop || phonePane() ? [browserCell()] : []), ...feedbackCells(), ...plans, ...(lead ? [] : [SETTINGS]), PROFILE]; // pushed screens draw their own row (views.ts); a nav's own cells (Calls: New call) after its search
   return <Header zone="phone" class="mobile-top" lead={lead} title={view.title} search={nav?.search} cells={cells} />;
 }
 
@@ -102,7 +102,7 @@ const replyPullCheck = {
 function PhonePane() {
   return (
     <section class="phone-pane" aria-label="Workspace" id="workspace">
-      <Header zone="phone" lead={{ ...backCell(() => { phonePaneOpen.value = false; }), label: 'Close browser' }} title="Browser" cells={[feedbackCell()]} />
+      <Header zone="phone" lead={{ ...backCell(() => { phonePaneOpen.value = false; }), label: 'Close browser' }} title="Browser" cells={feedbackCells()} />
       <StatusLine /> {/* the sheet covers the shell's own line: this one sits in its flow under its row, so the tabs stay free (task_73gq3c97) */}
       <WorkspacePane space={GLOBAL_SPACE} />
     </section>

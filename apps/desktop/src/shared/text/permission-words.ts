@@ -81,6 +81,7 @@ const SAY: Readonly<Record<SecuritySwitch, Say>> = {
   message: (s, name, text) => s.verb === 'show' ? `I want to show ${text} to everyone in a call.`
     : s.verb === 'join' ? `I want to join a ${text ? `${text} meeting` : 'meeting outside Autark'} as a guest.`
     : s.verb === 'share' ? `I want to share ${text} in a meeting outside Autark.`
+    : s.verb === 'link' && text === 'Zoom' ? 'I want to add a Zoom link to the chat for people to open. Autark calls and agents cannot join Zoom.'
     : s.verb === 'link' ? `I want to give a chat the link of ${text ? `a ${text} meeting` : 'a meeting outside Autark'}, so every call in that chat joins that meeting.`
     : name ? `I want to send a message to someone on ${name}.` : 'I want to send a message to someone.',
   publish: (_s, name) => name ? `I want to publish something on ${name}.` : 'I want to publish something.',

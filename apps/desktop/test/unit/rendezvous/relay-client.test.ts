@@ -12,7 +12,8 @@ import { EventEmitter } from 'node:events';
 import type WebSocket from 'ws';
 import { b64url, fingerprintOf, fromB64url, generateEd25519, rawPublic, signEd25519, verifyEd25519 } from '../../../src/runtime/devices/keys.ts';
 import { RelayClient } from '../../../src/runtime/devices/rendezvous/relay-client.ts';
-import { PAIR_INFO, boxText, helloText, newBox, openJson, sealJson, toBox, tunnelText, type Tunnel } from '../../../src/shared/link/index.ts';
+import type { FindBy } from '../../../src/runtime/devices/rendezvous/relay-shapes.ts';
+import { PAIR_INFO, TakenKeys, boxText, helloText, newBox, openJson, sealJson, toBox, tunnelText, type Tunnel } from '../../../src/shared/link/index.ts';
 import { silentLog } from '../devices/fakes.ts';
 
 class FakeWs extends EventEmitter {
@@ -284,6 +285,39 @@ test('identity-sync P1: the beat is echoed and counts as traffic; an address cha
   client.stop();
 });
 
+test('find: what the person gave narrows the search; the digits alone, held by several companies, find nobody', async () => {
+  const { client, sockets } = setup();
+  client.configure('ws://127.0.0.1:9');
+  sockets[0].frame({ t: 'challenge', v: 1, max: 2, n: 'abc' });
+  sockets[0].frame({ t: 'ready', fp: 'x', online: [] });
+  await drained(client);
+  const ask = async (by: FindBy | undefined, answer: Record<string, unknown>) => {
+    const found = client.find('811926419', undefined, by);
+    void found.catch(() => undefined);
+    await drained(client);
+    const { ref, ...frame } = sockets[0].sent.at(-1)!;
+    sockets[0].frame({ t: 'found', ref, entries: [], ...answer });
+    await drained(client);
+    return { frame, found };
+  };
+  for (const by of [{ company: 'k'.repeat(43) }, { bind: 'b'.repeat(22) }, { fp: 'f'.repeat(64) }]) {
+    const { frame, found } = await ask(by, { several: true });
+    assert.deepEqual(frame, { t: 'find', id: '811926419', ...by });
+    assert.deepEqual(await found, [], 'none of the one asked for: nobody, as from any server');
+  }
+  const keys = generateEd25519();
+  const box = (await newBox()).pub;
+  const plain = { pub: b64url(rawPublic(keys.publicKey)), box, boxSig: b64url(signEd25519(keys.privateKey, Buffer.from(boxText(box)))) }; // a device without a company certificate
+  for (const entries of [[], [plain]]) {
+    const { frame, found } = await ask(undefined, { several: true, entries });
+    assert.deepEqual(frame, { t: 'find', id: '811926419' });
+    await assert.rejects(found, { code: 'conflict', message: 'Several companies have these digits. Scan the QR code or use a join code.' }, `${entries.length} listed with it`);
+  }
+  assert.deepEqual(await (await ask(undefined, {})).found, []);
+  assert.deepEqual((await (await ask(undefined, { entries: [plain] })).found).map((entry) => [entry.pub, entry.cert]), [[plain.pub, undefined]]);
+  client.stop();
+});
+
 test('identity-sync P5: a v2 hello and update carry the company registration (certificate, users, removed); a server from before gets none', async () => {
   const { client, sockets } = setup();
   const cert = { body: { n: 1 }, sig: 's'.repeat(86) } as never;
@@ -311,4 +345,43 @@ test('identity-sync P5: a v2 hello and update carry the company registration (ce
   assert.equal(old.sockets[0].sent[0].v, 1, 'protocol 1 for a server that does not say max: 2');
   assert.equal('cert' in old.sockets[0].sent[0], false);
   old.client.stop();
+});
+
+test('a pairing message is answered once, however its key is spelled; a box that took its fill gets a successor with the next hello', async () => {
+  const { client, sockets, timers, pairs } = setup();
+  client.configure('ws://127.0.0.1:9');
+  const start = async (ws: FakeWs) => { ws.frame({ t: 'challenge', v: 1, n: 'n' }); ws.frame({ t: 'ready', fp: 'me', online: [] }); await drained(client); return ws.sent[0].box as string; };
+  const answerTo = async (ws: FakeWs, ref: number, e: string, c: string) => {
+    ws.frame({ t: 'pair', ref, from: 'c'.repeat(64), src: '0123456789abcdef', e, c });
+    await drained(client);
+    for (let i = 0; i < 50 && !ws.terminated && !ws.sent.some((frame) => frame.ref === ref); i++) await new Promise((resolve) => setTimeout(resolve, 5));
+    return ws.sent.find((frame) => frame.ref === ref);
+  };
+  const message = async (box: string) => { const { e, cipher } = await toBox(box, PAIR_INFO); return { e, c: await sealJson(cipher, { op: 'wellKnown' }) }; };
+  const box = await start(sockets[0]);
+  const one = await message(box);
+  assert.equal(typeof (await answerTo(sockets[0], 1, one.e, one.c))?.c, 'string');
+  assert.deepEqual(await answerTo(sockets[0], 2, one.e, one.c), { t: 'pairReply', ref: 2, error: 'stale' }, 'the same message again');
+  assert.deepEqual(await answerTo(sockets[0], 3, `${one.e}=`, one.c), { t: 'pairReply', ref: 3, error: 'stale' }, 'the same key, written differently');
+  assert.equal(pairs.length, 1);
+  const spoiled = await message(box);
+  assert.deepEqual(await answerTo(sockets[0], 4, spoiled.e, one.c), { t: 'pairReply', ref: 4, error: 'stale' }, 'does not open');
+  assert.equal(typeof (await answerTo(sockets[0], 5, spoiled.e, spoiled.c))?.c, 'string', 'what never opened did not use up its key');
+
+  (client as unknown as { taken: TakenKeys }).taken = new TakenKeys(1);
+  const last = await message(box);
+  const over = await message(box);
+  assert.equal(typeof (await answerTo(sockets[0], 6, last.e, last.c))?.c, 'string');
+  await answerTo(sockets[0], 7, over.e, over.c);
+  assert.equal(sockets[0].terminated, true, 'a full box ends its connection');
+  assert.equal(pairs.length, 3, 'and answers nothing more');
+  for (const ms of timers.delays()) timers.fire(ms);
+  assert.equal(sockets.length, 2);
+  const next = await start(sockets[1]);
+  assert.notEqual(next, box, 'the new connection brings a new box');
+  assert.deepEqual(await answerTo(sockets[1], 8, last.e, last.c), { t: 'pairReply', ref: 8, error: 'stale' }, 'an old message does not open at it');
+  const fresh = await message(next);
+  assert.equal(typeof (await answerTo(sockets[1], 9, fresh.e, fresh.c))?.c, 'string');
+  assert.equal(pairs.length, 4);
+  client.stop();
 });

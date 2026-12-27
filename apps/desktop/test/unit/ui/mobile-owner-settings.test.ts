@@ -26,12 +26,15 @@ test('profile/day UI follows owner, secure paired device and colleague boundarie
 });
 
 test('both settings views use the gate; host-window controls keep their desktop bridge', () => {
-  for (const name of ['ProfilePage.tsx', 'calendar-sources.tsx']) {
+  for (const name of ['PersonPrefs.tsx', 'calendar-sources.tsx']) {
     const source = readFileSync(new URL(`../../../src/ui/settings/${name}`, import.meta.url), 'utf8');
     assert.ok(source.includes('const locked = !canEditOwnerSettings()'), name);
     assert.ok(source.includes('settingsLockNote()'), name);
-    assert.ok(source.includes(name === 'ProfilePage.tsx' ? 'disabled={!canEditOwnerSettings()}' : 'disabled={locked}'), name);
+    assert.ok(source.includes('disabled={locked}'), name);
   }
+  // The own name is a field only with the right to change it (the profile menu's account view; no Profile page, 27.12.2026).
+  const account = readFileSync(new URL('../../../src/ui/shell/AccountView.tsx', import.meta.url), 'utf8');
+  assert.match(account, /if \(!canEditOwnerSettings\(\)\) return <><span class="profile-name">/);
   // Owner 12.11.: my secure phone changes the PC's login/tray behaviour too – since 19.12. on a page of its own, "Your PC"; a locked phone does not see them.
   const pc = readFileSync(new URL('../../../src/ui/settings/PcBehavior.tsx', import.meta.url), 'utf8');
   for (const key of ['openAtLogin', 'keepPcAwake', 'wakeForWork']) {
@@ -58,7 +61,7 @@ test('photo change needs profile authority plus small and chunked upload methods
     ]) { session.value = sessionInfo(table, scope); assert.equal(canUploadOwnerPhoto(), false); }
     session.value = sessionInfo(table, { kind: 'owner' });
     assert.equal(canUploadOwnerPhoto(), true);
-    const source = readFileSync(new URL('../../../src/ui/settings/ProfilePage.tsx', import.meta.url), 'utf8');
+    const source = readFileSync(new URL('../../../src/ui/settings/own-profile.tsx', import.meta.url), 'utf8');
     assert.ok(source.includes('...(canUploadOwnerPhoto() ? { change: pick } : {})'));
     assert.ok(source.includes('if (!canUploadOwnerPhoto()) return;'));
     assert.ok(source.includes('...(canEditOwnerSettings() ? { clear: '), 'remove only needs profile authority');

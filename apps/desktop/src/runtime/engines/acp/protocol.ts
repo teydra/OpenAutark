@@ -73,6 +73,14 @@ export function noticeKind(text: string): 'limit' | 'auth' | PlanRefusal | undef
   return undefined;
 }
 
+/** Whether the first part of a text may still grow into such a notice; once it cannot, no longer text of it can. */
+export function maybeNotice(text: string): boolean {
+  if (text.length > 1500) return false;
+  const lines = text.split('\n').map((line) => line.trimStart());
+  const last = lines.pop()!; // it may go on: "⚠" alone is a start
+  return lines.every((line) => !line || NOTICE_LINE.test(line)) && /^(\u26A0\uFE0F?(\s|$)|$)/.test(last);
+}
+
 /** The agent reports a used-up plan or a rate limit. */
 export function isLimitError(error: unknown): boolean {
   return error instanceof AcpRpcError && error.kind === 'remote' && LIMIT_TEXT.test(error.message);

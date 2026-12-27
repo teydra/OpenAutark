@@ -11,7 +11,7 @@ import { WorkforceError } from '../../../shared/errors.ts';
 import { SYSTEM_ID } from '../../../shared/ids.ts';
 import { isOutsideLeg, OUTSIDE_LEG, recordingNotice } from '../../../shared/model/call.ts';
 import { accessOf } from '../../../shared/model/meeting.ts';
-import { MEETING_NAMES, meetingLink, type BridgePeople, type MeetingPhase, type MeetingPicture, type MeetingSound } from '../../../shared/model/outside-meeting.ts';
+import { MEETING_NAMES, ZOOM_PERSON, meetingLink, type BridgePeople, type MeetingPhase, type MeetingPicture, type MeetingSound } from '../../../shared/model/outside-meeting.ts';
 import type { RuntimeServices } from '../../contracts.ts';
 import { rtcStun } from '../../devices/rendezvous/rtc.ts';
 import { callPeers, sendSignal } from '../call-peer.ts';
@@ -44,6 +44,7 @@ export interface BridgeDeps extends DoorDeps {
 
 /** What the people in the call read. */
 export function bridgeText(service: string, phase: MeetingPhase, words?: string, why?: string): string {
+  if (service === MEETING_NAMES.zoom && phase === 'refused') return 'This call is not in Zoom. ' + ZOOM_PERSON;
   const said = why ? ` (${why.replace(/\.$/, '')})` : words ? ` ${service} says: "${words}".` : '';
   const no = `This call is not in ${service}: the people there do not hear it.`;
   switch (phase) {
@@ -87,7 +88,7 @@ export class Bridges {
   /** The bridge of a call – with `url`: to exactly this meeting –, else undefined. `again`: one that failed or fell out tries once more. */
   state(callId: string, url?: string, again = false): BridgeState | undefined {
     const last = this.bridges.get(callId);
-    if (again && last?.over && last.meeting.url === url) { this.bridges.delete(callId); this.follow(last.conversationId, callId); }
+    if (again && last?.over && last.meeting.service !== 'zoom' && last.meeting.url === url) { this.bridges.delete(callId); this.follow(last.conversationId, callId); }
     const bridge = this.bridges.get(callId);
     if (!bridge || (url !== undefined && bridge.meeting.url !== url)) return undefined;
     const service = MEETING_NAMES[bridge.meeting.service];
@@ -133,6 +134,12 @@ export class Bridges {
     const bridge: Bridge = { id: randomUUID(), name: seatName(names), meeting, phase: 'joining', over: false, callId, conversationId, me: this.deps.log.who(OUTSIDE_LEG), inside: false, names, peers: [], inbox: [], abort: new AbortController() };
     this.bridges.set(callId, bridge); // taken before the last one goes: its leg's leaving is news of this chat and leads here again
     if (last) this.close(last);
+    if (meeting.service === 'zoom') {
+      bridge.over = true; // keep the reason and the link without opening a window, even on a retry
+      bridge.phase = 'refused';
+      this.tell(bridge);
+      return;
+    }
     this.deps.alone(callId, meeting.url);
     void this.run(bridge);
   }
@@ -198,7 +205,7 @@ export class Bridges {
     bridge.told = bridge.phase;
     const text = bridgeText(MEETING_NAMES[bridge.meeting.service], bridge.phase, bridge.words, bridge.why);
     try {
-      this.s.chats.send({ conversationId: bridge.conversationId, body: text, kind: 'status', silent: true, authorId: SYSTEM_ID, authorKind: 'system', mentions: [], meta: { status: { type: 'note', text, details: { callId: bridge.callId, outside: bridge.phase } } } });
+      this.s.chats.send({ conversationId: bridge.conversationId, body: text, kind: 'status', silent: true, authorId: SYSTEM_ID, authorKind: 'system', mentions: [], meta: { status: { type: 'note', text, details: { callId: bridge.callId, outside: bridge.phase, service: bridge.meeting.service } } } });
     } catch (error) { this.deps.warn('outside bridge: not told', { callId: bridge.callId, error: reason(error) }); }
   }
 

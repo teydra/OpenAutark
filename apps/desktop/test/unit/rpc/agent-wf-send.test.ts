@@ -38,6 +38,40 @@ test("an agent's wf send posts as the agent: its level and mentions, under its r
   assert.equal(idle.runId, undefined, 'no running turn: no run');
 });
 
+test("25.12.2026: an agent's wf send carries the marks of its text as chat.send does (shared/text/chat-marks.ts)", async (t) => {
+  const f = setup();
+  t.after(f.cleanup);
+  const chat = f.chats.create({ agentIds: ['ag_ava'], createdBy: 'human' });
+  const done = await f.ava.call<Message>('messages.send', { conversationId: chat.id, body: ':finished: The report is sent.' });
+  assert.deepEqual([done.body, done.meta.finished], ['✅ The report is sent.', true]);
+  assert.equal(f.chats.summary(chat.id).finished, true, 'the chat list shows the green sign');
+  const quiet = await f.ava.call<Message>('messages.send', { conversationId: chat.id, body: 'I read the numbers. Then I compare them.', silent: true });
+  assert.deepEqual([quiet.silent, quiet.meta.level], [true, 'quiet'], 'a silent message the agent chose: it folds');
+  for (const wrong of [{ body: ':finished: Sent.', silent: true }, { body: ':finished: Sent.\n\n```ui\n{"type":"choice","id":"next","question":"Shall I send the next one?","options":["Yes","No"]}\n```' }]) {
+    const before = f.chats.messages(chat.id, { limit: 20 }).length;
+    assert.equal((await f.ava.request('messages.send', { conversationId: chat.id, ...wrong })).error?.code, 'bad_request', wrong.body);
+    assert.equal(f.chats.messages(chat.id, { limit: 20 }).length, before, 'nothing was sent');
+  }
+});
+
+test("25.12.2026: a finished mark is refused while a to-do of the agent in that chat waits on the person", async (t) => {
+  const f = setup();
+  t.after(f.cleanup);
+  const chat = f.chats.create({ agentIds: ['ag_ava'], createdBy: 'human' });
+  const other = f.chats.create({ agentIds: ['ag_ava'], createdBy: 'human', title: 'Another room' });
+  await f.ava.call<Message>('messages.send', { conversationId: chat.id, body: 'The invoice run for October is ready: 14 invoices. With a yes I send them today.\n\n```ui\n{"type":"choice","id":"send","question":"Shall I send the October invoices today?","options":["Yes","No"],"todo":true}\n```' });
+  const todo = f.tasks.list({}).find((task) => task.assigneeKind === 'human');
+  assert.ok(todo, 'the rig: the block became a to-do');
+  const refused = await f.ava.request('messages.send', { conversationId: chat.id, body: ':finished: The report is sent.' });
+  assert.equal(refused.error?.code, 'bad_request');
+  assert.ok(refused.error!.message.includes(todo.id), refused.error!.message);
+  const there = await f.ava.call<Message>('messages.send', { conversationId: other.id, body: ':finished: The report is sent.' });
+  assert.equal(there.meta.finished, true, 'the open question stands in another chat');
+  f.tasks.finish(todo.id, { status: 'done', summary: 'Yes' }, 'human');
+  const now = await f.ava.call<Message>('messages.send', { conversationId: chat.id, body: ':finished: The invoices are sent.' });
+  assert.equal(now.meta.finished, true, 'answered: nothing is left');
+});
+
 test("04.12.2026: an ask block that would become the person's to-do without question and context comes back as a repair note", async (t) => {
   const f = setup();
   t.after(f.cleanup);

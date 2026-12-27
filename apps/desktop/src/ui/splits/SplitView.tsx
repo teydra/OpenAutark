@@ -20,7 +20,7 @@ import { useContextMenu } from '../lib/context-menu.tsx';
 import { keptPage } from '../lib/kept-page.ts';
 import { RpcError, errorText, rpc } from '../lib/rpc.ts';
 import { activity, agentName } from '../lib/store.ts';
-import { go } from '../lib/router.ts';
+import { back } from '../lib/router.ts';
 import { modelShortName } from '../lib/model-name.ts';
 import { time as clockTime } from '../lib/format.ts';
 import { RunItemList, holdRunsTopic, useRunItems } from '../team/run-items.tsx';
@@ -67,7 +67,7 @@ export function SplitView(props: { agentId: string; splitId: string }) {
   const title = split ? `${agentName(agentId)} · ${partOf(split)}` : agentName(agentId);
   return (
     <div class="agent-view split-view">
-      <Header zone="main" class="split-header" lead={backCell(() => go.agent(agentId))} title={split ? <TitleMenu name={title} sections={() => splitMenu(split)} /> : title} cells={phoneFeedbackCells()} />
+      <Header zone="main" class="split-header" lead={backCell(back)} title={split ? <TitleMenu name={title} sections={() => splitMenu(split)} /> : title} cells={phoneFeedbackCells()} />
       <div class="agent-scroll" {...keptPage}>
         <div class="agent-column" {...menu}>
           {found

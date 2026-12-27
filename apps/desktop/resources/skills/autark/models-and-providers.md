@@ -161,11 +161,10 @@ What a model takes: "takes in" in the model table and `models.list` says what re
 turn runs here, not what its maker's API could take. "sound" – it hears a recording a person sends (a voice message, an attached sound
 file), with tone, noise and music; without that word it reads only the words made from it. "pictures; sound on API key" – it hears only
 over that route. "text only" – it sees no images. "not known" (left out in `models.list`) – nobody has said yet whether it sees images.
-No model gets a video whole here: `media.view` gives its frames, its words and sound tags. A sound file that I or a colleague made, or
-that a brief names by its path, reaches no model as sound by itself, also none with "sound". So for a slip in it that only the ear finds
-(a wrong tone, a noise, a cut in the music) I use `media.listen`, whatever I run on: a connected model that hears judges the file, or a
-video's sound, for me. It takes a stored file by its id, not a path: what the media tools made is stored already. Any other file in
-the workspace I first post in my task's thread (`chat.send` with `files`, `quiet`); `chat.read` then shows its id.
+For a video, `media.view` gives frames, saved words and sound tags. To check timing, I pass `start` and `end` in seconds (up to 60 s
+apart). A model with pictures and sound gets that part’s frames and audio together. For any recording or video, `media.listen`
+asks a listening model about the sound, or returns local tags and words if none can listen. Both tools take a stored file id
+or a path on this PC, so I can check my render without posting it. A pay-per-use listener needs the stored id.
 
 How I think about the pick:
 

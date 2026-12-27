@@ -107,7 +107,8 @@ test('Settings Team: directory, Add, management and Back at desktop and phone wi
     await page.keyboard.press('Escape');
     await item('Archive').waitFor({ state: 'hidden' });
     await back(mobile);
-    await page.waitForURL(/#\/settings\/team$/);
+    // the screen before: the directory, under the address it was last opened with (the old link stays in history)
+    await page.waitForURL(/#\/settings\/(team|agents)$/);
     await add.waitFor();
 
     await go('#/team/person/human');

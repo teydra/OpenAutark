@@ -339,8 +339,16 @@ test('a paid voice renewed in its last five minutes does not tell the seat a sec
   assert.deepEqual(heard, ['soon', 'paid', 'soon'], 'a new call hears it again');
 });
 
+test('a Zoom link gives the agent a reason, without opening a window or starting a call', async (t) => {
+  const f = setup(t, [{ phase: 'in' }]);
+  const answer = await f.seats.join(f.ask({ meeting: meetingLink('https://zoom.us/j/81234567890')! }));
+  assert.equal(answer.phase, 'refused');
+  assert.match(answer.text, /Zoom blocks automated guests/);
+  assert.deepEqual([f.done(), f.chats, f.seats.state('ag_ava')], [[], [], undefined]);
+});
+
 test('joining while the old seat still leaves gives a new one, also in another meeting', async (t) => {
-  for (const link of [MEET, 'https://zoom.us/j/81234567890']) {
+  for (const link of [MEET, 'https://teams.live.com/meet/123456789']) {
     const f = setup(t, [{ phase: 'in' }]);
     const first = await f.seats.join(f.ask());
     const left = f.seats.leave('ag_ava');
@@ -392,6 +400,7 @@ test('the tool names what is missing or not allowed', async (t) => {
   createCalls(h.services as unknown as RuntimeServices);
   t.after(() => stopCalls(h.services));
   assert.match(String(await run({ action: 'join' })), /No meeting link/);
+  assert.match(String(await run({ action: 'join', link: '81234567890' })), /Zoom blocks automated guests/);
   assert.match(String(await run({ action: 'join', link: MEET, call: 'call_other' })), /No running call call_other that I am part of/);
   for (const link of ['http://example.com/x', 'https://localhost/x', 'https://192.168.0.1/room']) assert.match(String(await run({ action: 'join', link })), /no meeting link I can open/, link);
   assert.match(String(await run({ action: 'share', screen: 0, window: 'Word' })), /one of screen, window or area/);

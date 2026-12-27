@@ -5,7 +5,7 @@
 
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { World, settle } from './rig.ts';
+import { acceptOn, World, settle } from './rig.ts';
 
 async function companyOf() {
   const world = new World({ realNumbers: true });
@@ -19,7 +19,7 @@ test('real numbers – a My ID join: the new PC is device 2 of user 1 here and t
   const b = await world.add('Beta', 'http://10.0.0.2:47812', { setUp: false });
   assert.deepEqual(b.numbers.self(), { user: 1, device: 1 }, 'before: its own company of one');
   await world.ask(b, a.company.ids().myId!);
-  a.remote.decide(a.remote.state().incoming[0].id, true);
+  acceptOn(a, a.remote.state().incoming[0].id);
   await settle(20);
   assert.equal(b.remote.state().outgoing?.status, 'accepted');
   assert.deepEqual(b.numbers.self(), { user: 1, device: 2 });
@@ -33,7 +33,7 @@ test('real numbers – a Company ID join: the new person is a user with the next
   const { world, a } = await companyOf();
   const b = await world.add('Beta', 'http://10.0.0.2:47812', { setUp: false });
   await world.ask(b, a.company.ids().companyId!, 'Bea');
-  a.remote.decide(a.remote.state().incoming[0].id, true);
+  acceptOn(a, a.remote.state().incoming[0].id);
   await settle(20);
   assert.equal(b.remote.state().outgoing?.status, 'accepted');
   const bea = a.numbers.users().find((user) => user.name === 'Bea')!;
@@ -50,14 +50,14 @@ test("real numbers – a member's device accepts that member's next device (My I
   const { world, a } = await companyOf();
   const b = await world.add('Beta', 'http://10.0.0.2:47812', { setUp: false });
   await world.ask(b, a.company.ids().companyId!, 'Bea');
-  a.remote.decide(a.remote.state().incoming[0].id, true);
+  acceptOn(a, a.remote.state().incoming[0].id);
   await settle(20);
   assert.deepEqual(b.numbers.self(), { user: 2, device: 2 });
   assert.deepEqual([b.numbers.user(2)?.role, b.numbers.user(2)?.status], ['member', 'active'], "its own user, though the company's record of it is on Alpha");
   a.off = true;
   const d = await world.add('Delta', 'http://10.0.0.4:47812', { setUp: false });
   await world.ask(d, b.company.ids().myId!);
-  await b.remote.decide(b.remote.state().incoming[0].id, true);
+  await acceptOn(b, b.remote.state().incoming[0].id);
   await settle(20);
   assert.equal(d.remote.state().outgoing?.status, 'accepted', d.remote.state().outgoing?.reason);
   assert.deepEqual(d.numbers.self(), { user: 2, device: 3 }, "Bea's second device");
@@ -68,13 +68,13 @@ test("real numbers – a member's device accepts a new member's PC (Company ID):
   const companyId = a.company.ids().companyId!;
   const b = await world.add('Beta', 'http://10.0.0.2:47812', { setUp: false });
   await world.ask(b, companyId, 'Bea');
-  a.remote.decide(a.remote.state().incoming[0].id, true);
+  acceptOn(a, a.remote.state().incoming[0].id);
   await settle(20);
   assert.deepEqual(b.numbers.self(), { user: 2, device: 2 }, "Beta is Bea's – a member's device");
   a.off = true; // Charlie finds only Bea's device, which accepts; Charlie named the new member
   const c = await world.add('Charlie', 'http://10.0.0.3:47812', { setUp: false });
   await world.ask(c, companyId, 'Cid');
-  await b.remote.decide(b.remote.state().incoming[0].id, true);
+  await acceptOn(b, b.remote.state().incoming[0].id);
   await settle(20);
   assert.equal(c.remote.state().outgoing?.status, 'accepted', c.remote.state().outgoing?.reason);
   const cid = b.numbers.users().find((user) => user.name === 'Cid')!;
@@ -97,12 +97,12 @@ test('real numbers – a third device accepted by the second is taken by the fir
   const companyId = a.company.ids().companyId!;
   const b = await world.add('Beta', 'http://10.0.0.2:47812', { setUp: false });
   await world.ask(b, a.company.ids().myId!);
-  a.remote.decide(a.remote.state().incoming[0].id, true);
+  acceptOn(a, a.remote.state().incoming[0].id);
   await settle(20);
   a.off = true;
   const c = await world.add('Charlie', 'http://10.0.0.3:47812', { setUp: false });
   await world.ask(c, companyId, 'Cid');
-  b.remote.decide(b.remote.state().incoming[0].id, true);
+  acceptOn(b, b.remote.state().incoming[0].id);
   await settle(20);
   assert.equal(c.remote.state().outgoing?.status, 'accepted');
   assert.deepEqual(c.numbers.self(), { user: 2, device: 3 });

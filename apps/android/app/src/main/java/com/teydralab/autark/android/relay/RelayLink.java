@@ -2,8 +2,8 @@
 // own device key and the PCs it pins (B-078: every PC of the company it belongs to, in the order the app keeps them);
 // identity-sync P5: with protocol 2 when the server offers it (`max` ≥ 2) and the phone has its company certificate, so
 // the server shows it every device of its company (Presence: pinned PCs and those "mates", each checked) –, presence,
-// finding the devices of a company by a code (a Company ID or My ID, each entry's certificate checked – Proofs) or a wake
-// helper by its key, sealed pairing requests and tunnels it opens –
+// finding the devices of a company by a code (a Company ID or My ID, each entry's certificate checked – Proofs – and only
+// those of the company meant: PairTarget) or a wake helper by its key, sealed pairing requests and tunnels it opens –
 // mirroring the PC side (rendezvous/relay-client.ts). B-084: every frame counts as traffic (the server's pings too); a
 // connection silent for 65 s ends, probe() asks one whether it still lives (Probe: late after 2 s, ended after 5 s), and a dead
 // one is killed. 25.12.2026: a connect beside a late link can be taken back until its registration went out (takeBack).
@@ -84,6 +84,9 @@ public final class RelayLink implements WebSocketClient.Listener {
         public final Proofs.Cert cert;
         Found(String fingerprint, byte[] publicKey, String box, Proofs.Cert cert) { this.fingerprint = fingerprint; this.publicKey = publicKey; this.box = box; this.cert = cert; }
     }
+
+    /** The meeting server answers, but wants fewer requests: this connection stands, only a rest helps. */
+    static final class Busy extends IOException { Busy(String message) { super(message); } }
 
     /** An answer somebody waits for; `wants`: the only kind that counts beside an error (null: any). */
     private static final class Asked extends CompletableFuture<Map<String, Object>> {
@@ -241,16 +244,26 @@ public final class RelayLink implements WebSocketClient.Listener {
 
     /** The devices that accept requests under this code (a Company ID or My ID, P5): box signed by the device's key, its
      *  certificate signed by the company key for that key and proving the code (Proofs.proves) – entries without one are
-     *  devices from before and skipped; for a My ID that person's own devices come before the CEOs' devices answering for it. */
-    public List<Found> find(String code) throws IOException {
+     *  devices from before and skipped; for a My ID that person's own devices come before the CEOs' devices answering for it.
+     *  With the company's key only that company's devices count, whatever else has these digits; digits that several
+     *  companies have ask for the key (a server from before several sends their devices together). */
+    public List<Found> find(PairTarget target) throws IOException {
+        Map<String, Object> query = Json.map("t", "find", "id", target.digits);
+        if (target.companyKey != null) query.put("company", target.companyKey);
+        Map<String, Object> reply = ask(query, 10_000);
+        boolean several = Boolean.TRUE.equals(reply.get("several"));
+        String company = target.companyKey;
         List<Found> own = new ArrayList<>(), others = new ArrayList<>();
-        for (Map<String, Object> entry : entries(code)) {
+        for (Map<String, Object> entry : entries(reply)) {
             byte[] key = signedKey(entry);
-            Proofs.Cert cert = Proofs.proves(entry, Json.str(entry, "pub"), code);
+            Proofs.Cert cert = Proofs.proves(entry, Json.str(entry, "pub"), target.digits);
             if (cert == null) continue;
+            if (company == null) company = cert.company;
+            if (!company.equals(cert.company)) { several = true; continue; }
             long as = Proofs.n(entry.get("as"));
             (as == 0 || as == cert.user ? own : others).add(new Found(Crypto.fingerprint(key), key, Json.str(entry, "box"), cert));
         }
+        if (several && target.companyKey == null) throw new IOException(PairTarget.SEVERAL);
         own.addAll(others);
         return own;
     }
@@ -259,13 +272,13 @@ public final class RelayLink implements WebSocketClient.Listener {
      *  registers without a certificate) – or null when it is not there. */
     public Found findKey(byte[] key) throws IOException {
         String fp = Crypto.fingerprint(key);
-        for (Map<String, Object> entry : entries(Crypto.remoteId(fp))) if (java.util.Arrays.equals(signedKey(entry), key)) return new Found(fp, key, Json.str(entry, "box"), null);
+        for (Map<String, Object> entry : entries(ask(Json.map("t", "find", "id", Crypto.remoteId(fp), "fp", fp), 10_000))) if (java.util.Arrays.equals(signedKey(entry), key)) return new Found(fp, key, Json.str(entry, "box"), null);
         return null;
     }
 
     /** A find's entries (at most 4) whose box their own key signed. */
-    private List<Map<String, Object>> entries(String id) throws IOException {
-        Object entries = ask(Json.map("t", "find", "id", id), 10_000).get("entries");
+    private static List<Map<String, Object>> entries(Map<String, Object> reply) {
+        Object entries = reply.get("entries");
         List<Map<String, Object>> out = new ArrayList<>();
         if (entries instanceof List) for (Object item : (List<?>) entries) if (item instanceof Map && out.size() < 4 && signedKey(cast(item)) != null) out.add(cast(item));
         return out;
@@ -283,17 +296,21 @@ public final class RelayLink implements WebSocketClient.Listener {
     public Map<String, Object> request(Found pc, Object body, long timeoutMs) throws IOException {
         byte[][] eph = Crypto.x25519Pair();
         byte[] boxRaw = Crypto.fromB64url(pc.box);
-        byte[] okm = Crypto.hkdf(Crypto.x25519(eph[0], boxRaw), Crypto.concat(eph[1], boxRaw), PAIR_INFO, 64);
+        byte[] shared;
+        try { shared = Crypto.x25519(eph[0], boxRaw); } catch (IllegalArgumentException weak) { throw new IOException("The other device's key cannot be used.", weak); }
+        byte[] okm = Crypto.hkdf(shared, Crypto.concat(eph[1], boxRaw), PAIR_INFO, 64);
         byte[] toOwner = java.util.Arrays.copyOfRange(okm, 0, 32);
         byte[] toOpener = java.util.Arrays.copyOfRange(okm, 32, 64);
         String sealed = Crypto.b64url(Crypto.seal(toOwner, 0, Crypto.utf8(Json.write(body))));
         Map<String, Object> reply = ask(Json.map("t", "pair", "to", pc.fingerprint, "e", Crypto.b64url(eph[1]), "c", sealed), timeoutMs);
         if (reply.get("error") instanceof String) throw new IOException(refusal(String.valueOf(reply.get("error"))));
         String c = Json.str(reply, "c");
-        byte[] raw = c == null ? null : Crypto.fromB64url(c);
-        byte[] plain = raw == null ? null : Crypto.open(toOpener, 0, raw, 0, raw.length);
-        if (plain == null) throw new IOException("The reply could not be opened.");
-        return Json.object(new String(plain, java.nio.charset.StandardCharsets.UTF_8));
+        try {
+            byte[] raw = c == null ? null : Crypto.fromB64url(c);
+            byte[] plain = raw == null ? null : Crypto.open(toOpener, 0, raw, 0, raw.length);
+            if (plain != null) return Json.object(new String(plain, java.nio.charset.StandardCharsets.UTF_8));
+        } catch (IllegalArgumentException unreadable) { /* the same answer for the person */ }
+        throw new IOException("The reply could not be opened.");
     }
 
     /** A tunnel to the pinned PC (or device of the company) `fp`; the opener's ephemeral key is signed with this phone's device key. */
@@ -375,7 +392,7 @@ public final class RelayLink implements WebSocketClient.Listener {
             if ("error".equals(reply.get("t"))) {
                 String code = String.valueOf(reply.get("code"));
                 if ("quota".equals(code)) events.limit(System.currentTimeMillis());
-                throw new IOException(refusal(code));
+                throw "rate_limited".equals(code) ? new Busy(refusal(code)) : new IOException(refusal(code));
             }
             return reply;
         } catch (InterruptedException error) {
@@ -395,7 +412,7 @@ public final class RelayLink implements WebSocketClient.Listener {
         if ("unavailable".equals(code) || "offline".equals(code) || "not-found".equals(code))
             return "This device is not online right now. Try again in a moment, or open Autark on another device of the company.";
         if ("quota".equals(code)) return limitText(limitEnds(System.currentTimeMillis())); // Konrad #1425: the reason and its end, never "(quota)"
-        return "The meeting server could not complete this (" + code + "). Try again in a moment.";
+        return "The meeting server could not complete this" + (code != null && code.matches("[a-z]{1,12}([-_][a-z]{1,12})?") ? " (" + code + ")" : "") + ". Try again in a moment.";
     }
 
     private void sendJson(Map<String, Object> frame) {
