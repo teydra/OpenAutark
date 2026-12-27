@@ -17,6 +17,7 @@ import { allowedScope } from '../../../src/runtime/rpc/table.ts';
 import { companyChat, isCeo, readsTask } from '../../../src/runtime/people/access.ts';
 import { keepLine, threadEvent, threadOf } from '../../../src/runtime/tasks/thread.ts';
 import { chatSection } from '../../../src/shared/text/chat-sections.ts';
+import { LINE_ELSEWHERE } from '../../../src/shared/model/kept-line.ts';
 import { personRights } from '../../../src/runtime/people/events.ts';
 import { PersonTokens } from '../../../src/runtime/people/tokens.ts';
 import { Org } from '../../../src/runtime/org/service.ts';
@@ -98,6 +99,23 @@ test('a CEO who opens a room of agents only looks in: no member, still theirs, a
   await ben.client.call('chats.thread', { taskId: work.id });
   assert.deepEqual(r.chats.members(work.id).filter((one) => one.kind === 'human').map((one) => one.memberId), [ben.person.id], 'a member still joins their own task');
 });
+
+for (const [how, change] of [['a second agent joins', { add: ['ag_manager'] }], ['the owner leaves', { remove: ['human'] }]] as const) {
+  test(`the owner's room with one agent opens to a CEO when ${how}: his words kept there from his own chat do not`, async (t) => {
+    const { r, ceo } = await withCeo();
+    t.after(() => r.cleanup());
+    const mine = r.chats.create({ agentIds: ['ag_research'], createdBy: 'human', title: '' });
+    const said = r.chats.send({ conversationId: mine.id, authorId: 'human', body: 'Only between us: the red one' });
+    const task = r.tasks.create({ title: 'Paint the van', assigneeKind: 'agent', assigneeId: 'ag_research', createdBy: 'human' });
+    assert.equal(keepLine(r.services, task.id, said), true, 'nobody else reads the room: whole');
+    assert.equal(companyChat(r.db, task.id), false);
+    await r.owner.call('chats.members', { id: task.id, ...change });
+    assert.equal(companyChat(r.db, task.id), true, 'the rig: now every CEO reads it');
+    const seen = JSON.stringify(await ceo.call('messages.list', { conversationId: task.id }));
+    assert.equal(seen.includes('the red one'), false);
+    assert.ok(seen.includes(LINE_ELSEWHERE), 'its link stays');
+  });
+}
 
 const CEO_ONLY = ['agents.archive', 'agents.create', 'agents.instructions', 'agents.newPortrait', 'agents.restore', 'agents.templates', 'agents.update', 'agents.voices',
   'people.remove', 'people.removeDevice', 'people.revoke', 'people.save'];

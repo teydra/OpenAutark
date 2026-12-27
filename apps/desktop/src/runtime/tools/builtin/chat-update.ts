@@ -21,7 +21,8 @@
 //    agents; never a default 1:1 (K1: the one chat of its pair, the person's to hide) or a chat with colleagues or outside
 //    members (they could not write there any more); one quiet line names the agent.
 //    With asked: true (the person asked for it) also the person's own chat, and in Trust AI mode (CEO 21.12.2026) one
-//    with colleagues or outside members – by this company's own agent alone; archive false brings a chat back.
+//    with colleagues or outside members – by this company's own agent alone; archive false brings a chat back, also one
+//    with a person in it that is only hidden from the list.
 //  - pinned, muted: the person's list and notifications, when they ask for it (owner 17.12.2026: the agents do this, the
 //    chat's right-click menu is gone).
 //  - keep: how long the chat keeps its messages (chat/old-lines.ts) – with a person in it on their wish (asked), in a room of
@@ -36,6 +37,7 @@ import { WorkforceError } from '../../../shared/errors.ts';
 import { HUMAN_ID } from '../../../shared/ids.ts';
 import { KEEP_TIMES, REPLY_MODES, type Conversation, type KeepTime, type Member, type ReplyMode } from '../../../shared/model/chat.ts';
 import type { TaskStatus } from '../../../shared/model/tasks.ts';
+import { hiddenWithPerson } from '../../../shared/text/chat-sections.ts';
 import { DIRECT_STAYS_TWO } from '../../chat/members-change.ts';
 import { setParent } from '../../chat/children.ts';
 import { replyModeOf, setReplyMode } from '../../chat/reply-modes.ts';
@@ -196,7 +198,7 @@ function keepFor(ctx: ToolContext, chat: Conversation, keep: KeepTime, asked: bo
 
 function archive(ctx: ToolContext, chat: Conversation, on: boolean, asked: boolean): Step {
   if (!on) {
-    if (chat.archivedAt === undefined) return { note: 'This chat is not archived.' };
+    if (chat.archivedAt === undefined && !hiddenWithPerson({ settings: chat.settings, members: ctx.services.chats.members(chat.id) })) return { note: 'This chat is not archived.' };
     ctx.services.chats.unarchive(chat.id);
     return { done: { archived: false } };
   }

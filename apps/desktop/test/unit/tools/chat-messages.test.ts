@@ -181,6 +181,12 @@ test('chat.update archive never takes the person\'s chat its agent leads, a defa
   const back = h.chats.get(persons.id)!;
   assert.deepEqual([back.archivedAt, back.pinned, back.settings.notifications], [undefined, true, 'off']);
 
+  assert.match((await h.run('ag_ava', 'chat.update', { chat: persons.id, archive: false })).text, /not archived/);
+  // One with the person in it that is only hidden from the list stands under Archive for them: it comes back the same way.
+  const hidden = h.chats.create({ title: 'Notes', agentIds: ['ag_ava', 'ag_ben'], humans: true, createdBy: 'ag_ava', settings: { hiddenFromList: true } });
+  const shown = await h.run('ag_ava', 'chat.update', { chat: hidden.id, archive: false });
+  assert.deepEqual([shown.failed, /not archived/.test(shown.text), h.chats.get(hidden.id)!.settings.hiddenFromList], [false, false, undefined], shown.text);
+
   // K1: a default 1:1 – the person's, a colleague's one the agent opened, two agents' – stays findable.
   h.db.run(`INSERT INTO people (id, name, status, scopes, created_at, updated_at) VALUES (?, 'Anna Berg', 'active', '{"spaces":"all"}', 0, 0)`, [ANNA]);
   const directs = [

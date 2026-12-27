@@ -22,7 +22,6 @@ import type { RuntimeServices } from '../contracts.ts';
 import { direct } from '../rpc/handlers/chat-files.ts';
 import { attachmentsOf, levelOf } from '../rpc/handlers/messages.ts';
 import { actorOf, readerDevice, type Actor } from '../rpc/actor.ts';
-import { keepQuotesFor } from '../tasks/thread.ts';
 import { bad, id, ids, input, onlyKeys, optBool, optId, optIds, optMemberIds, optText, text, type Obj } from '../rpc/params.ts';
 import type { HandlerContext, HandlerTable } from '../rpc/table.ts';
 import { activePerson } from './repo.ts';
@@ -108,10 +107,7 @@ export function registerPersonChats(table: HandlerTable): void {
       if (own && !named[index]) file.name = uploadNameIn(ctx.services.db, person.id, file.fileId, chat.id) ?? file.name;
     });
     if (!body.trim() && !attachments.length) bad('body', 'text or an attachment');
-    if (!member) { // F13: a CEO writing in a company chat joins it
-      keepQuotesFor(ctx.services, chat.id, [person.id]);
-      ctx.services.chats.setMembers(chat.id, { add: [person.id] }, person.id);
-    }
+    if (!member) ctx.services.chats.setMembers(chat.id, { add: [person.id] }, person.id); // F13: a CEO writing in a company chat joins it
     const replyTo = optId(o, 'replyTo');
     const quoted: Message | undefined = replyTo ? ctx.services.chats.message(replyTo) : undefined;
     // Use only the server-owned, token-backed scope that actorOf checked. Tokenless

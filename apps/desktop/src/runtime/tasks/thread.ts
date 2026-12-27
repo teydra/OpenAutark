@@ -3,7 +3,7 @@
 // the same id and sync merges the rows. Members: the people the task concerns (owner, maker or giver), its agent owner
 // as lead, and the agents that made or gave it; a person's to-do naming no agent has their assistant as lead. Each
 // later call adds who is missing and makes the current owner lead – nobody is removed. Late joiners read the whole
-// history, except a person's line quoted from a chat they do not read (keepQuotesFor). It is no list row, named by its
+// history, except a person's line quoted from a chat they do not read (chat/kept-quotes.ts). It is no list row, named by its
 // task; a person's line there wakes the owner with the task. Event lines are quiet status lines.
 // "Is this a task's room?" is "is there a task with this id?" (isTaskRoom). A task's work happens in its room
 // (roomFor); a part has no room of its own – its lines go into its top task's room (roomOf), each carrying the part's
@@ -12,6 +12,7 @@
 // and removing a thread. Never: changes the task or takes anyone out of its thread.
 
 import { taskDoneNewsSql } from '../chat/task-done-news.ts';
+import { keepQuotesFor, readQuote, type KeptQuote } from '../chat/kept-quotes.ts';
 import { WorkforceError } from '../../shared/errors.ts';
 import { HUMAN_ID, SYSTEM_ID } from '../../shared/ids.ts';
 import { excerpt } from '../../shared/text/chat-names.ts';
@@ -158,27 +159,13 @@ export function roomFor(s: ThreadDeps, task: Pick<Task, 'id' | 'parentId'>, agen
 
 /**
  * Adds the members `wanted` that are missing and makes `lead` the lead – quietly (the event line says it). A person who
- * joins never reads a line quoted here from a chat they do not read: that line keeps only its link (keepQuotesFor).
+ * joins never reads a line quoted here from a chat they do not read: that line keeps only its link (chat/kept-quotes.ts).
  */
 function settle(s: ThreadDeps, chat: Conversation, wanted: string[], lead: string | undefined, by: string): void {
   const members = s.chats.members(chat.id);
   const missing = wanted.filter((id) => !members.some((member) => member.memberId === id && !member.leftAt));
   const leads = lead !== undefined && !members.some((member) => member.memberId === lead && member.role === 'lead');
-  keepQuotesFor(s, chat.id, missing);
   if (missing.length || leads) s.chats.setMembers(chat.id, { add: missing, ...(lead ? { lead } : {}) }, by, { quiet: true });
-}
-
-/** A person's line kept in a thread (tools/builtin/tasks-util.ts keepPersonLine): where, which line, whose, when. */
-export interface KeptQuote { conversationId: string; messageId: string; seq: number; authorId: string; at: number }
-
-/** Every one of `people` reads the line `quote` names in the chat it was written in (the owner reads every chat). */
-export function readQuote(s: Pick<RuntimeServices, 'db' | 'chats'>, people: readonly string[], quote: Pick<KeptQuote, 'conversationId' | 'at'>): boolean {
-  const chat = s.chats.get(quote.conversationId);
-  return people.every((id) => {
-    if (id === HUMAN_ID) return true;
-    const access = chat ? chatAccess(s.db, id, chat) : undefined;
-    return access !== undefined && typeof quote.at === 'number' && quote.at >= access.from;
-  });
 }
 
 /**
@@ -198,22 +185,6 @@ export function keepLine(s: ThreadDeps, taskId: string, line: Pick<Message, 'id'
     whole = readQuote(s, [...people, ...ceosReading(s.db, room)], quote);
   } catch { whole = false; }
   return Boolean(threadEvent(s, taskId, { type: 'note', text: whole ? line.body : LINE_ELSEWHERE, details: { taskId, quote } })) && whole;
-}
-
-/**
- * Before the people among `joining` read the thread: each line quoted there whole from a chat one of them does not read
- * gives way to its link-only line (same quote, LINE_ELSEWHERE) – its words stay where they were written (R1.1).
- */
-export function keepQuotesFor(s: Pick<ThreadDeps, 'db' | 'chats'>, threadId: string, joining: readonly string[]): void {
-  const people = joining.filter((id) => isPersonId(id));
-  if (!people.length) return;
-  for (const line of s.chats.messages(threadId, { limit: 500 })) {
-    const status = line.kind === 'status' ? line.meta.status : undefined;
-    const quote = status?.details?.quote as KeptQuote | undefined;
-    if (!status || !quote || status.text === LINE_ELSEWHERE || readQuote(s, people, quote)) continue;
-    s.chats.removeMessage(line.id, SYSTEM_ID);
-    s.chats.status(threadId, { ...status, text: LINE_ELSEWHERE }, { authorId: line.authorId, taskId: line.taskId ?? threadId });
-  }
 }
 
 /**

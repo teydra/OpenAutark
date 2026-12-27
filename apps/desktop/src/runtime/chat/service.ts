@@ -38,6 +38,7 @@ import { deleteMessage, demoteMessage, editMessage, retitle } from './message-ed
 import { pickLead } from './lead.ts';
 import { reminderHolder } from './group-wake.ts';
 import { changeMembers } from './members-change.ts';
+import { keepQuotesFor, newReaders } from './kept-quotes.ts';
 import { mentionCandidates } from './mentions.ts';
 import { agentBody, forColleaguesOnly, isGroupChat, postAgentMessage, quietUnlessPerson, type AnswerFinal } from './publish-message.ts';
 import { completeWrittenPaths } from './written-paths.ts';
@@ -135,6 +136,7 @@ export class ChatServiceImpl implements ChatService {
     const before = this.convs.members(id);
     const leadBefore = before.find(m => m.role === 'lead')?.memberId;
     const changed = changeMembers({ db: this.s.db, convs: this.convs, org: this.s.org, nameOf: (memberId) => this.nameOf(memberId) }, conversation, change, by, this.s.clock.now());
+    keepQuotesFor({ db: this.s.db, chats: this }, id, newReaders(this.s.db, id, before, this.convs.members(id))); // before anything tells them of the chat
     if (this.s.wakes) reminderHolder({ chats: this, wakes: this.s.wakes }, id, before); // the pending nudge follows the lead, and leaves with no one
     const lines = options.quiet ? [] : changed; // a task's thread: its event line says it (tasks/thread.ts)
     const lead = this.convs.members(id).find(m => m.role === 'lead')?.memberId;
