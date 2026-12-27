@@ -200,5 +200,48 @@
     "places": true,
     "final": true,
     "tasksDestination": true
+  },
+  {
+    "words": "Gestern habe ich dem Handy gesagt Ruf Thomas an. Und es hat jemand anderen angerufen.",
+    "final": false,
+    "places": true,
+    "tasksDestination": true,
+    "look": "reported-28-1",
+    "job": 0
+  },
+  {
+    "words": "Gestern habe ich dem Handy gesagt. Uf Thomas an. und es hat jemand anderen angerufen.",
+    "final": false,
+    "places": true,
+    "tasksDestination": true,
+    "locked": true,
+    "look": "reported-29-2",
+    "job": 1
+  },
+  {
+    "words": "Yesterday, I told the phone. Call Thomas. And it called somebody else.",
+    "final": false,
+    "places": true,
+    "tasksDestination": true,
+    "look": "reported-30-1",
+    "job": 2
+  },
+  {
+    "words": "Hey, I talked yesterday. I told the phone, call Thomas, and it called somebody else.",
+    "final": false,
+    "places": true,
+    "tasksDestination": true,
+    "called": true,
+    "look": "reported-30-2",
+    "job": 3
+  },
+  {
+    "words": "Yesterday I told the phone, call Thomas. And I called somebody else.",
+    "final": false,
+    "places": true,
+    "tasksDestination": true,
+    "locked": true,
+    "look": "reported-31-1",
+    "job": 0
   }
 ]

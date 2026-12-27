@@ -24,7 +24,9 @@ const NOW = wallTime('2026-12-22', 21 * 60 + 40, ZONE);
 const local = (at) => { const wall = wallOf(at, ZONE); return `${wall.date}T${String(Math.floor(wall.minutes / 60)).padStart(2, '0')}:${String(wall.minutes % 60).padStart(2, '0')}`; };
 
 const began = Date.now();
+let proposalEvents;
 function log(line) {
+  if (proposalEvents && /^(?:MODEL|STANDIN|CLOSING|RIG) /.test(line)) proposalEvents.push(line);
   const text = `${((Date.now() - began) / 1000).toFixed(2)} ${line}`;
   console.log(text);
   appendFileSync(out + '/calls.txt', `${Date.now()} ${line}\n`);
@@ -37,7 +39,7 @@ const agents = {
   maier: { name: 'Anna Maier', role: 'travel' }, tester: { name: 'Tester', role: 'tests the phone app' },
 };
 const chat = (id, title, members, extra = {}) => ({
-  id, chatRef: 'proof:' + id, title, displayTitle: title, unread: 0, openTasks: 0, updatedAt: 1, lastMessageAt: 1, kind: 'direct',
+  id, chatRef: 'proof:' + id, settings: {}, title, displayTitle: title, unread: 0, openTasks: 0, updatedAt: 1, lastMessageAt: 1, kind: 'direct',
   members: [{ memberId: 'human', kind: 'human' }, ...members.map((memberId) => ({ memberId: 'ag_' + memberId, kind: 'agent' }))], ...extra,
 });
 const chats = [
@@ -123,7 +125,7 @@ const closingBy = (by, look) => async (ask) => {
   log('CLOSING ' + JSON.stringify({ look, asked: true, words: ask.words }));
   try {
     const { closing, ms, refused } = await reader('/read?closing=1' + (ask.draft ? '&draft=1' : ''), JSON.stringify(request), 'application/json', TOTAL_MS, by);
-    log('CLOSING ' + JSON.stringify({ look, order: closing?.order ?? null, place: closing?.place?.id, words: closing?.words, sure: closing?.sure, ms, refused }));
+    log('CLOSING ' + JSON.stringify({ look, order: closing?.order ?? null, late: Date.now() >= by, place: closing?.place?.id, words: closing?.words, sure: closing?.sure, ms, refused }));
     return Date.now() < by ? closing ?? undefined : undefined;
   } catch {
     log('CLOSING ' + JSON.stringify({ look, failed: true }));
@@ -187,12 +189,22 @@ if (lang === 'replay') {
   for (const { job, look, forced, ...ask } of cases) {
     if (Number(process.env.JOB) !== job) continue;
     standin = forced ? { tell: 'thomas', has: 'Montag' } : undefined;
+    proposalEvents = [];
     const called = [], by = Date.now() + TOTAL_MS;
     const track = (read) => (a) => { const p = read(a); called.push(p); return p; };
     const proposed = await spokenCommand(services, ask, chats, new Set(), track(modelBy(by, look)), track(closingBy(by, look)));
     await Promise.allSettled(called);
     log('PROPOSAL ' + JSON.stringify({ look, proposed }));
-    results.push({ look, forced: !!forced, ask, proposed });
+    const trace = proposalEvents;
+    proposalEvents = undefined;
+    const read = (key) => trace.filter((line) => line.startsWith(key + ' ')).map((line) => JSON.parse(line.slice(key.length + 1)));
+    const injected = read('STANDIN'), live = read('MODEL'), closing = read('CLOSING');
+    const issues = [];
+    if (!!forced !== !!injected.length) issues.push('stand-in mismatch');
+    if (trace.some((line) => line.startsWith('RIG ')) || live.some((r) => !r.want)) issues.push('live reader incomplete');
+    if (closing.some((r) => r.failed || r.late)) issues.push('closing reader incomplete');
+    if (!called.length) issues.push('no read requested');
+    results.push({ look, forced: !!forced, injected, live, closing, issues, ask, proposed });
   }
   writeFileSync(out + '/choices.json', JSON.stringify(results, null, 2));
   process.exit(results.length ? 0 : 1);
