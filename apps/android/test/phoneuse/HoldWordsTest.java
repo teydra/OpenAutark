@@ -33,7 +33,7 @@ public final class HoldWordsTest {
         int asks = source.indexOf("HoldWords.unfinished(text)", done);
         int put = source.indexOf("put(company, text,", done);
         check(done >= 0 && asks > done && put > asks, "the quick send asks before the outbox gets the words");
-        check(source.indexOf("recoverHold(text, voice, ended, HoldWords.KEPT", asks) > asks, "and keeps them in the draft, with its recording");
+        check(source.indexOf("recoverHold(text, voice, ended, HoldWords.KEPT", asks) > asks, "and keeps them as an entry that waits, with its recording");
     }
 
     public static void main(String[] args) throws Exception {

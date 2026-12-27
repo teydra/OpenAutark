@@ -63,15 +63,15 @@ export function mainFrameNavigation(url: string): NavigationDecision {
 export const PDF_VIEWER_ORIGIN = 'chrome-extension://mhjfbmdgcfjbbpaeojofohoefgiehjai/';
 
 /**
- * Sub-frames may only load ```app mini-tools (wf-sandbox://app/…), views of <data>/pages (wf-sandbox://page/…) or blank
- * documents – and (issue #1, 07.12.2026) one stored file (wf-file://<blob id>, the Media tab's PDF) with the PDF viewer's
+ * Sub-frames may only load ```app mini-tools (wf-sandbox://app/…), views of <data>/pages (wf-sandbox://page/…), dashboards
+ * of plugins (wf-sandbox://plugin/…) or blank documents – and (issue #1, 07.12.2026) one stored file (wf-file://<blob id>, the Media tab's PDF) with the PDF viewer's
  * own frames; without those the viewer stays a blank grey page (checked in Electron 45.4.1).
  */
 export function subFrameNavigationAllowed(url: string): boolean {
   if (url === 'about:blank' || url === 'about:srcdoc') return true;
   if (parseBlobUrl(url) || url.startsWith(PDF_VIEWER_ORIGIN)) return true;
   const kind = routeSandboxUrl(url)?.kind;
-  return kind === 'app' || kind === 'page';
+  return kind === 'app' || kind === 'page' || kind === 'plugin';
 }
 
 /** window.open / target=_blank: never a new Electron window; web links open in the browser. */

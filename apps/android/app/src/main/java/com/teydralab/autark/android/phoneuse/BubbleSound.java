@@ -1,8 +1,9 @@
 // Owns: the recordings of the to-do bubble's draft on the phone's disk (owner 19.12.2026: after a crash, a close or a failed
 // transcription the sound is still there, like the words) – one folder under the app's files (<files>/bubble-sound, never
 // the cache, which Android empties), and the folder is the list: a recording in it belongs to the draft, its name says when
-// it was made, what it is and how long, and it leaves by being sent (the outbox moves the file), removed or forgotten. What
-// is still being written is a .part, which only a start clears (clean). pack() turns what nobody heard of a take (HeldAudio)
+// it was made, what it is and how long, and it leaves by being sent (the outbox moves the file), removed or forgotten. One he
+// removed (drop) leaves its empty name behind, .gone, until the draft on the disk no longer names it: the PC may still have it,
+// and an app that ends in between must not take it back from there (2.1.263). What is still being written is a .part, which only a start clears (clean). pack() turns what nobody heard of a take (HeldAudio)
 // into recordings of at most PART_MS – the PC hears at most 20 minutes of one file – copied file to file, so hours of sound
 // never sit in memory, and takes each piece away only once its recording stands; recover() does the same for the takes a
 // crash or a lost window left behind. Pure Java, pinned by test/phoneuse/BubbleSoundTest.java.
@@ -87,6 +88,28 @@ final class BubbleSound {
             if (name.matches()) out.add(new Kept(file, "dictation".equals(name.group(3)), Long.parseLong(name.group(4))));
         }
         return out;
+    }
+
+    private static final String GONE = ".gone";
+
+    /** He deleted it: its sound goes at once, its name stays until forgotten(). */
+    synchronized void drop(File file) {
+        File gone = new File(folder, file.getName() + GONE);
+        if (!holds(file) || !file.isFile() || !NAME.matcher(file.getName()).matches() || !file.renameTo(gone)) { file.delete(); return; }
+        try { new FileOutputStream(gone).close(); } catch (IOException kept) { /* forgotten() deletes it whole */ }
+    }
+
+    /** The names of deleted recordings that the draft on the disk may still name. */
+    synchronized List<String> gone() {
+        List<String> out = new ArrayList<>();
+        String[] names = folder.list();
+        if (names != null) for (String name : names) if (name.endsWith(GONE)) out.add(name.substring(0, name.length() - GONE.length()));
+        return out;
+    }
+
+    /** The draft on the disk names none of `names` any more. */
+    synchronized void forgotten(List<String> names) {
+        for (String name : gone()) if (names.contains(name)) new File(folder, name + GONE).delete();
     }
 
     /** The bubble starts (nothing records yet): what a crash left half written goes. */

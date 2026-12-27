@@ -36,7 +36,7 @@ import { AddSheet } from './AddSheet.tsx';
 import { AudioPicker } from './AudioPicker.tsx';
 import { CallVolume } from './CallVolume.tsx';
 import { VoiceSwitch } from './EngineLine.tsx';
-import { captionView, knockingAgents, paidOffNote, titleLine } from './in-call-model.ts';
+import { captionView, knockingAgents, paidOffNote, titleLine, UNHEARD } from './in-call-model.ts';
 import { KnockChip } from './KnockChip.tsx';
 import { askPhoneRoutes, audioControlLabel, phoneRoutes, setPhoneRoute, speakerButton } from './phone-route.ts';
 import { Roster } from './Roster.tsx';
@@ -68,7 +68,8 @@ export function InCall(props: { state: CallLiveState; layout: 'phone' | 'panel';
   // the word under the title once this device's voice is up: Listening / Speaking (call-card-model.ts has the words); with the link down
   // it is none (the card says "Connection lost"). Speaking follows the screen's 1 s clock above – the word may lag the voice by a second.
   const phase = callLinkLost.value ? 'lost' : connecting ? 'connecting' : callPhaseOf(state.conversationId, playMeter.playing(performance.now()));
-  const word = phase === 'listening' || phase === 'speaking' ? statusLine(phase, undefined, now) : undefined;
+  const unheard = voiceSessions.value.some((session) => session.conversationId === state.conversationId && session.unheard);
+  const word = (phase === 'listening' && !unheard) || phase === 'speaking' ? statusLine(phase, undefined, now) : undefined;
   // 3.1.100: the live voice the person switched on did not start here – the one line why, under the voice (calls.voiceMiss)
   const miss = liveMiss.value?.conversationId === state.conversationId && state.voice?.transport !== 'webrtc' ? liveMiss.value.line : undefined;
   // 3.4.69: no model can answer because paid use is off – the card's note (runtime/calls/no-lane.ts) with the Allow of the AI notice, until paid use is on
@@ -90,6 +91,7 @@ export function InCall(props: { state: CallLiveState; layout: 'phone' | 'panel';
       </header>
       {word && <p class="in-call-notice in-call-phase" role="status">{word}</p>}
       {miss && <p class="in-call-notice in-call-miss" role="status">{miss}</p>}
+      {unheard && <p class="in-call-notice in-call-unheard" role="status">{UNHEARD}</p>}
       {paid && <p class="in-call-notice in-call-paid" role="status">{paid}{can('settings.update') && <> <button type="button" class="text-button" onClick={() => void updateSettings({ routing: { allowPaidFallback: true } })}>Allow</button></>}</p>}
       {routes?.error && <p class="in-call-notice" role="status">Sound not switched: {routes.error}</p>}
       <p class="call-ai-voice in-call-notice">{AI_VOICE_NOTICE}{state.voice?.mode === 'quiet' ? ' · the voice listens quietly' : ''}</p>

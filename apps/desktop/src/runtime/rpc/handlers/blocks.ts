@@ -27,8 +27,8 @@ import { registerAppFile } from '../../tasks/app-files.ts';
 import { blockTodo } from '../../tasks/block-todo.ts';
 import { isAskBlock } from '../../tasks/widgets.ts';
 import { bad, capJson, id, input, notFound, num, optText, text } from '../params.ts';
-import { readerDevice } from '../actor.ts';
-import { secureScope, type HandlerTable } from '../table.ts';
+import { actorOf, readerDevice } from '../actor.ts';
+import { secureScope, type HandlerContext, type HandlerTable } from '../table.ts';
 
 declare module '../extras.ts' {
   interface RpcExtras {
@@ -71,8 +71,13 @@ function limiter(services: RuntimeServices): EventLimiter {
   return value;
 }
 
-function messageOrThrow(services: RuntimeServices, messageId: string): Message {
-  return services.chats.message(messageId) ?? notFound('Message', { messageId });
+/** The line a block stands in, for a caller who may read its chat; `acts`: who may also change something there (another CEO's own chat, rpc/actor.ts). */
+function messageOrThrow(ctx: Pick<HandlerContext, 'scope' | 'services'>, messageId: string, acts = false): Message {
+  const message = ctx.services.chats.message(messageId) ?? notFound('Message', { messageId });
+  const who = actorOf(ctx);
+  if (acts) who.mayAct(message.conversationId);
+  else if (who.others(message.conversationId) && !who.access(message.conversationId)) notFound('Message', { messageId });
+  return message;
 }
 
 /** The answered state of a chat ask block whose to-do is finished (none for other blocks). */
@@ -109,7 +114,7 @@ export function register(table: HandlerTable): void {
     const blockIndex = num(o, 'blockIndex', { min: 0, max: 9999 });
     capJson('answer', o.answer, MAX_ANSWER_JSON);
     const clientId = optText(o, 'clientId', { max: 100 });
-    messageOrThrow(ctx.services, messageId);
+    messageOrThrow(ctx, messageId, true);
     const view = await answerWithSecrets(ctx.services, { messageId, blockIndex }, o.answer, { secure: secureScope(ctx.scope) },
       (answer) => ctx.services.tasks.answer({ messageId, blockIndex, answer, by: HUMAN_ID, clientId, readOn: readerDevice(ctx) }));
     return view ? { ok: true, taskId: view.id, task: view } : { ok: true };
@@ -122,7 +127,7 @@ export function register(table: HandlerTable): void {
     const o = input(params);
     const messageId = id(o, 'messageId');
     const blockIndex = num(o, 'blockIndex', { min: 0, max: 9999 });
-    const message = messageOrThrow(ctx.services, messageId);
+    const message = messageOrThrow(ctx, messageId, o.state !== undefined);
     const kv = new KvRepo(ctx.services.db);
     const key = `${messageId}:${blockIndex}`;
     if (o.state !== undefined) {
@@ -139,7 +144,7 @@ export function register(table: HandlerTable): void {
     properties: { messageId: { type: ['string', 'null'], maxLength: 128 }, blockIndex: { type: ['integer', 'null'], minimum: 0, maximum: 9999 } },
   } }, (params, ctx) => {
     const o = input(params);
-    const message = messageOrThrow(ctx.services, id(o, 'messageId'));
+    const message = messageOrThrow(ctx, id(o, 'messageId'));
     const html = appHtmlOf(message.body, num(o, 'blockIndex', { min: 0, max: 9999 }));
     if (html === undefined) notFound('Mini-app', { messageId: message.id });
     return { html };
@@ -152,7 +157,7 @@ export function register(table: HandlerTable): void {
     properties: { messageId: { type: ['string', 'null'], maxLength: 128 }, blockIndex: { type: ['integer', 'null'], minimum: 0, maximum: 9999 } },
   } }, (params, ctx) => {
     const o = input(params);
-    const message = messageOrThrow(ctx.services, id(o, 'messageId'));
+    const message = messageOrThrow(ctx, id(o, 'messageId'));
     const blockIndex = num(o, 'blockIndex', { min: 0, max: 9999 });
     if (appHtmlOf(message.body, blockIndex) === undefined) notFound('Mini-app', { messageId: message.id, blockIndex });
     return sandboxTokens(ctx.services).mint(message.id, blockIndex);
@@ -166,7 +171,7 @@ export function register(table: HandlerTable): void {
     properties: { messageId: { type: ['string', 'null'], maxLength: 128 }, blockIndex: { type: ['integer', 'null'], minimum: 0, maximum: 9999 } },
   } }, async (params, ctx) => {
     const o = input(params);
-    const message = messageOrThrow(ctx.services, id(o, 'messageId'));
+    const message = messageOrThrow(ctx, id(o, 'messageId'));
     const blockIndex = num(o, 'blockIndex', { min: 0, max: 9999 });
     const html = appHtmlOf(message.body, blockIndex);
     if (html === undefined) notFound('Mini-app', { messageId: message.id, blockIndex });
@@ -188,7 +193,7 @@ export function register(table: HandlerTable): void {
     const name = text(o, 'name', { max: 64 });
     if (!EVENT_NAME.test(name)) bad('name', 'a short event name (letters, digits, _ . : -)');
     const { services } = ctx;
-    const message = messageOrThrow(services, messageId);
+    const message = messageOrThrow(ctx, messageId, true);
     if (message.authorKind !== 'agent') bad('messageId', 'a message written by an agent');
     if (appHtmlOf(message.body, blockIndex) === undefined) notFound('Mini-app', { messageId, blockIndex });
     const key = blockKey(messageId, blockIndex);
@@ -215,8 +220,11 @@ export function register(table: HandlerTable): void {
     },
   } }, (params, ctx) => {
     const o = input(params);
+    const messageId = id(o, 'messageId');
+    const message = ctx.services.chats.message(messageId); // none: registerAppFile says so and clears the file away
+    if (message) actorOf(ctx).mayAct(message.conversationId);
     return registerAppFile(ctx.services, {
-      messageId: id(o, 'messageId'), blockIndex: num(o, 'blockIndex', { min: 0, max: 9999 }), fileId: text(o, 'fileId', { max: 64 }),
+      messageId, blockIndex: num(o, 'blockIndex', { min: 0, max: 9999 }), fileId: text(o, 'fileId', { max: 64 }),
     });
   });
 }

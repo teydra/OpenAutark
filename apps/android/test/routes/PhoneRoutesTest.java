@@ -36,6 +36,15 @@ public final class PhoneRoutesTest {
         check("#/chat/abc".equals(PhoneRoutes.place("#/chat/abc")));
         for (String url : new String[] {null, "", "http://127.0.0.1:47920/", "http://127.0.0.1:47920/#", "http://127.0.0.1:47920/#/",
                 "http://127.0.0.1:47920/#token=abc", "#/chat/a'b", "#/a b", "#/x?y=1", "#/" + "x".repeat(301)}) check(PhoneRoutes.place(url) == null);
+        String home = "#/chat/abc";
+        for (String screen : new String[] {"agent", ""}) {
+            check(PhoneRoutes.restore(home, "a", screen, "a") == null, "same company on another display");
+            check(PhoneRoutes.restore(home, "a", screen, "b") == null, "another company on another display");
+        }
+        check(PhoneRoutes.restore(home, "a", null, "b") == null, "the current company changed");
+        check(PhoneRoutes.restore(home, null, null, null) == null, "no company to restore");
+        check(PhoneRoutes.restore(home, "a", null, null) == null, "the company was removed");
+        check(home.equals(PhoneRoutes.restore(home, "a", null, "a")), "back on the person's screen in the original company");
         todoRoutes();
         ownIntents();
         usedOnce();
@@ -45,7 +54,31 @@ public final class PhoneRoutesTest {
         dueNotices();
         noticeCounts();
         noticeReplies();
+        pageEnds();
         System.out.println(assertions + " phone route, notice and badge assertions passed.");
+    }
+
+    /** 25.12.2026: a page that ends its own process again and again is left for the start page, never opened in a circle. */
+    private static void pageEnds() {
+        PageEnds ends = new PageEnds();
+        String chat = "#/chat/abc";
+        check(chat.equals(ends.next(chat, 1_000)) && ends.pause(chat) == 0, "the first end: the same place, at once");
+        check(ends.next(chat, 4_000) == null && ends.pause(chat) == 0, "it ends there again: the start page, at once");
+        check(ends.next(chat, 9_000) == null, "opened by hand and ended a third time: the start page again");
+        check("#/chat/other".equals(ends.next("#/chat/other", 10_000)), "another place has its own count");
+        check(chat.equals(ends.next(chat, 9_000 + PageEnds.AGAIN_MS + 1)), "a minute later it is a first end again");
+
+        PageEnds start = new PageEnds();
+        for (int end = 1; end <= PageEnds.AT_ONCE; end++) check(start.next(null, end * 100L) == null && start.pause(null) == 0, "the start page's end " + end + " opens it at once");
+        check(start.next(null, 900) == null && start.pause(null) == PageEnds.PAUSE_MS, "it goes on ending: each further try waits");
+        check(chat.equals(start.next(chat, 1_000)) && start.pause(chat) == 0, "a chat's first end waits for nothing");
+        check(start.next(null, 900 + PageEnds.AGAIN_MS + 1) == null && start.pause(null) == 0, "a minute later the start page opens at once again");
+
+        PageEnds behind = new PageEnds();
+        check(behind.openBehind(1_000), "behind another app: open again at once");
+        check(!behind.openBehind(9_000) && !behind.openBehind(9_000 + PageEnds.AGAIN_MS), "ended there again within a minute: it rests until the person is back");
+        check(chat.equals(behind.next(chat, 9_500)), "ends behind count for no place: in front it is a first end");
+        check(behind.openBehind(9_001 + 2 * PageEnds.AGAIN_MS), "a minute later it opens behind at once again");
     }
 
     /** 18.11.2026: the to-do button opens exactly two more forms – a chat that starts a call, and one task – and a notice never does. */
@@ -129,6 +162,15 @@ public final class PhoneRoutesTest {
         check(taken.size() == 3 && "icon".equals(arrivals.last()), "a screen that cannot take one any more: it waits");
         ready[0] = true;
         check(!arrivals.pass() && taken.size() == 4, "the app's icon is taken too, and brought nothing");
+
+        // some of them are not for this screen: the others keep their order
+        ready[0] = false;
+        taken.clear();
+        for (String one : new String[] {"link 1", "notice", "link 2"}) arrivals.came(one, 20);
+        arrivals.drop(one -> one.startsWith("link"));
+        check("notice".equals(arrivals.last()) && taken.isEmpty(), "dropped, not taken");
+        ready[0] = true;
+        check(arrivals.pass() && taken.equals(java.util.Arrays.asList("notice@20")), "the rest goes on: " + taken);
 
         // the first one leads to a screen that takes no more: the second waits
         taken.clear();

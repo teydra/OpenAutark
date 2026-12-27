@@ -34,23 +34,26 @@ public final class WakeWhenTest {
         for (int i = 0; i < 16; i++) is(WakeWhen.now(true, true, true, true, (i & 1) != 0, (i & 2) != 0, (i & 4) != 0, (i & 8) != 0), WakeWhen.HIDDEN, "the bubble put away: " + i);
         is(WakeWhen.now(false, true, true, true, false, true, true, false), WakeWhen.OFF, "switched off, and the bubble put away: the switch is the reason");
         is(WakeWhen.now(true, false, true, true, false, true, true, false), WakeWhen.RIGHT, "what the person has to allow comes first");
-        check(!WakeWhen.HIDDEN.may() && WakeWhen.HIDDEN.heard(false) == WakeWhen.HIDDEN && WakeWhen.HIDDEN.notice.contains("bubble"), "its microphone is closed, and the notice says why");
+        check(!WakeWhen.HIDDEN.may() && WakeWhen.HIDDEN.heard(false) == WakeWhen.HIDDEN && WakeWhen.HIDDEN.notice(true).contains("bubble"), "its microphone is closed, and the notice says why");
         is(WakeWhen.LISTENS.heard(false), WakeWhen.LOST, "it may, but no microphone runs: never said to listen");
         is(WakeWhen.LISTENS.heard(true), WakeWhen.LISTENS, "it runs");
         is(WakeWhen.BUSY.heard(false), WakeWhen.BUSY, "another reason stays the reason");
         is(WakeWhen.ALONE.heard(false), WakeWhen.LOST, "without a PC it may, too, and is not said to listen while no microphone runs");
         is(WakeWhen.ALONE.heard(true), WakeWhen.ALONE, "it runs, and the notice says that the words wait");
-        check(WakeWhen.ALONE.notice.contains("no connection, your words are kept") && WakeWhen.ALONE.line(true, false, false).contains("kept until a PC is reached"), "the notice and the log say what becomes of the words");
+        check(WakeWhen.ALONE.notice(true).contains("no connection, your words are kept") && WakeWhen.ALONE.line(true, false, false).contains("kept until a PC is reached"), "the notice and the log say what becomes of the words");
 
         Set<String> lines = new HashSet<>();
         for (WakeWhen one : WakeWhen.values()) {
             boolean listens = one == WakeWhen.LISTENS || one == WakeWhen.ALONE, soon = one == WakeWhen.BUSY;
             check(lines.add(one.line(true, false, false)), one + ": a reason of its own");
             check(one.line(false, true, true).startsWith("not listening: ") != listens, one + ": the log says whether it listens");
-            check(one.notice.startsWith("Listening") == (listens || soon), one + ": the notice says so only while it does, or for a dictation's moment");
+            check(one.notice(true).startsWith("Listening") == (listens || soon), one + ": the notice says so only while it does, or for a dictation's moment");
             check(one.may() == (listens || soon || one == WakeWhen.TAKEN || one == WakeWhen.LOST), one + ": whether the phone's state allows it");
         }
-        check(WakeWhen.TAKEN.notice.contains("another app"), "another app has the sound: the notice says so, not \"Listening\" (Fable's review of 22.12.2026)");
+        check(WakeWhen.TAKEN.notice(true).contains("another app"), "another app has the sound: the notice says so, not \"Listening\" (Fable's review of 22.12.2026)");
+        check(WakeWhen.RESTS.notice(true).endsWith("press the power button or lift the phone") && WakeWhen.RESTS.notice(false).endsWith("rests · press the power button"),
+                "at rest the notice says how it comes back, and a lift only on a phone that feels it");
+        for (WakeWhen one : WakeWhen.values()) check(one == WakeWhen.RESTS || one.notice(true).equals(one.notice(false)), one + ": no other line speaks of a lift");
         check("listening (Autark in front, no bubble)".equals(WakeWhen.LISTENS.line(false, true, false)), "the state beside it");
         System.out.println("WakeWhenTest: " + assertions + " assertions passed");
     }

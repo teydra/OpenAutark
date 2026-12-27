@@ -20,6 +20,7 @@ import type { FileRef } from '../../../shared/model/system.ts';
 import type { RuntimeServices } from '../../contracts.ts';
 import { id, input, notFound, num, optBool, optNum, optText, text } from '../params.ts';
 import { personOf } from '../actor.ts';
+import { pluginIn } from '../plugin-writes.ts';
 import { mayFetchFile, personFileView } from '../../people/access.ts';
 import { personUpload } from '../../people/uploads.ts';
 import { ChunkUploads, base64Length, decodeBase64, safeFileName } from '../uploads.ts';
@@ -84,7 +85,10 @@ function readable(ctx: HandlerContext, params: unknown): FileRef {
   return personFileView(ctx.services.db, person.id, ref);
 }
 
+/** Whose upload it is: one in pieces goes on only for the caller who began it. Each plugin is a caller of its own. */
 function ownerKey(ctx: HandlerContext): string {
+  const plugin = pluginIn(ctx.scope);
+  if (plugin !== undefined) return `plugin:${plugin}`;
   return ctx.scope.kind === 'device' ? `device:${ctx.scope.deviceId}` : ctx.scope.kind;
 }
 

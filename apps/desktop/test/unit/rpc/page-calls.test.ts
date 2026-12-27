@@ -6,15 +6,19 @@
 import { test } from 'node:test';
 import type { TestContext } from 'node:test';
 import assert from 'node:assert/strict';
+import { mkdirSync, writeFileSync } from 'node:fs';
+import path from 'node:path';
+import { DatabaseSync } from 'node:sqlite';
 import { createCalendar, stopCalendar } from '../../../src/runtime/compose/calendar.ts';
+import { profileLogins } from '../../../src/runtime/root/profiles.ts';
 import { createHandlerTable } from '../../../src/runtime/rpc/handlers/index.ts';
-import { forPage, PAGES_HEAR, PAGES_MAY } from '../../../src/runtime/security/page-calls.ts';
+import { forPage, PAGES_HEAR, PAGES_MAY, pageView } from '../../../src/runtime/security/page-calls.ts';
 import { checkCall, isPersonScope, isTrustAgent, trustsCaller } from '../../../src/runtime/security/rpc-guard.ts';
 import { createSecurity } from '../../../src/runtime/security/service.ts';
 import { uiBlocksOf } from '../../../src/shared/blocks/parse.ts';
 import { securityDefaults, type SecurityMode } from '../../../src/shared/model/security-settings.ts';
 import { securityOf, type SettingsPatch } from '../../../src/shared/model/system.ts';
-import type { HandlerContext } from '../../../src/runtime/rpc/table.ts';
+import { scopeDenial, type HandlerContext } from '../../../src/runtime/rpc/table.ts';
 import type { ClientScope, RpcEvent, RpcResponse } from '../../../src/shared/api/protocol.ts';
 import { agent } from '../chat/harness.ts';
 import { TestClient, rpcFixture, settle } from './s1-helpers.ts';
@@ -143,6 +147,7 @@ test('every call of the list answers a page and changes nothing', async (t) => {
     'events.subscribe': { topics: ['tasks', `chat:${f.chat.id}`] }, 'events.unsubscribe': { topics: ['tasks'] },
     'agents.get': { id: 'ag_ava' }, 'agents.runs': { id: 'ag_ava' }, 'tasks.get': { id: f.todo.id },
     'messages.list': { conversationId: f.chat.id }, 'chats.search': { text: 'beans' },
+    'calendar.list': { from: f.clock.now(), to: f.clock.now() + HOUR },
     'files.get': { id: file }, 'files.read': { id: file }, 'files.piece': { id: file, offset: 0 }, 'media.thumb': { fileId: file },
   };
   const changes = () => f.db.get<{ n: number }>('SELECT total_changes() AS n')!.n;
@@ -203,16 +208,72 @@ for (const [method, params] of THE_PERSONS) {
   });
 }
 
-test('chats, the calendar and files by path are not a page\'s to read', async (t) => {
+test('a page reads the chats and appointments without a link that lets someone in, and no file by its path', async (t) => {
   const f = filled(t);
-  const time = { from: f.clock.now(), to: f.clock.now() + HOUR };
-  for (const [method, params] of [['chats.list', undefined], ['chats.get', { id: f.chat.id }], ['calendar.list', time]] as const) {
-    assert.equal((await pageRequest(f.window, method, params)).error?.code, 'forbidden', method);
-    assert.equal((await f.window.request(method, params)).error, undefined, `the window reads ${method}`);
-  }
+  const link = 'https://meet.google.com/abc-defg-hij';
+  const topics = ['chats', 'tasks'];
+  await f.window.call('events.subscribe', { topics });
+  await pageRequest(f.window, 'events.subscribe', { topics });
+  const room = await f.window.call<{ id: string }>('chats.create', { title: 'Weekly', agentIds: ['ag_ava'], room: true, outsideLink: link });
+  const at = f.clock.now() + HOUR;
+  const { event } = await f.window.call<{ event: { id: string; rev: number } }>('calendar.add', { text: 'Fair', kind: 'event', startAt: at });
+  await f.window.call('calendar.move', { id: event.id, startAt: at, endAt: at + HOUR, rev: event.rev, notes: `Join: ${link}` });
+  await settle();
+
+  const chats = (await pageRequest(f.window, 'chats.list', { includeHidden: true })).result as Array<Record<string, unknown>>;
+  assert.deepEqual(chats.map(({ title }) => title).sort(), ['Garden', 'Weekly']);
+  assert.ok(chats.every((chat) => Array.isArray(chat.members) && typeof chat.unread === 'number' && !('settings' in chat) && !('draft' in chat)));
+  const { events, tz } = (await pageRequest(f.window, 'calendar.list', { from: at, to: at + 2 * HOUR })).result as { events: Array<Record<string, unknown>>; tz: string };
+  assert.deepEqual(events.map(({ id, title, startAt, endAt }) => ({ id, title, startAt, endAt })), [{ id: event.id, title: 'Fair', startAt: at, endAt: at + HOUR }]);
+  assert.ok(tz && !('notes' in events[0]) && !('meeting' in events[0]));
+  for (const name of ['conversation.upserted', 'calendar.upserted']) assert.ok(heard(f.window, true, name).length > 0, `the page hears ${name}`);
+  assert.equal(JSON.stringify([chats, events, heard(f.window, true)]).includes(link), false, 'no answer and no event carries the link');
+  assert.ok(JSON.stringify(await f.window.call('chats.get', { id: room.id })).includes(link), 'the window has it');
+  assert.ok(JSON.stringify(heard(f.window, false)).includes(link));
+
+  assert.equal((await pageRequest(f.window, 'chats.get', { id: f.chat.id })).error?.code, 'forbidden');
   assert.equal((await pageRequest(f.window, 'files.readPath', { path: f.paths.data })).error?.code, 'forbidden');
   const lines = (await pageRequest(f.window, 'messages.list', { conversationId: f.chat.id })).result as Array<{ body: string }>;
   assert.ok(lines.some(({ body }) => body === 'Plant the beans'), 'the lines of a chat it knows');
+});
+
+test('a calendar row a page sees has the named fields alone, whatever a connected calendar says beyond them', () => {
+  const row = { id: 'ev_1', ownerId: 'human', kind: 'event', title: 'Call', startAt: 1, endAt: 2, sourceId: 'src_1', externalId: 'x', etag: 'e', setBy: 'person', state: 'planned', meeting: { joinUrl: 'https://zoom.us/j/1' }, notes: 'https://zoom.us/j/1', createdBy: 'human', rev: 3, createdAt: 1, updatedAt: 2 };
+  const seen = { id: 'ev_1', ownerId: 'human', kind: 'event', title: 'Call', startAt: 1, endAt: 2, sourceId: 'src_1', setBy: 'person', state: 'planned', createdAt: 1, updatedAt: 2 };
+  assert.deepEqual(pageView('calendar.upserted', row), seen);
+  assert.deepEqual(pageView('calendar.list', { events: [row], tasks: [], tz: 'UTC', staleSources: [] }), { events: [seen], tasks: [], tz: 'UTC', staleSources: [] });
+});
+
+test('the appointments of the person\'s other company here show in their window and on their phone, and in no page of either', async (t) => {
+  const f = filled(t);
+  const first = path.join(f.paths.data, 'pc', 'Autark');
+  const dir = `${first} Companies`;
+  const second = path.join(dir, 'company-2');
+  for (const [folder, company] of [[first, 'Garden'], [second, 'Bakery']] as const) {
+    mkdirSync(folder, { recursive: true });
+    writeFileSync(path.join(folder, 'settings.json'), JSON.stringify({ profile: { name: 'Alex Lane', company } }));
+  }
+  const app = { dataDir: first, companies: { first, dir } };
+  profileLogins(app); // one person in both companies
+  const at = f.clock.now();
+  const db = new DatabaseSync(path.join(second, 'workforce.db'));
+  db.exec(`CREATE TABLE devices(name TEXT, self INTEGER, revoked_at INTEGER, kind TEXT, allow TEXT);
+    CREATE TABLE calendar_sources(id TEXT, visible INTEGER);
+    CREATE TABLE calendar_events(id TEXT, owner_id TEXT, kind TEXT, start_at INTEGER, end_at INTEGER, source_id TEXT, title TEXT, external_id TEXT);
+    INSERT INTO calendar_events VALUES ('ev_b', 'human', 'event', ${at}, ${at + HOUR}, 'local', 'Bake', NULL)`);
+  db.close();
+  Object.assign(f.services, {
+    host: { app },
+    numbers: { self: () => ({ user: 1, device: 1 }), deviceByRef: () => ({ kind: 'phone', user: 1 }) },
+  });
+  await f.window.call('calendar.add', { text: 'Fair', kind: 'event', startAt: at });
+  const time = { from: at, to: at + HOUR };
+  const titles = (response: RpcResponse) => (response.result as { events: Array<{ title: string }> }).events.map(({ title }) => title).sort();
+  const phone = new TestClient(f.server, { kind: 'device', deviceId: 'dev_phone', secure: true });
+  for (const [name, client] of [['window', f.window], ['phone', phone]] as const) {
+    assert.deepEqual(titles(await client.request('calendar.list', time)), ['Bake', 'Fair'], `the ${name} itself has both`);
+    assert.deepEqual(titles(await pageRequest(client, 'calendar.list', time)), ['Fair'], `a page in the ${name} has this company's alone`);
+  }
 });
 
 test('a page hears the events of its list and no other; the window hears them all', async (t) => {
@@ -233,6 +294,31 @@ test('a page hears the events of its list and no other; the window hears them al
   for (const event of ['message.created', 'task.upserted']) assert.ok(heard(f.window, true, event).length > 0, `the page hears ${event}`);
   assert.deepEqual([...new Set(heard(f.window, true).map(({ event }) => event))].filter((event) => !(PAGES_HEAR as ReadonlySet<string>).has(event)), []);
   assert.ok(JSON.stringify(heard(f.window, false, 'remote.updated')).includes('4711'), 'the window shows the code of a request');
+});
+
+test('a page hears of the calendar what it reads there: the person\'s and the company\'s appointments, no colleague\'s', async (t) => {
+  const f = filled(t);
+  await f.window.call('events.subscribe', { topics: ['tasks'] });
+  await pageRequest(f.window, 'events.subscribe', { topics: ['tasks'] });
+  const at = f.clock.now() + HOUR;
+  await f.window.call('calendar.add', { text: 'Fair', kind: 'event', startAt: at });
+  const { event } = await f.services.calendar!.add({ text: 'Dentist', kind: 'event', startAt: at }, 'per_anna0001');
+  f.services.calendar!.remove(event.id, 'per_anna0001');
+  await settle();
+  const titles = (page: boolean) => heard(f.window, page, 'calendar.upserted').map(({ data }) => (data as { title: string }).title);
+  assert.deepEqual([...new Set(titles(false))].sort(), ['Dentist', 'Fair'], 'the window hears both');
+  assert.deepEqual([...new Set(titles(true))], ['Fair']);
+  assert.equal(heard(f.window, false, 'calendar.removed').length, 1);
+  assert.equal(heard(f.window, true, 'calendar.removed').length, 0);
+});
+
+test('a page reads the usage as it is known; asking the providers again stays the window\'s', async (t) => {
+  const f = filled(t);
+  const asked: unknown[] = [];
+  Object.assign(f.services, { accounts: { usage: (refresh: unknown) => { asked.push(refresh); return []; } } });
+  assert.equal((await pageRequest(f.window, 'usage.list', { refresh: true })).error, undefined);
+  await f.window.call('usage.list', { refresh: true });
+  assert.deepEqual(asked, [false, true]);
 });
 
 test('a task that waits for another program\'s call shows a page that it does, without the token', async (t) => {
@@ -260,10 +346,26 @@ test('a task that waits for another program\'s call shows a page that it does, w
   assert.deepEqual(f.tasks.get(waits.id)?.ledger.watch?.on, { hook: token }, 'the stored row stays');
 });
 
-test('the mark only takes away: from any other connection than the person\'s window it is refused', async (t) => {
+test('the person\'s phone over a secure transport passes on the same calls, and may make each of them itself', async (t) => {
+  const f = filled(t);
+  const phone: ClientScope = { kind: 'device', deviceId: 'dev_phone', secure: true };
+  const client = new TestClient(f.server, phone);
+  assert.deepEqual([...PAGES_MAY].filter((method) => scopeDenial(f.table.get(method)!.rule, phone)), [], 'the mark gives a phone no call it has not');
+  assert.equal((await pageRequest(client, 'tasks.list')).error, undefined);
+  assert.equal((await pageRequest(client, 'messages.send', { conversationId: f.chat.id, body: 'Order them' })).error?.code, 'forbidden');
+  assert.equal((await client.request('messages.send', { conversationId: f.chat.id, body: 'Order them' })).error, undefined, 'the phone itself does');
+  await pageRequest(client, 'events.subscribe', { topics: ['tasks'] });
+  f.tasks.create({ title: 'Water the plants', assigneeKind: 'human', assigneeId: 'human', createdBy: 'human' });
+  await settle();
+  assert.ok(heard(client, true, 'task.upserted').length > 0, 'its pages hear their topics');
+  assert.equal(heard(client, false, 'task.upserted').length, 0, 'the phone asked for none');
+});
+
+test('the mark only takes away: from any other connection than the person\'s own app it is refused', async (t) => {
   const f = rig(t, 'trust');
   const others: ClientScope[] = [
-    { kind: 'owner' }, { kind: 'owner', agentId: 'ag_1' }, { kind: 'device', deviceId: 'dev_phone', secure: true },
+    { kind: 'owner' }, { kind: 'owner', agentId: 'ag_1' }, { kind: 'device', deviceId: 'dev_phone' }, { kind: 'device', deviceId: 'dev_phone', secure: false },
+    { kind: 'person', personId: 'per_1', deviceId: 'dev_2', secure: true, role: 'ceo' },
     { kind: 'agent', agentId: 'ag_1', runId: 'run_1' }, { kind: 'peer', deviceId: 'dev_pc' },
   ];
   for (const scope of others) {

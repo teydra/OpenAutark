@@ -45,7 +45,7 @@ public final class LinkDownTest {
     }
 
     /** A socket straight to the PC: counts the loop's probes and watchdog checks. `halfOpen`: the PC is gone without a word – the
-     *  next check or probe ends it, as DirectPipe's do (65 s without a frame, or no answer to a ping within 2 s). */
+     *  next check or probe ends it, as DirectPipe's do (65 s without a frame, or no answer to a ping for as long as Probe allows). */
     private static final class DirectTestPipe extends TestPipe {
         final AtomicInteger probes = new AtomicInteger();
         final AtomicInteger checks = new AtomicInteger();

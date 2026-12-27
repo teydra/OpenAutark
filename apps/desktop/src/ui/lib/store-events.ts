@@ -19,12 +19,13 @@ import { effect } from '@preact/signals';
 import type { TaskView } from '../../shared/model/tasks.ts';
 import { rpc } from './rpc.ts';
 import {
-  accounts, activity, allAgents, conversationMap, conversations, dropMessage, forgetChat, forgetSignInFailure, loadAll, models, signInFailures,
-  putMessage, receiveSettings, removeById, roomOf, route, shownConversationId, systemInfo, todoClock, todos, updateState, upsertById, upsertChat, usage,
+  accounts, activity, allAgents, conversationMap, conversations, dropBefore, dropMessage, forgetChat, forgetSignInFailure, fromEvent, loadAll, models,
+  signInFailures, putMessage, receiveSettings, removeById, roomOf, route, shownConversationId, systemInfo, todoClock, todos, updateState, upsertById, upsertChat, usage,
 } from './store.ts';
 import { dropTask, putTask, taskViews } from './task-map.ts';
 import { openWork } from './working.ts';
 import { nextListChange } from '../tasks/todo-time.ts';
+import type { EventMap } from '../../shared/api/events.ts';
 import type { Topic } from '../../shared/api/protocol.ts';
 import { navigate, roomOpensTask, type Route } from './router.ts';
 import { dismissToastsWhere, settleStartNotice, toastNotification, toastStartNotice, type StartedPc } from './toasts.ts';
@@ -99,6 +100,18 @@ function wireTodoClock(): void {
   });
 }
 
+/**
+ * A runtime notification reaches this window. OS notifications and their sound are main's job; in-window we show a toast
+ * for what matters (a to-do, a blocker or an important message stays until Open or Dismiss, see below). The runtime's
+ * `toast` flag follows the chat's notification level (C3). `clear` with a tag: it ended elsewhere, its toast goes (11.1.30).
+ */
+export function hearNotice(note: EventMap['notify']): void {
+  if (note.clear) { if (note.tag) dismissToastsWhere((shown) => shown.tag === note.tag); return; }
+  if (!note.toast) return;
+  if (atToastTarget(note) && document.hasFocus()) return; // the person sees it already
+  toastNotification(note);
+}
+
 export function wireEvents(): void {
   rpc.subscribe(['chats', 'tasks', 'org', 'providers', 'system']);
   rpc.onOpen(() => { openWork.value = []; void loadAll(); }); // who has work open is heard again after each connect (runtime/rpc/server.ts)
@@ -106,25 +119,28 @@ export function wireEvents(): void {
   // chats / messages – a phone app's are its local store's (pwa/local-page.ts)
   const stored = (): boolean => !readsLocal();
   rpc.on('conversation.upserted', (chat) => { if (stored()) upsertChat(chat); }); // its `last` goes into the chat's list (store.ts)
-  rpc.on('conversation.removed', ({ id }) => { if (stored()) { removeById(conversations, id); forgetChat(id); } });
+  rpc.on('conversation.removed', ({ id }) => { if (stored()) { fromEvent(() => removeById(conversations, id)); forgetChat(id); } });
   rpc.on('message.created', (message) => { if (stored()) putMessage(message, true); });
   rpc.on('message.updated', (message) => { if (stored()) putMessage(message); });
   rpc.on('message.removed', ({ id, conversationId }) => { if (stored()) dropMessage(conversationId, id); });
+  rpc.on('messages.oldRemoved', ({ conversationId, before }) => { if (stored()) dropBefore(conversationId, before); });
 
   // tasks
   rpc.on('task.upserted', (task) => {
     if (task.status === 'done' || task.status === 'dropped') dismissToastsWhere((toast) => toast.taskId === task.id); // answered elsewhere (phone, an agent): its toast goes
     if (!stored()) return;
-    putTask(task); // the window's one task map (task-map.ts): the list, the detail and the chat read it
-    const room = conversationMap.peek().get(task.id); // its room arrived before it (a sync batch): it is a task's room now (rebuild tasks P1)
-    if (room && !room.task) upsertById(conversations, { ...room, task: true });
+    fromEvent(() => {
+      putTask(task); // the window's one task map (task-map.ts): the list, the detail and the chat read it
+      const room = conversationMap.peek().get(task.id); // its room arrived before it (a sync batch): it is a task's room now (rebuild tasks P1)
+      if (room && !room.task) upsertById(conversations, { ...room, task: true });
+    });
   });
-  rpc.on('task.removed', ({ id }) => { if (stored()) dropTask(id); dismissToastsWhere((toast) => toast.taskId === id); });
+  rpc.on('task.removed', ({ id }) => { if (stored()) fromEvent(() => dropTask(id)); dismissToastsWhere((toast) => toast.taskId === id); });
   wireDay(); // B-041: calendar.upserted/removed and the day clock
 
   // org
-  rpc.on('agent.upserted', (agent) => { if (stored()) upsertById(allAgents, agent); }); // one list: archived or restored is its `archivedAt`
-  rpc.on('agent.removed', ({ id }) => { if (stored()) removeById(allAgents, id); });
+  rpc.on('agent.upserted', (agent) => { if (stored()) fromEvent(() => upsertById(allAgents, agent)); }); // one list: archived or restored is its `archivedAt`
+  rpc.on('agent.removed', ({ id }) => { if (stored()) fromEvent(() => removeById(allAgents, id)); });
   rpc.on('agent.activity', ({ active, open }) => { activity.value = active; openWork.value = open ?? []; }); // an older PC's (lib/follow-work.ts); 04.12.2026: who has work open (lib/working.ts)
   wirePeople(); // F-52: person.upserted
   wireSplits(); // B-057: split.upserted, and an agent's groups read again when its split runs start or end
@@ -139,14 +155,7 @@ export function wireEvents(): void {
   // system
   rpc.on('settings.updated', receiveSettings);
   rpc.on('update.state', (state) => { updateState.value = state; }); // also right after every (re)connect's subscribe (runtime/rpc/server.ts KEPT): a phone has no other way to read it
-  rpc.on('notify', (note) => {
-    // OS notifications and their sound are main's job; in-window we show a toast for what matters (a to-do, a
-    // blocker or an important message stays until Open or Dismiss, see below). The
-    // runtime's `toast` flag follows the chat's notification level (C3).
-    if (!note.toast) return;
-    if (atToastTarget(note) && document.hasFocus()) return; // the person sees it already
-    toastNotification(note);
-  });
+  rpc.on('notify', hearNotice);
 
   // RC1: the start notice ("Updated to X · N tasks continued") once per start, also after a reload. F25: one saying an
   // update did not install stays until Dismiss or until that PC says something else.

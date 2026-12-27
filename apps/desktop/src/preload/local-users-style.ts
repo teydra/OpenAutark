@@ -30,6 +30,7 @@ small { font-size: 13px; white-space: nowrap; font-weight: 400; }
 .empty { padding: 27px 12px; text-align: center; color: var(--secondary); background: var(--subtle);
   border-radius: 12px; margin: 6px 0; }
 [role=status] { margin-top: 12px; display: flex; align-items: center; justify-content: center; gap: 8px; }
+[role=status] .spinner { display: block; } /* no line of text around it: its middle is the words' middle */
 @media (prefers-reduced-motion: reduce) { .spinner * { animation: none !important; } }
 [role=alert], label:has([aria-invalid=true]) + .hint { color: var(--danger); }
 button, input {

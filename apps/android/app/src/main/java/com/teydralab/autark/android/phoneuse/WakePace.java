@@ -59,8 +59,8 @@ final class WakePace {
     }
 
     /** Whether the pause after a loss still runs and is one of the first two, the short ones: without a PC in reach nothing else keeps the dark
-     *  phone's processor on, and asleep it would miss that try and stay deaf until the alarm (ASK_MS) – a nap opens its microphone about 720
-     *  times an hour, so one opening that fails is no rare thing there (review of 24.12.2026). From the third loss in a row on it may sleep. */
+     *  phone's processor on, and asleep it would miss that try and stay deaf until the alarm (ASK_MS; review of
+     *  24.12.2026). From the third loss in a row on it may sleep. */
     boolean soon(long now) { return not > now && losses <= 2; }
 
     /** The words were heard: the microphone works. A pause still running from before the sound came back ends too: the take closes the

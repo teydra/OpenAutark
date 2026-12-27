@@ -1,10 +1,12 @@
-// Owns: this PC's local user cards, including the handover from a standalone registration to a company profile.
+// Owns: this PC's local user cards, including the handover from a standalone registration to a company profile, and which of
+// this PC's companies are the same user's (companiesOfUser: what a company's agents list, name and call).
 // Never: selects a process-wide user, starts a company, grants membership or moves sign-ins or pairings.
 import { randomUUID } from 'node:crypto';
 import { mkdirSync, readdirSync, renameSync, rmdirSync, rmSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { WorkforceError } from '../../shared/errors.ts';
-import { REMOVED_FILE, type CompanyEntry, type LocalProfile } from '../../shared/model/companies.ts';
+import { PC_MEMORY_FOLDER, REMOVED_FILE, USER_NOTES_FOLDER, type CompanyEntry, type LocalProfile } from '../../shared/model/companies.ts';
+import { LOCAL_USERS_ON } from '../../shared/model/local-user-picker.ts';
 import { companyFolder, listCompanies, loginsFolder } from './companies.ts';
 import { hasOwners } from './home-owners.ts';
 import { nameOf, owners, profileFile, used, verifiedBindings, type App, type Bound } from './person.ts';
@@ -38,7 +40,9 @@ function directory(folder: string, create = false): boolean {
 
 /** One private reservation per new user. The rename publishes the complete card; a stopped writer's
  * folder or pending file registers nobody. No shared index to overwrite in another window. Keep this
- * out of .profiles/*.json: those files count in the first look at old sign-in homes (person.ts). */
+ * out of .profiles/*.json: those files count in the first look at old sign-in homes (person.ts).
+ * The folder for the user's notes comes before the card: a company of theirs is known by it from its first moment, also when
+ * the registration is lost later (knowledge/pc-memory.ts). */
 export function createLocalUser(app: App, name: string, photo?: string | null): LocalProfile {
   checkProfile(name, photo);
   if (!app.companies) throw unavailable();
@@ -59,10 +63,15 @@ export function createLocalUser(app: App, name: string, photo?: string | null): 
     }
     mkdirSync(folder, { mode: 0o700 });
     const pending = path.join(folder, 'pending');
+    const notes = path.join(app.companies.dir, PC_MEMORY_FOLDER, USER_NOTES_FOLDER, id);
     try {
+      mkdirSync(notes, { recursive: true });
       writeFileSync(pending, JSON.stringify({ version: 1, id, name: result.name, photo: result.photo }), { flag: 'wx', mode: 0o600, flush: true });
       renameSync(pending, path.join(folder, 'profile.json'));
     } catch {
+      for (const made of [notes, path.dirname(notes)]) { // first: also when the unfinished card is held and stays, nobody was added
+        try { rmdirSync(made); } catch { /* not made, or another user's is in it */ }
+      }
       rmSync(pending, { force: true });
       rmdirSync(folder);
       throw unavailable();
@@ -147,6 +156,40 @@ function homes(app: App, only?: string): Map<string, LocalHome> {
   } catch { throw unavailable(); }
 }
 
+/** On with the picker of this PC's users (shared/model/local-user-picker.ts); a test sets it. */
+export const usersApart: { on: boolean } = { on: LOCAL_USERS_ON };
+
+/** A registration that cannot be read is still somebody's. */
+function registered(registry: string, id: string): boolean {
+  try { return !!registration(registry, id); } catch { return true; }
+}
+
+/** Whether this PC has a registered user, so that its companies may be different users'. */
+export function severalUsers(app: App | undefined): boolean {
+  if (!usersApart.on || !app?.companies) return false;
+  const root = path.join(app.companies.dir, '.profiles');
+  const registry = path.join(root, 'local');
+  try { return directory(root) && directory(registry) && readdirSync(registry).some((id) => registered(registry, id)); } catch { return true; }
+}
+
+/**
+ * This PC's companies of the user this company belongs to, itself always among them. Only a registration tells users apart:
+ * a company whose profile is none, or that has no record yet, is from before there were users to choose. All of those stay
+ * together, because one person's older companies can carry different profile ids (person.ts). A record that cannot be read
+ * may be anybody's: that company is on its own until it can be. Both sides of a call come to the same answer.
+ */
+export function companiesOfUser(app: App): CompanyEntry[] {
+  const all = listCompanies(app);
+  if (!severalUsers(app)) return all;
+  const registry = path.join(app.companies!.dir, '.profiles', 'local');
+  const binding = verifiedBindings(app);
+  const userOf = (dataDir: string): string | undefined => {
+    try { const id = binding(dataDir)?.id; return id && registered(registry, id) ? id : ''; } catch { return undefined; }
+  };
+  const own = userOf(app.dataDir);
+  return all.filter((entry) => entry.current || (own !== undefined && userOf(companyFolder(app, entry.id)!) === own));
+}
+
 export function listLocalUsers(app: App): LocalProfile[] {
   return Array.from(homes(app).values(), ({ profile }) => profile);
 }
@@ -156,6 +199,28 @@ export function openLocalUser(app: App, id: string): LocalHome {
   const home = homes(app, id).get(id);
   if (!home) throw new WorkforceError('not_found', 'Choose a profile on this PC.');
   return home;
+}
+
+/** Whether the company in folder `id` here is this company's user's too (companiesOfUser). */
+export function sameUser(app: App, id: string | null): boolean {
+  return !severalUsers(app) || companiesOfUser(app).some((entry) => entry.id === id);
+}
+
+/** The user added on this PC whose company this is; null: it is from before there were users to choose (companiesOfUser).
+ * Undefined while that cannot be read, also when a registration's folder is there and its file is gone: whoever keeps
+ * something for a user waits then. The switch (usersApart) does not count: what is kept for a user stays
+ * theirs while it is off. On a PC that never had a second user nothing more is read. */
+export function addedUser(app: App): string | null | undefined {
+  if (!app.companies) return null;
+  try {
+    const registry = path.join(app.companies.dir, '.profiles', 'local');
+    const added = directory(registry) ? readdirSync(registry).filter((id) => CREATED.test(id)) : [];
+    if (!added.length) return null;
+    const id = verifiedBindings(app)(app.dataDir)?.id;
+    if (!id) return undefined;
+    if (!added.includes(id)) return null;
+    return registration(registry, id) ? id : undefined;
+  } catch { return undefined; }
 }
 
 /** Flush the card before retiring its only earlier copy. Never truncate a live registration in place. */

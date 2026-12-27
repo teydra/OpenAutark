@@ -42,8 +42,8 @@ const BLOB_TRIES = 5;
 // MM6 additions to the RPC side of the library (rpc/extras.ts MediaApi; handlers/media.ts).
 declare module '../rpc/extras.ts' {
   interface MediaApi {
-    /** What still uses a stored file (media.uses). */
-    uses(fileId: string): MediaUses;
+    /** What still uses a stored file (media.uses); of a message in one of `theirs` only its ids. */
+    uses(fileId: string, theirs?: (chat: string) => boolean): MediaUses;
     /** Deletes the file and the confirmed messages that show it; 'conflict' while anything else uses it (media.delete). */
     delete(fileId: string, options?: { messageIds?: string[] }): Promise<void>;
     /** R41: the kept thumbnail of an image or a video's poster frame, made on the first ask (media/thumbs.ts); null when it has none. */
@@ -118,8 +118,8 @@ export class MediaService implements MediaApi {
     }
   }
 
-  list(filter: MediaFilter = {}): MediaInfo[] {
-    return this.library.list(filter);
+  list(filter: MediaFilter = {}, without: readonly string[] = []): MediaInfo[] {
+    return this.library.list(filter, { kind: 'owner', without });
   }
 
   describe(fileId: string, patch: MediaPatch, by: string): MediaInfo {
@@ -130,8 +130,8 @@ export class MediaService implements MediaApi {
     return this.library.get(fileId);
   }
 
-  uses(fileId: string): MediaUses {
-    return usesOf(this.deps.services(), fileId);
+  uses(fileId: string, theirs?: (chat: string) => boolean): MediaUses {
+    return usesOf(this.deps.services(), fileId, theirs);
   }
 
   async delete(fileId: string, options: { messageIds?: string[] } = {}): Promise<void> {

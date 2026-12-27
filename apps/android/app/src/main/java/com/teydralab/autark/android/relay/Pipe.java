@@ -29,8 +29,11 @@ public interface Pipe {
     /** Once closed: why, as one of Ended's kinds. */
     default String why() { return Ended.HERE; }
 
-    /** Pings now and ends the pipe when nothing answers within RelayLink.PROBE_MS (a tunnel's server link is probed itself). */
+    /** Pings now and ends the pipe when nothing answers for as long as Probe allows (a tunnel's server link is probed itself). */
     default void probe() {}
+
+    /** The answer to that ping is late (Probe.LATE_MS): it may still come, and what takes the pipe's place may be opened meanwhile. */
+    default boolean late() { return false; }
 
     /** Ends a pipe silent for longer than its other end's pings allow (a tunnel's server link has its own watchdog). */
     default void checkAlive() {}

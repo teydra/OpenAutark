@@ -95,7 +95,7 @@ export class DeviceMarks {
   /** Entries about keys the lists do not hold yet, with the PC that told them. */
   private readonly early = new Map<string, { entry: Told; from: string }>();
   private readonly linkedPcs = new Set<string>();
-  /** When the other PCs were last asked whether an entry may end: `end|into` → that time. */
+  /** When the other PCs were last asked whether an entry may end, since the last new link: `end|into` → that time. */
   private readonly asked = new Map<string, number>();
   private readonly offs: Array<() => void> = [];
   private looking = false;
@@ -107,7 +107,7 @@ export class DeviceMarks {
     const { bus, keys, mesh } = this.deps;
     mesh.register(MARKS_METHOD, async (params, from) => { this.hear(params, from); return { ok: true, ...this.word((params as { ask?: unknown } | null)?.ask) }; }, EVERY_LINK);
     this.offs.push(
-      bus.on('link.up', ({ deviceId }) => { this.linkedPcs.delete(deviceId); }), // marks sent last over the link before may be lost: all again
+      bus.on('link.up', ({ deviceId }) => { this.linkedPcs.delete(deviceId); this.asked.clear(); }), // what went last over the link before may be lost, marks and questions: all again
       bus.on('device.upserted', (device) => {
         if (device.self || device.kind !== 'pc') return;
         const online = mesh.online(device.id);
@@ -136,6 +136,9 @@ export class DeviceMarks {
 
   /** Whether the row with this key is the device that says this mark. */
   isDevice(key: string, mark: string): boolean { return isMark(mark) && this.deps.keys.has() && this.of(key).mark === this.hash(mark); }
+
+  /** Whether a mark of the row with this key is kept, so that `isDevice` can say no as well as yes. */
+  marked(key: string): boolean { return this.deps.keys.has() && this.of(key).mark !== undefined; }
 
   private hash(mark: string): string { return createHash('sha256').update(this.deps.keys.sign(`wf-mark-v1|${mark}`)).digest('base64url'); }
 

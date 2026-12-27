@@ -16,7 +16,7 @@ test('a draft picture is a thumbnail with its own x; other files stay named chip
   assert.match(composer, /attachment\.mime\.startsWith\('image\/'\) \? <ComposerThumb key=\{attachment\.fileId\} attachment=\{attachment\} conversationId=\{props\.conversationId\} onRemove=\{\(\) => props\.onRemove\(attachment\.fileId\)\} \/>/);
   assert.match(composer, /: <FileChip key=\{attachment\.fileId\} attachment=\{attachment\} conversationId=\{props\.conversationId\} onRemove=\{\(\) => props\.onRemove\(attachment\.fileId\)\} \/>/);
   const thumb = source.slice(source.indexOf('function ComposerThumb'), source.indexOf('export function ComposerAttachments'));
-  assert.match(thumb, /useFileUrl\(props\.attachment\.fileId\)/, 'the picture loads its own bytes');
+  assert.match(thumb, /useShown\(props\.attachment, 'picture'\)/, 'the picture shows as one in a message does, a large one too (shown-url.ts)');
   assert.match(thumb, /<img src=\{url\}/);
   assert.match(thumb, /<IconButton icon="x" label=\{`Remove \$\{props\.attachment\.name\}`\}[^>]*onClick=\{props\.onRemove\}/);});
 

@@ -23,7 +23,21 @@ public final class BubbleMediaTest {
         return new String(java.nio.file.Files.readAllBytes(java.nio.file.Paths.get(System.getProperty("autark.android"), path)), java.nio.charset.StandardCharsets.UTF_8).replace("\r\n", "\n");
     }
 
+    /** Only a screenshot taken while the panel was open joins the draft (BubbleShots). */
+    private static void screenshots() {
+        equal(true, BubbleMedia.screenshot(105, 105, 100, Long.MAX_VALUE, "Pictures/Screenshots/"), "new, while open");
+        equal(true, BubbleMedia.screenshot(105, 105, 100, 105, "DCIM/Screenshots/"), "Samsung's folder, saved as the panel closed");
+        equal(true, BubbleMedia.screenshot(101, 101, 100, 200, "/storage/emulated/0/Pictures/screenshots/Screenshot_1.png"), "a whole path, below Android 10");
+        equal(false, BubbleMedia.screenshot(99, 99, 100, Long.MAX_VALUE, "Pictures/Screenshots/"), "older than the opening");
+        equal(false, BubbleMedia.screenshot(110, 110, 100, 105, "Pictures/Screenshots/"), "taken after it closed");
+        equal(false, BubbleMedia.screenshot(105, 40, 100, Long.MAX_VALUE, "Pictures/Screenshots/"), "an old one that only moved there");
+        equal(false, BubbleMedia.screenshot(105, 105, 100, Long.MAX_VALUE, "DCIM/Camera/"), "a photo");
+        equal(false, BubbleMedia.screenshot(105, 105, 100, Long.MAX_VALUE, "Pictures/Screenshots of others/"), "another folder");
+        equal(false, BubbleMedia.screenshot(105, 105, 100, Long.MAX_VALUE, null), "no path");
+    }
+
     public static void main(String[] args) throws Exception {
+        screenshots();
         gallery();
         flashAndZoom();
         names();

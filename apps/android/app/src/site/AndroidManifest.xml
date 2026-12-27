@@ -79,7 +79,7 @@
         <activity android:name=".code.CodeSetup" android:exported="false" android:launchMode="singleTask"
             android:taskAffinity="" android:excludeFromRecents="true" />
         <activity android:name=".code.CodeAsk" android:exported="false" android:theme="@android:style/Theme.Translucent.NoTitleBar" android:taskAffinity=""
-            android:excludeFromRecents="true" android:configChanges="orientation|screenSize|keyboardHidden|keyboard|navigation|screenLayout|smallestScreenSize|uiMode" />
+            android:excludeFromRecents="true" android:configChanges="orientation|screenSize|keyboardHidden|keyboard|navigation|screenLayout|smallestScreenSize|uiMode|fontScale|density|locale|layoutDirection" />
         <service android:name=".code.CodeService" android:exported="false" android:process=":code" />
         <provider android:name=".shell.ShellDoor" android:authorities="${applicationId}.shell" android:exported="true" />
         <activity android:name=".phonepc.LicencesActivity" android:exported="false" android:label="Licences" />

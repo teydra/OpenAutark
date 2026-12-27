@@ -67,9 +67,6 @@ final class Awake {
         release(lit);
     }
 
-    /** The processor is kept up for the PC right now, whatever the phone would do by itself. */
-    boolean reaches() { return reach.isHeld(); }
-
     void close() {
         try { context.unregisterReceiver(screen); } catch (IllegalArgumentException gone) { /* never registered */ }
         release(lit);

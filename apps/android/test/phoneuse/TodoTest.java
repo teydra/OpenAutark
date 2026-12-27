@@ -248,12 +248,41 @@ public final class TodoTest {
         check(TodoPlace.droppedAtEdge(10, 1080, 42) && TodoPlace.droppedAtEdge(1050, 1080, 42) && !TodoPlace.droppedAtEdge(540, 1080, 42) && !TodoPlace.droppedAtEdge(43, 1080, 42));
         check(TodoPlace.left(100, 120, 1080) && !TodoPlace.left(900, 120, 1080) && !TodoPlace.left(480, 120, 1080));
         check(TodoPlace.sideX(true, 30, 1080) == 0 && TodoPlace.sideX(false, 30, 1080) == 1050);
-        int[] right = TodoPlace.panel(20, 300, 120, 700, 400, 1080, 2400); // dot on the left: the panel opens to its right
-        check(right[0] == 20 && right[1] == 300);
-        int[] left = TodoPlace.panel(940, 300, 120, 700, 400, 1080, 2400); // dot on the right: the panel ends at its right edge
-        check(left[0] == 360 && left[1] == 300);
-        int[] low = TodoPlace.panel(940, 2300, 120, 700, 400, 1080, 2400); // near the bottom: whole on the screen
-        check(low[1] == 2000);
+        // the opening panel: its mark (72 px in from a side, 66 under the top, 72 above the bottom) stays over the dot's middle
+        int[] right = TodoPlace.openSide(20, 120, 700, 600, 72, 1080); // dot on the left: the panel opens to its right
+        check(right[0] == 8 && right[1] == 700 && right[2] == 1);
+        int[] left = TodoPlace.openSide(940, 120, 700, 600, 72, 1080); // dot on the right: the mark at the panel's right
+        check(left[0] == 372 && left[0] + left[1] - 72 == 1000 && left[2] == 0);
+        int[] middle = TodoPlace.openSide(360, 120, 792, 600, 72, 1080); // neither side holds the whole width: the roomier one, narrower
+        check(middle[2] == 1 && middle[0] + 72 == 420 && middle[1] == 732);
+        int[] past = TodoPlace.openSide(520, 120, 792, 600, 72, 1080); // right of the middle: the same to the left
+        check(past[2] == 0 && past[0] + past[1] - 72 == 580 && past[1] == 652 && past[0] == 0);
+        int[] edge = TodoPlace.openSide(0, 120, 700, 600, 72, 1080); // flush at the edge: whole on the screen, 12 px off
+        check(edge[0] == 0 && edge[1] == 700);
+        for (int x = 0; x <= 960; x += 8) { // wherever the dot is: on the screen, and the mark over its middle
+            int[] at = TodoPlace.openSide(x, 120, 792, 600, 72, 1080);
+            int mark = at[2] == 1 ? at[0] + 72 : at[0] + at[1] - 72;
+            check(at[0] >= 0 && at[0] + at[1] <= 1080 && at[1] >= 540 && Math.abs(mark - (x + 60)) <= 12);
+        }
+        int[] slim = TodoPlace.openSide(420, 120, 792, 700, 72, 1000); // a narrow screen: the button row keeps its width
+        check(slim[1] == 700 && slim[0] >= 0 && slim[0] + slim[1] <= 1000);
+        int[] top = TodoPlace.openTop(300, 120, 400, 66, 72, 0, 2400);
+        check(top[0] == 294 && top[1] == 0); // the mark at 360, the dot's middle
+        int[] low = TodoPlace.openTop(2200, 120, 400, 66, 72, 0, 2400); // near the bottom: the head goes under the rest
+        check(low[1] == 1 && low[0] + 400 - 72 == 2260);
+        int[] lowest = TodoPlace.openTop(2280, 120, 400, 66, 72, 0, 2400);
+        check(lowest[1] == 1 && lowest[0] == 2000);
+        int[] tall = TodoPlace.openTop(1200, 120, 1900, 66, 72, 0, 2400); // fits neither way: head on top, moved up
+        check(tall[1] == 0 && tall[0] == 500);
+        // a turned screen: the dot keeps its side and its share of the height
+        int[] turned = TodoPlace.turned(948, 1140, 120, 1080, 2400, 2400, 1080);
+        check(turned[0] == 2268 && turned[1] == 480);
+        int[] back = TodoPlace.turned(turned[0], turned[1], 120, 2400, 1080, 1080, 2400);
+        check(back[0] == 948 && back[1] == 1140);
+        int[] stays = TodoPlace.turned(24, 0, 120, 1080, 2400, 2400, 1080);
+        check(stays[0] == 24 && stays[1] == 0);
+        int[] same = TodoPlace.turned(948, 1140, 120, 1080, 2400, 1080, 2400);
+        check(same[0] == 948 && same[1] == 1140);
         check(TodoPlace.aboveKeyboard(100, 400, 2400) == 100); // already above the keyboard
         check(TodoPlace.aboveKeyboard(1500, 400, 2400) == Math.round(2400 * TodoPlace.ABOVE_KEYBOARD) - 400);
         check(TodoPlace.aboveKeyboard(1500, 2000, 2400) == 0);
@@ -364,7 +393,7 @@ public final class TodoTest {
     }
 
     /** Rebuild tasks P7 in the outbox's send (Outbox.deliver): the entry goes from the phone with its client id; a refusal
-     *  for good stays one, sent once. */
+     *  for good is sent once and waits for the person. */
     private static void outboxSend() throws Exception {
         java.io.File folder = Files.createTempDirectory("todo-outbox").toFile();
         try {
@@ -381,7 +410,7 @@ public final class TodoTest {
             outbox.put("place", "Schrauben bestellen", new ArrayList<>(), 2L);
             sends.clear();
             Outbox.Round refused = outbox.round((method, params) -> { sends.add(params); throw new Outbox.Refused("Invalid parameter \"params.text\": expected text."); }, "place");
-            check(refused.refused.size() == 1 && refused.sent.isEmpty() && sends.size() == 1 && outbox.size() == 0);
+            check(refused.held.size() == 1 && refused.refused.isEmpty() && refused.sent.isEmpty() && sends.size() == 1 && outbox.waiting("place").size() == 1);
         } finally {
             java.io.File[] left = folder.listFiles();
             if (left != null) for (java.io.File dir : left) { java.io.File[] in = dir.listFiles(); if (in != null) for (java.io.File file : in) file.delete(); dir.delete(); }
@@ -395,13 +424,13 @@ public final class TodoTest {
             throw new AssertionError("Hold must start the recorder without taking a screenshot.");
         }
         check(pressStart.contains("take.start()"));
-        check(pressStart.indexOf("TodoHold.blocked(sending, outbox, company())") >= 0 && pressStart.indexOf("TodoHold.blocked(sending, outbox, company())") < pressStart.indexOf("take.start()")
+        check(pressStart.indexOf("TodoHold.blocked(sending)") >= 0 && pressStart.indexOf("TodoHold.blocked(sending)") < pressStart.indexOf("take.start()")
                 && pressStart.contains("BubbleCapture.Route.DENY") && pressStart.indexOf("BubbleCapture.Route.DENY") < pressStart.indexOf("take.start()"));
         String quickSend = button.substring(button.indexOf("private void holdDone()"), button.indexOf("private void holdSent()"));
         check(quickSend.indexOf("requiredPicture(picture)") >= 0 && quickSend.indexOf("requiredPicture(picture)") < quickSend.indexOf("synchronized (outbox)")
                 && quickSend.contains("if (closed || epoch != draftEpoch) { if (ended != null) ended.leave(recover); return; }") && quickSend.contains("\"Not sent. Check phone storage.\"")
                 && quickSend.indexOf("entry = put(") < quickSend.indexOf("if (ended != null) ended.taken();") // the take goes only once the outbox has it
-                && quickSend.contains("error instanceof NoPicture") && !quickSend.contains("show(Look.PANEL)"));
+                && quickSend.contains("recoverHold(text, voice, ended, error.getMessage(), said);") && !quickSend.contains("show(Look.PANEL)"));
         String pressEnd = button.substring(button.indexOf("void holdRelease()"), button.indexOf("void finishHoldTake()"));
         check(pressEnd.contains("captureAtSend()") && pressEnd.indexOf("captureAtSend()") < pressEnd.indexOf("finishHoldTake()"));
         check(button.contains("if (held) holdCut();"));
@@ -409,7 +438,7 @@ public final class TodoTest {
         check(!panelOpen.contains("shoot()") && !panelOpen.contains("captureAtSend()"));
         String sendTap = button.substring(button.indexOf("private void submit()"), button.indexOf("private void submit(String"));
         check(sendTap.contains("captureAtSend()") && sendTap.indexOf("captureAtSend()") < sendTap.indexOf("finishDictation()"));
-        check(button.contains("put(company, text, post, page, new ArrayList<>(), marks, to, at)")
+        check(button.contains("put(company, text, post, page, new ArrayList<>(), marks, to, at, state, same)")
                 && button.contains("put(company, text, said, page, voice, marks, null, 0)")
                 && button.contains("NoPicture(ShotFail why) { super(why.atSend()); }"));
         check(button.contains("if (!aiTap() && withoutScreenshot.isShown()) submit(true);")
@@ -449,13 +478,13 @@ public final class TodoTest {
         // Einfach-Runde 2 point 26: a Send is an outbox entry; the outbox's tasks.addLine carries its client id (Outbox.deliver),
         // from the phone (rebuild tasks P7) (outboxSend)
         String outboxSource = source("app/src/main/java/com/teydralab/autark/android/phoneuse/Outbox.java");
-        check(button.contains("entry = put(company, text, post, page, new ArrayList<>(), marks, to, at);")
+        check(button.contains("entry = put(company, text, post, page, new ArrayList<>(), marks, to, at, state, same);")
                 && outboxSource.contains("BubbleChat.addLine(text, entry.clientId, attachments(entry, wire))")
                 && !outboxSource.contains("olderPc"));
         // Einfach-Runde 29.11.2026: a send is a task through tasks.addLine – no chat line, no chat lookup, no quickCreate for it;
         // the toast names the task and who got it (rebuild tasks P7: its agent owner, else the assistant that sorts it)
         String sendPath = button.substring(button.indexOf("private void submit(String text,"), button.indexOf("private Outbox.Wire wire("));
-        check(sendPath.contains("chat = to == null ? null : BubbleNow.to(to);") && sendPath.contains("outbox.putAll(company, body, parts, System.currentTimeMillis(), chat)") && sendPath.contains("outbox.round(wire(link), link.origin())")
+        check(sendPath.contains("chat = to == null ? null : BubbleNow.to(to);") && sendPath.contains("outbox.putAll(company, body, parts, System.currentTimeMillis(), chat, state, exact)") && sendPath.contains("outbox.round(wire(link), link.origin())")
                 && sendPath.contains("BubbleChat.receiverId(result)") && sendPath.contains("agentName(link, receiver)") && sendPath.contains("BubbleChat.taskTitle(result)"));
         check(!sendPath.contains("messages.send") && !sendPath.contains("ui.state") && !sendPath.contains("chats.get") && !sendPath.contains("chatTarget(") && !sendPath.contains("lastChatId"));
         check(!button.contains("tasks.quickCreate\"") && !button.contains("\"chats.direct\""));
@@ -789,7 +818,7 @@ public final class TodoTest {
         String render = button.substring(button.indexOf("private void renderQuick()"), button.indexOf("private TextView quickHeading("));
         check(render.contains("if (showingSettings) renderSettings();") && render.indexOf("private void renderSettings()") < render.indexOf("this::cycleLock"));
         // Stanislaus, 20.12.2026: no way into the app from the list or an opened row – a tap opens it here to read and answer
-        check(render.contains("BubbleNow.top(row, now, zone)") && render.contains("BubbleNow.body(row),") && render.contains("listing == NOW ? ROW_LINES : 2, () -> enter(row))") && !render.contains("PhoneRoutes.task(row.id)") && !render.contains("openRoute(\"#/tasks\")") && render.contains("this::cycleLock") && render.contains("!quickReadable"));
+        check(render.contains("BubbleNow.top(row, now, zone)") && render.contains("BubbleNow.body(row),") && render.contains("ROW_LINES, () -> enter(row))") && !render.contains("PhoneRoutes.task(row.id)") && !render.contains("openRoute(\"#/tasks\")") && render.contains("this::cycleLock") && render.contains("!quickReadable"));
         // R27 (#83): the lock-screen row changes in place, no dialog; no Tasks link (PR 864)
         check(!render.contains("quickLink(\"Tasks\"") && render.contains("quickRow(BubbleLock.row(lockChoiceNow()), this::cycleLock, true)") && !render.contains("›"));
         String link = button.substring(button.indexOf("private LinearLayout quickLink("), button.indexOf("private void openRoute("));

@@ -4,7 +4,7 @@
 
 import assert from 'node:assert/strict';
 import { createHash, randomBytes } from 'node:crypto';
-import { existsSync, lstatSync, mkdirSync, readFileSync, readdirSync, renameSync, rmSync, statSync, utimesSync, writeFileSync } from 'node:fs';
+import { existsSync, lstatSync, mkdirSync, readdirSync, renameSync, rmSync, statSync, utimesSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { setTimeout as sleep } from 'node:timers/promises';
 import { test, type TestContext } from 'node:test';
@@ -13,6 +13,7 @@ import { phoneSource } from '../../../src/runtime/devices/folders/phone-source.t
 import { SAID } from '../../../src/runtime/devices/folders/said.ts';
 import { OWN, WHY } from '../../../src/runtime/devices/folders/source.ts';
 import { WorkforceError } from '../../../src/shared/errors.ts';
+import { bytesOf } from './folders-engine-rig.ts';
 import { Device, PIECE, calm, code, down, mesh, places, treeOf, until, up } from './folders-rig.ts';
 import { record } from './sync-net.ts';
 
@@ -65,7 +66,7 @@ class Phone {
     utimesSync(this.file(rel), tick / 1000, tick / 1000);
     return this;
   }
-  read(rel: string): string | undefined { return existsSync(this.file(rel)) ? readFileSync(this.file(rel), 'utf8') : undefined; }
+  read(rel: string): string | undefined { return bytesOf(this.file(rel))?.toString('utf8'); }
   tree(): Record<string, string> { return treeOf(this.root); }
 
   private async step(args: Record<string, any>): Promise<unknown> {

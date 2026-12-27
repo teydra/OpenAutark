@@ -32,7 +32,7 @@ final class AiConsentTests: XCTestCase {
         let consent = AiConsent(store: MemoryStore())
         for answer in [nil, AiConsent.Answer.declined] {
             if let answer { consent.set(answer) }
-            for method in ["chats.list", "messages.list", "events.subscribe", "phoneUse.attach", "phone.forget", "devices.list", "messages.stop", "calls.end"] {
+            for method in ["chats.list", "messages.list", "events.subscribe", "phoneUse.attach", "phone.forget", "devices.list", "files.piece", "files.piecePath", "messages.stop", "calls.end"] {
                 XCTAssertTrue(consent.allows(method), method)
             }
             for method in ["messages.send", "messages.edit", "messages.retry", "tasks.addLine", "tasks.create", "files.upload", "files.uploadChunk",

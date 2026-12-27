@@ -11,8 +11,8 @@
 // photo as PHOTO, a recording as "Audio recording, <length>.m4a" (sound, not words), a picked file by its own name.
 // The words go whole: the phone keeps no length cap of its own (12.12.2026: an 8000 cap cut a 42,000-character dictation).
 // The PC takes LINE_MAX characters in one line and refuses a longer one; such a text (more than an hour and a half of speech)
-// goes as the attached file WHOLE, and the line is its beginning with a note that says so (19.12.2026: long). A refused send comes
-// back into the bubble's field with its words (TodoButton.holdToPanel). Pure, so a host test pins it.
+// goes as the attached file WHOLE, and the line is its beginning with a note that says so (19.12.2026: long). A refused send stays
+// an entry of its own that waits, with its words (Outbox). Pure, so a host test pins it.
 // Never: Android classes, or a chat line for a send from the to-do bubble – that is a task. The line written into the use
 // bubble while an agent uses the phone is no chat line either: it is one phoneUse.line for the run that holds the phone.
 package com.teydralab.autark.android.phoneuse;

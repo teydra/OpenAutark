@@ -122,7 +122,7 @@ function previewRoute(s: RuntimeServices, agent: Agent): RouteDecision {
   let engine: RouteDecision['engine'] = 'claude';
   let modelId = agent.modelPolicy?.pin && agent.modelPolicy.pin !== 'auto' ? agent.modelPolicy.pin : '';
   try {
-    const last = s.runs.list(agent.id, 10).find((run) => !run.splitId && run.engine);
+    const last = (s.runs.listTopLevel?.(agent.id, 10) ?? s.runs.list(agent.id, 10)).find((run) => !run.splitId && run.engine);
     if (last?.engine) engine = last.engine;
     if (!modelId && last?.model) modelId = last.model;
   } catch { /* the defaults */ }

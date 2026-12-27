@@ -17,7 +17,7 @@ import { useEffect, useState } from 'preact/hooks';
 import type { Attachment, Message } from '../../shared/model/chat.ts';
 import { Icon, IconButton, Spinner } from '../lib/ui.tsx';
 import { isLocalFile } from '../lib/local-file-store.ts';
-import { fileBlob, fileUrlReady, notShownWhy, PREVIEW_MAX, useFileUrl } from '../lib/files.ts';
+import { fileBlob, fileUrlReady, notShownWhy, PREVIEW_MAX } from '../lib/files.ts';
 import { fileSize } from '../lib/format.ts';
 import { playerGuard } from '../lib/media-stream.ts';
 import { platform } from '../lib/platform.ts';
@@ -32,6 +32,7 @@ import { onPhoneLink } from '../pwa/phone-link.ts';
 import { prefersViewer } from '../workspace/file-view/view-file.ts';
 import { durationLabel } from '../workspace/media-facts.ts';
 import { saveFile } from '../workspace/media-save.ts';
+import { usePlayed, useShown } from './shown-url.ts';
 import { showMedia, showVideo } from './side-pane.ts';
 import { VoicePlayer } from './VoicePlayer.tsx';
 
@@ -84,16 +85,17 @@ export function showAttachment(attachment: Attachment): void {
 
 function ImageThumb(props: { attachment: Attachment; conversationId?: string }) {
   const { fileId } = props.attachment;
-  const url = useFileUrl(fileId);
+  const { url, why } = useShown(props.attachment, 'picture');
   const [failed, setFailed] = useState<string | null>(null);
   const [undrawn, setUndrawn] = useState(false); // the page has no decoder for it (HEIC, TIFF): a tap still shows it
   useEffect(() => {
+    if (props.attachment.size > PREVIEW_MAX) return undefined; // useShown says why it does not show
     let alive = true;
     fileUrlReady(fileId).catch((error: unknown) => { if (alive) setFailed(notShownWhy(props.attachment.size, error)); });
     return () => { alive = false; };
   }, [fileId]);
   if (undrawn) return <FileChip attachment={props.attachment} conversationId={props.conversationId} />;
-  if (failed && !url) return <FileChip attachment={props.attachment} conversationId={props.conversationId} why={failed} />; // too large or not here: it says which, and a tap opens it
+  if ((failed || why) && !url) return <FileChip attachment={props.attachment} conversationId={props.conversationId} why={failed ?? why} />; // too large or not here: it says which, and a tap opens it
   return (
     <button type="button" class="attachment-image" title={props.attachment.name} onClick={() => openAttachment(props.attachment, props.conversationId)}>
       {url ? <img src={url} alt={props.attachment.name} loading="lazy" onError={() => setUndrawn(true)} /> : <Spinner size={14} />}
@@ -103,10 +105,10 @@ function ImageThumb(props: { attachment: Attachment; conversationId?: string }) 
 
 /** `voice`: the recording of a voice message – its own player with bars and seeking (VoicePlayer.tsx, wish 20.12.2026). */
 function AudioPlayer(props: { attachment: Attachment; conversationId?: string; voice?: boolean }) {
-  const url = useFileUrl(props.attachment.fileId);
-  const big = props.attachment.size > PREVIEW_MAX; // 7-8.1: a recording too large to play here says so
-  if (url && props.voice) return <VoicePlayer attachment={props.attachment} url={url} bytes={fileBlob(props.attachment.fileId)} />;
-  return url ? <audio class="attachment-audio" controls src={url} preload="metadata" {...playerGuard(url)} /> : <FileChip attachment={props.attachment} conversationId={props.conversationId} why={big ? notShownWhy(props.attachment.size) : undefined} />;
+  const { url, start, why, failed } = usePlayed(props.attachment, props.voice === true);
+  if (!url) return <FileChip attachment={props.attachment} conversationId={props.conversationId} why={why} />;
+  if (props.voice) return <VoicePlayer attachment={props.attachment} url={url} bytes={start ?? fileBlob(props.attachment.fileId)} onError={failed} />;
+  return <audio class="attachment-audio" controls src={url} preload="metadata" onError={failed} {...playerGuard(url)} />;
 }
 
 /** A file's chip; `why`: the picture or recording it stands for could not show itself (7-8.1). */
@@ -197,7 +199,7 @@ function togglePlay(fileId: string, url: string): void {
 function AudioChip(props: { attachment: Attachment; onRemove: () => void; onRetry?: (attachment: Attachment) => void | Promise<void> }) {
   const { attachment } = props;
   const held = heldKey(attachment.fileId);
-  const stored = useFileUrl(held ? null : attachment.fileId);
+  const stored = useShown(held ? null : attachment, 'voice').url;
   const [local, setLocal] = useState<string | null>(null);
   useEffect(() => { if (held) void takeStore.url(held).then((url) => setLocal(url ?? null)); }, [held]);
   // A chip that goes (heard again, sent, swapped for its upload) stops its recording.
@@ -225,9 +227,9 @@ function AudioChip(props: { attachment: Attachment; onRemove: () => void; onRetr
 
 /** 17.12.2026 (the CEO): a draft's picture is a tiny thumbnail in the field, with an x to remove it. */
 function ComposerThumb(props: { attachment: Attachment; conversationId?: string; onRemove: () => void }) {
-  const url = useFileUrl(props.attachment.fileId);
+  const { url, why } = useShown(props.attachment, 'picture');
   const [undrawn, setUndrawn] = useState(false);
-  if (undrawn) return <FileChip {...props} />;
+  if (undrawn || why) return <FileChip {...props} />;
   return (
     <span class="composer-thumb" title={props.attachment.name}>
       {url ? <img src={url} alt={props.attachment.name} onError={() => setUndrawn(true)} /> : <Spinner size={14} />}

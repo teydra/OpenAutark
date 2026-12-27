@@ -6,7 +6,7 @@ import type { Db } from '../db/database.ts';
 import type { Host } from '../host.ts';
 import type { Engine } from '../engines/types.ts';
 import type { HomeOffer, OtherPcs } from '../accounts/adoption.ts';
-import type { RemovedLogin } from '../accounts/removed-logins.ts';
+import type { RemovedLogin, RemovedRow } from '../accounts/removed-logins.ts';
 import type { ToolContext, ToolDef, ToolOutput, ToolSpec } from '../tools/types.ts';
 import type { Agent, AgentTemplate, OrgNode, Space } from '../../shared/model/org.ts';
 import type {
@@ -132,7 +132,9 @@ export interface AccountService {
   setOtherPcs?(pcs: OtherPcs & { answer(device: string, mine: boolean): void }): void;
   /** 23.12.2026: the plans this person removed from all their companies and PCs (accounts/removed-logins.ts), told and heard. */
   removedPlans?(): RemovedLogin[];
-  takeRemoved?(logins: readonly RemovedLogin[]): Promise<boolean>;
+  takeRemoved?(logins: readonly RemovedLogin[], rows?: readonly RemovedRow[]): Promise<boolean>;
+  /** The same by the plans' ids, for this company alone (accounts/removed-rows.ts). */
+  removedRows?(): RemovedRow[];
   planPc?(device: string, mine: boolean): void;
   login(id: string): Promise<{ started: boolean; url?: string }>;
   logout(id: string): Promise<void>;

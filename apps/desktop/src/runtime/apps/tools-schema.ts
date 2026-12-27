@@ -14,7 +14,9 @@
 //   descriptions cleaned and clipped to 300; at most SCHEMA_CHARS characters (a larger tool is not offered). The walk
 //   has a budget (NODE_BUDGET nodes, about SCHEMA_CHARS of output): a schema whose $refs would blow up is given up at
 //   once, not expanded. Only known JSON-Schema data keywords stay (type, enum, const, default, bounds, formats …;
-//   anything else, e.g. "x-instructions", is dropped); a default with hidden characters or markup is dropped.
+//   anything else, e.g. "x-instructions", is dropped).
+// * A value and a property's name go back to the server word for word, so they are never cleaned: one that holds hidden
+//   characters, markup or a secret handle (which would be filled in with the secret) is left out, of an enum that entry alone.
 // Owns: these rules (pure functions). Never: calls a server or follows a server text as an instruction.
 
 import { createHash } from 'node:crypto';
@@ -127,7 +129,7 @@ const SCHEMA_ONE: ReadonlySet<string> = new Set(['items', 'additionalProperties'
 const SCHEMA_LIST: ReadonlySet<string> = new Set(['anyOf', 'oneOf', 'allOf', 'prefixItems']);
 const DROPPED: ReadonlySet<string> = new Set(['$schema', '$id', '$defs', 'definitions', '$comment', '$anchor', '$dynamicAnchor', '$dynamicRef', '$vocabulary', 'examples']);
 const TEXTS: ReadonlySet<string> = new Set(['title', 'description']);
-/** JSON-Schema data keywords kept as the server sent them (after the checks below); every other key is dropped. */
+/** JSON-Schema data keywords kept as the server sent them, where nothing is hidden in them; every other key is dropped. */
 const DATA: ReadonlySet<string> = new Set([
   'type', 'enum', 'const', 'default', 'required', 'format', 'pattern', 'minimum', 'maximum', 'exclusiveMinimum', 'exclusiveMaximum',
   'multipleOf', 'minLength', 'maxLength', 'minItems', 'maxItems', 'uniqueItems', 'minProperties', 'maxProperties', 'minContains',
@@ -138,17 +140,23 @@ const NODE_BUDGET = 5_000;
 
 interface Walk { root: Record<string, unknown>; nodes: number; size: number; over: boolean }
 
-/** Every string inside a data value (bounded), for the checks. */
-function stringsIn(value: unknown, out: string[], depth = 0): string[] {
-  if (out.length > 1_000 || depth > 8) return out;
-  if (typeof value === 'string') out.push(value);
-  else if (Array.isArray(value)) for (const item of value) stringsIn(item, out, depth + 1);
-  else if (isRecord(value)) for (const [key, item] of Object.entries(value)) { out.push(key); stringsIn(item, out, depth + 1); }
-  return out;
+/** Data values lie at most this deep; a deeper one is left out unread. */
+const DATA_DEPTH = 40;
+
+/** Something in it would go in the clean-up of a text (hidden characters, markup, a secret handle). */
+function hidden(value: unknown, depth = 0): boolean {
+  if (typeof value === 'string') return stripMarkup(cleanText(value)) !== value;
+  if (typeof value !== 'object' || value === null) return false;
+  if (depth >= DATA_DEPTH) return true;
+  return Array.isArray(value) ? value.some((item) => hidden(item, depth + 1)) : Object.entries(value).some(([key, item]) => hidden(key) || hidden(item, depth + 1));
 }
 
-/** The text changes when hidden characters and markup are taken out. */
-const hidden = (text: string) => stripMarkup(cleanText(text)) !== text;
+/** A data keyword's value as an agent may have it; undefined: not at all. */
+function data(key: string, value: unknown): unknown {
+  if ((key !== 'enum' && key !== 'required') || !Array.isArray(value)) return hidden(value) ? undefined : value;
+  const seen = value.filter((item) => !hidden(item));
+  return seen.length || !value.length ? seen : undefined;
+}
 
 /** Counts output toward the walk's budget; true once it is spent. */
 function spend(walk: Walk, chars: number): boolean {
@@ -203,6 +211,7 @@ function keywords(node: Record<string, unknown>, walk: Walk, nest: number, refs:
       const map: Record<string, unknown> = {};
       for (const [name, schema] of Object.entries(value)) {
         if (spend(walk, name.length + 4)) break;
+        if (hidden(name)) continue;
         map[name] = schemaNode(schema, walk, nest + 1, refs);
       }
       out[key] = map;
@@ -211,10 +220,9 @@ function keywords(node: Record<string, unknown>, walk: Walk, nest: number, refs:
     } else if (SCHEMA_LIST.has(key)) {
       if (Array.isArray(value)) out[key] = value.map((item) => schemaNode(item, walk, nest + 1, refs));
     } else if (DATA.has(key)) {
-      const texts = stringsIn(value, []);
-      if (spend(walk, texts.reduce((sum, text) => sum + text.length + 3, 8))) break;
-      if (key === 'default' && texts.some(hidden)) continue; // only a hint: dropped rather than cleaned
-      out[key] = value;
+      if (spend(walk, JSON.stringify(value)?.length ?? 0)) break; // before it is read through
+      const seen = data(key, value);
+      if (seen !== undefined) out[key] = seen;
     } // anything else (x-…, markdownDescription, vendor keys) is dropped
   }
   return out;

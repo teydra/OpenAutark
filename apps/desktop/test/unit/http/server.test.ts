@@ -2,6 +2,7 @@
 
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
+import { WorkforceError } from '../../../src/shared/errors.ts';
 import { sandboxDocument } from '../../../src/runtime/http/sandbox.ts';
 import { SANDBOX_URL_TTL_MS, sandboxTokens } from '../../../src/runtime/http/sandbox-token.ts';
 import { APP_CSP, SANDBOX_CSP } from '../../../src/runtime/http/static.ts';
@@ -254,6 +255,7 @@ test('/sandbox/app serves the app block in an opaque-origin sandbox document', a
     const app = await request(port, { path: tokens.mint(MESSAGE_ID, 0).url });
     assert.equal(app.status, 200);
     assert.equal(app.headers['content-security-policy'], SANDBOX_CSP);
+    assert.equal(app.headers['connection-allowlist'], '(response-origin)');
     assert.equal(app.headers['cache-control'], 'no-store');
     assert.match(app.text, /<button>Go<\/button>/);
     assert.match(app.text, /window\.wf = \{ ready: true \}/);
@@ -289,6 +291,34 @@ test('/sandbox/app needs a valid unexpired capability token: the message id alon
     f.clock.advance(SANDBOX_URL_TTL_MS - 1);
     assert.equal((await request(port, { path: url })).status, 200);
     f.clock.advance(1);
+    assert.equal((await request(port, { path: url })).status, 403);
+  } finally {
+    await f.close();
+  }
+});
+
+test('/sandbox/plugin serves a dashboard with the helper first and the policy it came with, only for its own link', async () => {
+  const f = fixture();
+  try {
+    const { port } = await f.server.listen();
+    const pages: Record<string, { html: string; policy: string }> = { 'My day': { html: '<!doctype html><head><title>x</title></head><p>Hello', policy: 'default-src *; sandbox allow-scripts' } };
+    Object.assign(f.services, { plugins: { open: async (id: string) => { if (pages[id]) return pages[id]; throw new WorkforceError('not_found', 'C:\\private\\path'); } } });
+    const tokens = sandboxTokens(f.services);
+    const { url } = tokens.mintPlugin('My day');
+    const page = await request(port, { path: url });
+    assert.equal(page.status, 200);
+    assert.equal(page.headers['content-security-policy'], 'default-src *; sandbox allow-scripts');
+    assert.equal(page.headers['connection-allowlist'], undefined, 'with the web it may go where it likes');
+    assert.equal(page.headers['cache-control'], 'no-store');
+    assert.ok(page.text.indexOf('window.wf = { ready: true }') > 0 && page.text.indexOf('window.wf = { ready: true }') < page.text.indexOf('<title>x'));
+    assert.equal((await request(port, { method: 'HEAD', path: url })).status, 200);
+    assert.equal((await request(port, { method: 'POST', path: url, body: 'x' })).status, 405);
+    assert.equal((await request(port, { path: '/sandbox/plugin?p=My%20day' })).status, 403);
+    assert.equal((await request(port, { path: url.replace('My', 'Other') })).status, 403, 'a link opens one dashboard');
+    const gone = await request(port, { path: tokens.mintPlugin('gone').url });
+    assert.equal(gone.status, 404);
+    assert.doesNotMatch(gone.text, /private/);
+    f.clock.advance(SANDBOX_URL_TTL_MS);
     assert.equal((await request(port, { path: url })).status, 403);
   } finally {
     await f.close();

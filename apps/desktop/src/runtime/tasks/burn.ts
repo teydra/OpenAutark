@@ -10,7 +10,7 @@ import { accountCharge } from '../../shared/model/charge.ts';
 import { isCooling } from '../../shared/model/account-order.ts';
 import { extraUsageAllowed, weeklyWindow } from '../../shared/model/plan-quota.ts';
 import { isUsableState } from '../../shared/model/plan-roles.ts';
-import { excerpt } from '../../shared/text/chat-names.ts';
+import { saidTitle } from '../../shared/text/plugin-label.ts';
 import type { RuntimeServices } from '../contracts.ts';
 import { homeElsewhere } from '../devices/sync/home.ts';
 import { KvRepo } from '../store/kv.ts';
@@ -48,13 +48,13 @@ export function burnPass(s: BurnDeps, now = s.clock.now()): number {
     const kv = new KvRepo(s.db);
     const fresh = plans.filter(({ account, resetsAt }) => kv.get<number>(BURN_NS, account.id) !== resetsAt);
     if (!fresh.length) return 0;
-    const queued = s.db.all<{ id: string; title: string; at: number }>(
-      `SELECT id, title, at FROM tasks WHERE status = 'open' AND assignee_kind = 'agent' AND at IS NOT NULL AND at > ? ORDER BY at LIMIT ${OFFERED}`, [now]);
+    const queued = s.db.all<{ id: string; title: string; created_by: string; at: number }>(
+      `SELECT id, title, created_by, at FROM tasks WHERE status = 'open' AND assignee_kind = 'agent' AND at IS NOT NULL AND at > ? ORDER BY at LIMIT ${OFFERED}`, [now]);
     if (!queued.length) return 0; // nothing waits for later: the plan's quota serves the work that runs now
     for (const { account, resetsAt } of fresh) kv.set(BURN_NS, account.id, resetsAt, now);
     const hours = (ms: number) => Math.max(1, Math.round((ms - now) / 3_600_000));
     const which = fresh.map(({ account, left, resetsAt }) => `${account.label} (${left} % left, resets in ${hours(resetsAt)} h)`).join(', ');
-    const list = queued.map((task) => `"${excerpt(task.title, 60)}" (planned in ${hours(task.at)} h)`).join('; ');
+    const list = queued.map((task) => `${saidTitle(task.created_by, task.title, 60)} (planned in ${hours(task.at)} h)`).join('; ');
     tell(s, manager.id, {
       reason: 'event', key: 'plan-burn',
       note: `The weekly quota of ${which} is lost at its reset. Work planned for later could use it now: ${list}. I bring forward what fits (tasks.update at: "") and leave the rest.`,

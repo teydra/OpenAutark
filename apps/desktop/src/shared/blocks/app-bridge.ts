@@ -19,6 +19,7 @@ export const APP_METHODS = {
   displayMode: 'ui/request-display-mode', // { mode: 'inline' | 'fullscreen' }
   sizeChanged: 'ui/notifications/size-changed', // app → host notification { width, height }
   hostContextChanged: 'ui/notifications/host-context-changed', // host → app notification (theme flip)
+  scriptError: 'ui/notifications/script-error', // app → host notification { error }: the load's first script error, only to a host whose hostCapabilities say "errors"
   ping: 'ping', // host → app request (MCP base protocol) → {}; the host's CPU-watchdog heartbeat
 } as const;
 
@@ -31,8 +32,9 @@ export const APP_TOOLS = {
   mermaid: 'wf_mermaid', // { source } → { svg } rendered by the host's cached renderer
   upload: 'wf_upload', // { data: Blob, name? } → { fileId, name, mime, size } (to-do apps only; the Blob is a structured-clone handle, not JSON)
   record: 'wf_record', // { mode: audio|video, maxSeconds?, script? } → stored file, only after the human records and sends in the host
-  rpc: 'wf_rpc', // { method, params } → { result }: the app's RPC, for views of <data>/pages only (ui/workspace/PageView.tsx)
+  rpc: 'wf_rpc', // { method, params } → { result }: the app's RPC, for views of <data>/pages and plugins' dashboards only (ui/workspace/PageFrame.tsx)
   listen: 'wf_listen', // { event } → then the host posts `event/<name>` with its data: the app's events, for those views only
+  call: 'wf_call', // { name, input } → { result }: a method of the plugin's own code, for a plugin's dashboard only
 } as const;
 
 export interface AppHostContext {

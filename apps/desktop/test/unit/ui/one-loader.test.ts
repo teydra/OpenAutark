@@ -140,5 +140,5 @@ test("the bubble's page, the user picker and the pull on a phone take the loader
   assert.match(loaderHtml(16), /^<span class="spinner" style="width:16px;height:16px" aria-hidden="true"><i class="spur small"/);
   const build = readFileSync(path.join(APPS, 'desktop/scripts/build.mjs'), 'utf8');
   assert.match(build, /src\/ui\/styles\/loader\.css'\), path\.join\(out, 'loader\.css'\)/);
-  assert.match(build, /__LOADER_CSS__: JSON\.stringify\(readFileSync\(path\.join\(root, 'src\/ui\/styles\/loader\.css'\), 'utf8'\)\)/);
+  assert.match(build, /preload: \(\) => build\(\{ \.\.\.common, define: \{ \.\.\.common\.define, __LOADER_CSS__: JSON\.stringify\(readFileSync\(path\.join\(root, 'src\/ui\/styles\/loader\.css'\), 'utf8'\)\)/);
 });

@@ -1,17 +1,20 @@
 // Views of split groups (B-057, SplitGroupView / SplitView): a group with its splits in idx order, each split with its
 // newest run (SplitRunView) and how many runs it had (a retry is a second run), and the group's summed cost (real money
 // and a plan's notional list price) over every run of its splits. Batched: one splits query and one runs query for
-// any number of groups.
+// any number of groups. A part that stays with a task or chat (stays.ts) says where and since when, for as long as it is not
+// at work: it neither waits to start nor works for days.
 // Owns: that join. Never: writes, or reads run items (results.ts reads the answers).
 
 import type { RunJournal } from '../contracts.ts';
 import '../contracts/splits.ts'; // RunJournal.listBySplit
 import type { Run } from '../../shared/model/runs.ts';
-import type { Split, SplitGroup, SplitGroupView, SplitRunView, SplitView } from '../../shared/model/splits.ts';
+import { SPLIT_TERMINAL, type Split, type SplitGroup, type SplitGroupView, type SplitRunView, type SplitView } from '../../shared/model/splits.ts';
+import { excerpt } from '../../shared/text/chat-names.ts';
 import type { Spent } from '../../shared/model/tasks.ts';
 import type { SplitRepo } from '../store/splits.ts';
 import type { Db } from '../db/database.ts';
 import { waitOf } from './commands.ts';
+import { stays, type Stay } from './stays.ts';
 
 const RUN_FIELDS = ['id', 'model', 'effort', 'engine', 'status', 'costUsd', 'notionalUsd', 'costBasis', 'summary', 'error', 'startedAt', 'endedAt',
   'inputTokens', 'outputTokens'] as const satisfies ReadonlyArray<keyof SplitRunView>;
@@ -50,9 +53,22 @@ export function spentOf(runs: readonly Run[]): Spent | undefined {
   return usd > 0 ? { usd, charged, ...(runs.some((run) => run.costBasis === 'unpriced') ? { unpriced: true } : {}) } : undefined;
 }
 
-function splitView(split: Split, runs: Run[] | undefined, db: Db | undefined): SplitView {
+const atWorkOrOver = (split: Split): boolean => split.status === 'running' || SPLIT_TERMINAL.includes(split.status);
+
+/** A task by its title, a chat by its own; one nobody named says what it is. */
+function placeOf(db: Db, stay: Stay): string {
+  const title = (stay.taskId && db.get<{ title: string }>('SELECT title FROM tasks WHERE id = ?', [stay.taskId])?.title)
+    || db.get<{ title: string }>('SELECT title FROM conversations WHERE id = ?', [stay.conversationId])?.title;
+  if (title?.trim()) return excerpt(title, 80);
+  const members = db.get<{ n: number }>('SELECT COUNT(*) AS n FROM members WHERE conversation_id = ? AND left_at IS NULL', [stay.conversationId])?.n;
+  return members === 2 ? 'its 1:1 chat' : 'its chat';
+}
+
+function splitView(split: Split, runs: Run[] | undefined, db: Db | undefined, stay: Stay | undefined): SplitView {
   const latest = runs?.[runs.length - 1];
-  const waits = waitOf(db, split);
+  const waits = db && stay && !atWorkOrOver(split)
+    ? { line: `Stays with ${placeOf(db, stay)}`, since: stay.since, stays: split.status === 'queued' && stay.rests }
+    : waitOf(db, split);
   return { ...split, ...(latest ? { run: runView(latest) } : {}), runs: runs?.length ?? 0, ...(waits ? { waits } : {}) };
 }
 
@@ -61,13 +77,14 @@ export function groupViews(deps: { repo: SplitRepo; runs: RunJournal; db?: Db },
   if (!groups.length) return [];
   const splits = deps.repo.listSplits({ groupIds: groups.map((group) => group.id) });
   const runs = runsBySplit(deps.runs, splits.map((split) => split.id));
+  const staying = new Map((deps.db && !splits.every(atWorkOrOver) ? stays(deps.db) : []).map((stay) => [stay.splitId, stay]));
   return groups.map((group) => {
     const own = splits.filter((split) => split.groupId === group.id).sort((a, b) => a.idx - b.idx);
     const all = own.flatMap((split) => runs.get(split.id) ?? []);
     const costUsd = sum(all.map((run) => run.costUsd));
     const notionalUsd = sum(all.map((run) => run.notionalUsd));
     return {
-      ...group, splits: own.map((split) => splitView(split, runs.get(split.id), deps.db)),
+      ...group, splits: own.map((split) => splitView(split, runs.get(split.id), deps.db, staying.get(split.id))),
       ...(costUsd !== undefined ? { costUsd } : {}), ...(notionalUsd !== undefined ? { notionalUsd } : {}),
     };
   });

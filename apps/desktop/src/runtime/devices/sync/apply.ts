@@ -1,7 +1,8 @@
 // Writing what another device sent (pull.ts asks, this writes): a line that is newer than the one here – logical time `l`,
 // then `at`, then `by` – is written through its kind and noted in this device's list with that version, so it travels on
 // and comes back nowhere. An older copy never overwrites newer state. What a kind says stands (kind.ts `stands`: a deleted
-// chat) wins over any version, and its line then goes above the one it beat.
+// chat, a plan removed here) wins over any version, and its line then goes above the one it beat; a plan's removal does so
+// a number of times only (accounts/removed-rows.ts).
 // Owns: the newer-wins rule, the writing and what follows from it here. Never: asks another device or decides who may
 // have what (access.ts).
 
@@ -9,6 +10,7 @@ import type { RuntimeServices } from '../../contracts.ts';
 import { WorkforceError } from '../../../shared/errors.ts';
 import { isStamp } from '../../../shared/stamp.ts';
 import { removalMark, removedBy, withWord } from '../../accounts/only-me.ts';
+import { holdsAgain } from '../../accounts/removed-rows.ts';
 import { DevicesRepo } from '../repo.ts';
 import { addTheirOwn, heldAs } from '../../company/rules.ts';
 import type { DeviceEntry } from '../../numbers/types.ts';
@@ -18,7 +20,7 @@ import { hangAgain, letGo, waits } from './hangs.ts';
 import { areaKey } from './kinds/area.ts';
 import { ASSIGNED, deviceOf, noteLeftOut, personKey } from './kinds/assigned.ts';
 import { companyCounts, followed, moveStatus, takeSetup, withdrawnAt } from './employee.ts';
-import { hashOf, type Entry } from './feed.ts';
+import { hashOf, OLD, type Entry } from './feed.ts';
 import { selfId } from './home.ts';
 import { KvRepo } from '../../store/kv.ts';
 import { joinedAt } from './own-room.ts';
@@ -76,14 +78,23 @@ export async function applyLines(sync: DeviceSync, incoming: readonly unknown[],
         if (!line || newer(wire, line, from, self)) noteLeftOut(s.db, wire.id, wire.l, s.clock.now());
       }
       if (!took || sync.refused.has(`${key}@${wire.l}.${wire.at}`)) continue;
+      if (took.back === 'rests') { // a plan each of two CEOs keeps their own word on (plan-owner.ts)
+        sync.feed.past(took.wire.id, wire.l);
+        continue;
+      }
       if (wire.k === 'area' && isStamp(took.wire.id)) sync.numbers.atLeast(took.wire.id);
       const line = sync.feed.get(took.wire.k, took.wire.id);
-      const stands = line && sync.kinds.get(wire.k)!.stands?.(took.wire.id, took.wire.s, line.gone);
+      if (took.wire.s && line?.h === OLD && !sync.kinds.get(took.wire.k)!.has(took.wire.id)) continue; // removed here as old (feed.ts keptOld): it does not come back
+      const stands = line && sync.kinds.get(wire.k)!.stands?.(took.wire.id, took.wire.s, line.gone, self.user.ref);
       if (line && stands === 'here' && line.gone && self.user.role === 'ceo') { // the other one goes on saying it: the removal goes out above it
         if (!newer(wire, line, from, self)) continue;
-        sync.feed.put(took.wire.k, took.wire.id, { ...line, l: Math.max(sync.feed.clock(), wire.l + 1), at: s.clock.now(), by: self.id });
-        again = true;
-        continue;
+        if (wire.k !== 'accounts' || holdsAgain(s.db, took.wire.id, s.clock.now())) {
+          // A plan's in this person's name, as it is their Remove that stands: another CEO may have removed it since, and a removal of theirs takes it from no PC of this person's (plan-owner.ts).
+          const mark = wire.k === 'accounts' ? { h: removalMark(self.user.ref) } : {};
+          sync.feed.put(took.wire.k, took.wire.id, { ...line, ...mark, l: Math.max(sync.feed.clock(), wire.l + 1), at: s.clock.now(), by: self.id });
+          again = true;
+          continue;
+        }
       }
       if (line && took.back === 'stays') { // a member took it back: that goes to the company's other PC, above its change
         if (!newer(wire, line, from, self)) continue;
@@ -118,6 +129,11 @@ export async function applyLines(sync: DeviceSync, incoming: readonly unknown[],
         if (here) took.wire = { ...took.wire, s: withWord(here, took.wire.s!), l: line.l + 1, at: s.clock.now(), by: self.id }; // the plan as it was changed here, with that choice
         else if (counts) took.wire = { ...took.wire, l: line.l + 1 }; // still that person's change, so the company's other PCs know it as one
         else if (!took.scoped) took.wire = { ...took.wire, l: line.l + 1, at: s.clock.now(), by: self.id }; // above the line it beats, so it wins on an older app too
+      }
+      // A plan this person changed on another PC of theirs, which may not have heard of a version this one let rest: it goes on above that one, or it is lost where that was made.
+      if (wire.k === 'accounts' && took.wire.s && self.user.n === from.user.n && took.wire.l <= sync.feed.passed(took.wire.id)) {
+        took.wire = { ...took.wire, l: sync.feed.clock(), at: s.clock.now(), by: self.id };
+        again = true; // told also where the content is the same
       }
       const ctx: Ctx = { s, first: first && !took.person, from, at: wire.at, by: wire.by, ...(line ? { local: { at: line.at } } : {}), overtaken: () => {
         const now = sync.feed.get(took.wire.k, took.wire.id);

@@ -18,7 +18,8 @@ import type { RuntimeServices } from '../../contracts.ts';
 import { importSecrets, importParsed, startReview, type SecretImportResult } from '../../secrets/import.ts';
 import { MAX_IMPORT_CHARS, MAX_IMPORT_ROWS } from '../../secrets/import-parse.ts';
 import { exportSecrets } from '../../secrets/export.ts';
-import { isPersonClick } from '../../security/rpc-guard.ts';
+import { isPersonClick, isPersonScope } from '../../security/rpc-guard.ts';
+import { APP_KEY } from '../../secrets/app-key.ts';
 import { heldByApp } from '../../secrets/units.ts';
 import { registerChatCapture } from '../../secrets/chat-capture.ts';
 import '../../contracts/secret-files.ts';
@@ -47,7 +48,7 @@ async function keepYes<T>(ctx: HandlerContext, entries: ReadonlyArray<string | u
   return saved;
 }
 
-/** Projection that can never carry a value or cipher, whatever the service returns. */
+/** Projection that can never carry a value or cipher, whatever the service returns; nor the chat a key came from, which may be another CEO's own. */
 function publicSecret(info: SecretInfo, held?: ReadonlySet<string>): SecretInfo {
   const out: SecretInfo = { id: info.id, label: info.label, kind: info.kind, createdAt: info.createdAt };
   if (held?.has(info.id)) out.usedByApp = true; // B-075: Settings starts it unselected, so a bulk Delete leaves the app's own
@@ -59,7 +60,6 @@ function publicSecret(info: SecretInfo, held?: ReadonlySet<string>): SecretInfo 
   if (info.group) out.group = { id: info.group.id, label: info.group.label, kind: info.group.kind };
   if (info.field !== undefined) out.field = info.field;
   if (info.description !== undefined) out.description = info.description;
-  if (info.conversationId !== undefined) out.conversationId = info.conversationId;
   // who made it (an agent id, or SYSTEM_ID for the app's own – a calendar link's address, which Settings › Secrets leaves out)
   if (info.createdBy !== undefined) out.createdBy = info.createdBy;
   return out;
@@ -162,7 +162,11 @@ export function register(table: HandlerTable): void {
     description: 'The PC, or the owner\'s phone over a secure link (permissions): deletes a secret – or the file of a metadata entry without a value – and its file <data>/secrets/<id>.md.',
     properties: { id: { type: ['string', 'null'], maxLength: 128 } },
   } }, (params, ctx) => {
-    ctx.services.secrets.remove(id(input(params)));
+    const target = id(input(params));
+    if (ctx.scope && !isPersonScope(ctx.scope) && ctx.services.secrets.list().some((info) => info.id === target && info.kind === APP_KEY)) {
+      throw new WorkforceError('forbidden', 'The app holds this key for one agent; only the person deletes it.');
+    }
+    ctx.services.secrets.remove(target);
     return { ok: true };
   });
   table.add('secrets.export', { agent: 'person-secure', secure: true, params: {

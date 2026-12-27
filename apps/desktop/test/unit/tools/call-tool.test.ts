@@ -162,7 +162,7 @@ test('select a second user by number or name; only their devices ring and the 1:
   h.db.run("INSERT INTO people (id, name, scopes, status, created_at, updated_at) VALUES (?, 'Anna', ?, 'active', 0, 0)", [ref, JSON.stringify({ spaces: 'all' })]);
   const anna = { n: 4, ref, kind: 'human', status: 'active' };
   Object.assign(h.services, {
-    numbers: { user: (n: number) => n === 4 ? anna : undefined, userOf: (id: string) => id === ref ? anna : undefined },
+    numbers: { self: () => undefined, user: (n: number) => n === 4 ? anna : undefined, userOf: (id: string) => id === ref ? anna : undefined },
     devices: { list: () => [
       { id: 'my_pc', user: 1, n: 1, name: 'Owner', kind: 'pc', self: true },
       { id: 'seat', personId: ref, user: 4, n: 2, name: 'Laptop', kind: 'pc' },

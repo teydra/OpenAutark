@@ -104,32 +104,7 @@ public final class WakeEarTest {
 
     private static void await(CountDownLatch latch, String what) throws InterruptedException { check(latch.await(10, TimeUnit.SECONDS), what); }
 
-    /** A nap on the real microphone's threads: closed between two looks, never two at once, and words in a look reach the take whole. */
-    private static void naps() throws Exception {
-        Phone phone = new Phone();
-        int[] blocks = { 0 }, words = { Integer.MAX_VALUE };
-        CountDownLatch heard = new CountDownLatch(1);
-        WakeEar ear = new WakeEar(phone.mic(), new WakeEar.Spotter() {
-            @Override public boolean heard(short[] block, int count) { return ++blocks[0] >= words[0]; }
-            @Override public boolean stirs() { return false; }
-        }, 8 * LiveMic.BLOCK);
-        check(ear.start(heard::countDown, () -> { }, () -> { }), "it listens");
-        for (int wait = 0; wait < 1_000 && ear.still() < 500; wait++) sleep(5);
-        for (int look = 1; look <= 10; look++) {
-            check(ear.rest() && phone.openNow() == 0, "resting: the recorder is released when rest() returns");
-            CountDownLatch still = new CountDownLatch(1);
-            if (look == 10) words[0] = blocks[0] + 5;
-            check(ear.look(still::countDown, () -> { }) && phone.opens() == look + 1, "each look opens it once");
-            await(look == 10 ? heard : still, "the look ends, or the words are heard in it");
-        }
-        Heard take = new Heard();
-        MicSource mic = ear.take();
-        check(mic != null && mic.start(take, () -> { }) && recordsOn(take), "the take goes on with the look's microphone");
-        mic.stop();
-        check(take.whole() && phone.most() == 1 && phone.openNow() == 0, "whole, and never a second recorder");
-    }
     public static void main(String[] args) throws Exception {
-        naps();
         nothingLost();
         madeSure();
         justBegun();

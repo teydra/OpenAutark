@@ -1,13 +1,14 @@
 // splits.* (B-057, shared/api/methods-splits.ts): an agent's splits for the owner's window and phones (`who` 'device', like
 // runs.items and runs.cancel – the owner and their phones read and stop every group). splits.stop stops as the person (merging a part's branch is the agent's
 // work: agents.split_merge). Without a split service (fakes) the list is empty, a split is not found and nothing is
-// stopped.
+// stopped. The parts of another CEO's own chat (rpc/actor.ts) are not in the list of an agent, and to a later CEO not there at all.
 // Owns: these handlers and their parameter checks. Never: the split lifecycle (services.splits).
 
 import { HUMAN_ID } from '../../../shared/ids.ts';
 import '../../../shared/api/methods-splits.ts'; // the method shapes (module augmentation)
 import '../../contracts/splits.ts'; // RuntimeServices.splits
 import { bad, id, input, notFound, optBool, optId, optNum } from '../params.ts';
+import { actorOf } from '../actor.ts';
 import type { HandlerTable } from '../table.ts';
 
 const LIST_MAX = 200;
@@ -33,7 +34,9 @@ export function register(table: HandlerTable): void {
       agentId, parentRunId: optId(o, 'parentRunId'), groupId: optId(o, 'groupId'), conversationId: optId(o, 'conversationId'),
       active: optBool(o, 'active'), limit: optNum(o, 'limit', { min: 1, max: LIST_MAX }) ?? 50,
     };
-    return ctx.services.splits?.list(query) ?? [];
+    const who = actorOf(ctx);
+    const named = Boolean(query.groupId || query.parentRunId || query.conversationId); // as a chat by its id: the first CEO may look
+    return (ctx.services.splits?.list(query) ?? []).filter(({ conversationId: chat }) => !chat || !who.others(chat) || (named && who.access(chat) !== undefined));
   });
 
   table.add('splits.get', { agent: 'open', params: {
@@ -44,7 +47,10 @@ export function register(table: HandlerTable): void {
   } }, (params, ctx) => {
     const o = input(params);
     const splitId = id(o);
-    return ctx.services.splits?.get(splitId) ?? notFound('Split', { id: splitId });
+    const found = ctx.services.splits?.get(splitId) ?? notFound('Split', { id: splitId });
+    const who = actorOf(ctx);
+    const chat = found.group.conversationId;
+    return chat && who.others(chat) && !who.access(chat) ? notFound('Split', { id: splitId }) : found;
   });
 
   table.add('splits.stop', { agent: 'open', params: {

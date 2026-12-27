@@ -74,6 +74,27 @@ test('a recommended place becomes a line of the list, not a task, and leaves Fir
   assert.equal(readFileSync(path.join(s.paths.data, 'feedback', 'good-places.tsv'), 'utf8'), '2023-11-14\twko.at\tinvoices in Austria\tNames every line an invoice needs.\tr-7\n');
 });
 
+test('a test robot\'s report becomes a line of the list, not a task; the same phone with real words, or another phone, stays a task', async (t) => {
+  const { h, s, save } = company(t);
+  await save(SERVICE_ACCOUNT_IDS[0]);
+  const deleted: string[] = [];
+  const oneplus = 'Android app 0.3.76-beta.8 · Android 11; OnePlus OnePlus8Pro';
+  const doc = (id: string, text: string, device: string) => ({ name: `projects/p/databases/(default)/documents/feedback/${id}`, fields: { text: { stringValue: text }, device: { stringValue: device }, at: { integerValue: '1700000000000' } } });
+  const run = (async (url: string, init: { method: string }) => {
+    if (url.includes('oauth2')) return new Response(JSON.stringify({ access_token: 'token' }));
+    if (init.method === 'DELETE') { deleted.push(url.slice(url.lastIndexOf('/') + 1)); return new Response('{}'); }
+    return new Response(JSON.stringify({ documents: [
+      doc('r-robot', 'qwzxkv', oneplus), doc('r-words', 'The code does not scan', oneplus),
+      doc('r-other', 'broken', 'Android app 0.3.76-beta.8 · Android 16; samsung SM-S918B'), doc('r-older', 'broken', 'Android app 0.3.76-beta.8 · Android 13; OnePlus OnePlus8Pro'),
+    ] }));
+  }) as unknown as typeof fetch;
+  await receiveFeedback(s, run);
+  await receiveFeedback(s, run); // a delete that did not take: still one line
+  assert.deepEqual(h.tasks.list().map((task) => task.title).sort(), ['Feedback: The code does not scan', 'Feedback: broken', 'Feedback: broken']);
+  assert.deepEqual([...new Set(deleted)].sort(), ['r-older', 'r-other', 'r-robot', 'r-words']);
+  assert.equal(readFileSync(path.join(s.paths.data, 'feedback', 'robot-reports.tsv'), 'utf8'), `2023-11-14T22:13:20.000Z\tqwzxkv\t${oneplus}\tr-robot\n`);
+});
+
 test('a report that cannot be stored stays in Firebase and does not hold back the ones after it', async (t) => {
   const { h, s, save } = company(t);
   await save(SERVICE_ACCOUNT_IDS[0]);

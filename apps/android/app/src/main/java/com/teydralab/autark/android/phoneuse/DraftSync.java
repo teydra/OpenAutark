@@ -4,7 +4,12 @@
 // (tasks.saveDraft) and then uploads the recordings one by one: words first, so an hour of sound never holds them back, and
 // newer words go between its pieces. A save whose answer got lost is known by its id. The agreement is kept per company in the
 // same draft.json as the words (state/restore): one company's line never goes to another's PC, and a line sent here while
-// another company was linked leaves the first one's PC when that links again.
+// another company was linked leaves the first one's PC when that links again. A company's line can stand on several PCs, each with
+// a store of its own: the last agreed state of STORES of them is kept, so what was deleted stays gone on each (2.1.263).
+// What this side wrote at the place where the other wrote too is no part of the line: it becomes unsent entries (Line.apart), those
+// first, then the merged line is shown and kept. agreed() names the state a send of the unchanged line is made from, once: the
+// Tasks page sending it, too, makes one task (Outbox.Entry.line); took() is the same from the page's side. While the PC is away the
+// two tell each other what he deleted of the agreed line, too: gone(store, …) hears it from the page, gone(company) says it here.
 // Picks live in the private outbox folder. Stage their uploads for Send only: they never join the shared Tasks line.
 // All state belongs to the main thread (Main); the calls run on the caller's thread. Pure, so a host test pins it.
 // Never: Android classes, a send, the words in a log, or a word or recording taken from the line that the PC did not have.
@@ -40,6 +45,9 @@ final class DraftSync {
         void gone(int files);
         /** The PC does not take the line as long as it is: too many `files`, or else too many words. Once, until it fits again. */
         void tooBig(boolean files);
+        /** Keeps what was written here and has no place in the line as unsent entries of the company at `place`, one per row, the files
+         *  with the first; a row that waits there already is not kept twice. False when they could not be written: the line keeps it. */
+        boolean apart(String place, String text, List<TodoPost.Item> files);
     }
 
     /** Runs a job on the main thread and returns once it ran. */
@@ -48,6 +56,8 @@ final class DraftSync {
     /** The PC's limits (runtime/rpc/handlers/task-center.ts); a longer line stays on the phone until it is sent. */
     static final int TEXT_MAX = 400_000, FILES_MAX = 100, NAME_MAX = 200;
     private static final int SENT_MAX = 5;
+    /** So many stores of one company are remembered. */
+    static final int STORES = 4;
 
     /** What one company's PC and this line last agreed on, and the saves whose answer has not come. */
     private static final class Side {
@@ -55,6 +65,36 @@ final class DraftSync {
         long rev;
         Body base = Body.EMPTY;
         final List<Save> sent = new ArrayList<>();
+        /** The base text with the words the phone found since in recordings of the base (`heard`: their ids), or null. */
+        String said;
+        final Set<String> heard = new HashSet<>();
+        /** A send was made from this state: the same words once more are another task. */
+        boolean used;
+        /** He deleted the base's words while the PC was away, and both sides of the phone know: the same words once more are new ones. */
+        boolean cleared;
+        /** What the page took into its own queue, or he deleted there, while nothing could be changed here, or null. */
+        Body took;
+        /** The last agreed state of the company's other stores, newest first. */
+        final List<Agreed> others = new ArrayList<>();
+
+        /** The base text as this side has it, against `theirs`: with a recording still there, its words are news. */
+        String said(Body theirs) {
+            for (String id : heard) if (theirs.has(id)) return base.text;
+            return said == null ? base.text : said;
+        }
+
+        void clear() { store = ""; rev = 0; base = Body.EMPTY; said = null; heard.clear(); used = cleared = false; }
+
+        /** What the PC gets next of `line`: once words were cleared, first a line without any. So new words are never taken for the old ones. */
+        Body toSave(Body line) { return cleared ? new Body("", line.files) : line; }
+        boolean empty() { return base.same(Body.EMPTY) && sent.isEmpty() && others.isEmpty() && took == null; }
+    }
+
+    private static final class Agreed {
+        final String store;
+        final long rev;
+        final Body body;
+        Agreed(String store, long rev, Body body) { this.store = store; this.rev = rev; this.body = body; }
     }
 
     private static final class Save {
@@ -107,7 +147,7 @@ final class DraftSync {
     }
 
     /** Whether the line has something the PC does not know yet. */
-    boolean dirty() { return !off && (!mine().same(place == null ? Body.EMPTY : side().base) || next() != null); }
+    boolean dirty() { return !off && (!mine().same(place == null ? Body.EMPTY : side().base) || place != null && side().cleared || next() != null); }
 
     /** Whether the files' ids of this line are the ones of `company`'s PC (any thread). */
     boolean isFor(String company) { return company != null && company.equals(place); }
@@ -126,7 +166,7 @@ final class DraftSync {
         return isFor(company);
     }
 
-    /** The PC's file of a recording that comes back from the disk, or null when it was never uploaded. */
+    /** The PC's file of a recording that comes back from the disk, or that he deleted (then it does not come back), or null when it was never uploaded. */
     Map<String, Object> known(String fileName) { return awaited.remove(fileName); }
 
     /** The recordings of before are back in the line; what this phone lost of them still stands on the PC. */
@@ -137,6 +177,98 @@ final class DraftSync {
         for (Map<String, Object> file : awaited.values()) came.add(TodoPost.Item.onPc(file));
         awaited.clear();
         if (!came.isEmpty()) { line.show(line.text(), came, Collections.emptyList()); line.keep(); }
+    }
+
+    /** The agreed state {store, rev} the line is exactly, words and files, or null: then its send has an id of its own. */
+    Map<String, Object> agreed(String company) {
+        Side side = isFor(company) ? sides.get(place) : null;
+        if (side == null || side.used || side.cleared || side.store.isEmpty() || side.base.same(Body.EMPTY) || !mine().same(side.base)) return null;
+        for (TodoPost.Item item : line.files()) if (item.pickChat != null || item.pc == null) return null;
+        return Json.map("store", side.store, "rev", side.rev);
+    }
+
+    /** An entry was made from this agreed state. */
+    void sent(Map<String, Object> state) {
+        Side side = place == null || state == null ? null : sides.get(place);
+        if (side != null && side.store.equals(state.get("store")) && ((Number) state.get("rev")).longValue() == side.rev) side.used = true;
+    }
+
+    /** The Tasks page took the line of this agreed state into its queue: those words and recordings leave this one, what was written since stays. */
+    void took(String store, long rev) {
+        Side side = place == null ? null : sides.get(place);
+        if (side == null || side.used || side.store.isEmpty() || !side.store.equals(store) || side.rev != rev) return;
+        side.used = true;
+        side.took = side.base;
+        line.keep();
+        leave();
+    }
+
+    /** He deleted this of the agreed state on the Tasks page while the PC is away: its words as a whole, and `files` by their ids. */
+    void gone(String store, long rev, boolean words, List<String> files) {
+        Side side = place == null ? null : sides.get(place);
+        if (side == null || side.used || side.store.isEmpty() || !side.store.equals(store) || side.rev != rev) return;
+        boolean text = words && !side.cleared && !side.base.text.isEmpty();
+        Body mine = mine(), before = side.took == null ? Body.EMPTY : side.took;
+        List<Map<String, Object>> leaving = new ArrayList<>(before.files);
+        boolean here = false;
+        for (Map<String, Object> file : side.base.files) {
+            String id = DraftMerge.id(file);
+            if (!files.contains(id) || before.has(id)) continue;
+            leaving.add(file);
+            here |= mine.has(id) || !back; // not back in the line yet: it leaves right after
+        }
+        if (!text && !here) return;
+        if (text) side.cleared = true;
+        side.took = new Body(text ? side.base.text : before.text, leaving);
+        line.keep();
+        leave();
+    }
+
+    /** The line stood without words for a while: he is not writing them anew, those of the agreed state are deleted. */
+    void rest() {
+        Side side = place == null || !back ? null : sides.get(place);
+        if (side == null || side.used || side.cleared || side.base.text.isEmpty() || line.held() || !line.text().isEmpty()) return;
+        side.cleared = true;
+        line.keep();
+    }
+
+    /** What of the agreed state is no longer in the line, for the Tasks page: {store, rev, text?, files?}, or null. After a send that
+     *  is the whole of it; the page then lets go of it as sent, by the entry's own `line`. A recording whose words stand here is not deleted. */
+    Map<String, Object> gone(String company) {
+        Side side = isFor(company) && back && !line.held() ? sides.get(place) : null;
+        if (side == null || side.store.isEmpty()) return null;
+        Body mine = mine();
+        List<Object> files = new ArrayList<>();
+        for (Map<String, Object> file : side.base.files) {
+            String id = DraftMerge.id(file);
+            if (!mine.has(id) && (!side.heard.contains(id) || side.cleared || mine.text.isEmpty())) files.add(id);
+        }
+        boolean text = !side.base.text.isEmpty() && (side.cleared || side.used);
+        if (!text && files.isEmpty()) return null;
+        Map<String, Object> gone = Json.map("store", side.store, "rev", side.rev);
+        if (text) gone.put("text", true);
+        if (!files.isEmpty()) gone.put("files", files);
+        return gone;
+    }
+
+    /** What the page took, or he deleted there, leaves the line, as soon as nothing holds it. */
+    void leave() {
+        Side side = place == null || !back || line.held() ? null : sides.get(place);
+        if (side == null || side.took == null) return;
+        Body took = side.took;
+        side.took = null;
+        List<Map<String, Object>> there = new ArrayList<>(side.base.files);
+        there.removeIf(file -> took.has(DraftMerge.id(file)));
+        show(DraftMerge.merge(took, !took.text.isEmpty() && took.text.equals(side.base.text) ? side.said(new Body("", there)) : null, mine(), Body.EMPTY).line, Collections.emptyList());
+        line.keep();
+    }
+
+    /** The phone found words in a recording and put them into the line: that is no change of the person's. */
+    void heard(Map<String, Object> pc, String before, String after) {
+        Side side = place == null || pc == null ? null : sides.get(place);
+        if (side == null || !side.base.has(DraftMerge.id(pc)) || !before.equals(side.said == null ? side.base.text : side.said)) return;
+        side.said = after;
+        side.heard.add(DraftMerge.id(pc));
     }
 
     /** The phone forgot a company: every agreement goes, so the line it clears now clears none on a PC. */
@@ -157,12 +289,19 @@ final class DraftSync {
         List<Object> here = new ArrayList<>();
         for (Map.Entry<String, Side> one : sides.entrySet()) {
             Side side = one.getValue();
-            if (side.base.same(Body.EMPTY) && side.sent.isEmpty()) continue;
+            if (side.empty()) continue;
             List<Object> sent = new ArrayList<>();
             for (Save save : side.sent) sent.add(write(save.body, "id", save.id));
             Map<String, Object> entry = write(side.base, "store", side.store);
             entry.put("rev", side.rev);
             entry.put("sent", sent);
+            if (side.said != null) { entry.put("said", side.said); entry.put("heard", new ArrayList<Object>(side.heard)); }
+            if (side.used) entry.put("used", true);
+            if (side.cleared) entry.put("cleared", true);
+            if (side.took != null) entry.put("took", write(side.took, "store", side.store));
+            List<Object> others = new ArrayList<>();
+            for (Agreed known1 : side.others) { Map<String, Object> other = write(known1.body, "store", known1.store); other.put("rev", known1.rev); others.add(other); }
+            if (!others.isEmpty()) entry.put("others", others);
             known.put(one.getKey(), entry);
         }
         List<Object> picks = new ArrayList<>(parked);
@@ -196,6 +335,12 @@ final class DraftSync {
             side.rev = Json.num(entry, "rev", 0);
             side.base = read(entry, "files");
             for (Map<String, Object> save : objects(entry.get("sent"))) side.sent.add(new Save(String.valueOf(Json.str(save, "id")), read(save, "files")));
+            side.said = Json.str(entry, "said");
+            if (entry.get("heard") instanceof List) for (Object id : (List<?>) entry.get("heard")) side.heard.add(String.valueOf(id));
+            side.used = Boolean.TRUE.equals(entry.get("used"));
+            side.cleared = Boolean.TRUE.equals(entry.get("cleared"));
+            if (entry.get("took") instanceof Map) side.took = read(object(entry.get("took")), "files");
+            for (Map<String, Object> other : objects(entry.get("others"))) side.others.add(new Agreed(String.valueOf(Json.str(other, "store")), Json.num(other, "rev", 0), read(other, "files")));
             sides.put(one.getKey(), side);
         }
         for (Map.Entry<String, Object> one : object(state.get("up")).entrySet()) awaited.put(one.getKey(), object(one.getValue()));
@@ -274,13 +419,13 @@ final class DraftSync {
     /** Whether the line may meet the PC at `at` now. A line with another company's words waits for that one, unless its own PC has it whole. */
     private boolean ready(String at) {
         if (off || !back || line.held()) return false;
-        if (at.equals(place)) return true;
+        if (at.equals(place)) { leave(); return true; }
         if (parked()) return false;
         List<TodoPost.Item> files = line.files();
         if (place != null && (!line.text().isEmpty() || !files.isEmpty())) {
             Body now = mine();
-            if (now.files.size() != files.size() || !now.same(side().base) || !side().sent.isEmpty()) return false;
-            sides.remove(place); // it stands there and comes back from there: its absence here must not clear it
+            if (now.files.size() != files.size() || !now.same(side().base) || side().cleared || !side().sent.isEmpty()) return false;
+            side().clear(); // it stands there and comes back from there: its absence here must not clear it
             line.show("", Collections.emptyList(), files);
         }
         boolean first = place == null && (!line.text().isEmpty() || !files.isEmpty());
@@ -292,22 +437,55 @@ final class DraftSync {
 
     private void take(Map<String, Object> theirs) {
         Side side = side();
-        String store = String.valueOf(Json.str(theirs, "store")), save = Json.str(theirs, "save");
+        String store = String.valueOf(Json.str(theirs, "store")), save = Json.str(theirs, "save"), said = null;
         long rev = Json.num(theirs, "rev", 0);
-        Body shared = store.equals(side.store) && rev >= side.rev ? side.base : Body.EMPTY; // another store knows nothing of what was agreed
-        for (Save own : side.sent) if (own.id.equals(save)) shared = own.body; // its answer got lost: agreed after all
-        Body there = read(theirs, "attachments");
-        Body merged = DraftMerge.merge(shared, mine(), there);
+        Body there = read(theirs, "attachments"), shared = Body.EMPTY; // a store it never met knows nothing of what was agreed
+        boolean unheard = false;
+        if (store.equals(side.store)) {
+            if (rev >= side.rev) { shared = side.base; said = side.said(there); }
+            if (rev >= side.rev && side.cleared) { // what stands here is new; a PC at most one change on has not heard of it: whoever
+                unheard = rev <= side.rev + 1; // knows saves a line without words first (toSave)
+                shared = new Body("", side.base.files);
+                said = null;
+            }
+        }
+        else for (Agreed one : side.others) if (one.store.equals(store) && rev >= one.rev) shared = one.body;
+        for (Save own : side.sent) if (own.id.equals(save)) { shared = own.body; said = null; unheard = false; } // its answer got lost: agreed after all
+        boolean old = unheard && there.text.equals(side.base.text);
+        Body news = unheard ? DraftMerge.merge(new Body(side.base.text, Collections.emptyList()), Body.EMPTY, there).line : there; // without the cleared words
+        DraftMerge.Merged merged = DraftMerge.merge(shared, said, mine(), news);
+        Body now = merged.line;
+        List<TodoPost.Item> apart = new ArrayList<>();
+        if (merged.apart != null) {
+            for (TodoPost.Item item : line.files()) if (item.pickChat == null && (item.pc == null ? TodoPost.Item.AUDIO.equals(item.kind) && item.here() : merged.apart.has(DraftMerge.id(item.pc)))) apart.add(item);
+            if (!line.apart(place, merged.apart.text, apart)) { // no room for an entry: rather in the line than lost
+                List<Map<String, Object>> files = new ArrayList<>(now.files);
+                files.addAll(merged.apart.files);
+                now = new Body(now.text + "\n" + merged.apart.text, files);
+                apart.clear();
+            }
+        }
         agree(side, store, rev, there);
-        List<TodoPost.Item> came = new ArrayList<>(), went = new ArrayList<>();
+        if (old) side.cleared = true; // until this side saved
+        show(now, apart);
+        line.keep();
+    }
+
+    /** The last recording left with `went`: what was said about one is no longer true. */
+    static boolean silent(List<TodoPost.Item> files, List<TodoPost.Item> went) {
+        return went.stream().anyMatch(item -> TodoPost.Item.AUDIO.equals(item.kind)) && files.stream().noneMatch(item -> TodoPost.Item.AUDIO.equals(item.kind));
+    }
+
+    /** The line is `now`; `apart` left it for entries of their own. */
+    private void show(Body now, List<TodoPost.Item> apart) {
+        List<TodoPost.Item> came = new ArrayList<>(), went = new ArrayList<>(apart);
         Set<String> stand = new HashSet<>();
         for (TodoPost.Item item : line.files()) {
-            if (item.pickChat != null || item.pc == null) continue;
-            if (merged.has(DraftMerge.id(item.pc))) stand.add(DraftMerge.id(item.pc)); else went.add(item);
+            if (item.pickChat != null || item.pc == null || apart.contains(item)) continue;
+            if (now.has(DraftMerge.id(item.pc))) stand.add(DraftMerge.id(item.pc)); else went.add(item);
         }
-        for (Map<String, Object> file : merged.files) if (stand.add(DraftMerge.id(file))) came.add(TodoPost.Item.onPc(file));
-        if (!merged.text.equals(line.text()) || !came.isEmpty() || !went.isEmpty()) line.show(merged.text, came, went);
-        line.keep();
+        for (Map<String, Object> file : now.files) if (stand.add(DraftMerge.id(file))) came.add(TodoPost.Item.onPc(file));
+        if (!now.text.equals(line.text()) || !came.isEmpty() || !went.isEmpty()) line.show(now.text, came, went);
     }
 
     /** The PC has `body`, but for the files it names as missing: recordings of this phone go up again. False when it missed one. */
@@ -327,6 +505,12 @@ final class DraftSync {
     }
 
     private static void agree(Side side, String store, long rev, Body base) {
+        if (!store.equals(side.store)) {
+            side.others.removeIf(one -> one.store.equals(store));
+            if (!side.store.isEmpty() && !side.base.same(Body.EMPTY)) side.others.add(0, new Agreed(side.store, side.rev, side.base));
+            while (side.others.size() >= STORES) side.others.remove(side.others.size() - 1);
+        }
+        if (!store.equals(side.store) || rev != side.rev) { side.said = null; side.heard.clear(); side.used = side.cleared = false; }
         side.store = store;
         side.rev = rev;
         side.base = base;
@@ -380,8 +564,9 @@ final class DraftSync {
             }
             AtomicReference<Body> body = new AtomicReference<>();
             Map<String, Object> params = on(() -> {
-                Body now = mine();
-                if (!ready(at) || now.same(side().base) || now.text.length() > TEXT_MAX || now.files.size() > FILES_MAX) return null;
+                if (!ready(at)) return null;
+                Body now = side().toSave(mine());
+                if (now.same(side().base) || now.text.length() > TEXT_MAX || now.files.size() > FILES_MAX) return null;
                 Save save = new Save(TodoPost.uploadId(), now);
                 Side side = side();
                 side.sent.add(save);
