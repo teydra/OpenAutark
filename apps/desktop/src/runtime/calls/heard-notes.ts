@@ -125,7 +125,7 @@ export class HeardNotes {
     return last;
   }
 
-  /** For one grace only, count a moving device as still in – also when its person hangs up on another one: only a press of Join on it gives it a `next` stay (stay.ts), so it is no quiet device left behind. A leg without a person in an older note may be the one who hung up. */
+  /** For one grace only, count a moving device as still in – also when its person hangs up on another one: a link that moves by itself keeps its stay (phone-legs.ts), a `next` stay comes from a start or Join on that device (stay.ts), so it is no quiet device left behind. A leg without a person in an older note may be the one who hung up. */
   withComing(leave: Leave, now: number): Leave {
     const coming = [...this.awaited.values()].filter(({ until }) => until > now).map(({ personId }) => ({ personId: personId ?? leave.hungUp }));
     return coming.length ? { ...leave, stillIn: [...leave.stillIn, ...coming] } : leave;
