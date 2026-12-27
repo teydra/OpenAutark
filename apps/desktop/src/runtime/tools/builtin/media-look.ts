@@ -180,12 +180,16 @@ export async function watchVideo(ctx: ToolContext, value: string, info: MediaInf
     return videoClip(ctx, info, part, about);
   }
   if (args.fps && (!part || args.frames)) return failure('For fps give a time range instead of a frame count.');
-  const frames = args.fps && part ? Math.ceil((part.endMs - part.startMs) * args.fps / 1000) : args.frames ?? KEYFRAME_LIMITS.defaultFrames;
+  const adaptive = !args.frames && !args.fps && !args.edge && ownModel(ctx)?.caps.vision === true && !hearsItself(ctx);
+  // A short action can use the full picture budget. Keep long overviews (and unknown lengths) to six.
+  const length = part ? part.endMs - part.startMs : info.durationMs;
+  const budget = adaptive && length && length <= 6000 ? KEYFRAME_LIMITS.frames : KEYFRAME_LIMITS.defaultFrames;
+  const frames = args.fps && part ? Math.ceil((part.endMs - part.startMs) * args.fps / 1000) : args.frames ?? budget;
   if (frames > KEYFRAME_LIMITS.frames) return failure('At this rate choose a shorter range: up to 12 frames at a time.');
   ctx.status('watching the video');
   let result: Keyframes | undefined;
   try {
-    const input = { fileId: info.fileId, mime: info.mime, frames, ...(args.edge ? { edge: args.edge } : {}), ...part };
+    const input = { fileId: info.fileId, mime: info.mime, frames, ...(adaptive ? { adaptive: true } : {}), ...(args.edge ? { edge: args.edge } : {}), ...part };
     result = await untilStopped(host.keyframes(input), ctx.signal);
   } catch (error) {
     return failure(error instanceof WorkforceError ? error.message : 'The video could not be read.');
@@ -196,6 +200,8 @@ export async function watchVideo(ctx: ToolContext, value: string, info: MediaInf
 
   const shot = result.frames.map((frame, index) => ({ frame: index + 1, at: clock(frame.atMs), atMs: frame.atMs, scene: frame.scene, width: frame.width, height: frame.height }));
   const summary: Record<string, unknown> = { note: LOOK_NOTE, ...about, media: view(info), durationMs: result.durationMs, video: { width: result.width, height: result.height }, frames: shot };
+  if (result.sampled) summary.sampling = { sampled: result.sampled, unchangedSkipped: result.unchanged,
+    hint: 'Motion preview. Ask again with start, end and frames for evenly spaced sharp pictures.' };
   if (args.video) summary.videoNote = 'This connection gets timed frames, not a video file.';
   if (shown) Object.assign(summary, { part: spanText(shown.startMs, shown.endMs), transcriptNote: WHOLE_WORDS });
   const referenced = referencedPart(value, info); // what a media: reference from the chat names

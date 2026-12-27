@@ -132,6 +132,7 @@ test('a part longer than a minute, and a model that does not hear, get its sound
     assert.match(String(summaryOf(long).sounds), /Beep/);
 
     const deaf = await s.run({ start: 40, end: 43 }, 'eyes');
+    assert.deepEqual(s.asked.at(-1), { fileId: s.clip.id, mime: 'video/webm', frames: 12, adaptive: true, startMs: 40_000, endMs: 43_000 });
     assert.equal(soundIn(deaf).length, 0, 'no sound to a model that does not hear');
     assert.match(String(summaryOf(deaf).sounds), /Beep 0:4/, 'the tags name the time in the video');
     assert.equal(summaryOf(deaf).soundNote, 'Tags only, my model does not hear sound: media.listen with start 40 and end 43 lets a connected model that hears judge it.');
@@ -149,6 +150,9 @@ test('the whole video keeps its frames, words and tags; a model that hears is to
     assert.equal(summaryOf(whole).part, undefined);
     assert.equal(s.t.calls.count, 0, 'a preview does not transcribe the video');
     assert.equal(summaryOf(await s.run({}, 'eyes')).soundNote, undefined);
+    assert.deepEqual(s.asked.at(-1), { fileId: s.clip.id, mime: 'video/webm', frames: 6, adaptive: true });
+    await s.run({ frames: 3, start: 5, end: 7 }, 'eyes');
+    assert.deepEqual(s.asked.at(-1), { fileId: s.clip.id, mime: 'video/webm', frames: 3, startMs: 5000, endMs: 7000 });
   } finally { s.done(); }
 });
 

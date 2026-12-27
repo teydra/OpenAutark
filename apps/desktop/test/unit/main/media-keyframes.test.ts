@@ -26,6 +26,17 @@ function samples(count: number, scenes: number[], dark: number[] = []): Sample[]
   return Array.from({ length: count }, (_, i) => ({ atMs: 50 + i * 100, change: i === 0 ? 1 : scenes.includes(i) ? 0.4 + i / 1000 : 0.01, dark: dark.includes(i) }));
 }
 
+test('motion picks never refill from stills and retain a hard cut even in a busy section', () => {
+  assert.throws(() => keyframeRequest({ fileId: ID, adaptive: 'true' }), WorkforceError);
+  const request = keyframeRequest({ fileId: ID, frames: 4, adaptive: true });
+  const sequence = samples(16, [11]);
+  assert.equal(checkFacts({ durationMs: 1600, width: 10, height: 10, samples: [{ ...sequence[0], still: 1 }] }, 16), null);
+  const picks = picksFor(request, sequence);
+  assert.equal(picks.length, 4);
+  assert.deepEqual(picks.filter((p) => !p.tiny).map((p) => p.atMs), [50, 1150]);
+  assert.deepEqual(picksFor(request, sequence.map((s, i) => ({ ...s, still: i !== 11 }))).map((p) => p.atMs), [50, 1150]);
+});
+
 test('keyframeRequest: blob id, 1–12 frames (default 6), only a video MIME type is passed on', () => {
   assert.deepEqual(keyframeRequest({ fileId: ID }), { fileId: ID, frames: KEYFRAME_LIMITS.defaultFrames });
   assert.deepEqual(keyframeRequest({ fileId: ID, frames: 12, mime: 'Video/WebM; codecs=vp8' }), { fileId: ID, frames: 12, mime: 'video/webm' });
