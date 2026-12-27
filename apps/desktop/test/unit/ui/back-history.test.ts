@@ -6,11 +6,18 @@
 
 import { test, type TestContext } from 'node:test';
 import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
 import * as router from '../../../src/ui/lib/router.ts';
+import { readToken } from '../../../src/ui/lib/rpc-token.ts';
 import { route } from '../../../src/ui/lib/store.ts';
 import { autarkBack } from '../../../src/ui/pwa/back.ts';
 
-const { back: headerBack, canGoBack, formatRoute, go, navigate, parseRoute, startRouter } = router;
+const { back: headerBack, canGoBack, formatRoute, go, leaveGone, navigate, parseRoute, personRemoved, showsChat, startRouter, teamDirectory } = router;
+
+const source = (file: string) => readFileSync(new URL(`../../../${file}`, import.meta.url), 'utf8');
+/** PhoneRoutes.opening: the script the Android app runs for a link its page has only just loaded for. */
+const opening = new Function('route', `return ${/static String opening\(String route\) \{\s*return (.+);\s*\}/.exec(
+  source('../android/app/src/main/java/com/teydralab/autark/android/PhoneRoutes.java'))![1]}`) as (route: string) => string;
 
 /**
  * A browser's history as a phone app's WebView keeps it: an assigned location.hash is a new entry with no state and tells
@@ -26,6 +33,7 @@ function webView(t: TestContext, initial = '') {
     if (entries[at]!.hash !== from) host.dispatchEvent(Object.assign(new Event('hashchange'), { oldURL: `https://app.example/${from}` }));
   };
   const location = {
+    pathname: '', search: '',
     get hash() { return entries[at]!.hash; },
     set hash(next: string) {
       const from = entries[at]!.hash;
@@ -60,7 +68,8 @@ function webView(t: TestContext, initial = '') {
   });
   route.value = parseRoute(initial);
   startRouter();
-  return { ...seen, seen, history, /** a notification tap: MainActivity.toPage */ link: (hash: string) => { location.hash = hash; } };
+  const open = (hash: string) => { new Function('history', 'dispatchEvent', 'HashChangeEvent', opening(hash))(history, host.dispatchEvent.bind(host), Event); };
+  return { ...seen, seen, history, open, /** a notification tap on the running app: MainActivity.toPage */ link: (hash: string) => { location.hash = hash; } };
 }
 
 const here = () => formatRoute(route.value);
@@ -104,11 +113,121 @@ test('a phone app\'s link counts as a screen: Back returns to the one it was tap
 test('a link into a page just opened walks up, adds no entry and then lets the app go', (t) => {
   for (const start of ['', '#/chat/ch_a']) {
     const view = webView(t, start);
-    if (!start) view.link('#/chat/ch_a');
+    if (!start) view.open('#/chat/ch_a'); // the app started by a tapped notification
     assert.deepEqual(walk(), ['#/chats', '#/tasks'], `opened on '${start}'`);
-    assert.equal(view.history.length, start ? 1 : 2);
+    assert.equal(view.history.length, 1);
     assert.equal(view.seen.left, 0, 'no Back went into nothing');
   }
+});
+
+test('a notification tapped on the untouched start screen goes back to it, the Tasks page', (t) => {
+  const view = webView(t);
+  view.link('#/chat/ch_a');
+  assert.deepEqual(walk(), ['#/tasks']);
+});
+
+test('signed in by a #token= address, the Tasks link on the start screen adds no screen and never leaves the app', (t) => {
+  const view = webView(t, '#token=abc');
+  assert.equal(readToken(), 'abc');
+  view.link('#/tasks');
+  assert.equal(here(), '#/tasks');
+  assert.deepEqual([view.seen.at, view.seen.left], [0, 0]);
+  assert.deepEqual(walk(), []);
+});
+
+test('the Tasks tab on the start screen adds no second Tasks page', (t) => {
+  const view = webView(t);
+  navigate({ view: 'tasks' });
+  assert.equal(view.history.length, 1);
+  assert.equal(autarkBack(), false);
+});
+
+/** What chat/chat-actions.ts away, MeetingSettings.tsx gone and team/menus.ts archiveAgent do. */
+const chatGone = (to: '#/tasks' | '#/calls' = '#/tasks') => leaveGone(parseRoute(to), showsChat('ch_a'));
+
+test('a deleted or left chat is not behind Back, and the Tasks page does not stand twice', (t) => {
+  webView(t);
+  navigate({ view: 'chats' });
+  go.chat('ch_a');
+  chatGone();
+  assert.equal(here(), '#/tasks');
+  assert.deepEqual(walk(), ['#/chats', '#/tasks']);
+});
+
+test('a chat opened from the Tasks page and deleted leaves nothing behind', (t) => {
+  webView(t);
+  go.chat('ch_a');
+  chatGone();
+  assert.equal(here(), '#/tasks');
+  assert.equal(autarkBack(), false);
+});
+
+test('in a browser the open details panel\'s own entry goes with the deleted chat', (t) => {
+  const view = webView(t);
+  navigate({ view: 'chats' });
+  go.chat('ch_a');
+  view.history.pushState({ 'autark-layer': true }, '', '#/chat/ch_a'); // pwa/back.ts
+  chatGone();
+  assert.equal(here(), '#/tasks');
+  assert.deepEqual(walk(), ['#/chats', '#/tasks']);
+});
+
+test('a meeting deleted in its settings leaves neither its settings nor its empty screen behind', (t) => {
+  webView(t);
+  navigate({ view: 'calls' });
+  navigate({ view: 'meeting', chat: 'ch_a' });
+  navigate({ view: 'meeting', chat: 'ch_a', settings: true });
+  chatGone('#/calls');
+  assert.equal(here(), '#/calls');
+  assert.deepEqual(walk(), ['#/tasks']);
+});
+
+test('told twice while the step back is under way, the chat leaves by one step only', (t) => {
+  const view = webView(t);
+  go.settings('devices');
+  navigate({ view: 'tasks' });
+  go.chat('ch_a');
+  const real = view.history.back;
+  const later: (() => void)[] = [];
+  view.history.back = () => { later.push(real); }; // a browser goes back only after the caller is done
+  chatGone();
+  chatGone();
+  assert.equal(later.length, 1);
+  view.history.back = real;
+  later[0]!();
+  assert.equal(here(), '#/tasks');
+  assert.deepEqual(walk(), ['#/settings/devices', '#/tasks']);
+});
+
+test('an archived agent or a removed person leaves Settings > Team once', (t) => {
+  for (const [name, leave] of [
+    ['agent', () => leaveGone(teamDirectory(), (at) => at.view === 'team' && at.agentId === 'ag_1')],
+    ['person', () => personRemoved('per_1')],
+  ] as const) {
+    webView(t);
+    go.settings();
+    navigate(teamDirectory());
+    navigate(name === 'agent' ? { view: 'team', agentId: 'ag_1' } : { view: 'team', personId: 'per_1' });
+    leave();
+    assert.equal(here(), '#/settings/team', name);
+    assert.deepEqual(walk(), ['#/settings', '#/tasks'], name);
+  }
+});
+
+test('every place where the thing on screen goes away leaves it through leaveGone', () => {
+  for (const file of ['src/ui/chat/chat-actions.ts', 'src/ui/meeting/MeetingSettings.tsx', 'src/ui/team/menus.ts']) {
+    assert.match(source(file), /leaveGone\(/, file);
+  }
+});
+
+test('where the browser has dropped the entries behind, Back walks up instead of doing nothing', (t) => {
+  const view = webView(t);
+  go.chat('ch_a');
+  Object.defineProperty(globalThis, 'navigation', { configurable: true, value: { canGoBack: false } });
+  t.after(() => { Reflect.deleteProperty(globalThis, 'navigation'); });
+  assert.equal(canGoBack(), false);
+  assert.deepEqual(walk(), ['#/chats', '#/tasks']);
+  assert.equal(view.seen.left, 0);
 });
 
 test('a link to the screen already shown leaves no second Back that seems dead', (t) => {

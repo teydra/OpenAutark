@@ -10,7 +10,7 @@ export function readToken(): string {
   if (match) {
     const token = decodeURIComponent(match[1]);
     try { localStorage.setItem(TOKEN_KEY, token); } catch { /* storage may be blocked */ }
-    history.replaceState(null, '', location.pathname + location.search);
+    history.replaceState(history.state, '', location.pathname + location.search); // the router's mark stays: without it Back counts the entry as new
     return token;
   }
   try { return localStorage.getItem(TOKEN_KEY) ?? ''; } catch { return ''; }

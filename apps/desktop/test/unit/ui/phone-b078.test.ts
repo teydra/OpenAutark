@@ -201,21 +201,16 @@ test('Android Back from a standalone agent link uses Team without traversing his
   assert.equal(history.queued, 0);
 });
 
-test('removing a person replaces the profile and keeps the workspace return', (t) => {
+test('removing a person goes back to the directory behind the profile, never twice, and keeps the workspace return', (t) => {
   const workspace = { view: 'tasks', date: '2026-12-01' } as const;
   const { back } = phoneHistory(t, workspace);
   go.settings('team');
   go.person('per_one');
-  personRemoved('per_one');
+  back(() => personRemoved('per_one'));
   assert.equal(location.hash, '#/settings/team');
-  closeSettings();
+  back(closeSettings);
   assert.deepEqual(route.value, workspace);
-  back();
-  assert.equal(location.hash, '#/settings/team');
-  back();
-  assert.equal(location.hash, '#/settings/team', 'the original directory entry is directly behind the replacement');
 });
-
 test('removal after native Back clears only the removed profile’s Settings return', (t) => {
   const { back } = phoneHistory(t, { view: 'calls' }, { android: true });
   go.person('per_one');

@@ -19,7 +19,8 @@
 // Meetings list or the meeting they were opened from – an address, so every Back closes them and nothing else.
 // Back is the browser's history (back): every screen the person was on stays behind the next one, so one Back – the system's,
 // a header arrow – shows the screen they came from. Only with none behind (a link into a page just opened, a restart) Back
-// walks one step up instead (upFrom), in place, until the Tasks page, where nothing is left.
+// walks one step up instead (upFrom), in place, until the Tasks page, where nothing is left. A screen whose thing is gone (a
+// deleted chat) leaves the history right behind too (leaveGone).
 // Owns: the current route signal, parsing/formatting, navigation, in-app link clicks and back.
 // Never: loads data – views react to the route themselves.
 
@@ -170,15 +171,18 @@ export function navigate(requested: Route, options: { replace?: boolean } = {}):
   const current = route.value;
   if (current.view !== 'settings') lastWorkRoute = current;
   if (current.view !== 'settings' && current.view !== 'team') lastWorkspace = current;
-  if (location.hash === hash) { route.value = next; return; }
+  // the screen already shown, also by the bare start address: a second entry would make one Back seem dead
+  if (location.hash === hash || (formatRoute(current) === hash && formatRoute(parseRoute(location.hash)) === hash)) { route.value = next; return; }
   if (options.replace) history.replaceState(history.state, '', hash); // a replace keeps whether an entry stands behind it
-  else history.pushState({ [PUSHED]: true, ...(next.view === 'settings' && current.view !== 'settings' ? { [WORK_BEHIND]: formatRoute(current) } : {}) }, '', hash);
+  else history.pushState({ [PUSHED]: true, [BEHIND]: formatRoute(current), ...(next.view === 'settings' && current.view !== 'settings' ? { [WORK_BEHIND]: formatRoute(current) } : {}) }, '', hash);
   route.value = next;
 }
 
 /** Marks a history entry this page pushed: an entry of ours stands behind it, so Back has somewhere to go. */
 const PUSHED = 'autark-pushed'; // a screen of this app lies behind this entry
 const ENTRY = 'autark-entry'; // an entry of this app with none behind it: where the page was opened
+
+const BEHIND = 'autark-behind'; // on a PUSHED entry: the address of that screen
 
 /** On an entry that opened Settings from another area: that area's address, kept while the computer's page list replaces the page. */
 const WORK_BEHIND = 'autark-settings-work';
@@ -192,10 +196,12 @@ export function settingsOriginBehind(current: Route): boolean {
  * True when Back has a screen of this app to return to (an entry pushed by navigate or a link, or a layer on top of one);
  * false on a cold start or a link into a page just opened. history.length alone can't say it (it counts forward entries
  * and other pages too); at 1 there is surely nothing behind, whatever the mark says – a phone app cleared its history.
+ * A browser keeps 50 entries: the oldest one left has its mark and nothing behind, which only `navigation` can tell.
  */
 export function canGoBack(): boolean {
   const state = typeof history === 'undefined' ? null : (history.state as Record<string, unknown> | null | undefined);
-  return !!state && (state[PUSHED] === true || state['autark-layer'] === true) && history.length !== 1;
+  return !!state && (state[PUSHED] === true || state['autark-layer'] === true) && history.length !== 1
+    && (globalThis as { navigation?: { canGoBack?: boolean } }).navigation?.canGoBack !== false;
 }
 
 /** One step up the app's own order of screens, for a Back with no screen behind it; false at the Tasks page. */
@@ -212,10 +218,31 @@ export function upFrom(at: Route): Route | false {
   }
 }
 
+/** True for the screens of one chat: its page, its meeting, the chat or settings opened from Meetings. */
+export const showsChat = (id: string) => (at: Route): boolean =>
+  (at.view === 'chat' && at.id === id) || (at.view === 'meeting' && at.chat === id) || (at.view === 'calls' && (at.chat === id || at.settings === id));
+
+/**
+ * What this screen shows is gone (a chat deleted or left, an agent archived): `to` takes its place. The entries right behind
+ * that would show it again (`isGone`, or the open details panel's own entry) are left first, and `to` never stands twice.
+ */
+export function leaveGone(to: Route, isGone: (at: Route) => boolean): void {
+  const state = history.state as Record<string, unknown> | null;
+  if (state && state === leaving) return; // told twice (the click and the company's update): one step back is under way
+  const behind = typeof state?.[BEHIND] === 'string' ? state[BEHIND] : undefined;
+  const leave = state?.['autark-layer'] === true || (behind !== undefined && (behind === formatRoute(to) || isGone(parseRoute(behind))));
+  if (!leave || !canGoBack()) { navigate(to, { replace: true }); return; }
+  // after the router's and the layers' own listeners: route.value is the entry gone back to
+  window.addEventListener('popstate', () => { if (formatRoute(route.value) !== formatRoute(to)) leaveGone(to, isGone); }, { once: true });
+  leaving = state;
+  history.back();
+}
+let leaving: unknown; // the entry leaveGone is stepping back from
+
 /** Removal can finish on the profile or after Back has already opened Settings. */
 export function personRemoved(personId: string): void {
   const current = route.value;
-  if (current.view === 'team' && current.personId === personId) navigate(teamDirectory(), { replace: true });
+  if (current.view === 'team' && current.personId === personId) leaveGone(teamDirectory(), (at) => at.view === 'team' && at.personId === personId);
   if (lastWorkRoute.view === 'team' && lastWorkRoute.personId === personId) lastWorkRoute = lastWorkspace;
 }
 
@@ -286,12 +313,14 @@ export function takeCallRoute(hash: string): void {
 
 /**
  * An address from outside navigate: a phone app's link or a tapped notice of it sets location.hash. `from` is the address it
- * left: Back returns there. From the bare start address (nothing chosen yet) it counts as the link the page opened with.
+ * left: Back returns there, to the start screen too. A link the page opens with does not come here: the phone app puts it in
+ * the start address's place (PhoneRoutes.opening).
  */
-function arrived(from: string | undefined): void {
-  history.replaceState({ [from ? PUSHED : ENTRY]: true }, '', location.hash);
+function arrived(from = ''): void {
+  const behind = formatRoute(parseRoute(from)); // the bare start address is the Tasks page
+  history.replaceState({ [PUSHED]: true, [BEHIND]: behind }, '', location.hash);
   // the same screen once more (a call link on the chat already shown): without this, one Back would seem dead
-  if (from && formatRoute(parseRoute(from)) === formatRoute(parseRoute(location.hash))) history.back();
+  if (behind === formatRoute(parseRoute(location.hash))) history.back();
 }
 
 export function startRouter(): void {

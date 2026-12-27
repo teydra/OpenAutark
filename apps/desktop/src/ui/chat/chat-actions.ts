@@ -7,7 +7,7 @@ import type { ConversationSummary, GuestAccess, KeepTime } from '../../shared/mo
 import { askText, confirm } from '../lib/ui.tsx';
 import { pickFiles } from '../lib/field/pick-files.ts';
 import { uploadFile } from '../lib/files.ts';
-import { navigate } from '../lib/router.ts';
+import { leaveGone, showsChat } from '../lib/router.ts';
 import { rpc } from '../lib/rpc.ts';
 import { activeConversationId, conversations, messages, removeById } from '../lib/store.ts';
 import { toastError } from '../lib/toasts.ts';
@@ -25,7 +25,7 @@ async function update(chat: ConversationSummary, patch: Patch, failTitle = 'Coul
 
 /** Leaves the open chat for the Tasks page when it is the one that went away. */
 function away(id: string): void {
-  if (activeConversationId.peek() === id) navigate({ view: 'tasks' });
+  if (activeConversationId.peek() === id) leaveGone({ view: 'tasks' }, showsChat(id));
 }
 
 export async function rename(chat: ConversationSummary, words = { title: 'Rename chat', label: 'Chat name', value: chatTitle(chat) }): Promise<void> {

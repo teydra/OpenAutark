@@ -12,7 +12,7 @@ import { archive, changeImage, remove, rename, setEveryone, setMuted, setOutside
 import { Members, visibleMemberRows } from '../chat/details/Members.tsx';
 import { Panel } from '../lib/panel.tsx';
 import { openExternal } from '../lib/platform.ts';
-import { closeMeetingSettings, navigate, route } from '../lib/router.ts';
+import { closeMeetingSettings, leaveGone, route, showsChat } from '../lib/router.ts';
 import { can } from '../lib/session.ts';
 import { agentName, conversationMap, ensureConversation } from '../lib/store.ts';
 import { ActionButton, Group, Row, Segmented, TextField, Toggle } from '../settings/controls.tsx';
@@ -48,7 +48,7 @@ function invite(conversationId: string): void {
 /** The meeting is gone: this device leaves it, and the Meetings list shows. */
 function gone(conversationId: string): void {
   if (inCallHere(conversationId)) hangUp(conversationId, runningMeeting(conversationId).callId);
-  if (route.peek().view === 'meeting') navigate({ view: 'calls' }, { replace: true });
+  if (route.peek().view === 'meeting') leaveGone({ view: 'calls' }, showsChat(conversationId));
   else closeMeetingSettings();
 }
 
