@@ -49,8 +49,9 @@ conversations.value = [
   'ch_two', 'ch_mix', 'ch_alone', 'ch_back', 'ch_held', 'ch_shared',
 ].map((id) => ({ id, chatRef: refOf(id), members: [{ memberId: 'ag_eva', kind: 'agent' }] })) as never;
 
+/** The PC's answer to a sent line: each person, a member too, reads their own line as 'human'. */
 function stored(conversationId: string, id: string, body: string): Message {
-  return { id, conversationId, seq: 1, authorId: session.peek()?.person?.id ?? 'human', authorKind: 'human', kind: 'text', body, attachments: [], mentions: [], priority: 'normal', state: 'final', silent: false, meta: { chatRef: refOf(conversationId) }, createdAt: 1 };
+  return { id, conversationId, seq: 1, authorId: 'human', authorKind: 'human', kind: 'text', body, attachments: [], mentions: [], priority: 'normal', state: 'final', silent: false, meta: { chatRef: refOf(conversationId) }, createdAt: 1 };
 }
 const text = (chat: string) => draftFor(chat).peek().text;
 const spans = (chat: string) => (draftFor(chat).peek().marks?.dictated ?? []).map((span) => [text(chat).slice(span.start, span.end), !!span.file]);

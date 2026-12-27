@@ -27,7 +27,7 @@ const STUBS: Record<string, string> = {
       onOpen: (fn) => { lab.listening = true; opened.add(fn); return () => opened.delete(fn); } };
     lab.opens = () => { rpc.status.value = 'open'; for (const fn of [...opened]) fn(); };
     lab.closes = () => { rpc.status.value = 'connecting'; };`,
-  'lib/store.ts': `import { signal } from '@preact/signals'; export const conversations = signal([{ id: 'c1', chatRef: 'ref:c1' }]);`,
+  'lib/chat-map.ts': `import { signal } from '@preact/signals'; export const conversations = signal([{ id: 'c1', chatRef: 'ref:c1' }]);`,
   'lib/people.ts': 'export const isPersonSession = () => false;',
   'lib/platform.ts': `export const platform = 'pwa';`,
   'lib/ui.tsx': `import { h } from 'preact';

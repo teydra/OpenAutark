@@ -11,7 +11,7 @@ import type { Attachment, MessageLevel } from '../../../shared/model/chat.ts';
 import type { TextMarks } from '../../../shared/voice/marks.ts';
 import { chatTarget, resolveChat, type ChatTarget } from '../../lib/chat-target.ts';
 import { localAuthor } from '../../lib/draft-author.ts';
-import { conversations } from '../../lib/store.ts';
+import { conversations } from '../../lib/chat-map.ts'; // not store.ts, which loads the drafts itself
 import { heldKey, isHeldFor } from '../../lib/take-store.ts';
 import { isLocalFile, ownFiles, pickedScope } from '../../lib/local-file-store.ts';
 import { platform } from '../../lib/platform.ts';
