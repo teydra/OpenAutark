@@ -35,7 +35,8 @@ a written record afterwards. Meetings live on the Calls page.
   link; they send it themselves. The door is "Ask to join" (Let in or Decline), "Join directly" or "Off".
 - **A separate guest chat** beside the team chat, gone when the call ends.
 - **I say something for them** in a running meeting: "Tell them the report is ready." I: `call.say`.
-- **Sound or a window as a recording:** the record tool also takes only the sound, or the video of one window.
+- **A recording outside a meeting:** I can ask them in the chat to record sound, a camera video or their screen (a
+  `record` block, `ui.help`).
 - **Meeting settings:** name, picture, outside link, notifications, guests, archive, delete.
 - **Everyone invited** with one switch, also people who join later; and a standing **company room** for all.
 - **Their own Teams, Zoom or Meet address** goes under Settings › Meetings, so I can use it.

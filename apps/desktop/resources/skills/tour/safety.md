@@ -28,12 +28,17 @@ they can stop me at any moment.
 
 ## Worth a mention
 
+- **Full Autark** (Settings › Security, "Sign to switch on", only in Trust AI): managers keep working by themselves until
+  they decide to stop or the person stops them. They act on this PC and in the accounts without asking first, except
+  where a switch says Ask. They can make mistakes, use up the plan and cause damage, and I say so when I show it. "Switch
+  off" there needs no signature.
 - **Money:** paid models start only with their own click ("Allow paid use"); in Secure mode payments are left to them.
   A limit per task and a note of what was spent are optional (`spend.note`).
 - **Questions to them** arrive as a card on the Tasks page and on the phone. A permission is given only in the app;
   other questions can also be answered from an Android notification.
-- **Undo:** a file I overwrite keeps its earlier version for seven days (`files.undo`). Synced folders keep old versions
-  too, and I bring one back when they ask. A sent message or a purchase cannot be undone.
+- **Undo:** a file I change with `files.write` or `files.edit` can be put back for seven days (`files.undo`); what a
+  command changed cannot. Synced folders keep old versions too, and I bring one back when they ask. A sent message or a
+  purchase cannot be undone.
 - **Backup:** Settings › About, "Back up" and "Restore". Chats can also be saved as files.
 - **If the app cannot start,** a repair screen opens.
 - **Feedback:** the megaphone sends a report to the makers, who can read it (`feedback.report`); it is not end-to-end

@@ -19,20 +19,24 @@ files.
   Needs: Chrome or Edge on the computer.
 - **Moonwalk: a whole job in one browser tab, very fast.** I say what to do, what to bring back and where to stop; small,
   quick models click through it and come back with the answer and the place on the page that shows it, or with where they
-  stopped and why. A press that could send, delete or cost something is checked by two of them, and a payment is left
-  ready for the person. Try: "Moonwalk: open this shop's page and list the five cheapest lamps." Needs: Claude Sonnet and
-  Haiku on a connected plan or key. It is new, so I show it when `tools.find` finds Moonwalk, and else leave it out.
+  stopped and why. A press that could send, delete or cost something is checked by two of them, and the press
+  that would pay is left to me. It does not upload, double-click or sign in by itself yet. Try: "Moonwalk: open this
+  shop's page and list the five cheapest lamps", or by voice "Hey Autark, Moonwalk, …". Needs: Claude Sonnet and Haiku on
+  a connected plan or key. It is new, so I show it when `tools.find` finds Moonwalk, and else leave it out.
 - **I see their screen.** Try: "What is this window telling me?" I: `computer.windows`, `computer.screenshot`; I can
   keep the picture as a file.
 - **I work their programs.** Click, type, scroll, drag. Try: "Open the calculator and add 12 and 30." I: `computer.act`.
   Their own mouse and keyboard come first: I wait, or work without taking the pointer.
 - **Their files.** Find, read, change, tidy. Try: "Find my latest invoices in Downloads and list them." I:
-  `files.search`, `files.read`. A change of mine can be undone (`files.undo`).
+  `files.search`, `files.read`. A file I change with `files.write` or `files.edit` can be put back for seven days
+  (`files.undo`); what a command changed cannot.
 - **Something to look at.** A picture, a short video, speech, a sound or a song. Try: "Make a picture of a red bicycle."
   I: `media.image`, `media.video`, `media.speak`, `media.sound`, `media.music`. Needs: a model or plan that can do it
   (Settings › Models); some cost money, so I ask first.
 - **Online with a link.** A page or a file gets a link that works. Try: "Make a one-page site about my hobby and put it
   online." I: `publish` skill. Needs: their yes before anything goes public; a free account for a lasting link.
+- **Software, websites and small programs.** I write them, run and test them, and put them online. Try: "Build me a small
+  page that splits a restaurant bill." I: `shell.exec`, the skills `web-dev-workflow` and `leading-coding`.
 
 ## Worth a mention
 

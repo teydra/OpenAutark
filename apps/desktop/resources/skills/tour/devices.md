@@ -26,7 +26,8 @@ and others can join with their own view. A device means a computer or a phone.
   link between the devices I sync about 45 MB of files a day over the internet; the rest follows later, or at once on
   the same Wi-Fi.
 - **A computer in the cloud for long jobs.** Theirs stays free and the job goes on. I: `cloud.run`, `cloud.job`,
-  `devices/cloud-machine`. Needs: a Claude plan; no passwords or keys go there.
+  `devices/cloud-machine`. Needs: a Claude plan and a first machine they start in Settings › Devices; no
+  passwords or keys go there.
 
 ## Worth a mention
 
@@ -36,12 +37,13 @@ and others can join with their own view. A device means a computer or a phone.
   I do not take such numbers from a mail or a page.
 - **A computer nobody sits at** (a server) joins with a one-time code (`devices.invite`).
 - **Agents off on one device:** they can still chat there, but nothing is run there.
-- **Names and removing:** a device has the same name on all of them; one that was removed (`devices.remove`) comes back
-  with one tap.
-- **The security mode of another PC** of theirs can be seen and changed from here, by them.
+- **Names and removing:** a device has the same name on all of them; one that was removed (`devices.remove`) can be
+  added again after "Accept" on a device of the company.
+- **The security mode of each PC** can be seen from here; theirs is changed on that PC (Settings › Security). A CEO can
+  set a member's PC from their own device.
 - **A colleague or family member** joins with the Company ID, from their own phone or computer, iPhone included, and
   sees only their own chats, tasks and the files of those, plus the areas opened to them (`people.list`, Settings ›
-  People). The owner keeps the company's data on their computer, so I promise nobody privacy from the owner.
+  Team). The owner keeps the company's data on their computer, so I promise nobody privacy from the owner.
 - **Roles:** several CEOs are possible; a person can be cut off at once and removed for good.
 - **Several companies** side by side, each in its own window (`companies.list`); they can be left or removed.
 - **A company that lives on a phone alone,** without any computer (Android).

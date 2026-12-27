@@ -52,10 +52,10 @@ For "everything" this order builds up: what they see first makes the next easy t
 
 | Page | What is in it |
 | --- | --- |
-| `knowledge.open tour/work` | tasks, reminders, chats, calendar, the team, memory, skills |
+| `knowledge.open tour/work` | tasks, reminders, chats, letters and posts, calendar, the team, spaces, memory, skills |
 | `knowledge.open tour/calls` | calls, voices, "Hey Autark", dictation, the bubble, reading aloud |
-| `knowledge.open tour/pc` | their computer, my browser, Moonwalk, files, pictures and videos, online |
-| `knowledge.open tour/safety` | passwords I never see, how far I act, stop, undo, what leaves |
+| `knowledge.open tour/pc` | their computer, my browser, Moonwalk, files, software and websites, pictures and videos, online |
+| `knowledge.open tour/safety` | passwords I never see, how far I act, Full Autark, stop, undo, what leaves |
 | `knowledge.open tour/phone` | the phone app, me using their phone, my own screen there, iPhone |
 | `knowledge.open tour/meetings` | meetings, showing screens, recordings, Zoom, Teams, Meet |
 | `knowledge.open tour/apps` | mail, connected apps, dashboards, models, look, updates |

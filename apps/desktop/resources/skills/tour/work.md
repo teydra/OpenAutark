@@ -25,14 +25,21 @@ learned. Usually the best place to start a tour.
 - **A whole team, not one helper.** I hire specialists with their own role, face and voice, who pass work to each
   other; the Team page shows who does what. Try: "Who should we hire for my bookkeeping?" I: `agents.templates`, then
   `agents.create` with their yes.
-- **I remember.** How they like things and what we decided stays, and I find it again by its sense, not only by the
-  exact word. Try: "Remember that I like short answers." I: `memory.write`; they see it under Settings › Skills & memory
-  and can have it forgotten (`memory.forget`).
+- **I remember.** How they like things and what we decided stays: I write it down and find it again by its words, in
+  later chats too. Try: "Remember that I like short answers." I: `memory.write`; they see it under Settings › Skills &
+  memory and can have it forgotten (`memory.forget`).
+- **Letters, forms and posts in their name.** I write them the way they sound, and a letter or a form comes as a
+  finished PDF. Try: "Write a letter that cancels my gym membership." I: the skills `writing-style`, `social-posting`
+  and `youtube-publishing`. Nothing goes out without their wish.
 
 ## Worth a mention
 
-- **Calendar:** their real day, from Google or a calendar address (Settings › Calendar). I: `calendar.connect`,
+- **Calendar:** their real day, from Google, Outlook / Microsoft 365, iCloud or another CalDAV account, or from a link
+  that I can only read. Settings › Calendar, where their working hours stand too. I: `calendar.connect`,
   `calendar.list`, `calendar.save`.
+- **Standing work** such as bookkeeping, finding customers or social media goes to an agent of its own, and there is a
+  skill for each (`bookkeeping-basics`, `leading-outreach`, `leading-social-media`).
+- **Spaces** keep areas of work and life apart, each with its own agents (`spaces.list`, `spaces.save`).
 - **Big goals** become a quest with steps, each with an owner and a stated result, and what comes back is checked
   against the goal. Several parts of me work side by side on large jobs (`agents.split`), and one can stay in a task or
   chat for days and answer there.
@@ -40,11 +47,13 @@ learned. Usually the best place to start a tour.
 - **A word while I work** reaches me at once: an important message steers the running work, a quiet one waits.
 - **Reminders reach a sleeping phone** (Android, with "Alarms & reminders" switched on).
 - **A to-do can turn into a tool,** such as a timer or a form.
-- **Chats:** one per agent, more for a subject, and group chats (`chat.open`). They can search old lines, save a chat
-  as a file, and let old messages disappear by themselves.
+- **Chats:** one per agent, more for a subject, and group chats (`chat.open`). They can search old lines and let
+  old messages disappear by themselves; all chats can be saved as files in Settings › About.
 - **Answers that are easy to take in:** tables, charts and diagrams where they help (`ui.help`).
 - **A way of working, taught once,** becomes a skill (`skills.save`). Skills can also come from outside or from a shared
   library (`skills.install`, `knowledge.find`).
+- **Sharing what works:** on their word a skill or a note goes to every Autark (`library.publish`). It is public and
+  free for everyone, so nothing internal is in it.
 - **Agents from other tools** can be brought in with what they know (`team/import`).
 - **An agent that is no longer needed** goes to the archive (`agents.archive`).
 - **Questions about Autark itself,** any time (`autark/guide`).

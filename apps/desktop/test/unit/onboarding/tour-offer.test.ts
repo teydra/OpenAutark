@@ -19,7 +19,7 @@ import { RESOURCES, fixture } from '../context/fixture.ts';
 
 const plan = (extra: Partial<Account> = {}): Account => ({ id: 'acc_plan', provider: 'codex', label: 'ChatGPT', auth: 'cli', state: 'ok', priority: 0, enabled: true, detected: true, createdAt: 0, home: '/home/alex/.codex', ...extra });
 const CALL = /say "call me", and I ring you/;
-const WRITTEN = /I show it to you here, one thing at a time, and you try it as we go\./;
+const WRITTEN = /I'll show it to you here, one thing at a time, and you try it as we go\./;
 
 /** A new company in one mode; with `accounts` its runtime has voice calls too. */
 function company(t: TestContext, mode: SecurityMode, accounts?: Account[]) {
@@ -41,7 +41,7 @@ for (const mode of ['trust', 'secure'] as const) {
     const withPlan = setupLines(company(t, mode, [plan()]).services).answer;
     assert.match(withPlan, /^Hi Alex, I'm your Manager – your right hand in Autark\.\n\nShall I show you everything Autark can do/);
     assert.match(withPlan, CALL);
-    assert.match(withPlan, /Or I show it to you here in writing\./, 'a call is an offer, never the only way');
+    assert.match(withPlan, /Or I'll show it to you here in writing\./, 'a call is an offer, never the only way');
     for (const accounts of [undefined, [], [plan({ state: 'needs_login' })], [plan({ enabled: false })]]) {
       const { answer } = setupLines(company(t, mode, accounts).services);
       assert.match(answer, WRITTEN);
@@ -56,9 +56,12 @@ for (const mode of ['trust', 'secure'] as const) {
     assert.match(ready, /A live call can start now: .*call\.ring/);
     const not = setupBrief(company(t, mode, []).services);
     assert.match(not, /knowledge\.open tour/);
-    assert.match(not, /A live call cannot start now/);
-    assert.doesNotMatch(not, /call\.ring/);
+    assert.match(not, /a live call cannot start now, so I show it in writing and offer no call/);
+    assert.doesNotMatch(not, /call\.ring|ChatGPT plan|key with paid use/, 'no tool to ring with, and no guessed reason');
     for (const text of [ready, not]) {
+      assert.match(text, /A yes on its own means this tour and nothing else: no setup, no import, no use of their devices\./);
+      assert.match(text, /before I ring, or say no to a call they ask for, I look in app\.status/);
+      assert.match(text, /and no third time\.\s*$/, 'whole: nothing cut at BRIEF_MAX');
       assert.doesNotMatch(text, /\{\{|<!--|\n{3}/);
       assert.equal(/profile\.deviceUse|stored PC password/.test(text), mode === 'trust', 'the setup part belongs to Trust AI alone');
     }

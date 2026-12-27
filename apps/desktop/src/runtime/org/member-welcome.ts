@@ -15,7 +15,7 @@ const NAMESPACE = 'member-welcome';
 
 /** The note the personal manager reads, in its own voice. */
 export function welcomeNote(label: string, personId: string): string {
-  return `${label} (${personId}) just joined our organisation. A personal agent of their own is there for them when they want one: I offer it to ${label.split(' · ')[0]} in one line that says what it would take off their hands, and set it up when they say yes, as the head-of-staff skill shows. In the same line I offer to show them everything Autark can do (skill tour).`;
+  return `${label} (${personId}) just joined our organisation. A personal agent of their own is there for them when they want one: I offer it to ${label.split(' · ')[0]} in one line that says what it would take off their hands, and set it up when they say yes, as the head-of-staff skill shows. I also offer to show them everything Autark can do (skill tour) – by call only when app.status says that a live call can start now, else in writing. These are two questions: a yes to the tour sets up no agent.`;
 }
 
 /** One wake for the owner's personal manager about a person who joined; false when nothing was woken. */
