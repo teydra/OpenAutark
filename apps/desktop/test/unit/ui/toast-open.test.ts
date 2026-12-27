@@ -294,8 +294,12 @@ test('a change of viewer retires a click and a lookup in progress', async (t) =>
 test('a meeting reminder opens the meeting: a company meeting for everyone, an invite-only one only while invited', async (t) => {
   const restricted = { meeting: 'restricted' as const };
   conversations.value = [{ ...chat('company'), settings: { room: true } }, { ...chat('invited', 'human'), settings: restricted },
-    { ...chat('gone', 'human', 2), settings: restricted }];
-  for (const id of ['company', 'invited']) {
+    { ...chat('explicit', 'per_2'), settings: restricted }, { ...chat('gone', 'human', 2), settings: restricted }];
+  const get = t.mock.method(rpc, 'call', async (method: string, { id }: { id: string }) => {
+    assert.equal(method, 'chats.get');
+    return conversations.peek().find((c) => c.id === id);
+  });
+  for (const id of ['company', 'invited', 'explicit']) {
     await notice({ route: '#/meeting/' + id })!();
     assert.deepEqual(route.peek(), { view: 'meeting', chat: id });
     route.value = { view: 'chats' };
@@ -303,7 +307,10 @@ test('a meeting reminder opens the meeting: a company meeting for everyone, an i
     assert.deepEqual(route.peek(), { view: 'meeting', chat: id }, 'also from a notice of Windows');
   }
   assert.equal(notice({ route: '#/meeting/gone' }), undefined);
-  t.mock.method(rpc, 'call', async () => { throw new Error('not found'); });
+  get.mock.mockImplementation(async () => { throw new Error('not found'); });
+  await notice({ route: '#/meeting/explicit' })!();
+  assert.deepEqual(route.peek(), { view: 'calls' }, 'the cached seat does not decide after withdrawal');
+  route.value = { view: 'chats' };
   await openMeetingNotice('gone');
   assert.deepEqual(route.peek(), { view: 'calls' }, 'a withdrawn invitation leads to no meeting');
 });

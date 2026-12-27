@@ -119,7 +119,6 @@ function text(value: unknown, name: string, max: number): string {
   if (typeof value !== 'string') bad(`Invalid ${name}.`);
   return value.slice(0, max);
 }
-
 /** Where a notification click leads: a reminder's meeting, explicit ids, else the tag (task or chat id, the profile menu). */
 export function navigateTarget(args: { conversationId?: unknown; taskId?: unknown; tag?: unknown; meetingId?: unknown }): NavigateRequest | null {
   if (typeof args.meetingId === 'string' && /^[A-Za-z0-9._~-]{1,200}$/.test(args.meetingId)) return { conversationId: args.meetingId, meeting: true }; // a reminder
@@ -127,6 +126,7 @@ export function navigateTarget(args: { conversationId?: unknown; taskId?: unknow
   if (isId(args.conversationId, 'ch') || isStamp(args.conversationId)) request.conversationId = args.conversationId; // identity-sync P4: a new chat's id is a stamp
   if (isId(args.taskId, 'task') || isStamp(args.taskId)) request.taskId = args.taskId; // 04.12.2026: a new task's id is a stamp too
   if (!request.conversationId && !request.taskId) {
+    if (args.meetingId === undefined && typeof args.tag === 'string' && args.tag.startsWith('soon:')) return { view: 'tasks' };
     if (args.tag === MY_ID_TAG) return { view: 'my-id' };
     if (isId(args.tag, 'task')) request.taskId = args.tag;
     else if (isId(args.tag, 'ch') || isStamp(args.tag)) request.conversationId = args.tag; // a bare stamp stays a chat id: a task's room opened as a chat opens its task (ui/lib/router.ts roomOpensTask)
