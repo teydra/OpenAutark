@@ -23,6 +23,8 @@ public final class PhoneRoutesTest {
         check("#/chat/abc".equals(PhoneRoutes.forNotice("done", Boolean.TRUE, Boolean.TRUE, "abc", null)), "finished work the settings let through");
         check("#/settings/devices".equals(PhoneRoutes.forNotice("important", null, null, null, "#/settings/devices")));
         check("#/settings/devices".equals(PhoneRoutes.forNotice("important", null, null, "abc", "#/settings/devices")));
+        check("#/meeting/c_1-a.B~2".equals(PhoneRoutes.forNotice("todo", Boolean.TRUE, null, "c_1-a.B~2", "#/meeting/c_1-a.B~2"))); // a meeting's "Soon" notice opens that meeting
+        for (String route : new String[] {"#/meeting/", "#/meeting/a/b", "#/meeting/a'b", "#/meeting/a?call=1"}) check(PhoneRoutes.valid(route) == null);
         check("#/chat/abc".equals(PhoneRoutes.forNotice("important", null, null, "abc", "javascript:alert(1)")));
         check("#/tasks".equals(PhoneRoutes.forNotice("important", null, null, null, "#/settings/a'b")));
         check(PhoneRoutes.forNotice("info", null, null, null, "#/settings/devices") == null);

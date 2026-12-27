@@ -198,7 +198,7 @@ export class TaskTimes implements ClockSource {
           new KvRepo(this.s.db).set(OPEN_MEETINGS, key, notice, now);
         }
         rings.push({ who: event.ownerId, lead: 'Soon', title: `${excerpt(event.title ?? 'Appointment', 80)} at ${clockText(event.startAt, dayZone(this.s))}`,
-          body: excerpt(event.meeting?.location ?? event.notes ?? '', 160), startsAt: event.startAt, key });
+          body: excerpt(event.meeting?.location ?? event.notes ?? '', 160), startsAt: event.startAt, key, ...(event.meetingId ? { meetingId: event.meetingId } : {}) });
       } catch (error) {
         this.s.log?.warn('appointment not noticed – tried again', { eventId: event.id, error: String(error) });
       }

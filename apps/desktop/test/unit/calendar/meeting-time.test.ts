@@ -273,6 +273,29 @@ test('a reminder already showing is replaced, even when the new time is outside 
   await w.scheduler.stop();
 });
 
+for (const restricted of [false, true]) {
+  test(`a tap on ${restricted ? 'an invite-only' : 'a company'} meeting's "Soon" notice opens that meeting`, () => {
+    const w = clockWorld({ restricted });
+    w.ringAt('09:50');
+    const [notice] = w.soon();
+    assert.deepEqual([notice!.route, notice!.conversationId], [`#/meeting/${w.chat.id}`, undefined], 'the meeting, not its chat');
+  });
+}
+
+test('once the invitation is withdrawn, what stands in place of the notice no longer opens the meeting', async () => {
+  const w = clockWorld({ restricted: true });
+  w.times.join(w.scheduler);
+  w.scheduler.start();
+  w.clock.set(at('09:50'));
+  w.timers.fire();
+  const first = w.soon()[0]!;
+  w.chats.setMembers(w.chat.id, { remove: [HUMAN_ID] }, HUMAN_ID);
+  await Promise.resolve();
+  const last = w.soon().at(-1)!;
+  assert.deepEqual([last.title, last.tag, last.route, last.conversationId], ['Meeting reminder withdrawn', first.tag, '#/tasks', undefined]);
+  await w.scheduler.stop();
+});
+
 test('a meeting without its time, or archived, is not noticed', () => {
   const off = clockWorld();
   off.chats.update(off.chat.id, { settings: { when: undefined } }, HUMAN_ID);

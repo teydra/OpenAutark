@@ -1,11 +1,13 @@
 // Open on a status-line toast (26.12.2026): a message leads to the person's own chat, never a peek into
 // Team activity or a colleague's chat. A notice may outlive membership, or beat the chat's summary here.
 // A to-do has its own door even if its source chat is no longer ours. Voice and call buttons are separate.
+// A meeting's reminder opens the meeting screen: a company meeting for everyone, an invite-only one for the invited.
 // Owns: the toast's Open action, and whether a notice of Windows may open its chat. Never: filters delivery, opens an unrelated chat or changes read access.
 
 import { HUMAN_ID } from '../../shared/ids.ts';
 import type { ConversationSummary } from '../../shared/model/chat.ts';
 import { onForYouList } from '../../shared/model/todo-later.ts';
+import { isRestricted } from '../../shared/model/meeting.ts';
 import { chatSection } from '../../shared/text/chat-sections.ts';
 import { appAddress, navigate, route, type Route } from '../lib/router.ts';
 import { session } from '../lib/session.ts';
@@ -32,6 +34,19 @@ function ownChat(chat: ConversationSummary): boolean {
 export async function noticeOpens(id: string): Promise<boolean> {
   const chat = conversationMap.peek().get(id) ?? await ensureConversation(id).catch(() => undefined);
   return !chat || chat.task === true || chatSection(chat) === 'system' || viewerIn(chat);
+}
+
+/** May this viewer be led to the meeting of this chat? The same answer in the window and for a notice of Windows. */
+function meetingOpen(chat: ConversationSummary | undefined): boolean {
+  return !!chat && (!isRestricted(chat.settings) || viewerIn(chat));
+}
+
+/** A click on a Windows notice of a meeting (boot/desktop.ts). */
+export async function openMeetingNotice(id: string): Promise<void> {
+  const chat = conversationMap.peek().get(id) ?? await ensureConversation(id).catch(() => undefined);
+  if (meetingOpen(chat)) { navigate({ view: 'meeting', chat: id }); return; }
+  navigate({ view: 'calls' });
+  pushToast({ title: 'This meeting is no longer open to you' });
 }
 
 function destination(toast: Toast): Route | undefined {
@@ -63,6 +78,7 @@ export function toastOpen(toast: Toast): (() => Promise<void>) | undefined {
   const viewer = session.value;
   const current = () => viewer === session.peek() && toasts.peek().includes(toast);
   const resolve = (chat?: ConversationSummary): Route | undefined => {
+    if (target.view === 'meeting') return meetingOpen(chat) ? target : undefined; // never its chat, never its Tasks
     if (chat && ownChat(chat)) return chat.task ? taskDestination(chat.id) : target;
     if (taskId) return taskDestination(taskId);
     return id ? undefined : target;

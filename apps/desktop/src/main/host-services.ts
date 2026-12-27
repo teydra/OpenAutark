@@ -108,7 +108,6 @@ const KEEP_NOTIFICATIONS = 20; // live objects (a collected Notification loses i
 const SOUND_GAP_MS = 3000; // at most one sound in this time: a burst of notifications sounds once
 const MAX_BLOCKERS = 32;
 const MAX_SECRET = 1024 * 1024;
-
 type Args<O extends HostOp> = HostOps[O]['args'];
 type Result<O extends HostOp> = HostOps[O]['result'];
 
@@ -121,8 +120,9 @@ function text(value: unknown, name: string, max: number): string {
   return value.slice(0, max);
 }
 
-/** Where a notification click leads: explicit ids, else the tag (task id or chat id, or the request in the profile menu). */
-export function navigateTarget(args: { conversationId?: unknown; taskId?: unknown; tag?: unknown }): NavigateRequest | null {
+/** Where a notification click leads: a reminder's meeting, explicit ids, else the tag (task or chat id, the profile menu). */
+export function navigateTarget(args: { conversationId?: unknown; taskId?: unknown; tag?: unknown; meetingId?: unknown }): NavigateRequest | null {
+  if (typeof args.meetingId === 'string' && /^[A-Za-z0-9._~-]{1,200}$/.test(args.meetingId)) return { conversationId: args.meetingId, meeting: true }; // a reminder
   const request: NavigateRequest = {};
   if (isId(args.conversationId, 'ch') || isStamp(args.conversationId)) request.conversationId = args.conversationId; // identity-sync P4: a new chat's id is a stamp
   if (isId(args.taskId, 'task') || isStamp(args.taskId)) request.taskId = args.taskId; // 04.12.2026: a new task's id is a stamp too
