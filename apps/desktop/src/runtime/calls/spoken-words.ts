@@ -155,7 +155,7 @@ export const opened = (words: string): string => words.trim().replace(/^(?:[-–
 export function soundOf(word: string): string {
   return plain(word).join('')
     .replace(/sch|sh/g, 's').replace(/ph/g, 'f').replace(/th|dt/g, 't').replace(/ck|c|q/g, 'k').replace(/tz|z/g, 's')
-    .replace(/ai|ei|ey|ay/g, 'ai').replace(/ie|ee|y/g, 'i').replace(/v|w/g, 'f').replace(/([aeiou])h/g, '$1').replace(/(.)\1+/g, '$1');
+    .replace(/ai|ei|ey|ay/g, 'ai').replace(/ie|ee|y/g, 'i').replace(/v|w/g, 'f').replace(/([aeiou])h/g, '$1').replace(/(\D)\1+/g, '$1'); // "22" is not "2"
 }
 
 /** One letter per sound; a, e and o for all vowels, no h: the phone's WakeWord.sound, so both sides forgive the same. */
