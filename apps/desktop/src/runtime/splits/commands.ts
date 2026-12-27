@@ -48,8 +48,8 @@ const NS = 'split.command';
 /** `note`: the command ended, and this is what its part reads; none: it runs. `news`: word of one that runs, not read yet. `log`: the file with its whole output. `line`:
  *  the wait on it for the person, made of the whole command, masked (tools/builtin/command.ts commandWords) – `command` is
  *  cut and stays as it was written. `cloud`: a cloud job, `id` its job and `command` its name. `held`: only a person brings its
- *  end, and this is what its part reads; '' once it did. `heldAt`: when that was so. A command has news, a cloud job can be held. `waits`: the command waits for memory and has not started. */
-type Row = { splitId: string; id: string; command: string; log?: string; line?: string; cloud?: true; note?: string; held?: string; heldAt?: number; news?: string; waits?: true };
+ *  end, and this is what its part reads; '' once it did. `heldAt`: when that was so. A command has news, a cloud job can be held. `waits`: the command waits for memory and has not started. `dropped`: its part was stopped before the cloud jobs were there (settle). */
+type Row = { splitId: string; id: string; command: string; log?: string; line?: string; cloud?: true; note?: string; held?: string; heldAt?: number; news?: string; waits?: true; dropped?: true };
 type Live = { splitId: string; stop: (why: string) => void };
 /** What a part hands over as it starts a command (tools/builtin/background.ts) or a cloud job (cloud/tools.ts); `log` and `line` as in its row. */
 export type StartedCommand = { id: string; command: string; log?: string; line?: string } & ({ cloud: true } | { cloud?: undefined; stop: (why: string) => void });
@@ -169,7 +169,7 @@ export class PartCommands {
     if (!split) { if (row) this.remove(row); return false; }
     if (!row) return this.stopped(split);
     if (note === undefined) { this.remove(row); return true; }
-    if (row.note !== undefined) return true;
+    if (row.note !== undefined || row.dropped) return true; // dropped: told before settle() took the row out
     const { held: _held, heldAt: _heldAt, news: _news, ...rest } = row;
     this.kv().set(NS, keyOf(row), { ...rest, note } satisfies Row, this.deps.clock.now());
     if (split.status === 'running') this.tellPart(split, id, note);
@@ -183,7 +183,7 @@ export class PartCommands {
     const split = this.deps.repo.getSplit(splitId);
     if (!split) return false;
     const row = this.row(splitId, id);
-    if (!row || row.note !== undefined) return true;
+    if (!row || row.note !== undefined || row.dropped) return true;
     this.kv().set(NS, keyOf(row), { ...row, held: over(split) ? '' : note, heldAt: this.deps.clock.now() } satisfies Row, this.deps.clock.now());
     this.given.delete(keyOf(row)); // a second sign-out in one attempt has the same words and is not read yet
     if (split.status === 'running') this.tellPart(split, id, note);
@@ -213,12 +213,14 @@ export class PartCommands {
     }
   }
 
-  /** The part is stopped: its commands end, and nobody hears of them. */
+  /** The part is stopped: its commands end, and nobody hears of them. Before the cloud jobs are there (a restart) the row says so to settle. */
   drop(splitId: string, why: string): void {
     this.waited.delete(splitId);
     for (const [id, live] of [...this.live]) if (live.splitId === splitId) { this.live.delete(id); live.stop(why); }
     for (const row of this.rows(splitId)) {
-      if (row.cloud && row.note === undefined) this.jobs()?.stop(row.id); // before its row goes: a crash in between leaves the row to tell it by
+      const jobs = this.jobs();
+      if (row.cloud && row.note === undefined && !jobs) { this.kv().set(NS, keyOf(row), { ...row, news: undefined, held: '', dropped: true } satisfies Row, this.deps.clock.now()); continue; }
+      if (row.cloud && row.note === undefined) jobs?.stop(row.id); // before its row goes: a crash in between leaves the row to tell it by
       this.remove(row);
     }
   }
@@ -397,6 +399,7 @@ export class PartCommands {
   settle(): void {
     const jobs = this.jobs();
     if (!jobs) return;
+    for (const row of this.rows()) if (row.dropped) { jobs.stop(row.id); this.remove(row); }
     for (const job of jobs.open()) {
       const split = job.splitId && !job.stopping ? this.deps.repo.getSplit(job.splitId) : undefined;
       if (!split) continue;
