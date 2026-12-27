@@ -216,7 +216,10 @@ final class NativePort {
     /** The phone's own switch for agents and its row for running them, to the page. */
     private final Runnable phonePc = this::sendPhonePc, agents = this::sendAgents;
 
-    NativePort(Activity activity, Supplier<String> origin, Supplier<PhoneConnection> connection, Listener listener) {
+    private final MyIdScreen myId;
+
+    NativePort(Activity activity, Supplier<String> origin, Supplier<PhoneConnection> connection, Listener listener, MyIdScreen myId) {
+        this.myId = myId;
         this.activity = activity;
         this.origin = origin;
         this.connection = connection;
@@ -245,6 +248,10 @@ final class NativePort {
         port = mine;
         syncGeneration = SYNC_PORTS.incrementAndGet();
         view = loaded;
+        if (myId != null && "/".equals(path) && !AgentScreen.aside(activity)) {
+            myId.open(loaded, text -> { if (port == mine) mine.postMessage(new WebMessage(text)); }, this::myIdStatus);
+            capability();
+        }
         if (companies != null) send(companies);
         if (status != null) send(status);
         sendUsage();
@@ -498,7 +505,22 @@ final class NativePort {
             if (removed) status.put("removed", true);
             if (PhoneUseUpgrade.offered(activity)) status.put("fullVersion", true);
         } catch (JSONException error) { return; }
+        capability();
         send(status);
+    }
+
+    private void myIdStatus() { if (capability()) send(status); }
+
+    /** The status can have been made before the first onStart, and is also sent again on each new page. */
+    private boolean capability() {
+        if (status == null || myId == null) return false;
+        boolean on = myId.ready();
+        if (status.optBoolean("myId") == on) return false;
+        try {
+            if (on) status.put("myId", true).put("myIdPad", true);
+            else { status.remove("myId"); status.remove("myIdPad"); }
+        } catch (JSONException ignored) { /* only booleans */ }
+        return true;
     }
 
     /** Shared into Autark: the text (or null) and how many files wait for the page's next file chooser. */
@@ -591,6 +613,7 @@ final class NativePort {
 
     /** The page goes (a new document, the app page left, dispose): its port, voice, speech and half-received file end. */
     void close() {
+        if (myId != null) { myId.close(); capability(); }
         if (attached != null && sink != null) attached.detach(sink); // P8: its topics go at the device too
         attached = null;
         sink = null;
@@ -614,6 +637,7 @@ final class NativePort {
         JSONObject in;
         try { in = new JSONObject(data == null ? "" : data); } catch (JSONException error) { Log.w(TAG, "not JSON"); return; }
         switch (in.optString("t")) {
+            case "myId": case "myId.pad": if (myId != null) myId.heard(in, data); break;
             case "link": linkFrame(data); break;
             case "sync.ready": syncReady(in.optInt("probe", 0)); break;
             case "sync.lists-received": if (attached != null) attached.listsReceived(in.optLong("id", -1), syncGeneration, listener.inFront()); break;
