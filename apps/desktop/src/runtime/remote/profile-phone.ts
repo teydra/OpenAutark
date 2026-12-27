@@ -27,7 +27,7 @@ export interface SiblingCalls { call?: typeof callCompany; runs?: typeof company
 const pending = new Map<string, Approval & { folder: string }>();
 const LATER_MS = 30_000;
 /** A company chosen at an Accept has this long to start; the phone waits for its answer meanwhile. */
-const LINK_START_MS = 20_000;
+export const LINK_START_MS = 20_000;
 const deny = (): never => { throw new WorkforceError('forbidden', 'Approve linking this phone on the profile’s PC.'); };
 const isWas = (value: unknown): value is string[] => Array.isArray(value) && value.length <= 20 && value.every((key) => typeof key === 'string' && /^[A-Za-z0-9_-]{43}$/.test(key));
 
