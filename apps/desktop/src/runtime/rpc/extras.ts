@@ -97,6 +97,8 @@ export interface VoiceApi {
   transcribe(input: { fileId: string; language?: string; chatId?: string; before?: string; voicedWindow?: boolean; live?: boolean }): Promise<{ text: string; marks?: SpanMark[]; stamps?: Stamp[]; segments?: HeardSegment[]; words?: HeardWord[] }>;
   /** Local speech (voice/local/service.ts through the Transcriber). */
   localModels(): LocalSpeechModels;
+  /** One short WAV read by this PC's own speech model, never a service; nothing is stored. */
+  hearLocal(bytes: Uint8Array): Promise<string>;
   pullLocal(id: string): Promise<{ ok: true }>;
 }
 

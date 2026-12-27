@@ -227,6 +227,14 @@ export class LocalSpeech {
     return audio.partial ? { ...out, partial: audio.partial } : out;
   }
 
+  /** voice.hearWake: one short take of the PC's "Hey Autark" listener, by the chosen local model only; nothing is stored. */
+  async hearWav(bytes: Uint8Array): Promise<string> {
+    const model = this.sttModel();
+    if (!model) throw new WorkforceError('unavailable', `No local speech model is downloaded on this PC (${WHERE}).`);
+    const heard = await this.engine.transcribe(model, decodeRecording(bytes, 'audio/wav', 'wake.wav'), modelLanguage(model, [], this.systemLocale()));
+    return heard.text.trim();
+  }
+
   /** The take as mono samples: a WAV/PCM up to WHOLE_BYTES decoded here whole, a larger one by span and other formats by the host (hear-any.ts pcmOf). */
   private async audioOf(input: { fileId: string; mime: string; name: string }): Promise<MonoAudio & { partial?: HeardPart }> {
     const s = this.deps.services();

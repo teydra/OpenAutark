@@ -136,8 +136,12 @@ export class FeedNotices {
       const latest = this.core.feed.latest();
       const kv = new KvRepo(this.core.s.db);
       for (const id of this.linked) {
-        const n = this.core.peer(id)?.device.n;
-        if (n === undefined || (kv.get<Has>(HAS_NS, String(n))?.after ?? 0) >= latest) continue;
+        const device = this.core.peer(id)?.device;
+        if (!device) continue;
+        const has = kv.get<Has>(HAS_NS, String(device.n));
+        if ((has?.after ?? 0) >= latest) continue;
+        // A first ask or a retry still needs its wake. Changes to people and roles can also change the chats a phone sees.
+        if (device.kind !== 'pc' && has && !has.unread && this.core.feed.onlyFolders(has.after, latest)) continue;
         this.tell(id);
       }
     }, this.pokeMs);
