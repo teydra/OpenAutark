@@ -33,7 +33,7 @@ export function stoodStill(t: TaskServiceImpl, task: Task, by: string, how: stri
   chain.forEach((giver, index) => {
     if (giver === by || giver === owner || giver === SYSTEM_ID) return;
     if (isHumanActor(giver)) {
-      if (by === SYSTEM_ID) tell(t.s, isPersonId(giver) ? giver : HUMAN_ID, { kind: 'blocker', title: noticeTitle(task), body: excerpt(`It ${how}`, 160), taskId: task.id });
+      if (by === SYSTEM_ID) tell(t.s, isPersonId(giver) ? giver : HUMAN_ID, { kind: 'blocker', title: noticeTitle(task), body: excerpt(`It ${how}`, 160), taskId: task.id }, task);
       return;
     }
     const parent = task.parentId ? t.repo.get(task.parentId) : undefined;

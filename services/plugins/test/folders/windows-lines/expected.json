@@ -1,0 +1,14 @@
+{
+  "shows": "Lines that end in CR LF stay as they are: nothing is changed before the hash.",
+  "name": "garden",
+  "read": {
+    "title": "Garden plan",
+    "about": "Two lines",
+    "dashboard": true,
+    "program": false,
+    "internet": false
+  },
+  "files": 2,
+  "bytes": 62,
+  "hash": "82d015c95b452dffb1aa4aa5da97c28aea8b007214341f1e0eb961d4d565ddd7"
+}

@@ -15,8 +15,8 @@ import type { ModeInfo, SkillInfo } from '../../shared/model/knowledge.ts';
 export const CATALOGUE_HEADING = '# My skills';
 /** A description's share of its line; the first ~160 characters of a description carry it (resources/skills/skills). */
 export const CATALOGUE_DESCRIPTION = 200;
-/** Page names on a line at most; the skill's own text lists them all. */
-const PAGE_NAMES = 8;
+/** Page names on a line at most; the skill's own text lists them all. Autark's own pages all fit, with room for the agent's. */
+const PAGE_NAMES = 12;
 
 /** Main, always, then the mode's index. An always-skill may not be in the capped index. */
 export function catalogueSkills(services: RuntimeServices, agent: Agent, mode: ModeInfo): SkillInfo[] {

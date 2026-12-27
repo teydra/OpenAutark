@@ -34,7 +34,7 @@ import type { RouteDecision } from '../../shared/model/providers.ts';
 import { MAIN_THREAD } from '../../shared/model/origin.ts';
 import type { Engine } from '../engines/types.ts';
 import { WorkforceError } from '../../shared/errors.ts';
-import { unseenAttachments, unseenLines, type DeltaInput, type DeltaResult } from '../context/delta.ts';
+import { owedHumanLines, unseenAttachments, unseenLines, type DeltaInput, type DeltaResult } from '../context/delta.ts';
 import { PROJECTION, quoteHeaders } from '../context/projection.ts';
 import { answersRecap, needsRecap, recapScope, recapText, recentActions } from '../context/recent-actions.ts';
 import { isRestartNote } from './restart-note.ts';
@@ -95,7 +95,8 @@ function onlyPlugins(services: RuntimeServices, request: TurnRequest, agentId: s
   if (!request.conversationId || request.notes.length) return false;
   const seen = services.chats.members(request.conversationId).find((item) => item.memberId === agentId && !item.leftAt)?.readSeq ?? 0;
   const lines = unseenLines(services, request.conversationId, seen).filter((line) => line.authorId !== agentId && line.kind !== 'status');
-  return lines.length > 0 && lines.every((line) => isPluginAuthor(line.authorId));
+  return lines.length > 0 && lines.every((line) => isPluginAuthor(line.authorId))
+    && !owedHumanLines(services, agentId, request.conversationId, seen, mainSees(services, agentId, request.conversationId)).length;
 }
 
 /** Loads agent, task, chat and mode, and reads the effort and temperature asked for this turn (turn.ts takes what the turn used up). */

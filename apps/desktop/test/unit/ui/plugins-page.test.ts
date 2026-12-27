@@ -7,169 +7,10 @@
 // Owns: these assertions. Never: talks to a runtime.
 
 import assert from 'node:assert/strict';
-import { readFileSync } from 'node:fs';
-import path from 'node:path';
-import vm from 'node:vm';
-import { fileURLToPath } from 'node:url';
 import type { PluginCodeInfo, PluginInfo } from '../../../src/shared/api/methods-plugins.ts';
-import type { PluginChoice } from '../../../src/shared/model/plugins.ts';
 import { PAGES_MAY } from '../../../src/runtime/security/page-calls.ts';
-import { Node, tinyDocument } from '../../helpers/dom-node.ts';
-import { build, test } from '../../helpers/esbuild-gate.ts';
-
-const UI = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../../../src/ui');
-const REAL = /(settings[\\/](PluginsPage|PluginDiscover|PluginBar|PluginCode|controls)\.tsx|shell[\\/]nav-order\.ts|plugins[\\/](plugins\.ts|words\.ts)|lib[\\/]rpc-error\.ts|lib[\\/](ui|dialog|panel)\.tsx|lib[\\/]use-load\.ts)$/;
-const STUBS: Record<string, string> = {
-  'rpc.ts': `import { signal } from '@preact/signals';
-    export const rpc = { status: signal(globalThis.status), call: (method, params) => globalThis.answer(method, params), on: (topic, run) => { globalThis.heard[topic] = run; return () => {}; }, onOpen: () => () => {} };
-    export const errorText = (cause) => cause instanceof Error ? cause.message : String(cause);`,
-  'store.ts': `import { signal } from '@preact/signals';
-    import { merged } from '../../test/helpers/settings-merge.ts';
-    export { route } from './lib/router.ts';
-    export const settings = signal(globalThis.saved);
-    const save = (patch) => { settings.value = merged(settings.value, patch); return globalThis.answer('settings.update', patch); };
-    export const updateSettings = save, updatePreferences = (preferences) => save({ preferences });`,
-  'connection-line.ts': `import { computed } from '@preact/signals';
-    import { rpc } from './lib/rpc.ts';
-    export const down = computed(() => rpc.status.value !== 'open');`,
-  'router.ts': `import { signal } from '@preact/signals';
-    export const route = signal(globalThis.from);
-    export const navigate = (to) => { globalThis.went.push(to); route.value = to; };`,
-  'session.ts': 'export const session = { value: {} }; export const can = (method) => globalThis.may(method); export const canEditOwnerSettings = () => true; export const settingsLockNote = () => "";',
-  'platform.ts': 'export const bridge = globalThis.shell; export const os = globalThis.system; export const isPhone = () => false;',
-  'place.ts': "export const thePc = globalThis.shell ? 'this PC' : 'your PC';",
-  'open-file.ts': 'export const openPathHere = (path) => globalThis.answer("open", path);',
-  'set-up-with-ai.ts': 'export const setUpWithAi = (text) => globalThis.answer("ai", text);',
-};
-/** Everything else under src/ui: each name the real file exports, as a function that does nothing. */
-const nothing = (file: string) => [...new Set([...readFileSync(file, 'utf8')
-  .matchAll(/export\s+(?:async\s+)?(?:function\*?|const|let|class)\s+(\w+)/g)].map((match) => match[1]))]
-  .map((name) => `export const ${name} = () => undefined;`).join('\n');
-
-const bundle = await build({
-  stdin: { resolveDir: UI, loader: 'ts', contents: `export { h, render } from 'preact';
-    export { PluginsPage } from './settings/PluginsPage.tsx'; export { RpcError } from './lib/rpc-error.ts';` },
-  bundle: true, write: false, format: 'iife', globalName: 'page', jsx: 'automatic', jsxImportSource: 'preact', logLevel: 'silent',
-  plugins: [{
-    name: 'stubs',
-    setup(esbuild) {
-      esbuild.onResolve({ filter: /^\.\.?\// }, (args) => {
-        const full = path.resolve(args.resolveDir, args.path);
-        if (!full.startsWith(UI) || REAL.test(full)) return undefined;
-        return { path: full, namespace: 'stub' };
-      });
-      esbuild.onLoad({ filter: /.*/, namespace: 'stub' }, (args) => ({ loader: 'js', resolveDir: UI, contents: STUBS[path.basename(args.path)] ?? nothing(args.path) }));
-    },
-  }],
-});
-
-const plugin = (id: string, more: Partial<PluginInfo> = {}): PluginInfo => ({
-  id, title: id[0]!.toUpperCase() + id.slice(1), path: `C:\\Autark\\plugins\\${id}`, dashboard: 'index.html', paused: false, internet: false, createdAt: 1, updatedAt: 1, ...more,
-});
-
-const settle = () => new Promise((resolve) => setTimeout(resolve, 40));
-/** An element as the switch's button and a picture need it: with a style to write to. */
-const element = (name: string) => Object.assign(new Node(name), { style: {} });
-const plain = (calls: [string, unknown][]) => JSON.parse(JSON.stringify(calls)) as [string, unknown][];
-
-interface Setup {
-  list?: PluginInfo[];
-  saved?: Partial<PluginChoice>;
-  /** What this device may not call. */
-  not?: string[];
-  /** The window's own folder dialog and what it answers; false: a phone or a browser, which has none. */
-  picks?: string | null | false;
-  /** The chosen folder has a program. */
-  program?: boolean;
-  secure?: boolean;
-  /** The PC's system; Windows unless said. */
-  os?: string;
-  /** What a call is refused with. */
-  fails?: Record<string, string>;
-  /** plugins.allow finds other files than those shown; after it the list has these plugins. */
-  moved?: PluginInfo[];
-  /** Opened on the second page. */
-  discover?: boolean;
-  /** The connection to the PC is gone. */
-  offline?: boolean;
-}
-
-async function page(setup: Setup = {}) {
-  const calls: [string, unknown][] = [];
-  const body = new Node('body');
-  const went: unknown[] = [];
-  const context: Record<string, unknown> = {
-    went, status: setup.offline ? 'closed' : 'open', from: { view: 'settings', section: 'plugins', ...(setup.discover ? { entry: 'discover' } : {}) },
-    document: Object.assign(new Node('#document'), tinyDocument, { body, activeElement: body, querySelector: () => null, createElement: element, createElementNS: (_: string, name: string) => element(name) }),
-    console, URL, setTimeout, clearTimeout, queueMicrotask, requestAnimationFrame: (run: () => void) => setTimeout(run, 0), cancelAnimationFrame: clearTimeout,
-    saved: { preferences: {}, plugins: setup.saved, ...(setup.secure ? { security: { mode: 'secure' } } : {}) }, heard: {}, system: setup.os ?? 'windows',
-    may: (method: string) => !setup.not?.includes(method),
-    shell: setup.picks === false ? undefined : { files: { pickFolder: async (purpose: string) => { calls.push(['pickFolder', purpose]); return setup.picks ?? null; } } },
-    answer: async (method: string, params: unknown) => {
-      if (method === 'plugins.list' && !setup.fails?.[method]) return setup.list ?? new Promise(() => {});
-      calls.push([method, params]);
-      if (method === 'plugins.allow' && setup.moved) {
-        setup.list = setup.moved;
-        throw new (context.page as { RpcError: new (data: object) => Error }).RpcError({ code: 'conflict', message: 'changed', retriable: false });
-      }
-      if (setup.fails?.[method]) throw new Error(setup.fails[method]);
-      if (method === 'plugins.add') return setup.program && !(params as { program?: boolean }).program ? { program: 'plugin.ts' } : { id: 'garden' };
-      return undefined;
-    },
-  };
-  context.window = context.self = context;
-  vm.runInNewContext(`${bundle.outputFiles[0]!.text}\nglobalThis.page = page;`, context);
-  const root = body.appendChild(new Node('div'));
-  const { h, render, PluginsPage } = context.page as { h: (type: unknown, props: null) => unknown; render: (what: unknown, into: Node) => void; PluginsPage: unknown };
-  render(h(PluginsPage, null), root);
-  await settle();
-  const everything = (node: Node): Node[] => node.childNodes.flatMap((child) => [child, ...everything(child)]);
-  const loading = () => everything(root).filter((node) => node.attributes.role === 'status' && node.attributes['aria-label'] === 'Loading').length;
-  for (let tries = 0; setup.list && loading() && tries < 50; tries += 1) await settle(); // a busy PC
-  /** The page's buttons; the choice between the two pages is not one of them. */
-  const acts = () => root.all('button').filter((button) => button.attributes.role !== 'radio');
-  const name = (button: Node) => button.attributes['aria-label'] ?? button.textContent.trim();
-  const buttons = () => acts().map(name);
-  const press = async (button: Node) => {
-    button.fire('Click', { currentTarget: button, target: button, preventDefault() {}, stopPropagation() {} });
-    await settle();
-  };
-  return {
-    root, buttons, loading,
-    calls: () => plain(calls),
-    text: () => root.textContent,
-    /** The switches, as their names. */
-    switches: () => everything(root).filter((node) => node.attributes.role === 'switch').map((node) => node.attributes['aria-label']),
-    async flip(label: string, checked: boolean) {
-      const toggle = everything(root).find((node) => node.attributes.role === 'switch' && node.attributes['aria-label'] === label);
-      assert.ok(toggle, `a switch "${label}"`);
-      toggle.fire(toggle.localName === 'input' ? 'Change' : 'Click', { currentTarget: { checked }, target: { checked }, preventDefault() {}, stopPropagation() {} });
-      await settle();
-    },
-    async click(label: string) {
-      const button = acts().find((one) => name(one) === label);
-      assert.ok(button, `a button "${label}" among: ${buttons().join(', ')}`);
-      await press(button);
-    },
-    /** The choice between the two pages, as a person clicks it. */
-    async tab(label: 'Installed' | 'Discover') {
-      const button = root.all('button').find((one) => one.attributes.role === 'radio' && one.textContent.trim() === label);
-      assert.ok(button, `the page "${label}"`);
-      await press(button);
-    },
-    /** Where the page sent the person, in order. */
-    went: () => JSON.parse(JSON.stringify(went)) as { entry?: string }[],
-    /** Types into the field that narrows the list. */
-    async type(value: string) {
-      const field = root.all('input').find((one) => one.attributes['aria-label'] === 'Filter installed plugins');
-      assert.ok(field, 'the filter field');
-      Object.assign(field, { value });
-      field.fire('input', { currentTarget: field, target: field }); // preact/compat, loaded by lib/panel.tsx, listens as 'input'
-      await settle();
-    },
-    async hear(list: PluginInfo[]) { (context.heard as Record<string, (event: object) => void>)['plugins.updated']!({ plugins: list }); await settle(); },
-  };
-}
+import { test } from '../../helpers/esbuild-gate.ts';
+import { page, plugin } from '../../helpers/plugins-page.ts';
 
 test('nothing installed: the page says so once, with one button to the second page, where each way to a new one stands once', async () => {
   const at = await page({ list: [] });
@@ -203,7 +44,7 @@ test('each row says what is true of its plugin now, and a change reaches the ope
     garden, plugin('weather', { internet: true, internetHeld: true, createdAt: 2 }), plugin('old', { paused: true, createdAt: 3 }),
     plugin('broken', { dashboard: undefined, problem: 'It has no index.html', createdAt: 4 }),
   ] });
-  assert.match(at.text(), /GardenIt says about itself: “Beds and watering”Its dashboard is in the bar · Can use the internet, perhaps also devices in your home network/);
+  assert.match(at.text(), /GardenIt says about itself: “Beds and watering”Its dashboard is in the bar · Can use the internet, perhaps also devices in your home network and other programs on the device it is open on/);
   assert.match(at.text(), /WeatherIts dashboard is in the bar · In Secure mode it loads nothing from the internet/);
   assert.match(at.text(), /OldPaused on this PC/);
   assert.match(at.text(), /BrokenNo dashboardAsk an agent to fix this: It has no index\.html/);
@@ -319,12 +160,12 @@ test('a short list has no filter; from five on it narrows by name, its own line 
   const at = await page({ list: five });
   const rows = () => at.buttons().filter((label) => label.startsWith('Pause '));
   assert.equal(rows().length, 5);
-  await at.type(' GAR');
+  await at.filter(' GAR');
   assert.deepEqual(rows(), ['Pause Garden']);
-  await at.type('shopping');
+  await at.filter('shopping');
   assert.deepEqual(rows(), ['Pause Notes']);
   assert.equal(at.switches().length, 5, 'the bar is not filtered');
-  await at.type('zebra');
+  await at.filter('zebra');
   assert.deepEqual(rows(), []);
   assert.match(at.text(), /No installed plugin matches “zebra”/);
   await at.click('Show all');
@@ -382,7 +223,7 @@ test('a device without the rights sees the list and what is true, and no control
 
 test('what the page says a dashboard can read and cannot do is what its connection gives it (page-calls.ts)', async () => {
   const text = (await page({ list: [plugin('garden')] })).text();
-  assert.match(text, /can read what is in Autark: every chat you can see, with its messages and files, tasks, appointments, team, notes and skills, what your agents are doing, how much of your AI plans is left, and what this PC and Autark's folder on it are called\. The page can't change any of it or write as you\./);
+  assert.match(text, /can read what is in Autark: every chat you can see, with its messages and files, tasks, appointments, team, notes and skills, what your agents are doing, how much of your AI plans is left, and what this PC and Autark's folder on it are called\. On its own, the page can't change any of it or write as you\./);
   assert.match(text, /could also send out what it reads, even one without internet: a click in it can open a website\. So add only plugins you trust\. A plugin with a program of its own can do far more/);
   const may = [...PAGES_MAY] as string[];
   for (const method of ['messages.list', 'tasks.list', 'calendar.list', 'agents.list', 'knowledge.list', 'skills.list', 'files.read']) assert.ok(may.includes(method), method);
@@ -420,7 +261,7 @@ test('how the code stands: resting reads as running, and what it adds is only sa
   const paused = coded('dice', { status: 'off' }, { paused: true });
   assert.match((await page({ list: [paused], secure: true })).text(), /Resume starts it again once it has your yes\./);
   assert.doesNotMatch((await page({ list: [paused], not: ['settings.update'] })).text(), /Resume/, 'no word of a button that is not there');
-  assert.match((await page({ list: [coded('both', {}, { dashboard: 'index.html', internet: true })] })).text(), /Its dashboard can use the internet, perhaps also devices in your home network/);
+  assert.match((await page({ list: [coded('both', {}, { dashboard: 'index.html', internet: true })] })).text(), /Its dashboard can use the internet, perhaps also devices in your home network and other programs on the device it is open on/);
   assert.match((await page({ list: [coded('two', { providers: ['Night', 'Day'] })] })).text(), /Connects the AI services Night, Day\. Agents that use them send them what they read and write\./);
 });
 

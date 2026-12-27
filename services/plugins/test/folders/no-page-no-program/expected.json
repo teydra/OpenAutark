@@ -1,0 +1,14 @@
+{
+  "shows": "A folder without a page and without a program is not a plugin yet.",
+  "name": "garden",
+  "read": {
+    "title": "Garden",
+    "dashboard": false,
+    "program": false,
+    "internet": false
+  },
+  "files": 1,
+  "bytes": 9,
+  "hash": "9dbfa287c13497df4276380b330341df1a94849fd929e1278dd67ce9fc6f5e26",
+  "refused": "no page and no program"
+}
