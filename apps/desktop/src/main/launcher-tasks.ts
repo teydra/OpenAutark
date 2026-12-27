@@ -159,8 +159,8 @@ async function linuxTimer(enabled: boolean, deps: LauncherDeps): Promise<void> {
 }
 
 /** What systemd does with the scopes this app runs in, now and at later starts: it leaves the rest alone when the system kills one program in
- *  them for memory (systemd 253 and newer; older ones skip the line), and an end with an error starts our service, whose start launcher.ts
- *  decides. A quit is no error. The memory rule stays with both switches off, and every company of this app shares it. */
+ *  them for memory (seen on systemd 252 and 255; 249 skips the line and ends nothing anyway), and an end with an error starts our service, whose
+ *  start launcher.ts decides. A quit is no error. The memory rule stays with both switches off, and every company of this app shares it. */
 async function linuxScope(launcher: boolean, deps: LauncherDeps): Promise<void> {
   if (!deps.scope) return;
   const dir = path.join(deps.configHome, 'systemd', 'user', `${deps.scope}.scope.d`);
