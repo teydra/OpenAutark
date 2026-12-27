@@ -5,15 +5,15 @@
 
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { existsSync, mkdtempSync, readdirSync, rmSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 import { Db } from '../../../src/runtime/db/database.ts';
 import { migrate, SCHEMA_VERSION } from '../../../src/runtime/db/migrate.ts';
-import { openDatabase, storedSchema } from '../../../src/runtime/db/upgrade.ts';
+import { backupDir, finishPreUpdateCopy, listUpgradeBackups, openDatabase, storedSchema } from '../../../src/runtime/db/upgrade.ts';
 import { listQuarantine, quarantineDir, salvage } from '../../../src/runtime/db/quarantine.ts';
-import { CLEANUP_SINCE_SCHEMA, giveCleanupTask, giveQuarantineTasks, type Services } from '../../../src/runtime/db/quarantine-task.ts';
+import { CLEANUP_SINCE_SCHEMA, endCopyTasks, giveCleanupTask, giveCopyTask, giveQuarantineTasks, type Services } from '../../../src/runtime/db/quarantine-task.ts';
 
 function tempData(t: { after(fn: () => void): void }): string {
   const dir = mkdtempSync(path.join(os.tmpdir(), 'wf-quarantine-'));
@@ -105,11 +105,13 @@ test('a busy file moves nothing: no copy stays behind, the data is untouched and
   } finally { raw.close(); }
 });
 
-interface Created { clientId: string; input: { title: string; assigneeId?: string } }
+interface Created { clientId: string; input: { title: string; assigneeId?: string; notes?: string; doneWhen?: string } }
 
-function services(dir: string, agents: Array<Record<string, unknown>>): { s: Services; created: Created[] } {
+interface Kept { id: string; status: string; summary?: string }
+
+function services(dir: string, agents: Array<Record<string, unknown>>): { s: Services; created: Created[]; byClient: Map<string, Kept> } {
   const created: Created[] = [];
-  const byClient = new Map<string, { id: string }>();
+  const byClient = new Map<string, Kept>();
   const quiet = () => {};
   const s = {
     paths: { data: dir },
@@ -119,14 +121,16 @@ function services(dir: string, agents: Array<Record<string, unknown>>): { s: Ser
       create: (input: Created['input'], options: { clientId: string }) => {
         const known = byClient.get(options.clientId);
         if (known) return known;
-        const task = { id: `tk_${byClient.size + 1}` };
+        const task = { id: `tk_${byClient.size + 1}`, status: 'open' };
         byClient.set(options.clientId, task);
         created.push({ clientId: options.clientId, input });
         return task;
       },
+      list: (filter: { clientIdPrefix: string; status: string[] }) => [...byClient].filter(([key, task]) => key.startsWith(filter.clientIdPrefix) && filter.status.includes(task.status)).map(([, task]) => task),
+      finish: (id: string, input: { status: string; summary: string }) => Object.assign([...byClient.values()].find((task) => task.id === id)!, input),
     },
   } as unknown as Services;
-  return { s, created };
+  return { s, created, byClient };
 }
 
 const mira = { id: 'ag_mira', name: 'Mira', template: 'manager', mode: 'manager', createdAt: 1, updatedAt: 1 };
@@ -165,4 +169,61 @@ test('after an update from older data the Manager suggests a new company or a cl
   const fresh = tempData(t);
   openDatabase({ file: path.join(fresh, 'workforce.db'), dataDir: fresh, version: '0.3.71' }).close();
   assert.equal(giveCleanupTask(services(fresh, [mira]).s, '0.3.71'), false, 'a new company has no old history');
+});
+
+test('the copy of a large database is still to be made: the cleanup task does not wait for it', async (t) => {
+  const dir = tempData(t);
+  const file = path.join(dir, 'workforce.db');
+  const old = new Db(file);
+  migrate(old, { until: 113 });
+  old.close();
+  const db = openDatabase({ file, dataDir: dir, version: '0.3.71', wholeBytes: 0 });
+  try {
+    assert.deepEqual(listUpgradeBackups(dir), [], 'held, not copied yet');
+    assert.equal(giveCleanupTask(services(dir, [mira]).s, '0.3.71'), true);
+    await finishPreUpdateCopy(db);
+  } finally { db.close(); }
+});
+
+test('a safety copy that keeps failing gives the Manager one task with the room it needs', () => {
+  const copy = { id: '0.9.0-s113', folder: 'D:/data/backups/pre-upgrade', needMb: 2123, error: 'not enough free disk space (about 2123 MB needed, 40 MB free)' };
+  assert.equal(giveCopyTask(services('D:/data', []).s, copy), false, 'no Manager yet: the next failed try asks again');
+  const { s, created } = services('D:/data', [mira]);
+  assert.equal(giveCopyTask(s, copy), true);
+  giveCopyTask(s, copy);
+  assert.deepEqual(created.map((c) => [c.clientId, c.input.assigneeId]), [['upgrade:copy:0.9.0-s113', 'ag_mira']], 'one task, however often it fails');
+  for (const part of ['2123 MB', copy.folder, '0.9.0-s113.json', 'workforce.db-wal']) assert.ok(created[0].input.notes?.includes(part), part);
+  assert.equal(created[0].input.doneWhen, `0.9.0-s113.json stands in ${copy.folder}.`);
+  assert.match(String(created[0].input.notes), /do not restart Autark/, 'without the room the next start stops');
+});
+
+test('the task of a safety copy ends by itself: done once the copy is there, dropped when none can be made any more', async (t) => {
+  const dir = tempData(t);
+  const file = path.join(dir, 'workforce.db');
+  const old = new Db(file);
+  migrate(old, { until: 113 });
+  old.close();
+  const { s, byClient } = services(dir, [mira]);
+  const ended = () => [...byClient].map(([key, task]) => [key, task.status]);
+  const db = openDatabase({ file, dataDir: dir, version: '0.3.71', wholeBytes: 0 });
+  try {
+    giveCopyTask(s, { id: '0.3.71-s113', folder: backupDir(dir), needMb: 10, error: 'no room' });
+    endCopyTasks(s);
+    assert.deepEqual(ended(), [['upgrade:copy:0.3.71-s113', 'open']], 'still to be made');
+    await finishPreUpdateCopy(db, undefined, () => { endCopyTasks(s); });
+    assert.deepEqual(ended(), [['upgrade:copy:0.3.71-s113', 'done']]);
+  } finally { db.close(); }
+
+  const lost = tempData(t);
+  const gone = services(lost, [mira]);
+  gone.s.tasks.create({ title: 'Another task' } as never, { clientId: 'quarantine:x' });
+  giveCopyTask(gone.s, { id: '0.3.71-s113', folder: backupDir(lost), needMb: 10, error: 'no room' });
+  mkdirSync(backupDir(lost), { recursive: true });
+  const note = path.join(backupDir(lost), '0.3.71-s113.pending');
+  writeFileSync(note, JSON.stringify({ info: { id: '0.3.71-s113', appVersion: '0.3.71', schema: 113, createdAt: 1, bytes: 1 }, old: { schema: 113, mark: 1, size: 1 } }));
+  endCopyTasks(gone.s);
+  assert.deepEqual([...gone.byClient.values()].map((task) => task.status), ['open', 'open'], 'its note is there: it is still tried');
+  rmSync(note);
+  endCopyTasks(gone.s);
+  assert.deepEqual([...gone.byClient.values()].map((task) => task.status), ['open', 'dropped'], 'only the copy\'s own task');
 });
