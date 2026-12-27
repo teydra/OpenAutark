@@ -163,7 +163,7 @@ function Badge(props: { entry: UsageSummary; next?: UsageSummary; numbers: Reado
 /** While a screen shows the plans: the window coming back to the front reads them again. */
 export function useFreshUsage(): void {
   useEffect(() => {
-    signalledAt = Date.now(); // the shell's load just read usage
+    signalledAt ||= Date.now(); // the shell's load just read usage; a later mount (the phone's rings) reads nothing new
     const front = () => signalActivity();
     document.addEventListener('visibilitychange', front);
     window.addEventListener('focus', front);

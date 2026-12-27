@@ -181,13 +181,35 @@ test('the phone top row: plan rings and the Settings gear', { timeout: 300_000 }
     await t.test(`${view}: the title keeps its room beside the Browser cell`, async () => {
       const { page, errors, shoot } = await start(PLANS, 360);
       await page.evaluate((to) => { window.hasPane = true; window.go(to); }, view);
-      const title = page.locator('.mobile-top .frame-header-title');
+      // the words themselves are what an ellipsis cuts, not the box around them
+      const title = page.locator('.mobile-top .frame-header-text');
       await page.waitForFunction((want) => document.querySelector('.mobile-top .frame-header-title')?.textContent === want, view[0].toUpperCase() + view.slice(1));
+      if (view !== 'settings') await page.getByRole('button', { name: 'Browser' }).waitFor();
       await shoot(`title-${view}`);
       await fits(page, 360);
       assert.ok(await title.evaluate((one) => one.scrollWidth <= one.clientWidth + 1), `${view}: the title is not cut`);
       assert.equal(await page.getByRole('button', { name: /^Plans:/ }).count(), rings);
       assert.equal(await page.locator('.mobile-top [data-cell=settings]').count(), gear);
+      assert.deepEqual(errors, []);
+    });
+  }
+
+  // the narrowest desktop window: its own buttons take 138 px, the cells are 32 px
+  for (const view of ['chats', 'calls']) {
+    await t.test(`${view}: a 400px desktop window keeps the title whole, without the rings`, async () => {
+      const { page, errors, shoot } = await start(PLANS, 400);
+      await page.evaluate((to) => {
+        document.documentElement.dataset.platform = 'desktop';
+        document.documentElement.style.setProperty('--caption-reserve', '138px');
+        window.hasPane = true;
+        window.go(to);
+      }, view);
+      await page.getByRole('button', { name: 'Browser' }).waitFor();
+      await page.waitForFunction((want) => document.querySelector('.mobile-top .frame-header-title')?.textContent === want, view[0].toUpperCase() + view.slice(1));
+      await shoot(`desktop-400-${view}`);
+      await fits(page, 400 - 138);
+      assert.ok(await page.locator('.mobile-top .frame-header-text').evaluate((one) => one.scrollWidth <= one.clientWidth + 1), `${view}: the title is not cut`);
+      assert.equal(await page.getByRole('button', { name: /^Plans:/ }).count(), 0);
       assert.deepEqual(errors, []);
     });
   }
