@@ -181,7 +181,7 @@ export async function startGuests(conversationId: string): Promise<void> {
         for (const wire of wiresOf(conversationId, own.callId)) if (wire.told) wire.send(JSON.stringify({ line }));
       },
       ended: () => ended(rooms.peek().get(conversationId)?.link ? 'The guest link has ended' : 'Guest link unavailable, try again'),
-    });
+    }, undefined, settings.peek()?.devices?.stun);
     if (owns.get(conversationId) !== own) return host.close();
     own.host = host;
     bump();

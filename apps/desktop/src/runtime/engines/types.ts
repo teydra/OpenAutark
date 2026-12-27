@@ -239,7 +239,8 @@ export interface Engine {
   /** Steer a running turn with extra input (important messages); `taken`: see steerConfirms. `aside`: a note about the turn's
    *  own delivery, no new message – calls the model already chose still run (the HTTP loop holds them back for a message). */
   steer?(runId: string, text: string, taken?: () => void, aside?: boolean): Promise<boolean>;
-  /** steer()'s true only says the text was offered; `taken` is called once a model request has it. Absent: true is intake. */
+  /** steer()'s true only says the text was offered; `taken` is called once a model request has it. Absent: true is
+   *  intake, and `taken` comes later, when a request had the text, or never (an engine that cannot tell). */
   readonly steerConfirms?: boolean;
   /**
    * B-080 (model.set now): the running turn goes on with `model` (provider id) at `effort` from its next request, and the

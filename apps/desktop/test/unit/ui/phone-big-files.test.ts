@@ -1,6 +1,6 @@
 // 08.12.2026: a 25.5 MB video from a chat showed only a file icon on the phone – the page read at most 8 MiB over its
 // link (its 12 MB light copy included) and a save stopped at 25 MiB. Inside a phone app a load the person asks for takes
-// up to PHONE_FILE_MAX, and a save streams to the app piece by piece up to what the app says it takes.
+// a file of any size (25.12.2026, before: 100 MB), and a save streams to the app piece by piece up to what the app says it takes.
 // 24.12.2026: what was saved stays on the phone too, and a load goes on the moment the connection is back.
 // Owns: these assertions with a fake link and a fake port. Never: a WebView.
 
@@ -10,7 +10,7 @@ import { memoryIdb } from './memory-idb.ts';
 
 // inside the Android app (before the modules under test read it)
 Object.defineProperty(globalThis, 'navigator', { configurable: true, value: { userAgent: 'Mozilla/5.0 AutarkAndroid/0.3.38', platform: 'Linux armv8l' } });
-const { fileUrlReady, PHONE_FILE_MAX } = await import('../../../src/ui/lib/files.ts');
+const { fileUrlReady, ANY_SIZE } = await import('../../../src/ui/lib/files.ts');
 const { rpc } = await import('../../../src/ui/lib/rpc.ts');
 const { adoptPort, resetNativePort } = await import('../../../src/ui/pwa/native-port.ts');
 const { saveFile } = await import('../../../src/ui/workspace/media-save.ts');
@@ -55,9 +55,16 @@ const file = (size: number, id: string) => ({ id: id.repeat(64), name: 'export.m
 
 test('the light copy a player asks for loads whole over the link, past the 8 MiB a page loads by itself', async (t) => {
   const { made } = fakeLink(t, LIGHT);
-  assert.match(await fileUrlReady('a'.repeat(64), PHONE_FILE_MAX), /^blob:fake\//, 'asked for, it loads');
+  assert.match(await fileUrlReady('a'.repeat(64), ANY_SIZE), /^blob:fake\//, 'asked for, it loads');
   assert.equal(made.at(-1)?.size, LIGHT);
   await assert.rejects(fileUrlReady('e'.repeat(64)), /12\.0 MB, over the 8 MB limit/, 'by itself the page does not take it');
+});
+
+test('a file of 3 GB somebody asks for is not refused for its size', async (t) => {
+  const { asked } = fakeLink(t, 3 * 1024 * MiB, 2 * MiB);
+  await assert.rejects(fileUrlReady('7'.repeat(64)), /over the 8 MB limit/, 'by itself the page does not take it');
+  await assert.rejects(fileUrlReady('7'.repeat(64), ANY_SIZE), /gone/, 'only its PC ends this load, at the third piece');
+  assert.deepEqual([...new Set(asked)], [0, MiB, 2 * MiB]);
 });
 
 test('a refusal for size is not asked again on every draw', async (t) => {

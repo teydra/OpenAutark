@@ -17,7 +17,7 @@ import { audioResult, audioSpec, PCM_CHUNK_BYTES, pcmChunkOk, WHOLE_MS } from '.
 import type { AudioRequest, AudioSpec } from './media-audio.ts';
 import { encodedImage, imageSpec } from './media-image.ts';
 import type { ImageRequest, ImageSpec } from './media-image.ts';
-import { checkFacts, jpegSize, pickKeyframes, sampleCount } from './media-keyframes.ts';
+import { checkFacts, jpegSize, partOf, picksFor, samplesFor } from './media-keyframes.ts';
 import type { KeyframeRequest, VideoFacts } from './media-keyframes.ts';
 import { body, hiddenJob, jobRoute, parseJson, readBody, status, streamBlob, type HiddenJob } from './hidden-jobs.ts';
 
@@ -46,6 +46,7 @@ const FAILURES: Record<JobTask['kind'], Record<string, string>> = {
     decode: 'This video cannot be read here: the format or codec is not supported, or the file is damaged.',
     'no-video': 'This file has no picture, only sound. Use media.transcribe for what is said.',
     duration: 'The length of this video could not be read.',
+    'past-end': 'The video ends before this part starts; start inside it.',
     seek: 'This video could not be searched for frames; the file may be damaged.',
     encode: 'A frame of this video could not be encoded.',
   },
@@ -119,20 +120,21 @@ function specOf(job: Job): PageSpec | AudioSpec | ImageSpec {
   const task = job.task;
   if (task.kind === 'audio') return audioSpec(task.request, job.size, job.mime);
   if (task.kind === 'image') return imageSpec(task.request, job.mime);
-  return { task: 'keyframes', ...PAGE_SPEC, edge: frameEdge(job), samples: sampleCount(task.request.frames) };
+  const range = partOf(task.request);
+  return { task: 'keyframes', ...PAGE_SPEC, edge: frameEdge(job), samples: samplesFor(task.request), ...(range ? { range } : {}) };
 }
 
 /** The page's signatures → the moments to draw (once per job, even when posted at the same time). */
 async function samples(job: Job, request: Request, asked: KeyframeRequest): Promise<Response> {
   if (job.sampling) return status(409);
   job.sampling = true;
-  const facts = checkFacts(parseJson(await readBody(request, MAX_JSON_BYTES)), sampleCount(asked.frames));
+  const facts = checkFacts(parseJson(await readBody(request, MAX_JSON_BYTES)), samplesFor(asked));
   if (job.settled) return status(410); // timed out or stopped while the body was read
   if (!facts) {
     job.finish(failure(job, 'seek'));
     return status(400);
   }
-  const picks = pickKeyframes(facts.samples, asked.frames);
+  const picks = picksFor(asked, facts.samples);
   job.facts = facts;
   job.picks = new Map(picks.map((pick) => [pick.atMs, pick.scene]));
   return json({ times: picks.map((pick) => pick.atMs) });

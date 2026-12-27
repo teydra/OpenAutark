@@ -108,7 +108,7 @@ function pictureOf(dir: string, field: 'logoFileId' | 'avatarFileId'): string | 
 
 /**
  * CEO 17.12.2026: the list with each company's logo, for the PC's own menus – two companies of the same name look apart.
- * CEO 18.12.2026: and the person's picture as that company shows it (Settings › Profile, profile.avatarFileId), else the
+ * CEO 18.12.2026: and the person's picture as that company shows it (profile.avatarFileId), else the
  * account's own photo, else the open company's picture where the account is the same one – never another account's.
  */
 export function withPictures(app: CompanyApp, entries: CompanyEntry[]): CompanyEntry[] {

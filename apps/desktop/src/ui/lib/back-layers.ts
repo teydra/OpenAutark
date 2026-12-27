@@ -6,7 +6,8 @@
 import { signal } from '@preact/signals';
 
 /** `back`: what Back does instead of closing it (a menu that shows a view goes back to its rows). */
-interface BackLayer { open: () => boolean; close: () => void; back?: () => void; historyChat?: string; floating?: boolean }
+/** `under`: part of the screen itself (the header's search field), so anything open over it closes first. */
+interface BackLayer { open: () => boolean; close: () => void; back?: () => void; historyChat?: string; floating?: boolean; under?: boolean }
 
 /** A full-screen child of a chat panel also needs a browser history entry. */
 export const chatHistoryLayer = signal<BackLayer | null>(null);
@@ -36,5 +37,7 @@ export function closeFloating(): void {
 
 /** The phone's Back: closes what is open (a confirm counts as cancelled) or takes its one step back inside it. */
 export function closeBackLayer(): void {
-  for (const layer of [...layers]) if (layer.open()) (layer.back ?? layer.close)(); // a copy: closing may take a layer away
+  const open = layers.filter((layer) => layer.open()); // a copy: closing may take a layer away
+  const over = open.filter((layer) => !layer.under);
+  for (const layer of over.length ? over : open) (layer.back ?? layer.close)();
 }

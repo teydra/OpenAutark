@@ -10,6 +10,7 @@ import { merged } from '../../../src/runtime/remote/company-offers.ts';
 import { approvedPc, FOLLOW_FILE, followHere, grantForPc, takeFollow, takePc, type Here } from '../../../src/runtime/remote/profile-pc.ts';
 import { takeLock } from '../../../src/runtime/remote/follow-lock.ts';
 import { linkKindOf } from '../../../src/runtime/company/index.ts';
+import { codeLink } from '../../../src/shared/company/index.ts';
 import { localProfile, profileLogins } from '../../../src/runtime/root/profiles.ts';
 import { b64url } from '../../../src/runtime/devices/keys.ts';
 import { setRemovedHere } from '../../../src/runtime/devices/removed-here.ts';
@@ -18,7 +19,8 @@ import { ownWord } from '../../../src/runtime/rpc/own-word.ts';
 import { KvRepo } from '../../../src/runtime/store/kv.ts';
 import { FIRST, OWNER, Phone, SHOP, WINERY, accept, handlers, hasMark, listed, loopback, memberPcs, owner, share, tmp, twoPcs, withBea, Pc } from './account-rig.ts';
 import { phoneKeys } from './phone.ts';
-import { settle, type Dev } from './rig.ts';
+import { codeFor, settle, type Dev } from './rig.ts';
+import { KEYS, NUMBER, addOf } from './same-number.ts';
 
 const pub = (seed: number) => b64url(Buffer.alloc(32, seed));
 const newPc = (seed: number) => ({ id: `dev_pcnew00000${seed}`, pub: pub(seed), kind: 'pc' as const, addresses: [], name: 'Notebook' });
@@ -129,14 +131,15 @@ test('a PC that deleted the company comes back with one tap; one taken out on an
   const code = b1.company.ids().myId!; // with it the window that joins need not ask who joins
   assert.deepEqual((await two.list(a2Dir))[SHOP], { key: b, name: SHOP, on: 'Desk', ask: true, code });
   const before = two.ids().length;
-  assert.deepEqual(await two.offers(a2Dir).addHere(b), { ask: true, code }, 'the tap asks');
+  const link = codeLink(code, b); // the request names the company it is for
+  assert.deepEqual(await two.offers(a2Dir).addHere(b), { ask: true, code: link }, 'the tap asks');
   const raw = { company: b, device: { ...newPc(3), name: 'Laptop' }, mark: two.mark };
   await assert.rejects(two.dev(null).mesh.call(one.dev(null).identity.deviceId, 'account.grant', raw), 'and a changed app gets no grant');
   assert.deepEqual([listed(b1, 'pc'), two.ids().length], [['Desk'], before]);
 
   const asked = two.later('Joining');
   const joining = await two.run(asked, { setUp: false });
-  await world.ask(joining, code);
+  await world.ask(joining, link);
   await accept(one, one.dir('company-2'));
   assert.equal(joining.remote.state().outgoing?.status, 'accepted');
   assert.deepEqual(listed(b1, 'pc'), ['Desk', 'Laptop'], 'one Accept there, and it is one entry again');
@@ -159,10 +162,10 @@ test('a PC that heard that it was removed keeps its folder and is offered the co
   setRemovedHere(out.db, removal, out.clock.now()); // as company/removed.ts does (removed-pc.test.ts)
   const code = b1.company.ids().myId!;
   assert.deepEqual((await two.list(a2Dir))[SHOP], { key: b, name: SHOP, on: 'Desk', ask: true, code });
-  assert.deepEqual(await two.offers(a2Dir).addHere(b), { ask: true, code });
+  assert.deepEqual(await two.offers(a2Dir).addHere(b), { ask: true, code: codeLink(code, b) });
 
   const joining = await two.run(two.later('Joining'), { setUp: false });
-  await world.ask(joining, code);
+  await world.ask(joining, codeLink(code, b));
   await accept(one, one.dir('company-2'));
   assert.equal(joining.remote.state().outgoing?.status, 'accepted');
   assert.deepEqual(listed(b1, 'pc'), ['Desk', 'Laptop']);
@@ -181,8 +184,21 @@ test('a company that did not run says only at the tap that it took this PC out: 
   two.stop(two.dir('company-2'));
   one.quit(b1Dir);
   assert.deepEqual((await two.list(a2Dir))[SHOP], { key: b, name: SHOP, on: 'Desk' });
-  assert.deepEqual(await two.offers(a2Dir).addHere(b), { ask: true, code });
+  assert.deepEqual(await two.offers(a2Dir).addHere(b), { ask: true, code: codeLink(code, b) });
   assert.deepEqual(two.ids(), [null]);
+});
+
+test('the request of a tap goes to the company that was tapped, also when another one has its number', async () => {
+  const { world, two, a1, a2Dir } = await twoPcs('one-number');
+  const devs = [await addOf(world, 0, 'Shelf', 'http://10.0.3.1:47812'), await addOf(world, 1, 'Stand', 'http://10.0.3.2:47812')] as const;
+  a1.mesh.register('account.offers', async () => ({ offers: [{ key: KEYS[1], name: 'Studio', ask: true, code: NUMBER }] }), ['ceo']);
+  const tap = await two.offers(a2Dir).addHere(KEYS[1]!);
+  assert.deepEqual(tap, { ask: true, code: codeLink(NUMBER, KEYS[1]) });
+  const joining = await two.run(two.later('Joining'), { setUp: false });
+  const out = await joining.remote.connect({ code: (tap as { code: string }).code });
+  await settle();
+  assert.deepEqual([out.deviceId, out.check], [devs[1].identity.deviceId, undefined], 'found without anything to type');
+  assert.deepEqual(devs.map((dev) => dev.remote.state().incoming.length), [0, 1]);
 });
 
 // ---------------------------------------------------------------- who else
@@ -308,7 +324,8 @@ test('"It is mine" and an Accept prove a device in the window or on a phone prov
     const dev = await pc.run(dir, { setUp: false });
     await settle();
     await world.ask(dev, first.company.ids().myId!);
-    await as(scope, 'remote.decide', { id: first.remote.state().incoming[0]!.id, accept: true });
+    const { id } = first.remote.state().incoming[0]!;
+    await as(scope, 'remote.decide', { id, accept: true, code: codeFor(first, id) });
     await settle(20);
     assert.equal(dev.remote.state().outgoing?.status, 'accepted');
     return Object.keys(await pc.list(dir));
@@ -559,7 +576,7 @@ test('a forged, reused or stale ticket is refused, and the methods answer local 
 
   const device = { kind: 'pc', name: 'Laptop' };
   const params: Record<string, object> = { 'profiles.standing': { folder: 'company-2', person: OWNER, device }, 'profiles.takeFollow': { ticket: 't', folder: 'company-2', device: newPc(9) }, 'profiles.holds': { folder: 'company-2', person: OWNER, device: { ...device, key: pub(9) } } };
-  for (const method of ['profiles.holds', 'profiles.removeDevice', 'profiles.takeRemoval', 'profiles.takePc', 'profiles.linkPc', 'profiles.takeFollow', 'profiles.followPc', 'profiles.standing', 'profiles.takePhone', 'profiles.linkLater']) {
+  for (const method of ['profiles.holds', 'profiles.removeDevice', 'profiles.takeRemoval', 'profiles.takePc', 'profiles.linkPc', 'profiles.takeFollow', 'profiles.followPc', 'profiles.standing', 'profiles.takePhone', 'profiles.linkLater', 'profiles.useLine', 'profiles.takeLine']) {
     await assert.rejects(async () => handlers.get(method)!.handler((params[method] ?? { ticket: 't', folder: 'company-2' }) as never, {
       scope: { kind: 'agent', agentId: 'agt_x' }, services: { host: { app: two.app(a2Dir) } }, extras: { remote: a2.remote },
     } as never), /Local runtimes only/, method);

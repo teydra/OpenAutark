@@ -38,9 +38,12 @@ export function importantChats(chats: unknown): { id: string; title: string; at:
     .sort((a, b) => b.at - a.at);
 }
 
-/** The words of the newest important message someone else wrote (no status or streaming line), or null. */
+/** Marked finished (shared/text/chat-marks.ts): nothing in it is left for the person, and importantUnread does not count it. */
+const finished = (message: Raw): boolean => !!message.meta && typeof message.meta === 'object' && (message.meta as Raw).finished === true;
+
+/** The words of the newest important message someone else wrote (no status, streaming or finished line), or null. */
 export function newestImportant(messages: unknown): string | null {
-  const found = list(messages).filter((m) => m.priority === 'important' && m.silent !== true && m.kind !== 'status' && m.authorKind !== 'human' && m.state !== 'streaming')
+  const found = list(messages).filter((m) => m.priority === 'important' && m.silent !== true && m.kind !== 'status' && m.authorKind !== 'human' && m.state !== 'streaming' && !finished(m))
     .sort((a, b) => num(b.seq) - num(a.seq))[0];
   return typeof found?.body === 'string' ? found.body : null;
 }

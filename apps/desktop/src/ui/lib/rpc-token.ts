@@ -21,6 +21,6 @@ export function readToken(): string {
   const token = tokenInAddress();
   if (token === undefined) return storedToken();
   try { localStorage.setItem(TOKEN_KEY, token); } catch { /* storage may be blocked */ }
-  history.replaceState(null, '', location.pathname + location.search);
+  history.replaceState(history.state, '', location.pathname + location.search); // Keep the router's mark for Back.
   return token;
 }

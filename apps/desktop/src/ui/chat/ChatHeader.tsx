@@ -42,7 +42,7 @@ import { liveNames, liveShort, liveStatus } from './live-text.ts';
 import { runsIn } from '../lib/working.ts';
 import { useCallCell } from './call/CallHeader.tsx';
 import { chatAttention } from '../workspace/attention.ts';
-import { feedbackCell } from '../feedback/cell.tsx';
+import { feedbackCells } from '../feedback/cell.tsx';
 import { canSendFeedback, openFeedback } from '../feedback/feedback.ts';
 import { CONNECTION_ACTIONS, connectionAway, connectionStart, connectionStartLabel } from '../shell/connection-line.ts';
 import { START, STARTING } from '../settings/device-start.ts';
@@ -123,7 +123,7 @@ function useChatHeader(chat: ConversationSummary): HeaderProps {
   const tabs = (id: string): HeaderCell => ({
     id, icon: 'globe', label: 'Chat tabs', pressed: open, expanded: open, badge: !open && chatAttention.value === chat.id ? 'dot' : undefined, onClick: () => toggleChatArea(chat.id),
   });
-  if (isMobile.value) return { zone: 'main', class: 'chat-header', lead: chatLead(chat), title, cells: [call, tabs('workspace'), chat.task ? taskCell(chat) : feedbackCell()] };
+  if (isMobile.value) return { zone: 'main', class: 'chat-header', lead: chatLead(chat), title, cells: [call, tabs('workspace'), ...(chat.task ? [taskCell(chat)] : feedbackCells())] };
   return {
     zone: 'main', class: 'chat-header', lead: chatLead(chat), title, near: [call, tabs('browser'), ...(chat.task ? [taskCell(chat)] : [])], cells: [],
     panel: panel ? { title: panelTitle(chat, panel), onClose: () => setChatPanel(chat.id, null) } : undefined,

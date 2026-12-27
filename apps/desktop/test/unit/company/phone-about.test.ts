@@ -8,7 +8,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { markOf, openAbout, readAbout, sealAbout, type About } from '../../../src/shared/company/index.ts';
 import { ask } from './phone.ts';
-import { World, type Dev } from './rig.ts';
+import { acceptOn, World, type Dev } from './rig.ts';
 import { account, handset } from './siblings.ts';
 
 const desk = (name = 'Desk') => new World({ realNumbers: true }).add(name, 'http://10.0.0.1:47812');
@@ -51,7 +51,7 @@ async function told(about: About | undefined, change: (body: Record<string, unkn
   dev.remote.handle = (body, from) => handle(body.kind === 'remote3' ? change(body) : body, from);
   const phone = await ask(dev, undefined, true);
   const heard: Array<About | undefined> = [];
-  dev.remote.decide(dev.shown[0]!.id, true, { accountLink: async (_info, _wanted, said) => { heard.push(said); return []; } });
+  acceptOn(dev, dev.shown[0]!.id, { accountLink: async (_info, _wanted, said) => { heard.push(said); return []; } });
   assert.equal((await phone.wait(about)).status, 'accepted');
   return heard;
 }

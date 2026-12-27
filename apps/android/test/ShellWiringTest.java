@@ -133,7 +133,7 @@ public final class ShellWiringTest {
         check(linkKept.contains("if (code == null || moving) return;") && linkKept.contains("if (agents) { arrivals.drop(this::letLie); return; }") && linkKept.contains("(agents || waits == shells) && SystemClock.elapsedRealtime() - arrivals.since() <= LateLink.MS")
                 && linkKept.indexOf("arrivals.drop(this::letLie)") < linkKept.indexOf(".keep(code, "), "without a WebView a link on an agents' screen does not wait for the person either");
         String pairScreens = source("pair/PairScreens.java");
-        check(pairScreens.contains("if (level == CODE && entered != null) try { return ConnectionAddress.code(entered.getText().toString()); }") && pairScreens.contains("digits = null; entered = null; level = 0;"), "the digits in the field are what waits, not the link's from before");
+        check(pairScreens.contains("if (level == CODE && entered != null) try { return opened.link(ConnectionAddress.code(entered.getText().toString())); }") && pairScreens.contains("digits = null; entered = null; level = 0;"), "the digits in the field are what waits, not the link's from before");
         // 2.1.145: waiting for the code keeps the steps on the page: Android sends a person back whose developer options are off
         String setup = new String(Files.readAllBytes(Paths.get(System.getProperty("autark.android"), "app/src/site/java/com/teydralab/autark/android/shell/ShellSetup.java")), StandardCharsets.UTF_8).replace("\r\n", "\n");
         check(setup.contains("else if (doing != null) {\n            text(doing, 18);\n            if (ShellPairing.waiting()) steps();\n        } else if (ShellState.paired(this) == 0"), "who comes back without the code finds the steps");

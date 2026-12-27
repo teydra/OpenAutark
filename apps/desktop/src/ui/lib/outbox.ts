@@ -59,7 +59,10 @@ export type Delivered = 'sent' | 'refused' | 'waiting' | 'paused';
 export interface DeliveryOptions<T> {
   /** The entries to try, oldest first (default: every entry; a user may drop expired or held ones here). */
   list?(): Promise<T[]>;
-  /** Independent ordered queues within one round. Default: one queue for the entire outbox. */
+  /**
+   * Independent queues go out side by side, each oldest first; a 'waiting' or 'paused' stops its own queue only
+   * (25.12.2026: a large file for one chat held up the lines of all others). Default: one queue for the entire outbox.
+   */
   queueKey?(entry: T): string;
   /** A draft synced to the PC can still own local files until Send. */
   retain?(entry: T): boolean;
@@ -72,8 +75,12 @@ export interface DeliveryOptions<T> {
 }
 
 export interface Delivery {
-  /** A round now: one at a time – a call during a round runs one more round after it and gets the same promise. */
-  run(): Promise<void>;
+  /**
+   * A round now: one at a time in each queue – a call during a round runs one more round after it and, for one queue, gets the
+   * same promise. With `queue` it ends with that queue's round (something new was written there); the other queues at rest get a go
+   * too, which nobody waits for. Without it every queue that has entries.
+   */
+  run(queue?: string): Promise<void>;
   /** Arms the reruns (after every (re)connect and `online`); once. */
   start(): void;
 }
@@ -84,6 +91,8 @@ export class Outbox<T> {
   private readonly memory = new Map<string, T>();
   /** The entries of a kind with `gone` that storage holds as memory does: only for them storage may overrule memory. */
   private readonly stored = new Set<string>();
+  /** Removed here, not yet in storage: a read that began before (another queue's round) must not bring one back. */
+  private readonly leaving = new Map<string, object>();
   private queue: Promise<unknown> = Promise.resolve();
 
   constructor(kind: OutboxKind<T>, kv: KeyValue | null = pageStorage) {
@@ -92,7 +101,12 @@ export class Outbox<T> {
   }
 
   /** A dependent blob is not on disk yet: this page may deliver the entry, a reload must not claim to have it. */
-  keepHere(entry: T): void { this.stored.delete(this.kind.key(entry)); this.memory.set(this.kind.key(entry), entry); }
+  keepHere(entry: T): void {
+    const key = this.kind.key(entry);
+    this.stored.delete(key);
+    this.leaving.delete(key);
+    this.memory.set(key, entry);
+  }
 
   /** Keeps an entry: in memory at once, in storage when it can; true when storage holds it (or there is none), false when its write failed. */
   async put(entry: T): Promise<boolean> {
@@ -121,12 +135,13 @@ export class Outbox<T> {
   async list(): Promise<T[]> {
     const read = await this.run(async (kv) => {
       const found = new Map((await kv.values(this.kind.prefix)).filter(this.kind.valid).map((value) => [this.kind.key(value), value]));
+      for (const key of this.leaving.keys()) found.delete(key);
       for (const key of [...this.stored]) this.follow(key, found.get(key));
       if (this.kind.gone) for (const [key, value] of found) if (!this.memory.has(key)) { this.memory.set(key, value); this.stored.add(key); }
       return found;
     });
     const all = new Map(this.memory);
-    for (const [key, value] of read ?? []) if (!all.has(key)) all.set(key, value);
+    for (const [key, value] of read ?? []) if (!all.has(key) && !this.leaving.has(key)) all.set(key, value);
     return [...all.values()].sort((a, b) => this.kind.at(a) - this.kind.at(b));
   }
 
@@ -143,57 +158,79 @@ export class Outbox<T> {
   async remove(key: string): Promise<void> {
     this.memory.delete(key);
     this.stored.delete(key);
+    const mark = {}; // kept and removed once more meanwhile: that later remove ends its own
+    this.leaving.set(key, mark);
     await this.run((kv) => kv.remove(this.kind.prefix + key));
+    if (this.leaving.get(key) === mark) this.leaving.delete(key);
   }
 
   /**
    * The one send loop for this outbox: `send` gives one entry to a PC. 'sent' and 'refused' remove the entry (what a
    * refusal means – text given back, a toast – is `send`'s own business). 'waiting' and 'paused' stop that queue.
-   * Any 'waiting' brings the round back after againIn(tries, PACE.send) while connected, even if another queue succeeds.
+   * Any 'waiting' brings the round back after againIn(tries, PACE.send) while connected, even if another queue succeeds
+   * (tries start again after any 'sent').
    */
   delivery(send: (entry: T) => Promise<Delivered>, options: DeliveryOptions<T> = {}): Delivery {
     const list = options.list ?? (() => this.list());
     const connected = options.connected ?? (() => rpc.status.peek() === 'open');
-    let round: Promise<void> | null = null;
-    let again = false;
+    /** The rounds that run now by queue, and the queues asked for again meanwhile. */
+    const rounds = new Map<string, Promise<void>>();
+    const again = new Set<string>();
+    /** The entries on their way now by key: one can change its queue meanwhile (a refused chat line does), and it would go twice at once. */
+    const trying = new Map<string, Promise<unknown>>();
     let tries = 0;
     let timer: ReturnType<typeof setTimeout> | undefined;
     let started = false;
+    const rest = () => { clearTimeout(timer); timer = undefined; };
 
-    const run = (): Promise<void> => {
-      if (round) { again = true; return round; }
-      clearTimeout(timer);
-      timer = undefined;
-      round = (async () => {
+    const attempt = (entry: T, key: string): Promise<Delivered> => {
+      const own = (async () => {
+        const outcome = await send(entry);
+        if (outcome !== 'waiting' && outcome !== 'paused' && !options.retain?.(entry)) await this.remove(key);
+        return outcome;
+      })().finally(() => { trying.delete(key); });
+      trying.set(key, own.catch(() => undefined));
+      return own;
+    };
+    const drain = (queue: string): Promise<void> => {
+      const running = rounds.get(queue);
+      if (running) { again.add(queue); return running; }
+      const round = (async () => {
         let waiting = false;
         try {
           do {
-            again = false;
+            again.delete(queue);
             waiting = false;
-            const blocked = new Set<string>();
             for (const entry of await list()) {
-              const queue = options.queueKey?.(entry);
-              if (queue !== undefined && blocked.has(queue)) continue;
-              const outcome = await send(entry);
-              if (outcome === 'waiting' || outcome === 'paused') {
-                if (outcome === 'waiting') waiting = true;
-                if (queue === undefined) break;
-                blocked.add(queue);
-                continue;
-              }
-              if (!options.retain?.(entry)) await this.remove(this.kind.key(entry));
+              if (options.queueKey && options.queueKey(entry) !== queue) continue;
+              const key = this.kind.key(entry), elsewhere = trying.get(key);
+              if (elsewhere) { await elsewhere; again.add(queue); break; } // then what is left, read anew
+              const outcome = await attempt(entry, key);
+              if (outcome === 'waiting') waiting = true;
+              if (outcome === 'waiting' || outcome === 'paused') break;
               if (outcome === 'sent') tries = 0;
             }
-          } while (again);
+          } while (again.has(queue));
         } finally {
-          round = null;
-          if (waiting && !timer && connected()) {
+          rounds.delete(queue);
+          if (waiting && !timer && connected()) { // one timer for all queues: it runs whatever waits
             timer = setTimeout(() => { timer = undefined; void run().catch(() => undefined); }, againIn(++tries, PACE.send));
             (timer as { unref?: () => void }).unref?.(); // never keeps a test process alive
           }
         }
       })();
+      rounds.set(queue, round);
       return round;
+    };
+    const everyQueue = async (queueOf: (entry: T) => string, pick: (queue: string) => boolean = () => true): Promise<void> => {
+      await Promise.all([...new Set((await list()).map(queueOf))].filter(pick).map(drain));
+    };
+    const run = (queue?: string): Promise<void> => {
+      if (!options.queueKey) { if (!rounds.size) rest(); return drain(''); }
+      if (queue === undefined) { rest(); return everyQueue(options.queueKey); }
+      const own = drain(queue);
+      void everyQueue(options.queueKey, (other) => other !== queue && !rounds.has(other)).catch(() => undefined); // their timer stays: a queue that still waits keeps its pace
+      return own;
     };
     const trigger = () => { void run().catch(() => undefined); };
 

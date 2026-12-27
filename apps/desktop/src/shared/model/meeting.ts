@@ -9,6 +9,25 @@ import { HUMAN_ID } from '../ids.ts';
 
 export type MeetingAccess = 'company' | 'restricted';
 
+/** When a meeting is (epoch ms), stored as `settings.when` of its chat. */
+export interface MeetingWhen { start: number; end: number }
+
+/** A meeting with a time that has not ended, as `meetings.upcoming` answers it. */
+export interface UpcomingMeeting extends MeetingWhen { meetingId: string; title: string; access: MeetingAccess }
+
+/** The longest a meeting may last. */
+export const MAX_MEETING_MS = 7 * 24 * 60 * 60_000;
+
+/** The time as stored or sent: whole milliseconds, ending after it starts and at most MAX_MEETING_MS long, else undefined. */
+export function whenOf(value: unknown): MeetingWhen | undefined {
+  if (!value || typeof value !== 'object') return undefined;
+  const { start, end } = value as Record<string, unknown>;
+  if (!Number.isSafeInteger(start) || !Number.isSafeInteger(end)) return undefined;
+  const from = start as number;
+  const to = end as number;
+  return from > 0 && to > from && to - from <= MAX_MEETING_MS ? { start: from, end: to } : undefined;
+}
+
 type Marked = Pick<ConversationSettings, 'room' | 'meeting' | 'ownOf'>;
 
 export const isRestricted = (settings: Pick<ConversationSettings, 'meeting'>): boolean => settings.meeting === 'restricted';

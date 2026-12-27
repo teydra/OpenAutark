@@ -7,7 +7,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { KEYFRAME_LIMITS } from '../../../src/shared/api/host-bridge.ts';
 import { WorkforceError } from '../../../src/shared/errors.ts';
-import { checkFacts, jpegSize, keyframeRequest, pickKeyframes, sampleCount, SCENE_CHANGE } from '../../../src/main/media-keyframes.ts';
+import { checkFacts, jpegSize, keyframeRequest, partOf, pickKeyframes, picksFor, sampleCount, samplesFor, SCENE_CHANGE } from '../../../src/main/media-keyframes.ts';
 import type { Sample } from '../../../src/main/media-keyframes.ts';
 
 const ID = 'ab'.repeat(32);
@@ -43,6 +43,28 @@ test('keyframeRequest: R41 – a smaller longest edge (64–768 px) for a poster
     assert.throws(() => keyframeRequest({ fileId: ID, frames: 1, edge }),
       (error: unknown) => error instanceof WorkforceError && error.code === 'bad_request' && /frame edge of 64 to 768 px/.test(error.message), String(edge));
   }
+});
+
+test('keyframeRequest: one part of the video, both ends in whole milliseconds; checking it twice keeps it (host, then analyzer)', () => {
+  const asked = keyframeRequest({ fileId: ID, frames: 5, startMs: 40_000, endMs: 43_000 });
+  assert.deepEqual(asked, { fileId: ID, frames: 5, startMs: 40_000, endMs: 43_000 });
+  assert.deepEqual(keyframeRequest(asked), asked);
+  assert.deepEqual(partOf(asked), { startMs: 40_000, endMs: 43_000 });
+  assert.equal(partOf(keyframeRequest({ fileId: ID })), undefined);
+  for (const bad of [{ startMs: 1000 }, { endMs: 1000 }, { startMs: 1000, endMs: 1000 }, { startMs: 1000, endMs: 1099 }, { startMs: 2000, endMs: 1000 }, { startMs: -1, endMs: 1000 }, { startMs: 0.5, endMs: 1000 }, { startMs: '0', endMs: 1000 }, { startMs: 0, endMs: Number.POSITIVE_INFINITY }]) {
+    assert.throws(() => keyframeRequest({ fileId: ID, ...bad }), (error: unknown) => error instanceof WorkforceError && error.code === 'bad_request' && /0\.1 s after it starts/.test(error.message), JSON.stringify(bad));
+  }
+});
+
+test('a part samples only its frames and keeps every one in even steps; the whole video picks as before', () => {
+  const part = keyframeRequest({ fileId: ID, frames: 5, startMs: 0, endMs: 5000 });
+  const whole = keyframeRequest({ fileId: ID, frames: 2 });
+  assert.equal(samplesFor(part), 5);
+  assert.equal(samplesFor(whole), sampleCount(2));
+  const moments = samples(5, [3], [4]);
+  assert.deepEqual(picksFor(part, moments), moments.map(({ atMs }, i) => ({ atMs, scene: i === 3 })), 'a dark or still moment stays: it shows what happens when');
+  const many = samples(16, [8]);
+  assert.deepEqual(picksFor(whole, many), pickKeyframes(many, 2));
 });
 
 test('sampleCount: four signatures per frame, 16 to 48', () => {

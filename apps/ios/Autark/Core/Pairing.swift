@@ -1,13 +1,16 @@
 // Owns: the data of a pairing (one PC as the phone keeps it, what pairing gives the phone) and the static half of PhoneConnection –
 // pairing a new phone key with the company a code names (identity-sync P5: a Company ID or My ID; RelayLink.find checks each
 // device's certificate, RemotePair runs the request – the devices found are asked in order until one answers, a stale entry does not
-// end the search), the pairing it keeps (its id, the company's PCs from the grant as pins, the certificate, row and company),
+// end the search; with the company's key from a link or from this phone itself only its devices count, with nine digits alone or a link
+// another app opened the first that took the request up is the only one. This phone shows a code that the person types on the other
+// device; an older device then shows its own, and nothing counts before the person typed that one here: Pairing.typed – three tries, an Accept that comes
+// first waits over there), the pairing it keeps (its id, the company's PCs from the grant as pins, the certificate, row and company),
 // reading the pinned PCs back from storage or phoneUse.attach (with their direct addresses), whether two lists pin the same PCs, and
 // the order the phone dials in (its pins, then the company's unpinned devices as the fallback). Ported from relay/PhonePairing.java
 // and PhoneConnection.java's data classes. iPhone (as the iPhone web app's pair.ts): the phone locks while the person walks to the
-// other device and iOS ends its socket – the wait for Accept registers the same key again and asks remote3 for the same session
-// (at most waitReconnects times), and says honestly when the other device no longer knows the request.
-// Never: keeps state, stores anything, or reaches a device outside the pairing request.
+// other device and iOS ends its socket – a step that got no answer makes the next one register the same key again and look that device up
+// again; how long the wait for Accept goes on asking for the same session is RemotePair's.
+// Never: keeps state, stores anything, reaches a device outside the pairing request, or gives out the four digits it waits for from an older device.
 import Foundation
 
 /// One PC of the company as the phone keeps it.
@@ -36,9 +39,11 @@ public struct Paired: Equatable {
     public let pcs: [Pc]
     /// P5: the certificate, row and company (Membership); nil for a phone paired before until it re-enrolled (Enrol).
     public let company: Membership?
+    /// The fingerprint of the device that answered this pairing and proved its key; nil once it was stored. What a grant lists besides proves nothing.
+    public let by: String?
 
-    public init(relay: String, seed: String, deviceId: String, pcs: [Pc], company: Membership? = nil) {
-        self.relay = relay; self.seed = seed; self.deviceId = deviceId; self.pcs = pcs; self.company = company
+    public init(relay: String, seed: String, deviceId: String, pcs: [Pc], company: Membership? = nil, by: String? = nil) {
+        self.relay = relay; self.seed = seed; self.deviceId = deviceId; self.pcs = pcs; self.company = company; self.by = by
     }
 
     /// The PCs as JSON (app storage).
@@ -54,7 +59,7 @@ public struct Paired: Equatable {
     /// PCs from storage JSON or from phoneUse.attach's `pcs` (keys fingerprint, publicKey, name, deviceId); bad rows are skipped.
     public static func pcsOf(_ value: Any?) -> [Pc] { PhonePairing.pcsOf(value) }
 
-    public func withPcs(_ next: [Pc]) -> Paired { Paired(relay: relay, seed: seed, deviceId: deviceId, pcs: next, company: company) }
+    public func withPcs(_ next: [Pc]) -> Paired { Paired(relay: relay, seed: seed, deviceId: deviceId, pcs: next, company: company, by: by) }
 }
 
 /// A pairing in progress; cancel() ends it (the other device hears it).
@@ -64,13 +69,68 @@ public final class Pairing {
     private var link: RelayLink?
     private var found: RelayLink.Found?
     private var exchange: RemotePair?
+    /// The digits the person has to read on the other device, while that is open, and what runs once they typed them.
+    private var expected: (code: String, same: () -> Void)?
+    private var matched: Future<Bool>?
+    private var wrongTries = 0
+    /// It failed while the other device may still hold the request.
+    private var broke = false
+    /// How long the other device holds a request (RemotePair; shorter in tests).
+    let limitMs: Int64
+    /// The rest between two questions while the other device does not answer (RemotePair; shorter in tests).
+    var lostPace = Again.link
 
-    public init() {}
+    public convenience init() { self.init(limitMs: RemotePair.requestMs) }
+    init(limitMs: Int64) { self.limitMs = limitMs }
 
     /// Returns at once; the other device hears it on a thread of its own.
     public func cancel() {
-        lock.lock(); cancelledFlag = true; lock.unlock()
+        lock.lock(); cancelledFlag = true; expected = nil; let waiting = matched; lock.unlock()
+        waiting?.fail(AutarkError("Cancelled."))
         spawn("autark-pair-cancel") { self.end() }
+    }
+
+    static let triesMax = 3
+    static let notTyped = "The four digits were not entered in time. Try again."
+
+    public enum Typed { case same, wrong, over }
+
+    /// The person typed what the other device shows. `same`: the pairing goes on; `wrong`: look again; `over`: the third wrong try, the
+    /// request ends and the other device hears it. nil: nothing is to compare now. Anything but four digits is no try.
+    public func typed(_ text: String) -> Typed? {
+        let digits = text.compactMap { $0.wholeNumberValue }.map { String($0) }.joined()
+        lock.lock()
+        guard let open = expected, let waiting = matched else { lock.unlock(); return nil }
+        if digits.count != 4 { lock.unlock(); return .wrong }
+        if Crypto.constantEquals(Crypto.utf8(digits), Crypto.utf8(open.code)) {
+            expected = nil
+            lock.unlock()
+            open.same()
+            waiting.complete(true) // after `same`: the next step may already be the end
+            return .same
+        }
+        wrongTries += 1
+        let over = wrongTries >= Pairing.triesMax
+        lock.unlock()
+        if !over { return .wrong }
+        cancel()
+        return .over
+    }
+
+    fileprivate func expects(_ code: String, _ same: @escaping () -> Void) {
+        lock.lock(); defer { lock.unlock() }
+        if !cancelledFlag { expected = (code: code, same: same); matched = Future<Bool>() }
+    }
+
+    /// Waits until the person typed the right digits, at the latest until the other device's request is over (`ends`).
+    fileprivate func matches(until ends: Int64) throws {
+        lock.lock(); let waiting = matched; let off = cancelledFlag; lock.unlock()
+        guard let answer = waiting, !off else { throw AutarkError("Cancelled.") }
+        do { _ = try answer.get(timeout: Double(max(0, ends - Clock.steadyMs())) / 1000) } catch {
+            lock.lock(); expected = nil; lock.unlock() // what is typed from now on is no try
+            if (error as? AutarkError)?.message == "timeout" { throw AutarkError(Pairing.notTyped) }
+            throw error
+        }
     }
 
     /// Closes the link; after cancel() only when the device asked was told (≤ 3 s), else an Accept there would still add this phone.
@@ -80,18 +140,27 @@ public final class Pairing {
         current?.close() // the one from before the cancel: a link made meanwhile is the pairing thread's to close
     }
 
-    /// The pairing thread's end. A cancel that met a link already lost goes out once more over a fresh one.
-    fileprivate func finish(fresh: () throws -> (RelayLink, RelayLink.Found)) {
+    fileprivate func breaks() { lock.lock(); broke = true; lock.unlock() }
+
+    /// The pairing thread's end. A cancel that met a link already lost goes out once more over a fresh one; for a pairing that broke, on a
+    /// thread of its own, so that the person reads the reason at once.
+    fileprivate func finish(fresh: @escaping () throws -> (RelayLink, RelayLink.Found)) {
         end()
-        lock.lock(); let asked = cancelledFlag ? exchange : nil; lock.unlock()
-        if let asked = asked, asked.untold, let (next, target) = try? fresh() {
-            attach(next)
-            finds(target)
-            asked.cancel()
-            next.close()
+        lock.lock(); let off = cancelledFlag; let asked = off || broke ? exchange : nil; lock.unlock()
+        guard let left = asked, left.untold else { return clear() }
+        let last: () -> Void = {
+            if let (next, target) = try? fresh() {
+                self.attach(next)
+                self.finds(target)
+                left.cancel()
+                next.close()
+            }
+            self.clear()
         }
-        lock.lock(); exchange = nil; link = nil; found = nil; lock.unlock()
+        if off { last() } else { spawn("autark-pair-end") { last() } }
     }
+
+    private func clear() { lock.lock(); exchange = nil; link = nil; found = nil; lock.unlock() }
 
     public var cancelled: Bool { lock.lock(); defer { lock.unlock() }; return cancelledFlag }
 
@@ -109,22 +178,36 @@ public final class Pairing {
     }
 }
 
-/// Shows the code while a person compares it on a device of the company; `joining`: "Joining Teydra Lab as Ana's device".
-public typealias CodeHandler = (_ code: String, _ pcName: String, _ joining: String) -> Void
+/// Shows the code while a person decides on a device of the company; `joining`: "Joining Teydra Lab as Ana's device". `there`: the person
+/// types the code on `pcName` – four digits, or eight after nine typed ones or an opened link; else an older device shows the same four and has an Accept.
+/// `code` is nil while the person has to type it from an older device (Pairing.typed) – what that one says of itself is not proven yet either.
+public typealias CodeHandler = (_ code: String?, _ pcName: String, _ joining: String, _ there: Bool) -> Void
 
 public enum PhonePairing {
-    /// How often the wait for Accept registers again in a row before it gives up (iOS ends the socket of a locked phone).
-    public static let waitReconnects = 4
-    public static let lostText = "The connection broke while you were accepting. If you accepted, the company may now list an unused iPhone: remove it in Settings › Devices, then enter the code again."
     public static let notFound = "No device with this code is online. Open Autark on a device of that company – its Devices page shows the Company ID and My ID."
 
-    /// Pairs a new phone key with the company `typed` names (a Company ID or My ID): the code shows through `codes`, then a person accepts on a device of the company.
+    /// Pairs a new phone key with the company `typed` names (a Company ID or My ID): the code shows through `codes`, then a person types it on a device of the company.
+    /// `company`: the company's key, from its link or from this phone itself; without it (`digitsAlone`) the code has eight digits, and with an older device the person types its code here first (Pairing.typed).
+    /// `opened`: the key came with a link another app opened. Only that company's devices are asked then, and the rest goes as without a key.
     /// `have` and `mark` are what the phone says about itself (AboutPhone); `back`: it was in this company before, its goodbye for the fresh key;
-    /// `person`: who joins with a Company ID (RemotePair).
-    public static func pair(relay: String, code typed: String, name: String, pairing: Pairing, connector: WebSocketConnector, have: [String] = [], mark: String? = nil,
-                            back: ((_ pub: String) -> JSONObject?)? = nil, person: String? = nil, codes: CodeHandler) throws -> Paired {
+    /// `person`: who joins with a Company ID (RemotePair). A device that does not take the goodbye is asked once more, as by a new phone.
+    public static func pair(relay: String, code typed: String, company: String? = nil, opened: Bool = false, name: String, pairing: Pairing, connector: WebSocketConnector, have: [String] = [],
+                            mark: String? = nil, back: ((_ pub: String) -> JSONObject?)? = nil, person: String? = nil, codes: @escaping CodeHandler) throws -> Paired {
         let code = typed.filter { !$0.isWhitespace && $0 != "-" }
         if !Crypto.codeOk(code) { throw AutarkError("Enter the 9-digit Company ID or My ID.") }
+        do {
+            return try attempt(relay: relay, code: code, company: company, opened: opened, name: name, pairing: pairing, connector: connector, have: have, mark: mark, back: back, person: person, codes: codes)
+        } catch is RemotePair.AskAgain {
+            if pairing.cancelled { throw AutarkError("Cancelled.") }
+            return try attempt(relay: relay, code: code, company: company, opened: opened, name: name, pairing: pairing, connector: connector, have: have, mark: mark, back: nil, person: person, codes: codes)
+        }
+    }
+
+    /// Nothing here vouches for the company: the device that answers has to prove the last four of eight digits.
+    static func digitsAlone(_ company: String?, opened: Bool) -> Bool { company == nil || opened }
+
+    private static func attempt(relay: String, code: String, company: String?, opened: Bool, name: String, pairing: Pairing, connector: WebSocketConnector, have: [String],
+                                mark: String?, back: ((_ pub: String) -> JSONObject?)?, person: String?, codes: @escaping CodeHandler) throws -> Paired {
         let seed = Crypto.newSeed()
         var link = RelayLink(seed: seed, pins: [], connector: connector, events: nil)
         pairing.attach(link)
@@ -134,13 +217,13 @@ public enum PhonePairing {
                 let next = RelayLink(seed: seed, pins: [], connector: connector, events: nil)
                 do {
                     try next.connect(url: relay)
-                    guard let there = try next.find(code: code).first(where: { $0.fingerprint == asking?.fingerprint }) else { throw AutarkError(notFound) }
+                    guard let asked = asking, let there = try next.find(code: code, company: asked.cert?.company, device: asked.fingerprint).first else { throw AutarkError(notFound) }
                     return (next, there)
                 } catch { next.close(); throw error }
             }
         }
         try link.connect(url: relay)
-        let found = try link.find(code: code)
+        let found = try link.find(code: code, company: company)
         if found.isEmpty { throw AutarkError(notFound) }
         let deviceId = RemotePair.newDeviceId()
         var first: Error?
@@ -149,7 +232,7 @@ public enum PhonePairing {
             var target = device
             asking = device
             pairing.finds(device)
-            var reconnected = false
+            var stale = false // the last step got no answer: the next one takes a new connection and looks the device up again
             let send: RemotePair.Transport = { [weak pairing] body, timeoutMs in // weak: the pairing holds the exchange that holds this
                 guard let pairing = pairing else { throw AutarkError("Cancelled.") }
                 if body["kind"] as? String == "remoteCancel" { // from cancel()'s thread: it never touches what the wait below changes
@@ -157,44 +240,49 @@ public enum PhonePairing {
                     return try now.link.request(now.found, body: ["op": "pair", "body": body] as JSONObject, timeoutMs: timeoutMs)
                 }
                 if pairing.cancelled { throw AutarkError("Cancelled.") }
-                var tries = 0
-                while true {
-                    do { return try link.request(target, body: ["op": "pair", "body": body] as JSONObject, timeoutMs: timeoutMs) } catch {
-                        if body["kind"] as? String != "remote3" || pairing.cancelled || tries >= waitReconnects { throw tries > 0 && !pairing.cancelled ? AutarkError(lostText) : error }
-                        tries += 1
-                        link.close()
-                        if tries > 1 { Thread.sleep(forTimeInterval: Double(tries - 1)) } // the network may need a moment after unlock
-                        if pairing.cancelled { throw AutarkError("Cancelled.") } // finish() tells the other device
-                        let next = RelayLink(seed: seed, pins: [], connector: connector, events: nil)
-                        link = next
-                        pairing.attach(next)
-                        do {
-                            try next.connect(url: relay)
-                            target = try next.find(code: code).first(where: { $0.fingerprint == target.fingerprint }) ?? target
-                            pairing.finds(target)
-                            reconnected = true
-                        } catch { if tries >= waitReconnects { throw AutarkError(lostText) } }
-                        if pairing.cancelled { throw AutarkError("Cancelled.") }
-                    }
+                if stale {
+                    link.close()
+                    let next = RelayLink(seed: seed, pins: [], connector: connector, events: nil)
+                    link = next
+                    pairing.attach(next)
+                    try next.connect(url: relay)
+                    target = try next.find(code: code, company: target.cert?.company, device: target.fingerprint).first ?? target
+                    pairing.finds(target)
+                    stale = false
+                    if pairing.cancelled { throw AutarkError("Cancelled.") } // finish() tells the other device
                 }
+                do { return try link.request(target, body: ["op": "pair", "body": body] as JSONObject, timeoutMs: timeoutMs) } catch { stale = true; throw error }
             }
-            let exchange = RemotePair(transport: send, seed: seed, deviceId: deviceId, name: name, have: have, mark: mark, back: back?(Crypto.b64url(Crypto.ed25519Public(seed: seed))), person: person)
+            let exchange = RemotePair(transport: send, seed: seed, deviceId: deviceId, name: name, digitsAlone: digitsAlone(company, opened: opened), have: have, mark: mark,
+                                      back: back?(Crypto.b64url(Crypto.ed25519Public(seed: seed))), person: person, limitMs: pairing.limitMs)
+            exchange.lostPace = pairing.lostPace
             pairing.asks(exchange)
             let asked: RemotePair.Asked
-            do { asked = try exchange.ask(code: code, found: device) } catch { if first == nil { first = error }; continue }
+            do { asked = try exchange.ask(code: code, found: device) } catch {
+                if exchange.revealed { exchange.cancel() } // it may hold the request already: no row waits there for a code nobody has
+                if exchange.digitsAlone && exchange.revealed { pairing.breaks(); throw error } // a device took it up: no other one is asked
+                if first == nil { first = error }
+                continue
+            }
             if pairing.cancelled { break }
-            codes(asked.code, asked.pcName, asked.joining)
+            if exchange.digitsAlone && !asked.types { // an older device, and no key to rely on: the person compares first
+                pairing.expects(asked.code) { codes(asked.code, asked.shownName, asked.joining, false) }
+                codes(nil, asked.shownName, asked.joining, false)
+                // until then that device hears no more of this phone: an Accept that came first waits there, and ends with the request
+                do { try pairing.matches(until: asked.ends) } catch { exchange.cancel(); throw error }
+            } else { codes(asked.shown, asked.shownName, asked.joining, asked.types) }
             let accepted: RemotePair.Accepted
             do { accepted = try exchange.awaitAccept(asked, cancelled: { pairing.cancelled }) } catch let error as AutarkError {
-                if reconnected && error.message == "Nobody accepted it in time." { throw AutarkError(lostText) }
+                pairing.breaks()
                 throw error
             }
             var pcs = accepted.pcs
             if !pcs.contains(where: { $0.fingerprint == device.fingerprint }) {
                 pcs.insert(Pc(fingerprint: device.fingerprint, publicKey: Crypto.b64url(device.publicKey), name: asked.pcName, deviceId: asked.pcDeviceId), at: 0)
             }
-            return Paired(relay: relay, seed: Crypto.b64url(seed), deviceId: accepted.deviceId, pcs: pcs, company: accepted.company)
+            return Paired(relay: relay, seed: Crypto.b64url(seed), deviceId: accepted.deviceId, pcs: pcs, company: accepted.company, by: device.fingerprint)
         }
+        if first != nil { pairing.breaks() }
         throw first ?? AutarkError("Cancelled.")
     }
 

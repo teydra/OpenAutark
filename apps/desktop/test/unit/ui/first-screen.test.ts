@@ -7,6 +7,8 @@ import { test, type TestContext } from 'node:test';
 import assert from 'node:assert/strict';
 import { PhoneUnits, type UnitBackend } from '../../../src/ui/pwa/units.ts';
 import type { FeedPage, FeedRow } from '../../../src/shared/api/methods-receipts.ts';
+import { readFirstList } from '../../../src/ui/pwa/first-screen.ts';
+import { rowPreview } from '../../../src/ui/chat/row-preview.ts';
 import { LocalPage } from '../../../src/ui/pwa/local-page.ts';
 import { readLocal, storeRead } from '../../../src/ui/lib/local-store.ts';
 import { route } from '../../../src/ui/lib/router.ts';
@@ -155,6 +157,35 @@ test('the first screen stands while the history is still being read: the list wi
   assert.equal(messagesFor('ch_1').peek().at(-1), before, 'a line already on screen stays the same object: it is not drawn again');
   assert.deepEqual([chatOf('ch_1')?.unread, chatOf('ch_1')?.last], [2, undefined], 'the summary made of the rows takes the place of the first one');
   assert.deepEqual(calls, []);
+});
+
+test('a quiet note shows its first sentence even before history arrives, without changing the time or covering an unread line', async (t) => {
+  const store = new Store(), id = 'ch_0';
+  fill(store, { chats: 1, lines: 4, tasks: 0 });
+  for (const n of [2, 3]) {
+    const s = { ...lineRow(id, n, n === 3 ? 'A quiet update. More details.' : 'Older note.'), silent: 1, meta: '{"level":"quiet"}' };
+    store.data.set('unit:messages/' + s.id, { l: 1, at: START, by: 'dev_a', s });
+  }
+  const { open, usedBefore } = phone(t, store);
+  await usedBefore();
+  store.hold();
+  const { whole, stands } = open();
+  assert.equal(await stands(), true);
+  const chat = chatOf(id);
+  assert.ok(chat);
+  assert.equal(chat.unread, 0);
+  assert.equal(chat.last?.createdAt, timeOf(1));
+  assert.equal(rowPreview(chat, () => undefined), 'A quiet update.');
+  assert.equal(rowPreview({ ...chat, unread: 1 }, () => undefined), 'line 1 of ch_0');
+  store.release();
+  await whole;
+  assert.equal(rowPreview(chatOf(id)!, () => undefined), 'A quiet update.');
+
+  const saved = store.data.get('first:list') as { chats: Array<{ note: Message }> };
+  saved.chats[0].note.conversationId = 'another';
+  const checked = (await readFirstList(store))!.chats[0];
+  assert.equal(checked.note, undefined);
+  assert.equal(checked.last?.createdAt, timeOf(1));
 });
 
 test('a reused number cannot join a stale preview or index to the next chat, including a split feed', async (t) => {

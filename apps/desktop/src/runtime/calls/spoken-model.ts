@@ -31,6 +31,17 @@ const DICTATED: ReadonlySet<Want> = new Set(['tell', 'add', 'task', 'note']);
 
 export type ReadSpoken = (ask: ReadingAsk) => Promise<SpokenReading | undefined>;
 
+/** The same words are read once in one request: its one deadline has no room for a second reading of them. */
+export function readOnce(model: ReadSpoken): ReadSpoken {
+  const given = new Map<string, ReturnType<ReadSpoken>>();
+  return (ask) => {
+    const key = JSON.stringify({ ...ask, by: 0, now: 0 });
+    const reading = given.get(key) ?? model(ask);
+    given.set(key, reading);
+    return reading;
+  };
+}
+
 const PURPOSE = 'spoken';
 /** All of one request, however often it reads (ReadingAsk.by), a second under what the phone waits. */
 export const TOTAL_MS = 9_000;

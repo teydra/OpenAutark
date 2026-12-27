@@ -40,6 +40,9 @@ test('chats.update stores the link of that meeting alone, keeps it when a text i
     assert.deepEqual([error?.code, error?.message], ['bad_request', OUTSIDE_LINK_HELP]);
   }
   assert.equal(stored(), MEET);
+  await save('81234567890');
+  assert.match(line(), /Zoom link for people only/);
+  assert.doesNotMatch(line(), /call.outside|81234567890/);
   for (const empty of ['  ', null]) {
     await save(MEET);
     assert.equal((await save(empty)).error, undefined);

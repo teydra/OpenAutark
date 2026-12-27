@@ -152,6 +152,18 @@ export type MyIdEntered =
   | { ok: true; device: string }
   | { no: 'no-match' | 'two' | 'full' | 'none' | 'scan' }; // 'scan': the third wrong entry in a row, or a scan was here less than 5 minutes ago: then nothing was tried
 
+/** What one company of this PC has the one that holds the lines to the person's devices do (runtime/person/line-ticket.ts). */
+export type LineWish =
+  | { what: 'send'; key: string; kind: string; body?: unknown }
+  | { what: 'ask'; key: string; kind: string; body?: unknown; ms: number }
+  | { what: 'fresh'; but?: string };
+/** What came of it. `not`: that company does not hold the lines, and did nothing. `no`: why there is no answer. */
+export type LineGiven =
+  | { not: true }
+  | { sent: boolean }
+  | { answer: { body?: unknown; no?: string } }
+  | { news: { heard: string[]; silent: string[] } };
+
 declare module '../api/methods.ts' {
   interface Methods {
     /** Owner: this person's My ID as this device knows it. */

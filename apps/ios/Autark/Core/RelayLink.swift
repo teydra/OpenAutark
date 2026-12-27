@@ -2,7 +2,8 @@
 // key and the PCs it pins (every PC of the company it belongs to, in the order the app keeps them); identity-sync P5: with protocol
 // 2 when the server offers it (`max` ≥ 2) and the phone has its company certificate, so the server shows it every device of its
 // company (Presence: pinned PCs and those "mates", each checked) –, presence, finding the devices of a company by a code (a Company
-// ID or My ID, each entry's certificate checked – Proofs) or a wake helper by its key, sealed pairing requests and tunnels it opens –
+// ID or My ID, each entry's certificate checked – Proofs –, and the company's key when it is known: only its devices then) or a wake
+// helper by its key, sealed pairing requests and tunnels it opens –
 // mirroring the PC side (rendezvous/relay-client.ts). Ported from relay/RelayLink.java. Every frame counts as traffic; probe() ends a
 // connection that does not answer a ping within 2 s, checkAlive() probes one that was silent for a while (URLSession answers the
 // server's pings itself, so the app never sees them); the server's text beat is echoed. The server's daily tunnel budget seen used
@@ -150,16 +151,26 @@ public final class RelayLink: WebSocketListener {
 
     /// The devices that accept requests under this code (a Company ID or My ID): box signed by the device's key, its certificate
     /// signed by the company key for that key and proving the code (Proofs.proves) – entries without one are devices from before and
-    /// skipped; for a My ID that person's own devices come before the CEOs' devices answering for it.
-    public func find(code: String) throws -> [Found] {
+    /// skipped; for a My ID that person's own devices come before the CEOs' devices answering for it. With the company's key only that
+    /// company's devices count, with `device` (a fingerprint) only that one, whatever else has these digits. Digits several companies
+    /// have ask for the QR code: a newer server says so, one from before sends their devices together.
+    public func find(code: String, company: String? = nil, device: String? = nil) throws -> [Found] {
+        var narrow = JSONObject()
+        if let device = device { narrow["fp"] = device } else if let company = company { narrow["company"] = company } // one more field at most; an older server passes over it
+        let reply = try entries(code, narrow)
+        var several = reply.several
         var own = [Found](), others = [Found]()
-        for entry in try entries(code) {
+        for entry in reply.entries {
             guard let key = RelayLink.signedKey(entry), let box = Json.str(entry, "box"),
                   let cert = Proofs.proves(entry, pub: Json.str(entry, "pub"), code: code) else { continue }
-            let answersFor = Proofs.n(entry["as"])
             let found = Found(fingerprint: Crypto.fingerprint(key), publicKey: key, box: box, cert: cert)
+            if let company = company, cert.company != company { continue }
+            if let device = device, found.fingerprint != device { continue }
+            if company == nil, let one = own.first ?? others.first, one.cert?.company != cert.company { several = true }
+            let answersFor = Proofs.n(entry["as"])
             if answersFor == 0 || answersFor == cert.user { own.append(found) } else { others.append(found) }
         }
+        if several && company == nil { throw AutarkError("Several companies have these digits. Scan the QR code instead.") }
         return own + others
     }
 
@@ -167,20 +178,24 @@ public final class RelayLink: WebSocketListener {
     /// without a certificate) – or nil when it is not there.
     public func findKey(_ key: Bytes) throws -> Found? {
         let fp = Crypto.fingerprint(key)
-        for entry in try entries(Crypto.remoteId(fp)) {
+        for entry in try entries(Crypto.remoteId(fp), ["fp": fp]).entries {
             if let signed = RelayLink.signedKey(entry), signed == key, let box = Json.str(entry, "box") { return Found(fingerprint: fp, publicKey: key, box: box, cert: nil) }
         }
         return nil
     }
 
-    /// A find's entries (at most 4) whose box their own key signed.
-    private func entries(_ id: String) throws -> [JSONObject] {
-        let reply = try ask(["t": "find", "id": id] as JSONObject, timeoutMs: 10_000)
+    /// A find's entries (at most 4) whose box their own key signed, and whether the server says that several companies have `id` (it then
+    /// sends only devices without a certificate, if any); `narrow`: the one field that says more exactly who is meant.
+    private func entries(_ id: String, _ narrow: JSONObject) throws -> (entries: [JSONObject], several: Bool) {
+        var frame = narrow
+        frame["t"] = "find"
+        frame["id"] = id
+        let reply = try ask(frame, timeoutMs: 10_000)
         var out = [JSONObject]()
         for item in reply["entries"] as? [Any] ?? [] {
             if let entry = item as? JSONObject, out.count < 4, RelayLink.signedKey(entry) != nil { out.append(entry) }
         }
-        return out
+        return (out, reply["several"] as? Bool == true)
     }
 
     /// The raw key of a find entry whose box that key signed, else nil.
@@ -270,7 +285,7 @@ public final class RelayLink: WebSocketListener {
             return "This device is not online right now. Try again in a moment, or open Autark on another device of the company."
         }
         if code == "quota" { return RelayLink.limitText(RelayLink.limitEnds(Clock.nowMs())) }
-        return "The meeting server could not complete this (\(code)). Try again in a moment."
+        return "The meeting server could not complete this. Try again in a moment." // its own word for it stays out of the sentence
     }
 
     private func sendJson(_ frame: JSONObject) {

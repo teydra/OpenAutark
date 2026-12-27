@@ -19,6 +19,7 @@ import { CodexServer, pickAgain } from './server.ts';
 import { RPC_NO_METHOD, RPC_TIMEOUT, RpcError, threadGone, threadHeld, type RpcClient } from './rpc.ts';
 import { threadFree } from './interrupt.ts';
 import { cleanThreads, dropThread } from './background.ts';
+import { steerTurn } from './steered.ts';
 import { runCodexTurn, retryAfterFrom, setTurnModel, type TurnControl } from './turn.ts';
 import { threadIsolation, trustKeys, turnAccess } from './isolation.ts';
 import { codexSecure } from './approvals.ts';
@@ -178,12 +179,7 @@ export class CodexEngine implements Engine {
   }
 
   /** False before the turn started (no turn id yet: the dispatcher tries again); B-080: a refusal of Codex throws, so the caller logs why (it was silent). */
-  async steer(runId: string, text: string): Promise<boolean> {
-    const control = this.running.get(runId);
-    if (!control?.turnId) return false;
-    await control.rpc.request('turn/steer', { threadId: control.threadId, expectedTurnId: control.turnId, input: [{ type: 'text', text, text_elements: [] }] });
-    return true;
-  }
+  steer(runId: string, text: string, taken?: () => void): Promise<boolean> { return steerTurn(this.running.get(runId), text, taken); }
 
   /** B-080 (model.set now): the running turn goes on with another model and effort (turn.ts setTurnModel: true only when Codex applied it). */
   setModel(runId: string, model: string, effort: Effort): Promise<boolean> { return setTurnModel(this.running.get(runId), model, effort, this.efforts.get(model)); }

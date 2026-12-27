@@ -14,7 +14,7 @@ import type { StateMessage } from '../../../src/runtime/company/state.ts';
 import { admitByRow } from '../../../src/runtime/company/trust.ts';
 import { KvRepo } from '../../../src/runtime/store/kv.ts';
 import { silentLog } from '../devices/fakes.ts';
-import { World, settle, type Dev } from './rig.ts';
+import { World, acceptOn, settle, type Dev } from './rig.ts';
 
 const HOUR = 3_600_000;
 
@@ -28,7 +28,7 @@ async function companyOf(...names: string[]): Promise<Dev[]> {
     if (i) {
       const [holder] = devs;
       await world.ask(dev, holder.company.ids().myId!);
-      await holder.remote.decide((holder.remote.state().incoming.find((entry) => !entry.via) ?? holder.remote.state().incoming[0]).id, true);
+      await acceptOn(holder, (holder.remote.state().incoming.find((entry) => !entry.via) ?? holder.remote.state().incoming[0]).id);
       for (let n = 0; n < 100 && dev.remote.state().outgoing?.status !== 'accepted'; n++) await settle(20);
     }
     devs.push(dev);

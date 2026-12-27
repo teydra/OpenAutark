@@ -37,6 +37,27 @@ function setup() {
   return { ...h, send, at };
 }
 
+test('25.12.2026: a finished mark reaches no chat where a to-do of mine still waits on the person, the other chats get it', async () => {
+  const h = setup();
+  const [asked, later, free] = ['Offer', 'Reminder', 'Site'].map((title) => h.chats.create({ agentIds: ['ag_ava'], createdBy: HUMAN_ID, title }));
+  const ask = async (chatId: string, question: string) => {
+    const out = await h.send({ to: chatId, text: `The offer is written, 4 pages. With a yes it goes out today.\n\n\`\`\`ui\n{"type":"choice","id":"go","question":"${question}","options":["Yes","No"],"todo":true}\n\`\`\`` });
+    assert.equal(out.failed, false, out.text);
+    return h.tasks.list({}).find((task) => task.messageId === h.at(out.data.sent![0]!)!.id)!;
+  };
+  const now = await ask(asked!.id, 'Shall I send the offer to the bank today?');
+  const then = await ask(later!.id, 'Shall I send the offer to the insurer too?');
+  h.tasks.update(then.id, { at: h.clock.now() + 86_400_000 }, 'ag_ava');
+  const out = await h.send({ to: [asked!.id, later!.id, free!.id], text: ':finished: The site is online.' });
+  assert.deepEqual(out.data.sent?.map((one) => one.chatId), [later!.id, free!.id], 'one that is due tomorrow asks nothing now');
+  assert.deepEqual(out.data.failed?.map((one) => one.to), [asked!.id]);
+  assert.ok(out.data.failed![0]!.why.includes(now.id), out.data.failed![0]!.why);
+  assert.equal(h.at(out.data.sent![1]!)!.meta.finished, true);
+  h.tasks.finish(now.id, { status: 'done', summary: 'Yes' }, HUMAN_ID);
+  const again = await h.send({ to: asked!.id, text: ':finished: The offer is sent.' });
+  assert.equal(h.at(again.data.sent![0]!)!.meta.finished, true, 'answered: nothing is left');
+});
+
 test('chat.send posts into a member chat and answers with its chat and number, never the store id; push is important, quiet is silent', async () => {
   const h = setup();
   const chat = h.chats.create({ agentIds: ['ag_ava'], createdBy: HUMAN_ID });

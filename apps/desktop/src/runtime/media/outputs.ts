@@ -183,10 +183,11 @@ function uiFences(lines: string[]): Fence[] {
 }
 
 interface ImportState {
+  conversationId?: string;
   s: OutputServices;
   canSee: (fileId: string) => boolean;
   stored: Map<string, FileRef>; // real path → stored file (one putPath per path)
-  own: Set<string>; // ids stored by this import (not yet linked to any chat)
+  own: Set<string>; // ids stored by this import
   notes: string[];
   changes: number;
 }
@@ -227,7 +228,7 @@ async function settle(state: ImportState, ref: Ref, index: number): Promise<void
   }
   let file = state.stored.get(resolved.path);
   if (!file) {
-    try { file = await state.s.files.putPath(resolved.path); } catch (error) {
+    try { file = await state.s.files.putPath(resolved.path, undefined, state.conversationId); } catch (error) {
       state.notes.push(note(index, `"${clip(local)}" could not be stored (${clip(messageOf(error))})`, 'I check the file and send the block again.'));
       return;
     }
@@ -251,9 +252,9 @@ function linkFile(holder: Obj, ref: Ref, key: string, file: FileRef): void {
  * Stores the local files the ```ui blocks of an agent message name and returns the body with
  * their fileIds (unchanged text when nothing was stored), plus notes for the agent's next turn.
  */
-export async function importOutputs(s: OutputServices, input: { body: string; agentId: string }): Promise<{ body: string; notes: string[]; files: FileRef[] }> {
+export async function importOutputs(s: OutputServices, input: { body: string; agentId: string; conversationId?: string }): Promise<{ body: string; notes: string[]; files: FileRef[] }> {
   const repo = new MediaRepo(s.db);
-  const state: ImportState = { s, canSee: (id) => repo.visibleTo(id, input.agentId), stored: new Map(), own: new Set(), notes: [], changes: 0 };
+  const state: ImportState = { s, conversationId: input.conversationId, canSee: (id) => repo.visibleTo(id, input.agentId), stored: new Map(), own: new Set(), notes: [], changes: 0 };
   const lines = input.body.replace(/\r\n?/g, '\n').split('\n');
   const rewrites: Array<{ fence: Fence; text: string }> = [];
   for (const fence of uiFences(lines)) {
@@ -372,7 +373,7 @@ export function toAttachment(file: FileRef): Attachment {
 
 /** A <chat> block's `files`: workspace paths are stored; a 64-hex id or (B-080) a stored file's own path must be a file the
  *  agent may see. */
-export async function importFiles(s: OutputServices, agentId: string, entries: readonly string[]): Promise<{ attachments: Attachment[]; errors: string[] }> {
+export async function importFiles(s: OutputServices, agentId: string, entries: readonly string[], conversationId?: string): Promise<{ attachments: Attachment[]; errors: string[] }> {
   const repo = new MediaRepo(s.db);
   const attachments = new Map<string, Attachment>();
   const errors: string[] = [];
@@ -390,7 +391,7 @@ export async function importFiles(s: OutputServices, agentId: string, entries: r
     const resolved = await resolveOutput(s.paths, local);
     if ('refused' in resolved) { errors.push(`"${clip(local)}" ${REFUSED[resolved.refused].text}.`); continue; }
     try {
-      const file = await s.files.putPath(resolved.path);
+      const file = await s.files.putPath(resolved.path, undefined, conversationId);
       attachments.set(file.id, toAttachment(file));
     } catch (error) { errors.push(`"${clip(local)}" could not be stored: ${clip(messageOf(error))}`); }
   }
@@ -406,7 +407,7 @@ function decodeInline(value: string): { data: Uint8Array; mime?: string } {
 }
 
 /** Engine files (EngineTurnResult.files): inline bytes or a saved file inside the workspace. */
-export async function storeEngineFiles(s: OutputServices, files: readonly EngineFile[]): Promise<{ attachments: Attachment[]; errors: string[] }> {
+export async function storeEngineFiles(s: OutputServices, files: readonly EngineFile[], conversationId?: string): Promise<{ attachments: Attachment[]; errors: string[] }> {
   const attachments = new Map<string, Attachment>();
   const errors: string[] = [];
   for (const file of files.slice(0, OUTPUT_LIMITS.files)) {
@@ -414,11 +415,11 @@ export async function storeEngineFiles(s: OutputServices, files: readonly Engine
       let ref: FileRef | undefined;
       if (file.dataBase64) {
         const inline = decodeInline(file.dataBase64);
-        ref = await s.files.put(inline.data, file.name, file.mime ?? inline.mime);
+        ref = await s.files.put(inline.data, file.name, file.mime ?? inline.mime, conversationId);
       } else if (file.path) {
         const resolved = await resolveOutput(s.paths, file.path);
         if ('refused' in resolved) { errors.push(`${file.name} ${REFUSED[resolved.refused].text}`); continue; }
-        ref = await s.files.putPath(resolved.path, file.mime);
+        ref = await s.files.putPath(resolved.path, file.mime, conversationId);
       }
       if (ref) attachments.set(ref.id, toAttachment(ref));
     } catch (error) { errors.push(`${file.name}: ${messageOf(error)}`); }

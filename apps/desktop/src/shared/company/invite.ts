@@ -11,7 +11,7 @@
 // secret (`inviteVerifierOf`), never the secret.
 // Owns: the code's text and its derivations. Never: storage, expiry or who joins (runtime/remote/invites.ts).
 
-import { b64url, concat, fromB64url, hex, same, utf8, type Bytes } from '../bytes.ts';
+import { b64url, concat, fromB64url, hex, utf8, type Bytes } from '../bytes.ts';
 import { aesKey, hkdf, open, seal, sha256 } from '../link/crypto.ts';
 import { readCode } from './codes.ts';
 
@@ -48,11 +48,6 @@ export function readInvite(input: string): InviteCode {
 /** The 16 bytes a join code carries: the company key and the key of the device that made it (raw Ed25519, base64url). */
 export async function bindOf(companyPub: string, devicePub: string): Promise<Bytes> {
   return (await sha256(concat(utf8('wf-invite-v1|bind|'), fromB64url(companyPub), utf8('|'), fromB64url(devicePub)))).slice(0, BIND);
-}
-
-/** True when `companyPub` and `devicePub` are the keys this code's bind names. */
-export async function bindsTo(code: Pick<InviteCode, 'bind'>, companyPub: string, devicePub: string): Promise<boolean> {
-  try { return same(await bindOf(companyPub, devicePub), code.bind); } catch { return false; }
 }
 
 const digest = async (label: string, secret: Uint8Array): Promise<Bytes> => sha256(concat(utf8(`wf-invite-v1|${label}|`), secret));

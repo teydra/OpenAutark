@@ -13,6 +13,7 @@
 import { useEffect, useMemo, useRef, useState } from 'preact/hooks';
 import { HUMAN_ID } from '../../shared/ids.ts';
 import { AI_VOICE_NOTICE } from '../../shared/model/call.ts';
+import { meetingLink } from '../../shared/model/outside-meeting.ts';
 import { isMeeting, isRestricted } from '../../shared/model/meeting.ts';
 import { AddSheet } from '../calls/AddSheet.tsx';
 import { endPicture } from '../calls/AgentPicture.tsx';
@@ -38,7 +39,7 @@ import { ChatFace } from '../lib/chat-face.tsx';
 import { messagesFor } from '../lib/chat-lines.ts';
 import { personLabel } from '../lib/chat-naming.ts';
 import { backCell, Header, type HeaderCell } from '../lib/header.tsx';
-import { navigate, route } from '../lib/router.ts';
+import { back, navigate, route } from '../lib/router.ts';
 import { selfIdentity } from '../lib/self-identity.ts';
 import { voiceSessions } from '../lib/shell-state.ts';
 import { conversationMap, ensureConversation, settings } from '../lib/store.ts';
@@ -134,11 +135,11 @@ export function MeetingView(props: { conversationId: string; phone: boolean }) {
   ];
   const lead: HeaderCell = phone && joined
     ? { id: 'shrink', icon: 'caret-down', label: 'Back to Meetings – you stay in', onClick: toList }
-    : { ...backCell(toList), label: 'Back to Meetings' };
+    : backCell(back);
 
   const miss = state && liveMiss.value?.conversationId === conversationId && state.voice?.transport !== 'webrtc' ? liveMiss.value.line : undefined;
   const agents = scene.tiles.some((tile) => tile.kind === 'agent');
-  const outside = joined && chat?.settings.outsideLink ? outsideLine(messagesFor(conversationId).value, callId) : undefined;
+  const outside = joined && chat?.settings.outsideLink ? outsideLine(messagesFor(conversationId).value, callId, meetingLink(chat.settings.outsideLink)?.service) : undefined;
   // not joined: whom this device hears, Join, the chat to read or write before, and the meeting's outside link
   const notIn = joined ? undefined : notInLine(scene.count, heard.map((one) => one.name), peopleHeard.value.filter((one) => one.callId !== callId).map((one) => {
     const other = conversationMap.value.get(one.conversationId);

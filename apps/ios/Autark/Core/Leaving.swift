@@ -3,11 +3,11 @@
 // Owns: the kept wish – the bare pairing (seed, device id, PCs, meeting server, membership without the company's private key) with
 // the time of the person's wish, under its own key of the keychain store, so no reader of Companies ever meets it; the mark of a
 // company that has to go from this phone still (written before anything else happens, so a killed app finishes at its next start); the
-// end of a wish – told, turned away for good, or withdrawn because the person joined that company again – which never ends the mark: only
-// WebKit's own word that the page's data is gone does, and the telling never waits for that; and the quiet telling (LeaveTeller): one
-// connection without an entrance or a page per wish, which asks each PC it reaches phone.leave {at}, or phone.forget with this phone's
-// signed goodbye, and closes at the first yes. A PC that refuses leaves the wish as it is. A wish nobody took ends after a year, as the
-// PCs forget one.
+// end of a wish – told, or withdrawn because the person joined that company again – which never ends the mark: only WebKit's own word that
+// the page's data is gone does, and the telling never waits for that; and the quiet telling (LeaveTeller): one connection without an
+// entrance or a page per wish, which asks each PC it reaches phone.leave {at}, or phone.forget with this phone's signed goodbye, and
+// closes at the first yes. A PC that refuses leaves the wish as it is; one every PC turned away rests and is tried once a day. A wish
+// nobody took ends after a year, as the PCs forget one.
 // Never: touches the list, a page or web storage (AppModel does), opens a connection for a company that is still on the list, or
 // writes a key to a log.
 import Foundation
@@ -23,10 +23,12 @@ public final class Leaving {
         public let alone: Bool
     }
 
-    /// A PC that has removed this phone ends its handshake each time – so may one that is just quitting. Only so many refusals, each at
-    /// least this long after the one before, mean the first.
+    /// A PC that has removed this phone ends its handshake each time – so may one that is just quitting, and the line between them can end
+    /// it too. After so many refusals of every PC, each at least this long after the one before, the wish rests: no refusal ends it.
     static let refusalsMax = 3
     static let refusalApartMs: Int64 = 3_600_000
+    /// How long a resting wish waits after the last refusal of each PC.
+    static let restMs: Int64 = 24 * 3_600_000
     /// How long a wish waits for a PC (the desktop's GONE_MS).
     static let keepMs: Int64 = 365 * 24 * 3_600_000
     private static let storeKey = "leaving"
@@ -87,7 +89,9 @@ public final class Leaving {
         let old = wishes.filter { wish in
             if wish.key == own || wish.alone { return false }
             if let left = wish.paired.company, let joined = paired.company { return left.companyPub == joined.companyPub }
-            return wish.paired.pcs.contains { pc in paired.pcs.contains { $0.fingerprint == pc.fingerprint } } // one of them was paired before companies had a key
+            if wish.paired.company != nil { return false }
+            if let by = paired.by { return wish.paired.pcs.contains { $0.fingerprint == by } } // the wish is from before companies had a key: the PC that answered this pairing
+            return paired.company == nil && wish.paired.pcs.contains { pc in paired.pcs.contains { $0.fingerprint == pc.fingerprint } } // both are
         }.map { $0.key }
         for key in old { finished(key) }
         return old
@@ -101,10 +105,9 @@ public final class Leaving {
         }
     }
 
-    /// The PC `by` is online and ended the handshake of `key`; true when that now means every PC of the wish has removed this phone. One
-    /// PC never speaks for the others: what this phone still has to say may be news to them.
+    /// The PC `by` is online and ended the handshake of `key`; true when the wish rests now (`rests`). One PC never speaks for the others:
+    /// what this phone still has to say may be news to them.
     func turnedAway(_ key: String, by: String, now: Int64) -> Bool {
-        var enough = false
         change { rows in
             guard let index = rows.firstIndex(where: { Json.str($0, "key") == key && $0["seed"] != nil }),
                   let pcs = Companies.paired(rows[index])?.pcs.map({ $0.fingerprint }), pcs.contains(by) else { return }
@@ -113,9 +116,19 @@ public final class Leaving {
             if let last = mine["at"] as? Double, now - Int64(last) < Leaving.refusalApartMs { return }
             refusals[by] = ["n": Double(Json.num(mine, "n", 0) + 1), "at": Double(now)] as JSONObject
             rows[index]["refusals"] = refusals
-            enough = pcs.allSatisfy { Json.num(refusals[$0] as? JSONObject ?? [:], "n", 0) >= Leaving.refusalsMax }
         }
-        return enough
+        return rests(key, now: now)
+    }
+
+    /// Every PC of the wish has turned this phone away often enough, and the last time was within a day.
+    func rests(_ key: String, now: Int64) -> Bool {
+        guard let row = lock.guarded({ rows }).first(where: { Json.str($0, "key") == key && $0["seed"] != nil }), let pcs = Companies.paired(row)?.pcs else { return false }
+        let refusals = row["refusals"] as? JSONObject ?? [:]
+        return pcs.allSatisfy { pc in
+            let mine = refusals[pc.fingerprint] as? JSONObject ?? [:]
+            guard Json.num(mine, "n", 0) >= Leaving.refusalsMax, let last = mine["at"] as? Double else { return false }
+            return (0..<Leaving.restMs).contains(now - Int64(last))
+        }
     }
 
     /// Ends the wishes no PC took in a year; returns their keys.
@@ -164,12 +177,15 @@ public final class LeaveTeller {
     }
 
     /// The app started, came to the front, or has a network again: every wish gets its connection, one that has it tries at once. It
-    /// stands while the app runs, so a PC that comes online hears the wish then. A company still on the list has its own connection.
+    /// stands while the app runs, so a PC that comes online hears the wish then; one every PC turned away rests for a day. A company still
+    /// on the list has its own connection.
     public func tryNow() {
-        for key in leaving.tidy(now: Clock.nowMs()) { stop(key) }
+        let now = Clock.nowMs()
+        for key in leaving.tidy(now: now) { stop(key) }
         for wish in leaving.wishes where !wish.here {
             lock.lock()
             let running = open[wish.key]
+            if running == nil && leaving.rests(wish.key, now: now) { lock.unlock(); continue }
             let link = running ?? PhoneConnection(paired: wish.paired, connector: connector, status: { _, _ in })
             open[wish.key] = link
             lock.unlock()
@@ -188,7 +204,7 @@ public final class LeaveTeller {
 
     private func begin(_ link: PhoneConnection, _ wish: Leaving.Wish) {
         link.onLeft { [weak self] answer in self?.leaving.finished(wish.key); answer(); later(milliseconds: PhoneConnection.leftFlushMs) { self?.stop(wish.key) } }
-        link.onTurnedAway { [weak self] by in if let self = self, self.leaving.turnedAway(wish.key, by: by, now: Clock.nowMs()) { self.told(wish.key) } }
+        link.onTurnedAway { [weak self] by in if let self = self, self.leaving.turnedAway(wish.key, by: by, now: Clock.nowMs()) { self.stop(wish.key) } }
         link.pageLink.onLinked { [weak self, weak link] in
             let heard: (Bool) -> Void = { ok in if ok { self?.told(wish.key) } else { link?.refused() } } // the next PC is asked
             if wish.alone { link?.pageLink.forget(Leaving.gone(wish.paired, at: wish.at), heard); return }
