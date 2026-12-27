@@ -268,12 +268,21 @@ export function givenUp(piece: string, said = plain(piece)): boolean {
 
 /** Judge an order without a pure cancellation. With anything else beside it, keep the whole draft (undefined):
  * Even "Buy milk." matters, whether it comes before the call or after "No, never mind." */
-export function orderForDraft(own: readonly string[], from: number): string[] | undefined {
+export function orderForDraft(own: readonly string[], from: number, kept: string): string[] | undefined {
   const order = own.slice(from);
   const [first, ...tail] = order;
-  if (!tail.some((piece) => givenUp(piece) || /^(no|nein|nee)$/.test(plain(piece).filter((word) => !AH.test(word)).join(' ')))) return plain(order.join(''));
+  // "No, rather Hanna." still belongs to the order: let saysMore judge the correction. "No. Buy milk." starts a new thought.
+  const no = (piece: string) => /^(no|nein|nee)$/.test(plain(piece).filter((word) => !AH.test(word)).join(' '));
+  const drop = tail.some((piece) => givenUp(piece) || (no(piece) && /[.!?…\n]\s*$/u.test(piece)));
+  if (!drop && !tail.some(no)) return plain(order.join(''));
   const aside = (word: string) => AH.test(word) || AH_ABROAD.test(word) || /^(actually|ok|okay|no|nein|nee?)$/.test(word);
-  if (own.slice(0, from).some((piece) => plain(piece).some((word) => !aside(word) && !FILLER.has(word)))) return undefined;
+  const before = own.slice(0, from).join('').trim();
+  if (!kept.startsWith(before) && plain(before).some((word) => !aside(word) && !FILLER.has(word))) return undefined;
+  if (!drop) {
+    // Even two words can be a new note ("No, buy milk."). Allow one unclear name after a pause or a correction.
+    const rest = tail.slice(tail.findIndex(no) + 1).flatMap(plain);
+    return rest.filter((word) => !aside(word) && !FILLER.has(word) && !/^(way|rather|lieber|instead|mean|meant|meine|meinte)$/.test(word)).length > 1 ? undefined : plain(order.join(''));
+  }
   return tail.every((piece) => givenUp(piece) || plain(piece).every(aside)) ? plain(first) : undefined;
 }
 

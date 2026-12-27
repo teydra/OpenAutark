@@ -365,11 +365,16 @@ test('a name nobody said is called only when the model is very sure; else it is 
 test('a "no" behind the last place the name was heard: that person is not called straight away', async () => {
   const thomas = { conversationId: 'c-thomas', name: 'Thomas' }, hanna = { conversationId: 'c-hanna', name: 'Hanna' };
   const call = says('call', 'Thomas'), asks = (...among: object[]) => ({ kind: 'ask', action: 'call', among });
-  for (const words of ['Call Thomas. It is about the offer. No, way klarer.', 'Ruf Thomas an. Ach nein, warte, klar.', 'Call Thomas, no', 'Ruf Thomas an, nein.', 'Call Thomas no wait', 'Call Thomas. No, wait, klarer. Mission complete']) {
+  for (const words of ['Ruf Thomas an. Ach nein, warte, klar.', 'Call Thomas, no', 'Ruf Thomas an, nein.', 'Call Thomas no wait', 'Call Thomas. No, wait, klarer. Mission complete']) {
     assert.deepEqual(await read(words, call), asks(thomas), words);
     assert.deepEqual(await read({ words, amid: true }, call), { kind: 'more' }, `${words}: nobody is asked while they speak`);
   }
-  assert.deepEqual(await read('Call Thomas. It is about the offer. No, wait, Hanna.', call), asks(hanna, thomas), 'who was named behind it comes first');
+  for (const [words, question] of [['Call Thomas. It is about the offer. No, way klarer.', asks(thomas)], ['Call Thomas. It is about the offer. No, wait, Hanna.', asks(hanna, thomas)]] as const) {
+    assert.deepEqual(await read({ words, places: true }, call), { ...question, text: words }, 'the topic stays, and who was named behind it comes first');
+    assert.deepEqual(await read({ words, amid: true }, call), { kind: 'more' });
+    assert.deepEqual(await read(words, call), { kind: 'more' }, 'an older phone cannot keep the topic with the question');
+    assert.deepEqual(await read({ words, final: true }, call), { kind: 'request', text: words });
+  }
   const long = 'Call Thomas. It is about the offer for the new kitchen on Main Street, and he waits for it. No, way klarer.';
   assert.deepEqual(await read(long, call), { kind: 'more' });
   assert.deepEqual(await read({ words: long, final: true }, call), { kind: 'request', text: long });
@@ -377,7 +382,10 @@ test('a "no" behind the last place the name was heard: that person is not called
   assert.deepEqual(await read({ words: 'Thomas bitte, nein, klarer', asked: { action: 'call', among: ['c-thomas', 'c-hanna'] } }, call), asks(thomas), 'nor in an answer');
   // a correction of something told is read as a call to whom it names: only an order that was taken back makes it one (24.12.2026)
   for (const words of ['Yesterday I called Thomas. It was about the offer. No, wait, it was Hanna.', 'Gestern habe ich Thomas angerufen. Nein, warte, es war Hanna.']) {
-    assert.deepEqual(await read(words, says('call', 'Hanna')), asks(hanna, thomas), words);
+    const text = words.slice(0, words.lastIndexOf('. ') + 1);
+    assert.deepEqual(await read({ words, places: true }, says('call', 'Hanna')), { ...asks(hanna, thomas), text }, words);
+    assert.deepEqual(await read(words, says('call', 'Hanna')), { kind: 'more' }, words);
+    assert.deepEqual(await read({ words, final: true }, says('call', 'Hanna')), { kind: 'request', text: words });
     assert.deepEqual(await read({ words, amid: true }, says('call', 'Hanna')), { kind: 'more' });
   }
   assert.deepEqual(await read('No, wait, Hanna.', says('call', 'Hanna')), asks(hanna), 'the order itself was not heard');
@@ -483,13 +491,25 @@ test('a "no" or a "wait" behind the answer to a question back takes it back: nob
   }
   assert.deepEqual(await read({ words: 'Hanna. No.', places: true, asked: { action: 'call', among: ['c-thomas'] } }, says('call', 'Hanna')), { kind: 'ask', action: 'call', among: [hanna] }, 'somebody the question was not about');
   const one = { action: 'call' as const, among: ['c-thomas'] };
+  for (const asked of [one, { ...one, action: 'tell' as const, text }]) {
+    for (const words of ['Yes, Thomas. Wait.', 'Ja, Thomas. Moment.', 'Thomas. Wait.', 'Okay, Thomas, wait.']) {
+      assert.deepEqual(await read({ words, places: true, asked }, says(asked.action, 'Thomas')), { ...asked, kind: 'ask', among: [thomas] }, `${asked.action}: ${words}`);
+    }
+    assert.deepEqual(await read({ words: 'Okay, Thomas, stop.', places: true, asked }, says(asked.action, 'Thomas')), { kind: 'stop' });
+    assert.equal((await read({ words: 'Yes, Thomas.', places: true, asked })).kind, asked.action === 'tell' ? 'send' : 'call');
+  }
   for (const words of ['Yes. Wait.', 'Ja, lass.', 'Ja. Moment.', 'Okay, stop.']) assert.notEqual((await read({ words, places: true, asked: one }, says('call', 'Thomas'))).kind, 'call', words);
   for (const words of ['Yes.', 'Ja, bitte.', 'Yes, Thomas.']) assert.deepEqual(await read({ words, places: true, asked: one }), { kind: 'call', ...thomas }, words);
 });
 
 test('a note beside a call that was given up is never lost: a phone that can give it back keeps it, an older one asks nothing', async () => {
   const asks = { kind: 'ask', action: 'call', among: [{ conversationId: 'c-thomas', name: 'Thomas' }] }, call = says('call', 'Thomas');
-  for (const words of ['Buy milk. Call Thomas. No.', 'Call Thomas. No. Buy milk.', 'Milch kaufen. Ruf Thomas an. Nein.', 'Kup mleko. Zadzwoń do Thomasa. Nie, zostaw.']) {
+  const words = 'Call Thomas. Never mind. Buy milk.';
+  const marked = says('call', 'Thomas', { back: [{ at: 3, text: 'Call Thomas. ' }, { at: 2, text: 'Never mind. ' }] });
+  assert.deepEqual(await read({ words, places: true }, marked), { ...asks, text: 'Buy milk.' });
+  assert.deepEqual(await read(words, marked), { kind: 'more' });
+  assert.deepEqual(await read({ words, final: true }, marked), { kind: 'request', text: words });
+  for (const words of ['Buy milk. Call Thomas. No.', 'Call Thomas. No. Buy milk.', 'Call Thomas. No, buy milk.', 'Milch kaufen. Ruf Thomas an. Nein.', 'Kup mleko. Zadzwoń do Thomasa. Nie, zostaw.']) {
     assert.deepEqual(await read({ words, places: true }, call), { ...asks, text: words }, words);
     assert.deepEqual(await read(words, call), { kind: 'more' }, `${words}: an older phone would lose it over the question`);
     assert.deepEqual(await read({ words, final: true }, call), { kind: 'request', text: words }, `${words}: and it goes back whole`);

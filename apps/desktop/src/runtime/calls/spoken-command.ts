@@ -201,13 +201,13 @@ async function commandOf(s: S, input: SpokenInput, chats: readonly ConversationS
     const named = target ? own.findLastIndex((piece) => heardNames(plain(piece), [target]).length > 0) : 0;
     const ahead = untaken(before || after ? pieces(before) : own.slice(0, Math.max(0, named)), own.length, back);
     const words = plain(ahead).filter((word) => !FILLER.has(word)).length;
-    return words > 1 || (words && ENDS.test(ahead)) ? `${ahead} ${untaken(behind, behind.length, back)}`.trim() : '';
+    return [words > 1 || (words && ENDS.test(ahead)) ? ahead : '', untaken(behind, behind.length, back)].join(' ').trim();
   };
   /** … beside a question back, which nobody may answer: the phone keeps these words then. "The tiles come tomorrow. Call Thomas. No, klar." lost them (24.12.2026). An older phone could not give them back, so there nothing is asked. All of them, when the order itself says more than to call (saysMore). */
   const keptBy = (text: string, reading: SpokenReading, target?: CallTarget, others: readonly CallTarget[] = []) => {
-    const own = pieces(text), among = target ? [target] : [];
-    const from = own.findLastIndex((piece) => heardNames(plain(piece), among).length > 0), order = orderForDraft(own, Math.max(0, from));
-    return !reading.back && (!order || saysMore(order, [...among, ...others])) ? text : keptOf(text, reading, target);
+    const own = pieces(text), among = target ? [target] : [], kept = keptOf(text, reading, target);
+    const from = own.findLastIndex((piece) => heardNames(plain(piece), among).length > 0), order = orderForDraft(own, Math.max(0, from), kept);
+    return !reading.back && (!order || saysMore(order, [...among, ...others])) ? text : kept;
   };
   /** The call the model is sure of – unless nobody can hear which of two was meant. What they are to be told stays on the phone: "Call Thomas and tell him that the offer is ready." */
   const callOf = (target: CallTarget, reading: SpokenReading, text: string): SpokenCommand => {

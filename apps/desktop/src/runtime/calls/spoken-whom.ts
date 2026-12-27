@@ -259,7 +259,8 @@ export function refused(target: CallTarget, asked: readonly CallTarget[], all: r
   };
   const others = heardNames(said, all.filter((one) => one !== target)).map((hit) => hit.target), left = others.filter((one) => !turnedDown(one));
   /** A "ne" that ends the words asks for a nod: "Ruf ihn an, ne?" Behind a yes "sein Handy" is his, and a "wait" at the end takes it back. */
-  const no = (word: string, n: number): boolean => (NO_ANSWER.test(word) && !(word === 'ne' && n > 0 && n === said.length - 1) && !(yes && /^[dms]ein$/.test(word))) || NOT.test(word) || (yes && n > 0 && n === said.length - 1 && /^(wait|warte|moment|lass|stopp?)$/.test(word));
+  const no = (word: string, n: number): boolean => (NO_ANSWER.test(word) && !(word === 'ne' && n > 0 && n === said.length - 1) && !(yes && /^[dms]ein$/.test(word))) || NOT.test(word);
+  if (said.length > 1 && (yes || parts.at(-1)?.length === 1) && /^(wait|warte|moment|lass|stopp?)$/.test(said.at(-1) ?? '')) return left;
   if (GIVES_UP.test(said.join(' ')) && !(instead && asksToRing(said))) return left;
   if (lone && !said.some(no) && parts.some((part) => OTHER_ONE.test(part.slice(0, part.findLastIndex((word) => !small(word) && !calling(word) && !POLITE.test(word)) + 1).join(' ')))) return left;
   // somebody the question was not about, and no word sounds like their name: "Ja, die andere." about Thomas rang Builder, sure 0.99
