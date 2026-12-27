@@ -54,6 +54,12 @@ export interface AcceptDeps {
   timezone?(): string | undefined;
 }
 
+// Only Keep or a confirmation can settle a device already on hold. Check again at delivery:
+// a reply may be requested again after the original Accept, without storing another row.
+function refuseHeld(numbers: Numbers, entry: DeviceEntry | undefined): void {
+  if (entry && entry.removedAt === undefined && numbers.held?.(entry)) throw new WorkforceError('forbidden', 'This device is on hold. Check it in Settings › Devices.');
+}
+
 /** Accept: the new device stored here, numbered and certified; returns the grant for it. */
 export async function acceptDevice(deps: AcceptDeps, accepted: Accepted): Promise<Record<string, unknown>> {
   await deps.company.keys.ready(); // 5.1.7: a stored key the keychain was slow to open is loaded again first
@@ -66,6 +72,7 @@ export async function acceptDevice(deps: AcceptDeps, accepted: Accepted): Promis
   const listed = numbers.deviceByKey(info.pub);
   const removal = deps.company.state.removals().find((one) => one.key === info.pub);
   refuseGone(info.kind, listed, removal);
+  refuseHeld(numbers, listed);
   const left = Math.max(removal?.at ?? 0, listed?.removedAt ?? 0); // a phone's new pairing is dated later, so that it brings the phone back on every PC (company/rules.ts bringsBack)
   // a device that joins again takes its old place, and only as the person Accept named; a phone that left has none any more
   if (listed && listed.removedAt === undefined && listed.user !== accepted.user) throw new WorkforceError('conflict', 'This device already belongs to someone else in the company. Ask again under that name.');
@@ -204,6 +211,7 @@ export function grantFor(deps: GrantDeps, key: string, ref: string): Record<stri
   const entry = numbers?.deviceByKey(key);
   const owner = entry ? numbers!.user(entry.user) : undefined;
   if (!numbers || !companyKey || !entry || entry.removedAt !== undefined || !owner) throw new WorkforceError('unavailable', 'This device has no number or company key here yet.');
+  refuseHeld(numbers, entry);
   return { ...grantOf(deps, companyKey, {
     cert: deps.company.certFor(entry.n, entry.user, key),
     row: deps.company.sign({ device: rowDeviceOf(entry, ref), user: rowUserOf(owner) }),

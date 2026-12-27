@@ -1,4 +1,4 @@
-// Words for a device on hold in Settings › Devices. The company decides whether it may be kept.
+// Owns: words for a device on hold in Settings › Devices. The company decides whether it may be kept.
 
 import type { Device } from '../../shared/model/devices.ts';
 
