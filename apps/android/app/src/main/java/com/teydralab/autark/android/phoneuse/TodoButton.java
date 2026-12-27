@@ -4255,7 +4255,8 @@ final class TodoButton {
         boolean dark = guarded(), on = !closed && Hotword.on(service);
         UseLink pc = UseLink.linked();
         boolean darkToo = dark && Hotword.locked(service), reached = pc != null && pc.reachable();
-        if (wake != null && !wakeTake && (wakeDark != dark || wakeAny != Hotword.anyVoice(service, dark))) stopWake(); // locked or unlocked meanwhile: the other ear
+        boolean proving = wake != null && !wakeTake && wake.proving(); // it says so itself when that is over
+        if (wake != null && !wakeTake && !proving && (wakeDark != dark || wakeAny != Hotword.anyVoice(service, dark))) stopWake(); // locked or unlocked meanwhile: the other ear
         AudioManager audio = service.getSystemService(AudioManager.class);
         boolean calling = audio != null && audio.getMode() != AudioManager.MODE_NORMAL;
         if (micWatch.call(calling)) wakePace.free(); // a call is over: the microphone is there again
@@ -4265,7 +4266,7 @@ final class TodoButton {
         if (interactive) wakeRest.there(seen, SystemClock.uptimeMillis(), "the screen is on");
         else if (calling || wakeTake || micBusy()) wakeRest.activity(seen);
         boolean left = state.may() && !interactive;
-        if (left && wakeRest.rests(seen, SystemClock.uptimeMillis())) state = WakeWhen.RESTS;
+        if (left && !proving && wakeRest.rests(seen, SystemClock.uptimeMillis())) state = WakeWhen.RESTS;
         wakeSense.on(left && state != WakeWhen.RESTS);
         // the switch off, a new screen-on or Autark coming to the front start the pause anew: it tries at once
         if (wakeSeenDark && !dark) wakePace.free();
@@ -4292,7 +4293,7 @@ final class TodoButton {
         boolean gap = opening || state == WakeWhen.BUSY || wake == null && wakePace.soon(now); // from a take's microphone to the listener's no other one is open, nor from a lost one to its next try
         boolean hold = wakePace.holds(now, reached, gap) && would;
         wakeAlarm.at(wakePace.rings(now, would && !gives)); // the listener's own microphone keeps the processor on, and the link tries by itself; without it the alarm is the way back, also during a take
-        long next = wakeLook.next(now, on || summoned && root != null, inUse() || news || calling || opening || wakeTake || micBusy(), Math.min(wakePace.due(now), left ? wakeRest.due(now) : Long.MAX_VALUE));
+        long next = wakeLook.next(now, on || summoned && root != null, inUse() || news || calling || opening || proving || wakeTake || micBusy(), Math.min(wakePace.due(now), left ? wakeRest.due(now) : Long.MAX_VALUE));
         main.removeCallbacks(wakeCheck); // a listener that ended above asked for a look of its own
         if (next != WakeLook.NONE) main.postDelayed(wakeCheck, next);
         if (hold) stayAwake(next + 2 * WakeLook.CHECK_MS); else letSleep();
@@ -4379,7 +4380,7 @@ final class TodoButton {
     private void listen() {
         Hotword.follow(service); // the service may have lost the microphone type meanwhile (a new process)
         boolean dark = guarded();
-        WakeWord listener = Hotword.listener(service, dark);
+        WakeWord listener = Hotword.listener(service, dark, language());
         wakeDark = dark;
         wakeAny = Hotword.anyVoice(service, dark);
         // both come from the microphone's thread: a listener that was stopped meanwhile has nothing to say any more
@@ -4447,7 +4448,7 @@ final class TodoButton {
         if (root != null && !service.dark()) wakeLight(); // under the cover the phone lies there dark
         wakeTake = true;
         wakePace.heard();
-        wakeRest.activity(SystemClock.elapsedRealtime());
+        wakeRest.there(SystemClock.elapsedRealtime(), SystemClock.uptimeMillis(), "the words were heard"); // not activity(): the look at them may have outlasted the time
         if (dark) { wakeDictate(); return; } // by voice alone: no panel on a locked phone
         if (look != Look.PANEL || !wakePanel || writes()) wakeFrom = dodging && !place.getBoolean("tab", false) ? Look.DOT : look;
         main.postDelayed(wakeLate, WAKE_MS);
