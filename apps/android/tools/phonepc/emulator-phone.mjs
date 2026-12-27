@@ -10,7 +10,7 @@ import { execFileSync } from 'node:child_process';
 import { writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { adb, APP, asRoot, Cable, look, Page, quoted, root, run, screenSize, shell } from './emulator-page.mjs';
-import { lastHang, mainThread } from './emulator-anr.mjs';
+import { lastHang, mainThread, ownThreads } from './emulator-anr.mjs';
 import { clip, rpcTo, sleep } from './stand-in.mjs';
 
 const ACTIVITY = `${APP}/com.teydralab.autark.android.MainActivity`;
@@ -151,17 +151,16 @@ export class EmulatorPhone {
   async frozen() {
     return lastHang(await look("logcat -d -v threadtime -s ActivityManager | grep -E 'Dumping to /data/anr/|ANR in |PID:'", 15_000), APP);
   }
-  /** Save the main thread of this hang, not the newest file in /data/anr (which may be the launcher). */
+  /** What the main thread did in this hang, not in the newest file of /data/anr (which may be the launcher's); all threads of the app go to a file. */
   async whereItStood(hang) {
     hang ??= await this.frozen();
     if (!hang) return 'none';
     if (!hang.file || !hang.pid) return 'hang logged without its file or pid';
     const report = await look(`cat ${quoted(hang.file)}`, 15_000).catch(() => '');
-    const stack = mainThread(report, APP, hang.pid);
+    const own = ownThreads(report, APP, hang.pid), stack = mainThread(report, APP, hang.pid);
     const name = path.basename(hang.file);
-    if (!stack) return `${name}: no matching main thread for pid ${hang.pid}`;
-    writeFileSync(path.join(this.out, `${name}.txt`), `${hang.line}\n${stack}\n`);
-    return `${name}\n${clip(stack, 3000)}`;
+    if (own) writeFileSync(path.join(this.out, `${name}.txt`), `${hang.line}\n${own}\n`);
+    return stack ? `${name}\n${clip(stack, 3000)}` : `${name}: no matching main thread for pid ${hang.pid}`;
   }
   /** The process numbers of the phone's Linux. */
   async linux() { return (await look("ps -A -o PID,ARGS | grep -E '[p]root|[r]untime-cli'")).split('\n').map((line) => /^\s*(\d+)/.exec(line)?.[1]).filter(Boolean); }

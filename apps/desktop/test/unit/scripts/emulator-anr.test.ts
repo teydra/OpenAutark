@@ -3,7 +3,7 @@
 
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { lastHang, mainThread } from '../../../../android/tools/phonepc/emulator-anr.mjs';
+import { lastHang, mainThread, ownThreads } from '../../../../android/tools/phonepc/emulator-anr.mjs';
 
 const APP = 'com.teydralab.autark.android.phonepc', OTHER = 'com.google.android.apps.nexuslauncher';
 const file = '/data/anr/anr_2026-12-25-10-57-35-204';
@@ -38,6 +38,13 @@ test('keeps the frames of the main thread, neither the whole report nor just the
   assert.equal(mainThread(report, APP, '5986'), expected);
   assert.equal(mainThread(report.replace('\n\n"drawing"', '\n"drawing"'), APP, '5986'), expected);
   assert.equal(mainThread(report.split('\n\n"drawing"')[0]!, APP, '5986'), expected);
+});
+
+test('the file gets every thread of the app that hung, and nothing of the other processes', () => {
+  const all = ownThreads(report + '\n' + report.replace(APP, OTHER).replaceAll('5986', '1234').replace('unrelated', 'the launcher'), APP, '5986');
+  assert.ok(all?.startsWith(header) && all.includes(thread) && all.endsWith('"drawing" tid=2\n  unrelated'), all);
+  assert.equal(ownThreads(report, APP, '1234'), undefined);
+  assert.equal(ownThreads(report, OTHER, '5986'), undefined);
 });
 
 test('wrong pid, missing pid, another app, a bystander or a main thread without frames are not evidence', () => {

@@ -28,14 +28,20 @@ export function lastHang(log, app) {
   return last;
 }
 
-/** Just the main thread, never the other processes in the report. An app among the bystanders is not the one that hung. */
-export function mainThread(report, app, pid) {
+/** The process that hung with all its threads: when the main one waits for another, only that other one says why.
+ * Never the other processes in the report. An app among the bystanders is not the one that hung. */
+export function ownThreads(report, app, pid) {
   const header = /^----- pid (\d+) at .+ -----$/m.exec(report);
   if (!header || header[1] !== pid) return;
   const first = report.slice(header.index + header[0].length).split(/^----- (?:end|pid) /m, 1)[0];
-  if (/^Cmd line: (.+)$/m.exec(first)?.[1] !== app) return;
-  const start = first.search(/^"main" /m);
+  return /^Cmd line: (.+)$/m.exec(first)?.[1] === app ? header[0] + first.trimEnd() : undefined;
+}
+
+/** Just its main thread, for the log. */
+export function mainThread(report, app, pid) {
+  const own = ownThreads(report, app, pid) ?? '';
+  const start = own.search(/^"main" /m);
   if (start < 0) return;
-  const stack = first.slice(start).split(/\n(?:\n|")/, 1)[0].trimEnd();
-  return stack.includes('\n') ? [header[0], 'Cmd line: ' + app, stack].join('\n') : undefined;
+  const stack = own.slice(start).split(/\n(?:\n|")/, 1)[0].trimEnd();
+  return stack.includes('\n') ? [own.split('\n', 1)[0], 'Cmd line: ' + app, stack].join('\n') : undefined;
 }
