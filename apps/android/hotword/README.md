@@ -41,21 +41,25 @@ used to measure only. Not measured: a phone's battery, and a real voice in a rea
 ### The rest: a phone nobody is at
 
 Listening day and night took 1 to 1.2 % of the battery an hour on the owner's phone with its screen off, 0.2 % without it (25.12.2026).
-So a dark phone on its battery listens on for 15 minutes after somebody was last there, and then rests (`WakeRest`): the
-microphone is closed, and "Hey Autark" has no alarm and no wake lock of its own. **In a rest it hears nothing.** That is on purpose: whoever
-wants to be heard presses the power button, and always knows whether it listens.
+So a dark phone listens on for 30 minutes after somebody was last there, and then rests (`WakeRest`): the microphone is closed, the
+motion sensors are off, and "Hey Autark" has no alarm and no wake lock of its own. **In a rest it hears nothing, and only turning the
+screen on ends it.** That is on purpose: whoever wants to be heard presses the power button, and always knows whether it listens. The
+time is fixed, on the charger too; the bubble's settings only name it.
 
-Somebody is there, and it listens for the whole time anew, when the screen goes on, the phone is lifted or carried where it has the sensors for it
-(`WakeSense`: Android's wake-up tilt sensor and its significant motion, which work while the processor sleeps), it is plugged in or unplugged,
-the words were heard, or a call, a take or a question of Autark's is under way. Sound in the room is nobody, and so are music, another app's recording and
-Autark working for the PC. On the charger it always listens. The bubble's settings have one row for the time: 15 minutes, 30 minutes, 1 hour, always.
+While it still listens, the 30 minutes start anew when the phone is moved, carried or shaken where it has the sensors for it
+(`WakeSense`: Android's wake-up tilt sensor and its significant motion, which work while the processor sleeps, and the acceleration
+sensor), when the words were heard, and during a call or a take of Autark's. Sound in the room is nobody, and so are music, another
+app's recording and the charger. Autark working for the PC counts only where it turns the screen on.
 
-The time is the clock's, which goes on while the processor sleeps. What can be read as a state (screen, charger, call, take) is read
-at each look and not only told by its event, and during a rest there is a look every 10 s that the processor is awake anyway: a missed
-broadcast does not leave the phone deaf. The power button and the cable bring it back at once. A lift takes a moment longer, because
-the tilt sensor averages over about 2 seconds, and carrying takes some steps. Not every phone has that sensor: without it the bubble's
-row and the notice name only the power button. The log says which sensors the phone gave.
-The phone's log has a line when a rest begins and one when it ends: why, how long, and how much of it the processor slept.
+The time is the clock's, which goes on while the processor sleeps. Whether the screen is on is read at each look and not only told by
+its event, and during a rest there is a look every 10 s that the processor is awake anyway: a missed broadcast does not leave the phone
+deaf. The power button brings it back at once, also with a press so short that the screen is dark again before the next look. The log
+says which sensors the phone gave.
+Words the phone kept because no PC was there (`LaterTake`) are no reason to end a rest or to look for the PC in it: they only become
+entries that the person sends or deletes by hand (or, with no room for an entry, a recording in the draft), and whoever does that has
+the phone in hand, which ends the rest.
+The phone's log has a line when a rest begins and one when it ends: why, how long, and how much of it the processor slept. A rest also
+ends, with its line, when none is due any more: "Hey Autark" switched off, no company linked, or the service gone.
 
 Not measured yet: what the rest takes from the battery on a real phone.
 
