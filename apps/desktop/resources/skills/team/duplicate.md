@@ -3,7 +3,7 @@ description: "I open this when the person or the team menu's \"Duplicate…\" as
 ---
 
 <!--
-minApp: 0.3.75
+minApp: 0.3.76-beta.11
 -->
 
 # Duplicate an agent
@@ -21,6 +21,12 @@ this page is the whole feature, so the copy is as good as I make it.
    different. `name`: the first name the person gave; without one I leave
    it out and the copy gets a free first name. The result shows the copy's `system.path` - its folder is the directory
    around it. From there the copy's SYSTEM.md is its own.
+   **Its layout:** I read `agentInstructions` in `wf call agents.prompt '{"agentId":"<original id>"}'`. For `level: "agent"` with no problem and
+   `"agent"` in `levels`, I give the copy that `text` (even when empty) with `wf call agents.setText` on its new id,
+   `id: "instructions"`. I keep placeholders as written, not the filled prompt. An inherited layout stays
+   inherited; if the original's own layout cannot be copied, I name that difference.
+   When sharing an agent outside the company, I leave out company files (`prompts/includes/`), filled prompts
+   and turn history (`context.md`). I check even the layout itself for private text before it goes along.
 3. **I copy the skills** in a terminal (`cp -r` / `Copy-Item`): the original's `skills/` into the copy's folder, with the
    name replaced there too. `agent.json` stays as the hire wrote it: the original's holds its id, name and home
    project. The app picks the files up within a second.

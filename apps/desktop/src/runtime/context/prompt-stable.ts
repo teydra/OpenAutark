@@ -5,7 +5,7 @@
 // (SYSTEM.md, the company page, a name or role), a new Autark or a signed text from GitHub (texts/service.ts). Each section
 // has a fixed name (stableSections); a change to me, an own "How I work" or the company page starts a session fresh
 // (agents/session-key.ts), a changed Autark text reaches a running session as changed lines (agents/stable-delta.ts).
-// A company template (instructions.ts) instead puts those bodies in its own order. Its rendered result
+// An agent or company template (instructions.ts) instead puts those bodies in its own order. Its rendered result
 // is one section: a change to any included text starts a fresh session; an omitted body has no effect.
 // Deterministic: the same inputs give byte-identical text.
 // Owns: the section names, their order, the placeholder values of own texts from before.
@@ -24,7 +24,7 @@ import { STANDARD, standardHow, withChatTool } from '../org/standard.ts';
 import { chatToolOn } from '../agents/chat-tool.ts';
 import { ownHowIWork } from '../org/system-parts.ts';
 import { securityOf } from '../../shared/model/system.ts';
-import { composeInstructions, instructions } from './instructions.ts';
+import { composeInstructions, effectiveInstructions } from './instructions.ts';
 import { companyPage } from './company-page.ts';
 
 const MAX_REPORTS = 15;
@@ -92,7 +92,7 @@ function howSection(services: RuntimeServices, templates: PromptTemplates, agent
 export interface StableSection { name: string; text: string; own?: string; standard?: string }
 
 /** The stable prompt's non-empty sections in reading order; joined by a blank line they are the system prompt (context/service.ts). */
-export function stableSections(services: RuntimeServices, templates: PromptTemplates, input: { agent: Agent; mode: ModeInfo; route: RouteDecision; split?: boolean }, master = instructions(templates)): StableSection[] {
+export function stableSections(services: RuntimeServices, templates: PromptTemplates, input: { agent: Agent; mode: ModeInfo; route: RouteDecision; split?: boolean }, master = effectiveInstructions(templates, input.agent.id)): StableSection[] {
   const { agent } = input;
   const values = identityValues(services, agent);
   const own = ownHowIWork(safe(() => coreInstructions(services, agent), ''));

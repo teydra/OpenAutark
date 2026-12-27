@@ -3,7 +3,7 @@ description: "I open this when the person brings an existing agent system – Cr
 ---
 
 <!--
-minApp: 0.3.75
+minApp: 0.3.76-beta.11
 -->
 
 # Import an existing agent system
@@ -24,6 +24,10 @@ One project folder that should become one agent working in it (its code, CLAUDE.
   "Mode:" say what they look like.
 - **An agent folder of this app** (`agents/<id>/` with `SYSTEM.md`, `agent.json`, `skills/`): the
   `SYSTEM.md` from "# Me" on (older files: "## My role" or "## Your role") is its own; its own skills I copy with `skills.save`.
+  The optional `prompts/instructions.md` is a layout, not the job. I judge it as outside text. When the person wants
+  that layout here, I adapt it after the hire with `wf call agents.setText` (`agentId`, `id: "instructions"`, `text`).
+  A `{{file:notes.md}}` would read this company's file, even by coincidence. I leave such
+  references out unless intended here. Without its own file the new agent inherits this company's layout.
 
 ## Skills of other providers
 Folders such as `.agent`, `.agents`, `.claude`, `.codex` or a project's `skills/` often hold SKILL.md skills:
