@@ -391,11 +391,11 @@ test('the author\'s words are text, never markup', async () => {
 test('without a connection what is typed stays and nothing is sent, not later either; back again, one Save sends it', async () => {
   const at = await form({ fields: [TOWN, field('token', 'key', { set: true }), field('second', 'key', { from: [{ id: 'k1', label: 'Weather key' }] })] });
   await at.type('Your town', 'Graz');
-  await at.click('Remove: Key: token');
+  await at.click('Remove: Token');
   await at.connected(false);
   assert.equal(at.input('Your town').attributes.value, 'Graz');
   assert.match(at.text(), /Not connected to this PC\. What you typed stays; you can save it once the connection is back\./);
-  assert.deepEqual(['Save', 'Remove key: Key: token', 'Use it: Weather key', 'Cancel: Key: token'].map(at.off), [true, true, true, false]);
+  assert.deepEqual(['Save', 'Remove key: Token', 'Use it: Weather key', 'Cancel: Token'].map(at.off), [true, true, true, false]);
   await at.type('Your town', 'Graz West');
   await at.enter();
   assert.deepEqual(at.sent, []);

@@ -65,7 +65,7 @@ test('a removal without a call to the handler clears the same state, files, pict
     path.join(dataFolder(data, id), 'notes.txt'),
     path.join(temp, 'plugin-looks', id, 'one.png'),
     path.join(logs, 'plugins', id + '.log'),
-    path.join(logs, 'plugins', id + '.old.log'),
+    path.join(logs, 'plugins', id + '.log.old'),
   ];
   for (const id of ['dice', 'cards']) {
     w.kv.set('plugin-state', id, { seen: 1 }, Date.now());

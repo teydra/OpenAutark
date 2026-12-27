@@ -159,7 +159,7 @@ test('Install first shows what it can access; with a program nothing goes on bef
 
 test('what it asks to be filled in stands in the question, with what happens to a key; an update says what is new', async () => {
   const asks = [{ words: 'your town' }, { words: 'from your account at example.com', key: true as const }];
-  const at = await page({ list: [], store: () => answer([offered('tides', { program: true })]), install: [look({ program: true, ask: true, asks })] });
+  const at = await page({ discover: true, list: [], store: () => answer([offered('tides', { program: true })]), install: [look({ program: true, ask: true, asks })] });
   await at.click('Install Tides');
   assert.match(at.text(), /It asks you for: "your town", a key "from your account at example\.com"\.Autark keeps the key encrypted, .*The program can use it and send it anywhere\./);
   const update = { grew: [], changes: REPO, changedHere: 0 };
