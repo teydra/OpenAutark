@@ -78,6 +78,18 @@ export function closes(words: string, draft = false): boolean {
   return asksToRing(said.slice(from)) && (UNSPACED.test(said[from] ?? '') || said.length > COMMAND_WORDS || said.some((word, i) => i > 0 && asksToRing([word]) && said.slice(0, i).some((one) => !FILLER.has(one))));
 }
 
+/** What an order to send points with, German and English. */
+const POINTS = new Set(['it', 'that', 'this', 'my', 'es', 'ihn', 'mir', 'meine', 'meinen', 'meiner', 'in', 'into', 'onto', 'on', 'zu', 'zur', 'zum', 'auf', 'ab', 'off', 'out', 'away']);
+/** The word that makes the tasks the place to send to. Without one, "me" or a list makes the words content: "send me the task list". */
+const TOWARDS = new Set(['to', 'in', 'into', 'onto', 'on', 'zu', 'zur', 'zum', 'an', 'auf']);
+
+/** An order to send to the tasks and nothing to send: "send to task" on its own is no task of those words. */
+export function bareOrder(words: string): boolean {
+  const said = plain(words);
+  const towards = said.findIndex((word) => TOWARDS.has(word));
+  return said.length <= COMMAND_WORDS && said.some(sends) && said.some(tasks) && (towards >= 0 ? said.findLastIndex(tasks) > towards : !said.some((word) => word === 'me' || word === 'mir' || word.startsWith('list'))) && said.every((word) => sends(word) || tasks(word) || TOWARDS.has(word) || FILLER.has(word) || POINTS.has(word));
+}
+
 const PURPOSE = 'spoken closing';
 const LEAN_MS = 7_000;
 /** Asked once more when no answer came by then: nearly every answer is there (p95 3.7 s, 24.12.2026). */
@@ -180,7 +192,9 @@ export function closingModel(s: RuntimeServices, plan: typeof leanCodex = leanCo
       }
       const left = ask.by - s.clock.now();
       if (left < LEAST_MS || !s.decisions.available()) return undefined;
-      const answer = await helper({ ...question, purpose: 'decision', prompt: input, deadlineMs: left, signal: AbortSignal.timeout(left), allowPaid: false });
+      // Left to itself the router takes the cheapest model for such a question, and its answer would not count below: the order was never heard.
+      const weak = s.catalog.list().map((model) => model.id).filter((id) => !strong(id));
+      const answer = await helper({ ...question, purpose: 'decision', prompt: input, deadlineMs: left, signal: AbortSignal.timeout(left), allowPaid: false, exclude: weak });
       return s.clock.now() < ask.by && strong(answer.by) ? closingOf(answer.structured === undefined ? answer.text : JSON.stringify(answer.structured), ask) : undefined;
     } catch {
       s.log.warn('the end of spoken words not read by a model');
