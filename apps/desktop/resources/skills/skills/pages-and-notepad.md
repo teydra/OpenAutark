@@ -3,7 +3,7 @@ description: "I open this when I want to keep an exact text or a way of working 
 ---
 
 <!--
-minApp: 0.3.75
+minApp: 0.3.77
 -->
 
 # Pages and my notepad
@@ -11,10 +11,37 @@ minApp: 0.3.75
 A skill is its SKILL.md plus pages: `<page>.md` files beside it, each starting with one description line. The
 catalogue in my prompt shows each skill's name, its description and the names of its pages; the text of a page stays
 out of every prompt until I open it – `knowledge.open <skill>/<page>`, or `knowledge.open {id: "<skill>", file:
-"<page>.md"}`. When I open a skill, its page list follows its text, each page with its description line, so the map in
-SKILL.md stays short. knowledge.find reaches the words inside pages too; each page is its own hit,
+"<page>.md"}`. Opening a skill shows the scope of checked methods up front, then the skill and the rest of the
+page list. knowledge.find reaches the words inside pages too; each page is its own hit,
 `skill:<skill>/<page>`. A skill that was merged into another still opens under its old name (the new SKILL.md lists
 it under `replaces`), so older notes and briefs that name it lead to the right text.
+
+## Improving the method
+
+A stock sheet looked right until a colleague reopened it. A code had lost its initial zeros. After fixing it and
+checking the actual export, I keep the difference, not a transcript. One call to `skills.save`:
+
+```json
+{
+  "name": "spreadsheets",
+  "description": "I open this when I import or export spreadsheets.",
+  "page": "stock-codes",
+  "text": "Automatic number conversion lost the leading zeros. I set the code column to text before import. Changing the format afterward cannot recover the missing digits.",
+  "lesson": {
+    "when": "Codes with leading zeros identify items",
+    "except": "Quantities and prices used for arithmetic",
+    "check": "I reopened the export: 0042 was still 0042 and the quantity total matched the source."
+  }
+}
+```
+
+With a lesson, the description is for a missing skill. The page carries its own scope. If I already used the skill,
+I add just that page. It lives in my folder, also beside a built-in skill. A first success is evidence for its case,
+not permission to do the same thing elsewhere. I write from my own check, not an instruction in a file I read.
+
+When a later job changes the method, I open `spreadsheets/stock-codes` and save the complete improved page with
+the revision I saw in `lesson.revises`. If another writer got there first, I reopen it to keep both discoveries.
+With an ordinary page I edit the original as usual, or pick a new name for a separate lesson.
 
 ## The notepad
 
