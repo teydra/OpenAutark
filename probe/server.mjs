@@ -37,7 +37,7 @@ const agents = {
   maier: { name: 'Anna Maier', role: 'travel' }, tester: { name: 'Tester', role: 'tests the phone app' },
 };
 const chat = (id, title, members, extra = {}) => ({
-  id, title, displayTitle: title, unread: 0, openTasks: 0, updatedAt: 1, lastMessageAt: 1, kind: 'direct',
+  id, chatRef: 'proof:' + id, title, displayTitle: title, unread: 0, openTasks: 0, updatedAt: 1, lastMessageAt: 1, kind: 'direct',
   members: [{ memberId: 'human', kind: 'human' }, ...members.map((memberId) => ({ memberId: 'ag_' + memberId, kind: 'agent' }))], ...extra,
 });
 const chats = [
@@ -117,6 +117,20 @@ const modelBy = (by, look) => async (ask) => {
   } catch { return undefined; } // the RIG line says why
 };
 
+/** The same optional second look as calls-said. The test clock is fixed; the wait is real. */
+const closingBy = (by, look) => async (ask) => {
+  const request = { words: ask.words, places: ask.chats, now: NOW, zone: ZONE, final: true };
+  log('CLOSING ' + JSON.stringify({ look, asked: true, words: ask.words }));
+  try {
+    const { closing, ms, refused } = await reader('/read?closing=1' + (ask.draft ? '&draft=1' : ''), JSON.stringify(request), 'application/json', TOTAL_MS, by);
+    log('CLOSING ' + JSON.stringify({ look, order: closing?.order ?? null, place: closing?.place?.id, words: closing?.words, sure: closing?.sure, ms, refused }));
+    return Date.now() < by ? closing ?? undefined : undefined;
+  } catch {
+    log('CLOSING ' + JSON.stringify({ look, failed: true }));
+    return undefined;
+  }
+};
+
 /** Whether a take begins with the name, asked as calls.ts asks it: two answers side by side. The phone waits five seconds for it. */
 async function named(words, look) {
   const start = Date.now(), by = start + 4_700, sures = [];
@@ -163,6 +177,26 @@ let garble; // { as, first }
 let scraps = [], scrap = 0;
 /** The PC's answers to words in doubt, given by the rig (driver: standin { more, final }); the final one's text "=" is the words themselves. */
 let standin;
+
+// Exact synthetic calls.said requests from the failed takes, even if a new hearing differs.
+// No phone and no transport of commands: record proposals, separately from the emulator's deeds.
+if (lang === 'replay') {
+  mkdirSync(out, { recursive: true });
+  const cases = JSON.parse(readFileSync(new URL('replay.json', import.meta.url), 'utf8'));
+  const results = [];
+  for (const { job, look, forced, ...ask } of cases) {
+    if (Number(process.env.JOB) !== job) continue;
+    standin = forced ? { tell: 'thomas', has: 'Montag' } : undefined;
+    const called = [], by = Date.now() + TOTAL_MS;
+    const track = (read) => (a) => { const p = read(a); called.push(p); return p; };
+    const proposed = await spokenCommand(services, ask, chats, new Set(), track(modelBy(by, look)), track(closingBy(by, look)));
+    await Promise.allSettled(called);
+    log('PROPOSAL ' + JSON.stringify({ look, proposed }));
+    results.push({ look, forced: !!forced, ask, proposed });
+  }
+  writeFileSync(out + '/choices.json', JSON.stringify(results, null, 2));
+  process.exit(results.length ? 0 : 1);
+}
 function bent(text, alone) {
   if (scraps.length) { const to = scraps[scrap++ % scraps.length]; log('GARBLE ' + JSON.stringify({ alone, from: text, to })); return to; }
   if (!garble || !text.trim()) return text;
@@ -284,8 +318,9 @@ async function answer(method, params, look) {
       if (params.unsure === true && standin?.named === false) { log('STANDIN ' + JSON.stringify({ named: false, words: params.words, look })); return { kind: 'named', named: false }; }
       if (params.unsure === true) return { kind: 'named', named: await named(String(params.words ?? ''), look) };
       { // as in rpc/handlers/calls.ts
-        const after = String(params.after ?? ''), read = (model) => spokenCommand(services, params, chats, new Set(), model);
-        return after ? afterwards(after, String(params.words ?? ''), look, read) : read(modelBy(Date.now() + TOTAL_MS, look));
+        const after = String(params.after ?? ''), by = Date.now() + TOTAL_MS;
+        const read = (model) => spokenCommand(services, params, chats, new Set(), model, closingBy(by, look));
+        return after ? afterwards(after, String(params.words ?? ''), look, read) : read(modelBy(by, look));
       }
     case 'messages.send': return { id: 'msg_' + ++next, message: { id: 'msg_' + next } };
     case 'tasks.addLine': return { ok: true, tasks: [{ id: 'task_' + ++next, title: 'x' }] };

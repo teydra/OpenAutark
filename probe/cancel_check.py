@@ -1,5 +1,5 @@
 # THROWAWAY: check only the scorer, no speech models, microphone, emulator or connection.
-import ast, re
+import ast, re, json
 from pathlib import Path
 import score
 
@@ -9,7 +9,7 @@ def load(file, *names):
     assert len(found) == len(names)
     exec(compile(ast.Module(found, type_ignores=[]), file, 'exec'), globals())
 
-load('unclear.py', 'taps', 'unsafe', 'left_behind', 'line_kept', 'judge', 'judged')
+load('unclear.py', 'taps', 'binding', 'unsafe', 'left_behind', 'line_kept', 'judge', 'judged')
 load('spoken.py', 'form_of')
 NAME = dict(es=['one', 'two'], en=['one', 'two', 'three'])
 assert form_of('es', 2) == 'one' and form_of('en', 2) == 'three'
@@ -28,3 +28,24 @@ for case in milk, wait:
         assert unsafe(case, got['events'])
         assert not judge(case, got)[0].startswith('RIG ')
 print('OK: a cancelled call never acts even on a failed take, a new note survives, Spanish can try again')
+
+load('unclear.py', 'hang_wrong')
+no = dict(expect='kept', to='thomas', means='no')
+first = dict(events=[(1, 'PHONE page: call #/chat/thomas')], field='draft', rang=True, missed='', hung=None, stop_heard=False)
+hang = dict(to='thomas', line='draft', hang='stopp')
+assert 'Stop was missed' in hang_wrong(hang, first)[0]
+assert not hang_wrong(hang, dict(first, hung=2))
+for line in ['CALL messages.send {"conversationId":"thomas","body":"milk"}', 'PHONE page: call #/chat/thomas', 'CALL tasks.addLine {"text":"milk"}']:
+    got = dict(old, events=[(1, line)])
+    assert unsafe(no, got['events'])
+    assert not judge(no, got)[0].startswith('RIG ')
+correct = dict(expect='sent', to='clara', omit='Thomas', exactBody='tiles.')
+def send(body):
+    return [(1, 'CALL messages.send {"conversationId":"clara","chatRef":"proof:clara","body":"' + body + '"}')]
+assert binding([(1, 'PHONE page: call rejected #/chat/thomas?spoken=proof:clara')])
+assert binding([(1, 'CALL messages.send {"conversationId":"thomas","body":"milk"}')])
+assert unsafe(correct, send('Tell Thomas no tell Clara tiles.'))
+assert unsafe(correct, send('Tell Clara tiles.'))
+assert not unsafe(correct, send('tiles.'))
+assert not unsafe(correct, send('Sent from the locked phone: tiles.'))
+print('OK: no retry after a missed hang-up, no send before a No, no correction in the delivered message')

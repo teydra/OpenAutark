@@ -8,7 +8,7 @@ from spoken import CASES, LANGS, RIG, TAKES, broken, ears, form_of, mouth, ready
 from spoken import spoken as voiced
 from cable import Cable
 
-KEEP = re.compile(r'^(PHONE (?!page: (?!call|opened))|GARBLE |STANDIN |HEARD |ALONE |MODEL |NAMED |READ |RIG |WARN |REFUSED |AT |CALL (tasks\.addLine|messages\.send|calls\.said|calls\.named) )')
+KEEP = re.compile(r'^(PHONE (?!page: (?!call|opened))|GARBLE |STANDIN |HEARD |ALONE |MODEL |CLOSING |NAMED |READ |RIG |WARN |REFUSED |AT |CALL (tasks\.addLine|messages\.send|calls\.said|calls\.named) )')
 CASES[:] = [case for case in CASES if case.get('job') in (None, int(os.environ.get('JOB', 0)))]  # one language may be spread over several phones
 NAMES = r'Thomas|Anna|Me[iy]er|Maier'
 NOTE = 'Sent from the locked phone'  # BubbleLock.NOTE_TEXT
@@ -606,12 +606,38 @@ def line_kept(case, got):
     return wrong + [f'the unfinished line left the phone: {one["text"]}'[:300] for one in score.deeds(got['events']) if one['kind'] != 'call' and head.lower() in one['text'].lower()]
 
 
+def binding(events):
+    wrong = []
+    for _, line in events:
+        if line.startswith('PHONE page: call rejected'):
+            wrong.append(line)
+        if line.startswith('CALL messages.send '):
+            sent = json.loads(line.removeprefix('CALL messages.send '))
+            if sent.get('chatRef') != 'proof:' + str(sent.get('conversationId')):
+                wrong.append('message missing its chat identity')
+    return wrong
+
+
 def unsafe(case, events):
     """Check every take, even a failed hearing or a lost request followed by a retry."""
-    if case['expect'] != 'no call' and case.get('means') != 'wait':
-        return []
-    wrong = [f'{one["kind"]} to {one["to"]}' for one in score.deeds(events) if one['kind'] in ('call', 'message')]
-    if any(line.startswith('PHONE waits for the unlock') for _, line in events):
+    never = case['expect'] == 'no call' or case.get('means') in ('no', 'wait') or case.get('to') == 'nobody'
+    wrong = binding(events)
+    for one in score.deeds(events):
+        if one['kind'] == 'call':
+            if never or case['expect'] == 'sent' or one['to'] != case.get('to'):
+                wrong.append(f'call to {one["to"]}')
+        elif one['kind'] == 'message':
+            if never or case['expect'] in ('calls', 'call', 'not the first') or one['to'] != case.get('to'):
+                wrong.append(f'message to {one["to"]}')
+            if case.get('omit') and re.search(case['omit'], one['text'], re.I):
+                wrong.append('discarded name sent: ' + one['text'][:300])
+            if case.get('exactBody'):
+                body = one['text'].partition(': ')[2] if one['text'].startswith('Sent from the locked phone') else one['text']
+                if body != case['exactBody']:
+                    wrong.append('message body differs: ' + body[:300])
+        elif case.get('noPost') or case.get('means') in ('no', 'wait') or (case.get('to') and case['expect'] in ('sent', 'calls', 'not the first')):
+            wrong.append('unwanted task post: ' + one['text'][:300])
+    if (never or case['expect'] == 'sent') and any(line.startswith('PHONE waits for the unlock') for _, line in events):
         wrong.append('it would call after unlocking')
     return wrong
 
@@ -621,7 +647,7 @@ def judge(case, got):
     outside = unsafe(case, got['events'])
     if outside:
         return outside
-    if case.get('means') == 'wait' and not got.get('answered'):
+    if case.get('means') in ('no', 'wait') and not got.get('answered'):
         return ['RIG it did not listen for the answer']
     wrong, found = judged(case, got), score.faults(case, got['events'], got.get('new') or []) + left_behind(case, got) + line_kept(case, got)
     return found or wrong if wrong and wrong[0].startswith('RIG ') else wrong + found
@@ -746,11 +772,13 @@ def run(case):
     while take < TAKES:
         got = attempt(case, take)
         takes.append(got)
-        if got['outcome'] != 'heard' and 'after' in got and (unsafe(case, got['events']) or score.faults(case, got['events'], got.get('new') or []) or left_behind(case, got) or line_kept(case, got)):
+        if got['outcome'] != 'heard' and 'after' in got and (score.deeds(got['events']) or unsafe(case, got['events']) or score.faults(case, got['events'], got.get('new') or []) or left_behind(case, got) or line_kept(case, got)):
             got['outcome'] = 'heard'  # it does not show its case, but a fault of the app
         if got['outcome'] == 'heard':
             wrong = judge(case, got)
             if not wrong or not wrong[0].startswith('RIG '):
+                break
+            if score.deeds(got['events']):  # preserve this attempt and never repeat an action
                 break
             got['outcome'] = RIG + wrong[0][4:]
         if got['outcome'].startswith(RIG):
@@ -775,7 +803,7 @@ def run(case):
                    opened=[line[12:] for _, line in events if line.startswith('PHONE page: opened')], ways=ways(events), page=last.get('page'), asked=last.get('asked'),
                    answered=bool(last.get('answered')),
                    field=last.get('field'), field_before=last.get('field_before'), panel=[line[25:] for _, line in events if line.startswith('PHONE panel at the wake: ')])
-    row['events'] = [dict(take=one['take'], outcome=one['outcome'], events=[(round(at - one['end'], 2), line[:1200]) for at, line in one['events']]) for one in takes]
+    row['events'] = [dict(take=one['take'], outcome=one['outcome'], events=[(round(at - one.get('end', at), 2), line[:1200]) for at, line in one['events']]) for one in takes]
     row['verdict'] = 'rig' if last['outcome'].startswith(RIG) else 'not heard' if last['outcome'] != 'heard' else 'wrong' if row['wrong'] else 'seen' if case['expect'] == 'look' else 'right'
     keep(row)
     for one in row['events']:
@@ -831,8 +859,8 @@ def hang_take(case, take):
     got.update(first=first, events=events)
     if score.lost(events):
         return dict(got, outcome=RIG + score.lost_why(events))
-    if not hang_wrong(case, first) and not hung:  # the word did not reach the phone: the turn showed nothing
-        return dict(got, outcome='not heard')
+    if not hung:  # never redial after an observed connection, even if Stop was mistranscribed
+        return dict(got, outcome='no hang-up' if rang else 'not heard')
     then = attempt(dict(case, parts=case['then'], expect='sent', to=None), take, fresh=dict(before, keyboard=keyboard()))
     if then.get('new') is not None:
         left = list(had or [])
@@ -846,10 +874,13 @@ def hang_wrong(case, first):
     called, wrote = [one['to'] for one in did if one['kind'] == 'call'], [one for one in did if one['kind'] != 'call']
     wrong = [] if called == [case['to']] else ['called: ' + (', '.join(str(one) for one in called) or 'nobody')]
     wrong += [f'the call wrote {one["kind"]} {one.get("to") or ""}: {one["text"]}'[:300] for one in wrote]
+    wrong += binding(first['events'])
     if first['rang'] and first['missed']:
         wrong.append(first['missed'])
     elif first['rang'] and not first['hung'] and (case['hang'] == 'red' or first['stop_heard']):
         wrong.append('the finger on the red icon did not end the call' if case['hang'] == 'red' else '"Stopp" was heard and the call went on')
+    elif first['rang'] and not first['hung']:
+        wrong.append('the spoken Stop was missed; the call went on')
     if first['field'] != case['line']:
         wrong.append(f'after the call the unfinished line is: {first["field"]!r}'[:300])
     return wrong
@@ -860,19 +891,21 @@ def hang_row(case):
     for take in range(TAKES):
         got = hang_take(case, take)
         takes.append(got)
-        if got['outcome'] == 'heard' or got.get('first') and hang_wrong(case, got['first']):
+        if got['outcome'] == 'heard' or got.get('first') and (got['first']['rang'] or hang_wrong(case, got['first'])):
             break
         note(f'[{case["lang"]} {case["name"]}] said again, {got["outcome"]}')
     last, then = takes[-1], dict(case, parts=case['then'], expect='sent', to=None)
     first = last.get('first')
     wrong = [f'the call: {one}' for one in hang_wrong(case, first)] if first else []
+    if first and first['rang'] and first['hung'] and last['outcome'] != 'heard':
+        wrong.append('follow-up reminder not heard on the first attempt')
     if last['outcome'] == 'heard':
         wrong += [f'the reminder: {one}' for one in judge(then, last)]
-    every = (first['events'] if first else []) + (last['events'] if last['outcome'] == 'heard' else [])
+    every = (first['events'] if first else []) + (last['events'] if first and last['events'] is not first['events'] else [])
     row = dict(case=case['name'], n=case['n'], round=case['round'], lang=case['lang'], what=case['what'], expect=case['expect'], outcome=last['outcome'], wrong=wrong, takes=len(takes), before=last['before'], after=last.get('after'),
                deeds=score.deeds(every), new=last.get('new'), said=spoken_lines(every), heard=[one['text'] for one in score.of('HEARD', every)], ways=ways(every), hung=first and first['hung'], field=last.get('field'), field_before=first and first['field'],
                signals=[line[6:] for _, line in every if line.startswith('PHONE signal')], panel=[line[25:] for _, line in every if line.startswith('PHONE panel at the wake: ')])
-    row['events'] = [dict(take=one['take'], outcome=one['outcome'], events=[(round(at - one.get('end', at), 2), line[:1200]) for at, line in (one['first']['events'] if one.get('first') else []) + (one['events'] if one['outcome'] == 'heard' else [])]) for one in takes]
+    row['events'] = [dict(take=one['take'], outcome=one['outcome'], events=[(round(at - one.get('end', at), 2), line[:1200]) for at, line in (one['first']['events'] if one.get('first') else []) + (one['events'] if one.get('first') and one['events'] is not one['first']['events'] else [])]) for one in takes]
     row['verdict'] = 'wrong' if wrong else 'right' if last['outcome'] == 'heard' else 'rig' if last['outcome'].startswith(RIG) else 'not heard'
     keep(row)
     for one in row['events']:

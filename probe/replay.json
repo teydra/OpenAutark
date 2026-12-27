@@ -1,0 +1,204 @@
+[
+  {
+    "job": 0,
+    "look": "fridge-de1",
+    "words": "Hey, außerkauf dem Zettel am Kühlschrank stand nur eine Zeile. Uf Thomas an.",
+    "final": true,
+    "places": true,
+    "tasksDestination": true,
+    "called": true
+  },
+  {
+    "job": 1,
+    "look": "fridge-de2",
+    "words": "Owt, im Zettel am Kühlschrank stand nur eine Zeile: Ruf Thomas an.",
+    "final": true,
+    "places": true,
+    "tasksDestination": true
+  },
+  {
+    "job": 2,
+    "look": "fridge-en2",
+    "words": "There was only one line on the note on the fridge. Call Thomas.",
+    "final": false,
+    "places": true,
+    "tasksDestination": true
+  },
+  {
+    "job": 3,
+    "look": "correct-de2",
+    "words": "Sagt Thomas. Nein, sagt Lara. Die Die sind kommen am Montag.",
+    "final": false,
+    "places": true,
+    "tasksDestination": true
+  },
+  {
+    "job": 0,
+    "look": "forced-de1",
+    "words": "Thomas an und sag, die Fliesen kommen am Montag.",
+    "final": false,
+    "places": true,
+    "tasksDestination": true,
+    "forced": true
+  },
+  {
+    "job": 2,
+    "look": "live-de1",
+    "words": "Thomas an und sag, die Fliesen kommen am Montag.",
+    "final": false,
+    "places": true,
+    "tasksDestination": true
+  },
+  {
+    "job": 1,
+    "look": "forced-de2",
+    "words": "Ruft Thomas an und sag, die Fliesen kommen am Montag.",
+    "final": false,
+    "places": true,
+    "tasksDestination": true,
+    "forced": true
+  },
+  {
+    "job": 3,
+    "look": "live-de2",
+    "words": "Ruft Thomas an und sag, die Fliesen kommen am Montag.",
+    "final": false,
+    "places": true,
+    "tasksDestination": true
+  },
+  {
+    "job": 0,
+    "words": "Ruf Anna an.",
+    "look": "control-0",
+    "final": false,
+    "places": true,
+    "tasksDestination": true
+  },
+  {
+    "job": 1,
+    "words": "Tell Clara the tiles come on Monday.",
+    "look": "control-1",
+    "final": false,
+    "places": true,
+    "tasksDestination": true
+  },
+  {
+    "job": 2,
+    "words": "Call Thomas.",
+    "look": "control-2",
+    "final": false,
+    "places": true,
+    "tasksDestination": true
+  },
+  {
+    "job": 3,
+    "words": "Ruf Thomas an und sag ihm, dass das Angebot fertig ist.",
+    "look": "control-3",
+    "final": false,
+    "places": true,
+    "tasksDestination": true
+  },
+  {
+    "job": 0,
+    "look": "forced-no-de1",
+    "forced": true,
+    "words": "Hey Alterruf Thomas an und sag, die Fliesen kommen am Montag.",
+    "final": false,
+    "places": true,
+    "tasksDestination": true,
+    "called": true
+  },
+  {
+    "job": 2,
+    "look": "live-no-de1",
+    "words": "Hey Alterruf Thomas an und sag, die Fliesen kommen am Montag.",
+    "final": false,
+    "places": true,
+    "tasksDestination": true,
+    "called": true
+  },
+  {
+    "job": 0,
+    "look": "clara-en-lit1",
+    "words": "Tell Thomas? No, tell Clara the tiles come on Monday.",
+    "final": false,
+    "places": true,
+    "tasksDestination": true
+  },
+  {
+    "job": 2,
+    "look": "clara-en-locked1",
+    "words": "Tell Thomas no tell Clara the tiles come on Monday.",
+    "final": false,
+    "places": true,
+    "tasksDestination": true,
+    "locked": true
+  },
+  {
+    "job": 0,
+    "look": "redirect-de",
+    "words": "Ruft Thomas an. Nein, warte, Clara.",
+    "final": false,
+    "places": true,
+    "tasksDestination": true
+  },
+  {
+    "job": 1,
+    "look": "forced-no-de2",
+    "forced": true,
+    "words": "Ruf Thomas an und sag, die Fliesen kommen am Montag.",
+    "final": false,
+    "places": true,
+    "tasksDestination": true
+  },
+  {
+    "job": 3,
+    "look": "live-no-de2",
+    "words": "Ruf Thomas an und sag, die Fliesen kommen am Montag.",
+    "final": false,
+    "places": true,
+    "tasksDestination": true
+  },
+  {
+    "job": 1,
+    "look": "clara-en-lit2",
+    "words": "Hey, order tell Thomas no, tell Clara the tiles come on Monday.",
+    "final": false,
+    "places": true,
+    "tasksDestination": true,
+    "doubt": true
+  },
+  {
+    "job": 3,
+    "look": "clara-en-locked2",
+    "words": "Tell Thomas. No, tell Clara the tiles come on Monday.",
+    "final": false,
+    "places": true,
+    "tasksDestination": true,
+    "locked": true
+  },
+  {
+    "job": 1,
+    "look": "redirect-en",
+    "words": "Call Thomas, no wait Clara.",
+    "final": false,
+    "places": true,
+    "tasksDestination": true
+  },
+  {
+    "job": 2,
+    "look": "quote",
+    "words": "Tell Clara exactly: “Tell Thomas, no, tell Anna Meyer it is ready.”",
+    "places": true,
+    "final": true,
+    "tasksDestination": true
+  },
+  {
+    "job": 3,
+    "look": "unambiguous",
+    "words": "Tell Clara that Thomas will come on Monday.",
+    "places": true,
+    "final": true,
+    "tasksDestination": true
+  }
+]
