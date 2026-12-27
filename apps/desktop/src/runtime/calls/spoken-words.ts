@@ -164,6 +164,9 @@ function coarse(word: string): string {
     .replace(/au|aw|ou|ow|oa|oo|u/g, 'o').replace(/ei|ey|ay|ai|ee|ie|ea(?!r)|[iy]/g, 'e').replace(/(.)\1+/g, '$1');
 }
 
+/** A name as a recognizer may have written it ("Tasken", "Tasking" for Taskin); short words only as they stand. */
+export const soundsLike = (word: string, name: string): boolean => name.length > 3 && coarse(word).replace(/k$/, '') === coarse(name).replace(/k$/, '');
+
 const vowel = (sound: string): boolean => 'aeo'.includes(sound);
 /** What one sound too many or too few counts. */
 const weight = (sound: string): number => (sound === 'r' || sound === 'l' ? 1 : vowel(sound) ? 3 : 4);

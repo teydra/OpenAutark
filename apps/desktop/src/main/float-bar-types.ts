@@ -60,6 +60,8 @@ export interface FloatView {
   text: string;
   note?: string;
   done?: boolean;
+  /** A post is on its way: the field waits. */
+  sending?: true;
   /** The icon was clicked while it is out: pulse, so the person sees where it is. */
   here?: boolean;
   /** "Hey Autark" is on: the page listens and shows it (float-hey.ts). */
@@ -85,7 +87,7 @@ export type FloatAction =
   | { act: 'take'; on: boolean } // the page has a recording main has not heard yet, or no longer
   | { act: 'hear'; wav: string }
   | { act: 'unhear' }
-  | { act: 'send'; text: string; call?: boolean }
+  | { act: 'send'; text: string; call?: boolean; bare?: boolean } // bare: only the words (float-hey.ts)
   | { act: 'hold' }
   | { act: 'quick'; wav: string }
   | { act: 'ear'; pcm: string } // a piece of the listening microphone (float-hey.ts), never a take
