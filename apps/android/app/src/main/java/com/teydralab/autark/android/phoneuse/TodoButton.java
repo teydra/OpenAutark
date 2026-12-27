@@ -428,6 +428,7 @@ final class TodoButton {
     private String leftDraft;
     /** The take the words began, until its words are there. */
     private Dictation wakeWords;
+    private Dictation ranOn; // the words' take that went on behind a fold
     /** What the listener did at the last look, as the phone's log has it. */
     private String wakeLine = "";
     /** Whether Autark's page records, and when another recording ended. */
@@ -3593,6 +3594,7 @@ final class TodoButton {
         if (busy || locked() && !cameraAgain) return;
         if (post.files().size() >= TodoPost.FILES_MAX) { say(refusedLine(TodoPost.TOO_MANY)); return; }
         BubblePick.Done done = pickResult();
+        if (talk != null || dictation != null && dictation == wakeWords) finishDictation(); // a spoken send must not leave without the file
         collapse();
         picker.pick(service, dp(THUMB_DP), done);
     }
@@ -3822,6 +3824,8 @@ final class TodoButton {
         if (sendAfter == null) leaveCallTake(); // closed while it listened for whom: no call, the words wait in the draft; a waiting Send goes on
         // "Hey Autark" may be a false start: folding ends its take, unless more than those words was heard (not on a locked phone)
         if ((talk != null || dictation != null && dictation == wakeWords) && (guarded() || dictation == null || !dictation.wentOn())) finishDictation();
+        // it goes on out of sight: its silent end is told (dictated), and the turn's end shuts no panel he opens again
+        if (dictation != null && !transcribing && (talk != null || dictation == wakeWords)) { ranOn = dictation; wakeFrom = Look.PANEL; }
         stopAudio(true);
         show(Look.DOT);
     }
@@ -4455,6 +4459,7 @@ final class TodoButton {
         @Override public void shows(String line) {
             turnLine = guarded() ? null : line;
             say(line);
+            if (turnLine != null && look != Look.PANEL && !WakeLine.aloud(service)) Toast.makeText(service, line, Toast.LENGTH_LONG).show(); // neither heard nor seen
         }
 
         @Override public void replaces(String before, String now) {
@@ -4497,7 +4502,7 @@ final class TodoButton {
             BubbleNow.Row before = visibleDraft == null ? null : visibleDraft.row;
             boolean sameLink = link == UseLink.linked() && (openRow == null || link.origin().equals(openPlace));
             boolean current = visibleDraft == null ? draftEmpty() && joining.isEmpty() : visibleDraft.current();
-            boolean mayUseField = current && (draftEmpty() || !request.separate(visibleDraft != null, before));
+            boolean mayUseField = words() != null && current && (draftEmpty() || !request.separate(visibleDraft != null, before)); // folded: no field to send from
             SpokenTurn.Request apart = request.apart(before, openRow, sameLink, mayUseField);
             take.cancel(); // PC and phone have the words: they go out without the end word
             WakeLine.done(service);
@@ -4565,6 +4570,7 @@ final class TodoButton {
                     waitAlone(company, request.text, new ArrayList<>(), new TodoPost(), request.to, request.at, take == null ? null : take::taken, take == null ? null : () -> take.leave(recover), null);
                     return;
                 }
+                if (request.hold && look != Look.PANEL && !dark) Toast.makeText(service, "Not sent yet: your words wait in the bubble.", Toast.LENGTH_LONG).show();
                 if (request.hold) { waitsChanged(); return; }
                 if (take == null) {
                     leftDraft = currentText();
@@ -4796,7 +4802,7 @@ final class TodoButton {
         attach(take.kept());
         post.spoken(take.spoken(), text);
         afterDraft(take::taken);
-        boolean spokenTurn = take == wakeWords;
+        boolean spokenTurn = take == wakeWords && take != ranOn;
         if (take == wakeWords) { // said to a phone whose bubble is put away: what stays as a draft is seen, now or once it is unlocked
             wakeWords = null;
             if (place.getBoolean(HIDDEN, false) && !draftEmpty()) summoned = true;

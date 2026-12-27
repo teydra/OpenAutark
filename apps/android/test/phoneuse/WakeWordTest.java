@@ -357,7 +357,7 @@ public final class WakeWordTest {
                 && snapshot.contains("final List<TodoPost.Shot> shots = post.shots();") && snapshot.contains("return matches(currentText())")
                 && snapshot.contains("text.equals(now)") && snapshot.contains("!joining.isEmpty()")
                 && sends.contains("boolean current = visibleDraft == null ? draftEmpty() && joining.isEmpty() : visibleDraft.current();")
-                && sends.contains("boolean mayUseField = current && (draftEmpty() || !request.separate(visibleDraft != null, before));")
+                && sends.contains("boolean mayUseField = words() != null && current && (draftEmpty() || !request.separate(visibleDraft != null, before));")
                 && sends.indexOf("visibleDraft.current()") < sends.indexOf("wakeEnded();"),
                 "a PC edit, a changed screenshot or a file still arriving keeps the draft out of every spoken send");
         check(snapshot.contains("final BubbleNow.Row row = openRow;")
