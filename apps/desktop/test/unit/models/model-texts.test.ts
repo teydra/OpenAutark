@@ -106,12 +106,12 @@ test('a newer version that is weaker takes nobody\'s place, and "better" is said
   const untested = texts([rated('Nova 6.2', 62, { effort: 'max' }), rated('Nova 6.3', 60, { effort: 'high' })], list);
   assert.equal(untested.nova62, 'older version: take Nova 6.3, newer and about as good, at the same list price');
   const close = texts([rated('Nova 6.2', 60, { effort: 'high' }), rated('Nova 6.3', 62, { effort: 'max' })], list);
-  assert.match(close.nova62, /; newer: Nova 6\.3, about as good; /);
+  assert.match(close.nova62, /; newer: Nova 6\.3, about as good(?:; |$)/);
   // the older one's best score was measured above its rated effort: that one is compared
   const own = rated('Nova 6.2', 32.9, { effort: 'xhigh', efforts: [{ effort: 'max', overall: 37.5 }] });
   const at = (overall: number, effort: 'high' | 'max') => texts([own, rated('Nova 6.3', overall, { effort })], list).nova62;
   assert.equal(at(34, 'high'), 'older version: take Nova 6.3, newer and about as good, at the same list price');
-  assert.match(at(32, 'max'), /; newer: Nova 6\.3, rated lower so far; /);
+  assert.match(at(32, 'max'), /; newer: Nova 6\.3, rated lower so far(?:; |$)/);
   assert.match(texts([own, rated('Vela 5', 34, { effort: 'high' })], [listedModel('Nova 6.2', 20), listedModel('Vela 5', 10)]).nova62, /; Vela 5 is about as good overall at 50% of its list price$/);
 });
 
@@ -143,7 +143,7 @@ test('one new line in the public list changes no other model\'s text, least of a
 test('no text is cut in the middle: a long one names fewer areas, then whole parts go, the last ones first', () => {
   const long = (length: number) => texts([rated('Nova 6.3', 60)], [listedModel('Nova 6.3', 8, {
     places: on(Object.fromEntries(['a', 'b', 'c', 'd', 'e', 'f'].map((letter) => [letter.repeat(length), 1]))) })]);
-  const written = { fewer: long(40).nova63, one: long(120).nova63, none: long(200).nova63 };
+  const written = { fewer: long(40).nova63, one: long(120).nova63, none: long(250).nova63 };
   assert.equal(written.fewer, `for leading, hard decisions, final judgement; strong at (blind votes): 1st in ${'a'.repeat(40)}, ${'b'.repeat(40)}, ${'c'.repeat(40)}, ${'d'.repeat(40)}, ${'e'.repeat(40)} and 1 more`);
   assert.equal(written.one, `for leading, hard decisions, final judgement; strong at (blind votes): 1st in ${'a'.repeat(120)} and 5 more`);
   assert.equal(written.none, 'for leading, hard decisions, final judgement');

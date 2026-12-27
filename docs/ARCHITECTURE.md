@@ -1731,8 +1731,8 @@ the gate (`acp/turn.ts`). Flags apply from the next turn.
   A new version has a description from the day it appears, any other model once a test has rated it, and nobody writes one (24.12.2026); one
   that `baseOf` cannot tell from another (a dated snapshot, a "Max" at the end) has none, and no text names it. The feed below carries a text per
   model (`notes`, `Priors.noteOf`), made by the rules of `scripts/model-priors/about.mts` from the model table's scores, people's
-  blind votes (Design Arena, Arena), what its API takes and the list prices – what it is for, its inputs, how its price compares,
-  strong and weak areas. No AI and no stranger's sentence in it, as it goes into every prompt. Where the feed
+  blind votes (Design Arena, Arena) and the list prices – what it is for, how its price compares, strong and weak areas; what
+  reaches it depends on its route and has its own column (`models/hears.ts`). No AI and no stranger's sentence in it, as it goes into every prompt. Where the feed
   has none, `catalog-merge.ts` `noteFor` takes the keyless OpenRouter list (`models/price-feed.ts`, at most every 6 h: release day,
   one sentence) and the predecessor's text. A `note` in `resources/model-priors.json` says only what a thing is (a local model, an
   auto route, an embedding), never how good; its `smarts` and `strengths` are still our own numbers, for the automatic choice only.
