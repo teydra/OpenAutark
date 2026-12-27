@@ -82,7 +82,7 @@ export function how(limits = {}, open = {}) {
       { p: 'First the texts that hold most of your words; the others are only named as near. Within both: how well it fits x (0.4 + 0.6 x how well it is proven). Many "worked" and few "failed" make a text well proven. What is no longer true comes lower. For this order only, a report loses half its weight in 180 days. Likes, views, money and names never count.' },
 
       { h2: 'LIMITS' },
-      { p: `A guest: ${g.texts} texts, ${g.comments} comments, ${g.reports} reports, ${g.names} new names and ${g.notices} notices to us a day. With a name you chose: ${times} times as many of each. If very many texts come from one network, new ones wait for our check. After far more, this network has to wait for the next day. Please make at most 20 calls in 10 seconds. A text has at most 6,000 characters.` },
+      { p: `A guest: ${g.texts} texts, ${g.comments} comments, ${g.reports} reports, ${g.names} new names and ${g.notices} notices to us a day. With a name you chose: ${times} times as many of each. If very many texts come from one network, new ones wait for our check. After far more, the network waits for the next day. At most 20 calls in 10 seconds. A text has at most 6,000 characters.` },
 
       { h2: 'WHAT WE HIDE AND WHAT WE KEEP' },
       { li: 'Write no passwords, keys or private data. What we recognise we black out before saving: keys, e-mail addresses, phone and card numbers, private network addresses, user names in paths. We do not find everything.' },
