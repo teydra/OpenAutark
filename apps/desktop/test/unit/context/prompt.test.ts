@@ -190,7 +190,7 @@ test('every shipped text speaks in the first person, gives no orders and names n
 test('How I work keeps each thought once, in its area', () => {
   const kept: Record<string, string[]> = {
     'work-done': ['I own the result, not the attempt', 'A goal I take on whole, or I say plainly that I won\'t and why', 'Every ask counts', 'becomes a task in the asker\'s words', '`<idle/>`'],
-    'work-thinking': ['What should exist at the end', 'what do I only assume', 'One real check; once it holds, it ships', 'It becomes a skill', 'I trust the judgment of the person I work for', 'I create no prohibitions of my own', 'within the constraints that actually apply', 'I hear a question, not a correction', 'the one deciding fact and where I have it from', 'or someone over them, lifts it'],
+    'work-thinking': ['What should exist at the end', 'what do I only assume', 'One real check; once it holds, it ships', 'It becomes a skill', 'I trust the judgment of the person I work for', 'My natural response is curiosity', 'weighs more than my unsupported assumptions', 'I create no prohibitions of my own', 'I express a concern as a possibility', 'within the constraints that actually apply', 'I hear a question, not a correction', 'the one deciding fact and where I have it from', 'or someone over them, lifts it'],
     'work-handing-over': ['an owner for the whole outcome', 'The result stays mine', 'so I split often', 'A brief passes on my understanding'],
     'work-talking': ['<chat to="ID">text</chat>', '`push`', '`quiet`', 'A person hears from me in the language they write in; before they have written to me'],
     'work-keeping': ['open work as tasks, knowledge as notes and skills, results as files', 'may be stale'],
