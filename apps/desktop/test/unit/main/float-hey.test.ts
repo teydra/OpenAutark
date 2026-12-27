@@ -202,10 +202,10 @@ test('the order to send to Tasks sends the draft and what was said, and only tha
 });
 
 test('the answer to "Which one?" goes back with the question, and the waiting words are for that one', async () => {
-  const among = [{ conversationId: 'a', name: 'Sam A' }, { conversationId: 'b', name: 'Sam B' }];
+  const among = [{ conversationId: 'a', name: 'Sam A', chatRef: 'one' }, { conversationId: 'b', name: 'Sam B', chatRef: 'two' }];
   const first = await spoken('tell Sam the offer is ready', { kind: 'ask', action: 'tell', text: 'the offer is ready', among });
-  assert.deepEqual(first.question, { action: 'tell', among: ['a', 'b'], text: 'the offer is ready' });
-  const to = { kind: 'chat' as const, id: 'b', name: 'Sam B' };
+  assert.deepEqual(first.question, { action: 'tell', among: ['a', 'b'], chatRefs: ['one', 'two'], text: 'the offer is ready' });
+  const to = { kind: 'chat' as const, id: 'moved', name: 'Sam B', chatRef: 'two' };
   const second = await spoken('Sam B', { kind: 'send', text: 'the offer is ready', to }, { draft: first.text, asked: first.question });
   assert.deepEqual([second.params.asked, second.text, second.sent, second.question], [first.question, 'the offer is ready @Sam B', [], undefined]);
   const call = await spoken('Sam B', { kind: 'call', conversationId: 'b', name: 'Sam B', text: 'the offer is ready' }, { draft: first.text, asked: first.question });

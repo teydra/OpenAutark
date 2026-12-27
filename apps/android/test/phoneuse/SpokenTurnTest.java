@@ -39,7 +39,7 @@ public final class SpokenTurnTest {
             turn.begin(now);
         }
 
-        @Override public void look(boolean last, String action, List<String> among, String about, String after) { amid = turn.amid(); if (begins) turn.begun(); did.add("look" + (last ? " last" : "") + (action == null ? "" : " " + action + among) + (about.isEmpty() ? "" : " about:" + about) + (after == null ? "" : " after:" + after)); }
+        @Override public void look(boolean last, String action, List<String> among, List<String> chatRefs, String about, String after) { amid = turn.amid(); if (begins) turn.begun(); did.add("look" + (last ? " last" : "") + (action == null ? "" : " " + action + among) + (chatRefs.isEmpty() ? "" : " refs:" + chatRefs) + (about.isEmpty() ? "" : " about:" + about) + (after == null ? "" : " after:" + after)); }
         @Override public void fresh() { fresh++; }
         @Override public void sure() { sure = true; did.add("sure"); }
         @Override public void ready() { did.add("ready"); }
@@ -696,6 +696,15 @@ public final class SpokenTurnTest {
         check(f.speak(3_000).quiet(1_400).answer(said("send", "text", "Hi", "to", "nonsense", "at", "nine")).told().equals("look | send Hi | over"), "a place nobody can read is none");
 
         // "tell Anna …" and there are two: asked back with the words, which come back with the answer – or stay
+        Object choices = said("ask", "action", "tell", "among", Arrays.asList(
+                said("", "conversationId", "1.1.2", "name", "Anna Meyer", "chatRef", "one"),
+                said("", "conversationId", "1.1.1", "name", "Anna Maier", "chatRef", "two")), "text", "Tell Anna I am late");
+        f = new Fake(false, false);
+        f.speak(1_600).quiet(1_400).answer(choices).spoken().told();
+        check(f.speak(600).quiet(1_400).told().equals("look last tell[1.1.2, 1.1.1] refs:[one, two] about:Tell Anna I am late"), "the two identities go back in the order spoken");
+        f = new Fake(false, false);
+        Object legacy = said("ask", "action", "tell", "among", Arrays.asList(who("1.1.1", "Anna Meyer")), "text", "Tell Anna I am late");
+        check(f.speak(1_600).quiet(1_400).answer(legacy).spoken().told().endsWith("over kept:Tell Anna I am late"), "a number alone leaves the words in the bubble");
         Object which = said("ask", "action", "tell", "among", Arrays.asList(who("a", "Anna Meyer"), who("b", "Anna Maier")), "text", "Tell Anna I am late");
         f = new Fake(false, false);
         check(f.speak(1_600).quiet(1_400).answer(which).told().equals("look | say Anna Meyer or Anna Maier?"), "whom?");

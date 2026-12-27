@@ -31,6 +31,7 @@
 
 import type { SpokenAsk, SpokenCommand, SpokenJudged, SpokenMeant, SpokenTo } from '../../shared/model/call-spoken.ts';
 import type { ConversationSummary } from '../../shared/model/chat.ts';
+import { isStamp } from '../../shared/stamp.ts';
 import type { RuntimeServices } from '../contracts.ts';
 import type { NameDeps } from '../chat/titles.ts';
 import { dayZone } from '../day/clock.ts';
@@ -92,8 +93,8 @@ const beside = (others: readonly CallTarget[], picked: CallTarget): CallTarget[]
   const first = plain(picked.name)[0], among = [...new Set([...others.filter((one) => one !== picked && plain(one.name)[0] === first), ...others, picked])];
   return among.indexOf(picked) < ASK_NAMES ? among : [...among.slice(0, ASK_NAMES - 1), picked];
 };
-const ask = (action: SpokenAsk['action'], targets: readonly Pick<CallTarget, 'id' | 'name'>[], about = ''): SpokenCommand =>
-  ({ kind: 'ask', action, among: targets.slice(0, ASK_NAMES).map((target) => ({ conversationId: target.id, name: target.name })), ...(about ? { text: about } : {}) });
+const ask = (action: SpokenAsk['action'], targets: readonly Pick<CallTarget, 'id' | 'name' | 'chatRef'>[], about = ''): SpokenCommand =>
+  ({ kind: 'ask', action, among: targets.slice(0, ASK_NAMES).map(({ id, name, chatRef }) => ({ conversationId: id, name, ...(chatRef ? { chatRef } : {}) })), ...(about ? { text: about } : {}) });
 const toOf = ({ kind, id, name, people, chatRef, taskCreatedAt }: SpokenTo): SpokenTo => ({
   kind, id, name, ...(people ? { people } : {}), ...(chatRef ? { chatRef } : {}), ...(taskCreatedAt !== undefined ? { taskCreatedAt } : {}),
 });
@@ -175,8 +176,16 @@ async function commandOf(s: S, input: SpokenInput, chats: readonly ConversationS
     if (meant !== 'yes') return input.final ? { kind: 'request', text: plain(own).length ? words : '', meant } : { kind: 'more', meant }; // the bent name alone is nothing to keep: "Hier o." waited in the bubble like a request (23.12.2026)
     return { ...await without(own, reading), meant };
   }
-  const { bare: ordering, only: orderOnly } = orderAlone(sent ?? words, input.asked && all.filter((one) => input.asked!.among.includes(one.id))), over = input.asked && !input.amid && !ordering && tasksAtEnd(words) ? await checkEnd() : undefined; // an order to the tasks is no answer to an open question
-  const answer = input.asked && !orderOnly && over?.order !== 'task' && await answered(told ? { ...input, words: sent!, final: true } : input, input.asked, all, running, read);
+  const among = input.asked && originalChoices(input.asked, all);
+  const { bare: ordering, only: orderOnly } = orderAlone(sent ?? words, among), over = input.asked && !input.amid && !ordering && tasksAtEnd(words) ? await checkEnd() : undefined; // an order to the tasks is no answer to an open question
+  if (input.asked && !among) {
+    if (over?.order === 'task' && input.tasksDestination) {
+      const tasks = await close(over);
+      if (tasks) return tasks;
+    }
+    return input.final ? { kind: 'request', text: [unsent, words].filter(Boolean).join(' ') } : { kind: 'more' };
+  }
+  const answer = input.asked && among && !orderOnly && over?.order !== 'task' && await answered(told ? { ...input, words: sent!, final: true } : input, input.asked, among, all, running, read);
   if (answer) return answer;
 
   const rest: SpokenCommand = input.final ? { kind: 'request', text: sent ?? words } : { kind: 'more' };
@@ -402,11 +411,24 @@ async function commandOf(s: S, input: SpokenInput, chats: readonly ConversationS
   }
 }
 
+/** Never shorten the list: the second name must not become the first, nor the last one left a yes. */
+function originalChoices({ among, chatRefs }: SpokenAsk, all: readonly CallTarget[]): CallTarget[] | undefined {
+  if (chatRefs && chatRefs.length !== among.length) return;
+  const choices: CallTarget[] = [];
+  for (const [index, id] of among.entries()) {
+    const ref = chatRefs?.[index];
+    // Only old, opaque ids are never renumbered. A numbered chat needs proof even with an older client.
+    const matches = all.filter((target) => ref ? target.chatRef === ref : !isStamp(id) && !target.chatRef && target.id === id);
+    if (matches.length !== 1 || choices.includes(matches[0])) return;
+    choices.push(matches[0]);
+  }
+  return choices;
+}
+
 /** The answer to a question back: one of the names it said, "the first one", yes to a single one – else anyone of the company named now, each with nothing else said; everything more is the model's to read. Undefined: no answer but a wish of its own. */
-async function answered(input: SpokenInput, asked: SpokenAsk, all: readonly CallTarget[], running: ReadonlySet<string>, read: Reads): Promise<SpokenCommand | undefined> {
+async function answered(input: SpokenInput, asked: SpokenAsk, among: CallTarget[], all: readonly CallTarget[], running: ReadonlySet<string>, read: Reads): Promise<SpokenCommand | undefined> {
   const about = asked.text ?? '';
   const { action } = asked;
-  const among = asked.among.map((id) => all.find((target) => target.id === id)).filter((target) => target !== undefined);
   const kindOf = (target: CallTarget) => (action !== 'tell' && among.includes(target) ? action : target.room || running.has(target.id) ? 'join' : 'call');
   const done = (target: CallTarget): SpokenCommand => (action === 'tell' ? { kind: 'send', text: about, to: toOf({ ...target, kind: 'chat' }) } : act(kindOf(target), target, about));
   const byModel = (command: SpokenCommand): SpokenCommand => (command.kind !== 'stop' && command.kind !== 'more' ? { ...command, byModel: true } : command); // the words may say more than whom: they are kept

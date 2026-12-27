@@ -1187,3 +1187,26 @@ test('the phone gets the identity of the chat the speaker picked', async () => {
   assert.deepEqual(await read({ words, places: true }, says('tell', 'Programmers'), [], rooms),
     { kind: 'note', text: words, to: { kind: 'chat', id: 'c-dev', name: 'Programmers', chatRef: 'ref-c-dev' } });
 });
+
+test('answers follow the original spoken choices, not a reused number or the survivors of a question', async () => {
+  const text = 'Sag Anna Meier, dass ich später komme';
+  const first = chat('1.1.1', 'Anna Meyer', ['anna-1'], { chatRef: 'one' });
+  const second = chat('1.1.2', 'Anna Maier', ['anna-2'], { chatRef: 'two' });
+  const moved = { ...first, id: '1.1.3' }, replacement = { ...first, chatRef: 'other' };
+  const asked = { action: 'tell' as const, among: [first.id, second.id], chatRefs: ['one', 'two'], text };
+  const yes = { ...asked, among: [first.id], chatRefs: ['one'] };
+  assert.equal((await read({ words: 'Yes', asked, final: true, places: true }, nobody, [], [second])).kind, 'request', 'a yes is not consent to the survivor');
+  for (const [words, question] of [['The first one', asked], ['Yes', yes]] as const) {
+    const input = { words, asked: question, final: true, places: true };
+    assert.deepEqual(await read(input, nobody, [], [replacement, second, moved]),
+      { kind: 'send', text, to: { kind: 'chat', id: moved.id, name: first.title, chatRef: 'one' } });
+    for (const current of [[second], [replacement, second], [first, second, moved]]) {
+      assert.equal((await read(input, nobody, [], current)).kind, 'request', 'missing or non-unique identity');
+    }
+    const old = { action: question.action, among: question.among, text };
+    assert.equal((await read({ ...input, asked: old }, nobody, [], [replacement, second])).kind, 'request', 'old client returned only the number');
+  }
+  assert.deepEqual(await read({ words: text, places: true }, says('tell', 'Anna Meyer'), [], [first, second]), {
+    kind: 'ask', action: 'tell', text, among: [first, second].map(({ id, title, chatRef }) => ({ conversationId: id, name: title, chatRef })),
+  });
+});

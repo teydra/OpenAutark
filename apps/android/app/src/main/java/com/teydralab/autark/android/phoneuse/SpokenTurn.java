@@ -52,9 +52,9 @@ final class SpokenTurn {
     /** What the turn has the phone do (main thread). */
     interface Phone {
         /** Hears what was said so far and has the PC read it (calls.said); its answer comes to answer(), or null when there was none.
-         *  `action`, `among` and `about`: the question back it answers and the words that is about ("": none). `after`: the phone's
+         *  `action`, `among`, `chatRefs` (same order as the names) and `about`: the question back it answers and the words that is about ("": none). `after`: the phone's
          *  line they came after, when the PC has to say first whether they are for Autark at all (else its answer is "other"), or null. */
-        void look(boolean last, String action, List<String> among, String about, String after);
+        void look(boolean last, String action, List<String> among, List<String> chatRefs, String about, String after);
         /** What was read so far was no "stopp": the next look() hears only what is said from here on. */
         void fresh();
         /** No PC is in reach now: nobody reads the words. */
@@ -236,7 +236,7 @@ final class SpokenTurn {
     private long empty; // … up to here: what was heard later may hold one, also while the PC still reads it
     private int asks;
     private String action;
-    private List<String> among = Collections.emptyList();
+    private List<String> among = Collections.emptyList(), chatRefs = Collections.emptyList();
     private String about = ""; // the words the question back is about, or that a stop left over: they wait in the bubble's line
     private boolean missed; // it said once that it did not understand
     private String after; // that line, until the PC said that what came after it is for Autark
@@ -422,7 +422,7 @@ final class SpokenTurn {
         looked = now;
         noted = null;
         last = end;
-        phone.look(end, action, among, about, after);
+        phone.look(end, action, among, chatRefs, about, after);
     }
 
     /** The number of the look that was just asked for: its answer brings it back. */
@@ -594,17 +594,24 @@ final class SpokenTurn {
     private void ask(Map<?, ?> read, long now) {
         if (string(read.get("text")) != null) about = (String) read.get("text");
         // the names come with the PC's answer; only an unlocked phone says them
-        List<String> names = new ArrayList<>(), ids = new ArrayList<>();
+        List<String> names = new ArrayList<>(), ids = new ArrayList<>(), refs = new ArrayList<>();
         if (read.get("among") instanceof List) for (Object one : (List<?>) read.get("among")) {
             if (!(one instanceof Map)) continue;
             String id = string(((Map<?, ?>) one).get("conversationId")), called = string(((Map<?, ?>) one).get("name"));
             if (id == null || called == null) continue;
+            String ref = BubbleNow.reference((Map<?, ?>) one);
+            if (ref == null && id.matches("[0-9]+\\.[0-9]+\\.[0-9]+")) { // an older PC cannot check a number after the question
+                leave(line("I cannot check which chat that is.", "Ich kann den Chat nicht prüfen."));
+                return;
+            }
+            refs.add(ref == null ? "" : ref);
             ids.add(id);
             names.add(called);
         }
         boolean join = "join".equals(read.get("action")), tell = "tell".equals(read.get("action"));
         action = join ? "join" : tell ? "tell" : "call";
         among = ids;
+        chatRefs = Collections.frequency(refs, "") == refs.size() ? Collections.emptyList() : refs;
         if (++asks > ASKS) { miss(); return; }
         phase = Phase.SAYING;
         String or = german ? " oder " : " or ";
