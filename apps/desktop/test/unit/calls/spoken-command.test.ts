@@ -968,6 +968,13 @@ test('"send to task" alone is no task; a list to be sent is content', async () =
   for (const words of ['Send to task.', 'Schick das an die Tasks', 'Send it to my tasks']) assert.equal(bareOrder(words), true, words);
   for (const words of ['Schick mir die Liste.', 'Send me the task list.', 'Send the list.']) assert.equal(bareOrder(words), false, words);
 });
+test('"send to task" alone over a draft the phone shows takes that draft; never an order, a locked phone or a half sentence', async () => {
+  const ask = { words: 'Send to task.', tasksDestination: true, draft: true };
+  const take = { kind: 'note', text: '', tasks: true, done: true };
+  for (const final of [false, true]) assert.deepEqual(await read({ ...ask, final }, nobody), take, String(final));
+  for (const not of [{ locked: true }, { amid: true }, { draft: false }, { tasksDestination: false }]) assert.notDeepEqual(await read({ ...ask, ...not, final: true }, none), take, JSON.stringify(not));
+  for (const words of ["Don't send to task", 'Send me the task list', 'I sent it to Tasks', 'Ich sende es an die Aufgaben']) assert.notDeepEqual(await read({ ...ask, words }, none), take, words);
+});
 test('a short order with no word of direction is still empty, and an unclear correction is asked about again', async () => {
   for (const words of ['Send task', 'Submit task', 'Task senden', 'Aufgabe abschicken', 'Send off the task', 'Schick es zum Task', 'Schick mir das in die Tasks']) assert.equal(bareOrder(words), true, words);
   for (const words of ['Schick mir die Tasks', 'Send me the tasks', 'Schick die Liste']) assert.equal(bareOrder(words), false, words);

@@ -24,7 +24,7 @@ export function syncHealth(s: Pick<RuntimeServices, 'db' | 'numbers' | 'devices'
   const waiting = new Map(s.devices.list().map((device) => [device.n, waitingFiles(s.db, device.id).filter(({ failed }) => failed || device.via === 'tunnel')]));
   return numbers.devices().filter((device) => device.n !== me.device).map((device) => {
     const has = kv.get<Has>(HAS_NS, String(device.n)), files = waiting.get(device.n);
-    return { n: device.n, name: device.name, behind: feed.count(has?.after ?? 0), ...(has ? { linkedAt: has.at } : {}), ...(has?.unread ? { unread: has.unread } : {}), ...(files?.length ? { waiting: files } : {}) };
+    return { n: device.n, name: device.name, behind: feed.count(has?.after ?? 0, device.kind !== 'pc'), ...(has ? { linkedAt: has.at } : {}), ...(has?.unread ? { unread: has.unread } : {}), ...(files?.length ? { waiting: files } : {}) };
   });
 }
 
@@ -39,16 +39,18 @@ export const BEHIND_SHOW_MS = 5 * 60_000;
 
 /** Round 16 (CEO: "links break after longer use"): since when device n has not been up to date – it has lines of this
  *  device's list left or could not read some, and its last complete ask is older than BEHIND_SHOW_MS; else undefined. */
-export function behindSince(db: RuntimeServices['db'], n: number | undefined, now: number): number | undefined {
+export function behindSince(db: RuntimeServices['db'], n: number | undefined, now: number, skipFolders = false): number | undefined {
   if (n === undefined) return undefined;
   const has = new KvRepo(db).get<Has>(HAS_NS, String(n));
   if (!has || now - has.at < BEHIND_SHOW_MS) return undefined;
-  return has.unread || new Feed(db, () => 0).count(has.after ?? 0) > 0 ? has.at : undefined;
+  const feed = new Feed(db, () => 0);
+  const latest = feed.latest(), after = has.after ?? 0;
+  return has.unread || (after < latest && (!skipFolders || !feed.onlyFolders(after, latest))) ? has.at : undefined;
 }
 
 /** The device view's part of it (devices/mesh.ts view): `behindSince` for a lagging device, nothing for this one. */
-export function behindOf(db: RuntimeServices['db'], device: { self: boolean; n?: number }, now: number): { behindSince?: number } {
-  const since = device.self ? undefined : behindSince(db, device.n, now);
+export function behindOf(db: RuntimeServices['db'], device: Pick<Device, 'self' | 'n' | 'kind'>, now: number): { behindSince?: number } {
+  const since = device.self ? undefined : behindSince(db, device.n, now, device.kind !== 'pc');
   return since ? { behindSince: since } : {};
 }
 
