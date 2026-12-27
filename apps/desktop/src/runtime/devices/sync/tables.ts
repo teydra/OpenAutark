@@ -32,6 +32,7 @@ import { cardCame } from '../../files/tool-outputs.ts';
 import { chatChanged, chatReplaced } from './chat-hold.ts';
 import { chatStands } from './deleted-chats.ts';
 import { Feed } from './feed.ts';
+import { advanceFirstReads } from './first-reads.ts';
 import { readWaits, takeMarks } from './read-marks.ts';
 import { droppedLoginFiles, removeLoginFiles } from './login-cleanup.ts';
 import { SpaceRepo } from '../../store/spaces.ts';
@@ -374,7 +375,7 @@ const messages: Table = {
     const linked = linkQuote(s, message);
     msgs.insert(message);
     readWaits(s, chat.id, message.id);
-    if (ctx.first) s.db.run('UPDATE members SET read_seq = ? WHERE conversation_id = ? AND read_seq = ? AND member_id <> ?', [message.seq, chat.id, message.seq - 1, ctx.marks ? HUMAN_ID : '']); // with `marks` the owner's own say what was read
+    if (ctx.first) advanceFirstReads(s.db, chat.id, message.seq, s.clock.now(), ctx.marks ? HUMAN_ID : ''); // with marks the owner's own say what was read
     else if (message.authorKind === 'human') convs.advanceRead(chat.id, message.authorId, message.seq);
     else convs.advanceReadIfCaughtUp(chat.id, message.authorId, message.seq);
     return linked ? 'kept' : undefined;

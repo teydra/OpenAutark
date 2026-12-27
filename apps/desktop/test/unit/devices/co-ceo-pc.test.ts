@@ -313,7 +313,7 @@ test('an agent\'s hand-over goes to the PC it runs on now, and nothing of it is 
       return answer;
     };
     for (const other of others) assert.deepEqual(await ask(other), { ok: false }, `${other} asks for an agent on ${home}`);
-    assert.deepEqual(await ask(home), { ok: true, notes: ['A block was not posted.'] }, home);
+    assert.deepEqual(await ask(home), { ok: true, reads: [], notes: ['A block was not posted.'] }, home);
   }
 });
 
@@ -324,7 +324,7 @@ test('a hand-over asked for before the row is here waits for the row that names 
   saveRepairNotes(d.services, 'ag_tom', 'main', ['A block was not posted.']);
   const early = serveHandover(d.services as never, { agentId: 'ag_tom' }, 'stan_two');
   moved('stan_two');
-  assert.deepEqual(await early, { ok: true, notes: ['A block was not posted.'] });
+  assert.deepEqual(await early, { ok: true, reads: [], notes: ['A block was not posted.'] });
 });
 
 test('a hand-over the asker no longer waits for uses nothing up: the next one brings it', async (t) => {
@@ -349,7 +349,7 @@ test('a hand-over the asker no longer waits for uses nothing up: the next one br
   d.services.devices.online = () => false;
   assert.deepEqual(await serveHandover(d.services as never, { agentId: 'ag_tom' }, 'stan_two'), { ok: false });
   d.services.devices.online = () => true;
-  assert.deepEqual(await serveHandover(d.services as never, { agentId: 'ag_tom' }, 'stan_two'), { ok: true, notes: ['A block was not posted.'] });
+  assert.deepEqual(await serveHandover(d.services as never, { agentId: 'ag_tom' }, 'stan_two'), { ok: true, reads: [], notes: ['A block was not posted.'] });
 });
 
 test('a security request is answered only from the person\'s own PCs, and one of another CEO stays with them', async () => {
