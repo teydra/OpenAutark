@@ -211,6 +211,14 @@ public final class UseLink {
         private Pinned() {}
 
         @Override public void call(String method, Map<String, Object> params, PageLink.Answer answer) {
+            if (!stopped) { // THROWAWAY: the outbox sends over this one, so it goes to the test PC as call() does
+                TestLink.call(method, params, new Answer() {
+                    @Override public void result(Object result) { answer.result(result); }
+                    @Override public void error(String message) { answer.error(message, "unavailable"); }
+                    @Override public void error(String message, String code) { answer.error(message, code); }
+                });
+                return;
+            }
             if (stopped) { answer.error(UNLINKED, "unavailable"); return; }
             channel.call(method, params, answer);
         }

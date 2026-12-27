@@ -5937,7 +5937,7 @@ final class TodoButton {
         run(() -> {
             StringBuilder all = new StringBuilder();
             int n = 0;
-            for (Outbox.Entry one : outbox.waiting(company())) { n++; all.append(" | ").append(one.title()).append(" :: ").append(one.waits() ? "waits" : "goes").append(" :: ").append(one.text); }
+            for (Outbox.Entry one : outbox.unsent(company())) { n++; all.append(" | ").append(one.title()).append(" :: ").append(one.waits() ? "waits" : "goes").append(" :: ").append(one.text); }
             TestLink.log("waiting " + n + all);
         });
     }

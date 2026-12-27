@@ -43,6 +43,7 @@ const made = {
   name: async (words) => { names.push(words); if (slow) await new Promise((resolve) => setTimeout(resolve, slow)); return sure; },
   after: async (line, words) => { afters.push([line, words]); if (slow) await new Promise((resolve) => setTimeout(resolve, slow)); return goesOn; },
   read: async (ask) => { asks.push(ask); if (slow) await new Promise((resolve) => setTimeout(resolve, slow)); return reads; },
+  closing: async () => undefined, // the second look at how a sentence ends: nothing to add
 };
 const doorLog = [];
 const reader = door({ audience, ref, keys: async () => ours.publicKey.export({ format: 'jwk' }) }, live > 0 ? planServices(process.argv[live + 1]) : made, { requests: 600, atOnce: 12 }, (line) => doorLog.push(line));
@@ -85,7 +86,7 @@ if (live > 0) {
   }
   console.log(log().filter((line) => /^(MODEL|RIG|WARN)/.test(line)).join('\n'));
 } else {
-  same('an exact name rings without the model', await said('Ruf Thomas an.'), { kind: 'call', conversationId: 'thomas', name: 'Thomas' });
+  same('an exact name rings without the model', await said('Ruf Thomas an.'), { kind: 'call', conversationId: 'thomas', chatRef: 'proof:thomas', name: 'Thomas' });
   same('and nobody was asked', asks.length, 0);
   reads = { want: 'call', place: undefined, sure: 0.9 };
   await said('Kannst du mir den ans Telefon holen, der die Angebote macht?');
@@ -94,7 +95,8 @@ if (live > 0) {
   same('on the evening of the eval', [new Date(first.now).toISOString(), first.zone], ['2026-12-22T20:40:00.000Z', 'Europe/Vienna']);
   console.log('     ' + first.places.map((one) => `${one.name} = ${one.label}`).join('\n     '));
   reads = { want: 'tell', place: first.places.find((one) => one.id === 'clara'), sure: 0.95 };
-  same('a message knows its place', await said('Sag der Clara, das Video ist fertig.'), { kind: 'note', text: 'Sag der Clara, das Video ist fertig.', to: { kind: 'chat', id: 'clara', name: 'Clara' } });
+  same('a message knows its place', await said('Sag der Clara, das Video ist fertig.'), { kind: 'note', text: 'Sag der Clara, das Video ist fertig.', to: { kind: 'chat', id: 'clara', name: 'Clara', chatRef: 'proof:clara' } });
+  same('and the phone may send it there', await ask('session.info', {}), { chatRefs: true, taskRefs: true });
   reads = { want: 'call', place: first.places.find((one) => one.id === 'maier'), sure: 0.99 };
   const asked = await said('Ruf die Anna Maier an.');
   same('two that sound alike are asked back', [asked.kind, asked.among?.map((one) => one.conversationId).sort()], ['ask', ['maier', 'meyer']]);
@@ -149,7 +151,7 @@ process.exit(bad ? 1 : 0);
 /** After "I did not understand that." (C27): the same reading, and side by side the question whether the words are for the phone. */
 async function again() {
   const line = 'Das habe ich nicht verstanden.', from = log().length - 1, gate = () => log().slice(from).filter((one) => one.startsWith('AFTER ')).map((one) => JSON.parse(one.slice(6)));
-  same('words that go on with the line are read as ever', await said('Ruf Thomas an.', { after: line }), { kind: 'call', conversationId: 'thomas', name: 'Thomas' });
+  same('words that go on with the line are read as ever', await said('Ruf Thomas an.', { after: line }), { kind: 'call', conversationId: 'thomas', chatRef: 'proof:thomas', name: 'Thomas' });
   same('two were asked, with the line', afters, [[line, 'Ruf Thomas an.'], [line, 'Ruf Thomas an.']]);
   same('and it stands in the log', gate().map(({ after, line, words, sures }) => [after, line, words, sures.map((one) => one.sure)]), [[true, line, 'Ruf Thomas an.', [0.95, 0.95]]]);
   goesOn = 0.5;

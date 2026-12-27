@@ -102,6 +102,9 @@ async function reader(path, body, type, patience, by = Infinity) {
   }
 }
 
+/** The chat or task a reading names, as this PC's own list holds it: the reader builds the question anew and knows no chatRef, without which the phone sends nothing. */
+const own = (place, places) => place && (places.find((one) => one.kind === place.kind && one.id === place.id) ?? place);
+
 /** The model behind one request of the phone, which has until `by` (real time: the world's clock stands still, so the ask's own `by` says nothing). */
 const modelBy = (by, look) => async (ask) => {
   // the reading the driver wants for these words (standin { tell, has }): a message to that chat. The answer to a question back is still the model's.
@@ -115,7 +118,7 @@ const modelBy = (by, look) => async (ask) => {
     log('MODEL ' + JSON.stringify(reading
       ? { want: reading.want, place: reading.place?.id, second: reading.second?.id, at: reading.at === undefined ? undefined : local(reading.at), wrote, sure: reading.sure, risk: reading.risk, meant: reading.meant, called: reading.called, back: reading.back?.map((one) => one.text.trim()), done: reading.done, locked: ask.locked, doubt: ask.doubt, amid: ask.amid, bent: ask.called, ms, refused, waited, final: ask.final, look }
       : { want: null, wrote, ms, refused, waited, look }));
-    return reading ?? undefined;
+    return reading ? { ...reading, ...(reading.place ? { place: own(reading.place, ask.places) } : {}), ...(reading.second ? { second: own(reading.second, ask.places) } : {}) } : undefined;
   } catch { return undefined; } // the RIG line says why
 };
 
@@ -126,7 +129,7 @@ const closingBy = (by, look) => async (ask) => {
   try {
     const { closing, ms, refused } = await reader('/read?closing=1' + (ask.draft ? '&draft=1' : ''), JSON.stringify(request), 'application/json', TOTAL_MS, by);
     log('CLOSING ' + JSON.stringify({ look, order: closing?.order ?? null, late: Date.now() >= by, place: closing?.place?.id, words: closing?.words, sure: closing?.sure, ms, refused }));
-    return Date.now() < by ? closing ?? undefined : undefined;
+    return Date.now() < by && closing ? { ...closing, ...(closing.place ? { place: own(closing.place, ask.chats) } : {}) } : undefined;
   } catch {
     log('CLOSING ' + JSON.stringify({ look, failed: true }));
     return undefined;
@@ -334,6 +337,7 @@ async function answer(method, params, look) {
         const read = (model) => spokenCommand(services, params, chats, new Set(), model, closingBy(by, look));
         return after ? afterwards(after, String(params.words ?? ''), look, read) : read(modelBy(by, look));
       }
+    case 'session.info': return { chatRefs: true, taskRefs: true }; // the outbox asks before every message to a chat
     case 'messages.send': return { id: 'msg_' + ++next, message: { id: 'msg_' + next } };
     case 'tasks.addLine': return { ok: true, tasks: [{ id: 'task_' + ++next, title: 'x' }] };
     default: return {};
