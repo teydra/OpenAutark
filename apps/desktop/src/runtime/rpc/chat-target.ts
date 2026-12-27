@@ -3,6 +3,8 @@
 import { WorkforceError } from '../../shared/errors.ts';
 import type { EventName } from '../../shared/api/events.ts';
 import type { RuntimeServices } from '../contracts.ts';
+import { HUMAN_ID } from '../../shared/ids.ts';
+import { MessageRepo, messageIdFor } from '../chat/message-repo.ts';
 import { drivenBy } from '../chat/driven-input.ts';
 import { KvRepo } from '../store/kv.ts';
 import type { HandlerContext } from './table.ts';
@@ -26,6 +28,26 @@ export function screenAuthor(ctx: HandlerContext, chatRef: unknown, clientId: un
     else agentId = kv.get<string>(REFUSED, key);
   }
   if (agentId) throw new WorkforceError('forbidden', 'An agent typed on this screen. Check the message before sending it again.', { details: { agentId } });
+  return undefined;
+}
+
+/** The owner's bound send, before any key capture. Only an exact final receipt can settle it
+ * without typing a new line. Record a typing refusal even when this number has already moved. */
+export function screenReceipt(ctx: HandlerContext, conversationId: string, chatRef: unknown, clientId: unknown) {
+  if (typeof chatRef === 'string' && chatRef && chatRef.length <= 128) {
+    if (typeof clientId === 'string' && clientId.length && clientId.length <= 100
+      && ctx.services.chats.get(conversationId)?.chatRef === chatRef) {
+      try {
+        const message = new MessageRepo(ctx.services.db).retry(messageIdFor(conversationId, clientId, 0), conversationId, HUMAN_ID, 'human', chatRef);
+        if (message) return message;
+      } catch (error) {
+        screenAuthor(ctx, chatRef, clientId); // a mismatched receipt is not an acceptance
+        throw error;
+      }
+    }
+    screenAuthor(ctx, chatRef, clientId);
+  }
+  checkChatTarget(ctx.services, conversationId, chatRef);
   return undefined;
 }
 

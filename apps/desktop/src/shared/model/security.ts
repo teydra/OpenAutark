@@ -172,7 +172,7 @@ export const SECRET_GROUP_TEMPLATES: Record<SecretGroupKind, ReadonlyArray<{ fie
 declare module '../api/methods.ts' {
   interface Methods {
     /** Secure chat input: creates a general secret for this chat's current agents only. */
-    'secrets.capture': { params: { conversationId: string; value: string; description?: string; clientId: string }; result: SecretInfo };
+    'secrets.capture': { params: { conversationId: string; chatRef?: string; value: string; description?: string; clientId: string }; result: SecretInfo };
     /** 16.11.2026: the marked piece `value` of a message, else every key it holds, stored and replaced there by its handle (runtime/secrets/text-capture.ts). */
     'secrets.fromMessage': { params: { messageId: string; value?: string }; result: { ids: string[] } };
     /** X05: the stored groups (metadata only; their fields come with secrets.list). */
