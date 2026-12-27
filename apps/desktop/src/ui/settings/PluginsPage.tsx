@@ -140,7 +140,7 @@ function Installed(props: { offline: boolean; entry: PluginEntry }) {
       )}
       <Group title="Your plugins" id="settings-plugins" hint={list?.length ? `${DASHBOARD_READS} ${DASHBOARD_WEB} ${PROGRAM_MORE} ${mayChange() ? PAUSE : SIGHT_ONLY}` : WHAT}>
         {offline && !!list && <Row label={<Note>Not connected to {thePc}. This is the list as it was read last; changes need the connection.</Note>} />}
-        {!list && offline && <Row label={`Not connected to ${thePc}`} hint="Your plugins show here once this device is connected again." />}
+        {!list && offline && <Row label={`Not connected to ${thePc}`} hint="Your plugins show here once this device is connected again" />}
         {!list && !offline && !listError.value && <Row label={<Note><Spinner inline /></Note>} reserve />}
         {!list && !offline && listError.value && (
           <Row label="Your plugins could not be read" hint={<Note tone="error">{listError.value}</Note>}>

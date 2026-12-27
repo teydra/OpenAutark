@@ -19,6 +19,7 @@ import type { Capture } from './capture.ts';
 import { FloatBar, realAfter } from './float-bar.ts';
 import type { FloatAction, FloatDeps, FloatWindow } from './float-bar-types.ts';
 import type { FloatLook, Rect } from './float-bar-place.ts';
+import { heyOnPc, type HeyDeps } from './float-hey.ts';
 import { keptPlace } from './float-bar-kept.ts';
 import { floatPage } from './float-bar-page.ts';
 import { PageWatch } from './float-bar-watch.ts';
@@ -41,7 +42,7 @@ export interface FloatElectron {
   globalShortcut: { register(accelerator: string, callback: () => void): boolean; unregister(accelerator: string): void };
 }
 
-const ACTS = new Set(['view', 'open', 'close', 'fold', 'unfold', 'shot', 'drop', 'move', 'moved', 'text', 'take', 'hear', 'unhear', 'send', 'hold', 'quick', 'hide', 'app', 'hangup', 'details', 'go']);
+const ACTS = new Set(['view', 'open', 'close', 'fold', 'unfold', 'shot', 'drop', 'move', 'moved', 'text', 'take', 'hear', 'unhear', 'send', 'hold', 'quick', 'hide', 'app', 'hangup', 'details', 'go', 'ear']);
 
 /** The page's JSON as an action, or null (anything else is refused). */
 export function readAction(value: unknown): FloatAction | null {
@@ -58,6 +59,7 @@ export function readAction(value: unknown): FloatAction | null {
     case 'hear': { const wav = str('wav'); return wav === null ? null : { act: 'hear', wav }; }
     case 'quick': { const wav = str('wav'); return wav === null ? null : { act: 'quick', wav }; }
     case 'go': { const to = str('to'); return to === null ? null : { act: 'go', to }; }
+    case 'ear': { const pcm = str('pcm'); return pcm === null ? null : { act: 'ear', pcm }; }
     case 'send': { const text = str('text'); return text === null ? null : { act: 'send', text, ...(raw.call === true ? { call: true } : {}) }; }
     default: return { act: raw.act } as FloatAction;
   }
@@ -75,7 +77,7 @@ export interface OpenFloatBar {
  * Opens the button. `closing`: the app quits or installs an update – then the window may be closed. `kill` ends a process
  * (default SIGKILL; a fake in tests).
  */
-export function openFloatBar(electron: FloatElectron, deps: FloatDeps & { closing?(): boolean; kill?(pid: number): void; mac?: boolean; loaderCss?(): string }): OpenFloatBar {
+export function openFloatBar(electron: FloatElectron, deps: FloatDeps & { closing?(): boolean; kill?(pid: number): void; mac?: boolean; loaderCss?(): string; hey?: HeyDeps }): OpenFloatBar {
   const mac = deps.mac ?? process.platform === 'darwin';
   const loaderCss = () => { try { return deps.loaderCss?.() ?? ''; } catch (error) { deps.log(`the bubble's loader stands still: ${(error as Error).message}`); return ''; } };
   const session = electron.fromPartition(FLOAT_PARTITION, { cache: false });
@@ -128,7 +130,8 @@ export function openFloatBar(electron: FloatElectron, deps: FloatDeps & { closin
   });
   contents.on('did-finish-load', () => watch.loaded());
   contents.on('render-process-gone', (_event, details) => watch.gone(details.reason));
-  const render = () => { void contents.executeJavaScript(`window.render && window.render(${JSON.stringify(bar.view())})`).catch(() => undefined); };
+  const seen = (view = bar.view()) => ears?.seen(view) ?? view;
+  const render = () => { void contents.executeJavaScript(`window.render && window.render(${JSON.stringify(seen())})`).catch(() => undefined); };
   const window: FloatWindow = {
     bounds: () => win.getBounds(),
     setBounds: (rect) => { if (!win.isDestroyed()) win.setBounds(rect); },
@@ -156,6 +159,7 @@ export function openFloatBar(electron: FloatElectron, deps: FloatDeps & { closin
     redraw: () => { if (!win.isDestroyed() && watch.up) render(); },
   };
   const bar = new FloatBar(deps, window);
+  const ears = deps.hey && heyOnPc(deps.hey, bar, deps, window.redraw); // "Hey Autark"
 
   session.protocol.handle('wf-file', async (request) => {
     const url = new URL(request.url);
@@ -169,8 +173,9 @@ export function openFloatBar(electron: FloatElectron, deps: FloatDeps & { closin
       let action: FloatAction | null = null;
       try { action = readAction(JSON.parse(body)); } catch { action = null; }
       if (!action) return new Response(null, { status: 400 });
-      const view = await bar.act(action);
-      return new Response(JSON.stringify(view), { headers: { 'content-type': 'application/json' } });
+      // The listening microphone's pieces change nothing of the bar: the answer only says whether to go on.
+      const reply = action.act === 'ear' ? { ear: ears?.feed(action.pcm) === true } : seen(await bar.act(action));
+      return new Response(JSON.stringify(reply), { headers: { 'content-type': 'application/json' } });
     }
     return new Response(null, { status: 404 });
   });
@@ -192,6 +197,7 @@ export function openFloatBar(electron: FloatElectron, deps: FloatDeps & { closin
     bar.settle();
     if (!hidden && watch.up && !win.isVisible()) win.showInactive();
     contents.invalidate(); // painted anew, as after a sleep that lost the surface
+    window.redraw(); // unlocked, or "Hey Autark" just switched: the page opens or closes its microphone
     watch.check();
   };
   let cancelWake = () => {};
@@ -236,6 +242,7 @@ export function startFloatBar(
     home?: FloatDeps['home']; // 15.12.2026: the rail icon's middle on the screen – the dot snaps onto it
     closing(): boolean;
     loaderCss?(): string; // the loader's movement (app/loader.css)
+    hey?: HeyDeps; // "Hey Autark" on this PC (float-hey.ts)
   },
 ): OpenFloatBar {
   const { window, renderer } = deps;
@@ -258,6 +265,7 @@ export function startFloatBar(
     home: deps.home,
     closing: deps.closing,
     loaderCss: deps.loaderCss,
+    hey: deps.hey,
     log: deps.log,
   });
   window.onPageGone(() => opened.bar.pageGone()); // the window closed or its renderer died: the call it held is over

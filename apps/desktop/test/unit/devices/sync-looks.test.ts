@@ -1,5 +1,5 @@
 // The look through what is no table (devices/sync/pull.ts look, looks.ts) when it takes long or never ends: a phone or
-// browser hears of a new line and gets it all the same, while another PC waits for the look as before; however many links
+// browser hears of a new line and gets it all the same, while another PC waits for the look as before; however many PC links
 // come up, one look runs and one waits behind it; and the log says at which kind a look stands.
 // Owns: these assertions. Never: a real channel, file scan or keychain.
 
@@ -96,7 +96,30 @@ test('every kind a phone keeps is noted when the sync starts, before any look en
   pc.detach();
 });
 
-test('ten link-ups while a look runs: one more look, after it, and it finds what was saved without an event', async () => {
+for (const kind of ['phone', 'web'] as const) {
+  test(`reconnecting a ${kind} does not queue a fresh scan of the PC's folders`, async (t) => {
+    const end = gate();
+    let scans = 0;
+    const files = slow('folder_files', { unlisted: () => { scans++; return []; } });
+    delete files.async; // the folder index is checked synchronously
+    const pc = makePc(new Net(), 'dev_a', { more: [files, slow('slow-files', { refresh: () => end.passed })] });
+    t.after(() => { end.open(); pc.detach(); });
+    const { core } = pc.sync;
+    knows(pc, 'dev_app', kind);
+    const ready = core.ready;
+    assert.equal(scans, 1, 'startup scan');
+    const reconnect = () => { core.offline('dev_app'); core.online('dev_app'); };
+    for (let i = 0; i < 10; i++) reconnect();
+    end.open();
+    await core.ready;
+    reconnect();
+    await core.ready;
+    assert.equal(core.ready, ready, 'no scan queued during or after startup');
+    assert.equal(scans, 1);
+  });
+}
+
+test('ten PC link-ups while a look runs: one more look, after it, and it finds what was saved without an event', async () => {
   const net = new Net();
   const end = gate();
   const saved = ['one'];
@@ -108,12 +131,12 @@ test('ten link-ups while a look runs: one more look, after it, and it finds what
     slow('slow-files', { refresh: async () => { looks++; most = Math.max(most, ++running); await end.passed; running--; } }),
   ] });
   const { core } = pc.sync;
-  knows(pc, 'dev_app', 'phone');
+  knows(pc, 'dev_app', 'pc');
   await settle();
   assert.ok(core.feed.get('quick-files', 'one'));
   saved.push('two'); // the look is past this kind already
   for (let i = 0; i < 10; i++) core.online('dev_app');
-  await settle();
+  await new Promise<void>((go) => { setImmediate(go); }); // a PC pull waits for the gate, so the mesh cannot settle yet
   assert.equal(looks, 1, 'none begins while one runs');
   const ready = core.ready; // what a pull after these link-ups waits for
   end.open();
@@ -172,7 +195,7 @@ test('a look that fails in its first step says so in the log; whoever waited goe
   const saved = ['one'];
   const pc = makePc(new Net(), 'dev_a', { more: [slow('quick-files', { keys: () => [...saved] })] });
   const { core } = pc.sync;
-  knows(pc, 'dev_app', 'phone');
+  knows(pc, 'dev_app', 'pc');
   await core.ready;
   pc.h.services.log.warn = (text: string) => { said.push(text); };
   const names = core.feed.names.bind(core.feed);
