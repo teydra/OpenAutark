@@ -1,6 +1,6 @@
 // FCMX3SKZ (30.11.2026, SM-S918B: "wenn ich auf das Profilicon klicke … unten nochmal dieses Ding … wenn ich das
-// versuche wegzuklicken … geht's alles wieder weg"): one tap on the profile button opens one sheet; a plan's details
-// open by a tap on its badge alone; closing them leaves the profile sheet, so Settings stays reachable.
+// versuche wegzuklicken … geht's alles wieder weg"): one tap on the profile button opens one sheet, and a tap beside it closes
+// only that. A plan's details open by a click on its badge alone (the rail of the PC).
 // The real ProfileMenu.tsx, AccountView.tsx, QuotaRail.tsx and popover.tsx run here (bundled with esbuild, in node:vm over a small DOM
 // stand-in); what they only read from – store, rpc, the app's port – is stubbed.
 // Owns: these assertions. Never: lays anything out, or knows what a phone's WebView sends on a tap.
@@ -231,16 +231,14 @@ function profileOpen() {
   return phone;
 }
 
-test('phone: one tap on the profile button opens one sheet – a pointer or the focus on a badge opens no second one', async () => {
-  const { sheets, badge, fire } = profileOpen();
+// Stanislaus 26.12.2026: on the phone the plans and Settings stand in the top row (PlanRings.tsx, MobileShell.tsx), not in this sheet.
+test('phone: one tap on the profile button opens one sheet, with neither plan badges nor a Settings row in it', async () => {
+  const { sheets, sheet, body } = profileOpen();
   await settle(5);
   assert.deepEqual(sheets(), ['Profile']);
-  fire(badge('fritz1'), 'mouseenter');
-  assert.deepEqual(sheets(), ['Profile'], 'a mouse event without a tap');
-  fire(badge('fritz1'), 'focusin');
-  assert.deepEqual(sheets(), ['Profile'], 'the focus without a tap');
+  assert.equal(body.byClass('usage-badge').length, 0);
+  assert.equal(sheet('Profile').byClass('menu-item').find((item) => item.textContent.startsWith('Settings')), undefined);
 });
-
 // Stanislaus 23.12.2026: the gear shows the account settings in the place of the companies, in the same sheet.
 for (const [device, mobile] of [['phone', true], ['PC', false]] as const) {
   test(`${device}: the gear shows the account view in the place of the companies; Back, Escape and the gear lead back, a press outside closes`, async () => {
@@ -292,52 +290,6 @@ test('phone: the "+" in the bar\'s line closes the sheet and opens the app\'s sc
   tap(plus());
   assert.deepEqual([...page.asked], ['add', 'add']);
 });
-test('phone: a badge\'s details open by a tap on it; every way of closing them leaves the profile sheet', async () => {
-  const { page, sheets, sheet, badge, tap, fire, root, document, body } = profileOpen();
-  const behind = body.appendChild(new Node('div'));
-  const details = async () => { tap(badge('fritz1')); await settle(5); assert.deepEqual(sheets(), ['Profile', 'fritz1']); };
-
-  await details();
-  fire(sheet('fritz1').byClass('usage-card')[0]!, 'pointerdown');
-  assert.deepEqual(sheets(), ['Profile', 'fritz1'], 'a press on the details keeps both');
-  fire(sheet('Profile').byClass('profile-head-row')[0]!, 'pointerdown');
-  assert.deepEqual(sheets(), ['Profile'], 'a press on the profile sheet closes the details');
-  await details();
-  fire(behind, 'pointerdown');
-  assert.deepEqual(sheets(), ['Profile'], 'a press on the dimmed page closes the details alone');
-  await details();
-  page.act(() => page.closeBackLayer());
-  assert.deepEqual(sheets(), ['Profile'], 'Back closes the details alone');
-  await details();
-  fire(document, 'keydown', { key: 'Escape' });
-  assert.deepEqual(sheets(), ['Profile'], 'Escape closes the details alone');
-  await details();
-  tap(badge('fritz1'));
-  assert.deepEqual(sheets(), ['Profile'], 'a second tap on the badge closes them');
-
-  await settle(5);
-  page.act(() => page.closeBackLayer());
-  assert.deepEqual(sheets(), [], 'the next Back closes the profile sheet');
-  assert.equal(page.backLayerOpen(), false);
-  tap(root.byClass('profile-button')[0]!);
-  await settle(5);
-  fire(behind, 'pointerdown');
-  assert.deepEqual(sheets(), [], 'without details a press outside closes it as before');
-});
-
-test('phone: "Settings" opens the settings, also after a badge\'s details were open', async () => {
-  const { page, sheets, sheet, badge, tap, fire, body } = profileOpen();
-  await settle(5);
-  tap(badge('work'));
-  await settle(5);
-  fire(body.appendChild(new Node('div')), 'pointerdown');
-  await settle(5);
-  const settings = sheet('Profile').byClass('menu-item').find((item) => item.textContent.startsWith('Settings'))!;
-  tap(settings);
-  assert.deepEqual([...page.went], ['settings']);
-  assert.deepEqual(sheets(), []);
-});
-
 // task_saz6j2ds: a tap beside an open sheet switched the company or opened the chat beneath it.
 /** A row beneath the sheets that records what reaches it, and a finger's whole tap (press, emulated mouse, click). */
 function beneath(body: Node, fire: ReturnType<typeof open>['fire']) {
@@ -357,22 +309,6 @@ test('phone: a tap beside the open sheet only closes it – the row beneath gets
   assert.deepEqual(row.got, [], 'the tap ended at the sheet');
   row.finger();
   assert.deepEqual(row.got, ['mousedown', 'click'], 'the next tap reaches the row');
-});
-
-test('phone: with the details over the profile sheet each tap beside closes only the top one', async () => {
-  const { sheets, badge, tap, fire, body } = profileOpen();
-  await settle(5);
-  tap(badge('fritz1'));
-  await settle(5);
-  assert.deepEqual(sheets(), ['Profile', 'fritz1']);
-  const row = beneath(body, fire);
-  row.finger();
-  assert.deepEqual([sheets(), row.got], [['Profile'], []], 'first tap: the details go');
-  await settle(5);
-  row.finger();
-  assert.deepEqual([sheets(), row.got], [[], []], 'second tap: the profile sheet goes');
-  row.finger();
-  assert.deepEqual(row.got, ['mousedown', 'click'], 'third tap: the row');
 });
 
 test('phone: a press that never becomes a click (a scroll) leaves no trap – the tap after it works', async () => {

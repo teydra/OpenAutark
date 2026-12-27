@@ -1,0 +1,57 @@
+/* The plans in the phone's top row (shell/PlanRings.tsx): the round icon and the list that opens from it. Imported after
+   mobile.css, whose popovers are sheets at the bottom: this list hangs under the top row, where its icon is.
+   Owns: these two. Never: a plan's colour (shell.css .ink-*). */
+
+.plan-rings { position: relative; display: grid; place-items: center; width: 36px; height: 36px; border-radius: var(--r-sm); }
+.plan-rings::after { content: ''; position: absolute; inset: -4px; } /* the 44 px hit ring of its neighbours (mobile.css) */
+.plan-ring-arc.stale { opacity: .55; }
+/* the narrowest phones (large display size): the title keeps the room, the plans stay under Settings › Models */
+@media (max-width: 299px) { .mobile-shell [data-cell=plans] { display: none; } }
+/* the Browser cell and the plans both there: the cells close up to the size of their buttons, so a dashboard's name stays whole */
+@media (max-width: 399px) {
+  .mobile-shell > .mobile-top:has([data-cell=browser]):has([data-cell=plans]) .frame-header-cells { grid-auto-columns: 36px; }
+  .mobile-shell > .mobile-top:has([data-cell=browser]):has([data-cell=plans]) .frame-header-cell { width: 36px; }
+  .mobile-shell > .mobile-top:has([data-cell=browser]):has([data-cell=plans]) .frame-header-cell.slot > .profile-button { width: 36px; height: 36px; padding: 3px; }
+  .mobile-shell > .mobile-top:has([data-cell=browser]):has([data-cell=plans]) .frame-header-title { padding-right: 0; }
+  .mobile-shell > .mobile-top:has([data-cell=browser]):has([data-cell=plans]) .frame-header-line { padding-left: 4px; }
+}
+/* the narrowest desktop windows (400 px up): the window buttons take the room, so the plans stay under Settings › Models
+   and the title takes its padding's room and a smaller size */
+@media (max-width: 459px) {
+  :root[data-platform=desktop] .mobile-shell [data-cell=plans] { display: none; }
+  :root[data-platform=desktop] .mobile-shell > .mobile-top .frame-header-title { padding-right: 0; }
+  :root[data-platform=desktop] .mobile-shell > .mobile-top .frame-header-line { padding-left: 4px; }
+  :root[data-platform=desktop] .mobile-shell > .mobile-top :is(.frame-header-text, .title-menu) { font-size: calc(16px * var(--ui-text, 1)); }
+}
+/* a narrow desktop window: the header's cells are 32 px (mobile.css) */
+@media (max-width: 519px) { :root[data-platform=desktop] .mobile-shell .plan-rings { width: 32px; height: 32px; } }
+.plan-rings:hover, .plan-rings[aria-expanded=true] { background: var(--hover); }
+.plan-ring-track, .plan-ring-arc { fill: none; }
+.plan-ring-track { stroke: var(--line); }
+.plan-ring-track.unknown { stroke: var(--muted); stroke-dasharray: 2 3; }
+.plan-ring-arc { stroke: var(--plan-bar); }
+
+.plan-list { padding: 6px 8px 8px; }
+.plan-list h4 { margin: 6px 8px 2px; color: var(--muted); font-size: calc(11px * var(--ui-text, 1)); font-weight: 600; }
+.plan-list ul { margin: 0; padding: 0; list-style: none; }
+.plan-row > button { display: flex; flex-wrap: wrap; align-items: baseline; gap: 0 12px; width: 100%; min-height: 48px; padding: 5px 8px; border-radius: var(--r-sm); text-align: left; }
+.plan-row > button:hover, .plan-row > button[aria-expanded=true] { background: var(--hover); }
+.plan-row.stale > button > * { opacity: .55; }
+.plan-row-name { flex: 1 1 calc(100% - 64px); min-width: 0; overflow: hidden; font-weight: 600; text-overflow: ellipsis; white-space: nowrap; }
+.plan-row-name::before { content: ''; display: inline-block; width: 8px; height: 8px; margin-right: 7px; border-radius: 50%; background: var(--plan-bar); }
+.plan-row-used { flex: none; color: var(--muted); font-size: calc(11px * var(--ui-text, 1)); }
+.plan-row-limit { color: var(--secondary); font-size: calc(12px * var(--ui-text, 1)); }
+.plan-row-limit b { color: var(--text); font-weight: 600; }
+.plan-row .usage-card { padding: 8px 8px 10px; font-size: calc(12px * var(--ui-text, 1)); }
+.plan-row .usage-card h4 { display: none; } /* the row above names the plan */
+
+body:has(.mobile-shell) .popover.plan-list {
+  top: calc(env(safe-area-inset-top) + var(--header-h) + 4px) !important; bottom: auto; left: auto !important; right: 8px;
+  width: min(360px, 100vw - 16px) !important; max-height: min(70dvh, 560px); padding-bottom: 8px;
+  border: 1px solid var(--line); border-radius: 16px; transform-origin: top right; animation: plan-list-grow .16s ease-out;
+}
+body:has(.mobile-shell) .popover.plan-list::before { content: none; }
+@keyframes plan-list-grow { from { transform: scale(.4); opacity: 0; } }
+
+/* five cells beside a title: they close up, each keeping its own box */
+.mobile-shell > .mobile-top .frame-header-cells { column-gap: 0; }
