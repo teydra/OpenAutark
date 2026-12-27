@@ -8,12 +8,14 @@ import { test, type TestContext } from 'node:test';
 import assert from 'node:assert/strict';
 import type { RuntimeServices } from '../../../src/runtime/contracts.ts';
 import type { RingRequest } from '../../../src/runtime/calls/ring.ts';
+import { callPeople, otherIn } from '../../../src/runtime/calls/live/call-people.ts';
 import { useCallHub } from '../../../src/runtime/calls/live/hub-of.ts';
 import { createCalls, stopCalls } from '../../../src/runtime/calls/wiring.ts';
 import type { UserEntry } from '../../../src/runtime/numbers/types.ts';
 import { callInviteTools } from '../../../src/runtime/tools/builtin/call-invite.ts';
 import { callTools } from '../../../src/runtime/tools/builtin/call-tool.ts';
 import type { ToolContext, ToolDef } from '../../../src/runtime/tools/types.ts';
+import type { CallRecord } from '../../../src/shared/model/call.ts';
 import type { ConversationSettings } from '../../../src/shared/model/chat.ts';
 import { FakeHub } from '../calls/live/fake-hub.ts';
 import { agent, harness } from '../chat/harness.ts';
@@ -183,7 +185,80 @@ for (const user of [1, 2] as const) {
     assert.deepEqual((await h.invite({ call: 'call_t', people: ['human'] }, h.own[other])).result?.refused, []);
     h.rungOnly(other);
   });
+
+  test(`on the PC of CEO ${user}, the other CEO in a call is known by their user number: a new name or a namesake changes nothing`, async (t) => {
+    const h = setup(t, user);
+    const name = h.services.numbers!.users().find((one) => one.n === other)!.name;
+    h.hub.open({ callId: 'call_t', conversationId: h.own[other], lead: AVA, agents: [{ id: AVA, name: 'Ava' }] });
+    const inIt = (who: string, users: number[]) => h.hub.setPeople('call_t', [{ id: `leg:${who}`, name: who, state: 'in', devices: ['A phone'], users }]);
+    const already = [{ name: 'human', why: 'already in the call' }];
+    for (const [who, users] of [['Their old name', [other]], [name, [3, other]]] as const) {
+      inIt(who, [...users]);
+      assert.deepEqual((await h.invite({ call: 'call_t', people: ['human'] }, h.own[other])).result?.refused, already, who);
+    }
+    assert.equal(h.asked.length, 0);
+    inIt(name, [3]);
+    assert.deepEqual((await h.invite({ call: 'call_t', people: ['human'] }, h.own[other])).result?.refused, [], 'a namesake is in it');
+    h.rungOnly(other);
+  });
+
+  test(`on the PC of CEO ${user}, nobody rings this CEO into the other's own chat, by name or as "the person"`, async (t) => {
+    const h = setup(t, user);
+    h.hub.open({ callId: 'call_t', conversationId: h.own[other], lead: AVA, agents: [{ id: AVA, name: 'Ava' }] });
+    const name = user === 1 ? 'Sam' : 'Lena';
+    for (const [said, where] of [[name, undefined], [name, h.own[other]], [name, h.own[user]], ['the person', h.own[user]], ['human', h.own[user]]] as const) {
+      const { result } = await h.invite({ call: 'call_t', people: [said] }, where);
+      assert.deepEqual([result?.ringing, h.asked.length], [[], 0], said);
+      assert.match(result?.refused[0].why, /someone else's own chat/, said);
+    }
+  });
+
+  test(`on the PC of CEO ${user}, an employee's own chat rings neither CEO by name`, async (t) => {
+    const h = setup(t, user);
+    const { id } = h.chats.create({ agentIds: [AVA], humans: false, people: [BEN], createdBy: BEN, settings: { direct: true, directPair: [AVA, BEN] } });
+    h.hub.open({ callId: 'call_b', conversationId: id, lead: AVA, agents: [{ id: AVA, name: 'Ava' }] });
+    for (const said of ['Sam', 'Lena']) {
+      const { result } = await h.invite({ call: 'call_b', people: [said] });
+      assert.deepEqual([result?.ringing, h.asked.length], [[], 0], said);
+      assert.match(result?.refused[0].why, /not a person in this call's chat/, said);
+    }
+  });
+
+  test(`on the PC of CEO ${user}, "the person" of the other CEO's chat comes into a group that names both, else the reason says what is missing`, async (t) => {
+    const h = setup(t, user);
+    h.hub.open({ callId: 'call_g', conversationId: h.group, lead: AVA, agents: [{ id: AVA, name: 'Ava' }] });
+    const invite = async () => (await h.invite({ call: 'call_g', people: ['the person'] }, h.own[other])).result;
+    const before = await invite();
+    assert.deepEqual([before?.ringing, h.asked.length], [[], 0]);
+    assert.match(before?.refused[0].why, user === 1 ? /not a person in this call's chat/ : /one seat for every CEO/);
+    h.chats.setMembers(h.group, { add: [LENA] }, AVA); // what either reason asks for
+    assert.deepEqual((await invite())?.refused, []);
+    assert.deepEqual([h.rung()?.chat, h.rung()?.user], [h.group, other]);
+    h.rungOnly(other);
+  });
 }
+
+test('a colleague in a call is known by their user number too, by name only where no leg proved one', async (t) => {
+  const h = setup(t, 1);
+  const group = h.chats.create({ agentIds: [AVA], humans: true, people: [BEN], createdBy: AVA }).id;
+  h.hub.open({ callId: 'call_g', conversationId: group, lead: AVA, agents: [{ id: AVA, name: 'Ava' }] });
+  const inIt = (name: string, users?: number[]) => h.hub.setPeople('call_g', [{ id: `leg:${name}`, name, state: 'in', devices: ['A phone'], ...(users ? { users } : {}) }]);
+  const invite = async () => (await h.invite({ call: 'call_g', people: ['Ben'] })).result;
+  for (const [name, users] of [['Benjamin', [3]], ['Ben', undefined]] as const) {
+    inIt(name, users && [...users]);
+    assert.deepEqual((await invite())?.refused, [{ name: 'Ben', why: 'already in the call' }], name);
+  }
+  inIt('Ben', [9]);
+  assert.deepEqual((await invite())?.ringing.map((one: { person: string }) => one.person), [BEN], 'a namesake is in it');
+});
+
+test('the people of a live call carry the user numbers their legs proved, none for this PC\'s owner or a PC without a number', () => {
+  const leg = (name: string, personId?: string) => ({ participant: `device:${name}_${personId ?? ''}`, name: `${name}'s phone`, person: name, ...(personId ? { personId } : {}), at: 0 });
+  const record = { ...leg('Sam', 'user:1'), pc: 'dev_pc1', joined: [leg('Lena', 'user:2'), leg('Lena', 'user:7'), leg('Lena', 'user:2'), leg('Ben', 'pc:dev_pc3'), leg('Mia')] } as unknown as CallRecord;
+  const people = callPeople(record, 'Sam', { personId: 'user:1', name: 'Sam', pc: 'dev_pc1' });
+  assert.deepEqual(people.map(({ id, users }) => [id, users]), [['human', undefined], ['leg:Lena', [2, 7]], ['leg:Ben', undefined], ['leg:Mia', undefined]]);
+  assert.deepEqual([otherIn(people, { n: 7, name: 'Lena' }), otherIn(people, { n: 8, name: 'Lena' }), otherIn(people, { n: 3, name: 'Ben' }), otherIn(people, { n: 1, name: 'Sam' })], [true, false, true, false]);
+});
 
 test('this PC\'s CEO called by name is rung also from the other CEO\'s own chat; "CEO" is the one of that chat', async (t) => {
   for (const to of ['Sam', ' sam ']) {

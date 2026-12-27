@@ -9,7 +9,7 @@ import { HUMAN_ID } from '../../../shared/ids.ts';
 import { callDevices, isNobodysLeg, LEG_PERSON, type CallJoin, type CallMember, type CallRecord } from '../../../shared/model/call.ts';
 import type { CallAgentState, CallPersonState, CallRole } from '../../../shared/model/call-live.ts';
 import type { RuntimeServices } from '../../contracts.ts';
-import { callRowId, ownerPersonId, quiet, thisPc, writeCallRow } from '../call-row.ts';
+import { callRowId, ownerPersonId, quiet, thisPc, userOfPerson, writeCallRow } from '../call-row.ts';
 import { isRoomChat } from './calls-chat.ts';
 
 /** The owner of this PC as a call row may name them. */
@@ -35,13 +35,19 @@ export function callPeople(record: CallRecord, fallbackName: string, me: LegOwne
     const own = ownLeg(leg, me);
     const name = leg.person || leg.name;
     const id = own ? HUMAN_ID : `${LEG_PERSON}${name}`;
-    const found = out.find((person) => person.id === id);
-    if (found) found.devices.push(leg.name);
-    else out.push({ id, name: own ? fallbackName : name, state: ended ? 'left' : 'in', devices: [leg.name] });
+    let entry = out.find((person) => person.id === id);
+    if (entry) entry.devices.push(leg.name);
+    else out.push(entry = { id, name: own ? fallbackName : name, state: ended ? 'left' : 'in', devices: [leg.name] });
+    const user = own ? undefined : userOfPerson(leg.personId);
+    if (user !== undefined && !entry.users?.includes(user)) entry.users = [...(entry.users ?? []), user];
   }
   if (!out.some((person) => person.id === HUMAN_ID)) out.unshift({ id: HUMAN_ID, name: fallbackName, state: 'left', devices: [] });
   return out;
 }
+
+/** Whether somebody other than this PC's owner is in the call: by the user their legs proved, so a new name or a namesake changes nothing; by name only where no leg proved one (an older row). */
+export const otherIn = (people: readonly CallPersonState[], who: { n?: number; name?: string }): boolean =>
+  people.some((person) => person.state === 'in' && person.id !== HUMAN_ID && (person.users && who.n !== undefined ? person.users.includes(who.n) : person.name === who.name));
 
 /** Whether the people have this agent before them: it is in, or it listens in a meeting, where everyone there has a tile (3.1.184). Elsewhere who listens is in the background. */
 export const agentSeen = (s: RuntimeServices, conversationId: string, role: CallRole | undefined): boolean => role === 'in' || (role === 'listening' && isRoomChat(s, conversationId));

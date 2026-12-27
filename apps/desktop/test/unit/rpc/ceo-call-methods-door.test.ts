@@ -3,17 +3,20 @@
 // read that chat and hears "forbidden"; a later one hears "not found". A person whose call it is already goes on: they are in
 // it with one of their devices, or it rings on this one.
 // A ring of the other CEO cannot be declined from here either.
-// Owns: calls.start, recordStart, realtimeOpen, peers, signal, voiceMiss and decline through the real server (rpc/ring-device.ts mayCall).
+// The methods that name only a call (role, floorTap, invite) ask for its chat the same way, before they change it or name its PC.
+// Owns: calls.start, recordStart, realtimeOpen, peers, signal, voiceMiss, decline, role, floorTap and invite through the real server (rpc/ring-device.ts mayCall).
 // Never: the lists of calls (ceo-calls-door.test.ts), whom an agent rings (tools/call-ceos.test.ts), or how a call runs.
 
 import { test, type TestContext } from 'node:test';
 import assert from 'node:assert/strict';
 import { ownerPersonId } from '../../../src/runtime/calls/call-row.ts';
+import { useCallHub } from '../../../src/runtime/calls/live/hub-of.ts';
 import { createCalls, stopCalls } from '../../../src/runtime/calls/wiring.ts';
 import type { UserEntry } from '../../../src/runtime/numbers/types.ts';
 import type { ClientScope } from '../../../src/shared/api/protocol.ts';
 import { SYSTEM_ID } from '../../../src/shared/ids.ts';
 import type { CallRecord } from '../../../src/shared/model/call.ts';
+import { FakeHub } from '../calls/live/fake-hub.ts';
 import { code, FIRST, MARA, OTTO, pc } from './ceo-pc.ts';
 import { TestClient } from './s1-helpers.ts';
 
@@ -121,6 +124,46 @@ for (const user of [1, 2] as const) {
       assert.equal(rings.live().length, 0);
       at.clock.advance(60_000);
     }
+  });
+}
+
+for (const user of [1, 2] as const) {
+  const refused = user === 1 ? 'forbidden' : 'not_found';
+  const LIVE: Array<[string, Record<string, unknown>]> = [
+    ['calls.role', { agentId: MARA, role: 'listening' }], ['calls.floorTap', { agentId: OTTO, op: 'grant' }], ['calls.invite', { agents: [MARA] }],
+  ];
+
+  test(`CEO ${user}: a running call of the other CEO's own chat is not changed by its id, and its PC is not named`, async (t) => {
+    const { at, running, group, window, phone } = withCalls(t, user);
+    const hub = new FakeHub(() => at.clock.now());
+    useCallHub(at.services, hub);
+    const live = (id: string, conversationId: string) => hub.open({ callId: id, conversationId, lead: OTTO, agents: [{ id: OTTO, name: 'Otto' }] });
+    live('live_theirs', at.theirs.id);
+    live('live_group', group);
+    running(at.theirs.id, 'far_theirs', 'user:9');
+    running(group, 'far_group', 'user:9');
+    for (const client of [window, phone]) {
+      for (const [method, params] of LIVE) {
+        const answer = async (id: string) => (await client.request(method, { callId: id, ...params })).error;
+        assert.equal((await answer('live_theirs'))?.code, refused, `${method} live`);
+        const far = await answer('far_theirs');
+        assert.equal(far?.code, refused, `${method} on another PC`);
+        assert.doesNotMatch(far?.message ?? '', /runs on/);
+        assert.match((await answer('far_group'))?.message ?? '', /runs on/, `${method} in a group says where`);
+        assert.equal((await answer('no_such_call'))?.code, 'not_found');
+      }
+      assert.equal(await code(client, 'calls.role', { callId: 'live_group', agentId: MARA, role: 'listening' }), undefined);
+    }
+    assert.deepEqual(hub.roles.map((one) => one.callId), ['live_group', 'live_group'], 'only the group call changed');
+  });
+
+  test(`CEO ${user}: whoever is in that call with a device may change it`, async (t) => {
+    const { at, running, window } = withCalls(t, user);
+    const hub = new FakeHub(() => at.clock.now());
+    useCallHub(at.services, hub);
+    hub.open({ callId: 'call_in', conversationId: at.theirs.id, lead: OTTO, agents: [{ id: OTTO, name: 'Otto' }] });
+    running(at.theirs.id, 'call_in', ownerPersonId(at.services));
+    assert.equal(await code(window, 'calls.role', { callId: 'call_in', agentId: OTTO, role: 'listening' }), undefined);
   });
 }
 

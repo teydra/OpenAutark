@@ -27,6 +27,7 @@ import { ringColleague } from '../../calls/live/ring-person.ts';
 import { callLogOf } from '../../calls/wiring.ts';
 import { links } from '../../devices/sync/home.ts';
 import { actorOf } from '../actor.ts';
+import { mayCall } from '../ring-device.ts';
 import { bad, input, oneOf, optNum, optStrings, optText, text } from '../params.ts';
 import type { HandlerContext, HandlerTable } from '../table.ts';
 import { callDevice } from './calls.ts';
@@ -41,8 +42,11 @@ function hubOf(ctx: Pick<HandlerContext, 'services'>) {
   return hub;
 }
 
-function running(ctx: Pick<HandlerContext, 'services'>, callId: string) {
+/** The running call `callId`. One in another CEO's own chat is refused here as everywhere, before its state or its PC is named (rpc/ring-device.ts). */
+function running(ctx: HandlerContext, callId: string) {
   const state = hubOf(ctx).state(callId);
+  const chat = state?.conversationId ?? callLogOf(ctx.services)?.chatOf?.(callId);
+  if (chat !== undefined) mayCall(ctx, chat);
   if (state) return state;
   const pc = holderPc(ctx.services, callId);
   if (pc) throw new WorkforceError('conflict', `This call runs on ${pc}. Only a device connected to ${pc} can change this.`, { details: { callId } });
