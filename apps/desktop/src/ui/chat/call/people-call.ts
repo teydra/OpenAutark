@@ -289,7 +289,7 @@ function startPeopleAudio(conversationId: string, callId: string, restricted: ()
   const pictures = pictureCircle({ ...wire, peer: (peerId) => known.get(peerId) }); // what the agents show
   const off = rpc.on('calls.signal', (event) => { if (event.callId === callId && event.conversationId === conversationId) for (const { audio } of [people, pictures]) audio.receive(event.from, event.data); });
   let asked = 0;
-  let taken = 0;
+  let stopped = false;
   let again = false;
   const apply = (me: string, peers: CallPeer[], retry = false) => {
     for (const peer of peers) known.set(peer.id, peer);
@@ -303,32 +303,31 @@ function startPeopleAudio(conversationId: string, callId: string, restricted: ()
     const round = ++asked;
     if (!can('calls.peers')) { leaveSeat(callId); return; }
     const answer = checkingSeat(conversationId, callId);
-    // An invitation change invalidates even a reply already waiting for the relay.
-    const stale = () => round < taken || (restricted() && round !== asked);
+    // A newer list must win even if an older list is still waiting for the relay.
+    const stale = () => stopped || round !== asked;
     again ||= relinked;
     rpc.call('calls.peers', { conversationId, callId }).then(({ me, peers }) => {
       if (stale()) return;
-      if (round === asked) answer(me, peers);
-      if (restricted() && known.size) {
+      if (known.size) {
         const kept = peers.filter((peer) => known.has(peer.id));
         if (kept.length < known.size) apply(me, kept); // drop removed legs without waiting for a relay login
       }
+      answer(me, peers); // only after any old camera recipients have gone
       const update = (late: boolean) => {
         if (stale()) return;
-        taken = round;
         apply(me, peers, again || late);
         again = false;
       };
       if (peers.some((peer) => peer.id !== me)) void withMediaRelay(update); else update(false);
     }, () => {
       if (stale()) return;
-      if (round === asked) leaveSeat(callId);
+      leaveSeat(callId);
       if (restricted()) apply('', []);
     });
   };
   const reopened = rpc.onOpen(() => refresh(true));
   refresh();
-  return { refresh, stop: () => { taken = Infinity; leaveSeat(callId); off(); reopened(); people.stop(); pictures.stop(); } };
+  return { refresh, stop: () => { stopped = true; leaveSeat(callId); off(); reopened(); people.stop(); pictures.stop(); } };
 }
 
 /** Team-Call: the running calls this window talks in (voice conversation or realtime, in any chat – wherever the window shows), each with a key that changes when its devices change. */
@@ -342,19 +341,24 @@ const running = new Map<string, { key: string; people: { refresh(): void; stop()
 export function watchPeopleAudio(calls: ReadonlySignal<readonly LiveCall[]>, talking: (conversationId: string) => boolean): () => void {
   if (typeof RTCPeerConnection === 'undefined') return () => undefined;
   // A removed meeting can disappear from the chat list before calls.live changes. Never restart it as an ordinary call.
-  const restricted = new Set<string>();
+  const restricted = new Map<string, { owner: string | undefined; active: string[] }>();
   const off = effect(() => {
-    for (const id of restricted) if (!calls.value.some((call) => call.callId === id)) restricted.delete(id);
+    for (const id of restricted.keys()) if (!calls.value.some((call) => call.callId === id)) restricted.delete(id);
     const now = peopleCalls(calls.value, talking).filter((call) => {
       const chat = conversationMap.value.get(call.conversationId);
       if (!chat || !isRestricted(chat.settings)) return !restricted.has(call.callId);
-      restricted.add(call.callId);
+      const before = restricted.get(call.callId);
+      const owner = chat.settings.ownOf;
+      const active = chat.members.filter((member) => member.leftAt === undefined).map((member) => member.memberId).sort();
+      restricted.set(call.callId, { owner, active });
       const who = session.value;
       if (chat.archivedAt !== undefined || !who || !can('calls.peers')) return false;
-      const active = chat.members.filter((member) => member.leftAt === undefined).map((member) => member.memberId);
       // Only a person session maps self to human. A co-CEO may be invited by their own id; the runtime checks that.
       if (who.kind === 'person' && !active.includes(HUMAN_ID)) return false;
-      call.key += JSON.stringify([chat.settings.ownOf, active.sort()]);
+      // An owner/device session cannot identify its own row for every CEO. End any linked
+      // camera consent when invitations narrow, even if the removed row comes right back.
+      if (!before || owner !== before.owner || before.active.some((id) => !active.includes(id))) leaveSeat(call.callId);
+      call.key += JSON.stringify([owner, active]);
       return true;
     });
     for (const [callId, entry] of [...running]) if (!now.some((call) => call.callId === callId)) { running.delete(callId); entry.people.stop(); }
