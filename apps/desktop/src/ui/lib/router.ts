@@ -4,7 +4,7 @@
 //   · #/team[/<agentId>] · #/team/<agentId>/activity · #/team/<agentId>/split/<splitId> · #/team/person/<personId>
 //   · #/team/person/new (F13: Add person – a page, person ids are 'per_…')
 //   · #/settings[/<page>]  (a split's page under its agent; a Settings page, or an older name mapped to the page that
-//     holds those rows, see settingsPage)
+//     holds those rows, see settingsPage) · #/settings/plugins/discover (its page of new ones)
 // The Tasks page: `task` is the open task – its room's chat in the main zone, 04.12.2026 (a task id in the path; an older
 // ?task= still opens it), `date` the calendar's day (none: today), `owner` narrows "AI at work" to one agent (an agent's
 // "All tasks"). Any other address opens the Tasks page.
@@ -17,7 +17,9 @@
 // the runtime's mark, rebuild tasks P1; never the id's form) – roomOpensTask, applied by lib/store-events.ts.
 // '#/calls/<chatId>/settings' and '#/meeting/<chatId>/settings' (owner 18.12.2026) are that meeting's own settings, over the
 // Meetings list or the meeting they were opened from – an address, so every Back closes them and nothing else.
-// An entry that opened Settings notes that the place it was opened from is behind it (ORIGIN); leaveSettings goes there.
+// Back is the browser's history (back): every screen the person was on stays behind the next one, so one Back – the system's,
+// a header arrow – shows the screen they came from. Only with none behind (a link into a page just opened, a restart) Back
+// walks one step up instead (upFrom), in place, until the Tasks page, where nothing is left.
 // Owns: the current route signal, parsing/formatting, navigation, in-app link clicks and back.
 // Never: loads data – views react to the route themselves.
 
@@ -35,7 +37,7 @@ export type Route =
   | { view: 'chat'; id: string }
   | { view: 'tasks'; task?: string; date?: string; owner?: string }
   | { view: 'team'; agentId?: string; personId?: string; splitId?: string; activity?: true | 'context' }
-  | { view: 'settings'; section?: string };
+  | { view: 'settings'; section?: string; entry?: string };
 
 export type RouteView = Route['view'];
 
@@ -64,10 +66,11 @@ export function settingsPage(section: string | undefined): SettingsPage | undefi
   return page ?? (Object.hasOwn(PAGE_OF, name) ? PAGE_OF[name] : undefined);
 }
 
-/** A settings route for a section name, mapped to its page. */
-function settingsRoute(section: string | undefined): Route {
+/** A settings route for a section name, mapped to its page; `entry`: the one plugin the Plugins page opens at. */
+function settingsRoute(section: string | undefined, entry?: string): Route {
   const page = settingsPage(section);
-  return page ? { view: 'settings', section: page } : { view: 'settings' };
+  if (!page) return { view: 'settings' };
+  return { view: 'settings', section: page, ...(entry && page === 'plugins' ? { entry } : {}) };
 }
 
 /** The Team directory has one destination. Legacy person and agent details keep their own routes. */
@@ -98,7 +101,7 @@ export function parseRoute(hash: string): Route {
       if (parts[1] && parts[2] === 'context') return { view: 'team', agentId: parts[1], activity: 'context' };
       if (parts[1] && (parts[2] === 'activity' || parts[2] === 'work')) return { view: 'team', agentId: parts[1], activity: true }; // 'work': the old bookmark
       return parts[1] ? { view: 'team', agentId: parts[1] } : teamDirectory();
-    case 'settings': return settingsRoute(parts[1]);
+    case 'settings': return settingsRoute(parts[1], parts[2]);
     default: return { view: 'tasks' };
   }
 }
@@ -133,7 +136,7 @@ export function formatRoute(route: Route): string {
       if (route.agentId && route.splitId) return `#/team/${enc(route.agentId)}/split/${enc(route.splitId)}`;
       if (route.agentId && route.activity) return `#/team/${enc(route.agentId)}/${route.activity === 'context' ? 'context' : 'activity'}`;
       return route.agentId ? `#/team/${enc(route.agentId)}` : formatRoute(teamDirectory());
-    case 'settings': return route.section ? `#/settings/${enc(route.section)}` : '#/settings';
+    case 'settings': return route.section ? `#/settings/${enc(route.section)}${route.entry ? `/${enc(route.entry)}` : ''}` : '#/settings';
     case 'calls': return route.settings ? `#/calls/${enc(route.settings)}/settings` : route.chat ? `#/calls/${enc(route.chat)}` : '#/calls';
     case 'meeting': return `#/meeting/${enc(route.chat)}${route.messages ? '/chat' : route.settings ? '/settings' : ''}`;
     default: return `#/${route.view}`;
@@ -158,9 +161,9 @@ export function roomOpensTask(at: Route, chat: { task?: true } | undefined): Rou
   return at.view === 'chat' && chat?.task ? { view: 'tasks', task: at.id } : undefined;
 }
 
-/** `up`: this step is itself a Back, so it notes no place to return to. */
-export function navigate(requested: Route, options: { replace?: boolean; fromGroupInfo?: boolean; up?: boolean } = {}): void {
-  const next = requested.view === 'settings' ? settingsRoute(requested.section)
+/** A new screen: its own history entry, so Back returns to this one. `replace` shows it in this entry's place. */
+export function navigate(requested: Route, options: { replace?: boolean } = {}): void {
+  const next = requested.view === 'settings' ? settingsRoute(requested.section, requested.entry)
     : requested.view === 'team' && !requested.agentId && !requested.personId ? teamDirectory()
     : requested;
   const hash = formatRoute(next);
@@ -169,53 +172,44 @@ export function navigate(requested: Route, options: { replace?: boolean; fromGro
   if (current.view !== 'settings' && current.view !== 'team') lastWorkspace = current;
   if (location.hash === hash) { route.value = next; return; }
   if (options.replace) history.replaceState(history.state, '', hash); // a replace keeps whether an entry stands behind it
-  else history.pushState({ [PUSHED]: true, ...(options.fromGroupInfo ? { [GROUP_PROFILE]: hash } : {}), ...(options.up ? {} : originMark(current, next)) }, '', hash);
+  else history.pushState({ [PUSHED]: true, ...(next.view === 'settings' && current.view !== 'settings' ? { [WORK_BEHIND]: formatRoute(current) } : {}) }, '', hash);
   route.value = next;
 }
 
 /** Marks a history entry this page pushed: an entry of ours stands behind it, so Back has somewhere to go. */
-const PUSHED = 'autark-pushed';
-const GROUP_PROFILE = 'autark-group-profile';
+const PUSHED = 'autark-pushed'; // a screen of this app lies behind this entry
+const ENTRY = 'autark-entry'; // an entry of this app with none behind it: where the page was opened
 
-/** On an entry that opened Settings from another area, or a page from the Settings list: its own address. */
-const ORIGIN = 'autark-settings-origin';
 /** On an entry that opened Settings from another area: that area's address, kept while the computer's page list replaces the page. */
 const WORK_BEHIND = 'autark-settings-work';
 
-function originMark(current: Route, next: Route): Record<string, string> {
-  if (next.view !== 'settings' || (current.view === 'settings' && (current.section || !next.section))) return {};
-  return { [ORIGIN]: formatRoute(next), ...(current.view === 'settings' ? {} : { [WORK_BEHIND]: formatRoute(current) }) };
-}
-
-/** True when the place Settings was opened from is right behind this entry (a replacement keeps history.state, so the address must still match). */
+/** True when Back from this Settings page shows a screen the person was on; else it goes up, to the settings list. */
 export function settingsOriginBehind(current: Route): boolean {
-  return current.view === 'settings' && canGoBack() && (history.state as Record<string, unknown>)[ORIGIN] === formatRoute(current);
+  return current.view === 'settings' && canGoBack();
 }
 
 /**
- * One Back in Settings on a phone: to where it was opened from – any other area, or the Settings list for a page opened
- * there. Without such an entry (a link, a restart) a page goes to the list and the list to the Tasks page.
- */
-export function leaveSettings(): void {
-  const current = route.value;
-  if (current.view !== 'settings') return;
-  if (settingsOriginBehind(current)) history.back();
-  else navigate(current.section ? { view: 'settings' } : { view: 'tasks' }, { up: true });
-}
-
-/** A replacement keeps history.state, so the marker must still match this profile. */
-export function fromGroupInfo(current: Route): boolean {
-  return current.view === 'team' && canGoBack() && history.state?.[GROUP_PROFILE] === formatRoute(current);
-}
-
-/**
- * True when Back has an entry of this app to return to – the current entry was pushed by navigate (or a layer on top of
- * one); false on a cold start or a link straight into this address. history.length alone can't say it: it counts
- * forward entries and other pages too.
+ * True when Back has a screen of this app to return to (an entry pushed by navigate or a link, or a layer on top of one);
+ * false on a cold start or a link into a page just opened. history.length alone can't say it (it counts forward entries
+ * and other pages too); at 1 there is surely nothing behind, whatever the mark says – a phone app cleared its history.
  */
 export function canGoBack(): boolean {
   const state = typeof history === 'undefined' ? null : (history.state as Record<string, unknown> | null | undefined);
-  return !!state && (state[PUSHED] === true || state['autark-layer'] === true);
+  return !!state && (state[PUSHED] === true || state['autark-layer'] === true) && history.length !== 1;
+}
+
+/** One step up the app's own order of screens, for a Back with no screen behind it; false at the Tasks page. */
+export function upFrom(at: Route): Route | false {
+  switch (at.view) {
+    case 'chat': return { view: 'chats' };
+    case 'team': return at.agentId && (at.splitId || at.activity) ? { view: 'team', agentId: at.agentId } : teamDirectory();
+    case 'tasks': { const { task, ...page } = at; return task ? page : false; }
+    case 'settings': return at.section ? { view: 'settings' } : { view: 'tasks' };
+    case 'chats':
+    case 'dashboard': return { view: 'tasks' };
+    case 'calls': return at.settings ? { view: 'calls' } : { view: 'tasks' }; // Calls rebuilt 07.12.2026: a tab root like Chats
+    case 'meeting': return at.messages || at.settings ? { view: 'meeting', chat: at.chat } : { view: 'calls' }; // 3.1.184: the meeting goes on
+  }
 }
 
 /** Removal can finish on the profile or after Back has already opened Settings. */
@@ -236,10 +230,12 @@ export function toggleSettings(): void {
   else navigate({ view: 'settings' });
 }
 
-/** Back to where the person came from (an entry of ours behind this one); the Tasks page in place when there is none. */
-export function back(): void {
-  if (canGoBack()) history.back();
-  else navigate({ view: 'tasks' }, { replace: true });
+/** One Back: to the screen the person came from; with none behind, one step up in place (nothing loops). False: nothing is left. */
+export function back(): boolean {
+  if (canGoBack()) { history.back(); return true; }
+  const up = upFrom(route.value);
+  if (up) navigate(up, { replace: true });
+  return up !== false;
 }
 
 /** True while a meeting's own settings are open, over the Meetings list or the meeting. */
@@ -249,10 +245,7 @@ export function meetingSettingsOpen(current: Route): boolean {
 
 /** Closes a meeting's settings: the list or the meeting under them shows as it was. */
 export function closeMeetingSettings(): void {
-  const current = route.value;
-  if (!meetingSettingsOpen(current)) return;
-  if (canGoBack()) history.back();
-  else navigate(current.view === 'meeting' ? { view: 'meeting', chat: current.chat } : { view: 'calls' }, { replace: true });
+  if (meetingSettingsOpen(route.value)) back();
 }
 
 /** Owner 18.11.2026 (the floating to-do button): the chat whose call starts once its header shows (CallHeader.tsx). */
@@ -291,10 +284,26 @@ export function takeCallRoute(hash: string): void {
   history.replaceState(history.state, '', formatRoute(next));
 }
 
+/**
+ * An address from outside navigate: a phone app's link or a tapped notice of it sets location.hash. `from` is the address it
+ * left: Back returns there. From the bare start address (nothing chosen yet) it counts as the link the page opened with.
+ */
+function arrived(from: string | undefined): void {
+  history.replaceState({ [from ? PUSHED : ENTRY]: true }, '', location.hash);
+  // the same screen once more (a call link on the chat already shown): without this, one Back would seem dead
+  if (from && formatRoute(parseRoute(from)) === formatRoute(parseRoute(location.hash))) history.back();
+}
+
 export function startRouter(): void {
   takeCallRoute(location.hash);
+  if (!history.state) history.replaceState({ [ENTRY]: true }, '', location.hash);
   window.addEventListener('popstate', () => { route.value = parseRoute(location.hash); });
-  window.addEventListener('hashchange', () => { takeCallRoute(location.hash); route.value = parseRoute(location.hash); });
+  window.addEventListener('hashchange', (event) => {
+    takeCallRoute(location.hash);
+    // an entry without a mark is new; Back and Forward land on marked ones
+    if (!history.state) arrived((event as { oldURL?: string } | undefined)?.oldURL?.match(/#.*/)?.[0]);
+    route.value = parseRoute(location.hash);
+  });
 }
 
 /** Convenience helpers used across the app. */

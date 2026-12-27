@@ -30,7 +30,7 @@ function MemberRow(props: { chat: ConversationSummary; member: Member; canEdit: 
   const { chat, member } = props;
   const agent = knownAgentMap.value.get(member.memberId);
   const name = agent?.name ?? '';
-  const openPage = () => openMemberProfile(chat, member);
+  const openPage = () => openMemberProfile(member);
   const lead = member.role === 'lead';
   const working = workingIn(chat.id).includes(member.memberId);
   const items: MenuItem[] = [

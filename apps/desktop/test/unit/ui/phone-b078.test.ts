@@ -146,10 +146,7 @@ function phoneHistory(t: TestContext, initial: Route, { direct = false, android 
   startRouter(); // the router sees popstate before the layer listener
   stop = startBack();
   const back = (request = history.back) => { request(); flush(); assert.equal(queued, 0); };
-  const notify = () => { // pwa/install.ts wf.navigate pushes even an identical hash
-    history.pushState(null, '', formatRoute(group));
-    route.value = parseRoute(location.hash);
-  };
+  const notify = () => navigate(group); // pwa/install.ts wf.navigate: a tapped notice
   const restart = () => {
     stop();
     const saved = conversations.value;
@@ -162,7 +159,7 @@ function phoneHistory(t: TestContext, initial: Route, { direct = false, android 
 
 function openGroupMember(id: string) {
   const chat = conversations.value[0]!;
-  openMemberProfile(chat, chat.members.find(member => member.memberId === id)!);
+  openMemberProfile(chat.members.find(member => member.memberId === id)!);
 }
 
 for (const source of [group, calls, messages]) for (const id of ['ag_one', 'per_one']) {
@@ -186,14 +183,14 @@ for (const source of [group, calls, messages]) for (const id of ['ag_one', 'per_
   });
 }
 
-test('Android Back from the same person via Team still opens the directory', (t) => {
+test('Android Back from the same person reached via Team returns to the directory, the screen before', (t) => {
   const { back } = phoneHistory(t, group, { android: true });
   setChatPanel(groupId, 'details');
   openGroupMember('per_one');
   back(headerBack);
   go.settings('team');
   go.person('per_one');
-  assert.equal(autarkBack(), true);
+  back(() => assert.equal(autarkBack(), true));
   assert.deepEqual(route.value, { view: 'settings', section: 'team' });
 });
 

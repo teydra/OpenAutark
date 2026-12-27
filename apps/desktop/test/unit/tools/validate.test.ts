@@ -31,8 +31,10 @@ test('an unknown property names what that object takes – the tool\'s arguments
 
 test('an anyOf line names the shapes: enum values and the integer range; an object that fits one shape gets its own lines', () => {
   const to = tellTool.inputSchema;
-  assert.deepEqual(validate({ to: 'parent' }, to), ['to: takes "origin", "all" or an integer 1–100']);
-  assert.deepEqual(validate({ to: 0 }, to), ['to: takes "origin", "all" or an integer 1–100']);
+  assert.deepEqual(validate({ to: 'parent' }, to), ['to: takes "origin", "all" or an integer ≥ 1']);
+  assert.deepEqual(validate({ to: 0 }, to), ['to: takes "origin", "all" or an integer ≥ 1']);
+  const upTo = { type: 'object', properties: { to: { anyOf: [{ type: 'string', enum: ['all'] }, { type: 'integer', minimum: 1, maximum: 100 }] } } };
+  assert.deepEqual(validate({ to: 101 }, upTo), ['to: takes "all" or an integer 1–100']);
   assert.deepEqual(validate({ to: 'all' }, to), []);
   const who = { type: 'object', properties: { who: { anyOf: [{ type: 'string' }, { type: 'object', properties: { id: { type: 'string' } }, required: ['id'], additionalProperties: false }] } } };
   assert.deepEqual(validate({ who: { name: 'Mara' } }, who), ['who.id: required', 'who.name: unknown property – who takes id']);
@@ -66,5 +68,5 @@ test('the registry coerces before validation: agents.split_tell to:"2" runs as 2
   assert.equal(textOf(out), 'told');
   assert.deepEqual(seen, [{ to: 2, text: 'Look at the second page.', effort: 'high' }]);
   const refused = await registry.call('agents.split_tell', { to: 'parent', text: 'x' }, base, 'v2');
-  assert.match(textOf(refused), /^Invalid arguments for agents\.split_tell:\nto: takes "origin", "all" or an integer 1–\d+$/);
+  assert.match(textOf(refused), /^Invalid arguments for agents\.split_tell:\nto: takes "origin", "all" or an integer ≥ 1$/);
 });
