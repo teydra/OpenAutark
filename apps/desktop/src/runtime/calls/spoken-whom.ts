@@ -8,7 +8,7 @@ import { heardNames } from './spoken-names.ts';
 export { heardNames } from './spoken-names.ts';
 import type { CallTarget } from './auto-target.ts';
 import type { SpokenPlace, SpokenReading } from './spoken-reading.ts';
-import { AH, asksToRing, calling, FILLER, givenUp, lastSentence, later, MEETING, NO_ABROAD, nothing, pieces, plain, RANG, RINGS, ringsMe, rung, saidFirst, saysSo, soundOf, tellsAt, tellsBehind, theyRing, timePieces, verb } from './spoken-words.ts';
+import { AH, asksToRing, calling, FILLER, givenUp, lastSentence, later, MEETING, NO_ABROAD, nothing, notRung, pieces, plain, RANG, RINGS, ringsMe, rung, saidFirst, saysSo, soundOf, tellsAt, tellsBehind, theyRing, timePieces, verb } from './spoken-words.ts';
 
 /** The bent name is so many words at most; more is no name. */
 export const NAME_WORDS = 5;
@@ -156,7 +156,7 @@ function toldAt(target: CallTarget, all: readonly CallTarget[], cut: readonly st
 /**
  * Nobody asked to ring anybody, and hardly more than a name was said: the model guessed that call, however sure it is. "Hey Autark, sag Thomas …"
  * came as "Sak Tomasja." and "Thomas.", and he was rung, sure 0.84 and 0.74 (24.12.2026). In a longer wish the model may know better.
- * Nor is it a call for now when the order is told (toldAt), when they are to ring him or are said to, or later: "Call Thomas at nine."
+ * Nor is it a call for now when the order is told (toldAt), when they are to ring him or are said to, when he is not to be rung (notRung), or later: "Call Thomas at nine."
  */
 export function uncalled(target: CallTarget, all: readonly CallTarget[], text: string): boolean {
   const said = plain(text), [hit] = heardNames(said, [target]), cut = pieces(text), parts = cut.map(plain);
@@ -164,7 +164,7 @@ export function uncalled(target: CallTarget, all: readonly CallTarget[], text: s
   /** He is to ring me, or he is said to ring: no order for him. */
   const rings = cut.filter((piece, n) => (!orders.length && ringsMe(parts[n])) || heardNames(parts[n], [target]).some((one) => theyRing(piece, one.from, one.count)));
   const given = cut.some((piece, n) => parts[n].some(calling) && !rings.includes(piece));
-  if (absentFromReport(target, cut, parts) || toldAt(target, all, cut) >= 0 || (!given && rings.length)) return true;
+  if (absentFromReport(target, cut, parts) || toldAt(target, all, cut) >= 0 || (!given && rings.length) || notRung(cut.findLast((_, n) => parts[n].some(calling) && heardNames(parts[n], [target]).length) ?? '')) return true;
   if (orders.length && orders.every(({ part, from, count }) => later(part.slice(from + count)) || later(part.slice(0, from).filter((word) => !small(word) && !calling(word))))) return true;
   return !orders.length && !asksToRing(said) && own(hit ? [...said.slice(0, hit.from), ...said.slice(hit.from + hit.count)] : said) <= FEW_WORDS;
 }
@@ -258,8 +258,8 @@ export function refused(target: CallTarget, asked: readonly CallTarget[], all: r
     return NOT.test(next) && !OTHER.test(rest[0] ?? '') && !heardNames(rest, all.filter((one) => one !== who)).length;
   };
   const others = heardNames(said, all.filter((one) => one !== target)).map((hit) => hit.target), left = others.filter((one) => !turnedDown(one));
-  /** A "ne" that ends the words asks for a nod: "Ruf ihn an, ne?" Behind a yes "sein Handy" is his. */
-  const no = (word: string, n: number): boolean => (NO_ANSWER.test(word) && !(word === 'ne' && n > 0 && n === said.length - 1) && !(yes && /^[dms]ein$/.test(word))) || NOT.test(word);
+  /** A "ne" that ends the words asks for a nod: "Ruf ihn an, ne?" Behind a yes "sein Handy" is his, and a "wait" at the end takes it back. */
+  const no = (word: string, n: number): boolean => (NO_ANSWER.test(word) && !(word === 'ne' && n > 0 && n === said.length - 1) && !(yes && /^[dms]ein$/.test(word))) || NOT.test(word) || (yes && n > 0 && n === said.length - 1 && /^(wait|warte|moment|lass|stopp?)$/.test(word));
   if (GIVES_UP.test(said.join(' ')) && !(instead && asksToRing(said))) return left;
   if (lone && !said.some(no) && parts.some((part) => OTHER_ONE.test(part.slice(0, part.findLastIndex((word) => !small(word) && !calling(word) && !POLITE.test(word)) + 1).join(' ')))) return left;
   // somebody the question was not about, and no word sounds like their name: "Ja, die andere." about Thomas rang Builder, sure 0.99

@@ -97,6 +97,10 @@ export function theyRing(piece: string, from: number, count = 1): boolean {
   return HE_RINGS.test(behind) || (WILL_HE.test(before) && /^(call|ring|phone|anrufen)\b/.test(behind)) || (/(^| )ruft$/.test(before) && /^an\b/.test(behind) && /\?\s*$/.test(piece));
 }
 
+/** An order not to ring them: "Don't call Thomas.", "Ruf Thomas bitte nicht an." – not "Don't forget to call Thomas.", nor "Why don't you call Thomas?" */
+const NOT_RUNG = /(^| )((t|not|never) (call|ring|phone|dial)|(nicht?|nie|niemals) (\p{L}+ ){0,2}(an|anrufen)$|non chiamare|n appelle pas|no llames|nie dzwon)( |$)/u;
+export const notRung = (piece: string): boolean => NOT_RUNG.test(plain(piece).join(' ')) && !/\b(forget|vergiss|why|warum|wieso)\b|\?\s*$/i.test(piece);
+
 /** A piece that ends with who says something, and to whom: "She said to me.", "Gestern habe ich dem Handy gesagt." – not "Clara said yes." */
 const SAYS = /(^| )((?<=\b(heard|hear) (\p{L}+ ){1,3})(say|tell|shout|yell)(ing)?|sagen (gehort|horen)|said|says|told|tells|wrote|escribio|shouted|yelled|asked|gesagt|gemeint|sagte?|meinte?|fragte|dij[oe]|dice|(a|ai|ont) dit|detto|powiedzia[lł]\p{L}*|mowi\p{L}*|soyledi\p{L}*|dedi\p{L}*|zei|zegt|gezegd|disse|falou)( (to|zu|al?|au|alla|do|tegen|ao|para|the|my|our)( \p{L}+){1,2}| (me|us|him|her|them|mir|uns|ihm|ihr|er|sie)|(?<=(sagt|meint)e?) (er|sie|(der|die|das|mein\p{L}*) \p{L}+)( (zu )?(mir|uns|ihm|ihr))?)?$/u;
 /** When or how often gives no words of its own: "Me escribió ayer.", "She said it twice." can still introduce a quote. */
@@ -242,16 +246,16 @@ export const pieces = (words: string): string[] => words.match(/[^.!?…,;:\n]+[
 /** What is said ahead of a "no" that takes something back: "ach nein", "wait, no". */
 export const AH = /^(a+h*|ach|a?h+m*|eh|oh|uh|u+m|na|well|sorry|und|and|aber|but|oder|or|wait|warte|moment)$/;
 /** … ahead of one of another language: "En fait non.", "Jednak nie.", "Mejor no." */
-const AH_ABROAD = /^(en|fait|mais|enfin|ben|euh|mejor|pero|anzi|meglio|melhor|afinal|jednak|lepiej|albo|toch|liever|хотя|а|ои|ну)$/;
+const AH_ABROAD = /^(en|fait|mais|enfin|ben|euh|mejor|pero|anzi|meglio|melhor|afinal|jednak|lepiej|albo|actually|toch|liever|хотя|а|ои|ну)$/;
 /** A "no" of another language. */
 export const NO_ABROAD = /^(non|nie|nao|niet|nej|hay[iı]r|нет|ні)$/;
 /** Words that give up what was said before them, when nothing else stands in their piece – not "Forget the tiles.", nor "Lass es klingeln." */
-const LETS_BE = new RegExp(`^((ok|okay|actually|oh|ah|och|ach|well|sorry|wait|warte|moment|no|nein|nee?|non|nie|doch|just|einfach|and|und|but|aber|or|oder|na) )*(${[
-  '(forget|scratch|skip|drop|cancel|leave)( about)? (it|that)', 'never ?mind', 'don t( (do (it|that)|bother|call( (him|her|them))?))?',
+const LETS_BE = new RegExp(`^((an|bitte|please|a?h+m*|u+m|ok|okay|actually|oh|ah|och|ach|well|sorry|wait|warte|moment|no|nein|nee?|non|nie|doch|just|einfach|and|und|but|aber|or|oder|na) )*(${[
+  '(forget|scratch|skip|drop|cancel|leave)( about)? (it|that)', 'never ?mind( (it|that))?', '(don t|do not)( (do (it|that)|bother|call( (him|her|them))?))?', '(cancel|forget) (the|that|this) call',
   'vergiss (es|das)', 'lass(t|en wir)?( (es|das|mal|lieber|einfach|gut|sein|bleiben|stecken))+', '((doch|lieber|besser) )+nicht', '(das )?hat sich (schon )?erledigt',
   'laisse[sz]? tomber', 'oublie[sz]? (ca|cela)', 'non merci', 'annule[sz]?( (ca|tout))?', 'olvidal[oa]', 'dejal[oa]', 'lascia(mo)? (stare|perdere)', 'meglio di no', 'deixa( (pra|para) la)?',
-  'esquece( isso)?', 'zostaw( to)?', 'niewazne', 'laat maar', 'vergeet het', 'gl[eo]m det', 'bos ver', 'не (надо|нужно)', 'забудь', 'отмена',
-].join('|')})( (bitte|please|doch|lieber|then|dann|now|jetzt))*$`, 'u');
+  'esquece( isso)?', 'zostaw( to)?', 'niewazne', 'nie dzwon', 'laat maar', 'vergeet het', 'gl[eo]m det', 'bos ?ver', 'vazgec(tim)?', 'annulla', 'cancela', 'nej tack', 'nicht anrufen', 'не (надо|нужно)', 'забудь', 'отмена',
+].join('|')})( (bitte|please|doch|lieber|then|dann|now|jetzt|wieder|einfach))*$`, 'u');
 /**
  * A piece gives up what was said before it: "Actually, forget it.", or a "no" of another language that stands alone, because the same word also
  * begins "Nie ma pośpiechu." With a question mark that "no" only asks for a nod: "Appelle Thomas, non ?"
@@ -267,7 +271,7 @@ export function givenUp(piece: string, said = plain(piece)): boolean {
 export function orderForDraft(own: readonly string[], from: number): string[] | undefined {
   const order = own.slice(from);
   const [first, ...tail] = order;
-  if (!tail.some((piece) => givenUp(piece))) return plain(order.join(''));
+  if (!tail.some((piece) => givenUp(piece) || /^(no|nein|nee)$/.test(plain(piece).filter((word) => !AH.test(word)).join(' ')))) return plain(order.join(''));
   const aside = (word: string) => AH.test(word) || AH_ABROAD.test(word) || /^(actually|ok|okay|no|nein|nee?)$/.test(word);
   if (own.slice(0, from).some((piece) => plain(piece).some((word) => !aside(word) && !FILLER.has(word)))) return undefined;
   return tail.every((piece) => givenUp(piece) || plain(piece).every(aside)) ? plain(first) : undefined;

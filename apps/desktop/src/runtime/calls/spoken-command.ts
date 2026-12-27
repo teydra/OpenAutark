@@ -203,9 +203,8 @@ async function commandOf(s: S, input: SpokenInput, chats: readonly ConversationS
     const words = plain(ahead).filter((word) => !FILLER.has(word)).length;
     return words > 1 || (words && ENDS.test(ahead)) ? `${ahead} ${untaken(behind, behind.length, back)}`.trim() : '';
   };
-  /** … beside a question back, which nobody may answer: the phone keeps these words then. "The tiles come tomorrow. Call Thomas. No, klar." lost them (24.12.2026). An older phone could not give them back. All of them, when the order itself says more than to call (saysMore). */
+  /** … beside a question back, which nobody may answer: the phone keeps these words then. "The tiles come tomorrow. Call Thomas. No, klar." lost them (24.12.2026). An older phone could not give them back, so there nothing is asked. All of them, when the order itself says more than to call (saysMore). */
   const keptBy = (text: string, reading: SpokenReading, target?: CallTarget, others: readonly CallTarget[] = []) => {
-    if (!reading.back && !input.places) return '';
     const own = pieces(text), among = target ? [target] : [];
     const from = own.findLastIndex((piece) => heardNames(plain(piece), among).length > 0), order = orderForDraft(own, Math.max(0, from));
     return !reading.back && (!order || saysMore(order, [...among, ...others])) ? text : keptOf(text, reading, target);
@@ -413,8 +412,8 @@ async function answered(input: SpokenInput, asked: SpokenAsk, all: readonly Call
   const done = (target: CallTarget): SpokenCommand => (action === 'tell' ? { kind: 'send', text: about, to: toOf({ ...target, kind: 'chat' }) } : act(kindOf(target), target, about));
   const said = plain(input.words);
   const wordsOf = (hits: ReturnType<typeof heardNames>) => hits.flatMap((hit) => said.slice(hit.from, hit.from + hit.count));
-  /** Nothing was said but `these` and the words around an answer. A no turns down what was asked, so with one of those it is the model's to read – and so is "call Thomas" where a message was asked about: it would be posted. */
-  const only = (these: readonly string[], no: boolean) => said.every((word) => these.includes(word) || (FILLER.has(word) && !(action === 'tell' && RINGS.has(word))) || AROUND.has(word) || YES.test(word) || (no && NO.test(word)));
+  /** Nothing was said but `these` and the words around an answer. A no turns down what was asked, so with one of those it is the model's to read, unless who is meant comes behind it ("The second one. No." rang her) – and so is "call Thomas" where a message was asked about: it would be posted. */
+  const only = (these: readonly string[], no: boolean) => said.every((word, n) => these.includes(word) || (FILLER.has(word) && !(action === 'tell' && RINGS.has(word))) || AROUND.has(word) || YES.test(word) || (no && NO.test(word) && said.slice(n + 1).some((next) => these.includes(next))));
   const named = wordsOf(heardNames(said, among)); // "Anna, the second one"
   const picked = byPlaceOrNumber(said, among, all, named, only);
   if (picked && 'pick' in picked) return done(picked.pick);
