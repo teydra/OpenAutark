@@ -102,11 +102,50 @@ test('ordered again while the removal stands in line, and then removed by hand, 
 
 test('the folder is gone although the Recycle Bin says no: the removal is done', async (t) => {
   const { one, entry } = await withClock(t);
-  bin(one, async (folder) => { renameSync(folder, path.join(one.w.dir('.'), '..', 'gone')); throw new Error('the bin said no'); });
+  let sawFolder = false;
+  bin(one, async (folder) => {
+    renameSync(folder, path.join(one.w.dir('.'), '..', 'gone'));
+    sawFolder = one.rows.met(order); // a failed move can still have taken it; this order must know
+    throw new Error('the bin said no');
+  });
   const order = one.send(entry, COMPANY, 'human', { want: 'remove' });
   await over(one, order);
   await rest();
+  assert.equal(sawFolder, true);
   assert.deepEqual(how(one, order), [false, 'done', undefined]);
+});
+
+test('a later update is marked as having met the plugin after a previous removal', async (t) => {
+  const { one, entry } = await withClock(t);
+  await one.stands(one.send(entry, COMPANY, 'human', { want: 'remove' }), 'done');
+  assert.equal(one.here(), false);
+  await one.stands(one.send(entry, COMPANY, 'human'), 'done');
+  one.w.set({ trust: false });
+  const update = one.send(one.s.put(CLOCK, { 'index.html': '<title>Clock 2</title>' }), COMPANY, 'human');
+  await one.stands(update, 'asks');
+  assert.ok(one.rows.met(update));
+  await one.w.plugins.remove('clock');
+  one.worker.poke();
+  await over(one, update);
+  assert.deepEqual(how(one, update), [false, 'ended', 'absent']);
+});
+
+test('a different local copy installed by the owner stays when the company removal waits', async (t) => {
+  const { one, entry } = await withClock(t);
+  const store = one.w.store;
+  const inTurn = store.inTurn.bind(store);
+  let replaced = false;
+  store.inTurn = async (id, work) => {
+    store.inTurn = inTurn;
+    await one.w.plugins.remove('clock');
+    await install(one.w, CLOCK); // same store entry and folder name, no longer the company's
+    replaced = true;
+    return inTurn(id, work);
+  };
+  const remove = one.send(entry, COMPANY, 'human', { want: 'remove' });
+  await over(one, remove);
+  assert.equal(replaced, true);
+  assert.deepEqual(how(one, remove), [true, 'ended', 'own']);
 });
 
 test('her own order to remove it leaves alone the folder of her own that got its name meanwhile', async (t) => {

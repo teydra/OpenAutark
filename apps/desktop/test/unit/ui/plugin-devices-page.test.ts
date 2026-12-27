@@ -29,7 +29,7 @@ test('with one device nothing is new: no choice, no word about devices, and no b
 
 test('with several devices plain Install still means this one, and the yes sends no devices', async () => {
   const at = await begin({ devices: having([desk, laptop]), install: [look(), { step: 'done', plugin: 'tides' }] });
-  assert.match(at.group('settings-plugin-search'), /You can also install one on other devices: you choose them before the yes\./);
+  assert.match(at.group('settings-plugin-search'), /You can also install one on other devices\. Choose them before you confirm\./);
   assert.deepEqual(at.ways(), ['This device', 'Chosen devices', 'All my devices'], 'the company is for a CEO alone');
   assert.doesNotMatch(asked(at.text()), /Laptop/, 'no list where nothing is to be chosen');
   await at.click('Install');

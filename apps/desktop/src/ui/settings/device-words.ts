@@ -12,7 +12,7 @@ import { BIN } from './store-words.ts';
 type DeviceOrder = PluginDevice['orders'][number];
 type Fits = Pick<StoreLook, 'devices' | 'dashboard'>;
 
-export const DEVICES_HINT = 'You can also install one on other devices: you choose them before the yes.';
+export const DEVICES_HINT = 'You can also install one on other devices. Choose them before you confirm.';
 /** A program does there what the person of that PC can, so it is said once more for them. */
 export const OTHERS_PROGRAM = 'On the PC of somebody else it can do the same with their files, their chats and their Autark.';
 export const OTHERS_DASHBOARD = 'On the PC of somebody else its dashboard reads what that person can see.';
