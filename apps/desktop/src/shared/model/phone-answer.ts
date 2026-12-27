@@ -13,12 +13,21 @@ export type PhoneProvider = typeof PHONE_PROVIDERS[number];
 export const PHONE_LANGUAGES = ['de', 'en'] as const;
 export type PhoneLanguage = typeof PHONE_LANGUAGES[number];
 
+export const PHONE_HANDLING = ['agent', 'message-only'] as const;
+export type PhoneHandling = typeof PHONE_HANDLING[number];
+
 /** settings.json calls.phone. Off by default; every field optional in the file. */
 export interface PhoneAnswerSettings {
   /** Incoming calls: the AI answers. Off (default): every call gets the fixed unavailable announcement. */
   answer?: boolean;
+  /** Absent in older installations: keep taking messages, without transcripts or tool use. */
+  handling?: PhoneHandling;
   /** The one agent whose voice answers; no substitute when it is gone. */
   agentId?: string;
+  /** Owner's advice for the answering agent, not a greeting to read out. */
+  guidance?: string;
+  /** Requested no-answer delay for the carrier code, not the carrier's current rule. */
+  ringSeconds?: number;
   /** Allowed hours on this PC's clock, start inclusive, end exclusive, overnight wraps; absent: all day. */
   hours?: { from: string; to: string };
   /** The announcements' language; absent: this PC's display language when German, else English. */
@@ -58,6 +67,8 @@ export const QUICK_TUNNEL = /\.trycloudflare\.com$/i;
 
 /** No-answer timer the carrier waits before it forwards (GSM: 5–30 s in 5 s steps). */
 export const RING_SECONDS_DEFAULT = 20;
+export const RING_SECONDS: readonly number[] = [5, 10, 15, 20, 25, 30];
+export const PHONE_GUIDANCE_MAX = 2000;
 
 export interface ForwardCode {
   purpose: 'no-answer' | 'busy' | 'unreachable';

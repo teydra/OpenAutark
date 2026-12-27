@@ -6,7 +6,7 @@
 // Owns: those checks and the slot. Never: the voice, the note, settings or secrets (injected), an HTTP or WS server.
 
 import { randomBytes } from 'node:crypto';
-import type { PhoneLanguage } from '../../../shared/model/phone-answer.ts';
+import type { PhoneHandling, PhoneLanguage } from '../../../shared/model/phone-answer.ts';
 import { voicePath, streamPath } from '../../../shared/model/phone-answer.ts';
 import type { Admission } from './admit.ts';
 import { countRefusal, type PhoneStats } from './provider.ts';
@@ -21,6 +21,7 @@ export interface TwilioRouteConfig {
   accountSid: string;
   receivingNumber: string;
   language: PhoneLanguage;
+  handling: PhoneHandling;
 }
 
 export interface TwilioRouteDeps {
@@ -39,7 +40,8 @@ export interface TwilioRouteDeps {
 export interface SignedRequest { path: string; query: string; params: SignedParams; signature?: string }
 export interface WebhookAnswer { status: number; twiml?: string }
 
-export const PENDING_MS = 10_000;
+// The disclosure is spoken before the upgrade. Leave room for it as well as START.
+export const PENDING_MS = 20_000;
 export const START_MS = 5_000;
 export const RETIRED_MS = 120_000;
 const RETIRED_MAX = 128;
@@ -48,6 +50,7 @@ export interface Slot {
   callSid: string;
   agentId: string;
   binding: string;
+  handling: PhoneHandling;
   state: 'pending' | 'upgraded' | 'active';
   until: number;
   callerNumber?: string;
@@ -108,7 +111,7 @@ export class TwilioRoute {
     this.expire();
     const slot = this.slot;
     if (slot?.callSid === callSid) { // Twilio's retry: the same answer, no second slot or path
-      return slot.state === 'pending' ? { status: 200, twiml: streamTwiml(config.language, this.streamUrl(config, slot.binding)) } : { status: 200, twiml: unavailableTwiml(config.language) };
+      return slot.state === 'pending' ? { status: 200, twiml: streamTwiml(config.language, this.streamUrl(config, slot.binding), slot.handling) } : { status: 200, twiml: unavailableTwiml(config.language) };
     }
     if (slot) return this.refuse('busy', config.language);
     if (this.retired.has(callSid)) return this.refuse('retired-call', config.language);
@@ -117,8 +120,8 @@ export class TwilioRoute {
     if (!admission.ok) return this.refuse(admission.reason, config.language);
     const binding = this.deps.random?.() ?? randomBytes(16).toString('base64url');
     const from = field('From');
-    this.slot = { callSid, agentId: admission.agentId, binding, state: 'pending', until: this.deps.now() + PENDING_MS, ...(from && /^\+[1-9]\d{6,14}$/.test(from) ? { callerNumber: from } : {}) };
-    return { status: 200, twiml: streamTwiml(config.language, this.streamUrl(config, binding)) };
+    this.slot = { callSid, agentId: admission.agentId, handling: config.handling, binding, state: 'pending', until: this.deps.now() + PENDING_MS, ...(from && /^\+[1-9]\d{6,14}$/.test(from) ? { callerNumber: from } : {}) };
+    return { status: 200, twiml: streamTwiml(config.language, this.streamUrl(config, binding), config.handling) };
   }
 
   private streamUrl(config: TwilioRouteConfig, binding: string): string {
@@ -145,6 +148,8 @@ export class TwilioRoute {
     this.expire();
     const slot = this.slot;
     if (!config || !slot || slot.state !== 'upgraded') return undefined;
+    // Never open a transcribed call after the caller heard the message-only notice (or vice versa).
+    if (slot.handling !== config.handling) { this.free('handling-changed'); return undefined; }
     if (start.callSid !== slot.callSid || start.accountSid !== config.accountSid) { this.free('start-mismatch'); return undefined; }
     if (start.encoding !== 'audio/x-mulaw' || Number(start.sampleRate) !== 8000 || Number(start.channels ?? 1) !== 1) { this.free('wrong-format'); return undefined; }
     slot.state = 'active';

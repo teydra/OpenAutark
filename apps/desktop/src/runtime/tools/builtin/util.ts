@@ -7,7 +7,7 @@
 // Owns: small pure helpers used by several tool files.
 // Never: performs side effects of its own (beyond reading services).
 
-import { isPrivatePhoneCall } from '../../../shared/text/chat-names.ts';
+import { isLinkedDeviceCall } from '../../../shared/text/chat-names.ts';
 import { heardPrivateCall } from '../../knowledge/acl.ts';
 import type { ToolContext, ToolDef } from '../types.ts';
 import { WorkforceError } from '../../../shared/errors.ts';
@@ -143,13 +143,13 @@ export function chatIfAny(ctx: ToolContext, chatId: string | undefined): string 
   return undefined;
 }
 
-/** Is this turn a private phone call's (or a part of one)? By the turn's own chat, so it holds after the agent was taken out;
+/** Is this turn a linked-device call's (or a part of one)? By the turn's own chat, so it holds after the agent was taken out;
  * a chat that is gone counts for an agent that ever heard one. */
 export function inPrivateCall(ctx: ToolContext): boolean {
   return [ctx.conversationId, ctx.split?.parentConversationId].some((id) => {
     if (!id) return false;
     const chat = ctx.services.chats.get(id);
-    return chat ? isPrivatePhoneCall(chat.settings) : heardPrivateCall(ctx.services.db, ctx.agent.id);
+    return chat ? isLinkedDeviceCall(chat.settings) : heardPrivateCall(ctx.services.db, ctx.agent.id);
   });
 }
 
