@@ -2,6 +2,7 @@
 // asked for again by its key, and whether the first run through it is still going on.
 // Owns: that record, and what a pull starts with. Never: asks another device or writes what it sent (pull.ts, apply.ts).
 
+import { SHORT } from './agent-setup.ts';
 import { withdrawnAt } from './employee.ts';
 import type { Entry } from './feed.ts';
 import { PLAN_PERSON } from './plan-person.ts';
@@ -23,10 +24,11 @@ export const POSITION_NS = 'sync.pos';
  * `deviceUse`: ask once for the person's own device note, withheld by serve.ts from older clients.
  * `back`: a CEO's PC read a member's list from the start once with the app that takes a to-do off when they took it back
  * (3.1.55). One before it refused those removals, also from a member's PC that had the new app already.
+ * `agentSetup`: asked this CEO for the agents received without settings while a member.
  * `planTurn`: after a change of person ask for plans left on other PCs, even ones whose last change was made here.
  * `plans`: another PC of the same person was asked once for the plans whose choice an older app passed over (only-me.ts).
  */
-export interface Position { after: number; epoch: string; retry: Array<[string, string]>; first: boolean; ownRow?: true; cleared?: true; terms?: true; back?: true; deviceUse?: true; plans?: true; planTurn?: number }
+export interface Position { after: number; epoch: string; retry: Array<[string, string]>; first: boolean; ownRow?: true; cleared?: true; terms?: true; back?: true; deviceUse?: true; plans?: true; planTurn?: number; agentSetup?: boolean }
 
 /**
  * What a pull from `peer` starts with. One an older app saved asks by key, along with the rest, for what that app passed
@@ -37,6 +39,12 @@ export function positionOf(kv: KvRepo, peer: Peer, people: readonly string[], ow
   const saved: Position = kv.get<Position>(POSITION_NS, peer.id) ??
     { after: 0, epoch: '', retry: [], first: true, ownRow: true, cleared: true, terms: true, back: true, deviceUse: true, plans: true };
   const asks: Position['retry'] = [];
+  // A role change normally restarts the other CEO's list (serve.ts epochFor). Ask by key too:
+  // an earlier app can already be past those rows, or this PC itself made their last change.
+  const agentSetup = own?.role === 'ceo' && peer.user.role === 'ceo';
+  if (agentSetup && !saved.agentSetup && saved.epoch) {
+    for (const { id } of db.all<{ id: string }>("SELECT id FROM feed WHERE kind = 'agents' AND h GLOB ?", [SHORT + '*'])) asks.push(['agents', id]);
+  }
   const turn = kv.get<number>(PLAN_PERSON, 'turn');
   if (turn && saved.planTurn !== turn && own && peer.user.role === 'ceo') {
     if (own.role === 'ceo') {
@@ -55,5 +63,7 @@ export function positionOf(kv: KvRepo, peer: Peer, people: readonly string[], ow
   if (!saved.plans && peer.user.n === own?.n) for (const id of plansToAsk(db)) asks.push(['accounts', id]);
   if (!saved.deviceUse && own?.role === 'ceo' && peer.user.role === 'ceo') asks.push(['settings', 'profile.deviceUse']);
   const again = !saved.back && own?.role === 'ceo' && peer.user.role !== 'ceo';
-  return { ...saved, ...(turn ? { planTurn: turn } : {}), ...(again ? { after: 0 } : {}), ownRow: true, cleared: true, terms: true, back: true, deviceUse: true, plans: true, retry: [...asks, ...saved.retry] };
+  // A page waiting at a change of role can still name agents from that one-time request.
+  const retry = own?.role === 'ceo' && peer.user.role === 'member' ? saved.retry.filter(([kind]) => kind !== 'agents') : saved.retry;
+  return { ...saved, agentSetup, ...(turn ? { planTurn: turn } : {}), ...(again ? { after: 0 } : {}), ownRow: true, cleared: true, terms: true, back: true, deviceUse: true, plans: true, retry: [...asks, ...retry] };
 }

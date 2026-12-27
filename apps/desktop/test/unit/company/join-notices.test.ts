@@ -17,10 +17,9 @@ import { Notifications } from '../../../src/runtime/notify/service.ts';
 import { VapidKeys } from '../../../src/runtime/pwa/vapid.ts';
 import { decryptPayload } from '../../../src/runtime/pwa/webpush-crypto.ts';
 import { DELIVERY_GRACE_MS, REQUEST_TTL_MS } from '../../../src/runtime/remote/request-limits.ts';
-import { joinEventFor } from '../../../src/runtime/rpc/join-codes.ts';
 import { SettingsStore } from '../../../src/runtime/settings/service.ts';
 import { ManualClock, fakeHost, memoryDb, recordingBus, silentLog } from '../devices/fakes.ts';
-import { World, settle, type Dev, type HandTimers } from './rig.ts';
+import { World, acceptOn, codeFor, settle, type Dev, type HandTimers } from './rig.ts';
 
 type Note = EventMap['notify'];
 
@@ -68,7 +67,7 @@ async function pair(join: 'own' | 'member', holder: 'Alpha' | 'Beta') {
   await settle();
   const b = await world.add('Beta', BETA, { setUp: false });
   await world.ask(b, join === 'own' ? a.company.ids().myId! : a.company.ids().companyId!, join === 'own' ? undefined : 'Bea');
-  a.remote.decide(a.remote.state().incoming[0]!.id, true);
+  void acceptOn(a, a.remote.state().incoming[0]!.id);
   await settle(20);
   assert.ok(a.mesh.online(b.identity.deviceId), 'linked');
   assert.equal(a.numbers.self()!.user === b.numbers.self()!.user, join === 'own', 'one person, or two');
@@ -116,13 +115,12 @@ test('a request at one PC rings once on it, on the other PC and on the phone of 
   assert.deepEqual(rung(onB), thrice(tag), 'the other PC, and its phone');
   assert.deepEqual([onA.web, onA.relayed], [[tag], [tag]], 'browsers: the holder pushes to its own and to those of the other PC');
   assert.deepEqual([onB.web, onB.relayed], [[], []], 'so the other PC pushes to none of them a second time');
-  const mine = dev.remote.state().outgoing!.code;
+  const code = codeFor(a, row.id);
+  assert.equal(code, dev.remote.state().outgoing!.code);
   for (const note of [onA.phone[0]!, onB.phone[0]!]) {
-    assert.ok(note.title.endsWith(` · code ${mine}`), 'the code the new device shows');
+    assert.ok(!JSON.stringify(note).includes(code), 'the code stands on the new device alone, no notice names it');
     assert.deepEqual([note.kind, note.toast, note.push, note.route], ['important', true, true, '#/settings/devices']);
     assert.ok(note.closeAfterMs! > 0 && note.closeAfterMs! <= REQUEST_TTL_MS + DELIVERY_GRACE_MS, 'it stands as long as the request');
-    const agent = joinEventFor({ kind: 'owner', agentId: 'ag_tom' }, 'notify', note) as Note;
-    assert.ok(!agent.title.includes(mine), 'a session that is not the person hears it without the code');
   }
 
   const before = JSON.stringify(b.remote.state().incoming);
@@ -144,7 +142,7 @@ test('answered on one device, the notice goes on every device; the next request 
   assert.deepEqual([back.taskId, back.toast, back.title], [first.row.id, false, ''], 'the phone app closes it by its id and shows nothing');
 
   const second = await newcomer(world, a, a.company.ids().companyId!, 'Dora');
-  await b.remote.decide(second.row.id, true);
+  await acceptOn(b, second.row.id);
   await settle(20);
   assert.equal(second.dev.remote.state().outgoing?.status, 'accepted');
   const two = joinTag(second.row.id);
@@ -171,7 +169,7 @@ test('a device that may not show a request gets neither its row nor its notice',
 test('two PCs of a member: each pushes to its own browsers itself', async () => {
   const { world, a, b, onB } = await pair('member', 'Beta');
   const { dev: c, row } = await newcomer(world, b, b.company.ids().myId!);
-  await b.remote.decide(row.id, true);
+  await acceptOn(b, row.id);
   await settle(20);
   assert.ok(c.mesh.online(b.identity.deviceId), 'Bea\'s second PC is linked');
   assert.equal(c.numbers.self()!.user, b.numbers.self()!.user, 'as hers');
@@ -254,7 +252,7 @@ test('a request whose time is over does not ring', () => {
   const clock = new ManualClock();
   const dev = { db: memoryDb(), bus: recordingBus().bus, clock, numbers: undefined } as unknown as Dev;
   const heard = ears(dev, () => true);
-  const row = (id: string, left: number): RemoteIncoming => ({ id, kind: 'company', deviceKind: 'pc', deviceId: 'dev_new', name: 'New', fingerprint: 'f'.repeat(64), code: '0000', expiresAt: clock.now() + left, via: { deviceId: 'dev_other', name: 'Other' } });
+  const row = (id: string, left: number): RemoteIncoming => ({ id, kind: 'company', deviceKind: 'pc', deviceId: 'dev_new', name: 'New', fingerprint: 'f'.repeat(64), expiresAt: clock.now() + left, via: { deviceId: 'dev_other', name: 'Other' } });
   const say = (...incoming: RemoteIncoming[]) => dev.bus.emit('remote.updated', { incoming } as unknown as EventMap['remote.updated']);
   say(row('rr_1', 0));
   assert.deepEqual(rung(heard), thrice(), 'too late to answer');

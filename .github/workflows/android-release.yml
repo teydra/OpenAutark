@@ -297,7 +297,7 @@ jobs:
             }
             # GPL-3.0, section 6: the source beside the APK is the one its programs were built from.
             if (-not $words.Contains("SHA-256 $source")) { throw "The notice in $name names another source archive than the one beside it." }
-            if (($entries -clike 'assets/phonepc/tools/*') -or ($manifest -cmatch 'TestShellService')) { throw "$name carries the emulator test's way in." }
+            if (($entries -clike 'assets/phonepc/tools/*') -or ($manifest -cmatch 'TestShellService|TestPhoneReceiver')) { throw "$name carries the emulator test's way in." }
             & $zipalign -c -P 16 4 $apk
             if ($LASTEXITCODE) { throw "$name is not zip-aligned." }
             & $apksigner verify $apk *> $null

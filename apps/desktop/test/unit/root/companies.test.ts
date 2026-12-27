@@ -18,9 +18,11 @@ import path from 'node:path';
 import { CREATING_FILE } from '../../../src/host/company-folder.ts';
 import { companyWorkspace, listCompanies, loginsFolder, withOtherFacts, withPictures } from '../../../src/runtime/root/companies.ts';
 import { createHandlerTable } from '../../../src/runtime/rpc/handlers/index.ts';
+import { codeLink } from '../../../src/shared/company/index.ts';
 import { companyLabel, isCompanyId, REMOVED_FILE, RUNTIME_FILE, type CompanyEntry } from '../../../src/shared/model/companies.ts';
 import { validRemoteId } from '../../../src/shared/model/remote.ts';
 import type { WorkforceError } from '../../../src/shared/errors.ts';
+import { KEYS } from '../company/same-number.ts';
 
 const tmp = mkdtempSync(path.join(os.tmpdir(), 'wf-root-companies-'));
 after(() => rmSync(tmp, { recursive: true, force: true }));
@@ -157,22 +159,25 @@ test('remote.find: this company\'s own code and one of a company running here ar
   writeFileSync(path.join(beside, 'company-2', RUNTIME_FILE), JSON.stringify({ port: (server.address() as AddressInfo).port, token: 'test', pid: process.pid }));
   const valid = (from: number) => Array.from({ length: 10 }, (_, i) => String(from + i)).find(validRemoteId)!; // one of ten has the right last digit
   const codes = { own: valid(100_000_000), elsewhere: valid(200_000_000) };
-  const looked: string[] = [];
+  const looked: unknown[] = [];
   const find = createHandlerTable().get('remote.find')!;
   assert.equal(find.rule.secure, true);
   const ask = async (code: string) => find.handler({ code } as never, {
     scope: { kind: 'owner', person: true, desktop: true }, signal: new AbortController().signal,
     services: { host: { app: { dataDir: own, companies: { first: own, dir: beside } } } },
-    extras: { remote: { keyReady: async () => true, ids: () => ({ companyId: codes.own }), find: async (digits: string) => { looked.push(digits); } } },
+    extras: { remote: { keyReady: async () => true, ids: () => ({ companyId: codes.own }), find: async (digits: string, by: unknown) => { looked.push([digits, by]); } }, company: { keys: { pub: () => KEYS[1] } } },
   } as never);
   await assert.rejects(ask('482913070'), { code: 'bad_request', message: /typo/ });
   await assert.rejects(ask(codes.own), { code: 'conflict', message: /This is your own code.*the other side shows/, details: { heldBy: null } });
+  await assert.rejects(ask(codeLink(codes.own, KEYS[1])), { code: 'conflict', message: /This is your own code/ });
   assert.deepEqual(asked, []);
   await assert.rejects(ask('482 913 076'), { code: 'conflict', message: /Side Shop is on this PC already/, details: { heldBy: 'company-2' } });
   assert.deepEqual(looked, []);
   assert.deepEqual(await ask(codes.elsewhere), { ok: true });
-  assert.deepEqual(looked, [codes.elsewhere]);
-  assert.deepEqual(asked, ['remote.qr', 'remote.qr'], 'never remote.state: that opens the linking window there');
+  assert.deepEqual(await ask(codeLink(codes.elsewhere, KEYS[0])), { ok: true });
+  assert.deepEqual(await ask(codeLink(codes.own, KEYS[0])), { ok: true }, 'the same nine digits with another company\'s key are not this one\'s');
+  assert.deepEqual(looked, [[codes.elsewhere, {}], [codes.elsewhere, { company: KEYS[0] }], [codes.own, { company: KEYS[0] }]], 'a link says whose devices count');
+  assert.deepEqual(asked, ['remote.qr', 'remote.qr', 'remote.qr', 'remote.qr'], 'never remote.state: that opens the linking window there');
 });
 
 test('companies.list / companies.open: secure (the owner and their phone over a secure transport); open checks the id and hands over to the host', async () => {

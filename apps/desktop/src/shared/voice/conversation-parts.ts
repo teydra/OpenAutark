@@ -12,10 +12,21 @@ import type { Attachment, Message, SpeechMeta } from '../model/chat.ts';
 import { samePhone } from '../model/same-phone.ts';
 import { linkWords } from '../text/clean.ts';
 
+/** One voice keeps its original target across captures, uploads and reconnects. */
+export interface VoiceSource { id: string; conversationId: string; chatRef?: string }
+
+/** Wire address only; unbound consumers retain their original contract. */
+export function voiceAddress({ conversationId, chatRef }: VoiceSource): { conversationId: string; chatRef?: string } {
+  return { conversationId, ...(chatRef !== undefined ? { chatRef } : {}) };
+}
+
+/** A target no longer matches. Neither a call-less conversation nor an audio fallback can safely continue. */
+export class VoiceTargetChanged extends Error {
+  constructor() { super('Waiting for this chat to reconnect.'); }
+}
+
 /** What the microphone does: the listening chat and its state ('speaking' while any reply is read). */
-export interface VoiceSessionView {
-  id: string;
-  conversationId: string;
+export interface VoiceSessionView extends VoiceSource {
   status: 'starting' | 'listening' | 'transcribing' | 'responding' | 'speaking';
   hint?: string;
 }
@@ -31,7 +42,7 @@ export interface VoiceSessionEntry extends VoiceSessionView {
 
 /** The runtime surface a conversation needs (the app's rpc). */
 export interface ConversationRpc {
-  call<M extends MethodName>(method: M, params?: ParamsOf<M>, timeoutMs?: number): Promise<ResultOf<M>>;
+  call<M extends MethodName>(method: M, params?: ParamsOf<M>, timeoutMs?: number, source?: VoiceSource): Promise<ResultOf<M>>;
   on<E extends 'message.created' | 'message.updated' | 'calls.live'>(event: E, listener: (data: EventMap[E]) => void): () => void;
   /** Holds the topic until the returned release is called. */
   subscribe(topic: Topic): Promise<() => void>;
@@ -54,15 +65,13 @@ export interface VoiceSessionsDeps {
   nameOf?(agentId: string): string | undefined;
   replyTimeoutMs?: number;
   /** Owner 19.11.2026: what this device shows on the chat's call (its camera, its screen, a cut-out) – it goes with the line. */
-  shown?(conversationId: string): Promise<Attachment[]>;
+  shown?(conversationId: string, chatRef?: string): Promise<Attachment[]>;
   /** Meetings v2: the chat call's live voice arrives here from another person's PC: its agent lines are not read again. */
   voicedElsewhere?(conversationId: string): boolean;
 }
 
 /** One talking chat inside the loop (conversation.ts VoiceSessions). */
-export interface TalkingChat {
-  id: string;
-  conversationId: string;
+export interface TalkingChat extends VoiceSource {
   title: string;
   starting: boolean;
   sentSeq: number | null;
@@ -127,6 +136,7 @@ export function otherReads(chat: TalkingChat): boolean {
  * without a sound; beside another device (`joined`) that one reads the replies until a line is said here – also in a call taken by its id.
  */
 export function entered(chat: TalkingChat, call: ResultOf<'calls.start'> | undefined): void {
+  if (chat.chatRef !== undefined && call?.chatRef !== undefined && chat.chatRef !== call.chatRef) throw new VoiceTargetChanged();
   if (call?.own) throw new Error(ON_OTHER_DEVICE);
   chat.callId = call?.callId ?? chat.callId;
   chat.holder = call?.holder;

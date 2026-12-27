@@ -22,6 +22,8 @@ export interface Wire {
   s: State | null;
   /** The company device it came from, passed between a member's own devices (access.ts: the origin marks of the member rules). */
   o?: string;
+  /** A company PC relaying an agent tracks and withholds copies missing their setup. */
+  agentSetup?: true;
   /** Between a member's own devices, about a company's first meeting: true – the person's own company's, false – the employer's (own-room.ts). */
   own?: boolean;
   /** Of a plan's removal: who made it, by their users ref (accounts/only-me.ts removalMark); a withdrawal names nobody. */

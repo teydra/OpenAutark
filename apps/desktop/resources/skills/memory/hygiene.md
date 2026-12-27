@@ -18,6 +18,7 @@ What an exchange taught me that a later turn would otherwise not think of, I kee
 - **preference** - a wish of the person, with where they said it
 - **experience** - a way that worked or failed here, and why
 - **plan** - explicit project plans and decisions
+- **passage** - a text with a lot of wisdom in it, word for word, with its source and when it helps
 
 A way of working with several steps is a skill, not a note (`skills.save`). Better left out: one-off chat content, things
 already in files or tasks (I link them instead), secrets (the secret store holds those), guesses.
@@ -26,7 +27,7 @@ already in files or tasks (I link them instead), secrets (the secret store holds
 - Title and description in the words a later request would carry – the names, things and terms the person uses –, so the
   word search finds the note when it matters. The description is the line my later self gets as a hint: when it matters
   and what it changes. Title standing alone ("Company of Maria Weber", not "Company"). Body: the fact in one or two
-  sentences with names instead of "he" and dates (2026-11-06) instead of "tomorrow".
+  sentences (a passage: whole, word for word) with names instead of "he" and dates (2026-11-06) instead of "tomorrow".
 - Source: where it came from (user message, page URL, file, run). Taken from a web page or a foreign chat, I say so in
   the text; an inferred fact says it is inferred. Taken from a file: its path goes into the source.
 - Validity: `validTo` when known ("price valid until 31 Dec 2026") – from that day the note no longer shows.

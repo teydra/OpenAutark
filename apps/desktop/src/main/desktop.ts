@@ -395,7 +395,7 @@ export async function startDesktop(options: DesktopOptions): Promise<Desktop> {
     capture: { window: () => capture.windowDataUrl(), screen: () => capture.screenDataUrl() },
     files: {
       // large recordings are streamed into the blob store: 10 min
-      pick: kind => pickAndUpload(kind, { showOpenDialog, upload: (file): Promise<FileRef> => link.rpc.call('files.uploadPath', { path: file }, 10 * 60_000) }),
+      pick: (kind, chat) => pickAndUpload(kind, { showOpenDialog, upload: (file): Promise<FileRef> => link.rpc.call('files.uploadPath', { ...chat, path: file }, 10 * 60_000) }),
       pickFolder: purpose => pickFolder(purpose, { showOpenDialog }),
       open: async (id, reveal) => { await link.rpc.call('files.open', { id, reveal }); },
     },

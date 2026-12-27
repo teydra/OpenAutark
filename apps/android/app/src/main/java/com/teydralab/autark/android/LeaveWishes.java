@@ -155,11 +155,11 @@ final class LeaveWishes {
     void drop(String id) { drop(wish -> wish.id.equals(id)); }
 
     /** The person paired this phone with a company again: a wish of all devices for that company is withdrawn. */
-    void withdraw(PhoneConnection.Paired joined) { drop(wish -> same(wish.paired, joined) && (!wish.alone || wish.told)); }
+    void withdraw(PhoneConnection.Paired joined) { drop(wish -> back(wish.paired, joined) && (!wish.alone || wish.told)); }
 
     /** True when a wish of all devices for the company of `offered` is kept: it never comes back by itself. */
     boolean leaves(PhoneConnection.Paired offered) {
-        for (Wish wish : all()) if (!wish.alone && same(wish.paired, offered)) return true;
+        for (Wish wish : all()) if (!wish.alone && maybe(wish.paired, offered)) return true;
         return false;
     }
 
@@ -200,10 +200,17 @@ final class LeaveWishes {
         return out;
     }
 
-    /** The same company: its key where both know it, else a PC both name (as Companies.add tells it). */
-    private static boolean same(PhoneConnection.Paired a, PhoneConnection.Paired b) {
-        if (a.company != null && b.company != null) return a.company.companyPub.equals(b.company.companyPub);
-        for (PhoneConnection.Pc one : a.pcs) for (PhoneConnection.Pc other : b.pcs) if (one.fingerprint.equals(other.fingerprint)) return true;
+    /** The pairing joined is with the company of wished, as Companies.add tells it: the company key; without one in the wish the PC that answered. */
+    private static boolean back(PhoneConnection.Paired wished, PhoneConnection.Paired joined) {
+        if (wished.company != null) return joined.company != null && wished.company.companyPub.equals(joined.company.companyPub);
+        for (PhoneConnection.Pc pc : wished.pcs) if (pc.fingerprint.equals(joined.answered)) return true;
+        return false;
+    }
+
+    /** offered may be the company of wished: its key where both know it, else a PC both name. Enough to leave it away. */
+    private static boolean maybe(PhoneConnection.Paired wished, PhoneConnection.Paired offered) {
+        if (wished.company != null && offered.company != null) return wished.company.companyPub.equals(offered.company.companyPub);
+        for (PhoneConnection.Pc one : wished.pcs) for (PhoneConnection.Pc other : offered.pcs) if (one.fingerprint.equals(other.fingerprint)) return true;
         return false;
     }
 

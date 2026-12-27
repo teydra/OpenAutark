@@ -94,7 +94,7 @@ export async function postLine(services: RuntimeServices, input: {
   meta?: Record<string, unknown>; // Beta: a call turn's line into its call's chat carries the call (agents/chat-tool.ts)
 }): Promise<{ message: Message; fileErrors: string[] }> {
   const { conversationId, taskRoom } = input.target;
-  const files = input.files.length ? await importFiles(services, input.agentId, input.files) : undefined;
+  const files = input.files.length ? await importFiles(services, input.agentId, input.files, conversationId) : undefined;
   const quiet = input.level === 'quiet' || (taskRoom && input.level === 'normal' && !asks(input.body)); // a task's room: quiet by default
   const marked = markedLine(input.body, input.level, { s: services, agentId: input.agentId, conversationId });
   if (taskRoom) bringNamed(services, input.agentId, conversationId, marked.body);

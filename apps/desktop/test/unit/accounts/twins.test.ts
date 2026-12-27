@@ -1,5 +1,5 @@
 // One login, one plan (21.11.2026, accounts/twins.ts + service.ts): two plan rows of one provider and one e-mail whose homes
-// name no different logins merge into one on this PC – the shared row before one kept on this PC, then the older, on the
+// name no different logins merge only for the same audience and owner on this PC – the older row stays, on the
 // home with the newest login; the twin's removal carries `twinOf`, so the row sync sends no removal to the linked PCs.
 // Two workspaces of one e-mail, other providers and API keys stay apart. Fake homes in a temp folder, no real CLI or login.
 // Owns: these assertions only.
@@ -10,12 +10,12 @@ import os from 'node:os';
 import path from 'node:path';
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import type { Account } from '../../../src/shared/model/providers.ts';
-import { twinMerges, type HomeLogin } from '../../../src/runtime/accounts/twins.ts';
+import { heldLogin, twinMerges, type HomeLogin } from '../../../src/runtime/accounts/twins.ts';
 import { harness, row } from './harness.ts';
 
 const plan = (id: string, patch: Partial<Account> = {}): Account => row(id, { provider: 'codex', auth: 'cli', email: 'social@example.com', home: `/h/${id}`, ...patch });
 
-test('twins: same provider and e-mail (any case) are one login – the shared, older row stays on the home with the newest login', () => {
+test('twins: same provider and e-mail (any case) are one login – the older row stays on the home with the newest login', () => {
   const held = new Map<string, HomeLogin>([['old', { at: 10 }], ['new', { at: 20 }], ['kept', { at: 30 }]]);
   const read = (account: Account) => held.get(account.id) ?? { at: 0 };
   const old = plan('old', { createdAt: 1 });
@@ -27,8 +27,26 @@ test('twins: same provider and e-mail (any case) are one login – the shared, o
   assert.equal(merges[0].home, '/h/new', 'it runs on the home with the newest login');
 
   const onlyHere = plan('kept', { createdAt: 0, thisPcOnly: true });
-  assert.equal(twinMerges([onlyHere, old], read)[0].keep.id, 'old', 'a shared row before one kept on this PC, also when that one is older');
-  assert.equal(twinMerges([onlyHere, old], read)[0].home, '/h/kept');
+  for (const provider of ['claude', 'codex'] as const) {
+    assert.deepEqual(twinMerges([{ ...onlyHere, provider }, { ...old, provider }], read), [], 'a newer private login never moves to an Everyone row');
+  }
+  const gemini = [onlyHere, old].map((account) => ({ ...account, provider: 'gemini-cli' as const }));
+  assert.deepEqual(twinMerges(gemini, read), [{ keep: gemini[1], home: onlyHere.home, drop: [gemini[0]] }], 'other CLI providers still prefer a shared row');
+});
+
+test('twins: private, CEOs and Everyone stay apart, including the people who may take their plans back', () => {
+  const mine = plan('mine', { thisPcOnly: true, onlyFor: { ref: 'human', at: 1 } });
+  const other = plan('other', { thisPcOnly: true, onlyFor: { ref: 'lena', at: 1 } });
+  const ceos = plan('ceos', { thisPcOnly: true, onlyFor: { was: 'human', at: 2 } });
+  const shared = plan('shared', { onlyFor: { was: 'human', at: 3 } });
+  const theirs = plan('theirs', { onlyFor: { was: 'lena', at: 3 } });
+  const rows = [mine, other, ceos, shared, theirs];
+  const held = (account: Account) => ({ at: account.id === 'new' ? 20 : 10 });
+  assert.deepEqual(twinMerges(rows, held), []);
+  const fresh = plan('new', { thisPcOnly: true, onlyFor: { ref: 'human', at: 4 }, createdAt: 4 });
+  assert.deepEqual(twinMerges([...rows, fresh], held), [{ keep: mine, home: fresh.home, drop: [fresh] }]);
+  const opened = { ...fresh, thisPcOnly: false, onlyFor: { was: 'human', at: 5 } };
+  assert.deepEqual(twinMerges([...rows, opened], held), [{ keep: shared, home: opened.home, drop: [opened] }]);
 });
 
 test('twins: two workspaces of one e-mail, or one plan alone, are no twins', () => {
@@ -36,6 +54,25 @@ test('twins: two workspaces of one e-mail, or one plan alone, are no twins', () 
   assert.deepEqual(twinMerges([plan('a'), plan('b')], who), []);
   assert.deepEqual(twinMerges([plan('a'), plan('b', { email: 'other@example.com' })], () => ({ at: 1 })), []);
   assert.equal(twinMerges([plan('a'), plan('b')], (account) => (account.id === 'a' ? { who: 'ws-1', at: 1 } : { at: 1 })).length, 1, 'a home that does not say whose: one login');
+});
+
+test('twins: Claude Keychain logins still have separate organisations in .claude.json', (t) => {
+  const root = mkdtempSync(path.join(os.tmpdir(), 'twins-mac-'));
+  t.after(() => rmSync(root, { recursive: true, force: true }));
+  const privatePlan = (id: string, home?: string) => {
+    const account = plan(id, { provider: 'claude', home, thisPcOnly: true, onlyFor: { ref: 'human', at: 1 } });
+    mkdirSync(home ?? root, { recursive: true });
+    writeFileSync(path.join(home ?? root, '.claude.json'), JSON.stringify({ oauthAccount: { emailAddress: account.email, organizationUuid: id } }));
+    return account;
+  };
+  const personal = privatePlan('personal', path.join(root, 'personal'));
+  const work = privatePlan('work', path.join(root, 'work'));
+  const standard = privatePlan('standard');
+  const held = (account: Account) => heldLogin(account, {}, root, 'darwin');
+  assert.deepEqual(twinMerges([personal, work], held), []);
+  assert.deepEqual(held(personal), { who: 'personal', at: 0 });
+  assert.deepEqual(held(standard), { who: 'standard', at: 0 });
+  assert.deepEqual(heldLogin(standard, { CLAUDE_CONFIG_DIR: work.home }, root, 'darwin'), { who: 'work', at: 0 });
 });
 
 test('the service merges twins when an account changes: one row stays, the twin goes on this PC only (twinOf)', (t) => {

@@ -36,7 +36,7 @@ async function rig(t: TestContext, options: object = {}) {
       const host = await hostGuests({
         ready: link.resolve, guests: (guests) => { seen.guests = guests; }, line: (line) => { seen.lines.push(line); },
         signal: (from, to, signal) => { seen.signals.push({ from, to, signal }); }, ended: () => { seen.ended++; }, relay: ({ servers }) => { seen.relays.push(servers); }, ...(relays ? { relays } : {}),
-      }, relay.url);
+      }, relay.url, ['stun:relay.test:3478']); // this app's own STUN list names the relay these tests use
       closers.push(() => host.close());
       const url = new URL(await link.promise);
       const named = (name: string) => seen.guests.find((guest) => guest.name === name);
@@ -369,6 +369,16 @@ test('no PC of the company relays: the meeting server\'s login serves, as before
   await until('Ada in with it', () => ada.seen.relays.length === 1 && !!ada.seen.inside);
   assert.equal(ada.seen.relays[0][0].username, 'login');
   assert.equal(seen.relays.length, 1);
+});
+
+test('of the meeting server\'s login only a known relay reaches the call and its guests', { timeout: 20_000 }, async (t) => {
+  const entry = (...urls: string[]) => ({ urls, username: 'login', credential: 'word' });
+  const net = await rig(t, { turn: async () => [entry('turn:192.168.1.1:3478'), entry('turn:203.0.113.9:3478?transport=udp', 'turn:relay.test:3478?transport=udp')] });
+  const { host, seen, fragment } = await net.host();
+  host.direct(true);
+  const ada = await net.guest(fragment, 'Ada');
+  await until('Ada in with it', () => ada.seen.relays.length === 1 && !!ada.seen.inside);
+  assert.deepEqual([seen.relays, ada.seen.relays], [[[entry('turn:relay.test:3478?transport=udp')]], [[entry('turn:relay.test:3478?transport=udp')]]]);
 });
 
 test('a login that takes its time: nobody waits long to come in, and gets it when it is there', { timeout: 20_000 }, async (t) => {

@@ -1,9 +1,9 @@
-// One notification on a link: ask for new rows, or take something fleeting (live runs, a tab position) right now.
+// One notification on a link: ask for new rows, or take something fleeting (live runs, a tab position, a live answer) right now.
 // Or: an agent that runs here has had more of a chat in a model call (`had`), so the windows there read their ticks again and
 // ask for it (had-ask.ts). A PC from before that word takes it as "ask for new rows", which finds none.
 // Owns: feed.changed for all devices and the link gate for what is fleeting (the two agree whose they are): a tab position
 // only between a person's own PCs; live runs and `had` between the PCs of the company's CEOs, to another CEO's only those of
-// chats they read (live.ts, co-ceo.ts). Never: replays or forwards them.
+// chats they read (live.ts, co-ceo.ts). Answer hints go to the PCs of the CEO whose chat it is (answers.ts). Never: replays or forwards them.
 
 import '../../../shared/api/methods-receipts.ts'; // the 'sync.seen' event (module augmentation)
 import { WorkforceError } from '../../../shared/errors.ts';
@@ -13,6 +13,7 @@ import { homeElsewhere, isCeoPc, isOwnPc, pcPerson } from './home.ts';
 import type { DeviceSync, Has } from './pull.ts';
 import type { LiveSync } from './live.ts';
 import type { LiveAnswer, LiveNotice } from './live-wire.ts';
+import { AnswerNotices, type AnswerHint } from './answers.ts';
 import { tabPositions } from './positions.ts';
 import type { TabPosition } from '../../../shared/api/methods-tabs.ts';
 import { unref } from '../basics.ts';
@@ -21,11 +22,12 @@ export const CHANGED_METHOD = 'feed.changed';
 export const HAS_NS = 'sync.has';
 export const POKE_MS = 300;
 
-type Notice = LiveNotice | { position: TabPosition } | { had: true };
+type Notice = LiveNotice | { answer: AnswerHint } | { position: TabPosition } | { had: true };
 
 export class FeedNotices {
   private readonly core: DeviceSync;
   private readonly pokeMs: number;
+  readonly answers: AnswerNotices;
   readonly linked = new Set<string>();
   private live?: LiveSync;
   private detachLive?: () => void;
@@ -36,6 +38,7 @@ export class FeedNotices {
 
   constructor(core: DeviceSync, pokeMs = POKE_MS) {
     this.core = core;
+    this.answers = new AnswerNotices(core, id => this.ceoPc(id));
     this.pokeMs = pokeMs;
   }
 
@@ -44,8 +47,9 @@ export class FeedNotices {
   attach(): () => void {
     const positions = tabPositions(this.core.s);
     positions.send = (position) => { for (const id of this.linked) if (this.ceoPc(id) && isOwnPc(this.core.s.db, id)) this.tell(id, { position }); };
+    const answersOff = this.answers.attach(this.linked, (id, answer) => this.tell(id, { answer }));
     const off = this.core.s.bus.on('chat.had', ({ conversationId, agentId }) => this.tellHad(conversationId, agentId));
-    return () => { off(); positions.send = undefined; };
+    return () => { off(); answersOff(); positions.send = undefined; };
   }
 
   /** Gathered for a moment. Only of an agent that runs here: what another PC answered of its own goes no further, or two PCs would tell each other forever. */
@@ -84,6 +88,7 @@ export class FeedNotices {
 
   offline(id: string): void {
     this.linked.delete(id);
+    this.answers.offline(id);
     this.live?.linkDown(id);
     tabPositions(this.core.s).linkDown(id);
   }
@@ -111,8 +116,9 @@ export class FeedNotices {
   }
 
   async changed(params: unknown, from: string): Promise<{ ok: true }> {
-    if (params && typeof params === 'object' && ('runs' in params || 'live' in params || 'position' in params || 'had' in params)) {
+    if (params && typeof params === 'object' && ('runs' in params || 'live' in params || 'position' in params || 'answer' in params || 'had' in params)) {
       await this.ceoOnly(from);
+      if ('answer' in params) this.answers.receive(params.answer, from);
       if ('runs' in params && Array.isArray(params.runs)) this.live?.receive(params.runs, from);
       if ('live' in params) this.live?.changed(params.live, from);
       if ('position' in params && isOwnPc(this.core.s.db, from)) tabPositions(this.core.s).receive(params.position, from);

@@ -27,9 +27,9 @@ const mic = { close() { return undefined; } };
 /** A page whose retry of file `id` answers through `heard[id]` (other files: 'replace'), the microphone through `opening`. */
 function page(id: string, heard: Record<string, Promise<{ text: string }>> = {}, opening?: Promise<typeof mic>) {
   const key = `local:${id}`;
+  session.value = { kind: 'owner', secure: true, allowedMethods: ['files.upload', 'voice.transcribe'] } as never; // first: a draft belongs to whoever is here
   updateDraft(key, { text: 'keep', attachments: [] });
   toasts.value = [];
-  session.value = { kind: 'owner', secure: true, allowedMethods: ['files.upload', 'voice.transcribe'] } as never;
   let feed = () => undefined as unknown;
   const deps: DictationDeps = {
     now: () => 0, problem: () => undefined,
@@ -46,7 +46,7 @@ test('B: a chip removed while its retry is heard keeps the late words out of the
   const heard = gate<{ text: string }>();
   const p = page('B', { a: heard.promise });
   updateDraft(p.key, { attachments: [chip('a'), chip('b')] });
-  const retry = voice.retryTake(p.key, chip('a'), select);
+  const retry = voice.retryTake(p.key, p.draft().attachments[0]!, select);
   updateDraft(p.key, { attachments: [chip('b')] }); // the chip is removed meanwhile
   heard.resolve({ text: 'delete' });
   await retry;
@@ -59,7 +59,7 @@ test('B: removing the chip retires its retry at once and a waiting Send does not
   const heard = gate<{ text: string }>();
   const p = page('Bsend', { a: heard.promise });
   updateDraft(p.key, { attachments: [chip('a'), chip('b')] });
-  const retry = voice.retryTake(p.key, chip('a'), select);
+  const retry = voice.retryTake(p.key, p.draft().attachments[0]!, select);
   let send: boolean | 'waiting' = 'waiting';
   void voice.settleTake(p.key).then((ok) => { send = ok; });
   updateDraft(p.key, { attachments: [chip('b')] });
@@ -79,7 +79,7 @@ test('B: removing another chip leaves a running retry alone', async () => {
   const heard = gate<{ text: string }>();
   const p = page('Bother', { a: heard.promise });
   updateDraft(p.key, { attachments: [chip('a'), chip('b')] });
-  const retry = voice.retryTake(p.key, chip('a'), select);
+  const retry = voice.retryTake(p.key, p.draft().attachments[0]!, select);
   voice.dropRetry(p.key, 'b');
   assert.equal(voice.transcribing.peek().has(p.key), true);
   heard.resolve({ text: 'delete' });
@@ -93,11 +93,11 @@ test('H: a retry does not take over a starting microphone; the chip stays and an
   const p = page('H', { a: Promise.resolve({ text: 'late' }) }, opening.promise);
   updateDraft(p.key, { attachments: [chip('a')] });
   const start = voice.startDictation(p.key, select);
-  await voice.retryTake(p.key, chip('a'));
+  await voice.retryTake(p.key, p.draft().attachments[0]!);
   assert.equal(voice.transcribing.peek().has(p.key), false);
   const other = page('Hother', { a: Promise.resolve({ text: 'there' }) });
   updateDraft(other.key, { attachments: [chip('a')] });
-  await voice.retryTake(other.key, chip('a'));
+  await voice.retryTake(other.key, other.draft().attachments[0]!);
   assert.match(other.draft().text, /there/i);
   assert.equal(other.draft().attachments.length, 0);
   opening.resolve(mic);
@@ -106,6 +106,6 @@ test('H: a retry does not take over a starting microphone; the chip stays and an
   assert.equal(await voice.settleTake(p.key), true);
   assert.equal(p.draft().text, 'Replace'); // the mic words replaced the selection, nothing else was appended
   assert.deepEqual(p.draft().attachments.map((entry) => entry.fileId), ['a']); // still there to try later
-  await voice.retryTake(p.key, chip('a'));
+  await voice.retryTake(p.key, p.draft().attachments[0]!);
   assert.equal(p.draft().attachments.length, 0);
 });

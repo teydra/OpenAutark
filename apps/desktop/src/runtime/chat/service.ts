@@ -8,8 +8,9 @@
 // puts its sub-chats back on top. A silent line leaves last_message_at/updated_at alone; an agent's quiet text that
 // @mentions a person is a normal line. send()'s runtime-only `deliver: false` only stores and announces; a silent one stays silent.
 // A send's clientId names the message: the same id again returns the stored line when chat and author match, any
-// other match is a conflict. An agent's read cursor that moves also announces 'sync.seen' – the ticks of a phone read
-// "the agent had the line in a model call" from sync.receipts, not from the summary.
+// other match is a conflict. Bound retries also need the same chat identity and a final line. An agent's read cursor
+// that moves also announces 'sync.seen' – the ticks of a phone read "the agent had the line in a model call" from
+// sync.receipts, not from the summary.
 // Owns: every write to conversations/members/messages/drafts and the chat events.
 // Never: decides who is woken (DeliveryService, after commit), copies message text into other tables, or removes a file.
 
@@ -163,18 +164,13 @@ export class ChatServiceImpl implements ChatService {
     removeConversation(this.core(), conversation.id);
   }
 
-  // ------------------------------------------------------------- messages
-
   send(input: SendInput, evidence?: RunInitiatorEvidence): Message {
-    const conversation = this.require(input.conversationId);
+    const conversation = this.require(input.conversationId, input.chatRef);
     const now = this.s.clock.now();
     const id = messageIdFor(conversation.id, input.clientId, now);
-    const existing = input.clientId ? this.msgs.sent(conversation.id, input.clientId) : undefined;
-    if (existing) { // the same line given again – here or, after the sync, on another PC: the same result, no new events
-      if (existing.conversationId === conversation.id && existing.authorId === input.authorId) return existing;
-      throw new WorkforceError('conflict', 'This message id names another message.', { details: { conversationId: conversation.id } });
-    }
     const authorKind = input.authorKind ?? (input.authorId === HUMAN_ID ? 'human' : input.authorId === SYSTEM_ID ? 'system' : 'agent');
+    const existing = input.clientId ? this.msgs.retry(id, conversation.id, input.authorId, authorKind, input.chatRef) : undefined;
+    if (existing) return existing;
     const members = this.convs.members(conversation.id);
     if (authorKind === 'agent' && !members.some(m => m.memberId === input.authorId)) {
       throw new WorkforceError('forbidden', 'Only members can post in this chat.', { details: { conversationId: conversation.id } });
@@ -205,6 +201,7 @@ export class ChatServiceImpl implements ChatService {
       meta: withDevice(this.s.db, authorKind === 'human' ? withSpeech(input.meta ?? {}, input.speech, input.body, input.marks, input.attachments) : input.meta ?? {}, authorKind === 'human' ? input.readOn : undefined), // B-082: + meta.marks; a voice message: + meta.dictation; 2.1.173: + meta.device
       createdAt: now,
     };
+    if (input.chatRef !== undefined) message.meta = { ...message.meta, chatRef: input.chatRef };
     if (replyTo) message.replyTo = replyTo.id;
     if (input.taskId) message.taskId = input.taskId;
     if (input.runId) message.runId = input.runId;
@@ -345,9 +342,9 @@ export class ChatServiceImpl implements ChatService {
   }
 
   /** No clean-up from here (MM6, see the header): the draft is a use while it holds a file, nothing more. */
-  saveDraft(conversationId: string, text: string, attachments: unknown[] = [], secrets: string[] = []): void {
-    this.require(conversationId);
-    this.convs.saveDraft(conversationId, text, attachments, this.s.clock.now(), secrets);
+  saveDraft(conversationId: string, text: string, attachments: unknown[] = [], secrets: string[] = [], chatRef?: string): void {
+    this.require(conversationId, chatRef || undefined); // '' marks legacy RPC drafts, with no bound identity
+    this.convs.saveDraft(conversationId, text, attachments, this.s.clock.now(), secrets, chatRef);
   }
 
   /** Start-up: streaming messages left by a crash, then the blob clean-up's orphan reconcile (MM6). */
@@ -375,8 +372,11 @@ export class ChatServiceImpl implements ChatService {
     };
   }
 
-  private require(id: string): Conversation {
+  private require(id: string, chatRef?: string): Conversation {
     const conversation = this.convs.get(id);
+    if (chatRef !== undefined && (!chatRef || conversation?.chatRef !== chatRef)) {
+      throw new WorkforceError('unavailable', 'Waiting for the chat list to refresh.');
+    }
     if (!conversation) throw new WorkforceError('not_found', 'Chat not found.', { details: { conversationId: id } });
     return conversation;
   }

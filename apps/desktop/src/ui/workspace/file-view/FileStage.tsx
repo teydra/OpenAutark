@@ -9,17 +9,16 @@ import type { ComponentType } from 'preact';
 import { useEffect, useMemo, useState } from 'preact/hooks';
 import type { FileRef } from '../../../shared/model/system.ts';
 import { retrying } from '../../blocks/mermaid.ts';
-import { MediaNote, mostHere, useLinkFile } from '../../blocks/ui/media-link.tsx';
-import { pieceAt } from '../../lib/file-piece.ts';
+import { READ_MAX, useLinkFile } from '../../blocks/ui/media-link.tsx';
 import { fileBlob } from '../../lib/files.ts';
 import { platform } from '../../lib/platform.ts';
-import { errorText } from '../../lib/rpc.ts';
 import { toastError } from '../../lib/toasts.ts';
 import { IconButton, Spinner } from '../../lib/ui.tsx';
 import { isAndroidApp } from '../../pwa/native.ts';
 import { hasNativePort } from '../../pwa/native-port.ts';
 import { saveToPhone } from '../../pwa/phone-download.ts';
-import { LongText } from '../long-text/LongText.tsx';
+import { LongText, type LongTextProps } from '../long-text/LongText.tsx';
+import { FirstPiece, StoredPieces } from '../long-text/StoredPieces.tsx';
 import { saveBlob } from '../media-save.ts';
 import { saveLabel } from '../SaveButton.tsx';
 import { nested } from './archive/budget.ts';
@@ -80,35 +79,24 @@ async function saveInner(file: ViewFile): Promise<void> {
 }
 
 type Stored = { file: FileRef; way: string };
-type Piece = Awaited<ReturnType<typeof pieceAt>>;
 
 /** `way`: what to do with this file when it cannot be shown. */
 export function FileStage({ file, way }: Stored) {
-  const long = isLongText(file, mostHere());
+  const long = isLongText(file, READ_MAX);
   if (long === 'look') return <Unnamed key={file.id} file={file} way={way} />;
   return long ? <StoredText key={file.id} file={file} way={way} /> : <Loaded file={file} way={way} />;
 }
 
-/** A stored text of any length, read piece by piece. `first`: its first piece, when that is here already. */
-function StoredText({ file, way, first }: Stored & { first?: Piece }) {
+/** A stored text of any length, read piece by piece. `ask`: how, when its first piece is here already. */
+function StoredText({ file, way, ask }: Stored & { ask?: LongTextProps['ask'] }) {
   const none = <WayToIt.Provider value={way}><CannotDraw name={file.name} why="It is not text." /></WayToIt.Provider>;
-  return <LongText name={file.name} ask={(offset, wanted) => (first && offset === 0 ? Promise.resolve(first) : pieceAt(file.id, offset, wanted))} notText={none} />;
+  const text = (from: LongTextProps['ask']) => <LongText name={file.name} ask={from} notText={none} />;
+  return ask ? text(ask) : <StoredPieces id={file.id}>{text}</StoredPieces>;
 }
 
 /** A long file whose type nothing names: its first piece says whether it is text, before all of it would be loaded. */
 function Unnamed({ file, way }: Stored) {
-  const [first, setFirst] = useState<Piece | null>(null);
-  const [failed, setFailed] = useState('');
-  const [attempt, setAttempt] = useState(0);
-  useEffect(() => {
-    let alive = true;
-    setFailed('');
-    pieceAt(file.id, 0, () => alive).then((piece) => { if (alive) setFirst(piece); }, (error: unknown) => { if (alive) setFailed(errorText(error)); });
-    return () => { alive = false; };
-  }, [attempt]);
-  if (failed) return <MediaNote text={`Couldn't load this file. ${failed}`}><button type="button" class="button secondary" onClick={() => setAttempt((n) => n + 1)}>Try again</button></MediaNote>;
-  if (!first) return <Spinner label="Loading file" />;
-  return textAtStart(first.bytes) ? <StoredText file={file} way={way} first={first} /> : <Loaded file={file} way={way} />;
+  return <FirstPiece id={file.id}>{(ask, first) => (textAtStart(first.bytes) ? <StoredText file={file} way={way} ask={ask} /> : <Loaded file={file} way={way} />)}</FirstPiece>;
 }
 
 /** Every other file: its bytes first, then its view. */

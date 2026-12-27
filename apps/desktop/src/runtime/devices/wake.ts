@@ -105,7 +105,7 @@ export function applyWakeFile(dir: string, file: WakeFile | undefined): boolean 
 /** What sendWake needs of the meeting server connection (rendezvous/relay-client.ts RelayClient has both). */
 export interface Waker {
   state?(): { status: string }; // a file visit waits for the connection on a cold start
-  find(remoteId: string, signal?: AbortSignal): Promise<Array<{ fp: string; pub: string; box: string }>>;
+  find(remoteId: string, signal?: AbortSignal, by?: { fp: string }): Promise<Array<{ fp: string; pub: string; box: string }>>;
   request(fp: string, box: string, body: unknown, options: { timeoutMs: number; signal?: AbortSignal }): Promise<unknown>;
 }
 
@@ -119,7 +119,7 @@ async function findHelper(waker: Waker | undefined, record: DeviceRecord | undef
   if (!pub) throw unavailable(`${record.name} runs an Autark that cannot be started from here yet – start it there once.`, record.id);
   if (!waker) throw unavailable('Starting goes through the meeting server, and this PC is not connected to one.', record.id);
   const fp = wakeFpOf(pub);
-  return { record, fp, entry: (await waker.find(remoteIdOf(fp), signal)).find((found) => found.fp === fp && found.pub === pub) };
+  return { record, fp, entry: (await waker.find(remoteIdOf(fp), signal, { fp })).find((found) => found.fp === fp && found.pub === pub) };
 }
 
 /** Is that PC on, with only its Autark closed? True while its helper waits; it starts nothing. Rejects when nobody can tell. */

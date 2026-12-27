@@ -26,6 +26,7 @@ import { statFile } from '../../root/text-doc.ts';
 import { fromMain } from './security.ts';
 import '../../../shared/model/companies.ts'; // the method shapes (module augmentation)
 import { WorkforceError } from '../../../shared/errors.ts';
+import { pairText } from '../../../shared/company/index.ts';
 import { isCompanyId, isCompanyStart, REMOVED_FILE, type CompanyEntry, type LocalProfile, type LocalUserCard, type LocalUserHome } from '../../../shared/model/companies.ts';
 import { exportCompany, importCompany } from '../../portability/company.ts';
 import { callCompany, callResting, companyFolder, listCompanies, notThere, onceUp, START_MS, withOtherFacts, withPictures } from '../../root/companies.ts';
@@ -120,7 +121,7 @@ export function register(table: HandlerTable): void {
   } }, (params, ctx) => {
     const { host } = ctx.services;
     if (!atThisPc(ctx) || !host.openCompany) throw new WorkforceError('forbidden', 'Create companies on the PC.');
-    const wanted = params.code === undefined ? params : { ...params, code: pairCode(input(params), 'code') };
+    const wanted = params.code === undefined ? params : { ...params, code: pairText(pairCode(input(params), 'code')) };
     const id = createForProfile(host.app, profileEntries(host.app, seen(ctx)), wanted);
     // CEO 17.12.2026 (#281): "New company" goes straight into setting it up (--start=new); joining stays its own path
     return host.openCompany({ id, create: true, start: params.start === 'join' ? 'join' : 'new' });
@@ -145,7 +146,7 @@ export function register(table: HandlerTable): void {
     return { offers: await ctx.extras.offers.forThisPc() };
   });
   table.add('companies.addHere', { agent: 'person-secure', secure: true, params: {
-    type: 'object', description: 'adds a company of companies.offers (`key`) to this PC, without a code; `ask`: it was taken out on another device and needs an Accept there',
+    type: 'object', description: 'adds a company of companies.offers (`key`) to this PC, without a code; `ask`: it was taken out on another device, and the code this one then shows is typed on a device of the company',
     properties: { key: { type: 'string', pattern: '^[A-Za-z0-9_-]{43}$' } }, required: ['key'], additionalProperties: false,
   } }, ({ key }, ctx) => {
     if (!atThisPc(ctx)) throw new WorkforceError('forbidden', 'Add companies on the PC.');
@@ -353,7 +354,7 @@ function registerLocalUsers(table: HandlerTable): void {
     // Main already looked up Connect. Both paths recheck the selected profile when reserving its new folder.
     const join = 'start' in params;
     const id = join
-      ? joinForLocalUser(host.app, { profileId: params.profileId, start: 'join', code: pairCode(input(params), 'code') })
+      ? joinForLocalUser(host.app, { profileId: params.profileId, start: 'join', code: pairText(pairCode(input(params), 'code')) })
       : createForLocalUser(host.app, params);
     return host.openCompany({ id, create: true, start: join ? 'join' : 'new' });
   });

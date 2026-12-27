@@ -17,6 +17,7 @@ import { CALL_ITEM_SQL, CALL_LINE_SQL } from '../../shared/model/call.ts';
 import { nul } from '../store/rows.ts';
 import { foldText, ftsQuery, ftsWordTerms } from '../../shared/text/normalize.ts';
 import { isId, newId } from '../../shared/ids.ts';
+import { WorkforceError } from '../../shared/errors.ts';
 import type { Message } from '../../shared/model/chat.ts';
 import { toMessage } from '../../shared/model/from-row.ts';
 import { FINISHED_SQL, NOTE_SQL, onlyFinished } from '../../shared/text/chat-marks.ts';
@@ -57,9 +58,18 @@ export class MessageRepo {
     return row ? toMessage(row) : undefined;
   }
 
-  /** The message a send with `clientId` made before: the row with its id (messageIdFor). */
-  sent(conversationId: string, clientId: string): Message | undefined {
-    return this.get(messageIdFor(conversationId, clientId, 0));
+  /** Repeating a send, here or after sync on another PC, must only settle that exact line.
+   * For a bound send its original proof matters, not just the chat that has this number now. */
+  retry(id: string, conversationId: string, authorId: string, authorKind: Message['authorKind'], chatRef?: string): Message | undefined {
+    const existing = this.get(id);
+    if (!existing) return undefined;
+    const same = existing.conversationId === conversationId && existing.authorId === authorId;
+    if (chatRef !== undefined && (!same || existing.authorKind !== authorKind
+      || existing.meta.chatRef !== chatRef || existing.state !== 'final')) {
+      throw new WorkforceError('unavailable', 'Waiting for the sent line to match this chat.');
+    }
+    if (same) return existing;
+    throw new WorkforceError('conflict', 'This message id names another message.', { details: { conversationId } });
   }
 
   insert(m: Message): boolean {

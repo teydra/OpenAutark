@@ -47,8 +47,8 @@ export interface ChatCore {
 const OPEN: TaskStatus[] = ['open', 'waiting'];
 /** Saved mini-app state (rpc/handlers/blocks.ts STATE_NS). */
 export const BLOCK_STATE = 'block_state';
-/** Per chat: messages from before this time went from this PC as old (chat/old-lines.ts). */
-export const OLD_GONE = 'old_lines_gone';
+/** Keyed by chat reference. A pre-upgrade old_lines_gone number cannot identify the original chat. */
+export const OLD_GONE = 'old_lines_by_ref';
 
 export function archiveConversation(core: ChatCore, conversation: Conversation): void {
   conversation.archivedAt = core.s.clock.now();
@@ -119,11 +119,11 @@ export function removeConversation(core: ChatCore, id: string): void {
     if (canReclaim(core.s.files)) takes = chatAppTakes(core.s.db, id);
     for (const ns of [BLOCK_STATE, APP_FILES_NS]) core.s.db.run(`DELETE FROM kv WHERE ns = ? AND ${OF_CHAT_MESSAGE}`, [ns, id]);
     forgetHad(core.s.db, id);
-    for (const ns of [OLD_GONE, OLD_READ]) new KvRepo(core.s.db).delete(ns, id);
+    if (conversation?.chatRef) for (const ns of [OLD_GONE, OLD_READ]) new KvRepo(core.s.db).delete(ns, conversation.chatRef);
     core.convs.delete(id);
   });
   queueReclaim(core.s.files, takes);
-  core.s.bus.emit('conversation.removed', { id });
+  core.s.bus.emit('conversation.removed', { id, ...(conversation?.chatRef ? { chatRef: conversation.chatRef } : {}) });
   for (const taskId of detached) {
     try {
       const view = core.s.tasks?.get(taskId);
@@ -229,13 +229,13 @@ async function storeOutputs(core: ChatCore, message: Message, refs: boolean, fil
   const stored: string[] = [];
   try {
     if (refs) {
-      const imported = await importOutputs(deps, { body, agentId: message.authorId }); // F-52: files its readers may see
+      const imported = await importOutputs(deps, { body, agentId: message.authorId, conversationId: message.conversationId }); // F-52: files its readers may see
       body = imported.body;
       notes.push(...imported.notes);
       stored.push(...imported.files.map((file) => file.id));
     }
     if (files) {
-      const result = await storeEngineFiles(deps, files);
+      const result = await storeEngineFiles(deps, files, message.conversationId);
       added.push(...result.attachments);
       for (const error of result.errors) s.log?.warn('engine file not stored', { messageId: message.id, error });
     }

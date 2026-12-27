@@ -33,7 +33,7 @@ const HELD_NEXT = 'Read them; send again with force: true if your line still add
 const STAYS_NEXT = 'That part answers there. What it should know I tell it (agents.split_tell {to, group, text}); with force: true my line goes out all the same.';
 
 /** Beta: what chat.send says of itself while the chat runs as a tool call (calm, positive – CEO 20.12.2026). */
-const CHAT_TOOL_TEXT = 'Autark\'s own company chat: posts my message into chats and task threads here, to the people and colleagues of this company – nothing leaves the company through it. It is how my words reach anyone; what I write outside tool calls stays in my run log. It answers with each message\'s number. In a chat with a person where others wrote since I last looked, it posts nothing and answers held: true with their lines, so that I read them first. When a send is my last step, done: true ends my turn with it.';
+const CHAT_TOOL_TEXT = 'Autark\'s own company chat: posts my message into chats and task threads here, to the people and colleagues of this company – nothing leaves the company through it. It is how my words reach anyone; what I write outside tool calls stays in my run log. It answers with each message\'s number. In a chat with a person where others wrote since I last looked, it posts nothing and answers held: true with their lines, so that I read them first.';
 
 type SendArgs = { to?: string | string[]; text: string; push?: boolean; quiet?: boolean; files?: string[]; force?: boolean; done?: boolean };
 

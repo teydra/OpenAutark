@@ -17,7 +17,7 @@ import { rpc } from '../lib/rpc.ts';
 import { callLink, callRequest, navigate, route } from '../lib/router.ts';
 import { callVoiceHere, focusMessage, voiceSession, voiceSessions } from '../lib/shell-state.ts';
 import { shownConversationId, conversationMap, tasks, todos, updateState } from '../lib/store.ts';
-import { draftFor, flushAllDrafts, hasRestartDraft } from '../chat/composer/draft.ts';
+import { draftFor, flushAllDrafts, hasRestartDraft, saveDraftNow } from '../chat/composer/draft.ts';
 import { attachingIn } from '../chat/composer/record-take.ts';
 import { heldTakes } from '../blocks/ui/media-devices.ts';
 import { fieldTake, keepOf } from '../chat/composer/field-words.ts';
@@ -85,11 +85,8 @@ export async function saveDraftsNow(): Promise<void> {
   await saveLineNow();
   const id = shownConversationId.value;
   if (!id) return;
-  const draft = draftFor(id).value;
-  if (!draft.text && !draft.attachments.length) return;
-  // A queued call would only resolve after a reconnect; fail fast instead of hitting main's timeout.
-  if (rpc.status.value !== 'open') throw new Error('The runtime is not connected; the draft is not saved.');
-  await rpc.call('ui.saveDraft', { conversationId: id, text: draft.text, attachments: draft.attachments });
+  // Use the composer's captured chat, author and picked files, also while restarting.
+  if (!await saveDraftNow(id)) throw new Error('The draft is not saved.');
 }
 
 function watchRestartReadiness(setReady: (ready: boolean) => void): void {

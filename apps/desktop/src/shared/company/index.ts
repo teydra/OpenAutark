@@ -4,12 +4,12 @@
 // The meeting server keeps its own copy of the codes and the certificate check (services/remote-relay/src/protocol.ts).
 // Owns: what the rest of the app may use of shared/company. Never: keys, storage or trust decisions.
 
-export { codeLink, companyIdOf, personalIdOf, readAddress, readCode, roleText } from './codes.ts';
+export { CUT_LINK, codeLink, companyIdOf, isPairText, pairText, personalIdOf, readAddress, readCode, readPairCode, roleText, type PairCode } from './codes.ts';
 export {
   GRANT_MAX, LEAVE_KEYS_MAX, addOk, addText, backOk, backText, certOk, certText, goneOk, goneText, leaveOk, leaveText, openGrant, removalOk, removalText, rowOk, rowText, sealGrant, sealedLength,
   type Back, type Cert, type Gone, type Leave, type Removal, type RowBody, type RowDevice, type RowUser, type SignedRow,
 } from './proofs.ts';
 export { HAVE_MAX, isHave, isMark, markOf, openAbout, readAbout, sealAbout, type About } from './about.ts';
 export {
-  INVITE_TTL_MS, bindOf, bindsTo, inviteIdOf, inviteText, inviteVerifierOf, isInvite, openInvite, readInvite, sealInvite, type InviteCode,
+  INVITE_TTL_MS, bindOf, inviteIdOf, inviteText, inviteVerifierOf, isInvite, openInvite, readInvite, sealInvite, type InviteCode,
 } from './invite.ts';

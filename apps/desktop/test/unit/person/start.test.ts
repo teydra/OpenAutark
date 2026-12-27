@@ -7,7 +7,9 @@ import { readFileSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { WorkforceError } from '../../../src/shared/errors.ts';
 import { MY_ID_ON } from '../../../src/shared/model/my-id.ts';
-import { ANNA, belongs, BEN, folder, ONE, open, root, shared, TWO, type Company, type Root } from './app.ts';
+import { register } from '../../../src/runtime/rpc/handlers/remote.ts';
+import { HandlerTable, type HandlerContext } from '../../../src/runtime/rpc/table.ts';
+import { ANNA, belongs, BEN, folder, ONE, open, root, shared, TWO, WINDOW, type Company, type Root } from './app.ts';
 import { until } from './homes.ts';
 import { meetingServer } from './meeting-server.ts';
 
@@ -18,8 +20,10 @@ const rest = () => new Promise((resolve) => { setTimeout(resolve, 400); });
 const besideFile = (dir: string) => path.join(dir, 'my-id-beside.json');
 const beside = (company: Company) => JSON.parse(readFileSync(besideFile(company.dir), 'utf8')) as unknown;
 
-test('while it is off nothing begins: no key, no file, no connection, no timer, no tool, and every call is unavailable', async (t) => {
+test('while it is off nothing begins: no key, no file, no connection, no timer, no tool, every call is unavailable, and there is no line to lend', async (t) => {
   assert.equal(MY_ID_ON, false, 'joining comes first; the change that turns it on changes this line');
+  const between = new HandlerTable();
+  register(between);
   for (const start of [{ on: undefined }, { on: false }]) {
     const server = await meetingServer(t);
     const at = root(t);
@@ -27,8 +31,10 @@ test('while it is off nothing begins: no key, no file, no connection, no timer, 
     const app = open(t, at, { server, start });
     app.bus.emit('numbers.changed', { list: 'devices', n: 1 });
     app.wiring.wake();
+    const useLine = between.get('profiles.useLine')!.handler({ ticket: 't', folder: 'company-2' } as never, { scope: WINDOW, services: app.s, extras: {} } as unknown as HandlerContext);
+    assert.deepEqual(await useLine, { not: true }, 'another company of this PC asks for the line');
     await rest();
-    assert.deepEqual([app.s.myId, app.seen.listeners, app.seen.timers, app.seen.tools.size, app.seen.events], [undefined, 0, 0, 0, 0]);
+    assert.deepEqual([app.s.myId, app.s.ownDevices, app.seen.listeners, app.seen.timers, app.seen.tools.size, app.seen.events], [undefined, undefined, 0, 0, 0, 0]);
     assert.deepEqual(shared(at), []);
     assert.throws(() => beside(app));
     assert.deepEqual([server.calls, server.lines.slice(before)], [[], []], 'the server hears nothing');
@@ -39,7 +45,7 @@ test('while it is off nothing begins: no key, no file, no connection, no timer, 
 test('not on a phone\'s own runtime, not without a folder for all companies', (t) => {
   for (const host of [{ noScreen: true as const }, { app: { version: '1', packaged: false, resourcesDir: '.', dataDir: '.', executable: '' } }]) {
     const app = open(t, root(t), { host });
-    assert.deepEqual([app.s.myId, app.seen.listeners, app.seen.tools.size], [undefined, 0, 0]);
+    assert.deepEqual([app.s.myId, app.s.ownDevices, app.seen.listeners, app.seen.tools.size], [undefined, undefined, 0, 0]);
   }
 });
 

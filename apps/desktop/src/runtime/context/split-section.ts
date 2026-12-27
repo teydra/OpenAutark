@@ -22,7 +22,7 @@ import { chatTitle, lastSaid, stayingParts, staysSince, type StayServices, type 
 import { roomTitle } from './plugin-lines.ts';
 
 /** Sections a part's turn leaves out: its origin's own work, and the receipts its origin is told once (context/read-receipts.ts). */
-export const SPLIT_SKIP: ReadonlySet<string> = new Set(['quests', 'people-lists', 'related', 'read']);
+export const SPLIT_SKIP: ReadonlySet<string> = new Set(['quests', 'people-lists', 'todo-care', 'related', 'read']);
 
 /** B-083: older messages only (the composer's Ultra cell went – the agent sees for itself when parts help). */
 export const ULTRA_NOTE = '(the person thought splitting could help)';

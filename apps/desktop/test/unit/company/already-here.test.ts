@@ -11,7 +11,7 @@ import { DatabaseSync } from 'node:sqlite';
 import { REMOVED_FILE } from '../../../src/shared/model/companies.ts';
 import { alreadyHere, alreadyHereText, storedCompanyKey } from '../../../src/runtime/remote/already-here.ts';
 import { storedKey } from '../../../src/runtime/remote/company-keys.ts';
-import { World, settle } from './rig.ts';
+import { acceptOn, World, settle } from './rig.ts';
 
 /** A PC's company folders in a temp dir: the first one and "<first> Companies/<id>". */
 function pc() {
@@ -129,7 +129,7 @@ test('a different company on this PC lets the join go through as before', async 
   await world.ask(b, a.company.ids().companyId!, 'Bea');
   const row = a.remote.state().incoming[0];
   assert.ok(row, 'the request is shown on the company\'s device');
-  await a.remote.decide(row.id, true);
+  await acceptOn(a, row.id);
   await settle(20);
   assert.equal(b.remote.state().outgoing?.status, 'accepted');
   assert.equal(b.company.keys.pub(), a.company.keys.pub());
@@ -142,7 +142,7 @@ test('a copy that turned up while the request ran: its answer is not applied, no
   const b = await world.add('Beta', 'http://10.0.0.2:47812', { setUp: false, alreadyHere: (key) => (key === copy ? alreadyHereText('Alpha Co') : undefined) });
   await world.ask(b, a.company.ids().companyId!, 'Bea');
   copy = a.company.keys.pub(); // another folder here joined Alpha meanwhile
-  await a.remote.decide(a.remote.state().incoming[0].id, true);
+  await acceptOn(a, a.remote.state().incoming[0].id);
   await settle(20);
   const out = b.remote.state().outgoing;
   assert.equal(out?.status, 'failed');
