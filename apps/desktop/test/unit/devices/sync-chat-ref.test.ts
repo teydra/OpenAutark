@@ -270,7 +270,7 @@ test('a shared note written during an upgrade reaches the PC that kept the origi
   assert.equal(getNotes(a.h.services, id).text, 'New address');
 });
 
-test('a chat and a task room with the same restored number never exchange drafts or become one task', async () => {
+for (const remove of ['chat', 'task']) test(`a chat and task room with one restored number stay separate, also on removing the ${remove}`, async () => {
   const net = new Net();
   const a = makePc(net, 'dev_a'), b = makePc(net, 'dev_b');
   joinToday(a, b);
@@ -312,6 +312,15 @@ test('a chat and a task room with the same restored number never exchange drafts
   await settled();
   check();
   net.calls.length = 0;
+  if (remove === 'task') {
+    b.h.tasks.remove(id, 'human');
+    await settled();
+    assert.ok(net.calls.some(call => call.method === 'rows' && call.to === a.id && unitsIn(call, 'tasks').includes(null)));
+    assert.equal(refOn(a, id), plain.chatRef);
+    assert.equal(draftOn(a, id)?.text, 'Plant');
+    assert.equal(a.sync.core.feed.get('tasks', id), undefined, 'even a removed task would make the chat look like its room');
+    return;
+  }
   a.h.chats.remove(id);
   await settled();
   assert.ok(net.calls.some(call => call.method === 'rows' && call.to === b.id && unitsIn(call, 'conversations').includes(null)));
@@ -319,7 +328,7 @@ test('a chat and a task room with the same restored number never exchange drafts
   assert.equal(draftOn(b, id)?.text, 'Brush');
 });
 
-test('two PCs can still open the same task separately, and a third can get its room before the task', async () => {
+for (const order of ['same room', 'task first', 'room first']) test(`two PCs opened the same task while a third loads its room (${order})`, async () => {
   const net = new Net();
   const a = makePc(net, 'dev_a'), b = makePc(net, 'dev_b'), c = makePc(net, 'dev_c');
   joinToday(a, b);
@@ -334,15 +343,51 @@ test('two PCs can still open the same task separately, and a third can get its r
   const second = threadOf(b.h.services, id);
   assert.notEqual(first.chatRef, second.chatRef);
   const room = await b.sync.core.itemOf('conversations', id);
-  const opened = await b.sync.core.itemOf('tasks', id);
-  assert.ok(room && opened);
-  await a.sync.receive([{ ...room, l: room.l + 100 }], b.id);
+  assert.ok(room);
   await c.sync.receive([room], b.id);
   assert.equal(refOn(c, id), second.chatRef);
   assert.equal(c.h.tasks.get(id), undefined);
-  await c.sync.receive([opened], b.id);
-  for (const pc of [a, c]) {
-    assert.equal(pc.h.tasks.get(id)?.title, 'Paint');
-    assert.equal(threadOf(pc.h.services, id).chatRef, second.chatRef);
+  c.restart();
+  if (order !== 'same room') {
+    // The other opening wins while C is away, before it can read the next page.
+    const winner = await a.sync.core.itemOf('conversations', id);
+    assert.ok(winner);
+    await b.sync.receive([{ ...winner, l: winner.l + 100 }], a.id);
+    assert.equal(refOn(b, id), first.chatRef);
   }
+  const opened = await b.sync.core.itemOf('tasks', id);
+  const latest = await b.sync.core.itemOf('conversations', id);
+  assert.ok(opened && latest);
+  for (const page of order === 'task first' ? [opened, latest] : [latest, opened]) await c.sync.receive([page], b.id);
+  assert.equal(c.h.tasks.get(id)?.title, 'Paint');
+  assert.equal(threadOf(c.h.services, id).chatRef, order === 'same room' ? second.chatRef : first.chatRef);
+  assert.equal(c.h.db.get("SELECT 1 FROM kv WHERE ns = 'sync.room'"), undefined);
+});
+
+for (const together of [true, false]) test(`deleting the shared task removes both independent openings (same page: ${together})`, async () => {
+  const net = new Net();
+  const a = makePc(net, 'dev_a'), b = makePc(net, 'dev_b');
+  joinToday(a, b);
+  await settled();
+  net.up = false;
+  const { id } = b.h.tasks.create({ title: 'Paint', assigneeKind: 'human', createdBy: 'human' });
+  const task = await b.sync.core.itemOf('tasks', id);
+  assert.ok(task);
+  await a.sync.receive([task], b.id);
+  assert.notEqual(threadOf(a.h.services, id).chatRef, threadOf(b.h.services, id).chatRef);
+  b.h.tasks.remove(id, 'human');
+  b.restart();
+  const { rows } = await b.sync.core.serve({ who: ['human:ceo', 'human:ceo'] }, a.id);
+  const drop = rows.find(row => row.k === 'tasks' && row.id === id && !row.s);
+  const room = rows.find(row => row.k === 'conversations' && row.id === id && !row.s);
+  assert.ok(drop && room);
+  if (together) await a.sync.receive([drop, room], b.id);
+  else {
+    await a.sync.receive([drop], b.id);
+    a.restart();
+    await a.sync.receive([room], b.id);
+  }
+  assert.equal(a.h.tasks.get(id), undefined);
+  assert.equal(refOn(a, id), undefined);
+  for (const pc of [a, b]) assert.equal(pc.h.db.get("SELECT 1 FROM kv WHERE ns = 'sync.room'"), undefined);
 });

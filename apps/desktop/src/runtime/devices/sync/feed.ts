@@ -255,8 +255,20 @@ export class Feed {
     const changed = (columns: readonly string[]) => columns.map((column) => `OLD."${column}" IS NOT NEW."${column}"`).join(' OR ');
     // A removal carries no row. Keep the identity in its feed line (note preserves h), also for
     // cascades: by the time a child goes, the parent row has already gone but its line is still here.
+    // A task and its room can arrive or leave in either order. Only the gap needs a separate mark.
+    trigger('feed_room_waits', 'BEFORE DELETE ON main.tasks',
+      `INSERT OR REPLACE INTO kv (ns, key, value, updated_at)
+       SELECT 'sync.room', chat_ref, OLD.created_at, feed_now() FROM conversations WHERE id = OLD.id;`);
+    trigger('feed_task_here', 'AFTER INSERT ON main.tasks',
+      "DELETE FROM kv WHERE ns = 'sync.room' AND key = (SELECT chat_ref FROM conversations WHERE id = NEW.id);");
+    trigger('feed_room_changed', 'AFTER UPDATE OF chat_ref ON main.conversations WHEN OLD.chat_ref <> NEW.chat_ref',
+      "DELETE FROM kv WHERE ns = 'sync.room' AND key = OLD.chat_ref;");
     trigger('feed_chat_removal', 'BEFORE DELETE ON main.conversations',
-      "UPDATE feed SET h = 'chat:' || OLD.created_at || ':' || OLD.chat_ref WHERE kind = 'conversations' AND id = OLD.id;");
+      `UPDATE feed SET h = 'chat:' || OLD.created_at || ':' || OLD.chat_ref || COALESCE(
+         (SELECT ':' || created_at FROM tasks WHERE id = OLD.id),
+         (SELECT ':' || value FROM kv WHERE ns = 'sync.room' AND key = OLD.chat_ref), '')
+       WHERE kind = 'conversations' AND id = OLD.id;
+       DELETE FROM kv WHERE ns = 'sync.room' AND key = OLD.chat_ref;`);
     for (const table of TABLES) {
       const key = table.key ?? 'id';
       const all = this.db.all<{ name: string }>(`PRAGMA table_info(${table.name})`).map((column) => column.name);
