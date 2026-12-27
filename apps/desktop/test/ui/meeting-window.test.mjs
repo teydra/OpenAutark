@@ -149,11 +149,14 @@ test('meetings: the page, the meeting screen on a PC and a phone, the chat besid
       const link = panel.getByLabel('Meeting link', { exact: true });
       await page.waitForTimeout(200);
       assert.equal(await link.inputValue(), 'typed at once', 'what is typed as the field appears stays');
-      for (const [typed, kept] of [['abc-defg-hij', 'https://meet.google.com/abc-defg-hij'], ['', '']]) {
+      for (const [typed, kept] of [['81234567890', 'https://zoom.us/j/81234567890'], ['abc-defg-hij', 'https://meet.google.com/abc-defg-hij'], ['', '']]) {
         await link.fill(typed);
         await link.press('Enter');
         await page.waitForFunction(([input, value]) => input.value === value, [await link.elementHandle(), kept], { timeout: 10_000 });
-        if (kept) await shot(`${kind}-link-${from === '#/calls' ? 'list' : 'meeting'}`);
+        if (typed === '81234567890') {
+          await panel.getByText('Open the link yourself. Calls and agents cannot join Zoom.').waitFor({ timeout: 10_000 });
+          assert.equal(await panel.getByText('May join the meeting link').count(), 0);
+        } else if (kept) await shot(`${kind}-link-${from === '#/calls' ? 'list' : 'meeting'}`);
       }
       assert.equal((await rpc.call('chats.get', { id: design.id })).settings.outsideLink, undefined, 'the link is out again');
       await panel.locator('.dialog-header button[aria-label="Close"]').click();

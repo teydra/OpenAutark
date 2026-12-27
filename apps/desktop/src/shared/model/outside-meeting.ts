@@ -20,6 +20,9 @@ export const MEETING_SITES: Record<MeetingService, readonly string[]> = {
   meet: ['google.com'], teams: ['microsoft.com', 'live.com', 'microsoftonline.com', 'cloud.microsoft'], zoom: ['zoom.us'], web: [],
 };
 
+// A link for a person, not a web seat: https://support.zoom.com/hc/en/article?id=zm_kb&sysparm_article=KB0088381
+export const ZOOM_PERSON = 'Zoom blocks automated guests in its web app.';
+
 export interface MeetingLink { service: MeetingService; url: string }
 
 /** What people read: the service, for 'web' the host they know it by. */
