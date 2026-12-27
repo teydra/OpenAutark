@@ -24,6 +24,7 @@ import { withLook } from './base-look.ts';
 import { buildDocument } from './document.ts';
 import { PluginFiles } from './files.ts';
 import { dashboardOf, folderTimes, iconOf, isMissing, manifestFile, oneLine, pluginFolders, pluginFoldersNow, readableName, titleOf, type FolderTimes, type Manifest } from './folder.ts';
+import { RemovalIncomplete } from './removed.ts';
 import type { SettingsField } from './settings-fields.ts';
 import type { PluginSettingsStore } from './settings.ts';
 import type { PluginStore } from './store/service.ts';
@@ -242,7 +243,7 @@ export class Plugins {
     this.forget(id);
     this.changed();
     const result = await this.deps.settings?.()?.remove(id).catch(this.warn(id)) ?? { kept: [] }; // look() retries the form later
-    await this.deps.afterRemove(id, result.kept);
+    try { await this.deps.afterRemove(id, result.kept); } catch (error) { throw new RemovalIncomplete(error); }
     return result;
   }
 

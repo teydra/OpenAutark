@@ -7,6 +7,7 @@ import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import test from 'node:test';
 import { dataFolder } from '../../../src/runtime/plugins/data-folder.ts';
+import { RemovalIncomplete } from '../../../src/runtime/plugins/removed.ts';
 import { TestClient } from '../rpc/s1-helpers.ts';
 import { until, version, world, type World } from './code-helpers.ts';
 
@@ -86,6 +87,22 @@ test('a removal without a call to the handler clears the same state, files, pict
   await w.plugins.remove('dice');
   check('dice', false);
   check('cards', true);
+});
+
+test('a cleanup error is not a refusal to move the folder: it has already gone', async (t) => {
+  let tries = 0;
+  const w = world(t, {
+    files: { 'dice/dashboard.html': 'One' },
+    afterRemove: async () => { tries++; throw new Error('an internal detail'); },
+  });
+  w.set({ noBin: true });
+  await assert.rejects(w.plugins.remove('dice'), /Recycle Bin|Trash/);
+  assert.equal(tries, 0);
+  assert.equal(existsSync(w.dir('dice')), true);
+  w.set({ noBin: false });
+  await assert.rejects(w.plugins.remove('dice'), (error) => error instanceof RemovalIncomplete && !error.message.includes('internal detail'));
+  assert.equal(tries, 1);
+  assert.equal(existsSync(w.dir('dice')), false);
 });
 
 test('in Secure mode a file it writes there leaves the yes as it is', { timeout: 240_000 }, async (t) => {

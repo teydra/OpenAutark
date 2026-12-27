@@ -56,7 +56,7 @@ export interface World {
   next(): World;
 }
 
-export interface WorldOptions { trust?: boolean; files?: Record<string, string>; deps?: Partial<PluginRunnerDeps>; store?: Partial<PluginStoreDeps> }
+export interface WorldOptions { trust?: boolean; files?: Record<string, string>; deps?: Partial<PluginRunnerDeps>; store?: Partial<PluginStoreDeps>; afterRemove?: ReturnType<typeof afterRemove> }
 
 export function world(t: TestContext, options: WorldOptions = {}): World {
   const table = s1Table();
@@ -90,7 +90,7 @@ export function world(t: TestContext, options: WorldOptions = {}): World {
       dataDir: data, kv, now: () => Date.now() + state.ahead, plugins: () => plugins, code: () => runner, trusts: () => state.trust, trash, ...options.store,
     });
     const plugins: Plugins = new Plugins({
-      dataDir: data, root, bus: fixture.bus, paused: () => state.paused, webHeld: () => !state.trust, trash, store, afterRemove: afterRemove(fixture.services.db, fixture.paths),
+      dataDir: data, root, bus: fixture.bus, paused: () => state.paused, webHeld: () => !state.trust, trash, store, afterRemove: options.afterRemove ?? afterRemove(fixture.services.db, fixture.paths),
     });
     store.start();
     root.start();

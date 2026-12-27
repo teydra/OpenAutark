@@ -3,12 +3,21 @@
 // Owns: clearing what the plugin kept on this PC. Never: the folder of the plugin itself, the form or its keys.
 
 import path from 'node:path';
+import { WorkforceError } from '../../shared/errors.ts';
 import type { Db } from '../db/database.ts';
 import { KvRepo } from '../store/kv.ts';
 import { forgetData } from './data-folder.ts';
 import { forgetLog } from './host/log.ts';
 import { STATE_NS } from './kept.ts';
 import { forgetLooks, looksDir } from './look.ts';
+
+/** Its folder did go. An order must not turn this failure into success when it looks for the folder again.
+ * The details belong to this PC, not in what it reports to the one that ordered it. */
+export class RemovalIncomplete extends WorkforceError {
+  constructor(cause: unknown) {
+    super('conflict', cause instanceof WorkforceError ? cause.message : 'The plugin was removed, but some of its data could not be deleted.', { cause });
+  }
+}
 
 export function afterRemove(db: Db, paths: { data: string; temp: string; logs?: string }) {
   const kv = new KvRepo(db);
