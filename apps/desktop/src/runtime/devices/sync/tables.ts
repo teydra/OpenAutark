@@ -38,6 +38,7 @@ import { onlyWord } from '../../accounts/only-me.ts';
 import { removedHere } from '../../accounts/removed-rows.ts';
 import type { Account, ProviderId } from '../../../shared/model/providers.ts';
 import { KvRepo } from '../../store/kv.ts';
+import { keepHeard } from '../../knowledge/acl.ts';
 import { holdsDevice } from '../../company/rules.ts';
 import { selfId, syncedFrom } from './home.ts';
 import { tellAgain } from './came-again.ts';
@@ -213,6 +214,7 @@ const conversations: Table = {
         [sqlValue(row.id), sqlValue(member.member_id), sqlValue(member.kind), sqlValue(member.role), sqlValue(row.id), sqlValue(member.joined_at), sqlValue(member.left_at)],
       );
     }
+    keepHeard(s.db, String(row.settings), members, s.clock.now());
     return stays || later ? 'kept' : undefined;
   },
   drop: (id, { s }) => s.chats.remove(id),

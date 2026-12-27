@@ -21,6 +21,7 @@ import { blockId } from '../../shared/blocks/validate.ts';
 import type { Message } from '../../shared/model/chat.ts';
 import { isFinished, type Task, type TaskView } from '../../shared/model/tasks.ts';
 import { isHumanActor } from '../../shared/model/people.ts';
+import { isPrivatePhoneCall } from '../../shared/text/chat-names.ts';
 import { ringAt } from '../../shared/model/day-settings.ts';
 import { dayZone, daySettings } from '../day/clock.ts';
 import type { TaskService } from '../contracts.ts';
@@ -124,6 +125,8 @@ export class HumanTodos {
   constructor(tasks: TaskServiceImpl) { this.t = tasks; }
 
   ingestBlocks(message: Message, blocks: UiBlock[], indexes?: number[]): TaskView[] {
+    // A question asked in a private phone call stays in its chat: a to-do is the company's to read.
+    if (isPrivatePhoneCall(this.t.s.chats?.get(message.conversationId)?.settings)) return [];
     const out: TaskView[] = [];
     const zone = dayZone(this.t.s);
     let around: string | undefined; // the message's text outside its blocks, read once

@@ -12,6 +12,8 @@ import { WorkforceError } from '../../../shared/errors.ts';
 import type { KnowledgeKind, KnowledgeListFilter, KnowledgeScope } from '../../../shared/model/knowledge.ts';
 import { bad, input, notFound, optBool, optId, optNum, optOneOf, optStrings, optText, text } from '../params.ts';
 import type { HandlerTable } from '../table.ts';
+import { actorOf } from '../actor.ts';
+import { noteShut } from '../../knowledge/acl.ts';
 import { LIMITS, MODE_CATEGORIES, MODE_WORKSPACES } from '../../modes/service.ts';
 
 const SCOPES: readonly KnowledgeScope[] = ['global', 'space', 'agent', 'conversation', 'website', 'app', 'mode', 'reference']; // mode: scopeId = mode key (CTX3)
@@ -58,7 +60,10 @@ export function register(table: HandlerTable): void {
       kinds: listFilter(o.kinds, 'kinds', KINDS), pinned: optBool(o, 'pinned'), limit: limit + 1, offset,
       before: optNum(o, 'before', { min: 0 }),
     };
-    const rows = await ctx.services.knowledge.list(filter);
+    // Agents, people, pages and plugins read no note that holds what was said in a private call.
+    const who = actorOf(ctx);
+    const reader = who.agent ?? who.person?.id ?? (who.code ? '' : undefined);
+    const rows = await ctx.services.knowledge.list(reader === undefined ? filter : { ...filter, hides: (rel: string) => noteShut(ctx.services.db, reader, rel) });
     return { items: rows.slice(0, limit), ...(rows.length > limit ? { next: String(offset + limit) } : {}) };
   });
   // ---------------------------------------------------------------- skills & modes

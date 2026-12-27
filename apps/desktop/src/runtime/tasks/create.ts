@@ -25,7 +25,7 @@ import { checkMayGive } from '../people/task-rules.ts';
 import { taskSpace } from './space.ts';
 import { applyDepends, checkDepends, checkLoop, comesAfter } from './depends.ts';
 import { makeQuest, questFor } from './quests.ts';
-import { chatTitleFor } from '../chat/titles.ts';
+import { sharedTitleFor } from '../chat/titles.ts';
 
 /**
  * `anchor`: the message a to-do made from an ask block points to (tasks/human.ts) – it keeps that message's chat.
@@ -50,7 +50,7 @@ function fromChat(t: TaskServiceImpl, id: string | undefined): Origin | undefine
   if (!id) return undefined;
   const room = t.repo.get(id);
   if (room) return handedOn(room.origin);
-  return chatOrigin(id, chatTitleFor(t.s, id, HUMAN_ID));
+  return chatOrigin(id, sharedTitleFor(t.s, id));
 }
 
 /**
@@ -61,7 +61,7 @@ function meetingOrigin(t: TaskServiceImpl, id: string | undefined): Origin | und
   if (!id || !shutMeeting(t.s.db, id)) return undefined;
   const from = fromChat(t, id);
   if (from?.source.startsWith('chat:') && shutMeeting(t.s.db, from.source.slice(5))) return from;
-  return chatOrigin(id, chatTitleFor(t.s, id, HUMAN_ID));
+  return chatOrigin(id, sharedTitleFor(t.s, id));
 }
 
 /** Its origin (see the header). */

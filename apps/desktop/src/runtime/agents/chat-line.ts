@@ -13,6 +13,9 @@ import type { Message } from '../../shared/model/chat.ts';
 import { appTodosOf, uiBlocksOf } from '../../shared/blocks/parse.ts';
 import { importFiles } from '../media/outputs.ts';
 import { isTaskRoom, threadOf } from '../tasks/thread.ts';
+import { WorkforceError } from '../../shared/errors.ts';
+import { isPrivatePhoneCall } from '../../shared/text/chat-names.ts';
+import { heardPrivateCall } from '../knowledge/acl.ts';
 
 export type ChatLevel = 'normal' | 'push' | 'quiet';
 
@@ -46,12 +49,38 @@ function targetOf(services: RuntimeServices, agentId: string, to: string): LineT
   return memberOf(to) ? { conversationId: to, taskRoom: false } : { notMember: true };
 }
 
+type CallPlaces = Partial<Pick<RuntimeServices, 'db' | 'runs' | 'splits' | 'chats'>>;
+
+/** Is `chatId` a private phone call's chat? A chat that is gone counts for an agent that heard a call. */
+export function isCallChat(services: CallPlaces, agentId: string, chatId: string | undefined): boolean {
+  if (!chatId) return false;
+  const chat = services.chats?.get(chatId);
+  return chat ? isPrivatePhoneCall(chat.settings) : !!services.db && heardPrivateCall(services.db, agentId);
+}
+
+/** The private phone call this run is a turn of (itself, or as a part of one). */
+export function callChatOf(services: CallPlaces, agentId: string, runId: string): string | undefined {
+  const run = services.runs?.get?.(runId);
+  const split = run?.splitId ? services.splits?.get(run.splitId) : undefined;
+  // A part's `chat` is a free label (agents.split): one that names no chat is not a call whose meeting is gone.
+  const label = split && run?.conversationId === split.split.chat && !services.chats?.get(split.split.chat ?? '');
+  return [label ? undefined : run?.conversationId, split?.group.conversationId].find((id): id is string => isCallChat(services, agentId, id));
+}
+
+/** Throws for a line of a private call's run into any other chat – before it is held, handed to a part, or posted. */
+export function refuseOutsideCall(services: CallPlaces, agentId: string, runId: string, conversationId: string): void {
+  const call = callChatOf(services, agentId, runId);
+  if (call && call !== conversationId) throw new WorkforceError('forbidden', 'This is a private phone call: nothing of it is posted into another chat. Answer in this call\'s chat.');
+}
+
 /** Posts one line of `agentId` into the target's chat; `fileErrors` names files that could not be attached. */
 export async function postLine(services: RuntimeServices, input: {
   agentId: string; runId: string; to: string; target: { conversationId: string; taskRoom: boolean }; level: ChatLevel; body: string; files: readonly string[];
   meta?: Record<string, unknown>; // Beta: a call turn's line into its call's chat carries the call (agents/chat-tool.ts)
 }): Promise<{ message: Message; fileErrors: string[] }> {
+
   const { conversationId, taskRoom } = input.target;
+  refuseOutsideCall(services, input.agentId, input.runId, conversationId);
   const files = input.files.length ? await importFiles(services, input.agentId, input.files) : undefined;
   const quiet = input.level === 'quiet' || (taskRoom && input.level === 'normal' && !asks(input.body)); // a task's room: quiet by default
   const message = services.chats.send({

@@ -21,7 +21,7 @@ import { giverOf, isFinished, type CreateTaskInput, type Task, type TaskFilter, 
 import { nextRepeat } from '../../shared/model/repeat.ts';
 import type { RuntimeServices, TaskService } from '../contracts.ts';
 import { ActivityTracker } from '../chat/activity.ts';
-import { chatTitleFor } from '../chat/titles.ts';
+import { sharedTitleFor } from '../chat/titles.ts';
 import { TaskRepo } from './repo.ts';
 import { HumanTodos } from './human.ts';
 import { handOver, onPersonLine, pauseTask, resumeTask } from './owners.ts';
@@ -370,7 +370,7 @@ export class TaskServiceImpl implements TaskService {
 
   /** To-dos, progress, chat title, whether a turn runs on it and what it used so far (taskViews). */
   views(tasks: Task[]): TaskView[] {
-    return taskViews(this.repo, (conversationId?: string) => conversationId ? chatTitleFor(this.s, conversationId, HUMAN_ID) : '', id => this.activity.running(id), tasks,
+    return taskViews(this.repo, (conversationId?: string) => conversationId ? sharedTitleFor(this.s, conversationId) : '', id => this.activity.running(id), tasks,
       ids => new RunCostRepo(this.s.db).taskSpent(ids));
   }
 

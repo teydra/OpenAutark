@@ -13,7 +13,7 @@ import type { NowList, NowRow } from '../../shared/model/now-list.ts';
 import { isPersonId } from '../../shared/model/people.ts';
 import type { Task } from '../../shared/model/tasks.ts';
 import { endOfToday, isLater, isRinging, needsYou, timerAt } from '../../shared/model/todo-later.ts';
-import { displayTitle, excerpt, previewText } from '../../shared/text/chat-names.ts';
+import { displayTitle, excerpt, isPrivatePhoneCall, previewText } from '../../shared/text/chat-names.ts';
 import { withoutOthers } from '../chat/own-pair.ts';
 import { memberName, type NameDeps } from '../chat/titles.ts';
 import type { RuntimeServices } from '../contracts.ts';
@@ -39,7 +39,7 @@ function placedRows(s: S, all = false): Placed[] {
   const now = s.clock.now();
   const dayEnd = endOfToday(now, zoneOf(s));
   const nameOf = namesOf(s);
-  const chats = withoutOthers(s, s.chats.list({ threads: true }));
+  const chats = ownChatsShown(s);
   const shared = new Set(chats.filter(withPeople).map((chat) => chat.id));
   const unread = new Map(chats.filter((chat) => chat.unread > 0 && listed(chat)).map((chat) => [chat.id, chat]));
   const placed: Placed[] = [];
@@ -182,12 +182,14 @@ function spanOf(ms: number): string {
 function contextOf(s: S): string {
   const zone = zoneOf(s);
   const clock = new Date(s.clock.now()).toLocaleString('en-GB', { weekday: 'long', hour: '2-digit', minute: '2-digit', ...(zone ? { timeZone: zone } : {}) });
-  const wrote = withoutOthers(s, s.chats.list({ threads: true })).filter((chat) => listed(chat) && chat.last?.authorId === HUMAN_ID)
+  const wrote = ownChatsShown(s).filter((chat) => listed(chat) && chat.last?.authorId === HUMAN_ID)
     .sort((a, b) => b.last!.createdAt - a.last!.createdAt).slice(0, 3).map((chat) => `- ${previewText(chat.last!.body, chat.last!.attachments, WORDS)}`);
   return [`It is ${clock}.`, ...(wrote.length ? ['They wrote last:', ...wrote] : [])].join('\n');
 }
 
 const listed = (chat: ConversationSummary): boolean => !chat.settings.system;
+/** The owner's chats for this list: its words go to the ranking model, so no private phone call is among them. */
+const ownChatsShown = (s: S): ConversationSummary[] => withoutOthers(s, s.chats.list({ threads: true })).filter((chat) => !isPrivatePhoneCall(chat.settings));
 const withPeople = (chat: ConversationSummary): boolean => active(chat).some((member) => member.kind !== 'agent' && member.memberId !== HUMAN_ID);
 const active = (chat: ConversationSummary) => chat.members.filter((member) => member.leftAt === undefined);
 const namesOf = (s: NameDeps) => (id: string): string | undefined => { try { return memberName(s, id); } catch { return undefined; } };

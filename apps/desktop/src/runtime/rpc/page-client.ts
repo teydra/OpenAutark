@@ -29,7 +29,10 @@ export const hostsPages = (scope: ClientScope): boolean => isPersonScope(scope) 
 /** Whether what this session is told counts as shown to the person of this device: their own session, a page, which stands in
  *  their window, on their phone or in their browser, and a plugin's own code, which works for the person of the PC it runs on.
  *  It decides only what is left out (another CEO's own chats) and gives neither of the two a right of the person. */
-export const showsPerson = (scope: ClientScope): boolean => isPersonScope(scope) || (scope.kind === 'owner' && (scope.page === true || scope.plugin !== undefined));
+export const showsPerson = (scope: ClientScope): boolean => isPersonScope(scope) || isOwnCode(scope);
+
+/** A page or a plugin's own code: shown what the person sees, except their private phone calls. */
+export const isOwnCode = (scope: ClientScope): boolean => scope.kind === 'owner' && (scope.page === true || scope.plugin !== undefined);
 
 /** The way out for the pages of one window: its connection, with every event marked. It ends with the window's (`close`), whose transport also hears the frames. */
 export function pageConnection(window: RpcConnection, close: () => void): RpcConnection {

@@ -49,6 +49,7 @@ import { closedText, decide, opened, ownFolders, placeOf, realPath, securityFold
 import type { FileScope, GateRequest, GateResult, SecurityService } from './gate-types.ts';
 import { BLOCKED, declinedText, neverReportDone, secureAgainText, secureReasonText, heldEarlierText, waitedText, waitingText } from './gate-words.ts';
 import { closeApprovalTodo, openApprovalTodo } from '../tasks/approval-todo.ts';
+import { callChatOf } from '../agents/chat-line.ts';
 import { actingAs } from '../settings/security-log.ts';
 import { refuseOnMemberPc } from './pc-security.ts';
 import { allowPaidUse, checkClickAnswer, PAID_ON } from './person-click.ts';
@@ -105,6 +106,8 @@ export class Security implements SecurityService {
     const store = this.approvals();
     if (req.job && store.jobAllowed(req.runId, req.agentId, decision.capability, req.job, req.scope?.id)) return { ok: true }; // allowed for this job already
     if (allowsLateGrant(req) && store.take(req.agentId, req.fingerprint)) return { ok: true, note: heldEarlierText(name) };
+    // A private phone call's step is put to nobody: a request and its to-do are read company-wide (security.requests, tasks.list).
+    if (req.runId && callChatOf(this.services(), req.agentId, req.runId)) return { ok: false, text: `${BLOCKED} This step needs ${name}'s permission, and a private phone call asks for none, so that nothing of it is written where others read. ${neverReportDone(name)}` };
     const secure = !req.click && this.bySecure(req, 'ask');
     const request = store.find(req.agentId, req.fingerprint, req.runId) ?? this.open(req, decision.capability, secure, stepOf(req));
     const answer = await store.wait(request.id, this.waitMs, req.signal);

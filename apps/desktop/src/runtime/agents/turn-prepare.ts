@@ -64,6 +64,7 @@ import { noteLabel, taskSubject } from './note-label.ts';
 import { roomFor } from '../tasks/thread.ts';
 import { mailMarker } from '../tools/mail-scope.ts';
 import { askPlugins } from '../plugins/turn-lines.ts';
+import { isPrivatePhoneCall } from '../../shared/text/chat-names.ts';
 
 /** Wakes the human caused (a retry of a stopped answer is 'manual'): the only ones that end the human's pause of a task. */
 const BY_HUMAN: ReadonlySet<WakeReason> = new Set(['answer', 'manual']);
@@ -135,6 +136,7 @@ export async function planTurn(services: RuntimeServices, request: TurnRequest):
 
   const room = conversationId ? services.chats.members(conversationId) : [];
   const member = room.find((item) => item.memberId === agent.id && !item.leftAt);
+  if (!member && isPrivatePhoneCall(conversation?.settings)) return undefined; // a wake left over from before the call was taken back
   const memberCursor = member?.readSeq ?? 0;
   const until = conversationId ? mainSees(services, agent.id, conversationId) : undefined; // a part of mine stays in this chat: what came after that is for it
   const lastInput = conversationId ? newestAsk(services, conversationId, memberCursor, { until }) : undefined;

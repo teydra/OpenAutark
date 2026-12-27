@@ -14,13 +14,16 @@ import { HUMAN_ID } from '../../shared/ids.ts';
 import type { Conversation, ConversationSummary, Member, Message } from '../../shared/model/chat.ts';
 import type { Person } from '../../shared/model/people.ts';
 import { isRestricted } from '../../shared/model/meeting.ts';
+import { isPrivatePhoneCall } from '../../shared/text/chat-names.ts';
+import { heardPrivateCall } from '../knowledge/acl.ts';
+import type { Db } from '../db/database.ts';
 import { isHumanActor } from '../../shared/model/people.ts';
 import { ownChats, type OwnChats } from '../chat/own-pair.ts';
 import type { RuntimeServices } from '../contracts.ts';
 import { chatAccess, personUnreadCounts } from '../people/access.ts';
 import { personMaySubscribe } from '../people/events.ts';
 import { realId, viewId, viewMember, viewMessage, viewSummary } from '../people/perspective.ts';
-import { showsPerson } from './page-client.ts';
+import { isOwnCode, showsPerson } from './page-client.ts';
 import { maySubscribe } from './scopes.ts';
 import { selfId } from '../devices/sync/home.ts';
 import type { HandlerContext } from './table.ts';
@@ -73,6 +76,10 @@ export interface ReadChat {
 /** Who a call acts as and what it sees (see the header). */
 export interface Actor {
   kind: 'owner' | 'person';
+  /** The agent whose own session calls, where it is one: it reads what is private to others as its tools do. */
+  agent?: string;
+  /** A page or a plugin's own code calls (page-client.ts isOwnCode). */
+  code?: true;
   /** The member the call acts as and is stored under: 'human' (the owner, his phones), the person's id. */
   id: string;
   /** The person of the organisation calling (checked), else undefined. */
@@ -101,6 +108,10 @@ export interface Actor {
 
 const same = <T>(value: T): T => value;
 
+/** What agent `agentId` did is kept from this caller: it heard a private call, and the caller is neither it nor the owner themselves. */
+export const keptCallWork = (db: Db, who: Pick<Actor, 'agent' | 'person' | 'code'>, agentId: string): boolean =>
+  (who.code === true || who.person !== undefined || (who.agent !== undefined && who.agent !== agentId)) && heardPrivateCall(db, agentId);
+
 /** The caller of this call as an Actor; a person's access is checked now (forbidden when it ended). */
 export function actorOf(ctx: Pick<HandlerContext, 'scope' | 'services'>): Actor {
   const s = ctx.services;
@@ -112,6 +123,11 @@ export function actorOf(ctx: Pick<HandlerContext, 'scope' | 'services'>): Actor 
   const own = (): OwnChats | null => (rule === undefined ? (rule = (scope && showsPerson(scope) ? ownChats(s) : null) ?? null) : rule);
   // An agent's own session reads a restricted meeting only as its member.
   const agentId = scope?.kind === 'owner' && !showsPerson(scope) && !scope.main && !scope.desktop && scope.agentId && !isHumanActor(scope.agentId) ? scope.agentId : undefined;
+  // A page or a plugin's code reads what the owner sees, but no private phone call.
+  const code = !!scope && isOwnCode(scope);
+  const call = (chat: Pick<Conversation, 'settings'> | undefined): boolean => code && isPrivatePhoneCall(chat?.settings);
+  const callIds = (): string[] => (!code ? [] : s.db.all<{ id: string }>(
+    `SELECT id FROM conversations WHERE json_extract(settings, '$.meeting') = 'restricted' AND json_extract(settings, '$.source') IS NOT NULL`).map((row) => row.id));
   const shut = (chat: Pick<Conversation, 'settings'>, members: () => readonly Member[]): boolean =>
     agentId !== undefined && isRestricted(chat.settings) && !members().some((member) => member.memberId === agentId && member.leftAt === undefined);
   const shutIds = (): string[] => (agentId === undefined ? [] : s.db.all<{ id: string }>(
@@ -119,23 +135,26 @@ export function actorOf(ctx: Pick<HandlerContext, 'scope' | 'services'>): Actor 
        AND NOT EXISTS (SELECT 1 FROM members m WHERE m.conversation_id = c.id AND m.member_id = ? AND m.left_at IS NULL)`, [agentId]).map((row) => row.id));
   const whole = (conversationId: string): ReadChat | undefined => {
     const chat = s.chats.get(conversationId);
-    if (chat && shut(chat, () => s.chats.members(conversationId))) return undefined;
+    if (chat && (call(chat) || shut(chat, () => s.chats.members(conversationId)))) return undefined;
     if (!chat || !own()?.others(chat, s.chats.members(conversationId))) return chat && { chat, from: 0 };
     return own()?.me === HUMAN_ID && !isRestricted(chat.settings) ? { chat, from: 0, readOnly: true } : undefined; // a restricted meeting opens to nobody outside it, by id neither
   };
   const known = new Map<string, boolean>(); // one call asks for many runs of the same few chats
   const others = (id: string | undefined): boolean => {
     if (id && agentId !== undefined) return shutIds().includes(id);
+    if (id && code && call(s.chats.get(id))) return true;
     if (!id || !own()) return false;
     let theirs = known.get(id);
     if (theirs === undefined) known.set(id, (theirs = own()!.theirs(id)));
     return theirs;
   };
   return {
+    ...(agentId === undefined ? {} : { agent: agentId }),
+    ...(code ? { code: true as const } : {}),
     kind: 'owner', id: HUMAN_ID, real: same, view: same, member: same, message: same, summary: same, access: whole, others,
-    theirs: () => own()?.allTheirs() ?? shutIds(),
+    theirs: () => [...(own()?.allTheirs() ?? shutIds()), ...callIds()],
     reads: (conversationId) => whole(conversationId) ?? chatNotFound(conversationId),
-    listed: (chats) => (own() ? chats.filter((chat) => !own()?.others(chat, chat.members)) : chats.filter((chat) => !shut(chat, () => chat.members))),
+    listed: (chats) => (own() ? chats.filter((chat) => !call(chat) && !own()?.others(chat, chat.members)) : chats.filter((chat) => !call(chat) && !shut(chat, () => chat.members))),
     mayAct: (conversationId) => {
       if (!s.chats.get(conversationId)) return; // the call itself says so, in its own words
       if (!whole(conversationId)) chatNotFound(conversationId);

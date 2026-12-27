@@ -10,7 +10,7 @@ import { memoryId } from '../../knowledge/memory-tree.ts';
 import { profileZone } from '../../context/time.ts';
 import { isLocalDate } from '../../../shared/model/calendar.ts';
 import { wallTime } from '../../../shared/text/when.ts';
-import { clip, defineTool, internal } from './util.ts';
+import { inPrivateCall, clip, defineTool, internal } from './util.ts';
 
 /** A folder as stored: a website's host or an app's process name normalised, no slash at either end. */
 function placeOf(folder: string): string {
@@ -54,6 +54,7 @@ const write = defineTool<WriteArgs>({
   needs: {},
   describe: (args) => internal(`Write memory "${clip(args.title, 60)}"`),
   async run(args, ctx) {
+    if (inPrivateCall(ctx)) return failure('This is a private phone call, and others can find notes: none is written from here. Keep it in this call\'s chat.');
     const validTo = args.validTo === undefined ? undefined : instantOf(args.validTo, ctx.services);
     if (Number.isNaN(validTo)) return failure(`validTo "${clip(args.validTo ?? '', 40)}" is no date, e.g. 2026-12-31.`);
     try {

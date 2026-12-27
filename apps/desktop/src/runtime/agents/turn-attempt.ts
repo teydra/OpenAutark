@@ -28,6 +28,7 @@ import { takesTemperature } from '../engines/http/temperature.ts'; // B-083
 import { postRunLine } from './route-line.ts'; // B-083
 import { REQUESTED_WHY, switchText } from './switch-line.ts'; // B-083
 import { splitCwd } from './split-turn.ts'; // B-057
+import { inPrivateCall } from '../tools/builtin/util.ts';
 import { bindModelRequest, finishModelRequest, journalSeq, recordModelRequest } from '../context/model-request.ts';
 import { recordRequest } from '../context/context-file.ts';
 import { recordTurnInput } from './interruption-context.ts';
@@ -338,6 +339,8 @@ export async function runAttempt(services: RuntimeServices, plan: TurnPlan, turn
     };
     mark();
     const pending = turn.engine.run({
+      // A private phone call's turn: the engine's own tools only read (our tools keep to the list in tools/private-call.ts).
+      ...(inPrivateCall({ ...toolCtx, services }) ? { readOnly: true as const } : {}),
       runId: request.runId, agentId: plan.agent.id, account: turn.account, model: turn.model, effort: turn.route.effort,
       ...(temperature !== undefined ? { temperature } : {}), // B-078/B-083: the turn's temperature (engines whose model takes one send it)
       session: turn.session ? { ref: turn.session.ref, generation: turn.session.generation, ...(turn.session.contextTokens !== undefined ? { contextTokens: turn.session.contextTokens } : {}) } : undefined,

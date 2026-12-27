@@ -37,6 +37,7 @@ function rig(failure: () => Error, more: object = {}) {
     devices: { self: () => DEVICES[0], list: () => DEVICES, online: () => false, call: async () => { throw failure(); }, ...more },
     modes: { get: () => MODE },
     runs: { item: () => ({ id: 'ri_1' }), updateItem: () => undefined },
+    chats: { get: () => undefined },
     db: { get: () => undefined, all: () => [] },
     secrets: { redact: (text: string) => text },
     files: { put: async () => ({ id: 'file_1' }) },

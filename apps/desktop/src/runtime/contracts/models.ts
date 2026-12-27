@@ -189,7 +189,7 @@ export interface KnowledgeService {
   memoryForget(path: string): { removed: boolean };
   /** memoryForget by item id (the person's "Forget" in the window). */
   forget(id: string): { ids: string[] };
-  list(filter: KnowledgeListFilter & { kinds?: readonly string[] }): Promise<KnowledgeItem[]>;
+  list(filter: KnowledgeListFilter & { kinds?: readonly string[]; hides?: (rel: string) => boolean }): Promise<KnowledgeItem[]>;
   pinned(agentId: string, conversationId?: string): KnowledgeItem[];
   pin(id: string, pinned: boolean): KnowledgeItem;
 }

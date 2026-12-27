@@ -35,6 +35,10 @@ import { id, input, notFound, onlyKeys, optBool, optId, optNum, optOneOf, optTex
 import { staleBase } from '../../root/text-doc.ts';
 import { latestTurns, readAgentLog } from '../../runs/log.ts';
 import { agentContext } from '../../context/context-ask.ts';
+import { heardPrivateCall, openRunPlace } from '../../knowledge/acl.ts';
+import { keptCallWork } from '../actor.ts';
+import type { Run } from '../../../shared/model/runs.ts';
+import type { Db } from '../../db/database.ts';
 import { allActivity, chatLiveOf } from '../../chat/live.ts';
 import { liveSyncOf } from '../../devices/sync/live.ts';
 import { moveRefused } from '../../agents/move.ts'; // Umzug 21.11.2026
@@ -42,7 +46,7 @@ import '../../../shared/api/methods-log.ts'; // agents.log (module augmentation)
 import type { HandlerContext, HandlerTable } from '../table.ts';
 import { ownAgent } from '../../security/rpc-needs.ts';
 import { actorOf, personOf, stillHere, type Actor } from '../actor.ts';
-import { chatsOfRun, withoutTheirs } from '../own-events.ts';
+import { chatsOfRun, withoutCallWords, withoutTheirs } from '../own-events.ts';
 import { isHumanActor, isPersonId } from '../../../shared/model/people.ts';
 import { maySeeSpace, ownersOwnAgent, visibleAgents } from '../../people/access.ts';
 import { personActivity } from '../../people/events.ts';
@@ -57,6 +61,15 @@ const SPACE_KINDS = ['company', 'brand', 'private', 'custom'] as const;
 const AGENT_PATCH = ['name', 'role', 'avatar', 'instructions', 'mode', 'skills', 'modelPolicy', 'managerId', 'spaceId', 'team', 'deviceId', 'voice', 'look', 'status'] as const;
 /** The only statuses from outside: Pause and Resume. 'working', 'waiting' and 'error' are the runtime's own. */
 const STATUS_FROM_OUTSIDE = ['paused', 'idle'] as const;
+
+/** Another agent's turn from a place private to others, for an agent's own session: the rule of the agents.log tool. A page
+ *  or a plugin's code reads no turn of an agent that heard a private call either. */
+function privateTo(db: Db, who: Actor): (run: Run) => boolean {
+  const reader = who.agent;
+  const open = reader === undefined ? undefined : openRunPlace(db, reader);
+  return (run) => keptCallWork(db, who, run.agentId)
+    || (!!open && run.agentId !== reader && !open(run.conversationId ?? null, run.taskId ?? null, run.splitId ?? null));
+}
 
 export function register(table: HandlerTable): void {
   // ---------------------------------------------------------------- spaces
@@ -108,8 +121,15 @@ export function register(table: HandlerTable): void {
     return { text: person && ownersOwnAgent(ctx.services.org, person.id, agent) ? '' : ctx.services.org.instructions(agent.id) }; // F13: never the owner's own agents' SYSTEM.md
   });
   // Everything the model reads, the owner's chats with it included: the owner, and an agent in Trust AI mode.
-  table.add('agents.context', { agent: 'person-secure', secure: true, params: { type: 'object', properties: { id: { type: ['string', 'null'], maxLength: 128 }, summary: { type: 'boolean' } } } }, async (params, ctx) =>
-    ({ parts: await agentContext(ctx.services, ctx.services.org.require(id(input(params))).id, optBool(input(params), 'summary'), actorOf(ctx).others) }));
+  table.add('agents.context', { agent: 'person-secure', secure: true, params: { type: 'object', properties: { id: { type: ['string', 'null'], maxLength: 128 }, summary: { type: 'boolean' } } } }, async (params, ctx) => {
+    const who = actorOf(ctx);
+    const agentId = ctx.services.org.require(id(input(params))).id;
+    const summary = optBool(input(params), 'summary');
+    if (!summary && who.agent && who.agent !== agentId && heardPrivateCall(ctx.services.db, agentId)) {
+      throw new WorkforceError('forbidden', 'This agent has been in a private phone call. Its full context is shown to the person only.');
+    }
+    return { parts: await agentContext(ctx.services, agentId, summary, who.others) };
+  });
   // 3.4.24: the voices this company's calls can speak, each with who has it now (agents.update voice "auto" picks one).
   table.add('agents.voices', { agent: 'open', person: 'ceo', params: { type: 'object', properties: {} } }, (_params, ctx) => voiceList(ctx.services));
   table.add('agents.templates', { agent: 'open', person: 'ceo', params: { type: 'object', properties: {} } }, (_params, ctx) => { stillHere(ctx); return ctx.services.org.templates(); });
@@ -162,7 +182,7 @@ export function register(table: HandlerTable): void {
   table.add('agents.activity', { agent: 'open', person: 'member', params: { type: 'object', properties: {} } }, (_params, ctx) => {
     const who = actorOf(ctx);
     const all = allActivity(ctx.services.bus, ctx.services.dispatcher.activity()); // F10: with the runs of the person's other PCs
-    return who.person ? personActivity(ctx.services, who.person.id, all) : withoutTheirs(all, who.others); // status lines only in their chats (as the event)
+    return who.person ? personActivity(ctx.services, who.person.id, all) : withoutCallWords(ctx.services.db, who.agent ?? (who.code ? '' : undefined), withoutTheirs(all, who.others)); // status lines only in their chats (as the event)
   });
   table.add('agents.follow', { agent: 'open', person: 'member', params: {
     type: 'object',
@@ -188,9 +208,10 @@ export function register(table: HandlerTable): void {
     const limit = optNum(o, 'limit', { min: 1, max: 200 }) ?? 50;
     // B-057: the agent's own turns – its splits' runs are listed under their groups (splits.list).
     const who = actorOf(ctx);
-    if (who.theirs().length) return latestTurns(ctx.services.db, agentId, limit, { hides: who.others }).slice(0, limit); // left out before the limit counts
+    const hidden = privateTo(ctx.services.db, who);
+    if (who.theirs().length) return latestTurns(ctx.services.db, agentId, limit, { hides: (chat, run) => who.others(chat) || hidden(run) }).slice(0, limit); // left out before the limit counts
     const runs = ctx.services.runs.listTopLevel?.(agentId, limit) ?? ctx.services.runs.list(agentId, limit);
-    return runs.filter((run) => !run.splitId); // a journal without listTopLevel
+    return runs.filter((run) => !run.splitId && !hidden(run)); // a journal without listTopLevel
   });
   table.add('agents.log', { agent: 'open', params: {
     type: 'object',
@@ -202,13 +223,15 @@ export function register(table: HandlerTable): void {
     const agentId = id(o);
     ctx.services.org.require(agentId);
     const before = optNum(o, 'before', { min: 0 });
-    return readAgentLog(ctx.services.db, agentId, { hides: actorOf(ctx).others, ...(before === undefined ? {} : { before }) });
+    const who = actorOf(ctx);
+    const hidden = privateTo(ctx.services.db, who);
+    return readAgentLog(ctx.services.db, agentId, { hides: (chat, run) => who.others(chat) || hidden(run), ...(before === undefined ? {} : { before }) });
   });
   table.add('runs.items', { agent: 'open', params: { type: 'object', properties: { runId: { type: ['string', 'null'], maxLength: 128 } } } }, (params, ctx) => {
     const runId = id(input(params), 'runId');
     const who = actorOf(ctx);
     const run = ctx.services.runs.get(runId);
-    if (!run || chatsOfRun(ctx.services, run).some((chat) => who.others(chat) && !who.access(chat))) notFound('Run', { runId });
+    if (!run || privateTo(ctx.services.db, who)(run) || chatsOfRun(ctx.services, run).some((chat) => who.others(chat) && !who.access(chat))) notFound('Run', { runId });
     return ctx.services.runs.items(runId);
   });
   table.add('runs.cancel', { agent: 'open', params: {

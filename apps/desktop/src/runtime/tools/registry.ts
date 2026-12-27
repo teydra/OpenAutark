@@ -43,6 +43,7 @@ import { compareAppVersions } from '../../shared/model/devices.ts';
 import type { ActionDescription, Guest, GuestCall, SurfaceWatch, ToolContext, ToolDef, ToolOutput, ToolSpec, WorksWhen } from './types.ts';
 import { DEVICE_ARG, failure, localAgentId } from './types.ts';
 import { admit, forGuest, guestContext, guestGate } from './guest.ts'; // Einfach-Runde 2, point 24
+import { privateCallRefusal } from './private-call.ts';
 import { inCompany, isRecord, onPc, place, placeCompany, safeSelfId, takenSchema, toolElsewhere, withDeviceArg, type CompanyTarget } from './placement.ts';
 import { coerce, validate } from './validate.ts';
 import { finalizeOutput, preview, redactOutput, safeRedact } from './outputs.ts';
@@ -310,6 +311,8 @@ export class Registry implements ToolRegistry {
     refusal = 'forbidden'; // from here a refusal is a gate's
     const unwelcome = guest && guestGate(ctx); // point 24: what a guest passes first (tools/guest.ts)
     if (unwelcome) return refuse(unwelcome);
+    const kept = privateCallRefusal(ctx, tool.name, placedIn.target !== undefined || target !== undefined, isRecord(input) ? input : {});
+    if (kept) { report(false); return refuse(kept); }
     // Sicher-Runde: the security gate; a wait counts as the call running. A call for a linked PC is gated there (the same
     // company's settings); a call into another company of this PC passes this company's gate for its own agent here and that
     // company's gate there (devices/tools.ts, builtin/companies.ts).

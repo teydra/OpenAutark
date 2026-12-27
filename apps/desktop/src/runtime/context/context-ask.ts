@@ -7,6 +7,7 @@
 import type { ContextPart } from '../../shared/api/methods.ts';
 import { WorkforceError } from '../../shared/errors.ts';
 import { ownChats } from '../chat/own-pair.ts';
+import { heardPrivateCall } from '../knowledge/acl.ts';
 import type { RuntimeServices } from '../contracts.ts';
 import { DevicesRepo } from '../devices/repo.ts';
 import type { PeerHandler } from '../devices/rpc-peer.ts';
@@ -41,6 +42,8 @@ export function startContextAnswers(s: RuntimeServices, mesh: { register(method:
   mesh.register(CONTEXT_METHOD, async (params) => {
     const { id } = (params ?? {}) as { id?: unknown };
     if (typeof id !== 'string') throw new WorkforceError('bad_request', 'Which agent?');
+    // Who asks over there is unknown here, so the text of an agent that heard a private call stays on this PC.
+    if (heardPrivateCall(s.db, id)) throw new WorkforceError('forbidden', 'This agent has been in a private phone call. Its full context is shown on the PC it runs on only.');
     const own = ownChats(s); // the PC that asks is the same CEO's
     if (own) notTheirs(s, id, own.theirs);
     return { parts: recordedOn(s, id) ? [] : modelRequest(s, id) };

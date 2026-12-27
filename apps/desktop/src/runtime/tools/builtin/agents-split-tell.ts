@@ -35,7 +35,7 @@ import type { Effort } from '../../../shared/model/providers.ts';
 import { isPaused } from '../../../shared/model/tasks.ts';
 import { SPLIT_LIMITS, SPLIT_TERMINAL, TOLD_ORIGIN, type Split, type SplitGroupView, type SplitView } from '../../../shared/model/splits.ts';
 import { askEnd } from '../../agents/chat-tool.ts';
-import { lineTarget } from '../../agents/chat-line.ts';
+import { isCallChat, lineTarget } from '../../agents/chat-line.ts';
 import { notePart } from '../../agents/note-part.ts';
 import { seenOf } from '../../agents/pre-send.ts';
 import { journalAnswer } from '../../agents/publishing.ts';
@@ -105,6 +105,7 @@ function settle(ctx: ToolContext, splitId: string, stay: string): { place?: stri
   const where = lineTarget(ctx.services, ctx.agent.id, stay);
   if (!('conversationId' in where)) return { error: 'refused' in where ? where.refused : `I am no member of a chat ${stay} (chat.list shows mine).` };
   const { conversationId, taskRoom } = where;
+  if (isCallChat(ctx.services, ctx.agent.id, conversationId)) return { error: 'No part stays in a private phone call: what is said there stays with its own turns.' };
   const read = seenOf(ctx.runId)?.(conversationId);
   const { tasks } = ctx.services;
   // A to-do of a quest is written to in its quest's room: the place is that room, the task the one that was named.
