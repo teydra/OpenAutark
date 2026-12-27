@@ -48,11 +48,11 @@ async function changeMode(to: SecurityMode): Promise<void> {
     if (!attempt) {
       let chat = managerFirstChat(conversations.value, manager.id);
       if (!chat) {
-        chat = await rpc.call('chats.direct', { memberId: manager.id });
-        if (link !== session.peek() || !sessionConfirmed() || !chat.chatRef) throw changed();
+        const direct = chat = await rpc.call('chats.direct', { memberId: manager.id });
+        if (link !== session.peek() || !sessionConfirmed() || !direct.chatRef) throw changed();
         // The reply can precede its upsert event. Never overwrite a conflicting summary.
-        const existing = conversations.peek().find((row) => row.id === chat.id);
-        if (!existing && !conversations.peek().some((row) => row.chatRef === chat.chatRef)) upsertChat(chat);
+        const existing = conversations.peek().find((row) => row.id === direct.id);
+        if (!existing && !conversations.peek().some((row) => row.chatRef === direct.chatRef)) upsertChat(direct);
       }
       if (!chat.chatRef || resolveChat(chat.chatRef)?.conversationId !== chat.id) throw changed();
       attempt = attempts[to] = { manager: manager.id, scope, chatRef: chat.chatRef, clientId: newId('msg') };

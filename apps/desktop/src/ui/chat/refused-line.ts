@@ -2,6 +2,7 @@
 // Owns: merging the line into the field without the files this device lost, and keeping the recordings of its chips there. Never: delivery, or the outbox's
 // entries (pending-sends.ts – the refused entry stays the recovery copy until storage holds the field and its recordings).
 import type { Attachment } from '../../shared/model/chat.ts';
+import type { DictatedSpan } from '../../shared/voice/marks.ts';
 import { unreadPicked } from '../lib/local-file-store.ts';
 import { isLocalFile, localFileBlob } from '../lib/local-files.ts';
 import { heldKey, takeStore } from '../lib/take-store.ts';
@@ -39,7 +40,7 @@ export function giveBack(line: OutboxLine): void {
   const files: Attachment[] = [];
   // A held recording needs a chip: spans are memory-only and would lose the sound on reload.
   // Leave no second reference to send it again when the person edits or removes that chip.
-  const marks = line.marks?.dictated ? { ...line.marks, dictated: line.marks.dictated.map(({ file, ...span }) =>
+  const marks = line.marks?.dictated ? { ...line.marks, dictated: line.marks.dictated.map(({ file, ...span }): DictatedSpan =>
     file && !heldKey(file) ? { ...span, file } : span) } : line.marks;
   for (const file of line.attachments) {
     const lost = heldKey(file.fileId) && !line.held?.[file.fileId];
