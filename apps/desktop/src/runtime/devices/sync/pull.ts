@@ -32,6 +32,7 @@ import { ASSIGNED, leftOut } from './kinds/assigned.ts';
 import { Unreadable, type Changed, type Kind, type Peer, type State, type Wire } from './kinds/kind.ts';
 import { switchTo, takeLists } from './lists.ts';
 import { Looks } from './looks.ts';
+import { asksWithPlan } from './plan-owner.ts';
 import { POSITION_NS, positionOf, type Position } from './position.ts';
 import { sameWho, servePage, whoOf, wireOf, type Ask, type Page, type Who } from './serve.ts';
 import { Stuck } from './stuck.ts';
@@ -390,7 +391,7 @@ export class DeviceSync {
     if (!this.greeted.has(id)) { await takeLists(this, id); this.greeted.add(id); } // the numbers lists first (lists.ts)
     const kv = new KvRepo(this.s.db);
     let position = positionOf(kv, peer, this.numbers.users().filter((user) => user.kind === 'human').map((user) => user.ref), this.self()?.user, this.s.db);
-    for (let asked = false; ;) {
+    for (let asked = false, followed = false; ;) {
       const who = current() ? this.who(id) : undefined;
       if (!who) return [];
       const page = (await this.s.devices.call(id, PULL_METHOD, { after: position.after, epoch: position.epoch, retry: position.retry, who, deviceUse: true } satisfies Ask)) as Page;
@@ -409,11 +410,11 @@ export class DeviceSync {
       if (!current()) return []; // the run after it asks from the saved position
       if (page.rows.some((row) => row?.k === 'devices' || row?.k === ASSIGNED)) keepOne(this);
       const skipped = (Array.isArray(page.skipped) ? page.skipped : []).filter(Array.isArray).map(([kind, key]) => [String(kind), String(key)] as [string, string]);
-      // The end: nothing more, and that answer moved nothing – so the other side knows this position too.
       const done = !page.more && page.next === position.after && page.epoch === position.epoch;
       position = { ...position, after: page.next, epoch: page.epoch, retry: [...position.retry.slice(this.pageSize), ...failed, ...skipped].slice(0, 20 * this.pageSize), first: position.first && page.more };
       kv.set(POSITION_NS, id, position, this.s.clock.now());
-      if (done) break;
+      if (done && (followed || !asksWithPlan(page.rows, failed))) break;
+      if (done) followed = true; // one more answer at the same position, never a loop
     }
     for (const listener of this.listeners) {
       try { listener(id); } catch (error) { this.s.log.warn('sync listener failed', { peer: id, error: errorText(error) }); }

@@ -45,7 +45,7 @@ test('welcomeMember: one wake for the personal manager per person, in its own vo
   assert.equal(wake.reason, 'event');
   assert.deepEqual(wake.origin, { source: 'people', label: 'Someone joined' }, 'no person in the origin');
   assert.match(wake.note!, /^Anna Berg · Designer \(per_anna\) just joined our organisation\. A personal agent of their own is there for them when they want one: I offer it to Anna Berg in one line/);
-  assert.match(wake.note!, /set it up when they say yes, as the head-of-staff skill shows\.$/);
+  assert.match(wake.note!, /set it up when they say yes, as the head-of-staff skill shows\. I also offer to show them everything Autark can do \(skill tour\) – by call only when app\.status says that a live call can start now, else in writing\. These are two questions: a yes to the tour sets up no agent\.$/);
   assert.equal(org.list().length, 1, 'nobody hired by the app');
   assert.equal(welcomeMember(s, { id: 'per_ben', label: 'Ben' }), true, 'another person gets their own wake');
 });

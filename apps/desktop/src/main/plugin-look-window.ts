@@ -119,7 +119,10 @@ function themeOf(contents: WebContents): (dark: boolean) => void {
   };
 }
 
-/** The second way, as in side-driver/read.ts: the page's own picture, over the line that tells it the theme. */
+/**
+ * What the window shows, as PNG: from the compositor, asked up to TRIES times; then, as in side-driver/read.ts, the page's own
+ * picture over the line that tells it the theme. How long all of it may take, the look decides (plugin-look.ts).
+ */
 async function pictureOf(contents: WebContents, width: number): Promise<Uint8Array> {
   let why = 'the picture stayed empty';
   for (let left = TRIES; left > 0; left--) {
@@ -127,7 +130,7 @@ async function pictureOf(contents: WebContents, width: number): Promise<Uint8Arr
       const image: NativeImage = await contents.capturePage(undefined, { stayHidden: true });
       if (!image.isEmpty()) return new Uint8Array((image.getSize().width === width ? image : image.resize({ width })).toPNG());
     } catch (error) { why = error instanceof Error ? error.message : String(error); }
-    await new Promise((resolve) => setTimeout(resolve, 200));
+    if (left > 1) await new Promise((resolve) => setTimeout(resolve, 200));
   }
   if (contents.debugger.isAttached()) {
     const shot = await contents.debugger.sendCommand('Page.captureScreenshot', { format: 'png', fromSurface: true }).catch(() => undefined) as { data?: string } | undefined;

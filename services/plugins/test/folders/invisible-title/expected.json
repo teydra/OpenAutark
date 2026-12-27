@@ -1,0 +1,13 @@
+{
+  "shows": "A title of invisible signs alone is none, so the title of the page counts.",
+  "name": "garden",
+  "read": {
+    "title": "Garden",
+    "dashboard": true,
+    "program": false,
+    "internet": false
+  },
+  "files": 2,
+  "bytes": 56,
+  "hash": "bb0d810995b4ac817f8432dad753c50ce1004258c80a6d45e0e38b8c7e50a9ef"
+}

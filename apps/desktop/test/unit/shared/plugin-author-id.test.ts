@@ -5,7 +5,7 @@
 
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { authorFrom, externalMemberLabel, externalName, isPluginAuthor, pluginAuthor, pluginKey, pluginOf, pluginOwner } from '../../../src/shared/model/external-contacts.ts';
+import { authorFrom, externalMemberLabel, externalName, isPluginAuthor, pluginAuthor, pluginKey, pluginLimitKey, pluginOf, pluginOwner } from '../../../src/shared/model/external-contacts.ts';
 
 const LENA = 'per_lena000001';
 const TOM = 'per_tom0000001';
@@ -60,6 +60,13 @@ test('a plugin counts as one under every title, and another person\'s as another
   const all = [theirs('Focus'), theirs('Focus', TOM), pluginAuthor('focus', 'Focus'), pluginAuthor(`focus@${LENA}`, 'Focus'), authorFrom(pluginAuthor('tides', 'Focus'), LENA, 'human')];
   assert.equal(new Set(all.map(pluginKey)).size, all.length);
   assert.equal(pluginKey(authorFrom('ext:plugin:%E0%A4%A:One', LENA)), pluginKey(authorFrom('ext:plugin:%E0%A4%A:Two', LENA)), 'nor does an id nobody can read get around it');
+});
+
+test('over all chats another person\'s plugins count together, and each of this PC alone', () => {
+  const theirs = (id: string, person = LENA) => authorFrom(pluginAuthor(id, 'Focus'), person, 'human');
+  assert.equal(pluginLimitKey(theirs('focus')), pluginLimitKey(theirs('tides')));
+  const all = [theirs('focus'), theirs('focus', TOM), pluginAuthor('focus', 'Focus'), pluginAuthor('tides', 'Tides'), pluginAuthor(`@${LENA}`, 'Focus')];
+  assert.equal(new Set(all.map(pluginLimitKey)).size, all.length);
 });
 
 test('every other author passes as it is', () => {

@@ -61,6 +61,8 @@ export interface FreshStart {
   asText?: boolean;
   /** For a split's part: the messages of its parent within the budget, without the person's open lines whole. */
   forPart?: boolean;
+  /** A part reading its own work after its parent's context; in a chat it stays in, only lines since it took over. */
+  fromParent?: boolean;
   /** The person's open lines as the caller read them (null: they could not be read); unset: read here. */
   orders?: OpenOrders | null;
   /** What recall found for `focus` (knowledge/recall.ts), best first; unset: a plain search of my chats for its words. */
@@ -82,6 +84,7 @@ export function freshStart(services: RuntimeServices, input: FreshStart): Earlie
   let all = contextItems(services, input.agentId, input.thread); // never throws: an unreadable part is left out
   fold = byItem(fold, all);
   if (held.size) all = all.filter((item) => !item.message || !isHeld(held, item.message));
+  if (input.fromParent && stay) all = all.filter((item) => !item.message || item.message.seq > stay.from);
   const { unseen } = input;
   /** A line that stands elsewhere: below as new, or with the part that stays in its chat. */
   const elsewhere = (line: { conversationId: string; seq: number }) =>

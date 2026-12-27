@@ -15,6 +15,7 @@ import { helperOf } from '../day/helper.ts';
 import { profileZone } from '../context/time.ts';
 import { isPluginAuthor } from '../../shared/model/external-contacts.ts';
 import { rowAuthor, rowWords, type AuthorRow } from './row-author.ts';
+import { shutMeeting } from './acl.ts';
 
 export const PEOPLE_FOLDER = 'company/people';
 const BEFORE = 3;
@@ -104,6 +105,7 @@ export class PeopleFacts {
     if (message.authorKind === 'system' || isPluginAuthor(message.authorId) || !['text', 'answer'].includes(message.kind) || !mayHoldFact(message.body)) return 0;
     const s = this.services();
     try {
+      if (shutMeeting(s.db, message.conversationId)) return 0; // a company note is for everybody
       const runner = helperOf(s);
       if (!runner) return 0;
       const lines = s.db.all<AuthorRow & { seq: number; body: string }>(

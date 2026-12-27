@@ -111,6 +111,16 @@ test('B-091: the phone\'s Codex/Claude Code sign-in is away – finished on the 
   assert.equal(codes.length, 1);
 });
 
+test('3.1.93: accounts.cancelLogin is for the same callers as loginCode and names the phone it came from', async () => {
+  const cancels: unknown[][] = [];
+  const { call } = setup({ cancelLogin: async (...args: unknown[]) => { cancels.push(args); return { ended: true }; } });
+  assert.deepEqual(await call('accounts.cancelLogin', { id: 'acc_1' }, PHONE), { ended: true });
+  assert.deepEqual(cancels, [['acc_1', PHONE.deviceId]]);
+  await rejects(call('accounts.cancelLogin', { id: 'acc_1' }, LAN), 'forbidden');
+  for (const params of [{}, { id: 'acc_1', extra: 1 }]) await rejects(call('accounts.cancelLogin', params, PHONE), 'bad_request');
+  assert.equal(cancels.length, 1);
+});
+
 test('2.1.110: a phone app that can take the page\'s answer asks with returns, hands it over with loginReturn and finds its own sign-in again', async () => {
   const PAGE = 'https://claude.com/cai/oauth/authorize?redirect_uri=http%3A%2F%2Flocalhost%3A40123%2Fcallback&state=s';
   const asked: unknown[] = [];
