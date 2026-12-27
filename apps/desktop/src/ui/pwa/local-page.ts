@@ -29,7 +29,7 @@ import type { ConversationSummary, Message } from '../../shared/model/chat.ts';
 import type { Person } from '../../shared/model/people.ts';
 import type { TaskView } from '../../shared/model/tasks.ts';
 import { activity, allAgents, conversationMap, conversations, removeById, shownConversationId, upsertById } from '../lib/store.ts';
-import { dropBefore, forgetChat, linesBefore, messages, onListChange, onOpen, onRead, setLocalLines } from '../lib/chat-lines.ts';
+import { dropBefore, forgetChat, forgetLines, linesBefore, messages, onListChange, onOpen, onRead, setLocalLines } from '../lib/chat-lines.ts';
 import { storeFilled, storeRead, whenStoreRead } from '../lib/local-store.ts';
 import { dropTask, putTasks, runningIds, taskViews } from '../lib/task-map.ts';
 import { takePeople } from '../lib/people.ts';
@@ -229,7 +229,7 @@ export class LocalPage {
       if (here && (!chat || here.chatRef !== parentOf(chat))) {
         if (!this.shownChats.has(id)) return false; // a live summary, not ours to replace
         removeById(conversations, id);
-        forgetChat(id);
+        if (chat) forgetLines(id); else forgetChat(id);
       }
       if (!chat) return false;
       const lines = shown?.map((one) => { this.shownLines.set(one.line.id, one); return one.line; }) ?? [];
@@ -301,7 +301,7 @@ export class LocalPage {
       if (!failed.has('conversations')) for (const id of this.shownChats) if (!this.chats.has(id)) { next.delete(id); forgetChat(id); }
       for (const [id, made] of ready) {
         const { here, lines, chat } = messages.get(id)?.peek() === made.here ? made : make(id); // its list changed meanwhile
-        if (chat && next.has(id) && next.get(id)?.chatRef !== chat.chatRef) { forgetChat(id); this.readHere.delete(id); }
+        if (chat && next.has(id) && next.get(id)?.chatRef !== chat.chatRef) { forgetLines(id); this.readHere.delete(id); }
         if (here || lines.length) setLocalLines(id, lines);
         if (chat) next.set(id, chat);
       }

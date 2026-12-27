@@ -3,7 +3,7 @@
 import { computed, effect } from '@preact/signals';
 import { rpc } from './rpc.ts';
 import { session, sessionConfirmed } from './session.ts';
-import { conversations } from './store.ts';
+import { conversations } from './chat-map.ts';
 
 export interface ChatTarget { conversationId: string; chatRef: string }
 

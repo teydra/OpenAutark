@@ -35,7 +35,7 @@ import { dayZone, loadDay, setDaySession, setDayZone } from './day-store.ts';
 import { selfIdentity } from './self-identity.ts';
 import { SYSTEM_ID } from '../../shared/ids.ts';
 import { isSending } from './chat-order.ts';
-import { behind, canReadLines, forgetChat, legacyHere, messages, newEpoch, putMessage, refreshSoon } from './chat-lines.ts';
+import { behind, canReadLines, forgetChat, forgetLines, legacyHere, messages, newEpoch, putMessage, refreshSoon } from './chat-lines.ts';
 import { conversationMap, conversations } from './chat-map.ts';
 import { readsLocal } from './local-store.ts';
 import { PACE, againIn } from '../../shared/flow/again.ts';
@@ -133,7 +133,7 @@ export function upsertChat(chat: ConversationSummary, refresh = true, source: 'r
   chatChanged(row.id, row.chatRef);
   batch(() => {
     if (!readsLocal() && (held || messages.has(row.id))
-      && (held?.chatRef !== row.chatRef || (held && !held.chatRef && !canReadLines(row.id)))) forgetChat(row.id);
+      && (held?.chatRef !== row.chatRef || (held && !held.chatRef && !canReadLines(row.id)))) forgetLines(row.id);
     if (!row.chatRef) legacyHere(row.id);
     fromEvent(() => upsertById(conversations, row)); // replay only the summary, never its line over a newer edit
     if (last?.conversationId === row.id) putMessage(last, true, refresh && !messages.get(row.id)?.peek().some((line) => line.id === last.id));
@@ -313,12 +313,13 @@ export async function loadAll(): Promise<void> {
         // Compare only after replay: the list we just read may still name the last occupant of this number.
         const next = conversationMap.peek();
         for (const [id, chat] of previous) {
-          if (!next.has(id) || next.get(id)?.chatRef !== chat.chatRef || (!chat.chatRef && !canReadLines(id))) forgetChat(id);
+          if (!next.has(id)) forgetChat(id);
+          else if (next.get(id)?.chatRef !== chat.chatRef || (!chat.chatRef && !canReadLines(id))) forgetLines(id);
         }
         for (const chat of snapshot.chats) if (!chat.chatRef && next.has(chat.id) && !next.get(chat.id)?.chatRef) legacyHere(chat.id);
         for (const [id, chat] of next) {
           fetching.delete(id);
-          if (!previous.has(id) && chat.chatRef && messages.has(id)) forgetChat(id);
+          if (!previous.has(id) && chat.chatRef && messages.has(id)) forgetLines(id);
         }
       }
       if (!follows) activity.value = snapshot.activity;

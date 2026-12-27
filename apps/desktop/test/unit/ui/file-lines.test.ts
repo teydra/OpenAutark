@@ -92,7 +92,7 @@ function phone(t: { after(fn: () => void): void }, { grant = 1e12 } = {}) {
   const put = (s: Record<string, unknown>) => {
     const chat = String(s.conversation_id);
     stored.set(`messages/${s.id}`, s);
-    if (!stored.has(`conversations/${chat}`)) stored.set(`conversations/${chat}`, { id: chat, chat_ref: s.chat_ref });
+    if (!stored.has(`conversations/${chat}`)) stored.set(`conversations/${chat}`, { id: chat, chat_ref: s.chat_ref, created_at: 1 });
     const list = messagesFor(chat);
     list.value = [...list.peek(), { id: s.id, conversationId: chat, unitChatRef: s.chat_ref ?? null, body: s.body, attachments: JSON.parse(String(s.attachments)), createdAt: s.created_at } as unknown as Message];
   };

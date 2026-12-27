@@ -26,7 +26,7 @@ export function isHeldFor(key: string, scope: string, chatRef: string): boolean 
   return !!scope && !!chatRef && key.startsWith(prefix) && key.length > prefix.length && !key.slice(prefix.length).includes('/');
 }
 
-// The old dictation:<key> entries have no trustworthy author. Keep them intact, never guess.
+// The old dictation:<key> entries name no author: chat/earlier-unsent.ts gives those of a chat to its field; the others stay.
 type Upload = (blob: Blob, name: string, owner: string | undefined, key: string, chatRef?: string) => Promise<FileRef>;
 type Accept = (held: HeldTake) => Promise<boolean>;
 type Report = (held: HeldTake, ref: FileRef) => unknown; // false: the draft has not been saved; keep the bytes

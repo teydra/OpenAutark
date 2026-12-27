@@ -27,7 +27,7 @@ const { negotiated, session } = await import('../../../src/ui/lib/session.ts');
 const { conversations } = await import('../../../src/ui/lib/store.ts');
 negotiated.value = session.value = { kind: 'owner', chatRefs: true, secure: true, allowedMethods: [] };
 rpc.status.value = 'open';
-conversations.value = ['ch_slash', 'ch_level', 'ch_fail', 'ch_marks'].map((id) => ({ id, chatRef: 'ref:' + id } as ConversationSummary));
+conversations.value = ['ch_slash', 'ch_level', 'ch_fail', 'ch_marks'].map((id) => ({ id, chatRef: 'ref:' + id, members: [{ memberId: 'ag_eva', kind: 'agent' }] } as unknown as ConversationSummary));
 
 const FILE: Attachment = { fileId: 'b'.repeat(64), name: 'report.pdf', mime: 'application/pdf', size: 12 };
 const send = (conversationId: string, body: string, level: SendLevel) => sendDraft({ conversationId, body, level, mentions: () => [] });

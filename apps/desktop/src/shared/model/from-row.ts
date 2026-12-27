@@ -7,6 +7,7 @@
 // Owns: the small column readers and row → Message, Conversation, Member, Task, Agent, Person. Never: SQL, I/O or rules.
 
 import { HUMAN_ID } from '../ids.ts';
+import { chatRefOf } from './chat-ref.ts';
 import type { Attachment, Conversation, ConversationSettings, Member, Message, MessageMeta } from './chat.ts';
 import { chatOrigin, type Origin } from './origin.ts';
 import type { Agent, Avatar } from './org.ts';
@@ -76,9 +77,13 @@ function chatSettings(value: unknown): ConversationSettings {
   return defaultRoom && settings.everyone === undefined ? { ...settings, everyone: true } : settings;
 }
 
+/** A chat's reference. A row a phone stored before 0.3.76-beta.11 has none: then the one its PC gives it as well. */
+export const chatRefOfRow = (row: Row): string =>
+  (typeof row.chat_ref === 'string' && row.chat_ref ? row.chat_ref : chatRefOf(String(row.id), Number(row.created_at)));
+
 export function toConversation(row: Row): Conversation {
   return {
-    ...(typeof row.chat_ref === 'string' && row.chat_ref ? { chatRef: row.chat_ref } : {}),
+    chatRef: chatRefOfRow(row),
     id: String(row.id),
     title: String(row.title),
     titleNamed: bool(row.title_named),

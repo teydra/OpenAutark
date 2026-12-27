@@ -1,0 +1,114 @@
+// PCs that updated at different times may hold different references for one chat (its number moved in between): they settle on
+// one, and until then nothing written in it is lost, no draft either (devices/sync/chat-ref.ts).
+// Owns: these assertions. Never: the migration itself (numbers/chat-ref.test.ts) or a phone's copy (ui/chat-history-ref.test.ts).
+
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { noteAgain } from '../../../src/runtime/devices/sync/chat-ref.ts';
+import { chatRefOf } from '../../../src/shared/model/chat-ref.ts';
+import { link, makePc, Net, relink, settle, unitsIn, type Pc } from './sync-net.ts';
+
+const settled = async (): Promise<void> => { for (let i = 0; i < 4; i++) await settle(); };
+const refOn = (pc: Pc, id: string) => pc.h.db.get<{ chat_ref: string }>('SELECT chat_ref FROM conversations WHERE id = ?', [id])?.chat_ref;
+const say = (pc: Pc, id: string, body: string) => pc.h.chats.send({ conversationId: id, authorId: 'human', authorKind: 'human', body });
+const said = (pc: Pc, id: string) => pc.h.chats.messages(id).filter((message) => message.kind === 'text').map((message) => message.body).sort();
+const versionOf = (pc: Pc, id: string) => { const { l, at, by } = pc.sync.core.feed.get('conversations', id)!; return { l, at, by }; };
+const draftOn = (pc: Pc, id: string) => pc.h.db.get<{ text: string; chat_ref: string }>('SELECT text, chat_ref FROM drafts WHERE conversation_id = ?', [id]);
+
+/** This PC updated by itself and gave the chat this reference: the version stays, the row goes out once more (migration 159). */
+function updatedAlone(pc: Pc, id: string, ref: string): void {
+  const line = pc.sync.core.feed.get('conversations', id)!;
+  pc.h.db.run('UPDATE conversations SET chat_ref = ? WHERE id = ?', [ref, id]);
+  noteAgain(pc.h.db, pc.sync.core.feed, line, pc.h.clock.now());
+}
+const write = (pc: Pc, id: string, text: string) => pc.h.db.run(
+  "INSERT INTO drafts (conversation_id, text, attachments, updated_at, secret_ids, chat_ref) VALUES (?, ?, '[]', ?, '[]', ?)", [id, text, pc.h.clock.now(), refOn(pc, id)!]);
+
+/** Two PCs with one chat on both, apart since. */
+async function twoWithAChat(person?: string): Promise<{ net: Net; a: Pc; b: Pc; id: string }> {
+  const net = new Net();
+  const a = makePc(net, 'dev_a'), b = makePc(net, 'dev_b');
+  if (person) a.h.db.run("INSERT INTO people (id, name, status, created_at, updated_at) VALUES (?, 'Lena', 'active', 0, 0)", [person]);
+  const { id } = a.h.chats.create({ title: 'Plan', agentIds: [], createdBy: 'human' });
+  if (person) a.h.chats.setMembers(id, { add: [person] }, 'human', { quiet: true });
+  link(a, b, person);
+  await settled();
+  assert.equal(refOn(b, id), refOn(a, id), 'one reference from the start');
+  net.up = false;
+  return { net, a, b, id };
+}
+
+test('a chat takes its reference from its number and its beginning', async () => {
+  const { a, id } = await twoWithAChat();
+  assert.equal(refOn(a, id), chatRefOf(id, a.h.chats.get(id)!.createdAt));
+});
+
+for (const [who, first, second] of [['the first PC', '9_ff', '1_aa'], ['the second PC', '1_aa', '9_ff']] as const) {
+  test(`two company PCs with different references settle on the higher one, here of ${who}, and both keep hearing the chat`, async () => {
+    const { net, a, b, id } = await twoWithAChat();
+    updatedAlone(a, id, first);
+    updatedAlone(b, id, second);
+    const version = versionOf(a, id);
+    write(a, id, 'Half on A');
+    write(b, id, 'Half on B');
+    say(a, id, 'From A, while apart');
+    say(b, id, 'From B, while apart');
+    net.up = true;
+    relink(net);
+    await settled();
+    assert.deepEqual([refOn(a, id), refOn(b, id)], ['9_ff', '9_ff']);
+    assert.deepEqual([draftOn(a, id), draftOn(b, id)].map((draft) => ({ ...draft })), [{ text: 'Half on A', chat_ref: '9_ff' }, { text: 'Half on B', chat_ref: '9_ff' }]);
+    for (const pc of [a, b]) assert.equal(pc.h.db.all('SELECT 1 FROM held_drafts').length, 0);
+    say(a, id, 'From A, after');
+    say(b, id, 'From B, after');
+    await settled();
+    const all = ['From A, after', 'From A, while apart', 'From B, after', 'From B, while apart'];
+    assert.deepEqual([said(a, id), said(b, id)], [all, all]);
+    assert.ok(versionOf(a, id).l >= version.l);
+  });
+}
+
+for (const [which, ref] of [['higher', '9_ff'], ['lower', '0_aa']] as const) {
+  test(`the PC that made the chat hears of the ${which} reference of one that updated after it, and nothing goes to it twice`, async () => {
+    const { net, a, b, id } = await twoWithAChat();
+    const own = refOn(a, id)!;
+    updatedAlone(b, id, ref); // A has sent its row long ago, and B took no reference from it then
+    net.up = true;
+    relink(net);
+    await settled();
+    const agreed = ref > own ? ref : own;
+    assert.deepEqual([refOn(a, id), refOn(b, id)], [agreed, agreed]);
+    say(a, id, 'From A');
+    say(b, id, 'From B');
+    await settled();
+    assert.deepEqual([said(a, id), said(b, id)], [['From A', 'From B'], ['From A', 'From B']]);
+    const rows = () => net.calls.filter((one) => one.method === 'rows' && one.to === 'dev_a').flatMap((one) => unitsIn(one, 'conversations')).length;
+    const before = rows();
+    a.h.chats.update(id, { title: 'Plan, new' }, 'human');
+    await settled();
+    assert.deepEqual([b.h.chats.get(id)!.title, rows()], ['Plan, new', before], 'its own change does not come back');
+  });
+}
+
+test("a member's PC takes the company's reference, also a lower one, and the company's PC keeps its own", async () => {
+  const { net, a, b, id } = await twoWithAChat('per_lena0001');
+  updatedAlone(a, id, '1_aa');
+  updatedAlone(b, id, '9_ff');
+  net.up = true;
+  relink(net);
+  await settled();
+  assert.deepEqual([refOn(a, id), refOn(b, id)], ['1_aa', '1_aa']);
+  say(a, id, 'After');
+  await settled();
+  assert.deepEqual(said(b, id), ['After']);
+});
+
+test('an older PC renames the chat without a reference: the chat keeps its own, and its draft', async () => {
+  const { a, b, id } = await twoWithAChat();
+  const ref = refOn(b, id);
+  write(b, id, 'Half a line');
+  const item = structuredClone(a.sync.core.itemOf('conversations', id)) as unknown as { l: number; s: Record<string, unknown> };
+  delete item.s.chat_ref;
+  await b.sync.receive([{ ...item, l: item.l + 1, s: { ...item.s, title: 'Plan, new' } }], 'dev_a');
+  assert.deepEqual([b.h.chats.get(id)!.title, refOn(b, id), draftOn(b, id)?.text], ['Plan, new', ref, 'Half a line']);
+});

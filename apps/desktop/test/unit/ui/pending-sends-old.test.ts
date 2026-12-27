@@ -55,7 +55,7 @@ for (const old of [EARLIER, TODAY, UNSAVED]) disk.set(`chat:${old.id}`, structur
 disk.set('offline', { v: 4, session: person('per_a') });
 full = (key) => key === `chat:${UNSAVED.id}`;
 session.value = null; // main.tsx starts the outbox before this device's copy has said who was here
-conversations.value = ['ch_old', 'ch_unsaved'].map((id) => ({ id, chatRef: 'new-' + id })) as never;
+conversations.value = ['ch_old', 'ch_unsaved'].map((id) => ({ id, chatRef: 'new-' + id, members: [{ memberId: 'ag_eva', kind: 'agent' }] })) as never;
 startChatOutbox();
 
 test('after the update nobody sees the legacy rows, not even the person the offline copy names', async () => {

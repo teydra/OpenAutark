@@ -1,5 +1,5 @@
 // A line retained for delivery keeps its identity independently of its chat's current number.
-// Owns: the v2 storage shape and key. Never: reads or promotes the number-only 'chat:' rows.
+// Owns: the v2 storage shape and key. Never: reads the number-only 'chat:' rows (earlier-unsent.ts).
 import type { MessageLevel, SpeechMeta } from '../../shared/model/chat.ts';
 import type { TextMarks } from '../../shared/voice/marks.ts';
 import type { AttachedTake } from '../pwa/takes.ts';
@@ -35,6 +35,8 @@ export interface OutboxLine extends Draft {
   refused?: string;
   /** An agent was using this screen. Even returning the refusal to the draft needs an explicit choice. */
   review?: true;
+  /** It waited under an older version, which kept no author with it (earlier-unsent.ts). */
+  earlier?: true;
 }
 
 export type BoundLine = OutboxLine & { chatRef: string };

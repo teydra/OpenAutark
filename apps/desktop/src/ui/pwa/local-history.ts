@@ -4,24 +4,27 @@
 // Owns: separating those lists until their rows agree. Never: proves delivery, edits a unit or rebinds a draft.
 
 import type { Message } from '../../shared/model/chat.ts';
-import { dropMessage, forgetChat, messages, putMessage, setLocalLines } from '../lib/chat-lines.ts';
+import { coversLine } from '../../shared/model/chat-ref.ts';
+import { chatRefOfRow } from '../../shared/model/from-row.ts';
+import { dropMessage, forgetChat, forgetLines, messages, putMessage, setLocalLines } from '../lib/chat-lines.ts';
 import { isSending } from '../lib/chat-order.ts';
 import { lineOf } from './unit-views.ts';
 
 type Row = Record<string, unknown>;
 type LocalLine = Message & { unitChatRef?: string | null };
 
-export const parentOf = (row?: Row): string | undefined =>
-  typeof row?.chat_ref === 'string' && row.chat_ref ? row.chat_ref : undefined;
+/** The reference of a chat's row. */
+export const parentOf = (chat?: Row): string | undefined => chat && chatRefOfRow(chat);
 
-/** null distinguishes a legacy unit from a live answer. Keep the two kinds of evidence separate. */
+/** null: this phone stored the line before 0.3.76-beta.11, and the PC does not send it again for a reference alone. */
 export function localLine(row: Row): LocalLine {
-  return Object.assign(lineOf(row), { unitChatRef: parentOf(row) ?? null });
+  return Object.assign(lineOf(row), { unitChatRef: typeof row.chat_ref === 'string' && row.chat_ref ? row.chat_ref : null });
 }
 
 export function belongs(line: LocalLine, id: string, ref?: string): boolean {
-  const parent = line.unitChatRef === undefined ? line.meta?.chatRef : line.unitChatRef ?? undefined;
-  return line.conversationId === id && parent === ref;
+  if (line.conversationId !== id) return false;
+  if (line.unitChatRef === null) return !!ref && coversLine(ref, id, line.createdAt);
+  return (line.unitChatRef === undefined ? line.meta?.chatRef : line.unitChatRef) === ref;
 }
 
 export class LocalHistory {
@@ -64,7 +67,7 @@ export class LocalHistory {
       if (chat) for (const line of messages.get(id)?.peek() ?? []) {
         if (!isSending(line) && this.location.get(line.id) === id) this.hold(line);
       }
-      forgetChat(id);
+      if (chat) forgetLines(id); else forgetChat(id);
     }
     const held = this.waiting.get(id);
     if (!held || !chat) return;

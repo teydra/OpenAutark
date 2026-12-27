@@ -311,7 +311,7 @@ export function useRecordSlot(conversationId: string, addPhotos: (files: File[])
   /** A finished recording whose chat, person or PC is not the one on the page any more: it waits for its author. */
   const keep = async (file: File, replaces?: TakeRef) => {
     const why = await saveTake(key, newTake(file, file.type, 0), replaces);
-    if (why && here()) pushToast({ title: 'Recording not saved', body: why, tone: 'error' }, 0);
+    if (why) pushToast({ title: 'Recording not saved', body: why, tone: 'error' }, 0);
     look.current(); // the author still has this chat open, on another PC: offered here, attached only by a click
   };
   const start = (mode: RecordKind) => {

@@ -32,6 +32,7 @@ import { beginListRestore } from '../lib/chat-lines.ts';
 import { chatTarget } from '../lib/chat-target.ts';
 import type { SessionInfo } from '../../shared/api/methods.ts';
 import type { Attachment, ConversationSummary, Message } from '../../shared/model/chat.ts';
+import { chatRefOf } from '../../shared/model/chat-ref.ts';
 import type { Agent } from '../../shared/model/org.ts';
 import type { Person } from '../../shared/model/people.ts';
 import type { Account, UsageSummary } from '../../shared/model/providers.ts';
@@ -146,7 +147,8 @@ export function readAppCopy(value: unknown): AppCopy | null {
     session: readSession(value.session), scope: typeof value.scope === 'string' ? value.scope : '',
     settings: isObject(value.settings) ? value.settings as unknown as Settings : null,
     systemInfo: isObject(value.systemInfo) ? value.systemInfo as unknown as SystemInfo : null,
-    conversations: list(value.conversations), agents: list(value.agents),
+    conversations: list<ConversationSummary>(value.conversations).map((chat) => (chat?.chatRef ? chat : { ...chat, chatRef: chatRefOf(String(chat?.id), Number(chat?.createdAt)) })), // a copy from before 0.3.76-beta.11
+    agents: list(value.agents),
     tasks: list<TaskView>(value.tasks).filter((task) => isObject(task) && typeof task.id === 'string' && typeof task.rev === 'number'),
     accounts: list(value.accounts),
     usage: list<UsageSummary>(value.usage).filter((entry) => isObject(entry) && typeof entry.accountId === 'string' && typeof entry.label === 'string'),

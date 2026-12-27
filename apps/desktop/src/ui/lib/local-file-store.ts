@@ -143,6 +143,24 @@ export async function pinPicked(id: string, chatRef?: string): Promise<void> {
   live.set(id, { file, saved: Promise.resolve(true), snapped: true });
 }
 
+/**
+ * A pick of 0.3.76-beta.10 names only its chat's number: its bytes under this chat's own id, the same one each time.
+ * Undefined: this device no longer has them. It throws while storage cannot take them; the old row stays its caller's.
+ */
+export async function rebindPicked(id: string, { conversationId, chatRef }: { conversationId: string; chatRef: string }): Promise<string | undefined> {
+  if (!ownPick(id)) return;
+  const own = ownPrefix(chatRef) + id.slice(id.lastIndexOf('/') + 1);
+  if (await readPicked(own)) return own;
+  const file = await pageStorage?.get(id) as Scoped | undefined;
+  if (!file || file.scope !== pickedScope() || file.chatRef !== undefined || !(file.blob instanceof Blob) || typeof file.name !== 'string') return;
+  const entry: Live = { file: { ...file, conversationId, chatRef }, saved: Promise.resolve(false), snapped: true };
+  live.set(own, entry);
+  entry.saved = persistPicked(own, entry);
+  if (await entry.saved) return own;
+  if (live.get(own) === entry) live.delete(own);
+  throw new Error('This device could not keep the file.');
+}
+
 export async function readPicked(id: string): Promise<Picked | undefined> {
   if (!isLocalFile(id)) return;
   const current = live.get(id);

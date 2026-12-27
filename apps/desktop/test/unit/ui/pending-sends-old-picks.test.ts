@@ -60,7 +60,7 @@ rpc.status.value = 'closed';
 session.value = null; // main.tsx starts both before this device's copy has said who was here
 const original = structuredClone(disk);
 startDraftSaves();
-conversations.value = ['ch_waits', 'ch_refused'].map((id) => ({ id, chatRef: 'new-' + id })) as never;
+conversations.value = ['ch_waits', 'ch_refused'].map((id) => ({ id, chatRef: 'new-' + id, members: [{ memberId: 'ag_eva', kind: 'agent' }] })) as never;
 startChatOutbox();
 
 async function untouched(): Promise<void> {

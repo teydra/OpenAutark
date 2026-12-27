@@ -12,5 +12,5 @@ export const draftSlot = (id: string, scope = 'owner') => 'draft-row-v2:' + enco
 
 export async function showChats(...ids: string[]): Promise<void> {
   const { conversations } = await import('../../../src/ui/lib/store.ts');
-  conversations.value = ids.map((id) => ({ id, chatRef: ref(id) } as ConversationSummary));
+  conversations.value = ids.map((id) => ({ id, chatRef: ref(id), members: [{ memberId: 'ag_eva', kind: 'agent' }] } as unknown as ConversationSummary));
 }

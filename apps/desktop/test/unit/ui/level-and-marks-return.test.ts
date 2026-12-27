@@ -38,7 +38,7 @@ const { dictatedDrafts, markDictated } = await import('../../../src/ui/chat/comp
 const { startChatOutbox } = await import('../../../src/ui/chat/pending-sends.ts');
 const { recordKey } = await import('../../../src/ui/chat/composer/record-take.ts');
 const { conversations } = await import('../../../src/ui/lib/store.ts');
-conversations.value = ['I', 'I2', 'I3', 'I4', 'J', 'J2'].map((id) => ({ id, chatRef: 'ref:' + id } as ConversationSummary));
+conversations.value = ['I', 'I2', 'I3', 'I4', 'J', 'J2'].map((id) => ({ id, chatRef: 'ref:' + id, members: [{ memberId: 'ag_eva', kind: 'agent' }] } as unknown as ConversationSummary));
 rpc.status.value = 'open';
 startChatOutbox();
 

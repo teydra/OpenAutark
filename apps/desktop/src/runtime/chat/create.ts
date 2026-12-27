@@ -6,7 +6,6 @@
 // in one transaction. With several CEOs, a chat one of them starts with one agent names that CEO (own-pair.ts).
 // Owns: those writes. Never: emits events (the chat service announces the new chat).
 
-import { randomUUID } from 'node:crypto';
 import { HUMAN_ID } from '../../shared/ids.ts';
 import { syncedId } from '../numbers/index.ts';
 import { WorkforceError } from '../../shared/errors.ts';
@@ -46,9 +45,10 @@ export function createConversation(deps: CreateDeps, input: Parameters<ChatServi
   // A given id is a task's thread and a voice room is open to all: the company's, nobody's own.
   const own = withHuman && agentIds.length === 1 && !people.length && input.createdBy === HUMAN_ID && input.id === undefined && !input.settings?.system && !input.settings?.room
     ? ownChats(deps) : undefined;
+  const id = input.id ?? syncedId(deps.db, 'ch', now, input.createdBy); // identity-sync P4: a new chat's id is a stamp
   const conversation: Conversation = {
-    chatRef: randomUUID(),
-    id: input.id ?? syncedId(deps.db, 'ch', now, input.createdBy), // identity-sync P4: a new chat's id is a stamp
+    chatRef: convs.refFor(id, now),
+    id,
     // B-050 K2: without a given title a chat stays untitled – each viewer sees the other members' names
     // (shared/text/chat-names.ts displayTitle) until a first human message names it (chat/service.ts deriveTitle; a line said in a call never does).
     // A given id is a task's thread (tasks/thread.ts): named by its task (chat/titles.ts), never by a first line.

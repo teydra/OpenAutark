@@ -26,7 +26,7 @@ const REAL = new RegExp(`(${[
 const STUBS: Record<string, string> = {
   'rpc.ts': `export const rpc = { call: async () => undefined, on: () => () => {}, onOpen: () => () => {}, status: { value: 'open', peek: () => 'open' } };
     export const desktopPort = undefined; export class RpcError extends Error {} export const errorText = String;`,
-  'session.ts': `import { signal } from '@preact/signals'; export const session = signal(null); export const can = () => true; export const loadSession = async () => {}; export const isOwner = () => true;`,
+  'session.ts': `import { signal } from '@preact/signals'; export const session = signal(null); export const can = () => true; export const loadSession = async () => {}; export const isOwner = () => true; export const sessionConfirmed = () => true;`,
   'platform.ts': `import { signal } from '@preact/signals'; export const isMobile = signal(false); export const bridge = undefined; export const platform = 'desktop';`,
   'router.ts': `import { signal } from '@preact/signals'; export const route = signal({ view: 'tasks' });
     const to = (name) => (id) => { globalThis.went.push([name, id]); };
@@ -41,9 +41,13 @@ const STUBS: Record<string, string> = {
   'overview.ts': 'export const overviewOf = () => "";',
 };
 /** Everything else under src/ui: each name the real file exports, as a function that does nothing. */
-const nothing = (file: string) => [...new Set([...readFileSync(file, 'utf8')
-  .matchAll(/export\s+(?:async\s+)?(?:function\*?|const|let|class)\s+(\w+)/g)].map((match) => match[1]))]
-  .map((name) => `export const ${name} = () => undefined;`).join('\n');
+const nothing = (file: string) => {
+  const source = readFileSync(file, 'utf8');
+  const own = [...source.matchAll(/export\s+(?:async\s+)?(?:function\*?|const|let|class)\s+(\w+)/g)].map((match) => match[1]!);
+  const listed = [...source.matchAll(/export\s+(?:const\s+)?\{([^}]*)\}/g)].flatMap((match) => match[1]!.split(','))
+    .map((name) => name.trim()).filter((name) => name && !name.startsWith('type ')).map((name) => name.split(/\s+as\s+/).at(-1)!);
+  return [...new Set([...own, ...listed])].map((name) => `export const ${name} = () => undefined;`).join('\n');
+};
 
 const bundle = await build({
   stdin: { resolveDir: UI, loader: 'ts', contents: `export { h, render } from 'preact';

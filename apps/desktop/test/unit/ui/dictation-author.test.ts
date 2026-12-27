@@ -146,15 +146,18 @@ async function nothingHere(chat: string): Promise<void> {
   assert.deepEqual([voice.dictating.peek(), voice.dictationStarting.peek(), ...voice.transcribing.peek()], [null, null], 'nothing runs');
 }
 
-/** `who` is back: the recording is a chip of its draft once the PC's drafts are in, one time, and goes up as theirs. */
+/** `who` is back: the recording is a chip of its draft again, one time, and goes up as theirs once the PC's drafts are in. A member's
+ *  drafts are on this device alone (draft-fields.ts draftKnown), so their chip is there without the PC; the owner's waits for the PC's words. */
 async function findsItAgain(who: SessionInfo, chat: string, saved: SavedDrafts = {}): Promise<void> {
   const uploads = of('files.uploadChunk').length, heard = of('voice.transcribe').length, { opened } = mic;
   const text = saved.drafts?.[chat] ?? '';
   await signIn(who);
   const held = await takeStore.list();
   assert.deepEqual(held.map((piece) => [piece.owner, piece.chatRef]), [[chat, refOf(chat)]], 'held for its author, one time');
-  await turn();
-  assert.deepEqual(field(chat), { text: '', files: [] }, 'no chip before the drafts of the PC are in');
+  if (who.person) await until(() => field(chat).files.length > 0, 'a member\'s chip is back without the PC');
+  for (let turns = 0; turns < 5; turns += 1) await turn();
+  assert.deepEqual(field(chat), { text: '', files: who.person ? [HELD_PREFIX + held[0].key] : [] }, 'the owner has no chip before the drafts of the PC are in');
+  assert.equal(of('files.uploadChunk').length, uploads, 'nothing goes up before the drafts of the PC are in');
   seedDrafts({ draftRefs: {}, ...saved });
   await until(() => field(chat).files.length > 0, 'the chip is back');
   assert.deepEqual(field(chat), { text, files: [HELD_PREFIX + held[0].key] });

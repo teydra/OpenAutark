@@ -39,6 +39,7 @@ Object.assign(globalThis, {
     addEventListener: () => undefined, removeEventListener: () => undefined,
   },
   document: {
+    documentElement: { dataset: { theme: 'light' } },
     querySelector: () => null,
     createElement: (tag: string) => (tag === 'input' ? picker() : tag === 'canvas' ? canvas()
       : { videoWidth: 1920, videoHeight: 1080, srcObject: null, play: async () => reached('taken') }),

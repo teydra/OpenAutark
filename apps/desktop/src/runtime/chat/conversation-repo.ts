@@ -8,6 +8,7 @@ import { WorkforceError } from '../../shared/errors.ts';
 import { int, json, toJson, type Db } from '../db/database.ts';
 import { compact, nul } from '../store/rows.ts';
 import type { Conversation, Member } from '../../shared/model/chat.ts';
+import { chatRefOf } from '../../shared/model/chat-ref.ts';
 import { toConversation, toMember } from '../../shared/model/from-row.ts';
 
 type Row = Record<string, unknown>;
@@ -27,11 +28,21 @@ export class ConversationRepo {
     return row ? compact(toConversation(row)) : undefined;
   }
 
+  /**
+   * The reference of the chat that began at `createdAt` under number `id`: every PC derives the same one, also when it
+   * updates later (shared/model/chat-ref.ts).
+   */
+  refFor(id: string, createdAt: number): string {
+    const ref = chatRefOf(id, createdAt);
+    const other = this.db.get('SELECT 1 FROM conversations WHERE chat_ref = ? AND id <> ?', [ref, id]);
+    return other ? randomUUID() : ref; // that chat has moved on to another number and took its reference along
+  }
+
   insert(c: Conversation): void {
     this.db.run(
       `INSERT INTO conversations (id, title, title_named, space_id, created_by, pinned, settings, last_message_at, last_seq, created_at, updated_at, chat_ref)
        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-      [c.id, c.title, int(c.titleNamed), nul(c.spaceId), c.createdBy, int(c.pinned), toJson(c.settings), nul(c.lastMessageAt), c.lastSeq, c.createdAt, c.updatedAt, c.chatRef ?? randomUUID()],
+      [c.id, c.title, int(c.titleNamed), nul(c.spaceId), c.createdBy, int(c.pinned), toJson(c.settings), nul(c.lastMessageAt), c.lastSeq, c.createdAt, c.updatedAt, c.chatRef ?? this.refFor(c.id, c.createdAt)],
     );
   }
 

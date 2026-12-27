@@ -193,7 +193,7 @@ export function watchFileLines({ units, now = Date.now, wait = (ms) => new Promi
 
   // A chat can disappear pages before a line moves from it. Keep only the affected addresses between pages.
   // The first completed pull also checks changes saved before an interruption, which the PC will not send twice.
-  const chats = new Map<string, string | undefined | null>(); // parent, legacy row, or removal
+  const chats = new Map<string, string | undefined | null>(); // parent or removal
   const touched = new Map<string, string | null>(); // line → destination or removal
   const pending = new Set<string>();
   let first = true;

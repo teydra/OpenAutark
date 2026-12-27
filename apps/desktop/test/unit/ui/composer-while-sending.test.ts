@@ -34,7 +34,7 @@ const { negotiated, session } = await import('../../../src/ui/lib/session.ts');
 
 negotiated.value = session.value = { kind: 'owner', chatRefs: true, secure: true, allowedMethods: [] };
 rpc.status.value = 'open';
-conversations.value = ['ch_busy', 'ch_late'].map((id) => ({ id, chatRef: 'ref:' + id } as ConversationSummary));
+conversations.value = ['ch_busy', 'ch_late'].map((id) => ({ id, chatRef: 'ref:' + id, members: [{ memberId: 'ag_eva', kind: 'agent' }] } as unknown as ConversationSummary));
 
 const send = (id: string) => sendDraft({ conversationId: id, body: draftFor(id).peek().text, level: 'normal', mentions: () => [] });
 const tick = () => new Promise((resolve) => setTimeout(resolve, 0));

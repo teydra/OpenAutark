@@ -10,6 +10,7 @@ import { KvRepo } from '../../store/kv.ts';
 import { endedByOther } from '../../company/heard.ts';
 import { errorText } from '../basics.ts';
 import { mayHave, outgoing, reached, shapeOut, type Self } from './access.ts';
+import { goesAgain } from './chat-ref.ts';
 import { withdrawnAt } from './employee.ts';
 import { hashState } from './apply.ts';
 import { hashOf, type Entry } from './feed.ts';
@@ -110,8 +111,7 @@ export async function servePage(sync: DeviceSync, params: unknown, id: string): 
   let cut = lines.length === sync.pageSize;
   for (const line of lines) {
     next = line.seq;
-    // Even the original writer needs the agreed reference after independent upgrades.
-    if (after > 0 && line.by === id && line.seq > replay && line.kind !== 'conversations') continue;
+    if (after > 0 && line.by === id && line.seq > replay && !goesAgain(sync.s.db, line)) continue; // it wrote that itself
     await add(line.kind, line.id, line);
     if (chars > PAGE_CHARS) { cut = true; break; }
   }

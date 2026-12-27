@@ -9,10 +9,12 @@ import { ConversationRepo } from '../../../src/runtime/chat/conversation-repo.ts
 import { MessageRepo } from '../../../src/runtime/chat/message-repo.ts';
 import { Db } from '../../../src/runtime/db/database.ts';
 import { migrate } from '../../../src/runtime/db/migrate.ts';
+import { goesAgain } from '../../../src/runtime/devices/sync/chat-ref.ts';
 import { Feed } from '../../../src/runtime/devices/sync/feed.ts';
 import { firstUse } from '../../../src/runtime/files/references.ts';
 import { restamp } from '../../../src/runtime/numbers/restamp.ts';
 import type { Message } from '../../../src/shared/model/chat.ts';
+import { chatRefOf } from '../../../src/shared/model/chat-ref.ts';
 import { T } from './rig.ts';
 
 const left = '1.1.1', right = '1.2.1';
@@ -22,7 +24,7 @@ function swap(db: Db) {
   db.tx(() => restamp(db, new Map(), new Map([[1, 2], [2, 1]])));
 }
 
-test('158 → 159: hold the whole unbound draft, keep its file in use and leave the sync versions alone', (t) => {
+test('158 → 159: a draft stays with its chat, one older than the chat is held whole, and the sync versions stay', (t) => {
   const db = new Db(':memory:');
   t.after(() => db.close());
   migrate(db, { until: 158 });
@@ -34,21 +36,25 @@ test('158 → 159: hold the whole unbound draft, keep its file in use and leave 
   const versions = feed.of('conversations');
   assert.equal(versions.length, 2);
   const file = attachment('a', '~1.1.1');
-  const old = { text: '  not sent\n', attachments: JSON.stringify([file]), updated_at: T, secret_ids: '["old-ref"]' };
-  db.run(`INSERT INTO drafts (conversation_id, text, attachments, updated_at, secret_ids) VALUES (?, ?, ?, ?, ?)`,
-    [left, old.text, old.attachments, T, old.secret_ids]);
+  const old = { text: '  not sent\n', attachments: JSON.stringify([file]), updated_at: T - 1, secret_ids: '["old-ref"]' };
+  const own = { text: '  its own\n', attachments: [attachment('b', '~1.2.1')] };
+  db.run(`INSERT INTO drafts (conversation_id, text, attachments, updated_at, secret_ids) VALUES (?, ?, ?, ?, ?), (?, ?, ?, ?, ?)`,
+    [left, old.text, old.attachments, old.updated_at, old.secret_ids, right, own.text, JSON.stringify(own.attachments), T, '["own-ref"]']);
 
   assert.equal(migrate(db, { until: 159 }).from, 158);
   feed.watch();
   const replay = feed.of('conversations');
   assert.ok(replay.every((line) => line.seq > versions.at(-1)!.seq));
   assert.deepEqual(replay.map(({ seq: _seq, ...version }) => version), versions.map(({ seq: _seq, ...version }) => version));
+  assert.deepEqual([...replay, ...versions].map((line) => goesAgain(db, line)), [true, true, false, false], 'also to the PC that wrote them, and only these lines');
   const chats = new ConversationRepo(db);
   const a = chats.get(left)?.chatRef, b = chats.get(right)?.chatRef;
-  assert.ok(a && b && a !== b);
-  assert.equal(db.get('SELECT 1 FROM drafts'), undefined);
+  assert.deepEqual([a, b], [chatRefOf(left, T), chatRefOf(right, T)], 'every device derives the same ones');
   assert.equal(chats.draft(left), undefined);
-  assert.equal(chats.drafts([left, right]).size, 0);
+  assert.deepEqual([...chats.drafts([left, right]).keys()], [right]);
+  const drafted = (id: string) => { const row = db.get('SELECT text, attachments, chat_ref, secret_ids FROM drafts WHERE conversation_id = ?', [id]); return row && { ...row }; };
+  const kept = { text: own.text, attachments: JSON.stringify(own.attachments), chat_ref: b, secret_ids: '["own-ref"]' };
+  assert.deepEqual(drafted(right), kept);
   assert.deepEqual(firstUse(db, file.fileId), { kind: 'draft' }, 'kept for recovery, not attributed to the chat');
   const held = () => db.all('SELECT * FROM held_drafts').map(row => ({ ...row }));
   assert.deepEqual(held(), [{ conversation_id: left, chat_ref: null, ...old }]);
@@ -56,6 +62,7 @@ test('158 → 159: hold the whole unbound draft, keep its file in use and leave 
   assert.equal(chats.get(right)?.chatRef, a);
   assert.equal(chats.get(left)?.chatRef, b);
   assert.deepEqual(held(), [{ conversation_id: right, chat_ref: null, ...old }]);
+  assert.deepEqual(drafted(left), kept, 'it moved along with its chat');
 });
 
 function saveAndSwap(path: string) {

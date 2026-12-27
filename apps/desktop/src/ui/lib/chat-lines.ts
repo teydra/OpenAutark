@@ -226,10 +226,16 @@ export function dropBefore(conversationId: string, before: number, removed?: Rea
   listChanged(conversationId);
 }
 
-/** A chat that is gone (removed, or no longer this device's): its lines go too. */
+/** A chat that is gone (removed, or no longer this device's): its lines go too, and the ticks kept for them. */
 export function forgetChat(conversationId: string): void {
-  readingCopy?.pending.set(conversationId, null);
   forgetChatTicks(conversationId);
+  forgetLines(conversationId);
+}
+
+/** The lines held under this number may be another chat's: they go and are read again. The kept ticks stay – they belong to a
+ *  line's own id, so they fit no other chat, and a confirmed line must not fall back to one tick while the PC is asked. */
+export function forgetLines(conversationId: string): void {
+  readingCopy?.pending.set(conversationId, null);
   legacy.delete(conversationId);
   inFlight.delete(conversationId);
   pageLoads.delete(conversationId);

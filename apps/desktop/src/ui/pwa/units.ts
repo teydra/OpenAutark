@@ -10,6 +10,7 @@
 
 import { signal } from '@preact/signals';
 import type { FeedPage, FeedRow } from '../../shared/api/methods-receipts.ts';
+import { coversLine } from '../../shared/model/chat-ref.ts';
 import { idbChange, idbDelete, idbEntries, idbGet, idbPick, idbPut, idbSet } from './idb.ts';
 
 const POS = 'units.pos';
@@ -64,16 +65,15 @@ const heldRow = (id: string, value: unknown): HeldRow[] => {
 
 const newer = (row: FeedRow, held: Held): boolean => (row.l !== held.l ? row.l > held.l : row.at !== held.at ? row.at > held.at : row.by > held.by);
 
-// A replay may supply the parent of an unchanged line for the first time, or after
-// two independently upgraded copies took the same reference. Never revive a removal.
+// A replay may supply the parent of an unchanged line for the first time, or after two PCs
+// settled on one reference. The PC checks each send against its own, so the phone takes the PC's.
+// Only for the very same version and beginning. Never revive a removal.
 function fillsParent(row: FeedRow, held: Held): boolean {
-  if (!row.s || !held.s || row.l !== held.l || row.at !== held.at || row.by !== held.by) return false;
+  if (!row.s || !held.s || row.l !== held.l || row.at !== held.at || row.by !== held.by || row.s.created_at !== held.s.created_at) return false;
   const ref = row.s.chat_ref;
   if (typeof ref !== 'string' || !ref || ref === held.s.chat_ref) return false;
-  const before = held.s.chat_ref;
-  if (before && !(typeof before === 'string' && before.startsWith('prior_') && ref.startsWith('prior_'))) return false;
-  if (row.k === 'conversations') return !before || (typeof before === 'string' && ref > before);
-  return row.k === 'messages' && typeof row.s.conversation_id === 'string' && row.s.conversation_id === held.s.conversation_id;
+  return row.k === 'conversations'
+    || (row.k === 'messages' && typeof row.s.conversation_id === 'string' && row.s.conversation_id === held.s.conversation_id);
 }
 
 export class PhoneUnits {
@@ -240,8 +240,8 @@ export class PhoneUnits {
           const key = `${UNIT}messages/${id}`;
           const match = (value: unknown) => {
             const row = (value as Held | undefined)?.s;
-            return here() && row?.id === id && row.conversation_id === conversationId && row.chat_ref === chatRef
-              && typeof row.created_at === 'number' && row.created_at < before;
+            return here() && row?.id === id && row.conversation_id === conversationId && typeof row.created_at === 'number' && row.created_at < before
+              && (row.chat_ref ? row.chat_ref === chatRef : coversLine(chatRef, conversationId, row.created_at));
           };
           if (this.backend.removeIf) {
             if (!(await this.backend.removeIf(key, match))) continue;

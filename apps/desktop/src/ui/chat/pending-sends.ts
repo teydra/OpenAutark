@@ -2,7 +2,7 @@
 // A clientId names the same message on every try. Only a final answer for the original author and
 // chat can release it; a list or event (possibly from another view) is never an acknowledgement.
 // The chat number is only an address. Resolve it again when showing, sending and giving a refusal back.
-// Rows under the earlier 'chat:' prefix carry no binding and stay untouched.
+// Rows under the earlier 'chat:' prefix name no author: earlier-unsent.ts brings each in as a line to take back, never to send.
 // Owns: delivery and the handoff of the stored line. Never: renders or guesses a missing identity.
 import type { ParamsOf } from '../../shared/api/methods.ts';
 import type { Attachment, Message } from '../../shared/model/chat.ts';
@@ -48,8 +48,10 @@ function offerReview(): void {
   dismissToastsWhere((toast) => toast.tag === reviewTag);
   if (!key) return;
   pushToast({
-    tag: reviewTag, tone: 'error', title: 'Not sent: an agent was using this screen.',
-    body: 'Restore the message only if you wrote it.',
+    tag: reviewTag, tone: 'error',
+    ...(waiting.get(key)?.earlier
+      ? { title: 'A message was not sent before the update.', body: 'Restore it only if you wrote it and it is not in this chat yet.' }
+      : { title: 'Not sent: an agent was using this screen.', body: 'Restore the message only if you wrote it.' }),
     action: { label: 'Restore draft', run() {
       const current = waiting.get(key);
       if (offered !== key || !current?.review || shownConversationId.peek() !== open || targetHere(current)?.conversationId !== open) return;
@@ -327,6 +329,13 @@ async function refuse(line: BoundLine, reason: string, review?: true): Promise<D
   await handbacks.run();
   if (returned.has(key) || unsaved.has(key)) void flush().catch(() => undefined);
   return 'refused';
+}
+
+/** A line an older version left (earlier-unsent.ts): kept and offered, never sent; true once storage holds it. */
+export async function adoptLine(line: OutboxLine): Promise<boolean> {
+  if (!valid(line) || !line.refused || !line.review) return false;
+  place(line);
+  return hold(line);
 }
 
 /** Oldest first. A refusal needs a field, not a connection. A chat without an address waits for the summaries to change. */

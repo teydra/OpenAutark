@@ -257,7 +257,7 @@ test('a member reconnects before summaries: not_found at the unreadable old numb
   sessionDisconnected();
   await connect();
   assert.deepEqual(sent.slice(start + 2).map((p) => p.clientId), [first], 'one try at the same address on a fresh link');
-  view(['old', 'replacement'], ['new', ref], ['other', 'healthy']);
+  view(['old', 'taker'], ['new', ref], ['other', 'healthy']);
   await turn();
   assert.deepEqual(sent.slice(start + 3).map((p) => [p.conversationId, p.chatRef, p.clientId]), [
     ['new', ref, first], ['new', ref, next],

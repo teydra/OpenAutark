@@ -33,7 +33,7 @@ function setup(options: { runs?: Map<string, Run> } = {}) {
   const runs = options.runs ?? new Map<string, Run>();
   let runLookups = 0;
   const services = {
-    bus, log: nullLogger, clock: { now: () => 1000 },
+    bus, log: nullLogger, clock: { now: () => 1000 }, db: { get: () => undefined },
     runs: { get: (id: string) => { runLookups++; return runs.get(id); } },
   } as unknown as RuntimeServices;
   const table = new HandlerTable();
