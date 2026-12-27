@@ -291,7 +291,7 @@ public final class MainActivity extends Activity implements PhoneNavigation.Host
         testRoute = null; testThere = true;
         com.teydralab.autark.android.phoneuse.TestLink.log("start route: " + route + (pendingRoute != null ? ", waiting" : ", the app's page had it"));
         pendingRoute = null;
-        if (route != null) keys.postDelayed(() -> toPage(route, SystemClock.elapsedRealtime()), 2000);
+        if (route != null) keys.postDelayed(() -> toPage(route, SystemClock.elapsedRealtime(), false), 2000);
         com.teydralab.autark.android.phoneuse.TestLink.begin(this, () -> { MainActivity here = current; if (here != null) here.finishAndRemoveTask(); });
     }
 
