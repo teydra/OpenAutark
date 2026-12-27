@@ -42,7 +42,7 @@ export function sessionInfo(table: HandlerTable, scope: ClientScope, person?: Pe
     : scope.page === true ? (method: string) => PAGES_MAY.has(method) : scope.plugin !== undefined ? pluginHas : undefined;
   const methods = methodsFor(table, scope, (method) => (!listed || listed(method)) && (!person || method !== 'chats.create' || person.scopes.startChats));
   const voice = methods.allowedMethods.includes('voice.transcribe') ? { voicedWindow: true as const } : {};
-  const asking = 'deviceId' in scope && scope.deviceId ? { device: scope.deviceId } : {}; // so a phone finds itself in the devices list
+  const asking = { chatRefs: true as const, ...('deviceId' in scope && scope.deviceId ? { device: scope.deviceId } : {}) }; // so a phone finds itself in the devices list
   if (person) {
     return {
       ...asking, kind: 'person', secure: scope.kind === 'person' && scope.secure === true, capabilities: OLD_CAPABILITIES.person,

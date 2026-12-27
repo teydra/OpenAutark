@@ -9,12 +9,17 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { callPeople, callRoster } from '../../../src/runtime/calls/live/call-people.ts';
 import { callSignal, type CallRecord, type CallSignal } from '../../../src/shared/model/call.ts';
+import type { CallLiveState } from '../../../src/shared/model/call-live.ts';
 import type { ConversationSummary } from '../../../src/shared/model/chat.ts';
 import { callsOfTwo, peerKey, peopleHeard, PeopleSeen, peopleSpeaking, peopleUnlinked, peopleVideo, peopleWatching, SPEAKING_HOLD_MS, tileKey, videoFor } from '../../../src/ui/chat/call/people-call.ts';
 import { PeopleAudio } from '../../../src/ui/chat/call/people-audio.ts';
 import { LOOK_MS } from '../../../src/ui/chat/call/people-large.ts';
 import { handheld, PeerSlots, scaleDown, type PeerMedia } from '../../../src/ui/chat/call/people-media.ts';
 import { callShare } from '../../../src/ui/chat/call/call-view.ts';
+import { dropLive, putLive } from '../../../src/ui/calls/call-live-store.ts';
+import { recordKey } from '../../../src/ui/chat/composer/record-take.ts';
+import { rpc } from '../../../src/ui/lib/rpc.ts';
+import { negotiated, session } from '../../../src/ui/lib/session.ts';
 import { openVoiceOut, peerVoiced, voiceOut } from '../../../src/ui/chat/call/voice-out.ts';
 import { conversations } from '../../../src/ui/lib/store.ts';
 import { FakeChannel, FakePeer } from '../../helpers/fake-rtc.ts';
@@ -179,21 +184,35 @@ test('an older app on the other side: its offer has the microphone alone and is 
   await t.close();
 });
 
-test('the page shares only into a room or group call, and only the share of that chat', () => {
+test('the page shares only into a room or group call, and only the share of that chat', (t) => {
   const member = (memberId: string, kind: 'human' | 'agent') => ({ memberId, kind });
+  const before = rpc.status.peek();
+  rpc.status.value = 'open';
+  session.value = { kind: 'owner', chatRefs: true, allowedMethods: [] } as unknown as typeof session.value;
+  negotiated.value = session.value;
+  t.after(() => {
+    callShare.value = null;
+    conversations.value = [];
+    dropLive('call_one'); dropLive('call_two');
+    negotiated.value = session.value = null;
+    rpc.status.value = before;
+  });
   conversations.value = [
-    { id: CHAT, settings: { room: true }, members: [member('human', 'human')] },
-    { id: 'ch_two', settings: {}, members: [member('human', 'human'), member('ext:x:1', 'human')] },
+    { id: CHAT, chatRef: 'ref:one', settings: { room: true }, members: [member('human', 'human')] },
+    { id: 'ch_two', chatRef: 'ref:two', settings: {}, members: [member('human', 'human'), member('ext:x:1', 'human')] },
   ] as unknown as ConversationSummary[];
   const shown = track('video');
   const stream = { getVideoTracks: () => [shown] } as unknown as MediaStream;
-  callShare.value = { kind: 'screen', conversationId: CHAT, stream };
-  assert.deepEqual(videoFor(CHAT), { kind: 'screen', track: shown });
-  assert.equal(videoFor('ch_two'), null, 'not this chat\'s share');
-  callShare.value = { kind: 'screen', conversationId: 'ch_two', stream };
-  assert.equal(videoFor('ch_two'), null, 'a one-to-one call: the share is for the agent');
-  callShare.value = null;
-  conversations.value = [];
+  const show = (conversationId: string, callId: string, chatRef: string) => {
+    putLive({ callId, conversationId, state: 'running', seq: 1 } as CallLiveState);
+    callShare.value = { kind: 'screen', conversationId, callId, chatRef, scope: 'owner', author: recordKey(conversationId), stream };
+  };
+  show(CHAT, 'call_one', 'ref:one');
+  assert.deepEqual(videoFor(CHAT, 'call_one'), { kind: 'screen', track: shown });
+  assert.equal(videoFor(CHAT, 'another_call'), null, 'a new peer circle at the old number');
+  assert.equal(videoFor('ch_two', 'call_two'), null, 'not this chat\'s share');
+  show('ch_two', 'call_two', 'ref:two');
+  assert.equal(videoFor('ch_two', 'call_two'), null, 'a one-to-one call: the share is for the agent');
 });
 
 const SMALL = [{ maxBitrate: 600_000, maxFramerate: 15, scaleResolutionDownBy: 2 }];

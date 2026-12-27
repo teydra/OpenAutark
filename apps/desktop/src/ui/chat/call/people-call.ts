@@ -25,7 +25,7 @@ import { soundArrived } from './call-sound.ts';
 import { ChosenMicrophone } from './chosen-microphone.ts';
 import { leaveGoneDevices } from './gone-devices.ts';
 import { setInput, setOutput } from './media-leg.ts';
-import { callShare } from './call-view.ts';
+import { callShare, showing } from './call-view.ts';
 import { askMediaRelay, iceServers, mediaRelayServers, withMediaRelay } from './media-relay.ts';
 import { callMuted } from './mute.ts';
 import { PeopleAudio, type LinkState, type PeerLike, type PeopleAudioDeps } from './people-audio.ts';
@@ -189,10 +189,10 @@ function meterOf(stream: MediaStream): (() => number) | null {
  * on that call and the chat is a room or a group – the chats with a meeting screen, which shows it. A call in a one-to-one
  * chat has no place for a picture (v2), so its share stays for the agent alone and is not sent to anyone unseen.
  */
-export function videoFor(conversationId: string): Outgoing['video'] {
+export function videoFor(conversationId: string, callId: string): Outgoing['video'] {
   const share = callShare.value;
   const chat = conversationMap.value.get(conversationId);
-  if (share?.conversationId !== conversationId || !chat || !joinsDirectly(chat)) return null;
+  if (share?.conversationId !== conversationId || !chat || !joinsDirectly(chat) || !showing(share, callId)) return null;
   const track = share.stream.getVideoTracks()[0];
   return track ? { kind: share.kind, track } : null;
 }
@@ -246,7 +246,7 @@ export function peopleCircle(input: CircleInput): { audio: PeopleAudio; stop(): 
   });
   const offs = [
     effect(() => audio.setMuted(callMuted.value)),
-    effect(() => audio.setVideo(videoFor(conversationId))),
+    effect(() => audio.setVideo(videoFor(conversationId, callId))),
     effect(() => audio.setAlone(!phone && ofTwo.value.has(callId))), // each copy costs upload and CPU: with more people everyone gets the small one
     effect(() => { const now = seenPeers.value; audio.setSeen((peerId) => now.get(`${callId} ${from(peerId)}`) ?? []); }),
     effect(() => audio.setVoice(voiceOut.value?.conversationId === conversationId ? voiceOut.value.track : null)),

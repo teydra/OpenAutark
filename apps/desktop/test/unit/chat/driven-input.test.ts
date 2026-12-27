@@ -60,12 +60,32 @@ test('RPC messages.send: a line typed by an agent into the window or the phone a
   assert.equal(typed.authorId, 'ag_sara');
   assert.equal(typed.meta.typedBy, 'ag_sara');
 
+  const chatRef = f.chats.get(chat.id)?.chatRef;
+  assert.ok(chatRef);
+  const input = { conversationId: chat.id, chatRef, body: 'Queued in the window', clientId: 'owner-replay' };
+  const paused = await window.request('messages.send', input);
+  assert.equal(paused.error?.code, 'forbidden');
+  assert.equal(paused.error?.details?.agentId, 'ag_sara');
+  assert.equal(f.chats.messages(chat.id).some((m) => m.body === input.body), false);
+
   noteDriven('phone.type', { text: 'bubble test', serial: 'dev_phone' }, 'ag_sara', Date.now());
   const bubble = await phone.call<Message>('messages.send', { conversationId: chat.id, body: 'bubble test', via: 'phone' });
   assert.equal(bubble.authorKind, 'agent');
   assert.equal(bubble.authorId, 'ag_sara');
+  const fromPhone = { ...input, clientId: 'phone-replay' };
+  assert.equal((await phone.request('messages.send', fromPhone)).error?.code, 'forbidden');
+  assert.equal(f.chats.messages(chat.id).some((m) => m.body === input.body), false);
 
-  resetDriven();
+  resetDriven(); // The first reply was lost. Even after the typing has expired, a retry is not consent.
+  const reopened = new TestClient(f.server, OWNER);
+  for (const draft of [input, fromPhone]) {
+    const replay = await reopened.request('messages.send', draft);
+    assert.equal(replay.error?.code, 'forbidden');
+    assert.equal(replay.error?.details?.agentId, 'ag_sara');
+  }
+  assert.equal(f.chats.messages(chat.id).some((m) => m.body === input.body), false);
+  const reviewed = await reopened.call<Message>('messages.send', { ...input, clientId: 'after-review' });
+  assert.equal(reviewed.authorId, HUMAN_ID);
   const own = await window.call<Message>('messages.send', { conversationId: chat.id, body: 'stop, nimm lieber den zweiten Link' });
   assert.equal(own.authorKind, 'human');
   assert.equal(own.authorId, HUMAN_ID);

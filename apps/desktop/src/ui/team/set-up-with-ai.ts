@@ -20,7 +20,7 @@ export async function setUpWithAi(request: string): Promise<void> {
   if (!manager) { pushToast({ title: 'No Manager yet', body: 'Hire a Manager first, then ask it to set this up.' }); return; }
   try {
     const chat = await rpc.call('chats.direct', { memberId: manager.id });
-    upsertChat(chat);
+    if (upsertChat(chat).chatRef !== chat.chatRef) throw new Error('The chat changed. Open the Manager’s chat again.');
     updateDraft(chat.id, { text: withRequest(draftFor(chat.id).peek().text, request) });
     go.chat(chat.id);
   } catch (error) {

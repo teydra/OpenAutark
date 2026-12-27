@@ -25,6 +25,7 @@ function windowInCall(waitForMic = false) {
   };
   class Context {
     createDynamicsCompressor() { return { connect() {} }; }
+    createGain() { return { connect() {}, disconnect() {} }; }
     createMediaStreamDestination() { return { stream: {} }; }
     async resume() {}
     async close() {}

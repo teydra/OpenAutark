@@ -26,6 +26,7 @@ import { KvRepo } from '../../store/kv.ts';
 import { joinedAt } from './own-room.ts';
 import { withPlan } from './plan-owner.ts';
 import { seatAt } from './seat.ts';
+import { noteAgain, settledChat } from './chat-ref.ts';
 import { Refused, Unreadable, type Ctx, type Kind, type Peer, type State, type Wire, type Written } from './kinds/kind.ts';
 import { deliveryMessage, queueDelivery } from '../../chat/delivery-recovery.ts';
 import type { DeviceSync } from './pull.ts';
@@ -112,7 +113,16 @@ export async function applyLines(sync: DeviceSync, incoming: readonly unknown[],
       // Compare with the company's original version, not a local bump. Keep the version when the row returns.
       const withdrawn = line && wire.k === 'accounts' && wire.s && self.user.role === 'ceo' && from.user.role === 'ceo'
         ? withdrawnAt(s.db, line) : undefined;
-      if (line && withdrawn !== undefined) {
+      const settled = line && !stands && wire.k === 'conversations'
+        ? settledChat(took.wire, line, { from: from.user.role === 'ceo', self: self.user.role === 'ceo' }, () => sync.kinds.get(wire.k)!.read(took.wire.id) as State | undefined)
+        : undefined;
+      if (line && settled === 'ours') { // the other PC read past this row before it could hold a reference: it goes out once more, under the version it has
+        noteAgain(s.db, sync.feed, line, s.clock.now());
+        again = true;
+      }
+      if (settled && settled !== 'ours') {
+        took.wire = { ...took.wire, s: settled }; // identity only, no clock bump over an unseen edit or deletion
+      } else if (line && withdrawn !== undefined) {
         const equal = wire.l === withdrawn && wire.at === line.at && wire.by === line.by;
         if (!equal && !newer(wire, { ...line, l: withdrawn }, from, self)) continue;
       } else if (line && !newer(wire, line, from, self)) {

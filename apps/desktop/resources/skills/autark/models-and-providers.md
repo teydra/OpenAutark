@@ -157,10 +157,15 @@ routing.image  routing.video  routing.music  routing.sound
   to clients"}`, one line of up to 200 characters, 50 models at most (in `settings.update`, `null` as the text takes one out). Every agent reads it in its model table and in
   `models.list` in place of Autark's own note, so "use X for …, not for …" from the person belongs here.
 
-What a model takes: text and images are the usual, so the model table and `models.list` name only what differs. "hears audio" – a
-recording reaches this model as sound, by the way its turn runs; "hears audio on API key" – only over that route. "text only" – it
-sees no images. Without a word it reads a recording as its words. No model gets a video whole here: `media.view` gives its frames and
-words, `media.listen` lets a hearing model listen for me.
+What a model takes: "takes in" in the model table and `models.list` says what reaches the model itself beside text, by the way its
+turn runs here, not what its maker's API could take. "sound" – it hears a recording a person sends (a voice message, an attached sound
+file), with tone, noise and music; without that word it reads only the words made from it. "pictures; sound on API key" – it hears only
+over that route. "text only" – it sees no images. "not known" (left out in `models.list`) – nobody has said yet whether it sees images.
+No model gets a video whole here: `media.view` gives its frames, its words and sound tags. A sound file that I or a colleague made, or
+that a brief names by its path, reaches no model as sound by itself, also none with "sound". So for a slip in it that only the ear finds
+(a wrong tone, a noise, a cut in the music) I use `media.listen`, whatever I run on: a connected model that hears judges the file, or a
+video's sound, for me. It takes a stored file by its id, not a path: what the media tools made is stored already. Any other file in
+the workspace I first post in my task's thread (`chat.send` with `files`, `quiet`); `chat.read` then shows its id.
 
 How I think about the pick:
 

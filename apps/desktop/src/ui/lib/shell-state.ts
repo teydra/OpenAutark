@@ -84,6 +84,8 @@ export const usageOpen = signal(false);
 export interface VoiceChat {
   id: string;
   conversationId: string;
+  /** The session's original identity, even after its number changes hands. */
+  chatRef?: string;
   /** What it does: starting, listening, transcribing, responding, speaking. */
   phase?: string;
   /** It hears the next utterance (the chat focused last, or the one named). */
@@ -106,6 +108,7 @@ export function voiceChats(mic: VoiceSessionView | null, sessions?: readonly Voi
   const list: readonly VoiceSessionEntry[] = sessions?.length ? sessions : [{ ...mic, listening: true }];
   return list.map((entry) => {
     const chat: VoiceChat = { id: entry.id, conversationId: entry.conversationId, phase: entry.status, listening: entry.listening };
+    if (entry.chatRef !== undefined) chat.chatRef = entry.chatRef;
     if (entry.queued) chat.queued = entry.queued;
     if (entry.unheard) chat.unheard = true;
     return chat;

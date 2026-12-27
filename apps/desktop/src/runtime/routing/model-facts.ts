@@ -16,16 +16,16 @@
 // refresh, an account that cools or signs out move the line – and every agent's sessions started cold): the line is no
 // longer in the stable prompt but the volatile section 'models' (context/prompt-volatile.ts), sent to a resumed session
 // only when it changes.
-// 22.12.2026 (2.1.100): what a model takes besides text and images stands behind its name (models/hears.ts inputsTag), by the
-// route its turn would take; a person's own text for a model (settings.json routing.notes) stands in place of our note.
+// 22.12.2026 (2.1.100): what a model takes beside text, by the route its turn would take (models/hears.ts takesIn), since
+// 27.12.2026 in a column of its own for every row; a person's own text for a model (settings.json routing.notes) stands in place of our note.
 // Owns: these texts and the prompt shortlist order. Never: picks a route or writes anything.
 
-import { COST_TESTS, SCORE_SOURCES, isAcpPlan, type Account, type Effort, type ModelInfo, type ModelScores, type ScoreSource } from '../../shared/model/providers.ts';
+import { COST_TESTS, PROVIDER_NAMES, SCORE_SOURCES, isAcpPlan, type Account, type Effort, type ModelInfo, type ModelScores, type ScoreSource } from '../../shared/model/providers.ts';
 import { accountCharge } from '../../shared/model/charge.ts';
 import { isPlanProvider } from '../../shared/model/plan-roles.ts';
 import { EFFORT_ORDER, effortRank } from '../models/efforts.ts';
 import { CATEGORIES, orderScore } from '../models/priors.ts';
-import { hearsInTurn, inputsLegend, inputsTag } from '../models/hears.ts';
+import { hearsInTurn, INPUTS_LEGEND, takesIn } from '../models/hears.ts';
 import { LOCAL_PROVIDERS } from '../engines/http/common.ts';
 import { takesTemperature } from '../engines/http/temperature.ts'; // B-083
 import { familyOf } from '../../shared/model/family.ts';
@@ -224,10 +224,25 @@ function groupRoutes<T extends { model: ModelInfo; account?: Account }>(entries:
 
 const NOT_MEASURED = '–';
 
-/** What the model takes, by the route its turn would take (`first`); one that hears only on another route names that one ("hears audio on API key"). */
-function inputsOf(first: ModelInfo, variants: ReadonlyArray<{ model: ModelInfo; account?: Account }>): string | undefined {
-  const other = hearsInTurn(first) ? undefined : variants.find(({ model }) => hearsInTurn(model));
-  return other ? `${inputsTag(other.model)} on ${sourceOf(other.model, other.account)}` : inputsTag(first);
+/** What the model takes by its first route (the plan before the key), and for each thing that one lacks another route that takes it ("pictures; sound on API key"). */
+function inputsCell(first: { model: ModelInfo; account?: Account }, variants: ReadonlyArray<{ model: ModelInfo; account?: Account }>): string {
+  const lacks = new Set([...(first.model.caps.vision ? [] : ['pictures']), ...(hearsInTurn(first.model) ? [] : ['sound'])]);
+  const more = ({ model }: { model: ModelInfo }) => [...(model.caps.vision ? ['pictures'] : []), ...(hearsInTurn(model) ? ['sound'] : [])].filter((input) => lacks.has(input));
+  // two routes paid the same way are told apart by their connection; the ids of one connection stand in models.list
+  const named = new Set<string>([sourceOf(first.model, first.account)]);
+  const nameOf = ({ model, account }: { model: ModelInfo; account?: Account }) => {
+    const source = sourceOf(model, account), connection = PROVIDER_NAMES[model.provider] ?? model.provider;
+    if (!named.has(source)) { named.add(source); return source; }
+    return model.provider === first.model.provider ? `another ${connection} id` : connection;
+  };
+  const cell = [takesIn(first.model) ?? 'not known'];
+  for (const other of [...variants].sort((a, b) => more(b).length - more(a).length)) {
+    const adds = more(other);
+    if (!adds.length) continue;
+    cell.push(`${adds.join(', ')} on ${nameOf(other)}`);
+    for (const input of adds) lacks.delete(input);
+  }
+  return cell.join('; ');
 }
 
 /** The last cell: the person's own text for the model on any of its routes, named as theirs, else our note. */
@@ -276,7 +291,7 @@ export function factsTable(entries: readonly PoolEntry[], recent: readonly { mod
     price: first.model.price ?? variants.find(({ model }) => model.price)?.model.price,
     note: noteCell(first.model, variants.map(({ model }) => model), notes),
     released: first.model.released ?? variants.find(({ model }) => model.released)?.model.released,
-    inputs: inputsOf(first.model, variants),
+    inputs: inputsCell(first, variants),
     scores: first.model.scores ?? variants.find(({ model }) => model.scores)?.model.scores,
     sources: new Set(variants.flatMap(({ model, accounts }) => accounts.map((account) => sourceOf(model, account)))),
     uses: variants.reduce((sum, { model }) => sum + (counts.get(model.id) ?? 0), 0),
@@ -312,15 +327,15 @@ export function factsTable(entries: readonly PoolEntry[], recent: readonly { mod
     return 'see Model details';
   };
   const rows = shown.map(({ price, note, sources, scores, inputs, released, model }, row) => [
-    inputs ? `${labels[row]} (${inputs})` : labels[row], ...(dated ? [released && details && !/^\d{4}-\d{2}-\d{2}$/.test(released) ? field(row, 'released', released) : released ?? NOT_MEASURED] : []),
+    labels[row], ...(dated ? [released && details && !/^\d{4}-\d{2}-\d{2}$/.test(released) ? field(row, 'released', released) : released ?? NOT_MEASURED] : []), inputs,
     scores ? byEffort(scores, scores.overall, (entry) => entry.overall, model.efforts, true) : NOT_MEASURED,
     scores ? byEffort(scores, scores.intelligence, (entry) => entry.intelligence, model.efforts, false) : NOT_MEASURED,
     scores?.votes ?? NOT_MEASURED, scores ? (scores.firsts ? field(row, 'rank 1', boardsOf(scores.firsts)) : FIRST_ON_NONE) : NOT_MEASURED,
     rates(price), ...kept.map((index) => cells[row][index] || NOT_MEASURED), SOURCES.filter((source) => sources.has(source)).join(' or ') || NOT_MEASURED,
     ...(stepped ? [field(row, 'effort', steps[row] ?? NOT_MEASURED)] : []), field(row, 'note', note),
   ].map((cell) => String(cell).replace(/\s+/g, ' ').replace(/\\?\|/g, '\\|')).join(' | ')); // a line break or a "|" in a name or a note would open a row or a column of its own
-  const head = [TABLE_HEAD, estimated ? `${ESTIMATED_MEANS}.` : '', inputsLegend(shown.map(({ inputs }) => inputs)), left.length ? `Left out, too few of these models measured: ${left.join(', ')}.` : ''].filter(Boolean).join(' ');
-  const columns = ['model', ...(dated ? ['released'] : []), 'overall', 'intelligence', "Arena (people's votes)", 'Arena rank 1 on', '$ per 1M tokens in / out', ...kept.map((index) => COST_COLUMNS[index].name), 'paid by', ...(stepped ? ['effort note'] : []), "note (Autark's or the person's own)"].join(' | ');
+  const head = [TABLE_HEAD, estimated ? `${ESTIMATED_MEANS}.` : '', INPUTS_LEGEND, left.length ? `Left out, too few of these models measured: ${left.join(', ')}.` : ''].filter(Boolean).join(' ');
+  const columns = ['model', ...(dated ? ['released'] : []), 'takes in', 'overall', 'intelligence', "Arena (people's votes)", 'Arena rank 1 on', '$ per 1M tokens in / out', ...kept.map((index) => COST_COLUMNS[index].name), 'paid by', ...(stepped ? ['effort note'] : []), "note (Autark's or the person's own)"].join(' | ');
   const more = ranked.length - rows.length;
   // the sources' names, links and licences under the rows they sourced (CC BY asks for attribution where the figures are used)
   const credits = shown.some(({ scores }) => scores) ? CREDITS : undefined;

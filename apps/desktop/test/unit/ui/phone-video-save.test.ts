@@ -33,7 +33,7 @@ const STUBS: Record<string, string> = {
   'lib/toasts.ts': 'export const toastError = (error, title) => { globalThis.toasted.push([title, error.message]); };',
   'pwa/native.ts': 'export const isPhoneApp = () => true; export const isAndroidApp = () => globalThis.android;',
   'workspace/media-save.ts': 'export const cantSave = () => \'\'; import { streamToPhone } from "../pwa/phone-download.ts"; export const saveFile = async (file) => { await streamToPhone(file.name, file.mime, async (put) => { put(new Uint8Array(5), 5); }, file.id); return \'phone\'; };',
-  'lib/files.ts': 'export const PHONE_FILE_MAX = 1; export const toBase64 = () => \'\';',
+  'lib/files.ts': 'export const PHONE_FILE_MAX = 1; export const fileFacts = () => { throw new Error("the button has the file already"); }; export const toBase64 = () => \'\';',
 };
 
 class El {

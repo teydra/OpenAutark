@@ -1,12 +1,15 @@
-// F-52 wave 2 (UI): on a person's device a file for a chat goes up chunked with that chat's id (the runtime takes
-// people's files only into their chats); the owner's uploads are unchanged.
+// F-52 wave 2 (UI): on a person's device chat uploads carry the same binding as the owner's.
+// A small file outside a chat still goes inline.
 
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
+import type { ConversationSummary } from '../../../src/shared/model/chat.ts';
+import { DEFAULT_PERSON_SCOPES } from '../../../src/shared/model/people.ts';
 import type { FileRef } from '../../../src/shared/model/system.ts';
 import { uploadRef } from '../../../src/ui/lib/files.ts';
 import type { UploadRpc } from '../../../src/ui/lib/files.ts';
-import { session } from '../../../src/ui/lib/session.ts';
+import { rpc } from '../../../src/ui/lib/rpc.ts';
+import { negotiated, session } from '../../../src/ui/lib/session.ts';
 
 function fakeRpc() {
   const calls: Array<{ method: string; params: Record<string, unknown> }> = [];
@@ -20,19 +23,39 @@ function fakeRpc() {
   return { via, calls };
 }
 
-test('a person\'s file for a chat goes chunked with the chat id; the owner\'s small file stays inline', async () => {
+test('chat files go chunked with the id and reference for both a person and the owner; a small non-chat file stays inline', async () => {
+  const { conversations } = await import('../../../src/ui/lib/store.ts');
+  const target = { conversationId: 'ch_1', chatRef: 'ref:one' };
+  conversations.value = [{ id: target.conversationId, chatRef: target.chatRef } as ConversationSummary];
   const blob = new Blob([new Uint8Array([1, 2, 3])], { type: 'text/plain' });
-  session.value = { kind: 'person', capabilities: ['todo', 'chat', 'tasks'], secure: true, allowedMethods: ['files.uploadChunk'] } as never;
-  const person = fakeRpc();
-  await uploadRef(blob, 'a.txt', person.via, undefined, { conversationId: 'ch_1' });
-  assert.equal(person.calls[0].method, 'files.uploadChunk');
-  assert.equal(person.calls[0].params.conversationId, 'ch_1');
-  assert.equal(person.calls[0].params.final, true);
+  negotiated.value = session.value = {
+    kind: 'person', chatRefs: true, secure: true, allowedMethods: ['files.uploadChunk'],
+    person: { id: 'per_1', name: 'Tom', title: '', scopes: DEFAULT_PERSON_SCOPES },
+  };
+  const status = rpc.status.peek();
+  rpc.status.value = 'open';
+  try {
+    const person = fakeRpc();
+    await uploadRef(blob, 'a.txt', person.via, undefined, target);
+    assert.equal(person.calls[0].method, 'files.uploadChunk');
+    assert.equal(person.calls[0].params.conversationId, 'ch_1');
+    assert.equal(person.calls[0].params.chatRef, 'ref:one');
+    assert.equal(person.calls[0].params.final, true);
 
-  session.value = { kind: 'owner', capabilities: [], secure: true, allowedMethods: [] } as never;
-  const owner = fakeRpc();
-  await uploadRef(blob, 'a.txt', owner.via, undefined, { conversationId: 'ch_1' });
-  assert.equal(owner.calls[0].method, 'files.upload');
-  assert.equal(owner.calls[0].params.conversationId, undefined);
-  session.value = null;
+    negotiated.value = session.value = { kind: 'owner', chatRefs: true, secure: true, allowedMethods: [] };
+    const owner = fakeRpc();
+    await uploadRef(blob, 'a.txt', owner.via, undefined, target);
+    assert.equal(owner.calls[0].method, 'files.uploadChunk');
+    assert.equal(owner.calls[0].params.conversationId, 'ch_1');
+    assert.equal(owner.calls[0].params.chatRef, 'ref:one');
+    assert.equal(owner.calls[0].params.final, true);
+
+    await uploadRef(blob, 'a.txt', owner.via);
+    assert.equal(owner.calls[1].method, 'files.upload');
+    assert.equal(owner.calls[1].params.conversationId, undefined);
+    assert.equal(owner.calls[1].params.chatRef, undefined);
+  } finally {
+    rpc.status.value = status;
+    negotiated.value = session.value = null;
+  }
 });

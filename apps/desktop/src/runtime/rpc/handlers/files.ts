@@ -20,6 +20,7 @@ import type { FileRef } from '../../../shared/model/system.ts';
 import type { RuntimeServices } from '../../contracts.ts';
 import { id, input, notFound, num, optBool, optNum, optText, text } from '../params.ts';
 import { personOf } from '../actor.ts';
+import { checkChatTarget } from '../chat-target.ts';
 import { pluginIn } from '../plugin-writes.ts';
 import { mayFetchFile, personFileView } from '../../people/access.ts';
 import { personUpload } from '../../people/uploads.ts';
@@ -207,18 +208,23 @@ export function register(table: HandlerTable): void {
       name: { type: ['string', 'null'], maxLength: 200 },
       mime: { type: ['string', 'null'], maxLength: 120 },
       conversationId: { type: ['string', 'null'] },
+      chatRef: { type: ['string', 'null'] },
     },
-  } }, (params, ctx) => {
-    const person = personOf(ctx);
+  } }, async (params, ctx) => {
     const o = input(params);
     const chunk = {
       uploadId: text(o, 'uploadId', { max: 64 }), index: num(o, 'index', { min: 0, max: 100_000 }),
       dataBase64: text(o, 'dataBase64', { max: base64Length(4 * 1024 * 1024) + 4, allowEmpty: true }),
       final: optBool(o, 'final') ?? false, name: text(o, 'name', { max: 200 }),
     };
-    // A person's upload goes into one of their chats – or, without one, for their own to-do – under the name they gave it (people/uploads.ts).
-    if (person && ctx.scope.kind === 'person') return personUpload(ctx.services, person, ctx.scope.deviceId, { ...chunk, conversationId: o.conversationId === undefined ? '' : id(o, 'conversationId') });
-    return uploads(ctx.services).chunk({ ...chunk, mime: optText(o, 'mime', { max: 120 }), owner: ownerKey(ctx) });
+    // Unbound owner uploads are standalone. A person's upload without a chat is for their own to-do.
+    const chatRef = params.chatRef;
+    const conversationId = o.conversationId === undefined || (ctx.scope.kind !== 'person' && chatRef === undefined) ? '' : id(o, 'conversationId');
+    if (ctx.scope.kind === 'person') return personUpload(ctx.services, ctx.scope, { ...chunk, conversationId, chatRef });
+    checkChatTarget(ctx.services, conversationId, chatRef);
+    const result = await uploads(ctx.services).chunk({ ...chunk, conversationId, chatRef, mime: optText(o, 'mime', { max: 120 }), owner: ownerKey(ctx) });
+    checkChatTarget(ctx.services, conversationId, chatRef);
+    return result;
   });
 
   // A media tab by path – on the phone too (its pane is the PC's, on a secure transport like the file tab); B-076:
@@ -226,12 +232,26 @@ export function register(table: HandlerTable): void {
   table.add('files.uploadPath', { agent: filePath('read'), secure: true, params: {
     type: 'object',
     description: 'the owner and the phone (\'manage\'); B-076 `device`: a linked PC\'s file',
-    properties: { path: { type: ['string', 'null'] }, device: { type: ['string', 'null'] } },
-  } }, (params, ctx) => onDevice(ctx, params, 'store', async (o) => {
-    const requested = text(o, 'path', { max: 4096 });
-    if (!path.isAbsolute(requested)) throw new WorkforceError('bad_request', 'Invalid parameter "path": expected an absolute path.', { details: { param: 'path' } });
-    return ctx.services.files.putPath(requested);
-  }) as Promise<FileRef>);
+    properties: {
+      path: { type: ['string', 'null'] }, device: { type: ['string', 'null'] },
+      conversationId: { type: 'string', maxLength: 128 }, chatRef: { type: 'string', maxLength: 128 },
+    },
+  } }, async (params, ctx) => {
+    const check = () => {
+      if (params.conversationId !== undefined || params.chatRef !== undefined) {
+        checkChatTarget(ctx.services, params.conversationId ?? '', params.chatRef ?? '');
+      }
+    };
+    check();
+    const file = await onDevice(ctx, params, 'store', async (o) => {
+      const requested = text(o, 'path', { max: 4096 });
+      if (!path.isAbsolute(requested)) throw new WorkforceError('bad_request', 'Invalid parameter "path": expected an absolute path.', { details: { param: 'path' } });
+      check();
+      return ctx.services.files.putPath(requested);
+    }) as FileRef;
+    check();
+    return file;
+  });
 
   table.add('files.get', { agent: 'open', person: 'member', params: { type: 'object', properties: { id: { type: ['string', 'null'], maxLength: 64 } } } }, (params, ctx) => readable(ctx, params));
 

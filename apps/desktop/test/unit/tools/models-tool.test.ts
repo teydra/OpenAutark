@@ -10,6 +10,7 @@ import path from 'node:path';
 import { readdirSync, readFileSync } from 'node:fs';
 import { T0, TEST_PRIORS, account, agent, mode, setup, standardSetup } from '../models/harness.ts';
 import { Priors } from '../../../src/runtime/models/priors.ts';
+import { INPUTS_LEGEND } from '../../../src/runtime/models/hears.ts';
 import { modelTools } from '../../../src/runtime/tools/builtin/models.ts';
 import { agentTools } from '../../../src/runtime/tools/builtin/agents.ts';
 import { agentOrgTools } from '../../../src/runtime/tools/builtin/agents-org.ts';
@@ -63,7 +64,7 @@ test('models.list: what runs now, best first, facts per line and our note; an ol
   const h = await standardSetup({ priors });
   const text = await list(h.services, agent('ag_ada'), 'general');
   assert.match(text, /^Models that run now, best first:/);
-  assert.match(lineOf(text, OPUS), /\(Claude Opus 5\.5\) · frontier · plan · low–max · smarts 94 · Good for: leading\.$/);
+  assert.match(lineOf(text, OPUS), /\(Claude Opus 5\.5\) · frontier · plan · low–max · smarts 94 · Good for: leading\. · takes in: pictures$/);
   assert.doesNotMatch(text, /\bAA\b|59\.04/, 'no AA column, also from a copy that still carries one');
   assert.ok(text.indexOf(`- ${OPUS} `) < text.indexOf('- codex:gpt-6-luna '), text);
   assert.doesNotMatch(text, /fit [+-]|ceiling/);
@@ -84,18 +85,18 @@ test('models.list: the model table\'s scores per effort and each test\'s own cos
   assert.doesNotMatch(lineOf(text, SOL), /overall|\$\/task/);
 });
 
-test('2.1.100: models.list says which models hear a recording and puts the person\'s own text in place of our note', async () => {
+test('2.1.100, 13.1.15: models.list says what reaches each model, as the prompt table does, and puts the person\'s own text in place of our note', async () => {
   const h = await standardSetup();
   const plain = await list(h.services, agent('ag_ada'), 'general');
-  assert.doesNotMatch(plain, /hears audio|the person's own/, 'no word where nothing is special');
+  assert.doesNotMatch(plain, /takes in: .*sound|the person's own/, 'no word where nothing is special');
   const catalog = h.services.catalog.list().map((entry) => (entry.id === SOL ? { ...entry, caps: { ...entry.caps, audioIn: true } } : entry.id === OPUS ? { ...entry, note: 'Good for: leading.' } : entry));
   Object.assign(h.services.catalog, { list: () => catalog });
   h.settings.update({ routing: { notes: { [OPUS]: 'only for code' } } } as never);
   const text = await list(h.services, agent('ag_ada'), 'general');
-  assert.match(lineOf(text, SOL), / · hears audio$/);
-  assert.match(text, /\n"hears audio": takes a recording itself, .*\(media\.view\)\.\n/);
-  assert.match(lineOf(text, OPUS), / · the person's own: only for code$/);
-  assert.doesNotMatch(lineOf(text, OPUS), /Good for|hears/);
+  assert.match(lineOf(text, SOL), / · takes in: (?:pictures, )?sound$/);
+  assert.ok(text.includes(`\n${INPUTS_LEGEND}\n`), 'the same words as over the prompt table');
+  assert.match(lineOf(text, OPUS), / · the person's own: only for code(?: · takes in: pictures)?$/);
+  assert.doesNotMatch(lineOf(text, OPUS), /Good for|sound/);
 });
 
 test('models.list: my own model and account are named; a model without a usable account only with includeUnavailable', async () => {
