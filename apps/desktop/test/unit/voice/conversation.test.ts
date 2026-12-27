@@ -17,13 +17,15 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { CALL_LOST, MAX_VOICE_SESSIONS, REPEAT_HINT, SESSIONS_FULL, VoiceSessions, echoOf, speakable } from '../../../src/shared/voice/conversation.ts';
 import type { ConversationRpc, VoiceSessionEntry, VoiceSessionView } from '../../../src/shared/voice/conversation.ts';
+import { VoiceTargetChanged } from '../../../src/shared/voice/conversation-parts.ts';
 import type { Message } from '../../../src/shared/model/chat.ts';
 
 const tick = async () => { for (let i = 0; i < 6; i++) await new Promise<void>((resolve) => setImmediate(resolve)); };
 
-function setup(heard: string[] = [], options: { gate?: Promise<unknown>; noCalls?: boolean; joined?: boolean; runtimeCall?: string; live?: string[] | 'unknown'; shown?: (conversationId: string) => Promise<Array<{ fileId: string; name: string; mime: string; size: number }>> } = {}) {
+function setup(heard: string[] = [], options: { gate?: Promise<unknown>; noCalls?: boolean; joined?: boolean; runtimeCall?: string; chat?: { chatRef: string; settings?: { roomPublished?: string } }; live?: string[] | 'unknown'; shown?: (conversationId: string) => Promise<Array<{ fileId: string; name: string; mime: string; size: number }>> } = {}) {
   const listeners = new Map<string, Array<(message: Message) => void>>();
   const sent: Array<{ conversationId: string; body: string; live?: boolean; cut?: boolean; call?: string; attachments?: string[] }> = [];
+  const addressed: Array<Record<string, unknown>> = [];
   const transcribed: Array<Record<string, unknown>> = [];
   const ended: string[] = [];
   const starts: Array<Record<string, unknown>> = [];
@@ -40,7 +42,7 @@ function setup(heard: string[] = [], options: { gate?: Promise<unknown>; noCalls
   let sending: (() => void) | undefined;
   const rpc: ConversationRpc = {
     call: (async (method: string, params: Record<string, unknown>) => {
-      if (method === 'chats.get') return { id: params.id, title: params.id === 'ch_b' ? 'Research' : 'Main' };
+      if (method === 'chats.get') return { id: params.id, title: params.id === 'ch_b' ? 'Research' : 'Main', ...options.chat };
       if (method === 'agents.activity') return [...working].map((chat, index) => ({ agentId: 'ag_tom', runId: `run_${index}`, note: '', startedAt: 0, chats: [chat] }));
       if (method === 'voice.transcribe') { transcribed.push(params); await options.gate; if (transcribeError) throw transcribeError; return { text: heard.shift() ?? '' }; }
       if (method === 'calls.start') {
@@ -55,6 +57,7 @@ function setup(heard: string[] = [], options: { gate?: Promise<unknown>; noCalls
         return { calls: (options.live ?? []).map((callId) => ({ callId })) };
       }
       if (method === 'messages.send') {
+        addressed.push({ chatRef: params.chatRef, roomPublished: params.roomPublished });
         if (sendError) throw sendError;
         const speech = params.speech as { live?: boolean; cut?: boolean; call?: string } | undefined;
         const files = (params.attachments as Array<{ fileId: string }> | undefined)?.map((attachment) => attachment.fileId);
@@ -99,7 +102,7 @@ function setup(heard: string[] = [], options: { gate?: Promise<unknown>; noCalls
     emit('message.updated', { id: `line_${fileId}`, conversationId, seq, authorKind: 'human', authorId: 'human', kind: 'text', state: 'final', body: body ?? '', meta: { call: { id: `call_${conversationId}` }, dictation: { fileId, ...(body === undefined ? { failed: true } : {}) } } } as unknown as Message);
   };
   return {
-    voice, sent, spoken, readOut, states, reply, emit, list, timers, options, said, ended, starts, working, transcribed, elsewhere, recording,
+    voice, sent, addressed, spoken, readOut, states, reply, emit, list, timers, options, said, ended, starts, working, transcribed, elsewhere, recording,
     /** Something that happens while a line is being sent, before the PC's answer to it. */
     whileSending: (fn: (() => void) | undefined) => { sending = fn; },
     /** The reply timers run out now. */
@@ -910,4 +913,37 @@ test('7.1.9: nothing was understood in one chat\'s words while another listens: 
     assert.equal(t.mic()?.hint, undefined, lost);
     t.voice.stopAll();
   }
+});
+
+// 2.1.333: a chat opened to the whole company carries a marker, and the PC takes no line without it. The voice names the one of the
+// tap with every line, so words meant for a small chat never reach the company because it was opened meanwhile.
+test('the audience at the tap goes with the call and with each line and each recording; a retry keeps it', async () => {
+  const chat = { chatRef: 'ref_1', settings: { roomPublished: 'pub_1' } as { roomPublished?: string } };
+  const t = setup(['Good morning', 'And again'], { chat });
+  const view = await t.voice.start('ch_a', undefined, 'ref_1', 'pub_1');
+  assert.deepEqual(t.starts, [{ conversationId: 'ch_a', chatRef: 'ref_1', roomPublished: 'pub_1' }]);
+  await t.voice.utterance(view.id, 'f1');
+  t.failTranscription(new Error('no speech model'));
+  await t.voice.utterance(view.id, 'f2');
+  t.failTranscription(undefined);
+  chat.settings.roomPublished = 'pub_2'; // opened anew meanwhile: the PC refuses the older marker, the voice does not take over the new one
+  await t.voice.utterance(view.id, 'f3');
+  assert.equal(t.sent[1]!.attachments?.[0], 'f2', 'the second went as its recording');
+  assert.deepEqual(t.addressed, [1, 2, 3].map(() => ({ chatRef: 'ref_1', roomPublished: 'pub_1' })));
+});
+
+test('a voice does not start, or go on in a chat already talking, for another audience than the one at the tap', async () => {
+  const chat = { chatRef: 'ref_1', settings: { roomPublished: 'pub_1' } as { roomPublished?: string } };
+  const t = setup([], { chat });
+  await assert.rejects(t.voice.start('ch_a', undefined, 'ref_1'), VoiceTargetChanged, 'tapped before it was opened');
+  await assert.rejects(t.voice.start('ch_a', undefined, 'ref_1', 'pub_0'), VoiceTargetChanged);
+  assert.deepEqual(t.starts, []);
+  assert.equal(t.voice.sessions().length, 0);
+  const view = await t.voice.start('ch_a', undefined, 'ref_1', 'pub_1');
+  assert.equal((await t.voice.start('ch_a', undefined, 'ref_1', 'pub_1')).id, view.id, 'the same chat goes on');
+  await assert.rejects(t.voice.start('ch_a', undefined, 'ref_1', 'pub_2'), VoiceTargetChanged);
+  await assert.rejects(t.voice.start('ch_a', undefined, 'ref_1'), VoiceTargetChanged);
+  assert.equal(t.starts.length, 1);
+  assert.equal(t.voice.sessions().length, 1);
+  assert.deepEqual(t.addressed, []);
 });

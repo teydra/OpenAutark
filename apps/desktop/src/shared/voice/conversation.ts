@@ -79,21 +79,21 @@ export class VoiceSessions {
     });
   }
 
-  /** Talk in `conversationId`: a new chat that listens, or the one already talking there listens now; `callId` takes that call. */
-  async start(conversationId: string, callId?: string, chatRef?: string): Promise<VoiceSessionView> {
+  /** Talk in `conversationId`: a new chat that listens, or the one already talking there listens now; `callId` takes that call; `roomPublished`: who could see the chat at the tap. */
+  async start(conversationId: string, callId?: string, chatRef?: string, roomPublished?: string): Promise<VoiceSessionView> {
     const running = this.chats.find((chat) => chat.conversationId === conversationId);
-    if (running && running.chatRef !== chatRef) throw new VoiceTargetChanged();
+    if (running && (running.chatRef !== chatRef || running.roomPublished !== roomPublished)) throw new VoiceTargetChanged();
     if (running) { this.focus(running); return this.current(); }
     if (this.chats.length >= MAX_VOICE_SESSIONS) throw new Error(SESSIONS_FULL);
     // A call it takes: every new agent line is read from now on, the opening line first (it comes as an event).
-    const chat: Chat = { id: this.deps.newId(), conversationId, chatRef, title: '', starting: true, sentSeq: callId ? 0 : null, awaiting: false, sending: false, pending: '', spoken: new Set() };
+    const chat: Chat = { id: this.deps.newId(), conversationId, chatRef, roomPublished, title: '', starting: true, sentSeq: callId ? 0 : null, awaiting: false, sending: false, pending: '', spoken: new Set() };
     this.chats.unshift(chat);
     this.micId ??= this.deps.newId();
     this.hint = undefined;
     this.publish();
     try {
       const summary = await this.deps.rpc.call('chats.get', { id: conversationId }, undefined, chat);
-      if (chatRef !== undefined && (summary.id !== conversationId || summary.chatRef !== chatRef)) throw new VoiceTargetChanged();
+      if (chatRef !== undefined && (summary.id !== conversationId || summary.chatRef !== chatRef || summary.settings?.roomPublished !== roomPublished)) throw new VoiceTargetChanged();
       chat.title = summary.title ?? '';
       const release = await this.deps.rpc.subscribe(`chat:${conversationId}`);
       if (!this.chats.includes(chat)) { release(); throw new Error('Voice conversation was cancelled.'); }
