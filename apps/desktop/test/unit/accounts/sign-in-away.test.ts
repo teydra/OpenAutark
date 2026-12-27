@@ -157,6 +157,19 @@ test('3.1.93: a tap right after an X whose sign-in had no page yet starts its ow
   await h.service.dispose();
 });
 
+test('3.1.93: two phones ask together – the first X leaves the other phone its sign-in, the last ends it', async () => {
+  const { h, claude } = cancelRig();
+  try {
+    await Promise.all(['one', 'two'].map((device) => h.service.login(claude, true, true, false, { device })));
+    assert.equal(h.calls.length, 1);
+    assert.deepEqual(await h.service.leave(claude.id, 'one'), { ended: false });
+    assert.deepEqual(await h.service.leave(claude.id, 'one'), { ended: false });
+    assert.equal(h.calls[0].child.killed, false);
+    assert.deepEqual(await h.service.leave(claude.id, 'two'), { ended: true });
+    assert.equal(h.calls[0].child.killed, true);
+  } finally { await h.service.dispose(); }
+});
+
 test('3.1.93: the X ends nothing once the answer or a code went to the program, or somebody else takes part', async () => {
   for (const [what, before] of [
     ['a pasted code', (h: ReturnType<typeof rig>) => { void h.service.code('acc_claude', 'abc', 'phone'); }],

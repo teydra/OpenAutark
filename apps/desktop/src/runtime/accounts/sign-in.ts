@@ -119,7 +119,7 @@ export class SignIns {
   /** Set by dispose(): the monitor is stopped and the database closes next, so nothing is checked or read. */
   private disposed = false;
   /** An away sign-in whose page is still awaited: a second tap gets the same one. */
-  private readonly opening = new Map<string, { way: Way; start: Promise<SignInStart> }>();
+  private readonly opening = new Map<string, { way: Way; devices: Running['devices']; start: Promise<SignInStart> }>();
   /** The last sign-in per account that got its page's answer: a phone that lost the connection meanwhile asks again. */
   private readonly answered = new Map<string, Running>();
 
@@ -141,7 +141,7 @@ export class SignIns {
     if (!flow || (way === 'here' && !flow.login)) return { started: false };
     const opening = this.opening.get(account.id);
     if (opening && !page) return { started: true };
-    if (opening?.way === way) return opening.start;
+    if (opening?.way === way) { opening.devices.add(ask.device); return opening.start; }
     const running = this.running.get(account.id);
     // one this app is ending has nothing left to hand back: a new one starts
     if (running?.action === 'login' && !running.stopped && (!page || (running.asked === way && !(fresh && way === 'here')))) {
@@ -153,14 +153,15 @@ export class SignIns {
       this.last(account.id, running);
       return this.started(account);
     }
-    const start = this.begin(account, flow, way, page, ask);
+    const devices = new Set([ask.device]); // two phones can ask before even the first page is there
+    const start = this.begin(account, flow, way, page, ask, devices);
     if (way === 'here') return start;
-    this.opening.set(account.id, { way, start });
+    this.opening.set(account.id, { way, start, devices });
     try { return await start; } finally { if (this.opening.get(account.id)?.start === start) this.opening.delete(account.id); }
   }
 
   /** Starts a sign-in – with `returns` first the one without a code, and the one with a code when its CLI does not know that way. */
-  private async begin(account: Account, flow: Flow, asked: Way, page: boolean, { device, inside }: AwayAsk): Promise<SignInStart> {
+  private async begin(account: Account, flow: Flow, asked: Way, page: boolean, { device, inside }: AwayAsk, devices: Running['devices']): Promise<SignInStart> {
     const exe = await this.deps.finder.find(cliOf(account.provider));
     if (!exe) {
       this.note(account, 'failed', 'the program is not installed');
@@ -176,7 +177,7 @@ export class SignIns {
       const entry = this.running.get(account.id);
       if (entry?.lease === lease) {
         Object.assign(entry, { asked, device, inside });
-        entry.devices.add(device);
+        entry.devices = devices;
         if (way !== 'here' || !flow.terminal) this.clock(account, entry, way === 'here' ? LOGIN_MS : AWAY_MS);
       }
       if (!page) return { started: true };
