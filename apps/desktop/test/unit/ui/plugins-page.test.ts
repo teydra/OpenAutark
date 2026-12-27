@@ -164,7 +164,7 @@ async function page(setup: Setup = {}) {
       const field = root.all('input').find((one) => one.attributes['aria-label'] === 'Filter installed plugins');
       assert.ok(field, 'the filter field');
       Object.assign(field, { value });
-      field.fire('Input', { currentTarget: field, target: field });
+      field.fire('input', { currentTarget: field, target: field }); // preact/compat, loaded by lib/panel.tsx, listens as 'input'
       await settle();
     },
     async hear(list: PluginInfo[]) { (context.heard as Record<string, (event: object) => void>)['plugins.updated']!({ plugins: list }); await settle(); },
