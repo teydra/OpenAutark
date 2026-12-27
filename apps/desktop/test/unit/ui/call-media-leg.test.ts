@@ -725,6 +725,19 @@ test('mouth: another microphone during the call – the mouth lets go of the old
   assert.equal(next[0].stopped, true);
 });
 
+test('mouth: the call ends while another microphone is on its way to the mouth, and the browser never says how that went – its copy closes too (7.1.44)', async () => {
+  const m = await withMouths();
+  const coming: FakeTrack[] = [];
+  const { addTrack } = FakePeer.prototype;
+  FakePeer.prototype.addTrack = function (track) { return { ...addTrack.call(this, track), replaceTrack: (next: unknown) => { coming.push(next as FakeTrack); return new Promise<void>(() => undefined); } }; };
+  try { await m.mouth(AVA); } finally { FakePeer.prototype.addTrack = addTrack; }
+  await m.leg.setInput('mic-2');
+  await settle();
+  assert.deepEqual(coming.map((one) => [one.enabled, one.stopped]), [[false, false]]);
+  m.leg.stop();
+  assert.deepEqual([m.sent(1).stopped, coming[0].stopped], [true, true], 'neither holds the microphone after the call');
+});
+
 test('mouth: ignored where no WebRTC leg runs the call – another transport, or a leg that ended', async () => {
   const h = harness({ transport: 'socket' });
   let peers = 0;

@@ -110,6 +110,8 @@ class MouthLeg {
   private channel: LegChannel | null = null;
   private audio: LegAudio | null = null;
   private deaf: MediaStreamTrack | null = null;
+  /** Copies on their way onto the line: once it closes, the browser may never say how their swap ended. */
+  private readonly coming = new Set<MediaStreamTrack>();
   /** What carries the deaf track (the browser's RTCRtpSender). */
   private sender: { replaceTrack?(track: MediaStreamTrack): Promise<void> } | null = null;
   private voice: LevelReader | null = null;
@@ -171,7 +173,8 @@ class MouthLeg {
   async setMic(mic: MediaStream): Promise<void> {
     if (this.closed || !this.sender?.replaceTrack) return;
     const next = deafClone(mic);
-    try { await this.sender.replaceTrack(next); } catch { next.stop(); return; }
+    this.coming.add(next);
+    try { await this.sender.replaceTrack(next); } catch { next.stop(); return; } finally { this.coming.delete(next); }
     if (this.closed) { next.stop(); return; }
     this.deaf?.stop();
     this.deaf = next;
@@ -181,7 +184,7 @@ class MouthLeg {
     if (this.closed) return;
     this.closed = true;
     closePeer(this.pc, this.channel);
-    this.deaf?.stop(); // a clone holds the microphone until stopped
+    for (const one of [this.deaf, ...this.coming]) one?.stop(); // a clone holds the microphone until stopped
     this.tap?.off();
     silence(this.audio);
   }
