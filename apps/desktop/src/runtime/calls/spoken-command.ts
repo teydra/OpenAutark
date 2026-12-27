@@ -410,7 +410,7 @@ async function answered(input: SpokenInput, asked: SpokenAsk, all: readonly Call
   const among = asked.among.map((id) => all.find((target) => target.id === id)).filter((target) => target !== undefined);
   const kindOf = (target: CallTarget) => (action !== 'tell' && among.includes(target) ? action : target.room || running.has(target.id) ? 'join' : 'call');
   const done = (target: CallTarget): SpokenCommand => (action === 'tell' ? { kind: 'send', text: about, to: toOf({ ...target, kind: 'chat' }) } : act(kindOf(target), target, about));
-  const byModel = (command: SpokenCommand): SpokenCommand => (about && (command.kind === 'send' || command.kind === 'ask') ? { ...command, byModel: true } : command); // the words may say more than whom: waiting words keep them
+  const byModel = (command: SpokenCommand): SpokenCommand => (about && command.kind !== 'stop' && command.kind !== 'more' ? { ...command, byModel: true } : command); // the words may say more than whom: waiting words keep them
   const said = plain(input.words);
   const wordsOf = (hits: ReturnType<typeof heardNames>) => hits.flatMap((hit) => said.slice(hit.from, hit.from + hit.count));
   /** Nothing was said but `these` and the words around an answer. A no turns down what was asked, so with one of those it is the model's to read – and so is "call Thomas" where a message was asked about: it would be posted. */
@@ -418,7 +418,7 @@ async function answered(input: SpokenInput, asked: SpokenAsk, all: readonly Call
   const named = wordsOf(heardNames(said, among)); // "Anna, the second one"
   const picked = byPlaceOrNumber(said, among, all, named, only);
   if (picked && 'pick' in picked) return done(picked.pick);
-  if (picked) return ask(action, picked.again.length ? picked.again : among, about); // two have that number, or nobody has: asked again, and nothing goes out
+  if (picked) return (picked.more ? byModel : (command: SpokenCommand) => command)(ask(action, picked.again.length ? picked.again : among, about)); // two have that number, or nobody has: asked again, and nothing goes out
   if (among.length === 1 && YES.test(said[0] ?? '') && only(named, false)) return done(among[0]);
   if (said.length === 1 && NO.test(said[0])) return { kind: 'stop' };
   for (const targets of [among, all]) {
@@ -441,7 +441,7 @@ async function answered(input: SpokenInput, asked: SpokenAsk, all: readonly Call
     // one of those it was asked about need not be named ("the second one"); anybody else, a name with a "no" behind it, and what is no yes to them, is asked about once more
     const whom = target && (unheard(target, all, input.words, { sure: among.includes(target) ? 1 : reading.sure, back: [] }) ?? refused(target, among, all, input.words, { yes: YES.test(said[0] ?? ''), instead }));
     if (target && whom) return byModel(ask(instead ? kindOf(target) : action, beside(whom, target), about));
-    if (target && !others.length) return instead ? act(kindOf(target), target, about) : byModel(done(target));
+    if (target && !others.length) return instead && only([...wordsOf(heardNames(said, [target])), ...said.filter((word) => RINGS.has(word) || /^(instead|stattdessen|lieber|one|first|second|third|erste[nrs]?|zweite[nrs]?|him|ihn)$/.test(word))], true) ? act(kindOf(target), target, about) : byModel(instead ? act(kindOf(target), target, about) : done(target));
     if (target && (instead || !among.length || input.final)) return byModel(ask(instead ? kindOf(target) : action, [target, ...others], about));
     if (reading.want === 'stop') return { kind: 'stop' };
   }

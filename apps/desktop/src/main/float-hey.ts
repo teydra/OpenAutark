@@ -310,7 +310,7 @@ export async function doSpoken(words: string, deps: { rpc: FloatDeps['rpc']; bar
   };
   if (command?.kind === 'call' || command?.kind === 'join') {
     deps.call(command.conversationId);
-    const before = fresh(command.text);
+    const before = command.byModel ? words : fresh(command.text);
     if (before) await draft(before); // what was said before "call …" is not lost
   } else if (command?.kind === 'stop') {
     const before = fresh(command.text);

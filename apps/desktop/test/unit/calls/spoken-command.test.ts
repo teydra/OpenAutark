@@ -965,6 +965,18 @@ test('asked "Ana 6 or Ana 2?": a corrected name wins, never the old one, and nob
   for (const among of [['c-bo', 'c-a6'], ['c-a6', 'c-bo']]) assert.equal((await read({ words: 'two', asked: { action: 'tell', among, text } }, nobody, [], family)).kind, 'ask', among.join());
 });
 
+test('an answer that says more than the numbers or the order keeps its words in the draft', async () => {
+  const family = [chat('c-a6', 'Ana 6', ['a6']), chat('c-a2', 'Ana 2', ['a2'])];
+  const asked = { action: 'tell' as const, among: ['c-a6', 'c-a2'], text: 'the offer is ready' };
+  const more = await read({ words: 'Ana 2, the build is at 6', asked }, nobody, [], family);
+  assert.ok(more.kind === 'ask' && more.byModel, 'asked again, and the sentence is not lost');
+  const bare = await read({ words: 'Ana 6. Ana 2.', asked }, nobody, [], family);
+  assert.ok(bare.kind === 'ask' && !bare.byModel, 'only the two names');
+  const tell = { action: 'tell' as const, among: ['c-meyer', 'c-maier'], text: 'Tell Anna the train is late' };
+  const call = await read({ words: 'No, call Thomas instead and say the taxes are due', final: true, asked: tell }, says('call', 'Thomas'));
+  assert.ok(call.kind === 'call' && call.byModel, 'he is called, and the rest is kept');
+});
+
 test('"send to task" alone is no task; a list to be sent is content', async () => {
   for (const words of ['Send to task.', 'Schick das an die Tasks', 'Send it to my tasks', 'Send it to my list']) assert.equal(bareOrder(words), true, words);
   for (const words of ['Schick mir die Liste.', 'Send me the task list.', 'Send the list.']) assert.equal(bareOrder(words), false, words);

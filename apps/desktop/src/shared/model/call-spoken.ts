@@ -21,9 +21,9 @@ export interface SpokenAsk { action: 'call' | 'join' | 'tell'; among: string[]; 
  * end word, and with `done: true` it brings what a `send` would, so the phone can let it go after a short quiet.
  * `hold` comes on what could go out (`send`, `note`, a `more` that is done), and only to a phone that said `locked`: these words do
  * not go by themselves, they wait for the person.
- * `byModel`: the answer to a question back was picked by the model, so the words may say more than whom. */
+ * `byModel`: the answer to a question back may say more than whom, so the waiting draft keeps its words. */
 export type SpokenCommand =
-  | { kind: 'call' | 'join'; conversationId: string; name: string; text?: string }
+  | { kind: 'call' | 'join'; conversationId: string; name: string; text?: string; byModel?: true }
   | { kind: 'ask'; action: SpokenAsk['action']; among: { conversationId: string; name: string }[]; text?: string; byModel?: true }
   | { kind: 'send' | 'note' | 'request'; text: string; tasks?: true; to?: SpokenTo; at?: number; done?: boolean; hold?: true; byModel?: true }
   | { kind: 'stop'; text?: string }

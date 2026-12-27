@@ -214,6 +214,8 @@ test('a new message while a question is open is not the answer: its words are ke
 test('words said beside a name while a question is open stay in the draft', async () => {
   const again = await spoken('tell Sam I am late', { kind: 'ask', action: 'tell', text: 'the offer is ready', among: AMONG, byModel: true }, { draft: ASKED.text, asked: ASKED });
   assert.equal(again.text, 'the offer is ready tell Sam I am late');
+  const called = await spoken('no, call Sam and say I am late', { kind: 'call', conversationId: 'b', name: 'Sam B', text: 'the offer is ready', byModel: true }, { draft: ASKED.text, asked: ASKED });
+  assert.equal(called.text, 'the offer is ready no, call Sam and say I am late');
   const short = await spoken('Sam', { kind: 'ask', action: 'tell', text: 'the offer is ready', among: AMONG }, { draft: ASKED.text, asked: ASKED });
   assert.equal(short.text, 'the offer is ready');
   const beside = await spoken('Sam B tomorrow', { kind: 'send', text: 'the offer is ready', to: chat('b', 'Sam B'), byModel: true }, { draft: ASKED.text, asked: ASKED });
