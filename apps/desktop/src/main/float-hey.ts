@@ -307,10 +307,17 @@ function answers(words: string, to: { id: string; name: string }, asked: SpokenA
   return asked.among.includes(to.id) || !more;
 }
 
+/** A chat number can be reused while the app loads. Only an old opaque id can stand alone. */
+function spokenTarget(id: string, chatRef?: string): boolean {
+  if (typeof id !== 'string' || !/^[A-Za-z0-9._~-]{1,200}$/.test(id)) return false;
+  if (chatRef === undefined) return !/^\d+\.\d+\.\d+$/.test(id);
+  return typeof chatRef === 'string' && /^[A-Za-z0-9._~:-]{1,200}$/.test(chatRef);
+}
+
 export interface SpokenDeps {
   rpc: FloatDeps['rpc'];
   bar: HeyBar;
-  call(conversationId: string): void;
+  call: FloatDeps['call'];
   allowed(): boolean;
   /** Locked or switched off: nothing is kept. Without it, whenever it is not allowed. */
   off?(): boolean;
@@ -365,9 +372,15 @@ export async function doSpoken(words: string, deps: SpokenDeps): Promise<SpokenA
     return;
   }
   if (command?.kind === 'call' || command?.kind === 'join') {
-    deps.call(command.conversationId);
+    const { conversationId, chatRef } = command;
+    const ready = spokenTarget(conversationId, chatRef);
+    if (ready) deps.call(conversationId, chatRef);
     const before = command.byModel ? words : fresh(command.text);
     if (before) await draft(before); // what was said before "call …" is not lost
+    if (!ready) {
+      if (!before) await deps.bar.act({ act: 'open' });
+      deps.say('No call started. I could not confirm the chat. Say it again.');
+    }
   } else if (command?.kind === 'stop') {
     const before = fresh(command.text);
     if (before) await draft(before); // the words stay for later

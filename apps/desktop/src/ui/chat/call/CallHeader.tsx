@@ -12,7 +12,7 @@ import { toastError } from '../../lib/toasts.ts';
 import { Icon } from '../../lib/ui.tsx';
 import { conversationAvailable, stopVoice } from '../composer/voice.ts';
 import { CallCard } from './CallCard.tsx';
-import { answerRing, joinCall } from './call-start.ts';
+import { answerRing, boundTalk, joinCall, startCall, type TalkDeps } from './call-start.ts';
 import { takeRing } from '../../calls/accepted-call.ts';
 import { joinsDirectly } from '../../calls/calls-list-model.ts';
 import { CallSheet } from '../../calls/CallSheet.tsx';
@@ -35,21 +35,24 @@ export function callable(chat: ConversationSummary): boolean {
 }
 
 // A join is not an answer: only a ring has to be held quiet while the microphone opens.
-export function answerCall(conversationId: string, callId: string, join = false): Promise<void> {
-  if (join) return joinCall(conversationId, callId).catch((error: unknown) => toastError(error, 'Call not joined'));
-  return takeRing(callId, () => answerIncoming(conversationId, callId));
+export function answerCall(conversationId: string, callId: string, join = false, deps?: TalkDeps): Promise<void> {
+  if (join) return joinCall(conversationId, callId, deps).catch((error: unknown) => toastError(error, 'Call not joined'));
+  return takeRing(callId, () => answerIncoming(conversationId, callId, deps));
 }
 
 /** The tap and a confirmed Android Accept both come here. False gives a failed answer back for another tap. */
-export async function answerIncoming(conversationId: string, callId: string): Promise<boolean> {
+export async function answerIncoming(conversationId: string, callId: string, deps?: TalkDeps): Promise<boolean> {
   if (demo || talking(conversationId)) return true;
-  await answerRing(conversationId, callId).catch((error: unknown) => toastError(error, 'Call not taken'));
+  await answerRing(conversationId, callId, deps).catch((error: unknown) => toastError(error, 'Call not taken'));
   return talking(conversationId);
 }
 
 /** Join a running room beside its members, or start its first leg. */
-export function joinRoom(conversationId: string, callId?: string): Promise<void> {
-  return joinRoomPath(conversationId, callId, { join: (id, call) => answerCall(id, call, true), start: (id) => startScoped({ conversationId: id }).then(() => undefined) });
+export function joinRoom(conversationId: string, callId?: string, deps?: TalkDeps): Promise<void> {
+  return joinRoomPath(conversationId, callId, {
+    join: (id, call) => answerCall(id, call, true, deps),
+    start: (id) => deps && !demo ? startCall(id, undefined, deps) : startScoped({ conversationId: id }).then(() => undefined),
+  });
 }
 
 /** Calls rebuilt: Hang up on the in-call screen and the pill's screen – this device leaves the call (the demo's call is forgotten). */
@@ -108,19 +111,30 @@ function CallLeave(props: { chat: ConversationSummary }) {
 export function useCallCell(chat: ConversationSummary): HeaderCell {
   const [busy, setBusy] = useState(false);
   const live = offeredCalls.value.find((call) => call.conversationId === chat.id && (call.state === 'running' || (call.until ?? 0) > Date.now()));
-  const start = () => {
+  const start = (chatRef?: string) => {
     setBusy(true);
     // A room's call is a meeting – joining it goes to its own screen (meeting/MeetingView.tsx)
-    void startOnce(chat.id, () => callTap(chat, live, { answer: answerCall, enter: joinRoom, meeting: (id) => navigate({ view: 'meeting', chat: id }) }))
+    void startOnce(chat.id, () => {
+      const deps = chatRef === undefined ? undefined : boundTalk(chat.id, chatRef);
+      return callTap(chat, live, {
+        answer: (id, call) => answerCall(id, call, false, deps),
+        enter: (id, call) => joinRoom(id, call, deps),
+        meeting: (id) => navigate({ view: 'meeting', chat: id }),
+      });
+    })
       .catch((error: unknown) => toastError(error)).finally(() => setBusy(false));
   };
   // The to-do button's Call, on the PC or in the Android app, opens this chat with its call asked for (lib/router.ts callRequest)
-  const asked = callRequest.value === chat.id;
+  const asked = callRequest.value;
   useEffect(() => {
-    if (!asked) return;
+    if (asked?.conversationId !== chat.id || callRequest.peek() !== asked) return;
     callRequest.value = null;
     if (!callable(chat) || talking(chat.id)) return;
-    start();
+    if (asked.chatRef !== undefined && asked.chatRef !== chat.chatRef) {
+      toastError(new Error('The chosen chat changed. Please ask again.'));
+      return;
+    }
+    start(asked.chatRef);
   }, [asked, chat.id]);
   if (!callable(chat)) return { id: CALL_CELL, placeholder: true };
   if (inCallHere(chat.id)) return { id: CALL_CELL, slot: <CallLeave chat={chat} /> };
@@ -128,5 +142,5 @@ export function useCallCell(chat: ConversationSummary): HeaderCell {
   const group = joinsDirectly(chat);
   if (!live && !busy && !group) return { id: CALL_CELL, slot: <CallStart chat={chat} /> };
   const label = live ? (live.state === 'ringing' ? 'Answer' : 'Join') : group ? 'Join' : 'Call';
-  return { id: CALL_CELL, icon: 'phone', label, busy, class: 'call-cell call-start', onClick: start };
+  return { id: CALL_CELL, icon: 'phone', label, busy, class: 'call-cell call-start', onClick: () => start() };
 }

@@ -71,7 +71,7 @@ export async function openTarget(request: NavigateRequest): Promise<void> {
     return;
   }
   navigate({ view: 'chat', id: conversationId });
-  if (request.call) callRequest.value = conversationId; // the floating to-do button's Call (CallHeader.tsx starts it)
+  if (request.call) callRequest.value = { conversationId, ...(request.chatRef !== undefined ? { chatRef: request.chatRef } : {}) }; // the floating to-do button's Call (CallHeader.tsx starts it)
   if (messageId) focusMessage.value = { conversationId, messageId };
 }
 
@@ -105,7 +105,7 @@ function watchRestartReadiness(setReady: (ready: boolean) => void): void {
 
 /** The floating bubble's End: this page's call in that chat ends (and a call still asked for does not start). */
 export function endCallHere(conversationId: string): void {
-  if (callRequest.peek() === conversationId) callRequest.value = null;
+  if (callRequest.peek()?.conversationId === conversationId) callRequest.value = null;
   stopRealtime(conversationId);
   void stopVoice(conversationId);
 }

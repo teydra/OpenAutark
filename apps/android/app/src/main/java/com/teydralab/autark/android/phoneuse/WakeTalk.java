@@ -38,7 +38,7 @@ final class WakeTalk implements SpokenTurn.Phone {
         void replaces(String before, String now);
         /** `before`: what was dictated ahead of the call and stays as a draft, or null. The turn and its take go on beside the
          *  call, for "Stopp", until over(). */
-        void call(String chat, String name, String before);
+        void call(String chat, String chatRef, String name, String before);
         /** SpokenTurn.Phone's two for a call wanted on the locked phone. */
         BubbleLock.Calls calls();
         void askCalls();
@@ -258,7 +258,7 @@ final class WakeTalk implements SpokenTurn.Phone {
 
     @Override public void sure() { take.meant(); }
 
-    @Override public void call(String chat, String name, String before) { host.call(chat, name, before); }
+    @Override public void call(String chat, String chatRef, String name, String before) { host.call(chat, chatRef, name, before); }
 
     @Override public BubbleLock.Calls calls() { return host.calls(); }
 

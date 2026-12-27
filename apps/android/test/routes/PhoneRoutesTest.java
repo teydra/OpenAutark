@@ -50,6 +50,7 @@ public final class PhoneRoutesTest {
         ownIntents();
         usedOnce();
         openedCall();
+        spokenCall();
         arrivals();
         waitedForThePage();
         dueNotices();
@@ -128,18 +129,50 @@ public final class PhoneRoutesTest {
     private static void openedCall() {
         OpenedCall opened = new OpenedCall(20_000);
         check(opened.take(0) == null, "nothing opened");
-        opened.put("abc", 1_000);
-        check("abc".equals(opened.take(1_500)), "the chat whose call was opened");
+        opened.put(PhoneRoutes.call("abc"), 1_000);
+        check("abc".equals(opened.take(1_500).chat), "the chat whose call was opened");
         check(opened.take(1_600) == null, "once");
-        opened.put("abc", 1_000);
+        opened.put(PhoneRoutes.call("abc"), 1_000);
         check(opened.take(21_001) == null, "too late: the bubble has given that call up");
         check(opened.take(2_000) == null, "and it is gone");
-        opened.put("abc", 1_000);
-        opened.put("def", 2_000);
-        check("def".equals(opened.take(2_100)), "the newest counts");
-        opened.put("abc", 1_000);
+        opened.put(PhoneRoutes.call("abc"), 1_000);
+        opened.put(PhoneRoutes.call("def"), 2_000);
+        check("def".equals(opened.take(2_100).chat), "the newest counts");
+        opened.put(PhoneRoutes.call("abc"), 1_000);
         opened.put(null, 1_100);
         check(opened.take(1_200) == null, "a place without a call came after it");
+    }
+
+    private static void spokenCall() {
+        String route = PhoneRoutes.spoken("1.2.3", "c_a.B~0-:z");
+        check("#/chat/1.2.3?spoken=c_a.B~0-:z".equals(route), "no call=1 fallback on an older page");
+        check("1.2.3".equals(PhoneRoutes.called(route)) && route.equals(PhoneRoutes.opened(route, true)), "own spoken intent");
+        check("#/chat/1.2.3".equals(PhoneRoutes.opened(route, false)), "unmarked opens only its chat");
+        check("#/chat/1.2.3".equals(PhoneRoutes.inTime(route, 20_001, 20_000)), "expired intent cannot dial");
+        check(PhoneRoutes.spoken("1.2.3", null) == null && PhoneRoutes.call("1.2.3") != null, "only speech needs the reference");
+        check(PhoneRoutes.call("legacy").equals(PhoneRoutes.spoken("legacy", null)), "opaque legacy id");
+        check(PhoneRoutes.spoken("legacy", "a".repeat(200)) != null, "longest reference");
+        for (String bad : new String[] {"", "a'b", "a\\b", "a\nb", "a&call=1", "a?spoken=x", "%22", "a".repeat(201)}) {
+            check(PhoneRoutes.spoken("legacy", bad) == null && PhoneRoutes.spoken(bad, "ref") == null, "unsafe route part: " + bad);
+            check(PhoneRoutes.called("#/chat/legacy?spoken=" + bad) == null, "reject malformed spoken intent");
+        }
+        check(PhoneRoutes.chat("legacy?spoken=ref") == null, "a chat id cannot smuggle a spoken route");
+
+        OpenedCall opened = new OpenedCall(20_000);
+        opened.put(route, 1_000);
+        OpenedCall.Target target = opened.take(21_000);
+        check("1.2.3".equals(target.chat) && "c_a.B~0-:z".equals(target.chatRef) && opened.take(21_000) == null, "one opening carries both");
+        opened.put(route, 1_000);
+        check(opened.take(21_001) == null, "both expire");
+        opened.put(route, 1_000);
+        opened.put(PhoneRoutes.spoken("1.2.3", "new"), 1_001);
+        check("new".equals(opened.take(1_002).chatRef), "same number, newer reference");
+        opened.put(route, 1_000);
+        opened.put(PhoneRoutes.call("1.2.3"), 1_001);
+        check(opened.take(1_002).chatRef == null, "a tap never inherits a reference");
+        opened.put(route, 1_000);
+        opened.put("#/chat/1.2.3?answer=call_9&autoAudio=1", 1_001);
+        check(opened.take(1_002) == null, "Accept invalidates an earlier spoken call");
     }
 
     /** 23.12.2026: what came while the app was still starting, or while a WebView too old kept the page away, is handled once, when it can be; it keeps the time it came. */

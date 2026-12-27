@@ -41,6 +41,8 @@
 // because anybody near a locked phone can ask for it (BubbleLock). So a locked phone asks back without naming anybody.
 package com.teydralab.autark.android.phoneuse;
 
+import com.teydralab.autark.android.PhoneRoutes;
+
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.HashSet;
@@ -67,7 +69,7 @@ final class SpokenTurn {
         void instead(String line);
         /** Starts the call in this chat, or joins the meeting there; the turn listens on beside it until over(). `before`: what
          *  was dictated ahead of it and stays in the bubble's line, or null. */
-        void call(String chat, String name, String before);
+        void call(String chat, String chatRef, String name, String before);
         /** Asked for a call on the locked phone: whether the owner allowed that (BubbleLock.Calls). */
         default BubbleLock.Calls calls() { return BubbleLock.Calls.UNLOCK; }
         /** He was never asked: nothing is dialled; once the phone is unlocked he is (BubbleSettings.askCalls). */
@@ -122,11 +124,11 @@ final class SpokenTurn {
     /** At the second tap on the panel mic only. A PC that ignored closingOnly could have read a command
      *  anywhere in the dictation. Accept only a marked reply that leaves the dictated prefix intact. */
     static final class Closing {
-        final String text, chat, name;
+        final String text, chat, chatRef, name;
         final boolean tasks;
 
-        private Closing(String text, String chat, String name, boolean tasks) {
-            this.text = text; this.chat = chat; this.name = name; this.tasks = tasks;
+        private Closing(String text, String chat, String chatRef, String name, boolean tasks) {
+            this.text = text; this.chat = chat; this.chatRef = chatRef; this.name = name; this.tasks = tasks;
         }
 
         /** A new task has its own words. Only a send order on its own moves an existing chat draft to Tasks. */
@@ -144,14 +146,15 @@ final class SpokenTurn {
             if (!said.startsWith(text) || said.length() == text.length() || !text.equals(text.trim())) return null;
             Object kind = read.get("kind");
             if ("send".equals(kind)) {
-                if (text.isEmpty() && !draft || read.containsKey("conversationId") || read.containsKey("name")) return null;
+                if (text.isEmpty() && !draft || read.containsKey("conversationId") || read.containsKey("chatRef") || read.containsKey("name")) return null;
                 boolean tasks = Boolean.TRUE.equals(read.get("tasks"));
                 if (!tasks && read.containsKey("tasks")) return null;
-                return new Closing(text, null, null, tasks);
+                return new Closing(text, null, null, null, tasks);
             }
             if (text.isEmpty() || read.containsKey("tasks") || !"call".equals(kind) && !"join".equals(kind)) return null;
             String chat = string(read.get("conversationId")), name = string(read.get("name"));
-            return chat == null || chat.trim().isEmpty() || name == null || name.trim().isEmpty() ? null : new Closing(text, chat, name, false);
+            String ref = chatRef(read);
+            return PhoneRoutes.spoken(chat, ref) == null || name == null || name.trim().isEmpty() ? null : new Closing(text, chat, ref, name, false);
         }
     }
 
@@ -466,7 +469,7 @@ final class SpokenTurn {
         boolean only = first;
         first = false;
         if (phase == Phase.LISTENING && (spokeAt > looked || cut) && !end) { // the sentence was not finished: the next pause looks again
-            String heard = open() && (kind.equals("call") || kind.equals("join")) ? string(read.get("conversationId")) : null;
+            String heard = open() && (kind.equals("call") || kind.equals("join")) ? PhoneRoutes.spoken(string(read.get("conversationId")), chatRef(read)) : null;
             if (heard == null) return;
             if (now - spokeAt >= STILL_MS || !heard.equals(before)) { // … or for an order AGAIN_MS of talk do: does it still stand with what was said since?
                 if (had != null && !heard.equals(had)) swaps++;
@@ -492,6 +495,12 @@ final class SpokenTurn {
         if (kind.equals("call") || kind.equals("join")) {
             String chat = string(read.get("conversationId")), name = string(read.get("name"));
             if (chat == null) { miss(); return; }
+            String ref = chatRef(read);
+            if (PhoneRoutes.spoken(chat, ref) == null) {
+                if (!text.isEmpty()) about = text;
+                leave(line("Nothing was dialled. I couldn't confirm the chat.", "Nicht angerufen. Ich konnte den Chat nicht bestätigen."));
+                return;
+            }
             boolean join = kind.equals("join");
             BubbleLock.Calls calls = locked ? phone.calls() : BubbleLock.Calls.ALLOW;
             if (calls == BubbleLock.Calls.ASK) { // the first call wanted on the locked phone: nothing is dialled, the owner is asked
@@ -507,7 +516,7 @@ final class SpokenTurn {
             else if (locked) say(join ? line("Unlock the phone, then you join.", "Entsperr das Handy, dann kommst du ins Meeting.") : line("Unlock the phone, then the call starts.", "Entsperr das Handy, dann startet der Anruf."), null);
             else if (join) say(line("Joining " + name + ".", "Ich gehe in " + name + "."), line("Joining the meeting.", "Ich gehe ins Meeting."));
             else say(line("Calling " + name + ".", "Ich rufe " + name + " an."), line("The call starts.", "Der Anruf startet."));
-            phone.call(chat, name, text.isEmpty() ? null : text); // while the line is said; one that follows from the call comes after it
+            phone.call(chat, ref, name, text.isEmpty() ? null : text); // while the line is said; one that follows from the call comes after it
         } else if ((!text.isEmpty() || takesDraft(read, kind)) && (kind.equals("send") || last && kind.equals("note") && keeps())) {
             send(request(read, text));
         } else if (!last && kind.equals("note") && keeps()) {
@@ -681,6 +690,13 @@ final class SpokenTurn {
     private String sorry() { return line("I did not understand that.", "Das habe ich nicht verstanden."); }
 
     private String line(String english, String german) { return this.german ? german : english; }
+
+    /** Only an absent reference permits a legacy call. A supplied non-string must fail route validation too. */
+    private static String chatRef(Map<?, ?> read) {
+        if (!read.containsKey("chatRef")) return null;
+        Object ref = read.get("chatRef");
+        return ref instanceof String ? (String) ref : "";
+    }
 
     private static String string(Object value) { return value instanceof String && !((String) value).isEmpty() ? (String) value : null; }
 }

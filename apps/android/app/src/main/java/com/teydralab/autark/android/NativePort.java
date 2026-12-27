@@ -68,7 +68,7 @@
 // 21.1.69: when a PC says the ring rang on another PC, the page says {t:'call.pc', pc}; the app pins the page to that PC for
 // a minute (PhoneConnection.pageTo – it also returns there after a link flap) and answers {t:'call.pc', pc, on} once the page
 // rides it (on: true) or gives up after MOVE_MS (on: false); 'status' says callPc:true.
-// 23.12.2026: the page starts the call of #/chat/<id>?call=1 only after asking {t:'call.opened'}, answered {t:'call.opened', chat, left} with
+// 23.12.2026: the page starts the call of #/chat/<id>?call=1 or ?spoken=<ref> only after asking {t:'call.opened'}, answered {t:'call.opened', chat, chatRef?, left} with
 // the chat whose call this app just opened ('' when none; OpenedCall: once) and the ms its bubble still waits (DotCall.startLeft);
 // 'status' says callOpened:true.
 // 22.12.2026 (task 2.1.110): 'signin' {id, url, port, path, state, open} – a plan's sign-in in this phone's browser, whose answer the app
@@ -295,16 +295,18 @@ final class NativePort {
     }
 
     /** The app opens `route` in the page now: the call in it, if any, is this app's own. Main thread. */
-    void opening(String route) { openedCall.put(PhoneRoutes.called(route), SystemClock.elapsedRealtime()); }
+    void opening(String route) { openedCall.put(route, SystemClock.elapsedRealtime()); }
 
     /** The chat whose call this app just opened ('' when none), and how long its bubble still waits for it (`left`, ms): the page
      *  starts the call of its address only for this chat, and only in that time. */
     private void sendOpened() {
         long now = SystemClock.elapsedRealtime();
-        String chat = openedCall.take(now);
+        OpenedCall.Target target = openedCall.take(now);
+        String chat = target == null ? null : target.chat;
         long left = DotCall.PHONE.startLeft(chat, now);
         try {
             JSONObject out = new JSONObject().put("t", "call.opened").put("chat", chat == null ? "" : chat);
+            if (target != null && target.chatRef != null) out.put("chatRef", target.chatRef);
             if (left >= 0) out.put("left", left);
             send(out);
         } catch (JSONException ignored) { /* never for a string and a number */ }

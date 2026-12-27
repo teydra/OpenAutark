@@ -76,7 +76,7 @@ async function openTarget(request: NavigateRequest): Promise<unknown[]> {
   const source = readFileSync(new URL('../../../src/ui/boot/desktop.ts', import.meta.url), 'utf8').replaceAll('\r\n', '\n');
   const body = /export async function openTarget\(request: NavigateRequest\): Promise<void> \{([\s\S]*?)\n\}/.exec(source)![1]!;
   const did: unknown[] = [];
-  const call = { set value(id: string) { did.push({ call: id }); } };
+  const call = { set value(id: unknown) { did.push({ call: id }); } };
   const around = {
     noticeOpens, navigate: (to: unknown) => did.push(to), openTask: (id: string) => did.push({ task: id }), pushToast: (toast: Toast) => did.push(toast.title),
     tasks: { value: [] }, todos: { value: [] }, rpc: { call: async () => undefined }, fetchTask: async () => undefined,
@@ -93,7 +93,8 @@ test('the click on a notice of Windows: my chat opens, a chat of agents only doe
   assert.deepEqual(await openTarget({ conversationId: '1.1.12' }), [{ view: 'chat', id: '1.1.12' }], 'a task\'s room: the router opens the task');
   assert.deepEqual(await openTarget({ conversationId: 'team' }), [{ view: 'chats' }, 'This chat is no longer available to open here']);
   assert.deepEqual(await openTarget({ conversationId: 'team', taskId: '1.1.9' }), [{ task: '1.1.9' }]);
-  assert.deepEqual(await openTarget({ conversationId: 'team', call: true }), [{ view: 'chat', id: 'team' }, { call: 'team' }], 'the floating bar\'s Call stays as it was');
+  assert.deepEqual(await openTarget({ conversationId: '1.1.12', call: true, chatRef: 'ref_1' }), [{ view: 'chat', id: '1.1.12' }, { call: { conversationId: '1.1.12', chatRef: 'ref_1' } }]);
+  assert.deepEqual(await openTarget({ conversationId: 'team', call: true }), [{ view: 'chat', id: 'team' }, { call: { conversationId: 'team' } }], 'the floating bar\'s Call stays as it was');
 });
 
 test('a chat turned agent-only after rendering: recheck on click; an explicit to-do still opens as itself', async (t) => {

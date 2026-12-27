@@ -87,7 +87,7 @@ const KEEP_WORDS = 4;
 type Reads = (said: string, final: boolean, question?: ReadingAsk['question']) => Promise<SpokenReading | undefined>;
 
 /** `before`: what was dictated ahead of it, for the phone to keep. */
-const act = (kind: 'call' | 'join', target: CallTarget, before = ''): SpokenCommand => ({ kind, conversationId: target.id, name: target.name, ...(before ? { text: before } : {}) });
+const act = (kind: 'call' | 'join', target: CallTarget, before = ''): SpokenCommand => ({ kind, conversationId: target.id, ...(target.chatRef !== undefined ? { chatRef: target.chatRef } : {}), name: target.name, ...(before ? { text: before } : {}) });
 /** Who a question back names: the one the model picked is always among them, however many names are like the other. "Call Thomas Berger. No, Maier.": Thomas Maier comes before the other Maiers. */
 const beside = (others: readonly CallTarget[], picked: CallTarget): CallTarget[] => {
   const first = plain(picked.name)[0], among = [...new Set([...others.filter((one) => one !== picked && plain(one.name)[0] === first), ...others, picked])];

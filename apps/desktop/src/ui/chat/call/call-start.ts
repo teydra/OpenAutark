@@ -88,6 +88,13 @@ function browserTalk(target: CallTarget): TalkDeps {
   };
 }
 
+/** Capture before any meeting navigation or ring state change. All three paths keep this same target through retries. */
+export function boundTalk(conversationId: string, chatRef: string): TalkDeps {
+  const target = callTarget(conversationId);
+  if (!chatRef || target.chatRef !== chatRef) throw new Error('The chosen chat changed. Please ask again.');
+  return browserTalk(target);
+}
+
 /** Starts the chat's voice mode from the tap; `callId`: the call it takes (`there`: a ring, answered on the PC that rang). */
 export async function startCall(conversationId: string, callId?: string, deps: TalkDeps = browserTalk(callTarget(conversationId)), there = false, taken?: string): Promise<void> {
   if (iosStoreTextOnly()) throw new Error('Voice calls are unavailable in this app.');

@@ -61,6 +61,17 @@ test('a name said with nothing else around it is called at the first pause, with
   }
 });
 
+test('spoken calls and joins keep the selected chat reference, including a model pick', async () => {
+  const targets = [
+    chat('1.1.1', 'Thomas', ['thomas'], { chatRef: 'ref-thomas' }),
+    chat('1.1.2', 'Programmers', ['otto', 'mia'], { chatRef: 'ref-dev' }),
+    { ...room('1.1.3', 'Blue room'), chatRef: 'ref-blue' },
+  ];
+  assert.deepEqual(await read('Call Thomas.', nobody, [], targets), { kind: 'call', conversationId: '1.1.1', chatRef: 'ref-thomas', name: 'Thomas' });
+  assert.deepEqual(await read('Join the blue room', nobody, [], targets), { kind: 'join', conversationId: '1.1.3', chatRef: 'ref-blue', name: 'Blue room' });
+  assert.deepEqual(await read('Ruf die Entwickler an', says('call', 'Programmers'), [], targets), { kind: 'call', conversationId: '1.1.2', chatRef: 'ref-dev', name: 'Programmers' });
+});
+
 test('a meeting is joined by its name, or by "the meeting" when one runs', async () => {
   for (const words of ['Join meeting Blue Room', 'Join the blue room', 'Tritt dem Meeting Blue Room bei']) {
     assert.deepEqual(await read(words), { kind: 'join', conversationId: 'c-blue', name: 'Blue room' }, words);
