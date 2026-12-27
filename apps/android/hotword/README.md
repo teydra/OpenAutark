@@ -239,9 +239,13 @@ What the look then finds, by the texts of 445 hits written down earlier (the net
 | 23 names and words that sound like it | 1 → 1 | 16 → 16 | 6 | 0 |
 
 The two calls that lose their proof were written down as the bare name. Of the 79 in the last two columns 76 were thrown away before as well, so up to 3 of the 283
-over a television or music can be lost now. For the soft calls this was not counted. How many of the talk and music hits the
+over a television or music can be lost now. How many of the talk and music hits the
 look lets through is not counted on these recordings. The text check alone kept none of them in the 8.5 hours
 of the table further up, and one of the 150 of another count, over 18.3 hours of talk.
+
+The soft calls went through the look itself, with a German recognizer on a PC and a judge that is never sure (27 December 2026). Of the 309 the locked phone's ear
+hears, 238 are answered at once, 48 after the look because the words were read, and 17 in doubt. 5 more wake the phone only when the PC says they were meant; the
+text check alone would have thrown them away. One is lost that the text check had kept: no text of it has the "Hey" ("Im Autar."), so it is "Autark" alone.
 
 0.93 was chosen on these recordings, so they are no test of it; each half of them taken by itself gives the same value (at 0.90, 5 of the 45 "Autark" alone would be answered
 at once instead of 1; at 0.95, 18 more soft calls would have to be looked at first). It belongs to this net, like the numbers above.
