@@ -12,6 +12,8 @@
   .mobile-shell > .mobile-top:has([data-cell=browser]):has([data-cell=plans]) .frame-header-cells { grid-auto-columns: 36px; }
   .mobile-shell > .mobile-top:has([data-cell=browser]):has([data-cell=plans]) .frame-header-cell { width: 36px; }
   .mobile-shell > .mobile-top:has([data-cell=browser]):has([data-cell=plans]) .frame-header-cell.slot > .profile-button { width: 36px; height: 36px; padding: 3px; }
+  .mobile-shell > .mobile-top:has([data-cell=browser]):has([data-cell=plans]) .frame-header-title { padding-right: 0; }
+  .mobile-shell > .mobile-top:has([data-cell=browser]):has([data-cell=plans]) .frame-header-line { padding-left: 4px; }
 }
 /* the narrowest desktop windows (400 px up): the window buttons take the room, so the plans stay under Settings › Models
    and the title takes its padding's room and a smaller size */

@@ -70,6 +70,8 @@ test('quota badges follow 72 → 36 on events without hover or reload', { timeou
     await page.waitForTimeout(300);
     assert.equal(await page.evaluate(() => innerWidth), width, 'actual viewport width, including the phone case');
     const phone = width <= 640; // the phone has no rail: the rings in its top row, and the list behind them
+    // no desktop window is under 400 px (main/window-state.ts MIN_WIDTH): a narrower one stands for a phone
+    await page.evaluate((kind) => { document.documentElement.dataset.platform = kind; }, width < 400 ? 'pwa' : 'desktop');
     const rings = page.getByRole('button', { name: /^Plans:/ });
     if (phone) await rings.click();
     await page.evaluate(() => window.__quotaPush(72));
