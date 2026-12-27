@@ -8,7 +8,7 @@
 // What this PC changes itself does not come by here: a line written while the list is held is in it at once. Only a read mark
 // waits when its chat is kept (heldBack): it would show the lines that came with it, and the chat would jump as it is opened.
 // Nor does a chat wait that came under an id another chat here had until it moved (chatsRenamed): the windows show that other
-// one under it, so they hear at once whose id it is now.
+// one under it, so they hear at once whose id it is now. A change of reference in place counts too (chatReplaced).
 // Owns: when the windows hear of a chat that changed by the sync. Never: what a chat's row says (chat/service.ts).
 
 import type { ConversationSummary } from '../../../shared/model/chat.ts';
@@ -37,6 +37,14 @@ export function chatChanged(s: RuntimeServices, id: string): void {
   held.chats.add(id);
   if (!held.holders) tell(s, held);
   else if (held.left.has(id)) tell(s, held, [id]);
+}
+
+/**
+ * The same number has a different reference now. Tell the windows as soon as the change commits: a removal before
+ * the held rows go out names the new reference, so a window still showing the old one would rightly ignore it.
+ */
+export function chatReplaced(s: RuntimeServices, id: string): void {
+  tell(s, heldOf(s), [id]);
 }
 
 /** Rows here have other ids now (lists.ts followMoves, old → new; chats among them): the chats kept back stay so under theirs. */

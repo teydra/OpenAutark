@@ -13,8 +13,8 @@ import { entry, type Entry, type Feed, type FeedRow } from './feed.ts';
 import type { DeviceSync } from './pull.ts';
 import type { Ask } from './serve.ts';
 
-/** The next one to look at: 0 – what chats name, after the place `at` in the list; 1 – the chats made before `at`, and of `chat` what follows its line `line`. */
-export type ChatsNext = [part: 0 | 1, at: number, chat: string, line: number];
+/** The next one to look at: 0 – what chats name, after the place `at` in the list; 1 – the chats made before `at`, and of `chat` what follows its line `line` through `last` (absent on older PCs). */
+export type ChatsNext = [part: 0 | 1, at: number, chat: string, line: number, last?: number];
 
 /**
  * How far the chats of the list `epoch` are on the asking PC: all its changes up to `since` – and, on the way there, up to
@@ -29,7 +29,8 @@ const NEWEST: ChatsNext = [1, Number.MAX_SAFE_INTEGER, '', 0];
 
 const isPlace = (value: unknown): value is number => Number.isSafeInteger(value) && (value as number) >= 0;
 const isNext = (value: unknown): value is ChatsNext =>
-  Array.isArray(value) && value.length === 4 && (value[0] === 0 || value[0] === 1) && isPlace(value[1]) && typeof value[2] === 'string' && isPlace(value[3]);
+  Array.isArray(value) && (value.length === 4 || (value.length === 5 && isPlace(value[4]))) &&
+  (value[0] === 0 || value[0] === 1) && isPlace(value[1]) && typeof value[2] === 'string' && isPlace(value[3]);
 
 /**
  * What an asker says of its chats, `after` being its position in this list and `epoch` the list's id for it. Undefined: nothing
@@ -50,38 +51,41 @@ export function chatsNext(sync: DeviceSync, place: ChatsPlace | undefined, after
 }
 
 /** Chats where a line or the read marks changed after a place; with none yet, all of them are looked at. */
-const CHANGED = `AND id IN (SELECT m.conversation_id FROM feed f JOIN messages m ON m.id = f.id WHERE f.kind = 'messages' AND f.gone = 0 AND f.seq > ?
-  UNION ALL SELECT id FROM feed WHERE kind = 'reads' AND gone = 0 AND seq > ?)`;
+const CHANGED = `AND id IN (SELECT m.conversation_id FROM feed f JOIN messages m ON m.id = f.id WHERE f.kind = 'messages' AND f.gone = 0 AND f.seq > ? AND f.seq <= ?
+  UNION ALL SELECT id FROM feed WHERE kind = 'reads' AND gone = 0 AND seq > ? AND seq <= ?)`;
 
 /** The lines from `next` on that changed after `since`, each with the place behind it; a chat's end is a step of its own, with its read marks if they changed. */
-export function* chatLines(db: Db, feed: Feed, since: number, next: ChatsNext, many: number): Generator<[line: Entry | undefined, next: ChatsNext]> {
-  let [part, at, chat, line] = next;
+export function* chatLines(db: Db, feed: Feed, since: number, upTo: number, next: ChatsNext, many: number): Generator<[line: Entry | undefined, next: ChatsNext]> {
+  let [part, at, chat, line, last] = next;
   // The chat it stopped in has another id or time by now (numbers/restamp.ts): the chats of that time go once more, whole.
   if (chat && !db.get('SELECT 1 FROM conversations WHERE id = ? AND created_at = ?', [chat, at])) [at, chat, line] = [at + 1, '', 0];
   while (part === 0) {
     const named = db.all<FeedRow>(
       `SELECT * FROM feed WHERE kind IN ('people', 'spaces', 'agents', 'conversations', 'tasks', 'messages') AND (kind <> 'messages' OR gone = 1)
-         AND (gone = 0 OR ? > 0) AND +seq > ? ORDER BY +seq LIMIT ?`, [since, Math.max(since, at), many]).map(entry);
+         AND (gone = 0 OR ? > 0) AND +seq > ? AND +seq <= ? ORDER BY +seq LIMIT ?`, [since, Math.max(since, at), upTo, many]).map(entry);
     for (const one of named) yield [one, [0, one.seq, '', 0]];
     if (named.length === many) at = named[many - 1].seq;
     else [part, at, chat, line] = NEWEST;
   }
   for (let older: Array<{ id: string; created_at: number }> = []; ;) {
+    // Stop at the last line the chat had when we reached it, even if a whole page arrives between answers.
+    // An edit moves a line past upTo in the feed, not in its chat: send it in place, before later lines and the read marks.
     while (chat && line < ENDED) {
+      last ??= Number(db.get<{ seq: number | null }>('SELECT MAX(seq) AS seq FROM messages WHERE conversation_id = ?', [chat])?.seq ?? 0);
       const lines = db.all<FeedRow & { place: number }>(
         `SELECT f.*, m.seq AS place FROM messages m CROSS JOIN feed f ON f.kind = 'messages' AND f.id = m.id
-          WHERE m.conversation_id = ? AND m.seq > ? AND f.seq > ? AND f.gone = 0 ORDER BY m.seq LIMIT ?`, [chat, line, since, many]);
-      for (const row of lines) yield [entry(row), [1, at, chat, (line = Number(row.place))]];
+          WHERE m.conversation_id = ? AND m.seq > ? AND m.seq <= ? AND f.seq > ? AND f.gone = 0 ORDER BY m.seq LIMIT ?`, [chat, line, last, since, many]);
+      for (const row of lines) yield [entry(row), [1, at, chat, (line = Number(row.place)), last]];
       if (lines.length === many) continue;
       line = ENDED;
       const read = feed.get('reads', chat);
-      yield [read && read.seq > since && !read.gone ? read : undefined, [1, at, chat, ENDED]];
+      yield [read && read.seq > since && read.seq <= upTo && !read.gone ? read : undefined, [1, at, chat, ENDED]];
     }
     if (!older.length) older = db.all( // many at once: there is no index in this order
       `SELECT id, created_at FROM conversations WHERE (created_at, id) < (?, ?) ${since > 0 ? CHANGED : ''} ORDER BY created_at DESC, id DESC LIMIT ?`,
-      [at, chat, ...(since > 0 ? [since, since] : []), many]);
+      [at, chat, ...(since > 0 ? [since, upTo, since, upTo] : []), many]);
     const one = older.shift();
     if (!one) return;
-    [at, chat, line] = [Number(one.created_at), one.id, 0];
+    [at, chat, line, last] = [Number(one.created_at), one.id, 0, undefined];
   }
 }

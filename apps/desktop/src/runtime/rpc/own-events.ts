@@ -105,10 +105,9 @@ export class OwnEvents {
     return active === work.active ? work : { ...work, active };
   }
 
-  /** chats.loaded, many chats in one event, for a connection of `scope`: the same object when none of them is another CEO's own. */
+  /** Apply the same rule as for individual rows, sharing the original batch when all are visible. */
   loaded(scope: ClientScope, news: EventMap['chats.loaded']): EventMap['chats.loaded'] {
-    const theirs = this.theirsFor(scope);
-    const chats = theirs ? news.chats.filter((chat) => !theirs(chat.id)) : news.chats;
+    const chats = news.chats.filter((chat) => !this.hides(scope, 'chats', 'conversation.upserted', chat));
     return chats.length === news.chats.length ? news : { chats };
   }
 

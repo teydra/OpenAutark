@@ -4,6 +4,7 @@
 
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
+import { holdChats } from '../../../src/runtime/devices/sync/chat-hold.ts';
 import { noteAgain } from '../../../src/runtime/devices/sync/chat-ref.ts';
 import { chatRefOf } from '../../../src/shared/model/chat-ref.ts';
 import { link, makePc, Net, relink, settle, unitsIn, type Pc } from './sync-net.ts';
@@ -41,6 +42,24 @@ async function twoWithAChat(person?: string): Promise<{ net: Net; a: Pc; b: Pc; 
 test('a chat takes its reference from its number and its beginning', async () => {
   const { a, id } = await twoWithAChat();
   assert.equal(refOn(a, id), chatRefOf(id, a.h.chats.get(id)!.createdAt));
+});
+
+test('a window hears of a changed reference before a removal under that reference, even while the list is held', async () => {
+  const { net, a, b, id } = await twoWithAChat();
+  updatedAlone(a, id, '9_ff');
+  updatedAlone(b, id, '1_aa');
+  const heard: string[] = [];
+  b.h.bus.on('conversation.upserted', (chat) => { if (chat.id === id) heard.push('row ' + chat.chatRef); });
+  b.h.bus.on('conversation.removed', (chat) => { if (chat.id === id) heard.push('gone ' + chat.chatRef); });
+  const release = holdChats(b.h.services, true);
+  try {
+    net.up = true;
+    relink(net);
+    await settled();
+    assert.equal(refOn(b, id), '9_ff');
+    b.h.chats.remove(id);
+  } finally { release(); }
+  assert.deepEqual(heard, ['row 9_ff', 'gone 9_ff']);
 });
 
 for (const [who, first, second] of [['the first PC', '9_ff', '1_aa'], ['the second PC', '1_aa', '9_ff']] as const) {

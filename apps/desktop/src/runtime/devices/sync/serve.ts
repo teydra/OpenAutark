@@ -112,7 +112,7 @@ export async function servePage(sync: DeviceSync, params: unknown, id: string): 
   if (place) {
     let far: ChatsPlace = { epoch, since: place.upTo, next: null };
     let looked = 0;
-    for (const [line, then] of chatLines(sync.s.db, sync.feed, place.since, place.next, sync.pageSize)) {
+    for (const [line, then] of chatLines(sync.s.db, sync.feed, place.since, place.upTo, place.next, sync.pageSize)) {
       if (line && !(place.since > 0 && line.by === id && line.seq > replay)) await add(line.kind, line.id, line);
       if (++looked < sync.pageSize && chars <= PAGE_CHARS) continue;
       far = { ...place, next: then };

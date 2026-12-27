@@ -27,7 +27,7 @@ import { TaskRepo } from '../../tasks/repo.ts';
 import { keepTheirs } from '../../tasks/changes.ts';
 import { keepHandled } from '../../tasks/timers.ts';
 import { CalendarRepo } from '../../calendar/repo.ts';
-import { chatChanged } from './chat-hold.ts';
+import { chatChanged, chatReplaced } from './chat-hold.ts';
 import { chatStands } from './deleted-chats.ts';
 import { Feed } from './feed.ts';
 import { readWaits, takeMarks } from './read-marks.ts';
@@ -185,8 +185,11 @@ const conversations: Table = {
   write: (row, { s }, existed) => {
     const { members, ...conversation } = row;
     const stays = existed && chatStands(s.db, String(row.id), row, false) === 'here'; // only its members join ours
-    const here = existed && !stays ? s.db.get<{ at: number }>('SELECT created_at AS at FROM conversations WHERE id = ?', [sqlValue(row.id)]) : undefined;
-    const later = !stays && writeChat(s.db, conversation, existed, (chat) => upsert(s.db, 'conversations', chat));
+    const here = existed && !stays ? s.db.get<{ at: number; chat_ref: string }>('SELECT created_at AS at, chat_ref FROM conversations WHERE id = ?', [sqlValue(row.id)]) : undefined;
+    const later = !stays && writeChat(s.db, conversation, existed, (chat) => {
+      upsert(s.db, 'conversations', chat);
+      if (here && here.chat_ref !== chat.chat_ref) s.db.afterCommit(() => chatReplaced(s, String(row.id)));
+    });
     if (here && Number(row.created_at) > Number(here.at)) new Feed(s.db, () => s.clock.now()).bumpChat(String(row.id));
     // A member that joins here has read what is here (its cursor is this PC's seq, never the other PC's); a read_id is
     // taken after the write (`merged.take`, rows.ts).

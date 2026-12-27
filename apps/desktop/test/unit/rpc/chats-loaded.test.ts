@@ -8,7 +8,7 @@ import assert from 'node:assert/strict';
 import type { ConversationSummary } from '../../../src/shared/model/chat.ts';
 import type { ClientScope } from '../../../src/shared/api/protocol.ts';
 import { peopleRig } from '../people/rig.ts';
-import { FIRST, pc } from './ceo-pc.ts';
+import { FIRST, MARA, OTTO, pc } from './ceo-pc.ts';
 import { PHONE, settle, TestClient } from './s1-helpers.ts';
 
 const WINDOW: ClientScope = { kind: 'owner', desktop: true, person: true };
@@ -30,6 +30,21 @@ for (const user of [1, 2] as const) {
     assert.deepEqual(ids(session), [[theirs.id, mine.id], [theirs.id]], 'an agent\'s own session hears both, as it does one by one');
   });
 }
+
+test('agent sessions see the same restricted meeting rows in a batch as one by one', async (t) => {
+  const at = pc(t, 1);
+  const meeting = at.chats.create({ agentIds: [OTTO], createdBy: 'human', lead: OTTO, settings: { meeting: 'restricted' } });
+  const chats = [at.chats.summary(meeting.id), at.chats.summary(at.mine.id)];
+  const [member, other] = await Promise.all([OTTO, MARA].map((agentId) => joins(new TestClient(at.server, { kind: 'owner', agentId }))));
+  at.bus.emit('chats.loaded', { chats });
+  for (const chat of chats) at.bus.emit('conversation.upserted', chat);
+  await settle();
+  for (const client of [member, other]) {
+    const singles = client.events('conversation.upserted').map(({ data }) => (data as ConversationSummary).id);
+    assert.deepEqual(singles, client === member ? [meeting.id, at.mine.id] : [at.mine.id]);
+    assert.deepEqual(ids(client), [singles]);
+  }
+});
 
 test('one CEO alone: the window and the phone get the whole list in one event', async (t) => {
   const at = pc(t, 1, [FIRST]);

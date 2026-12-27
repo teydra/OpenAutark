@@ -234,6 +234,36 @@ test('agents that write all the time do not hold back the other lines', async ()
   assert.equal(files(b), files(a));
 });
 
+test('a full page written between answers in the newest chat cannot starve the older chats or the other lines', async () => {
+  const { net, a, b, chats, read } = company();
+  const [oldest, , , newest] = chats;
+  read(oldest);
+  let writing = false, pages = 0, reached = false;
+  answers(a, b, { meanwhile: async (page) => {
+    if (!writing && page.chats?.next?.[2] !== newest) return;
+    if (pages >= 8) return;
+    if (!page.chats && bodies(b, oldest).length === 6) reached = true;
+    await told(net, () => {
+      if (!writing) {
+        writing = true;
+        a.h.chats.edit(a.h.chats.messages(oldest)[1].id, 'Edited during the round', 'ag_mara');
+      }
+      for (let i = 0; i < PAGE; i++) {
+        a.h.clock.advance(1_000);
+        a.h.chats.send({ conversationId: newest, authorId: 'ag_mara', authorKind: 'agent', body: `Page ${pages}, line ${i}` });
+      }
+      pages++;
+    });
+  } });
+  link(a, b);
+  await settle();
+  assert.equal(pages, 8);
+  assert.ok(reached, 'the oldest chat arrived and an ordinary page followed while the writer was still busy');
+  for (const chat of chats) assert.deepEqual(bodies(b, chat), bodies(a, chat), 'including the edit in place and the new lines');
+  assert.deepEqual(unread(b, chats), unread(a, chats));
+  assert.equal(files(b), files(a));
+});
+
 test('they go on too when the link breaks after every answer: that they are next is kept with the position', async () => {
   const { net, a, b, chats } = company();
   let breaks = true;
