@@ -19,8 +19,8 @@ export const DUE_SHOW_MS = 6_000;
 const DUE_ITEMS = 5;
 
 /** A to-do that fell due now, for whom (HUMAN_ID or a colleague's per_… id). An appointment (tasks/due.ts soon) has `lead`
- *  ("Soon" instead of "Due"), `startsAt` and `key` (calendar/noticed.ts noticeKey). */
-export interface DueItem { who: string; title: string; body: string; taskId?: string; lead?: string; startsAt?: number; key?: string }
+ *  ("Soon" instead of "Due"), `startsAt` and `key` (calendar/noticed.ts noticeKey). `last`: what the notice says at its end (tasks/tell.ts). */
+export interface DueItem { who: string; title: string; body: string; last?: string; taskId?: string; lead?: string; startsAt?: number; key?: string }
 
 /** The tag of an appointment's own notice: `soon:` and its notice key. */
 export const SOON_TAG = 'soon';
@@ -52,12 +52,14 @@ export class DueNotices {
       const items = [...kept.filter((title) => !fresh.includes(title)), ...fresh.filter((title, at) => fresh.indexOf(title) === at)].slice(-DUE_ITEMS);
       this.open.set(who, { items, until: now + DUE_SHOW_MS });
       const one = items.length === 1 ? mine[mine.length - 1] : undefined;
+      const last = mine.find((item) => item.last)?.last;
+      const body = (text: string) => [text, last].filter(Boolean).join(' · ');
       out.push({
         who,
         notice: {
           kind: 'todo', tag: DUE_TAG, closeAfterMs: DUE_SHOW_MS, route: '#/tasks',
-          ...(one ? { title: `${one.lead ?? 'Due'}: ${one.title}`, body: one.body, ...(one.taskId ? { taskId: one.taskId } : {}) }
-            : { title: `${items.length} to-dos due`, body: items.join(' · ') }),
+          ...(one ? { title: `${one.lead ?? 'Due'}: ${one.title}`, body: body(one.body), ...(one.taskId ? { taskId: one.taskId } : {}) }
+            : { title: `${items.length} to-dos due`, body: body(items.join(' · ')) }),
         },
       });
     }

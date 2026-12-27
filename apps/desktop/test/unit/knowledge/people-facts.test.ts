@@ -85,3 +85,12 @@ test('a failing or missing model writes nothing; a final line on the bus is take
   assert.equal(notes().length, 1);
   assert.equal(asked, 1, 'created and updated: once');
 });
+
+test('a line of an invite-only meeting is never noted: a company note is for everybody', async (t) => {
+  const { h, services, send, notes, facts } = world(t);
+  let asked = 0;
+  services.splitHelper = async () => { asked++; return { structured: { people: [{ name: 'Anna', relation: 'Employee', facts: ['Leaves in March'] }] }, text: '' }; };
+  h.db.run("UPDATE conversations SET settings = json_set(settings, '$.meeting', 'restricted') WHERE id = ?", [h.chat.id]);
+  assert.equal(await facts.capture(send('My mother says Anna is leaving in March')), 0);
+  assert.deepEqual([asked, notes().length], [0, 0]);
+});

@@ -67,3 +67,13 @@ export function voiceOffer(services: object, wish?: VoiceEngineId): { engine: Vo
   if (!chosen) return undefined;
   return { engine: chosen.offer.id, transport: TRANSPORT[chosen.offer.id], offer: chosen.offer };
 }
+
+/** Whether a live call can start now and, when not, why the first choice cannot; undefined: this runtime has no voice calls.
+ *  The Manager's first message (onboarding/brief.ts) and app.status (context/setup-facts.ts) offer a call only by this. */
+export function liveCallNow(services: object): { ready: boolean; why?: string } | undefined {
+  const voice = voices.get(services);
+  if (!voice) return undefined;
+  if (voiceOffer(services)) return { ready: true };
+  const why = voice.candidates()[0]?.offer.why;
+  return { ready: false, ...(why ? { why } : {}) };
+}

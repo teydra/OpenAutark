@@ -69,13 +69,18 @@ test('quota badges follow 72 → 36 on events without hover or reload', { timeou
     await page.emulateMedia({ colorScheme: scheme });
     await page.waitForTimeout(300);
     assert.equal(await page.evaluate(() => innerWidth), width, 'actual viewport width, including the phone case');
-    if (width <= 640) await page.getByRole('button', { name: 'Profile menu' }).filter({ visible: true }).click();
+    const phone = width <= 640; // the phone has no rail: the rings in its top row, and the list behind them
+    // no desktop window is under 400 px (main/window-state.ts MIN_WIDTH): a narrower one stands for a phone
+    await page.evaluate((kind) => { document.documentElement.dataset.platform = kind; }, width < 400 ? 'pwa' : 'desktop');
+    const rings = page.getByRole('button', { name: /^Plans:/ });
+    if (phone) await rings.click();
     await page.evaluate(() => window.__quotaPush(72));
-    const badge = page.locator('.usage-badge:visible').first();
-    await badge.getByText('72%', { exact: true }).waitFor();
+    const badge = page.locator(phone ? '.plan-list .plan-row' : '.usage-badge:visible').first();
+    const left = (value) => badge.getByText(phone ? `Week ${value}%` : `${value}%`, { exact: true });
+    await left(72).waitFor();
     await page.evaluate(() => window.__quotaPush(36));
-    await badge.getByText('36%', { exact: true }).waitFor();
-    assert.match(await badge.getAttribute('aria-label'), /36% weekly left/);
+    await left(36).waitFor();
+    assert.match(await (phone ? rings : badge).getAttribute('aria-label'), phone ? /36% left/ : /36% weekly left/);
     await page.screenshot({ path: path.join(shots, `${name}.png`) });
     assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= document.documentElement.clientWidth + 1));
     if (name === 'quota-light') { // B-044: the details card – shared window labels and the banked resets

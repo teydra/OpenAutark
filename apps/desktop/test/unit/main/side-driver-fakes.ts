@@ -117,13 +117,13 @@ export function pageHandlers(dbg: FakeDebugger, state: { tree: AXNode[]; human?:
 export const emptyDocument = () => ({ nodeType: 9, nodeName: '#document', backendNodeId: 1, children: [] });
 
 export interface FakeBrowser {
-  pages: Array<{ id: string; url: string; title: string }>;
+  pages: Array<{ id: string; url: string; title: string; space?: string; opener?: { agentId: string; agentName: string }; used?: boolean }>;
   /** The tab each space shows (the global pane and every chat's area show one at the same time). */
   active: Record<string, string>;
   contents: Map<string, FakeContents>;
   opened: string[];
   openers: unknown[];
-  sideTabs(space?: string): { pages: Array<{ id: string; url: string; title: string }>; active: string | null };
+  sideTabs(space?: string): { pages: Array<{ id: string; url: string; title: string; space?: string; opener?: { agentId: string; agentName: string }; used?: boolean }>; active: string | null };
   sideContents(id: string): FakeContents | undefined;
   sideOpen(url: string, opener: unknown, show?: boolean): string;
   sideClose(id: string): void;

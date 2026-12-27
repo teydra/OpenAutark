@@ -9,7 +9,7 @@ import { PC_MEMORY_FOLDER, REMOVED_FILE, USER_NOTES_FOLDER, type CompanyEntry, t
 import { LOCAL_USERS_ON } from '../../shared/model/local-user-picker.ts';
 import { companyFolder, listCompanies, loginsFolder } from './companies.ts';
 import { hasOwners } from './home-owners.ts';
-import { nameOf, owners, profileFile, used, verifiedBindings, type App, type Bound } from './person.ts';
+import { bindingFile, nameOf, owners, profileFile, used, verifiedBindings, type App, type Bound } from './person.ts';
 import { readText, statFile } from './text-doc.ts';
 
 const FILE_ID = /^[0-9a-f]{64}$/;
@@ -159,24 +159,28 @@ function homes(app: App, only?: string): Map<string, LocalHome> {
 /** On with the picker of this PC's users (shared/model/local-user-picker.ts); a test sets it. */
 export const usersApart: { on: boolean } = { on: LOCAL_USERS_ON };
 
-/** A registration that cannot be read is still somebody's. */
+/** Whether the folder of the users added here is there; throws where something else is in its place. */
+const kept = (registry: string): boolean => directory(path.dirname(registry)) && directory(registry);
+
+/** Whether this id was given to a user added here. Its folder says so: a card that is gone or cannot be read is still
+ * somebody's, although the picker cannot show them (homes). So is every id while that cannot be looked up. */
 function registered(registry: string, id: string): boolean {
-  try { return !!registration(registry, id); } catch { return true; }
+  try { return CREATED.test(id) && kept(registry) && directory(path.join(registry, id)); } catch { return true; }
 }
 
 /** Whether this PC has a registered user, so that its companies may be different users'. */
 export function severalUsers(app: App | undefined): boolean {
   if (!usersApart.on || !app?.companies) return false;
-  const root = path.join(app.companies.dir, '.profiles');
-  const registry = path.join(root, 'local');
-  try { return directory(root) && directory(registry) && readdirSync(registry).some((id) => registered(registry, id)); } catch { return true; }
+  const registry = path.join(app.companies.dir, '.profiles', 'local');
+  try { return kept(registry) && readdirSync(registry).some((id) => registered(registry, id)); } catch { return true; }
 }
 
 /**
  * This PC's companies of the user this company belongs to, itself always among them. Only a registration tells users apart:
  * a company whose profile is none, or that has no record yet, is from before there were users to choose. All of those stay
- * together, because one person's older companies can carry different profile ids (person.ts). A record that cannot be read
- * may be anybody's: that company is on its own until it can be. Both sides of a call come to the same answer.
+ * together, because one person's older companies can carry different profile ids (person.ts). A record that is there and
+ * cannot be read, or something else in the place of the folder or its record, may be anybody's: that company is on its own
+ * until it can be read. Both sides of a call come to the same answer.
  */
 export function companiesOfUser(app: App): CompanyEntry[] {
   const all = listCompanies(app);
@@ -184,21 +188,56 @@ export function companiesOfUser(app: App): CompanyEntry[] {
   const registry = path.join(app.companies!.dir, '.profiles', 'local');
   const binding = verifiedBindings(app);
   const userOf = (dataDir: string): string | undefined => {
-    try { const id = binding(dataDir)?.id; return id && registered(registry, id) ? id : ''; } catch { return undefined; }
+    try {
+      if (!statFile(dataDir)?.isDirectory()) return undefined;
+      const file = statFile(bindingFile(dataDir));
+      if (!file) return '';
+      if (!file.isFile()) return undefined;
+      const id = binding(dataDir)?.id;
+      return id && registered(registry, id) ? id : '';
+    } catch { return undefined; }
   };
   const own = userOf(app.dataDir);
   return all.filter((entry) => entry.current || (own !== undefined && userOf(companyFolder(app, entry.id)!) === own));
 }
 
-export function listLocalUsers(app: App): LocalProfile[] {
-  return Array.from(homes(app).values(), ({ profile }) => profile);
+/** Whether two profile ids are one user to the picker: ids that no registration names are, as in companiesOfUser. */
+export function oneLocalUser(app: App, a: string, b: string): boolean {
+  if (a === b || !usersApart.on || !app.companies) return a === b;
+  const registry = path.join(app.companies.dir, '.profiles', 'local');
+  return !registered(registry, a) && !registered(registry, b);
 }
+
+/** The user with this id: all of their companies, whichever of their ids those have. The profile keeps the id and a name of
+ * its own; one without a name shows the current company's, or the first there is. */
+function whole(app: App, all: Map<string, LocalHome>, id: string): LocalHome | undefined {
+  const own = all.get(id);
+  const parts = own ? Array.from(all.values()).filter(({ profile }) => oneLocalUser(app, id, profile.id)) : [];
+  if (!own || parts.length < 2) return own;
+  const listed = new Set(parts.flatMap(({ companies }) => companies.map((entry) => entry.id)));
+  return { profile: own.profile.name ? own.profile : { ...shown(parts), id }, companies: listCompanies(app).filter((entry) => listed.has(entry.id)) };
+}
+
+/** Which of one user's profiles stands for them. */
+function shown(parts: LocalHome[]): LocalProfile {
+  const named = parts.filter(({ profile }) => profile.name);
+  return (named.find(({ companies }) => companies.some((entry) => entry.current)) ?? named[0] ?? parts[0]).profile;
+}
+
+/** One row for each user. */
+export function listLocalUsers(app: App): LocalProfile[] {
+  const all = Array.from(homes(app).values());
+  return all.filter(({ profile }) => profile === shown(all.filter((other) => oneLocalUser(app, profile.id, other.profile.id)))).map(({ profile }) => profile);
+}
+
+const chosen = (home: LocalHome | undefined): LocalHome => {
+  if (!home) throw new WorkforceError('not_found', 'Choose a profile on this PC.');
+  return home;
+};
 
 /** A fresh local snapshot, not permission to open a company. Recheck the binding at that action. */
 export function openLocalUser(app: App, id: string): LocalHome {
-  const home = homes(app, id).get(id);
-  if (!home) throw new WorkforceError('not_found', 'Choose a profile on this PC.');
-  return home;
+  return chosen(usersApart.on ? whole(app, homes(app), id) : homes(app, id).get(id));
 }
 
 /** Whether the company in folder `id` here is this company's user's too (companiesOfUser). */
@@ -264,18 +303,19 @@ function selectedStore(app: App, home: LocalHome, initial: boolean): { storeId: 
   return { storeId, fresh: path.join(stores, storeId) };
 }
 
-/** For local creation only. A selection made before the first owner record must already stand on its
+/** For local creation only, and for exactly this id: a new company gets one profile and its store, also where the picker shows
+ * several ids as one user. A selection made before the first owner record must already stand on its
  * own: recording old companies cannot turn an inferred name into a choice. Publish the binding last. */
 export function withLocalUser(app: App, id: string, reserve: (owner: Owner) => string): string {
   if (!app.companies) throw unavailable();
   const { dir } = app.companies;
-  const before = openLocalUser(app, id);
+  const before = chosen(homes(app, id).get(id));
   checkProfile(before.profile.name, before.profile.photo);
   let published: string | undefined;
   try {
     if (!hasOwners(dir)) owners(app, () => {});
     return owners(app, () => {
-      const home = openLocalUser(app, id);
+      const home = chosen(homes(app, id).get(id));
       const { profile } = home;
       checkProfile(profile.name, profile.photo);
       const registered = registration(path.join(dir, '.profiles', 'local'), id);

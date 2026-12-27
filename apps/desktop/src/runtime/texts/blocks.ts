@@ -92,14 +92,16 @@ export function companyBlocks(s: RuntimeServices): TextBlock[] {
   return (Object.keys(COMPANY_TEXTS) as CompanyTextId[]).map((id) => companyBlock(s, id)).filter((block) => block.id !== 'language' || block.text);
 }
 
-/** The template is company-wide; its resolved preview, like SYSTEM.md, belongs to one agent. */
-function masterBlock(s: RuntimeServices, read = instructions(prompts(s))): NonNullable<PromptView['instructions']> {
-  const source = read.draft ?? read.layout?.source ?? DEFAULT_INSTRUCTIONS;
+/** Keep the company field independent for old editors. Only seed an agent editor with a valid inherited layout. */
+function masterBlock(s: RuntimeServices, read = instructions(prompts(s)), parent?: ReturnType<typeof instructions>): NonNullable<PromptView['instructions']> {
+  const scope = parent ? 'agent' : 'company';
+  const source = read.draft ?? read.layout?.source ?? parent?.layout?.source ?? DEFAULT_INSTRUCTIONS;
   const text = s.secrets.redact(source);
-  const problem = text === source ? read.problem : 'A secret is hidden here. Edit prompts/instructions.md on disk instead.';
+  const problem = text === source ? read.problem ?? (parent && !read.layout ? parent.problem : undefined)
+    : 'A secret is hidden here. Edit the file on disk instead.';
   return {
-    id: 'instructions', title: 'Instructions template', level: read.layout || read.problem ? 'company' : 'standard',
-    text, standard: DEFAULT_INSTRUCTIONS, levels: text === source ? ['company'] : [], ...(problem && { problem }),
+    id: 'instructions', title: 'Instructions template', level: read.layout || read.problem ? scope : parent?.layout ? 'company' : 'standard',
+    text, standard: DEFAULT_INSTRUCTIONS, levels: text === source ? [scope] : [], ...(problem && { problem }),
   };
 }
 
@@ -198,17 +200,24 @@ export function agentPrompt(s: RuntimeServices, agentId: string): PromptView {
   const set = prompts(s);
   const mode = s.modes.get(agent.mode);
   const master = instructions(set);
-  const sections = stableSections(s, set, { agent, mode, route: previewRoute(s, agent) }, master);
+  const own = instructions(set, agent.id);
+  const sections = stableSections(s, set, { agent, mode, route: previewRoute(s, agent) }, own.layout ? own : master);
   const parts = sections.map((section) => {
     const text = s.secrets.redact(section.text);
     return { name: section.name, title: (text.split('\n', 1)[0] ?? '').replace(/^#+\s*/, '').trim() || section.name, text };
   });
-  return { parts, instructions: masterBlock(s, master), blocks: agentBlocks(s, agent), values: identityValues(s, agent) };
+  return { parts, instructions: masterBlock(s, master), agentInstructions: masterBlock(s, own, master),
+    blocks: agentBlocks(s, agent), values: identityValues(s, agent) };
 }
 
 /** Writes an agent's own copy of a text (null: removed – the company's text or the standard stands for it again). */
 export function setAgentText(s: RuntimeServices, agentId: string, id: string, text: string | null): TextBlock {
   const agent = agentOf(s, agentId);
+  if (id === 'instructions') {
+    const set = prompts(s);
+    saveInstructions(set, text, agent.id);
+    return masterBlock(s, instructions(set, agent.id), instructions(set));
+  }
   const clean = cleanText(text, 'A text');
   if (id === 'how' || id === 'system') {
     const now = ownHowIWork(s.org.instructions(agent.id));

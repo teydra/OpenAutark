@@ -24,6 +24,7 @@ import { findOrCreateDirect } from '../chat/direct.ts';
 import { withoutOthers } from '../chat/own-pair.ts';
 import { isSetUp } from '../devices/connect.ts';
 import { WorkforceError } from '../../shared/errors.ts';
+import { securityOf } from '../../shared/model/system.ts';
 import { setupBrief, setupLines } from './brief.ts';
 
 export interface OnboardingDeps {
@@ -65,7 +66,7 @@ export class Onboarding {
     if (!isSetUp(s)) createCompanyRoom(s); // "Set up team again" makes no second one
     // The greeting, not meeting creation, starts the question: a standalone phone already has its meeting
     // before its first Start. Never seed the shared user setting with a question in place of a real answer.
-    s.settings.update({ onboarding: { completed: true, step: 'done', ...(guided ? { deviceSetup: true } : {}) } });
+    s.settings.update({ onboarding: { completed: true, step: 'done', ...(guided && securityOf(s.settings.get()).mode === 'trust' ? { deviceSetup: true } : {}) } }); // only the Trust AI greeting asks about the devices
     s.log.info('first run done', { managerId: manager.id, conversationId });
     return { conversationId };
   }

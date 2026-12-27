@@ -29,7 +29,7 @@ import { isDirect } from './direct.ts';
 import { LoopGuard, type LoopGuardOptions } from './loop-guard.ts';
 import { PLUGIN_ACCOUNT, pluginAccount } from './plugin-account.ts';
 import { PLUGIN_LIMITS, PluginGuard } from './plugin-guard.ts';
-import { externalMemberLabel, isPluginAuthor, pluginKey } from '../../shared/model/external-contacts.ts';
+import { externalMemberLabel, isPluginAuthor, pluginLimitKey, pluginOwner } from '../../shared/model/external-contacts.ts';
 import { isPersonMention } from './mentions.ts';
 import { GROUP_NOTE, NUDGE_MS, nudgeKey, nudgeNote, reminderHolder, topAgents } from './group-wake.ts';
 import { replyModeOf, replyModeSplit } from './reply-modes.ts';
@@ -87,11 +87,12 @@ export class DeliveryRouter {
    */
   private pluginLine(message: Message): boolean {
     const account = pluginAccount(this.s);
-    const plugin = pluginKey(message.authorId);
+    const plugin = pluginLimitKey(message.authorId);
     const full = account.full(plugin, this.s.clock.now());
     if (full) {
+      const whose = pluginOwner(message.authorId) === undefined ? 'its lines and tasks' : 'lines and tasks of that person\'s plugins';
       const most = full === 'hour' ? `${PLUGIN_ACCOUNT.perHour} times in an hour` : `${PLUGIN_ACCOUNT.perDay} times in a day`;
-      if (account.tell(plugin, message.conversationId)) this.pluginPause(message.conversationId, message.authorId, `all_${full}`, `its lines and tasks woke agents ${most}, the most they can over all chats`);
+      if (account.tell(plugin, message.conversationId)) this.pluginPause(message.conversationId, message.authorId, `all_${full}`, `${whose} woke agents ${most}, the most they can over all chats`);
       return false;
     }
     const verdict = this.plugins.pluginLine(message.conversationId, message.authorId, this.s.clock.now());
@@ -121,7 +122,7 @@ export class DeliveryRouter {
     if (message.authorKind === 'human' && message.kind === 'text') pluginAccount(this.s).release(message.conversationId, this.s.clock.now());
     const spread = () => this.spread(message, members, important, evidence);
     if (!isPluginAuthor(message.authorId)) return spread();
-    pluginAccount(this.s).counting(this.s.wakes, pluginKey(message.authorId), this.s.clock.now(), message.conversationId, spread);
+    pluginAccount(this.s).counting(this.s.wakes, pluginLimitKey(message.authorId), this.s.clock.now(), message.conversationId, spread);
   }
 
   private spread(message: Message, members: Member[], important: boolean, evidence?: WakeInitiatorEvidence): void {
