@@ -5,6 +5,8 @@
 export interface NowRow {
   kind: 'task' | 'chat';
   id: string; // the task, or the chat; a task's room has its task's id
+  chatRef?: string;
+  taskCreatedAt?: number;
   title: string;
   words: string; // one short line under it: who asks or wrote, and what
   at?: number; // a to-do's time

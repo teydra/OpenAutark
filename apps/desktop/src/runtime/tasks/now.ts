@@ -40,6 +40,7 @@ function placedRows(s: S, all = false): Placed[] {
   const dayEnd = endOfToday(now, zoneOf(s));
   const nameOf = namesOf(s);
   const chats = withoutOthers(s, s.chats.list({ threads: true }));
+  const rooms = new Map(chats.filter((chat) => chat.task).map((chat) => [chat.id, chat.chatRef]));
   const shared = new Set(chats.filter(withPeople).map((chat) => chat.id));
   const unread = new Map(chats.filter((chat) => chat.unread > 0 && listed(chat)).map((chat) => [chat.id, chat]));
   const placed: Placed[] = [];
@@ -50,6 +51,9 @@ function placedRows(s: S, all = false): Placed[] {
     unread.delete(task.id);
     const place = planned && !room ? PLANNED : placeOf(task, room, now, dayEnd);
     const row = taskRow(task, room, now, nameOf, shared.has(task.id) || isPersonId(task.createdBy));
+    row.taskCreatedAt = task.createdAt;
+    const chatRef = !task.parentId && rooms.get(task.id);
+    if (chatRef) row.chatRef = chatRef;
     if (place >= WAITS || (place === SOMETIME && !task.priority)) row.later = true;
     placed.push({ row, place, sort: (2 - task.priority) * 1e14 + (task.at ?? 9e13) });
   }
@@ -58,7 +62,7 @@ function placedRows(s: S, all = false): Placed[] {
     const title = (chat.task ? s.tasks.get(chat.id)?.title : undefined) ?? displayTitle(chat, active(chat), HUMAN_ID, nameOf);
     placed.push({
       row: {
-        kind: 'chat', id: chat.id, title: title || chat.title || 'Chat', words: lastWords(chat, nameOf), unread: chat.unread,
+        kind: 'chat', id: chat.id, chatRef: chat.chatRef, title: title || chat.title || 'Chat', words: lastWords(chat, nameOf), unread: chat.unread,
         ...(chat.importantUnread ? { important: true as const } : {}),
         ...(shared.has(chat.id) ? { people: true as const } : {}),
       },

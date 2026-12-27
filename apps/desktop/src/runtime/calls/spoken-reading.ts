@@ -23,6 +23,8 @@ export const MEANT = ['yes', 'no', 'unsure'] as const satisfies readonly SpokenM
 
 /** One place the words may be for: a chat (an agent, a group, a room) or an open task. */
 export interface SpokenPlace {
+  chatRef?: string;
+  taskCreatedAt?: number;
   kind: 'chat' | 'task';
   id: string;
   name: string;

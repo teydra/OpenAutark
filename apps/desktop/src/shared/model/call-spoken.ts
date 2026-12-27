@@ -8,7 +8,7 @@ export const END_WORD = 'mission complete';
 
 /** Where words go that are no call: a chat (an agent, a group) or an open task. `people`: somebody else than the person and
  * their agents is in it, so a locked phone, which anyone may be talking to, does not send there (another CEO: tasks/thread.ts othersRead). */
-export interface SpokenTo { kind: 'chat' | 'task'; id: string; name: string; people?: true }
+export interface SpokenTo { kind: 'chat' | 'task'; id: string; name: string; chatRef?: string; taskCreatedAt?: number; people?: true }
 /** A question back: which of these to call, join or tell (none: nobody was named). `text`: the words it is about, which the
  * phone gives back with the answer. */
 export interface SpokenAsk { action: 'call' | 'join' | 'tell'; among: string[]; text?: string }

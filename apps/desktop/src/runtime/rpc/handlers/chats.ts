@@ -256,12 +256,16 @@ export function register(table: HandlerTable): void {
   table.add('chats.thread', { ...PEOPLE, params: {
     type: 'object',
     description: 'a task\'s room – found, or made with the task\'s people (runtime/tasks/thread.ts); its id is the task\'s (rebuild tasks P6: message threads are gone).',
-    properties: { taskId: { type: 'string', maxLength: 128 } },
+    properties: { taskId: { type: 'string', maxLength: 128 }, taskCreatedAt: { type: 'integer', minimum: 0 } },
     required: ['taskId'],
     additionalProperties: false,
   } }, (params, ctx) => { // a task's room (one the caller reads – a person joins it), its id the task's
     const who = actorOf(ctx);
-    return who.summary(ctx.services.chats.summary(threadOf(ctx.services, id(input(params), 'taskId'), who.id).id));
+    const taskId = id(input(params), 'taskId');
+    if (params.taskCreatedAt !== undefined && params.taskCreatedAt !== ctx.services.tasks.get(taskId)?.createdAt) {
+      throw new WorkforceError('unavailable', 'Waiting for the task list to refresh.');
+    }
+    return who.summary(ctx.services.chats.summary(threadOf(ctx.services, taskId, who.id).id));
   });
   table.add('chats.threadNews', { ...PEOPLE, params: { type: 'object', description: 'The tasks whose room holds lines the caller has not read – the dot on a task.' } }, (_params, ctx) => threadNews(ctx.services, actorOf(ctx).id));
   table.add('chats.members', { ...PEOPLE, params: {

@@ -242,7 +242,7 @@ declare module '../api/methods.ts' {
     /** C2 ('chat'): the chat comes back into the list (archiving only hides it; its agents keep working). */
     'chats.unarchive': { params: { id: string }; result: { ok: true } };
     /** Quests 20.11.2026 ('chat'): a task's room, whose id is the task's – a part's is its top task's (one log per task, runtime/tasks/thread.ts); found, or made now. Rebuild tasks P6: no message threads. */
-    'chats.thread': { params: { taskId: string }; result: ConversationSummary };
+    'chats.thread': { params: { taskId: string; taskCreatedAt?: number }; result: ConversationSummary };
     /** Quests 20.11.2026 ('chat'): the tasks whose thread holds lines the caller has not read – the dot on a task. */
     'chats.threadNews': { params: void; result: string[] };
     /** What `settings.keep` with this time would take from the chat today: `count` messages. `offer`: the chat has no time yet and is worth asking about. */

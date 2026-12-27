@@ -1180,3 +1180,10 @@ test('words of a reply that say something stay, a call waits for no reading, and
   await wake(`Tell Thomas to send me the task list. ${END_WORD}.`, 'none here', { doubt: true }, async (ask) => { reads++; return says('tell', 'Thomas')(ask); });
   assert.equal(reads, 1);
 });
+
+test('the phone gets the identity of the chat the speaker picked', async () => {
+  const words = 'Tell the programmers I come in an hour';
+  const rooms = chats.map((chat) => ({ ...chat, chatRef: 'ref-' + chat.id }));
+  assert.deepEqual(await read({ words, places: true }, says('tell', 'Programmers'), [], rooms),
+    { kind: 'note', text: words, to: { kind: 'chat', id: 'c-dev', name: 'Programmers', chatRef: 'ref-c-dev' } });
+});

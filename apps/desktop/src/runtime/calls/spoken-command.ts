@@ -94,7 +94,9 @@ const beside = (others: readonly CallTarget[], picked: CallTarget): CallTarget[]
 };
 const ask = (action: SpokenAsk['action'], targets: readonly Pick<CallTarget, 'id' | 'name'>[], about = ''): SpokenCommand =>
   ({ kind: 'ask', action, among: targets.slice(0, ASK_NAMES).map((target) => ({ conversationId: target.id, name: target.name })), ...(about ? { text: about } : {}) });
-const toOf = ({ kind, id, name, people }: Pick<SpokenPlace, 'kind' | 'id' | 'name' | 'people'>): SpokenTo => ({ kind, id, name, ...(people ? { people } : {}) });
+const toOf = ({ kind, id, name, people, chatRef, taskCreatedAt }: SpokenTo): SpokenTo => ({
+  kind, id, name, ...(people ? { people } : {}), ...(chatRef ? { chatRef } : {}), ...(taskCreatedAt !== undefined ? { taskCreatedAt } : {}),
+});
 /** An answer to a question back: which one, yes, no, and the words around them that say nothing of their own. */
 const YES = /^(ja|jo|jep|jup|jawohl|gerne?|naturlich|yes|yeah|yep|yup|genau|richtig|right|correct|sure|absolutely|definitely|ok|okay|oui|si|certo|sim|tak|evet)$/; // no "klar" and no "claro": Clara is heard so
 const OWN: ReadonlySet<SpokenReading['want']> = new Set(['tell', 'add', 'task', 'note', 'end']); // after "Call whom?" these are a wish of their own
