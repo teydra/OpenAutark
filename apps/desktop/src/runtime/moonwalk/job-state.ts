@@ -276,7 +276,7 @@ export class JobState {
     await this.fresh();
     this.end = {
       end: 'ready', fixed: true, ...(n === undefined ? {} : { ref: n }), button,
-      answer: `I left ${label} undone: it can't be taken back, so this step is yours. Take a fresh snapshot and check what is filled in before acting.`,
+      answer: `I left ${label} undone: it can't be taken back, so this step and any that follow are still yours. Take a fresh snapshot and check what is filled in before acting.${this.page.ask ? ' If the question is gone, check the outcome before considering another press.' : ''}`,
     };
   }
 
