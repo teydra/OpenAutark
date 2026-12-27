@@ -605,25 +605,35 @@ test('a second view still asking for the size does not restart a stopped load', 
   assert.deepEqual(app.lab.asked, ['picture-1']);
 });
 
-test('a block that joined a large load retries it on one tap after a failure', async (t) => {
-  memoryIdb();
-  const app = start(t);
-  app.lab.sizes.set('picture-1', LARGE);
-  const view = app.picture({ ...picture, size: LARGE });
-  const answer = hold(app);
-  view.tap();
-  await until('first piece', () => app.lab.asked.length === 1);
-  const block = app.block('picture-1');
-  await until('it joined', () => !!block.stop());
-  app.page.render(null, view.root);
-  app.lab.gone.add('picture-1');
-  answer();
-  await until('retry offered', () => block.text().includes('Try again'));
-  app.lab.gone.clear();
-  block.tap();
-  await until('one tap gets the picture', () => !!block.image() || block.text() === 'Load picture · 9.0 MB');
-  assert.ok(block.image(), 'no second tap');
-});
+for (const lateFacts of [false, true]) {
+  test('a block that joined a large load retries it on one tap after a failure' + (lateFacts ? ' before the size arrived' : ''), async (t) => {
+    memoryIdb();
+    const app = start(t);
+    app.lab.sizes.set('picture-1', LARGE);
+    const view = app.picture({ ...picture, size: LARGE });
+    const answer = hold(app);
+    view.tap();
+    await until('first piece', () => app.lab.asked.length === 1);
+    let facts = () => undefined as void;
+    if (lateFacts) app.lab.holdFacts = new Promise((done) => { facts = done; });
+    const block = app.block('picture-1');
+    await until('it joined', () => lateFacts ? app.lab.facts.includes('picture-1') : !!block.stop());
+    app.page.render(null, view.root);
+    app.lab.gone.add('picture-1');
+    answer();
+    await until('retry offered', () => block.text().includes('Try again'));
+    app.lab.gone.clear();
+    if (lateFacts) {
+      facts();
+      await wait(0); // let the facts promise and the redraw's layout effect finish before tapping
+      assert.deepEqual(app.lab.asked, ['picture-1'], 'the size is not a tap on Try again');
+      assert.equal(app.page.loadRuns('picture-1'), false, 'no hidden load behind Try again');
+    }
+    block.tap();
+    await until('one tap gets the picture', () => !!block.image() || block.text() === 'Load picture · 9.0 MB');
+    assert.ok(block.image(), 'no second tap');
+  });
+}
 
 test('a large recording on its way can be stopped, in the voice player and on a chip, and does not start to sound later by itself', async (t) => {
   memoryIdb();
