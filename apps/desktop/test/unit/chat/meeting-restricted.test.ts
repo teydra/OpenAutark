@@ -26,7 +26,10 @@ import { turnsBetween } from '../../../src/runtime/knowledge/tagger.ts';
 import { keepLine, threadOf } from '../../../src/runtime/tasks/thread.ts';
 import { collectDigestInput } from '../../../src/runtime/router/digest-input.ts';
 import { LINE_ELSEWHERE } from '../../../src/shared/model/kept-line.ts';
-import { ORIGINS } from '../../../src/shared/model/origin.ts';
+import { ORIGINS, chatOrigin } from '../../../src/shared/model/origin.ts';
+import { SYSTEM_ID } from '../../../src/shared/ids.ts';
+import { taskTools } from '../../../src/runtime/tools/builtin/tasks.ts';
+import type { ToolContext } from '../../../src/runtime/tools/types.ts';
 
 const WORD = 'harbour';
 
@@ -255,4 +258,18 @@ test('a to-do made in an invite-only meeting carries none of its words to others
   assert.ok(![id, room, innerRoom].some((chat) => told.includes(chat)), told);
   const digest = collectDigestInput(services, 0, services.clock.now() + 1, '');
   assert.ok(!JSON.stringify(digest ?? {}).includes(WORD), JSON.stringify(digest));
+});
+
+test('a to-do typed in the room of a meeting’s to-do, raised as a security request or made by a split’s part is part of the meeting', async () => {
+  const f = await setup();
+  const { r, anna, services } = f;
+  const { id } = await r.owner.call<ConversationSummary>('chats.create', { title: 'Board', access: 'restricted', agentIds: ['ag_research'], people: [anna.person.id] });
+  const mine = { assigneeKind: 'agent' as const, assigneeId: 'ag_research', createdBy: 'ag_research' };
+  const task = services.tasks.create({ title: 'Plan', conversationId: id, ...mine });
+  const typed = services.tasks.create({ title: 'Typed', origin: chatOrigin(task.id), ...mine }); // as tasks/line.ts writes it
+  const asked = services.tasks.create({ title: 'Allow it?', assigneeKind: 'human', createdBy: SYSTEM_ID, origin: { source: 'security', label: 'Security request' } }, { askedIn: id });
+  const ctx = { agent: services.org!.get('ag_research')!, runId: 'run_part', mode: 'manager', services, signal: new AbortController().signal, status: () => {}, split: { parentConversationId: id } } as unknown as ToolContext;
+  const out = await taskTools.find((tool) => tool.name === 'tasks.save')!.run({ title: 'From a part' } as never, ctx);
+  const part = JSON.parse(String((out.content[0] as { text?: string }).text)).taskId as string;
+  for (const made of [typed.id, asked.id, part]) assert.equal(shutMeeting(services.db, made, 'ag_manager'), true, made);
 });

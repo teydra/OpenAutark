@@ -53,11 +53,20 @@ function fromChat(t: TaskServiceImpl, id: string | undefined): Origin | undefine
   return chatOrigin(id, chatTitleFor(t.s, id, HUMAN_ID));
 }
 
+/**
+ * Made in an invite-only meeting or a room that comes from one, a to-do keeps a chat of that meeting whatever woke its
+ * maker or wherever the room's own to-do came from: knowledge/acl.ts knows it by it. Elsewhere: undefined.
+ */
+function meetingOrigin(t: TaskServiceImpl, id: string | undefined): Origin | undefined {
+  if (!id || !shutMeeting(t.s.db, id)) return undefined;
+  const from = fromChat(t, id);
+  if (from?.source.startsWith('chat:') && shutMeeting(t.s.db, from.source.slice(5))) return from;
+  return chatOrigin(id, chatTitleFor(t.s, id, HUMAN_ID));
+}
+
 /** Its origin (see the header). */
 function originFor(t: TaskServiceImpl, input: CreateTaskInput & { createdBy: string }, parent: Task | undefined): Origin {
-  // Made in an invite-only meeting, it keeps that chat whatever woke its maker: knowledge/acl.ts knows it by it.
-  const meeting = input.conversationId && shutMeeting(t.s.db, input.conversationId) ? fromChat(t, input.conversationId) : undefined;
-  const known = meeting ?? cleanOrigin(input.origin) ?? fromChat(t, input.conversationId) ?? handedOn(parent?.origin);
+  const known = meetingOrigin(t, input.conversationId) ?? cleanOrigin(input.origin) ?? fromChat(t, input.conversationId) ?? handedOn(parent?.origin);
   if (known) return known;
   for (const run of runsOf(t, input.createdBy)) {
     const from = cleanOrigin(run.origin) ?? (run.taskId ? cleanOrigin(t.repo.get(run.taskId)?.origin) : undefined);

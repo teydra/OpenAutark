@@ -301,7 +301,8 @@ export class Tagger {
       if (!runner) return 0;
       const tagged = s.knowledge.memoryFiles(`agents/${agentId}`).reduce((last, rel) => Math.max(last, Number(RUNTIME_NOTE.exec(rel)?.[3] ?? 0)), 0);
       let turns = s.db.all<TurnRow>(
-        `SELECT ${TURN_COLUMNS} FROM runs WHERE agent_id = ? AND ended_at > ? AND status NOT IN ('queued', 'running') AND ${NOT_FROM_MEETING} ORDER BY ended_at, id LIMIT ?`,
+        `SELECT ${TURN_COLUMNS} FROM runs WHERE agent_id = ? AND ended_at > ? AND status NOT IN ('queued', 'running') AND ${NOT_FROM_MEETING}
+           AND (conversation_id IS NULL OR conversation_id IN (SELECT id FROM conversations)) ORDER BY ended_at, id LIMIT ?`,
         [agentId, tagged, TURN_BATCH + 1]);
       // The cursor is an end time: turns that ended in the same millisecond go together, so none is skipped.
       if (turns.length > TURN_BATCH) {

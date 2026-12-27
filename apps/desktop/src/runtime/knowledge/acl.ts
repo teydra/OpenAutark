@@ -6,7 +6,7 @@
 // Owns: that rule. Never: ranking or writing.
 
 import type { Db } from '../db/database.ts';
-import { HUMAN_ID } from '../../shared/ids.ts';
+import { HUMAN_ID, SYSTEM_ID } from '../../shared/ids.ts';
 import { keepsPrivateNotes } from '../../shared/model/agent-kind.ts';
 
 /** Branch and chat memberships of an agent. */
@@ -47,23 +47,24 @@ function mateRows(db: Db, agentId: string): MateRow[] {
 /**
  * Every chat and task that comes from a restricted meeting, each with that meeting: the meeting itself, the tasks made in
  * it, their parts and the tasks made in their rooms, at any depth (a task's room has the task's id). Only an ask's to-do
- * keeps its chat in `conversation_id`; every other one names it in `source` ('chat:<id>'), which its rooms' to-dos inherit.
+ * keeps its chat in `conversation_id`; every other one names it in `source` ('chat:<id>'), and a security request names
+ * the room that asked in its ledger (`askedIn`).
  */
 const FROM_MEETINGS = `WITH RECURSIVE held(id, meeting) AS (
     SELECT id, id FROM conversations WHERE json_extract(settings, '$.meeting') IS NOT NULL
-    UNION SELECT t.id, c.id FROM tasks t JOIN conversations c ON c.id = substr(t.source, 6)
-      WHERE t.source LIKE 'chat:%' AND json_extract(c.settings, '$.meeting') IS NOT NULL
+    UNION SELECT t.id, held.meeting FROM held JOIN tasks t ON t.source = 'chat:' || held.id
     UNION SELECT t.id, held.meeting FROM held JOIN tasks t ON t.conversation_id = held.id
-    UNION SELECT t.id, held.meeting FROM held JOIN tasks t ON t.parent_id = held.id)`;
+    UNION SELECT t.id, held.meeting FROM held JOIN tasks t ON t.parent_id = held.id
+    UNION SELECT t.id, held.meeting FROM held JOIN tasks t ON t.created_by = '${SYSTEM_ID}'
+      AND held.id = CASE WHEN json_valid(t.ledger) THEN json_extract(t.ledger, '$.askedIn') END)`;
 /** SQL: the ids of fromMeetings, for a `NOT IN (…)`. */
 export const FROM_MEETING_IDS = `${FROM_MEETINGS} SELECT id FROM held`;
 
 /**
- * SQL over `runs`: not made in a restricted meeting, one of its tasks or a part of one – for what gets written down for
- * others. A run whose chat is gone no longer says where it was, so it is left out too.
+ * SQL over `runs`: not made in a restricted meeting, one of its tasks or a part of one. A run of a deleted chat no longer
+ * says where it was: whoever writes turns down for others leaves those out too (knowledge/tagger.ts).
  */
-export const NOT_FROM_MEETING = `(conversation_id IS NULL OR conversation_id IN (SELECT id FROM conversations))
-  AND COALESCE(conversation_id, '') NOT IN (${FROM_MEETING_IDS})
+export const NOT_FROM_MEETING = `COALESCE(conversation_id, '') NOT IN (${FROM_MEETING_IDS})
   AND COALESCE(task_id, '') NOT IN (${FROM_MEETING_IDS})
   AND COALESCE(split_id, '') NOT IN (SELECT s.id FROM splits s JOIN split_groups g ON g.id = s.group_id
     WHERE g.conversation_id IN (${FROM_MEETING_IDS}) OR g.task_id IN (${FROM_MEETING_IDS}))`;
