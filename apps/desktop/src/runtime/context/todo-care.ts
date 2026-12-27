@@ -134,7 +134,7 @@ export function todoCareSection(s: TodoCareDeps, agentId: string, zone: string):
     const giver = giverOf(task);
     const from = giver === who ? 'their own' : `from ${giver === agentId ? 'me' : names.nameOf(giver)}`;
     return `- ${task.id} · ${said(task.createdBy, task.title, 80)} · for ${names.nameOf(who)} · ${from}`
-      + `${task.repeat ? ` · repeats ${task.repeat}` : ''} · open ${Math.floor((now - task.createdAt) / DAY)} days, unchanged ${Math.floor((now - touched) / DAY)}${asked ? ' · asked, no answer' : ''}`;
+      + `${task.ledger.repeat ? ` · repeats ${task.ledger.repeat}` : ''} · open ${Math.floor((now - task.createdAt) / DAY)} days, unchanged ${Math.floor((now - touched) / DAY)}${asked ? ' · asked, no answer' : ''}`;
   });
   const text = [TODO_CARE_HEADER,
     'Open to-dos of people I work for that nothing has happened on for a while. Besides what this turn is about, I look at each and keep '
