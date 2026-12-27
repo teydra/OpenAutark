@@ -56,7 +56,8 @@ const STAYS = [
   ['a list with one entry instead of a heading', chat('', '<li>Ben</li>'), CHAT, /no heading over the fields/],
   ['a second chip', chips(chip('Ben Adler') + chip('Anna Berg')), { ...PERMIT, to: 'Ben Adler' }, /does not show exactly/],
   ['a suggestion beside the chip', chips(chip('Ben Adler') + '<span>Suggestions: Anna Berg</span>'), { ...PERMIT, to: 'Ben Adler' }, /does not show exactly/],
-  ['a chip before the empty Cc field', letter('<span>Cc</span><span>Anna Berg</span><input aria-label="Cc">'), PERMIT, /beside the field "Cc"/],
+  ['a chip between the To and the empty Cc field', letter('<span>Cc</span><span>Anna Berg</span><input aria-label="Cc">'), PERMIT, /beside the field "To"/],
+  ['a chip before an empty Cc field under the text', letter('', '<span>Cc</span><span>Anna Berg</span><input aria-label="Cc">'), PERMIT, /beside the field "Cc"/],
   ['a chip after the filled To field', letter('<span>Anna Berg</span>'), PERMIT, /beside the field "To"/],
   ['an attached file', letter('', '<span>plan.pdf</span><button type="button" aria-label="Remove plan.pdf">×</button>'), PERMIT, /something that was added there/],
   ['a picture in the text', `<main><h1>Ben</h1>${editor(`${TEXT}<img alt="" width="9" height="9" src="data:image/gif;base64,R0lGODlhAQABAAAAACw=">`)}${send}</main>`, CHAT, /picture/],
@@ -113,36 +114,42 @@ const ref = (tab, name) => {
   return n;
 };
 const heard = (page) => page.evaluate(() => window.heard);
+/** Every case is tried, so one that is wrong hides none after it. */
+async function each(cases, one) {
+  const wrong = [];
+  for (const [title, ...rest] of cases) await one(...rest).catch((error) => wrong.push(`${title}: ${error.message}`));
+  assert.deepEqual(wrong, []);
+}
 
 test('the allowed press goes when the page shows exactly what was named', { timeout: 90_000 }, async (t) => {
   const { page, visit } = await open(t);
   for (const human of [false, true]) {
-    for (const [title, body, permit] of human ? GOES.slice(0, 3) : GOES) {
+    await each(human ? GOES.slice(0, 3) : GOES, async (body, permit) => {
       const tab = await visit(body + EARS, human);
       try {
         await tab.look();
-        assert.equal(await tab.do({ do: 'press', n: ref(tab, 'Send'), permit }), null, title);
-        assert.equal((await heard(page)).filter((x) => x === 'click').length, 1, title);
+        assert.equal(await tab.do({ do: 'press', n: ref(tab, 'Send'), permit }), null);
+        assert.equal((await heard(page)).filter((x) => x === 'click').length, 1);
       } finally { await tab.close(); }
-    }
+    });
   }
 });
 
 test('what is not exactly what was named never reaches the page', { timeout: 120_000 }, async (t) => {
   const { page, visit } = await open(t);
-  for (const [title, body, permit, why, { press = 'Send', before } = {}] of STAYS) {
+  await each(STAYS, async (body, permit, why, { press = 'Send', before } = {}) => {
     const tab = await visit(body.includes('id="over"') ? EARS + body : body + EARS);
     try {
       await tab.look();
       const n = ref(tab, press);
       if (before) await page.evaluate(before);
       const answer = await tab.do({ do: 'press', n, permit }).catch((error) => ({ thrown: String(error) }));
-      assert.equal(typeof answer, 'string', `${title}: ${JSON.stringify(answer)}`);
-      assert.match(answer, why, title);
-      assert.doesNotMatch(answer, /You owe me|password\.|P\.S\./, title); // a reason names no foreign text of a field
-      assert.deepEqual(await heard(page), [], title);
+      assert.equal(typeof answer, 'string', JSON.stringify(answer));
+      assert.match(answer, why, answer);
+      assert.doesNotMatch(answer, /You owe me|password\.|P\.S\./); // a reason names no foreign text of a field
+      assert.deepEqual(await heard(page), []);
     } finally { await tab.close(); }
-  }
+  });
 });
 
 test('a page that changes under the press gets no click, and the press counts as uncertain', { timeout: 60_000 }, async (t) => {
