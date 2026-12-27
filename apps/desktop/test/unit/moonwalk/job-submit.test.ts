@@ -46,9 +46,11 @@ test('the split Enter reaches the app gate as a submit on the checked field', as
   ]);
 });
 
-const long = A([F('To'), ...Array.from({ length: 10 }, (_, i) => F('Other ' + i)), B('Send')]);
+const long = A([F('To'), ...Array.from({ length: 10 }, (_, i) => F('Other ' + i)), B('Send')], {
+  misfit: ({ to }) => long.cur.items[0]!.state === `"${to}"` ? null : '"To" holds someone else',
+});
 point(7, 'a distant recipient changes while the send is checked', long, ['t 100 "Ben"\n111', 'x "end"'], {
   job: 'Send it to Ben.',
   send: permit('Send', { toField: 'To', fields: [] }),
   check: () => { long.cur.items[0]!.state = '"Anna"'; return 'final yes'; },
-}, (r) => count(r, /^(?:key Enter|pressed)/) === 0 && r.permits.length === 0 && r.unused === 'Send');
+}, (r) => count(r, /^(?:key Enter|pressed)/) === 0 && r.end === 'ready' && /"To" holds someone else/.test(r.answer) && r.unused === undefined);

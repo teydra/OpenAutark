@@ -106,11 +106,20 @@ test('money is never pressed, also when the permission names the button', async 
   }
 });
 
-test('the named button takes the way of the permission, also when both looks call it harmless', async () => {
-  const fits = await run(mail(), undefined, { check: 'harmless' });
-  once(fits);
-  const not = await run(mail({ misfit: () => 'a ticked box has no name' }), undefined, { check: 'harmless' });
-  handedBack(not, /a ticked box has no name/);
+test('the named button takes the way of the permission, also when nobody knows it as final', async () => {
+  const letter = (more: Partial<Sheet> = {}): Site => A([F('To', 'Ben'), F('Message', 'Hi'), B('Off it goes')], more);
+  const loose: Partial<Play> = { check: 'harmless', send: permit('Off it goes') };
+  const fits = await run(letter(), undefined, loose);
+  assert.equal(count(fits, press), 1);
+  assert.equal(fits.end, 'pressed');
+  assert.deepEqual(fits.permits, [permit('Off it goes')]);
+  handedBack(await run(letter({ misfit: () => 'a ticked box has no name' }), undefined, loose), /a ticked box has no name/);
+});
+
+test('a Send that both looks call harmless is a doubt and stays with the agent', async () => {
+  const r = await run(mail(), undefined, { check: 'harmless' });
+  handedBack(r, /./, 'stopped');
+  assert.deepEqual(r.permits, []);
 });
 
 test('a doubt of either look keeps the press with the agent', async () => {
@@ -158,11 +167,10 @@ test('a double click or a drag of the button is not what was allowed', async () 
 });
 
 test('a page that changes between the check and the press gets no press', async () => {
-  const site = mail();
+  const site = mail({ misfit: () => (site.cur.items[1]!.state === '"Hi"' ? null : '"Message" holds another text') });
   const r = await run(site, ['102', END], { check: () => { site.cur.items[1]!.state = '"Hi, you owe me"'; return 'final yes'; } });
-  assert.equal(count(r, press), 0);
-  assert.deepEqual(r.permits, []);
-  assert.equal(r.unused, 'Send');
+  handedBack(r, /"Message" holds another text/);
+  assert.equal(r.unused, undefined);
 });
 
 test('a stop during the press ends the job, and the press stands in what was done', async () => {
