@@ -22,6 +22,9 @@
 .account-quota { color: var(--plan, var(--secondary)); }
 .account-tier { color: var(--muted); font-size: calc(11px * var(--ui-text, 1)); font-weight: 400; }
 .account-paid { color: var(--secondary); font-size: calc(12px * var(--ui-text, 1)); }
+/* a plan without a banked reset: where its provider offers one, or that none is available (lib/limits.ts) */
+.account-reset-line { color: var(--muted); font-size: calc(12px * var(--ui-text, 1)); }
+@media (pointer: coarse) { .account-reset-line a { display: inline-flex; align-items: center; min-height: 44px; } }
 /* the rarely used parts of a plan (its models, paid extra usage) behind one native disclosure */
 .account-details { margin-top: 4px; }
 .account-details > summary { width: fit-content; color: var(--muted); font-size: calc(12px * var(--ui-text, 1)); cursor: pointer; }

@@ -6,7 +6,8 @@
 // Owns: start/ready handshake, the wire (the waiting requests, ids and deadlines are the one request/answer block,
 // shared/flow/pending.ts; each deadline from protocol.ts DEADLINE_MS – callers name only the input they plan), restart
 // after a hang or crash, a short cool-down after repeated start failures, and the helper's "the person moved the mouse
-// mid-path" as a 'conflict' with details.humanActive (B-055, HUMAN_ACTIVE), and a window over a 'path' target as one with details.covered.
+// mid-path" as a 'conflict' with details.humanActive (B-055, HUMAN_ACTIVE), and a window over a 'path' target as one with details.covered; an input into
+// Autark's own window comes back as a refusal with details.appWindow, what it would have hit (own-window.ts).
 // Einfach-Runde 2 (30.11.2026, point 9): a restart after a hang logs the op that hung, its deadline and every request still
 // waiting with its age – 41 restarts in company-2 said only {reason: 'timeout'}.
 // Sicher-Runde 19.11.2026: withGuardConfig keeps the helper's guard (Autark's windows, the allowed apps) current.
@@ -19,7 +20,7 @@ import { WINDOWS_DESKTOP_REFUSAL } from '../security/policy.ts';
 import { pendingCalls, type PendingCalls } from '../../shared/flow/pending.ts';
 import { lazy, type Lazy } from '../../shared/flow/lazy.ts';
 import { realTimers } from '../flow/timers.ts';
-import { deadlineOf, encodeRequest, errorCodeOf, HELPER_PROTOCOL, HUMAN_ACTIVE, LineDecoder, NO_PERMISSION, TARGET_COVERED, type HelperMessage, type HelperOp, type HelperReady } from './protocol.ts';
+import { APP_WINDOW, deadlineOf, encodeRequest, errorCodeOf, HELPER_PROTOCOL, HUMAN_ACTIVE, LineDecoder, NO_PERMISSION, TARGET_COVERED, type HelperMessage, type HelperOp, type HelperReady } from './protocol.ts';
 
 /** A request's options: its caller's stop, and the length of the input it plans (a path, typed text), which its deadline adds. */
 export interface CallOptions { inputMs?: number; signal?: AbortSignal }
@@ -176,9 +177,9 @@ export class WindowsHelper implements HelperClient {
     const response = message.response;
     this.process.touch();
     if (response.ok) { this.calls.answer(response.id, response.result); return; }
-    const { code, message: text, wheel } = response.error;
+    const { code, message: text, wheel, app } = response.error;
     this.calls.refuse(response.id, code === 'protected_desktop' ? new WorkforceError('forbidden', WINDOWS_DESKTOP_REFUSAL)
-      : new WorkforceError(errorCodeOf(code), text, code === HUMAN_ACTIVE ? { details: { humanActive: true, ...(wheel ? { wheel } : {}) } } : code === TARGET_COVERED ? { details: { covered: true } } : code === NO_PERMISSION ? { details: { missingRight: true } } : {}));
+      : new WorkforceError(errorCodeOf(code), text, code === HUMAN_ACTIVE ? { details: { humanActive: true, ...(wheel ? { wheel } : {}) } } : code === TARGET_COVERED ? { details: { covered: true } } : code === APP_WINDOW && app ? { details: { appWindow: app } } : code === NO_PERMISSION ? { details: { missingRight: true } } : {}));
     if (code === NO_PERMISSION && this.calls.size === 0) void this.process.stop(); // macOS answers a running process from memory: the next one sees the switch
   }
 
@@ -204,8 +205,12 @@ export class WindowsHelper implements HelperClient {
   }
 }
 
-/** What the helper's Guard holds (security/policy.ts guardConfig): Autark's process ids and the apps input may reach (null: all). */
-export interface HelperGuard { appPids: number[]; apps: string[] | null }
+/**
+ * What the helper's Guard holds (security/policy.ts guardConfig): Autark's process ids and the apps input may reach (null: all).
+ * Only where My ID is (helper-route.ts), for the Windows helper: `front` – a press also counts for the window in front;
+ * `again` – the checks run once more right before each press and each batch of keys. Left out, both are off.
+ */
+export interface HelperGuard { appPids: number[]; apps: string[] | null; front?: true; again?: true }
 
 const OPEN_GUARD = JSON.stringify({ appPids: [], apps: null });
 /** Input reaches no app: what the helper holds when the guard could not be worked out (fail closed). */

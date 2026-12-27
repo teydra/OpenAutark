@@ -11,7 +11,7 @@ import type { ClientScope } from '../../../src/shared/api/protocol.ts';
 import type { Conversation, Message } from '../../../src/shared/model/chat.ts';
 import { writeHeard } from '../../../src/runtime/calls/live/utterance.ts';
 import { noteDriven, resetDriven } from '../../../src/runtime/chat/driven-input.ts';
-import { fromOutside, useOutsideFolder } from '../../../src/runtime/computer/outside.ts';
+import { fromOutside, intoOwnWindow, useOutsideFolder } from '../../../src/runtime/computer/outside.ts';
 import type { RuntimeServices } from '../../../src/runtime/contracts.ts';
 import { Said, saidHere, SAID_MS } from '../../../src/runtime/person/said.ts';
 import { saysDigits } from '../../../src/runtime/person/said-digits.ts';
@@ -36,7 +36,7 @@ function talks(t: TestContext) {
   const from = (scope: ClientScope) => new TestClient(f.server, scope);
   const window = from(WINDOW);
   const chat = (...agentIds: string[]) => window.call<Conversation>('chats.create', { agentIds });
-  const heard = (who = 'ag_ida', digits = '47') => said.to(who, f.services as RuntimeServices, (body) => saysDigits(body, digits));
+  const heard = (who = 'ag_ida', digits = '47') => said.to(who, f.services as RuntimeServices, (body) => saysDigits(body, digits)) !== undefined;
   return { f, now, said, from, window, chat, heard };
 }
 
@@ -62,6 +62,10 @@ test('ten minutes, and not a moment longer', async (t) => {
   now.is += 1;
   assert.equal(heard(), false);
   now.is -= 2 * SAID_MS + 2; // a clock that was set back makes nothing fresh again
+  assert.equal(heard(), false);
+  await window.call('messages.send', { conversationId: id, body: '47' });
+  assert.equal(heard(), true);
+  now.is -= 1; // not by a moment either: how old the line is nobody knows then
   assert.equal(heard(), false);
 });
 
@@ -127,6 +131,20 @@ test('not while another device works this screen, nor what an agent types here',
   assert.equal(heard(), true);
 });
 
+test('not while an agent works in this very window, whatever it does there', async (t) => {
+  const { chat, heard, window } = talks(t);
+  const { id } = await chat('ag_ida');
+  const send = () => window.request('messages.send', { conversationId: id, body: '47' });
+  // It presses Send under what the person had begun to type: nothing of it was typed by the agent, so only this note knows.
+  await intoOwnWindow(async () => { assert.equal((await send()).error, undefined); });
+  assert.equal(heard(), false);
+  assert.equal((await send()).error, undefined);
+  assert.equal(heard(), false, 'a moment later');
+  useOutsideFolder(path.join(outside, String(++round)));
+  await send();
+  assert.equal(heard(), true);
+});
+
 /** A call in the chat: words somebody's microphone took. */
 function call(f: ReturnType<typeof talks>['f'], id: string, body: string, { readOn = 'dev_here', speaker, participant = 'device:pc' }: { readOn?: string | null; speaker?: string; participant?: string } = {}): Message {
   const row = { conversationId: id, body, authorId: HUMAN_ID, authorKind: 'human' as const, meta: { call: { id: 'call_1', participant, name: 'PC', ...(speaker ? { speaker } : {}) } }, ...(readOn ? { readOn } : {}) };
@@ -134,12 +152,18 @@ function call(f: ReturnType<typeof talks>['f'], id: string, body: string, { read
 }
 
 test('in a call: what this PC\'s microphone took counts, word by word too', async (t) => {
-  const { f, chat, heard } = talks(t);
+  const { f, said, now, chat, heard } = talks(t);
   const { id } = await chat('ag_ida');
   const first = call(f, id, 'it shows four');
   assert.equal(heard(), false);
   assert.equal(call(f, id, 'and seven').id, first.id);
   assert.equal(heard(), true);
+  const last = () => said.to('ag_ida', f.services as RuntimeServices, (body) => saysDigits(body, '47'))!;
+  const { at } = last();
+  last().used = true; // what the desk does with it
+  now.is += 1_000;
+  assert.equal(call(f, id, ', and hurry').id, first.id);
+  assert.deepEqual([last().used, last().at], [true, at], 'a line that goes on is the same line, as old as it was');
 });
 
 test('in a call: a phone\'s microphone, one nobody can name, and another voice do not count', async (t) => {

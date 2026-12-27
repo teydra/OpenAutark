@@ -11,6 +11,7 @@ import { syncBuiltinESMExports } from 'node:module';
 import path from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 import { replacementEnabled, RESTORE_FORMAT, RESTORE_MARKER, startupOwnership } from '../../../src/host/company-ownership.ts';
+import { isHome, USER_HOME_FILE, writeHome } from '../../../src/host/user-home.ts';
 import type { RuntimeServices } from '../../../src/runtime/contracts.ts';
 import { Db } from '../../../src/runtime/db/database.ts';
 import { migrate } from '../../../src/runtime/db/migrate.ts';
@@ -139,6 +140,22 @@ test('what Chromium holds open in the new folder stays its own: a backup leaves 
   held.close();
   assert.deepEqual(fs.readdirSync(state(c.target)), ['held.db']);
   assert.equal(same(c.target).length, 1);
+});
+
+test('a company opened from a backup never says that it is not set up yet: no such mark comes along, and one in its folder is gone before its data counts', async (t) => {
+  const c = company(t);
+  const backup = await c.backup();
+  for (const name of [USER_HOME_FILE, 'User-Home.JSON']) fs.writeFileSync(path.join(backup.path, name), '{"version":1,"user":"legacy","begin":"new"}\n');
+  await c.f.portability.restore(backup.path);
+  writeHome(c.target, { user: 'legacy', begin: 'connect' });
+  const marked: boolean[] = [];
+  const alive = dieAt(t, 'renameSync', (to) => to.endsWith('workforce.db'), () => { marked.push(isHome(c.target)); });
+  assert.throws(c.start, BackupNotOpened);
+  alive();
+  assert.deepEqual(marked, [false], 'gone before the database gets its name');
+  assert.equal(c.start(), true);
+  assert.equal(same(c.target).length, 1);
+  assert.deepEqual(fs.readdirSync(c.target).filter((name) => name.toLowerCase() === USER_HOME_FILE), []);
 });
 
 test('a backup kept read-only opens, and the new company may write its files; without its folder the start says what to do', async (t) => {

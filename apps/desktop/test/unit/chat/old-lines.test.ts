@@ -8,6 +8,7 @@ import { oldRemoved, removeOldLines, startOldLines } from '../../../src/runtime/
 import { Feed } from '../../../src/runtime/devices/sync/feed.ts';
 import { RECLAIM_NS } from '../../../src/runtime/files/references.ts';
 import { askTarget } from '../../../src/runtime/people/ask-target.ts';
+import { OLD_READ } from '../../../src/runtime/chat/conversation-repo.ts';
 import { OLD_GONE } from '../../../src/runtime/chat/lifecycle.ts';
 import { PersonTokens } from '../../../src/runtime/people/tokens.ts';
 import { threadOf } from '../../../src/runtime/tasks/thread.ts';
@@ -210,8 +211,10 @@ test('what went is noted for a phone that was away: up to a line that came late,
   readAll(h, chat.id);
   await removeOldLines(h.services);
   assert.equal(oldRemoved(h.db)[0]!.before >= gone[0]!.before, true);
+  const notes = () => h.db.all<{ ns: string }>('SELECT ns FROM kv WHERE ns IN (?, ?) ORDER BY ns', [OLD_GONE, OLD_READ]).map((row) => row.ns);
+  assert.deepEqual(notes(), [OLD_GONE, OLD_READ], 'the late line was the last one read');
   h.chats.remove(chat.id);
-  assert.deepEqual([oldRemoved(h.db), h.db.all('SELECT key FROM kv WHERE ns = ?', [OLD_GONE])], [[], []]);
+  assert.deepEqual([oldRemoved(h.db), notes()], [[], []]);
 });
 
 test('a person of the organisation sees the time of their chats and what went there, and nothing of the others', async (t) => {
