@@ -48,6 +48,7 @@ import { unmarked, withDevice, withSpeech } from './speech-meta.ts';
 import { cleanSettings } from './clean-settings.ts';
 import { withKeep } from './keep.ts';
 import { ChatLive, handedChat } from './live.ts';
+import { heldBack } from '../devices/sync/chat-hold.ts';
 import { isPersonId } from '../../shared/model/people.ts';
 import { externalMemberLabel, isPluginAuthor } from '../../shared/model/external-contacts.ts';
 import { assertKeepsAccess, joinsByPosting } from './membership-rules.ts';
@@ -327,7 +328,7 @@ export class ChatServiceImpl implements ChatService {
     const moved = this.convs.advanceRead(conversationId, memberId, seq, device);
     // F-52: a person's unread too; an agent's cursor is the third tick of the person's lines (ui/chat/receipts.ts) – the window learns it moved
     if (!moved) return;
-    this.emitConversation(conversationId);
+    if (!heldBack(this.s, conversationId)) this.emitConversation(conversationId);
     if (memberId !== HUMAN_ID && !isPersonId(memberId)) tellHad(this.s.bus, conversationId, memberId);
   }
 

@@ -1,5 +1,5 @@
 // Fest round 22.11.2026 (state, not messages): update.state – main's updater, which no method reads – is kept by the RPC
-// server (runtime/rpc/server.ts KEPT) from its start, with or without a connection (review: a restarted runtime hears
+// server (runtime/rpc/kept-events.ts) from its start, with or without a connection (review: a restarted runtime hears
 // main's replay before any port connects), and a phone's or browser's connection that joins the 'system' topic gets the
 // last one at once, so it knows after every (re)connect whether an update waits. Only the newest is kept; joining a topic
 // it already has sends nothing again; the owner's clients (the window, a CLI's `wf events system`) and a connection that
