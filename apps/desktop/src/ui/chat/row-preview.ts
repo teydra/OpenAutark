@@ -28,7 +28,9 @@ function lineText(line: Message): string {
 
 /** The row's preview line; `nameOf` gives an agent's or a plugin's name (undefined: unknown), `live` the chat header's live line. */
 export function rowPreview(chat: ConversationSummary, nameOf: (id: string) => string | undefined, live?: () => string): string {
-  const last = (!chat.unread || chat.finished ? newestNote(chat.id) : undefined) ?? newestLine(chat.id) ?? chat.last; // beside a number stands the line it counts
+  const showNote = !chat.unread || chat.finished; // beside a number stands the line it counts
+  // The phone's first screen has only the summary. A live line always wins over a saved preview.
+  const last = (showNote ? newestNote(chat.id) : undefined) ?? newestLine(chat.id) ?? (showNote ? chat.note : undefined) ?? chat.last;
   if (chat.draft) return `Draft: ${plainPreview(chat.draft, 120)}`;
   if (!last) return '';
   const call = callRecord(last); // 3.1.91: a call is one item – "Call ended · 0:48", never one of its lines
