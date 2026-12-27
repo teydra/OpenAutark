@@ -29,9 +29,9 @@ export function inventedLogin() {
   return { token, account, file: { auth_mode: 'chatgpt', OPENAI_API_KEY: null, last_refresh: new Date().toISOString(), tokens: { id_token: id, access_token: token, refresh_token: some(12), account_id: account } } };
 }
 
-/** `sentences` as in voiceStandIn, and so is `seen`. `login`: inventedLogin(). `profile`: an empty folder for the browser.
+/** `sentences` as in voiceStandIn, and so are `keep` and `seen`. `login`: inventedLogin(). `profile`: an empty folder for the browser.
  *  `turn('open' | 'login run out' | 'gone')`: how the doors behave from here on. */
-export async function liveStandIn({ sentences, WebSocketServer, login, profile, log, port = LIVE_PORT, host = '127.0.0.1' }) {
+export async function liveStandIn({ sentences, WebSocketServer, login, profile, log, keep, port = LIVE_PORT, host = '127.0.0.1' }) {
   const seen = { dictated: [], calls: [], refused: 0, asked: [] }, legs = new Map(), recognised = recogniser(sentences);
   let page, doors = 'open', no = 0;
   const allowed = (request) => request.headers.authorization === `Bearer ${login.token}` && request.headers['chatgpt-account-id'] === login.account;
@@ -83,7 +83,7 @@ export async function liveStandIn({ sentences, WebSocketServer, login, profile, 
   };
   const say = (leg, type, more = {}) => { if (leg.ws?.readyState === 1) leg.ws.send(JSON.stringify({ type, event_id: `event_${++no}`, ...more })); };
   async function said(leg, heard) {
-    const { what, one } = recognised(heard), person = { id: `turn_${++no}`, role: 'user' }, agent = { id: `turn_${++no}`, role: 'assistant' };
+    const { what: is, one } = recognised(heard), what = { ...is, file: keep?.(heard) }, person = { id: `turn_${++no}`, role: 'user' }, agent = { id: `turn_${++no}`, role: 'assistant' };
     leg.mine.sentences.push(what); log(`   the ChatGPT stand-in heard in the call: ${JSON.stringify(what)}`);
     if (!one) return;
     say(leg, 'turn.created', { turn: person });
