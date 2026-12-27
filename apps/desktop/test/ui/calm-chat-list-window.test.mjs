@@ -17,7 +17,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { _electron as electron } from 'playwright-core';
-import { connect, connectYes, startRuntime } from '../e2e/lib/runtime-client.mjs';
+import { acceptOn, connect, connectYes, startRuntime } from '../e2e/lib/runtime-client.mjs';
 import { runtimeInfo } from './lib/runtime-info.mjs';
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '..');
@@ -143,7 +143,7 @@ test('a PC that is new or was away: its chat list changes once, with the right d
   await connectYes(rpc, (await a.call('remote.state')).self.myId);
   const [request] = await until(() => a.call('remote.state').then((state) => state.incoming), (list) => list.length === 1, 'the request');
   const linked = Date.now();
-  await a.call('remote.decide', { id: request.id, accept: true });
+  await acceptOn(a, rpc, request.id);
 
   await sign(page).waitFor({ timeout: 60_000 });
   t.diagnostic(`new PC: the sign after ${Date.now() - linked} ms`);
