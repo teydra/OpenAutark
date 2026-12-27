@@ -485,7 +485,7 @@ final class TodoButton {
     private final BroadcastReceiver lockChanged = new BroadcastReceiver() {
         @Override public void onReceive(Context context, Intent intent) {
             boolean off = Intent.ACTION_SCREEN_OFF.equals(intent.getAction());
-            wakeRest.there(SystemClock.elapsedRealtime(), SystemClock.uptimeMillis(), "the screen was on"); // also a press so short that it is dark again before wakeThere looks
+            wakeRest.there(SystemClock.elapsedRealtime(), SystemClock.uptimeMillis(), "the screen was on"); // also a press so short that it is dark again before followWake looks
             if (off) micDraft = null;
             if (off || Intent.ACTION_USER_PRESENT.equals(intent.getAction())) lockSession = new Object();
             if (off) { holdCut(); closeCamera(); } // no camera behind a dark screen; a video so far stays in the draft
@@ -505,7 +505,7 @@ final class TodoButton {
             BubbleTyping.lockChanged(false);
             main.post(this::lockChoiceChanged);
         }
-        if (Hotword.KEY.equals(key) || WakeRest.KEY.equals(key) || lock) main.post(this::followWake);
+        if (Hotword.KEY.equals(key) || lock) main.post(this::followWake);
         if (HIDDEN.equals(key) && !preferences.getBoolean(HIDDEN, false)) main.post(() -> { if (root == null) sync(); }); // "Hey Autark" turned on brings it back (Hotword.flip)
         if (key != null && key.startsWith("target.")) main.post(this::refreshHead); // a call chat opened in the app or picked here
     };
@@ -611,10 +611,7 @@ final class TodoButton {
         this.sound = new BubbleSound(new File(service.getFilesDir(), BubbleSound.FOLDER));
         this.takes = new File(service.getFilesDir(), HeldAudio.FOLDER);
         this.wakeAlarm = new WakeAlarm(service, this::wakeTry); // here and not in start(), which already looks (callChanged) while it sets up
-        this.wakeSense = new WakeSense(service, main, why -> { // at once: the sensor keeps the processor on only until this returns
-            wakeRest.there(SystemClock.elapsedRealtime(), SystemClock.uptimeMillis(), why);
-            followWake();
-        });
+        this.wakeSense = new WakeSense(service, main, () -> wakeRest.activity(SystemClock.elapsedRealtime()));
         shots = new BubbleShots(service, main, new BubbleShots.Host() {
             @Override public Object goes() { return look == Look.PANEL ? new PickTarget() : shotTarget; }
             @Override public boolean take(byte[] jpeg, Object to) { return phoneShot(jpeg, (PickTarget) to); }
@@ -3097,17 +3094,8 @@ final class TodoButton {
         if (!Hotword.available(service)) return;
         quick.addView(quickRow(Hotword.row(service), this::toggleHotword, true));
         if (!Hotword.ready(service) || !Hotword.locked(service)) return; // it does not listen with the screen off anyway
-        quick.addView(quickRow(WakeRest.row(restAfter()), this::cycleRest, true));
-        if (restAfter() != WakeRest.ALWAYS) quick.addView(quickRow(WakeRest.back(wakeSense.lifts()), null, false));
-    }
-
-    /** So many minutes "Hey Autark" listens on once the screen is off and nobody is there (WakeRest). */
-    private int restAfter() { return WakeRest.after(place.getInt(WakeRest.KEY, WakeRest.USUAL)); }
-
-    /** Its row: the next time in place; the change listener follows. */
-    private void cycleRest() {
-        place.edit().putInt(WakeRest.KEY, WakeRest.next(restAfter())).apply();
-        switched();
+        quick.addView(quickRow("Sleeps after 30 minutes idle", null, false));
+        quick.addView(quickRow("Turn the screen on to resume", null, false));
     }
 
     /** The "Hey Autark" row: on or off, on the locked phone too (the owner, 24.12.2026: somebody else doing it does no harm). On
@@ -4226,7 +4214,7 @@ final class TodoButton {
      *  drawn just now), whatever is on the screen, and while the phone is locked or dark if the person switched that on too – also with no
      *  PC in reach: what is said then is kept and becomes words of the draft once one is there (hearLater; WakeWhen names what keeps it
      *  from listening). On a dark phone nobody is at it rests (WakeRest): none of the events that come by here opens a microphone or holds the
-     *  processor then, and only somebody at the phone ends it (wakeThere). Each state it reads calls it when it changes; between those
+     *  processor then, and only screen-on ends it. Each state it reads calls it when it changes; between those
      *  events WakeLook says when to look again: every 2 s while the phone is in use or something goes on, hardly
      *  ever on a dark phone where nothing happens. A state added here needs its event, or that phone stays deaf until the rare look. Each
      *  change is one line in the phone's log, and the notice says it too. */
@@ -4242,12 +4230,12 @@ final class TodoButton {
         if (micWatch.call(calling)) wakePace.free(); // a call is over: the microphone is there again
         WakeWhen state = WakeWhen.now(on, Mic.allowed(service), pc != null, place.getBoolean(HIDDEN, false), dark, darkToo, reached, micBusy());
         long seen = SystemClock.elapsedRealtime();
-        int after = restAfter();
-        String who = wakeThere(calling);
-        if (who != null) wakeRest.there(seen, SystemClock.uptimeMillis(), who);
-        boolean left = state.may() && after != WakeRest.ALWAYS && !inUse();
-        wakeSense.on(left);
-        if (left && wakeRest.rests(seen, SystemClock.uptimeMillis(), after)) state = WakeWhen.RESTS;
+        boolean interactive = inUse();
+        if (interactive) wakeRest.there(seen, SystemClock.uptimeMillis(), "the screen is on");
+        else if (calling || wakeTake || micBusy()) wakeRest.activity(seen);
+        boolean left = state.may() && !interactive;
+        if (left && wakeRest.rests(seen, SystemClock.uptimeMillis())) state = WakeWhen.RESTS;
+        wakeSense.on(left && state != WakeWhen.RESTS);
         // the switch off, a new screen-on or Autark coming to the front start the pause anew: it tries at once
         if (wakeSeenDark && !dark) wakePace.free();
         wakeSeenDark = dark;
@@ -4273,7 +4261,7 @@ final class TodoButton {
         boolean gap = opening || state == WakeWhen.BUSY || wake == null && wakePace.soon(now); // from a take's microphone to the listener's no other one is open, nor from a lost one to its next try
         boolean hold = wakePace.holds(now, reached, gap) && would;
         wakeAlarm.at(wakePace.rings(now, would && !gives)); // the listener's own microphone keeps the processor on, and the link tries by itself; without it the alarm is the way back, also during a take
-        long next = wakeLook.next(now, on || summoned && root != null, inUse() || news || calling || opening || wakeTake || micBusy(), Math.min(wakePace.due(now), left ? wakeRest.due(now, after) : Long.MAX_VALUE));
+        long next = wakeLook.next(now, on || summoned && root != null, inUse() || news || calling || opening || wakeTake || micBusy(), Math.min(wakePace.due(now), left ? wakeRest.due(now) : Long.MAX_VALUE));
         main.removeCallbacks(wakeCheck); // a listener that ended above asked for a look of its own
         if (next != WakeLook.NONE) main.postDelayed(wakeCheck, next);
         if (hold) stayAwake(next + 2 * WakeLook.CHECK_MS); else letSleep();
@@ -4304,17 +4292,6 @@ final class TodoButton {
         return !watchingLock || power == null || power.isInteractive();
     }
 
-    /** Who is at the phone, a few words for its log; null: nobody. By the state itself, not by the event that told of it: a rest that missed
-     *  its event would be deaf for good. Beside these only WakeSense, the words and the
-     *  screen's broadcasts (lockChanged) end a rest. Another app's recording and what plays are
-     *  nobody, and words kept without a PC need nobody either: what a sleeping phone leaves unheard of them is heard later (LaterTake). */
-    private String wakeThere(boolean calling) {
-        if (inUse()) return "the screen is on";
-        if (calling) return "a call";
-        if (wakeTake || micBusy()) return "Autark is in use";
-        return WakeSense.charging(service) ? "on the charger" : null;
-    }
-
     /** Something of "Hey Autark" ended or begins: a look soon, also where none was due for minutes. */
     private void lookSoon() {
         if (closed) return;
@@ -4331,7 +4308,7 @@ final class TodoButton {
         if (state == WakeWhen.OFF) return true;
         android.util.Log.i("autark", "Hey Autark: " + line);
         if (wakeLook.rare()) android.util.Log.w("autark", "Hey Autark: only the rare look found that, no event told of it");
-        KeepAlive.hears(state.notice(wakeSense.lifts()));
+        KeepAlive.hears(state.notice());
         return true;
     }
 
@@ -4439,7 +4416,7 @@ final class TodoButton {
         if (root != null && !service.dark()) wakeLight(); // under the cover the phone lies there dark
         wakeTake = true;
         wakePace.heard();
-        wakeRest.there(SystemClock.elapsedRealtime(), SystemClock.uptimeMillis(), "the words were heard");
+        wakeRest.activity(SystemClock.elapsedRealtime());
         if (dark) { wakeDictate(); return; } // by voice alone: no panel on a locked phone
         if (look != Look.PANEL || !wakePanel || writes()) wakeFrom = dodging && !place.getBoolean("tab", false) ? Look.DOT : look;
         main.postDelayed(wakeLate, WAKE_MS);

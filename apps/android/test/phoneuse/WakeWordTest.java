@@ -76,13 +76,13 @@ public final class WakeWordTest {
         check(button.contains("wakeCheck = () -> { wakeLook.byTime(); followWake(); };") && follow.contains("if (next != WakeLook.NONE) main.postDelayed(wakeCheck, next);")
                 && follow.lastIndexOf("main.removeCallbacks(wakeCheck);", follow.indexOf("main.postDelayed(wakeCheck, next)")) > follow.indexOf("wakeLook.next(")
                 && !hotword.contains("CHECK_MS"), "one next look at a time, and WakeLook says when");
-        check(follow.contains("wakeLook.next(now, on || summoned && root != null, inUse() || news || calling || opening || wakeTake || micBusy(), Math.min(wakePace.due(now), left ? wakeRest.due(now, after) : Long.MAX_VALUE));")
+        check(follow.contains("wakeLook.next(now, on || summoned && root != null, inUse() || news || calling || opening || wakeTake || micBusy(), Math.min(wakePace.due(now), left ? wakeRest.due(now) : Long.MAX_VALUE));")
                 && follow.contains("return !watchingLock || power == null || power.isInteractive();"), "rare only while nobody is at the phone and nothing is under way");
         // the screen and the lock, the switches, other recordings and the app's own hushed one
         String screen = part(button, "    private final BroadcastReceiver lockChanged", "    private final SharedPreferences.OnSharedPreferenceChangeListener lockChoice");
         check(begins.contains("new IntentFilter(Intent.ACTION_SCREEN_OFF)") && begins.contains("filter.addAction(Intent.ACTION_SCREEN_ON);") && begins.contains("filter.addAction(Intent.ACTION_USER_PRESENT);")
                 && screen.contains("main.post(() -> { sync(); opened(); });") && part(button, "    private void sync() {", "    // ---").contains("followWake();"), "event: the screen and the lock");
-        check(button.contains("if (Hotword.KEY.equals(key) || WakeRest.KEY.equals(key) || lock) main.post(this::followWake);"), "event: the switch, the choice for the locked phone and the one for the rest");
+        check(button.contains("if (Hotword.KEY.equals(key) || lock) main.post(this::followWake);"), "event: the switch and the choice for the locked phone");
         check(part(button, "        @Override public void onRecordingConfigChanged(", "\n        }").contains("followWake();") && begins.contains("registerAudioRecordingCallback(recordings, main)"),
                 "event: another app's recording, and the app's own hushed one");
         // the audio mode: a phone call or one of another app
@@ -317,20 +317,25 @@ public final class WakeWordTest {
                 && button.contains("wakeAwake.acquire(limit);") && part(button, "    private void letSleep() {", "\n    }").contains("wakeAwake.release();"),
                 "the dark phone's processor stays on only while it listens with its PC there or tries to reach it, and without one from a take's microphone, or a lost one, until the listener's is open again, which then keeps it on (neither with the bubble put away), by a time limit that outlasts the next look");
         // the rest (WakeRest): no event that comes by here may open the microphone or hold the processor in it, and none may be needed to end it
-        int rests = follow.indexOf("if (left && wakeRest.rests(seen, SystemClock.uptimeMillis(), after)) state = WakeWhen.RESTS;");
+        check(!button.contains("cycleRest") && !button.contains("hotword_rest") && button.contains("Sleeps after 30 minutes idle"),
+                "the bubble explains automatic rest instead of offering a timer");
+        int rests = follow.indexOf("if (left && wakeRest.rests(seen, SystemClock.uptimeMillis())) state = WakeWhen.RESTS;");
         check(rests > follow.indexOf("WakeWhen state = WakeWhen.now(") && rests > 0 && rests < follow.indexOf("state.may()", rests) && rests < follow.indexOf("listen();") && !WakeWhen.RESTS.may()
-                && follow.contains("boolean left = state.may() && after != WakeRest.ALWAYS && !inUse();"),
+                && follow.contains("boolean left = state.may() && !interactive;"),
                 "a rest is a state that may not listen, set before anything opens or closes the microphone");
         check(follow.contains("state != WakeWhen.HIDDEN && state != WakeWhen.RESTS;") && follow.contains("boolean hold = wakePace.holds(now, reached, gap) && would;") && follow.contains("wakePace.rings(now, would && !gives)"),
                 "a rest holds no processor and rings no alarm for the microphone that is closed on purpose");
-        String there = part(button, "    private String wakeThere(boolean calling) {", "\n    }");
-        check(follow.indexOf("if (who != null) wakeRest.there(seen, SystemClock.uptimeMillis(), who);") > 0 && follow.indexOf("wakeRest.there(") < rests
-                && there.contains("if (inUse()) ") && there.contains("if (calling) ") && there.contains("if (wakeTake || micBusy()) ") && there.contains("WakeSense.charging(service)"),
-                "the screen, a call, Autark at work and the charger end it by what they are at each look, not by an event that may be missed");
-        check(!there.contains("others()") && !there.contains("isMusicActive") && !there.contains("reaches") && !there.contains("laterRuns"), "music, another app's recording and what Autark does alone are nobody");
-        String sense = source("app/src/main/java/com/teydralab/autark/android/phoneuse/WakeSense.java").replace("\r", "");
-        check(part(button, "        this.wakeSense = new WakeSense(service, main, why -> {", "        });").contains("            followWake();\n") && !sense.contains(".post("),
-                "a lift opens the microphone before the sensor's call returns: after it the processor may sleep");
+        check(follow.contains("if (interactive) wakeRest.there(seen, SystemClock.uptimeMillis(), \"the screen is on\");")
+                && follow.indexOf("wakeRest.there(") < rests && follow.contains("else if (calling || wakeTake || micBusy()) wakeRest.activity(seen);"),
+                "only screen-on ends a rest; a call or recording can extend an active countdown");
+        String sense = source("app/src/main/java/com/teydralab/autark/android/phoneuse/WakeSense.java");
+        check(follow.indexOf("wakeSense.on(left && state != WakeWhen.RESTS);") > rests
+                && button.contains("new WakeSense(service, main, () -> wakeRest.activity(SystemClock.elapsedRealtime()))")
+                && sense.contains("sensors.unregisterListener(movement)") && sense.contains("sensors.cancelTriggerSensor")
+                && sense.contains("shake.sample(") && !sense.contains("ACTION_POWER") && !follow.contains("charging("),
+                "motion only extends a running countdown; no movement sensors at rest, no charger override");
+        check(part(button, "    private void woke() {", "\n    }").contains("wakeRest.activity(SystemClock.elapsedRealtime());"),
+                "a wake word restarts the countdown");
         quietDark(button, follow, hotword);
         withoutPc(button, follow, begins);
         // A panel mic order needs both taps and the same visible draft, not an interrupted/automatic finish.
