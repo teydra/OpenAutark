@@ -403,9 +403,8 @@ export class DeviceSync {
       }
       const answered = await chats.took(page, this.ready);
       if (moves !== this.feed.moves) { chats.news = true; continue; } // ids moved meanwhile, and this answer names the old ones: once more from the same place, the chats first again
-      const from = this.peer(id); // chats.took may have waited for ready
+      const from = this.peer(id), own = this.self()?.user; // chats.took may have waited for ready
       if (!from) return [];
-      const own = this.self()?.user;
       const failed = await this.apply(page.rows, from, position.first, answered);
       if (!current()) return []; // the run after it asks from the saved position
       if (page.rows.some((row) => row?.k === 'devices' || row?.k === ASSIGNED)) keepOne(this);
