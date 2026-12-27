@@ -188,7 +188,7 @@ export const tellTool = defineTool<Args>({
   inputSchema: {
     type: 'object',
     properties: {
-      to: { anyOf: [{ type: 'string', enum: ['origin', 'all'] }, { type: 'integer', minimum: 1, maximum: SPLIT_LIMITS.partsPerCall }], description: 'origin (from a part), a part\'s number, or all.' },
+      to: { anyOf: [{ type: 'string', enum: ['origin', 'all'] }, { type: 'integer', minimum: 1 }], description: 'origin (from a part), a part\'s number, or all.' },
       group: { type: 'string', minLength: 1, maxLength: 80, description: "Default this thread's newest group; from a part, its own." },
       text: { type: 'string', minLength: 1, maxLength: SPLIT_LIMITS.resultChars, description: `Read at its next step, or at its start; up to ${NOTE_CHARS} characters. With end from a part: the whole result.` },
       end: { type: 'string', enum: ['wake', 'quiet'], description: 'From a part: I am done, and this is how I come back. To a part: it ends now with what it has and comes back so.' },
