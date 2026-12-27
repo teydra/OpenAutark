@@ -78,13 +78,20 @@ public final class UpdateIdleTest {
         check(main.contains("private String placeNow() { return pageUp ? PhoneRoutes.place(web.getUrl()) : PhoneRoutes.opened(pendingRoute, false); }"), "while no page is up, its place is the one the next page opens at");
         String screens = between(main, "private void screenMoved() {", "\n    }\n");
         check(screens.contains("ownPlace = setup ? null : placeNow();") && screens.indexOf("ownCompany = companies.currentId();") > 0 && screens.indexOf("ownCompany = companies.currentId();") < screens.indexOf("        companies.screen(sign);\n        if (pairing"), "an agent takes the app to its screen: the person's place is kept, with its company");
-        check(screens.contains("pendingRoute = sign == null && java.util.Objects.equals(ownCompany, companies.currentId()) ? ownPlace : null;"), "back on their screen it opens only in that company");
+        check(screens.contains("pendingRoute = PhoneRoutes.restore(ownPlace, ownCompany, sign, companies.currentId());"), "back on their screen it opens only in that company");
         String change = between(main, "private void switchTo(String id) {", "\n    }\n");
         check(change.indexOf("pendingRoute = null;") > change.indexOf("if (!companies.setCurrent(id)) return;") && change.indexOf("pendingRoute = null;") < change.indexOf("open(companies.current());"), "another company never opens at a place of the one before");
         check(change.contains("if (link == null || !id.equals(link.company)) pendingRoute = null;") && change.indexOf("link.company") < change.indexOf("teardown();"), "the same company paired again keeps it (the link is still the one before)");
         String start = between(main, "private void start(Bundle state) {", "\n    }\n");
-        check(start.indexOf("pendingRoute = state == null") > start.indexOf("forgetNative(this") && start.indexOf("forgetNative(this") > 0 && start.indexOf("pendingRoute = state == null") > start.indexOf("leaveUnseen(getApplicationContext()") && start.indexOf("leaveUnseen(getApplicationContext()") > 0 && start.indexOf("pendingRoute = state == null") < start.indexOf("Runnable proceed"), "a delete that ends at the start comes first: its company's place never opens in the next one");
-        check(between(main, "protected void onSaveInstanceState(Bundle out) {", "\n    }\n").contains("companies.screen() != null ? null : placeNow();"), "Android keeps the place for the app's next start");
+        int proceed = start.indexOf("Runnable proceed");
+        int display = start.indexOf("companies.screen(AgentScreen.sign(this));", proceed);
+        int route = start.indexOf("pendingRoute = PhoneRoutes.restore(ownPlace, ownCompany, companies.screen(), companies.currentId());");
+        check(start.indexOf("forgetNative(this") > 0 && start.indexOf("forgetNative(this") < proceed
+                && start.indexOf("leaveUnseen(getApplicationContext()") > 0 && start.indexOf("leaveUnseen(getApplicationContext()") < proceed
+                && display > proceed && route > display && route < start.indexOf("open(paired)"), "after any removals and storage wipes, restore against the display and company about to open");
+        String saved = between(main, "protected void onSaveInstanceState(Bundle out) {", "\n    }\n");
+        check(saved.contains("boolean away = !started || companies.screen() != null;") && saved.contains("String place = away ? ownPlace : web == null || setup ? null : placeNow();")
+                && saved.contains("out.putString(\"company\", away ? ownCompany : companies.currentId());"), "even another recreation keeps the person's place and company together");
     }
 
     private static String read(String path) {
