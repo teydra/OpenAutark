@@ -36,6 +36,7 @@ import { isSplitThread } from '../../shared/model/splits.ts';
 import { teamNowSection } from '../idle/presence.ts';
 import { liveOf } from '../calls/live/live-wiring.ts';
 import { where, writingNowSection } from './writing-now.ts';
+import { FROM_MEETING_IDS } from '../knowledge/acl.ts';
 import { readReceiptsSection } from './read-receipts.ts';
 import { peopleListsSection } from './people-lists.ts';
 
@@ -211,10 +212,11 @@ function recentLines(services: Services, agentId: string, since: number): Row[] 
     `SELECT m.conversation_id, m.author_id, m.body, m.created_at FROM conversations c JOIN messages m ON m.conversation_id = c.id
      WHERE c.last_message_at >= ? AND c.archived_at IS NULL
        AND EXISTS (SELECT 1 FROM members mb WHERE mb.conversation_id = c.id AND mb.kind = 'human' AND mb.left_at IS NULL)
+       AND (c.id NOT IN (${FROM_MEETING_IDS}) OR EXISTS (SELECT 1 FROM members me WHERE me.conversation_id = c.id AND me.member_id = ? AND me.left_at IS NULL))
        AND m.created_at >= ? AND m.author_kind = 'agent' AND m.author_id != ? AND m.kind = 'text' AND m.silent = 0
        AND m.state = 'final' AND trim(m.body) != ''
      ORDER BY m.created_at DESC LIMIT ?`,
-    [since, since, agentId, MAX_LINES],
+    [since, agentId, since, agentId, MAX_LINES],
   );
 }
 
