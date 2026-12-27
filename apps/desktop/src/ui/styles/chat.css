@@ -47,9 +47,9 @@
 /* CEO 25.12.2026: "finished, nothing to do" – our own sign: in the list instead of the number, in the chat big alone or before its words */
 .finished-sign {
   display: inline-grid; place-items: center; flex: none; width: var(--sign); height: var(--sign); border-radius: 50%;
-  background: radial-gradient(circle at 34% 26%, #63dc92, #23a95d 58%, #158548);
+  background: var(--finished-bg);
 }
-.finished-sign svg { width: 78%; height: 78%; fill: none; stroke: #fff; stroke-width: 2.9; stroke-linecap: round; stroke-linejoin: round; }
+.finished-sign svg { width: 78%; height: 78%; fill: none; stroke: var(--finished-fg); stroke-width: 2.9; stroke-linecap: round; stroke-linejoin: round; }
 .unread-slot .finished-sign { margin-right: 3px; }
 .chat-row:has(.finished-sign) .row-time { color: var(--success); }
 .finished-line { display: flex; align-items: flex-start; gap: 9px; }
@@ -252,8 +252,8 @@ button.author-name:hover { text-decoration: underline; text-underline-offset: 2p
 .silent-marker { flex: none; opacity: .8; }
 /* CEO 25.12.2026: a silent message (SilentFold.tsx) – clear to the line its first sentence ends on, then blurred, darker, gone */
 .silent-fold { position: relative; }
-.silent-fold.folded { max-height: calc(var(--clear) + var(--fade)); overflow: clip; -webkit-mask-image: linear-gradient(#000 var(--clear), transparent); mask-image: linear-gradient(#000 var(--clear), transparent); }
-.silent-fold-blur { position: absolute; inset: var(--clear) 0 0; pointer-events: none; -webkit-backdrop-filter: blur(2.5px); backdrop-filter: blur(2.5px); -webkit-mask-image: linear-gradient(transparent, #000 70%); mask-image: linear-gradient(transparent, #000 70%); }
+.silent-fold.folded { max-height: calc(var(--clear) + var(--fade)); overflow: clip; -webkit-mask-image: var(--mask-fade-fold); mask-image: var(--mask-fade-fold); }
+.silent-fold-blur { position: absolute; inset: var(--clear) 0 0; pointer-events: none; -webkit-backdrop-filter: blur(2.5px); backdrop-filter: blur(2.5px); -webkit-mask-image: var(--mask-blur-fold); mask-image: var(--mask-blur-fold); }
 .silent-fold-open { position: absolute; inset: var(--clear) 0 0; cursor: pointer; }
 .silent-fold-more { display: inline-flex; align-items: center; gap: 5px; margin-top: 2px; padding: 2px 0; border: 0; background: none; color: var(--muted); font-size: calc(12px * var(--ui-text, 1)); cursor: pointer; }
 .silent-fold-more:hover { color: var(--text); }

@@ -11,7 +11,8 @@ import { sentenceEnd } from '../../shared/text/chat-marks.ts';
 import { focusMessage } from '../lib/shell-state.ts';
 import { Icon } from '../lib/ui.tsx';
 
-/** How far the text fades below the first sentence, and how much must be hidden below that before it folds (px: about two lines and one). */
+/** How far the text fades below the first sentence (the same px as --mask-fade-fold in styles/tokens.css), and how much must be hidden
+ *  below that before it folds (about two lines and one). */
 const FADE = 46;
 const HIDDEN_MIN = 20;
 /** Where a message without a sentence at its start (a table, a picture) folds. */
