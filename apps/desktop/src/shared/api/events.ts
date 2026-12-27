@@ -98,6 +98,8 @@ export interface EventMap {
   'link.up': { deviceId: string };
   /** Runtime only (rpc/scopes.ts): a model call of the agent has had more of the chat – the PCs linked to the one that runs it hear of it (devices/sync/notices.ts). */
   'chat.had': { conversationId: string; agentId: string };
+  /** To a phone itself (devices/phones/link.ts), never on the bus: it has another way to this PC; what went over the way before may be lost. */
+  'link.way': Record<string, never>;
   'pwa.updated': PwaState;
   'update.state': UpdateState; // forwarded from main (updater lives in main)
   /** F03 (16.11.2026): how the desktop broker's setup stands (main/broker-setup.ts, forwarded from main; 'later': the
