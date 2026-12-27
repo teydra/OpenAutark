@@ -83,9 +83,11 @@ test('a guest can turn off incoming sound before admission and adjust it during 
   await phone.locator('.meeting-grid').waitFor();
   await playback(phone, 0);
   await playback(desk, 100);
-  await until('Jo sends sound', () => received(phone), peers => peers.some(p => p.energy > 0));
+  // Chromium can receive packets without decoding for a muted player. Check energy when it plays aloud.
+  const [quiet] = await until('Jo sends packets', () => received(phone), peers => peers.length === 1 && peers[0].audio > 20);
   await button(phone, 'Turn speaker on').click();
   await playback(phone, 100);
+  await until('Mia hears Jo after unmuting', () => received(phone), peers => peers.some(p => p.energy > quiet.energy && p.audio > quiet.audio + 20));
   await slider(phone).fill('35');
   await playback(phone, 35);
   await layout(phone, 'call');
