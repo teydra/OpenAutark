@@ -15,6 +15,27 @@ import type { State, Wire } from './kinds/kind.ts';
 /** kv: the lines of the change list, from (key) to (value), that carry a chat's reference out under the version it had. */
 const AGAIN_NS = 'sync.again';
 
+const chatLine = (kind: string) => kind === 'conversations' || kind === 'messages' || kind === 'chat_notes';
+const markOf = /^chat:(\d{1,16}):([\w-]{1,512})$/;
+
+/** Between a person's own PCs only. An earlier app's removal has no identity. */
+export function removedChat(line: Entry): Pick<Wire, 'chatRef' | 'chatCreatedAt'> | undefined {
+  const match = line.gone && chatLine(line.kind) && markOf.exec(line.h);
+  if (match) return { chatRef: match[2], chatCreatedAt: Number(match[1]) };
+}
+
+/** A removal passed on to a third PC keeps its identity. If the sender knew none,
+ * keep what the delete trigger noted here or what a previous removal already said. */
+export function removedChatMark(wire: Wire, feed: Feed): string {
+  if (!chatLine(wire.k)) return '';
+  if (typeof wire.chatRef === 'string' && Number.isSafeInteger(wire.chatCreatedAt)) {
+    const mark = `chat:${wire.chatCreatedAt}:${wire.chatRef}`;
+    if (markOf.test(mark)) return mark;
+  }
+  const line = feed.get(wire.k, wire.id);
+  return line && removedChat(line) ? line.h : '';
+}
+
 /** A PC restored from a copy can start a different chat under a number another PC still uses.
  * Neither version may replace the other. Keep each one where it is, including the draft and the members.
  * A task room, by contrast, can be opened independently on both PCs. A reference derived at upgrade
@@ -23,9 +44,15 @@ const AGAIN_NS = 'sync.again';
 export function otherChat(db: Db): (wire: Wire) => boolean {
   const apart = new Set<string>();
   return ({ k, id, s: row, chatRef, chatCreatedAt }) => {
-    if (k === 'messages' || k === 'tasks') return typeof row?.conversation_id === 'string' && apart.has(row.conversation_id);
+    if (k === 'tasks' || (k === 'messages' && row)) return typeof row?.conversation_id === 'string' && apart.has(row.conversation_id);
+    if (!chatLine(k) && k !== 'reads') return false;
+    if (k === 'messages') {
+      if (!chatRef) return false;
+      const message = db.get<{ conversation_id: string }>('SELECT conversation_id FROM messages WHERE id = ?', [id]);
+      if (!message) return false;
+      id = message.conversation_id;
+    }
     const parent = k === 'conversations' && row;
-    if (!parent && k !== 'chat_notes' && k !== 'reads') return false;
     if (apart.has(id)) return true;
     if (!isStamp(id) || (!parent && !chatRef)) return false;
     const here = db.get<{ chat_ref: string; created_at: number }>('SELECT chat_ref, created_at FROM conversations WHERE id = ?', [id]);

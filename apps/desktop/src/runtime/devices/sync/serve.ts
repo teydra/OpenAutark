@@ -10,7 +10,7 @@ import { KvRepo } from '../../store/kv.ts';
 import { endedByOther } from '../../company/heard.ts';
 import { errorText } from '../basics.ts';
 import { mayHave, outgoing, reached, shapeOut, type Self } from './access.ts';
-import { goesAgain } from './chat-ref.ts';
+import { goesAgain, removedChat } from './chat-ref.ts';
 import { SHORT, withoutSetup } from './agent-setup.ts';
 import { withdrawnAt } from './employee.ts';
 import { hashState } from './apply.ts';
@@ -101,6 +101,8 @@ export async function servePage(sync: DeviceSync, params: unknown, id: string): 
       return;
     }
     if (!wire) return;
+    // Even non-members can receive a removal. Only the same person's PCs get the reference.
+    if (!wire.s && peer.device.kind === 'pc' && peer.user.n === self.user.n) Object.assign(wire, removedChat(line));
     for (const due of outgoing(sync.s, wire, self, peer)) {
       const one = phone ? phone.give(due) : due;
       if (!one || !mayHave(sync.s, one, self, peer)) continue;
@@ -186,7 +188,7 @@ function noteHas(sync: DeviceSync, peer: Peer, after: number): number {
 export async function wireOf(sync: DeviceSync, line: Entry): Promise<Wire | undefined> {
   const kind = sync.kinds.get(line.kind);
   if (!kind) return undefined;
-  const chat = line.kind === 'reads' || line.kind === 'chat_notes'
+  const chat = !line.gone && (line.kind === 'reads' || line.kind === 'chat_notes')
     ? sync.s.db.get<{ chatRef: string; chatCreatedAt: number }>('SELECT chat_ref AS chatRef, created_at AS chatCreatedAt FROM conversations WHERE id = ?', [line.id]) : undefined;
   const state = line.gone && !kind.removal ? null : (await kind.read(line.id)) ?? null;
   if (!state && !line.gone && !(kind.retract && kind.has(line.id))) return undefined;

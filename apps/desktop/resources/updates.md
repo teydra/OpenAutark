@@ -7,6 +7,7 @@ here before it ships (the release check looks for it). A beta version (X.Y.Z-bet
 one after it names what came since its last beta, for who skips the betas reads their sections too.
 
 ## 0.3.76-beta.11
+- If restoring a PC leaves two different chats with the same number, each PC now keeps its own chat and draft. Update all your PCs. Check both PCs for messages: this does not combine the histories or recover anything already lost.
 - Messages waiting on the phone and unfinished meeting recordings stay with their original chat when its number changes. Update both the phone and the PC. If an older item has only a number, it stays on the device. Check the phone's outbox or the recording PC's company data folder under `recordings`. Confirm the chat with the person before sending a new message or sharing the saved sound. Tested with simulated moves and restarts, not on a real phone.
 - Installer downloads (16.1.16): when no update is available, the Windows updater can remove a second copy of the installer after a day. It checks both copies against the download record and keeps the one used for future updates. Nothing to repair.
 - Keep messages: in beta.10 an expiring message could take its file with it before another PC had fetched it. Expiry now removes the message, not the stored file. Update each PC that holds a copy.

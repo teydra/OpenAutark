@@ -24,7 +24,7 @@ export interface Wire {
   o?: string;
   /** A company PC relaying an agent tracks and withholds copies missing their setup. */
   agentSetup?: true;
-  /** A read mark or note can arrive separately from its chat. Not part of the stored row. */
+  /** A read mark, note or removal can arrive separately from its chat. Not part of the stored row. */
   chatRef?: string;
   chatCreatedAt?: number;
   /** Between a member's own devices, about a company's first meeting: true – the person's own company's, false – the employer's (own-room.ts). */

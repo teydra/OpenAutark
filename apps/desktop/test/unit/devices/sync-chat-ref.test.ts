@@ -187,7 +187,7 @@ for (const gap of [0, 1_000]) test(`a restored PC gives a second chat the same n
     const chat = pc.h.chats.create({ id, title, agentIds: [], createdBy: 'human' });
     pc.h.db.run("INSERT INTO people (id, name, status, created_at, updated_at) VALUES (?, ?, 'active', 0, 0)", [person, title]);
     pc.h.chats.setMembers(id, { add: [person] }, 'human', { quiet: true });
-    const line = say(pc, id, title);
+    const line = pc.h.chats.send({ conversationId: id, authorId: 'human', authorKind: 'human', body: title, clientId: 'same offline number' });
     const parent = await pc.sync.core.itemOf('conversations', id);
     const child = await pc.sync.core.itemOf('messages', line.id);
     assert.ok(parent && child);
@@ -210,6 +210,12 @@ for (const gap of [0, 1_000]) test(`a restored PC gives a second chat the same n
   const replies = [await b.sync.receive(newer(second), a.id), await a.sync.receive(newer(first), b.id), await c.sync.receive(newer(first), b.id)];
   // A note or a read mark may arrive separately from the chat on a later page.
   await b.sync.receive([{ ...second.note, l: second.note.l + 200 }], a.id);
+  assert.equal(first.rows[1].id, second.rows[1].id, 'even the line number was given out twice');
+  b.h.db.run("UPDATE members SET read_seq = 0 WHERE conversation_id = ? AND member_id = 'human'", [id]);
+  const read = await a.sync.core.itemOf('reads', id);
+  assert.ok(read);
+  await b.sync.receive([{ ...read, l: read.l + 200 }], a.id);
+  assert.equal(b.h.chats.members(id).find(m => m.memberId === 'human')!.readSeq, 0);
   const check = (pc: Pc, chat: typeof first, draft: string) => {
     assert.equal(getNotes(pc.h.services, id).text, chat.title);
     assert.equal(refOn(pc, id), chat.ref);
@@ -230,6 +236,24 @@ for (const gap of [0, 1_000]) test(`a restored PC gives a second chat the same n
   await settled();
   for (const [pc, chat, draft] of pcs) check(pc, chat, draft);
   assert.deepEqual(replies, [[], [], []], 'a different chat never turns into this one by retrying');
+  // Try both a direct removal (with a cascade) and going through C after a restart.
+  if (gap) {
+    net.part(a, b);
+    net.up = false;
+    await a.h.chats.removeMessage(second.rows[1].id, 'human');
+    a.restart();
+    net.up = true;
+    relink(net);
+    await settled();
+    assert.deepEqual(said(c, id), []);
+    check(b, first, 'First draft');
+  }
+  net.calls.length = 0;
+  a.h.chats.remove(id);
+  await settled();
+  assert.equal(c.h.chats.get(id), undefined);
+  if (gap) assert.ok(net.calls.some(call => call.method === 'rows' && call.from === c.id && call.to === b.id && unitsIn(call, 'conversations').includes(null)));
+  check(b, first, 'First draft');
 });
 
 test('a shared note written during an upgrade reaches the PC that kept the original reference first', async () => {
