@@ -1099,8 +1099,8 @@ rewords every scheduled message – an agent's too, still posted under its name 
   "# Where I am" splits into `whereSection` (the PC and companies) and `aroundSection` (identifiers and security rules).
   Selected folders, domains and apps stay apart as quoted data. "# Who and what is here" (`companySection`: people and agents,
   devices, folders, sign-ins, what needs a look, connected apps), "# Models"
-  (`setup-facts.ts modelsTable`; "–" where nothing is measured; 2.1.100: behind a name what the model takes on the route its turn runs, where
-  that is not the usual text and images – "hears audio", "text only", `models/hears.ts inputsTag`; `models.list` says the same), "Now: …",
+  (`setup-facts.ts modelsTable`; "–" where nothing is measured; its column "takes in" says what reaches the model beside text on the
+  route its turn runs, `models/hears.ts takesIn`; `models.list` says the same, and no feed text does), "Now: …",
   working nearby (`work-presence/*`: who else touches the same files), "## My chats", splits, and
   (Quests-Runde 20.11.2026, `context/quest-text.ts`, §4.3) "## My quests" without a cap, "## My calendar" (§4.1), the turn's own work as
   "## Current quest" or "## Current to-do", and "## Related open work" for a person's new line. The setup checklist
@@ -1731,8 +1731,8 @@ the gate (`acp/turn.ts`). Flags apply from the next turn.
   A new version has a description from the day it appears, any other model once a test has rated it, and nobody writes one (24.12.2026); one
   that `baseOf` cannot tell from another (a dated snapshot, a "Max" at the end) has none, and no text names it. The feed below carries a text per
   model (`notes`, `Priors.noteOf`), made by the rules of `scripts/model-priors/about.mts` from the model table's scores, people's
-  blind votes (Design Arena, Arena), what its API takes and the list prices – what it is for, its inputs, how its price compares,
-  strong and weak areas. No AI and no stranger's sentence in it, as it goes into every prompt. Where the feed
+  blind votes (Design Arena, Arena) and the list prices – what it is for, how its price compares, strong and weak areas; what
+  reaches it depends on its route and has its own column (`models/hears.ts`). No AI and no stranger's sentence in it, as it goes into every prompt. Where the feed
   has none, `catalog-merge.ts` `noteFor` takes the keyless OpenRouter list (`models/price-feed.ts`, at most every 6 h: release day,
   one sentence) and the predecessor's text. A `note` in `resources/model-priors.json` says only what a thing is (a local model, an
   auto route, an embedding), never how good; its `smarts` and `strengths` are still our own numbers, for the automatic choice only.

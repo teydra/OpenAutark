@@ -29,9 +29,9 @@
    "minApp": "0.3.69"
   },
   "prompts/models.md": {
-   "v": 6,
-   "sha256": "407317f8268c5f13023939d1b1cd93d2840fe4f28f23d7c2b281d567b8e6c71d",
-   "minApp": "0.3.76-beta.8"
+   "v": 7,
+   "sha256": "6bf191b379cdeb9b4bd3c29e5c13d334583840835aeb03664e7d26ed8d94ad4d",
+   "minApp": "0.3.76-beta.11"
   },
   "prompts/onboarding.md": {
    "v": 22,
@@ -357,12 +357,14 @@
    ]
   },
   "skills/autark/models-and-providers.md": {
-   "v": 6,
-   "sha256": "42474cb66f83432fae0fb98ae8e06bd974423ca8ea9f9b50ce79ba88e6d52060",
+   "v": 7,
+   "sha256": "c639428a90a4ae87457a77bf29e12a30fcc9bfe194cfc056692f492888e8d84d",
    "minApp": "0.3.76",
    "uses": [
     "accounts.update",
     "app.status",
+    "chat.read",
+    "chat.send",
     "knowledge.find",
     "media.listen",
     "media.speak",
