@@ -4,8 +4,9 @@
 // notification of category "call" or with a CallStyle type; Autark's own and missed-call notices are none. Without that type a
 // running time counts as answered, a full-screen request as ringing, anything else still going on as active. A notice without
 // category and type under the key of a dialer's call seen ringing is still that call (a system dialer before CallStyle posts such).
-// Another caller ringing under the same key is another call. A call that rang during another one keeps its buttons only while the
-// notice names its own caller; once the notice names the first caller again, it has ended.
+// Another caller ringing under the same key is another call. A running call keeps its buttons only while the notice names its own
+// caller; one that rang during another call has ended once the notice names the first caller again. Two callers shown with the same
+// name under one key cannot be told apart.
 // Never: imports Android, reads a notification that is no call, or keeps anything on disk.
 package com.teydralab.autark.android;
 
@@ -147,9 +148,10 @@ final class CallWatchRule {
             if (before.caller == null) before.caller = named;
             else other = !named.equals(before.caller);
         }
-        if (before != null && before.over != null && state.equals(ACTIVE)) {
-            // It rang during another call: the notice may be that one's again, and then so are its buttons.
-            boolean its = named != null && named.equals(before.caller), first = named != null && named.equals(before.over);
+        if (before != null && state.equals(ACTIVE)) {
+            // The notice may have become another call's under the same key (the call it rang during, one added or swapped to),
+            // and then so are its buttons.
+            boolean its = named != null && named.equals(before.caller), first = before.over != null && named != null && named.equals(before.over);
             if (first && !its) return removed(seen.key);
             if (its && !first) unsure.remove(seen.key);
             else unsure.add(seen.key);

@@ -5,7 +5,7 @@
 // on a call without its person's tap.
 
 import { randomBytes } from 'node:crypto';
-import { APP_CALL_ACTIONS, type AppCallAction, type AppCallReport, type AppCallResult, type AppCallRule, type AppCallSource } from '../../../shared/model/app-calls.ts';
+import { APP_CALL_ACTIONS, APP_CALL_ACTS, type AppCallAction, type AppCallReport, type AppCallResult, type AppCallRule, type AppCallSource } from '../../../shared/model/app-calls.ts';
 import type { Timers } from '../../../shared/flow/timers.ts';
 import { HUMAN_ID } from '../../../shared/ids.ts';
 import { WorkforceError } from '../../../shared/errors.ts';
@@ -33,7 +33,7 @@ function sourceKind(app: string): AppCallSource['kind'] {
   return app === 'com.discord' ? 'discord' : 'other';
 }
 
-interface OpenCall { call: string; personId: string; meetingId: string; phone: string; state: 'ringing' | 'active'; startedAt: number; can?: AppCallAction[] }
+interface OpenCall { call: string; personId: string; meetingId: string; phone: string; state: 'ringing' | 'active'; startedAt: number; can?: AppCallAction[]; rebound?: true }
 
 export class AppCallMeetings {
   private timer: unknown;
@@ -64,9 +64,10 @@ export class AppCallMeetings {
       if (report.state === 'ringing') { // the next call under the same key: the one before is over
         this.close(id, open, 'Call ended.');
         open = undefined;
-      } else { // the phone app started anew during this call
-        open = { ...open, call: report.call };
+      } else { // the phone app started anew: whether it is still this call is not certain, so no button is offered any more
+        open = { ...open, call: report.call, can: undefined, rebound: true };
         kv.set(NS, id, open, this.s.clock.now());
+        this.showCan(open, []);
       }
     }
     if (open) {
@@ -104,7 +105,7 @@ export class AppCallMeetings {
   /** Asks the phone what it can do with the call now. Without an answer (an older app, no link) the meeting offers nothing. */
   private learn(id: string): void {
     const open = new KvRepo(this.s.db).get<OpenCall>(NS, id);
-    if (!open?.call.startsWith(APP_CALL_ACTS)) return;
+    if (!open?.call.startsWith(APP_CALL_ACTS) || open.rebound) return;
     void Promise.resolve()
       .then(() => this.ask(id, open, 'can'))
       .then((answer) => {
@@ -117,11 +118,16 @@ export class AppCallMeetings {
   private offer(id: string, asked: OpenCall, can: AppCallAction[]): void {
     const kv = new KvRepo(this.s.db);
     const open = kv.get<OpenCall>(NS, id);
-    if (!open || open.meetingId !== asked.meetingId || open.state !== asked.state) return; // a later question has the answer
+    if (!open || open.meetingId !== asked.meetingId || open.call !== asked.call || open.state !== asked.state) return; // a later question has the answer
     if (!this.standing(open.meetingId) || String(open.can ?? '') === String(can)) return;
     kv.set(NS, id, { ...open, can }, this.s.clock.now());
-    const source = this.s.chats.get(open.meetingId)?.settings.source;
-    if (source) this.s.chats.update(open.meetingId, { settings: { source: { ...source, can } } }, open.personId);
+    this.showCan(open, can);
+  }
+
+  private showCan(open: OpenCall, can: AppCallAction[]): void {
+    const chat = this.s.chats.get(open.meetingId);
+    const source = chat?.settings.source;
+    if (chat && !chat.archivedAt && source && String(source.can ?? '') !== String(can)) this.s.chats.update(open.meetingId, { settings: { source: { ...source, can } } }, open.personId);
   }
 
   /** The phone shows these calls now: the other open ones of that phone ended without a report. */
