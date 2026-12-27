@@ -1,4 +1,4 @@
-// When the change list looks through what is no table (pull.ts look): once as the sync starts and once more after a link
+// When the change list looks through what is no table (pull.ts look): once as the sync starts and once more after a PC link
 // came up, for what was saved without an event. One look runs at a time and at most one waits behind it: that one begins
 // after all who asked for it, so it finds for each of them what a look of their own would have found.
 // A look that stays at one kind for long says which one in the log while it still stands there – the other PCs wait for it,
