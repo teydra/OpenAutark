@@ -337,6 +337,23 @@ test('gap 5: Mute pressed while the live voice connects holds when that voice do
   assert.deepEqual([voiceSessions.peek().length, muted(), p.left], [1, [true], []]);
 });
 
+test('7.1.38: the older realtime voice does not connect: the page shows Connecting, never Join, until the conversation has the call', async (t) => {
+  const p = phone(t);
+  const microphone = Promise.withResolvers<void>();
+  const started = startCall(CHAT, undefined, older(p, microphone.promise).deps);
+  await flush();
+  assert.equal(realtimeChat.peek(), CHAT, 'connecting');
+  const shown: boolean[] = [];
+  t.after(effect(() => { shown.push(talking(CHAT)); }));
+  microphone.reject(new Error('The microphone is busy.'));
+  await flush();
+  assert.equal(p.mics.length, 1, 'the conversation takes the call');
+  assert.deepEqual([realtimeChat.peek(), legConnecting(CHAT), talking(NEXT)], [null, true, false]);
+  p.mics[0]!.resolve();
+  await started;
+  assert.deepEqual([[...new Set(shown)], legConnecting(CHAT), voiceSessions.peek().length, p.left], [[true], false, 1, []]);
+});
+
 test('a start that ends without any voice leaves nothing muted; the Mute of another start on its way stays', async (t) => {
   const p = phone(t);
   p.refuse('calls.voiceOffer');
