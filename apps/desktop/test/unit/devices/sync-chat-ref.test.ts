@@ -4,6 +4,7 @@
 
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
+import { threadOf } from '../../../src/runtime/tasks/thread.ts';
 import { holdChats } from '../../../src/runtime/devices/sync/chat-hold.ts';
 import { getNotes, saveNotes } from '../../../src/runtime/notes/store.ts';
 import { noteAgain } from '../../../src/runtime/devices/sync/chat-ref.ts';
@@ -267,4 +268,81 @@ test('a shared note written during an upgrade reaches the PC that kept the origi
   assert.deepEqual(await a.sync.receive([parent, note], b.id), []);
   assert.equal(refOn(a, id), ref);
   assert.equal(getNotes(a.h.services, id).text, 'New address');
+});
+
+test('a chat and a task room with the same restored number never exchange drafts or become one task', async () => {
+  const net = new Net();
+  const a = makePc(net, 'dev_a'), b = makePc(net, 'dev_b');
+  joinToday(a, b);
+  await settled();
+  net.up = false;
+  const task = b.h.tasks.create({ title: 'Paint', assigneeKind: 'human', createdBy: 'human' });
+  const id = task.id;
+  assert.match(id, /^1\.2\./);
+  const plain = a.h.chats.create({ id, title: 'Garden', agentIds: [], createdBy: 'human' });
+  write(a, id, 'Plant');
+  const parent = await a.sync.core.itemOf('conversations', id);
+  const unopened = await b.sync.core.itemOf('tasks', id);
+  assert.ok(parent && unopened);
+  await b.sync.receive([parent], a.id);
+  await a.sync.receive([unopened], b.id);
+  assert.equal(b.h.chats.get(id), undefined);
+  assert.equal(a.h.tasks.get(id), undefined);
+  const room = threadOf(b.h.services, id);
+  write(b, id, 'Brush');
+  const other = await b.sync.core.itemOf('conversations', id);
+  const todo = await b.sync.core.itemOf('tasks', id);
+  assert.ok(other && todo);
+  await b.sync.receive([{ ...parent, l: parent.l + 100 }], a.id);
+  await a.sync.receive([{ ...other, l: other.l + 100 }], b.id);
+  await a.sync.receive([todo], b.id);
+  const check = () => {
+    assert.equal(refOn(b, id), room.chatRef);
+    assert.equal(refOn(a, id), plain.chatRef);
+    assert.equal(a.h.tasks.get(id), undefined);
+    assert.equal(threadOf(b.h.services, id).chatRef, room.chatRef);
+    assert.equal(draftOn(a, id)?.text, 'Plant');
+    assert.equal(draftOn(b, id)?.text, 'Brush');
+  };
+  check();
+  a.restart();
+  b.restart();
+  net.up = true;
+  relink(net);
+  await settled();
+  check();
+  net.calls.length = 0;
+  a.h.chats.remove(id);
+  await settled();
+  assert.ok(net.calls.some(call => call.method === 'rows' && call.to === b.id && unitsIn(call, 'conversations').includes(null)));
+  assert.equal(refOn(b, id), room.chatRef);
+  assert.equal(draftOn(b, id)?.text, 'Brush');
+});
+
+test('two PCs can still open the same task separately, and a third can get its room before the task', async () => {
+  const net = new Net();
+  const a = makePc(net, 'dev_a'), b = makePc(net, 'dev_b'), c = makePc(net, 'dev_c');
+  joinToday(a, b);
+  link(b, c);
+  await settled();
+  net.up = false;
+  const { id } = b.h.tasks.create({ title: 'Paint', assigneeKind: 'human', createdBy: 'human' });
+  const task = await b.sync.core.itemOf('tasks', id);
+  assert.ok(task);
+  await a.sync.receive([task], b.id);
+  const first = threadOf(a.h.services, id);
+  const second = threadOf(b.h.services, id);
+  assert.notEqual(first.chatRef, second.chatRef);
+  const room = await b.sync.core.itemOf('conversations', id);
+  const opened = await b.sync.core.itemOf('tasks', id);
+  assert.ok(room && opened);
+  await a.sync.receive([{ ...room, l: room.l + 100 }], b.id);
+  await c.sync.receive([room], b.id);
+  assert.equal(refOn(c, id), second.chatRef);
+  assert.equal(c.h.tasks.get(id), undefined);
+  await c.sync.receive([opened], b.id);
+  for (const pc of [a, c]) {
+    assert.equal(pc.h.tasks.get(id)?.title, 'Paint');
+    assert.equal(threadOf(pc.h.services, id).chatRef, second.chatRef);
+  }
 });

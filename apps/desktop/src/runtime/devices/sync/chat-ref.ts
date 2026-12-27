@@ -36,6 +36,19 @@ export function removedChatMark(wire: Wire, feed: Feed): string {
   return line && removedChat(line) ? line.h : '';
 }
 
+const taskAt = (db: Db, id: string) => db.get<{ created_at: number }>('SELECT created_at FROM tasks WHERE id = ?', [id])?.created_at;
+const localChat = (db: Db, id: string) => db.get<{ chat_ref: string; created_at: number }>('SELECT chat_ref, created_at FROM conversations WHERE id = ?', [id]);
+
+/** Chats go first. A room can arrive before its task, and a task can arrive before either PC opens it.
+ * A task alone must not make an unrelated chat here its room. Only sent between the same person's PCs. */
+export function roomOfLine(db: Db, line: Entry): Pick<Wire, 'roomTaskAt' | 'roomRef'> | undefined {
+  const { kind, id } = line;
+  if (kind === 'tasks' && !line.gone && isStamp(id)) return { roomRef: localChat(db, id)?.chat_ref ?? null };
+  if ((kind === 'conversations' || kind === 'reads' || kind === 'chat_notes') && isStamp(id)) {
+    return { roomTaskAt: taskAt(db, id) ?? null };
+  }
+}
+
 /** A PC restored from a copy can start a different chat under a number another PC still uses.
  * Neither version may replace the other. Keep each one where it is, including the draft and the members.
  * A task room, by contrast, can be opened independently on both PCs. A reference derived at upgrade
@@ -43,8 +56,15 @@ export function removedChatMark(wire: Wire, feed: Feed): string {
  * Check after access and before even joining read marks. Parents precede their lines in one answer. */
 export function otherChat(db: Db): (wire: Wire) => boolean {
   const apart = new Set<string>();
-  return ({ k, id, s: row, chatRef, chatCreatedAt }) => {
-    if (k === 'tasks' || (k === 'messages' && row)) return typeof row?.conversation_id === 'string' && apart.has(row.conversation_id);
+  return ({ k, id, s: row, chatRef, chatCreatedAt, roomTaskAt, roomRef }) => {
+    if (k === 'tasks' || (k === 'messages' && row)) {
+      if (typeof row?.conversation_id === 'string' && apart.has(row.conversation_id)) return true;
+      if (k !== 'tasks' || !row || roomRef === undefined || !isStamp(id)) return false;
+      const task = taskAt(db, id);
+      if (task !== undefined) return task !== row.created_at;
+      const here = localChat(db, id);
+      return !!here && here.chat_ref !== roomRef;
+    }
     if (!chatLine(k) && k !== 'reads') return false;
     if (k === 'messages') {
       if (!chatRef) return false;
@@ -55,9 +75,19 @@ export function otherChat(db: Db): (wire: Wire) => boolean {
     const parent = k === 'conversations' && row;
     if (apart.has(id)) return true;
     if (!isStamp(id) || (!parent && !chatRef)) return false;
-    const here = db.get<{ chat_ref: string; created_at: number }>('SELECT chat_ref, created_at FROM conversations WHERE id = ?', [id]);
+    const here = localChat(db, id);
     const ref = parent ? parent.chat_ref : chatRef;
-    if (!here || here.chat_ref === ref || taskRoom(db, id)) return false;
+    if (here && here.chat_ref === ref) return false;
+    // The room exception is for two openings of one task, not a chat that took its number.
+    if (roomTaskAt !== undefined) {
+      const task = taskAt(db, id);
+      if (task !== undefined && task === roomTaskAt) return false;
+      if (task !== undefined || (here && roomTaskAt !== null)) {
+        if (parent) apart.add(id);
+        return true;
+      }
+    } else if (k !== 'messages' && taskRoom(db, id)) return false;
+    if (!here) return false;
     const began = parent ? parent.created_at : chatCreatedAt;
     if (here.created_at === began && !(here.chat_ref.startsWith('c_') && typeof ref === 'string' && ref.startsWith('c_'))) return false;
     if (parent) apart.add(id);
