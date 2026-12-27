@@ -1,8 +1,8 @@
 // Owns: this phone's own socket straight to a PC's peer listener – `<address>/peer/phone` as ws:// or wss:// (the PC's LAN,
 // tailnet, router-mapped or IPv6 address, from the pairing's grant or from phoneUse.attach's answer) – as a LinkPipe: plain text frames for
 // the handshake, binary for the encrypted channel, a PC's 8 MiB frames like a tunnel. The PC pings it every 30 s; URLSession answers
-// those pings itself and shows them to nobody, so checkAlive() pings after 25 s of quiet and probe() ends the socket when no frame at
-// all (a pong included) arrives within 2 s (foreground, network change). Ported from relay/DirectPipe.java.
+// those pings itself and shows them to nobody, so checkAlive() pings after 25 s of quiet and probe() (foreground, network change) asks
+// whether it still lives: it ends when no frame at all, a pong included, arrives for 5 s (Probe). Ported from relay/DirectPipe.java.
 // Never: decides trust (the pinned handshake in PeerChannel does), reconnects, or dials anything but http(s) addresses.
 import Foundation
 
@@ -11,25 +11,31 @@ public final class DirectPipe: LinkPipe, WebSocketListener {
     public static let maxMessage = 8 * 1024 * 1024 + 1024
     /// One try per address: the TCP connect and the upgrade answer each within this (a LAN answers in milliseconds).
     public static let connectMs = 1_500
+    /// The same for a try nothing waits for, or beside which there is no other way: a busy PC takes the socket later than that.
+    public static let patientMs = 5_000
     /// Addresses tried at once per PC (the PC lists at most 8).
     public static let maxAddresses = 8
     /// Silence after which checkAlive() pings.
     static let quietSeconds: TimeInterval = 25
-    public static let options = WebSocketOptions(connectTimeoutMs: connectMs, maxMessage: maxMessage)
+    public static let options = limits(connectMs)
+    private static func limits(_ withinMs: Int) -> WebSocketOptions { WebSocketOptions(connectTimeoutMs: withinMs, maxMessage: maxMessage) }
 
     private let lock = NSLock()
     private var socket: WebSocketLink?
+    private var question: Probe?
     private weak var listener: PipeListener?
     private var closedFlag = false
     private var startedFlag = false
+    private var unsent = false
+    private var ended: String?
 
     private init() {}
 
-    /// Opens `url` (ws://host:port/peer/phone); throws when nothing answers within `connectMs`.
-    public static func open(url: String, connector: WebSocketConnector) throws -> DirectPipe {
+    /// Opens `url` (ws://host:port/peer/phone); throws when nothing answers within `withinMs`.
+    public static func open(url: String, connector: WebSocketConnector, withinMs: Int = connectMs) throws -> DirectPipe {
         let pipe = DirectPipe()
-        let link = try connector.connect(url: url, listener: pipe, options: options)
-        pipe.lock.lock(); pipe.socket = link; let gone = pipe.closedFlag; pipe.lock.unlock()
+        let link = try connector.connect(url: url, listener: pipe, options: limits(withinMs))
+        pipe.lock.lock(); pipe.socket = link; pipe.question = Probe(link); let gone = pipe.closedFlag; pipe.lock.unlock()
         if gone { throw AutarkError("The PC closed the direct connection.") }
         return pipe
     }
@@ -72,12 +78,12 @@ public final class DirectPipe: LinkPipe, WebSocketListener {
         return (secure ? "wss" : "ws") + "://" + host + portPart + "/peer/phone"
     }
 
-    /// One opener per usable address, in the PC's order (at most `maxAddresses`).
-    public static func openers(_ addresses: [String], connector: WebSocketConnector) -> [Route.Opener] {
+    /// One opener per usable address, in the PC's order (at most `maxAddresses`); each gets `withinMs`.
+    public static func openers(_ addresses: [String], connector: WebSocketConnector, withinMs: Int = connectMs) -> [Route.Opener] {
         var out = [Route.Opener]()
         for address in addresses {
             guard out.count < maxAddresses, let url = url(address) else { continue }
-            out.append { try DirectPipe.open(url: url, connector: connector) }
+            out.append { try DirectPipe.open(url: url, connector: connector, withinMs: withinMs) }
         }
         return out
     }
@@ -103,12 +109,17 @@ public final class DirectPipe: LinkPipe, WebSocketListener {
 
     public func sendText(_ text: String) {
         guard let link = current() else { return }
-        do { try link.sendText(text) } catch { link.kill() }
+        do { try link.sendText(text) } catch { failed(link) }
     }
 
     public func sendBinary(_ data: Bytes) {
         guard let link = current() else { return }
-        do { try link.sendBinary(data) } catch { link.kill() }
+        do { try link.sendBinary(data) } catch { failed(link) }
+    }
+
+    private func failed(_ link: WebSocketLink) {
+        lock.guarded { unsent = true }
+        link.kill()
     }
 
     public func close() {
@@ -116,11 +127,13 @@ public final class DirectPipe: LinkPipe, WebSocketListener {
     }
 
     public func probe() {
-        guard let link = current(), !isClosed else { return }
-        let before = link.frames
-        later(milliseconds: RelayLink.probeMs) { if link.frames == before { link.kill() } }
-        do { try link.ping() } catch { link.kill() }
+        guard !isClosed else { return }
+        lock.guarded { question }?.ask()
     }
+
+    public var late: Bool { !isClosed && lock.guarded { question }?.late ?? false }
+
+    public var why: String? { lock.guarded { ended } }
 
     public func checkAlive() {
         guard let link = current(), !isClosed else { return }
@@ -143,6 +156,7 @@ public final class DirectPipe: LinkPipe, WebSocketListener {
         lock.lock()
         if closedFlag { lock.unlock(); return }
         closedFlag = true
+        ended = unsent ? Ended.unsent : Ended.kind(reason)
         let target = listener
         lock.unlock()
         target?.closed()

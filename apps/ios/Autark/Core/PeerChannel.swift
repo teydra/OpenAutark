@@ -32,7 +32,9 @@ public final class PeerChannel: PipeListener {
     private var sendCounter: UInt64 = 0
     private var receiveCounter: Int64 = -1
     private var ready = false
+    private let end = NSLock() // the two below, apart from `lock`: whoever asks whether this channel stands never waits for a write
     private var closedFlag = false
+    private var broken = false
     private var listener: PeerListener?
     private var peerProtocolValue = 1
 
@@ -76,7 +78,7 @@ public final class PeerChannel: PipeListener {
         return channel
     }
 
-    public var isClosed: Bool { lock.lock(); defer { lock.unlock() }; return closedFlag }
+    public var isClosed: Bool { end.guarded { closedFlag } }
 
     /// The device's link protocol from its welcome (1 when it named none) – below PeerHandshake.linkProtocol it speaks no frames.
     public var peerProtocol: Int { lock.lock(); defer { lock.unlock() }; return peerProtocolValue }
@@ -92,9 +94,15 @@ public final class PeerChannel: PipeListener {
     /// A direct socket silent for a while is probed (nothing for a tunnel).
     public func checkAlive() { tunnel.checkAlive() }
 
+    /// The PC owes the answer to a probe for a while; the channel still stands (LinkPipe.late).
+    var late: Bool { !isClosed && tunnel.late }
+
+    /// Why this channel ended, in the words of ``Ended``.
+    var why: String { end.guarded { broken } ? Ended.broken : tunnel.why ?? Ended.here }
+
     public func send(_ message: JSONObject) {
         lock.lock()
-        if closedFlag { lock.unlock(); return }
+        if isClosed { lock.unlock(); return }
         let counter = sendCounter
         guard let body = try? Crypto.seal(key: sendKey, counter: counter, plain: Crypto.utf8(Json.write(message))) else { lock.unlock(); close(); return }
         var frame = Bytes()
@@ -111,6 +119,11 @@ public final class PeerChannel: PipeListener {
         closed()
     }
 
+    private func spoiled() {
+        end.guarded { broken = true }
+        close()
+    }
+
     // MARK: PipeListener
 
     public func message(_ data: Bytes, text: Bool) {
@@ -122,15 +135,15 @@ public final class PeerChannel: PipeListener {
             handshake.offer(.text(Crypto.string(data)))
             return
         }
-        if text || data.count < 24 || data.count > PeerChannel.maxFrame { close(); return }
+        if text || data.count < 24 || data.count > PeerChannel.maxFrame { spoiled(); return }
         var counter: UInt64 = 0
         for i in 0..<8 { counter = (counter << 8) | UInt64(data[i]) }
         lock.lock()
         let last = receiveCounter
         let key = receiveKey
         lock.unlock()
-        if last >= 0 && counter <= UInt64(last) { close(); return }
-        guard let plain = Crypto.open(key: key, counter: counter, sealed: data, offset: 8, length: data.count - 8) else { close(); return }
+        if last >= 0 && counter <= UInt64(last) { spoiled(); return }
+        guard let plain = Crypto.open(key: key, counter: counter, sealed: data, offset: 8, length: data.count - 8) else { spoiled(); return }
         lock.lock()
         receiveCounter = Int64(truncatingIfNeeded: counter)
         let target = listener
@@ -140,9 +153,8 @@ public final class PeerChannel: PipeListener {
     }
 
     public func closed() {
+        if end.guarded({ () -> Bool in defer { closedFlag = true }; return closedFlag }) { return }
         lock.lock()
-        if closedFlag { lock.unlock(); return }
-        closedFlag = true
         let target = listener
         listener = nil // breaks the reference cycle with whoever listens
         lock.unlock()

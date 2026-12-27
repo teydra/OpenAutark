@@ -134,13 +134,13 @@ final class RelayLinkTests: XCTestCase {
         let link = RelayLink(seed: Bytes(repeating: 0x11, count: 32), pins: [], connector: relay, events: nil)
         try link.connect(url: "wss://relay.test/autark")
         link.probe()
-        Thread.sleep(forTimeInterval: 2.5)
+        Thread.sleep(forTimeInterval: 5.5)
         XCTAssertTrue(link.isUp, "an answering server stays")
         let silent = RelayLink(seed: Bytes(repeating: 0x12, count: 32), pins: [], connector: relay, events: nil)
         try silent.connect(url: "wss://relay.test/autark")
         relay.lastSocket?.answerPings = false
         silent.probe()
-        eventually(5, "the silent connection ends within seconds") { !silent.isUp }
+        eventually(7, "the silent connection ends within seconds") { !silent.isUp }
         link.close()
     }
 
@@ -459,6 +459,72 @@ final class PairingAndConnectionTests: XCTestCase {
         XCTAssertNil(connection.updatePcs(Paired.pcsOf([w.pc.attachRow, laptop.attachRow])), "nothing new: nothing to store")
         XCTAssertNil(connection.updatePcs([]))
         XCTAssertEqual(connection.pcs.count, 2)
+    }
+
+    func testPendingEnrolmentFollowsTheCurrentPcList() throws {
+        let w = world()
+        let rig = try makeLinkRig()
+        defer { rig.channel.close() }
+        let seed = Bytes(repeating: 0x11, count: 32)
+        let before = Paired(relay: "wss://relay.test/autark", seed: Crypto.b64url(seed), deviceId: "dev_x", pcs: Paired.pcsOf([w.pc.attachRow]))
+        let laptop = FakeRelay.Pc(seed: Bytes(repeating: 0x33, count: 32), company: w.company, device: 2, name: "Laptop")
+        let current = before.withPcs(Paired.pcsOf([laptop.attachRow]))
+        XCTAssertEqual(current.pcs.first?.fingerprint, laptop.fingerprint)
+        var answer = w.company.grant(phonePub: Crypto.b64url(Crypto.ed25519Public(seed: seed)), phoneId: "dev_x",
+                                     device: 8, user: 2, by: w.pc.pubText, devices: [w.pc.row, laptop.row])
+        answer["t"] = "enrolled"
+        let enrol = Enrol(seed: seed)
+        enrol.opened(rig.channel, member: false)
+        XCTAssertTrue(enrol.heard(rig.channel, w.pc.fingerprint, answer))
+        XCTAssertNil(enrol.apply(current, keepingPcs: true))
+        XCTAssertNil(enrol.apply(before, keepingPcs: false), "the old answer was consumed")
+        enrol.opened(rig.channel, member: false)
+        XCTAssertTrue(enrol.heard(rig.channel, w.pc.fingerprint, answer))
+        let fromGrant = try XCTUnwrap(enrol.apply(before, keepingPcs: false))
+        XCTAssertEqual(fromGrant.company?.device, 8)
+        XCTAssertEqual(fromGrant.pcs.map { $0.fingerprint }, [w.pc.fingerprint, laptop.fingerprint])
+        enrol.opened(rig.channel, member: false)
+        XCTAssertTrue(enrol.heard(rig.channel, w.pc.fingerprint, answer))
+        let desk = FakeRelay.Pc(seed: Bytes(repeating: 0x44, count: 32), company: w.company, device: 3, name: "Desk")
+        let newer = before.withPcs(Paired.pcsOf([w.pc.attachRow, desk.attachRow]))
+        let result = try XCTUnwrap(enrol.apply(newer, keepingPcs: true))
+        XCTAssertEqual(result.company?.device, 8)
+        XCTAssertEqual(result.pcs, newer.pcs, "Studio still belongs, but its old list must not bring Laptop back or lose Desk")
+    }
+
+    func testDirectEnrolmentHonoursAttachEvenWhenTheListDidNotChange() throws {
+        for changed in [false, true] {
+            let at = "192.168.1.20:47812"
+            let r = DirectRig(addresses: ["http://" + at])
+            r.relay.down = true
+            r.direct.host(at, pc: r.pc)
+            let company = FakeCompany()
+            let laptop = FakeRelay.Pc(seed: Bytes(repeating: 0x33, count: 32), company: company, device: 2, name: "Laptop")
+            let desk = FakeRelay.Pc(seed: Bytes(repeating: 0x44, count: 32), company: company, device: 3, name: "Desk")
+            let current = r.paired.pcs + Paired.pcsOf([desk.attachRow])
+            let initial = changed ? r.paired.pcs + Paired.pcsOf([laptop.attachRow]) : current
+            let grant = Future<JSONObject>()
+            r.direct.enrolAnswer = { try? grant.get(timeout: 10) }
+            let kept = Future<Paired>()
+            let nets = [try XCTUnwrap(Net(address: try XCTUnwrap(Net.ipv4(Substring("192.168.1.5"))), prefix: 24))]
+            let (connection, _) = try r.start { saved, connector, status in
+                let link = PhoneConnection(paired: saved.withPcs(initial), connector: connector, again: DirectAgain(),
+                                           door: Door(nets: { nets }), status: status)
+                link.onEnrolled { kept.complete($0) }
+                return link
+            }
+            defer { connection.stop() }
+            eventually(5, "the phone asked its PC directly") { r.direct.frameSides.first?.enrolAsked == 1 }
+            XCTAssertEqual(connection.updatePcs(current) != nil, changed)
+            let seed = try XCTUnwrap(Crypto.fromB64url(r.paired.seed))
+            grant.complete(company.grant(phonePub: Crypto.b64url(Crypto.ed25519Public(seed: seed)), phoneId: r.paired.deviceId,
+                                         device: 8, user: 2, by: r.pc.pubText, devices: [r.pc.row, laptop.row]))
+            let saved = try kept.get(timeout: 5)
+            XCTAssertEqual(saved.company?.device, 8)
+            XCTAssertEqual(saved.pcs, current, "the current PCs and their direct addresses were kept without the meeting server")
+            XCTAssertEqual(connection.paired.pcs, current)
+            XCTAssertEqual(DirectRig.ping(connection), "Studio PC")
+        }
     }
 
     func testAPhonePairedBeforeEnrolsOnceAndKeepsItsCertificate() throws {

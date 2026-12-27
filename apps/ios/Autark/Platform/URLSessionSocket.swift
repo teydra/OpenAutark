@@ -160,6 +160,6 @@ final class URLSessionSocket: NSObject, WebSocketLink, URLSessionWebSocketDelega
 
     func urlSession(_ session: URLSession, task: URLSessionTask, didCompleteWithError error: Error?) {
         if let error = error { opened.fail(AutarkError("The meeting server did not answer: \(error.localizedDescription)")) }
-        finish(reason: error?.localizedDescription ?? "closed", code: .goingAway)
+        finish(reason: error?.localizedDescription ?? "ended", code: .goingAway)
     }
 }

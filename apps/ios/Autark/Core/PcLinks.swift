@@ -82,6 +82,12 @@ public final class PcLinks<C: AnyObject> {
         return gone
     }
 
+    /// The open channel to `fp`, or nil.
+    public func open(_ fp: String) -> C? {
+        lock.lock(); defer { lock.unlock() }
+        return channels[fp].flatMap { closed($0) ? nil : $0 }
+    }
+
     private func drop(_ fp: String) {
         channels[fp] = nil
         order.removeAll { $0 == fp }
@@ -165,6 +171,9 @@ public final class PcLinks<C: AnyObject> {
         lock.lock(); defer { lock.unlock() }
         return channels.values.filter { !closed($0) }.count
     }
+
+    /// The devices a channel is kept to, in the order they came.
+    public func kept() -> [String] { lock.lock(); defer { lock.unlock() }; return order }
 
     /// Every channel kept (stop() closes them).
     public func all() -> [C] {

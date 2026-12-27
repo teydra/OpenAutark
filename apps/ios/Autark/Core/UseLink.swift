@@ -48,6 +48,11 @@ public final class UseLink: RpcCaller {
     private let condition = NSCondition()
     private var stopped = false
     private var answered = false
+    /// attach's questions are counted; the newest one whose answer was taken. An older one's answer that comes after it names the PCs of
+    /// before. Look and onPcs are one step under this lock; nothing else waits for it.
+    private let listing = NSLock()
+    private var asked = 0
+    private var taken = 0
     /// The device's waiting calls of each phoneUse.request id.
     private var waiting = [String: [PageLink.Reply]]()
 
@@ -164,12 +169,19 @@ public final class UseLink: RpcCaller {
         if condition.guarded({ stopped }) || !link.linked { return }
         link.appCall("events.subscribe", ["topics": ["system"] as [Any]], nil)
         let params: JSONObject = ["model": model, "ready": false, "screen": ["width": screen.width, "height": screen.height] as JSONObject]
+        let number = listing.guarded { () -> Int in asked += 1; return asked }
         link.appCall("phoneUse.attach", params) { [weak self] result in
             guard let self = self, case .success(let value) = result else { return } // the next link attaches again
             if self.condition.guarded({ self.stopped }) { return }
             // the company's PCs first: whoever waits for the link (waitLinked) finds them pinned already
             let pcs = Paired.pcsOf((value as? JSONObject)?["pcs"])
-            if !pcs.isEmpty { self.onPcs(pcs) }
+            let newest = self.listing.guarded { () -> Bool in
+                if number < self.taken { return false }
+                self.taken = number
+                if !pcs.isEmpty { self.onPcs(pcs) }
+                return true
+            }
+            if !newest { return } // the newer answer said the rest too
             self.condition.lock()
             let live = !self.stopped
             if live { self.answered = true; self.condition.broadcast() }
