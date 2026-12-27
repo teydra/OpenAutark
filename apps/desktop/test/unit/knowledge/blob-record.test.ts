@@ -18,7 +18,7 @@ import { NEWEST_RUNS, outputCleanup } from '../../../src/runtime/files/output-cl
 import type { OutputRemoval } from '../../../src/runtime/files/output-retirement.ts';
 import { Blobs } from '../../../src/runtime/files/store.ts';
 import { KEEP_MS, outputName } from '../../../src/runtime/files/tool-outputs.ts';
-import { noteBlobs, scanChanged, SLACK_MS, SMALL_FILE_BYTES } from '../../../src/runtime/knowledge/memory-blobs.ts';
+import { NoteIds, noteBlobs, scanChanged, SLACK_MS, SMALL_FILE_BYTES } from '../../../src/runtime/knowledge/memory-blobs.ts';
 import { KnowledgeStore } from '../../../src/runtime/knowledge/service.ts';
 import { REARM_MS, RootWatcher, type WatchFn } from '../../../src/runtime/root/watcher.ts';
 import { ManualClock, MemoryLogger } from '../fakes.ts';
@@ -381,6 +381,22 @@ test('the whole memory folder is away: that says nothing about its notes, their 
   renameSync(w.root, path.join(w.temp.dir, 'away'));
   assert.equal(await scanChanged(w.db, w.root, Date.now() + 1000), false);
   assert.deepEqual(w.rows(), { [NOTE]: id });
+});
+
+test('UTF-16 and UTF-32 notes in either byte order keep a link beside a full-width space across any split', () => {
+  const id = sha('wide link');
+  const little = Buffer.from('漢字/files/' + id + '\u3000next', 'utf16le');
+  const wide = Buffer.alloc(little.length * 2);
+  for (let i = 0; i < little.length; i += 2) wide.writeUInt32LE(little.readUInt16LE(i), i * 2);
+  for (const bytes of [little, Buffer.from(little).swap16(), wide, Buffer.from(wide).swap32()]) {
+    const hash = createHash('sha256').update(bytes).digest('hex');
+    for (let split = 0; split <= bytes.length; split++) {
+      const note = new NoteIds();
+      note.add(bytes.subarray(0, split));
+      note.add(bytes.subarray(split));
+      assert.deepEqual(note.verified(hash), [id], 'split at byte ' + split);
+    }
+  }
 });
 
 test('large notes and other encodings count too', async (t) => {

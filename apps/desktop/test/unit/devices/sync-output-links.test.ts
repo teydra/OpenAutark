@@ -179,7 +179,7 @@ test('large indexed and unindexed wide notes keep the first read possible even a
   writeFileSync(path.join(root, 'large.md'), indexed);
   noteBlobs(a.h.db, 'large.md', indexed, a.h.clock.now());
   // An unindexed note at startup. Its id also straddles the first 256 KiB read.
-  const unindexed = Buffer.from(' '.repeat(128 * 1024 - 24) + '_/files/' + wide + '_' + ' '.repeat(SMALL_FILE_BYTES / 2), 'utf16le');
+  const unindexed = Buffer.from(' '.repeat(128 * 1024 - 24) + '_/files/' + wide + '\u3000' + ' '.repeat(SMALL_FILE_BYTES / 2), 'utf16le');
   writeFileSync(path.join(root, 'wide.md'), unindexed);
   a.restart();
   link(a, b);

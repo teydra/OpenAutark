@@ -38,22 +38,36 @@ export function indexedBlobs(db: Db, rel: string, sha: string): string[] | undef
 }
 
 /**
- * Finds the ids in a note's bytes, piece by piece, so a note may be of any size. An id is written in the same letters in every
- * encoding, in UTF-16 with a zero byte beside each: from the first zero byte on the bytes are looked at without them too.
+ * Finds ids in a note of any size. ASCII bytes read directly cover UTF-8. Read UTF-16 and UTF-32 in both byte orders:
+ * just removing zero bytes turns e.g. a full-width space (U+3000) into the digit 0, hiding a link beside it.
  */
 export class NoteIds {
   private readonly hash = createHash('sha256');
   private readonly ids = new Set<string>();
-  private wide = false;
   private plain = '';
-  private narrow = '';
+  private readonly wide = [2, 4].map(width => ({ width, tail: Buffer.alloc(0), little: '', big: '' }));
 
   add(bytes: Buffer): void {
     this.hash.update(bytes);
-    if (!this.wide && bytes.includes(0)) { this.wide = true; this.narrow = this.plain; }
-    const text = bytes.toString('latin1');
-    this.plain = this.take(this.plain + text);
-    if (this.wide) this.narrow = this.take(this.narrow + text.replaceAll('\0', ''));
+    this.plain = this.take(this.plain + bytes.toString('latin1'));
+
+    // Only ASCII can form an id. Keep code units aligned across pieces. Without a zero in a complete
+    // unit no hex digit is possible, but that piece might still end a previous run.
+    for (const view of this.wide) {
+      const { width, tail } = view;
+      const data = tail.length ? Buffer.concat([tail, bytes]) : bytes;
+      const end = data.length - data.length % width;
+      view.tail = Buffer.from(data.subarray(end));
+      if (!view.little && !view.big && !data.includes(0)) continue;
+      const little = Buffer.alloc(end / width), big = Buffer.alloc(end / width);
+      for (let i = 0; i < end; i += width) {
+        const le = data.readUIntLE(i, width), be = data.readUIntBE(i, width);
+        if (le < 128) little[i / width] = le;
+        if (be < 128) big[i / width] = be;
+      }
+      view.little = this.take(view.little + little.toString('latin1'));
+      view.big = this.take(view.big + big.toString('latin1'));
+    }
   }
 
   /** Takes the ids of `text`. What stands at its very end may go on in the next piece: that run of letters comes back (65: too long for an id). */
@@ -73,7 +87,10 @@ export class NoteIds {
 
   private finish(): void {
     this.take(this.plain, true);
-    this.take(this.narrow, true);
+    for (const view of this.wide) {
+      this.take(view.little, true);
+      this.take(view.big, true);
+    }
   }
 
   /** The row of the note `rel` after its last piece; a note that names nothing has none. */
