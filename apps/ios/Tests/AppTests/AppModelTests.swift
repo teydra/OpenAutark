@@ -431,6 +431,9 @@ final class AppModelTests: XCTestCase {
         XCTAssertTrue(w.pc.remote.typedThere(shown))
         await waitFor("the page") { model.screen == .page }
         XCTAssertEqual(model.companies.ids.count, 1)
+        // the app quit: the first company of every fresh store has the same port, and the next test opens its page there
+        model.closeConnection()
+        model.bridge.unload()
     }
 
     func testCancellingTheWaitReturnsToTheLevelItCameFrom() async throws {
