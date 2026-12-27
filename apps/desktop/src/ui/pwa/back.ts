@@ -11,7 +11,7 @@
 
 import { effect } from '@preact/signals';
 import type { Route } from '../lib/router.ts';
-import { back, upFrom } from '../lib/router.ts';
+import { back, nextStep, upFrom } from '../lib/router.ts';
 import { backLayerOpen, chatHistoryLayer, closeBackLayer } from '../lib/back-layers.ts';
 import { chatPanel, isChatAreaOpen, paletteOpen, setChatArea, setChatPanel, usageOpen } from '../lib/shell-state.ts';
 import { isMobile, route } from '../lib/store.ts';
@@ -88,14 +88,14 @@ export function startBack(): () => void {
       child = null;
       if (marked(CHAT_CHILD)) { droppingChild = true; history.back(); return; }
     }
-    if (parentOpen && !held) { history.pushState({ [LAYER]: true }, '', location.hash); held = true; }
+    if (parentOpen && !held) { history.pushState({ ...nextStep(), [LAYER]: true }, '', location.hash); held = true; }
     else if (!parentOpen && held) {
       held = false;
       if (marked(LAYER)) history.back(); // closed by a click: its entry goes too
     }
     if (nextChild && !child && !droppingChild) {
       child = nextChild;
-      history.pushState({ [LAYER]: true, [CHAT_CHILD]: true }, '', location.hash);
+      history.pushState({ ...nextStep(), [LAYER]: true, [CHAT_CHILD]: true }, '', location.hash);
     }
   });
   const popped = () => {

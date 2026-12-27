@@ -61,10 +61,10 @@ test('the profile menu: a ⋯ on every company row; Export…, Import and one qu
   assert.match(menu, /more: \{ label: `More for \$\{companyMenuName\(company\.label, company\.folder\)\}`, onSelect: \(\) => more\(company\) \},/);
   assert.match(menu, /companyItems\(companies\.value, setActing\)/);
   assert.match(menu, /<Menu anchor=\{ref\.current\} open=\{!!acting\}[^\n]*width=\{256\} class="profile-menu"/, 'the same place and width as the profile menu');
-  assert.match(menu, /companyMenu\(acting, \{ canExport: !!bridge\?\.files\.pickFolder, canEdit: canEditOwnerSettings\(\) \}\)/);
+  assert.match(menu, /companyMenu\(acting, \{ canExport: !!bridge\?\.files\.pickFolder, canEdit: !!editor \}\)/);
   assert.match(menu, /if \(action === 'edit'\) does\.edit\(\);\n\s*else if \(action === 'profile'\) go\.settings\('team'\);\n\s*else if \(action === 'devices'\) go\.settings\('devices'\);\n\s*else if \(action === 'models'\) go\.settings\('models'\);\n\s*else if \(action === 'export'\) does\.export\(\);\n\s*else does\.remove\(\);/, 'account pages that exist, no new settings');
-  assert.match(menu, /edit: \(\) => setEditing\(true\), export: \(\) => void exportCompany\(acting\), remove: \(\) => void deleteCompany\(acting\),/);
-  assert.match(menu, /<CompanyPanel open=\{editing\} onClose=\{\(\) => setEditing\(false\)\} \/>/);
+  assert.match(menu, /edit: \(\) => setEditing\(editor\), export: \(\) => void exportCompany\(acting\), remove: \(\) => void deleteCompany\(acting\),/);
+  assert.match(menu, /<CompanyPanel editor=\{editor\} open=\{editing === editor\} onClose=\{\(\) => setEditing\(null\)\} \/>/);
   assert.match(menu, /const questionFor = \(entry: CompanyEntry\) => deleteQuestion\(entry, companies\.value\.filter\(\(other\) => other\.id !== entry\.id\)\);/);
   assert.match(menu, /const where = await choose\(\{ \.\.\.questionFor\(entry\), value: 'here', confirmLabel: 'Delete', danger: true \}\);/, 'one question, "only this device" picked first');
   assert.match(menu, /if \(where === 'all'\) \{\n\s*if \(!await act\(\(\) => rpc\.call\('companies\.leave', \{ id: entry\.id \}\)/, 'all my devices: the leave');
@@ -85,8 +85,9 @@ test('Stanislaus 21.12.2026 – the phone list: the same ⋯ and question once t
   assert.match(menu, /remove: \(\) => void deletePhoneCompany\(phoneActing\),/);
   // 27.12.2026: the phone's ⋯ offers for the open company what the PC's does – the same rows and rights; its export goes to
   // the PC's Downloads folder, not offered for a company that lives on the phone.
-  assert.match(menu, /const own = company\.current && canEditOwnerSettings\(\);\n\s*return companyMenu\(\{ current: company\.current \}, \{\n\s*canEdit: own, canExport: own && can\('companies\.export'\) && !phonePcOwns\(company\.id\), canDelete: nativeCan\('leave'\),/);
-  assert.match(menu, /edit: \(\) => setEditing\(true\), export: \(\) => void exportFromPhone\(companyMenuName\(phoneActing\.name\)\), remove:/);
+  assert.match(menu, /phoneRows\(phoneActing, !!editor\)/);
+  assert.match(menu, /const own = company\.current && canEditOwnerSettings\(\);\n\s*return companyMenu\(\{ current: company\.current \}, \{\n\s*canEdit: own && canEdit, canExport: own && can\('companies\.export'\) && !phonePcOwns\(company\.id\), canDelete: nativeCan\('leave'\),/);
+  assert.match(menu, /edit: \(\) => setEditing\(editor\), export: \(\) => void exportFromPhone\(companyMenuName\(phoneActing\.name\)\), remove:/);
   assert.match(menu, /const sure = await confirm\(\{ title: `Export \$\{name\}\?`[\s\S]*?rpc\.call\('companies\.export', \{\}\)/, 'asks first, names no folder');
   assert.match(menu, /choose\(\{ \.\.\.phoneQuestionFor\(company\), value: 'here', confirmLabel: 'Delete', danger: true \}\);\n\s*if \(where\) sendNative\(\{ t: 'leave', id: company\.id, all: where === 'all' \}\);/, 'Cancel sends nothing');
   assert.match(menu, /if \(phonePcOwns\(company\.id\)\) \{ sendNative\(\{ t: 'leave', id: company\.id, all: false \}\); return; \}[^\n]*\n\s*const where = await choose/, 'a company that lives on the phone: only the app asks, no PC keeps it');

@@ -18,7 +18,7 @@ test('Back retraces the screens in a real history, then lets the app go', { time
   const { outputFiles } = await build({
     absWorkingDir: root,
     stdin: { contents: `
-      import { formatRoute, go, leaveGone, navigate, route, showsChat, startRouter } from './src/ui/lib/router.ts';
+      import { formatRoute, go, leaveGone, navigate, route, showsChat, startRouter, thingGone } from './src/ui/lib/router.ts';
       import { readToken } from './src/ui/lib/rpc-token.ts';
       import { setChatArea } from './src/ui/lib/shell-state.ts';
       import { startBack } from './src/ui/pwa/back.ts';
@@ -26,6 +26,7 @@ test('Back retraces the screens in a real history, then lets the app go', { time
       startBack();
       window.token = readToken;
       window.go = go;
+      window.removed = (id) => thingGone('chat', id);
       window.chats = () => navigate({ view: 'chats' });
       window.shown = () => formatRoute(route.value);
       window.gone = () => leaveGone({ view: 'tasks' }, showsChat('ch_a'));
@@ -111,6 +112,15 @@ test('Back retraces the screens in a real history, then lets the app go', { time
     await back(page, '#/chats');
     await back(page, '#/tasks');
   }
+
+  // Back and browser Forward both skip a removed chat, each in its own direction.
+  const web = await opened('Mozilla/5.0 (Linux; Android 15) Mobile');
+  await web.evaluate(() => { window.chats(); window.go.chat('ch_a'); window.go.settings('devices'); window.removed('ch_a'); });
+  await back(web, '#/chats');
+  await web.evaluate(() => history.forward());
+  await shows(web, '#/settings/devices');
+  await back(web, '#/chats');
+  await back(web, '#/tasks');
 
   // A browser keeps 50 entries: past them Back still walks up and then lets the app go.
   const full = await opened();

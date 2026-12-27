@@ -8,6 +8,7 @@ import { useState } from 'preact/hooks';
 import { CompanyLogo } from '../lib/avatar.tsx';
 import { Panel } from '../lib/panel.tsx';
 import { platform } from '../lib/platform.ts';
+import { can } from '../lib/session.ts';
 import { settings } from '../lib/store.ts';
 import { IconButton } from '../lib/ui.tsx';
 import { inNativeApp } from '../pwa/native.ts';
@@ -21,7 +22,8 @@ export function CompanyHead() {
   const close = () => setOpen(null);
   companyList.use(platform === 'desktop');
   const inMenu = (inNativeApp() ? phoneCompanies.value : companyList.items.value).some((row) => row.current);
-  const editor = useCompanyEditor(!inMenu);
+  const waiting = platform === 'desktop' && can('companies.list') && !companyList.loaded.value && !companyList.error.value;
+  const editor = useCompanyEditor(!inMenu && !waiting);
   return (
     <div class="settings-company">
       <button type="button" class="settings-company-logo" aria-label="Show the company logo" onClick={() => setOpen('logo')}><CompanyLogo size={32} /></button>

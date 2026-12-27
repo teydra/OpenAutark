@@ -196,9 +196,25 @@ export function foundGone(kind: Thing, id: string): void {
 let cameFrom: string | undefined; // the screen the last Back left; undefined after any other way to the screen shown
 let passing = false; // a Back is under way over entries that are not to be shown
 
+// popstate itself says nothing about direction. Number the entries this page adds, including layers and
+// tapped links. Only follow Forward through a removed screen while another entry of ours is known ahead.
+const STEP = 'autark-step';
+let step = 0;
+let furthest = 0;
+let forward = false;
+export function nextStep(): Record<string, number> {
+  forward = false;
+  furthest = ++step;
+  return { [STEP]: step };
+}
+
 /** The history moved to an entry of ours: show it, unless its thing is gone. */
 function traveled(): void {
   const at = parseRoute(location.hash);
+  const to = (history.state as Record<string, unknown>)[STEP];
+  forward = typeof to === 'number' && to > step;
+  step = typeof to === 'number' ? to : 0;
+  furthest = Math.max(step, furthest);
   if (leaving !== undefined) { if (!isGoneScreen(at)) route.value = at; return; } // leaveGone takes its own steps
   cameFrom = passing ? cameFrom : formatRoute(route.value);
   // after a step over a gone screen, the screen the Back left would seem like no Back at all
@@ -208,6 +224,12 @@ function traveled(): void {
 
 /** One more Back; with nothing behind, the nearest step up that is neither gone nor the screen the Back left. */
 function passOn(): void {
+  if (forward) {
+    if (step < furthest) { passing = true; history.forward(); return; }
+    // A removed entry at the end: return to the last live screen, not one before it.
+    passing = false;
+    cameFrom = undefined;
+  }
   if (canGoBack()) { passing = true; history.back(); return; }
   const left = cameFrom;
   let up = upFrom(parseRoute(location.hash));
@@ -229,7 +251,7 @@ export function navigate(requested: Route, options: { replace?: boolean } = {}):
   // the screen already shown, also by the bare start address: a second entry would make one Back seem dead
   if (location.hash === hash || (formatRoute(current) === hash && formatRoute(parseRoute(location.hash)) === hash)) { route.value = next; return; }
   if (options.replace) history.replaceState(history.state, '', hash); // a replace keeps whether an entry stands behind it
-  else history.pushState({ [PUSHED]: true, [BEHIND]: formatRoute(current), ...(next.view === 'settings' && current.view !== 'settings' ? { [WORK_BEHIND]: formatRoute(current) } : {}) }, '', hash);
+  else history.pushState({ ...nextStep(), [PUSHED]: true, [BEHIND]: formatRoute(current), ...(next.view === 'settings' && current.view !== 'settings' ? { [WORK_BEHIND]: formatRoute(current) } : {}) }, '', hash);
   route.value = next;
 }
 
@@ -378,14 +400,17 @@ export function takeCallRoute(hash: string): void {
  */
 function arrived(from = ''): void {
   const behind = formatRoute(parseRoute(from)); // the bare start address is the Tasks page
-  history.replaceState({ [PUSHED]: true, [BEHIND]: behind }, '', location.hash);
+  history.replaceState({ ...nextStep(), [PUSHED]: true, [BEHIND]: behind }, '', location.hash);
   // the same screen once more (a call link on the chat already shown): without this, one Back would seem dead
   if (behind === formatRoute(parseRoute(location.hash))) history.back();
 }
 
 export function startRouter(): void {
   takeCallRoute(location.hash);
-  if (!history.state) history.replaceState({ [ENTRY]: true }, '', location.hash);
+  if (!history.state) history.replaceState({ [ENTRY]: true, [STEP]: 0 }, '', location.hash);
+  const initial = (history.state as Record<string, unknown> | null)?.[STEP];
+  step = furthest = typeof initial === 'number' ? initial : 0;
+  forward = false;
   // an entry without a mark is new (a link); Back and Forward land on marked ones
   window.addEventListener('popstate', () => {
     if (history.state) { traveled(); return; }

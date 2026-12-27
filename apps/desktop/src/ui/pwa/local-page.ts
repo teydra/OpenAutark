@@ -26,6 +26,7 @@ import { dropBefore, dropMessage, forgetChat, linesBefore, messages, onListChang
 import { isSending } from '../lib/chat-order.ts';
 import { storeFilled } from '../lib/local-store.ts';
 import { dropTask, isOpenTask, putTasks, runningIds, taskViews } from '../lib/task-map.ts';
+import { thingGone } from '../lib/router.ts';
 import { takePeople } from '../lib/people.ts';
 import { session } from '../lib/session.ts';
 import { idbUnitBackend, PhoneUnits, type UnitChange } from './units.ts';
@@ -141,7 +142,7 @@ export class LocalPage {
           } else if (k === 'agents') {
             if (s) upsertById(allAgents, toAgent(s)); else removeById(allAgents, id);
           } else if (k === 'people') {
-            if (s) this.people.set(id, toPerson(s)); else this.people.delete(id);
+            if (s) this.people.set(id, toPerson(s)); else { this.people.delete(id); thingGone('person', id); }
             people = true;
           }
         }
