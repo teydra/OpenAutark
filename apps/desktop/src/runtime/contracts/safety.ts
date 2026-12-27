@@ -122,8 +122,12 @@ export interface McpHub {
 export interface FileStore {
   /** The optional working chat on put/putPath is for the Media hook, not the blob itself. */
   put(data: Uint8Array, name: string, mime?: string, conversationId?: string): Promise<FileRef>;
-  /** Hold a derived blob while in use. Only newly created, unshared bytes may be reclaimed afterwards. */
-  putTemporary?(data: Uint8Array, name: string, mime: string, holdMs: number): Promise<{ ref: FileRef; release(): void }>;
+  /**
+   * Holds bytes, or a copy of the file at a path, while in use; the copy goes `holdMs` after release(). Only what this call
+   * brought in may go: bytes stored before stay untouched, and so do bytes stored normally meanwhile. With `work` the media
+   * library hears of the copy, like after a put with that chat.
+   */
+  putTemporary?(source: Uint8Array | string, name: string, mime: string, holdMs: number, work?: { conversationId?: string }): Promise<{ ref: FileRef; release(): void }>;
   /** The full text of a tool's answer (journal row `itemId`): no media row, and it goes again (files/output-cleanup.ts). */
   putOutput?(data: Uint8Array, name: string, itemId?: string): Promise<FileRef>;
   /** Keep an output before handing its path to a reader. Required in a store that can retire outputs. */

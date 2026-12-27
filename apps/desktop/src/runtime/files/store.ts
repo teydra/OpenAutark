@@ -121,9 +121,9 @@ export class Blobs implements FileStore, Reclaimer {
     keepSharedOutput(this.deps.db, id, this.deps.clock.now());
   }
 
-  async putTemporary(data: Uint8Array, name: string, mime: string, holdMs: number) {
-    const ref = await this.putBytes(data, name, mime, { holdMs });
-    // The normal removal guard also protects overlapping recognizers of the same bytes.
+  async putTemporary(source: Uint8Array | string, name: string, mime: string, holdMs: number) {
+    const ref = typeof source === 'string' ? await this.putFile(source, name, mime, false, { holdMs }) : await this.putBytes(source, name, mime, { holdMs });
+    // The normal removal guard also protects overlapping users of the same bytes.
     this.hold(ref.id);
     let held = true;
     const release = () => {
@@ -200,13 +200,16 @@ export class Blobs implements FileStore, Reclaimer {
    * `take`: the source is the caller's own temp file and becomes the blob itself (renamed), so some GB need no second room on
    * the disk; what is left of it the caller removes. Without it the source stays as it is and is copied.
    */
-  async putPath(source: string, mime?: string, _conversationId?: string, options: { take?: boolean } = {}): Promise<FileRef> {
-    const take = options.take === true;
+  putPath(source: string, mime?: string, _conversationId?: string, options: { take?: boolean } = {}): Promise<FileRef> {
+    return this.putFile(source, path.basename(source), mime, options.take === true);
+  }
+
+  private async putFile(source: string, name: string, mime: string | undefined, take: boolean, temporary?: { holdMs: number }): Promise<FileRef> {
     let info;
     try { info = await stat(source); } catch { throw new WorkforceError('not_found', 'The file could not be found.'); }
     if (!info.isFile()) throw new WorkforceError('bad_request', 'Choose a file, not a folder.');
     if (info.size === 0) throw new WorkforceError('bad_request', 'The file is empty.');
-    const coming = { name: path.basename(source), size: info.size };
+    const coming = { name, size: info.size };
     if (!take) await checkRoom(this.deps.blobs, coming, info.size, this.deps.free);
 
     // Stream: hash and copy in one pass, never holding the whole file in memory.
@@ -231,7 +234,7 @@ export class Blobs implements FileStore, Reclaimer {
       try {
         await this.removing.get(id);
         if (!(await exists(target))) await (take ? this.moveIn(source, temp, target, size) : this.commit(temp, target));
-        return this.deps.db.tx(() => this.register(id, cleanFileName(path.basename(source)), size, Buffer.concat(head), mime));
+        return this.deps.db.tx(() => this.register(id, cleanFileName(name), size, Buffer.concat(head), mime, temporary));
       } finally {
         this.release(id);
       }
