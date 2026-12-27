@@ -309,7 +309,7 @@ export class TargetRequests {
     this.end(request, 'accepted');
   }
 
-  /** The requester's long wait for the decision (≤ 55 s; 'pending' → it asks again). Only its session key may ask. */
+  /** The requester's long wait for the decision (≤ 25 s; 'pending' → it asks again). Only its session key may ask. */
   private async onWait(body: Record<string, unknown>, way: Way, maxMs = WAIT_MAX_MS): Promise<Reply> {
     const request = this.bySession.get(String(body.session ?? ''));
     if (!request || !request.key || !sas.macOk(await sas.mac(request.key, 'remote-wait', request.session), body.mac)) return { ok: true, status: 'expired' };

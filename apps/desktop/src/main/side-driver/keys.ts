@@ -2,6 +2,8 @@
 // as the DevTools protocol's Input.dispatchKeyEvent events (modifiers down, the key, modifiers up).
 // Owns: the key names, their codes and the event sequence. Never: sends anything (pure).
 
+import { pageKey } from '../../shared/api/workspace-browser-keys.ts';
+
 interface KeyDef { key: string; code: string; keyCode: number; text?: string; location?: number }
 
 const NAMED: Record<string, KeyDef> = {
@@ -81,6 +83,12 @@ export function keyEvents(plan: KeyPlan): Array<Record<string, unknown>> {
   out.push({ type: 'keyUp', modifiers: held, ...base(plan.main) });
   for (const mod of [...plan.modifiers].reverse()) { held &= ~MOD_BIT[mod.key]!; out.push({ type: 'keyUp', modifiers: held, ...base(mod) }); }
   return out;
+}
+
+/** Whether the app's window would take this press for itself (workspace-chrome.ts reads every key of a tab, also a sent one). */
+export function appShortcut(plan: KeyPlan, loading: boolean, mac = process.platform === 'darwin'): boolean {
+  const { key, code } = plan.main, mask = plan.mask;
+  return Boolean(pageKey({ type: 'keyDown', key, code, alt: Boolean(mask & 1), control: Boolean(mask & 2), meta: Boolean(mask & 4), shift: Boolean(mask & 8) }, mac, loading));
 }
 
 /** Enter accepts an open page dialog, Escape dismisses it. */

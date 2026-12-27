@@ -4,8 +4,16 @@
 
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
+import { mkdtempSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import path from 'node:path';
+import { modelRequest, recordModelRequest } from '../../../src/runtime/context/model-request.ts';
+import { Context } from '../../../src/runtime/context/service.ts';
+import { PromptTemplates } from '../../../src/runtime/context/templates.ts';
+import { agentPrompt, setAgentText, setCompanyText } from '../../../src/runtime/texts/blocks.ts';
 import { paidOffError } from '../../../src/runtime/accounts/paid-lock.ts';
 import { OpenAiEngine } from '../../../src/runtime/engines/http/openai.ts';
+import { fixture, route } from '../context/fixture.ts';
 import { account, turnInput } from './fakes.ts';
 import { sendJson, sendSse, serve, type Route } from './http-fixture.ts';
 
@@ -21,6 +29,60 @@ async function setup(route: Route) {
   const engine = new OpenAiEngine({ apiKey: async () => KEY, readFile: async () => new Uint8Array([9]) });
   return { server, engine, acc: account({ provider: 'openai', auth: 'api', baseUrl: `${server.url}/v1` }) };
 }
+
+test('openai: after a standard update the instructions preview, Responses request and Context record agree', async (t) => {
+  const data = mkdtempSync(path.join(tmpdir(), 'wf-instructions-'));
+  t.after(() => rmSync(data, { recursive: true, force: true }));
+  const { services, vid, manager } = fixture();
+  Object.assign(services.paths, { data });
+  let work = '# How I work\nCheck the sound.';
+  const templates = new PromptTemplates(() => undefined, undefined, {
+    data: () => data, standard: (rel) => rel === 'prompts/work.md' ? work : undefined,
+  });
+  services.prompts = templates;
+  const context = new Context({ services: () => services, templates });
+  setCompanyText(services, 'instructions', '# Our checks\n{{how}}\nCheck the captions.');
+  const preview = () => agentPrompt(services, vid.id).parts.map((part) => part.text).join('\n\n');
+  assert.equal(preview(), '# Our checks\nCheck the sound.\nCheck the captions.');
+  work = '# How I work\nCheck both channels.';
+  templates.invalidateStandards();
+  const shown = preview();
+  assert.equal(shown, '# Our checks\nCheck both channels.\nCheck the captions.');
+
+  const { server, engine, acc } = await setup((_req, res) => sendSse(res, [completed([message('m', 'ok')], 1, 1)]));
+  t.after(() => server.close());
+  let requests = 0;
+  const verify = async (agent: typeof vid, expected: string) => {
+    const rendered = agentPrompt(services, agent.id).parts.map((part) => part.text).join('\n\n');
+    assert.equal(rendered, expected);
+    const system = context.prompt({ agent, mode: services.modes.get(agent.mode), route: { ...route('openai:gpt-6.1'), engine: engine.id } });
+    const { input } = turnInput({ agentId: agent.id, account: acc, model: 'gpt-6.1', system });
+    input.onRequest = (boundary: 'http' | 'engine', body: unknown) => recordModelRequest(services, {
+      agentId: agent.id, runId: input.runId, engine: engine.id, model: input.model, at: 1, boundary, body,
+    });
+    assert.equal((await engine.run(input)).stop, 'done');
+    const hits = server.hits('/v1/responses');
+    assert.equal(hits.length, ++requests);
+    const sent = hits.at(-1)!;
+    assert.deepEqual(sent.body.input[0], { role: 'developer', content: [{ type: 'input_text', text: rendered }] });
+    assert.deepEqual(JSON.parse(modelRequest(services, agent.id)[0]!.text).input[0], sent.body.input[0]);
+  };
+  await verify(vid, shown);
+  setAgentText(services, vid.id, 'instructions', '# My checks\n{{how}}\nReview the cut.');
+  await verify(vid, '# My checks\nCheck both channels.\nReview the cut.');
+  await verify(manager, shown);
+  work = '# How I work\nCheck the mix.';
+  templates.invalidateStandards();
+  const personal = '# My checks\nCheck the mix.\nReview the cut.';
+  await verify(vid, personal);
+  await verify(manager, '# Our checks\nCheck the mix.\nCheck the captions.');
+  setCompanyText(services, 'instructions', 'Updated team template.');
+  await verify(vid, personal);
+  await verify(manager, 'Updated team template.');
+  setAgentText(services, vid.id, 'instructions', null);
+  await verify(vid, 'Updated team template.');
+  await verify(manager, 'Updated team template.');
+});
 
 test('openai: reasoning summary + text deltas, function call round with encrypted reasoning, usage summed', async (t) => {
   const { server, engine, acc } = await setup((_req, res, index) => {

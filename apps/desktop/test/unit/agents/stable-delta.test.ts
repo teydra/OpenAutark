@@ -124,15 +124,17 @@ function setup(t: TestContext) {
   texts.onChange(() => templates.invalidateStandards());
   const chat = f.chats.create({ title: 'Desk', agentIds: [f.vid.id], createdBy: 'human' });
   const calls: EngineTurnInput[] = [];
-  const state: { fail?: boolean; compact?: boolean; sessions: number } = { sessions: 0 };
+  const state: { fail?: boolean; compact?: boolean; hook?: boolean; sessions: number } = { sessions: 0 };
   const caps: EngineCaps = { sessions: true, dynamicTools: true, mcp: false, images: false, rebase: true, structured: false, ownTools: true };
   const engine = {
     id: 'codex', caps,
+    canPromoteLive: () => !!state.hook,
     async run(input: EngineTurnInput): Promise<EngineTurnResult> {
       calls.push(input);
       const session = input.session ?? { ref: `codex-s${++state.sessions}`, generation: 1 };
       if (state.fail) return { text: '', stop: 'error', session, error: { code: 'internal', message: 'model error' } };
-      return { text: `answer ${calls.length}`, stop: 'done', session, ...(state.compact ? { compacted: true } : {}) };
+      const fallback = state.hook === false && (input.system.live?.own || input.system.standing);
+      return { text: `answer ${calls.length}`, stop: 'done', session, ...(fallback ? { liveFallback: true } : {}), ...(state.compact ? { compacted: true } : {}) };
     },
   } as unknown as Engine;
   const sol = model('codex:sol', 'frontier', 'GPT Sol');
@@ -195,6 +197,22 @@ test('a running session hears a changed standard as changed lines in its next tu
   await h.arrives();
   assert.ok((await h.turn()).news.startsWith(STANDING_BACK), 'GitHub took the text back');
   assert.equal((await h.turn()).news, '');
+});
+
+test('a newly available hook repeats both standing news and its reversal after input fallback, once', async (t) => {
+  const h = setup(t);
+  await h.turn();
+  for (const [text, expected] of [[SHIPPED.replace(WAS, 'Newer hints.'), STANDING_CHANGED], [undefined, STANDING_BACK]] as const) {
+    await h.arrives(text);
+    h.state.hook = false;
+    assert.ok((await h.turn()).news.startsWith(expected));
+    assert.equal((await h.turn()).news, '');
+    h.state.hook = true;
+    const promoted = await h.turn();
+    assert.equal(promoted.session, 'codex-s1');
+    assert.ok(promoted.news.startsWith(expected));
+    assert.equal((await h.turn()).news, '');
+  }
 });
 
 test('after a fold the whole new text stands and the old one is gone, with nothing said about a change', async (t) => {

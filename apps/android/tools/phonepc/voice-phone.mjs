@@ -107,9 +107,29 @@ export class SpokenTo extends OnAndroid {
     await this.phone.tap('button', 'Call');
     await this.phone.touch(() => this.page.spot('button.call-main'), 'the call sheet’s own Call');
   }
-  /** One call from the chat's own Call button: `samples` are said once the voice service has it, and the loudspeaker is recorded until
-   *  `ms` after them. A list of them is a conversation in that one call, with a recording for each (`sounds`). */
-  async talk(samples, ms) {
+  /** From here on the first `count` microphones the page opens give it nothing: the blocks of their real sound are kept back and counted
+   *  (`withheld`), and those of every later one come through (`given`). The app itself is unchanged. `end` puts the page back. */
+  async deafMicrophones(count) {
+    await this.inTheChat();
+    await this.page.eval(`void (() => {
+      const Real = window.AudioWorkletNode, seen = { opened: 0, withheld: 0, given: 0 };
+      window.deafMicrophones = { seen, end: () => { window.AudioWorkletNode = Real; } };
+      window.AudioWorkletNode = class extends Real {
+        constructor(...made) {
+          super(...made);
+          if (made[1] !== 'workforce-pcm-tap') return;
+          const port = super.port;
+          if (++seen.opened > ${count}) { port.addEventListener('message', () => { seen.given += 1; }); return; }
+          port.onmessage = () => { seen.withheld += 1; };
+          Object.defineProperty(this, 'port', { value: { onmessage: null, close: () => port.close() } });
+        }
+      };
+    })()`);
+    return { seen: () => this.page.eval('window.deafMicrophones.seen'), end: () => this.page.eval('void window.deafMicrophones.end()') };
+  }
+  /** One call from the chat's own Call button: `samples` are said once the voice service has it and `ready` is through, and the loudspeaker
+   *  is recorded until `ms` after them. A list of them is a conversation in that one call, with a recording for each (`sounds`). */
+  async talk(samples, ms, ready) {
     await this.inTheChat();
     const calls = this.service.seen.calls.length;
     await this.call_();
@@ -117,6 +137,7 @@ export class SpokenTo extends OnAndroid {
     try {
       await until(() => this.service.seen.calls.length, (now) => now > calls, 'the call to reach the voice service', 60_000);
       await sleep(3000); // the call's own sounds are over
+      await ready?.();
       const sounds = [];
       for (const said of Array.isArray(samples) ? samples : [samples]) {
         const heard = this.sound.ear();

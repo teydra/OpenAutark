@@ -16,7 +16,7 @@ import { companyNoteText, deviceUseText } from '../../shared/model/device-use.ts
 import { securityOf } from '../../shared/model/system.ts';
 import { securityTopics } from '../security/topics.ts';
 import { offeredTools } from './environment.ts';
-import type { PromptTemplates } from './templates.ts';
+import { renderTemplate, type PromptTemplates } from './templates.ts';
 
 export const COMPANY_HEADING = '# What we settled here';
 
@@ -65,14 +65,19 @@ function trustNotes(services: RuntimeServices): string[] {
   }, []);
 }
 
-/** An own skills text from before: rendered with the values it was written for. */
+/** Keep older company and agent wording, never a second (and session-keyed) copy of the live catalogue. */
 function skillsText(services: RuntimeServices, templates: PromptTemplates, agent: Agent, mode: ModeInfo): string {
-  if (!templates.text('skills', { agentId: agent.id })) return '';
-  const skills = safe(() => services.skills.indexFor(agent, mode), []);
+  const template = templates.text('skills', { agentId: agent.id });
+  if (!template) return '';
   const offered = offeredTools(services, agent, mode);
   const has = (name: string) => (offered.has(name) ? 'yes' : '');
-  return templates.renderText('skills', { skills: skills.map((skill) => `- ${skill.name} – ${skill.description}`).join('\n'), count: String(skills.length),
-    has_knowledge_find: has('knowledge.find'), has_knowledge_open: has('knowledge.open') }, { agentId: agent.id });
+  const tools = { has_knowledge_find: has('knowledge.find'), has_knowledge_open: has('knowledge.open') };
+  const full = renderTemplate(template, { ...tools, skills: 'See “My skills” in the live context.', count: 'see “My skills”' });
+  if (!/\{\{[#^]skills\}\}/.test(template)) return full;
+  // Both instructions stay in force, conditional on the live list, without renewing the thread on empty ↔ non-empty.
+  const empty = renderTemplate(template, { ...tools, skills: '', count: '0' });
+  if (full === empty) return full;
+  return [full && 'If “My skills” has entries:\n' + full, empty && 'If “My skills” is empty or absent:\n' + empty].filter(Boolean).join('\n\n');
 }
 
 /** The section ('' when nothing is settled yet). `values`: the placeholder values an own copy from before may use. */

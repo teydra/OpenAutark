@@ -48,6 +48,8 @@ import type { Settings } from '../../shared/model/system.ts';
 import { settingsReply } from './settings-reply.ts';
 import { callSignalFor } from './call-signal.ts';
 import { callLegKey } from './handlers/calls.ts';
+import { splitForReader } from './handlers/splits.ts';
+import type { SplitGroupView } from '../../shared/model/splits.ts';
 import { parseFrame } from './connection.ts';
 import type { CallVia, RpcConnection } from './connection.ts';
 import type { RpcExtras } from './extras.ts';
@@ -360,10 +362,12 @@ export class RpcServer {
       return;
     }
     if (event === 'notify' && !ringForDevice(this.deps.services(), client.scope, (data as { call?: PhoneRing }).call)) return;
+    if (event === 'notify' && client.scope.kind === 'device' && client.scope.deviceId === (data as { notDevice?: string }).notDevice) return;
     const to = event === 'notify' ? (data as { to?: 'pc' | 'phone' }).to : undefined; // a phone ('device') gets the phones' copy only
     if (to && (to === 'phone') !== (client.scope.kind === 'device')) return;
+    const projected = event === 'split.upserted' ? splitForReader({ scope: client.scope, services: this.deps.services() }, data as SplitGroupView) : data;
     const seen = event === 'settings.updated' ? settingsReply(data as Settings, client.scope)
-      : seenBy(client.scope, event, event === 'agent.activity' ? work() : joinEventFor(client.scope, event, data)); // a waiting row's code is the person's alone (rpc/join-codes.ts)
+      : seenBy(client.scope, event, event === 'agent.activity' ? work() : joinEventFor(client.scope, event, projected)); // a waiting row's code is the person's alone (rpc/join-codes.ts)
     this.send(client, seen === data ? (shared.frame ??= { event, data }) : { event, data: seen });
   }
 

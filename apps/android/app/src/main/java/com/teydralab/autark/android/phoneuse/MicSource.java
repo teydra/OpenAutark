@@ -26,6 +26,9 @@ public interface MicSource {
     /** So many samples after that moment the phone answers the words: hearing them out took that long (WakeEar.take). */
     default int late() { return 0; }
 
+    /** What a look at the words found before the take began (WakeProof); null: nobody looked, or nobody could say it. */
+    default WakeProof.Answer proved() { return null; }
+
     /** The microphone it hears, in words a hearing model can use ("Bluetooth headset (Buds2)"); null: not known. */
     default String name() { return null; }
 }

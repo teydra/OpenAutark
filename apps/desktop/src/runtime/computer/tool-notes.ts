@@ -17,6 +17,9 @@ export const MOTION_ARG = {
   description: 'human (default: a hand-like curve in the style of the person recorded, real mouse movement, speed set by pointer.pace), glide (short and visible) or instant.',
 };
 
+/** The close override of computer.act, click and key (computer/own-windows.ts), in the words of the browser's close. */
+export const ASKED_ARG = { type: 'boolean', description: 'The person asked me to close this window, though it is not mine.' };
+
 /** `output` with `lines` appended to its last text part (empty lines dropped). */
 export function withNotes(output: ToolOutput, ...lines: Array<string | undefined>): ToolOutput {
   const extra = lines.filter((line): line is string => Boolean(line && line.trim()));

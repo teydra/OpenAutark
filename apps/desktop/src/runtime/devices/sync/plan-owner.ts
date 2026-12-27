@@ -76,6 +76,12 @@ export function withPlan(feed: Feed, wire: Wire, came: readonly Wire[], existed:
     .filter((kind) => (feed.get(kind, wire.id)?.l ?? -1) < 0 && !came.some((other) => other.k === kind && other.id === wire.id)).map((kind) => [kind, wire.id]);
 }
 
+/** A plan that came by key after its removal finished here asks for its login and readings (withPlan), even at the
+ *  end of the list. Ask now for what was not in this answer, else a successful retry too makes the next wait grow. */
+export function asksWithPlan(rows: readonly Wire[], retry: Array<[string, string]>): boolean {
+  return retry.some(([kind, id]) => WITH_PLAN.includes(kind) && !rows.some((row) => row?.k === kind && row.id === id));
+}
+
 /** Whether the list here has this very version of the plan, as one that is here. */
 const holds = (s: RuntimeServices, wire: Wire): boolean =>
   s.db.get('SELECT 1 FROM feed WHERE kind = ? AND id = ? AND gone = 0 AND l = ? AND at = ? AND by = ?', [wire.k, wire.id, wire.l, wire.at, wire.by]) !== undefined;

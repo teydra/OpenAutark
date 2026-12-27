@@ -162,7 +162,7 @@ test('drags: to the start, pressed, along a path that never overshoots, as long 
 test('ComputerService: a glide click reads the pointer, then replays the whole path in one request', async () => {
   const r = rig();
   const done = await r.computer.click({ x: 640, y: 360, caller: ada });
-  assert.deepEqual(r.helper.ops(), ['cursor', 'path']);
+  assert.deepEqual(r.helper.ops(), ['cursor', 'windows', 'path', 'windows'], 'the windows around the step: own-windows.ts');
   const path = r.helper.last('path');
   assert.deepEqual([path.args.end, path.args.from, path.args.button, path.args.count], ['click', [100, 100], 'left', 1]);
   const steps = triples(path.args.steps as number[]);
@@ -219,7 +219,7 @@ test('an element click travels to the observed element; the helper bends the pat
   r.helper.answers.act = () => ({ exists: true, element: { rid: '1.1', role: 'button', name: 'Export' }, at: [441, 316] });
   await r.computer.uiTree({ window: 9, caller: ada });
   await r.computer.act({ ref: 'e2', action: 'double_click', caller: ada, motion: 'human', settleMs: 0 });
-  assert.deepEqual(r.helper.ops(), ['tree', 'cursor', 'act']);
+  assert.deepEqual(r.helper.ops(), ['tree', 'cursor', 'windows', 'act', 'windows']);
   const act = r.helper.last('act');
   const path = act.args.path as { steps: number[]; from: number[]; count: number; end: string };
   assert.deepEqual([act.args.action, act.args.expectName, path.from, path.count], ['double_click', 'Export', [100, 100], 2]);

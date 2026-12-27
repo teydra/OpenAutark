@@ -422,7 +422,7 @@ test('first run: choice → AI (model setup, plan flow) → About you → the st
   assert.match(startLine.body, /^Sent by Autark\b/, 'the start line, in English like all app text');
   const welcome = messages.filter((message) => message.authorId === manager.id);
   assert.equal(welcome.length, 1, "the Manager's first message, once");
-  assert.match(welcome[0].body, /^Hi Test Person, [^\n]*Give me a first job[^\n]*\n\nIf you like, tell me too:/, 'the greeting (English, whatever the team speaks) offers a first job before its optional questions');
+  assert.match(welcome[0].body, /^Hi Test Person, [^\n]*\n\nShall I show you everything Autark can do, so you know how it all works\? I'll show it to you here, one thing at a time, and you try it as we go\.\n\nOr give me a first job[^\n]*\n\nIf you like, tell me too:/, 'the greeting (English, whatever the team speaks) offers the tour and a first job before its optional questions');
   assert.equal(welcome[0].seq, startLine.seq + 1, "the Manager's first message directly below the start line");
   assert.deepEqual(messages.map((message) => message.id), [startLine.id, welcome[0].id], 'nothing else in the chat');
   assert.ok(messages.every((message) => !message.runId), 'both written by the app, no model run');

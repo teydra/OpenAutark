@@ -45,6 +45,8 @@ import java.util.function.Predicate;
 final class ScanView extends FrameLayout implements TextureView.SurfaceTextureListener {
     static final int CAMERA_REQUEST = 44;
     private final Activity activity;
+    private final boolean personal;
+    private final Runnable unavailable;
     private final Predicate<String> hit;
     private final TextureView texture;
     private final View denied;
@@ -57,7 +59,13 @@ final class ScanView extends FrameLayout implements TextureView.SurfaceTextureLi
 
     /** hit runs on the UI thread with each QR text read; true = taken (the scanner stops), false = keep scanning. */
     ScanView(Activity activity, PairLook look, Predicate<String> hit) {
+        this(activity, look, hit, null);
+    }
+
+    ScanView(Activity activity, PairLook look, Predicate<String> hit, Runnable unavailable) {
         super(activity);
+        this.personal = unavailable != null;
+        this.unavailable = unavailable;
         this.activity = activity;
         this.hit = hit;
         setBackgroundColor(PairLook.CAMERA);
@@ -68,8 +76,8 @@ final class ScanView extends FrameLayout implements TextureView.SurfaceTextureLi
         ask.setOrientation(LinearLayout.VERTICAL);
         ask.setGravity(Gravity.CENTER);
         ask.setPadding(look.dp(32), 0, look.dp(32), 0);
-        ask.addView(look.text("The camera reads the QR code on your PC.", 16, 0xFFFFFFFF, false));
-        View allow = look.quiet("Allow camera", 0xFF8CCBB8, this::askAgain);
+        ask.addView(look.text(personal ? "Allow the camera in Settings, or type My ID." : "The camera reads the QR code on your PC.", 16, 0xFFFFFFFF, false));
+        View allow = look.quiet(personal ? "Settings" : "Allow camera", 0xFF8CCBB8, this::askAgain);
         ask.addView(allow, new LinearLayout.LayoutParams(-2, look.dp(48)));
         ask.setVisibility(INVISIBLE);
         denied = ask;
@@ -93,7 +101,7 @@ final class ScanView extends FrameLayout implements TextureView.SurfaceTextureLi
     private boolean allowed() { return activity.checkSelfPermission(Manifest.permission.CAMERA) == PackageManager.PERMISSION_GRANTED; }
 
     private void askAgain() {
-        if (activity.shouldShowRequestPermissionRationale(Manifest.permission.CAMERA)) {
+        if (!personal && activity.shouldShowRequestPermissionRationale(Manifest.permission.CAMERA)) {
             activity.requestPermissions(new String[] {Manifest.permission.CAMERA}, CAMERA_REQUEST);
             return;
         }
@@ -104,14 +112,18 @@ final class ScanView extends FrameLayout implements TextureView.SurfaceTextureLi
     private void open() {
         if (!wanted || run != null || !texture.isAvailable() || getWindowVisibility() != VISIBLE) return;
         if (!allowed()) {
-            if (asked) { denied.setVisibility(VISIBLE); return; }
+            if (asked || personal && activity.getSharedPreferences("camera", 0).getBoolean("asked", false)) { denied.setVisibility(VISIBLE); return; }
+            if (personal) activity.getSharedPreferences("camera", 0).edit().putBoolean("asked", true).apply();
             asked = true;
             activity.requestPermissions(new String[] {Manifest.permission.CAMERA}, CAMERA_REQUEST);
             return;
         }
         denied.setVisibility(INVISIBLE);
         run = new Run();
-        if (!run.open(texture.getSurfaceTexture())) close();
+        if (!run.open(texture.getSurfaceTexture())) {
+            close();
+            if (personal) unavailable.run();
+        }
     }
 
     private void close() {
@@ -276,7 +288,7 @@ final class ScanView extends FrameLayout implements TextureView.SurfaceTextureLi
         /** The camera went away (another app, an error): this run ends; showing the window again reopens it. */
         private void lost() {
             release();
-            post(() -> { if (run == this) run = null; });
+            post(() -> { if (run == this) { run = null; if (personal) unavailable.run(); } });
         }
 
         void close() {

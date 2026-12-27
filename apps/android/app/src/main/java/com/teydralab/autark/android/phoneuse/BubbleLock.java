@@ -10,8 +10,10 @@
 // first are SEND now, and an explicit "off" stays OFF. So does the second one's: only a person ever turned it off, and an open
 // microphone against somebody's no is worse than a missing bubble. Choosing in the bubble ends that (BubbleSettings.choose).
 // In every choice: nothing of an agent shows on a locked phone – no message, no name, no count –, no picture of the gallery,
-// and a call, by voice or by tap, starts only once the phone is unlocked (TodoButton.whenOpen): whoever unlocks it is the owner.
-// The choice itself changes only on an unlocked phone.
+// and a call, by tap, starts only once the phone is unlocked (TodoButton.whenOpen): whoever unlocks it is the owner. A call by
+// voice too, unless the owner allowed calls from the locked phone ("lock_calls", Calls). Until that was ever chosen, the first
+// such call dials nothing and asks him, after the unlock, in the settings' dialog (BubbleSettings.askCalls).
+// Both choices change only on an unlocked phone, never by voice.
 // Pure, so a host test pins it. Never: Android classes, or a note on a line sent while unlocked. Not the AI's own use of a
 // locked phone (Relock) – only the person's bubble.
 package com.teydralab.autark.android.phoneuse;
@@ -92,11 +94,53 @@ final class BubbleLock {
         return "Send";
     }
 
-    /** One line under each choice. */
-    static String explain(String value) {
-        if (KEEP.equals(value)) return "What you say or write waits here. You send it once the phone is unlocked.";
-        if (OFF.equals(value)) return "No bubble and no “Hey Autark” while the phone is locked.";
-        return "It goes to your agents with a note that it may not be you. What sounds risky waits here for you.";
+    /** The second half of the same setting (the dialog "When the phone is locked", BubbleSettings): whether "Hey Autark" may
+     *  start a call or join a meeting while the phone is locked. SharedPreferences "todo_button"; nothing stored: not asked yet. */
+    static final String CALLS_KEY = "lock_calls";
+    static final String CALLS_UNLOCK = "unlock", CALLS_ALLOW = "allow";
+
+    /** ASK: nobody chose yet – nothing is dialled, the owner is asked. UNLOCK: the call starts once the phone is unlocked.
+     *  ALLOW: it starts from the locked phone. */
+    enum Calls { ASK, UNLOCK, ALLOW }
+
+    static Calls calls(String stored) {
+        if (stored == null) return Calls.ASK;
+        return CALLS_ALLOW.equals(stored) ? Calls.ALLOW : Calls.UNLOCK;
+    }
+
+    /** The settings' row for it. */
+    static String callsRow(String stored) {
+        Calls calls = calls(stored);
+        return "Locked calls: " + (calls == Calls.ALLOW ? "Allowed" : calls == Calls.UNLOCK ? "Unlock first" : "Not set");
+    }
+
+    /** The dialog's words, in the phone's two languages. `asking`: it opened because a call was wanted on the locked phone. */
+    static String title(boolean asking, boolean german) {
+        if (asking) return german ? "Anrufe bei gesperrtem Handy?" : "Calls while the phone is locked?";
+        return german ? "Wenn das Handy gesperrt ist" : title();
+    }
+
+    static String warning(boolean german) {
+        return german ? "Jemand Fremdes könnte dein Handy nehmen und jemanden anrufen." : "A stranger could pick up your phone and call somebody.";
+    }
+
+    static String callsHeading(boolean german) {
+        return german ? "Anrufe mit „Hey Autark“" : "Calls with “Hey Autark”";
+    }
+
+    static String callsLabel(Calls calls, boolean german) {
+        if (calls == Calls.ALLOW) return german ? "Auch gesperrt anrufen" : "Call while locked";
+        return german ? "Erst entsperren" : "Unlock first";
+    }
+
+    static String sendHeading(boolean german) {
+        return german ? "Was du gesperrt sagst oder schreibst" : "What you say or write while locked";
+    }
+
+    static String sendLabel(String value, boolean german) {
+        if (KEEP.equals(value)) return german ? "Als Entwurf aufheben. Du sendest ihn nach dem Entsperren." : "Keep as a draft. You send it after unlocking.";
+        if (OFF.equals(value)) return german ? "Aus: keine Blase und kein „Hey Autark“" : "Off: no bubble and no “Hey Autark”";
+        return german ? "Sofort senden, mit dem Hinweis, dass du es vielleicht nicht bist. Riskantes wartet." : "Send at once, noted that it may not be you. Risky things wait.";
     }
 
     /** The gear strip's tap (the settings open in the bubble, no dialog): the next choice in ORDER, the first after the last. */

@@ -19,8 +19,8 @@ import type { SplitRunEnd } from '../contracts/splits.ts';
 import { BUSY_GROUPS, LIVE_SPLITS, isTerminal, type SplitCore } from './core.ts';
 import { SELF_STOPPED } from './ended.ts';
 import { cancelSplitWakes, groupEnded, outlivesChat, returned } from './gather.ts';
-import { hush, stopFor, stopsAt, toPause, toRest, type StopHow, type StopQuery } from './stay-life.ts';
-import { resting, stayOf, stays } from './stays.ts';
+import { hush, restForMove, stopFor, stopsAt, toPause, toRest, type StopHow, type StopQuery } from './stay-life.ts';
+import { resting, stayOf, stays, stopStay } from './stays.ts';
 
 export const PERSON_STOPPED = 'Stopped by the person.';
 
@@ -66,6 +66,7 @@ function targetsOf(core: SplitCore, q: StopQuery): Target[] {
 function cutPart(core: SplitCore, act: StopActs, split: Split, why: string, { later, closed }: { later: boolean; closed: boolean }): 'cut' | 'left' | 'ends' {
   if (split.status === 'running') {
     if (!later || core.cuts.get(split.id)?.later !== false) core.cuts.set(split.id, { why, later }); // what a person stopped stays stopped, whatever pause follows
+    if (!later) stopStay(core.deps, split.id, why); // and whatever crash (reconcile.ts)
     if (act.cut(split)) return 'cut'; // its lane reports the end (runner.ts onRunEnd)
     core.cuts.delete(split.id);
     if (later) toPause(core, split, why); else { core.commands.drop(split.id, why); toRest(core, split); }
@@ -108,7 +109,7 @@ export function stopParts(core: SplitCore, act: StopActs, q: StopQuery, by: stri
     for (const split of live) {
       const verdict = group.status === 'pending' ? 'end' : stopFor(stayOf(core.deps.db, split.id), q, how);
       const done = verdict === 'cut' ? cutPart(core, act, split, why, { later: how.later === true, closed: q.taskId !== undefined }) : verdict === 'end' ? 'ends' : 'left';
-      if (done === 'ends') { act.end(split, why); over.push(split); } else stay = true;
+      if (done === 'ends') { restForMove(core, split, why); act.end(split, why); over.push(split); } else stay = true;
       if (done === 'left') continue;
       count++;
       changed.add(group.id);
