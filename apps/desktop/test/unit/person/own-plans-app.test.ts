@@ -26,6 +26,13 @@ import { meetingServer, type Server } from './meeting-server.ts';
 /** Claude Code keeps its login in the Keychain there, and a test signs in to nothing. */
 const skip = process.platform === 'darwin';
 
+// Speed up joining, not the first plan lookup: it crosses two companies and a socket.
+// quick would cut the real four-second answer deadline in own-plans.ts to 60 ms.
+const timers: typeof quick = {
+  ...quick,
+  set: (run, ms) => ms === 4_000 ? setTimeout(run, ms) : quick.set(run, ms),
+};
+
 /** A company that runs, with its accounts joined to the person's other PCs as the app does it (devices/connect.ts). */
 function company(t: TestContext, at: Root, pc: ReturnType<typeof between>, { id = null, seed = ONE, server, start = {} }: Pick<Open, 'id' | 'start'> & { seed?: Seed; server: Server }) {
   // In a file, as the PC's other companies read it there
@@ -35,7 +42,7 @@ function company(t: TestContext, at: Root, pc: ReturnType<typeof between>, { id 
   const db = new Db(file);
   const bus = new Bus((error) => { throw error; });
   const numbers = createNumbers({ db, bus, clock: { now: Date.now } as RuntimeServices['clock'] });
-  const app = pc.runs(open(t, at, { id, server, on: { db, bus, numbers }, start: { timers: quick, call: pc.call, ...start } }));
+  const app = pc.runs(open(t, at, { id, server, on: { db, bus, numbers }, start: { timers, call: pc.call, ...start } }));
 
   const where = app.s.host.app;
   const logins = profileLogins(where)!;
