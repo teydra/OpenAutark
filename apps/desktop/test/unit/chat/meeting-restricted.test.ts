@@ -26,6 +26,7 @@ import { turnsBetween } from '../../../src/runtime/knowledge/tagger.ts';
 import { keepLine, threadOf } from '../../../src/runtime/tasks/thread.ts';
 import { collectDigestInput } from '../../../src/runtime/router/digest-input.ts';
 import { LINE_ELSEWHERE } from '../../../src/shared/model/kept-line.ts';
+import { ORIGINS } from '../../../src/shared/model/origin.ts';
 
 const WORD = 'harbour';
 
@@ -230,8 +231,11 @@ test('a to-do made in an invite-only meeting carries none of its words to others
   const room = threadOf(services, task.id).id;
   const lines = services.chats.messages(room, { limit: 20 }).map((line) => (line.kind === 'status' ? line.meta.status?.text : line.body));
   assert.ok(lines.includes(LINE_ELSEWHERE) && !lines.join(' ').includes(WORD), lines.join(' | '));
-  const inner = todo(`${WORD} inner`, room);
+  // one with a person in its room (told lately reads only such chats), one made on a wake of its own kind
+  const inner = services.tasks.create({ title: `${WORD} inner`, conversationId: room, assigneeKind: 'human', assigneeId: anna.person.id, createdBy: 'ag_research' });
   const innerRoom = threadOf(services, inner.id).id;
+  const quiet = services.tasks.create({ title: `${WORD} quiet`, conversationId: id, origin: ORIGINS.quiet, assigneeKind: 'agent', assigneeId: 'ag_research', createdBy: 'ag_research' });
+  assert.equal(shutMeeting(services.db, threadOf(services, quiet.id).id, 'ag_manager'), true, 'a quiet pickup keeps the meeting');
 
   for (const chat of [id, room, innerRoom]) {
     assert.equal(shutMeeting(services.db, chat, 'ag_manager'), true, chat);
