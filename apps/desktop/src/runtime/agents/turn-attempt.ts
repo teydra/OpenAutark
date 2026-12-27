@@ -37,7 +37,7 @@ import { recordBegin } from './stable-delta.ts';
 import { compactDue, CONTEXT_PREFIX, contextText } from './compact.ts';
 import { addAppNote, addFreshNote, closeAppNotes, openAppNotes, withAppNotes } from './app-notes.ts';
 import { bringLiveAgain } from './live-again.ts';
-import { forgetSent, recordSent, sentTo } from './volatile-delta.ts';
+import { attemptContext } from './volatile-delta.ts';
 import { PER_REQUEST_USAGE, keptTotal, ownCost } from './attempt-cost.ts'; // B-089, package C
 import type { ChatOutbox } from './chat-out.ts';
 import { chatRunOf, endsAsked } from './chat-tool.ts';
@@ -123,9 +123,8 @@ export async function runAttempt(services: RuntimeServices, plan: TurnPlan, turn
   const kept = keptTotal(services, plan, turn); // package C: the session's running total before this attempt
   const temperature = turnTemperature(plan, turn); // B-083 (T3 request 1): the agent's own, else the person's suggestion
   let session = turn.session?.ref; // the engine's session this attempt runs in, for the recorded context (context/model-request.ts)
-  let marked = !turn.volatileSent?.orders; // whether the session's mark names the person's lines this turn gives (volatile-delta.ts)
+  const live = attemptContext(services, plan, turn);
   let answered = false; // the model answered this attempt (a word, a thought, a step, its usage or a done end): its live block reached it
-  const sentKey = { agentId: plan.agent.id, conversationId: plan.thread, engine: turn.engine.id };
 
   const onEvent = (event: EngineEvent) => {
     if (ended.signal.aborted) return;
@@ -227,13 +226,7 @@ export async function runAttempt(services: RuntimeServices, plan: TurnPlan, turn
           }
           break;
         case 'usage':
-          // The first answer: the session holds the person's lines this turn gives, also when the turn is cut before it ends
-          // (turn-finish adds those it got on the way) – only the session the turn was built for.
-          if (!marked && session && session === (turn.session?.ref ?? session)) {
-            marked = true;
-            const before = sentTo(services.db, sentKey, session); // its standing news stays as told by the last finished turn
-            recordSent(services.db, sentKey, session, { sections: before?.sections ?? {}, ...(before?.told ? { told: before.told } : {}), orders: turn.volatileSent!.orders }, services.clock.now());
-          }
+          live.answered(session); // mark the person's lines on the first answer, even if the turn is cut
           if (perRequest) modelCalls = (modelCalls ?? 0) + 1; // B-089
           else if (event.modelCalls !== undefined) modelCalls = event.modelCalls; // package C: the engine's own count so far
           // Engines report running totals per turn; keep the latest (and the largest context).
@@ -290,8 +283,8 @@ export async function runAttempt(services: RuntimeServices, plan: TurnPlan, turn
           watch.call(`bg:${event.id}`, event.running);
           break;
         case 'compacted': // KI-Runde 17.11.2026 (package S1): the engine compacted the session by itself – journaled with its own figures
-          forgetSent(services.db, sentKey); marked = true; // B-049 F6: from now on nothing it was given is certain, also if this turn is cut
-          bringLiveAgain(services, plan, turn, request, () => session); // the rest of this turn gets its live block back
+          live.compact(session);
+          bringLiveAgain(services, plan, turn, request, () => session, live);
           services.runs.item(request.runId, { kind: 'note', data: { compacted: 'engine', ...(event.before !== undefined ? { before: event.before } : {}), ...(event.after !== undefined ? { after: event.after } : {}), ...(event.ms !== undefined ? { ms: event.ms } : {}) }, effectStatus: 'none' });
           break;
       }
@@ -394,8 +387,10 @@ export async function runAttempt(services: RuntimeServices, plan: TurnPlan, turn
   // The engine answered the cut as an interrupt (or an error of its own): use the actual cause.
   const cut = watch.cutError;
   if (cut && !request.signal.aborted && result.stop !== 'done') {
-    result = { text: streamed, stop: 'error', error: cut, ...(result.session ? { session: result.session } : {}), ...(result.usage ? { usage: result.usage } : {}) };
+    result = { text: streamed, stop: 'error', error: cut, ...(result.session ? { session: result.session } : {}), ...(result.usage ? { usage: result.usage } : {}),
+      ...(result.compacted ? { compacted: true } : {}), ...(result.liveMissed ? { liveMissed: true } : {}) };
   }
+  result = live.end(session, result);
   if (!plan.split) {
     try {
       finishModelRequest(services, { agentId: plan.agent.id, runId: request.runId, session: result.session?.ref ?? session, answer: result.text, at: services.clock.now() });

@@ -7,7 +7,7 @@
 import type { Bus } from './bus.ts';
 import type { Db } from './db/database.ts';
 import type { Host } from './host.ts';
-import type { Engine, EngineFile } from './engines/types.ts';
+import type { Engine, EngineFile, LiveParts } from './engines/types.ts';
 import type { ToolContext, ToolDef, ToolOutput, ToolSpec } from './tools/types.ts';
 import type { Agent, AgentPatch, AgentTemplate, OrgNode, Space } from '../shared/model/org.ts';
 import type {
@@ -303,6 +303,8 @@ export interface PromptParts {
   volatile: string; // pinned memory, open tasks/promises, time
   /** B-049 F6: `volatile` by section name ('now' …; joined it is `volatile`) – agents/volatile-delta.ts. */
   sections?: Array<{ name: string; text: string; failed?: true; once?: true; given?: () => () => void }>;
+  /** This turn's `volatile` in two parts: Autark's own words and what quotes others (agents/volatile-delta.ts, engines/types.ts). */
+  live?: LiveParts;
   /** `stable` by section name ('identity' …; joined by a blank line it is `stable`). Where a section holds both, `own` is what is
    *  the agent's or its company's (a change begins a new session, agents/session-key.ts) and `standard` Autark's text (a
    *  running session hears its changed lines, agents/stable-delta.ts). */

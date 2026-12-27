@@ -37,8 +37,9 @@ import { WorkforceError } from '../../../shared/errors.ts';
 import { HUMAN_ID } from '../../../shared/ids.ts';
 import { KEEP_TIMES, REPLY_MODES, type Conversation, type KeepTime, type Member, type ReplyMode } from '../../../shared/model/chat.ts';
 import type { TaskStatus } from '../../../shared/model/tasks.ts';
+import { isRestricted } from '../../../shared/model/meeting.ts';
 import { hiddenWithPerson } from '../../../shared/text/chat-sections.ts';
-import { DIRECT_STAYS_TWO } from '../../chat/members-change.ts';
+import { DIRECT_STAYS_TWO, INVITED_ADD } from '../../chat/members-change.ts';
 import { setParent } from '../../chat/children.ts';
 import { replyModeOf, setReplyMode } from '../../chat/reply-modes.ts';
 import { isTaskRoom } from '../../tasks/thread.ts';
@@ -138,6 +139,7 @@ function add(ctx: ToolContext, chat: Conversation, given: string[]): Step {
   const joining = ids.filter((id) => !present.includes(id));
   if (joining.includes(HUMAN_ID)) return nothing(NO_OWNER_INVITE);
   if (joining.length && chat.settings.direct) return nothing(DIRECT_STAYS_TWO);
+  if (joining.length && isRestricted(chat.settings) && chat.createdBy !== ctx.agent.id) return nothing(INVITED_ADD);
   const why = colleagueRefusal(ctx, chat, joining) ?? scopeRefusal(ctx, present, joining);
   if (why) return nothing(why);
   return { done: { members: activeIds(ctx.services.chats.setMembers(chat.id, { add: ids }, ctx.agent.id)) } };

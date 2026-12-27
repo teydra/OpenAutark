@@ -26,6 +26,7 @@ import { ceosReading, chatAccess, readsTask } from '../people/access.ts';
 import { activePerson } from '../people/repo.ts';
 import { personalAssistant } from '../day/assistant.ts';
 import { taskSpace } from './space.ts';
+import { shutMeeting } from '../knowledge/acl.ts';
 import { LINE_ELSEWHERE } from '../../shared/model/kept-line.ts';
 
 type ThreadDeps = Pick<RuntimeServices, 'db' | 'chats' | 'tasks'> & Partial<Pick<RuntimeServices, 'org' | 'log'>>;
@@ -182,7 +183,8 @@ export function keepLine(s: ThreadDeps, taskId: string, line: Pick<Message, 'id'
   try {
     const room = threadOf(s, taskId).id;
     const people = s.chats.members(room).filter((member) => member.kind === 'human' && !member.leftAt).map((member) => member.memberId);
-    whole = readQuote(s, [...people, ...ceosReading(s.db, room)], quote);
+    // What was said in a restricted meeting stays there: the task is the company's, the words are the meeting's.
+    whole = !shutMeeting(s.db, line.conversationId) && readQuote(s, [...people, ...ceosReading(s.db, room)], quote);
   } catch { whole = false; }
   return Boolean(threadEvent(s, taskId, { type: 'note', text: whole ? line.body : LINE_ELSEWHERE, details: { taskId, quote } })) && whole;
 }

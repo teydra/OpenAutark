@@ -35,6 +35,8 @@ function chat(members: Member[], settings: ConversationSummary['settings'] = {})
 test('chatSection: main, agent-only, human left, human back, agent-hidden, To-do and Customize', () => {
   assert.equal(chatSection(chat([member('human', 'human')], { room: true })), 'system', 'standalone room is outside the chat list');
   assert.equal(chatSection(chat([member('human', 'human'), member('ag_a', 'agent')])), 'main');
+  assert.equal(chatSection(chat([member('human', 'human'), member('ag_a', 'agent')], { meeting: 'restricted' })), 'system', 'an invite-only meeting stands on the Meetings page');
+  assert.equal(chatSection(chat([member('ag_a', 'agent')], { meeting: 'restricted' })), 'team', 'without the person it goes by the usual rules');
   assert.equal(chatSection(chat([member('ag_a', 'agent'), member('ag_b', 'agent')])), 'team', 'agent-only room');
   assert.equal(chatSection(chat([member('human', 'human', 5), member('ag_a', 'agent')])), 'team', 'the human left');
   assert.equal(chatSection(chat([member('human', 'human'), member('ag_a', 'agent', 5)])), 'main', 'the human (back) with a left agent');

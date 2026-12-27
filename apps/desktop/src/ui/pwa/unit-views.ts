@@ -10,6 +10,7 @@
 import { HUMAN_ID } from '../../shared/ids.ts';
 import { callLine, previewable } from '../../shared/model/call.ts';
 import { compact, toConversation, toMember, toMessage, toTask } from '../../shared/model/from-row.ts';
+import { isMeeting } from '../../shared/model/meeting.ts';
 import type { ConversationSummary, Member, Message } from '../../shared/model/chat.ts';
 import { giverOf, type TaskView } from '../../shared/model/tasks.ts';
 import { chatSection } from '../../shared/text/chat-sections.ts';
@@ -78,7 +79,7 @@ export function chatOf(row: Row, facts: ChatFacts): ConversationSummary {
   const newest = stored[stored.length - 1];
   let shown: Message | undefined;
   for (let i = stored.length - 1; i >= 0 && !shown; i--) if (previewable(stored[i])) shown = stored[i];
-  const counts = facts.marks && members.some((member) => member.memberId === HUMAN_ID) && (toConversation(row).settings.room === true || chatSection({ settings: toConversation(row).settings, members }) === 'main');
+  const counts = facts.marks && members.some((member) => member.memberId === HUMAN_ID) && (isMeeting(toConversation(row).settings) || chatSection({ settings: toConversation(row).settings, members }) === 'main');
   const news = (line: Message): boolean => {
     const task = line.meta.status?.type === 'task_done' ? facts.tasks.get(line.taskId ?? '') : undefined;
     return !!task && (giverOf(task) === HUMAN_ID || !!task.ledger.givers?.includes(HUMAN_ID));

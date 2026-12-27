@@ -5,6 +5,7 @@
 
 import { HUMAN_ID } from '../../shared/ids.ts';
 import type { Conversation, ConversationSummary } from '../../shared/model/chat.ts';
+import { isMeeting } from '../../shared/model/meeting.ts';
 import { chatSection } from '../../shared/text/chat-sections.ts';
 import type { ConversationRepo } from './conversation-repo.ts';
 import type { MessageRepo } from './message-repo.ts';
@@ -18,7 +19,7 @@ export function buildSummaries(conversations: Conversation[], repos: { conversat
   return conversations.map(conversation => {
     const list = members.get(conversation.id) ?? [];
     const human = list.find(m => m.memberId === HUMAN_ID);
-    const counts = human !== undefined && (conversation.settings.room === true || chatSection({ settings: conversation.settings, members: list }) === 'main');
+    const counts = human !== undefined && (isMeeting(conversation.settings) || chatSection({ settings: conversation.settings, members: list }) === 'main');
     const last = repos.messages.last(conversation.id);
     const unread = counts ? repos.messages.unreadCounts(conversation.id, HUMAN_ID, human.readSeq) : undefined;
     const summary: ConversationSummary = {

@@ -24,12 +24,15 @@ import { withLook } from './base-look.ts';
 import { buildDocument } from './document.ts';
 import { PluginFiles } from './files.ts';
 import { dashboardOf, folderTimes, iconOf, isMissing, manifestFile, oneLine, pluginFolders, readableName, titleOf, type FolderTimes, type Manifest } from './folder.ts';
+import type { PluginStore } from './store/service.ts';
 import type { PluginTools } from './tools.ts';
 
 /** With plugin.json "internet": true – anything from the web, still in a document of its own that is nobody's origin. */
 export const PLUGIN_WEB_CSP = "default-src * data: blob: 'unsafe-inline' 'unsafe-eval'; form-action *; base-uri *; sandbox allow-scripts allow-forms";
 
 const SETTLE_MS = 400;
+/** Building a page holds up everything else here. One that ran into its time limit is left alone this long, unless its folder changes. */
+const LATE_MS = 60_000;
 /** Several files saved together are one change. */
 const GATHER_MS = 100;
 const MAX_ERROR = 400;
@@ -47,6 +50,10 @@ export interface PluginsDeps {
   forgetChoice?(id: string): void;
   /** Into this PC's Recycle Bin; undefined on a computer without one. */
   trash(): ((path: string) => Promise<void>) | undefined;
+  /** Where a plugin came from, and whether the store took it out. */
+  store?: Pick<PluginStore, 'info' | 'taken' | 'removed'>;
+  /** How long building one page may take (tests). */
+  buildMs?: number;
   log?: Pick<Logger, 'warn'>;
 }
 
@@ -60,6 +67,8 @@ interface Known {
   times: FolderTimes;
   info: Pick<PluginInfo, 'title' | 'about' | 'icon' | 'dashboard' | 'internet'>;
   notes: string[];
+  /** When its page last ran into the time limit. */
+  late?: number;
 }
 
 export class Plugins {
@@ -151,10 +160,14 @@ export class Plugins {
   /** The page of a plugin as one document (without the wf helper) and the policy it runs under. */
   async open(id: string): Promise<{ html: string; policy: string }> {
     const info = await this.get(id);
+    if (this.deps.store?.taken(id)) throw new WorkforceError('forbidden', 'The store took this plugin out, so it is switched off here. Settings, Plugins says why and can switch it on again.');
     const policy = info.internet && !info.internetHeld ? PLUGIN_WEB_CSP : SANDBOX_CSP;
     if (info.dashboard === undefined) throw new WorkforceError('not_found', info.problem ?? 'This plugin has no page to show.');
     const files = this.files(info.path);
-    const built = files && buildDocument(files, info.dashboard, { internet: info.internet });
+    const known = this.known.get(id);
+    const rests = known?.late !== undefined && Math.abs(Date.now() - known.late) < LATE_MS;
+    const built = files && !rests ? buildDocument(files, info.dashboard, { internet: info.internet, limitMs: this.deps.buildMs }) : undefined;
+    if (known && built) known.late = built.late && Date.now();
     if (built && built.html.trim() !== '') {
       this.good.set(id, { page: info.dashboard, html: built.html });
       return { html: withLook(built.html), policy };
@@ -195,9 +208,22 @@ export class Plugins {
     const held = await this.code?.release(id);
     try { await binFolder(folder, this.deps.trash()); } catch (error) { held?.gone(false); throw error; }
     this.deps.forgetChoice?.(id);
+    this.deps.store?.removed(id);
     held?.gone(true);
     this.forget(id);
     this.changed();
+  }
+
+  /** Other files under the same name (an update): its code ends first and starts again, if it may, with what lies there then. */
+  async replace(id: string, swap: () => Promise<void>): Promise<void> {
+    await this.get(id);
+    const held = await this.code?.release(id);
+    this.forget(id);
+    try { await swap(); } finally {
+      this.forget(id);
+      held?.gone(false);
+      this.changed();
+    }
   }
 
   /** Tells every window the list soon, once for all that changes together. */
@@ -232,7 +258,7 @@ export class Plugins {
       const own = this.code?.info(id); // what was read before runs on
       return {
         id, title: this.title(id), internet: false, paused: this.deps.paused().includes(id), ...(own ? { code: own.code } : {}),
-        problem: `This plugin cannot be read: ${why}.`, path: folder, createdAt: 0, updatedAt: 0,
+        problem: `This plugin cannot be read: ${why}.`, path: folder, createdAt: 0, updatedAt: 0, ...await this.origin(id),
       };
     }
   }
@@ -240,8 +266,9 @@ export class Plugins {
   private async read(id: string, folder: string): Promise<PluginInfo | undefined> {
     let known = await this.look(id, folder);
     for (let round = 0; known?.notes.length && round < 2; round++) {
-      const age = Date.now() - known.times.updatedAt;
-      if (age < 0 || age >= SETTLE_MS) break;
+      // A file clock can run ahead of Date.now(). Give even that write a chance, never more than one interval per look.
+      const age = Math.max(0, Date.now() - known.times.updatedAt);
+      if (age >= SETTLE_MS) break;
       await new Promise((resolve) => setTimeout(resolve, SETTLE_MS - age));
       known = await this.look(id, folder);
     }
@@ -256,8 +283,13 @@ export class Plugins {
     return {
       id, ...known.info, ...(held ? { internetHeld: true as const } : {}), paused: this.deps.paused().includes(id),
       ...(own ? { code: own.code } : {}), ...oneLine([...notes.slice(0, now.length ? 3 - now.length : undefined), ...now]),
-      path: folder, createdAt: known.times.createdAt, updatedAt: known.times.updatedAt,
+      path: folder, createdAt: known.times.createdAt, updatedAt: known.times.updatedAt, ...await this.origin(id),
     };
+  }
+
+  private async origin(id: string): Promise<Pick<PluginInfo, 'store'>> {
+    const store = await this.deps.store?.info(id).catch(() => undefined); // its folder cannot be read just now: the row says so itself
+    return store ? { store } : {};
   }
 
   /** The folder as it is now, read anew only when something in it changed. */
@@ -278,12 +310,12 @@ export class Plugins {
     if ('problem' in found && !pageless) notes.push(found.problem);
     // A page that is there but cannot be used just now is still this plugin's page while a good version is at hand.
     const page = 'problem' in found && this.good.get(id)?.page !== found.page ? undefined : found.page;
-    const built = page !== undefined && !('problem' in found) ? buildDocument(files, page, { internet: read.value.internet }) : undefined;
+    const built = page !== undefined && !('problem' in found) ? buildDocument(files, page, { internet: read.value.internet, limitMs: this.deps.buildMs }) : undefined;
     for (const note of built?.notes ?? []) notes.push(note);
     const icon = iconOf(read.value, files, notes);
     const title = titleOf(read.value, built?.title, id);
     const known: Known = {
-      times, notes,
+      times, notes, ...(built?.late ? { late: Date.now() } : {}),
       info: {
         title, ...(read.value.about ? { about: read.value.about } : {}), ...(icon ? { icon } : {}),
         ...(page !== undefined ? { dashboard: page } : {}), internet: read.value.internet,

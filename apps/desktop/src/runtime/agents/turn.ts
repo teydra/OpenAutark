@@ -20,6 +20,7 @@ import { renewSession } from './session-choice.ts';
 import { runAttempt } from './turn-attempt.ts';
 import { liveRoute, sendsTemperature } from './live-route.ts';
 import { effectsKnown } from '../context/recent-actions.ts';
+import { recordAttemptContext } from './volatile-delta.ts';
 import { accountOutage, errorOutcome, finishTurn, isMember, saveRepairNotes, takeRepairNotes, waitAfter } from './turn-finish.ts';
 import { ChatOutbox, chatBlocks } from './chat-out.ts';
 import { priceAttempt } from './turn-cost.ts';
@@ -76,8 +77,7 @@ export function mergeAttempts(first: AttemptResult, second: AttemptResult): Atte
   const used = spent.inputTokens || spent.outputTokens || spent.costUsd !== undefined;
   return {
     ...second,
-    // B-049 F6: a compaction in the first attempt (the guard continues the same session) still counts.
-    result: first.result.compacted && !second.result.compacted ? { ...second.result, compacted: true } : second.result,
+    // Session-local state (compaction, missed live text) was handled before rebuilding the next attempt.
     lastUsage: second.lastUsage ?? second.usage,
     earlier: [...(first.earlier ?? []), ...(first.cost && used ? [first.cost] : [])],
     toolCalls: first.toolCalls + second.toolCalls,
@@ -203,6 +203,8 @@ export class TurnExecutor {
       if (why !== 'session') this.accountFailed(services, turn, attempt);
       if (!why) break;
       const failed = turn;
+      // The next attempt rebuilds its prompt and can even run on another engine: the miss belongs to this session only.
+      recordAttemptContext(services, plan, failed, attempt.result);
       const error = attempt.result.error;
       if (why === 'session') { // compaction + a fresh session on the same route; another folder: no chat line
         renewed = true;

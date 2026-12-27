@@ -11,6 +11,7 @@ import { callState, personCanJoinCall, type CallRecord, type CallState } from '.
 import type { RecentCall } from '../../shared/model/call-live.ts';
 import type { ConversationSummary } from '../../shared/model/chat.ts';
 import { HUMAN_ID } from '../../shared/ids.ts';
+import { isMeeting } from '../../shared/model/meeting.ts';
 import { itemLine } from '../chat/call/call-card-model.ts';
 import { dayMonth, startOfDay } from '../lib/format.ts';
 
@@ -84,18 +85,19 @@ export function variantOf(chat: ListChat | undefined, call?: RecentCall): EntryV
   return others.length > 1 ? 'bar' : 'row';
 }
 
-/** Whether the chat's call is joined directly from its header, with no sheet to choose in: a room, or more than one other member. The header cell and the Rooms list share it. */
+/** Whether the chat's call is joined directly from its header, with no sheet to choose in: a meeting, or more than one other member. The header cell and the Rooms list share it. */
 export function joinsDirectly(chat: ListChat): boolean {
-  return chat.settings.room === true || variantOf(chat) === 'bar';
+  return isMeeting(chat.settings) || variantOf(chat) === 'bar';
 }
 
 /**
- * The page's Meetings: the rooms (3.1.184: a meeting is a room's call) that the person may come into – the rule of the
- * runtime's door (shared/model/call.ts personCanJoinCall), so an agents-only room is not offered.
+ * The page's Meetings: company rooms and restricted meetings (3.1.184: a meeting is a room's call) that the person may
+ * come into – the rule of the runtime's door (shared/model/call.ts personCanJoinCall), so an agents-only room and a
+ * restricted meeting without the person are not offered.
  */
 export function roomList<T extends ListChat>(chats: readonly T[], search: { query: string; title: (chat: T) => string }): T[] {
   const query = search.query.trim().toLowerCase();
-  return chats.filter((chat) => !chat.archivedAt && !chat.task && chat.settings.room === true
+  return chats.filter((chat) => !chat.archivedAt && !chat.task && isMeeting(chat.settings)
     && personCanJoinCall(chat, chat.members.some((member) => member.memberId === HUMAN_ID && !member.leftAt))
     && (!query || search.title(chat).toLowerCase().includes(query)));
 }
@@ -157,11 +159,11 @@ export function entryTrail(state: CallState, at: { rings: boolean; here: boolean
   return 'again';
 }
 
-/** The person's 1:1s and groups with no call in the list – rows to call from (rooms, archived and system chats and task rooms stay out). */
+/** The person's 1:1s and groups with no call in the list – rows to call from (meetings, archived and system chats and task rooms stay out). */
 export function notCalledYet<T extends ListChat>(chats: readonly T[], calls: readonly RecentCall[], options: { query?: string; title: (chat: T) => string }): T[] {
   const called = new Set(calls.map((call) => call.conversationId));
   const query = options.query?.trim().toLowerCase() ?? '';
-  return chats.filter((chat) => !called.has(chat.id) && !chat.archivedAt && !chat.settings.system && !chat.task && chat.settings.room !== true
+  return chats.filter((chat) => !called.has(chat.id) && !chat.archivedAt && !chat.settings.system && !chat.task && !isMeeting(chat.settings)
     && chat.members.some((member) => !member.leftAt && member.memberId === HUMAN_ID) // the person's own chats, not an agents' one
     && chat.members.some((member) => !member.leftAt && member.memberId !== HUMAN_ID)
     && (!query || options.title(chat).toLowerCase().includes(query)));
