@@ -135,6 +135,8 @@ export interface AccountService {
   takeRemoved?(logins: readonly RemovedLogin[], rows?: readonly RemovedRow[]): Promise<boolean>;
   /** The same by the plans' ids, for this company alone (accounts/removed-rows.ts). */
   removedRows?(): RemovedRow[];
+  /** When this person last removed the login that lies in a CLI's default home on this PC. */
+  defaultRemoved?(provider: ProviderId): number | undefined;
   planPc?(device: string, mine: boolean): void;
   login(id: string): Promise<{ started: boolean; url?: string }>;
   logout(id: string): Promise<void>;

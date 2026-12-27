@@ -10,6 +10,7 @@
 // Owns: the shapes shared by runtime and UI for this flow, the check digit, the remote.* methods and the remote.updated
 // event (augmenting Methods / EventMap). Never: carries keys, session secrets, grants or tokens.
 
+import type { LineGiven, LineWish } from './my-id.ts';
 import type { PersonRole } from './people.ts';
 
 /** Luhn check digit for a string of digits. */
@@ -192,6 +193,9 @@ declare module '../api/methods.ts' {
     'profiles.takeRemoval': { params: { ticket: string; folder: string }; result: { person: string; device: { kind: 'pc' | 'phone'; name: string; key?: string; mark?: string } } };
     'profiles.takeFollow': { params: { ticket: string; folder: string; device: object }; result: { grant: object; holder: object } };
     'profiles.followPc': { params: { ticket: string; folder: string }; result: { ok: true } };
+    /** The lines to the person's own devices, for a company of this PC that does not hold them (runtime/person/line-ticket.ts). */
+    'profiles.useLine': { params: { ticket: string; folder: string }; result: LineGiven };
+    'profiles.takeLine': { params: { ticket: string; folder: string }; result: LineWish };
     /** Owner: accept or decline a request waiting here or on another device (`via`) – the joining side names its person. */
     'remote.decide': { params: { folders?: string[]; id: string; accept: boolean; replace?: boolean; as?: string }; result: { ok: true } };
     /** Owner: the Company ID and My ID with their QR codes (absent until this device has them). */
