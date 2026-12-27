@@ -1507,19 +1507,25 @@ namespace WorkforceHelper
             return d;
         }
 
-        public static List<object> List()
+        private static bool Shown(IntPtr hwnd)
+        {
+            if (!Native.IsWindowVisible(hwnd) || Native.GetWindowTextLength(hwnd) == 0) return false;
+            int cloaked;
+            return !(Native.DwmGetWindowAttribute(hwnd, 14, out cloaked, 4) == 0 && cloaked != 0);
+        }
+
+        // all: every other top-level window too, as {hwnd, hidden} - one only shown later (tray, another virtual desktop) is not a new one
+        public static List<object> List(bool all)
         {
             List<object> result = new List<object>();
             IntPtr foreground = Native.GetForegroundWindow();
             Dictionary<uint, string> names = new Dictionary<uint, string>();
+            int shown = 0;
             Native.EnumWindows(delegate (IntPtr hwnd, IntPtr lParam)
             {
-                if (!Native.IsWindowVisible(hwnd)) return true;
-                if (Native.GetWindowTextLength(hwnd) == 0) return true;
-                int cloaked;
-                if (Native.DwmGetWindowAttribute(hwnd, 14, out cloaked, 4) == 0 && cloaked != 0) return true;
-                result.Add(Describe(hwnd, foreground, names));
-                return result.Count < 200;
+                if (shown < 200 && Shown(hwnd)) { shown++; result.Add(Describe(hwnd, foreground, names)); }
+                else if (all) result.Add(new Dictionary<string, object> { { "hwnd", hwnd.ToInt64() }, { "hidden", true } });
+                return all ? result.Count < 5000 : shown < 200;
             }, IntPtr.Zero);
             return result;
         }
@@ -2217,7 +2223,7 @@ namespace WorkforceHelper
                 case "screenshot":
                     return Screens.Shot(a);
                 case "windows":
-                    return Windows.List();
+                    return Windows.List(Args.Get(a, "all") is bool && (bool)Args.Get(a, "all"));
                 case "focus_window":
                     return Windows.Focus(Uia.Hwnd(a, false));
                 case "tree":
