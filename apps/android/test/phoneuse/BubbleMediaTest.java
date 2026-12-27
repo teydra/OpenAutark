@@ -156,6 +156,9 @@ public final class BubbleMediaTest {
         String camera = source(base + "BubbleCamera.java");
         String pick = source(base + "BubblePick.java");
         String button = source(base + "TodoButton.java");
+        String shots = source(base + "BubbleShots.java");
+        check(shots.contains("if (System.currentTimeMillis() < wasUntil) read(wasOpened, wasClosed, was, false);") && shots.contains("wasUntil = lateUntil;")
+                && shots.contains("lateUntil = System.currentTimeMillis() + LATE_MS;"), "a panel opened again soon still gets the screenshot of the time before");
         check(!camera.contains("ACTION_IMAGE_CAPTURE") && !pick.contains("ACTION_IMAGE_CAPTURE") && !button.contains("ACTION_IMAGE_CAPTURE"), "never the camera app");
         check(camera.contains("CameraDevice") && camera.contains("MediaRecorder"), "photos and videos come from the bubble's own camera");
         check(button.contains("camera != null ? PANEL_UNDER_CAMERA : 1f") && button.contains("PANEL_UNDER_CAMERA = 0.6f")
