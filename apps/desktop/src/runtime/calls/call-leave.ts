@@ -17,7 +17,7 @@ import { overtook, type Noted } from './heard-notes.ts';
 import { leaveChat } from './leave-rule.ts';
 import { keepOpenRow } from './open-rows.ts';
 import { dropElsewhere, phoneLegs } from './phone-legs.ts';
-import { alongNow, holds, quietHolds, quietStays, quietWith, withoutLegs, withoutQuiet } from './quiet-out.ts';
+import { alongNow, holds, quietHolds, quietStays, quietWith, withoutLegs } from './quiet-out.ts';
 import { left, leftovers, legStay, movedOn, sameStay, stayed, unstayed } from './stay.ts';
 
 /** What a leave reaches in the call log. */
@@ -97,7 +97,7 @@ function letGo(ways: LeaveWays, call: OpenCall, who: readonly string[]): Member[
 export function hushOut(ways: LeaveWays, call: OpenCall, who = ways.who(call.holder.device.key)): void {
   const row = ways.record(call.conversationId, call.id);
   for (const { device } of row ? letGo(ways, call, quietWith(row, who).map(callHolder)) : []) ways.left(call.conversationId, call.id, joinOf(ways.s, device));
-  ways.write(call.rowId, (record) => withoutQuiet(record, record, who));
+  ways.write(call.rowId, (record) => call.notes!.withoutQuiet(record, record, who));
 }
 
 /** A note that counted goes into the row; the quiet legs of this PC that leave with it (heard-notes.ts row) let go here. True: the device holding the call is one of them, and the caller lets it leave. A phone that holds the call itself is not meant: its stay decides (call-log.ts phoneOut). */
@@ -118,8 +118,8 @@ export function writeNoted(ways: LeaveWays, call: OpenCall, noted: Noted, messag
  */
 export function uncounted(ways: LeaveWays, call: OpenCall, noted: Noted, end: (holder?: string) => void): void {
   const { s } = ways, chat = call.conversationId, row = ways.record(chat, call.id), late = row !== undefined && call.notes!.late(s, chat, row, noted);
-  const legs = late && !leaveChat(s, chat).room ? alongNow(row, noted.device) : [], beside = legs.filter((leg) => !holds(row!, leg));
-  ways.write(call.rowId, (record) => withoutLegs(overtook(s, chat, record, noted), record, beside));
+  const all = late && !leaveChat(s, chat).room, legs = all ? alongNow(row, noted.device) : [], beside = legs.filter((leg) => !holds(row!, leg));
+  ways.write(call.rowId, (record) => { const next = withoutLegs(overtook(s, chat, record, noted), record, beside); return all ? call.notes!.withoutLate(next, noted.device) : next; });
   letGo(ways, call, beside.map(callHolder));
   if (beside.length < legs.length) return end(call.holder.device.key);
   const now = late ? ways.record(chat, call.id) : undefined;
