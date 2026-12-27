@@ -71,8 +71,11 @@ export class MicLine {
     void openAgain(this.open, (next) => this.take(next, pick === this.picks)).catch(() => undefined);
   }
 
-  /** Puts `next` on `peer`'s line; false: not `wanted`, nowhere to go or no longer `open` (hung up), and it is closed. */
-  async put(peer: LegPeer | null, next: MediaStream, wanted: boolean, open: () => boolean): Promise<boolean> {
+  /**
+   * Puts `next` on `peer`'s line and hands it to `use` in that same step, so no hang-up falls between the two and misses it.
+   * False: not `wanted`, nowhere to go or no longer `open` (hung up), and it is closed.
+   */
+  async put(peer: LegPeer | null, next: MediaStream, wanted: boolean, open: () => boolean, use: () => void): Promise<boolean> {
     const tracks = next.getAudioTracks();
     const [track] = tracks;
     const sender = audioSender(peer);
@@ -83,7 +86,9 @@ export class MicLine {
       track.enabled = !callMuted.peek();
       await sender.replaceTrack(track);
       track.enabled = !callMuted.peek(); // Mute during the swap reached the old one alone
-      return used = open();
+      used = open();
+      if (used) use();
+      return used;
     } finally {
       for (const one of tracks) { this.coming.delete(one); if (!used) one.stop(); } // else it stays open with nobody to close it
     }
