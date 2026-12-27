@@ -220,8 +220,8 @@ export class CallLog {
     this.out(callId, deviceKey, stay, next);
     const phone = chat === undefined ? undefined : phoneElsewhere(this.s, this.record(chat, callId), deviceKey, stay);
     if (chat === undefined || !phone) {
+      if (asked && by && !next && chat !== undefined && this.lost.has(callId, deviceKey) && !isOver(this.record(chat, callId), asked)) return this.note(chat, callId, { ...this.entry(by), stay: asked, ...this.lost.along(callId, deviceKey) }, true, true); // even a holder still named here (holderOut) takes only quiet stays from the loss (call-leave.ts uncounted)
       if (!asked || (mine && sameStay(asked, mine.stay))) return this.end(callId, deviceKey);
-      if (by && !next && chat !== undefined && this.lost.has(callId, deviceKey) && !isOver(this.record(chat, callId), asked)) return this.note(chat, callId, { ...this.entry(by), stay: asked, ...this.lost.along(callId, deviceKey) }, true, true); // its connection closed for good, so it is out already: the PC that holds the call hears that its person hung up (call-leave.ts uncounted)
       return void (held && this.write(held.rowId, (record) => over(record, asked))); // that stay has no leg here: the other PCs read it in the row
     }
     this.note(chat, callId, next ? { ...phone, next } : phone, true, true);
