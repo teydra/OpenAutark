@@ -1,6 +1,7 @@
 // Settings › Team: the whole organisation as one plain list – people and agents, each under whom they report to – and
-// one "+" row: a new person joins with the Company ID, shown with its QR in a small window (settings/AddPanel.tsx) where
-// their request is accepted. Agents are made by the AI, not here. Archived agents stand folded at the end.
+// two rows that add to it: New agent opens a chat with the new hire (chat/CreateButtons.tsx); "+" is for a person, who
+// joins with the Company ID, shown with its QR in a small window (settings/AddPanel.tsx) where their request is
+// accepted. Archived agents stand folded at the end.
 // Owns: this list. Never: changes who reports to whom (the profile does).
 
 import { useEffect, useState } from 'preact/hooks';
@@ -12,6 +13,7 @@ import { go } from '../lib/router.ts';
 import { rpc } from '../lib/rpc.ts';
 import { can } from '../lib/session.ts';
 import { agentName, agents, allAgents, upsertById } from '../lib/store.ts';
+import { NewAgentRow } from '../chat/CreateButtons.tsx';
 import { AddPanel } from '../settings/AddPanel.tsx';
 import { TEAM_ADD_HELP } from '../settings/connect-text.ts';
 import { useLoad } from '../lib/use-load.ts';
@@ -95,6 +97,7 @@ export function TeamNav(props: { query?: string; showAdd?: boolean }) {
         : <PersonRow key={row.person!.id} person={row.person!} depth={row.depth} />)}
       {!shown.length && <p class="empty-state team-empty">{query ? 'Nobody found' : <NotLoaded>No agents yet</NotLoaded>}</p>}
       <Archived query={query} />
+      {props.showAdd && !query && <NewAgentRow />}
       {props.showAdd && !query && can('remote.state') && <AddPerson />}
     </div>
   );
