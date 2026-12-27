@@ -3,11 +3,12 @@
 // else what the chat's id shows – the device it was made on, and whose that device was then –, unless somebody left it: then
 // it was a group, which both CEOs may have used. What cannot be told stays unknown, and an unknown chat is treated as before:
 // every CEO has it. With one CEO nothing here changes anything.
-// Owns: whose own chat with one agent a chat is. Never: writes, guesses, or speaks about groups, people's chats, a voice room, a task's room.
+// Owns: whose own chat, group seat or writing device this is. Never: writes, guesses, or assigns an owner to groups, people's chats, a voice room, a task's room.
 
 import { HUMAN_ID } from '../../shared/ids.ts';
 import type { Conversation, ConversationSettings, Member } from '../../shared/model/chat.ts';
 import { parseStamp } from '../../shared/stamp.ts';
+import type { UserEntry } from '../numbers/types.ts';
 import type { RuntimeServices } from '../contracts.ts';
 import { json } from '../db/database.ts';
 import { deviceKey, giftOf, givenAt } from '../devices/sync/kinds/assigned.ts';
@@ -22,6 +23,10 @@ export interface OwnChats {
   me: string;
   /** The company has, or had, another CEO. */
   several: boolean;
+  /** The CEO records in this snapshot, including former ones for reading old lines. */
+  ceos: readonly UserEntry[];
+  /** Whose device this was when a person wrote, only when known. */
+  ceoOn(device: number, at: number): string | undefined;
   /** Whose own chat with one agent this is, by their record; undefined: nobody's own, or not known. */
   of(chat: Chat, members: readonly InChat[]): string | undefined;
   /** The same for a stored chat, by its id. */
@@ -50,8 +55,9 @@ export function ownChats(s: OwnDeps): OwnChats | undefined {
   const mine = people.find((user) => user.n === self.user);
   if (mine?.role !== 'ceo' || mine.status !== 'active') return undefined;
   const me = mine.ref;
-  const several = people.some((user) => user.role === 'ceo' && user.ref !== me);
-  const later = people.filter((user) => user.role === 'ceo' && user.ref !== HUMAN_ID).map((user) => user.addedAt ?? 0);
+  const ceos = people.filter((user) => user.role === 'ceo');
+  const several = ceos.some((user) => user.ref !== me);
+  const later = ceos.filter((user) => user.ref !== HUMAN_ID).map((user) => user.addedAt ?? 0);
   /** From here on "the CEO" an agent wrote to could be a later one. */
   const second = later.length ? Math.min(...later) : Infinity;
 
@@ -71,12 +77,17 @@ export function ownChats(s: OwnDeps): OwnChats | undefined {
   const anyMoved = (): boolean =>
     (moved ??= numbers.devices({ withRemoved: true }).some((device) => giftOf(s.db, deviceKey(device)).from !== undefined));
 
+  const ceoOn = (device: number, at: number): string | undefined => {
+    const maker = makerOf(device);
+    if (!maker?.ceo || (maker.given && (maker.since === undefined || at < maker.since))) return undefined;
+    return maker.ref;
+  };
+
   const byId = (chat: Chat): string | undefined => {
     const stamp = parseStamp(chat.id);
     if (!stamp?.device) return anyMoved() ? undefined : HUMAN_ID; // older than the numbers: then only the first CEO had a PC here
-    const maker = makerOf(stamp.device);
-    if (!maker || (maker.given && (maker.since === undefined || chat.createdAt < maker.since))) return undefined;
-    if (maker.ref !== HUMAN_ID) return maker.ceo && chat.createdBy === HUMAN_ID ? maker.ref : undefined;
+    const ref = ceoOn(stamp.device, chat.createdAt);
+    if (ref !== HUMAN_ID) return chat.createdBy === HUMAN_ID ? ref : undefined;
     // An agent on the first CEO's PC may have opened it to report to the other one.
     return chat.createdBy === HUMAN_ID || chat.settings.direct || chat.createdAt < second ? HUMAN_ID : undefined;
   };
@@ -118,8 +129,16 @@ export function ownChats(s: OwnDeps): OwnChats | undefined {
   const allTheirs: OwnChats['allTheirs'] = () => s.db.all<{ id: string }>(
     `SELECT conversation_id AS id FROM members WHERE left_at IS NULL AND kind <> 'external'
       GROUP BY conversation_id HAVING COUNT(*) <= 2 AND SUM(kind = 'human') = 1`).map((row) => row.id).filter(theirs);
-  const isCeo: OwnChats['isCeo'] = (ref) => people.some((user) => user.ref === ref && user.role === 'ceo' && user.status === 'active');
-  return { me, several, of, inChat, theirs, allTheirs, isCeo, others, hiddenFrom };
+  const isCeo: OwnChats['isCeo'] = (ref) => ceos.some((user) => user.ref === ref && user.status === 'active');
+  return { me, several, ceos, ceoOn, of, inChat, theirs, allTheirs, isCeo, others, hiddenFrom };
+}
+
+/** In a group the human seat can name the first CEO only if all other active CEOs have separate
+ * seats. A topic that grew into a group may still mark that seat for a different CEO. */
+export function firstCeoSeated(own: OwnChats, chat: Chat, members: readonly InChat[]): boolean {
+  if (!own.isCeo(HUMAN_ID) || (chat.settings.ownOf && chat.settings.ownOf !== HUMAN_ID)) return false;
+  return own.ceos.every((ceo) => ceo.status !== 'active' || members.some((member) =>
+    member.kind === 'human' && member.leftAt === undefined && member.memberId === ceo.ref));
 }
 
 /** `chats` without the own ones of another CEO: what a list for the person at this PC shows. */

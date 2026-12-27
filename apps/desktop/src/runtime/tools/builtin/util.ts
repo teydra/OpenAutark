@@ -11,6 +11,7 @@ import type { ToolContext, ToolDef } from '../types.ts';
 import { WorkforceError } from '../../../shared/errors.ts';
 import { HUMAN_ID } from '../../../shared/ids.ts';
 import type { Conversation, Member, Message } from '../../../shared/model/chat.ts';
+import { titleCeo } from '../../context/ceo-lines.ts';
 import { findMessage, parseMessageRef } from '../../context/message-ref.ts';
 import { displayTitle } from '../../../shared/text/chat-names.ts';
 import { findTimes, isRealIso, stripTime, wallTime, withinCalendar } from '../../../shared/text/when.ts';
@@ -148,8 +149,9 @@ export function authorName(ctx: ToolContext, id: string): string {
 }
 
 /** The chat's title as this agent sees it (shared/text/chat-names.ts displayTitle with the runtime's member names, chat/titles.ts: a two-member room is named after the other member). */
-export function viewTitle(ctx: ToolContext, chat: Pick<Conversation, 'title' | 'titleNamed' | 'settings'>, members: readonly Member[]): string {
-  return displayTitle(chat, members.filter((member) => !member.leftAt), ctx.agent.id, (id) => memberName(ctx.services, id));
+export function viewTitle(ctx: ToolContext, chat: Conversation, members: readonly Member[]): string {
+  const ceo = titleCeo(ctx, chat, members);
+  return displayTitle(chat, members.filter((member) => !member.leftAt), ctx.agent.id, (id) => id === HUMAN_ID && ceo ? ceo.name : memberName(ctx.services, id));
 }
 
 /** The member ids a chat tool names in `members`, trimmed, once each. */
