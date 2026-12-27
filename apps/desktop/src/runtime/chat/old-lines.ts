@@ -8,7 +8,7 @@
 // The person's read mark travels between their PCs by a message's id, so the id of the one it stood on is kept when that goes.
 // Owns: that border, the removal and the note of what went. Never: touches a chat without `keep`, or cancels a task.
 
-import type { ConversationSettings, KeepTime, Message } from '../../shared/model/chat.ts';
+import type { ConversationSettings, KeepTime } from '../../shared/model/chat.ts';
 import type { ChatService, RuntimeServices } from '../contracts.ts';
 import { json, type Db } from '../db/database.ts';
 import { Feed, OLD } from '../devices/sync/feed.ts';
@@ -17,11 +17,11 @@ import { ConversationRepo, OLD_READ } from './conversation-repo.ts';
 import { isKeepTime } from './keep.ts';
 import { BLOCK_STATE, OLD_GONE } from './lifecycle.ts';
 import { MessageRepo } from './message-repo.ts';
-import { canReclaim, messageAppTakes, messageFileIds, ofMessages, queueReclaim } from './reclaim.ts';
+import { ofMessages } from './reclaim.ts';
 import { KvRepo } from '../store/kv.ts';
 import { APP_FILES_NS } from '../tasks/app-files.ts';
 
-type Services = Pick<RuntimeServices, 'db' | 'bus' | 'clock' | 'scheduler' | 'log'> & Partial<Pick<RuntimeServices, 'files'>>;
+type Services = Pick<RuntimeServices, 'db' | 'bus' | 'clock' | 'scheduler' | 'log'>;
 
 const DAYS: Record<Exclude<KeepTime, 'always'>, number> = { week: 7, month: 30, year: 365 };
 /** This many messages always stay, so a quiet chat still shows what it is about. */
@@ -131,8 +131,8 @@ function removePortion(s: Services, conversationId: string): number {
   if (!chat || !chatRef) return 0;
   const before = oldBefore(s.db, conversationId, json<ConversationSettings>(chat.settings, {}), s.clock.now());
   if (before === undefined) return 0;
-  const rows = s.db.all<{ id: string; kind: Message['kind']; body: string; attachments: string; created_at: number }>(
-    'SELECT id, kind, body, attachments, created_at FROM messages WHERE conversation_id = ? AND created_at < ? ORDER BY created_at LIMIT ?', [conversationId, before, PORTION]);
+  const rows = s.db.all<{ id: string; created_at: number }>(
+    'SELECT id, created_at FROM messages WHERE conversation_id = ? AND created_at < ? ORDER BY created_at LIMIT ?', [conversationId, before, PORTION]);
   if (!rows.length) return 0;
   const ids = rows.map((row) => row.id);
   const these = `(${ids.map(() => '?').join(', ')})`;
@@ -140,8 +140,7 @@ function removePortion(s: Services, conversationId: string): number {
   const notes = new KvRepo(s.db);
   const read = new ConversationRepo(s.db).syncMembers(conversationId).find((member) => member.read_id)?.read_id;
   s.db.tx(() => {
-    // The clean-up looks for other uses of a file only after this transaction.
-    if (canReclaim(s.files)) queueReclaim(s.files, [...new Set([...rows.flatMap((row) => messageFileIds({ ...row, attachments: json(row.attachments, []) })), ...messageAppTakes(s.db, ids)])]);
+    // Expiry is local. Another PC may still need the bytes for a line it kept, or a finished turn may name them.
     for (const ns of [BLOCK_STATE, APP_FILES_NS]) s.db.run(`DELETE FROM kv WHERE ns = ? AND ${ofMessages(ids.length)}`, [ns, ...ids]);
     s.db.run(`DELETE FROM messages_fts WHERE rowid IN (SELECT rowid FROM messages WHERE id IN ${these})`, ids);
     s.db.run(`DELETE FROM messages WHERE id IN ${these}`, ids);

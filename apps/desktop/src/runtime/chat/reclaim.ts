@@ -53,17 +53,8 @@ export function chatFileIds(db: Db, conversation: Pick<Conversation, 'id' | 'set
  * so nothing holds them any more. A take already queued is left out: it keeps its due time (a hold).
  */
 export function chatAppTakes(db: Db, conversationId: string): string[] {
-  return appTakes(db, OF_CHAT_MESSAGE, [conversationId]);
-}
-
-/** The same for single messages. */
-export function messageAppTakes(db: Db, messageIds: readonly string[]): string[] {
-  return appTakes(db, ofMessages(messageIds.length), messageIds);
-}
-
-function appTakes(db: Db, of: string, params: readonly string[]): string[] {
   const ids = new Set<string>();
-  const rows = db.all<{ value: string }>(`SELECT value FROM kv WHERE ns = ? AND ${of}`, [APP_FILES_NS, ...params]);
+  const rows = db.all<{ value: string }>(`SELECT value FROM kv WHERE ns = ? AND ${OF_CHAT_MESSAGE}`, [APP_FILES_NS, conversationId]);
   for (const row of rows) {
     const listed = json<{ ids?: unknown } | null>(row.value, null)?.ids;
     for (const id of Array.isArray(listed) ? listed : []) if (typeof id === 'string' && FILE_ID.test(id)) ids.add(id);
