@@ -98,7 +98,7 @@ export function useLinkFile(fileId: string | null, kind: LinkKind): { url: strin
     if (!fileId || !wanted) return undefined;
     let alive = true;
     fileUrlReady(fileId, most).then((url) => { if (alive) put(fileId, { url }); },
-      (error: unknown) => { if (alive) put(fileId, error instanceof LoadStopped ? { asked: false } : { error: errorText(error) }); });
+      (error: unknown) => { if (alive) put(fileId, error instanceof LoadStopped ? { asked: false } : { error: errorText(error), ...(joining ? { asked: true } : {}) }); });
     return () => { alive = false; };
   }, [fileId, wanted, attempt, again]);
 
