@@ -10,7 +10,7 @@
 // after the turn (nothing in it is masked), or makes one up – a CLI that writes none leaves the app's own record, under its own
 // name ('engine'), and a thought whose signature no summary has stays as the CLI wrote it.
 
-import { readdirSync, readFileSync, rmSync } from 'node:fs';
+import { lstatSync, readdirSync, readFileSync, rmSync } from 'node:fs';
 import * as path from 'node:path';
 import { parseRuntimeFile, RUNTIME_FILE } from '../../../shared/model/companies.ts';
 import type { EngineEvent, EngineTurnInput } from '../types.ts';
@@ -195,7 +195,11 @@ function sharedNow(dataDir: string): boolean {
 export function clearBodies(temp: string, dataDir: string): void {
   if (sharedNow(dataDir)) return;
   let entries;
-  try { entries = readdirSync(temp, { withFileTypes: true }); } catch { return; } // no temp folder yet
+  try {
+    const root = lstatSync(temp);
+    if (!root.isDirectory() || root.dev !== lstatSync(dataDir).dev) return; // a link or a mounted folder is not ours
+    entries = readdirSync(temp, { withFileTypes: true });
+  } catch { return; } // no temp folder yet
   for (const entry of entries) {
     if (!entry.isDirectory() || !BODIES_DIR.test(entry.name)) continue;
     try { rmSync(path.join(temp, entry.name), { recursive: true, force: true }); } catch { /* in use: the next start tries again */ }

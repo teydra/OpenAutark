@@ -69,6 +69,7 @@ function ToolEntry(props: { call: RunItem; result?: RunItem; live?: boolean }) {
         <div class="run-item-body">
           <Data label={call.name ? `Input · ${call.name}` : 'Input'} value={call.data.args} />
           {result && <Data label={result.data.ok === false ? 'Error' : 'Output'} value={output} />}
+          {result?.data.outputGone === true && <p class="run-item-note">The full output was cleaned up.</p>}
           {call.effectStatus && call.effectStatus !== 'none' && <p class="run-item-note">Effect: {call.effectStatus}</p>}
         </div>
       )}

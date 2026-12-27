@@ -35,6 +35,7 @@ import type { Agent, AgentPatch, Space } from '../../../shared/model/org.ts';
 import { WorkforceError } from '../../../shared/errors.ts';
 import { id, input, notFound, onlyKeys, optBool, optId, optNum, optOneOf, optText, text, type Obj } from '../params.ts';
 import { staleBase } from '../../root/text-doc.ts';
+import { sayGone } from '../../files/tool-outputs.ts';
 import { latestTurns, readAgentLog } from '../../runs/log.ts';
 import { agentContext } from '../../context/context-ask.ts';
 import { allActivity, chatLiveOf } from '../../chat/live.ts';
@@ -204,14 +205,15 @@ export function register(table: HandlerTable): void {
     const agentId = id(o);
     ctx.services.org.require(agentId);
     const before = optNum(o, 'before', { min: 0 });
-    return readAgentLog(ctx.services.db, agentId, { hides: actorOf(ctx).others, ...(before === undefined ? {} : { before }) });
+    const page = readAgentLog(ctx.services.db, agentId, { hides: actorOf(ctx).others, ...(before === undefined ? {} : { before }) });
+    return { ...page, items: sayGone(ctx.services.db, page.items) };
   });
   table.add('runs.items', { agent: 'open', params: { type: 'object', properties: { runId: { type: ['string', 'null'], maxLength: 128 } } } }, (params, ctx) => {
     const runId = id(input(params), 'runId');
     const who = actorOf(ctx);
     const run = ctx.services.runs.get(runId);
     if (!run || chatsOfRun(ctx.services, run).some((chat) => who.others(chat) && !who.access(chat))) notFound('Run', { runId });
-    return ctx.services.runs.items(runId);
+    return sayGone(ctx.services.db, ctx.services.runs.items(runId));
   });
   table.add('runs.cancel', { agent: 'open', params: {
     type: 'object',

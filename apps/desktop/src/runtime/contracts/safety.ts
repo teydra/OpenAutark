@@ -124,6 +124,10 @@ export interface FileStore {
   put(data: Uint8Array, name: string, mime?: string, conversationId?: string): Promise<FileRef>;
   /** Hold a derived blob while in use. Only newly created, unshared bytes may be reclaimed afterwards. */
   putTemporary?(data: Uint8Array, name: string, mime: string, holdMs: number): Promise<{ ref: FileRef; release(): void }>;
+  /** The full text of a tool's answer (journal row `itemId`): no media row, and it goes again (files/output-cleanup.ts). */
+  putOutput?(data: Uint8Array, name: string, itemId?: string): Promise<FileRef>;
+  /** Keep an output before handing its path to a reader. Required in a store that can retire outputs. */
+  shareOutput?(id: string): void;
   /** Bytes another PC sent for one use: release() takes them away again unless they were or are stored here anyway; their row stays. */
   borrow?(data: Uint8Array, name: string, mime: string): Promise<{ ref: FileRef; release(): Promise<void> }>;
   /** `mime` (addition R3): the client's type hint, used like put()'s when sniffing finds nothing. */

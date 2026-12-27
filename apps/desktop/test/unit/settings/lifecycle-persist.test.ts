@@ -19,9 +19,9 @@ test('lifecycle retention is read back after a restart; the review rules are no 
   const temp = tempDir('wf-lifecycle-');
   t.after(temp.cleanup);
   const dir = temp.dir;
-  store(dir).update({ lifecycle: { retention: { traceDays: 30 } } });
+  store(dir).update({ lifecycle: { retention: { traceDays: 45 } } });
   const reloaded = store(dir).get();
-  assert.equal(retentionOf(reloaded).traceDays, 30);
+  assert.equal(retentionOf(reloaded).traceDays, 45);
   // A later patch replaces the part it names.
   store(dir).update({ lifecycle: { retention: { traceDays: 90 } } });
   assert.deepEqual(retentionOf(store(dir).get()), { traceDays: 90 });
@@ -34,6 +34,6 @@ test('a damaged lifecycle section falls back to the defaults and keeps the other
   writeFileSync(path.join(temp.dir, 'settings.json'), JSON.stringify({ preferences: { sidebarWidth: 300 }, lifecycle: { retention: { traceDays: -5 } } }));
   const loaded = store(temp.dir).get();
   assert.equal(loaded.lifecycle, undefined);
-  assert.equal(retentionOf(loaded).traceDays, 90, 'the default (R9)');
+  assert.equal(retentionOf(loaded).traceDays, 30, 'the default');
   assert.equal(loaded.preferences.sidebarWidth, 300);
 });

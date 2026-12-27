@@ -319,6 +319,15 @@ test('claude bodies: a start deletes the folders a crash left, and nothing else 
   clearBodies(path.join(data, 'missing'), data); // no temp folder yet: nothing to do
 });
 
+test('claude bodies: never through a link in place of tmp, even with the exact names a crash would leave', (t) => {
+  const { data } = crashed(t);
+  const other = crashed(t);
+  const link = path.join(data, 'linked-tmp');
+  symlinkSync(other.temp, link, 'junction');
+  clearBodies(link, data);
+  assert.deepEqual(other.left.filter((file) => !existsSync(file)), []);
+});
+
 test('claude bodies: while another runtime runs on this data folder its turns keep their bodies; an ended one, or this one, holds none back', (t) => {
   const { data, temp, left, running } = crashed(t);
   running(process.ppid); // a process that runs and is not this one

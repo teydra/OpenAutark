@@ -4,12 +4,12 @@
 
 /** Kept derived data; 0 = keep until deleted by hand. */
 export interface RetentionSettings {
-  /** Tool traces of finished runs (run items and their work episodes) older than this many days are deleted; open effects stay. */
+  /** The steps (run items) of a run go so many days after it ended, sooner when the database grows large; what stays longer: runtime/privacy/traces.ts. */
   traceDays: number;
 }
 
-/** R9 (20.12.2026): traces are trimmed by default; 0 keeps the whole history. */
-export const DEFAULT_RETENTION: Readonly<RetentionSettings> = { traceDays: 90 };
+/** 24.12.2026: 30 days instead of 90 – a busy company writes hundreds of MB of steps a day; 0 keeps the whole history. */
+export const DEFAULT_RETENTION: Readonly<RetentionSettings> = { traceDays: 30 };
 export const MAX_RETENTION_DAYS = 3650;
 
 /** Settings › lifecycle (absent in settings stored before it – read with the defaults). */
@@ -18,8 +18,6 @@ export interface LifecycleSettings {
 }
 
 export interface RetentionResult {
-  traces: number;
-  episodes: number;
   /** Rows of the old context ledger (context_items) deleted in this pass. */
   ledger: number;
   at: number;

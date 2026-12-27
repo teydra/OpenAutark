@@ -2,9 +2,9 @@
  "format": 1,
  "texts": {
   "prompts/after-compaction.md": {
-   "v": 2,
-   "sha256": "5976893c8dd7bdff7b87c3bd0b974d5ddeec2bea2dd1022cafda1f85e49818c4",
-   "minApp": "0.3.69",
+   "v": 3,
+   "sha256": "39f55bcbf84921ce7c6ae689d5728cc2bdba235ead21b60c95bce26198083460",
+   "minApp": "0.3.76-beta.11",
    "uses": [
     "chat.read",
     "context.restore"

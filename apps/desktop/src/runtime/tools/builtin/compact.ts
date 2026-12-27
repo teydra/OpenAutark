@@ -51,7 +51,7 @@ function storeIds(ctx: ToolContext, args: FoldChange & OrdersChange) {
 
 const compact = defineTool<FoldChange & OrdersChange>({
   name: 'compact',
-  description: 'Makes my context small: I hand over to myself and drop what is used up. Good moments are a finished piece, a new topic, a context grown large, or Autark asking. Without arguments it shows how, with my items and their ids. What goes is not lost: context.restore returns an original, a chat line for as long as its chat keeps it.',
+  description: 'Makes my context small: I hand over to myself and drop what is used up. Good moments are a finished piece, a new topic, a context grown large, or Autark asking. Without arguments it shows how, with my items and their ids. What I keep or rewrite is not lost: context.restore returns its original, a chat line for as long as its chat keeps it; of an older tool output I only hid, just the beginning may be left.',
   inputSchema: {
     type: 'object',
     properties: {
@@ -107,7 +107,7 @@ const compact = defineTool<FoldChange & OrdersChange>({
 
 const restore = defineTool<{ id: string }>({
   name: 'context.restore',
-  description: 'Returns the exact original of a compacted or shortened item: a message by its chat and number ("1.1.2 #57"), a call by its id.',
+  description: 'Returns the exact original of a compacted or shortened item: a message by its chat and number ("1.1.2 #57"), a call by its id. Of an older tool output just the beginning may be left; it says so then.',
   inputSchema: { type: 'object', properties: { id: ID }, required: ['id'], additionalProperties: false },
   category: 'read',
   needs: {},

@@ -18,7 +18,7 @@
 // Owns: the watch handles, the owners and the debounce. Never: reads an owner's files beyond the hash of a
 // marked path, decides what a change means (the owners do), or polls.
 
-import { lstatSync, mkdirSync, watch as fsWatch, type FSWatcher } from 'node:fs';
+import { existsSync, lstatSync, mkdirSync, watch as fsWatch, type FSWatcher } from 'node:fs';
 import path from 'node:path';
 import type { Clock, Logger } from '../contracts.ts';
 import { entryKey, isExcluded, splitRel } from './layout.ts';
@@ -119,6 +119,19 @@ export class RootWatcher implements OwnWrites {
   /** True while the operating system reports changes. */
   get active(): boolean {
     return this.watcher !== undefined;
+  }
+
+  /** True while the system reports every change in this entry (of one that is not there: its coming). */
+  watches(name: string): boolean {
+    if (!this.watcher) return false;
+    return this.recursive || this.folders.has(entryKey(name, this.platform)) || !existsSync(path.join(this.root, name));
+  }
+
+  /** True when nothing reported for this entry is still on its way to its owner. */
+  quiet(name: string): boolean {
+    const key = entryKey(name, this.platform);
+    for (const entry of this.pending.values()) if (entry.segment === key) return false;
+    return true;
   }
 
   /** Arms a watcher an error stopped again (on the owners' next use, at most every REARM_MS); every owner then checks once. */
