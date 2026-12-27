@@ -500,6 +500,22 @@ final class TalkTests: XCTestCase {
         XCTAssertEqual(arrives(talk, rig, .opened), ["Buy milk"])
     }
 
+    func testAnAnswerAfterARetryDoesNotSendTwice() async throws {
+        let rig = try Rig()
+        defer { rig.close() }
+        rig.phone.locked = { true }
+        rig.phone.mic = { TalkMic(attempt: { _ in nil }) }
+        let talk = rig.talk()
+        talk.sendsLocked = false
+        try await talk.talk(.init(ask: {
+            // The first question went away without an answer. Try again before iOS resolves it.
+            try await talk.talk(.init(ask: { "Buy milk" }))
+            return "Old answer"
+        }))
+        XCTAssertEqual(rig.phases, [.kept])
+        XCTAssertEqual(arrives(talk, rig, .opened), ["Buy milk"])
+    }
+
     /// The company is forgotten on this iPhone while Siri waits for the answer: the words go nowhere.
     func testACompanyForgottenMeanwhileGetsNothing() async throws {
         let rig = try Rig()

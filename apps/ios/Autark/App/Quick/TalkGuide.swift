@@ -14,8 +14,8 @@ struct TalkGuideWords {
     private func say(_ english: String, _ german: String) -> String { self.german ? german : english }
 
     var intro: String {
-        say("Say “Hey Autark”, wait for the tone and speak. When you stop, it goes to Autark. Your iPhone listens for the phrase itself, with Apple's Vocal Shortcuts; Autark hears only what you say after the tone.",
-            "Sag „Hey Autark“, warte auf den Ton und sprich. Wenn du aufhörst, geht es an Autark. Auf den Ruf hört dein iPhone selbst, mit Apples Stimmkurzbefehlen; Autark hört nur, was du nach dem Ton sagst.")
+        say("Say “Hey Autark”, then speak after the rising tone or answer Siri’s question. Your iPhone listens for the phrase with Apple’s Vocal Shortcuts. Autark gets your recording or Siri’s text.",
+            "Sag „Hey Autark“. Sprich nach dem steigenden Ton oder antworte auf Siris Frage. Auf den Ruf hört dein iPhone mit Apples Stimmkurzbefehlen. Autark bekommt deine Aufnahme oder Siris Text.")
     }
     var microphone: String { say("Allow the microphone", "Mikrofon erlauben") }
     var microphoneOff: String { say("The microphone is off for Autark. Open Settings", "Das Mikrofon ist für Autark aus. Einstellungen öffnen") }
@@ -60,16 +60,16 @@ struct TalkGuideWords {
     }
     var lockedSwitch: String { say("Also send while locked", "Auch gesperrt senden") }
     var lockedRisk: String {
-        say("Off: what is said to the locked iPhone waits here until you open Autark. On: it goes out at once, and anyone near your iPhone could give Autark orders.",
-            "Aus: Was dem gesperrten iPhone gesagt wird, wartet hier, bis du Autark öffnest. Ein: Es geht sofort raus, und jeder in der Nähe deines iPhones könnte Autark Aufträge geben.")
+        say("Off: when iOS reports a lock, requests wait until you open Autark. Without a passcode or just after locking, iOS can still report the phone as unlocked. On: requests go out immediately, even from someone nearby.",
+            "Aus: Meldet iOS eine Sperre, warten Aufträge, bis du Autark öffnest. Ohne Code oder kurz nach dem Sperren kann das iPhone noch als entsperrt gelten. Ein: Aufträge gehen sofort raus, auch von anderen in deiner Nähe.")
     }
     var waitingTitle: String { say("Not sent yet", "Noch nicht gesendet") }
     var send: String { say("Send", "Senden") }
     var delete: String { say("Delete", "Löschen") }
     var helpTitle: String { say("Good to know", "Gut zu wissen") }
     var help: String {
-        say("If Autark was open before, your iPhone often holds the microphone back. Then Autark opens by itself and listens, or Siri asks “\(TalkWords.question(german: false))”: just answer. Siri writes your answer down in its own language, and Autark gets the text. If neither works, a notice comes with a sound: tap it and speak.\n\nThe tones: rising means speak, falling means heard. Three short tones: tap first. Two low tones: it is kept until you open Autark. One low tone: nothing was recorded.\n\nThe microphone sign stays on while Vocal Shortcuts is active. If the phrase stops working, turn Vocal Shortcuts off and on again. You can remove it there at any time.",
-            "War Autark vorher offen, hält dein iPhone das Mikrofon oft zurück. Dann öffnet sich Autark von selbst und hört zu, oder Siri fragt „\(TalkWords.question(german: true))“: Antworte einfach. Siri schreibt deine Antwort in seiner eigenen Sprache auf, und Autark bekommt den Text. Klappt beides nicht, kommt eine Mitteilung mit einem Ton: Tippe darauf und sprich.\n\nDie Töne: Steigend heißt sprich, fallend heißt gehört. Drei kurze Töne: Tippe zuerst. Zwei tiefe Töne: Es bleibt hier, bis du Autark öffnest. Ein tiefer Ton: Es wurde nichts aufgenommen.\n\nDas Mikrofonzeichen bleibt an, solange Stimmkurzbefehle aktiv ist. Reagiert der Ruf nicht mehr, schalte Stimmkurzbefehle aus und wieder ein. Dort kannst du ihn auch jederzeit entfernen.")
+        say("If Autark was open before, your iPhone often holds the microphone back. Then Autark opens by itself and listens, or Siri asks “\(TalkWords.question(german: false))”: just answer. Siri writes your answer down in its own language, and Autark gets the text. If you see “Tap to talk”, tap it and speak. No tone or question? Unlock your iPhone and try again.\n\nThe tones: rising means speak, falling means heard. Three short tones: tap first. Two low tones: it is kept until you open Autark. One low tone: nothing was recorded.\n\nThe microphone sign stays on while Vocal Shortcuts is active. If the phrase stops working, turn Vocal Shortcuts off and on again. You can remove it there at any time.",
+            "War Autark vorher offen, hält dein iPhone das Mikrofon oft zurück. Dann öffnet sich Autark von selbst und hört zu, oder Siri fragt „\(TalkWords.question(german: true))“: Antworte einfach. Siri schreibt deine Antwort in seiner eigenen Sprache auf, und Autark bekommt den Text. Siehst du „Zum Sprechen tippen“, tippe darauf und sprich. Kein Ton und keine Frage? Entsperre dein iPhone und versuch es noch einmal.\n\nDie Töne: Steigend heißt sprich, fallend heißt gehört. Drei kurze Töne: Tippe zuerst. Zwei tiefe Töne: Es bleibt hier, bis du Autark öffnest. Ein tiefer Ton: Es wurde nichts aufgenommen.\n\nDas Mikrofonzeichen bleibt an, solange Stimmkurzbefehle aktiv ist. Reagiert der Ruf nicht mehr, schalte Stimmkurzbefehle aus und wieder ein. Dort kannst du ihn auch jederzeit entfernen.")
     }
     var back: String { say("Back", "Zurück") }
     func take(_ take: VoiceInbox.Take) -> String {

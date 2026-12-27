@@ -2,8 +2,8 @@
 // recording (TalkMic), its end by silence, Done or Discard (SpeechEnd), its signs, and the way out through VoiceInbox: at once, or when
 // Autark is opened next. While the setup guide is open (TalkGuide) a recording only proves that it works and is deleted.
 // iOS often refuses the microphone while the app is still in the background (once already 21 seconds after it was left), and nothing
-// tells beforehand. Nobody has to touch the iPhone then: unlocked, the action brings Autark to the front and records there; locked, or
-// where that fails, Siri asks for the request and Autark gets the words (`Ways`). Only when that fails too it offers "Tap to talk".
+// tells beforehand. There are two hands-free options: unlocked, the action brings Autark to the front and records there; locked, or
+// where that fails, Siri asks for the request and Autark gets the words (`Ways`). An error there offers "Tap to talk".
 // The recording is the first way because it keeps the voice, any language and a mix of them; Siri writes in its own one.
 // The signs: a tone at the start and at every end, and in sight the Live Activity, or the app's own bar, or – iOS refuses a Live
 // Activity while Autark is closed – a notice (Notifier.talk). The offer to tap is a notice first, because a new Live Activity is silent.
@@ -186,6 +186,9 @@ final class TalkCenter: ObservableObject {
                 return
             }
         }
+        // Siri can stop showing a question without returning. If the person tried again in the meantime,
+        // even a late answer belongs to the old question and must not become a second request.
+        guard run === current else { return box.drop(take) }
         // the company may have been forgotten while Siri waited for the answer
         guard !words.isEmpty, phone.model().companies.pairing(take.company) != nil else {
             box.drop(take)
