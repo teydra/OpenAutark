@@ -363,7 +363,10 @@ async function post(call) {
   if (rec) await micToggle(); else if (hearing) await hearing.done; // the take's words go along
   if (busy) return; // a second tap waited for the same words
   busy = true; say(call ? 'Calling…' : 'Sending…');
-  await act({ act: 'send', text: $('text').value, call });
+  const field = $('text');
+  field.readOnly = true; // what would be typed now is neither sent nor kept
+  await act({ act: 'send', text: field.value, call });
+  field.readOnly = !!view.sending;
   busy = false;
 }
 

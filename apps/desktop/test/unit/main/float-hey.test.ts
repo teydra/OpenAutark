@@ -211,6 +211,20 @@ test('a new message while a question is open is not the answer: its words are ke
   assert.deepEqual([second.text, AMONG.length], ['the offer is ready @Sam B', 2]);
 });
 
+test('words said beside a name while a question is open stay in the draft', async () => {
+  const again = await spoken('tell Sam I am late', { kind: 'ask', action: 'tell', text: 'the offer is ready', among: AMONG }, { draft: ASKED.text, asked: ASKED });
+  assert.equal(again.text, 'the offer is ready tell Sam I am late');
+  const short = await spoken('Sam', { kind: 'ask', action: 'tell', text: 'the offer is ready', among: AMONG }, { draft: ASKED.text, asked: ASKED });
+  assert.equal(short.text, 'the offer is ready');
+  const beside = await spoken('Sam B I am late', { kind: 'send', text: 'the offer is ready', to: chat('b', 'Sam B') }, { draft: ASKED.text, asked: ASKED });
+  assert.equal(beside.text, 'the offer is ready @Sam B Sam B I am late');
+});
+
+test('a voice send with the details open takes no screenshot along', async () => {
+  const order: SpokenCommand = { kind: 'send', text: 'buy milk', tasks: true };
+  assert.deepEqual((await spoken('buy milk, send to my tasks', order, { shows: { look: 'panel', quick: [] } })).bare, [true]);
+});
+
 test('the order to send to Tasks is obeyed while a question is open', async () => {
   const rig = await spoken('send to task', { kind: 'request', text: 'the offer is ready send to task' }, { draft: ASKED.text, asked: ASKED, open: { kind: 'note', text: '', tasks: true, done: true } });
   assert.deepEqual([rig.sent, rig.text, rig.methods], [['the offer is ready'], '', ['calls.said', 'calls.said']]);

@@ -272,11 +272,14 @@ const timer = (ms: number, fn: () => void): (() => void) => { const id = setTime
 /** The order to send to Tasks, if that is what was read. */
 const toTasks = (command?: SpokenCommand) => ((command?.kind === 'send' || command?.kind === 'note') && command.tasks && !command.hold ? command : undefined);
 
-/** Whether words read as the answer to "Which one?" say no more than whom: "Sam B" or "the second one", not "tell Clara I am late". */
+/** Whether the words say more than a name: then they are kept, whatever else is made of them. */
+const beyond = (words: string, name: string): boolean => words.trim().split(/\s+/).length - name.trim().split(/\s+/).length > 1;
+
+/** Whether words read as the answer to "Which one?" pick one: a name asked about, or another name and nothing more – never "tell Clara I am late". */
 function answers(words: string, to: { id: string; name: string }, asked: SpokenAsk): boolean {
-  const more = words.trim().split(/\s+/).length - to.name.trim().split(/\s+/).length;
-  if (more > 1 && /(^|\s)(tell|sag|sage|schreib|schreibe|write)\s/i.test(words)) return false;
-  return asked.among.includes(to.id) || more <= 1;
+  const more = beyond(words, to.name);
+  if (more && /(^|\s)(tell|sag|sage|schreib|schreibe|write)\s/i.test(words)) return false;
+  return asked.among.includes(to.id) || !more;
 }
 
 /** The words after "Hey Autark", as calls.said reads them for this person. `asked`: the question back they may answer; the result is the one that is open now. */
@@ -314,15 +317,17 @@ export async function doSpoken(words: string, deps: { rpc: FloatDeps['rpc']; bar
     if (before) await draft(before); // the words stay for later
     await deps.bar.act({ act: 'close' });
   } else if (command?.kind === 'ask') {
-    // Only names that were not asked about: these words are a new message, which must not get lost.
-    const other = about && !command.among.some((one) => deps.asked!.among.includes(one.conversationId));
+    // While a question is open, words that are not just a name may be a new message, which must not get lost.
+    const longest = command.among.reduce((a, one) => (one.name.length > a.length ? one.name : a), '');
+    const other = about && (!command.among.some((one) => deps.asked!.among.includes(one.conversationId)) || beyond(words, longest));
     const message = other ? words : fresh(command.text);
     if (message) await draft(message); // the message waits while he says whom
     await deps.bar.act({ act: 'open' });
     deps.say(`Which one: ${command.among.map((one) => one.name).join(', ')}? Say “Hey Autark” and the full name.`);
     return { action: command.action, among: command.among.map((one) => one.conversationId), ...(command.text ? { text: command.text } : {}) };
   } else if (command?.kind === 'send' && command.to && about && command.text === about && answers(words, command.to, deps.asked!)) {
-    await draft(`@${command.to.name}`); // the answer to "Which one?": the waiting words are for this one
+    // The answer to "Which one?": the waiting words are for this one. What was said beside the name stays too.
+    await draft(beyond(words, command.to.name) ? `@${command.to.name} ${words}` : `@${command.to.name}`);
   } else if (toTasks(command)) {
     const said = toTasks(command)!.text;
     const whole = [deps.bar.view().text.trim(), said].filter(Boolean).join(' ');
@@ -332,7 +337,7 @@ export async function doSpoken(words: string, deps: { rpc: FloatDeps['rpc']; bar
     } else if (!whole) {
       deps.say('Nothing to send to your tasks.');
     } else {
-      const bare = deps.bar.view().look !== 'panel'; // a screenshot or a recording nobody sees does not go along
+      const bare = deps.bar.view().look !== 'panel' || !!deps.bar.view().quick; // a screenshot or a recording nobody sees does not go along
       await deps.bar.act({ act: 'text', text: whole });
       if (said) deps.add?.(said); // a field being typed in gets them before the post
       const sending = deps.bar.act({ act: 'send', text: whole, bare });
