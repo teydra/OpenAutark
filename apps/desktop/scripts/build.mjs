@@ -70,9 +70,11 @@ const calendarRuntime = {
 
 const targets = {
   // loader.css beside it: the floating button's page is no part of the UI's stylesheet and shows the same loader (main/float-bar-page.ts).
+  // hey_autark.bin: the phone's wake net, which the PC's "Hey Autark" hears with too (main/float-hey.ts).
   main: async () => {
     await build({ ...common, entryPoints: ['src/main/index.ts'], outfile: 'app/main.cjs', platform: 'node', format: 'cjs', target: 'node24', external: nodeExternal });
     await cp(path.join(root, 'src/ui/styles/loader.css'), path.join(out, 'loader.css'));
+    await cp(path.join(root, '../android/app/src/main/res/raw/hey_autark.bin'), path.join(out, 'hey_autark.bin'));
   },
   // __LOADER_CSS__: the user picker's page loads nothing, so the loader's movement is built into it (preload/local-users-page.ts).
   // preload: the app window's; meeting: an agent's hidden meeting window (main/meeting-window.ts); site: the person's website tabs (main/workspace-browser.ts)
