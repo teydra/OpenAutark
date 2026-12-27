@@ -72,12 +72,12 @@ export function PluginAsks() {
   return (
     <>
       {asks.length > 0 && (
-        <Group title="Waiting for your yes" id="settings-plugin-asks" hint="Nothing of this happens before you say yes.">
+        <Group title="Waiting for your yes" id="settings-plugin-asks" hint="Nothing happens until you say yes">
           {asks.map((ask) => <AskRow key={ask.mark} ask={ask} />)}
         </Group>
       )}
       {coming.length > 0 && (
-        <Group title="You said yes" id="settings-plugin-coming" hint="It is not done yet, and you can still stop it.">
+        <Group title="You said yes" id="settings-plugin-coming" hint="It is not done yet, and you can still stop it">
           {coming.map((ask) => <ComingRow key={ask.mark} ask={ask} />)}
         </Group>
       )}

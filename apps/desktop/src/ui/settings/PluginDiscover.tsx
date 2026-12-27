@@ -41,7 +41,7 @@ export function PluginDiscover(props: { offline: boolean; what: string; entry: P
       {!offline && can('plugins.find') && <PluginStore entry={props.entry} installed={plugins.value} />}
       <Group title="Get a new plugin" id="settings-plugins-discover" hint={`${props.what} ${DASHBOARD_READS} ${DASHBOARD_WEB} A plugin with a program of its own can do far more.`}>
         {offline && <Row label={<Note>Not connected to {thePc}. Adding a plugin needs the connection.</Note>} />}
-        {other && <Row label="Other ways to add a plugin" hint="For local options, select this device in the list above." />}
+        {other && <Row label="Other ways to add a plugin" hint="For local options, select this device in the list above" />}
         {!other && canBuild && (
           <Row label="Build one with AI" hint="Opens a chat with your request begun: say what you want to see and send it">
             <ActionButton label="Build" disabled={offline} onClick={() => void buildWithAi()} />
