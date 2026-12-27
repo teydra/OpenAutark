@@ -26,7 +26,6 @@ import type { Handler, HandlerContext, HandlerTable } from '../table.ts';
 import { ownWord } from '../own-word.ts';
 import { stillHere } from '../actor.ts';
 import type { MeshApi } from '../extras.ts';
-import { seesJoinCodes } from '../join-codes.ts';
 import { AWAY_REASONS } from '../../devices/away.ts';
 import type { DeviceMesh } from '../../devices/mesh.ts';
 import { foldersOf } from '../../devices/folders/service.ts';
@@ -159,7 +158,7 @@ export function register(table: HandlerTable): void {
     required: ['id'],
     additionalProperties: false,
   } }, (params, ctx) => {
-    if (!seesJoinCodes(ctx.scope)) throw new WorkforceError('forbidden', 'Only a person keeps a device that is on hold, in Settings › Devices.');
+    if (ctx.scope !== undefined && !isPersonScope(ctx.scope)) throw new WorkforceError('forbidden', 'Only a person keeps a device that is on hold, in Settings › Devices.');
     ctx.extras.company.keep(id(input(params)));
     return { ok: true as const };
   });
