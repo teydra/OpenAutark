@@ -1,0 +1,114 @@
+// The speaker hears taps on its own lines. The line's turn never waits for a company to start.
+// Owns: one load per peer and the final check before sending. Never: admits anyone to a company itself.
+
+import type { Timers } from '../../flow/timers.ts';
+import type { No } from '../../remote/load-check.ts';
+import type { PcGrant } from '../../remote/profile-pc.ts';
+import type { News, Told } from '../talk.ts';
+import { askOk, type Load } from './ask.ts';
+
+export interface Given extends PcGrant { undo?: string }
+export interface HandDeps {
+  timers: Timers;
+  me(): string | undefined;
+  nonce(peer: string): string | undefined;
+  trusts(peer: string): boolean;
+  claim(peer: string): boolean;
+  fresh(peer: string): Promise<News>;
+  give(load: Load, current: () => boolean): Promise<No | Given>;
+  undo(load: Load, ticket: string): Promise<void>;
+  remember(load: Load): boolean;
+  notice(load: Load, silent: string[]): void;
+  send(peer: string, kind: string, body: object): boolean;
+  hold(): () => void;
+}
+
+const WAIT_MS = 15_000;
+const LIMIT = 128;
+
+export class Hand {
+  readonly #deps: HandDeps;
+  readonly #busy = new Map<string, Load>();
+  readonly #seen = new Map<string, { n: string; wishes: Map<string, string> }>();
+  #closed = false;
+  constructor(deps: HandDeps) { this.#deps = deps; }
+  stop(): void { this.#closed = true; this.#seen.clear(); }
+
+  async hear({ from, body, ask }: Told): Promise<void> {
+    const d = this.#deps;
+    if (ask || this.#closed || !d.trusts(from)) return;
+    const me = d.me();
+    const load = me && askOk(body, from, me, (body as Load | null)?.company ?? '', d.nonce(from));
+    if (!load) return;
+    const { id, n } = load;
+    const current = () => !this.#closed && d.trusts(from) && d.me() === me && d.nonce(from) === n;
+    const wanted = () => current() && !d.claim(from);
+    const no = (why: No): boolean => {
+      if (!current()) return true;
+      // The company code must not go out after a warning, either.
+      const { reason, code, above, at }: No = d.claim(from) ? { reason: 'claim' } : why;
+      return d.send(from, 'no', { id, reason, code, above, at });
+    };
+    const pause = () => new Promise<void>((resume) => d.timers.set(resume, 300));
+    const reply = async (why: No) => {
+      for (let attempt = 0; attempt < 4; attempt++) {
+        if (no(why)) return;
+        await pause();
+      }
+    };
+    const other = this.#busy.get(from);
+    if (other) {
+      // An identical message is already waiting for this answer. No second ticket, no second grant.
+      if (other.id !== id || other.n !== n) no({ reason: 'busy' });
+      return;
+    }
+    const seen = this.#seen.get(from);
+    const wishes = seen?.n === n ? seen.wishes : new Map<string, string>();
+    const prior = wishes.get(id);
+    const wish = load.sig + ':' + load.ref; // the ref is covered by the tie, not by sig
+    if (prior !== undefined && prior !== wish) return;
+    if (!prior && wishes.size >= LIMIT) { no({ reason: 'busy' }); return; }
+    wishes.set(id, wish);
+    this.#seen.set(from, { n, wishes });
+    if (d.claim(from)) { no({ reason: 'claim' }); return; }
+
+    this.#busy.set(from, load);
+    const done = d.hold();
+    let timer: ReturnType<Timers['set']> | undefined;
+    const wait = () => {
+      if (!current()) return;
+      d.send(from, 'wait', { id });
+      timer = d.timers.set(wait, WAIT_MS);
+    };
+    try {
+      wait();
+      const { silent } = await d.fresh(from);
+      if (!current()) return;
+      if (d.claim(from)) { await reply({ reason: 'claim' }); return; }
+      // The ticket is taken only after the company starts, while the very same line is still wanted.
+      const answer = await d.give(load, wanted);
+      if ('reason' in answer) { await reply(answer); return; }
+      let sent = false;
+      try {
+        if (!wanted() || !d.remember(load)) return;
+        // A load immediately after the first snapshot and wait can meet the line's plain-message pace.
+        for (let attempt = 0; attempt < 4; attempt++) {
+          if (!wanted()) return;
+          if (d.send(from, 'loaded', { id, grant: answer.grant, holder: answer.holder })) {
+            sent = true;
+            d.notice(load, silent);
+            return;
+          }
+          await pause();
+        }
+      } finally {
+        // Never undo an existing link, or a retry on another live line. A broken connection alone is not a removal.
+        if (!sent && answer.undo && (!d.trusts(from) || d.claim(from))) await d.undo(load, answer.undo);
+      }
+    } finally {
+      if (timer !== undefined) d.timers.clear(timer);
+      this.#busy.delete(from);
+      done();
+    }
+  }
+}

@@ -20,7 +20,7 @@
 // What was new is always passed on, also when something after it fails: nobody else would tell the other devices.
 // Owns: these messages. Never: who is in (shared/person decides, through the Speaker), who dials whom (links.ts).
 
-import { createHash } from 'node:crypto';
+import { createHash, randomBytes } from 'node:crypto';
 import { idOf, standingOf, type Entries, type Entry } from '../../shared/person/index.ts';
 import type { SecureChannel } from '../../shared/link/index.ts';
 import type { Clock } from '../contracts.ts';
@@ -44,6 +44,7 @@ export interface LineDeps {
   store: Pick<PersonStore, 'look'>;
   speaker: Pick<Speaker, 'give' | 'take' | 'hear' | 'trusts'>;
   further?: Further;
+  warn?(from: string, given: unknown): number;
   notes: Notes;
   clock: Clock;
   /** This device's own name and kind. */
@@ -93,6 +94,15 @@ export class Line {
   #noticed = false;
   /** The `n` of the last ping, until its pong is here. */
   #pinged: string | undefined;
+  #met = false;
+  #introduced = false;
+  #nonce: string | undefined;
+
+  /** This side's challenge for adding a company. Never carried across a reconnect, not even to the same device. */
+  companyNonce(): string | undefined {
+    if (!this.#met || !this.#introduced || this.last || this.#over) return undefined;
+    return this.#nonce ??= randomBytes(16).toString('base64url');
+  }
 
   /** `turn` does a thing when it is this device's turn. */
   constructor(channel: SecureChannel, deps: LineDeps, purse: Purse, turn: (work: () => void) => void) {
@@ -135,6 +145,7 @@ export class Line {
     const keys = new Set(given.list.flatMap((entry) => entry.t === 'open' || entry.t === 'add' ? [entry.key] : []));
     const ids = new Set(given.list.map(entryId));
     this.#told = digestOf(given.list);
+    this.#introduced = true;
     this.#say({
       t: 'list', v: 1, list: given.list, card: this.#deps.card(),
       cards: Object.fromEntries(Object.entries(cards).filter(([key]) => keys.has(key)).slice(0, MAX_TOLD).map(([key, { name, kind }]) => [key, { name, kind }])),
@@ -166,7 +177,9 @@ export class Line {
   /** The answer to a list, and the last word to a device that left. */
   #answer(look: Look): void {
     const left = this.#left(look);
-    this.#say({ t: 'have', v: 1, h: digestOf(look.list ?? []), ...(left ? { left } : {}) });
+    const h = digestOf(look.list ?? []);
+    this.#introduced = true;
+    this.#say({ t: 'have', v: 1, h, ...(left ? { left } : {}) });
     this.last = left;
   }
 
@@ -199,11 +212,16 @@ export class Line {
 
   #list(message: Record<string, unknown>): Cost {
     const taken = this.#deps.speaker.take(this.peer, message.list);
-    if (!taken) { this.tell(); return {}; } // it is out here: it hears that and nothing else
+    if (!taken) {
+      const useless = this.#deps.warn?.(this.peer, message.list) ?? 0;
+      this.tell();
+      return { useless };
+    } // it is out here: it hears that and nothing else
     const { useless, news, refused, stopped } = taken;
     let how: Cost['how'] = stopped ? 'stopped' : useless > 0 ? undefined : 'fine'; // a newer version's entries are no fault
     let noted = false;
     if (!stopped) try { noted = this.#beside(message, refused); } catch { how = 'failed'; }
+    if (!stopped && how !== 'failed') this.#met = true;
     this.#deps.further?.listed(this, how === 'fine' || how === undefined);
     if (news > 0) this.#deps.changed(); else if (noted) this.#deps.noted();
     return { useless, ...(how ? { how } : {}) };
@@ -247,6 +265,7 @@ export class Line {
     const mine = digestOf(list);
     const leaving = is === 'left' ? list.find((entry) => entry.t === 'leave' && entry.by === me) : undefined;
     const same = h === mine;
+    if (same) this.#met = true;
     if (same || (leaving && left)) {
       this.#again = 0;
       const [peer, at, word] = [this.peer, clock.now(), leaving && entryId(leaving)];
@@ -262,7 +281,8 @@ export class Line {
     const { holds, news, useless, stopped } = this.#deps.speaker.hear(this.peer, notice);
     if (holds) { this.#say({ t: 'heard', v: 1 }); this.last = true; }
     if (holds || news > 0) this.#deps.changed();
-    return { useless, ...(stopped ? { how: 'stopped' } : {}) };
+    const warned = holds ? 0 : this.#deps.warn?.(this.peer, [(notice as { removal?: unknown } | null)?.removal]) ?? 0;
+    return { useless: useless + warned, ...(stopped ? { how: 'stopped' } : {}) };
   }
 
   /** Counts only from one that is out here; a device that is in cannot make this one forget to tell it. */

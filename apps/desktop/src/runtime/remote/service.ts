@@ -21,6 +21,7 @@ import type { JoinerInfo, Reply } from '../devices/pair-proof.ts';
 import { DevicesRepo } from '../devices/repo.ts';
 import { isCeo, mayAccept, mayShow } from '../company/index.ts';
 import { acceptDevice, grantFor } from './accept.ts';
+import { giveLoad, type AtHome } from './give-load.ts';
 import type { Later } from './profile-phone.ts';
 import type { PcApproval, PcGrant } from './profile-pc.ts';
 import type { Asking, Standing } from './company-offers.ts';
@@ -224,6 +225,12 @@ export class RemoteService {
       const replaces = row.user ? twins.filter((twin) => (twin.personId ?? HUMAN_ID) === ref) : twins;
       return replaces.length ? { ...row, replaces } : row;
     });
+  }
+
+  /** A ticket redeemed by this company, not a request made by typing a code. */
+  handOver(home: AtHome) {
+    if (this.stopped) throw new WorkforceError('unavailable', 'This company is closing.');
+    return giveLoad(this.deps, home, this.self(), (accepted) => this.link(accepted));
   }
 
   private link(accepted: Accepted) {

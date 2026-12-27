@@ -14,6 +14,11 @@ import { MY_ID_ON } from '../../shared/model/my-id.ts';
 import { firewallAsksNobody } from '../calls/relay/firewall.ts';
 import type { RuntimeServices } from '../contracts.ts';
 import { broadcastAddresses } from '../devices/discovery.ts';
+import type { DeviceIdentity } from '../devices/identity.ts';
+import { PersonCompanies } from './companies/start.ts';
+import { Claims } from './companies/claims.ts';
+import { Loads } from './companies/loads.ts';
+import { LoadHolder } from './companies/holder.ts';
 import { DevicesRepo } from '../devices/repo.ts';
 import { realTimers, type Timers } from '../flow/timers.ts';
 import { companyFolder, listCompanies, type callCompany } from '../root/companies.ts';
@@ -38,7 +43,7 @@ declare module '../contracts.ts' {
 }
 
 /** Tests turn it on here, never by changing the constant. */
-export interface MyIdStart { on?: boolean; demo?: boolean; relay?: MyIdDeps['relay']; near?: Partial<NearDeps>; timers?: Timers; lookMs?: number; call?: typeof callCompany }
+export interface MyIdStart { identity?: DeviceIdentity; on?: boolean; demo?: boolean; relay?: MyIdDeps['relay']; near?: Partial<NearDeps>; timers?: Timers; lookMs?: number; call?: typeof callCompany }
 
 /** An address on this PC where nobody answers: a test profile must not knock at our server. */
 const NOWHERE = 'ws://127.0.0.1:9';
@@ -97,6 +102,10 @@ export function startMyId(s: RuntimeServices, start: MyIdStart = {}): { wake(): 
   const end = () => {
     if (watched) unwatchFile(watched, onNotes);
     watched = undefined;
+    s.loadHolder?.stop();
+    delete s.loadHolder;
+    s.personCompanies?.stop();
+    delete s.personCompanies;
     own.detach();
     s.myId?.stop();
     s.myId = undefined;
@@ -111,7 +120,14 @@ export function startMyId(s: RuntimeServices, start: MyIdStart = {}): { wake(): 
     const store = person ? personStore(app, s.host, s.clock, person) : undefined;
     if (!store) return;
     const may = inTest ? () => Promise.resolve(true) : firewallAsksNobody();
+    const claims = new Claims(store);
+    const loads = new Loads(store, () => s.clock.now(), changed);
     const myId = s.myId = new MyIdService({
+      warn: (from, given) => {
+        const tried = claims.warn(from, given);
+        if (tried) changed();
+        return tried;
+      },
       store, clock: s.clock, timers, log: s.log, host: s.host, company, card, changed, kinds: own.kinds,
       alone: () => kind === 'electron' && alone(mine().map(({ folder, whose }) => (whose ? besideIn(folder) : undefined))),
       companies: () => mine().length,
@@ -120,6 +136,12 @@ export function startMyId(s: RuntimeServices, start: MyIdStart = {}): { wake(): 
       relay: { ...(inTest ? { url: NOWHERE } : {}), ...start.relay },
     });
     own.attach({ app, timers, look: () => store.look(), kept: () => myId.kept(), links: () => myId.links, ...(start.call ? { call: start.call } : {}) });
+    s.personCompanies = new PersonCompanies({ own, timers, store, loads, myId, app, person: person!, ...(start.identity ? { identity: start.identity } : {}) });
+    s.loadHolder = new LoadHolder({
+      app, person: person!, own, store, myId, companies: s.personCompanies, claims, loads, timers, changed,
+      name: () => card().name, now: () => s.clock.now(), ...(start.call ? { call: start.call } : {}),
+      open: async (id) => s.host.openCompany!({ id, background: true }),
+    });
     watched = store.notes;
     watchFile(watched, { persistent: false, interval: lookMs }, onNotes);
     void myId.start();

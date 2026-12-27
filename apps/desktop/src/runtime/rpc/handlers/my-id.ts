@@ -57,6 +57,35 @@ export function register(table: HandlerTable): void {
     properties: {},
   } }, (_params, ctx) => service(ctx).get({ window: inThisWindow(ctx.scope) }));
 
+  table.add('myId.loads', { agent: 'person', params: {
+    type: 'object', description: 'Own window: recent taps and unanswered questions about devices.', properties: {},
+  } }, (_params, ctx) => {
+    service(ctx);
+    if (!inThisWindow(ctx.scope)) throw new WorkforceError('forbidden', 'Only in Autark on this PC.');
+    return ctx.services.loadHolder?.view() ?? { waiting: [], loads: [] };
+  });
+
+  table.add('myId.mine', { agent: 'person', params: {
+    type: 'object', description: 'Own screen: this device is mine, in answer to this question.',
+    properties: { key: { type: 'string', maxLength: 100 }, by: { type: 'string', maxLength: 100 } },
+    required: ['key', 'by'],
+  } }, (params, ctx) => {
+    service(ctx);
+    const press = requireOwnScreen(ctx.scope);
+    const o = input(params);
+    return { ok: ctx.services.loadHolder?.mine(keyOf(o), text(o, 'by', { max: 100 }), press) ?? false };
+  });
+
+  table.add('myId.companies', { agent: 'person', params: {
+    type: 'object',
+    description: 'Own window: companies on your other devices, not on this one.',
+    properties: {},
+  } }, (_params, ctx) => {
+    service(ctx);
+    if (!inThisWindow(ctx.scope)) throw new WorkforceError('forbidden', 'Only in Autark on this PC.');
+    return ctx.services.personCompanies?.menu() ?? [];
+  });
+
   table.add('myId.first', { agent: 'person', params: {
     type: 'object',
     description: 'Own screen: this is the person\'s first device, so it takes a My ID. instead: it leaves its present one with this.',

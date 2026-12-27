@@ -147,6 +147,8 @@ export interface RemoteApi {
   linkPhone(info: JoinerInfo, later?: import('../remote/profile-phone.ts').Later, about?: import('../../shared/company/index.ts').About): Promise<Record<string, unknown> | undefined>;
   /** A new folder on the person's other PC, vouched for by a sibling company here (remote/profile-pc.ts). */
   linkPc(approval: import('../remote/profile-pc.ts').PcApproval): Promise<import('../remote/profile-pc.ts').PcGrant>;
+  /** A ticket redeemed on one of the person's own lines. A runtime without this method gives nothing. */
+  handOver?: import('../remote/service.ts').RemoteService['handOver'];
   /** How a device of this company's own person stands with it (remote/standing.ts); undefined: it is offered nothing. */
   standing(person: string, device: import('../remote/company-offers.ts').Asking, speaks?: import('../remote/standing.ts').Speaks): import('../remote/company-offers.ts').Standing | undefined;
   /** This new folder's company followed from the person's other PC: `take` gets its grant for this device; `dir`: the folder whose add must still stand (remote/followed.ts). */

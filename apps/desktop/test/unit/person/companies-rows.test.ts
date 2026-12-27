@@ -1,0 +1,212 @@
+// The menu of a person's own devices. Real test profiles, company keys in test databases and a real signed list.
+// The line is a recorder here: the tests in talk.test.ts check delivery and the challenge on the line itself.
+
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import path from 'node:path';
+import { DatabaseSync } from 'node:sqlite';
+import { test, type TestContext } from 'node:test';
+import { b64url, generateEd25519, rawPublic, signEd25519 } from '../../../src/runtime/devices/keys.ts';
+import { Book } from '../../../src/runtime/person/companies/book.ts';
+import { companiesHere, digestOf, rowsOf, said, type Row } from '../../../src/runtime/person/companies/rows.ts';
+import { companyBegins, PersonCompanies, ROUND_MS } from '../../../src/runtime/person/companies/start.ts';
+import { finishTie, halfTie, tieOf } from '../../../src/runtime/person/companies/ties.ts';
+import type { Links } from '../../../src/runtime/person/links.ts';
+import { OwnDevices } from '../../../src/runtime/person/own-devices.ts';
+import { DB_FILE } from '../../../src/runtime/portability/backup.ts';
+import { ANNA, BEN, folder, root } from './app.ts';
+import { net, people } from './lines-net.ts';
+import { meet, removes, type Pc } from './pcs.ts';
+
+function identity() {
+  const keys = generateEd25519();
+  const publicKey = rawPublic(keys.publicKey);
+  const sign = (data: Uint8Array) => signEd25519(keys.privateKey, data);
+  return { publicKey, sign, deviceId: 'desk', key: b64url(publicKey), signed: (data: Uint8Array) => b64url(sign(data)) };
+}
+
+function held(dir: string, removed = false): string {
+  const key = identity().key;
+  using db = new DatabaseSync(path.join(dir, DB_FILE));
+  db.exec('CREATE TABLE kv(ns TEXT, key TEXT, value TEXT)');
+  const put = db.prepare("INSERT INTO kv VALUES('company', ?, ?)");
+  put.run('key', JSON.stringify({ pub: key }));
+  if (removed) put.run('removed-here', 'true');
+  return key;
+}
+
+function profile(t: TestContext) {
+  const at = root(t);
+  const dataDir = folder(at, null, ANNA);
+  const app = { dataDir, companies: { dir: at.dir, first: at.first } };
+  return { at, dataDir, app };
+}
+
+test('only stored companies of this user: not another user, a home, a removed company, a load, or a folder with no key', (t) => {
+  const { at, dataDir, app } = profile(t);
+  const ours = held(dataDir);
+  held(folder(at, 'company-2', BEN));
+  const home = folder(at, 'company-3', ANNA);
+  held(home);
+  fs.writeFileSync(path.join(home, 'user-home.json'), '{}');
+  held(folder(at, 'company-4', ANNA), true);
+  const loading = folder(at, 'company-5', ANNA);
+  held(loading);
+  folder(at, 'company-6', ANNA);
+  const here = companiesHere(app, ANNA, (dir) => dir === loading);
+  assert.deepEqual(here.rows.map(({ key }) => key), [ours]);
+  assert.equal(here.current, ours);
+  assert.deepEqual(Object.keys(here.rows[0]!).sort(), ['key', 'name', 'state']);
+  assert.deepEqual(companiesHere(app, BEN).rows, [], 'not even through a window of another user');
+});
+
+const picture = 'data:image/png;base64,QQ==';
+const row: Row = { key: identity().key, name: 'North Star', digest: digestOf(picture), state: 'here' };
+const n = 'n'.repeat(22);
+
+test('one whole snapshot, stripped to the fields of the menu', () => {
+  assert.deepEqual(said({ n, rows: [{ ...row, role: 'owner' }], other: 1 }), { n, rows: [row] });
+  for (const bad of [null, [row, null], [row, row], [{ ...row, name: 'x'.repeat(81) }], [{ ...row, digest: '../x' }], [{ ...row, state: 'away' }]]) {
+    assert.equal(rowsOf(bad), undefined);
+  }
+  assert.equal(said({ n, rows: [row], other: 'x'.repeat(65_536) }), undefined);
+  assert.equal(said({ n: '', rows: [row] }), undefined);
+});
+
+test('both signatures cover the device, company, person and ref; a tie survives removal but rows and pictures do not', (t) => {
+  const { dir } = root(t);
+  const me = identity();
+  const peer = identity();
+  const device = identity();
+  const half = halfTie(device, row.key, me.key, device.deviceId);
+  assert.equal(finishTie(half, peer.signed), undefined);
+  const tie = finishTie(half, me.signed)!;
+  assert.ok(tie);
+  assert.equal(tieOf({ ...tie, byDevice: peer.signed(Buffer.from('other')) }), undefined);
+  assert.equal(tieOf({ ...tie, byPerson: peer.signed(Buffer.from('other')) }), undefined);
+  for (const field of ['person', 'company', 'device', 'ref', 'byPerson', 'byDevice']) {
+    assert.equal(tieOf({ ...tie, [field]: peer.key }), undefined, field);
+  }
+  const book = new Book(path.join(dir, 'rows'));
+  book.publish(device, row.key, me.key);
+  book.sign(row.key, me.key, me.signed);
+  book.keep(me.key, new Set());
+  book.replace(peer.key, [row]);
+  book.keep(me.key, new Set([peer.key]));
+  book.save(row.digest!, 'data:image/png;base64,Qg==');
+  assert.equal(book.picture(row.digest!), undefined);
+  book.save(row.digest!, picture);
+  const next = new Book(book.dir);
+  next.open();
+  assert.deepEqual(next.of(me.key, peer.key), [row]);
+  assert.deepEqual(next.of(peer.key, peer.key), []);
+  assert.equal(next.picture(row.digest!), picture);
+  next.keep(me.key, new Set());
+  book.open();
+  assert.deepEqual([book.rows.size, book.picture(row.digest!)], [0, undefined]);
+  assert.deepEqual([...book.ties.values()], [tie]);
+});
+
+/** A speaker and the wire as far as the company exchange sees it. Only the laptop has a line. */
+async function desk(t: TestContext, junior = false) {
+  const { office, laptop } = await (junior ? people(t, ['laptop'], ['office', 'laptop']) : people(t, ['office'], ['laptop', 'office'])) as Record<'office' | 'laptop', Pc>;
+  const { app, dataDir } = profile(t);
+  const own = new OwnDevices();
+  const { time, pass } = net();
+  const calls: Array<{ key: string; kind: string; body: unknown }> = [];
+  let line: string | undefined = 'a'.repeat(22);
+  const links = {
+    online: () => !!line,
+    companyNonce: () => line, // even an unknown device would get through if the membership check went
+    send: (key: string, kind: string, body: unknown) => { calls.push({ key, kind, body }); return true; },
+    ask: async () => ({ body: { [row.digest!]: picture } }),
+  } as unknown as Links;
+  const store = office.store;
+  const myId = { links, sign: (data: Uint8Array) => office.speaker.sign(data) };
+  own.attach({ app, timers: time.timers, look: () => store.look(), kept: () => ({ cards: { [laptop.me]: { name: 'Laptop', kind: 'pc' } } }), links: () => links });
+  const rows = new PersonCompanies({ own, timers: time.timers, person: ANNA, app, store, myId, identity: identity() });
+  t.after(() => { rows.stop(); own.close(); });
+  const tell = (body: unknown, from = laptop.me) => own.kinds.of('companies')!({ from, body, ask: false });
+  const words = () => calls.filter(({ kind }) => kind === 'companies').map(({ body }) => said(body)!.rows.map(({ key }) => key));
+  const change = (next?: string) => { line = next; own.noted(); };
+  return { rows, tell, words, calls, office, own, laptop, pass, change, dataDir };
+}
+
+test('a company that just began goes once, only after both listed; ties only when both hold it on this very line', async (t) => {
+  const { rows, tell, words, calls, office, laptop, pass, change, dataDir } = await desk(t);
+  change();
+  await pass(ROUND_MS);
+  assert.deepEqual(words(), []);
+  change('s'.repeat(22));
+  await pass(ROUND_MS);
+  assert.deepEqual(words(), [[]]);
+  const key = held(dataDir);
+  companyBegins({ personCompanies: rows });
+  assert.equal(fs.existsSync(path.join(office.store.companies, digestOf(key) + '.half')), true, 'the home published its half now');
+  companyBegins({ personCompanies: rows });
+  await pass(ROUND_MS * 2);
+  assert.deepEqual(words(), [[], [key]]);
+  assert.equal(rows.ties(key)[0]?.person, office.me);
+  assert.equal(calls.some(({ kind }) => kind === 'ties'), false);
+  tell({ n, rows: [{ key, name: 'Both', state: 'here' }] });
+  await pass(ROUND_MS);
+  assert.deepEqual(calls.at(-1), { kind: 'ties', key: laptop.me, body: rows.ties(key) });
+  assert.deepEqual(rows.menu(), []);
+  assert.equal(rows.theirs(laptop.me), n);
+  change('t'.repeat(22));
+  assert.equal(rows.theirs(laptop.me), undefined);
+  assert.equal(rows.nonce(laptop.me), undefined);
+  await pass(ROUND_MS);
+  assert.deepEqual(words(), [[], [key], [key]]);
+  assert.equal(calls.filter(({ kind }) => kind === 'ties').length, 1, 'nothing based on an old list of companies');
+});
+
+test('a stranger has no line here; replacement and removal take away a peer’s rows, also from disk', async (t) => {
+  const { rows, tell, words, office, laptop, own, pass, change, dataDir } = await desk(t);
+  const stranger = identity().key;
+  tell({ n, rows: [row] }, stranger);
+  assert.equal(rows.theirs(stranger), undefined);
+  assert.deepEqual(rows.menu(), []);
+  tell({ n, rows: [row] }); // before the first timer
+  assert.deepEqual(rows.menu().map(({ name }) => name), [row.name]);
+  await pass(ROUND_MS);
+  assert.deepEqual(rows.menu(), [{ key: row.key, name: row.name, icon: picture, on: 'Laptop' }]);
+  tell({ n, rows: [] });
+  assert.deepEqual(rows.menu(), []);
+  tell({ n, rows: [{ ...row, state: 'loading' }] });
+  assert.deepEqual(rows.menu(), []);
+  tell({ n, rows: [row] });
+  change();
+  await pass(ROUND_MS);
+  assert.equal(rows.menu()[0]?.off, true, 'the last good rows stay while the peer is away');
+  change('b'.repeat(22));
+  removes(office, laptop.me);
+  own.noted();
+  assert.deepEqual(rows.menu(), []);
+  held(dataDir);
+  tell({ n, rows: [row] });
+  assert.equal(rows.theirs(laptop.me), undefined, 'a removed sender cannot set the challenge');
+  await pass(ROUND_MS);
+  assert.deepEqual(words(), [[]], 'not one more snapshot after removal');
+  const next = new Book(office.store.companies);
+  next.open();
+  assert.equal(next.rows.size, 0);
+  assert.equal(next.picture(row.digest!), undefined);
+});
+
+test('removed here: the last rows and pictures go, even before the next round', async (t) => {
+  const { office, laptop, pass, own, rows, tell } = await desk(t, true);
+  tell({ n, rows: [row] });
+  await pass(ROUND_MS);
+  assert.equal(rows.menu()[0]?.icon, picture);
+  removes(laptop, office.me);
+  meet(laptop, office);
+  assert.equal(office.is, 'out');
+  own.noted();
+  assert.deepEqual(rows.menu(), []);
+  await pass(1);
+  const next = new Book(office.store.companies);
+  next.open();
+  assert.equal(next.rows.size, 0);
+  assert.equal(next.picture(row.digest!), undefined);
+});

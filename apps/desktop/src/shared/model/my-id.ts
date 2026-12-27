@@ -152,6 +152,15 @@ export type MyIdEntered =
   | { ok: true; device: string }
   | { no: 'no-match' | 'two' | 'full' | 'none' | 'scan' }; // 'scan': the third wrong entry in a row, or a scan was here less than 5 minutes ago: then nothing was tried
 
+/** A company on another own device, as the menu shows it. No device key, folder or company code. */
+export interface MyCompany { key: string; name: string; icon?: string; on: string; off?: true }
+
+export interface MyLoad {
+  id: string; holder: string; person: string; at: number;
+  company: string; name: string; on: string; silent: string[]; agent?: string;
+}
+export interface MyLoads { loads: MyLoad[]; waiting: Array<{ key: string; by: string }> }
+
 /** What one company of this PC has the one that holds the lines to the person's devices do (runtime/person/line-ticket.ts). */
 export type LineWish =
   | { what: 'send'; key: string; kind: string; body?: unknown }
@@ -168,6 +177,10 @@ declare module '../api/methods.ts' {
   interface Methods {
     /** Owner: this person's My ID as this device knows it. */
     'myId.get': { params: void; result: MyId };
+    /** This window only: the rows of this profile's other devices, not those of company offers. */
+    'myId.companies': { params: void; result: MyCompany[] };
+    'myId.loads': { params: void; result: MyLoads };
+    'myId.mine': { params: { key: string; by: string }; result: { ok: boolean } };
     /** Own screen or this device's agent: "Yes", this is the first device. `instead`: it leaves its present My ID with this. */
     'myId.first': { params: { instead?: boolean }; result: MyId };
     /** Own screen or this device's agent: joins the My ID typed (`number`) or scanned (`url`). `instead` as above, once the new one has proved. */

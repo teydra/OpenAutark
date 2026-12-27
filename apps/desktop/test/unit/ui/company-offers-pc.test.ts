@@ -14,10 +14,24 @@ const { platform } = await import('../../../src/ui/lib/platform.ts');
 const { rpc } = await import('../../../src/ui/lib/rpc.ts');
 const { session } = await import('../../../src/ui/lib/session.ts');
 const { settings } = await import('../../../src/ui/lib/store.ts');
-const { addOffer, canAdd, lookForOffers, offerLine, offerRows, offersHere, offerSteps, stopOffer, takeOffers } = await import('../../../src/ui/settings/company-offers.ts');
+const { addOffer, menuRows, canAdd, lookForOffers, offerLine, offerRows, offersHere, offerSteps, stopOffer, takeOffers } = await import('../../../src/ui/settings/company-offers.ts');
 
 const LAB = { key: 'a', name: 'North Star', on: 'Kitchen PC' };
 const CODE = '000000000';
+
+test('off leaves the menu alone; on puts the person line first, once, and its tap never uses a company offer', async () => {
+  const old = [{ ...LAB, key: 'b' }, LAB];
+  const own = [{ ...LAB, on: 'Office PC' }];
+  assert.equal(menuRows(old, own, false), old);
+  assert.equal(menuRows(undefined, own, false), undefined);
+  const rows = menuRows(old, own, true)!;
+  assert.deepEqual(rows, [{ ...own[0], own: true }, old[0]]);
+  assert.equal(canAdd(rows[0]!, undefined), false);
+  assert.equal(offerLine(rows[0]!, undefined), 'On Office PC');
+  const calls = answer({});
+  await addOffer(rows[0]!);
+  assert.deepEqual(calls, []);
+});
 
 /** The runtime's answers for one test; every call is kept. */
 function answer(answers: Record<string, unknown>): { method: string; params: unknown }[] {

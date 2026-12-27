@@ -1,0 +1,100 @@
+// Races between a tap, hearing of a removal, the company's start, and the final send.
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
+import { createPrivateKey, sign } from 'node:crypto';
+import { signLoad, type Load } from '../../../src/runtime/person/companies/ask.ts';
+import { Hand, type HandDeps } from '../../../src/runtime/person/companies/hand.ts';
+import { realTimers } from '../../../src/runtime/flow/timers.ts';
+
+const examples = JSON.parse(readFileSync(new URL('../../link-vectors/person-load-v1.json', import.meta.url), 'utf8'));
+const ask: Load = examples.loads[0].body;
+const secret = createPrivateKey({
+  key: Buffer.concat([Buffer.from('302e020100300506032b657004220420', 'hex'), Buffer.from(examples.keys.person.seed, 'hex')]),
+  format: 'der', type: 'pkcs8',
+});
+const other = (change: Partial<Load>) => signLoad({ ...ask, ...change }, (data) => sign(null, data, secret).toString('base64url'));
+
+function rig() {
+  const events: string[] = [];
+  const state = { trusted: true, claim: false, nonce: ask.n };
+  const deps: HandDeps = {
+    timers: realTimers, me: () => ask.holder, nonce: () => state.nonce, trusts: () => state.trusted, claim: () => state.claim,
+    fresh: async () => { events.push('fresh'); return { heard: [], silent: ['Desk'] }; },
+    give: async (_, current) => {
+      events.push('start');
+      if (!current()) return { reason: 'late' };
+      events.push('link');
+      return { holder: { id: '', name: '', addresses: [], pub: '', kind: 'pc' }, grant: {}, undo: 'one' };
+    },
+    remember: () => { events.push('tie'); return true; },
+    undo: async () => { events.push('undo'); },
+    send: (_, kind, body) => { events.push(kind === 'no' ? (body as { reason: string }).reason : kind); return true; },
+    notice: (_, silent) => events.push('silent ' + silent.join()),
+    hold: () => { events.push('hold'); return () => events.push('end'); },
+  };
+  const hand = new Hand(deps);
+  const hear = (body = ask) => hand.hear({ ask: false, body, from: ask.person });
+  return { deps, state, events, hear };
+}
+
+test('one ask, one ticket, one notice with the silent devices; a second ask never takes its place', async () => {
+  const { events, hear } = rig();
+  await Promise.all([hear(), hear(), hear(other({ id: ask.n })), hear(other({ kind: 'phone' }))]);
+  assert.deepEqual(events, ['hold', 'wait', 'fresh', 'busy', 'start', 'link', 'tie', 'loaded', 'silent Desk', 'end']);
+  await hear(other({ kind: 'phone' }));
+  assert.equal(events.filter((e) => e === 'link').length, 1);
+});
+
+for (const when of ['out', 'old', 'signature', 'claim', 'refresh', 'starting', 'linked', 'tie', 'new line', 'late claim', 'existing']) {
+  test('nothing goes over: ' + when, async () => {
+    const { state, deps, events, hear } = rig();
+    if (when === 'out') state.trusted = false;
+    if (when === 'old') state.nonce = ask.id;
+    if (when === 'claim') state.claim = true;
+    const { fresh, give, remember } = deps;
+    deps.fresh = async (peer) => {
+      const got = await fresh(peer);
+      if (when === 'refresh') state.trusted = false;
+      return got;
+    };
+    deps.give = async (load, current) => {
+      if (when === 'starting') state.trusted = false;
+      const got = await give(load, current);
+      if (when === 'linked' || when === 'existing') state.trusted = false;
+      if (when === 'existing' && 'undo' in got) delete got.undo;
+      return got;
+    };
+    deps.remember = (load) => {
+      if (when === 'tie') state.trusted = false;
+      if (when === 'new line') state.nonce = ask.id;
+      if (when === 'late claim') state.claim = true;
+      return remember(load);
+    };
+    await hear(when === 'signature' ? { ...ask, sig: ask.tie.byPerson } : ask);
+    assert.ok(!events.includes('loaded'));
+    assert.equal(events.includes('undo'), ['linked', 'tie', 'late claim'].includes(when));
+    if (['out', 'old', 'signature'].includes(when)) assert.deepEqual(events, []);
+    if (when === 'claim') assert.deepEqual(events, ['claim']);
+    if (when === 'refresh') assert.ok(!events.includes('start'));
+    if (when === 'starting') assert.ok(!events.includes('link'));
+    if (when === 'linked') assert.ok(!events.includes('tie'));
+  });
+}
+
+test('a refusal after wait retries on the same line, but an intervening warning withholds even the company code', async () => {
+  const { state, deps, hear } = rig();
+  deps.timers = { ...realTimers, set: (fn, ms) => ms === 300 ? setTimeout(fn, 0) : realTimers.set(fn, ms) };
+  deps.give = async () => ({ reason: 'rights', code: 'test' });
+  const reasons: string[] = [];
+  deps.send = (_, kind, answer) => {
+    if (kind !== 'no') return true;
+    const { reason, code } = answer as { reason: string; code?: string };
+    reasons.push(reason);
+    if (!state.claim) { state.claim = true; return false; }
+    assert.equal(code, undefined);
+    return true;
+  };
+  await hear();
+  assert.deepEqual(reasons, ['rights', 'claim']);
+});

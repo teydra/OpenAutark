@@ -219,6 +219,9 @@ declare module '../api/methods.ts' {
     'profiles.takeFollow': { params: { ticket: string; folder: string; device: object }; result: { grant: object; holder: object } };
     'profiles.followPc': { params: { ticket: string; folder: string }; result: { ok: true } };
     /** The lines to the person's own devices, for a company of this PC that does not hold them (runtime/person/line-ticket.ts). */
+    'profiles.handOver': { params: { ticket: string; folder: string }; result: { grant: object; holder: object; undo?: string } | import('./my-id.ts').MyLoadNo };
+    'profiles.takeLoad': { params: { ticket: string; folder: string }; result: { ask: object; peer: string; n: string } };
+    'profiles.undoLoad': { params: { ticket: string; folder: string }; result: { ok: true } };
     'profiles.useLine': { params: { ticket: string; folder: string }; result: LineGiven };
     'profiles.takeLine': { params: { ticket: string; folder: string }; result: LineWish };
     /** Owner: accept (with the `code` the new device shows) or decline a request waiting here or on another device (`via`) – the joining side names its person. */

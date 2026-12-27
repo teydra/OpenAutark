@@ -50,7 +50,7 @@ export function CompanyTiles(props: { rows: OfferRow[] | undefined; close: () =>
 function Strip({ row, close, onAdd }: { row: OfferRow; close: () => void; onAdd: () => void }) {
   const ref = useRef<HTMLDivElement>(null);
   const since = useRef(Date.now());
-  const now = offerSteps.value.get(row.key);
+  const now = row.own ? undefined : offerSteps.value.get(row.key);
   const [stop, setStop] = useState<string>();
   const confirm = !!stop && stop === row.load?.operation && now?.at !== 'in';
   useLayoutEffect(() => { // in sight, where the menu scrolls

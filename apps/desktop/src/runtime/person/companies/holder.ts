@@ -1,0 +1,168 @@
+// A tap on an own line can be for this company or a resting one. Each decides with its own local lists.
+// Owns: the holder's two ends of the ticket, reminders and the lifetime of a load. Never: joins by code.
+
+import type { MyLoads } from '../../../shared/model/my-id.ts';
+import { standingOf } from '../../../shared/person/index.ts';
+import type { Timers } from '../../flow/timers.ts';
+import { startCompany } from '../../remote/follow-lock.ts';
+import type { Request } from '../../remote/give-load.ts';
+import type { No } from '../../remote/load-check.ts';
+import type { RemoteService } from '../../remote/service.ts';
+import { callCompany, companyFolder, companyAnswers } from '../../root/companies.ts';
+import { companiesOfUser } from '../../root/local-users.ts';
+import { FRESH_MS, type OwnDevices } from '../own-devices.ts';
+import { onlyAPress, type Press } from '../own-screen.ts';
+import type { MyIdService } from '../service.ts';
+import type { PersonStore } from '../store.ts';
+import type { Load } from './ask.ts';
+import type { Claims } from './claims.ts';
+import { Hand, type Given } from './hand.ts';
+import type { Loads } from './loads.ts';
+import { belongs, currentHere, loadingHere, type App } from './rows.ts';
+import type { PersonCompanies } from './start.ts';
+import { denied, Tickets } from './tickets.ts';
+
+declare module '../../contracts.ts' {
+  interface RuntimeServices { loadHolder?: LoadHolder }
+}
+
+interface Home {
+  app: App; person: string; own: OwnDevices; store: PersonStore; myId: MyIdService;
+  companies: PersonCompanies; claims: Claims; loads: Loads; timers: Timers;
+  now(): number; changed(): void; name(): string;
+  open(id: string | null): Promise<unknown>;
+  call?: typeof callCompany;
+}
+
+const UNDO_MS = 90_000;
+
+export class LoadHolder {
+  readonly #home: Home;
+  readonly #tickets = new Tickets();
+  readonly #undos = new Tickets<() => void>();
+  readonly #hand: Hand;
+  readonly #off: () => void;
+  #closed = false;
+
+  constructor(home: Home) {
+    this.#home = home;
+    const { timers, store, companies, own, claims, myId } = home;
+    this.#hand = new Hand({
+      timers, me: () => store.look().me, hold: () => myId.holdLoad(),
+      nonce: (peer) => companies.nonce(peer), trusts: (peer) => own.trusts(peer), claim: (peer) => claims.blocks(peer),
+      fresh: async (peer) => {
+        const links = myId.links;
+        if (!links) return denied();
+        return links.refresh(FRESH_MS, peer, true); // only this speaker; never reuse an earlier round
+      },
+      give: (load, current) => this.#give(load, current),
+      remember: (load) => companies.remember(load.tie),
+      send: (peer, kind, body) => myId.links?.send(peer, kind, body) ?? false,
+      notice: (load, silent) => this.#notice(load, silent),
+      undo: async (load, ticket) => {
+        const { here, target } = this.#find(load.company);
+        if (here && target) await (home.call ?? callCompany)(target.dir, 'profiles.undoLoad', { ticket, folder: here.folder });
+      },
+    });
+    this.#off = own.on('load', (message) => this.#hand.hear(message));
+  }
+
+  stop(): void {
+    this.#closed = true;
+    this.#off();
+    this.#tickets.clear();
+    this.#hand.stop();
+  }
+
+  #find(company: string) {
+    const { app, person } = this.#home;
+    const entries = companiesOfUser(app);
+    const here = entries.find((entry) => entry.current);
+    const target = entries.map((entry) => ({ ...entry, dir: companyFolder(app, entry.id)! }))
+      .find(({ dir }) => currentHere({ ...app, dataDir: dir }, person) === company);
+    return { here, target };
+  }
+
+  async #give(ask: Load, current: () => boolean): Promise<No | Given> {
+    const { app, person, open, call = callCompany } = this.#home;
+    const { here, target } = this.#find(ask.company);
+    if (!here || !target || !belongs(app, person)) return { reason: 'gone' };
+    const { dir, folder, id } = target;
+    await startCompany(dir, { runs: companyAnswers, open: () => open(id), stopping: () => !current() });
+    const wanted = () => current() && belongs(app, person) && currentHere({ ...app, dataDir: dir }, person) === ask.company;
+    if (!wanted()) return { reason: 'late' };
+    const { ticket, taken } = this.#tickets.offer(folder, { ask, n: ask.n, peer: ask.person }, wanted);
+    try {
+      const answer = await call(dir, 'profiles.handOver', { ticket, folder: here.folder }, { timeoutMs: 60_000 }) as No | Given;
+      if (!answer || typeof answer !== 'object') return denied();
+      if ('reason' in answer) return answer;
+      if (!taken() || !answer.holder || !answer.grant || typeof answer.grant !== 'object') return denied();
+      return answer;
+    } finally { this.#tickets.forget(ticket); }
+  }
+
+  take(ticket: string, folder: string): Request { return this.#tickets.take(ticket, folder); }
+  undo(ticket: string, folder: string): void { this.#undos.take(ticket, folder)(); }
+
+  /** In the company's own process. Even a call to ourselves comes back for a one-use ticket. */
+  async admit(remote: Pick<RemoteService, 'keyReady'> & Partial<Pick<RemoteService, 'handOver'>>, ticket: string, folder: string): Promise<No | Given> {
+    const { app, person, store, claims, companies, timers, call = callCompany } = this.#home;
+    if (this.#closed || !remote.handOver || !belongs(app, person)) return denied();
+    if (loadingHere(app.dataDir)) return { reason: 'loading' };
+    if (!await remote.keyReady()) return { reason: 'gone' };
+    const entries = companiesOfUser(app);
+    const here = entries.find((entry) => entry.current);
+    const issuer = entries.find((entry) => entry.folder === folder);
+    const dir = issuer && companyFolder(app, issuer.id);
+    if (!here || !dir || !belongs({ ...app, dataDir: dir }, person)) return denied();
+    const request = await call(dir, 'profiles.takeLoad', { ticket, folder: here.folder }, { timeoutMs: 15_000 }) as Request;
+    if (!request?.ask || typeof request.peer !== 'string' || typeof request.n !== 'string') return denied();
+    const { ask, peer } = request;
+    return remote.handOver({
+      request,
+      read: () => {
+        const company = currentHere(app, person);
+        const { is, list, me } = store.look();
+        if (this.#closed || !company || !me || is !== 'in' || !list || !belongs({ ...app, dataDir: dir }, person)) return;
+        return { company, me, list, claim: claims.blocks(peer), ties: companies.ties(company) };
+      },
+      undoIfRemoved: (row, remove) => {
+        const allowed = () => {
+          const { me, is, list } = store.look();
+          return row.key === ask.device && is === 'in' && me === ask.holder && !!list && currentHere(app, person) === ask.company &&
+            (!standingOf(list).in.has(peer) || claims.waiting().some(({ key }) => key === peer));
+        };
+        const undo = this.#undos.keep(folder, remove, allowed);
+        timers.set(() => this.#undos.forget(undo), UNDO_MS);
+        return undo;
+      },
+    });
+  }
+
+  #notice(load: Load, silent: string[]): void {
+    const { myId, name, loads, now } = this.#home;
+    const { target } = this.#find(load.company);
+    if (!target) return;
+    const { cards } = myId.kept();
+    loads.hear(load.holder, [{
+      holder: load.holder, person: load.person, id: load.id, at: now(), name: load.name,
+      company: target.label.slice(0, 80), on: name().slice(0, 80),
+      silent: silent.map((key) => (cards[key]?.name || 'Another device').slice(0, 80)),
+      ...(load.agent ? { agent: load.agent } : {}),
+    }]);
+  }
+
+  view(): MyLoads {
+    const { app, person, store, claims, loads } = this.#home;
+    if (this.#closed || !belongs(app, person) || store.look().is !== 'in') return { loads: [], waiting: [] };
+    return { loads: loads.all(), waiting: claims.waiting() };
+  }
+
+  mine(key: string, by: string, press: Press): boolean {
+    onlyAPress(press);
+    const { app, person, myId, claims, changed } = this.#home;
+    if (press.agent || this.#closed || !myId.links || !belongs(app, person) || !claims.mine(key, by)) return false;
+    changed();
+    return true;
+  }
+}

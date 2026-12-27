@@ -185,6 +185,20 @@ export function register(table: HandlerTable): void {
     const app = ctx.services.host.app;
     return ctx.extras.remote.followed((device) => followHere(app, ticket, folder, device), app.dataDir);
   });
+  // No caller supplies a device or a grant. Only an outstanding ticket can name either.
+  table.add('profiles.handOver', internal, ({ ticket, folder }, ctx) => {
+    if (ctx.scope.kind !== 'owner' || ctx.scope.guest !== undefined || !ctx.services.loadHolder) throw new WorkforceError('forbidden', 'Local runtimes only.');
+    return ctx.services.loadHolder.admit(ctx.extras.remote, ticket, folder);
+  });
+  table.add('profiles.takeLoad', internal, ({ ticket, folder }, ctx) => {
+    if (ctx.scope.kind !== 'owner' || ctx.scope.guest !== undefined || !ctx.services.loadHolder) throw new WorkforceError('forbidden', 'Local runtimes only.');
+    return ctx.services.loadHolder.take(ticket, folder);
+  });
+  table.add('profiles.undoLoad', internal, ({ ticket, folder }, ctx) => {
+    if (ctx.scope.kind !== 'owner' || ctx.scope.guest !== undefined || !ctx.services.loadHolder) throw new WorkforceError('forbidden', 'Local runtimes only.');
+    ctx.services.loadHolder.undo(ticket, folder);
+    return { ok: true };
+  });
   // the lines between the person's own devices (person/line-ticket.ts): useLine lends them, takeLine says for what; My ID off: neither does anything
   table.add('profiles.useLine', internal, async ({ ticket, folder }, ctx) => {
     if (ctx.scope.kind !== 'owner') throw new WorkforceError('forbidden', 'Local runtimes only.');

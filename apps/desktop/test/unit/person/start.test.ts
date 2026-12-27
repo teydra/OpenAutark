@@ -13,7 +13,7 @@ import { ANNA, belongs, BEN, folder, ONE, open, root, shared, TWO, WINDOW, type 
 import { until } from './homes.ts';
 import { meetingServer } from './meeting-server.ts';
 
-const METHODS: Array<[string, object]> = [['myId.get', {}], ['myId.first', {}], ['myId.connect', { number: '123456789' }], ['myId.again', {}], ['myId.cancel', {}], ['myId.enter', { digits: '12' }], ['myId.decline', {}], ['myId.qr', { size: 'small' }], ['myId.qrClosed', {}], ['myId.falls', { key: 'k' }], ['myId.remove', { key: 'k', asked: [], mine: [] }]];
+const METHODS: Array<[string, object]> = [['myId.companies', {}], ['myId.loads', {}], ['myId.mine', { key: 'k', by: 'b' }], ['myId.get', {}], ['myId.first', {}], ['myId.connect', { number: '123456789' }], ['myId.again', {}], ['myId.cancel', {}], ['myId.enter', { digits: '12' }], ['myId.decline', {}], ['myId.qr', { size: 'small' }], ['myId.qrClosed', {}], ['myId.falls', { key: 'k' }], ['myId.remove', { key: 'k', asked: [], mine: [] }]];
 const says = (code: string) => (error: unknown) => error instanceof WorkforceError && error.code === code;
 /** Long enough for everything that would begin by itself: the rests are 60 ms here. */
 const rest = () => new Promise((resolve) => { setTimeout(resolve, 400); });
@@ -31,10 +31,16 @@ test('while it is off nothing begins: no key, no file, no connection, no timer, 
     const app = open(t, at, { server, start });
     app.bus.emit('numbers.changed', { list: 'devices', n: 1 });
     app.wiring.wake();
-    const useLine = between.get('profiles.useLine')!.handler({ ticket: 't', folder: 'company-2' } as never, { scope: WINDOW, services: app.s, extras: {} } as unknown as HandlerContext);
-    assert.deepEqual(await useLine, { not: true }, 'another company of this PC asks for the line');
+    const ctx = { scope: WINDOW, services: app.s, extras: {} } as unknown as HandlerContext;
+    const internal = async (method: string) => between.get(method)!.handler({ ticket: 't', folder: 'company-2' } as never, ctx);
+    assert.deepEqual(await internal('profiles.useLine'), { not: true }, 'another company of this PC asks for the line');
+    for (const method of ['profiles.handOver', 'profiles.takeLoad', 'profiles.undoLoad']) {
+      await assert.rejects(internal(method), says('forbidden'), method);
+    }
     await rest();
     assert.deepEqual([app.s.myId, app.s.ownDevices, app.seen.listeners, app.seen.timers, app.seen.tools.size, app.seen.events], [undefined, undefined, 0, 0, 0, 0]);
+    assert.equal(app.s.personCompanies, undefined);
+    assert.equal(app.s.loadHolder, undefined);
     assert.deepEqual(shared(at), []);
     assert.throws(() => beside(app));
     assert.deepEqual([server.calls, server.lines.slice(before)], [[], []], 'the server hears nothing');
