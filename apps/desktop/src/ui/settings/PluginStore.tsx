@@ -55,9 +55,10 @@ function StoreRow(props: { plugin: StorePlugin; here: boolean; entry: PluginEntr
   const { cancel } = inline;
   useEffect(() => { if (here) cancel(); }, [here]); // installed, maybe in another window: the question is over
   const lands = plugin.id === entry.id;
-  const pc = otherDevice.value?.kind === 'pc' ? otherDevice.value : undefined; // the page is set to that one
+  const other = otherDevice.value;
+  const pc = other?.kind === 'pc' ? other : undefined; // the page is set to that one
   const had = pc ? pc.plugins.some(({ store, is }) => store === plugin.id && is !== 'absent') : here;
-  const ask = (others: boolean) => () => void (others ? askForOthers : askToInstall)(inline, plugin.id);
+  const ask = () => void (here || other ? askForOthers(inline, plugin.id, other?.key) : askToInstall(inline, plugin.id));
   return (
     <Row class={`${lands ? 'plugin-here' : ''}${inline.asking ? ' plugin-wide' : ''}`} inline={inline.asking ? inline : undefined}
       label={<><PluginIcon plugin={plugin} /><span ref={lands ? entry.land : undefined} tabIndex={lands ? -1 : undefined}>{plugin.title}</span></>}
@@ -72,8 +73,8 @@ function StoreRow(props: { plugin: StorePlugin; here: boolean; entry: PluginEntr
       </>}>
       {had && <Note>{pc ? 'Installed there' : 'Installed'}</Note>}
       {can('plugins.install') && (had
-        ? several.value && <ActionButton label="Other devices…" name={`${plugin.title} on other devices`} variant="ghost" busy={inline.busy} onClick={ask(here)} />
-        : <ActionButton label="Install" name={`Install ${plugin.title}`} busy={inline.busy} onClick={ask(here)} />)}
+        ? several.value && <ActionButton label="Other devices…" name={`${plugin.title} on other devices`} variant="ghost" busy={inline.busy} onClick={ask} />
+        : <ActionButton label="Install" name={`Install ${plugin.title}`} busy={inline.busy} onClick={ask} />)}
     </Row>
   );
 }

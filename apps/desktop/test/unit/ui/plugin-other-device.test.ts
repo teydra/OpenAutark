@@ -125,12 +125,25 @@ test('a plugin of the store goes to the chosen device: the question begins there
   await at.click('Install Tides');
   assert.equal(at.off('Install'), false);
   await at.click('Install');
-  assert.deepEqual(at.sent('plugins.install')[1], { id: ID, shown: 'first', on: ['laptop'] });
+  assert.deepEqual(at.sent('plugins.install'), [{ id: ID, on: ['laptop'] }, { id: ID, shown: 'first', on: ['laptop'] }]);
   await at.pick('Attic');
   assert.match(at.group('settings-plugin-search'), /Installed there/);
   await at.tab('Installed');
   assert.equal(at.devices()[2], '> Attic');
   assert.match(at.group(PLUGINS), /Tides/);
+});
+
+test('choosing a phone that cannot show the plugin never picks a different target, even with an older order for all', async () => {
+  for (const orders of [[], [standing('mine')]]) {
+    const at = await at_({ devices: having([desk, phone], { orders }), install: [look({ devices: 'pc' }), { step: 'ordered' }] }, 'Phone');
+    await at.tab('Discover');
+    await at.click('Install Tides');
+    assert.match(at.text(), /Phone · not for phones/);
+    assert.equal(at.off('Install'), true, 'nothing else is chosen');
+    await at.choose('Desk (this device)');
+    await at.click('Install');
+    assert.deepEqual(at.sent('plugins.install')[1], { id: ID, shown: 'first', on: ['desk'] });
+  }
 });
 
 test('an install that waits for my yes shows what the store\'s own question shows, and needs its tick', async () => {
@@ -200,7 +213,7 @@ test('what failed on the chosen device can be ordered again there, and nothing i
   assert.deepEqual(steps(at), ['Order again', 'Take back']);
   await at.click('Order again Tides');
   await at.click('Install');
-  assert.deepEqual(at.sent('plugins.install'), [{ id: ID, on: 'mine' }, { id: ID, shown: 'first', on: ['laptop'] }]);
+  assert.deepEqual(at.sent('plugins.install'), [{ id: ID, on: ['laptop'] }, { id: ID, shown: 'first', on: ['laptop'] }]);
   const has = await at_({ devices: having([desk, { ...failed, plugins: [there('tides', { hash: 'old' })] }], { orders }) }, 'Laptop');
   assert.deepEqual(steps(has), ['Order again', 'Take back', 'Pause', 'Remove']);
 });
@@ -212,7 +225,7 @@ test('a new version goes to the chosen device from its own row, one order at a t
   assert.deepEqual(steps(at), ['New version', 'Pause', 'Remove']);
   await at.click('New version Tides');
   await at.click('Install');
-  assert.deepEqual(at.sent('plugins.install'), [{ id: ID, on: 'mine' }, { id: ID, shown: 'first', on: ['attic'] }]);
+  assert.deepEqual(at.sent('plugins.install'), [{ id: ID, on: ['attic'] }, { id: ID, shown: 'first', on: ['attic'] }]);
   const others = { alone: [standing('device', { device: 'attic' })], wide: [standing('mine')] };
   for (const [stage, orders, left] of [
     ['waits', others.alone, ['Take back']], ['failed', others.alone, ['Order again', 'Take back', 'Pause', 'Remove']],
@@ -248,7 +261,7 @@ test('what stands for all my devices can be paused, resumed, removed or taken ba
   assert.deepEqual((await acts({ want: 'remove' })).names, ['Take back']);
   assert.deepEqual((await acts({}, 'company', true)).names, ['Pause everywhere', 'Take back', 'Remove everywhere']);
   assert.deepEqual((await acts({}, 'company')).names, ['Take back'], 'no CEO any more');
-  const broke = await at_({ devices: having([desk, ordered(laptop, 'failed', 'space')], { orders: [standing('mine')] }), install: [look(), { step: 'ordered' }] });
+  const broke = await at_({ devices: having([desk, attic, ordered(laptop, 'failed', 'space')], { orders: [standing('mine')] }), install: [look(), { step: 'ordered' }] }, 'Attic');
   await broke.click('Order again Tides');
   await broke.click('Install');
   assert.deepEqual(broke.sent('plugins.install')[1], { id: ID, shown: 'first', on: 'mine' }, 'where the order was for');
