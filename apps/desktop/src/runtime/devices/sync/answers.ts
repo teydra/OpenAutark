@@ -5,7 +5,7 @@
 import type { EventMap } from '../../../shared/api/events.ts';
 import { callLine } from '../../../shared/model/call.ts';
 import { messageLevel, type Message } from '../../../shared/model/chat.ts';
-import { movedSources, stampMover } from '../../../shared/stamp.ts';
+import { parseStamp } from '../../../shared/stamp.ts';
 import { previewText } from '../../../shared/text/chat-names.ts';
 import { chatSection } from '../../../shared/text/chat-sections.ts';
 import { ownChats } from '../../chat/own-pair.ts';
@@ -24,6 +24,17 @@ interface Pending extends AnswerHint { from: string; owner: string; sender: stri
 
 const valid = (id: unknown): id is string => typeof id === 'string' && id.length > 0 && id.length <= 256 && !id.includes('\0');
 const LIMIT = 512;
+
+/** The way from an id to the one it has after its user and PC took other numbers: every id of a source `u.d` that moved, also one that is no row here; its counter stays. */
+function mover(ids: ReadonlyArray<readonly [from: string, to: string]>): (id: string) => string {
+  const sourceOf = (id: string): string => id.slice(0, id.lastIndexOf('.'));
+  const by = new Map(ids.map(([from, to]): [string, string] => [sourceOf(from), sourceOf(to)]));
+  return (id) => {
+    const at = parseStamp(id);
+    const source = at && by.get(`${at.user}.${at.device}`);
+    return source ? `${source}.${at.counter}` : id;
+  };
+}
 
 export class AnswerNotices {
   private readonly core: DeviceSync;
@@ -114,7 +125,7 @@ export class AnswerNotices {
 
   renamed(ids: ReadonlyArray<readonly [string, string]>): void {
     if (!ids.length) return;
-    const move = stampMover(movedSources(ids));
+    const move = mover(ids);
     this.seen = new Set([...this.seen].map(move));
     this.pending = new Map([...this.pending.values()].map(hint => [move(hint.id), { ...hint, id: move(hint.id), conversationId: move(hint.conversationId) }]));
   }

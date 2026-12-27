@@ -13,7 +13,7 @@
 // Owns: that answer for one event, the chats a run tells of, and whether a caller may stop work for them (runs.cancel, splits.stop). Never: says whose a chat is, what a call answers (rpc/actor.ts), or what an employee hears
 // (people/events.ts); an agent's own session hears what it did before.
 
-import type { EventName } from '../../shared/api/events.ts';
+import type { EventMap, EventName } from '../../shared/api/events.ts';
 import type { ClientScope, Topic } from '../../shared/api/protocol.ts';
 import { HUMAN_ID } from '../../shared/ids.ts';
 import type { AgentActivity, Run } from '../../shared/model/runs.ts';
