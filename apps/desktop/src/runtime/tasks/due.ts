@@ -169,7 +169,9 @@ export class TaskTimes implements ClockSource {
       if (event.meeting?.response === 'declined' || marks.has(noticeKey(event))) return;
       const at = event.startAt - SOON_MS;
       const from = this.mine(noticeKey(event), at, event.updatedAt, pcOnly ? employeeMeetingTurn : turnOf);
-      if (from !== undefined) coming.push({ event, from: Math.min(from, event.startAt - 60_000), pcOnly });
+      // Only company reminders have a last-minute fallback. For local copies it would
+      // wake all the employee's PCs together, before their sync or their turn.
+      if (from !== undefined) coming.push({ event, from: pcOnly ? from : Math.min(from, event.startAt - 60_000), pcOnly });
     };
     for (const event of new CalendarRepo(this.s.db).personalFrom(now)) consider(event, false);
     for (const meeting of timedMeetings(this.s.db, now)) {

@@ -189,3 +189,38 @@ test('a fresh employee seat waits for sync, then reminds once, never after the s
   assert.equal(notices.length, 1);
   assert.match(notices[0]!.title, /^Soon: Review 8 at /);
 });
+
+test('a last-minute invitation keeps the employee desktops in turn, even on resume', async (t) => {
+  const { net, make } = company(t, false);
+  const host = make('dev_host', 1);
+  const user = employee(net, host);
+  const ben = make('dev_ben', user);
+  const laptop = make('dev_laptop', user);
+  link(ben, laptop);
+  link(host, ben, BEN);
+  await settled();
+  const pcs = [ben.h, laptop.h];
+  const { chats, clock } = host.h;
+  const count = () => pcs.flatMap((h) => h.notified.filter((n) => n.title.startsWith('Soon:'))).length;
+  for (const seconds of [45, 90]) {
+    clock.advance(180_000);
+    const now = clock.now();
+    const start = now + seconds * 1000;
+    const { id } = chats.create({
+      title: 'Review ' + seconds, createdBy: 'human', agentIds: [AGENT], settings: { meeting: 'restricted', when: { start, end: start + 900_000 } },
+    });
+    chats.setMembers(id, { add: [BEN] }, 'human');
+    await settled();
+    const tick = (at: number) => { for (const h of pcs) { h.clock.set(at); h.ring(); } };
+    if (seconds === 90) {
+      for (const h of pcs) h.times.resumed(now);
+      tick(start - 60_000);
+      assert.equal(count(), 1, 'no second meeting reminder until the PCs have synced');
+      tick(now + SETTLE_MS);
+    } else tick(now);
+    assert.equal(count(), seconds === 45 ? 1 : 2, 'one more notice, even before the mark reaches the other desktop');
+    await settled();
+    tick(start);
+    await settled();
+  }
+});
