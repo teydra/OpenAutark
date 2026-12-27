@@ -21,7 +21,12 @@ export const travels = (rel: string): boolean => rel.split('/').every((name) => 
 /** A file as it lies there. `stamp` changes whenever the file does; '' = too fresh to tell, look again. */
 export interface Entry { size: number; at: number; stamp: string }
 
+/** What the watch noticed since the last look. True: the name itself may have changed, including everything below it. */
+export interface Touched { paths: ReadonlyMap<string, boolean>; before: Listing }
+
 export interface Listing {
+  /** If present, this answer covers only these paths and everything below them. */
+  at?: string[];
   files: Map<string, Entry>;
   /** Files and folders ('' = all) that could not be read: nothing is known about them or anything below. */
   unread: string[];
@@ -29,13 +34,18 @@ export interface Listing {
   problems: Map<string, string>;
 }
 
+/** This path or any folder above it belongs to the set. */
+export function under(has: { has(key: string): boolean }, rel: string): boolean {
+  for (let at = rel; ; at = at.slice(0, Math.max(0, at.lastIndexOf('/')))) {
+    if (has.has(at)) return true;
+    if (!at) return false;
+  }
+}
+
 /** Nothing is known about a path now: it, or a folder above it, could not be read or is something that does not travel. */
 export function hidden({ unread, problems }: Pick<Listing, 'unread' | 'problems'>, rel: string): boolean {
   if (!unread.length && !problems.size) return false;
-  for (let at = rel; ; at = at.slice(0, Math.max(0, at.lastIndexOf('/')))) {
-    if (unread.includes(at) || problems.has(at)) return true;
-    if (!at) return false;
-  }
+  return under({ has: (at) => unread.includes(at) || problems.has(at) }, rel);
 }
 
 /**
@@ -57,7 +67,7 @@ export interface Source {
   mark(): Promise<Root>;
   setMark(text: string): Promise<void>;
   /** undefined: something changed, and the way there has no room for the list now; what is there is not known then. */
-  list(): Promise<Listing | undefined>;
+  list(only?: Touched): Promise<Listing | undefined>;
   /** The content at `rel`; undefined: nothing readable is there, or it changed meanwhile. */
   hash(rel: string): Promise<{ sha: string; entry: Entry } | undefined>;
   read(rel: string, offset: number): Promise<Piece | undefined>;
@@ -76,7 +86,7 @@ export interface Source {
   /** Throws away arrived contents nobody waits for and the oldest trash. */
   tidy(wanted: ReadonlySet<string>): Promise<void>;
   /** Tells of changes as they happen, where it can; the returned function ends it. */
-  watch(changed: () => void): () => void;
+  watch(changed: (rel?: string, named?: boolean) => void): () => void;
 }
 
 export const WHY = {
