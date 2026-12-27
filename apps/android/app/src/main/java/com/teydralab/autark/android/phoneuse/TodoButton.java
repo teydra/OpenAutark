@@ -325,6 +325,7 @@ final class TodoButton {
     private LinearLayout strip;
     private HorizontalScrollView stripScroll;
     private TextView line;
+    private final SendNotice notice = new SendNotice();
     private TextView withoutScreenshot;
     private ImageView mic;
     /** The composer's paperclip and the menu it opens; the audio recording running now, or null. */
@@ -3919,7 +3920,20 @@ final class TodoButton {
         show(Look.DOT);
     }
 
-    private void say(String text) {
+    private void say(String text) { sayFor(null, text); }
+
+    private void clearNotice(String id) {
+        if (notice.owns(id)) say(null);
+    }
+
+    /** It arrived while the panel is folded or says something newer: only its own line and its page go. */
+    private void settled(String id) {
+        clearNotice(id);
+        if (!busy && look == Look.PANEL) main.postDelayed(pageOver, sentPage.rest(SystemClock.elapsedRealtime()));
+    }
+
+    private void sayFor(String id, String text) {
+        notice.changed(id);
         if (line == null) return;
         line.setText(text == null ? "" : text);
         line.setVisibility(text == null || text.isEmpty() ? View.GONE : View.VISIBLE);
@@ -5221,6 +5235,7 @@ final class TodoButton {
     private void submit(String text, TodoPost.Page picture, BubbleNow.Row to, String toPlace, List<String> tapped, long at, Map<String, Object> state, boolean same) {
         int epoch = draftEpoch;
         say("Sending …");
+        long progress = notice.turn();
         List<String> marks = Outbox.stricter(tapped, Outbox.marks(lockChoiceNow(), locked()));
         String company = to == null ? company() : toPlace;
         boolean spoken = handsFree;
@@ -5236,7 +5251,13 @@ final class TodoButton {
                     if (closed || epoch != draftEpoch) return;
                     if (entry.line != null) shared.sent(state);
                     draftSent(); setBusy(false);
-                    if (entry.waits()) { dropSentPage(); say(KEPT); waitsChanged(); return; }
+                    notice.stored(progress, entry.id);
+                    if (entry.waits()) {
+                        dropSentPage();
+                        if (notice.owns(entry.id)) sayFor(entry.id, KEPT);
+                        waitsChanged();
+                        return;
+                    }
                     awaiting = entry.id; awaitingHold = false; waitsChanged(); sendOutbox();
                 });
             } catch (Failed error) {
@@ -5397,15 +5418,21 @@ final class TodoButton {
             if ("chat".equals(round.sent.get(i).kind)) { lineSent(round.sent.get(i)); continue; }
             if (!"task".equals(round.sent.get(i).kind)) continue;
             sentTo(taken.get(i));
-            if (!round.sent.get(i).id.equals(awaiting)) continue;
+            if (!round.sent.get(i).id.equals(awaiting)) { clearNotice(round.sent.get(i).id); continue; } // one that waited and went later
             awaiting = null;
-            if (awaitingHold) holdSent(); else if (look == Look.PANEL && words() != null && draftEmpty()) sent();
+            if (awaitingHold) holdSent();
+            else if (!busy && notice.owns(round.sent.get(i).id) && look == Look.PANEL && words() != null && draftEmpty()) sent();
+            else settled(round.sent.get(i).id); // the receipt can come behind the dot
         }
         for (Outbox.Entry held : round.held) {
             if (held.id.equals(awaiting)) { awaiting = null; dropSentPage(); }
             String note = !Boolean.TRUE.equals(held.fields.get("rejected")) || locked() ? HELD
                     : (("chat".equals(held.kind) ? "Not sent to “" + Json.str(held.fields, "name") + "”. " : "Not sent. ") + (held.why() == null ? "" : held.why())).trim();
-            if (look == Look.PANEL) say(note); else Toast.makeText(service, note, Toast.LENGTH_LONG).show();
+            if (look == Look.PANEL && (notice.owns(held.id) || line == null || line.length() == 0)) sayFor(held.id, note);
+            else {
+                clearNotice(held.id);
+                Toast.makeText(service, note, Toast.LENGTH_LONG).show();
+            }
         }
         for (int i = 0; i < round.refused.size(); i++) {
             if (!"line".equals(round.refused.get(i).kind)) continue; // a refused log entry is nobody's words
@@ -5417,8 +5444,8 @@ final class TodoButton {
         if (round.waiting) {
             outboxTries++;
             main.postDelayed(outboxRound, Again.againIn(outboxTries, Again.SEND));
-            if (awaiting != null && !awaitingHold && look == Look.PANEL && words() != null && currentText().isEmpty()) {
-                say(clockLine());
+            if (notice.owns(awaiting) && !awaitingHold && look == Look.PANEL && words() != null && currentText().isEmpty()) {
+                sayFor(awaiting, clockLine());
                 main.postDelayed(pageOver, sentPage.rest(SystemClock.elapsedRealtime())); // the panel stays open here: seen, then gone
             }
         } else {
@@ -5431,7 +5458,8 @@ final class TodoButton {
     /** A line that goes by itself, unless another took its place. */
     private void brief(String text) {
         say(text);
-        main.postDelayed(() -> { if (line != null && text.contentEquals(line.getText())) say(null); }, DONE_MS);
+        long tick = notice.turn();
+        main.postDelayed(() -> { if (notice.current(tick)) say(null); }, DONE_MS);
     }
 
     /** A line into an opened row went out: the panel stays for the next one and shows it; a toast only when the person is elsewhere.
@@ -5441,10 +5469,12 @@ final class TodoButton {
         if (here) awaiting = null;
         if (!here || look != Look.PANEL || openRow == null) {
             Toast.makeText(service, locked() ? "✓ Sent." : "✓ Sent to “" + Json.str(entry.fields, "name") + "”", Toast.LENGTH_SHORT).show();
-            if (here && look == Look.PANEL) sent();
+            if (here && !busy && notice.owns(entry.id) && look == Look.PANEL && draftEmpty()) sent();
+            else if (here) settled(entry.id);
+            else clearNotice(entry.id);
             return;
         }
-        brief("✓ Sent.");
+        if (notice.owns(entry.id)) brief("✓ Sent.");
         main.postDelayed(pageOver, sentPage.rest(SystemClock.elapsedRealtime()));
         loadLines();
     }
@@ -5542,12 +5572,14 @@ final class TodoButton {
             if (aiTap() || guarded()) return;
             try { outbox.release(entry); }
             catch (IOException noRoom) { say("Not sent. Check phone storage."); return; }
+            clearNotice(entry.id);
             waitsChanged();
             sendOutbox();
         }));
         line.addView(quickButton("✕", "Delete: " + entry.text, () -> {
             if (aiTap() || guarded()) return;
             if (!outbox.drop(entry.id)) say("It is on its way.");
+            else clearNotice(entry.id);
             waitsChanged();
         }));
         return line;
@@ -5644,8 +5676,10 @@ final class TodoButton {
     private void sent() {
         if (busy) return; // a prior receipt never unlocks a newer Send
         say("✓");
+        long tick = notice.turn();
         main.postDelayed(() -> {
             if (busy) return;
+            if (!notice.current(tick)) { if (awaiting == null) dropSentPage(); return; } // a newer line stays to be read, a newer Send keeps its page
             if (dictation != null || recording != null || camera != null || !draftEmpty()) { dropSentPage(); return; } // an open camera stays for the next shots
             say(null);
             if (look == Look.PANEL) fold();

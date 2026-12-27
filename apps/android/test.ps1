@@ -115,6 +115,7 @@ $sources = @(Get-ChildItem (Join-Path $root 'app/src/main/java/com/teydralab/aut
     (Join-Path $root 'app/src/main/java/com/teydralab/autark/android/phoneuse/BubbleCapture.java') +
     (Join-Path $root 'app/src/main/java/com/teydralab/autark/android/phoneuse/ShotFail.java') +
     (Join-Path $root 'app/src/main/java/com/teydralab/autark/android/phoneuse/ShotWait.java') +
+    (Join-Path $root 'app/src/main/java/com/teydralab/autark/android/phoneuse/SendNotice.java') +
     (Join-Path $root 'app/src/main/java/com/teydralab/autark/android/phoneuse/SentPage.java') +
     (Join-Path $root 'app/src/main/java/com/teydralab/autark/android/phoneuse/BubbleSound.java') +
     (Join-Path $root 'app/src/main/java/com/teydralab/autark/android/phoneuse/SpokenAudio.java') +
