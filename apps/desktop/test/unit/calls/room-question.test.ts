@@ -9,6 +9,7 @@ import type { Run } from '../../../src/shared/model/runs.ts';
 import type { RoomAnswer } from '../../../src/shared/model/room-topics.ts';
 import { askQuestion, replyQuestion, roomQuestion, type QuestionDoor } from '../../../src/runtime/calls/topics/question.ts';
 import { callDevices } from '../../../src/shared/model/call.ts';
+import { clearRemovedHere, setRemovedHere } from '../../../src/runtime/devices/removed-here.ts';
 import { CallLog } from '../../../src/runtime/calls/call-log.ts';
 import { CallLive } from '../../../src/runtime/calls/live/hub.ts';
 import { useCallHub } from '../../../src/runtime/calls/live/hub-of.ts';
@@ -168,7 +169,7 @@ for (const why of ['permission', 'left', 'denied', 'stop', 'timeout'] as const) 
   });
 }
 
-for (const why of ['permission', 'left', 'removed', 'end', 'timeout', 'run', 'stop'] as const) {
+for (const why of ['permission', 'left', 'removed', 'rejoin', 'room deleted', 'end', 'timeout', 'run', 'stop'] as const) {
   test(`during question: ${why} removes the card and refuses a late reply`, async (t) => {
     const f = fixture(t);
     const result = f.ask();
@@ -177,6 +178,11 @@ for (const why of ['permission', 'left', 'removed', 'end', 'timeout', 'run', 'st
     if (why === 'permission') f.state.allowed = false; // no event: reply itself must recheck
     if (why === 'left') { f.left(); f.state.visible = true; }
     if (why === 'removed') f.hub.setRole('live', f.ava.id, 'out', 'person');
+    if (why === 'rejoin') {
+      setRemovedHere(f.s.db, { key: 'key_pc', at: 1, by: 'key_other' }, 1);
+      clearRemovedHere(f.s.db);
+    }
+    if (why === 'room deleted') f.s.bus.emit('conversation.removed', { id: 'room' });
     if (why === 'end') f.hub.calls.clear();
     if (why === 'timeout') f.timers.fire();
     if (why === 'run') f.s.bus.emit('run.upserted', { id: 'run', status: 'failed' } as Run);

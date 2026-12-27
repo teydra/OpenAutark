@@ -7,6 +7,7 @@ import { randomUUID } from 'node:crypto';
 import { callRecord } from '../../../shared/model/call.ts';
 import type { RoomAnswer, RoomTopic } from '../../../shared/model/room-topics.ts';
 import type { RuntimeServices } from '../../contracts.ts';
+import { whileHere } from '../../devices/removed-here.ts';
 import { realTimers, type Timers } from '../../flow/timers.ts';
 import { KvRepo } from '../../store/kv.ts';
 import { callHub } from '../live/hub-of.ts';
@@ -66,7 +67,8 @@ export async function askQuestion(s: RuntimeServices, guest: Guest, signal: Abor
   const args = [s, room, callId, agentId] as const;
   const hub = callHub(s);
   if (signal.aborted) return { state: 'stopped' };
-  if (!hub) return { state: 'unavailable' };
+  const stay = whileHere(s.db);
+  if (!hub || stay.aborted) return { state: 'unavailable' };
   const deadline = s.clock.now() + LIMIT_MS;
   const live = visits.get(s) ?? new Map<string, Visit>();
   visits.set(s, live);
@@ -131,6 +133,10 @@ export async function askQuestion(s: RuntimeServices, guest: Guest, signal: Abor
 
   const stop = () => finish({ state: 'stopped' });
   try {
+    const removed = () => finish({ state: 'unavailable' });
+    stay.addEventListener('abort', removed, { once: true });
+    off.push(() => stay.removeEventListener('abort', removed));
+    off.push(s.bus.on('conversation.removed', ({ id }) => { if (id === room) removed(); }));
     signal.addEventListener('abort', stop, { once: true });
     off.push(() => signal.removeEventListener('abort', stop));
     off.push(s.bus.on('run.upserted', (run) => { if (run.id === runId && run.status !== 'running') stop(); }));

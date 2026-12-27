@@ -30,7 +30,7 @@ const ask = defineTool<Question>({
   describe: () => internal('Ask one person in their meeting'),
   async run({ room, callId, personId, question }, ctx) {
     const agentId = localAgentId(ctx);
-    if (!agentId) return failure('Only an agent of this company can ask in a room.');
+    if (!agentId || ctx.fromCompany !== undefined) return failure('Only an agent of this company can ask in a room.');
     if (![room, callId, personId].every((id) => typeof id === 'string' && id.trim())) return failure('Choose one person and meeting from call.presence.');
     if (typeof question !== 'string' || !question.trim() || question.length > 600) return failure('Ask one question (1–600 characters).');
     const text = agentBody(ctx.services.secrets.redact(question.trim()));

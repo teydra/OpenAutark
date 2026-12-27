@@ -9,13 +9,14 @@ import type { ConversationSettings } from '../../../src/shared/model/chat.ts';
 import type { RoomAction, RoomAnswer, RoomTopic } from '../../../src/shared/model/room-topics.ts';
 import { callRecordOf, ownerPersonId } from '../../../src/runtime/calls/call-row.ts';
 import { callHub } from '../../../src/runtime/calls/live/hub-of.ts';
-import { flushRoomSpeech, requestRoom, roomApproved, roomSpeech } from '../../../src/runtime/calls/topics/room.ts';
+import { flushRoomSpeech, requestRoom, roomApproved, roomSpeech, waitForRoom } from '../../../src/runtime/calls/topics/room.ts';
 import { createCalls, stopCalls } from '../../../src/runtime/calls/wiring.ts';
 import { DevicesRepo } from '../../../src/runtime/devices/repo.ts';
 import { createNumbers, giveUser } from '../../../src/runtime/numbers/index.ts';
 import { register as calls } from '../../../src/runtime/rpc/handlers/calls.ts';
 import { AgentRepo } from '../../../src/runtime/store/agents.ts';
 import { callAskTools } from '../../../src/runtime/tools/builtin/call-ask.ts';
+import { callPresenceTools } from '../../../src/runtime/tools/builtin/call-presence.ts';
 import { localAgentTurn } from '../../../src/runtime/tools/types.ts';
 import { agent } from '../chat/harness.ts';
 import { OWNER, TestClient, rpcFixture, s1Table, settle } from '../rpc/s1-helpers.ts';
@@ -272,5 +273,75 @@ for (const action of ['answer', 'busy'] as const) {
       stop.abort();
       await visit.catch(() => {});
     }
+  });
+}
+
+for (const outcome of ['stop', 'shared', 'deny', 'allow'] as const) {
+  test('restricted meeting: presence → one private question → ' + outcome, async (t) => {
+    const h = await meeting(t, { meeting: 'restricted' });
+    const { ada, s, target: { callId, conversationId } } = h;
+    const before = h.members(), seats = h.inCall();
+    const stop = new AbortController(), other = new AbortController();
+    t.after(() => { stop.abort(); other.abort(); });
+    const context = (id: string, run: string) => ({
+      ...localAgentTurn(s, h.f.org.require(id), run), mode: 'general' as const,
+      services: s, status() {}, signal: stop.signal,
+    });
+    const ctx = context(CLEO, 'run_first');
+    const [presence] = callPresenceTools, [ask] = callAskTools;
+    const visible = (await presence.run({}, ctx)).structured as {
+      rooms: { callId: string; conversationId: string; people: { id: string; kind: string }[] }[];
+    };
+    assert.equal(visible.rooms.length, 1);
+    const [room] = visible.rooms;
+    assert.equal(room.callId, callId);
+    assert.equal(room.conversationId, conversationId);
+    const target = room.people.find(p => p.kind === 'person');
+    assert.equal(target?.id, h.speech.personId);
+    const input = { room: room.conversationId, callId: room.callId, personId: target!.id, question: 'Close gate 2?' };
+    // Knowing the IDs does not entitle an uninvited agent to knock.
+    const outsider = context(DAX, 'run_outside');
+    assert.equal((await ask.run(input, { ...outsider, fromCompany: 'Other company' })).isError, true);
+    assert.deepEqual((await presence.run({}, outsider)).structured, { rooms: [] });
+    assert.deepEqual((await ask.run(input, outsider)).structured, { state: 'unavailable' });
+    assert.deepEqual((await h.view(ada)).requests, []);
+
+    const visit = ask.run(input, ctx);
+    await settle();
+    const waiting = await h.view(ada);
+    assert.equal(waiting.question, undefined);
+    assert.equal(waiting.requests.length, 1);
+    const [{ requestId, kind }] = waiting.requests;
+    assert.equal(kind, 'agent');
+    if (outcome === 'stop' || outcome === 'shared') {
+      const joining = outcome === 'shared' ? waitForRoom(s, conversationId, callId, CLEO, other.signal) : undefined;
+      stop.abort();
+      assert.deepEqual((await visit).structured, { state: 'stopped' });
+      if (joining) {
+        assert.deepEqual((await h.view(ada)).requests, waiting.requests);
+        await h.reply(ada, 'allow', requestId);
+        assert.equal(await joining, 'approved');
+      } else {
+        await assert.rejects(h.reply(ada, 'allow', requestId));
+        assert.equal(roomApproved(s, conversationId, callId, CLEO), false);
+      }
+    } else {
+      await h.reply(ada, outcome, requestId);
+      if (outcome === 'allow') {
+        await settle();
+        const card = (await h.view(ada)).question;
+        assert.ok(card);
+        assert.equal(card.text, input.question);
+        await h.reply(ada, 'answer', card.id, 'Yes.');
+        assert.deepEqual((await visit).structured, { state: 'answered', text: 'Yes.' });
+      } else assert.deepEqual((await visit).structured, { state: 'denied' });
+      assert.deepEqual((await ask.run(input, context(CLEO, 'run_new'))).structured, { state: 'alreadyAsked' });
+    }
+    const after = await h.view(ada);
+    assert.deepEqual(after.requests, []);
+    assert.equal(after.question, undefined);
+    assert.deepEqual(h.members(), before);
+    assert.deepEqual(h.inCall(), seats);
+    assert.equal(callHub(s)!.state(callId)!.state, 'running');
   });
 }
