@@ -178,6 +178,7 @@ const seen = new Set();
 const answered = new Set();
 let sent = false;
 let restarted = false;
+let serverOff = false;
 while (!stopping) {
   if (existsSync(path.join(out, 'stop'))) { await finish('stop file'); break; }
   if (Date.now() > deadline) { await finish('25 minutes are over'); break; }
@@ -195,6 +196,15 @@ while (!stopping) {
       break;
     }
   }
+  // <out-dir>/server-off: the meeting server goes away for good, the PC stays. A phone in the same network must still reach it.
+  if (!serverOff && existsSync(path.join(out, 'server-off'))) {
+    serverOff = true;
+    const closed = new Promise((resolve) => passThrough.close(resolve));
+    for (const socket of passThrough.clients) socket.terminate();
+    relayChild.kill('SIGTERM');
+    await closed; // the only meeting address given to the test devices no longer accepts or carries traffic
+    say('server-off');
+  }
   try {
     const now = await owner.call('remote.state');
     for (const request of now.incoming ?? []) {
@@ -210,7 +220,8 @@ while (!stopping) {
       }
     }
     const phones = (await owner.call('devices.list')).filter((device) => device.kind === 'phone' && device.id !== runtime.phoneId);
-    if (phones.length && !seen.has('phone')) { seen.add('phone'); say('phone-listed', { count: phones.length, names: phones.map((device) => device.name) }); }
+    const listed = 'phones:' + phones.length;
+    if (phones.length && !seen.has(listed)) { seen.add(listed); say('phone-listed', { count: phones.length, names: phones.map((device) => device.name) }); }
     // The way the phone's bytes took, by the runtime's own count (it begins anew with every start): straight, or through the meeting server.
     if (runtime.phoneId) {
       try {
@@ -223,10 +234,14 @@ while (!stopping) {
     }
     const messages = await owner.call('messages.list', { conversationId: chat.id, limit: 30 });
     for (const message of messages) {
-      if (seen.has(message.id)) continue;
+      // once more when its text or state changed: an answer that is still being written holds only its first words
+      const words = JSON.stringify([message.id, message.state, message.body]);
+      if (seen.has(words)) continue;
+      seen.add(words);
+      const first = !seen.has(message.id);
       seen.add(message.id);
-      say('message', { id: message.id, author: message.authorId === agent.id ? 'agent' : message.authorKind ?? message.authorId, state: message.state, body: String(message.body).slice(0, 120) });
-      if (store && message.body === 'Hallo') {
+      say('message', { id: message.id, author: message.authorId === agent.id ? 'agent' : message.authorKind ?? message.authorId, state: message.state, body: String(message.body).slice(0, 400) }); // an answer can name earlier lines before the newest one
+      if (first && store && message.body === 'Hallo') {
         const photo = (message.attachments ?? []).find(a => a.name === 'e2e-synthetic.png' && a.mime === 'image/png');
         if (photo) {
           const read = await owner.call('files.read', { id: photo.fileId });
