@@ -3,7 +3,8 @@
 // watchPeers in ../lib/guest-rig.mjs). camera.py draws the bar code that is read here.
 
 /**
- * For page.addInitScript(watch, person): fills window.meeting while window.meeting.on is true. `shown` has one row for every
+ * For page.addInitScript(watch, person): fills window.meeting while window.meeting.on is true; until then `before` keeps what the
+ * connections say, so that what the first seconds left behind can be told from the line. `shown` has one row for every
  * time the browser announced a new picture; FIELDS_OF_SHOWN in score.py names them. The announcement and the picture that can be
  * read at that moment are not always the same one (a newer one may be there already), so both carry their own time stamp.
  * `tiles` has one row for every change of a <video>'s size on the page, 0 where nobody sees it: in `shown` alone, a picture that
@@ -15,7 +16,7 @@ export const watch = (person) => {
   const FIELDS = 24;
   const WIDE = 10; // pixels a field takes in the small copy that is read
   const SNAP_MS = 2_000;
-  const meeting = window.meeting = { on: false, shown: [], tiles: [], stats: [], errors: [], videos: 0 };
+  const meeting = window.meeting = { on: false, shown: [], tiles: [], before: [], stats: [], errors: [], videos: 0 };
   const small = document.createElement('canvas');
   small.width = FIELDS * WIDE;
   small.height = 6;
@@ -98,9 +99,9 @@ export const watch = (person) => {
     'jitter', 'jitterBufferDelay', 'jitterBufferTargetDelay', 'jitterBufferEmittedCount', 'totalSamplesReceived', 'concealedSamples', 'silentConcealedSamples', 'concealmentEvents',
     'insertedSamplesForDeceleration', 'removedSamplesForAcceleration', 'roundTripTime', 'fractionLost', 'active', 'scalabilityMode'];
   setInterval(async () => {
-    if (!meeting.on) return;
     const at = Date.now();
-    meeting.stats.push({ at, type: 'tick' }); // also while nothing is connected
+    const rows = meeting.on ? meeting.stats : meeting.before;
+    rows.push({ at, type: 'tick' }); // also while nothing is connected
     for (const [index, peer] of (window.testPeers ?? []).entries()) {
       if (peer.connectionState !== 'connected') continue;
       try {
@@ -108,12 +109,12 @@ export const watch = (person) => {
         for (const one of report.values()) {
           if (one.type === 'candidate-pair' && one.nominated && one.state === 'succeeded') {
             const [local, remote] = [report.get(one.localCandidateId), report.get(one.remoteCandidateId)];
-            meeting.stats.push({ at, peer: index, type: 'pair', rtt: one.currentRoundTripTime, out: one.availableOutgoingBitrate, sent: one.bytesSent, got: one.bytesReceived, way: `${local?.candidateType}-${remote?.candidateType} ${local?.protocol}` });
+            rows.push({ at, peer: index, type: 'pair', rtt: one.currentRoundTripTime, out: one.availableOutgoingBitrate, sent: one.bytesSent, got: one.bytesReceived, way: `${local?.candidateType}-${remote?.candidateType} ${local?.protocol}` });
           }
           if (!['inbound-rtp', 'outbound-rtp', 'remote-inbound-rtp'].includes(one.type)) continue;
           const kept = { at, peer: index, type: one.type, codec: report.get(one.codecId)?.mimeType, fmtp: report.get(one.codecId)?.sdpFmtpLine };
           for (const field of FIELDS_KEPT) if (one[field] !== undefined && field !== 'codecId') kept[field] = one[field];
-          meeting.stats.push(kept);
+          rows.push(kept);
         }
       } catch (error) {
         if (meeting.errors.length < 20) meeting.errors.push(String(error));
