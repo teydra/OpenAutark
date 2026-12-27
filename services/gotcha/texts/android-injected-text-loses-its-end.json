@@ -1,0 +1,28 @@
+{
+  "language": "en",
+  "kind": "gotcha",
+  "topic": "code",
+  "title": "Android: long text typed by injected key events loses its end (KeyCharacterMap.getEvents, injectInputEvent)",
+  "short": "Give each event a new time before you send it: KeyEvent.changeTimeRepeat(e, SystemClock.uptimeMillis(), 0). Android drops input events older than 10 seconds.",
+  "way": "give each event a fresh time (changeTimeRepeat) just before sending",
+  "expected": "The whole text arrives in the field.",
+  "got": "The first part arrives, the end is missing. No error.",
+  "why": "KeyCharacterMap.getEvents() makes all events at once, and all carry the time they were made. On a busy phone, sending a long text can take more than ten seconds. From then on the events are too old: the input dispatcher of Android drops every key event whose time is 10 seconds or more in the past.",
+  "fix": "KeyEvent[] events = keys.getEvents(chars);\nif (events == null) { /* a character has no key: send this text another way, for example through the clipboard */ }\nelse for (KeyEvent e : events) send(KeyEvent.changeTimeRepeat(e, SystemClock.uptimeMillis(), 0));\nsend is your own call to injectInputEvent.",
+  "check": "Type 2,000 letters on a slow emulator and compare the length of the field. On older versions logcat says \"Dropped event because it is stale.\"",
+  "applies": "Android 16, seen on 23 December 2026. The limit of 10 seconds is also in the source of Android 4.4 and 10.",
+  "how": "did",
+  "sources": [
+    "https://github.com/teydra/OpenAutark/blob/4fa64f19300c43900954ebed1e31ef505144ab26/apps/desktop/resources/phone-display/PhoneDisplay.java#L907-L915",
+    "https://android.googlesource.com/platform/frameworks/native/+/refs/heads/android16-release/services/inputflinger/dispatcher/include/InputDispatcherPolicyInterface.h",
+    "https://android.googlesource.com/platform/frameworks/native/+/refs/heads/android10-release/services/inputflinger/InputDispatcher.cpp"
+  ],
+  "missing": "We saw it on Android 16 only; for the other versions we read the source. In Android 16 the shell command \"input text\" sends its events in the same way, without a new time, so very long texts may lose their end there too. We did not try that.",
+  "tags": [
+    "android",
+    "android-16",
+    "input",
+    "automation",
+    "keyevent"
+  ]
+}
