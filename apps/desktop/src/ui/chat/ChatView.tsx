@@ -36,6 +36,7 @@ import { HeldStep } from './HeldStep.tsx';
 import { PcOff } from './PcOff.tsx';
 import { ChatArea } from './ChatArea.tsx';
 import { ChatSidePanel } from './ChatSidePanel.tsx';
+import { AppCallBar } from '../meeting/AppCallBar.tsx';
 import { MeetingBar } from '../meeting/MeetingBar.tsx';
 import { down } from '../shell/connection-line.ts';
 import { captureStart, type CatchUpStart } from './catch-up.ts';
@@ -133,6 +134,7 @@ function ChatBody(props: { conversationId: string; embedded?: boolean }) {
         <section class={`chat-column${area && fullView.value === chatSpace(conversationId) ? ' area-full' : ''}`} aria-label={chatTitle(chat)}>
           {area && <ChatArea chat={chat} />}
           {!embedded && <MeetingBar conversationId={conversationId} />}
+          <AppCallBar chat={chat} />
           {!embedded && <OldLinesBar key={conversationId} chat={chat} />}
           <MessageList conversationId={conversationId} loading={loading.value && !list.value.length} start={start.value ?? null} />
           <LiveBar chat={chat} />
