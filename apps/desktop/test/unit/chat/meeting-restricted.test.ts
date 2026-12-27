@@ -50,6 +50,11 @@ async function setup() {
   return { r, anna, ben, carla, ceo, services, agent, listed, found, holds };
 }
 
+/** The rig's agents live in a fake org; whose run a teammate may read comes from the table. */
+function teamRows(services: RuntimeServices) {
+  for (const [id, manager] of [['ag_manager', null], ['ag_research', 'ag_manager']]) services.db.run("INSERT INTO agents (id, name, avatar, manager_id, created_by, created_at, updated_at) VALUES (?, ?, '{}', ?, 'human', 0, 0)", [id, id, manager]);
+}
+
 /** Nothing of the chat reaches this client: not listed, not by id, no lines, no search hit, no line written. */
 async function shut(f: Awaited<ReturnType<typeof setup>>, client: TestClient, id: string, who: string) {
   assert.ok(!(await f.listed(client)).includes(id), `${who}: not listed`);
@@ -203,6 +208,7 @@ test('with one CEO too, a meeting the CEO is not invited to stays shut, also on 
 test('what happens in an invite-only meeting stays out of other agents’ prompts, the runs they find and what gets summed up', async () => {
   const f = await setup();
   const { r, anna, services } = f;
+  teamRows(services);
   const make = (access: 'restricted' | 'company') => r.owner.call<ConversationSummary>('chats.create', { title: `${access} ${WORD}`, access, agentIds: ['ag_research'], people: [anna.person.id] });
   const closed = await make('restricted'), open = await make('company');
   for (const { id } of [closed, open]) services.chats.send({ conversationId: id, authorId: 'ag_research', authorKind: 'agent', body: `${WORD} said here` });
@@ -225,6 +231,7 @@ test('what happens in an invite-only meeting stays out of other agents’ prompt
 test('a to-do made in an invite-only meeting carries none of its words to others, nor does a to-do made in its room', async () => {
   const f = await setup();
   const { r, anna, services } = f;
+  teamRows(services);
   const { id } = await r.owner.call<ConversationSummary>('chats.create', { title: 'Board', access: 'restricted', agentIds: ['ag_research'], people: [anna.person.id] });
   const said = services.chats.send({ conversationId: id, authorId: anna.person.id, authorKind: 'human', body: `the ${WORD} plan` });
   const todo = (title: string, conversationId: string) => services.tasks.create({ title, conversationId, assigneeKind: 'agent', assigneeId: 'ag_research', createdBy: 'ag_research' });
