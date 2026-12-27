@@ -6,7 +6,6 @@
 // them makes no second row for it and answers `held` – the phone dropped such a grant, and its new row stayed forever.
 // tellSiblings (22.12.2026): a linked phone said which device it is, and the siblings that list one of its keys hear it the
 // same way, with a ticket of its own kind (`was`) that admits nothing.
-import { setTimeout as delay } from 'node:timers/promises';
 import { randomBytes } from 'node:crypto';
 import type { AppInfo } from '../../shared/api/host-bridge.ts';
 import type { CompanyEntry } from '../../shared/model/companies.ts';
@@ -16,6 +15,7 @@ import { parseJoiner, type JoinerInfo } from '../devices/pair-proof.ts';
 import type { Numbers } from '../numbers/types.ts';
 import { callCompany, companyAnswers, companyFolder, companyRuns, listCompanies } from '../root/companies.ts';
 import { profileEntries } from '../root/profiles.ts';
+import { startCompany } from './follow-lock.ts';
 
 type App = Pick<AppInfo, 'dataDir' | 'companies'>;
 /** The person tapped "Add to this device" on a linked phone: whose it is, and its key in the company that vouches for it. */
@@ -56,17 +56,14 @@ async function grantOf(app: App, folder: string, entry: CompanyEntry, approval: 
   return reply?.held ? undefined : reply?.grant ?? null;
 }
 
-export function linkProfile(app: App, folders: string[], open?: (id: string | null) => Promise<unknown>, call = callCompany) {
+/** `open` starts a chosen company that has ended: in the background, for the person is linking a phone and asked for no window. */
+export function linkProfile(app: App, folders: string[], open?: (input: { id: string | null; background: true }) => Promise<unknown>, call = callCompany) {
   const { folder, others } = profile(app);
   const selected = others.filter((entry) => folders.includes(entry.folder));
   if (selected.length !== folders.length) return deny();
   return async (info: JoinerInfo, wanted?: () => boolean, about?: About) => (await Promise.all(selected.map(async (entry) => {
     try {
-      const dir = companyFolder(app, entry.id)!;
-      if (open && !(await companyAnswers(dir))) {
-        await open(entry.id);
-        for (const end = Date.now() + LINK_START_MS; !(await companyAnswers(dir)) && Date.now() < end;) await delay(250);
-      }
+      if (open) await startCompany(companyFolder(app, entry.id)!, { runs: companyAnswers, open: () => open({ id: entry.id, background: true }), startMs: LINK_START_MS });
     } catch { return null; } // the phone reports a partial link; keep the primary grant
     if (wanted?.() === false) return null;
     return grantOf(app, folder, entry, { phone: info, ...(about ? { about } : {}), ...(wanted ? { wanted } : {}) }, call);
