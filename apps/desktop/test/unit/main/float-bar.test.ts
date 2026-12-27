@@ -26,7 +26,7 @@ import type { NavigateRequest } from '../../../src/shared/api/desktop.ts';
 
 const AREA: Rect = { x: 0, y: 0, width: 1920, height: 1040 };
 
-function rig(options: { fail?: number; assignee?: { kind: string; id?: string }; kept?: FloatPlace; heard?: string; deaf?: number; home?: { x: number; y: number }; shot?: 'never' | 'once' } = {}) {
+function rig(options: { fail?: number; assignee?: { kind: string; id?: string }; kept?: FloatPlace; heard?: string; deaf?: number; home?: { x: number; y: number }; shot?: 'never' | 'once'; lose?: number } = {}) {
   let bounds: Rect = { x: 0, y: 0, width: DOT, height: DOT };
   const looks: FloatLook[] = [];
   const calls: Array<{ method: string; params: any }> = [];
@@ -38,7 +38,7 @@ function rig(options: { fail?: number; assignee?: { kind: string; id?: string };
   let visible = true;
   let cursor = { x: 0, y: 0 };
   let saved: FloatPlace | null = null;
-  let failures = options.fail ?? 0;
+  let failures = options.fail ?? 0, posts = 0;
   let deaf = options.deaf ?? 0;
   let shots = 0;
   const deps: FloatDeps = {
@@ -52,7 +52,7 @@ function rig(options: { fail?: number; assignee?: { kind: string; id?: string };
           return { text: options.heard ?? 'fix the header' };
         }
         if (method === 'tasks.addLine') {
-          if (failures-- > 0) throw new Error('runtime away');
+          if (++posts === options.lose || failures-- > 0) throw new Error('runtime away');
           const who = options.assignee ?? { kind: 'agent', id: 'ag_konrad' };
           return { tasks: [{ id: 'task_1', assigneeKind: who.kind, ...(who.id ? { assigneeId: who.id } : {}) }], failed: [] };
         }
@@ -249,6 +249,15 @@ test('a hold during a send waits for it: the sent draft does not come back', asy
   await Promise.all([sending, bar.act({ act: 'quick', wav: WAV })]);
   assert.equal(bar.view().text, '');
   assert.equal(calls.filter((call) => call.method === 'tasks.addLine').length, 2);
+});
+
+test('a hold whose own post fails keeps its words, also right after another send', async () => {
+  const { bar } = rig({ lose: 2 });
+  await bar.act({ act: 'open' });
+  const sending = bar.act({ act: 'send', text: 'buy milk', bare: true });
+  await bar.act({ act: 'hold' });
+  await Promise.all([sending, bar.act({ act: 'quick', wav: WAV })]);
+  assert.deepEqual([bar.view().text, bar.view().look], ['fix the header', 'panel']);
 });
 
 test('a drag keeps the look\'s own size even when the window reports a grown one', async () => {

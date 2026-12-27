@@ -361,7 +361,7 @@ export async function doSpoken(words: string, deps: SpokenDeps): Promise<SpokenA
     const order = toTasks(command);
     const kept = order ? order.text : dictated();
     if (kept) await draft(kept);
-    if (order || command?.kind === 'call' || command?.kind === 'join' || command?.kind === 'ask' || (command?.kind === 'send' && about)) deps.say('Nothing was called or sent. Say it again.');
+    if (order || command?.kind === 'call' || command?.kind === 'join' || command?.kind === 'ask' || (command?.kind === 'send' && about)) deps.say(order ? 'Nothing was sent. Say “send to Tasks” again.' : 'Nothing was called or sent. Say it again.');
     return;
   }
   if (command?.kind === 'call' || command?.kind === 'join') {

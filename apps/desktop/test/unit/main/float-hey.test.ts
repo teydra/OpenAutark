@@ -257,6 +257,7 @@ test('the bubble taken while the words were read: nothing is called or sent, the
   let freed = false;
   const order = await spoken('bread, send to task', { kind: 'send', text: 'bread', tasks: true }, { ...taken, draft: 'milk', shows: PANEL, free: async () => { freed = true; } });
   assert.deepEqual([freed, order.sent, order.text], [true, [], 'milk bread']);
+  assert.match(order.notes[0]!, /say “send to Tasks” again/i);
   const hidden = await spoken('buy milk', { kind: 'note', text: 'buy milk' }, { ...taken, shown: false });
   assert.deepEqual([hidden.text, hidden.acts], ['buy milk', ['text']]);
 });

@@ -357,7 +357,7 @@ export class FloatBar {
     await this.hear(wav);
     if (this.text.trim() || this.held.list.length) { // words, or a recording that goes along as audio
       this.clientId = randomUUID();
-      await this.send(this.text, false);
+      this.done = false; await this.send(this.text, false); // `done` of an earlier send does not count for this post
       if (this.done) { Object.assign(this, before); return; }
     } else {
       this.note ??= 'Nothing heard – say it again or type it.';
