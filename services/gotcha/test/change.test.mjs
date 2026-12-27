@@ -1,6 +1,7 @@
 // Correcting a text of your own by opening addresses only. Two addresses as everywhere: the first shows how it will look, the second does it.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
+import { refuseWaiting } from '../src/waiting.mjs';
 import { timer } from '../src/cron.mjs';
 import { call, fakeEnv } from './fakes.mjs';
 
@@ -143,4 +144,75 @@ test('the page after writing and the desk name the address, for an app that keep
   assert.match(page.text, at);
   assert.match((await call(env, '/desk', me)).text, at);
   assert.doesNotMatch((await publish(env, { ip: '198.51.100.8' }, NEW.replace('4417', '5518'))).page.text, /\/change/, 'a guest without a key in its calls cannot use it');
+});
+
+test('the preview names a vote reset even without a confirmed state, not for incidental details', async () => {
+  const env = await fakeEnv(), me = app(), { n } = await publish(env, me), him = app();
+  await call(env, '/api/v1/did', { ...him, json: { number: n, result: 'failed' } });
+  assert.equal(row(env, n).failed, 1);
+  assert.match((await call(env, `/do/${n}/change/applies/debian-12`, me)).text, /does not count for the new ones/);
+  assert.doesNotMatch((await call(env, `/do/${n}/change/tried/checked-the-oil`, me)).text, /does not count for the new ones/);
+  const { first } = await twice(env, `/do/${n}/change/fix/run+apt-get+install+lamp`, me);
+  assert.match(first.text, /does not count for the new ones/);
+  assert.match(first.text, /Hyphens inside a command/);
+  assert.equal(row(env, n).failed, 0);
+});
+
+test('the asker sees that votes for a solution will start over', async () => {
+  const env = await fakeEnv(), me = app(), { n } = await publish(env, me, '/do/new/why-is-the-lamp-refused/unknown/debian-13');
+  await call(env, '/api/v1/step', { ...app(), json: { number: n, tried: 'filled the oil', result: 'burns', solved: true } });
+  const first = await call(env, `/do/${n}/change/applies/debian-13-and-14`, me);
+  assert.match(first.text, /votes for a step/);
+  assert.match((await call(env, `/do/${n}/change/fix/add-oil`, me)).text, /changes the question into a gotcha/);
+});
+
+test('empty parts and example words cannot erase the answer or turn it into a question', async () => {
+  const env = await fakeEnv(), me = app(), { n } = await publish(env, me);
+  for (const tail of ['applies/SYSTEM', 'got/NEW-WORDS', 'why/what-worked', 'got/%00', 'fix/unknown']) {
+    const first = await call(env, `/do/${n}/change/${tail}`, me);
+    assert.equal(codeAt(first, n), undefined, tail);
+  }
+  assert.equal(row(env, n).version, 1);
+});
+
+test('adding a fix to a short article leaves its body intact', async () => {
+  const env = await fakeEnv(), me = app(), text = 'A lamp burns oil. The wick draws it up.';
+  const made = await call(env, '/api/v1/write', { ...me, json: { kind: 'article', title: 'How lamps burn at night', text } });
+  const n = made.json.number;
+  await twice(env, `/do/${n}/change/fix/trim-the-wick`, me);
+  assert.equal(row(env, n).short, text);
+  assert.equal(part(env, n, 'fix'), 'trim the wick');
+});
+
+test('a refusal after two parked corrections does not revive the first confirmation', async () => {
+  let silent = false;
+  const AI = { run: async () => { if (silent) throw new Error('no capacity'); return { choices: [{ message: { content: 'FINE' } }] }; } };
+  const env = await fakeEnv({ WORDS_ONLY: false, AI, AI_WAIT: 100 }), me = app(), { n } = await publish(env, me);
+  silent = true;
+  const one = await twice(env, `/do/${n}/change/fix/first-new-words`, me);
+  await twice(env, `/do/${n}/change/fix/second-new-words`, me);
+  const w = env.PUBLIC.raw.prepare("SELECT * FROM waiting WHERE what = 'correction'").get();
+  assert.match(w.words, /second new words/);
+  await refuseWaiting(env, w);
+  silent = false;
+  assert.match((await call(env, one.next, me)).text, /NOTHING CHANGED YET/);
+  assert.equal(row(env, n).version, 1);
+  await twice(env, `/do/${n}/change/fix/third-new-words`, me);
+  assert.equal(row(env, n).short, 'third new words');
+});
+
+test('two simultaneous corrections during a silent check cannot silently replace one another', async () => {
+  let silent = false;
+  const AI = { run: async () => {
+    if (!silent) return { choices: [{ message: { content: 'FINE' } }] };
+    await new Promise((resolve) => setTimeout(resolve, 30));
+    throw new Error('no capacity');
+  } };
+  const env = await fakeEnv({ WORDS_ONLY: false, AI, AI_WAIT: 100 }), me = app(), { n } = await publish(env, me);
+  const a = codeAt(await call(env, `/do/${n}/change/got/it-said-no`, me), n);
+  const b = codeAt(await call(env, `/do/${n}/change/why/no-more-oil`, me), n);
+  silent = true;
+  const answers = await Promise.all([a, b].map((path) => call(env, path, me)));
+  assert.equal(answers.filter((r) => /KEPT/.test(r.text)).length, 1);
+  assert.equal(answers.filter((r) => /changed in the meantime|used before/.test(r.text)).length, 1);
 });

@@ -123,23 +123,36 @@ const SAYS = ['title', 'short', 'goal', 'expected', 'got', 'why', 'fix', 'text',
 const quoted = (s) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 /** "Node 22" may become "Node 22, Windows 11", but not "Node 220" or "Node 22.4": that says something else. */
 const grown = (now, was) => !was || new RegExp(`(?<![\\p{L}\\p{N}.-])${quoted(was)}(?![\\p{L}\\p{N}]|\\.\\d)`, 'u').test(now);
+/** The same decision on the preview and on the write, including any lines hidden from readers. */
+export function startsOver(old, f, kept) {
+  const before = Object.fromEntries(kept.map((h) => [h.name, h.value])), was = (k) => before[k] ?? old.fields[k] ?? '';
+  return old.kind === 'question' || SAYS.some((k) => (f[k] ?? '') !== was(k)) || !grown(f.applies ?? '', was('applies'));
+}
+
+// A replacement gets a fresh id. A refusal keeps its id but loses its words, so include its state too.
+export const CORRECTION = "coalesce((SELECT id || ':' || why FROM waiting WHERE what = 'correction' AND ref = ?), '')";
 /** @param more  as in insertText, and kept: the held lines of the old version, when they were read before */
 export async function newVersion(env, old, f, more) {
   let changed = false;
   // A held line that stays as it was has not changed: without this look every correction of the tags would drop all voices.
-  const before = Object.fromEntries((old.held.length ? more.kept ?? await heldFields(env, old) : []).map((h) => [h.name, h.value]));
-  const held = more.held ?? [], was = (k) => before[k] ?? old.fields[k] ?? '', other = old.kind === 'question' || SAYS.some((k) => (f[k] ?? '') !== was(k)) || !grown(f.applies ?? '', was('applies'));
+  const kept = old.held.length ? more.kept ?? await heldFields(env, old) : [];
+  const held = more.held ?? [], other = startsOver(old, f, kept);
+  const guard = more.correction == null ? '' : ` AND ${CORRECTION} = ?`;
+  const args = guard ? [String(old.n), more.correction] : [];
   await env.PUBLIC.batch([
     // What was held as a whole does not come out as an old version.
     ...(old.hold ? [q(env, "UPDATE fields SET held = ? WHERE text = ? AND version = ? AND held = ''", old.hold, old.n, old.version)] : []),
-    q(env, `UPDATE texts SET kind = ?, topic = ?, title = ?, short = ?, way = ?, applies = ?, how = ?, language = ?, version = CASE WHEN version = ? AND hold = ? AND hidden = ? THEN version + 1 ELSE json('v' || version) END, changed = ?, checked = ?, hold = ?, house_print = ?, over = '', over_at = 0, counts_from = max(counts_from, ?),
+    q(env, `UPDATE texts SET kind = ?, topic = ?, title = ?, short = ?, way = ?, applies = ?, how = ?, language = ?, version = CASE WHEN version = ? AND hold = ? AND hidden = ?${guard} THEN version + 1 ELSE json('v' || version) END, changed = ?, checked = ?, hold = ?, house_print = ?, over = '', over_at = 0, counts_from = max(counts_from, ?),
       state = CASE WHEN ? = 'question' THEN 'OPEN QUESTION' WHEN state = 'OPEN QUESTION' THEN 'NOT CONFIRMED YET' ELSE state END, page_build = 0 WHERE n = ?`,
-    f.kind, f.topic, open(f, held, 'title'), open(f, held, 'short'), f.way ?? '', open(f, held, 'applies'), f.how, f.language, old.version, old.hold, old.hidden, more.now, more.checked ?? 0, more.hold ?? '', more.house_print ?? '', other ? more.now : 0, f.kind, old.n),
+    f.kind, f.topic, open(f, held, 'title'), open(f, held, 'short'), f.way ?? '', open(f, held, 'applies'), f.how, f.language, old.version, old.hold, old.hidden, ...args, more.now, more.checked ?? 0, more.hold ?? '', more.house_print ?? '', other ? more.now : 0, f.kind, old.n),
     onDue(env, old.n), q(env, 'DELETE FROM tags WHERE text = ?', old.n), q(env, 'DELETE FROM prints WHERE text = ?', old.n), q(env, 'DELETE FROM words WHERE rowid = ?', old.n),
     ...partsOf(env, old.cq_id, f, more),
+    ...(more.consume ? [q(env, 'DELETE FROM waiting WHERE id = ?', more.consume)] : []),
   ]).catch(async (error) => {
     const t = await one(env, 'SELECT version, hold, hidden FROM texts WHERE n = ?', old.n);
-    if (t && t.version === old.version && t.hold === old.hold && t.hidden === old.hidden) throw error;
+    if (t && t.version === old.version && t.hold === old.hold && t.hidden === old.hidden) {
+      if (!guard || (await one(env, `SELECT ${CORRECTION} AS token`, args[0])).token === more.correction) throw error;
+    }
     changed = true;
   });
   return changed ? null : recompute(env, old.n, more.now);

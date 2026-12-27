@@ -16,6 +16,22 @@ const PUT = 'INSERT OR REPLACE INTO waiting (what, ref, text, author, net, words
  */
 export const park = (env, w) => q(env, `${PUT} VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`, w.what, String(w.ref), w.text ?? 0, w.author ?? '', w.net ?? '', JSON.stringify(w.words ?? {}), w.why, w.now, w.turn ?? 0).run();
 export const unpark = (env, what, ref) => q(env, 'DELETE FROM waiting WHERE what = ? AND ref = ?', what, String(ref)).run();
+/** Read even a refusal: the previous preview must not be usable again after a refusal. */
+export async function correctionAt(env, n) {
+  const row = await one(env, "SELECT id, why, words FROM waiting WHERE what = 'correction' AND ref = ?", String(n));
+  const pending = row && WAITING.includes(row.why) ? { id: row.id, why: row.why, words: JSON.parse(row.words) } : null;
+  return { token: row ? `${row.id}:${row.why}` : '', pending };
+}
+
+/** A slow check must not replace a newer correction or park words for an obsolete version. */
+export async function parkCorrection(env, old, token, f, why, turn, now) {
+  const ref = String(old.n);
+  const result = await q(env, `${PUT} SELECT 'correction', ?, n, author, '', ?, ?, ?, ? FROM texts
+    WHERE n = ? AND version = ? AND author = ? AND hidden = '' AND hold = ? AND ${store.CORRECTION} = ?`,
+  ref, JSON.stringify({ version: old.version, f }), why, now, turn ?? 0, old.n, old.version, old.author, old.hold, ref, token).run();
+  return result.meta.changes > 0;
+}
+
 /** The words that wait there, or null. */
 export async function parked(env, what, ref) {
   const w = await one(env, `SELECT words, why FROM waiting WHERE what = ? AND ref = ? AND why IN ${IN}`, what, String(ref));
@@ -93,7 +109,7 @@ async function load(env, w) {
   return w.what === 'correction' ? { ...words, parts: toRead(words.f) } : { parts: words };
 }
 /** It is decided and nothing of it was used, or not all: its writer reads why at the desk. Only the names of the lines stay. */
-const tell = (env, w, why, lines = []) => q(env, 'UPDATE waiting SET why = ?, words = ? WHERE id = ?', why, JSON.stringify(lines.length ? { lines } : {}), w.id).run();
+const tell = (env, w, why, lines = []) => q(env, 'UPDATE waiting SET why = ?, words = ? WHERE id = ? AND why = ?', why, JSON.stringify(lines.length ? { lines } : {}), w.id, w.why).run();
 /** The daily check said no: nobody sees it, and its writer reads so. */
 export const refuseWaiting = (env, w) => tell(env, w, 'daily check', w.what === 'correction' ? [] : Object.keys(JSON.parse(w.words)));
 
@@ -129,8 +145,7 @@ export async function decide(env, w, it, c, now) {
     if (!t || t.hidden || t.version !== it.version || t.author !== w.author) { await tell(env, w, 'changed'); return true; }
     const kept = t.held.length ? await store.heldFields(env, t) : [], held = [...new Set([...c.held, ...kept.filter((h) => f[h.name] === h.value).map((h) => h.name)])];
     const hold = t.hold === 'daily check' ? 'check again' : t.hold || (c.whole || held.includes('title') ? 'order' : '');
-    if (!await store.newVersion(env, t, f, { now, held, kept, reason: reason || (held.length ? 'order (before)' : ''), hold, checked: hold || held.length ? 0 : checked })) { await tell(env, w, 'changed'); return true; }
-    await unpark(env, w.what, w.ref);
+    if (!await store.newVersion(env, t, f, { now, held, kept, correction: `${w.id}:${w.why}`, consume: w.id, reason: reason || (held.length ? 'order (before)' : ''), hold, checked: hold || held.length ? 0 : checked })) { await tell(env, w, 'changed'); return true; }
     if (bad) await noteHeld(env, { n: t.n, author: t.author, c, hold }, now);
     return true;
   }
