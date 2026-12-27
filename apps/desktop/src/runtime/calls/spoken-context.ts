@@ -28,11 +28,46 @@ function repeated(words: readonly string[], all: readonly CallTarget[]): number 
   return no;
 }
 
-function redirected(words: readonly string[], all: readonly CallTarget[], command: SpokenJudged): boolean {
-  const no = repeated(words, all);
-  if (no < 0) return false;
-  const next = heardNames(words.slice(no + 2), all).filter((hit) => hit.from === 0);
-  return !(next.length === 1 && (command.kind === 'note' || command.kind === 'send') && command.to?.kind === 'chat' && command.to.id === next[0].target.id);
+/** When the corrected message itself quotes another correction, only look at the address before
+ * the quote. With no such address, still check inside it so that it cannot redirect the message. */
+function redirect(text: string, all: readonly CallTarget[]): number {
+  const before = text.split(/["“„«»]/u, 1)[0];
+  const lead = repeated(plain(before), all);
+  return before === text || lead >= 0 ? lead : repeated(plain(text), all);
+}
+
+/** A longer name in the body must not hide a shorter, complete name at the start. */
+function addressed(words: readonly string[], all: readonly CallTarget[]) {
+  const start = words.slice(0, 8);
+  const hits = all.flatMap((target) => heardNames(start, [target])).filter((hit) => hit.from === 0);
+  const most = Math.max(0, ...hits.map((hit) => hit.full));
+  return hits.filter((hit) => hit.full === most);
+}
+
+/** Strip the routing words from a corrected message, never from the body it quotes. Take the
+ * original spelling, punctuation and numbers from the actual outbound text, not the normalized
+ * words or the entire input (the end word and a closing instruction may already be gone). */
+function payload(text: string, all: readonly CallTarget[], picked: boolean): string | undefined {
+  const words = plain(text), no = redirect(text, all);
+  if (no < 0) return undefined;
+  const names = addressed(words.slice(no + 2), all);
+  // A fresh answer can supply a name we did not know, e.g. "tell Lara that …" — "Clara".
+  const count = names[0]?.count ?? (picked && /^(that|dass)$/.test(words[no + 3] ?? '') ? 1 : 0);
+  if (!count || names.some((hit) => hit.count !== count)) return undefined;
+  const tokens = [...text.matchAll(/[\p{L}\p{N}][\p{L}\p{N}\p{M}]*/gu)];
+  const end = tokens[no + 1 + count];
+  if (!end || tokens.length !== words.length || !tokens[no + 2 + count]) return undefined;
+  return text.slice(end.index + end[0].length).replace(/^[\s,.:;!?，。！？]+/u, '');
+}
+
+/** An explicit quote inside an already addressed message is content, never a new destination. */
+function quoted(text: string, words: readonly string[], no: number, all: readonly CallTarget[]): CallTarget | undefined {
+  const from = words.slice(0, no).findLastIndex((word) => write.test(word));
+  const lead = words.slice(0, from), verb = lead.findIndex((word) => write.test(word));
+  const before = text.split(/["“„«»]/u, 1)[0];
+  if (verb < 0 || (plain(before).length > from && !lead.some((word) => /^(exactly|quote|verbatim|wortlich|genau|zitat)$/.test(word)))) return undefined;
+  const outer = heardNames(lead.slice(verb + 1), all).filter((hit) => hit.from === 0);
+  return outer.length === 1 ? outer[0].target : undefined;
 }
 
 /** Even without a full stop the person may have started again after giving up an order. */
@@ -52,6 +87,7 @@ interface Turn {
   amid?: boolean;
   places?: boolean;
   closingOnly?: boolean;
+  locked?: boolean;
   final?: boolean;
 }
 
@@ -73,13 +109,29 @@ export function inContext(input: Turn, all: readonly CallTarget[], command: Spok
   }
   const ask = input.places && !input.amid && !input.closingOnly;
   const prior = input.asked;
-  if (prior?.action === 'tell' && prior.text && !prior.among.length && repeated(plain(prior.text), all) >= 0) {
+  const sending = command.kind === 'note' || command.kind === 'send' || (command.kind === 'more' && command.done);
+  const corrected = (original?: string): SpokenJudged => {
+    if (!sending || command.to?.kind !== 'chat') return rest;
+    const body = payload(command.text, all, !!original);
+    if (!body) return original ? { kind: 'request', text: original } : rest;
+    // A locked phone would redirect a message for an outside person to the team without its address.
+    return { ...command, text: body, ...(input.locked && command.to.people ? { hold: true } : {}) };
+  };
+  if (prior?.action === 'tell' && prior.text && redirect(prior.text, all) >= 0) {
     // For "send to whom?" a bare yes gives no name. A model guess must not restore the old one.
     const id = command.kind === 'call' || command.kind === 'join' ? command.conversationId
       : 'to' in command ? command.to?.id : undefined;
-    if (!id || !heardNames(words, all).some((hit) => hit.target.id === id)) return { kind: 'ask', action: 'tell', text: prior.text, among: [] };
+    if (!prior.among.length && (!id || !heardNames(words, all).some((hit) => hit.target.id === id))) return { kind: 'ask', action: 'tell', text: prior.text, among: [] };
+    if (sending && command.text === prior.text) return corrected(prior.text);
   }
-  if (redirected(words, all, command)) return ask ? { kind: 'ask', action: 'tell', among: [], text } : rest;
+  const no = redirect(text, all);
+  if (no >= 0) {
+    const outer = quoted(text, words, no, all);
+    if (outer) return sending && command.to?.kind === 'chat' && command.to.id === outer.id ? command : rest;
+    const next = addressed(words.slice(no + 2), all);
+    if (next.length === 1 && sending && command.to?.kind === 'chat' && command.to.id === next[0].target.id) return corrected();
+    return ask ? { kind: 'ask', action: 'tell', among: [], text } : rest;
+  }
   // "Ruf Thomas an und sag …": the first verb can be fused to the wake name and lost. The
   // second verb tells us what to say on the call, not that a message should go to Thomas.
   const an = words.findIndex((word, n) => word === 'and' ? /^(say|tell|ask|explain|mention)$/.test(words[n + 1] ?? '')
