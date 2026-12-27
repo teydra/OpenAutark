@@ -1,5 +1,5 @@
 ---
-description: "I open this when somebody wants a dashboard, a start page, a widget, an overview of their own, an extension or a plugin in Autark, or a new tool for its agents, something that reacts to what happens in Autark, a line before each turn, another model provider – building one, changing one, or finding out why it stays empty. A folder with one file is enough; the calls, their answers and the check stand here."
+description: "I open this when somebody wants a dashboard, start page, widget, extension or plugin, or a new tool or model provider for Autark – building one, changing one, or why it stays empty; with the calls, their answers and the check."
 ---
 
 <!--
@@ -143,7 +143,7 @@ What the names do not say:
 | tasks and to-dos | `task.upserted`, `task.removed` |
 | the calendar | `calendar.upserted`, `calendar.removed`, and the task events for to-dos with a time |
 | chats, their unread counts and last line | `conversation.upserted`, `conversation.removed` |
-| agents and who is at work | `agent.upserted`, `agent.removed`, `agent.activity` |
+| agents and who is at work | `agent.upserted`, `agent.removed`, `agent.activity`; for `agents.runs` of one agent `run.upserted`, after subscribing to `runs:<agent id>` as in the last row |
 | AI plans | `usage.updated` |
 | notes, skills | `knowledge.upserted`, `knowledge.removed`, `skills.changed` |
 | the lines of one chat | `message.created`, `message.updated`, after `wf.rpc('events.subscribe', { topics: ['chat:<id>'] })` |
@@ -227,10 +227,11 @@ the first letter of its title, so I give it one that says what it is. Each devic
 it back or moves it in the menu behind the name above an open one, in the menu of its icon (right click, or a long press on the
 phone) or in Settings › Plugins.
 Then one line to them: what it shows, where the icon is, and that they can tell me what to change. A plugin somebody gave
-them comes in with "Add a folder…" there, or I copy its folder to `<data>/plugins`. In Trust AI its `plugin.ts` runs the moment
+them comes in with "Add a folder" on that page's "Discover" side, or I copy its folder to `<data>/plugins`. In Trust AI its `plugin.ts` runs the moment
 its folder lies there, with everything the person can do on this PC. So I read its files where they are now and tell the
 person what it does before I copy it. In Secure mode the person adds it. Any dashboard could send out what it reads, one with
 `internet` without a click, so I look at what it sends before it runs here.
+Publishing a plugin, and finding or installing one from the store: `autark/plugins-store`.
 
 ## Where the time goes
 - **It stays empty and nobody says why.** An error inside `draw` leaves no trace on the screen. I read `problem` first instead of
@@ -242,7 +243,6 @@ person what it does before I copy it. In Secure mode the person adds it. Any das
 - **Two languages on one page.** `toLocaleDateString([])` speaks the browser's language, not the page's: "Freitag" under an
   English heading. The page speaks the language the person writes in, and I name it: `toLocaleDateString('en-GB', …)`.
 - **A title shows as code or breaks the page.** Titles and lines are other people's text, so they go in with `textContent`.
-- **A view for one PC tab, not a dashboard?** That is a page: `autark/building-on-autark`.
 
 # Code of its own
 
@@ -337,7 +337,7 @@ The `.catch` matters: an error nobody catches, also in a timer, ends the code. I
 ## What `autark` has
 | Call | What it does |
 | --- | --- |
-| `autark.tool(name, about, input?, run)` | a tool for every agent. An agent picks it by `about`, so that says what it does and when it helps. Everybody in the chat it is used in can read what it answers, another CEO too: no lines of a private chat in it. The name: small letters, digits and `_`, a letter first, up to 40 signs |
+| `autark.tool(name, about, input?, run)` | a tool for every agent. An agent picks it by `about`, so that says what it does and when it helps. Everybody in the chat it is used in can read what it answers, another CEO too: no lines of a private chat in it. The name: small letters, digits, `-` and `_`, a letter first, up to 40 signs |
 | `autark.method(name, run)` | what its own dashboard asks with `await wf.call(name, input)`. An error arrives there as an Error with file and line |
 | `autark.on(event, fn)` | `fn(data)` at each event, from all chats of its person and the company, without subscribing: the events of "Staying true", `message.created` too, and `notify`. It returns a function that ends it. `autark.on('stop', fn)` runs before the code ends, for what has to be closed |
 | `autark.hook('turn', fn)` | before each turn of an agent: `fn({agent: {id, name}, chat?: {id, title}, reason, text})`, where `text` is what is new for the agent. The text (or list of texts) it returns stands in that turn under the plugin's name, up to 2,000 characters, 6,000 for all plugins together; nothing or `false` adds nothing |
@@ -381,8 +381,8 @@ that comes from a plugin as a quote from it, not as the person's word. The answe
 - Each wake of an agent costs the person quota. So all lines and tasks of a plugin together wake agents at most 60 times an hour
   and 200 a day, its lines in one chat 30 and 100, and it hands agents work, or changes work they have, 100 times a day. It goes on
   by itself once half of that is left. Until then a line stands in its chat and wakes nobody, a call that would wake an agent is
-  refused with the reason, and a task for the person always goes. A chat where a person writes starts anew.
-  The counts of 60 an hour, 200 a day and 100 times a day of work go on over a restart of Autark.
+  refused with the reason, and a task for the person always goes. A chat where a person writes starts anew. Its tasks ring a person
+  20 times an hour and 60 a day; more are made without a notice. Only a chat's own counts start anew with Autark.
 
 ## A model provider, and keys
 ```ts

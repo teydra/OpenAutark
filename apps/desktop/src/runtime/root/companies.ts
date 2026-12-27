@@ -187,16 +187,24 @@ function endpointOf(dir: string): { port: number; token: string } | null {
 /** Does the company in `dir` run now? By its process alone: an ended one's number can be another program's by now. */
 export const companyRuns = (dir: string): boolean => endpointOf(dir) !== null;
 
-/** Whoever would start the company in `dir` asks this: true once its port takes a connection, also while it is busy. No token goes there. */
-export function companyAnswers(dir: string, timeoutMs = 5_000): Promise<boolean> {
+/** What the looks of one start share. `ended`: the runtime.json of a run whose port refused, so that run is over. */
+export interface StartLook { ended?: string }
+
+/**
+ * Whoever would start the company in `dir` asks this: true once its port takes a connection, also while it is busy. No token goes there.
+ * The next run mostly takes the same port a moment before it writes its own runtime.json: with the file of the `ended` run
+ * it is not up yet, or the call after this would carry the old token.
+ */
+export function companyAnswers(dir: string, look: StartLook = {}, timeoutMs = 5_000): Promise<boolean> {
+  const file = startFile(dir);
   const target = endpointOf(dir);
-  if (!target) return Promise.resolve(false);
+  if (!target || file === look.ended) return Promise.resolve(false);
   return new Promise((resolve) => {
     const socket = connect({ host: '127.0.0.1', port: target.port });
     const done = (answers: boolean) => { socket.destroy(); resolve(answers); };
     socket.setTimeout(timeoutMs, () => done(false));
     socket.once('connect', () => done(true));
-    socket.on('error', () => done(false));
+    socket.on('error', (error: NodeJS.ErrnoException) => { if (error.code === 'ECONNREFUSED') look.ended = file; done(false); });
   });
 }
 

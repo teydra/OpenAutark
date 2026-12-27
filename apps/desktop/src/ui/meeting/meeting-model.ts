@@ -251,6 +251,13 @@ export function roomLine(count: number): string {
   return count ? `${count} here` : 'Nobody here';
 }
 
+/** Who an invite-only meeting is for, the first few by name. */
+export function invitedLine(names: readonly string[]): string {
+  if (!names.length) return 'Only invited';
+  const more = names.length - 4;
+  return `Invited: ${names.slice(0, more > 1 ? 4 : 5).join(', ')}${more > 1 ? ` and ${more} more` : ''}`;
+}
+
 /** What the call's seat in an outside meeting said last (runtime calls/outside/bridge.ts): at its door, or why it is not there. Nothing once it came in or left. */
 export function outsideLine(lines: ReadonlyArray<Pick<Message, 'meta'>>, callId: string | undefined): string | undefined {
   for (let i = lines.length - 1; callId && i >= 0; i--) {

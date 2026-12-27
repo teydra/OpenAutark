@@ -35,7 +35,7 @@ const hitLine = (hit: SearchHit, zone: string): string => {
 
 /** The agent's own main skills, then the mode's, one line each with its pages' names – the catalogue's lines, the always-skills among them. */
 function skillLines(services: RuntimeServices, agent: Agent, mode: ModeInfo): string[] {
-  return catalogueLines(services, agent, mode, false);
+  return catalogueLines(services, agent, mode);
 }
 
 /** library.find's call as knowledge.find takes it: words → query; what narrowed or paged the catalogue has no place in a live search. */

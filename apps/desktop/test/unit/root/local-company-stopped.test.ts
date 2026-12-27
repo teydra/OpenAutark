@@ -63,7 +63,8 @@ for (const work of ['create', 'join'] as const) {
       const moment = `after a stop at change ${stopAt}`;
       const check = () => {
         const now = users();
-        assert.deepEqual({ ...now, kim: [] }, { lou: [null], older: ['company-2'], kim: [] }, moment);
+        // Both of Lou's ids are Lou to the picker: no registration names either (local-users.ts).
+        assert.deepEqual({ ...now, kim: [] }, { lou: [null, 'company-2'], older: [null, 'company-2'], kim: [] }, moment);
         assert.deepEqual(listCompanies(at(null)).map((entry) => entry.id), [null, 'company-2', ...now.kim], `no company without its user ${moment}`);
         for (const id of [null, 'company-2']) assert.deepEqual(companiesOfUser(at(id)).map((entry) => entry.id), [null, 'company-2'], moment);
         for (const id of now.kim) assert.deepEqual(companiesOfUser(at(id)).map((entry) => entry.id), now.kim, moment);

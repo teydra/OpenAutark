@@ -1,0 +1,13 @@
+{
+  "shows": "A plugin.ts in a folder below is no program of the plugin.",
+  "name": "garden",
+  "read": {
+    "title": "Garden",
+    "dashboard": true,
+    "program": false,
+    "internet": false
+  },
+  "files": 2,
+  "bytes": 79,
+  "hash": "1303ad515c408c9d612c0e5a1df095edec50b96e962c68b752bda85abef7d751"
+}
