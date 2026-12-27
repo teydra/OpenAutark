@@ -19,7 +19,7 @@ import { batch, computed, effect, signal } from '@preact/signals';
 import type { Signal } from '@preact/signals';
 import type { MethodName } from '../../shared/api/methods.ts';
 import type { Agent } from '../../shared/model/org.ts';
-import type { ConversationSummary } from '../../shared/model/chat.ts';
+import type { ConversationSummary, Message } from '../../shared/model/chat.ts';
 import type { Account, ModelInfo, UsageSummary } from '../../shared/model/providers.ts';
 import type { AgentActivity } from '../../shared/model/runs.ts';
 import type { Preferences, Settings, SettingsPatch, SystemInfo, UpdateState } from '../../shared/model/system.ts';
