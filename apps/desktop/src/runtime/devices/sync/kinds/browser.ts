@@ -14,7 +14,8 @@
 // change. `d` is the content's digest (cookies and sites in one order, no removals): only a real change counts, so two
 // open profiles never send the same sign-ins back and forth. A state that cannot be put in is tried at the next openings
 // and dropped after APPLY_TRIES; until then the profile here is read after it (read). A state larger than the root's
-// limit goes without IndexedDB; still larger stays here. A browser that does not answer ends its job after ANSWER_MS
+// limit goes without IndexedDB; still larger stays here. A write waits up to APPLY_MS for the put-in, which keeps its
+// place ahead of later reads and writes. A browser that does not answer ends its job after ANSWER_MS
 // (answered): the agent's next job, and the page of the sync that waits behind it with everything after it, goes on.
 // Owns: reading, keeping and applying the states. Never: copies a profile's files, or lets a cookie or a stored value reach
 // a log, a prompt, the UI or a device that is not one of the agent's homes (only ids, sizes and error codes are logged).
@@ -39,7 +40,7 @@ const BROWSER = ROOTS.browser;
 const NS = 'sync.browser';
 /** A larger state goes without IndexedDB; one still larger stays on its device. */
 export const MAX_STATE = BROWSER.maxBytes;
-/** How long a closing or leaving browser waits for its state to be read, and an opening one for a state to be put in. */
+/** How long a closing or leaving browser waits for its state to be read, and an opening browser or a write for a put-in. */
 const READ_MS = 8_000;
 const APPLY_MS = 20_000;
 /** How long the browser has for one answer; far more than a slow PC needs, so it only ends what hangs. */
@@ -159,6 +160,7 @@ export function browserKind(s: RuntimeServices): Kind {
   /** Puts the state that waits here into the open profile; what the profile holds then is the base, and the unit. */
   const apply = async (session: Session): Promise<void> => {
     const agentId = session.agentId;
+    if (open.get(agentId) !== session) return; // closed or replaced while this job waited
     const waiting = row(agentId);
     const context = session.context;
     if (!waiting.in || !context.storageState || !context.setStorageState) return;
@@ -188,7 +190,10 @@ export function browserKind(s: RuntimeServices): Kind {
   if (s.paths) {
     profileHooks.set(s.paths, {
       opened: async (session) => { open.set(session.agentId, session); await within(line(session.agentId, () => apply(session)), APPLY_MS); },
-      closing: async (session) => { await within(line(session.agentId, () => read(session)), READ_MS); if (open.get(session.agentId) === session) open.delete(session.agentId); },
+      closing: async (session) => {
+        if (open.get(session.agentId) === session) open.delete(session.agentId);
+        await within(line(session.agentId, () => read(session)), READ_MS);
+      },
     });
   }
 
@@ -230,7 +235,7 @@ export function browserKind(s: RuntimeServices): Kind {
     try { incoming = JSON.parse(bytes.toString('utf8')); } catch { incoming = undefined; }
     if (!isState(incoming)) throw new Error('that is no browser state');
     const came = incoming;
-    return line(agentId, async () => {
+    const accepted = await line(agentId, async () => {
       if (!homePeers(s, agentId).length) return undefined; // no home here any more while it came: not kept
       const before = row(agentId);
       const waiting = before.in ? await stateIn(file(agentId, true)) : undefined;
@@ -240,12 +245,15 @@ export function browserKind(s: RuntimeServices): Kind {
       keep(agentId, { ...before, in: { ...heldOf(text, next), tries: 0 }, unit: 'in' });
       if (!homePeers(s, agentId).length) { await forget(agentId); return undefined; } // the homes changed while it was kept
       s.log.info('browser state came', { agentId, from: ctx.from.id, bytes: bytes.length });
-      const session = open.get(agentId);
-      if (session) await within(apply(session), APPLY_MS); // open now: put in at once
-      const now = row(agentId);
-      const held = now.unit === 'in' ? now.in : now.base;
-      return held && held.d !== String(state.d ?? '') ? 'kept' : undefined;
+      return true;
     });
+    if (!accepted) return undefined;
+    // Only the write stops waiting at APPLY_MS. The put-in owns the queue until it has saved the base or failed.
+    const session = open.get(agentId);
+    if (session) await within(line(agentId, () => apply(session)), APPLY_MS);
+    const now = row(agentId);
+    const held = now.unit === 'in' ? now.in : now.base;
+    return held && held.d !== String(state.d ?? '') ? 'kept' : undefined;
   };
 
   return {
