@@ -119,13 +119,14 @@ export interface McpHub {
 }
 
 export interface FileStore {
-  put(data: Uint8Array, name: string, mime?: string): Promise<FileRef>;
+  /** The optional working chat on put/putPath is for the Media hook, not the blob itself. */
+  put(data: Uint8Array, name: string, mime?: string, conversationId?: string): Promise<FileRef>;
   /** Hold a derived blob while in use. Only newly created, unshared bytes may be reclaimed afterwards. */
   putTemporary?(data: Uint8Array, name: string, mime: string, holdMs: number): Promise<{ ref: FileRef; release(): void }>;
   /** Bytes another PC sent for one use: release() takes them away again unless they were or are stored here anyway; their row stays. */
   borrow?(data: Uint8Array, name: string, mime: string): Promise<{ ref: FileRef; release(): Promise<void> }>;
   /** `mime` (addition R3): the client's type hint, used like put()'s when sniffing finds nothing. */
-  putPath(path: string, mime?: string): Promise<FileRef>;
+  putPath(path: string, mime?: string, conversationId?: string): Promise<FileRef>;
   get(id: string): FileRef | undefined;
   path(id: string): string; // absolute path of the blob
   /** B-080: path(id) with the bytes here – fetched from another of the person's PCs first when only the row came over. */
