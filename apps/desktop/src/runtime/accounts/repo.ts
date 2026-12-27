@@ -6,12 +6,27 @@
 import type { Db, Row } from '../db/database.ts';
 import { bool, int, json, toJson } from '../db/database.ts';
 import type { Account } from '../../shared/model/providers.ts';
+import { hasPools, windowPool } from '../../shared/model/plan-quota.ts';
 import type { Logger } from '../contracts.ts';
 import { wordOf } from './only-me.ts';
 
+/** 1.9.5: an older version held the whole account until one pool's reset. That pool's used-up window holds its models, so
+ *  the hold goes; one that matches no pool's reset, or both, stays. */
+function withoutPoolHold(account: Account): Account {
+  const until = account.coolingUntil;
+  if (until === undefined || !hasPools(account.limits)) return account;
+  const pools = new Set(account.limits!.windows
+    .filter((w) => w.usedPercent >= 100 && w.resetsAt !== undefined && Math.abs(w.resetsAt - until) <= SAME_RESET_MS)
+    .map((w) => (w.name === '1d' ? undefined : windowPool(w.name)))); // "1d": a turn's daily limit (AF-024) names no pool
+  if (pools.size !== 1 || pools.has(undefined)) return account;
+  return { ...account, state: account.state === 'cooling' ? 'ok' : account.state, coolingUntil: undefined };
+}
+/** A turn's "resets in …" and the reading's reset time name one moment this closely. */
+const SAME_RESET_MS = 2 * 60_000;
+
 function toAccount(row: Row): Account {
   const opt = <T>(value: unknown): T | undefined => (value === null || value === undefined ? undefined : (value as T));
-  return {
+  return withoutPoolHold({
     id: String(row.id), provider: row.provider as Account['provider'], label: String(row.label), auth: row.auth as Account['auth'],
     home: opt<string>(row.home), baseUrl: opt<string>(row.base_url), secretId: opt<string>(row.secret_id), envVar: opt<string>(row.env_var),
     state: row.state as Account['state'], plan: opt<string>(row.plan), email: opt<string>(row.email),
@@ -27,7 +42,7 @@ function toAccount(row: Row): Account {
     ...(row.hold ? { hold: json<Account['hold']>(row.hold, undefined) } : {}), // 06.12.2026: switched itself off (a payment problem)
     ...(row.check_message ? { checkMessage: String(row.check_message) } : {}), // 07.12.2026: why its check fails here
     ...(row.person_key ? { personKey: String(row.person_key) } : {}), // 22.12.2026: the key the person entered themselves
-  };
+  });
 }
 
 export class AccountRepo {

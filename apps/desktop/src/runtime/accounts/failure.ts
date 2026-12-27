@@ -5,7 +5,8 @@
 //   limit → cooling with the provider's retry hint or LIMIT_COOLDOWN_MS (a model's own used-up window,
 //     e.g. weekly-opus, only keeps that model away until its reset – the account stays). AF-024 (Autark-Plus): a daily
 //     quota the provider named (engines/quota-wait.ts) is kept as a used-up "1d" window until its reset, "1d-<model>"
-//     when it is the model's own;
+//     when it is the model's own. 1.9.5: on a plan with two pools (Google Antigravity) the limit is the pool's of the model
+//     that ran: a used-up window of that pool, so the other pool's models go on;
 //   10.12.2026 a refused key (HTTP 401: details.keyRefused, engines/http/common.ts) → needs_login, no cooling: trying again
 //     cannot help, so routing, the waiting banner and Settings › Models say "key refused" until the key is replaced
 //     (AccountService.replaceKey) or the account is switched off and on again;
@@ -46,7 +47,7 @@
 
 import { holdRefusal, MEDIA_ONLY_PROVIDERS, type Account, type AccountHold, type AccountLimits, type ModelInfo } from '../../shared/model/providers.ts';
 import { isPlanProvider, isUsableState } from '../../shared/model/plan-roles.ts';
-import { modelScope } from '../../shared/model/plan-quota.ts';
+import { hasPools, modelPool, modelScope } from '../../shared/model/plan-quota.ts';
 import type { AccountService, Clock, NotificationService } from '../contracts.ts';
 import type { ReloginService } from '../contracts/relogin.ts';
 import type { EngineTurnResult } from '../engines/types.ts';
@@ -174,6 +175,12 @@ export function recordAccountFailure(deps: FailureDeps, account: Account, model:
     deps.accounts.updateLimits(account.id, daily);
     return failure;
   }
+  // 1.9.5: the stored reading does not show the pool as used up yet – record it instead of holding the whole account
+  const pool = failure === 'limit' ? poolWindow(deps.accounts.get(account.id)?.limits, model, now, wait) : undefined;
+  if (pool && deps.accounts.updateLimits) {
+    deps.accounts.updateLimits(account.id, pool);
+    return failure;
+  }
   // An outage is not quota evidence, even if an earlier read had shown an exhausted window. Keep those windows for
   // normal retry/display but invalidate their eligibility to open the prepaid exception until a fresh provider read.
   const prior = failure === 'overload' || failure === 'signed_out' ? deps.accounts.get(account.id)?.limits : undefined;
@@ -187,6 +194,14 @@ export function recordAccountFailure(deps: FailureDeps, account: Account, model:
 export function goneWindow(model: string, now: number, forMs = GONE_MODEL_MS): AccountLimits | undefined {
   const scope = modelScope(model);
   return scope ? { windows: [{ name: `1d-${scope}`, windowMinutes: 1440, usedPercent: 100, resetsAt: now + forMs }], readAt: now, partial: true } : undefined;
+}
+
+/** The used-up window of `model`'s pool for `wait`; undefined for a plan that does not count two pools. */
+function poolWindow(limits: AccountLimits | undefined, model: string, now: number, wait: number): AccountLimits | undefined {
+  if (!hasPools(limits)) return undefined;
+  const [kind, windowMinutes] = wait <= 5 * 60 * 60_000 ? ['5h', 300] as const : ['weekly', 10_080] as const;
+  const name = modelPool(model) === 'gemini' ? kind : `${kind}-${modelPool(model)}`;
+  return { windows: [{ name, windowMinutes, usedPercent: 100, resetsAt: now + wait }], readAt: now, partial: true };
 }
 
 /** AF-024: the used-up daily window a limit error names; `partial`, so it replaces no other reading (accounts/limits.ts). */

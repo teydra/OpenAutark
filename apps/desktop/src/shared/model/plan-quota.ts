@@ -13,13 +13,37 @@ export function modelScope(model: string): string {
   return (model.toLowerCase().split('/').pop() ?? '').replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '');
 }
 
+/** A plan that counts two pools apart (Google Antigravity, accounts/limits.ts normalizeAntigravityUsage): Claude and GPT
+ *  models in the "…-claude-and-gpt" windows, Gemini models in the unnamed ones. Neither is a window of the whole account. */
+const OTHERS = 'claude-and-gpt';
+export type Pool = 'gemini' | typeof OTHERS;
+/** The pools by the name a reader is shown, each with a model that counts against it. */
+export const POOLS = [['Gemini', 'gemini'], ['Claude and GPT', 'claude']] as const;
+
+export function hasPools(limits: AccountLimits | undefined): boolean {
+  return limits?.windows.some((w) => windowScope(w.name) === OTHERS) === true;
+}
+
+export function modelPool(model: string): Pool {
+  return /(^|-)(claude|gpt)(-|$)/.test(modelScope(model)) ? OTHERS : 'gemini';
+}
+
+/** The pool a window counts; undefined for any other model window. */
+export function windowPool(name: string): Pool | undefined {
+  const scope = windowScope(name);
+  return !scope ? 'gemini' : scope === OTHERS ? OTHERS : undefined;
+}
+
 /**
  * True when a window limits turns on `model`: account-wide windows always; a daily "1d-<model>" window that model
  * only ("…-flash" is not "…-flash-lite"); any other model window when the model id contains its scope as whole words
  * ("claude-opus-5-5" ↔ "opus", "gpt-5.3-codex-spark" ↔ "gpt-5-3-codex-spark"). Without a model only account-wide
- * windows bind; scopes that name no model ("oauth-apps") never exclude anything.
+ * windows bind; scopes that name no model ("oauth-apps") never exclude anything. With `limits` of a plan with two
+ * pools, a pool's window binds that pool's models.
  */
-export function windowApplies(name: string, model?: string): boolean {
+export function windowApplies(name: string, model?: string, limits?: AccountLimits): boolean {
+  const pool = windowPool(name);
+  if (model && pool && hasPools(limits)) return modelPool(model) === pool;
   const scope = windowScope(name);
   if (!scope) return true;
   if (!model) return false;
@@ -51,11 +75,16 @@ export function extraUsageAllowed(account: Account): boolean {
   return account.extraUsage === true && accountCharge(account) === 'plan';
 }
 
-/** Latest reset among exhausted windows that apply. Without a model, only account-wide limits count. */
+/** Latest reset among exhausted windows that apply. Without a model, only account-wide limits count; a plan with two
+ *  pools waits as a whole only while both are used up, until the first is back. */
 export function quotaResetAt(limits: AccountLimits | undefined, now: number, model?: string): number | undefined {
+  if (!model && hasPools(limits)) {
+    const [gemini, others] = POOLS.map(([, one]) => quotaResetAt(limits, now, one));
+    return gemini === undefined || others === undefined ? undefined : Math.min(gemini, others);
+  }
   let reset: number | undefined;
   for (const reading of limits?.windows ?? []) {
-    if (reading.usedPercent >= 100 && reading.resetsAt !== undefined && reading.resetsAt > now && windowApplies(reading.name, model)) {
+    if (reading.usedPercent >= 100 && reading.resetsAt !== undefined && reading.resetsAt > now && windowApplies(reading.name, model, limits)) {
       reset = Math.max(reset ?? 0, reading.resetsAt);
     }
   }
