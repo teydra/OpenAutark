@@ -8,8 +8,9 @@ import { grantAudio, pinAudio, settleAudio, soundLeg } from '../../shared/model/
 import { AUDIO_PORT_LEG, CALL_LINES, CALL_LINE_TEXT, callDevices, callHolder, callMember, callRecord, callState, isNobodysKey, isOutsideLeg, type CallDevice, type CallJoin, type CallLine, type CallRecord, type CallRecording } from '../../shared/model/call.ts';
 import { pictureAgent } from '../../shared/model/picture-leg.ts';
 import type { Message } from '../../shared/model/chat.ts';
+import { externalMemberLabel } from '../../shared/model/external-contacts.ts';
 import { samePhone } from '../../shared/model/same-phone.ts';
-import { accountTerms, isOnlyAccountName } from '../../shared/voice/hint.ts';
+import { accountTerms, fillTerms, isOnlyAccountName, withoutAccountFill } from '../../shared/voice/hint.ts';
 import type { RuntimeServices } from '../contracts.ts';
 import { hungUp, isOver, stayed, stayIn } from './stay.ts';
 import { MessageRepo } from '../chat/message-repo.ts';
@@ -23,6 +24,13 @@ export const quiet = <T>(read: () => T, fallback: T): T => { try { return read()
 /** A heard line that only spells a login's name – the voice made it up for silence. */
 export const onlyAccountName = (s: Pick<RuntimeServices, 'accounts'>, text: string): boolean =>
   isOnlyAccountName(text, accountTerms(quiet(() => s.accounts.list(), [])));
+
+/** A heard line's words without the login's name the voice made up for a pause; undefined: it was nothing else. */
+export const heardWords = (s: Pick<RuntimeServices, 'accounts'>, text: string): string | undefined => {
+  const accounts = quiet(() => s.accounts.list(), []);
+  if (isOnlyAccountName(text, accountTerms(accounts))) return undefined;
+  return withoutAccountFill(text, fillTerms(accounts)) || undefined;
+};
 
 /** The devices row (chat send's readOn) of a call leg here, `<pc>/device:<key>`: this PC for 'pc', the paired device's own id; none for another PC's, a program's or an agent's leg. */
 export function legDevice(s: Pick<RuntimeServices, 'db'>, leg: string): string | undefined {
@@ -195,7 +203,7 @@ function speaker(s: RuntimeServices, call: LineCall, message: Message): Pick<Cal
     const said = message.meta.call?.participant;
     return { from: said ?? `device:${call.holder.device.key}`, name: quiet(() => s.settings.get().profile?.name?.trim(), undefined) || 'You' };
   }
-  return { from: `${message.authorKind}:${message.authorId}`, name: quiet(() => s.people?.get(message.authorId)?.name, undefined) ?? message.authorId };
+  return { from: `${message.authorKind}:${message.authorId}`, name: quiet(() => s.people?.get(message.authorId)?.name, undefined) ?? externalMemberLabel(message.authorId) ?? message.authorId };
 }
 
 /** A row's words as its call line keeps them (a status row: its line), capped; undefined when it says nothing. */

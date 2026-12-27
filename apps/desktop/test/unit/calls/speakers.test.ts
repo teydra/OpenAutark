@@ -216,6 +216,7 @@ async function openSpeaking(participants?: string) {
   }) as VoiceEngineEvents;
   const opening = new OpenAiRealtime({ key: 'k', connect: fake.connect }).open({ model: 'gpt-realtime', instructions: 'Be Ava.', history: [], speakers: true, ...(participants ? { participants } : {}) }, events);
   fake.last().message({ type: 'session.created' });
+  fake.last().message({ type: 'session.updated' });
   const session = await opening;
   const socket = fake.last();
   const asks = () => socket.sent.filter((event) => event.type === 'response.create' && String(event.event_id ?? '').startsWith(SPEAKER_EVENT));
@@ -275,6 +276,7 @@ test('openai: a refused ask is no call error; three failures stop the asks; with
   const fake = fakeConnect();
   const opening = new OpenAiRealtime({ key: 'k', connect: fake.connect }).open({ model: 'gpt-realtime', instructions: 'x', history: [] }, new Proxy({}, { get: () => () => undefined }) as VoiceEngineEvents);
   fake.last().message({ type: 'session.created' });
+  fake.last().message({ type: 'session.updated' });
   const plain = await opening;
   fake.last().message({ type: 'conversation.item.input_audio_transcription.completed', item_id: 'item_1', transcript: 'Hallo' });
   assert.equal(fake.last().sent.filter((event) => String(event.event_id ?? '').startsWith(SPEAKER_EVENT)).length, 0);

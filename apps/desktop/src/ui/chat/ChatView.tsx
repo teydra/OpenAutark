@@ -1,5 +1,5 @@
 // One chat: the chat header (ChatHeader.tsx) as one row over the whole view, under it the chat column
-// (the chat's area when open – ChatArea.tsx, its tabs –, message list,
+// (the chat's area when open – ChatArea.tsx, its tabs –, the offer to remove old messages – KeepMessages.tsx –, message list,
 // the live bar of who works for the chat – LiveBar.tsx –, under it the card of a step held for the person's
 // "Allow once" – HeldStep.tsx –, composer) and the optional details panel –
 // content below the header row, so opening either moves no header cell. Shows the lines this device holds at once
@@ -25,6 +25,7 @@ import { Header, type HeaderCell } from '../lib/header.tsx';
 import { chatTitle } from '../lib/chat-face.tsx';
 import { toastError } from '../lib/toasts.ts';
 import { ChatHeader, chatLead } from './ChatHeader.tsx';
+import { OldLinesBar } from './KeepMessages.tsx';
 import { MessageList } from './MessageList.tsx';
 import { Composer } from './Composer.tsx';
 import { LiveBar } from './LiveBar.tsx';
@@ -105,6 +106,7 @@ export function ChatView(props: { conversationId: string; embedded?: boolean }) 
         <section class={`chat-column${area && fullView.value === chatSpace(conversationId) ? ' area-full' : ''}`} aria-label={chatTitle(chat)}>
           {area && <ChatArea chat={chat} />}
           {!embedded && <MeetingBar conversationId={conversationId} />}
+          {!embedded && <OldLinesBar key={conversationId} chat={chat} />}
           <MessageList conversationId={conversationId} loading={loading.value && !list.value.length} start={start.value ?? null} />
           <LiveBar chat={chat} />
           <PcOff chat={chat} />

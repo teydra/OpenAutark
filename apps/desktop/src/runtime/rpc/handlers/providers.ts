@@ -35,6 +35,7 @@ import { WorkforceError } from '../../../shared/errors.ts';
 import { DECISION_PROVIDER, ENV_KEY_PROVIDERS, INSTALLABLE_CLIS, type Account, type ModelPolicy, type ProviderId } from '../../../shared/model/providers.ts';
 import { tryDecisionConnection } from '../../decision/systemone.ts';
 import { bad, id, input, notFound, obj, oneOf, onlyKeys, optBool, optId, optNum, optOneOf, optStrings, optText, text, type Obj } from '../params.ts';
+import { isPageOrPlugin } from '../../security/page-calls.ts';
 import { inTrustMode, isPersonClick, isPersonScope } from '../../security/rpc-guard.ts';
 import { asCaller, callingAgent, offersFor, offersOnly, plansOwner, registerPlanPcs } from './provider-caller.ts';
 import type { HandlerContext, HandlerTable } from '../table.ts';
@@ -155,12 +156,13 @@ function tooSmall(ctx: HandlerContext, agentId: string, messageId: string): bool
 
 /**
  * The person's own click – in Trust AI mode also whatever has the owner token: an agent (order 14.12.2026), a `wf --data` that names none
- * (CEO 20.12.2026: "just do it"). Never a guest (an agent of a linked PC or of another company), as in security/rpc-guard.ts.
+ * (CEO 20.12.2026: "just do it"). Never a guest (an agent of a linked PC or of another company, a page, a plugin), as in security/rpc-guard.ts.
  */
 function personOnly(ctx: HandlerContext, what: string): void {
   const guest = ctx.scope.kind === 'owner' && ctx.scope.guest === true;
+  const who = ctx.scope.kind !== 'owner' ? '' : ctx.scope.plugin !== undefined ? 'a plugin' : ctx.scope.page ? 'a page' : 'an agent of another PC or company';
   if (isPersonScope(ctx.scope) || (ctx.scope.kind === 'owner' && !guest && inTrustMode(ctx))) return;
-  if (guest) throw new WorkforceError('forbidden', `${what} is the person's own click; an agent of another PC or company cannot do it for them here.`);
+  if (guest) throw new WorkforceError('forbidden', `${what} is the person's own click; ${who} cannot do it for them here.`);
   throw new WorkforceError('forbidden', `${what} is the person's own click${ctx.scope.kind === 'owner' ? ' – in Secure mode an agent or a script cannot do it for them' : ', in Autark\'s window or on their phone'}.`);
 }
 
@@ -172,9 +174,9 @@ function creditsByPerson(ctx: HandlerContext, accountId: string, swapped: boolea
   throw new WorkforceError('forbidden', `Paid use is off, and this mark lets agents work on the key all the same, so only ${name} sets it: Settings › Models, the switch "Plan credits" at the key. What I can do is prepare it: look in the provider's Console whether the organisation has no payment method and what credit is left, and give ${name} that finding with the key's name. Nothing was changed.`);
 }
 
-/** A refresh asks providers / the catalog again (every caller of these methods may: the owner and their phones). */
-function mayRefresh(params: unknown): boolean {
-  return optBool(input(params), 'refresh') ?? false;
+/** A refresh asks providers / the catalog again: the owner and their phones may, a page and a plugin's code (security/page-calls.ts) read what is known. */
+function mayRefresh(params: unknown, { scope }: HandlerContext): boolean {
+  return !isPageOrPlugin(scope) && (optBool(input(params), 'refresh') ?? false);
 }
 
 export function register(table: HandlerTable): void {
@@ -355,11 +357,11 @@ export function register(table: HandlerTable): void {
     return ctx.services.accounts.test?.({ provider: oneOf(o, 'provider', TESTABLE), baseUrl: baseUrlOf(o), apiKey: optText(o, 'apiKey', { max: 4096 }), ...(allowPaid ? { allowPaid } : {}) }, callingAgent(ctx.scope)) ?? notFound('Endpoint test');
   });
   // refresh = the quota details opened: the account monitor asks the providers at most once a minute.
-  table.add('usage.list', { agent: 'open', params: { type: 'object', properties: { refresh: { type: ['boolean', 'null'] } } } }, (params, ctx) => ctx.services.accounts.usage(mayRefresh(params)));
+  table.add('usage.list', { agent: 'open', params: { type: 'object', properties: { refresh: { type: ['boolean', 'null'] } } } }, (params, ctx) => ctx.services.accounts.usage(mayRefresh(params, ctx)));
 
   // ---------------------------------------------------------------- models & routing
   table.add('models.list', { agent: 'open', params: { type: 'object', properties: { refresh: { type: ['boolean', 'null'] } } } }, async (params, ctx) => {
-    if (mayRefresh(params)) await ctx.extras.catalogRefresh();
+    if (mayRefresh(params, ctx)) await ctx.extras.catalogRefresh();
     return ctx.services.catalog.list();
   });
   // 3.4.60: what the router could run now (routing/pool.ts runnableNow) – the "too small" card lists only these

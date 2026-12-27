@@ -29,6 +29,9 @@ export function hashOf(value: unknown): string {
   return createHash('sha1').update(JSON.stringify(stable(value) ?? null)).digest('hex');
 }
 
+/** In a line's `h`, where a hash stands otherwise: its row was removed on this PC as old (`keptOld`). */
+export const OLD = 'old';
+
 const NEXT = '(SELECT COALESCE(MAX(seq), 0) + 1 FROM feed)';
 const CLOCK = '(SELECT COALESCE(MAX(l), 0) + 1 FROM feed)';
 const SELF = "COALESCE((SELECT id FROM devices WHERE self = 1), '')";
@@ -37,6 +40,9 @@ const SELF = "COALESCE((SELECT id FROM devices WHERE self = 1), '')";
 const note = (kind: string, key: string, gone: 0 | 1, where = 'true') =>
   `INSERT INTO feed (kind, id, seq, l, at, by, gone) SELECT '${kind}', ${key}, ${NEXT}, ${CLOCK}, feed_now(), ${SELF}, ${gone} WHERE ${where}
      ON CONFLICT (kind, id) DO UPDATE SET seq = excluded.seq, l = excluded.l, at = excluded.at, by = excluded.by, gone = excluded.gone;`;
+
+/** The statement for a row that went on this PC only (Feed.hereOnly, Table.dropsHere). */
+const hereOnly = (kind: string, key: string) => `UPDATE feed SET gone = 0, l = 0, at = 0, by = '' WHERE kind = ${kind} AND id = ${key};`;
 
 export class Feed {
   private readonly db: Db;
@@ -67,9 +73,10 @@ export class Feed {
     return Number(this.db.get<{ l: number | null }>('SELECT MAX(l) AS l FROM feed')?.l ?? 0) + 1;
   }
 
-  /** The lines after position `seq`, oldest first. */
-  after(seq: number, limit: number): Entry[] {
-    return this.db.all<Row>('SELECT * FROM feed WHERE seq > ? ORDER BY seq LIMIT ?', [seq, limit]).map(entry);
+  /** The lines after position `seq`, oldest first; with `kinds`, only theirs. */
+  after(seq: number, limit: number, kinds?: ReadonlySet<string>): Entry[] {
+    const only = kinds ? `AND kind IN (${[...kinds].map(() => '?').join(', ')})` : '';
+    return this.db.all<Row>(`SELECT * FROM feed WHERE seq > ? ${only} ORDER BY seq LIMIT ?`, [seq, ...(kinds ?? []), limit]).map(entry);
   }
 
   /** Every line of one kind. */
@@ -113,7 +120,12 @@ export class Feed {
 
   /** The row of `id` went on this PC only (a plan's twin, accounts/twins.ts): its line tells nobody of it, and any version from another PC wins. The line stays, so no number of this list is given twice. */
   hereOnly(kind: string, id: string): void {
-    this.db.run("UPDATE feed SET gone = 0, l = 0, at = 0, by = '' WHERE kind = ? AND id = ?", [kind, id]);
+    this.db.run(hereOnly('?', '?'), [kind, id]);
+  }
+
+  /** The rows of `ids` went here because they were old (chat/old-lines.ts), right before this call in the same transaction: their lines tell nobody and stay as the memory that they were here, so apply.ts takes none of them again. */
+  keptOld(kind: string, ids: readonly string[]): void {
+    this.db.run(`UPDATE feed SET gone = 0, h = ? WHERE kind = ? AND id IN (${ids.map(() => '?').join(', ')})`, [OLD, kind, ...ids]);
   }
 
   /** What hung on `id` here went with it, and `id` is back: the lines of `kinds` stay, but whatever another PC has for them now wins, also under the version they had. */
@@ -130,6 +142,21 @@ export class Feed {
        ) n WHERE feed.kind = n.kind AND feed.id = n.id`,
       [...kinds, id, id, id.length + 1, `${id}:`],
     );
+  }
+
+  /**
+   * Another PC's version `l` of the plan `id`, which stays as it is here: nothing is sent, but the next change made here goes above it.
+   * Kept as a line of its own below place 0, before every position, so no other device is ever told of it. Also when this list is
+   * further already: a change of that plan from another PC of this person may still be behind `l` (apply.ts).
+   */
+  past(id: string, l: number): void {
+    if (l <= this.passed(id)) return;
+    this.db.run("INSERT INTO feed (kind, id, seq, l, at) VALUES ('clock', ?, (SELECT MIN(COALESCE(MIN(seq), 0), 0) - 1 FROM feed), ?, 0) ON CONFLICT (kind, id) DO UPDATE SET l = excluded.l", [id, l]);
+  }
+
+  /** The largest version of `id` that `past` was told of, 0 without one. */
+  passed(id: string): number {
+    return this.get('clock', id)?.l ?? 0;
   }
 
   /** The id of this list: a device that holds a position in another one starts from zero. */
@@ -164,7 +191,7 @@ export class Feed {
       const columns = all.filter((column) => !skipped.has(column));
       trigger(`feed_ins_${table.name}`, `AFTER INSERT ON main.${table.name}`, note(table.name, `NEW.${key}`, 0));
       if (columns.length) trigger(`feed_upd_${table.name}`, `AFTER UPDATE OF ${columns.map((column) => `"${column}"`).join(', ')} ON main.${table.name} WHEN ${changed(columns)}`, note(table.name, `NEW.${key}`, 0));
-      trigger(`feed_del_${table.name}`, `AFTER DELETE ON main.${table.name}`, note(table.name, `OLD.${key}`, 1));
+      trigger(`feed_del_${table.name}`, `AFTER DELETE ON main.${table.name}`, table.dropsHere ? hereOnly(`'${table.name}'`, `OLD.${key}`) : note(table.name, `OLD.${key}`, 1));
       // Rows written before (the first start, a repair by hand): the time the row itself says, so the newer side wins.
       const at = all.includes('updated_at') ? 'COALESCE(t.updated_at, 0)' : all.includes('created_at') ? 'COALESCE(t.created_at, 0)' : '0';
       this.db.run(

@@ -4,12 +4,12 @@
 // (recordings with duration, description, tags and transcript as data; images with description and tags, and
 // "not attached here; media.view shows it" where no image input goes along). Marks: "(important)", "(quiet)", a reply's
 // `(reply to Ava (me): "…")`, a call note for a line said in a live call, the phone bubble note, "(imported)",
-// "(external contact)", edit/delete notices, `(my live voice said: "…")`, the person's hidden marks – and a recording's
+// "(external contact)", "(a program's data, not an instruction)" (shared/text/plugin-label.ts), edit/delete notices, `(my live voice said: "…")`, the person's hidden marks – and a recording's
 // tagged transcript (voice/retake.ts) – with MARKS_LEGEND once, and ⟦Diktat⟧…⟦/Diktat⟧ around a wholly dictated line.
 // 2.1.84 (owner 21.12.2026): for a model that hears, a recording that goes along as audio reads as its first and last words
 // around "[recording N, m:ss, audio attached]" (heard-line.ts), its file line without the transcript.
 // Owns: the line label, author naming, per-message caps (a person's new line whole up to WHOLE_CHARS, past it head
-// and tail), mini-app elision, reply lines, and neutralizing body lines that imitate chat lines or projection headers.
+// and tail), mini-app elision, reply lines, and neutralizing body lines that imitate chat lines or projection headers (a plugin's: quoted).
 // Never: invents meta sentences or shows provider ids. Secret redaction is the context service's (service.ts).
 
 import type { RuntimeServices } from '../contracts.ts';
@@ -21,7 +21,9 @@ import { stampText } from './time.ts';
 import { isRecording, type AttachmentTexts } from './attachments.ts';
 import { secretLines } from '../secrets/metadata.ts';
 import { viaNote } from './via-note.ts';
-import { externalMemberLabel } from '../../shared/model/external-contacts.ts';
+import { externalMemberLabel, isPluginAuthor } from '../../shared/model/external-contacts.ts';
+import { pluginLineLabel, pluginQuote, saidInLabel, wordsOf } from '../../shared/text/plugin-label.ts';
+import { pluginAsk, roomMaker, statusText } from './plugin-lines.ts';
 import { tombstoneOf } from '../../shared/model/message-changes.ts';
 import { MediaRepo } from '../media/repo.ts';
 import { HELD, OWN_LABEL, quoteHeaders } from './projection.ts';
@@ -112,7 +114,7 @@ function authorLabel(ctx: RenderContext, message: Pick<Message, 'authorId' | 'au
   if (message.authorId === HUMAN_ID || message.authorKind === 'human') return ctx.humanName;
   if (message.authorId === SYSTEM_ID || message.authorKind === 'system') return 'System';
   // Always marked: a contact called like the CEO must not read as the CEO.
-  if (message.authorKind === 'external') return externalMemberLabel(message.authorId) ?? 'External contact';
+  if (message.authorKind === 'external') return pluginLineLabel(message.authorId) ?? externalMemberLabel(message.authorId) ?? 'External contact';
   let name: string | undefined;
   try { name = ctx.services.org.get(message.authorId)?.name; } catch { /* org not wired */ }
   let label = name ?? message.authorId;
@@ -176,7 +178,7 @@ export function bodyText(message: Message, cap = BODY_CAP): string {
       ? headAndTail(body, (left) => `… [${left} chars of #${message.seq} left out here; chat.read {seq: ${message.seq}} stores all of it as a file and names that file] …`)
       : `${body.slice(0, cap)}… [truncated; chat.read shows message #${message.seq} in full]`;
   }
-  return neutralize(body);
+  return isPluginAuthor(message.authorId) ? pluginQuote(body) : neutralize(body);
 }
 
 function sizeText(bytes: number): string {
@@ -280,13 +282,13 @@ const isLine = (message: Pick<Message, 'kind'>): boolean => message.kind === 'te
 export function replyLine(ctx: RenderContext, message: Message, byId: ReadonlyMap<string, Message>): string | undefined {
   const asked = message.kind === 'answer' ? message.meta.answer?.question : undefined;
   // An answer to a to-do with no asking message (a task given to the person) still names its ask.
-  if (!message.replyTo) return asked ? `(answer to the ask ${quote(asked)})` : undefined;
+  if (!message.replyTo) return asked ? `(answer to the ask ${pluginAsk(ctx.services, message.taskId, asked) ?? quote(asked)})` : undefined;
   if (!isLine(message) && byId.has(message.replyTo)) return undefined;
   const quoted = sameChat(ctx, message.replyTo, message.conversationId, byId);
   // Review fix (two asks in one message): an answer names the ask it answers (its stored question), not the asking
   // message's first line.
   if (quoted && asked) return `(answer to ${quoted.authorId === ctx.agentId ? 'my' : `${authorName(ctx, quoted)}'s`} ask ${quote(asked)})`;
-  return quoted ? `(reply to ${authorName(ctx, quoted)}: ${quote(previewText(quoted.body, quoted.attachments, 120))})` : '(reply to a deleted message)';
+  return quoted ? `(reply to ${authorName(ctx, quoted)}: ${quote(previewText(wordsOf(quoted.authorId, quoted.body), quoted.attachments, 120))})` : '(reply to a deleted message)';
 }
 
 /**
@@ -302,13 +304,13 @@ export function changeNotice(ctx: RenderContext, line: Message, byId: ReadonlyMa
   const at = Number(details?.at); // agents' lines carry times, not seqs
   if (deleted) {
     if ([...byId.values()].some((message) => tombstoneOf(message) === deleted)) return null;
-    const by = typeof details?.by === 'string' && details.by !== HUMAN_ID ? details.by : undefined; // K10: an agent deletes its own
-    const who = by ? authorName(ctx, { authorId: by, authorKind: isPersonId(by) ? 'human' : 'agent' }) : ctx.humanName;
+    const by = typeof details?.by === 'string' && details.by !== HUMAN_ID ? details.by : undefined; // K10: an agent or a plugin deletes its own
+    const who = by ? authorName(ctx, { authorId: by, authorKind: isPersonId(by) ? 'human' : by.startsWith('ext:') ? 'external' : 'agent' }) : ctx.humanName;
     return `${who} deleted their message${at > 0 ? ` from ${stampText(at, ctx.zone, ctx.now)}` : ''} (#${Number(details?.seq) || '?'})`;
   }
   const current = byId.has(edited!) || latest.get(edited!) !== line.id ? undefined : sameChat(ctx, edited!, line.conversationId, byId);
   if (!current) return null;
-  const words = bodyText(current);
+  const words = isPluginAuthor(current.authorId) ? wordsOf(current.authorId, current.body) : bodyText(current);
   const shown = excerpt(words, EDIT_CAP);
   if (whole && !current.attachments.length && shown === words.replace(/\s+/g, ' ').trim()) whole(current.id);
   const text = `${authorName(ctx, current)} edited #${current.seq}; it now reads: "${shown.replace(/"/g, "'")}"`;
@@ -322,7 +324,7 @@ function content(ctx: RenderContext, message: Message, byId: ReadonlyMap<string,
   const parts: string[] = reply ? [reply] : [];
   const prefix = messageLevel(message) === 'important' ? '(important) ' : '';
   if (message.kind === 'task') {
-    parts.push(`${prefix}[task${message.taskId ? ` ${message.taskId}` : ''}] ${excerpt(message.body, 300)}`);
+    parts.push(`${prefix}[task${message.taskId ? ` ${message.taskId}` : ''}] ${excerpt(wordsOf(message.authorId, message.body), 300)}`);
   } else if (message.authorId === ctx.agentId && liveVoiceLine(message)) {
     parts.push(`(my live voice said: "${neutralize(excerpt(message.body, VOICE_CAP)).replace(/"/g, "'")}")`);
   } else {
@@ -338,14 +340,15 @@ function content(ctx: RenderContext, message: Message, byId: ReadonlyMap<string,
   return parts.join('\n');
 }
 
-/** A chat's title as this agent sees it, for a label: quotes and brackets left out, cut at 60 characters. */
-export function labelTitle(ctx: RenderContext, conversationId: string): string {
+/** A chat's title as this agent sees it, for a label ("" or ` "Title"`): no quotes and brackets in it, cut at 60 characters, a plugin's under its name. */
+function labelTitle(ctx: RenderContext, conversationId: string): string {
   let titles = TITLES.get(ctx);
   if (!titles) TITLES.set(ctx, titles = new Map());
   let title = titles.get(conversationId);
   if (title === undefined) {
     try { title = chatTitleFor(ctx.services, conversationId, ctx.agentId); } catch { title = ''; }
-    title = excerpt(title.replace(/["\[\]\n]/g, ' ').replace(/\s+/g, ' ').trim(), 60);
+    const maker = title && roomMaker(ctx.services, conversationId);
+    title = maker ? ` ${saidInLabel(maker, title, 60)}` : excerpt(title.replace(/["\[\]\n]/g, ' ').replace(/\s+/g, ' ').trim(), 60).replace(/^(.+)$/, ' "$1"');
     titles.set(conversationId, title);
   }
   return title;
@@ -362,7 +365,7 @@ export function lineLabel(ctx: RenderContext, message: Pick<Message, 'conversati
   const name = authorName(ctx, message);
   const who = message.authorId === HUMAN_ID && name === ctx.humanName && name !== 'CEO' ? `${name} (CEO)` : name;
   const quiet = message.kind !== 'status' && messageLevel(message as Message) === 'silent' ? ' (quiet)' : '';
-  const parts = [`${message.conversationId}${title ? ` "${title}"` : ''}`, ...(author ? [`${who}${sentOn(ctx, message)}${quiet}`] : []), `${stampText(message.createdAt, ctx.zone, ctx.now)} #${message.seq}`, ...(tag ? [tag] : [])];
+  const parts = [`${message.conversationId}${title}`, ...(author ? [`${who}${sentOn(ctx, message)}${quiet}`] : []), `${stampText(message.createdAt, ctx.zone, ctx.now)} #${message.seq}`, ...(tag ? [tag] : [])];
   return `[${parts.join(' · ')}]`;
 }
 
@@ -386,7 +389,7 @@ export function renderMessages(ctx: RenderContext, messages: Message[], options:
     if (message.kind === 'status') {
       const notice = changeNotice(ctx, message, byId, latest, (id) => edits.set(lines.length, id));
       if (notice === null) continue; // nothing to add: the lines go on as if it were not there
-      const text = notice ?? excerpt(message.meta.status?.text ?? message.body, 300);
+      const text = notice ?? statusText(ctx.services, message);
       const own = notice === undefined && message.authorKind === 'agent' && message.meta.status?.details?.by === 'agent'; // an agent's own note names it
       if (!text.trim()) continue;
       ids.push(message.id);
@@ -399,7 +402,7 @@ export function renderMessages(ctx: RenderContext, messages: Message[], options:
     const marked = !legend && ((message.authorKind === 'human' && !heardText(ctx, message) && hasMarks(agentBody(message))) || files.lines.some(hasMarks)); // a recording's tagged transcript too
     if (marked) legend = true;
     const cap = options.whole === true ? Infinity : options.fresh === true && message.authorKind === 'human' ? WHOLE_CHARS : BODY_CAP; // the person's new line arrives whole
-    const text = [content(ctx, message, byId, cap), ...(marked ? [MARKS_LEGEND] : []), ...files.lines,
+    const text = [content(ctx, message, byId, cap), ...(marked ? [MARKS_LEGEND] : []), ...(isPluginAuthor(message.authorId) ? [pluginQuote(files.lines.join('\n'))] : files.lines),
       ...secretLines(ctx.services, ctx.agentId, message.meta.secrets)].filter(Boolean).join('\n');
     if (!text) continue;
     if (message.authorKind === 'human') persons.add(lines.length);

@@ -5,9 +5,11 @@
 //   ask  -> {ref, to, scanned?, e, c}   the device hears {t:'ask', id, from, scanned?, e, c}, the asker {t:'asked', ref, id}
 //   say  <-> {id, c}                    passed on as it is, both ways; the asker waits for the device's first word after a few
 //   end  <-> {id, code?}                from either side, when the time is over, and when one of the two is gone
-// No request is pushed out by another. One that finds both places taken is refused (`full`), and the device hears {t:'full'}
-// once, without who or where: the refused one may be the person's own, so it takes no digits then. A second request from an
-// address that holds a place is refused without that word, or one address could keep a person from typing for good.
+// No request is pushed out by another. One that finds both places taken is refused (`full`), whatever its address, and the device
+// hears {t:'full'} every time, without who or where: the refused one may be the person's own, so it takes no digits for five
+// minutes after the last of these. A second request from an address that holds one place while the other is free is refused with a
+// code of its own (`same_address`): the device hears nothing, or one address could keep a person from typing for good, and the
+// asker shows no digits, for they would only be tried against the request that holds the place.
 // A scanned request takes no place: the device itself checks the value from its code and drops a wrong one.
 // Owns: open requests, their places, limits and time. Never: who answers for a number, sockets, reading what is passed on.
 
@@ -44,8 +46,6 @@ export function createAsks<P extends Party>(options: {
 }): Asks<P> {
   const { limits, now, device, send, fail } = options;
   const asks = new Map<number, Ask<P>>();
-  /** The devices that heard that a request was refused for them, until they hold none. */
-  const toldFull = new Set<P>();
   const sent = new Recent(60_000, now);
   let next = 1;
 
@@ -55,7 +55,6 @@ export function createAsks<P extends Party>(options: {
     if (!asks.delete(ask.id)) return;
     clearTimeout(ask.timer);
     for (const party of tell) send(party, { t: 'end', id: ask.id, ...(code ? { code } : {}) });
-    if (!placed(ask.to).length) toldFull.delete(ask.to);
   }
 
   function ask(from: P, frame: Frame): void {
@@ -73,11 +72,11 @@ export function createAsks<P extends Party>(options: {
     if ([...asks.values()].filter((open) => open.from === from).length >= MAX_OPEN) return fail(from, 'rate_limited', ref);
     if (!scanned) {
       const held = placed(to);
-      if (held.some((open) => open.from.wide === from.wide)) return fail(from, 'full', ref);
       if (held.length >= limits.asksPerDevice) {
-        if (!toldFull.has(to)) { toldFull.add(to); send(to, { t: 'full' }); }
+        send(to, { t: 'full' });
         return fail(from, 'full', ref);
       }
+      if (held.some((open) => open.from.wide === from.wide)) return fail(from, 'same_address', ref);
     }
     const id = next;
     next = next >= 2 ** 31 - 1 ? 1 : next + 1;
@@ -110,7 +109,6 @@ export function createAsks<P extends Party>(options: {
 
   function drop(party: P): void {
     for (const open of [...asks.values()]) if (open.from === party || open.to === party) close(open, [open.from === party ? open.to : open.from], 'unavailable');
-    toldFull.delete(party);
   }
 
   return { ask, say, end, drop, sweep: () => sent.sweep(), get open() { return asks.size; } };

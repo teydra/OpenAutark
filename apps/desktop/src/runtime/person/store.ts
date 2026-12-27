@@ -65,12 +65,12 @@ export class PersonStore {
       const { now, next } = looked.is === 'here' ? looked.snapshot : {};
       const mark = await this.#deps.mark?.();
       const own = now && await openedKey(now, seal, mark);
-      const silent = typeof own === 'string';
-      if (silent && !anew) { lock.release(); return own; }
+      const silent = typeof own === 'string' ? own : undefined;
+      if (silent && !anew) { lock.release(); return silent; }
       const other = next && await openedKey(next, seal, mark);
       if (other === 'sealed' && waits) { lock.release(); return other; }
       return new Speaker({ record: this.#record, lock, seal, clock, mark }, {
-        now: silent ? undefined : own,
+        now: typeof own === 'string' ? undefined : own,
         next: typeof other === 'string' ? undefined : other, // one that does not open here is as good as none: the next join makes a new one
         silent,
       });

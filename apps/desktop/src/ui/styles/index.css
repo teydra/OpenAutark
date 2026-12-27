@@ -19,6 +19,7 @@
 @import "./composer.css";
 @import "./held-step.css"; /* the held step card above the composer */
 @import "./pc-off.css"; /* an agent's PC is off: the person's one-click move */
+@import "./keep-messages.css"; /* how long a chat's messages stay: the orange bar and the line at its top */
 @import "./ask-task-row.css"; /* rebuild B item 6: the task chip under an ask */
 @import "./markdown.css"; /* B-081: Markdown typography, split from blocks.css */
 @import "./blocks.css";
@@ -62,3 +63,4 @@
 @import "./remote.css";
 @import "./repair.css"; /* the start notice when a start could not open the company (D2, 20.12.2026) */
 @import "./skill-editor.css"; /* Settings › Skills, a copy's text on the phone (SkillView.tsx) */
+@import "./plugins.css"; /* a plugin's dashboard, its icon in the bar and the ways to one (ui/plugins) */

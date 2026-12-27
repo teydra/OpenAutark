@@ -1,10 +1,10 @@
 // Builds the app into ./app with esbuild (one bundle per process).
 //   node scripts/build.mjs            all targets
-//   node scripts/build.mjs --only ui  one target (main, preload, runtime, cli, wf, meet, sleeper, relay, ui)
+//   node scripts/build.mjs --only ui  one target (main, preload, runtime, cli, wf, meet, sleeper, relay, pluginhost, ui)
 //   node scripts/build.mjs --dev      inline sourcemaps, no minify
 //   node scripts/build.mjs --release  require the Google Desktop OAuth build inputs, read the published text feed's serial
 // Output layout (loaded by Electron and electron-builder):
-//   app/main.cjs  app/preload.cjs  app/local-users.cjs  app/meeting.cjs  app/site.cjs  app/runtime.mjs  app/runtime-cli.mjs  app/wf.mjs  app/meet.mjs  app/sleeper.mjs  app/relay.mjs  app/ui/**
+//   app/main.cjs  app/preload.cjs  app/local-users.cjs  app/meeting.cjs  app/site.cjs  app/runtime.mjs  app/runtime-cli.mjs  app/wf.mjs  app/meet.mjs  app/sleeper.mjs  app/relay.mjs  app/plugin-host.mjs  app/ui/**
 
 import { build } from './esbuild-api.mjs'; // native esbuild, or esbuild-wasm where Windows blocks esbuild.exe
 import { cp, mkdir, rm, writeFile, readFile } from 'node:fs/promises';
@@ -101,6 +101,8 @@ const targets = {
   sleeper: () => build({ ...common, entryPoints: ['src/runtime/devices/sleeper-main.ts'], outfile: 'app/sleeper.mjs', platform: 'node', format: 'esm', target: 'node24', banner: esmBanner }),
   // 22.12.2026: the meeting relay – a process of its own while a meeting runs through this PC (runtime/calls/relay).
   relay: () => build({ ...common, entryPoints: ['src/runtime/calls/relay/relay-main.ts'], outfile: 'app/relay.mjs', platform: 'node', format: 'esm', target: 'node24', banner: esmBanner }),
+  // 25.12.2026: the program a plugin's own code runs in, one process for each plugin that has code (runtime/plugins/host).
+  pluginhost: () => build({ ...common, entryPoints: ['src/runtime/plugins/host/host-main.ts'], outfile: 'app/plugin-host.mjs', platform: 'node', format: 'esm', target: 'node24', banner: esmBanner }),
   ui: async () => {
     const uiOutput = iosStore ? 'app/ios-store-ui' : 'app/ui';
     // Store assets must not pick up a regular build's stale receiver-bearing chunks.
@@ -143,6 +145,9 @@ const targets = {
   meetingbridge: () => build({ ...common, entryPoints: ['src/ui/meeting/bridge-page.ts'], outfile: 'app/meeting-bridge-page.js', platform: 'browser', format: 'iife', target: 'chrome140' }),
   // 22.12.2026: the page that sends what an agent shows in a call (main/picture-window.ts reads it as wf-file://call-picture/page.js).
   callpicture: () => build({ ...common, entryPoints: ['src/ui/meeting/picture-page.ts'], outfile: 'app/call-picture-page.js', platform: 'browser', format: 'iife', target: 'chrome140' }),
+  // 25.12.2026: the page a plugin's dashboard is drawn in for plugins.look (main/plugin-look.ts gives it as page.js), with the app's own frame.
+  // Diagrams belong to the mini-tools in a chat, whose code comes with that frame: a dashboard's frame never loads them.
+  pluginlook: () => build({ ...common, entryPoints: ['src/ui/plugins/look-page.tsx'], outfile: 'app/plugin-look-page.js', platform: 'browser', format: 'iife', target: 'chrome140', external: ['mermaid'], jsx: 'automatic', jsxImportSource: 'preact', loader: { '.svg': 'text' } }),
 };
 
 const names = only ? only.split(',') : Object.keys(targets);

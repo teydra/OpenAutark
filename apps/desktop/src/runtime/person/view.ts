@@ -4,12 +4,31 @@
 
 import { fallsWith, idOf, noticeFor, standingOf, type Entries } from '../../shared/person/index.ts';
 import type { MyDevice, MyId, MyIdFalls, MyIdNews } from '../../shared/model/my-id.ts';
+import type { DeskState } from './join/desk.ts';
+import type { Joining } from './joining.ts';
 import { entryId } from './line.ts';
 import type { Look } from './look.ts';
 import type { Card, Notes } from './notes.ts';
 
 type Kept = ReturnType<Notes['read']>;
 const MAX_NEWS = 20;
+
+/** Only the local window sees the request handle or the digits. Another process can report a request until its notice expires. */
+export function joinViewOf(local: Joining, window: boolean, elsewhere: boolean, kept: Kept, now: number): Pick<MyId, 'asking' | 'quiet' | 'joining'> {
+  const there = kept.asking && kept.asking.until > now ? kept.asking : undefined;
+  const asking: DeskState | undefined = elsewhere ? there : local.asking;
+  const entry = window && !elsewhere ? local.entry : undefined;
+  const state = local.run.state();
+  const { digits, ...joining } = state ?? {};
+  return {
+    ...(asking ? { asking: {
+      count: asking.count, kind: asking.kind, until: asking.until, ...(entry ? { entry } : {}),
+      ...(asking.scanned ? { scanned: true } : {}), ...(asking.full ? { full: true } : {}),
+    } } : {}),
+    ...(local.quiet ? { quiet: true } : {}),
+    ...(state ? { joining: { ...joining, ...(digits && window ? { digits } : {}) } } : {}),
+  };
+}
 
 export interface Seen {
   look: Look;

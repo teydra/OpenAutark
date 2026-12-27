@@ -2,7 +2,7 @@
 // everyone in this chat, or switch to calling anyone from the whole system"): the call sheet's words and choices as plain
 // functions – who it offers (the chat's members, or with Whole system every agent and person of the company, agents
 // first, a search over both), the main button's label (1:1 "Call Ava", group "Call everyone here", picked "Call 2",
-// whole system "Call everyone"), the Luna line, what calls.start gets (scope: none for this chat, pick, system) and the engine line ("ChatGPT Live · your plan · unofficial", "GPT-Live · API key · ~$0.05/min"), and what a row of "+ Add" does in a running call.
+// whole system "Call everyone"), the Luna line, what calls.start gets (scope: none for this chat, pick, system) and the engine line ("ChatGPT Live · your plan", "GPT-Live · API key · ~$0.05/min"), and what a row of "+ Add" does in a running call.
 // Owns: these rules. Never: reads stores, renders, calls the runtime (CallSheet.tsx does).
 
 import type { CallLiveState, CallScope, VoiceEngineId, VoiceEngineOffer } from '../../shared/model/call-live.ts';
@@ -105,11 +105,10 @@ function usd(value: number): string {
   return `$${value < 0.1 ? value.toFixed(2) : value.toFixed(2).replace(/0$/, '')}`;
 }
 
-/** The engine line: its label, the price for an API engine, "unofficial" where it is (every place that shows it says so). */
-export function engineLabel(offer: Pick<VoiceEngineOffer, 'label' | 'paid' | 'perMinuteUsd' | 'unofficial'>): string {
+/** The engine line: its label, the price for an API engine. */
+export function engineLabel(offer: Pick<VoiceEngineOffer, 'label' | 'paid' | 'perMinuteUsd'>): string {
   const parts = [offer.label];
   if (offer.paid === 'api' && offer.perMinuteUsd !== undefined) parts.push(`~${usd(offer.perMinuteUsd)}/min`);
-  if (offer.unofficial) parts.push('unofficial');
   return parts.join(' · ');
 }
 

@@ -14,6 +14,7 @@ import { createRequire } from 'node:module';
 import os from 'node:os';
 import path from 'node:path';
 import { PassThrough } from 'node:stream';
+import { appStart } from '../../../src/host/linux-screen.ts';
 import { authorizeDebInstall, canInstallDeb, DEB_HELPER, DEB_POLICY, debSelfUpdate, PKEXEC, refusal } from '../../../src/main/updates/deb-self-update.ts';
 import type { HelperLaunch } from '../../../src/main/updates/install-helper.ts';
 import { InstallRefused, type Updater } from '../../../src/main/updates/updater.ts';
@@ -250,7 +251,7 @@ test('a package installed meanwhile needs no password, only the restart – of t
   });
   await (await updater.authorizeInstall!('0.3.0')).run();
   updater.quitAndInstall(true, true);
-  assert.deepEqual(launches[0]!.args.slice(3), ['42', '/opt/Autark/autark', '--updated', '--company=company-2']);
+  assert.deepEqual(launches[0]!.args.slice(3), ['42', ...appStart('/opt/Autark/autark', ['--updated', '--company=company-2'], 'linux').flat()]);
   assert.equal(quits.length, 1);
   await assert.rejects(updater.authorizeInstall!('0.4.0'), refused('redownload'), 'a newer one without a downloaded file');
 });

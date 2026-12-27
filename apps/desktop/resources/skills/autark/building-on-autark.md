@@ -3,14 +3,14 @@ description: "I open this before I build a view, script, bridge or integration o
 ---
 
 <!--
-minApp: 0.3.76-beta.9
+minApp: 0.3.76-beta.10
 -->
 
 # Building on this app
 
-The app has no plugin system because it needs none: its data are plain files and everything its window can do is one
-RPC call. A new channel, a dashboard or a nightly report is a small script or page on these same surfaces. `<data>` is
-the folder of `runtime.json`; its `README.md` maps every entry.
+The app's data are plain files and everything its window can do is one RPC call, so a new channel, a bridge or a nightly
+report is a small script on these same surfaces. A dashboard or a start page, on PC, phone and in the browser, is a plugin: a
+folder in `<data>/plugins`, page `autark/plugins`. `<data>` is the folder of `runtime.json`; its `README.md` maps every entry.
 
 ## Calling the app
 `runtime.json` holds `{port, token}` while the app runs. `POST http://127.0.0.1:<port>/rpc` with
@@ -96,7 +96,8 @@ tab. Editing it reloads the open tab; deleting it removes it. It runs in a frame
 - The frame loads and fetches what it likes, so a chart library from a CDN works, and so does an API that allows other
   origins (the frame's own is opaque). `wf.open(url)` opens a link in a tab of the same area; like every `wf.open…` it rejects with
   the reason when it cannot. A plain `<a href>` stays where it is and an inner frame shows no website, so a site goes in a tab.
-- `side-tabs.json` can open one: `{"id":"page:<name>","panel":"page","name":"<name>"}`. Pages are for the desktop window.
+- `side-tabs.json` can open one: `{"id":"page:<name>","panel":"page","name":"<name>"}`. Pages are for the desktop window;
+  what the person wants on the phone too, or first thing in the morning, is a dashboard (`autark/plugins`).
 
 I check a new page by opening it and looking at a screenshot, then tell the person where it is.
 
