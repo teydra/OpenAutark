@@ -12,7 +12,7 @@ import type { MenuSection } from '../lib/popover.tsx';
 import { confirm } from '../lib/dialog.tsx';
 import { devices } from '../lib/devices.ts';
 import { rpc } from '../lib/rpc.ts';
-import { go, navigate, personRemoved, route } from '../lib/router.ts';
+import { go, leaveGone, personRemoved, route, teamDirectory } from '../lib/router.ts';
 import { can } from '../lib/session.ts';
 import { allAgents, isMobile, upsertById } from '../lib/store.ts';
 import { dropPerson, upsertPerson } from '../lib/people.ts';
@@ -31,7 +31,7 @@ async function archiveAgent(agent: Agent): Promise<void> {
     await rpc.call('agents.archive', { id: agent.id });
     upsertById(allAgents, { ...agent, archivedAt: Date.now() }); // archived at once; its 'agent.upserted' brings the PC's row
     const current = route.value;
-    if (current.view === 'team' && current.agentId === agent.id) navigate({ view: 'settings', section: 'team' }, { replace: true });
+    if (current.view === 'team' && current.agentId === agent.id) leaveGone(teamDirectory(), (at) => at.view === 'team' && at.agentId === agent.id);
   } catch (error) {
     toastError(error, 'Could not archive');
   }
