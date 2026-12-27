@@ -5,6 +5,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { test, type TestContext } from 'node:test';
 import { commitStop, followMarkAt } from '../../../src/host/company-loading.ts';
+import { USER_HOME_FILE, writeHome } from '../../../src/host/user-home.ts';
 import { b64url, generateEd25519, rawPublic, signEd25519 } from '../../../src/runtime/devices/keys.ts';
 import { askOk, type Load } from '../../../src/runtime/person/companies/ask.ts';
 import { Tap } from '../../../src/runtime/person/companies/tap.ts';
@@ -28,7 +29,7 @@ type Reply = 'yes' | 'silent' | 'wrong' | 'dropped' | 'removed' | 'below' | 'acc
 function rig(t: TestContext, replies: Reply[], named = true) {
   const at = root(t);
   const dir = folder(at, 'company-home', ANNA);
-  fs.writeFileSync(path.join(dir, 'user-home.json'), '{}');
+  writeHome(dir, { user: ANNA });
   fs.rmSync(path.join(dir, 'settings.json'));
   fs.mkdirSync(path.dirname(profileFile(at.dir, ANNA)), { recursive: true });
   if (named) fs.writeFileSync(profileFile(at.dir, ANNA), JSON.stringify({ id: ANNA, name: 'Anna' }));
@@ -42,7 +43,7 @@ function rig(t: TestContext, replies: Reply[], named = true) {
   const state = {
     receipts: 0, now: Date.now(), held: 0, joined: 0, offered: 2, trusted: true, blocked: false,
     wrongFolder: false, wrongTicket: false, wrongHalf: false, stopRemoval: false, other: false,
-    nonce: 'n'.repeat(22), current: '', ticket: '', full: 0,
+    nonce: 'n'.repeat(22), current: '', ticket: '', full: 0, busy: 0,
     /** Runs while the answer is on its way. */
     meanwhile: undefined as (() => void) | undefined,
   };
@@ -112,7 +113,10 @@ function rig(t: TestContext, replies: Reply[], named = true) {
   const newTap = () => new Tap({
     follow, person: ANNA, myId: myId as never,
     own: { on, trusts: (peer) => state.trusted && peers.some(({ key }) => key === peer) },
-    store: { look: () => ({ me: me.key, is: 'in' }) as never },
+    store: { look: () => {
+      if (state.busy) { state.busy--; throw new Error('busy'); }
+      return { me: me.key, is: 'in' } as never;
+    } },
     timers: { set: (fn) => { timers.add(fn); return fn; }, clear: (fn) => { timers.delete(fn as () => void); } },
     now: () => state.now, companies: { holders: () => peers.slice(0, state.offered), theirs: () => state.nonce },
   });
@@ -218,9 +222,23 @@ test('a line at its pace: the receipt follows, a few times, and only while the d
   }
 });
 
-test('a company with no name for its person is no home: nothing is made from it', async (t) => {
+test('the record is busy: the receipt is tried again, four times at most', async (t) => {
+  for (const [busy, receipts, left] of [[1, 1, 0], [9, 0, 6]]) {
+    const { load, state, tick } = rig(t, ['yes']);
+    state.full = 1;
+    await load();
+    state.busy = busy;
+    for (let i = 0; i < 6; i++) tick(300);
+    assert.deepEqual([state.receipts, state.busy], [receipts, left]);
+  }
+});
+
+const marks = { none: undefined, empty: '{}', cut: '{"version":1,"us', newer: JSON.stringify({ version: 2, user: ANNA }), 'another user': JSON.stringify({ version: 1, user: BEN }) };
+for (const [what, mark] of Object.entries(marks)) test('a company with no name for its person is no home, mark: ' + what + '. Nothing is made from it', async (t) => {
   const { load, asks, state, dir } = rig(t, ['yes'], false);
-  fs.rmSync(path.join(dir, 'user-home.json'));
+  const file = path.join(dir, USER_HOME_FILE);
+  if (mark === undefined) fs.rmSync(file);
+  else fs.writeFileSync(file, mark);
   await assert.rejects(load());
   assert.equal(asks.length, 0);
   assert.equal(state.joined, 0);

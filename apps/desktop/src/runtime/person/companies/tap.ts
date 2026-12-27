@@ -126,7 +126,7 @@ export class Tap {
         };
         try {
           const id = await followCompany({ ...follow, left, tap }, holder, key);
-          try { answer.taken?.(); } catch { /* the company is already here */ }
+          answer.taken?.();
           return { ok: true, id, ...(loadingOf(companyFolder(app, id)!) ? { loading: true } : {}) };
         } catch (error) {
           if (!current() || (error instanceof WorkforceError && error.details?.stopped)) throw error;
@@ -183,8 +183,9 @@ export class Tap {
     // The line may be at its pace for a moment. Without this word the holder tells nobody who added the company.
     let tries = 4;
     const taken = answer.taken = () => {
-      if (!current() || nonce !== companies.theirs(holder) || links.send(holder, 'load.taken', { id: request }) || !--tries) return;
-      timers.set(taken, 300);
+      try { if (!current() || nonce !== companies.theirs(holder) || links.send(holder, 'load.taken', { id: request })) return; }
+      catch { /* the record is busy, and the company is already here: the next try asks again */ }
+      if (--tries) timers.set(taken, 300);
     };
     return reply;
   }
