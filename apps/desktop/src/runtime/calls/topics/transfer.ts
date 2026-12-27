@@ -7,7 +7,7 @@ import { randomUUID } from 'node:crypto';
 import { SYSTEM_ID } from '../../../shared/ids.ts';
 import { callHolder, callState, type CallRecord } from '../../../shared/model/call.ts';
 import type { Message } from '../../../shared/model/chat.ts';
-import { roomEntry } from '../../../shared/model/room-topics.ts';
+import { canMatchRoom, roomEntry } from '../../../shared/model/room-topics.ts';
 import type { RuntimeServices } from '../../contracts.ts';
 import type { DeviceMesh } from '../../devices/mesh.ts';
 import { DevicesRepo } from '../../devices/repo.ts';
@@ -16,6 +16,7 @@ import type { CallLog } from '../call-log.ts';
 import { personOfPc, quiet, thisPc } from '../call-row.ts';
 import { callHub } from '../live/hub-of.ts';
 import { granted, grantRoom, roomStarter } from './admission.ts';
+import { alreadyOffered, holdOffers, skipPriorOffers } from './offers.ts';
 import { roomRoster } from './roster.ts';
 
 const METHOD = 'calls.roomTransfer';
@@ -44,10 +45,11 @@ export function prepareTransfer(s: RuntimeServices, row: Message, prior: CallRec
     if (!from || !person || from === next.pc || !system(row) || !active(s, prior)
       || roomStarter(next) !== person || next.pc !== thisPc(s) || !sameOwner(s, from, person)) return;
     const room = s.chats.get(chat);
-    if (!room?.chatRef || roomEntry(room) !== 'ask') return;
-    const nonce = randomUUID();
+    if (!room?.chatRef || (roomEntry(room) !== 'ask' && !canMatchRoom(room.settings))) return;
+    const nonce = randomUUID(), until = s.clock.now() + 15_000;
+    if (canMatchRoom(room.settings)) holdOffers(s, prior.id, until);
     takes.set(prior.id, { chat, ref: room.chatRef, from, person, nonce, holder: callHolder(next),
-      at: prior.startedAt, until: s.clock.now() + 15_000 });
+      at: prior.startedAt, until });
     next.roomTake = nonce;
   }, undefined);
 }
@@ -60,7 +62,7 @@ export function sendTransfer(s: RuntimeServices, row: Message, next: CallRecord,
     if (!to || syncedFrom.get(row) !== to || !system(row) || !active(s, next) || roomStarter(next) !== person
       || !sameOwner(s, to, person) || typeof next.roomTake !== 'string' || next.roomTake.length !== 36) return;
     const room = s.chats.get(chat), live = callHub(s)?.state(call);
-    if (!room?.chatRef || roomEntry(room) !== 'ask' || live?.conversationId !== chat || live.state !== 'running'
+    if (!room?.chatRef || live?.conversationId !== chat || live.state !== 'running'
       || live.startedAt !== next.startedAt) return;
     const roster = roomRoster(s, chat, undefined, { admission: true });
     if (!roster.some(r => r.kind === 'person' && r.id === person)) return;
@@ -69,9 +71,11 @@ export function sendTransfer(s: RuntimeServices, row: Message, next: CallRecord,
     for (const { agentId: id, role } of live.agents) {
       if ((role === 'in' || role === 'listening') && allowed.has(id) && granted(s, chat, call, 'agent', id)) seats.push({ id, role });
     }
-    if (!seats.length) return;
+    if (roomEntry(room) !== 'ask') seats.length = 0;
+    const seen = canMatchRoom(room.settings) ? alreadyOffered(s, call, roster) : [];
+    if (!seats.length && !seen.length) return;
     seats.sort((a, b) => Number(b.id === live.lead) - Number(a.id === live.lead));
-    const note = { call, ref: room.chatRef, nonce: next.roomTake, seats };
+    const note = { call, ref: room.chatRef, nonce: next.roomTake, seats, ...(seen.length ? { seen } : {}) };
     void s.devices.call(to, METHOD, note, AbortSignal.timeout(4_000), 4_000).catch(() => undefined);
   }, undefined);
 }
@@ -84,7 +88,7 @@ export function registerTransferPeer(s: RuntimeServices, log: CallLog): void {
   log.onEnd((_, call) => takes.delete(call));
   mesh.register(METHOD, async (params, from, signal) => {
     try {
-      const { call, ref, nonce, seats } = (params ?? {}) as Record<string, unknown>;
+      const { call, ref, nonce, seats, seen } = (params ?? {}) as Record<string, unknown>;
       if (signal.aborted || typeof call !== 'string' || !Array.isArray(seats) || seats.length > 256) return null;
       const take = takes.get(call);
       if (!take || take.from !== from || take.nonce !== nonce || take.ref !== ref) return null;
@@ -95,10 +99,12 @@ export function registerTransferPeer(s: RuntimeServices, log: CallLog): void {
         || roomStarter(row) !== person || row.pc !== thisPc(s) || !sameOwner(s, from, person)
         || log.holder(call) !== holder || callHolder(row) !== holder || s.clock.now() >= until
         || !log.live(chat, call, row.participant.slice('device:'.length))
-        || !room || room.chatRef !== ref || roomEntry(room) !== 'ask' || !hub
+        || !room || room.chatRef !== ref || !hub
         || live?.conversationId !== chat || live.startedAt !== at || live.state !== 'running') return null;
       const roster = roomRoster(s, chat, undefined, { admission: true });
       if (!roster.some(r => r.kind === 'person' && r.id === person)) return null;
+      if (canMatchRoom(room.settings)) skipPriorOffers(s, call, roster, seen);
+      if (roomEntry(room) !== 'ask') return null;
       const allowed = new Set(roster.filter(r => r.kind === 'agent').map(r => r.id));
       for (const seat of seats) {
         const { id, role } = seat ?? {};

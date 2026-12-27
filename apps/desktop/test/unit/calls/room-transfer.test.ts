@@ -7,12 +7,12 @@ import { callRowId, ownerPersonId, writeCallRow } from '../../../src/runtime/cal
 import { callHub } from '../../../src/runtime/calls/live/hub-of.ts';
 import { granted, grantRoom } from '../../../src/runtime/calls/topics/admission.ts';
 import { peerReply, peerTopic } from '../../../src/runtime/calls/topics/peer.ts';
-import { requestRoom, topicFor } from '../../../src/runtime/calls/topics/room.ts';
+import { flushRoomSpeech, replyFor, requestRoom, roomSpeech, topicFor } from '../../../src/runtime/calls/topics/room.ts';
 import { createCalls, stopCalls } from '../../../src/runtime/calls/wiring.ts';
 import { DevicesRepo } from '../../../src/runtime/devices/repo.ts';
 import type { PeerHandler } from '../../../src/runtime/devices/rpc-peer.ts';
 import { readRow, TABLE } from '../../../src/runtime/devices/sync/tables.ts';
-import { createNumbers } from '../../../src/runtime/numbers/index.ts';
+import { createNumbers, giveUser } from '../../../src/runtime/numbers/index.ts';
 import { AgentRepo } from '../../../src/runtime/store/agents.ts';
 import { agent, FakeTimers } from '../chat/harness.ts';
 import { rpcFixture } from '../rpc/s1-helpers.ts';
@@ -20,7 +20,7 @@ import { rpcFixture } from '../rpc/s1-helpers.ts';
 const chat = 'ch_transfer', ada = 'ag_ada', ben = 'ag_ben', kim = 'ag_kim';
 const desk = 'dev_desk', laptop = 'dev_laptop';
 
-function pc(t: TestContext, id: string, outsideLink?: string) {
+function pc(t: TestContext, id: string, outsideLink?: string, company = false) {
   const f = rpcFixture();
   const { db, clock, services: s } = f;
   t.after(() => { stopCalls(s); f.cleanup(); });
@@ -43,15 +43,15 @@ function pc(t: TestContext, id: string, outsideLink?: string) {
     secrets: { redact: (text: string) => text },
   });
   for (const key of [ada, ben, kim]) new AgentRepo(db).save(f.org.add(agent(key, key, { deviceId: desk })));
-  f.chats.create({ id: chat, settings: { meeting: 'restricted', roomEntry: 'ask', outsideLink },
+  f.chats.create({ id: chat, settings: company ? { room: true, roomMatching: true } : { meeting: 'restricted', roomEntry: 'ask', outsideLink },
     createdBy: 'human', agentIds: [ada, ben, kim] });
   const { log } = createCalls(s, { timers: new FakeTimers() });
   const device = { key: 'pc', name: id, personId: ownerPersonId(s) };
   return { s, log, device, clock, handlers, sent, repo, hub: callHub(s)! };
 }
 
-function pair(t: TestContext, outsideLink?: string, seat = true) {
-  const a = pc(t, desk, outsideLink), b = pc(t, laptop, outsideLink);
+function pair(t: TestContext, outsideLink?: string, seat = true, company = false) {
+  const a = pc(t, desk, outsideLink, company), b = pc(t, laptop, outsideLink, company);
   b.s.db.run('UPDATE conversations SET chat_ref = ? WHERE id = ?', [a.s.chats.get(chat)!.chatRef!, chat]);
   assert.equal(a.device.personId, b.device.personId);
   const call = a.log.start(chat, a.device);
@@ -144,6 +144,36 @@ test('returning on the other PC restores host admission only while that PC is in
   b.log.end(call, b.device.key);
   assert.equal(await allow(requests[1].requestId), 'denied', 'desk row has not caught up yet');
   assert.equal(granted(a.s, chat, call, 'agent', ben), false);
+});
+
+test('an open room keeps a declined offer dismissed when the same person moves to a second PC', async t => {
+  const { a, b, call, sync, take, receive } = pair(t, undefined, false, true);
+  function colleague({ s, clock }: typeof a) {
+    s.db.run(`INSERT INTO people (id, name, title, status, scopes, created_at, updated_at)
+      VALUES ('per_lee000001', 'Lee', 'Engineer', 'active', '{"spaces":"all","role":"ceo"}', 0, 0)`);
+    return 'user:' + giveUser(s.db, 'per_lee000001', 'human', clock.now());
+  }
+  const who = colleague(a);
+  assert.equal(who, colleague(b));
+  const speech = { conversationId: chat, callId: call, personId: a.device.personId, text: 'Which engineer can advise on a new water sensor?' };
+  roomSpeech(a.s, speech, async () => [who]);
+  await flushRoomSpeech(a.s, call);
+  assert.ok(topicFor(a.s, chat, call, who)?.offer);
+  assert.equal(replyFor(a.s, chat, call, who, { action: 'decline' }), 'approved');
+  assert.equal(take().kind, 'take');
+  sync(true);
+  assert.equal(a.sent.length, 1);
+  assert.ok(!JSON.stringify(a.sent).includes(speech.text));
+  const choices: string[][] = [];
+  roomSpeech(b.s, speech, async (_s, _text, candidates) => { choices.push(candidates.map(c => c.id)); return []; });
+  await flushRoomSpeech(b.s, call);
+  assert.equal(choices.length, 0, 'wait for the old PC before making another offer');
+  await receive();
+  b.clock.set(b.clock.now() + 61_000);
+  await flushRoomSpeech(b.s, call);
+  assert.equal(choices.length, 1);
+  assert.ok(!choices[0].includes(who));
+  assert.equal(topicFor(b.s, chat, call, who)?.offer, undefined);
 });
 
 test('a change at the new holder takes priority over a delayed transfer', async t => {

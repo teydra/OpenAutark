@@ -31,6 +31,41 @@ interface Batch {
 const batches = new WeakMap<object, Map<string, Batch>>();
 const key = (kind: string, id: string) => kind + ':' + id;
 
+function batchOf(s: object, call: string): Batch {
+  const rooms = batches.get(s) ?? new Map<string, Batch>();
+  batches.set(s, rooms);
+  let batch = rooms.get(call);
+  if (!batch) {
+    batch = {
+      lines: [], seen: new Set(), until: new Map(), pending: new Map(), retry: new Map(), next: 0,
+      match: matchRoom, cursor: { agent: 0, person: 0 },
+    };
+    rooms.set(call, batch);
+  }
+  return batch;
+}
+
+// Only the authenticated same-user transfer uses these. Never transfer an offer,
+// speech, a decision, or permission to listen. Silence survives a change of PC.
+export function alreadyOffered(s: object, call: string, roster: Current['roster']): string[] {
+  const seen = batches.get(s)?.get(call)?.seen;
+  return seen?.size ? roster.map(c => key(c.kind, c.id)).filter(k => seen.has(k)).slice(0, LIMIT) : [];
+}
+
+export function holdOffers(s: object, call: string, until: number): void {
+  const batch = batchOf(s, call);
+  batch.next = Math.max(batch.next, until);
+}
+
+export function skipPriorOffers(s: object, call: string, roster: Current['roster'], prior: unknown): void {
+  if (!Array.isArray(prior) || !prior.length || prior.length > LIMIT) return;
+  const batch = batchOf(s, call);
+  for (const { kind, id } of roster) {
+    const k = key(kind, id);
+    if (prior.includes(k) && !full(batch)) batch.seen.add(k);
+  }
+}
+
 export function stopOffers(s: object, call: string, ended = true): void {
   const batch = batches.get(s)?.get(call);
   if (!batch) return;
@@ -80,18 +115,12 @@ export function roomSpeech(s: RuntimeServices, line: RoomSpeech, match = matchRo
   if (!text || line.signal?.aborted) return;
   const room = quiet(() => currentRoom(s, line.conversationId, line.callId), undefined);
   if (!room || !speaking(room, line)) return;
-  const rooms = batches.get(s) ?? new Map<string, Batch>();
-  batches.set(s, rooms);
-  const batch: Batch = rooms.get(room.call) ?? {
-    lines: [], seen: new Set(), until: new Map(), pending: new Map(), retry: new Map(), next: 0, match,
-    cursor: { agent: 0, person: 0 },
-  };
+  const batch = batchOf(s, room.call);
   const now = s.clock.now();
   // The clock may have advanced while this PC was asleep, before timers run.
   for (const { cancel, until } of batch.pending.values()) if (until <= now) cancel.abort();
   for (const [k, after] of batch.retry) if (after <= now) batch.retry.delete(k);
   if (full(batch)) return;
-  rooms.set(room.call, batch);
   if (!batch.lines.length) batch.match = match;
   // Do not lose the rest of the discussion during the one-minute rate limit.
   // Keep at most one prompt, not one prompt's worth of words per speaker.
