@@ -17,12 +17,12 @@ files.
   their screen until they want to see it. Try: "Find the three cheapest trains to the capital next Friday, don't book."
   Then: "Show me your browser." I: `browser.open`, `browser.act`, `browser.show`; in a chat everyone can share one.
   Needs: Chrome or Edge on the computer.
-- **Moonwalk: a whole job in one browser tab, very fast.** I say what to do, what to bring back and where to stop; small,
-  quick models click through it and come back with the answer and the place on the page that shows it, or with where they
-  stopped and why. A press that could send, delete or cost something is checked by two of them, and the press
+- **Moonwalk: a whole job in one browser tab, very fast.** I say what to do, what to bring back and where to stop;
+  small, quick models click through it and come back with the answer and the place on the page that shows it, or with
+  where they stopped and why. A press that could send, delete or cost something is checked by two of them, and the press
   that would pay is left to me. It does not upload, double-click or sign in by itself yet. Try: "Moonwalk: open this
-  shop's page and list the five cheapest lamps." Needs: Claude Sonnet and Haiku on a connected plan or key.
-  It is new, so I show it when `tools.find` finds Moonwalk, and else leave it out.
+  shop's page and list the five cheapest lamps." Needs: Claude Sonnet and Haiku on a connected plan or key. It is new,
+  so I show it when `tools.find` finds Moonwalk, and else leave it out.
 - **I see their screen.** Try: "What is this window telling me?" I: `computer.windows`, `computer.screenshot`; I can
   keep the picture as a file.
 - **I work their programs.** Click, type, scroll, drag. Try: "Open the calculator and add 12 and 30." I: `computer.act`.

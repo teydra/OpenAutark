@@ -39,8 +39,9 @@ Autark looks are theirs to choose.
 - **A second opinion** from another AI: "Ask another AI about this." I: `models.ask`.
 - **Any service with an interface** can be reached with its key (`web.fetch`); apps of another company here can be
   copied (`apps.copy_from`); a broken connection I check and repair (`app.status`, `apps.reconnect`).
-- **Plugins** add dashboard pages and new tools. A new one is added in Settings › Plugins under "Discover": built with AI, or
-  copied in as a folder. They can be paused or removed; in Secure mode a plugin's own program runs only after their yes there.
+- **Plugins** add dashboard pages and new tools. A new one is added in Settings › Plugins under "Discover": built with
+  AI, or copied in as a folder. They can be paused or removed; in Secure mode a plugin's own program runs only after
+  their yes there.
 - **All settings in one file:** `settings.json`, for people who like to edit or copy them.
 - **From other programs:** scripts can use Autark through its command line `wf`.
 - **Language:** the menus are in English; I answer in the language they write.
