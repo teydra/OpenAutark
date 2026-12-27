@@ -4,6 +4,7 @@
 //                       { v: 1, kind, again: { key, sig } }   it was let in already: the list, please (list-ask.ts)
 //   old -> new  here    { t: 'here' }                     only after a scan, at once: this device holds the request; now the digits show
 //   old -> new  answer  { t: 'answer', answer }           the person typed two digits here
+//   old -> new  declined { t: 'declined' }                the person said no here; the end comes right after it
 //   new -> old  end     { t: 'end', end }                 they were right; from here on both use the keys of the proof
 //   new -> old  gone    { t: 'gone', key }                to every other device that answered: was this one removed?
 //   old -> new  gone    { t: 'gone', list }               what proves it (told.ts), or nothing
@@ -23,6 +24,9 @@ export const OPEN_MS = 5 * 60_000;
 export const HERE_MS = 30_000;
 /** How long either side waits for all the others it asked, before it goes on without them. */
 export const OTHERS_MS = 5_000;
+/** How old the last whole search of a new device may be while its digits stand (search.ts), and how long an older device waits with
+ *  digits after it came to the server (reach.ts). One number for both: whoever may enter digits was there for a whole search. */
+export const FRESH_MS = 15_000;
 /** From a right proof to the new key's word, and from there to the list. */
 export const JOIN_MS = 30_000;
 
@@ -32,7 +36,12 @@ export const CODES = {
   taken: 'taken',
   /** No place is free. */
   full: 'full',
-  /** The person said no on that device. */
+  /** The server's: one place is free, and a request from the same address has the other one. The asked device hears nothing of it. */
+  sameAddress: 'same_address',
+  /** The server's: this address asked too often, or this connection has too many requests open. The asked device hears nothing either. */
+  blocked: 'blocked',
+  rateLimited: 'rate_limited',
+  /** The person said no on that device. Only its sealed word `declined` says so; this code by itself counts like `unavailable`. */
   declined: 'declined',
   /** Wrong digits, or too late with an answer. */
   noMatch: 'no_match',
@@ -47,6 +56,9 @@ export const CODES = {
   timeout: 'timeout',
   unavailable: 'unavailable',
 } as const;
+
+/** The server refused the request and the device it was for goes on taking digits for others: these two would be tried against theirs alone. */
+export const UNHEARD: ReadonlySet<unknown> = new Set([CODES.sameAddress, CODES.blocked, CODES.rateLimited]);
 
 export const isKind = (value: unknown): value is MyDeviceKind => value === 'pc' || value === 'phone';
 

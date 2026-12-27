@@ -189,6 +189,9 @@ export function buildDelta(services: RuntimeServices, texts: AttachmentTexts, in
   };
 }
 
+/** The chat's new lines as delta() has them in its window, none after `until` (what a plugin is told before a turn: plugins/turn-lines.ts). */
+export const unseenLines = (services: RuntimeServices, conversationId: string, sinceSeq: number, until?: number): Message[] => windowOf(services, conversationId, sinceSeq, until).unseen;
+
 /** Attachments of the new lines delta() would render: the window and people's lines it leaves out (for AttachmentTexts.prepare, and whether the turn needs vision). */
 export function unseenAttachments(services: RuntimeServices, input: { agentId: string; conversationId: string; sinceSeq: number; until?: number }): Message['attachments'] {
   const { fresh } = windowOf(services, input.conversationId, input.sinceSeq, input.until);

@@ -6,7 +6,7 @@
 
 import path from 'node:path';
 import { until } from './company.mjs';
-import { adb, run } from './emulator-page.mjs';
+import { adb, run, screenSize } from './emulator-page.mjs';
 import { need } from './own-phone.mjs';
 import { clip, sleep } from './stand-in.mjs';
 
@@ -22,7 +22,7 @@ const key = (name) => mine(`input keyevent ${name}`);
 const finger = async () => { await adb('emu', 'finger', 'touch', '1'); await sleep(400); await adb('emu', 'finger', 'remove', '1'); };
 /** From one height of the screen to another, as shares of it. */
 const swipes = async (from, to, ms) => {
-  const [width, height] = /(\d+)x(\d+)/.exec(await mine('wm size')).slice(1).map(Number);
+  const [width, height] = await screenSize();
   await mine(`input swipe ${width >> 1} ${Math.round(height * from)} ${width >> 1} ${Math.round(height * to)} ${ms}`);
 };
 const of = (node, name) => new RegExp(` ${name}="([^"]*)"`).exec(node)?.[1] ?? '';
@@ -45,7 +45,7 @@ export class Person {
   async taps(what, ms) { await mine(`input tap ${middle(await this.sees(what, ms))}`); }
   /** A row the app asked Android's settings to open at. Now and then they open somewhere below it, or at the top of their list: a person scrolls to it then, a little up first, then down. */
   async tapsRow(what) {
-    const [width, height] = /(\d+)x(\d+)/.exec(await mine('wm size')).slice(1).map(Number);
+    const [width, height] = await screenSize();
     const row = async () => (await this.nodes()).find((node) => says(node, what));
     let there = await until(row, (node) => typeof node === 'string', `${what} on the screen`, 5000, 700).catch(() => undefined), swipes = 0;
     for (; !there && swipes < 40; swipes += 1) { // slowly, so that the list stands where the finger left it

@@ -411,7 +411,7 @@ public final class WakeWordTest {
         String tapped = part(button, "    private void submit(boolean omitPage, SpokenTurn.Request said) {", "\n    }"), heardWords = part(button, "    private void dictated(", "\n    }");
         check(tapped.contains("Outbox.marks(lockChoiceNow(), dark || dictation != null && dictation == darkTake)") && tapped.split("locked\\(\\)", -1).length == 2 && tapped.contains("sendMarks = marks;") && tapped.indexOf("sendMarks = marks;") < tapped.indexOf("finishDictation();"), "the marks are the tap's");
         // A local copy can fail or span an unlock: the old tap must not be replayed against the new draft.
-        String copying = part(tapped, "if (!joining.isEmpty() || shooting) {", "\n        }");
+        String copying = part(tapped, "if (!joining.isEmpty() || shooting || shots.coming()) {", "\n        }");
         check(copying.contains("tap Send again") && copying.contains("return;") && !tapped.contains("postDelayed(")
                 && tapped.indexOf("if (!joining.isEmpty()") < tapped.indexOf("captureAtSend()")
                 && tapped.contains("boolean dark = locked();") && tapped.contains("to.people || dark ? TodoPost.Page.none()"),

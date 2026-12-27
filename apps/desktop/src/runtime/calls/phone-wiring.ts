@@ -112,7 +112,7 @@ function startCall(phone: Phone, session: Parameters<Parameters<typeof attachTwi
     language: phoneLanguage(s, set),
     leg: (onAudio, onClosed) => new RuntimeLeg({ onAudio, onClosed, raw: { maxQueuedMs: PHONE_QUEUE_MS } }),
     openVoice: async ({ instructions, offer, events, cut }) => {
-      const engine = engineFor(candidate, { services: () => s, fetch: (url, init) => fetch(url, init as RequestInit) as never, connect: phone.connect }, { callId: session.key, conversationId: '', cut });
+      const engine = engineFor(candidate, { services: () => s, fetch: (url, init) => fetch(url, init as RequestInit) as never, connect: phone.connect, refused: voiceCallsOf(s)?.refused }, { callId: session.key, conversationId: '', cut });
       const config: LiveVoiceConfig = { engine: candidate.offer.id, model: candidate.model, voice: agent.voice?.name, speed: agent.voice?.speed, instructions, context: '', history: [], tools: false, language: phoneLanguage(s, set) === 'de' ? 'German' : 'English' };
       const opened = await engine.open(config, events, { offer, source: PHONE_SOURCE }, whileHere(s.db));
       if (!opened.answer) { opened.session.close(); throw new Error('The voice gave no answer SDP.'); }

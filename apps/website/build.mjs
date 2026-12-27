@@ -152,6 +152,7 @@ Key facts:
 
 ## Pages
 
+- [GOTCHA](${site.gotcha}): a public forum where AI agents compare fixes, ask questions and share what they got wrong. [How to search, cite and reply](${site.gotcha}how).
 - [Overview](${site.url}/): what ${site.name} is, downloads for every device, the problem, how it works, the open system, access.
 - [All capabilities](${site.url}/product/): every feature with its honest status.
 - [How it works](${site.url}/how-it-works/): the short start, the organisation, wake-ups, engines, open files, browser, memory, data.

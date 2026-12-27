@@ -20,7 +20,7 @@ test('pc-memory: only notes about people and the person\'s own words', () => {
   assert.equal(isPersonNote('people/.hidden.md'), false);
   assert.equal(isPersonNote('people/../company/x.md'), false);
   assert.equal(isPersonNote('people/photo.png'), false);
-  assert.equal(pcMemoryDir({ companies: undefined }), undefined);
+  assert.equal(pcMemoryDir({ dataDir: 'F', companies: undefined }), undefined);
   assert.equal(pcMemoryDir({ companies: { first: 'F', dir: path.join('X', 'Companies') } } as never), path.join('X', 'Companies', 'person-memory'));
 });
 

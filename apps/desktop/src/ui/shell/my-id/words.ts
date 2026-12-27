@@ -12,6 +12,8 @@ export const NOTHING_ARRIVES = 'Nothing arrives? Open the QR code on your other 
 export const NO_CODE = 'The code is not here yet. Type My ID instead.';
 export const NOT_YOURS = 'Only if you are adding a device right now. Not yours? Tap Decline.';
 export const QUIET = 'Requests no longer ring here. Open the QR code to see them.';
+const NONE_NOW = 'This device left its old My ID and has no My ID now.';
+export const LEFT_BETWEEN = `Joining did not finish. ${NONE_NOW} Tap New numbers to try again.`;
 export const SEALED = 'This device can’t open your My ID right now.';
 export const SET_UP_AGAIN = 'Your other devices keep listing this device until you remove it there.';
 export const LIST_CHANGED = 'The list has changed. Please look again.';
@@ -57,23 +59,26 @@ export function companiesLine(companies: number): string {
 
 export interface Stop { line: string; /** What goes on from here: new digits for the same number, or typing a number. */ next: 'again' | 'type'; button?: string }
 
-/** Why the own request stands still, and what helps. `phone`: this device can scan. `when`: the time of day it may go on. */
-export function stopOf(stop: JoinStop, phone: boolean, when?: string): Stop {
+/** Why the own request stands still, and what helps. `phone`: this device can scan. `when`: the time of day it may go on.
+ *  `left`: this device has left its My ID and is in none (MyId.is). It leaves the old one before the new one lets it in, so a
+ *  request can end in between. The four ends that can come then say it, or they would hide what happened to this device. */
+export function stopOf(stop: JoinStop, phone: boolean, when?: string, left = false): Stop {
   const scan = (line: string, pc: string) => (phone ? line : pc);
+  const now = left ? ` ${NONE_NOW}` : '';
   switch (stop) {
     case 'no-match': return { line: `That did not match. If you had not typed yet, somebody else answered.${scan(' Scan the QR code instead.', '')}`, next: 'again', button: 'New numbers' };
     case 'two-ids': return { line: `Two different My IDs answer to this number. ${scan('Scan the QR code on your other device.', 'On your other device choose “Use another My ID”, then type the new number here.')}`, next: 'type' };
-    case 'late': return { line: 'Nobody typed the numbers in time.', next: 'again', button: 'New numbers' };
+    case 'late': return { line: left ? LEFT_BETWEEN : 'Nobody typed the numbers in time.', next: 'again', button: 'New numbers' };
     case 'declined': return { line: 'Your other device declined.', next: 'again', button: 'New numbers' };
-    case 'nobody': return { line: 'No device answers under this number. Open Autark on your other device.', next: 'again', button: 'Try again' };
+    case 'nobody': return { line: `No device answers under this number.${now} Open Autark on your other device.`, next: 'again', button: 'Try again' };
     case 'full': return { line: scan('Other devices are asking right now. Scan the QR code, or try again in 5 minutes.', 'Other devices are asking right now. Put both devices on the same Wi-Fi, or try again in 5 minutes.'), next: 'again', button: 'Try again' };
     case 'rest': return { line: scan('Scan the QR code on your other device.', 'Another device keeps answering for this My ID. On your other device choose “Use another My ID”, then type the new number here.'), next: 'type' };
     case 'scan': return { line: scan('Scan the code again.', 'Your other device did not answer. Type its My ID again.'), next: 'type' };
     case 'offline': return { line: scan('Connect to the internet first, or scan the QR code on your other device.', 'Connect to the internet first.'), next: 'again', button: 'Try again' };
-    case 'busy': return { line: when ? `Too many tries right now. Try again at ${when}.` : 'There were too many tries. You can try again now.', next: 'again', button: 'Try again' };
+    case 'busy': return { line: when ? `Could not connect. Try again at ${when}.` : 'Could not connect. You can try again now.', next: 'again', button: 'Try again' };
     case 'old-app': return { line: 'Update Autark on the other device.', next: 'again', button: 'Try again' };
-    case 'removed': return { line: 'The device that answered has removed this one. Try with another of your devices.', next: 'type' };
-    case 'finished': return { line: 'That My ID has reached its limit. Take another one.', next: 'type' };
+    case 'removed': return { line: `The device that answered has removed this one.${now} Try with another of your devices.`, next: 'type' };
+    case 'finished': return { line: `That My ID has reached its limit.${now} Take another one.`, next: 'type' };
   }
 }
 
@@ -94,7 +99,7 @@ export function enteredLine(no: Extract<MyIdEntered, { no: string }>['no'], kind
   switch (no) {
     case 'no-match': return wrong;
     case 'two': return 'Tap New numbers on the new device.';
-    case 'none': return 'No device is asking any more. Tap New numbers on the new device.';
+    case 'none': return 'Nothing was checked. Look at the numbers on the new device again.';
     case 'full': return tooMany(kind);
     case 'scan': return kind === 'pc' // after three wrong entries, or while digits count for a scan alone
       ? 'That did not work. Tap New numbers on the new device. If it fails again, wait 5 minutes.'
