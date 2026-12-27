@@ -1,14 +1,10 @@
 // The sync between linked devices, whole: each device keeps one change list (feed.ts) and the others pull it.
 // - "Send me the lines after my position" (`feed.pull`): at most 500 per answer, in order, with what a line points at
-//   sent ahead of it. The position is saved after every answer, so a lost link goes on exactly where it was. A full
-//   resync is the same request from zero.
-// - A line that is newer than the one here (logical time `l`, then `at`, then `by`) is written and noted in this device's list with its own
-//   version, so it travels on and comes back nowhere. What could not be written is asked for again with the next request,
-//   and so is what the answering device could not read (`skipped`): the position moves past it, the line is never lost.
-//   What can never be read or applied as it is waits without being asked for until its cause changes (stuck.ts).
-//   What an older app left out here without a word is behind its position, so it is asked for once (position.ts).
-// - Both sides say whose the two devices are and with what role (`who`): nothing is sent or written while that differs. The
-//   lists (lists.ts) settle it; where they cannot, the run is refused with the reason and goes again later.
+//   sent ahead. The position saved with each answer survives a lost link. A full resync starts from zero.
+// - A newer line (logical time `l`, then `at`, then `by`) gets a local version for onward sync. The position can
+//   advance past failed writes and skipped reads: we save them for retry, pausing permanent failures until a change (stuck.ts).
+//   We also ask for what an old app left out (position.ts) and for missing file cards (lacking-cards.ts).
+// - While the devices disagree on their owners or roles (`who`), only lists (lists.ts) go. If still unsettled the run goes again later.
 // - feed.changed says "ask me" or carries a fleeting value directly: nothing to store, forward or replay.
 // Access is by user (access.ts), never by link. A member's device whose chats changed starts from zero (its list id says so).
 // Owns: noting changes, pulling and the links. Serving is serve.ts, applying apply.ts, when it looks looks.ts. Never: decides who may have what (access.ts) or what a kind is (kinds/*).
@@ -16,6 +12,7 @@
 import type { RuntimeServices } from '../../contracts.ts';
 import type { Numbers } from '../../numbers/types.ts';
 import { WorkforceError } from '../../../shared/errors.ts';
+import { keepSharedOutput } from '../../files/tool-outputs.ts';
 import { KvRepo } from '../../store/kv.ts';
 import { DevicesRepo } from '../repo.ts';
 import type { Self } from './access.ts';
@@ -30,11 +27,12 @@ import { selfId } from './home.ts';
 import { FeedNotices } from './notices.ts';
 import { keepOne } from './keep-one.ts';
 import { ASSIGNED, leftOut } from './kinds/assigned.ts';
+import { LackingCards } from './lacking-cards.ts';
 import { Unreadable, type Changed, type Kind, type Peer, type State, type Wire } from './kinds/kind.ts';
 import { followMoves, switchTo, takeLists } from './lists.ts';
 import { Looks } from './looks.ts';
 import { asksWithPlan } from './plan-owner.ts';
-import { moved, othersNext, POSITION_NS, positionOf, type Position } from './position.ts';
+import { othersNext, positionOf, savePage, type Position } from './position.ts';
 import { sameWho, servePage, whoOf, wireOf, type Ask, type Page, type Who } from './serve.ts';
 import { Stuck } from './stuck.ts';
 import { needsSwitch } from './switch.ts';
@@ -89,7 +87,7 @@ export class DeviceSync {
     this.stuck = new Stuck(s.db, () => s.clock.now());
     for (const kind of kinds) this.kinds.set(kind.name, kind);
     this.order = new Map(kinds.map((kind, index) => [kind.name, index]));
-    this.pageSize = options.pageSize ?? PAGE;
+    this.pageSize = Math.max(1, Math.floor(options.pageSize ?? PAGE));
     this.notices = new FeedNotices(this, options.pokeMs);
   }
 
@@ -294,6 +292,7 @@ export class DeviceSync {
   async itemOf(name: string, key: string): Promise<Wire | undefined> {
     if (!TABLE.has(name)) await this.touch(name, key);
     const line = this.feed.get(name, key);
+    if (line && !line.gone && name === 'files') keepSharedOutput(this.s.db, key, this.s.clock.now());
     return line && !line.gone ? wireOf(this, line) : undefined;
   }
 
@@ -375,10 +374,12 @@ export class DeviceSync {
     if (position.others) othersNext(kv, id, this.s.clock.now());
     // A first round can run through many chat pages before the ordinary position has an epoch at all.
     let checked = moveOf(position.chats?.epoch ?? position.epoch);
+    const lacking = new LackingCards(this.s.db, id, position.retry);
     for (let asked = false, followed = false; ;) {
       const who = current() ? this.who(id) : undefined, moves = this.feed.moves;
       if (!who) return [];
-      const page = (await this.s.devices.call(id, PULL_METHOD, { after: position.after, epoch: position.epoch, retry: position.retry, who, deviceUse: true, relist: true, ...chats.ask(position) } satisfies Ask)) as Page;
+      const order = chats.ask(position, this.pageSize);
+      const page = (await this.s.devices.call(id, PULL_METHOD, { after: position.after, epoch: position.epoch, who, deviceUse: true, relist: true, ...order } satisfies Ask)) as Page;
       if (!Array.isArray(page?.rows) || !Number.isSafeInteger(page.next) || typeof page.epoch !== 'string') throw new Error('no list from that device');
       const now = this.who(id);
       if (!now || !sameWho(page.who, now)) { // one of us decided what the other has not heard: the lists once more, and no row until both say the same
@@ -402,14 +403,16 @@ export class DeviceSync {
       }
       const answered = await chats.took(page, this.ready);
       if (moves !== this.feed.moves) { chats.news = true; continue; } // ids moved meanwhile, and this answer names the old ones: once more from the same place, the chats first again
-      const failed = await this.apply(page.rows, this.peer(id) ?? peer, position.first, answered);
+      const from = this.peer(id) ?? peer;
+      const own = this.self()?.user;
+      const failed = await this.apply(page.rows, from, position.first, answered);
       if (!current()) return []; // the run after it asks from the saved position
       if (page.rows.some((row) => row?.k === 'devices' || row?.k === ASSIGNED)) keepOne(this);
       chats.wrote();
-      const before = position;
-      position = moved(before, page, failed, this.pageSize);
-      kv.set(POSITION_NS, id, position, this.s.clock.now());
-      const done = !page.chats && !page.more && page.next === before.after && page.epoch === before.epoch; // nothing more, and that answer moved nothing: the other side knows this position too
+      const { next, done } = savePage(this.s.db, position, page, failed, {
+        kv, at: this.s.clock.now(), most: this.pageSize, lacking, own, from, chatsFirst: order.chatsFirst,
+      });
+      position = next;
       if (done && (followed || !asksWithPlan(page.rows, failed))) break;
       if (done) followed = true; // one more answer at the same position, never a loop
     }

@@ -37,6 +37,11 @@ export interface RpcRequest {
   params?: unknown;
   /** Set by the phone's app itself, never by its page: the page was on another display than the phone's own when it called (ClientScope side). */
   aside?: true;
+  /**
+   * Set by the phone's app, never by its page. 'agent': a press may belong to a current or recent agent step.
+   * 'sent': a program sent a press; the PC checks its own recent phone activity (runtime/phone/adb-touch.ts).
+   */
+  tap?: 'agent' | 'sent';
   /** Set by the window for a call that a page of <data>/pages makes: the runtime serves it over the page's own connection (rpc/page-client.ts). */
   page?: true;
 }
@@ -105,8 +110,10 @@ export type ClientScope =
    * that reached this PC's tailnet address; absent or false on plain LAN http.
    * `aside` (23.12.2026) – this one call came from the app on another display than the phone's own, for example an agent's
    * second screen (docs/PHONE_SECOND_SCREEN.md): all the device may do, but no click for paid use (security/person-click.ts), and a chat shown there is not read by the person (rpc/handlers/chats.ts).
+   * `agentTap` (26.12.2026) – on the phone's own screen a person-only confirmation may need a retry during or just after an
+   * agent step (security/person-click.ts). Reading a chat on that screen still marks it as read.
    */
-  | { kind: 'device'; deviceId: string; secure?: boolean; aside?: true }
+  | { kind: 'device'; deviceId: string; secure?: boolean; aside?: true; agentTap?: true }
   | { kind: 'peer'; deviceId: string } // linked PC runtime
   | { kind: 'agent'; agentId: string; runId: string } // MCP lease of a running agent
   /**
@@ -115,7 +122,7 @@ export type ClientScope =
    * methods; absent = 'member'). identity-sync P8: a phone's link carries no token – its scope comes from its row (runtime/devices/phones);
    * `tokenId` then is absent and the device row's life decides (people/service.ts isLive).
    */
-  | { kind: 'person'; personId: string; deviceId: string; tokenId?: string; secure?: boolean; role?: 'member' | 'ceo'; aside?: true };
+  | { kind: 'person'; personId: string; deviceId: string; tokenId?: string; secure?: boolean; role?: 'member' | 'ceo'; aside?: true; agentTap?: true };
 
 /** First frame on a WebSocket connection. */
 export interface Hello {

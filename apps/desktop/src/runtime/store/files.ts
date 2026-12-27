@@ -45,6 +45,12 @@ export class FileRepo {
     return this.get(file.id)!;
   }
 
+  /** The same bytes, stored first as a tool's output, are now a file somebody made: its name, type and time are that file's. */
+  takeOver(id: string, name: string, mime: string, at: number): FileRef {
+    this.db.run('UPDATE files SET name = ?, mime = ?, created_at = ? WHERE id = ?', [name, mime, at, id]);
+    return this.get(id)!;
+  }
+
   /**
    * Cached extracted text: undefined = not extracted yet, '' = extracted, nothing readable.
    */

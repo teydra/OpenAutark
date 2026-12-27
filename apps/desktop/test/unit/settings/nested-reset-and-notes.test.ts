@@ -23,17 +23,17 @@ test('I: resetting retention is accepted on a fresh company, leaves no empty sec
   const settings = store(temp.dir);
   assert.doesNotThrow(() => settings.update(reset));
   assert.equal(settings.get().lifecycle, undefined);
-  assert.equal(retentionOf(store(temp.dir).get()).traceDays, 90);
+  assert.equal(retentionOf(store(temp.dir).get()).traceDays, 30);
 });
 
-test('I: resetting retention after 30 days were set returns to the default', (t) => {
+test('I: resetting retention after 45 days were set returns to the default', (t) => {
   const temp = tempDir('wf-reset-');
   t.after(temp.cleanup);
   const settings = store(temp.dir);
-  settings.update({ lifecycle: { retention: { traceDays: 30 } } });
+  settings.update({ lifecycle: { retention: { traceDays: 45 } } });
   settings.update(reset);
   assert.equal(settings.get().lifecycle, undefined);
-  assert.equal(retentionOf(store(temp.dir).get()).traceDays, 90);
+  assert.equal(retentionOf(store(temp.dir).get()).traceDays, 30);
 });
 
 test('I: a settings.json with the retention key null is applied, not held back', (t) => {

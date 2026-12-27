@@ -1,5 +1,4 @@
-// PrivacyService: retention (old tool traces, retention.ts – a pass when the
-// lifecycle.retention settings change and at most once a day on a finished run; no timer) and the person's
+// PrivacyService: the old context ledger (retention.ts – at most once a day on a finished run; no timer) and the person's
 // "Delete histories" of a Claude Code account (native-history.ts). Deleting a note is knowledge.forget – delete
 // is delete, there is no cascade, inventory or export.
 // Owns: that wiring. Never: acts for an agent, or runs a retention pass with nothing to apply (retention.ts passDue).
@@ -8,8 +7,7 @@ import type { Bus } from '../bus.ts';
 import { WorkforceError } from '../../shared/errors.ts';
 import type { Clock, Logger } from '../contracts.ts';
 import type { Db } from '../db/database.ts';
-import type { Settings } from '../../shared/model/system.ts';
-import { retentionOf, type RetentionResult } from '../../shared/model/lifecycle.ts';
+import type { RetentionResult } from '../../shared/model/lifecycle.ts';
 import { applyRetention, passDue } from './retention.ts';
 import type { NativeHistory, PurgeResult } from './native-history.ts';
 
@@ -18,14 +16,12 @@ export interface PrivacyDeps {
   clock: Clock;
   bus?: Bus;
   log?: Logger;
-  settings: () => Pick<Settings, 'lifecycle'>;
   history?: NativeHistory;
 }
 
 export class PrivacyService {
   private readonly d: PrivacyDeps;
   private readonly off: Array<() => void> = [];
-  private lastRetention = '';
 
   constructor(deps: PrivacyDeps) {
     this.d = deps;
@@ -33,17 +29,10 @@ export class PrivacyService {
 
   start(): void {
     const bus = this.d.bus;
-    this.lastRetention = JSON.stringify(retentionOf(this.d.settings()));
     if (!bus || this.off.length) return;
     this.off.push(bus.on('run.upserted', (run) => {
       if (run.endedAt === undefined || run.status === 'running' || run.status === 'queued') return;
       this.maybePass();
-    }));
-    this.off.push(bus.on('settings.updated', (settings) => {
-      const next = JSON.stringify(retentionOf(settings));
-      if (next === this.lastRetention) return;
-      this.lastRetention = next;
-      this.run(); // new retention takes effect now
     }));
   }
 
@@ -58,13 +47,13 @@ export class PrivacyService {
   }
 
   applyRetention(): RetentionResult {
-    return applyRetention({ db: this.d.db, log: this.d.log }, retentionOf(this.d.settings()), this.d.clock.now());
+    return applyRetention({ db: this.d.db, log: this.d.log }, this.d.clock.now());
   }
 
-  /** A daily pass on activity (a finished run), when retention is on and the last pass is a day old. */
+  /** A daily pass on activity (a finished run), when something is left and the last pass is a day old. */
   private maybePass(): void {
     try {
-      if (passDue(this.d.db, retentionOf(this.d.settings()), this.d.clock.now())) this.run();
+      if (passDue(this.d.db, this.d.clock.now())) this.run();
     } catch (error) {
       this.d.log?.warn('retention check failed', { error: String(error) });
     }

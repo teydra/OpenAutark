@@ -36,7 +36,7 @@ export interface JournalDeps {
   clock: Clock;
   /** B-048 E1: stores a tool output over 4,000 characters of run `runId` whole (a blob); its id, or undefined (not kept –
    *  compose keeps them all, context.restore reads them). Absent: nothing is kept. */
-  keepOutput?: (text: string, name: string, runId: string) => Promise<string | undefined>;
+  keepOutput?: (text: string, name: string, runId: string, itemId: string) => Promise<string | undefined>;
   log?: Logger;
 }
 
@@ -169,7 +169,7 @@ export class Journal implements RunJournal {
     const keepOutput = this.deps.keepOutput;
     if (!keepOutput) return;
     let pending: Promise<string | undefined>;
-    try { pending = keepOutput(text, name ?? 'tool', runId); } catch (error) { pending = Promise.reject(error); } // decided now
+    try { pending = keepOutput(text, name ?? 'tool', runId, itemId); } catch (error) { pending = Promise.reject(error); } // decided now
     const write = pending.then((blobId) => {
       if (!blobId) return;
       // json_set, not updateItem: the row's strings are truncated already and stay as they are.

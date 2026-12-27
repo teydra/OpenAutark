@@ -52,7 +52,7 @@ export interface Kind {
   name: string;
   /** The kind reads and writes asynchronously (keychain, files): its writes run outside a transaction, one look per key at a time. */
   async?: true;
-  /** What could not be written or read of it is asked for ever more rarely, not at the link's pace (pull.ts leftAgainIn). */
+  /** What could not be written or read of it is asked for ever more rarely, not at the link's pace (again-in.ts leftAgainIn). */
   backsOff?: true;
   /** The state as it leaves this device; undefined: not here, or it stays here. */
   read(key: string): State | undefined | Promise<State | undefined>;

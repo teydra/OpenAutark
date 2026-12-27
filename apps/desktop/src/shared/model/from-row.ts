@@ -77,7 +77,7 @@ function chatSettings(value: unknown): ConversationSettings {
   return defaultRoom && settings.everyone === undefined ? { ...settings, everyone: true } : settings;
 }
 
-/** A chat's reference. A row a phone stored before 0.3.76-beta.11 has none: then the one its PC gives it as well. */
+/** A chat's reference. A row a phone stored before 0.3.76 has none: then the one its PC gives it as well. */
 export const chatRefOfRow = (row: Row): string =>
   (typeof row.chat_ref === 'string' && row.chat_ref ? row.chat_ref : chatRefOf(String(row.id), Number(row.created_at)));
 

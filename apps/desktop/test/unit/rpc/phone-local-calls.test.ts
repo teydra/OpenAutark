@@ -59,6 +59,14 @@ test('14.1.8: a chat an agent has open in the app on its own screen stays unread
   assert.equal(f.chats.summary(f.chat.id).unread, 0, 'on their own screen it counts');
 });
 
+test('a chat opened on the phone\'s own screen is read there, also right after an agent\'s step', async (t) => {
+  const f = setup();
+  t.after(f.cleanup);
+  const after = new TestClient(f.server, { kind: 'device', deviceId: 'dev_phone', agentTap: true });
+  assert.deepEqual(await after.call('chats.markRead', { id: f.chat.id, messageId: f.lines[4].id }), { ok: true });
+  assert.equal(f.chats.summary(f.chat.id).unread, 0);
+});
+
 test('migration 150: a read records its device – the phone\'s own, this PC for its window, none for a plain launch token', async (t) => {
   const f = setup();
   t.after(f.cleanup);

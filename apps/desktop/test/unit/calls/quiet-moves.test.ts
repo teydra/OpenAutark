@@ -6,7 +6,8 @@
 
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { AVA_LEG, HANDSET_3, KINDS, ON_AVA2, ON_AVA3, ON_BEN, ON_BEN2, PHONE_1, PHONE_2, setup } from './away-stage.ts';
+import { soundLeg } from '../../../src/shared/model/call-audio.ts';
+import { AVA, AVA_LEG, HANDSET_2, HANDSET_3, KINDS, ON_AVA2, ON_AVA3, ON_BEN, ON_BEN2, PHONE_1, PHONE_2, setup } from './away-stage.ts';
 
 /** Ben's tablet sits in the call quiet beside his phone, which has his sound. */
 const TABLET = { ...ON_BEN, participant: 'device:tablet', name: 'tablet', stay: 'tablet-1' };
@@ -113,6 +114,68 @@ test('7.1.35: he talks on with the tablet after a press of Join on it: End on th
     assert.deepEqual([h.over(), h.legs()], [false, [AVA_LEG, TABLET_2_LEG]], said);
     h.note(TABLET_2, HANG_UP);
     assert.equal(h.over(), kind === 'two', `${said}, then End on the tablet`);
+  }
+});
+
+test('End after the holder lost its link: its other device pressed Join elsewhere, so the call still waits for it', (t) => {
+  const h = setup(t, 'two');
+  h.note(ON_AVA2);
+  h.note({ ...ON_AVA2, next: 'handset-2' }, { left: true });
+  h.log.end(h.callId, AVA.key, true);
+  assert.equal(h.record().holderOut, true);
+  h.log.hangUp(h.callId, AVA.key, AVA.stay, undefined, AVA);
+  h.note({ ...ON_AVA3, stay: 'handset-2' });
+  assert.deepEqual([h.over(), h.legs()], [false, [PHONE_1, HANDSET_3]]);
+});
+
+test('End after the holder lost its link while Ben moved: only the quiet stay beside it at the loss goes too', (t) => {
+  for (const kind of KINDS) for (const again of [false, true]) {
+    const h = setup(t, kind);
+    h.note(ON_AVA2);
+    h.moved(); // while waiting for Ben this PC keeps the call, not the handset's PC
+    h.log.end(h.callId, AVA.key, true);
+    assert.equal(h.record().holderOut, true);
+    if (again) h.note({ ...ON_AVA2, stay: 'handset-again' });
+    h.log.hangUp(h.callId, AVA.key, AVA.stay, undefined, AVA);
+    const stays = again || kind === 'room';
+    assert.equal(h.over(), !stays && kind === 'two', kind);
+    assert.equal(h.record().out?.includes(ON_AVA2.stay) ?? false, !stays, kind);
+    if (!h.over()) {
+      h.note(ON_BEN2);
+      assert.deepEqual(h.legs(), stays ? [HANDSET_2, PHONE_2] : [PHONE_2], kind);
+    }
+  }
+});
+
+test('the tablet took the sound and hung up: a quiet retry of the lost start through another PC cannot join the phone again', (t) => {
+  for (const before of [true, false]) {
+    const h = setup(t, 'group'), retry = { ...ON_BEN2, stay: ON_BEN.stay };
+    h.note(TABLET, { handoff: { from: PHONE_1 } });
+    assert.equal(soundLeg(h.record(), ON_BEN.personId), TABLET_LEG);
+    if (before) h.note(retry);
+    h.note(TABLET, HANG_UP);
+    if (!before) h.note(retry);
+    assert.deepEqual(h.legs(), [AVA_LEG]);
+    assert.ok(h.record().out?.includes(ON_BEN.stay));
+    h.note(ON_BEN2); // a new tap
+    assert.deepEqual(h.legs(), [AVA_LEG, PHONE_2]);
+  }
+});
+
+test('the sound moves to the newest of two devices left behind: End there takes the quiet one too, never the moving phone', (t) => {
+  const window = { ...ON_BEN, participant: 'device:pc', name: 'window', stay: 'window' };
+  const leg = 'dev_ben/device:pc';
+  for (const kind of KINDS) for (const loud of [true, false]) {
+    const h = setup(t, kind);
+    h.note(TABLET);
+    h.note(window);
+    h.moved();
+    assert.equal(soundLeg(h.record(), ON_BEN.personId), leg);
+    h.note(loud ? window : TABLET, HANG_UP);
+    const left = loud ? (kind === 'room' ? [TABLET_LEG] : []) : [leg];
+    assert.deepEqual([h.over(), h.legs()], [false, [AVA_LEG, ...left]]);
+    h.note(ON_BEN2);
+    assert.deepEqual(h.legs(), [AVA_LEG, ...left, PHONE_2]);
   }
 });
 

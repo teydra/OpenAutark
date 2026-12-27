@@ -24,6 +24,7 @@ import { RootWatcher } from '../../../src/runtime/root/watcher.ts';
 import { ROOT_SETTINGS } from '../../../src/runtime/root/layout.ts';
 import type { Db } from '../../../src/runtime/db/database.ts';
 import type { Settings } from '../../../src/shared/model/system.ts';
+import { retentionOf } from '../../../src/shared/model/lifecycle.ts';
 import { clock, memoryDb, recordingBus, tempDir } from '../store/helpers.ts';
 
 const env = { locale: 'en-US', timezone: 'Europe/Berlin' };
@@ -75,7 +76,7 @@ test('a first start writes the whole file: every section and key with a comment 
   assert.equal(data.notifications.quietHours, null, 'a key not set reads null');
   assert.equal(data.notifications.sound, true, 'notifications sound by default');
   assert.match(above(body, 'sound'), /^\/\/ A sound with each notification .*Default: true\. For the person, in all their companies$/, 'the first "sound" key is the notifications one');
-  assert.deepEqual(data.lifecycle, { retention: { traceDays: 90 } }, 'a section without defaults shows its defaults too');
+  assert.deepEqual(data.lifecycle, { retention: { traceDays: 30 } }, 'a section without defaults shows its defaults too');
   assert.deepEqual(settingsFrom(data, defaults, defaults).settings, h.settings.get(), 'what the file says is what applies');
   const schema = JSON.parse(readFileSync(path.join(h.temp.dir, SETTINGS_SCHEMA_FILE), 'utf8')) as { properties: Record<string, { properties: Record<string, Record<string, unknown>> }> };
   assert.deepEqual(Object.keys(schema.properties), ['$schema', ...SECTIONS.map((section) => section.key)]);
@@ -92,7 +93,7 @@ test('round trip: settings → text → the same settings and the same text', ()
   settings.voice.vocabulary = Array.from({ length: 40 }, (_, index) => `Word ${index} // not a comment`);
   Object.assign(settings.routing, { work: 'codex', decision: 'claude:opus', image: 'off' });
   settings.devices.relay = 'wss://relay.example.com';
-  settings.lifecycle = { retention: { traceDays: 30 } };
+  settings.lifecycle = { retention: { traceDays: 45 } };
   settings.calendar = { googleClientId: '1234-abc.apps.googleusercontent.com' };
   const body = settingsText(settings, pc);
   const read = settingsFrom(parseText(body).data!, defaults, defaults);
@@ -231,7 +232,7 @@ test('the comments are regenerated: a file without or with stale comments gets t
 });
 
 test('the older file holding only the values that differ from the defaults becomes whole once, every value kept', (t) => {
-  const old = { profile: { name: 'Ada' }, preferences: { theme: 'dark' }, devices: { findable: null }, voice: { vocabulary: ['Kimi'] }, lifecycle: { retention: { traceDays: 30 } }, routing: { work: 'claude:opus' } };
+  const old = { profile: { name: 'Ada' }, preferences: { theme: 'dark' }, devices: { findable: null }, voice: { vocabulary: ['Kimi'] }, lifecycle: { retention: { traceDays: 45 } }, routing: { work: 'claude:opus' } };
   const h = setup((_db, file) => writeFileSync(file, `${JSON.stringify(old, null, 2)}\n`, 'utf8'));
   t.after(h.done);
   const s = h.settings.get();
@@ -239,12 +240,45 @@ test('the older file holding only the values that differ from the defaults becom
   assert.equal(s.preferences.theme, 'dark');
   assert.equal(s.devices.findable, true, 'null (removed) read as the default');
   assert.deepEqual(s.voice.vocabulary, ['Kimi']);
-  assert.deepEqual(s.lifecycle, { retention: { traceDays: 30 } });
+  assert.deepEqual(s.lifecycle, { retention: { traceDays: 45 } });
   assert.equal(s.routing.work, 'claude:opus');
   assert.equal(h.text(), settingsText(s, pc), 'the file is whole now');
   assert.equal(h.json().preferences.sidebarWidth, 288);
   h.settings.close();
   assert.deepEqual(h.make().get(), s, 'the next start reads the same');
+});
+
+test('only the old 90-day default changes on upgrade; a zero always means keep', (t) => {
+  /** The whole file as a version with the default `said` wrote it, holding `days`. */
+  const written = (said: number, days: number) => {
+    const body = settingsText(defaults, pc).replace(/(Default: )30(\n\s*"traceDays": )30/, (_all, before, between) => `${before}${said}${between}${days}`);
+    assert.match(body, new RegExp(`Default: ${said}\\n\\s*"traceDays": ${days}\\n`));
+    return body;
+  };
+  const cases: [said: number, days: number, inForce: number, why: string][] = [
+    [90, 90, 30, 'the default of the version before'],
+    [0, 0, 0, 'keep everything, even under the earliest default'],
+    [90, 0, 0, 'a choice to keep everything looks just like a zero carried forward'],
+    [90, 45, 45, 'a number set by hand'],
+    [90, 365, 365, 'a larger one'],
+    [0, 90, 90, 'a number set by hand that became the default later'],
+    [90, 3650, 3650, 'the longest there is'],
+  ];
+  for (const [said, days, inForce, why] of cases) {
+    const h = setup((_db, file) => writeFileSync(file, written(said, days), 'utf8'));
+    t.after(h.done);
+    assert.equal(retentionOf(h.settings.get()).traceDays, inForce, why);
+    assert.ok(h.text().includes(written(30, inForce).match(/.*\n\s*"traceDays": \d+/)![0]), 'the file says what is in force, under the current default');
+  }
+  for (const days of [0, 90]) {
+    const h = setup((_db, file) => writeFileSync(file, written(90, 90), 'utf8'));
+    t.after(h.done);
+    h.settings.get();
+    h.edit(h.text().replace('"traceDays": 30', `"traceDays": ${days}`));
+    assert.equal(retentionOf(h.settings.get()).traceDays, days, 'set by hand in the file');
+    h.settings.close();
+    assert.equal(retentionOf(h.make().get()).traceDays, days, 'and still after a restart');
+  }
 });
 
 test('comments and trailing commas are read like VS Code reads them', () => {

@@ -1206,7 +1206,7 @@ rewords every scheduled message – an agent's too, still posted under its name 
   stamp; at most 60 % of the original, no value, id or path the original lacks, most of its words from the original; a person's
   line is stored as "Keywords (not the person's words): …") and may leave a hand-over to itself (a run note `Hand-over`, recorded as
   a pinned `checkpoint` item `c<n>`, shown whole in every view, hidden or condensed only by a later fold of the agent); every mark
-  carries `by: 'fold'`; `context.restore` brings any item back. Out of reach: the newest turn, the person's open words (their
+  carries `by: 'fold'`; `context.restore` brings an item back (of an older tool output that was only hidden, just the beginning: `files/output-cleanup.ts`). Out of reach: the newest turn, the person's open words (their
   newest message and, behind a bare "ja bitte", the newest one with content) and calls made inside a script. **When it applies**:
   the ledger's `foldPending` is true while a mark of the agent's own is not held by the native session; the next turn's
   `chooseSession` then starts the session anew from the ledger view on the same prompt and tool offer (`agents/rebuild.ts`, why

@@ -8,8 +8,11 @@
 
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { existsSync, mkdirSync, utimesSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, readFileSync, utimesSync, writeFileSync } from 'node:fs';
+import fsp from 'node:fs/promises';
+import { syncBuiltinESMExports } from 'node:module';
 import path from 'node:path';
+import { setTimeout as sleep } from 'node:timers/promises';
 import type { Timers } from '../../../src/shared/flow/timers.ts';
 import { BlobCleanup, graceFromEnv, reclaimerOf } from '../../../src/runtime/files/cleanup.ts';
 import { fileUses, firstUse, isBusy } from '../../../src/runtime/files/references.ts';
@@ -377,6 +380,46 @@ test('Blobs.remove refuses while the same bytes are stored; a put waits for a ru
     assert.ok(s.gone(file.id));
   } finally { s.temp.cleanup(); }
 });
+
+for (const how of ['bytes', 'path'] as const) {
+  test(`stored again (${how}) while its removal waits for the disk: the file is there afterwards, with its card`, async (t) => {
+    const s = setup();
+    t.after(() => s.temp.cleanup());
+    const text = `asked for again as ${how}`;
+    const file = await s.put(text);
+    const source = path.join(s.temp.dir, 'source.txt');
+    writeFileSync(source, text);
+    let open: () => void = () => undefined;
+    const gate = new Promise<void>((resolve) => { open = resolve; });
+    const real = fsp.rm;
+    let waiting = false;
+    const held = t.mock.method(fsp, 'rm', async (...args: Parameters<typeof real>) => {
+      if (args[0] === s.blobs.path(file.id)) { waiting = true; await gate; }
+      return real(...args);
+    });
+    syncBuiltinESMExports();
+    t.after(() => { open(); held.mock.restore(); syncBuiltinESMExports(); });
+
+    const removing = s.blobs.remove(file.id);
+    assert.ok(waiting, 'the removal waits for the disk');
+    let looked = 0; // times the new put looked whether the bytes are there
+    const plain = fsp.stat;
+    const stat = t.mock.method(fsp, 'stat', (...args: Parameters<typeof plain>) => { if (args[0] === s.blobs.path(file.id)) looked++; return plain(...args); });
+    syncBuiltinESMExports();
+    t.after(() => { stat.mock.restore(); syncBuiltinESMExports(); });
+    const again = how === 'bytes' ? s.blobs.put(new TextEncoder().encode(text), 'again.txt') : s.blobs.putPath(source);
+    const { writing } = s.blobs as unknown as { writing: Map<string, number> };
+    for (let n = 0; n < 2000 && !writing.has(file.id); n++) await sleep(5); // a slow PC takes its time to read the source
+    assert.ok(writing.has(file.id), 'the new put has come to the stored bytes');
+    assert.equal(looked, 0, 'it does not look at bytes that are about to go');
+    open();
+    await removing;
+    assert.equal((await again).id, file.id);
+    assert.ok(looked, 'it looks once the removal is through');
+    assert.equal(readFileSync(s.blobs.path(file.id), 'utf8'), text);
+    assert.ok(s.blobs.get(file.id));
+  });
+}
 
 test('without a grace override the batch waits 60 s; the end-to-end seam only shortens it', () => {
   assert.equal(graceFromEnv({}), 60_000);

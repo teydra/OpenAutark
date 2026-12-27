@@ -34,6 +34,7 @@ import type { Device } from '../../shared/model/devices.ts';
 import type { AgentActivity, Run, RunItem } from '../../shared/model/runs.ts';
 import { chatEvent } from './chat-target.ts';
 import type { Logger, RuntimeServices } from '../contracts.ts';
+import { callScope } from './call-scope.ts';
 import { withCaller } from './caller.ts';
 import { OwnDevices } from './own-devices.ts';
 import { OwnEvents } from './own-events.ts';
@@ -71,11 +72,6 @@ export interface RpcServerDeps {
 const MAX_INFLIGHT = 64;
 const NEVER = new AbortController().signal;
 
-/** Who makes this one call: the client's scope, with the phone app's mark when its page was on another display (protocol.ts `aside`). It only ever takes something away. */
-function callScope(scope: ClientScope, request: RpcRequest): ClientScope {
-  return request.aside === true && (scope.kind === 'device' || scope.kind === 'person') ? { ...scope, aside: true } : scope;
-}
-
 interface Client extends WorkClient {
   connection: RpcConnection;
   scope: ClientScope;
@@ -104,7 +100,7 @@ export class RpcServer {
   private readonly kept: KeptEvents;
   private offBus: (() => void) | undefined;
   private readonly ownDevices = new OwnDevices(this.clients, () => this.deps.services(), (client) => this.drop(client), () => this.log());
-  private readonly ownEvents = new OwnEvents(() => this.deps.services());
+  private readonly ownEvents = new OwnEvents(() => this.deps.services(), (runId) => this.runAgents.home(runId));
   private readonly ownSettings = new OwnSettings<Client>(() => this.deps.services(), (client, news) => this.send(client, news));
   private readonly work = new RunningWork<Client>({
     clients: this.clients,

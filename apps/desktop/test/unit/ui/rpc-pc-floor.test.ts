@@ -21,7 +21,6 @@ test('pcFits: the floor and newer fit; older, unreadable or missing versions do 
   assert.equal(pcFits('dev'), false);
   assert.equal(pcFits('0.3.75'), false);
   assert.equal(pcFits('0.3.76-beta.10'), false, 'a PC before chat references: it would refuse every message that names its chat');
-  assert.equal(pcFits('0.3.76-beta.11'), true);
   assert.equal(pcFits('0.3.76'), true, 'the release after its betas');
 });
 

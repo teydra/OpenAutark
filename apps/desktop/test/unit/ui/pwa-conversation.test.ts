@@ -35,7 +35,7 @@ const silent = new Float32Array(512);
 const ends = (f: ReturnType<typeof setup>) => f.calls.filter((call) => call.method === 'calls.end').map(({ params }) => [params.callId, params.dropped]);
 const uploads = (log: string[]) => log.filter((entry) => entry.startsWith('upload Utterance.wav ')).length;
 
-function setup(options: { bound?: boolean; serverRef?: string; unheard?: boolean; microphone?: string; uploadFails?: boolean; holdMic?: boolean; holdChat?: boolean; holdStart?: boolean; noChat?: boolean; language?: string; sendError?: string; timers?: boolean; lost?: string[]; named?: boolean; live?: string[] } = {}) {
+function setup(options: { bound?: boolean; serverRef?: string; unheard?: boolean; microphone?: string; uploadFails?: boolean; holdMic?: boolean; holdChat?: boolean; holdStart?: boolean; lineCall?: boolean | Promise<void>; shown?: PageConversationDeps['shown']; noChat?: boolean; language?: string; sendError?: string; timers?: boolean; lost?: string[]; named?: boolean; live?: string[] } = {}) {
   const targets: Array<Parameters<PageConversationDeps['capture']['upload']>[2]> = [];
   const log: string[] = [];
   const calls: Array<{ method: string; params: Record<string, unknown> }> = [];
@@ -65,6 +65,7 @@ function setup(options: { bound?: boolean; serverRef?: string; unheard?: boolean
   let ids = 0;
   const deps: PageConversationDeps = {
     target: options.bound ? chatTarget : undefined,
+    shown: options.shown,
     rpc: {
       call: (async (method: string, params?: Record<string, unknown>) => {
         calls.push({ method, params: params ?? {} });
@@ -74,10 +75,14 @@ function setup(options: { bound?: boolean; serverRef?: string; unheard?: boolean
         if (method === 'chats.get') { if (options.noChat) throw new Error('Chat not found.'); return { id: params?.id, chatRef: options.serverRef ?? 'original', title: `Chat ${String(params?.id)}` }; }
         if (method === 'voice.transcribe' && options.unheard) throw new Error('Try audio.');
         if (method === 'voice.transcribe') return { text: options.named ? `take ${String(params?.fileId)}` : 'Call Teydra tomorrow' };
-        if (method === 'calls.start' && options.holdStart) await new Promise<void>((resolve) => { heldStarts.push(resolve); });
+        if (method === 'calls.start' && (options.holdStart || options.lost?.includes('late answer'))) {
+          await new Promise<void>((resolve) => { heldStarts.push(resolve); });
+          breaks('late answer');
+        }
         if (method === 'calls.start') return { callId: `call_${String(params?.conversationId)}` };
+        if (method === 'messages.send' && options.lineCall) await options.lineCall;
         if (method === 'messages.send' && options.sendError) throw new Error(options.sendError);
-        if (method === 'messages.send') return { id: `msg_${++seq}`, seq, conversationId: params?.conversationId, meta: {} };
+        if (method === 'messages.send') return { id: `msg_${++seq}`, seq, conversationId: params?.conversationId, meta: options.lineCall ? { call: { id: `call_${String(params?.conversationId)}` } } : {} };
         if (method === 'calls.live') return { calls: (options.live ?? []).map((id) => ({ callId: `call_${id}`, conversationId: id, state: 'running' })) };
         return { ok: true };
       }) as PageConversationDeps['rpc']['call'],
@@ -822,16 +827,16 @@ test('7.1.13: hung up while the voice that takes a call over waits for the link:
 });
 
 /** The link breaks under every ask of a start without a call id: the chat talks on without its call. */
-async function withoutCall() {
+async function withoutCall(lineCall: boolean | Promise<void> = false, shown?: PageConversationDeps['shown']) {
   rpc.status.value = 'open';
   const lost = ['calls.start', 'calls.start', 'calls.start'];
-  const f = setup({ lost, live: ['ch_1'] });
+  const f = setup({ lost, live: ['ch_1'], lineCall, shown });
   const started = f.conversation.start('ch_1');
   for (let again = 0; again < 2; again++) { await tick(); rpc.status.value = 'open'; }
   await started;
   assert.deepEqual([lost, rpc.status.peek()], [[], 'closed']);
   assert.deepEqual(f.conversation.chats().map((chat) => chat.status), ['listening']);
-  return f;
+  return { ...f, lost };
 }
 
 test('7.1.19: a chat that talks although its start was given up knows its call once the link is back: End before the first word reaches the PC', async (t) => {
@@ -844,6 +849,98 @@ test('7.1.19: a chat that talks although its start was given up knows its call o
   f.conversation.stop('ch_1');
   await tick();
   assert.deepEqual(ends(f), [['call_ch_1', undefined]]);
+});
+
+test('one tap without a call id is one stay, even after all three answers were lost', async (t) => {
+  t.after(() => { rpc.status.value = 'connecting'; });
+  const f = await withoutCall();
+  rpc.status.value = 'open';
+  await tick(12);
+  const stays = () => f.calls.filter(({ method }) => method === 'calls.start' || method === 'calls.end').map(({ params }) => params.stay);
+  const [first] = stays();
+  assert.ok(first);
+  f.conversation.stop('ch_1');
+  await tick();
+  assert.deepEqual(stays(), Array(5).fill(first), 'three tries, the quiet retry and End');
+  await f.conversation.start('ch_1');
+  const next = stays().at(-1);
+  assert.ok(next && next !== first, 'a real press after End is a new stay');
+  f.conversation.stop('ch_1');
+  await tick();
+  assert.equal(stays().at(-1), next);
+});
+
+test('a pin answered before the quiet retry and a second break: End names the stay the PC has', async (t) => {
+  t.after(() => { rpc.status.value = 'connecting'; });
+  const f = await withoutCall(true);
+  f.lost.push('late answer');
+  rpc.status.value = 'open';
+  await tick();
+  assert.equal(f.calls.at(-1)?.params.handoff, false);
+  assert.equal(f.conversation.add('ch_1', 'A pin'), true);
+  await tick();
+  f.releaseStart();
+  await tick();
+  assert.equal(rpc.status.peek(), 'closed');
+  rpc.status.value = 'open';
+  await tick();
+  const starts = f.calls.filter(({ method }) => method === 'calls.start');
+  assert.equal(starts.length, 5);
+  f.conversation.stop('ch_1');
+  await tick();
+  const last = starts.at(-1)!.params.stay;
+  assert.ok(last);
+  assert.equal(f.calls.find(({ method }) => method === 'calls.end')?.params.stay, last);
+  assert.equal((f.sends()[0].speech as { stay: string }).stay, last);
+  assert.equal(starts[0].params.stay, last);
+});
+
+test('a pin cut before the call id keeps its stay through a break, even if the quiet retry answers first', async (t) => {
+  t.after(() => { rpc.status.value = 'connecting'; });
+  let release!: () => void;
+  const f = await withoutCall(true, async () => {
+    await new Promise<void>((resolve) => { release = resolve; });
+    return [];
+  });
+  assert.equal(f.conversation.add('ch_1', 'A pin'), true);
+  rpc.status.value = 'open';
+  await tick();
+  assert.equal(f.calls.at(-1)?.params.handoff, false);
+  assert.equal(f.sends().length, 0, 'waiting for the picture while the quiet retry answers');
+  f.lost.push('messages.send');
+  release();
+  await tick();
+  assert.equal(rpc.status.peek(), 'closed');
+  assert.equal((f.sends()[0].speech as { call?: string }).call, undefined);
+  rpc.status.value = 'open';
+  await tick(12);
+  const first = f.calls.find(({ method }) => method === 'calls.start')?.params.stay;
+  assert.ok(first);
+  assert.deepEqual(f.sends().map(({ speech }) => (speech as { stay: string }).stay), [first, first]);
+  f.conversation.stop('ch_1');
+  await tick();
+  assert.equal(f.calls.find(({ method }) => method === 'calls.end')?.params.stay, first);
+});
+
+test('a late pin names the call after every retry failed and the person left: a new Join starts a different stay', async (t) => {
+  t.after(() => { rpc.status.value = 'connecting'; });
+  let release!: () => void;
+  const f = await withoutCall(new Promise<void>((resolve) => { release = resolve; }));
+  f.lost.push('calls.start', 'calls.start', 'calls.start');
+  for (let again = 0; again < 4; again++) { rpc.status.value = 'open'; await tick(); }
+  assert.equal(f.calls.filter(({ method }) => method === 'calls.start').length, 6);
+  assert.equal(f.conversation.add('ch_1', 'A pin'), true);
+  await tick();
+  const first = (f.sends()[0].speech as { stay: string }).stay;
+  assert.ok(first);
+  f.conversation.stop('ch_1');
+  release();
+  await tick();
+  await f.conversation.start('ch_1', 'call_ch_1');
+  const joined = f.calls.filter(({ method }) => method === 'calls.start').at(-1)?.params.stay;
+  assert.ok(joined && joined !== first, 'the lost start was only retryable by the original tap');
+  f.conversation.stop('ch_1');
+  await tick();
 });
 
 test('7.1.19: such a chat, hung up before the link is back: its call is left then, as a hang-up, and not asked for again', async (t) => {

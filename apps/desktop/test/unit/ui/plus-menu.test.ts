@@ -58,7 +58,7 @@ test('the Plus menu greys nothing out: Task is always there and fills "/task " i
 
 test('Plus › Secret is the composer\'s secret mode above the text, no dialog', () => {
   const composer = read('chat/Composer.tsx');
-  assert.match(composer, /\{secretOpen && <ChatSecretBar /);
+  assert.match(composer, /\{secretOpen && target && <ChatSecretBar /);
   assert.doesNotMatch(composer, /SecretCapture|<Dialog/);
   const rows = read('settings/SecretRows.tsx');
   assert.doesNotMatch(rows, /<Dialog|from '\.\.\/lib\/dialog/);

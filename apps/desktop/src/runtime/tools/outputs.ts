@@ -15,6 +15,7 @@ import type { Numbers } from '../numbers/types.ts';
 import { maskKeyShapes } from '../secrets/redact.ts';
 import { maskLinksInText } from '../../shared/secrets/secret-names.ts';
 import { visionPart, type VisionServices } from '../media/vision-image.ts';
+import { outputName } from '../files/tool-outputs.ts';
 
 /** Text parts larger than this go to the blob store; the model gets head + reference. */
 export const MAX_TEXT_CHARS = 24_000;
@@ -62,6 +63,15 @@ export function deviceOf(numbers?: Pick<Numbers, 'self'>): string {
   try { const device = numbers?.self()?.device; return device === undefined ? '' : `, device: ${device}`; } catch { return ''; }
 }
 
+/** A path printed in a tool answer can live on in a note or an agent's instructions after the turn is gone.
+ *  Never promise a path unless the store will keep it. A store without output retirement needs no mark. */
+export function outputPath(files: FileStore, id: string): string {
+  const file = files.path(id);
+  if (files.putOutput && !files.shareOutput) throw new Error('Cannot keep the stored answer.');
+  files.shareOutput?.(id);
+  return file;
+}
+
 /** A long output cut (here and context.restore, context/items.ts): two thirds of `max` from its head (what it is) and one
  *  third from its tail (where an error, an exit code or a summary stands; Research 16.12.2026: Claude Code keeps both), the
  *  tail from a whole line on; between them the note of how much was left out and, with a stored copy, the call that reads on. */
@@ -82,7 +92,9 @@ export const JOURNAL_CHARS = 2_000;
 export async function finalizeOutput(output: ToolOutput, deps: { secrets: SecretService; files: FileStore; numbers?: Pick<Numbers, 'self'> } & Partial<VisionServices>, name: string, conversationId?: string): Promise<{ output: ToolOutput; blobIds: string[] }> {
   const blobIds: string[] = [];
   const texts: string[] = []; // every text part, redacted and uncut
-  const file = `${name.replace(/[^a-z0-9_.-]/gi, '_')}-output.txt`;
+  const file = outputName(name);
+  // As an output, not as a file somebody made: it stays out of the media library and goes again (files/tool-outputs.ts).
+  const store = (text: string) => (deps.files.putOutput ? deps.files.putOutput(new TextEncoder().encode(text), file) : deps.files.put(new TextEncoder().encode(text), file, 'text/plain', conversationId));
   const here = deviceOf(deps.numbers); // the copy lies on this PC
   const content: ToolOutput['content'] = [];
   for (const part of output.content ?? []) {
@@ -95,9 +107,9 @@ export async function finalizeOutput(output: ToolOutput, deps: { secrets: Secret
     if (value.length > (whole ? WHOLE_CHARS + LABEL_CHARS : MAX_TEXT_CHARS)) {
       let stored: string | undefined;
       try {
-        const ref = await deps.files.put(new TextEncoder().encode(value), file, 'text/plain', conversationId);
+        const ref = await store(value);
         blobIds.push(ref.id);
-        try { stored = deps.files.path(ref.id); } catch { stored = undefined; }
+        try { stored = outputPath(deps.files, ref.id); } catch { stored = undefined; }
       } catch { /* not stored: the note says so */ }
       if (whole) value = headAndTail(value, (left) => `… [${left} chars left out here; ${stored ? `all of it is stored – files.read path: ${JSON.stringify(stored)}${here}` : 'no stored copy'}] …`);
       else value = cutText(value, stored, here);
@@ -107,7 +119,7 @@ export async function finalizeOutput(output: ToolOutput, deps: { secrets: Secret
   // Research 47 F (16.12.2026): a restore reads the stored copies in place of the whole answer, so small text beside a cut
   // part was lost. A mixed answer is stored once more, complete and in order, and that one copy is the one to restore.
   if (blobIds.length && texts.length > blobIds.length) {
-    try { blobIds.splice(0, blobIds.length, (await deps.files.put(new TextEncoder().encode(texts.join('\n')), file, 'text/plain', conversationId)).id); } catch { /* the parts' own copies stay */ }
+    try { blobIds.splice(0, blobIds.length, (await store(texts.join('\n'))).id); } catch { /* the parts' own copies stay */ }
   }
   const structured = output.structured === undefined ? undefined : redactDeep(deps.secrets, output.structured);
   return { output: { ...output, content, structured }, blobIds };

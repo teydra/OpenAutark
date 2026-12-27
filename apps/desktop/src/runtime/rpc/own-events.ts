@@ -74,9 +74,12 @@ export class OwnEvents {
   private rule: OwnChats | null | undefined;
   private readonly theirs = new Map<string, boolean>();
   private readonly runs = new Map<string, string[]>();
+  private readonly homeOf: (runId: string) => Pick<Run, 'conversationId' | 'splitId'> | undefined;
 
-  constructor(services: () => RuntimeServices) {
+  /** `homeOf`: a run's chat and split where the caller keeps them already (rpc/run-agents.ts); else the journal is read. */
+  constructor(services: () => RuntimeServices, homeOf?: (runId: string) => Pick<Run, 'conversationId' | 'splitId'> | undefined) {
     this.services = services;
+    this.homeOf = homeOf ?? ((runId) => services().runs.get(runId));
   }
 
   /** Every event, before it goes to anyone: what is kept here may be out of date now. */
@@ -191,7 +194,7 @@ export class OwnEvents {
     const { runId } = data as { runId: string };
     if (!this.runs.has(runId)) {
       if (this.runs.size >= RUNS_MAX) this.runs.delete(this.runs.keys().next().value!);
-      const run = this.services().runs.get(runId);
+      const run = this.homeOf(runId);
       this.runs.set(runId, run ? chatsOfRun(this.services(), run) : []);
     }
     return this.runs.get(runId)!;
