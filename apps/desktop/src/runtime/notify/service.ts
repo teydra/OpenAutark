@@ -17,6 +17,7 @@
 // the held subscriptions of my other PCs, B-078).
 // While the person is at this PC (atPc), the phones' copy – the bus event to phones (`to`, rpc/server.ts), web push and
 // relay – waits PHONE_HOLD_MS and goes only if its chat is still unread; the window's toast and this PC's notice go at once.
+// The bus event carries the chat's lasting reference (`chatRef`), so an answer from a notice reaches that chat also after its number changed.
 // A notice with its own `tag` and `closeAfterMs` (the due notice, notify/due.ts) carries both to every receiver unchanged.
 // A caller may name the way (NoticeWay): this PC alone, the phones' copy at once, or web push only to this PC's phones or not at all.
 
@@ -34,8 +35,8 @@ export interface NotifyDeps {
   settings: Pick<SettingsService, 'get'>;
   clock: Clock;
   log: Logger;
-  /** The chat a notification belongs to (its level and sound); late-bound in the composition root. */
-  chat?: (conversationId: string) => { settings: ConversationSettings } | undefined;
+  /** The chat a notification belongs to (its level and sound, its lasting reference); late-bound in the composition root. */
+  chat?: (conversationId: string) => { settings: ConversationSettings; chatRef?: string } | undefined;
   /** Hands a notification that pushes here to the owner's other PCs (their phones); wired in compose/services.ts. */
   relay?: (pushed: Pushed) => void;
   /** The person is at this PC now (own input in the last minute); wired in compose/services.ts. Absent: never held. */
@@ -106,8 +107,8 @@ export class Notifications implements NotificationService {
       title: input.title.slice(0, 120),
       body: input.body.slice(0, 400),
     };
-    const chat = this.chatSettings(clean.conversationId);
-    const note = { ...clean, toast: toastFor(chat?.notifications, clean.kind), push: this.pushes(clean.kind, chat) };
+    const about = this.chatOf(clean.conversationId), chat = about?.settings;
+    const note = { ...clean, ...(about?.chatRef ? { chatRef: about.chatRef } : {}), toast: toastFor(chat?.notifications, clean.kind), push: this.pushes(clean.kind, chat) };
     if (way.pcOnly) { this.deps.bus.emit('notify', { ...note, to: 'pc' }); this.pushHere(clean, chat); return; }
     const { atPc, unread } = this.deps;
     if (!atPc || way.now) { this.deps.bus.emit('notify', note); this.toPhones(this.pushHere(clean, chat), way.push); return; }
@@ -191,7 +192,7 @@ export class Notifications implements NotificationService {
 
   /** Exposed for tests and the settings preview ("would this push now?"); with a chat, its level counts. */
   shouldPush(input: Pick<NotificationInput, 'kind' | 'conversationId'>): boolean {
-    return this.pushes(input.kind, this.chatSettings(input.conversationId));
+    return this.pushes(input.kind, this.chatOf(input.conversationId)?.settings);
   }
 
   private pushes(kind: NotificationInput['kind'], chat: ConversationSettings | undefined): boolean {
@@ -204,11 +205,11 @@ export class Notifications implements NotificationService {
     return !inQuietHours(this.deps.clock.now(), settings.profile.timezone, notifications.quietHours);
   }
 
-  /** The chat's settings; a missing chat or a failing lookup means the global settings alone decide. */
-  private chatSettings(conversationId: string | undefined): ConversationSettings | undefined {
+  /** The chat's settings and reference; a missing chat or a failing lookup means the global settings alone decide. */
+  private chatOf(conversationId: string | undefined): { settings: ConversationSettings; chatRef?: string } | undefined {
     if (!conversationId || !this.deps.chat) return undefined;
     try {
-      return this.deps.chat(conversationId)?.settings;
+      return this.deps.chat(conversationId);
     } catch (error) {
       this.deps.log.warn('chat settings lookup failed', { conversationId, error: String(error) });
       return undefined;

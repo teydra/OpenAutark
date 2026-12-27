@@ -134,7 +134,8 @@ export function register(table: HandlerTable): void {
     const search = optText(o, 'search', { max: 200, allowEmpty: true });
     // The phone's outbox also needs rooms outside the sidebar. A reference supplies no access of its own.
     if (o.chatRef !== undefined) {
-      if (ctx.scope.kind !== 'device') return [];
+      const paired = ctx.scope.kind === 'person' && ctx.scope.secure && ctx.scope.tokenId === undefined;
+      if (ctx.scope.kind !== 'device' && !paired) return [];
       const row = ctx.services.db.get<{ id: string }>('SELECT id FROM conversations WHERE chat_ref = ?', [text(o, 'chatRef', { max: 128 })]);
       const access = row && who.access(row.id);
       if (!access || access.readOnly) return [];

@@ -77,7 +77,8 @@ final class Outbox {
     static boolean forGood(String method, String code) {
         boolean known = BubbleChat.HOLD_LINE.equals(method) || "tasks.draft".equals(method) || "tasks.saveDraft".equals(method)
                 || "messages.send".equals(method) || "chats.thread".equals(method) || SAID.equals(method);
-        return forGood(code) || (known && "not_found".equals(code));
+        return forGood(code) || (known && "not_found".equals(code))
+                || ("messages.send".equals(method) && "conflict".equals(code)); // e.g. archived: show it, let the next chat go
     }
 
     /** What goes into an entry: a file's name for the agent, its type, and its bytes, a file of the app's to move in, or (also)
@@ -989,6 +990,12 @@ final class Outbox {
             @SuppressWarnings("unchecked") Map<String, Object> fields = json.get("fields") instanceof Map ? (Map<String, Object>) json.get("fields") : null;
             if ("log".equals(kind) && (Json.str(json, "event") == null || fields == null)) return null;
             if ("line".equals(kind) && (fields == null || (Json.str(fields, "chat") == null && Json.str(fields, "job") == null))) return null;
+            // Before 0.3.49 a line could be a chat message rather than a reply to a job.
+            // Keep the words and files for review just like any other chat entry without a reference.
+            if ("line".equals(kind) && Json.str(fields, "job") == null) {
+                kind = "chat";
+                fields.remove("chatRef");
+            }
             if ("chat".equals(kind) && (fields == null || Json.str(fields, "chat") == null)) return null;
             Entry entry = new Entry(dir.getName(), place == null ? "" : place, clientId, text == null ? "" : text, Json.num(json, "at", 0), files,
                     kind == null ? "task" : kind, Json.str(json, "event"), fields);

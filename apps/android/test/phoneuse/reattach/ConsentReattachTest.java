@@ -11,7 +11,8 @@ import java.util.concurrent.TimeUnit;
 public final class ConsentReattachTest {
     private static int checks;
     private final PeerChannel peer = new PeerChannel();
-    private final PageLink page = new PageLink(() -> peer, Runnable::run);
+    private PeerChannel current = peer;
+    private final PageLink page = new PageLink(() -> current, Runnable::run);
 
     public static void main(String[] args) throws InterruptedException {
         new ConsentReattachTest().run();
@@ -52,6 +53,26 @@ public final class ConsentReattachTest {
             check(off.get("error") instanceof Map<?, ?> error && AgentsHere.refusal(null).equals(error.get("message")),
                     "the phone must refuse by itself, in its own words", off);
             check(UseService.steps == 1, "a refused step ran", UseService.steps);
+
+            // A second PC cannot take over a checked round. Switch before the answer.
+            UseLink.Pinned pinned = link.pinned();
+            java.util.List<String> errors = new java.util.ArrayList<>();
+            pinned.call("session.info", Json.map(), new PageLink.Answer() {
+                @Override public void result(Object value) {
+                    try { pinned.request("messages.send", Json.map("conversationId", "a", "chatRef", "r_a"), 100); }
+                    catch (UseLink.Refused e) {
+                        check(e.code == null, "link loss is not a PC rejecting the address", e.code);
+                        errors.add(e.getMessage());
+                    }
+                    catch (InterruptedException e) { throw new AssertionError(e); }
+                }
+                @Override public void error(String message, String code) { throw new AssertionError(message); }
+            });
+            var info = next("session.info");
+            current = new PeerChannel();
+            page.fromPc(peer, Json.map("id", info.get("id"), "result", Json.map()));
+            check(java.util.List.of(PageLink.UNLINKED).equals(errors), "a changed channel must fail the next call", errors);
+            check(current.sent.isEmpty() && peer.sent.isEmpty(), "nothing sent on either channel", current.sent);
         } finally {
             link.stop();
         }
