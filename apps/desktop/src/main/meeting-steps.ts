@@ -62,8 +62,8 @@ export const MEETING_WORDS: Record<MeetingService, MeetingWords> = {
     present: ['^(present( now)?|share( (your )?screen)?|start (screen ?shar(e|ing)|sharing (your )?screen)|screen ?shar(e|ing))$', '^(your entire screen|entire screen|screen|a window|window)$'],
     camera: '^(start|turn on) (my )?(camera|video)',
     waiting: 'waiting for (the |a |an )?(host|moderator)|(host|moderator) (will|has to|needs to) (let you in|admit)|asking to (join|be let in)|waiting to be (let in|admitted)|(you are|wait) in the lobby|knocking',
-    refused: "(request to join (was )?(denied|declined|rejected))|join request was (denied|declined|rejected)|you(can't|cannot) join|(meeting|room|conference) (is full|not found|does not exist)|invalid (meeting|room) (link|id|code)|maximum number of (participants|users)|you have been (banned|blocked)",
-    ended: "you('ve)? (have )?left the (meeting|call|room|conference)|you (have been|were) (removed|kicked)|kicked you out of the (meeting|call|room|conference)|(meeting|call|conference)(has )?(been )?ended|you have been disconnected",
+    refused: "(request to join (was )?(denied|declined|rejected))|join request was (denied|declined|rejected)|you (can't|cannot) join|(meeting|room|conference) (is full|not found|does not exist)|invalid (meeting|room) (link|id|code)|maximum number of (participants|users)|you have been (banned|blocked)",
+    ended: "you('ve)? (have )?left the (meeting|call|room|conference)|you (have been|were) (removed|kicked)|kicked you out of the (meeting|call|room|conference)|(meeting|call|conference) (has )?(been )?ended|you have been disconnected",
     signin: 'sign[ -]?in to join|log[ -]?in to join|(need|must|have) to (sign|log) ?in|must be (signed|logged)[ -]in|authentication required',
     passcode: '(enter|incorrect|wrong|invalid) (the )?(meeting |room )?(passcode|password)|(meeting|room|passcode|password) (is )?required',
     noShare: "(screen ?)?sharing (is )?(disabled|not allowed)[^.]{0,60}|(can't|cannot|not allowed to) (present|share)[^.]{0,60}",
@@ -83,7 +83,8 @@ export const FORBIDDEN = whole([
   "admit[a-z]*", "approve[a-z]*", "let ([a-z]+ ){0,2}in", "record[a-z]*", "transcri[a-z]+", "send", "invite[a-z]*",
   "download[a-z]*", "install[a-z]*", "open ([a-z-]+ ){0,3}(app|desktop)", "get (the |our )?app", "use (the )?(desktop |mobile )?app", "launch",
   "pay(ment)?", "buy", "purchase", "subscri[a-z]+", "upgrade", "(free )?trial", "delete", "remove",
-  "end (the )?(meeting|call) for", "(end|leave)[a-z ]{0,30} for (all|everyone)", "(start|create|host|schedule) (a |an |new |instant |my )*(meeting|call|room)", "new meeting",
+  "end (the )?(meeting|call) for", "(end|leave)[a-z ]{0,30} for (all|everyone)", "close ([a-z]+ ){0,2}(meeting|call|room|conference|session)", "in (the |our )?((desktop|mobile) )?app",
+  "(besprechung|konferenz|raum|anruf|meeting|sitzung) (schließen|beenden)", "in der ((desktop|mobil)[ -]?)?app","(start|create|host|schedule) (a |an |new |instant |my )*(meeting|call|room)", "new meeting",
   "robot", "(i'?m|i am|you are|you're|verify)[a-z ]{0,20} human", "captcha",
   // German
   "anmeld[a-zäöüß]*", "angemeldet", "einlogg[a-zäöüß]*", "eingeloggt", "registrier[a-zäöüß]*", "konto (erstellen|anlegen)", "(weiter|fortfahren|teilnehmen|beitreten) (mit|über) (google|apple|microsoft|facebook|github|linkedin|okta|sso|e-?mail)", "(mit|über) (google|apple|microsoft|facebook|github|linkedin|okta|sso|e-?mail) (weiter|fortfahren|teilnehmen|beitreten)",
@@ -98,7 +99,21 @@ export const FORBIDDEN = whole([
 ]);
 
 /** "Continue without signing in" is the guest's way: what a label declines is not what it does. Cut before FORBIDDEN reads it. */
-export const DECLINED = '(?<![a-zäöüß])((without|no) ((a|an|the) )?(sign(ing)?[ -]?(in|up)|log(ging)?[ -]?(in|on)|registration|registering|account|download(ing)?|install(ation|ing)?)|(ohne|kein[a-z]*) (anmeldung|registrierung|konto|download|installation))(?![a-zäöüß])';
+export const DECLINED = '(?<![a-zäöüß])((without ((a|an|the) )?|no )(sign(ing)?[ -]?(in|up)|log(ging)?[ -]?(in|on)|registration|registering|download(ing)?|install(ation|ing)?)|without ((a|an|the) )?account|no account (needed|required)|(ohne|kein[a-z]*) (anmeldung|registrierung|download|installation)|ohne konto|kein konto (nötig|erforderlich|notwendig))(?![a-zäöüß])';
+
+/** A model presses nothing that still speaks of an account or cookies, unless the same label turns it down. */
+export const ASKS = '(?<![a-zäöüß])(account|konto|cookies?)(?![a-zäöüß])';
+export const TURNS_DOWN = '(?<![a-zäöüß])(reject|decline|ablehnen|without|ohne)(?![a-zäöüß])';
+
+/** A page that says in plain text that pressing on accepts something: on a stranger's page that press is a person's. */
+export const TOLD = '(?<![a-zäöüß])(by|when|upon|if you) [^.]{0,40}?(join|continu|click|enter|us|proceed)[^.]{0,160}?(agree|accept|consent)'
+  + '|(joining|continuing|entering|proceeding|clicking|pressing)[^.]{0,60}(means|constitutes|indicates)[^.]{0,60}(agree|accept|consent)'
+  + '|you (hereby |also )?(agree|consent|accept)[^.]{0,80}(terms|privacy|conditions|polic|record)'
+  + '|(?<![a-zäöüß])(mit|durch|bei|wenn) [^.]{0,80}?(klick|beitritt|beitrittst|beitreten|teilnahme|teilnimmst|teilnehmen|fortfahren|fortfährst|nutzung)[^.]{0,160}?(stimm|akzeptier|einverstanden|willig)';
+
+/** A sentence about the page's own "Accept" button (a cookie banner) says nothing about joining: it is cut before TOLD reads. */
+export const ASIDE = '(?<![a-zäöüß])((by )?(clicking|click|pressing|selecting|tapping|choosing)( on)? ["\'“”„‘’‚«]?(accept|allow|agree|i agree|got it)'
+  + '|(mit|durch|bei|wenn)( [a-zäöüß]+){0,3} (klick|klicken)( [a-zäöüß]+){0,2} ["\'“”„‘’‚«](alle[ns]? )?(akzeptier|annehm|zustimm|erlaub))[^.\\n]*';
 
 /**
  * What a model may press: every name of the control is made of these English and German words only, one of them a verb
@@ -126,8 +141,8 @@ export const NOT_A_WAY_OUT = 'for (all|everyone)|für alle|leave (a |an |your |u
   + '|(leave|exit|disconnect) (the |this |my |your )?(waiting ?room|lobby|queue|site|page|account|microphone|mic|audio)(?![a-z])'
   + '|(warteraum|wartebereich|wartezimmer|lobby|warteschlange|seite|konto|mikrofon|audio) (verlassen|trennen)';
 
-export interface ControlRules { forbidden: string; declined: string; press: typeof JOIN_PRESS; private: string; leave: string; notLeave: string }
-export const CONTROL_RULES: ControlRules = { forbidden: FORBIDDEN, declined: DECLINED, press: JOIN_PRESS, private: PRIVATE_FIELD, leave: LEAVE_ANY, notLeave: NOT_A_WAY_OUT };
+export interface ControlRules { forbidden: string; declined: string; asks: string; turnsDown: string; told: string; aside: string; press: typeof JOIN_PRESS; private: string; leave: string; notLeave: string }
+export const CONTROL_RULES: ControlRules = { forbidden: FORBIDDEN, declined: DECLINED, asks: ASKS, turnsDown: TURNS_DOWN, told: TOLD, aside: ASIDE, press: JOIN_PRESS, private: PRIVATE_FIELD, leave: LEAVE_ANY, notLeave: NOT_A_WAY_OUT };
 
 /**
  * What a control is called, read the same way everywhere: `label`, the one name the model sees and the words match, and
@@ -209,10 +224,15 @@ export function pageControls(rules: ControlRules, name: string, act: { action: '
   const lang = (document.documentElement?.lang ?? '').trim();
   if (away || bars(...all, about ?? '') || (lang && !/^(en|de)([-_]|$)/i.test(lang))) return { ...out, needs: label };
   if (kind !== 'button') return out;
-  // A consent already ticked beside the button would be given by the press.
-  const given = found.find((one) => one.kind === 'checkbox' && ticked(one.element) && bars(...one.all, one.about ?? ''));
-  if (given) return { ...out, needs: given.label };
-  if (!all.every(joining)) return { ...out, needs: label };
+  // A consent already ticked would be given by the press: every box counts, also a hidden one, and one without a name.
+  const given = [...document.querySelectorAll<HTMLElement>('[role=checkbox], [role=switch], input[type=checkbox]')]
+    .filter((box) => ((box as HTMLInputElement).type === 'checkbox' || /^(checkbox|switch)$/.test(box.getAttribute('role') ?? '')) && ticked(box))
+    .map((box) => names(box))
+    .find((one) => one.all.every((text) => text === 'on') || bars(...one.all, one.about ?? '')); // "on": the value of a box nobody named
+  if (given) return { ...out, needs: given.label || 'a box that is already ticked' };
+  const declined = (text: string): string => text.replace(new RegExp(rules.declined, 'gi'), ' ');
+  if (!all.every(joining) || all.some((text) => matches(rules.asks, declined(text)) && !matches(rules.turnsDown, declined(text)))) return { ...out, needs: label };
+  if (matches(rules.told, (document.body.innerText ?? '').replace(new RegExp(rules.aside, 'gi'), ' ').replace(/\s+/g, ' '))) return { ...out, needs: `${label}, which the page says accepts its terms` };
   element.click();
   return { ...out, done: true };
 }
@@ -259,11 +279,11 @@ export function lookAtMeeting(words: MeetingWords, robot: string, name: string, 
   const lang = (document.documentElement?.lang ?? '').trim();
   // On a stranger's page a join button may carry more than one name ("Join" over "Accept and join"). The known services'
   // own buttons are matched whole, so those are not filtered. A consent ticked beside them is a person's to give.
-  const given = words.door && [...document.querySelectorAll<HTMLInputElement>('[role=checkbox], [role=switch], input[type=checkbox]')].some((box) => {
-    if (!box.checkVisibility() || !(box.checked || box.getAttribute('aria-checked') === 'true')) return false;
+  const given = words.door && (matches(rules.told, (document.body.innerText ?? '').replace(new RegExp(rules.aside, 'gi'), ' ').replace(/\s+/g, ' ')) || [...document.querySelectorAll<HTMLInputElement>('[role=checkbox], [role=switch], input[type=checkbox]')].some((box) => {
+    if (!(box.checked || box.getAttribute('aria-checked') === 'true')) return false;
     const { all, about } = names(box);
-    return bars(...all, about ?? '');
-  });
+    return all.every((one) => one === 'on') || bars(...all, about ?? '');
+  }));
   if (!given && (!lang || /^(en|de)([-_]|$)/i.test(lang))) joins.find((one) => !(words.door && bars(...one.all, one.about ?? '')) && !one.element.matches(':disabled, [aria-disabled=true]'))?.element.click();
   return { phase: 'joining' };
 }

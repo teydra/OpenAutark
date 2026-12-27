@@ -248,9 +248,11 @@ export class MeetingWindows {
   /** Runs as if a person had clicked: sound and sharing need that. */
   private run<T>(seat: OpenSeat, code: string): Promise<T> {
     let late: ReturnType<typeof setTimeout>;
+    let over = false;
     return Promise.race([
-      seat.ready.then(() => seat.window.webContents.mainFrame.executeJavaScript(code, true) as Promise<T>),
-      new Promise<never>((_done, fail) => { late = setTimeout(() => fail(new WorkforceError('unavailable', 'The meeting page does not answer.')), PAGE_MS); }),
+      // A script nobody waits for any more never runs: a slow first page must not get two Join presses at once.
+      seat.ready.then(() => (over ? undefined : seat.window.webContents.mainFrame.executeJavaScript(code, true)) as Promise<T>),
+      new Promise<never>((_done, fail) => { late = setTimeout(() => { over = true; fail(new WorkforceError('unavailable', 'The meeting page does not answer.')); }, PAGE_MS); }),
     ]).finally(() => clearTimeout(late));
   }
 }

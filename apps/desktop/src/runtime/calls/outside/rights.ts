@@ -6,7 +6,7 @@
 import type { ConversationSettings } from '../../../shared/model/chat.ts';
 import { isMeeting, isRestricted } from '../../../shared/model/meeting.ts';
 import { outsideLinkOf } from '../../../shared/model/meeting-addresses.ts';
-import { meetingLink } from '../../../shared/model/outside-meeting.ts';
+import { seatLink } from '../../../shared/model/outside-meeting.ts';
 
 /** May this agent join the outside link of a meeting with these settings? */
 export function mayJoinOutside(settings: Pick<ConversationSettings, 'outsideAgents'> | undefined, agentId: string): boolean {
@@ -14,7 +14,27 @@ export function mayJoinOutside(settings: Pick<ConversationSettings, 'outsideAgen
 }
 
 /** The url a stored or named link opens, the same for both (null: no meeting link). */
-export const meetingUrlOf = (link: string): string | null => meetingLink(outsideLinkOf(link) ?? link)?.url ?? null;
+export const meetingUrlOf = (link: string): string | null => seatLink(outsideLinkOf(link) ?? link)?.url ?? null;
+
+/**
+ * Do both addresses open the same room? The same room has many spellings, so letter case, percent codes, extra slashes
+ * and whatever the asked address adds or leaves out (query, fragment) do not tell them apart. In doubt it is the same
+ * room: that only keeps an agent out.
+ */
+function sameRoom(link: string, url: string): boolean {
+  const own = seatLink(outsideLinkOf(link) ?? link);
+  if (!own) return false;
+  const room = new URL(own.url);
+  const asked = URL.parse(url);
+  const path = (at: URL): string => {
+    let plain = at.pathname;
+    try { plain = decodeURIComponent(plain); } catch { /* a stray % stays as written */ }
+    return plain.replace(/\/{2,}/g, '/').replace(/\/+$/, '').toLowerCase();
+  };
+  return !!asked && asked.hostname === room.hostname && path(asked) === path(room)
+    && (own.service !== 'web' || [...room.searchParams].every(([key, value]) => (asked.searchParams.get(key) ?? value) === value))
+    && (!/^#[!/]/.test(room.hash) || asked.hash.toLowerCase().startsWith(room.hash.toLowerCase())); // a page that routes by fragment
+}
 
 /** A meeting as closedBy reads it. */
 export interface OutsideChat { id: string; title?: string; settings?: ConversationSettings; members?: readonly { memberId: string; leftAt?: number }[] }
@@ -27,6 +47,6 @@ export const uninvited = (chat: OutsideChat, agentId: string): boolean =>
 export function closedBy<C extends OutsideChat>(chats: readonly C[], url: string, agentId: string): C | undefined {
   return chats.find((chat) => {
     const link = isMeeting(chat.settings ?? {}) ? chat.settings?.outsideLink : undefined;
-    return !!link && meetingUrlOf(link) === url && (uninvited(chat, agentId) || !mayJoinOutside(chat.settings, agentId));
+    return !!link && sameRoom(link, url) && (uninvited(chat, agentId) || !mayJoinOutside(chat.settings, agentId));
   });
 }

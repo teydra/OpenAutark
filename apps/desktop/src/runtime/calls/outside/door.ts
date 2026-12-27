@@ -76,7 +76,7 @@ async function assisted(deps: DoorDeps, seat: Visitor, setup: Setup): Promise<vo
       else setup.said = step.state;
       return;
     }
-    setup.waiting = false;
+    if (setup.steps < ASSIST_STEPS) setup.waiting = false; // with the setup steps used up, only the lobby's looks are left
     const label = view.controls.find((one) => one.n === step.control)!.label;
     const { needs } = await deps.meeting({ seat: seat.id, do: 'act', action: step.action, control: step.control, label });
     if (!needs) return;
@@ -96,7 +96,7 @@ export async function visit(deps: DoorDeps, seat: Visitor, looked: () => Promise
   const assist = seat.meeting.service === 'web' && deps.assist;
   try {
     await deps.meeting({ seat: seat.id, do: 'open', link: seat.meeting.url, name: seat.name, ...(camera ? { camera } : {}) });
-    for (let door = 0, lost = 0; !seat.over; await waited(deps, LOOK_MS)) {
+    for (let door = 0, lost = 0, since = Date.now(); !seat.over; await waited(deps, LOOK_MS)) {
       const seen = await deps.meeting({ seat: seat.id, do: 'look' }).catch((error: unknown) => { if (++lost >= LOST_LOOKS) throw error; return null; });
       if (seat.over) return;
       if (!seen?.phase) continue;
@@ -117,7 +117,8 @@ export async function visit(deps: DoorDeps, seat: Visitor, looked: () => Promise
       inside ||= seat.phase === 'in';
       if (seat.phase !== 'in' && !atDoor(seat.phase)) return;
       await looked();
-      if (!inside && (door += LOOK_MS) >= DOOR_MS) { seat.phase = 'refused'; seat.why = `nobody there opened the door for ${DOOR_MS / 60_000} minutes`; return; }
+      // By the clock too: a page that answers slowly must not stretch the wait.
+      if (!inside && ((door += LOOK_MS) >= DOOR_MS || Date.now() - since >= DOOR_MS)) { seat.phase = 'refused'; seat.why = `nobody there opened the door for ${DOOR_MS / 60_000} minutes`; return; }
     }
   } catch (error) {
     if (seat.over) return;

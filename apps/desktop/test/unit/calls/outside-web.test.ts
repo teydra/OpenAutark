@@ -88,8 +88,14 @@ test("Jitsi's own words: a lobby that offers the password is a lobby; a denial a
   assert.equal(lookAtMeeting(MEETING_WORDS.web, ROBOT, 'Ava (AI)', true).phase, 'ended');
 });
 
+test('a refused or ended meeting is heard in its plain sentences', () => {
+  const says = (pattern: string, text: string) => new RegExp(pattern, 'i').test(text);
+  for (const text of ["You can't join this meeting", 'You cannot join']) assert.ok(says(MEETING_WORDS.web.refused!, text), text);
+  for (const text of ['The meeting has ended', 'Meeting ended', 'This call has been ended']) assert.ok(says(MEETING_WORDS.web.ended!, text), text);
+});
+
 /** Just enough of a page for pageControls; `clicked` and `typed` say what it did there. */
-function page(t: { after(fn: () => void): void }, controls: Fake[], lang = '') {
+function page(t: { after(fn: () => void): void }, controls: Fake[], lang = '', told = 'Ready to join?') {
   const clicked: string[] = [];
   const typed: Array<[string, string]> = [];
   class Input {}
@@ -104,7 +110,7 @@ function page(t: { after(fn: () => void): void }, controls: Fake[], lang = '') {
       ...(one.value === undefined ? {} : { held: one.value }),
     });
   });
-  const fakes = { HTMLInputElement: Input, location: { hostname: 'talk.example.org' }, document: { documentElement: { lang }, querySelectorAll: () => elements, getElementById: (id: string) => ({ innerText: id }), body: { innerText: 'Ready to join?' } } };
+  const fakes = { HTMLInputElement: Input, location: { hostname: 'talk.example.org' }, document: { documentElement: { lang }, querySelectorAll: () => elements, getElementById: (id: string) => ({ innerText: id }), body: { innerText: told } } };
   stand(t, fakes);
   // As a model does it: by the label the view shows, which is tidied and cut.
   const seenAs = (control: number): string => pageControls(CONTROL_RULES, 'Ava (AI)', null).view.controls[control].label;
@@ -355,4 +361,33 @@ test('a step only a person may take ends the visit and names it; a test for huma
   assert.equal(unsure.seat.phase, 'joining', 'one wrong answer ends no visit');
   const broken = await visited(async () => { throw new Error('no model'); }, (ask) => (ask.do === 'controls' ? { view: VIEW } : ask.do === 'look' ? { phase: 'joining' } : {}), 30);
   assert.equal(broken.seat.phase, 'joining', 'a model that fails ends nothing');
+});
+
+test("a model's press accepts no cookies, takes no account and ends no meeting, even in plain join words", (t) => {
+  const refused = ['Continue with cookies', 'Continue with all cookies', 'Mit Cookies fortfahren', 'Weiter mit Cookies', 'Continue with your account', 'Join with an account', 'Mit Konto fortfahren',
+    'Weiter zum Konto', 'Close account', 'Konto schließen', 'No account? Continue', 'Close the meeting', 'Close room', 'Konferenz schließen', 'Continue in the app', 'Join in the desktop app',
+    'Close session', 'Close my meeting', 'Continue with cookies without signing in'];
+  const allowed = ['Continue without an account', 'Ohne Konto fortfahren', 'Reject cookies', 'Continue without cookies', 'Close dialog'];
+  const f = page(t, [...refused, ...allowed].map((label) => ({ tag: 'BUTTON', label })), 'en');
+  for (const [at, label] of refused.entries()) assert.ok(f.use('press', at).needs, label);
+  assert.deepEqual(f.clicked, []);
+  for (const [at, label] of allowed.entries()) assert.equal(f.use('press', refused.length + at).done, true, label);
+});
+
+test('consent told in plain text on the page: the model presses nothing', (t) => {
+  for (const told of ['By clicking Continue you agree to our Terms of Service and Privacy Policy.', 'By joining, you accept the recording.', 'Joining the call means you agree to our rules.',
+    'Mit dem Klick auf Weiter stimmst du den Nutzungsbedingungen zu.', 'Mit der Teilnahme akzeptieren Sie die Aufzeichnung.', 'Clicking Continue constitutes acceptance of our Terms.']) {
+    const f = page(t, [{ tag: 'BUTTON', label: 'Continue' }], '', told);
+    assert.ok(f.use('press', 0).needs, told);
+    assert.deepEqual(f.clicked, [], told);
+  }
+  for (const fine of ['Check your camera and microphone before you join.', 'By clicking “Accept All Cookies”, you agree to our Cookie Policy.\nReady to join?', 'Mit Klick auf „Alle akzeptieren“ stimmen Sie der Speicherung zu.']) {
+    assert.equal(page(t, [{ tag: 'BUTTON', label: 'Continue' }], '', fine).use('press', 0).done, true, fine);
+  }
+});
+
+test('a ticked box counts also without a name', (t) => {
+  const f = page(t, [{ tag: 'BUTTON', label: 'Join' }, { tag: 'INPUT', type: 'checkbox', label: '', value: 'on', checked: true }], 'en'); // as a browser gives an unnamed box
+  assert.ok(f.use('press', 0).needs);
+  assert.deepEqual(f.clicked, []);
 });
