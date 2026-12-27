@@ -13,6 +13,31 @@ import { Feed } from '../../../src/runtime/devices/sync/feed.ts';
 import { type At, code, FIRST, LENA, listed, MARA, OTTO, pc, SECOND } from './ceo-pc.ts';
 import { settle, TestClient } from './s1-helpers.ts';
 
+for (const user of [1, 2] as const) {
+  test(`CEO ${user}: a withdrawn meeting clears the open window and phone by id and reference only`, async (t) => {
+    const at = pc(t, user);
+    const clients = [at.window, at.phone];
+    for (const client of clients) await client.call('events.subscribe', { topics: ['chats'] });
+    const settings = { meeting: 'restricted' as const };
+    const { id } = at.chats.create({ title: 'Board', createdBy: 'human', agentIds: [OTTO], settings: { ...settings, ownOf: user === 1 ? 'human' : LENA } });
+    await settle();
+    for (const client of clients) assert.ok(client.events('conversation.upserted').some((e) => (e.data as { id: string }).id === id));
+    at.clock.advance(1000);
+    at.chats.setMembers(id, { remove: ['human'] }, 'human');
+    at.chats.update(id, { title: 'Later title' }, OTTO);
+    at.chats.create({ title: 'Never invited', createdBy: OTTO, agentIds: [OTTO], humans: false, settings });
+    await settle();
+    for (const client of clients) {
+      const removed = client.events('conversation.removed');
+      assert.ok(removed.length);
+      const { chatRef } = at.chats.get(id)!;
+      assert.ok(chatRef);
+      for (const event of removed) assert.deepEqual(event.data, { id, chatRef });
+      assert.doesNotMatch(JSON.stringify(client.events('conversation.upserted')), /Later title|Never invited/);
+    }
+  });
+}
+
 /** Every call that would change the other CEO's chat, or something in it. */
 const changes = ({ theirs: { id, line, answer } }: At): [string, Record<string, unknown>][] => [
   ['messages.send', { conversationId: id, body: 'hello' }],
