@@ -173,3 +173,13 @@ test('leaving while a speaker\'s file still waits: the stop goes out before the 
   await left;
   assert.deepEqual(calls, [['calls.recordStop', { id: 'r', durationMs: 400, short: [3] }], ['calls.end', { callId: 'slow' }]]);
 });
+
+test('14.1.39: sound that fails on the way out: the stop still names the speakers\' files that are not whole', async () => {
+  const calls: Array<[string, unknown]> = [];
+  const call = (async (method: string, input: unknown) => { if (method === 'calls.recordAudio') throw new Error('gone'); calls.push([method, input]); return { ok: true }; }) as Parameters<typeof leaveCall>[0];
+  const recording = recordingEnd('broke', 'r', true, { call, end: async () => { recording.feed.sound(async () => Uint8Array.of(1)); return 400; }, close: () => {}, ended: () => {}, tellEnd: () => {} });
+  recording.feed.track(1, () => new Promise<Uint8Array>(() => {}), { n: 3, name: 'Anna', at: 0 });
+  await assert.rejects(recording.finish(false), /gone/);
+  await flush();
+  assert.deepEqual(calls, [['calls.recordStop', { id: 'r', short: [3] }]]);
+});

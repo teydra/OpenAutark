@@ -345,12 +345,51 @@ test('14.1.39: each speaker\'s file counts its own pieces, so it may arrive besi
   assert.equal(h.read(await ends(h, id), /track 1 /).length, webm().length + 3);
 }));
 
+test('14.1.39: a disk that filled up before the message: the speakers\' files are left out, sound and transcript still come', () => within(async (h) => {
+  const { id } = await recorded(h);
+  await own(h, id, 1);
+  h.state.free = 50 * 1024 * 1024;
+  const message = await ends(h, id);
+  assert.match(message.body, /Anna's own track could not be stored: the disk is almost full\./);
+  assert.deepEqual(message.attachments.map((file) => file.name.replace(/^.* \d\d\.\d\d/, '')), ['.webm', ' transcript.md']);
+}));
+
+test('14.1.39: a cut file is still named after a restart', () => within(async (h) => {
+  const { id } = await recorded(h);
+  await own(h, id, 1);
+  h.state.free = ROOM_MIN;
+  await own(h, id, 1);
+  h.recordings.close();
+  h.state.free = ROOM_MIN * 4;
+  const next = h.make();
+  assert.equal(await next.finishLeftOver(), 1);
+  await next.settled();
+  const { body } = h.posted()[0]!;
+  assert.match(body, /Anna's own track ends early: the disk was almost full\./);
+  assert.match(body, /The speakers' own tracks may end earlier than the recording\./);
+  next.close();
+}));
+
+test('14.1.39: a file whose first line could not be logged takes no later piece and says so', () => within(async (h) => {
+  const { id } = await recorded(h);
+  const file = path.join(h.folder, id, 'log.jsonl'), kept = readFileSync(file);
+  rmSync(file);
+  mkdirSync(file);
+  await own(h, id, 1);
+  rmSync(file, { recursive: true });
+  writeFileSync(file, kept);
+  await own(h, id, 1);
+  assert.equal(existsSync(path.join(h.folder, id, 'track-1.webm')), false);
+  assert.match((await ends(h, id)).body, /Anna's own track ends early: the disk was almost full\./);
+}));
+
 test('14.1.39: the message says which speakers\' files the window could not send whole', () => within(async (h) => {
   const { id } = await recorded(h);
   await own(h, id, 1);
   const { body } = await ends(h, id, [1, 5]);
   assert.match(body, /Anna's own track ends early: not all of it arrived here\./);
   assert.match(body, /At least one speaker's own track never arrived\./);
+  assert.doesNotMatch(body, /may end earlier/);
 }));
 
 test('14.1.39: an agent reading the meeting hears the mix only: the speakers\' files are never transcribed again', () => within(async (h) => {

@@ -118,3 +118,19 @@ test('a slow link: what waits of the files is bounded, and what was taken before
   assert.deepEqual(await feed.tracksEnd(1_000), [2]);
   assert.deepEqual(audios(sent), ['AQ==', 'BA==']);
 });
+
+test('14.1.39: a speaker\'s own file waits while sound is still on its way', async () => {
+  const sent: string[] = [];
+  let go = () => {};
+  const feed = new RecordingFeed({
+    audio: async (data, track) => { sent.push(track ? 'file ' + data : data); if (!track) await new Promise<void>((resolve) => { go = resolve; }); },
+    speech: async () => {}, failed: () => {},
+  });
+  feed.sound(one(1));
+  feed.track(1, one(2), anna);
+  await new Promise<void>((resolve) => setImmediate(resolve));
+  assert.deepEqual(sent, ['AQ==']);
+  go();
+  assert.deepEqual(await feed.tracksEnd(1_000), []);
+  assert.deepEqual(sent, ['AQ==', 'file Ag==']);
+});

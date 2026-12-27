@@ -52,7 +52,9 @@ export function recordingEnd(callId: string, id: string, numbered: boolean | und
     flushed = !failed;
     if (failed) {
       // The PC may still be recording after the last piece lost its way. Do not mask the first error with its answer.
-      if (numbered || !left) void window.call('calls.recordStop', { id }).catch(() => undefined);
+      feed.dropTracks();
+      const short = await feed.tracksEnd(0);
+      if (numbered || !left) void window.call('calls.recordStop', { id, ...(numbered && short.length ? { short } : {}) }).catch(() => undefined);
       throw failed.error;
     }
     const short = await feed.tracksEnd(TRACKS_WAIT_MS);

@@ -48,6 +48,8 @@ export const ROOM_MIN = 300 * 1024 * 1024;
 const SOUND_MAX = 90 * 1024 * 1024;
 /** So often the sound is on the disk again while it is brought into the chat: its copy, the file store's and the media folder's. */
 const COPIES = 3;
+/** Stays free beside the two copies of a speaker's own file, so that the message itself can still be written. */
+const TRACK_SPARE = 100 * 1024 * 1024;
 /** The window sends every few seconds; after this long without anything it is gone. */
 export const QUIET_END_MS = 20_000;
 const SIGN_WAIT_MS = 10_000;
@@ -73,8 +75,8 @@ export interface RecordingsOptions {
   free(dir: string): Promise<number | undefined>;
 }
 
-/** As much of `text` as fits into `bytes` of a file name (Linux takes 255). */
 const CUT = { long: 'it reached its largest size', disk: 'the disk was almost full', link: 'not all of it arrived here' } as const;
+/** As much of `text` as fits into `bytes` of a file name (Linux takes 255). */
 function fit(text: string, bytes: number): string {
   let out = '';
   for (const char of text) { if (Buffer.byteLength(out + char) > bytes) break; out += char; }
@@ -167,10 +169,7 @@ export class Recordings {
     const rec = this.running(id, deviceKey);
     await rec.writes;
     // Speakers' files of which the window could not send all. One of which nothing came has no name here.
-    for (const n of short) {
-      const track = rec.tracks.get(n);
-      if (track) track.cut ??= 'link'; else rec.unsentTrack = true;
-    }
+    await Promise.all(short.map((n) => this.jot(rec, rec.tracks.has(n) ? { cutTrack: n, cut: 'link' } : { unsent: true })));
     this.finish(rec, 'stopped', undefined, rec.piece ? durationMs : undefined);
   }
 
@@ -231,16 +230,17 @@ export class Recordings {
         await append(rec, { track: track.n, name: plain(track.name) || 'Someone', at: Math.max(0, track.at) });
         own = rec.tracks.get(track.n)!;
       }
-      if (own.bytes >= SOUND_MAX) own.cut = 'long';
-      else if (await this.full(rec.dir, kept + data.byteLength)) own.cut = 'disk';
+      if (own.bytes >= SOUND_MAX) await this.jot(rec, { cutTrack: track.n, cut: 'long' });
+      else if (await this.full(rec.dir, kept + data.byteLength)) await this.jot(rec, { cutTrack: track.n, cut: 'disk' });
       else {
         await appendFile(trackFile(rec.dir, track.n), data);
         own.bytes += data.byteLength;
         own.lastAt = this.s.clock.now();
       }
     } catch (error) {
-      if (own) own.cut = 'disk';
       this.s.log.warn('call recording track could not be written', { recording: rec.start.id, track: track.n, error: String(error) });
+      // Also when its first line failed: a file without its first piece would not play, so it takes no more.
+      if (rec.tracks.has(track.n)) await this.jot(rec, { cutTrack: track.n, cut: 'disk' });
     }
   }
 
@@ -444,6 +444,9 @@ export class Recordings {
     for (const track of rec.tracks.values()) {
       if (track.cut) lacking.push(`${track.name}'s own track ends early: ${CUT[track.cut]}.`);
       if (!track.bytes) continue;
+      // Its two copies (the named one, the store's) never take the room the message needs.
+      const free = await this.options.free(rec.dir);
+      if (free !== undefined && free < TRACK_SPARE + 2 * track.bytes) { lacking.push(`${track.name}'s own track could not be stored: the disk is almost full.`); continue; }
       const who = fit(track.name.replace(/[^\p{L}\p{N} _-]+/gu, ' ').replace(/\s+/g, ' ').trim(), 60) || 'Someone', from = Math.floor(track.at / 1000);
       // Its number keeps two of one name apart; `from` is where it goes on the timeline of the mix.
       const own = path.join(rec.dir, `${name} - track ${track.n} ${who} from ${two(Math.floor(from / 60))}m${two(from % 60)}s.webm`);
@@ -462,6 +465,8 @@ export class Recordings {
       }
     }
     if (rec.unsentTrack) lacking.push('At least one speaker\'s own track never arrived.');
+    // Only a Stop waits for their last pieces.
+    if (rec.end!.why !== 'stopped' && rec.tracks.size) lacking.push('The speakers\' own tracks may end earlier than the recording.');
     const body = [
       `**Recording of this meeting** · ${day(startedAt)} · ${lasted(long)}`,
       ...(names.length ? [`Spoke: ${names.join(', ')}`] : []),

@@ -63,6 +63,7 @@ export class RecordingFeed {
     this.waiting += size;
     this.unsent.set(n, (this.unsent.get(n) ?? 0) + 1);
     this.trackLine = this.trackLine.then(async () => {
+      await this.line; // on a slow link sound and speech go first: at most one piece of a file is in their way
       if (this.broken || this.tracksOver || this.lost.has(n)) return;
       try {
         const bytes = await read();
