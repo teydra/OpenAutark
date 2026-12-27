@@ -7,6 +7,7 @@
 
 import { mock, test, type TestContext } from 'node:test';
 import assert from 'node:assert/strict';
+import { ref, showChats } from './outbox-chats.ts';
 import { agent, harness } from '../chat/harness.ts';
 
 const APP = 'Mozilla/5.0 (Linux; Android 15) Chrome/140 Mobile Safari/537.36 AutarkAndroid/0.3.28';
@@ -199,25 +200,30 @@ test('an event that got lost, or a PC that does not know this page any more: the
 });
 
 test('what a person wrote into a dead way', async (t) => {
-  const { pc, pass } = await page(t, 'rpc.ts');
+  const { pc, pass, rpc } = await page(t, 'rpc.ts');
   const { updateDraft, draftFor, flushDraft } = await import('../../../src/ui/chat/composer/draft.ts');
   const { sendDraft } = await import('../../../src/ui/chat/composer/send.ts');
   const { startChatOutbox } = await import('../../../src/ui/chat/pending-sends.ts');
   const { messagesFor } = await import('../../../src/ui/lib/store.ts');
-  const { session } = await import('../../../src/ui/lib/session.ts');
+  const { loadSession } = await import('../../../src/ui/lib/session.ts');
   const { toasts } = await import('../../../src/ui/lib/toasts.ts');
-  session.value = { kind: 'owner', capabilities: [], secure: true, allowedMethods: [] };
+  pc.answers['session.info'] = () => ({ kind: 'owner', chatRefs: true, capabilities: [], secure: true, allowedMethods: [] });
+  rpc.onOpen(() => void loadSession(rpc.call));
+  await loadSession(rpc.call);
   startChatOutbox();
   const desk = harness();
   desk.org.add(agent('ag_tom', 'Tom'));
   const asked: string[] = [];
   pc.answers['messages.send'] = (params) => {
     asked.push(String(params.clientId));
-    return desk.chats.send({ conversationId: String(params.conversationId), body: String(params.body), authorId: 'human', clientId: String(params.clientId) });
+    const conversationId = String(params.conversationId);
+    assert.equal(params.chatRef, ref(conversationId));
+    return desk.chats.send({ conversationId, meta: { chatRef: ref(conversationId) }, body: String(params.body), authorId: 'human', clientId: String(params.clientId) });
   };
   for (const lost of ['request', 'answer'] as const) {
     await t.test(`a Send whose ${lost} got lost goes again by itself and is in the chat once`, async () => {
       const chat = desk.chats.create({ agentIds: ['ag_tom'], createdBy: 'human' }).id;
+      await showChats(chat);
       const there = () => desk.chats.messages(chat).map((message) => message.body);
       const shown = () => messagesFor(chat).peek().map((message) => `${message.body} [${message.state}]`);
       messagesFor(chat).value = [];
@@ -237,8 +243,9 @@ test('what a person wrote into a dead way', async (t) => {
     });
   }
   await t.test('text not sent yet, whose save got lost, is saved again by itself', async () => {
+    await showChats('cv_half');
     const saved: unknown[] = [];
-    pc.answers['ui.saveDraft'] = (params) => { saved.push(params.text); return { ok: true }; };
+    pc.answers['ui.saveDraft'] = (params) => { saved.push([params.conversationId, params.chatRef, params.text]); return { ok: true }; };
     pc.dead = 'request';
     updateDraft('cv_half', { text: 'half a thought' });
     flushDraft('cv_half');
@@ -247,6 +254,6 @@ test('what a person wrote into a dead way', async (t) => {
     pc.way();
     await pass(ANSWER_QUIET_MS);
     await pass(60_000);
-    assert.deepEqual(saved, ['half a thought'], 'once');
+    assert.deepEqual(saved, [['cv_half', ref('cv_half'), 'half a thought']], 'once');
   });
 });

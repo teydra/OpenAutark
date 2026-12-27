@@ -154,7 +154,7 @@ export class SecretVault implements SecretService {
   }
 
   /** X05: a grouped row (or `groupId` + `field`) is saved through its group – route and tags go to the GROUP. */
-  async save(input: SecretSaveInput, options?: { updateOnly?: true; synced?: boolean; app?: true }): Promise<SecretInfo> {
+  async save(input: SecretSaveInput, options?: { updateOnly?: true; synced?: boolean; app?: true; beforeWrite?: () => void }): Promise<SecretInfo> {
     const label = input.label.trim();
     if (!label) throw new WorkforceError('bad_request', 'A secret needs a label.');
     if (label.length > 120) throw new WorkforceError('bad_request', 'A secret name may have at most 120 characters.');
@@ -170,6 +170,7 @@ export class SecretVault implements SecretService {
     }
     const groupId = existing?.group_id ?? input.groupId;
     if (groupId) {
+      if (options?.beforeWrite) throw new WorkforceError('conflict', 'Chat capture needs a standalone entry.');
       const field = { id: existing?.id ?? input.id, field: existing?.field ?? input.field ?? '', kind: input.kind, value: input.value };
       const saved = await this.saveGroup({ id: groupId, route: input.route, tags: input.tags, ...(input.source ? { source: input.source } : {}), fields: [field] }, { synced: options?.synced });
       return saved.fields.find((info) => info.field === field.field)!;
@@ -178,6 +179,7 @@ export class SecretVault implements SecretService {
     const form = input.value ? storedForm(input.kind, input.value) : undefined;
     const swapped = form && !options?.synced && await this.differs(id, form.stored) ? new Set([id]) : undefined;
     const cipher = form ? await this.options.host.encrypt(form.stored) : existing?.cipher ?? null;
+    options?.beforeWrite?.(); // the chat may have moved during encryption; no await up to the write
     if (input.createOnly) claimId(db, id); // taken while this one encrypted
     const hint = input.hint ?? form?.hint ?? existing?.hint ?? null;
     const source = input.source ?? existing?.source ?? null;

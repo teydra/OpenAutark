@@ -381,6 +381,7 @@ test('native PC fallback and both stored retries use the same WAV as direct hear
   const { Transcriber } = await import('../../../src/runtime/voice/transcribe.ts');
   const { dictation } = await import('../../../src/ui/lib/dictation.ts');
   const { retryTake, offerRetry } = await import('../../../src/ui/chat/composer/voice.ts');
+  const { updateDraft } = await import('../../../src/ui/chat/composer/draft.ts');
   const { toasts } = await import('../../../src/ui/lib/toasts.ts');
   const { takeFieldWords } = await import('../../../src/ui/chat/composer/field-words.ts');
   const blobs = new Map<string, Uint8Array>();
@@ -417,7 +418,10 @@ test('native PC fallback and both stored retries use the same WAV as direct hear
   const original = blobs.get(fileId)!.slice();
   const attachment = { fileId, name, mime, size };
   t.mock.method(dictation, 'hear', take.hear.bind(take));
-  await retryTake('draft', attachment);
+  updateDraft('local:draft', { attachments: [attachment] });
+  try { await retryTake('local:draft', attachment); }
+  finally { updateDraft('local:draft', { attachments: [] }); }
+  assert.equal(inputs.length, 2, 'the draft retry reached the recognizer');
   offerRetry(attachment, () => {}, undefined, 'field');
   toasts.peek().at(-1)!.action!.run();
   assert.equal(await takeFieldWords('field'), 'Recovered');

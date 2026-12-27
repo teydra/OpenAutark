@@ -1,13 +1,14 @@
 // C38: records the meeting this window is in. It hears what its person hears: their own microphone (silent while they are
 // muted), everybody else as their sound arrives (chat/call/call-sound.ts) and the agents' voice – mixed into one small mono
-// Opus file – and each person's own sound once more for the transcript, since the connection says who speaks. Nothing is
+// Opus file, each of them once more in a file of their own for a podcast (speaker-track.ts) – and each person's own sound once
+// more for the transcript, since the connection says who speaks. Nothing is
 // taken before the runtime answered that the sign stands in the call, and it ends with the call or this window's place in it.
 // Owns: those audio nodes, the one recording of this window and its lifetime. Never: who may record or what becomes of it
 // (runtime/calls/recording.ts), the sign (MeetingRecording.tsx), anybody's mute.
 
 import { effect, signal } from '@preact/signals';
 import { HUMAN_ID } from '../../shared/ids.ts';
-import { LEG_PERSON } from '../../shared/model/call.ts';
+import { LEG_PERSON, TRACKS_MAX } from '../../shared/model/call.ts';
 import { inCallHere } from '../chat/call/CallHeader.tsx';
 import { liveCalls } from '../chat/call/call-notices.ts';
 import { callSounds } from '../chat/call/call-sound.ts';
@@ -24,11 +25,14 @@ import { guestRoom } from './guest-host.ts';
 import { openOwnMicrophone } from './own-microphone.ts';
 import { recordingEnd } from './recording-end.ts';
 import type { RecordingFeed } from './recording-feed.ts';
+import { SpeakerTrack } from './speaker-track.ts';
 
 const SOUND_TYPE = 'audio/webm;codecs=opus';
 /** Speech in mono: about 11 MB an hour. */
 const SOUND_BITS = 24_000;
 const SLICE_MS = 1_000;
+/** A speaker's own file travels in bigger pieces: it is not listened to meanwhile, and each piece is one more call. */
+const TRACK_SLICE_MS = 5_000;
 const BLOCK_MS = 100;
 /** Nothing of a recording is played, so nothing of it waits for the loudspeaker: on a phone that one restarts with the call's route. */
 const SINKLESS = { sinkId: { type: 'none' } } as AudioContextOptions;
@@ -54,7 +58,7 @@ function nameOf(conversationId: string, person: string): string {
   return guest ? `${guest.name} (guest)` : 'Guest';
 }
 
-interface Source { stream?: MediaStream; close(): void }
+interface Source { stream?: MediaStream; track: SpeakerTrack; name: string; close(): void }
 
 /** The sound of one call, ready before the recording starts; `begin` lets it out. */
 class CallMix {
@@ -68,6 +72,9 @@ class CallMix {
   private recorder: MediaRecorder | undefined;
   private startedAt = 0;
   private closed = false;
+  private tracks = false;
+  private numbered = 0;
+  private readonly trackEnds: Promise<void>[] = [];
 
   constructor(conversationId: string, callId: string) {
     this.conversationId = conversationId;
@@ -91,19 +98,23 @@ class CallMix {
 
   /** This person's microphone: the call's own, or one of the recording's while the call has none (own-microphone.ts). */
   async openOwn(): Promise<void> {
-    const mic = await openOwnMicrophone(this.context, this.limit, this.listener(OWN, HUMAN_ID), { sampleRate: PCM_RATE, blockMs: BLOCK_MS });
+    const track = new SpeakerTrack(this.context, this.limit);
+    const mic = await openOwnMicrophone(this.context, track.input, this.listener(OWN, HUMAN_ID), { sampleRate: PCM_RATE, blockMs: BLOCK_MS });
     if (this.closed) return mic.close();
     const off = effect(() => { if (callMuted.value) this.feed?.pause(OWN); });
-    this.sources.set(OWN, { close: () => { off(); mic.close(); } });
+    this.add(OWN, { track, name: nameOf(this.conversationId, HUMAN_ID), close: () => { off(); mic.close(); } });
   }
 
-  begin(feed: RecordingFeed): void {
+  /** `tracks`: the PC that keeps the recording also takes a file per speaker. */
+  begin(feed: RecordingFeed, tracks: boolean): void {
     const recorder = new MediaRecorder(this.out.stream, { mimeType: SOUND_TYPE, audioBitsPerSecond: SOUND_BITS });
     recorder.ondataavailable = ({ data }) => { if (data.size) feed.sound(async () => new Uint8Array(await data.arrayBuffer())); };
     recorder.start(SLICE_MS);
     this.recorder = recorder;
     this.startedAt = performance.now();
     this.feed = feed;
+    this.tracks = tracks;
+    for (const source of this.sources.values()) this.startTrack(source);
   }
 
   /** Stop all sources at the tap. The last WebM piece still comes before the browser's stop event. */
@@ -116,6 +127,7 @@ class CallMix {
     }) : undefined;
     this.close();
     if (last) await last;
+    await Promise.all(this.trackEnds); // close() dropped every source, so each speaker's own file has its last piece
     return durationMs;
   }
 
@@ -133,14 +145,29 @@ class CallMix {
     if (this.sources.get(key)?.stream === stream) return;
     this.drop(key);
     const node = this.context.createMediaStreamSource(stream);
-    node.connect(this.limit);
+    const track = new SpeakerTrack(this.context, this.limit);
+    node.connect(track.input);
     let gone = false;
     let tap: Microphone | undefined;
     if (person) {
       void openMicrophone(this.listener(key, person), { stream, sampleRate: PCM_RATE, blockMs: BLOCK_MS, sinkless: true })
         .then((opened) => { if (gone) opened.close(); else tap = opened; }, () => undefined); // then they are in the sound alone
     }
-    this.sources.set(key, { stream, close: () => { gone = true; tap?.close(); node.disconnect(); } });
+    this.add(key, { stream, track, name: person ? nameOf(this.conversationId, person) : 'Agent voice', close: () => { gone = true; tap?.close(); node.disconnect(); } });
+  }
+
+  private add(key: string, source: Source): void {
+    this.sources.set(key, source);
+    this.startTrack(source);
+  }
+
+  private startTrack({ track, name }: Source): void {
+    const { feed } = this;
+    if (!feed || !this.tracks || this.numbered >= TRACKS_MAX) return;
+    const about = { n: ++this.numbered, name, at: Math.max(0, Math.round(performance.now() - this.startedAt)) };
+    try {
+      track.start(SOUND_TYPE, TRACK_SLICE_MS, (data) => feed.track(data.size, async () => new Uint8Array(await data.arrayBuffer()), about));
+    } catch { /* no file of their own; the mix has this sound */ }
   }
 
   private drop(key: string): void {
@@ -148,6 +175,7 @@ class CallMix {
     if (!source) return;
     this.sources.delete(key);
     source.close();
+    this.trackEnds.push(source.track.end());
     this.feed?.pause(key);
   }
 
@@ -201,12 +229,12 @@ export async function startRecording(conversationId: string, callId: string, wis
       void ask.then(({ id }) => stopLate(id), () => undefined);
       return;
     }
-    const { id, numbered } = answer;
+    const { id, numbered, tracks } = answer;
     const ended = () => { off(); stop = undefined; if (ownRecording.peek()?.id === id) ownRecording.value = null; };
     const { feed, finish, forget } = recordingEnd(callId, id, numbered, {
       call: rpc.call, end: () => mix.end(), close: () => mix.close(), ended, tellEnd,
     });
-    try { mix.begin(feed); } catch (error) { forget(); void stopLate(id); throw error; }
+    try { mix.begin(feed, tracks === true); } catch (error) { forget(); void stopLate(id); throw error; }
     leave = () => { void finish(true); };
     stop = () => finish(false);
     ownRecording.value = { conversationId, callId, id };

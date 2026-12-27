@@ -99,6 +99,8 @@ export interface SessionInfo {
   allowedMethods: MethodName[];
   /** This session's voice.transcribe accepts voicedWindow. Older runtimes reject unknown keys. */
   voicedWindow?: true;
+  /** This runtime checks chatRef on sends, draft saves and upload chunks. */
+  chatRefs?: true;
   /** The methods this connection would be allowed over a secure transport only ("Open the HTTPS address"); absent from PCs before 0.3.28. */
   insecure?: MethodName[];
   /**

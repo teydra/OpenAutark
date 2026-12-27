@@ -8,6 +8,8 @@
 // this one deletes every cache, unregisters itself and loads the open pages once more (only when it found a cache).
 // It goes in the release after 0.3.22 – by then every phone has run it once. A document request tells the source that a
 // page starts (UiUpdate then gives that page the newest ready interface list; the running page keeps its own).
+// 24.12.2026: index.html names the pairing it is served for (PAIRING_META, PhoneConnection.mark), so the page knows before its
+// first drawing whether what it kept was written under this pairing (ui/pwa/pairing.ts).
 // Never: reads outside its source (no dotfiles, no '..'), answers a data path, or waits for a PC.
 package com.teydralab.autark.android.relay;
 
@@ -53,6 +55,8 @@ public final class UiFiles {
                 "mp3", "audio/mpeg", "wav", "audio/wav" };
         for (int i = 0; i < pairs.length; i += 2) TYPES.put(pairs[i], pairs[i + 1]);
     }
+    /** The name of the meta element that carries the pairing's mark; ui/pwa/pairing.ts reads it under this name. */
+    static final String PAIRING_META = "autark-pairing";
     /** Ends the PC-served page's service worker on a phone that still has it (see the header). */
     static final String RETIRE_WORKER = String.join("\n",
             "// Autark for Android: the interface is in the app now; this ends the service worker an older version left here.",
@@ -77,8 +81,11 @@ public final class UiFiles {
         return !DATA.matcher(path(line[1])).find();
     }
 
-    /** Answers the interface request `head` on `out` (Connection: close – each request of the interface is its own). */
-    void answer(String head, OutputStream out) throws IOException {
+    void answer(String head, OutputStream out) throws IOException { answer(head, out, null); }
+
+    /** Answers the interface request `head` on `out` (Connection: close – each request of the interface is its own); `pairing`:
+     *  the mark index.html carries, null for none. */
+    void answer(String head, OutputStream out, String pairing) throws IOException {
         String[] line = head.substring(0, head.indexOf("\r\n")).split(" ");
         String path = path(line[1]);
         String file = path.equals("/") ? "index.html" : path.startsWith("/") ? path.substring(1) : "";
@@ -91,6 +98,7 @@ public final class UiFiles {
             file = "index.html";
             body = source.read(file);
         }
+        if (body != null && file.equals("index.html")) body = marked(body, pairing);
         StringBuilder reply = new StringBuilder();
         if (body == null) {
             body = "Not found.".getBytes(StandardCharsets.UTF_8);
@@ -103,6 +111,16 @@ public final class UiFiles {
         out.write(reply.toString().getBytes(StandardCharsets.US_ASCII));
         if (line[0].equals("GET")) out.write(body);
         out.flush();
+    }
+
+    /** index.html with the pairing's mark as the first element of its head; unchanged without a mark or a head. */
+    static byte[] marked(byte[] html, String pairing) {
+        if (pairing == null || !pairing.matches("[0-9a-f]{32}")) return html;
+        String text = new String(html, StandardCharsets.UTF_8);
+        int head = text.indexOf("<head>");
+        if (head < 0) return html;
+        int at = head + "<head>".length();
+        return (text.substring(0, at) + "<meta name=\"" + PAIRING_META + "\" content=\"" + pairing + "\">" + text.substring(at)).getBytes(StandardCharsets.UTF_8);
     }
 
     /** The value of header `name` (lower case) in a request head, or null. */
