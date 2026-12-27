@@ -9,7 +9,7 @@
 // nothing twice – and `from: "phone"` (BubbleChat.addLine; rebuild tasks P7: the task's origin). A line
 // written into the use bubble (putLine) goes the same way but as one phoneUse.line for the exact run that held the phone when it
 // was written (fields {job}; BubbleChat.holdLine). What the person wrote into an opened row of the quick area (kind "chat", fields
-// {chat, chatRef, name, task?}; BubbleNow.to) goes as one messages.send into that chat with files and a stable message id.
+// {chat, chatRef, roomPublished?, name, task?}; BubbleNow.to) goes as one messages.send into that chat with files and a stable message id.
 // Without its reference the message stays on the phone for review. round()
 // is the one send loop's round: oldest first, one at a time, the first that waits ends it; the bubble runs it again
 // after Again.againIn(tries, Again.SEND) and whenever a link stands (TodoButton.sendOutbox).
@@ -708,10 +708,11 @@ final class Outbox {
         String chat = Json.str(entry.fields, "chat"), text = words(entry);
         Object spoken = moved(entry.fields.get("spoken"), entry.text, text);
         String ref = Json.str(entry.fields, "chatRef");
-        try { return wire.call("messages.send", BubbleChat.chatLine(chat, text, entry.clientId, attachments(entry, wire), spoken, ref)); }
+        String published = Json.str(entry.fields, "roomPublished");
+        try { return wire.call("messages.send", BubbleChat.chatLine(chat, text, entry.clientId, attachments(entry, wire), spoken, ref, published)); }
         catch (Refused refused) {
             if (!staleFiles(refused, entry)) throw refused;
-            return wire.call("messages.send", BubbleChat.chatLine(chat, text, entry.clientId, attachments(entry, wire), spoken, ref));
+            return wire.call("messages.send", BubbleChat.chatLine(chat, text, entry.clientId, attachments(entry, wire), spoken, ref, published));
         }
     }
 

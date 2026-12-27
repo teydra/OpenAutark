@@ -2609,7 +2609,7 @@ final class TodoButton {
                                 Object messages = null;
                                 try { messages = link.request("messages.list", BubbleNow.target(Json.map("conversationId", chat.id, "limit", BubbleQuick.PAGE), chat.chatRef), QUICK_MS); }
                                 catch (UseLink.Refused unread) { /* its preview stands in */ }
-                                rows.add(BubbleNow.Row.chat(chat.id, chat.title, BubbleQuick.words(chat, BubbleQuick.newest(messages)), chat.important, chat.chatRef));
+                                rows.add(BubbleNow.Row.chat(chat.id, chat.title, BubbleQuick.words(chat, BubbleQuick.newest(messages)), chat.important, chat.chatRef, chat.roomPublished));
                             }
                         }
                     }
@@ -3816,8 +3816,8 @@ final class TodoButton {
             return null;
         }
         TodoPost.Item item = new TodoPost.Item(one.kind, file.getPath(), name, one.mime, one.bytes, 0, target.chat,
-                target.row != null && target.row.task, target.row == null ? "" : BubbleNow.name(target.row), target.cameraSession,
-                target.row == null ? null : target.row.chatRef);
+                target.row != null && target.row.task, target.row == null ? "" : BubbleNow.title(target.row), target.cameraSession,
+                target.row == null ? null : target.row.chatRef, target.row == null ? null : target.row.roomPublished);
         String refused = post.attach(item);
         if (refused != null) { file.delete(); joinRefused = refusedLine(refused); return null; }
         if (!kept.commitPick(currentText(), field == null ? draftCaret : field.getSelectionEnd(), headDevice, headId, shared.state())) {

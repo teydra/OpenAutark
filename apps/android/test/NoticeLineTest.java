@@ -45,8 +45,10 @@ public final class NoticeLineTest {
             else answer.result(next);
         }
 
-        Pc type(String ref) {
-            NoticeLine.send(this, ref, "On my way", expire -> {
+        Pc type(String ref) { return type(ref, null); }
+
+        Pc type(String ref, String roomPublished) {
+            NoticeLine.send(this, ref, roomPublished, "On my way", expire -> {
                 check(timeout == null, "one deadline for all calls");
                 timeout = expire;
                 return () -> disarmed = true;
@@ -79,6 +81,17 @@ public final class NoticeLineTest {
         Pc pc = new Pc(rows, took).type("r_ada");
         pc.is(NoticeLine.End.SENT, sent, "the notice's chat has moved; the line follows it");
         check("On my way".equals(pc.lines.get(0).get("body")) && String.valueOf(pc.lines.get(0).get("clientId")).matches("msg_[0-9a-z]{32}"), "the words and a stable message id");
+
+        check(!pc.lines.get(0).containsKey("roomPublished"), "ordinary notices send no audience marker");
+
+        List<Object> shared = List.of(Json.map("id", "3.7.2", "chatRef", "r_ada", "settings", Json.map("roomPublished", "shared")));
+        new Pc(shared).type("r_ada").is(NoticeLine.End.NOT_SENT, lookup, "a private reply never goes to the whole company");
+        new Pc(shared).type("r_ada", "other").is(NoticeLine.End.NOT_SENT, lookup, "a different publication is not the same audience");
+        new Pc(rows).type("r_ada", "shared").is(NoticeLine.End.NOT_SENT, lookup, "a missing audience cannot be verified");
+        pc = new Pc(shared, took).type("r_ada", "shared");
+        pc.is(NoticeLine.End.SENT, sent, "a company reply still follows a move");
+        check("shared".equals(pc.lines.get(0).get("roomPublished")), "the PC can recheck the original audience at send");
+        new Pc(rows, "conflict").type("r_ada").is(NoticeLine.End.NOT_SENT, sent, "shared after lookup: refusal never retries");
 
         for (String none : new String[] { null, "", " " })
             new Pc().type(none).is(NoticeLine.End.NOT_SENT, List.of(), "no reference: even an older PC gets nothing");
