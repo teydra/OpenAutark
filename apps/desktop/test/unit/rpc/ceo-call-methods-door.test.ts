@@ -164,6 +164,8 @@ for (const user of [1, 2] as const) {
     hub.open({ callId: 'call_in', conversationId: at.theirs.id, lead: OTTO, agents: [{ id: OTTO, name: 'Otto' }] });
     running(at.theirs.id, 'call_in', ownerPersonId(at.services));
     assert.equal(await code(window, 'calls.role', { callId: 'call_in', agentId: OTTO, role: 'listening' }), undefined);
+    assert.deepEqual((await window.call<{ added: string[] }>('calls.invite', { callId: 'call_in', agents: [OTTO] })).added, ['Otto']);
+    assert.match((await window.request('calls.floorTap', { callId: 'call_in', agentId: OTTO, op: 'grant' })).error?.message ?? '', /no turn-taking/, 'past the door: this call only has no floor');
   });
 }
 

@@ -224,6 +224,19 @@ for (const user of [1, 2] as const) {
     }
   });
 
+  test(`on the PC of CEO ${user}, only this PC's CEO is rung by name into a 1:1 of two agents`, async (t) => {
+    const h = setup(t, user);
+    const { id } = h.chats.create({ agentIds: [AVA, CLEO], humans: false, createdBy: AVA, settings: { direct: true, directPair: [AVA, CLEO] } });
+    h.hub.open({ callId: 'call_a', conversationId: id, lead: AVA, agents: [{ id: AVA, name: 'Ava' }] });
+    const [mine, theirs] = user === 1 ? ['Sam', 'Lena'] : ['Lena', 'Sam'];
+    const refused = (await h.invite({ call: 'call_a', people: [theirs] })).result;
+    assert.deepEqual([refused?.ringing, h.asked.length], [[], 0]);
+    assert.match(refused?.refused[0].why, /not a person in this call's chat/);
+    assert.deepEqual((await h.invite({ call: 'call_a', people: [mine] })).result?.refused, []);
+    assert.deepEqual([h.rung()?.chat, h.rung()?.user], [id, undefined]);
+    h.rungOnly(user);
+  });
+
   test(`on the PC of CEO ${user}, "the person" of the other CEO's chat comes into a group that names both, else the reason says what is missing`, async (t) => {
     const h = setup(t, user);
     h.hub.open({ callId: 'call_g', conversationId: h.group, lead: AVA, agents: [{ id: AVA, name: 'Ava' }] });
@@ -334,6 +347,24 @@ test('a CEO with no device here is not replaced by the other one', async (t) => 
   h.services.devices.list = () => list().filter((device) => device.user === 1);
   const { result } = await h.call({ to: 'human' }, h.own[2]);
   assert.deepEqual([result?.ok, h.asked.length], [false, 0]);
+});
+
+test('with one CEO, call.invite rings them into every chat, by name or as "human", unless they are in the call', async (t) => {
+  const h = setup(t, 1, [{ ...FIRST, name: 'Sam' }, STAFF]);
+  const staffs = h.chats.create({ agentIds: [AVA], humans: false, people: [BEN], createdBy: BEN, settings: { direct: true, directPair: [AVA, BEN] } }).id;
+  for (const [callId, chat] of [['call_m', h.own[1]], ['call_g', h.group], ['call_b', staffs]] as const) {
+    h.hub.open({ callId, conversationId: chat, lead: AVA, agents: [{ id: AVA, name: 'Ava' }] });
+    for (const said of ['Sam', 'human']) {
+      const { result } = await h.invite({ call: callId, people: [said] });
+      assert.deepEqual([result?.refused, h.rung()?.chat, h.rung()?.user], [[], chat, undefined], `${said} ${callId}`);
+      h.rungOnly(1, callId);
+      h.clock.advance(60_000);
+    }
+  }
+  const before = h.asked.length;
+  h.hub.setPeople('call_g', [{ id: 'human', name: 'Sam', state: 'in', devices: ['PC 1'] }]);
+  assert.deepEqual((await h.invite({ call: 'call_g', people: ['Sam'] })).result?.refused, [{ name: 'Sam', why: 'already in the call' }]);
+  assert.equal(h.asked.length, before);
 });
 
 test('with one CEO, and on an employee\'s PC, it is as before', async (t) => {

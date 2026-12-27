@@ -40,7 +40,7 @@ export function myCall(hub: CallLiveHub, ctx: Pick<ToolContext, 'conversationId'
 const NO_SEAT = {
   none: "not a person in this call's chat – add them to the chat first",
   others: "this call runs in someone else's own chat, which stays between those two – for a call together, start one in a group they are in",
-  shared: 'this chat has one seat for every CEO and does not say that they are in it – add the other CEO to it by name first',
+  shared: 'this chat has one seat for every CEO and does not say that they are in it – add the other CEO by name first, or from a 1:1 start a call in a group with them',
 } as const;
 
 /** Whether the CEO `ref` has a seat in the call's chat: their own chat, a seat by their record, or for this PC's CEO the shared `human` one. */
@@ -51,6 +51,8 @@ function ceoSeat(ctx: ToolContext, chatId: string, own: OwnChats, ref: string): 
   if (!chat || !own.isCeo(ref)) return 'none';
   const members = ctx.services.chats.members(chatId).filter((member) => member.leftAt === undefined && member.kind !== 'external');
   const present = (id: string) => members.some((member) => member.kind === 'human' && member.memberId === id);
+  // A 1:1 of two agents is nobody's own, and nobody can be added to it: this PC's CEO comes in as with "human".
+  if (ref === own.me && chat.settings.direct && !members.some((member) => member.kind === 'human')) return 'here';
   if (ref !== HUMAN_ID && present(ref)) return 'here';
   if (!present(HUMAN_ID)) return 'none';
   // A pair nobody is known to own is every CEO's; a topic that grew into a group may still mark its seat for another CEO.
