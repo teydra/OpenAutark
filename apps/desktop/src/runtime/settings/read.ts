@@ -21,6 +21,19 @@ export function withoutNulls(value: unknown): unknown {
   return out;
 }
 
+/**
+ * An older version wrote its 90-day default into every file, just above the value. Move that default to the new
+ * one only at the first update. With days already recorded here, an older file may be a choice made after stepping
+ * back to an older version. Always keep 0: a person who asked to keep all history and a company carrying the
+ * very first default of 0 have identical files. Once removed the steps cannot be recovered.
+ */
+export function withoutOldDefault(text: string, file: Plain, recorded = false): Plain {
+  if (recorded) return file;
+  const retention = isPlain(file.lifecycle) ? file.lifecycle.retention : undefined;
+  if (!isPlain(retention) || retention.traceDays !== 90 || !/Default: 90\b[^\n]*\n\s*"traceDays":/.test(text)) return file;
+  return { ...file, lifecycle: { ...(file.lifecycle as Plain), retention: { ...retention, traceDays: null } } };
+}
+
 /** An optional section's value without what equals its defaults (undefined: nothing is set). */
 function setPart(value: unknown, defs: readonly KeyDef[], pc: PcDefaults): unknown {
   if (!isPlain(value)) return value;

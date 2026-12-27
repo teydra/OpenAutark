@@ -2,10 +2,12 @@
 // Owns: the storage paths through the real hook, library, RPC events and lists. Never: real devices or models.
 
 import assert from 'node:assert/strict';
+import { createHash } from 'node:crypto';
 import { writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { test, type TestContext } from 'node:test';
 import { postLine } from '../../../src/runtime/agents/chat-line.ts';
+import { isOutput } from '../../../src/runtime/files/tool-outputs.ts';
 import { withMediaHook } from '../../../src/runtime/media/hook.ts';
 import { MediaRepo } from '../../../src/runtime/media/repo.ts';
 import { MediaService } from '../../../src/runtime/media/service.ts';
@@ -68,13 +70,21 @@ async function setup(t: TestContext, user: 1 | 2, users = [FIRST, SECOND]) {
 }
 
 for (const user of [1, 2] as const) {
-  test(`CEO ${user}: a part's generated file and tool copies belong to its own working chat even without a message`, async (t) => {
-    const { ctx, mine, registry, check } = await setup(t, user);
+  test(`CEO ${user}: a part's files use its working chat; tool text stays out of both libraries`, async (t) => {
+    const { ctx, mine, registry, check, db, services, events, media } = await setup(t, user);
     ctx.split = { splitId: 's', groupId: 'g', idx: 1, of: 1, title: 'work', parentRunId: 'parent', parentThread: 'main', parentConversationId: mine.id, context: 'brief', firstTurn: true };
     await storeForRun(ctx, Buffer.from('generated'), 'made.txt');
     const result = await registry.call('test.rows', {}, ctx, 'one');
     assert.ok(!result.isError);
-    await check(4); // generated, cut text, image for conversion, combined text
+    await check(2); // generated file and image for conversion
+    for (const text of [rows, rows + '\nend']) {
+      const id = createHash('sha256').update(text).digest('hex');
+      assert.ok(services.files.get(id));
+      assert.equal(new TextDecoder().decode(await services.files.read(id)), text);
+      assert.ok(isOutput(db, id));
+      assert.equal(media.get(id), undefined);
+      assert.ok(!events.some((row) => row.fileId === id));
+    }
   });
 
   test(`CEO ${user}: temporary audio and video copies use the working chat before decoding`, async (t) => {
@@ -140,9 +150,10 @@ test('an incidental copy of existing unlinked bytes keeps their audience; new co
   const known = await services.files.put(Buffer.from(rows), 'earlier.txt');
   await registry.call('test.rows', {}, ctx, 'one');
   await media.idle();
+  assert.ok(media.get(known.id));
   assert.equal(media.get(known.id)?.conversationId, undefined);
   const added = events.filter((one) => one.fileId !== known.id);
-  assert.equal(new Set(added.map((one) => one.fileId)).size, 2);
+  assert.equal(new Set(added.map((one) => one.fileId)).size, 1);
   assert.ok(added.every((one) => one.conversationId === theirs.id));
 });
 
@@ -171,7 +182,7 @@ test('a shared chat, no chat or one CEO: incidental tool copies stay unlinked', 
     await registry.call('test.rows', {}, ctx, 'one');
     await storeForRun({ ...ctx, conversationId: undefined }, Buffer.from('no chat'), 'free.txt');
     await media.idle();
-    assert.equal(new Set(events.map((row) => row.fileId)).size, 4);
+    assert.equal(new Set(events.map((row) => row.fileId)).size, 2);
     assert.ok(events.every((row) => row.conversationId === undefined));
   }
 });

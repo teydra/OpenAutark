@@ -8,8 +8,8 @@ declare module '../contracts.ts' {
   interface RuntimeServices {
     /** LIFECYCLE: inventory, Forget cascade, retention and export (compose/data-lifecycle.ts). */
     privacy?: PrivacyService;
-    /** LIFECYCLE: stops the listeners above (compose/lifecycle.ts). */
-    dataLifecycle?: { stop(): void };
+    /** LIFECYCLE: stops the listeners and drains the current cleanup before closing the database (compose/lifecycle.ts). */
+    dataLifecycle?: { stop(): Promise<void>; settled(): Promise<void> };
   }
 }
 

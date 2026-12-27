@@ -1,6 +1,6 @@
 // Validation of Settings › lifecycle: the retention of derived data (tool traces of finished runs), in whole days. B-044: the review rules (`lifecycle.reviews`) were
 // removed – a stored list is no longer a known key (migration 069 strips it).
-// Owns: that validation. Never: applies retention (privacy/retention.ts) or stores settings.
+// Owns: that validation. Never: applies retention (privacy/traces.ts) or stores settings.
 
 import { WorkforceError } from '../../shared/errors.ts';
 import { MAX_RETENTION_DAYS } from '../../shared/model/lifecycle.ts';

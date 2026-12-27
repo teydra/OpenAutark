@@ -1,6 +1,6 @@
 // Where this device is in another one's change list (pull.ts), kept per device in kv: the place, that list's id, what is
 // asked for again by its key, and whether the first run through it is still going on.
-// Owns: that record, and what a pull starts with. Never: asks another device or writes what it sent (pull.ts, apply.ts).
+// Owns: that record, what a pull starts with and goes on with after each answer. Never: asks another device or writes what it sent (pull.ts, apply.ts).
 
 import { SHORT } from './agent-setup.ts';
 import { withdrawnAt } from './employee.ts';
@@ -13,9 +13,10 @@ import type { KvRepo } from '../../store/kv.ts';
 import type { ChatsPlace } from './chats-first.ts';
 import { CALLS_CLEARED, CLEARED_LIST } from './kinds/calls-cleared.ts';
 import type { Peer } from './kinds/kind.ts';
+import type { LackingCards } from './lacking-cards.ts';
 import type { Page } from './serve.ts';
 
-/** kv: where this device is in another's list (by its mesh id), and what another has of this one (by its number). */
+/** kv: where this device is in another's list (by its mesh id), with overflow under cards/<peer>/<id> and retry/<peer>/<batch>. */
 export const POSITION_NS = 'sync.pos';
 
 /**
@@ -32,8 +33,9 @@ export const POSITION_NS = 'sync.pos';
  * `chats`: how far that PC's chats are here, which go ahead of this position (chats-first.ts). `others`: a round through them
  * has ended and the other lines have the next answer (chats-run.ts), so they move on however much is written meanwhile –
  * kept here, as a link may break after every answer, until a run has started with them (othersNext).
+ * `batches`: the numbers of the batches in which more to ask for again waits (afterPage).
  */
-export interface Position { after: number; epoch: string; retry: Array<[string, string]>; first: boolean; ownRow?: true; cleared?: true; terms?: true; back?: true; deviceUse?: true; plans?: true; planTurn?: number; agentSetup?: boolean; chats?: ChatsPlace; others?: true }
+export interface Position { after: number; epoch: string; retry: Array<[string, string]>; first: boolean; batches?: [head: number, tail: number]; ownRow?: true; cleared?: true; terms?: true; back?: true; deviceUse?: true; plans?: true; planTurn?: number; agentSetup?: boolean; chats?: ChatsPlace; others?: true }
 
 /**
  * A run starts with the other lines, and their turn is used up: when that answer never comes, the run after it starts with
@@ -43,6 +45,11 @@ export function othersNext(kv: KvRepo, peer: string, at: number): void {
   const saved = kv.get<Position>(POSITION_NS, peer);
   if (saved?.others) kv.set(POSITION_NS, peer, { ...saved, others: undefined } satisfies Position, at);
 }
+
+/** Whether what waits to be asked for again of `peer`'s PC still is. */
+export const stillAsked = (own: UserEntry | undefined, peer: Peer) => ([kind]: readonly [string, string]): boolean =>
+  // A page waiting at a change of role can still name agents from that one-time request (agentSetup).
+  kind !== 'agents' || own?.role !== 'ceo' || peer.user.role !== 'member';
 
 /**
  * What a pull from `peer` starts with. One an older app saved asks by key, along with the rest, for what that app passed
@@ -77,18 +84,46 @@ export function positionOf(kv: KvRepo, peer: Peer, people: readonly string[], ow
   if (!saved.plans && peer.user.n === own?.n) for (const id of plansToAsk(db)) asks.push(['accounts', id]);
   if (!saved.deviceUse && own?.role === 'ceo' && peer.user.role === 'ceo') asks.push(['settings', 'profile.deviceUse']);
   const again = !saved.back && own?.role === 'ceo' && peer.user.role !== 'ceo';
-  // A page waiting at a change of role can still name agents from that one-time request.
-  const retry = own?.role === 'ceo' && peer.user.role === 'member' ? saved.retry.filter(([kind]) => kind !== 'agents') : saved.retry;
-  return { ...saved, agentSetup, ...(turn ? { planTurn: turn } : {}), ...(again ? { after: 0 } : {}), ownRow: true, cleared: true, terms: true, back: true, deviceUse: true, plans: true, retry: [...asks, ...retry] };
+  return { ...saved, agentSetup, ...(turn ? { planTurn: turn } : {}), ...(again ? { after: 0 } : {}), ownRow: true, cleared: true, terms: true, back: true, deviceUse: true, plans: true, retry: [...asks, ...saved.retry.filter(stillAsked(own, peer))] };
 }
 
-/**
- * The position once an answer's lines are written. `failed`: those that did not work here; they are asked for again by
- * their key, like those the other PC could not read. An answer with chats leaves the place in the list as it is.
- */
-export function moved(position: Position, page: Page, failed: Position['retry'], pageSize: number): Position {
+/** The failed and skipped lines have first claim on the next request. When they do not all fit (including a link to
+ *  the rest of a long note), take one earlier batch first and keep the overflow in request-sized batches, in order.
+ *  An answer with chats leaves the place in the list as it is, and what was asked for by key comes with the ordinary
+ *  lines: all of it is asked for again, and what the chats add waits behind it. Even an ordinary answer to such
+ *  a request (no chat missing or an older app) must leave the keys held back for the next request (`deferred`).
+ *  Called in the same transaction that saves the position and any cards a row names. */
+export function afterPage(was: Position, page: Page, failed: Position['retry'], options: {
+  kv: KvRepo; peer: string; at: number; most: number; lacking: LackingCards; samePerson: boolean; chatsFirst?: boolean; still?: ReturnType<typeof stillAsked>;
+}): { next: Position; done: boolean } {
+  const { kv, peer, at, most, lacking, samePerson, still = () => true } = options;
+  const chats = page.chats || undefined; // null: an ordinary answer, no chat is missing
   const skipped = (Array.isArray(page.skipped) ? page.skipped : []).filter(Array.isArray).map(([kind, key]) => [String(kind), String(key)] as [string, string]);
-  const retry = (asked: Position['retry']) => [...asked, ...failed, ...skipped].slice(0, 20 * pageSize);
-  if (page.chats) return { ...position, chats: page.chats, others: page.chats.next ? undefined : true, retry: retry(position.retry) }; // what was asked for by key comes with the ordinary lines
-  return { ...position, others: undefined, after: page.next, epoch: page.epoch, retry: retry(position.retry.slice(pageSize)), first: position.first && page.more };
+  const keyOf = (index: number) => `retry/${encodeURIComponent(peer)}/${index}`;
+  let [head, tail] = was.batches ?? [0, 0];
+  const deferred = !!chats || (!!options.chatsFirst && was.retry.length > 0);
+  const pending = deferred ? [...was.retry] : was.retry.slice(most); // what the request did not hold: asks made once (positionOf), a restart with a smaller request size
+  for (let took = false; !deferred && head < tail && !(took && pending.length); took = true) { // a batch with nothing to ask any more gives its turn to the next
+    const key = keyOf(head++);
+    pending.push(...(kv.get<Position['retry']>(POSITION_NS, key) ?? []).filter(still));
+    kv.delete(POSITION_NS, key);
+  }
+  const fresh = new Map([...failed, ...skipped].map((pair) => [JSON.stringify(pair), pair] as const));
+  const lines = [...new Map([...pending.map((pair) => [JSON.stringify(pair), pair] as const), ...fresh]).values()];
+  for (let i = most; i < lines.length; i += most) kv.set(POSITION_NS, keyOf(tail++), lines.slice(i, i + most), at);
+  const again = lines.slice(0, most);
+  const cards = lacking.next(page.rows, again, most, at, samePerson);
+  const next: Position = {
+    ...was, retry: [...again, ...cards.retry],
+    ...(chats ? { chats, others: chats.next ? undefined : true } : { others: deferred ? true : undefined, after: page.next, epoch: page.epoch, first: was.first && page.more }),
+  };
+  if (head < tail) next.batches = [head, tail]; else delete next.batches;
+  if (deferred) return { next, done: false };
+
+  // Make progress through earlier batches (even cards that have since arrived). Repeated failures alone must back off.
+  const progressed = cards.retry.length > 0 || cards.drained || (pending.length > 0 && !failed.length && !skipped.length);
+  // A full request can leave no room to move along the feed. A continuation with a new offset is progress;
+  // every requested line coming straight back as failed/skipped is not, even when there are newer lines behind it.
+  const stuck = was.retry.length > 0 && was.retry.every((pair) => fresh.has(JSON.stringify(pair)));
+  return { next, done: (!page.more || stuck) && page.next === was.after && page.epoch === was.epoch && !progressed };
 }

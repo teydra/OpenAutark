@@ -1,11 +1,14 @@
 // The answer to another device's 'feed.pull': the lines after its position that its user may have, each with what it
 // points at ahead of it. A line that cannot be read here is named in the answer (skipped), so the asker asks again. An asker
-// that sees the two devices' persons or roles differently (`who`) gets no line, only how it is here.
+// that sees the two devices' persons or roles differently (`who`) gets no line, only how it is here. The card of a tool's full
+// answer (files/tool-outputs.ts) stays here until a row that goes names it, or the asker asks for it by its id: most new
+// cards are of this kind, and no other device opens them.
 // Owns: one answer and the note of what the asker has. Never: who may have what (access.ts), pulling or links (pull.ts).
 
 import { WorkforceError } from '../../../shared/errors.ts';
 import '../../../shared/api/methods-receipts.ts'; // the 'sync.seen' event (module augmentation)
 import { removedBy } from '../../accounts/only-me.ts';
+import { isOutput, keepSharedOutput } from '../../files/tool-outputs.ts';
 import { KvRepo } from '../../store/kv.ts';
 import { endedByOther } from '../../company/heard.ts';
 import { errorText } from '../basics.ts';
@@ -17,16 +20,23 @@ import { hashState } from './apply.ts';
 import { chatLines, chatsNext, placeOf, START, type ChatsPlace } from './chats-first.ts';
 import { hashOf, type Entry } from './feed.ts';
 import { ASSIGNED, deviceKey, personKey } from './kinds/assigned.ts';
+import { memoryLinks } from './kinds/files.ts';
 import type { Peer, State, Wire } from './kinds/kind.ts';
 import { filesIn } from './kinds/rows.ts';
 import { HAS_NS } from './notices.ts';
 import { phoneChats } from './phone-chats.ts';
 import { pruneSometimes } from './prune.ts';
 import type { DeviceSync } from './pull.ts';
+import { othersPart, theirsAlone } from './settings.ts';
 import { TABLE } from './tables.ts';
 
 /** An answer's size at most (the channel takes frames up to 8 MiB). */
 const PAGE_CHARS = 1_000_000;
+/** A continuation uses the ordinary retry list, so an older PC asks for it too. It is not a new kind on the wire. */
+const MEMORY_LINKS = 'memory-links';
+const MEMORY_KEY = /^data:memory\/.+\.md$/i;
+/** A line asked for again: the version of a note and how many of its links went already; `failed`: the asker could not write it before. */
+interface Resume { at: number; failed: boolean; sha?: string }
 /** What a phone or browser keeps (ui/pwa/units.ts). */
 const PAGE_KINDS: ReadonlySet<string> = new Set(['people', 'conversations', 'agents', 'tasks', 'messages', 'reads']);
 
@@ -38,7 +48,7 @@ export const sameWho = (said: unknown, here: Who): boolean => Array.isArray(said
 
 /** A request for lines, and its answer. `chats`: how far the asker's chats are; an answer with it brings only chats, and `next` stays; null: no chat is missing. `chatsFirst`: they go ahead of the other lines (chats-first.ts). */
 export interface Ask { after?: number; epoch?: string; retry?: Array<[string, string]>; who?: Who; deviceUse?: boolean; chats?: ChatsPlace; chatsFirst?: boolean }
-/** `skipped`: lines this device could not read for this answer – the asker asks for them again (`retry`). */
+/** `skipped`: unread lines and continuations of a note's links – the asker asks for them again (`retry`). */
 export interface Page { rows: Wire[]; next: number; more: boolean; epoch: string; who: Who; skipped?: Array<[string, string]>; chats?: ChatsPlace | null }
 /**
  * `replay`: the peer went back (restored from a backup): lines up to here are sent to it even when it made them.
@@ -81,12 +91,19 @@ export async function servePage(sync: DeviceSync, params: unknown, id: string): 
   const added = new Set<string>();
   const skipped: Array<[string, string]> = [];
   let chars = 0;
-  const add = async (kind: string, key: string, line = sync.feed.get(kind, key)): Promise<void> => {
+  // What the notes of one answer may take: `noteBytes` read from the disk (an indexed one costs none), `room` cards looked up.
+  let noteBytes = 0, room = sync.pageSize, moreLinks = false, unreadNotes = 0;
+  const full = () => room <= 0 || noteBytes >= PAGE_CHARS || chars >= PAGE_CHARS;
+  const add = async (kind: string, key: string, line = sync.feed.get(kind, key), resume?: Resume): Promise<void> => {
     if (!line || added.has(`${kind}/${key}`) || (peer.device.kind !== 'pc' && !PAGE_KINDS.has(kind))) return;
     // An older same-user PC would relay this unknown unit as company data. After upgrading it asks once by key (position.ts).
     if (kind === 'settings' && key === 'profile.deviceUse' && ask.deviceUse !== true) return;
     if (kind === 'area' && !mayHave(sync.s, { k: kind, id: key, s: null }, self, peer)) return;
-    added.add(`${kind}/${key}`);
+    if (kind === 'files' && !line.gone) {
+      if (!mayHave(sync.s, { k: kind, id: key, s: { id: key } }, self, peer)) return;
+      // Before reading the card (and any await), outside the catch: no card or referring row if pinning fails.
+      keepSharedOutput(sync.s.db, key, sync.s.clock.now());
+    }
     let wire: Wire | undefined;
     try {
       wire = await wireOf(sync, line);
@@ -97,12 +114,45 @@ export async function servePage(sync: DeviceSync, params: unknown, id: string): 
       return;
     }
     if (!wire) return;
+    if (resume?.sha && wire.s?.sha !== resume.sha) {
+      if (!wire.s) return; // removed: nothing of it waits any more
+      // Saved anew: this version goes instead, from its first link on. Its own line may never come: the app can end between
+      // the manifest's entry and that line (kinds/files.ts), and later looks find nothing changed.
+      resume = { at: 0, failed: resume.failed };
+    }
+    added.add(`${kind}/${key}`);
     for (const due of outgoing(sync.s, wire, self, peer)) {
       const one = phone ? phone.give(due) : due;
       if (!one || !mayHave(sync.s, one, self, peer)) continue;
       if (one.k === 'devices' && one.s && !sync.numbers.user(Number(one.s.user))) continue; // whose it is nobody here knows: no other device could place it
       if (peer.device.kind === 'pc' && one.k === 'devices' && one.s?.removedAt !== undefined && endedByOther(sync.s.db, sync.numbers, String(one.s.key), self.device.key)) continue; // told signed only (company/heard.ts)
-      for (const [parent, parentKey] of needs(one)) await add(parent, parentKey, parent === 'users' ? userLine(sync, parentKey, self.id) : undefined);
+      if (one.k === 'file' && one.s && MEMORY_KEY.test(one.id)) {
+        // After access, on every page. Bound both the notes looked at and the card lookups; send the manifest itself
+        // with the last batch, so even a device without a missing-card check has the cards when the note arrives.
+        const sha = String(one.s.sha);
+        const start = resume?.at ?? 0;
+        const later = (at: number) => { skipped.push([MEMORY_LINKS, `${at}${resume?.failed ? 'f' : ''}:${sha}:${one.id}`]); };
+        if (full()) { later(start); continue; }
+        let links: string[];
+        try {
+          const { ids, read } = await memoryLinks(sync.s, one.id, sha);
+          links = ids;
+          noteBytes += read;
+        } catch (error) { // never without its cards: it may be readable again by the time the asker takes its bytes
+          sync.s.log.warn('sync: not read, asked for again', { kind, key, peer: id, error: errorText(error) });
+          unreadNotes++;
+          later(start);
+          continue;
+        }
+        let i = start;
+        for (; i < links.length && room > 0 && chars < PAGE_CHARS; i++, room--) await add('files', links[i]);
+        if (i < links.length) {
+          later(i);
+          if (!resume?.failed) moreLinks = true; // a note that failed there before goes on at the pace of the retries
+          continue;
+        }
+      }
+      for (const [parent, parentKey] of needs(one, self.user.n === peer.user.n)) await add(parent, parentKey, parent === 'users' ? userLine(sync, parentKey, self.id) : undefined);
       if (one.k === ASSIGNED) for (const [parent, parentKey] of theirDevices(sync, one)) await add(parent, parentKey);
       const shaped = shapeOut(sync.s, one, self, peer);
       chars += JSON.stringify(shaped).length;
@@ -125,7 +175,13 @@ export async function servePage(sync: DeviceSync, params: unknown, id: string): 
     if (out.length) reached(sync.s, out, self, peer);
     return { rows, next: after, more: true, epoch, who: whoOf(peer, self), chats: far, ...(skipped.length ? { skipped } : {}) };
   }
-  for (const pair of Array.isArray(ask.retry) ? ask.retry.slice(0, sync.pageSize) : []) if (Array.isArray(pair)) await add(String(pair[0]), String(pair[1]));
+  const again = (Array.isArray(ask.retry) ? ask.retry.slice(0, sync.pageSize) : []).filter(Array.isArray).map(([kind, key]) => [String(kind), String(key)]);
+  // The rest of a note first: one that fails there each time must not take the room of those that wait.
+  for (const [kind, value] of again) {
+    const match = kind === MEMORY_LINKS ? /^(\d{1,6})(f?):([a-f0-9]{64}):(.+)$/.exec(value) : null;
+    if (match && MEMORY_KEY.test(match[4])) await add('file', match[4], undefined, { at: Number(match[1]), failed: Boolean(match[2]), sha: match[3] });
+  }
+  for (const [kind, key] of again) if (kind !== MEMORY_LINKS) await add(kind, key, undefined, { at: 0, failed: true });
   // A phone or browser goes past the lines it takes nothing of in one step: where a company syncs many files they are nearly
   // the whole list, and page by page its first load was hundreds of empty answers.
   const lines = sync.feed.after(after, sync.pageSize, peer.device.kind === 'pc' ? undefined : PAGE_KINDS);
@@ -133,11 +189,15 @@ export async function servePage(sync: DeviceSync, params: unknown, id: string): 
   let next = after;
   let cut = lines.length === sync.pageSize;
   for (const line of lines) {
+    // No room for a note: it opens the next answer. When what was asked for again took all of it and does not go on by
+    // itself, the note joins that list instead, so the position moves in every answer and nothing holds up the lines after it.
+    if (line.kind === 'file' && MEMORY_KEY.test(line.id) && full() && (next > after || moreLinks)) { cut = true; break; }
     next = line.seq;
     if (line.kind === 'messages' && !line.gone && said && line.seq <= said.since) continue; // it came with its chat
     if (after > 0 && line.by === id && line.seq > replay && !goesAgain(sync.s.db, line)) continue; // it wrote that itself
+    if (line.kind === 'files' && !line.gone && isOutput(sync.s.db, line.id)) continue; // its line stays, so the position counts on; `needs` or `retry` brings it
     await add(line.kind, line.id, line);
-    if (chars > PAGE_CHARS) { cut = true; break; }
+    if (full()) { cut = true; break; }
   }
   // A phone knows it is done when its last ask gets the SAME position back. If another folder entry arrives
   // between every ask, do not move that finish line. Keep the actual acknowledgement for receipts and pruning.
@@ -146,12 +206,15 @@ export async function servePage(sync: DeviceSync, params: unknown, id: string): 
   const meanwhile = differs(); // decided while the rows were read
   if (meanwhile) return meanwhile;
   if (out.length) reached(sync.s, out, self, peer);
-  if (skipped.length) { // noteHas() wrote this answer's position without a count: none is the default
+  const unread = skipped.filter(([kind]) => kind !== MEMORY_LINKS);
+  if (unread.length + unreadNotes) { // noteHas() wrote this answer's position without a count: none is the default
     const kv = new KvRepo(sync.s.db);
     const now = kv.get<Has>(HAS_NS, String(peer.device.n));
-    if (now) kv.set(HAS_NS, String(peer.device.n), { ...now, unread: skipped.length } satisfies Has, sync.s.clock.now());
+    if (now) kv.set(HAS_NS, String(peer.device.n), { ...now, unread: unread.length + unreadNotes } satisfies Has, sync.s.clock.now());
   }
-  return { rows, next, more: (folders ? end : next) < sync.feed.latest(), epoch, who: whoOf(peer, self), ...(skipped.length ? { skipped: skipped.slice(0, sync.pageSize) } : {}) };
+  // Keep the continuations even when unread lines alone fill a page. An older peer takes the first page of retries.
+  const retry = [...skipped.filter(([kind]) => kind === MEMORY_LINKS), ...unread.slice(0, sync.pageSize)];
+  return { rows, next, more: moreLinks || (folders ? end : next) < sync.feed.latest(), epoch, who: whoOf(peer, self), ...(retry.length ? { skipped: retry } : {}) };
 }
 
 /**
@@ -217,11 +280,25 @@ function theirDevices(sync: DeviceSync, wire: Wire): Array<[string, string]> {
   return lines;
 }
 
+/** Stored files named in a unit itself. Not a manifest's hash, a website's URL, or another person's own settings. */
+export function filesNamed(wire: Wire, samePerson = true): string[] {
+  const row = wire.s;
+  if (!row || wire.k === 'files') return [];
+  if (wire.k === 'settings') {
+    if (!samePerson && theirsAlone(wire.id)) return [];
+    return filesIn(samePerson ? row.value : othersPart(wire.id, row.value, undefined));
+  }
+  if (wire.k === 'tabs' && samePerson && Array.isArray(row.tabs)) {
+    return filesIn(row.tabs.filter((tab) => tab?.panel === 'media').map((tab) => tab.fileId));
+  }
+  return TABLE.has(wire.k) ? filesIn(row) : [];
+}
+
 /** What a line points at, sent ahead of it: a device's person; a row's chat, parent task, manager, space and the stored files it names. */
-function needs(wire: Wire): Array<[string, string]> {
+function needs(wire: Wire, samePerson: boolean): Array<[string, string]> {
   const row = wire.s;
   if (row && wire.k === 'devices') return [['users', String(row.user)]];
-  if (!row || !TABLE.has(wire.k)) return [];
+  if (!row) return [];
   const out: Array<[string, string]> = [];
   const add = (kind: string, key: unknown) => { if (typeof key === 'string' && key) out.push([kind, key]); };
   if (wire.k === 'messages' || wire.k === 'tasks' || wire.k === 'chat_notes') add('conversations', row.conversation_id);
@@ -229,6 +306,6 @@ function needs(wire: Wire): Array<[string, string]> {
   if (wire.k === 'calendar_events') add('tasks', row.task_id);
   if (wire.k === 'agents') add('agents', row.manager_id);
   if (wire.k === 'agents' || wire.k === 'conversations') add('spaces', row.space_id);
-  if (wire.k !== 'files') for (const file of filesIn(row)) add('files', file);
+  for (const file of filesNamed(wire, samePerson)) add('files', file);
   return out;
 }

@@ -27,6 +27,7 @@ import { TaskRepo } from '../../tasks/repo.ts';
 import { keepTheirs } from '../../tasks/changes.ts';
 import { keepHandled } from '../../tasks/timers.ts';
 import { CalendarRepo } from '../../calendar/repo.ts';
+import { cardCame } from '../../files/tool-outputs.ts';
 import { chatChanged, chatReplaced } from './chat-hold.ts';
 import { chatStands } from './deleted-chats.ts';
 import { Feed } from './feed.ts';
@@ -137,9 +138,12 @@ export function compared(table: Table, row: Wire): Wire {
 const exists = (db: Db, table: string, id: unknown) => typeof id === 'string' && Boolean(db.get(`SELECT 1 FROM ${table} WHERE id = ?`, [id]));
 
 // A stored file's metadata (id = the bytes' sha256, so a row never changes its content); its use count and text
-// cache are this PC's. Its bytes come when first needed (blobs.ts); each PC clears its own unused files.
+// cache are this PC's. Its bytes come when first needed (blobs.ts); each PC clears its own unused files. Another card for
+// bytes that are only a tool's answer here keeps them here, also one that is older than this PC's and is not written.
 const files: Table = {
   name: 'files', skip: ['refs', 'text_preview'], dropsHere: true,
+  write: (row, { s }) => { cardCame(s.db, row); upsert(s.db, 'files', row); },
+  again: (row, { s }) => cardCame(s.db, row),
   drop: () => {},
   emit: () => {},
 };

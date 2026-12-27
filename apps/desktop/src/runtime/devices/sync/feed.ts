@@ -158,6 +158,22 @@ export class Feed {
     this.db.run(`UPDATE feed SET gone = 0, h = ? WHERE kind = ? AND id IN (${ids.map(() => '?').join(', ')})`, [OLD, kind, ...ids]);
   }
 
+  /**
+   * The row of `id` went here and no other device needs to hear of it: its line goes too. Only the newest number has to stay
+   * in the list, because a device may hold it as its position; such a line stays as `hereOnly` leaves it. Call it in the
+   * transaction that removes the row, before anything else is noted.
+   */
+  forget(kind: string, id: string): void {
+    const line = this.get(kind, id);
+    if (!line) return;
+    // Where the removal moved the line to a new end, the number before it was the newest: some other line must hold that one.
+    const held = line.gone
+      ? this.db.get('SELECT 1 FROM feed WHERE seq = ?', [line.seq - 1])
+      : this.db.get('SELECT 1 FROM feed WHERE seq > ? LIMIT 1', [line.seq]);
+    if (held) this.db.run('DELETE FROM feed WHERE kind = ? AND id = ?', [kind, id]);
+    else this.hereOnly(kind, id);
+  }
+
   /** What hung on `id` here went with it, and `id` is back: the lines of `kinds` stay, but whatever another PC has for them now wins, also under the version they had. */
   giveWay(kinds: readonly string[], id: string): void {
     for (const kind of kinds) this.db.run("UPDATE feed SET gone = 0, l = -1, at = 0, by = '', h = '' WHERE kind = ? AND id = ?", [kind, id]);
