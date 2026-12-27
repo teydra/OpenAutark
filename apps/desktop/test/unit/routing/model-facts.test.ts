@@ -279,7 +279,7 @@ test('13.1.15: what a model takes in is what its route really hands it – never
   assert.equal(takes('compatible', { audioIn: true }), 'sound', 'whether it sees is not known, so it is not said');
   assert.equal(takes('compatible', {}), undefined, 'what nobody knows is not said');
   assert.equal(hearsInTurn({ engine: 'compatible', model: 'whisper', caps: { audioIn: true }, functions: ['stt'] }), false, 'a speech model takes no turn');
-  assert.match(INPUTS_LEGEND, /"sound": it hears a recording .* the others read its words\. No model gets a video whole: media\.view .* media\.listen /);
+  assert.match(INPUTS_LEGEND, /"sound": it hears a recording a person sends .* the others read its words\. No model gets a video whole: media\.view .* Any other sound file, also one I made, reaches no model by itself: media\.listen /);
 });
 
 test('13.1.15: the prompt table says it in a column, by the route that would run; what another route takes more is named with that route', () => {
@@ -298,8 +298,10 @@ test('13.1.15: the prompt table says it in a column, by the route that would run
   assert.deepEqual(cells(plan(HEARD), key('Twice 6', { caps: SEEN })), [['Twice 6', 'pictures, sound']], 'the other route takes less: no word');
   assert.deepEqual(cells(plan({ vision: false }), key('Twice 6', { caps: HEARD })), [['Twice 6', 'text only; pictures, sound on API key']]);
   assert.deepEqual(cells(plan({}), key('Twice 6', { caps: SEEN })), [['Twice 6', 'not known; pictures on API key']]);
-  const [both] = cells(key('Paid 1', { caps: SEEN }), key('Paid 1', { id: 'groq:Paid 1', provider: 'groq', accounts: ['acc_other'], caps: HEARD }));
-  assert.match(both[1], /^pictures(?:, sound|; sound on (?!API key)\S+)$/, 'both by key: the connection is named, not "API key" twice');
+  const groq = (caps: ModelInfo['caps']) => key('Paid 1', { id: 'groq:Paid 1', provider: 'groq', accounts: ['acc_other'], caps });
+  assert.deepEqual(cells(groq(SEEN), key('Paid 1', { caps: HEARD })), [['Paid 1', 'pictures; sound on OpenRouter']], 'both by key: the connection is named, not "API key" twice');
+  assert.deepEqual(cells(key('Paid 1', { caps: SEEN }), key('Paid 1', { id: 'openrouter:Paid 1:other', caps: HEARD })), [['Paid 1', 'pictures; sound on another OpenRouter id']], 'one connection, two ids');
+  assert.deepEqual(cells({ ...plan({ vision: false }), name: 'Paid 1', model: 'Paid 1' }, key('Paid 1', { caps: SEEN }), groq({ vision: false, audioIn: true })), [['Paid 1', 'text only; sound on API key; pictures on OpenRouter']], 'three routes: nothing one of them takes is lost');
 });
 
 test('2.1.100: the person\'s own text for a model stands in place of our note, by name or id on any route; the others keep ours', () => {

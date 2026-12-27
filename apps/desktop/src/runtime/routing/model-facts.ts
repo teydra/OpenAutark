@@ -224,17 +224,25 @@ function groupRoutes<T extends { model: ModelInfo; account?: Account }>(entries:
 
 const NOT_MEASURED = '–';
 
-/** What the model takes by the route its turn would take (`first`), and what another of its routes takes more ("pictures; sound on API key"). */
+/** What the model takes by its first route (the plan before the key), and for each thing that one lacks another route that takes it ("pictures; sound on API key"). */
 function inputsCell(first: { model: ModelInfo; account?: Account }, variants: ReadonlyArray<{ model: ModelInfo; account?: Account }>): string {
-  const more = ({ model }: { model: ModelInfo }) => [
-    ...(model.caps.vision && !first.model.caps.vision ? ['pictures'] : []), ...(hearsInTurn(model) && !hearsInTurn(first.model) ? ['sound'] : []),
-  ];
-  const own = takesIn(first.model) ?? 'not known';
-  const [other] = variants.filter((variant) => more(variant).length).sort((a, b) => more(b).length - more(a).length);
-  if (!other) return own;
-  const source = sourceOf(other.model, other.account);
-  // two routes paid the same way are told apart by their connection
-  return `${own}; ${more(other).join(', ')} on ${source === sourceOf(first.model, first.account) ? PROVIDER_NAMES[other.model.provider] ?? other.model.provider : source}`;
+  const lacks = new Set([...(first.model.caps.vision ? [] : ['pictures']), ...(hearsInTurn(first.model) ? [] : ['sound'])]);
+  const more = ({ model }: { model: ModelInfo }) => [...(model.caps.vision ? ['pictures'] : []), ...(hearsInTurn(model) ? ['sound'] : [])].filter((input) => lacks.has(input));
+  // two routes paid the same way are told apart by their connection; the ids of one connection stand in models.list
+  const named = new Set<string>([sourceOf(first.model, first.account)]);
+  const nameOf = ({ model, account }: { model: ModelInfo; account?: Account }) => {
+    const source = sourceOf(model, account), connection = PROVIDER_NAMES[model.provider] ?? model.provider;
+    if (!named.has(source)) { named.add(source); return source; }
+    return model.provider === first.model.provider ? `another ${connection} id` : connection;
+  };
+  const cell = [takesIn(first.model) ?? 'not known'];
+  for (const other of [...variants].sort((a, b) => more(b).length - more(a).length)) {
+    const adds = more(other);
+    if (!adds.length) continue;
+    cell.push(`${adds.join(', ')} on ${nameOf(other)}`);
+    for (const input of adds) lacks.delete(input);
+  }
+  return cell.join('; ');
 }
 
 /** The last cell: the person's own text for the model on any of its routes, named as theirs, else our note. */

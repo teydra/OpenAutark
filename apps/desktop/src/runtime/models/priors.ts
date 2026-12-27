@@ -228,7 +228,7 @@ export class Priors {
         efforts: Array.isArray(value.efforts) ? normalizeEfforts(value.efforts) : undefined,
         defaultEffort: normalizeEffort(value.defaultEffort),
         strengths,
-        note: typeof value.note === 'string' ? withoutInputs(value.note) || undefined : undefined,
+        note: typeof value.note === 'string' ? withoutInputs(value.note) : undefined, // '' stays: adopt then drops an app's old hand-written text
         ...prices,
         ...(smarts !== undefined ? { smarts } : {}),
       });
@@ -300,7 +300,7 @@ export const NOTE_MAX = 300;
 
 /** A feed text without what the maker's API takes (feeds up to 27.12.2026): what reaches the model on its route here can differ, and models/hears.ts says it. */
 function withoutInputs(note: string): string {
-  return note.split('; ').filter((part) => !/^(?:multimodal \([^)]*\)|text only)$/.test(part)).join('; ');
+  return note.split('; ').filter((part) => part.trim() && !/^(?:multimodal \([^)]*\)|text only)$/.test(part)).join('; ');
 }
 
 /** An effort note fit for one table cell: one line, no "|", at most NOTE_MAX characters – a longer one ends after its

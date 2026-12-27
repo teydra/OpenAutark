@@ -3,6 +3,8 @@
 // goes out through the compatible chat adapter, Codex (localAudio) and an ACP agent that declares audio; Claude Code and the
 // Anthropic and OpenAI adapters write a note in its place. A video goes to no model on any engine – media.view shows its
 // frames and words –, so no text of ours names a model for video, also where the provider lists it.
+// Only the recordings of people's lines go along by themselves (context/voice-input.ts); any other sound file, also one an
+// agent made or was given for a part, is heard through media.listen alone, and the legend says so.
 // Who says a model hears: its account's own listing (OpenRouter's architecture.input_modalities, Codex's inputModalities, an
 // ACP agent's audio capability), else our prior (caps.audioIn), else, for chat completions, a family known to hear.
 // The rules stood in decision/listener.ts, which still hands them on; routing reads them here without the listening turn.
@@ -51,4 +53,4 @@ export function takesIn(model: Hearing): string | undefined {
 }
 
 /** What `takesIn`'s words mean, once above the rows, and how to check a sound on a model that hears nothing. */
-export const INPUTS_LEGEND = '"takes in" = what reaches the model itself beside text; "sound": it hears a recording (tone, noise, music), the others read its words. No model gets a video whole: media.view gives frames, words and sound tags, media.listen lets a connected model that hears judge a recording or a video.';
+export const INPUTS_LEGEND = '"takes in" = what reaches the model itself beside text; "sound": it hears a recording a person sends (tone, noise, music), the others read its words. No model gets a video whole: media.view gives frames, words and sound tags. Any other sound file, also one I made, reaches no model by itself: media.listen lets a connected model that hears judge it, or a video\'s sound.';

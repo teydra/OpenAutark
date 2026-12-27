@@ -95,7 +95,7 @@ test('a newer version that is weaker takes nobody\'s place, and "better" is said
   const list = [listedModel('Nova 6.1', 5, { released: '2026-06-01' }), listedModel('Nova 6.2', 5, { released: '2026-09-01' }), listedModel('Nova 6.3', 5, { released: '2026-12-01' }), listedModel('Vela 5', 10)];
   const weaker = texts([rated('Nova 6.1', 52), rated('Nova 6.2', 60), rated('Nova 6.3', 50), rated('Vela 5', 58)], list);
   assert.equal(weaker.nova61, 'older version: take Nova 6.2, newer and better, at the same list price', 'the best newer one, not the newest');
-  assert.match(weaker.nova62, /^for leading, hard decisions, final judgement; newer: Nova 6\.3, rated lower so far; /);
+  assert.match(weaker.nova62, /^for leading, hard decisions, final judgement; newer: Nova 6\.3, rated lower so far$/);
   assert.match(weaker.vela5, /; Nova 6\.2 is as good or better overall at 50% of its list price$/, 'it is still one to compare with');
   const once = texts([rated('Nova 6.1', 52, { sources: ['epoch'] }), rated('Nova 6.2', 60, { sources: ['epoch'] }), rated('Nova 6.3', 53, { sources: ['epoch'] })], list);
   assert.match(once.nova61, /^older version: take Nova 6\.2, newer and better/);
@@ -144,7 +144,7 @@ test('no text is cut in the middle: a long one names fewer areas, then whole par
   const long = (length: number) => texts([rated('Nova 6.3', 60)], [listedModel('Nova 6.3', 8, {
     places: on(Object.fromEntries(['a', 'b', 'c', 'd', 'e', 'f'].map((letter) => [letter.repeat(length), 1]))) })]);
   const written = { fewer: long(40).nova63, one: long(120).nova63, none: long(200).nova63 };
-  assert.equal(written.fewer, `for leading, hard decisions, final judgement; strong at (blind votes): 1st in ${'a'.repeat(40)}, ${'b'.repeat(40)}, ${'c'.repeat(40)}, ${'d'.repeat(40)} and 2 more`);
+  assert.equal(written.fewer, `for leading, hard decisions, final judgement; strong at (blind votes): 1st in ${'a'.repeat(40)}, ${'b'.repeat(40)}, ${'c'.repeat(40)}, ${'d'.repeat(40)}, ${'e'.repeat(40)} and 1 more`);
   assert.equal(written.one, `for leading, hard decisions, final judgement; strong at (blind votes): 1st in ${'a'.repeat(120)} and 5 more`);
   assert.equal(written.none, 'for leading, hard decisions, final judgement');
   for (const text of Object.values(written)) assert.equal(noteText(text), text, 'the app takes it as it is');
@@ -155,7 +155,7 @@ test("without the public list there is no text at all: the feed's check then kee
   assert.deepEqual(texts([rated('Nova 6.3', 60)], []), {});
 });
 
-test("OpenRouter's list: other routes and repeats of a model are left out, its inputs are the three a text names", async () => {
+test("OpenRouter's list: other routes and repeats of a model are left out", async () => {
   const listing = (id: string, name: string) => ({ id, name, created: 1_797_000_000, pricing: { prompt: '0.000004', completion: '0.00002' }, architecture: { input_modalities: ['text'] } });
   const fetched = JSON.parse(await LISTED.text(async () => Buffer.from(JSON.stringify({ data: [
     listing('nova-lab/nova-6.3', 'Nova Lab: Nova 6.3'), listing('nova-lab/nova-6.3:batch', 'Nova Lab: Nova 6.3 (batch)'), listing('~nova-lab/nova-latest', 'Nova Lab: Nova Latest'),
@@ -165,9 +165,6 @@ test("OpenRouter's list: other routes and repeats of a model are left out, its i
   const list = readListed(readFileSync(FIXTURE, 'utf8'));
   assert.equal(LISTED.file, path.basename(FIXTURE));
   assert.equal(list.length, 22);
-  assert.deepEqual(list.find(({ name }) => name === 'GPT-6.3 Astra')?.inputs, ['pictures', 'files', 'sound']);
-  assert.deepEqual(list.find(({ name }) => name === 'GLM 5.4')?.inputs, []);
-  assert.deepEqual(list.find(({ name }) => name === 'Muse Wonder')?.inputs, ['pictures', 'files', 'sound'], 'no video: Autark hands none to a model');
   assert.equal(list.find(({ name }) => name === 'GPT-6.3 Astra')?.maker, 'openai');
   const models = JSON.parse(readFileSync(FIXTURE, 'utf8')).models as Array<Record<string, unknown>>;
   const astra = models.find(({ name }) => String(name).endsWith('GPT-6.3 Astra'))!;
@@ -177,7 +174,7 @@ test("OpenRouter's list: other routes and repeats of a model are left out, its i
   const named = readListed(JSON.stringify({ models: [copy, ...models] })).filter(({ name }) => name === 'GPT-6.3 Astra');
   assert.deepEqual(named, list.filter(({ name }) => name === 'GPT-6.3 Astra'), 'of two makers\' models with one name the one listed first counts, wherever it stands');
   const free = readListed(JSON.stringify({ models: [...models, { ...astra, id: 'openai/gpt-free', name: 'OpenAI: GPT Free', input: '0', output: '0' }] })).find(({ name }) => name === 'GPT Free');
-  assert.deepEqual([free?.price, free?.inputs, free?.places.length], [undefined, ['pictures', 'files', 'sound'], list.find(({ name }) => name === 'GPT-6.3 Astra')?.places.length], 'no price, and still known for what it takes and its places');
+  assert.deepEqual([free?.price, free?.places.length], [undefined, list.find(({ name }) => name === 'GPT-6.3 Astra')?.places.length], 'no price, and still known for its places');
 });
 
 test('the feed carries the texts, for the apps from before them on every entry of ours; an app shows them before any other note', () => {

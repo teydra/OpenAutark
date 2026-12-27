@@ -64,7 +64,7 @@ test('models.list: what runs now, best first, facts per line and our note; an ol
   const h = await standardSetup({ priors });
   const text = await list(h.services, agent('ag_ada'), 'general');
   assert.match(text, /^Models that run now, best first:/);
-  assert.match(lineOf(text, OPUS), /\(Claude Opus 5\.5\) · frontier · plan · low–max · smarts 94 · Good for: leading\.$/);
+  assert.match(lineOf(text, OPUS), /\(Claude Opus 5\.5\) · frontier · plan · low–max · smarts 94 · Good for: leading\. · takes in: pictures$/);
   assert.doesNotMatch(text, /\bAA\b|59\.04/, 'no AA column, also from a copy that still carries one');
   assert.ok(text.indexOf(`- ${OPUS} `) < text.indexOf('- codex:gpt-6-luna '), text);
   assert.doesNotMatch(text, /fit [+-]|ceiling/);

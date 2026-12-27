@@ -158,11 +158,13 @@ routing.image  routing.video  routing.music  routing.sound
   `models.list` in place of Autark's own note, so "use X for …, not for …" from the person belongs here.
 
 What a model takes: "takes in" in the model table and `models.list` says what reaches the model itself beside text, by the way its
-turn runs here, not what its maker's API could take. "sound" – it hears a recording, with tone, noise and music; without that word it
-reads only the words made from it. "pictures; sound on API key" – it hears only over that route. "text only" – it sees no images.
-"not known" – nobody has said yet whether it sees images. No model gets a video whole here: `media.view` gives its frames, its words
-and sound tags. So for a slip that only the ear finds (a wrong tone, a noise, a cut in the music) I take a model with "sound", or
-`media.listen`, where a connected model that hears judges a recording or a video's sound for me, whatever I run on.
+turn runs here, not what its maker's API could take. "sound" – it hears a recording a person sends (a voice message, an attached sound
+file), with tone, noise and music; without that word it reads only the words made from it. "pictures; sound on API key" – it hears only
+over that route. "text only" – it sees no images. "not known" (left out in `models.list`) – nobody has said yet whether it sees images.
+No model gets a video whole here: `media.view` gives its frames, its words and sound tags. A sound file that I or a colleague made, or
+that a brief names by its path, reaches no model as sound by itself, also none with "sound". So for a slip in it that only the ear finds
+(a wrong tone, a noise, a cut in the music) I use `media.listen`, whatever I run on: a connected model that hears judges the file, or a
+video's sound, for me.
 
 How I think about the pick:
 
