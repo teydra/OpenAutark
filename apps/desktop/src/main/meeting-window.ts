@@ -34,6 +34,8 @@ interface OpenSeat {
   forgotten?: ReturnType<typeof setTimeout>;
   /** Set only while the page takes what this agent shares. */
   armed: { source: DesktopCapturerSource; sound: MeetingSound } | null;
+  /** The first page is there: a script sent before is lost with the empty frame and never answers. */
+  ready: Promise<void>;
 }
 
 const PAGE_MS = 8_000;
@@ -123,10 +125,12 @@ export class MeetingWindows {
         webSecurity: true, webviewTag: false, backgroundThrottling: false, spellcheck: false, safeDialogs: true, navigateOnDragDrop: false, autoplayPolicy: 'no-user-gesture-required',
       },
     });
-    const seat: OpenSeat = { window, meeting, name: guestName(service, name), entered: false, sharing: false, armed: null, roster: [], filming: 0 };
+    let committed = () => {};
+    const seat: OpenSeat = { window, meeting, name: guestName(service, name), entered: false, sharing: false, armed: null, roster: [], filming: 0, ready: new Promise((done) => { committed = done; }) };
     this.seats.set(id, seat);
     this.watched(id, seat);
     const contents = window.webContents;
+    contents.once('dom-ready', () => committed());
     // A 'web' page is anyone's: media for its own site only, and nothing it loads reaches into this PC's network.
     const mine = (address: string): boolean => service !== 'web' || ours(address);
     if (service === 'web') session.webRequest.onBeforeRequest((details, answer) => {
@@ -245,7 +249,7 @@ export class MeetingWindows {
   private run<T>(seat: OpenSeat, code: string): Promise<T> {
     let late: ReturnType<typeof setTimeout>;
     return Promise.race([
-      seat.window.webContents.mainFrame.executeJavaScript(code, true) as Promise<T>,
+      seat.ready.then(() => seat.window.webContents.mainFrame.executeJavaScript(code, true) as Promise<T>),
       new Promise<never>((_done, fail) => { late = setTimeout(() => fail(new WorkforceError('unavailable', 'The meeting page does not answer.')), PAGE_MS); }),
     ]).finally(() => clearTimeout(late));
   }

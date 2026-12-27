@@ -40,7 +40,7 @@ test('the common words: a name field and a join button, not the room name or sta
   assert.ok(!says(words.present[0], 'Stop sharing your screen'));
 });
 
-interface Fake { tag: string; label: string; type?: string; attrs?: Record<string, string>; href?: string; name?: string; download?: true; text?: string; value?: string; labels?: string[]; inner?: Array<Record<string, string>> }
+interface Fake { tag: string; label: string; type?: string; attrs?: Record<string, string>; href?: string; name?: string; download?: true; text?: string; value?: string; labels?: string[]; inner?: Array<Record<string, string>>; checked?: true; about?: string }
 
 /** Globals of a page for one test. */
 function stand(t: { after(fn: () => void): void }, fakes: Record<string, unknown>): void {
@@ -95,18 +95,20 @@ function page(t: { after(fn: () => void): void }, controls: Fake[], lang = '') {
   class Input {}
   Object.defineProperty(Input.prototype, 'value', { configurable: true, get(this: { held?: string }) { return this.held ?? ''; }, set(this: { held?: string; label: string }, value: string) { this.held = value; typed.push([this.label, value]); } });
   const elements = controls.map((one) => {
-    const attrs: Record<string, string> = { 'aria-label': one.label, ...(one.type ? { type: one.type } : {}), ...one.attrs };
+    const attrs: Record<string, string> = { 'aria-label': one.label, ...(one.type ? { type: one.type } : {}), ...(one.about ? { 'aria-describedby': one.about } : {}), ...one.attrs };
     const link = one.href ? (() => { const url = new URL(one.href, 'https://talk.example.org/room'); return { href: url.href, protocol: url.protocol, hostname: url.hostname, hasAttribute: (name: string) => name === 'download' && one.download === true }; })() : null;
     return Object.assign(Object.create(Input.prototype) as object, {
-      label: one.label, tagName: one.tag, type: one.type ?? (one.tag === 'INPUT' ? 'text' : ''), innerText: one.text ?? (one.tag === 'INPUT' ? '' : one.label), name: one.name ?? '', id: '', autocomplete: '', placeholder: '', checked: false,
+      label: one.label, tagName: one.tag, type: one.type ?? (one.tag === 'INPUT' ? 'text' : ''), innerText: one.text ?? (one.tag === 'INPUT' ? '' : one.label), name: one.name ?? '', id: '', autocomplete: '', placeholder: '', checked: one.checked === true,
       labels: (one.labels ?? []).map((innerText) => ({ innerText })), querySelectorAll: () => (one.inner ?? []).map((held) => ({ getAttribute: (name: string) => held[name] ?? null })),
       getAttribute: (name: string) => attrs[name] ?? null, checkVisibility: () => true, matches: () => false, closest: () => link, click: () => clicked.push(one.label), dispatchEvent: () => true,
       ...(one.value === undefined ? {} : { held: one.value }),
     });
   });
-  const fakes = { HTMLInputElement: Input, location: { hostname: 'talk.example.org' }, document: { documentElement: { lang }, querySelectorAll: () => elements, getElementById: () => null, body: { innerText: 'Ready to join?' } } };
+  const fakes = { HTMLInputElement: Input, location: { hostname: 'talk.example.org' }, document: { documentElement: { lang }, querySelectorAll: () => elements, getElementById: (id: string) => ({ innerText: id }), body: { innerText: 'Ready to join?' } } };
   stand(t, fakes);
-  const use = (action: 'name' | 'press', control: number, label = controls[control].label) => pageControls(CONTROL_RULES, 'Ava (AI)', { action, control, label });
+  // As a model does it: by the label the view shows, which is tidied and cut.
+  const seenAs = (control: number): string => pageControls(CONTROL_RULES, 'Ava (AI)', null).view.controls[control].label;
+  const use = (action: 'name' | 'press', control: number, label = seenAs(control)) => pageControls(CONTROL_RULES, 'Ava (AI)', { action, control, label });
   return { clicked, typed, use };
 }
 
@@ -155,7 +157,7 @@ test('whatever name carries it, uncut: consent, accounts, recording and sending 
       'Open Teams app', 'Allow cookies', 'ＳＩＧＮ ＩＮ', 'Sign\u200b in'].map((label) => ({ tag: 'BUTTON', label })),
   ];
   const boxes: Fake[] = [{ tag: 'INPUT', type: 'checkbox', label: 'Option', labels: [LONG] }, { tag: 'INPUT', type: 'checkbox', label: 'Mute my microphone' }];
-  const allowed: Fake[] = ['Teilnehmen', 'Jetzt beitreten', 'Alle ablehnen', 'Nur notwendige Cookies', 'Got it', 'OK'].map((label) => ({ tag: 'BUTTON', label }));
+  const allowed: Fake[] = ['Teilnehmen', 'Jetzt beitreten', 'Alle ablehnen', 'Weiter ohne Anmeldung'].map((label) => ({ tag: 'BUTTON', label }));
   const all = [...refused, ...boxes, ...allowed];
   const f = page(t, all, 'de-DE');
   for (const [at, one] of refused.entries()) assert.ok(f.use('press', at).needs, one.text ?? one.label);
@@ -163,6 +165,54 @@ test('whatever name carries it, uncut: consent, accounts, recording and sending 
   const mute = f.use('press', refused.length + 1);
   assert.deepEqual([mute.needs, mute.done, f.clicked], [undefined, undefined, []], 'no box is ticked: what stands beside it is not surely read');
   for (const [at, one] of allowed.entries()) assert.equal(f.use('press', refused.length + boxes.length + at).done, true, one.label);
+});
+
+test("a model's press needs plain join words: other languages, look-alikes, hidden characters and consent stay unpressed", (t) => {
+  const refused = [
+    // Other languages, on a page that names none or wrongly says English.
+    'Aceptar y unirse', 'Accetta e partecipa', 'Принять и войти', 'Aceptar todo', 'Acepto los términos', 'Se connecter', 'Autoriser', 'Aceito os termos', 'Akkoord en deelnemen', 'Zgadzam się', 'Godkänn alla', '同意', 'Iniciar sesión', 'Accedi',
+    'Ich willige ein', 'Genehmigen', 'Mit Google fortfahren', 'Über Microsoft fortfahren', 'Ich nehme an', 'Cookies gestatten', 'Ich erlaube Cookies',
+    'Continue with Okta', 'Continue with LinkedIn', 'I understand and continue', 'Let Anna in', 'Start transcription',
+    // A Cyrillic A, an invisible separator, a non-breaking hyphen.
+    '\u0410ccept all', 'Acc\u2063ept', 'Sign\u2011in', 'Log\u2011in',
+    'Continue without login and accept terms', 'Join and record', 'Got it', 'OK', 'Hop in',
+  ].map((label): Fake => ({ tag: 'BUTTON', label }));
+  for (const lang of ['', 'en', 'en-US']) {
+    const f = page(t, refused, lang);
+    for (const [at, one] of refused.entries()) assert.ok(f.use('press', at).needs, `${lang} ${one.label}`);
+    assert.deepEqual(f.clicked, []);
+  }
+});
+
+test("the guest's own buttons are pressed, also where they name what they leave out", (t) => {
+  const labels = ['Continue without signing in', 'Join without signing in', 'Continue without login', 'Join without downloading', 'Join from browser (no download)', 'Ohne Anmeldung teilnehmen', 'Ohne Download teilnehmen',
+    'Ohne Registrierung beitreten', 'Join as guest', 'Als Gast teilnehmen', 'Join without an account', 'Reject all', 'Decline'];
+  const f = page(t, labels.map((label) => ({ tag: 'BUTTON', label })), 'en');
+  for (const [at, label] of labels.entries()) assert.equal(f.use('press', at).done, true, label);
+  assert.deepEqual(f.clicked, labels);
+  assert.ok(!new RegExp(CONTROL_RULES.forbidden, 'i').test('Join Human Resources weekly'));
+});
+
+test('a consent ticked beside the button or told in its description: nothing is pressed, by the model or the fixed words', (t) => {
+  const join: Fake = { tag: 'BUTTON', label: 'Join meeting' };
+  const ticked = page(t, [join, { tag: 'INPUT', type: 'checkbox', label: 'I agree to the Terms', checked: true }], 'en');
+  assert.equal(ticked.use('press', 0).needs, 'I agree to the Terms');
+  const told = page(t, [{ ...join, about: 'By continuing you agree to the Terms' }], 'en');
+  assert.equal(told.use('press', 0).needs, 'Join meeting');
+  assert.deepEqual([ticked.clicked, told.clicked], [[], []]);
+  const open = page(t, [join, { tag: 'INPUT', type: 'checkbox', label: 'I agree to the Terms' }, { tag: 'INPUT', type: 'checkbox', label: 'Mute my microphone', checked: true }], 'en');
+  assert.equal(open.use('press', 0).done, true);
+
+  const pressed: string[] = [];
+  const button = { innerText: 'Join meeting', getAttribute: () => null, checkVisibility: () => true, matches: () => false, click: () => pressed.push('join') };
+  const box = { checked: true, innerText: '', labels: [{ innerText: 'I accept the terms' }], getAttribute: () => null, checkVisibility: () => true };
+  stand(t, { location: { hostname: 'talk.example.org' }, document: { documentElement: { lang: 'en' }, body: { innerText: '' },
+    querySelectorAll: (selector: string) => (selector.startsWith('button') ? [button] : selector.startsWith('[role=checkbox]') ? [box] : []) } });
+  lookAtMeeting(MEETING_WORDS.web, ROBOT, 'Ava (AI)', false);
+  assert.deepEqual(pressed, []);
+  box.checked = false;
+  lookAtMeeting(MEETING_WORDS.web, ROBOT, 'Ava (AI)', false);
+  assert.deepEqual(pressed, ['join']);
 });
 
 test('a page in a language nobody here checked the words of: nothing is pressed', (t) => {
@@ -189,7 +239,8 @@ test('the fixed words read a button as the others do, and leave a stranger\'s se
 });
 
 test('what only looks like a way out is neither learned nor pressed', (t) => {
-  const not = ['End call for everyone', 'Leave a message', 'Leave feedback', 'Leave meeting for all', 'Verlassen und für alle beenden'];
+  const not = ['End call for everyone', 'Leave a message', 'Leave feedback', 'Leave meeting for all', 'Verlassen und für alle beenden',
+    'Leave waiting room', 'Leave the lobby', 'Leave queue', 'Warteraum verlassen', 'Leave site', 'Seite verlassen', 'Disconnect account', 'Disconnect microphone'];
   const f = page(t, [...not, 'Leave the hangout'].map((label) => ({ tag: 'BUTTON', label })));
   assert.equal(pageControls(CONTROL_RULES, 'Ava (AI)', null).leave, 'Leave the hangout');
   for (const label of not) assert.equal(pressInMeeting(`^${label}$`), false, label);
@@ -272,6 +323,26 @@ test('a model is asked only so often; a lobby it reads holds; "in" counts only w
   assert.deepEqual(admitted.phases, ['joining', 'waiting', 'in']);
   const claimed = await visited(async () => ({ action: 'state', state: 'in' }), (ask) => (ask.do === 'controls' ? { view: VIEW } : ask.do === 'look' || ask.do === 'inside' ? { phase: 'joining' } : {}), 40);
   assert.deepEqual([claimed.phases, claimed.count('inside') > 0], [['joining'], true]);
+});
+
+test('a lobby has its own asks: let in late, after join steps and in changing controls, the seat still learns it', async () => {
+  for (const changing of [false, true]) {
+    let looks = 0;
+    let steps = 3;
+    const late = await visited(async (view) => (steps-- > 0 ? { action: 'press', control: 1 } : { action: 'state', state: view.text === 'Daily' ? 'in' : 'waiting' }), (ask) => {
+      if (ask.do === 'look') { looks++; return { phase: 'joining' }; }
+      if (ask.do !== 'controls') return ask.do === 'inside' ? { phase: 'in' } : {};
+      return { view: looks > 500 ? { ...VIEW, text: 'Daily', controls: [] } : changing ? { ...VIEW, controls: [{ n: 1, kind: 'button', label: `Wait ${looks}` }] } : VIEW };
+    }, 700);
+    assert.equal(late.seat.phase, 'in', `changing: ${changing}`);
+  }
+});
+
+test('one step only a person may take is asked about again; the second ends the visit', async () => {
+  const answers = [1, 1].map((control) => ({ action: 'press' as const, control }));
+  let acts = 0;
+  const once = await visited(async () => answers.shift() ?? { action: 'wait' }, (ask) => (ask.do === 'controls' ? { view: VIEW } : ask.do === 'look' ? { phase: 'joining' } : ask.do === 'act' && ++acts === 1 ? { needs: 'Sign in' } : {}), 40);
+  assert.deepEqual([once.seat.phase, acts], ['joining', 2]);
 });
 
 test('a step only a person may take ends the visit and names it; a test for humans ends it unanswered', async () => {

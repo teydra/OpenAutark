@@ -62,7 +62,7 @@ function shared(args: Args): string {
 const outside = defineTool<Args>({
   name: 'call.outside',
   oldFields: { callId: 'call' },
-  description: 'Joins a meeting outside Autark as a guest under my own name, in a browser window nobody sees; my voice speaks and hears there. Google Meet, Microsoft Teams, Zoom, and on trial other https meeting pages that take a guest with just a name. No sign-in, no terms to accept and no test for humans, so some meetings stay closed to me (Zoom, and it seems Google Meet, often turn automated browsers away). Once in, I can share a screen, a window or an area, stop sharing, or leave; state tells where I stand.',
+  description: 'Joins a meeting outside Autark as a guest under my own name, in a browser window nobody sees; my voice speaks and hears there. All on trial: Google Meet, Microsoft Teams, Zoom and other https meeting pages that take a guest with just a name; no join on Meet or Zoom is proven yet. I press no button that signs in, accepts terms or answers a test for humans, so some meetings stay closed to me (Zoom, and it seems Google Meet, often turn automated browsers away). Once in, I can share a screen, a window or an area, stop sharing, or leave; state tells where I stand.',
   inputSchema: {
     type: 'object',
     properties: {

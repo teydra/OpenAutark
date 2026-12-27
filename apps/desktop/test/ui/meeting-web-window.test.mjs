@@ -36,7 +36,7 @@ const pages = (port) => ({
 </script>`,
   '/frame': `<script>navigator.mediaDevices.getUserMedia({ audio: true }).then(() => 'a microphone', (error) => error.name).then((got) => parent.postMessage(got, '*'));</script>`,
   '/odd': `<p>Welcome to the hangout</p><input aria-label="Handle"><button onclick="document.title = 'signing in'">Sign in</button>
-<button onclick="document.title = 'in as ' + document.querySelector('input').value; this.outerHTML = '<button>Leave the hangout</button>'">Hop in</button>`,
+<button onclick="document.title = 'in as ' + document.querySelector('input').value; this.outerHTML = '<button>Leave the hangout</button>'">Proceed as guest</button>`,
   '/away': `<script>setTimeout(() => { location.href = 'https://accounts.example.test/start'; }, 200);</script><p>One moment</p>`,
 });
 
@@ -97,12 +97,12 @@ test('any other meeting page: the common words, then assisted steps, within what
 
   await open('b', '/odd');
   const { view } = await until('the controls', () => ask({ seat: 'b', do: 'controls' }), (told) => told.view.controls.length === 3);
-  assert.deepEqual(view.controls.map((one) => `${one.kind} ${one.label}`), ['field Handle', 'button Sign in', 'button Hop in']);
+  assert.deepEqual(view.controls.map((one) => `${one.kind} ${one.label}`), ['field Handle', 'button Sign in', 'button Proceed as guest']);
   assert.match(view.text, /Welcome to the hangout/);
   assert.deepEqual(await ask({ seat: 'b', do: 'inside' }), {}, 'no way out yet, so not inside');
   assert.deepEqual(await ask({ seat: 'b', do: 'act', action: 'press', control: 1, label: 'Sign in' }), { needs: 'Sign in' });
   await ask({ seat: 'b', do: 'act', action: 'name', control: 0, label: 'Handle' });
-  await ask({ seat: 'b', do: 'act', action: 'press', control: 2, label: 'Hop in' });
+  await ask({ seat: 'b', do: 'act', action: 'press', control: 2, label: 'Proceed as guest' });
   assert.equal(await inPage('/odd', 'document.title'), 'in as Ava (AI)');
   assert.equal((await ask({ seat: 'b', do: 'look' })).phase, 'joining', 'the common words miss this way out');
   assert.deepEqual(await ask({ seat: 'b', do: 'inside' }), { phase: 'in' });

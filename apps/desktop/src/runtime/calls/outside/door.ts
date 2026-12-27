@@ -15,6 +15,9 @@ export const STUCK_LOOKS = 8;
 export const ASSIST_STEPS = 8;
 /** In a lobby the model is asked again once the page's controls change, else after this many rounds of STUCK_LOOKS. */
 export const LOBBY_ROUNDS = 8;
+/** A lobby has its own count of asks, enough for the whole wait at the door, never closer than this many rounds. */
+export const LOBBY_STEPS = 20;
+export const LOBBY_GAP = 4;
 
 export interface DoorDeps {
   meeting: (ask: MeetingAsk) => Promise<MeetingTell>;
@@ -41,11 +44,13 @@ export const reason = (error: unknown) => (error instanceof Error ? error.messag
 export const waited = (deps: DoorDeps, ms: number): Promise<void> => deps.wait?.(ms) ?? new Promise((done) => { setTimeout(done, ms).unref?.(); });
 
 interface Setup {
-  stuck: number; steps: number; waiting: boolean;
+  stuck: number; steps: number; lobbySteps: number; waiting: boolean;
   /** An ending the model read once; it counts when the next answer says the same. */
   said?: MeetingPhase;
   /** The controls the model saw last, and the rounds in a lobby since. */
   seen?: string; rounds: number;
+  /** The last answer asked for what only a person may press. */
+  needed?: true;
 }
 
 /** One step of assisted setup. It never ends a visit by failing: without it the seat stays where the fixed words left it. */
@@ -55,14 +60,14 @@ async function assisted(deps: DoorDeps, seat: Visitor, setup: Setup): Promise<vo
     if (!view || (!view.controls.length && !view.text)) return; // still loading: no step spent
     // A lobby is asked about again only for a page that changed: a clock in its text is no change.
     const controls = JSON.stringify(view.controls);
-    if (setup.waiting && !setup.said && controls === setup.seen && ++setup.rounds < LOBBY_ROUNDS) return;
+    if (setup.waiting && !setup.said && ++setup.rounds < (controls === setup.seen ? LOBBY_ROUNDS : LOBBY_GAP)) return;
     setup.seen = controls;
     setup.rounds = 0;
-    setup.steps++;
+    if (setup.waiting) setup.lobbySteps++; else setup.steps++;
     const step = await deps.assist!(view);
     if (!step || seat.over) return;
-    const said = setup.said;
-    setup.said = undefined;
+    const { said, needed } = setup;
+    setup.said = setup.needed = undefined;
     if (step.action === 'wait') return;
     if (step.action === 'state') {
       if (step.state === 'waiting') { setup.waiting = true; seat.phase = 'waiting'; }
@@ -75,6 +80,7 @@ async function assisted(deps: DoorDeps, seat: Visitor, setup: Setup): Promise<vo
     const label = view.controls.find((one) => one.n === step.control)!.label;
     const { needs } = await deps.meeting({ seat: seat.id, do: 'act', action: step.action, control: step.control, label });
     if (!needs) return;
+    if (!needed && setup.steps < ASSIST_STEPS) { setup.needed = true; return; } // one wrong answer ends no visit
     seat.phase = 'refused';
     seat.why = `a person is needed: the page's next step is "${needs}", which I do not do`;
   } catch (error) {
@@ -85,7 +91,7 @@ async function assisted(deps: DoorDeps, seat: Visitor, setup: Setup): Promise<vo
 /** Resolves once the visit is over – `phase`, `words` and `why` say how – or the seat was closed (`over`). `looked`: after each look, at the door or inside. */
 export async function visit(deps: DoorDeps, seat: Visitor, looked: () => Promise<void>, camera?: true): Promise<void> {
   let inside = false;
-  const setup: Setup = { stuck: 0, steps: 0, waiting: false, rounds: 0 };
+  const setup: Setup = { stuck: 0, steps: 0, lobbySteps: 0, waiting: false, rounds: 0 };
   // In this beta a model helps on other meeting pages only, not on Meet, Teams or Zoom.
   const assist = seat.meeting.service === 'web' && deps.assist;
   try {
@@ -99,10 +105,10 @@ export async function visit(deps: DoorDeps, seat: Visitor, looked: () => Promise
       lost = 0;
       seat.phase = seen.phase;
       seat.words = seen.words;
-      if (seen.phase !== 'joining') { setup.stuck = 0; setup.waiting = false; setup.said = undefined; }
+      if (seen.phase !== 'joining') { setup.stuck = 0; setup.waiting = false; setup.said = setup.needed = undefined; }
       else {
         if (setup.waiting) seat.phase = 'waiting'; // the model read a lobby the words do not know
-        if (assist && !inside && setup.steps < ASSIST_STEPS && ++setup.stuck >= STUCK_LOOKS) {
+        if (assist && !inside && (setup.waiting ? setup.lobbySteps < LOBBY_STEPS : setup.steps < ASSIST_STEPS) && ++setup.stuck >= STUCK_LOOKS) {
           setup.stuck = 0;
           await assisted(deps, seat, setup); // also in that lobby: it may have let the seat in meanwhile
           if (seat.over) return;
