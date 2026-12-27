@@ -27,6 +27,7 @@ import android.widget.ScrollView;
 import android.widget.TextView;
 import com.teydralab.autark.android.AutarkLoader;
 import com.teydralab.autark.android.ConnectionAddress;
+import com.teydralab.autark.android.person.Parts;
 import com.teydralab.autark.android.relay.Crypto;
 import com.teydralab.autark.android.relay.PhoneConnection;
 import com.teydralab.autark.android.usage.UsageText;
@@ -38,6 +39,8 @@ import java.util.function.Supplier;
 
 public final class PairScreens {
     private static final int START = 1, SCAN = 2, CODE = 3, WAIT = 4, WHO = 5, NAME = 6;
+    // Before the first company there may not be a profile menu yet. A code from Settings still works either way.
+    private static final String ID_HELP = "Use a Company ID or an older My ID from Settings › Devices. If My ID is in your profile menu, link your own devices there.";
     private static Activity activity;
     private static FrameLayout host;
     private static PairLook look;
@@ -214,10 +217,12 @@ public final class PairScreens {
         page.addView(new View(activity), PairLook.fill());
         page.addView(look.icon(), look.centred(96));
         page.addView(look.text("Connect to Autark", 26, look.ink, true), look.spaced(24, 0));
-        page.addView(look.text("Your own PC: My ID in Settings › Devices – this phone then uses the same account. Another company: its Company ID.", 15, look.muted, false), look.spaced(8, 0));
+        page.addView(look.text(Parts.ON ? ID_HELP : "Your own PC: My ID in Settings › Devices – this phone then uses the same account. Another company: its Company ID.", 15, look.muted, false), look.spaced(8, 0));
         page.addView(new View(activity), PairLook.fill());
         if (usageOn != null && usageSet != null) page.addView(look.check(UsageText.TITLE, UsageText.SENTENCE, usageOn.getAsBoolean(), usageSet), look.spaced(8, 0));
-        page.addView(slot(), PairLook.row(look.dp(64)));
+        TextView status = slot();
+        status.setMinHeight(look.dp(64)); // a picture chosen here may need the same explanation as in the scanner
+        page.addView(status, PairLook.row(-2));
         Again deleted = cancelable || again == null ? null : again.get();
         if (deleted != null) deleted(page, deleted);
         page.addView(look.primary("Enter ID", PairScreens::code), PairLook.row(look.dp(56)));
@@ -259,7 +264,7 @@ public final class PairScreens {
         FrameLayout.LayoutParams backAt = new FrameLayout.LayoutParams(look.dp(48), look.dp(48), Gravity.TOP | Gravity.START);
         backAt.setMargins(look.dp(8), look.dp(8), 0, 0);
         camera.addView(look.back(0xFFFFFFFF, PairScreens::back), backAt);
-        TextView hint = look.text("Point at the QR code of a Company ID or My ID", 15, 0xFFFFFFFF, true);
+        TextView hint = look.text(Parts.ON ? "Scan a code from Settings › Devices" : "Point at the QR code of a Company ID or My ID", 15, 0xFFFFFFFF, true);
         FrameLayout.LayoutParams hintAt = new FrameLayout.LayoutParams(-1, look.dp(48), Gravity.TOP);
         hintAt.setMargins(look.dp(56), look.dp(8), look.dp(56), 0);
         camera.addView(hint, hintAt);
@@ -287,7 +292,7 @@ public final class PairScreens {
         LinearLayout page = look.column(look.bg);
         page.addView(look.topRow(look.back(look.ink, PairScreens::back), null), PairLook.row(look.dp(48)));
         page.addView(look.text("Enter ID", 26, look.ink, true), look.spaced(24, 0));
-        page.addView(look.text("Company ID or My ID – the 9 digits under Settings › Devices on a device of the company", 15, look.muted, false), look.spaced(8, 0));
+        page.addView(look.text(Parts.ON ? "Enter the 9 digits. " + ID_HELP : "Company ID or My ID – the 9 digits under Settings › Devices on a device of the company", 15, look.muted, false), look.spaced(8, 0));
         EditText[] field = new EditText[1];
         TextView connect = look.primary("Connect", () -> typedId(field[0]));
         field[0] = CodeField.create(look, typed, connect, () -> typedId(field[0]), () -> { if (message != null) message.setText(""); });
@@ -401,16 +406,27 @@ public final class PairScreens {
 
     // ------------------------------------------------------------------ what the levels do
 
+    private static String refusal(String text, String other) {
+        String personal = ConnectionAddress.refused(text, null);
+        if (personal == null) return other;
+        return Parts.ON ? "Use this My ID in your profile menu if available. Here, use a Company ID." : personal;
+    }
+
     private static boolean scanned(String text) {
         String id = ConnectionAddress.scanned(text);
-        if (id == null) { status(ConnectionAddress.refused(text, "This QR code is not an Autark pairing code.")); return false; }
+        if (id == null) {
+            String why = refusal(text, "This QR code is not an Autark pairing code.");
+            // ScanView calls on the UI thread for every frame. Compare the sentence, never keep the code.
+            if (message != null && !why.contentEquals(message.getText())) status(why);
+            return false;
+        }
         go(id);
         return true;
     }
 
     private static void picked(String text) {
         String id = text == null ? null : ConnectionAddress.scanned(text);
-        if (id == null) { status(text == null ? "No QR code found in this picture." : ConnectionAddress.refused(text, "This picture's QR code is not an Autark pairing code.")); return; }
+        if (id == null) { status(text == null ? "No QR code found in this picture." : refusal(text, "This picture's QR code is not an Autark pairing code.")); return; }
         go(id);
     }
 

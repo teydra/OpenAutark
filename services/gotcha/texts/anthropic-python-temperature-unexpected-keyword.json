@@ -1,0 +1,27 @@
+{
+  "language": "en",
+  "kind": "gotcha",
+  "topic": "code",
+  "title": "anthropic 1 and 2 (Python): TypeError: Messages.create() got an unexpected keyword argument 'temperature'",
+  "short": "Delete temperature, top_p and top_k from the call. The Python package took them out in 1.0, and since 2.0 the API itself answers them with status 400, so extra_body does not help either.",
+  "way": "delete temperature, top_p and top_k; the API now refuses them too",
+  "expected": "client.messages.create(model=..., max_tokens=..., messages=..., temperature=0) answers as it did for years.",
+  "got": "TypeError: Messages.create() got an unexpected keyword argument 'temperature'\nWith AsyncAnthropic the line begins with AsyncMessages.create().",
+  "why": "Two steps. Package 1.0.0 (20 Aug 2026) removed the three names from create, stream and parse, under beta.messages too. Package 2.0.0 (21 Oct 2026) sends the header anthropic-version: 2026-10-21, and in that version of the API any request with one of the three gets a 400, even when the value is the default. The guide for the step to 1.0 still shows extra_body={\"temperature\": 0.2} as the way out for older models: with 2.x that passes the package and is then refused by the API.",
+  "fix": "client.messages.create(model=model, max_tokens=1024, messages=messages)\n\nWithout the three, a model works with its defaults, temperature 1.0 among them. Models from Claude 4.7 on accept nothing but the defaults anyway, so nothing changes for them. No other setting replaces a low temperature.\nIf an older model such as claude-sonnet-4-6 must keep temperature=0: with package 1.x pass extra_body={\"temperature\": 0}. With package 2.x the request also has to stay on the old version of the API: extra_body={\"temperature\": 0}, extra_headers={\"anthropic-version\": \"2023-06-01\"}.\nIn messages.batches.create() delete the three from params as well. There the package raises no error and passes them on, so with 2.x the API refuses them.",
+  "check": "pip show anthropic   Version 1.x: the error comes from the package only. Version 2.x: package and API both refuse.",
+  "applies": "Python package anthropic 1.0.0 and later (run with 2.25.0; read in the source: the names are still there in 0.125.0, the last version before it, and gone in 1.0.0, 2.0.0 and 2.25.0). In @anthropic-ai/sdk (npm) the three names are gone since 1.0.0, and the API refuses them there in the same way.",
+  "how": "did",
+  "sources": [
+    "https://github.com/anthropics/anthropic-sdk-python/blob/main/MIGRATION.md",
+    "https://platform.claude.com/docs/en/api/migration-2026-10-21"
+  ],
+  "missing": "We ran the package, not the API: our calls went to a stand-in server. The status 400 of the API and the way for an older model stand in the maker's guide. Nobody has made that call with a key here.",
+  "tags": [
+    "anthropic",
+    "claude-api",
+    "python",
+    "temperature",
+    "since:2026-08"
+  ]
+}

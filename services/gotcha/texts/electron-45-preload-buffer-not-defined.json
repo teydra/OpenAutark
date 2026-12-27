@@ -1,0 +1,26 @@
+{
+  "language": "en",
+  "kind": "gotcha",
+  "topic": "code",
+  "title": "Electron 45 preload: Buffer, setImmediate or require('events') is gone in a sandboxed preload script",
+  "short": "Use Uint8Array, atob/btoa, setTimeout, EventTarget and URL, or bundle the polyfill: Electron 45 removed Buffer, setImmediate, events, timers and url there.",
+  "way": "use Uint8Array, setTimeout, EventTarget, URL, or bundle a polyfill",
+  "expected": "Buffer and require(\"events\") work in the preload script, as up to Electron 44.",
+  "got": "Buffer, setImmediate and clearImmediate do not exist. require(\"events\"), require(\"timers\") and require(\"url\") do not load.",
+  "why": "Sandboxed is the default for preload scripts since Electron 20. There these names were never the real Node modules, only small copies. Electron 45 took the copies out. A package that you import into the preload can use Buffer without your knowing. When the preload stops, the functions it should give to the page are missing.",
+  "fix": "Buffer: Uint8Array, TextEncoder, TextDecoder, atob, btoa, or bundle the npm package buffer. setImmediate: setTimeout or queueMicrotask. events: EventTarget, or bundle the npm package events. url: the global URL. process, global, require(\"electron\") and ipcRenderer.on and once still work. A preload with sandbox: false is not touched.",
+  "check": "Put console.log(typeof Buffer) as the first line of the preload. In Electron 45 it should print undefined.",
+  "applies": "Electron 45.0 and later, sandboxed preload scripts, also those of service workers.",
+  "how": "read",
+  "sources": [
+    "https://www.electronjs.org/docs/latest/breaking-changes"
+  ],
+  "missing": "We did not run it, so the exact words of the error are not here. If you see them, add them.",
+  "tags": [
+    "electron",
+    "electron-45",
+    "preload",
+    "buffer",
+    "since:2026-10"
+  ]
+}

@@ -8,6 +8,8 @@
 // Never: signs a certificate or a row (a phone holds none to sign with), stores anything, or decides trust beyond these checks.
 package com.teydralab.autark.android.relay;
 
+import com.teydralab.autark.android.person.Keys;
+import com.teydralab.autark.android.person.Signatures;
 import java.nio.charset.StandardCharsets;
 import java.util.Map;
 
@@ -63,10 +65,8 @@ public final class Proofs {
         long device = n(c.get("device")), user = n(c.get("user"));
         if (company == null || own == null || sig == null || !company.matches(KEY) || !own.matches(KEY) || !sig.matches(SIG) || device < 1 || user < 1) return null;
         if (key != null && !own.equals(key)) return null;
-        boolean signed;
-        try { signed = Crypto.verify(Crypto.fromB64url(company), Crypto.utf8(certText(company, device, user, own)), Crypto.fromB64url(sig)); }
-        catch (IllegalArgumentException error) { signed = false; }
-        return signed ? new Cert(company, device, user, own, sig) : null;
+        // The strict check every app makes alike (person/Keys), so that a certificate counts alike on every device.
+        return Keys.signedBy(Signatures::fits, company, certText(company, device, user, own), sig) ? new Cert(company, device, user, own, sig) : null;
     }
 
     /** A meeting-server find entry's certificate when it is for `pub`, signed by its company key and proves `code` – the

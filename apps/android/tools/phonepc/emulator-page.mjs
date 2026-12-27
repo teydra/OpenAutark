@@ -96,11 +96,12 @@ export class Page {
       const named = (el) => ${name === undefined ? 'true' : `(el.getAttribute('aria-label') || el.textContent).trim() === ${JSON.stringify(name)}`};
       const el = [...document.querySelectorAll(${JSON.stringify(selector)})].find((one) => named(one) && one.getClientRects().length && !one.disabled);
       if (!el) return null;
+      const at = () => { const box = el.getBoundingClientRect(), x = box.left + box.width / 2, y = box.top + box.height / 2; return { x, y, hit: el.contains(document.elementFromPoint(x, y)) }; };
       const seen = el.getBoundingClientRect();
-      if (seen.top < 80 || seen.bottom > innerHeight - 80) el.scrollIntoView({ block: 'center' });
-      const box = el.getBoundingClientRect(), x = box.left + box.width / 2, y = box.top + box.height / 2;
+      // Covered counts too: a card's fixed foot reaches higher than any margin named here (87 px on 27.12.2026), and a person scrolls then.
+      if (seen.top < 80 || seen.bottom > innerHeight - 80 || !at().hit) el.scrollIntoView({ block: 'center' });
       window.aimedAt = el;
-      return { x, y, hit: el.contains(document.elementFromPoint(x, y)), checked: el.getAttribute('aria-checked') };
+      return { ...at(), checked: el.getAttribute('aria-checked') };
     })()`);
   }
   /** Down and up go out together: each is let through by the page's next frame, so one after the other the finger rested 752 ms on Send

@@ -1110,8 +1110,8 @@
    ]
   },
   "skills/tour/apps.md": {
-   "v": 5,
-   "sha256": "08d384a6e852431386fa04809832764202d61f64870caa4b0c0bfd045b24b5b9",
+   "v": 6,
+   "sha256": "05016049bea910fb4dcc49726123e0f0c5569f3dbe1b521150c369d7aafc2126",
    "minApp": "0.3.76-beta.11",
    "uses": [
     "app.status",

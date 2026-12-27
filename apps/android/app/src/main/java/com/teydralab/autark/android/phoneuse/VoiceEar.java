@@ -80,7 +80,8 @@ final class VoiceEar {
     private int filled = CONTEXT;
     private float[] state = new float[CELLS], cell = new float[CELLS];
     private float own;
-    private long at, humFrom, humTo;
+    private long at, humFrom, humTo, aheadFrom, aheadTo;
+    private volatile boolean ahead;
     private long nearAt, softAt, softFrom, softTo; // the person's last block, the last with any voice, where that voice began, and until where it may be him
 
     /** `net`: silero_vad.bin. */
@@ -124,6 +125,10 @@ final class VoiceEar {
      *  person is it does not say, else whoever speaks softly after it would be nobody. */
     void humming(long from, long to) { humFrom = from; humTo = to; }
 
+    /** From sample `from` to `to`, counted from the first, lies what was said before the take began; ahead(): the person spoke in it. */
+    void before(long from, long to) { aheadFrom = from; aheadTo = to; }
+    boolean ahead() { return ahead; }
+
     /** A voice, and as near as the one that began. */
     private boolean near(float likely) {
         own *= FADE;
@@ -133,8 +138,10 @@ final class VoiceEar {
         boolean near = level >= NEAR * own;
         if (softAt == 0 || at - softAt > SpokenAudio.samples(GAP_MS)) softFrom = at;
         softAt = at;
-        if (near) nearAt = at;
-        else if (nearAt > 0 && at - nearAt <= SpokenAudio.samples(SOFT_MS)) softTo = at + SpokenAudio.samples((int) SpokenTurn.PAUSE_MS);
+        if (near) {
+            nearAt = at;
+            ahead |= at - BLOCK >= aheadFrom && at <= aheadTo;
+        } else if (nearAt > 0 && at - nearAt <= SpokenAudio.samples(SOFT_MS)) softTo = at + SpokenAudio.samples((int) SpokenTurn.PAUSE_MS);
         else softTo = Math.max(softTo, Math.min(at + SpokenAudio.samples(SOFT_MS), softFrom + SpokenAudio.samples(ONSET_MS)));
         return near;
     }
@@ -205,5 +212,6 @@ final class VoiceEar {
         filled = CONTEXT;
         own = 0;
         at = nearAt = softAt = softFrom = softTo = 0;
+        ahead = false;
     }
 }

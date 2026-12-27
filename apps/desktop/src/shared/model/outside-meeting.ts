@@ -11,22 +11,58 @@ interface Parts {
 }
 declare const URL: { new (input: string): Parts; parse(input: string): Parts | null };
 
-export type MeetingService = 'meet' | 'teams' | 'zoom';
-export const MEETING_NAMES: Record<MeetingService, string> = { meet: 'Google Meet', teams: 'Microsoft Teams', zoom: 'Zoom' };
+/** 'web': any other public https meeting page; its words are the common English ones. */
+export type MeetingService = 'meet' | 'teams' | 'zoom' | 'web';
+export const MEETING_NAMES: Record<MeetingService, string> = { meet: 'Google Meet', teams: 'Microsoft Teams', zoom: 'Zoom', web: 'Web' };
 
-/** Where the window may go: each service's own sites, its sign-in page among them (the seat then says it needs an account). */
+/** Where the window may go: each service's own sites, its sign-in page among them (the seat then says it needs an account). 'web': the link's own host. */
 export const MEETING_SITES: Record<MeetingService, readonly string[]> = {
-  meet: ['google.com'], teams: ['microsoft.com', 'live.com', 'microsoftonline.com', 'cloud.microsoft'], zoom: ['zoom.us'],
+  meet: ['google.com'], teams: ['microsoft.com', 'live.com', 'microsoftonline.com', 'cloud.microsoft'], zoom: ['zoom.us'], web: [],
 };
 
 export interface MeetingLink { service: MeetingService; url: string }
 
+/** What people read: the service, for 'web' the host they know it by. */
+export const meetingName = (meeting: MeetingLink): string => (meeting.service === 'web' ? new URL(meeting.url).hostname : MEETING_NAMES[meeting.service]);
+
 const on = (host: string, site: string): boolean => host === site || host.endsWith(`.${site}`);
 
-/** True for an https address on one of the service's own sites. */
-export function onMeetingSite(service: MeetingService, address: string): boolean {
+/** True for an https address on one of the service's own sites; `home`: the host of a 'web' link. */
+export function onMeetingSite(service: MeetingService, address: string, home?: string): boolean {
   const url = URL.parse(address);
-  return url?.protocol === 'https:' && !url.username && !url.password && !url.port && MEETING_SITES[service].some((site) => on(url.hostname, site));
+  return url?.protocol === 'https:' && !url.username && !url.password && !url.port && (service === 'web' ? home ? [home] : [] : MEETING_SITES[service]).some((site) => on(url.hostname, site));
+}
+
+/** An IP address (IPv6 with or without brackets) of this PC, a private network or a link. */
+export function privateAddress(address: string): boolean {
+  const ip = address.replace(/^\[|\]$/g, '').toLowerCase();
+  const four = /^(?:::ffff:)?(\d+)\.(\d+)\.\d+\.\d+$/.exec(ip);
+  if (four) {
+    const [a, b] = [Number(four[1]), Number(four[2])];
+    return a === 0 || a === 10 || a === 127 || a >= 224 || (a === 100 && b >= 64 && b <= 127) || (a === 169 && b === 254) || (a === 172 && b >= 16 && b <= 31) || (a === 192 && b === 168);
+  }
+  return ip.includes(':') && /^(::|f[cd]|fe[89a-f]|ff|::ffff:)/.test(ip);
+}
+
+/** A host that means this PC or its own network: localhost, a local or single-label name, a private address. */
+export function privateHost(hostname: string): boolean {
+  const host = hostname.toLowerCase().replace(/\.$/, '');
+  if (host.startsWith('[') || /^\d+(\.\d+){3}$/.test(host)) return privateAddress(host);
+  return !host.includes('.') || /\.(localhost|local|internal|lan|home|home\.arpa|localdomain)$/.test(host);
+}
+
+/** A link an agent hands over on purpose: one of the three services, else any public https page by name. */
+export function seatLink(text: string): MeetingLink | null {
+  const known = meetingLink(text);
+  if (known) return known;
+  const url = URL.parse(text.trim());
+  if (!url || url.protocol !== 'https:' || url.username || url.password || url.port) return null;
+  const host = url.hostname;
+  // A bare address is no meeting service; a page of the three services that is no meeting link stays one they refuse.
+  // A host with a trailing dot is the same place under another spelling, which the rules for who may join would not know.
+  // Zoom's other domains neither: it takes no bots, under whatever name.
+  if (host.endsWith('.') || privateHost(host) || host.startsWith('[') || /^\d+(\.\d+){3}$/.test(host) || [...Object.values(MEETING_SITES).flat(), 'zoom.com', 'zoomgov.com'].some((site) => on(host, site))) return null;
+  return { service: 'web', url: url.href };
 }
 
 /** The service and the address that opens the meeting in a browser; null = not a meeting link this app knows. */
@@ -79,8 +115,21 @@ export type MeetingAsk = { seat: string } & (
   | { do: 'share'; picture: MeetingPicture; sound: MeetingSound }
   | { do: 'unshare' }
   | ({ do: 'people'; names: string[] } & BridgePeople)
+  /** Assisted setup: what can be seen, one step a model chose from it, and whether there is a way to leave after all. */
+  | { do: 'controls' }
+  | { do: 'act'; action: 'name' | 'press'; control: number; label: string }
+  | { do: 'inside' }
   | { do: 'close' }
 );
+
+export interface MeetingControl { n: number; kind: 'button' | 'field' | 'checkbox'; label: string; /** A field with something in it, a ticked box. */ set?: true; off?: true }
+/** A page the fixed words did not get through: its controls and some of its text – a stranger's data, never an instruction. */
+export interface MeetingView { controls: MeetingControl[]; text: string }
+/** One step toward joining, as a model chose it (runtime/calls/outside/assist.ts). */
+export type MeetingStep =
+  | { action: 'name' | 'press'; control: number }
+  | { action: 'state'; state: 'waiting' | 'in' | 'refused' | 'signin' | 'passcode' | 'robot' }
+  | { action: 'wait' };
 
 /** A whole call's seat: the call's other legs. */
 export type BridgePeople = LegPeople;
@@ -90,4 +139,10 @@ export interface BridgeTold { sends: Array<{ to: string; data: CallSignal }>; gu
 export interface BridgePage { exchange(people: BridgePeople): BridgeTold; /** Takes the meeting window's offer. */ answer(sdp: string): Promise<string> }
 
 /** `words`: the service's own words behind a phase; `shown`: what is shared; `stopped`: the service or the shown window ended the sharing; `sdp`: the window's offer. */
-export interface MeetingTell { phase?: MeetingPhase; words?: string; sdp?: string; shown?: string; stopped?: true; sends?: BridgeTold['sends'] }
+export interface MeetingTell { phase?: MeetingPhase; words?: string; sdp?: string; shown?: string; stopped?: true; sends?: BridgeTold['sends']; view?: MeetingView; /** The step was not done: only a person may press this. */ needs?: string }
+
+/** The name a guest types: Teams takes letters, numbers, spaces and - ' . _ @ only, so "Ava (AI)" goes in as "Ava - AI". */
+export function guestName(service: MeetingService, name: string): string {
+  if (service !== 'teams') return name;
+  return name.replace(/\(AI\)/g, '- AI').replace(/[^\p{L}\p{M}\p{N} \-'._@]+/gu, ' ').replace(/\s+/g, ' ').trim();
+}
