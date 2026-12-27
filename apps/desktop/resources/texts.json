@@ -34,8 +34,8 @@
    "minApp": "0.3.76-beta.8"
   },
   "prompts/onboarding.md": {
-   "v": 20,
-   "sha256": "a5bdd75bb56acf447011a9a401a8a20d3cf1376f185026fc35e10c669ad23db0",
+   "v": 21,
+   "sha256": "2002e32d2ce7faa24ff42fc9f843518fdc867158ff70f1c384b58da57a16ae3d",
    "minApp": "0.3.76-beta.11",
    "uses": [
     "app.status",
@@ -1092,8 +1092,8 @@
    ]
   },
   "skills/tour/apps.md": {
-   "v": 2,
-   "sha256": "77ef4befd7b4301884fd41d35e9c7b6953e136ea4ddad9be57210c476730e4eb",
+   "v": 3,
+   "sha256": "d684b4e859ea6ebd145351b5e2e868db12d2a2aae6411da6c44db122c7ab0fa7",
    "minApp": "0.3.76-beta.11",
    "uses": [
     "app.status",
@@ -1106,8 +1106,8 @@
    ]
   },
   "skills/tour/calls.md": {
-   "v": 2,
-   "sha256": "35865f3abae74d76e3be659c0b8397b00c50663e944d3cf4431d32edec51cf5e",
+   "v": 3,
+   "sha256": "867a5ae20de6c870187377fc4152a975d3459751c475a115e6e85931c6fa7be0",
    "minApp": "0.3.76-beta.11",
    "uses": [
     "agents.update",
@@ -1144,8 +1144,8 @@
    ]
   },
   "skills/tour/meetings.md": {
-   "v": 2,
-   "sha256": "a32ddfd5f6e5a87d48e09b9f2a2888e5aed86179e3d696a31bbbcf6259df88af",
+   "v": 3,
+   "sha256": "8b20383787ea42bb133043b2ed2ac7109c5b79710c2de16eab61818a28fcb44d",
    "minApp": "0.3.76-beta.11",
    "uses": [
     "call.invite",
@@ -1158,8 +1158,8 @@
    ]
   },
   "skills/tour/pc.md": {
-   "v": 2,
-   "sha256": "404cfce482d2f4e256f4636cbcd5254d0a8cb2fd0a4e3c16c9307062231b2feb",
+   "v": 3,
+   "sha256": "22f2f73f1f11952606997b84fa9bc184b4ac3d39ba3e8884b816b523d47258d1",
    "minApp": "0.3.76-beta.11",
    "uses": [
     "browser.act",
@@ -1192,8 +1192,8 @@
    ]
   },
   "skills/tour/phone.md": {
-   "v": 2,
-   "sha256": "0a5dbc212b5c5988096bd86d085f315691ef0d2ebb471f8daafbe1c7851d7807",
+   "v": 3,
+   "sha256": "fb828e6bbdaeffb7be86f5d623dbcdb30f2ebcd6642a595938d8f5e2b54419bd",
    "minApp": "0.3.76-beta.11",
    "uses": [
     "devices.list",

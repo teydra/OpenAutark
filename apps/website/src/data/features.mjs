@@ -47,7 +47,7 @@ export const groups = [
       { id: 'calendar', icon: 'calendar', title: 'Calendar', status: 'available',
         text: 'Read any ICS feed, or connect Google Calendar both ways so agents can plan around your real day.' },
       { id: 'schedule', icon: 'wake', title: 'Work at a set time, or again and again', status: 'available',
-        text: 'Tell an agent when: once at a time you name, every week or every few hours. The work starts by itself then, as long as a computer of the company is on.' },
+        text: 'Tell an agent when: once at a time you name, every week or every few hours. The work starts by itself then, as long as the device your company runs on is on.' },
       { id: 'widgets', icon: 'widget', title: 'To-dos that become tools', status: 'available',
         text: 'A to-do can turn into the widget it needs: a recorder, a teleprompter, a timer, a form. Answers can contain tables, charts and diagrams.' },
       { id: 'side-tabs', icon: 'browser', title: 'Tabs beside the chat', status: 'next',

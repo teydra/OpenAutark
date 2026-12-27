@@ -29,12 +29,14 @@ stands in `app.status`: it takes a signed-in ChatGPT plan, or an OpenAI or Googl
   letter and tell me what to answer." I: `call.look`.
 - **Dictation.** The microphone in the chat box, in a task or in the floating bubble: the words stand there while they
   speak and get better a few seconds later. Try: tap it and say the next request.
-- **Hey Autark.** "Hey Autark, note that the invoice goes out Friday." A call, a meeting to join, something to pass on, a
-  task, a note or a stop; it asks back when unsure, and "send to Tasks" alone sends the draft that is on the screen.
-  Android: switched on in the gear of the phone bubble, where they also choose what happens on a locked phone: send, keep
-  for them, or off; the first call they ask for on a locked phone brings the question whether calls may work there.
-  Windows: the switch "“Hey Autark” on this PC" in Settings › General, off until they turn it on. Needs: the Android app
-  with the bubble and the microphone, or a speech model on the PC.
+- **Hey Autark.** It asks back when unsure. Needs: the Android app with the bubble and the microphone, or a speech model
+  on the PC.
+  Android: "Hey Autark, note that the invoice goes out Friday." A call, a meeting to join, something to pass on, a task,
+  a note or a stop; "send to Tasks" alone sends the draft that is on the screen. Switched on in the gear of the phone
+  bubble, where they also choose what happens on a locked phone: send, keep for them, or off; the first call they ask for
+  on a locked phone brings the question whether calls may work there.
+  Windows: "Hey Autark, call Anna." The switch "“Hey Autark” on this PC" in Settings › General is off until they turn it
+  on. A call, joining a meeting and a stop act at once; anything else waits as a draft in the bubble until they send it.
 - **The bubble on the PC.** A small dot above all windows: one click opens a panel to write, dictate, take a picture of
   the screen, see the newest notes and call me, without opening Autark. At the edge of the screen it becomes a thin tab.
 

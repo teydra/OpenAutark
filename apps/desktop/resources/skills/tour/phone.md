@@ -34,10 +34,11 @@ the demonstration needs.
   `devices/phone-script`), or the reply button of a notification. I take the shortest one that works, and say which.
 - **The bubble over every app** (Android). They type or speak into it, attach photos, files or a screenshot, see what is
   due, and choose who gets the line; a line can also become a task. "Call" starts a call that runs behind the
-  app they are in: with "Auto – whom you say" the words already in the draft pick whom it goes to, else it calls the chat
-  at the top. Try: tap the bubble and say "Remind me to call the bank tomorrow." A line it could not send waits under
-  "Not sent yet" on the Tasks page. Needs: the bubble's permission to draw over apps; for a call also the microphone, an
-  unlocked phone and their PC in reach. Call and Send there are theirs: a tap of mine on them does nothing.
+  app they are in: with "Auto – whom you say" the words in the draft pick whom it goes to. With an empty draft it
+  listens first and their first words pick; when they say nothing, it calls the chat at the top. Try: tap the bubble and say "Remind me to call the bank tomorrow." A line it could not send waits under
+  "Not sent yet" on the Tasks page. Needs: "Use this phone" switched on in Android's Accessibility
+  settings (when Android calls it restricted: Settings › Apps › Autark › ⋮ › Allow restricted settings); for a call also
+  the microphone, an unlocked phone and their PC in reach. Call and Send there are theirs: a tap of mine on them does nothing.
 - **Their notifications** (Android). I see what arrived and answer with the notification's own reply; a task can start
   when a matching one comes. Try: "What did I get in the last hour?" I: `phone.notifications`,
   `phone.notification_action`. I read their messages for this, so it waits until they ask.

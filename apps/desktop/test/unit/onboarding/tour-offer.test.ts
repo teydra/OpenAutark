@@ -103,7 +103,7 @@ test('every tool, page and skill the tour names exists', () => {
   const text = pages.map((name) => readFileSync(path.join(folder, name), 'utf8')).join('\n');
   const tools = new Set(Object.keys(JSON.parse(readFileSync(path.join(import.meta.dirname, '../tools/tool-facts.table.json'), 'utf8')) as Record<string, unknown>));
   const families = new Set([...tools].map((name) => name.split('.')[0]));
-  const named = [...new Set([...text.matchAll(/`([a-z]+\.[a-z_]+)`/g)].map((match) => match[1]))].filter((name) => families.has(name.split('.')[0]));
+  const named = [...new Set([...text.matchAll(/`([a-z]+\.(?!json`)[a-z_]+)`/g)].map((match) => match[1]))].filter((name) => families.has(name.split('.')[0]));
   assert.ok(named.length > 50, `${named.length} tools named`);
   assert.deepEqual(named.filter((name) => !tools.has(name)), [], 'tools the tour names and Autark does not have');
   const names = new Set(readdirSync(skills));
