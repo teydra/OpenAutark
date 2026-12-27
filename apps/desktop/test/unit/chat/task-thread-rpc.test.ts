@@ -14,7 +14,7 @@ import { createHandlerTable } from '../../../src/runtime/rpc/handlers/index.ts';
 import { pushPeopleMessages } from '../../../src/runtime/pwa/person-push.ts';
 import { TABLE, type Wire } from '../../../src/runtime/devices/sync/tables.ts';
 import { threadOf } from '../../../src/runtime/tasks/thread.ts';
-import { OWNER, rpcFixture, TestClient } from '../rpc/s1-helpers.ts';
+import { OWNER, PHONE, rpcFixture, TestClient } from '../rpc/s1-helpers.ts';
 import { peopleRig } from '../people/rig.ts';
 import { agent } from './harness.ts';
 
@@ -75,3 +75,22 @@ test('sync to a colleague\'s own PC: the thread of her task and all its lines go
 function threadId(r: ReturnType<typeof peopleRig>, taskId: string): string {
   return threadOf(r.services, taskId, HUMAN_ID).id;
 }
+
+test('a task picked before its room existed must still be that task when the phone opens it', async (t) => {
+  const f = rpcFixture({ table: createHandlerTable() });
+  t.after(f.cleanup);
+  f.org.add(agent('ag_tom', 'Tom'));
+  const task = f.tasks.create({ title: 'Review', assigneeKind: 'agent', assigneeId: 'ag_tom', createdBy: HUMAN_ID });
+  const owner = new TestClient(f.server, OWNER);
+  const stale = await owner.request('chats.thread', { taskId: task.id, taskCreatedAt: task.createdAt + 1 });
+  assert.equal(stale.error?.code, 'unavailable');
+  assert.equal(f.chats.get(task.id), undefined);
+  const room = await owner.call<ConversationSummary>('chats.thread', { taskId: task.id, taskCreatedAt: task.createdAt });
+  assert.ok(room.chatRef);
+  assert.equal(room.chatRef, f.chats.get(task.id)?.chatRef);
+  const phone = new TestClient(f.server, PHONE);
+  const rows = (chatRef?: string) => phone.call<ConversationSummary[]>('chats.list', { rooms: true, includeHidden: true, chatRef });
+  assert.equal((await rows()).some(row => row.id === task.id), false);
+  assert.deepEqual((await rows(room.chatRef)).map(row => row.id), [task.id]);
+  assert.deepEqual(await rows('gone'), []);
+});

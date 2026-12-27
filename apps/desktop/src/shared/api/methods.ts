@@ -110,7 +110,7 @@ export interface Methods {
   'runs.cancel': { params: { runId: string; agentId?: string; chatId?: string }; result: { ok: true } };
 
   // ----------------------------------------------------------------- chats
-  'chats.list': { params: { includeHidden?: boolean; search?: string; rooms?: boolean } | void; result: ConversationSummary[] }; // rooms: also the newest tasks' rooms agents share (ConversationSummary.shared)
+  'chats.list': { params: { includeHidden?: boolean; search?: string; rooms?: boolean; chatRef?: string } | void; result: ConversationSummary[] }; // rooms: also the newest tasks' rooms agents share (ConversationSummary.shared)
   'chats.get': { params: { id: string }; result: ConversationSummary };
   'chats.create': { params: { title?: string; agentIds: string[]; spaceId?: string; firstMessage?: string; people?: string[]; room?: true; access?: 'company' | 'restricted'; outsideLink?: string; when?: { start: number; end: number } }; result: Conversation }; // people (F-52): person ids; room: a meeting, outsideLink: its own Meet, Teams or Zoom link; when: a meeting's time
   'meetings.upcoming': { params: { limit?: number; until?: number } | undefined; result: { meetings: UpcomingMeeting[] } }; // meetings with a time that has not ended, soonest first, only what the caller may see

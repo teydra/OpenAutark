@@ -17,6 +17,13 @@ const REFUSED = 'chat.driven';
  * not turn the same line into a human send. A fresh, reviewed line gets a fresh client id.
  */
 export function screenAuthor(ctx: HandlerContext, chatRef: unknown, clientId: unknown): string | undefined {
+  const agentId = rememberDriver(ctx, chatRef, clientId);
+  if (chatRef === undefined) return agentId;
+  if (agentId) throw new WorkforceError('forbidden', 'An agent typed on this screen. Check the message before sending it again.', { details: { agentId } });
+  return undefined;
+}
+
+function rememberDriver(ctx: HandlerContext, chatRef: unknown, clientId: unknown): string | undefined {
   const now = Date.now();
   const driver = drivenBy(ctx.scope.kind === 'device' ? { phone: ctx.scope.deviceId } : 'pc', now);
   if (chatRef === undefined) return driver;
@@ -27,16 +34,19 @@ export function screenAuthor(ctx: HandlerContext, chatRef: unknown, clientId: un
     if (driver) kv.insert(REFUSED, key, driver, now);
     else agentId = kv.get<string>(REFUSED, key);
   }
-  if (agentId) throw new WorkforceError('forbidden', 'An agent typed on this screen. Check the message before sending it again.', { details: { agentId } });
-  return undefined;
+  return agentId;
 }
 
 /** The owner's bound send, before any key capture. Only an exact final receipt can settle it
  * without typing a new line. Record a typing refusal even when this number has already moved. */
 export function screenReceipt(ctx: HandlerContext, conversationId: string, chatRef: unknown, clientId: unknown) {
   if (typeof chatRef === 'string' && chatRef && chatRef.length <= 128) {
-    if (typeof clientId === 'string' && clientId.length && clientId.length <= 100
-      && ctx.services.chats.get(conversationId)?.chatRef === chatRef) {
+    if (ctx.services.chats.get(conversationId)?.chatRef !== chatRef) {
+      // The client must refresh even during typing: the current address may already have the receipt.
+      rememberDriver(ctx, chatRef, clientId);
+      throw new WorkforceError('unavailable', 'Waiting for the chat list to refresh.');
+    }
+    if (typeof clientId === 'string' && clientId.length && clientId.length <= 100) {
       try {
         const message = new MessageRepo(ctx.services.db).retry(messageIdFor(conversationId, clientId, 0), conversationId, HUMAN_ID, 'human', chatRef);
         if (message) return message;

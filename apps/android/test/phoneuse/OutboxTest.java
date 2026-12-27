@@ -372,7 +372,10 @@ public final class OutboxTest {
             int chunks, sends;
             @Override public Object call(String method, Map<String, Object> params) throws Outbox.Refused, Outbox.Waiting {
                 if ("session.info".equals(method)) return Json.map("chatRefs", true);
-                if ("chats.list".equals(method)) return visible;
+                if ("chats.list".equals(method)) {
+                    check("original".equals(params.get("chatRef")), "look up even a room outside the sidebar by its own reference");
+                    return visible;
+                }
                 check("original".equals(params.get("chatRef")), "all writes carry the captured reference");
                 Object address = params.get("conversationId");
                 if ("1.2.3".equals(address) || ("1.2.4".equals(address) && sends > 0))

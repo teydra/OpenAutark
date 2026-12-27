@@ -141,6 +141,8 @@ test('a lost reply can settle while another author is typing, without sending ag
   const input = { conversationId: a.id, chatRef: a.chatRef, body: 'keep', clientId: 'approved' };
   const accepted = await client.call<Message>('messages.send', input);
   noteDriven('computer.type', { text: 'x' }, 'ag_ava', Date.now());
+  const b = f.chats.create({ title: 'New', agentIds: ['ag_ava'], createdBy: HUMAN_ID });
+  assert.equal((await client.request('messages.send', { ...input, conversationId: b.id })).error?.code, 'unavailable', 'refresh the address even during typing');
   const retry = await client.call<Message>('messages.send', { ...input, body: 'changed on retry' });
   assert.equal(retry.id, accepted.id);
   assert.equal(retry.body, 'keep');

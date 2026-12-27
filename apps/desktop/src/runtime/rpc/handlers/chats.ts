@@ -128,10 +128,18 @@ function named(services: HandlerContext['services'], who: Actor, summary: Conver
 
 export function register(table: HandlerTable): void {
   // ---------------------------------------------------------------- chats
-  table.add('chats.list', { ...PEOPLE, params: { type: 'object', properties: { includeHidden: { type: ['boolean', 'null'] }, search: { type: ['string', 'null'], maxLength: 200 }, rooms: { type: ['boolean', 'null'] } } } }, (params, ctx) => {
+  table.add('chats.list', { ...PEOPLE, params: { type: 'object', properties: { chatRef: { type: 'string', maxLength: 128 }, includeHidden: { type: ['boolean', 'null'] }, search: { type: ['string', 'null'], maxLength: 200 }, rooms: { type: ['boolean', 'null'] } } } }, (params, ctx) => {
     const o = input(params);
     const who = actorOf(ctx);
     const search = optText(o, 'search', { max: 200, allowEmpty: true });
+    // The phone's outbox also needs rooms outside the sidebar. A reference supplies no access of its own.
+    if (o.chatRef !== undefined) {
+      if (ctx.scope.kind !== 'device') return [];
+      const row = ctx.services.db.get<{ id: string }>('SELECT id FROM conversations WHERE chat_ref = ?', [text(o, 'chatRef', { max: 128 })]);
+      const access = row && who.access(row.id);
+      if (!access || access.readOnly) return [];
+      return who.listed([ctx.services.chats.summary(access.chat.id)]).map(chat => named(ctx.services, who, chat));
+    }
     const chats = who.person ? personChats(ctx.services, who.person) // their chats with their counts, never an app-owned one
       : who.listed(ctx.services.chats.list({ includeHidden: optBool(o, 'includeHidden'), search }));
     const roomIds = optBool(o, 'rooms') ? sharedRooms(ctx.services.db, SHARED_ROOMS, {

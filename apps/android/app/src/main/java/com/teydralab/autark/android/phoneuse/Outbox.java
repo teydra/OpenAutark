@@ -683,7 +683,7 @@ final class Outbox {
             if (!"unavailable".equals(refused.code)) throw refused;
             // A move can interrupt either a chunk or the send. Look once on this same link;
             // never guess from the title, or chase another move during the retry.
-            Object rows = wire.call("chats.list", Json.map("includeHidden", true, "rooms", true));
+            Object rows = wire.call("chats.list", Json.map("chatRef", Json.str(entry.fields, "chatRef")));
             String chat = uniqueChat(rows, Json.str(entry.fields, "chatRef"));
             if (chat == null || chat.equals(entry.fields.get("chat"))) throw refused;
             entry.fields.put("chat", chat); // chunks and send read the same address; keep the ref and client id
