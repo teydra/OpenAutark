@@ -7,14 +7,15 @@
 .plan-ring-arc.stale { opacity: .55; }
 /* the narrowest phones (large display size): the title keeps the room, the plans stay under Settings › Models */
 @media (max-width: 299px) { .mobile-shell [data-cell=plans] { display: none; } }
-/* six cells beside a title (a screen's own one as Meetings' New call, the Browser cell, the plans): the cells close up to
-   the size of their buttons, so "Meetings" and a dashboard's name stay whole */
+/* a phone's row can hold six cells beside its title (a screen's own one as Meetings' New call, the Browser cell, the plans):
+   below 400 px the cells have the size of their buttons, so "Meetings" and a dashboard's name stay whole. In every tab and
+   with fewer cells too: the plans and the Browser cell come while the app runs, and nothing beside them may change size. */
 @media (max-width: 399px) {
-  .mobile-shell > .mobile-top:has(.frame-header-end > :nth-child(6)) .frame-header-cells { grid-auto-columns: 36px; }
-  .mobile-shell > .mobile-top:has(.frame-header-end > :nth-child(6)) .frame-header-cell { width: 36px; }
-  .mobile-shell > .mobile-top:has(.frame-header-end > :nth-child(6)) .frame-header-cell.slot > .profile-button { width: 36px; height: 36px; padding: 3px; }
-  .mobile-shell > .mobile-top:has(.frame-header-end > :nth-child(6)) .frame-header-title { padding-right: 0; }
-  .mobile-shell > .mobile-top:has(.frame-header-end > :nth-child(6)) .frame-header-line { padding-left: 4px; }
+  .mobile-shell > .mobile-top .frame-header-cells { grid-auto-columns: 36px; }
+  .mobile-shell > .mobile-top .frame-header-cells > .frame-header-cell { width: 36px; }
+  .mobile-shell > .mobile-top .frame-header-cell.slot > .profile-button { width: 36px; height: 36px; padding: 3px; }
+  .mobile-shell > .mobile-top .frame-header-title { padding-right: 0; }
+  .mobile-shell > .mobile-top .frame-header-line { padding-left: 4px; }
 }
 /* the narrowest desktop windows (400 px up): the window buttons take the room, so the plans stay under Settings › Models,
    Settings in the account menu as before, and the title takes its padding's room and a smaller size */
