@@ -16,7 +16,7 @@ const secret = createPrivateKey({
 const other = (change: Partial<Load>) => signLoad({ ...ask, ...change }, (data) => sign(null, data, secret).toString('base64url'));
 
 function rig() {
-  const events: string[] = [];
+  const events: string[] = [], told: string[] = [];
   const state = { trusted: true, claim: false, nonce: ask.n, room: 1 };
   const deps: HandDeps = {
     timers: realTimers, me: () => ask.holder, nonce: () => state.nonce, trusts: () => state.trusted, claim: () => state.claim,
@@ -37,12 +37,12 @@ function rig() {
     remember: () => { events.push('tie'); return true; },
     undo: async () => { events.push('undo'); },
     send: (_, kind, body) => { events.push(kind === 'no' ? (body as { reason: string }).reason : kind); return true; },
-    notice: (_, silent) => events.push('silent ' + silent.join()),
+    notice: ({ id }, silent) => { told.push(id); events.push('silent ' + silent.join()); },
     hold: () => { events.push('hold'); return () => events.push('end'); },
   };
   const hand = new Hand(deps);
   const hear = (body = ask) => hand.hear({ ask: false, body, from: ask.person });
-  return { deps, state, events, hear, hand };
+  return { deps, state, events, told, hear, hand };
 }
 
 test('one ask, one ticket, one notice with the silent devices; a second ask never takes its place', async () => {
@@ -60,8 +60,8 @@ test('one ask, one ticket, one notice with the silent devices; a second ask neve
   assert.equal(events.filter((e) => e === 'link').length, 1);
 });
 
-test('two companies one after the other: each receipt has its own notice, but none from a line before or a device that is out', async () => {
-  const { events, hear, hand, state } = rig();
+test('two adds one after the other: each receipt has its own notice, but none from a line before or a device that is out', async () => {
+  const { events, told, hear, hand, state } = rig();
   const second = other({ id: ask.n });
   const third = other({ id: ask.ref.padEnd(22, 'x').slice(0, 22) });
   const taken = (id: string) => { hand.taken({ from: ask.person, ask: false, body: { id } }); return events.filter((e) => e === 'silent Desk').length; };
@@ -81,6 +81,7 @@ test('two companies one after the other: each receipt has its own notice, but no
   await hear(other({ id: ask.id, n: state.nonce }));
   assert.equal(events.filter((e) => e === 'loaded').length, 5);
   assert.equal(taken(ask.id), 3);
+  assert.deepEqual(told, [ask.id, second.id, ask.id], 'each names the add it confirms');
 });
 
 for (const when of ['out', 'old', 'signature', 'claim', 'refresh', 'starting', 'linked', 'tie', 'new line', 'late claim', 'existing']) {

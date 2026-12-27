@@ -378,7 +378,9 @@ export async function tidyFollows(deps: Pick<FollowDeps, 'app' | 'read' | 'remov
       const stage = loadingOf(dir);
       if (stage === 'busy' || stage === 'filling') again = true;
       if (stage === 'filling' && !(await runs(dir))) await deps.open?.({ id, background: true });
-      if (stage !== 'asking' || !still || mayHavePlace(still) || !stillEmpty(dir, read)) continue;
+      // A key refused for good stays in its mark, so that no add uses it again. Without an earlier unanswered request it has no place.
+      const refused = still?.retired && !still.unanswered;
+      if (stage !== 'asking' || !still || (mayHavePlace(still) && !refused) || !stillEmpty(dir, read)) continue;
       const last = still.pressed ?? statSync(path.join(dir, FOLLOW_FILE)).mtimeMs;
       if (Date.now() - last >= 7 * 24 * 60 * 60_000) await deps.remove?.({ id });
     } catch (error) {

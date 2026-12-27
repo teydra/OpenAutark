@@ -235,13 +235,16 @@ test('the record is busy: the receipt is tried again, four times at most', async
 
 const marks = { none: undefined, empty: '{}', cut: '{"version":1,"us', newer: JSON.stringify({ version: 2, user: ANNA }), 'another user': JSON.stringify({ version: 1, user: BEN }) };
 for (const [what, mark] of Object.entries(marks)) test('a company with no name for its person is no home, mark: ' + what + '. Nothing is made from it', async (t) => {
-  const { load, asks, state, dir } = rig(t, ['yes'], false);
+  const { load, asks, state, dir, app } = rig(t, ['yes'], false);
+  const folders = () => fs.readdirSync(app.companies.dir, { withFileTypes: true }).filter((at) => at.isDirectory()).map((at) => at.name);
+  const before = folders();
   const file = path.join(dir, USER_HOME_FILE);
   if (mark === undefined) fs.rmSync(file);
   else fs.writeFileSync(file, mark);
   await assert.rejects(load());
   assert.equal(asks.length, 0);
   assert.equal(state.joined, 0);
+  assert.deepEqual(folders(), before);
 });
 
 test('no grant for a different company and no fallback for an unknown reason', async (t) => {
