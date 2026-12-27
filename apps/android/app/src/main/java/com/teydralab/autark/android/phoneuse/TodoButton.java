@@ -1119,7 +1119,10 @@ final class TodoButton {
         if (look == Look.PANEL && next != Look.PANEL) shotTarget = new PickTarget(); // before the row is dropped
         look = next;
         if (next == Look.PANEL && !locked()) shots.open();
-        else shots.leave();
+        else {
+            shots.leave();
+            clearShotHint();
+        }
         if (next != Look.PANEL) {
             micDraft = null;
             wakePanel = false;
@@ -3994,6 +3997,7 @@ final class TodoButton {
         if (closed || locked()) return true; // dropped: nothing joins behind the lock
         if (busy || shooting) return false;
         if (target == null || target.epoch != draftEpoch || target.session != lockSession) return true;
+        clearShotHint();
         String name = freeShotName();
         if (post.files().size() + joining.size() >= TodoPost.FILES_MAX) say(refusedLine(TodoPost.TOO_MANY));
         else if (name == null) say("One slot is reserved for the Send screenshot.");
@@ -4005,11 +4009,18 @@ final class TodoButton {
         return true;
     }
 
+    private static final String SHOT_HINT = "For phone screenshots to land here, allow photos: tap the paperclip.";
+
+    /** This one-time hint belongs to the open panel, and only until a phone screenshot comes through. */
+    private void clearShotHint() {
+        if (line != null && SHOT_HINT.contentEquals(line.getText())) say("");
+    }
+
     /** Said once: without the photo permission the phone's screenshots cannot be read. */
     private void phoneShotDenied() {
         if (closed || look != Look.PANEL || place.getBoolean("shot_hint", false)) return;
         place.edit().putBoolean("shot_hint", true).apply();
-        say("For phone screenshots to land here, allow photos: tap the paperclip.");
+        say(SHOT_HINT);
     }
 
     /** The service validates the actual attachment size. A later editor session invalidates this exact request. */
