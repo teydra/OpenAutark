@@ -265,6 +265,19 @@ test('a member\'s PC ends the old entry of the member\'s own phone, never the CE
   for (const pc of [a, b]) assert.deepEqual(phonesOf(pc), [fresh, gone, live], `${pc.dev.name}: only ${old} went`);
 });
 
+test('every PC of the company can tell a phone that said what it is from another one; only the PC it said it to has the words', async () => {
+  const { a, b } = await company();
+  const [mark, other] = [await phone('one'), await phone('two')];
+  const n = await pair(a);
+  await level(a, b);
+  const key = keyOf(a, n);
+  const told = ({ entries }: typeof a) => { const { marks } = entries!; return [marks.marked(key), marks.isDevice(key, mark), marks.isDevice(key, other), marks.saidBy(key)]; };
+  assert.deepEqual([told(a), told(b)], [[false, false, false, undefined], [false, false, false, undefined]], 'it said nothing yet, so nobody can tell');
+  await link(a, n, mark);
+  await level(a, b);
+  assert.deepEqual([told(a), told(b)], [[true, true, false, mark], [true, true, false, undefined]]);
+});
+
 test('a PC from before learns that the old entry went', async () => {
   const { a, b } = await company({ b: { old: true } });
   const mark = await phone('one');

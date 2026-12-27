@@ -26,6 +26,8 @@ final class WakeTalk implements SpokenTurn.Phone {
     interface Host {
         /** Whether whoever speaks may be anybody now (the phone is locked) and the words go by that. */
         boolean locked();
+        /** A draft stands in the open panel, as it was when the turn began: "send to Tasks" alone takes it. */
+        default boolean drafted() { return false; }
         /** The phone locked in the middle of the turn. Whether all of it waits for the owner from now on (BubbleLock.KEEP). */
         boolean lock();
         /** The phone locked, and its lock takes the bubble away (Off): the bubble ends the turn now, which does nothing more. */
@@ -37,6 +39,9 @@ final class WakeTalk implements SpokenTurn.Phone {
         /** `before`: what was dictated ahead of the call and stays as a draft, or null. The turn and its take go on beside the
          *  call, for "Stopp", until over(). */
         void call(String chat, String name, String before);
+        /** SpokenTurn.Phone's two for a call wanted on the locked phone. */
+        BubbleLock.Calls calls();
+        void askCalls();
         /** "Stopp": that call ends. */
         void hangUp();
         /** A finished request. `sent` hears whether it is kept for the agents; only the locked phone says so aloud. */
@@ -69,8 +74,8 @@ final class WakeTalk implements SpokenTurn.Phone {
     private final Runnable ticking = this::tick;
     private final Runnable voiceLate = this::voiceLate;
     private boolean over;
-    /** The take's text so far (its length), and from where it is the answer to the phone's last line. */
-    private int heard, from;
+    /** From where in the take's text it is the answer to the phone's last line. */
+    private int from;
     private int lines;
     private boolean speaking, aloud = true;
     private String said; // the last line
@@ -124,6 +129,7 @@ final class WakeTalk implements SpokenTurn.Phone {
         long now = SystemClock.elapsedRealtime();
         turn.doubt(take.doubted(), now);
         turn.softTo(take.softTo());
+        if (take.ahead()) turn.ahead();
         turn.tick(now, take.spokeAt());
         if (!over) main.postDelayed(ticking, TICK_MS);
     }
@@ -148,14 +154,14 @@ final class WakeTalk implements SpokenTurn.Phone {
             if (over) return;
             if (words == null) { answer(look, null); return; } // the PC did not hear all of it now
             lockedMeanwhile();
-            heard = words.length();
-            String since = words.substring(Math.min(from, heard)).trim();
+            String since = words.substring(Math.min(from, words.length())).trim();
             if (since.codePoints().noneMatch(Character::isLetterOrDigit)) { answer(look, Json.map("kind", "request", "text", "")); return; }
             boolean doubt = take.doubted();
             turn.doubt(doubt, SystemClock.elapsedRealtime());
             Map<String, Object> params = Json.map("words", since, "final", last, "places", true);
             params.put("tasksDestination", true); // older phones would deliver a Tasks order to the selected chat
             if (locked) params.put("locked", true);
+            else if (host.drafted()) params.put("draft", true);
             if (doubt) { params.put("doubt", true); TestLink.log("looks in doubt" + (last ? ", last" : "")); }
             else if (amid) params.put("amid", true);
             // the take's first words, and no answer: the name can only stand there
@@ -190,7 +196,7 @@ final class WakeTalk implements SpokenTurn.Phone {
         }
     }
 
-    @Override public void fresh() { from = heard; }
+    @Override public void fresh() { from = take.given(); }
 
     /** The vibration came at the hit (WakeLine.woke). Here the words are read, and he waits: a locked phone that rings says so once
      *  more with a tone, as it may lie where nobody feels it. A lit one shows it. */
@@ -251,7 +257,7 @@ final class WakeTalk implements SpokenTurn.Phone {
             if (over || speaking) return;
             TestLink.log("listens again");
             take.deaf(false);
-            from = heard;
+            from = take.given();
             turn.spoken(SystemClock.elapsedRealtime(), aloud);
         }, ECHO_MS);
     }
@@ -259,6 +265,10 @@ final class WakeTalk implements SpokenTurn.Phone {
     @Override public void sure() { TestLink.log("sure: the doubt is over"); take.meant(); }
 
     @Override public void call(String chat, String name, String before) { host.call(chat, name, before); }
+
+    @Override public BubbleLock.Calls calls() { return host.calls(); }
+
+    @Override public void askCalls() { host.askCalls(); }
 
     @Override public void hangUp() { host.hangUp(); }
 

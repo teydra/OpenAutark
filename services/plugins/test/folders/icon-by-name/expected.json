@@ -1,0 +1,14 @@
+{
+  "shows": "The name of an icon stays as it is written.",
+  "name": "garden",
+  "read": {
+    "title": "Garden",
+    "icon": "sun",
+    "dashboard": true,
+    "program": false,
+    "internet": false
+  },
+  "files": 2,
+  "bytes": 72,
+  "hash": "fe3e65bc778feb4cddbd015f7baab37833e8bf8a012744027880de3f4b7c2ed3"
+}

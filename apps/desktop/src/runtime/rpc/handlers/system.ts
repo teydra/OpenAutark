@@ -26,6 +26,7 @@ import { attachedSecrets } from '../../secrets/chat-capture.ts';
 import { restartRuntime, restoreStatus } from '../../portability/service.ts';
 import { installBuild } from '../../system/install-record.ts'; // B-080
 import { updateOn } from '../../devices/sync/update.ts'; // 19.11.2026
+import { takesCompanyCard } from '../../devices/company-card.ts';
 import { claimByHand } from '../../remote/profile-pc.ts';
 import { id, input, isIdLike, optBool, optText, text } from '../params.ts';
 import { onDevice } from './files-path.ts'; // B-081: system.root of a linked CEO PC
@@ -33,7 +34,7 @@ import { systemEnvironment } from '../../settings/defaults.ts';
 import { fromMain } from './security.ts'; // 16.11.2026: system.prepareRestart answers main's own link only
 import { actingAs, actorOf, readSecurityChanges } from '../../settings/security-log.ts'; // 16.11.2026: Settings › Security's change log
 import { topicsOf } from '../scopes.ts';
-import { mayHear, personOf, stillHere, topicLimit } from '../actor.ts';
+import { actorOf as callerOf, mayHear, personOf, stillHere, topicLimit } from '../actor.ts';
 import { personSettings, personSystemInfo } from '../../people/perspective.ts';
 import type { HandlerContext, HandlerTable } from '../table.ts';
 import { settingsReply } from '../settings-reply.ts';
@@ -97,6 +98,20 @@ function subscribe(params: unknown, ctx: HandlerContext): { ok: true } {
   return { ok: true };
 }
 
+/** A phone can still have Settings open from before this PC joined. Sending the same card back is not an edit. */
+function checkCompanyCard({ db, settings }: RuntimeServices, profile: SettingsPatch['profile'] | null): void {
+  if (profile !== null && profile?.company === undefined && profile?.logoFileId === undefined) return;
+  if (!takesCompanyCard(db)) return;
+  const current = (settings.latest?.() ?? settings.get()).profile;
+  const rename = (profile === null || profile?.company !== undefined) && (profile?.company ?? '') !== current.company;
+  const logo = (profile === null || profile?.logoFileId !== undefined) && (profile?.logoFileId ?? null) !== (current.logoFileId ?? null);
+  if (rename || logo) {
+    throw new WorkforceError('forbidden', 'A CEO changes the company name and logo in Settings on their device.', {
+      details: { section: 'profile', key: rename ? 'company' : 'logoFileId', memberPc: true },
+    });
+  }
+}
+
 function updateSettings(params: unknown, ctx: HandlerContext) {
   const patch = input(params) as SettingsPatch;
   if (ctx.scope.kind === 'device' && ctx.scope.secure !== true) {
@@ -114,6 +129,7 @@ function updateSettings(params: unknown, ctx: HandlerContext) {
   if (!isPersonScope(ctx.scope) && (patch.profile === null || ['deviceUse', 'companyNote'].some((key) => Object.hasOwn(patch.profile ?? {}, key))) && securityOf(services.settings.get()).mode === 'secure') {
     throw new WorkforceError('forbidden', 'Only Trust AI agents can change the device note and the company note.');
   }
+  checkCompanyCard(services, patch.profile);
   if (patch.onboarding?.step && patch.onboarding.step !== 'tour' && services.host.app) claimByHand(services.host.app); // the first run goes on: this folder is the person's
   refuseOnMemberPc(services, patch); // 2.1.83: on a member's PC the section but pcUse, and the company note, are a CEO's word (security/pc-security.ts)
   const by = actorOf(ctx.scope, { person: () => services.settings.get().profile.name || 'The owner', agent: (agentId) => services.org.get(agentId)?.name });
@@ -276,6 +292,8 @@ export function register(table: HandlerTable): void {
     const o = input(params);
     const conversationId = id(o, 'conversationId');
     const draft = text(o, 'text', { max: MAX_DRAFT, allowEmpty: true, multiline: true });
+    const who = callerOf(ctx);
+    if (who.others(conversationId)) who.reads(conversationId); // what they type stays here; a chat they do not have is not found
     ctx.services.chats.saveDraft(conversationId, draft, draftAttachments(o.attachments), attachedSecrets(ctx.services, conversationId, o.secrets));
     rememberConversation(ctx, conversationId);
     if (draft && isPersonScope(ctx.scope)) ctx.extras.system.personTyped(); // 2.1.190: no update restarts Autark while they type, on whichever device

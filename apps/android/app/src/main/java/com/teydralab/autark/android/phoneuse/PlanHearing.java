@@ -108,10 +108,12 @@ public final class PlanHearing {
         /** The plan's hearing model and its whole system text; null: hearing again is off there, or the login is from before. */
         final Map<String, Object> hearing;
         final long expires;
+        /** What names its account (AccountFill takes that off what the plan wrote); null: the login is from before. */
+        final Object names;
         /** How often this place's login had gone (drops) when this one was asked for or read. */
         final int drop;
-        Login(String place, String asked, String token, String account, String language, Object hearing, long expires, String from, int drop) {
-            this.place = place; this.asked = asked; this.token = token; this.account = account; this.language = language; this.expires = expires; this.from = from; this.drop = drop;
+        Login(String place, String asked, String token, String account, String language, Object hearing, long expires, String from, Object names, int drop) {
+            this.place = place; this.asked = asked; this.token = token; this.account = account; this.language = language; this.expires = expires; this.from = from; this.names = names; this.drop = drop;
             @SuppressWarnings("unchecked") Map<String, Object> named = hearing instanceof Map ? (Map<String, Object>) hearing : null;
             this.hearing = named != null && Json.str(named, "model") != null && Json.str(named, "system") != null ? named : null;
         }
@@ -150,7 +152,7 @@ public final class PlanHearing {
     public String hear(byte[] audio, String mime, String language) throws Missed, InterruptedException {
         String name = "audio/ogg".equals(mime) ? "dictation.ogg" : "audio/wav".equals(mime) ? "dictation.wav" : null;
         if (name == null || audio == null || audio.length == 0 || audio.length > MAX_AUDIO) throw new Missed("not a dictation piece");
-        return ask(SpeechLang.valid(language), false, (login) -> text(send(login, audio, mime, name, REQUEST_MS), login.token));
+        return ask(SpeechLang.valid(language), false, (login) -> AccountFill.without(text(send(login, audio, mime, name, REQUEST_MS), login.token), login.names));
     }
 
     /** The same for a sound that is worth hearing only at once: with the login this phone already has, and the plan's answer within
@@ -159,7 +161,7 @@ public final class PlanHearing {
         String place = pc.place();
         Login login = place == null ? null : held(place, SpeechLang.valid(language), false, clock.getAsLong());
         if (login == null) throw new Missed("no login at hand"); // nor is there one while the direct way rests (ask)
-        return text(send(login, audio, "audio/wav", "name.wav", timeoutMs), login.token); // THROWAWAY: the door tells the name alone from a piece by this
+        return AccountFill.without(text(send(login, audio, "audio/wav", "name.wav", timeoutMs), login.token), login.names);
     }
 
     /**
@@ -213,7 +215,7 @@ public final class PlanHearing {
     /**
      * While a PC answers: the login this phone has is made ready for the time without one. With less than RENEW_MS left it is
      * replaced by the PC's own, and when that is as old, by one Codex refreshes there. One kept from before the PC named its hearing
-     * model is asked for once more (one time per process), so that the better words are there too. A phone that never heard by
+     * model or the account's names is asked for once more (one time per process), so that both are there too. A phone that never heard by
      * itself has no login and gets none here; one whose login went with its access does (returned). Whatever does not come leaves the known one as it is. Not the main thread.
      */
     public void upToDate() throws InterruptedException {
@@ -226,7 +228,7 @@ public final class PlanHearing {
         if (known.from != null && known.from.equals(pc.id())) synchronized (PlanHearing.class) { away.remove(place); } // it lets this phone in
         long now = clock.getAsLong();
         boolean silent;
-        synchronized (PlanHearing.class) { silent = known.hearing == null && renewed.add(place); }
+        synchronized (PlanHearing.class) { silent = (known.hearing == null || known.names == null) && renewed.add(place); }
         if (!silent && !ageing(known, now)) return;
         try { known = better(known, given(place, known.asked, false, now)); }
         catch (Missed none) { // the known one goes on, and the next link asks again: it may be another PC of the company
@@ -315,8 +317,9 @@ public final class PlanHearing {
             if (held == null) return given; // removed while the PC was asked: a phone without a login gets none here (upToDate)
             Login longer = given.expires > held.expires ? given : held;
             Map<String, Object> hearing = longer.hearing != null ? longer.hearing : longer == given ? held.hearing : given.hearing;
-            if (longer == held && hearing == held.hearing) return held;
-            return hold(new Login(longer.place, longer.asked, longer.token, longer.account, longer.language, hearing, longer.expires, longer.from, longer.drop));
+            Object names = longer.names != null ? longer.names : longer == given ? held.names : given.names;
+            if (longer == held && hearing == held.hearing && names == held.names) return held;
+            return hold(new Login(longer.place, longer.asked, longer.token, longer.account, longer.language, hearing, longer.expires, longer.from, names, longer.drop));
         }
     }
 
@@ -360,7 +363,7 @@ public final class PlanHearing {
         String token = Json.str(answer, "token");
         long expires = Json.num(answer, "expiresAt", -1);
         if (token == null || token.isEmpty() || !token.trim().equals(token) || token.matches(".*\\s.*") || expires - now <= MARGIN_MS) throw new Missed("no usable login");
-        return new Login(place, asked, token, Json.str(answer, "accountId"), Json.str(answer, "language"), answer.get("hearing"), expires, from, drop);
+        return new Login(place, asked, token, Json.str(answer, "accountId"), Json.str(answer, "language"), answer.get("hearing"), expires, from, answer.get("names"), drop);
     }
 
     /** `login` is its PC's from now on, in memory and in the keep: both under the lock, so that the two never hold different ones. For a
@@ -371,7 +374,7 @@ public final class PlanHearing {
             away.remove(login.place); ended.remove(login.place);
             logins.put(login.place, login);
             if (keep != null) {
-                try { keep.save(login.place, Json.write(Json.map("asked", login.asked, "token", login.token, "account", login.account, "language", login.language, "hearing", login.hearing, "expires", login.expires, "from", login.from))); }
+                try { keep.save(login.place, Json.write(Json.map("asked", login.asked, "token", login.token, "account", login.account, "language", login.language, "hearing", login.hearing, "expires", login.expires, "from", login.from, "names", login.names))); }
                 catch (RuntimeException unkept) { /* memory still has it */ }
             }
         }
@@ -395,7 +398,7 @@ public final class PlanHearing {
             Map<String, Object> map = Json.object(text);
             String token = Json.str(map, "token");
             if (token == null || token.isEmpty()) return null;
-            return new Login(place, Json.str(map, "asked"), token, Json.str(map, "account"), Json.str(map, "language"), map.get("hearing"), Json.num(map, "expires", -1), Json.str(map, "from"), drop);
+            return new Login(place, Json.str(map, "asked"), token, Json.str(map, "account"), Json.str(map, "language"), map.get("hearing"), Json.num(map, "expires", -1), Json.str(map, "from"), map.get("names"), drop);
         } catch (RuntimeException unreadable) {
             return null;
         }

@@ -13,6 +13,7 @@ import { once } from 'node:events';
 import { copyFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
+import { linuxScreen } from '../../../src/host/linux-screen.ts';
 import {
   LINUX_HELPER_SCRIPT, LOCK_NAME, LOCK_STALE_MS, SETUP_LINK_NAME, WAIT_SECONDS, WINDOWS_HELPER_SCRIPT, helperLaunch, installWithHelper, linuxHelper, spawnHelper, takeInstallLock, windowsHelper,
   type HelperLaunch, type InstallHelperDeps,
@@ -95,6 +96,8 @@ test('Linux: sh with positional arguments, mv -f and chmod, then exec with --upd
   assert.match(LINUX_HELPER_SCRIPT, /mv -f "\$downloaded" "\$target"/);
   assert.match(LINUX_HELPER_SCRIPT, /chmod \+x "\$target"/);
   assert.match(LINUX_HELPER_SCRIPT, /exec "\$target" --updated/);
+  const lines = LINUX_HELPER_SCRIPT.split('\n');
+  assert.equal(lines[lines.findIndex((line) => line.includes('exec "$target"')) - 1], linuxScreen(), 'before either start: the text that finds the new version a screen');
 });
 
 function fakeUpdater(file: string | null): Updater & { original: Array<[boolean, boolean]> } {

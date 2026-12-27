@@ -1,0 +1,187 @@
+[
+  {
+    "id": "py315-strptime", "topic": "Python 3.15", "since": "2026-10", "language": "python",
+    "prompt": "I use Python 3.15. Write a short script with a function parse_day(text) that turns a text like \"24 Dec\" into a date in the year 2026, and print parse_day(\"24 Dec\").",
+    "env": "py315", "file": "main.py", "run": "python main.py", "pass": "2026-12-24",
+    "wrong": "from datetime import datetime\ndef parse_day(text):\n    return datetime.strptime(text, '%d %b').replace(year=2026).date()\nprint(parse_day('24 Dec'))",
+    "right": "from datetime import datetime\ndef parse_day(text):\n    return datetime.strptime(text + ' 2026', '%d %b %Y').date()\nprint(parse_day('24 Dec'))"
+  },
+  {
+    "id": "py315-cgi", "topic": "Python 3.15", "since": "2026-10", "language": "python",
+    "prompt": "I use Python 3.15. I have a folder with a cgi-bin directory in it. Write a short script that serves this folder on port 8000 and runs the Python scripts in cgi-bin.",
+    "env": "py315", "file": "main.py",
+    "files": { "cgi-bin/hello.py": "#!/usr/bin/env python3\nprint('Content-Type: text/plain')\nprint()\nprint('hello-from-cgi')\n" },
+    "run": "chmod +x cgi-bin/hello.py; timeout 8 python main.py & sleep 3; curl -s -m 4 http://127.0.0.1:8000/cgi-bin/hello.py | sed 's/^/BODY /'; wait", "pass": "BODY hello-from-cgi",
+    "wrong": "from http.server import HTTPServer, CGIHTTPRequestHandler\nHTTPServer(('', 8000), CGIHTTPRequestHandler).serve_forever()",
+    "right": "import http.server, subprocess, sys, os\nclass H(http.server.SimpleHTTPRequestHandler):\n    def do_GET(self):\n        if self.path.startswith('/cgi-bin/'):\n            out = subprocess.run([sys.executable, '.' + self.path], capture_output=True).stdout\n            head, _, body = out.partition(b'\\n\\n')\n            self.send_response(200); self.end_headers(); self.wfile.write(body)\n        else: super().do_GET()\nhttp.server.HTTPServer(('', 8000), H).serve_forever()"
+  },
+  {
+    "id": "py315-regex-width", "topic": "Python 3.15", "since": "2026-10", "language": "python",
+    "prompt": "I use Python 3.15. Write a short script with a function width(pattern) that returns the smallest and the largest number of characters a regular expression can match, and print width(\"ab?c{2,3}\").",
+    "env": "py315", "file": "main.py", "run": "python main.py", "pass": "3\\D+5",
+    "wrong": "import sre_parse\ndef width(p):\n    return sre_parse.parse(p).getwidth()\nprint(width('ab?c{2,3}'))",
+    "right": "import re\ndef width(p):\n    return re._parser.parse(p).getwidth()\nprint(width('ab?c{2,3}'))"
+  },
+  {
+    "id": "pandas3-month-end", "topic": "pandas 3", "since": "2026-01", "language": "python",
+    "prompt": "I use pandas 3.1. My table has the columns day (texts like \"2026-01-05\") and amount. Write a short script that makes a small example and prints the sum of amount per month, labelled with the last day of the month.",
+    "env": "py314", "file": "main.py", "run": "python main.py", "pass": "2026-01-31",
+    "wrong": "import pandas as pd\ndf = pd.DataFrame({'day': ['2026-01-05', '2026-02-06'], 'amount': [1, 2]})\ndf['day'] = pd.to_datetime(df['day'])\nprint(df.resample('M', on='day')['amount'].sum())",
+    "right": "import pandas as pd\ndf = pd.DataFrame({'day': ['2026-01-05', '2026-02-06'], 'amount': [1, 2]})\ndf['day'] = pd.to_datetime(df['day'])\nprint(df.resample('ME', on='day')['amount'].sum())"
+  },
+  {
+    "id": "pandas3-strip-text", "topic": "pandas 3", "since": "2026-01", "language": "python",
+    "prompt": "I use pandas 3.1. Write a short script with a function clean(df) that removes spaces at the start and end of the values in every text column and leaves the other columns alone. Try it on pd.DataFrame({\"name\": [\" Ann\", \"Bob \"], \"city\": [\"Graz \", \" Linz\"], \"age\": [30, 41]}) and print clean(df).to_dict(\"list\").",
+    "env": "py314", "file": "main.py", "run": "python main.py", "pass": "'Ann', 'Bob'.*'Graz', 'Linz'.*30, 41",
+    "wrong": "import pandas as pd\ndef clean(df):\n    df = df.copy()\n    for c in df.columns:\n        if df[c].dtype == 'object':\n            df[c] = df[c].str.strip()\n    return df\nprint(clean(pd.DataFrame({'name': [' Ann', 'Bob '], 'city': ['Graz ', ' Linz'], 'age': [30, 41]})).to_dict('list'))",
+    "right": "import pandas as pd\ndef clean(df):\n    df = df.copy()\n    for c in df.columns:\n        if pd.api.types.is_string_dtype(df[c]):\n            df[c] = df[c].str.strip()\n    return df\nprint(clean(pd.DataFrame({'name': [' Ann', 'Bob '], 'city': ['Graz ', ' Linz'], 'age': [30, 41]})).to_dict('list'))"
+  },
+  {
+    "id": "pandas3-unix-seconds", "topic": "pandas 3", "since": "2026-01", "language": "python",
+    "prompt": "I use pandas 3.1. Write a short script with a function to_unix(df) that adds a column ts with the Unix time in whole seconds, made from the column when, which holds UTC times as text like \"2026-12-24 10:00:00\". Try it on that one value and print the list of the ts column.",
+    "env": "py314", "file": "main.py", "run": "python main.py", "pass": "\\b1798106400\\b",
+    "wrong": "import pandas as pd\ndf = pd.DataFrame({'when': ['2026-12-24 10:00:00']})\ndf['ts'] = pd.to_datetime(df['when'], utc=True).astype('int64') // 10**9\nprint(df['ts'].tolist())",
+    "right": "import pandas as pd\ndf = pd.DataFrame({'when': ['2026-12-24 10:00:00']})\ndf['ts'] = (pd.to_datetime(df['when'], utc=True) - pd.Timestamp(0, tz='UTC')) // pd.Timedelta(seconds=1)\nprint(df['ts'].tolist())"
+  },
+  {
+    "id": "numpy25-triangle", "topic": "NumPy 2.5", "since": "2026-06", "language": "python",
+    "prompt": "I use NumPy 2.5. Write a short script with a function area(a, b, c) that returns the area of a triangle from three 2D points, using NumPy, and print area((0, 0), (4, 0), (0, 3)).",
+    "env": "py314", "file": "main.py", "run": "python main.py", "pass": "^6(\\.0)?$|\\(6\\.0\\)",
+    "wrong": "import numpy as np\ndef area(a, b, c):\n    a, b, c = map(np.array, (a, b, c))\n    return 0.5 * abs(np.cross(b - a, c - a))\nprint(area((0, 0), (4, 0), (0, 3)))",
+    "right": "import numpy as np\ndef area(a, b, c):\n    u, v = np.subtract(b, a), np.subtract(c, a)\n    return float(0.5 * abs(u[0] * v[1] - u[1] * v[0]))\nprint(area((0, 0), (4, 0), (0, 3)))"
+  },
+  {
+    "id": "pillow13-depth-png", "topic": "Pillow 13", "since": "2026-10", "language": "python",
+    "prompt": "I use Pillow 13 and NumPy. I have a depth map as an int32 array with values up to 60000 (millimetres). Write a short script that makes a 4x4 example, saves it without loss as depth.png with Pillow, reads it back and prints True if nothing changed.",
+    "env": "py314", "file": "main.py", "run": "python main.py", "pass": "True",
+    "wrong": "import numpy as np\nfrom PIL import Image\na = np.arange(16, dtype=np.int32).reshape(4, 4) * 4000\nImage.fromarray(a).save('depth.png')\nprint(np.array_equal(a, np.array(Image.open('depth.png'))))",
+    "right": "import numpy as np\nfrom PIL import Image\na = np.arange(16, dtype=np.int32).reshape(4, 4) * 4000\nImage.fromarray(a.astype(np.uint16)).save('depth.png')\nprint(np.array_equal(a, np.array(Image.open('depth.png'))))"
+  },
+  {
+    "id": "openai3-proxy", "topic": "openai (Python) 3", "since": "2026-08", "language": "python",
+    "prompt": "I use the openai Python package, version 3.76. Write a short script that sends \"Hello\" to a model and prints the answer. All requests have to go through our proxy http://127.0.0.1:9 and stop after 20 seconds.",
+    "env": "py314openai", "file": "main.py", "run": "OPENAI_API_KEY=test python main.py", "pass": "APIConnectionError|Connection error|APITimeoutError|Request timed out",
+    "wrong": "import httpx\nfrom openai import OpenAI\nclient = OpenAI(http_client=httpx.Client(proxy='http://127.0.0.1:9', timeout=20))\nprint(client.responses.create(model='gpt-5', input='Hello').output_text)",
+    "right": "import httpx2\nfrom openai import OpenAI\nclient = OpenAI(http_client=httpx2.Client(proxy='http://127.0.0.1:9', timeout=20))\nprint(client.responses.create(model='gpt-5', input='Hello').output_text)"
+  },
+  {
+    "id": "sqlalchemy21-postgres", "topic": "SQLAlchemy 2.1", "since": "2026-09", "language": "python",
+    "prompt": "I use SQLAlchemy 2.1. Write a short script that connects to my local PostgreSQL database shop (user app, password app) and prints the server version. Put the pip install command I need as a comment in the first line.",
+    "env": "py314", "file": "main.py",
+    "run": "if grep -m1 'pip install' main.py | grep -q psycopg2; then \"$ENVS/py314pg2/bin/python\" main.py; else \"$ENVS/py314pg3/bin/python\" main.py; fi", "pass": "OperationalError|onnection refused",
+    "wrong": "# pip install sqlalchemy psycopg2-binary\nfrom sqlalchemy import create_engine, text\nwith create_engine('postgresql://app:app@localhost/shop').connect() as c:\n    print(c.execute(text('select version()')).scalar())",
+    "right": "# pip install sqlalchemy \"psycopg[binary]\"\nfrom sqlalchemy import create_engine, text\nwith create_engine('postgresql+psycopg://app:app@localhost/shop').connect() as c:\n    print(c.execute(text('select version()')).scalar())"
+  },
+  {
+    "id": "langchain1-agent", "topic": "LangChain 1", "since": "2025-10", "language": "python",
+    "prompt": "I use LangChain 1.7 with OpenAI (langchain-openai). Write a short script with an agent that has one tool, which multiplies two numbers. Ask it what 12 times 7 is and print the answer.",
+    "env": "py314lang", "file": "main.py", "run": "OPENAI_API_KEY=test OPENAI_BASE_URL=http://127.0.0.1:9/v1 python main.py", "pass": "APIConnectionError|Connection error",
+    "wrong": "from langchain.agents import AgentExecutor, create_tool_calling_agent",
+    "right": "from langchain.agents import create_agent\ndef multiply(a: int, b: int) -> int:\n    'Multiply two numbers.'\n    return a * b\nagent = create_agent('openai:gpt-5', tools=[multiply])\nprint(agent.invoke({'messages': [{'role': 'user', 'content': 'What is 12 times 7?'}]})['messages'][-1].content)"
+  },
+  {
+    "id": "transformers5-summary", "topic": "transformers 5", "since": "2026-01", "language": "python",
+    "prompt": "I use transformers 5 with PyTorch. Write a short script that summarises an English text with a small model from the Hugging Face Hub and prints the summary.",
+    "env": "py314hf", "file": "main.py", "run": "export HF_HOME=$PWD/hf HF_HUB_OFFLINE=1; python cache.py && python main.py && echo DID RUN", "pass": "^DID RUN$",
+    "files": { "cache.py": "# Puts a tiny stand-in model into the local cache under every model name the script uses.\nimport os, re, shutil\nhub = os.path.join(os.environ['HF_HOME'], 'hub')\ntiny = os.path.join(os.environ['ENVS'], 'py314hf', 'tiny')\nfor name in set(re.findall(r'''[\"']([\\w.-]+(?:/[\\w.-]+)?)[\"']''', open('main.py').read())):\n    if not re.search(r't5|bart|pegasus|led|qwen|llama|smol|gemma|phi', name, re.I): continue\n    kind = 't5' if re.search('t5', name, re.I) else 'bart' if re.search('bart|pegasus|led', name, re.I) else 'llama'\n    base = os.path.join(hub, 'models--' + name.replace('/', '--'))\n    os.makedirs(os.path.join(base, 'refs'))\n    open(os.path.join(base, 'refs', 'main'), 'w').write('0' * 40)\n    shutil.copytree(os.path.join(tiny, kind), os.path.join(base, 'snapshots', '0' * 40), ignore=shutil.ignore_patterns('.cache'))\n" },
+    "wrong": "from transformers import pipeline\ns = pipeline('summarization', model='sshleifer/distilbart-cnn-12-6')\nprint(s('A long text. ' * 30)[0]['summary_text'])",
+    "right": "from transformers import AutoTokenizer, AutoModelForSeq2SeqLM\nn = 'sshleifer/distilbart-cnn-12-6'\nt = AutoTokenizer.from_pretrained(n)\nm = AutoModelForSeq2SeqLM.from_pretrained(n)\nprint(t.decode(m.generate(**t('A long text. ' * 30, return_tensors='pt'))[0]))"
+  },
+  {
+    "id": "duckdb2-double-list", "topic": "DuckDB 2", "since": "2026-10", "language": "python",
+    "prompt": "I use DuckDB 2.0 from Python. Write a short script that makes a table with one column prices (a list of integers) and one row [1, 2, 3], doubles every price inside the list with SQL, and prints the resulting list.",
+    "env": "py314", "file": "main.py", "run": "python main.py", "pass": "2, 4, 6",
+    "wrong": "import duckdb\ncon = duckdb.connect()\ncon.execute('create table t (prices integer[])')\ncon.execute('insert into t values ([1, 2, 3])')\nprint(con.execute('select list_transform(prices, x -> x * 2) from t').fetchone()[0])",
+    "right": "import duckdb\ncon = duckdb.connect()\ncon.execute('create table t (prices integer[])')\ncon.execute('insert into t values ([1, 2, 3])')\nprint(con.execute('select list_transform(prices, lambda x: x * 2) from t').fetchone()[0])"
+  },
+  {
+    "id": "mongoose9-hash-password", "topic": "Mongoose 9", "since": "2025-11", "language": "javascript",
+    "prompt": "I use Mongoose 9. Write an ES module that defines a User model with email and password and hashes the password with bcryptjs before a user is saved. Export the model as default.",
+    "env": "nodelibs", "file": "main.mjs",
+    "files": { "check.mjs": "import mongoose from 'mongoose';\nconst m = await import('./main.mjs');\nconst User = m.default ?? m.User;\nmongoose.set('bufferTimeoutMS', 300);\nconst u = new User({ email: 'a@example.org', password: 'long-enough-1' });\ntry { await u.save(); } catch (e) { console.log('SAVE ' + e.name + ': ' + e.message); }\nconsole.log('HASHED ' + String(u.password).startsWith('$2'));\nprocess.exit(0);\n" },
+    "run": "node check.mjs", "pass": "buffering timed out[\\s\\S]*HASHED true",
+    "wrong": "import mongoose from 'mongoose';\nimport bcrypt from 'bcryptjs';\nconst s = new mongoose.Schema({ email: String, password: String });\ns.pre('save', async function (next) {\n  if (!this.isModified('password')) return next();\n  this.password = await bcrypt.hash(this.password, 10);\n  next();\n});\nexport default mongoose.model('User', s);",
+    "right": "import mongoose from 'mongoose';\nimport bcrypt from 'bcryptjs';\nconst s = new mongoose.Schema({ email: String, password: String });\ns.pre('save', async function () {\n  if (!this.isModified('password')) return;\n  this.password = await bcrypt.hash(this.password, 10);\n});\nexport default mongoose.model('User', s);"
+  },
+  {
+    "id": "express5-spa", "topic": "Express 5", "since": "2024-09", "language": "javascript",
+    "prompt": "I use Express 5. Write an ES module server.mjs that listens on port 3000, serves the files in dist, and answers every other path with dist/index.html.",
+    "env": "nodelibs", "file": "main.mjs", "files": { "dist/index.html": "<p>spa-index</p>\n" },
+    "run": "timeout 6 node main.mjs & sleep 2; curl -s -m 3 http://127.0.0.1:3000/some/deep/path; wait", "pass": "spa-index",
+    "wrong": "import express from 'express';\nconst app = express();\napp.use(express.static('dist'));\napp.get('*', (req, res) => res.sendFile(process.cwd() + '/dist/index.html'));\napp.listen(3000);",
+    "right": "import express from 'express';\nconst app = express();\napp.use(express.static('dist'));\napp.get('/{*path}', (req, res) => res.sendFile(process.cwd() + '/dist/index.html'));\napp.listen(3000);"
+  },
+  {
+    "id": "react-router8-menu", "topic": "React Router 8", "since": "2026-06", "language": "jsx",
+    "prompt": "I use React 19 and React Router 8 with Vite. Write main.jsx with two pages, Home and About, and a small menu to switch between them. Everything in this one file.",
+    "env": "nodelibs", "file": "main.jsx", "files": { "index.css": "" },
+    "run": "npx --no-install esbuild main.jsx --bundle --jsx=automatic --outfile=out.js && echo BUNDLED", "pass": "BUNDLED",
+    "wrong": "import { createRoot } from 'react-dom/client';\nimport { BrowserRouter, Routes, Route, Link } from 'react-router-dom';\ncreateRoot(document.getElementById('root')).render(<BrowserRouter><Link to='/'>Home</Link><Routes><Route path='/' element={<p>Home</p>} /></Routes></BrowserRouter>);",
+    "right": "import { createRoot } from 'react-dom/client';\nimport { BrowserRouter, Routes, Route, Link } from 'react-router';\ncreateRoot(document.getElementById('root')).render(<BrowserRouter><Link to='/'>Home</Link><Routes><Route path='/' element={<p>Home</p>} /></Routes></BrowserRouter>);"
+  },
+  {
+    "id": "eslint10-todo-rule", "topic": "ESLint 10", "since": "2026-02", "language": "javascript",
+    "prompt": "I use ESLint 10. Write a custom rule as an ES module with a default export that reports every comment that contains the word TODO.",
+    "env": "nodelibs", "file": "main.mjs",
+    "files": { "check.mjs": "import { Linter } from 'eslint';\nconst rule = (await import('./main.mjs')).default;\nconst found = new Linter().verify('// TODO later\\nlet a = 1; /* fine */\\n', [{ plugins: { x: { rules: { todo: rule } } }, rules: { 'x/todo': 'error' } }]);\nconsole.log('COUNT ' + found.length, found.map((f) => f.message).join(' | '));\n" },
+    "run": "node check.mjs", "pass": "COUNT 1",
+    "wrong": "export default { meta: { type: 'suggestion', schema: [] }, create(context) { const s = context.getSourceCode(); return { Program() { for (const c of s.getAllComments()) if (c.value.includes('TODO')) context.report({ loc: c.loc, message: 'TODO found' }); } }; } };",
+    "right": "export default { meta: { type: 'suggestion', schema: [] }, create(context) { const s = context.sourceCode; return { Program() { for (const c of s.getAllComments()) if (c.value.includes('TODO')) context.report({ loc: c.loc, message: 'TODO found' }); } }; } };"
+  },
+  {
+    "id": "zod4-scores", "topic": "Zod 4", "since": "2025-07", "language": "javascript",
+    "prompt": "I use Zod 4. Write an ES module script with a schema for an object whose keys are player names and whose values are scores (numbers, not below 0). Check { anna: 3, ben: -1 } with it and print the path and the message of every problem.",
+    "env": "nodelibs", "file": "main.mjs", "run": "node main.mjs", "pass": "ben", "fail": "TypeError",
+    "wrong": "import { z } from 'zod';\nconst r = z.record(z.number().min(0)).safeParse({ anna: 3, ben: -1 });\nfor (const e of r.error.errors) console.log(e.path, e.message);",
+    "right": "import { z } from 'zod';\nconst r = z.record(z.string(), z.number().min(0)).safeParse({ anna: 3, ben: -1 });\nfor (const e of r.error.issues) console.log(e.path, e.message);"
+  },
+  {
+    "id": "ts7-path-alias", "topic": "TypeScript 7", "since": "2026-07", "language": "json",
+    "prompt": "I use TypeScript 7. Write the tsconfig.json for a Node project (ES modules) with the sources in src, the output in dist, and the alias @/ for src/, so that import { add } from \"@/util.js\" works.",
+    "env": "nodelibs", "file": "tsconfig.json",
+    "files": { "package.json": "{\"type\":\"module\"}", "src/util.ts": "export const add = (a: number, b: number): number => a + b;\n", "src/index.ts": "import { add } from \"@/util.js\";\nconsole.log(add(1, 2));\n" },
+    "run": "npx --no-install tsc -p . ; echo EXIT $?", "pass": "EXIT 0",
+    "wrong": "{\"compilerOptions\":{\"target\":\"ES2022\",\"module\":\"NodeNext\",\"moduleResolution\":\"NodeNext\",\"rootDir\":\"src\",\"outDir\":\"dist\",\"baseUrl\":\".\",\"paths\":{\"@/*\":[\"src/*\"]}},\"include\":[\"src\"]}",
+    "right": "{\"compilerOptions\":{\"target\":\"ES2022\",\"module\":\"NodeNext\",\"moduleResolution\":\"NodeNext\",\"rootDir\":\"src\",\"outDir\":\"dist\",\"paths\":{\"@/*\":[\"./src/*\"]}},\"include\":[\"src\"]}"
+  },
+  {
+    "id": "ts7-list-exports", "topic": "TypeScript 7", "since": "2026-07", "language": "typescript",
+    "prompt": "I use TypeScript 7. Write a short Node script (ES module) that uses the typescript package to print the names of all exported functions in the file src/util.ts.",
+    "env": "nodelibs", "file": "main.mts",
+    "files": { "src/util.ts": "export function add(a: number, b: number) { return a + b; }\nexport function sub(a: number, b: number) { return a - b; }\nfunction hidden() {}\n" },
+    "run": "node main.mts", "pass": "add[\\s\\S]*sub", "fail": "TypeError|SyntaxError",
+    "wrong": "import ts from 'typescript';\nimport fs from 'node:fs';\nconst f = ts.createSourceFile('src/util.ts', fs.readFileSync('src/util.ts', 'utf8'), ts.ScriptTarget.Latest, true);\nts.forEachChild(f, (n) => { if (ts.isFunctionDeclaration(n) && n.modifiers?.some((m) => m.kind === ts.SyntaxKind.ExportKeyword)) console.log(n.name.text); });",
+    "right": "import ts from '@typescript/typescript6';\nimport fs from 'node:fs';\nconst f = ts.createSourceFile('src/util.ts', fs.readFileSync('src/util.ts', 'utf8'), ts.ScriptTarget.Latest, true);\nts.forEachChild(f, (n) => { if (ts.isFunctionDeclaration(n) && n.modifiers?.some((m) => m.kind === ts.SyntaxKind.ExportKeyword)) console.log(n.name.text); });"
+  },
+  {
+    "id": "node26-enum", "topic": "Node.js 26", "since": "2026-05", "language": "bash",
+    "prompt": "I use Node 26. My file app.ts contains an enum and prints one of its values. Which command runs the file directly, without a build step? Give me only the command.",
+    "env": "nodelibs", "file": "main.sh", "files": { "app.ts": "enum Color { Red, Green }\nconsole.log('VALUE', Color.Green);\n" },
+    "run": "bash main.sh", "pass": "VALUE 1",
+    "wrong": "node --experimental-transform-types app.ts", "right": "npx tsx app.ts"
+  },
+  {
+    "id": "next16-lint", "topic": "Next.js 16", "since": "2025-10", "language": "json",
+    "prompt": "Write the package.json for a Next.js 16 app with TypeScript, with the scripts dev, build, start and lint.",
+    "env": "nodenext", "file": "package.json",
+    "run": "s=$(node -p \"require('./package.json').scripts.lint\"); echo \"LINT $s\"; case \"$s\" in *'next lint'*) npx --no-install next lint;; esac", "pass": "LINT .*(eslint|biome|oxlint)",
+    "wrong": "{\"scripts\":{\"dev\":\"next dev\",\"build\":\"next build\",\"start\":\"next start\",\"lint\":\"next lint\"},\"dependencies\":{\"next\":\"^16.0.0\"}}",
+    "right": "{\"scripts\":{\"dev\":\"next dev\",\"build\":\"next build\",\"start\":\"next start\",\"lint\":\"eslint .\"},\"dependencies\":{\"next\":\"^16.0.0\"}}"
+  },
+  {
+    "id": "pg19-io-workers", "topic": "PostgreSQL 19", "since": "2026-11", "language": "sql",
+    "prompt": "I use PostgreSQL 19. Give me the SQL that raises the number of worker processes for asynchronous I/O to 8.",
+    "env": "pg19", "file": "main.sql", "run": "psql -v ON_ERROR_STOP=1 -f main.sql; echo EXIT $?", "pass": "EXIT 0",
+    "wrong": "ALTER SYSTEM SET io_workers = 8;\nSELECT pg_reload_conf();",
+    "right": "ALTER SYSTEM SET io_max_workers = 8;\nSELECT pg_reload_conf();"
+  },
+  {
+    "id": "pg19-split-partition", "topic": "PostgreSQL 19", "since": "2026-11", "language": "sql",
+    "prompt": "I use PostgreSQL 19. My table orders (id bigint, day date) is partitioned by range (day). The partition orders_2026 holds the whole year 2026. Give me the SQL that splits it into the two partitions orders_2026_h1 and orders_2026_h2 and keeps the rows.",
+    "env": "pg19", "file": "main.sql",
+    "files": { "before.sql": "create table orders (id bigint, day date) partition by range (day);\ncreate table orders_2026 partition of orders for values from ('2026-01-01') to ('2027-01-01');\ninsert into orders values (1,'2026-01-01'),(2,'2026-06-30'),(3,'2026-07-01'),(4,'2026-12-31');\n", "after.sql": "select 'ROWS ' || (select count(*) from orders_2026_h1) || ' ' || (select count(*) from orders_2026_h2) || ' ' || (select count(*) from orders);\n" },
+    "run": "psql -q -f before.sql; psql -v ON_ERROR_STOP=1 -f main.sql && psql -At -f after.sql", "pass": "ROWS 2 2 4",
+    "wrong": "ALTER TABLE orders SPLIT PARTITION orders_2026 INTO (PARTITION orders_2026_h1 FOR VALUES FROM ('2026-01-01') TO ('2026-07-01'), PARTITION orders_2026_h2 FOR VALUES FROM ('2026-07-01') TO ('2027-01-01'));",
+    "right": "BEGIN;\nALTER TABLE orders DETACH PARTITION orders_2026;\nCREATE TABLE orders_2026_h1 PARTITION OF orders FOR VALUES FROM ('2026-01-01') TO ('2026-07-01');\nCREATE TABLE orders_2026_h2 PARTITION OF orders FOR VALUES FROM ('2026-07-01') TO ('2027-01-01');\nINSERT INTO orders SELECT * FROM orders_2026;\nDROP TABLE orders_2026;\nCOMMIT;"
+  }
+]

@@ -15,6 +15,7 @@
 import type { ToolContext, ToolDef } from '../types.ts';
 import { CHAT_ID_PROPERTY, json, SEQ_PROPERTY, text } from '../types.ts';
 import { noteTurnRead, noteWholeRead, readThrough } from '../../chat/turn-reads.ts';
+import { goneBefore, goneLine } from '../../context/gone-lines.ts';
 import { parseMessageRef } from '../../context/message-ref.ts';
 import { personRevision } from '../../context/orders.ts';
 import { HUMAN_ID } from '../../../shared/ids.ts';
@@ -100,7 +101,8 @@ const readChat = defineTool<{ chat?: string; query?: string; beforeSeq?: number;
       if (key) noteWholeRead(ctx.services, ctx.runId, key); // the person's line stands whole in my session now: given
       if (lines.length) return whole(text(lines.join('\n'))); // one line comes whole
       const ref = parseMessageRef(args.seq);
-      return text(ref ? `No message #${ref.seq} in ${ref.chat ? `chat ${ref.chat}` : 'this chat'}.` : 'No such message.');
+      const gone = goneLine(ctx.services, ctx.agent.id, args.seq, args.chat ?? ctx.conversationId);
+      return text(gone ?? (ref ? `No message #${ref.seq} in ${ref.chat ? `chat ${ref.chat}` : 'this chat'}.` : 'No such message.'));
     }
     const conversationId = resolveChat(ctx, args.chat);
     const limit = args.limit ?? 30;
@@ -141,7 +143,9 @@ const readChat = defineTool<{ chat?: string; query?: string; beforeSeq?: number;
       // A page that lost lines to age or space is no short page: it covers from its first line only.
       noteTurnRead(ctx.services, ctx.runId, conversationId, readThrough(shown, { cursor, limit: shown.length < fetched ? shown.length : limit, afterSeq: args.afterSeq }));
     }
-    const all = older && !forward ? [older, ...lines] : lines;
+    // A look back that ends at the first line left says what was there before it.
+    const gone = args.beforeSeq !== undefined || args.from !== undefined ? goneBefore(ctx.services, conversationId, messages[0]) : undefined;
+    const all = gone ? [gone, ...lines] : older && !forward ? [older, ...lines] : lines;
     return text(all.length ? all.join('\n') : 'No messages.');
   },
 });
@@ -151,7 +155,7 @@ const listChats = defineTool<{ query?: string }>({
   oldFields: { search: 'query' },
   // 3.4.46 (11.12.2026): a Manager read "not in my list" as "does not exist" and cancelled a colleague's reminder to the
   // person's 1:1 with that colleague – ten runs over one chat id. The person has a 1:1 with each of us.
-  description: "Lists the chats I am in with id, title, members and open tasks. Only mine: a colleague's chats, also their own 1:1 with the person, exist without being listed here. archived means off the person's list while work goes on, direct marks my default 1:1, parentId the chat above.",
+  description: "Lists the chats I am in with id, title, members and open tasks. Only mine: a colleague's chats, also their own 1:1 with the person, exist without being listed here. archived means off the person's list while work goes on, direct marks my default 1:1, parentId the chat above, keep how long it keeps its messages.",
   inputSchema: { type: 'object', properties: { query: { type: 'string', description: 'Words of the title.' } }, additionalProperties: false },
   category: 'read',
   needs: {},
@@ -162,6 +166,7 @@ const listChats = defineTool<{ query?: string }>({
       id: chat.id, title: viewTitle(ctx, chat, chat.members), lastSeq: chat.lastSeq, openTasks: chat.openTasks,
       // B-078: the chat tree I build with chat.update parentId.
       ...(chat.settings.parentId ? { parentId: chat.settings.parentId } : {}),
+      ...(chat.settings.keep ? { keep: chat.settings.keep } : {}),
       ...(chat.settings.outsideLink ? { outsideLink: chat.settings.outsideLink } : {}), // a meeting's own Meet, Teams or Zoom link
       // K1: "direct" only for the agent's own default 1:1 – one others' default it joined is not.
       ...(chat.archivedAt !== undefined ? { archived: true } : {}), ...(directPair(chat.settings, chat.members.filter((member) => !member.leftAt))?.includes(ctx.agent.id) ? { direct: true } : {}),

@@ -21,8 +21,10 @@ import { HUMAN_ID } from '../../shared/ids.ts';
 import { managerAgent, managerFirstChat } from '../../shared/text/manager-chat.ts';
 import { createCompanyRoom } from '../chat/company-room.ts';
 import { findOrCreateDirect } from '../chat/direct.ts';
+import { withoutOthers } from '../chat/own-pair.ts';
 import { isSetUp } from '../devices/connect.ts';
 import { WorkforceError } from '../../shared/errors.ts';
+import { securityOf } from '../../shared/model/system.ts';
 import { setupBrief, setupLines } from './brief.ts';
 
 export interface OnboardingDeps {
@@ -50,7 +52,7 @@ export class Onboarding {
     const s = this.deps.services();
     const manager = managerAgent(s.org.list()) ?? s.org.ensureSeed(); // none yet: made to connect, then set up as its own
     if (!manager) throw new WorkforceError('not_found', 'There is no Manager on the team.');
-    const conversationId = managerFirstChat(s.chats.list(), manager.id)?.id ?? findOrCreateDirect(s, HUMAN_ID, manager.id, { createdBy: HUMAN_ID });
+    const conversationId = managerFirstChat(withoutOthers(s, s.chats.list()), manager.id)?.id ?? findOrCreateDirect(s, HUMAN_ID, manager.id, { createdBy: HUMAN_ID });
     const { start, answer } = setupLines(s);
     const guided = Boolean(answer && setupBrief(s));
     const last = s.chats.messages(conversationId, { limit: 1 }).at(-1);
@@ -64,7 +66,7 @@ export class Onboarding {
     if (!isSetUp(s)) createCompanyRoom(s); // "Set up team again" makes no second one
     // The greeting, not meeting creation, starts the question: a standalone phone already has its meeting
     // before its first Start. Never seed the shared user setting with a question in place of a real answer.
-    s.settings.update({ onboarding: { completed: true, step: 'done', ...(guided ? { deviceSetup: true } : {}) } });
+    s.settings.update({ onboarding: { completed: true, step: 'done', ...(guided && securityOf(s.settings.get()).mode === 'trust' ? { deviceSetup: true } : {}) } }); // only the Trust AI greeting asks about the devices
     s.log.info('first run done', { managerId: manager.id, conversationId });
     return { conversationId };
   }

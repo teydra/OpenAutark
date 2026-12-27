@@ -1,0 +1,14 @@
+{
+  "shows": "Broken JSON: nothing in it counts, and the store does not list the folder.",
+  "name": "garden",
+  "read": {
+    "title": "Garden",
+    "dashboard": true,
+    "program": false,
+    "internet": false
+  },
+  "files": 2,
+  "bytes": 94,
+  "hash": "ee7f31082b6e732be2bee53ed365257cbecb9a20320e808210d4bbdb6a27a770",
+  "refused": "is not valid JSON"
+}

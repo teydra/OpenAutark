@@ -27,6 +27,10 @@ import { ceoReads } from '../devices/sync/co-ceo.ts';
 import { links, onEmployeePc, ownRow, rowPerson, syncedFrom } from '../devices/sync/home.ts';
 import { deviceRow } from '../numbers/store.ts';
 import { membership } from '../people/access.ts';
+import { invited } from '../chat/own-pair.ts';
+import { HUMAN_ID } from '../../shared/ids.ts';
+import { isMeeting, isRestricted } from '../../shared/model/meeting.ts';
+import { OWNER_ALIAS } from '../../shared/model/people.ts';
 import { audioEpoch, audioLegs } from '../../shared/model/call-audio.ts';
 import { ownerHere, ownLeg } from './live/call-people.ts';
 import { isRoomChat as isRoom, personMayJoin } from './live/calls-chat.ts';
@@ -47,13 +51,22 @@ export function otherPerson(s: Pick<RuntimeServices, 'db'>, pc: string): boolean
 /**
  * Whether the person of the PC `pc` may take part in a call of this chat: always this PC's own; a member of the company in their
  * chats and in a room (it adds them, calls-chat.ts personMayJoin); another CEO in the chats they read (co-ceo.ts) and in a room.
+ * An invite-only meeting: invited people only, on their own PCs as on every other.
  */
 export function takesPart(s: Pick<RuntimeServices, 'db' | 'chats'>, conversationId: string, pc: string | undefined): boolean {
   if (!pc || pc === thisPc(s)) return true;
   const link = quiet(() => links(s.db).find(({ record }) => record.id === pc)?.link, undefined);
   if (link?.kind === 'employee') return quiet(() => membership(s.db, link.personId, conversationId), undefined) !== undefined || personMayJoin(s, conversationId, link.personId) === undefined;
-  if (link?.kind === 'employer' || ownRow(s.db, pc)) return true;
-  const person = rowPerson(s.db, pc);
+  const chat = quiet(() => s.chats.get(conversationId), undefined);
+  const restricted = !!chat && isRestricted(chat.settings);
+  if (link?.kind === 'employer') {
+    if (!restricted) return true;
+    // This PC is a member's seat: `human` here is the member, so the company's CEO has to be in by their own row.
+    const ref = rowPerson(s.db, pc);
+    const them = ref && ref !== HUMAN_ID ? ref : OWNER_ALIAS;
+    return quiet(() => s.chats.members(conversationId), []).some((member) => member.memberId === them && member.leftAt === undefined);
+  }
+  if (ownRow(s.db, pc)) return !restricted || invited(s, chat.settings, quiet(() => s.chats.members(conversationId), []));  const person = rowPerson(s.db, pc);
   return person !== undefined && (isRoom(s, conversationId) || ceoReads(s.db, person, conversationId));
 }
 
@@ -77,10 +90,13 @@ export function notedHere(s: Pick<RuntimeServices, 'db'>, message: Message): Ret
   return { ...noted, device: { ...noted.device, personId: personOfPc({ id: pc, user: deviceRow(s.db, 'id', pc)?.user }) } };
 }
 
-/** Whether a note does something to the call of `record`: a leave or a recording of a leg that is in it, a join of who may take part. */
+/** The PC `pc` left the company (a PC without a link here did not). */
+export const pcLeft = (s: Pick<RuntimeServices, 'db'>, pc: string | undefined): boolean => pc !== undefined && deviceRow(s.db, 'id', pc)?.removedAt !== undefined;
+
+/** Whether a note does something to the call of `record`: a leave or a recording of a leg that is in it, a join of who may take part – by a PC of the company: a join from before its PC left can come here late (5.1.33). */
 export function noteCounts(s: Pick<RuntimeServices, 'db' | 'chats'>, conversationId: string, record: CallRecord | undefined, noted: NonNullable<ReturnType<typeof notedDevice>>): boolean {
   if (!record) return false;
-  return callMember(record, callHolder(noted.device)) || (!noted.left && !noted.recording && takesPart(s, conversationId, noted.device.pc));
+  return callMember(record, callHolder(noted.device)) || (!noted.left && !noted.recording && takesPart(s, conversationId, noted.device.pc) && !pcLeft(s, noted.device.pc));
 }
 
 /** The running call `callId` of the chat as this PC reads it, else undefined. */
@@ -112,6 +128,9 @@ function liveHere(log: LiveLegs, conversationId: string, callId: string, who: st
   return log.live(conversationId, callId, who.slice(who.indexOf('/device:') + '/device:'.length));
 }
 
+/** A company room or a restricted meeting: every two legs in its call see and hear each other. */
+const meets = (s: RuntimeServices, conversationId: string): boolean => quiet(() => isMeeting(s.chats.get(conversationId)?.settings ?? {}), false);
+
 /**
  * Whether the leg `deviceKey` of this PC and `device` talk to each other: an agent's picture with every device that can show it, in any
  * kind of call; else in a room every two legs, in a call this PC's window and the PC windows of the other people.
@@ -130,7 +149,7 @@ export function callPeers(s: RuntimeServices, conversationId: string, callId: st
   if (!record || !callMember(record, me) || !liveHere(log, conversationId, callId, me)) return { me, audio: false, epoch: 0, peers: [] }; // no row, no sound: the device keeps its mic and playback off
   const sound = new Set([...audioLegs(record), ...pictureLegs(record).map(callHolder)]); // what a picture plays is always heard
   const heard = { me, audio: sound.has(me), epoch: audioEpoch(record) };
-  const room = isRoom(s, conversationId);
+  const room = meets(s, conversationId);
   const owner = ownerHere(s);
   const peers = new Map<string, CallPeer>();
   for (const device of [...callDevices(record), ...pictureLegs(record)]) {
@@ -215,7 +234,7 @@ export function servePeer(s: RuntimeServices, params: unknown, from: string, log
   const data = o.op === 'signal' ? callSignal(o.data) : undefined;
   if (!data || typeof o.from !== 'string' || typeof o.to !== 'string' || !o.from.startsWith(`${from}/`)) throw new WorkforceError('bad_request', 'Not a call signal for this PC.');
   const pictures = [o.from, o.to].filter((id) => pictureAgent({ participant: id.slice(id.indexOf('/') + 1) })).length;
-  if (pictures || isRoom(s, o.conversationId)) {
+  if (pictures || meets(s, o.conversationId)) {
     const devices = [...callDevices(record), ...pictureLegs(record)].filter(roomLeg);
     if (!pc || pictures > 1 || !o.to.startsWith(`${pc}/`) || o.from === o.to || !devices.some((device) => callHolder(device) === o.from) || !devices.some((device) => callHolder(device) === o.to) || !liveHere(log, o.conversationId, o.callId, o.to)) throw new WorkforceError('forbidden', 'Both devices must be in the running call.');
   } else if (o.to !== callHolder({ ...(pc ? { pc } : {}), participant: 'device:pc' })) {

@@ -23,6 +23,8 @@ export interface RingPersonRequest {
   why: string;
   say?: string;
   person?: string;
+  /** With `person` human: another CEO than this PC's, by user number. The ring goes to their devices. */
+  ceo?: number;
   devices: 'all' | 'auto' | string[];
   alert: RingAlert;
   /** chat.call volume (0–100) and vibrate; not a decision of RingPolicy – passed on to the ring. */
@@ -97,7 +99,7 @@ function queueRing(services: RuntimeServices, rings: Rings, request: RingPersonR
 export async function ringPerson(services: RuntimeServices, rings: Rings, request: RingPersonRequest, targets?: RingTarget[]): Promise<ChatCallResult> {
   const here = whileHere(services.db);
   // A direct call never joins another chat's ring or knocks in a group (which would expose its reason).
-  const world = request.person ? { targets: targets ?? await ringTargets(services, request.person) } : await ringWorld(services, rings, targets);
+  const world = request.person ? { targets: targets ?? await ringTargets(services, request.person, request.ceo) } : await ringWorld(services, rings, targets);
   if (here.aborted) return { callId: '', state: 'refused', ringing: [], skipped: [], note: NO_CALLS_HERE }; // the removal came in the wait
   const plan = planRing({ agentId: request.agentId, devices: request.devices, alert: request.alert }, world);
   const base = { ringing: plan.devices, skipped: plan.skipped };
@@ -127,7 +129,7 @@ export async function ringPerson(services: RuntimeServices, rings: Rings, reques
     case 'ring': {
       const rung = await rings.ring({
         conversationId: request.conversationId, agentId: request.agentId, why: request.why, ...(request.say ? { say: request.say } : {}),
-        devices: plan.devices, colleague: Boolean(request.person && request.person !== HUMAN_ID), alert: request.alert, ...(request.volume !== undefined ? { volume: request.volume } : {}), ...(request.vibrate !== undefined ? { vibrate: request.vibrate } : {}), everyPhone: request.devices === 'auto' || (request.devices === 'all' && request.person === HUMAN_ID),
+        devices: plan.devices, colleague: request.ceo !== undefined || Boolean(request.person && request.person !== HUMAN_ID), ...(request.ceo !== undefined ? { user: request.ceo } : {}), alert: request.alert, ...(request.volume !== undefined ? { volume: request.volume } : {}), ...(request.vibrate !== undefined ? { vibrate: request.vibrate } : {}), everyPhone: request.devices === 'auto' || (request.devices === 'all' && request.person === HUMAN_ID),
       });
       return { callId: rung.callId, state: 'ringing', ...base, until: rung.until, note: '' };
     }

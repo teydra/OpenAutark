@@ -3,8 +3,7 @@
 // environment (connect.ts, env-keys.ts – read in-process when needed, never stored); detection and
 // adoption (adoption.ts; removed detected logins stay dismissed until "Add again", dismissed.ts),
 // official-CLI login/logout (sign-in.ts – Copilot CLI and Kimi Code in a terminal window), limits, candidates per
-// engine and model, usage and turn-reported states.
-// CLI launch/detection share ACP probes (acp-plans.ts); banked resets and endpoint tests are separate services.
+// engine and model, usage and turn-reported states. CLI launch/detection share ACP probes (acp-plans.ts); banked resets and endpoint tests are separate services.
 // Every CLI the service starts (scan, sign-ins) runs in the empty engine folder, never the process cwd;
 // Copilot CLI's sign-in window, an agent itself, in a new folder below temp each time (sign-in.ts).
 // Plan readings stay current through its AccountMonitor (monitor.ts), whose serial queue runs every check.
@@ -20,7 +19,7 @@
 // 07.12.2026: what a check leaves on the account, its reason too, is check-result.ts; a Codex/Claude Code plan whose program
 // is not here (it came by device sync) gets it installed in the background (cli-installs.ts).
 // B-091: a check that finds a working Codex/Claude Code plan signed out reports it like a turn would (failure.ts
-// reportSignedOut → the sign-in work, relogin.ts); login/add `away` and loginCode let the person finish it on the phone.
+// reportSignedOut → the sign-in work, relogin.ts); login/add `away` and loginCode let the person finish it on the phone, cancelLogin ends it.
 // CLI homes are PC-local and shared across companies; sign-out is shared and twin rows merge (twins.ts).
 // 23.12.2026: the person's own Remove of a plan takes it from all their companies and PCs (removed-logins.ts).
 // Owns: the accounts table (via AccountRepo) and account.upserted / account.removed / usage.updated.
@@ -41,7 +40,7 @@ import type { SignInOptions, SignInStart } from './sign-in-flows.ts';
 import { envKey } from './env-keys.ts';
 import { connection, handleId, vaultId } from './connect.ts';
 import { DismissedLogins, serverKey } from './dismissed.ts';
-import { RemovedLogins, type RemovedLogin } from './removed-logins.ts';
+import { RemovedLogins, type RemovedLogin, type RemovedRow } from './removed-logins.ts';
 import { ProviderFile } from './provider-file.ts';
 import { keyFitsPlan } from '../../shared/model/providers-connect.ts';
 import { Adoption, CLI_PROVIDERS, type HomeOffer, type OtherPcs } from './adoption.ts';
@@ -177,8 +176,8 @@ export class AccountServiceImpl implements AccountServiceContract {
 
   /** The plans this person removed, for their other PCs, and what those say of theirs (remote/plan-offers.ts). */
   removedPlans(): RemovedLogin[] { return this.removed.list(); }
-
-  takeRemoved(logins: readonly RemovedLogin[]): Promise<boolean> { return this.removed.hear(logins); }
+  removedRows(): RemovedRow[] { return this.removed.rows.said(); }
+  takeRemoved(logins: readonly RemovedLogin[], rows?: readonly RemovedRow[]): Promise<boolean> { return this.removed.hear(logins, rows); }
 
   /** This PC's plan logins on offer in this company, for the person's other PCs (remote/plan-offers.ts). */
   ownOffers(): Promise<HomeOffer[]> { return this.adoption.own(); }
@@ -310,9 +309,10 @@ export class AccountServiceImpl implements AccountServiceContract {
   async loginCode(id: string, code: string, device?: string): Promise<{ ok: boolean }> { this.require(id); return this.signIns.code(id, code, device); }
   async loginReturn(id: string, query: string, device?: string): Promise<{ ok: boolean }> { this.require(id); return this.signIns.returned(id, query, device); }
   pendingLogin(device: string): ({ id: string; url: string } & AwaySignIn) | undefined { return this.signIns.pending(device); }
+  async cancelLogin(id: string, device?: string): Promise<{ ended: boolean }> { this.require(id); return this.signIns.leave(id, device); } // 3.1.93: that sheet was closed; the account stays
 
   /**
-   * Signs out through the CLI (Codex, Claude Code); ACP plans have none Workforce could start. A home of its own is the
+   * Signs out through the CLI (Codex, Claude Code), or without it here (sign-in.ts); ACP plans have none Workforce could start. A home of its own is the
    * login's on this PC, so this signs it out for every company using it; it stays signed out: no login from a linked PC comes back.
    * One another person may run too, or that may be another plan's, stays signed in: only this company's account leaves it, for a home of its own.
    */
@@ -349,7 +349,7 @@ export class AccountServiceImpl implements AccountServiceContract {
 
   /** `twinOf`: the row that stays for this login (twins.ts) – no linked PC loses its row. */
   private forget(account: Account, { twinOf, synced }: { twinOf?: string; synced?: boolean } = {}): void {
-    this.resets.forget(account.id);
+    this.resets.forget(account.id); if (synced) this.removed.taken(account); // before the row goes: it still says which home it ran on
     this.repo.remove(account.id); if (!synced && !twinOf) noteRemoved(this.deps, account.id);
     // detection must not add it back; a twin's login is the kept row's
     this.dismissed.addAccount(this.homes.itself(account), twinOf ? undefined : { who: () => planWho(account, this.env(), this.deps.homeDir), everywhere: !synced });
@@ -400,7 +400,7 @@ export class AccountServiceImpl implements AccountServiceContract {
     const fresh = this.require(id);
     if (result.state === 'needs_login' && this.retake(fresh)) return fresh; // the default home's newer login, checked next
     this.installs.follow(fresh, result);
-    const next = this.readings.after(fresh, result, background, this.now());
+    const next = this.readings.after(fresh, result.missing && signedOut.has(this.deps.db, fresh) ? { ...result, state: 'needs_login' } : result, background, this.now()); // no program here to say it: the person's sign-out stands
     if (!next) return fresh;
     const saved = this.save(next);
     if (result.state === 'ok') signedOut.clear(this.deps.db, saved); // a login works here again: the sign-out mark ends

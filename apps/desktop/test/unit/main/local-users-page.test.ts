@@ -42,7 +42,8 @@ const home: PickerResult = { view: 'home', name: 'Dee', companies: [] };
 function picker() {
   const body = new Part('body');
   const browser = new EventTarget();
-  Object.assign(globalThis, { document: { body, head: new Part('head'), createElement: (tag: string) => new Part(tag) }, window: browser });
+  const head = new Part('head');
+  Object.assign(globalThis, { __LOADER_CSS__: '.movement {}', document: { body, head, createElement: (tag: string) => new Part(tag) }, window: browser });
   const calls: { action: PickerAction; answer: (r: PickerResult) => void; fail: () => void }[] = [];
   mountLocalUsers(action => new Promise<PickerResult>((answer, fail) => calls.push({ action, answer, fail: () => fail(new Error('private details')) })));
   const next = (op: PickerAction['op']) => {
@@ -67,7 +68,7 @@ function picker() {
     return field;
   }
   return {
-    body, next, click, button, type, reply,
+    body, head, next, click, button, type, reply,
     quiet() { assert.equal(calls.length, 0); },
     focus() { browser.dispatchEvent(new Event('focus')); },
     back() { browser.dispatchEvent(Object.assign(new Event('keydown'), { key: 'Escape' })); },
@@ -84,6 +85,7 @@ test('while something runs the page shows the one loading sign, beside its words
   const p = picker();
   const signs = () => p.body.all().filter(el => el.innerHTML).map(el => [el.innerHTML, el.ariaLabel]);
   assert.deepEqual(signs(), [[loaderHtml(28), 'Loading']]);
+  assert.match(p.head.text, /\.movement \{\}/, "the build's loader.css stands in the page, or the sign has no shape");
   await p.reply('list', list);
   assert.deepEqual(signs(), [], 'gone with the answer');
   p.click('Add another user');

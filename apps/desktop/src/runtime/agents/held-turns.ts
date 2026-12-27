@@ -18,6 +18,7 @@ import type { Message } from '../../shared/model/chat.ts';
 import { isPaused } from '../../shared/model/tasks.ts';
 import { heldOf, type HeldTurn } from '../../shared/model/held-turn.ts';
 import type { RuntimeServices } from '../contracts.ts';
+import '../contracts/numbers.ts';
 import type { Wake } from '../contracts/wakes.ts';
 import { findOrCreateDirect } from '../chat/direct.ts';
 import { homeElsewhere } from '../devices/sync/home.ts';
@@ -28,7 +29,7 @@ import { AUTOMATIC_REASONS, groupWakes, isStaleMessageGroup, wakeIds, type WakeG
 import { hasPerson } from './dispatch-steer.ts';
 
 const NS = 'held-lines';
-type HeldDeps = Pick<RuntimeServices, 'db' | 'chats' | 'wakes' | 'clock' | 'org' | 'tasks'> & Partial<Pick<RuntimeServices, 'log' | 'people'>>;
+type HeldDeps = Pick<RuntimeServices, 'db' | 'chats' | 'wakes' | 'clock' | 'org' | 'tasks'> & Partial<Pick<RuntimeServices, 'log' | 'people' | 'numbers'>>;
 
 /** In the chat itself; `name`: the agent. */
 export const heldText = (name: string): string => `Autark kept stopping while ${name} was working on this, so ${name} has paused it. Nothing is lost: take it up again, or write a new message here.`;

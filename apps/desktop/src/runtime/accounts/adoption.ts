@@ -66,7 +66,7 @@ export interface HomeOffer extends OwnOffer { homes: string[] }
 /** One that another PC of this person offers; `key` is that PC's own. */
 export interface DeviceOffer extends OwnOffer { device: string; name: string; on: boolean }
 export interface OtherPcs {
-  /** Throws where this company gets no offers of other PCs yet. */
+  /** Throws where this company gets no offers of other PCs: on a member's PC. */
   open(): void;
   refresh(): Promise<void>;
   list(): DeviceOffer[];

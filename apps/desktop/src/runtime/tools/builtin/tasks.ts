@@ -37,6 +37,9 @@ import { HUMAN_ID, TASK_REF } from '../../../shared/ids.ts';
 import { askProblem, type UiBlock } from '../../../shared/blocks/catalog.ts';
 import { isFinished, type Evidence, type Task, type TaskResult, type TaskWait, ownerOf } from '../../../shared/model/tasks.ts';
 import { askBackLine, droppedAsk } from '../../tasks/ask-back.ts';
+import { shutMeeting } from '../../knowledge/acl.ts';
+import { externalMemberLabel, isPluginAuthor } from '../../../shared/model/external-contacts.ts';
+import { lineOf, said } from '../../../shared/text/plugin-label.ts';
 import type { Effort } from '../../../shared/model/providers.ts';
 import { onlyMeLine, type TaskPatch } from '../../tasks/service.ts';
 import { FIELD_SCHEMA, PRIORITIES, newTaskFields, taskFields } from '../../tasks/fields.ts';
@@ -48,7 +51,7 @@ import { chatIfAny, clip, defineTool, internal } from './util.ts';
 import { REPEAT_HINT, repeatWord } from '../../../shared/model/repeat.ts';
 import { WATCH_FIELDS, watchMade, watchSource, type WhenWatch } from './tasks-watch.ts';
 import { isQuest } from '../../context/quest-text.ts';
-import { DAY_LENGTH, QUEST_TIME, answer, isPerson, keepPersonLine, personTimeRefused, questOf, receiverOf, requireTask, startedBy, timeOf, turnTask } from './tasks-util.ts';
+import { DAY_LENGTH, QUEST_TIME, answer, isPerson, keepPersonLine, personTimeRefused, questOf, receiverOf, requireTask, startedBy, timeOf, titleOf, turnTask } from './tasks-util.ts';
 import { isDayOnly } from '../../../shared/model/day-settings.ts';
 import { namesFor, nameOf } from '../../tasks/names.ts';
 import { similarOpen } from '../../tasks/related.ts';
@@ -78,8 +81,8 @@ function openAsk(ctx: ToolContext, title: string, at: { owner: string; parentId?
  * the last 7 days – answered, dropped or open in another quest. Words only: case, punctuation and spacing do not count. */
 function askedBefore(ctx: ToolContext, title: string, owner: string) {
   const words = (text: string) => text.toLowerCase().match(/[\p{L}\p{N}]+/gu)?.join(' ') ?? '';
-  const rows = ctx.services.db.all<{ id: string; title: string; status: string }>(
-    `SELECT id, title, status FROM tasks WHERE assignee_kind = 'human' AND widget IS NOT NULL AND COALESCE(assignee_id, 'human') = ? AND created_at >= ?
+  const rows = ctx.services.db.all<{ id: string; title: string; status: string; created_by: string }>(
+    `SELECT id, title, status, created_by FROM tasks WHERE assignee_kind = 'human' AND widget IS NOT NULL AND COALESCE(assignee_id, 'human') = ? AND created_at >= ?
      ORDER BY created_at DESC`, [owner, ctx.services.clock.now() - 7 * 86_400_000]);
   return rows.find((row) => words(row.title) === words(title));
 }
@@ -245,7 +248,7 @@ async function add(args: AddArgs, ctx: ToolContext) {
     const same = openAsk(ctx, args.title, { owner: to, parentId, type: widget?.type });
     if (same) return json(answer(ctx, same, { already: true }));
     const before = widget ? askedBefore(ctx, args.title, to) : undefined;
-    if (before) return failure(`Already asked: ${before.id} "${clip(before.title, 120)}" (${before.status}) – its answer or its open line there stands; I read it (tasks.list {id: "${before.id}"}) instead of asking again.`);
+    if (before) return failure(`Already asked: ${before.id} ${titleOf(before.created_by, before.title, 120)} (${before.status}) – its answer or its open line there stands; I read it (tasks.list {id: "${before.id}"}) instead of asking again.`);
   }
   if (typeof time.at === 'number' && isPerson(to)) {
     const refused = personTimeRefused(ctx, to, time.at, { quest: parentId });
@@ -256,8 +259,11 @@ async function add(args: AddArgs, ctx: ToolContext) {
   if (time.day && args.minutes !== undefined) return failure(DAY_LENGTH);
   if (givesToColleague(ctx, to) && !args.doneWhen?.trim()) return failure(GIVE_NEEDS_DONE_WHEN); // A4: the outcome travels with the work
   for (const after of args.after ?? []) requireTask(ctx, after);
+  // A split's part has no chat of its own: what it makes for an invite-only meeting stays part of that meeting.
+  const parent = ctx.split?.parentConversationId;
+  const madeIn = conversationId ?? (parent && shutMeeting(ctx.services.db, parent) ? parent : undefined);
   const task = await ctx.services.tasks.createTo({
-    ...(conversationId ? { conversationId } : {}), ...(ctx.origin ? { origin: ctx.origin } : {}), ...fields, parentId, widget, waitingOn: wait,
+    ...(madeIn ? { conversationId: madeIn } : {}), ...(ctx.origin ? { origin: ctx.origin } : {}), ...fields, parentId, widget, waitingOn: wait,
     ...(later.repeat ? { repeat: later.repeat } : {}), ...(later.watch ? { watch: later.watch } : {}), createdBy: ctx.agent.id, ...(startedBy(ctx) ? { assignedBy: startedBy(ctx) } : {}),
   }, to, to !== ctx.agent.id && !isPerson(to) && args.effort ? { route: { effort: args.effort } } : {});
   if (to === 'team') await ctx.services.tasks.placed(task.id, args.effort ? { effort: args.effort } : undefined, ctx.agent.id); // row first, owner after: my answer names the router's owner and why
@@ -266,10 +272,11 @@ async function add(args: AddArgs, ctx: ToolContext) {
   const hit = similarOpen(ctx.services, task);
   const owner = hit?.assigneeId ? namesFor(ctx.services, profileZone(ctx.services)).nameOf(hit.assigneeId) : 'unassigned';
   const made = ctx.services.tasks.get(task.id) ?? task;
+  const maker = hit && ctx.services.tasks.get(hit.id)?.createdBy;
   return json(answer(ctx, made, {
     ...(line ? { room: line.conversationId } : {}),
     ...(later.watch ? watchMade(task.id, later.watch.on, ctx) : {}), ...nothingWakes(made),
-    ...(hit ? { similar: `Similar open: ${hit.id} ‘${clip(hit.title, 120)}’ (${owner}).` } : {}),
+    ...(hit ? { similar: `Similar open: ${hit.id} ${isPluginAuthor(maker) ? said(maker, hit.title, 120) : `‘${clip(hit.title, 120)}’`} (${owner}).` } : {}),
   }));
 }
 
@@ -304,7 +311,7 @@ async function change(args: SaveArgs, ctx: ToolContext) {
   // "Only me" (tasks/service.ts onlyMeLine): never to an agent or the team, never closed by me – nor its quest while it is open
   if (current.private && ((typeof to === 'string' && !isPerson(to)) || ending)) return failure(onlyMeLine());
   const held = ending ? current.steps?.find((todo) => todo.private && !isFinished(todo.status)) : undefined;
-  if (held) return failure(onlyMeLine(held.title));
+  if (held) return failure(onlyMeLine(isPluginAuthor(held.createdBy) ? `${externalMemberLabel(held.createdBy)}: ${lineOf(held.createdBy, held.title)}` : held.title));
   // A4: a give to a colleague carries the outcome in one line – this call's doneWhen or the one the task has.
   const doneWhen = args.doneWhen !== undefined ? args.doneWhen.trim() : current.doneWhen?.trim();
   if (typeof to === 'string' && to !== ownerOf(current) && givesToColleague(ctx, to) && !doneWhen) return failure(GIVE_NEEDS_DONE_WHEN);

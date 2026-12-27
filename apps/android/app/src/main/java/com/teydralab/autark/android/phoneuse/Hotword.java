@@ -8,12 +8,13 @@
 // microphone, and WakeTalk does what is said after the words. It lives in the accessibility service, so the switch shows as on
 // only where that is there and the microphone is allowed (ready), and turning it on asks for what is missing. On the
 // locked phone it listens unless the bubble's one choice for it is Off (BubbleLock, the owner, 23.12.2026; the switch of its own it had,
-// BubbleLock.OLD_EAR, only counts where somebody turned it off): that costs battery day and night, and anybody near the phone can say the words – what they may
+// BubbleLock.OLD_EAR, only counts where somebody turned it off): where nobody is at the dark phone it rests after a while (WakeRest), and anybody near the phone can say the words – what they may
 // do there says BubbleLock. Its switch stands in the bubble's gear strip and nowhere else.
 // Weighed and not taken: becoming the phone's default assistant (VoiceInteractionService) – it would take the person's own
 // assistant from the side key, and Android gives its hardware listener only to apps the phone's maker installed.
 // Never: the microphone open while the switch is off, sound that leaves the phone before the net heard the words (then the
-// BACK_MS before them go along, also when it was wrong: only the speech recognition can tell), or listening while the
+// BACK_MS before them go along, also when it was wrong: only the speech recognition can tell, and while a hit is looked at
+// first (WakeProof) the phone shows nothing of it), or listening while the
 // bubble is put away, on a locked phone or with the screen off in BubbleLock.OFF.
 package com.teydralab.autark.android.phoneuse;
 
@@ -100,12 +101,14 @@ public final class Hotword {
     static boolean anyVoice(Context context, boolean locked) { return !locked && on(context) && always(); }
 
     /** A new listener, its microphone not open yet (WakeEar over the bubble's Mic, WordEar hears the words behind SoundGate, and
-     *  VoiceGate lets them count only with a voice in them). */
-    static WakeWord listener(Context context, boolean locked) {
+     *  VoiceGate lets them count only with a voice in them); a hit it is not certain of is looked at before it counts (WakeProof).
+     *  `language`: what the person speaks. */
+    static WakeWord listener(Context context, boolean locked, String language) {
         WakeEar.Spotter ear = anyVoice(context, locked) ? new VoiceStart() : new WordEar(net(context, R.raw.hey_autark), locked ? WordEar.LOCKED : 0); // b1 G2: any voice, else the words
         if (ear instanceof WordEar) ear = new SoundGate((WordEar) ear); // the net rests while nothing stands out from the room
         if (ear instanceof SoundGate) ear = new VoiceGate(ear, () -> new VoiceEar(net(context, R.raw.silero_vad)), (line) -> android.util.Log.i("autark", "Hey Autark: " + line)); // before anything vibrates
-        return new WakeEar(new Mic(context, true), ear, SpokenAudio.samples(BACK_MS), ear instanceof VoiceGate);
+        WakeProof proof = ear instanceof VoiceGate ? new WakeProof(() -> Dictation.looks(language, locked)) : null; // a hit it is not certain of
+        return new WakeEar(new Mic(context, true), ear, SpokenAudio.samples(BACK_MS), ear instanceof VoiceGate, proof);
     }
 
     /** One of the app's own small nets, as WordEar and VoiceEar read it. */

@@ -90,9 +90,11 @@ export class FolderSync {
   listen(changed: Changed): () => void {
     this.store.changed = (kind, key, gone, quiet) => {
       changed(kind, key, gone, quiet);
-      if (kind !== FILES) return;
       const [folder, member] = key.split('/'); // written here: the other copies this PC runs take it now, as other devices do when it arrives there
-      for (const [id, engine] of this.here(folder)) if (id !== member) engine.poke();
+      for (const [id, engine] of this.here(folder)) {
+        if (id === member) continue;
+        if (kind === FILES) engine.poke(); else if (!this.rests(folder, member)) engine.resume((one) => one === member);
+      }
     };
     this.on = true;
     const off = this.s.bus.on('numbers.changed', ({ list }) => { if (list === 'devices') void this.reconcile(); });
@@ -114,8 +116,22 @@ export class FolderSync {
   /** Other members' rows of a folder arrived. */
   poke(folder: string): void { for (const [, engine] of this.here(folder)) engine.poke(); }
 
-  /** Another PC can be reached, or a phone directly now: a transfer that broke off or waited for it goes on. */
-  resume(): void { for (const engine of this.engines.values()) engine.resume(); }
+  /**
+   * A transfer that broke off or waited goes on: `peer` was reached just now, or without one a phone can be reached directly.
+   * It comes after every exchange with every PC, so only who missed a member of that PC hears it, and not while its copy rests.
+   */
+  resume(peer?: string): void {
+    for (const [key, engine] of this.engines) {
+      const [folder] = key.split('/');
+      engine.resume(peer === undefined ? undefined : (one) => {
+        const member = this.store.member(folder, one);
+        return member !== undefined && runnerOf(member) === peer && !this.rests(folder, one);
+      });
+    }
+  }
+
+  /** Whether a member's own device says that its copy rests, so nothing comes from it. */
+  private rests(folder: string, member: string): boolean { return this.store.state(folder, member)?.hold !== undefined; }
 
   /** Starts and stops what the records ask for; one at a time, done when what had to stop has stopped. */
   reconcile(): Promise<void> {
@@ -179,7 +195,7 @@ export class FolderSync {
     const runners = [...new Set([...(kept ? [runnerOf(kept)] : []), me, ...[...members.values()].map(runnerOf)])]
       .filter((id) => [...members.values()].some((member) => runnerOf(member) === id) && (id === me || this.s.devices.online(id)));
     if (!runners.length) throw new WorkforceError('unavailable', 'No device of this folder can be reached now.');
-    try { await this.at(runners[0], { op: 'settle', ...input }, DECIDE_MS); } finally { this.counts.forget(input.folder); } // refused too: what changed since is shown anew
+    try { await this.at(runners[0], { op: 'settle', ...input }, DECIDE_MS); } finally { this.counts.forget(input.folder); } // refused too: what changed since is counted anew
   }
 
   /** Every synced folder with its devices and what waits for a decision. */

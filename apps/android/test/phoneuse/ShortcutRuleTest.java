@@ -115,6 +115,10 @@ public final class ShortcutRuleTest {
         check(at(MAPS, "", CHAT, CHAT, 20, 6_000) == null, "what was in front before is not known, so another app proves nothing");
         check(at(MAPS, CHAT, MAPS, "", 2, 600) == null && MAPS.equals(at(MAPS, CHAT, MAPS, "", stays, 900)), "an app whose window cannot be read counts once its window came up");
         check(at(MAPS, CHAT, null, "", 20, 6_000) == null, "nothing readable and nothing came up");
+        check(!ShortcutRule.unsure(SETTINGS, CHAT, false) && !ShortcutRule.unsure(MAPS, HOME, true), "another app was in front before: the entry came up");
+        check(ShortcutRule.unsure(SETTINGS, SETTINGS, false), "Settings before, Settings again after: whether the page came up is not known");
+        check(ShortcutRule.unsure(SETTINGS, "", false), "no app was named before: it may have been the same one");
+        check(!ShortcutRule.unsure(MAPS, "", true), "the app itself is in front, whatever was there before");
         check(ShortcutRule.lookAgain(CHAT, CHAT, HOME, 5_900, 6_000) && !ShortcutRule.lookAgain(CHAT, CHAT, HOME, 6_000, 6_000), "nothing new in front: the wait ends on time");
         check(ShortcutRule.lookAgain(CHAT, SETTINGS, HOME, 6_100, 6_000), "it came up late: a little longer, to see whether it stays");
         check(!ShortcutRule.lookAgain(CHAT, SETTINGS, HOME, 6_000 + ShortcutRule.GRACE_MS, 6_000), "and that ends too");
@@ -141,10 +145,10 @@ public final class ShortcutRuleTest {
         String read = use.substring(use.indexOf("\"state\".equals(op) || \"status\""), use.indexOf("UseState.Refusal refused = state.step(step)"));
         check(read.contains("\"shortcuts\".equals(op) ||") && read.contains("return () -> Shortcuts.list(this, args.get(\"actions\"))"), "the list only reads: no bubble, no hold on the screen");
         check(use.contains("shortcut == null ? null : Shortcuts.find(this, shortcut)"), "an open looks the entry up again");
-        check(use.contains("\"stateUnknown\", before.equals(entry.pkg)"), "Settings before, Settings again after: whether the page came up is not known, and the answer says so");
+        check(use.contains("\"stateUnknown\", ShortcutRule.unsure(entry.pkg, before, entry.sole)"), "whether the entry itself came up is not always known, and then the answer says so");
         String list = source("app/src/main/java/com/teydralab/autark/android/phoneuse/Shortcuts.java");
         check(list.contains("ShortcutRule.words(one.getValue().intent.toUri(Intent.URI_INTENT_SCHEME))"), "the PC gets every shortcut's intent in the words it takes");
-        for (String part : new String[] { "getData()", "getType()", "getExtras()", "getClipData()" }) check(list.contains("last." + part + " != null"), "what a shortcut carries is asked whole: " + part);
+        for (String part : new String[] { "getData()", "getType()", "getExtras()", "getClipData()", "getIdentifier()" }) check(list.contains("last." + part + " != null"), "what a shortcut carries is asked whole: " + part);
         check(list.contains("ShortcutRule.shortcut(last.getAction(), icon.packageName,"), "and whose shortcut it is");
         check(!list.contains("startActivity") && !list.contains("parseUri") && !list.contains("getIntent"), "the entry is built here, from no words of the PC");
         String manifest = source("app/src/main/AndroidManifest.xml");

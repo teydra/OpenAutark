@@ -51,8 +51,8 @@ function onlyIn(s: DeleteServices, fileId: string, listed: ReadonlySet<string>):
   return !uses.moreMessages && !uses.mentions && !uses.other.length && uses.messages.every((message) => listed.has(message.id));
 }
 
-/** What still uses a stored file (media.uses), with what the confirmation names (see the header). */
-export function usesOf(s: DeleteServices, fileId: string): MediaUses {
+/** What still uses a stored file (media.uses), with what the confirmation names (see the header); of a message in one of `theirs` (another CEO's own chat) only its ids. */
+export function usesOf(s: DeleteServices, fileId: string, theirs?: (chat: string) => boolean): MediaUses {
   requireFile(s, fileId);
   const uses = fileUses(s.db, fileId, settingsFile(s));
   if (!uses.messages.length) return uses;
@@ -62,6 +62,7 @@ export function usesOf(s: DeleteServices, fileId: string): MediaUses {
   const alongside: NonNullable<MediaUses['alongside']> = [];
   uses.messages = uses.messages.map((ref): MediaUseMessage => {
     const entry: MediaUseMessage = { ...ref };
+    if (theirs?.(ref.conversationId)) return entry;
     const chat = s.chats.get(ref.conversationId)?.title;
     if (chat) entry.chat = chat;
     const message = s.chats.message(ref.id);

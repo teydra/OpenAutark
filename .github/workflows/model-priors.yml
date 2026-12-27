@@ -24,6 +24,7 @@ on:
       - 'scripts/model-priors/generate.mts'
       - 'scripts/model-priors/table.mts'
       - 'scripts/model-priors/about.mts'
+      - 'scripts/model-priors/estimates.mts'
       - 'scripts/model-priors/sources.mts'
       - 'scripts/model-priors/check.mts'
       - 'scripts/model-priors/model-table.json'
@@ -137,7 +138,7 @@ jobs:
             sleep 10
           done
           echo "::error::$FEED_URL does not serve the uploaded file (want $want, got $got)"; exit 1
-      - name: Check the figures # check.mts: each raw figure of the models we know best beside its source; the feed is out already, a red run makes a wrong one seen
+      - name: Check the figures # check.mts: each raw figure of every model in the table beside its source; the feed is out already, a red run makes a wrong one seen
         if: env.TABLE_FAILED != '1' && (github.event_name != 'schedule' || github.event.schedule == '23 4 * * *')
         env:
           OPENROUTER_API_KEY: ${{ secrets.OPENROUTER_API_KEY }}

@@ -22,7 +22,10 @@
 // that goes away ends it, and 'voice.stop' asks the page to end its voice (the voice notice's End). Owner 19.11.2026
 // (the way back to the to-do bubble): the page's 'bubble.pull' {x, y}, 'bubble.move' {x, y}, 'bubble.drop' {x, y} and 'bubble.park' {x, y} (dropped on the icon's own place: the bubble goes, as with the ✕), 'bubble.back' (the icon tapped while the bubble is out: it goes back in)
 // (CSS px of the page; a pull without x is a press without a finger) go to phoneuse/BubblePull in screen px, and
-// 'bubble.state' {available, out} goes to every new page and on every change, so its header icon knows. STIMME 21.11.2026
+// 'bubble.state' {available, out} goes to every new page and on every change, so its header icon knows. 25.12.2026 (2.1.263, phoneuse/BubbleTasks):
+// 'bubble.tasks' {list, away?, gone?} – the bubble's unsent tasks – goes to every new page and on every change; the page's 'bubble.task'
+// {id, act: 'send'|'delete'|'text', text?} acts on one, its 'bubble.took' {store, rev} says it made a task of the line's agreed state,
+// its 'bubble.gone' {store, rev, text?, files?} – as `gone` in the list – what he deleted of it there, and 'status' says bubbleTasks:true. STIMME 21.11.2026
 // (the phone hears dictation itself): the page's 'hear' {id, data (base64), mime, language} – a dictation piece – goes to
 // the person's ChatGPT plan from here (phoneuse/PlanHearing over the company's UseLink, on a thread of its own) and is
 // answered 'heard' {id, text} or {id, error} (the page then sends it to the PC as before); 'status' says hear:true so
@@ -46,6 +49,8 @@
 // blocks, after 'mix.started' {id, phone, problem?, mic?} ('mix.failed' {id, problem} when the microphone did not open: the
 // page records itself), 'mix.alone' {id, problem} when the phone's sound stops, 'mix.lost' {id} when the microphone does;
 // 'mix.stop' {id}, a newer 'mix.start' and a page that goes end it.
+// 26.12.2026 (calls of other apps in Meetings): 'callWatch' {open?} is answered {t:'callWatch', access, available} (CallWatch);
+// `open` shows Android's notification access page, and the answer goes again each time the app is back in front.
 // 19.12.2026 (the phone's screen in a call): 'screen.start' {id} – Android's question, then 'screen.started' {id} or 'screen.failed'
 // {id, problem}; each 'screen.next' {id} is answered by one 'screen.frame' {id, data} (a JPEG, base64) once the screen changed;
 // 'screen.stop' {id} ends it, 'screen.stopped' {id} says the phone did (phoneuse/ScreenShare); a page that goes stops it too, and
@@ -91,10 +96,13 @@ import android.webkit.WebMessage;
 import android.webkit.WebMessagePort;
 import android.webkit.WebView;
 import java.io.ByteArrayOutputStream;
+import java.util.ArrayList;
+import java.util.List;
 import java.util.function.Consumer;
 import java.util.function.Supplier;
 import com.teydralab.autark.android.phonepc.PhonePc;
 import com.teydralab.autark.android.phoneuse.BubblePull;
+import com.teydralab.autark.android.phoneuse.BubbleTasks;
 import com.teydralab.autark.android.phoneuse.DotCall;
 import com.teydralab.autark.android.phoneuse.MixedMic;
 import com.teydralab.autark.android.phoneuse.PhoneAudio;
@@ -195,6 +203,8 @@ final class NativePort {
     static final int DICTATION_PERMISSION = 49;
     private int permissionRound = -1;
     private boolean permissionReturned;
+    /** The page asked about notification access (callWatch): it hears the state again when the app is back. */
+    private boolean callWatchAsked;
     private int mixRound;
     private String mixId;
     private final ScreenShare screen;
@@ -205,10 +215,15 @@ final class NativePort {
     private final BubblePull.State bubble = (available, out) -> {
         try { send(new JSONObject().put("t", "bubble.state").put("available", available).put("out", out)); } catch (JSONException ignored) { /* never for booleans */ }
     };
+    /** What the bubble has not sent yet, to the page ('bubble.tasks'). */
+    private final BubbleTasks.Page tasks = (message) -> { WebMessagePort target = port; if (target != null) sendText(target, message); };
     /** The phone's own switch for agents and its row for running them, to the page. */
     private final Runnable phonePc = this::sendPhonePc, agents = this::sendAgents;
 
-    NativePort(Activity activity, Supplier<String> origin, Supplier<PhoneConnection> connection, Listener listener) {
+    private final MyIdScreen myId;
+
+    NativePort(Activity activity, Supplier<String> origin, Supplier<PhoneConnection> connection, Listener listener, MyIdScreen myId) {
+        this.myId = myId;
         this.activity = activity;
         this.origin = origin;
         this.connection = connection;
@@ -237,6 +252,10 @@ final class NativePort {
         port = mine;
         syncGeneration = SYNC_PORTS.incrementAndGet();
         view = loaded;
+        if (myId != null && "/".equals(path) && !AgentScreen.aside(activity)) {
+            myId.open(loaded, text -> { if (port == mine) mine.postMessage(new WebMessage(text)); }, this::myIdStatus);
+            capability();
+        }
         if (companies != null) send(companies);
         if (status != null) send(status);
         sendUsage();
@@ -248,6 +267,7 @@ final class NativePort {
         sendPhonePc();
         PhonePc.listen(phonePc);
         BubblePull.listen(activity, bubble); // sends the current state to this page at once
+        BubbleTasks.listen(tasks); // and so do the bubble's unsent tasks
         sendCrash();
         sendFeedbackOpen();
         PhoneSignIn.page(own, signIn);
@@ -330,6 +350,12 @@ final class NativePort {
                     .put("title", PhoneAudioText.title())
                     .put("text", PhoneAudio.available() ? PhoneAudioText.sentence() : PhoneAudioText.unavailable()));
         } catch (JSONException ignored) { /* never for these values */ }
+    }
+
+    /** 26.12.2026: whether Android lets the app notice other apps' calls (CallWatch), for Meetings; `available` false in the Lite app. */
+    private void sendCallWatch() {
+        try { send(new JSONObject().put("t", "callWatch").put("access", CallWatch.access(activity)).put("available", CallWatch.available(activity))); }
+        catch (JSONException ignored) { /* never for booleans */ }
     }
 
     /** mic.start uses the existing PCM channel but never requests a projection, even if the switch changes. */
@@ -481,7 +507,7 @@ final class NativePort {
      */
     void status(String pc, boolean connected, int online, int total, long limitUntil, com.teydralab.autark.android.relay.PhoneFloor floor, boolean removed) {
         try {
-            status = new JSONObject().put("t", "status").put("connected", connected).put("wake", true).put("hear", true).put("hearBest", true).put("clip", true).put("audioRoute", true).put("callPc", true).put("callOpened", true).put("screenShare", true).put("leave", true).put("offers", true).put("signIn", true).put("signInPage", true).put("saveMax", PhoneDownloads.LIMIT);
+            status = new JSONObject().put("t", "status").put("connected", connected).put("wake", true).put("hear", true).put("hearBest", true).put("clip", true).put("bubbleTasks", true).put("audioRoute", true).put("callPc", true).put("callOpened", true).put("screenShare", true).put("leave", true).put("offers", true).put("signIn", true).put("signInPage", true).put("saveMax", PhoneDownloads.LIMIT);
             if (pc != null) status.put("pc", pc);
             if (total > 0) status.put("online", online).put("total", total);
             status.put("dictationMic", true);
@@ -491,7 +517,22 @@ final class NativePort {
             if (removed) status.put("removed", true);
             if (PhoneUseUpgrade.offered(activity)) status.put("fullVersion", true);
         } catch (JSONException error) { return; }
+        capability();
         send(status);
+    }
+
+    private void myIdStatus() { if (capability()) send(status); }
+
+    /** The status can have been made before the first onStart, and is also sent again on each new page. */
+    private boolean capability() {
+        if (status == null || myId == null) return false;
+        boolean on = myId.ready();
+        if (status.optBoolean("myId") == on) return false;
+        try {
+            if (on) status.put("myId", true).put("myIdPad", true);
+            else { status.remove("myId"); status.remove("myIdPad"); }
+        } catch (JSONException ignored) { /* only booleans */ }
+        return true;
     }
 
     /** Shared into Autark: the text (or null) and how many files wait for the page's next file chooser. */
@@ -527,6 +568,7 @@ final class NativePort {
         syncProbe++;
         if (front) {
             resumeMic();
+            if (callWatchAsked) sendCallWatch(); // back from Android's notification access page
             try { send(new JSONObject().put("t", "sync.probe").put("probe", syncProbe)); }
             catch (JSONException ignored) { /* fixed keys and an integer */ }
         } else if (attached != null) attached.pageState(syncGeneration, false, false);
@@ -568,6 +610,7 @@ final class NativePort {
     /** The page is gone (renderer gone, forget, onDestroy): ends the port, the voice and a half-received file. */
     void dispose() {
         BubblePull.unlisten(bubble);
+        BubbleTasks.unlisten(tasks);
         PhonePc.unlisten(phonePc);
         AgentsHere.unlisten(agents);
         PhoneSignIn.pageGone(signIn);
@@ -583,6 +626,7 @@ final class NativePort {
 
     /** The page goes (a new document, the app page left, dispose): its port, voice, speech and half-received file end. */
     void close() {
+        if (myId != null) { myId.close(); capability(); }
         if (attached != null && sink != null) attached.detach(sink); // P8: its topics go at the device too
         attached = null;
         sink = null;
@@ -606,6 +650,7 @@ final class NativePort {
         JSONObject in;
         try { in = new JSONObject(data == null ? "" : data); } catch (JSONException error) { Log.w(TAG, "not JSON"); return; }
         switch (in.optString("t")) {
+            case "myId": case "myId.pad": if (myId != null) myId.heard(in, data); break;
             case "link": linkFrame(data); break;
             case "sync.ready": syncReady(in.optInt("probe", 0)); break;
             case "sync.lists-received": if (attached != null) attached.listsReceived(in.optLong("id", -1), syncGeneration, listener.inFront()); break;
@@ -647,6 +692,11 @@ final class NativePort {
             case "call.pc": { String pc = text(in, "pc"); if (pc != null) movePage(pc, SystemClock.uptimeMillis() + MOVE_MS); break; }
             case "update.idle": listener.updateIdle(in.optLong("id"), Boolean.TRUE.equals(in.opt("ready"))); break;
             case "phoneAudio": if (in.has("on")) PhoneAudio.set(activity, in.optBoolean("on")); sendPhoneAudio(); break;
+            case "callWatch":
+                callWatchAsked = true;
+                if (in.optBoolean("open")) CallWatch.openAccess(activity);
+                sendCallWatch();
+                break;
             case "beta":
                 if (in.has("on")) UpdateCheck.beta(activity, in.optBoolean("on"));
                 try { send(new JSONObject().put("t", "beta").put("on", UpdateCheck.beta(activity))); } catch (JSONException ignored) { /* never for a boolean */ }
@@ -673,6 +723,9 @@ final class NativePort {
             case "bubble.pull": { int[] at = onScreen(in); BubblePull.pull(activity, at == null ? -1 : at[0], at == null ? -1 : at[1]); break; }
             case "bubble.park": BubblePull.park(); break;
             case "bubble.back": BubblePull.back(); break;
+            case "bubble.task": BubbleTasks.act(text(in, "id"), text(in, "act"), text(in, "text")); break;
+            case "bubble.took": BubbleTasks.took(text(in, "store"), in.optLong("rev", -1)); break;
+            case "bubble.gone": BubbleTasks.gone(text(in, "store"), in.optLong("rev", -1), in.optBoolean("text"), texts(in.optJSONArray("files"))); break;
             case "bubble.home": { int[] at = onScreen(in); BubblePull.home(at == null ? -1 : at[0], at == null ? -1 : at[1]); break; }
             case "bubble.move": case "bubble.drop": { int[] at = onScreen(in); if (at != null) BubblePull.move(at[0], at[1], "bubble.drop".equals(in.optString("t"))); break; }
             default: Log.w(TAG, "unknown message " + in.optString("t"));
@@ -693,6 +746,9 @@ final class NativePort {
                     mine.postMessage(new WebMessage(text));
                     posted.accept(syncGeneration, listener.inFront());
                 });
+            }
+            @Override public void pcRemoved(String deviceId) {
+                sendText(mine, Json.write(Json.map("t", "pc.removed", "deviceId", deviceId)));
             }
             @Override public void state(boolean up, String pc) {
                 main.post(() -> { if (port == mine) { ridden = up ? pc : null; shareWait.link(up); } }); // before the page hears it, and so before its voice ends over it
@@ -814,6 +870,12 @@ final class NativePort {
     }
 
     private static String text(JSONObject in, String key) { return in.isNull(key) ? null : in.optString(key, null); }
+
+    private static List<String> texts(JSONArray in) {
+        List<String> out = new ArrayList<>();
+        for (int i = 0; in != null && i < in.length(); i++) out.add(in.optString(i));
+        return out;
+    }
 
     private static JSONObject message(String type, String... pairs) {
         JSONObject out = new JSONObject();

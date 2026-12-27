@@ -2,7 +2,8 @@
 // Zwischenablage und der Galerie als kleine Vorschau, kein Sprung in eine App"; "Kamera als Vorschau über der App, nie
 // die Kamera-App, mehrere Fotos und Videos, Blitz, Linse wechseln, Zoom"): where the pictures come from (the phone's own
 // list, Google's picker inside the panel, Android's question first, or its own sheet), their order and the words on them;
-// which files are listed and the line under each; the flash's next setting; the zoom's bounds and the sensor's crop for a
+// which new picture counts as a screenshot for the open panel; which files are listed and the line under each; the
+// flash's next setting; the zoom's bounds and the sensor's crop for a
 // zoom on Androids without a zoom ratio; a video's name in the draft; how a photo is turned upright, which of the lens's
 // sizes is taken and where the preview stands beside the panel (never over it while there is room). The camera's settings
 // are CameraSettings.
@@ -11,6 +12,15 @@ package com.teydralab.autark.android.phoneuse;
 
 final class BubbleMedia {
     private BubbleMedia() {}
+
+    /** Whether a picture of the phone is a screenshot taken while the panel was open (BubbleShots): added and written from its
+     *  opening to its closing (seconds) – an older one that only moves keeps its old written time – and lying in a folder
+     *  named Screenshots ("Pictures/Screenshots/", Samsung's "DCIM/Screenshots/"; below Android 10 the whole file path). */
+    static boolean screenshot(long added, long written, long opened, long closed, String path) {
+        if (added < opened || added > closed || written < opened || path == null) return false;
+        for (String part : path.split("/")) if (part.equalsIgnoreCase("Screenshots")) return true;
+        return false;
+    }
 
     /** The panel lists it itself; Google's picker stands inside the panel; Android asks once first; only Android's own sheet or picker. */
     static final String READ = "read", SYSTEM = "system", ASK = "ask", SHEET = "sheet";

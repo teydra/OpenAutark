@@ -12,6 +12,7 @@ import path from 'node:path';
 import { PassThrough } from 'node:stream';
 import type { Account } from '../../../src/shared/model/providers.ts';
 import { ClaudeChannel } from '../../../src/runtime/cloud/claude/channel.ts';
+import { nodeFiles } from '../../../src/runtime/engines/claude/files.ts';
 import { projectFolder } from '../../../src/runtime/engines/claude/stale.ts';
 import { classify, cloudEnv, readText, resetsAt, sendText } from '../../../src/runtime/cloud/claude/cli.ts';
 import { Supervisor } from '../../../src/runtime/system/supervisor.ts';
@@ -70,6 +71,13 @@ test('a look costs no model call and leaves no copy among the sessions of the pe
   assert.equal(await readText(deps, account, 'cloud:cm_1', SESSION), '{"type":"user"}\n');
   assert.deepEqual([calls()[1].args, calls()[1].text], [['-p', '--teleport', SESSION, '--output-format', 'json'], '/model']); // 2.1.256: /cost reads every session saved under the plan first
   assert.deepEqual(readdirSync(path.join(home, 'projects', 'some-folder')), ['mine.jsonl']);
+});
+
+test('2.1.272: a copy that another program holds does not cost the look its text; the transcript stays, by which the next clearing finds it', async (t) => {
+  const { account, deps, home } = setup(t);
+  t.mock.method(nodeFiles, 'rm', async () => { throw new Error('EBUSY'); });
+  assert.equal(await readText(deps, account, 'cloud:cm_1', SESSION), '{"type":"user"}\n');
+  assert.deepEqual(readdirSync(path.join(home, 'projects', 'some-folder')).sort(), ['copy-1.jsonl', 'mine.jsonl']);
 });
 
 test('2.1.256: copies that looks cut off left behind go with the next look, also when that one fails; what is new and what lies elsewhere stays', async (t) => {

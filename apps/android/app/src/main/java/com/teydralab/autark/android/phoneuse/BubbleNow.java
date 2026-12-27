@@ -165,6 +165,9 @@ final class BubbleNow {
 
     static final String NOTHING = "Nothing is up right now.";
 
+    /** Whether the list is read once more as the way to the PC changed: it stands open with a problem and the PC can be reached. An open row asks by itself. */
+    static boolean again(String problem, boolean reachable, boolean open, boolean row) { return problem != null && reachable && open && !row; }
+
     /** messages.list's answer (oldest first): the newest lines people and agents wrote – no silent, status or unfinished one. */
     static List<Line> lines(Object messages) {
         List<Line> found = new ArrayList<>();

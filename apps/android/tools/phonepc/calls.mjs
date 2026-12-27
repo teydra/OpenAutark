@@ -9,7 +9,7 @@
 
 import path from 'node:path';
 import { arg, meetingServer, Pc, proof, until } from './company.mjs';
-import { APP, shell } from './emulator-page.mjs';
+import { APP, screenSize, shell } from './emulator-page.mjs';
 import { EmulatorPhone } from './emulator-phone.mjs';
 import { clip, sleep, standIn, useStandIn } from './stand-in.mjs';
 
@@ -54,15 +54,40 @@ async function main() {
     need(!calls.length, `${when}: a call is already live: ${clip(JSON.stringify(calls), 400)}`);
   };
   // A scene that fails keeps where the phone's page is and what it shows. An ended app took its page along, so the one there now is asked.
+  // Android closes an app that gives no answer for 5 s, and the emulator's drawing sometimes stands still that long (three times on 24 and
+  // 25.12.2026, in the app's system bar too). Where Android's own log says so, the scene runs once more and the summary tells it; twice is a failure.
   const scene = (title, work) => step(title, async () => {
-    await idle(title);
-    try { await work(); } catch (error) {
-      await phone.attach().catch((gone) => log(`no page after the failure: ${gone.message}`));
-      fact(`${title}: failed with the page at ${await place().catch((gone) => gone.message)}`);
-      await phone.failed(title).catch((gone) => log(`nothing kept: ${gone.message}`));
-      throw error;
+    for (let again = false; ; again = true) {
+      await idle(title);
+      const before = await phone.frozen().catch(() => false); // no baseline: no retry
+      try { await work(); if (again) fact(`${title}: the second run held`); return; } catch (error) {
+        // Keep the stack before waiting for a replacement page: the log can roll over while the app starts again.
+        // If Android was still writing the report, look once more after the failure pictures.
+        let hang, report;
+        const keepHang = async () => {
+          const now = await phone.frozen().catch(() => undefined);
+          if (!now || now.line === before?.line) return;
+          hang = now;
+          report = await phone.whereItStood(now).catch((gone) => gone.message);
+          fact(`${title}: Android: ${clip(report, 500)}`);
+        };
+        await keepHang();
+        await phone.attach().catch((gone) => log(`no page after the failure: ${gone.message}`));
+        fact(`${title}: failed with the page at ${await place().catch((gone) => gone.message)}`);
+        await phone.failed(title, report ?? 'no new hang yet').catch((gone) => log(`nothing kept: ${gone.message}`));
+        if (!hang?.pid || !hang.file) await keepHang();
+        if (again || before === false || !hang) throw error;
+        fact(`${title}: runs once more, because Android closed the app as not responding (${clip(hang.line, 120)}); what failed: ${clip(error.message, 300)}`);
+      }
+      await afresh();
     }
   });
+  /** As a scene finds the phone: no call, the app in front. A call the closed app had ends as lost 30 s after its process, a ring by itself. */
+  const afresh = async () => {
+    await shell('input keyevent HOME'); await sleep(1500); // Android would open the page again, and that one would take the call up again
+    await phone.killed().catch((gone) => log(`no process to end: ${gone.message}`));
+    await ended(90_000); await opened(); await usable();
+  };
   const running = (what, ms) => until(async () => (await live()).find((call) => call.state === 'running'), (call) => Boolean(call?.callId), what, ms);
   // Hung up on the phone, as a person does: a call belongs to the device that holds it.
   const ended = (ms = 30_000) => until(live, (calls) => calls.length === 0, 'the call to end', ms);
@@ -114,7 +139,9 @@ async function main() {
     await pressEnd(when);
     await ended();
   };
-  const ring = async (tag) => {
+  let rings = 0;
+  const ring = async () => {
+    const tag = `ring-${++rings}`;
     await pc.call('messages.send', { conversationId: chat, body: `Call me. CHAT=${chat} WORKDIR=- TAG=${tag}` });
     return until(async () => (await live()).find((call) => call.state === 'ringing'), (call) => Boolean(call?.callId), `the ring ${tag}`, 120_000, 300);
   };
@@ -172,7 +199,7 @@ async function main() {
     const before = await rows();
     await phone.killed(); await shell('input keyevent HOME'); await sleep(1500);
     await shell('input keyevent APP_SWITCH'); await sleep(2500); await phone.picture('recents');
-    const [width, height] = /(\d+)x(\d+)/.exec(await shell('wm size')).slice(1).map(Number);
+    const [width, height] = await screenSize();
     await phone.press({ x: width / 2, y: height / 2 });
     await until(() => shell('dumpsys activity activities | grep -E "ResumedActivity" | head -1'), (front) => front.includes(APP), 'the app in front again', 20_000);
     await phone.attach(); await shown();
@@ -181,7 +208,7 @@ async function main() {
 
   await scene('a ring, accepted in its notice', async () => {
     await opened(); await shell('input keyevent HOME'); await sleep(1500);
-    const call = await ring('ring-1');
+    const call = await ring();
     await shell('cmd statusbar expand-notifications'); await sleep(800);
     const at = await until(async () => { const seen = await phone.onScreen(); return phone.middles(seen, ANSWER)[0] ?? phone.words(seen); }, (found) => found?.x > 0, 'the notice’s Accept', 25_000, 300);
     await phone.picture('ring-notice'); await phone.press(at);
@@ -193,7 +220,7 @@ async function main() {
   });
   await scene('a ring goes on when only its chat is opened', async () => {
     await opened(); await phone.page.go('#/chats');
-    const call = await ring('ring-2');
+    const call = await ring();
     await phone.openAt(`#/chat/${call.conversationId}?answer=${call.callId}&autoAudio=1`, { callAccept: call.callId });
     await inTheChat(call.conversationId); await phone.picture('ring-and-address');
     let looks = 0;

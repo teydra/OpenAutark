@@ -331,7 +331,9 @@ button.author-name:hover { text-decoration: underline; text-underline-offset: 2p
 .attachment-image img { width: 100%; height: 100%; object-fit: cover; }
 .attachment-images > .attachment-image:only-child { width: auto; height: auto; max-width: min(100%, 360px); }
 .attachment-images > .attachment-image:only-child img { width: auto; max-width: 100%; height: auto; max-height: 320px; object-fit: contain; }
-.attachment-audio { display: block; width: min(100%, 360px); height: 40px; }
+/* 360 px as its own width: a share of the bubble counts as nothing while the bubble takes its width from the content,
+   so under a short line the player had no room for its play button, and without a text no width at all */
+.attachment-audio { display: block; width: 360px; max-width: 100%; height: 40px; }
 /* a voice message's own player (VoicePlayer.tsx, 20.12.2026): play, the bars that seek, the time – as wide as the old player */
 .voice-player { display: flex; align-items: center; gap: 8px; width: min(100%, 360px); height: 40px; }
 .voice-player-toggle { flex: none; }

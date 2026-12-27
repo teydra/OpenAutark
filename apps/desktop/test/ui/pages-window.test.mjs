@@ -156,12 +156,13 @@ test('pages: a file in <data>/pages is a tab that reaches the app', { timeout: 4
   assert.match(await calls('secrets.export', { ids: ['sec_1'] }), own);
   assert.match(await calls('companies.remove', { id: 'co_1' }), own);
   assert.match(await calls('settings.get'), own);
-  assert.match(await calls('chats.list'), own);
+  assert.match(await calls('messages.send', { conversationId: '9.9.99999', body: 'From a page' }), own);
   const tasksBefore = (await rpc.call('tasks.list')).length;
   assert.match(await calls('tasks.create', { title: 'From a page' }), own);
   assert.equal((await rpc.call('tasks.list')).length, tasksBefore, 'no task under the person\'s name');
   assert.equal(await calls('tasks.list'), 'answered');
   assert.equal(await calls('agents.list'), 'answered');
+  assert.equal(await calls('chats.list'), 'answered', 'its rows go without their settings: test/unit/rpc/page-calls.test.ts');
 
   // ---- a frame has no way into the window: its origin is opaque
   const origin = await frame().locator('body').evaluate(() => window.origin);

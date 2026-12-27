@@ -14,10 +14,12 @@ import { isPersonId } from '../../shared/model/people.ts';
 import type { Task } from '../../shared/model/tasks.ts';
 import { endOfToday, isLater, isRinging, needsYou, timerAt } from '../../shared/model/todo-later.ts';
 import { displayTitle, excerpt, previewText } from '../../shared/text/chat-names.ts';
+import { withoutOthers } from '../chat/own-pair.ts';
 import { memberName, type NameDeps } from '../chat/titles.ts';
 import type { RuntimeServices } from '../contracts.ts';
+import '../contracts/numbers.ts'; // services.numbers (module augmentation)
 
-type S = Pick<RuntimeServices, 'chats' | 'tasks' | 'decisions' | 'clock' | 'db'> & NameDeps & Partial<Pick<RuntimeServices, 'log'>>;
+type S = Pick<RuntimeServices, 'chats' | 'tasks' | 'decisions' | 'clock' | 'db'> & NameDeps & Partial<Pick<RuntimeServices, 'log' | 'numbers'>>;
 
 const TODOS = 100;
 const WORDS = 140;
@@ -37,7 +39,7 @@ function placedRows(s: S, all = false): Placed[] {
   const now = s.clock.now();
   const dayEnd = endOfToday(now, zoneOf(s));
   const nameOf = namesOf(s);
-  const chats = s.chats.list({ threads: true });
+  const chats = withoutOthers(s, s.chats.list({ threads: true }));
   const shared = new Set(chats.filter(withPeople).map((chat) => chat.id));
   const unread = new Map(chats.filter((chat) => chat.unread > 0 && listed(chat)).map((chat) => [chat.id, chat]));
   const placed: Placed[] = [];
@@ -180,7 +182,7 @@ function spanOf(ms: number): string {
 function contextOf(s: S): string {
   const zone = zoneOf(s);
   const clock = new Date(s.clock.now()).toLocaleString('en-GB', { weekday: 'long', hour: '2-digit', minute: '2-digit', ...(zone ? { timeZone: zone } : {}) });
-  const wrote = s.chats.list({ threads: true }).filter((chat) => listed(chat) && chat.last?.authorId === HUMAN_ID)
+  const wrote = withoutOthers(s, s.chats.list({ threads: true })).filter((chat) => listed(chat) && chat.last?.authorId === HUMAN_ID)
     .sort((a, b) => b.last!.createdAt - a.last!.createdAt).slice(0, 3).map((chat) => `- ${previewText(chat.last!.body, chat.last!.attachments, WORDS)}`);
   return [`It is ${clock}.`, ...(wrote.length ? ['They wrote last:', ...wrote] : [])].join('\n');
 }

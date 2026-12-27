@@ -17,12 +17,14 @@ import { HUMAN_ID, SYSTEM_ID } from '../../shared/ids.ts';
 import { excerpt } from '../../shared/text/chat-names.ts';
 import type { Conversation, Message, StatusLine } from '../../shared/model/chat.ts';
 import { isPersonId } from '../../shared/model/people.ts';
+import { isPluginAuthor } from '../../shared/model/external-contacts.ts';
 import { isFinished, type Task, type TaskView, ownerOf } from '../../shared/model/tasks.ts';
 import type { RuntimeServices } from '../contracts.ts';
 import { chatAccess, readsTask } from '../people/access.ts';
 import { activePerson } from '../people/repo.ts';
 import { personalAssistant } from '../day/assistant.ts';
 import { taskSpace } from './space.ts';
+import { shutMeeting } from '../knowledge/acl.ts';
 import { LINE_ELSEWHERE } from '../../shared/model/kept-line.ts';
 
 type ThreadDeps = Pick<RuntimeServices, 'db' | 'chats' | 'tasks'> & Partial<Pick<RuntimeServices, 'org' | 'log'>>;
@@ -94,7 +96,7 @@ export function threadOf(s: ThreadDeps, taskId: string, by: string = SYSTEM_ID):
     humans: people.includes(HUMAN_ID) || (!agents.length && !colleagues.length), // nobody else: the person (who reads every task)
     ...(lead ? { lead } : {}),
     ...(taskSpace(s, top) ? { spaceId: taskSpace(s, top) } : {}),
-    settings: { history: 'full' },
+    settings: { history: 'full', keep: 'always' }, // the task's own history: nothing goes from it by itself, also once it is done
   });
 }
 
@@ -179,7 +181,8 @@ export function keepLine(s: ThreadDeps, taskId: string, line: Pick<Message, 'id'
   let whole = false;
   try {
     const people = s.chats.members(threadOf(s, taskId).id).filter((member) => member.kind === 'human' && !member.leftAt).map((member) => member.memberId);
-    whole = readQuote(s, people, quote);
+    // What was said in a restricted meeting stays there: the task is the company's, the words are the meeting's.
+    whole = !shutMeeting(s.db, line.conversationId) && readQuote(s, people, quote);
   } catch { whole = false; }
   return Boolean(threadEvent(s, taskId, { type: 'note', text: whole ? line.body : LINE_ELSEWHERE, details: { taskId, quote } })) && whole;
 }
@@ -210,8 +213,10 @@ export function threadEvent(s: ThreadDeps, taskId: string, line: string | Status
   try {
     const room = threadOf(s, taskId).id;
     const status: StatusLine = typeof line === 'string' ? { type: 'note', text: line, details: { taskId } } : line;
-    const title = room === taskId || status.details?.quote ? '' : excerpt(s.tasks.get(taskId)?.title ?? '', 60);
-    const named = title && !status.text.includes(title) ? { ...status, text: `${title} · ${status.text}` } : status;
+    const task = room === taskId || status.details?.quote ? undefined : s.tasks.get(taskId);
+    const title = excerpt(task?.title ?? '', 60);
+    const plugin = isPluginAuthor(task?.createdBy) ? { plugin: task?.createdBy } : {}; // the title in front is its words (context/plugin-lines.ts)
+    const named = title && !status.text.includes(title) ? { ...status, text: `${title} · ${status.text}`, details: { ...plugin, ...status.details } } : status;
     return s.chats.status(room, named, { authorId: by, taskId });
   } catch (error) {
     s.log?.warn('task thread event failed', { taskId, error: String(error) });

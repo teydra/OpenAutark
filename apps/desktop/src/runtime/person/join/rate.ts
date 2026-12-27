@@ -1,19 +1,29 @@
-// How often in a minute something may be asked of the desk (My ID, joining). What costs signatures costs a stranger his turn.
-// Owns: the counts, by name. Never: what a name stands for, or what happens to one that is too many.
+// How often in a minute something may be asked of the desk (My ID, joining).
+// Owns: the counts of this minute, by name. Never: what a name stands for, or what happens to one that is too many.
 
 import type { Clock } from '../../contracts.ts';
 
+const MINUTE = 60_000;
+
 export class Rate {
   readonly #clock: Clock;
-  readonly #rows = new Map<string, { from: number; count: number }>();
+  /** Of this minute alone: the names of the last one are gone. */
+  readonly #counts = new Map<string, number>();
+  #from = 0;
 
   constructor(clock: Clock) { this.#clock = clock; }
 
-  /** False: this one is too many. A clock that was set back starts a new minute. */
+  /** False: this one is too many. */
   take(what: string, most: number): boolean {
+    const free = this.free(what, most);
+    this.#counts.set(what, (this.#counts.get(what) ?? 0) + 1);
+    return free;
+  }
+
+  /** The same without counting it: for what counts only once it has failed. */
+  free(what: string, most: number): boolean {
     const now = this.#clock.now();
-    const row = this.#rows.get(what);
-    if (!row || now - row.from >= 60_000 || now < row.from) { this.#rows.set(what, { from: now, count: 1 }); return true; }
-    return ++row.count <= most;
+    if (now - this.#from >= MINUTE || now < this.#from) { this.#from = now; this.#counts.clear(); } // also when the clock was set back
+    return (this.#counts.get(what) ?? 0) < most;
   }
 }

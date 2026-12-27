@@ -2,7 +2,8 @@
 <!-- Owns: the build without phone use (buildType playLite: the website's lite APK and the Play lite bundle): removes the
      AccessibilityService and its disclosure from the merged manifest, so the app asks Android for no accessibility
      capability at all (UseConsent.available() is then false; UseLink attaches without phone use, and the website lite
-     offers its phone-use build through its own installer: PhoneUseUpgrade). Nothing else in the merged manifest is on
+     offers its phone-use build through its own installer: PhoneUseUpgrade). It removes the notification listener for calls too
+     (CallWatch), for the same list. Nothing else in the merged manifest is on
      Play Protect's hard-block list (SMS read/receive, notification listener, accessibility); build.ps1 checks the lite APK.
      And what code from agents may ask for (src/site): that needs the switch "Agents may work on this phone", which this build has not.
      Never: adds anything. -->
@@ -26,6 +27,7 @@
     <uses-permission android:name="android.permission.NFC" tools:node="remove" />
     <application>
         <service android:name=".phoneuse.UseService" tools:node="remove" />
+        <service android:name=".CallWatch" tools:node="remove" />
         <activity android:name=".phoneuse.UseDisclosure" tools:node="remove" />
         <activity android:name=".code.CodeSetup" tools:node="remove" />
         <activity android:name=".code.CodeAsk" tools:node="remove" />

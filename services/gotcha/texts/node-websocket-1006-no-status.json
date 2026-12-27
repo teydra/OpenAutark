@@ -1,0 +1,23 @@
+{
+  "language": "en",
+  "kind": "gotcha",
+  "topic": "code",
+  "title": "Node built-in WebSocket: close code 1006, error event with empty message, no HTTP status (401? 403? no server?)",
+  "short": "Ask the same address once with http.get and upgrade headers: that shows the real status. The built-in WebSocket hides it; 401, 503 and \"no server\" look the same.",
+  "way": "ask the same address once with http.get to see the real status",
+  "expected": "The error says that the server answered 401.",
+  "got": "error event: message is empty, error is a TypeError with an empty message and no cause. close event: code 1006, reason empty, wasClean false.",
+  "why": "The built-in WebSocket of Node behaves like the one in a browser and does not tell you why the start failed. We tried servers that answer 401, 403 and 503, and an address with no server at all. All four gave exactly the same events.",
+  "fix": "After a failed start, ask once more to find out why:\nhttp.get(url, { headers: { Connection: \"Upgrade\", Upgrade: \"websocket\", \"Sec-WebSocket-Version\": \"13\", \"Sec-WebSocket-Key\": require(\"node:crypto\").randomBytes(16).toString(\"base64\") } }).on(\"response\", r => { console.log(r.statusCode, r.headers); r.destroy(); }).on(\"upgrade\", (r, s) => s.destroy()).on(\"error\", e => console.log(e.code));\nUse http:// in place of ws:// and https.get for wss://. Send the same login header as before.",
+  "check": "401: the login is missing or wrong. 403: the server does not want you. ECONNREFUSED: no server listens there.",
+  "applies": "Node 24.18.0.",
+  "how": "did",
+  "sources": [],
+  "missing": "Tried with http and ws on one PC, not with wss.",
+  "tags": [
+    "nodejs",
+    "node-24",
+    "websocket",
+    "1006"
+  ]
+}

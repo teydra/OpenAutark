@@ -18,10 +18,10 @@ import { WordIndex, type WordDoc, type WordText } from '../knowledge/words.ts';
 /** A found quest or lone to-do, best first (score relative to the best hit, 0..1). */
 export interface RelatedHit extends RelatedRow { score: number }
 /** What a hit carries – and what a caller's skip reads (its own work, the line's own new to-do). */
-export type RelatedRow = Pick<Task, 'id' | 'kind' | 'title' | 'assigneeKind' | 'assigneeId'>;
+export type RelatedRow = Pick<Task, 'id' | 'kind' | 'title' | 'createdBy' | 'assigneeKind' | 'assigneeId'>;
 
 interface Row {
-  id: string; kind: string; parent_id: string | null; status: string; title: string; rev: number;
+  id: string; kind: string; parent_id: string | null; status: string; title: string; created_by: string; rev: number;
   assignee_kind: Task['assigneeKind']; assignee_id: string | null; private: number;
 }
 /** The long columns, read only for a text whose version changed. */
@@ -31,7 +31,7 @@ type Deps = Pick<RuntimeServices, 'db'> & Partial<Pick<RuntimeServices, 'tasks'>
 
 const OPEN = `status IN ('open', 'waiting')`;
 /** The unfinished rows, and every to-do (finished ones too) of an unfinished quest – their titles say what the quest is about. */
-const READ = `SELECT id, kind, parent_id, status, title, rev, assignee_kind, assignee_id, private
+const READ = `SELECT id, kind, parent_id, status, title, created_by, rev, assignee_kind, assignee_id, private
   FROM tasks WHERE ${OPEN} OR parent_id IN (SELECT id FROM tasks WHERE parent_id IS NULL AND ${OPEN})`;
 
 const indexes = new WeakMap<object, WordIndex>();
@@ -51,7 +51,7 @@ export function relatedWork(services: Deps, text: string, limit = 3, skip?: (row
     if (row.parent_id || (row.status !== 'open' && row.status !== 'waiting')) continue; // a to-do of a quest speaks through its quest
     const todos = parts.get(row.id) ?? [];
     const kind: TaskKind = row.kind === 'quest' || parts.has(row.id) ? 'quest' : 'todo';
-    work.set(row.id, { row, hit: { id: row.id, kind, title: row.title, assigneeKind: row.assignee_kind, ...(row.assignee_id ? { assigneeId: row.assignee_id } : {}) } });
+    work.set(row.id, { row, hit: { id: row.id, kind, title: row.title, createdBy: row.created_by, assigneeKind: row.assignee_kind, ...(row.assignee_id ? { assigneeId: row.assignee_id } : {}) } });
     const long = () => services.db.get<Long>('SELECT notes, done_when, ledger FROM tasks WHERE id = ?', [row.id]) ?? { notes: '', done_when: null, ledger: '{}' };
     docs.push({ id: row.id, version: [row.rev, ...todos.map((todo) => `${todo.id}:${todo.rev}`)].join('|'), text: () => textOf({ title: row.title, ...long() }, todos) });
   }

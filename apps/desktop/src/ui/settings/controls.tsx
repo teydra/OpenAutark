@@ -36,13 +36,14 @@ export function Group(props: { title?: string; id?: string; children: ComponentC
 
 const NO_MENU = (): MenuSection[] => [];
 
-/** A question a row asks in its own place before a step that destroys something: `yes` names the step, `run` does it. `calm`: it destroys nothing, so neither the question nor the yes is red. */
-export interface Ask { title: string; body?: string; yes: string; calm?: boolean; run: () => Promise<unknown> }
+/** A question a row asks in its own place before a step that destroys something: `yes` names the step, `run` does it. `calm`: it destroys nothing, so neither the question nor the yes is red. `more`: a choice that belongs to it, under its words. `wait`: while it holds, the yes cannot be pressed – Cancel can. */
+export interface Ask { title: string; body?: ComponentChildren; more?: ComponentChildren; yes: string; calm?: boolean; wait?: () => boolean; run: () => Promise<unknown> }
 
 /**
  * A row's own state, the one way a settings row asks and reports – no dialog, no toast: while it asks, the hint line holds
  * the question and the control area Cancel and the yes; a failed step leaves its error in the hint line until the next one.
  * `run` keeps the row busy and returns the result, or undefined when it failed; its `done` text ("Syncing …") shows there too.
+ * A question asked from inside a step stays when the step ends: the step found something to answer first.
  */
 export interface Inline {
   ask: (question: Ask) => void;
@@ -58,17 +59,22 @@ export function useInline(): Inline {
   const [error, setError] = useState<string | null>(null);
   const [done, setDone] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
+  const questions = useRef(0);
   const run = useCallback(async <T,>(step: () => Promise<T>, said?: string) => {
+    const before = questions.current;
     setBusy(true); setError(null); setDone(null);
     try { const result = await step(); if (said) setDone(said); return result; }
     catch (cause) { setError(errorText(cause)); return undefined; }
-    finally { setBusy(false); setAsking(null); }
+    finally { setBusy(false); if (questions.current === before) setAsking(null); }
   }, []);
-  return { ask: (question) => { setError(null); setDone(null); setAsking(question); }, run, asking, error, done, busy, cancel: () => setAsking(null), say: setDone };
+  return { ask: (question) => { questions.current += 1; setError(null); setDone(null); setAsking(question); }, run, asking, error, done, busy, cancel: () => setAsking(null), say: setDone };
 }
 
 function inlineHint(inline: Inline): ComponentChildren {
-  if (inline.asking) return <span class={inline.asking.calm ? undefined : 'set-asking'} role="alert">{[inline.asking.title, inline.asking.body].filter(Boolean).join(' ')}</span>;
+  if (inline.asking) {
+    const { title, body, more, calm } = inline.asking;
+    return <><span class={calm ? undefined : 'set-asking'} role="alert">{title}{body ? <> {body}</> : null}</span>{more}</>;
+  }
   if (inline.error) return <Note tone="error">{inline.error}</Note>;
   return inline.done ? <Note tone="ok">{inline.done}</Note> : undefined;
 }
@@ -79,7 +85,7 @@ function InlineControl(props: { inline: Inline }) {
   return (
     <>
       <ActionButton label="Cancel" variant="ghost" disabled={inline.busy} onClick={inline.cancel} />
-      <ActionButton label={question.yes} variant={question.calm ? 'primary' : undefined} class={question.calm ? undefined : 'danger-fill'} busy={inline.busy} onClick={() => void inline.run(question.run)} />
+      <ActionButton label={question.yes} variant={question.calm ? 'primary' : undefined} class={question.calm ? undefined : 'danger-fill'} busy={inline.busy} disabled={question.wait?.() ?? false} onClick={() => void inline.run(question.run)} />
     </>
   );
 }
@@ -163,10 +169,10 @@ export function FormFoot(props: { form: Submit; label: string; onSubmit: () => v
   );
 }
 
-/** A small row action with a fixed box (lib/ui.tsx Button `busy`: the spinner sits over the label, the width stays). */
-export function ActionButton(props: { label: string; onClick: () => void; busy?: boolean; disabled?: boolean; variant?: 'primary' | 'secondary' | 'ghost'; class?: string }) {
+/** A small row action with a fixed box (lib/ui.tsx Button `busy`: the spinner sits over the label, the width stays). `name`: what a screen reader says, where many rows have the same label. */
+export function ActionButton(props: { label: string; name?: string; onClick: () => void; busy?: boolean; disabled?: boolean; variant?: 'primary' | 'secondary' | 'ghost'; class?: string }) {
   return (
-    <Button variant={props.variant ?? 'secondary'} class={`small${props.class ? ` ${props.class}` : ''}`} busy={props.busy} disabled={props.disabled} onClick={props.onClick}>
+    <Button variant={props.variant ?? 'secondary'} class={`small${props.class ? ` ${props.class}` : ''}`} aria-label={props.name} busy={props.busy} disabled={props.disabled} onClick={props.onClick}>
       {props.label}
     </Button>
   );

@@ -78,6 +78,7 @@ stubs = {
     """,
     package + ".AppNotices": "public static void event(Object context, Object data) {}",
     package + ".CallNotice": "public static void restore(Object context, Object link) {}",
+    package + ".CallWatch": "public static void linked(Object link) {}",
     package + ".PhoneUseUpgrade": """
         public static void prompt(Object context) {}
         public static boolean offered(Object context) { return false; }

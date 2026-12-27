@@ -30,6 +30,9 @@ const PLACES = { Vienna: [48.2083, 16.3725], Paris: [48.8566, 2.3522] };
 /** The number of a notification, as the app's own source has it: a copy here went stale once. */
 const noticeOf = (name) => Number(/\bNOTICE = (\d+);/.exec(readFileSync(new URL(`../../app/src/site/java/com/teydralab/autark/android/code/${name}.java`, import.meta.url), 'utf8'))[1]);
 const ALLOWS = noticeOf('AgentCode'), NEEDS = noticeOf('CodeQuestion');
+/** All questions of one run share these seconds, by the app's own source; then the run says so (CodeRun.NOBODY). */
+const QUESTION_SECONDS = Number(/\bQUESTION_SECONDS = (\d+)/.exec(readFileSync(new URL('../../app/src/site/java/com/teydralab/autark/android/code/CodeRules.java', import.meta.url), 'utf8'))[1]);
+const NOBODY = `Nobody answered the question on the phone within ${QUESTION_SECONDS} seconds.`;
 const CODE_OFF = /does not let agents run their own code yet[\s\S]*Settings, Devices, Code from agents/; // CodeSwitch.OFF
 const AGENTS_OFF = /does not let agents work on this phone/; // AgentsRule.OFF, the phone's own words
 const ON = /^Code from agents on( ON)?$/, OFF = /^Code from agents off( OFF)?$/; // Android 8 reads a switch's own word with its text
@@ -115,7 +118,6 @@ async function main() {
   const home = async () => { await shell('input keyevent HOME'); await sleep(1500); };
   const posted = async (id) => new RegExp(`NotificationRecord\\([^\\n]*pkg=${APP.replaceAll('.', '\\.')} [^\\n]*\\bid=${id}\\b`).test(await shell('dumpsys notification'));
   const fromTheShade = async (what) => { await shell('cmd statusbar expand-notifications'); await sleep(1500); await person.taps(what, 15_000); await sleep(1500); };
-  const finger = async () => { await adb('emu', 'finger', 'touch', '1'); await sleep(400); await adb('emu', 'finger', 'remove', '1'); };
   const running = async () => Number(await look("ps -A -o NAME | grep -c '[:]code$'")) > 0;
 
   let place = 'Vienna', over = false;
@@ -154,22 +156,23 @@ async function main() {
   /** The person looks at the phone until that turn has ended: taps `button` where it stands, and Autark's notification when that is what asks. */
   const attended = async (turn, button, name) => {
     const did = [];
-    let ended = false;
+    let ended = false, missed;
     const answer = turn.ends().finally(() => { ended = true; });
     answer.catch(() => undefined);
     while (!ended) {
       if (button && !did.includes('Android’s question') && (await person.nodes()).some((node) => button.test(/ text="([^"]*)"/.exec(node)?.[1] ?? ''))) {
         await phone.picture(`question-${name}`);
         const words = await person.words();
-        await person.taps(button, 5000);
-        did.push('Android’s question'); fact(`${name}: Android asks: ${clip(words, 260)}`);
+        try { await person.taps(button, 5000); did.push('Android’s question'); fact(`${name}: Android asks: ${clip(words, 260)}`); } catch (error) { missed = error; log(`not tapped: ${error.message}`); }
       } else if (did.filter((one) => one === 'Autark’s notification').length < 2 && await posted(NEEDS)) {
         await phone.picture(`notification-${name}`);
         try { await fromTheShade(/needs you$/); did.push('Autark’s notification'); } catch (error) { log(`not tapped: ${error.message}`); await shell('cmd statusbar collapse'); }
       }
       await sleep(800);
     }
-    return { text: await answer, did: did.length ? `the person tapped ${did.join(', then ')}` : 'nobody had to tap anything' };
+    const text = await answer;
+    if (missed && !did.includes('Android’s question') && !text.includes(NOBODY)) throw missed; // the question went under the person's finger, and not because its time was up
+    return { text, did: did.length ? `the person tapped ${did.join(', then ')}` : 'nobody had to tap anything' };
   };
   const runs = async (what, code, expected, { seconds, button } = {}) => {
     const { text, did } = await attended(await begins(what, code, seconds), button, what);
@@ -214,9 +217,8 @@ async function main() {
     } else await fromTheShade(/An AI agent wants to run code on this phone/);
     await comes('CodeSetup'); await sleep(1000);
     fact(`the page says: ${clip(await person.words(), 1200)}`);
-    await person.taps(/^Allow code from agents$/i); await sleep(2500); // an older Android writes a button in capitals
-    log(`Android asks who it is: ${clip(await person.words(), 300)}`);
-    if (byFinger) await finger(); else await person.typesPin();
+    await person.taps(/^Allow code from agents$/i); // an older Android writes a button in capitals
+    log(`Android asked who it is: ${clip(await person.proves(byFinger) || 'no page came', 300)}`);
     await person.sees(ON, 20_000);
     fact(`allowed with ${byFinger ? 'the finger' : 'the PIN'}, from ${phone.withPage ? 'Settings, Devices, Code from agents, Manage' : 'the notification'}`);
     await home();
@@ -315,6 +317,31 @@ async function main() {
   await part('A permission that is refused', async () => {
     await home(); await closed();
     await runs('refused', "return autark.ask('READ_CALENDAR');", /denied/, { button: NO });
+  });
+
+  await part('Android’s question goes before anybody answered: it waits as a notification, and nobody is said to have refused', async () => {
+    // A run's questions get QUESTION_SECONDS together; on an overloaded emulator this person is not through by then: once more, and it is told.
+    // A lost question times out too, and so does a lost answer. Retry only after we saw the notification return, the turn itself reported the timeout and nobody had tapped an answer.
+    for (let go = 1; ; go++) {
+      await home(); await sleep(12_000); await closed();
+      const began = Date.now(), took = [], turn = await begins('taken-away', "return autark.ask('READ_CONTACTS');");
+      const at = (what) => took.push(`${what} after ${since(began)} s`);
+      await until(() => posted(NEEDS), Boolean, 'Autark’s notification', 60_000, 700); at('the notification'); await fromTheShade(/needs you$/);
+      const asks = await comes('GrantPermissionsActivity'); at('Android’s question');
+      await shell(`am crash ${asks.split('/')[0]}`); // what Android also does by itself when that app hangs: it ends Autark's window with it
+      await until(() => posted(NEEDS), Boolean, 'the question as a notification again', 20_000, 700); at('the notification again');
+      const { text, did } = await attended(turn, NO, 'taken-away');
+      fact(`taken-away, by ${asks}: ${clip(text.replace(/\s+/g, ' '), 200)} – then ${did}`);
+      const spent = Date.now() - began;
+      if (go === 1 && spent >= QUESTION_SECONDS * 1000 && text.includes(NOBODY) && !/question/.test(did)) {
+        fact(`taken-away: the first try ran out of time after ${spent} ms (${took.join(', ')}); trying once more`);
+        await phone.failed('taken-away-1').catch((error) => log(`No report: ${error.message}`));
+        await shell('cmd statusbar collapse').catch(() => undefined);
+        continue;
+      }
+      need(/denied/.test(text) && /notification.*question/.test(did), 'the person was not asked again');
+      return;
+    }
   });
 
   await part('Without the accessibility service: Android’s question about the location, then the position', async () => {
@@ -485,7 +512,7 @@ return found;`;
   };
   await part('The switch pulled instead of tapped: on asks for the lock, off ends the code', async () => {
     await switchPage(); await sleep(3000);
-    await pulls(OFF, ON, 1, async () => { await sleep(2500); if (byFinger) await finger(); else await person.typesPin(); }); await home();
+    await pulls(OFF, ON, 1, () => person.proves(byFinger)); await home();
     await runs('pulled-on', 'return "runs again";', /runs again/);
     const turn = await begins('while-it-is-pulled-off', 'autark.sleep(100000); return "too late";', 110);
     await until(running, Boolean, 'the code’s process', 60_000, 700);
@@ -504,8 +531,7 @@ return found;`;
     await phone.picture('agent-taps');
     need(/Tapped/.test(answer), 'the agent’s tap did not go'); await person.sees(OFF, 5000); // still off, and Android asks nobody for the lock
     if (!/An agent is using this phone/.test(words)) fact('the page did not take that tap at all: it says nothing about an agent');
-    await sleep(3000); await person.taps(/^Allow code from agents$/i); await sleep(2500);
-    if (byFinger) await finger(); else await person.typesPin();
+    await sleep(3000); await person.taps(/^Allow code from agents$/i); await person.proves(byFinger);
     await person.sees(ON, 20_000); await home();
     await runs('allowed-again', 'return "runs again";', /runs again/);
   });

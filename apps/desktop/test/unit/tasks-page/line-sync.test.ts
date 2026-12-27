@@ -1,125 +1,22 @@
 // T123/T124 (19.12.2026): the unsent task line is the same on every side of the owner and is never lost – typed offline on
 // both, with an answer that got lost, given on one side, over a restart, with a file the PC no longer has.
-// Several LineSync (a window, a phone) over the real store of the PC (runtime/tasks/draft.ts) with a map as its database.
+// What becomes a task of its own, and that it arrives once: line-own-entries.test.ts. The sides: line-rig.ts.
 // Owns: these assertions only. Never: a page, a socket or a microphone.
 
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { signal } from '@preact/signals';
 import { PACE } from '../../../src/shared/flow/again.ts';
 import type { Attachment } from '../../../src/shared/model/chat.ts';
-import type { SaveTaskDraft, TaskDraft } from '../../../src/shared/model/task-draft.ts';
-import { NO_CHOICE, type PhraseChoice } from '../../../src/shared/model/task-line.ts';
+import { NO_CHOICE } from '../../../src/shared/model/task-line.ts';
 import { DRAFT_FILES_MAX, DRAFT_TEXT_MAX, mergeDraft } from '../../../src/shared/model/task-draft.ts';
-import type { KeyValue } from '../../../src/ui/lib/outbox.ts';
 import type { KeptLine } from '../../../src/ui/tasks/line-sync.ts';
 
-(globalThis as unknown as { indexedDB: unknown }).indexedDB = {};
-const { pageStorage } = await import('../../../src/ui/lib/outbox.ts');
-const { localFileBlob, stageFile, dropLocalFile } = await import('../../../src/ui/lib/local-files.ts');
+const { bytes, cold, connected, LineOutbox, lost, pc, rec, side, storage, typed, wait } = await import('./line-rig.ts');
+const { localFileBlob, stageFile } = await import('../../../src/ui/lib/local-files.ts');
 const { rpc, RpcError } = await import('../../../src/ui/lib/rpc.ts');
-const { loadSession } = await import('../../../src/ui/lib/session.ts');
 const { toasts } = await import('../../../src/ui/lib/toasts.ts');
 const { LineDrafts } = await import('../../../src/ui/tasks/line-drafts.ts');
-const { LineOutbox } = await import('../../../src/ui/tasks/line-outbox.ts');
-const { LineSync, isKeptLine } = await import('../../../src/ui/tasks/line-sync.ts');
-
-const rec = (id: string): Attachment => ({ fileId: id, name: `${id}.wav`, mime: 'audio/wav', size: 9, durationMs: 1200 });
-const lost = () => new RpcError({ code: 'unavailable', message: 'gone' });
-const wait = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
-const typed = () => wait(700); // longer than the save's pace
-
-/** The PC: one line, its revision, and who hears of a change. The rule is runtime/tasks/draft.ts's (tested there over a database). */
-function pc() {
-  let now: TaskDraft = { store: '', rev: 0, text: '', attachments: [] };
-  const ears = new Set<(event: { store: string; rev: number; save: string }) => void>();
-  const files = new Map(['a', 'b', 'c'].map((id) => [id, rec(id)]));
-  const ids = (list: Array<{ fileId: string }>) => list.map((file) => file.fileId).join(' ');
-  return {
-    ears, files, saves: 0,
-    get line() { return now; },
-    wipe() { now = { store: '', rev: 0, text: '', attachments: [] }; },
-    save(draft: SaveTaskDraft) {
-      this.saves += 1;
-      const attachments = draft.attachments.flatMap((file) => files.get(file.fileId) ?? []);
-      const missing = draft.attachments.filter((file) => !files.has(file.fileId)).map((file) => file.fileId);
-      const saved = () => ({ saved: true as const, store: now.store, rev: now.rev, ...(missing.length ? { missing } : {}) });
-      if (now.text === draft.text && ids(now.attachments) === ids(attachments)) return saved();
-      if (draft.store !== now.store || draft.rev !== now.rev) return { saved: false as const, ...now };
-      now = { store: now.store || `store${Math.random()}`, rev: now.rev + 1, text: draft.text, attachments, save: draft.save };
-      for (const ear of ears) ear({ store: now.store, rev: now.rev, save: draft.save });
-      return saved();
-    },
-  };
-}
-
-const storage = (): KeyValue & { map: Map<string, unknown>; fails?: boolean } => {
-  const map = new Map<string, unknown>();
-  return {
-    map,
-    get: async (key) => structuredClone(map.get(key)),
-    async set(key, value) { if (this.fails) throw new Error('full'); map.set(key, structuredClone(value)); },
-    remove: async (key) => { map.delete(key); },
-    values: async (prefix) => [...map].filter(([key]) => key.startsWith(prefix)).map(([, value]) => value),
-    async batch(changes) { // one transaction: all of it or nothing
-      if (this.fails) throw new Error('full');
-      for (const { key, value } of structuredClone(changes)) {
-        if (value === undefined) map.delete(key);
-        else map.set(key, value);
-      }
-    },
-  };
-};
-
-const bytes = storage();
-Object.assign(pageStorage!, bytes);
-const connected = async () => {
-  rpc.status.value = 'open';
-  await loadSession(async () => ({ kind: 'owner', secure: true, allowedMethods: [] }));
-};
-
-/** The next page has the saved bytes, not a live picker or upload result. */
-async function cold(fileId: string) {
-  const blob = await bytes.get(fileId);
-  assert.ok(blob);
-  await dropLocalFile(fileId);
-  assert.equal(await localFileBlob(fileId), undefined);
-  await bytes.set(fileId, blob);
-}
-
-let seq = 0;
-/** One side: its field, its storage (a restart gets the same one), its link. */
-function side(server: ReturnType<typeof pc>, kv = storage()) {
-  const line = { text: signal(''), choice: signal<PhraseChoice>(NO_CHOICE), files: signal<Attachment[]>([]), giving: signal(false) };
-  const gone: string[] = [], tooBig: string[] = [];
-  const state = { open: true, loseAnswers: 0, expire: 0, calls: 0, block: undefined as Promise<void> | undefined };
-  const link = () => { if (!state.open) throw lost(); if (state.expire > 0) { state.expire -= 1; throw lost(); } }; // expire: no answer in time, the link stays
-  const sync = new LineSync({
-    line, gone: (files) => gone.push(...files.map((file) => file.fileId)), tooBig: (what) => tooBig.push(what),
-    queue: new LineOutbox('owner', kv),
-    box: new LineDrafts('taskdraft:', kv),
-    open: () => state.open, id: () => `save${++seq}`, zone: () => 'UTC',
-    read: async () => { state.calls += 1; link(); await state.block; return structuredClone(server.line); },
-    save: async (draft) => {
-      state.calls += 1; link();
-      const answer = structuredClone(server.save(draft));
-      if (state.loseAnswers > 0) { state.loseAnswers -= 1; state.open = false; throw lost(); }
-      await state.block;
-      return answer;
-    },
-  });
-  const hear = (event: { store: string; rev: number; save: string }) => { if (state.open) sync.news(event); };
-  server.ears.add(hear);
-  return {
-    line, gone, tooBig, state, sync, kv,
-    type: (text: string) => { line.text.value = text; },
-    add: (id: string) => { line.files.value = [...line.files.peek(), rec(id)]; },
-    files: () => line.files.peek().map((file) => file.fileId),
-    online: (on: boolean) => { state.open = on; if (on) sync.news(); },
-    /** The page is gone (crash, close): it hears and does nothing any more. */
-    crash: () => { sync.stop(); state.open = false; server.ears.delete(hear); },
-  };
-}
+const { isKeptLine } = await import('../../../src/ui/tasks/line-sync.ts');
 
 test('what is typed and recorded on one side stands on the other, and a given line leaves both', async () => {
   const server = pc();
@@ -140,7 +37,7 @@ test('what is typed and recorded on one side stands on the other, and a given li
   assert.equal(window.kv.map.size, 0, 'nothing is unsent: nothing is kept on this device');
 });
 
-test('both sides wrote offline: nobody\'s words or recordings are lost, and both show the same', async () => {
+test('both sides wrote offline: nobody\'s words or recordings are lost, the field has one text and it is the same on both', async () => {
   const server = pc();
   const [window, phone] = [side(server), side(server)];
   await window.sync.begin(); await phone.sync.begin();
@@ -153,11 +50,12 @@ test('both sides wrote offline: nobody\'s words or recordings are lost, and both
   window.online(true); await wait(50);
   phone.online(true); await wait(50);
   for (const here of [window, phone]) {
-    for (const words of ['Call Ben at 5', 'Buy milk']) assert.ok(here.line.text.peek().includes(words), `${words} in ${JSON.stringify(here.line.text.peek())}`);
-    assert.deepEqual(here.files().sort(), ['a', 'b']);
+    assert.equal(here.line.text.peek(), 'Call Ben at 5');
+    assert.deepEqual(here.files(), ['a']);
   }
-  assert.equal(window.line.text.peek(), phone.line.text.peek());
-  assert.equal(server.line.text, phone.line.text.peek());
+  assert.equal(server.line.text, 'Call Ben at 5');
+  assert.deepEqual((await phone.entries()).map((one) => [one.text, one.refused, one.attachments.map((file) => file.fileId)]), [['Buy milk', true, ['b']]]);
+  assert.deepEqual(await window.entries(), []);
 });
 
 test('a call that expires on a link that stays is tried again by itself: a save and a read', async () => {
@@ -233,10 +131,17 @@ test('a crash offline keeps text and recordings on the device; a new page has th
   again.state.open = false;
   again.type('typed before'); // the field was there first
   await again.sync.begin();
-  assert.ok(again.line.text.peek().includes('Ask Anna') && again.line.text.peek().includes('typed before'));
-  assert.deepEqual(again.files(), ['c']);
-  again.online(true); await wait(50);
-  assert.deepEqual(server.line.attachments.map((file) => file.fileId), ['c']);
+  assert.equal(again.line.text.peek(), 'typed before');
+  assert.deepEqual((await again.entries()).map((one) => [one.text, one.refused, one.attachments.map((file) => file.fileId)]), [['Ask Anna', true, ['c']]]);
+  again.crash();
+  const third = side(server, first.kv);
+  third.state.open = false;
+  await third.sync.begin();
+  assert.equal(third.line.text.peek(), 'typed before', 'an empty field takes what was kept');
+  assert.equal((await third.entries()).length, 1);
+  third.online(true); await wait(50);
+  assert.equal(server.line.text, 'typed before');
+  third.crash();
 });
 
 test('a line being given holds still: neither the other side\'s change nor a running answer touches it', async () => {
@@ -410,8 +315,8 @@ test('Give during a draft upload gets its own turn even when that upload is perm
   await wait(20);
   gate.resolve(); await wait(60);
   assert.equal(attempts, 2, 'one draft upload, one Give, no retry loop');
-  assert.equal(here.line.text.peek(), 'Review');
-  assert.deepEqual(here.files(), [file.fileId]);
+  assert.equal(here.line.text.peek(), '');
+  assert.deepEqual((await here.entries()).map((one) => [one.text, one.refused, one.attachments.map((f) => f.fileId)]), [['Review', true, [file.fileId]]]);
   here.crash();
 });
 
@@ -528,13 +433,11 @@ test('a Give in an already open offline tab does not replace or clear the other 
   next.crash();
 });
 
-for (const from of ['draft', 'refusal', 'draft with a later pick']) {
+for (const from of ['draft', 'draft with a later pick']) {
   test(`a crash right after a Give of a ${from} was committed leaves one queued task and no editable copy of it`, async () => {
     const server = pc(), here = side(server);
     here.online(false);
-    if (from === 'refusal') await here.sync.park('Review', NO_CHOICE, ['Review']);
     await here.sync.begin();
-    assert.equal(here.sync.correcting, from === 'refusal');
     const file = stageFile(new File(['X'], 'x.txt'));
     here.type('Review');
     here.line.files.value = [file];
@@ -551,7 +454,6 @@ for (const from of ['draft', 'refusal', 'draft with a later pick']) {
     await again.sync.begin();
     assert.equal(again.line.text.peek(), '');
     assert.deepEqual(again.files(), later, 'only what was not given is still unsent');
-    assert.equal(again.sync.correcting, false);
     const queued = await new LineOutbox('owner', here.kv).list();
     assert.deepEqual(queued.map((p) => [p.text, p.refused, p.attachments.map((f) => f.fileId)]), [['Review', undefined, [file.fileId]]]);
     assert.equal((await here.kv.values('taskdraft:')).length, later.length);
@@ -640,36 +542,27 @@ test('a Give from a tab with an older copy leaves the draft another tab wrote si
   next.crash();
 });
 
-for (const action of ['edit', 'clear', 'give']) {
-  test(`two tabs correcting one refusal: a stale ${action} cannot replace the other tab's new pick`, async () => {
+for (const action of ['edit', 'delete', 'send']) {
+  test(`two tabs on one unsent task: ${action} in one leaves the other tab's pick in the field alone`, async () => {
     const server = pc(), a = side(server), b = side(server, a.kv);
     a.online(false); b.online(false);
-    await a.sync.park('Old', NO_CHOICE, ['Old']);
+    assert.ok(await a.sync.park('Old', NO_CHOICE, ['Old']));
     await Promise.all([a.sync.begin(), b.sync.begin()]);
-    assert.ok(a.sync.correcting && b.sync.correcting);
+    assert.equal(a.line.text.peek(), '');
     const file = stageFile(new File(['A'], 'a.txt'));
     a.line.files.value = [file];
     await a.sync.settle();
-    if (action === 'give') {
-      await b.sync.give('Old', [], { files: [] });
-    } else {
-      b.type(action === 'edit' ? 'Other' : '');
-      await b.sync.settle();
-      if (action === 'edit') {
-        b.type('Other again');
-        await b.sync.settle();
-      }
-    }
+    const [entry] = await b.entries();
+    assert.ok(entry);
+    if (action === 'edit') assert.equal(await b.sync.edit(entry.id, 'Other'), entry.id);
+    else await (action === 'delete' ? b.sync.remove(entry.id) : b.sync.send(entry.id));
     a.crash(); b.crash();
     await cold(file.fileId);
-    const entries = await new LineOutbox('owner', a.kv).list();
-    assert.equal(entries.length, action === 'clear' ? 1 : 2);
-    if (action === 'give') assert.deepEqual(entries.filter((p) => !p.refused).map((p) => p.text), ['Old']);
-    if (action === 'edit') assert.ok(entries.some((p) => p.refused && p.text === 'Other again' && !p.attachments.length));
+    const left = (await a.entries()).map((one) => [one.text, one.refused]);
+    assert.deepEqual(left, action === 'delete' ? [] : action === 'edit' ? [['Other', true]] : [['Old', undefined]]);
     const next = side(server, a.kv);
     next.online(false);
     await next.sync.begin();
-    assert.ok(next.sync.correcting);
     assert.deepEqual(next.files(), [file.fileId]);
     assert.equal(await (await localFileBlob(file.fileId))?.text(), 'A');
     next.crash();
@@ -734,9 +627,9 @@ for (const partial of [false, true]) {
     assert.deepEqual(seen.map((p) => [p.text, p.picked, p.attachments.map((file) => file.fileId)]), [
       [text, '09:00', ['a']], ['Shop 10:00', '10:00', ['b']],
     ]);
-    assert.equal(again.line.text.peek(), 'Call 09:00');
-    assert.deepEqual(again.files(), partial ? [] : ['a']);
-    assert.equal(again.line.choice.peek().picked, '09:00');
+    assert.equal(again.line.text.peek(), '');
+    const left = (await again.entries()).map((one) => [one.text, one.refused, one.picked, one.attachments.map((file) => file.fileId)]);
+    assert.deepEqual(left, [['Call 09:00', true, '09:00', partial ? [] : ['a']]]);
     again.crash();
   });
 }

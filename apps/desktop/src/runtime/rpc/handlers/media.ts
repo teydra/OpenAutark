@@ -3,10 +3,14 @@
 // Owns: param checks and scope rules (media.list, media.describe and media.thumb: owner + devices with the 'chat'
 // capability – a paired phone is the owner's own device; descriptions are data, not instructions, and are
 // always authored by the human; media.uses and media.delete: owner only).
+// Another CEO's own chat (rpc/actor.ts): its files stand in no list of the others unless a chat of theirs has them too; the
+// first CEO gets them by that chat's or the file's id, but changes and deletes none.
 // Never: media logic (MediaService via extras.media) or file bytes.
 
+import { WorkforceError } from '../../../shared/errors.ts';
 import { HUMAN_ID } from '../../../shared/ids.ts';
-import type { MediaFilter, MediaKind, MediaPatch } from '../../../shared/model/media.ts';
+import type { MediaFilter, MediaInfo, MediaKind, MediaPatch } from '../../../shared/model/media.ts';
+import { actorOf, type Actor } from '../actor.ts';
 import { bad, fileId, input, optId, optIds, optNum, optOneOf, optStrings, optText } from '../params.ts';
 import type { HandlerTable } from '../table.ts';
 
@@ -17,6 +21,13 @@ function fileIdList(o: Record<string, unknown>): string[] {
   const value = o.fileIds;
   if (!Array.isArray(value) || value.length > 100) bad('fileIds', 'a list of at most 100 file ids');
   return [...new Set(value.map((entry) => fileId({ fileId: entry })))];
+}
+
+/** A file in two chats is linked to the first; that link is not named when the chat is another CEO's own. */
+function unlinked(info: MediaInfo, who: Actor): MediaInfo {
+  if (!info.conversationId || !who.others(info.conversationId) || who.access(info.conversationId)) return info;
+  const { conversationId: _theirs, ...rest } = info;
+  return rest;
 }
 
 export function register(table: HandlerTable): void {
@@ -44,7 +55,11 @@ export function register(table: HandlerTable): void {
     if (search) filter.text = search;
     const limit = optNum(o, 'limit', { min: 1, max: 500 });
     if (limit !== undefined) filter.limit = limit;
-    return ctx.extras.media.list(filter);
+    const who = actorOf(ctx);
+    if (conversationId && who.others(conversationId)) who.reads(conversationId);
+    const named = Boolean(conversationId || fileIds); // as a chat by its id: the first CEO may look
+    const without = who.theirs().filter((chat) => !named || !who.access(chat));
+    return without.length ? ctx.extras.media.list(filter, without).map((info) => unlinked(info, who)) : ctx.extras.media.list(filter);
   });
 
   table.add('media.describe', { agent: 'open', params: {
@@ -63,7 +78,12 @@ export function register(table: HandlerTable): void {
     if (description !== undefined) patch.description = description;
     const tags = optStrings(o, 'tags', { maxItems: 30, max: 60 });
     if (tags) patch.tags = tags;
-    return ctx.extras.media.describe(fileId(o), patch, HUMAN_ID);
+    const file = fileId(o);
+    const who = actorOf(ctx);
+    const theirs = who.theirs();
+    const chat = theirs.length ? ctx.extras.media.get(file)?.conversationId : undefined;
+    if (chat && who.others(chat) && !ctx.extras.media.list({ fileIds: [file], limit: 1 }, theirs).length) who.mayAct(chat);
+    return unlinked(ctx.extras.media.describe(file, patch, HUMAN_ID), who);
   });
 
   // R41: a small thumbnail for the Media list's row – an image's, a video's poster frame; made once by the PC's media analyzer.
@@ -86,8 +106,9 @@ export function register(table: HandlerTable): void {
     properties: { fileId: { type: ['string', 'null'], minLength: 64, maxLength: 64 } },
     additionalProperties: false,
   } }, (params, ctx) => {
-    const o = input(params);
-    return ctx.extras.media.uses(fileId(o));
+    const file = fileId(input(params));
+    const who = actorOf(ctx);
+    return who.theirs().length ? ctx.extras.media.uses(file, who.others) : ctx.extras.media.uses(file);
   });
 
   table.add('media.delete', { agent: 'open', secure: true, params: {
@@ -101,6 +122,10 @@ export function register(table: HandlerTable): void {
   } }, async (params, ctx) => {
     const o = input(params);
     const id = fileId(o);
+    const who = actorOf(ctx);
+    if (who.theirs().length && ctx.extras.media.uses(id).messages.some((message) => who.others(message.conversationId))) {
+      throw new WorkforceError('forbidden', 'Another CEO has this file in their own chat, so it stays.', { details: { fileId: id } });
+    }
     await ctx.extras.media.delete(id, { messageIds: optIds(o, 'messageIds', 100) ?? [] });
     return { ok: true as const };
   });

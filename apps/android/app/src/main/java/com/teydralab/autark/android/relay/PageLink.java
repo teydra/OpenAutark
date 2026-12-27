@@ -33,6 +33,7 @@ public final class PageLink {
         void frame(Map<String, Object> frame);
         default void syncLists(Map<String, Object> frame, BiConsumer<Integer, Boolean> posted) { frame(frame); }
         void state(boolean up, String pc);
+        default void pcRemoved(String deviceId) {}
     }
 
     /** The channel the page's frames take now (PhoneConnection: its PC's channel), or null. */
@@ -89,6 +90,12 @@ public final class PageLink {
     }
 
     // ------------------------------------------------------------------ the page
+
+    /** A live voice can still be connected directly. Tell only this company's current page, never a later one. */
+    void pcRemoved(String deviceId) {
+        Page now = page;
+        if (now != null) now.pcRemoved(deviceId);
+    }
 
     /** A page got its port: it hears the link's state at once. */
     public void attach(Page next) {
@@ -232,14 +239,15 @@ public final class PageLink {
     /** `then` runs on `out`, behind every frame given to a channel before. */
     void afterWrites(Runnable then) { out.execute(then); }
 
-    /** The page's frames take `channel` to the device named `pc` now; `otherPc`: it moved to another device. A new session
-     *  there (another device, or the shown channel ended) tells the page down and up: it reconnects and reloads. */
-    public void linked(PeerChannel channel, String pc, boolean otherPc) {
+    /** The page's frames take `channel` to the device named `pc` now; `anew`: it moved to another device, or the shown channel owes an
+     *  answer (Probe) and what came on it since may be lost. A new session there (that, or the shown channel ended) tells the page
+     *  down and up: it reconnects and reloads. */
+    public void linked(PeerChannel channel, String pc, boolean anew) {
         PeerChannel before = shown;
         boolean back = before == null || before.isClosed();
         shown = channel;
         shownPc = pc;
-        if (!otherPc && !back) return;
+        if (!anew && !back) return;
         Page now = page;
         if (now != null) {
             if (before != null) now.state(false, null); // it still counts the old session as up (unlinked() leaves `shown` null)

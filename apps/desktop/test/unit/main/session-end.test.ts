@@ -5,6 +5,7 @@
 // BrowserWindow reports it too; the mark {state:'quit', by:'system'} is on disk at once, the quit that
 // follows keeps it, and the next launcher start resumes without counting an unexpected end. B-080 wave 3: the same moment
 // writes one main.log line at once (desktopStop, main-log.ts lineNow), so a restart does not read like a crash.
+// 27.12.2026, Linux: a quit that systemd asks for is the system's end too, and the launcher's start after it goes on.
 // Owns: these assertions only. Never: Electron or the real profile.
 
 import { test, after } from 'node:test';
@@ -122,6 +123,33 @@ test('hidden and visible session-end plus before-quit mark, log, say goodbye and
   await q.done;
   assert.equal(q.writes(), 1);
   assert.deepEqual(q.calls.filter(c => ['session-end', 'quit', 'stop', 'helper', 'finished'].includes(c)), ['session-end', 'stop', 'finished']);
+});
+
+test('Linux: a quit that systemd asks for is the system\'s, and the launcher starts the app again; the person\'s quit stays a quit', async () => {
+  const quit = async (name: string, systemdEnds: () => string | undefined, before?: (q: ReturnType<typeof stopHarness>) => void) => {
+    const dir = path.join(tmp, `systemd-${name}`);
+    const q = stopHarness(dir, { systemdEnds });
+    before?.(q);
+    q.stop.beforeQuit(q.event);
+    q.stop.beforeQuit(q.event); // it comes again while the app is still ending
+    await q.done;
+    const saved = readRunState(dir);
+    return { q, by: saved?.by, next: decideLaunch({ previous: saved, source: 'unit', now: 60_000, bootAt: 0, pid: 9 }) };
+  };
+  const system = await quit('ends', () => 'app-autark-7.scope (oom-kill)');
+  assert.equal(system.by, 'system');
+  assert.deepEqual([system.next.start, system.next.reason], [true, 'resume']);
+  assert.ok(system.q.calls.includes('session-end'), 'the turns it cuts off go on later');
+  assert.ok(system.q.lines.some((line) => line.includes('systemd ends app-autark-7.scope (oom-kill)')), system.q.lines.join('\n'));
+
+  const person = await quit('person', () => undefined);
+  assert.equal(person.by, 'person');
+  assert.deepEqual([person.next.start, person.next.reason], [false, 'quit']);
+  assert.ok(!person.q.calls.includes('session-end'));
+
+  let asked = 0;
+  const known = await quit('after-shutdown', () => { asked++; return undefined; }, (q) => q.stop.requestStop('system'));
+  assert.deepEqual([known.by, asked], ['system', 0], 'already known');
 });
 
 test('a session-end goodbye that throws or rejects does not interrupt the stop', async () => {

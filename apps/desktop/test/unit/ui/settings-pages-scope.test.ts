@@ -61,7 +61,7 @@ test('the pages stand by whose they are – this device, this user, this company
   assert.deepEqual(SECTIONS.map((section) => [section.id, section.scope]), [
     ['general', 'device'], ['pc', 'pc'], ['security', 'pc'], ['devices', 'device'],
     ['profile', 'user'], ['calendar', 'user'], ['meetings', 'user'],
-    ['team', 'company'], ['models', 'company'], ['skills', 'company'], ['secrets', 'company'], ['apps', 'company'],
+    ['team', 'company'], ['models', 'company'], ['skills', 'company'], ['secrets', 'company'], ['apps', 'company'], ['plugins', 'company'],
     ['about', undefined],
   ]);
   assert.deepEqual([...SETTINGS_PAGES], SECTIONS.map((section) => section.id), 'the router holds the same list in the same order');

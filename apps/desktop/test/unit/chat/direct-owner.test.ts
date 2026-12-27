@@ -8,6 +8,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import path from 'node:path';
 import { harness, tick } from './harness.ts';
+import { FakeNumbers, OWNER as FIRST } from '../devices/sync-net.ts';
 import { COMPANY_ROOM_ID } from '../../../src/runtime/chat/company-room.ts';
 import { findDirect, findOrCreateDirect, firstDirect, isDirect, keepArchivedDirects } from '../../../src/runtime/chat/direct.ts';
 import { Org } from '../../../src/runtime/org/service.ts';
@@ -106,6 +107,28 @@ test('a company made to connect (no Manager seeded) that becomes one of its own 
   assert.deepEqual(team.map((agent) => agent.template), ['manager']);
   assert.equal(findDirect(h.services, HUMAN_ID, team[0]!.id), conversationId);
   assert.equal(settings.get().onboarding.step, 'done');
+});
+
+test('Start on the second CEO\'s PC greets her in her own chat with the Manager, never in the first CEO\'s', () => {
+  const h = setup();
+  const settings = new SettingsStore({ db: h.db, bus: h.bus, clock: h.clock, env: { locale: 'en-US', timezone: 'UTC' } });
+  Object.assign(h.services, {
+    settings, accounts: { list: () => [], detect: async () => ({}) },
+    prompts: new PromptTemplates(() => path.join(RESOURCES, 'prompts')),
+  });
+  const manager = h.org.ensureSeed()!;
+  const his = findOrCreateDirect(h.services, HUMAN_ID, manager.id, { createdBy: HUMAN_ID }); // from before she came
+  const numbers = new FakeNumbers(h.bus, { user: 2, device: 2 });
+  for (const entry of [FIRST, { ...FIRST, n: 2, name: 'Lena', ref: 'per_lena000001' }]) numbers.know({ list: 'users', entry });
+  h.services.numbers = numbers;
+  const start = () => new Onboarding({ services: () => h.services }).start().conversationId;
+  const hers = start();
+  assert.notEqual(hers, his);
+  assert.equal(h.chats.get(hers)!.settings.ownOf, 'per_lena000001');
+  h.clock.advance(60_000);
+  h.chats.send({ conversationId: his, body: 'Good morning', authorId: HUMAN_ID, authorKind: 'human', deliver: false });
+  assert.equal(start(), hers, 'asked again, with his chat the newer one');
+  assert.deepEqual(h.chats.messages(his).map((line) => line.body), ['Good morning']);
 });
 
 test('first run: firstDirect makes the Manager\'s 1:1 – onboarding.start uses it, no second chat; idempotent; never throws', () => {

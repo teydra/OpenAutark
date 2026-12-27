@@ -5,7 +5,8 @@
 // FACTS_MODELS work models that can run now, newest version per family, plan and API key as one model, the most used first,
 // each with price and how a turn on it is paid (08.12.2026); since 20.12.2026 the model table's overall score of all sources,
 // cost per task and per solved task beside it (scoresText for models.list) – since 21.12.2026 one column per test, each
-// test's own dollars, and no Artificial Analysis column (Stanislaus) –, and its intelligence, Arena's people's votes, the
+// test's own dollars, and no Artificial Analysis column (Stanislaus), since 25.12.2026 with our estimate, marked "~", where
+// SWE-rebench has not measured a model, and one cost per solved task always there (Stanislaus) –, and its intelligence, Arena's people's votes, the
 // effort note and every source named with link and licence under the table (owner 20.12.2026) – the same
 // text while the connections and the order of use stay the same, so the prompt cache holds. B-083: a key holding a plan's monthly API credits
 // (Account.credits) is paid like a plan, as routing and booking treat it. B-083 (live 09.11.): a model whose engine sends a
@@ -28,6 +29,7 @@ import { hearsInTurn, inputsLegend, inputsTag } from '../models/hears.ts';
 import { LOCAL_PROVIDERS } from '../engines/http/common.ts';
 import { takesTemperature } from '../engines/http/temperature.ts'; // B-083
 import { familyOf } from '../../shared/model/family.ts';
+import { excerpt } from '../../shared/text/chat-names.ts';
 import type { PoolEntry } from './pool.ts';
 import { personNote } from './uses-settings.ts';
 
@@ -102,14 +104,22 @@ type Dollars = ReadonlyArray<{ test: ScoreSource; effort?: Effort; dollars: numb
 /**
  * "max $11.01 · medium $0.77": one test's figures alone, at the efforts the model takes (a figure without a named effort
  * stands bare); '' when that test has none. 21.12.2026, Stanislaus: one column, one scheme – never another test's figures.
+ * `mark`: a sign before every figure.
  */
-function testDollars(items: Dollars, test: ScoreSource, efforts: readonly Effort[], join = ' · '): string {
+function testDollars(items: Dollars, test: ScoreSource, efforts: readonly Effort[], join = ' · ', mark = ''): string {
   return items.filter((item) => item.test === test && (!item.effort || !efforts.length || efforts.includes(item.effort)))
-    .map((item) => `${item.effort ? `${item.effort} ` : ''}${taskPrice(item.dollars)}`).join(join);
+    .map((item) => `${item.effort ? `${item.effort} ` : ''}${mark}${taskPrice(item.dollars)}`).join(join);
 }
+/** Per task, solved or not, or per solved task. */
+type CostKind = 'taskCosts' | 'solved';
+/** The sign of a figure no test measured (ModelScores.estimated), and what it means. */
+const ESTIMATED = '~', ESTIMATED_MEANS = `"${ESTIMATED}" = our rough estimate from the other tests, not measured`;
+/** What the test measured, else our estimate of it: "high ~$1.8"; '' without either. */
+const costText = (scores: ModelScores, kind: CostKind, test: ScoreSource, efforts: readonly Effort[], join?: string) =>
+  testDollars(scores[kind], test, efforts, join) || testDollars(scores.estimated?.[kind] ?? [], test, efforts, join, ESTIMATED);
 /** models.list: "Arena max $4.03 · SWE-rebench high $1.87" – each test named before its own figures; '' without any. */
-const perTest = (items: Dollars, tests: readonly ScoreSource[], efforts: readonly Effort[]) => tests
-  .flatMap((test) => { const text = testDollars(items, test, efforts, ', '); return text ? [`${SCORE_NAMES[test]} ${text}`] : []; }).join(' · ');
+const perTest = (scores: ModelScores, kind: CostKind, tests: readonly ScoreSource[], efforts: readonly Effort[]) => tests
+  .flatMap((test) => { const text = costText(scores, kind, test, efforts, ', '); return text ? [`${SCORE_NAMES[test]} ${text}`] : []; }).join(' · ');
 
 /**
  * The sources of the model table, each named with its link and licence as their licences ask (CC BY: attribution). The
@@ -153,7 +163,7 @@ export function scoresLegend(models: readonly Pick<ModelInfo, 'scores'>[]): stri
   if (!models.some(({ scores }) => scores)) return '';
   return `${VALUES} · `
     + "$/task: one agent task, solved or not, in each test's own dollars (Arena, SWE-rebench, DeepSWE) · $/solved: per solved task, in each test's own dollars · compare costs only inside one test · "
-    + `no overall: not in the model table · benchmarks compare models, not our price. ${CREDITS}`;
+    + `${models.some(({ scores }) => scores?.estimated) ? `${ESTIMATED_MEANS} · ` : ''}no overall: not in the model table · benchmarks compare models, not our price. ${CREDITS}`;
 }
 
 /** models.list: the model table's figures for one model, every source named and a gap as "–"; none when the table has no row for it. */
@@ -165,12 +175,27 @@ export function scoresText({ scores, efforts }: Pick<ModelInfo, 'scores' | 'effo
   return [
     `overall ${byEffort(scores, scores.overall, (entry) => entry.overall, efforts, true)}`, `intelligence ${byEffort(scores, scores.intelligence, (entry) => entry.intelligence, efforts, false)}`,
     `Arena (people's votes) ${scores.votes ?? '–'}`, `Arena rank 1 on ${scores.firsts ?? FIRST_ON_NONE}`, `Epoch ${scoreCell(by.epoch)}`, `Arena agent ${scoreCell(by.arena)}`, `coding ${coding.join(', ') || '–'}`,
-    `$/task ${perTest(scores.taskCosts, COST_TESTS, efforts) || '–'}`, `$/solved ${perTest(scores.solved, SCORE_SOURCES, efforts) || '–'}`, ...(note ? [`effort note ${note}`] : []),
+    `$/task ${perTest(scores, 'taskCosts', COST_TESTS, efforts) || '–'}`, `$/solved ${perTest(scores, 'solved', SCORE_SOURCES, efforts) || '–'}`, ...(note ? [`effort note ${note}`] : []),
   ].join(' · ');
 }
 
 /** Models named in the table. */
 export const FACTS_MODELS = 8;
+
+/**
+ * A display name, not necessarily app text. A server can supply it. The live prompt keeps free-form names in the
+ * quoted part, apart from the structured model table.
+ */
+export const modelLabel = (name: string): string => excerpt(name, 60) || 'unnamed';
+
+/** A single model id, or a family and version. Other display names are mapped in the quoted part. */
+export function liveModelLabel(name: string, alias: string, details: string[]): string {
+  const label = modelLabel(name);
+  if (/^[A-Za-z0-9][A-Za-z0-9._:/-]*$/.test(label)
+    || /^(?:GPT[- ]\d+(?:\.\d+)?(?:[- ](?:Sol|Terra|Luna|Astra))?|Claude (?:Sonnet|Haiku|Opus|Fable) \d+(?:\.\d+)?)$/i.test(label)) return label;
+  details.push(alias + ': ' + label);
+  return alias;
+}
 
 const SOURCES = ['plan', 'local', 'endpoint', 'API key'] as const;
 
@@ -227,19 +252,21 @@ function boardsOf(firsts: string | undefined): string {
 const rates = (price: ModelInfo['price']): string => (price ? `${dollars(price.inputPerM)} / ${dollars(price.outputPerM)}` : NOT_MEASURED);
 
 /** The cost columns the table can have: per task in each cost test, per solved task in each test that measures it. */
-const COST_COLUMNS: ReadonlyArray<{ name: string; test: ScoreSource; of: (scores: ModelScores) => Dollars }> = [
-  ...COST_TESTS.map((test) => ({ name: `cost per task (${SCORE_NAMES[test]})`, test, of: (scores: ModelScores) => scores.taskCosts })),
-  ...SOLVED_TESTS.map((test) => ({ name: `cost per solved task (${SCORE_NAMES[test]})`, test, of: (scores: ModelScores) => scores.solved })),
+const COST_COLUMNS: ReadonlyArray<{ name: string; test: ScoreSource; kind: CostKind }> = [
+  ...COST_TESTS.map((test) => ({ name: `cost per task (${SCORE_NAMES[test]})`, test, kind: 'taskCosts' as const })),
+  ...SOLVED_TESTS.map((test) => ({ name: `cost per solved task (${SCORE_NAMES[test]})`, test, kind: 'solved' as const })),
 ];
 
 /**
  * The live table under "# Models", most able first: the models that can run now, each once. It holds the most used ones
  * (`recent`), and while it has to leave models out, its last place goes to the best-rated one with no use there, so a new
  * release shows up. The ratings are the feed's (the model table's overall, orderScore), never our separate internal capability estimate.
- * A cost column stands only when at least max(2, a quarter of the rows) have a figure in it; one left out that some row
- * measured is named in the head line, so the reader knows the test exists and why its column is missing.
+ * A cost column stands when its test measured at least max(2, a quarter of the rows); one left out that some row measured is
+ * named in the head line, so the reader knows the test exists and why its column is missing. One cost per solved task always
+ * stands, as it decides between models wherever a bad solution is dear (25.12.2026, Stanislaus: really helpful, never hide it):
+ * when no test measured enough rows, the column our estimates fill best. In a column that stands they fill the other gaps too.
  */
-export function factsTable(entries: readonly PoolEntry[], recent: readonly { model: string; count: number }[] = [], notes?: Record<string, string>): string {
+export function factsTable(entries: readonly PoolEntry[], recent: readonly { model: string; count: number }[] = [], notes?: Record<string, string>, details?: string[]): string {
   if (!entries.length) return '';
   const counts = new Map(recent.map(({ model, count }) => [model, count]));
   const options = entries.slice().sort((a, b) => a.model.id.localeCompare(b.model.id))
@@ -263,25 +290,36 @@ export function factsTable(entries: readonly PoolEntry[], recent: readonly { mod
   const unused = ranked.find((entry) => !entry.uses && rating(entry) !== undefined);
   if (unused && !shown.includes(unused)) shown.splice(-1, 1, unused);
   shown.sort(ablest);
-  const cells = shown.map(({ model, scores }) => COST_COLUMNS.map((column) => (scores ? testDollars(column.of(scores), column.test, model.efforts) : '')));
+  const cells = shown.map(({ model, scores }) => COST_COLUMNS.map(({ kind, test }) => (scores ? costText(scores, kind, test, model.efforts) : '')));
   // a table of one model keeps a column its one row fills
   const least = Math.min(shown.length, Math.max(2, Math.ceil(shown.length / 4)));
-  const measured = COST_COLUMNS.map((_, index) => cells.filter((row) => row[index]).length);
-  const kept = COST_COLUMNS.flatMap((column, index) => (measured[index] >= least ? [index] : []));
-  const left = COST_COLUMNS.filter((_, index) => measured[index] > 0 && measured[index] < least).map(({ name }) => name);
+  const filled = COST_COLUMNS.map((_, index) => cells.filter((row) => row[index]).length);
+  const measured = COST_COLUMNS.map((_, index) => cells.filter((row) => row[index] && !row[index].includes(ESTIMATED)).length);
+  const solved = COST_COLUMNS.flatMap(({ kind }, index) => (kind === 'solved' && filled[index] ? [index] : [])).sort((a, b) => filled[b] - filled[a] || measured[b] - measured[a]);
+  const always = solved.some((index) => measured[index] >= least) ? undefined : solved[0];
+  const kept = COST_COLUMNS.flatMap((_, index) => (measured[index] >= least || index === always ? [index] : []));
+  const left = COST_COLUMNS.filter((_, index) => measured[index] > 0 && !kept.includes(index)).map(({ name }) => name);
+  const estimated = kept.some((index) => cells.some((row) => row[index].includes(ESTIMATED)));
   // the text goes into every agent's prompt, so a column no row fills stays out
   const dated = shown.some(({ released }) => released);
   const steps = shown.map(({ model, scores }) => effortNote(scores?.note, model.efforts));
   const stepped = steps.some(Boolean);
-  const rows = shown.map(({ model, price, note, sources, scores, inputs, released }, row) => [
-    inputs ? `${model.name} (${inputs})` : model.name, ...(dated ? [released ?? NOT_MEASURED] : []),
+  // With a separate channel for prose, even a one-line settings note stays out of the system message.
+  const labels = shown.map(({ model }, row) => details ? liveModelLabel(model.name, `Model ${row + 1}`, details) : modelLabel(model.name));
+  const field = (row: number, kind: string, value: string): string => {
+    if (!details || value === NOT_MEASURED || !value) return value;
+    details.push(`${labels[row]} – ${kind}: ${value.replace(/\s+/g, ' ')}`);
+    return 'see Model details';
+  };
+  const rows = shown.map(({ price, note, sources, scores, inputs, released, model }, row) => [
+    inputs ? `${labels[row]} (${inputs})` : labels[row], ...(dated ? [released && details && !/^\d{4}-\d{2}-\d{2}$/.test(released) ? field(row, 'released', released) : released ?? NOT_MEASURED] : []),
     scores ? byEffort(scores, scores.overall, (entry) => entry.overall, model.efforts, true) : NOT_MEASURED,
     scores ? byEffort(scores, scores.intelligence, (entry) => entry.intelligence, model.efforts, false) : NOT_MEASURED,
-    scores?.votes ?? NOT_MEASURED, scores ? boardsOf(scores.firsts) : NOT_MEASURED,
+    scores?.votes ?? NOT_MEASURED, scores ? (scores.firsts ? field(row, 'rank 1', boardsOf(scores.firsts)) : FIRST_ON_NONE) : NOT_MEASURED,
     rates(price), ...kept.map((index) => cells[row][index] || NOT_MEASURED), SOURCES.filter((source) => sources.has(source)).join(' or ') || NOT_MEASURED,
-    ...(stepped ? [steps[row] ?? NOT_MEASURED] : []), note,
-  ].map((cell) => String(cell).replace(/\\?\|/g, '\\|')).join(' | ')); // a "|" in a name or a note would open a column of its own
-  const head = [TABLE_HEAD, inputsLegend(shown.map(({ inputs }) => inputs)), left.length ? `Left out, too few of these models measured: ${left.join(', ')}.` : ''].filter(Boolean).join(' ');
+    ...(stepped ? [field(row, 'effort', steps[row] ?? NOT_MEASURED)] : []), field(row, 'note', note),
+  ].map((cell) => String(cell).replace(/\s+/g, ' ').replace(/\\?\|/g, '\\|')).join(' | ')); // a line break or a "|" in a name or a note would open a row or a column of its own
+  const head = [TABLE_HEAD, estimated ? `${ESTIMATED_MEANS}.` : '', inputsLegend(shown.map(({ inputs }) => inputs)), left.length ? `Left out, too few of these models measured: ${left.join(', ')}.` : ''].filter(Boolean).join(' ');
   const columns = ['model', ...(dated ? ['released'] : []), 'overall', 'intelligence', "Arena (people's votes)", 'Arena rank 1 on', '$ per 1M tokens in / out', ...kept.map((index) => COST_COLUMNS[index].name), 'paid by', ...(stepped ? ['effort note'] : []), "note (Autark's or the person's own)"].join(' | ');
   const more = ranked.length - rows.length;
   // the sources' names, links and licences under the rows they sourced (CC BY asks for attribution where the figures are used)

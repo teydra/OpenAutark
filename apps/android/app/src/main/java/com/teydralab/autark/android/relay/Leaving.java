@@ -7,6 +7,7 @@
 // When the direct channel ends while a tunnel is held here, the page does not go back to it: the device answers on its newest
 // channel, and that is the dead one until it notices. A tunnel opened anew is its newest at once.
 // A held tunnel costs nothing by itself: no pings, no timer in the loop, nothing that keeps the phone awake.
+// 25.12.2026: a direct channel that owed an answer and got its place taken (PhoneConnection.standIns) stays here the same way.
 // Never: chooses the page's channel (PcLinks) or opens one (PhoneConnection).
 package com.teydralab.autark.android.relay;
 
@@ -19,8 +20,8 @@ import java.util.concurrent.TimeUnit;
 final class Leaving {
     /** The least a replaced tunnel stays: as long as a device keeps its own end of one (mesh-direct.ts GRACE_MS). */
     static final long GRACE_MS = 15_000;
-    /** The longest it stays for a call: so long a device waits for a phone's slowest answer, a recording (desktop runtime/secrets/input-sequence.ts RECORD_WAIT_MS). */
-    static final long LIMIT_MS = 200_000;
+    /** The longest it stays for a call: one may still come at the end of the grace, and so long a device waits for a phone's slowest answer, a recording (desktop runtime/secrets/input-sequence.ts RECORD_WAIT_MS). */
+    static final long LIMIT_MS = GRACE_MS + 200_000;
     /** Those in use (host tests shorten them). */
     static volatile long graceMs = GRACE_MS, limitMs = LIMIT_MS;
 
@@ -30,7 +31,7 @@ final class Leaving {
 
     Leaving(PageLink calls) { this.calls = calls; }
 
-    /** A direct channel to `fp` took the place of `tunnel`. */
+    /** A newer channel to `fp` took the place of `tunnel`. */
     void hold(String fp, PeerChannel tunnel) {
         held.put(tunnel, fp);
         if (tunnel.isClosed()) { held.remove(tunnel); return; } // it ended just before: ended() did not find it

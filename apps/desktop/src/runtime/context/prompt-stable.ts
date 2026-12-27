@@ -5,6 +5,8 @@
 // (SYSTEM.md, the company page, a name or role), a new Autark or a signed text from GitHub (texts/service.ts). Each section
 // has a fixed name (stableSections); a change to me, an own "How I work" or the company page starts a session fresh
 // (agents/session-key.ts), a changed Autark text reaches a running session as changed lines (agents/stable-delta.ts).
+// An agent or company template (instructions.ts) instead puts those bodies in its own order. Its rendered result
+// is one section: a change to any included text starts a fresh session; an omitted body has no effect.
 // Deterministic: the same inputs give byte-identical text.
 // Owns: the section names, their order, the placeholder values of own texts from before.
 // Never: timestamps, task state, memory or anything else per turn.
@@ -15,13 +17,14 @@ import type { ModeInfo } from '../../shared/model/knowledge.ts';
 import type { RouteDecision } from '../../shared/model/providers.ts';
 import '../contracts/people.ts';
 import type { PromptTemplates } from './templates.ts';
-import { coreInstructions, mainSkillsLine } from '../agent-core/prompt.ts';
+import { coreInstructions } from '../agent-core/prompt.ts';
 import { kindOf } from '../../shared/model/agent-kind.ts';
 import { withMe } from '../org/me.ts';
 import { STANDARD, standardHow, withChatTool } from '../org/standard.ts';
 import { chatToolOn } from '../agents/chat-tool.ts';
 import { ownHowIWork } from '../org/system-parts.ts';
 import { securityOf } from '../../shared/model/system.ts';
+import { composeInstructions, effectiveInstructions } from './instructions.ts';
 import { companyPage } from './company-page.ts';
 
 const MAX_REPORTS = 15;
@@ -61,13 +64,10 @@ export function identityValues(services: RuntimeServices, agent: Agent): Record<
   };
 }
 
-const MAIN_SKILLS = /^My main skills:/m;
-
-/** "# Me": the agent's own part of its SYSTEM.md, the comments gone, and its main skills by name unless the file names them. */
+/** "# Me": the agent's own part of SYSTEM.md. The catalogue, including main skills, changes without changing this key. */
 function meSection(services: RuntimeServices, templates: PromptTemplates, agent: Agent, own: string): string {
   const leads = kindOf(agent, safe(() => services.org.list(), [] as Agent[])) === 'manager';
-  const text = withMe(templates, own, { name: agent.name, role: agent.role ?? '', leads });
-  return [text, MAIN_SKILLS.test(text) ? '' : mainSkillsLine(services, agent)].filter(Boolean).join('\n');
+  return withMe(templates, own, { name: agent.name, role: agent.role ?? '', leads });
 }
 
 /**
@@ -89,7 +89,7 @@ function howSection(services: RuntimeServices, templates: PromptTemplates, agent
 export interface StableSection { name: string; text: string; own?: string; standard?: string }
 
 /** The stable prompt's non-empty sections in reading order; joined by a blank line they are the system prompt (context/service.ts). */
-export function stableSections(services: RuntimeServices, templates: PromptTemplates, input: { agent: Agent; mode: ModeInfo; route: RouteDecision; split?: boolean }): StableSection[] {
+export function stableSections(services: RuntimeServices, templates: PromptTemplates, input: { agent: Agent; mode: ModeInfo; route: RouteDecision; split?: boolean }, master = effectiveInstructions(templates, input.agent.id)): StableSection[] {
   const { agent } = input;
   const values = identityValues(services, agent);
   const own = ownHowIWork(safe(() => coreInstructions(services, agent), ''));
@@ -101,5 +101,8 @@ export function stableSections(services: RuntimeServices, templates: PromptTempl
     { name: 'how', text: clean(how.text), own: how.own, standard: clean(how.standard) },
     { name: 'company-page', text: clean(companyPage(services, templates, input, values)) },
   ];
+  // A custom order can interleave bodies, files and prose. Bind that exact result as one session unit.
+  const { layout } = master;
+  if (layout) return [{ name: 'instructions', text: composeInstructions(layout, sections) }];
   return sections.filter((section) => section.text.trim());
 }

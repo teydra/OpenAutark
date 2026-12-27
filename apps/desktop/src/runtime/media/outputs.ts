@@ -21,6 +21,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { LIMITS, type UiBlock } from '../../shared/blocks/catalog.ts';
 import { isObj, type Obj } from '../../shared/blocks/coerce.ts';
+import { FENCE_OPEN } from '../../shared/blocks/fences.ts';
 import { parseLenientJson } from '../../shared/blocks/lenient-json.ts';
 import { parseUiFence, uiBlocksOf } from '../../shared/blocks/parse.ts';
 import { validateBlock } from '../../shared/blocks/validate.ts';
@@ -51,7 +52,6 @@ const REFUSED: Record<Refusal, { text: string; hint: string }> = {
 };
 
 const FILE_ID = /^[a-f0-9]{64}$/;
-const FENCE_OPEN = /^[ \t]*(`{3,}|~{3,})[ \t]*([^\n`]*)$/; // the same fence rule as shared/blocks/parse.ts
 const UI_LANGS = new Set(['ui', 'wf-ui', 'ui-json', 'a2ui']);
 const APP_LANGS = new Set(['app', 'wf-app']);
 const REPAIR_NS = 'repair_notes'; // the kv row agents/turn-finish.ts hands to the agent's next turn

@@ -11,6 +11,7 @@ import { agent } from '../chat/harness.ts';
 import { peopleRig } from '../people/rig.ts';
 import { anybodyLooks, onLook } from '../../../src/runtime/chat/looking.ts';
 import { FOLLOW_MS } from '../../../src/runtime/rpc/follow-runs.ts';
+import { PAGE_SCOPE } from '../../../src/runtime/rpc/page-client.ts';
 import { runChanges, runTexts, withRunChanges } from '../../../src/shared/model/run-changes.ts';
 import { HUMAN_ID } from '../../../src/shared/ids.ts';
 import type { EventMap } from '../../../src/shared/api/events.ts';
@@ -250,6 +251,16 @@ test('somebody looks at this PC while a page follows and is seen, or an older cl
   assert.deepEqual([looks(), begun], [true, 1], 'it cannot say that its page is hidden');
   older.detach();
   assert.equal(looks(), false);
+  for (const scope of [PAGE_SCOPE, { kind: 'owner', guest: true, plugin: 'watcher' }] satisfies ClientScope[]) {
+    const listens = new TestClient(f.server, scope);
+    await listens.call('events.subscribe', { topics: ['org'] });
+    assert.equal(looks(), false, 'a page or a plugin\'s code that listens is nobody in front of the screen');
+    listens.detach();
+  }
+  const told = begun;
+  const code = await f.page({ kind: 'owner', guest: true, plugin: 'watcher' });
+  assert.deepEqual([looks(), begun], [false, told], 'also not one that follows the work, and no other PC is told that a look begins');
+  code.client.detach();
 
   const { client } = await f.page();
   assert.equal(looks(), true);

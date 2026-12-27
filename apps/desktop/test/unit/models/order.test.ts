@@ -6,8 +6,9 @@ import assert from 'node:assert/strict';
 import { compareVersions, familyOf } from '../../../src/shared/model/family.ts';
 import { catalogOrder } from '../../../src/runtime/models/order.ts';
 import { Catalog } from '../../../src/runtime/models/catalog.ts';
+import { realtimeChoice } from '../../../src/runtime/calls/realtime/setup.ts';
 import type { EngineId, ModelInfo, ProviderId } from '../../../src/shared/model/providers.ts';
-import { account, setup, TEST_PRIORS } from './harness.ts';
+import { account, entered, setup, TEST_PRIORS } from './harness.ts';
 
 const ENGINE: Partial<Record<ProviderId, EngineId>> = { claude: 'claude', codex: 'codex', openai: 'openai' };
 
@@ -184,4 +185,16 @@ test('the catalog lists in this order, sets newer from rows too and a rebuild wi
   assert.deepEqual(fresh.list(), h.catalog.list(), 'read from the table: same order, same newer');
   fresh.rebuild();
   assert.equal(h.of('models.updated').length, 1, 'a fresh catalog finds nothing to change either');
+});
+
+// 25.12.2026: once call models counted as "never for written work", they fell among the specialists, in name order, and calls took the oldest.
+test('call models keep the order by version: a call on an OpenAI key takes the newest GPT Realtime it lists', async () => {
+  const h = setup();
+  h.settings.update({ routing: { allowPaidFallback: true } });
+  h.accounts.upsert(entered('key_1', 'openai'), false);
+  h.engine('openai').lists.set('openai', ['gpt-realtime', 'gpt-realtime-1.5', 'gpt-realtime-2.1', 'gpt-realtime-mini', 'gpt-6-luna'].map((model) => ({ model, name: model, efforts: [] })));
+  await h.catalog.refresh({ force: true });
+  const calls = h.catalog.list().filter((model) => model.model.includes('realtime'));
+  assert.ok(calls.every((model) => model.strengths.chat === -1), 'never for written work');
+  assert.equal(realtimeChoice(h as unknown as Parameters<typeof realtimeChoice>[0])?.model, 'gpt-realtime-2.1');
 });

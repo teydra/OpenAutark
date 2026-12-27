@@ -231,9 +231,6 @@ public final class UseService extends AccessibilityService {
 
     void letSee() { Awake hold = awake; if (hold != null) hold.letSee(); }
 
-    /** The processor is kept up for the PC's next step (Awake), so "Hey Autark" does not nap now (WakeRhythm). */
-    boolean reaches() { Awake hold = awake; return hold != null && hold.reaches(); }
-
     void light() {
         try { wakeActivity(); }
         catch (RuntimeException refused) { Log.w("autark", "the lock screen was not lit: " + refused.getClass().getSimpleName()); }
@@ -1482,8 +1479,7 @@ public final class UseService extends AccessibilityService {
             String there = ShortcutRule.arrived(entry.pkg, before, cameUp, now, home, looks, SystemClock.elapsedRealtime() - from);
             if (there == null) continue;
             if (!there.equals(entry.pkg)) return Json.map("opened", entry.pkg, "front", there, "biometric", false);
-            // Its app was in front already: a page that closed itself leaves the one from before there, which looks the same from here.
-            return Json.map("opened", entry.pkg, "stateUnknown", before.equals(entry.pkg), "biometric", false);
+            return Json.map("opened", entry.pkg, "stateUnknown", ShortcutRule.unsure(entry.pkg, before, entry.sole), "biometric", false);
         }
         throw new UseError("conflict", AppNames.notInFront(entry.label, entry.pkg, !now.isEmpty() ? now : cameUp, OPEN_WAIT_MS, Build.VERSION.SDK_INT >= 30));
     }
@@ -1902,7 +1898,9 @@ public final class UseService extends AccessibilityService {
                 if (x < 0 || y < 0 || x >= size[0] || y >= size[1]) throw new UseError("bad_request", "A point lies off the screen. Nothing was touched.");
                 if (i == 0) path.moveTo(x, y); else path.lineTo(x, y);
             }
-            times.add(new long[] { Math.max(0, Json.num(stroke, "t", 0)), Math.max(1, Json.num(stroke, "d", 60)) });
+            long begins = Math.max(0, Json.num(stroke, "t", 0)), lasts = Math.max(1, Json.num(stroke, "d", 60));
+            if (!RecordRule.inReplay(begins, lasts)) throw new UseError("bad_request", "A replay lasts at most " + RecordRule.REPLAY_MS / 1000 + " seconds. Nothing was touched.");
+            times.add(new long[] { begins, lasts });
             paths.add(path);
         }
         int most = Math.max(1, GestureDescription.getMaxStrokeCount());

@@ -1,8 +1,8 @@
 // Each Give has its own key. Typing in another tab can replace the shared draft but not a task
-// waiting for a connection, nor a refused line waiting for an empty field.
-// Owns: durable handoff and recovery records. Never: RPC, field state, or an in-memory acknowledgement.
+// waiting for a connection, nor one that could not go out and waits for the person (`refused`).
+// Owns: durable handoff and recovery records, several changes at once where the storage can. Never: RPC, field state,
+// what a person does with one entry (line-entries.ts), or an in-memory acknowledgement.
 
-import { newId } from '../../shared/ids.ts';
 import { pageStorage, type KeyValue } from '../lib/outbox.ts';
 import { source, type PendingLine } from './line-delivery.ts';
 import type { KeptLine, LineDrafts } from './line-drafts.ts';
@@ -34,45 +34,38 @@ export class LineOutbox {
     return entries;
   }
 
+  async get(id: string): Promise<PendingLine | undefined> {
+    const value = await this.kv?.get(this.prefix + id);
+    return pending(value) ? value : undefined;
+  }
+
   async put(entry: PendingLine): Promise<void> {
+    await this.change([entry]);
+  }
+
+  /** All of it or nothing. A storage without that writes first and removes last: better twice than lost. */
+  async change(put: PendingLine[], remove: string[] = []): Promise<void> {
     if (!this.kv) throw new Error('Storage on this device is unavailable.');
-    await this.kv.set(this.prefix + entry.id, entry);
+    const gone = remove.filter((id) => !put.some((entry) => entry.id === id)).map((id) => this.prefix + id);
+    if (put.length + gone.length > 1 && this.kv.batch) {
+      await this.kv.batch([...put.map((entry) => ({ key: this.prefix + entry.id, value: entry })), ...gone.map((key) => ({ key }))]);
+      return;
+    }
+    for (const entry of put) await this.kv.set(this.prefix + entry.id, entry);
+    for (const key of gone) await this.kv.remove(key);
   }
 
   /** Both stores use this device's same key space. A crash can leave either the
-   * editable source or the queued Give, never both. Never remove a newer correction. */
-  async give(entry: PendingLine, seen: PendingLine | undefined, drafts: LineDrafts, rest?: KeptLine): Promise<void> {
-    const changes: { key: string; value?: unknown }[] = [{ key: this.prefix + entry.id, value: entry }];
-    if (seen && await this.owns(seen)) changes.push({ key: this.prefix + seen.id });
-    await drafts.write(rest, changes);
-  }
-
-  /** Read under withPickedLock. The same id may already carry another tab's edits. */
-  async owns(seen: PendingLine): Promise<boolean> {
-    const current = await this.kv?.get(this.prefix + seen.id);
-    return pending(current) && !!current.refused && JSON.stringify(current) === JSON.stringify(seen);
-  }
-
-  /** Each correction owns only the exact version the field last read or saved. Never
-   * resurrect a stale copy merely because the field mounted or its busy flag changed. */
-  async correct(seen: PendingLine, next?: PendingLine): Promise<PendingLine | undefined> {
-    if (JSON.stringify(seen) === JSON.stringify(next)) return seen;
-    const own = await this.owns(seen);
-    if (!next) {
-      if (own) await this.kv!.remove(this.prefix + seen.id);
-      return;
-    }
-    const entry = own ? next : { ...next, id: newId('up'), at: Date.now() };
-    await this.put(entry);
-    return entry;
+   * editable source or the queued Give, never both. */
+  async give(entry: PendingLine, drafts: LineDrafts, rest?: KeptLine): Promise<void> {
+    await drafts.write(rest, [{ key: this.prefix + entry.id, value: entry }]);
   }
 
   /** A sibling tab may already have the answer. Do not revive a sent task as refused after its bytes left. */
-  async finish(sent: PendingLine, left?: PendingLine): Promise<void> {
-    const current = await this.kv?.get(this.prefix + sent.id);
-    if (!pending(current) || current.refused) return;
-    if (left) await this.put(left);
-    else await this.kv!.remove(this.prefix + sent.id);
+  async finish(sent: PendingLine, left: PendingLine[] = []): Promise<void> {
+    const current = await this.get(sent.id);
+    if (!current || current.refused) return;
+    await this.change(left, [sent.id]);
   }
 
   /** Even clearing an older copy of the draft in a second tab must not discard a queued task's bytes. */

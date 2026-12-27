@@ -67,6 +67,8 @@ export function register(table: HandlerTable): void {
     const conversationIds = [...new Set(ids(o, 'conversationIds', 500))];
     if (!conversationIds.length) bad('conversationIds', 'at least one chat id');
     const dir = optText(o, 'dir', { max: 1024 });
+    const who = actorOf(ctx);
+    for (const chat of conversationIds) if (who.others(chat)) who.reads(chat); // another CEO's own chat: the first CEO reads it by its id, a later one does not
     return exportChats(ctx.services, { conversationIds, dir: dir === undefined ? undefined : folderPath(dir, 'dir') });
   });
 }

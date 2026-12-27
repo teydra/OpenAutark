@@ -10,7 +10,8 @@
 // C2), plus media not linked to any chat that carry a description or tags. Uploads
 // record no uploader, so an untouched global file (tool output, export, import) stays
 // private; it is shared once the human describes or tags it (see MediaLibrary.describe).
-// The owner sees every file; audienceSql is the one rule for both.
+// The owner sees every file, except (`without`) those only in another CEO's own chats (chat/own-pair.ts): a file a
+// message of any other chat attaches or names stays. audienceSql is the one rule for all.
 
 import type { Db } from '../db/database.ts';
 import { json, toJson } from '../db/database.ts';
@@ -27,7 +28,7 @@ export interface MediaRow {
 }
 
 /** Who reads: the owner (everything but the people's own chats, F-52) or one agent (see the visibility rule above). */
-export type MediaAudience = { kind: 'owner' } | { kind: 'agent'; agentId: string };
+export type MediaAudience = { kind: 'owner'; without?: readonly string[] } | { kind: 'agent'; agentId: string };
 
 export interface NewMedia {
   fileId: string; name: string; mime: string; kind: MediaKind; conversationId?: string;
@@ -44,9 +45,20 @@ const AGENT_SCOPE = `(m.conversation_id IN (
     SELECT mb.conversation_id FROM members mb WHERE mb.member_id = ? AND mb.left_at IS NULL)
   OR (m.conversation_id IS NULL AND m.described_by IS NOT NULL))`;
 
-/** The audience's rule as SQL over `media m`: the owner – everything; an agent – its chats' and shared global media. */
+/** `?` each time: the chats left out, as a JSON list. A message names a file outside its attachments when a block or a link shows it. */
+const LEFT_OUT = `(m.conversation_id IS NULL OR m.conversation_id NOT IN (SELECT value FROM json_each(?))
+  OR m.file_id IN (SELECT json_extract(a.value, '$.fileId') FROM messages x, json_each(x.attachments) a
+    WHERE x.attachments <> '[]' AND x.conversation_id NOT IN (SELECT value FROM json_each(?)))
+  OR EXISTS (SELECT 1 FROM messages_fts WHERE messages_fts MATCH '"' || m.file_id || '"'
+    AND messages_fts.conversation_id NOT IN (SELECT value FROM json_each(?))))`;
+
+/** The audience's rule as SQL over `media m`: the owner – everything, or all but some chats'; an agent – its chats' and shared global media. */
 export function audienceSql(audience: MediaAudience): { sql: string; params: string[] } {
-  if (audience.kind !== 'agent') return { sql: '1 = 1', params: [] };
+  if (audience.kind !== 'agent') {
+    if (!audience.without?.length) return { sql: '1 = 1', params: [] };
+    const chats = JSON.stringify(audience.without);
+    return { sql: LEFT_OUT, params: [chats, chats, chats] };
+  }
   return { sql: AGENT_SCOPE, params: [audience.agentId] };
 }
 

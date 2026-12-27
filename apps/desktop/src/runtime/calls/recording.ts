@@ -120,9 +120,9 @@ export class Recordings {
   }
 
   /** The next bytes of the mixed sound. */
-  audio(id: string, deviceKey: string, data: Uint8Array): Promise<void> {
+  audio(id: string, deviceKey: string, data: Uint8Array, piece?: number): Promise<void> {
     const rec = this.running(id, deviceKey);
-    return this.write(rec, async () => {
+    return this.write(rec, piece, async () => {
       await appendFile(path.join(rec.dir, SOUND), data);
       rec.bytes += data.byteLength;
       rec.lastAt = this.s.clock.now();
@@ -130,9 +130,9 @@ export class Recordings {
   }
 
   /** The next sound of one person's turn (16 kHz PCM16); its last part sends it to be heard. */
-  speech(id: string, deviceKey: string, part: RecordingPart): Promise<void> {
+  speech(id: string, deviceKey: string, part: RecordingPart, piece?: number): Promise<void> {
     const rec = this.running(id, deviceKey);
-    return this.write(rec, async () => {
+    return this.write(rec, piece, async () => {
       const known = rec.turns.get(part.turn);
       if (known?.done) return;
       if (!known) await append(rec, { turn: part.turn, name: plain(part.name) || 'Someone', at: Math.max(0, part.at) });
@@ -144,10 +144,10 @@ export class Recordings {
   }
 
   /** The person stops it; the message comes when the last turns are heard. */
-  async stop(id: string, deviceKey: string): Promise<void> {
+  async stop(id: string, deviceKey: string, durationMs?: number): Promise<void> {
     const rec = this.running(id, deviceKey);
     await rec.writes;
-    this.finish(rec, 'stopped');
+    this.finish(rec, 'stopped', undefined, rec.piece ? durationMs : undefined);
   }
 
   /** Start-up: what a crash, a power loss or a stop left is finished from what is on the disk. Returns how many. */
@@ -224,8 +224,7 @@ export class Recordings {
   }
 
   /** One write after the other, only while the sign stands and there is room; a write that fails ends the recording. */
-  private write(rec: Recording, job: () => Promise<void>): Promise<void> {
-    this.watch(rec);
+  private write(rec: Recording, piece: number | undefined, job: () => Promise<void>): Promise<void> {
     const stopFor = (why: Why, who?: string) => { this.finish(rec, why, who); return ended(rec.end ?? { why, who }); };
     const mine = rec.writes.then(async () => {
       if (rec.end) throw ended(rec.end);
@@ -233,9 +232,18 @@ export class Recordings {
       const blind = record && record.endedAt === undefined ? unseen(record) : undefined;
       if (blind) throw isOutsideLeg(blind) ? stopFor('outside') : stopFor('unseen', whose(blind));
       if (record?.endedAt !== undefined || record?.recording?.id !== rec.start.id) throw stopFor('left');
+      // 7.1.36: an answer can be lost when the phone changes its way to this PC. Check inside the queue:
+      // even a repeat that came before the first write finished must wait for it, then do nothing.
+      const previous = rec.piece;
+      if (piece !== undefined && previous !== undefined && piece <= previous) return;
+      const expected = previous === 0 ? undefined : (previous ?? 0) + 1;
+      if (piece !== expected && !(previous === undefined && piece === undefined)) {
+        throw new WorkforceError('conflict', 'The recording pieces came out of order.');
+      }
+      this.watch(rec);
       if (rec.bytes >= SOUND_MAX) throw stopFor('long');
       if (await this.full(rec.dir)) throw stopFor('disk');
-      try { await job(); } catch (error) {
+      try { await job(); rec.piece = piece ?? 0; } catch (error) {
         this.s.log.warn('call recording could not be written', { recording: rec.start.id, error: String(error) });
         throw stopFor('disk');
       }
@@ -249,10 +257,13 @@ export class Recordings {
     try { await append(rec, line); } catch (error) { this.s.log.warn('call recording log not written', { recording: rec.start.id, error: String(error) }); }
   }
 
-  private finish(rec: Recording, why: Why, who?: string): void {
+  private finish(rec: Recording, why: Why, who?: string, durationMs?: number): void {
     if (rec.end || this.stopped) return;
     this.options.timers.clear(rec.idle);
-    rec.end = { why, at: why === 'quiet' || why === 'restart' ? rec.lastAt : this.s.clock.now(), ...(who ? { who } : {}) };
+    // The last pieces can arrive seconds after Stop. The capture's length never includes that wait or exceeds our own clock.
+    const now = this.s.clock.now();
+    const at = durationMs === undefined ? now : Math.min(now, rec.start.startedAt + Math.max(0, durationMs));
+    rec.end = { why, at: why === 'quiet' || why === 'restart' ? rec.lastAt : at, ...(who ? { who } : {}) };
     this.s.log.info('call recording ended', { recording: rec.start.id, why, turns: rec.turns.size, bytes: rec.bytes });
     this.waitNoMore();
     this.toChat(rec);
@@ -354,9 +365,9 @@ export class Recordings {
   /** Its message, when that was sent and the log does not say so (a crash or an error right after it). Also one that a person deleted since: it does not come back. */
   private sent(rec: Recording): string | undefined {
     const { conversationId, id } = rec.start, message = messageIdFor(conversationId, id, 0);
-    // deleted: the mark in its place says so, or the change list, when it was deleted on another device whose mark has not come yet
+    // deleted: the mark in its place says so, or the change list: deleted on another device whose mark has not come yet, or gone as an old line (chat/old-lines.ts)
     const deleted = () => this.s.db.get(`SELECT id FROM messages WHERE conversation_id = ? AND kind = 'status' AND json_extract(meta, '$.status.details.tombstone') = ?
-      UNION ALL SELECT id FROM feed WHERE kind = 'messages' AND id = ? AND gone = 1 LIMIT 1`, [conversationId, message, message]);
+      UNION ALL SELECT id FROM feed WHERE kind = 'messages' AND id = ? LIMIT 1`, [conversationId, message, message]);
     return this.s.chats.message(message) || deleted() ? message : undefined;
   }
 

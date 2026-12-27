@@ -29,7 +29,7 @@ import { pullBytes } from './files/index.ts';
 import type { DeviceMesh } from './mesh.ts';
 import { blobPiece } from './sync/blobs.ts';
 import { Feed } from './sync/feed.ts';
-import { linkOf, links } from './sync/home.ts';
+import { isSeat, linkOf, links } from './sync/home.ts';
 import { joinedAt } from './sync/own-room.ts';
 import { underCompany } from './sync/seat.ts';
 import { DevicesRepo } from './repo.ts';
@@ -60,9 +60,15 @@ interface Card { company: string; logo: string | null; note?: string }
 /** When the note was last changed, as the change list counts it: its logical time and the clock's; 0 and 0 – never. */
 interface NoteAt { l: number; at: number }
 
+const ofCompany = (db: RuntimeServices['db'], id: string): boolean => linkOf(new DevicesRepo(db).get(id))?.kind === 'employer';
+
+/** Settings asks about any PC of the company, even while offline. A card has to come from one such PC in particular. */
+export function takesCompanyCard(db: RuntimeServices['db'], from?: string): boolean {
+  return (from === undefined ? isSeat(db) : ofCompany(db, from)) && underCompany(db);
+}
+
 export class CompanyCard {
   private readonly deps: CardDeps;
-  private readonly repo: DevicesRepo;
   private readonly offs: Array<() => void> = [];
   /** The company's PCs whose card was taken since they linked, and those that wait for their turn. */
   private readonly taken = new Set<string>();
@@ -76,7 +82,6 @@ export class CompanyCard {
 
   constructor(deps: CardDeps) {
     this.deps = deps;
-    this.repo = new DevicesRepo(deps.s.db);
   }
 
   start(): void {
@@ -147,7 +152,7 @@ export class CompanyCard {
   private askAll(): void {
     const { db } = this.deps.s;
     const had = this.had();
-    const out = had !== undefined && !this.ofCompany(had.from);
+    const out = had !== undefined && !ofCompany(db, had.from);
     for (const { record, link } of links(db)) {
       if (link.kind !== 'employer') continue;
       if (out) this.ask(record.id); else this.askOnce(record.id);
@@ -186,10 +191,8 @@ export class CompanyCard {
   /** A linked PC of the company this PC is only a seat of, and this PC still belongs to it. */
   private mayTake(id: string): boolean {
     const { s, mesh } = this.deps;
-    return !this.stopped && mesh.online(id) && this.ofCompany(id) && underCompany(s.db);
+    return !this.stopped && mesh.online(id) && takesCompanyCard(s.db, id);
   }
-
-  private ofCompany(id: string): boolean { return linkOf(this.repo.get(id))?.kind === 'employer'; }
 
   /** The PC that gave the note that is here, and the version it had there. */
   private had(): (NoteAt & { from: string; joined?: number }) | undefined { return new KvRepo(this.deps.s.db).get(TAKEN, NOTE); }
@@ -224,7 +227,7 @@ export class CompanyCard {
    */
   private outdated(from: string, now: NoteAt): boolean {
     const had = this.had();
-    return had !== undefined && had.from !== from && had.joined === joinedAt(this.deps.s.db) && now.l < had.l && now.at < had.at && this.ofCompany(had.from);
+    return had !== undefined && had.from !== from && had.joined === joinedAt(this.deps.s.db) && now.l < had.l && now.at < had.at && ofCompany(this.deps.s.db, had.from);
   }
 
   /** Writes the value unless it is there already (a value set a moment ago counts). */

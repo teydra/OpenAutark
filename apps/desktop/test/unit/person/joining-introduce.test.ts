@@ -155,8 +155,8 @@ test('the list goes only to whoever signs for this very question with the key it
   assert.equal(unknown.words.length, 1);
 });
 
-test('strangers who ask without an end use up nothing of what the own devices may ask', async (t) => {
-  const { rig, old } = await three(t);
+test('thirty ways that bring nobody in: what the own devices may ask is as before', async (t) => {
+  const { rig, old, phone } = await three(t);
   const stranger = await pc(t, 'stranger');
   await stranger.speaker.begin();
   for (let i = 0; i < 30; i++) await word(await asksList(rig, stranger), 'unknown');
@@ -164,9 +164,54 @@ test('strangers who ask without an end use up nothing of what the own devices ma
   await until('it ends', () => more.over);
   assert.deepEqual(more.words, []);
   await word(await asksList(rig, old), 'list');
+  await word(await asksList(rig, phone, { way: sent(phone.speaker.way()) }), 'list'); // nor of what one asks that nobody here knows yet
 });
 
-test('ten ways a minute are looked at, no more; a device that is in still gets its list', async (t) => {
+test('thirty requests with a wrong signature: what the device they name may ask is as before', async (t) => {
+  const { rig, old } = await three(t);
+  const stranger = await pc(t, 'stranger');
+  await stranger.speaker.begin();
+  for (let i = 0; i < 30; i++) assert.equal(await ended(await asksList(rig, stranger, { key: old.me })), 'unavailable');
+  await word(await asksList(rig, old), 'list');
+});
+
+test('one device asks thirty times a minute at most', async (t) => {
+  const { rig, old } = await three(t);
+  for (let i = 0; i < 30; i++) await word(await asksList(rig, old), 'list');
+  assert.equal(await ended(await asksList(rig, old)), 'unavailable');
+  rig.time.run(60_000);
+  await word(await asksList(rig, old), 'list');
+});
+
+test('six hundred questions a minute are looked at, whoever asks', async (t) => {
+  const { rig, old } = await three(t);
+  const wrong = { key: old.me, to: rig.pc.me, sig: old.speaker.sign(Buffer.from('another question')) };
+  for (let i = 0; i < 599; i++) {
+    const heard = await asksList(rig, old, wrong);
+    while (!heard.over) await new Promise(setImmediate);
+  }
+  await word(await asksList(rig, old), 'list');
+  assert.equal(await ended(await asksList(rig, old)), 'unavailable');
+  rig.time.run(60_000);
+  await word(await asksList(rig, old), 'list');
+});
+
+test('a way that brings its device in takes nothing from the ten', async (t) => {
+  const { rig, old } = await three(t);
+  const more = await Promise.all(Array.from({ length: 12 }, (_, i) => pc(t, `more${i}`)));
+  for (const one of more) assert.equal(await joins(one, old), 'in');
+  for (const one of more) await word(await asksList(rig, one, { way: sent(one.speaker.way()) }), 'list');
+});
+
+test('a removed device can sign ways without an end: ten of them are looked at in a minute', async (t) => {
+  const { rig, office, old, phone } = await three(t);
+  assert.equal(typeof removes(office, old.me), 'object');
+  const way = sent(phone.speaker.way());
+  for (let i = 0; i < 10; i++) await word(await asksList(rig, phone, { way }), 'notice');
+  assert.equal(await ended(await asksList(rig, phone, { way })), 'unavailable');
+});
+
+test('ten ways that do not hold are looked at in a minute, no more; a device that is in still gets its list', async (t) => {
   const { rig, old, phone } = await three(t);
   const stranger = await pc(t, 'stranger');
   await stranger.speaker.begin();

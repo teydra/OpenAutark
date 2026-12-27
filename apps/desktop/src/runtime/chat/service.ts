@@ -43,16 +43,18 @@ import { completeWrittenPaths } from './written-paths.ts';
 import { canReclaim, chatFileIds, messageFileIds, queueReclaim } from './reclaim.ts';
 import { unmarked, withDevice, withSpeech } from './speech-meta.ts';
 import { cleanSettings } from './clean-settings.ts';
+import { withKeep } from './keep.ts';
 import { ChatLive, handedChat } from './live.ts';
 import { isPersonId } from '../../shared/model/people.ts';
-import { heardThroughPort } from '../../shared/model/call.ts';
+import { externalMemberLabel, isPluginAuthor } from '../../shared/model/external-contacts.ts';
+import { isMeeting } from '../../shared/model/meeting.ts';
+import { assertKeepsAccess, joinsByPosting } from './membership-rules.ts';
 import '../contracts/people.ts';
 import '../../shared/api/methods-receipts.ts'; // the 'sync.seen' event (module augmentation)
 import { chatSection } from '../../shared/text/chat-sections.ts';
 
-
 /** The lifecycle's deps plus settings (the human's profile name as an @mention alias, chat/mentions.ts). */
-export type ChatDeps = CoreDeps & Partial<Pick<RuntimeServices, 'settings' | 'people' | 'usage' | 'wakes'>>;
+export type ChatDeps = CoreDeps & Partial<Pick<RuntimeServices, 'settings' | 'people' | 'usage' | 'wakes' | 'numbers'>>;
 
 type SendInput = Parameters<ChatService['send']>[0];
 
@@ -103,7 +105,7 @@ export class ChatServiceImpl implements ChatService {
   }
 
   create(input: Parameters<ChatService['create']>[0]): Conversation {
-    const conversation = createConversation({ db: this.s.db, convs: this.convs, org: this.s.org, now: this.s.clock.now() }, input);
+    const conversation = createConversation({ db: this.s.db, convs: this.convs, org: this.s.org, numbers: this.s.numbers, now: this.s.clock.now() }, input);
     this.emitConversation(conversation.id);
     return conversation;
   }
@@ -114,7 +116,8 @@ export class ChatServiceImpl implements ChatService {
     const renamed = patch.title !== undefined && patch.title.trim() && patch.title.trim() !== conversation.title;
     if (patch.pinned !== undefined) conversation.pinned = patch.pinned;
     const image = conversation.settings.image;
-    if (patch.settings) conversation.settings = cleanSettings({ ...conversation.settings, ...patch.settings });
+    assertKeepsAccess(conversation, patch.settings);
+    if (patch.settings) conversation.settings = cleanSettings(withKeep(conversation.settings, patch.settings, now));
     if (renamed) { conversation.title = patch.title!.trim(); conversation.titleNamed = true; conversation.settings = { ...conversation.settings, namedBy: by }; }
     conversation.updatedAt = now;
     this.convs.update(conversation);
@@ -128,7 +131,7 @@ export class ChatServiceImpl implements ChatService {
     const conversation = this.require(id);
     const before = this.convs.members(id);
     const leadBefore = before.find(m => m.role === 'lead')?.memberId;
-    const changed = changeMembers({ db: this.s.db, convs: this.convs, org: this.s.org, nameOf: (memberId) => this.nameOf(memberId) }, conversation, change, by, this.s.clock.now());
+    const changed = changeMembers({ db: this.s.db, convs: this.convs, org: this.s.org, numbers: this.s.numbers, nameOf: (memberId) => this.nameOf(memberId) }, conversation, change, by, this.s.clock.now());
     if (this.s.wakes) reminderHolder({ chats: this, wakes: this.s.wakes }, id, before); // the pending nudge follows the lead, and leaves with no one
     const lines = options.quiet ? [] : changed; // a task's thread: its event line says it (tasks/thread.ts)
     const lead = this.convs.members(id).find(m => m.role === 'lead')?.memberId;
@@ -200,14 +203,8 @@ export class ChatServiceImpl implements ChatService {
     if (input.taskId) message.taskId = input.taskId;
     if (input.runId) message.runId = input.runId;
     const snapshot = this.s.db.tx(() => {
-      // Human posting into a room without them joins it (owner override, never hidden from the owner);
-      // F-52: a person of the organisation never joins a chat by posting (people/rpc-chats.ts messages.send checks membership).
-      if (authorKind === 'human' && !memberIds.has(input.authorId) && isPersonId(input.authorId)) {
-        throw new WorkforceError('forbidden', 'Only members can post in this chat.', { details: { conversationId: conversation.id } });
-      }
-      // B-078 D7: a 1:1 stays two – the owner's line in two agents' 1:1 is posted without joining it.
-      // The Audio Port is another program's microphone: what it heard is no visit, so a room of agents stays theirs.
-      if (authorKind === 'human' && !memberIds.has(input.authorId) && !conversation.settings.direct && !heardThroughPort(message.meta)) {
+      // Human posting into a room without them joins it (owner override, never hidden from the owner).
+      if (joinsByPosting(this.s, conversation, members, message)) {
         this.convs.upsertMember({ conversationId: conversation.id, memberId: input.authorId, kind: 'human', role: 'member', readSeq: conversation.lastSeq, joinedAt: now });
       }
       message.seq = this.convs.nextSeq(conversation.id, now, { quiet: message.silent }); // a silent line moves no row in the list
@@ -217,7 +214,7 @@ export class ChatServiceImpl implements ChatService {
       // was caught up before (its cursor is otherwise advanced by the turn integration).
       if (authorKind === 'human') this.convs.advanceRead(conversation.id, input.authorId, message.seq, input.readOn);
       else this.convs.advanceReadIfCaughtUp(conversation.id, input.authorId, message.seq);
-      if (!conversation.titleNamed && !conversation.settings.direct && authorKind === 'human' && message.kind === 'text' && !message.meta.call && input.deliver !== false && !this.hadHumanText(conversation.id, message.seq)) {
+      if (!conversation.titleNamed && !conversation.title && !conversation.settings.direct && authorKind === 'human' && message.kind === 'text' && !message.meta.call && input.deliver !== false && !this.hadHumanText(conversation.id, message.seq)) {
         const title = deriveTitle(message.body);
         if (title) { conversation.title = title; conversation.updatedAt = now; this.convs.update(conversation); }
       }
@@ -387,6 +384,7 @@ export class ChatServiceImpl implements ChatService {
 
   private nameOf(memberId: string): string {
     if (memberId === HUMAN_ID) return 'You';
+    if (isPluginAuthor(memberId)) return externalMemberLabel(memberId)!;
     if (memberId.startsWith('ext:')) return memberId.split(':').pop() || memberId; // C8: 'Added Research-Bot', '@Research-Bot'
     if (isPersonId(memberId)) return this.s.people?.nameOf(memberId) ?? 'Former colleague'; // F-52: people of the organisation
     return this.s.org?.get(memberId)?.name ?? memberId;
@@ -422,7 +420,7 @@ export function buildSummaries(conversations: Conversation[], repos: { conversat
   return conversations.map(conversation => {
     const list = members.get(conversation.id) ?? [];
     const human = list.find(m => m.memberId === HUMAN_ID);
-    const counts = human !== undefined && (conversation.settings.room === true || chatSection({ settings: conversation.settings, members: list }) === 'main');
+    const counts = human !== undefined && (isMeeting(conversation.settings) || chatSection({ settings: conversation.settings, members: list }) === 'main');
     const last = repos.messages.last(conversation.id);
     const unread = counts ? repos.messages.unreadCounts(conversation.id, HUMAN_ID, human.readSeq) : undefined;
     const summary: ConversationSummary = {

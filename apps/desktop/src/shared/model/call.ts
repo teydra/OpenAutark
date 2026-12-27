@@ -131,7 +131,7 @@ export interface CallVoiceFailure { at: number; engine: VoiceEngineId; why: stri
  * `signs`: its app said as it joined that it shows when the meeting is recorded; an older app says nothing, and then nothing is recorded.
  * `quiet`: it held the call until another device of its person took it (runtime/calls/call-attach.ts) – its own voice is over.
  */
-export interface CallJoin { participant: string; name: string; pc?: string; person?: string; personId?: string; signs?: true; quiet?: true; /** Only in a note: its stay (runtime/calls/stay.ts) – in a leave: that stay is over. */ stay?: string; /** Only in a leave: the stay its device is in by now – it moved, nobody hung up. */ next?: string }
+export interface CallJoin { participant: string; name: string; pc?: string; person?: string; personId?: string; signs?: true; quiet?: true; /** Only in a note: its stay (runtime/calls/stay.ts) – in a leave: that stay is over. */ stay?: string; /** Only in a leave: the stay its device is in by now – it moved, nobody hung up. */ next?: string; /** Only in a hang-up after its connection had closed for good: the stays of its person's other devices that were in then – they leave with it. */ along?: string[] }
 
 /** B-081: how an agent rang (chat.call): who, why (shown on every ringing device), its opening line and the deadline. */
 export interface CallRing {
@@ -402,13 +402,13 @@ declare module '../api/methods.ts' {
      */
     'calls.showsRecording': { params: void; result: { ok: true } };
     /** C38: this PC records the call it is in; answers once everyone in it can see that. `wish`: what the summary should hold. */
-    'calls.recordStart': { params: { conversationId: string; callId: string; wish?: string }; result: { id: string } };
-    /** The next bytes of the mixed sound (base64). */
-    'calls.recordAudio': { params: { id: string; data: string }; result: { ok: true } };
+    'calls.recordStart': { params: { conversationId: string; callId: string; wish?: string }; result: { id: string; numbered?: true } };
+    /** Mixed sound (base64). If numbered: piece counts from 1 across both sound and speech, so a lost answer costs no sound. */
+    'calls.recordAudio': { params: { id: string; piece?: number; data: string }; result: { ok: true } };
     /** The next sound of one person's turn (base64, 16 kHz PCM16), `at` ms into the recording; `done` closes the turn. */
-    'calls.recordSpeech': { params: { id: string; turn: number; name: string; at: number; data?: string; done?: boolean }; result: { ok: true } };
+    'calls.recordSpeech': { params: { id: string; piece?: number; turn: number; name: string; at: number; data?: string; done?: boolean }; result: { ok: true } };
     /** The recording ends; its sound, transcript and summary come into the call's chat. */
-    'calls.recordStop': { params: { id: string }; result: { ok: true } };
+    'calls.recordStop': { params: { id: string; durationMs?: number }; result: { ok: true } };
     /** B-081: the person says no to a ringing call (any device): the row ends declined and the agent hears it. */
     'calls.decline': { params: { callId: string }; result: { ok: true } };
     /** B-081: the ringing and running calls (also pushed as the event calls.live on topic chats). */

@@ -1,0 +1,26 @@
+{
+  "language": "en",
+  "kind": "gotcha",
+  "topic": "code",
+  "title": "Python 3.15: cannot import name 'CGIHTTPRequestHandler' from 'http.server' (python -m http.server --cgi is gone too)",
+  "short": "Write a small handler on SimpleHTTPRequestHandler that runs the script with subprocess; it stands under fix. Python 3.15 removed CGIHTTPRequestHandler and the option --cgi.",
+  "way": "run the script with subprocess in your own SimpleHTTPRequestHandler",
+  "expected": "HTTPServer(('', 8000), CGIHTTPRequestHandler).serve_forever() serves a folder and runs the scripts in cgi-bin.",
+  "got": "ImportError: cannot import name 'CGIHTTPRequestHandler' from 'http.server'\nAttributeError: module 'http.server' has no attribute 'CGIHTTPRequestHandler'",
+  "why": "The class and the option --cgi were deprecated in Python 3.13 and removed in 3.15.",
+  "fix": "For your own machine, started in the folder that holds cgi-bin:\nimport os, subprocess, sys\nfrom http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer\nclass H(SimpleHTTPRequestHandler):\n    def do_GET(self):\n        file = self.translate_path(self.path)\n        if os.path.dirname(file) != os.path.abspath('cgi-bin'):\n            return super().do_GET()\n        if not (file.endswith('.py') and os.path.isfile(file)):\n            return self.send_error(404)\n        env = dict(os.environ, REQUEST_METHOD='GET', QUERY_STRING=self.path.partition('?')[2])\n        out = subprocess.run([sys.executable, file], env=env, capture_output=True).stdout\n        head, _, body = out.replace(b'\\r\\n', b'\\n').partition(b'\\n\\n')\n        self.send_response(200)\n        for line in head.decode().splitlines():\n            name, _, value = line.partition(':')\n            self.send_header(name, value.strip())\n        self.end_headers()\n        self.wfile.write(body)\nThreadingHTTPServer(('127.0.0.1', 8000), H).serve_forever()",
+  "check": "python -c \"import http.server; print(hasattr(http.server, 'CGIHTTPRequestHandler'))\"   prints False on 3.15.",
+  "applies": "Python 3.15. The errors and the lines above were run on Python 3.15.3.",
+  "how": "did",
+  "sources": [
+    "https://docs.python.org/3.15/whatsnew/3.15.html"
+  ],
+  "missing": "Only .py files directly in cgi-bin are run; a script in a subfolder of cgi-bin is sent out as plain source text (read from the code, not tried). It answers GET only and sets just two CGI variables, REQUEST_METHOD and QUERY_STRING. Do not put it on the open internet; for that use a web server with CGI support.",
+  "tags": [
+    "python",
+    "python-3.15",
+    "cgi",
+    "http.server",
+    "since:2026-10"
+  ]
+}

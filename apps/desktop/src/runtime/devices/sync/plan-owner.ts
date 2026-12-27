@@ -6,6 +6,8 @@
 // goes out again above whatever came. The owner of a plan, kept to them or opened by them, is also the only one whose removal
 // takes it from their PCs, and a removal says whose it is (only-me.ts removalMark): by its version alone one that an older app
 // or a withdrawal left behind looks the same. With one CEO there is nobody else, and the newer one wins.
+// Two CEOs can each say of one plan that it is theirs, while their PCs do not reach each other. Then each keeps their own word,
+// and a PC where the plan is kept does not answer the other CEO's: that one would answer in turn, without end (5.1.48).
 // A plan that comes to a PC, for the first time or again, may have a login that is older than that PC's place in the other's
 // list (it was another one's alone, or not shared, until now): it is asked for by its key, a member's PC too.
 // Owns: these rules, for the plans of CEOs' PCs; what an arriving plan asks for. Never: writes a row or a version (apply.ts).
@@ -21,10 +23,11 @@ import type { Peer, Wire } from './kinds/kind.ts';
 
 /**
  * What an arriving plan row or removal meets here, besides its version (`maker`: whose change it is): 'refused' – not for this
- * PC; 'mine' – the plan stays as it is here, and this PC's row goes out above what came; 'choice' – its owner's later choice,
- * which counts over any change made here. Undefined: the newer one wins, as with every row.
+ * PC; 'mine' – the plan stays as it is here, and this PC's row goes out above what came; 'rests' – it stays as it is here, and
+ * nothing goes out; 'choice' – its owner's later choice, which counts over any change made here. Undefined: the newer one wins,
+ * as with every row.
  */
-export function planBack(s: RuntimeServices, wire: Wire, self: Self, from: Peer, maker: UserEntry | undefined): 'refused' | 'mine' | 'choice' | undefined {
+export function planBack(s: RuntimeServices, wire: Wire, self: Self, from: Peer, maker: UserEntry | undefined): 'refused' | 'mine' | 'rests' | 'choice' | undefined {
   const here = s.db.get<Row>('SELECT this_pc_only, only_for FROM accounts WHERE id = ?', [wire.id]);
   const me = self.user.ref;
   const mine = whose(here?.only_for) === me;
@@ -42,16 +45,18 @@ export function planBack(s: RuntimeServices, wire: Wire, self: Self, from: Peer,
   }
   if (!wire.s) {
     if (maker?.n === self.user.n) return 'refused'; // my own withdrawal, back from there
-    if (mine) return wire.who === me ? undefined : 'mine';
+    if (mine) return wire.who === me ? undefined : kept && !wire.who ? 'rests' : 'mine';
     return maker?.n === from.user.n && holds(s, wire) ? 'choice' : undefined; // the row came with this very version, before that PC knew the choice
   }
   if (rowKeptTo(wire.s)) return 'refused';
   if (!kept) return undefined;
+  const theirs = whose(wire.s.only_for);
+  if (theirs && theirs !== me) return 'rests';
   return chosenLater(wire.s.only_for, here!.only_for) ? 'refused' : 'mine'; // refused: my own PC, where I chose that, tells it
 }
 
 /** Whose plan it is, by the word of its row: whom it is kept to, or was until they opened it. */
-const whose = (value: unknown): string | undefined => {
+export const whose = (value: unknown): string | undefined => {
   const word = wordOf(value);
   return word?.ref ?? word?.was;
 };
@@ -69,6 +74,12 @@ export function withPlan(feed: Feed, wire: Wire, came: readonly Wire[], existed:
   if (!existed) feed.giveWay(WITH_PLAN, wire.id);
   return (existed ? ['logins'] : WITH_PLAN)
     .filter((kind) => (feed.get(kind, wire.id)?.l ?? -1) < 0 && !came.some((other) => other.k === kind && other.id === wire.id)).map((kind) => [kind, wire.id]);
+}
+
+/** A plan that came by key after its removal finished here asks for its login and readings (withPlan), even at the
+ *  end of the list. Ask now for what was not in this answer, else a successful retry too makes the next wait grow. */
+export function asksWithPlan(rows: readonly Wire[], retry: Array<[string, string]>): boolean {
+  return retry.some(([kind, id]) => WITH_PLAN.includes(kind) && !rows.some((row) => row?.k === kind && row.id === id));
 }
 
 /** Whether the list here has this very version of the plan, as one that is here. */

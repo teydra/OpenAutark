@@ -13,6 +13,7 @@ import type { PushFetch } from '../pwa/push.ts';
 import { removedHere } from '../devices/removed-here.ts';
 import { diskFree } from '../voice/local/download.ts';
 import { CallLog } from './call-log.ts';
+import { watchEmpty } from './empty-call.ts';
 import { bindCallsEnd } from './end-here.ts';
 import { registerCallPeer } from './call-peer.ts';
 import type { EngineSocket, SocketFactory } from './realtime/engine.ts';
@@ -27,6 +28,7 @@ import { stopPictures, wirePictures } from './pictures.ts';
 import { endPhoneCall, stopPhone, wirePhone } from './phone-wiring.ts';
 import { stopGate, wireGate } from './live/gate-wiring.ts';
 import { stopStandIn } from './spoken-stand-in.ts';
+import { appCallsOf, stopAppCalls } from './app/meetings.ts';
 import { stopLive, wireLive } from './live/live-wiring.ts';
 import { stopVoice, voiceCallsOf, wireVoice } from './voice/wiring.ts';
 
@@ -34,6 +36,7 @@ import { stopVoice, voiceCallsOf, wireVoice } from './voice/wiring.ts';
 export const wsConnect: SocketFactory = (url, headers) => new WebSocket(url, { headers, followRedirects: false, maxPayload: 4 * 1024 * 1024 }) as unknown as EngineSocket;
 
 const logs = new WeakMap<object, CallLog>();
+const watches = new WeakMap<object, () => void>();
 const realtimes = new WeakMap<object, RealtimeCalls>();
 const rings = new WeakMap<object, Rings>();
 const recordings = new WeakMap<object, Recordings>();
@@ -43,6 +46,7 @@ export interface CallParts { log: CallLog; realtime: RealtimeCalls; rings: Rings
 
 export function createCalls(services: RuntimeServices, options: { connect?: SocketFactory; timers?: Timers; fetch?: PushFetch } = {}): CallParts {
   const log = new CallLog(() => services, options.timers ?? realTimers);
+  watches.set(services, watchEmpty(services, log, options.timers ?? realTimers)); // 5.1.33: a call whose last device is on a PC that is gone
   const realtime = new RealtimeCalls({ services: () => services, log, timers: options.timers ?? realTimers, voices: () => voiceCallsOf(services) });
   registerCallPeer(services, log); // Team-Call: join notes and WebRTC signals between people's PCs
   const ring = new Rings({ services: () => services, log, timers: options.timers ?? realTimers, fetch: options.fetch });
@@ -67,6 +71,7 @@ export function createCalls(services: RuntimeServices, options: { connect?: Sock
   wireMeetingRelay(services, { log, rings: ring }); // 22.12.2026: a PC of the company passes a meeting's sound and pictures on
   wirePictures(services, parts); // 22.12.2026: what an agent shows of itself in the call (call.show)
   wirePhone(services, options.connect ?? wsConnect); // 3.1.161: the AI answers the person's phone calls (phone-wiring.ts)
+  appCallsOf(services, options.timers ?? realTimers); // calls a phone reports, as meetings (app/): closes those left open
   return parts;
 }
 
@@ -122,6 +127,7 @@ export function stopCalls(services: object): void {
   recordings.get(services)?.close();
   recordings.delete(services);
   stopPhone(services);
+  stopAppCalls(services);
   stopAudioPort(services);
   stopOutside(services);
   stopMeetingRelay(services);
@@ -133,6 +139,8 @@ export function stopCalls(services: object): void {
   realtimes.get(services)?.stop();
   rings.get(services)?.stop();
   rings.delete(services);
+  watches.get(services)?.();
+  watches.delete(services);
   logs.get(services)?.stop();
   logs.delete(services);
   realtimes.delete(services);

@@ -85,6 +85,8 @@ export interface ModelScores {
   taskCosts: Array<{ test: CostTest; effort?: Effort; dollars: number }>;
   /** USD per solved task, in the named test's own dollars: compare only inside one test. */
   solved: Array<{ test: ScoreSource; effort?: Effort; dollars: number }>;
+  /** What a test that has not measured the model would roughly cost, worked out from the others (scripts/model-priors/estimates.mts): shown only with "~". */
+  estimated?: Pick<ModelScores, 'taskCosts' | 'solved'>;
   /** Arena (people's votes): the rating people's blind votes between two answers give it (Arena text leaderboard with style control). */
   votes?: number;
   /** Where Arena ranks it first of all models, board by board ("agent; text with style control: french"); one table cell. */
@@ -208,9 +210,6 @@ export interface Account {
   /** 07.12.2026: while state is 'error', why the last check on this PC failed ("Claude Code is not installed.") – one
    *  short line without addresses or user names (runtime/accounts/failure.ts checkReason). Per PC: it is not synced. */
   checkMessage?: string;
-  /** 2.1.118: a plan login's place among the logins of its kind, which picks its colour (0: the kind's own; ui/lib/plan-ink.ts).
-   *  Given once and synced (runtime/accounts/tones.ts). */
-  tone?: number;
   /** 22.12.2026 (2.1.112): the key a person entered here themselves (charge.ts keyOf: catalog entry or variable name, never its
    *  value). Agents' work runs on exactly that key without paid use on (charge.ts enteredKey). Set by the person's add, new key or
    *  switching on, ended by their switching off (rpc/handlers/providers.ts); absent for every other key, and for one from before this. */
@@ -333,9 +332,8 @@ export interface UsageSummary {
   label: string;
   /** B-078 (D17): the plan's short name for the rail (shared/model/plan-names.ts: a label of the person's own, else the e-mail's local part). */
   name?: string;
-  /** 2.1.118: Account.tone – the login's own colour (ui/lib/plan-ink.ts). */
-  tone?: number;
   active: boolean; // the plan its provider uses first right now (accounts/candidates.ts)
+  rank?: number; // its place in the order the router takes the plans (shared/model/account-order.ts); an older PC sends none
   weeklyRemainingPercent?: number; // the month's share where `limits` names a month and no week (plan-quota.ts longWindow)
   weeklyResetsAt?: number;
   limits?: AccountLimits;

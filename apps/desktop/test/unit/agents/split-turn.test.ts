@@ -20,7 +20,7 @@ import { planTurn } from '../../../src/runtime/agents/turn-prepare.ts';
 import { ModeLibrary } from '../../../src/runtime/modes/service.ts';
 import { PART_STANDS, ULTRA_NOTE } from '../../../src/runtime/context/split-section.ts';
 import { NOTHING_BACK, turnEndedEarly } from '../../../src/runtime/agents/split-turn.ts';
-import { applyFold } from '../../../src/runtime/agents/compact.ts';
+import { applyFold, foldPending, readFold } from '../../../src/runtime/agents/compact.ts';
 import { journalAnswer } from '../../../src/runtime/agents/publishing.ts';
 import { FROM_HANDOVER } from '../../../src/runtime/splits/ended.ts';
 import { DID_LEAD } from '../../../src/runtime/splits/bounded.ts';
@@ -285,6 +285,77 @@ test('a split\'s first turn is seeded once (here: a native fork) and bound under
   assert.equal(h.forks.length, 1, 'not a first turn: no seed');
   assert.equal(h.inputs[2].session, undefined);
 });
+
+test('a fork part that wrote a handover starts from it on an engine without its session, not from its parent again; one that only hid an item still gets its parent', async () => {
+  const again = async (change: Parameters<typeof applyFold>[3], items: Parameters<typeof applyFold>[4]) => {
+    const h = setup({ sessions: true, fork: true });
+    const store = new SessionStore(h.s.db);
+    store.save({ agentId: h.agentId, conversationId: h.chat.id, engine: 'claude', accountId: 'acc_api', ref: 'parent_sess', generation: 1, cursorSeq: 0, contextTokens: 1000, updatedAt: 0 });
+    h.state.onRun = async () => { applyFold(h.s.db, h.agentId, splitThread('sp_2'), change, items, h.clock.now()); };
+    await h.runSplit('run_first', h.splitTurn({ context: 'fork' }));
+    assert.equal(h.forks.length, 1);
+    h.state.onRun = undefined;
+    store.remove(h.agentId, splitThread('sp_2'), 'claude'); // as when its session is on another engine
+    await h.runSplit('run_again', h.splitTurn({ context: 'fork' }));
+    return { forks: h.forks.length, session: h.inputs[1].session?.ref, input: JSON.stringify(h.inputs[1].input) };
+  };
+  const own = await again({ handover: 'Cut the middle section. Next: the third cut. '.repeat(8) }, []);
+  assert.deepEqual([own.forks, own.session], [1, undefined], 'no second fork: a new session');
+  assert.equal(own.input.split('Next: the third cut.').length - 1, 8, `its handover, once\n${own.input}`);
+  const hid = await again({ hide: ['item_1'] }, [{ id: 'item_1', at: 0 }]);
+  assert.deepEqual([hid.forks, hid.session], [2, 'fork_2']);
+});
+
+test('a fork part that hid an item, worked on another engine and comes back has both: its parent\'s context and its own work', async () => {
+  const h = setup({ sessions: true, fork: true });
+  const store = new SessionStore(h.s.db);
+  store.save({ agentId: h.agentId, conversationId: h.chat.id, engine: 'claude', accountId: 'acc_api', ref: 'parent_sess', generation: 1, cursorSeq: 0, contextTokens: 1000, updatedAt: 0 });
+  const thread = splitThread('sp_2');
+  const engine = h.s.engines.get('claude') as { id: string };
+  const pending = () => foldPending(readFold(h.s.db, h.agentId, thread));
+  h.state.onRun = async () => { applyFold(h.s.db, h.agentId, thread, { hide: ['item_1'] }, [{ id: 'item_1', at: 0 }], h.clock.now()); };
+  await h.runSplit('run_first', h.splitTurn({ context: 'fork' }));
+  h.state.onRun = undefined;
+  assert.ok(pending());
+
+  engine.id = 'codex';
+  h.state.text = 'The middle section runs 38 seconds now.';
+  for (let turn = 1; pending() && turn < 4; turn++) await h.runSplit(`run_away_${turn}`, h.splitTurn({ context: 'fork' }));
+  assert.ok(!pending(), 'a session there took the compaction up');
+  assert.equal(store.get(h.agentId, thread, 'claude'), undefined, 'its session here is from before it');
+
+  engine.id = 'claude';
+  const forks = h.forks.length;
+  await h.runSplit('run_back', h.splitTurn({ context: 'fork' }));
+  const back = h.inputs.at(-1)!;
+  assert.deepEqual([h.forks.length - forks, back.session?.ref], [1, `fork_${h.forks.length}`], 'a copy of its parent\'s session');
+  assert.match(JSON.stringify(back.input), /The middle section runs 38 seconds now\./, 'with what it did on the other engine');
+});
+
+for (const failedFirst of [false, true]) {
+  test(`a native fork replaces an inherited catalogue even when empty (failed first read: ${failedFirst})`, async () => {
+    const h = setup({ sessions: true, fork: true });
+    h.state.sameRef = true;
+    const parent = { agentId: h.agentId, conversationId: h.chat.id, engine: 'claude' as const };
+    new SessionStore(h.s.db).save({ ...parent, accountId: 'acc_api', ref: 'parent_sess', generation: 1, cursorSeq: 0, contextTokens: 1000, updatedAt: 0 });
+    let failed = failedFirst;
+    const { context } = h.s;
+    const prompt: typeof context.prompt = (input) => ({
+      ...context.prompt(input), sections: failed ? [{ name: 'skills', text: '', failed: true }] : [],
+    });
+    Object.assign(h.s, { context: Object.create(context, { prompt: { value: prompt } }) });
+    const once = async () => {
+      await h.runSplit('run_fork_' + h.inputs.length, h.splitTurn({ context: 'fork' }));
+      const turn = h.inputs.at(-1)!;
+      assert.equal(turn.session?.ref, 'fork_1');
+      return turn.system.live!.own;
+    };
+    if (failed) assert.doesNotMatch(await once(), /No skills are available/);
+    failed = false;
+    assert.match(await once(), /No skills are available/);
+    assert.doesNotMatch(await once(), /No skills are available/);
+  });
+}
 
 test('a native fork hears what changed in the standing text since its parent\'s session began: it replays that prompt', async () => {
   const h = setup({ sessions: true, fork: true });
