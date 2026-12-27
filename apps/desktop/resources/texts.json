@@ -620,9 +620,9 @@
    ]
   },
   "skills/devices/phone-calls.md": {
-   "v": 1,
-   "sha256": "3ab74104a550845f4bd64c9a07efa0df2b31d1ecb8c41149c9c2285c7ab2413b",
-   "minApp": "0.3.75",
+   "v": 2,
+   "sha256": "d9954ef92727bf72c7257c7f92ef40b611d20f94c880522fe924562a096648d6",
+   "minApp": "0.3.77-beta.1",
    "uses": [
     "call.phone",
     "knowledge.open",
@@ -683,9 +683,9 @@
    ]
   },
   "skills/devices/twilio.md": {
-   "v": 1,
-   "sha256": "e5f71a16420f14fe8b050f9034a1404f1eaadfd4a81fb14de318254aa66ce979",
-   "minApp": "0.3.75",
+   "v": 2,
+   "sha256": "0f31f4ab262ed2e7620806fa42f3d3f3d685ae412cf2284af923037800d93ffa",
+   "minApp": "0.3.77-beta.1",
    "uses": [
     "call.phone"
    ]
