@@ -91,6 +91,8 @@ $sources = @(Get-ChildItem (Join-Path $root 'app/src/main/java/com/teydralab/aut
     (Join-Path $root 'app/src/main/java/com/teydralab/autark/android/phoneuse/BubbleCaret.java') +
     (Join-Path $root 'app/src/main/java/com/teydralab/autark/android/phoneuse/BubbleAnswer.java') +
     (Join-Path $root 'app/src/main/java/com/teydralab/autark/android/phoneuse/BubbleLock.java') +
+    (Join-Path $root 'app/src/main/java/com/teydralab/autark/android/phoneuse/HeyHint.java') +
+    (Join-Path $root 'app/src/main/java/com/teydralab/autark/android/phoneuse/SoonMeetings.java') +
     (Join-Path $root 'app/src/main/java/com/teydralab/autark/android/phoneuse/RelockRule.java') +
     (Join-Path $root 'app/src/main/java/com/teydralab/autark/android/phoneuse/LockedTouch.java') +
     (Join-Path $root 'app/src/main/java/com/teydralab/autark/android/phoneuse/CoverTouch.java') +
