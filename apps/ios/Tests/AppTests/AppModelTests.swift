@@ -419,6 +419,8 @@ final class AppModelTests: XCTestCase {
         let w = world(), store = MemoryStore()
         w.pc.remote.types = true
         let model = AppModel(store: store, connector: w.relay, ui: try ownUi())
+        // it opens the page on the company's one port: the next test that opens a page needs that port free
+        defer { model.closeConnection(); model.bridge.unload() }
         model.start(arguments: [])
         model.showCode()
         model.typed = company.companyId
