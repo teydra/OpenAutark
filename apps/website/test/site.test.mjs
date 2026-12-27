@@ -135,7 +135,28 @@ test('home: hero with one auto download button, three steps, footer – no platf
 test('/pair/ stays out of search, keeps the typed ID and offers the Android app with the Android page as fallback', async () => {
   const html = (await import('../src/pages/pair.mjs')).default(rel);
   assert.ok(html.includes('noindex') && html.includes('data-pair-id') && html.includes('data-pair-copy'));
+  const js = readFileSync(join(root, 'src', 'assets', 'site.js'), 'utf8');
+  assert.ok(js.includes("link.slice(link.lastIndexOf('#') + 1)"), 'the code shown stands behind the last # of the link');
+  assert.ok(js.includes('${location.pathname}#${link') && !js.includes('?id='), 'the app gets the whole link');
   assert.ok(html.includes('data-package="com.teydralab.autark.android"') && html.includes(`data-fallback="${site.url}/download/android/"`));
+});
+
+test('/pair/ Copy: the nine digits, which every app\'s code field takes, also from a link with the company\'s key', async () => {
+  const js = readFileSync(join(root, 'src', 'assets', 'site.js'), 'utf8');
+  const from = js.indexOf("const pairId = $('[data-pair-id]');");
+  const block = js.slice(from, js.indexOf('/* ── hero: the company at work', from));
+  const digits = '811926419', key = 'A'.repeat(43);
+  for (const os of ['iphone', 'android', 'mac', 'windows']) for (const hash of [`#${digits}`, `#${key}#${digits}`, `#${key}%23${digits}`]) {
+    const part = () => ({ hidden: true, textContent: '', dataset: { package: 'p', fallback: 'f' }, classList: { add() {} }, addEventListener(_, press) { this.press = press; } });
+    const parts = Object.fromEntries(['[data-pair-id]', '[data-pair-copy]', '[data-pair-ios]', '[data-pair-open]', 'span'].map((name) => [name, part()]));
+    const copied = [];
+    new Function('$', 'location', 'navigator', 'os', block)((name) => parts[name], { hash, host: 'openautark.com', origin: 'https://openautark.com', pathname: '/pair/' }, { clipboard: { writeText: async (text) => { copied.push(text); } } }, os);
+    assert.equal(parts['[data-pair-id]'].textContent, digits);
+    await parts['[data-pair-copy]'].press();
+    assert.deepEqual(copied, [digits], `${os} ${hash}`);
+    assert.equal(parts.span.textContent, 'Copied');
+    if (os === 'android') assert.ok(parts['[data-pair-open]'].href.includes(`/pair/${decodeURIComponent(hash)}#Intent;`), 'opening hands the whole link on');
+  }
 });
 
 test('Android main button is Lite, the whole version is separate, Samsung’s Auto Blocker is named (the rest: android.test.mjs)', () => {

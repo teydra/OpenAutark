@@ -3,7 +3,7 @@
 // Owns: the order of it. This phone alone: the company goes at once, with or without a device there; its signed goodbye is kept and
 // LeaveTeller brings it (phone.forget {gone}), and the company is offered again (AppOffers). All devices: the wish is kept with its time (Leaving) before anything else happens, a PC of the company is
 // asked (phone.leave), then the company goes from this phone whatever the answer was; without a yes the wish stays and LeaveTeller goes
-// on telling it. A PC's word: kept first, answered, then the same deletion, once; the companies behind the one in front hear it by a
+// on telling it – no refusal ends it. A PC's word: kept first, answered, then the same deletion, once; the companies behind the one in front hear it by a
 // short look (LeaveLook). A deletion the app did not live to end is finished at its next start, before a company opens. Only the company
 // that goes loses its page's data. Also the lines the person reads about it.
 // Never: deletes a company because a link ended, or runs two leaves at once.

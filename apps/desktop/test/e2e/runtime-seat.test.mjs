@@ -12,7 +12,7 @@
 
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { startRuntime } from './lib/runtime-client.mjs';
+import { acceptOn, startRuntime } from './lib/runtime-client.mjs';
 
 const A_ENV = { WORKFORCE_DISCOVERY_TARGETS: '127.0.0.2,127.0.0.3,127.0.0.4' };
 const E_ENV = { WORKFORCE_DISCOVERY_TARGETS: '127.0.0.3,127.0.0.2,127.0.0.4' };
@@ -59,7 +59,7 @@ test('one company ID for every member, one own ID per person: the ID decides, an
   const [ask] = await until(() => incoming(a), (list) => list.length === 1, 'the seat\'s request on A');
   assert.equal(ask.kind, 'company', 'the company ID makes a new member');
   assert.equal(ask.proposedName, 'Momo');
-  await a.client.call('remote.decide', { id: ask.id, accept: true });
+  await acceptOn(a.client, e.client, ask.id);
   await until(() => deviceOf(a, eId).then((device) => device?.status), (status) => status === 'online', 'A to list the seat online');
   const momo = (await a.client.call('people.list')).find((person) => person.name === 'Momo');
   assert.ok(momo, 'Momo is a person of the company');
@@ -78,7 +78,7 @@ test('one company ID for every member, one own ID per person: the ID decides, an
   assert.equal(asked.status, 'waiting', 'the person typed it: no second yes');
   const [mine] = await until(() => incoming(e), (list) => list.length === 1, 'the laptop\'s request on the seat');
   assert.equal(mine.kind, 'personal', 'my own ID makes one of my devices');
-  await e.client.call('remote.decide', { id: mine.id, accept: true });
+  await acceptOn(e.client, l.client, mine.id);
   await until(() => deviceOf(e, lId).then((device) => device?.status), (status) => status === 'online', 'the seat to list the laptop online');
   assert.equal((await incoming(a)).length, 0, 'the CEO was never asked about the laptop');
   await until(() => deviceOf(a, lId), (device) => device?.personId === momo.id, 'A to know the laptop as Momo\'s PC', 90_000);
@@ -96,7 +96,7 @@ test('one company ID for every member, one own ID per person: the ID decides, an
   assert.equal(join.kind, 'company');
   const [seat, laptop, member] = [ask, mine, join].map((request) => `task:${request.id}`);
   await until(() => [a, l].map((runtime) => notes(runtime, false).includes(member)), (rang) => rang.every(Boolean), 'the request to ring at the company and on the laptop too');
-  await e.client.call('remote.decide', { id: join.id, accept: true });
+  await acceptOn(e.client, n.client, join.id);
   const lena = await until(() => a.client.call('people.list').then((list) => list.find((person) => person.name === 'Lena')), Boolean, 'Lena on A');
   await until(() => [a, e, l].map((runtime) => notes(runtime, true).includes(member)), (back) => back.every(Boolean), 'its notice to go on all three');
   for (const clear of [false, true]) {

@@ -12,8 +12,8 @@
 // Owns: these shapes and the pair link's prefix. Never: behaviour.
 
 /**
- * The QR of a code carries only this plus the code's 9 digits; Android App Links open the app for it, else the site's pair
- * page shows the ID. B-084: the site is openautark.com; the old Meta Jarvis address forwards there (fragment kept) and
+ * The QR of a code carries this, the company's key and the code's 9 digits (codeLink); Android App Links open the app for it,
+ * else the site's pair page shows the ID. B-084: the site is openautark.com; the old Meta Jarvis address forwards there (fragment kept) and
  * the Android app still reads QR codes of older PCs.
  */
 export const PHONE_PAIR_LINK = 'https://openautark.com/pair/#';

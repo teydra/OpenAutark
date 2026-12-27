@@ -2,11 +2,14 @@
 // company: the new device joins as a device of a new or existing person) or a person's My ID (their Personal ID: the new
 // device joins as one of that person's devices), typed or scanned from the QR (shared/company/codes.ts). The new device
 // finds a device of the company (this network first, then the meeting server); every device that may accept shows the
-// request with the same 4-digit code as the new device (a Company ID: every device of the company; a My ID: that person's
-// devices and every CEO's); the first answer wins. Accept names the device and – for a Company ID – the person and where
-// they stand in the org; the accepting device makes the numbers, signs the certificate and hands over the company key
-// and the devices list, sealed. A code's ninth digit is a Luhn check digit (luhnDigit/validRemoteId), so a typo is caught
-// before anything is sent.
+// request (a Company ID: every device of the company; a My ID: that person's devices and every CEO's); the first answer
+// wins. The new device shows a code, and Accept takes it typed: it alone tells the two devices that they talk to each other,
+// so no list and no notice carries it. Accept names the device and – for a Company ID – the person and where they stand in
+// the org; the accepting device makes the numbers, signs the certificate and hands over the company key and the devices
+// list, sealed. A code's ninth digit is a Luhn check digit (luhnDigit/validRemoteId), so a typo is caught before anything is
+// sent. The QR's link names the company's key too, so only that company's devices are asked, and the new device shows four
+// digits; after typed digits it shows eight: the last four are its own, and the other device's answer proves that they were
+// typed there. With a PC of an older version that takes no code the new device asks for that PC's code (`check`).
 // Owns: the shapes shared by runtime and UI for this flow, the check digit, the remote.* methods and the remote.updated
 // event (augmenting Methods / EventMap). Never: carries keys, session secrets, grants or tokens.
 
@@ -27,6 +30,13 @@ export function luhnDigit(payload: string): string {
 export function validRemoteId(digits: string): boolean {
   return /^\d{9}$/.test(digits) && luhnDigit(digits.slice(0, 8)) === digits[8];
 }
+
+/** The digits of a code as somebody typed or pasted it ("4536 8127"). */
+export const codeDigits = (text: string): string => text.replace(/\D/g, '');
+/** A code as a screen shows it: eight digits in two groups. */
+export const codeText = (digits: string): string => (digits.length === 8 ? `${digits.slice(0, 4)} ${digits.slice(4)}` : digits);
+/** Under a request that waits on an older device: it takes no typed code from another one. */
+export const olderHolderText = (holder: string): string => `Accept it on ${holder}, or update ${holder}.`;
 
 /** What the code typed means: 'company' – the Company ID (a device of a new or existing person); 'personal' – a person's My ID. */
 export type JoinKind = 'company' | 'personal';
@@ -61,8 +71,12 @@ export interface RemoteIncoming {
   deviceId: string;
   name: string;
   fingerprint: string;
-  /** The code both screens show; accept only when they are the same. */
-  code: string;
+  /** The device that holds the request takes the code typed in this row. Absent: it runs an older version and is accepted there. */
+  types?: true;
+  /** The new device shows eight digits; absent: four, or it did not say. */
+  digits?: 8;
+  /** A wrong code was typed for it: how many more it takes. */
+  left?: number;
   /** Where the request came from (empty when it came through this device's own loopback). */
   address?: string;
   expiresAt: number;
@@ -104,14 +118,20 @@ export interface RemoteOutgoing {
   person?: string;
   /** A Company ID join: whom this side joins as – one of `people`, or a new person's name (remote.joinAs). */
   myName?: string;
-  /** A Company ID join: the company's people this device may join as (plain names ≤ 80). */
+  /** A Company ID join: the company's people this device may join as (plain names ≤ 80). Absent, like `name`, while eight digits show. */
   people?: string[];
   /** A join code's request (devices.invite): the code names whom it joins as, and nothing is compared or accepted. */
   invite?: boolean;
   deviceId: string;
-  name: string;
+  /** The device that answered (plain text). Absent, like `company` and `person`, while eight digits show: nothing proves it yet. */
+  name?: string;
   fingerprint: string;
+  /** The code to type on the other device, 4 or 8 digits; '' until the exchange made it and while `check` is open. */
   code: string;
+  /** The other device takes this code typed. Absent: an older version that only shows its own to compare. */
+  types?: true;
+  /** Typed digits and an older device there: this one waits for the code its person reads on it (remote.checkCode); `left`: the tries that remain. */
+  check?: { left: number };
   /** 'confirm': an agent asked (devices.connect) that is not this company's own in Trust AI mode – the person here says yes first (remote.confirm) or cancels. */
   status: 'confirm' | 'waiting' | 'accepted' | 'declined' | 'expired' | 'failed' | 'cancelled';
   reason?: string;
@@ -123,7 +143,7 @@ export interface RemoteState {
   self: RemoteSelf;
   incoming: RemoteIncoming[];
   outgoing?: RemoteOutgoing;
-  /** A first run only: the code typed under "+" › Connect before this company existed here – its Connect card asks with it. */
+  /** A first run only: the code typed (or the QR's link) under "+" › Connect before this company existed here – its Connect card asks with it. */
   enter?: string;
   /** This company was made for one of the person's other device that is being added here right now: its first run waits for that. */
   adding?: true;
@@ -173,6 +193,8 @@ declare module '../api/methods.ts' {
     'remote.connect': { params: { code: string; name?: string }; result: RemoteOutgoing };
     /** An agent's request (status 'confirm'): the person's yes; the request goes on. */
     'remote.confirm': { params: void; result: RemoteOutgoing };
+    /** The person, after typed digits: the 4-digit code their other device shows. The right one lets the request go on; the third wrong one ends it. */
+    'remote.checkCode': { params: { code: string }; result: RemoteOutgoing };
     /** Owner: whom this device joins as (a Company ID request) – one of the company's people, or a new person's name. */
     'remote.joinAs': { params: { name: string }; result: RemoteOutgoing };
     /** Owner: cancels this device's open request, or closes its last outcome. */
@@ -192,8 +214,8 @@ declare module '../api/methods.ts' {
     'profiles.takeRemoval': { params: { ticket: string; folder: string }; result: { person: string; device: { kind: 'pc' | 'phone'; name: string; key?: string; mark?: string } } };
     'profiles.takeFollow': { params: { ticket: string; folder: string; device: object }; result: { grant: object; holder: object } };
     'profiles.followPc': { params: { ticket: string; folder: string }; result: { ok: true } };
-    /** Owner: accept or decline a request waiting here or on another device (`via`) – the joining side names its person. */
-    'remote.decide': { params: { folders?: string[]; id: string; accept: boolean; replace?: boolean; as?: string }; result: { ok: true } };
+    /** Owner: accept (with the `code` the new device shows) or decline a request waiting here or on another device (`via`) – the joining side names its person. */
+    'remote.decide': { params: { folders?: string[]; id: string; accept: boolean; code?: string; replace?: boolean; as?: string }; result: { ok: true } };
     /** Owner: the Company ID and My ID with their QR codes (absent until this device has them). */
     'remote.qr': { params: void; result: { companyId?: CodeQr; myId?: CodeQr } };
     /** Owner on a CEO's device: a new Company ID (for someone who left on bad terms) – every device takes the new key. */

@@ -16,7 +16,7 @@ import type { Leaving } from '../../../src/runtime/company/leaving.ts';
 import { parcelsDir, type Parcel } from '../../../src/runtime/company/parcels.ts';
 import { startRelay, type RelayHandle } from '../rendezvous/rig.ts';
 import { silentLog } from '../devices/fakes.ts';
-import { World, linkedIds, settle, type Dev } from './rig.ts';
+import { acceptOn, World, linkedIds, settle, type Dev } from './rig.ts';
 export async function until(what: string, ok: () => boolean, ms = 5_000): Promise<void> {
   for (const end = Date.now() + ms; !ok();) { if (Date.now() > end) assert.fail(`timed out: ${what}`); await new Promise((resolve) => setTimeout(resolve, 10)); }
 }
@@ -78,7 +78,7 @@ export class Stage {
     if (!holder) return dev;
     await this.world.ask(dev, code ?? holder.company.ids().myId!, person);
     const incoming = holder.remote.state().incoming;
-    await holder.remote.decide((incoming.find((entry) => !entry.via) ?? incoming[0]).id, true);
+    await acceptOn(holder, (incoming.find((entry) => !entry.via) ?? incoming[0]).id);
     await settle(20);
     assert.equal(dev.remote.state().outgoing?.status, 'accepted', `${name} joined`);
     return dev;

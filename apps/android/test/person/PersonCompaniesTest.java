@@ -31,14 +31,14 @@ public final class PersonCompaniesTest {
         final PhoneConnection.Paired paired;
         final String phone;
         final String company;
-        final List<String> pcs = new ArrayList<>();
+        final PhoneConnection.Paired extra;
         Kind(int n, byte[] seed, byte[] companySeed, List<PhoneConnection.Pc> pcs) {
             phone = Crypto.b64url(Crypto.ed25519Public(seed));
             Membership member = companySeed == null ? null : Membership.of(grant(companySeed, phone), phone);
             check((member == null) == (companySeed == null), "the test company holds");
-            paired = new PhoneConnection.Paired("wss://relay.test", Crypto.b64url(seed), "dev_" + n, pcs, member);
+            extra = new PhoneConnection.Paired("wss://relay.test", Crypto.b64url(seed), "dev_" + n, pcs, member);
+            paired = new PhoneConnection.Paired(extra.relay, extra.seed, extra.deviceId, pcs, member, pcs.get(0).fingerprint);
             company = member == null ? null : member.companyPub;
-            for (PhoneConnection.Pc pc : pcs) this.pcs.add(pc.fingerprint);
         }
     }
 
@@ -86,19 +86,24 @@ public final class PersonCompaniesTest {
         Companies after = open(later);
         String place = after.add(next.paired);
         boolean isNew = after.size() == count + 1;
-        equal(isNew, open(copy(store)).add(next.paired, true) != null, "a company that comes along is added only when it is new");
+        // An extra has no answering PC. Even a new company cannot come along if a legacy row names any of its PCs.
+        boolean canComeAlong = isNew;
+        for (Map<String, Object> row : list(store)) if (row.get("company") == null)
+            for (Map<String, Object> pc : maps(row.get("pcs"))) for (PhoneConnection.Pc named : next.extra.pcs)
+                if (named.fingerprint.equals(Json.str(pc, "fingerprint"))) canComeAlong = false;
+        equal(canComeAlong, open(copy(store)).add(next.extra, true) != null, "an extra must be new and distinct from legacy rows");
         HeldLinks now = held(later);
 
         // All that can be told apart is hers: it is the same answer, but for a place that cannot.
         LocalUsers users = Rows.users(new MapDisk());
         LocalUser ana = users.begin("Ana", null, held.links, held);
         boolean blocked = held.unclear.contains(place);
-        said(blocked ? "BLOCKED" : isNew ? "NEW" : "AGAIN " + place, users.look().fit(next.company, next.pcs, ana, held), "all are hers", met);
+        said(blocked ? "BLOCKED" : isNew ? "NEW" : "AGAIN " + place, users.look().fit(next.company, next.paired.answered, ana, held), "all are hers", met);
 
         // Saved without a word it is nobody's, and the other one is still hers. Expected before, it is hers as well.
         equal(Collections.singletonList(place), rows(users.look().unassigned(now)), "only the new one is not assigned");
         equal(now.links.size() - 1, users.look().links(ana, now).size(), "all others stay hers");
-        users.expect(next.phone, next.company, next.pcs, ana, held);
+        users.expect(next.phone, next.company, next.paired.answered, ana, held);
         users.settle(now);
         equal(blocked ? Collections.singletonList(place) : Collections.emptyList(), rows(users.look().unassigned(now)), "expected before, nobody has to be asked");
 
@@ -108,28 +113,29 @@ public final class PersonCompaniesTest {
         for (HeldLink link : held.links) (link.row.equals("c1") ? hers : his).add(link);
         ana = users.begin("Ana", null, hers, held);
         String own = isNew ? "NEW" : place.equals("c1") && !blocked ? "AGAIN c1" : "BLOCKED";
-        said(own, users.look().fit(next.company, next.pcs, ana, held), "the first is hers, the other nobody's", met);
+        said(own, users.look().fit(next.company, next.paired.answered, ana, held), "the first is hers, the other nobody's", met);
         LocalUser ben = users.create("Ben", null);
         users.confirm(his, ben, held);
-        said(isCompany(store, his, next.company) ? "BLOCKED" : own, users.look().fit(next.company, next.pcs, ana, held), "the other is his", met);
+        said(isCompany(store, his, next.company) ? "BLOCKED" : own, users.look().fit(next.company, next.paired.answered, ana, held), "the other is his", met);
         String other = isNew ? "NEW" : place.equals("c1") || blocked ? "BLOCKED" : "AGAIN " + place;
-        said(isCompany(store, hers, next.company) ? "BLOCKED" : other, users.look().fit(next.company, next.pcs, ben, held), "and so for him", met);
+        said(isCompany(store, hers, next.company) ? "BLOCKED" : other, users.look().fit(next.company, next.paired.answered, ben, held), "and so for him", met);
     }
 
-    /** The second was saved before its company was known; paired again on its PC it turns out to be the first one's company, so that has two rows. */
+    /** The second was saved before its company was known; on re-enrolment it turns out to be the first one's company, so that has two rows. */
     private static void oneCompanyTwice(PhoneConnection.Pc a, PhoneConnection.Pc b, PhoneConnection.Pc c, Map<String, Integer> met) {
         CompaniesTest.MapStore store = new CompaniesTest.MapStore();
         byte[] company = Crypto.random(32);
         Companies saved = open(store);
         saved.add(new Kind(1, Crypto.random(32), company, Arrays.asList(a)).paired);
-        saved.add(new Kind(2, Crypto.random(32), null, Arrays.asList(b)).paired);
-        saved.add(new Kind(3, Crypto.random(32), company, Arrays.asList(b)).paired);
+        byte[] second = Crypto.random(32);
+        saved.add(new Kind(2, second, null, Arrays.asList(b)).paired);
+        saved.setCompany("c2", new Kind(2, second, company, Arrays.asList(b)).paired);
         HeldLinks held = held(store);
         equal(Arrays.asList("c1", "c2"), rows(held.links), "one company in two rows, and both can be told apart");
         LocalUsers users = Rows.users(new MapDisk());
         LocalUser ana = users.begin("Ana", null, held.links, held);
         Kind next = new Kind(4, Crypto.random(32), company, Arrays.asList(c));
-        said("AGAIN " + open(store).add(next.paired), users.look().fit(next.company, next.pcs, ana, held), "on another PC it takes the place the saved list gives it", met);
+        said("AGAIN " + open(store).add(next.paired), users.look().fit(next.company, next.paired.answered, ana, held), "on another PC it takes the place the saved list gives it", met);
         equal(2, open(store).size(), "and none comes beside them");
     }
 
@@ -154,11 +160,12 @@ public final class PersonCompaniesTest {
     private static void severalOfOnePairing(PhoneConnection.Pc a, PhoneConnection.Pc b, PhoneConnection.Pc c, int end) {
         CompaniesTest.MapStore store = new CompaniesTest.MapStore();
         MapDisk disk = new MapDisk();
-        open(store).add(new Kind(1, Crypto.random(32), Crypto.random(32), Arrays.asList(c)).paired);
+        byte[] hers = Crypto.random(32);
+        open(store).add(new Kind(1, Crypto.random(32), hers, Arrays.asList(c)).paired);
         HeldLinks held = held(store);
         LocalUsers users = Rows.users(disk);
         LocalUser ana = users.begin("Ana", null, held.links, held), ben = users.create("Ben", null);
-        pair(store, users, ben, a, b, c, end);
+        pair(store, users, ben, a, b, c, hers, end);
 
         String at = "ended after step " + end;
         users = Rows.users(disk); // the next start
@@ -169,20 +176,21 @@ public final class PersonCompaniesTest {
         equal(end < 2 ? Collections.emptyList() : Arrays.asList("c2", "c3"), rows(users.look().links(ben, now)), at + ": he has what was saved");
         equal(Collections.emptyList(), users.look().unassigned(now), at + ": nobody has to be asked");
         if (end >= 2) return;
-        pair(store, users, ben, a, b, c, 3);
+        pair(store, users, ben, a, b, c, hers, 3);
         equal(Arrays.asList("c2", "c3"), rows(users.look().links(ben, held(store))), at + ": paired once more he has both");
     }
 
-    private static void pair(CompaniesTest.MapStore store, LocalUsers users, LocalUser user, PhoneConnection.Pc a, PhoneConnection.Pc b, PhoneConnection.Pc c, int end) {
+    private static void pair(CompaniesTest.MapStore store, LocalUsers users, LocalUser user, PhoneConnection.Pc a, PhoneConnection.Pc b, PhoneConnection.Pc c, byte[] hers, int end) {
         byte[] seed = Crypto.random(32);
         Kind itself = new Kind(2, seed, Crypto.random(32), Arrays.asList(a)), along = new Kind(3, seed, Crypto.random(32), Arrays.asList(b));
-        Kind taken = new Kind(4, seed, Crypto.random(32), Arrays.asList(c));
+        Kind taken = new Kind(4, seed, hers, Arrays.asList(c));
         Companies saved = open(store);
         HeldLinks held = held(store);
-        for (Kind one : Arrays.asList(itself, along)) equal("NEW", users.expect(one.phone, one.company, one.pcs, user, held).toString(), "it comes beside hers");
-        equal("BLOCKED", users.expect(taken.phone, taken.company, taken.pcs, user, held).toString(), "one on her PC does not");
-        equal(null, saved.add(taken.paired, true), "and the saved list does not take it along either");
-        if (end >= 1) check(saved.add(along.paired, true) != null, "one comes along");
+        equal("NEW", users.expect(itself.phone, itself.company, itself.paired.answered, user, held).toString(), "it comes beside hers");
+        equal("NEW", users.expect(along.phone, along.company, null, user, held).toString(), "another company may come along");
+        equal("BLOCKED", users.expect(taken.phone, taken.company, null, user, held).toString(), "her company does not");
+        equal(null, saved.add(taken.extra, true), "and the saved list does not take it along either");
+        if (end >= 1) check(saved.add(along.extra, true) != null, "one comes along");
         if (end >= 2) saved.add(itself.paired);
         if (end >= 3) users.settle(held(store));
     }
@@ -199,7 +207,7 @@ public final class PersonCompaniesTest {
             boolean reads = seed != null && !seed.isEmpty();
             String key = reads ? Crypto.b64url(Crypto.ed25519Public(Crypto.fromB64url(seed))) : null;
             HeldLinks.Saved one = new HeldLinks.Saved(Json.str(row, "id"), (int) Json.num(row, "port", 0), Json.str(row, "deviceId"), key, pcs);
-            Membership company = reads ? Membership.read(row.get("company"), Json.str(row, "companyKey")) : null;
+            Membership company = Membership.read(row.get("company"), Json.str(row, "companyKey"));
             all.add(company == null ? one : one.in(company.companyPub, Json.str(company.cert, "key")));
         }
         return new HeldLinks(all);

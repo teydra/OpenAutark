@@ -31,6 +31,13 @@ public final class LateLinkTest {
         late.opened("482913076", "123456782", came);
         check("123456782".equals(late.own("482913076", came + 600)), "the person's code it stood over waits for them again");
 
+        // a link names its company's key too: what stands on the screen is compared as a whole (PairScreens.held)
+        String link = "A".repeat(43) + "#482913076";
+        LateLink withKey = new LateLink();
+        withKey.opened(link, null, came);
+        check(withKey.own(link, came + 600) == null && "482913076".equals(withKey.own("482913076", came + 600)), "an agent's link with a key goes as well; the same digits, typed since, stay");
+        check(source("pair/PairScreens.java").contains("return opened.link(ConnectionAddress.code(entered.getText().toString()));"), "the pairing screen says the link as it came");
+
         // it lay on an agents' screen, and only then the app came to the person's
         late.left("482913076", came);
         check("482913076".equals(late.back(came + 600)) && "482913076".equals(late.back(came + 600)), "the person's own link opens after all; asking changes nothing");
