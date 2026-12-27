@@ -33,6 +33,11 @@ test('a task after a cancelled call never puts the withdrawn order in a helper q
   assert.equal(h.wakeRows().length, 0, JSON.stringify(pause));
   assert.deepEqual(pause, { kind: 'more' });
   assert.deepEqual(await hear(words, true), { kind: 'request', text: words });
+  for (const text of ['Call Thomas cancel that buy milk', 'Join Thomas cancel the meeting buy milk']) {
+    assert.deepEqual(await hear(text, false), { kind: 'more' });
+    assert.deepEqual(await hear(text, true), { kind: 'request', text });
+  }
+  assert.equal(h.wakeRows().length, 0);
   assert.equal(posts, 0);
   assert.equal((await hear('Buy milk.', false)).kind, 'note');
   assert.equal(posts, 1);
@@ -109,4 +114,53 @@ test('answering whom to tell does not replace the original quotation with the an
   const reply = await spokenCommand(services, { words: 'Clara', places: true, final: true,
     asked: { action: 'tell', text, among: ['Thomas', 'Clara'] } }, chats, new Set());
   assert.ok(reply.kind === 'send' && reply.to?.id === 'Clara' && reply.text === text, JSON.stringify(reply));
+});
+
+test('a cancellation without pauses cannot ring, queue a helper or lose the second request', async () => {
+  const { services } = harness();
+  for (const words of [
+    'Call Thomas cancel that buy milk', 'Call Thomas. Cancel that buy milk.', 'Call Thomas cancel it. Buy milk.',
+    'Call Thomas cancel buy milk', 'Join Thomas cancel the meeting buy milk', 'Call Thomas stop buy milk',
+    'Call Thomas never mind buy milk', 'Call Thomas cancel the call buy milk', 'Join Thomas scratch that buy milk',
+    'Ruf Thomas an vergiss es Milch kaufen', 'Llama a Thomas olvídalo compra leche',
+  ]) for (const want of ['call', 'task', 'note', 'stop'] as const) {
+    for (const locked of [false, true]) for (const final of [false, true]) {
+      const result = await spokenCommand(services, { words, places: true, tasksDestination: true, locked, final }, chats, new Set(),
+        async (ask) => ({ want, sure: .99, done: true, risk: 'none', place: want === 'call' ? ask.places.find((p) => p.id === 'Thomas') : undefined }));
+      const why = [words, want, locked, final, JSON.stringify(result)].join(' ');
+      if (result.kind === 'ask') assert.equal(result.text, words, why);
+      else if (result.kind === 'stop') assert.equal(result.text, words, why);
+      else assert.deepEqual(result, final ? { kind: 'request', text: words } : { kind: 'more' }, why);
+    }
+  }
+});
+
+test('only an explicit new call may ring, without the withdrawn order as its topic', async () => {
+  const { services } = harness();
+  const read = (words: string, id: string, want: 'call' | 'tell' = 'call') =>
+    spokenCommand(services, { words, places: true, tasksDestination: true, final: true }, chats, new Set(),
+      async (ask) => ({ want, sure: .99, place: ask.places.find((p) => p.id === id) }));
+  for (const name of ['Thomas', 'Clara']) for (const gap of [' ', '. ']) {
+    const words = ['Call Thomas', 'Cancel that', 'Call ' + name].join(gap);
+    assert.deepEqual(await read(words, name), { kind: 'call', conversationId: name, name }, words);
+    if (name !== 'Thomas') assert.notEqual((await read(words, 'Thomas')).kind, 'call', words);
+  }
+  const text = 'Tell Clara exactly: “Call Thomas cancel that buy milk”';
+  const reply = await read(text, 'Clara', 'tell');
+  assert.ok(reply.kind === 'note' && reply.to?.id === 'Clara' && reply.text === text, JSON.stringify(reply));
+  for (const name of ['Thomas', 'Clara']) assert.notEqual((await read(text, name)).kind, 'call');
+});
+
+test('a later verb is not necessarily a new call, and a prior draft is not part of this cancellation', async () => {
+  const { services } = harness();
+  const prior = 'Tell Clara exactly: “Call Thomas cancel that buy milk”';
+  const read = (words: string, text?: string) => spokenCommand(services, {
+    words, places: true, final: true, asked: text ? { action: 'tell', text, among: [] } : undefined,
+  }, chats, new Set(), async (ask) => ({ want: 'call', sure: .99, place: ask.places.find((p) => p.id === 'Clara') }));
+  for (const words of ['Call Thomas cancel that join Clara', 'Call Thomas cancel that "Call Clara"',
+    'Tell Clara exactly: «Call Thomas cancel that call Clara»', 'Tell Clara exactly call Thomas cancel that call Clara']) {
+    assert.notEqual((await read(words)).kind, 'call', words);
+  }
+  const reply = await read('Call Thomas cancel that call Clara', prior);
+  assert.ok(reply.kind === 'call' && reply.conversationId === 'Clara' && reply.text === prior, JSON.stringify(reply));
 });
