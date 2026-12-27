@@ -81,7 +81,7 @@ export function findDirect(s: OwnDeps, a: string, b: string, pairOnly = false, w
 function findAdoptable(s: DirectDeps, a: string, b: string, whose?: string): string | undefined {
   const rows = s.db.all<OwnRow & { title: string; title_named: number }>(
     `SELECT ${OWN_ROW}, c.title, c.title_named FROM conversations c WHERE c.archived_at IS NULL AND ${BOTH} AND ${COUNT} = 2
-       AND COALESCE(json_extract(c.settings, '$.hiddenFromList'), 0) = 0 AND json_extract(c.settings, '$.room') IS NULL ORDER BY ${NEWEST}`,
+       AND COALESCE(json_extract(c.settings, '$.hiddenFromList'), 0) = 0 AND json_extract(c.settings, '$.room') IS NULL AND json_extract(c.settings, '$.meeting') IS NULL ORDER BY ${NEWEST}`,
     [a, b],
   );
   const names = [a, b].map((id) => memberName(s, id)).filter((name): name is string => Boolean(name));
