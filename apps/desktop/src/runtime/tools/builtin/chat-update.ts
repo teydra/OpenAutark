@@ -38,14 +38,13 @@ import { HUMAN_ID } from '../../../shared/ids.ts';
 import { KEEP_TIMES, REPLY_MODES, type Conversation, type KeepTime, type Member, type ReplyMode } from '../../../shared/model/chat.ts';
 import type { TaskStatus } from '../../../shared/model/tasks.ts';
 import { DIRECT_STAYS_TWO, INVITED_ADD } from '../../chat/members-change.ts';
-import { isMeeting, isRestricted, whenOf } from '../../../shared/model/meeting.ts';
-import { dueText } from '../../context/time.ts';
-import { dayZone } from '../../day/clock.ts';
+import { isMeeting, isRestricted } from '../../../shared/model/meeting.ts';
+import { meetingTime } from './chat-meeting-time.ts';
 import { setParent } from '../../chat/children.ts';
 import { replyModeOf, setReplyMode } from '../../chat/reply-modes.ts';
 import { isTaskRoom } from '../../tasks/thread.ts';
 import { colleagueRefusal, namedMembers, scopeRefusal } from './chat-joins.ts';
-import { authorName, defineTool, internal, memberIds, parseWhen, resolveChat } from './util.ts';
+import { authorName, defineTool, internal, memberIds, resolveChat } from './util.ts';
 
 const IDS = { type: 'array', items: { type: 'string', minLength: 1, maxLength: 200 }, minItems: 1, maxItems: 30 };
 const APP_CHAT = 'This chat belongs to the app: its members, name, lead and place in the list stay as they are.';
@@ -133,7 +132,7 @@ function rename(ctx: ToolContext, chat: Conversation, given: string, asked: bool
 }
 
 function add(ctx: ToolContext, chat: Conversation, given: string[]): Step {
-  const ids = namedMembers(ctx, memberIds({ members: given }));
+  const ids = namedMembers(ctx, memberIds({ members: given }), isRestricted(chat.settings));
   if (typeof ids === 'string') return { refused: ids };
   if (!ids.length) return { refused: 'Name the members to add.' };
   const present = activeIds(ctx.services.chats.members(chat.id));
@@ -222,15 +221,10 @@ function schedule(ctx: ToolContext, chat: Conversation, start: string, end: stri
     ctx.services.chats.update(chat.id, { settings: { when: undefined } }, ctx.agent.id);
     return { done: { time: 'taken off' } };
   }
-  const now = ctx.services.clock.now();
-  const zone = dayZone(ctx.services);
-  const from = parseWhen(start, now, zone);
-  const to = end ? parseWhen(end, now, zone) : from === undefined ? undefined : from + (old ? old.end - old.start : 3_600_000);
-  const when = whenOf({ start: from, end: to });
-  if (!when) return nothing('I need a start and a later end, at most 7 days long, e.g. start "2026-11-16T15:00", end "2026-11-16T15:30".');
-  if (when.end <= now) return nothing('That time is already over.');
-  ctx.services.chats.update(chat.id, { settings: { when } }, ctx.agent.id);
-  return { done: { time: `${dueText(when.start, zone, now)} to ${dueText(when.end, zone, now)}` } };
+  const result = meetingTime(ctx, start, end, old);
+  if ('refused' in result) return nothing(result.refused);
+  ctx.services.chats.update(chat.id, { settings: { when: result.when } }, ctx.agent.id);
+  return { done: { time: result.time } };
 }
 
 function leave(ctx: ToolContext, chat: Conversation): Step {

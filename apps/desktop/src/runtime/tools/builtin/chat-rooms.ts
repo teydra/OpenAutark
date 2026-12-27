@@ -22,12 +22,13 @@ import { findDirect, findOrCreateDirect } from '../../chat/direct.ts';
 import { humanAliases } from '../../chat/mentions.ts';
 import { ownChats } from '../../chat/own-pair.ts';
 import { setParent } from '../../chat/children.ts';
+import { meetingTime } from './chat-meeting-time.ts';
 import { namedMembers, scopeRefusal } from './chat-joins.ts';
 import { defineTool, internal, memberIds, readChat, viewTitle } from './util.ts';
 
 const MEMBER = { type: 'string', minLength: 1, maxLength: 200 };
 
-interface OpenArgs { with: string | string[]; title?: string; hidden?: boolean; parent?: string; room?: boolean }
+interface OpenArgs { with: string | string[]; title?: string; hidden?: boolean; parent?: string; room?: boolean; access?: 'restricted'; start?: string; end?: string }
 
 /** The chat's id with the title the agent sees. */
 function answer(ctx: ToolContext, chatId: string): ReturnType<typeof json> {
@@ -82,9 +83,26 @@ const more = (args: { title?: unknown; hidden?: unknown; parent?: unknown; room?
 function newChat(ctx: ToolContext, ids: string[], args: OpenArgs, nothing: string): ReturnType<typeof json> | ReturnType<typeof failure> {
   const why = scopeRefusal(ctx, [], [ctx.agent.id, ...ids]);
   if (why) return failure(`${nothing} ${why}`);
-  const hidden = args.hidden || testTitle(args.title); // audit 20.12.2026: an agent's test chat ("Test by Sara …") stays out of the person's list
-  const ownOf = ids.length === 1 && ids[0] === HUMAN_ID && !args.room ? ceoMeant(ctx, HUMAN_ID) : undefined;
-  const settings = { ...(hidden ? { hiddenFromList: true } : {}), ...(args.room ? { room: true as const } : {}), ...(ownOf ? { ownOf } : {}) };
+  const restricted = args.access === 'restricted';
+  // createConversation makes a restricted meeting's human row this PC's CEO, even in a group.
+  // Never substitute that CEO for the one whose own chat this turn is in.
+  if (restricted && ids.includes(HUMAN_ID)) {
+    const names = Array.isArray(args.with) ? args.with : [args.with];
+    const generic = names.some((name) => ANY_CEO.has(name.trim().toLowerCase()));
+    const meant = generic ? ceoMeant(ctx, HUMAN_ID) : undefined;
+    if (meant && meant !== ownChats(ctx.services)?.me) return failure(`${nothing} This meeting would invite a different CEO. Name the person by their own record instead.`);
+  }
+  const time = args.start === undefined ? undefined : meetingTime(ctx, args.start, args.end);
+  if (time && 'refused' in time) return failure(`${nothing} ${time.refused}`);
+  const hidden = args.hidden || testTitle(args.title); // an agent's test chat stays out of the person's list
+  const ownOf = !restricted && ids.length === 1 && ids[0] === HUMAN_ID && !args.room ? ceoMeant(ctx, HUMAN_ID) : undefined;
+  const settings = {
+    ...(hidden ? { hiddenFromList: true } : {}),
+    ...(args.room ? { room: true as const } : {}),
+    ...(restricted ? { meeting: 'restricted' as const } : {}),
+    ...(time ? { when: time.when } : {}),
+    ...(ownOf ? { ownOf } : {}),
+  };
   const conversation = ctx.services.chats.create({ title: args.title?.trim() || undefined, ...membersOf(ctx, ids), createdBy: ctx.agent.id, lead: ctx.agent.id, settings });
   if (args.parent) {
     try { setParent(ctx.services, conversation.id, args.parent, ctx.agent.id); } catch (error) {
@@ -108,7 +126,7 @@ const openChat = defineTool<OpenArgs>({
   name: 'chat.open',
   replaces: { 'chat.direct': true, 'chat.create': fromCreate },
   oldFields: { topic: 'title', members: 'with' },
-  description: 'Opens a chat with one or several others and returns its id. With one name it is my 1:1 with them, the same one each time unless a title asks for a new chat of us two. With a list it is a group that I lead: "human" brings the person in, and without them it is a room of us agents that the person can look into. A line reaches it by that id.',
+  description: 'Opens a chat with one or several others and returns its id. With one name it is my 1:1 with them, the same one each time unless a title asks for a new chat of us two. With a list it is a group that I lead: "human" brings the person in, and without them it is a room of us agents that the person can look into. For a meeting limited to me and the people or agents I name, give a title and set access to "restricted". A line reaches it by that id.',
   inputSchema: {
     type: 'object',
     properties: {
@@ -119,19 +137,30 @@ const openChat = defineTool<OpenArgs>({
       title: { type: 'string', maxLength: 120, description: "A group's name, or the subject of a new 1:1." },
       parent: { type: 'string', minLength: 1, maxLength: 64, description: 'A chat of mine it sits under.' },
       hidden: { type: 'boolean', description: "true: not in the person's chat list." },
-      room: { type: 'boolean', description: 'true: a voice room of its own, shown under Calls instead of the chat list.' },
+      room: { type: 'boolean', description: 'true: a voice room anyone in the company can enter, shown under Calls.' },
+      access: { type: 'string', enum: ['restricted'], description: 'Only the members named in "with" and I are invited. Needs a title; no room, hidden or parent.' },
+      start: { type: 'string', maxLength: 60, description: 'For a room or invite-only meeting: an ISO time or e.g. "tomorrow 15:00".' },
+      end: { type: 'string', maxLength: 60, description: 'With start: when it ends. Defaults to one hour after the start.' },
     },
     required: ['with'],
     additionalProperties: false,
   },
   category: 'think',
   needs: {},
-  describe: (args) => Array.isArray(args.with)
+  describe: (args) => args.access ? internal(`Invite-only meeting: ${args.title ?? ''}`) : Array.isArray(args.with)
     ? internal(`Create chat ${args.title ?? ''}`.trim())
     : internal(`1:1 chat with ${args.with}${args.title?.trim() ? ` about "${args.title.trim()}"` : ''}`),
   async run(args, ctx) {
+    if (args.access !== undefined) {
+      if (args.access !== 'restricted' || args.room || args.hidden || args.parent) return failure('Use access "restricted" without room, hidden or parent for an invite-only meeting.');
+      if (!args.title?.trim()) return failure('An invite-only meeting needs a title.');
+    }
+    if (args.start !== undefined || args.end !== undefined) {
+      if (!args.room && !args.access) return failure('Only a meeting has a time. Choose access "restricted" or room: true.');
+      if (!args.start?.trim() || (args.end !== undefined && !args.end.trim())) return failure('Give a start and a later end, or omit end for a one-hour meeting.');
+    }
     const list = Array.isArray(args.with);
-    const named = namedMembers(ctx, list ? memberIds({ members: args.with as string[] }) : [args.with as string]);
+    const named = namedMembers(ctx, list ? memberIds({ members: args.with as string[] }) : [args.with as string], args.access === 'restricted');
     if (typeof named === 'string') return failure(named);
     if (!list) {
       const [other] = named;

@@ -15,8 +15,9 @@
 import type { EventName } from '../../shared/api/events.ts';
 import type { ClientScope, Topic } from '../../shared/api/protocol.ts';
 import { HUMAN_ID } from '../../shared/ids.ts';
+import type { CalendarEvent } from '../../shared/model/calendar.ts';
 import type { AgentActivity, Run } from '../../shared/model/runs.ts';
-import { isRestricted } from '../../shared/model/meeting.ts';
+import { inMeeting, isRestricted } from '../../shared/model/meeting.ts';
 import { isHumanActor } from '../../shared/model/people.ts';
 import { ownChats, type OwnChats } from '../chat/own-pair.ts';
 import type { RuntimeServices } from '../contracts.ts';
@@ -66,6 +67,11 @@ export class OwnEvents {
   heard(event: EventName, data: unknown): void {
     if (WHOSE.has(event)) this.forget();
     else if (ITS_OWN.has(event)) this.theirs.delete((data as { id: string }).id);
+    else if (event === 'calendar.upserted') {
+      // The calendar listener runs before the RPC bus hears conversation.upserted. This may be a new invitation.
+      const { meetingId } = data as CalendarEvent;
+      if (meetingId) this.theirs.delete(meetingId);
+    }
   }
 
   /** Nobody listens any more, so nothing tells what changes: the next one asks again. */
@@ -81,33 +87,61 @@ export class OwnEvents {
     if (!inChat && !TELLS.has(event)) return false;
     const agentId = scope.kind === 'owner' && !showsPerson(scope) && !scope.main && !scope.desktop && scope.agentId && !isHumanActor(scope.agentId) ? scope.agentId : undefined;
     if (!agentId && !showsPerson(scope)) return false;
+    const chats = (inChat ? [topic.slice(CHAT.length)] : this.chatsOf(event, data)).filter(Boolean);
+    if (!chats.length) return false; // e.g. a calendar row of no meeting: nobody's chat to ask about
     const own = agentId ? null : this.own();
-    if (!agentId && !own) return false;
-    const chats = inChat ? [topic.slice(CHAT.length)] : this.chatsOf(event, data);
-    if (!own) return chats.some((chat) => !!chat && this.shut(agentId!, chat));
+    if (!own) return chats.some((chat) => this.shut(agentId ?? HUMAN_ID, chat));
     // The first CEO reads another's own chat by its id, never a restricted meeting they are not in.
-    return chats.some((chat) => !!chat && this.other(own, chat) && (!inChat || own.me !== HUMAN_ID || this.restricted(chat)));
+    return chats.some((chat) => this.other(own, chat) && (!inChat || own.me !== HUMAN_ID || this.restricted(chat)));
+  }
+
+  /** A hidden meeting can still be open in a former invitee's window. Clear it by id only. */
+  withdrawn(scope: ClientScope, data: unknown): string | undefined {
+    if (!showsPerson(scope)) return undefined;
+    const own = this.own();
+    const { id } = data as { id: string };
+    const s = this.services();
+    const settings = s.chats.get(id)?.settings;
+    if (!settings || !isRestricted(settings)) return undefined;
+    const former = s.db.all<{ memberId: string }>('SELECT member_id AS memberId FROM members WHERE conversation_id = ? AND left_at IS NOT NULL', [id]);
+    const left = own ? inMeeting(own.me, settings, former) : former.some((row) => row.memberId === HUMAN_ID);
+    return left ? id : undefined;
   }
 
   private restricted(id: string): boolean {
     return isRestricted(this.services().chats.get(id)?.settings ?? {});
   }
 
-  private shut(agentId: string, id: string): boolean {
-    return this.restricted(id) && !this.services().chats.members(id).some((member) => member.memberId === agentId && member.leftAt === undefined);
+  private shut(reader: string, id: string): boolean {
+    return this.restricted(id) && !this.services().chats.members(id).some((member) => member.memberId === reader && member.leftAt === undefined);
   }
 
   /** agent.activity for a connection of `scope`: the same object when nothing in it is another CEO's own. */
   work<T extends { active: AgentActivity[] }>(scope: ClientScope, work: T): T {
-    const own = work.active.length && showsPerson(scope) ? this.own() : null;
-    const active = own ? withoutTheirs(work.active, (chat) => this.other(own, chat)) : work.active;
+    const theirs = work.active.length ? this.theirsFor(scope) : undefined;
+    const active = theirs ? withoutTheirs(work.active, theirs) : work.active;
     return active === work.active ? work : { ...work, active };
   }
 
-  /** Whether a chat is another CEO's own, for a connection of `scope`; undefined: nothing is kept from it. */
+  /** Whether a chat is kept from a person's connection: another CEO's own, or, where nothing tells CEOs apart, a restricted meeting without their row. */
   theirsFor(scope: ClientScope): ((chat: string) => boolean) | undefined {
-    const own = showsPerson(scope) ? this.own() : null;
-    return own ? (chat) => this.other(own, chat) : undefined;
+    if (!showsPerson(scope)) return undefined;
+    const own = this.own();
+    return own ? (chat) => this.other(own, chat) : (chat) => this.shut(HUMAN_ID, chat);
+  }
+
+  /** Match calendar.list: one row per invitee of a restricted meeting, the same id through removal; other meetings pass as they are. */
+  calendar(scope: ClientScope, event: 'calendar.upserted' | 'calendar.removed', data: unknown): unknown {
+    const row = data as Pick<CalendarEvent, 'id' | 'ownerId' | 'meetingId'>;
+    if (!row.meetingId) return data;
+    if (!this.restricted(row.meetingId)) return event === 'calendar.removed' ? { id: row.id, ownerId: row.ownerId } : data;
+    let ownerId = row.ownerId;
+    if (showsPerson(scope)) {
+      if (ownerId !== (this.own()?.me ?? HUMAN_ID)) return undefined;
+      ownerId = HUMAN_ID;
+    }
+    if (event === 'calendar.removed') return { id: row.id, ownerId };
+    return ownerId === row.ownerId ? data : { ...row, ownerId };
   }
 
   private own(): OwnChats | null {

@@ -112,11 +112,16 @@ export function actorOf(ctx: Pick<HandlerContext, 'scope' | 'services'>): Actor 
   const own = (): OwnChats | null => (rule === undefined ? (rule = (scope && showsPerson(scope) ? ownChats(s) : null) ?? null) : rule);
   // An agent's own session reads a restricted meeting only as its member.
   const agentId = scope?.kind === 'owner' && !showsPerson(scope) && !scope.main && !scope.desktop && scope.agentId && !isHumanActor(scope.agentId) ? scope.agentId : undefined;
+  // On an employee's own PC, and before the user list is ready, there is no CEO rule.
+  // The local person's invitation still requires an active human row.
+  // Asked only when a chat is checked: most calls check none.
+  const reader = (): string | undefined => agentId ?? (scope && showsPerson(scope) && !own() ? HUMAN_ID : undefined);
   const shut = (chat: Pick<Conversation, 'settings'>, members: () => readonly Member[]): boolean =>
-    agentId !== undefined && isRestricted(chat.settings) && !members().some((member) => member.memberId === agentId && member.leftAt === undefined);
-  const shutIds = (): string[] => (agentId === undefined ? [] : s.db.all<{ id: string }>(
+    isRestricted(chat.settings) && reader() !== undefined && !members().some((member) => member.memberId === reader() && member.leftAt === undefined);
+  let hidden: string[] | undefined;
+  const shutIds = (): string[] => hidden ??= (reader() === undefined ? [] : s.db.all<{ id: string }>(
     `SELECT id FROM conversations c WHERE json_extract(c.settings, '$.meeting') IS NOT NULL
-       AND NOT EXISTS (SELECT 1 FROM members m WHERE m.conversation_id = c.id AND m.member_id = ? AND m.left_at IS NULL)`, [agentId]).map((row) => row.id));
+       AND NOT EXISTS (SELECT 1 FROM members m WHERE m.conversation_id = c.id AND m.member_id = ? AND m.left_at IS NULL)`, [reader()!]).map((row) => row.id));
   const whole = (conversationId: string): ReadChat | undefined => {
     const chat = s.chats.get(conversationId);
     if (chat && shut(chat, () => s.chats.members(conversationId))) return undefined;
@@ -125,7 +130,7 @@ export function actorOf(ctx: Pick<HandlerContext, 'scope' | 'services'>): Actor 
   };
   const known = new Map<string, boolean>(); // one call asks for many runs of the same few chats
   const others = (id: string | undefined): boolean => {
-    if (id && agentId !== undefined) return shutIds().includes(id);
+    if (id && reader() !== undefined) return shutIds().includes(id);
     if (!id || !own()) return false;
     let theirs = known.get(id);
     if (theirs === undefined) known.set(id, (theirs = own()!.theirs(id)));

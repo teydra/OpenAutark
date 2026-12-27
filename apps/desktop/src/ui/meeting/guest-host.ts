@@ -18,14 +18,16 @@
 // cross the link (guest-link.ts), negotiation (people-audio.ts), markup.
 
 import { computed, effect, signal, untracked, type ReadonlySignal } from '@preact/signals';
+import { HUMAN_ID } from '../../shared/ids.ts';
 import { callSignal, type CallMember, type CallSignal, type LiveCall } from '../../shared/model/call.ts';
 import type { ConversationSummary, GuestAccess } from '../../shared/model/chat.ts';
-import { isRestricted } from '../../shared/model/meeting.ts';
+import { isMeeting, isRestricted } from '../../shared/model/meeting.ts';
 import { liveInChat } from '../calls/call-live-store.ts';
 import { guestRelays, keepMediaRelay, mediaRelayServers } from '../chat/call/media-relay.ts';
 import { onMemberLines, peopleCalls, peopleCircle, type MemberLine } from '../chat/call/people-call.ts';
 import { setGuests } from '../chat/chat-actions.ts';
 import { selfIdentity } from '../lib/self-identity.ts';
+import { session } from '../lib/session.ts';
 import { conversationMap, settings } from '../lib/store.ts';
 import { cleanGuestName, guestId, guestPeople, hostGuests, MAX_GUEST_TEXT, type GuestHost, type GuestLine, type GuestPerson, type HostedGuest } from './guest-link.ts';
 
@@ -96,6 +98,7 @@ interface Own {
   conversationId: string;
   me: string;
   host?: GuestHost;
+  cancelOpening?: () => void;
   guests: readonly HostedGuest[];
   /** Let in before this device was in the call: they come in as soon as it is. */
   wanted: Set<string>;
@@ -146,7 +149,7 @@ function addLine(conversationId: string, line: GuestLine, own: boolean): void {
 
 /** Makes the meeting's guest link; resolves when it works. */
 export async function startGuests(conversationId: string): Promise<void> {
-  if (owns.has(conversationId)) return;
+  if (typeof RTCPeerConnection === 'undefined' || owns.has(conversationId) || access(conversationId) === 'off') return;
   const own: Own = { conversationId, me: guestId(), guests: [], wanted: new Set(), ids: new Map(), mode: '' };
   owns.set(conversationId, own);
   patch(conversationId, { hosting: true, busy: true, link: '', status: '' });
@@ -162,8 +165,14 @@ export async function startGuests(conversationId: string): Promise<void> {
   };
   const ready = new Promise<void>((done) => { refused = done; });
   try {
+    own.cancelOpening = () => ended('');
+    bump(); // watch the meeting even while the link is being made
     const host = await hostGuests({
-      ready(link) { patch(conversationId, { link, busy: false }); refused?.(); },
+      ready(link) {
+        if (owns.get(conversationId) !== own) return;
+        patch(conversationId, { link, busy: false });
+        refused?.();
+      },
       guests(guests) {
         own.guests = guests;
         for (const id of own.wanted) if (!guests.some((guest) => guest.id === id && guest.state === 'asking')) own.wanted.delete(id);
@@ -183,13 +192,18 @@ export async function startGuests(conversationId: string): Promise<void> {
       ended: () => ended(rooms.peek().get(conversationId)?.link ? 'The guest link has ended' : 'Guest link unavailable, try again'),
     });
     if (owns.get(conversationId) !== own) return host.close();
+    own.cancelOpening = undefined;
     own.host = host;
     bump();
   } catch { ended('Guest link unavailable, try again'); }
   await ready;
 }
 
-export function endGuests(conversationId: string): void { owns.get(conversationId)?.host?.close('off'); }
+export function endGuests(conversationId: string): void {
+  const own = owns.get(conversationId);
+  if (own?.host) own.host.close('off');
+  else own?.cancelOpening?.();
+}
 
 /** Lets a guest in; before this device is in the call, they come in together with it (the caller joins). */
 export function admitGuest(conversationId: string, id: string): void {
@@ -228,9 +242,17 @@ export function sawGuestLines(conversationId: string): void {
 
 /** The meeting's setting, as it is stored – a restricted meeting asks even where 'direct' stands: a link is no invitation. */
 const access = (conversationId: string): GuestAccess => {
-  const set = conversationMap.value.get(conversationId)?.settings;
-  if (set?.guests === 'direct' && isRestricted(set)) return 'ask';
-  return set?.guests ?? 'ask';
+  const chat = conversationMap.value.get(conversationId);
+  if (!chat || chat.archivedAt !== undefined || !isMeeting(chat.settings)) return 'off';
+  const { guests } = chat.settings;
+  if (isRestricted(chat.settings)) {
+    // A person's summary maps self to human. Owner/device summaries are filtered by the runtime
+    // (own-pair.ts): a later CEO may be invited by their own id, not the human row.
+    const who = session.value;
+    if (!who || (who.kind === 'person' && !chat.members.some((member) => member.memberId === HUMAN_ID && member.leftAt === undefined))) return 'off';
+    if (guests === 'direct') return 'ask';
+  }
+  return guests ?? 'ask';
 };
 /** How guests come in now: the setting, or asking once somebody was removed from this window's link. */
 export function guestAccess(conversationId: string): GuestAccess {
@@ -272,9 +294,9 @@ function roster(own: Own, call: LiveCall, seats: Map<string, Wire>, showing: Rea
 function follow(own: Own, call: LiveCall | undefined): void {
   const host = own.host;
   const guests = access(own.conversationId);
+  if (guests === 'off') return endGuests(own.conversationId);
   if (!host) return;
   if (own.callId && own.callId !== call?.callId) return host.close('ended');
-  if (guests === 'off') return host.close('off');
   const mode = `${guests} ${call?.callId ?? ''}`;
   if (own.mode !== mode) { // only on a change: removing a guest makes the next ones ask, and that holds
     own.mode = mode;

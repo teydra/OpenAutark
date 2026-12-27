@@ -194,7 +194,10 @@ export class CalendarServiceImpl implements CalendarService {
     const meeting = timedMeeting(this.s.db, meetingId);
     const now = meeting ? sentRows(meeting) : new Map<string, string>();
     if (now.size) this.meetings.set(meetingId, now); else this.meetings.delete(meetingId);
-    for (const ownerId of before.keys()) if (!now.has(ownerId)) this.removed(meetingRowId(meetingId, ownerId), ownerId);
+    // The local person's row id alone cannot distinguish this from a private appointment at the RPC boundary.
+    for (const ownerId of before.keys()) if (!now.has(ownerId)) {
+      this.s.bus.emit('calendar.removed', { id: meetingRowId(meetingId, ownerId), ownerId, meetingId });
+    }
     for (const [ownerId, row] of now) if (before.get(ownerId) !== row) this.changed(meetingRow(meeting!, ownerId));
   }
 

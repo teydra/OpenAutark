@@ -41,7 +41,7 @@ import { KvRepo } from '../../store/kv.ts';
 import { holdsDevice } from '../../company/rules.ts';
 import { selfId, syncedFrom } from './home.ts';
 import { tellAgain } from './came-again.ts';
-import { planFrom } from './employee.ts';
+import { planFrom, withdrawnMeeting } from './employee.ts';
 import { whose } from './plan-owner.ts';
 import { personPlan } from './plan-peers.ts';
 import '../../contracts/people.ts';
@@ -201,7 +201,8 @@ const conversations: Table = {
     const { members, ...conversation } = row;
     const stays = existed && chatStands(s.db, String(row.id), row, false) === 'here'; // only its members join ours
     const here = existed && !stays ? s.db.get<{ settings: string }>('SELECT settings FROM conversations WHERE id = ?', [sqlValue(row.id)]) : undefined;
-    const later = here && laterKeep(json<ConversationSettings>(here.settings, {}), json<ConversationSettings>(String(row.settings), {}));
+    // Do not merge a retention preference into a withdrawal: that local edit could outrank the next invitation.
+    const later = here && !withdrawnMeeting(row) && laterKeep(json<ConversationSettings>(here.settings, {}), json<ConversationSettings>(String(row.settings), {}));
     if (!stays) upsert(s.db, 'conversations', later ? { ...conversation, settings: JSON.stringify(later) } : conversation);
     // A member that joins here has read what is here (its cursor is this PC's seq, never the other PC's); a read_id is
     // taken after the write (`merged.take`, rows.ts).

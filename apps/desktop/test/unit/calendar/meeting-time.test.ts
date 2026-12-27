@@ -68,6 +68,52 @@ test('a scheduled company meeting shows exactly once, to everyone, also after it
   assert.equal(f.db.get<{ n: number }>('SELECT COUNT(*) AS n FROM calendar_events')!.n, 0, 'nothing is stored beside the chat');
 });
 
+test('an employee sets, moves and clears their own meeting time, without access to chat settings', async () => {
+  const f = await rig();
+  const me = f.anna.client;
+  const { allowedMethods } = await me.call<{ allowedMethods: string[] }>('session.info');
+  assert.ok(allowedMethods.includes('meetings.reschedule') && !allowedMethods.includes('chats.update'));
+  const { id } = await me.call<ConversationSummary>('chats.create', { title: 'Review', access: 'restricted', agentIds: [], people: [f.ben.person.id] });
+  const mine = await me.call<ConversationSummary>('chats.get', { id });
+  assert.equal(mine.createdBy, HUMAN_ID);
+  assert.ok(mine.members.some((m) => m.memberId === HUMAN_ID && m.leftAt === undefined));
+  assert.equal((await f.ben.client.call<ConversationSummary>('chats.get', { id })).createdBy, f.anna.person.id);
+  const saved = f.services.chats.get(id)!;
+  assert.deepEqual(await me.call('meetings.reschedule', { id, when: f.when }), { ok: true });
+  const next = { start: f.now + 4 * H, end: f.now + 5 * H };
+  await me.call('meetings.reschedule', { id, when: next });
+  assert.deepEqual((await f.rows(f.ben.client)).map((row) => [row.meetingId, row.startAt, row.endAt]), [[id, next.start, next.end]]);
+  await assert.rejects(me.call('chats.update', { id, title: 'Changed' }), { code: 'forbidden' });
+  for (const bad of [{}, { when: null, title: 'Changed' }, { when: null, settings: { everyone: true } }, { when: { ...next, room: true } },
+    { when: { start: next.end, end: next.start } }, { when: { start: f.now - H, end: f.now } }]) {
+    await assert.rejects(me.call('meetings.reschedule', { id, ...bad }), { code: 'bad_request' });
+  }
+  assert.deepEqual(f.services.chats.get(id)!.settings, { ...saved.settings, when: next });
+  await me.call('meetings.reschedule', { id, when: null });
+  assert.deepEqual(await f.rows(f.ben.client), []);
+  assert.deepEqual(f.services.chats.get(id)!.settings, saved.settings);
+  assert.equal(f.services.chats.get(id)!.title, 'Review');
+  const chat = await me.call<ConversationSummary>('chats.create', { title: 'Chat', agentIds: ['ag_research'] });
+  await assert.rejects(me.call('meetings.reschedule', { id: chat.id, when: next }), { code: 'bad_request' });
+});
+
+test('meeting time needs a current member who started it and still has access', async () => {
+  const f = await rig();
+  const { id } = await f.anna.client.call<ConversationSummary>('chats.create', { title: 'Review', access: 'restricted', agentIds: ['ag_research'], when: f.when });
+  const clear = { id, when: null };
+  await assert.rejects(f.ben.client.call('meetings.reschedule', clear), { code: 'not_found' });
+  await f.anna.client.call('chats.members', { id, add: [f.ben.person.id] });
+  await assert.rejects(f.ben.client.call('meetings.reschedule', clear), { code: 'forbidden' });
+  await f.anna.client.call('chats.members', { id, remove: [HUMAN_ID] });
+  await assert.rejects(f.anna.client.call('meetings.reschedule', clear), { code: 'not_found' });
+  assert.deepEqual(f.services.chats.get(id)!.settings.when, f.when);
+  const company = await f.anna.client.call<ConversationSummary>('chats.create', { title: 'Team', access: 'company', agentIds: [] });
+  await f.anna.client.call('meetings.reschedule', { id: company.id, when: f.when });
+  f.service.revoke(f.anna.person.id);
+  await assert.rejects(f.server.call('meetings.reschedule', { id: company.id, when: null }, f.anna.scope), { code: 'forbidden' });
+  assert.deepEqual(f.services.chats.get(company.id)!.settings.when, f.when);
+});
+
 test('an invite-only meeting shows once to each invited person and to nobody else', async () => {
   const f = await rig();
   const { id } = await f.restricted();
@@ -119,12 +165,12 @@ test('a new time moves the one row; taking the time off or archiving the meeting
   await f.owner.call('chats.update', { id, when: null });
   assert.deepEqual(await f.rows(f.owner), []);
   assert.deepEqual(await f.upcoming(f.owner), []);
-  assert.deepEqual(f.gone, [{ id, ownerId: 'company' }]);
+  assert.deepEqual(f.gone, [{ id, ownerId: 'company', meetingId: id }]);
   await f.owner.call('chats.update', { id, when: next });
   f.gone.length = 0;
   f.services.chats.archive(id);
   assert.deepEqual(await f.rows(f.owner), [], 'an archived meeting has no row');
-  assert.deepEqual(f.gone, [{ id, ownerId: 'company' }]);
+  assert.deepEqual(f.gone, [{ id, ownerId: 'company', meetingId: id }]);
 });
 
 test('upcoming: a running meeting is still there, an ended one is not; soonest first, limit and until', async () => {

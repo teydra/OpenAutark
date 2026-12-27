@@ -69,9 +69,14 @@ function whoExists(all: Array<{ id: string; name: string }>): string {
 }
 
 /** The member ids `raws` name, once each – every one a member an agent may add (util.ts memberRefusal) – or why not. */
-export function namedMembers(ctx: ToolContext, raws: readonly string[]): string[] | string {
+export function namedMembers(ctx: ToolContext, raws: readonly string[], restricted = false): string[] | string {
   const ids: string[] = [];
   for (const raw of raws) {
+    // Never guess a restricted invitation from the name after an unknown id prefix.
+    const value = raw.trim();
+    if (restricted && ID_LIKE.test(value) && !isPersonId(value) && !ctx.services.org.get(value)) {
+      return `Unknown member id "${value}". Use an exact id or an unambiguous name.`;
+    }
     const id = namedOne(ctx, raw);
     if (typeof id !== 'string') return id.refused;
     const why = memberRefusal(ctx, id);
