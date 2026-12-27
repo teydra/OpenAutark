@@ -182,11 +182,13 @@ public class PersonBesideTest {
     /**
      * Who outside this package names what of My ID; whoever needs more of it is written down here first. KeepAlive and MainActivity start
      * and end it, behind the switch in Parts. The rest is what a person sees of it: the page, the camera, the notice, and the words on the
-     * pairing screens. RelayPeers opens the tunnels of every RelayLink, so it knows of a line of My ID as RelayLink does.
+     * pairing screens. RelayPeers opens the tunnels of every RelayLink, so it knows of a line of My ID as RelayLink does. LeaveHeard and
+     * Proofs check a company's signatures by the same strict rule (Keys, Signatures); that rule holds nothing of the person.
      */
     private static final Set<String> KNOWN = new TreeSet<>(Arrays.asList(
         "KeepAlive.java [Parts, Start]", "MainActivity.java [Parts, Start]", "MyIdScreen.java [OwnInput, PersonPage, Start, Timers]",
-        "MyIdCamera.java [PersonPage]", "MyIdNotice.java [\"my-id\", MyIdService]", "PairScreens.java [Parts]", "RelayPeers.java [Person]"));
+        "MyIdCamera.java [PersonPage]", "MyIdNotice.java [\"my-id\", MyIdService]", "PairScreens.java [Parts]", "RelayPeers.java [Person]",
+        "LeaveHeard.java [Keys, Signatures]", "Proofs.java [Keys, Signatures]"));
 
     /** Off by one switch: only the files in KNOWN know My ID, no company's code does, and it knows no company. */
     private static void sources() throws IOException {
