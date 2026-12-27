@@ -33,6 +33,10 @@ export function offeredTools(services: RuntimeServices, plan: Pick<TurnPlan, 'ag
 
 /** sha256 over the agent's own standing text (`own`: without Autark's standard in its place) and the company page (the whole stable prompt where it has no sections). */
 export function promptKey(prompt: { stable: string; stableSections?: ReadonlyArray<{ name: string; text: string; own?: string }> }): string {
+  // Domain-separate an editable whole from the legacy per-section key, even for an empty layout.
+  if (prompt.stableSections?.some((part) => part.name === 'instructions')) {
+    return createHash('sha256').update('instructions\0').update(prompt.stable).digest('hex');
+  }
   const own = prompt.stableSections?.filter((section) => OWN_SECTIONS.has(section.name)).map((section) => section.own ?? section.text).join('\u0000');
   return createHash('sha256').update(own ?? prompt.stable).digest('hex');
 }

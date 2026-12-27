@@ -29,6 +29,7 @@
 import type { Effort } from '../../../shared/model/providers.ts';
 import type { Executable } from '../../accounts/executables.ts';
 import { HUB_SERVER } from '../shared.ts';
+import type { EngineTurnResult } from '../types.ts';
 import { USER_SETTINGS_ONLY } from './status.ts';
 import { cliModel } from './models.ts';
 import { RUN_TOKENS } from '../../agents/compact.ts';
@@ -184,4 +185,9 @@ export const NO_HUB: readonly string[] = ['--strict-mcp-config', '--mcp-config',
 export function hubConfig(mcp: { url: string; token: string }): string {
   const server = { type: 'http', url: mcp.url, headers: { Authorization: `Bearer ${mcp.token}` }, timeout: HUB_CALL_MS, alwaysLoad: true };
   return JSON.stringify({ mcpServers: { [HUB_SERVER]: server } });
+}
+
+/** An exact effort this program can't set: the turn ends before anything is sent. */
+export function noExactEffort(): EngineTurnResult {
+  return { text: '', stop: 'error', error: { code: 'unavailable', message: 'Claude Code cannot set this exact effort.', details: { local: true, sent: false } } };
 }
