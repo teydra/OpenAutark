@@ -21,6 +21,10 @@ private final class NumberedChatPC: RpcCaller {
             if ref != nil { info["chatRefs"] = true }
             return info
         case "files.upload": return ["id": "file1"] as JSONObject
+        case "files.uploadChunk":
+            XCTAssertEqual(Json.str(params, "conversationId"), "1.1.5")
+            XCTAssertEqual(Json.str(params, "chatRef"), ref)
+            return ["file": ["id": "file1"] as JSONObject] as JSONObject
         case "messages.send":
             XCTAssertNil(params["company"])
             XCTAssertEqual(Json.str(params, "conversationId"), "1.1.5")
@@ -62,7 +66,8 @@ final class QuickSendCompanyTests: XCTestCase {
             XCTAssertEqual(y.calls, ["chats.list"], "not even a lookup on another company")
             XCTAssertEqual(box.posts(), [post])
             try box.sendConfirmed(post, using: x, allowed: { true })
-            XCTAssertEqual(x.calls, ["chats.list", ref == nil ? "session.info" : "chats.list", "files.upload", "messages.send"])
+            XCTAssertEqual(x.calls, ["chats.list", ref == nil ? "session.info" : "chats.list",
+                                     ref == nil ? "files.upload" : "files.uploadChunk", "messages.send"])
             XCTAssertTrue(box.posts().isEmpty)
         }
     }

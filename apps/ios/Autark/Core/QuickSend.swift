@@ -264,7 +264,8 @@ public enum QuickSend {
 
     private static func keep(_ caller: RpcCaller, _ file: OutFile, chat: ChatRef?) throws -> JSONObject {
         var ref: Any?
-        if file.data.count <= pieceBytes {
+        // Even a single piece must name the chat: a member can attach a file uploaded for that chat.
+        if file.data.count <= pieceBytes && chat?.chatRef == nil {
             ref = try caller.request("files.upload", upload(file), timeoutMs: callMs * 2)
         } else {
             for piece in pieces(file, uploadId: uploadId(), chat: chat) {
