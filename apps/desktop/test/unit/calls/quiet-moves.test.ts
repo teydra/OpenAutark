@@ -1,5 +1,6 @@
 // 7.1.35: a person sits in a call with two devices, and the quiet one is on its way to another PC when they press End. In a call
 // of people it leaves with its person, as a quiet device that is in does (quiet-out.ts); in a room each device leaves alone.
+// The one with the sound can be on its way too, alone or with the quiet one, and End can come before it is in by its next PC.
 // Owns: these assertions only. Never: a device that moves alone (moved-away.test.ts), quiet devices that stay (quiet-out.test.ts).
 
 import { test } from 'node:test';
@@ -64,20 +65,90 @@ test('7.1.35: End on the quiet device while the one with the sound moves, also t
   }
 });
 
-test('7.1.35: his phone loses its link and he presses End on it later, while his quiet tablet moves: it leaves with him', (t) => {
-  for (const kind of ['two', 'group'] as const) for (const moves of ['before', 'after', 'twice']) {
+const tabletMoves = (h: Setup) => h.note({ ...TABLET, next: TABLET_2.stay }, { left: true });
+const ON_BEN3 = { ...ON_BEN, stay: 'phone-3' };
+/** Ben's phone, which has his sound, is on its way to another PC. What his tablet did by then, and by which stay it is in: none, it is on its way as well. */
+const PHONE_MOVES: ReadonlyArray<{ what: string; moves: (h: Setup) => void; there?: { pc: string }; tablet?: string }> = [
+  { what: 'the tablet left before it', moves: (h) => { tabletMoves(h); h.moved(); } },
+  { what: 'the tablet left after it', moves: (h) => { h.moved(); tabletMoves(h); } },
+  { what: 'the tablet left between its two moves', moves: (h) => { h.moved(); tabletMoves(h); h.note({ ...ON_BEN2, next: ON_BEN3.stay }, { left: true }); }, there: ON_BEN3 },
+  { what: 'the tablet sits in the call', moves: (h) => { h.moved(); }, tablet: 'dev_ben/device:tablet' },
+  { what: 'the tablet left before it and is there', moves: (h) => { tabletMoves(h); h.moved(); h.note(TABLET_2); }, tablet: 'dev_ben2/device:tablet' },
+  { what: 'the tablet left after it and is there', moves: (h) => { h.moved(); tabletMoves(h); h.note(TABLET_2); }, tablet: 'dev_ben2/device:tablet' },
+];
+
+test('7.1.35: End on the device with the sound before it is in by its next PC: the quiet one leaves too, wherever it is', (t) => {
+  for (const kind of ['two', 'group', 'room'] as const) for (const { what, moves, there = ON_BEN2, tablet } of PHONE_MOVES) {
+    const h = setup(t, kind), said = `${kind}: ${what}`;
+    h.note(TABLET);
+    moves(h);
+    h.pass(5);
+    h.note(there, { left: true, hungUp: true });
+    assert.equal(h.over(), kind === 'two', said);
+    if (kind === 'two') continue;
+    h.note(there);
+    if (!tablet) h.note(TABLET_2);
+    h.pass(120);
+    assert.deepEqual([h.over(), h.legs()], [false, kind === 'room' ? [AVA_LEG, tablet ?? 'dev_ben2/device:tablet'] : [AVA_LEG]], said);
+  }
+});
+
+test('7.1.35: the device with the sound left first and is in again, the quiet one is still on its way: End takes it along', (t) => {
+  for (const kind of ['two', 'group'] as const) {
     const h = setup(t, kind);
     h.note(TABLET);
-    const move = () => h.note({ ...TABLET, next: TABLET_2.stay }, { left: true });
-    if (moves === 'before') move();
-    h.note({ ...ON_BEN, stay: undefined }, { left: true });
-    if (moves !== 'before') move();
-    if (moves === 'twice') h.note({ ...TABLET_2, next: 'tablet-3' }, { left: true });
-    h.note({ ...ON_BEN, ...(moves === 'before' ? {} : { along: [TABLET.stay] }) }, { left: true, hungUp: true });
-    assert.equal(h.over(), kind === 'two', `${kind}, the tablet moves ${moves}`);
+    h.moved();
+    tabletMoves(h);
+    h.note(ON_BEN2);
+    h.note(ON_BEN2, { left: true, hungUp: true });
+    assert.equal(h.over(), kind === 'two', kind);
     if (kind === 'two') continue;
-    h.note(moves === 'twice' ? { ...TABLET, stay: 'tablet-3' } : TABLET_2);
+    h.note(TABLET_2);
     h.pass(120);
-    assert.deepEqual([h.over(), h.legs()], [false, [AVA_LEG]], `the tablet moves ${moves}`);
+    assert.deepEqual([h.over(), h.legs()], [false, [AVA_LEG]]);
+  }
+});
+
+test('7.1.35: the quiet device holds the call, and End comes on the one with the sound before it is in by its next PC', (t) => {
+  for (const kind of ['two', 'group', 'room'] as const) {
+    const h = setup(t, kind), there = { ...ON_AVA3, stay: 'handset-2' };
+    h.note(ON_AVA2, { handoff: { from: AVA_LEG } });
+    h.note({ ...ON_AVA2, next: there.stay }, { left: true });
+    h.note(there, { left: true, hungUp: true });
+    assert.equal(h.over(), kind === 'two', kind);
+    if (kind !== 'two') assert.deepEqual(h.legs(), kind === 'room' ? [AVA_LEG, PHONE_1] : [PHONE_1], kind);
+  }
+});
+
+test('7.1.35: both devices are on their way and End comes on the quiet one: the call of two waits for the one with the sound', (t) => {
+  for (const first of ['phone', 'tablet']) {
+    const h = setup(t, 'two');
+    h.note(TABLET);
+    if (first === 'phone') h.moved();
+    tabletMoves(h);
+    if (first === 'tablet') h.moved();
+    h.note(TABLET_2, { left: true, hungUp: true });
+    assert.equal(h.over(), false, `the ${first} left first`);
+    h.note(ON_BEN2);
+    h.pass(120);
+    assert.deepEqual([h.over(), h.legs()], [false, [AVA_LEG, PHONE_2]], `the ${first} left first`);
+  }
+});
+
+test('7.1.35: his phone loses its link and he presses End on it later, while his quiet tablet moves: it leaves with him', (t) => {
+  for (const kind of ['two', 'group'] as const) for (const moves of ['before', 'after', 'twice']) for (const there of [false, true]) {
+    const h = setup(t, kind), next = moves === 'twice' ? { ...TABLET, stay: 'tablet-3' } : TABLET_2, said = `${kind}, the tablet moves ${moves}${there ? ' and is there' : ''}`;
+    h.note(TABLET);
+    if (moves === 'before') tabletMoves(h);
+    h.note({ ...ON_BEN, stay: undefined }, { left: true });
+    if (moves !== 'before') tabletMoves(h);
+    if (moves === 'twice') h.note({ ...TABLET_2, next: next.stay }, { left: true });
+    if (there) h.note(next);
+    h.note({ ...ON_BEN, ...(moves === 'before' ? {} : { along: [TABLET.stay] }) }, { left: true, hungUp: true });
+    assert.equal(h.over(), kind === 'two', said);
+    if (kind === 'two') continue;
+    h.note(next);
+    h.pass(120);
+    assert.deepEqual([h.over(), h.legs()], [false, [AVA_LEG]], said);
   }
 });

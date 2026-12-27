@@ -58,8 +58,8 @@ export function setup(t: { after: (fn: () => void) => void }, kind: Kind) {
   const row = (): Message => h.chats.messages(chat.id, { limit: 200 }).find((message) => callRecord(message)?.id === callId)!;
   const record = (): CallRecord => callRecord(row())!;
   /** Ben's PC that the device is on tells Ava's PC. */
-  const note = (device: { pc: string } & Record<string, unknown>, how: { left?: true; hungUp?: true } = {}) =>
-    servePeer(s, { op: 'note', conversationId: chat.id, callId, device, left: how.left === true, ...(how.hungUp ? { hungUp: true } : {}) }, device.pc, log);
+  const note = (device: { pc: string } & Record<string, unknown>, how: { left?: true; hungUp?: true; handoff?: { from: string } } = {}) =>
+    servePeer(s, { op: 'note', conversationId: chat.id, callId, device, left: how.left === true, ...(how.hungUp ? { hungUp: true } : {}), ...(how.handoff ? { handoff: how.handoff } : {}) }, device.pc, log);
   note(ON_BEN);
   const seen = new Set<string>(); // every leg the row ever showed
   h.bus.on('message.updated', (message) => { const now = callRecord(message); if (now?.id === callId) for (const leg of callDevices(now)) seen.add(callHolder(leg)); });

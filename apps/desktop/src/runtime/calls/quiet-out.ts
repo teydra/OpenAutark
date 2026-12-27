@@ -1,11 +1,11 @@
 // 7.1.16: every device of a person stays in a call, but one has their sound; the others sit in it quiet, their microphones closed
 // (call-attach.ts). Who hangs up on the one with the sound has left the call: a quiet device left behind would get the sound and
 // say nothing, and a call of two people would not end. So the quiet ones leave with it, wherever they are – one on its way to
-// another PC at that moment too, which no row names (heard-notes.ts knows it). Not with a lost
-// connection – its person may talk on with another device – but with the End they press on it after that: the hang-up names the
-// stays that were in when the connection closed (CallJoin.along), so a device they pressed Join on since stays in. Not when the
-// device only went on by another PC, and not in a room, whose devices leave one by one – those callers do not ask here. A
-// hang-up on a quiet device takes that one alone.
+// another PC at that moment too, which no row names (heard-notes.ts knows it). Not with a lost connection – its person may talk on
+// with another device – but with the End they press on it after that: the hang-up names the stays that were in when the connection
+// closed (CallJoin.along), so a device they pressed Join on since stays in. The same goes for an End on a device that is on its way
+// to another PC itself, with the sound. Not when the device only went on by another PC, and not in a room, whose devices leave one
+// by one – those callers do not ask here. A hang-up on a quiet device takes that one alone.
 // Owns: which legs of a row those are, and the row without them. Never: a note's word, a leg in memory or whether the call ends.
 
 import { soundLeg } from '../../shared/model/call-audio.ts';
