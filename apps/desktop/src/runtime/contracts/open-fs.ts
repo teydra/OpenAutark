@@ -6,6 +6,7 @@
 import type { PromptTemplates } from '../context/templates.ts';
 import type { RootMaps } from '../root/readme.ts';
 import type { StatusMap } from '../root/status.ts';
+import type { Settings } from '../../shared/model/system.ts';
 
 declare module '../contracts.ts' {
   interface RuntimeServices {
@@ -21,6 +22,8 @@ declare module '../contracts.ts' {
     notice?(): string | undefined;
     /** The sections of settings.json not applied right now, kept there as written; an update of one replaces it (settings/service.ts). */
     held?(): string[];
+    /** Whether get() answers for this section with what settings.json says: not while the file, or this part of it, cannot be used (settings/service.ts). */
+    applies?(section: keyof Settings): boolean;
     /** Stops hearing about edits of settings.json (stop step 'settings file', compose/lifecycle.ts). */
     close?(): void;
   }

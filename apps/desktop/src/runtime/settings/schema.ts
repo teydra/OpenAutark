@@ -221,7 +221,7 @@ export const SECTIONS: readonly SectionDef[] = [
   ] },
   { key: 'lifecycle', title: 'Data retention', optional: true, keys: [
     { key: 'retention', about: 'How long derived data is kept', type: 'object', keys: [
-      int('traceDays', 'Days tool traces of finished runs are kept – a lower number deletes older ones', 0, MAX_RETENTION_DAYS, DEFAULT_RETENTION.traceDays, '0 = keep'),
+      int('traceDays', 'Days the steps of finished runs are kept. While the database uses more than 1 GB the oldest go sooner, from 7 days on, and over 2 GB from 3 days on. Answers, results and costs stay, as do the latest 60 main turns per agent and the work of open groups, however old', 0, MAX_RETENTION_DAYS, DEFAULT_RETENTION.traceDays, '0 = keep everything, whatever the size'),
     ] },
   ] },
   { key: 'feedback', title: 'Feedback reports', keys: [

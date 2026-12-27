@@ -21,6 +21,8 @@
 //    walked D:\ first): a first missing folder without the rest of the path is named but takes none of the HITS slots,
 //    and the nearest folder is walked first, the one above it next unless that is a drive root, the home folder or
 //    holds my own folder or the workspace.
+// 16.1.16: a stored file of the app that is gone (its path stands in an old answer) gets one sentence instead: its name is a
+// hash, so neither the folder nor a search says anything.
 // A call from a linked PC (ctx.fromPc) gets 1 and 2 only – files.search walks for this PC's agents alone.
 // Owns: the miss text, its order and bounds. Never: writes, keeps an index or state, or follows links.
 
@@ -96,6 +98,17 @@ export function searchRoots(ctx: ToolContext, near: string | undefined): string[
   return roots;
 }
 
+/** What an agent reads that opens the full text of an old tool answer after it was cleaned up (files/output-cleanup.ts). */
+export const OUTPUT_GONE = 'This stored file is no longer here: the full text of a tool answer is removed after about 3 days. '
+  + 'context.restore with the id of that call shows the beginning that is kept; for all of it, make the call again.';
+
+/** A path of the app's own file store, where no card of the file is left either. */
+function storedGone(ctx: ToolContext, target: string): boolean {
+  const { paths, db } = ctx.services;
+  const id = path.basename(target);
+  return Boolean(paths.blobs) && /^[a-f0-9]{64}$/.test(id) && isInside(paths.blobs, path.resolve(target)) && !db.get('SELECT 1 FROM files WHERE id = ?', [id]);
+}
+
 /**
  * The answer to a path that holds no `what` (default a file): `given` as the call named it, `target` the path it
  * resolved to. Lines: the miss, the nearest folder's listing, the entries of that exact name (or that there are none).
@@ -104,6 +117,7 @@ export async function missText(ctx: ToolContext, given: string, target: string, 
   const workspace = path.resolve(ctx.services.paths.workspace);
   const found = kindOf(target);
   if (found === what) return `No ${what} can be read at ${given} – no access.`;
+  if (!found && storedGone(ctx, target)) return OUTPUT_GONE;
   const other = found;
   const relative = !path.isAbsolute(given) && !other ? ` (a relative path counts from the workspace ${workspace})` : '';
   const lines = [`No ${what} at ${given}${relative}${other ? ` – that is a ${other}` : ''}.`];

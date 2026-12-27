@@ -11,6 +11,7 @@ import type { EventName } from '../../../../shared/api/events.ts';
 import { compared, readRow, TABLE, TABLES, upsert, type Table, type Wire as Row } from '../tables.ts';
 import { chatDeleted } from '../deleted-chats.ts';
 import { selfId } from '../home.ts';
+import { memoryBlobIds } from '../../../knowledge/memory-blobs.ts';
 import { ConversationRepo } from '../../../chat/conversation-repo.ts';
 import type { Kind, State } from './kind.ts';
 
@@ -27,10 +28,8 @@ const EVENTS: Readonly<Record<string, ReadonlyArray<readonly [EventName, boolean
   chat_notes: [['notes.updated', false, 'conversationId']],
 };
 
-/** A stored file's id (a sha256) in a row's text. */
-const FILE_ID = /\b[a-f0-9]{64}\b/g;
 /** The stored files a value names (their rows go first). */
-export const filesIn = (value: unknown): string[] => [...new Set(JSON.stringify(value ?? null).match(FILE_ID) ?? [])];
+export const filesIn = (value: unknown): string[] => memoryBlobIds(JSON.stringify(value ?? null));
 
 function rowKind(s: RuntimeServices, table: Table): Kind {
   const key = table.key ?? 'id';
