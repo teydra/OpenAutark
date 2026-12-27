@@ -75,6 +75,39 @@ test('a message removed as old on one PC stays on the other and does not come ba
   assert.deepEqual(bodies(b, chat), [...numbers(15, 45), 'after it']);
 });
 
+test('a PC that was away hears how far the person read, also when every message they read went as old on the other', async (t) => {
+  const { net, pc } = rig(t);
+  const a = pc('dev_a');
+  const b = pc('dev_b');
+  link(a, b);
+  const chat = a.h.chats.create({ agentIds: [MARA], createdBy: 'human' }).id;
+  const answers = (from: number, to: number) => { for (let i = from; i <= to; i++) { pass(net, 1); say(a, chat, String(i), { authorId: MARA, authorKind: 'agent' }); } };
+  const read = (upTo: number) => a.h.chats.markRead(chat, 'human', a.h.chats.messages(chat, { limit: 200 }).find((m) => m.body === String(upTo))!.seq);
+  const unread = () => [a, b].map((at) => at.h.chats.summary(chat).unread);
+  await settled(); // what comes with the first link-up counts as read
+  answers(1, 30);
+  read(10);
+  await settled();
+  assert.deepEqual(unread(), [20, 20]);
+
+  net.up = false;
+  a.sync.core.offline(b.id);
+  b.sync.core.offline(a.id);
+  answers(31, 60);
+  read(25);
+  await clean(a);
+  assert.deepEqual(bodies(a, chat), numbers(26, 60), 'nothing they read is left here');
+  net.up = true;
+  relink(net);
+  await settled();
+  assert.deepEqual(unread(), [35, 35]);
+  await clean(b);
+  assert.deepEqual(bodies(b, chat), numbers(26, 60), 'and the other PC removes them too');
+  read(40);
+  await settled();
+  assert.deepEqual(unread(), [20, 20], 'a later mark counts as before');
+});
+
 test('a new PC gets what is left, past whole pages of lines that went', async (t) => {
   const { net, pc } = rig(t);
   const a = pc('dev_a', { pageSize: 5 });

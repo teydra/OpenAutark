@@ -5,9 +5,9 @@
 
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { accountTerms, isOnlyAccountName, withoutAccounts } from '../../../src/shared/voice/hint.ts';
+import { accountTerms, fillTerms, isOnlyAccountName, withoutAccountFill, withoutAccounts } from '../../../src/shared/voice/hint.ts';
 import { vocabularyPrompt } from '../../../src/shared/voice/vocabulary.ts';
-import { onlyAccountName } from '../../../src/runtime/calls/call-row.ts';
+import { heardWords, onlyAccountName } from '../../../src/runtime/calls/call-row.ts';
 import type { RuntimeServices } from '../../../src/runtime/contracts.ts';
 
 const terms = accountTerms([{ label: 'Codex', email: 'lernraummuster@example.com' }, { label: 'Claude Code', email: 'jo@example.org' }]);
@@ -26,6 +26,26 @@ test('real speech, a part of the name or no terms is not', () => {
   assert.equal(isOnlyAccountName('Muster Lernraum.', ['jo']), false, 'a term shorter than 4 letters never matches');
 });
 
+test('the login name before or after real words goes: the dictation writes it for a pause (26.12.2026)', () => {
+  const rest = 'Und diese Liste bitte.';
+  for (const text of [`Muster Lernraum. ${rest}`, `${rest} Muster Lernraum.`, `Muster Lernraum.\n${rest}`, `Lernraum Muster. ${rest} Muster Lernraum. Muster Lernraum.`]) {
+    assert.equal(withoutAccountFill(text, terms), rest, text);
+  }
+  assert.equal(withoutAccountFill('Muster Lernraum. Muster Lernraum.', terms), '');
+});
+
+test('the name the person means stays, and nothing else changes', () => {
+  for (const text of [
+    'Schick das an Muster Lernraum.', 'Muster Lernraum heute nicht.', 'Muster Lernraum?', 'Ist das fertig? Muster Lernraum. Dann weiter.',
+    'Wir fragen Dr. Muster Lernraum.', 'Mein Name ist:\nMuster Lernraum', 'Viele Grüße,\nMuster Lernraum', 'Codex. Mach das.', 'Muster. Und weiter.', '  Hallo Welt.  ', '', 'Lernraummuster.',
+  ]) assert.equal(withoutAccountFill(text, terms), text, text);
+  assert.equal(withoutAccountFill('Muster Lernraum. Hallo.'), 'Muster Lernraum. Hallo.', 'no accounts, nothing to match');
+  for (const last of ['Ja.', 'Schreib das in den Chat.', 'Das ist nur ein Test.']) assert.equal(withoutAccountFill(`${last} Muster Lernraum.`, terms), last, last);
+  assert.equal(withoutAccountFill(`${'.'.repeat(100_000)}x`, terms).length, 100_001, 'a long run of marks costs no time');
+  const signedIn = fillTerms([{ label: 'Claude Code', email: 'lernraummuster@example.com' } as { email: string }, { email: 'jo@example.org' }]);
+  for (const text of ['Welches Programm? Claude Code.', 'Claude Code. Das nehmen wir.']) assert.equal(withoutAccountFill(text, signedIn), text, `${text}: a product name stays`);
+});
+
 test('a hint never keeps part of an account label, and a learned phrase holding one stays out whole', () => {
   const nora = accountTerms([{ email: 'nora@example.org', label: 'Nora Feld' }]);
   for (const order of [nora, [...nora].reverse()]) {
@@ -42,4 +62,8 @@ test('the calls read the accounts here; a list that cannot be read drops nothing
   const services = (list: () => unknown[]) => ({ accounts: { list } }) as unknown as RuntimeServices;
   assert.equal(onlyAccountName(services(() => [{ label: 'Codex', email: 'lernraummuster@example.com' }]), 'Muster Lernraum.'), true);
   assert.equal(onlyAccountName(services(() => { throw new Error('closed'); }), 'Muster Lernraum.'), false);
+  const signedIn = services(() => [{ label: 'Codex', email: 'lernraummuster@example.com' }]);
+  assert.equal(heardWords(signedIn, 'Muster Lernraum. Ruf mich an.'), 'Ruf mich an.');
+  assert.equal(heardWords(signedIn, 'Muster Lernraum.'), undefined);
+  assert.equal(heardWords(signedIn, 'Ruf mich an.'), 'Ruf mich an.');
 });

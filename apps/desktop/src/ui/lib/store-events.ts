@@ -13,25 +13,21 @@
 // held (its notes, files and mentions); what is live only (who works, notices, calls, settings, accounts) still comes as events.
 // 04.12.2026: "the open chat" is the chat on screen (store.ts shownConversationId) – an open task's room too: its topic is held
 // here (no view holds one of its own) and a toast from it counts as seen.
-// 25.12.2026: a PC that joins a company gives what it made before other ids ('ids.moved'): the open page, the lists and the
-// tasks move here, everything else a window keeps under an id follows in lib/moved-ids.ts.
-// Never: fetches big snapshots on every event (only on reconnect and after moved ids, see store.loadAll).
+// Never: fetches big snapshots on every event (only on reconnect, see store.loadAll).
 
 import { effect } from '@preact/signals';
 import type { TaskView } from '../../shared/model/tasks.ts';
 import { rpc } from './rpc.ts';
 import {
-  accounts, activity, allAgents, chatsLoading, conversationMap, conversations, dropBefore, dropMessage, forgetChat, forgetSignInFailure, fromEvent, loadAll,
-  loadingSign, messages, models, signInFailures, putMessage, receiveSettings, removeById, roomOf, route, shownConversationId, systemInfo, todoClock, todos,
-  updateState, upsertById, upsertChat, upsertChats, usage,
+  accounts, activity, allAgents, conversationMap, conversations, dropBefore, dropMessage, forgetChat, forgetSignInFailure, fromEvent, loadAll, models,
+  signInFailures, putMessage, receiveSettings, removeById, roomOf, route, shownConversationId, systemInfo, todoClock, todos, updateState, upsertById, upsertChat, usage,
 } from './store.ts';
-import { dropTask, moveTasks, putTask, taskViews } from './task-map.ts';
+import { dropTask, putTask, taskViews } from './task-map.ts';
 import { openWork } from './working.ts';
 import { nextListChange } from '../tasks/todo-time.ts';
 import type { EventMap } from '../../shared/api/events.ts';
 import type { Topic } from '../../shared/api/protocol.ts';
-import { moveRoutes, navigate, roomOpensTask, type Route } from './router.ts';
-import { movedIn, moveIds } from './moved-ids.ts';
+import { navigate, roomOpensTask, type Route } from './router.ts';
 import { dismissToastsWhere, settleStartNotice, toastNotification, toastStartNotice, type StartedPc } from './toasts.ts';
 import { wirePeople } from './people.ts';
 import { dayClock, wireDay } from './day-store.ts';
@@ -104,9 +100,6 @@ function wireTodoClock(): void {
   });
 }
 
-/** Chats that are here sooner show no sign. */
-export const SIGN_AFTER_MS = 500;
-
 /**
  * A runtime notification reaches this window. OS notifications and their sound are main's job; in-window we show a toast
  * for what matters (a to-do, a blocker or an important message stays until Open or Dismiss, see below). The runtime's
@@ -126,28 +119,6 @@ export function wireEvents(): void {
   // chats / messages – a phone app's are its local store's (pwa/local-page.ts)
   const stored = (): boolean => !readsLocal();
   rpc.on('conversation.upserted', (chat) => { if (stored()) upsertChat(chat); }); // its `last` goes into the chat's list (store.ts)
-  // A linked device's chats come together: one change of the list. The single events after it say nothing new (upsertChat).
-  rpc.on('chats.loaded', ({ chats }) => { if (stored()) upsertChats(chats); });
-  rpc.on('chats.loading', ({ loading }) => { chatsLoading.value = loading && stored(); });
-  rpc.on('ids.moved', ({ sources }) => {
-    if (!stored()) return; // a phone app shows its local store's ids
-    moveIds(sources, (to) => {
-      moveRoutes(to); // before the reload: it keeps the open chat, by its id
-      conversations.value = movedIn(conversations.peek(), to);
-      allAgents.value = movedIn(allAgents.peek(), to);
-      activity.value = movedIn(activity.peek(), to);
-      openWork.value = movedIn(openWork.peek(), to);
-      moveTasks(to);
-      for (const id of [...messages.keys()]) if (to(id) !== id) forgetChat(id); // read again under the new id
-    });
-    void loadAll();
-  });
-  effect(() => { if (rpc.status.value !== 'open') chatsLoading.value = false; }); // the next connection is told anew (runtime/rpc/server.ts KEPT)
-  effect(() => {
-    if (!chatsLoading.value) { loadingSign.value = false; return; }
-    const late = setTimeout(() => { loadingSign.value = true; }, SIGN_AFTER_MS);
-    return () => clearTimeout(late);
-  });
   rpc.on('conversation.removed', ({ id }) => { if (stored()) { fromEvent(() => removeById(conversations, id)); forgetChat(id); } });
   rpc.on('message.created', (message) => { if (stored()) putMessage(message, true); });
   rpc.on('message.updated', (message) => { if (stored()) putMessage(message); });

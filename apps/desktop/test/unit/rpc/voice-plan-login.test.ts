@@ -45,7 +45,7 @@ function rig(options: { stt?: string; signedIn?: boolean; hears?: string[]; voic
   writeFileSync(path.join(home, 'auth.json'), JSON.stringify({ tokens: { access_token: 'tok-test', account_id: 'acct-test' } }));
   const refreshes: unknown[] = [];
   const logs: Array<{ msg: string; data: unknown }> = [];
-  const account = { id: 'acc_c', provider: 'codex', auth: 'cli', plan: 'plus', home, state: 'ok', priority: 0, enabled: true };
+  const account = { id: 'acc_c', provider: 'codex', email: 'lernraummuster@example.com', auth: 'cli', plan: 'plus', home, state: 'ok', priority: 0, enabled: true };
   const services = {
     clock: { now: () => clock },
     db: { get: (_sql: string, params: unknown[]) => ROWS[String(params[0])] },
@@ -77,6 +77,7 @@ test('my Android phone, proven by its device key, gets the login, its expiry and
     const login = await t.call(t.proven({ language: 'de' }));
     assert.equal(login.token, 'tok-test');
     assert.equal(login.accountId, 'acct-test');
+    assert.deepEqual(login.names, ['lernraummuster@example.com', 'lernraummuster'], 'what the phone takes off its own hearing');
     assert.equal(login.expiresAt, clock + 10 * 60_000, 'a token without exp: ten minutes');
     assert.equal(login.language, 'de');
     assert.equal((await t.call(t.proven({ language: 'en-US' }))).language, undefined, 'English on a German PC: the endpoint detects it, as transcribe.ts');

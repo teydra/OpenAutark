@@ -32,6 +32,7 @@ import type { FileRef } from '../../shared/model/system.ts';
 import { WorkforceError } from '../../shared/errors.ts';
 import { defaultHome } from '../accounts/cli-homes.ts';
 import { accountCharge } from '../../shared/model/charge.ts';
+import { fillTerms } from '../../shared/voice/hint.ts';
 import { assertChargeAllowed } from '../accounts/paid-lock.ts';
 import { readCodexTokens, type CodexTokens } from '../calls/voice/login-token.ts';
 import { endpointHeard, uploadOf, uploadWay, type FetchFn, type Heard } from './transcribe-endpoint.ts';
@@ -114,7 +115,7 @@ export const planTranscribe: PlanTranscription = async (s, ref, language, fetchF
     try {
       return await endpointHeard({
         url: PLAN_TRANSCRIBE_URL, key: login.token, ...(login.accountId ? { headers: { 'ChatGPT-Account-Id': login.accountId } } : {}),
-        ...(language ? { language } : {}), dictation: true, fetch: fetchUsed, timeoutMs: PLAN_TRANSCRIBE_MS,
+        ...(language ? { language } : {}), names: fillTerms([account]), dictation: true, fetch: fetchUsed, timeoutMs: PLAN_TRANSCRIBE_MS,
         // 30.11.2026: the cost lock without the Codex readings – this is no Codex turn, a used-up window costs it nothing (above)
         before: () => {
           signal?.throwIfAborted();

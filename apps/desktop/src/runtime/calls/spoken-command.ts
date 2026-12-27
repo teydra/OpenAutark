@@ -39,10 +39,11 @@ import type { NameDeps } from '../chat/titles.ts';
 import { dayZone } from '../day/clock.ts';
 import { othersRead } from '../tasks/thread.ts';
 import { callTargets, type CallTarget } from './auto-target.ts';
-import { closes, reportedEnding, type AskClosing, type Closing } from './spoken-closing.ts';
+import { bareOrder, closes, reportedEnding, type AskClosing, type Closing } from './spoken-closing.ts';
 import { spokenPlaces, TOTAL_MS, type ReadSpoken } from './spoken-model.ts';
 import type { ReadingAsk, SpokenPlace, SpokenReading } from './spoken-reading.ts';
 import { alike, AROUND, ENDS, fromOrder, heardNames, NAME_WORDS, NO, orderIn, refused, saysMore, tellsOn, uncalled, unheard, untaken, unwritten, VERY_SURE } from './spoken-whom.ts';
+import { byPlaceOrNumber } from './spoken-names.ts';
 import { asksToRing, COMMAND_WORDS, ended, FILLER, lastSentence, nearlyEnded, notes, opened, pieces, plain, RINGS, ringsMe, saidFirst, saysSo, STOP_WORDS, stops, theyRing, verb } from './spoken-words.ts';
 
 type S = Pick<RuntimeServices, 'chats' | 'decisions'> & NameDeps & Partial<Pick<RuntimeServices, 'log' | 'tasks' | 'db' | 'clock' | 'settings'>>;
@@ -100,7 +101,6 @@ const ask = (action: SpokenAsk['action'], targets: readonly Pick<CallTarget, 'id
   ({ kind: 'ask', action, among: targets.slice(0, ASK_NAMES).map((target) => ({ conversationId: target.id, name: target.name })), ...(about ? { text: about } : {}) });
 const toOf = ({ kind, id, name, people }: Pick<SpokenPlace, 'kind' | 'id' | 'name' | 'people'>): SpokenTo => ({ kind, id, name, ...(people ? { people } : {}) });
 /** An answer to a question back: which one, yes, no, and the words around them that say nothing of their own. */
-const NTH = [/^(first|erste[nrs]?|eins|1)$/, /^(second|zweite[nrs]?|zwei|two|2)$/, /^(third|dritte[nrs]?|drei|three|3)$/];
 const YES = /^(ja|jo|jep|jup|jawohl|gerne?|naturlich|yes|yeah|yep|yup|genau|richtig|right|correct|sure|absolutely|definitely|ok|okay|oui|si|certo|sim|tak|evet)$/; // no "klar" and no "claro": Clara is heard so
 /** After "Call whom?" these are a wish of their own. */
 const OWN: ReadonlySet<SpokenReading['want']> = new Set(['tell', 'add', 'task', 'note', 'end']);
@@ -190,7 +190,7 @@ async function commandOf(s: S, input: SpokenInput, chats: readonly ConversationS
 
   const rest: SpokenCommand = input.final ? { kind: 'request', text: sent ?? words } : { kind: 'more' };
   const whole = plain(sent ?? words);
-  if (!whole.length) return rest;
+  if (!whole.length || bareOrder(sent ?? words)) return rest; // nothing to send: no task or message is made of the order itself
   const short = whole.length <= COMMAND_WORDS;
   const kindOf = (target: CallTarget, want: SpokenReading['want']) => (want === 'join' || target.room || running.has(target.id) ? 'join' : 'call');
   /** What was dictated around the order and stays. Of a call that was taken back nothing does; what came before that one does, however short it is – only a single word that leads into the order is what was made of our name ("Hey, all, I called Thomas."). */
@@ -416,8 +416,9 @@ async function answered(input: SpokenInput, asked: SpokenAsk, all: readonly Call
   /** Nothing was said but `these` and the words around an answer. A no turns down what was asked, so with one of those it is the model's to read – and so is "call Thomas" where a message was asked about: it would be posted. */
   const only = (these: readonly string[], no: boolean) => said.every((word) => these.includes(word) || (FILLER.has(word) && !(action === 'tell' && RINGS.has(word))) || AROUND.has(word) || YES.test(word) || (no && NO.test(word)));
   const named = wordsOf(heardNames(said, among)); // "Anna, the second one"
-  const nth = NTH.findIndex((which) => said.some((word) => which.test(word)));
-  if (nth >= 0 && among[nth] && only([...named, ...said.filter((word) => NTH[nth].test(word))], true)) return done(among[nth]);
+  const picked = byPlaceOrNumber(said, among, all, named, only);
+  if (picked && 'pick' in picked) return done(picked.pick);
+  if (picked) return ask(action, picked.again.length ? picked.again : among, about); // two have that number, or nobody has: asked again, and nothing goes out
   if (among.length === 1 && YES.test(said[0] ?? '') && only(named, false)) return done(among[0]);
   if (said.length === 1 && NO.test(said[0])) return { kind: 'stop' };
   for (const targets of [among, all]) {
@@ -436,12 +437,12 @@ async function answered(input: SpokenInput, asked: SpokenAsk, all: readonly Call
     const instead = action === 'tell' && rings; // "no, call Thomas instead": he is called, and the phone keeps the message
     // of those it was asked about, the words must not name several still; anyone else as with a first wish
     const still = heardNames(said, among).map((hit) => hit.target);
-    const others = !target ? [] : !among.includes(target) ? alike(target, all, said) : still.length > 1 ? still.filter((one) => one !== target) : [];
+    const others = !target ? [] : !among.includes(target) ? alike(target, all, said) : still.length > 1 || (still.length && !said.some((word) => word === 'not' || word === 'nicht')) ? still.filter((one) => one !== target) : [];
     // one of those it was asked about need not be named ("the second one"); anybody else, a name with a "no" behind it, and what is no yes to them, is asked about once more
     const whom = target && (unheard(target, all, input.words, { sure: among.includes(target) ? 1 : reading.sure, back: [] }) ?? refused(target, among, all, input.words, { yes: YES.test(said[0] ?? ''), instead }));
     if (target && whom) return ask(instead ? kindOf(target) : action, beside(whom, target), about);
     if (target && !others.length) return instead ? act(kindOf(target), target, about) : done(target);
-    if (target && (instead || !among.length)) return ask(instead ? kindOf(target) : action, [target, ...others], about);
+    if (target && (instead || !among.length || input.final)) return ask(instead ? kindOf(target) : action, [target, ...others], about);
     if (reading.want === 'stop') return { kind: 'stop' };
   }
   return input.final ? { kind: 'request', text: [about, input.words.trim()].filter(Boolean).join(' ') } : { kind: 'more' };

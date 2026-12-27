@@ -1,10 +1,11 @@
-// Electron window check of 2.1.118: every login's usage stands in that login's own colour – the badge in the rail, its details
-// card and the bars in Settings › Models show the same one, several logins of one plan kind differ, and a single login keeps
-// its kind's colour. With 1, 3 and 6 logins, light and dark, wide and phone width. The demo engine has no plan logins, so the
+// Electron window check of one colour per provider: every plan's usage stands in its provider's colour – the badge in the rail,
+// its details card and the bars in Settings › Models show the same one, and several plans of one provider share it; their names
+// tell them apart, with a number where a badge would cut two names to the same. With 1, 3 and 6 plans, light and dark, wide and
+// phone width. The demo engine has no plan logins, so the
 // page's answers for usage.list / accounts.list / detect / running come from a small in-page state (as in
 // accounts-view-window.test.mjs); nothing is signed in, read or changed.
 // Run: npm run build && node --test test/ui/login-colours-window.test.mjs   SCREENSHOTS=<dir> keeps the screenshots.
-// Owns: that look. Never: which number a login gets (unit/accounts/tones.test.ts), distances (unit/styles/login-colours.test.ts).
+// Owns: that look. Never: which names are numbered (unit/ui/quota-rail.test.ts), distances (unit/styles/login-colours.test.ts).
 
 import { testNetworkEnv } from '../../scripts/test-network-env.mjs';
 import { test } from 'node:test';
@@ -24,22 +25,26 @@ const FAKE = `(() => {
   const dispatch = EventTarget.prototype.dispatchEvent;
   const now = Date.now(), H = 3600000, D = 24 * H;
   const all = [
-    ['acc-1', 'claude', 'studio', 0, 38, 24], ['acc-2', 'claude', 'atelier', 1, 12, 41], ['acc-3', 'claude', 'werkstatt', 2, 55, 63],
-    ['acc-4', 'codex', 'labor', 0, 20, 35], ['acc-5', 'codex', 'archiv', 1, 71, 52], ['acc-6', 'antigravity', 'skizze', 0, 5, 18],
-    ['acc-7', 'copilot', 'entwurf', 0, null, 44], ['acc-8', 'kimi-cli', 'leise', 0, null, null],
+    ['acc-1', 'claude', 'studio', 38, 24], ['acc-2', 'claude', 'atelier', 12, 41], ['acc-3', 'claude', 'werkstatt', 55, 63],
+    ['acc-4', 'codex', 'labor', 20, 35], ['acc-5', 'codex', 'archiv', 71, 52], ['acc-6', 'antigravity', 'skizze', 5, 18],
+    ['acc-7', 'copilot', 'entwurf', null, 44], ['acc-8', 'kimi-cli', 'leise', null, null],
   ];
   // Copilot counts by the month alone and names no reset; the last one's CLI has said nothing
   const limits = (five, week) => week === null ? undefined : ({ readAt: now, stale: false, windows: five === null ? [{ name: 'monthly', windowMinutes: 43200, usedPercent: week }] : [
     { name: '5h', windowMinutes: 300, usedPercent: five, resetsAt: now + 2 * H }, { name: 'weekly', windowMinutes: 10080, usedPercent: week, resetsAt: now + 3 * D } ] });
   let count = Number(sessionStorage.getItem('logins') ?? 1);
-  const account = ([id, provider, label, tone, five, week], at) => ({ id, provider, label, auth: 'cli', state: 'ok', priority: at, enabled: true, detected: false, createdAt: at + 1,
-    email: label + '@example.org', tone, limits: limits(five, week) });
-  const usage = ([id, provider, label, tone, five, week], at) => ({ accountId: id, provider, label, name: label, ...(tone ? { tone } : {}), active: at === 0, ...(week === null ? {} : { weeklyRemainingPercent: 100 - week }),
+  const account = ([id, provider, label, five, week], at) => ({ id, provider, label, auth: 'cli', state: 'ok', priority: at, enabled: true, detected: false, createdAt: at + 1,
+    email: label + '@example.org', limits: limits(five, week) });
+  const usage = ([id, provider, label, five, week], at) => ({ accountId: id, provider, label, name: label, active: at === 0, ...(week === null ? {} : { weeklyRemainingPercent: 100 - week }),
     ...(five === null ? {} : { weeklyResetsAt: now + 3 * D }), limits: limits(five, week) });
-  const shown = () => all.slice(0, count);
+  // two names that a badge cuts to the same as the third Claude plan's
+  const ALIKE = { 'acc-1': 'werkstatt-nord', 'acc-2': 'werkstatt-sued' };
+  let alike = false;
+  const shown = () => all.slice(0, count).map(([id, provider, label, ...rest]) => [id, provider, (alike && ALIKE[id]) || label, ...rest]);
   let port = null;
   const deliver = (data) => dispatch.call(port, new MessageEvent('message', { data }));
   window.__wfLogins = (n) => { count = n; sessionStorage.setItem('logins', String(n)); deliver({ event: 'usage.updated', data: shown().map(usage) }); };
+  window.__wfAlike = (on) => { alike = on; deliver({ event: 'usage.updated', data: shown().map(usage) }); };
   window.__wfAsked = () => port !== null;
   const FAKED = { 'usage.list': () => shown().map(usage), 'accounts.list': () => shown().map(account), 'accounts.running': () => ({}),
     'accounts.detect': () => ({ checkedAt: Date.now(), localServers: [], envKeys: [], found: [], clis: [] }) };
@@ -60,7 +65,7 @@ const colour = async (locator) => {
   }
 };
 
-test('every login has its own colour, the same in the rail, its card and Settings', { timeout: 300_000 }, async (t) => {
+test('every provider has one colour, the same for all its plans, in the rail, the card and Settings', { timeout: 300_000 }, async (t) => {
   const profile = await mkdtemp(path.join(os.tmpdir(), 'workforce-login-colours-'));
   const shots = path.resolve(process.env.SCREENSHOTS ?? path.join(profile, 'shots'));
   await mkdir(shots, { recursive: true });
@@ -82,6 +87,14 @@ test('every login has its own colour, the same in the rail, its card and Setting
   await page.waitForSelector('.shell', { timeout: 60_000 });
   await page.waitForFunction(() => window.__wfAsked(), undefined, { timeout: 60_000 });
 
+  const PROVIDERS = { studio: 'claude', atelier: 'claude', werkstatt: 'claude', labor: 'codex', archiv: 'codex', skizze: 'antigravity', entwurf: 'copilot' };
+  /** Plans of one provider share a colour, plans of different providers never do. */
+  const oneEach = (colours, note) => {
+    const pairs = new Set(Object.entries(colours).map(([name, ink]) => `${PROVIDERS[name]} ${ink}`));
+    const providers = new Set(Object.keys(colours).map((name) => PROVIDERS[name]));
+    assert.equal(pairs.size, providers.size, `${note}: one colour per provider ${JSON.stringify(colours)}`);
+    assert.equal(new Set(Object.values(colours)).size, providers.size, `${note}: no two providers alike ${JSON.stringify(colours)}`);
+  };
   /** Name → colour of every badge on the rail now. */
   const badges = async (n) => {
     await page.waitForFunction((want) => [...document.querySelectorAll('.usage-badge')].filter((badge) => badge.offsetParent).length === want, n);
@@ -96,9 +109,9 @@ test('every login has its own colour, the same in the rail, its card and Setting
     for (const n of [1, 3, 6]) {
       await page.evaluate((count) => window.__wfLogins(count), n);
       const now = await badges(n);
-      assert.equal(new Set(Object.values(now)).size, n, `${scheme}, ${n}: ${JSON.stringify(now)}`);
+      oneEach(now, `${scheme}, ${n}`);
       seen[scheme] ??= now;
-      assert.equal(now.studio, seen[scheme].studio, 'the first login keeps its colour when others come');
+      assert.equal(now.studio, seen[scheme].studio, 'a plan keeps its colour when others come');
       await shot(`rail-${n}-${scheme}`);
       if (n === 6) seen[scheme] = now;
     }
@@ -110,6 +123,20 @@ test('every login has its own colour, the same in the rail, its card and Setting
   assert.equal(await colour(card), seen.light[named], 'the card has its badge\'s colour');
   await shot('card-light');
   await page.keyboard.press('Escape');
+
+  // names that would read the same in a badge carry a number there and in their card
+  await page.evaluate(() => window.__wfAlike(true));
+  await page.locator('.usage-name.numbered').first().waitFor();
+  const numbered = await badges(6);
+  assert.deepEqual(Object.keys(numbered).sort(), ['archiv', 'labor', 'skizze', 'werkstatt-nord1', 'werkstatt-sued2', 'werkstatt3']);
+  assert.equal(new Set([numbered['werkstatt-nord1'], numbered['werkstatt-sued2'], numbered.werkstatt3]).size, 1);
+  await shot('rail-alike-light');
+  await page.locator('.usage-badge:visible').filter({ hasText: 'werkstatt-sued' }).click();
+  assert.equal((await card.locator('h4').textContent()).trim(), 'werkstatt-sued 2');
+  await shot('card-alike-light');
+  await page.keyboard.press('Escape');
+  await page.evaluate(() => window.__wfAlike(false));
+  await page.waitForFunction(() => !document.querySelector('.usage-name.numbered'));
 
   await page.evaluate(() => window.__wfLogins(7));
   await badges(7);
@@ -137,6 +164,9 @@ test('every login has its own colour, the same in the rail, its card and Setting
     await shot(`settings-1280-${scheme}`, group);
     await size(390, 844);
     await shot(`settings-390-${scheme}`, group);
+    // the plans themselves: the group is taller than a phone's window
+    await rows.first().evaluate((row) => row.scrollIntoView({ block: 'start' }));
+    await shot(`settings-390-plans-${scheme}`);
   }
   await page.evaluate(() => window.__wfLogins(8));
   await page.reload();
@@ -152,6 +182,13 @@ test('every login has its own colour, the same in the rail, its card and Setting
     await page.locator('.usage-badge:visible').first().waitFor();
     assert.deepEqual(await badges(6), seen[scheme], `${scheme}: the same on a phone's width`);
     await shot(`menu-390-${scheme}`);
+    if (scheme === 'light') {
+      await page.evaluate(() => window.__wfAlike(true));
+      await page.locator('.usage-name.numbered:visible').first().waitFor();
+      await shot('menu-390-alike-light');
+      await page.evaluate(() => window.__wfAlike(false));
+      await page.waitForFunction(() => !document.querySelector('.usage-name.numbered'));
+    }
     await page.keyboard.press('Escape');
   }
   assert.deepEqual(errors, []);

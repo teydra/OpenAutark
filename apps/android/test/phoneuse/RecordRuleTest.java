@@ -132,6 +132,16 @@ public final class RecordRuleTest {
         check(RecordRule.clickCountTimeout(true, 1000) == 0, "while recording, every event arrives on its own");
         check(RecordRule.clickCountTimeout(false, 1000) == 1000, "afterwards the configured timeout again");
 
+        // 26.12.2026: a stroke far in the future is refused before anything is touched
+        check(RecordRule.inReplay(0, 1) && RecordRule.inReplay(14_000, 1_000) && RecordRule.inReplay(RecordRule.REPLAY_MS - 60, 60), "what a recording holds goes on");
+        check(!RecordRule.inReplay(RecordRule.REPLAY_MS - 59, 60) && !RecordRule.inReplay(RecordRule.REPLAY_MS, 1) && !RecordRule.inReplay(0, RecordRule.REPLAY_MS + 1), "past its end: refused");
+        check(!RecordRule.inReplay(Long.MAX_VALUE, 1) && !RecordRule.inReplay(1, Long.MAX_VALUE) && !RecordRule.inReplay(Long.MAX_VALUE, Long.MAX_VALUE), "also where the sum would overflow");
+        String service;
+        try { service = new String(java.nio.file.Files.readAllBytes(java.nio.file.Paths.get(System.getProperty("autark.android"), "app/src/main/java/com/teydralab/autark/android/phoneuse/UseService.java")), java.nio.charset.StandardCharsets.UTF_8); }
+        catch (java.io.IOException error) { throw new AssertionError(error); }
+        String replay = service.substring(service.indexOf("private void replay("));
+        check(replay.contains("if (!RecordRule.inReplay(begins, lasts)) throw new UseError(\"bad_request\"") && replay.indexOf("RecordRule.inReplay(begins, lasts)") < replay.indexOf("passThrough("), "asked for every stroke, before the first touch");
+
         check(StepDeadline.limitMs("record", false, 90_000, 0) > 2 * 90_000 && StepDeadline.limitMs("record", false, 90_000, 0) < 200_000, "a recording waits for the person (90 s to tap Start, a fresh 90 s for Save), under the PC's 200 s (RECORD_WAIT_MS)");
         check(StepDeadline.limitMs("gesture", false, 60_000, 15_000) == 20_000, "a replay its length and 5 s");
         check(StepDeadline.limitMs("gesture", false, 60_000, 500) == StepDeadline.STEP_MS, "a short replay the ordinary limit");

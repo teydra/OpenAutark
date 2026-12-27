@@ -12,6 +12,7 @@ import { WorkforceError } from '../../shared/errors.ts';
 import type { ComputerActivityState } from '../../shared/model/computer.ts';
 import type { RuntimeServices } from '../contracts.ts';
 import type { CallOptions, HelperClient } from './helper.ts';
+import { letGo } from './outside.ts';
 import type { HelperOp } from './protocol.ts';
 import { realTimers, type Timers } from '../flow/timers.ts';
 
@@ -141,7 +142,7 @@ export class ComputerActivity {
     if (!helper) return;
     try { await helper.dispose(); } catch { /* already gone */ }
     try {
-      await helper.call('release'); // on a fresh helper (the call waits for its start); its deadline: protocol.ts DEADLINE_MS
+      await letGo(() => helper.call('release')); // on a fresh helper (the call waits for its start); its deadline: protocol.ts DEADLINE_MS
     } catch (error) {
       try { this.services()?.log.warn('computer use: releasing held buttons and keys after Stop failed', { error: String(error) }); } catch { /* no logger */ }
     }

@@ -9,10 +9,8 @@ import { plansToAsk, wordOf } from '../../accounts/only-me.ts';
 import type { Db } from '../../db/database.ts';
 import type { UserEntry } from '../../numbers/types.ts';
 import type { KvRepo } from '../../store/kv.ts';
-import type { ChatsPlace } from './chats-first.ts';
 import { CALLS_CLEARED, CLEARED_LIST } from './kinds/calls-cleared.ts';
 import type { Peer } from './kinds/kind.ts';
-import type { Page } from './serve.ts';
 
 /** kv: where this device is in another's list (by its mesh id), and what another has of this one (by its number). */
 export const POSITION_NS = 'sync.pos';
@@ -27,20 +25,8 @@ export const POSITION_NS = 'sync.pos';
  * (3.1.55). One before it refused those removals, also from a member's PC that had the new app already.
  * `planTurn`: after a change of person ask for plans left on other PCs, even ones whose last change was made here.
  * `plans`: another PC of the same person was asked once for the plans whose choice an older app passed over (only-me.ts).
- * `chats`: how far that PC's chats are here, which go ahead of this position (chats-first.ts). `others`: a round through them
- * has ended and the other lines have the next answer (chats-run.ts), so they move on however much is written meanwhile –
- * kept here, as a link may break after every answer, until a run has started with them (othersNext).
  */
-export interface Position { after: number; epoch: string; retry: Array<[string, string]>; first: boolean; ownRow?: true; cleared?: true; terms?: true; back?: true; deviceUse?: true; plans?: true; planTurn?: number; chats?: ChatsPlace; others?: true }
-
-/**
- * A run starts with the other lines, and their turn is used up: when that answer never comes, the run after it starts with
- * the chats again. Written into what is saved: the marks positionOf set are saved with an answer only.
- */
-export function othersNext(kv: KvRepo, peer: string, at: number): void {
-  const saved = kv.get<Position>(POSITION_NS, peer);
-  if (saved?.others) kv.set(POSITION_NS, peer, { ...saved, others: undefined } satisfies Position, at);
-}
+export interface Position { after: number; epoch: string; retry: Array<[string, string]>; first: boolean; ownRow?: true; cleared?: true; terms?: true; back?: true; deviceUse?: true; plans?: true; planTurn?: number }
 
 /**
  * What a pull from `peer` starts with. One an older app saved asks by key, along with the rest, for what that app passed
@@ -70,15 +56,4 @@ export function positionOf(kv: KvRepo, peer: Peer, people: readonly string[], ow
   if (!saved.deviceUse && own?.role === 'ceo' && peer.user.role === 'ceo') asks.push(['settings', 'profile.deviceUse']);
   const again = !saved.back && own?.role === 'ceo' && peer.user.role !== 'ceo';
   return { ...saved, ...(turn ? { planTurn: turn } : {}), ...(again ? { after: 0 } : {}), ownRow: true, cleared: true, terms: true, back: true, deviceUse: true, plans: true, retry: [...asks, ...saved.retry] };
-}
-
-/**
- * The position once an answer's lines are written. `failed`: those that did not work here; they are asked for again by
- * their key, like those the other PC could not read. An answer with chats leaves the place in the list as it is.
- */
-export function moved(position: Position, page: Page, failed: Position['retry'], pageSize: number): Position {
-  const skipped = (Array.isArray(page.skipped) ? page.skipped : []).filter(Array.isArray).map(([kind, key]) => [String(kind), String(key)] as [string, string]);
-  const retry = (asked: Position['retry']) => [...asked, ...failed, ...skipped].slice(0, 20 * pageSize);
-  if (page.chats) return { ...position, chats: page.chats, others: page.chats.next ? undefined : true, retry: retry(position.retry) }; // what was asked for by key comes with the ordinary lines
-  return { ...position, others: undefined, after: page.next, epoch: page.epoch, retry: retry(position.retry.slice(pageSize)), first: position.first && page.more };
 }

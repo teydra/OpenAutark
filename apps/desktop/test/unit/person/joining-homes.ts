@@ -9,9 +9,11 @@ import type { Server } from './meeting-server.ts';
 /** Everything comes from one address here, so the server's counts per address are out of the way. */
 export const LIMITS = { asksPerMinute: 1_000, findsPerMinute: 1_000, missesPerHour: 1_000 };
 
-/** The rests are short; what waits for an answer has time enough for one, and the first round of introductions comes at once. */
+/** The search and the old device's wait run five times as fast together. The rests are short, answers have time enough,
+ *  and the first round of introductions comes at once. */
 export const quick: MyIdDeps['timers'] = {
-  set: (run, ms) => setTimeout(run, ms === 5_000 ? 3_500 : ms === 30_000 ? 1_500 : ms === 120_000 ? 200 : ms < 10_000 ? Math.min(ms, 60) : ms),
+  set: (run, ms) => setTimeout(run, ms === 5_000 ? 3_500 : ms === 30_000 ? 1_500 : ms === 120_000 ? 200 :
+    ms === 10_000 || ms === 15_000 ? ms / 5 : ms < 10_000 ? Math.min(ms, 60) : ms),
   clear: (timer) => clearTimeout(timer as NodeJS.Timeout),
 };
 

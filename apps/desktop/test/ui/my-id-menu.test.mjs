@@ -686,8 +686,29 @@ test('My ID in the profile menu', { timeout: 600_000 }, async (t) => {
       if (!phone) assert.doesNotMatch(await text(), /scan/i, `${stop}: a PC is never told to scan`);
       if (stop === 'no-match' || stop === 'full') await shoot(`${at}-stop-${stop}`);
     }
-    await put({ joining: { stop: 'busy', again: Date.now() + 120_000 } });
-    await see(/^Too many tries right now\. Try again at /);
+    // Time ran out after this device had left its old My ID: it says that it is in none now.
+    await put({ is: 'left', joining: { stop: 'late' } });
+    await see('Joining did not finish. This device left its old My ID and has no My ID now. Tap New numbers to try again.');
+    await button('New numbers').waitFor({ timeout: 5000 });
+    assert.doesNotMatch(await text(), /Nobody typed/);
+    await fits('the stop after leaving');
+    await shoot(`${at}-stop-left`);
+    // The other ends after leaving say it too: the one with a button, and the ones above the empty field.
+    await put({ is: 'left', joining: { stop: 'nobody' } });
+    await see('No device answers under this number. This device left its old My ID and has no My ID now. Open Autark on your other device.');
+    await button('Try again').waitFor({ timeout: 5000 });
+    await fits('nobody answers after leaving');
+    for (const [stop, line] of [
+      ['removed', 'The device that answered has removed this one. This device left its old My ID and has no My ID now. Try with another of your devices.'],
+      ['finished', 'That My ID has reached its limit. This device left its old My ID and has no My ID now. Take another one.'],
+    ]) {
+      await put({ is: 'left', joining: { stop } });
+      await see(line);
+      await field.waitFor({ timeout: 5000 });
+      await fits(`${stop} after leaving`);
+    }
+    await put({ is: 'ask', joining: { stop: 'busy', again: Date.now() + 120_000 } });
+    await see(/^Could not connect\. Try again at /);
     assert.equal(await button('Try again').isDisabled(), true, 'not before its time');
     await put({ joining: { stop: 'rest', again: Date.now() + 3_600_000 } });
     await field.waitFor({ timeout: 5000 });
@@ -828,6 +849,7 @@ test('My ID in the profile menu', { timeout: 600_000 }, async (t) => {
     await hasFocus(field, 'and without a click into it');
     await page.keyboard.insertText(' 4 8\n');
     await waitCalls('enter', before + 1);
+    await see('Checking…');
     await page.keyboard.type('48');
     assert.equal(await button('Decline').isDisabled(), true);
     await page.evaluate(() => window.release());
@@ -844,6 +866,127 @@ test('My ID in the profile menu', { timeout: 600_000 }, async (t) => {
     assert.equal((await calls('decline')).length, 1);
     assert.equal(await item(/wants to join/).count(), 0, 'gone');
     assert.deepEqual(errors, []);
+  });
+
+  await t.test('the PC: only a waiting entry has Cancel, also after full; a scan needs both digits afresh', async () => {
+    const asking = asks({ entry: { group: 'typed' } });
+    const { page, errors, button, open, put, answer, calls, waitCalls, see, text } = await start({ phone: false, mine: inOne({ asking }) });
+    const field = page.getByRole('textbox', { name: 'The two numbers' });
+    await open();
+    await see('Enter its two numbers.');
+    await page.evaluate(() => { window.holds['myId.enter'] = new Promise((done) => { window.release = done; }); });
+    await answer('enter', { result: { no: 'none' } });
+    await field.fill(MINE.slice(0, 2));
+    await waitCalls('enter', 1);
+    assert.equal((await calls('enter'))[0].params.group, 'typed');
+    await see('Checking…');
+    assert.equal(await button('Cancel').count(), 0);
+    const pending = { ...asking, entry: { group: 'typed', waiting: 'first' } };
+    await put({ asking: pending });
+    await button('Cancel').waitFor({ timeout: 5000 });
+    await put({ asking: { ...pending, count: 2, full: true } });
+    await page.getByRole('dialog', { name: '2 new PCs want to join' }).waitFor({ timeout: 5000 });
+    await see('Checking…');
+    assert.equal(await field.isEditable(), false);
+    assert.doesNotMatch(await text(), /Too many devices/);
+    await answer('cancel', { state: { asking }, result: inOne({ asking }) });
+    await button('Cancel').click();
+    await waitCalls('cancel', 1);
+    assert.deepEqual((await calls('cancel')).map(({ params }) => params), [{ waiting: 'first' }]);
+    assert.deepEqual(await calls('decline'), []);
+    await page.evaluate(() => window.release());
+    await see('Enter its two numbers.');
+    assert.equal(await field.inputValue(), '');
+
+    await field.fill(MINE.slice(0, 1));
+    const scan = asks({ scanned: true, kind: 'phone', entry: { group: 'scan' } });
+    await put({ asking: scan });
+    await page.getByRole('dialog', { name: 'A new phone wants to join' }).waitFor({ timeout: 5000 });
+    assert.equal(await field.inputValue(), '', 'no digit carried over');
+    await field.fill(MINE.slice(0, 2));
+    await waitCalls('enter', 2);
+    assert.equal((await calls('enter'))[1].params.group, 'scan');
+    await see('New Laptop was added.');
+    assert.deepEqual(errors, []);
+  });
+
+  await t.test('the PC: a scan or a disconnect takes back the waiting entry', async () => {
+    const asking = asks({ entry: { group: 'typed', waiting: 'first' } });
+    const { page, open, put, button, see, calls } = await start({ mine: inOne({ asking }) });
+    await open();
+    await see('Checking…');
+    await button('Cancel').waitFor({ timeout: 5000 });
+    await put({ asking: asks({ scanned: true, entry: { group: 'scan' } }) });
+    await see('Enter its two numbers.');
+    assert.equal(await button('Cancel').count(), 0);
+    const field = page.getByRole('textbox', { name: 'The two numbers' });
+    assert.equal(await field.isEditable(), true);
+    assert.equal(await field.inputValue(), '');
+    await put({ asking: asks({ entry: { group: 'later', waiting: 'second' } }) });
+    await button('Cancel').waitFor({ timeout: 5000 });
+    await put({ asking: asks({ entry: { group: 'reconnected' } }) });
+    await see('Enter its two numbers.');
+    assert.equal(await button('Cancel').count(), 0);
+    assert.deepEqual(await calls('enter', 'decline', 'cancel'), []);
+  });
+
+  for (const late of [{ result: { no: 'no-match' } }, { error: 'Could not check the earlier entry.' }]) {
+    await t.test(`the PC: a late ${late.error ? 'error' : 'mismatch'} leaves the fresh scan alone`, async () => {
+      const asking = asks({ entry: { group: 'typed' } });
+      const { page, open, answer, put, calls, waitCalls, see, button, errors } = await start({ mine: inOne({ asking }) });
+      const field = page.getByRole('textbox', { name: 'The two numbers' });
+      await open();
+      await page.evaluate(() => { window.holds['myId.enter'] = new Promise((done) => { window.release = done; }); });
+      await answer('enter', late);
+      await field.fill(MINE.slice(0, 2));
+      await waitCalls('enter', 1);
+      const scan = asks({ scanned: true, kind: 'phone', entry: { group: 'scan' } });
+      await put({ asking: { ...scan, entry: { ...scan.entry, checking: true } } });
+      await page.getByRole('dialog', { name: 'A new phone wants to join' }).waitFor({ timeout: 5000 });
+      await see('Checking…');
+      assert.equal(await button('Cancel').count(), 0);
+      assert.equal(await field.isEditable(), false);
+      assert.equal(await field.inputValue(), '');
+
+      // The desk finished the committed try, but the reply to its caller is still in flight.
+      await put({ asking: scan });
+      await see('Enter its two numbers.');
+      await field.fill(MINE.slice(0, 1));
+      const before = (await calls('get')).length;
+      await page.evaluate(() => window.release());
+      await waitCalls('get', before + 1);
+      assert.equal(await field.inputValue(), MINE.slice(0, 1));
+      assert.equal(await page.locator('.my-id-ask .my-id-error').innerText(), '');
+      await field.press('End');
+      await field.press(MINE[1]);
+      await waitCalls('enter', 2);
+      assert.equal((await calls('enter'))[1].params.group, 'scan');
+      await see('New Laptop was added.');
+      assert.deepEqual(errors, []);
+    });
+  }
+
+  await t.test('the PC: the last request ends before its mismatch arrives, without a replacement', async () => {
+    const asking = asks({ entry: { group: 'typed' } });
+    const { page, open, answer, put, waitCalls, see } = await start({ mine: inOne({ asking }) });
+    await open();
+    await page.evaluate(() => { window.holds['myId.enter'] = new Promise((done) => { window.release = done; }); });
+    await answer('enter', { result: { no: 'no-match' } });
+    await page.getByRole('textbox', { name: 'The two numbers' }).fill(MINE.slice(0, 2));
+    await waitCalls('enter', 1);
+    await put({ asking: undefined });
+    await see('Checking…');
+    await page.evaluate(() => window.release());
+    await see('That did not match. Tap New numbers on the new device.');
+  });
+
+  await t.test('the PC: reopening during a committed try offers neither Cancel nor Decline', async () => {
+    const asking = asks({ entry: { group: 'typed', checking: true } });
+    const { button, open, see } = await start({ phone: false, mine: inOne({ asking }) });
+    await open();
+    await see('Checking…');
+    assert.equal(await button('Cancel').count(), 0);
+    assert.equal(await button('Decline').isDisabled(), true);
   });
 
   await both('a request opens by itself once: over the QR code, from a notice; it goes when it was answered elsewhere', async (phone, at) => {
