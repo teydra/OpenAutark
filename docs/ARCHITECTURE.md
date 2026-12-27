@@ -3248,7 +3248,9 @@ Remote-PC", "auch am Handy"):
   pane menu); an offline PC shows one calm line and is tried again every 5 s, and taps while this device is offline are
   dropped, not replayed. The picture takes the keyboard only on a click (`BrowserSurface` `autoFocus={false}`), and the
   pane's tab shortcuts stay the app's. A page's alert/confirm travels in the state (`dialog`) and is answered from the
-  viewer (`side.nav {dialog: accept|dismiss}` → `Page.handleJavaScriptDialog`); input meanwhile is refused at once. A
+  viewer (`side.nav {dialog: accept|dismiss}` → `Page.handleJavaScriptDialog`); input meanwhile is refused at once.
+  `side.input`, `side.nav` and `tabs.set` are the person's: an agent's session is refused (`personsTabs`), so it cannot
+  steer or close their tabs around the browser tool's own checks. A
   tab whose window on its PC is minimized or hidden moves to the off-screen host so it keeps painting
   (`workspace-shown.ts` `painted`); watching is no agent use, and the page leaves the host when the cast ends unless an
   agent used it lately. **Viewer-sized page** (B-081): every `side.pull` names the viewer's picture box (`view`, whole
