@@ -35,21 +35,18 @@ import { awaitRetakes, retakeOf } from '../voice/retake.ts';
 import type { CallLog } from './call-log.ts';
 import { unseen } from './call-row.ts';
 import { writeWithDuration } from './recording-duration.ts';
-import { append, blank, load, SOUND, trackFile, type Count, type Line, type Recording, type Start, type Turn } from './recording-log.ts';
+import { append, blank, load, SOUND, type Count, type Line, type Recording, type Start, type Turn } from './recording-log.ts';
 import { keepRecording } from './recording-media.ts';
 import { saidIn } from './recording-said.ts';
 import { PENDING, summarise, type Said } from './recording-summary.ts';
+import { fit, SOUND_MAX, storeTracks, writeTrack } from './recording-tracks.ts';
 import { BROKE_OFF, clock, day, ended, lasted, mustShow, naming, plain, transcriptHead, two, whose, type Why } from './recording-text.ts';
 import { flat } from './voice-text.ts';
 
 /** No recording starts, and a running one ends, with less free than this: what is there can still be stored and sent. */
 export const ROOM_MIN = 300 * 1024 * 1024;
-/** Under the file store's limit for one file; about eight hours. */
-const SOUND_MAX = 90 * 1024 * 1024;
 /** So often the sound is on the disk again while it is brought into the chat: its copy, the file store's and the media folder's. */
 const COPIES = 3;
-/** Stays free beside the two copies of a speaker's own file, so that the message itself can still be written. */
-const TRACK_SPARE = 100 * 1024 * 1024;
 /** The window sends every few seconds; after this long without anything it is gone. */
 export const QUIET_END_MS = 20_000;
 const SIGN_WAIT_MS = 10_000;
@@ -73,14 +70,6 @@ export interface RecordingsOptions {
   open: ChatOpener;
   /** Free bytes on the disk of a folder, undefined when unknown. */
   free(dir: string): Promise<number | undefined>;
-}
-
-const CUT = { long: 'it reached its largest size', disk: 'the disk was almost full', link: 'not all of it arrived here' } as const;
-/** As much of `text` as fits into `bytes` of a file name (Linux takes 255). */
-function fit(text: string, bytes: number): string {
-  let out = '';
-  for (const char of text) { if (Buffer.byteLength(out + char) > bytes) break; out += char; }
-  return out.trim();
 }
 
 export class Recordings {
@@ -141,7 +130,8 @@ export class Recordings {
     if (track) {
       let count = rec.trackPieces.get(track.n);
       if (!count) rec.trackPieces.set(track.n, count = {});
-      return this.write(rec, count, piece, () => this.ownSound(rec, track, data));
+      const to = { services: this.s, full: (dir: string, bytes: number) => this.full(dir, bytes), jot: (one: Recording, line: Line) => this.jot(one, line) };
+      return this.write(rec, count, piece, () => writeTrack(to, rec, track, data));
     }
     return this.write(rec, rec, piece, async () => {
       await appendFile(path.join(rec.dir, SOUND), data);
@@ -218,31 +208,6 @@ export class Recordings {
 
   /** `bytes`: the sound kept so far; bringing it into the chat and the media folder copies it, so that much room stays free. */
   private async full(dir: string, bytes = 0): Promise<boolean> { const free = await this.options.free(dir); return free !== undefined && free < ROOM_MIN + COPIES * bytes; }
-
-  /** A speaker's own file. It gives way before the mix does: what goes wrong here cuts this file and nothing else. */
-  private async ownSound(rec: Recording, track: { n: number; name: string; at: number }, data: Uint8Array): Promise<void> {
-    rec.lastAt = this.s.clock.now();
-    let own = rec.tracks.get(track.n);
-    if (own?.cut) return;
-    const kept = [...rec.tracks.values()].reduce((sum, one) => sum + one.bytes, rec.bytes);
-    try {
-      if (!own) {
-        await append(rec, { track: track.n, name: plain(track.name) || 'Someone', at: Math.max(0, track.at) });
-        own = rec.tracks.get(track.n)!;
-      }
-      if (own.bytes >= SOUND_MAX) await this.jot(rec, { cutTrack: track.n, cut: 'long' });
-      else if (await this.full(rec.dir, kept + data.byteLength)) await this.jot(rec, { cutTrack: track.n, cut: 'disk' });
-      else {
-        await appendFile(trackFile(rec.dir, track.n), data);
-        own.bytes += data.byteLength;
-        own.lastAt = this.s.clock.now();
-      }
-    } catch (error) {
-      this.s.log.warn('call recording track could not be written', { recording: rec.start.id, track: track.n, error: String(error) });
-      // Also when its first line failed: a file without its first piece would not play, so it takes no more.
-      if (rec.tracks.has(track.n)) await this.jot(rec, { cutTrack: track.n, cut: 'disk' });
-    }
-  }
 
   private wait(ms: number, waits = this.waits): Promise<void> {
     if (this.stopped) return Promise.resolve();
@@ -439,34 +404,9 @@ export class Recordings {
       await rm(named, { force: true }).catch(() => undefined); // stored: the room is for what follows
     }
     if (words) attachments.push(toAttachment(await this.s.files.put(Buffer.from(transcript, 'utf8'), `${name} transcript.md`, 'text/markdown')));
-    // Each speaker's own file comes last, and one that cannot be stored is named: it never keeps the mix from the chat.
-    const tracks: string[] = [], lacking: string[] = [];
-    for (const track of rec.tracks.values()) {
-      if (track.cut) lacking.push(`${track.name}'s own track ends early: ${CUT[track.cut]}.`);
-      if (!track.bytes) continue;
-      // Its two copies (the named one, the store's) never take the room the message needs.
-      const free = await this.options.free(rec.dir);
-      if (free !== undefined && free < TRACK_SPARE + 2 * track.bytes) { lacking.push(`${track.name}'s own track could not be stored: the disk is almost full.`); continue; }
-      const who = fit(track.name.replace(/[^\p{L}\p{N} _-]+/gu, ' ').replace(/\s+/g, ' ').trim(), 60) || 'Someone', from = Math.floor(track.at / 1000);
-      // Its number keeps two of one name apart; `from` is where it goes on the timeline of the mix.
-      const own = path.join(rec.dir, `${name} - track ${track.n} ${who} from ${two(Math.floor(from / 60))}m${two(from % 60)}s.webm`);
-      // It lasts as long as its sound came: someone who left early has a short file.
-      const durationMs = Math.max(0, Math.min(rec.end!.at, track.lastAt) - startedAt - track.at), source = trackFile(rec.dir, track.n);
-      try {
-        if (!(await writeWithDuration(source, own, durationMs))) await copyFile(source, own);
-        const stored = await this.s.files.putPath(own, 'audio/webm');
-        attachments.push({ ...toAttachment(stored), name: path.basename(own), mime: 'audio/webm', durationMs }); // the same bytes stored before keep their old name
-        tracks.push(stored.id);
-      } catch (error) {
-        this.s.log.warn('call recording track not stored', { recording: id, track: track.n, error: String(error) });
-        lacking.push(`${track.name}'s own track could not be stored.`);
-      } finally {
-        await rm(own, { force: true }).catch(() => undefined);
-      }
-    }
-    if (rec.unsentTrack) lacking.push('At least one speaker\'s own track never arrived.');
-    // Only a Stop waits for their last pieces.
-    if (rec.end!.why !== 'stopped' && rec.tracks.size) lacking.push('The speakers\' own tracks may end earlier than the recording.');
+    // Each speaker's own file comes last: it never keeps the mix from the chat.
+    const { attachments: own, tracks, lacking } = await storeTracks(this.s, this.options.free, rec, name);
+    attachments.push(...own);
     const body = [
       `**Recording of this meeting** · ${day(startedAt)} · ${lasted(long)}`,
       ...(names.length ? [`Spoke: ${names.join(', ')}`] : []),

@@ -24,6 +24,7 @@
 import type { Message } from './chat.ts';
 import type { CallLiveState, CallScope, CallSummary, RingAlert, VoiceEngineId, VoiceEngineOffer, VoiceTransport } from './call-live.ts';
 import { pictureAgent } from './picture-leg.ts';
+import './call-record-methods.ts'; // the calls.record* methods
 
 /**
  * The device a call runs on: its key ('pc' for this PC's window, else the paired device id) and its label. `personId`: the
@@ -399,22 +400,6 @@ declare module '../api/methods.ts' {
     };
     /** This device leaves its call; the call ends with the last device in it (its row gets endedAt). */
     'calls.end': { params: { callId: string; /** The stay that is over (calls.start); a newer one stays in. */ stay?: string; /** Nobody hung up (7.1.13): this device's start failed, so it goes out as one whose connection closed; other people's call goes on. */ dropped?: true }; result: { ok: true } };
-    /**
-     * C38: this page shows when a meeting is recorded. It says so first on every connection; a page that does not (an app
-     * from before recording) counts as one whose person cannot see it, and then nothing is recorded.
-     */
-    'calls.showsRecording': { params: void; result: { ok: true } };
-    /** C38: this PC records the call it is in; answers once everyone in it can see that. `wish`: what the summary should hold. */
-    'calls.recordStart': { params: { conversationId: string; callId: string; wish?: string }; result: { id: string; numbered?: true; /** This PC also takes a file per speaker. */ tracks?: true } };
-    /**
-     * Mixed sound (base64). If numbered: piece counts from 1 across both sound and speech, so a lost answer costs no sound.
-     * With `track`: of one speaker's own file, which began `at` ms into the recording; each such file counts its own pieces.
-     */
-    'calls.recordAudio': { params: { id: string; piece?: number; data: string; track?: { n: number; name: string; at: number } }; result: { ok: true } };
-    /** The next sound of one person's turn (base64, 16 kHz PCM16), `at` ms into the recording; `done` closes the turn. */
-    'calls.recordSpeech': { params: { id: string; piece?: number; turn: number; name: string; at: number; data?: string; done?: boolean }; result: { ok: true } };
-    /** The recording ends; its sound, transcript and summary come into the call's chat. */
-    'calls.recordStop': { params: { id: string; durationMs?: number; short?: number[] }; result: { ok: true } };
     /** B-081: the person says no to a ringing call (any device): the row ends declined and the agent hears it. */
     'calls.decline': { params: { callId: string }; result: { ok: true } };
     /** B-081: the ringing and running calls (also pushed as the event calls.live on topic chats). */
