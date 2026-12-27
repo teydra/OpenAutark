@@ -16,6 +16,9 @@ export function mayJoinOutside(settings: Pick<ConversationSettings, 'outsideAgen
 /** The url a stored or named link opens, the same for both (null: no meeting link). */
 export const meetingUrlOf = (link: string): string | null => seatLink(outsideLinkOf(link) ?? link)?.url ?? null;
 
+/** The query names that can tell two rooms apart; a language, tracking or key value never does. */
+const ROOM_KEY = /^(room|r|id|m|meeting|meetingid|roomid|conf|code|channel)$/i;
+
 /**
  * Do both addresses open the same room? The same room has many spellings, so letter case, percent codes, extra slashes
  * and whatever the asked address adds or leaves out (query, fragment) do not tell them apart. In doubt it is the same
@@ -32,7 +35,7 @@ function sameRoom(link: string, url: string): boolean {
     return plain.replace(/\/{2,}/g, '/').replace(/\/+$/, '').toLowerCase();
   };
   return !!asked && asked.hostname === room.hostname && path(asked) === path(room)
-    && (own.service !== 'web' || [...room.searchParams].every(([key, value]) => (asked.searchParams.get(key) ?? value) === value))
+    && (own.service !== 'web' || [...room.searchParams].every(([key, value]) => !ROOM_KEY.test(key) || (asked.searchParams.get(key) ?? value).toLowerCase() === value.toLowerCase()))
     && (!/^#[!/]/.test(room.hash) || asked.hash.toLowerCase().startsWith(room.hash.toLowerCase())); // a page that routes by fragment
 }
 

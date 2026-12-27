@@ -17,6 +17,8 @@ test('another meeting page is closed too, however its room is spelled', () => {
   assert.equal(closedBy(byQuery, meetingUrlOf('https://talk.example.org/r?x=1&room=abc')!, 'a2')?.id, 'm2');
   assert.equal(closedBy(byQuery, meetingUrlOf('https://talk.example.org/r?room=def')!, 'a2'), undefined);
   assert.equal(closedBy(byQuery, meetingUrlOf('https://talk.example.org/r')!, 'a2')?.id, 'm2', 'a left-out part still closes');
+  const byLang = [{ id: 'm3', settings: { ...settings, outsideLink: 'https://talk.example.org/BoardRoom?lang=en' } }];
+  assert.equal(closedBy(byLang, meetingUrlOf('https://talk.example.org/BoardRoom?lang=de&utm_source=x')!, 'a2')?.id, 'm3', 'a language or tracking value is not another room');
 });
 
 test('no list lets every agent join; a list only those on it', () => {
