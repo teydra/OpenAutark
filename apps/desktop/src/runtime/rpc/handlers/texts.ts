@@ -14,8 +14,8 @@ const value = (o: Record<string, unknown>) => (o.text === null ? null : text(o, 
 export function register(table: HandlerTable): void {
   table.add('texts.setCompany', { agent: 'setup', secure: true, params: {
     type: 'object',
-    description: 'Writes the company page (id "company-how"), or a copy of "how" or "language" that stands from before; text null removes it, so Autark\'s text stands again.',
-    properties: { id: { type: 'string', enum: ['how', 'company-how', 'language'] }, text: { type: ['string', 'null'] } },
+    description: 'Writes the company instructions template (id "instructions"), the company page (id "company-how"), or a copy of "how" or "language" that stands from before; text null removes it, so Autark\'s text stands again.',
+    properties: { id: { type: 'string', enum: ['instructions', 'how', 'company-how', 'language'] }, text: { type: ['string', 'null'] } },
     additionalProperties: false,
   } }, (params, ctx) => {
     const o = input(params);
