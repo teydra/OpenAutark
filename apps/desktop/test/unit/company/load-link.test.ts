@@ -17,32 +17,37 @@ const signer = (key: string) => {
   return (data: Uint8Array) => sign(null, data, priv);
 };
 
+async function asks(body: Load) {
+  const world = new World({ realNumbers: true });
+  const desk = await world.add('Desk', 'http://127.0.0.1:7011');
+  const company = desk.company.keys.pub()!;
+  const { person, holder, device, ref, n } = body;
+  const signPerson = (bytes: Uint8Array) => signer('person')(bytes).toString('base64url');
+  const half = halfTie({ publicKey: Buffer.from(device, 'base64url'), sign: signer('device') }, company, person, ref);
+  const tie = finishTie(half, signPerson)!;
+  const ask = signLoad({ ...body, company, tie }, signPerson);
+  const list: Entries = [
+    { t: 'open', root: 'test', key: holder, yes: '', sig: '' },
+    { t: 'add', root: 'test', key: person, by: holder, join: '', yes: '', sig: '' },
+  ];
+  const state: { claim(): boolean; undo?: () => void } = { claim: () => false };
+  const here: AtHome = {
+    request: { ask, n, peer: person },
+    read: () => ({ company, me: holder, list, claim: state.claim(), ties: [] }),
+    undoIfRemoved: (row, remove) => {
+      assert.equal(place()?.n, row.n);
+      assert.equal(row.ref, ref);
+      state.undo = remove;
+      return 'test';
+    },
+  };
+  const place = () => desk.numbers.deviceByKey(device);
+  return { desk, here, state, place, device };
+}
+
 for (const { body } of examples.loads as { body: Load }[]) {
-  for (const late of [false, true]) test(body.kind + (late ? ': revoked just after the write' : ': one place before the grant, the same place on retry, revoked before the write or removed afterwards'), async () => {
-    const world = new World({ realNumbers: true });
-    const desk = await world.add('Desk', 'http://127.0.0.1:7011');
-    const company = desk.company.keys.pub()!;
-    const { person, holder, device, ref, n } = body;
-    const signPerson = (bytes: Uint8Array) => signer('person')(bytes).toString('base64url');
-    const half = halfTie({ publicKey: Buffer.from(device, 'base64url'), sign: signer('device') }, company, person, ref);
-    const tie = finishTie(half, signPerson)!;
-    const ask = signLoad({ ...body, company, tie }, signPerson);
-    const list: Entries = [
-      { t: 'open', root: 'test', key: holder, yes: '', sig: '' },
-      { t: 'add', root: 'test', key: person, by: holder, join: '', yes: '', sig: '' },
-    ];
-    let claim = false;
-    let undo: (() => void) | undefined;
-    const here: AtHome = {
-      request: { ask, n, peer: person },
-      read: () => ({ company, me: holder, list, claim: claim || (late && !!desk.numbers.deviceByKey(device)), ties: [] }),
-      undoIfRemoved: (row, remove) => {
-        assert.equal(desk.numbers.deviceByKey(device)?.n, row.n);
-        assert.equal(row.ref, ref);
-        undo = remove;
-        return 'test';
-      },
-    };
+  test(body.kind + ': one place before the grant, the same place on retry, revoked before the write or removed afterwards', async () => {
+    const { desk, here, state, place, device } = await asks(body);
     desk.findable = false;
     desk.off = true;
     const notNow = await desk.remote.handOver(here);
@@ -50,25 +55,65 @@ for (const { body } of examples.loads as { body: Load }[]) {
     desk.off = false;
     const noRoom = await desk.remote.handOver({ ...here, request: { ...here.request, full: true } });
     assert.ok('reason' in noRoom && noRoom.reason === 'accept' && noRoom.code, 'the ordinary join stays open');
-    assert.ok(!desk.numbers.deviceByKey(device), 'no place that nobody could remember');
+    assert.ok(!place(), 'no place that nobody could remember');
     const stopped = desk.remote.handOver(here);
-    claim = true; // acceptDevice awaits the open key
-    await assert.rejects(stopped);
-    assert.ok(!desk.numbers.deviceByKey(device));
-    claim = false;
-    if (late) {
-      await assert.rejects(desk.remote.handOver(here), /ended after adding/);
-      assert.ok(desk.numbers.deviceByKey(device)?.removedAt !== undefined);
-      return;
-    }
+    state.claim = () => true; // acceptDevice awaits the open key
+    assert.deepEqual(await stopped, { reason: 'claim' }, 'nothing is written, so it is a clear no');
+    assert.ok(!place());
+    state.claim = () => false;
     const first = await desk.remote.handOver(here);
-    assert.ok('grant' in first && first.undo && undo);
+    assert.ok('grant' in first && first.undo && state.undo);
     const again = await desk.remote.handOver(here);
     assert.ok('grant' in again && !again.undo);
     assert.equal(desk.numbers.devices().filter((d) => d.key === device).length, 1);
-    undo();
+    state.undo();
     const removed = await desk.remote.handOver(here);
     assert.ok('reason' in removed && removed.reason === 'removed');
+  });
+
+  test(body.kind + ': revoked just after the write: it is taken back and says so, or nobody can say', async (t) => {
+    const { desk, here, state, place } = await asks(body);
+    state.claim = () => !!place();
+    const stuck = t.mock.method(desk.company, 'remove', () => { throw new Error('database is locked'); });
+    await assert.rejects(desk.remote.handOver(here), (error: { code?: string; message: string }) => error.code !== 'forbidden' && /ended after adding/.test(error.message));
+    assert.ok(place() && place()!.removedAt === undefined, 'it stands');
+    stuck.mock.restore();
+    const other = await asks(body);
+    other.state.claim = () => !!other.place();
+    await assert.rejects(other.desk.remote.handOver(other.here), { code: 'forbidden', message: /ended after adding/ });
+    assert.ok(other.place()?.removedAt !== undefined);
+  });
+
+  test(body.kind + ': the Company ID changes after the write, and the place can still be taken back, once', async () => {
+    const { desk, here, state, place } = await asks(body);
+    await desk.remote.handOver(here);
+    await desk.company.newCompanyId();
+    assert.equal(place()?.removedAt, undefined);
+    state.undo!();
+    const { removedAt } = place()!;
+    assert.ok(removedAt !== undefined);
+    desk.clock.advance(1000);
+    state.undo!();
+    assert.equal(place()!.removedAt, removedAt, 'asked twice, done once');
+  });
+
+  test(body.kind + ': the write fails: half a place is no clear no, and without any the asker may go on', async () => {
+    const { desk, here, place, device } = await asks(body);
+    const stored = () => desk.repo.list().some(({ publicKey }) => publicKey === device);
+    desk.db.run("CREATE TRIGGER full BEFORE INSERT ON devices BEGIN SELECT RAISE(ABORT, 'disk full'); END");
+    assert.deepEqual(await desk.remote.handOver(here), { reason: 'busy' });
+    assert.deepEqual([place(), stored()], [undefined, false]);
+    desk.db.run('DROP TRIGGER full');
+    desk.db.run("CREATE TRIGGER half BEFORE UPDATE OF n ON devices BEGIN SELECT RAISE(ABORT, 'disk full'); END");
+    await assert.rejects(desk.remote.handOver(here), (error: { code?: string }) => error.code !== 'forbidden');
+    assert.deepEqual([place(), stored()], [undefined, true]);
+  });
+
+  test(body.kind + ': a company that is closing writes nothing and says so', async () => {
+    const { desk, here, place } = await asks(body);
+    desk.remote.stop();
+    assert.deepEqual(await desk.remote.handOver(here), { reason: 'gone' });
+    assert.ok(!place());
   });
 }
 
@@ -89,7 +134,7 @@ test('the ticket fits just this company, once, and only while wanted', () => {
   assert.throws(() => one.take(stale, 'company-2'));
 });
 
-test('a ticket to undo is used up only once it is done: a refusal, a wrong company or a failure leaves it', () => {
+test('a ticket to undo works until its time ends: also after a refusal, a wrong company, a failure or an answer that got lost', () => {
   const one = new Tickets<number>();
   const ran: number[] = [];
   let allowed = false;
@@ -101,6 +146,8 @@ test('a ticket to undo is used up only once it is done: a refusal, a wrong compa
   assert.throws(() => one.use(ticket, 'company-2', () => { throw new Error('busy'); }), /busy/);
   assert.deepEqual(ran, []);
   use();
+  use();
+  assert.deepEqual(ran, [5, 5]);
+  one.forget(ticket);
   assert.throws(() => use());
-  assert.deepEqual(ran, [5]);
 });

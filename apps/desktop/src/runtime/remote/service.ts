@@ -229,7 +229,7 @@ export class RemoteService {
 
   /** A ticket redeemed by this company, not a request made by typing a code. */
   handOver(home: AtHome) {
-    if (this.stopped) throw new WorkforceError('unavailable', 'This company is closing.');
+    if (this.stopped) return Promise.resolve({ reason: 'gone' as const }); // nothing is written: the device may ask another one
     return giveLoad(this.deps, home, this.self(), (accepted) => this.link(accepted));
   }
 

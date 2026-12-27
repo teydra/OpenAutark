@@ -155,9 +155,9 @@ export type MyIdEntered =
 /** A company on another own device, as the menu shows it. No device key, folder or company code. `on`: the device asked first, `also`: the others that have it. */
 export interface MyCompany { load?: import('./remote.ts').Offer['load']; adding?: number; key: string; name: string; icon?: string; on: string; also?: string[]; off?: true }
 
-/** `unconfirmed`: the pass was given, and the device has not said yet that the company arrived. */
+/** `key`: a short hash of the company's key, it tells two of one name apart. `unconfirmed`: the pass was given, and the device has not said yet that the company arrived. */
 export interface MyLoad {
-  id: string; holder: string; person: string; at: number;
+  id: string; holder: string; person: string; at: number; key: string;
   company: string; name: string; on: string; silent: string[]; agent?: string; unconfirmed?: true;
 }
 export interface MyLoadNo {

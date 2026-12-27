@@ -2,6 +2,7 @@
 // Owns: the holder's two ends of the ticket, reminders and the lifetime of a load. Never: joins by code.
 
 import { createHash } from 'node:crypto';
+import type { WorkforceError } from '../../../shared/errors.ts';
 import { UNNAMED_COMPANY } from '../../../shared/model/companies.ts';
 import type { MyLoads } from '../../../shared/model/my-id.ts';
 import { standingOf } from '../../../shared/person/index.ts';
@@ -10,7 +11,7 @@ import { startCompany } from '../../remote/follow-lock.ts';
 import type { Request } from '../../remote/give-load.ts';
 import type { No } from '../../remote/load-check.ts';
 import type { RemoteService } from '../../remote/service.ts';
-import { callCompany, companyFolder, companyAnswers } from '../../root/companies.ts';
+import { callCompany, companyFolder, companyAnswers, notThere } from '../../root/companies.ts';
 import { companiesOfUser } from '../../root/local-users.ts';
 import { FRESH_MS, type OwnDevices } from '../own-devices.ts';
 import { onlyAPress, type Press } from '../own-screen.ts';
@@ -18,7 +19,7 @@ import type { MyIdService } from '../service.ts';
 import type { PersonStore } from '../store.ts';
 import { loadText, type Load } from './ask.ts';
 import type { Claims } from './claims.ts';
-import { Hand, type Given, type Handed } from './hand.ts';
+import { Hand, type Given, type Handed, type Place } from './hand.ts';
 import type { Loads } from './loads.ts';
 import { belongs, currentHere, loadingHere, type App } from './rows.ts';
 import type { PersonCompanies } from './start.ts';
@@ -38,8 +39,11 @@ interface Home {
 
 const UNDO_MS = 90_000;
 const shown = (text: string | undefined, none: string): string => text?.trim().slice(0, 80) || none;
+const short = (text: string): string => createHash('sha256').update(text).digest('base64url').slice(0, 22);
 /** The asker picks its request id, so the notice takes its own from all that was signed: an id used again hides no add. */
-const noticeId = (load: Load): string => createHash('sha256').update(loadText(load)).digest('base64url').slice(0, 22);
+const noticeId = (load: Load): string => short(loadText(load));
+/** The call reached no company, or the company refused it: only before it writes a place, or once it took that back (give-load.ts). */
+const wroteNone = (error: unknown): boolean => notThere(error) || (error as WorkforceError | undefined)?.code === 'forbidden';
 
 export class LoadHolder {
   readonly #home: Home;
@@ -60,11 +64,12 @@ export class LoadHolder {
         if (!links) return denied();
         return links.refresh(FRESH_MS, peer, true); // only this speaker; never reuse an earlier round
       },
-      give: (load, current, full) => this.#give(load, current, full),
+      give: (load, current, full, place) => this.#give(load, current, full, place),
       reserve: (load) => companies.reserve(load.tie),
       remember: (load) => companies.remember(load.tie),
       send: (peer, kind, body) => myId.links?.send(peer, kind, body) ?? false,
       notice: (load, label, silent) => this.#notice(load, label, silent),
+      end: (load, stands) => home.loads.end(noticeId(load), stands),
       settle: (load) => home.loads.settle(noticeId(load)),
     });
     const load = own.on('load', (message) => this.#hand.hear(message));
@@ -88,7 +93,7 @@ export class LoadHolder {
     return { here, target };
   }
 
-  async #give(ask: Load, current: () => boolean, full: boolean): Promise<No | Handed> {
+  async #give(ask: Load, current: () => boolean, full: boolean, place: Place): Promise<No | Handed> {
     const { app, person, open, call = callCompany } = this.#home;
     const { here, target } = this.#find(ask.company);
     if (!here || !target || !belongs(app, person)) return { reason: 'gone' };
@@ -96,14 +101,16 @@ export class LoadHolder {
     await startCompany(dir, { runs: companyAnswers, open: () => open(id), stopping: () => !current() });
     const wanted = () => current() && belongs(app, person) && currentHere({ ...app, dataDir: dir }, person) === ask.company;
     if (!wanted()) return { reason: 'late' };
+    if (!full && !await place.begin(label)) return { reason: 'busy' }; // nothing is written yet: another device may give it
     const { ticket, taken } = this.#tickets.offer(folder, { ask, n: ask.n, peer: ask.person, ...(full ? { full } : {}) }, wanted);
     try {
-      const answer = await call(dir, 'profiles.handOver', { ticket, folder: here.folder }, { timeoutMs: 60_000 }) as No | Given;
+      const answer = await call(dir, 'profiles.handOver', { ticket, folder: here.folder }, { timeoutMs: 60_000 })
+        .catch((error: unknown) => { if (wroteNone(error)) place.none(); throw error; }) as No | Given;
       if (!answer || typeof answer !== 'object') return denied();
       if ('reason' in answer) return answer;
       if (!taken() || !answer.holder || !answer.grant || typeof answer.grant !== 'object') return denied();
       const { holder, grant, undo } = answer;
-      return { holder, grant, label, ...(undo ? { undo: () => call(dir, 'profiles.undoLoad', { ticket: undo, folder: here.folder }) } : {}) };
+      return { holder, grant, ...(undo ? { undo: () => call(dir, 'profiles.undoLoad', { ticket: undo, folder: here.folder }, { timeoutMs: 15_000 }) } : {}) };
     } finally { this.#tickets.forget(ticket); }
   }
 
@@ -133,7 +140,7 @@ export class LoadHolder {
         return { company, me, list, claim: claims.blocks(peer), ties: companies.ties(company) };
       },
       undoIfRemoved: (row, remove) => {
-        // Whether this still is that company, `remove` asks its own keys (give-load.ts): the file may be busy just now.
+        // `remove` finds the very row it wrote (give-load.ts), so nothing here asks for the company: its file may be busy just now.
         const allowed = () => {
           const { me, is, list } = store.look();
           return row.key === ask.device && is === 'in' && me === ask.holder && !!list &&
@@ -150,11 +157,11 @@ export class LoadHolder {
     const { myId, name, loads, now } = this.#home;
     const { cards } = myId.kept();
     return loads.note({
-      id: noticeId(load), holder: load.holder, person: load.person, at: now(), name: load.name,
+      id: noticeId(load), holder: load.holder, person: load.person, at: now(), key: short(load.company), name: load.name,
       company: shown(label, UNNAMED_COMPANY), on: shown(name(), 'Another device'),
       silent: silent.map((key) => shown(cards[key]?.name, 'Another device')),
       ...(load.agent ? { agent: load.agent } : {}),
-      unconfirmed: true,
+      unconfirmed: true, way: true,
     });
   }
 

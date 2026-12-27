@@ -4,7 +4,7 @@
 
 import assert from 'node:assert/strict';
 import { createPrivateKey, randomBytes, sign } from 'node:crypto';
-import { mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, readFileSync, renameSync, unlinkSync, writeFileSync } from 'node:fs';
 import { createServer, type Server } from 'node:http';
 import type { AddressInfo } from 'node:net';
 import path from 'node:path';
@@ -46,7 +46,7 @@ async function pc(t: TestContext) {
   const world = new World({ realNumbers: true });
   const companies = path.join(at.dir, '.profiles', ANNA + '.companies');
   mkdirSync(path.dirname(companies));
-  const line = { n: nonce(), list: BOTH, speaker: '', full: false, called: 'Tower' };
+  const line = { n: nonce(), list: BOTH, speaker: '', full: false, called: 'Tower', call: callCompany };
   const opened: string[] = [];
   const calls: string[] = [];
   const answers: { method: string; result: { undo?: string } }[] = [];
@@ -99,6 +99,7 @@ async function pc(t: TestContext) {
         },
         claims: { blocks: () => false, waiting: () => [], mine: () => false },
         loads: new Loads(store, Date.now, () => {}),
+        call: (...all: Parameters<typeof callCompany>) => line.call(...all),
         open: async (which: string | null) => { opened.push(String(which)); await starts.get(which)!(); await once('opened'); },
       } as never);
       const table = new HandlerTable();
@@ -128,7 +129,7 @@ async function pc(t: TestContext) {
     starts.set(id, start);
     at.close.push(stop);
     return {
-      name, dir, dev, company, sent, start,
+      name, dir, dev, company, sent, start, stop,
       hear: async (kind: string, body: unknown) => { await hears.get(kind)!({ from: person, body, ask: false }); },
       kinds: () => sent.map(({ kind }) => kind),
       places: () => dev.numbers.devices({ withRemoved: true }).filter((row) => row.key === device),
@@ -143,23 +144,30 @@ async function pc(t: TestContext) {
     return signLoad({ ...body, company, n: line.n, id, tie: finishTie(half, asPerson)! }, asPerson);
   };
   const given = () => answers.filter(({ method }) => method === 'profiles.handOver').map(({ result }) => result);
-  return { add, speak, tap, line, opened, calls, hooks, given };
+  /** Every row on the disk, also one whose hand-over is still on its way. */
+  const onDisk = (): { company: string; way?: true }[] => existsSync(companies + '.loads') ? JSON.parse(readFileSync(companies + '.loads', 'utf8')).loads : [];
+  return { add, speak, tap, line, opened, calls, hooks, given, onDisk, lock: companies + '.loads.lock' };
 }
 
 for (const body of [pcLoad, phoneLoad]) for (const where of ['the speaking company', 'a company that runs', 'a resting company']) {
   test(`${body.kind}, ${where}: one place and one notice, also when the finished tap comes again`, async (t) => {
-    const { add, speak, tap, opened, calls, given } = await pc(t);
+    const { add, speak, tap, opened, calls, given, hooks, onDisk } = await pc(t);
     const [one, two] = [await add(null, 'One'), await add('company-2', 'Two')];
     await one.start();
     if (where === 'a company that runs') await two.start();
     speak(one);
     const [target, other] = where === 'the speaking company' ? [one, two] : [two, one];
     const load = tap(body, target.company);
+    const seen: unknown[] = [];
+    const look = () => { seen.push([target.places().length, onDisk().map(({ company, way }) => [company, way]), one.notices()]); };
+    hooks.set(target.name + ' profiles.handOver', look);
+    hooks.set(target.name + ' profiles.handOver done', look);
 
     await one.hear('load', load);
     assert.deepEqual(opened, where === 'a resting company' ? ['company-2'] : []);
     assert.deepEqual(calls, [`${target.name} profiles.handOver`, 'One profiles.takeLoad']);
     assert.deepEqual(one.kinds(), ['wait', 'loaded']);
+    assert.deepEqual(seen, [0, 1].map((places) => [places, [[target.name, true]], []]), 'a crash at any moment leaves the notice on the disk');
     const [place, ...more] = target.places();
     assert.ok(place && !more.length);
     assert.deepEqual([place.kind, place.ref, place.removedAt], [body.kind, ref, undefined]);
@@ -185,14 +193,14 @@ for (const body of [pcLoad, phoneLoad]) for (const where of ['the speaking compa
 }
 
 test('another company speaks before the ticket is taken: no place, until the asker taps on the new line', async (t) => {
-  const { add, speak, tap, hooks } = await pc(t);
+  const { add, speak, tap, hooks, onDisk } = await pc(t);
   const [one, two] = [await add(null, 'One'), await add('company-2', 'Two')];
   await one.start();
   await two.start();
   speak(one);
   hooks.set('Two profiles.handOver', () => speak(two));
   await assert.rejects(one.hear('load', tap(pcLoad, two.company)), forbidden);
-  assert.deepEqual([one.kinds(), two.places()], [['wait'], []]);
+  assert.deepEqual([one.kinds(), two.places(), onDisk()], [['wait'], [], []], 'surely no place, so no notice either');
   await two.hear('load', tap(pcLoad, two.company));
   assert.deepEqual([two.kinds(), two.places().length], [['wait', 'loaded'], 1]);
 });
@@ -219,12 +227,13 @@ test('another company speaks once the place is written: it stays, and the new li
   await one.hear('load', tap(pcLoad, two.company));
   const places = two.places();
   assert.deepEqual([one.kinds(), places.length, places[0]?.removedAt], [['wait'], 1, undefined]);
+  assert.deepEqual(two.notices().map(({ company, unconfirmed }) => [company, unconfirmed]), [['Two', true]], 'the device is in, and the person hears it');
   await assert.rejects(callCompany(two.dir, 'profiles.undoLoad', { ticket: given()[0]!.undo, folder: 'first' }), forbidden);
   await two.hear('load', tap(pcLoad, two.company));
   assert.deepEqual([two.kinds(), two.places()], [['wait', 'loaded'], places]);
 });
 
-test('the asker is removed once the place is written: the place goes too, and that ticket works once', async (t) => {
+test('the asker is removed once the place is written: the place goes too, and the same ticket again changes nothing', async (t) => {
   const { add, speak, tap, line, hooks, calls, given } = await pc(t);
   const [one, two] = [await add(null, 'One'), await add('company-2', 'Two')];
   await one.start();
@@ -233,8 +242,77 @@ test('the asker is removed once the place is written: the place goes too, and th
   hooks.set('Two profiles.handOver done', () => { line.list = ALONE; });
   await one.hear('load', tap(pcLoad, two.company));
   assert.deepEqual([one.kinds(), calls.at(-1)], [['wait'], 'Two profiles.undoLoad']);
+  const places = two.places();
+  assert.ok(places[0]?.removedAt !== undefined);
+  assert.deepEqual(one.notices(), []);
+  await callCompany(two.dir, 'profiles.undoLoad', { ticket: given()[0]!.undo, folder: 'first' });
+  assert.deepEqual(two.places(), places);
+});
+
+test('taking the place back: the answer is lost and the Company ID changes, and the next try still ends it', async (t) => {
+  const { add, speak, tap, line, hooks, calls, onDisk } = await pc(t);
+  const [one, two] = [await add(null, 'One'), await add('company-2', 'Two')];
+  await one.start();
+  await two.start();
+  speak(one);
+  const waits: unknown[] = [];
+  line.call = (dir, method, params, options) => {
+    if (method === 'profiles.undoLoad') waits.push(options?.timeoutMs);
+    return callCompany(dir, method, params, options);
+  };
+  hooks.set('Two profiles.handOver done', () => { line.list = ALONE; });
+  hooks.set('Two profiles.undoLoad', async () => {
+    await two.dev.company.newCompanyId();
+    throw new Error('not now');
+  });
+  const lost = () => { throw new Error('the answer got lost'); };
+  hooks.set('Two profiles.undoLoad done', lost);
+  await one.hear('load', tap(pcLoad, two.company));
+  assert.deepEqual([calls.filter((call) => call === 'Two profiles.undoLoad').length, waits], [3, [15_000, 15_000, 15_000]], 'a company that hangs holds no try for ever');
   assert.ok(two.places()[0]?.removedAt !== undefined);
-  await assert.rejects(callCompany(two.dir, 'profiles.undoLoad', { ticket: given()[0]!.undo, folder: 'first' }), forbidden);
+  assert.deepEqual(onDisk(), []);
+});
+
+for (const wrote of [false, true]) test('the call to the company fails: ' + (wrote ? 'its answer got lost, so the add is known' : 'it was never reached, so nothing is said'), async (t) => {
+  const { add, speak, tap, line, hooks, onDisk } = await pc(t);
+  const [one, two] = [await add(null, 'One'), await add('company-2', 'Two')];
+  await one.start();
+  await two.start();
+  speak(one);
+  if (wrote) hooks.set('Two profiles.handOver done', () => { throw new Error('the answer got lost'); });
+  else line.call = (dir, method, ...rest) => {
+    if (method === 'profiles.handOver') two.stop();
+    return callCompany(dir, method, ...rest);
+  };
+  await assert.rejects(one.hear('load', tap(pcLoad, two.company)));
+  assert.deepEqual([one.kinds(), two.places().length], [['wait'], wrote ? 1 : 0], 'never a clear no: it can be in');
+  assert.deepEqual([one.notices().map(({ company, unconfirmed }) => [company, unconfirmed]), onDisk().length], wrote ? [[['Two', true]], 1] : [[], 0]);
+});
+
+test('the history cannot be written: the company is not even asked, and the asker may go on', async (t) => {
+  const { add, speak, tap, calls, lock } = await pc(t);
+  const [one, two] = [await add(null, 'One'), await add('company-2', 'Two')];
+  await one.start();
+  await two.start();
+  speak(one);
+  writeFileSync(lock, JSON.stringify({ pid: process.pid }));
+  await one.hear('load', tap(pcLoad, two.company));
+  assert.deepEqual([one.kinds(), one.sent[1]!.body.reason, calls, two.places()], [['wait', 'no'], 'busy', [], []]);
+  unlinkSync(lock);
+  await one.hear('load', tap(pcLoad, two.company));
+  assert.deepEqual([one.kinds().at(-1), one.notices().length], ['loaded', 1]);
+});
+
+test('two companies of one name are two in the history, and the same one keeps its key', async (t) => {
+  const { add, speak, tap } = await pc(t);
+  const [one, two, twin] = [await add(null, 'One'), await add('company-2', 'Two'), await add('company-3', 'Three')];
+  writeFileSync(path.join(twin.dir, 'settings.json'), JSON.stringify({ profile: { name: 'Anna', company: 'Two' } }));
+  for (const company of [one, two, twin]) await company.start();
+  speak(one);
+  for (const target of [two, twin, two]) await one.hear('load', tap(pcLoad, target.company));
+  const [again, other, first] = one.notices();
+  assert.deepEqual([again, other, first].map((notice) => notice?.company), ['Two', 'Two', 'Two']);
+  assert.deepEqual([again!.key === first!.key, other!.key === first!.key, first!.key === two.company], [true, false, false]);
 });
 
 for (const removed of [false, true]) test('the company cannot be read once it has answered: ' + (removed ? 'a removal still takes the place back' : 'the add is known all the same'), async (t) => {
@@ -294,7 +372,7 @@ for (const again of ['another', 'the same']) test(`a request id used again on a 
 });
 
 test('no room here for one more device: the company that runs writes no place and says how to join instead', async (t) => {
-  const { add, speak, tap, line, given } = await pc(t);
+  const { add, speak, tap, line, given, onDisk } = await pc(t);
   const [one, two] = [await add(null, 'One'), await add('company-2', 'Two')];
   await one.start();
   await two.start();
@@ -304,20 +382,21 @@ test('no room here for one more device: the company that runs writes no place an
   assert.deepEqual([one.kinds(), two.places(), given()[0]!.undo], [['wait', 'no'], [], undefined]);
   assert.equal(one.sent[1]!.body.reason, 'accept');
   assert.ok(one.sent[1]!.body.code, 'the ordinary join stays open');
+  assert.deepEqual(onDisk(), []);
   line.full = false;
   await one.hear('load', tap(pcLoad, two.company));
   assert.deepEqual([one.kinds().at(-1), two.places().length], ['loaded', 1]);
 });
 
 test('a restart of the speaking company ends its tickets; one of the company itself keeps the place', async (t) => {
-  const { add, speak, tap, hooks } = await pc(t);
+  const { add, speak, tap, hooks, onDisk } = await pc(t);
   const [one, two] = [await add(null, 'One'), await add('company-2', 'Two')];
   await one.start();
   await two.start();
   speak(one);
   hooks.set('Two profiles.handOver', async () => { await one.start(); speak(one); });
   await assert.rejects(one.hear('load', tap(pcLoad, two.company)), forbidden);
-  assert.deepEqual([one.kinds(), two.places()], [['wait'], []]);
+  assert.deepEqual([one.kinds(), two.places(), onDisk()], [['wait'], [], []]);
   await one.hear('load', tap(pcLoad, two.company));
   const places = two.places();
   assert.deepEqual([one.kinds(), places.length], [['wait', 'wait', 'loaded'], 1]);

@@ -9,8 +9,10 @@ import { askOk, type Load } from './ask.ts';
 
 /** The answer of the company itself. `undo` is its ticket. */
 export interface Given extends PcGrant { undo?: string }
-/** `label` and `undo` were settled before the place was written: afterwards the company may not be readable for a moment. */
-export interface Handed extends PcGrant { label: string; undo?(): Promise<unknown> }
+/** `undo` was settled before the place was written: afterwards the company may not be readable for a moment. */
+export interface Handed extends PcGrant { undo?(): Promise<unknown> }
+/** Around the company's answer: `begin` right before it can write a place, `none` once it surely wrote none. */
+export interface Place { begin(label: string): Promise<boolean>; none(): void }
 export interface HandDeps {
   timers: Timers;
   me(): string | undefined;
@@ -19,12 +21,14 @@ export interface HandDeps {
   claim(peer: string): boolean;
   fresh(peer: string): Promise<News>;
   /** `full`: this device cannot remember one more tie, so the company writes no place and says how else to get in. */
-  give(load: Load, current: () => boolean, full: boolean): Promise<No | Handed>;
+  give(load: Load, current: () => boolean, full: boolean, place: Place): Promise<No | Handed>;
   /** Undefined: no room. Otherwise it is kept until released. */
   reserve(load: Load): (() => void) | undefined;
   remember(load: Load): boolean;
-  /** Written before the pass goes out, as unconfirmed. False: it does not stand on the disk. */
+  /** Written before the company can add the device, as unconfirmed and not said yet. False: it does not stand on the disk. */
   notice(load: Load, label: string, silent: string[]): boolean;
+  /** Whether that notice `stands` and is said, or goes. False: not now. */
+  end(load: Load, stands: boolean): boolean;
   /** The receipt: the notice of exactly this load is confirmed. False: not now. */
   settle(load: Load): boolean;
   send(peer: string, kind: string, body: object): boolean;
@@ -44,14 +48,20 @@ export class Hand {
   constructor(deps: HandDeps) { this.#deps = deps; }
   stop(): void { this.#closed = true; this.#seen.clear(); }
 
+  #pause(): Promise<void> { return new Promise((resume) => { this.#deps.timers.set(resume, 300); }); }
+  async #tries(step: () => boolean): Promise<boolean> {
+    for (let left = TRIES; !step(); await this.#pause()) if (!--left || this.#closed) return false;
+    return true;
+  }
+
   /** Queued on a line does not mean applied. Only the asker, still on that line, can confirm it. */
-  taken({ from, body, ask }: Told): void {
+  async taken({ from, body, ask }: Told): Promise<void> {
     const sent = this.#seen.get(from)?.sent;
     const id = (body as { id?: unknown } | null)?.id;
     const load = ask || typeof id !== 'string' ? undefined : sent?.get(id);
     const d = this.#deps;
     if (!load || !d.trusts(from) || d.me() !== load.holder || d.nonce(from) !== load.n || d.claim(from)) return;
-    if (d.settle(load)) sent!.delete(load.id); // otherwise the next receipt does it: the asker sends a few
+    if (await this.#tries(() => d.settle(load))) sent!.delete(load.id); // the receipt may be the only one that comes
   }
 
   async hear({ from, body, ask }: Told): Promise<void> {
@@ -69,13 +79,7 @@ export class Hand {
       const { reason, code, above, at }: No = d.claim(from) ? { reason: 'claim' } : why;
       return d.send(from, 'no', { id, reason, code, above, at });
     };
-    const pause = () => new Promise<void>((resume) => d.timers.set(resume, 300));
-    const reply = async (why: No) => {
-      for (let attempt = 0; attempt < TRIES; attempt++) {
-        if (no(why)) return;
-        await pause();
-      }
-    };
+    const reply = (why: No) => this.#tries(() => no(why));
     const other = this.#busy.get(from);
     if (other) {
       // An identical message is already waiting for this answer. No second ticket, no second grant.
@@ -97,6 +101,16 @@ export class Hand {
     const done = d.hold();
     let timer: ReturnType<Timers['set']> | undefined;
     let release: (() => void) | undefined;
+    // On disk before the place is written: a crash, a lost line or a silent asker must not hide who got the company.
+    let open = false, stands = false;
+    let silent: string[] = [];
+    const place: Place = {
+      begin: async (label) => {
+        open = true;
+        return stands = await this.#tries(() => d.notice(load, label, silent));
+      },
+      none: () => { stands = false; },
+    };
     const wait = () => {
       if (!current()) return;
       d.send(from, 'wait', { id });
@@ -104,44 +118,38 @@ export class Hand {
     };
     try {
       wait();
-      const { silent } = await d.fresh(from);
+      ({ silent } = await d.fresh(from));
       if (!current()) return;
       if (d.claim(from)) { await reply({ reason: 'claim' }); return; }
       release = d.reserve(load);
       // The ticket is taken only after the company starts, while the very same line is still wanted.
-      const answer = await d.give(load, wanted, !release);
-      if ('reason' in answer) { await reply(answer); return; }
-      let noted = false, sent = false;
+      const answer = await d.give(load, wanted, !release, place);
+      if ('reason' in answer) { stands = false; await reply(answer); return; }
+      let sent = false;
       try {
         if (!wanted() || !d.remember(load)) return;
         // A load immediately after the first snapshot and wait can meet the line's plain-message pace.
         for (let attempt = 0; attempt < TRIES; attempt++) {
           if (!wanted()) return;
-          // On disk first: a lost line, a restart or a silent asker must not hide who got the company. Never a "no" for a
-          // busy file: the place is written, and the asker must not take its key to another holder.
-          noted ||= d.notice(load, answer.label, silent);
-          if (noted && d.send(from, 'loaded', { id, grant: answer.grant, holder: answer.holder })) {
+          if (d.send(from, 'loaded', { id, grant: answer.grant, holder: answer.holder })) {
             sent = true;
             seen.sent.set(id, load);
             return;
           }
-          await pause();
+          await this.#pause();
         }
       } finally {
         // Never undo an existing link, or a retry on another live line. A broken connection alone is not a removal.
-        const { undo, label } = answer;
+        const { undo } = answer;
+        if (!undo) stands = sent;
         const out = () => !d.trusts(from) || d.claim(from);
-        for (let left = TRIES; !sent && undo && out(); await pause()) {
-          try { await undo(); break; } catch (error) {
-            if (--left) continue;
-            // The place stands and nothing takes it back any more: then the person at least reads who has it.
-            if (!noted) d.notice(load, label, silent);
-            throw error;
-          }
+        for (let left = TRIES; !sent && undo && out(); await this.#pause()) {
+          try { await undo(); stands = false; break; } catch (error) { if (!--left) throw error; }
         }
       }
     } finally {
       if (timer !== undefined) d.timers.clear(timer);
+      if (open) await this.#tries(() => d.end(load, stands)); // if all fail, the notice shows by itself after a while
       release?.();
       this.#busy.delete(from);
       done();

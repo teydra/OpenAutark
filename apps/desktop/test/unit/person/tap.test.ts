@@ -41,7 +41,7 @@ function rig(t: TestContext, replies: Reply[], named = true) {
   const events: string[] = [], asks: Load[] = [];
   const timers = new Set<() => void>();
   const state = {
-    receipts: 0, now: Date.now(), held: 0, joined: 0, offered: 2, trusted: true, blocked: false,
+    receipts: 0, now: Date.now(), held: 0, holds: 0, joined: 0, offered: 2, trusted: true, blocked: false,
     wrongFolder: false, wrongTicket: false, wrongHalf: false, stopRemoval: false, other: false,
     nonce: 'n'.repeat(22), current: '', ticket: '', full: 0, busy: 0,
     /** Runs while the answer is on its way. */
@@ -106,7 +106,7 @@ function rig(t: TestContext, replies: Reply[], named = true) {
   };
   const myId = {
     links, sign: me.signed,
-    holdLoad() { state.held++; return () => { state.held--; }; },
+    holdLoad() { state.held++; state.holds++; return () => { state.held--; }; },
     async forLoad() { if (state.blocked) throw new Error('busy'); },
     async get() { return { elsewhere: { company: null } }; },
   };
@@ -173,6 +173,14 @@ test('retry an unanswered tap at the same holder first, never offer its key afte
   assert.deepEqual(events, ['first', 'second', 'closed second', 'recycled', 'first']);
   assert.ok(asks[0].device === asks[1].device && asks[1].device !== asks[2].device, 'the first ask may still have a place');
   assert.ok(asks[0].id !== asks[1].id, 'a new request even at the same holder');
+});
+
+test('a clear no after an unanswered ask at the same holder keeps the key: the first ask may still have a place', async (t) => {
+  const { load, asks, state, mark } = rig(t, ['silent', 'busy']);
+  state.offered = 1;
+  await assert.rejects(load());
+  assert.equal((await load() as { reason?: string }).reason, 'busy');
+  assert.equal(mark().device, asks[0].device);
 });
 
 test('a device that is off is not waited for while another has the company; alone it is asked all the same', async (t) => {
@@ -288,6 +296,7 @@ for (const age of [599_999, 600_000, -1, 'stopped', 'retired', 'other user', 'ch
   if (age === 'changed') writeFollowMark(state.current, { ...old, operation: 'b'.repeat(32) });
   await new Promise<void>((done) => setImmediate(done));
   assert.equal(asks.length, age === 599_999 ? 2 : 1, 'only a current press resumes, and only once');
+  assert.equal(state.holds, age === 599_999 || age === 'changed' ? 2 : 1, 'nothing else even begins');
   if (age === 599_999) {
     assert.ok(asks[0].device === asks[1].device && asks[0].n !== asks[1].n && asks[0].id !== asks[1].id);
     assert.equal(state.joined, 1);

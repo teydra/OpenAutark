@@ -17,7 +17,7 @@ import { existsSync, mkdirSync, readdirSync, statSync } from 'node:fs';
 import { FOLLOW_FILE, claimStop, dropMark, followMarkAt, loadingOf, mayHavePlace, readMark, unfinishedJoin } from '../../host/company-loading.ts';
 import path from 'node:path';
 import type { AppInfo } from '../../shared/api/host-bridge.ts';
-import { FIRST_FOLDER, folderOf, isCompanyId, REMOVED_FILE, type CompanyEntry } from '../../shared/model/companies.ts';
+import { folderOf, isCompanyId, REMOVED_FILE, type CompanyEntry } from '../../shared/model/companies.ts';
 import { WorkforceError } from '../../shared/errors.ts';
 import type { Logger } from '../contracts.ts';
 import { parseJoiner, type JoinerInfo } from '../devices/pair-proof.ts';
@@ -73,18 +73,8 @@ export const dirOf = (app: App, entry: CompanyEntry) => companyFolder(app, entry
 export function isSibling(app: App, folder: string): boolean {
   const mine = siblings(app);
   if (!mine) return false;
-  const from = mine.others.find((entry) => entry.folder === folder) ?? home(app, folder);
+  const from = mine.others.find((entry) => entry.folder === folder);
   return !!from?.profile && from.profile.id === mine.own.profile!.id;
-}
-
-// A home is listed only in its own window. Resolve a named one, never list the other users' homes.
-function home(app: App, folder: string): CompanyEntry | undefined {
-  if (folder !== FIRST_FOLDER && !isCompanyId(folder)) return;
-  const id = folder === FIRST_FOLDER ? null : folder;
-  const dir = companyFolder(app, id);
-  if (!dir || path.resolve(dir) === path.resolve(app.dataDir) || !existsSync(path.join(dir, 'user-home.json')) ||
-      existsSync(path.join(dir, REMOVED_FILE)) || loadingOf(dir) || !ownReservation(app, id)) return;
-  return profileEntries(app, [{ id, folder, current: false, label: '' }])[0];
 }
 
 const grantOf = (reply: unknown): PcGrant => {
@@ -410,7 +400,7 @@ export async function followHere(app: App, ticket: string, issuer: string, devic
   const mark = followMarkAt(app.dataDir);
   const entries = profileEntries(app, listCompanies(app));
   const own = entries.find((entry) => entry.current);
-  const from = entries.find((entry) => !entry.current && !entry.loading && entry.folder === issuer) ?? home(app, issuer);
+  const from = entries.find((entry) => !entry.current && !entry.loading && entry.folder === issuer);
   if (!mark || !own || !from || mark.from !== issuer || (mark.person && own.profile?.id !== from.profile?.id) || !followProfile(app, from.id, own.profile?.id, from.profile?.id)) return deny();
   const proof = mark.person ? half?.(mark.key) : undefined;
   if (mark.person && !proof) return deny();

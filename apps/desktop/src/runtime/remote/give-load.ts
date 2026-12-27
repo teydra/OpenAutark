@@ -1,9 +1,11 @@
 // The company holding the keys never relies on the speaking company for membership or for permission.
 // Owns: admission for an own line, using the same store and grant as linkPc and linkPhone. Never: a code join.
 
+import { WorkforceError } from '../../shared/errors.ts';
 import type { Entries } from '../../shared/person/index.ts';
 import { mayAccept } from '../company/index.ts';
 import type { JoinerInfo } from '../devices/pair-proof.ts';
+import { DevicesRepo } from '../devices/repo.ts';
 import type { DeviceEntry } from '../numbers/types.ts';
 import type { Load } from '../person/companies/ask.ts';
 import type { Given } from '../person/companies/hand.ts';
@@ -22,6 +24,9 @@ export interface AtHome {
   undoIfRemoved(row: DeviceEntry, remove: () => void): string;
 }
 
+const ENDED = 'The request ended after adding this device.';
+
+/** An answer that is a "no" means that no place is written, and so does 'forbidden'. Any other error: one may be (holder.ts). */
 export async function giveLoad(deps: RemoteDeps, home: AtHome, holder: JoinerInfo,
   link: (accepted: Accepted) => Promise<Record<string, unknown>>): Promise<No | Given> {
   const { company } = deps;
@@ -48,11 +53,12 @@ export async function giveLoad(deps: RemoteDeps, home: AtHome, holder: JoinerInf
     if (removal && !numbers.deviceByKey(ask.device)) return { reason: 'removed', at: removal.at };
     return;
   };
-  const no = check();
-  if (no) {
+  const refuse = (no: No): No => {
     const code = ['removed', 'below', 'accept', 'rights'].includes(no.reason) && company.ids().companyId;
     return code ? { ...no, code } : no;
-  }
+  };
+  const no = check();
+  if (no) return refuse(no);
 
   const { device, kind, ref, name } = ask;
   const listed = deps.numbers()!.deviceByKey(device);
@@ -67,22 +73,33 @@ export async function giveLoad(deps: RemoteDeps, home: AtHome, holder: JoinerInf
 
   // acceptDevice awaits the key, then asks this again immediately before writing. No await to the row.
   const info: JoinerInfo = { pub: device, kind, id: ref, name, addresses: [] };
-  const grant = await link({ info, user, kind: 'personal', byHand: true,
-    wanted: () => !check() && !deps.numbers()?.deviceByKey(device) && !deps.numbers()?.deviceByRef(ref) });
+  let grant: Record<string, unknown>;
+  try {
+    grant = await link({ info, user, kind: 'personal', byHand: true,
+      wanted: () => !check() && !deps.numbers()?.deviceByKey(device) && !deps.numbers()?.deviceByRef(ref) });
+  } catch (error) {
+    const why = String((error as Error)?.message ?? error);
+    // The device is stored before it gets its number, so half a place counts, too.
+    if (!deps.numbers() || deps.numbers()!.deviceByKey(device) || new DevicesRepo(deps.db).list().some((one) => one.publicKey === device)) throw new Error(why);
+    deps.log.warn('an own device was not added', { error: why });
+    return refuse(check() ?? { reason: 'busy' });
+  }
   const row = deps.numbers()?.deviceByKey(device);
   // After a write a failure is never a clear "no": the asker cannot take this key to another holder.
   if (!row || row.user !== user || row.ref !== ref || row.kind !== kind || row.removedAt !== undefined) throw new Error('The place changed.');
   const { addedAt, n: number } = row;
+  // The row itself says that it is this one: the company's own key may have changed since (Settings › Devices, a new Company ID).
   const undo = () => {
     const still = deps.numbers()?.deviceByKey(device);
     if (still && still.user === user && still.n === number && still.addedAt === addedAt && still.ref === ref &&
-        still.removedAt === undefined && company.keys.pub() === ask.company) company.remove(device);
+        still.removedAt === undefined) company.remove(device);
   };
   // Linking may yield back to the event loop after it writes a row. Do not let a change there leave this process.
   const refused = check();
   if (refused) {
-    if (refused.reason === 'claim' || refused.reason === 'late') undo();
-    throw new Error('The request ended after adding this device.');
+    if (refused.reason !== 'claim' && refused.reason !== 'late') throw new Error(ENDED);
+    try { undo(); } catch { throw new Error(ENDED); }
+    throw new WorkforceError('forbidden', ENDED); // nothing stands any more
   }
   return { grant, holder, undo: home.undoIfRemoved(row, undo) };
 }
