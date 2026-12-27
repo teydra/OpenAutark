@@ -34,6 +34,7 @@ class Node {
   parentNode: Node | null = null;
   childNodes: Node[] = [];
   attributes: Record<string, string> = {};
+  style: Record<string, string> = {};
   namespaceURI = 'http://www.w3.org/1999/xhtml';
   localName: string;
   data: string;
