@@ -8,17 +8,31 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { DROP_GRACE_MS, LOOK_FRAME_CHARS } from '../../../src/shared/model/call-share.ts';
 import type { CallLiveState } from '../../../src/shared/model/call-live.ts';
-import { putLive } from '../../../src/ui/calls/call-live-store.ts';
+import { dropLive, putLive } from '../../../src/ui/calls/call-live-store.ts';
 import { shareStrip } from '../../../src/ui/calls/in-call-model.ts';
 import { callCut, callShare, canShare, lookFrames, stopShare, toggleShare } from '../../../src/ui/chat/call/call-view.ts';
 import { realtimeChat } from '../../../src/ui/chat/call/realtime-call.ts';
 import { lastLook, SHARE_GONE_MS, watchShare } from '../../../src/ui/chat/call/share-link.ts';
+import { recordKey } from '../../../src/ui/chat/composer/record-take.ts';
 import { rpc } from '../../../src/ui/lib/rpc.ts';
+import { negotiated, session } from '../../../src/ui/lib/session.ts';
 import { voiceSessions } from '../../../src/ui/lib/shell-state.ts';
+import { conversations } from '../../../src/ui/lib/store.ts';
 import { toasts } from '../../../src/ui/lib/toasts.ts';
 
 const CHAT = 'ch_share000001';
 const CALL = 'call_share_1';
+const chatRef = 'ref:share';
+
+function connected(t: { after(fn: () => void): void }) {
+  const before = rpc.status.peek();
+  rpc.status.value = 'open';
+  session.value = { kind: 'owner', chatRefs: true, allowedMethods: [] } as unknown as typeof session.value;
+  negotiated.value = session.value;
+  conversations.value = [{ id: CHAT, chatRef }] as typeof conversations.value;
+  putLive({ callId: CALL, conversationId: CHAT, state: 'running', seq: 1 } as CallLiveState);
+  t.after(() => { dropLive(CALL); conversations.value = []; negotiated.value = session.value = null; rpc.status.value = before; });
+}
 
 /** The characters of base64 the fake canvas gives at a JPEG quality. */
 let jpegChars = (_quality: number): number => 8;
@@ -41,7 +55,7 @@ const stream = () => {
 };
 const show = (kind: 'screen' | 'camera' = 'screen') => {
   const made = stream();
-  callShare.value = { kind, conversationId: CHAT, stream: made as unknown as MediaStream };
+  callShare.value = { kind, conversationId: CHAT, callId: CALL, chatRef, scope: 'owner', author: recordKey(CHAT), stream: made as unknown as MediaStream };
   return made;
 };
 const who = () => lastLook.value?.by; // read fresh: the type checker would keep an earlier assert's null
@@ -57,9 +71,8 @@ function page(t: { after(fn: () => void): void }, refuse = false, taken = true) 
     return method === 'calls.share' ? { device: 'pc' } : { taken };
   }) as typeof rpc.call;
   rpc.on = ((event: string, handler: (data: unknown) => void) => { handlers.set(event, handler); return () => handlers.delete(event); }) as typeof rpc.on;
-  rpc.status.value = 'open';
+  connected(t);
   realtimeChat.value = CHAT;
-  putLive({ callId: CALL, conversationId: CHAT, state: 'running', startedAt: 0, scope: 'chat', agents: [], people: [], caption: [], seq: 1 } as unknown as CallLiveState);
   let stop = watchShare();
   t.after(() => { callShare.value = null; stop(); callCut.value = null; realtimeChat.value = null; voiceSessions.value = []; Object.assign(rpc, { call, on }); jpegChars = () => 8; });
   const ask = async (extra: Record<string, unknown> = {}) => {
@@ -244,6 +257,7 @@ test('a phone browser shows its camera, not its screen', (t) => {
 });
 
 test('a camera that opens after the hang-up is closed at once; another chat\'s hang-up leaves it alone', async (t) => {
+  connected(t);
   const before = Object.getOwnPropertyDescriptor(globalThis, 'navigator')!;
   t.after(() => { Object.defineProperty(globalThis, 'navigator', before); callShare.value = null; });
   let give: (made: unknown) => void = () => undefined;

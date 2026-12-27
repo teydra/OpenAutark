@@ -84,9 +84,22 @@ test('every phone chip and recognized desktop documents open in the pane; Open t
 
 test('a recording too large to play inline keeps its chat on the fallback chip, including a failed dictation', () => {
   const source = read('src/ui/chat/Attachments.tsx');
-  assert.equal(source.match(/<AudioPlayer [^>]*conversationId=\{props\.conversationId\}/g)?.length, 2);
+  assert.equal(source.match(/<Recording [^>]*conversationId=\{props\.conversationId\}/g)?.length, 2);
+  assert.match(source, /if \(!onPhoneLink\(\)\) return <AudioPlayer \{\.\.\.props\} \/>;/);
+  assert.match(source, /<PhoneRecording [^\n]*<FileChip attachment=\{attachment\} conversationId=\{conversationId\} \{\.\.\.more\} \/>\} \/>;/, 'also where the phone keeps the recording itself');
   assert.match(source, /<FileChip attachment=\{props\.attachment\} conversationId=\{props\.conversationId\} why=\{why\}/);
   assert.match(source, /if \(attachment\.mime\.startsWith\('video\/'\) && !isRecording\(attachment\)\) showVideo/, 'a WebM recording is not a video render');
+});
+
+test('on the phone a message\'s picture is drawn from what the phone keeps, and so is a text file; a longer one is read in parts', () => {
+  const source = read('src/ui/chat/Attachments.tsx');
+  assert.match(source, /images\.map\(\(attachment\) => <Picture key=\{attachment\.fileId\} [^>]*alone=\{images\.length === 1\} \/>\)/);
+  assert.match(source, /if \(!onPhoneLink\(\)\) return <ImageThumb [^\n]*\n  return <PhonePicture /, 'a PC and a browser keep their own picture');
+  const view = read('src/ui/workspace/MediaView.tsx');
+  assert.match(view, /const words = onPhoneLink\(\)[^\n]*\n\s*\? readStored\(file\.id, TEXT_VIEW_MAX\)/);
+  assert.match(view, /\}, \[file\.id, large, again\]\);/, 'asked again once the phone is connected');
+  assert.match(view, /if \(text === null\) return away \|\| failed \? <p class="pane-note">\{away \? ON_PC : failed\}<\/p>/, 'without a connection it says where the file is');
+  assert.match(view, /if \(large\) \{\n[^\n]*\n\s*return <StoredPieces key=\{file\.id\} id=\{file\.id\}>\{\(ask\) => \(kind === 'html' \? <LongPage [^\n]* ask=\{ask\} [^\n]* : <LongText ask=\{ask\} /, 'a longer one is read in pieces, a web page as its page');
 });
 
 test('17.11.2026: an agent Markdown or text attachment reads in the phone Media tab; the desktop keeps its own app', () => {

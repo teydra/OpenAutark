@@ -22,11 +22,12 @@ const FORMATS = /^audio\/wav$/; // Einfach-Runde 29.11.2026: WAV only, the one f
 export interface DirectHearing {
   /** This page can hear by itself now (the app's port says so). */
   ready(): boolean;
-  hear(blob: Blob, language: string | undefined): Promise<string | undefined>;
+  /** Recheck the field after reading the audio, just before it leaves the page. */
+  hear(blob: Blob, language: string | undefined, allowed?: () => boolean): Promise<string | undefined>;
 }
 
 /** The plan's hearing model, asked by the app itself: a take's words with their marks inline; undefined: none came. */
-export type AskBest = (blob: Blob, prompt: string) => Promise<string | undefined>;
+export type AskBest = (blob: Blob, prompt: string, allowed?: () => boolean) => Promise<string | undefined>;
 
 /** The port the request goes over (tests: a fake). */
 export interface DirectPort {
@@ -41,10 +42,11 @@ let ids = 0;
 const BEST_WAIT_MS = 160_000;
 
 /** One 'hear' over the port and its 'heard'; undefined: not a take for it, no answer in time, or it failed. */
-async function ask(port: DirectPort, blob: Blob, say: { language?: string; prompt?: string }, waitMs: number): Promise<string | undefined> {
+async function ask(port: DirectPort, blob: Blob, say: { language?: string; prompt?: string }, waitMs: number, allowed?: () => boolean): Promise<string | undefined> {
   const mime = blob.type.split(';')[0].trim().toLowerCase();
   if (!FORMATS.test(mime) || !blob.size || blob.size > DIRECT_MAX_BYTES) return undefined;
   const data = await base64Of(blob);
+  if (allowed && !allowed()) return undefined;
   const id = `h${Date.now().toString(36)}${(++ids).toString(36)}`;
   return new Promise<string | undefined>((resolve) => {
     let done = false;
@@ -68,13 +70,13 @@ async function ask(port: DirectPort, blob: Blob, say: { language?: string; promp
 export function directHearing(port: DirectPort = appPort, waitMs = DIRECT_WAIT_MS): DirectHearing {
   return {
     ready: () => port.can('hear'),
-    hear: async (blob, language) => (port.can('hear') ? ask(port, blob, language ? { language } : {}, waitMs) : undefined),
+    hear: async (blob, language, allowed) => (port.can('hear') ? ask(port, blob, language ? { language } : {}, waitMs, allowed) : undefined),
   };
 }
 
 /** The Android app's way to the plan's hearing model, or undefined where there is none (a browser, an iPhone, an app from before). */
 export function directBest(port: DirectPort = appPort, waitMs = BEST_WAIT_MS): AskBest | undefined {
-  return port.can('hearBest') ? (blob, prompt) => ask(port, blob, { prompt }, waitMs) : undefined;
+  return port.can('hearBest') ? (blob, prompt, allowed) => ask(port, blob, { prompt }, waitMs, allowed) : undefined;
 }
 
 /** The blob's bytes as base64 (in slices: no argument list grows with the take). */

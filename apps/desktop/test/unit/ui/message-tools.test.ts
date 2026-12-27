@@ -9,7 +9,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { existsSync, readFileSync } from 'node:fs';
-import type { Message } from '../../../src/shared/model/chat.ts';
+import type { ConversationSummary, Message } from '../../../src/shared/model/chat.ts';
 import type { SessionInfo } from '../../../src/shared/api/methods.ts';
 import { rpc } from '../../../src/ui/lib/rpc.ts';
 import { session } from '../../../src/ui/lib/session.ts';
@@ -17,6 +17,7 @@ import { session } from '../../../src/ui/lib/session.ts';
 (rpc as unknown as { onOpen: unknown }).onOpen = () => () => undefined;
 (rpc as unknown as { call: unknown }).call = async () => ({ ok: true });
 const { canReply, copyable, fingerDevice, menuSelection, reply, selectedIn } = await import('../../../src/ui/chat/message-tools.ts');
+const { conversations } = await import('../../../src/ui/lib/store.ts');
 const { draftFor } = await import('../../../src/ui/chat/composer/draft.ts');
 
 const read = (file: string) => readFileSync(new URL(`../../../${file}`, import.meta.url), 'utf8');
@@ -95,7 +96,9 @@ test('the tools never move anything: always rendered, opacity only, 24 px inside
 });
 
 test('reply(): the draft answers the message; nothing on a streaming or non-text row or where this connection cannot send', () => {
-  session.value = { kind: 'owner', allowedMethods: [], capabilities: [] } as unknown as SessionInfo;
+  const owner = { kind: 'owner', allowedMethods: [], capabilities: [] } as unknown as SessionInfo;
+  session.value = owner;
+  conversations.value = [{ id: 'cv_tools', chatRef: 'ref:tools' } as ConversationSummary];
   assert.equal(reply(message()), true);
   assert.equal(draftFor('cv_tools').value.replyTo, 'msg_1');
   assert.equal(reply(message({ id: 'msg_2', state: 'streaming' })), false);
@@ -105,7 +108,9 @@ test('reply(): the draft answers the message; nothing on a streaming or non-text
   session.value = { kind: 'device', allowedMethods: ['messages.list'], capabilities: [] } as unknown as SessionInfo;
   assert.equal(canReply(message()), false);
   assert.equal(reply(message({ id: 'msg_5' })), false, 'a phone that may not send has no reply');
-  assert.equal(draftFor('cv_tools').value.replyTo, 'msg_4');
+  assert.equal(draftFor('cv_tools').value.replyTo, undefined, 'its field is its own (composer/draft-fields.ts)');
+  session.value = owner;
+  assert.equal(draftFor('cv_tools').value.replyTo, 'msg_4', 'and the owner’s is as it was');
   session.value = null;
   assert.match(read('src/ui/chat/Composer.tsx'), /useEffect\(\(\) => \{ if \(replyTo\) fieldRef\.current\?\.focus\(\); \}, \[replyTo\]\);/, 'the composer takes the focus for the reply');
 });

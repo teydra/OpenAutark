@@ -394,9 +394,9 @@ declare module '../api/methods.ts' {
      */
     'calls.start': {
       /** Calls rebuilt (DESIGN 07.12.2026 §2.3): whom the call reaches (default: this chat) and the device's engine wish. */
-      params: { conversationId: string; callId?: string; scope?: CallScope; engine?: VoiceEngineId; /** Meetings 10.12.2026: false – the device joins beside its person's other leg and leaves the sound there (a reconnect, an automatic join); absent or true – the explicit Join, which brings its person's sound here. */ handoff?: boolean; /** 21.1.69: answering a ring – only on the PC that rang: another PC refuses it (conflict, details.rang = that PC) while the PC that rang is reachable. Absent: answered here. */ there?: boolean; /** 7.1.9: this device's stay in the call – a new id for each Join, the same one until its hang-up; an older PC refuses it (bad_request). */ stay?: string };
+      params: { conversationId: string; chatRef?: string; callId?: string; scope?: CallScope; engine?: VoiceEngineId; /** Meetings 10.12.2026: false – the device joins beside its person's other leg and leaves the sound there (a reconnect, an automatic join); absent or true – the explicit Join, which brings its person's sound here. */ handoff?: boolean; /** 21.1.69: answering a ring – only on the PC that rang: another PC refuses it (conflict, details.rang = that PC) while the PC that rang is reachable. Absent: answered here. */ there?: boolean; /** 7.1.9: this device's stay in the call – a new id for each Join, the same one until its hang-up; an older PC refuses it (bad_request). */ stay?: string };
       /** live: the call's live state (runtime/calls/live/hub.ts); voice: the engine the call runs on and what the device connects to. */
-      result: { callId: string; holder: string; say?: string; joined?: true; own?: true; sound?: true; live?: CallLiveState; voice?: { engine: VoiceEngineId; transport: VoiceTransport; offer: VoiceEngineOffer } };
+      result: { callId: string; holder: string; chatRef?: string; say?: string; joined?: true; own?: true; sound?: true; live?: CallLiveState; voice?: { engine: VoiceEngineId; transport: VoiceTransport; offer: VoiceEngineOffer } };
     };
     /** This device leaves its call; the call ends with the last device in it (its row gets endedAt). */
     'calls.end': { params: { callId: string; /** The stay that is over (calls.start); a newer one stays in. */ stay?: string; /** Nobody hung up (7.1.13): this device's start failed, so it goes out as one whose connection closed; other people's call goes on. */ dropped?: true }; result: { ok: true } };
@@ -411,7 +411,7 @@ declare module '../api/methods.ts' {
      */
     'calls.turn': { params: { callId: string; heardMs: number; answerMs: number; speakMs: number; heardBy: string; answeredBy: 'turn' | 'program'; model?: string }; result: { ok: true } };
     /** Opens a realtime voice session for this device in a chat (only with a connected realtime model); B-081: a callId takes that call. */
-    'calls.realtimeOpen': { params: { conversationId: string; callId?: string; /** 21.1.69: as calls.start `there` – a ring is answered only on the PC that rang. */ there?: boolean }; result: { sessionId: string; model: string; agentId: string } };
+    'calls.realtimeOpen': { params: { conversationId: string; chatRef?: string; callId?: string; /** 21.1.69: as calls.start `there` – a ring is answered only on the PC that rang. */ there?: boolean }; result: { sessionId: string; model: string; agentId: string } };
     /** Microphone audio: base64 PCM16 LE mono 24 kHz. */
     'calls.realtimeSend': { params: { sessionId: string; audio: string }; result: { ok: true } };
     /** Waits (≤ 25 s) for the session's next audio/turn events after `after`. */

@@ -30,6 +30,7 @@ import { WorkforceError } from '../../../shared/errors.ts';
 import { callHolder, callSignal, TRACKS_MAX, type CallDevice } from '../../../shared/model/call.ts';
 import { soundLeg } from '../../../shared/model/call-audio.ts';
 import type { CallLiveState, CallScope, VoiceEngineId } from '../../../shared/model/call-live.ts';
+import { checkChatTarget } from '../chat-target.ts';
 import type { ClientScope } from '../../../shared/api/protocol.ts';
 import { callMeansJoin } from '../../calls/call-attach.ts';
 import { callPeers, sendSignal } from '../../calls/call-peer.ts';
@@ -135,6 +136,7 @@ export function register(table: HandlerTable): void {
     description: 'Opens this device\'s call in a chat – its quiet row – or returns the one already open there; it ends with calls.end or the connection. A callId (or the chat\'s running call) is joined: a ring is answered (say: the agent\'s opening line), the person\'s own call on another device comes here with its voice and that device stays in quiet (mic off, no playback, its screen or camera still shown), anyone else joins beside its devices with their own sound; their second device brings the person\'s sound over only with this explicit join – handoff false joins it quiet. join and takeover are older flags and change nothing.',
     properties: {
       conversationId: { type: ['string', 'null'], maxLength: 128 },
+      chatRef: { type: 'string', maxLength: 128 },
       callId: { type: ['string', 'null'], maxLength: 64 },
       join: { type: ['boolean', 'null'] },
       takeover: { type: ['boolean', 'null'] },
@@ -150,6 +152,7 @@ export function register(table: HandlerTable): void {
     const device = { ...callDevice(ctx), ...stayIn(o['stay']) };
     const requested = id(o, 'conversationId');
     mayCall(ctx, requested);
+    checkChatTarget(ctx.services, requested, params.chatRef);
     let take = optText(o, 'callId', { max: 64 });
     const there = optBool(o, 'there') === true;
     optBool(o, 'join'); optBool(o, 'takeover'); // older pages' flags: checked, no meaning (3.1.182)
@@ -164,13 +167,15 @@ export function register(table: HandlerTable): void {
     const place = !take && hub ? startPlace(ctx.services, requested, scope) : { conversationId: requested, scope: 'chat' as const, people: [] as string[] };
     const conversationId = place.conversationId;
     if (conversationId !== requested) mayCall(ctx, conversationId);
+    const chatRef = params.chatRef === undefined && !scope ? undefined : ctx.services.chats.get(conversationId)?.chatRef;
     const answer = (callId: string, say?: string, live?: CallLiveState) => {
+      checkChatTarget(ctx.services, conversationId, chatRef);
       const holder = log.who(device.key);
       const record = log.record(conversationId, callId);
       const voice = voiceOffer(ctx.services, engine);
       const here = record && device.personId ? soundLeg(record, device.personId) === holder : false;
       return {
-        callId, holder, ...(say ? { say } : {}), ...(record && callHolder(record) !== holder ? { joined: true as const, ...(log.soundElsewhere(conversationId, callId, device) ? { own: true as const } : {}), ...(here ? { sound: true as const } : {}) } : {}),
+        callId, holder, ...(chatRef ? { chatRef } : {}), ...(say ? { say } : {}), ...(record && callHolder(record) !== holder ? { joined: true as const, ...(log.soundElsewhere(conversationId, callId, device) ? { own: true as const } : {}), ...(here ? { sound: true as const } : {}) } : {}),
         ...(live ?? hub?.state(callId) ? { live: live ?? hub!.state(callId)! } : {}), ...(voice ? { voice } : {}),
       };
     };
@@ -197,6 +202,7 @@ export function register(table: HandlerTable): void {
       await voiceReached(ctx.services, log.record(conversationId, take), device); // 8.1.22: the voice there ends with the take, so first the way to a new one
       if (ctx.signal?.aborted) throw new WorkforceError('unavailable', 'The connection closed before the call moved.');
     }
+    checkChatTarget(ctx.services, conversationId, chatRef);
     const attached = log.attach(conversationId, take, device, { signal: ctx.signal, handoff: handoff !== false, ...(there ? { there } : {}) });
     if (attached.kind === 'join') return answer(attached.callId);
     const taken = attached.taken!;
@@ -338,7 +344,7 @@ export function register(table: HandlerTable): void {
   table.add('calls.realtimeOpen', { agent: 'open', params: {
     type: 'object',
     description: 'Opens a realtime voice session for this device in a chat (only with a connected realtime model); a callId answers its ring or brings the person\'s own call here with its voice; another person\'s voice already running in the call is not replaced. takeover is an older flag and changes nothing.',
-    properties: { conversationId: { type: ['string', 'null'], maxLength: 128 }, callId: { type: ['string', 'null'], maxLength: 64 }, takeover: { type: ['boolean', 'null'] }, there: { type: ['boolean', 'null'], description: 'With a callId that rings: answer it only on the PC that rang – as calls.start `there`.' } },
+    properties: { conversationId: { type: ['string', 'null'], maxLength: 128 }, callId: { type: ['string', 'null'], maxLength: 64 }, chatRef: { type: 'string', maxLength: 128 }, takeover: { type: ['boolean', 'null'] }, there: { type: ['boolean', 'null'], description: 'With a callId that rings: answer it only on the PC that rang – as calls.start `there`.' } },
     additionalProperties: false,
   } }, (params, ctx) => {
     const device = callDevice(ctx);
@@ -346,6 +352,7 @@ export function register(table: HandlerTable): void {
     optBool(o, 'takeover'); // an older page's flag (3.1.182): checked, no meaning
     const conversationId = id(o, 'conversationId');
     mayCall(ctx, conversationId);
+    checkChatTarget(ctx.services, conversationId, params.chatRef);
     return realtimeOf(ctx.services).open(conversationId, device, ctx.signal, optText(o, 'callId', { max: 64 }), optBool(o, 'there') === true);
   });
   table.add('calls.realtimeSend', { agent: 'open', params: {

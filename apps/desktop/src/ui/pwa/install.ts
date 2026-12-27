@@ -229,7 +229,7 @@ export function keepPhoneStore(page = localPage()): void {
   let timer: ReturnType<typeof setTimeout> | undefined;
   let cleaned = false;
   const dropOld = async (): Promise<void> => {
-    for (const { conversationId, before } of await rpc.call('chats.oldRemoved')) await page.dropOld(conversationId, before);
+    for (const { conversationId, chatRef, before } of await rpc.call('chats.oldRemoved')) await page.dropOld(conversationId, before, chatRef);
     cleaned = true;
   };
   const pull = (): void => {

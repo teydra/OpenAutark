@@ -318,6 +318,27 @@ test('sent from a page out of view: a message too large as a WAV waits for its c
   } finally { page.restore(); Reflect.deleteProperty(globalThis, 'document'); }
 });
 
+test('a take given up or left while its compact file is awaited says nothing about its length and closes its encoder', async (t) => {
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  const giveUps = { 'Cancel transcription': (take) => take.discard('chat-1'), 'the author leaves': (take) => { void take.leave(); } } satisfies Record<string, (take: Dictation) => void>;
+  for (const [why, giveUp] of Object.entries(giveUps)) {
+    const page = encodingPage({ hangs: true });
+    try {
+      const long = setup();
+      await minutes(long, 12); // as a WAV too large for a file
+      let done = false;
+      const finished = long.dictation.finish('en', { chatId: 'chat-1', sound: true }).finally(() => { done = true; });
+      const turns = async (count: number) => { for (let turn = 0; turn < count && !done; turn++) await new Promise((resolve) => { setImmediate(resolve); }); };
+      for (let turn = 0; turn < 100 && page.seen.given < 720; turn++) await turns(20);
+      assert.deepEqual([page.seen.given, page.seen.open, done], [720, 1, false], `${why}: heard, only its compact file is missing`);
+      giveUp(long.dictation);
+      if (why === 'Cancel transcription') assert.equal(page.seen.open, 0, 'its encoder closes at once');
+      for (let second = 0; second < 30 && !done; second++) { await turns(20); t.mock.timers.tick(1_000); }
+      assert.deepEqual([await finished, long.notices, page.seen.open], [{ text: '' }, [], 0], why);
+    } finally { page.restore(); }
+  }
+});
+
 test('a stopped take that is heard again by the phone itself stays a WAV while that fits; elsewhere it is compact', async () => {
   const page = encodingPage();
   try {
