@@ -75,9 +75,13 @@ export async function memoryLinks(s: RuntimeServices, key: string, sha: string):
   const entry = new KvRepo(s.db).get<Seen>(NS, rel);
   if (!entry || entry.sha !== sha) throw new WorkforceError('unavailable', 'This note changed since it was listed.');
   if (entry.size < 64) return none;
+  // Other PCs do not wait for the look through the files (looks.ts): until it comes here, the entry and the index can both
+  // stand for an older text, and its cards are not this note's any more.
+  const guard = new Guard(DATA.base(s.paths, rel), DATA);
+  const now = await look(guard.root, rel, entry, guard);
+  if (now === 'gone' || now === 'skip' || now.sha !== sha) throw new WorkforceError('unavailable', 'This note changed since it was listed.');
   const indexed = indexedBlobs(s.db, rel.slice('memory/'.length), sha);
   if (indexed) return { ids: indexed, read: 0 };
-  const guard = new Guard(DATA.base(s.paths, rel), DATA);
   const file = path.join(guard.root, ...rel.split('/'));
   const note = new NoteIds();
   let read = 0;
