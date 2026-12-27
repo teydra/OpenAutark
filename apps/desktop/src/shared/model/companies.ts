@@ -53,6 +53,9 @@ export function isCompanyId(value: unknown): value is string {
 /** The first company's folder as lists and agents name it (its data folder is the app's own and has no company id). */
 export const FIRST_FOLDER = 'first';
 
+/** What a caller hears about a company that is not theirs to reach: the same as for one that does not exist. */
+export const NO_COMPANY = 'There is no such company on this PC (companies.list).';
+
 /** A company's folder as lists and agents name it: its id, or 'first' for the first one. */
 export const folderOf = (entry: { id: string | null }): string => entry.id ?? FIRST_FOLDER;
 

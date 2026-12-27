@@ -20,7 +20,8 @@ import type { DeviceElsewhere } from '../../shared/model/devices.ts';
 import type { Logger } from '../contracts.ts';
 import { removeDevice, type RemovalWays } from '../devices/remove.ts';
 import type { DeviceEntry } from '../numbers/types.ts';
-import { callCompany, companyRuns, listCompanies } from '../root/companies.ts';
+import { callCompany, companyRuns } from '../root/companies.ts';
+import { companiesOfUser } from '../root/local-users.ts';
 import type { Asking } from './company-offers.ts';
 import { dirOf, siblings, type Here } from './profile-pc.ts';
 import { ownerOf, type SiblingCalls } from './profile-phone.ts';
@@ -181,7 +182,7 @@ export class RemoveElsewhere {
 
   /** The names the person knows the companies here by, two of one name told apart. */
   private names(): (entry: CompanyEntry) => string {
-    const all = listCompanies(this.deps.here().app);
+    const all = companiesOfUser(this.deps.here().app); // another user's namesake does not count
     const names = companyNames(all);
     return (entry) => names[all.findIndex((one) => one.folder === entry.folder)] ?? entry.label;
   }
