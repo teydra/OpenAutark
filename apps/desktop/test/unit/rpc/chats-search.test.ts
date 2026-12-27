@@ -91,11 +91,11 @@ test('sidebar search skips other people’s chats before filling its limit; scop
   assert.equal((await f.search(owner, { ...params, conversationId: other.id }))[0]?.message.conversationId, other.id);
 });
 
-test('a hidden personal chat has no sidebar hit but can still be searched inside', async t => {
+test('a hidden personal chat is found from the sidebar and can be searched inside', async t => {
   const f = fixture(t);
   const { id } = f.chats.create({ title: 'Notes', createdBy: 'human', agentIds: ['ag_tom'], settings: { hiddenFromList: true } });
   f.post(id);
-  assert.deepEqual(await f.search(owner, { text: 'orchid', sidebar: true }), []);
+  assert.deepEqual((await f.search(owner, { text: 'orchid', sidebar: true })).map(hit => hit.message.conversationId), [id]);
   assert.equal((await f.search(owner, { text: 'orchid', conversationId: id })).length, 1);
 });
 

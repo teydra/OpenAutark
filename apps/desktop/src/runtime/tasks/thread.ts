@@ -15,6 +15,7 @@ import { taskDoneNewsSql } from '../chat/task-done-news.ts';
 import { WorkforceError } from '../../shared/errors.ts';
 import { HUMAN_ID, SYSTEM_ID } from '../../shared/ids.ts';
 import { excerpt } from '../../shared/text/chat-names.ts';
+import { hasActiveHuman } from '../../shared/text/chat-sections.ts';
 import type { Conversation, Message, StatusLine } from '../../shared/model/chat.ts';
 import { isPersonId } from '../../shared/model/people.ts';
 import { isPluginAuthor } from '../../shared/model/external-contacts.ts';
@@ -68,9 +69,18 @@ function agentsOf(s: ThreadDeps, task: Task, joining?: string): { agents: string
 }
 
 /**
+ * Another CEO opens a room that only agents are in: he reads it as he reads every company chat, without being a member.
+ * Joining him for a look would turn the agents' room into a chat of his, for him and for the owner; his first line there
+ * joins him (people/rpc-chats.ts). Without that right (an employee) opening is still the way in.
+ */
+function looksIn(s: ThreadDeps, room: Conversation, by: string): boolean {
+  return isPersonId(by) && !hasActiveHuman({ members: s.chats.members(room.id) }) && chatAccess(s.db, by, room) !== undefined;
+}
+
+/**
  * The room of task `taskId` (a part's: its top task's – roomOf), found or made now (see the header), with the people and
- * agents of that task and of the part. `by` opens it: an agent, or a colleague who reads the task, joins it; an unknown task
- * – or one the colleague does not read – is 'not_found'.
+ * agents of that task and of the part. `by` opens it: an agent, or a colleague who reads the task, joins it (another CEO
+ * only looks into a room of agents – looksIn); an unknown task – or one the colleague does not read – is 'not_found'.
  */
 export function threadOf(s: ThreadDeps, taskId: string, by: string = SYSTEM_ID): Conversation {
   const task = s.tasks.get(taskId);
@@ -81,11 +91,14 @@ export function threadOf(s: ThreadDeps, taskId: string, by: string = SYSTEM_ID):
   const top = roomId === task.id ? task : s.tasks.get(roomId);
   if (!top) throw new WorkforceError('not_found', `Task ${roomId} not found.`, { details: { taskId: roomId } });
   const part = top === task ? undefined : task;
-  const people = [...new Set([...peopleOf(s, top), ...(part ? peopleOf(s, part) : []), ...(isPersonId(by) ? [by] : [])])];
+  const found = s.chats.get(roomId);
+  const concerned = [...peopleOf(s, top), ...(part ? peopleOf(s, part) : [])];
+  const looks = found !== undefined && !concerned.includes(by) && looksIn(s, found, by);
+  const people = [...new Set([...concerned, ...(isPersonId(by) && !looks ? [by] : [])])];
   const { agents, lead } = agentsOf(s, top, agentBy);
   if (part) agents.push(...[part.assigneeKind === 'agent' ? part.assigneeId : undefined, part.assignedBy, part.createdBy].filter((id): id is string => isAgent(s, id) && !agents.includes(id)));
-  const found = s.chats.get(roomId);
   if (found) {
+    if (looks) keepQuotesFor(s, roomId, [by]);
     settle(s, found, [...people, ...agents], lead, by);
     return s.chats.get(roomId) ?? found;
   }

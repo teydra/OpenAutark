@@ -72,7 +72,7 @@ function buildEntries(): Entry[] {
   ];
   const viewer = session.value;
   const chats = conversations.value
-    .filter((chat) => chat.archivedAt === undefined && listSection(chat) !== undefined && !isTaskRoom(chat)) // a task's room opens in its task
+    .filter((chat) => ['main', 'team'].includes(listSection(chat) ?? '') && !isTaskRoom(chat)) // none of "Archived"; a task's room opens in its task
     .sort((a, b) => (b.lastMessageAt ?? 0) - (a.lastMessageAt ?? 0))
     .map((chat): Entry => {
       const label = chatTitle(chat), section = listSection(chat);

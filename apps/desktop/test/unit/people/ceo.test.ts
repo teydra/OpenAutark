@@ -15,7 +15,8 @@ import { createHandlerTable } from '../../../src/runtime/rpc/handlers/index.ts';
 import { register as notes } from '../../../src/runtime/rpc/handlers/notes.ts';
 import { allowedScope } from '../../../src/runtime/rpc/table.ts';
 import { companyChat, isCeo, readsTask } from '../../../src/runtime/people/access.ts';
-import { threadOf } from '../../../src/runtime/tasks/thread.ts';
+import { keepLine, threadOf } from '../../../src/runtime/tasks/thread.ts';
+import { chatSection } from '../../../src/shared/text/chat-sections.ts';
 import { personRights } from '../../../src/runtime/people/events.ts';
 import { PersonTokens } from '../../../src/runtime/people/tokens.ts';
 import { Org } from '../../../src/runtime/org/service.ts';
@@ -58,6 +59,28 @@ test('a readable agent conversation does not advertise an unreadable task or its
   assert.deepEqual(await ceo.call('chats.search', { text: 'orchid', sidebar: true }), []);
   const inside = await ceo.call<{ conversationTitle: string }[]>('chats.search', { text: 'orchid', conversationId: id });
   assert.deepEqual(inside.map((hit) => hit.conversationTitle), ['', '']);
+});
+
+test('a CEO who opens a room of agents only looks in: no member, still theirs, and a quote from a chat she does not read keeps its words; her line joins her', async (t) => {
+  const { r, anna, ben, ceo } = await withCeo();
+  t.after(() => r.cleanup());
+  const mine = r.chats.create({ agentIds: ['ag_manager'], createdBy: 'human', title: '' });
+  const said = r.chats.send({ conversationId: mine.id, authorId: 'human', body: 'Only between us: the red one' });
+  const task = r.tasks.create({ title: 'Paint the van', assigneeKind: 'agent', assigneeId: 'ag_research', createdBy: 'ag_manager' });
+  threadOf(r.services, task.id, 'ag_manager');
+  assert.equal(keepLine(r.services, task.id, said), true);
+  const inRoom = () => r.chats.members(task.id).filter((one) => one.kind === 'human' && !one.leftAt).map((one) => one.memberId);
+  const opened = await ceo.call<ConversationSummary>('chats.thread', { taskId: task.id });
+  assert.equal(opened.id, task.id);
+  assert.deepEqual(inRoom(), []);
+  assert.equal(chatSection(await r.owner.call<ConversationSummary>('chats.get', { id: task.id })), 'team');
+  const lines = await ceo.call<Message[]>('messages.list', { conversationId: task.id });
+  assert.equal(JSON.stringify(lines).includes('the red one'), false);
+  await ceo.call('messages.send', { conversationId: task.id, body: 'Take the blue one' });
+  assert.deepEqual(inRoom(), [anna.person.id]);
+  const work = r.tasks.create({ title: 'Wash the van', assigneeKind: 'agent', assigneeId: 'ag_research', createdBy: ben.person.id });
+  await ben.client.call('chats.thread', { taskId: work.id });
+  assert.deepEqual(r.chats.members(work.id).filter((one) => one.kind === 'human').map((one) => one.memberId), [ben.person.id], 'a member still joins their own task');
 });
 
 const CEO_ONLY = ['agents.archive', 'agents.create', 'agents.instructions', 'agents.newPortrait', 'agents.restore', 'agents.templates', 'agents.update', 'agents.voices',

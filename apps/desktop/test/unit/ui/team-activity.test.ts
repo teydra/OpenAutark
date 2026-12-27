@@ -56,7 +56,8 @@ test('only my own chats and agent rooms in the list, including its archive and s
   assert.equal(sidebarChat(colleague, 'per_anna'), true);
   assert.equal(listSection(mine), 'main');
   assert.equal(listSection({ ...mine, archivedAt: 4 }), 'archived');
-  for (const other of [colleague, departed, hidden, { ...mine, readOnly: true }, chat('nobody', [])]) {
+  assert.deepEqual([listSection(hidden), listSection({ ...hidden, archivedAt: 4 })], ['archived', 'archived'], 'my hidden chat is under Archived, not nowhere');
+  for (const other of [colleague, departed, { ...hidden, members: colleague.members }, { ...mine, readOnly: true }, chat('nobody', [])]) {
     assert.equal(listSection(other), undefined);
     assert.equal(listSection({ ...other, archivedAt: 4 }), undefined);
   }

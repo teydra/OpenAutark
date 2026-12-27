@@ -17,10 +17,11 @@ export type ChatSection = 'main' | 'team' | 'system';
 export type SectionInput = Pick<ConversationSummary, 'settings' | 'members' | 'readOnly'>;
 
 /** The sidebar is narrower than read access: my own chats, and rooms of agents only. A colleague's
- *  own room stays theirs even when they leave. The window sees itself as 'human' (people/perspective.ts);
+ *  own room stays theirs even when they leave. A chat of mine that is hidden from the list stays mine: it is
+ *  found under "Archived" and by search (ui/chat/archive.ts). The window sees itself as 'human' (people/perspective.ts);
  *  the runtime has the stored ids and passes the viewer. This does not change delivery or access. */
 export function sidebarChat(chat: SectionInput, viewer: string = HUMAN_ID): boolean {
-  if (chat.readOnly || chatSection(chat) === 'system' || (chat.settings.hiddenFromList && hasActiveHuman(chat))) return false;
+  if (chat.readOnly || chatSection(chat) === 'system') return false;
   const members = chat.members.filter((member) => member.leftAt === undefined);
   return members.some((member) => member.memberId === viewer && member.kind === 'human')
     || (!chat.settings.peopleChat && members.length > 0 && members.every((member) => member.kind === 'agent'));

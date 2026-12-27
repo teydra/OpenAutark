@@ -79,6 +79,8 @@ function bringNamed(services: RuntimeServices, agentId: string, conversationId: 
   if (!name || !/^[,:]/.test(address.slice(name.length))) return;
   const matches = new Set(candidates.filter((one) => one.name === name && !agents.get(one.id)?.archivedAt).map((one) => one.id));
   if (!matches.size) throw new Error('The named colleague is archived. Choose an active colleague.');
+  // Two of that name and one of them works here: that one is meant, as in every other chat (chat/mentions.ts).
+  if (here.filter((one) => one.memberId !== agentId && matches.has(one.memberId)).length === 1) return;
   if (matches.size > 1) throw new Error('More than one colleague has that name. Use a unique name to invite a colleague.');
   const [id] = matches;
   if (!id || id === HUMAN_ID || id === agentId || here.some((one) => one.memberId === id)) return;

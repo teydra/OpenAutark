@@ -137,6 +137,16 @@ test('an ambiguous address invites neither namesake and is not posted', async (t
   assert.equal(f.db.get<{ n: number }>("SELECT COUNT(*) AS n FROM messages WHERE conversation_id = ? AND kind = 'text'", [task.id])?.n, 1);
 });
 
+test('two of that name and one of them is in the room: the line goes to that one and invites nobody', async (t) => {
+  const { f, task, write, agentsIn, woken } = office(t);
+  await write('ag_tom', task.id, '@Mara, first cut.');
+  f.org.add(agent('ag_other', 'M\u00e1ra'));
+  const line = await write('ag_tom', task.id, '@Mara, check it.');
+  assert.deepEqual(agentsIn(task.id), ['ag_mara', 'ag_tom']);
+  assert.deepEqual([line.mentions, woken()], [['ag_mara'], [['ag_mara', task.id]]]);
+  await assert.rejects(write('ag_mara', task.id, '@Mara, your turn.'), /More than one colleague/, 'the one here writes it herself: the other is meant, or nobody');
+});
+
 test('no false confirmation when joining fails: the request never goes out', async (t) => {
   const { f, task, write, agentsIn } = office(t);
   await write('ag_tom', task.id, 'First cut.');

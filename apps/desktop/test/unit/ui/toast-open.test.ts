@@ -1,8 +1,12 @@
-// Open on the in-window toast: a task, the viewer's chat or a notice's own page, never Team activity.
-// Owns: these clicks with a stand-in history and chats.get. Never: OS notifications or a real window.
+// Open on the in-window toast: a task, the viewer's chat or a notice's own page, never Team activity. The same
+// question for a click on a notice of Windows.
+// Owns: these clicks with a stand-in history and chats.get. Never: that Windows shows a notice, or a real window.
 
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
+import { stripTypeScriptTypes } from 'node:module';
+import type { NavigateRequest } from '../../../src/shared/api/desktop.ts';
 import type { ConversationSummary } from '../../../src/shared/model/chat.ts';
 import type { TaskView } from '../../../src/shared/model/tasks.ts';
 import { session } from '../../../src/ui/lib/session.ts';
@@ -10,7 +14,7 @@ import { rpc } from '../../../src/ui/lib/rpc.ts';
 import { conversations, ensureConversation, loadAll, removeById, route, upsertChat } from '../../../src/ui/lib/store.ts';
 import { putTask, replaceTasks } from '../../../src/ui/lib/task-map.ts';
 import { pushToast, toasts, type Toast } from '../../../src/ui/lib/toasts.ts';
-import { toastOpen } from '../../../src/ui/shell/toast-open.ts';
+import { noticeOpens, toastOpen } from '../../../src/ui/shell/toast-open.ts';
 
 Object.assign(globalThis, { location: { hash: '' }, history: { pushState() {}, replaceState() {} } });
 
@@ -40,7 +44,7 @@ function notice(target: Partial<Toast>) {
 test('Open follows the viewer, not just any human or a chat this PC can read', async () => {
   conversations.value = [chat('mine', 'human'), chat('team'), chat('other', 'per_1'), chat('left', 'human', 2),
     { ...chat('co-ceo', 'human'), readOnly: true }, { ...chat('hidden', 'human'), settings: { hiddenFromList: true } }, { ...chat('feature'), task: true, shared: true }];
-  for (const id of ['team', 'other', 'left', 'co-ceo', 'hidden', 'feature']) {
+  for (const id of ['team', 'other', 'left', 'co-ceo', 'feature']) {
     assert.equal(notice({ conversationId: id }), undefined, id);
     assert.equal(notice({ route: '#/chat/' + id }), undefined, 'also as a route: ' + id);
   }
@@ -48,10 +52,48 @@ test('Open follows the viewer, not just any human or a chat this PC can read', a
   await notice({ conversationId: 'mine', taskId: 'related' })!();
   assert.deepEqual(route.peek(), { view: 'chat', id: 'mine' });
   assert.equal(toasts.peek().length, 0);
+  await notice({ conversationId: 'hidden' })!();
+  assert.deepEqual(route.peek(), { view: 'chat', id: 'hidden' }, 'hidden from the list, but still my chat');
   putTask(task('1.1.9'));
   conversations.value = [{ ...chat('1.1.9', 'human'), task: true }];
   await notice({ conversationId: '1.1.9' })!();
   assert.deepEqual(route.peek(), { view: 'tasks', task: '1.1.9' });
+});
+
+test('a notice of Windows opens no chat the viewer is not in; a task, an app chat and an unknown one keep their way', async (t) => {
+  conversations.value = [chat('mine', 'human'), chat('team'), chat('other', 'per_1'), chat('left', 'human', 2), { ...chat('co-ceo', 'human'), readOnly: true },
+    { ...chat('hidden', 'human'), settings: { hiddenFromList: true } }, { ...chat('1.1.12'), task: true }, { ...chat('meeting'), settings: { room: true } }];
+  for (const id of ['mine', 'hidden', '1.1.12', 'meeting']) assert.equal(await noticeOpens(id), true, id);
+  for (const id of ['team', 'other', 'left', 'co-ceo']) assert.equal(await noticeOpens(id), false, id);
+  const get = t.mock.method(rpc, 'call', async () => chat('late'));
+  assert.equal(await noticeOpens('late'), false, 'not here yet: it is looked up first');
+  get.mock.mockImplementation(async () => { throw new Error('offline'); });
+  assert.equal(await noticeOpens('nowhere'), true, 'nobody knows it: it opens as before');
+});
+
+/** boot/desktop.ts draws panels (no node import): its openTarget alone, over the real noticeOpens; what it did, in order. */
+async function openTarget(request: NavigateRequest): Promise<unknown[]> {
+  const source = readFileSync(new URL('../../../src/ui/boot/desktop.ts', import.meta.url), 'utf8').replaceAll('\r\n', '\n');
+  const body = /export async function openTarget\(request: NavigateRequest\): Promise<void> \{([\s\S]*?)\n\}/.exec(source)![1]!;
+  const did: unknown[] = [];
+  const call = { set value(id: string) { did.push({ call: id }); } };
+  const around = {
+    noticeOpens, navigate: (to: unknown) => did.push(to), openTask: (id: string) => did.push({ task: id }), pushToast: (toast: Toast) => did.push(toast.title),
+    tasks: { value: [] }, todos: { value: [] }, rpc: { call: async () => undefined }, fetchTask: async () => undefined,
+    showMyIdRequest() {}, callRequest: call, focusMessage: { value: null },
+  };
+  const run = Function(...Object.keys(around), `${stripTypeScriptTypes(`async function run(request) {${body}\n}`)}\nreturn run;`)(...Object.values(around));
+  await run(request);
+  return did;
+}
+
+test('the click on a notice of Windows: my chat opens, a chat of agents only does not; its to-do or my list comes instead', async () => {
+  conversations.value = [chat('mine', 'human'), chat('team'), { ...chat('1.1.12'), task: true }];
+  assert.deepEqual(await openTarget({ conversationId: 'mine' }), [{ view: 'chat', id: 'mine' }]);
+  assert.deepEqual(await openTarget({ conversationId: '1.1.12' }), [{ view: 'chat', id: '1.1.12' }], 'a task\'s room: the router opens the task');
+  assert.deepEqual(await openTarget({ conversationId: 'team' }), [{ view: 'chats' }, 'This chat is no longer available to open here']);
+  assert.deepEqual(await openTarget({ conversationId: 'team', taskId: '1.1.9' }), [{ task: '1.1.9' }]);
+  assert.deepEqual(await openTarget({ conversationId: 'team', call: true }), [{ view: 'chat', id: 'team' }, { call: 'team' }], 'the floating bar\'s Call stays as it was');
 });
 
 test('a chat turned agent-only after rendering: recheck on click; an explicit to-do still opens as itself', async (t) => {

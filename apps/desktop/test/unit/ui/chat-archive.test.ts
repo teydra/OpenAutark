@@ -18,6 +18,8 @@ test('listSection: main and team as before, archived chats of either under Archi
   assert.equal(listSection(chat([ava])), 'team');
   assert.equal(listSection(chat([human, ava], {}, 5)), 'archived');
   assert.equal(listSection(chat([ava], { hiddenFromList: true }, 5)), 'archived');
+  assert.equal(listSection(chat([human, ava], { hiddenFromList: true })), 'archived', 'a hidden chat with the person in it is found there');
+  assert.equal(listSection(chat([ava], { hiddenFromList: true })), 'team');
   assert.equal(listSection(chat([human], { hiddenFromList: true, system: 'todo' })), undefined);
   assert.equal(listSection(chat([human], { system: 'customize' }, 5)), undefined, 'an archived system chat is in no list either');
 });
