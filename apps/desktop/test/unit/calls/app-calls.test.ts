@@ -193,8 +193,8 @@ test('an employee’s private call is kept from the first CEO: not listed, not b
   for (const seen of [await listed(anna.client), await hits(anna.client), rows(anna.client), written(anna.client)]) assert.ok(seen.includes(id));
 
   assert.ok(!(await listed(r.owner)).includes(id), 'not listed');
-  await assert.rejects(r.owner.call('chats.get', { id }), 'not by id');
-  await assert.rejects(r.owner.call('messages.list', { conversationId: id }), 'no lines');
+  await assert.rejects(r.owner.call('chats.get', { id }), /not found/i, 'not by id');
+  await assert.rejects(r.owner.call('messages.list', { conversationId: id }), /not found/i, 'no lines');
   assert.ok(!(await hits(r.owner)).includes(id), 'no search hit');
   await r.report(anna.client, { state: 'ended' });
   await settle();

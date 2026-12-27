@@ -196,6 +196,15 @@ public final class CallWatchRuleTest {
         check(source(folder + "NativePort.java").contains("case \"callWatch\":"), "the page asks");
     }
 
+    /** Only a dialer's untyped notice goes on with its call: a messenger reusing the key has ended it. */
+    private static void otherAppsNotice() {
+        for (String app : new String[] { "com.samsung.android.incallui", "com.whatsapp" }) {
+            CallWatchRule rule = new CallWatchRule();
+            rule.posted(new CallWatchRule.Seen("k", app, "call", CallWatchRule.INCOMING, true, true, false, false), "Phone", "Ava");
+            check(rule.follows("k", null, 0, true) == app.endsWith("incallui"), "who goes on untyped: " + app);
+        }
+    }
+
     public static void main(String[] args) throws Exception {
         styled();
         again();
@@ -206,6 +215,7 @@ public final class CallWatchRuleTest {
         cut();
         aospDialer();
         callStyleDialer();
+        otherAppsNotice();
         wiring();
         System.out.println("CallWatchRuleTest PASS (" + assertions + " checks)");
     }

@@ -3,7 +3,7 @@
 // has not taken yet (the latest per call, in memory only). The caller is left out of a report until the PC asks. A call is a
 // notification of category "call" or with a CallStyle type; Autark's own and missed-call notices are none. Without that type a
 // running time counts as answered, a full-screen request as ringing, anything else still going on as active. A notice without
-// category and type under the key of a call seen ringing is still that call (a system dialer before CallStyle posts such).
+// category and type under the key of a dialer's call seen ringing is still that call (a system dialer before CallStyle posts such).
 // Never: imports Android, reads a notification that is no call, or keeps anything on disk.
 package com.teydralab.autark.android;
 
@@ -71,15 +71,18 @@ final class CallWatchRule {
         return !"missed_call".equals(category) && ("call".equals(category) || callType != 0);
     }
 
-    /** Also the next word of a call: a notice without category and type, under the key of a call seen ringing, still going on.
+    /** Also the next word of a call: a notice without category and type, under the key of a dialer's call seen ringing, still going on.
      *  A system dialer before CallStyle posts that once its call screen is up and when the call is answered. */
     boolean follows(String key, String category, int callType, boolean ongoing) {
         return isCall(category, callType) || continues(calls.get(key), category, ongoing);
     }
 
     private static boolean continues(Report before, String category, boolean ongoing) {
-        return category == null && ongoing && before != null && before.incoming;
+        return category == null && ongoing && before != null && before.incoming && dialer(before.app);
     }
+
+    /** The phone's own dialer or call screen, by its package name. Another app's untyped notice under the key ends its call. */
+    private static boolean dialer(String app) { return app.contains("dialer") || app.contains("incallui"); }
 
     /** Whether a call is on under this notification key. */
     boolean on(String key) { return calls.containsKey(key); }
