@@ -54,7 +54,7 @@ export interface AcceptDeps {
   timezone?(): string | undefined;
 }
 
-// Only Keep or a confirmation can settle a device already on hold. Check again at delivery:
+// Only Keep or a confirmation can settle an existing row on hold. Check again at delivery:
 // a reply may be requested again after the original Accept, without storing another row.
 function refuseHeld(numbers: Numbers, entry: DeviceEntry | undefined): void {
   if (entry && entry.removedAt === undefined && numbers.held?.(entry)) throw new WorkforceError('forbidden', 'This device is on hold. Check it in Settings › Devices.');
@@ -72,7 +72,10 @@ export async function acceptDevice(deps: AcceptDeps, accepted: Accepted): Promis
   const listed = numbers.deviceByKey(info.pub);
   const removal = deps.company.state.removals().find((one) => one.key === info.pub);
   refuseGone(info.kind, listed, removal);
-  refuseHeld(numbers, listed);
+  // The holder's own window can pair the same person's phone anew. It replaces the old row, never resumes it.
+  const freshPhone = accepted.localPhone && accepted.byHand && info.kind === 'phone' && listed?.kind === 'phone'
+    && listed.user === accepted.user && listed.ref && listed.ref !== info.id && !numbers.deviceByRef(info.id);
+  if (!freshPhone) refuseHeld(numbers, listed);
   const left = Math.max(removal?.at ?? 0, listed?.removedAt ?? 0); // a phone's new pairing is dated later, so that it brings the phone back on every PC (company/rules.ts bringsBack)
   // a device that joins again takes its old place, and only as the person Accept named; a phone that left has none any more
   if (listed && listed.removedAt === undefined && listed.user !== accepted.user) throw new WorkforceError('conflict', 'This device already belongs to someone else in the company. Ask again under that name.');

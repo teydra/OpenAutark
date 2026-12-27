@@ -12,8 +12,8 @@ import { removedHere } from '../../../src/runtime/devices/removed-here.ts';
 import { KvRepo } from '../../../src/runtime/store/kv.ts';
 import { companyOf, Fresh, hears, holding, HOUR, how, keyOf, knowsBy, later, meets, passes, says, saysOut, tells, toldOn } from './outsiders.ts';
 import { company, join, level, makePc, pair, type Pc } from './pcs.ts';
-import { phoneKeys, type PhoneKeys } from './phone.ts';
-import { settle, World } from './rig.ts';
+import { ask, phoneKeys, type PhoneKeys } from './phone.ts';
+import { acceptOn, settle, World } from './rig.ts';
 
 const five = () => companyOf('Beta', 'Gamma', 'Delta', 'Epsilon');
 const id = (pc: Pc) => pc.dev.identity.deviceId;
@@ -183,7 +183,21 @@ test('who accepted a device is noted as sure, and a phone paired again gets a ne
   for (const on of [a, c]) knowsBy(on.dev, pubOf(keys), key(t));
   assert.deepEqual([a, c].map((on) => how(on.dev, pubOf(keys))), ['held', 'held']);
   for (const on of [a, c]) on.clock.advance(HOUR);
-  await pair(a, { keys });
+  const old = a.dev.numbers.deviceByKey(pubOf(keys))!.ref!;
+  const again = async (local: boolean) => {
+    const phone = await ask(a.dev, undefined, true, keys);
+    await acceptOn(a.dev, a.dev.remote.state().incoming[0].id, local ? { byHand: true, localPhone: true } : {});
+    return { answer: await phone.wait(), id: phone.id };
+  };
+  const away = await again(false);
+  assert.equal(away.answer.status, 'declined');
+  assert.match(String(away.answer.reason), /on hold/);
+  assert.equal(how(a.dev, pubOf(keys)), 'held');
+  assert.equal(a.dev.numbers.deviceByKey(pubOf(keys))!.ref, old);
+  const local = await again(true);
+  assert.equal(local.answer.status, 'accepted');
+  assert.notEqual(local.id, old);
+  assert.equal(a.dev.numbers.deviceByKey(pubOf(keys))!.ref, local.id);
   assert.equal(how(a.dev, pubOf(keys)), 'in', 'the Accept here settles it');
   assert.equal(note(a, pubOf(keys))?.sure, true);
   await level(a, c);

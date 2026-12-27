@@ -33,7 +33,8 @@ for (const relay of [false, true]) {
     assert.ok(heldDevice(holder.numbers, key));
     await acceptOn(answer, row.id);
     await settle(24);
-    assert.equal(pc.remote.state().outgoing?.status, 'failed');
+    assert.equal(pc.remote.state().outgoing?.status, 'declined');
+    assert.match(pc.remote.state().outgoing?.reason ?? '', /on hold/);
     assert.equal(pc.company.keys.pub(), undefined);
     assert.ok(heldDevice(holder.numbers, key));
   });

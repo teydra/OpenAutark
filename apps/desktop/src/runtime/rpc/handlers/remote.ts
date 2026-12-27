@@ -214,7 +214,8 @@ export function register(table: HandlerTable): void {
     const app = ctx.services.host.app;
     // Only a phone gets the chosen companies with its Accept (requests.ts); a PC adds them itself once it is in (remote/company-offers.ts)
     const phone = ctx.extras.remote.state().incoming.find((request) => request.id === id)?.deviceKind === 'phone';
-    await ctx.extras.remote.decide(id, accept, { ...naming, ...(accept && ownWord(ctx) ? { byHand: true } : {}), ...(folders?.length && phone ? { accountLink: linkProfile(app, folders, (input) => ctx.services.host.openCompany!(input)) } : {}) });
+    const localPhone = phone && ctx.scope.kind === 'owner' && ctx.scope.desktop;
+    await ctx.extras.remote.decide(id, accept, { ...naming, ...(accept && ownWord(ctx) ? { byHand: true, ...(localPhone ? { localPhone: true } : {}) } : {}), ...(folders?.length && phone ? { accountLink: linkProfile(app, folders, (input) => ctx.services.host.openCompany!(input)) } : {}) });
     return { ok: true as const };
   });
   // 2.1.87: join codes for a device with nobody at it (a cloud PC) – an Accept given ahead, answered by this device only
