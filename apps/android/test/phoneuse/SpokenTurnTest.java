@@ -712,6 +712,16 @@ public final class SpokenTurnTest {
             f = new Fake(false, locked);
             check(f.speak(3_000).quiet(1_400).answer(said("note", "text", "Call Mum tomorrow at nine", "at", 1_798_012_800_000L)).quiet(SpokenTurn.NOTE_MS).told().startsWith("look | send Call Mum tomorrow at nine at:1798012800000"), "a reminder with its time");
         }
+        // an agent's chat without its reference is not sent (Outbox): a locked phone keeps it for the owner and must not say that it went
+        for (Object bare : new Object[] { to("chat", "c7", "Builder", false), to("task", "t3", "Phone", false) }) for (String kind : new String[] { "note", "send" }) {
+            Object words = said(kind, "text", "It is dark", "to", bare);
+            f = new Fake(false, true);
+            check(f.speak(3_000).quiet(1_400).answer(words).quiet(SpokenTurn.NOTE_MS).told().startsWith("look | hold It is dark to:"), kind + " without a reference: it waits for the owner");
+            f.turn.sent(true);
+            check(f.told().equals("say Not sent. It waits in the bubble."), kind + " without a reference: and it says so");
+            f = new Fake(false, false);
+            check(f.speak(3_000).quiet(1_400).answer(words).quiet(SpokenTurn.NOTE_MS).told().startsWith("look | send It is dark to:"), kind + ": unlocked it goes as before");
+        }
         Object clara = said("note", "text", "Tell Clara I am late", "to", to("chat", "c8", "Clara", true));
         f = new Fake(false, false);
         check(f.speak(3_000).quiet(1_400).answer(clara).quiet(SpokenTurn.NOTE_MS).told().equals("look | send Tell Clara I am late to:chat c8 Clara people | over"), "unlocked it writes to a person");

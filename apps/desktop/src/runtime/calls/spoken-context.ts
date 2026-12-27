@@ -3,12 +3,12 @@
 // on a fragment. These checks may keep the words or ask a question, never start a call or send a message.
 // Owns: written quotations, repeated destinations and calls with something to say. Never: reads a model.
 
-import type { SpokenAsk, SpokenJudged } from '../../shared/model/call-spoken.ts';
+import type { SpokenAsk, SpokenCommand, SpokenJudged } from '../../shared/model/call-spoken.ts';
 import type { CallTarget } from './auto-target.ts';
-import { ask as askChoices } from './spoken-choices.ts';
+import { ask as askChoices, toOf } from './spoken-choices.ts';
 import { heardNames } from './spoken-names.ts';
-import { uncalled } from './spoken-whom.ts';
-import { asksToRing, calling, ended, FILLER, givenUp, NO_ABROAD, notRung, pieces, plain, saidFirst, saysSo, stops, tellsAt, tellsBehind, verb } from './spoken-words.ts';
+import { own, uncalled } from './spoken-whom.ts';
+import { asksToRing, calling, ended, FILLER, givenUp, later, NO_ABROAD, notRung, pieces, plain, saidFirst, saysSo, stops, tellsAt, tellsBehind, verb } from './spoken-words.ts';
 
 /** Speech recognizers often give neither quotation marks nor a colon. Look for an introduction to
  * written words, not just "note": "Make a note. Call Thomas." can be a real order. */
@@ -36,6 +36,123 @@ function redirect(text: string, all: readonly CallTarget[]): number {
   const before = text.split(/["“„«»]/u, 1)[0];
   const lead = repeated(plain(before), all);
   return before === text || lead >= 0 ? lead : repeated(plain(text), all);
+}
+
+/** Behind "tell Clara" these mean the message that is there already: "that", "the same thing", "too", "right away", "Bescheid". */
+const THE_OLD = /^(it|that|this|same|thing|message|text|about|too|also|as|well|of|right|away|immediately|soon|possible|asap|exactly|just|only|first|das|dies|diese|gleiche|selbe|dasselbe|nachricht|davon|daruber|bescheid|auch|statt|anstatt|stattdessen|sofort|gleich|schnell|genau|einfach|nur|zuerst|wie|lo|mismo|mensaje|tambien|favor|por|meme|chose|aussi|stessa|cosa|anche|invece)$/;
+/** … and so do these: "what I just said", "a copy of that", "and nobody else", "instead of him". The last ones are only polite. */
+const THANKS = 'thank you(?: very much)?|thanks(?: a lot)?|vielen dank|danke(?: schon| sehr)?|muchas gracias|gracias|merci(?: beaucoup)?|grazie(?: mille)?';
+const THE_OLD_SAID = new RegExp(`(^| )(${[
+  '(the )?(exact|very) same', 'this very message', '(what|as|like) i (just )?(said|told you|dictated)', '(the )?message (that )?i (just )?(said|dictated)', 'a copy', '(and )?(nobody|no one) else',
+  '(instead of|not) (him|her|them)', '(das )?(was|wie) ich (gerade |eben |vorhin )?(gesagt|diktiert) (hab|habe)', '(und )?sonst niemand\\w*', '(nicht|statt) (ihm|ihr|ihnen)',
+  'lo que acabo de decir', 'lo mismo que antes', 'en vez de', 'ce que je viens de dire', 'a la place', '(lui|elle) aussi', 'la', THANKS,
+].join('|')})(?= |$)`, 'g');
+/** Alone they may as well be the message: "Tell Clara thanks." */
+const ONLY_THANKS = new RegExp(`^(${THANKS}) $`);
+/** Beside whom these say nothing. Every other word does, however small: "Tell Clara call me", "Sag Clara ich warte". */
+const TIES = /^(please|bitte|mal|doch|jetzt|now|then|dann|so|hey|autark|the|a|an|and|und|den|die|dem|der|to|zu|know|wissen|instead|lieber|rather)$/;
+/** With one of these the words may still point at that message: never read as a new one alone. */
+const POINTS = /^(same|exact|said|told|mentioned|dictated|copy|message|gesagt|diktiert|gleiche|selbe|dasselbe|nachricht|mism[oa]|mensaje|dicho|meme|mesm[oa]|stess[oa]|(het)?zelfde|samo)$/;
+/** … and so do "what we talked about", "das von vorhin", "lo de ayer" – not behind "ask her". */
+const WHAT_WAS = /^((just|exactly|only|genau|nur|einfach|que|precies) )?(what|was|wie|wat|lo que|lo de|ce que|ce dont|quello che|o que|das was|das von|that which) /;
+const ASKS = /^(ask|frag|pregunt|demand|chied|pergunt|zapyt|spyt|vraag|sor$)/;
+/** … and one of these ahead of her name: "send it to Clara". */
+const IT = /^(it|that|this|es|das|dies|le|lo|het)$/;
+/** "Clara, the one with the taxes", "Clara from accounting": who she is, not what she is to be told. One word more may be both: it is asked. */
+const WHICH = /^((the )?(one|guy|man|woman) (with|who|from) |(der|die|den|dem) (mit|aus|von|vom) |(from|aus|von|vom) )((the|der|dem|den) )?\S+ $/;
+/** … or perhaps who, where, when or how: "from the sales department", "die in der Buchhaltung arbeitet", "my sister", "tomorrow at nine". */
+const WHO = /^(\d|(the )?(one|guy|man|woman) |(der|die|den|dem) (in|im|bei|am|mit|aus|von|vom) |(from|with|at|in|on|via|by|word|aus|von|vom|mit|im|bei|beim|am|um|auf|uber|per|del?|du|con|en|avec|chez) |(my|our|mein\w*|unser\w*|mi|ma|mon) \S+ $|(tomorrow|today|tonight|later|morgen|heute|spater)( at| um| morning| evening| fruh| abend)?( \S+)? $)/;
+/** What begins so is said to her, however short: "to call me", "she can wait", "dass ich komme", "it's urgent". */
+const SAYS = /^((not |never |nicht )?to \S|(dass|ob|que|che|ze|dat) \S|that \S+ \S|(i|we|he|she|they|ich|wir|er|sie) \S+ \S|(it|es|that|das) (s|is|ist|was|war) \S)/;
+/** Taken back at the end, or not to be sent: "Wait a second.", "aber schick das noch nicht", "I mean Peter". Not "tell him to wait". */
+const BACK = new RegExp(`(^| )((mean|meant|meine|meinte|instead|statt|anstatt|stattdessen) |(don t|dont|not|never|nicht|nie) (\\S+ ){0,3}(send|sent|post|(ab|weg|ver)?schick\\w*|(ab)?send\\w*) |(schick\\w*|sende?) (\\S+ ){0,3}nicht |(keep|behalt\\w*) (\\S+ ){0,3}(private|secret|yourself|geheim|dich) `
+  + `|(?<!(^| )(to|will|can|should|must|ll|i|ich|we|wir|he|she|they|er|sie|bitte|please) )(wait|warte|hold on|hang on|halt|stopp?|moment|cancel|never mind) ((a|an|one|mal|kurz|bitte|please|second|sec|moment|minute|eine?n?|sekunde|halt|stopp?|that|it|das) )*$)`);
+/** Behind "tell" they stand for somebody named before. */
+const HIM = /^(him|her|them|ihm|ihn|ihr|ihnen|lui|leur|hem|haar|mu|jej|lhe)$/;
+/** … and in these they are part of the word. */
+const HIM_IN = /^(di(le|selo|gale|gli|glielo|lle)|(escribe|pregunta|avisa|manda|envia)le)$/;
+const NOT = /^(not|don|t|never|nicht|nie|no|nein|pas|ne|non|nothing|nichts|nada|rien)$/;
+/** What may stand ahead of a new order: "Yes, please tell …", "No, tell …". */
+const LEADS = /^(yes|yeah|ja|oui|si|no|nein|nee|non|ah|ach|oh|well|also|actually|rather|lieber|sorry|konntest|puedes|peux|tu)$/;
+/** "Tell him not", "don't you dare tell him". */
+const TURNED_DOWN = /(^| )(don t|dont|do not|not|never|nicht|nie)( (ever|you|dare|please|bitte))*$/;
+/** The orders whose take-backs are known here. A message in another language is asked before it goes. */
+const KNOWN = /^(tell|ask|write|text|send|let|inform|remind|sag\w*|schreib\w*|frag\w*|schick\w*|sende|richte|ausrichten|bescheid|erinnere)$/;
+/** Between the order and her name: "schreib an", "zeg tegen", "napisz do". */
+const TOWARDS = /^(an|to|a|al|alla|ad|para|pour|do|tegen|aan|naar|for|fur)$/;
+const NTH = /^(first|second|third|last|erste[nrs]?|zweite[nrs]?|dritte[nrs]?|letzte[nrs]?|primer[oa]?|segund[oa]|premiere?|deuxieme)$/;
+/** Around a name alone: "Clara should get it", "das war für Clara", "I meant Clara" – not "Clara, I quit". */
+const FOR = /^(should|sollte|soll|gets?|have|haben|kriegt|bekommt|goes|go|geht|gehen|better|besser|was|war|for|fur|s|is|ist|yes|yeah|ja|no|nein|one|ok|okay|t|actually)$/;
+const I_MEAN = /(^| )((i|ich) (mean|meant|meine?|meinte|think|glaube|said|want|wanted|will|wollte)|(meine?|meinte|glaube|will|wollte) ich)(?= |$)/g;
+
+/** What an answer to "Send it to Thomas?" says beside whom. `text` waits while it is asked, `among` are those "him" may mean.
+ * `clean`: a new order and nothing else, `answer` is what it does – none: a wish of its own, read like any other. */
+export interface News { text: string; among?: readonly CallTarget[]; clean?: true; answer?: SpokenCommand }
+
+/** The words that do not mean the message that is there already. */
+const beyond = (words: readonly string[]): string[] => words.join(' ').replace(THE_OLD_SAID, ' ').split(' ').filter((word) => word && !THE_OLD.test(word));
+const without = (words: readonly string[], names: ReturnType<typeof heardNames>): string[] => words.filter((_, n) => !names.some((one) => n >= one.from && n < one.from + one.count));
+
+const TOPIC = /^(about|regarding|wegen|uber|sobre)$/;
+/** Somebody else is what it is about: "Tell Clara about Thomas." */
+const aboutOne = (said: readonly string[], all: readonly CallTarget[]): boolean => said.some((word, n) => TOPIC.test(word) && (HIM.test(said[n + 1] ?? '') || heardNames(said.slice(n + 1), all).some((one) => !one.from)));
+
+/** Whom an order to tell names, and where its words begin: "tell Clara …", "tell him …", "kannst du Clara sagen, …" – not "send it to Clara", nor "send it and" ahead of one.
+ * `past`: somebody unknown stands ahead of her: "Tell Paul to call Clara." `it`: the message that is there is meant: "Send it to him." */
+function told(said: readonly string[], all: readonly CallTarget[]): { from: number; body: number; verb: string; him?: true; it?: true; past?: true; target?: CallTarget } | undefined {
+  for (let at = tellsAt(said), next = at; next >= 0; next = tellsAt(said.slice(at + 1)), at += next + 1) {
+    const behind = said.slice(at + 1), verb = said[at], ahead = heardNames(said.slice(0, at), all).find((one) => one.from + one.count === at);
+    if (ahead && /en$/.test(verb)) return { from: ahead.from, body: at + 1, verb, target: ahead.target };
+    if (at && /en$/.test(verb) && HIM.test(said[at - 1])) return { from: at - 1, body: at + 1, verb, him: true };
+    const it = Number(IT.test(behind[0] ?? '')), to = it + Number(TOWARDS.test(behind[it] ?? ''));
+    if (HIM.test(behind[to] ?? '') || (behind[0] === 'sie' && verb.startsWith('frag'))) return { from: at, body: at + to + 2, verb, him: true, ...(it ? { it: true } : {}) };
+    const hit = heardNames(behind, all).reduce<ReturnType<typeof heardNames>[number] | undefined>((best, one) => (!best || one.from < best.from || (one.from === best.from && one.count > best.count) ? one : best), undefined);
+    const between = behind.slice(0, hit?.from ?? 0);
+    if (hit && !between.some((word) => IT.test(word) || /^(que|dass|and|und)$/.test(word)) && tellsAt(between) < 0) {
+      return { from: at, body: at + 1 + hit.from + hit.count, verb, target: hit.target, ...(own(beyond(between).filter((word) => !TOWARDS.test(word))) ? { past: true } : {}) };
+    }
+    if (HIM_IN.test(verb) && !IT.test(behind[0] ?? '')) return { from: at, body: at + 1, verb, him: true, ...(verb.endsWith('lo') ? { it: true } : {}) };
+  }
+  return undefined;
+}
+
+/** No order to tell, but a name or "the first one": with words of their own around it both are kept. "Clara, I'll be late." sent her the old message (28.12.2026). */
+function besideName(said: readonly string[], all: readonly CallTarget[]): boolean {
+  const names = heardNames(said, all), nth = said.findIndex((word) => NTH.test(word)), [from, to] = names.length ? [names[0].from, names[0].from + names[0].count] : [nth, nth + 1];
+  const left = (words: readonly string[]) => beyond(without(words, heardNames(words, all)).join(' ').replace(I_MEAN, ' ').split(' '))
+    .filter((word) => ![TIES, FOR, HIM, IT, NTH].some((known) => known.test(word)) && !(names.length > 1 && NOT.test(word)));
+  if (from < 0) return own(beyond(said)) > 1 && (tellsAt(said) >= 0 || said.includes('dass'));
+  return own(left(said.slice(0, from)).filter((word) => tellsAt([word]) < 0)) > 1 || (left(said.slice(to)).length > 1 && !WHICH.test(`${said.slice(to).join(' ')} `));
+}
+
+/** "Send it to Thomas?" – "Tell Clara the tiles are here." says something new; the old message went to Clara under these words (27.12.2026).
+ * The old one goes only when nothing at all is said beside whom, a new one only when it is a clean order: nobody else is named, nothing is
+ * turned down, and nothing points at the old message. Everything between is asked, with both. Undefined: the words only say whom it is for. */
+export function newMessage(text: string, about: string, target: CallTarget, among: readonly CallTarget[], all: readonly CallTarget[], locked: boolean): News | undefined {
+  const said = plain(text), order = told(said, all), both = `${about} ${text}`;
+  if (!order) return besideName(said, all) ? { text: both } : undefined;
+  const ahead = said.slice(0, order.from), behind = said.slice(order.body), aus = order.verb === 'richte' ? behind.indexOf('aus') : -1, body = behind.filter((_, n) => n !== aus), line = `${body.join(' ')} `, others = heardNames(body, all);
+  const words = without(body, others), left = beyond(words).filter((word) => !TIES.test(word) && !(others.length && NOT.test(word))), rest = own(left);
+  const whose = order.him && (among.length !== 1 || among[0] !== target) ? { among } : {}; // nobody knows whom "him" means
+  if (TURNED_DOWN.test(ahead.join(' '))) return { text: told(body, all) ? both : about, ...whose };
+  if (!order.past && !ONLY_THANKS.test(line) && !aboutOne(body, all) && (!left.length || WHICH.test(line))) return whose.among && !heardNames(ahead, [target]).length ? { text: about, ...whose } : own(beyond(ahead).filter((word) => !LEADS.test(word) && !FOR.test(word))) > 1 ? { text: both } : undefined;
+  const says = SAYS.test(line) || (rest === 1 && /^(i|ich) \S+ $/.test(line));
+  if (order.past || order.it || (!says && (rest < 2 || WHO.test(line) || !KNOWN.test(order.verb))) || ahead.some((word) => IT.test(word)) || words.some((word) => POINTS.test(word)) || (WHAT_WAS.test(line) && !ASKS.test(order.verb))) return { text: both, ...whose };
+  if (whose.among || others.length || body[0] === 's' || NOT.test(body[0] ?? '') || BACK.test(line) || !KNOWN.test(order.verb) || !ahead.every((word) => FILLER.has(word) || LEADS.test(word))) return { text, ...whose };
+  if (!order.him) return { text, clean: true };
+  return { text, clean: true, answer: locked ? askChoices('tell', [target], text) : { kind: 'note', text, to: toOf({ ...target, kind: 'chat' }) } }; // locked, a yes to these words has them judged first
+}
+
+/** … – "Call Clara about the tiles.": the order to ring her says more than whom. "Instead of Thomas" does not, nor does an order taken back ahead of it: "Call Thomas, cancel that, call Clara." */
+export function moreOnCall(said: readonly string[], target: CallTarget, all: readonly CallTarget[]): boolean {
+  const last = heardNames(said, [target]).at(-1), cut = last ? last.from + last.count : said.length;
+  const count = (words: readonly string[]) => own(beyond(without(words, heardNames(words, all))));
+  return aboutOne(said, all.filter((one) => one !== target)) || count(said.slice(cut)) > 0 || count(said.slice(0, cut)) > (said.some((word) => TOPIC.test(word)) ? 0 : 1);
+}
+
+/** "Call Clara tomorrow at nine." does not ring her now. */
+export function callsLater(said: readonly string[], all: readonly CallTarget[]): boolean {
+  return later(said) || heardNames(said, all).some((one) => later(said.slice(one.from + one.count)));
 }
 
 /** A longer name in the body must not hide a shorter, complete name at the start. */
@@ -275,8 +392,10 @@ function checked(input: Turn, all: readonly CallTarget[], command: SpokenJudged)
   }
   // "Ruf Thomas an und sag …": the first verb can be fused to the wake name and lost. The
   // second verb tells us what to say on the call, not that a message should go to Thomas.
+  // "Er ruft Thomas an und sagt …", read as a note, is told and asks for nothing.
+  const told = command.kind === 'note' && !command.to;
   const an = words.findIndex((word, n) => word === 'and' ? /^(say|tell|ask|explain|mention)$/.test(words[n + 1] ?? '')
-    : word === 'an' && words[n + 1] === 'und' && tellsBehind(words.slice(n + 2, n + 4)));
+    : word === 'an' && words[n + 1] === 'und' && tellsBehind(words.slice(n + 2, n + 4).filter((next) => !told || next !== 'sagt')));
   if (an < 1) return command;
   let last = an;
   while (last > 0 && an - last < 3 && /^(please|now|bitte|mal|jetzt|doch|gleich|sofort|kurz)$/.test(words[last - 1])) last--;

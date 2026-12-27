@@ -52,7 +52,7 @@ const GIVES_UP = /\b(forget|vergiss|never mind|hold on|lass (es|das|mal|gut|stec
 const SAID = /^(ich|i|me|mich|you|du|ok|okay)$/;
 const small = (word: string): boolean => FILLER.has(word) || AROUND.has(word) || RATHER.has(word);
 /** How many words say something of their own: no order, no "no" and nothing small. */
-const own = (words: readonly string[]): number => words.filter((word) => word.length > 1 && !small(word) && !calling(word) && !NO.test(word) && !AH.test(word) && !OFF.test(word)).length;
+export const own = (words: readonly string[]): number => words.filter((word) => word.length > 1 && !small(word) && !calling(word) && !NO.test(word) && !AH.test(word) && !OFF.test(word)).length;
 /** So many words beside a name are still no wish the model could know better than the lists: "Sak Thomas hier.", "Hei allt artel Thomas." */
 const FEW_WORDS = 3;
 /** So near behind an order to call stands what they are to be told: "Zadzwoń teraz do Thomasa i powiedz". */
