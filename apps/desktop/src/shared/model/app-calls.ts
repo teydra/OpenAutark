@@ -50,4 +50,4 @@ export interface AppCallRule {
 export interface AppCallResult { shown: boolean; meetingId?: string; wantsCaller?: true }
 
 /** Where a meeting's call comes from (ConversationSettings.source). */
-export interface AppCallSource { kind: 'phone' | 'whatsapp' | 'discord' | 'other'; label?: string; can?: AppCallAction[] }
+export interface AppCallSource { kind: 'phone' | 'whatsapp' | 'discord' | 'other' | 'forwarded'; label?: string; can?: AppCallAction[] }

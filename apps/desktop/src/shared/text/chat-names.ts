@@ -15,6 +15,11 @@ export function isPrivatePhoneCall(settings?: ConversationSettings): boolean {
   return settings?.meeting === 'restricted' && !!settings.source;
 }
 
+/** Only linked-device calls limit the turn's tools. A forwarded line keeps its history private too. */
+export function isLinkedDeviceCall(settings?: ConversationSettings): boolean {
+  return isPrivatePhoneCall(settings) && settings?.source?.kind !== 'forwarded';
+}
+
 /** The name a private call has wherever others could read it. */
 export const PRIVATE_CALL_TITLE = 'Private phone call';
 

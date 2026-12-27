@@ -18,6 +18,10 @@ import { Approvals } from '../../../src/runtime/security/approvals.ts';
 import { decide, opened, realPath, samePath, type Places } from '../../../src/runtime/security/policy.ts';
 import { needFingerprint, needsOf, type NeedContext } from '../../../src/runtime/security/tool-gate.ts';
 import { realTool } from './declared.ts';
+import { noteShut, runReach } from '../../../src/runtime/knowledge/acl.ts';
+import { isCallChat } from '../../../src/runtime/agents/chat-line.ts';
+import { privateCallRefusal } from '../../../src/runtime/tools/private-call.ts';
+import type { ToolContext } from '../../../src/runtime/tools/types.ts';
 import { builtinTools } from '../../../src/runtime/tools/builtin/index.ts';
 import { deviceTools } from '../../../src/runtime/devices/tools.ts';
 import { securityDefaults, type SecuritySettings } from '../../../src/shared/model/security-settings.ts';
@@ -214,6 +218,44 @@ test('every built-in and device tool of a changing category maps to a switch, or
     .filter((tool) => needsOf(tool, { ...required(tool), agent: 'ag_other' }, action(), { agentId: 'ag_a' }).length === 0)
     .map((tool) => `${tool.name} (${tool.category})`);
   assert.deepEqual(unmapped, []);
+});
+
+test('forwarded calls keep private history but use the ordinary permission gate', async () => {
+  const h = setup();
+  const agentId = 'ag_tom';
+  const chat = h.chats.create({
+    createdBy: 'human', agentIds: [agentId], title: 'Caller',
+    settings: { meeting: 'restricted', temporary: true, source: { kind: 'forwarded' } },
+  });
+  const turn = { services: h.services, agent: { id: agentId }, conversationId: chat.id } as ToolContext;
+  assert.equal(privateCallRefusal(turn, 'web.fetch', false), undefined);
+  assert.equal(privateCallRefusal(turn, 'shell.exec', false), undefined);
+  h.services.runs = { get: (id: string) => ({ id, agentId, conversationId: chat.id, trigger: 'message', status: 'running' }) } as unknown as RuntimeServices['runs'];
+  assert.equal((await h.sec.gate(step(agentId, { runId: 'run_forwarded' }))).ok, false);
+  assert.equal(h.sec.requests()[0].chatId, chat.id, 'commands still need permission');
+  assert.equal(noteShut(h.db, 'ag_ida', `chats/${chat.id}/note.md`), true);
+  assert.equal(noteShut(h.db, 'ag_ida', `agents/${agentId}/note.md`), true);
+  assert.equal(runReach(h.db, 'ag_ida')({ agent_id: agentId, conversation_id: chat.id, task_id: null, split_id: null }), undefined);
+
+  for (const kind of ['phone', 'whatsapp', 'discord', 'other'] as const) {
+    const linked = h.chats.create({
+      createdBy: 'human', agentIds: [agentId], title: kind,
+      settings: { meeting: 'restricted', temporary: true, source: { kind } },
+    });
+    assert.equal(isCallChat(h.services, agentId, linked.id), true);
+    assert.ok(privateCallRefusal({ ...turn, conversationId: linked.id }, 'web.fetch', false));
+    assert.ok(privateCallRefusal({ ...turn, split: { parentConversationId: linked.id } as ToolContext['split'] }, 'web.fetch', false));
+  }
+  assert.equal(isCallChat(h.services, agentId, 'gone'), true);
+  assert.ok(privateCallRefusal({ ...turn, conversationId: 'gone' }, 'web.fetch', false));
+});
+
+test('call.phone reads by default, sets with setup and speaks to a caller with message', () => {
+  const tool = realTool('call.phone');
+  const need = (args: Record<string, unknown>) => caps(needsOf(tool, args, action(), ctx()));
+  assert.deepEqual(need({}), []);
+  assert.deepEqual(need({ action: 'set', ringSeconds: 15 }), [['setup', null]]);
+  assert.deepEqual(need({ action: 'reply', request: 'call/1', text: 'At ten.' }), [['message', null]]);
 });
 
 test('call.incoming reads by default but every call button needs message', () => {

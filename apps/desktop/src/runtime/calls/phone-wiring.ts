@@ -1,16 +1,13 @@
-// Wires phone answering (runtime/calls/phone/) into the runtime – the one place that gives that folder what it may have:
-// settings.calls.phone (read on every request), the Auth Token from the secrets catalog for one signature check, the chosen
-// agent, a WebRTC voice (no socket engine – it would treat a caller as the person), and the fixed note publisher: one normal
-// line by the chosen agent in its 1:1 with the person, caller words as plain data, no @mention, no task, no wake, deduplicated by call key.
-// The phone port (127.0.0.1, picked once) listens once a route exists – so a tunnel can be set up before the address is known –
-// and follows settings at once; until provider setup is complete nothing passes the signature check, and answering off still
-// answers Twilio with the fixed unavailable sentence.
-// Owns: that composition and the status the tool shows. Never: a signature, a slot or a note rule (phone/).
+// This PC's forwarded phone line: authenticate the incoming call and join the raw digital leg to Live.
+// Live delegates to the agent in a private meeting. Neither a device microphone nor an owner voice session is involved.
+// Owns: the composition and public status. Never: a signature, a slot, transcript or a note rule (phone/).
 
+import { helperChoices } from './app/helper.ts';
+import { Forwarded } from './phone-forwarded.ts';
 import { createServer } from 'node:net';
 import { HUMAN_ID, SYSTEM_ID } from '../../shared/ids.ts';
 import type { LiveVoiceConfig } from '../../shared/model/call-live.ts';
-import { E164, HTTPS_ORIGIN, ROUTE_ID, SECRET_HANDLE, TWILIO_ACCOUNT_SID, type PhoneAnswerSettings, type PhoneLanguage } from '../../shared/model/phone-answer.ts';
+import { E164, HTTPS_ORIGIN, ROUTE_ID, SECRET_HANDLE, TWILIO_ACCOUNT_SID, type PhoneAnswerSettings, type PhoneHandling, type PhoneLanguage } from '../../shared/model/phone-answer.ts';
 import { findOrCreateDirect } from '../chat/direct.ts';
 import { systemEnvironment } from '../settings/defaults.ts';
 import type { RuntimeServices } from '../contracts.ts';
@@ -29,7 +26,7 @@ import { engineFor } from './voice/voice-engines.ts';
 import { voiceCallsOf } from './voice/wiring.ts';
 import type { SocketFactory } from './realtime/engine.ts';
 
-interface Phone { services: RuntimeServices; connect: SocketFactory; route: TwilioRoute; ingress: LocalIngress | null; port?: number; starting: Promise<void> | null; off: () => void; stats: PhoneStats; error?: string; call?: PhoneCall }
+interface Phone { services: RuntimeServices; connect: SocketFactory; route: TwilioRoute; ingress: LocalIngress | null; port?: number; starting: Promise<void> | null; off: () => void; stats: PhoneStats; error?: string; call?: PhoneCall; chosen?: () => boolean }
 
 const phones = new WeakMap<object, Phone>();
 
@@ -51,7 +48,7 @@ export function routeConfig(s: RuntimeServices, set = phoneSettings(s)): TwilioR
     ...(set.routeId && ROUTE_ID.test(set.routeId) ? [] : ['routeId']),
   ];
   if (missing.length) return { missing };
-  return { routeId: set.routeId!, publicUrl: set.publicUrl!, accountSid: set.accountSid!, receivingNumber: set.receivingNumber!, language: phoneLanguage(s, set) };
+  return { handling: set.handling ?? 'message-only', routeId: set.routeId!, publicUrl: set.publicUrl!, accountSid: set.accountSid!, receivingNumber: set.receivingNumber!, language: phoneLanguage(s, set) };
 }
 
 const secretId = (handle: string) => handle.slice('secret://'.length);
@@ -64,10 +61,16 @@ function webrtcCandidate(s: RuntimeServices) {
   try { return voiceCallsOf(s)?.candidates().find((one) => one.offer.available && TRANSPORT[one.offer.id] === 'webrtc'); } catch { return undefined; }
 }
 
+/** Same local agents as linked-device calls; selecting this line does not also enable those calls. */
+export function phoneAgent(s: RuntimeServices, id: string | undefined, handling: PhoneHandling | undefined) {
+  if (handling !== 'agent') return id ? s.org.get(id) : undefined;
+  return id && helperChoices(s, HUMAN_ID)?.some((one) => one.id === id) ? s.org.get(id) : undefined;
+}
+
 /** Every gate, read now. */
 export function admitNow(s: RuntimeServices, set = phoneSettings(s)): Admission {
   const now = new Date(s.clock.now());
-  const agent = set.agentId ? s.org.get(set.agentId) : undefined;
+  const agent = phoneAgent(s, set.agentId, set.handling);
   return admit({
     removed: !!removedHere(s.db),
     answer: set.answer, hours: set.hours, localMinute: now.getHours() * 60 + now.getMinutes(),
@@ -103,27 +106,37 @@ async function postNote(s: RuntimeServices, note: Readonly<CallerNote>, agentId:
 function startCall(phone: Phone, session: Parameters<Parameters<typeof attachTwilioStream>[2]>[0], agentId: string): void {
   const s = phone.services;
   if (removedHere(s.db)) { session.end(REMOVED_REASON); return; } // let in just before the removal
-  const agent = s.org.get(agentId);
-  const candidate = webrtcCandidate(s);
-  if (!agent || !candidate) { session.end('no-voice'); return; }
   const set = phoneSettings(s);
+  const handling = set.handling ?? 'message-only';
+  const agent = phoneAgent(s, agentId, handling);
+  const chosen = () => {
+    const current = phoneSettings(s);
+    if (removedHere(s.db) || current.answer !== true || current.agentId !== agentId || (current.handling ?? 'message-only') !== handling) return false;
+    const active = phoneAgent(s, agentId, handling);
+    return !!active && !active.archivedAt;
+  };
+  const candidate = webrtcCandidate(s);
+  if (!agent || !candidate || !chosen()) { session.end('no-voice'); return; }
+  const desk = handling === 'agent' ? new Forwarded(s, agent, session, chosen) : undefined;
   const call = new PhoneCall(session, {
-    agent: { id: agent.id, name: agent.name, role: agent.role },
+    desk,
+    agent: { id: agent.id, name: agent.name },
     language: phoneLanguage(s, set),
     leg: (onAudio, onClosed) => new RuntimeLeg({ onAudio, onClosed, raw: { maxQueuedMs: PHONE_QUEUE_MS } }),
-    openVoice: async ({ instructions, offer, events, cut }) => {
-      const engine = engineFor(candidate, { services: () => s, fetch: (url, init) => fetch(url, init as RequestInit) as never, connect: phone.connect, refused: voiceCallsOf(s)?.refused }, { callId: session.key, conversationId: '', cut });
-      const config: LiveVoiceConfig = { engine: candidate.offer.id, model: candidate.model, voice: agent.voice?.name, speed: agent.voice?.speed, instructions, context: '', history: [], tools: false, language: phoneLanguage(s, set) === 'de' ? 'German' : 'English' };
-      const opened = await engine.open(config, events, { offer, source: PHONE_SOURCE }, whileHere(s.db));
+    openVoice: async ({ instructions, offer, events, cut, signal }) => {
+      const engine = engineFor(candidate, { services: () => s, fetch: (url, init) => fetch(url, init as RequestInit) as never, connect: phone.connect, refused: voiceCallsOf(s)?.refused }, { callId: session.key, conversationId: desk?.meeting ?? '', cut });
+      // WebRTC has native client delegation; tools here would mean socket-only voice functions, not agent tools.
+      const config: LiveVoiceConfig = { engine: candidate.offer.id, model: candidate.model, voice: agent.voice?.name, speed: agent.voice?.speed, instructions, context: 'External phone line. The caller ID is not verified.', history: [], tools: false, language: phoneLanguage(s, set) === 'de' ? 'German' : 'English' };
+      const opened = await engine.open(config, events, { offer, source: PHONE_SOURCE }, AbortSignal.any([signal, whileHere(s.db)]));
       if (!opened.answer) { opened.session.close(); throw new Error('The voice gave no answer SDP.'); }
       return { session: opened.session, answer: opened.answer };
     },
     postNote: (note, id) => postNote(s, note, id),
     now: () => s.clock.now(),
-    ended: ({ reason, note }) => { phone.stats.lastCall = { ...(phone.stats.lastCall ?? { at: s.clock.now() }), endedAt: s.clock.now(), reason, note }; },
+    ended: ({ reason, note }) => { if (phone.call !== call) return; phone.stats.lastCall = { ...(phone.stats.lastCall ?? { at: s.clock.now() }), endedAt: s.clock.now(), reason, note }; },
   });
-  phone.call = call;
-  void call.done.then(() => { if (phone.call === call) phone.call = undefined; });
+  phone.call = call; phone.chosen = chosen;
+  void call.done.then(() => { if (phone.call === call) { phone.call = undefined; phone.chosen = undefined; } });
   phone.stats.lastCall = { at: s.clock.now() };
   try { s.log.info('phone call answered', { engine: candidate.offer.id }); } catch { /* no log */ }
   void call.start();
@@ -132,13 +145,16 @@ function startCall(phone: Phone, session: Parameters<Parameters<typeof attachTwi
 function follow(phone: Phone): void {
   const s = phone.services;
   const set = phoneSettings(s);
+  if (phone.chosen && !phone.chosen()) void phone.call?.end('withdrawn');
   const ready = !!set.routeId && ROUTE_ID.test(set.routeId);
   const wanted = set.port ?? 0;
   const listening = phone.ingress && (wanted === 0 || phone.port === wanted);
   if (ready && (listening || phone.starting)) return;
   if (!ready || (phone.ingress && !listening)) { phone.ingress?.close(); phone.ingress = null; phone.port = undefined; }
   if (!ready) return;
-  const ingress = new LocalIngress({ route: () => phone.route, stream: (socket, route) => attachTwilioStream(socket, route, (session, slot) => startCall(phone, session, slot.agentId)) });
+  const ingress = new LocalIngress({ route: () => phone.route, stream: (socket, route) => attachTwilioStream(socket, route, (session, slot) => {
+    try { startCall(phone, session, slot.agentId); } catch { session.end('start-failed'); }
+  }) });
   phone.starting = ingress.listen(wanted).then(() => {
     if (phones.get(s) !== phone) { ingress.close(); return; } // stopped while it opened: nobody else would close it
     phone.ingress = ingress; phone.port = ingress.port; phone.error = undefined;
@@ -171,6 +187,7 @@ export function stopPhone(services: object): void {
   const phone = phones.get(services);
   if (!phone) return;
   phone.off();
+  void phone.call?.end('stopped');
   phone.ingress?.close();
   phones.delete(services);
 }
