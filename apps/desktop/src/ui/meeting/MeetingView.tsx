@@ -13,6 +13,7 @@
 import { useEffect, useMemo, useRef, useState } from 'preact/hooks';
 import { HUMAN_ID } from '../../shared/ids.ts';
 import { AI_VOICE_NOTICE } from '../../shared/model/call.ts';
+import { meetingLink } from '../../shared/model/outside-meeting.ts';
 import { isMeeting, isRestricted } from '../../shared/model/meeting.ts';
 import { AddSheet } from '../calls/AddSheet.tsx';
 import { endPicture } from '../calls/AgentPicture.tsx';
@@ -138,7 +139,7 @@ export function MeetingView(props: { conversationId: string; phone: boolean }) {
 
   const miss = state && liveMiss.value?.conversationId === conversationId && state.voice?.transport !== 'webrtc' ? liveMiss.value.line : undefined;
   const agents = scene.tiles.some((tile) => tile.kind === 'agent');
-  const outside = joined && chat?.settings.outsideLink ? outsideLine(messagesFor(conversationId).value, callId) : undefined;
+  const outside = joined && chat?.settings.outsideLink ? outsideLine(messagesFor(conversationId).value, callId, meetingLink(chat.settings.outsideLink)?.service) : undefined;
   // not joined: whom this device hears, Join, the chat to read or write before, and the meeting's outside link
   const notIn = joined ? undefined : notInLine(scene.count, heard.map((one) => one.name), peopleHeard.value.filter((one) => one.callId !== callId).map((one) => {
     const other = conversationMap.value.get(one.conversationId);

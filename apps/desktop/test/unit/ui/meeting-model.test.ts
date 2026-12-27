@@ -198,8 +198,10 @@ test('guests are tiles like everybody, marked, after the people; who is muted sh
 });
 
 test('a call whose seat is not in the outside meeting offers the link; one waiting at the door does not', () => {
-  const line = (outside: string) => ({ meta: { status: { type: 'note' as const, text: outside, details: { callId: 'c1', outside } } } });
+  const line = (outside: string, service?: string) => ({ meta: { status: { type: 'note' as const, text: outside, details: { callId: 'c1', outside, service } } } });
   assert.deepEqual(outsideLine([line('refused')], 'c1'), { text: 'refused', open: true });
   assert.deepEqual(outsideLine([line('refused'), line('waiting')], 'c1'), { text: 'waiting', open: false });
   assert.equal(outsideLine([line('refused')], 'c2'), undefined);
+  assert.equal(outsideLine([line('refused', 'zoom')], 'c1', 'meet'), undefined);
+  assert.equal(outsideLine([line('refused', 'zoom')], 'c1', 'zoom')?.open, true);
 });
