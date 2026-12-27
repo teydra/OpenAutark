@@ -1,6 +1,7 @@
 // The proof that a device asking to join rings on the phone (apps/desktop/src/runtime/devices/join-notices.ts, apps/android AppNotices):
 // a throwaway company with two PCs of one person (company.mjs), that person's phone in an emulator, and further runtimes that ask with
-// their code. The phone listens to one of the two PCs. A request waits at the other one or at this one, by whom the asking runtime finds.
+// their code. Whoever accepts one types the code the asking runtime shows. The phone listens to one of the two PCs. A request waits at the
+// other one or at this one, by whom the asking runtime finds.
 // Behind the home screen: Android shows the request's own notification, and it goes when a PC answers. With the app in front: no
 // notification, the page says it itself – in Settings › Devices as a row, elsewhere as a toast in the status line.
 // Owns: the order of the steps and what must hold after each. Never: a real company, account or phone; prints a request's code or number,
@@ -35,6 +36,12 @@ async function main() {
   };
   const self = async (pc) => (await pc.call('remote.state')).self;
   const rows = async (pc) => (await pc.call('remote.state')).incoming ?? [];
+  /** The person's answer on `pc`: an Accept carries the code `asker` shows for its own request, a decline needs none. */
+  const decide = async (pc, id, asker, accept) => {
+    const shows = async () => (await asker.call('remote.state')).outgoing?.code;
+    if (accept) await yes(shows, 'the asking PC to show its code');
+    return pc.call('remote.decide', { id, accept, ...(accept ? { code: await shows() } : {}) });
+  };
 
   const first = await start('pc', '127.0.0.2');
   await first.call('settings.update', { onboarding: { completed: true, step: 'done' }, profile: { company: 'Tile House', name: 'Robin' } });
@@ -44,7 +51,7 @@ async function main() {
   const second = await start('second', '127.0.0.3,127.0.0.2');
   await second.call('remote.connect', { code: mine });
   await yes(async () => (await rows(first)).length === 1, 'the second PC to ask at the first');
-  await first.call('remote.decide', { id: (await rows(first))[0].id, accept: true });
+  await decide(first, (await rows(first))[0].id, second, true);
   const linked = async (one, other) => { const { deviceId } = await self(other); return (await one.devices()).some((device) => device.id === deviceId && device.status === 'online'); };
   await yes(async () => await linked(first, second) && await linked(second, first) && (await self(second)).myId === mine, 'both PCs to be linked as one person’s', 120_000);
   fact('two PCs of one person, linked');
@@ -70,7 +77,7 @@ async function main() {
     const { id, via } = await fresh(here), shown = Date.now();
     try {
       if (Boolean(via) !== (holder !== here)) throw new Error(`the request waits at the ${via ? 'other PC' : 'phone’s own PC'}, not where this scene needs it`);
-      await work(`task:${id}`, shown, (pc, accept) => pc.call('remote.decide', { id, accept }));
+      await work(`task:${id}`, shown, (pc, accept) => decide(pc, id, asker, accept));
     } finally {
       if ((await rows(holder)).some((row) => row.id === id)) await holder.call('remote.decide', { id, accept: false }).catch((error) => log(`still open: ${error.message}`));
       await yes(async () => !(await rows(here)).some((row) => row.id === id), 'the request to leave the PC the phone listens to').catch((error) => log(error.message));
