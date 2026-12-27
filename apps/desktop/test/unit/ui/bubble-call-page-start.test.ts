@@ -173,7 +173,7 @@ for (const [spoken, proof] of [['ref_1', 'ref_2'], ['ref_1', undefined], [undefi
 
 test('publishing a room before unlock requires a new tap, even with the same chat reference', async (t) => {
   const { started, legs, ui, giveRights, forgotten } = await page(t, { left: 17_000, spoken: 'ref_1', proof: 'ref_1' });
-  ui.conversationMap.value = new Map([[CHAT, { id: CHAT, chatRef: 'ref_1', settings: { meeting: 'company', roomPublished: 'shared' } }]]);
+  ui.conversationMap.value = new Map([[CHAT, { id: CHAT, chatRef: 'ref_1', settings: { room: true, roomPublished: 'shared' } }]]);
   giveRights();
   await settle();
   assert.deepEqual(started, []);
