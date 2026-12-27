@@ -215,3 +215,21 @@ test('the numbers move with a join: the company\'s chat that comes under the old
   assert.ok(seen.length > 0, 'it asked on after the chat was here');
   assert.deepEqual([...new Set(seen)], ['Company']);
 });
+
+test('two device numbers swap: a new PC takes both chats with their own lines before either PC restarts', async () => {
+  const { a, b, chat, fill } = pair();
+  const x = '1.2.1', y = '1.3.1';
+  chat(x);
+  fill(x);
+  chat(y);
+  fill(y);
+  const versions = [x, y].map(id => a.sync.core.feed.get('conversations', id)!.l);
+  move([a], [2, 3], [3, 2]);
+  link(a, b);
+  for (let i = 0; i < 3; i++) await settle();
+  for (const pc of [a, b]) {
+    assert.deepEqual([y, x].map(id => pc.sync.core.feed.get('conversations', id)?.l), versions);
+    assert.deepEqual([y, x].map(id => pc.h.chats.get(id)?.title), [x, y]);
+    assert.deepEqual(lines(pc), [x, y].flatMap(id => Array.from({ length: LINES }, (_, i) => `${id}: ${id === x ? y : x} line ${i}`)).sort());
+  }
+});

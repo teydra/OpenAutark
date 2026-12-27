@@ -26,7 +26,7 @@ import type { RuntimeServices } from '../../contracts.ts';
 import { bad, id, input, notFound, optBool, optId, optMemberIds, optNum, optOneOf, optText, text, type Obj } from '../params.ts';
 import type { HandlerContext, HandlerTable } from '../table.ts';
 import { actorOf, readerDevice, type Actor } from '../actor.ts';
-import { checkChatTarget, screenAuthor } from '../chat-target.ts';
+import { checkChatTarget, screenAuthor, screenReceipt } from '../chat-target.ts';
 import { asPlugin, lineKey, ownLine, pluginIn, placeOf, without, type PluginWriter } from '../plugin-writes.ts';
 import { membership } from '../../people/access.ts';
 import { rememberConversation } from './system.ts';
@@ -193,7 +193,12 @@ export function registerMessages(table: HandlerTable): void {
   addKeysSaved(table, 'messages.send', SEND_PARAMS, (params, ctx) => {
     const o = input(params);
     const conversationId = id(o, 'conversationId');
-    checkChatTarget(ctx.services, conversationId, params.chatRef); // also after queued key capture
+    const boundScreen = params.chatRef !== undefined && (ctx.scope.kind === 'device'
+      || (ctx.scope.kind === 'owner' && ctx.scope.agentId === undefined && ctx.scope.plugin === undefined));
+    if (boundScreen) {
+      const receipt = screenReceipt(ctx, conversationId, params.chatRef, o.clientId); // also after queued key capture
+      if (receipt) { actorOf(ctx).mayAct(conversationId); return receipt; }
+    } else checkChatTarget(ctx.services, conversationId, params.chatRef);
     const own = asPlugin(ctx, (plugin) => sendAsPlugin(ctx, plugin, conversationId, o));
     if (own) return own;
     const chat = chatOrThrow(ctx.services, conversationId);
@@ -213,7 +218,7 @@ export function registerMessages(table: HandlerTable): void {
     const device = speech?.live === true && isPersonScope(ctx.scope) ? { ...callDevice(ctx), ...stayIn(speech.stay) } : undefined;
     const log = device ? callLogOf(ctx.services) : undefined;
     // Audit 20.12.2026: a line an agent just typed into this window or the phone app (computer.* / phone.*) is that agent's, never the person's (chat/driven-input.ts).
-    const driver = screenAuthor(ctx, params.chatRef, o.clientId);
+    const driver = boundScreen ? undefined : screenAuthor(ctx, params.chatRef, o.clientId);
     const typist = driver ? ctx.services.org.get(driver) : undefined;
     if (typist && typist.archivedAt === undefined) {
       if (!ctx.services.chats.members(conversationId).some((m) => m.memberId === typist.id && m.leftAt === undefined)) throw new WorkforceError('forbidden', `${typist.name} is typing on this screen and is no member of this chat: the line is not sent in the person's name.`, { details: { agentId: typist.id } });

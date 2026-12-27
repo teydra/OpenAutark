@@ -43,7 +43,16 @@ final class BubbleNow {
         final boolean people;
         /** It can wait (the PC's word): the first look leaves it out. */
         final boolean later;
+        // null: not identified. Keep a line written here, but do not deliver it.
+        final String chatRef;
+        final long taskCreatedAt;
         Row(boolean task, String id, String title, String words, long at, boolean late, int unread, boolean important, boolean tick, boolean people, boolean later) {
+            this(task, id, title, words, at, late, unread, important, tick, people, later, null, 0);
+        }
+        Row(boolean task, String id, String title, String words, long at, boolean late, int unread, boolean important, boolean tick, boolean people, boolean later,
+                String chatRef, long taskCreatedAt) {
+            this.chatRef = chatRef;
+            this.taskCreatedAt = taskCreatedAt;
             this.task = task;
             this.id = id;
             this.title = title;
@@ -57,9 +66,23 @@ final class BubbleNow {
             this.later = later;
         }
 
+        boolean needsRoom() { return task && chatRef == null && taskCreatedAt > 0; }
+
+        Row room(Object result) {
+            if (!(result instanceof Map)) return null;
+            Map<?, ?> room = (Map<?, ?>) result;
+            String address = text(room.get("id")), ref = text(room.get("chatRef"));
+            if (address.isEmpty() || ref.isEmpty()) return null;
+            return new Row(task, address, title, words, at, late, unread, important, tick && address.equals(id), true, later, ref, 0);
+        }
+
         /** A chat known only from chats.list: who reads there is not known, so `people` holds. */
         static Row chat(String id, String title, String words, int unread) {
-            return new Row(false, id, title, words, 0, false, unread, true, false, true, false);
+            return chat(id, title, words, unread, null);
+        }
+
+        static Row chat(String id, String title, String words, int unread, String ref) {
+            return new Row(false, id, title, words, 0, false, unread, true, false, true, false, ref, 0);
         }
     }
 
@@ -84,7 +107,7 @@ final class BubbleNow {
             String id = text(row.get("id"));
             if (id.isEmpty()) continue;
             found.add(new Row("task".equals(row.get("kind")), id, text(row.get("title")), text(row.get("words")), number(row.get("at")), yes(row.get("late")),
-                    (int) number(row.get("unread")), yes(row.get("important")), yes(row.get("tick")), yes(row.get("people")), yes(row.get("later"))));
+                    (int) number(row.get("unread")), yes(row.get("important")), yes(row.get("tick")), yes(row.get("people")), yes(row.get("later")), reference(row), number(row.get("taskCreatedAt"))));
         }
         return found;
     }
@@ -124,7 +147,7 @@ final class BubbleNow {
             Object last = chat.get("last");
             List<Line> words = last instanceof Map ? lines(java.util.Collections.singletonList(last)) : java.util.Collections.emptyList();
             rows.add(new Row(false, text(chat.get("id")), name == null ? "" : name, words.isEmpty() ? "" : words.get(0).text, 0, false,
-                    (int) number(chat.get("unread")), yes(chat.get("importantUnread")), false, BubbleTarget.peopleIn(chat), false));
+                    (int) number(chat.get("unread")), yes(chat.get("importantUnread")), false, BubbleTarget.peopleIn(chat), false, reference(chat), 0));
         }
         return rows;
     }
@@ -211,7 +234,18 @@ final class BubbleNow {
 
     /** Where an entry written into an opened row goes (Outbox kind "chat"): its chat, whether that is a to-do's room, its name. */
     static Map<String, Object> to(Row row) {
-        return row.task ? Json.map("chat", row.id, "name", name(row), "task", true) : Json.map("chat", row.id, "name", name(row));
+        Map<String, Object> fields = row.task ? Json.map("chat", row.id, "name", name(row), "task", true) : Json.map("chat", row.id, "name", name(row));
+        return target(fields, row.chatRef);
+    }
+
+    static String reference(Map<?, ?> live) {
+        String ref = text(live.get("chatRef"));
+        return ref.isEmpty() ? null : ref;
+    }
+
+    static Map<String, Object> target(Map<String, Object> params, String ref) {
+        if (ref != null && !ref.isEmpty()) params.put("chatRef", ref);
+        return params;
     }
 
     private static String text(Object value) { return value instanceof String ? ((String) value).trim() : ""; }

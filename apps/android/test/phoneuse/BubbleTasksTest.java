@@ -46,7 +46,7 @@ public final class BubbleTasksTest {
 
         String held = outbox.putAll(HERE, "water the plants", List.of(new Outbox.Part("dictation.wav", "audio/wav", new byte[] {1}), new Outbox.Part("shot.jpg", "image/jpeg", new byte[] {2}), new Outbox.Part("a.pdf", "application/pdf", new byte[] {3})), 1_000, Json.map(Outbox.WAIT, true)).get(0).id;
         String goes = outbox.putAll(HERE, "call Ben", List.of(), 2_000, null, Json.map("store", "s1", "rev", 7L), true).get(0).id;
-        String chat = outbox.putAll(HERE, "on my way", List.of(), 3_000, Json.map("chat", "ch_1", "name", "Mia")).get(0).id;
+        String chat = outbox.putAll(HERE, "on my way", List.of(), 3_000, Json.map("chat", "ch_1", "name", "Mia", "chatRef", "mia")).get(0).id;
         outbox.putAll(THERE, "of the other company", List.of(), 4_000);
         outbox.putLine(HERE, "job", "a line for a run", 5_000);
         outbox.putLog(HERE, 6_000, "tap", Json.map());

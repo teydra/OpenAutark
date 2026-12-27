@@ -39,7 +39,7 @@ public final class SpokenTurnTest {
             turn.begin(now);
         }
 
-        @Override public void look(boolean last, String action, List<String> among, String about, String after) { amid = turn.amid(); if (begins) turn.begun(); did.add("look" + (last ? " last" : "") + (action == null ? "" : " " + action + among) + (about.isEmpty() ? "" : " about:" + about) + (after == null ? "" : " after:" + after)); }
+        @Override public void look(boolean last, String action, List<String> among, List<String> chatRefs, List<String> names, String about, String after) { amid = turn.amid(); if (begins) turn.begun(); did.add("look" + (last ? " last" : "") + (action == null ? "" : " " + action + among) + (chatRefs.isEmpty() ? "" : " refs:" + chatRefs + " names:" + names) + (about.isEmpty() ? "" : " about:" + about) + (after == null ? "" : " after:" + after)); }
         @Override public void fresh() { fresh++; }
         @Override public void sure() { sure = true; did.add("sure"); }
         @Override public void ready() { did.add("ready"); }
@@ -671,12 +671,19 @@ public final class SpokenTurnTest {
         check(f.speak(3_000).quiet(1_400).answer(note).quiet(SpokenTurn.NOTE_MS + 2_000).told().equals("look"), "locked, and nobody could hear Hey Autark: the room's talk is not sent");
 
         // where and when the words go (2.1.169): the PC's model says it, and it goes along
-        Object builder = said("note", "text", "Tell Builder it is dark", "to", to("chat", "c7", "Builder", false));
+        Map<String, Object> chat = to("chat", "c7", "Builder", false);
+        chat.put("chatRef", "builder-ref");
+        Object builder = said("note", "text", "Tell Builder it is dark", "to", chat);
+        Map<String, Object> task = to("task", "t3", "Phone", false);
+        task.put("taskCreatedAt", 123L);
         for (boolean locked : new boolean[] { true, false }) {
             f = new Fake(false, locked);
             check(f.speak(3_000).quiet(1_400).answer(builder).quiet(SpokenTurn.NOTE_MS).told().startsWith("look | send Tell Builder it is dark to:chat c7 Builder"), "to the agent it is for");
+            check("builder-ref".equals(f.sent.to.chatRef), "a spoken recipient keeps its reference");
             f = new Fake(false, locked);
-            check(f.speak(3_000).quiet(1_400).answer(said("send", "text", "The dot is too big", "to", to("task", "t3", "Phone", false))).told().startsWith("look | send The dot is too big to:task t3 Phone"), "into the task it belongs to");
+            check(f.speak(3_000).quiet(1_400).answer(said("send", "text", "The dot is too big", "to", task)).told().startsWith("look | send The dot is too big to:task t3 Phone"), "into the task it belongs to");
+            check(f.sent.to.needsRoom() && f.sent.to.taskCreatedAt == 123 && f.sent.apart(null, null, true, true) == f.sent,
+                    "a new room is opened by the worker, never sent by task number");
             f = new Fake(false, locked);
             check(f.speak(3_000).quiet(1_400).answer(said("note", "text", "Call Mum tomorrow at nine", "at", 1_798_012_800_000L)).quiet(SpokenTurn.NOTE_MS).told().startsWith("look | send Call Mum tomorrow at nine at:1798012800000"), "a reminder with its time");
         }
@@ -689,6 +696,20 @@ public final class SpokenTurnTest {
         check(f.speak(3_000).quiet(1_400).answer(said("send", "text", "Hi", "to", "nonsense", "at", "nine")).told().equals("look | send Hi | over"), "a place nobody can read is none");
 
         // "tell Anna …" and there are two: asked back with the words, which come back with the answer – or stay
+        Object choices = said("ask", "action", "tell", "among", Arrays.asList(
+                said("", "conversationId", "1.1.2", "name", "Anna Meyer", "chatRef", "one"),
+                said("", "conversationId", "1.1.1", "name", "Anna Maier", "chatRef", "two")), "text", "Tell Anna I am late");
+        f = new Fake(false, false);
+        f.speak(1_600).quiet(1_400).answer(choices).spoken().told();
+        check(f.speak(600).quiet(1_400).told().equals("look last tell[1.1.2, 1.1.1] refs:[one, two] names:[Anna Meyer, Anna Maier] about:Tell Anna I am late"), "the identities and names go back in the order spoken");
+        f = new Fake(false, false);
+        Object incomplete = said("ask", "action", "tell", "among", Arrays.asList(
+                said("", "conversationId", "1.1.2", "chatRef", "one"),
+                said("", "conversationId", "1.1.1", "name", "Anna Maier", "chatRef", "two")), "text", "Tell Anna I am late");
+        check(f.speak(1_600).quiet(1_400).answer(incomplete).spoken().told().endsWith("over kept:Tell Anna I am late"), "a missing name never shortens the list");
+        f = new Fake(false, false);
+        Object legacy = said("ask", "action", "tell", "among", Arrays.asList(who("1.1.1", "Anna Meyer")), "text", "Tell Anna I am late");
+        check(f.speak(1_600).quiet(1_400).answer(legacy).spoken().told().endsWith("over kept:Tell Anna I am late"), "a number alone leaves the words in the bubble");
         Object which = said("ask", "action", "tell", "among", Arrays.asList(who("a", "Anna Meyer"), who("b", "Anna Maier")), "text", "Tell Anna I am late");
         f = new Fake(false, false);
         check(f.speak(1_600).quiet(1_400).answer(which).told().equals("look | say Anna Meyer or Anna Maier?"), "whom?");

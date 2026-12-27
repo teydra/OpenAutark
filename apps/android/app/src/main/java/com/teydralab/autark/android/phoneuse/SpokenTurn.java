@@ -52,9 +52,9 @@ final class SpokenTurn {
     /** What the turn has the phone do (main thread). */
     interface Phone {
         /** Hears what was said so far and has the PC read it (calls.said); its answer comes to answer(), or null when there was none.
-         *  `action`, `among` and `about`: the question back it answers and the words that is about ("": none). `after`: the phone's
+         *  `action`, `among`, `chatRefs`, `names` (all in the order offered) and `about`: the question back it answers and the words that is about ("": none). `after`: the phone's
          *  line they came after, when the PC has to say first whether they are for Autark at all (else its answer is "other"), or null. */
-        void look(boolean last, String action, List<String> among, String about, String after);
+        void look(boolean last, String action, List<String> among, List<String> chatRefs, List<String> names, String about, String after);
         /** What was read so far was no "stopp": the next look() hears only what is said from here on. */
         void fresh();
         /** No PC is in reach now: nobody reads the words. */
@@ -114,6 +114,7 @@ final class SpokenTurn {
          *  If only the draft changed, the words still go to the original destination, on their own. */
         Request apart(BubbleNow.Row before, BubbleNow.Row now, boolean sameLink, boolean mayUseField) {
             if (!sameLink || !placed() && before != now) return new Request(text, placed() ? to : before, at, true, tasks);
+            if (to != null && to.needsRoom()) return this; // open its room on the send worker
             if (mayUseField) return null;
             return placed() ? this : new Request(text, before, 0, false);
         }
@@ -235,7 +236,7 @@ final class SpokenTurn {
     private long empty; // … up to here: what was heard later may hold one, also while the PC still reads it
     private int asks;
     private String action;
-    private List<String> among = Collections.emptyList();
+    private List<String> among = Collections.emptyList(), chatRefs = Collections.emptyList(), names = Collections.emptyList();
     private String about = ""; // the words the question back is about, or that a stop left over: they wait in the bubble's line
     private boolean missed; // it said once that it did not understand
     private String after; // that line, until the PC said that what came after it is for Autark
@@ -421,7 +422,7 @@ final class SpokenTurn {
         looked = now;
         noted = null;
         last = end;
-        phone.look(end, action, among, about, after);
+        phone.look(end, action, among, chatRefs, names, about, after);
     }
 
     /** The number of the look that was just asked for: its answer brings it back. */
@@ -569,7 +570,8 @@ final class SpokenTurn {
         // these, with the name when it was the answer to a question and stands nowhere in them
         // – unless they wait: then the owner sends them himself
         if (locked && people && !hold) return new Request(action == null ? text : text + " (" + name + ")", null, at, false);
-        return new Request(text, new BubbleNow.Row("task".equals(to.get("kind")), id, name, "", 0, false, 0, false, false, people, false), at, hold);
+        return new Request(text, new BubbleNow.Row("task".equals(to.get("kind")), id, name, "", 0, false, 0, false, false, people, false,
+                BubbleNow.reference(to), to.get("taskCreatedAt") instanceof Number ? ((Number) to.get("taskCreatedAt")).longValue() : 0), at, hold);
     }
 
     private void send(Request request) {
@@ -592,17 +594,24 @@ final class SpokenTurn {
     private void ask(Map<?, ?> read, long now) {
         if (string(read.get("text")) != null) about = (String) read.get("text");
         // the names come with the PC's answer; only an unlocked phone says them
-        List<String> names = new ArrayList<>(), ids = new ArrayList<>();
+        List<String> names = new ArrayList<>(), ids = new ArrayList<>(), refs = new ArrayList<>();
         if (read.get("among") instanceof List) for (Object one : (List<?>) read.get("among")) {
-            if (!(one instanceof Map)) continue;
-            String id = string(((Map<?, ?>) one).get("conversationId")), called = string(((Map<?, ?>) one).get("name"));
-            if (id == null || called == null) continue;
+            Map<?, ?> choice = one instanceof Map ? (Map<?, ?>) one : Collections.emptyMap();
+            String id = string(choice.get("conversationId")), called = string(choice.get("name")), ref = BubbleNow.reference(choice);
+            // Never drop a slot or rely on a number alone: the PC must check the same choices on the next turn.
+            if (id == null || called == null || (ref == null && id.matches("[0-9]+\\.[0-9]+\\.[0-9]+"))) {
+                leave(line("I cannot check which chat that is.", "Ich kann den Chat nicht prüfen."));
+                return;
+            }
+            refs.add(ref == null ? "" : ref);
             ids.add(id);
             names.add(called);
         }
         boolean join = "join".equals(read.get("action")), tell = "tell".equals(read.get("action"));
         action = join ? "join" : tell ? "tell" : "call";
         among = ids;
+        this.names = names;
+        chatRefs = Collections.frequency(refs, "") == refs.size() ? Collections.emptyList() : refs;
         if (++asks > ASKS) { miss(); return; }
         phase = Phase.SAYING;
         String or = german ? " oder " : " or ";

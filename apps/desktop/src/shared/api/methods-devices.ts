@@ -103,6 +103,8 @@ export interface SessionInfo {
   anySizeUpload?: true;
   /** This runtime checks chatRef on sends, draft saves and upload chunks. */
   chatRefs?: true;
+  /** chats.thread can require the task's original creation time. */
+  taskRefs?: true;
   /** The methods this connection would be allowed over a secure transport only ("Open the HTTPS address"); absent from PCs before 0.3.28. */
   insecure?: MethodName[];
   /**

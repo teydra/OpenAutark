@@ -61,6 +61,7 @@ public final class OutboxTest {
 
         @Override public Object call(String method, Map<String, Object> params) throws Outbox.Waiting, Outbox.Refused {
             if (!up) throw new Outbox.Waiting();
+            if ("session.info".equals(method)) return Json.map("kind", "device", "chatRefs", true);
             calls.add(method);
             if (refuseCode != null) {
                 if (Outbox.forGood(refuseCode)) throw new Outbox.Refused("This device adds the person's own to-dos.");
@@ -121,6 +122,8 @@ public final class OutboxTest {
             knownFiles(new File(root, "known"));
             givenBack(new File(root, "back"));
             agreement(new File(root, "agreement"));
+            identity(new File(root, "identity"));
+            movedChat(new File(root, "moved-chat"));
             toChat(new File(root, "chat"));
             toChatFiles(new File(root, "chat-files"));
         spokenInChat(new File(root, "chat-spoken"));
@@ -314,10 +317,99 @@ public final class OutboxTest {
         check(outbox.putAll(HERE, "Short", List.of(), 20).size() == 1 && "Short".equals(outbox.entries().get(0).text), "without files it is one plain entry");
     }
 
-    /** What was written into an opened row goes into its chat – a to-do's room is asked for first –, once, and never as a task. */
+    /** A queued recording keeps its destination across restarts and manual retries. */
+    private static void identity(File folder) throws Exception {
+        Outbox box = new Outbox(folder);
+        BubbleNow.Row row = BubbleNow.rows(Json.map("rows", List.of(Json.map("kind", "chat", "id", "1.2.3",
+                "chatRef", "original", "title", "Mia")))).get(0);
+        Outbox.Entry saved = box.put(HERE, "My note", List.of(new Outbox.Part("sound.wav", "audio/wav", new byte[]{1})),
+                123, BubbleNow.to(row));
+        check(box.round((m, p) -> { throw new Outbox.Waiting(); }, HERE).waiting, "offline");
+        Outbox restarted = new Outbox(folder);
+        Outbox.Wire replacement = (m, p) -> {
+            if ("session.info".equals(m)) return Json.map("chatRefs", true);
+            if ("chats.list".equals(m)) return List.of();
+            check("original".equals(p.get("chatRef")), "only the captured chat, including on upload");
+            throw new Outbox.Refused("Refresh the chat.", "unavailable");
+        };
+        check(restarted.round((m, p) -> { throw new AssertionError(m); }, "other").sent.isEmpty(), "same number in another company");
+        check(restarted.round(replacement, HERE).held.size() == 1, "changed chat held for review");
+        Outbox.Entry kept = restarted.waiting(HERE).get(0);
+        check("My note".equals(kept.text) && kept.files.size() == 1, "recording and text kept");
+        restarted.release(kept);
+        check(new Outbox(folder).round((m, p) -> {
+            if ("session.info".equals(m)) return Json.map("chatRefs", true);
+            check("original".equals(p.get("chatRef")) && "1.2.3".equals(p.get("conversationId")), "original chat on retry");
+            if ("files.uploadChunk".equals(m)) return Json.map("file", Json.map("id", "sound"));
+            check(saved.clientId.equals(p.get("clientId")) && saved.clientId.matches("msg_[0-9a-hjkmnp-tv-z]{17}"), "stable message id");
+            return Json.map();
+        }, HERE).sent.size() == 1, "delivered to the original");
+        box.put(HERE, "On older PC", List.of(), 124, BubbleNow.to(row));
+        check(box.round((m, p) -> {
+            check("session.info".equals(m), "never downgrade a bound line");
+            return Json.map("kind", "device");
+        }, HERE).held.size() == 1, "wait on older PC");
+        box.put(HERE, "On newer PC", List.of(), 125, BubbleNow.to(BubbleNow.Row.chat("1.2.3", "Mia", "", 0)));
+        check(box.round((m, p) -> {
+            check("session.info".equals(m), "legacy destination never rebound");
+            return Json.map("chatRefs", true);
+        }, HERE).held.size() == 1, "wait after PC upgrade");
+        box.put(HERE, "Earlier", List.of(), 126, Json.map("chat", "1.2.3"));
+        check(new Outbox(folder).round((m, p) -> { throw new AssertionError(m); }, HERE).held.size() == 1, "unmarked entry stays here");
+    }
+
+    /** The chat moves once before the upload and again after the PC took the line but lost the reply. */
+    private static void movedChat(File folder) throws Exception {
+        Outbox box = new Outbox(folder);
+        Outbox.Entry saved = box.put(HERE, "My note", List.of(new Outbox.Part("sound.wav", "audio/wav",
+                new byte[TodoPost.CHUNK + 1])), 123, Json.map("chat", "1.2.3", "chatRef", "original", "name", "Mia"));
+        class Pc implements Outbox.Wire {
+            final Map<String, Object> replacement = Json.map("id", "1.2.3", "chatRef", "other", "title", "Mia");
+            final Map<String, Object> first = Json.map("id", "1.2.4", "chatRef", "original");
+            final Map<String, Object> second = Json.map("id", "1.2.5", "chatRef", "original");
+            List<?> visible = List.of(replacement);
+            String current;
+            int chunks, sends;
+            @Override public Object call(String method, Map<String, Object> params) throws Outbox.Refused, Outbox.Waiting {
+                if ("session.info".equals(method)) return Json.map("chatRefs", true);
+                if ("chats.list".equals(method)) {
+                    check("original".equals(params.get("chatRef")), "look up even a room outside the sidebar by its own reference");
+                    return visible;
+                }
+                check("original".equals(params.get("chatRef")), "all writes carry the captured reference");
+                Object address = params.get("conversationId");
+                if ("1.2.3".equals(address) || ("1.2.4".equals(address) && sends > 0))
+                    throw new Outbox.Refused("Refresh the chat.", "unavailable");
+                check(current != null && current.equals(address), "write only to the unique current chat");
+                if ("files.uploadChunk".equals(method)) {
+                    check(sends == 0 && Integer.valueOf(chunks++).equals(params.get("index")), "upload once in order");
+                    return Json.map("file", Json.map("id", "sound"));
+                }
+                check("messages.send".equals(method) && chunks == 2 && saved.clientId.equals(params.get("clientId"))
+                        && List.of(Json.map("fileId", "sound", "name", "sound.wav")).equals(params.get("attachments")), "same line and file on both tries");
+                if (++sends == 1) throw new Outbox.Waiting();
+                return Json.map("id", saved.clientId);
+            }
+        }
+        Pc pc = new Pc();
+        Outbox reopened = new Outbox(folder);
+        check(reopened.round(pc, HERE).held.size() == 1, "same title and number, original absent");
+        reopened.release(reopened.waiting(HERE).get(0));
+        pc.visible = List.of(pc.replacement, pc.first, pc.second);
+        check(reopened.round(pc, HERE).held.size() == 1, "two matches, neither chosen");
+        reopened.release(reopened.waiting(HERE).get(0));
+        pc.visible = List.of(pc.replacement, pc.first);
+        pc.current = "1.2.4";
+        check(new Outbox(folder).round(pc, HERE).waiting && pc.sends == 1, "moved recording sent, reply lost");
+        pc.visible = List.of(pc.replacement, pc.second);
+        pc.current = "1.2.5";
+        check(new Outbox(folder).round(pc, HERE).sent.size() == 1 && pc.sends == 2 && box.isEmpty(),
+                "the receipt settles the same line at its new address");
+    }
+
     private static void toChat(File folder) throws Exception {
         Outbox outbox = new Outbox(folder);
-        Map<String, Object> todo = BubbleNow.to(new BubbleNow.Row(true, "ta_1", "Call Anna", "", 0, false, 0, false, true, false, false));
+        Map<String, Object> todo = BubbleNow.to(new BubbleNow.Row(true, "ta_1", "Call Anna", "", 0, false, 0, false, true, false, false, "ref-anna", 0));
         Outbox.Entry entry = outbox.put(HERE, "Tomorrow is fine", List.of(new Outbox.Part(BubbleChat.shotName(1), "image/jpeg", new byte[] {1})), 1, todo);
         check("chat".equals(entry.kind) && entry.written() && new Outbox.Entry("e", HERE, "c", "t", 1, List.of()).written() && !outbox.putLog(HERE, 5, "x", Json.map()).written(), "what the person wrote, and what not");
         Outbox again = new Outbox(folder); // the app ended meanwhile
@@ -328,18 +420,18 @@ public final class OutboxTest {
         check(again.round(link, HERE).waiting && again.size() == 2, "no answer: it waits");
         Outbox.Round round = again.round(link, HERE);
         check(round.sent.size() == 2 && round.sent.get(0).id.equals(entry.id) && again.isEmpty(), "the resend went");
-        check(link.calls.equals(List.of("chats.thread", "files.uploadChunk", "messages.send", "chats.thread", "messages.send", "phone.log")), "the room, the file once, the line: " + link.calls);
+        check(link.calls.equals(List.of("files.uploadChunk", "messages.send", "messages.send", "phone.log")), "the room, the file once, the line: " + link.calls);
         Map<String, Object> sent = link.lines.get(0);
         check("ta_1".equals(sent.get("conversationId")) && "Tomorrow is fine".equals(sent.get("body")) && "phone".equals(sent.get("via")) && entry.clientId.equals(sent.get("clientId"))
-                && sent.equals(link.lines.get(1)) && sent.keySet().equals(java.util.Set.of("conversationId", "body", "clientId", "attachments", "via")), "the line, twice the same: " + sent);
+                && sent.equals(link.lines.get(1)) && "ref-anna".equals(sent.get("chatRef")) && sent.keySet().equals(java.util.Set.of("conversationId", "chatRef", "body", "clientId", "attachments", "via")), "the line, twice the same: " + sent);
         check("fi_1".equals(((Map<?, ?>) ((List<?>) sent.get("attachments")).get(0)).get("fileId")), "its picture");
 
-        Outbox.Entry plain = outbox.put(HERE, "Yes", List.of(), 2, BubbleNow.to(BubbleNow.Row.chat("ch_1", "Mia", "", 1)));
+        Outbox.Entry plain = outbox.put(HERE, "Yes", List.of(), 2, BubbleNow.to(BubbleNow.Row.chat("ch_1", "Mia", "", 1, "ref-mia")));
         Link second = new Link();
         check(outbox.round(second, HERE).sent.size() == 1 && second.calls.equals(List.of("messages.send")) && !second.lines.get(0).containsKey("attachments"), "a chat needs no room made, no files no list");
         check(plain.clientId.length() <= 100 && ((String) BubbleChat.chatLine("ch_1", null, "x".repeat(200), List.of()).get("clientId")).length() == BubbleChat.CLIENT_ID_MAX, "a client id Autark takes");
 
-        outbox.put(HERE, "Anyone?", List.of(), 3, BubbleNow.to(BubbleNow.Row.chat("ch_gone", "Old chat", "", 1)));
+        outbox.put(HERE, "Anyone?", List.of(), 3, BubbleNow.to(BubbleNow.Row.chat("ch_gone", "Old chat", "", 1, "ref-gone")));
         Outbox.Round gone = outbox.round((method, params) -> { throw new Outbox.Refused("This chat is gone.", "not_found"); }, HERE);
         check(!gone.waiting && gone.held.size() == 1 && "Anyone?".equals(outbox.waiting(HERE).get(0).text) && "Not sent · to Old chat".equals(outbox.waiting(HERE).get(0).title()), "a line to a chat that is gone waits for him, never in another chat");
         outbox.drop(outbox.waiting(HERE).get(0).id);
@@ -357,13 +449,14 @@ public final class OutboxTest {
     private static void spokenInChat(File folder) throws Exception {
         Outbox outbox = new Outbox(folder);
         String name = BubbleChat.dictationName(2000, 1), line = "Bitte schreib dem thomas, danke";
-        Map<String, Object> mia = BubbleNow.to(BubbleNow.Row.chat("ch_1", "Mia", "", 1));
+        Map<String, Object> mia = BubbleNow.to(BubbleNow.Row.chat("ch_1", "Mia", "", 1, "ref-mia"));
         mia.put("spoken", List.of(BubbleChat.spokenAt(line, "schreib dem thomas", name)));
         check(BubbleChat.spokenAt("Schreib dem Tommy", "schreib dem thomas", name) == null, "changed words are the person's");
         outbox.put(HERE, line, List.of(new Outbox.Part("Plan.pdf", "application/pdf", new byte[] {1}), new Outbox.Part(name, "audio/wav", new byte[] {2})), 1, mia);
         List<Map<String, Object>> sent = new ArrayList<>();
         int[] ids = { 0 };
         Outbox.Round round = new Outbox(folder).round((method, params) -> { // a new process: the takes are in the entry on the disk
+            if ("session.info".equals(method)) return Json.map("kind", "device", "chatRefs", true);
             if (method.equals("messages.send")) { sent.add(params); return Json.map("id", "m1"); }
             return Json.map("received", 1, "file", Json.map("id", "file_" + ++ids[0]));
         }, HERE);
@@ -499,7 +592,7 @@ public final class OutboxTest {
 
     /** Files of a chat line: an id Autark no longer knows goes up again once; more than one line takes go behind it in the same chat. */
     private static void toChatFiles(File folder) throws Exception {
-        Map<String, Object> mia = BubbleNow.to(BubbleNow.Row.chat("ch_1", "Mia", "", 1));
+        Map<String, Object> mia = BubbleNow.to(BubbleNow.Row.chat("ch_1", "Mia", "", 1, "ref-mia"));
         File sound = new File(folder.getParentFile(), "said.wav");
         Files.write(sound.toPath(), new byte[] {7});
         Outbox outbox = new Outbox(folder);
@@ -553,7 +646,7 @@ public final class OutboxTest {
         Outbox.Draft before = new Outbox.Draft("caption", 7, null, null, Json.map("place", "a",
                 "picks", List.of(Json.map("file", file.getName(), "size", 2, "chat", "private"))));
         box.keepDraft(before);
-        Outbox.Entry entry = box.put("a", "caption", List.of(part), 2, Json.map("chat", "private"));
+        Outbox.Entry entry = box.put("a", "caption", List.of(part), 2, Json.map("chat", "private", "chatRef", "chat-private"));
         Link link = new Link();
         link.up = false;
         check(!file.exists() && box.round(link, "a").waiting, "offline Send takes ownership");
@@ -578,6 +671,7 @@ public final class OutboxTest {
         fresh.release(held);
         link.refuseCode = null;
         Outbox.Round result = fresh.round((method, params) -> {
+            if ("session.info".equals(method)) return Json.map("kind", "device", "chatRefs", true);
             check("private".equals(params.get("conversationId")), "upload and send both scoped to the chat");
             if (method.equals("files.uploadChunk")) check("BwQ=".equals(params.get("dataBase64")), "original bytes");
             return link.call(method, params);
@@ -768,7 +862,7 @@ public final class OutboxTest {
         check("s1".equals(kept.line.get("store")) && ((Number) kept.line.get("rev")).longValue() == 7 && kept.clientId.equals("line-s1-7"), "after a restart, too");
         Outbox.Entry edited = outbox.edit(kept.id, "Buy bread");
         check(edited.line == null && edited.clientId.length() == 36 && new Outbox(folder).entries().get(0).line == null, "other words are not that state any more");
-        check(outbox.putAll(HERE, "Hi", List.of(), 2, Json.map("chat", "ch_1"), line, true).get(0).clientId.length() == 36, "a chat message never has it");
+        check(outbox.putAll(HERE, "Hi", List.of(), 2, Json.map("chat", "ch_1"), line, true).get(0).clientId.startsWith("msg_"), "a chat message never has it");
 
         // with a screenshot it is more than the line: marked for the page, but under its own id, or the page's bare copy could be the one Autark keeps
         Map<String, Object> next = Json.map("store", "s1", "rev", 8L);

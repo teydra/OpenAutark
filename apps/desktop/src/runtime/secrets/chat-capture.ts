@@ -8,6 +8,7 @@ import type { RuntimeServices } from '../contracts.ts';
 import { createHash } from 'node:crypto';
 import type { SecretInfo } from '../../shared/model/security.ts';
 import { WorkforceError } from '../../shared/errors.ts';
+import { checkChatTarget } from '../rpc/chat-target.ts';
 import { actorOf } from '../rpc/actor.ts';
 import { bad, id, ids, input, optText, text } from '../rpc/params.ts';
 import type { HandlerTable } from '../rpc/table.ts';
@@ -15,7 +16,7 @@ import { registerTextCapture } from './text-capture.ts';
 
 const pending = new WeakMap<object, Map<string, Promise<SecretInfo>>>();
 
-async function capture(services: RuntimeServices, request: { conversationId: string; clientId: string; value: string; description?: string }): Promise<SecretInfo> {
+async function capture(services: RuntimeServices, request: { conversationId: string; clientId: string; value: string; description?: string }, beforeWrite: () => void): Promise<SecretInfo> {
   // Stable id makes a retry after a process crash idempotent without a second receipt store.
   const secretId = `sec_${createHash('sha256').update(request.clientId).digest('hex').slice(0, 32)}`;
   const existing = services.secrets.list().find(info => info.id === secretId);
@@ -27,7 +28,7 @@ async function capture(services: RuntimeServices, request: { conversationId: str
   const about = request.description?.trim();
   const label = about ? about.split('\n')[0].trim().slice(0, 80) : 'Secret given in chat';
   return services.secrets.save({ id: secretId, label, kind: 'note', value: request.value,
-    ...(about ? { description: about } : {}), conversationId: request.conversationId });
+    ...(about ? { description: about } : {}), conversationId: request.conversationId }, { beforeWrite });
 }
 
 export function registerChatCapture(table: HandlerTable): void {
@@ -36,6 +37,7 @@ export function registerChatCapture(table: HandlerTable): void {
     description: 'Secure chat input: creates a general secret for this chat\'s current agents only.',
     properties: {
       conversationId: { type: ['string', 'null'], maxLength: 128 },
+      chatRef: { type: 'string', maxLength: 128 },
       value: { type: ['string', 'null'], maxLength: 16384 },
       description: { type: ['string', 'null'], maxLength: 4000 },
       clientId: { type: ['string', 'null'], maxLength: 128 },
@@ -45,14 +47,20 @@ export function registerChatCapture(table: HandlerTable): void {
     const o = input(params);
     const request = { conversationId: id(o, 'conversationId'), clientId: id(o, 'clientId'), value: text(o, 'value', { max: 16_384, multiline: true }),
       description: optText(o, 'description', { max: 4000, multiline: true, allowEmpty: true }) };
-    actorOf(ctx).mayAct(request.conversationId);
+    const chatRef = params.chatRef === undefined ? ctx.services.chats.get(request.conversationId)?.chatRef : params.chatRef;
+    const check = () => {
+      actorOf(ctx).mayAct(request.conversationId);
+      checkChatTarget(ctx.services, request.conversationId, chatRef);
+    };
+    check();
     let calls = pending.get(ctx.services);
     if (!calls) { calls = new Map(); pending.set(ctx.services, calls); }
     const key = request.clientId;
     let work = calls.get(key);
-    if (!work) { work = capture(ctx.services, request); calls.set(key, work); }
+    if (!work) { work = capture(ctx.services, request, check); calls.set(key, work); }
     try {
       const result = await work;
+      check();
       if (result.conversationId !== request.conversationId) throw new WorkforceError('forbidden', 'This capture belongs to another chat.');
       return result;
     } finally { calls.delete(key); }

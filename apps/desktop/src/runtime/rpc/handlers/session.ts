@@ -46,7 +46,7 @@ export function sessionInfo(table: HandlerTable, scope: ClientScope, person?: Pe
     ...(methods.allowedMethods.includes('voice.transcribe') ? { voicedWindow: true as const } : {}),
     ...(methods.allowedMethods.includes('files.uploadChunk') ? { anySizeUpload: true as const } : {}),
   };
-  const asking = { chatRefs: true as const, ...('deviceId' in scope && scope.deviceId ? { device: scope.deviceId } : {}) }; // so a phone finds itself in the devices list
+  const asking = { chatRefs: true as const, taskRefs: true as const, ...('deviceId' in scope && scope.deviceId ? { device: scope.deviceId } : {}) }; // so a phone finds itself in the devices list
   if (person) {
     return {
       ...asking, kind: 'person', secure: scope.kind === 'person' && scope.secure === true, capabilities: OLD_CAPABILITIES.person,
