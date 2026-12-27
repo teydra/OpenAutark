@@ -5,6 +5,7 @@ on:
       - 'apps/website/**'
       - 'apps/desktop/resources/feedback/**'
       - 'apps/desktop/src/ui/feedback/**'
+      - 'docs/PLUGINS.md'
       - '.github/workflows/website.yml'
   workflow_dispatch:
 

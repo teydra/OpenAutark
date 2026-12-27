@@ -3,6 +3,7 @@
 // store. For a dashboard it is what runtime/security/page-calls.ts gives a page: change both together
 // (test/unit/ui/plugin-words.test.ts holds every call to a word here). A program has no limit of its own on the PC, so
 // nothing here words one.
+// What a plugin asks the person to fill in is said beside it, since a key the person gives is access too.
 // Owns: these sentences, and which of them a plugin gets. Never: a right itself.
 
 /** What every dashboard reads. `pc`: how the reader calls the PC the plugin is on. */
@@ -28,6 +29,33 @@ export function accessOf(plugin: PluginParts, pc = 'this PC'): string[] {
   return [
     ...(plugin.program ? [programCan(pc)] : []),
     ...(plugin.dashboard ? [dashboardReads(pc), plugin.internet ? DASHBOARD_ONLINE : DASHBOARD_OFFLINE] : []),
+  ];
+}
+
+/**
+ * What happens to a key, said the same before an install and under its field (ui/settings/PluginSettings.tsx). It says what the
+ * plugin's program can do with it, and nothing beyond that; without a program nobody is handed it.
+ */
+export const keyKept = (program: boolean): string => `Autark keeps the key encrypted, here and on your other linked PCs${program ? ", and hands it to this plugin's program. The program can use it and send it anywhere" : ''}.`;
+
+/** An author's words that already say it is a key: then ours do not say so again. */
+export const saysKey = (words: string): boolean => /key|token|password|secret|passphrase|credential|schlüssel|passwort|kennwort/i.test(words);
+
+/** One thing a plugin asks the person to fill in. `words`: its author's, on one short line. */
+export interface PluginAsk {
+  words: string;
+  key?: true;
+  optional?: true;
+}
+
+/** Those as sentences. The author's words stand in quotation marks, so they never pass for ours. `keys`: api/methods-plugin-store.ts. */
+export function asksOf(plugin: { asks?: readonly PluginAsk[]; program: boolean; update?: { keys?: true } }, who = 'you', quote = (words: string): string => `"${words.replace(/["“”„‟]/g, "'")}"`): string[] {
+  const asks = plugin.asks ?? [];
+  const list = asks.map(({ words, key, optional }) => `${key ? 'a key ' : ''}${quote(words)}${optional ? ' (optional)' : ''}`).join(', ');
+  return [
+    ...(plugin.update?.keys ? [`Any key ${who} gave it before goes to its new program, which can use it and send it anywhere.`] : []),
+    ...(asks.length ? [`It ${plugin.update ? 'now also ' : ''}asks ${who} for: ${list}.`] : []),
+    ...(plugin.program && asks.some(({ key }) => key) ? [keyKept(true)] : []),
   ];
 }
 

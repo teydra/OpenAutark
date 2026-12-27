@@ -25,8 +25,8 @@ const STATE: Record<PluginCodeInfo['status'], string> = {
   failed: 'Stopped',
 };
 
-/** How its program stands, in a few words. */
-export const codeState = (code: PluginCodeInfo): string => STATE[code.status];
+/** How its program stands, in a few words. `needs`: something it cannot do without is missing, which its row names. */
+export const codeState = (code: PluginCodeInfo, needs: boolean): string => (needs && code.status === 'off' ? 'Starts when it has what it needs' : STATE[code.status]);
 
 /** What it adds to Autark while it runs, one sentence each. */
 function adds(code: PluginCodeInfo): string[] {

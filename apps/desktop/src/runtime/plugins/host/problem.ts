@@ -69,6 +69,11 @@ export function problemOf(error: unknown, dir: string): Problem {
   return { message: short(message) || String((error as Error).name || 'Error'), ...place };
 }
 
+/** A sentence the author wrote for whoever asked (throw new Error('Which town?')), not a mistake in the code: it is told as it stands. */
+export function isSaid(error: unknown): boolean {
+  return error instanceof Error && error.name === 'Error' && !(error instanceof Slip) && error.message.trim() !== '' && (error as { code?: unknown }).code === undefined;
+}
+
 /** True when the code would fail the same way at every start: starting it again changes nothing. */
 export function failsAlways(error: unknown): boolean {
   if (error instanceof Slip) return true;
