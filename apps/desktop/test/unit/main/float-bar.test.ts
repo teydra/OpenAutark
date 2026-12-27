@@ -697,3 +697,19 @@ test('one place for the bubble per person, whichever company holds it (desktop.t
   assert.match(source, /powerMonitor\.on\('unlock-screen', \(\) => \{[^}]*bubble\.wake\(\)/);
   assert.match(source, /wireBubble\([\s\S]*?closing: \(\) => stop\.closing\(\)/);
 });
+
+test('words added while a post runs stay, and a post without the unseen keeps the screenshot', async () => {
+  const r = rig();
+  await r.bar.act({ act: 'open' }); // one screenshot
+  await r.bar.act({ act: 'close' });
+  const posting = r.bar.act({ act: 'send', text: 'buy milk', bare: true });
+  assert.equal(r.bar.view().sending, true);
+  await r.bar.act({ act: 'text', text: 'buy milk and bread' }); // a second order, heard meanwhile
+  await posting;
+  const line = r.calls.find((one) => one.method === 'tasks.addLine')!;
+  assert.deepEqual([line.params.text, line.params.attachments], ['buy milk', []]);
+  assert.deepEqual([r.bar.view().text, r.bar.view().shots.length, r.bar.view().sending], ['and bread', 1, undefined]);
+  await r.bar.act({ act: 'send', text: 'and bread' }); // the button: the screenshot goes along
+  assert.equal(r.calls.filter((one) => one.method === 'tasks.addLine')[1]!.params.attachments.length, 1);
+  assert.deepEqual([r.bar.view().text, r.bar.view().shots.length], ['', 0]);
+});

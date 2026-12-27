@@ -203,7 +203,7 @@ export interface HeyBar {
   readonly shown: boolean;
   readonly inHand: boolean;
   view(): FloatView;
-  act(action: { act: 'open' } | { act: 'close' } | { act: 'text' | 'send'; text: string }): Promise<unknown>;
+  act(action: { act: 'open' } | { act: 'close' } | { act: 'text'; text: string } | { act: 'send'; text: string; bare: boolean }): Promise<FloatView>;
 }
 
 export interface HeyDeps {
@@ -269,12 +269,29 @@ export function heyOnPc(hey: HeyDeps, bar: HeyBar, deps: Pick<FloatDeps, 'rpc' |
 
 const timer = (ms: number, fn: () => void): (() => void) => { const id = setTimeout(fn, ms); id.unref?.(); return () => clearTimeout(id); };
 
+/** The order to send to Tasks, if that is what was read. */
+const toTasks = (command?: SpokenCommand) => ((command?.kind === 'send' || command?.kind === 'note') && command.tasks && !command.hold ? command : undefined);
+
+/** Whether words read as the answer to "Which one?" say no more than whom: "Sam B" or "the second one", not "tell Clara I am late". */
+function answers(words: string, to: { id: string; name: string }, asked: SpokenAsk): boolean {
+  const more = words.trim().split(/\s+/).length - to.name.trim().split(/\s+/).length;
+  if (more > 1 && /(^|\s)(tell|sag|sage|schreib|schreibe|write)\s/i.test(words)) return false;
+  return asked.among.includes(to.id) || more <= 1;
+}
+
 /** The words after "Hey Autark", as calls.said reads them for this person. `asked`: the question back they may answer; the result is the one that is open now. */
 export async function doSpoken(words: string, deps: { rpc: FloatDeps['rpc']; bar: HeyBar; call(conversationId: string): void; allowed(): boolean; say(note: string): void; log(line: string): void; redraw(): void; add?(words: string): void; asked?: SpokenAsk }): Promise<SpokenAsk | undefined> {
   let command: SpokenCommand | undefined;
+  const read = async (asked?: SpokenAsk): Promise<SpokenCommand | undefined> => {
+    const answer = await deps.rpc.call('calls.said', { words, final: true, places: true, tasksDestination: true, draft: !!deps.bar.view().text.trim(), ...(asked ? { asked } : {}) }, 30_000);
+    return answer.kind !== 'named' && answer.kind !== 'other' ? answer : undefined;
+  };
   try {
-    const answer = await deps.rpc.call('calls.said', { words, final: true, places: true, tasksDestination: true, draft: !!deps.bar.view().text.trim(), ...(deps.asked ? { asked: deps.asked } : {}) }, 30_000);
-    if (answer.kind !== 'named' && answer.kind !== 'other') command = answer;
+    command = await read(deps.asked);
+    if (deps.asked && command?.kind === 'request') { // an order for the Tasks is no answer to "Which one?"
+      const again = await read();
+      if (toTasks(again)) command = again;
+    }
   } catch (error) {
     deps.log(`"Hey Autark": the words were not read: ${error instanceof Error ? error.message : 'error'}`); // they become the draft
   }
@@ -297,22 +314,36 @@ export async function doSpoken(words: string, deps: { rpc: FloatDeps['rpc']; bar
     if (before) await draft(before); // the words stay for later
     await deps.bar.act({ act: 'close' });
   } else if (command?.kind === 'ask') {
-    const message = fresh(command.text);
+    // Only names that were not asked about: these words are a new message, which must not get lost.
+    const other = about && !command.among.some((one) => deps.asked!.among.includes(one.conversationId));
+    const message = other ? words : fresh(command.text);
     if (message) await draft(message); // the message waits while he says whom
     await deps.bar.act({ act: 'open' });
     deps.say(`Which one: ${command.among.map((one) => one.name).join(', ')}? Say “Hey Autark” and the full name.`);
     return { action: command.action, among: command.among.map((one) => one.conversationId), ...(command.text ? { text: command.text } : {}) };
-  } else if (command?.kind === 'send' && command.to && about && command.text === about) {
+  } else if (command?.kind === 'send' && command.to && about && command.text === about && answers(words, command.to, deps.asked!)) {
     await draft(`@${command.to.name}`); // the answer to "Which one?": the waiting words are for this one
-  } else if ((command?.kind === 'send' || command?.kind === 'note') && command.tasks && !command.hold) {
-    const whole = [deps.bar.view().text.trim(), command.text].filter(Boolean).join(' ');
-    await deps.bar.act({ act: 'text', text: whole });
-    await deps.bar.act({ act: 'send', text: whole });
-    if (deps.bar.view().text.trim()) { // not sent: it waits in sight, with the bar's own line why
-      if (command.text) deps.add?.(command.text);
-      await deps.bar.act({ act: 'open' });
+  } else if (toTasks(command)) {
+    const said = toTasks(command)!.text;
+    const whole = [deps.bar.view().text.trim(), said].filter(Boolean).join(' ');
+    if (deps.bar.view().sending) {
+      if (said) await draft(said);
+      deps.say('Still sending the last one. The draft waits.');
+    } else if (!whole) {
+      deps.say('Nothing to send to your tasks.');
+    } else {
+      const bare = deps.bar.view().look !== 'panel'; // a screenshot or a recording nobody sees does not go along
+      await deps.bar.act({ act: 'text', text: whole });
+      if (said) deps.add?.(said); // a field being typed in gets them before the post
+      const sending = deps.bar.act({ act: 'send', text: whole, bare });
+      deps.redraw(); // the field waits while it goes
+      if (!(await sending).done) { // not sent: it waits in sight, with the bar's own line why
+        const why = deps.bar.view().note;
+        await deps.bar.act({ act: 'open' });
+        if (why) deps.say(why);
+      }
+      deps.redraw();
     }
-    deps.redraw();
   } else {
     // A dictation for the tasks loses its end word; words for a chat keep the name of whom they are for.
     await draft((command?.kind === 'send' || command?.kind === 'note') && !command.to && command.text ? command.text : words.replace(ENDS, ''));

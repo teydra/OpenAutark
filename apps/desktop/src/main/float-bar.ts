@@ -91,7 +91,7 @@ export class FloatBar {
     const call = this.call ? { title: this.call.title } : this.calling ? { title: 'Calling…' } : undefined;
     return {
       look: this.look, shots: this.shots.map((shot) => shot.thumb), text: this.text,
-      ...(this.note ? { note: this.note } : {}), ...(this.done ? { done: true } : {}), ...(this.here ? { here: true } : {}), ...(call ? { call } : {}), ...(this.details && this.look === 'panel' ? { quick: this.details } : {}),
+      ...(this.note ? { note: this.note } : {}), ...(this.done ? { done: true } : {}), ...(this.busy ? { sending: true as const } : {}), ...(this.here ? { here: true } : {}), ...(call ? { call } : {}), ...(this.details && this.look === 'panel' ? { quick: this.details } : {}),
     };
   }
 
@@ -244,7 +244,7 @@ export class FloatBar {
       case 'text': this.text = action.text.slice(0, LINE_TEXT_MAX); break;
       case 'hear': await this.hear(action.wav); break;
       case 'unhear': this.hearing++; this.note = undefined; break; // the panel's ×: the words still being heard go nowhere
-      case 'send': await this.send(action.text, action.call === true); break;
+      case 'send': await this.send(action.text, action.call === true, action.bare); break;
       case 'hold': await this.hold(); break;
       case 'quick': await this.quick(action.wav); break;
     }
@@ -403,15 +403,15 @@ export class FloatBar {
     }
   }
 
-  private async send(text: string, call: boolean): Promise<void> {
+  private async send(text: string, call: boolean, bare = false): Promise<void> { // bare: shots and held recordings stay
     if (this.busy) return;
-    this.text = text.slice(0, LINE_TEXT_MAX);
-    if (!this.text.trim() && !this.shots.length && !this.held.list.length) { this.note = 'Type or say what should be done.'; return; }
+    const words = (this.text = text.slice(0, LINE_TEXT_MAX)).trim(), shots = bare ? [] : [...this.shots]; // what is added while the post runs stays
+    if (!words && !shots.length && (bare || !this.held.list.length)) { this.note = 'Type or say what should be done.'; return; }
     this.busy = true;
-    const audio = [...this.held.list]; // what goes along; a recording held while the post runs stays for the next send
+    const audio = bare ? [] : [...this.held.list]; // what goes along; a recording held while the post runs stays for the next send
     try {
       const attachments: Array<{ fileId: string; name: string }> = [];
-      for (const [index, shot] of this.shots.entries()) {
+      for (const [index, shot] of shots.entries()) {
         const name = `screen-${index + 1}.jpg`;
         attachments.push({ fileId: await this.upload(name, shot.mime, shot.data), name });
       }
@@ -419,20 +419,20 @@ export class FloatBar {
         const name = `dictation-${index + 1}.wav`;
         attachments.push({ fileId: await this.upload(name, 'audio/wav', wav), name });
       }
-      const { tasks: [task] } = await this.deps.rpc.call('tasks.addLine', { text: this.text.trim(), ...this.spoken.along(this.text.trim(), attachments, audio.length), clientId: this.clientId, from: 'float' }, 60_000);
-      this.spoken.sent(this.text);
+      const { tasks: [task] } = await this.deps.rpc.call('tasks.addLine', { text: words, ...this.spoken.along(words, attachments, audio.length), clientId: this.clientId, from: 'float' }, 60_000);
+      this.spoken.sent(words);
       if (call && task.assigneeKind === 'agent' && task.assigneeId) {
         const chat = await this.deps.rpc.call('chats.direct', { memberId: task.assigneeId });
         this.startCall(chat.id); // the window stays where it is: the pill shows the call
       } else if (call) {
         this.deps.open({ taskId: task.id });
       }
-      this.shots = [];
-      this.text = '';
+      this.shots = this.shots.filter((shot) => !shots.includes(shot));
+      this.text = this.text.trim().startsWith(words) ? this.text.trim().slice(words.length).trim() : '';
       this.note = undefined;
       this.held.sent(audio); // cleared only now that the post succeeded
       this.clientId = randomUUID();
-      this.autoShot = false;
+      this.autoShot = this.shots.length > 0;
       this.place('dot', false);
       this.done = true;
     } catch (error) {
