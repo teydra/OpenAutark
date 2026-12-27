@@ -678,6 +678,32 @@ final class Outbox {
 
     /** Chat and task-room lines both carry the reference from the open row. */
     private Object toChat(Entry entry, Wire wire) throws Waiting, Refused, IOException, InterruptedException {
+        try { return sendChat(entry, wire); }
+        catch (Refused refused) {
+            if (!"unavailable".equals(refused.code)) throw refused;
+            // A move can interrupt either a chunk or the send. Look once on this same link;
+            // never guess from the title, or chase another move during the retry.
+            Object rows = wire.call("chats.list", Json.map("includeHidden", true, "rooms", true));
+            String chat = uniqueChat(rows, Json.str(entry.fields, "chatRef"));
+            if (chat == null || chat.equals(entry.fields.get("chat"))) throw refused;
+            entry.fields.put("chat", chat); // chunks and send read the same address; keep the ref and client id
+            return sendChat(entry, wire);
+        }
+    }
+
+    private static String uniqueChat(Object rows, String ref) {
+        if (!(rows instanceof List) || ref == null || ref.trim().isEmpty()) return null;
+        String found = null;
+        for (Object row : (List<?>) rows) {
+            if (!(row instanceof Map) || !ref.equals(((Map<?, ?>) row).get("chatRef"))) continue;
+            Object id = ((Map<?, ?>) row).get("id");
+            if (found != null || !(id instanceof String) || ((String) id).trim().isEmpty()) return null;
+            found = (String) id;
+        }
+        return found;
+    }
+
+    private Object sendChat(Entry entry, Wire wire) throws Waiting, Refused, IOException, InterruptedException {
         String chat = Json.str(entry.fields, "chat"), text = words(entry);
         Object spoken = moved(entry.fields.get("spoken"), entry.text, text);
         String ref = Json.str(entry.fields, "chatRef");

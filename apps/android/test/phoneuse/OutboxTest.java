@@ -123,6 +123,7 @@ public final class OutboxTest {
             givenBack(new File(root, "back"));
             agreement(new File(root, "agreement"));
             identity(new File(root, "identity"));
+            movedChat(new File(root, "moved-chat"));
             toChat(new File(root, "chat"));
             toChatFiles(new File(root, "chat-files"));
         spokenInChat(new File(root, "chat-spoken"));
@@ -327,6 +328,7 @@ public final class OutboxTest {
         Outbox restarted = new Outbox(folder);
         Outbox.Wire replacement = (m, p) -> {
             if ("session.info".equals(m)) return Json.map("chatRefs", true);
+            if ("chats.list".equals(m)) return List.of();
             check("original".equals(p.get("chatRef")), "only the captured chat, including on upload");
             throw new Outbox.Refused("Refresh the chat.", "unavailable");
         };
@@ -354,6 +356,52 @@ public final class OutboxTest {
         }, HERE).held.size() == 1, "wait after PC upgrade");
         box.put(HERE, "Earlier", List.of(), 126, Json.map("chat", "1.2.3"));
         check(new Outbox(folder).round((m, p) -> { throw new AssertionError(m); }, HERE).held.size() == 1, "unmarked entry stays here");
+    }
+
+    /** The chat moves once before the upload and again after the PC took the line but lost the reply. */
+    private static void movedChat(File folder) throws Exception {
+        Outbox box = new Outbox(folder);
+        Outbox.Entry saved = box.put(HERE, "My note", List.of(new Outbox.Part("sound.wav", "audio/wav",
+                new byte[TodoPost.CHUNK + 1])), 123, Json.map("chat", "1.2.3", "chatRef", "original", "name", "Mia"));
+        class Pc implements Outbox.Wire {
+            final Map<String, Object> replacement = Json.map("id", "1.2.3", "chatRef", "other", "title", "Mia");
+            final Map<String, Object> first = Json.map("id", "1.2.4", "chatRef", "original");
+            final Map<String, Object> second = Json.map("id", "1.2.5", "chatRef", "original");
+            List<?> visible = List.of(replacement);
+            String current;
+            int chunks, sends;
+            @Override public Object call(String method, Map<String, Object> params) throws Outbox.Refused, Outbox.Waiting {
+                if ("session.info".equals(method)) return Json.map("chatRefs", true);
+                if ("chats.list".equals(method)) return visible;
+                check("original".equals(params.get("chatRef")), "all writes carry the captured reference");
+                Object address = params.get("conversationId");
+                if ("1.2.3".equals(address) || ("1.2.4".equals(address) && sends > 0))
+                    throw new Outbox.Refused("Refresh the chat.", "unavailable");
+                check(current != null && current.equals(address), "write only to the unique current chat");
+                if ("files.uploadChunk".equals(method)) {
+                    check(sends == 0 && Integer.valueOf(chunks++).equals(params.get("index")), "upload once in order");
+                    return Json.map("file", Json.map("id", "sound"));
+                }
+                check("messages.send".equals(method) && chunks == 2 && saved.clientId.equals(params.get("clientId"))
+                        && List.of(Json.map("fileId", "sound", "name", "sound.wav")).equals(params.get("attachments")), "same line and file on both tries");
+                if (++sends == 1) throw new Outbox.Waiting();
+                return Json.map("id", saved.clientId);
+            }
+        }
+        Pc pc = new Pc();
+        Outbox reopened = new Outbox(folder);
+        check(reopened.round(pc, HERE).held.size() == 1, "same title and number, original absent");
+        reopened.release(reopened.waiting(HERE).get(0));
+        pc.visible = List.of(pc.replacement, pc.first, pc.second);
+        check(reopened.round(pc, HERE).held.size() == 1, "two matches, neither chosen");
+        reopened.release(reopened.waiting(HERE).get(0));
+        pc.visible = List.of(pc.replacement, pc.first);
+        pc.current = "1.2.4";
+        check(new Outbox(folder).round(pc, HERE).waiting && pc.sends == 1, "moved recording sent, reply lost");
+        pc.visible = List.of(pc.replacement, pc.second);
+        pc.current = "1.2.5";
+        check(new Outbox(folder).round(pc, HERE).sent.size() == 1 && pc.sends == 2 && box.isEmpty(),
+                "the receipt settles the same line at its new address");
     }
 
     private static void toChat(File folder) throws Exception {
