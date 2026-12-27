@@ -8,6 +8,7 @@ import assert from 'node:assert/strict';
 import { existsSync, mkdirSync, readFileSync, rmSync, utimesSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { KvRepo } from '../../../src/runtime/store/kv.ts';
+import { afterFiles } from '../../../src/runtime/devices/sync/after-files.ts';
 import { filesKind } from '../../../src/runtime/devices/sync/kinds/files.ts';
 import { KEEP_GONE_MS, pruneGone } from '../../../src/runtime/devices/sync/prune.ts';
 import { HAS_NS, POSITION_NS, type Has, type Page } from '../../../src/runtime/devices/sync/pull.ts';
@@ -274,6 +275,29 @@ for (const locked of [false, true]) test('a removal acknowledged during the scan
   }
   await settled();
   assert.deepEqual([a.text(), b.text()], [undefined, undefined]);
+});
+
+test('a pending removal only fills an absent answer for the same two people, lists and file', (t) => {
+  const pc = makePc(new Net(), 'dev_b');
+  t.after(() => pc.detach());
+  const kv = new KvRepo(pc.h.db);
+  const id = 'data:' + REL;
+  const row = { k: 'file', id, s: null, by: 'dev_a', at: 1, l: 1 };
+  const page: Page = { rows: [], next: 2, more: false, epoch: 'one', who: ['p:ceo', 'p:ceo'] };
+  const ask = (change: Partial<Page>, moved = 'old') => afterFiles(kv, 'dev_a', { ...page, ...change }, moved, [['file', id]], false);
+  const position = { after: 2, epoch: page.epoch, retry: [], first: false };
+  ask({ rows: [row] }).save(position, 1, 10, [], [['file', id]]);
+  assert.deepEqual(ask({}).rows, [row]);
+  assert.deepEqual(ask({ epoch: 'two' }).rows, []);
+  assert.deepEqual(ask({ who: ['q:ceo', 'p:ceo'] }).rows, []);
+  assert.deepEqual(ask({}, 'new').rows, []);
+  assert.deepEqual(ask({ skipped: [['file', id]] }).rows, []);
+  assert.deepEqual(ask({ skipped: [['memory-links', '2:sha:' + id]] }).rows, []);
+  const fresh = { ...row, s: { sha: 'saved again', size: 2 }, l: 2 };
+  const answer = ask({ rows: [fresh] });
+  assert.deepEqual(answer.rows, [fresh]);
+  answer.save(position, 2, 10, [], []);
+  assert.deepEqual(ask({}).rows, []);
 });
 
 test('a later link to C does not keep files from A waiting after B finished the scan for A', async (t) => {

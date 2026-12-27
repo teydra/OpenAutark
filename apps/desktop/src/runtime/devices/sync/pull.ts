@@ -16,7 +16,7 @@ import { keepSharedOutput } from '../../files/tool-outputs.ts';
 import { KvRepo } from '../../store/kv.ts';
 import { DevicesRepo } from '../repo.ts';
 import type { Self } from './access.ts';
-import { scanBatch, withRemovals } from './after-files.ts';
+import { afterFiles, scanBatch } from './after-files.ts';
 import { notAgreed, UNAGREED } from './agreement.ts';
 import { leftAgainIn, pullAgainIn } from './again-in.ts';
 import { applyLines, hashState, type Answered } from './apply.ts';
@@ -31,7 +31,8 @@ import { ASSIGNED, leftOut } from './kinds/assigned.ts';
 import { LackingCards } from './lacking-cards.ts';
 import { Unreadable, type Changed, type Kind, type Peer, type State, type Wire } from './kinds/kind.ts';
 import { followMoves, switchTo, takeLists } from './lists.ts';
-import { Looks, type LatePart } from './looks.ts';
+import { firstOf, lookThrough } from './look-through.ts';
+import { Looks } from './looks.ts';
 import { asksWithPlan } from './plan-owner.ts';
 import { othersNext, positionOf, savePage, type Position } from './position.ts';
 import { sameWho, servePage, whoOf, wireOf, type Ask, type Page, type Who } from './serve.ts';
@@ -75,7 +76,7 @@ export class DeviceSync {
   private readonly listeners = new Set<(peer: string) => void>();
   /** Called after the numbers lists changed by an exchange or a join (lists.ts): each device row's relation follows them. */
   onLists?: () => void;
-  private readonly looks = new Looks((first) => this.look(first), (kind, seconds, late) => this.s.log.warn(`sync: a look takes long, ${late ? 'its files reach other PCs later' : 'other PCs wait for it'}`, { kind, seconds }),
+  private readonly looks: Looks = new Looks((first) => lookThrough(this, this.looks, () => this.stopped, first), (kind, seconds, late) => this.s.log.warn(`sync: a look takes long, ${late ? 'its files reach other PCs later' : 'other PCs wait for it'}`, { kind, seconds }),
     (error) => this.s.log.warn('sync: the look did not end', { error: errorText(error) }));
   /** What other PCs wait for was looked through. */
   get ready(): Promise<void> { return this.looks.ready; }
@@ -182,73 +183,6 @@ export class DeviceSync {
     return () => { this.stopped = true; this.looks.stop(); for (const off of offs) off(); };
   }
 
-  /**
-   * The kinds that are no tables: looked through again, what has no line yet noted at 0 (any real change wins). Those that
-   * read at once are noted before this returns, so no change that follows gets a first line of its own. Ends with what the
-   * other PCs wait for and gives what goes through the files (looks.ts).
-   */
-  private async look(first: boolean): Promise<LatePart | undefined> {
-    if (this.stopped) return undefined;
-    // What a kind that was looked at before finds new is a change of its own; at its very first look everything is at 0.
-    const known = new Set(this.feed.names());
-    const slow: Kind[] = [];
-    for (const kind of this.kinds.values()) {
-      if (TABLE.has(kind.name)) continue;
-      if (kind.async || kind.refresh) { slow.push(kind); continue; }
-      try {
-        for (const key of this.feed.unlisted(kind)) this.noteFirst(kind, key, kind.read(key) as State | undefined);
-      } catch (error) {
-        this.notNoted(kind, error);
-      }
-    }
-    await this.through(slow.filter((kind) => !kind.late), known, false);
-    // Changes the scan uncovers predate the lines we now let through. A setting arriving while we
-    // look must not give an offline edit or deletion a later logical time than the other PC's edit.
-    const clock = { next: this.feed.clock() };
-    return async () => {
-      if (this.stopped) return;
-      await this.through(slow.filter((kind) => kind.late), first ? known : new Set(this.feed.names()), true, clock); // the files' part before this one may have ended since
-      if (!this.stopped) this.poke(); // nobody waited for it, and a first line tells nobody by itself
-    };
-  }
-
-  /** Goes through kinds that take their time, and through what of them (`late` or not) could not be read before. */
-  private async through(kinds: Kind[], known: ReadonlySet<string>, late: boolean, clock?: { next: number }): Promise<void> {
-    const changed = (name: string, key: string, gone?: boolean) => { if (known.has(name) || this.feed.get(name, key)) void this.touch(name, key, gone, false, clock); };
-    for (const kind of kinds) {
-      this.looks.at(kind.name, late);
-      try { await kind.refresh?.(changed); } catch (error) { if (!this.stopped) this.notNoted(kind, error); }
-      if (this.stopped) return;
-      try {
-        for (const key of this.feed.unlisted(kind)) {
-          if (this.feed.get(kind.name, key)) continue; // it got one meanwhile
-          try { // each on its own: one that cannot be read keeps no other from its line
-            const state = await kind.read(key);
-            if (this.stopped) return;
-            this.noteFirst(kind, key, state);
-            this.stuck.clear('unreadable', kind.name, key);
-          } catch (error) {
-            if (this.stopped) return;
-            if (!this.unreadable(kind.name, key, error)) this.notNoted(kind, error);
-          }
-        }
-      } catch (error) { // a kind that cannot list its things keeps no other kind from its lines
-        this.notNoted(kind, error);
-      }
-    }
-    for (const [name, key] of this.stuck.list('unreadable')) { // it may read again
-      if (Boolean(this.kinds.get(name)?.late) !== late) continue;
-      if (this.feed.get(name, key)) { this.looks.at(name, late); await this.touch(name, key, false, false, clock); }
-      if (this.stopped) return;
-    }
-  }
-
-  private noteFirst(kind: Kind, key: string, state: State | undefined): void {
-    if (state && !this.feed.get(kind.name, key)) this.feed.put(kind.name, key, { ...this.firstOf(kind, key, false), h: hashState(kind, state) });
-  }
-
-  private notNoted(kind: Kind, error: unknown): void { this.s.log.warn('sync: not noted', { kind: kind.name, error: errorText(error) }); }
-
   /** Whether `error` says this can never be read as it is; then it waits (stuck.ts), said once in the log. */
   unreadable(kind: string, key: string, error: unknown): boolean {
     if (!(error instanceof Unreadable)) return false;
@@ -299,14 +233,8 @@ export class DeviceSync {
       const l = Math.max(clock.next, (old?.l ?? 0) + 1);
       clock.next = l + 1;
       return { l, at: this.s.clock.now(), by };
-    } : kind.since && ((old?: Entry) => (old ? { l: Math.max(2, old.l + 1, leftOut(this.s.db, key) + 1), at: this.s.clock.now(), by } : this.firstOf(kind, key, true)));
+    } : kind.since && ((old?: Entry) => (old ? { l: Math.max(2, old.l + 1, leftOut(this.s.db, key) + 1), at: this.s.clock.now(), by } : firstOf(this, kind, key, true)));
     if (this.feed.touch(kind.name, key, { gone, h, by }, own)) this.poke();
-  }
-
-  /** The version of a thing's first line: 0, so any real change wins – or 1 for the decision a kind knows of (Kind.since); one made here is never below 2 (note). */
-  private firstOf(kind: Kind, key: string, heard: boolean): { l: number; at: number; by: string } {
-    const since = kind.since?.(key, heard);
-    return since ? { l: 1, ...since } : { l: 0, at: 0, by: selfId(this.s.db) };
   }
 
   /** 'feed.pull': the lines after the asker's position that its user may have (serve.ts). */
@@ -404,7 +332,7 @@ export class DeviceSync {
       if (!who) return [];
       const order = chats.ask(position, this.pageSize);
       const batch = !order.chatsFirst && !this.looks.pending(id) ? scanBatch(kv, id, position, this.pageSize) : undefined;
-      if (batch) order.retry = batch.keys;
+      if (batch) order.retry = batch;
       const page = (await this.s.devices.call(id, PULL_METHOD, { after: position.after, epoch: position.epoch, who, deviceUse: true, relist: true, ...order } satisfies Ask)) as Page;
       if (!Array.isArray(page?.rows) || !Number.isSafeInteger(page.next) || typeof page.epoch !== 'string') throw new Error('no list from that device');
       const now = this.who(id);
@@ -431,20 +359,19 @@ export class DeviceSync {
       if (moves !== this.feed.moves) { chats.news = true; continue; } // ids moved meanwhile, and this answer names the old ones: once more from the same place, the chats first again
       const from = this.peer(id) ?? peer;
       const own = this.self()?.user;
-      const moved = this.feed.movedMark();
-      const incoming = withRemovals(page, batch, moved);
+      const files = afterFiles(kv, id, page, this.feed.movedMark(), order.retry ?? [], !!batch);
       const held: Wire[] = [];
-      const rows = this.looks.pending(id) ? incoming.filter((row) => {
+      const rows = this.looks.pending(id) ? files.rows.filter((row) => {
         if (!this.kinds.get(row?.k)?.late || typeof row.id !== 'string') return true;
         held.push(row);
         return false;
-      }) : incoming;
+      }) : files.rows;
       const failed = await this.apply(rows, from, position.first, answered);
       if (!current()) return []; // the run after it asks from the saved position
       if (page.rows.some((row) => row?.k === 'devices' || row?.k === ASSIGNED)) keepOne(this);
       chats.wrote();
       const { next, done } = savePage(this.s.db, position, page, failed, {
-        kv, at: this.s.clock.now(), most: this.pageSize, lacking, own, from, chatsFirst: order.chatsFirst, held, batch, moved,
+        kv, at: this.s.clock.now(), most: this.pageSize, lacking, own, from, chatsFirst: order.chatsFirst, held, files,
       });
       position = next;
       if (position.scan && !this.looks.pending(id)) continue;

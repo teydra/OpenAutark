@@ -2,7 +2,7 @@
 // asked for again by its key, and whether the first run through it is still going on.
 // Owns: that record, what a pull starts with and goes on with after each answer. Never: asks another device or writes what it sent (pull.ts, apply.ts).
 
-import { saveScan, type Batch } from './after-files.ts';
+import type { FilePage } from './after-files.ts';
 import { SHORT } from './agent-setup.ts';
 import { withdrawnAt } from './employee.ts';
 import type { Entry } from './feed.ts';
@@ -91,14 +91,14 @@ export function positionOf(kv: KvRepo, peer: Peer, people: readonly string[], ow
 
 /** Never advance past a row without also saving every card we still need, including those beyond the next request. */
 export function savePage(db: Db, was: Position, page: Page, failed: Position['retry'], options: {
-  kv: KvRepo; at: number; most: number; lacking: LackingCards; own: UserEntry | undefined; from: Peer; chatsFirst?: boolean; held: Wire[]; batch?: Batch; moved: string;
+  kv: KvRepo; at: number; most: number; lacking: LackingCards; own: UserEntry | undefined; from: Peer; chatsFirst?: boolean; held: Wire[]; files: FilePage;
 }): { next: Position; done: boolean } {
   const { kv, at, most, lacking, own, from, chatsFirst } = options;
   return db.tx(() => {
     const result = afterPage(was, page, failed, {
-      kv, at, most, lacking, chatsFirst: chatsFirst || !!options.batch, peer: from.id, samePerson: own?.n === from.user.n, still: stillAsked(own, from),
+      kv, at, most, lacking, chatsFirst: chatsFirst || options.files.batch, peer: from.id, samePerson: own?.n === from.user.n, still: stillAsked(own, from),
     });
-    saveScan(kv, from.id, at, result.next, page, most, options.held, options.batch, options.moved);
+    options.files.save(result.next, at, most, options.held, failed);
     kv.set(POSITION_NS, from.id, result.next, at);
     return result;
   });

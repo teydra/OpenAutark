@@ -24,8 +24,8 @@ export class Looks {
   ready: Promise<void> = Promise.resolve();
   private late: Promise<void> = Promise.resolve();
   private queued = false;
-  /** The late part that has not begun; a newer look puts its own in its place. */
-  private next?: { part: LatePart };
+  /** Keep the earliest clock for a waiting pass. It reads the disk only once it begins. */
+  private next?: LatePart;
   private running = 0;
   private startup?: Promise<void>;
   private readonly scans = new Map<string, Promise<void>>();
@@ -84,12 +84,12 @@ export class Looks {
   }
 
   private after(part: LatePart): void {
-    if (this.next) { this.next.part = part; return; }
-    const next = this.next = { part };
+    if (this.next) return;
+    this.next = part;
     this.running++;
     this.late = this.late.then(async () => {
-      if (this.next === next) this.next = undefined;
-      try { await next.part(); } catch (error) { this.failed(error); } finally { this.running--; clearTimeout(this.timers.get(true)); }
+      if (this.next === part) this.next = undefined;
+      try { await part(); } catch (error) { this.failed(error); } finally { this.running--; clearTimeout(this.timers.get(true)); }
     });
   }
 }
