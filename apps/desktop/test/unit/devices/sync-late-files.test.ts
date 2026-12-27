@@ -9,7 +9,8 @@ import { existsSync, mkdirSync, readFileSync, rmSync, utimesSync, writeFileSync 
 import path from 'node:path';
 import { KvRepo } from '../../../src/runtime/store/kv.ts';
 import { filesKind } from '../../../src/runtime/devices/sync/kinds/files.ts';
-import { POSITION_NS } from '../../../src/runtime/devices/sync/pull.ts';
+import { KEEP_GONE_MS, pruneGone } from '../../../src/runtime/devices/sync/prune.ts';
+import { HAS_NS, POSITION_NS, type Has, type Page } from '../../../src/runtime/devices/sync/pull.ts';
 import { gate, link, makePc, Net, slow, type Pc } from './sync-net.ts';
 import { settled, until, withAccounts, withFolders, withSettings } from './sync-kinds-rig.ts';
 
@@ -27,13 +28,13 @@ const REL = 'memory/notes/a.md';
 function withFile(t: TestContext, net: Net, id: string) {
   const pc: Pc = makePc(net, id);
   const folders = withFolders(pc);
-  withSettings(pc, { profile: { name: id } });
+  const store = withSettings(pc, { profile: { name: id } });
   pc.detach();
   t.after(() => { pc.detach(); folders.done(); });
   const file = path.join(folders.data, ...REL.split('/'));
   mkdirSync(path.dirname(file), { recursive: true });
   return {
-    pc,
+    pc, store,
     start: (wait: Promise<void> = Promise.resolve()) => {
       const files = filesKind(pc.h.services, { tap: () => () => {} });
       pc.restart(undefined, [{ ...files, refresh: async (changed) => { await wait; await files.refresh!(changed); } }]);
@@ -120,11 +121,16 @@ test('an offline deletion does not overwrite a newer change from the other PC', 
   const { net, a, b } = await sharedOnce(t);
   a.pc.h.clock.advance(3_600_000);
   a.save('changed there', 0);
+  a.start();
+  await a.pc.sync.core.looked;
+  a.pc.h.services.settings.update({ profile: { name: 'After edit' } } as never);
   b.remove();
   const end = gate();
   b.start(end.passed);
   meet(net, a.pc, b.pc);
   await waiting(a.pc, b.pc);
+  await until(() => b.store.current.profile.name === 'After edit');
+  assert.equal(b.store.current.profile.name, 'After edit');
   assert.equal(b.text(), undefined);
   end.open();
   await until(() => b.text() === 'changed there');
@@ -182,7 +188,7 @@ test('ordinary settings overtake more files than fit in retries; all files arriv
 test('only what is read through many files is looked through late: logins, secrets and browser sign-ins are not', async (t) => {
   const pc = makePc(new Net(), 'dev_a');
   const folders = withFolders(pc);
-  withSettings(pc, { profile: { name: 'Owner' } });
+  const store = withSettings(pc, { profile: { name: 'Owner' } });
   t.after(() => { pc.detach(); folders.done(); });
   withAccounts(pc);
   Object.assign(pc.h.services, { secrets: {} });
@@ -190,4 +196,91 @@ test('only what is read through many files is looked through late: logins, secre
   const { kinds } = pc.restart().core;
   for (const name of ['file', 'home', 'logins', 'secrets', 'browser']) assert.ok(kinds.has(name), name);
   for (const kind of kinds.values()) assert.equal(kind.late === true, ['file', 'home'].includes(kind.name), kind.name);
+});
+
+test('a removal acknowledged during the file scan still lands after the sender prunes old lines', async (t) => {
+  const { net, a, b } = await sharedOnce(t);
+  a.remove();
+  a.start();
+  await a.pc.sync.core.looked;
+  const removed = a.line();
+  assert.ok(removed?.gone);
+
+  const end = gate();
+  b.start(end.passed);
+  meet(net, a.pc, b.pc);
+  assert.ok(await b.pc.sync.core.pull(a.pc.id));
+  assert.ok(net.calls.some(({ from, to, method, params }) => from === a.pc.id && to === b.pc.id && method === 'rows'
+    && (params as Page).rows.some((row) => row.k === 'file' && row.id === removed.id && row.s === null)), 'B received the removal');
+  const ack = new KvRepo(a.pc.h.db).get<Has>(HAS_NS, String(b.pc.device.n));
+  assert.ok(ack && ack.after >= removed.seq, 'A saw B acknowledge the removal');
+  assert.equal(b.text(), 'as it was', 'the file scan still holds the removal back');
+
+  // The newest line never leaves. Put another one behind the removal before running retention.
+  a.pc.h.services.settings.update({ profile: { name: 'After removal' } } as never);
+  assert.ok(a.pc.sync.core.feed.latest() > removed.seq);
+  pruneGone(a.pc.h.db, a.pc.numbers, removed.at + KEEP_GONE_MS + 1);
+  end.open();
+  await b.pc.sync.core.looked;
+  assert.ok(await b.pc.sync.core.pull(a.pc.id));
+  await settled();
+  assert.deepEqual([a.text(), b.text()], [undefined, undefined]);
+});
+
+test('a later link to C does not keep files from A waiting after B finished the scan for A', async (t) => {
+  const net = new Net();
+  const first = gate(), next = gate();
+  const key = `data:${REL}`;
+  const written = new Set<string>();
+  let scans = 0;
+  const a = makePc(net, 'dev_a', { more: [slow('file', { late: true, keys: () => [key] })] });
+  const b = makePc(net, 'dev_b', { more: [slow('file', {
+    late: true, keys: () => [...written], has: (id) => written.has(id),
+    refresh: () => {
+      if (++scans === 1) return Promise.resolve(); // startup
+      return scans === 2 ? first.passed : next.passed;
+    },
+    write: async (id) => { written.add(id); return true; },
+  })] });
+  const c = makePc(net, 'dev_c');
+  t.after(() => { first.open(); next.open(); a.detach(); b.detach(); c.detach(); });
+  net.part(a, c); // C cannot bring the file from A.
+  await Promise.all([a.sync.core.looked, b.sync.core.looked, c.sync.core.looked]);
+  link(a, b);
+  assert.ok(await b.sync.core.pull(a.id));
+  await waiting(a, b);
+  assert.equal(scans, 2);
+  link(b, c);
+  await b.sync.core.ready; // The scan for C is queued behind the scan for A.
+  assert.equal(scans, 2);
+  assert.equal(written.size, 0);
+  first.open();
+  await until(() => scans === 3 && written.has(key), 3000);
+  assert.equal(scans, 3);
+  assert.ok(written.has(key), 'the file from A arrives while the scan for C is still blocked');
+});
+
+test('a permanently unwritable file does not take every turn from a later file', async (t) => {
+  const net = new Net();
+  const end = gate();
+  const keys = ['data:memory/notes/first.md', 'data:memory/notes/second.md'];
+  const written = new Set<string>();
+  const a = makePc(net, 'dev_a', { pageSize: 1, more: [slow('file', { late: true, keys: () => keys })] });
+  const b = makePc(net, 'dev_b', { pageSize: 1, more: [slow('file', {
+    late: true, keys: () => [...written], has: (id) => written.has(id), refresh: () => end.passed,
+    write: async (id) => {
+      if (id === keys[0]) throw new Error('not writable');
+      written.add(id);
+      return true;
+    },
+  })] });
+  t.after(() => { end.open(); a.detach(); b.detach(); });
+  await a.sync.core.looked;
+  link(a, b);
+  assert.ok(await b.sync.core.pull(a.id));
+  await waiting(a, b);
+  end.open();
+  await b.sync.core.looked;
+  for (let i = 0; i < 3; i++) assert.ok(await b.sync.core.pull(a.id));
+  assert.deepEqual([...written], [keys[1]]);
 });
