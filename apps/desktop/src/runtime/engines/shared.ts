@@ -84,8 +84,9 @@ export class ToolNames {
 export const SOUND_LEFT_OUT = '[sound not passed on: this connection takes none from a tool – media.listen lets a model that hears judge it]';
 
 /** `sound`: the route hands the output's sound on beside this text (outputSounds); else a line says it did not. */
-export function outputText(output: ToolOutput, maxChars = 200_000, sound = false): string {
-  const text = output.content.map((part) => (part.type === 'text' ? part.text : part.type === 'audio' && !sound ? SOUND_LEFT_OUT : `[${part.type} ${part.mime}]`)).join('\n');
+export function outputText(output: ToolOutput, maxChars = 200_000, sound = false, video = false): string {
+  const text = output.content.map((part) => (part.type === 'text' ? part.text : part.type === 'video' && !video
+    ? '[clip not sent on this connection; use media.view without video]' : part.type === 'audio' && !sound ? SOUND_LEFT_OUT : `[${part.type} ${part.mime}]`)).join('\n');
   return text.length > maxChars ? `${text.slice(0, maxChars)}\n[truncated]` : text;
 }
 

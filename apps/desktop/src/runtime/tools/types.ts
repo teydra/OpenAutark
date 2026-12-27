@@ -30,7 +30,9 @@ export type ToolContent =
   | { type: 'text'; text: string }
   | { type: 'image'; mime: string; dataBase64: string }
   /** A recording for a model that hears in its own turn (models/hears.ts hearsInTurn); an engine that cannot pass it on says so in words. */
-  | { type: 'audio'; mime: string; dataBase64: string };
+  | { type: 'audio'; mime: string; dataBase64: string }
+  /** Only a cut made for this call, on a connection that advertises video input. */
+  | { type: 'video'; mime: 'video/mp4' | 'video/webm'; dataBase64: string };
 
 export interface ToolOutput {
   content: ToolContent[];

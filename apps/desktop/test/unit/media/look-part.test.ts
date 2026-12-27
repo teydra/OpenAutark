@@ -7,7 +7,7 @@
 
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdirSync, truncateSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, truncateSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import type { Keyframes } from '../../../src/shared/api/host-bridge.ts';
 import type { ModelInfo } from '../../../src/shared/model/providers.ts';
@@ -37,6 +37,7 @@ function beepAt(): Float32Array {
 
 const model = (id: string, engine: ModelInfo['engine'], caps: ModelInfo['caps']) => ({ id, name: id, model: id, engine, caps }) as ModelInfo;
 const MODELS: Record<string, ModelInfo> = {
+  movie: model('movie', 'compatible', { vision: true, videoIn: true }),
   ear: model('ear', 'codex', { vision: true, audioIn: true }),
   eyes: model('eyes', 'claude', { vision: true }),
   blind: model('blind', 'compatible', { vision: false }),
@@ -234,5 +235,54 @@ test('a video file is refused before it is copied: a model that does not see, no
     assert.match(lastText(await s.run({ path: 'out.webm' }, 'ear')), /^Watching videos needs the desktop app/);
     assert.equal(files(), before);
     assert.equal(s.asked.length, 0);
+  } finally { s.done(); }
+});
+
+test('video:true gives only a confirmed cut to a video model and removes the temporary file, even for an old host', async () => {
+  const s = await setup();
+  try {
+    const file = path.join(s.t.temp.dir, 'cut.mp4');
+    const data = Buffer.from('requested part only');
+    const asked: unknown[] = [];
+    let old = false;
+    s.services.host!.media!.preview = async (input) => {
+      asked.push(input);
+      writeFileSync(file, data);
+      return { file, size: data.length, width: 320, height: 240, durationMs: 3000, mime: 'video/mp4', ...(old ? {} : { clip: input.clip }) };
+    };
+    const args = { video: true, start: 40, end: 43 };
+    const out = await s.run(args, 'movie');
+    assert.deepEqual(asked, [{ fileId: s.clip.id, mime: 'video/webm', clip: { startMs: 40_000, endMs: 43_000 } }]);
+    assert.deepEqual(out.content.slice(1), [{ type: 'video', mime: 'video/mp4', dataBase64: data.toString('base64') }]);
+    assert.equal(summaryOf(out).part, '0:40.0–0:43.0');
+    assert.equal(existsSync(file), false);
+    assert.deepEqual(s.asked, []);
+    assert.deepEqual(s.decoded, []);
+    assert.ok((await s.run({ ...args, end: 71 }, 'movie')).isError);
+    assert.equal(asked.length, 1);
+    old = true;
+    const none = await s.run(args, 'movie');
+    assert.ok(none.isError);
+    assert.ok(!none.content.some((c) => c.type === 'video'));
+    Object.assign(s.services, { host: undefined });
+    const headless = await s.run(args, 'movie');
+    assert.ok(headless.isError);
+    assert.match(lastText(headless), /desktop app/);
+    assert.equal(existsSync(file), false);
+  } finally { s.done(); }
+});
+
+test('a reader on a plan with pictures and sound gets both, not the file; rate and size go to the local reader', async () => {
+  const s = await setup();
+  try {
+    const args = { video: true, start: 40, end: 43, edge: 256, fps: 4 };
+    const out = await s.run(args, 'ear');
+    assert.deepEqual(s.asked, [{ fileId: s.clip.id, mime: 'video/webm', startMs: 40_000, endMs: 43_000, frames: 12, edge: 256 }]);
+    assert.match(String(summaryOf(out).videoNote), /timed frames/);
+    assert.equal(soundIn(out).length, 1);
+    assert.ok((await s.run({ ...args, fps: 9 }, 'ear')).isError);
+    assert.equal(s.asked.length, 1);
+    await s.run({ video: true }, 'ear');
+    assert.equal(s.asked[1].endMs, 30_000);
   } finally { s.done(); }
 });

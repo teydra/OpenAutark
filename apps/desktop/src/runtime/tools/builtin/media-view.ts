@@ -110,6 +110,9 @@ export const mediaView = defineTool<{ file?: string; path?: string } & VideoArgs
     properties: {
       file: { ...FILE_ID_PROPERTY, description: 'A stored image or video (the 64-character name at the end of the file\'s "stored at" path), or a media: reference from the chat, whose region is cut out.' },
       path: { type: 'string', minLength: 1, maxLength: 1024, description: 'An image or video file on this PC.' },
+      video: { type: 'boolean', description: 'Ask for the clip itself (up to 30 s from start, default 0) on a model with video input. Else timed frames and, where supported, sound.' },
+      fps: { type: 'number', minimum: 0.1, maximum: 30, description: 'With start and end, pictures per second instead of frames (up to 12 pictures per call).' },
+      edge: { type: 'integer', minimum: KEYFRAME_LIMITS.minEdge, maximum: KEYFRAME_LIMITS.edge, description: 'Longest edge in pixels of the video frames.' },
       frames: { type: 'integer', minimum: 1, maximum: KEYFRAME_LIMITS.frames, description: `For a video; default ${KEYFRAME_LIMITS.defaultFrames}.` },
       start: { type: 'number', minimum: 0, maximum: 86_400, description: 'For a part of a video, in seconds; default 0. A media: reference with a time span names the part itself.' },
       end: { type: 'number', minimum: 0, maximum: 86_400, description: `Seconds; default ${LOOK_SOUND_MS / 1000} after start, the longest part that comes with its own sound.` },
@@ -129,7 +132,7 @@ export const mediaView = defineTool<{ file?: string; path?: string } & VideoArgs
   },
   async run(args, ctx) {
     if (Boolean(args.file) === Boolean(args.path)) return failure('Pass one of file (a stored image or video) or path (an image or video file on this PC).');
-    const video = { frames: args.frames, start: args.start, end: args.end };
+    const video = { video: args.video, fps: args.fps, edge: args.edge, frames: args.frames, start: args.start, end: args.end };
     return args.file ? storedImage(ctx, args.file, video) : fileImage(ctx, args.path!, video);
   },
 });

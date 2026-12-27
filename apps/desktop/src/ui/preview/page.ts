@@ -7,8 +7,8 @@
 // Owns: the conversion and the job protocol's page side. Never: reaches anything but its own origin (CSP and session refuse it), decides the numbers
 // (the spec does), keeps the video open after the job, or shows anything.
 
-import { ALL_FORMATS, BufferTarget, Conversion, Input, Mp4OutputFormat, Output, UrlSource, WebMOutputFormat, getFirstEncodableVideoCodec } from 'mediabunny';
-import { previewBitrate, previewSize } from '../../shared/model/video-preview.ts';
+import { ALL_FORMATS, BufferSource, BufferTarget, Conversion, EncodedPacketSink, Input, Mp4OutputFormat, Output, UrlSource, WebMOutputFormat, getFirstEncodableVideoCodec } from 'mediabunny';
+import { CLIP_LIMITS, previewBitrate, previewSize } from '../../shared/model/video-preview.ts';
 import type { PreviewSpec } from '../../shared/model/video-preview.ts';
 
 const post = (route: string, body?: BodyInit, type = 'application/octet-stream') => fetch(route, { method: 'POST', body, headers: { 'Content-Type': type } });
@@ -37,9 +37,12 @@ async function convert(): Promise<void> {
   if (!track) throw new Stop('no-video');
   const durationMs = Math.round((await input.computeDuration()) * 1000);
   if (!(durationMs > 0)) throw new Stop('decode');
-  if (durationMs > spec.maxDurationMs) throw new Stop('too-long');
+  const { clip } = spec;
+  const length = clip ? Math.min(durationMs, clip.endMs) - clip.startMs : durationMs;
+  if (length < 1) throw new Stop('decode');
+  if (!clip && durationMs > spec.maxDurationMs) throw new Stop('too-long');
   const size = previewSize(track.displayWidth, track.displayHeight, spec.shortEdge);
-  const bitrate = previewBitrate(size.width, size.height);
+  const bitrate = Math.min(clip ? 1_500_000 : Infinity, previewBitrate(size.width, size.height));
   step = 'stats';
   const stats = await track.computePacketStats(120);
   const frameRate = stats.averagePacketRate > spec.maxFps + 1 ? spec.maxFps : undefined;
@@ -49,9 +52,14 @@ async function convert(): Promise<void> {
   const output = new Output({ format: codec === 'avc' ? new Mp4OutputFormat({ fastStart: 'in-memory' }) : new WebMOutputFormat(), target });
   const conversion = await Conversion.init({
     input, output,
-    video: { width: size.width, height: size.height, fit: 'fill', codec, bitrate, ...(frameRate ? { frameRate } : {}) },
+    // A tool clip must carry neither metadata nor untrimmed packets (including audio or other tracks).
+    ...(clip ? {
+      tracks: 'primary' as const, tags: {}, trim: { start: clip.startMs / 1000, end: clip.endMs / 1000 },
+      audio: { forceTranscode: true, bitrate: 96_000 },
+    } : {}),
+    video: { width: size.width, height: size.height, fit: 'fill', codec, bitrate, forceTranscode: !!clip, ...(frameRate ? { frameRate } : {}) },
   });
-  if (!conversion.isValid) throw new Stop('decode');
+  if (!conversion.isValid || (clip && !conversion.utilizedTracks.some((track) => track.type === 'video'))) throw new Stop('decode');
   // sound the copy cannot carry would play silent: no copy then, the original keeps its sound
   if (conversion.discardedTracks.some((entry) => entry.track.type === 'audio' && entry.reason !== 'discarded_by_user')) throw new Stop('audio');
   let beat = 0;
@@ -64,10 +72,18 @@ async function convert(): Promise<void> {
   step = 'convert';
   await conversion.execute();
   const buffer = target.buffer;
-  if (!buffer || buffer.byteLength < 512) throw new Stop('encode');
+  if (!buffer || buffer.byteLength < 512 || (clip && buffer.byteLength > CLIP_LIMITS.bytes)) throw new Stop('encode');
+  // A file can have an audio-only tail. Prove the cut contains an actual video packet before shipping it.
+  if (clip) {
+    const cut = new Input({ formats: ALL_FORMATS, source: new BufferSource(buffer) });
+    try {
+      const picture = await cut.getPrimaryVideoTrack();
+      if (!picture || !await new EncodedPacketSink(picture).getFirstPacket()) throw new Stop('no-video');
+    } finally { cut.dispose(); }
+  }
   step = 'send';
   await send(new Uint8Array(buffer), spec.chunkBytes);
-  const reply = await post('done', JSON.stringify({ width: size.width, height: size.height, durationMs, mime: codec === 'avc' ? 'video/mp4' : 'video/webm', size: buffer.byteLength }), 'application/json');
+  const reply = await post('done', JSON.stringify({ width: size.width, height: size.height, durationMs: length, clip, mime: codec === 'avc' ? 'video/mp4' : 'video/webm', size: buffer.byteLength }), 'application/json');
   if (!reply.ok) throw new Stop('encode');
 }
 

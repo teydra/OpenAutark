@@ -54,7 +54,7 @@ export class MediaPreview {
   }
 
   /** The preview copy of a stored video, queued behind a running job. Throws bad_request, conflict, not_found, timeout, unavailable. */
-  preview(input: { fileId?: unknown; mime?: unknown }): Promise<VideoPreview> {
+  preview(input: { fileId?: unknown; mime?: unknown; clip?: unknown }): Promise<VideoPreview> {
     let request: PreviewRequest;
     try { request = previewRequest(input); } catch (error) { return Promise.reject(error); }
     if (this.jobs.disposed) return Promise.reject(new WorkforceError('unavailable', 'The app is closing.'));
@@ -91,7 +91,7 @@ export class MediaPreview {
         if (stall !== null) this.jobs.clearTimer(stall);
         stall = this.jobs.setTimer(() => job?.finish(new WorkforceError('timeout', `The preview made no progress for ${Math.round((this.deps.stallMs ?? PREVIEW_LIMITS.stallMs) / 1000)} s.`)), this.deps.stallMs ?? PREVIEW_LIMITS.stallMs);
       };
-      job = newPreviewJob(this.nextJob++, file, size, request.mime ?? 'video/mp4', out, handle, arm);
+      job = newPreviewJob(this.nextJob++, file, size, request.mime ?? 'video/mp4', out, handle, arm, request.clip);
       this.job = job;
       const ms = this.deps.timeoutMs ?? PREVIEW_LIMITS.jobMs;
       const limit = this.jobs.setTimer(() => job?.finish(new WorkforceError('timeout', `Making the preview took longer than ${Math.round(ms / 60_000)} minutes.`)), ms);

@@ -18,7 +18,7 @@ import type { SideBrowserCall, SideBrowserResult } from '../model/side-browser.t
 import type { PointerPoint } from '../model/pointers.ts'; // B-055 F1
 import type { SideCastUpdate, SideCommand, SidePage } from '../model/side-view.ts'; // B-076
 import type { CompanyStart } from '../model/companies.ts'; // B-078
-import type { VideoPreview } from '../model/video-preview.ts'; // 17.11.2026
+import type { PreviewRequest, VideoPreview } from '../model/video-preview.ts'; // 17.11.2026
 import type { SandboxOff } from '../model/system.ts';
 import type { MeetingAsk, MeetingTell } from '../model/outside-meeting.ts'; // 19.12.2026
 import type { PictureAsk, PictureTell } from '../model/call-picture.ts'; // 22.12.2026
@@ -83,7 +83,7 @@ export interface HostOps {
    */
   'media.image': { args: { fileId: string; mime?: string; maxPx?: number; region?: ImageRegion; maxBytes?: number }; result: NormalizedImage };
   /** 17.11.2026: a light copy of a stored video (blob id) made by main's hidden preview window (main/media-preview.ts) – H.264/MP4, short edge ≤ 720, ≈ 2.5 Mbit/s, index in front (PREVIEW_LIMITS); the result names a temp file the runtime stores and removes. */
-  'media.preview': { args: { fileId: string; mime?: string }; result: VideoPreview };
+  'media.preview': { args: PreviewRequest; result: VideoPreview };
   /** B-072: opens a company on this PC (main/companies.ts; create: a new folder first); this window stays open beside it. */
   'company.open': { args: { id?: string | null; create?: boolean; start?: CompanyStart; background?: boolean }; result: { ok: true; id: string | null } };
   /**

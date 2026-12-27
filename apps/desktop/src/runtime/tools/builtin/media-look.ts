@@ -18,6 +18,7 @@
 import { KEYFRAME_LIMITS } from '../../../shared/api/host-bridge.ts';
 import type { Keyframes } from '../../../shared/api/host-bridge.ts';
 import { WorkforceError } from '../../../shared/errors.ts';
+import { CLIP_LIMITS } from '../../../shared/model/video-preview.ts';
 import type { MediaInfo } from '../../../shared/model/media.ts';
 import { spanText, timecode as clock } from '../../../shared/text/media-ref.ts';
 import { encodeWav } from '../../../shared/voice/wav.ts';
@@ -27,6 +28,7 @@ import type { ToolContent, ToolContext, ToolOutput } from '../types.ts';
 import { failure } from '../types.ts';
 import { MEDIA_DESCRIBE_HINT, ownModel, referencedPart, sightless, untilStopped, view } from './media-common.ts';
 import { hearsHere, soundModel, soundsOf, soundsView, savedTranscript, within } from './media-hearing.ts';
+import { clipHere, videoClip } from './media-clip.ts';
 import { mediaCopy } from './media-file.ts';
 import { askedSpan, LISTEN_SPAN_MS, listenPlan } from './media-listen-plan.ts';
 import { clip } from './util.ts';
@@ -48,16 +50,16 @@ const WHOLE_WORDS = 'media.transcribe gives the words; they are the whole video\
 /** One part of the video, looked at closely. */
 interface Part { startMs: number; endMs: number }
 /** What a call may ask of a video: how many pictures, and one part of it in seconds. */
-export interface VideoArgs { frames?: number; start?: number; end?: number }
+export interface VideoArgs { video?: boolean; edge?: number; fps?: number; frames?: number; start?: number; end?: number }
 
 /** The part asked for (start/end, else a media: reference's span; no end: LOOK_SOUND_MS of it), why it cannot be shown, or undefined for the whole video. */
 function partAsked(value: string, info: MediaInfo, args: VideoArgs): Part | { refused: string } | undefined {
   const asked = askedSpan({ file: value, start: args.start, end: args.end });
-  if (asked.startMs === undefined && asked.endMs === undefined) return undefined;
+  if (asked.startMs === undefined && asked.endMs === undefined && !args.video) return undefined;
   const startMs = Math.max(0, asked.startMs ?? 0);
   if (asked.endMs !== undefined && asked.endMs < startMs + 100) return { refused: 'The part ends before it starts or is too short: pass end at least 0.1 s after start (seconds).' };
   if (info.durationMs !== undefined && startMs >= info.durationMs) return { refused: `The video is only ${clock(info.durationMs)} long; start inside it.` };
-  const endMs = asked.endMs ?? startMs + LOOK_SOUND_MS;
+  const endMs = asked.endMs ?? startMs + (args.video ? CLIP_LIMITS.ms : LOOK_SOUND_MS);
   return { startMs, endMs: info.durationMs === undefined ? endMs : Math.max(startMs + 100, Math.min(endMs, info.durationMs)) };
 }
 
@@ -141,7 +143,8 @@ async function wholeSound(ctx: ToolContext, info: MediaInfo): Promise<Sound> {
 }
 
 /** Why this run cannot watch any video, or undefined. */
-function cannotWatch(ctx: ToolContext): string | undefined {
+function cannotWatch(ctx: ToolContext, args: VideoArgs): string | undefined {
+  if (args.video && clipHere(ctx)) return ctx.services.host?.media?.preview ? undefined : 'Making a video clip needs the desktop app. Try media.view without video for frames.';
   return sightless(ctx, "media.view returns a video's frames as images", 'Use media.transcribe for what is said') ?? (ctx.services.host?.media ? undefined : HEADLESS);
 }
 
@@ -151,7 +154,7 @@ function cannotWatch(ctx: ToolContext): string | undefined {
  * leaves again.
  */
 export async function watchVideoFile(ctx: ToolContext, given: string, file: string, mime: string, args: VideoArgs = {}): Promise<ToolOutput> {
-  const cannot = cannotWatch(ctx);
+  const cannot = cannotWatch(ctx, args);
   if (cannot) return failure(cannot);
   if (ctx.signal.aborted) return failure(STOPPED);
   ctx.status('watching the video');
@@ -165,17 +168,24 @@ export async function watchVideoFile(ctx: ToolContext, given: string, file: stri
  * may name a part), `args` how many frames and which part, `about` what else the summary says of the file.
  */
 export async function watchVideo(ctx: ToolContext, value: string, info: MediaInfo, args: VideoArgs = {}, about: Record<string, unknown> = {}): Promise<ToolOutput> {
-  const cannot = cannotWatch(ctx);
+  const cannot = cannotWatch(ctx, args);
   if (cannot) return failure(cannot);
   const host = ctx.services.host!.media!;
   const part = partAsked(value, info, args);
   if (part && 'refused' in part) return failure(part.refused);
   if (ctx.signal.aborted) return failure(STOPPED);
 
+  if (args.video && part && clipHere(ctx)) {
+    if (args.frames || args.fps || args.edge) return failure('Choose video for a clip, or frames, fps and edge for pictures.');
+    return videoClip(ctx, info, part, about);
+  }
+  if (args.fps && (!part || args.frames)) return failure('For fps give a time range instead of a frame count.');
+  const frames = args.fps && part ? Math.ceil((part.endMs - part.startMs) * args.fps / 1000) : args.frames ?? KEYFRAME_LIMITS.defaultFrames;
+  if (frames > KEYFRAME_LIMITS.frames) return failure('At this rate choose a shorter range: up to 12 frames at a time.');
   ctx.status('watching the video');
   let result: Keyframes | undefined;
   try {
-    const input = { fileId: info.fileId, mime: info.mime, frames: args.frames ?? KEYFRAME_LIMITS.defaultFrames, ...part };
+    const input = { fileId: info.fileId, mime: info.mime, frames, ...(args.edge ? { edge: args.edge } : {}), ...part };
     result = await untilStopped(host.keyframes(input), ctx.signal);
   } catch (error) {
     return failure(error instanceof WorkforceError ? error.message : 'The video could not be read.');
@@ -186,6 +196,7 @@ export async function watchVideo(ctx: ToolContext, value: string, info: MediaInf
 
   const shot = result.frames.map((frame, index) => ({ frame: index + 1, at: clock(frame.atMs), atMs: frame.atMs, scene: frame.scene, width: frame.width, height: frame.height }));
   const summary: Record<string, unknown> = { note: LOOK_NOTE, ...about, media: view(info), durationMs: result.durationMs, video: { width: result.width, height: result.height }, frames: shot };
+  if (args.video) summary.videoNote = 'This connection gets timed frames, not a video file.';
   if (shown) Object.assign(summary, { part: spanText(shown.startMs, shown.endMs), transcriptNote: WHOLE_WORDS });
   const referenced = referencedPart(value, info); // what a media: reference from the chat names
   if (referenced) summary.referenced = referenced;
