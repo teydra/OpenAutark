@@ -546,6 +546,8 @@ public final class WakeWordTest {
         check(part(button, "        @Override public boolean goes() {", "\n        }").contains("main.post(TodoButton.this::sync);"), "the bubble ends that turn itself");
         // and "Call X" acts at once: the turn hears on beside the call for "Stopp", which also ends one that has not begun yet
         String host = part(button, "    private final class WakeHost implements WakeTalk.Host {", "        @Override public void send(");
+        check(host.contains("if (before != null && dark) sendLocked(new SpokenTurn.Request(before, null, 0, true), link.origin(),"),
+                "words before a call on the locked phone wait with the company of that take");
         check(host.contains("stopWord = this;") && host.indexOf("stopWord = this;") < host.indexOf("callByVoice(") && host.contains("callOff = true;"), "the call starts, and the take listens on");
         String byVoice = part(button, "    private void callByVoice(", "    private void callUnheard(");
         check(talk.contains("host.call(chat, chatRef, name, before)") && host.contains("callByVoice(link, chat, chatRef, name, dark)")

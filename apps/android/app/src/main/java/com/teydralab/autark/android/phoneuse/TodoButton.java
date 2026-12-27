@@ -4614,7 +4614,7 @@ final class TodoButton {
             talk = null; // wakeEnded and the call itself end the bubble's take: this one listens on for "Stopp"
             stopWord = this;
             wakeEnded();
-            if (before != null && dark) sendLocked(new SpokenTurn.Request(before, null, 0, true), (kept) -> { if (!kept) putWords(before); }); // perhaps not his: not in his line
+            if (before != null && dark) sendLocked(new SpokenTurn.Request(before, null, 0, true), link.origin(), (kept) -> { if (!kept) putWords(before); }); // perhaps not his: not in his line
             else if (before != null) putWords(before);
             callAhead = before != null && !dark;
             if (dark && place.getBoolean(HIDDEN, false)) summoned = true; // unlocked, he sees the call and can end it
