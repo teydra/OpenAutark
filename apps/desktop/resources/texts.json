@@ -960,8 +960,8 @@
    ]
   },
   "skills/tasks/tasks-page.md": {
-   "v": 3,
-   "sha256": "a6da3a51dfb4211a082a5a3265e7eabac7c06cbadb37b3617f1f4639c8f8ab82",
+   "v": 4,
+   "sha256": "9b98ce53ada133d8cfed84f3eec5b123b1e31f60b8ae6bc52889d48118fa5f74",
    "minApp": "0.3.76",
    "uses": [
     "calendar.list",
