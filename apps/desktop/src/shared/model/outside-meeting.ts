@@ -59,7 +59,8 @@ export function seatLink(text: string): MeetingLink | null {
   if (!url || url.protocol !== 'https:' || url.username || url.password || url.port) return null;
   const host = url.hostname;
   // A bare address is no meeting service; a page of the three services that is no meeting link stays one they refuse.
-  if (privateHost(host) || host.startsWith('[') || /^\d+(\.\d+){3}$/.test(host) || Object.values(MEETING_SITES).some((sites) => sites.some((site) => on(host, site)))) return null;
+  // A host with a trailing dot is the same place under another spelling, which the rules for who may join would not know.
+  if (host.endsWith('.') || privateHost(host) || host.startsWith('[') || /^\d+(\.\d+){3}$/.test(host) || Object.values(MEETING_SITES).some((sites) => sites.some((site) => on(host, site)))) return null;
   return { service: 'web', url: url.href };
 }
 

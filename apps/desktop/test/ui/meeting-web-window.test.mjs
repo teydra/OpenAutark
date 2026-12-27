@@ -26,6 +26,14 @@ const pages = (port) => ({
   addEventListener('message', (event) => { window.frameGot = event.data; });
   fetch('http://127.0.0.1:${port}/router', { mode: 'no-cors' }).then(() => { window.local = 'reached'; }, () => { window.local = 'refused'; });
 </script>`,
+  '/devices': `<iframe src="about:blank"></iframe><script>
+  const labels = async (from) => (await from.navigator.mediaDevices.enumerateDevices()).map((one) => one.label);
+  addEventListener('load', async () => {
+    const past = await MediaDevices.prototype.enumerateDevices.call(navigator.mediaDevices);
+    const child = document.querySelector('iframe').contentWindow;
+    window.found = { past: past.map((one) => one.label), blank: await labels(child), borrowed: (await child.MediaDevices.prototype.enumerateDevices.call(navigator.mediaDevices)).map((one) => one.label) };
+  });
+</script>`,
   '/frame': `<script>navigator.mediaDevices.getUserMedia({ audio: true }).then(() => 'a microphone', (error) => error.name).then((got) => parent.postMessage(got, '*'));</script>`,
   '/odd': `<p>Welcome to the hangout</p><input aria-label="Handle"><button onclick="document.title = 'signing in'">Sign in</button>
 <button onclick="document.title = 'in as ' + document.querySelector('input').value; this.outerHTML = '<button>Leave the hangout</button>'">Hop in</button>`,
@@ -100,6 +108,14 @@ test('any other meeting page: the common words, then assisted steps, within what
   assert.deepEqual(await ask({ seat: 'b', do: 'inside' }), { phase: 'in' });
   assert.equal((await ask({ seat: 'b', do: 'look' })).phase, 'in');
   await ask({ seat: 'b', do: 'close' });
+
+  // The stand-ins sit on the prototype: a page that goes past navigator.mediaDevices still learns of no device of this PC.
+  await open('d', '/devices');
+  const found = await until('the devices', () => inPage('/devices', 'window.found'), Boolean);
+  const own = (labels) => labels.every((label) => label === '' || label === 'Autark');
+  assert.deepEqual(found.past, ['Autark']);
+  assert.ok(own(found.blank) && own(found.borrowed), JSON.stringify(found));
+  await ask({ seat: 'd', do: 'close' });
 
   await open('c', '/away');
   assert.equal((await looks('c', 'signin')).words, 'the page goes on at accounts.example.test');

@@ -70,26 +70,74 @@ export const MEETING_WORDS: Record<MeetingService, MeetingWords> = {
   },
 };
 
-/** What assisted setup never presses, whatever a model says: accounts, consent, letting others in, recording, sending, getting apps, money, hosting. */
-export const FORBIDDEN = "\\b(sign(ing)?[ -]?(in|up|on)|log[ -]?(in|on)|register|registration|(create|my) (an )?account|(continue|join) with (google|apple|microsoft|facebook|github|sso|e-?mail)|single sign|accept\\w*|agree\\w*|consent\\w*|allow all|terms|privacy|polic(y|ies)|conditions|admit\\w*|approve\\w*|^let (them |all |everyone )?in|record\\w*|send|invite\\w*|download\\w*|install\\w*|open (in |the )*(app|desktop)|get (the |our )?app|use (the )?(desktop |mobile )?app|launch|pay(ment)?|buy|purchase|subscri\\w+|upgrade|(free )?trial|delete|remove|end (the )?(meeting|call) for|(start|create|host|schedule) (a |an |new |instant |my )*(meeting|call|room)|new meeting|robot|human|captcha)\\b";
+/** A whole word in English or German; \b knows no umlauts. */
+const whole = (words: string[]): string => `(?<![a-zäöüß0-9])(${words.join('|')})(?![a-zäöüß0-9])`;
 
-/** The fields assisted setup never types into, by what they are or call themselves. */
-export const PRIVATE_FIELD = 'password|passcode|e-?mail|phone|mobile|code|\\bpin\\b|card|search|message|chat';
+/**
+ * What no seat ever presses, whatever a model says: accounts, consent, letting others in, recording, sending, getting apps,
+ * money, hosting, ending a meeting for others. English and German; on a page in any other language nothing is pressed.
+ */
+export const FORBIDDEN = whole([
+  "sign(ing)?[ -]?(in|up|on)", "log[ -]?(in|on)", "register", "registration", "(create|my) (an )?account", "(continue|join) with (google|apple|microsoft|facebook|github|sso|e-?mail)", "single sign",
+  "accept[a-z]*", "agree[a-z]*", "consent[a-z]*", "allow all", "allow (all )?cookies", "terms", "privacy", "polic(y|ies)", "conditions",
+  "admit[a-z]*", "approve[a-z]*", "let (them |all |everyone )?in", "record[a-z]*", "send", "invite[a-z]*",
+  "download[a-z]*", "install[a-z]*", "open ([a-z-]+ ){0,3}(app|desktop)", "get (the |our )?app", "use (the )?(desktop |mobile )?app", "launch",
+  "pay(ment)?", "buy", "purchase", "subscri[a-z]+", "upgrade", "(free )?trial", "delete", "remove",
+  "end (the )?(meeting|call) for", "(end|leave)[a-z ]{0,30} for (all|everyone)", "(start|create|host|schedule) (a |an |new |instant |my )*(meeting|call|room)", "new meeting",
+  "robot", "human", "captcha",
+  // German
+  "anmeld[a-zäöüß]*", "angemeldet", "einlogg[a-zäöüß]*", "eingeloggt", "registrier[a-zäöüß]*", "konto (erstellen|anlegen)", "(weiter|fortfahren|teilnehmen|beitreten) mit (google|apple|microsoft|facebook|github|sso|e-?mail)",
+  "akzeptier[a-zäöüß]*", "annehmen", "zustimm[a-zäöüß]*", "zugestimmt", "stimme[^.]{0,80} zu", "einverstanden", "einwillig[a-zäöüß]*", "bestätig[a-zäöüß]*", "erlauben", "zulassen",
+  "datenschutz[a-zäöüß]*", "[a-zäöüß]*bedingungen", "agb", "richtlinien?",
+  "einlassen", "(rein|ein|herein)lassen", "lass(en)? (sie )?(ihn |alle )?(ein|rein|herein)",
+  "aufnahme[a-zäöüß]*", "aufnehmen", "aufzeichn[a-zäöüß]*", "mitschneiden", "mitschnitt", "senden", "sende", "absenden", "abschicken", "einlad[a-zäöüß]*",
+  "herunterlad[a-zäöüß]*", "runterlad[a-zäöüß]*", "installier[a-zäöüß]*", "app (öffnen|starten|holen|verwenden|nutzen|herunterladen)", "öffnen (in|mit) (der )?([a-z-]+[ -])?app",
+  "bezahl[a-zäöüß]*", "zahlen", "zahlungspflichtig[a-zäöüß]*", "kaufen", "abonn[a-zäöüß]*", "upgraden", "testversion", "kostenlos testen", "lösch[a-zäöüß]*", "entfern[a-zäöüß]*",
+  "(beenden|verlassen|schließen)[a-zäöüß ]{0,30} für alle", "für alle (beenden|verlassen|schließen)", "(meeting|besprechung|anruf|raum|konferenz) (starten|erstellen|planen)", "neue[sr]? (meeting|besprechung|konferenz)",
+  "roboter", "mensch",
+]);
+
+/** The fields assisted setup never types into, by what they are or call themselves; each name is tested on its own. */
+export const PRIVATE_FIELD = 'password|passcode|passwort|kennwort|e-?mail|(?<![a-z])(tele|cell)?phone|telefon|handy|mobile|code|\\bpin\\b|(?<![a-z])(card|karte)(?![a-z])|^cc-|search|suche|message|nachricht|^chat|chat[ _-]?(box|input|field|text)';
 
 /** Any way out of a meeting, for a page whose button the common words miss: a model says we are in, this must be there. */
-export const LEAVE_ANY = '\\b(leave|hang ?up|end call|disconnect|exit (the )?(call|meeting|room))\\b';
+export const LEAVE_ANY = '(?<![a-zäöüß])(leave|hang ?up|end call|disconnect|exit (the )?(call|meeting|room)|verlassen|auflegen)(?![a-zäöüß])';
 
-export interface ControlRules { forbidden: string; private: string; leave: string }
-export const CONTROL_RULES: ControlRules = { forbidden: FORBIDDEN, private: PRIVATE_FIELD, leave: LEAVE_ANY };
+/** Looks like a way out and is none, or ends it for everyone: never taken for one. */
+export const NOT_A_WAY_OUT = 'for (all|everyone)|für alle|leave (a |an |your |us )*(message|voicemail|feedback|comment|review|rating)';
+
+export interface ControlRules { forbidden: string; private: string; leave: string; notLeave: string }
+export const CONTROL_RULES: ControlRules = { forbidden: FORBIDDEN, private: PRIVATE_FIELD, leave: LEAVE_ANY, notLeave: NOT_A_WAY_OUT };
+
+/**
+ * What a control is called, read the same way everywhere: `label`, the one name the model sees and the words match, and
+ * `all`, every name it carries, uncut – what is forbidden in any of them forbids it. Goes into the page as text.
+ */
+export function controlNames(element: Element): { label: string; all: string[] } {
+  const tidy = (text: string | null | undefined): string => (text ?? '').normalize('NFKC').replace(/[\u00ad\u200b-\u200f\u2060\ufeff]/g, '').replace(/[‘’]/g, "'").replace(/\s+/g, ' ').trim();
+  const input = element as HTMLInputElement;
+  const type = element.tagName === 'INPUT' ? input.type : '';
+  const field = element.tagName === 'TEXTAREA' || /^(text|search|email|tel|password|number|url)$/.test(type);
+  const aria = tidy(element.getAttribute('aria-label'));
+  const named = tidy((element.getAttribute('aria-labelledby') ?? '').split(' ').map((id) => (id ? document.getElementById(id)?.innerText : '')).join(' '));
+  const labels = tidy([...input.labels ?? []].map((one) => one.innerText).join(' '));
+  const shown = tidy((element as HTMLElement).innerText);
+  const value = field ? '' : tidy(type ? input.value : '');
+  const held = tidy(input.placeholder);
+  const title = tidy(element.getAttribute('title'));
+  const inside = [...element.querySelectorAll?.('[alt], [aria-label], [title]') ?? []].flatMap((one) => ['alt', 'aria-label', 'title'].map((name) => tidy(one.getAttribute(name))));
+  const label = (aria || named || labels || (field ? held || shown : shown || (/^(button|submit)$/.test(type) ? value : '')) || title).slice(0, 80);
+  return { label, all: [aria, named, labels, shown, value, held, title, ...inside].filter(Boolean) };
+}
 
 /**
  * The page's visible controls, numbered, with some of its text – and, given `act`, one of them used: the name typed or a
- * control pressed, within `rules`. A control is used only while it still is the one the model saw (number and label).
- * `leave`: the label of a way out, if there is one.
+ * button pressed, within `rules`. A control is used only while it still is the one the model saw (number and label). A box
+ * or switch is never ticked: the words beside it, often a consent, cannot be read for sure. A step that does not fit its
+ * control does nothing, and the page is looked at again. `leave`: the label of a way out, if there is one.
  */
-export function pageControls(rules: ControlRules, name: string, act: { action: 'name' | 'press'; control: number; label: string } | null): { view: { controls: Array<{ n: number; kind: 'button' | 'field' | 'checkbox'; label: string; set?: true; off?: true }>; text: string }; leave?: string; done?: true; needs?: string } {
-  const short = (text: string | null | undefined): string => (text ?? '').replace(/[‘’]/g, "'").replace(/\s+/g, ' ').trim().slice(0, 80);
-  const matches = (pattern: string, text: string): boolean => new RegExp(pattern, 'i').test(text);
+export function pageControls(rules: ControlRules, name: string, act: { action: 'name' | 'press'; control: number; label: string } | null, names: typeof controlNames = controlNames): { view: { controls: Array<{ n: number; kind: 'button' | 'field' | 'checkbox'; label: string; set?: true; off?: true }>; text: string }; leave?: string; done?: true; needs?: string } {
+  const matches = (pattern: string, ...texts: string[]): boolean => texts.some((text) => new RegExp(pattern, 'i').test(text));
   const found = [...document.querySelectorAll<HTMLElement>('button, a[href], [role=button], [role=checkbox], [role=switch], [role=radio], input, textarea')]
     .filter((element) => element.checkVisibility({ visibilityProperty: true }))
     .flatMap((element) => {
@@ -99,10 +147,8 @@ export function pageControls(rules: ControlRules, name: string, act: { action: '
         : element.tagName === 'TEXTAREA' || /^(text|search|email|tel|password|number|url)$/.test(type) ? 'field' as const
           : element.tagName !== 'INPUT' || /^(button|submit)$/.test(type) ? 'button' as const : null;
       if (!kind) return [];
-      const named = (element.getAttribute('aria-labelledby') ?? '').split(' ').map((id) => (id ? document.getElementById(id)?.innerText : '')).join(' ');
-      const label = short(element.getAttribute('aria-label')) || short(named) || short([...input.labels ?? []].map((one) => one.innerText).join(' '))
-        || (kind === 'button' ? short(element.innerText) || short(type ? input.value : '') : short(input.placeholder) || short(element.innerText)) || short(element.getAttribute('title'));
-      return label ? [{ element, kind, label }] : [];
+      const { label, all } = names(element);
+      return label ? [{ element, kind, label, all }] : [];
     })
     .slice(0, 60);
   const controls = found.map(({ element, kind, label }, n) => ({
@@ -111,16 +157,17 @@ export function pageControls(rules: ControlRules, name: string, act: { action: '
     ...(element.matches(':disabled, [aria-disabled=true]') ? { off: true as const } : {}),
   }));
   const view = { controls, text: (document.body.innerText ?? '').replace(/\s+/g, ' ').trim().slice(0, 1500) };
-  const leave = found.find((one) => one.kind === 'button' && matches(rules.leave, one.label))?.label;
+  const leave = found.find((one) => one.kind === 'button' && matches(rules.leave, one.label) && !matches(rules.notLeave, ...one.all) && !matches(rules.forbidden, ...one.all))?.label;
   const out = { view, ...(leave ? { leave } : {}) };
   if (!act) return out;
   const chosen = found[act.control];
   if (!chosen || chosen.label !== act.label) return out; // the page changed meanwhile: it is looked at again
-  const { element, kind, label } = chosen;
+  const { element, kind, label, all } = chosen;
   const input = element as HTMLInputElement;
   if (act.action === 'name') {
-    const about = `${label} ${input.name ?? ''} ${input.id} ${input.autocomplete ?? ''} ${input.placeholder ?? ''}`;
-    if (kind !== 'field' || !/^(text|)$/.test(element.getAttribute('type') ?? '') || element.tagName !== 'INPUT' || matches(rules.private, about)) return { ...out, needs: label };
+    if (kind !== 'field') return out;
+    const about = [...all, input.name ?? '', input.id ?? '', input.autocomplete ?? ''];
+    if (!/^(text|)$/.test(element.getAttribute('type') ?? '') || element.tagName !== 'INPUT' || matches(rules.private, ...about)) return { ...out, needs: label };
     Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')!.set!.call(input, name); // React sees only the native setter
     input.dispatchEvent(new Event('input', { bubbles: true }));
     return { ...out, done: true };
@@ -128,7 +175,10 @@ export function pageControls(rules: ControlRules, name: string, act: { action: '
   // A link away from this site (or into an app) is never followed, and no file is taken.
   const link = element.closest('a[href]') as HTMLAnchorElement | null;
   const away = link && (link.hasAttribute('download') || !/^https?:$/.test(link.protocol) ? link.protocol !== 'javascript:' : link.hostname !== location.hostname && !link.hostname.endsWith(`.${location.hostname}`));
-  if (kind === 'field' || away || matches(rules.forbidden, `${label} ${short(element.getAttribute('title'))} ${kind === 'button' ? short(element.innerText) : ''}`)) return { ...out, needs: label };
+  if (kind === 'field') return out;
+  const lang = (document.documentElement?.lang ?? '').trim();
+  if (away || matches(rules.forbidden, ...all) || (lang && !/^(en|de)([-_]|$)/i.test(lang))) return { ...out, needs: label };
+  if (kind !== 'button') return out;
   element.click();
   return { ...out, done: true };
 }
@@ -137,12 +187,12 @@ export function pageControls(rules: ControlRules, name: string, act: { action: '
  * One look at the page, with the next step of joining done on the way: the name, then the button. Once `entered`, what people
  * write there is their word, so only the leave button and the service's own dialogs count.
  */
-export function lookAtMeeting(words: MeetingWords, robot: string, name: string, entered: boolean): { phase: MeetingPhase; words?: string } {
-  const label = (element: Element): string => (element.getAttribute('aria-label') || (element as HTMLElement).innerText || '').trim();
-  const buttons = [...document.querySelectorAll('button, a, [role=button]')];
+export function lookAtMeeting(words: MeetingWords, robot: string, name: string, entered: boolean, rules: ControlRules = CONTROL_RULES, names: typeof controlNames = controlNames): { phase: MeetingPhase; words?: string } {
+  const matches = (pattern: string, ...texts: string[]): boolean => texts.some((text) => new RegExp(pattern, 'i').test(text));
+  const buttons = [...document.querySelectorAll<HTMLElement>('button, a, [role=button]')].map((element) => ({ element, ...names(element) }));
   const read = (element: Element): string => ((element as HTMLElement).innerText ?? '').replace(/[‘’]/g, "'").replace(/\s+/g, ' ');
   const says = (pattern: string, text: string): string | undefined => new RegExp(pattern, 'i').exec(text)?.[0].slice(0, 120);
-  const leave = buttons.some((button) => new RegExp(words.leave, 'i').test(label(button))); // also while the bar is hidden
+  const leave = buttons.some((one) => matches(words.leave, one.label) && !matches(rules.notLeave, ...one.all)); // also while the bar is hidden
   const dialogs = [...document.querySelectorAll('[role=dialog], [role=alertdialog], .zm-modal')].map(read).join(' ');
   if (entered) {
     for (const phase of ['refused', 'ended'] as const) { // Zoom shows its meeting bar first and only then that the meeting is full
@@ -163,21 +213,30 @@ export function lookAtMeeting(words: MeetingWords, robot: string, name: string, 
   const waits = says(words.waiting, text);
   if (waits) return { phase: 'waiting', words: waits };
   const field = [...document.querySelectorAll<HTMLInputElement>(words.name)].find((input) => input.checkVisibility());
-  const joins = buttons.filter((button) => new RegExp(words.enter, 'i').test(label(button)) && button.checkVisibility()) as HTMLElement[];
+  const joins = buttons.filter((one) => matches(words.enter, one.label) && one.element.checkVisibility());
   if (leave && !(words.door && (field || joins.length))) return { phase: 'in' };
   if (field && field.value !== name) {
     Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')!.set!.call(field, name); // React sees only the native setter
     field.dispatchEvent(new Event('input', { bubbles: true }));
     return { phase: 'joining' }; // the button wakes up after the name
   }
-  joins.find((button) => !button.matches(':disabled, [aria-disabled=true]'))?.click();
+  const lang = (document.documentElement?.lang ?? '').trim();
+  // On a stranger's page a join button may carry more than one name ("Join" over "Accept and join"). The known services'
+  // own buttons are matched whole, and Teams' says "No download needed" beneath, so those are not filtered.
+  if (!lang || /^(en|de)([-_]|$)/i.test(lang)) joins.find((one) => !(words.door && matches(rules.forbidden, ...one.all)) && !one.element.matches(':disabled, [aria-disabled=true]'))?.element.click();
   return { phase: 'joining' };
 }
 
-/** Presses the first button whose label matches; false = there is none. */
-export function pressInMeeting(pattern: string): boolean {
-  const button = [...document.querySelectorAll<HTMLElement>('button, a, [role=button], [role=menuitem], [role=menuitemradio]')]
-    .find((one) => new RegExp(pattern, 'i').test((one.getAttribute('aria-label') || one.innerText || '').trim()));
+/** The page functions as text for the window: all they share, controlNames last, goes in as arguments. */
+export const inPage = (step: typeof pageControls | typeof lookAtMeeting | typeof pressInMeeting, ...args: unknown[]): string => `(${step})(${[...args.map((one) => JSON.stringify(one)), String(controlNames)].join(',')})`;
+
+/** Presses the first button whose label matches and that nothing forbids; false = there is none. */
+export function pressInMeeting(pattern: string, rules: ControlRules = CONTROL_RULES, names: typeof controlNames = controlNames): boolean {
+  const matches = (wanted: string, ...texts: string[]): boolean => texts.some((text) => new RegExp(wanted, 'i').test(text));
+  const button = [...document.querySelectorAll<HTMLElement>('button, a, [role=button], [role=menuitem], [role=menuitemradio]')].find((element) => {
+    const { label, all } = names(element);
+    return matches(pattern, label) && !matches(rules.forbidden, ...all) && !(matches(rules.leave, label) && matches(rules.notLeave, ...all));
+  });
   button?.click();
   return Boolean(button);
 }

@@ -14,7 +14,7 @@ import { WorkforceError } from '../shared/errors.ts';
 import { guestName, meetingName, onMeetingSite, privateAddress, privateHost, seatLink, type MeetingAsk, type MeetingCrop, type MeetingLink, type MeetingPage, type MeetingPhase, type MeetingPicture, type MeetingSound, type MeetingTell } from '../shared/model/outside-meeting.ts';
 import { BridgeWindow, type BridgeWindowDeps } from './bridge-window.ts';
 import { pickSource, type CaptureSourceDeps } from './capture-source.ts';
-import { CONTROL_RULES, MEETING_WORDS, ROBOT, lookAtMeeting, pageControls, pressInMeeting, sharingRefused, type MeetingWords } from './meeting-steps.ts';
+import { CONTROL_RULES, MEETING_WORDS, ROBOT, inPage, lookAtMeeting, pageControls, pressInMeeting, sharingRefused, type MeetingWords } from './meeting-steps.ts';
 import { chromeUserAgent } from './workspace-session.ts';
 
 export interface MeetingWindowDeps extends BridgeWindowDeps, CaptureSourceDeps {
@@ -89,7 +89,11 @@ export class MeetingWindows {
   }
 
   private controls(seat: OpenSeat, act: Parameters<typeof pageControls>[2]): Promise<ReturnType<typeof pageControls>> {
-    return this.run(seat, `(${pageControls})(${[CONTROL_RULES, seat.name, act].map((one) => JSON.stringify(one)).join(',')})`);
+    return this.run(seat, inPage(pageControls, CONTROL_RULES, seat.name, act));
+  }
+
+  private press(seat: OpenSeat, pattern: string): Promise<boolean> {
+    return this.run(seat, inPage(pressInMeeting, pattern, CONTROL_RULES));
   }
 
   dispose(): void {
@@ -115,7 +119,7 @@ export class MeetingWindows {
     const window = new this.deps.BrowserWindow({
       width: 1280, height: 800, show: false, skipTaskbar: true, focusable: false,
       webPreferences: {
-        session, preload: this.deps.preload, additionalArguments: lens ? ['--autark-camera'] : [],sandbox: true, contextIsolation: true, nodeIntegration: false, nodeIntegrationInSubFrames: true, // Zoom joins in a frame
+        session, preload: this.deps.preload, additionalArguments: lens ? ['--autark-camera'] : [], sandbox: true, contextIsolation: true,nodeIntegration: false, nodeIntegrationInSubFrames: true, // Zoom joins in a frame
         webSecurity: true, webviewTag: false, backgroundThrottling: false, spellcheck: false, safeDialogs: true, navigateOnDragDrop: false, autoplayPolicy: 'no-user-gesture-required',
       },
     });
@@ -129,7 +133,8 @@ export class MeetingWindows {
       const to = URL.parse(details.url);
       answer({ cancel: !!to && /^(https?|wss?):$/.test(to.protocol) && privateHost(to.hostname) });
     });
-    session.setPermissionCheckHandler((_contents, permission, origin) => permission === 'media' && mine(origin));
+    // The check is what lets a page read real device names past the seat; on a stranger's page it holds only while armed.
+    session.setPermissionCheckHandler((_contents, permission, origin) => permission === 'media' && mine(origin) && (service !== 'web' || seat.armed !== null));
     session.setPermissionRequestHandler((_contents, permission, answer, details) => answer(details.isMainFrame && seat.armed !== null && mine(details.requestingUrl)
       && (String(permission) === 'display-capture' || (permission === 'media' && seat.armed.sound.mic && 'mediaTypes' in details && details.mediaTypes?.join() === 'audio'))));
     session.setDevicePermissionHandler(() => false);
@@ -159,15 +164,21 @@ export class MeetingWindows {
 
   private async look(seat: OpenSeat): Promise<MeetingTell> {
     if (seat.failed) return { phase: seat.entered ? 'ended' : 'refused', words: `the page did not load (${seat.failed})` };
-    if (seat.elsewhere && !seat.entered) return { phase: 'signin', words: `the page goes on at ${seat.elsewhere}` };
-    const args = [this.words(seat), ROBOT, seat.name, seat.entered];
-    const seen = await this.run<{ phase: MeetingPhase; words?: string }>(seat, `(${lookAtMeeting})(${args.map((one) => JSON.stringify(one)).join(',')})`).catch(() => null);
+    // A redirect is only a sign-in where its host says so; a www or short link going elsewhere is no account's matter.
+    if (seat.elsewhere && !seat.entered) {
+      return /^(accounts?|login|auth|signin|sso|id)\./.test(seat.elsewhere)
+        ? { phase: 'signin', words: `the page goes on at ${seat.elsewhere}` }
+        : { phase: 'refused', words: `the page goes on at ${seat.elsewhere}, where I do not follow` };
+    }
+    const seen = await this.run<{ phase: MeetingPhase; words?: string }>(seat, inPage(lookAtMeeting, this.words(seat), ROBOT, seat.name, seat.entered, CONTROL_RULES)).catch(() => null);
     if (!seen) {
       if (seat.entered) throw new WorkforceError('unavailable', 'The meeting page does not answer.'); // the seat gives up after a few of these
       return { phase: 'joining' }; // between two pages
     }
     if (seen.phase === 'in') seat.entered = true;
     if (seat.bridge) await this.bridged(seat, seen.phase === 'in');
+    // Teams always has the camera: an agent's own seat shows the agent's name on it.
+    else if (seat.meeting.service === 'teams') await this.page(seat, 'roster', [seat.name]).catch(() => undefined);
     if (!seat.sharing || (await this.page<ReturnType<MeetingPage['state']>>(seat, 'state')).sharing) return seen;
     seat.sharing = false;
     return { ...seen, stopped: true };
@@ -179,13 +190,15 @@ export class MeetingWindows {
     if (!inside) return;
     const { leg, filmed } = await this.page<ReturnType<MeetingPage['state']>>(seat, 'state');
     if (['none', 'failed', 'closed'].includes(leg)) await this.page(seat, 'answer', await seat.bridge!.answer(await this.page<string>(seat, 'offer')));
-    if (!filmed && seat.filming < CAMERA_TRIES && await this.run<boolean>(seat, `(${pressInMeeting})(${JSON.stringify(this.words(seat).camera)})`)) seat.filming++;
+    if (!filmed && seat.filming < CAMERA_TRIES && await this.press(seat, this.words(seat).camera)) seat.filming++;
   }
 
   private async share(seat: OpenSeat, picture: MeetingPicture, sound: MeetingSound): Promise<MeetingTell> {
     if (!seat.entered) throw refuse('Not in the meeting yet.');
     if (sound.pc && this.deps.platform !== 'win32') throw refuse("This PC's sound can be shared on Windows only; share without it.");
     const { source, crop, shown } = await pickSource(this.deps, picture);
+    // An area is the whole screen cut by the seat's own page code, which a stranger's page could get around.
+    if (crop && seat.meeting.service === 'web') throw refuse('On this meeting page I can share a whole screen or one window, not an area: the site could see the whole screen.');
     seat.sharing = false;
     try { return await this.show(seat, source, crop, shown, sound); } catch (error) {
       await this.page(seat, 'unshare').catch(() => undefined); // nothing stays captured that nobody was told of
@@ -200,7 +213,7 @@ export class MeetingWindows {
     let step = 0;
     for (const until = Date.now() + PAGE_MS; Date.now() < until; await wait(500)) {
       if ((await this.page<ReturnType<MeetingPage['state']>>(seat, 'state')).taken) { seat.sharing = true; return { shown: `${shown} (${size.width}×${size.height})` }; }
-      if (step < words.present.length && await this.run<boolean>(seat, `(${pressInMeeting})(${JSON.stringify(words.present[step])})`)) step++;
+      if (step < words.present.length && await this.press(seat, words.present[step])) step++;
     }
     const why = await this.run<string | null>(seat, `(${sharingRefused})(${JSON.stringify(words.noShare)})`).catch(() => null);
     throw new WorkforceError('unavailable', `${meetingName(seat.meeting)} did not take the picture${why ? `: "${why}"` : step ? '; the host may not let guests share' : '; this seat has no share button'}.`);
@@ -214,7 +227,7 @@ export class MeetingWindows {
     if (seat.window.isDestroyed()) return;
     if (seat.entered) {
       for (const pattern of [this.words(seat).leave, this.words(seat).confirm]) {
-        await this.run(seat, `(${pressInMeeting})(${JSON.stringify(pattern)})`).catch(() => undefined);
+        await this.press(seat, pattern).catch(() => undefined);
         await wait(700);
       }
     }
