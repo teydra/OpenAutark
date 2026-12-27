@@ -7,7 +7,7 @@ import type { SpokenAsk, SpokenJudged } from '../../shared/model/call-spoken.ts'
 import type { CallTarget } from './auto-target.ts';
 import { ask as askChoices } from './spoken-choices.ts';
 import { heardNames } from './spoken-names.ts';
-import { calling, givenUp, pieces, plain, stops, tellsBehind } from './spoken-words.ts';
+import { calling, ended, givenUp, pieces, plain, saidFirst, saysSo, stops, tellsAt, tellsBehind } from './spoken-words.ts';
 
 /** Speech recognizers often give neither quotation marks nor a colon. Look for an introduction to
  * written words, not just "note": "Make a note. Call Thomas." can be a real order. */
@@ -82,6 +82,18 @@ function fresh(text: string): boolean {
   return false;
 }
 
+/** A report may itself contain a full command. Even a plain note goes to a task router on
+ * some phones. Keep the whole quote in the draft instead, across a pause or without one. */
+function reported(text: string): boolean {
+  const parts = pieces(text);
+  return parts.some((piece, i) => {
+    const words = plain(piece);
+    // The start of "Ruf ... an" is sometimes cut off at a pause.
+    if (words[0] === 'uf' && words.includes('an')) words[0] = 'ruf';
+    return saidFirst(words) || (i > 0 && saysSo(parts[i - 1]) && (words.some(calling) || tellsAt(words) >= 0));
+  });
+}
+
 interface Turn {
   asked?: SpokenAsk;
   words: string;
@@ -103,14 +115,17 @@ export function inContext(input: Turn, all: readonly CallTarget[], command: Spok
   if (command.kind === 'request' || (command.kind === 'more' && !command.done)) return command;
   const rest: SpokenJudged = input.final || input.closingOnly ? { kind: 'request', text } : { kind: 'more' };
   const words = plain(text);
-  if (onPaper(words)) {
+  const sending = command.kind === 'note' || command.kind === 'send' || (command.kind === 'more' && command.done);
+  // The explicit end word still sends the whole dictation to the selected destination. It
+  // does not pick a person named inside the quote, nor can a quiet timeout stand in for it.
+  const explicit = command.kind === 'send' && !command.to && ended(text, all.map((one) => one.name)) === command.text;
+  if (onPaper(words) || (sending && !explicit && reported(text))) {
     // "Tell Hanna the note says buy milk." The recipient of this message came before the quotation.
     const to = (command.kind === 'note' || command.kind === 'send') && command.to;
     if (!to || !write.test(words[0]) || !heardNames(words.slice(1), all).some((hit) => hit.from === 0 && hit.target.id === to.id)) return rest;
   }
   const ask = input.places && !input.amid && !input.closingOnly;
   const prior = input.asked;
-  const sending = command.kind === 'note' || command.kind === 'send' || (command.kind === 'more' && command.done);
   const corrected = (original?: string): SpokenJudged => {
     if (!sending || command.to?.kind !== 'chat') return rest;
     const body = payload(command.text, all, !!original);
