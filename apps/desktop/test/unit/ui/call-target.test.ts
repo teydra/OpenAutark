@@ -75,7 +75,8 @@ test('sharing changes the audience without changing the address; neither start p
   }) as unknown as typeof rpc.call);
   const old = bind();
   conversations.value = [{ ...original, settings: { room: true, roomPublished } }] as never;
-  await assert.rejects(old('calls.start', { conversationId }), VoiceTargetChanged);
+  const audience = (e: unknown) => e instanceof VoiceTargetChanged && e.message === AUDIENCE_CHANGED;
+  await assert.rejects(old('calls.start', { conversationId }), audience);
   await assert.rejects(old('calls.realtimeOpen', { conversationId }), VoiceTargetChanged);
   const fresh = bind();
   await fresh('calls.start', { conversationId });
@@ -83,7 +84,7 @@ test('sharing changes the audience without changing the address; neither start p
   const expected = { conversationId, chatRef: original.chatRef, roomPublished };
   assert.deepEqual(sent, [expected, expected]);
   const refused = forCall(callTarget(conversationId), async () => { throw new RpcError({ code: 'conflict', message: AUDIENCE_CHANGED }); });
-  await assert.rejects(refused('calls.start', { conversationId }), VoiceTargetChanged);
+  await assert.rejects(refused('calls.start', { conversationId }), audience);
   await assert.rejects(refused('calls.realtimeOpen', { conversationId }), VoiceTargetChanged);
 });
 

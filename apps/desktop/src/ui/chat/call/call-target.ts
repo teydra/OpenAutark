@@ -16,11 +16,11 @@ export interface CallTarget extends ChatTarget { author: string; roomPublished?:
 
 /** A private meeting keeps its chat reference when made public. Never take a new audience on retry. */
 export function checkAudience(target: { conversationId: string; roomPublished?: string }): void {
-  if (conversationMap.peek().get(target.conversationId)?.settings?.roomPublished !== target.roomPublished) throw new VoiceTargetChanged();
+  if (conversationMap.peek().get(target.conversationId)?.settings?.roomPublished !== target.roomPublished) throw new VoiceTargetChanged('audience');
 }
 
 export function voiceRefusal(error: unknown): never {
-  if (error instanceof RpcError && error.code === 'conflict' && error.message === AUDIENCE_CHANGED) throw new VoiceTargetChanged();
+  if (error instanceof RpcError && error.code === 'conflict' && error.message === AUDIENCE_CHANGED) throw new VoiceTargetChanged('audience');
   throw error;
 }
 const changed = () => new Error('Waiting for this chat to reconnect.');

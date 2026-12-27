@@ -159,7 +159,8 @@ export class PageConversation {
     const author = this.author;
     const beforeCall = () => {
       if (over()) throw new VoiceTargetChanged();
-      try { checkAuthor(author); checkChatTarget(target); checkAudience(source); } catch { throw new VoiceTargetChanged(); }
+      try { checkAuthor(author); checkChatTarget(target); } catch { throw new VoiceTargetChanged(); }
+      checkAudience(source);
     };
     try { await waitForChatTarget(target, timeoutMs); } catch { throw new VoiceTargetChanged(); }
     beforeCall();

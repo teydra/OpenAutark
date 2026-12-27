@@ -82,7 +82,8 @@ export class VoiceSessions {
   /** Talk in `conversationId`: a new chat that listens, or the one already talking there listens now; `callId` takes that call; `roomPublished`: who could see the chat at the tap. */
   async start(conversationId: string, callId?: string, chatRef?: string, roomPublished?: string): Promise<VoiceSessionView> {
     const running = this.chats.find((chat) => chat.conversationId === conversationId);
-    if (running && (running.chatRef !== chatRef || running.roomPublished !== roomPublished)) throw new VoiceTargetChanged();
+    if (running && running.chatRef !== chatRef) throw new VoiceTargetChanged();
+    if (running && running.roomPublished !== roomPublished) throw new VoiceTargetChanged('audience');
     if (running) { this.focus(running); return this.current(); }
     if (this.chats.length >= MAX_VOICE_SESSIONS) throw new Error(SESSIONS_FULL);
     // A call it takes: every new agent line is read from now on, the opening line first (it comes as an event).
@@ -93,7 +94,8 @@ export class VoiceSessions {
     this.publish();
     try {
       const summary = await this.deps.rpc.call('chats.get', { id: conversationId }, undefined, chat);
-      if (chatRef !== undefined && (summary.id !== conversationId || summary.chatRef !== chatRef || summary.settings?.roomPublished !== roomPublished)) throw new VoiceTargetChanged();
+      if (chatRef !== undefined && (summary.id !== conversationId || summary.chatRef !== chatRef)) throw new VoiceTargetChanged();
+      if (chatRef !== undefined && summary.settings?.roomPublished !== roomPublished) throw new VoiceTargetChanged('audience');
       chat.title = summary.title ?? '';
       const release = await this.deps.rpc.subscribe(`chat:${conversationId}`);
       if (!this.chats.includes(chat)) { release(); throw new Error('Voice conversation was cancelled.'); }

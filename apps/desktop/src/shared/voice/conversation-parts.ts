@@ -9,6 +9,7 @@ import type { MethodName, ParamsOf, ResultOf } from '../api/methods.ts';
 import type { Topic } from '../api/protocol.ts';
 import { callDevices, callHolder, type CallRecord } from '../model/call.ts';
 import type { Attachment, Message, SpeechMeta } from '../model/chat.ts';
+import { AUDIENCE_CHANGED } from '../model/room-visibility.ts';
 import { samePhone } from '../model/same-phone.ts';
 import { linkWords } from '../text/clean.ts';
 
@@ -22,7 +23,7 @@ export function voiceAddress({ conversationId, chatRef, roomPublished }: VoiceSo
 
 /** A target no longer matches. Neither a call-less conversation nor an audio fallback can safely continue. */
 export class VoiceTargetChanged extends Error {
-  constructor() { super('Waiting for this chat to reconnect.'); }
+  constructor(reason?: 'audience') { super(reason === 'audience' ? AUDIENCE_CHANGED : 'Waiting for this chat to reconnect.'); }
 }
 
 /** What the microphone does: the listening chat and its state ('speaking' while any reply is read). */

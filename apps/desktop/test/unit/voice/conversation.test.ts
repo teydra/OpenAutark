@@ -935,13 +935,13 @@ test('the audience at the tap goes with the call and with each line and each rec
 test('a voice does not start, or go on in a chat already talking, for another audience than the one at the tap', async () => {
   const chat = { chatRef: 'ref_1', settings: { roomPublished: 'pub_1' } as { roomPublished?: string } };
   const t = setup([], { chat });
-  await assert.rejects(t.voice.start('ch_a', undefined, 'ref_1'), VoiceTargetChanged, 'tapped before it was opened');
+  await assert.rejects(t.voice.start('ch_a', undefined, 'ref_1'), /audience changed/, 'tapped before it was opened');
   await assert.rejects(t.voice.start('ch_a', undefined, 'ref_1', 'pub_0'), VoiceTargetChanged);
   assert.deepEqual(t.starts, []);
   assert.equal(t.voice.sessions().length, 0);
   const view = await t.voice.start('ch_a', undefined, 'ref_1', 'pub_1');
   assert.equal((await t.voice.start('ch_a', undefined, 'ref_1', 'pub_1')).id, view.id, 'the same chat goes on');
-  await assert.rejects(t.voice.start('ch_a', undefined, 'ref_1', 'pub_2'), VoiceTargetChanged);
+  await assert.rejects(t.voice.start('ch_a', undefined, 'ref_1', 'pub_2'), /audience changed/);
   await assert.rejects(t.voice.start('ch_a', undefined, 'ref_1'), VoiceTargetChanged);
   assert.equal(t.starts.length, 1);
   assert.equal(t.voice.sessions().length, 1);
