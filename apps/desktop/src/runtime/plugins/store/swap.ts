@@ -95,6 +95,18 @@ export class Placer {
     }
   }
 
+  /** The folder of this plugin still waits to get back into its place. */
+  aside(id: string): boolean {
+    return this.deps.kv.list<Note>(STORE_NS, NOTE).some(({ value: { record, name, away } }) => record.id === id
+      && name !== undefined && away !== undefined && markOfFolder(path.join(this.deps.plugins, away, name)) !== undefined);
+  }
+
+  /** Puts it back now, unless something still holds it: then true, and nothing may take its place. Only this plugin's notes: others may be on the move. */
+  held(id: string): boolean {
+    if (this.aside(id)) for (const { key, value } of this.deps.kv.list<Note>(STORE_NS, NOTE)) if (value.record.id === id) this.repair(key);
+    return this.aside(id);
+  }
+
   private repaired(note: Note): boolean {
     const { plugins } = this.deps;
     const got = folderNames(plugins).find((name) => !name.startsWith('.') && markOfFolder(path.join(plugins, name))?.ino === note.ino);
