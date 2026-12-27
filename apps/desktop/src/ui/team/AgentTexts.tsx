@@ -13,6 +13,7 @@ import { can } from '../lib/session.ts';
 import { useLoad } from '../lib/use-load.ts';
 import { toastError } from '../lib/toasts.ts';
 import { Icon, Spinner } from '../lib/ui.tsx';
+import { Instructions } from './Instructions.tsx';
 import { Inline } from './Inline.tsx';
 import { preview } from './profile-model.ts';
 
@@ -81,6 +82,7 @@ function Texts({ agentId, editable }: { agentId: string; editable: boolean }) {
   };
   return (
     <>
+      <Instructions key={agentId} view={view} editable={editable && can('texts.setCompany')} reload={load} />
       {view.blocks.map((block) => (
         <div key={block.id} class="profile-text">
           <h3>

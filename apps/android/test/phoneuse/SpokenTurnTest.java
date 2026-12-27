@@ -47,6 +47,9 @@ public final class SpokenTurnTest {
         @Override public void instead(String line) { did.add("instead " + line); }
         @Override public void call(String chat, String name, String before) { did.add("call " + chat + (before == null ? "" : " kept:" + before)); }
         @Override public void hangUp() { did.add("hangUp"); }
+        BubbleLock.Calls calls = BubbleLock.Calls.UNLOCK; // the owner's choice for calls from the locked phone
+        @Override public BubbleLock.Calls calls() { return calls; }
+        @Override public void askCalls() { did.add("askCalls"); }
         SpokenTurn.Request sent;
         @Override public void send(SpokenTurn.Request request) {
             sent = request;
@@ -292,6 +295,19 @@ public final class SpokenTurnTest {
             check(f.sent.separate(false, null) && f.sent.separate(true, row) && !f.sent.separate(true, null),
                     "leave hidden and chat drafts alone, not the open Tasks draft");
         }
+        // "send to Tasks" alone over a draft on screen: it waits like a note, then asks for the draft; never on a locked phone
+        Object draftOrder = said("note", "text", "", "tasks", true, "done", true);
+        Fake draft = new Fake(false, false);
+        draft.speak(1_600).quiet(1_400).answer(draftOrder);
+        check(draft.sent == null, "he may still go on");
+        draft.quiet(SpokenTurn.NOTE_MS);
+        check(draft.sent != null && draft.sent.tasks && draft.sent.text.isEmpty(), "the draft goes to Tasks, with no words of the order");
+        draft = new Fake(false, false);
+        draft.speak(1_600).quiet(1_400).answer(draftOrder).quiet(1_000).speak(1_000).quiet(1_400);
+        check(draft.sent == null, "going on speaking takes it back");
+        draft = new Fake(true, true);
+        draft.speak(1_600).quiet(1_400).answer(draftOrder).quiet(SpokenTurn.NOTE_MS);
+        check(draft.sent == null, "a locked phone sends no draft");
         SpokenTurn.Request field = new SpokenTurn.Request("Buy milk", null, 0, false);
         check(!field.placed() && !field.separate(true, row) && field.separate(false, row), "a plain send follows the visible field");
 
@@ -738,12 +754,36 @@ public final class SpokenTurnTest {
         noPause();
         doubt();
         lockedPhone();
+        lockedCalls();
         locksMeanwhile();
         neverBack();
         olderPc();
         softly();
         justBegun();
         System.out.println("SpokenTurnTest: " + assertions + " assertions passed.");
+    }
+
+    /** A call wanted on the locked phone (26.12.2026): before the owner ever chose, nothing is dialled and he is asked; then as he chose. */
+    private static void lockedCalls() {
+        for (boolean german : new boolean[] { false, true }) for (Object wanted : new Object[] { thomas(), said("join", "conversationId", "m1", "name", "Monday") }) {
+            Fake f = new Fake(german, true);
+            f.calls = BubbleLock.Calls.ASK;
+            String told = f.speak(1_600).quiet(1_400).answer(wanted).told();
+            check(told.equals("look | askCalls | say " + (german ? "Nicht angerufen. Entsperr das Handy und wähle, ob Anrufe auch gesperrt gehen sollen."
+                    : "Nothing was dialled. Unlock the phone and choose whether calls work while it is locked.")), "the first one dials nothing and asks: " + told);
+            check(f.spoken().told().equals("over") && f.quiet(60_000).told().isEmpty(), "and nothing comes later either");
+        }
+        Fake f = new Fake(false, true);
+        f.calls = BubbleLock.Calls.ALLOW;
+        check(f.speak(1_600).quiet(1_400).answer(thomas()).told().equals("look | say The call starts. | call c1"), "allowed: it starts, and no name is said aloud");
+        f = new Fake(true, true);
+        f.calls = BubbleLock.Calls.ALLOW;
+        check(f.speak(1_600).quiet(1_400).answer(thomas()).told().equals("look | say Der Anruf startet. | call c1"), "allowed, in German");
+        f = new Fake(false, true); // denied
+        check(f.speak(1_600).quiet(1_400).answer(thomas()).told().equals("look | say Unlock the phone, then the call starts. | call c1"), "a no: only after the unlock");
+        f = new Fake(false, false); // unlocked, never chosen: his own call, nothing to ask
+        f.calls = BubbleLock.Calls.ASK;
+        check(f.speak(1_600).quiet(1_400).answer(thomas()).told().equals("look | say Calling Thomas. | call c1"), "unlocked no choice is needed");
     }
 
     /** An order the PC read at a breath, and the talk behind it did not stop: the person's, or a television's. */

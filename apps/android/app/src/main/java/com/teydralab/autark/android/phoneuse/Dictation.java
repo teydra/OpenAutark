@@ -71,6 +71,10 @@ final class Dictation {
     private volatile float level;
     /** The take began with "Hey Autark": the words are in its sound, not in its text. */
     private boolean called;
+    /** A take from the words: its sample behind which a voice is more than them, how many came, and whether one was there. */
+    private volatile long after;
+    private long counted;
+    private volatile boolean followed;
     /** A take from the words: its first seconds are heard once more on their own, and it ends on quiet (WakeCheck). */
     private final WakeCheck check = new WakeCheck();
     private Runnable sure, wrong;
@@ -189,6 +193,9 @@ final class Dictation {
     /** How loud it is now, 0 to 1 (the recording's waves). */
     float level() { return level; }
 
+    /** Whether a take from the words heard more than them (main thread): what a fold ends no more. */
+    boolean wentOn() { return sure() && (followed || check.after(held.words(), firstSaid).codePoints().anyMatch(Character::isLetterOrDigit)); }
+
     /** The take begins with the words that started it (before start()). Once its first seconds were heard (WakeCheck, main
      *  thread, at most one of them): `sure` when they hold the words, `wrong` when they do not – a wrong reaction, the owner
      *  cancels the take; a patient one is in doubt instead (doubted). Nobody could hear them: neither, and the take goes on. */
@@ -201,7 +208,8 @@ final class Dictation {
         if (always) check.always();
         else { // the hit lies BACK_MS into the take, or sooner when the listener had only just opened
             int hit = mic.words() < 0 ? SpokenAudio.samples(Hotword.BACK_MS) : mic.words();
-            ear.humming(hit, hit + mic.late() + SpokenAudio.samples(VoiceEar.HUM_MS));
+            after = hit + mic.late() + SpokenAudio.samples(VoiceEar.HUM_MS);
+            ear.humming(hit, after);
             if (mic.late() > SpokenAudio.RATE) ear.before(hit + SpokenAudio.samples((int) SpokenTurn.WORDS_MS), hit + mic.late()); // it was looked at: a clear call is answered sooner
         }
         called = true;
@@ -439,7 +447,11 @@ final class Dictation {
         double loud = count == 0 ? 0 : Math.sqrt((double) sum / count);
         level = (float) (loud / 32768);
         long now = SystemClock.elapsedRealtime();
-        if (ear == null ? loud >= SpokenAudio.THRESHOLD : ear.heard(block, count)) spokeAt = now;
+        counted += count;
+        if (ear == null ? loud >= SpokenAudio.THRESHOLD : ear.heard(block, count)) {
+            spokeAt = now;
+            if (counted > after) followed = true; // a voice behind the words and the phone's own hum
+        }
         if (ear != null) {
             softTo = now + ear.softFor();
             take.voice(ear.voiceFrom(), ear.voiceTo());

@@ -68,6 +68,10 @@ final class SpokenTurn {
         /** Starts the call in this chat, or joins the meeting there; the turn listens on beside it until over(). `before`: what
          *  was dictated ahead of it and stays in the bubble's line, or null. */
         void call(String chat, String name, String before);
+        /** Asked for a call on the locked phone: whether the owner allowed that (BubbleLock.Calls). */
+        default BubbleLock.Calls calls() { return BubbleLock.Calls.UNLOCK; }
+        /** He was never asked: nothing is dialled; once the phone is unlocked he is (BubbleSettings.askCalls). */
+        default void askCalls() {}
         /** "Stopp": the call it just started ends, also one that does not ring yet. */
         void hangUp();
         /** The doubt is over: these words are for Autark. */
@@ -488,18 +492,26 @@ final class SpokenTurn {
         if (kind.equals("call") || kind.equals("join")) {
             String chat = string(read.get("conversationId")), name = string(read.get("name"));
             if (chat == null) { miss(); return; }
+            boolean join = kind.equals("join");
+            BubbleLock.Calls calls = locked ? phone.calls() : BubbleLock.Calls.ALLOW;
+            if (calls == BubbleLock.Calls.ASK) { // the first call wanted on the locked phone: nothing is dialled, the owner is asked
+                phone.askCalls();
+                finish(line("Nothing was dialled. Unlock the phone and choose whether calls work while it is locked.",
+                        "Nicht angerufen. Entsperr das Handy und wähle, ob Anrufe auch gesperrt gehen sollen."), text.isEmpty() ? null : text);
+                return;
+            }
             called = true;
             about = ""; // the call has them
             phase = Phase.SAYING;
-            boolean join = kind.equals("join");
-            if (locked) say(join ? line("Unlock the phone, then you join.", "Entsperr das Handy, dann kommst du ins Meeting.") : line("Unlock the phone, then the call starts.", "Entsperr das Handy, dann startet der Anruf."), null);
+            if (locked && calls == BubbleLock.Calls.ALLOW) say(line("The call starts.", "Der Anruf startet."), null); // no name on a locked phone
+            else if (locked) say(join ? line("Unlock the phone, then you join.", "Entsperr das Handy, dann kommst du ins Meeting.") : line("Unlock the phone, then the call starts.", "Entsperr das Handy, dann startet der Anruf."), null);
             else if (join) say(line("Joining " + name + ".", "Ich gehe in " + name + "."), line("Joining the meeting.", "Ich gehe ins Meeting."));
             else say(line("Calling " + name + ".", "Ich rufe " + name + " an."), line("The call starts.", "Der Anruf startet."));
             phone.call(chat, name, text.isEmpty() ? null : text); // while the line is said; one that follows from the call comes after it
-        } else if (!text.isEmpty() && (kind.equals("send") || last && kind.equals("note") && keeps())) {
+        } else if ((!text.isEmpty() || takesDraft(read, kind)) && (kind.equals("send") || last && kind.equals("note") && keeps())) {
             send(request(read, text));
         } else if (!last && kind.equals("note") && keeps()) {
-            noted = text.isEmpty() ? null : request(read, text);
+            noted = text.isEmpty() && !takesDraft(read, kind) ? null : request(read, text);
         } else if (kind.equals("ask")) {
             ask(read, now);
         } else if (last) { // quiet for long, and nothing that acts
@@ -538,6 +550,11 @@ final class SpokenTurn {
         if (!read.isEmpty() && words) unsure = true;
         if (last && talked && read.isEmpty()) unsure = true; // no answer is not a no
         if (last) finish(null, talked && !nothing ? "" : null);
+    }
+
+    /** "Send to Tasks" alone: the PC answers so only when told of a draft on screen, and then that draft is what goes. */
+    private boolean takesDraft(Map<?, ?> read, String kind) {
+        return !locked && kind.equals("note") && Boolean.TRUE.equals(read.get("tasks")) && "".equals(read.get("text"));
     }
 
     private Request request(Map<?, ?> read, String text) {
