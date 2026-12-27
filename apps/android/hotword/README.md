@@ -49,7 +49,7 @@ time is fixed, on the charger too; the bubble's settings only name it.
 While it still listens, the 30 minutes start anew when the phone is moved, carried or shaken where it has the sensors for it
 (`WakeSense`: Android's wake-up tilt sensor and its significant motion, which work while the processor sleeps, and the acceleration
 sensor), when the words were heard, and during a call or a take of Autark's. Sound in the room is nobody, and so are music, another
-app's recording, the charger and Autark working for the PC.
+app's recording and the charger. Autark working for the PC counts only where it turns the screen on.
 
 The time is the clock's, which goes on while the processor sleeps. Whether the screen is on is read at each look and not only told by
 its event, and during a rest there is a look every 10 s that the processor is awake anyway: a missed broadcast does not leave the phone
