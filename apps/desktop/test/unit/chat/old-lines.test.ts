@@ -8,6 +8,7 @@ import { oldRemoved, removeOldLines, startOldLines } from '../../../src/runtime/
 import { Feed } from '../../../src/runtime/devices/sync/feed.ts';
 import { RECLAIM_NS } from '../../../src/runtime/files/references.ts';
 import { askTarget } from '../../../src/runtime/people/ask-target.ts';
+import { ConversationRepo, OLD_READ } from '../../../src/runtime/chat/conversation-repo.ts';
 import { OLD_GONE } from '../../../src/runtime/chat/lifecycle.ts';
 import { PersonTokens } from '../../../src/runtime/people/tokens.ts';
 import { threadOf } from '../../../src/runtime/tasks/thread.ts';
@@ -206,6 +207,20 @@ test('a late catch-up cannot clear the new occupant of a chat number', async () 
   assert.deepEqual(oldRemoved(h.db), []);
 });
 
+test('the line a read mark stood on is noted for its chat, not for the new occupant of the number', async () => {
+  const h = setup();
+  const chat = chatWithAva(h);
+  const lines = Array.from({ length: 30 }, (_, i) => { h.clock.advance(1); return answer(h, chat.id, `line ${i}`); });
+  h.chats.markRead(chat.id, HUMAN_ID, lines[14]!.seq);
+  h.clock.advance(60 * DAY);
+  await removeOldLines(h.services);
+  assert.equal(bodies(h, chat.id)[0], 'line 15', 'every line read went');
+  const mark = () => new ConversationRepo(h.db).syncMembers(chat.id).find((member) => member.member_id === HUMAN_ID)?.read_id;
+  assert.equal(mark(), lines[14]!.id);
+  h.db.run('UPDATE conversations SET chat_ref = ? WHERE id = ?', ['another', chat.id]);
+  assert.equal(mark(), undefined);
+});
+
 test('what went is noted for a phone that was away: up to a line that came late, never less than before, and not for a deleted chat', async () => {
   const h = setup();
   const { chat, lines } = many(h, 30);
@@ -220,8 +235,10 @@ test('what went is noted for a phone that was away: up to a line that came late,
   readAll(h, chat.id);
   await removeOldLines(h.services);
   assert.equal(oldRemoved(h.db)[0]!.before >= gone[0]!.before, true);
+  const notes = () => h.db.all<{ ns: string }>('SELECT ns FROM kv WHERE ns IN (?, ?) ORDER BY ns', [OLD_GONE, OLD_READ]).map((row) => row.ns);
+  assert.deepEqual(notes(), [OLD_GONE, OLD_READ], 'the late line was the last one read');
   h.chats.remove(chat.id);
-  assert.deepEqual([oldRemoved(h.db), h.db.all('SELECT key FROM kv WHERE ns = ?', [OLD_GONE])], [[], []]);
+  assert.deepEqual([oldRemoved(h.db), notes()], [[], []]);
 });
 
 test('a person of the organisation sees the time of their chats and what went there, and nothing of the others', async (t) => {

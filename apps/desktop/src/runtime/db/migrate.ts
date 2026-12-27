@@ -130,7 +130,7 @@ const AFTER_BASELINE: Migration[] = [
   { version: 152, name: 'device-security-at', sql: deviceSecurityAt }, // 22.12.2026: when a CEO set it (devices/sync/kinds/numbers.ts)
   { version: 153, name: 'folder-files-again', sql: folderFilesAgain }, // 22.12.2026 (2.1.121): the synced folders are back (devices/folders)
   { version: 154, name: 'account-person-key', sql: accountPersonKey }, // 22.12.2026 (2.1.112): whose key it is (shared/model/charge.ts enteredKey)
-  { version: 155, name: 'account-tone', sql: accountTone }, // 22.12.2026 (2.1.118): which of its kind's colours a login has (accounts/tones.ts)
+  { version: 155, name: 'account-tone', sql: accountTone }, // 22.12.2026 (2.1.118): a login's own colour; unused since 26.12.2026 (one colour per provider), the column stays
   { version: 156, name: 'account-key-count', sql: accountKeyCount }, // 22.12.2026 (3.1.42): which key the mark and the yes are for (accounts/new-key.ts keyWord)
   { version: 157, name: 'pending-effects', sql: pendingEffects }, // 23.12.2026 (3.1.8): the start finds open effects without reading all of run_items (156 is 3.1.42's)
   { version: 158, name: 'plan-only-for', sql: planOnlyFor }, // 24.12.2026 (5.1.25): whose alone a plan login is among several CEOs (accounts/only-me.ts)

@@ -273,7 +273,7 @@ data is refused the same way (`olderFolder`) and makes no empty database: 0.3.14
 "Autark" holds no database. The baseline keeps the table `settings` and the columns
 `agents.budget`/`variant`/`based_on`, `secrets`/`secret_groups` `agents`/`domains` and `knowledge.embedding`/
 `embedding_profile` that nothing reads, so a new and an updated database have one shape; dropping them is a step of
-its own. Before migrating older data one pre-update copy is made (the database file itself, with the WAL emptied and the write lock held; `VACUUM INTO` when the WAL cannot be emptied). Repositories live next to their service
+its own. Before migrating older data one pre-update copy is made (the database file itself, with the WAL emptied and the write lock held; `VACUUM INTO` when the WAL cannot be emptied). A file above 128 MB is not copied before the start: a read transaction holds it as it is, the migration and all writes stay in the WAL, and the copy is made beside the running app (`db/held-copy.ts`, `db/later-copy.ts`; `apps/desktop/docs/company-database-recovery.md`). Repositories live next to their service
 (`tasks/repo.ts`, `chat/*-repo.ts`, …) or in `runtime/store`.
 
 **Backup and restore** (`portability/backup.ts`, `restore.ts`): a backup is a copy of the data folder – the
@@ -3840,8 +3840,8 @@ All commands run in `code/apps/desktop`.
 | Headless runtime for Linux PCs | `node scripts/build.mjs --only cli,wf && node scripts/runtime-tarball.mjs` (on Linux) – `dist/autark-runtime-linux-x64.tar.gz` + `.sha256`; see *Cloud PC / headless Linux* below |
 | Call the running app | `node app/wf.mjs call <method> '<json>'`, or `POST /rpc` with the bearer token from `<data>/runtime.json` |
 | Typecheck per layer, import rules | `npm run typecheck`, `npm run boundaries` |
-| Unit tests (4,271; 666 s in the 0.2.9 snapshot, 3,608 s with 4 timing failures at the B-064 check on an overloaded machine) | `npm test`; one area: `node --test "test/unit/<area>/*.test.ts"` |
-| Window tests (Electron) | `npm run test:ui` – every `test/ui/*.test.mjs`, one at a time on a fresh build. CI runs them all on each pull request and each push to main (`build.yml` job `window`, four shards, Linux with its own fonts, so a layout check must not depend on Windows' font); three skip themselves without a recording, a video or an AppImage (`ui-tour.mjs` and `design-tour.mjs` are stale scripts) |
+| Unit tests (4,271; 666 s in the 0.2.9 snapshot, 3,608 s with 4 timing failures at the B-064 check on an overloaded machine) | `npm test`; one area: `node --test "test/unit/<area>/*.test.ts"`. In CI, `suite` divides the same files among eight runners; `unit` runs types, boundaries, meeting server and real RTC once |
+| Window tests (Electron) | `npm run test:ui` – every `test/ui/*.test.mjs`, one at a time on a fresh build. CI runs them all on each pull request and each push to main (`build.yml` job `window`, six shards, one for the long real waits in `wait-line-window.test.mjs`, Linux with its own fonts, so a layout check must not depend on Windows' font); three skip themselves without a recording, a video or an AppImage (`ui-tour.mjs` and `design-tour.mjs` are stale scripts) |
 | End-to-end over real WebSocket RPC | `npm run build && npm run test:e2e`; the real-provider tests (`runtime-real*`) skip themselves. Every night GitHub runs the files on main one by one (`e2e-nightly.yml`, `scripts/e2e-night.mjs`), in Linux with Chrome; a new file joins by lying in `test/e2e` |
 | Live checks on this PC (opt-in) | `npm run test:live` with `WORKFORCE_LIVE=1` (real browser window, mouse/keyboard; own test pages) |
 | Windows package | `npm run package -- --win --x64` (`scripts/package-desktop.mjs`, NSIS) |

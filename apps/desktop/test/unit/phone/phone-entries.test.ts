@@ -10,7 +10,7 @@ import { AdbOpen } from '../../../src/runtime/phone/adb-open.ts';
 import { AppPhones } from '../../../src/runtime/phone/app-driver.ts';
 import type { PhoneEntries, PhoneEntry, PhoneOpenTarget, PhoneState } from '../../../src/runtime/phone/driver.ts';
 import { mergedPhones } from '../../../src/runtime/phone/drivers.ts';
-import { CUT_KEPT_MS, entriesOf, ENTRIES_KEPT_MS, entryMemory, joinEntries, openedOf, readBoth } from '../../../src/runtime/phone/entries.ts';
+import { entriesOf, joinEntries, openedOf, readBoth } from '../../../src/runtime/phone/entries.ts';
 import { NEEDS_SHORTCUTS_APP } from '../../../src/runtime/phone/old-app.ts';
 import { SETTINGS_PAGES } from '../../../src/runtime/phone/settings-pages.ts';
 import type { PhoneUseRequest } from '../../../src/shared/api/methods-phone.ts';
@@ -51,6 +51,7 @@ const SHORTCUTS = [
   shortcut('lines', `Plan\n    ShortcutInfo {id=made_up, flags=0x20 [Man]\n      intents=[${starts(`act=x cmp=${CHAT}/.Compose`)}]\n  of today`, starts(`act=x cmp=${CHAT}/.Inbox`)),
   shortcut('off', 'Switched off', starts(`act=x cmp=${CHAT}/.Compose`), 'DisMan'),
   shortcut('data', 'With data', starts(`act=android.intent.action.VIEW dat=chat:/... cmp=${CHAT}/.Compose`)),
+  shortcut('identified', 'One chat', starts(`act=x id=one cmp=${CHAT}/.Compose`)),
   shortcut('extras', 'With extras', starts(`act=x cmp=${CHAT}/.Compose (has extras)`)),
   shortcut('mia', 'Mia', starts(`act=android.intent.action.CALL cmp=${CHAT}/.Out`)),
   shortcut('mia2', 'Mia', starts(`act=x cmp=${CHAT}/.VideoCallActivity`)),
@@ -145,6 +146,16 @@ test('over ADB the phone is asked for all three and nothing is started; shortcut
   const broken = fakeAdb([LISTING((args) => { if (args.join(' ').includes('get-shortcuts')) throw new WorkforceError('unavailable', 'too slow'); return undefined; })]);
   const rest = await broken.phone.entries(S);
   assert.deepEqual([rest.shortcuts, rest.cut, rest.apps.length], [[], true, 3]);
+});
+
+test('a shortcut whose id is split across lines leaves a hole even when Android says Success', async () => {
+  const split = SHORTCUTS.replace('ShortcutInfo {id=back,', 'ShortcutInfo {id=back\ncontinued,');
+  assert.notEqual(split, SHORTCUTS);
+  await assert.rejects(startOf({ kind: 'shortcut', package: CHAT, id: 'back' }, async () => split), { code: 'unavailable' });
+  const { phone } = fakeAdb([LISTING((args) => args.join(' ').includes(`get-shortcuts ${CHAT}`) ? out(split) : undefined)]);
+  const list = await phone.entries(S);
+  assert.deepEqual(list.shortcuts.map((entry) => entry.id), ['new_chat']);
+  assert.equal(list.cut, true);
 });
 
 test('over ADB a question the phone left without an answer is a hole in the list, and nothing there is an answer', async () => {
@@ -268,6 +279,8 @@ test('over ADB the answer names what is in front when a page closed itself; one 
   const unknown = { opened: SETTINGS, stateUnknown: true };
   assert.deepEqual(await opened(home, none, page), { answer: SETTINGS, waits: 3 });
   assert.deepEqual(await opened(home, page, none, home), { answer: instead, waits: 2 }, 'it closed itself while no app was named');
+  assert.deepEqual(await opened(home, page, page, page, home), { answer: { opened: SETTINGS, front: home.front.pkg }, waits: 2 });
+  assert.deepEqual(await opened(home, page, page, page, none), { answer: unknown, waits: 2 });
   assert.deepEqual(await opened(home, page, none, page), { answer: SETTINGS, waits: 3 });
   assert.deepEqual(await opened(home, page, none), { answer: unknown, waits: 3 }, 'not proven to stay');
   assert.deepEqual(await opened(none), { answer: unknown, waits: 2 }, 'a phone that never says what is in front');
@@ -280,6 +293,18 @@ test('over ADB the answer names what is in front when a page closed itself; one 
   assert.deepEqual(await start({ kind: 'app', package: SETTINGS, activity: 'a.B' }, [page]), { answer: SETTINGS, waits: 0 }, 'the app itself is what was asked for');
   assert.deepEqual(await opened({ ...page, locked: true }), { answer: { opened: SETTINGS, behind: true }, waits: 0 });
   assert.deepEqual(await opened(page, home), { answer: instead, waits: 2 }, 'the app is gone');
+});
+
+test('over ADB a phone that stops answering after Home or an app start leaves the screen unknown', async () => {
+  const open = async (target: PhoneOpenTarget) => {
+    let looks = 0;
+    const { phone } = fakeAdb([(args) => args.join(' ').includes('AutarkWindowFocus:') && ++looks === 1 ? out('mWakefulness=Awake\nisKeyguardShowing=false') : undefined]);
+    const answer = await phone.open(S, target);
+    assert.equal(looks, 2);
+    return answer;
+  };
+  assert.deepEqual(await open({ shortcut: { kind: 'place', place: 'home' } }), { opened: 'home', stateUnknown: true });
+  assert.deepEqual(await open({ package: CHAT }), { opened: CHAT, stateUnknown: true });
 });
 
 test('over ADB a run that is stopped right after the start ends there, without a word about the screen', async () => {
@@ -315,8 +340,6 @@ const READ: PhoneEntries = {
   shortcuts: [{ package: CHAT, id: 'new_chat', label: 'New chat', intent: `intent:#Intent;action=x;component=${CHAT}/.Compose;end` }, { package: CHAT, id: 'person', label: 'New person', opens: 'org.example.people' }],
   cut: true,
 };
-/** The same from a phone that answered everything. */
-const WHOLE: PhoneEntries = { apps: READ.apps, settings: READ.settings, shortcuts: READ.shortcuts };
 
 test('the Autark app\'s answer: only what has the shape and was asked for; no shortcut that calls or does not say which app it opens, and one into another app without its intent', () => {
   assert.deepEqual(entriesOf(ANSWER), READ);
@@ -331,55 +354,6 @@ test('both sides make one list: the app\'s words stand, what only ADB lists says
   assert.deepEqual((await readBoth(async () => READ, fails)).apps, READ.apps);
   assert.equal((await readBoth(fails, async () => adb)).shortcuts[0].way, 'adb');
   await assert.rejects(readBoth(fails, async () => undefined), /off/);
-});
-
-test('a side that failed or came too late is a hole in the list; ADB holds up a list that is there only for a while', async () => {
-  const adb: PhoneEntries = { apps: [], settings: [], shortcuts: [{ package: CHAT, id: 'dynamic', label: 'Draft' }] };
-  const app = async () => WHOLE;
-  const fails = (code: 'unavailable' | 'cancelled', message = 'off') => async (): Promise<never> => { throw new WorkforceError(code, message); };
-  const slow = (ms: number) => () => new Promise<PhoneEntries>((done) => { setTimeout(done, ms, adb); });
-  const cut = async (...sides: Parameters<typeof readBoth>) => (await readBoth(...sides)).cut;
-  assert.equal(await cut(app, async () => adb), undefined);
-  assert.equal(await cut(app, async () => undefined), undefined, 'ADB does not reach this phone: nothing was asked there');
-  assert.equal(await cut(app, fails('unavailable')), true);
-  assert.equal(await cut(fails('unavailable'), async () => adb), true);
-  assert.equal(await cut(fails('unavailable', NEEDS_SHORTCUTS_APP), async () => adb), undefined, 'an app too old for the list says no more when it is asked again');
-  assert.deepEqual(await readBoth(app, slow(300), 20), { ...WHOLE, cut: true });
-  assert.equal((await readBoth(fails('unavailable'), slow(60), 20)).shortcuts[0].id, 'dynamic', 'alone it gets its whole time');
-  await assert.rejects(readBoth(app, fails('cancelled')), { code: 'cancelled' });
-});
-
-test('a list is kept for a short while, read again when asked fresh, and two at once read it once', async () => {
-  let now = 0;
-  let read = 0;
-  const list = entryMemory(() => now);
-  const ask = (fresh?: boolean, phone = 'a') => list(phone, async () => { read++; return WHOLE; }, fresh);
-  assert.deepEqual((await Promise.all([ask(), ask()])).map((entries) => entries.cached), [undefined, undefined]);
-  assert.equal(read, 1);
-  now = ENTRIES_KEPT_MS - 1;
-  assert.equal((await ask()).cached, true);
-  await ask(false, 'b');
-  assert.equal(read, 2, 'each phone has its own');
-  assert.equal((await ask(true)).cached, undefined);
-  now += ENTRIES_KEPT_MS;
-  assert.equal((await ask()).cached, undefined);
-  assert.equal(read, 4);
-});
-
-test('a list with a hole is read again sooner, and the list of a phone that is gone does not stay', async () => {
-  let now = 0;
-  const kept = new Map();
-  const list = entryMemory(() => now, kept);
-  const ask = async (entries: PhoneEntries, phone = 'a') => (await list(phone, async () => entries)).cached;
-  await ask(READ);
-  await ask(WHOLE, 'gone');
-  now = CUT_KEPT_MS - 1;
-  assert.equal(await ask(WHOLE), true, 'long enough to open what it holds');
-  now = CUT_KEPT_MS;
-  assert.equal(await ask(WHOLE), undefined);
-  now = ENTRIES_KEPT_MS;
-  assert.equal(await ask(WHOLE), true, 'a whole one stays');
-  assert.deepEqual([...kept.keys()], ['a']);
 });
 
 const tick = () => new Promise((resolve) => setImmediate(resolve));
@@ -408,7 +382,7 @@ function twoWays() {
     if (leaves) bus.emit('phoneUse.attached', { deviceId: APP, on: false });
     return request;
   };
-  return { phones, merged: mergedPhones(adb, phones), over, answer, reads: () => read };
+  return { bus, phones, merged: mergedPhones(adb, phones), over, answer, reads: () => read };
 }
 
 test('through the Autark app: it is asked for the known pages, opens one entry with nothing beside it, and a place is its key', async () => {
@@ -445,11 +419,12 @@ test('a phone reached both ways: one list, kept; what only ADB lists opens over 
   const reading = merged.entries!(undefined);
   await answer({ result: ANSWER });
   const entries = await reading;
+  assert.equal(entries.serial, APP, 'the selected phone, not its temporary ADB link');
   assert.deepEqual(entries.shortcuts.map(({ id, way }) => [id, way]), [['new_chat', undefined], ['person', undefined], ['dynamic', 'adb']]);
   assert.equal((await merged.entries!(APP)).cached, true, 'the same phone by its name');
   assert.equal(reads(), 1);
   const dynamic: PhoneEntry = { kind: 'shortcut', package: CHAT, id: 'dynamic', way: 'adb' };
-  await merged.open(undefined, { shortcut: dynamic });
+  await merged.open(entries.serial, { shortcut: dynamic });
   assert.deepEqual(over, [[S, { shortcut: dynamic }]]);
   const opening = merged.open(undefined, { shortcut: { kind: 'app', package: 'org.example.tools', activity: 'org.example.tools.Torch' } });
   assert.deepEqual((await answer({ result: { opened: 'org.example.tools' } })).args, { shortcut: { kind: 'app', package: 'org.example.tools', activity: 'org.example.tools.Torch' } });
@@ -462,4 +437,25 @@ test('an app too old for the list still leaves what ADB lists', async () => {
   const reading = merged.entries!(APP);
   await answer({ error: { code: 'bad_request', message: 'Unknown step shortcuts.' } });
   assert.deepEqual([(await reading).shortcuts, (await reading).cut], [[{ package: CHAT, id: 'dynamic', label: 'Draft', way: 'adb' }], undefined]);
+});
+
+test('the phone refuses a refresh: neither the other list nor the previous one stands in for it', async () => {
+  const { merged, answer } = twoWays();
+  const first = merged.entries!(APP);
+  await answer({ result: ANSWER });
+  await first;
+  const refused = assert.rejects(merged.entries!(APP, undefined, true), { code: 'unavailable', details: { filesOff: true } });
+  await answer({ error: { code: 'off', message: 'Phone use is off.' } });
+  await refused;
+  const next = merged.entries!(APP);
+  await answer({ result: ANSWER });
+  assert.equal((await next).cached, undefined);
+});
+
+test('phone use goes off while the list is pending: even a successful answer stays private', async () => {
+  const { merged, answer, bus } = twoWays();
+  const denied = assert.rejects(merged.entries!(APP), /Phone use is off/);
+  await answer({ result: ANSWER });
+  bus.emit('phoneUse.attached', { deviceId: APP, on: true, model: 'Pixel 8', ready: false });
+  await denied;
 });
