@@ -416,7 +416,7 @@ test('with two CEOs the port starts no call in the other CEO\'s own chat; a call
     assert.equal(await attach({ chatId: mine }), mine);
     assert.equal(await attach({ chatId: theirs }, `?agent=ag_ava&proof=${agentProof('ag_ava')}`), theirs);
     const callId = log.start(theirs, { key: 'dev_far', name: 'A phone' });
-    assert.equal(await attach({ callId }), theirs);
+    assert.equal(await attach({ callId }), 'Another device holds this call\'s audio.', 'a running call by its id: the chat is no reason, only its holder, as in every chat');
   } finally { server.close(); voice.stop(); }
 });
 
