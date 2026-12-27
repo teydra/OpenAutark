@@ -352,9 +352,8 @@ export class Rings {
 
   /** A phone may have learned of the ring only through calls.live, so the end names its targets too. 0 is past on every clock. */
   private silence(conversationId: string, record: CallRecord): void {
-    const ring = record.ring!;
     quiet(() => {
-      const devices = rowDevices(ring);
+      const ring = record.ring!, devices = rowDevices(ring);
       this.s.bus.emit('notify', {
         kind: 'call', title: `${this.nameOf(ring.by)} calls`, body: ring.why, conversationId, toast: false,
         call: { id: record.id, until: 0, ...(devices ? { devices } : {}) },
