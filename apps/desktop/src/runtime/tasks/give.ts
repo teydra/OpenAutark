@@ -63,8 +63,8 @@ export interface Routed {
 export type Receiver = { kind: 'agent'; id: string; routed?: Routed } | { kind: 'human'; id?: string; routed?: Routed } | { kind: 'team'; team?: string };
 
 const SELF = new Set(['me', 'self', 'myself']);
-/** One routing call: a few seconds; past this it counts as no answer. */
-const PICK_TIMEOUT_MS = 30_000;
+/** The two tries of a pick: a few seconds each; past this one counts as no answer. The second is patient: on a loaded PC an agent's first step alone took 20 to 50 s (6.1.40). */
+const PICK_TIMEOUTS_MS = [30_000, 60_000] as const;
 const PICK_QUESTION = `Who gets this work? I pick the target that gets it done best and fastest. ${STEPS_ARE_WORK}`;
 const KEEP_QUESTION = `Who gets this line, or is it only to be kept? I pick the target that gets it done best and fastest, and keeping it only when it asks nobody to do anything. ${STEPS_ARE_WORK}`;
 
@@ -180,8 +180,8 @@ export async function pickOwner(t: TaskServiceImpl, task: Pick<Task, 'title' | '
   const offered = keep && targets.length ? [...targets, keep] : targets;
   if (!ready || offered.length < 2) return fallback();
   const picture = await readCompanyPicture(s).catch(() => '');
-  const ask = (avoid: readonly string[]) => s.decisions!.decide({
-    purpose: 'route', type: 'choice', timeoutMs: PICK_TIMEOUT_MS, explain: true, contextChars: ROUTE_CONTEXT_CHARS,
+  const ask = (timeoutMs: number, avoid: readonly string[]) => s.decisions!.decide({
+    purpose: 'route', type: 'choice', timeoutMs, explain: true, contextChars: ROUTE_CONTEXT_CHARS,
     question: keep ? KEEP_QUESTION : PICK_QUESTION, instructions: routerInstructions(s),
     options: offered.map((target) => target.label),
     context: routeContext(s, { id: task.id, createdBy: task.createdBy, title: task.title, notes: task.notes, files: task.files, from: fromLine(s, by) }, offered, picture),
@@ -194,11 +194,11 @@ export async function pickOwner(t: TaskServiceImpl, task: Pick<Task, 'title' | '
   const started = s.clock.now();
   const causes: string[] = [];
   let avoid: string[] = [];
-  for (let attempt = 0; attempt < 2; attempt += 1) {
+  for (const [attempt, timeoutMs] of PICK_TIMEOUTS_MS.entries()) {
     let cause = 'error';
     let failure: string | undefined;
     try {
-      const result = await ask(avoid);
+      const result = await ask(timeoutMs, avoid);
       if (keep && result.choice?.trim() === keep.label) return { kind: 'keep', why: result.reason?.trim() ?? '' };
       const pick = byLabel(result.choice);
       const second = byLabel(result.second?.choice);
