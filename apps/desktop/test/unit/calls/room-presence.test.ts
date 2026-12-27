@@ -75,15 +75,14 @@ test('call.presence reads occupied seats, not chat membership, history, or ordin
 
 test('call.presence filters restricted rooms even if the viewer still has a live seat', async t => {
   const { f, hub, start, read } = setup(t);
-  const room = f.chats.create({ createdBy: HUMAN_ID, agentIds: [ada.id, bell.id], lead: bell.id, settings: { meeting: 'restricted' } });
+  const room = f.chats.create({ createdBy: HUMAN_ID, agentIds: [ada.id, bell.id], lead: bell.id, settings: { meeting: 'restricted', roomEntry: 'open' } });
   const callId = await start(room.id);
   hub.setRole(callId, ada.id, 'listening', 'person');
   assert.deepEqual(await read(robin), { rooms: [] }, 'an outsider sees no room or call id');
   assert.equal((await read(ada)).rooms[0]?.callId, callId, 'an invited agent can read it');
-  f.chats.setMembers(room.id, { remove: [ada.id] }, HUMAN_ID, { quiet: true });
+  // Model sync updating the membership row before the live hub hears the event.
+  f.services.db.run('UPDATE members SET left_at=2 WHERE conversation_id=? AND member_id=?', [room.id, ada.id]);
   assert.equal(f.chats.members(room.id).some(m => m.memberId === ada.id && m.leftAt === undefined), false);
-  // Model lag at the live hub: an occupied seat is not a grant of room access.
-  hub.setRole(callId, ada.id, 'listening', 'person');
   assert.equal(hub.state(callId)?.agents.find(a => a.agentId === ada.id)?.role, 'listening');
   assert.deepEqual(await read(ada), { rooms: [] });
   const visible = (await read(bell)).rooms;

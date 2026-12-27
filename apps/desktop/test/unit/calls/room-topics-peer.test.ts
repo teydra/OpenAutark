@@ -64,6 +64,8 @@ async function pair(t: TestContext, settings: ConversationSettings, member = fal
   }
   const a = pc(host), b = pc(remote);
   b.db.run('UPDATE conversations SET chat_ref = ? WHERE id = ?', [a.chats.get(room)!.chatRef!, room]);
+  // A joined member PC holds the employer's PC under the company's number once the lists arrived, before any chat does.
+  if (member) b.db.run("UPDATE devices SET n = (SELECT COALESCE(MAX(n), 0) + 1 FROM devices), user_n = 1 WHERE id = ?", [host]);
   registerRoomPeer(a.s);
   const { callId } = await new TestClient(a.server, OWNER).call<{ callId: string }>('calls.start', { conversationId: room });
   const call = callRecordOf(a.s, room, callId)!;

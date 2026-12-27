@@ -56,8 +56,10 @@ function answer(s: RuntimeServices, log: CallLog, params: unknown, from: string)
   if (link.kind === 'employer') {
     // At a member's seat the employer must never learn about their own meetings.
     if (!fromCompany(s.db, conversationId) || !room.humans.some(m => m.memberId === HUMAN_ID)) return null;
+    // A linked employer can confirm its shared room before its user number
+    // syncs here. A private room still needs a proven, invited person.
     const ref = rowPerson(s.db, from);
-    if (!ref || (room.access === 'restricted' && !room.humans.some(m =>
+    if (room.access === 'restricted' && (!ref || !room.humans.some(m =>
       (m.memberId === OWNER_ALIAS ? room.settings.ownOf ?? HUMAN_ID : m.memberId) === ref && m.memberId !== HUMAN_ID))) return null;
   } else {
     const roster = roomRoster(s, conversationId, viewer);
