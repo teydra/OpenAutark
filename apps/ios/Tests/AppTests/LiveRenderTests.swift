@@ -10,13 +10,15 @@ import AutarkCore
 
 @MainActor
 final class LiveRenderTests: XCTestCase {
-    private func save<V: View>(_ view: V, name: String) throws {
+    /// Its size in points. A very long page wants a smaller `scale`: past some height there is an image but no PNG of it.
+    @discardableResult
+    private func save<V: View>(_ view: V, name: String, scale: CGFloat = 3) throws -> CGSize {
         let renderer = ImageRenderer(content: view)
-        renderer.scale = 3
+        renderer.scale = scale
         let image = try XCTUnwrap(renderer.uiImage, "ImageRenderer gave no image for \(name)")
         XCTAssertGreaterThan(image.size.width, 10)
         XCTAssertGreaterThan(image.size.height, 10)
-        let png = try XCTUnwrap(image.pngData())
+        let png = try XCTUnwrap(image.pngData(), "no PNG for \(name), \(image.size) at scale \(scale)")
         let attachment = XCTAttachment(data: png, uniformTypeIdentifier: "public.png")
         attachment.name = name
         attachment.lifetime = .keepAlways
@@ -25,6 +27,7 @@ final class LiveRenderTests: XCTestCase {
             try? FileManager.default.createDirectory(atPath: folder, withIntermediateDirectories: true)
             try png.write(to: URL(fileURLWithPath: folder).appendingPathComponent(name + ".png"))
         }
+        return image.size
     }
 
     /// A Lock Screen-like backdrop (a wallpaper gradient) around a banner card, as iOS puts the activity under the notifications.
@@ -51,6 +54,65 @@ final class LiveRenderTests: XCTestCase {
             try save(LiveIslandPreview(state: state, shape: .expanded).background(Color.white), name: "w2-island-expanded-\(kind)-rendered")
         }
         try save(LiveIslandPreview(state: LiveController.demo("asking", now: 0), shape: .minimal).background(Color.white), name: "w2-island-minimal-rendered")
+    }
+
+    /// "Talk to Autark": the banner and the island in the states a person meets, in both languages.
+    func testTalkBanners() throws {
+        for german in [false, true] {
+            for phase in TalkPhase.allCases {
+                let view = TalkBanner(state: .init(phase: phase, since: Date()), german: german)
+                    .foregroundStyle(.white)
+                    .background(RoundedRectangle(cornerRadius: 22, style: .continuous).fill(Color.black.opacity(0.55)))
+                    .frame(width: 370).padding(12)
+                    .background(LinearGradient(colors: [Color(red: 0.16, green: 0.22, blue: 0.45), Color(red: 0.45, green: 0.25, blue: 0.55)], startPoint: .top, endPoint: .bottom))
+                    .environment(\.colorScheme, .dark)
+                try save(view, name: "hey-lock-\(german ? "de" : "en")-\(phase.rawValue)-rendered")
+            }
+        }
+        // the dimmed Lock Screen: no clock, because iOS would write "<1 min" there
+        let dimmed = TalkBanner(state: .init(phase: .listening, since: Date()), german: false)
+            .foregroundStyle(.white).frame(width: 370).background(Color(red: 0.1, green: 0.1, blue: 0.15))
+            .environment(\.colorScheme, .dark).environment(\.isLuminanceReduced, true)
+        try save(dimmed, name: "hey-lock-en-listening-dimmed-rendered")
+        for phase in [TalkPhase.listening, .tap] {
+            try save(TalkIslandPreview(state: .init(phase: phase, since: Date()), german: false).background(Color.white), name: "hey-island-\(phase.rawValue)-rendered")
+        }
+    }
+
+    /// With the largest text sizes iOS still shows the whole banner, Done and Discard included, on a narrow iPhone too.
+    func testTalkBannersFitWithLargeText() throws {
+        for german in [false, true] {
+            for phase in TalkPhase.allCases {
+                let view = TalkBanner(state: .init(phase: phase, since: Date()), german: german)
+                    .foregroundStyle(.white).frame(width: 340).background(Color(red: 0.25, green: 0.25, blue: 0.35))
+                    .environment(\.colorScheme, .dark).dynamicTypeSize(.accessibility5)
+                let size = try save(view, name: "hey-lock-\(german ? "de" : "en")-\(phase.rawValue)-large-rendered")
+                XCTAssertLessThanOrEqual(size.height, TalkLook.tallest, "\(phase), \(german ? "de" : "en")")
+            }
+        }
+        let island = TalkIslandPreview(state: .init(phase: .listening, since: Date()), german: true).background(Color.white)
+        try save(island.dynamicTypeSize(.accessibility5), name: "hey-island-listening-large-rendered")
+    }
+
+    /// The setup guide as a whole page (its scroll view left out).
+    func testTalkGuide() throws {
+        let folder = FileManager.default.temporaryDirectory.appendingPathComponent("autark-guide-\(UUID().uuidString)")
+        let talk = TalkCenter(folder: folder), model = AppModel(store: MemoryStore(), connector: FakeRelay())
+        defer {
+            model.closeConnection(); model.teller.front(false); model.bridge.unload()
+            try? FileManager.default.removeItem(at: folder)
+        }
+        for german in [false, true] {
+            for scheme in [ColorScheme.light, .dark] {
+                let words = TalkGuideWords(german: german)
+                let page = TalkGuideContent(model: model, talk: talk, words: words, allowed: scheme == .dark, refused: false, ask: {}, asksNotices: scheme == .dark)
+                    .frame(width: 390).background(Look.bg).environment(\.colorScheme, scheme)
+                try save(page, name: "hey-guide-\(german ? "de" : "en")-\(scheme == .dark ? "dark" : "light")-rendered")
+            }
+            let large = TalkGuideContent(model: model, talk: talk, words: TalkGuideWords(german: german), allowed: false, refused: true, ask: {})
+                .frame(width: 390).background(Look.bg).environment(\.colorScheme, .light).dynamicTypeSize(.accessibility2)
+            try save(large, name: "hey-guide-\(german ? "de" : "en")-large-rendered", scale: 1.5)
+        }
     }
 
     func testLockScreenWidgets() throws {

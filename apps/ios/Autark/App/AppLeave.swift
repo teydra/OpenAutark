@@ -77,6 +77,7 @@ extension AppModel {
         if let company = storeDraftCompany(id) { StoreDraftApproval.clearApprovals(company: company) }
         #endif
         companies.remove(id)
+        TalkCenter.shared.forget(company: id)
         quickNote = note
         pushCompanies()
         pushOffers()
@@ -106,7 +107,7 @@ extension AppModel {
         let half = leaving.unfinished
         for id in companies.ids {
             guard let paired = companies.pairing(id) else { continue }
-            if half.contains(where: { $0.key == Leaving.key(paired) }) { companies.remove(id) } else { leaving.joined(paired) }
+            if half.contains(where: { $0.key == Leaving.key(paired) }) { companies.remove(id); TalkCenter.shared.forget(company: id) } else { leaving.joined(paired) }
         }
         if half.isEmpty { teller.tryNow() }
         for gone in half { clearPage(gone.key, gone.port) }
