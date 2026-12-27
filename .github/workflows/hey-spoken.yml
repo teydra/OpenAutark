@@ -26,6 +26,13 @@ jobs:
           app=$(jq -r .app probe/run.json)
           git merge-base --is-ancestor "$app" HEAD # exactly this commit is tested, no later one
           echo "APPCOMMIT $app"; echo "app=$app" >> "$GITHUB_OUTPUT"
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
+        with: { node-version: 24 }
+      - name: The reader still understands this app, before any emulator starts
+        run: |
+          node --no-warnings probe/ask-check.ts
+          node --check probe/server.mjs
+          python3 -B probe/cancel_check.py
       - id: run
         run: echo "jobs=$(jq -c .jobs probe/run.json)" >> "$GITHUB_OUTPUT"
       - run: |

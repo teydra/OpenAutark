@@ -314,7 +314,7 @@ def sentence(case):
 
 
 def form_of(lang, take):
-    return NAME[lang][take % 3]
+    return NAME[lang][take % len(NAME[lang])]
 
 
 if __name__ == '__main__':

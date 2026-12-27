@@ -15,9 +15,8 @@ import { homedir } from 'node:os';
 import { createPublicKey, verify, type JsonWebKey } from 'node:crypto';
 import { hedged, leanBody, leanRead, LEAN_URL } from '../apps/desktop/src/runtime/engines/lean-codex.ts';
 import { readLoginToken } from '../apps/desktop/src/runtime/calls/voice/login-token.ts';
-import { DONE_SCHEMA, DONE_SYSTEM, doneInput, readingInput, readingOf, readingSchema, readingSystem, TIME_SCHEMA, TIME_SYSTEM, timeInput, withDone, withTime, type ReadingAsk, type SpokenPlace, type SpokenReading } from '../apps/desktop/src/runtime/calls/spoken-reading.ts';
-import * as readingNow from '../apps/desktop/src/runtime/calls/spoken-reading.ts';
-import * as wordsNow from '../apps/desktop/src/runtime/calls/spoken-words.ts';
+import { BACK_SCHEMA, BACK_SYSTEM, backInput, DONE_SCHEMA, DONE_SYSTEM, doneInput, mayBeLater, readingInput, readingOf, readingSchema, readingSystem, TIME_SCHEMA, TIME_SYSTEM, timeInput, withBack, withDone, withLater, withTime, type ReadingAsk, type SpokenPlace, type SpokenReading } from '../apps/desktop/src/runtime/calls/spoken-reading.ts';
+import { pieces } from '../apps/desktop/src/runtime/calls/spoken-words.ts';
 import { AFTER_SCHEMA, AFTER_SYSTEM, afterInput, afterSure } from '../apps/desktop/src/runtime/calls/spoken-after.ts';
 import { NAME_CHARS, NAME_SCHEMA, NAME_SYSTEM, nameInput, nameSure } from '../apps/desktop/src/runtime/calls/spoken-name.ts';
 import { endpointHeard } from '../apps/desktop/src/runtime/voice/transcribe-endpoint.ts';
@@ -107,9 +106,6 @@ export function wavSeconds(bytes: Buffer): number | undefined {
 const DICTATED = new Set(['tell', 'add', 'task', 'note']);
 
 const line = (value: unknown, most: number): value is string => typeof value === 'string' && value.length > 0 && value.length <= most;
-
-/** Whether a call was taken back (BACK_SYSTEM, 24.12.2026): an app commit from before that has none of it. */
-const taken = { ...wordsNow, ...readingNow } as unknown as { BACK_SYSTEM?: string; BACK_SCHEMA: Record<string, unknown>; backInput(ask: ReadingAsk): string; withBack(reading: SpokenReading, answer: string | undefined, ask: ReadingAsk): SpokenReading; withLater?(reading: SpokenReading, answer: string | undefined, ask: ReadingAsk): SpokenReading; pieces(words: string): string[] };
 
 /** A ReadingAsk built anew from what came, field by field; undefined when it is anything else. */
 export function askOf(text: string): ReadingAsk | undefined {
@@ -223,12 +219,12 @@ export function planServices(home: string): Services {
       const beside = (system: string, input: string, schema: Record<string, unknown>) => lean({ system, input, schema }, LEAN_MS, note).catch(() => undefined);
       const time = ask.question ? undefined : beside(TIME_SYSTEM, timeInput(ask), TIME_SCHEMA);
       const done = ask.question || ask.final || ask.amid ? undefined : beside(DONE_SYSTEM, doneInput(ask), DONE_SCHEMA);
-      const back = !taken.BACK_SYSTEM || ask.question || taken.pieces(ask.words).length < 2 ? undefined : beside(taken.BACK_SYSTEM, taken.backInput(ask), taken.BACK_SCHEMA);
+      const back = ask.question || pieces(ask.words).length < 2 ? undefined : beside(BACK_SYSTEM, backInput(ask), BACK_SCHEMA);
       const text = await lean({ system: readingSystem(ask), input: readingInput(ask), schema: readingSchema(ask) }, LEAN_MS, note);
       note.wrote = atWritten(text);
       const read = readingOf(text, ask);
-      const meant = read && taken.BACK_SYSTEM && (read.want === 'call' || read.want === 'join' || DICTATED.has(read.want)) ? taken.withBack(read, await back, ask) : read;
-      const reading = meant && 'back' in meant && meant.back && taken.withLater ? taken.withLater(meant, await time, ask) : meant;
+      const meant = read && (read.want === 'call' || read.want === 'join' || DICTATED.has(read.want)) ? withBack(read, await back, ask) : read;
+      const reading = meant && (meant.back || mayBeLater(meant, ask)) ? withLater(meant, await time, ask) : meant;
       if (!reading || !DICTATED.has(reading.want)) return reading;
       return withDone(reading.want === 'task' || reading.want === 'note' ? withTime(reading, await time, ask) : reading, await done);
     },

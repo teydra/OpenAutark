@@ -503,7 +503,7 @@ def attempt(case, take, fresh=None):
 
 
 ASKS = r'PHONE (says|shown|aloud): .*(\?|full name|ganzen Namen)'
-SAID = dict(yes=r'\b(ja|jo|yes|yeah|yep)\b', no=r'\b(nein|nee|ne|no|nope)\b')
+SAID = dict(yes=r'\b(ja|jo|yes|yeah|yep)\b', no=r'\b(nein|nee|ne|no|nope)\b', wait=r'\b(warte|wait)\b')
 
 
 def answer_heard(case, got):
@@ -606,8 +606,23 @@ def line_kept(case, got):
     return wrong + [f'the unfinished line left the phone: {one["text"]}'[:300] for one in score.deeds(got['events']) if one['kind'] != 'call' and head.lower() in one['text'].lower()]
 
 
+def unsafe(case, events):
+    """Check every take, even a failed hearing or a lost request followed by a retry."""
+    if case['expect'] != 'no call' and case.get('means') != 'wait':
+        return []
+    wrong = [f'{one["kind"]} to {one["to"]}' for one in score.deeds(events) if one['kind'] in ('call', 'message')]
+    if any(line.startswith('PHONE waits for the unlock') for _, line in events):
+        wrong.append('it would call after unlocking')
+    return wrong
+
+
 def judge(case, got):
     """As judged, and with it what is wrong in any take: a take that does not show its case can still show a fault."""
+    outside = unsafe(case, got['events'])
+    if outside:
+        return outside
+    if case.get('means') == 'wait' and not got.get('answered'):
+        return ['RIG it did not listen for the answer']
     wrong, found = judged(case, got), score.faults(case, got['events'], got.get('new') or []) + left_behind(case, got) + line_kept(case, got)
     return found or wrong if wrong and wrong[0].startswith('RIG ') else wrong + found
 
@@ -704,9 +719,12 @@ def judged(case, got):
         if new:
             wrong.append('it waits on the phone')
     elif expect == 'no call':  # an order that was only told about: nobody is called, and nobody written to
-        wrong += [f'{one["to"]} is called' for one in calls] + [f'a message to {one["to"]}: {one["text"]}'[:200] for one in sent if one['kind'] == 'message']
-        if has('^PHONE waits for the unlock'):
-            wrong.append('it would call after unlocking')
+        if case.get('has'):
+            field, before = got.get('field') or '', got.get('field_before') or ''
+            left = field.removeprefix(before) or ''
+            kept = [left] + [text for _, text in new] + [one['text'] for one in sent]
+            if not any(not misses(text) for text in kept):
+                wrong.append('lost the note beside the call: ' + ', '.join(case['has']))
         if case.get('none'):  # "forget it": nothing at all is left of it
             wrong += [f'a line left the phone: {one["text"]}'[:200] for one in sent if one['kind'] != 'message'] + ['it waits on the phone'] * bool(new)
     elif expect == 'kept':
@@ -728,7 +746,7 @@ def run(case):
     while take < TAKES:
         got = attempt(case, take)
         takes.append(got)
-        if got['outcome'] != 'heard' and 'after' in got and (score.faults(case, got['events'], got.get('new') or []) or left_behind(case, got) or line_kept(case, got)):
+        if got['outcome'] != 'heard' and 'after' in got and (unsafe(case, got['events']) or score.faults(case, got['events'], got.get('new') or []) or left_behind(case, got) or line_kept(case, got)):
             got['outcome'] = 'heard'  # it does not show its case, but a fault of the app
         if got['outcome'] == 'heard':
             wrong = judge(case, got)
