@@ -196,7 +196,8 @@ The look asks what the text check asks, only earlier, and ends with the first an
 2. The first seconds as one text: do they hold the words? Near them ("Hey Ottawa, …"), the small model on the PC is asked, as before.
 3. All that was said up to a pause of 0.7 s, 3.5 s at most: the PC judges whether it was meant for Autark. A clear no: nothing
    happens. In doubt it counts only when one of the texts is near the words, greeting included, and the take stays in doubt: nothing is
-   sent or called until the PC is sure. The same when no PC answers in time.
+   sent or called until the PC is sure. The same when no PC answers in time. A very soft call loses its consonants or its "Hey", so two
+   more texts count as near: only the tune of the words ("Nie auf."), and the bare name when more than one cut had something before it.
 
 Without that clear no, a hit is let go only when all three cuts were heard. On a slow network one may get no answer, or no time: then the take starts
 in doubt and hears it itself, because the first seconds alone kept 60 % of the calls, and 79 % with the cuts (table further down).
@@ -239,13 +240,24 @@ What the look then finds, by the texts of 445 hits written down earlier (the net
 | 23 names and words that sound like it | 1 → 1 | 16 → 16 | 6 | 0 |
 
 The two calls that lose their proof were written down as the bare name. Of the 79 in the last two columns 76 were thrown away before as well, so up to 3 of the 283
-over a television or music can be lost now. How many of the talk and music hits the
-look lets through is not counted on these recordings. The text check alone kept none of them in the 8.5 hours
+over a television or music can be lost now. The text check alone kept none of the talk and music hits in the 8.5 hours
 of the table further up, and one of the 150 of another count, over 18.3 hours of talk.
 
-The soft calls went through the look itself, with a German recognizer on a PC and a judge that is never sure (27 December 2026). Of the 309 the locked phone's ear
-hears, 238 are answered at once, 48 after the look because the words were read, and 17 in doubt. 5 more wake the phone only when the PC says they were meant; the
-text check alone would have thrown them away. One is lost that the text check had kept: no text of it has the "Hey" ("Im Autar."), so it is "Autark" alone.
+The wrong hits of the first table went through the look itself, with a recognizer on a PC and a judge that is never sure (27 December 2026): the worst case with a PC
+in reach. None was taken for a clear call; those that still start do so in doubt, where nothing is sent or called. All starts of the locked phone, before → now:
+
+| Sound | German recognizer | English recognizer |
+|---|---|---|
+| talk, 1.7 hours | 18 → 14 | 18 → 14 |
+| music, 4.2 hours | 19 → 5 | 19 → 12 |
+| breaths and coughs, 334 pieces | 24 → 5 | 24 → 11 |
+
+So talk and music together go from 6.2 starts an hour to 3.2, or 4.4 with the English recognizer, and nearer to 0.8 the more often the PC says a clear no. How often
+it does is not counted. Talk gains least: one cut that sounds a little like the name is enough for a start in doubt.
+
+The soft calls went through it the same way, with the German recognizer. Of the 309 the locked phone's ear hears, 238 are answered at once, 48 after the look because
+the words were read, and 23 in doubt; none is lost. Before, 4 of those in doubt counted as certain and one that is certain now did not: the 4 were written down as the
+bare name. When the PC says a clear no to every one it is asked about, 22 of the 309 show nothing at all; before, 20 of the 71 looked at folded away again.
 
 0.93 was chosen on these recordings, so they are no test of it; each half of them taken by itself gives the same value (at 0.90, 5 of the 45 "Autark" alone would be answered
 at once instead of 1; at 0.95, 18 more soft calls would have to be looked at first). It belongs to this net, like the numbers above.
