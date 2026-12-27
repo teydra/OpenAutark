@@ -15,7 +15,7 @@ import { MY_ID_ON, type MyCompany } from '../../shared/model/my-id.ts';
 import { codeLink, companyIdOf } from '../../shared/company/index.ts';
 import { askMyId, myIdHere } from '../shell/my-id/door.ts';
 import { myId } from '../shell/my-id/state.ts';
-import { holders, loadNews, loadStep, NOT_ADDED, OTHER_USER, ownLine } from './company-load.ts';
+import { acceptText, holders, loadNews, loadStep, NOT_ADDED, OTHER_USER, ownLine } from './company-load.ts';
 import { knownUser } from '../../shared/model/companies.ts';
 import { deviceList } from '../lib/devices.ts';
 import { platform } from '../lib/platform.ts';
@@ -34,7 +34,7 @@ type Steps = ReadonlyMap<string, OfferStep>;
 /** The rows (undefined until the first answer), why the last look failed, and the taps. */
 const legacyRows = signal<OfferRow[] | undefined>(undefined);
 const ownRows = signal<MyCompany[]>([]);
-/** What My ID listed last. It outlives the closed menu: "Press Accept on Office PC" belongs to the company, not to the open page. */
+/** What My ID listed last. It outlives the closed menu: "Type it on Office PC" belongs to the company, not to the open page. */
 let listed: ReadonlySet<string> = new Set();
 /** A new list from My ID; none: the menu closes. */
 export function takeOwn(rows?: MyCompany[]): void {
@@ -101,7 +101,7 @@ export const missedOffer = (): string | undefined => [...missed][0];
 const tell = (key: string, needed: boolean): void => { if (needed && !inSight) missed.add(key); else missed.delete(key); };
 
 function step(key: string, to: OfferStep | undefined): void {
-  tell(key, to?.at === 'failed' || to?.at === 'asking' || to?.at === 'elsewhere');
+  tell(key, to?.at === 'failed' || to?.at === 'asking' || to?.at === 'elsewhere' || (to?.at === 'window' && !!to.on));
   const steps = new Map(offerSteps.peek());
   if (to) steps.set(key, to); else steps.delete(key);
   offerSteps.value = steps;
@@ -366,7 +366,7 @@ export function offerLine(row: OfferRow, now: OfferStep | undefined): string {
     return phone() ? 'Still adding it. It can take a few minutes.' : 'Still adding it. This device is busy, so it can take a few minutes.';
   }
   if (now?.at === 'asking') return `Type ${now.digits ?? 'the code this phone shows'} on one of your devices that is in ${row.name}.`;
-  if (now?.at === 'window') return 'Go on in the window that just opened. If you closed it, you can start again here.';
+  if (now?.at === 'window') return now.on ? acceptText(now.on) : 'Go on in the window that just opened. If you closed it, you can start again here.';
   if (now?.at === 'in') return 'Added to this device';
   if (row.off) return `Offline now. Turn on ${row.on} to add ${row.name}.`;
   if (now?.at === 'failed') return now.text;

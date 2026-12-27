@@ -240,6 +240,27 @@ test('an add from before My ID keeps its row and its Stop; one by My ID keeps th
   assert.deepEqual(shown(), [{ on: '', off: true, id, person: true, stop: true }], 'nobody has it any more: Stop stays');
 });
 
+test('a refused tap, then the ordinary way in: the company is here, so the folder of the tap shows no row', async (t) => {
+  const { rows, tell, app, dataDir } = await desk(t);
+  const dir = folder({ ...app.companies, close: [] }, 'company-2', ANNA);
+  const file = path.join(dir, '.local-profile.json');
+  fs.writeFileSync(file, JSON.stringify({ ...JSON.parse(fs.readFileSync(file, 'utf8')), start: 'join' }));
+  const tapped = (key: string) => {
+    writeFollowMark(dir, { key, from: 'first', operation: 'a'.repeat(32), person: identity().key });
+    tell({ n, rows: [{ ...row, key }] });
+    return rows.menu().map((shown) => [shown.key, shown.load?.stage]);
+  };
+  const key = held(dataDir);
+  assert.deepEqual(tapped(row.key), [[row.key, 'asking']], 'a company that is not here');
+  assert.deepEqual(tapped(key), []);
+  using db = new DatabaseSync(path.join(dir, DB_FILE));
+  db.exec('CREATE TABLE kv(ns TEXT, key TEXT, value TEXT)');
+  const put = db.prepare("INSERT INTO kv VALUES('company', ?, ?)");
+  put.run('key', JSON.stringify({ pub: key }));
+  put.run('joining', JSON.stringify({ company: key }));
+  assert.deepEqual(tapped(key), [[key, 'filling']], 'its data is arriving: Stop stays');
+});
+
 test('two devices have it: one row, an online one is named first; offline only when both are', async (t) => {
   const { rows, tell, office, laptop, own, pass, away, cards } = await desk(t);
   const tablet = await pc(t, 'tablet');

@@ -144,7 +144,7 @@ export class Tap {
 
   async #grant(attempt: Attempt, ...[pc, half, signal, ms]: Parameters<Grant>): ReturnType<Grant> {
     const { key, holder, me, current, agent, answer } = attempt;
-    const { companies, myId } = this.#deps;
+    const { companies, myId, timers } = this.#deps;
     const links = myId.links;
     if (!links || !current()) throw failed();
     const sign = (data: Uint8Array) => myId.sign(data);
@@ -180,8 +180,11 @@ export class Tap {
       answer.no = reply;
       return { refused: true, retire: reply.reason === 'removed' };
     }
-    answer.taken = () => {
-      if (current() && nonce === companies.theirs(holder)) links.send(holder, 'load.taken', { id: request });
+    // The line may be at its pace for a moment. Without this word the holder tells nobody who added the company.
+    let tries = 4;
+    const taken = answer.taken = () => {
+      if (!current() || nonce !== companies.theirs(holder) || links.send(holder, 'load.taken', { id: request }) || !--tries) return;
+      timers.set(taken, 300);
     };
     return reply;
   }

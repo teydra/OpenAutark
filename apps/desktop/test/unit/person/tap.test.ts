@@ -42,7 +42,9 @@ function rig(t: TestContext, replies: Reply[], named = true) {
   const state = {
     receipts: 0, now: Date.now(), held: 0, joined: 0, offered: 2, trusted: true, blocked: false,
     wrongFolder: false, wrongTicket: false, wrongHalf: false, stopRemoval: false, other: false,
-    nonce: 'n'.repeat(22), current: '', ticket: '',
+    nonce: 'n'.repeat(22), current: '', ticket: '', full: 0,
+    /** Runs while the answer is on its way. */
+    meanwhile: undefined as (() => void) | undefined,
   };
   const tick = (ms: number) => {
     state.now += ms;
@@ -53,12 +55,14 @@ function rig(t: TestContext, replies: Reply[], named = true) {
   const links = {
     endAsk(peer: string) { events.push(peer === peers[0].key ? 'closed first' : 'closed second'); },
     send(holder: string, kind: string, load: Load) {
+      if (kind === 'load.taken' && state.full) { state.full--; return false; }
       if (kind === 'load.taken' && load.id === asks.at(-1)?.id && state.joined) { state.receipts++; return true; }
       if (kind !== 'load' || !askOk(load, me.key, holder, key, state.nonce)) return false;
       asks.push(load);
       events.push(holder === peers[0].key ? 'first' : 'second');
       const reply = replies.shift();
       const { id } = load;
+      state.meanwhile?.();
       if (reply === 'silent') { queueMicrotask(() => tick(45_000)); return true; }
       if (reply === 'dropped') { queueMicrotask(() => { state.nonce = 'b'.repeat(22); tick(300); }); return true; }
       if (reply !== 'yes' && reply !== 'wrong') { say('no', holder, { id, reason: reply }); return true; }
@@ -115,7 +119,7 @@ function rig(t: TestContext, replies: Reply[], named = true) {
   const tap = newTap();
   const load = () => tap.load(key, requireOwnScreen(WINDOW));
   const mark = () => followMarkAt(state.current)!;
-  return { state, asks, events, load, mark, peers, tap, key, newTap, app, links, dir, myId };
+  return { state, asks, events, load, mark, peers, tap, key, newTap, app, links, dir, myId, tick };
 }
 
 test('the first holder is silent, the second gives: one entry per key', async (t) => {
@@ -186,6 +190,40 @@ test('if the old folder cannot be retired nothing reaches another holder', async
   state.stopRemoval = true;
   await assert.rejects(load());
   assert.deepEqual(events, ['first', 'closed first']);
+});
+
+for (const what of ['the device is out', 'another window speaks', 'a new line'] as const) test('while the answer is on its way: ' + what + '. Nothing is added and nothing confirmed', async (t) => {
+  const { load, state, myId, asks } = rig(t, ['yes', 'yes']);
+  state.offered = 1;
+  state.meanwhile = () => {
+    if (what === 'the device is out') state.trusted = false;
+    else if (what === 'a new line') state.nonce = 'b'.repeat(22);
+    else (myId as { links: unknown }).links = { ...myId.links };
+  };
+  await assert.rejects(load());
+  assert.equal(asks.length, 1);
+  assert.deepEqual([state.joined, state.receipts, state.held], [0, 0, 0]);
+});
+
+test('a line at its pace: the receipt follows, a few times, and only while the device and the line are the same', async (t) => {
+  for (const [full, then, receipts, left] of [[3, '', 1, 0], [9, '', 0, 5], [1, 'out', 0, 0], [1, 'line', 0, 0]] as const) {
+    const { load, state, tick } = rig(t, ['yes']);
+    state.full = full;
+    assert.equal((await load() as { ok?: boolean }).ok, true, 'the add does not wait for it');
+    assert.equal(state.receipts, 0);
+    if (then === 'out') state.trusted = false;
+    if (then === 'line') state.nonce = 'b'.repeat(22);
+    for (let i = 0; i < 6; i++) tick(300);
+    assert.deepEqual([state.receipts, state.full], [receipts, left], full + then);
+  }
+});
+
+test('a company with no name for its person is no home: nothing is made from it', async (t) => {
+  const { load, asks, state, dir } = rig(t, ['yes'], false);
+  fs.rmSync(path.join(dir, 'user-home.json'));
+  await assert.rejects(load());
+  assert.equal(asks.length, 0);
+  assert.equal(state.joined, 0);
 });
 
 test('no grant for a different company and no fallback for an unknown reason', async (t) => {

@@ -32,17 +32,19 @@ const LIMIT = 128;
 export class Hand {
   readonly #deps: HandDeps;
   readonly #busy = new Map<string, Load>();
-  readonly #seen = new Map<string, { n: string; wishes: Map<string, string> }>();
-  readonly #receipts = new Map<string, { load: Load; silent: string[] }>();
+  /** What each device asked for on its line now, and by request what went out there and waits for its receipt. */
+  readonly #seen = new Map<string, { n: string; wishes: Map<string, string>; sent: Map<string, { load: Load; silent: string[] }> }>();
   #closed = false;
   constructor(deps: HandDeps) { this.#deps = deps; }
-  stop(): void { this.#closed = true; this.#seen.clear(); this.#receipts.clear(); }
+  stop(): void { this.#closed = true; this.#seen.clear(); }
 
   /** Queued on a line does not mean applied. Only the asker, still on that line, can confirm it. */
   taken({ from, body, ask }: Told): void {
-    const held = this.#receipts.get(from);
-    if (!held || ask || (body as { id?: unknown } | null)?.id !== held.load.id) return;
-    this.#receipts.delete(from);
+    const sent = this.#seen.get(from)?.sent;
+    const id = (body as { id?: unknown } | null)?.id;
+    const held = ask || typeof id !== 'string' ? undefined : sent?.get(id);
+    if (!held) return;
+    sent!.delete(held.load.id);
     const d = this.#deps;
     if (d.trusts(from) && d.me() === held.load.holder && d.nonce(from) === held.load.n && !d.claim(from)) {
       d.notice(held.load, held.silent);
@@ -77,14 +79,15 @@ export class Hand {
       if (other.id !== id || other.n !== n) no({ reason: 'busy' });
       return;
     }
-    const seen = this.#seen.get(from);
-    const wishes = seen?.n === n ? seen.wishes : new Map<string, string>();
+    const before = this.#seen.get(from);
+    const seen = before?.n === n ? before : { n, wishes: new Map<string, string>(), sent: new Map<string, { load: Load; silent: string[] }>() };
+    const { wishes } = seen;
     const prior = wishes.get(id);
     const wish = load.sig + ':' + load.ref; // the ref is covered by the tie, not by sig
     if (prior !== undefined && prior !== wish) return;
     if (!prior && wishes.size >= LIMIT) { no({ reason: 'busy' }); return; }
     wishes.set(id, wish);
-    this.#seen.set(from, { n, wishes });
+    this.#seen.set(from, seen);
     if (d.claim(from)) { no({ reason: 'claim' }); return; }
 
     this.#busy.set(from, load);
@@ -113,7 +116,7 @@ export class Hand {
           if (!wanted()) return;
           if (d.send(from, 'loaded', { id, grant: answer.grant, holder: answer.holder })) {
             sent = true;
-            this.#receipts.set(from, { load, silent });
+            seen.sent.set(id, { load, silent });
             return;
           }
           await pause();

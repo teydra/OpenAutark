@@ -203,6 +203,7 @@ export class PersonCompanies {
     // The local mark still owns Stop when its issuer has gone away. A legacy add stays on its own path.
     for (const { key, load, adding, name } of loadRows(app, [])) {
       if (!load?.person) { companies.delete(key); continue; }
+      if (held.has(key) && load.stage === 'asking') continue; // refused, then joined the ordinary way: it is here
       const row = companies.get(key) ?? { key, name, on: '', off: true as const };
       companies.set(key, { ...row, load, ...(adding !== undefined ? { adding } : {}) });
     }

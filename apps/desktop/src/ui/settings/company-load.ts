@@ -33,6 +33,9 @@ export async function mine(state: MyId, key: string, by: string): Promise<void> 
   loadNews.value = await askMyId('myId.loads');
 }
 
+/** The window that opened shows a code; the other device takes it typed (connect-incoming.tsx) and shows none itself. */
+export const acceptText = (on: string): string => 'The window that just opened shows a code. Type it on ' + on + ', in Settings › Devices, and press Accept.';
+
 type No = Exclude<MyLoadResult, { ok: true }>;
 export function loadStep(name: string, no: No): OfferStep {
   if (no.reason === 'window') return { at: 'elsewhere', company: no.company };
@@ -59,7 +62,7 @@ export function ownLine(row: OfferRow, now: OfferStep | undefined, slow: boolean
   const { name, on, off, load } = row;
   if (now?.at === 'in') return name + ' is on this device now.';
   if (now?.at === 'elsewhere') return 'Another window of Autark on this PC holds your My ID. Open it there.';
-  if (now?.at === 'window' && now.on) return 'Press Accept on ' + now.on + '. It shows the same code as the window that just opened.';
+  if (now?.at === 'window' && now.on) return acceptText(now.on);
   if (now?.at === 'failed') return now.text;
   if (load?.full) return 'There is not enough room on this device. Free 2 GB and it goes on by itself.';
   if (load?.stage === 'filling' || load?.stage === 'busy') return;

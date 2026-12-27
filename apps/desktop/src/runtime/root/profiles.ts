@@ -7,6 +7,7 @@ import { randomUUID } from 'node:crypto';
 import { existsSync, mkdirSync, mkdtempSync, readdirSync, rmdirSync, rmSync, watchFile, unwatchFile } from 'node:fs';
 import path from 'node:path';
 import { companyOwnership, sqliteCode } from '../../host/company-ownership.ts';
+import { USER_HOME_FILE } from '../../host/user-home.ts';
 import { WorkforceError } from '../../shared/errors.ts';
 import { nextCompanyId, REMOVED_FILE, type CompanyEntry, type LocalProfile, type ProfileCompanyInput } from '../../shared/model/companies.ts';
 import { isPairText } from '../../shared/company/index.ts';
@@ -165,7 +166,7 @@ export function reserveFollow(app: App, own: CompanyEntry, reserve: (stage: stri
   // A home can have a binding before its person has a name or a card.
   if (!shown.name.trim()) {
     const person = bound(app);
-    if (!own.current || !person || person.failed || person.id !== shown.id || !existsSync(bindingFile(app.dataDir))) throw new WorkforceError('unavailable', NO_RECORD);
+    if (!own.current || !person || person.failed || person.id !== shown.id || !existsSync(bindingFile(app.dataDir)) || !existsSync(path.join(app.dataDir, USER_HOME_FILE))) throw new WorkforceError('unavailable', NO_RECORD);
     return createForPicked(app, { from: app, person, shown }, { start: 'join', reserve });
   }
   return createForPicked(app, chosen(app, [own], shown.id), { start: 'join', reserve });

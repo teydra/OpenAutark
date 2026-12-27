@@ -193,7 +193,7 @@ test('the owner\'s window sees them; a session that may not list them does not',
 
 const { myIdOn } = await import('../../../src/ui/shell/my-id/door.ts');
 const { myId } = await import('../../../src/ui/shell/my-id/state.ts');
-const { askForOffer, missedOffer, openAdded, oldOffer, takeOwn } = await import('../../../src/ui/settings/company-offers.ts');
+const { askForOffer, leaveOffers, missedOffer, openAdded, oldOffer, startOffers, takeOwn } = await import('../../../src/ui/settings/company-offers.ts');
 const { loadedText, loadStep, missedText, olderText, warningText, OTHER_USER, NOT_ADDED } = await import('../../../src/ui/settings/company-load.ts');
 
 const own = { ...LAB, own: true as const, on: 'Office PC' };
@@ -243,6 +243,7 @@ test('one tile: online, offline, deleted, asking, still asking, loading and out 
   assert.equal(canAdd({ ...own, off: true }, undefined), false);
   assert.equal(offerLine({ ...own, off: true }, undefined), 'Office PC is offline. Turn it on to add North Star.');
   assert.equal(offerLine({ ...own, again: true }, undefined), 'You deleted it from this device.');
+  assert.match(offerLine({ ...own, again: true }, { at: 'window', on: 'Office PC' }), /Type it on Office PC/, 'what to do now goes before what was');
   assert.equal(offerLine({ ...own, adding: 19_999 }, undefined), 'Adding it to this device…');
   assert.equal(offerLine({ ...own, adding: 20_000 }, undefined), 'Still adding it. Office PC is opening North Star. This can take a few minutes.');
   assert.equal(offerLine({ ...own, load }, undefined), 'North Star is coming from Office PC. You can go on working.');
@@ -277,7 +278,7 @@ test('a refusal says why; joining is a second press except for Accept', async (t
     ['rights', 'Office PC may not add devices to North Star.'],
     ['claim', 'Office PC has a question about this device. Press "It is mine" there.'],
     ['gone', 'Office PC does not have North Star any more.'],
-    ['accept', 'Press Accept on Office PC. It shows the same code as the window that just opened.'],
+    ['accept', 'The window that just opened shows a code. Type it on Office PC, in Settings › Devices, and press Accept.'],
   ];
   for (const [reason, text] of reasons) {
     const calls = answer({ 'myId.load': { reason, on: own.on, above: 'S23', at: new Date(2026, 11, 23).getTime(), code: CODE },
@@ -307,7 +308,15 @@ test('the menu closes on the way: what a company of My ID still has to say is th
     await tap;
     takeOffers([]);
     assert.equal(offerSteps.peek().get(own.key)?.at, at);
-    assert.equal(missedOffer(), reason === 'rights' ? own.key : undefined);
+    assert.equal(missedOffer(), own.key);
+    startOffers();
+    const shown = offerSteps.peek().get(own.key);
+    assert.equal(shown?.at, at);
+    assert.match(offerLine(own, shown)!, reason === 'accept' ? /Type it on Office PC, in Settings › Devices, and press Accept/ : /./);
+    leaveOffers();
+    startOffers();
+    assert.equal(offerSteps.peek().has(own.key), false, 'it was seen');
+    leaveOffers();
   }
   offerSteps.value = new Map([[own.key, { at: 'window', on: own.on }]]);
   takeOwn([]);

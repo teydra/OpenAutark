@@ -60,6 +60,29 @@ test('one ask, one ticket, one notice with the silent devices; a second ask neve
   assert.equal(events.filter((e) => e === 'link').length, 1);
 });
 
+test('two companies one after the other: each receipt has its own notice, but none from a line before or a device that is out', async () => {
+  const { events, hear, hand, state } = rig();
+  const second = other({ id: ask.n });
+  const third = other({ id: ask.ref.padEnd(22, 'x').slice(0, 22) });
+  const taken = (id: string) => { hand.taken({ from: ask.person, ask: false, body: { id } }); return events.filter((e) => e === 'silent Desk').length; };
+  await hear();
+  await hear(second);
+  assert.equal(events.filter((e) => e === 'loaded').length, 2);
+  assert.equal(taken(ask.id), 1, 'the first one, although the second went out before its receipt');
+  assert.equal(taken(second.id), 2);
+  assert.equal(taken(second.id), 2, 'once');
+  await hear(third);
+  state.trusted = false;
+  assert.equal(taken(third.id), 2);
+  state.trusted = true;
+  await hear(third);
+  state.nonce = ask.holder.slice(0, 22);
+  assert.equal(taken(third.id), 2, 'the old line');
+  await hear(other({ id: ask.id, n: state.nonce }));
+  assert.equal(events.filter((e) => e === 'loaded').length, 5);
+  assert.equal(taken(ask.id), 3);
+});
+
 for (const when of ['out', 'old', 'signature', 'claim', 'refresh', 'starting', 'linked', 'tie', 'new line', 'late claim', 'existing']) {
   test('nothing goes over: ' + when, async () => {
     const { state, deps, events, hear } = rig();
