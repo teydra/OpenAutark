@@ -1,6 +1,7 @@
 // Owns: the app's own logic on a simulator with the meeting server and the PC as in-process stand-ins (TestSupport) – the levels
-// of the connect flow, the pairing from typing a Company ID to the app's page in the web view on the company's link, restarting with a
-// stored pairing, pair links, a foreign QR code, forgetting a company – and the keychain store. A real PC, the real meeting server, the
+// of the connect flow, the pairing from typing a Company ID (and the four digits the other device shows) to the app's page in the web
+// view on the company's link, restarting with a stored pairing, pair links with and without their company's key, a foreign QR code,
+// forgetting a company – and the keychain store. A real PC, the real meeting server, the
 // camera and a real phone are not involved.
 import XCTest
 import CoreImage
@@ -88,9 +89,197 @@ final class AppModelTests: XCTestCase {
         model.backFromLevel()
         model.openLink(URL(string: "https://openautark.com/pair/#341120624")!)
         XCTAssertEqual(model.typed, "341120624")
+        XCTAssertNil(model.linkNote, "a link with the digits alone: the other device asks for eight")
         model.backFromLevel()
         model.openLink(URL(string: "https://evil.example/pair/#341120624")!)
         XCTAssertEqual(model.screen, .start, "a foreign link does nothing")
+    }
+
+    /// A link that brings its company's key asks for a device of that company, and the code shows at once: four digits when this app was started
+    /// with it, eight when another app opened it. The system hands the second # over as %23.
+    func testALinkWithTheCompanysKeyShowsTheCodeWithNothingToType() async throws {
+        let part = "\(company.pub)#\(company.companyId)"
+        for link in ["https://openautark.com/pair/#\(part)", "autark://pair/#\(part)", "autark://pair/\(company.pub)%23\(company.companyId)"] {
+            for opened in [true, false] {
+                let w = world()
+                w.pc.remote.types = true
+                let model = AppModel(store: MemoryStore(), connector: w.relay)
+                if opened {
+                    model.start(arguments: [])
+                    model.openLink(try XCTUnwrap(URL(string: link)))
+                    XCTAssertEqual(model.screen, .code)
+                    XCTAssertEqual(model.typed, company.companyId)
+                    XCTAssertEqual(model.linkNote, "A link filled this in. Go on only if it came from your own company.")
+                    XCTAssertEqual(w.relay.connects, 0, "a link alone asks nobody")
+                    model.connectTyped()
+                } else {
+                    model.start(arguments: ["-AutarkConnect", link])
+                }
+                await waitForDetailed("the code", seconds: 20, detail: { "\(model.screen), \(model.waiting.line), \(model.message)" }) { model.waiting.code != nil }
+                let code = try XCTUnwrap(model.waiting.code)
+                XCTAssertEqual(code.count, opened ? 8 : 4)
+                XCTAssertEqual(String(code.prefix(4)), w.pc.remote.code)
+                XCTAssertTrue(model.waiting.there)
+                XCTAssertFalse(model.waiting.asks)
+                XCTAssertEqual(w.relay.finds.map { Json.str($0, "company") }, [company.pub])
+                model.backFromLevel()
+            }
+        }
+    }
+
+    /// The key belongs to the link's own digits: once the person changed them, they are typed digits like any other.
+    func testDigitsChangedAfterALinkAreTypedOnes() async throws {
+        let w = world()
+        let model = AppModel(store: MemoryStore(), connector: w.relay)
+        model.start(arguments: [])
+        model.openLink(try XCTUnwrap(URL(string: "https://openautark.com/pair/#\(company.pub)#\(company.companyId)")))
+        XCTAssertNotNil(model.linkNote)
+        model.typed = ""
+        model.typed = company.companyId
+        XCTAssertNil(model.linkNote)
+        model.connectTyped()
+        await waitForDetailed("the question", seconds: 20, detail: { "\(model.screen), \(model.waiting.line), \(model.message)" }) { model.waiting.asks }
+        XCTAssertEqual(w.relay.finds.map { Json.str($0, "company") }, [nil])
+        model.backFromLevel()
+    }
+
+    func testALinkWithADamagedKeySaysSoAndAsksNobody() throws {
+        let link = "https://openautark.com/pair/#\(company.pub.dropLast())#\(company.companyId)"
+        let model = AppModel(store: MemoryStore(), connector: FakeRelay())
+        model.start(arguments: [])
+        model.openLink(try XCTUnwrap(URL(string: link)))
+        XCTAssertEqual(model.screen, .code)
+        XCTAssertEqual(model.typed, "", "its digits are not taken alone")
+        XCTAssertEqual(model.message, "This link is not complete. Scan the QR code again.")
+        model.backFromLevel()
+        model.showScanner()
+        XCTAssertFalse(model.scanned(link))
+        XCTAssertEqual(model.screen, .scan)
+        XCTAssertEqual(model.message, "This link is not complete. Scan the QR code again.")
+    }
+
+    /// A link pasted into the code field counts like an opened one: its digits and its key, the same line, eight digits to type.
+    func testAPastedLinkIsReadLikeAnOpenedOne() async throws {
+        let link = "https://openautark.com/pair/#\(company.pub)#\(company.companyId)"
+        for (field, before) in [(link, ""), ("482 \(link)", "482"), ("Join us: \(link). See you", ""), (link.replacingOccurrences(of: "#", with: "%23"), "")] {
+            let w = world()
+            w.pc.remote.types = true
+            let model = AppModel(store: MemoryStore(), connector: w.relay)
+            model.start(arguments: [])
+            model.showCode(prefill: before)
+            model.entered(field)
+            XCTAssertEqual(model.typed, company.companyId)
+            XCTAssertNotNil(model.linkNote)
+            XCTAssertEqual(w.relay.connects, 0, "a link alone asks nobody")
+            model.connectTyped()
+            await waitForDetailed("the code", seconds: 20, detail: { "\(model.screen), \(model.waiting.line), \(model.message)" }) { model.waiting.code != nil }
+            XCTAssertEqual(model.waiting.code?.count, 8)
+            XCTAssertEqual(w.relay.finds.map { Json.str($0, "company") }, [company.pub])
+            model.backFromLevel()
+        }
+    }
+
+    func testBackDropsTheOldFieldsTenthDigit() {
+        let model = AppModel(store: MemoryStore(), connector: FakeRelay())
+        model.start(arguments: [])
+        model.showCode(prefill: "482913071")
+        model.entered("482 913 0713")
+        XCTAssertEqual(model.typed, "482913071")
+        model.backFromLevel()
+        model.showCode()
+        model.entered(AppModel.grouped(model.typed) + "341120624")
+        XCTAssertEqual(model.typed, "341120624")
+    }
+
+    func testOtherTextInTheCodeField() {
+        let model = AppModel(store: MemoryStore(), connector: FakeRelay())
+        model.start(arguments: [])
+        model.showCode(prefill: "")
+        model.entered("341 120-624")
+        XCTAssertEqual(model.typed, "341120624")
+        model.entered("https://openautark.com/pair/#147902985")
+        XCTAssertEqual(model.typed, "147902985")
+        XCTAssertNil(model.linkNote, "a link with the digits alone")
+        model.entered("https://openautark.com/pair/#\(company.pub.dropLast())#\(company.companyId)")
+        XCTAssertEqual(model.typed, "", "its digits are not taken alone")
+        XCTAssertEqual(model.message, "This link is not complete. Scan the QR code again.")
+        for other in ["https://evil.example/pair/#341120624", "openautark.com/pair/#\(company.pub)#\(company.companyId)"] {
+            model.entered("3")
+            model.entered(other)
+            XCTAssertEqual(model.typed, "", other)
+            XCTAssertEqual(model.message, "Enter the 9-digit Company ID or My ID.", other)
+        }
+        let tail = "\(company.pub)#\(company.companyId)"
+        for other in [tail, String(tail.dropFirst(9)), "https://openautark.com/my-id/#id1.\(company.pub)1234567890", "My ID: 341 120 624", "+436601234", "341 120-6249", "4111 1111 1111 1111", "341 120 624\n147 902 985", "192.168.1.20", "25.12.2026"] {
+            for before in ["", "4829", "482 913 071"] {
+                model.entered(before)
+                model.entered(AppModel.grouped(before) + other)
+                XCTAssertEqual(model.typed, "", "no digits are picked out of \(other) behind \(before)")
+                XCTAssertEqual(model.message, "Enter the 9-digit Company ID or My ID.", other)
+            }
+        }
+        for number in ["341120624", "341 120 624", "341-120-624", "341\u{A0}120\u{202F}624", "\n341 120 624\r\n", "\u{200E}341 120 624\u{202C}",
+                       "341 120 624.", "(341 120 624)", "**341120624**", "#341120624", "341.120.624"] {
+            for before in ["", "3", "482 9", "341 120", "482 913 071"] {
+                for pasted in [before + number, number + before, number] { // behind the digits, in front of them, over them
+                    model.entered("")
+                    model.entered(before)
+                    model.entered(pasted)
+                    XCTAssertEqual(model.typed, "341120624", "\(number) with \(before): \(pasted)")
+                    XCTAssertEqual(model.message, "", number)
+                }
+            }
+        }
+        for (before, field, stays) in [("4829", "482 91234", "48291234"), ("4829", "482 912345", "482912345"), ("482 913 071", "482 913 123", "482913123"), ("", "2026-12-25", "20261225"), ("482 913 071", "482 913 071-", "482913071")] {
+            model.entered("")
+            model.entered(before)
+            model.entered(field)
+            XCTAssertEqual(model.typed, stays, field)
+            XCTAssertEqual(model.message, "", field)
+        }
+        for (before, field) in [("482 91", "482 91123456"), ("482 913 071", "482 913 1234")] {
+            model.entered("")
+            model.entered(before)
+            model.entered(field)
+            XCTAssertEqual(model.typed, "", "a pasted number without room for all of it: \(field)")
+            XCTAssertEqual(model.message, "Enter the 9-digit Company ID or My ID.", field)
+        }
+        model.entered("482 913 071")
+        model.entered("+436601234")
+        XCTAssertEqual(model.typed, "", "a phone number over nine digits")
+        XCTAssertEqual(model.message, "Enter the 9-digit Company ID or My ID.")
+        model.entered("")
+        for (text, stays) in [("4", "4"), ("4a", "4"), ("48", "48"), ("48.", "48"), ("48.2", "482"), ("482", "482"), ("482 9", "4829"), ("482 9x", "4829"), ("482", "482"), ("", "")] {
+            model.entered(text)
+            XCTAssertEqual(model.typed, stays, "typed one by one: \(text)")
+            XCTAssertEqual(model.message, "", text)
+        }
+        // More digits typed than fit: the field goes on showing them, or shows the nine again after each one.
+        for (texts, pasted) in [(["482 913 0769", "482 913 07695", "482 913 076951"], "482 913 07695112"), (["482 913 0769", "482 913 0765", "482 913 0761"], "482 913 07628")] {
+            model.entered("")
+            model.entered("482 913 076")
+            for text in texts {
+                model.entered(text)
+                XCTAssertEqual(model.typed, "482913076", "a digit too many changes nothing: \(text)")
+                XCTAssertEqual(model.message, "", text)
+            }
+            model.entered(pasted)
+            XCTAssertEqual(model.typed, "", "two digits pasted behind them: \(pasted)")
+            XCTAssertEqual(model.message, "Enter the 9-digit Company ID or My ID.", pasted)
+        }
+        model.entered("3")
+        model.entered(tail)
+        model.entered("")
+        XCTAssertEqual(model.message, "Enter the 9-digit Company ID or My ID.", "the emptied field hands its text back: the line stays")
+        model.entered("3411")
+        XCTAssertEqual(model.typed, "3411")
+        XCTAssertEqual(model.message, "")
+        model.message = "This code has a typo. Check the digits."
+        model.entered("341 1")
+        XCTAssertEqual(model.message, "This code has a typo. Check the digits.", "nothing changed")
+        model.entered("341 ")
+        XCTAssertEqual(model.typed, "341")
+        XCTAssertEqual(model.message, "")
     }
 
     func testAShotLinkAsksBeforeItSends() {
@@ -141,11 +330,13 @@ final class AppModelTests: XCTestCase {
     /// "Choose from gallery": a picture's QR code counts like a scanned one; a picture without one says so on the level it came from.
     func testAPictureFromTheGalleryPairsLikeAScan() throws {
         let filter = try XCTUnwrap(CIFilter(name: "CIQRCodeGenerator"))
-        filter.setValue(Data("https://openautark.com/pair/#\(company.companyId)".utf8), forKey: "inputMessage")
+        let link = "https://openautark.com/pair/#\(company.pub)#\(company.companyId)"
+        filter.setValue(Data(link.utf8), forKey: "inputMessage")
         let code = try XCTUnwrap(filter.outputImage).transformed(by: CGAffineTransform(scaleX: 8, y: 8))
         let page = CIImage(color: .white).cropped(to: code.extent.insetBy(dx: -64, dy: -64))
         let png = try XCTUnwrap(CIContext().pngRepresentation(of: code.composited(over: page), format: .RGBA8, colorSpace: CGColorSpaceCreateDeviceRGB()))
         let text = try XCTUnwrap(QRPicture.text(in: png))
+        XCTAssertEqual(text, link)
         XCTAssertNil(QRPicture.text(in: Data("no picture".utf8)))
 
         let model = AppModel(store: MemoryStore(), connector: FakeRelay())
@@ -178,9 +369,20 @@ final class AppModelTests: XCTestCase {
         model.typed = company.companyId
         model.connectTyped()
         XCTAssertEqual(model.screen, .waiting)
+        await waitFor("the question for the other device's code") { model.waiting.asks }
+        XCTAssertEqual(model.waiting, PairRun.Wait(line: PairRun.question, code: nil, asks: true), "the code itself is not given out")
+        model.answer = other(than: w.pc.remote.code)
+        model.sendAnswer()
+        XCTAssertEqual(model.answerNote, PairRun.wrong)
+        XCTAssertEqual(model.answer, "")
+        XCTAssertTrue(model.waiting.asks)
+        model.answer = w.pc.remote.code
+        model.sendAnswer()
         await waitFor("the code to show") { model.waiting.code != nil }
         XCTAssertEqual(model.waiting.code, w.pc.remote.code, "the phone shows the code the other device shows")
         XCTAssertTrue(model.waiting.line.hasPrefix("Joining Teydra Lab"), model.waiting.line)
+        XCTAssertTrue(model.waiting.line.hasSuffix("Now press Accept on Studio PC."), model.waiting.line)
+        XCTAssertNil(store.get("list"), "nothing is kept before the Accept")
 
         // the person accepts on a device of the company; the app's own page arrives through the entrance and links
         w.pc.remote.decision.complete(true)
@@ -213,6 +415,24 @@ final class AppModelTests: XCTestCase {
         model.forgetCurrent()
     }
 
+    func testAfterNineTypedDigitsThePhoneShowsEightToTypeOnTheOtherDevice() async throws {
+        let w = world(), store = MemoryStore()
+        w.pc.remote.types = true
+        let model = AppModel(store: store, connector: w.relay, ui: try ownUi())
+        model.start(arguments: [])
+        model.showCode()
+        model.typed = company.companyId
+        model.connectTyped()
+        await waitFor("the code") { model.waiting.code != nil }
+        let shown = try XCTUnwrap(model.waiting.code)
+        XCTAssertEqual(shown.count, 8)
+        XCTAssertFalse(model.waiting.asks, "nothing is typed here")
+        XCTAssertEqual(model.waiting.line, CodeWords.typeThere)
+        XCTAssertTrue(w.pc.remote.typedThere(shown))
+        await waitFor("the page") { model.screen == .page }
+        XCTAssertEqual(model.companies.ids.count, 1)
+    }
+
     func testCancellingTheWaitReturnsToTheLevelItCameFrom() async throws {
         let w = world()
         let model = AppModel(store: MemoryStore(), connector: w.relay)
@@ -220,10 +440,65 @@ final class AppModelTests: XCTestCase {
         model.showCode()
         model.typed = company.companyId
         model.connectTyped()
-        await waitForDetailed("the code", seconds: 20, detail: { "\(model.screen), \(model.waiting.line), \(model.message)" }) { model.waiting.code != nil }
+        await waitForDetailed("the question", seconds: 20, detail: { "\(model.screen), \(model.waiting.line), \(model.message)" }) { model.waiting.asks }
         model.backFromLevel()
         XCTAssertEqual(model.screen, .code)
+        await waitFor("the other device told") { w.pc.remote.wasCancelled }
     }
+
+    /// A pairing that ends after the person cancelled it and began another one: the screen stays with the new one; a company it still brought is kept.
+    func testAnEarlierPairingLeavesTheNewOneAlone() async throws {
+        let w = world(), store = MemoryStore()
+        w.pc.remote.types = true
+        let model = AppModel(store: store, connector: w.relay)
+        model.start(arguments: [])
+        model.showCode()
+        model.typed = company.companyId
+        model.connectTyped() // run 1
+        await waitFor("the first code") { model.waiting.code != nil }
+        let first = model.waiting.code
+        model.backFromLevel()
+        await waitFor("the other device told") { w.pc.remote.wasCancelled }
+        model.connectTyped()
+        await waitFor("the second code") { model.waiting.code != nil && model.waiting.code != first }
+        let code = model.waiting.code
+        model.pairingDone(1, nil, "Too late.")
+        XCTAssertEqual(model.screen, .waiting)
+        XCTAssertEqual(model.message, "")
+        XCTAssertEqual(model.waiting.code, code)
+        let seed = Bytes(repeating: 0x31, count: 32)
+        model.pairingDone(1, Paired(relay: "wss://relay.test/autark", seed: Crypto.b64url(seed), deviceId: "dev_phone", pcs: Paired.pcsOf([w.pc.attachRow] as [Any]),
+                                    company: company.membership(phoneSeed: seed)), nil)
+        XCTAssertEqual(model.screen, .waiting)
+        XCTAssertEqual(model.companies.ids.count, 1)
+        model.backFromLevel()
+        XCTAssertEqual(model.screen, .code, "the new one is still there to cancel")
+    }
+
+    /// Three codes that are not this request's: it ends on both sides, also when somebody over there had accepted already.
+    func testTheThirdWrongCodeLeavesTheReasonOnTheLevel() async throws {
+        let w = world(), store = MemoryStore()
+        w.pc.remote.decision.complete(true)
+        let model = AppModel(store: store, connector: w.relay)
+        model.start(arguments: [])
+        model.showCode()
+        model.typed = company.companyId
+        model.connectTyped()
+        await waitForDetailed("the question", seconds: 20, detail: { "\(model.screen), \(model.waiting.line), \(model.message)" }) { model.waiting.asks }
+        for _ in 1...3 {
+            XCTAssertEqual(model.screen, .waiting)
+            model.answer = other(than: w.pc.remote.code)
+            model.sendAnswer()
+        }
+        XCTAssertEqual(model.screen, .code)
+        XCTAssertEqual(model.message, PairRun.notSame)
+        await waitFor("the other device told") { w.pc.remote.wasCancelled }
+        XCTAssertEqual(model.screen, .code)
+        XCTAssertNil(store.get("list"))
+        XCTAssertEqual(w.pc.remote.waits, 0, "its Accept was never fetched")
+    }
+
+    private func other(than code: String) -> String { code == "0000" ? "0001" : "0000" }
 
     func testADeviceThatDeclinesLeavesTheReasonOnTheLevel() async throws {
         let w = world()
@@ -232,10 +507,12 @@ final class AppModelTests: XCTestCase {
         model.showCode()
         model.typed = company.companyId
         model.connectTyped()
-        await waitForDetailed("the code", seconds: 20, detail: { "\(model.screen), \(model.waiting.line), \(model.message)" }) { model.waiting.code != nil }
+        await waitForDetailed("the question", seconds: 20, detail: { "\(model.screen), \(model.waiting.line), \(model.message)" }) { model.waiting.asks }
+        model.answer = w.pc.remote.code
+        model.sendAnswer()
         w.pc.remote.decision.complete(false)
         await waitFor("back on the code level") { model.screen == .code }
-        XCTAssertEqual(model.message, "The person declined on the other device.")
+        XCTAssertEqual(model.message, RemotePair.notAccepted)
     }
 }
 

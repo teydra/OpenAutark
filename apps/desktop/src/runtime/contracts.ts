@@ -155,7 +155,7 @@ export interface ChatService {
   markRead(conversationId: string, memberId: string, seq: number, device?: string): void;
   search(text: string, options?: { conversationId?: string; memberId?: string; limit?: number; excludeConversations?: readonly string[]; ranked?: boolean }): Array<{ message: Message; snippet: string }>;
   draft(conversationId: string): { text: string; attachments: unknown[] } | undefined;
-  saveDraft(conversationId: string, text: string, attachments?: unknown[], secrets?: string[]): void;
+  saveDraft(conversationId: string, text: string, attachments?: unknown[], secrets?: string[], chatRef?: string): void;
   // --- additions (A2)
   /** The agent that answers un-addressed messages and picks owners for team tasks. */
   lead(conversationId: string): string | undefined;

@@ -713,7 +713,8 @@ website.
 
 **Testing the pair** (`ios-e2e.yml` with `[phone-home]`). The company lives only in the runtime an Android phone carries, started
 the way its app starts it (`--own --peer self`, key and phone over stdin; `own-home.mjs`), with no PC and a stand-in model. The iPhone app
-joins with My ID and is accepted over the Android phone's own link, as a tap on Accept there does. It writes to an agent and gets the answer.
+joins with My ID and shows its code; the code goes with the Accept over the Android phone's own link, as when a person types it there. It
+writes to an agent and gets the answer.
 Then the runtime goes away for 10 seconds and starts again. The open app must reconnect by itself, write once more and get the second answer.
 The runtime's counters must show traffic through the meeting server after restart and no direct traffic at any point. The test runs with
 the app's Swift core on Linux and, separately, the iPhone app in Apple's simulator. Neither covers a real iPhone, a real Android phone or

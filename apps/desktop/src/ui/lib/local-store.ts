@@ -4,8 +4,11 @@
 // for actions and for older lines outside the window. Elsewhere by call and event: the desktop window's runtime is on the
 // PC itself (its MessagePort), and a browser outside a phone app loads and hears its PC as before.
 // Until that store was filled once, an empty list there means "not here yet", not "none" (storeFilled).
-// Owns: the one switch, set once at start (pwa/device-copy.ts restoreDeviceCopy), and whether the store behind it was filled
-// (set by pwa/local-page.ts). Never: reads or writes data.
+// 24.12.2026 (the person: a chat of the phone stands there at once): the page draws before that store is read to its end –
+// its first screen first, the whole history behind it (pwa/local-page.ts). `storeRead` says when all of it is here; until then a
+// view neither calls something missing nor asks a PC for what the next moment brings.
+// Owns: the one switch, set once at start (pwa/device-copy.ts restoreDeviceCopy), and whether the store behind it was filled and
+// is read (both set by pwa/local-page.ts). Never: reads or writes data.
 
 import { signal } from '@preact/signals';
 
@@ -21,4 +24,15 @@ export const readsLocal = (): boolean => local;
 export function readLocal(on = true): void {
   local = on;
   storeFilled.value = !on;
+}
+
+/** False only while a phone app's page is still reading its store at start (pwa/local-page.ts); everywhere else always true. */
+export const storeRead = signal(true);
+
+/** Resolves once the phone's store is read (at once where nothing is being read). */
+export function whenStoreRead(): Promise<void> {
+  if (storeRead.peek()) return Promise.resolve();
+  return new Promise((resolve) => {
+    const stop = storeRead.subscribe((read) => { if (read) { resolve(); queueMicrotask(() => stop()); } });
+  });
 }

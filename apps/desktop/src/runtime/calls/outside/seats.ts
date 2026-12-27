@@ -63,7 +63,7 @@ export function seatText(service: string, phase: MeetingPhase, words?: string): 
     case 'signin': return `${service} lets only signed-in accounts into this meeting; I join as a guest. The host can allow guests.${said}`;
     case 'passcode': return `${service} asks for this meeting's passcode: I need the full link with the passcode in it.${said}`;
     case 'robot': return `${service} checks whether a person is joining, and the meeting seat cannot pass such a check, so I cannot join this meeting.${said}`;
-    case 'refused': return `${service} did not let me in.${said}${/can.t join this (video )?call/i.test(words ?? '') ? ' It says this to automated browsers too, so it may be my seat it turns away, not the host.' : ''}`;
+    case 'refused': return `${service} did not let me in.${said}${/can.t join this (video )?call/i.test(words ?? '') ? ' It says this to automated browsers too, so it may be my seat it turns away, not the host. A person can join with the same link in their own browser: I give them the link.' : ''}`;
     case 'ended': return `The ${service} meeting is over for me.${said}`;
   }
 }

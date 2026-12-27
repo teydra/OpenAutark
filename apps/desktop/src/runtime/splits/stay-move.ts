@@ -39,7 +39,8 @@ export function placeOut(db: Db, stay: Stay): StayWire {
   const lines = (after: number, upTo: number) => db.all<{ id: string }>(
     `SELECT id FROM messages WHERE conversation_id = ? AND author_id <> ? AND kind <> 'status' AND state <> 'streaming' AND seq > ? AND seq <= ?
      ORDER BY seq DESC LIMIT ?`, [conversationId, agentId, after, upTo, LINES]).map((line) => line.id);
-  const gone = new KvRepo(db).get<number>(OLD_GONE, conversationId);
+  const ref = db.get<{ chat_ref: string }>('SELECT chat_ref FROM conversations WHERE id = ?', [conversationId])?.chat_ref;
+  const gone = ref ? new KvRepo(db).get<number>(OLD_GONE, ref) : undefined;
   return {
     splitId, conversationId, since, rests, notes: notes.slice(-NOTES),
     ...(taskId ? { taskId } : {}), ...(owner ? { owner } : {}), ...(goesOn ? { goesOn } : {}), ...(restedAt !== undefined ? { restedAt } : {}), ...(called !== undefined ? { called } : {}),

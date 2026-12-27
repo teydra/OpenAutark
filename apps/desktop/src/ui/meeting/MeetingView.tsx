@@ -180,7 +180,8 @@ export function MeetingView(props: { conversationId: string; phone: boolean }) {
           )}
 
           <RecordingSign conversationId={conversationId} />
-          {outside && <p class="meeting-notice outside" role="status">{outside}</p>}
+          {outside && <p class="meeting-notice outside" role="status">{outside.text}</p>}
+          {outside?.open && chat && <OutsideLink chat={chat} />}
           {scene.count === 0 && !scene.stage ? (
             <div class="meeting-empty">
               {chat && <ChatFace chat={chat} size={72} />}

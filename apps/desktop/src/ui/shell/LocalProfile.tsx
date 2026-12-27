@@ -160,7 +160,7 @@ export function ProfileForm({ entries, mode, close }: { entries: CompanyEntry[];
   // this company knows no name and no user was offered to pick: it is for the person who is here, not one more user (profiles.ts own)
   const here = !own?.name && (!!known || !profiles.size);
   const code = readCode(typed);
-  const ready = (join ? code.digits : company.trim()) && (existing || name.trim());
+  const ready = (join ? code.code : company.trim()) && (existing || name.trim());
   const save = async () => {
     if (!ready || busy) return;
     setFailure('');
@@ -168,9 +168,9 @@ export function ProfileForm({ entries, mode, close }: { entries: CompanyEntry[];
     try {
       const identity = { ...(existing ? { profileId: existing.id } : { name, photo }), ...(here ? { own: true } : {}) };
       if (join) {
-        await rpc.call('remote.find', { code: code.digits! });
+        await rpc.call('remote.find', { code: code.code! });
         if (gone.current) return; // cancelled while looking
-        await rpc.call('profiles.createCompany', { start: 'join', code: code.digits!, ...identity });
+        await rpc.call('profiles.createCompany', { start: 'join', code: code.code!, ...identity });
       } else await rpc.call('profiles.createCompany', { company, ...identity });
       companyList.reload();
       if (!gone.current) close();

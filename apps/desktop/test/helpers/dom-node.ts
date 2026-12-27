@@ -31,7 +31,7 @@ export class Node {
   addEventListener(type: string, listener: (event: object) => void) { this.listeners.set(type, listener); }
   removeEventListener(type: string) { this.listeners.delete(type); }
   /** What a person does to it: calls the listener as the browser would. */
-  fire(type: string, event: object = {}) { this.listeners.get(type)?.call(this, { type, ...event }); }
+  fire(type: string, event: object = {}) { this.listeners.get(type)?.call(this, { type, currentTarget: this, ...event }); }
   /** Everything of one tag below, in order. */
   all(localName: string): Node[] { return this.childNodes.flatMap((child) => [...(child.localName === localName ? [child] : []), ...child.all(localName)]); }
 }

@@ -25,6 +25,7 @@ const STUBS: Record<string, string> = {
   'lib/panel.tsx': 'export const Panel = (props) => props.children;',
   'lib/router.ts': `import { signal } from '@preact/signals'; export const route = signal({ view: 'meeting', chat: 'c1' }); export const navigate = () => {}; export const closeMeetingSettings = () => {};`,
   'lib/session.ts': 'export const can = () => true;',
+  'lib/rpc.ts': 'export const rpc = { call: async () => ({}) };',
   'lib/toasts.ts': 'export const pushToast = () => {}; export const toastError = () => {};',
   'lib/ui.tsx': 'export const Icon = () => null;',
   'settings/controls.tsx': `import { h } from 'preact';

@@ -43,7 +43,8 @@ public final class PersonLineTest {
     /** Reads the file; the tests of the connections run their groups of it with the same helpers. */
     static void read() throws Exception {
         file = Json.object(new String(Files.readAllBytes(Paths.get(System.getProperty("autark.android"), "../desktop/test/link-vectors", "person-line-v1.json")), StandardCharsets.UTF_8));
-        equal(new HashSet<>(Arrays.asList("v", "begin", "keys", "entries", "sketches", "digests", "messages", "patience", "draws", "whom", "dial", "near", "meeting", "find")),
+        // Only the PC handles the requests in "further" so far. Its pings are part of "messages" on both sides.
+        equal(new HashSet<>(Arrays.asList("v", "begin", "keys", "entries", "sketches", "digests", "messages", "patience", "draws", "whom", "dial", "near", "meeting", "find", "further")),
                 file.keySet(), "the groups of the file; a new one needs its test here");
         for (Map.Entry<String, Object> one : cast(file.get("keys")).entrySet()) {
             String pub = text(cast(one.getValue()), "pub");
@@ -58,6 +59,7 @@ public final class PersonLineTest {
         all("keys", Collections.singletonList(file), one -> keysAndEntries());
         all("digests", rows(file, "digests"), one -> equal(text(one, "digest"), Line.digestOf(entries(one.get("list"))), "digest"));
         all("messages", rows(file, "messages"), PersonLineTest::messages);
+        pingChecks();
         all("last notices", Arrays.asList(Json.map("name", "queued"), Json.map("name", "later")), one -> lastNotice("queued".equals(one.get("name"))));
         all("patience", rows(file, "patience"), PersonLineTest::patience);
         all("draws", rows(file, "draws"), one -> equal(text(one, "hash"), Whom.drawn(text(one, "one"), text(one, "other"), number(one, "turn")), "drawn"));
@@ -147,6 +149,40 @@ public final class PersonLineTest {
         equal(1, sent.size(), "one answer in all");
     }
 
+    private static void pingChecks() {
+        Map<String, Object> ping = Json.map("t", "ping", "v", 1, "n", "test", "h", "different");
+        Talk stranger = new Talk("X");
+        stranger.line.gets(ping);
+        check(stranger.says.isEmpty(), "a stranger gets neither list nor pong");
+
+        Talk talk = new Talk("B");
+        Map<String, Object> before = talk.beside();
+        for (String kind : Arrays.asList("pong", "answer", "echo")) {
+            talk.line.gets(Json.map("t", kind, "v", 1, "n", "test", "h", "different"));
+        }
+        check(talk.open && talk.says.isEmpty() && !talk.changed, "unasked answers and unknown kinds leave the line alone");
+        equal(before, talk.beside(), "no word about what the other device knows");
+        talk.waits = true;
+        talk.line.gets(ping);
+        talk.phone.speaker.remove(talk.peer, Collections.emptyList(), Collections.emptyList());
+        talk.lying.remove(0).run();
+        check(talk.says.isEmpty(), "the device went out before its turn: neither list nor pong");
+
+        Talk cut = new Talk("B");
+        cut.afterList = () -> cut.phone.speaker.remove(cut.peer, Collections.emptyList(), Collections.emptyList());
+        cut.line.gets(ping);
+        equal(1, cut.says.size(), "no pong after removal during the list");
+        equal("list", cast(cut.says.get(0)).get("t"), "the list went while both were in");
+
+        Talk busy = new Talk("B");
+        int left = Patience.CALM;
+        do {
+            busy.line.gets(ping);
+            left -= Patience.OPENING.messages;
+            equal(left > 0, busy.open, "asking for the whole list costs as much as opening a line");
+        } while (left > 0);
+    }
+
     /** The case's device, with one line at a time. */
     private static final class Talk implements Line.Around, Line.Channel {
         final Phone phone = new Phone();
@@ -157,10 +193,19 @@ public final class PersonLineTest {
         final List<Object> says = new ArrayList<>();
         /** What came in while its turn had not come. */
         final List<Runnable> lying = new ArrayList<>();
+        Runnable afterList;
         boolean waits;
         Line line;
         boolean open;
         boolean changed;
+
+        Talk(String other) {
+            card = new Notes.Card("Phone", Notes.Card.PHONE);
+            peer = pub(other);
+            holds(phone, "A", entries(Arrays.asList(0.0, 1.0)), phone.clock - Phone.DAY);
+            phone.speak();
+            begin();
+        }
 
         Talk(Map<String, Object> one) {
             card = Notes.Card.of(one.get("card"));
@@ -195,7 +240,10 @@ public final class PersonLineTest {
         @Override public Notes.Card card() { return card; }
         @Override public void changed() { changed = true; }
         @Override public void noted() {}
-        @Override public void send(Map<String, Object> message) { says.add(Json.parse(Json.write(message))); }
+        @Override public void send(Map<String, Object> message) {
+            says.add(Json.parse(Json.write(message)));
+            if (afterList != null && "list".equals(message.get("t"))) afterList.run();
+        }
         @Override public void close() { open = false; }
 
         /** What the device has noted, by the names of the file. */

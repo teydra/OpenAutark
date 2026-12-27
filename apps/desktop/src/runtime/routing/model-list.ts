@@ -14,7 +14,7 @@ import { profileZone, stampText } from '../context/time.ts';
 import { headroom } from '../accounts/candidates.ts';
 import { holdOf } from '../accounts/plan-hold.ts';
 import { effectivePolicy, excludes } from './policies.ts';
-import { inputsLegend, inputsTag } from '../models/hears.ts';
+import { INPUTS_LEGEND, takesIn } from '../models/hears.ts';
 import { modelAccess, newestOnly, runnableEntries, tierRank } from './pool.ts';
 import { personNote } from './uses-settings.ts';
 import { effortRange, priceText, scoresLegend, scoresText, sourceOf, temperatureTag } from './model-facts.ts';
@@ -53,7 +53,7 @@ export function modelList(input: ModelListInput): string {
   return [
     'Models that run now, best first:',
     'API $in/$out per 1M tokens · smarts = our estimate 0…100',
-    ...[inputsLegend((input.includeUnavailable ? models : ready.map(({ model }) => model)).map(inputsTag)), scoresLegend(models)].filter(Boolean),
+    ...[INPUTS_LEGEND, scoresLegend(models)].filter(Boolean),
     ...lines.slice(0, MAX_MODELS),
     ...(lines.length > MAX_MODELS ? [`… ${lines.length - MAX_MODELS} more not shown.`] : []),
     ...(!input.includeUnavailable && others.length ? [`${others.length} more cannot run now (includeUnavailable: true lists them).`] : []),
@@ -64,12 +64,12 @@ export function modelList(input: ModelListInput): string {
 }
 
 function lineOf(model: ModelInfo, notes: Record<string, string> | undefined, account?: Account): string {
-  const own = personNote(notes, model);
+  const own = personNote(notes, model), inputs = takesIn(model);
   const named = model.name && model.name.toLowerCase() !== model.model.toLowerCase();
   return `- ${[
     named ? `${model.id} (${model.name})` : model.id, model.tier, sourceOf(model, account), effortRange(model.efforts), priceText(model),
     model.smarts !== undefined ? `smarts ${model.smarts}` : undefined, scoresText(model),
-    own ? `the person's own: ${own}` : model.note, temperatureTag(model), inputsTag(model),
+    own ? `the person's own: ${own}` : model.note, temperatureTag(model), inputs && `takes in: ${inputs}`,
   ].filter(Boolean).join(' · ')}`;
 }
 

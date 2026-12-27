@@ -32,6 +32,7 @@ export const GUEST_ACCESS: readonly GuestAccess[] = ['ask', 'direct', 'off'];
 export interface ConversationSettings {
   room?: true;
   meeting?: 'restricted'; // a meeting for invited people and agents only: it has no room, membership is the lock (shared/model/meeting.ts)
+  when?: { start: number; end: number }; // a meeting's start and end (epoch ms); set through chats.create / chats.update, never as a plain setting
   guests?: GuestAccess; // a meeting's guests (absent = 'ask'; ui/meeting/guest-host.ts)
   everyone?: boolean; // everyone in the company is a member, people who join later too (runtime/chat/everyone.ts); agents are not
   outsideLink?: string; // this meeting's own https link on Google Meet, Teams or Zoom (shared/model/meeting-addresses.ts outsideLinkOf)
@@ -53,6 +54,8 @@ export type SystemChat = 'todo' | 'customize' | 'inbox'; // all inert: the old a
 
 export interface Conversation {
   id: string;
+  /** Opaque identity for work kept across a change of chat number. Absent on older copies. */
+  chatRef?: string;
   title: string;
   titleNamed: boolean; // true once a human/agent explicitly named it
   spaceId?: string;
@@ -129,6 +132,8 @@ export interface Message {
 }
 
 export interface MessageMeta {
+  /** The chat checked at send time. A matching number alone cannot confirm a queued line. */
+  chatRef?: string;
   /** References only; values are stored by the vault before attachment. */
   secrets?: string[];
   model?: string; // which model produced an agent message (shown small, never as identity)
@@ -159,6 +164,8 @@ export interface StatusLine {
 /** Input to send a message (human or agent). */
 export interface SendMessageInput {
   conversationId: string;
+  /** For a queued line: the same chat must still have this number. */
+  chatRef?: string;
   secrets?: string[];
   body: string;
   attachments?: Attachment[];
@@ -232,7 +239,7 @@ declare module '../api/methods.ts' {
     /** What `settings.keep` with this time would take from the chat today: `count` messages. `offer`: the chat has no time yet and is worth asking about. */
     'chats.oldLines': { params: { id: string; keep: KeepTime }; result: { count: number; offer: boolean } };
     /** Messages that went from this PC as old, per chat: everything from before `before`. A phone that was away lets its copies go too (ui/pwa/install.ts). */
-    'chats.oldRemoved': { params: void; result: Array<{ conversationId: string; before: number }> };
+    'chats.oldRemoved': { params: void; result: Array<{ conversationId: string; chatRef?: string; before: number }> };
   }
 }
 

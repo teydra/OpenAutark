@@ -86,6 +86,7 @@ async function saysTo(from: string, list: readonly Entry[], to: string): Promise
 }
 const listed = (list: readonly Entry[], more: object = {}): object => ({ t: 'list', v: 1, list, card: { name: 'Phone of B', kind: 'phone' }, cards: {}, agents: {}, ...more });
 const has = (list: readonly Entry[]): object => ({ t: 'have', v: 1, h: digestOf(listOf(list)) });
+const ping = (n: string | undefined, list: readonly Entry[]): object => ({ t: 'ping', v: 1, n, h: digestOf(listOf(list)) });
 
 async function talks(): Promise<Talk[]> {
   const own = said('R:A A+B A+C');
@@ -154,6 +155,11 @@ async function talks(): Promise<Talk[]> {
     { name: 'nine messages wait for their turn: the line ends, and nothing of what waited counts', guards: 'stranger', me: 'A', peer: 'B', holds: own, steps: [...waiting(9, listed(withD)), { turn: true }] },
     { name: 'eight messages wait for their turn: the line stays, all of them are heard, and then eight may wait again', guards: 'cut', me: 'A', peer: 'B', holds: own,
       steps: [...waiting(8, listed(withD)), { turn: true }, ...waiting(8), { turn: true }] },
+    { name: 'a ping of one that holds the same: the pong with its word and my digest', me: 'A', peer: 'B', holds: own, steps: [{ gets: ping('q1', own) }] },
+    { name: 'a ping of one that holds something else: my list first, then the pong', guards: 'cut', me: 'A', peer: 'B', holds: withD, steps: [{ gets: ping('q1', own) }, { after: 200, gets: has(withD) }] },
+    { name: 'a ping without a word, or with one of 65 letters: no pong; 64 letters come back', me: 'A', peer: 'B', holds: own, steps: [{ gets: ping(undefined, own) }, { gets: ping('q'.repeat(65), own) }, { gets: ping('q'.repeat(64), own) }] },
+    { name: 'a ping of one that is out: no word', guards: 'stranger', me: 'A', peer: 'C', holds: without, steps: [{ gets: ping('q1', own) }] },
+    { name: 'a pong nobody asked for: passed over, and no list goes out for it', me: 'A', peer: 'B', holds: withD, steps: [{ gets: { ...ping('q1', own), t: 'pong' } }] },
   ];
 }
 

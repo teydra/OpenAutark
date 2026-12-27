@@ -15,6 +15,8 @@ export type Stage = 'committed' | 'proving' | 'shown' | 'accepted' | 'declined' 
 /** Accept's options (remote.decide). The company side only accepts or declines: the joining side names its person. */
 export type AccountLink = (info: JoinerInfo, wanted?: () => boolean, about?: About) => Promise<unknown[]>;
 export interface Naming {
+  /** The code the new device shows, as it was typed for this Accept (typed-code.ts). */
+  code?: string;
   accountLink?: AccountLink;
   /** A phone that pairs again: end its older rows (main 9b75c069). */
   replace?: boolean;
@@ -41,6 +43,16 @@ export interface PairRequest {
   /** This device's info as sent in the answer to remote1 (the transcript covers exactly that). */
   mine: JoinerInfo;
   eph: Key; ephA: Uint8Array; ephB: Uint8Array; na: Uint8Array; commit: string; t?: Uint8Array; key?: Uint8Array; code?: string;
+  /** The new device shows eight digits. */
+  digits?: 8;
+  /** Wrong codes typed for it so far. */
+  wrong?: number;
+  /** The last four typed at the Accept, and whether the new device has found them right (typed-code.ts). */
+  lastTyped?: string; proved?: boolean;
+  /** How often last fours were typed for it so far: the number of the try the new device gets its answer for. */
+  tries?: number;
+  /** It has asked for the answer (remote3); until then it ends 60 s after remote2. */
+  waits?: boolean;
   stage: Stage; expiresAt: number; timer?: unknown; reason?: string; accepted?: Omit<Accepted, 'info' | 'kind'>; delivered?: boolean;
   /** The sealed grant, repeated to a requester that asks again. */
   grant?: string;
@@ -51,8 +63,12 @@ export interface PairRequest {
   account?: boolean;
   /** What the phone's wait said about itself (requests.ts onWait); empty when it did not open. */
   about?: About;
-  /** The phone says it brings a goodbye of its own (About.back): nobody is told of the request before that was looked at. */
+  /** The phone says it brings a goodbye of its own (About.back). */
   back?: boolean;
+  /** Such a request that shows nowhere: its goodbye lets it in, or it ends – it never turns into one to accept. */
+  quiet?: boolean;
+  /** It ended that way: the phone may ask once more, with a new request (the answer says `again`). */
+  again?: boolean;
   /** That look, once for all its waits. */
   lettingBack?: Promise<void>;
   proposedName?: string;

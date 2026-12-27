@@ -22,7 +22,7 @@ import { WorkforceError } from '../../../src/shared/errors.ts';
 import type { MethodName } from '../../../src/shared/api/methods.ts';
 import type { ClientScope } from '../../../src/shared/api/protocol.ts';
 import { LOCAL_USERS_ON } from '../../../src/shared/model/local-user-picker.ts';
-import { CALLERS, sent, settle, TRUST, World, type Dev } from './rig.ts';
+import { acceptOn, CALLERS, sent, settle, TRUST, World, type Dev } from './rig.ts';
 
 const table = new HandlerTable();
 companies(table);
@@ -166,7 +166,7 @@ async function withBea(p: ReturnType<typeof pc>) {
   const alpha = await world.add('Alpha', 'http://10.0.0.1:47812', { alreadyHere: (key) => alreadyHere(p.app(null), key) });
   const bea = await world.add('Bea', 'http://10.0.0.3:47812', { setUp: false });
   await world.ask(bea, alpha.company.ids().companyId!, 'Bea');
-  await alpha.remote.decide(alpha.remote.state().incoming[0].id, true);
+  await acceptOn(alpha, alpha.remote.state().incoming[0].id);
   await settle(20);
   const code = bea.company.ids().myId!;
   assert.ok(code && code !== alpha.company.ids().myId, 'a code of somebody else in the same company');

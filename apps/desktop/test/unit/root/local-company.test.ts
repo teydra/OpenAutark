@@ -418,7 +418,7 @@ test('a missing user or malformed Connect handoff cannot reserve a folder', () =
   const { app, restart, rows } = pc();
   const user = createLocalUser(app, 'Dana');
   const input = connecting(user.id);
-  for (const change of [{ code: '' }, { code: 'invalid' }, { company: 'Studio' }, { start: 'new' }, { profileId: '' }]) {
+  for (const change of [{ code: '' }, { code: 'invalid' }, { code: ` ${input.code}` }, { code: `https://example.test/pair/#${input.code}` }, { company: 'Studio' }, { start: 'new' }, { profileId: '' }]) {
     const bad = { ...input, ...change } as typeof input;
     assert.throws(() => joinForLocalUser(restart(), bad), { code: 'bad_request' });
   }

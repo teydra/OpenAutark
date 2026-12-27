@@ -13,7 +13,7 @@ import { giveUser } from '../../../src/runtime/numbers/index.ts';
 import { openGrant } from '../../../src/shared/company/index.ts';
 import { sas } from '../../../src/shared/link/index.ts';
 import { startRelay } from '../rendezvous/rig.ts';
-import { World, linkedIds, settle, type Dev, type HandTimers } from './rig.ts';
+import { acceptOn, World, linkedIds, settle, shows, type Dev, type HandTimers } from './rig.ts';
 
 type Body = Record<string, unknown>;
 type Grant = { company: { name: string }; companies?: Array<{ company: { name: string } }> };
@@ -87,8 +87,11 @@ async function accepted(t: TestContext, [desk, ...others]: Dev[], siblings?: () 
   const transcript = await sas.transcript(first.device, info, sas.bytesOf(first.eph)!, eph.pub, first.commit as string, `personal:${first.user}`);
   const session = first.session as string;
   const secret = await sas.sessionKey(eph.privateKey, sas.bytesOf(first.eph)!, transcript);
-  const second = await line.send({ kind: 'remote2', session, nb: b64url(sas.newNonce()), sig: b64url(sign(null, sas.signedBytes('B', transcript), line.keys.privateKey)) });
+  const nb = sas.newNonce();
+  const second = await line.send({ kind: 'remote2', session, nb: b64url(nb), sig: b64url(sign(null, sas.signedBytes('B', transcript), line.keys.privateKey)) });
   assert.equal(second.ok, true);
+  const code = await sas.matchCode(transcript, sas.bytesOf(second.na, 16)!, nb);
+  shows.set(info.id, () => code);
   const wait = async (more: Body = {}) => line.send({ kind: 'remote3', session, mac: await sas.mac(secret, 'remote-wait', session), ...more });
   const part = async (n: number, mac?: string) => line.send({ kind: 'remote3', session, part: n, mac: mac ?? await sas.mac(secret, 'remote-part', session, n) });
   /** The answer as a phone of 0.3.68 collects it. */
@@ -99,7 +102,7 @@ async function accepted(t: TestContext, [desk, ...others]: Dev[], siblings?: () 
     return { reply, sealed, grant: await openGrant(secret, transcript, sealed) as Grant | undefined };
   };
   assert.equal((await part(0)).status, 'expired', 'no piece before a person accepts');
-  desk.remote.decide(desk.shown[0].id, true, siblings ? { accountLink: siblings } : others.length ? { accountLink: async (phone) => Promise.all(others.map((other) => other.remote.linkPhone(phone))) } : {});
+  acceptOn(desk, desk.shown[0].id, siblings ? { accountLink: siblings } : others.length ? { accountLink: async (phone) => Promise.all(others.map((other) => other.remote.linkPhone(phone))) } : {});
   line.sent.length = 0;
   return { ...line, wait, part, collect, secret, transcript, session };
 }
@@ -212,7 +215,7 @@ test('a new person is not made for a PC whose answer cannot be sent', async () =
   await settle();
   new KvRepo(desk.db).set('company', 'removals', removals(HUGE), 1);
   await world.ask(laptop, desk.company.ids().companyId!, 'Bea');
-  desk.remote.decide(desk.remote.state().incoming[0].id, true);
+  acceptOn(desk, desk.remote.state().incoming[0].id);
   await settle(30);
   const out = laptop.remote.state().outgoing;
   assert.equal(out?.status, 'declined');
@@ -225,6 +228,21 @@ test('a new person is not made for a PC whose answer cannot be sent', async () =
 const link = (dev: Dev, input: Body) => (dev.remote as unknown as { link(input: Body): Promise<Body> }).link(input);
 const joiner = (kind: 'pc' | 'phone', name: string) => ({
   id: 'dev_new0000000000000001', name, kind, pub: key(), addresses: kind === 'pc' ? Array.from({ length: 8 }, (_, i) => `http://192.168.77.${i + 10}:47812`) : [],
+});
+test('an answer too long to send: the notice and the reason show a name\'s digits as dots', async () => {
+  const world = new World({ realNumbers: true });
+  const desk = await world.add('Desk', 'http://10.0.0.1:47812');
+  const laptop = await world.add('Laptop 4821 1234', 'http://10.0.0.2:47812', { setUp: false });
+  await settle();
+  new KvRepo(desk.db).set('company', 'removals', removals(HUGE), 1);
+  await world.ask(laptop, desk.company.ids().companyId!, 'Bea');
+  acceptOn(desk, desk.remote.state().incoming[0].id);
+  await settle(30);
+  const reason = 'The company\'s lists of people and devices are too long to send to Laptop •••• ••••.';
+  assert.equal(laptop.remote.state().outgoing?.reason, reason);
+  assert.deepEqual(desk.notes.map(({ title, body }) => [title, body]), [['Laptop •••• •••• was not added', reason]]);
+  const small = await company(1, SMALL);
+  await assert.rejects(link(small, { kind: 'personal', user: 1, info: joiner('phone', 'Pixel 4821 1234'), room: 1 }), /^WorkforceError: The answer for Pixel •••• •••• is too long for its version/);
 });
 for (const [what, accept] of [
   ['my own phone', () => ({ kind: 'personal', user: 1, info: joiner('phone', 'Pixel') })],
@@ -265,7 +283,7 @@ for (const failures of [2, 99]) {
     };
     const timers = (laptop.remote as unknown as { deps: { timers: HandTimers } }).deps.timers;
     await world.ask(laptop, desk.company.ids().myId!);
-    desk.remote.decide(desk.remote.state().incoming[0].id, true);
+    acceptOn(desk, desk.remote.state().incoming[0].id);
     for (let i = 0; i < 100 && laptop.remote.state().outgoing?.status === 'waiting'; i++) {
       await settle(2);
       for (const [id, entry] of [...timers.pending]) if (entry.ms === 2_500) { timers.pending.delete(id); entry.fn(); }

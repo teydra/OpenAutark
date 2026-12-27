@@ -7,7 +7,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import type { Numbers } from '../../../src/runtime/numbers/index.ts';
-import { World, settle } from './rig.ts';
+import { acceptOn, World, settle } from './rig.ts';
 
 /** The gift as a device's lists hold it: Bea is user `n` with this role, and the device with key `key` is hers. */
 function given(numbers: Numbers, n: number, key: string, role: 'member' | 'ceo' = 'member'): void {
@@ -22,12 +22,12 @@ test('a row signed before the gift admits the device nowhere as the old person\'
   const myId = a.company.ids().myId!;
   const d = await world.add('Delta', 'http://10.0.0.4:47812', { setUp: false });
   await world.ask(d, myId);
-  a.remote.decide(a.remote.state().incoming[0].id, true);
+  acceptOn(a, a.remote.state().incoming[0].id);
   await settle(20);
   d.off = true; // Delta does not hear of Beta
   const b = await world.add('Beta', 'http://10.0.0.2:47812', { setUp: false });
   await world.ask(b, myId);
-  a.remote.decide(a.remote.state().incoming[0].id, true);
+  acceptOn(a, a.remote.state().incoming[0].id);
   await settle(20);
   const key = b.company.selfKey;
   assert.equal(b.company.state.rows()[0]?.device.user, 1, 'Alpha signed Beta as the owner\'s');
@@ -65,12 +65,12 @@ test('a row signed while its person was a CEO makes them one nowhere once they a
   const myId = a.company.ids().myId!;
   const d = await world.add('Delta', 'http://10.0.0.4:47812', { setUp: false });
   await world.ask(d, myId);
-  a.remote.decide(a.remote.state().incoming[0].id, true);
+  acceptOn(a, a.remote.state().incoming[0].id);
   await settle(20);
   d.off = true; // Delta hears neither of Beta nor of Bea
   const b = await world.add('Beta', 'http://10.0.0.2:47812', { setUp: false });
   await world.ask(b, myId);
-  a.remote.decide(a.remote.state().incoming[0].id, true);
+  acceptOn(a, a.remote.state().incoming[0].id);
   await settle(20);
   const key = b.company.selfKey;
   const bea = Math.max(...b.numbers.users().map((user) => user.n)) + 1;

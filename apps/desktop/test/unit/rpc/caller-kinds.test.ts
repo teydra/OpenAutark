@@ -41,8 +41,8 @@ const CEO = [
  *  (24.12.2026) a way of its own for a phone on its tunnel, asked of a runtime on a phone. Whoever else asks gets an empty list
  *  (rpc/handlers/direct.ts), and the way gives the rights the tunnel gives. appCalls.report and .here (27.12.2026): the phone app
  *  says which calls its own person's phone shows; the handler takes a paired phone with its key alone (rpc/handlers/app-calls.ts).
- *  appCalls.list and .set are a person's own switches per app. */
-const SECURE = ['appCalls.here', 'appCalls.report', 'devices.list', 'devices.revoke', 'direct.open', 'phone.forget', 'phone.leave'];
+ *  appCalls.list and .set are a person's own switches per app, and only over a secure connection .act presses a button of their own phone's call. */
+const SECURE = ['appCalls.act', 'appCalls.here', 'appCalls.report', 'devices.list', 'devices.revoke', 'direct.open', 'phone.forget', 'phone.leave'];
 
 const person = (role: 'member' | 'ceo', secure: boolean): ClientScope => ({ kind: 'person', personId: 'per_x', deviceId: 'd', tokenId: 't', role, secure });
 const reach = (scope: ClientScope): string[] => {

@@ -190,7 +190,12 @@ function PlainRecordWidget(props: AskWidgetProps) {
     if (await upload.send(take.blob, name, { mime: take.mime, seconds: Math.round(take.seconds) })) rec.reset();
   };
 
-  const pickFile = () => void pickFiles({ accept, capture: mode === 'video' && camera === 'back' ? 'environment' : 'user' }).then(([file]) => { if (file) void rec.takeFile(file); });
+  /** The picker. An unsent take that waits is offered first; a Retake's old take goes only once a new file is there (takeFile). */
+  const pickFile = async () => {
+    if (await rec.waits()) return;
+    const [file] = await pickFiles({ accept, capture: mode === 'video' && camera === 'back' ? 'environment' : 'user' });
+    if (file) void rec.takeFile(file);
+  };
   const accept = mode === 'audio' ? 'audio/*' : 'video/*';
 
   return (
@@ -216,6 +221,7 @@ function PlainRecordWidget(props: AskWidgetProps) {
         </div>
       )}
       {rec.error && <p class="w-record-error" role="alert">{rec.error}</p>}
+      {rec.unkept && !upload.uploading && <p class="w-record-error" role="alert">{rec.unkept}</p>}
       {upload.bar}
       <div class="w-actions">
         {resumable && (
@@ -227,7 +233,7 @@ function PlainRecordWidget(props: AskWidgetProps) {
         {!resumable && (rec.state === 'idle' || rec.state === 'error') && (
           <>
             {live && <Button variant="primary" icon={mode === 'audio' ? 'microphone' : mode === 'video' ? 'camera' : 'monitor'} onClick={() => void rec.prepare()}>{START_LABEL[mode]}</Button>}
-            {mode !== 'screen' && <Button variant={live ? 'secondary' : 'primary'} onClick={pickFile}>{live ? 'Choose file' : mode === 'audio' ? 'Record audio' : 'Record video'}</Button>}
+            {mode !== 'screen' && <Button variant={live ? 'secondary' : 'primary'} onClick={() => void pickFile()}>{live ? 'Choose file' : mode === 'audio' ? 'Record audio' : 'Record video'}</Button>}
           </>
         )}
         {rec.state === 'preparing' && <Button variant="primary" busy>{START_LABEL[mode]}</Button>}
@@ -242,7 +248,7 @@ function PlainRecordWidget(props: AskWidgetProps) {
         {rec.state === 'recorded' && (
           <>
             <Button variant="primary" busy={props.busy || upload.uploading} onClick={() => void send()}>Send</Button>
-            <Button variant="secondary" disabled={props.busy || upload.uploading} onClick={() => void (live ? rec.retake() : (rec.reset(), pickFile()))}>Retake</Button>
+            <Button variant="secondary" disabled={props.busy || upload.uploading} onClick={() => void (live ? rec.retake() : pickFile())}>Retake</Button>
           </>
         )}
       </div>

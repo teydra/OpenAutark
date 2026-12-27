@@ -17,7 +17,7 @@ import { APP_KEY, COPY_VERSION, keepDeviceCopy, restoreDeviceCopy, type AppCopy,
 import { keepPhoneStore } from '../../../src/ui/pwa/install.ts';
 import { readLocal } from '../../../src/ui/lib/local-store.ts';
 import { rpc } from '../../../src/ui/lib/rpc.ts';
-import { session } from '../../../src/ui/lib/session.ts';
+import { negotiated, session } from '../../../src/ui/lib/session.ts';
 import { allAgents, cachedAt, conversationMap, conversations, forgetChat, loadMessages, loadOlder, loaded, markRead, messages, messagesFor, putMessage, settings } from '../../../src/ui/lib/store.ts';
 import { dropTask, taskViews } from '../../../src/ui/lib/task-map.ts';
 import { oldRemoved, removeOldLines } from '../../../src/runtime/chat/old-lines.ts';
@@ -67,12 +67,12 @@ function blank(): void {
 }
 
 /** Inside a phone app, with every call to a PC recorded (and refused: none may be needed). */
-function asPhone(t: TestContext): string[] {
-  const calls: string[] = [];
-  blank();
-  readLocal(true);
-  t.mock.method(rpc, 'call', async (method: string, params?: unknown) => { calls.push(`${method} ${JSON.stringify(params ?? null)}`); throw new Error('no call here'); });
-  t.after(() => { readLocal(false); blank(); });
+function asPhone(t: TestContext) {
+  const calls: Array<[string, unknown]> = [];
+  blank(); readLocal(true);
+  negotiated.value = session.value = { kind: 'device', device: 'dev_phone', secure: true, allowedMethods: ['chats.markRead'], chatRefs: true };
+  t.mock.method(rpc, 'call', async (method: string, params?: unknown) => { calls.push([method, params]); throw new Error('no call here'); });
+  t.after(() => { negotiated.value = null; readLocal(false); blank(); });
   return calls;
 }
 
@@ -131,7 +131,8 @@ test('the page reads its store: the chat with its summary, its lines in order, t
   // Reading it: one call, naming the newest line by its id; the PC's read mark comes back as a unit and clears the count.
   await markRead(chat.id).catch(() => undefined);
   const newest = lines(chat.id).at(-1)!;
-  assert.deepEqual(calls, [`chats.markRead ${JSON.stringify({ id: chat.id, messageId: newest.id })}`], 'no call loads anything – the one call is the action');
+  assert.ok(shown.chatRef);
+  assert.deepEqual(calls, [['chats.markRead', { id: chat.id, chatRef: shown.chatRef, messageId: newest.id }]], 'no call loads anything – the one call is the action');
   a.h.chats.markRead(chat.id, 'human', a.h.chats.message(newest.id)!.seq);
   await settle();
   assert.equal(conversationMap.peek().get(chat.id)?.unread, 0, 'the read mark arrived as a unit');
@@ -283,7 +284,7 @@ test('what the PC removed as old meanwhile goes on the phone too, from the page 
   assert.equal((backend.data.get('units.pos') as { retry?: unknown }).retry, undefined, 'and a line without its row is not asked for again and again');
   const told: Array<{ gone: number; shown: number }> = [];
   const stop = units.onChange((changes) => told.push({ gone: changes.filter((one) => one.k === 'messages' && one.s === null).length, shown: lines(chat.id).length }));
-  for (const one of oldRemoved(a.h.db)) await page.dropOld(one.conversationId, one.before);
+  for (const one of oldRemoved(a.h.db)) await page.dropOld(one.conversationId, one.before, one.chatRef);
   stop();
   assert.deepEqual(told, [{ gone: 4, shown: left.length + 4 }], 'whoever keeps something of a line hears of all at once, while the page still has them');
   assert.deepEqual(lines(chat.id).map((line) => line.body), left);
@@ -409,7 +410,7 @@ test('a reload shows everything from the store at once, without a call; the one 
   assert.equal(forgot, 1);
   assert.equal([...backend.data.keys()].filter((key) => key.startsWith('unit:') || key === 'units.pos').length, 0, 'the rows and the position are gone with the copy');
   rpc.refused.value = null;
-  assert.equal(APP_KEY, 'offline');
+  assert.equal(APP_KEY, 'offline-bound-v2');
 });
 
 // 16.12.2026 (research 34, A): the rows a broken page saved were never told to the page, and the retry skips them as held.

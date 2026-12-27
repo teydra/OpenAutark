@@ -15,7 +15,7 @@ import type { ConversationSummary } from '../../../src/shared/model/chat.ts';
 import { isAndroidApp } from '../../../src/ui/pwa/native.ts';
 import { EDGE_PX, OWNS_SIDEWAYS, SWIPED_MESSAGE, chatSwipe, swipeTurn } from '../../../src/ui/workspace/phone-swipe.ts';
 import { readFileSync } from 'node:fs';
-import { incomingWords, phoneDot, PHONE_IN_USE_MS } from '../../../src/ui/settings/connect-text.ts';
+import { acceptDeviceLine, incomingWords, phoneDot, PHONE_IN_USE_MS } from '../../../src/ui/settings/connect-text.ts';
 
 const none = { overlay: false, sheet: false, area: false };
 
@@ -473,10 +473,9 @@ test('the Android app is told by its user agent', () => {
 });
 
 test('Settings › Devices: a phone asking to join says it is a phone (identity-sync P5); its dot needs no switch', () => {
-  assert.deepEqual(incomingWords({ kind: 'personal', deviceKind: 'phone', name: 'Pixel 8', user: { n: 1, name: 'Mara' } }), {
-    label: 'Pixel 8 asks to join', hint: 'Phone · as Mara’s device · accept only if it shows this code',
-  });
-  assert.equal(incomingWords({ kind: 'company', deviceKind: 'pc', name: 'Tower' }).hint, 'PC · as a device of the company · accept only if it shows this code');
+  const pixel = { kind: 'personal', deviceKind: 'phone', name: 'Pixel 8', user: { n: 1, name: 'Mara' } } as const;
+  assert.deepEqual(incomingWords(pixel, acceptDeviceLine(pixel)), { label: 'Pixel 8 asks to join', hint: `${acceptDeviceLine(pixel)} · Phone` });
+  assert.match(acceptDeviceLine(pixel), /Pixel 8.*Mara/, 'what Accept does, before the code is typed');
   assert.equal(phoneDot({ lastSeenAt: 1_000 }, 1_000 + PHONE_IN_USE_MS - 1), 'online');
   assert.equal(phoneDot({ lastSeenAt: 1_000 }, 1_000 + PHONE_IN_USE_MS), 'offline');
   assert.equal(phoneDot({}), 'offline');

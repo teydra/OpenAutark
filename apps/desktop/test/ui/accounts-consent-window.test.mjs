@@ -62,7 +62,7 @@ const FAKE = `(() => {
     state.notMine = [{ device: 'mini', name: 'Mini' }];
     upsert({ id: 'acc-key', provider: 'openai', label: 'OpenAI', auth: 'api_key', state: 'ok', priority: 9, enabled: true, detected: false, createdAt: now });
   };
-  Object.defineProperty(window, '__wfConsent', { value: { calls, state, addColleague, addPcs } });
+  Object.defineProperty(window, '__wfConsent', { value: { calls, state, upsert, addColleague, addPcs } });
   const FAKED = new Set(['accounts.list', 'accounts.detect', 'accounts.update', 'accounts.useFound', 'accounts.declineFound', 'accounts.planPc', 'accounts.remove']);
   MessagePort.prototype.postMessage = function (frame, ...rest) {
     const method = frame && typeof frame === 'object' ? frame.method : undefined;
@@ -227,6 +227,18 @@ test('Settings › Models: a found plan login is offered (Use / Not here); On/Of
   await user('Only me').click();
   await page.waitForFunction(() => document.querySelector('#settings-models .account-row.provider-claude .account-share [role="radio"]')?.getAttribute('aria-checked') === 'true');
   assert.deepEqual((await calls()).at(-1), { method: 'accounts.update', params: { id: 'acc-claude', thisPcOnly: true } });
+  // A private sign-in row is not permission to share whichever login the browser eventually returns.
+  const before = await calls();
+  const original = await page.evaluate(() => window.__wfConsent.state.accounts.find((a) => a.id === 'acc-claude'));
+  for (const state of ['needs_login', 'disabled', 'unknown']) {
+    await page.evaluate(({ original, state }) => window.__wfConsent.upsert({ ...original, state, enabled: state !== 'disabled', plan: undefined, limits: undefined }), { original, state });
+    await claude.locator('.state-chip.' + state).waitFor();
+    assert.ok(await user('Everyone').isDisabled(), state);
+  }
+  await page.evaluate((account) => window.__wfConsent.upsert(account), original);
+  await claude.locator('.state-chip.ok, .state-chip.cooling').waitFor();
+  assert.equal(await user('Only me').getAttribute('aria-checked'), 'true');
+  assert.deepEqual(await calls(), before, 'sign-in alone never widens access');
   await user('Everyone').click();
   await page.waitForFunction(() => document.querySelector('#settings-models .account-row.provider-claude .account-share [role="radio"]')?.getAttribute('aria-checked') === 'false');
   assert.deepEqual((await calls()).at(-1), { method: 'accounts.update', params: { id: 'acc-claude', thisPcOnly: false } });

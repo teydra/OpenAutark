@@ -17,14 +17,12 @@
 // named). Never: sends a login, a path or a token, uses a plan without a person's click, or answers a PC that is not proven.
 
 import { createHash } from 'node:crypto';
-import path from 'node:path';
 import type { Account, NotMyPc, ProviderId } from '../../shared/model/providers.ts';
 import { PROVIDER_NAMES } from '../../shared/model/providers.ts';
 import type { Device } from '../../shared/model/devices.ts';
 import { WorkforceError } from '../../shared/errors.ts';
 import { plainLabel } from '../../shared/text/device-label.ts';
 import type { DeviceOffer, HomeOffer, OtherPcs, OwnOffer } from '../accounts/adoption.ts';
-import { homeKey, homesOf } from '../accounts/company-homes.ts';
 import { removedFrom, type RemovedLogin } from '../accounts/removed-logins.ts';
 import { rowsFrom, type RemovedRow } from '../accounts/removed-rows.ts';
 import { disown, PC_WORD as WORD } from '../accounts/signer.ts';
@@ -33,9 +31,9 @@ import type { Db } from '../db/database.ts';
 import type { DeviceRecord } from '../devices/repo.ts';
 import type { PeerHandler } from '../devices/rpc-peer.ts';
 import type { Logger } from '../contracts.ts';
-import { companyFolder } from '../root/companies.ts';
-import { companiesOfUser } from '../root/local-users.ts';
 import { KvRepo } from '../store/kv.ts';
+import { offeredNow, stillOffered } from './offer-life.ts';
+import { planCompanies } from './plan-companies.ts';
 import { listedAsOwn, proven, type Here } from './profile-pc.ts';
 
 export interface PlanOffersDeps {
@@ -64,7 +62,6 @@ const TOLD = 'plan-pc.told'; // PC key → the removed plans it knows of
 const ASK_MS = 4000;
 const USE_MS = 30_000;
 const MAX = 50;
-interface Company { label: string; runs(home: string): boolean }
 interface Heard { plans: OwnOffer[] }
 
 /** One address or id without a space, control or invisible character: it stands in a line the person reads, or is compared. */
@@ -95,8 +92,10 @@ export function heardFrom(reply: unknown): Heard {
     if (!provider || !Object.hasOwn(PROVIDER_NAMES, provider) || !key?.startsWith(`${provider}:`)) continue;
     const email = plain(plan.email, ADDRESS);
     const who = plain(plan.who, WHOSE);
+    const after = plan.resumedAfter;
     const company = plainLabel(short(plan.company, 80) ?? '');
     out.push({
+      ...(typeof after === 'number' && Number.isSafeInteger(after) && after > 0 ? { resumedAfter: after } : {}),
       key, provider, where: plan.where === 'this-pc' ? 'this-pc' : 'other-company',
       ...(email ? { email } : {}), ...(who ? { who } : {}), ...(company ? { company } : {}), ...(plan.declined === true ? { declined: true as const } : {}),
     });
@@ -119,7 +118,7 @@ export class PlanOffers implements OtherPcs {
   private kv(): KvRepo { return new KvRepo(this.deps.here().db); }
 
   /** Whether this PC's person is a CEO of this company, or the company knows of none yet. */
-  private forCeo(): boolean {
+  forCeo(): boolean {
     const { numbers } = this.deps.here();
     const ceos = (numbers?.users() ?? []).filter(isCeo);
     const me = numbers?.self()?.user;
@@ -138,26 +137,10 @@ export class PlanOffers implements OtherPcs {
     return !!pc && proven(here, 'pc', pc.pub);
   }
 
-  /** This user's other companies here with the homes their plans run in: a plan that only another user's company runs is
-   * offered without a name (a company that changed users keeps its old homes). */
-  private companies(): Company[] {
-    const { app } = this.deps.here();
-    return companiesOfUser(app).flatMap((entry) => {
-      const dir = entry.current ? undefined : companyFolder(app, entry.id);
-      if (!dir) return [];
-      const at = homeKey(dir);
-      let homes = new Set<string>();
-      using leases = new DisposableStack();
-      try { homes = homesOf(dir, leases); } catch { /* it names nothing then */ }
-      // a home inside the company's folder is from before the one logins folder
-      return [{ label: entry.label, runs: (home: string) => homes.has(home) || home.startsWith(at + path.sep) }];
-    });
-  }
-
   /** What such a PC is offered, each named by a company of this user here that runs it. */
   private offersFor(plans: HomeOffer[]): OwnOffer[] {
     if (!plans.length) return [];
-    const list = this.companies();
+    const list = planCompanies(this.deps.here().app);
     return plans.map(({ homes, company: _, ...plan }) => {
       const runs = plan.where === 'other-company' ? list.find((company) => homes.some((home) => company.runs(home))) : undefined;
       return { ...plan, ...(runs ? { company: runs.label } : {}) };
@@ -169,14 +152,14 @@ export class PlanOffers implements OtherPcs {
     if (!listedAsOwn(this.deps.here(), this.deps.device(from))) return deny();
     const mine = (): boolean => this.forCeo() && this.isMine(from);
     if (!mine()) return { plans: [] };
-    const all = await this.deps.own();
+    const all = offeredNow(this.deps.here().app, await this.deps.own(), this.deps.removed());
     return { plans: mine() ? this.offersFor(all).slice(0, MAX) : [] }; // asked again: it may have gone meanwhile
   }
 
   /** plans.use: this person's click at their other PC, for a login of this PC that it offers that one, or did a moment ago. Only the account's id goes back. */
   private async useHere(from: string, { key, everyone }: { key?: unknown; everyone?: unknown }): Promise<{ id: string }> {
     if (typeof key !== 'string' || key.length > 200 || !this.isMine(from)) return deny();
-    const all = await this.deps.own();
+    const all = offeredNow(this.deps.here().app, await this.deps.own(), this.deps.removed());
     this.open();
     if (!this.isMine(from)) return deny(); // asked again: that may have changed meanwhile
     const click = `${from} ${key}`;
@@ -271,8 +254,9 @@ export class PlanOffers implements OtherPcs {
   list(): DeviceOffer[] {
     if (!this.forCeo()) return [];
     const kv = this.kv();
+    const removed = this.deps.removed();
     return this.pcs().sort((a, b) => Number(b.on) - Number(a.on))
-      .flatMap((pc) => (kv.get<Heard>(HEARD, pc.pub)?.plans ?? []).map((plan) => ({ ...plan, device: pc.id, name: pc.name, on: pc.on })));
+      .flatMap((pc) => stillOffered(kv.get<Heard>(HEARD, pc.pub)?.plans ?? [], removed).map((plan) => ({ ...plan, device: pc.id, name: pc.name, on: pc.on })));
   }
 
   /** "Use" of another PC's offer: made there; the id its row has here once it arrived. */

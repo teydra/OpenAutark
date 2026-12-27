@@ -75,10 +75,15 @@ public final class PhoneConnection {
         public final List<Pc> pcs;
         /** P5: the certificate, row and company (Membership); null for a phone paired before until it re-enrolled (Enrol). */
         public final Membership company;
+        /** The fingerprint of the device that answered this pairing and proved its key; null for everything stored or that came another way. */
+        public final String answered;
 
         public Paired(String relay, String seed, String deviceId, List<Pc> pcs) { this(relay, seed, deviceId, pcs, null); }
 
-        public Paired(String relay, String seed, String deviceId, List<Pc> pcs, Membership company) { // identity-sync P8: no token – the link names the phone
+        public Paired(String relay, String seed, String deviceId, List<Pc> pcs, Membership company) { this(relay, seed, deviceId, pcs, company, null); }
+
+        public Paired(String relay, String seed, String deviceId, List<Pc> pcs, Membership company, String answered) { // identity-sync P8: no token – the link names the phone
+            this.answered = answered;
             this.relay = relay; this.seed = seed; this.deviceId = deviceId;
             this.pcs = Collections.unmodifiableList(new ArrayList<>(pcs));
             this.company = company;
@@ -107,8 +112,15 @@ public final class PhoneConnection {
         default void log(String line) {}
     }
 
-    /** Shows the code while a person compares it on a device of the company; `joining`: "Joining Teydra Lab as Ana's device". */
-    public interface Codes { void code(String code, String pcName, String joining); }
+    /** Shows the code while a person decides on a device of the company; `joining`: "Joining Teydra Lab as Ana's device". */
+    public interface Codes {
+        /** An older device shows the same four digits, and the person accepts there. */
+        void code(String code, String pcName, String joining);
+        /** The person types this code on `pcName`: four digits, or eight after nine typed ones. For the screen, never for a log. */
+        default void type(String code, String pcName, String joining) { code(code, pcName, joining); }
+        /** Nine digits alone named the company and the device is an older one: the person types the four digits the other device shows into `check`, then code() follows. Returns at once. */
+        default void check(CodeCheck check) throws IOException { throw new IOException("Nine digits alone need a person who compares the code. Use the QR code or its link."); }
+    }
 
     /** A pairing in progress; cancel() ends it (the PC hears it). */
     public static final class Pairing {
@@ -120,6 +132,8 @@ public final class PhoneConnection {
         volatile java.util.function.Function<String, Map<String, Object>> back;
         /** This phone was in the company as `gone` until its delete at `at`: a PC of the same person lets it in again without an Accept. */
         public void comesBack(Paired gone, long at) { back = (pub) -> Proofs.back(gone, at, pub); }
+        /** Milliseconds that go on while the phone sleeps, for how long the code is good: the app hands in Android's (this package runs without Android too). */
+        public volatile java.util.function.LongSupplier clock = () -> System.nanoTime() / 1_000_000;
         /** It failed because no device of the company is online. */
         public volatile boolean nobody;
         /** Runs on the pairing's thread when the code is a Company ID: the person picks the account that joins, then choose(). Null: no account is named. */
@@ -129,16 +143,19 @@ public final class PhoneConnection {
         volatile boolean cancelled;
         volatile RelayLink link;
         volatile RemotePair exchange;
+        volatile CodeCheck check;
         /** The account's name; created: a new one, so it must not be someone's the company already has. */
         public void choose(String name, boolean created) { fresh = created; account.complete(name); }
         /** Waits for choose(); null once cancelled. */
-        String account() { whoJoins.run(); return account.join(); }
+        String account() { if (!account.isDone()) whoJoins.run(); return account.join(); }
         /** The 3 s the cancel waits for its answer and a little more: then the link ends, also one that takes no byte. */
         private static final long END_MS = 3_500;
         /** Returns at once; the other device hears it on a thread of its own. */
         public void cancel() {
             cancelled = true;
             account.complete(null);
+            CodeCheck open = check;
+            if (open != null) open.end();
             RelayLink.LATER.schedule(() -> { RelayLink current = link; if (current != null) current.kill(); }, END_MS, java.util.concurrent.TimeUnit.MILLISECONDS);
             new Thread(this::end, "autark-pair-cancel").start();
         }
@@ -162,7 +179,7 @@ public final class PhoneConnection {
                 front ? com.teydralab.autark.android.phoneuse.Again.FRONT : com.teydralab.autark.android.phoneuse.Again.LINK);
     }
 
-    /** Pairs a new phone key with the company `code` names (a Company ID or My ID): the code shows through `codes`, then a person accepts on a device of the company. */
+    /** Pairs a new phone key with the company `code` names (PairTarget: a Company ID or My ID, with the company's key where it is known): the code shows through `codes`, then a person accepts on a device of the company. */
     public static Paired pair(String relay, String code, String name, Pairing pairing, Codes codes) throws IOException {
         return PhonePairing.pair(relay, code, name, pairing, codes);
     }
@@ -234,7 +251,7 @@ public final class PhoneConnection {
 
     /** Opens the local entrance on 127.0.0.1:`port` with the app's own interface `ui` and starts connecting; returns its origin. */
     public String start(int port, String gate, UiFiles ui) throws IOException {
-        entrance = new Entrance(port, gate, ui);
+        entrance = new Entrance(port, gate, ui, mark());
         start();
         return entrance.origin();
     }
@@ -760,7 +777,7 @@ public final class PhoneConnection {
             @Override public void presence(boolean online) { if (online) links.cameOnline(); nudge(); }
             @Override public void down(String reason) {
                 long at = upAt[0];
-                status.log("meeting-server link ended " + (at > 0 ? (System.currentTimeMillis() - at) + " ms after it registered" : "before it registered") + ": " + reason);
+                status.log("meeting-server link ended " + (at > 0 ? (System.currentTimeMillis() - at) + " ms after it registered" : "before it registered") + ": " + Ended.kind(reason));
                 nudge();
             }
             @Override public void limit(long at) { sawLimit(at); }
@@ -993,5 +1010,13 @@ public final class PhoneConnection {
 
     /** This phone's own fingerprint. */
     public String self() { return Crypto.fingerprint(Crypto.ed25519Public(seed)); }
+
+    /** The mark of this pairing for the page (24.12.2026, UiFiles): every pairing makes a new device key, so another pairing has
+     *  another mark. One way from the key's public half under a name of its own – no name, no fingerprint, no key can be read from it. */
+    String mark() { return mark(Crypto.ed25519Public(seed)); }
+
+    static String mark(byte[] devicePublic) {
+        return Crypto.hex(Crypto.sha256(Crypto.utf8("autark-pairing|" + Crypto.b64url(devicePublic)))).substring(0, 32);
+    }
 
 }

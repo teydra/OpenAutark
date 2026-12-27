@@ -53,7 +53,7 @@ test('the Plus menu greys nothing out: Task is always there and fills "/task " i
   const composer = read('chat/Composer.tsx');
   assert.doesNotMatch(composer, /canMakeTask/);
   assert.match(composer, /if \(!body\) composerFill\.value = \{ conversationId: chat\.id, text: '\/task ' \}/);
-  assert.match(composer, /level, setLevel: \(next: SendLevel\) => updateDraft\(chat\.id, \{ level: next \}\)/);
+  assert.match(composer, /level, setLevel: \(next: SendLevel\) => \{ if \(sameAuthor\(\)\) updateDraft\(chat\.id, \{ level: next \}\)/);
 });
 
 test('Plus › Secret is the composer\'s secret mode above the text, no dialog', () => {
@@ -89,14 +89,14 @@ test('F23: Plus offers Photos & videos, Record audio and Record video; Take phot
   assert.match(composer, /accept: 'image\/\*,video\/\*'/, 'Photos & videos takes both');
   assert.match(composer, /\{record\.bar\}\n\s+\{replyTo/, 'the bar sits in the slot above the text');
   assert.match(composer, /\.\.\.record\.actions,/);
-  assert.match(composer, /disabled=\{!sendable \|\| sending \|\| record\.held\}/, 'Send waits while a take records, attaches or waits');
-  assert.match(composer, /if \(preparingSend\.current \|\| record\.held\) return;/, 'Send does nothing during preparation or while a take of the RecordBar is held (a dictation is settled, voice.ts settleTake)');
+  assert.match(composer, /disabled=\{!sendable \|\| sending \|\| record\.held \|\| !key\}/, 'Send waits while a take records, attaches or waits, and while nobody is known to send as');
+  assert.match(composer, /if \(!sameAuthor\(\) \|\| preparingSend\.current \|\| record\.held\) return;/, 'Send does nothing for another author, during preparation or while a take of the RecordBar is held (a dictation is settled, voice.ts settleTake)');
   assert.match(read('../main/files-pick.ts'), /images: \{ name: 'Photos & videos', extensions: \[[^\]]*'png'[^\]]*'mp4'[^\]]*\] \}/, 'the desktop dialog lists videos too');
 });
 
 test('F23: the RecordBar is one row of fixed cells; audio records at once, a fresh take attaches at once, a waiting one on Attach', () => {
   const bar = read('chat/composer/RecordBar.tsx');
-  assert.match(bar, /if \(mode === 'audio' && rec\.state === 'ready'\) rec\.start\(\);/);
+  assert.match(bar, /if \(here\(\) && mode === 'audio' && rec\.state === 'ready'\) rec\.start\(\);/);
   assert.match(bar, /if \(rec\.take && fresh\.current\) \{ fresh\.current = false; void attach\(\); \}/);
   assert.match(bar, /if \(rec\.resumable && !fresh\.current\) rec\.resume\(\);/, 'an unsent take comes back as the take');
   assert.match(bar, /confirm\(\{ title: 'Discard recording\?'/, '× asks while a take is at stake');

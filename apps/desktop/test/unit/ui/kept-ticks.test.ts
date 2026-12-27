@@ -56,16 +56,19 @@ function transaction() {
   });
   return tx;
 }
+/** The device's storage as one page reaches it: a page keeps its connection open (pwa/idb.ts), a page opened again makes its own. */
+const storage = () => ({ open: () => { const request: Request = { result: { transaction, close: () => undefined } }; void opens.then(() => request.onsuccess?.()); return request; } });
 Object.assign(globalThis, {
   document: tinyDocument,
   IDBKeyRange: { bound: (from: string, to: string): Range => ({ from, to }) },
-  indexedDB: { open: () => { const request: Request = { result: { transaction, close: () => undefined } }; void opens.then(() => request.onsuccess?.()); return request; } },
+  indexedDB: storage(),
 });
 options.requestAnimationFrame = (run: () => void) => { setTimeout(run, 0); };
 
 const { rpc } = await import('../../../src/ui/lib/rpc.ts');
 const { session } = await import('../../../src/ui/lib/session.ts');
-const { dropMessage, forgetChat } = await import('../../../src/ui/lib/chat-lines.ts');
+const { dropMessage, forgetChat, messagesFor } = await import('../../../src/ui/lib/chat-lines.ts');
+const { removeChat, upsertChat } = await import('../../../src/ui/lib/store.ts');
 const { CHATS_KEEP, LINES_KEEP, READ_WAIT_MS, TICK_AGE_MS, forgetTicks, keepTicks, keptTick, readTicks, ticksRead, useTickStore } = await import('../../../src/ui/lib/kept-ticks.ts');
 const { useLineTicks } = await import('../../../src/ui/chat/line-receipts.ts');
 const { idbCopyStore, restoreDeviceCopy } = await import('../../../src/ui/pwa/device-copy.ts');
@@ -95,7 +98,7 @@ const settle = async () => {
 };
 const openedPages: Array<() => void> = [];
 /** The page is gone and comes back: nothing of its memory is left, the device's storage is. */
-function pageAgain(): void { for (const close of openedPages.splice(0)) close(); useTickStore(); void readTicks(); }
+function pageAgain(): void { for (const close of openedPages.splice(0)) close(); Object.assign(globalThis, { indexedDB: storage() }); useTickStore(); void readTicks(); }
 
 /** Opens the chat: every draw's ticks of each line, in order. */
 function openChat(lines: Message[] = [line()], members: Member[] = [member('ag_1')], here: (id: string) => boolean = () => false) {
@@ -350,6 +353,27 @@ test('a removed line and a chat that is gone leave nothing behind', async () => 
   dropMessage('ch_1', 'msg_1');
   await settle();
   assert.deepEqual([...disk.keys()], []);
+});
+
+test('the chat list that comes after the open chat was drawn takes no tick; only the chat\'s removal does', async () => {
+  const row = (chatRef: string) => ({ id: 'ch_1', chatRef, members: [] }) as unknown as Parameters<typeof upsertChat>[0];
+  await readTicks();
+  keepTicks('ch_1', [['msg_1', 'seen', 1]]);
+  await settle();
+  pageAgain();
+  await readTicks();
+  messagesFor('ch_1'); // the open chat stands before the list is in
+  try {
+    upsertChat(row('ref:one'), false, 'live');
+    await settle();
+    assert.equal(keptTick('ch_1', 'msg_1'), 'seen', 'the first list after a reload');
+    upsertChat(row('ref:two'), false, 'live');
+    await settle();
+    assert.equal(keptTick('ch_1', 'msg_1'), 'seen', 'a tick belongs to its line, whatever the number names now');
+    assert.deepEqual([...disk.keys()], ['ticks:ch_1']);
+  } finally { removeChat('ch_1', 'ref:two'); }
+  await settle();
+  assert.deepEqual([...disk.keys()], [], 'the chat is gone');
 });
 
 test('full storage breaks nothing: the page still knows it', async () => {

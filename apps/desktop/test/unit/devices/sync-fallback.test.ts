@@ -114,7 +114,7 @@ async function pair(first: Way) {
   const a = await makePc(lan, 'Laptop', 1), b = await makePc(lan, 'Tower', 2);
   for (const [pc, other] of [[a, b], [b, a]] as const) {
     for (const [n, one, name] of [[1, a, 'Laptop'], [2, b, 'Tower']] as const) pc.numbers.know({ list: 'devices', entry: { n, user: 1, kind: 'pc', name, key: one.mesh.selfInfo().pub, commOnly: false, addedAt: 1 } as DeviceEntry });
-    pc.mesh.setMeeting({ addresses: () => [], tunnel: async () => lan.open(pc, other, 'tunnel') });
+    pc.mesh.setMeeting({ tunnel: async () => lan.open(pc, other, 'tunnel') });
   }
   a.down = b.down = first === 'tunnel';
   a.mesh.add(b.mesh.selfInfo(), { side: 'inviter' });

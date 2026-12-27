@@ -46,6 +46,7 @@ import android.annotation.SuppressLint;
 import android.app.Activity;
 import android.app.AlertDialog;
 import android.content.ActivityNotFoundException;
+import android.content.Context;
 import android.content.Intent;
 import android.content.SharedPreferences;
 import android.media.AudioManager;
@@ -192,6 +193,7 @@ public final class MainActivity extends Activity implements PhoneNavigation.Host
         preferences = getSharedPreferences("pairing", MODE_PRIVATE);
         getSharedPreferences("connection", MODE_PRIVATE).edit().clear().apply(); // 0.1.0's https origin is no longer used
         optional(() -> PhoneDownloads.sweep(this)); // cache parts of a process that ended mid-download (review of #67, point 7)
+        optional(() -> tidy(app));
         companies = CompanyLink.companies(this, preferences);
         companies.screen(AgentScreen.sign(this));
         if (com.teydralab.autark.android.person.Parts.ON) myId = new MyIdScreen(this);
@@ -291,6 +293,26 @@ public final class MainActivity extends Activity implements PhoneNavigation.Host
         pendingRoute = null;
         if (route != null) keys.postDelayed(() -> toPage(route, SystemClock.elapsedRealtime()), 2000);
         com.teydralab.autark.android.phoneuse.TestLink.begin(this, () -> { MainActivity here = current; if (here != null) here.finishAndRemoveTask(); });
+    }
+
+    /** Late enough not to share the disk with the first page. */
+    private static final long TIDY_AFTER_MS = 25_000;
+    private static boolean tidied;
+
+    /** 24.12.2026: captures, the bubble's files and unfinished shared files of an ended process go once per process, not only
+     *  when the same thing is used again (OldFiles: only old ones, and none of this process). Main thread. */
+    private static void tidy(Context app) {
+        if (tidied) return;
+        tidied = true;
+        MAIN.postDelayed(() -> {
+            Thread worker = new Thread(() -> {
+                optional(() -> CaptureFiles.sweep(app));
+                optional(() -> com.teydralab.autark.android.phoneuse.BubblePick.sweep(app));
+                optional(() -> com.teydralab.autark.android.phoneuse.SharedFiles.sweep(app));
+            }, "autark-tidy");
+            worker.setPriority(Thread.MIN_PRIORITY);
+            worker.start();
+        }, TIDY_AFTER_MS);
     }
 
     /** A part the screen does without (bar colours, the notification question, the update line): its failure never stops the app. */
@@ -425,6 +447,7 @@ public final class MainActivity extends Activity implements PhoneNavigation.Host
             late.opened(linked, theirs != null ? theirs : CompanyLink.waitingLink(this).take(System.currentTimeMillis()), came);
         }
         if (followed) follow(linked);
+        if (companies.screen() == null) sayIncomplete(intent);
         boolean own = OwnIntent.take(this, intent);
         if (myId != null && own && MyIdNotice.OPEN.equals(intent.getAction())) { myId.page.show(); return true; }
         String route = PhoneRoutes.opened(AppNotices.route(intent), own);
@@ -452,6 +475,14 @@ public final class MainActivity extends Activity implements PhoneNavigation.Host
         if (!testThere) { testRoute = asked; com.teydralab.autark.android.phoneuse.TestLink.log("route to the app's own page: " + route); } // THROWAWAY
         port.opening(route);
         web.evaluateJavascript("location.hash='" + route + "'", null);
+    }
+
+    /** A pair link whose key part is damaged opens nothing; the person hears why, once, as a good link opens once. */
+    private void sayIncomplete(Intent intent) {
+        String incomplete = ConnectionAddress.incomplete(intent.getDataString());
+        if (incomplete == null || !ConnectionAddress.follows(intent == sent, getTaskId(), preferences.getInt(LINK_TASK, -1), companies.size() > 0, false)) return;
+        preferences.edit().putInt(LINK_TASK, getTaskId()).apply();
+        Toast.makeText(this, incomplete, Toast.LENGTH_LONG).show();
     }
 
     static void incomingChanged() { on(MainActivity::showIncomingCall); }
@@ -888,6 +919,9 @@ public final class MainActivity extends Activity implements PhoneNavigation.Host
     static void offers(android.content.Context app, Consumer<CompanyOffers> step) {
         MAIN.post(() -> { MainActivity shown = alive(); step.accept(shown != null ? shown.offers : CompanyOffers.unseen(app)); });
     }
+
+    /** The screen that is open, for a dialog over the page (OfferCode); null: none. Main thread. */
+    static Activity front() { return alive(); }
 
     /** The activity that runs the app now (not the crash report's screen, not a destroyed one), else null. */
     private static MainActivity alive() {
@@ -1506,6 +1540,7 @@ public final class MainActivity extends Activity implements PhoneNavigation.Host
         if (viewless) { paused = false; lookAgain(); return; }
         current = this;
         paused = false;
+        OfferCode.again(alive());
         keys.removeCallbacks(asleep);
         awake.asleep(); // seen by the person from here
         inSight();
@@ -1598,6 +1633,7 @@ public final class MainActivity extends Activity implements PhoneNavigation.Host
         keys.removeCallbacksAndMessages(null);
         if (pairing != null) { pairing.cancel(); pairing = null; } // a recreated activity shows the first level again, or the code that stood there (HELD)
         PhoneUseCard.close();
+        OfferCode.gone(this); // the next screen shows it again
         FeedbackForm.close(this);
         PairScreens.stop();
         if (port != null) port.dispose();

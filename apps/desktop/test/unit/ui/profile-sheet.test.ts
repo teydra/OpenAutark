@@ -30,7 +30,8 @@ const STUBS: Record<string, string> = {
     export const rpc = { call: () => new Promise(() => {}), on: () => () => {}, onOpen: () => () => {}, status: signal('closed') };
     export const errorText = (error) => String(error); export class RpcError extends Error { data = {}; }`,
   'lib/toasts.ts': 'export const toastError = () => {}; export const notices = []; export const pushToast = (toast) => notices.push(toast);',
-  'lib/session.ts': `import { signal } from '@preact/signals'; export const can = () => false; export const canEditOwnerSettings = () => true; export const session = signal(null);`,
+  'lib/session.ts': `import { signal } from '@preact/signals'; export const can = () => false; export const canEditOwnerSettings = () => true; export const session = signal(null);
+    export const negotiated = signal(null); export const sessionConfirmed = () => false; export const sessionConnection = () => 0;`,
   'lib/limits.ts': `const none = () => undefined; export const countdown = () => ''; export const fiveHourOf = none; export const leftOf = none; export const NO_RESET = ''; export const planReset = none;
     export const nextCredit = none; export const quotaLabel = none; export const resetCount = none; export const resetsAvailableText = () => '';
     export const shortWait = () => ''; export const windowLabel = (name) => name;`,
@@ -391,6 +392,22 @@ test('Connect to an existing company asks for the other side\'s code and looks f
       ? { start: 'join', code: '482913076', profileId: 'other' } : { start: 'join', code: '482913076', name: 'Robin' }]]);
     assert.equal(it.closed(), 1);
   }
+});
+
+test('Connect to an existing company: a link that names the company goes on whole; one that is cut asks for the QR code again', async () => {
+  const it = connectForm(() => Promise.resolve({ ok: true }));
+  const key = 'A'.repeat(43);
+  it.type(it.user, 'Robin');
+  it.type(it.code, `https://openautark.com/pair/#${key.slice(9)}#482913076`);
+  assert.match(it.form.textContent, /This link is not complete\. Scan the QR code again\./);
+  it.fire(it.form, 'submit');
+  await settle(5);
+  assert.deepEqual(it.made(), []);
+  const link = `https://openautark.com/pair/#${key}#482913076`;
+  it.type(it.code, link);
+  it.fire(it.form, 'submit');
+  await settle(5);
+  assert.deepEqual(it.made(), [['remote.find', { code: link }], ['profiles.createCompany', { start: 'join', code: link, name: 'Robin' }]]);
 });
 
 test('Connect to an existing company: nobody answers the code – the reason shows, the code stays, nothing is made here', async () => {

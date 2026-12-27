@@ -3,11 +3,11 @@
 // A rule writes it from what others measured, never an AI and never a stranger's sentence: the text goes into every agent's
 // prompt, so nothing but our own words, model names, ranks and dollars gets into it.
 //   role      – how close its overall score is to the best model anyone can buy (ROLES)
-//   input     – what its API takes beside text (pictures, files, sound)
 //   strong at – where people's blind votes rank it among the best five: Design Arena (animation, 3D, games, apps, documents, …)
 //               and Arena's categories (writing, law, …); weaker at – where it ranks far below its own usual place
 //   price     – an equal model at a much lower list price, or very cheap for how good it is; what a task cost in a test goes
 //               before the list price, as a model with cheap tokens can need many of them
+//   What it takes beside text is not said here: that depends on the route its turn runs on (runtime/models/hears.ts).
 //   version   – a newer version takes an older one's place once tests have rated it and it is not weaker; until then the
 //               text only names it
 // Owns: the texts and their rules. Never: fetches (sources.mts), scores (table.mts), or writes the feed (generate.mts).
@@ -56,7 +56,7 @@ const LEAST_RANKED = 20;
 const STRONG = { place: 5, share: 0.2 };
 /** Areas named in one text, strong and weak, fewer from step to step where it gets too long; the strong ones left out are counted. */
 interface Named { strong: number; weak: number }
-const NAMED: readonly Named[] = [[5, 2], [4, 2], [3, 2], [2, 2], [2, 1], [1, 1]].map(([strong, weak]) => ({ strong, weak }));
+const NAMED: readonly Named[] = [[3, 2], [2, 2], [2, 1], [1, 1]].map(([strong, weak]) => ({ strong, weak }));
 /** Weaker: in the lower part of a board (share of its length), and this far below the model's usual place, known from as many boards. */
 const WEAK = { place: 0.4, below: 0.3, boards: 4 };
 /** At this share of the other list price a model counts as much cheaper. */
@@ -168,12 +168,11 @@ export function aboutTexts(input: { rows: readonly Row[]; listed: readonly Liste
     const at = (effort?: Effort) => (effort ? ` at ${effort}` : '');
     return `low list price, but a task${at(dearer.effort)} cost ${dearer.ratio.toFixed(1)}× as much as with ${dearer.name}${dearer.than === dearer.effort ? '' : at(dearer.than)} (${SOURCES[dearer.test].name})`;
   };
-  const inputOf = ({ entry }: Known) => (entry ? (entry.inputs.length ? `multimodal (${entry.inputs.join(', ')})` : 'text only') : undefined);
   const textOf = (own: Known): string | undefined => {
     const [newest] = newerOf(own), next = successor(own), { row } = own;
     if (!row) { // a new version no test of the table knows yet: the votes on it, and the version before it by name
       const [before] = olderRows(own);
-      return newest || !before ? undefined : fitted((most) => ['no test of the table has rated it yet', inputOf(own), `${before.name} before it: ${roleOf(before)}`, ...placed(own, most)]);
+      return newest || !before ? undefined : fitted((most) => ['no test of the table has rated it yet', `${before.name} before it: ${roleOf(before)}`, ...placed(own, most)]);
     }
     if (next) {
       const was = costOf(own), is = costOf(next);
@@ -181,7 +180,7 @@ export function aboutTexts(input: { rows: readonly Row[]; listed: readonly Liste
     }
     const newerIs = (other: Known) => (!other.row ? 'not tested yet' : other.row.sources.length < LEAST_TESTS ? ONE_TEST : measuredOf(other) <= measuredOf(own) - CLOSE ? 'rated lower so far' : 'about as good');
     const newer = newest ? `newer: ${newest.name}, ${newerIs(newest)}` : undefined;
-    const facts = [roleOf(own), newer, inputOf(own), valueOf({ ...own, row })];
+    const facts = [roleOf(own), newer, valueOf({ ...own, row })];
     return fitted((most) => [...facts, ...placed(own, most, wordsOf(own) === ROLES.at(-1)!.words ? 'but ' : '')]);
   };
   return Object.fromEntries(known.flatMap((own): Array<[string, string]> => {

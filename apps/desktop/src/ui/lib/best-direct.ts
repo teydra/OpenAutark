@@ -40,11 +40,13 @@ export function contextHere({ fast, chatId, typed, from }: HeardTake): RetakeCon
 }
 
 /** The take's better words from the phone's own call; undefined: this device has no such way, or none came. */
-export async function bestHere(blob: Blob, take: HeardTake, ask: AskBest | undefined = directBest()): Promise<MarkedText | undefined> {
+export async function bestHere(blob: Blob, take: HeardTake, ask: AskBest | undefined = directBest(), allowed?: () => boolean): Promise<MarkedText | undefined> {
   if (!ask || settings.peek()?.voice?.retake === 'off') return undefined;
   const context = contextHere(take);
   const prompt = retakePrompt(context);
-  const answer = blob.size > DIRECT_MAX_BYTES ? await askPieces(ask, blob, prompt, take.fast) : await ask(blob, prompt);
+  // A long recording crosses an await before every piece, then again while the port reads it.
+  const hear: AskBest = (piece, say) => allowed && !allowed() ? Promise.resolve(undefined) : ask(piece, say, allowed);
+  const answer = blob.size > DIRECT_MAX_BYTES ? await askPieces(hear, blob, prompt, take.fast) : await hear(blob, prompt);
   return answer ? betterText(answer, context) : undefined;
 }
 

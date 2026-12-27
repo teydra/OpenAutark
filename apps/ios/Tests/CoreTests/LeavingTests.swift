@@ -273,13 +273,13 @@ final class LeavingTests: XCTestCase {
         XCTAssertNil(store.get("leaving"))
     }
 
-    /// Joined again the way the app joins: by the code, with a decision on the PC.
+    /// Joined again the way the app joins: by a link, with a decision on the PC.
     private func joinAgain(_ w: World) throws -> Paired {
         let codes = Locked(0), done = Future<Paired>()
         spawn("pair-test") {
             do {
-                done.complete(try PhonePairing.pair(relay: "wss://relay.test/autark", code: w.company.companyId, name: "iPhone", pairing: Pairing(), connector: w.relay,
-                                                    codes: { _, _, _ in codes.with { $0 += 1 } }))
+                done.complete(try PhonePairing.pair(relay: "wss://relay.test/autark", code: w.company.companyId, company: w.company.pub, name: "iPhone", pairing: Pairing(), connector: w.relay,
+                                                    codes: { _, _, _, _ in codes.with { $0 += 1 } }))
             } catch { done.fail(error) }
         }
         eventually(5, "code shown") { codes.value > 0 }
@@ -311,6 +311,17 @@ final class LeavingTests: XCTestCase {
         let leaving = gone(w, store)
         XCTAssertEqual(leaving.joined(paired(other, seed: Bytes(repeating: 0x0a, count: 32))), [])
         XCTAssertEqual(leaving.wishes.count, 1)
+    }
+
+    func testAWishFromBeforeCompaniesHadAKeyGoesByThePcThatAnswered() {
+        let w = World(pcSeed: pcSeed), store = MemoryStore(), it = paired(w), new = paired(w, seed: Bytes(repeating: 0x0a, count: 32))
+        let leaving = gone(w, store, Paired(relay: it.relay, seed: it.seed, deviceId: it.deviceId, pcs: it.pcs))
+        func joined(by: String?) -> Paired { Paired(relay: new.relay, seed: new.seed, deviceId: new.deviceId, pcs: new.pcs, company: new.company, by: by) }
+        XCTAssertEqual(leaving.joined(joined(by: w.laptop.fingerprint)), [], "a PC the grant only lists proves nothing")
+        XCTAssertEqual(leaving.joined(joined(by: nil)), [])
+        XCTAssertEqual(leaving.wishes.count, 1)
+        XCTAssertEqual(leaving.joined(joined(by: w.pc.fingerprint)), [key(phoneSeed)])
+        XCTAssertEqual(leaving.wishes.count, 0)
     }
 
     func testAnOlderPcRefusesTheTimeAndTheWishStaysUntilItIsUpdated() {
@@ -358,7 +369,7 @@ final class LeavingTests: XCTestCase {
         func closed() {}
     }
 
-    func testAPcThatRemovedThisPhoneEndsTheWishAfterThreeRefusalsHoursApart() {
+    func testAWishEveryPcTurnedAwayRestsForADayAndIsKept() {
         let w = World(pcSeed: pcSeed), store = MemoryStore(), refusers = Locked([Refuser]())
         let leaving = gone(w, store)
         w.pc.onPeer = { peer, _ in
@@ -378,15 +389,40 @@ final class LeavingTests: XCTestCase {
         XCTAssertFalse(leaving.turnedAway(key(phoneSeed), by: w.pc.fingerprint, now: start))
         XCTAssertFalse(Leaving(store: store).turnedAway(key(phoneSeed), by: w.pc.fingerprint, now: start + Leaving.refusalApartMs - 1), "too soon after the last")
         XCTAssertTrue(Leaving(store: store).turnedAway(key(phoneSeed), by: w.pc.fingerprint, now: start + Leaving.refusalApartMs), "the third")
+        let rested = Leaving(store: store), third = start + Leaving.refusalApartMs
+        XCTAssertEqual(rested.wishes.count, 1, "a wish goes when a PC took it, never because one turned the phone away")
+        XCTAssertTrue(rested.rests(key(phoneSeed), now: third + Leaving.restMs - 1))
+        XCTAssertFalse(rested.rests(key(phoneSeed), now: third + Leaving.restMs), "then it is told again")
+        XCTAssertTrue(rested.turnedAway(key(phoneSeed), by: w.pc.fingerprint, now: third + Leaving.restMs), "and rests again when turned away again")
     }
 
-    func testOnePcsRefusalsNeverEndAWishWhileAnotherPcIsKnown() {
+    func testARestingWishMakesNoConnectionAndIsToldTheDayAfter() {
+        for passed in [0, Leaving.restMs] { // since the third refusal
+            let w = World(pcSeed: pcSeed), store = MemoryStore(), leaving = gone(w, store), last = Clock.nowMs() - passed
+            takesIt(w.pc)
+            w.relay.addPc(w.pc)
+            for n in 0..<3 { XCTAssertEqual(leaving.turnedAway(key(phoneSeed), by: w.pc.fingerprint, now: last - Int64(2 - n) * Leaving.refusalApartMs), n == 2) }
+            let teller = LeaveTeller(leaving: leaving, connector: w.relay)
+            defer { teller.stop(key(phoneSeed)) }
+            teller.tryNow()
+            if passed == 0 {
+                Thread.sleep(forTimeInterval: 0.5)
+                XCTAssertEqual(w.relay.connects, 0)
+                XCTAssertEqual(leaving.wishes.count, 1)
+            } else {
+                eventually(10, "told") { leaving.wishes.isEmpty }
+                XCTAssertEqual(leaves(w).map { $0["at"] as? Double }, [Double(wished)])
+            }
+        }
+    }
+
+    func testOnePcsRefusalsNeverRestAWishWhileAnotherPcIsKnown() {
         let w = World(pcSeed: pcSeed), store = MemoryStore(), it = paired(w)
         let leaving = gone(w, store, it.withPcs(Paired.pcsOf([w.pc.attachRow, w.laptop.attachRow] as [Any])))
         let start = Clock.nowMs(), own = key(phoneSeed)
         for n in 0..<5 { XCTAssertFalse(leaving.turnedAway(own, by: w.pc.fingerprint, now: start + Int64(n) * Leaving.refusalApartMs), "the laptop has not said it") }
         for n in 0..<5 { XCTAssertFalse(leaving.turnedAway(own, by: "someone else", now: start + Int64(n) * Leaving.refusalApartMs)) }
-        for n in 0..<3 { XCTAssertEqual(leaving.turnedAway(own, by: w.laptop.fingerprint, now: start + Int64(n) * Leaving.refusalApartMs), n == 2) }
+        for n in 0..<3 { XCTAssertEqual(leaving.turnedAway(own, by: w.laptop.fingerprint, now: start + Int64(5 + n) * Leaving.refusalApartMs), n == 2) }
     }
 
     func testAWishNoPcTookInAYearEnds() {

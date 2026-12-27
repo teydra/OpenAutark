@@ -35,6 +35,7 @@ import { fromMain } from './security.ts'; // 16.11.2026: system.prepareRestart a
 import { actingAs, actorOf, readSecurityChanges } from '../../settings/security-log.ts'; // 16.11.2026: Settings › Security's change log
 import { topicsOf } from '../scopes.ts';
 import { actorOf as callerOf, mayHear, personOf, stillHere, topicLimit } from '../actor.ts';
+import { checkChatTarget } from '../chat-target.ts';
 import { personSettings, personSystemInfo } from '../../people/perspective.ts';
 import type { HandlerContext, HandlerTable } from '../table.ts';
 import { settingsReply } from '../settings-reply.ts';
@@ -146,26 +147,31 @@ function rootInfo(services: RuntimeServices): RootInfo {
   return { path: services.paths.data, workspace: services.paths.workspace, readme: path.join(services.paths.data, ROOT_README), ...(notice ? { notices: [notice] } : {}) };
 }
 
-type UiState = { drafts: Record<string, string>; secretDrafts?: Record<string, string[]>; draftFiles?: Record<string, Attachment[]>; lastConversationId?: string };
+type UiState = { drafts: Record<string, string>; draftRefs: Record<string, string>; secretDrafts?: Record<string, string[]>; draftFiles?: Record<string, Attachment[]>; lastConversationId?: string };
 
-function uiState(ctx: HandlerContext): UiState {
+function uiState(ctx: HandlerContext, boundDrafts: boolean): UiState {
   const { db } = ctx.services;
   const drafts: Record<string, string> = {};
-  const rows = db.all<{ conversation_id: string; text: string; secret_ids: string; attachments: string }>(
-    `SELECT d.conversation_id, d.text, d.secret_ids, d.attachments FROM drafts d JOIN conversations c ON c.id = d.conversation_id
-     WHERE c.archived_at IS NULL AND (d.text != '' OR d.secret_ids != '[]' OR d.attachments != '[]') ORDER BY d.updated_at DESC LIMIT 500`,
+  const draftRefs: Record<string, string> = {};
+  const rows = db.all<{ conversation_id: string; chat_ref: string | null; text: string; secret_ids: string; attachments: string }>(
+    `SELECT d.conversation_id, d.chat_ref, d.text, d.secret_ids, d.attachments FROM drafts d JOIN conversations c ON c.id = d.conversation_id
+     WHERE c.archived_at IS NULL AND (d.chat_ref IS NULL OR d.chat_ref = c.chat_ref)
+       AND (d.text != '' OR d.secret_ids != '[]' OR d.attachments != '[]') ORDER BY d.updated_at DESC`,
   );
-  for (const row of rows) if (row.text) drafts[row.conversation_id] = row.text;
   const secretDrafts: Record<string, string[]> = {};
   const draftFiles: Record<string, Attachment[]> = {}; // B-082: a kept take in a draft comes back after a reload
   for (const row of rows) {
+    // A reference-aware client needs a complete view, including deletions. Legacy rows stay for older clients only.
+    if (boundDrafts && !row.chat_ref) continue;
+    if (row.text) drafts[row.conversation_id] = row.text;
+    if (row.chat_ref) draftRefs[row.conversation_id] = row.chat_ref;
     const refs = json<string[]>(row.secret_ids, []);
     if (refs.length) secretDrafts[row.conversation_id] = refs;
     const files = draftAttachments(json<unknown>(row.attachments, []));
     if (files.length) draftFiles[row.conversation_id] = files;
   }
   const last = new KvRepo(db).get<string>(UI_KV.ns, UI_KV.key);
-  const result: UiState = { drafts };
+  const result: UiState = { drafts, draftRefs };
   if (Object.keys(secretDrafts).length) result.secretDrafts = secretDrafts;
   if (Object.keys(draftFiles).length) result.draftFiles = draftFiles;
   if (typeof last === 'string' && ctx.services.chats.get(last) && !ctx.services.chats.get(last)!.archivedAt) result.lastConversationId = last;
@@ -279,11 +285,14 @@ export function register(table: HandlerTable): void {
     if (isPersonScope(ctx.scope)) offerMoment(ctx.services);
     return { ok: true };
   });
-  table.add('ui.state', { agent: 'open', person: 'member', params: { type: 'object', properties: {} } }, (_params, ctx) => (personOf(ctx) ? { drafts: {} } : uiState(ctx))); // a person's drafts stay in their browser
+  table.add('ui.state', { agent: 'open', person: 'member', params: {
+    type: 'object', properties: { boundDrafts: { type: 'boolean' } },
+  } }, (params, ctx) => (personOf(ctx) ? { drafts: {} } : uiState(ctx, !!params && params.boundDrafts === true))); // a person's drafts stay in their browser
   table.add('ui.saveDraft', { agent: 'open', params: {
     type: 'object',
     properties: {
       conversationId: { type: ['string', 'null'], maxLength: 128 },
+      chatRef: { type: 'string' },
       text: { type: ['string', 'null'] },
       attachments: { type: ['array', 'null'] },
       secrets: { type: ['array', 'null'] },
@@ -294,7 +303,9 @@ export function register(table: HandlerTable): void {
     const draft = text(o, 'text', { max: MAX_DRAFT, allowEmpty: true, multiline: true });
     const who = callerOf(ctx);
     if (who.others(conversationId)) who.reads(conversationId); // what they type stays here; a chat they do not have is not found
-    ctx.services.chats.saveDraft(conversationId, draft, draftAttachments(o.attachments), attachedSecrets(ctx.services, conversationId, o.secrets));
+    checkChatTarget(ctx.services, conversationId, params.chatRef);
+    // An old client sent only a number: never stamp its draft with the present occupant's identity.
+    ctx.services.chats.saveDraft(conversationId, draft, draftAttachments(o.attachments), attachedSecrets(ctx.services, conversationId, o.secrets), params.chatRef ?? '');
     rememberConversation(ctx, conversationId);
     if (draft && isPersonScope(ctx.scope)) ctx.extras.system.personTyped(); // 2.1.190: no update restarts Autark while they type, on whichever device
     return { ok: true };
