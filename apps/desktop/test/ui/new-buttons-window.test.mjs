@@ -106,7 +106,17 @@ test('New agent and New chat both open writable chats on desktop and phone', { t
     await search.fill(name);
     await search.press('Enter');
     assert.ok(await chat.getByRole('checkbox', { name: new RegExp(name) }).isChecked());
-    if (width === 360) await chat.getByRole('checkbox', { name: /Briar/ }).check(); // a group too
+    if (width === 360) {
+      // Losing one of two picks must not silently start a smaller chat.
+      const rowan = (await rpc.call('agents.list')).find((one) => one.name === 'Rowan');
+      await chat.getByRole('checkbox', { name: /Rowan/ }).check();
+      await rpc.call('agents.archive', { id: rowan.id });
+      await page.getByText('Someone is no longer available. Choose again.', { exact: true }).waitFor();
+      assert.ok(await submit.isDisabled());
+      assert.equal(await chat.getByRole('checkbox', { checked: true }).count(), 0);
+      await chat.getByRole('checkbox', { name: /Emery/ }).check();
+      await chat.getByRole('checkbox', { name: /Briar/ }).check();
+    }
     await pictures(`${width}-4-chat`);
     await submit.click();
     await chat.waitFor({ state: 'detached' });

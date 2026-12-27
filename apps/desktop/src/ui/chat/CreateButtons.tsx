@@ -1,11 +1,11 @@
 // The top of Chats on desktop and phone, and New agent in Settings › Team.
 // Owns: the two short forms. Never: invents a second default 1:1 (direct.ts), or creates a meeting.
-import { useState } from 'preact/hooks';
-import { Invitees } from '../lib/Invitees.tsx';
+import { useLayoutEffect, useState } from 'preact/hooks';
+import { chatRecipients, Invitees } from '../lib/Invitees.tsx';
 import { Panel, PanelActions } from '../lib/panel.tsx';
 import { go } from '../lib/router.ts';
 import { rpc } from '../lib/rpc.ts';
-import { agents, allAgents, upsertById, upsertChat } from '../lib/store.ts';
+import { allAgents, upsertById, upsertChat } from '../lib/store.ts';
 import { Icon } from '../lib/ui.tsx';
 import { creationAllowed } from '../shell/gates.ts';
 import { openDirect } from './direct.ts';
@@ -33,10 +33,22 @@ function CreateForm({ kind, close }: { kind: Kind; close: () => void }) {
   const [picked, setPicked] = useState<string[]>([]);
   const [problem, setProblem] = useState('');
   const [busy, setBusy] = useState(false);
-  const ready = hire ? !!name.trim() : picked.length > 0;
-  const toggle = (id: string) => setPicked((ids) => ids.includes(id) ? ids.filter((one) => one !== id) : [...ids, id]);
+  const stale = !hire && !chatRecipients(picked);
+  const ready = hire ? !!name.trim() : picked.length > 0 && !stale;
+  useLayoutEffect(() => {
+    if (!stale || busy) return;
+    setPicked([]);
+    setProblem('Someone is no longer available. Choose again.');
+  }, [stale, busy]);
+  const toggle = (id: string) => {
+    setProblem('');
+    setPicked((ids) => ids.includes(id) ? ids.filter((one) => one !== id) : [...ids, id]);
+  };
   const create = async () => {
     if (!ready || busy) return;
+    // The directory may have changed since the last render.
+    const recipients = chatRecipients(picked);
+    if (!recipients) return;
     setBusy(true);
     setProblem('');
     try {
@@ -46,9 +58,7 @@ function CreateForm({ kind, close }: { kind: Kind; close: () => void }) {
         close(); // the hire succeeded even if the chat cannot open; never offer to hire twice
         if (!await openDirect(agent.id)) go.agent(agent.id);
       } else {
-        const agentIds = picked.filter((id) => agents.value.some((agent) => agent.id === id));
-        const people = picked.filter((id) => !agentIds.includes(id));
-        const chat = await rpc.call('chats.create', { title: name.trim(), agentIds, people });
+        const chat = await rpc.call('chats.create', { title: name.trim(), ...recipients });
         const summary = await rpc.call('chats.get', { id: chat.id }).catch(() => null);
         if (summary) upsertChat(summary);
         close();
