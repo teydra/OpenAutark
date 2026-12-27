@@ -475,6 +475,25 @@ test('a task\'s room both PCs made while they were apart: no line stays behind e
   await meet(() => { net.together(a, b); a.sync.core.online(b.id); b.sync.core.online(a.id); });
 });
 
+test('a move just as the other lines get their turn replays the chats in their own order', async () => {
+  const { a, b, chats: [chat], says } = company();
+  let before: string | undefined;
+  const got = answers(a, b, { meanwhile: (page) => {
+    if (before !== undefined || !page.chats || page.chats.next) return;
+    before = page.epoch;
+    const first = says(chat, 'First');
+    says(chat, 'Second');
+    a.h.chats.edit(first.id, 'First, edited', 'ag_mara'); // after Second, on a later ordinary page
+    a.sync.core.feed.renamed([['1.7.1', '1.8.1']]); // a move outside this chat
+  } });
+  link(a, b);
+  await settle();
+  const changed = got.findIndex(({ page }) => page.epoch !== before);
+  assert.ok(changed > 0, 'the list changed after a round through the chats');
+  assert.equal(got[changed + 1]?.ask.chatsFirst, true, 'the ordinary answer was put aside for the chats');
+  assert.deepEqual(bodies(b, chat).slice(-2), ['First, edited', 'Second']);
+});
+
 test('the ids of the PC that answers move while a chat is on its way: the rest of that chat comes under its new one', async () => {
   const net = new Net();
   const [a, b] = [makePc(net, 'dev_a', { pageSize: PAGE }), makePc(net, 'dev_b', { pageSize: PAGE })];
