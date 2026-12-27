@@ -43,7 +43,11 @@ extension AppModel {
     }
 
     private func offerAnswered(_ key: String, _ added: CompanyOffers.Added, relay: String) {
-        if case .joined(let paired) = added { offerJoined(key, paired); return } // also one that came after its time
+        if case .joined(let paired) = added { // also one that came after its time
+            if adding?.key == key { adding?.run?.cancel() } // no second request or name field for a company already here
+            offerJoined(key, paired)
+            return
+        }
         guard let tap = adding, tap.key == key, tap.run == nil else { return }
         switch added {
         case .ask(let code): request(key, code: code, relay: relay)
@@ -62,19 +66,23 @@ extension AppModel {
         guard let name = adding?.name else { return }
         let row = deleted.rows().first { $0.company == key }
         offerCode.starts(key, name: name, again: row != nil)
+        offerRun += 1
+        let mine = offerRun
         adding?.run = PairRun.start(code: code, company: key, name: deviceName, connector: connector, relay: relay, have: companies.keys, mark: AboutPhone.mark(store: store),
-                                    back: row.map { $0.back }, person: row?.person ?? companies.person(companies.currentId), status: { [weak self] wait in
+                                    back: row.map { $0.back }, person: row?.person ?? companies.person(companies.currentId), who: { [weak self] note in
+            onMain { if let self = self, self.offerRun == mine, self.adding?.key == key { self.askWho(self.adding?.run, note: note) } }
+        }, status: { [weak self] wait in
             guard wait.code != nil else { return }
             onMain {
-                guard let self = self, self.adding?.key == key else { return }
+                guard let self = self, self.offerRun == mine, self.adding?.key == key else { return }
                 self.answerOffer(key, ["asking": true])
                 if self.offerCode.hears(key, wait) {
-                    DispatchQueue.main.asyncAfter(deadline: .now() + OfferCode.quiet) { [weak self] in self?.offerCode.due(key) }
+                    DispatchQueue.main.asyncAfter(deadline: .now() + OfferCode.quiet) { [weak self] in if self?.offerRun == mine { self?.offerCode.due(key) } }
                 }
             }
         }, done: { [weak self] paired, reason in
             onMain {
-                guard let self = self, self.adding?.key == key else { return }
+                guard let self = self, self.offerRun == mine, self.adding?.key == key else { return }
                 switch AppModel.asked(key, name: name, paired, reason) {
                 case .success(let paired): self.offerJoined(key, paired)
                 case .failure(let error): self.offerFailed(key, error.message)
@@ -97,7 +105,7 @@ extension AppModel {
     }
 
     private func offerJoined(_ key: String, _ paired: Paired) {
-        if adding?.key == key { adding = nil }
+        if adding?.key == key { offerRun += 1; noWho(adding?.run); adding = nil }
         offerCode.ends(key)
         let id = companies.add(paired, show: false)
         joinedAgain(paired)
@@ -107,7 +115,9 @@ extension AppModel {
         if companies.currentId == id { endRun(); open(paired) } // the only one
     }
 
-    private func offerFailed(_ key: String, _ sentence: String) {
+    func offerFailed(_ key: String, _ sentence: String) {
+        offerRun += 1
+        noWho(adding?.run)
         adding = nil
         offerCode.ends(key)
         answerOffer(key, ["error": sentence])

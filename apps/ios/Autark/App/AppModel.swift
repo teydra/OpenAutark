@@ -12,7 +12,8 @@
 // ways in (QuickCenter), the Live Activity tokens and "Forget this phone" (AppLeave). One shared
 // model (AppModel.shared) so an intent that launched the app in the background finds the same connection. The AI data question
 // (AiConsent, ConsentScreen) stands over any level: once at the first start, again from Settings › Devices and at a send without consent.
-// Leaving a company, here or on all the person's devices, is AppLeave.swift; the companies added with one tap are AppOffers.swift.
+// Leaving a company, here or on all the person's devices, is AppLeave.swift; the companies added with one tap are AppOffers.swift; who joins with
+// a Company ID is AppWho.swift.
 // Never: keeps a secret anywhere but the keychain store, or talks to a device outside PhoneConnection.
 import SwiftUI
 import UIKit
@@ -38,6 +39,10 @@ final class AppModel: ObservableObject {
     @Published var waiting = PairRun.Wait(line: "Connecting…", code: nil)
     /// The sheet over the page while a request of "Add to this phone" runs (AppOffers): its code, typed on a device of that company.
     @Published var offerCode = OfferCode()
+    /// "Who joins this company?" (AppWho), over the wait or the page; nil: nothing is asked.
+    @Published var who: WhoJoins?
+    /// The request that asked it, and the name the person gave it last.
+    var asker: (run: Pairing, said: Joiner?)?
     /// What the person types from an older device while `waiting` asks for its code, and the line under it. Here, so that both are
     /// still there after a look at another app.
     @Published var answer = ""
@@ -106,6 +111,7 @@ final class AppModel: ObservableObject {
     var offers: CompanyOffers?
     let deleted: DeletedCompanies
     var adding: (key: String, name: String, run: Pairing?)?
+    var offerRun = 0 // two requests to the same company are still different requests
     let connector: WebSocketConnector
     private var connection: PhoneConnection?
     var running: Pairing?
@@ -271,6 +277,7 @@ final class AppModel: ObservableObject {
             case "scan": screen = .scan
             case "consent": screen = .start; askAiConsent()
             case "hey": screen = .start; showHeyAutark()
+            case "who": screen = .waiting; who = WhoJoins(accounts: argument("-AutarkPrefill").map { [$0] } ?? [])
             default: screen = .start
             }
             return
@@ -606,13 +613,16 @@ final class AppModel: ObservableObject {
     /// eight digits, and an older device's code is typed here (sendAnswer).
     /// `row`: the company was deleted from this phone and comes back under its own name.
     func connect(_ code: PairCode, again row: DeletedCompanies.Row? = nil) {
+        if running != nil { endRun() }
         leftFrom = screen == .waiting ? leftFrom : screen
         screen = .waiting
         message = ""
         run += 1
         let mine = run
         running = PairRun.start(code: code.digits, company: code.company, opened: code.opened, name: deviceName, connector: connector, relay: row?.relay ?? relayOverride ?? ConnectionAddress.defaultRelay,
-                                have: companies.keys, mark: AboutPhone.mark(store: store), back: row.map { $0.back }, person: row?.person, status: { [weak self] wait in
+                                have: companies.keys, mark: AboutPhone.mark(store: store), back: row.map { $0.back }, person: row?.person, who: { [weak self] note in
+            onMain { if let self = self, self.run == mine { self.askWho(self.running, note: note) } }
+        }, status: { [weak self] wait in
             var wait = wait
             if let row = row, wait.code != nil { wait.line = wait.there ? CodeWords.again(row.name) : "Press Accept on one of your devices in \(row.name)." }
             let shown = wait
@@ -638,6 +648,7 @@ final class AppModel: ObservableObject {
             if let paired = paired { joinedLate(paired) }
             return
         }
+        noWho(running)
         running = nil
         guard let paired = paired else {
             screen = leftFrom == .waiting ? .start : leftFrom
@@ -677,11 +688,12 @@ final class AppModel: ObservableObject {
     /// Ends the connect level's pairing: from here on it writes nothing.
     func endRun() {
         running?.cancel()
+        noWho(running)
         running = nil
         run += 1
     }
 
-    private func cancelPairing() {
+    func cancelPairing() {
         endRun()
         screen = leftFrom == .waiting ? .start : leftFrom
         message = ""
@@ -776,6 +788,8 @@ final class AppModel: ObservableObject {
     /// The company in front goes: its keys, web storage and entrance, then the next company or the connect level.
     func forgetLocally(_ id: String?, note: String?) {
         guard id == companies.currentId else { return } // the person switched meanwhile: that company stays
+        // Losing the current company replaces the waiting screen. Do not leave a question from it running over the next page.
+        if let active = running, asker?.run === active, who != nil { endRun() }
         let key = companies.currentPaired.map { Leaving.key($0) }, port = companies.port
 #if APP_STORE
         let forgottenCompany = storeDraftCompanyID

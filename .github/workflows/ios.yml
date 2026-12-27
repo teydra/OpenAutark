@@ -237,6 +237,14 @@ jobs:
           xcrun simctl io "$UDID" screenshot "$SHOTS/04-connect-dark.png"
           xcrun simctl terminate "$UDID" com.teydralab.autark || true
           xcrun simctl ui "$UDID" appearance light || true
+          xcrun simctl launch "$UDID" com.teydralab.autark -AutarkScreen who -AutarkPrefill "Ana Berg"
+          sleep 3
+          xcrun simctl io "$UDID" screenshot "$SHOTS/05-who-joins.png"
+          xcrun simctl terminate "$UDID" com.teydralab.autark || true
+          xcrun simctl launch "$UDID" com.teydralab.autark -AutarkScreen who
+          sleep 3
+          xcrun simctl io "$UDID" screenshot "$SHOTS/06-new-account.png"
+          xcrun simctl terminate "$UDID" com.teydralab.autark || true
           ls -la "$SHOTS"
 
       # An action that iOS does not know as a recording one gets no microphone while Autark is closed, and nothing else would show it.

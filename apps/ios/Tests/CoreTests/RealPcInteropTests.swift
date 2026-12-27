@@ -6,6 +6,7 @@
 // the one frame set), attaches (phoneUse.attach: its answer lists the company's PCs)
 // and makes RPC calls over the link (chats.list, a message into a chat the harness made). Skipped unless AUTARK_REAL_RELAY,
 // AUTARK_REAL_CODE and AUTARK_REAL_LOG are set (Tools/interop-linux.sh sets them).
+// A Company ID tests a new person: check the real PC's request and the name in the granted membership, not another person's chats.
 // With AUTARK_REAL_RESTART (e2e-pc.mjs's restart file; AUTARK_E2E_HOME=phone, a company that lives only on an Android phone) the runtime
 // ends and starts again at the end: the open connection must link again by itself, and the agent answers a second message.
 // Not an iPhone test (no CryptoKit, no iOS URLSession) and not the production meeting server.
@@ -31,6 +32,11 @@ final class RealPcInteropTests: XCTestCase {
         let shown = Locked<String?>(nil)
         let joining = Locked<String?>(nil)
         let pairing = Pairing()
+        let newPerson = code == Json.str(ready, "companyId")
+        pairing.whoJoins = { [weak pairing] note in
+            guard newPerson, note == nil else { pairing?.cancel(); return }
+            pairing?.joins(Joiner(name: "Ana Berg", fresh: true))
+        }
         let done = Future<Paired>()
         spawn("interop-pair") {
             do {
@@ -42,6 +48,13 @@ final class RealPcInteropTests: XCTestCase {
         let digits = try XCTUnwrap(shown.value, "this phone shows the code: the real desktop says that it is typed there")
         XCTAssertEqual(digits.count, 8, "four of the exchange, four of this phone")
         eventually(30, "the real desktop shows the request") { done.isDone || self.harnessEvents(log).contains { Json.str($0, "event") == "request" } }
+        if newPerson {
+            guard harnessEvents(log).contains(where: { Json.str($0, "event") == "request" && $0["named"] as? Bool == true }) else {
+                pairing.cancel()
+                return XCTFail("The desktop received an unnamed request.")
+            }
+            print("AUTARK-INTEROP reached named-request")
+        }
         try Data(digits.utf8).write(to: URL(fileURLWithPath: log).deletingLastPathComponent().appendingPathComponent("typed-code"), options: .atomic)
         let paired = try done.get(timeout: 60)
         XCTAssertFalse((try? String(contentsOfFile: log, encoding: .utf8))?.contains(digits) ?? true, "the code stands in no log")
@@ -50,6 +63,14 @@ final class RealPcInteropTests: XCTestCase {
         XCTAssertEqual(company.companyId, Json.str(ready, "companyId"), "the Company ID the desktop shows")
         XCTAssertFalse(paired.pcs.isEmpty, "the company's PCs are the pins")
         XCTAssertTrue(paired.deviceId.hasPrefix("dev_"))
+
+        if newPerson {
+            let member = try XCTUnwrap(company.row["user"] as? JSONObject)
+            XCTAssertEqual(Json.str(member, "name"), "Ana Berg")
+            XCTAssertEqual(Proofs.n(member["n"]), company.user)
+            print("AUTARK-INTEROP reached named-member")
+            return
+        }
 
         // linking: a real tunnel, the real PhoneBridge (link protocol 3), the phone's row admitted by its certificate
         let statuses = Locked([String]())

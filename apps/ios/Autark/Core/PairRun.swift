@@ -28,10 +28,12 @@ public enum PairRun {
 
     /// Starts the pairing; `status` hears the texts, `done` gets the pairing, or nil and the reason when it failed.
     /// `company`: the company's key, from its link or from this phone itself; without it, or with one from a link another app opened (`opened`), the code has eight digits.
-    /// `have`: the keys of the companies this phone holds already, `mark`: its device mark (AboutPhone), `back`: its goodbye from before, `person`: who joins with a Company ID.
+    /// `have`: the keys of the companies this phone holds already, `mark`: its device mark (AboutPhone), `back`: its goodbye from before, `person`: who joins with a Company ID;
+    /// `who`: without one, or when the company does not take it (`note`: its reason), the app asks and answers with the pairing's `joins`.
     public static func start(code: String, company: String? = nil, opened: Bool = false, name: String, connector: WebSocketConnector, relay: String = ConnectionAddress.defaultRelay, have: [String] = [], mark: String? = nil,
-                             back: ((_ pub: String) -> JSONObject?)? = nil, person: String? = nil, status: @escaping (Wait) -> Void, done: @escaping (Paired?, String?) -> Void) -> Pairing {
+                             back: ((_ pub: String) -> JSONObject?)? = nil, person: String? = nil, who: ((_ note: String?) -> Void)? = nil, status: @escaping (Wait) -> Void, done: @escaping (Paired?, String?) -> Void) -> Pairing {
         let running = Pairing(), alone = PhonePairing.digitsAlone(company, opened: opened)
+        running.whoJoins = who
         status(Wait(line: "Finding a device of the company through Autark's meeting server…", code: nil))
         spawn("autark-pair") {
             var result: Paired? = nil
