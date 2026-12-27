@@ -548,6 +548,10 @@ public final class WakeWordTest {
         String host = part(button, "    private final class WakeHost implements WakeTalk.Host {", "        @Override public void send(");
         check(host.contains("stopWord = this;") && host.indexOf("stopWord = this;") < host.indexOf("callByVoice(") && host.contains("callOff = true;"), "the call starts, and the take listens on");
         String byVoice = part(button, "    private void callByVoice(", "    private void callUnheard(");
+        check(talk.contains("host.call(chat, chatRef, name, before)") && host.contains("callByVoice(link, chat, chatRef, name, dark)")
+                && byVoice.contains("String route = PhoneRoutes.spoken(chat, chatRef);") && byVoice.contains("startCall(now, chat, name, route, true)")
+                && button.contains("startCall(began.link, order.chat, order.name, PhoneRoutes.spoken(order.chat, order.chatRef), true)"),
+                "both wake and panel keep the spoken chat reference; unlock uses that route too");
         check(byVoice.contains("if (callOff || DotCall.PHONE.active()") && byVoice.indexOf("if (callOff ||") < byVoice.indexOf("startCall(now, chat"), "\"Stopp\" before the call began: it never does");
         check(part(button, "    private void endCall() {", "    private void hangUp() {").contains("endStopWord();"), "the call's end ends the listening");
         check(hotword.contains("Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q") && hotword.contains("hasMicrophone(context)"),

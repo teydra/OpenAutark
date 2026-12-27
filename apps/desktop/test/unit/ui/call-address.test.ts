@@ -36,7 +36,7 @@ test('the address notes the chat and loses its query; it asks for no call by its
   Object.assign(globalThis, { history: { state: null, replaceState: (_state: unknown, _title: string, url: string) => { seen.push(url); } } });
   try { takeCallRoute('#/chat/ch_1?call=1'); } finally { Object.assign(globalThis, was); }
   assert.equal(callRequest.value, null, 'no call yet');
-  assert.equal(callLink.value, 'ch_1');
+  assert.deepEqual(callLink.value, { conversationId: 'ch_1' });
   assert.deepEqual(seen, ['#/chat/ch_1']);
 });
 

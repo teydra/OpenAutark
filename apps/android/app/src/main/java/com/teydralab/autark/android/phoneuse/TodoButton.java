@@ -4606,7 +4606,7 @@ final class TodoButton {
             if (before != null && shown != null && before.contentEquals(shown.getText())) say(now);
         }
 
-        @Override public void call(String chat, String name, String before) {
+        @Override public void call(String chat, String chatRef, String name, String before) {
             if (dictation != take) return;
             boolean dark = dark();
             hears = talk;
@@ -4617,7 +4617,7 @@ final class TodoButton {
             else if (before != null) putWords(before);
             callAhead = before != null && !dark;
             if (dark && place.getBoolean(HIDDEN, false)) summoned = true; // unlocked, he sees the call and can end it
-            callByVoice(link, chat, name, dark);
+            callByVoice(link, chat, chatRef, name, dark);
         }
 
         @Override public BubbleLock.Calls calls() { return lockedCalls(); }
@@ -4917,7 +4917,7 @@ final class TodoButton {
             dropSend();
             order = null;
         }
-        if (order != null && (began == null || !began.current() || order.chat != null && PhoneRoutes.call(order.chat) == null)) order = null;
+        if (order != null && (began == null || !began.current() || order.chat != null && PhoneRoutes.spoken(order.chat, order.chatRef) == null)) order = null;
         dictation = null;
         transcribing = false;
         keepAwake();
@@ -4949,7 +4949,7 @@ final class TodoButton {
                 wakePanel = false;
                 spokenCall = false;
                 callOff = false;
-                startCall(began.link, order.chat, order.name, PhoneRoutes.call(order.chat), true);
+                startCall(began.link, order.chat, order.name, PhoneRoutes.spoken(order.chat, order.chatRef), true);
             } else {
                 handsFree = true;
                 try { submit(false, new SpokenTurn.Request(order.text, null, 0, false, order.tasks)); }
@@ -5859,8 +5859,8 @@ final class TodoButton {
     /** "Hey Autark, call …" or "join …". On the locked phone it starts at once only where the owner allowed that; else once the phone
      *  is unlocked (whenOpen): whoever unlocks it is the owner. Never chosen: nothing is dialled, he is asked. The turn said all that
      *  already (SpokenTurn). A phone an agent holds open is not unlocked by him. */
-    private void callByVoice(UseLink link, String chat, String name, boolean dark) {
-        String route = PhoneRoutes.call(chat);
+    private void callByVoice(UseLink link, String chat, String chatRef, String name, boolean dark) {
+        String route = PhoneRoutes.spoken(chat, chatRef);
         spokenCall = dark;
         wakePanel = !dark && look == Look.PANEL && wakeFrom != Look.PANEL && !writes();
         callOff = false;

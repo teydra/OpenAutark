@@ -357,11 +357,13 @@ export function closeMeetingSettings(): void {
   if (meetingSettingsOpen(route.value)) back();
 }
 
+/** A spoken choice stays bound while the window loads. An ordinary tap has no prior reference. */
+export interface CallRequest { conversationId: string; chatRef?: string }
 /** Owner 18.11.2026 (the floating to-do button): the chat whose call starts once its header shows (CallHeader.tsx). */
-export const callRequest = signal<string | null>(null);
+export const callRequest = signal<CallRequest | null>(null);
 
-/** The chat of an address '#/chat/<id>?call=1', until it is clear that the Android app opened it itself (calls/CallPill.tsx takeCallLink); then callRequest. */
-export const callLink = signal<string | null>(null);
+/** The chat of an address '?call=1' or '?spoken=<chatRef>', until it is clear that the Android app opened it itself (calls/CallPill.tsx takeCallLink); then callRequest. */
+export const callLink = signal<CallRequest | null>(null);
 
 /** Calls rebuilt (P3 Android, 07.12.2026): a ring accepted in the phone's own call screen – the chat, the call, and whether the app already let the page play audio without a tap. */
 export interface AnswerRequest { conversationId: string; callId: string; autoAudio: boolean }
@@ -379,16 +381,17 @@ export function answerOfRoute(hash: string): AnswerRequest | null {
   return callId ? { conversationId: next.id, callId, autoAudio: search.get('autoAudio') === '1' } : null;
 }
 
-/**
- * '#/chat/<id>?call=1' is the call of the Android app's bubble; '#/chat/<id>?answer=<callId>&autoAudio=1' is its Accept
- * (each taken only when the app confirms it, calls/accepted-call.ts). The request is noted and the address loses its query, so Back or a reload never asks again.
- */
+/** Android Call or Accept: ask the app for confirmation (accepted-call.ts) once, never again on Back or reload. */
 export function takeCallRoute(hash: string): void {
   const next = parseRoute(hash);
   if (next.view !== 'chat') return;
   const answer = answerOfRoute(hash);
-  if (answer) answerRequest.value = answer;
-  else if (/[?&]call=1(&|$)/.test(hash)) callLink.value = next.id;
+  // A separate address: an older page must not see an ordinary call without the spoken binding.
+  const spoken = /^#\/chat\/[A-Za-z0-9._~-]{1,200}\?spoken=([A-Za-z0-9._~:-]{1,200})$/.exec(hash)?.[1];
+  if (spoken) callLink.value = { conversationId: next.id, chatRef: spoken };
+  else if (/[?&]spoken=/.test(hash)) return;
+  else if (answer) answerRequest.value = answer;
+  else if (/[?&]call=1(&|$)/.test(hash)) callLink.value = { conversationId: next.id };
   else return;
   history.replaceState(history.state, '', formatRoute(next));
 }

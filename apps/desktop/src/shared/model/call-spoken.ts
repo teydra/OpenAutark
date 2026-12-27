@@ -23,7 +23,7 @@ export interface SpokenAsk { action: 'call' | 'join' | 'tell'; among: string[]; 
  * not go by themselves, they wait for the person.
  * `byModel`: the answer to a question back may say more than whom, so the waiting draft keeps its words. */
 export type SpokenCommand =
-  | { kind: 'call' | 'join'; conversationId: string; name: string; text?: string; byModel?: true }
+  | { kind: 'call' | 'join'; conversationId: string; chatRef?: string; name: string; text?: string; byModel?: true }
   | { kind: 'ask'; action: SpokenAsk['action']; among: { conversationId: string; name: string; chatRef?: string }[]; text?: string; byModel?: true }
   | { kind: 'send' | 'note' | 'request'; text: string; tasks?: true; to?: SpokenTo; at?: number; done?: boolean; hold?: true; byModel?: true }
   | { kind: 'stop'; text?: string }

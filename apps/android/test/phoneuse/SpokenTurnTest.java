@@ -45,7 +45,7 @@ public final class SpokenTurnTest {
         @Override public void ready() { did.add("ready"); }
         @Override public void say(String line) { did.add("say " + line); }
         @Override public void instead(String line) { did.add("instead " + line); }
-        @Override public void call(String chat, String name, String before) { did.add("call " + chat + (before == null ? "" : " kept:" + before)); }
+        @Override public void call(String chat, String chatRef, String name, String before) { did.add("call " + chat + (chatRef == null ? "" : " ref:" + chatRef) + (before == null ? "" : " kept:" + before)); }
         @Override public void hangUp() { did.add("hangUp"); }
         BubbleLock.Calls calls = BubbleLock.Calls.UNLOCK; // the owner's choice for calls from the locked phone
         @Override public BubbleLock.Calls calls() { return calls; }
@@ -370,8 +370,33 @@ public final class SpokenTurnTest {
         }
     }
 
+    private static void spokenTargets() {
+        for (String kind : new String[] { "call", "join" }) {
+            Map<String, Object> command = said(kind, "conversationId", "7.1.2", "name", "Team", "text", "Buy milk.", "closing", true);
+            String words = "Buy milk. Call Team";
+            check(SpokenTurn.Closing.read(command, words, false) == null, kind + " by number alone cannot close a draft");
+            Fake missing = new Fake(false, true).speak(1_600).quiet(1_400).answer(command).spoken();
+            check(missing.told().endsWith("Nothing was dialled. I couldn't confirm the chat. Your words wait in the bubble. | over kept:Buy milk."), kind + " refused before unlock without losing words");
+            command.put("chatRef", "old:1");
+            SpokenTurn.Closing ring = SpokenTurn.Closing.read(command, words, false);
+            check(ring != null && "old:1".equals(ring.chatRef) && "7.1.2".equals(ring.chat), kind + " from panel carries its reference");
+            check(new Fake(false, true).speak(1_600).quiet(1_400).answer(command).told().endsWith("call 7.1.2 ref:old:1 kept:Buy milk."), kind + " through unlock");
+            Fake running = readIn(new Fake(false, false), command).speak(2_200).speak(1_000);
+            command.put("chatRef", "new");
+            check(running.answer(command).told().equals("look | look"), kind + " a reassigned number is not the same order twice");
+            command.put("conversationId", "legacy");
+            for (Object bad : new Object[] { null, false, 1, "", "wrong?ref", "two words", "a".repeat(201) }) {
+                command.put("chatRef", bad);
+                check(SpokenTurn.Closing.read(command, words, false) == null, kind + " panel refuses invalid reference");
+                String result = new Fake(false, false).speak(1_600).quiet(1_400).answer(command).spoken().told();
+                check(!result.contains("call legacy") && result.endsWith("over kept:Buy milk."), kind + " no fallback to legacy for " + bad);
+            }
+        }
+    }
+
     public static void main(String[] args) throws Exception {
         closing();
+        spokenTargets();
         // a sure call: looked at once at the first pause, and it starts at once (Stanislaus, 22.12.2026) while the phone says whom
         Fake f = new Fake(true, true);
         check(f.speak(1_600).told().isEmpty(), "nothing is looked at while the person speaks");

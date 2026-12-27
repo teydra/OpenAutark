@@ -86,7 +86,7 @@ const KEEP_WORDS = 4;
 type Reads = (said: string, final: boolean, question?: ReadingAsk['question']) => Promise<SpokenReading | undefined>;
 
 /** `before`: what was dictated ahead of it, for the phone to keep. */
-const act = (kind: 'call' | 'join', target: CallTarget, before = ''): SpokenCommand => ({ kind, conversationId: target.id, name: target.name, ...(before ? { text: before } : {}) });
+const act = (kind: 'call' | 'join', target: CallTarget, before = ''): SpokenCommand => ({ kind, conversationId: target.id, ...(target.chatRef !== undefined ? { chatRef: target.chatRef } : {}), name: target.name, ...(before ? { text: before } : {}) });
 /** An answer to a question back: which one, yes, no, and the words around them that say nothing of their own. */
 const YES = /^(ja|jo|jep|jup|jawohl|gerne?|naturlich|yes|yeah|yep|yup|genau|richtig|right|correct|sure|absolutely|definitely|ok|okay|oui|si|certo|sim|tak|evet)$/; // no "klar" and no "claro": Clara is heard so
 const OWN: ReadonlySet<SpokenReading['want']> = new Set(['tell', 'add', 'task', 'note', 'end']); // after "Call whom?" these are a wish of their own

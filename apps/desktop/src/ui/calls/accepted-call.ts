@@ -6,7 +6,7 @@
 // While the page asks, the ring is taken: the call row stays 'ringing' until the voice stands, and the page must not show
 // its own ring card, line or tone over the call the person just accepted (10.12.2026).
 // The same holds for a call that starts (23.12.2026): '#/chat/<id>?call=1' always opens the chat, and its call starts only when
-// the Android app, asked {t:'call.opened'}, names this chat ({t:'call.opened', chat, left}, once): its own bubble opened it and
+// the Android app, asked {t:'call.opened'}, names this chat ({t:'call.opened', chat, left, chatRef?}, once): its own bubble opened it and
 // waits `left` ms more. 'status' callOpened says that the app answers this. A page that has only just started may not know yet
 // what this phone may do (7.1.28): the call waits for that (settled), and never longer than the bubble does.
 // Which PC answers (21.1.69): only the PC that rang holds the call live – its agent speaks there, its call.say reaches it – and
@@ -48,7 +48,7 @@ export function appAccepted(callId: string, waitMs: number = APP_WAIT_MS): Promi
 
 /** How long, in ms, the call of exactly this chat may still start, because the Android app opened it itself: as long as its
  *  bubble waits, or the rest of `waitMs` when an older app does not say. 0: no call – so in a browser, a PC window and the iPhone app. */
-export function openedCallLeft(chatId: string, waitMs: number = OPENED_WAIT_MS, android: boolean = isAndroidApp()): Promise<number> {
+export function openedCallLeft(chatId: string, waitMs: number = OPENED_WAIT_MS, android: boolean = isAndroidApp(), chatRef?: string): Promise<number> {
   if (!android) return Promise.resolve(0);
   const until = Date.now() + waitMs;
   const rest = (left: unknown) => Math.max(0, Math.min(typeof left === 'number' ? left : waitMs, until - Date.now()));
@@ -68,8 +68,8 @@ export function openedCallLeft(chatId: string, waitMs: number = OPENED_WAIT_MS, 
       const off = onNative(type, fn);
       if (done) off(); else offs.push(off); // a replayed message may have settled it already
     };
-    listen('call.opened', (msg) => finish(msg.chat === chatId ? rest(msg.left) : 0));
-    listen('status', (msg) => { if (msg.callOpened !== true) finish(rest(undefined)); });
+    listen('call.opened', (msg) => finish(msg.chat === chatId && msg.chatRef === chatRef ? rest(msg.left) : 0));
+    listen('status', (msg) => { if (msg.callOpened !== true) finish(chatRef === undefined ? rest(undefined) : 0); });
     listen('port', () => { sendNative({ t: 'call.opened' }); });
   });
 }

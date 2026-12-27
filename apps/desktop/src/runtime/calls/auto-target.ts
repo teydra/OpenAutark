@@ -34,7 +34,7 @@ export function callTargets(s: S, chats: readonly ConversationSummary[], running
     const name = chat.displayTitle || displayTitle(chat, active, HUMAN_ID, nameOf) || chat.title || chat.id;
     const kind = running.has(chat.id) ? 'meeting running now' : room ? 'meeting room' : agents.length === 1 && active.length <= 2 ? '1:1' : 'group';
     const who = active.filter((member) => member.memberId !== HUMAN_ID).map((member) => nameOf(member.memberId) ?? member.memberId).join(', ');
-    out.push({ id: chat.id, ...(chat.chatRef ? { chatRef: chat.chatRef } : {}), name, label: `${out.length + 1}. ${name} (${kind}${who ? `: ${who}` : ''})`, ...(room ? { room } : {}), ...(active.some((member) => member.kind !== 'agent' && member.memberId !== HUMAN_ID) ? { people: true as const } : {}) });
+    out.push({ id: chat.id, ...(chat.chatRef !== undefined ? { chatRef: chat.chatRef } : {}), name, label: `${out.length + 1}. ${name} (${kind}${who ? `: ${who}` : ''})`, ...(room ? { room } : {}), ...(active.some((member) => member.kind !== 'agent' && member.memberId !== HUMAN_ID) ? { people: true as const } : {}) });
   }
   return out;
 }
