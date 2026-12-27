@@ -15,12 +15,12 @@
 
 import type { RuntimeServices } from '../../contracts.ts';
 import type { Numbers } from '../../numbers/types.ts';
-import { againIn, jittered, PACE } from '../../../shared/flow/again.ts';
 import { WorkforceError } from '../../../shared/errors.ts';
 import { KvRepo } from '../../store/kv.ts';
 import { DevicesRepo } from '../repo.ts';
 import type { Self } from './access.ts';
 import { notAgreed, UNAGREED } from './agreement.ts';
+import { leftAgainIn, pullAgainIn } from './again-in.ts';
 import { applyLines, hashState, type Answered } from './apply.ts';
 import { errorText, unref } from '../basics.ts';
 import { ChatsRun } from './chats-run.ts';
@@ -33,6 +33,7 @@ import { ASSIGNED, leftOut } from './kinds/assigned.ts';
 import { Unreadable, type Changed, type Kind, type Peer, type State, type Wire } from './kinds/kind.ts';
 import { followMoves, switchTo, takeLists } from './lists.ts';
 import { Looks } from './looks.ts';
+import { asksWithPlan } from './plan-owner.ts';
 import { moved, othersNext, POSITION_NS, positionOf, type Position } from './position.ts';
 import { sameWho, servePage, whoOf, wireOf, type Ask, type Page, type Who } from './serve.ts';
 import { Stuck } from './stuck.ts';
@@ -41,19 +42,7 @@ import { TABLE } from './tables.ts';
 
 export const PULL_METHOD = 'feed.pull';
 
-/** The wait before a broken pull goes again: a dropped link the link pace (1 s doubling to 30 s), spread ±20 %; a refusal
- *  of the other device (a 'forbidden' answer – live 17.12.2026: "That device placed this one in the company, but it may
- *  not place this device." 921 times, every 30 s) the work pace, 1 min doubling to 30 min – it does not change by asking. */
-export function pullAgainIn(tries: number, error?: unknown, random?: () => number): number {
-  const refused = error instanceof WorkforceError && error.code === 'forbidden';
-  return jittered(againIn(tries, refused ? PACE.work : PACE.link), random);
-}
-const LEFT_QUICK = 5; // quick tries for lines left over before they go ever more rarely
-/** The wait before lines left over are asked for again: the link pace; `rarely` (every one of a kind that backs off) a few
- *  quick tries, then the work pace. A change there, a new link or this PC's restart asks at once all the same. */
-export function leftAgainIn(tries: number, rarely: boolean, random?: () => number): number {
-  return jittered(rarely && tries > LEFT_QUICK ? againIn(tries - LEFT_QUICK, PACE.work) : againIn(tries, PACE.link), random);
-}
+export { leftAgainIn, pullAgainIn } from './again-in.ts';
 export { CHANGED_METHOD, HAS_NS, POKE_MS } from './notices.ts';
 export { POSITION_NS } from './position.ts';
 export type { Has, Page } from './serve.ts';
@@ -330,8 +319,8 @@ export class DeviceSync {
     if (peer.device.n === this.self()?.device.n) return;
     this.notices.online(id);
     this.greeted.delete(id);
-    this.looks.again(); // files and home projects saved without an event here
-    if (peer.device.kind === 'pc') void this.pull(id);
+    // Only another PC needs a scan for files and home projects saved without an event here.
+    if (peer.device.kind === 'pc') { this.looks.again(); void this.pull(id); }
     this.poke();
   }
 
@@ -390,7 +379,7 @@ export class DeviceSync {
     const kv = new KvRepo(this.s.db);
     let position = positionOf(kv, peer, this.numbers.users().filter((user) => user.kind === 'human').map((user) => user.ref), this.self()?.user, this.s.db);
     if (position.others) othersNext(kv, id, this.s.clock.now());
-    for (let asked = false; ;) {
+    for (let asked = false, followed = false; ;) {
       const who = current() ? this.who(id) : undefined, moves = this.feed.moves;
       if (!who) return [];
       const page = (await this.s.devices.call(id, PULL_METHOD, { after: position.after, epoch: position.epoch, retry: position.retry, who, deviceUse: true, ...chats.ask(position) } satisfies Ask)) as Page;
@@ -414,7 +403,9 @@ export class DeviceSync {
       const before = position;
       position = moved(before, page, failed, this.pageSize);
       kv.set(POSITION_NS, id, position, this.s.clock.now());
-      if (!page.chats && !page.more && page.next === before.after && page.epoch === before.epoch) break; // the end: nothing more, and that answer moved nothing – so the other side knows this position too
+      const done = !page.chats && !page.more && page.next === before.after && page.epoch === before.epoch; // nothing more, and that answer moved nothing: the other side knows this position too
+      if (done && (followed || !asksWithPlan(page.rows, failed))) break;
+      if (done) followed = true; // one more answer at the same position, never a loop
     }
     for (const listener of this.listeners) {
       try { listener(id); } catch (error) { this.s.log.warn('sync listener failed', { peer: id, error: errorText(error) }); }

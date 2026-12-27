@@ -8,7 +8,8 @@
 //   session – the first turn without a binding on its thread is seeded from its parent (splits/fork.ts) and that ref is
 //            bound under (agent, split thread, engine) – a native fork with its parent session's start record and key, any
 //            other seed with this turn's prompt key; the seed's text goes before the input; FIXES-3 B1: a native fork's
-//            binding keeps its parent's running cost total as its own start (Claude Code's fork carries it);
+//            binding keeps its parent's running cost total as its own start (Claude Code's fork carries it); a part that
+//            worked before and is seeded again (another account, its session gone) reads its own work after it (turn-prepare.ts);
 //            the tool offer is its agent's, like its parent's (the agent's learned tools – S8; what a part finds through
 //            tools.call is learned for its agent too, tools/registry.ts callThrough);
 //   attempt – ToolContext.split, the parent's chat for reach, its folder (its worktree, else the group's), and on a warm
@@ -99,14 +100,13 @@ export interface SeedContext { account: Account; model: string }
  * A split's first turn without a session on its thread: seeded from its parent (splits/fork.ts). A seeded ref is bound
  * under (agent, split thread, engine) with the prompt key it really started with – a native fork replays its parent's
  * prompt, so it keeps the parent's key; `prefix` goes before the turn's input. Undefined = the usual path (no split, not
- * its first turn, or seeding failed – the split then starts fresh). One that wrote a handover, or whose compaction a session
- * took up already, starts from its own thread: that replaced its parent's context, and its parent knows nothing of its work.
+ * its first turn, or seeding failed – the split then starts fresh). One that wrote a handover starts from its own thread: the
+ * handover replaced its parent's context. A compaction that only put items away did not, however often: the part keeps both.
  */
 export async function seedSplit(services: RuntimeServices, plan: TurnPlan, request: TurnRequest, engine: Engine, route: RouteDecision, promptKey: string, native: SeedContext | undefined): Promise<{ session?: SessionBinding; prefix?: string } | undefined> {
   const split = plan.split;
   if (!split?.firstTurn || !native) return undefined;
-  const fold = readFold(services.db, plan.agent.id, plan.thread);
-  if (fold?.handover || fold?.applied) return undefined;
+  if (readFold(services.db, plan.agent.id, plan.thread)?.handover) return undefined;
   let seed: SeedResult;
   try {
     seed = await seedSplitSession(services, {

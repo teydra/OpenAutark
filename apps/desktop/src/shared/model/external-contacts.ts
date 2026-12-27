@@ -62,9 +62,18 @@ export function pluginOf(memberId: string | undefined): string | undefined {
 export const pluginOwner = (memberId: string | undefined): string | undefined =>
   (memberId && isPluginAuthor(memberId) ? parts(memberId).person : undefined);
 
-/** What a plugin's lines are counted by: the plugin, and whose it is when it is another person's, whatever its title says now. Other authors as they are. */
+/** What a plugin's lines in one chat are counted by: the plugin, and whose it is when it is another person's, whatever its title says now. Other authors as they are. */
 export const pluginKey = (memberId: string): string =>
   pluginOf(memberId) ?? (isPluginAuthor(memberId) ? memberId.split(':', 3).join(':') : memberId);
+
+/**
+ * What a plugin's limits over all chats and tasks are counted by: a plugin of this device's own person by itself, all plugins
+ * of another person together. Which plugins run on their PC only that PC says, so an id nobody saw yet brings no new count.
+ */
+export const pluginLimitKey = (memberId: string): string => {
+  const owner = pluginOwner(memberId);
+  return owner === undefined ? pluginKey(memberId) : `${PLUGIN}@${owner}`;
+};
 
 /**
  * An author id that arrived from a device of the person `from`, as it stands here: written anew by this file's own rules,

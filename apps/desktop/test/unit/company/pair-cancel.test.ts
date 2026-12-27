@@ -8,6 +8,7 @@ import { b64url, generateEd25519, rawPublic } from '../../../src/runtime/devices
 import { KvRepo } from '../../../src/runtime/store/kv.ts';
 import { openGrant } from '../../../src/shared/company/index.ts';
 import { sas } from '../../../src/shared/link/index.ts';
+import { LINK_START_MS } from '../../../src/runtime/remote/profile-phone.ts';
 import { DELIVERY_GRACE_MS, DELIVERY_MAX_MS, REQUEST_TTL_MS } from '../../../src/runtime/remote/requests.ts';
 import { World, settle, type Dev, type HandTimers } from './rig.ts';
 import { account, handset, newKey as key } from './siblings.ts';
@@ -101,6 +102,27 @@ test('an Accept after the end is refused, also when neither a timer nor a reques
   assert.throws(() => dev.remote.decide(phone.id, true), /no longer open/);
   assert.equal((await phone.wait()).status, 'expired');
   assert.equal(phonesOf(dev), 0);
+});
+
+test('an Accept at the very end of one wait still leaves the phone time for a company that starts slowly', async () => {
+  const PHONE_LISTENS_MS = 70_000; // RemotePair of both phone apps: one remote3, and Android does not ask again after it
+  const SLOW_LINK_MS = 5_000 + LINK_START_MS + 5_000 + 8_000; // linkProfile at worst: a look, the start, a last look, the call
+  const SPARE_MS = 5_000; // what the PC stores before it, and the way there and back
+  const dev = await desk();
+  const phone = await shown(dev, true);
+  const { pending } = timersOf(dev);
+  const before = new Set(pending.keys());
+  const waiting = phone.wait();
+  for (let i = 0; i < 40 && pending.size === before.size; i++) await settle(1);
+  const held = [...pending].filter(([id]) => !before.has(id));
+  assert.equal(held.length, 1, 'the wait is held by one timer');
+  const [[id, { fn, ms }]] = held;
+  assert.ok(ms + SLOW_LINK_MS + SPARE_MS <= PHONE_LISTENS_MS, `held for ${ms / 1000} s`);
+  pending.delete(id);
+  fn();
+  assert.equal((await waiting).status, 'pending', 'and then the phone asks again');
+  dev.remote.decide(phone.id, true, { accountLink: async () => [] });
+  assert.equal((await phone.wait()).status, 'accepted');
 });
 
 test('cancelled once its company has stored it: the phone stays there, and the account adds it nowhere else', async () => {
