@@ -14,6 +14,7 @@ import { WebSocketServer, type WebSocket } from 'ws';
 import { WorkforceError } from '../../../shared/errors.ts';
 import { AUDIO_PORT_FRAME_BYTES, AUDIO_PORT_RATE, LAST_WORDS_MS, type AudioPortClientFrame, type AudioPortServerFrame, type AudioSource } from '../../../shared/model/call-live.ts';
 import { AUDIO_PORT_LEG, type CallDevice, type RealtimeOut } from '../../../shared/model/call.ts';
+import { ownChats } from '../../chat/own-pair.ts';
 import type { RuntimeServices } from '../../contracts.ts';
 import { validProof } from '../../security/agent-proof.ts';
 import type { CallLog } from '../call-log.ts';
@@ -189,6 +190,8 @@ class PortLink {
     const conversationId = take ? this.deps.log.running().find((call) => call.callId === take)?.conversationId : frame.chatId!;
     if (!conversationId) throw new WorkforceError('not_found', 'That call is not running on this PC.');
     if (!s.chats.get(conversationId)) throw new WorkforceError('not_found', 'Chat not found.');
+    // whoever holds this PC's token starts no call in another CEO's own chat; an agent that proved itself works for every CEO (rpc/actor.ts)
+    if (!take && !this.agentId && ownChats(s)?.theirs(conversationId)) throw new WorkforceError('not_found', 'Chat not found.');
     const candidates = voice?.candidates() ?? [];
     const auto = autoEngine(candidates);
     if (!auto) throw new WorkforceError('unavailable', noPortVoice(candidates));
