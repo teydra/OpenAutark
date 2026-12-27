@@ -158,6 +158,7 @@ $sources = @(Get-ChildItem (Join-Path $root 'app/src/main/java/com/teydralab/aut
     (Join-Path $root 'app/src/main/java/com/teydralab/autark/android/phoneuse/NoticeBuffer.java') +
     (Join-Path $root 'app/src/main/java/com/teydralab/autark/android/phoneuse/ConsentRule.java') +
     (Join-Path $root 'app/src/main/java/com/teydralab/autark/android/InstallSource.java') +
+    (Join-Path $root 'app/src/main/java/com/teydralab/autark/android/CallWatchRule.java') +
     (Join-Path $root 'app/src/main/java/com/teydralab/autark/android/PlayLinks.java') +
     (Join-Path $root 'app/src/main/java/com/teydralab/autark/android/UpdateRelease.java') +
     (Join-Path $root 'app/src/main/java/com/teydralab/autark/android/pair/QrDecode.java') +
