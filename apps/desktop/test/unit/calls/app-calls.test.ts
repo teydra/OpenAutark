@@ -3,8 +3,9 @@
 
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { peopleRig } from '../people/rig.ts';
+import { peopleRig, settle } from '../people/rig.ts';
 import { OWNER, TestClient } from '../rpc/s1-helpers.ts';
+import { FakeNumbers, OWNER as FIRST_CEO } from '../devices/sync-net.ts';
 import { register as appCalls } from '../../../src/runtime/rpc/handlers/app-calls.ts';
 import { APP_CALL_OPEN_MS, appCallsOf, stopAppCalls } from '../../../src/runtime/calls/app/meetings.ts';
 import { DevicesRepo } from '../../../src/runtime/devices/repo.ts';
@@ -12,7 +13,8 @@ import { keepEveryoneIn } from '../../../src/runtime/chat/everyone.ts';
 import { companyChat } from '../../../src/runtime/people/access.ts';
 import { KvRepo } from '../../../src/runtime/store/kv.ts';
 import type { AppCallResult, AppCallRule } from '../../../src/shared/model/app-calls.ts';
-import type { ConversationSummary } from '../../../src/shared/model/chat.ts';
+import type { ConversationSummary, Message } from '../../../src/shared/model/chat.ts';
+import type { RuntimeServices } from '../../../src/runtime/contracts.ts';
 import type { Timers } from '../../../src/shared/flow/timers.ts';
 
 const WHATSAPP = 'com.whatsapp';
@@ -167,6 +169,39 @@ test('a private call is the person’s own: nobody else sees it, and their switc
   assert.equal(r.chats.get(meetingId!)!.archivedAt, undefined);
 });
 
+test('an employee’s private call is kept from the first CEO: not listed, not by id, no lines, no search hit, no event', async (t) => {
+  const r = rig(t);
+  const numbers = new FakeNumbers(r.bus, { user: 1, device: 1 }); // as in a real company: the window knows whose PC it is
+  numbers.know({ list: 'users', entry: FIRST_CEO });
+  numbers.know({ list: 'devices', entry: { n: 1, user: 1, kind: 'pc', name: 'PC', key: 'key_1', commOnly: false, addedAt: 0 } });
+  (r.services as RuntimeServices).numbers = numbers;
+  const anna = await r.other('Anna');
+  await r.on(anna.client);
+  for (const client of [r.owner, anna.client]) await client.call('events.subscribe', { topics: ['chats'] });
+
+  const id = (await r.report(anna.client)).meetingId!;
+  await r.owner.call('events.subscribe', { topics: ['chats', `chat:${id}`] }).catch(() => {}); // refused or silent, both keep it shut
+  await anna.client.call('events.subscribe', { topics: ['chats', `chat:${id}`] });
+  await r.report(anna.client, { state: 'active' });
+  await settle();
+
+  const hits = async (client: TestClient) => (await client.call<{ message: Message }[]>('chats.search', { text: 'answered' })).map((hit) => hit.message.conversationId);
+  const listed = async (client: TestClient) => (await client.call<ConversationSummary[]>('chats.list', { includeHidden: true })).map((chat) => chat.id);
+  const rows = (client: TestClient) => client.events('conversation.upserted').map((event) => (event.data as ConversationSummary).id);
+  const written = (client: TestClient) => client.events('message.created').map((event) => (event.data as Message).conversationId);
+  // Anna gets all of it, so what the CEO lacks is kept from them and not merely absent.
+  for (const seen of [await listed(anna.client), await hits(anna.client), rows(anna.client), written(anna.client)]) assert.ok(seen.includes(id));
+
+  assert.ok(!(await listed(r.owner)).includes(id), 'not listed');
+  await assert.rejects(r.owner.call('chats.get', { id }), 'not by id');
+  await assert.rejects(r.owner.call('messages.list', { conversationId: id }), 'no lines');
+  assert.ok(!(await hits(r.owner)).includes(id), 'no search hit');
+  await r.report(anna.client, { state: 'ended' });
+  await settle();
+  assert.ok(!rows(r.owner).includes(id), 'no list row');
+  assert.ok(!written(r.owner).includes(id), 'no line');
+  assert.ok(!JSON.stringify(r.owner.events('person.notice')).includes(id), 'no notice');
+});
 test('a company call is a company meeting that others see', async (t) => {
   const r = rig(t);
   t.after(keepEveryoneIn(r.services));
