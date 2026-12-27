@@ -77,6 +77,8 @@ export interface Snapshots {
 
 export interface LoadOptions {
   call: LoadCall;
+  /** A PC with chat references can leave legacy, number-only drafts out of the snapshot. */
+  boundDrafts?: boolean;
   /** May this client ask for an optional snapshot? (session.ts can(); false → empty, not asked) */
   optional(method: OptionalSnapshot): boolean;
   /**
@@ -133,7 +135,7 @@ export async function loadSnapshots(options: LoadOptions): Promise<Snapshots> {
     scoped(options, 'agents.activity', undefined),
     local ? none<TaskView>() : call('todos.list', { limit: TODO_LIMIT }),
     local ? none<TaskView>() : scoped(options, 'tasks.list', { status: OPEN_STATUSES }),
-    call('ui.state'),
+    options.boundDrafts ? call('ui.state', { boundDrafts: true }) : call('ui.state'),
     since > 0 ? scoped(options, 'tasks.list', { status: ['done', 'dropped'], completedSince: since, includeSteps: true, limit: 500 }) : undefined,
   ]);
   const [accounts, usage] = await optional;

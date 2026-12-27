@@ -133,7 +133,7 @@ function rootInfo(services: RuntimeServices): RootInfo {
 
 type UiState = { drafts: Record<string, string>; draftRefs: Record<string, string>; secretDrafts?: Record<string, string[]>; draftFiles?: Record<string, Attachment[]>; lastConversationId?: string };
 
-function uiState(ctx: HandlerContext): UiState {
+function uiState(ctx: HandlerContext, boundDrafts: boolean): UiState {
   const { db } = ctx.services;
   const drafts: Record<string, string> = {};
   const draftRefs: Record<string, string> = {};
@@ -142,10 +142,12 @@ function uiState(ctx: HandlerContext): UiState {
      WHERE c.archived_at IS NULL AND (d.chat_ref IS NULL OR d.chat_ref = c.chat_ref)
        AND (d.text != '' OR d.secret_ids != '[]' OR d.attachments != '[]') ORDER BY d.updated_at DESC`,
   );
-  for (const row of rows) if (row.text) drafts[row.conversation_id] = row.text;
   const secretDrafts: Record<string, string[]> = {};
   const draftFiles: Record<string, Attachment[]> = {}; // B-082: a kept take in a draft comes back after a reload
   for (const row of rows) {
+    // A reference-aware client needs a complete view, including deletions. Legacy rows stay for older clients only.
+    if (boundDrafts && !row.chat_ref) continue;
+    if (row.text) drafts[row.conversation_id] = row.text;
     if (row.chat_ref) draftRefs[row.conversation_id] = row.chat_ref;
     const refs = json<string[]>(row.secret_ids, []);
     if (refs.length) secretDrafts[row.conversation_id] = refs;
@@ -267,7 +269,9 @@ export function register(table: HandlerTable): void {
     if (isPersonScope(ctx.scope)) offerMoment(ctx.services);
     return { ok: true };
   });
-  table.add('ui.state', { agent: 'open', person: 'member', params: { type: 'object', properties: {} } }, (_params, ctx) => (personOf(ctx) ? { drafts: {} } : uiState(ctx))); // a person's drafts stay in their browser
+  table.add('ui.state', { agent: 'open', person: 'member', params: {
+    type: 'object', properties: { boundDrafts: { type: 'boolean' } },
+  } }, (params, ctx) => (personOf(ctx) ? { drafts: {} } : uiState(ctx, !!params && params.boundDrafts === true))); // a person's drafts stay in their browser
   table.add('ui.saveDraft', { agent: 'open', params: {
     type: 'object',
     properties: {

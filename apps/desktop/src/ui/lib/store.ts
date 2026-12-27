@@ -300,7 +300,7 @@ export async function loadAll(): Promise<void> {
     const follows = can('agents.follow'); // who works comes by itself (lib/follow-work.ts); an older PC is asked for it here
     const scoped = (method: MethodName) => !(follows && method === 'agents.activity') && (session.peek() === null || can(method));
     meanwhile = came;
-    const snapshot = await loadSnapshots({ call: rpc.call, optional: can, scoped, finishedSince: finishedWindow(), local });
+    const snapshot = await loadSnapshots({ call: rpc.call, optional: can, scoped, finishedSince: finishedWindow(), local, boundDrafts: !!identity?.chatRefs });
     if (!current()) return;
     batch(() => {
       if (settingsReceived === received) settings.value = snapshot.settings; // else a newer state came while this one was read

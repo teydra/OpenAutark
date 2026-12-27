@@ -42,7 +42,6 @@ const SPARE_ROOM = 8 * MB;
 /** The longest a refused recording or line waits for room, and saveAhead for its write: a slow storage gets its time, one that stands still holds nothing up. */
 const ROOM_WAIT_MS = 10_000;
 
-/** What the store stands on (the page's storage and clock; a test's own). */
 export interface FileStoreParts {
   /** Runs a job when the page has nothing better to do. */
   idle(job: () => void): void;
@@ -78,11 +77,9 @@ let limits: Promise<{ pictures: number; others: number }> | undefined;
 let owed = 0;
 /** Files go for refused writes now: one that is refused meanwhile adds what it needs, and waits for the same end. */
 let clearing: Promise<void> | undefined;
-/** Raised each time kept files were taken off the disk. */
-let cleared = 0;
+let cleared = 0; // raised each time kept files were taken off the disk
 let tidying = false;
-/** Raised when everything is forgotten: what was under way then keeps nothing. */
-let era = 0;
+let era = 0; // raised by forgetFiles: what was under way then keeps nothing
 
 const isPicture = (mime: string): boolean => mime.startsWith('image/');
 
@@ -111,8 +108,9 @@ export async function filesReady(): Promise<boolean> {
 /** True when this phone holds the file (as far as the facts are read: await filesReady() first). */
 export const holdsFile = (id: string): boolean => rows.has(id);
 
-/** The same, however long the storage takes to say so: filesReady() gives up on a slow one, its answer still comes. */
-export const holdsLate = async (id: string): Promise<boolean> => ((await filesReady()) || !!(await reading)) && rows.has(id);
+/** A view gives up on slow storage, but background reconciliation needs its real answer. */
+export const factsRead = async (): Promise<boolean> => (await filesReady()) || !!(await reading);
+export const holdsLate = async (id: string): Promise<boolean> => (await factsRead()) && rows.has(id);
 
 /** Each file kept from now on is named to `listener` once it is on the disk. Returns the way out. */
 export function onFileKept(listener: (id: string) => void): () => void {
@@ -292,19 +290,25 @@ export async function dropFiles(ids: readonly string[]): Promise<boolean> {
 // ------------------------------------------------------------------ the lines that name a file
 
 /** A chat line names these files: they go when no line names them any more. */
-export function fileNamed(id: string, lines: ReadonlyArray<readonly [line: string, chat: string]>): void {
+export function fileNamed(id: string, lines: ReadonlyArray<readonly [line: string, chat: string]>): boolean {
   const row = rows.get(id);
-  if (!row || lines.every(([line, chat]) => row.lines?.[line] === chat)) return;
+  if (!row || lines.every(([line, chat]) => row.lines?.[line] === chat)) return false;
   row.lines = { ...row.lines, ...Object.fromEntries(lines) };
   saveFacts(id, row);
+  return true;
 }
 
 /** The kept files no line was named for yet. */
 export const filesWithoutLines = (): string[] => [...rows].filter(([, row]) => !row.lines).map(([id]) => id);
 
+/** After factsRead: the links to check against a completed pull, including ones from an interrupted earlier start. */
+export function* heldLines(): Generator<[string, string]> {
+  for (const row of rows.values()) if (row.lines) yield* Object.entries(row.lines);
+}
+
 /** Lines or whole chats are gone, or a line names other files now (`gone`): a file no other line names leaves this phone. */
 export async function linesGone(gone: (line: string, chat: string, file: string) => boolean): Promise<void> {
-  if (!(await filesReady())) return;
+  if (!known && !(await factsRead())) return;
   const drop: string[] = [];
   for (const [id, row] of rows) {
     const lines = Object.entries(row.lines ?? {});
@@ -384,7 +388,7 @@ async function makeRoom(bytes: number): Promise<boolean> {
 }
 
 async function clearFor(bytes: number): Promise<void> {
-  if (!(await filesReady()) && !(await reading)) return; // the facts may come late, as in holdsLate
+  if (!(await factsRead())) return;
   owed = clearing ? owed + bytes : Math.max(owed, bytes + SPARE_ROOM);
   limits = undefined; // what the storage grants may be less now
   await (clearing ??= clearOwed());
@@ -400,8 +404,7 @@ onFullDisk(makeRoom);
 
 // ------------------------------------------------------------------ what was fetched ahead
 
-/** What file-lines.ts fetched ahead before this start: a new start does not begin anew. It takes as long as the storage takes,
- *  and throws when the storage fails: nobody waits for it, and a count begun anew would be written over the real one. */
+/** A new start does not reset the count. Throw on storage failure rather than overwrite the real count. */
 export async function savedAhead(): Promise<Ahead | undefined> {
   const found = await idbGet<Partial<Ahead>>(AHEAD);
   return found && [found.since, found.files, found.bytes].every(Number.isFinite) ? (found as Ahead) : undefined;
@@ -414,7 +417,7 @@ export async function saveAhead(count: Ahead): Promise<void> {
 }
 
 /** Everything goes (this device was removed from its company). */
-export async function forgetFiles(): Promise<void> {
+export async function forgetFiles(allowed?: () => boolean): Promise<void> {
   era++;
   rows.clear();
   refs.clear();
@@ -423,7 +426,7 @@ export async function forgetFiles(): Promise<void> {
   owed = 0;
   known = true;
   slow = false;
-  const clear = () => idbForget([], [BYTES, FACTS, REF, AHEAD]);
+  const clear = () => idbForget([], [BYTES, FACTS, REF, AHEAD], allowed);
   await clear().catch(() => undefined);
   await serial(clear); // a write that was already under way
 }
@@ -433,11 +436,7 @@ export function restartFileStore(next: Partial<FileStoreParts> = {}): void {
   era++;
   parts = { ...pageParts, ...next };
   rows = new Map();
-  refs.clear();
-  copies.clear();
-  writing.clear();
-  looks.clear();
-  listeners.clear();
+  for (const store of [refs, copies, writing, looks, listeners]) store.clear();
   serial = serialQueue();
   reading = undefined;
   known = false;

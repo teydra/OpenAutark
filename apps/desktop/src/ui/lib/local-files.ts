@@ -8,7 +8,7 @@ import { MAX_FILE_BYTES, MEDIA_MAX_BYTES, UploadRefused, toAttachment, uploadBlo
 import { forgetPicked, isLocalFile, keepPicked, ownPick, pickedScope, readPicked, savedPicked, unreadPicked } from './local-file-store.ts';
 import { isPersonSession } from './people.ts';
 import { rpc, RpcError } from './rpc.ts';
-import { session, sessionConfirmed } from './session.ts';
+import { sessionConfirmed, sessionConnection } from './session.ts';
 import { iosStoreTextOnly, isAudioUpload } from './store-text-only.ts';
 import { pushToast, toastError } from './toasts.ts';
 
@@ -42,22 +42,26 @@ export async function holdChip({ fileId }: Attachment, drop: () => boolean, conv
   }
 }
 
-const uploads = new Map<string, { ticket: symbol; scope: string; connection: unknown; target?: ChatTarget; result: Promise<Attachment> }>();
+const uploads = new Map<string, { ticket: symbol; scope: string; connection: number; target?: ChatTarget; result: Promise<Attachment> }>();
 const dropping = new Set<string>();
-rpc.onOpen(() => uploads.clear());
+rpc.onOpen(() => {
+  // A pull-down also emits rpc.open, without changing the connection.
+  const current = sessionConnection();
+  for (const [id, upload] of uploads) if (upload.connection !== current) uploads.delete(id);
+});
 
 /** One upload even when Send races the draft save; no previous answer reused on another connection or in another chat. */
 export async function uploadLocalFile(file: Attachment, target?: ChatTarget): Promise<Attachment> {
   const id = file.fileId;
   if (!isLocalFile(id)) return file;
-  const scope = pickedScope(), connection = session.peek(), author = localAuthor();
+  const scope = pickedScope(), connection = sessionConnection(), author = localAuthor();
   if (target !== undefined && (!target?.conversationId || !target.chatRef)) throw new Error('Waiting for this chat to reconnect.');
   const chat = target && { conversationId: target.conversationId, chatRef: target.chatRef };
   const checkChat = chat && (await import('./chat-target.ts')).checkChatTarget;
   const ticket = Symbol();
   const checkLink = (active?: symbol) => {
-    if (dropping.has(id) || !sessionConfirmed() || rpc.status.peek() !== 'open' || pickedScope() !== scope || (active && uploads.get(id)?.ticket !== active)
-      || (chat && (session.peek() !== connection || !author || author !== localAuthor()))) {
+    if (dropping.has(id) || !sessionConfirmed() || rpc.status.peek() !== 'open' || sessionConnection() !== connection
+      || pickedScope() !== scope || !author || author !== localAuthor() || (active && uploads.get(id)?.ticket !== active)) {
       throw new RpcError({ code: 'unavailable', message: 'Waiting for the connection.' });
     }
     if (chat && checkChat) checkChat(chat);
@@ -73,7 +77,7 @@ export async function uploadLocalFile(file: Attachment, target?: ChatTarget): Pr
   };
   const running = uploads.get(id);
   if (running?.scope === scope && running.target?.chatRef === chat?.chatRef && running.target?.conversationId === chat?.conversationId
-    && (!chat || running.connection === connection)) return finish(running.result, running.ticket);
+    && running.connection === connection) return finish(running.result, running.ticket);
   const result = (async () => {
     const picked = await readPicked(id);
     checkLink(ticket);

@@ -21,7 +21,8 @@ import { rpc } from '../../../src/ui/lib/rpc.ts';
 import { can, loadSession, resetSessionLink, session, sessionConfirmed } from '../../../src/ui/lib/session.ts';
 import { calendarWindow } from '../../../src/ui/lib/day-store.ts';
 import type { UsageSummary } from '../../../src/shared/model/providers.ts';
-import { cachedAt, conversations, forgetChat, loaded, messages, messagesFor, putMessage, settings, todos, usage } from '../../../src/ui/lib/store.ts';
+import { cachedAt, conversations, dropMessage, forgetChat, listIsLive, loaded, loadMessages, messages, messagesFor, putMessage, settings, todos, upsertChat, usage } from '../../../src/ui/lib/store.ts';
+import { chatTarget, resolveChat } from '../../../src/ui/lib/chat-target.ts';
 import { putTasks, replaceTasks, taskViews } from '../../../src/ui/lib/task-map.ts';
 import { draftFor, draftScope, draftText, seedDrafts } from '../../../src/ui/chat/composer/draft.ts';
 
@@ -170,7 +171,7 @@ test('restore at start: one call brings the app snapshot (data, session, calenda
     const rows = ['ch_main', 'broken', 'empty', 'foreign', ...Array.from({ length: 42 }, (_, index) => `r${index}`)];
     const store = fakeStore({ readApp: async () => stored({ conversations: rows.map(summary) }), readChats: async () => entries });
     const restored = await restoreDeviceCopy(store);
-    assert.deepEqual(restored, { app: true, chats: 42 }, 'the snapshot and every chat');
+    assert.deepEqual(restored, { app: true, chats: 41 }, 'the snapshot and every chat not already loaded');
     // the snapshot
     assert.equal(loaded.value, true);
     assert.equal(cachedAt.value, 1_700_000_000_000);
@@ -290,6 +291,130 @@ test('beside a live session no copy of another pairing or person shows, nor one 
       assert.equal(draftText('ch_main'), expectedDraft, name);
       assert.equal(loaded.value, shows, name);
     } finally { resetSessionLink(); reset(); }
+  }
+});
+
+test('a late browser read fills the history behind a live summary, even when the watcher flushed first; a second offline start keeps it', async (t) => {
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  for (const earlyFlush of [false, true]) {
+    reset();
+    const id = 'slow_' + earlyFlush;
+    const app = await copyOf(PHONE_A);
+    app.conversations = [summary(id)];
+    const read = Promise.withResolvers<Array<[string, unknown]>>();
+    const store = fakeStore({ readApp: async () => app, readChats: () => read.promise });
+    const restoring = restoreDeviceCopy(store);
+    const stop = keepDeviceCopy({ store });
+    try {
+      await signIn(PHONE_A);
+      showChats(id);
+      rpc.status.value = 'open';
+      loaded.value = true;
+      putMessage(line(id, 70, { body: 'edited' }), true, false); // chats.list last
+      if (earlyFlush) {
+        putMessage(line(id, 5, { body: 'edited before the read' })); // below the current floor
+        dropMessage(id, id + '_m6');
+        putMessage(line(id, 71), true);
+        t.mock.timers.tick(1000);
+        assert.equal(store.chats.length, 0, 'not over an unread copy');
+      }
+      read.resolve([[CHAT_PREFIX + id, { v: COPY_VERSION, at: 1, chatRef: ref(id), list: lines(id, 70) }]]);
+      assert.deepEqual(await restoring, { app: false, chats: 1 });
+      assert.equal(listIsLive(id), false, 'a page is still needed for the mixed sequence numbers');
+      assert.equal(ids(id).length, 70);
+      t.mock.timers.tick(1000);
+      rpc.status.value = 'closed';
+      assert.equal(store.chats.length, 1);
+      assert.equal(store.apps.length, 1);
+    } finally { stop(); resetSessionLink(); reset(); forgetChat(id); }
+    try {
+      const disk = fakeStore({
+        readApp: async () => store.apps[0],
+        readChats: async () => [[CHAT_PREFIX + id, store.chats[0][1]]],
+      });
+      assert.deepEqual(await restoreDeviceCopy(disk), { app: true, chats: 1 });
+      const list = messagesFor(id).peek();
+      assert.equal(list.length, 70);
+      assert.equal(list[0].seq, 1);
+      assert.equal(list.find((row) => row.seq === 70)?.body, 'edited');
+      if (earlyFlush) {
+        assert.equal(list[4].body, 'edited before the read');
+        assert.equal(list.some((row) => row.seq === 6), false);
+        assert.equal(list.at(-1)?.seq, 71);
+      }
+    } finally { forgetChat(id); reset(); }
+  }
+});
+
+test('a chat that came live before the list keeps its header over the copy, when its number was another chat\'s and when it had another number', async () => {
+  const app = await copyOf(PHONE_A);
+  app.conversations = ['reused_n', 'moved_from', 'still_n'].map(summary);
+  const read = Promise.withResolvers<Array<[string, unknown]>>();
+  const restoring = restoreDeviceCopy(fakeStore({ readApp: async () => app, readChats: () => read.promise }));
+  try {
+    await signIn(PHONE_A);
+    const live = (id: string, chatRef: string) => upsertChat({ ...summary(id), chatRef, title: 'live ' + id, last: line(id, 9, { body: 'live' }) } as unknown as Parameters<typeof upsertChat>[0], true, 'live');
+    live('reused_n', 'ref:another chat');
+    live('moved_to', ref('moved_from'));
+    assert.equal(loaded.value, false, 'the list has not come yet');
+    read.resolve(['reused_n', 'moved_from', 'still_n'].map((id) => [CHAT_PREFIX + id, { v: COPY_VERSION, at: 1, chatRef: ref(id), list: lines(id, 2) }]));
+    assert.deepEqual(await restoring, { app: true, chats: 1 });
+    assert.deepEqual(conversations.value.map((row) => [row.id, row.chatRef, row.title]), [
+      ['still_n', ref('still_n'), 'still_n'], ['reused_n', 'ref:another chat', 'live reused_n'], ['moved_to', ref('moved_from'), 'live moved_to'],
+    ], 'each number and each chat once, the live one');
+    assert.deepEqual(messagesFor('reused_n').value.map((row) => row.body), ['live'], 'the line stands under its own chat');
+    assert.equal(chatTarget('reused_n')?.chatRef, 'ref:another chat');
+    assert.equal(resolveChat(ref('reused_n')), undefined, 'the former chat of this number is not sent to');
+    assert.equal(resolveChat(ref('moved_from'))?.conversationId, 'moved_to', 'listed twice it could not be sent to');
+    assert.equal(messages.has('moved_from'), false);
+    assert.deepEqual(ids('still_n'), ['still_n_m1', 'still_n_m2']);
+  } finally {
+    for (const id of ['reused_n', 'moved_to', 'moved_from', 'still_n']) forgetChat(id);
+    resetSessionLink();
+    reset();
+  }
+});
+
+test('a summary without a unique binding at arrival cannot later claim the cached history', async (t) => {
+  reset();
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  const id = 'unbound';
+  const read = Promise.withResolvers<Array<[string, unknown]>>();
+  const store = fakeStore({ readApp: async () => stored(), readChats: () => read.promise });
+  const restoring = restoreDeviceCopy(store);
+  const stop = keepDeviceCopy({ store });
+  try {
+    loaded.value = true;
+    showChats(id, id);
+    putMessage(line(id, 71), true, false);
+    showChats(id);
+    read.resolve([[CHAT_PREFIX + id, { v: COPY_VERSION, at: 1, chatRef: ref(id), list: lines(id, 70) }]]);
+    assert.deepEqual(await restoring, { app: false, chats: 0 });
+    t.mock.timers.tick(1000);
+    assert.deepEqual(ids(id), [id + '_m71']);
+    assert.deepEqual(store.chats, []);
+    assert.deepEqual(store.removed, []);
+  } finally { stop(); forgetChat(id); reset(); }
+});
+
+test('a newest page, even an empty one, supersedes an unread chat copy', async (t) => {
+  for (const empty of [false, true]) {
+    reset();
+    const id = 'page_' + empty;
+    const result = empty ? [] : [line(id, 71)];
+    const call = t.mock.method(rpc, 'call', async () => result);
+    try {
+      const read = Promise.withResolvers<Array<[string, unknown]>>();
+      const restoring = restoreDeviceCopy(fakeStore({ readApp: async () => stored(), readChats: () => read.promise }));
+      showChats(id);
+      loaded.value = true;
+      putMessage(line(id, 70), true, false);
+      await loadMessages(id);
+      read.resolve([[CHAT_PREFIX + id, { v: COPY_VERSION, at: 1, chatRef: ref(id), list: lines(id, 70) }]]);
+      assert.deepEqual(await restoring, { app: false, chats: 0 });
+      assert.deepEqual(messagesFor(id).peek(), result);
+      assert.equal(listIsLive(id), true);
+    } finally { call.mock.restore(); forgetChat(id); reset(); }
   }
 });
 

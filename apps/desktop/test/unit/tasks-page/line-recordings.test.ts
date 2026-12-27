@@ -111,12 +111,37 @@ test('a piece whose upload waits for the link belongs to the line: it joins it o
     await start(); // uploaded while the take still runs: one chip, one offer
     toasts.value = [];
     report({ ...piece, key: 'running' }, ref('four'));
+    assert.deepEqual(names(), ['two'], 'the new chip waits for Stop');
     assert.equal(toasts.peek().length, 0);
     finish = async () => ({ text: '', kept: [{ held: { ...piece, key: 'running' } }] });
     await stopFieldTake(KEY, say);
     assert.deepEqual(names(), ['two', 'four']);
     assert.equal(toasts.peek().at(-1)?.action?.label, 'Transcribe again');
+
+    await start();
+    toasts.value = [];
+    report({ ...piece, key: 'cancelled' }, ref('five'));
+    const cancel = voice.takeCancel(KEY);
+    assert.ok(cancel);
+    cancel.run();
+    assert.equal(cancels, 1);
+    assert.deepEqual(names(), ['two', 'four'], 'Cancel discards only the new recording, even after its upload');
+    assert.equal(toasts.peek().length, 0);
   } finally { (takeStore as { flush: unknown }).flush = flush; await takeStore.drop(piece.key); }
+});
+
+test('a cancel captured before the Tasks field stopped cannot discard another field’s take', async () => {
+  await start();
+  const cancel = voice.takeCancel(KEY);
+  assert.ok(cancel);
+  finish = async () => ({ text: 'Done' });
+  assert.equal(await stopFieldTake(KEY, say), 'Done');
+  await start('feedback');
+  try {
+    cancel.run();
+    assert.equal(voice.dictating.peek(), 'feedback');
+    assert.equal(cancels, 0);
+  } finally { await voice.cancelDictation(); }
 });
 
 test('the app\'s "End" while the Tasks field dictates: the words go into the line', async () => {

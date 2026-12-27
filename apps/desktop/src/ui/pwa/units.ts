@@ -4,13 +4,13 @@
 // position"), page by page; the position of each PC is saved after each page (`units.pos`), so a lost link goes on there.
 // Whether a pull ever reached the end is saved with it (`full`): until then an empty kind may only be one not here yet.
 // A row replaces the one held only when it is newer (logical time, then clock, then writer); only the
-// lines the PC removed as old fall out again (`drop`).
+// lines the PC removed as old fall out again (`dropOld`).
 // The phone writes no rows of its own – its actions are calls the PC carries out.
 // Owns: the phone's rows and positions. Never: decides what it may have (the PC does) or writes a row.
 
 import { signal } from '@preact/signals';
 import type { FeedPage, FeedRow } from '../../shared/api/methods-receipts.ts';
-import { idbDelete, idbEntries, idbGet, idbPick, idbPut, idbSet } from './idb.ts';
+import { idbChange, idbDelete, idbEntries, idbGet, idbPick, idbPut, idbSet } from './idb.ts';
 
 const POS = 'units.pos';
 const UNIT = 'unit:';
@@ -33,6 +33,8 @@ export interface UnitBackend {
   delete(key: string): Promise<void>;
   /** `count`: at most that many, in the order of their keys, from the one that follows `after`. */
   entries(prefix: string, after?: string, count?: number): Promise<Array<[string, unknown]>>;
+  /** Recheck a row during its removal (shared IndexedDB). */
+  removeIf?(key: string, match: (value: unknown) => boolean): Promise<boolean>;
   /** Several values in their order, in one step (without it: one by one). */
   pick?(keys: readonly string[]): Promise<unknown[]>;
   /** Several rows in one step, undefined removes (without it: one by one). */
@@ -40,7 +42,10 @@ export interface UnitBackend {
 }
 
 /** The page's IndexedDB (pwa/idb.ts, the one 'kv' store). */
-export const idbUnitBackend: UnitBackend = { get: (key) => idbGet(key), set: idbSet, delete: idbDelete, entries: idbEntries, pick: idbPick, put: idbPut };
+export const idbUnitBackend: UnitBackend = {
+  get: (key) => idbGet(key), set: idbSet, delete: idbDelete, entries: idbEntries, pick: idbPick, put: idbPut,
+  removeIf: (key, match) => idbChange([key], ([value]) => match(value) ? [[key, undefined]] : undefined),
+};
 
 /** Several values of a backend, in the order of the keys. */
 export const pickOf = (backend: UnitBackend, keys: readonly string[]): Promise<unknown[]> =>
@@ -77,6 +82,9 @@ export class PhoneUnits {
   readonly backend: UnitBackend;
   private readonly ask: (params: Ask) => Promise<FeedPage>;
   private readonly listeners = new Set<(changes: readonly UnitChange[]) => void>();
+  private readonly finished = new Set<() => void>();
+  private reconciled = false;
+  private writes = Promise.resolve();
   private running?: Promise<void>;
   private again = false;
   /** Raised by forget(): a pull under way stops writing. */
@@ -126,8 +134,33 @@ export class PhoneUnits {
     return () => { this.listeners.delete(listener); };
   }
 
+  /** Recheck after asynchronous lookups: even the first write of another page invalidates a sweep. */
+  get atEnd(): boolean { return this.reconciled; }
+
+  /** A move may span several pages. Only now may readers reconcile missing files. */
+  onPulled(listener: () => void): () => void {
+    this.finished.add(listener);
+    return () => { this.finished.delete(listener); };
+  }
+
+  private settled(): void {
+    if (!this.reconciled) return;
+    for (const listener of [...this.finished]) {
+      try { listener(); } catch (error) { console.error('[units] a reader of the completed pull failed', error); }
+    }
+  }
+
+  /** Row changes and their notifications stay together. Waiting for the PC never blocks a local write. */
+  private write(work: () => Promise<void>): Promise<void> {
+    const next = this.writes.then(work);
+    this.writes = next.catch(() => undefined);
+    return next;
+  }
+
   /** Takes what the PC has new, to the end; one run at a time, once more when asked meanwhile. Rejects when it broke. */
   pull(): Promise<void> {
+    // Even a pull still waiting to write may already hold the new address of a line being removed.
+    this.reconciled = false;
     if (this.running) { this.again = true; return this.running; }
     this.running = (async () => {
       try {
@@ -153,19 +186,11 @@ export class PhoneUnits {
       }
       if (generation !== this.generation) return;
       if (!Array.isArray(page?.rows) || !Number.isSafeInteger(page.next)) throw new Error('no list from the PC');
-      const changed: UnitChange[] = [];
-      try {
-        for (const row of page.rows) {
-          if (!valid(row)) continue;
-          const key = `${UNIT}${row.k}/${row.id}`;
-          const held = await this.backend.get(key) as Held | undefined;
-          if (held && !newer(row, held) && !fillsParent(row, held)) continue;
-          await this.backend.set(key, { l: row.l, at: row.at, by: row.by, s: row.s } satisfies Held);
-          if (row.s || held?.s) changed.push({ k: row.k, id: row.id, s: row.s });
-        }
-      } finally {
-        this.tell(changed); // what was saved shows, also when a later row fails: the retry skips it as held
-      }
+      await this.write(async () => {
+        if (generation !== this.generation) return;
+        await this.take(page.rows);
+      });
+      if (generation !== this.generation) return;
       // The end: nothing more, and that answer moved nothing – so the PC knows this position too.
       const done = !page.more && page.epoch === asked.epoch && page.next === asked.after;
       position.epoch = page.epoch;
@@ -175,20 +200,72 @@ export class PhoneUnits {
       if (skipped.length) position.retry = skipped.map(([kind, key]) => [String(kind), String(key)] as [string, string]); else delete position.retry;
       if (done) position.full = true;
       await this.backend.set(POS, position);
-      if (done) { if (generation === this.generation) this.filled.value = true; return; }
+      if (done) {
+        if (generation !== this.generation) return;
+        this.filled.value = true;
+        this.reconciled = !this.again && !skipped.length;
+        this.settled();
+        return;
+      }
     }
   }
 
-  /** These rows go from the store; then the readers of the changes hear of them as of any removal, all at once. */
-  async drop(kind: string, ids: readonly string[]): Promise<void> {
-    for (const id of ids) await this.backend.delete(`${UNIT}${kind}/${id}`);
-    this.tell(ids.map((id) => ({ k: kind, id, s: null })));
+  private async take(rows: readonly FeedRow[]): Promise<void> {
+    const changed: UnitChange[] = [];
+    try {
+      for (const row of rows) {
+        if (!valid(row)) continue;
+        const key = `${UNIT}${row.k}/${row.id}`;
+        const held = await this.backend.get(key) as Held | undefined;
+        if (held && !newer(row, held) && !fillsParent(row, held)) continue;
+        await this.backend.set(key, { l: row.l, at: row.at, by: row.by, s: row.s } satisfies Held);
+        if (row.s || held?.s) changed.push({ k: row.k, id: row.id, s: row.s });
+      }
+    } finally {
+      this.tell(changed); // what was saved shows, also when a later row fails: the retry skips it as held
+    }
+  }
+
+  /** Recheck each old line at the write, never by id alone. Publish exactly what went,
+   * even when a later delete fails. The page lets listeners see the old list until then. */
+  dropOld(conversationId: string, chatRef: string, before: number, ids: readonly string[], current: () => boolean,
+    publish: (removed: string[], tell: () => void) => void): Promise<void> {
+    const generation = this.generation;
+    const here = () => generation === this.generation && current();
+    return this.write(async () => {
+      const removed: string[] = [];
+      try {
+        for (const id of ids) {
+          if (!chatRef || !here()) break;
+          const key = `${UNIT}messages/${id}`;
+          const match = (value: unknown) => {
+            const row = (value as Held | undefined)?.s;
+            return here() && row?.id === id && row.conversation_id === conversationId && row.chat_ref === chatRef
+              && typeof row.created_at === 'number' && row.created_at < before;
+          };
+          if (this.backend.removeIf) {
+            if (!(await this.backend.removeIf(key, match))) continue;
+          } else {
+            if (!match(await this.backend.get(key))) continue;
+            await this.backend.delete(key);
+          }
+          removed.push(id);
+        }
+      } finally {
+        if (removed.length && here()) {
+          publish(removed, () => this.tell(removed.map((id) => ({ k: 'messages', id, s: null }))));
+          this.settled();
+        }
+      }
+    });
   }
 
   /** A removed device: everything goes. */
   async forget(): Promise<void> {
     this.generation++;
     this.filled.value = false;
+    this.reconciled = false;
+    await this.writes;
     await this.running?.catch(() => undefined);
     for (const [key] of await this.backend.entries(UNIT)) await this.backend.delete(key);
     await this.backend.delete(POS);

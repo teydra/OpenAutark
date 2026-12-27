@@ -227,3 +227,90 @@ test('dictation previews and removal keep their own chat even with the same clie
   assert.deepEqual(shown('14'), [[id, 'green', 'sending']]);
   rpc.status.value = 'closed';
 });
+
+test('a member reconnects before summaries: not_found at the unreadable old number keeps the original line and its place', async (t) => {
+  const ref = 'moved', first = 'msg_first_move', next = 'msg_second_move', other = 'msg_other_chat';
+  t.after(() => { answer = async (p) => final(p); });
+  rpc.status.value = 'closed';
+  sessionDisconnected();
+  session.value = person();
+  view(['old', ref], ['other', 'healthy']);
+  startChatOutbox();
+  const original = make('old', ref, first);
+  await queueLine(original);
+  await queueLine({ ...make('old', ref, next), at: 2 });
+  await queueLine({ ...make('other', 'healthy', other), at: 3 });
+  answer = async (p) => {
+    if (p.conversationId === 'old') throw new RpcError({ code: 'not_found', message: 'Not found.' });
+    return final(p);
+  };
+  const start = sent.length;
+  await connect();
+  assert.deepEqual(sent.slice(start).map((p) => p.clientId), [first, other], 'only the old number is blocked');
+  assert.deepEqual(disk.get(row(ref, first)), original);
+  assert.equal(text('old'), '');
+  assert.equal(draftFor('old').peek().notSent, undefined);
+  for (const fn of openers) fn();
+  await connect(); // refreshed session.info on the same link, still no new address
+  assert.equal(calls(first).length, 1);
+  assert.equal(calls(next).length, 0);
+  sessionDisconnected();
+  await connect();
+  assert.deepEqual(sent.slice(start + 2).map((p) => p.clientId), [first], 'one try at the same address on a fresh link');
+  view(['old', 'replacement'], ['new', ref], ['other', 'healthy']);
+  await turn();
+  assert.deepEqual(sent.slice(start + 3).map((p) => [p.conversationId, p.chatRef, p.clientId]), [
+    ['new', ref, first], ['new', ref, next],
+  ]);
+  assert.equal(text('old'), '');
+  assert.equal(disk.has(row(ref, first)) || disk.has(row(ref, next)), false);
+});
+
+test('a bad proof pauses just that chat; unavailability in another keeps its timer even after a successful send', async (t) => {
+  const { mock } = await import('node:test');
+  const first = 'msg_unproven', second = 'msg_behind', retry = 'msg_retry', last = 'msg_ok';
+  t.after(() => { answer = async (p) => final(p); mock.timers.reset(); });
+  rpc.status.value = 'closed';
+  sessionDisconnected();
+  session.value = person();
+  view(['a', 'no-proof'], ['b', 'retry'], ['c', 'ok']);
+  startChatOutbox();
+  await queueLine(make('a', 'no-proof', first));
+  await queueLine({ ...make('a', 'no-proof', second), at: 2 });
+  await queueLine({ ...make('b', 'retry', retry), at: 3 });
+  await queueLine({ ...make('c', 'ok', last), at: 4 });
+  const start = sent.length;
+  let down = true;
+  answer = async (p) => {
+    if (p.clientId === first) return { ...final(p), authorKind: 'agent' };
+    if (p.clientId === retry && down) throw new RpcError({ code: 'unavailable', message: 'Waiting for the sent line to match this chat.' });
+    return final(p);
+  };
+  mock.timers.enable({ apis: ['setTimeout'] });
+  await connect();
+  assert.deepEqual(sent.slice(start).map((p) => p.clientId), [first, retry, last]);
+  assert.ok(disk.has(row('no-proof', first)) && disk.has(row('no-proof', second)));
+  down = false;
+  mock.timers.tick(5000);
+  await turn();
+  assert.deepEqual(sent.slice(start).map((p) => p.clientId), [first, retry, last, retry]);
+  assert.equal(disk.has(row('retry', retry)), false);
+  answer = async (p) => final(p);
+  sessionDisconnected();
+  await connect();
+  assert.deepEqual(sent.slice(start + 4).map((p) => p.clientId), [first, second]);
+});
+
+test('refreshing session.info on the same confirmed link during upload does not restart the upload', async (t) => {
+  const ref = 'refresh', id = 'msg_refresh', line = make('after', ref, id);
+  view(['after', ref]);
+  await connect();
+  const piece = await takeStore.hold(new Blob(['wav'], { type: 'audio/wav' }), 'Refresh.wav', 'after', 'person:per_a', ref);
+  line.attachments.push(heldAttachment(piece));
+  const before = uploads.length;
+  t.after(() => { uploading = undefined; });
+  uploading = async () => { uploading = undefined; await loadSession(async () => person()); };
+  assert.equal(await queueLine(line), true);
+  assert.equal(uploads.length - before, 1);
+  assert.equal(calls(id).length, 1);
+});

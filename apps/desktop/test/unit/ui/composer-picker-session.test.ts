@@ -61,6 +61,7 @@ function open(chatId: string, answer: Promise<File[]>, desktop = false) {
   const chat = { id: chatId, chatRef: 'ref:' + chatId } as ConversationSummary;
   conversations.value = [chat];
   const notes: string[] = [];
+  const nativeTargets: unknown[] = [];
   let field!: Field;
   let addPhotos!: Field['addPhotos'];
   const nothing = () => {};
@@ -69,6 +70,7 @@ function open(chatId: string, answer: Promise<File[]>, desktop = false) {
     pickFiles: () => answer,
     requestClipPicture: async () => (await answer)[0],
     bridge: desktop ? { files: { pick: async (_kind: string, target: unknown) => {
+      nativeTargets.push(structuredClone(target));
       assert.deepEqual(target, { conversationId: chatId, chatRef: chat.chatRef });
       return (await answer).map((file) => ({ id: 'd'.repeat(64), name: file.name, mime: file.type, size: 2 ** 31 }));
     } } } : null,
@@ -82,7 +84,7 @@ function open(chatId: string, answer: Promise<File[]>, desktop = false) {
   };
   const Composer = new Function(...Object.keys(names), `${handlers}\nreturn AuthorComposer;`)(...Object.values(names));
   const close = effect(() => { const drawn = Composer({ chat }); field = { ...drawn, addPhotos }; });
-  return { notes, close, /** The handlers now on screen. */ shown: () => field };
+  return { notes, nativeTargets, close, /** The handlers now on screen. */ shown: () => field };
 }
 
 const picture = () => new File(['pic'], 'one.png', { type: 'image/png' });
@@ -182,6 +184,32 @@ test('the desktop picker follows the same rule: not into another session, kept o
     assert.equal(bytesOf(chat).length, 0, 'native imports stream by path outside the renderer');
     if (names.length) assert.equal(chips(chat)[0].fileId, 'd'.repeat(64));
     page.close();
+  }
+});
+
+test('a refused native import after a move asks only the original picker to reselect, even before the list refreshes', async () => {
+  for (const change of ['moved', 'refresh pending', 'other pairing']) {
+    const id = 'native-old-' + change;
+    const chatRef = 'ref:' + id;
+    await connect('A');
+    const answer = Promise.withResolvers<File[]>();
+    const page = open(id, answer.promise, true);
+    const picked = page.shown().pickAttachments(false);
+    page.close();
+    const after = [{ id, chatRef: 'replacement' }, { id: 'new', chatRef }] as ConversationSummary[];
+    if (change !== 'refresh pending') conversations.value = after;
+    await connect(change === 'other pairing' ? 'B' : 'A');
+
+    // files.uploadPath refuses the captured pair before or after streaming. The bridge rejects, it never returns refs.
+    const refusal = new Error('Waiting for the chat list to refresh.');
+    answer.reject(change === 'moved' ? refusal : Object.assign(refusal, { code: 'unavailable' })); // even if IPC lost the code
+    await picked;
+    conversations.value = after;
+    await settled();
+    assert.deepEqual(page.nativeTargets, [{ conversationId: id, chatRef }], 'no retry by number');
+    assert.deepEqual(page.notes, change === 'other pairing' ? [] : ['Files not added. Please select them again in the original chat.'], change);
+    assert.deepEqual(chips(id), []);
+    assert.deepEqual(chips('new'), []);
   }
 });
 

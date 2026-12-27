@@ -240,7 +240,7 @@ for (const end of ['sent', 'discarded'] as const) {
     const chat = await newChat(), key = recordKey(chat), mine = recorded('mine');
     await here.saveTake(key, mine);
     await attachTake(chat, mine);
-    const [chip] = chipOf(chat), [ref] = recordingsOf([chip]);
+    const [chip] = chipOf(chat), [ref] = recordingsOf([chip], key);
     assert.equal(ref?.id, mine.id, 'the chip knows its recording');
     await other.recoverAttached(key, () => false); // the other window's draft is older and has no such chip
     assert.equal((await other.loadTake(key))?.id, mine.id, 'the other window offers it');
@@ -276,14 +276,14 @@ test('after a restart the chip takes its recording back, and the one the other w
   await other.saveTake(key, theirs); // `mine` steps aside for it
   updateDraft(chat, { attachments: chipOf(chat).map((chip) => ({ ...chip })) }); // the chip as a restart reads it: it knows no recording yet
   await saveDraftNow(chat);
-  assert.deepEqual(recordingsOf(chipOf(chat)), []);
+  assert.deepEqual(recordingsOf(chipOf(chat), key), []);
 
   await withPage(chat, async (page) => {
     page.draw();
     await until('the other recording is offered', () => page.text().includes(UNSENT));
     await settled();
     assert.equal(await heard(`take:${key}`), 'theirs');
-    assert.deepEqual(recordingsOf(chipOf(chat)).map((ref) => ref.id), [mine.id], 'the chip has its recording');
+    assert.deepEqual(recordingsOf(chipOf(chat), key).map((ref) => ref.id), [mine.id], 'the chip has its recording');
     assert.equal(rowsOf('take-attached:').length, 1, 'kept until the message is confirmed');
   });
   await other.dropTake(key, theirs);
@@ -311,7 +311,7 @@ test("a recording is not offered while the PC's drafts are on their way, nor whe
     await settled();
     assert.equal(page.bars.size, 0, 'the chip is there: the recording is in the draft');
     assert.equal(rowsOf('take-attached:').length, 1, 'its copy waits until the message is confirmed');
-    assert.deepEqual(recordingsOf(chipOf(chat)), [{ id: lost.id, at: lost.at, fileId: LOST_FILE }]);
+    assert.deepEqual(recordingsOf(chipOf(chat), recordKey(chat)), [{ id: lost.id, at: lost.at, fileId: LOST_FILE }]);
   });
 });
 

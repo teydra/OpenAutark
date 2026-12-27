@@ -429,10 +429,39 @@ test('two full drafts from empty windows: the missing chip is still recoverable 
     field.value = { text: '', attachments: structuredClone((saved as { attachments: typeof field.value.attachments }).attachments), level: 'normal' };
     assert.deepEqual(field.peek().attachments.map((file) => file.fileId), [uploadId]);
     await recoverChips(chat);
-    assert.equal(recordingsOf(field.peek().attachments)[0]?.id, second.id);
+    assert.equal(recordingsOf(field.peek().attachments, recordKey(chat))[0]?.id, second.id);
     assert.equal((await loadTake(recordKey(chat)))?.id, first.id);
     await dropTake(recordKey(chat), first);
   }
+});
+
+test('an attached recording stays with its chat when that chat gets another number and its old number is another chat\'s', async (t) => {
+  const before = conversations.peek(), old = 'ch_moved', now = 'ch_moved_now', a = refOf('moved_a'), b = refOf('moved_b');
+  const list = (chats: Record<string, string>) => {
+    conversations.value = [...before, ...Object.entries(chats).map(([id, chatRef]) => ({ id, chatRef, members: [] }))] as never;
+  };
+  t.after(async () => { conversations.value = before; await useOwner(); });
+  await usePerson();
+  list({ [old]: a });
+  const mine = await store(old), key = recordKey(old);
+  await attachTake(old, mine);
+  const backup = 'take-attached:' + key + '|' + mine.id;
+  assert.ok(data.has(backup));
+
+  list({ [old]: b, [now]: a });
+  assert.equal(recordKey(now), key, 'the same chat keeps the same place');
+  assert.notEqual(recordKey(old), key);
+  assert.equal(recordingsOf(draftFor(now).peek().attachments, key)[0]?.id, mine.id, 'the chip goes along with its chat');
+  assert.deepEqual(draftFor(old).peek().attachments, []);
+
+  // Another window saved over the chip: the recording is offered again, and only in its own chat.
+  draftFor(now).value = { text: '', attachments: [], level: 'normal' };
+  await recoverChips(old);
+  assert.equal(await loadTake(recordKey(old)), undefined, 'the chat that has the number now is offered nothing');
+  assert.ok(data.has(backup), 'and the copy is untouched');
+  await recoverChips(now);
+  assert.equal((await loadTake(recordKey(now)))?.id, mine.id);
+  await dropTake(recordKey(now), mine);
 });
 
 test('only the confirmed recording releases its backup, not a refusal, a new take or another chat with the same bytes', async (t) => {
@@ -452,7 +481,7 @@ test('only the confirmed recording releases its backup, not a refusal, a new tak
   assert.equal(await send(), false);
   assert.ok(data.has(first));
   assert.ok(data.has(second));
-  assert.equal(recordingsOf(draftFor(a).peek().attachments)[0]?.id, mine.id);
+  assert.equal(recordingsOf(draftFor(a).peek().attachments, recordKey(a))[0]?.id, mine.id);
   sendAnswer = async (params) => {
     started.resolve();
     await finish.promise;
@@ -468,7 +497,7 @@ test('only the confirmed recording releases its backup, not a refusal, a new tak
   const field = draftFor(a);
   field.value = structuredClone(field.peek());
   await recoverChips(a);
-  assert.equal(recordingsOf(field.peek().attachments)[0]?.id, later.id);
+  assert.equal(recordingsOf(field.peek().attachments, recordKey(a))[0]?.id, later.id);
   assert.equal(await loadTake(recordKey(a)), undefined);
   await usePerson('per_else');
   const theirs = await store(a);
@@ -480,7 +509,7 @@ test('only the confirmed recording releases its backup, not a refusal, a new tak
   assert.ok(data.has(second));
   assert.ok(data.has(newer));
   assert.ok(data.has(backup(a, theirs.id)));
-  assert.equal(recordingsOf(draftFor(a).peek().attachments)[0]?.id, theirs.id);
+  assert.equal(recordingsOf(draftFor(a).peek().attachments, recordKey(a))[0]?.id, theirs.id);
 });
 
 test('a take above what one chunked upload carries is refused before a byte goes, and waits for Retake', async () => {

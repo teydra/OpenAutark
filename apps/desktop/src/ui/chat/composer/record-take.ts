@@ -30,7 +30,7 @@ export { recordKeyFor };
 
 // Local only: never put a browser's take id on an uploaded file.
 const captures = new WeakMap<Attachment, { key: string; ref: AttachedTake }>();
-export function recordingsOf(files: Attachment[], key?: string): AttachedTake[] {
+export function recordingsOf(files: Attachment[], key: string): AttachedTake[] {
   return files.flatMap((file) => {
     const capture = captures.get(file);
     return capture && capture.key === key ? [capture.ref] : [];

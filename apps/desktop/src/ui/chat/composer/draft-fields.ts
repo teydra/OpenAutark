@@ -67,6 +67,8 @@ const fields = (picked: string, prefix: string, person?: string) => ({
   untouched: new Set<string>(), // a newer save may replace these fields (seedDrafts)
   asOf: Date.now(), // the untouched fields show the PC's drafts of this moment (seedDrafts moves it)
   seen: new Map<string, Seen>(),
+  /** Revisions this page has seen in the outbox, even after delivery removes the line or a summary arrives late. */
+  sent: new Map<string, Set<string>>(),
   /** The newest save of each chat that no PC has answered, or the one with picked files, which stays: a try for an older one never removes it. */
   latest: new Map<string, DraftSave>(),
 });

@@ -195,6 +195,88 @@ test('a reused number cannot join a stale preview or index to the next chat, inc
   assert.deepEqual(calls, []);
 });
 
+test('old-line removal and a pull moving the second line publish in write order', async (t) => {
+  const store = new Store(), from = 'ch_0', to = 'ch_1';
+  const { open, says } = phone(t, store, from);
+  const { page, whole } = open();
+  await whole;
+  const one = { ...lineRow(from, 1), chat_ref: 'a' }, two = { ...lineRow(from, 2), chat_ref: 'a' };
+  await says(page, ['conversations', from, { ...chatRow(from), chat_ref: 'a' }],
+    ['conversations', to, { ...chatRow(to), chat_ref: 'b' }], ['messages', one.id, one], ['messages', two.id, two]);
+
+  const seen: string[][] = [];
+  page.units.onChange((changes) => seen.push(changes.map(({ id, s }) => (s ? '+' : '-') + id)));
+  page.units.onPulled(() => seen.push(['end']));
+  const remove = store.delete.bind(store);
+  let move: Promise<void> | undefined;
+  store.delete = async (key) => {
+    if (key === 'unit:messages/' + one.id) {
+      move = says(page, ['messages', two.id, { ...two, conversation_id: to, chat_ref: 'b' }]);
+      await pause(0); // the PC has time to answer, but no feed writes can split this batch
+    }
+    await remove(key);
+  };
+  await page.dropOld(from, timeOf(3), 'a');
+  assert.ok(move);
+  await move;
+  assert.deepEqual(seen, [['-' + one.id, '-' + two.id], ['+' + two.id], ['end']], 'no pruning while its move is queued');
+  assert.deepEqual(ids(from), []);
+  assert.deepEqual(ids(to), [two.id]);
+  await open().whole;
+  assert.deepEqual(ids(to), [two.id], 'the moved line is still on disk');
+});
+
+test('old-line removal requires a sampled parent and rechecks every stored row, also on partial failure', async (t) => {
+  const store = new Store(), id = 'ch_0';
+  fill(store, { chats: 1, lines: 1, tasks: 0 });
+  const { open, says } = phone(t, store, id);
+  const { page, whole } = open();
+  await whole;
+  await page.dropOld(id, timeOf(10));
+  assert.deepEqual(ids(id), [lineId(id, 0)], 'a legacy row does not grant permission to remove it');
+  const held = [1, 2, 3, 4, 5].map((n) => ({ ...lineRow(id, n), chat_ref: 'a' }));
+  await says(page, ['conversations', id, { ...chatRow(id), chat_ref: 'a' }],
+    ...held.map((s): [string, string, typeof s] => ['messages', s.id, s]));
+  const keys = held.map((s) => 'unit:messages/' + s.id);
+  for (const [i, change] of [{ chat_ref: 'b' }, { conversation_id: 'ch_1' }, { created_at: timeOf(10) }].entries()) {
+    store.data.set(keys[i], { l: 50, at: START, by: 'dev_a', s: { ...held[i], ...change } });
+  }
+  const gone: string[] = [];
+  let settled = 0;
+  page.units.onPulled(() => { settled += 1; });
+  page.units.onChange((changes) => gone.push(...changes.filter((row) => row.s === null).map((row) => row.id)));
+  const remove = store.delete.bind(store);
+  store.delete = async (key) => {
+    if (key === keys[4]) throw new Error('interrupted');
+    await remove(key);
+  };
+  await assert.rejects(page.dropOld(id, timeOf(10), 'a'), /interrupted/);
+  assert.deepEqual(gone, [held[3].id]);
+  assert.equal(settled, 1, 'a completed local removal needs no second pull');
+  assert.deepEqual(keys.map((key) => store.data.has(key)), [true, true, true, false, true]);
+  assert.deepEqual(ids(id), held.filter((_, n) => n !== 3).map((row) => row.id));
+  await says(page, ['messages', held[4].id, null]);
+  assert.ok(!ids(id).includes(held[4].id), 'location tracked until deletion really succeeded');
+});
+
+test('an unfinished pull does not release files, even if a skipped page advanced the cursor', async () => {
+  const pages: FeedPage[] = [
+    { rows: [], more: true, epoch: 'pc', next: 1 },
+    { rows: [], more: false, epoch: 'pc', next: 1, skipped: [['messages', 'm']] },
+    { rows: [], more: false, epoch: 'pc', next: 1 },
+  ];
+  const units = new PhoneUnits(new Store(), async () => pages.shift()!);
+  let ends = 0;
+  const stop = units.onPulled(() => { ends += 1; });
+  await units.pull();
+  assert.equal(ends, 0);
+  assert.equal(units.atEnd, false);
+  await units.pull();
+  assert.equal(ends, 1);
+  assert.equal(units.atEnd, true);
+  stop();
+});
+
 test('same message version, changed sampled parent: the first screen object is not proof', async (t) => {
   const store = new Store(), id = 'ch_0', key = 'unit:messages/' + lineId(id, 1);
   const held = (s: object) => ({ l: 1, at: START, by: 'dev_a', s });

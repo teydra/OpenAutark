@@ -14,10 +14,10 @@ import { isLocalFile, saveLocalFile, uploadLocalFile } from '../lib/local-files.
 import { ownFiles, pickedScope, withPickedLock } from '../lib/local-file-store.ts';
 import { Outbox, type Delivered } from '../lib/outbox.ts';
 import { RpcError, rpc } from '../lib/rpc.ts';
-import { negotiated, session } from '../lib/session.ts';
-import { conversations, putMessage } from '../lib/store.ts';
+import { negotiated, session, sessionConnection } from '../lib/session.ts';
+import { conversations, putMessage, shownConversationId } from '../lib/store.ts';
 import { heldKey, takeStore } from '../lib/take-store.ts';
-import { pushToast } from '../lib/toasts.ts';
+import { dismissToastsWhere, pushToast } from '../lib/toasts.ts';
 import { forgetAttached } from '../pwa/takes.ts';
 import { draftFor, draftScope, draftsReady, releaseChatFiles, saveDraftLocally, startDraftSaves } from './composer/draft.ts';
 import { renameTakes } from './composer/draft-takes.ts';
@@ -33,19 +33,47 @@ const box = new Outbox<BoundLine>({ prefix: 'chat-v2:', key: lineKey, at: (line)
 const waiting = new Map<string, BoundLine>();
 const addresses = new Map<string, string>();
 // An answer without proof waits for a new link or address; it must not busy-retry or block other chats.
-const paused = new Map<string, string>();
+const paused = new Map<string, number>();
+
+// A draft can sync to other devices. Leave a driver refusal in the local outbox, offering
+// recovery only inside its original chat. Even the button kept by an old view has to match.
+const requested = new Set<string>();
+const reviewTag = 'outbox-review';
+let offered: string | undefined;
+function offerReview(): void {
+  const open = shownConversationId.peek();
+  const key = open ? [...waiting].find(([id, line]) => line.review && !requested.has(id) && targetHere(line)?.conversationId === open)?.[0] : undefined;
+  if (offered === key) return;
+  offered = key;
+  dismissToastsWhere((toast) => toast.tag === reviewTag);
+  if (!key) return;
+  pushToast({
+    tag: reviewTag, tone: 'error', title: 'Not sent: an agent was using this screen.',
+    body: 'Restore the message only if you wrote it.',
+    action: { label: 'Restore draft', run() {
+      const current = waiting.get(key);
+      if (offered !== key || !current?.review || shownConversationId.peek() !== open || targetHere(current)?.conversationId !== open) return;
+      requested.add(key);
+      offerReview();
+      void flush().catch(() => undefined);
+    } },
+  }, 0);
+}
+const canReturn = (line: BoundLine) => !!line.refused && (!line.review || requested.has(lineKey(line))) && !!targetHere(line);
 
 /** Move a preview, never the stored row. Track unresolved refusals too: their field may yet arrive. */
 function place(line: BoundLine): boolean {
   const key = lineKey(line), before = addresses.get(key), target = targetHere(line);
+  const review = line.review || waiting.get(key)?.review;
   waiting.set(key, line);
   if (before && (line.refused || target?.conversationId !== before)) removePending(before, line.id, line.recordKey);
   if (target) {
     addresses.set(key, target.conversationId);
     if (!line.refused && (!before || !inList(target.conversationId, line.id))) show({ ...line, ...target });
   } else addresses.delete(key);
+  if (review) offerReview();
   if (before === target?.conversationId) return false;
-  if (paused.get(line.recordKey) === before) paused.delete(line.recordKey);
+  paused.delete(key);
   return true;
 }
 
@@ -54,6 +82,9 @@ function leave(line: BoundLine): void {
   const key = lineKey(line), before = addresses.get(key);
   waiting.delete(key);
   addresses.delete(key);
+  paused.delete(key);
+  requested.delete(key);
+  if (key === offered) offerReview();
   if (before) removePending(before, line.id, line.recordKey);
 }
 
@@ -135,7 +166,8 @@ function warnUnsaved(line: BoundLine): void {
   const target = targetHere(line);
   if (!target || warned.has(lineKey(line))) return;
   warned.add(lineKey(line));
-  pushToast({ tone: 'error', title: 'This message could not be saved on this device', body: 'Keep this page open until the message is sent.', conversationId: target.conversationId }, 0);
+  const body = line.review ? 'Keep this page open. Restore the draft only if you wrote it.' : 'Keep this page open until the message is sent.';
+  pushToast({ tone: 'error', title: 'This message could not be saved on this device', body, conversationId: target.conversationId }, 0);
 }
 
 /** Puts a line into storage, its picked files before it: true once storage holds it all. */
@@ -186,7 +218,7 @@ const handbacks = box.delivery(async (entry) => {
   const back = await withoutLost(line);
   for (let ready: Promise<void> | undefined; ready !== draftsReady();) { ready = draftsReady(); await ready; }
   const stored = await box.get(key); // another page may already have handed this line back
-  if (!back || !stored?.refused || lineKey(stored) !== key || !here(line)) return 'refused';
+  if (!back || !stored || !canReturn(stored) || lineKey(stored) !== key || !here(line)) return 'refused';
   const scope = draftScope(), field = draftFor(line.conversationId);
   const same = () => here(line) && draftFor(line.conversationId) === field;
   const bare = isBare(back);
@@ -210,7 +242,7 @@ const handbacks = box.delivery(async (entry) => {
     const queue = [...waiting.values(), ...lines].filter((line) => !line.refused);
     const back: BoundLine[] = [];
     for (const line of lines) {
-      if (!line.refused || !targetHere(line)) continue;
+      if (!canReturn(line)) continue;
       const next = queue.find((item) => item.recordKey === line.recordKey && item.returnedIds?.includes(line.id));
       if (!next) back.push(line);
       else if (!releases.has(lineKey(next))) await removeRefusal(lineKey(line)); // sent again already, within that line
@@ -233,12 +265,13 @@ async function still(entry: BoundLine): Promise<BoundLine | undefined> {
 /** One try of one line (the outbox's loop calls it, so never two of the same line at once). */
 async function tryLine(entry: BoundLine): Promise<Delivered> {
   if (entry.refused) return 'waiting'; // last only to bring the round back for a failed handoff
+  if (paused.get(lineKey(entry)) === sessionConnection()) return 'paused';
   const line = await still(entry);
   if (!line) return 'refused';
   const key = lineKey(line);
   const outcome = await attempt(line);
   if (outcomes.has(key)) outcomes.set(key, outcome);
-  if (outcome === 'waiting' && releases.has(key)) {
+  if ((outcome === 'waiting' || outcome === 'paused') && releases.has(key)) {
     const now = await still(line);
     if (now && waiting.has(key) && await hold(now) && waiting.has(key)) letGo(key);
   }
@@ -250,10 +283,12 @@ const connected = () => authorConnected() && !!session.peek()?.chatRefs;
 async function attempt(entry: BoundLine): Promise<Delivered> {
   const target = targetHere(entry), connection = session.peek();
   if (!target || !connected() || !connection || (connection.kind === 'person' && !connection.person?.id)) return 'waiting';
-  const line = { ...entry, ...target };
+  const line = { ...entry, ...target }, link = sessionConnection(), scope = pickedScope();
   // The bound record belongs to the real author; the RPC projects every sender's own lines to HUMAN_ID.
   const check = () => {
-    if (session.peek() !== connection || !here(line) || !authorConnected()) throw new RpcError({ code: 'unavailable', message: 'Waiting for the connection.' });
+    if (link !== sessionConnection() || scope !== pickedScope() || !here(line) || !authorConnected()) {
+      throw new RpcError({ code: 'unavailable', message: 'Waiting for the connection.' });
+    }
     checkChatTarget(target);
   };
   mark(line, undefined);
@@ -266,20 +301,28 @@ async function attempt(entry: BoundLine): Promise<Delivered> {
       settle(line, message);
       return 'sent';
     }
-    if (connection === session.peek() && here(line)) paused.set(line.recordKey, line.conversationId);
   } catch (error) {
-    if (refusal(error)) return refuse(line, notSentText(error));
+    if (error instanceof RpcError && error.code === 'forbidden' && typeof error.data.details?.agentId === 'string') {
+      return refuse(line, 'Not sent: an agent was using this screen. Your message is back in the field.', true);
+    }
+    // A member's old address can be missing or unreadable before the PC even checks the reference.
+    if (!(connection.kind === 'person' && error instanceof RpcError && error.code === 'not_found')) {
+      if (refusal(error)) return refuse(line, notSentText(error));
+      mark(line, 'waiting');
+      return 'waiting';
+    }
   }
+  if (link === sessionConnection() && here(line)) paused.set(lineKey(line), link);
   mark(line, 'waiting');
-  return 'waiting';
+  return 'paused';
 }
 
 /** Persist even a late refusal under the original identity. Its author may already be gone. */
-async function refuse(line: BoundLine, reason: string): Promise<Delivered> {
+async function refuse(line: BoundLine, reason: string, review?: true): Promise<Delivered> {
   if (!(await still(line))) return 'refused';
-  const key = lineKey(line), back = { ...line, refused: reason };
+  const key = lineKey(line), back = { ...line, refused: reason, review };
   place(back);
-  if (!(await (releases.has(key) ? hold(back) : box.put(back)))) { unsaved.add(key); warnUnsaved(line); }
+  if (!(await (releases.has(key) ? hold(back) : box.put(back)))) { unsaved.add(key); warnUnsaved(back); }
   releases.delete(key);
   await handbacks.run();
   if (returned.has(key) || unsaved.has(key)) void flush().catch(() => undefined);
@@ -292,14 +335,12 @@ const delivery = box.delivery(tryLine, {
     await keepRefusals();
     let lines = await box.list();
     for (const line of lines) place(line);
-    if (lines.some((line) => line.refused && targetHere(line))) { await handbacks.run(); lines = await box.list(); }
-    const stuck = lines.filter((line) => line.refused && targetHere(line));
-    const ready = connected() ? lines.filter((line) => {
-      const target = targetHere(line);
-      return !line.refused && target && paused.get(line.recordKey) !== target.conversationId;
-    }) : [];
+    if (lines.some(canReturn)) { await handbacks.run(); lines = await box.list(); }
+    const stuck = lines.filter((line) => canReturn(line) || unsaved.has(lineKey(line)));
+    const ready = connected() ? lines.filter((line) => !line.refused && targetHere(line)) : [];
     return [...ready, ...stuck.slice(0, 1)];
   },
+  queueKey: (line) => line.refused ? '' : line.recordKey, // a storage retry also runs behind a paused line
   retain: () => true, // settle and handbacks remove entries only after the handoff
   connected,
 });
@@ -341,7 +382,7 @@ export async function queueLine(entry: OutboxLine, kept?: () => void): Promise<b
   await flush();
   const outcome = outcomes.get(key);
   outcomes.delete(key);
-  if (outcome === 'waiting') mark(line, 'waiting');
+  if (outcome === 'waiting' || outcome === 'paused') mark(line, 'waiting');
   return outcome === 'sent';
 }
 
@@ -353,6 +394,7 @@ export function startChatOutbox(): void {
   started = true;
   delivery.start();
   startDraftSaves();
+  shownConversationId.subscribe(offerReview);
   const refresh = () => {
     hideOthersTranscribing();
     let moved = false;
@@ -369,5 +411,5 @@ export function startChatOutbox(): void {
     refresh();
     void flush().catch(() => undefined);
   });
-  negotiated.subscribe((info) => { paused.clear(); if (info) void flush().catch(() => undefined); });
+  negotiated.subscribe((info) => { if (info) void flush().catch(() => undefined); });
 }

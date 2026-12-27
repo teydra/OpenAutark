@@ -173,8 +173,8 @@ function putRow(store: IDBObjectStore, key: string, value: unknown, needs: Needs
   if (key.startsWith('chat:') || key.startsWith('chat-v2:')) indexLine(store, key, value, needs);
 }
 
-export function idbSet(key: string, value: unknown): Promise<void> {
-  return write((store) => putRow(store, key, value, () => undefined));
+export function idbSet(key: string, value: unknown, allowed?: () => boolean): Promise<void> {
+  return write((store) => { if (!allowed || allowed()) putRow(store, key, value, () => undefined); });
 }
 
 /** idbSet for what exists only on this device: an unsent recording, a line or piece that waits for a PC. */
@@ -186,6 +186,14 @@ export function idbDelete(key: string): Promise<void> {
   return write((store) => {
     if (key.startsWith('chat:') || key.startsWith('chat-v2:')) unindexLine(store, key);
     store.delete(key);
+  });
+}
+
+/** Recheck a replaceable cache row at deletion, not on the earlier read that found it. */
+export function idbDeleteIf(key: string, drop: (value: unknown) => boolean): Promise<void> {
+  return write((store) => {
+    const read = store.get(key);
+    read.onsuccess = () => { if (drop(read.result)) store.delete(key); };
   });
 }
 
@@ -238,8 +246,9 @@ export function idbSweep(prefix: string, drop: (value: unknown) => boolean): Pro
 }
 
 /** These rows and every one under these prefixes go in one transaction, none of them read: all of them or none. */
-export function idbForget(keys: readonly string[], prefixes: readonly string[] = []): Promise<void> {
+export function idbForget(keys: readonly string[], prefixes: readonly string[] = [], allowed?: () => boolean): Promise<void> {
   return write((store) => {
+    if (allowed && !allowed()) return;
     for (const key of keys) store.delete(key);
     for (const prefix of prefixes) store.delete(IDBKeyRange.bound(prefix, `${prefix}\uffff`));
   });

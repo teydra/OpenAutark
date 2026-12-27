@@ -156,8 +156,8 @@ async function landHeld(held: HeldTake, ref: FileRef): Promise<boolean> {
 
 function landInField(held: HeldTake, attachment: Attachment, line: ReturnType<typeof keepOf>): boolean {
   if (handed.has(held.key)) return true;
+  if (held.owner && busy(held.owner)) { uploadedHeld.set(held.key, attachment); return false; } // only Stop adds it to the line; Cancel discards it
   line?.add(attachment);
-  if (held.owner && busy(held.owner)) { uploadedHeld.set(held.key, attachment); return false; } // its Stop offers it
   handed.add(held.key);
   const field = heldFields.get(held.key);
   heldFields.delete(held.key);

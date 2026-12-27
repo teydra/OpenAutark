@@ -3,14 +3,13 @@
 // an address for a synchronous UI action or one checked call. Local utilities never get a durable chat row.
 // Owns: persistence across a lost connection, restart or change of address. Never: sends messages.
 
-import { effect, signal, untracked } from '@preact/signals';
 import type { Attachment } from '../../../shared/model/chat.ts';
 import { checkChatTarget, resolveChat } from '../../lib/chat-target.ts';
 import { authorConnected, localAuthor } from '../../lib/draft-author.ts';
 import { UploadRefused } from '../../lib/files.ts';
 import { isLocalFile, pickedScope, pinPicked, withPickedLock } from '../../lib/local-file-store.ts';
 import { saveLocalFile, uploadLocalFile } from '../../lib/local-files.ts';
-import { can, negotiated, session } from '../../lib/session.ts';
+import { can, negotiated, session, sessionConnection } from '../../lib/session.ts';
 import { Outbox, pageStorage, type Delivered } from '../../lib/outbox.ts';
 import { RpcError, rpc } from '../../lib/rpc.ts';
 import { toastError } from '../../lib/toasts.ts';
@@ -19,8 +18,9 @@ import { unanswered } from '../../lib/rpc-error.ts';
 import { shiftMarks } from './draft-marks.ts';
 import { draftRows, isBlank, savedPart, wasBefore } from './draft-rows.ts';
 import { forgetRecording } from './draft-speech.ts';
-import { dropSave, PICKED_DRAFT, releaseUnused, emptySave, finishSave, hasPicks, remember, retireSave, seenRevision, sentRevisions, valid, writeSave } from './draft-store.ts';
+import { dropSave, PICKED_DRAFT, releaseUnused, emptySave, finishSave, hasPicks, pickedOvertaken, remember, retireSave, seenRevision, sentRevisions, valid, writeSave } from './draft-store.ts';
 import type { DraftSave } from './draft-store.ts';
+import { draftWake } from './draft-wake.ts';
 
 export { draftTarget };
 export { isBlank } from './draft-rows.ts';
@@ -56,41 +56,21 @@ function forget({ latest }: Fields, save: DraftSave): false {
   return false;
 }
 
-// Don't poll for a missing or ambiguous summary. Once the original chat is unique again,
-// either read its rows (a cold start) or wake its pending writes.
-const waitingFor = signal(0);
-type Wake = 'read' | 'send' | { refusedAt: string };
-const missing = new Map<Fields, Map<string, Wake>>();
-function resolved(scope: Fields, ref: string, read = false): boolean {
-  if (active.peek() !== scope) return false;
-  if (resolveChat(ref)) return true;
-  watch(scope, ref, read ? 'read' : 'send');
-  return false;
-}
-function watch(scope: Fields, ref: string, reason: Wake) {
-  const refs = missing.get(scope) ?? new Map<string, Wake>();
-  if (!refs.has(ref) || reason === 'read' && refs.get(ref) === 'send') {
-    refs.set(ref, reason);
-    missing.set(scope, refs);
-    waitingFor.value = waitingFor.peek() + 1;
-  }
-}
-
-// A refusal stays here, without holding up other drafts, until another edit or an address change.
-const refused = new WeakSet<DraftSave>();
+const wake = draftWake(active, (scope) => { restoring = restore(scope); }, () => sendSaves());
+const { resolved } = wake;
 const inFlight = new WeakSet<DraftSave>();
 
 async function trySave(scope: Fields, save: DraftSave, confirm?: () => void): Promise<Delivered> {
   const ref = save.chatRef, { latest, map } = scope;
   if (latest.get(ref) !== save || !canDeliver(scope) || !resolved(scope, ref) || inFlight.has(save)) return 'waiting';
-  const target = resolveChat(ref), draft = map.get(ref)?.peek(), connection = session.peek();
+  const target = resolveChat(ref), draft = map.get(ref)?.peek(), connection = sessionConnection();
   if (!target || !draft || !ownAttachments(draft.attachments, ref)) return 'refused';
   // Send empties the field before the outbox holds the line. Never send that empty field until its own save.
   if (isBlank(draft) !== isBlank(save) || ((hasPicks(draft) || hasPicks(save)) && draft.attachments !== save.attachments)) return 'refused';
   const same = () => {
     const now = map.get(ref)?.peek();
     return latest.get(ref) === save && !!now && now.text === draft.text && now.attachments === draft.attachments && now.secrets === draft.secrets
-      && !scope.timers.has(ref) && canDeliver(scope) && session.peek() === connection && resolved(scope, ref)
+      && !scope.timers.has(ref) && canDeliver(scope) && sessionConnection() === connection && resolved(scope, ref)
       && resolveChat(ref)?.conversationId === target.conversationId;
   };
   inFlight.add(save);
@@ -99,31 +79,33 @@ async function trySave(scope: Fields, save: DraftSave, confirm?: () => void): Pr
     if (hasPicks(draft)) {
       attachments = [];
       for (const file of draft.attachments) {
+        if (await pickedOvertaken(save)) { forget(scope, save); return 'refused'; }
         if (!same()) return 'waiting';
         attachments.push(await uploadLocalFile(file, target));
       }
     }
+    // A replacement may have arrived in the same slot during the upload. A sent slot's clear needs the same check.
+    if (save.scope && await pickedOvertaken(save)) { forget(scope, save); return 'refused'; }
     if (!same()) return 'waiting';
     checkChatTarget(target);
     const answer = await rpc.call('ui.saveDraft', { ...target, ...savedPart(draft), attachments });
     // Attach needs the answer to this call even if typing continued. Only the unchanged save may settle.
-    if (answer?.ok && canDeliver(scope) && session.peek() === connection && resolveChat(ref)?.conversationId === target.conversationId) confirm?.();
+    if (answer?.ok && canDeliver(scope) && sessionConnection() === connection && resolveChat(ref)?.conversationId === target.conversationId) confirm?.();
     if (!same() || !answer?.ok) return 'waiting';
     if (hasPicks(draft)) save.synced = true; // the PC keeps a copy; this device still needs the file
     else latest.delete(ref);
     return 'sent';
   } catch (error) {
     if (!same() || unanswered(error, rpc.status.peek() === 'open')) return 'waiting';
-    if (error instanceof UploadRefused || error instanceof RpcError || !hasPicks(draft)) {
-      refused.add(save);
-      watch(scope, ref, { refusedAt: target.conversationId });
+    if (error instanceof UploadRefused || error instanceof RpcError || !save.scope) {
+      wake.refuse(scope, save, target.conversationId, error instanceof RpcError && error.code === 'unavailable');
       return 'refused';
     }
     return 'waiting';
   } finally {
     inFlight.delete(save);
     if (latest.get(ref) === save && canDeliver(scope) && resolved(scope, ref)
-      && (session.peek() !== connection || resolveChat(ref)?.conversationId !== target.conversationId)) sendSaves();
+      && (sessionConnection() !== connection || resolveChat(ref)?.conversationId !== target.conversationId)) sendSaves();
   }
 }
 
@@ -159,32 +141,18 @@ const sender = new Outbox<DraftSave>({ prefix: 'draft-saves:', key: (save) => sa
   list: async () => {
     const scope = active.peek();
     return !canDeliver(scope) ? []
-      : [...scope.latest.values()].filter((save) => !save.synced && !refused.has(save) && !inFlight.has(save)
+      : [...scope.latest.values()].filter((save) => !save.synced && !wake.paused(scope, save) && !inFlight.has(save)
         && !scope.timers.has(save.chatRef) && resolved(scope, save.chatRef)).sort((a, b) => a.at - b.at);
   },
 });
 sender.start();
 const sendSaves = () => { void sender.run().catch(nothing); };
 negotiated.subscribe((info) => {
-  if (info && delivers(active.peek()) && active.peek().latest.size) sendSaves();
-});
-
-effect(() => {
-  if (!waitingFor.value) return;
-  const scope = active.value, refs = missing.get(scope);
-  if (!refs) return;
-  let read = false, send = false;
-  for (const [ref, reason] of refs) {
-    const target = resolveChat(ref), save = scope.latest.get(ref);
-    if (!target || typeof reason === 'object' && reason.refusedAt === target.conversationId) continue;
-    refs.delete(ref);
-    if (save && typeof reason === 'object') refused.delete(save);
-    if (reason === 'read') read = true; else send = true;
-  }
-  untracked(() => {
-    if (read) restoring = restore(scope);
-    else if (send) sendSaves();
-  });
+  if (!info) return;
+  const scope = active.peek();
+  if (!delivers(scope) || !scope.latest.size) return;
+  wake.negotiated(scope);
+  sendSaves();
 });
 
 /** What a Send takes over: the chat's newest save and the one storage holds. After a reload they are that line, no draft (startDraftSaves). */
@@ -245,6 +213,7 @@ function newSave(ref: string, scope: Fields): DraftSave | undefined {
   if (!draft || !scope.prefix || !id) return;
   const save: DraftSave = rows.saveOf(id, ref, draft);
   if (hasPicks(save)) Object.assign(save, { scope: scope.picked, revision: save.rev });
+  wake.edited(scope, ref);
   scope.latest.set(ref, save);
   return save;
 }
@@ -312,15 +281,21 @@ export function startDraftSaves(): void {
 const changed = ({ map, untouched }: Fields, id: string) => map.has(id) && !untouched.has(id);
 
 async function restore(scope: Fields): Promise<void> {
-  const left = rows.left(scope), author = localAuthor();
-  await withPickedLock(async () => restorePicks(scope, await left, author)).catch(nothing); // first: a chat with both shows the one with the files
+  // Replay can remove a line while this page waits for the file lock. Start reading its proof now,
+  // then merge any revisions that arrived while the reads were in flight, even across a gap in the chat list.
+  const author = localAuthor(), first = sentRevisions(author, scope.sent).catch(nothing), left = rows.left(scope);
+  await withPickedLock(async () => {
+    await first;
+    await restorePicks(scope, await left, author); // first: a chat with both shows the one with the files
+  }).catch(nothing);
+  await first;
   await restoreRows(scope, await left, author);
   if (active.peek() === scope && delivers(scope) && scope.latest.size && rpc.status.peek() === 'open') sendSaves();
 }
 
-function show(scope: Fields, save: DraftSave): void {
+function show(scope: Fields, save: DraftSave, seen = save): void {
   scope.numbers.set(save.chatRef, save.conversationId);
-  rows.restored(scope, save);
+  rows.restored(scope, seen);
   scope.latest.set(save.chatRef, save);
   page.show(save.chatRef, { text: save.text, attachments: save.attachments, level: 'normal', secrets: save.secrets ?? [], ...(save.returnedIds?.length ? { returnedIds: save.returnedIds } : {}),
     ...(save.lost?.length ? { notSent: `Not kept on this device: ${save.lost.join(', ')}. Please add it again.` } : {}) });
@@ -331,7 +306,7 @@ function show(scope: Fields, save: DraftSave): void {
 async function restorePicks(scope: Fields, plain: readonly DraftSave[], author: string): Promise<void> {
   const kept = (await pageStorage?.values(PICKED_DRAFT + encodeURIComponent(scope.picked) + '/') ?? []).filter((row): row is DraftSave =>
     valid(row) && !!row.revision && row.scope === scope.picked && ownAttachments(row.attachments, row.chatRef));
-  const wasSent = kept.length ? await sentRevisions(author) : () => false;
+  const wasSent = kept.length ? await sentRevisions(author, scope.sent) : () => false;
   kept.sort((a, b) => Number(wasSent(a)) - Number(wasSent(b)) || Number(hasPicks(b)) - Number(hasPicks(a)) || b.at - a.at);
   for (const row of kept) {
     const id = row.chatRef;
@@ -363,7 +338,7 @@ async function restorePicks(scope: Fields, plain: readonly DraftSave[], author: 
 }
 
 async function restoreRows(scope: Fields, kept: readonly DraftSave[], author: string): Promise<void> {
-  const sent = kept.length ? await sentRevisions(author).catch(() => () => false) : () => false;
+  const sent = kept.length ? await sentRevisions(author, scope.sent) : () => false;
   if (active.peek() !== scope) return;
   for (const row of kept) {
     const ref = row.chatRef;
@@ -373,12 +348,12 @@ async function restoreRows(scope: Fields, kept: readonly DraftSave[], author: st
       if (now?.scope && wasBefore(row.rev, now.rev)) void rows.settle(scope, now, false, () => scope.latest.get(ref) !== now);
       continue;
     }
-    show(scope, row);
-    if (!sent(row)) continue;
+    if (!sent(row)) { show(scope, row); continue; }
     const empty = rows.saveOf(row.conversationId, ref, { text: '', attachments: [] }); // clear the PC copy too
-    scope.latest.set(ref, empty);
-    page.show(ref, { text: '', attachments: [], level: 'normal' });
+    inFlight.add(empty); // a reconnect must not replay a clear before storage checks for a newer row
+    show(scope, empty, row);
     if (await rows.store(scope, empty) === 'newer') forget(scope, empty);
+    inFlight.delete(empty);
   }
 }
 

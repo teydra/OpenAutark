@@ -6,7 +6,7 @@ import type { ConversationSummary } from '../../../src/shared/model/chat.ts';
 
 Object.assign(globalThis, { indexedDB: {} });
 const { pageStorage } = await import('../../../src/ui/lib/outbox.ts');
-const { rpc } = await import('../../../src/ui/lib/rpc.ts');
+const { rpc, RpcError } = await import('../../../src/ui/lib/rpc.ts');
 const { loadSession, sessionDisconnected } = await import('../../../src/ui/lib/session.ts');
 const disk = new Map<string, unknown>();
 Object.assign(pageStorage!, {
@@ -161,4 +161,61 @@ test('a late acknowledgement after disconnect does not confirm Attach or release
   assert.equal(await result, false);
   await tick();
   assert.ok(disk.has(rowKey('after-disconnect')));
+});
+
+test('a same-link refresh during a save keeps the acknowledgement valid', async () => {
+  chats(['12', 'same-link']);
+  rpc.status.value = 'open';
+  await owner();
+  drafts.updateDraft('12', { text: 'still here' });
+  const held = Promise.withResolvers<{ ok: boolean }>();
+  answer = () => held.promise;
+  const result = drafts.saveDraftNow('12');
+  await owner();
+  answer = async () => ({ ok: true });
+  held.resolve({ ok: true });
+  assert.equal(await result, true);
+  await tick();
+  assert.equal(saves.filter((s) => s.chatRef === 'same-link').length, 1);
+  assert.ok(!disk.has(rowKey('same-link')));
+});
+
+for (const wake of ['reconnect', 'summary gap']) {
+  test('a refused address can be right again at the same number after a ' + wake, async () => {
+    const ref = 'retry:' + wake;
+    chats(['13', ref]);
+    rpc.status.value = 'open';
+    await owner();
+    drafts.updateDraft('13', { text: 'kept' });
+    answer = async () => { throw new RpcError({ code: 'unavailable', message: 'Waiting for the chat list to refresh.' }); };
+    assert.equal(await drafts.saveDraftNow('13'), false);
+    await tick();
+    assert.ok(disk.has(rowKey(ref)));
+    answer = async () => ({ ok: true });
+    if (wake === 'reconnect') {
+      sessionDisconnected();
+      await owner();
+    } else {
+      chats(['13', 'replacement']);
+      await tick();
+      chats(['13', ref]);
+    }
+    await tick();
+    assert.deepEqual(saves.filter((s) => s.chatRef === ref).map((s) => s.conversationId), ['13', '13']);
+    assert.ok(!disk.has(rowKey(ref)));
+  });
+}
+
+test('only a complete bound answer clears a deleted draft and marks the fields ready', async () => {
+  await owner();
+  chats(['14', 'changed'], ['15', 'removed'], ['16', 'legacy']);
+  drafts.seedDrafts({ draftScope: 'owner', drafts: { 15: 'old' }, draftRefs: { 15: 'removed' } });
+  drafts.seedDrafts({ drafts: { 14: 'new', 16: 'unbound' }, draftRefs: { 14: 'changed' } });
+  assert.equal(drafts.draftsSeeded.peek(), false);
+  assert.equal(drafts.draftText('15'), 'old', 'a mixed or incomplete snapshot does not prove a deletion');
+  assert.equal(drafts.draftText('16'), '');
+  drafts.seedDrafts({ drafts: { 14: 'new' }, draftRefs: { 14: 'changed' } });
+  assert.equal(drafts.draftText('14'), 'new');
+  assert.equal(drafts.draftText('15'), '');
+  assert.equal(drafts.draftsSeeded.peek(), true);
 });

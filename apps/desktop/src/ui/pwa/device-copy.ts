@@ -28,6 +28,7 @@
 // the copy itself, or runs in the desktop window (its runtime is local).
 
 import { batch, effect } from '@preact/signals';
+import { beginListRestore } from '../lib/chat-lines.ts';
 import { chatTarget } from '../lib/chat-target.ts';
 import type { SessionInfo } from '../../shared/api/methods.ts';
 import type { Attachment, ConversationSummary, Message } from '../../shared/model/chat.ts';
@@ -55,7 +56,7 @@ import { watchFileLines } from './file-lines.ts';
 import { forgetFiles } from './kept-files.ts';
 import { forgetPictures } from './kept-pictures.ts';
 import { onPhoneLink } from './phone-link.ts';
-import { idbDelete, idbEntries, idbGet, idbSet, idbSweep } from './idb.ts';
+import { idbDeleteIf, idbEntries, idbGet, idbSet, idbSweep } from './idb.ts';
 import { holdsCopies, marked, ownRow } from './pairing.ts';
 
 /** Bumped when any shape changes: an older record is then not used (and is removed). 5: Einfach-Runde 2 (30.11.2026) – one task
@@ -190,7 +191,10 @@ export function applyCopy(copy: AppCopy): boolean {
     settings.value = (live && settings.peek()) ?? copy.settings;
     systemInfo.value = (live && systemInfo.peek()) ?? copy.systemInfo;
     if (!readsLocal()) { // a phone app's are its units (pwa/local-page.ts)
-      conversations.value = copy.conversations.map(({ last: _last, ...row }) => row); // a copy of an older shape may carry a line; its lines are the chats'
+      // A chat an event brought while the copy was read stays: its number may have been another chat's before, or the chat had another number.
+      const here = conversations.peek(), ids = new Set(here.map((row) => row.id)), refs = new Set(here.map((row) => row.chatRef));
+      const kept = copy.conversations.filter((row) => !ids.has(row.id) && !(row.chatRef && refs.has(row.chatRef)));
+      conversations.value = [...kept.map(({ last: _last, ...row }) => row), ...here]; // a copy of an older shape may carry a line; its lines are the chats'
       allAgents.value = copy.agents;
       replaceTasks([copy.tasks], false);
     }
@@ -212,24 +216,44 @@ export interface CopyStore {
   readChats(): Promise<Array<[string, unknown]>>;
   writeApp(copy: AppCopy): Promise<void>;
   writeChat(conversationId: string, copy: ChatCopy): Promise<void>;
-  removeChat(conversationId: string): Promise<void>;
+  removeChat(conversationId: string, expected?: { legacy: true } | { chatRef: string }): Promise<void>;
   /** Everything this device kept (a removed device). */
   forget(): Promise<void>;
 }
 
 export const idbCopyStore: CopyStore = { // 24.12.2026: only this page's pairing reads its snapshot, and a tab of an earlier pairing writes nothing more (pairing.ts)
   readApp: async () => ownRow((await idbGet<unknown>(APP_KEY)) ?? await idbGet<unknown>(SCOPED_APP_KEY) ?? await idbGet<unknown>(LEGACY_APP_KEY)),
-  readChats: () => idbEntries(CHAT_PREFIX),
-  writeApp: async (copy) => { if (holdsCopies()) await idbSet(APP_KEY, marked(copy)); },
-  writeChat: async (id, copy) => { if (holdsCopies()) await idbSet(CHAT_PREFIX + id, copy); },
-  removeChat: (id) => idbDelete(CHAT_PREFIX + id),
-  // Side by side: one that fails leaves nothing of the others.
-  forget: async () => { await Promise.all([idbDelete(LEGACY_APP_KEY), idbDelete(SCOPED_APP_KEY), idbDelete(APP_KEY), idbSweep(CHAT_PREFIX, () => true), forgetPictures(), forgetFiles(), forgetTicks()]); },
+  readChats: async () => (await idbEntries(CHAT_PREFIX)).filter(([, row]) => ownRow(row) !== undefined),
+  writeApp: async (copy) => { if (holdsCopies()) await idbSet(APP_KEY, marked(copy), holdsCopies); },
+  writeChat: async (id, copy) => { if (holdsCopies()) await idbSet(CHAT_PREFIX + id, marked(copy), holdsCopies); },
+  removeChat: async (id, expected) => {
+    if (!holdsCopies()) return;
+    await idbDeleteIf(CHAT_PREFIX + id, (row) => {
+      if (!holdsCopies() || ownRow(row) === undefined) return false;
+      if (!expected) return true;
+      const current = readChatCopy(row);
+      return 'legacy' in expected ? !current : current?.chatRef === expected.chatRef;
+    });
+  },
+  // Side by side: one that fails leaves nothing of the others. Recheck inside each
+  // transaction too: the pairing may have changed while waiting for storage.
+  forget: async () => {
+    if (!holdsCopies()) return;
+    await Promise.all([
+      ...[LEGACY_APP_KEY, SCOPED_APP_KEY, APP_KEY].map((key) => idbDeleteIf(key, holdsCopies)),
+      idbSweep(CHAT_PREFIX, holdsCopies), forgetPictures(), forgetFiles(holdsCopies), forgetTicks(),
+    ]);
+  },
 };
+
+// Do not flush a summary over an unread history, even on pagehide. A flush that
+// came first takes the merged list as soon as the read finishes.
+const waiting = new WeakMap<CopyStore, Set<() => void>>();
 
 /**
  * At start (main.tsx, before a PC answers): the snapshot and the chats written last come back into the store, never over what is
- * live or a chat's list that has lines. A record of another version is removed. Never throws. Returns what came back.
+ * a live page. A late read fills in behind a live summary of the same chat. A record of another version is removed.
+ * Never throws. Returns what came back.
  * In a phone app `shown` is called as soon as the first screen stands (24.12.2026: the page draws then; the rest follows).
  */
 export async function restoreDeviceCopy(store: CopyStore = idbCopyStore, phone: LocalPage | undefined = localPage(), shown?: () => void): Promise<{ app: boolean; chats: number }> {
@@ -239,19 +263,36 @@ export async function restoreDeviceCopy(store: CopyStore = idbCopyStore, phone: 
     let app = false;
     const along = store.readApp().then(readAppCopy, () => null).then((copy) => () => { app = copy !== null && applyCopy(copy); });
     const chats = await readTicks().then(() => phone.start({ along, shown })).catch(() => 0);
-    void store.readChats().then((old) => { for (const [key] of old) void store.removeChat(key.slice(CHAT_PREFIX.length)).catch(() => undefined); }, () => undefined); // a browser's chat copies: the units hold the lines
+    void store.readChats().then((old) => {
+      for (const [key, row] of old) {
+        const copy = readChatCopy(row);
+        void store.removeChat(key.slice(CHAT_PREFIX.length), copy ? { chatRef: copy.chatRef } : { legacy: true }).catch(() => undefined);
+      }
+    }, () => undefined); // a browser's chat copies: the units hold the lines
     return { app, chats };
   }
+  const end = beginListRestore((id) => chatTarget(id)?.chatRef);
+  const flushes = new Set<() => void>();
+  waiting.set(store, flushes);
+  try { return await restoreBrowser(store); } finally {
+    end();
+    waiting.delete(store);
+    for (const flush of flushes) flush();
+  }
+}
+
+async function restoreBrowser(store: CopyStore): Promise<{ app: boolean; chats: number }> {
   const [app, entries] = await Promise.all([
     store.readApp().then(readAppCopy, () => null),
     store.readChats().catch(() => [] as Array<[string, unknown]>),
     readTicks(),
   ]);
+  if (!waiting.has(store) || rpc.refused.peek() === 4403 || !holdsCopies()) return { app: false, chats: 0 };
   const copies: Array<[string, ChatCopy]> = [];
   for (const [key, value] of entries) {
     if (!key.startsWith(CHAT_PREFIX)) continue;
     const copy = readChatCopy(value);
-    if (!copy) void store.removeChat(key.slice(CHAT_PREFIX.length)).catch(() => undefined);
+    if (!copy) void store.removeChat(key.slice(CHAT_PREFIX.length), { legacy: true }).catch(() => undefined);
     else if (copy.list.length) copies.push([key.slice(CHAT_PREFIX.length), copy]);
   }
   if (!isOwn(app)) return { app: false, chats: 0 }; // another pairing is live: its page gets no line of this copy either
@@ -264,8 +305,7 @@ export async function restoreDeviceCopy(store: CopyStore = idbCopyStore, phone: 
       if (chatTarget(id)?.chatRef !== copy.chatRef) continue;
       const lines = copy.list.filter((line) => line.conversationId === id);
       if (!lines.length) continue;
-      restoreList(id, lines);
-      chats++;
+      if (restoreList(id, lines, copy.chatRef)) chats++;
     }
     return { app: applied, chats };
   });
@@ -303,13 +343,15 @@ export function keepDeviceCopy(options: KeepOptions = {}): () => void {
     clearTimeout(timer);
     timer = undefined;
     if (removed()) { dirty.clear(); return; }
+    const pending = waiting.get(store);
+    if (pending) { pending.add(flushChats); return; }
     for (const [id, chatRef] of [...dirty]) {
       dirty.delete(id);
       const all = messages.get(id)?.peek();
       const lines = all?.filter((line) => !isSending(line));
       if (all?.length && !lines?.length) continue; // only a line on its way: the copy on disk stays
-      if (lines?.length && (!chatRef || chatTarget(id)?.chatRef !== chatRef)) continue;
-      const done = lines?.length && chatRef ? store.writeChat(id, { v: COPY_VERSION, at: now(), chatRef, list: lines }) : store.removeChat(id);
+      if (!chatRef || (lines?.length && chatTarget(id)?.chatRef !== chatRef)) continue;
+      const done = lines?.length ? store.writeChat(id, { v: COPY_VERSION, at: now(), chatRef, list: lines }) : store.removeChat(id, { chatRef });
       void done.catch(() => undefined);
     }
   };
@@ -329,6 +371,8 @@ export function keepDeviceCopy(options: KeepOptions = {}): () => void {
     if (rpc.refused.value !== 4403) return;
     changed = false;
     dirty.clear();
+    waiting.delete(store);
+    if (!holdsCopies()) return;
     void store.forget().catch(() => undefined);
     void phone?.forget().catch(() => undefined); // the units of the window too, and their first screen: one store
   });
@@ -337,6 +381,7 @@ export function keepDeviceCopy(options: KeepOptions = {}): () => void {
   const page = typeof document !== 'undefined' && typeof window !== 'undefined';
   if (page) { document.addEventListener('visibilitychange', hidden); window.addEventListener('pagehide', leave); }
   return () => {
+    waiting.get(store)?.delete(flushChats);
     clearTimeout(timer);
     stopData();
     stopLines();

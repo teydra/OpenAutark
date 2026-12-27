@@ -33,6 +33,8 @@ export interface OutboxLine extends Draft {
   draftRevisions?: string[];
   /** Final refusal, even if its author left before the answer: this entry can only be handed back to the field, never delivered again. */
   refused?: string;
+  /** An agent was using this screen. Even returning the refusal to the draft needs an explicit choice. */
+  review?: true;
 }
 
 export type BoundLine = OutboxLine & { chatRef: string };
@@ -43,6 +45,7 @@ export const lineKey = (line: Pick<OutboxLine, 'recordKey' | 'id'>): string => l
 export function valid(value: unknown): value is BoundLine {
   const line = value as Partial<OutboxLine> | null;
   return !!line && typeof line.id === 'string' && !!line.id && typeof line.conversationId === 'string' && typeof line.at === 'number'
+    && (line.review === undefined || (line.review === true && typeof line.refused === 'string' && !!line.refused))
     && typeof line.chatRef === 'string' && !!line.chatRef && typeof line.recordKey === 'string' && !!line.recordKey
     && typeof line.body === 'string' && typeof line.text === 'string' && Array.isArray(line.attachments);
 }

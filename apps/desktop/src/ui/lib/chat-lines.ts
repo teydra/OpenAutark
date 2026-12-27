@@ -76,6 +76,30 @@ const pageLoads = new Map<string, Promise<void>>();
 const legacy = new Set<string>();
 const listHooks = new Set<(conversationId: string) => void>();
 
+// While a browser reads its copy, a summary or even an edit can arrive first. Only a
+// newest page (including an empty one) or forgetting the chat supersedes the whole copy.
+interface CopyChanges { ref: string; lines: Map<string, Message | null>; before?: number }
+let readingCopy: { pending: Map<string, CopyChanges | null>; refFor: (id: string) => string | undefined } | undefined;
+
+export function beginListRestore(refFor: (id: string) => string | undefined): () => void {
+  const read = { pending: new Map<string, CopyChanges | null>(), refFor };
+  readingCopy = read;
+  return () => { if (readingCopy === read) readingCopy = undefined; };
+}
+
+function changesFor(id: string): CopyChanges | undefined {
+  if (!readingCopy) return;
+  const { pending, refFor } = readingCopy;
+  const known = pending.get(id);
+  if (known === null) return;
+  const ref = refFor(id);
+  if (!ref || (known && known.ref !== ref)) { pending.set(id, null); return; }
+  if (known) return known;
+  const changes = { ref, lines: new Map<string, Message | null>() };
+  pending.set(id, changes);
+  return changes;
+}
+
 /** A (re)connect (store.loadAll): the lines held here may carry another PC's seqs now. */
 export function newEpoch(): void {
   epoch += 1;
@@ -145,6 +169,7 @@ export function putMessage(message: Message, create = false, refresh = true): vo
   if (sending) message = { ...message, seq: newestStoredSeq(list?.peek() ?? []) };
   else if (local) message = placedLocally(message);
   if (!sending) inFlight.get(id)?.set(message.id, message); // a line on its way is no page's business (withSending keeps it)
+  if (!sending && !local) changesFor(id)?.lines.set(message.id, message);
   if (!list && !create) return;
   list ??= messagesFor(id);
   if (!sending && !local) {
@@ -176,6 +201,7 @@ export function putMessage(message: Message, create = false, refresh = true): vo
 export function dropMessage(conversationId: string, id: string): void {
   forgetLineTick(conversationId, id);
   inFlight.get(conversationId)?.set(id, null);
+  changesFor(conversationId)?.lines.set(id, null);
   const list = messages.get(conversationId);
   if (!list?.value.some((message) => message.id === id)) return;
   list.value = list.value.filter((message) => message.id !== id);
@@ -188,9 +214,12 @@ export function linesBefore(conversationId: string, before: number): string[] {
 }
 
 /** The chat's lines from before this time went as old ones (runtime/chat/old-lines.ts): in one step. */
-export function dropBefore(conversationId: string, before: number): void {
+export function dropBefore(conversationId: string, before: number, removed?: ReadonlySet<string>): void {
+  const changes = changesFor(conversationId);
+  if (changes && !removed) changes.before = Math.max(changes.before ?? before, before);
   const list = messages.get(conversationId);
-  const old = new Set(linesBefore(conversationId, before));
+  const old = new Set(linesBefore(conversationId, before).filter((id) => !removed || removed.has(id)));
+  if (changes && removed) for (const id of old) changes.lines.set(id, null);
   if (!list || !old.size) return;
   for (const id of old) { forgetLineTick(conversationId, id); inFlight.get(conversationId)?.set(id, null); }
   list.value = list.value.filter((message) => !old.has(message.id));
@@ -199,6 +228,7 @@ export function dropBefore(conversationId: string, before: number): void {
 
 /** A chat that is gone (removed, or no longer this device's): its lines go too. */
 export function forgetChat(conversationId: string): void {
+  readingCopy?.pending.set(conversationId, null);
   forgetChatTicks(conversationId);
   legacy.delete(conversationId);
   inFlight.delete(conversationId);
@@ -221,16 +251,33 @@ export function forgetChat(conversationId: string): void {
  * PC's page replaces it, never over lines the PC gave. Lines on their way that are already there (the outbox's, put back at
  * start) stay after them.
  */
-export function restoreList(conversationId: string, list: readonly Message[]): void {
+export function restoreList(conversationId: string, list: readonly Message[], chatRef?: string): boolean {
   const here = messages.get(conversationId)?.value ?? [];
-  if (!list.length || here.some((line) => !isSending(line)) || listEpoch.has(conversationId)) return; // the PC was first
+  const changes = chatRef ? readingCopy?.pending.get(conversationId) : undefined;
+  if (!list.length || changes === null || (changes && changes.ref !== chatRef)) return false;
+  if (changes) {
+    const merged = new Map<string, Message>();
+    for (const line of list) {
+      const current = changes.lines.get(line.id);
+      if (current === null) continue;
+      const kept = current ?? line;
+      if (changes.before === undefined || kept.createdAt >= changes.before) merged.set(line.id, kept);
+    }
+    for (const line of here) if (!isSending(line)) merged.set(line.id, line);
+    list = [...merged.values()];
+  } else if (here.some((line) => !isSending(line)) || listEpoch.has(conversationId)) return false;
   const placed = readsLocal() ? list.map(placedLocally) : list;
   const sorted = placed.filter((line) => !isSending(line)).sort((a, b) => a.seq - b.seq);
-  if (!sorted.length) return;
+  if (!sorted.length) {
+    if (changes) listChanged(conversationId); // a removal arrived before its line
+    return false;
+  }
   messagesFor(conversationId).value = withSending(sorted, here);
   pageFloor.set(conversationId, sorted[0].seq);
   historyComplete.delete(conversationId);
   listEpoch.delete(conversationId); // from no connection: its first new line or its opening brings the PC's page
+  if (changes) listChanged(conversationId); // an edit below the temporary floor may not have reached the watcher
+  return true;
 }
 
 /**
@@ -297,6 +344,7 @@ async function loadPage(conversationId: string): Promise<void> {
   const chatRef = currentRef(conversationId);
   const page = await rpc.call('messages.list', { conversationId, ...(chatRef ? { chatRef } : {}), limit: PAGE });
   if (inFlight.get(conversationId) !== arrived || currentRef(conversationId) !== chatRef) return;
+  readingCopy?.pending.set(conversationId, null);
   const sorted = page.slice().sort((a, b) => a.seq - b.seq);
   if (sorted.length) pageFloor.set(conversationId, sorted[0].seq);
   else pageFloor.delete(conversationId);

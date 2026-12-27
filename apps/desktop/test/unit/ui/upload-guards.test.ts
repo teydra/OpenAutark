@@ -8,6 +8,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { registerHooks } from 'node:module';
 import type { SessionInfo } from '../../../src/shared/api/methods.ts';
+import type { CallLiveState } from '../../../src/shared/model/call-live.ts';
 import type { ConversationSummary } from '../../../src/shared/model/chat.ts';
 
 const CHAT = 'ch_guard', chatRef = 'ref:guard';
@@ -56,6 +57,12 @@ registerHooks({ load: (url, context, next) => {
 
 const { CHUNK_BYTES, uploadFile } = await import('../../../src/ui/lib/files.ts');
 const { rpc, RpcError } = await import('../../../src/ui/lib/rpc.ts');
+// Drive just the picked-file listeners: a pull emits rpc.open, but no disconnect or new link.
+const opened = new Set<() => void>();
+const onOpen = rpc.onOpen;
+rpc.onOpen = (fn) => { opened.add(fn); return () => { opened.delete(fn); }; };
+const { stageFile, uploadLocalFile, dropLocalFile } = await import('../../../src/ui/lib/local-files.ts');
+rpc.onOpen = onOpen;
 const { loadSession, negotiated, session, sessionDisconnected } = await import('../../../src/ui/lib/session.ts');
 const { route } = await import('../../../src/ui/lib/router.ts');
 const { toasts } = await import('../../../src/ui/lib/toasts.ts');
@@ -65,6 +72,7 @@ const { pickedScope } = await import('../../../src/ui/lib/local-file-store.ts');
 const { chatUploadGuard, recordKey } = await import('../../../src/ui/chat/composer/record-take.ts');
 const { changeImage } = await import('../../../src/ui/chat/chat-actions.ts');
 const { callCut, callShare, shownWith } = await import('../../../src/ui/chat/call/call-view.ts');
+const { putLive } = await import('../../../src/ui/calls/call-live-store.ts');
 const { putIntoDraft, sendPageToChat } = await import('../../../src/ui/workspace/send-page.ts');
 const { browserPages } = await import('../../../src/ui/workspace/pages.ts');
 
@@ -95,7 +103,9 @@ route.value = { view: 'chat', id: CHAT } as typeof route.value;
 browserPages.value = [PAGE];
 const share = () => {
   const track = { stop: () => undefined };
-  callShare.value = { kind: 'screen', conversationId: CHAT, chatRef, scope: pickedScope(), author: recordKey(CHAT),
+  const callId = 'call_guard';
+  putLive({ callId, conversationId: CHAT, state: 'running', seq: 1 } as CallLiveState);
+  callShare.value = { kind: 'screen', conversationId: CHAT, callId, chatRef, scope: pickedScope(), author: recordKey(CHAT),
     stream: { getTracks: () => [track], getVideoTracks: () => [track] } as unknown as MediaStream };
 };
 
@@ -202,6 +212,46 @@ test('a pull-down while a file goes up does not end the upload', async () => {
   const fresh = member('per_a');
   await again.answer(fresh);
   assert.ok(session.peek() === fresh && negotiated.peek() === fresh, 'the late answer counts for the page and the link');
+});
+
+test('a fresh answer for the same link before the second piece lets it go through', async () => {
+  await start();
+  reached = async (now) => { if (now === 0) await loadSession(async () => member('per_a')); };
+  assert.equal((await upload()).fileId, 'file_1');
+  assert.equal(pieces(), 2);
+});
+
+test('rpc.open on a pull keeps the picked file’s ticket; reconnecting for the same person does not', async (t) => {
+  await start();
+  const target = { conversationId: CHAT, chatRef };
+  const file = stageFile(new File([picture()], 'big.jpg', { type: 'image/jpeg' }), target);
+  t.after(() => dropLocalFile(file.fileId, chatRef));
+  reached = async (now) => {
+    if (now !== 0) return;
+    for (const fn of opened) fn();
+    await loadSession(async () => member('per_a'));
+  };
+  assert.equal((await uploadLocalFile(file, target)).fileId, 'file_1');
+  assert.equal((await uploadLocalFile(file, target)).fileId, 'file_1');
+  assert.equal(pieces(), 2, 'the draft and Send shared the same upload');
+
+  reached = () => undefined;
+  await connect('per_a');
+  for (const fn of opened) fn();
+  await uploadLocalFile(file, target);
+  assert.equal(pieces(), 4, 'the old result was not reused on another connection');
+});
+
+test('a fresh connection stops the next piece even if the answer object is identical', async () => {
+  await start();
+  const same = session.peek()!;
+  reached = async (now) => {
+    if (now !== 0) return;
+    sessionDisconnected();
+    await loadSession(async () => same);
+  };
+  await assert.rejects(upload(), /^Error: Connect to attach the file\.$/);
+  assert.equal(pieces(), 1);
 });
 
 test('a link that closes then, or opens for another person, still ends it', async () => {

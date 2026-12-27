@@ -21,6 +21,7 @@ const saves: Save[] = [];
 const pc = new Map<string, Save>();
 /** What the PC answers to anything else. */
 const answers: Record<string, () => unknown> = {};
+let stateRequest: unknown;
 let held: Promise<void> | undefined;
 /** The PC takes the next save at once, but its answer arrives only when the returned function is called. */
 function holdAnswer(): () => void {
@@ -29,6 +30,7 @@ function holdAnswer(): () => void {
   return release;
 }
 (rpc as unknown as { call: unknown }).call = async (method: string, params: unknown) => {
+  if (method === 'ui.state') stateRequest = params;
   if (method === 'ui.saveDraft') {
     const save = structuredClone(params) as Save, late = held;
     held = undefined;
@@ -112,7 +114,7 @@ test('an answer that comes late does not remove the words and the file another w
   await write(two, chat, NEWER.text, [PLAN]);
   assert.equal(onPc(chat).text, 'Call Anna');
   release();
-  assert.equal(await saved, true, 'the PC did take the first words');
+  assert.equal(await saved, false, 'a receipt after disconnect cannot confirm Attach, even though the PC took the first words');
   await idb.idle();
   assert.deepEqual(shown(await openWindow(), chat), NEWER, 'the app opened again without a connection shows what was written last');
   await online();
@@ -321,6 +323,7 @@ test('saved drafts count as loaded only for the person and the connection that a
   };
 
   const asOwner = await load();
+  assert.deepEqual(stateRequest, { boundDrafts: true }, 'ask a reference-aware PC for a complete bound view');
   seedDrafts({ draftScope: 'owner', draftRefs: refs(chat), drafts: { [chat]: 'Kept on this device' } });
   assert.equal(draftFor(chat).peek().text, 'Kept on this device');
   assert.equal(draftsSeeded.peek(), false, "this device's copy is not the PC's answer");
@@ -347,6 +350,14 @@ test('saved drafts count as loaded only for the person and the connection that a
   await back.arrives({ [chat]: 'Saved on the PC' });
   assert.equal(draftsSeeded.peek(), true);
   assert.equal(draftFor(chat).peek().text, 'Saved on the PC');
+
+  who = { ...OWNER };
+  delete who.chatRefs;
+  const legacy = await load();
+  assert.equal(stateRequest, undefined, 'an older PC does not know the new parameter');
+  await legacy.arrives({});
+  assert.equal(draftsSeeded.peek(), false);
+  assert.equal(draftFor(chat).peek().text, 'Saved on the PC', 'an old PC cannot clear the reference-bound field');
 });
 
 test('a restart follows the original chat to its new number, not the new chat at the old number', async () => {

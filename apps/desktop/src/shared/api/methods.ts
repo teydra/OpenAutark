@@ -53,7 +53,7 @@ export interface Methods {
   'settings.securityLog': { params: void; result: import('../model/security-log.ts').SecurityChange[] };
   /** The person just opened the app (a page's first paint, or back to the front): a quiet moment for one offer (runtime/offers/offers.ts). */
   'ui.opened': { params: void; result: { ok: true } };
-  'ui.state': { params: void; result: { drafts: Record<string, string>; draftRefs?: Record<string, string>; secretDrafts?: Record<string, string[]>; draftFiles?: Record<string, Attachment[]>; lastConversationId?: string } };
+  'ui.state': { params: void | { boundDrafts?: boolean }; result: { drafts: Record<string, string>; draftRefs?: Record<string, string>; secretDrafts?: Record<string, string[]>; draftFiles?: Record<string, Attachment[]>; lastConversationId?: string } };
   'ui.saveDraft': { params: { conversationId: string; chatRef?: string; text: string; attachments?: Attachment[]; secrets?: string[] }; result: { ok: true } };
   /** Added for the desktop updater (package B): may the app restart now without losing work? */
   'system.restartReadiness': { params: void; result: { ready: boolean; reasons: string[]; personBusy: boolean } };

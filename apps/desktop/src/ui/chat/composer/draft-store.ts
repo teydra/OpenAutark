@@ -35,18 +35,28 @@ const base = (save: Pick<DraftSave, 'scope' | 'chatRef'>) => encodeURIComponent(
 export const keyOf = (save: DraftSave) => base(save) + (save.slot ? '/' + save.slot : '');
 const address = (save: DraftSave) => PICKED_DRAFT + keyOf(save);
 const seen = new Map<string, DraftSave>();
+const stored = new WeakSet<DraftSave>();
 
 export function remember(save: DraftSave): void {
+  stored.add(save);
   seen.set(base(save), save);
+}
+
+/** Recheck the slot, not the page's last view of it. A memory-only draft can still go to the PC. Never lock across the upload. */
+export function pickedOvertaken(save: DraftSave): Promise<boolean> {
+  return withPickedLock(async () => {
+    if (!pageStorage || !stored.has(save)) return false;
+    const row = await pageStorage.get(address(save));
+    return !valid(row) || row.scope !== save.scope || row.chatRef !== save.chatRef || row.revision !== save.revision || !!row.synced;
+  });
 }
 
 /** The save of this chat that this page last read or wrote. */
 export const seenRevision = (chatRef: string, scope = pickedScope()): string | undefined => seen.get(base({ scope, chatRef }))?.revision;
 
 /** The saves that are sent lines by now – refused ones too, which go back into the field from the line itself. */
-export async function sentRevisions(author = localAuthor()): Promise<(save: DraftSave) => boolean> {
-  const sent = new Map<string, Set<string>>();
-  for (const line of await pageStorage?.values(LINES) ?? []) {
+export async function sentRevisions(author = localAuthor(), sent = new Map<string, Set<string>>()): Promise<(save: DraftSave) => boolean> {
+  for (const line of await pageStorage?.values(LINES).catch(() => []) ?? []) {
     if (!author || !validLine(line) || line.recordKey !== recordKeyFor(author, line.chatRef) || !Array.isArray(line.draftRevisions)) continue;
     const ref = line.chatRef;
     const keys = sent.get(ref) ?? new Set<string>();

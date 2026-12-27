@@ -61,21 +61,44 @@ function phone(t: { after(fn: () => void): void }, { grant = 1e12 } = {}) {
   };
   (rpc as unknown as { onOpen: unknown }).onOpen = (fn: () => void) => { opened.add(fn); return () => { opened.delete(fn); }; };
   rpc.status.value = 'open';
-  const start = () => watchFileLines({ units: { onChange: (fn) => { hear = fn; return () => { hear = () => undefined; }; } }, now: () => clock.now, wait: () => wait(1) });
+  let pulled = (): void => undefined;
+  let atEnd = false;
+  const stored = new Map<string, Record<string, unknown>>(); // units survive restart, even if a list was not read
+  const start = () => watchFileLines({
+    units: {
+      get atEnd() { return atEnd; },
+      onChange: (fn) => { hear = fn; return () => { hear = () => undefined; }; },
+      onPulled: (fn) => { pulled = fn; return () => { pulled = () => undefined; }; },
+      pick: async (kind, ids) => ids.flatMap((id) => {
+        const s = stored.get(`${kind}/${id}`);
+        return s ? [{ id, s, l: 1, at: NOW, by: 'pc' }] : [];
+      }),
+    },
+    now: () => clock.now, wait: () => wait(1),
+  });
   let stop = start();
-  const take = (changes: Change[]) => {
+  const page = (changes: Change[]) => {
+    atEnd = false;
     hear(changes);
     for (const { k, id, s } of changes) {
+      if (s) stored.set(`${k}/${id}`, s); else stored.delete(`${k}/${id}`);
       if (k === 'conversations' && !s) { messages.delete(id); continue; }
       if (k !== 'messages') continue;
       for (const list of messages.values()) if (list.peek().some((line) => line.id === id)) list.value = list.peek().filter((line) => line.id !== id);
       if (s) put(s);
     }
   };
-  const put = (s: Record<string, unknown>) => { const list = messagesFor(String(s.conversation_id)); list.value = [...list.peek(), { id: s.id, conversationId: s.conversation_id, body: s.body, attachments: JSON.parse(String(s.attachments)), createdAt: s.created_at } as unknown as Message]; };
+  const take = (changes: Change[]) => { page(changes); atEnd = true; pulled(); };
+  const put = (s: Record<string, unknown>) => {
+    const chat = String(s.conversation_id);
+    stored.set(`messages/${s.id}`, s);
+    if (!stored.has(`conversations/${chat}`)) stored.set(`conversations/${chat}`, { id: chat, chat_ref: s.chat_ref });
+    const list = messagesFor(chat);
+    list.value = [...list.peek(), { id: s.id, conversationId: chat, unitChatRef: s.chat_ref ?? null, body: s.body, attachments: JSON.parse(String(s.attachments)), createdAt: s.created_at } as unknown as Message];
+  };
   t.after(() => { stop(); Object.assign(rpc, real); rpc.status.value = 'connecting'; });
   return {
-    pc, put, clock, take,
+    pc, put, clock, page, take,
     lines: (...rows: ReturnType<typeof row>[]) => take(rows.map((s) => ({ k: 'messages', id: s.id, s }))),
     gone: (...ids: string[]) => take(ids.map((id) => ({ k: 'messages', id, s: null }))),
     lost: (chat: string) => take([{ k: 'conversations', id: chat, s: null }]),
@@ -328,6 +351,68 @@ test('a line moves as the old chat goes: its held sound stays with the new chat 
   assert.equal(holdsFile('v1'), false);
 });
 
+test('a chat lost a page before its line moves keeps the played sound, even while the next page waits', async (t) => {
+  const on = phone(t);
+  on.lines(row('m1', 'c1', [voice('v1')], { chat_ref: 'one' }));
+  const sound = await readStored('v1', PREVIEW_MAX);
+  await settle();
+  on.page([{ k: 'conversations', id: 'c1', s: null }]);
+  await settle();
+  assert.ok(holdsFile('v1'), 'a page is not the end of the pull');
+  on.lines(row('m1', 'c2', [voice('v1')], { chat_ref: 'two' }));
+  await settle();
+  assert.deepEqual((idb.rows.get('file-facts:v1') as { lines: object }).lines, { m1: 'c2' });
+  on.restart();
+  on.cut();
+  assert.deepEqual(await (await readStored('v1', PREVIEW_MAX)).arrayBuffer(), await sound.arrayBuffer());
+  assert.deepEqual(on.pc.asked, ['v1'], 'not fetched a second time');
+  on.lost('c2');
+  await settle();
+  assert.ok(!holdsFile('v1'), 'a complete pull without another move removes it');
+});
+
+test('a cold move waits for the file facts, even if another pull finishes before the read', async (t) => {
+  const on = phone(t);
+  on.lines(row('m1', 'c1', [voice('v1')]));
+  await readStored('v1', PREVIEW_MAX);
+  await settle();
+  on.restart();
+  let release!: () => void;
+  const gate = new Promise<void>((done) => { release = done; });
+  idb.late = (key) => key === 'file-facts:' ? gate : undefined;
+  t.after(() => { idb.late = undefined; release(); });
+  on.lines(row('m1', 'c2', [voice('v1')]));
+  await settle();
+  on.lost('c1');
+  await settle();
+  release();
+  await settle();
+  assert.deepEqual((idb.rows.get('file-facts:v1') as { lines: object }).lines, { m1: 'c2' });
+  on.restart();
+  on.lost('c1');
+  await settle();
+  assert.ok(holdsFile('v1'), 'a stored line still names it even with the whole list unread');
+  on.lost('c2');
+  await settle();
+  assert.ok(!holdsFile('v1'));
+});
+
+test('a restart between pages still retires a lost chat at the next completed pull', async (t) => {
+  const on = phone(t);
+  on.lines(row('m1', 'c1', [voice('v1')], { chat_ref: 'one' }));
+  await readStored('v1', PREVIEW_MAX);
+  await settle();
+  on.page([{ k: 'conversations', id: 'c1', s: null }]);
+  on.page([{ k: 'conversations', id: 'c1', s: { chat_ref: 'two' } }]);
+  await settle();
+  assert.ok(holdsFile('v1'));
+  on.restart();
+  on.take([]); // the phone's position was saved already, so the last page repeats nothing
+  await settle();
+  assert.equal(holdsFile('v1'), false, 'a stale line and a reused chat number do not grant access');
+  assert.deepEqual([...idb.rows.keys()].filter((key) => key.endsWith(':v1')), []);
+});
+
 test('a message deleted while the app was closed takes its files along at the next start', async (t) => {
   const on = phone(t);
   on.lines(row('m1', 'c1', [picture('p1')]));
@@ -416,7 +501,7 @@ test('the start of a phone app follows its lines before the page takes one', asy
   const { restoreDeviceCopy } = await import('../../../src/ui/pwa/device-copy.ts');
   const order: string[] = [];
   const page = {
-    units: { onChange: () => { order.push('follows'); return () => undefined; } },
+    units: { onChange: () => { order.push('follows'); return () => undefined; }, onPulled: () => () => undefined },
     start: async () => { order.push('reads'); return 2; },
   };
   const restored = await restoreDeviceCopy({ readApp: async () => null, readChats: async () => [] } as never, page as never);

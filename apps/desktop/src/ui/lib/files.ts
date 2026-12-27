@@ -24,7 +24,7 @@ import { newId } from '../../shared/ids.ts';
 import { isLocalFile, localFileBlob, pickedScope } from './local-file-store.ts';
 import type { ChatTarget } from './chat-target.ts';
 import { checkAuthor, localAuthor } from './draft-author.ts';
-import { session } from './session.ts';
+import { sessionConnection } from './session.ts';
 import { FileTooLarge, GIVE_UP_MS, overLimit, PIECES, piecesOverLink, readOverLink, settled } from './file-link.ts';
 import { rpc, RpcError } from './rpc.ts';
 import { onPhoneLink } from '../pwa/phone-link.ts';
@@ -66,14 +66,14 @@ export async function uploadBlob(blob: Blob, name: string, onProgress?: (ratio: 
   // Capture before the first read. Keep non-chat callers independent of store.ts (which loads drafts and their file helpers).
   if (target !== undefined && (!target?.conversationId || !target.chatRef)) throw new Error('Waiting for this chat to reconnect.');
   const chat = target && { conversationId: target.conversationId, chatRef: target.chatRef };
-  const author = chat && localAuthor(), scope = chat && pickedScope(), connection = chat && session.peek();
+  const author = chat && localAuthor(), scope = chat && pickedScope(), connection = chat && sessionConnection();
   const check = chat && (await import('./chat-target.ts')).checkChatTarget;
   const guard = () => {
     beforeCall?.();
     if (chat && check) {
       checkAuthor(author!);
       if (scope !== pickedScope()) throw new Error('The active user changed. The upload stopped.');
-      if (connection !== session.peek()) throw new Error('Connect to attach the file.');
+      if (connection !== sessionConnection()) throw new Error('Connect to attach the file.');
       check(chat);
     }
   };

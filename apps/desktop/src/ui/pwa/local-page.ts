@@ -360,19 +360,18 @@ export class LocalPage {
   }
 
   /**
-   * The PC removed the chat's lines from before this time as old: they go here too. The store first, so a reader of its
-   * changes still finds them in the page's list; without their chat here, `apply` leaves them for the one step at the end.
-   * At a start the page has only the first screen's lines: the old ones behind them are known once the whole store is read.
+   * Wait for the full list, then remove only confirmed old rows. Readers see the list until all have heard of them.
    */
   async dropOld(id: string, before: number, chatRef?: string): Promise<void> {
-    const run = this.run;
-    const matches = () => run === this.run && this.chats.has(id) && parentOf(this.chats.get(id)) === chatRef;
+    if (!chatRef || !Number.isFinite(before)) return;
+    const run = this.run, matches = () => run === this.run && parentOf(this.chats.get(id)) === chatRef;
     await whenStoreRead();
     if (!matches()) return;
-    const ids = linesBefore(id, before);
-    this.history.beforeDrop(ids);
-    await this.units.drop('messages', ids);
-    if (matches()) dropBefore(id, before);
+    await this.units.dropOld(id, chatRef, before, linesBefore(id, before), matches, (removed, tell) => {
+      this.history.beforeDrop(removed);
+      tell();
+      if (matches()) dropBefore(id, before, new Set(removed));
+    });
   }
 
   /** A chat's lines changed (a unit, a line on its way, an action's answer, an older page): its summary follows. */

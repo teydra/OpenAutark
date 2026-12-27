@@ -57,7 +57,8 @@ const { sendDraft } = await import('../../../src/ui/chat/composer/send.ts');
 const { startChatOutbox } = await import('../../../src/ui/chat/pending-sends.ts');
 const { heldAttachment, takeStore } = await import('../../../src/ui/lib/take-store.ts');
 const { loadSession, session, sessionDisconnected } = await import('../../../src/ui/lib/session.ts');
-const { messagesFor } = await import('../../../src/ui/lib/store.ts');
+const { messagesFor, route } = await import('../../../src/ui/lib/store.ts');
+const { toasts } = await import('../../../src/ui/lib/toasts.ts');
 
 type Who = NonNullable<typeof session.value>;
 const person = (id: string) => ({ kind: 'person', chatRefs: true, secure: true, allowedMethods: [], person: { id } }) as unknown as Who;
@@ -87,9 +88,13 @@ const unnamed = new Map<string, unknown>([
 ]);
 for (const [key, value] of unnamed) disk.set(key, structuredClone(value));
 disk.set(lineSlot('ch_reload', 'msg_0000000000back03', 'person:per_a'), { ...kept('msg_0000000000back03', 'ch_reload', 3, 'from before the reload'), ...binding('ch_reload', 'person:per_a'), refused: REFUSED });
+const reviewChat = 'ch_driver_reload', reviewId = 'msg_0000000000held01';
+const review = { ...kept(reviewId, reviewChat, 4, 'held at restart'), ...binding(reviewChat), refused: 'Not sent: an agent was using this screen.', review: true };
+disk.set(lineSlot(reviewChat, reviewId), structuredClone(review));
 await showChats(
   'ch_old', 'ch_reload', 'ch_file', 'ch_take', 'ch_nobody', 'ch_upload',
   'ch_late', 'ch_unsaved_owner', 'ch_unsaved_owner_next', 'ch_unsaved_person', 'ch_unsaved_person_next',
+  'ch_driver', reviewChat,
 );
 session.value = person('per_a'); // this device's copy of the last answer: no PC has confirmed it yet
 startChatOutbox();
@@ -240,4 +245,51 @@ test('a line whose author nothing on the device tells stays on the disk as it wa
   }
   for (const [key, value] of unnamed) assert.deepEqual(disk.get(key), value);
   rpc.status.value = 'closed';
+});
+
+test('a driver refusal stays on this device when the agent leaves: no automatic retry or draft sync', async (t) => {
+  const chat = 'ch_driver';
+  t.after(() => { answer = stored; goOffline(); });
+  await arrive(owner);
+  answer = async () => { throw new RpcError({ code: 'forbidden', message: 'Not posted.', details: { agentId: 'ag_driver' } }); };
+  updateDraft(chat, { text: 'review me first' });
+  assert.equal(await send(chat), false);
+  const held = rows(chat)[0]!;
+  assert.equal(held.id, sentIn(chat)[0]!.clientId);
+  assert.equal(held.review, true);
+  assert.match(held.refused ?? '', /agent/);
+  assert.equal(held.text, 'review me first');
+  answer = stored;
+  goOffline();
+  await open();
+  await arrive(owner);
+  assert.equal(sentIn(chat).length, 1);
+  assert.deepEqual(rows(chat), [held]);
+  assert.deepEqual([text(chat), shown(chat)], ['', []]);
+  assert.equal(saves.some((save) => save.conversationId === chat && save.text), false);
+});
+
+test('a driver refusal loaded from disk needs an explicit restore in the original chat by its author', async (t) => {
+  const restore = () => toasts.peek().find((toast) => toast.action?.label === 'Restore draft')?.action;
+  t.after(() => { route.value = { view: 'chats' }; goOffline(); });
+  await arrive(owner);
+  route.value = { view: 'chat', id: reviewChat };
+  const stale = restore();
+  assert.ok(stale);
+  await arrive(person('per_b'));
+  assert.equal(restore(), undefined);
+  stale.run();
+  await settle();
+  assert.equal(text(reviewChat), '');
+  await arrive(owner);
+  assert.deepEqual(rows(reviewChat), [review]);
+  assert.equal(text(reviewChat), '');
+  assert.equal(saves.some((save) => save.conversationId === reviewChat && save.text), false);
+  const action = restore();
+  assert.ok(action);
+  action.run();
+  await until(() => !rows(reviewChat).length);
+  assert.equal(text(reviewChat), review.text);
+  assert.equal(restore(), undefined);
+  assert.deepEqual(sentIn(reviewChat), []);
 });

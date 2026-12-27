@@ -8,7 +8,7 @@ import { recordTake, unsentTake, type RecorderLike } from '../../../src/ui/block
 import { draftFor, seedDrafts } from '../../../src/ui/chat/composer/draft.ts';
 import { restoreHeld } from '../../../src/ui/chat/composer/held-takes.ts';
 import { recordKey, recordKeyFor } from '../../../src/ui/chat/composer/record-take.ts';
-import { dictateIntoDraft, startDictation, takeCancel } from '../../../src/ui/chat/composer/voice.ts';
+import { cancelDictation, dictateIntoDraft, dictating, startDictation, takeCancel } from '../../../src/ui/chat/composer/voice.ts';
 import { bestWords } from '../../../src/ui/lib/best-words.ts';
 import { directBest, directHearing, type DirectPort } from '../../../src/ui/lib/dictation-direct.ts';
 import { dictation, type DictationDeps } from '../../../src/ui/lib/dictation.ts';
@@ -51,7 +51,7 @@ test('a late disk write after Stop is held once; a stale cancel and another chat
   await owner();
   rpc.status.value = 'closed';
   const original = 'dictation';
-  chats(['4', original]);
+  chats(['4', original], ['6', 'second']);
   const page = dictation as unknown as { deps: DictationDeps };
   const real = page.deps;
   const started = Promise.withResolvers<void>(), finish = Promise.withResolvers<void>();
@@ -62,10 +62,18 @@ test('a late disk write after Stop is held once; a stale cancel and another chat
   };
   try {
     await startDictation('4');
+    const beforeStop = takeCancel('4');
+    assert.ok(beforeStop);
     const stopping = dictateIntoDraft();
     const cancel = takeCancel('4');
     assert.ok(cancel);
     await started.promise;
+    const opening = startDictation('6');
+    beforeStop.run();
+    await opening;
+    beforeStop.run();
+    assert.equal(dictating.peek(), '6', 'the old × cannot cancel the next microphone while opening or recording');
+    await cancelDictation();
     chats(['4', 'replacement'], ['5', original]);
     cancel.run();
     finish.resolve();
@@ -87,6 +95,7 @@ test('a late disk write after Stop is held once; a stale cancel and another chat
     assert.ok((await takeStore.list()).some((row) => row.key === legacy.key));
   } finally {
     finish.resolve();
+    await cancelDictation();
     page.deps = real;
   }
 });

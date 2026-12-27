@@ -220,7 +220,14 @@ function AuthorComposer(props: { chat: ConversationSummary }) {
           updateDraft(conversationId, { attachments: [...draft.peek().attachments, ...refs.map(toAttachment)] });
           flushDraft(conversationId);
         });
-      } catch (error) { if (sameAuthor()) toastError(error, 'Upload failed'); }
+      } catch (error) {
+        // A move can invalidate the native import before this page even sees the new number.
+        // No refs came back to retry. Tell the picker, without linking the old number or naming the files.
+        if (!session.peek() || pickedScope() !== owner) return;
+        const title = 'Files not added. Please select them again in the original chat.';
+        if (!sameAuthor() || (error as { code?: string } | null)?.code === 'unavailable') pushToast({ title, tone: 'info' });
+        else toastError(error, title);
+      }
       return;
     }
     try { addFiles(await pickFiles({ multiple: true, ...(images ? { accept: 'image/*,video/*' } : {}) })); }

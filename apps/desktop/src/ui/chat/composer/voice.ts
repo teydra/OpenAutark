@@ -359,7 +359,10 @@ export interface TakeCancel { label: string; run: () => void }
 export function takeCancel(key: string): TakeCancel | undefined {
   const ticket = awaited.get(key), target = targets.get(key);
   if (transcribing.value.has(key)) return { label: 'Cancel transcription', run: () => { if (ticket && awaited.get(key) === ticket) cancelTranscribing(key); } };
-  if (dictating.value === key || dictationStarting.value === key) return { label: 'Cancel dictation', run: () => { if (target && targets.get(key) === target) void cancelDictation(); } };
+  if (dictating.value === key || dictationStarting.value === key) return { label: 'Cancel dictation', run: () => {
+    // Stop can leave the target in place while another field already owns the microphone.
+    if (target && targets.get(key) === target && (dictating.peek() ?? dictationStarting.peek()) === key) void cancelDictation();
+  } };
   return undefined;
 }
 
