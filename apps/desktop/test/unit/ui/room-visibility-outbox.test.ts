@@ -66,7 +66,7 @@ test('same id and reference, different audience: preserve offline drafts for exp
     assert.equal(saved()?.roomPublished, undefined);
     assert.equal(saved()?.body, line.body);
   }
-  assert.deepEqual(sent, []);
+  assert.equal(sent.length, 0);
   const fresh = make('msg_0000000000public1', 'offline');
   updateDraft('offline', { text: fresh.body });
   assert.equal(await sendDraft({

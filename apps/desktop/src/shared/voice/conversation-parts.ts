@@ -13,11 +13,11 @@ import { samePhone } from '../model/same-phone.ts';
 import { linkWords } from '../text/clean.ts';
 
 /** One voice keeps its original target across captures, uploads and reconnects. */
-export interface VoiceSource { id: string; conversationId: string; chatRef?: string }
+export interface VoiceSource { id: string; conversationId: string; chatRef?: string; roomPublished?: string }
 
 /** Wire address only; unbound consumers retain their original contract. */
-export function voiceAddress({ conversationId, chatRef }: VoiceSource): { conversationId: string; chatRef?: string } {
-  return { conversationId, ...(chatRef !== undefined ? { chatRef } : {}) };
+export function voiceAddress({ conversationId, chatRef, roomPublished }: VoiceSource): Omit<VoiceSource, 'id'> {
+  return { conversationId, ...(chatRef !== undefined ? { chatRef } : {}), ...(roomPublished !== undefined ? { roomPublished } : {}) };
 }
 
 /** A target no longer matches. Neither a call-less conversation nor an audio fallback can safely continue. */

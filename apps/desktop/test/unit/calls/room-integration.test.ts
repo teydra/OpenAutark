@@ -217,12 +217,12 @@ test('an ordinary room processes only speech from an attendee while matching is 
   const match = async (_s: typeof s, text: string) => { seen.push(text); return []; };
   roomSpeech(s, speech, match);
   await flushRoomSpeech(s, target.callId);
-  assert.deepEqual(seen, []);
+  assert.equal(seen.length, 0);
   const set = (roomMatching: boolean) => h.as(ada).call('chats.update', { id: target.conversationId, settings: { roomMatching } });
   await set(true);
   roomSpeech(s, { ...speech, personId: 'user:' + eve.user }, match);
   await flushRoomSpeech(s, target.callId);
-  assert.deepEqual(seen, []);
+  assert.equal(seen.length, 0);
   roomSpeech(s, speech, match);
   await flushRoomSpeech(s, target.callId);
   assert.equal(seen.length, 1);

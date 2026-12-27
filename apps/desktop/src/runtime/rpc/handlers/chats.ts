@@ -80,7 +80,7 @@ function roomOptions(ctx: HandlerContext, o: Record<string, unknown>, patch: Con
   if (!isMeeting(next) || next.temporary || next.source || next.direct || chat?.archivedAt !== undefined) {
     bad('roomEntry' in o ? 'roomEntry' : 'roomMatching', 'an active meeting, not a temporary or app call');
   }
-  if ('roomEntry' in o) patch.roomEntry = oneOf(o, 'roomEntry', ['open', 'ask']);
+  if ('roomEntry' in o) patch.roomEntry = oneOf(o, 'roomEntry', ['open', 'ask'] as const);
   if ('roomMatching' in o) {
     if (!canMatchRoom(next)) bad('roomMatching', 'a company room without an outside link');
     if (typeof o.roomMatching !== 'boolean') bad('roomMatching', 'true or false');
