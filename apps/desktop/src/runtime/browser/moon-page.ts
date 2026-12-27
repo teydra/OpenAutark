@@ -7,6 +7,7 @@
 
 import type { ExpectedTarget } from '../../shared/model/commit-target.ts';
 import type { MoonAnswer, MoonCall, MoonRun, MoonStep, MoonView } from '../../shared/model/moon-call.ts';
+import { readKey } from '../../shared/model/moon-keys.ts';
 import { MoonVeil } from '../../shared/model/moon-veil.ts';
 import { MoonRefused } from '../moonwalk/job-refused.ts';
 import type { MoonCommand, MoonDialog, MoonLook, MoonPage } from '../moonwalk/types.ts';
@@ -27,6 +28,8 @@ export interface MoonPageOptions {
   gate?: MoonGate;
   /** The one address the tool's own web gate has checked: the start address of the job. */
   passed?: string;
+  /** Why an address stays closed here, whether it is the start, typed or behind a link. */
+  refuse?: (address: string) => string | undefined;
   now?: () => number;
 }
 
@@ -97,6 +100,8 @@ export class MoonTabPage implements MoonPage {
   }
 
   async go(url: string): Promise<string | undefined> {
+    const closed = this.options.refuse?.(url);
+    if (closed) return closed;
     const { why, view } = await this.call({ op: 'go', url, ...(url === this.options.passed ? { passed: true } : {}) });
     this.keep(view);
     return why;
@@ -109,6 +114,9 @@ export class MoonTabPage implements MoonPage {
   async do(command: MoonCommand): Promise<string | null> {
     const step = this.step(command);
     if (typeof step === 'string') return step;
+    const leads = this.leads(step);
+    const closed = leads && this.options.refuse?.(leads);
+    if (closed) return closed;
     const expect = await this.allowed(command);
     if (typeof expect === 'string') return expect;
     if (command.do === 'secret' && !command.open) this.veil.conceal(command.text ?? '');
@@ -142,6 +150,14 @@ export class MoonTabPage implements MoonPage {
       return file ? { ...given, file } : `no file "${text}" was handed over`;
     }
     return given;
+  }
+
+  /** The address this step may open: its own, or that of the link it touches or gives keys to. */
+  private leads(step: MoonStep): string | undefined {
+    if (step.do === 'address') return step.whole;
+    const keys = step.do === 'write' || (step.do === 'key' && readKey(step.keys ?? '').last === 'enter');
+    const n = keys ? this.focus : step.n;
+    return n === null || n === undefined ? undefined : this.to[n];
   }
 
   /** Only a missing or unreadable target goes back to the worker. A refusal stops the job. */

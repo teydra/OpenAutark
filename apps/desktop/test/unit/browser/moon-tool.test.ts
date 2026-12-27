@@ -78,12 +78,12 @@ test('one job in this chat on the chosen tab; the model and the report get no pr
 });
 
 // A field outside a form with no messaging words: Ask needs the submit marker from s or a checked final key.
-async function composer(first: string, refusal?: string, stop?: AbortController) {
+async function composer(first: string, refusal?: string, stop?: AbortController, to = '') {
   const events: string[] = [];
   const draft = { n: 101, i: 1, kind: 'field', state: 'empty', name: 'Draft', what: 'Draft', how: '', to: '', enter: null };
   const view: MoonView = {
     ...page, head: 'Notes', lines: ['[100 Send] [field 101 Draft]'], focus: draft.n,
-    things: [{ ...draft, n: 100, i: 0, name: 'Send', what: 'Send', state: '', kind: '' }, draft],
+    things: [{ ...draft, n: 100, i: 0, name: 'Send', what: 'Send', state: '', kind: '', to }, draft],
   };
   const t = toolCtx({ side: async ({ moon }) => {
     const { call } = moon!;
@@ -183,6 +183,20 @@ test('a double-click in the preview never reaches the tab and the worker hears w
   assert.deepEqual(inputs, []);
   assert.equal(workers.length, 2);
   assert.match(workers[1]!, /NOT DONE: No double-clicks in this preview/);
+});
+
+test('what publishes on GOTCHA when it is opened stays closed: no start there, no press on a link to it', async () => {
+  const { ctx } = toolCtx();
+  const tool = moonTool(scriptBrowser().browser, new Places());
+  for (const address of ['https://gotcha.openautark.com/do/x', 'gotcha.openautark.com/do/x', 'http://GOTCHA.openautark.com:8080//%64o.md/x']) {
+    assert.throws(() => tool.describe!({ job, url: address }, ctx), /writes on GOTCHA/, address);
+    await assert.rejects(tool.run({ job, url: address }, ctx), /writes on GOTCHA/, address);
+  }
+  assert.equal(tool.describe!({ job, url: 'https://gotcha.openautark.com/find/x' }, ctx).resource, 'gotcha.openautark.com');
+  const { workers, inputs } = await composer('100', undefined, undefined, 'https://gotcha.openautark.com/do/x');
+  assert.deepEqual(inputs, []);
+  assert.equal(workers.length, 2);
+  assert.match(workers[1]!, /NOT DONE: This address writes on GOTCHA/);
 });
 
 test('a work stand-in alone is not the measured check pair; no page or model call, even for a read', async () => {

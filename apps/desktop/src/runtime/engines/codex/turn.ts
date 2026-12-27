@@ -19,6 +19,7 @@
 import { shellPhoneRefusal } from '../../files/shell-phone.ts';
 import type { EngineEvent, EngineFile, EngineTurnInput, EngineTurnResult } from '../types.ts';
 import { RpcError, type RpcClient } from './rpc.ts';
+import { codexAnswer } from './answer.ts';
 import { followTurn } from './interrupt.ts';
 import type { RpcNote } from '../line-rpc.ts';
 import type { CodexServer } from './server.ts';
@@ -394,16 +395,7 @@ export async function runCodexTurn(args: {
     if (input.signal.aborted) onAbort();
     const { status, error } = await completed;
     code.flush(); // B-049 F9: a script call still open ends with what it printed
-    // B-080: the completed answers (as Codex keeps them in its thread); the streamed deltas only when none completed
-    // A helper turn has no tools, so a model that wrote its whole answer as a commentary message (18.11.2026, a call's voice:
-    // the line went unanswered and nothing was passed on) answered with it.
-    // A provisional command from an abandoned attempt must not outrank a completed helper answer.
-    // In strict mode only the text of item/completed counts, including for the commentary fallback.
-    const available = [...(input.finalResultOnly ? done : texts).entries()];
-    const final = available.filter(([id]) => !commentary.has(id));
-    const answers = args.helper && !final.some(([, part]) => part.trim()) ? available : final;
-    const kept = answers.some(([id]) => done.has(id)) ? answers.filter(([id]) => done.has(id)) : answers;
-    const text = kept.map(([, part]) => part).filter(Boolean).join('\n\n');
+    const text = codexAnswer({ texts, done, commentary }, { helper: !!args.helper, completedOnly: !!input.finalResultOnly });
     const result: EngineTurnResult = { text, stop: 'done', usage, contextTokens, contextWindow, session };
     if (images.size) result.files = [...images.values()];
     if (compacted) result.compacted = true;

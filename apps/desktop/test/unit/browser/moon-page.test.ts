@@ -11,6 +11,7 @@ import { MoonEngine } from '../../../src/shared/model/moon-engine.ts';
 import type { EyesRead } from '../../../src/shared/model/moon-look.ts';
 import { HiddenFields } from '../../../src/shared/secrets/hidden-fields.ts';
 import { MoonRefused } from '../../../src/runtime/moonwalk/job-refused.ts';
+import type { MoonCommand } from '../../../src/runtime/moonwalk/types.ts';
 import { MoonTabPage } from '../../../src/runtime/browser/moon-page.ts';
 import { commitSteps, moonGate, type MoonGate } from '../../../src/runtime/browser/moon-gate.ts';
 
@@ -123,6 +124,32 @@ test('a late change without an approval prompt stops clicks and Enter before inp
   assert.match(String(await page.do({ do: 'key', keys: 'enter' })), /page changed/);
   assert.equal(one.mouse().some((m) => m.type === 'mousePressed'), false);
   assert.equal(one.sent.some((s) => s.method === 'Input.dispatchKeyEvent'), false);
+  await page.close();
+});
+
+test('a closed address opens neither as the start, nor typed, nor by a link or a key on it', async () => {
+  const { one, engine, now } = await setup();
+  const closed = 'https://closed.example/do/post';
+  one.page.items[0]!.to = closed;
+  one.page.focus = 0;
+  const trips: MoonCall['op'][] = [];
+  const page = await new MoonTabPage(async (call) => {
+    trips.push(call.op);
+    if (call.op === 'begin') { await engine.start(one.seat, call.human); return {}; }
+    return engine.run(call);
+  }, { now, refuse: (address) => (address === closed ? 'stays closed' : undefined) }).open();
+  const n = page.order.find((k) => page.to[k] === closed)!;
+  assert.equal(page.focus, n);
+  trips.length = 0;
+  assert.equal(await page.go(closed), 'stays closed');
+  for (const command of [
+    { do: 'address', text: closed }, { do: 'address', text: 'x', whole: closed },
+    { do: 'press', n }, { do: 'right', n }, { do: 'path', n, points: [[50, 50]] },
+    { do: 'key', keys: 'Return' }, { do: 'key', keys: 'ctrl+enter' }, { do: 'write', text: 'x\n' },
+  ] as MoonCommand[]) assert.equal(await page.do(command), 'stays closed', JSON.stringify(command));
+  assert.deepEqual(trips, []);
+  await page.do({ do: 'key', keys: 'tab' }); // leaving the link is no way into it
+  assert.deepEqual(trips, ['do']);
   await page.close();
 });
 

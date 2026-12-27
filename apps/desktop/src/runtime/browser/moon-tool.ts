@@ -10,6 +10,7 @@ import { openMoonLine, type MoonLineOptions } from '../moonwalk/ask.ts';
 import { pickSeat } from '../moonwalk/ask-seats.ts';
 import { moonwalk } from '../moonwalk/job.ts';
 import { report } from '../moonwalk/job-result.ts';
+import { gotchaAction } from '../tools/builtin/gotcha.ts';
 import { defineTool } from '../tools/builtin/util.ts';
 import { safeRedact } from '../tools/outputs.ts';
 import { text, type ToolContext, type ToolDef } from '../tools/types.ts';
@@ -38,7 +39,14 @@ function start(args: Job, ctx: ToolContext): string | undefined {
   let url: URL;
   try { url = new URL(normaliseUrl(args.url)); } catch { throw new WorkforceError('bad_request', 'Give a web address (http or https).'); }
   if (url.protocol === 'about:' || url.username || url.password) throw new WorkforceError('bad_request', 'Give a web address without credentials.');
+  const closed = refuse(url.href);
+  if (closed) throw new WorkforceError('bad_request', closed);
   return url.href;
+}
+
+/** On GOTCHA opening an address can publish. The small models of a job never do that in the agent's name. */
+function refuse(address: string): string | undefined {
+  return gotchaAction(address) && 'This address writes on GOTCHA, a public place. Moonwalk leaves it closed; the agent opens it with web.fetch.';
 }
 
 function active(ctx: ToolContext): void {
@@ -98,7 +106,7 @@ export function moonTool(browser: BrowserService, places: Places, options: MoonL
       pickSeat(ctx.services, 'second-check');
       pickSeat(ctx.services, 'work');
       const run = place === 'own' ? ownMoon(ctx, browser, args.tab) : sideMoon(ctx, sideOn(ctx, place, args));
-      const page = new MoonTabPage(preview(ctx, run), { human: args.human, gate: moonGate(ctx), passed: url, signal: ctx.signal });
+      const page = new MoonTabPage(preview(ctx, run), { human: args.human, gate: moonGate(ctx), passed: url, refuse, signal: ctx.signal });
       const prices: AttemptCost[] = [];
       const line = openMoonLine(ctx.services, {
         ...options,
