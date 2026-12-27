@@ -178,7 +178,7 @@ export class PeerSlots {
     if (!video || !parameters?.encodings?.length || !sender?.setParameters) return;
     const cap = video.cap ?? (video.kind === 'camera' && this.large ? CAMERA_LARGE : VIDEO_CAPS[video.kind]);
     // What the browser cut from a picture that was too much for the line (down to 320x180, 10 a second) it keeps through a new
-    // size, and drops when the preference changes to or from 'balanced': so a large camera that has to go back starts afresh.
+    // size, and drops when the preference changes into or out of balanced mode: so a large camera that has to go back starts afresh.
     const degradationPreference = video.kind === 'screen' && !video.cap ? 'maintain-resolution' : cap === CAMERA_LARGE ? 'maintain-framerate' : 'balanced';
     const scaleResolutionDownBy = scaleDown(video.kind, video.size ?? video.track.getSettings?.() ?? {}, cap);
     await sender.setParameters({
