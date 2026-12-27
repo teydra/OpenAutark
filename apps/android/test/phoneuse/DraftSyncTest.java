@@ -705,9 +705,12 @@ public final class DraftSyncTest {
         published.files.add(new TodoPost.Item(TodoPost.Item.FILE, file.getPath(), "image.png", "image/png", 3, 0,
                 "review", false, "Review", null, "same", "shown"));
         Phone restored = Phone.start();
-        restored.sync.restore(published.sync.state());
+        box.keepDraft(new Outbox.Draft("", 0, null, null, published.sync.state()));
+        Outbox reopened = new Outbox(folder);
+        restored.sync.restore(reopened.draft().sync);
         BubbleNow.Row target = restored.sync.destination(A, false);
-        check("shown".equals(target.roomPublished) && restored.sync.picks(box, A, target, false).get(0).fits(target, false, null),
+        var picks = restored.sync.picks(reopened, A, target, false);
+        check("shown".equals(target.roomPublished) && picks.size() == 1 && picks.get(0).fits(target, false, null),
                 "returning to a company draft restores the selected audience on both the file and row");
         box.keepDraft(new Outbox.Draft("", 0, null, null, phone.sync.state()));
         check(!cached.exists() && file.isFile() && box.isEmpty(), "a pick leaves the cache, not a Send");
