@@ -1,7 +1,7 @@
 // Owns: a runtime's own listener for phones (/peer/phone) on 127.0.0.1, for the host tests: the upgrade, then on each socket the
 // real pinned handshake (hello, signed welcome, auth); it reads until the socket ends, keeps what a phone sends, answers its pings,
-// says only what a test tells it to, and can drop its phones, lose them without a word, be busy for a while, become another
-// device, or fall silent before the upgrade or before the welcome.
+// says only what a test tells it to (also the moment a channel stands), runs a test's step between hello and welcome, and can drop
+// its phones, lose them without a word, be busy for a while, become another device, or fall silent before the upgrade or before the welcome.
 // Never: a runtime's checks of who may come in, or anything beyond loopback.
 package com.teydralab.autark.android.relay;
 
@@ -41,6 +41,13 @@ final class FakePeer implements AutoCloseable {
     /** Each phone's first message, as anyone at this address reads it. */
     final LinkedBlockingQueue<Map<String, Object>> hellos = new LinkedBlockingQueue<>();
     volatile Consumer<Map<String, Object>> say = frame -> {};
+    /** Runs when a phone's hello came, before its welcome: the phone waits meanwhile. */
+    volatile Runnable greeted = () -> {};
+    /** What it says to each phone the moment that phone's channel stands; null: nothing. */
+    volatile Map<String, Object> says;
+    /** Asks the phone whose channel stood last for a sign of life, and the answers so far: one comes only after the phone passed on all that was said before it. */
+    volatile Runnable ping = () -> {};
+    final AtomicInteger pongs = new AtomicInteger();
     private final List<Socket> open = Collections.synchronizedList(new ArrayList<>());
     private volatile byte[] seed, pub;
 
@@ -81,6 +88,7 @@ final class FakePeer implements AutoCloseable {
         DataInputStream in = new DataInputStream(socket.getInputStream());
         Map<String, Object> hello = Json.object(new String(FakeWs.read(in, new int[1]), StandardCharsets.UTF_8));
         hellos.offer(hello);
+        greeted.run();
         if (!welcomes) return;
         Thread.sleep(welcomeAfterMs);
         byte[] seed = this.seed, pub = this.pub;
@@ -100,13 +108,17 @@ final class FakePeer implements AutoCloseable {
                 try { FakeWs.send(socket, 0x2, Crypto.concat(ByteBuffer.allocate(8).putLong(sent[0]++).array(), body)); } catch (IOException gone) { /* the phone left */ }
             }
         };
+        ping = () -> { synchronized (sent) { try { FakeWs.send(socket, 0x9, new byte[0]); } catch (IOException gone) { /* the phone left */ } } };
         stood.incrementAndGet();
+        Map<String, Object> first = says;
+        if (first != null) say.accept(first);
         for (;;) {
             int[] op = new int[1];
             byte[] data = FakeWs.read(in, op);
             rest();
             if (lost.contains(socket)) return;
             if (op[0] == 0x9) { Thread.sleep(pongAfterMs); FakeWs.send(socket, 0xA, data); }
+            if (op[0] == 0xA) pongs.incrementAndGet();
             if (op[0] == 0x2) frames.offer(Json.object(new String(Crypto.open(receive, ByteBuffer.wrap(data).getLong(), data, 8, data.length - 8), StandardCharsets.UTF_8)));
         }
     }

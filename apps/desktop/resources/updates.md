@@ -7,6 +7,7 @@ here before it ships (the release check looks for it). A beta version (X.Y.Z-bet
 one after it names what came since its last beta, for who skips the betas reads their sections too.
 
 ## 0.3.77-beta.1
+- On Android, a company that runs on the phone itself can open as soon as it starts, without waiting for the meeting server. If you add or remove a PC while the phone reconnects, it now tells the server about the change straight away. Nothing to repair.
 - If Autark on your computer is too old to check the chat, a new message from the Android bubble waits and goes out automatically after you update the computer. Tasks can still go through. Messages already held for review stay there: check the chat before sending those yourself.
 - Autark now asks Codex to unload an idle conversation from memory after five minutes, or after one minute when other agents need memory. The next message reopens the conversation with its history. No action needed.
 - Setup and Settings > Models now explain that your own Claude Code hooks, including PreToolUse and Stop, do not run for Autark agents. Which checks run has not changed. Nothing to repair. Not tried on a real phone yet.
