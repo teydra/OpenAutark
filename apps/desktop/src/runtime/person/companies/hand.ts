@@ -21,7 +21,8 @@ export interface HandDeps {
   /** Undefined: no room. Otherwise it is kept until released. */
   reserve(load: Load): (() => void) | undefined;
   remember(load: Load): boolean;
-  notice(load: Load, silent: string[]): void;
+  /** `unconfirmed`: written before the pass goes out. The receipt only settles it. */
+  notice(load: Load, silent: string[], unconfirmed?: true): void;
   send(peer: string, kind: string, body: object): boolean;
   hold(): () => void;
 }
@@ -114,6 +115,8 @@ export class Hand {
         // A load immediately after the first snapshot and wait can meet the line's plain-message pace.
         for (let attempt = 0; attempt < 4; attempt++) {
           if (!wanted()) return;
+          // On disk first: a lost line, a restart or a silent asker must not hide who got the company.
+          if (!attempt) d.notice(load, silent, true);
           if (d.send(from, 'loaded', { id, grant: answer.grant, holder: answer.holder })) {
             sent = true;
             seen.sent.set(id, { load, silent });

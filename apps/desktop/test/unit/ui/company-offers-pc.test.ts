@@ -337,6 +337,9 @@ test('Show opens the speaking window, even the first one; receipts name who pres
   const one = { name: 'S23', company: own.name, on: own.on, silent: [LAB.on] } as never;
   assert.equal(loadedText(one), 'S23 loaded North Star');
   assert.equal(loadedText(Object.assign({}, one, { agent: 'Manager' })), 'S23 loaded North Star. Manager pressed it.');
+  const open = Object.assign({}, one, { unconfirmed: true });
+  assert.equal(loadedText(open), 'S23 was given North Star and has not confirmed it yet.');
+  assert.equal(loadedText(Object.assign({}, open, { agent: 'Manager' })), 'S23 was given North Star and has not confirmed it yet. Manager pressed it.');
   assert.deepEqual(missedText(one), ['Kitchen PC was off, so Office PC could not ask it.']);
   assert.equal(olderText(LAB.on), 'Kitchen PC has an older Autark. Update it to see its companies here.');
   assert.equal(warningText('Phone', 'S23'), 'Phone says that S23 was removed. Is S23 yours?');

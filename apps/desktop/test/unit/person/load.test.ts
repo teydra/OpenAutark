@@ -15,6 +15,7 @@ const secret = createPrivateKey({
 });
 const other = (change: Partial<Load>) => signLoad({ ...ask, ...change }, (data) => sign(null, data, secret).toString('base64url'));
 
+const NOTED = 'given to know, without Desk';
 function rig() {
   const events: string[] = [], told: string[] = [];
   const state = { trusted: true, claim: false, nonce: ask.n, room: 1 };
@@ -37,7 +38,11 @@ function rig() {
     remember: () => { events.push('tie'); return true; },
     undo: async () => { events.push('undo'); },
     send: (_, kind, body) => { events.push(kind === 'no' ? (body as { reason: string }).reason : kind); return true; },
-    notice: ({ id }, silent) => { told.push(id); events.push('silent ' + silent.join()); },
+    notice: ({ id }, silent, unconfirmed) => {
+      if (unconfirmed) { events.push('given to know, without ' + silent.join()); return; }
+      told.push(id);
+      events.push('silent ' + silent.join());
+    },
     hold: () => { events.push('hold'); return () => events.push('end'); },
   };
   const hand = new Hand(deps);
@@ -48,7 +53,7 @@ function rig() {
 test('one ask, one ticket, one notice with the silent devices; a second ask never takes its place', async () => {
   const { events, hear, hand } = rig();
   await Promise.all([hear(), hear(), hear(other({ id: ask.n })), hear(other({ kind: 'phone' }))]);
-  assert.deepEqual(events, ['hold', 'wait', 'fresh', 'busy', 'start', 'link', 'tie', 'loaded', 'end']);
+  assert.deepEqual(events, ['hold', 'wait', 'fresh', 'busy', 'start', 'link', 'tie', NOTED, 'loaded', 'end'], 'noted before it goes out');
   const receipt = { from: ask.person, ask: false, body: { id: ask.id } };
   hand.taken({ ...receipt, from: ask.holder });
   hand.taken({ ...receipt, body: { id: ask.n } });
@@ -82,6 +87,7 @@ test('two adds one after the other: each receipt has its own notice, but none fr
   assert.equal(events.filter((e) => e === 'loaded').length, 5);
   assert.equal(taken(ask.id), 3);
   assert.deepEqual(told, [ask.id, second.id, ask.id], 'each names the add it confirms');
+  assert.equal(events.filter((e) => e === NOTED).length, 5, 'every pass is known, also without its receipt');
 });
 
 for (const when of ['out', 'old', 'signature', 'claim', 'refresh', 'starting', 'linked', 'tie', 'new line', 'late claim', 'existing']) {
@@ -110,7 +116,7 @@ for (const when of ['out', 'old', 'signature', 'claim', 'refresh', 'starting', '
       return remember(load);
     };
     await hear(when === 'signature' ? { ...ask, sig: ask.tie.byPerson } : ask);
-    assert.ok(!events.includes('loaded'));
+    assert.ok(!events.includes('loaded') && !events.includes(NOTED));
     assert.equal(events.includes('undo'), ['linked', 'tie', 'late claim'].includes(when));
     if (['out', 'old', 'signature'].includes(when)) assert.deepEqual(events, []);
     if (when === 'claim') assert.deepEqual(events, ['claim']);
@@ -132,6 +138,22 @@ test('without room to remember a device no place is written, the asker hears the
   deps.give = async () => { throw new Error('test'); };
   await assert.rejects(hear(other({ id: ask.holder.slice(0, ask.id.length) })));
   assert.equal(state.room, 1);
+});
+
+test('a pass is noted once, however often its line refuses it; without the note it does not go out', async () => {
+  const { deps, events, hear } = rig();
+  deps.timers = { ...realTimers, set: (fn, ms) => ms === 300 ? setTimeout(fn, 0) : realTimers.set(fn, ms) };
+  const { send, notice } = deps;
+  deps.send = (peer, kind, body) => send(peer, kind, body) && kind !== 'loaded';
+  await hear();
+  assert.deepEqual(events.slice(-7), ['tie', NOTED, 'loaded', 'loaded', 'loaded', 'loaded', 'end']);
+  deps.send = send;
+  deps.notice = () => { throw new Error('disk full'); };
+  await assert.rejects(hear(), /disk full/);
+  assert.deepEqual(events.slice(-2), ['tie', 'end']);
+  deps.notice = notice;
+  await hear();
+  assert.deepEqual(events.slice(-3), [NOTED, 'loaded', 'end']);
 });
 
 test('a refusal after wait retries on the same line, but an intervening warning withholds even the company code', async () => {

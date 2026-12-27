@@ -12,12 +12,12 @@ const LIMIT = 50;
 const label = (v: unknown): v is string => typeof v === 'string' && v.length <= 80 && !!v.trim();
 
 function load(value: unknown, now: number): MyLoad | undefined {
-  const { id, holder, person, at, company, name, on, silent, agent } = (value ?? {}) as Partial<MyLoad>;
+  const { id, holder, person, at, company, name, on, silent, agent, unconfirmed } = (value ?? {}) as Partial<MyLoad>;
   if (typeof id !== 'string' || !/^[a-zA-Z0-9_-]{22}$/.test(id) || !isKey(holder) || !isKey(person) || person === holder) return;
   if (typeof at !== 'number' || !Number.isSafeInteger(at) || at < now - DAYS_90 || at > now + 86_400_000) return;
   if (!label(company) || !label(name) || !label(on) || (agent !== undefined && !label(agent))) return;
   if (!Array.isArray(silent) || silent.length > MAX_DEVICES || !silent.every(label)) return;
-  return { id, holder, person, at, company, name, on, silent, ...(agent ? { agent } : {}) };
+  return { id, holder, person, at, company, name, on, silent, ...(agent ? { agent } : {}), ...(unconfirmed ? { unconfirmed: true } : {}) };
 }
 
 export class Loads {
@@ -37,23 +37,28 @@ export class Loads {
     const file = this.#store.companies + '.loads';
     const now = this.#now();
     const seen = new Map<string, MyLoad>();
+    let news = false;
     const add = (input: unknown, who?: string) => {
       if (!Array.isArray(input) || input.length > LIMIT) return;
       for (const raw of input) {
         const one = load(raw, now);
         if (!one || (who && one.holder !== who)) continue;
         const key = one.holder + one.id;
-        if (!seen.has(key)) seen.set(key, one);
+        const kept = seen.get(key);
+        // The receipt settles an open one. Nothing opens a settled one again.
+        if (kept && (!kept.unconfirmed || one.unconfirmed)) continue;
+        seen.set(key, one);
+        news = true;
       }
     };
     try {
       const was = JSON.parse(readFileSync(file, 'utf8'));
       if (was.root === root && was.me === me) add(was.loads);
     } catch { /* a missing history is empty; it can never give permission */ }
-    const before = seen.size;
+    news = false;
     if (from && standingOf(list).in.has(from)) add(value, from);
     const loads = [...seen.values()].sort((a, b) => b.at - a.at).slice(0, LIMIT);
-    if (seen.size !== before) {
+    if (news) {
       writeAtomic(file, JSON.stringify({ root, me, loads }));
       this.#changed();
     }

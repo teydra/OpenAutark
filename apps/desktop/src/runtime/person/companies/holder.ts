@@ -59,7 +59,7 @@ export class LoadHolder {
       reserve: (load) => companies.reserve(load.tie),
       remember: (load) => companies.remember(load.tie),
       send: (peer, kind, body) => myId.links?.send(peer, kind, body) ?? false,
-      notice: (load, silent) => this.#notice(load, silent),
+      notice: (load, silent, unconfirmed) => this.#notice(load, silent, unconfirmed),
       undo: async (load, ticket) => {
         const { here, target } = this.#find(load.company);
         if (here && target) await (home.call ?? callCompany)(target.dir, 'profiles.undoLoad', { ticket, folder: here.folder });
@@ -142,7 +142,7 @@ export class LoadHolder {
     });
   }
 
-  #notice(load: Load, silent: string[]): void {
+  #notice(load: Load, silent: string[], unconfirmed?: true): void {
     const { myId, name, loads, now } = this.#home;
     const { target } = this.#find(load.company);
     if (!target) return;
@@ -152,6 +152,7 @@ export class LoadHolder {
       company: target.label.slice(0, 80), on: name().slice(0, 80),
       silent: silent.map((key) => (cards[key]?.name || 'Another device').slice(0, 80)),
       ...(load.agent ? { agent: load.agent } : {}),
+      ...(unconfirmed ? { unconfirmed } : {}),
     }]);
   }
 

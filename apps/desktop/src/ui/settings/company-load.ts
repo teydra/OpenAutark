@@ -18,6 +18,7 @@ export function holders({ on, also = [] }: Pick<OfferRow, 'on' | 'also'>, word: 
 
 export const loadedText = (one: MyLoad): string => {
   const who = one.agent ? '. ' + one.agent + ' pressed it.' : '';
+  if (one.unconfirmed) return one.name + ' was given ' + one.company + ' and has not confirmed it yet' + (who || '.');
   return one.name + ' loaded ' + one.company + who;
 };
 export const missedText = (one: MyLoad): string[] => one.silent.map((name) =>

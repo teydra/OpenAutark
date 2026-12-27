@@ -168,9 +168,10 @@ for (const body of [pcLoad, phoneLoad]) for (const where of ['the speaking compa
     assert.deepEqual([id, holder.id, rest], [load.id, target.dev.identity.deviceId, {}], 'the ticket to undo it stays on this PC');
     assert.equal(grant.phone?.deviceId, body.kind === 'phone' ? ref : undefined);
     assert.ok(given()[0]!.undo);
-    assert.deepEqual(one.notices(), [], 'sent is not yet arrived');
+    const noted = () => one.notices().map(({ company, name, on, unconfirmed }) => [company, name, on, unconfirmed]);
+    assert.deepEqual(noted(), [[target.name, load.name, 'Tower', true]], 'sent is not yet arrived');
     await one.hear('load.taken', { id });
-    assert.deepEqual(one.notices().map(({ company, name, on }) => [company, name, on]), [[target.name, load.name, 'Tower']]);
+    assert.deepEqual(noted(), [[target.name, load.name, 'Tower', undefined]]);
 
     await one.hear('load', load); // the answer got lost
     assert.deepEqual(one.kinds(), ['wait', 'loaded', 'wait', 'loaded']);
@@ -178,7 +179,7 @@ for (const body of [pcLoad, phoneLoad]) for (const where of ['the speaking compa
     assert.equal(one.sent[3]!.body.grant.phone?.deviceId, grant.phone?.deviceId);
     assert.equal(given()[1]!.undo, undefined, 'nobody can take back a place that was there before');
     await one.hear('load.taken', { id });
-    assert.equal(one.notices().length, 1);
+    assert.deepEqual(noted(), [[target.name, load.name, 'Tower', undefined]], 'one, and settled');
     assert.equal(opened.length, where === 'a resting company' ? 1 : 0);
   });
 }
@@ -267,4 +268,7 @@ test('a restart of the speaking company ends its tickets; one of the company its
   await two.start();
   await one.hear('load', tap(pcLoad, two.company));
   assert.deepEqual([one.kinds().at(-1), two.places()], ['loaded', places]);
+  await one.start();
+  assert.deepEqual(one.notices().map(({ company, unconfirmed }) => [company, unconfirmed]), [['Two', true], ['Two', true]],
+    'who got the company is known after a restart, although no receipt came');
 });
