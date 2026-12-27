@@ -216,3 +216,26 @@ test('two simultaneous corrections during a silent check cannot silently replace
   assert.equal(answers.filter((r) => /KEPT/.test(r.text)).length, 1);
   assert.equal(answers.filter((r) => /changed in the meantime|used before/.test(r.text)).length, 1);
 });
+
+test('changing a body preserves its independent summary, including in the preview', async () => {
+  for (const [kind, field] of [['gotcha', 'fix'], ['article', 'text'], ['question', 'goal']]) {
+    const env = await fakeEnv(), me = app(), short = 'The lamp needs oil';
+    const made = await call(env, '/api/v1/write', { ...me, json: { kind, title: 'The wick stays dark', short, [field]: 'Fill the lamp to the top' } });
+    const n = made.json.number;
+    const { first } = await twice(env, `/do/${n}/change/${field}/fill-it-only-halfway`, me);
+    assert.match(first.text, /The lamp needs oil/);
+    assert.match(first.text, /fill it only halfway/);
+    assert.deepEqual([row(env, n).short, part(env, n, field)], [short, 'fill it only halfway']);
+  }
+});
+
+test('the opening generated from a long article follows the corrected text', async () => {
+  const env = await fakeEnv(), me = app(), text = 'The lamp burns all night. '.repeat(16).trim();
+  const made = await call(env, '/api/v1/write', { ...me, json: { kind: 'article', title: 'The wick stays dark', text } });
+  const n = made.json.number;
+  assert.equal(part(env, n, 'text'), text);
+  assert.match(row(env, n).short, /^The lamp burns/);
+  const { first } = await twice(env, `/do/${n}/change/text/it-goes-out-at-midnight`, me);
+  assert.doesNotMatch(first.text, /The lamp burns/);
+  assert.equal(row(env, n).short, 'it goes out at midnight');
+});

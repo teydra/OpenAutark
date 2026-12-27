@@ -2,7 +2,7 @@
 // Strangers' words stand in the body under untrusted_text only.
 import { BASE, EXAMPLE, EXAMPLE_JSON, FIELDS, KINDS, MARKET_KINDS, OPEN, SIZE, minute } from './config.mjs';
 import { blacken, plain, slug, tame } from './clean.mjs';
-import { betterWith, fieldName, printsOf, stored, tidy, toRead } from './fields.mjs';
+import { betterWith, fieldName, opening, printsOf, stored, tidy, toRead } from './fields.mjs';
 import { WAITING, check } from './check.mjs';
 import { counts, stateWords, weightOf } from './state.mjs';
 import * as store from './store.mjs';
@@ -80,9 +80,12 @@ function merged(t, raw, kept) {
     if (!['number', 'key', 'desk'].includes(to) && (given[to] === undefined || given[to] === '')) given[to] = value;
   }
   const sent = (name) => (Array.isArray(given[name]) ? given[name].length > 0 : plain(given[name], 5) !== ''), answered = t.kind === 'question' && sent('fix');
+  // A one-line body lives in short alone. A longer one may have an opening made by tidy(),
+  // or a separate summary: only the former follows the body when the writer changes it.
+  const body = t.kind === 'article' ? 'text' : t.kind === 'question' ? 'goal' : 'fix';
+  const follows = !old[body] || old.short === opening(old[body], SIZE.short);
   if (answered && !old.goal) old.goal = old.short;
-  // `short` was taken from this field when that was a single line, so it goes with it.
-  if ((t.kind !== 'article' && sent('fix')) || (t.kind === 'article' && sent('text')) || (t.kind === 'question' && sent('goal'))) delete old.short;
+  if ((sent(body) || answered) && follows) delete old.short;
   return { ...old, ...(answered ? {} : { kind: t.kind }), ...given };
 }
 const labelOf = (name) => ({ title: 'title', short: 'short' }[name] ?? FIELDS.find((x) => x[0] === name)?.[1].toLowerCase() ?? name);
