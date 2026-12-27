@@ -218,6 +218,8 @@ export class PluginStore {
     await this.lists.look();
     if (hash !== undefined) await this.lists.lookOut();
     this.takeOut();
+    // An update of it broke off with the earlier folder put away. Installed as a new plugin now, that one, with one's own files in it, would go to the Recycle Bin.
+    if (this.placer.held(id)) throw new WorkforceError('conflict', "An update of this plugin broke off, and another program still holds its folder from before, so nothing was installed. Close programs that use the folder and try again.");
     const here = await this.records.folderOf(id);
     let entry = this.entryOf(id, here?.record);
     let side: Side;
@@ -287,9 +289,9 @@ export class PluginStore {
       const kept = await keptOf(place, now.files, side.files);
       if (kept.lost > lost) throw new WorkforceError('conflict', "Files in the plugin's folder were changed just now, so nothing was updated. Look at the update again.");
       await bringAlong(place, side.folder, kept);
-      await this.mustBe(side, kept.files);
+      await this.mustBe(side, [...kept.files.values()]);
       await this.placer.replace(side.folder, name, record);
-      own = kept.files.length > 0;
+      own = kept.files.size > 0;
     });
     return { name, own };
   }
