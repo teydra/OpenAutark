@@ -7,7 +7,7 @@
 import type { Signal } from '@preact/signals';
 import type { PluginDevice, PluginTargets } from '../../shared/api/methods-plugin-devices.ts';
 import type { StoreLook } from '../../shared/api/methods-plugin-store.ts';
-import { deviceList, hereDevice, isHere, otherDevice, several } from '../plugins/devices.ts';
+import { deviceList, hereDevice, isHere, several } from '../plugins/devices.ts';
 import { comesTo, deviceName, notFor, stands } from './device-words.ts';
 import { thePc } from './place.ts';
 
@@ -22,8 +22,11 @@ const MANY = 6;
  * goes there again with a new version. `others`: it is here already, so other devices are meant. `key`: this one is.
  */
 export function beginOf(look: StoreLook, others: boolean, key?: string): Choice {
-  const other = key === undefined ? otherDevice.value : deviceList.value?.devices.find((device) => device.key === key);
-  if (other && notFor(other, look) === undefined) return { on: 'chosen', keys: [other.key] };
+  if (key !== undefined) {
+    const other = deviceList.value?.devices.find((device) => device.key === key);
+    // Never substitute this device or an earlier, wider order for one that cannot show it.
+    return { on: 'chosen', keys: other && !notFor(other, look) ? [key] : [] };
+  }
   const { id } = look;
   const list = deviceList.value;
   const wide = list?.orders.find(({ plugin, want, on, gone }) => plugin === id && want === 'install' && on !== 'device' && !gone)?.on;

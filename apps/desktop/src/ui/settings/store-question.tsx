@@ -116,7 +116,7 @@ export const askToInstall = (inline: Inline, id: string): Promise<unknown> => in
 
 /** The same question about other devices: for a plugin that is here already, or with `key` for that one device. */
 export const askForOthers = (inline: Inline, id: string, key?: string): Promise<unknown> => inline.run(async () => {
-  const look = await asked(lookFor(id));
+  const look = await asked(lookFor(id, key));
   const isHere = plugins.value?.some(({ store }) => store?.id === id) === true;
   inline.ask(question(inline, look, false, isHere && look.update === undefined, signal(beginOf(look, true, key))));
 });

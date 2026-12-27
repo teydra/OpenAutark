@@ -65,8 +65,11 @@ effect(() => {
 });
 
 /** What the store lists now, for exactly the files that would be installed. It asks for nothing yet and changes nothing. */
-export async function lookFor(id: string): Promise<StoreLook> {
-  const answer = await rpc.call('plugins.install', { id, on: 'mine' });
+export async function lookFor(id: string, key?: string): Promise<StoreLook> {
+  // Preview a named PC there only: looking here would first have to restore any interrupted local update.
+  // A phone may still need a PC to be chosen alongside it, so it cannot always be named alone.
+  const pc = key !== undefined && devices.value.find((device) => device.key === key)?.kind === 'pc';
+  const answer = await rpc.call('plugins.install', { id, on: pc ? [key] : 'mine' });
   if (answer.step !== 'look') throw new Error('The store did not say what this plugin can access. Please try again.');
   return answer;
 }
