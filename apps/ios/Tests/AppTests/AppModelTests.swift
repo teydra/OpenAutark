@@ -419,6 +419,8 @@ final class AppModelTests: XCTestCase {
         let w = world(), store = MemoryStore()
         w.pc.remote.types = true
         let model = AppModel(store: store, connector: w.relay, ui: try ownUi())
+        // it opens the page on the company's one port: the next test that opens a page needs that port free
+        defer { model.closeConnection(); model.bridge.unload() }
         model.start(arguments: [])
         model.showCode()
         model.typed = company.companyId
@@ -431,9 +433,6 @@ final class AppModelTests: XCTestCase {
         XCTAssertTrue(w.pc.remote.typedThere(shown))
         await waitFor("the page") { model.screen == .page }
         XCTAssertEqual(model.companies.ids.count, 1)
-        // the app quit: the first company of every fresh store has the same port, and the next test opens its page there
-        model.closeConnection()
-        model.bridge.unload()
     }
 
     func testCancellingTheWaitReturnsToTheLevelItCameFrom() async throws {
