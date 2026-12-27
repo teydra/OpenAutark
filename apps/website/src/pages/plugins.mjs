@@ -64,7 +64,7 @@ ${pageHero({
 
         ${h2('install')}
         <ol>
-          <li>Open Settings › Plugins and go to “Search the store”. The newest plugins stand there, and you can say what one should do.</li>
+          <li>Open Settings › Plugins › Discover and go to “Search the store”. The newest plugins stand there, and you can say what one should do.</li>
           <li>Pick a plugin and press “Install”. Nothing is installed yet: ${site.name} first shows what the plugin can access and who wrote it.</li>
           <li>If it has a program or uses the internet, you tick that you agree to this. Then press “Install” again.</li>
         </ol>

@@ -6,13 +6,14 @@
 
 import type { StoreDone, StoreLook, StorePlugin } from '../../../shared/api/methods-plugin-store.ts';
 import { pluginAuthor } from '../../../shared/model/external-contacts.ts';
+import { pluginLink } from '../../../shared/model/plugins.ts';
 import { said } from '../../../shared/text/plugin-label.ts';
 
 const MAX_TITLE = 80;
 const MAX_ABOUT = 200;
 
 /** Where the person sees one plugin of the store; opening it installs nothing. */
-export const storeRoute = (id: string): string => `#/settings/plugins/${id}`;
+export const storeRoute = pluginLink;
 
 /** An agent asked to install, and only the person does that here. */
 export const onlyPerson = (id: string): string => `In Secure mode only the person installs or updates a plugin from the store. This link opens it for them: ${storeRoute(id)}`;

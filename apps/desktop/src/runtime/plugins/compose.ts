@@ -3,7 +3,7 @@
 // Owns: this wiring and its order. Never: how a plugin is read, run or judged.
 
 import path from 'node:path';
-import { withoutPlugin } from '../../shared/model/plugins.ts';
+import { pluginLink, withoutPlugin } from '../../shared/model/plugins.ts';
 import type { NotificationInput, RuntimeServices } from '../contracts.ts';
 import '../contracts/plugins.ts';
 import { sendSignal } from '../library/hub.ts';
@@ -24,7 +24,7 @@ const runners = new WeakMap<PluginStore, PluginRunner>();
 
 /** The store switched a plugin off. A to-do's kind: it always arrives, and waits for the morning in quiet hours, as one with a tag of its own would not. */
 export const offNotice = ({ id, title, body }: { id: string; title: string; body: string }): NotificationInput =>
-  ({ kind: 'todo', title, body, route: `#/settings/plugins/${encodeURIComponent(id)}` });
+  ({ kind: 'todo', title, body, route: pluginLink(id) });
 
 /** <data>/plugins: one folder each, read where it lies, and the store some of them come from. Stop step 'plugins'. */
 export function createPlugins(s: RuntimeServices): Plugins {

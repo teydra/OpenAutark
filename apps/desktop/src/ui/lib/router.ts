@@ -4,8 +4,7 @@
 //   · #/team[/<agentId>] · #/team/<agentId>/activity · #/team/<agentId>/split/<splitId> · #/team/person/<personId>
 //   · #/team/person/new (F13: Add person – a page, person ids are 'per_…')
 //   · #/settings[/<page>]  (a split's page under its agent; a Settings page, or an older name mapped to the page that
-//     holds those rows, see settingsPage) · #/settings/plugins/<id> (that page at one plugin, an installed one or one of the
-//     store: it only opens there, settings/plugin-entry.ts)
+//     holds those rows, see settingsPage) · #/settings/plugins/discover (new ones) · #/settings/plugins/<id> (one plugin)
 // The Tasks page: `task` is the open task – its room's chat in the main zone, 04.12.2026 (a task id in the path; an older
 // ?task= still opens it), `date` the calendar's day (none: today), `owner` narrows "AI at work" to one agent (an agent's
 // "All tasks"). Any other address opens the Tasks page.
@@ -184,14 +183,17 @@ const ORIGIN = 'autark-settings-origin';
 /** On an entry that opened Settings from another area: that area's address, kept while the computer's page list replaces the page. */
 const WORK_BEHIND = 'autark-settings-work';
 
+/** A Settings page without its `entry` (Plugins' Discover): switching that keeps the place behind it. */
+const pageOf = (at: Route): string => formatRoute(at.view === 'settings' ? { view: 'settings', section: at.section } : at);
+
 function originMark(current: Route, next: Route): Record<string, string> {
   if (next.view !== 'settings' || (current.view === 'settings' && (current.section || !next.section))) return {};
-  return { [ORIGIN]: formatRoute(next), ...(current.view === 'settings' ? {} : { [WORK_BEHIND]: formatRoute(current) }) };
+  return { [ORIGIN]: pageOf(next), ...(current.view === 'settings' ? {} : { [WORK_BEHIND]: formatRoute(current) }) };
 }
 
 /** True when the place Settings was opened from is right behind this entry (a replacement keeps history.state, so the address must still match). */
 export function settingsOriginBehind(current: Route): boolean {
-  return current.view === 'settings' && canGoBack() && (history.state as Record<string, unknown>)[ORIGIN] === formatRoute(current);
+  return current.view === 'settings' && canGoBack() && (history.state as Record<string, unknown>)[ORIGIN] === pageOf(current);
 }
 
 /**

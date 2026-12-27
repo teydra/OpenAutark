@@ -41,13 +41,13 @@ function Stars({ title, store, inline }: { title: string; store: PluginStoreInfo
 }
 
 /** What stands under its state. */
-export function StoreLines({ plugin, store, inline }: { plugin: PluginInfo; store: PluginStoreInfo; inline: Inline }) {
+export function StoreLines({ plugin, store, inline, offline }: { offline: boolean; plugin: PluginInfo; store: PluginStoreInfo; inline: Inline }) {
   if (store.out) return null;
   return (
     <>
       {store.ended && <div>{ENDED}</div>}
       {store.update && !can('plugins.install') && <div>A new version came out on {storeDay(store.update.since)}</div>}
-      {!store.ended && can('plugins.rate') && <Stars title={plugin.title} store={store} inline={inline} />}
+      {!offline && !store.ended && can('plugins.rate') && <Stars title={plugin.title} store={store} inline={inline} />}
     </>
   );
 }

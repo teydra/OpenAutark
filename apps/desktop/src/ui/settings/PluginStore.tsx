@@ -1,6 +1,6 @@
 // Settings › Plugins, the search in the store: the newest first, and while one types what matches. One request goes out when the
 // typing rests, and an answer that comes after a newer question is dropped. What was found stays until the next answer is
-// here, so nothing jumps. Install leads to a question in the entry's own row (store-question.tsx). The search ends the page, so
+// here, so nothing jumps. Install leads to a question in the entry's own row (store-question.tsx). The search leads Discover, so
 // it comes with the first answer; as long as the store is not open yet there is none, and no word about it.
 // Owns: this search and its rows. Never: orders what was found, or counts a number as proof of anything.
 

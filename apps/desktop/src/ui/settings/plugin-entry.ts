@@ -6,7 +6,10 @@ import { useCallback, useRef } from 'preact/hooks';
 import type { PluginInfo } from '../../shared/api/methods-plugins.ts';
 import { route } from '../lib/router.ts';
 
+export const DISCOVER = 'discover';
+
 export interface PluginEntry {
+  discover: boolean;
   id: string | undefined;
   /** The ref of the entry's name: the first time it is there, the page scrolls to it and it takes the focus. */
   land: (name: HTMLElement | null) => void;
@@ -16,7 +19,9 @@ export const isEntry = (plugin: PluginInfo, id: string | undefined): boolean => 
 
 export function usePluginEntry(): PluginEntry {
   const at = route.value;
-  const id = at.view === 'settings' ? at.entry : undefined;
+  const path = at.view === 'settings' ? at.entry : undefined;
+  const discover = path === DISCOVER;
+  const id = discover ? undefined : path === '/' + DISCOVER ? DISCOVER : path;
   const reached = useRef<string | undefined>(undefined);
   const land = useCallback((name: HTMLElement | null) => {
     if (!name || !id || reached.current === id) return;
@@ -26,5 +31,5 @@ export function usePluginEntry(): PluginEntry {
       name.focus({ preventScroll: true });
     });
   }, [id]);
-  return { id, land };
+  return { discover, id, land };
 }

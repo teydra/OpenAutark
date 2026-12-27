@@ -1,5 +1,5 @@
 /* A plugin's dashboard (#/dashboard), its icon in the bar, and the explanation with the ways to one (ui/plugins).
- * Owns: .plugin-*. Never: the bars themselves (shell.css, mobile.css) or Settings › Plugins (settings.css). */
+ * Owns: .plugin-*. Never: the bars themselves (shell.css, mobile.css) or the rows of Settings › Plugins (settings.css). */
 .plugin-icon { display: block; flex: none; object-fit: contain; border-radius: 4px; }
 .plugin-letter {
   display: grid; place-items: center; flex: none; box-sizing: border-box; width: var(--size); height: var(--size);
@@ -29,3 +29,6 @@
 .plugin-way-text > span { color: var(--secondary); font-size: calc(13px * var(--ui-text, 1)); }
 .plugin-ways > .plugin-ways-note { color: var(--muted); font-size: calc(12px * var(--ui-text, 1)); }
 .plugin-ways > .button { min-width: 120px; margin-top: 4px; }
+
+/* Settings › Plugins: the choice between Installed and Discover. */
+.plugin-tabs { display: flex; margin: 0 0 16px; }
