@@ -1,9 +1,10 @@
-name: Publish release (an official version needs Stanislaus's approval)
+name: Publish release (an official version needs an approval)
 # Owner 17.12.2026 (#271) and 20.12.2026: no release goes out without his word; 0.3.67, 0.3.69 and 0.3.70 went out without it.
 # Owner 22.12.2026 (task 2.1.108): "Ja, Betas selbst veröffentlichen, auch 0.3.76. Versionen für alle nur mit meinem Wort".
+# Owner 27.12.2026 (1.1.2 #1043), asked to approve 0.3.76: "You can make all these things. You have the right to publish those things."
 # This is the only way an unpublished draft becomes public (official version: latest; beta: prerelease).
-# - Official version vX.Y.Z: the job waits in the environment "release" until its required reviewer (Stanislaus, GitHub account
-#   teydra) approves this run on github.com or in the GitHub app. An agent never approves this run itself (.github/release-ci/README.md).
+# - Official version vX.Y.Z: the job waits in the environment "release" until this run is approved with the
+#   GitHub account teydra. Manager gives that approval after the checks; Stanislaus is not asked for the click (.github/release-ci/README.md).
 # - Beta vX.Y.Z-beta.N: the job `beta` runs at once, without his review.
 # In both, apps/desktop/scripts/release-publish.mjs then checks RELEASE_LOCK, "the tag is on main" and the draft with its
 # prerelease mark, for an official version that approval too, and publishes.
@@ -25,14 +26,14 @@ on:
 permissions:
   contents: read
 concurrency:
-  group: publish-release-${{ contains(inputs.tag, '-beta.') && 'beta' || 'official' }} # an official run waiting for his review must not hold up a beta
+  group: publish-release-${{ contains(inputs.tag, '-beta.') && 'beta' || 'official' }} # an official run waiting for its approval must not hold up a beta
   cancel-in-progress: false
 jobs:
   publish:
     if: github.repository == 'teydra/OpenAutark' && github.ref == 'refs/heads/main' && !contains(inputs.tag, '-beta.')
     runs-on: ubuntu-24.04
     timeout-minutes: 10
-    environment: release # waits for Stanislaus's approval before any step runs
+    environment: release # waits for the approval before any step runs
     permissions:
       contents: write # PATCH of the draft
       actions: read # the approvals of this run
