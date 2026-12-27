@@ -126,3 +126,18 @@ test('reconnect drains ordinary calls but a bound write needs an explicit retry 
   assert.deepEqual(await rpc.call('ui.saveDraft', draft), { ok: true });
   assert.deepEqual(sent.slice(1), [{ method: 'ui.saveDraft', params: draft }]);
 });
+
+test('a direct or task reply follows the original room, never the chat now at the old number', async () => {
+  const { roomFromReply } = await import('../../../src/ui/lib/chat-reply.ts');
+  const old = row('1.1.4', 'ref-a');
+  conversations.value = [row('1.1.4', 'ref-b')];
+  assert.equal(roomFromReply(old), undefined);
+  assert.equal(conversations.peek()[0]?.chatRef, 'ref-b');
+  conversations.value = [...conversations.peek(), row('1.2.4', 'ref-a')];
+  assert.equal(roomFromReply(old), '1.2.4');
+  conversations.value = [row('1.2.4', 'ref-a')];
+  assert.equal(roomFromReply(old), '1.2.4');
+  assert.equal(conversations.peek().length, 1);
+  conversations.value = [];
+  assert.equal(roomFromReply(old), old.id);
+});
