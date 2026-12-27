@@ -278,7 +278,7 @@ export class RemoteService {
     const own = deps.company.keys.pub();
     if (own && !listed && about?.have?.includes(own)) return undefined;
     if (later) {
-      if (!own || listed?.removedAt !== undefined || this.standing(later.person, { kind: 'phone', name: info.name, ...(later.key ? { key: later.key } : {}), ...(about?.mark ? { mark: about.mark } : {}) }, { vouched: true })?.as !== 'tap') return refuse();
+      if (!own || listed?.removedAt !== undefined || (listed && numbers.held?.(listed)) || this.standing(later.person, { kind: 'phone', name: info.name, ...(later.key ? { key: later.key } : {}), ...(about?.mark ? { mark: about.mark } : {}) }, { vouched: true })?.as !== 'tap') return refuse();
       if (listed?.ref) // its last answer got lost: the same place again, no second row and no second notice
         return { ...grantFor({ db: deps.db, company: deps.company, numbers: deps.numbers, companyName: deps.companyName }, info.pub, listed.ref), phone: { deviceId: listed.ref } };
     }
@@ -297,7 +297,7 @@ export class RemoteService {
     const refuse = (): never => { throw new WorkforceError('forbidden', 'This company cannot link the PC.'); };
     const numbers = deps.numbers();
     const user = numbers?.self()?.user;
-    if (!user || !numbers || pc.kind !== 'pc' || this.standing(person, { kind: 'pc', name: pc.name, ...(mark ? { mark } : {}) }, { vouched: true })?.as !== 'tap') return refuse();
+    if (!user || !numbers || pc.kind !== 'pc' || this.standing(person, { kind: 'pc', name: pc.name, key: pc.pub, ...(mark ? { mark } : {}) }, { vouched: true })?.as !== 'tap') return refuse();
     const listed = numbers.deviceByKey(pc.pub);
     if (listed && (listed.user !== user || listed.removedAt !== undefined || listed.kind !== 'pc')) return refuse();
     await deps.company.keys.ready();

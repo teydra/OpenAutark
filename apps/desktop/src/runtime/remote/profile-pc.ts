@@ -20,7 +20,7 @@ import { folderOf, isCompanyId, REMOVED_FILE, type CompanyEntry } from '../../sh
 import { WorkforceError } from '../../shared/errors.ts';
 import type { Logger } from '../contracts.ts';
 import { PC_WORD } from '../accounts/signer.ts';
-import { isCeo, severalCeos } from '../company/rules.ts';
+import { isCeo, liveDevice, severalCeos } from '../company/rules.ts';
 import type { Db } from '../db/database.ts';
 import { parseJoiner, type JoinerInfo } from '../devices/pair-proof.ts';
 import type { DeviceRecord } from '../devices/repo.ts';
@@ -88,9 +88,9 @@ export function listedAsOwn({ numbers }: Pick<Here, 'numbers'>, record: Linked):
   const user = numbers?.self()?.user;
   const pub = record?.publicKey;
   if (!numbers || !user || !pub || record.kind !== 'pc' || record.revokedAt !== undefined || record.status === 'revoked') return undefined;
-  const listed = numbers.deviceByKey(pub);
+  const listed = liveDevice(numbers, pub);
   const owner = numbers.user(user);
-  if (!listed || listed.removedAt !== undefined || listed.user !== user || listed.kind !== 'pc' || !owner || owner.status === 'removed') return undefined;
+  if (!listed || listed.user !== user || listed.kind !== 'pc' || !owner || owner.status === 'removed') return undefined;
   return { pub, name: listed.name, person: owner.name.trim() };
 }
 
