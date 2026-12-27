@@ -86,6 +86,8 @@ export interface VoiceSettings {
    * never. A pay-per-use key is never billed for it. An older stored 'on' reads as 'auto'.
    */
   retake?: 'auto' | 'off';
+  /** "Hey Autark" on this PC (main/float-hey.ts): the bubble listens for the words. Off unless switched on. */
+  hey?: boolean;
 }
 
 /**

@@ -25,6 +25,7 @@ export interface AppPaths {
   lookPage: string; // the page a plugin's dashboard is drawn in for plugins.look (main/plugin-look.ts)
   bridgePage: string; // the page that carries a call's sound into an outside meeting (main/bridge-window.ts)
   loaderCss: string; // the loader's movement for the bubble's page (main/float-bar-page.ts)
+  heyNet: string; // the phone's "Hey Autark" wake net, for the PC's listener (main/float-hey.ts)
   data: string; // userData
   /** Main's folder for the preview copies being written (the runtime stores each and removes it). */
   previews: string;
@@ -57,6 +58,7 @@ export function appPaths(input: PathInput): AppPaths {
     picturePage: path.join(build, 'call-picture-page.js'),
     lookPage: path.join(build, 'plugin-look-page.js'),
     loaderCss: path.join(build, 'loader.css'),
+    heyNet: path.join(build, 'hey_autark.bin'),
     data,
     previews: path.join(data, 'previews'),
     blobs: path.join(data, 'blobs'),
