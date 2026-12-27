@@ -76,7 +76,11 @@ test('New agent and New chat both open writable chats on desktop and phone', { t
       await action.waitFor();
       const bounds = await action.boundingBox();
       assert.ok(bounds.x >= 0 && bounds.x + bounds.width <= width && bounds.y >= 0 && bounds.y + bounds.height < height);
-      if (width <= 412) assert.ok(bounds.height >= 44, `room to tap at ${width}: ${bounds.height}`);
+      if (width <= 412) {
+        assert.ok(bounds.height >= 44, `room to tap at ${width}: ${bounds.height}`);
+        const top = (await list.boundingBox()).y;
+        assert.ok(bounds.y - top >= 8, `air under the header at ${width}: ${bounds.y - top}`);
+      }
     }
     await pictures(`${width}-1-list`);
     if (width === 1280) await hire.press('Enter');

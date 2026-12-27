@@ -1,4 +1,4 @@
-// The top of Chats on desktop and phone, and New agent in Settings › Team.
+// The top of Chats on desktop and phone, and the New agent row in Settings › Team.
 // Owns: the two short forms. Never: invents a second default 1:1 (direct.ts), or creates a meeting.
 import { useLayoutEffect, useState } from 'preact/hooks';
 import { chatRecipients, Invitees } from '../lib/Invitees.tsx';
@@ -12,9 +12,9 @@ import { openDirect } from './direct.ts';
 
 type Kind = 'chat' | 'agent';
 
-export function CreateButtons(props: { team?: boolean }) {
+export function CreateButtons() {
   const [open, setOpen] = useState<Kind | null>(null);
-  const chat = !props.team && creationAllowed('chat');
+  const chat = creationAllowed('chat');
   const agent = creationAllowed('agent');
   if (!chat && !agent) return null;
   return (
@@ -23,6 +23,24 @@ export function CreateButtons(props: { team?: boolean }) {
       {agent && <button type="button" class="button secondary" onClick={() => setOpen('agent')}><Icon name="user-plus" size={16} />New agent</button>}
       {open && (open === 'chat' ? chat : agent) && <CreateForm key={open} kind={open} close={() => setOpen(null)} />}
     </div>
+  );
+}
+
+/** The same form in Settings › Team, as a row like "Add a person" beside it. */
+export function NewAgentRow() {
+  const [open, setOpen] = useState(false);
+  if (!creationAllowed('agent')) return null;
+  return (
+    <>
+      <button type="button" class="team-row team-add" onClick={() => setOpen(true)}>
+        <span class="team-add-icon" aria-hidden="true"><Icon name="user-plus" size={18} /></span>
+        <span class="team-row-text">
+          <span class="team-row-name"><span class="row-title">New agent</span></span>
+          <span class="row-preview">Give it a name and a role</span>
+        </span>
+      </button>
+      {open && <CreateForm kind="agent" close={() => setOpen(false)} />}
+    </>
   );
 }
 

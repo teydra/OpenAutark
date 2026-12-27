@@ -146,6 +146,7 @@
 .mobile-main .settings-nav-item { min-height: 48px; }
 /* a flat row first: its own air above the label is the inset */
 .mobile-main > .chat-list { padding-top: 0; }
+.mobile-main .create-buttons { padding-top: 8px; } /* buttons bring no air of their own */
 .mobile-main .chat-row { min-height: calc(var(--row-h) + 6px); padding-inline: 16px; }
 .mobile-main .search-hits > .search-hit { padding-right: 16px; } /* a message hit's time ends where a chat row's does */
 .mobile-main .section-toggle { min-height: 44px; } /* Entwurf 2: "Older" is a thumb target */

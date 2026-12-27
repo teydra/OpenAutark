@@ -357,7 +357,6 @@ body:has(.mobile-shell) .popover .company-strip > .button { min-height: 40px; }
 /* ---------------------------------------------------------------- sidebar rows */
 .create-buttons { display: flex; flex-wrap: wrap; gap: 6px; padding: 0 8px 8px; }
 .create-buttons .button { flex: 1 0 auto; padding-inline: 8px; gap: 4px; }
-.team-nav .create-buttons .button { flex: none; }
 .create-form .field-label:not(:first-child) { margin-top: 14px; }
 .chat-list { padding: 12px 0 18px; }
 .sidebar :is(.chat-list, .team-nav, .settings-nav) { padding-top: 8px; } /* under the side header row */

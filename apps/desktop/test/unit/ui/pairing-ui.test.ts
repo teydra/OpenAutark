@@ -38,7 +38,7 @@ test('the old ways are gone: no nearby list, no address, no phone QR of one devi
 
 test('Team "+" and a person\'s "Add a device": one small window (AddPanel) built from Devices\' own rows; separate from New agent, no name-only person', () => {
   const nav = code('team/TeamNav.tsx');
-  assert.match(nav, /<CreateButtons team \/>/);
+  assert.match(nav, /props\.showAdd && !query && <NewAgentRow \/>/);
   assert.doesNotMatch(nav, /New person|people\.save/, 'a person comes through the Company ID');
   assert.match(nav, /props\.showAdd && !query && can\('remote\.state'\) && <AddPerson \/>/);
   assert.match(nav, /<AddPanel kind="person" onClose=\{\(\) => setOpen\(false\)\} \/>/);

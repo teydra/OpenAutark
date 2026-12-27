@@ -67,7 +67,7 @@ test('team list, agent page and person page: added and edited in place, desktop 
   assert.equal(await list.getByRole('button', { name: 'Add', exact: true }).count(), 0, 'no Add button or menu');
   await shot('team-01-list');
   // New agent and Add a person have distinct buttons.
-  await list.getByRole('button', { name: 'New agent', exact: true }).waitFor();
+  await list.getByRole('button', { name: /^New agent/ }).waitFor();
   assert.equal(await list.getByLabel('New person – their name').count(), 0, 'no name-only person field');
   await list.getByRole('button', { name: /^Add a person/ }).waitFor();
 
