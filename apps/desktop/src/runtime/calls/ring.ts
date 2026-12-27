@@ -36,6 +36,8 @@ import { ownerPersonId, quiet, thisPc, unanswered, writeCallRow } from './call-r
 import type { Timers } from '../../shared/flow/timers.ts';
 import { flat, isVoiceScript } from './voice-text.ts';
 
+import type { RingRequest, Rung } from './ring-request.ts';
+export type { RingRequest, Rung };
 export { RING_MS };
 
 /** Call rows newer than this are read again at start (a ring or call that still runs). */
@@ -45,24 +47,6 @@ const FRESH_MS = 5 * 60_000;
 const LAST_TEXT = 140;
 const WHY_MAX = 200;
 const SAY_MAX = 600;
-
-export interface RingRequest {
-  conversationId: string; agentId: string; why: string; say?: string; agents?: string[];
-  /** The devices RingPolicy chose, each with its loudness (absent: every device, with sound). */
-  devices?: RingDevice[];
-  /** The agent's own wish (the row's ring.alert); each device's loudness is in `devices`. */
-  alert?: RingAlert;
-  /** chat.call volume (0–100) and vibrate (absent: full ring volume, vibrating). */
-  volume?: number;
-  vibrate?: boolean;
-  colleague?: boolean;
-  /** Another CEO's user number: their phones are pushed to, not this PC's CEO's. */
-  user?: number;
-  /** All phones: phones whose subscription names no device are rung too. */
-  everyPhone?: boolean;
-}
-/** What a ring gave: the call, until when it rings, and how many of the person's PCs and phones it reaches now. */
-export interface Rung { callId: string; rowId: string; until: number; online: { pcs: number; phones: number } }
 
 export interface RingsDeps {
   services: () => RuntimeServices;
@@ -232,6 +216,18 @@ export class Rings {
       s.log.warn('call opening line not stored', { conversationId, error: String(error) });
     }
     return { say, by: ring.by };
+  }
+
+  /** Discovery only. A reader must still check access and confirm the live
+   * seats. Unlike live(), this never looks at names, pictures or speech. */
+  running(): Array<{ conversationId: string; callId: string }> {
+    const now = this.s.clock.now(), pc = thisPc(this.s);
+    const out: Array<{ conversationId: string; callId: string }> = [];
+    for (const [callId, { conversationId, record }] of this.entries) {
+      const state = callState(record, now);
+      if (state === 'running' && this.goesOn(record, state, pc)) out.push({ conversationId, callId });
+    }
+    return out;
   }
 
   /** The ringing and running calls (a seat sees a ring only with explicit targets). A running call carries its roster, display only. */

@@ -19,6 +19,7 @@ import { registerAgentLeave } from './live/agent-leave.ts';
 import { registerRoomPeer } from './topics/peer.ts';
 import { watchRooms } from './topics/room.ts';
 import { registerCallPeer } from './call-peer.ts';
+import { registerPresencePeer } from './topics/presence-peer.ts';
 import type { EngineSocket, SocketFactory } from './realtime/engine.ts';
 import { realTimers, type Timers } from '../flow/timers.ts';
 import { RealtimeCalls } from './realtime/session.ts';
@@ -55,6 +56,7 @@ export function createCalls(services: RuntimeServices, options: { connect?: Sock
   registerAgentLeave(services);
   registerRoomPeer(services);
   registerCallPeer(services, log); // Team-Call: join notes and WebRTC signals between people's PCs
+  registerPresencePeer(services, log);
   const ring = new Rings({ services: () => services, log, timers: options.timers ?? realTimers, fetch: options.fetch });
   log.listed = (conversationId) => ring.current(conversationId); // call-door.ts: one running call per chat
   log.chatOf = (callId) => ring.chatOf(callId); // a phone hangs up a call another PC holds (CallLog.hangUp)
