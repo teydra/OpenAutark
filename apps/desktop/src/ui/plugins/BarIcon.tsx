@@ -62,7 +62,7 @@ export function barMenu(id: string, sideways: boolean): MenuSection[] {
     { title: 'Tick what you want in the bar', above: <div class="menu-title">What you untick keeps working.</div>, items: choicesOf().map((plugin) => ({
       label: plugin.title, lead: <PluginIcon plugin={plugin} size={18} />, checked: here.has(plugin.id), onSelect: () => tick(plugin.id, !here.has(plugin.id)),
     })) },
-    { items: [{ label: 'More dashboards…', icon: 'plus', onSelect: settings }] }, // the ways to one, where they are managed too
+    { items: [{ label: 'More dashboards…', icon: 'plus', onSelect: () => navigate({ view: 'settings', section: 'plugins', entry: 'discover' }) }] }, // the ways to one
   ];
 }
 

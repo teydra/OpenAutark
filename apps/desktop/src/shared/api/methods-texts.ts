@@ -35,6 +35,8 @@ export interface PromptView {
   parts: Array<{ name: string; title: string; text: string }>;
   /** The texts that can be edited, in the order they stand. */
   blocks: TextBlock[];
+  /** Optional company template. Separate from blocks so old clients cannot accidentally overwrite it. */
+  instructions?: TextBlock & { problem?: string };
   /** The placeholders and what they stand for for this agent ("user_name" → "Maria"). */
   values: Record<string, string>;
 }

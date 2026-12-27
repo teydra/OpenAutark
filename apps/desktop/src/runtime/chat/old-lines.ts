@@ -5,6 +5,7 @@
 // it, or a question to a person hangs on it that is still open. A task's room keeps everything, whatever its settings say.
 // A chat's first removal comes a day after its time was set, so setting it back within that day undoes it.
 // A phone holds copies of its PC's lines: an event tells it for the chat it shows, for the others it asks (`oldRemoved`).
+// The person's read mark travels between their PCs by a message's id, so the id of the one it stood on is kept when that goes.
 // Owns: that border, the removal and the note of what went. Never: touches a chat without `keep`, or cancels a task.
 
 import type { ConversationSettings, KeepTime, Message } from '../../shared/model/chat.ts';
@@ -12,6 +13,7 @@ import type { ChatService, RuntimeServices } from '../contracts.ts';
 import { json, type Db } from '../db/database.ts';
 import { Feed, OLD } from '../devices/sync/feed.ts';
 import { DAY_MS } from '../knowledge/age.ts';
+import { ConversationRepo, OLD_READ } from './conversation-repo.ts';
 import { isKeepTime } from './keep.ts';
 import { BLOCK_STATE, OLD_GONE } from './lifecycle.ts';
 import { MessageRepo } from './message-repo.ts';
@@ -132,6 +134,7 @@ function removePortion(s: Services, conversationId: string): number {
   const these = `(${ids.map(() => '?').join(', ')})`;
   const gone = rows.length < PORTION ? before : Number(rows.at(-1)!.created_at) + 1;
   const notes = new KvRepo(s.db);
+  const read = new ConversationRepo(s.db).syncMembers(conversationId).find((member) => member.read_id)?.read_id;
   s.db.tx(() => {
     // The clean-up looks for other uses of a file only after this transaction.
     if (canReclaim(s.files)) queueReclaim(s.files, [...new Set([...rows.flatMap((row) => messageFileIds({ ...row, attachments: json(row.attachments, []) })), ...messageAppTakes(s.db, ids)])]);
@@ -140,6 +143,7 @@ function removePortion(s: Services, conversationId: string): number {
     s.db.run(`DELETE FROM messages WHERE id IN ${these}`, ids);
     new Feed(s.db, () => s.clock.now()).keptOld('messages', ids);
     notes.set(OLD_GONE, conversationId, Math.max(gone, notes.get<number>(OLD_GONE, conversationId) ?? 0), s.clock.now());
+    if (ids.includes(String(read))) notes.set(OLD_READ, conversationId, read, s.clock.now());
   });
   s.bus.emit('messages.oldRemoved', { conversationId, before: gone });
   return rows.length;

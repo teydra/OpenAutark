@@ -330,8 +330,8 @@ export class DeviceSync {
     if (peer.device.n === this.self()?.device.n) return;
     this.notices.online(id);
     this.greeted.delete(id);
-    this.looks.again(); // files and home projects saved without an event here
-    if (peer.device.kind === 'pc') void this.pull(id);
+    // Only another PC needs a scan for files and home projects saved without an event here.
+    if (peer.device.kind === 'pc') { this.looks.again(); void this.pull(id); }
     this.poke();
   }
 
