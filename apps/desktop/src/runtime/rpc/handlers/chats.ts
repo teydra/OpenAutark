@@ -230,6 +230,29 @@ export function register(table: HandlerTable): void {
     }
     return ctx.services.chats.update(conversationId, { title: optText(o, 'title', { max: 120 }), pinned: optBool(o, 'pinned'), settings: changed }, HUMAN_ID);
   });
+  // A person's own meeting, not general access to chats.update. Reading as a CEO is not membership.
+  table.add('meetings.reschedule', { agent: 'person', person: 'member', params: {
+    type: 'object',
+    description: 'A member of the organisation sets, moves or clears the time of a meeting they started and still belong to.',
+    properties: {
+      id: { type: 'string', maxLength: 128 },
+      chatRef: { type: 'string', maxLength: 128 },
+      when: { type: ['object', 'null'], properties: { start: { type: 'number' }, end: { type: 'number' } }, required: ['start', 'end'], additionalProperties: false },
+    },
+    required: ['id', 'when'],
+    additionalProperties: false,
+  } }, (params, ctx) => {
+    const who = actorOf(ctx);
+    if (!who.person) throw new WorkforceError('forbidden', 'Only organisation members use this method.');
+    const o = input(params);
+    const { chat, member } = who.reads(id(o));
+    checkChatTarget(ctx.services, chat.id, o.chatRef);
+    if (!member || chat.createdBy !== who.id) throw new WorkforceError('forbidden', 'Only the person who started the meeting can change its time here.');
+    if (!isMeeting(chat.settings)) throw new WorkforceError('bad_request', 'Only a meeting has a time.');
+    const when = meetingWhen(o.when, ctx.services.clock.now());
+    ctx.services.chats.update(chat.id, { settings: { when } }, who.id);
+    return { ok: true };
+  });
   table.add('meetings.upcoming', { ...PEOPLE, params: {
     type: 'object',
     description: 'the meetings with a time that have not ended, soonest first: only those the caller reads. until: only ones that start before it (epoch ms).',

@@ -14,7 +14,7 @@ import { rpc } from '../../../src/ui/lib/rpc.ts';
 import { conversations, ensureConversation, loadAll, removeById, route, upsertChat } from '../../../src/ui/lib/store.ts';
 import { putTask, replaceTasks } from '../../../src/ui/lib/task-map.ts';
 import { pushToast, toasts, type Toast } from '../../../src/ui/lib/toasts.ts';
-import { noticeOpens, toastOpen } from '../../../src/ui/shell/toast-open.ts';
+import { noticeOpens, openMeetingNotice, toastOpen } from '../../../src/ui/shell/toast-open.ts';
 
 Object.assign(globalThis, { location: { hash: '' }, history: { pushState() {}, replaceState() {} } });
 
@@ -290,4 +290,28 @@ test('a change of viewer retires a click and a lookup in progress', async (t) =>
     assert.deepEqual(route.peek(), { view: 'chats' });
     assert.deepEqual(conversations.peek(), [chat('mine', 'human')]);
   } finally { session.value = before; }
+});
+
+test('a meeting reminder opens the meeting: a company meeting for everyone, an invite-only one only while invited', async (t) => {
+  const restricted = { meeting: 'restricted' as const };
+  conversations.value = [{ ...chat('company'), settings: { room: true } }, { ...chat('invited', 'human'), settings: restricted },
+    { ...chat('explicit', 'per_2'), settings: restricted }, { ...chat('gone', 'human', 2), settings: restricted }];
+  const get = t.mock.method(rpc, 'call', async (method: string, { id }: { id: string }) => {
+    assert.equal(method, 'chats.get');
+    return conversations.peek().find((c) => c.id === id);
+  });
+  for (const id of ['company', 'invited', 'explicit']) {
+    await notice({ route: '#/meeting/' + id })!();
+    assert.deepEqual(route.peek(), { view: 'meeting', chat: id });
+    route.value = { view: 'chats' };
+    await openMeetingNotice(id);
+    assert.deepEqual(route.peek(), { view: 'meeting', chat: id }, 'also from a notice of Windows');
+  }
+  assert.equal(notice({ route: '#/meeting/gone' }), undefined);
+  get.mock.mockImplementation(async () => { throw new Error('not found'); });
+  await notice({ route: '#/meeting/explicit' })!();
+  assert.deepEqual(route.peek(), { view: 'calls' }, 'the cached seat does not decide after withdrawal');
+  route.value = { view: 'chats' };
+  await openMeetingNotice('gone');
+  assert.deepEqual(route.peek(), { view: 'calls' }, 'a withdrawn invitation leads to no meeting');
 });

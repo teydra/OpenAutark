@@ -39,10 +39,10 @@ export const goesAgain = (db: Db, line: Entry): boolean =>
 
 /** A winning row replaces the previous identity (migration 159 retires its draft), except where it is the same chat.
  * Return true when this PC kept a later history setting. */
-export function writeChat(db: Db, row: State, existed: boolean, put: (chat: State) => void): boolean {
+export function writeChat(db: Db, row: State, existed: boolean, put: (chat: State) => void, keeps = true): boolean {
   const id = String(row.id);
   const here = existed ? db.get<{ settings: string; chat_ref: string; created_at: number }>('SELECT settings, chat_ref, created_at FROM conversations WHERE id = ?', [id]) : undefined;
-  const later = here && laterKeep(json<ConversationSettings>(here.settings, {}), json<ConversationSettings>(String(row.settings), {}));
+  const later = here && keeps && laterKeep(json<ConversationSettings>(here.settings, {}), json<ConversationSettings>(String(row.settings), {}));
   const same = here !== undefined && here.created_at === row.created_at;
   // An older PC sends no reference: the same number and beginning are this chat, anything else is another one.
   const ref = typeof row.chat_ref === 'string' && row.chat_ref ? row.chat_ref

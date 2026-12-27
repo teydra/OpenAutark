@@ -164,7 +164,8 @@ export class Notifications implements NotificationService {
       if (this.recent.size > 200) this.prune(now);
     }
     const pushed: Pushed = { ...clean, id: randomUUID(), silent: !settings.sound || chat?.sound === false };
-    this.deps.host.notify({ title: pushed.title, body: pushed.body, silent: pushed.silent, ...(tag ? { tag } : {}) }).catch((error: unknown) => {
+    const meeting = /^#\/meeting\/([A-Za-z0-9._~-]{1,200})$/.exec(clean.route ?? '')?.[1];
+    this.deps.host.notify({ title: pushed.title, body: pushed.body, silent: pushed.silent, ...(tag ? { tag } : {}), ...(meeting ? { meetingId: meeting } : {}) }).catch((error: unknown) => {
       this.deps.log.warn('notification failed', { error });
     });
     return pushed;

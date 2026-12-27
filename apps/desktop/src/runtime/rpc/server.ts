@@ -335,6 +335,11 @@ export class RpcServer {
       }
       return;
     }
+    const original = data;
+    if (event === 'calendar.upserted' || event === 'calendar.removed') {
+      data = this.ownEvents.calendar(client.scope, event, data);
+      if (!data) return;
+    }
     const work = () => this.ownEvents.work(client.scope, data as { active: AgentActivity[] });
     if (isPages(client)) { if (pageHears(event, data)) this.send(client, { event, data: seenBy(client.scope, event, event === 'agent.activity' ? work() : data) }); return; } // security/page-calls.ts
     if (event === 'agent.activity' && client.follow) return; // it hears activity.changed (running-work.ts)
@@ -362,7 +367,7 @@ export class RpcServer {
     const projected = event === 'split.upserted' ? splitForReader({ scope: client.scope, services: this.deps.services() }, data as SplitGroupView) : data;
     const seen = event === 'settings.updated' ? settingsReply(data as Settings, client.scope)
       : seenBy(client.scope, event, event === 'agent.activity' ? work() : projected);
-    this.send(client, seen === data ? (shared.frame ??= { event, data }) : { event, data: seen });
+    this.send(client, seen === original ? (shared.frame ??= { event, data }) : { event, data: seen });
   }
 
   /** F-52: an event for a person's device – only what they may see, from their perspective. */

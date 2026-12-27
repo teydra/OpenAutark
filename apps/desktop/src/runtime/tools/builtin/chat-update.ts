@@ -43,6 +43,7 @@ import { isMeeting, isRestricted, whenOf } from '../../../shared/model/meeting.t
 import { dueText } from '../../context/time.ts';
 import { dayZone } from '../../day/clock.ts';
 import { hiddenWithPerson } from '../../../shared/text/chat-sections.ts';
+import { meetingTime } from './chat-meeting-time.ts';
 import { setParent } from '../../chat/children.ts';
 import { replyModeOf, setReplyMode } from '../../chat/reply-modes.ts';
 import { isTaskRoom } from '../../tasks/thread.ts';
@@ -136,7 +137,7 @@ function rename(ctx: ToolContext, chat: Conversation, given: string, asked: bool
 }
 
 function add(ctx: ToolContext, chat: Conversation, given: string[]): Step {
-  const named = namedChoices(ctx, memberIds({ members: given }));
+  const named = namedChoices(ctx, memberIds({ members: given }), isRestricted(chat.settings));
   if (typeof named === 'string') return { refused: named };
   if (!named.length) return { refused: 'Name the members to add.' };
   const members = ctx.services.chats.members(chat.id);
@@ -235,15 +236,10 @@ function schedule(ctx: ToolContext, chat: Conversation, start: string, end: stri
     ctx.services.chats.update(chat.id, { settings: { when: undefined } }, ctx.agent.id);
     return { done: { time: 'taken off' } };
   }
-  const now = ctx.services.clock.now();
-  const zone = dayZone(ctx.services);
-  const from = parseWhen(start, now, zone);
-  const to = end ? parseWhen(end, now, zone) : from === undefined ? undefined : from + (old ? old.end - old.start : 3_600_000);
-  const when = whenOf({ start: from, end: to });
-  if (!when) return nothing('I need a start and a later end, at most 7 days long, e.g. start "2026-11-16T15:00", end "2026-11-16T15:30".');
-  if (when.end <= now) return nothing('That time is already over.');
-  ctx.services.chats.update(chat.id, { settings: { when } }, ctx.agent.id);
-  return { done: { time: `${dueText(when.start, zone, now)} to ${dueText(when.end, zone, now)}` } };
+  const result = meetingTime(ctx, start, end, old);
+  if ('refused' in result) return nothing(result.refused);
+  ctx.services.chats.update(chat.id, { settings: { when: result.when } }, ctx.agent.id);
+  return { done: { time: result.time } };
 }
 
 function leave(ctx: ToolContext, chat: Conversation): Step {

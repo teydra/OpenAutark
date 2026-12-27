@@ -60,7 +60,7 @@ export interface EventMap {
   /** B-041 (shared/model/calendar.ts): a calendar row of a member was created or changed (topic 'tasks', 'todo' devices). */
   'calendar.upserted': CalendarEvent;
   /** B-041: a calendar row went (ids only; topic 'tasks', 'todo' devices); `sourceId`: it was one of a connected calendar. */
-  'calendar.removed': { id: string; ownerId: string; taskId?: string; sourceId?: string };
+  'calendar.removed': { id: string; ownerId: string; taskId?: string; sourceId?: string; meetingId?: string };
   /** B-041: a member's connected calendars changed – read them with calendar.sources (topic 'system', owner only). */
   'calendar.sources': { ownerId: string };
   /** A connector was added, changed (status, tools) or removed – read them with apps.list

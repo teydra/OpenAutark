@@ -44,7 +44,7 @@ import type { Account, ProviderId } from '../../../shared/model/providers.ts';
 import { holdsDevice } from '../../company/rules.ts';
 import { selfId, syncedFrom } from './home.ts';
 import { tellAgain } from './came-again.ts';
-import { planFrom } from './employee.ts';
+import { planFrom, withdrawnMeeting } from './employee.ts';
 import { whose } from './plan-owner.ts';
 import { personPlan } from './plan-peers.ts';
 import '../../contracts/people.ts';
@@ -188,11 +188,12 @@ const conversations: Table = {
   write: (row, { s }, existed) => {
     const { members, ...conversation } = row;
     const stays = existed && chatStands(s.db, String(row.id), row, false) === 'here'; // only its members join ours
+    // A withdrawal takes no retention preference from here: that local edit could outrank the next invitation.
     const here = existed && !stays ? s.db.get<{ at: number; chat_ref: string }>('SELECT created_at AS at, chat_ref FROM conversations WHERE id = ?', [sqlValue(row.id)]) : undefined;
     const later = !stays && writeChat(s.db, conversation, existed, (chat) => {
       upsert(s.db, 'conversations', chat);
       if (here && here.chat_ref !== chat.chat_ref) s.db.afterCommit(() => chatReplaced(s, String(row.id)));
-    });
+    }, !withdrawnMeeting(row));
     if (here && Number(row.created_at) > Number(here.at)) new Feed(s.db, () => s.clock.now()).bumpChat(String(row.id));
     // A member that joins here has read what is here (its cursor is this PC's seq, never the other PC's); a read_id is
     // taken after the write (`merged.take`, rows.ts).

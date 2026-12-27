@@ -118,7 +118,7 @@ export type FolderSelection<P extends FolderPurpose> = P extends 'agent-home' ? 
 
 /** Where the app window opens: a chat or a task; `call` (the floating to-do button, owner 18.11.2026) starts the chat's call there.
  * When supplied, chatRef binds the call to that chat even if the number changes hands while the window loads. */
-export interface NavigateRequest { conversationId?: string; chatRef?: string; taskId?: string; call?: true; view?: 'tasks' | 'chats' | 'my-id' } // view: the bubble's quick area (float-quick.ts); my-id: a new device asks to join (host-services.ts)
+export interface NavigateRequest { conversationId?: string; chatRef?: string; taskId?: string; call?: true; view?: 'tasks' | 'chats' | 'my-id'; meeting?: true } // meeting: that chat's meeting screen (a reminder's click); view: the bubble's quick area (float-quick.ts); my-id: a new device asks to join (host-services.ts)
 
 /**
  * `window.workforce` (desktop only; the PWA has no such object).

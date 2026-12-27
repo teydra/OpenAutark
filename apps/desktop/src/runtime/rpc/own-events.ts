@@ -18,6 +18,7 @@
 import type { EventMap, EventName } from '../../shared/api/events.ts';
 import type { ClientScope, Topic } from '../../shared/api/protocol.ts';
 import { HUMAN_ID } from '../../shared/ids.ts';
+import type { CalendarEvent } from '../../shared/model/calendar.ts';
 import type { AgentActivity, Run } from '../../shared/model/runs.ts';
 import { inMeeting, isRestricted } from '../../shared/model/meeting.ts';
 import { isHumanActor } from '../../shared/model/people.ts';
@@ -82,6 +83,11 @@ export class OwnEvents {
   heard(event: EventName, data: unknown): void {
     if (WHOSE.has(event)) this.forget();
     else if (ITS_OWN.has(event)) this.theirs.delete((data as { id: string }).id);
+    else if (event === 'calendar.upserted') {
+      // The calendar listener runs before the RPC bus hears conversation.upserted. This may be a new invitation.
+      const { meetingId } = data as CalendarEvent;
+      if (meetingId) this.theirs.delete(meetingId);
+    }
     else if (event === 'chats.loaded') for (const { id } of (data as EventMap['chats.loaded']).chats) this.theirs.delete(id);
   }
 
@@ -105,9 +111,11 @@ export class OwnEvents {
     // The first CEO reads another's own chat by its id, and hears its ordinary notices; never a restricted meeting they are not in.
     const ordinary = event === 'notify' && !(data as EventMap['notify']).call;
     const mayRead = (inChat || ordinary) && own.me === HUMAN_ID;
-    if (!chats.some((chat) => !!chat && this.other(own, chat) && (!mayRead || this.restricted(chat)))) return false;
+    const kept = chats.filter((chat) => this.other(own, chat) && (!mayRead || this.restricted(chat)));
+    if (!kept.length) return false;
     const call = event === 'notify' ? (data as EventMap['notify']).call : undefined;
-    return !call?.devices || !ringForDevice(this.services(), scope, call);
+    // A ring that names this device may sound for another CEO's chat, never for a meeting without them.
+    return !call?.devices || kept.some((chat) => this.restricted(chat)) || !ringForDevice(this.services(), scope, call);
   }
 
   /** A hidden meeting can still be open in a former invitee's window. Clear it by id only. */
@@ -127,14 +135,14 @@ export class OwnEvents {
     return isRestricted(this.services().chats.get(id)?.settings ?? {});
   }
 
-  private shut(agentId: string, id: string): boolean {
-    return this.restricted(id) && !this.services().chats.members(id).some((member) => member.memberId === agentId && member.leftAt === undefined);
+  private shut(reader: string, id: string): boolean {
+    return this.restricted(id) && !this.services().chats.members(id).some((member) => member.memberId === reader && member.leftAt === undefined);
   }
 
   /** agent.activity for a connection of `scope`: the same object when nothing in it is another CEO's own. */
   work<T extends { active: AgentActivity[] }>(scope: ClientScope, work: T): T {
-    const own = work.active.length && showsPerson(scope) ? this.own() : null;
-    const active = own ? withoutTheirs(work.active, (chat) => this.other(own, chat)) : work.active;
+    const theirs = work.active.length ? this.theirsFor(scope) : undefined;
+    const active = theirs ? withoutTheirs(work.active, theirs) : work.active;
     return active === work.active ? work : { ...work, active };
   }
 
@@ -144,10 +152,25 @@ export class OwnEvents {
     return chats.length === news.chats.length ? news : { chats };
   }
 
-  /** Whether a chat is another CEO's own, for a connection of `scope`; undefined: nothing is kept from it. */
+  /** Whether a chat is kept from a person's connection: another CEO's own, or, where nothing tells CEOs apart, a restricted meeting without their row. */
   theirsFor(scope: ClientScope): ((chat: string) => boolean) | undefined {
-    const own = showsPerson(scope) ? this.own() : null;
-    return own ? (chat) => this.other(own, chat) : undefined;
+    if (!showsPerson(scope)) return undefined;
+    const own = this.own();
+    return own ? (chat) => this.other(own, chat) : (chat) => this.shut(HUMAN_ID, chat);
+  }
+
+  /** Match calendar.list: one row per invitee of a restricted meeting, the same id through removal; other meetings pass as they are. */
+  calendar(scope: ClientScope, event: 'calendar.upserted' | 'calendar.removed', data: unknown): unknown {
+    const row = data as Pick<CalendarEvent, 'id' | 'ownerId' | 'meetingId'>;
+    if (!row.meetingId) return data;
+    if (!this.restricted(row.meetingId)) return event === 'calendar.removed' ? { id: row.id, ownerId: row.ownerId } : data;
+    let ownerId = row.ownerId;
+    if (showsPerson(scope)) {
+      if (ownerId !== (this.own()?.me ?? HUMAN_ID)) return undefined;
+      ownerId = HUMAN_ID;
+    }
+    if (event === 'calendar.removed') return { id: row.id, ownerId };
+    return ownerId === row.ownerId ? data : { ...row, ownerId };
   }
 
   private own(): OwnChats | null {

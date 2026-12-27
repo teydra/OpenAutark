@@ -178,6 +178,9 @@ test('navigateTarget prefers explicit ids and ignores malformed ones', () => {
   assert.deepEqual(navigateTarget({ taskId: '2.1.332', tag: 'x' }), { taskId: '2.1.332' }, '04.12.2026: a new task\'s id is a stamp');
   assert.deepEqual(navigateTarget({ tag: '2.1.332' }), { conversationId: '2.1.332' }, 'a bare stamp tag stays a chat id');
   assert.deepEqual(navigateTarget({ tag: 'my-id' }), { view: 'my-id' }, '23.12.2026: a new device asks to join My ID');
+  assert.deepEqual(navigateTarget({ meetingId: 'ch_default_company_room', tag: 'soon:x' }), { conversationId: 'ch_default_company_room', meeting: true }, 'a meeting reminder leads to the meeting');
+  assert.deepEqual(navigateTarget({ tag: 'soon:x' }), { view: 'tasks' }, 'a normal appointment opens Tasks');
+  assert.equal(navigateTarget({ meetingId: '../etc', tag: 'soon:x' }), null);
 });
 
 test('openPath opens or reveals absolute paths only', async () => {

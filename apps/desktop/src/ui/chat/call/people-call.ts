@@ -3,7 +3,7 @@
 // event calls.signal in and sends with calls.signal. The peer connection is Chromium's own, with media-relay.ts's servers; the
 // microphone is the one chosen for calls (chosen-microphone.ts: echo cancellation, noise suppression, auto gain), and
 // each peer plays in its own audio element. Mute follows mute.ts.
-// The first read of the peers is right at the start; refresh() follows every change of the call's devices.
+// The first read of the peers is right at the start; refresh() follows changes of devices and restricted meeting invitations.
 // The same connections carry this window's camera or screen (call-view.ts's one share, only in a
 // room or group chat) and the agents' live voice it plays (voice-out.ts); what comes back is for the meeting screen:
 // peopleVideo, peopleWatching (which agents see this window's video, as another's window says), peopleSpeaking, peopleHeard
@@ -16,9 +16,10 @@ import { effect, signal, type ReadonlySignal } from '@preact/signals';
 import { HUMAN_ID } from '../../../shared/ids.ts';
 import { LEG_PERSON, type CallMember, type CallPeer, type LiveCall } from '../../../shared/model/call.ts';
 import type { CallShareKind } from '../../../shared/model/call-share.ts';
+import { isRestricted } from '../../../shared/model/meeting.ts';
 import { joinsDirectly } from '../../calls/calls-list-model.ts';
 import { rpc } from '../../lib/rpc.ts';
-import { can } from '../../lib/session.ts';
+import { can, session } from '../../lib/session.ts';
 import { conversationMap, settings } from '../../lib/store.ts';
 import { audioChoice, devices, goneFrom } from './audio-devices.ts';
 import { soundArrived } from './call-sound.ts';
@@ -274,7 +275,7 @@ let memberLines: MemberLines | undefined;
 export function onMemberLines(to: MemberLines): void { memberLines = to; }
 
 /** This window's people audio and video in a call; refresh() reads its peers again, stop() leaves. */
-function startPeopleAudio(conversationId: string, callId: string): { refresh(): void; stop(): void } {
+function startPeopleAudio(conversationId: string, callId: string, restricted: () => boolean): { refresh(): void; stop(): void } {
   const known = new Map<string, CallPeer>();
   const name = (peerId: string) => known.get(peerId)?.name ?? '';
   const line = (peerId: string): MemberLine => { const agent = known.get(peerId)?.agent; return { conversationId, callId, peerId, name: name(peerId), ...(agent ? { agent } : {}) }; };
@@ -289,25 +290,38 @@ function startPeopleAudio(conversationId: string, callId: string): { refresh(): 
   let asked = 0;
   let taken = 0;
   let again = false;
+  const apply = (me: string, peers: CallPeer[], retry = false) => {
+    for (const peer of peers) known.set(peer.id, peer);
+    people.audio.update(me, peers.filter((peer) => !peer.agent), retry);
+    pictures.audio.update(me, peers.filter((peer) => peer.agent), retry);
+    // Keep names through drop (including the side line's open(null)), not into the next refresh.
+    const active = new Set(peers.map((peer) => peer.id));
+    for (const id of known.keys()) if (!active.has(id)) known.delete(id);
+  };
   const refresh = (relinked = false) => {
     if (!can('calls.peers')) return;
     const round = ++asked;
+    // An invitation change invalidates even a reply already waiting for the relay.
+    const stale = () => round < taken || (restricted() && round !== asked);
     again ||= relinked;
     rpc.call('calls.peers', { conversationId, callId }).then(({ me, peers }) => {
-      for (const peer of peers) known.set(peer.id, peer);
+      if (stale()) return;
+      if (restricted() && known.size) {
+        const kept = peers.filter((peer) => known.has(peer.id));
+        if (kept.length < known.size) apply(me, kept); // drop removed legs without waiting for a relay login
+      }
       const update = (late: boolean) => {
-        if (round < taken) return; // a newer answer was there first
+        if (stale()) return;
         taken = round;
-        people.audio.update(me, peers.filter((peer) => !peer.agent), again || late);
-        pictures.audio.update(me, peers.filter((peer) => peer.agent), again || late);
+        apply(me, peers, again || late);
         again = false;
       };
       if (peers.some((peer) => peer.id !== me)) void withMediaRelay(update); else update(false);
-    }, () => undefined);
+    }, () => { if (!stale() && restricted()) apply('', []); });
   };
   const reopened = rpc.onOpen(() => refresh(true));
   refresh();
-  return { refresh, stop: () => { off(); reopened(); people.stop(); pictures.stop(); } };
+  return { refresh, stop: () => { taken = Infinity; off(); reopened(); people.stop(); pictures.stop(); } };
 }
 
 /** Team-Call: the running calls this window talks in (voice conversation or realtime, in any chat – wherever the window shows), each with a key that changes when its devices change. */
@@ -320,12 +334,26 @@ const running = new Map<string, { key: string; people: { refresh(): void; stop()
 /** Shell-level, once per app start (call-notices.ts registerCallNotices): people audio runs for every call this window talks in, whatever view is open; it stops when the window leaves that call. */
 export function watchPeopleAudio(calls: ReadonlySignal<readonly LiveCall[]>, talking: (conversationId: string) => boolean): () => void {
   if (typeof RTCPeerConnection === 'undefined') return () => undefined;
+  // A removed meeting can disappear from the chat list before calls.live changes. Never restart it as an ordinary call.
+  const restricted = new Set<string>();
   const off = effect(() => {
-    const now = peopleCalls(calls.value, talking);
+    for (const id of restricted) if (!calls.value.some((call) => call.callId === id)) restricted.delete(id);
+    const now = peopleCalls(calls.value, talking).filter((call) => {
+      const chat = conversationMap.value.get(call.conversationId);
+      if (!chat || !isRestricted(chat.settings)) return !restricted.has(call.callId);
+      restricted.add(call.callId);
+      const who = session.value;
+      if (chat.archivedAt !== undefined || !who || !can('calls.peers')) return false;
+      const active = chat.members.filter((member) => member.leftAt === undefined).map((member) => member.memberId);
+      // Only a person session maps self to human. A co-CEO may be invited by their own id; the runtime checks that.
+      if (who.kind === 'person' && !active.includes(HUMAN_ID)) return false;
+      call.key += JSON.stringify([chat.settings.ownOf, active.sort()]);
+      return true;
+    });
     for (const [callId, entry] of [...running]) if (!now.some((call) => call.callId === callId)) { running.delete(callId); entry.people.stop(); }
     for (const call of now) {
       const entry = running.get(call.callId);
-      if (!entry) running.set(call.callId, { key: call.key, people: startPeopleAudio(call.conversationId, call.callId) });
+      if (!entry) running.set(call.callId, { key: call.key, people: startPeopleAudio(call.conversationId, call.callId, () => restricted.has(call.callId)) });
       else if (entry.key !== call.key) { entry.key = call.key; entry.people.refresh(); }
     }
   });
