@@ -194,8 +194,9 @@ export interface Methods {
    * Added by package C2: chunked upload for recordings/large files (chunks ≤ 4 MB, base64).
    * Chunks of one `uploadId` (prefix 'up') arrive in `index` order; the call with `final: true`
    * stores the joined bytes and returns the FileRef. Intermediate calls return `{ received }`.
+   * `size`: the whole file's bytes, so that a PC without the room for it says so at the first chunk, which may be empty (SessionInfo.anySizeUpload).
    */
-  'files.uploadChunk': { params: { uploadId: string; index: number; dataBase64: string; final?: boolean; name: string; mime?: string; conversationId?: string; chatRef?: string }; result: { received: number; file?: FileRef } }; // conversationId: a person's upload into their chat (F-52)
+  'files.uploadChunk': { params: { uploadId: string; index: number; dataBase64: string; final?: boolean; name: string; mime?: string; size?: number; conversationId?: string; chatRef?: string }; result: { received: number; file?: FileRef } }; // conversationId: a person's upload into their chat (F-52)
   'files.uploadPath': { params: { path: string; device?: string; conversationId?: string; chatRef?: string }; result: FileRef }; // the owner and the phone ('manage'); B-076 `device`: a linked PC's file
   'files.get': { params: { id: string }; result: FileRef };
   'files.read': { params: { id: string; maxBytes?: number }; result: { dataBase64: string; mime: string } };

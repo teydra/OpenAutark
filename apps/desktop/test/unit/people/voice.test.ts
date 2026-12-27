@@ -50,12 +50,18 @@ test('owner transcription accepts only true or omission and retains chat context
   assert.deepEqual(r.calls, [params, { ...params, voicedWindow: true }]);
 });
 
-test('both sessions advertise window support with transcription', async t => {
+test('both sessions advertise window support with transcription, and uploads of any size', async t => {
   const r = rig();
   t.after(r.cleanup);
   for (const client of [r.owner, (await r.join('Anna')).client]) {
     const info = await client.call<SessionInfo>('session.info');
     assert.ok(info.allowedMethods.includes('voice.transcribe'));
     assert.equal(info.voicedWindow, true);
+    assert.ok(info.allowedMethods.includes('files.uploadChunk'));
+    assert.equal(info.anySizeUpload, true);
+    // A named size follows both routes to the chunk store: a short last chunk must not yield a truncated file.
+    await assert.rejects(client.call('files.uploadChunk', {
+      uploadId: 'up_plan0001', index: 0, dataBase64: 'AQID', size: 4, name: 'take.wav', final: true,
+    }), { code: 'bad_request', message: /changed size/ });
   }
 });

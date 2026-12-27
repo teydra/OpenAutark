@@ -16,7 +16,7 @@ import { checkChatTarget } from '../rpc/chat-target.ts';
 import { ChunkUploads, safeFileName } from '../rpc/uploads.ts';
 import { chatAccess } from './access.ts';
 
-export interface PersonChunk { uploadId: string; index: number; dataBase64: string; final: boolean; name: string; conversationId: string; chatRef?: string }
+export interface PersonChunk { uploadId: string; index: number; dataBase64: string; final: boolean; name: string; size?: number; conversationId: string; chatRef?: string }
 
 const sessions = new WeakMap<object, ChunkUploads>();
 

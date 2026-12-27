@@ -12,7 +12,7 @@ import { mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSyn
 import os from 'node:os';
 import path from 'node:path';
 import { Bus } from '../../../src/runtime/bus.ts';
-import { sizeText } from '../../../src/runtime/devices/landing.ts';
+import { sizeText } from '../../../src/runtime/files/room.ts';
 import { sendFile } from '../../../src/runtime/devices/send-file.ts';
 import { dropIdle, receivePiece } from '../../../src/runtime/devices/receive-file.ts';
 import { RESUME_MS } from '../../../src/runtime/devices/send-resume.ts';
