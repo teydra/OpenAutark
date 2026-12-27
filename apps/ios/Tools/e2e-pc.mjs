@@ -200,7 +200,7 @@ while (!stopping) {
     for (const request of now.incoming ?? []) {
       if (answered.has(request.id)) continue;
       answered.add(request.id);
-      say('request', { id: request.id, kind: request.kind, deviceKind: request.deviceKind, name: request.name });
+      say('request', { id: request.id, kind: request.kind, deviceKind: request.deviceKind, name: request.name, named: !!request.proposedName });
       {
         const code = await typedCode();
         // AUTARK_E2E_ACCEPT_AFTER_MS: the phone's wait level ("Type this code on …") stays up long enough to be photographed

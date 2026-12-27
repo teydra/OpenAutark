@@ -4,7 +4,8 @@
 // after nine typed digits first "Which code does your other device show?", a field for its 4 digits – Android's PairScreens), the
 // entrance level (the company's local port is taken) and the page's frame (the phone UI the app carries itself, edge to edge, with the
 // bar areas in the page's own colours; no native cover: the page shows its own connection state), over any of them the code of a request
-// from "Add to this phone" (OfferSheet: only its Cancel or the request's end closes it), the setup of "Hey Autark" (TalkGuide) and the AI data question (ConsentScreen: what is
+// from "Add to this phone" (OfferSheet: only its Cancel or the request's end closes it), the setup of "Hey Autark" (TalkGuide),
+// "Who joins this company?" for a Company ID (WhoScreen) and the AI data question (ConsentScreen: what is
 // sent, where it goes, Agree / Not now). Light and dark follow the system; the palette is Android's PairLook.
 // Never: pairs, stores or sends anything itself – every action is a call on AppModel.
 import SwiftUI
@@ -40,19 +41,21 @@ struct RootView: View {
                 case .entrance: EntranceScreen(model: model)
                 }
             }
-            .accessibilityHidden(model.askingAiConsent || model.offerCode.card != nil || model.showingHeyAutark)
+            .accessibilityHidden(model.askingAiConsent || model.who != nil || model.offerCode.card != nil || model.showingHeyAutark)
             Group {
                 if model.showingHeyAutark { TalkGuide(model: model) } else { TalkBar() }
             }
-            .accessibilityHidden(model.askingAiConsent || model.offerCode.card != nil)
+            .accessibilityHidden(model.askingAiConsent || model.who != nil || model.offerCode.card != nil)
             .zIndex(0.5)
-            if let card = model.offerCode.card { OfferSheet(card: card, cancel: model.cancelOffer).accessibilityHidden(model.askingAiConsent).zIndex(1) }
+            if let card = model.offerCode.card { OfferSheet(card: card, cancel: model.cancelOffer).accessibilityHidden(model.askingAiConsent || model.who != nil).zIndex(1) }
+            if let who = model.who { WhoScreen(model: model, who: who).accessibilityHidden(model.askingAiConsent).zIndex(1) }
             if model.askingAiConsent { ConsentScreen(model: model).zIndex(2) }
         }
         .animation(.easeInOut(duration: 0.15), value: model.screen)
         .animation(.easeInOut(duration: 0.15), value: model.askingAiConsent)
         .animation(.easeInOut(duration: 0.15), value: model.offerCode.card)
         .animation(.easeInOut(duration: 0.15), value: model.showingHeyAutark)
+        .animation(.easeInOut(duration: 0.15), value: model.who == nil)
     }
 }
 
@@ -267,6 +270,88 @@ struct CodeScreen: View {
         .padding(.bottom, 12)
         .background(Look.bg.ignoresSafeArea())
         .onAppear { focused = true }
+    }
+}
+
+// MARK: who joins
+
+/// "Who joins this company?" for a Company ID: the names this phone has in its companies, or a field for a new one.
+struct WhoScreen: View {
+    @ObservedObject var model: AppModel
+    let who: WhoJoins
+
+    var body: some View {
+        VStack(spacing: 0) {
+            HStack {
+                Button(action: model.backFromWho) { Image(systemName: "chevron.left").font(.system(size: 20, weight: .semibold)).frame(width: 48, height: 48) }
+                    .accessibilityLabel(who.backLabel).accessibilityIdentifier("who-back")
+                Spacer()
+            }
+            .frame(height: 48)
+            ScrollView {
+                VStack(alignment: .leading, spacing: 0) {
+                    Text(who.title).font(.system(size: 26, weight: .bold)).foregroundStyle(Look.ink).padding(.top, 24)
+                        .accessibilityAddTraits(.isHeader).accessibilityIdentifier("who-title")
+                    Text(who.line).font(.system(size: 15)).foregroundStyle(Look.muted).fixedSize(horizontal: false, vertical: true).padding(.top, 8).padding(.bottom, 24)
+                    if who.naming { NameField(model: model, who: who) } else {
+                        ForEach(who.accounts, id: \.self) { name in big(name, on: true) { model.joinAs(name, fresh: false) }.padding(.bottom, 12).accessibilityIdentifier("who-account") }
+                    }
+                }
+                .frame(maxWidth: .infinity, alignment: .leading)
+            }
+            .scrollBounceBehavior(.basedOnSize)
+            if who.naming {
+                big(who.join, on: who.ready) { model.joinAs(who.name, fresh: true) }.padding(.top, 8).accessibilityIdentifier("who-join")
+                small(who.already) { model.joinAs(who.name, fresh: false) }.disabled(!who.ready).opacity(who.ready ? 1 : 0.35).accessibilityIdentifier("who-already")
+            } else {
+                small(who.create) { model.who?.opensField() }.accessibilityIdentifier("who-create")
+            }
+        }
+        .padding(.horizontal, 24)
+        .padding(.bottom, 12)
+        .background(Look.bg.ignoresSafeArea())
+        .accessibilityElement(children: .contain)
+        .accessibilityAddTraits(.isModal)
+        .onAppear { UIAccessibility.post(notification: .screenChanged, argument: nil) }
+    }
+
+    private func big(_ title: String, on: Bool, _ action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            Text(title).font(.system(size: 17, weight: .semibold)).foregroundStyle(.white).multilineTextAlignment(.center).padding(.horizontal, 16).padding(.vertical, 8)
+                .frame(maxWidth: .infinity, minHeight: 56)
+                .background(on ? Look.accent : Look.accent.opacity(0.35), in: RoundedRectangle(cornerRadius: 14, style: .continuous))
+        }
+        .disabled(!on)
+    }
+
+    private func small(_ title: String, _ action: @escaping () -> Void) -> some View {
+        Button(action: action) { Text(title).font(.system(size: 16, weight: .medium)).foregroundStyle(Look.link).frame(maxWidth: .infinity, minHeight: 44) }.padding(.top, 8)
+    }
+
+    /// The new name, and under it why the company did not take the one before.
+    private struct NameField: View {
+        @ObservedObject var model: AppModel
+        let who: WhoJoins
+        @FocusState private var focused: Bool
+
+        var body: some View {
+            VStack(alignment: .leading, spacing: 12) {
+                TextField("Name", text: Binding(get: { model.who?.name ?? who.name }, set: { model.who?.typed($0) }))
+                    .textContentType(.name).textInputAutocapitalization(.words).autocorrectionDisabled().submitLabel(.join)
+                    .font(.system(size: 20)).foregroundStyle(Look.ink)
+                    .focused($focused)
+                    .onSubmit { model.joinAs(who.name, fresh: true) }
+                    .padding(.horizontal, 16)
+                    .frame(minHeight: 64)
+                    .background(Look.card, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
+                    .overlay(RoundedRectangle(cornerRadius: 14, style: .continuous).stroke(Look.line, lineWidth: 1))
+                    .accessibilityIdentifier("who-name")
+                if !who.note.isEmpty {
+                    Text(who.note).font(.system(size: 15)).foregroundStyle(Look.ink).fixedSize(horizontal: false, vertical: true).accessibilityIdentifier("who-note")
+                }
+            }
+            .onAppear { focused = true }
+        }
     }
 }
 

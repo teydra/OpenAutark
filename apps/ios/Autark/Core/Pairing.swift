@@ -4,7 +4,7 @@
 // end the search; with the company's key from a link or from this phone itself only its devices count, with nine digits alone or a link
 // another app opened the first that took the request up is the only one. This phone shows a code that the person types on the other
 // device; an older device then shows its own, and nothing counts before the person typed that one here: Pairing.typed – three tries, an Accept that comes
-// first waits over there), the pairing it keeps (its id, the company's PCs from the grant as pins, the certificate, row and company),
+// first waits over there; for a Company ID the person first says who joins: Pairing.whoJoins), the pairing it keeps (its id, the company's PCs from the grant as pins, the certificate, row and company),
 // reading the pinned PCs back from storage or phoneUse.attach (with their direct addresses), whether two lists pin the same PCs, and
 // the order the phone dials in (its pins, then the company's unpinned devices as the fallback). Ported from relay/PhonePairing.java
 // and PhoneConnection.java's data classes. iPhone (as the iPhone web app's pair.ts): the phone locks while the person walks to the
@@ -73,6 +73,10 @@ public final class Pairing {
     private var expected: (code: String, same: () -> Void)?
     private var matched: Future<Bool>?
     private var wrongTries = 0
+    /// Asks the person who joins, on the pairing's thread, when a Company ID needs a name; they answer with `joins`. `note`: why the company did not
+    /// take the one before. nil: nobody is asked, and a device there accepts nobody without a name (requests.ts decide). Set before the pairing starts.
+    var whoJoins: ((_ note: String?) -> Void)?
+    private var joiner: Future<Joiner>?
     /// It failed while the other device may still hold the request.
     private var broke = false
     /// How long the other device holds a request (RemotePair; shorter in tests).
@@ -85,9 +89,22 @@ public final class Pairing {
 
     /// Returns at once; the other device hears it on a thread of its own.
     public func cancel() {
-        lock.lock(); cancelledFlag = true; expected = nil; let waiting = matched; lock.unlock()
+        lock.lock(); cancelledFlag = true; expected = nil; let waiting = matched, who = joiner; lock.unlock()
         waiting?.fail(AutarkError("Cancelled."))
+        who?.fail(AutarkError("Cancelled."))
         spawn("autark-pair-cancel") { self.end() }
+    }
+
+    /// The person said who joins (`whoJoins`): the pairing goes on.
+    public func joins(_ who: Joiner) { lock.lock(); let waiting = joiner; lock.unlock(); waiting?.complete(who) }
+
+    /// Waits for `joins`, as long as the person takes; a cancel ends it.
+    fileprivate func who(_ note: String?) throws -> Joiner {
+        let answer = Future<Joiner>()
+        lock.lock(); let ask = cancelledFlag ? nil : whoJoins; joiner = answer; lock.unlock()
+        guard let ask = ask else { throw AutarkError("Cancelled.") }
+        ask(note)
+        return try answer.get(timeout: Date.distantFuture.timeIntervalSinceNow)
     }
 
     static let triesMax = 3
@@ -190,16 +207,23 @@ public enum PhonePairing {
     /// `company`: the company's key, from its link or from this phone itself; without it (`digitsAlone`) the code has eight digits, and with an older device the person types its code here first (Pairing.typed).
     /// `opened`: the key came with a link another app opened. Only that company's devices are asked then, and the rest goes as without a key.
     /// `have` and `mark` are what the phone says about itself (AboutPhone); `back`: it was in this company before, its goodbye for the fresh key;
-    /// `person`: who joins with a Company ID (RemotePair). A device that does not take the goodbye is asked once more, as by a new phone.
+    /// `person`: who joins with a Company ID (RemotePair); without one the person is asked once a device of the company is found (Pairing.whoJoins), and
+    /// again when the company does not take the name. A device that does not take the goodbye is asked once more, as by a new phone.
     public static func pair(relay: String, code typed: String, company: String? = nil, opened: Bool = false, name: String, pairing: Pairing, connector: WebSocketConnector, have: [String] = [],
                             mark: String? = nil, back: ((_ pub: String) -> JSONObject?)? = nil, person: String? = nil, codes: @escaping CodeHandler) throws -> Paired {
         let code = typed.filter { !$0.isWhitespace && $0 != "-" }
         if !Crypto.codeOk(code) { throw AutarkError("Enter the 9-digit Company ID or My ID.") }
-        do {
-            return try attempt(relay: relay, code: code, company: company, opened: opened, name: name, pairing: pairing, connector: connector, have: have, mark: mark, back: back, person: person, codes: codes)
-        } catch is RemotePair.AskAgain {
+        var back = back, joiner: Joiner?, answeredFor: String?
+        while true { // each time over a new connection: the person took their time, and only the devices there now count
+            do {
+                return try attempt(relay: relay, code: code, company: company, opened: opened, name: name, pairing: pairing, connector: connector, have: have, mark: mark, back: back, person: person, joiner: joiner, answeredFor: answeredFor, codes: codes)
+            } catch is RemotePair.AskAgain {
+                back = nil
+            } catch let nameless as RemotePair.Nameless {
+                answeredFor = nameless.company
+                joiner = try pairing.who(nameless.note)
+            }
             if pairing.cancelled { throw AutarkError("Cancelled.") }
-            return try attempt(relay: relay, code: code, company: company, opened: opened, name: name, pairing: pairing, connector: connector, have: have, mark: mark, back: nil, person: person, codes: codes)
         }
     }
 
@@ -207,7 +231,7 @@ public enum PhonePairing {
     static func digitsAlone(_ company: String?, opened: Bool) -> Bool { company == nil || opened }
 
     private static func attempt(relay: String, code: String, company: String?, opened: Bool, name: String, pairing: Pairing, connector: WebSocketConnector, have: [String],
-                                mark: String?, back: ((_ pub: String) -> JSONObject?)?, person: String?, codes: @escaping CodeHandler) throws -> Paired {
+                                mark: String?, back: ((_ pub: String) -> JSONObject?)?, person: String?, joiner: Joiner?, answeredFor: String?, codes: @escaping CodeHandler) throws -> Paired {
         let seed = Crypto.newSeed()
         var link = RelayLink(seed: seed, pins: [], connector: connector, events: nil)
         pairing.attach(link)
@@ -224,7 +248,15 @@ public enum PhonePairing {
         }
         try link.connect(url: relay)
         let found = try link.find(code: code, company: company)
-        if found.isEmpty { throw AutarkError(notFound) }
+        guard let cert = found.first?.cert else { throw AutarkError(notFound) }
+        // Never send the answer to a different company that appeared under the same digits while the field was open.
+        // Look up those digits as before, so that a newly ambiguous number still asks for the QR code.
+        if let answeredFor = answeredFor, cert.company != answeredFor { throw AutarkError(notFound) }
+        // the certificate says what the code means before anything is asked. A goodbye says itself who comes back.
+        let who = joiner?.name ?? person
+        if pairing.whoJoins != nil, back == nil, Membership.label(who).isEmpty, Crypto.companyId(cert.company) == code {
+            throw RemotePair.Nameless(company: cert.company, note: nil)
+        }
         let deviceId = RemotePair.newDeviceId()
         var first: Error?
         for device in found { // that person's own devices first (RelayLink.find); a person accepts on any device of the company
@@ -254,17 +286,27 @@ public enum PhonePairing {
                 do { return try link.request(target, body: ["op": "pair", "body": body] as JSONObject, timeoutMs: timeoutMs) } catch { stale = true; throw error }
             }
             let exchange = RemotePair(transport: send, seed: seed, deviceId: deviceId, name: name, digitsAlone: digitsAlone(company, opened: opened), have: have, mark: mark,
-                                      back: back?(Crypto.b64url(Crypto.ed25519Public(seed: seed))), person: person, limitMs: pairing.limitMs)
+                                      back: back?(Crypto.b64url(Crypto.ed25519Public(seed: seed))), person: who, fresh: joiner?.fresh ?? false, limitMs: pairing.limitMs)
             exchange.lostPace = pairing.lostPace
             pairing.asks(exchange)
             let asked: RemotePair.Asked
-            do { asked = try exchange.ask(code: code, found: device) } catch {
+            do { asked = try exchange.ask(code: code, found: device) } catch let failed {
                 if exchange.revealed { exchange.cancel() } // it may hold the request already: no row waits there for a code nobody has
+                var error = failed
+                if let nameless = failed as? RemotePair.Nameless { // the company's answer, not this device's: an older one might take the name
+                    if pairing.whoJoins != nil { throw nameless }
+                    error = AutarkError(nameless.note ?? RemotePair.refused)
+                }
                 if exchange.digitsAlone && exchange.revealed { pairing.breaks(); throw error } // a device took it up: no other one is asked
                 if first == nil { first = error }
                 continue
             }
             if pairing.cancelled { break }
+            if pairing.whoJoins != nil, back == nil, asked.kind == "company", !asked.named {
+                pairing.breaks()
+                exchange.cancel()
+                throw AutarkError(RemotePair.takesNoName)
+            }
             if exchange.digitsAlone && !asked.types { // an older device, and no key to rely on: the person compares first
                 pairing.expects(asked.code) { codes(asked.code, asked.shownName, asked.joining, false) }
                 codes(nil, asked.shownName, asked.joining, false)
