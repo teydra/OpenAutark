@@ -189,7 +189,7 @@ export class PromptTemplates {
   }
 
   /** Where the company's own copy of a prompt lies (undefined without a data folder). */
-  companyFile(name: PromptName): string | undefined {
+  companyFile(name: PromptName | 'instructions'): string | undefined {
     const data = this.options.data?.();
     return data ? path.join(data, ROOT_PROMPTS, `${name}.md`) : undefined;
   }
