@@ -13,10 +13,10 @@ const calls: string[] = [];
 (rpc as unknown as { call: unknown }).call = async (method: string) => { calls.push(method); return { ok: true }; };
 
 const { session } = await import('../../../src/ui/lib/session.ts');
-const { conversations, messagesFor, shownConversationId } = await import('../../../src/ui/lib/store.ts');
+const { conversations, messagesFor, route } = await import('../../../src/ui/lib/store.ts');
 const { toasts } = await import('../../../src/ui/lib/toasts.ts');
 const { startChatOutbox } = await import('../../../src/ui/chat/pending-sends.ts');
-const { draftFor, startDraftSaves } = await import('../../../src/ui/chat/composer/draft.ts');
+const { draftFor, startDraftSaves, updateDraft } = await import('../../../src/ui/chat/composer/draft.ts');
 const { recordKeyFor } = await import('../../../src/ui/pwa/take-rows.ts');
 
 const BEGAN = 1_000, WROTE = 2_000, SCOPE = 'device:dev_1', AUTHOR = 'owner';
@@ -70,7 +70,7 @@ test('a draft with a photo and a dictated piece stands in its field again, and o
   const [picked, held] = filesIn('1.1.1');
   assert.ok(picked!.fileId.includes(encodeURIComponent(ref('1.1.1'))), 'the photo belongs to this chat now');
   assert.equal(await (db.data.get(picked!.fileId) as { blob: Blob }).blob.text(), 'photo');
-  assert.equal(await (db.data.get('dictation:' + held!.fileId.slice('held/'.length)) as { blob: Blob }).blob.text(), 'sound');
+  assert.equal(await (db.data.get(`held-dictation-v2:${AUTHOR}:${held!.fileId.slice('held/'.length)}`) as { blob: Blob }).blob.text(), 'sound');
   assert.deepEqual([slot('1.1.1'), photo.fileId, 'dictation:take_1'].filter(has), []);
 });
 
@@ -99,14 +99,14 @@ test('a waiting line of either shape is offered to take back, never sent', async
   assert.equal(has(slot('1.1.2')), false, 'the sent draft is not a second copy');
   assert.equal(has(photo.fileId), false);
 
-  shownConversationId.value = '1.1.2';
+  route.value = { view: 'chat', id: '1.1.2' };
   const offer = toasts.peek().find((toast) => toast.action?.label === 'Restore draft');
   assert.equal(offer?.title, 'A message was not sent before the update.');
   offer!.action!.run();
   await db.idle();
   assert.equal(words('1.1.2'), 'With a photo');
   assert.deepEqual(filesIn('1.1.2').map(({ name }) => name), ['1.1.2.png']);
-  shownConversationId.value = null as never;
+  route.value = { view: 'tasks' };
 });
 
 test('a line the chat already has is only cleared away', async () => {
@@ -158,8 +158,8 @@ test("another pairing's draft and its photo stay untouched", async () => {
 test('beside a new text the old one is added, and the row without a pairing gives way to the one with it', async () => {
   db.data.set('draft:1.1.8', draft('1.1.8', 'Oldest', { scope: undefined }));
   db.data.set(slot('1.1.8'), draft('1.1.8', 'Old words', { lost: ['plan.pdf'] }));
-  draftFor('1.1.8').value = { ...draftFor('1.1.8').peek(), text: 'New words' };
   chats(['1.1.8']);
+  updateDraft('1.1.8', { text: 'New words' });
   await open();
   assert.match(words('1.1.8'), /^New words\n\nOld words$/);
   assert.match(draftFor('1.1.8').peek().notSent ?? '', /plan\.pdf/);
