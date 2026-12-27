@@ -271,6 +271,8 @@ test('a stopped recording comes into the chat once: sound with its length, trans
 test('14.1.39: each speaker\'s own file comes beside the mix, named with its place on the timeline, also after a restart', () => within(async (h) => {
   const { id } = await recorded(h);
   await h.recordings.audio(id, 'pc', webm(), undefined, { n: 1, name: 'Anna', at: 0 });
+  // Each file has bytes of its own, as real sound has: equal bytes are one file in the store.
+  await h.recordings.audio(id, 'pc', Uint8Array.from([9]), undefined, { n: 1, name: 'Anna', at: 0 });
   await h.recordings.audio(id, 'pc', webm(), undefined, { n: 2, name: 'Ben / @Jonas', at: 62_000 });
   await h.recordings.audio(id, 'pc', Uint8Array.from([1, 2, 3]), undefined, { n: 2, name: 'Ben / @Jonas', at: 62_000 });
   h.recordings.close(); // the runtime stops; the next one finishes it from the disk
@@ -284,14 +286,15 @@ test('14.1.39: each speaker\'s own file comes beside the mix, named with its pla
   assert.equal(anna!.mime, 'audio/webm');
   assert.equal(anna!.durationMs, mix!.durationMs);
   assert.equal(ben!.durationMs, mix!.durationMs! - 62_000);
-  assert.equal(h.read(message!, /track 2 /).length, h.read(message!, /track 1 /).length + 3, 'its own bytes, in order');
+  assert.deepEqual([...h.read(message!, /track 1 /).subarray(-1)], [9], 'its own bytes');
+  assert.deepEqual([...h.read(message!, /track 2 /).subarray(-3)], [1, 2, 3], 'its own bytes, in order');
   assert.deepEqual(message!.meta?.recording?.tracks, [anna!.fileId, ben!.fileId]);
   assert.equal(storedForAgent(h.db, anna!.fileId), undefined);
   assert.deepEqual(h.left(), []);
 }));
 
-/** Bytes of one speaker's own file, under its number. */
-const own = (h: Setup, id: string, n: number, bytes: Uint8Array = webm(), piece?: number) =>
+/** Bytes of one speaker's own file, under its number; unlike the mix and the others, as real sound is. */
+const own = (h: Setup, id: string, n: number, bytes: Uint8Array = Uint8Array.from([...webm(), n]), piece?: number) =>
   h.recordings.audio(id, 'pc', bytes, piece, { n, name: n === 1 ? 'Anna' : 'Ben', at: 0 });
 const ends = async (h: Setup, id: string, short?: number[]) => {
   await h.recordings.stop(id, 'pc', undefined, short);
@@ -342,7 +345,8 @@ test('14.1.39: each speaker\'s file counts its own pieces, so it may arrive besi
   await own(h, id, 1, Uint8Array.from([1, 2, 3]), 2);
   await own(h, id, 1, Uint8Array.from([1, 2, 3]), 2); // a repeat
   await h.recordings.audio(id, 'pc', Uint8Array.from([4]), 3);
-  assert.equal(h.read(await ends(h, id), /track 1 /).length, webm().length + 3);
+  // No time passed, so the head says a length of zero.
+  assert.deepEqual(h.read(await ends(h, id), /track 1 /), Buffer.concat([headWithDuration(webm(), 0)!, Buffer.from([1, 2, 3])]));
 }));
 
 test('14.1.39: a disk that filled up before the message: the speakers\' files are left out, sound and transcript still come', () => within(async (h) => {
