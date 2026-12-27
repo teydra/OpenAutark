@@ -163,10 +163,10 @@
 :root:not([data-platform=desktop]) .mobile-shell :is(.input, .set-input, .set-textarea, .set-select, .palette-input) { font-size: calc(16px * var(--ui-text, 1)); }
 .mobile-shell .set-group { max-width: none; }
 
-/* a chat's area (chat-area.css): open, its tabs take the chat body above the composer – the message list stays
-   mounted under it, and the row's Chat tabs cell closes it again */
-.mobile-shell .chat-area { flex: 1 1 auto; height: auto; }
-.mobile-shell .chat-area ~ .message-scroller { display: none; }
+/* a chat's area (chat-area.css): open, its tabs take a smaller share than on a computer and the messages stay under
+   them, readable and scrollable (1.10.5); where the room is short, with the keyboard up, the area gives way first and
+   the composer never. The tab menu's Full view gives it the chat body, the row's Chat tabs cell closes it */
+.mobile-shell .chat-area { flex: 0 1 auto; height: clamp(140px, 42%, 100% - 240px); }
 
 /* the global tabs (MobileShell.tsx PhonePane): a pushed screen over the whole stack – its own row with Back, the tabs
    under it, no tab bar – and under the status line, whose lines lie over its first line as on every screen */
