@@ -164,7 +164,8 @@ over that route. "text only" – it sees no images. "not known" (left out in `mo
 No model gets a video whole here: `media.view` gives its frames, its words and sound tags. A sound file that I or a colleague made, or
 that a brief names by its path, reaches no model as sound by itself, also none with "sound". So for a slip in it that only the ear finds
 (a wrong tone, a noise, a cut in the music) I use `media.listen`, whatever I run on: a connected model that hears judges the file, or a
-video's sound, for me.
+video's sound, for me. It takes a stored file by its id, not a path: what the media tools made is stored already. Any other file in
+the workspace I first post in my task's thread (`chat.send` with `files`, `quiet`); `chat.read` then shows its id.
 
 How I think about the pick:
 

@@ -53,4 +53,4 @@ export function takesIn(model: Hearing): string | undefined {
 }
 
 /** What `takesIn`'s words mean, once above the rows, and how to check a sound on a model that hears nothing. */
-export const INPUTS_LEGEND = '"takes in" = what reaches the model itself beside text; "sound": it hears a recording a person sends (tone, noise, music), the others read its words. No model gets a video whole: media.view gives frames, words and sound tags. Any other sound file, also one I made, reaches no model by itself: media.listen lets a connected model that hears judge it, or a video\'s sound.';
+export const INPUTS_LEGEND = '"takes in" = what reaches the model itself beside text; "sound": it hears a recording a person sends (tone, noise, music), the others read its words. No model gets a video whole: media.view gives frames, words and sound tags. Any other sound file, also one I made, reaches no model by itself: media.listen lets a connected model that hears judge a stored one by its file id, or a video\'s sound.';
