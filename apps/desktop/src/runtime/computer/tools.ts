@@ -154,7 +154,7 @@ export function computerTools(computer: ComputerService): ToolDef[] {
 
   const windows = defineTool<Record<string, never>>({
     name: 'computer.windows',
-    description: 'Lists the open windows with id, title, app, position and which is in front. Here I start; computer.ui_tree then reads one. [yours]: my own steps opened it and nobody else took it over; I close it once I no longer need it.',
+    description: 'Lists the open windows with id, title, app, position and which is in front. Here I start; computer.ui_tree then reads one. [yours]: my own steps opened it and nobody else took it over; I close it only when nobody needs it and nothing is unsaved. If unsure, I leave it open.',
     inputSchema: { type: 'object', properties: {}, additionalProperties: false },
     category: 'device', remote: true,
     needs: { gate: 'computer', app: true },
