@@ -414,6 +414,7 @@ export class Transcriber implements VoiceApi, SpeechToText {
   }
 
   localModels(): LocalSpeechModels { return this.localSpeech().models(); }
+  hearLocal(bytes: Uint8Array): Promise<string> { return this.localSpeech().hearWav(bytes); }
   /**
    * SpeechToText.warm: when this PC's model is one of the ways that hear (not with hearing off or another choice without it).
    * It may come after a plan or service that hears first – the chain decides per take –, and then it loaded for nothing:
