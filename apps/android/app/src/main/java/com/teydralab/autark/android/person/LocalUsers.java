@@ -18,7 +18,6 @@ import com.teydralab.autark.android.person.UsersNow.Fit;
 import java.io.File;
 import java.io.IOException;
 import java.io.UncheckedIOException;
-import java.util.Collection;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
@@ -116,14 +115,14 @@ public final class LocalUsers {
 
     /**
      * Before a new pairing for `user` is saved. BLOCKED: it must not be saved, and nothing is noted. Otherwise it is noted for them, and once it is
-     * saved `settle` makes it theirs. `key`: this phone's public key in it; `company` and `pcs` as in UsersNow.fit.
+     * saved `settle` makes it theirs. `key`: this phone's public key in it; `company` and `answered` as in UsersNow.fit.
      */
-    public Fit expect(String key, String company, Collection<String> pcs, LocalUser user, HeldLinks held) {
+    public Fit expect(String key, String company, String answered, LocalUser user, HeldLinks held) {
         if (!Keys.isKey(key)) throw new IllegalArgumentException("a pairing has a key of this phone");
         Fit[] fit = new Fit[1];
         change(now -> {
             LocalUser theirs = one(now, user);
-            fit[0] = now.fit(company, pcs, theirs, held);
+            fit[0] = now.fit(company, answered, theirs, held);
             return fit[0].is == Fit.Is.BLOCKED ? now : now.expecting(HeldLink.print(key), theirs);
         });
         return fit[0];

@@ -19,7 +19,7 @@ What it does:
   tunnel key. The server cannot read or alter the traffic, stand in for a PC, or add one.
 - **Connect by Remote ID.** A PC that accepts connection requests can be found by its 9-digit
   Remote ID (never by name). The request messages are sealed end to end; the person on the target
-  PC still compares the 4-digit code and accepts. Rate-limited per key and per client address.
+  PC still types the code the other device shows and accepts. Rate-limited per key and per client address.
 - **The tunnel has a daily budget, and past it a slow lane.** Tunnel bytes count per device key, per client source and in
   total per UTC day (`RELAY_TUNNEL_BYTES_PER_DAY`, default 256 MiB; `RELAY_TUNNEL_BYTES_PER_DAY_TOTAL`, default 10 GiB).
   Nobody who needs the tunnel is cut off by the budget of a device or a source: past it the sender's tunnels stay open and
@@ -52,6 +52,8 @@ What it does:
   between them and never pass this server. Name either a hosted relay (Cloudflare Realtime TURN: `TURN_KEY_ID` and
   `TURN_KEY_API_TOKEN`) or a relay of your own (coturn with `use-auth-secret`: `TURN_URLS`, comma-separated, such as
   `turn:turn.example.org:3478?transport=udp`, and `TURN_SECRET`). With neither, a call goes directly or not at all.
+  The app takes Cloudflare's relay and one on this server's own host name. A relay of your own on another host has to be
+  named on each PC too: its host in the STUN servers of the settings (`devices.stun`, such as `stun:turn.example.org:3478`).
   `RELAY_TURN_PER_DAY` and `RELAY_TURN_PER_DAY_TOTAL` bound the logins per UTC day, `RELAY_TURN=off` stops them;
   `GET /healthz` shows `turnToday` and `turnOn`. A hosted relay bills by traffic and has no ceiling of its own: set a
   billing alert there too. For coturn set `total-quota`, `max-bps` and `denied-peer-ip` for private ranges.

@@ -312,8 +312,8 @@
    ]
   },
   "skills/autark/guide.md": {
-   "v": 12,
-   "sha256": "cd9ec71de5c342bb7557861508ee12bea3a0f00205a88552a7a93911da1c4ca6",
+   "v": 13,
+   "sha256": "1d8ee259ea37c0203a69edc62bf46e1f42c4da817033f870cdc420c12ae9f486",
    "minApp": "0.3.76",
    "uses": [
     "agents.archive",
@@ -517,8 +517,8 @@
    ]
   },
   "skills/devices/SKILL.md": {
-   "v": 10,
-   "sha256": "c193f95109718bab8a9a3a0dc2b2ea9d845209c4f216e20982f79c028d11ef1c",
+   "v": 11,
+   "sha256": "761a58b91468f906f2856c7b2f2ccc947c7fa35b971e1430369840b2a1ca7723",
    "minApp": "0.3.77",
    "uses": [
     "cloud.run",
@@ -584,19 +584,20 @@
    ]
   },
   "skills/devices/linking-pcs.md": {
-   "v": 1,
-   "sha256": "22e84f71f07afdb2fcafefe4b9a80a40fdadb91102fe21924d6142315b9b5624",
-   "minApp": "0.3.75",
+   "v": 3,
+   "sha256": "fb2f65e15b94e3026eec1bbefb4ae3822e798b201e8463299f52c8c5e7438fbc",
+   "minApp": "0.3.76",
    "uses": [
     "devices.connect",
     "devices.decide",
+    "devices.invite",
     "devices.list",
     "devices.requests"
    ]
   },
   "skills/devices/phone-app.md": {
-   "v": 9,
-   "sha256": "1bdf402ad9da5ec046dbeb2719dcb7fb328c68b01f74b0a312f184c06844aad2",
+   "v": 10,
+   "sha256": "1d59ba070fc6f71df37e359b3219d2d09bff525a0e9b4811375a872940f73f06",
    "minApp": "0.3.76",
    "uses": [
     "devices.decide",
@@ -1137,8 +1138,8 @@
    ]
   },
   "skills/tour/devices.md": {
-   "v": 2,
-   "sha256": "4f23c971444e9b89a5bbd58a30478b240967d12afc7ec1e6dceebd069eedc89e",
+   "v": 4,
+   "sha256": "3ebde74e005eb68430bf603fcca7a82169945bd9d5ee47e4213ef6b7e7a383ef",
    "minApp": "0.3.76-beta.11",
    "uses": [
     "cloud.job",
@@ -1205,8 +1206,8 @@
    ]
   },
   "skills/tour/phone.md": {
-   "v": 4,
-   "sha256": "59a21082c889708a8ed7a8f805da21662338db6bc4bfd0199d634de62afc638b",
+   "v": 6,
+   "sha256": "e8b49a816b4d876b06e33d993a66b5f173c065fa34eab8c848ea6fb22fd5e97c",
    "minApp": "0.3.76-beta.11",
    "uses": [
     "devices.list",

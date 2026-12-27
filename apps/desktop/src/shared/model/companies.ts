@@ -275,7 +275,7 @@ export interface CompanyToolCall {
   proof?: string;
 }
 
-/** Pick a profile before opening either a named company or the join screen (`code`: the other side's, handed to its Connect card).
+/** Pick a profile before opening either a named company or the join screen (`code`: the other side's or its QR's link, handed to its Connect card).
  * `own`: for the user of the company this is asked in, never a new one – a profileId or name then only says how they are known. */
 export type ProfileCompanyInput = ({ company: string; start?: never; code?: never } | { start: 'join'; company?: never; code?: string })
   & { profileId?: string; name?: string; photo?: string; own?: boolean };

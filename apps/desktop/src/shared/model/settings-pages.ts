@@ -68,7 +68,7 @@ export const PAGE_INFO: Readonly<Record<SettingsPage, SettingsPageInfo>> = {
     file: SETTINGS_FILE, keys: ['devices', 'pwa'],
     methods: [
       'devices.list', 'devices.rename', 'devices.revoke', 'devices.elsewhere', 'devices.wake', 'devices.waiting', 'devices.commOnly', 'devices.given', 'devices.give', 'devices.giveBack',
-      'remote.state', 'remote.qr', 'remote.relay', 'remote.connect', 'remote.joinAs', 'remote.confirm', 'remote.cancel', 'remote.decide',
+      'remote.state', 'remote.qr', 'remote.relay', 'remote.connect', 'remote.joinAs', 'remote.confirm', 'remote.checkCode', 'remote.cancel', 'remote.decide',
       'remote.invite', 'remote.invites', 'remote.revokeInvite', // 2.1.87: join codes for cloud PCs
       'folders.list', 'folders.settle', 'folders.end', // 2.1.121: the synced folders
       'companies.offers', 'companies.addHere', 'companies.open', 'profiles.createCompany', // 23.12.2026: the profile menu's tiles (company-offers.ts), on no page

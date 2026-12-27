@@ -7,7 +7,7 @@
 import { WorkforceError } from '../../shared/errors.ts';
 import { isInvite } from '../../shared/company/index.ts';
 import type { RemoteOutgoing, RemoteState } from '../../shared/model/remote.ts';
-import { NO_INVITE_DEVICE } from './join.ts';
+import { NO_INVITE_DEVICE } from './find.ts';
 
 export interface HeadlessJoinDeps {
   remote: { ids(): { companyId?: string }; keyReady?(): Promise<boolean>; connect(input: { code: string }): Promise<RemoteOutgoing>; state(): RemoteState };
@@ -57,13 +57,13 @@ export async function joinOnStart(deps: HeadlessJoinDeps, code: string): Promise
       await deps.sleep(FIND_EVERY_MS);
     }
   }
-  deps.line(`[join] asked ${out.company ?? 'the company'} through ${out.name} – waiting for its answer.`);
+  deps.line(`[join] asked ${out.company ?? 'the company'} through ${out.name ?? 'one of its devices'} – waiting for its answer.`);
   const answerUntil = deps.now() + ANSWER_FOR_MS;
   for (;;) {
     const request = deps.remote.state().outgoing;
     if (request && request.id === out.id && DONE.has(request.status)) {
       if (request.status === 'accepted') {
-        deps.line(`[join] joined ${request.company ?? 'the company'} (company ${deps.remote.ids().companyId ?? request.typed}) through ${request.name}.`);
+        deps.line(`[join] joined ${request.company ?? 'the company'} (company ${deps.remote.ids().companyId ?? request.typed}) through ${request.name ?? 'one of its devices'}.`);
         return 'joined';
       }
       deps.line(`[join] failed (${request.status}): ${request.reason ?? 'the request ended.'}`);

@@ -16,7 +16,7 @@ import { randomBytes } from 'node:crypto';
 import { awayOf, BYE_METHOD, sayBye, storedAway } from '../../../src/runtime/devices/away.ts';
 import { DevicesRepo } from '../../../src/runtime/devices/repo.ts';
 import { b64url, fromB64url, generateEd25519, rawPublic, signEd25519, verifyEd25519, fingerprintOf } from '../../../src/runtime/devices/keys.ts';
-import { PAIR_INFO, helloText, openJson, sealJson, toBox } from '../../../src/shared/link/index.ts';
+import { PAIR_INFO, TakenKeys, helloText, openJson, sealJson, toBox } from '../../../src/shared/link/index.ts';
 import { Sleeper, type SleeperSocket } from '../../../src/runtime/devices/sleeper.ts';
 import { helperWaits, sendWake, wakeFileFor, wakeKey, writeWakeFile, type Waker } from '../../../src/runtime/devices/wake.ts';
 import { checkWake, parseWakeFile, signWake, wakeable, WAKE_FILE, WAKE_FRESH_MS, wakeFpOf, type WakeFile } from '../../../src/runtime/devices/wake-sign.ts';
@@ -128,8 +128,9 @@ async function playedHelper(file: WakeFile, now: () => number, gone?: () => bool
     on: ((event: string, listener: (...args: unknown[]) => void) => { listeners.set(event, listener); }) as SleeperSocket['on'],
     send: (data) => { sent.push(JSON.parse(data) as Record<string, unknown>); },
     close: () => undefined,
-    terminate: () => undefined,
+    terminate: () => { terminated++; },
   };
+  let terminated = 0;
   const timers: Array<{ fn: () => void; ms: number }> = [];
   const started: number[] = [];
   let exited = 0;
@@ -152,7 +153,7 @@ async function playedHelper(file: WakeFile, now: () => number, gone?: () => bool
     const reply = await next();
     return openJson(cipher, reply.c);
   };
-  return { hello, request, started, exited: () => exited, sockets: () => sockets, timers, sent, frame, ping: () => listeners.get('ping')!(), close: (code: number) => listeners.get('close')!(code) };
+  return { sleeper, next, terminated: () => terminated, hello, request, started, exited: () => exited, sockets: () => sockets, timers, sent, frame, ping: () => listeners.get('ping')!(), close: (code: number) => listeners.get('close')!(code) };
 }
 
 test('identity-sync P1: the helper echoes the meeting server\'s beat; its watchdog is 60 s', async () => {
@@ -312,4 +313,29 @@ test('helperWaits: the same PCs as a wake; true or false from the meeting server
   await assert.rejects(helperWaits(silent, withKey, 20), code('timeout'), 'a silent meeting server does not hold the view');
   clearTimeout(alive);
   assert.equal(requests, 0);
+});
+
+test('the helper answers each request once; a box that took its fill gets a successor with the next hello', async () => {
+  const { a } = await linkedPair();
+  const file = wakeFileFor({ relay: 'wss://meet.example', key: wakeKey(a.db), devices: new DevicesRepo(a.db).list() })!;
+  const helper = await playedHelper(file, () => 1);
+  const box = helper.hello.box as string;
+  const message = async (to: string) => { const { e, cipher } = await toBox(to, PAIR_INFO); return { t: 'pair', from: 'c'.repeat(64), src: '0123456789abcdef', e, c: await sealJson(cipher, { op: 'other' }) }; };
+  const one = await message(box);
+  helper.frame({ ...one, ref: 1 });
+  assert.equal(typeof (await helper.next()).c, 'string', 'refused, sealed');
+  for (const e of [one.e, `${one.e}=`]) {
+    helper.frame({ ...one, e, ref: 2 });
+    assert.deepEqual(await helper.next(), { t: 'pairReply', ref: 2, error: 'stale' }, 'the same message again');
+  }
+  (helper.sleeper as unknown as { taken: TakenKeys }).taken = new TakenKeys(0);
+  helper.frame({ ...await message(box), ref: 3 });
+  for (let i = 0; i < 400 && !helper.terminated(); i++) await new Promise((resolve) => setTimeout(resolve, 5));
+  assert.equal(helper.terminated(), 1, 'a full box ends its connection');
+  helper.frame({ t: 'challenge', n: 'n2' });
+  const hello = await helper.next();
+  assert.equal(hello.t, 'hello', 'a full box answers nothing more');
+  assert.notEqual(hello.box, box);
+  helper.frame({ ...await message(hello.box as string), ref: 4 });
+  assert.equal(typeof (await helper.next()).c, 'string');
 });

@@ -209,7 +209,7 @@ test('both sides retry after a close: in a row\'s first minute and in an older r
 test('16.12.2026: every failed dial re-arms the backoff – an error that is not "unavailable" no longer ends the retries silently', async () => {
   const { low, high } = await two();
   store(low, high, low.clock.now() - OLD_MS); // an old row
-  low.mesh.setMeeting({ addresses: () => { throw new Error('meeting state broke'); }, tunnel: () => undefined });
+  Object.assign(low.mesh, { signer: () => { throw new Error('the device key broke'); } });
   await assert.rejects(low.mesh.connect(high.id));
   await settle();
   assert.equal(low.timers.count(), 1, 'the chain goes on');
@@ -222,7 +222,6 @@ test('16.12.2026: a dial that fails while the other PC\'s own dial linked meanwh
   store(high, low, high.clock.now() - OLD_MS);
   new DevicesRepo(low.db).patch(high.id, { addresses: [] }); // low's dial goes only by the meeting server…
   low.mesh.setMeeting({
-    addresses: () => [],
     rtc: async () => { await high.mesh.connect(low.id); await settle(); throw new Error('no data channel'); }, // …while high dials low
     tunnel: () => undefined,
   });

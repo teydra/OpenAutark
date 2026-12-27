@@ -5,7 +5,8 @@
 // whose Personal IDs it answers for (`users`) and its company's name – each company on a PC answers for itself with its
 // own key. The asking PC sends one probe to 255.255.255.255 and each IPv4 interface's directed broadcast and collects
 // answers for at most 1.5 s. An answer is only a hint where to try: remote/find.ts checks that the certificate proves the
-// code typed, the pairing request proves the key (shared/link/sas.ts) and the person compares the 4-digit code.
+// code typed, the pairing request proves the key (shared/link/sas.ts) and the person types the
+// code the new device shows (remote/typed-code.ts).
 // Test-only override (two runtimes on one machine): WORKFORCE_DISCOVERY_TARGETS – loopback addresses
 // (127.0.0.0/8), comma separated – replaces the broadcast list and binds both sockets to loopback.
 // Owns: the probe/answer format, the sockets and which sources are answered.

@@ -399,6 +399,7 @@ public final class MainActivity extends Activity implements PhoneNavigation.Host
             late.opened(linked, theirs != null ? theirs : CompanyLink.waitingLink(this).take(System.currentTimeMillis()), came);
         }
         if (followed) follow(linked);
+        if (companies.screen() == null) sayIncomplete(intent);
         boolean own = OwnIntent.take(this, intent);
         if (myId != null && own && MyIdNotice.OPEN.equals(intent.getAction())) { myId.page.show(); return true; }
         String route = PhoneRoutes.opened(AppNotices.route(intent), own);
@@ -425,6 +426,14 @@ public final class MainActivity extends Activity implements PhoneNavigation.Host
         String route = PhoneRoutes.inTime(asked, SystemClock.elapsedRealtime() - since, DotCall.START_MS);
         port.opening(route);
         web.evaluateJavascript("location.hash='" + route + "'", null);
+    }
+
+    /** A pair link whose key part is damaged opens nothing; the person hears why, once, as a good link opens once. */
+    private void sayIncomplete(Intent intent) {
+        String incomplete = ConnectionAddress.incomplete(intent.getDataString());
+        if (incomplete == null || !ConnectionAddress.follows(intent == sent, getTaskId(), preferences.getInt(LINK_TASK, -1), companies.size() > 0, false)) return;
+        preferences.edit().putInt(LINK_TASK, getTaskId()).apply();
+        Toast.makeText(this, incomplete, Toast.LENGTH_LONG).show();
     }
 
     static void incomingChanged() { on(MainActivity::showIncomingCall); }
@@ -861,6 +870,9 @@ public final class MainActivity extends Activity implements PhoneNavigation.Host
     static void offers(android.content.Context app, Consumer<CompanyOffers> step) {
         MAIN.post(() -> { MainActivity shown = alive(); step.accept(shown != null ? shown.offers : CompanyOffers.unseen(app)); });
     }
+
+    /** The screen that is open, for a dialog over the page (OfferCode); null: none. Main thread. */
+    static Activity front() { return alive(); }
 
     /** The activity that runs the app now (not the crash report's screen, not a destroyed one), else null. */
     private static MainActivity alive() {
@@ -1479,6 +1491,7 @@ public final class MainActivity extends Activity implements PhoneNavigation.Host
         if (viewless) { paused = false; lookAgain(); return; }
         current = this;
         paused = false;
+        OfferCode.again(alive());
         keys.removeCallbacks(asleep);
         awake.asleep(); // seen by the person from here
         inSight();
@@ -1571,6 +1584,7 @@ public final class MainActivity extends Activity implements PhoneNavigation.Host
         keys.removeCallbacksAndMessages(null);
         if (pairing != null) { pairing.cancel(); pairing = null; } // a recreated activity shows the first level again, or the code that stood there (HELD)
         PhoneUseCard.close();
+        OfferCode.gone(this); // the next screen shows it again
         FeedbackForm.close(this);
         PairScreens.stop();
         if (port != null) port.dispose();

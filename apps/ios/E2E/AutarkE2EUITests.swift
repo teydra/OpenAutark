@@ -6,7 +6,7 @@
 import XCTest
 
 final class AutarkE2EUITests: XCTestCase {
-    private var out = ""   // the PC's folder: pc.json, pc.log
+    private var out = ""   // the PC's folder: pc.json, pc.log, typed-code
     private var shots = "" // where the screenshots go
     private var app: XCUIApplication!
     // MARK: the test
@@ -17,7 +17,7 @@ final class AutarkE2EUITests: XCTestCase {
         try readConfig()
         let pc = try readPcJson()
         let relay = try XCTUnwrap(pc["relay"] as? String, "pc.json has no relay")
-        let code = try XCTUnwrap(pc["code"] as? String, "pc.json has no code (the person's My ID)")
+        let link = try XCTUnwrap(pc["link"] as? String, "pc.json has no link (the QR code of the person's My ID)")
         let chatId = try XCTUnwrap(pc["chatId"] as? String, "pc.json has no chatId")
         let expectedStore = pc["store"] as? Bool == true
         #if APP_STORE
@@ -25,7 +25,7 @@ final class AutarkE2EUITests: XCTestCase {
         #else
         XCTAssertFalse(expectedStore, "the Store run did not compile the test target with APP_STORE")
         #endif
-        print("AUTARK-E2E PC ready (relay, code and chat read; values not printed)")
+        print("AUTARK-E2E PC ready (relay, link and chat read; values not printed)")
         let statusFile = shots + "/app-status.json"
         try? FileManager.default.removeItem(atPath: statusFile)
         try? FileManager.default.removeItem(atPath: statusFile + ".go")
@@ -39,7 +39,7 @@ final class AutarkE2EUITests: XCTestCase {
         }
 
         app = XCUIApplication()
-        app.launchArguments = ["-AutarkRelay", relay, "-AutarkConnect", code, "-AutarkChat", chatId, "-AutarkE2EStatus", statusFile,
+        app.launchArguments = ["-AutarkRelay", relay, "-AutarkConnect", link, "-AutarkChat", chatId, "-AutarkE2EStatus", statusFile,
                                "-AppleLanguages", "(en)", "-AppleLocale", "en_US"]
         app.launch()
 
@@ -49,14 +49,13 @@ final class AutarkE2EUITests: XCTestCase {
         shot("00-ai-consent.png")
         agree.tap()
 
-        // 1. pairing: the phone shows the 4-digit code, the PC logged the same one
+        // 1. pairing: the phone shows the 4-digit code; the person types it on the PC (the harness reads it from `typed-code` beside its log)
         let pairCode = app.staticTexts["pair-code"]
         guard require(wait(60) { pairCode.exists && self.digits(pairCode.label).count == 4 }, "the wait screen never showed a 4-digit code") else { return }
         let shown = digits(pairCode.label)
         guard require(wait(60) { self.log().contains("\"event\":\"request\"") }, "no connect request reached the PC") else { return }
-        let requested = logEvents("request").last?["code"] as? String
-        XCTAssertTrue(requested == shown, "the phone and PC must show the same confirmation code")
-        // The confirmation code is validated above but never captured in the public artifact.
+        try Data(shown.utf8).write(to: URL(fileURLWithPath: out + "/typed-code"), options: .atomic)
+        // The PC takes only the right code; the harness deletes the file, and the code is never captured in the public artifact.
 
         // 2. The PC accepts, and the native app displays the correct phone UI route and composer.
         guard require(wait(90) { !self.logEvents("phone-listed").isEmpty }, "the PC never listed the phone") else { return }

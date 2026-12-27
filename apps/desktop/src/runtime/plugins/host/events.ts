@@ -9,7 +9,6 @@ import type { ClientScope, Topic } from '../../../shared/api/protocol.ts';
 import type { AgentActivity } from '../../../shared/model/runs.ts';
 import type { Settings } from '../../../shared/model/system.ts';
 import type { Bus } from '../../bus.ts';
-import { joinEventFor } from '../../rpc/join-codes.ts';
 import type { OwnEvents } from '../../rpc/own-events.ts';
 import { mayReceive } from '../../rpc/scopes.ts';
 import { settingsReply } from '../../rpc/settings-reply.ts';
@@ -53,7 +52,7 @@ export class PluginEars {
     if (!mayReceive(this.scope, topic, event, data) || this.inTheirs(topic, event, data)) return;
     if (event === 'notify' && (data as { to?: string }).to === 'phone') return; // the phones' copy
     if (event === 'agent.activity') data = this.own?.work(this.scope, data as { active: AgentActivity[] }) ?? data;
-    this.tell(event, event === 'settings.updated' ? settingsReply(data as Settings, this.scope) : seenBy(this.scope, event, joinEventFor(this.scope, event, data)));
+    this.tell(event, event === 'settings.updated' ? settingsReply(data as Settings, this.scope) : seenBy(this.scope, event, data));
   }
 
   /** It tells of another CEO's own chat: what the window does not hear, and a line or a notice of such a chat. */

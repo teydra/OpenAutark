@@ -1,7 +1,8 @@
 // Owns: a tiny WebSocket server on 127.0.0.1 for the relay host tests (B-084) – the upgrade, unmasked server frames,
 // reading the phone's masked frames, and a meeting-server stand-in that says challenge/ready (both as a test sets them),
 // answers pings or not, answers a find with the entries a test sets, hands sealed pairing messages to the device a test
-// sets and pushes the frames a test hands it.
+// sets (whose box key may change, as an Autark's does that starts again), refuses some with the codes a test queues and
+// pushes the frames a test hands it.
 // Never: a real meeting server (protocol checks, pins, tunnels) or anything beyond loopback.
 package com.teydralab.autark.android.relay;
 
@@ -30,13 +31,18 @@ final class FakeWs implements AutoCloseable {
     volatile Socket last;
     /** RELAY_ANSWERS: the entries (a JSON array) every {t:'find'} is answered with (identity-sync P5: CompanyVectorsTest). */
     volatile String foundEntries = "[]";
+    /** The found answer says that several companies have these digits (services/remote-relay): it then names no device. */
+    volatile boolean several;
     /** The challenge it sends (identity-sync P5: with `max: 2` a phone with a certificate registers with protocol 2). */
     volatile String challenge = "{\"t\":\"challenge\",\"n\":\"n1\"}";
     /** The `online` list of its ready (a JSON array). */
     volatile String readyOnline = "[]";
     /** RELAY_ANSWERS: the found device's answer to each opened {t:'pair'} body; null: none comes. Its entry carries `box[1]`. */
     volatile java.util.function.Function<java.util.Map<String, Object>, java.util.Map<String, Object>> device;
-    final byte[][] box = Crypto.x25519Pair();
+    /** The device's box key; what was sealed to an older one is answered 'stale' (the PC's pairReply). */
+    volatile byte[][] box = Crypto.x25519Pair();
+    /** The server's own refusals of the next {t:'pair'} frames, one each: the device never sees those. */
+    final LinkedBlockingQueue<String> refusals = new LinkedBlockingQueue<>();
     private final Mode mode;
 
     FakeWs(Mode mode) throws IOException {
@@ -86,7 +92,7 @@ final class FakeWs implements AutoCloseable {
                 if (!ready && op[0] == 0x1) { ready = true; send(socket, 0x1, ("{\"t\":\"ready\",\"online\":" + readyOnline + "}").getBytes(StandardCharsets.UTF_8)); }
                 else if (op[0] == 0x1 && mode == Mode.RELAY_ANSWERS) {
                     java.util.Map<String, Object> frame = Json.object(new String(payload, StandardCharsets.UTF_8));
-                    if ("find".equals(frame.get("t"))) send(socket, 0x1, ("{\"t\":\"found\",\"ref\":" + Json.write(frame.get("ref")) + ",\"entries\":" + foundEntries + "}").getBytes(StandardCharsets.UTF_8));
+                    if ("find".equals(frame.get("t"))) send(socket, 0x1, ("{\"t\":\"found\",\"ref\":" + Json.write(frame.get("ref")) + ",\"entries\":" + foundEntries + (several ? ",\"several\":true" : "") + "}").getBytes(StandardCharsets.UTF_8));
                     else if ("pair".equals(frame.get("t")) && device != null) pair(socket, frame);
                 }
                 else if (op[0] == 0x9 && mode == Mode.RELAY_ANSWERS) send(socket, 0xA, payload);
@@ -99,9 +105,14 @@ final class FakeWs implements AutoCloseable {
 
     /** Opens what RelayLink.request sealed to `box` and answers it as the device does. */
     private void pair(Socket socket, java.util.Map<String, Object> frame) throws IOException {
+        String code = refusals.poll();
+        if (code != null) { send(socket, 0x1, Crypto.utf8(Json.write(Json.map("t", "error", "ref", frame.get("ref"), "code", code)))); return; }
+        byte[][] box = this.box;
         byte[] eph = Crypto.fromB64url(Json.str(frame, "e")), sealed = Crypto.fromB64url(Json.str(frame, "c"));
         byte[] okm = Crypto.hkdf(Crypto.x25519(box[0], eph), Crypto.concat(eph, box[1]), RelayLink.PAIR_INFO, 64);
-        byte[] plain = CompanyHeard.took(Crypto.open(java.util.Arrays.copyOfRange(okm, 0, 32), 0, sealed, 0, sealed.length));
+        byte[] plain = Crypto.open(java.util.Arrays.copyOfRange(okm, 0, 32), 0, sealed, 0, sealed.length);
+        if (plain == null) { send(socket, 0x1, Crypto.utf8(Json.write(Json.map("t", "paired", "ref", frame.get("ref"), "error", "stale")))); return; }
+        CompanyHeard.took(plain);
         @SuppressWarnings("unchecked") java.util.Map<String, Object> body = (java.util.Map<String, Object>) Json.object(new String(plain, StandardCharsets.UTF_8)).get("body");
         java.util.Map<String, Object> reply = device.apply(body);
         if (reply == null) return;

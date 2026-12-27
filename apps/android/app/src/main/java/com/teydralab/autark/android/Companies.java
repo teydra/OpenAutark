@@ -4,8 +4,8 @@
 // ID) and `companyKey` the company's private key, kept next to the device seed and exactly like it (app-private prefs,
 // backups off); the one-time move of 0.3.x's single 'pairing' record into c1 on port 47920 (its origin and web storage
 // stay); one fixed local port per company (47920, 47921, …, never reused) so each company has its own origin; a new
-// pairing of the same company (same company key, or a shared PC fingerprint) replaces that company's record – its name and logo stay,
-// the person's name and picture do not: another person may have paired it (24.12.2026); the list the
+// pairing of the same company (its key; for a record from before the keys, the PC that answered) replaces that company's record – its
+// name and logo stay, the person's name and picture do not: another person may have paired it (24.12.2026); the list the
 // page shows ({id, name, avatar?, person?, logo?, current, pc?} – the company's own name when the page gave none; never a key).
 // 2.1.118: a pairing withdraws the kept wish to leave that company (LeaveWishes); while one is kept, the company never comes along with another.
 // 23.12.2026: on a screen an agent works on (AgentScreen) only the company this screen is for is here – current, listed, to
@@ -190,21 +190,15 @@ final class Companies {
         return names;
     }
 
-    /** A finished pairing: the same company (its key, or a shared PC fingerprint) gets the new keys (same id, port, name and logo;
-     *  the person's name and picture come from the new page), else a new one. Becomes current; returns its id. */
+    /** A finished pairing: the same company (stored()) gets the new keys (same id, port, name and logo; the person's name and
+     *  picture come from the new page), else a new one. Becomes current; returns its id. */
     String add(PhoneConnection.Paired paired) { return add(paired, false); }
 
     String add(PhoneConnection.Paired paired, boolean extra) {
-        Map<String, Object> same = null;
-        for (Map<String, Object> row : list) for (PhoneConnection.Pc pc : pcs(row)) for (PhoneConnection.Pc fresh : paired.pcs)
-            if (pc.fingerprint.equals(fresh.fingerprint)) same = row;
-        if (same == null && paired.company != null) for (Map<String, Object> row : list) {
-            PhoneConnection.Paired kept = paired(row);
-            if (kept != null && kept.company != null && kept.company.companyPub.equals(paired.company.companyPub)) same = row;
-        }
+        Map<String, Object> same = stored(paired);
         LeaveWishes wishes = new LeaveWishes(store);
-        // An extra grant must never take over an existing origin, even by listing one of its PCs, or bring back a company the person is leaving.
-        if (extra && (same != null || wishes.leaves(paired))) return null;
+        // An extra grant must never take over an existing origin, stand beside a record without a key that may be its company, or bring back a company the person is leaving.
+        if (extra && (same != null || mayBeHere(paired) || wishes.leaves(paired))) return null;
         if (!extra) wishes.withdraw(paired);
         if (same != null) {
             Map<String, Object> updated = record((String) same.get("id"), (int) num(same.get("port"), FIRST_PORT), paired);
@@ -221,6 +215,28 @@ final class Companies {
         if (paired.company != null) forgotten.remove(paired.company.companyPub);
         if (!extra) save();
         return current;
+    }
+
+    /** The record of the company `paired` is with: the one with its company key. A record from before the companies had keys is
+     *  it when the PC that answered this pairing (Paired.answered, a key proven there) stands in it; the other PCs of a grant
+     *  are only named by it and decide nothing. */
+    private Map<String, Object> stored(PhoneConnection.Paired paired) {
+        if (paired.company != null) for (Map<String, Object> row : list) if (paired.company.companyPub.equals(keyOf(row))) return row;
+        if (paired.answered != null) for (Map<String, Object> row : list) if (keyOf(row) == null && names(row, paired.answered)) return row;
+        return null;
+    }
+
+    /** True when a record without a company key names a PC of `paired`: the same company, or not – nobody proved it here. */
+    private boolean mayBeHere(PhoneConnection.Paired paired) {
+        for (Map<String, Object> row : list) if (keyOf(row) == null) for (PhoneConnection.Pc pc : paired.pcs) if (names(row, pc.fingerprint)) return true;
+        return false;
+    }
+
+    private static String keyOf(Map<String, Object> row) { Object company = row.get("company"); return company instanceof Map ? Json.str(cast(company), "pub") : null; }
+
+    private boolean names(Map<String, Object> row, String fingerprint) {
+        for (PhoneConnection.Pc pc : pcs(row)) if (pc.fingerprint.equals(fingerprint)) return true;
+        return false;
     }
 
     /** A company of the same account a PC let this phone into later (relay/MoreCompanies): added behind the one on screen. False: it is here already or was forgotten here. */

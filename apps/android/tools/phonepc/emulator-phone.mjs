@@ -244,11 +244,14 @@ export class EmulatorPhone {
     await this.browser(drawn, 'too old for Autark’s page, the switch is flipped behind it');
     const relay = `ws://127.0.0.1:${this.relayPort}`;
     await this.launch();
-    const paired = this.tell('pair', { relay, code: (await pc.call('remote.state')).self.myId }, (said) => said !== 'waits', 120_000);
+    // the QR code's link; the phone then shows its code, and it is typed on the PC as its person would
+    const paired = this.tell('pair', { relay, code: (await pc.call('remote.qr')).myId.url }, (said) => said !== 'waits', 120_000);
     let accepted = false;
     paired.then(() => { accepted = true; }, () => { accepted = true; });
     while (!accepted) {
-      for (const asks of (await pc.call('remote.state')).incoming ?? []) await pc.call('remote.decide', { id: asks.id, accept: true }).catch((error) => this.log(`not accepted yet: ${error.message}`));
+      for (const asks of (await pc.call('remote.state')).incoming ?? []) {
+        await this.tell('code', {}, (said) => said !== 'none').then((code) => pc.call('remote.decide', { id: asks.id, accept: true, code })).catch((error) => this.log(`not accepted yet: ${error.message}`));
+      }
       await sleep(1000);
     }
     await paired;

@@ -717,7 +717,7 @@ test('the profile menu: one menu for the PC and the phone', { timeout: 420_000 }
 
     // The odd one, removed from here on another device: a sentence of several lines and the button have room, and Add asks there.
     await tap(4);
-    assert.match(await strip.innerText(), /^This device was removed from .+ Adding it again needs Accept on a device that is in it\.\s+Add to this device$/);
+    assert.match(await strip.innerText(), /^This device was removed from .+ Adding it again shows a code: type it on a device that is in the company\.\s+Add to this device$/);
     const [low, tile] = [await strip.boundingBox(), await all.nth(4).boundingBox()];
     assert.ok(low.y >= tile.y + tile.height, 'under it');
     assert.deepEqual(await inside(page), []);
@@ -909,8 +909,8 @@ test('the profile menu: one menu for the PC and the phone', { timeout: 420_000 }
     await tap(2);
     assert.equal(await add.isDisabled(), true, 'one at a time');
     await tap(4);
-    await say({ t: 'offerAdded', key: 'wine', asking: true, digits: '0472' });
-    await strip.getByText(`Press Accept on one of your devices that is in ${LONG_COMPANY}. It shows the same code: 0472`, { exact: true }).waitFor({ timeout: 5000 });
+    await say({ t: 'offerAdded', key: 'wine', asking: true });
+    await strip.getByText(`Type the code this phone shows on one of your devices that is in ${LONG_COMPANY}.`, { exact: true }).waitFor({ timeout: 5000 });
     assert.equal(await strip.getByRole('menuitem').count(), 0, 'waiting: only the line');
     await shoot('phone-tiles-asking');
 
