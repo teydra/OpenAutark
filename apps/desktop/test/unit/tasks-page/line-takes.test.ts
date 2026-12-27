@@ -7,10 +7,10 @@ import { test, beforeEach } from 'node:test';
 import assert from 'node:assert/strict';
 import { dictation } from '../../../src/ui/lib/dictation.ts';
 import { rpc } from '../../../src/ui/lib/rpc.ts';
-import { session } from '../../../src/ui/lib/session.ts';
+import { loadSession } from '../../../src/ui/lib/session.ts';
 import { fieldTake } from '../../../src/ui/chat/composer/field-words.ts';
 import { startDictation } from '../../../src/ui/chat/composer/voice.ts';
-import { dropLineTakes, lineSounds } from '../../../src/ui/tasks/line-takes.ts';
+import { dropLineTakes, keepLineTake, lineSounds } from '../../../src/ui/tasks/line-takes.ts';
 import { startLineSync } from '../../../src/ui/tasks/line-sync.ts';
 import { clearLine, lineOf } from '../../../src/ui/tasks/page-state.ts';
 import { stopFieldTake } from '../../../src/ui/tasks/use-dictation.ts';
@@ -18,7 +18,12 @@ import { joinSaid } from '../../../src/ui/tasks/when-text.ts';
 
 Object.defineProperty(globalThis, 'navigator', { value: { mediaDevices: { getUserMedia: () => undefined }, language: 'de-DE' }, configurable: true });
 (globalThis as { AudioContext?: unknown }).AudioContext ??= class {};
-session.value = { kind: 'person', allowedMethods: ['files.upload', 'files.uploadChunk', 'voice.transcribe', 'voice.best'], capabilities: [] } as never; // no tasks.saveDraft: this page's line only
+// No tasks.saveDraft: this page's line only. The upload still needs a negotiated author.
+const member = (id: string) => loadSession(async () => ({
+  kind: 'person', person: { id, name: id, title: '', scopes: { spaces: [], startChats: true, assignAgents: true } }, secure: true,
+  allowedMethods: ['files.upload', 'files.uploadChunk', 'voice.transcribe', 'voice.best'],
+}));
+await member('per_line');
 
 const fake = dictation as unknown as Record<string, unknown>;
 let asked: unknown;
@@ -104,6 +109,18 @@ test('a line given before its better words came says which words are spoken, so 
   assert.equal(files.length, 1);
   const [{ start, end, file, best }] = marks!.dictated!;
   assert.deepEqual([text.slice(start, end), file, best], ['ruf den thomas an', files[0].fileId, undefined]);
+});
+
+test('a change of author before the deferred hearing blocks the upload and sound of the old line', async () => {
+  const text = 'same words';
+  line.text.value = text;
+  keepLineTake(line, { name: 'first.wav', blob: new Blob(['one'], { type: 'audio/wav' }) }, text);
+  try {
+    await member('per_next');
+    await settle();
+    assert.deepEqual(calls, []);
+    assert.deepEqual(await lineSounds(text), { files: [] });
+  } finally { await member('per_line'); }
 });
 
 test('the feedback form: its take\'s sound is not asked for, no hearing model hears it', async () => {

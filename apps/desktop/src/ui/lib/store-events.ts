@@ -19,8 +19,8 @@ import { effect } from '@preact/signals';
 import type { TaskView } from '../../shared/model/tasks.ts';
 import { rpc } from './rpc.ts';
 import {
-  accounts, activity, allAgents, conversationMap, conversations, dropBefore, dropMessage, forgetChat, forgetSignInFailure, fromEvent, loadAll, models,
-  signInFailures, putMessage, receiveSettings, removeById, roomOf, route, shownConversationId, systemInfo, todoClock, todos, updateState, upsertById, upsertChat, usage,
+  accounts, activity, allAgents, chatChanged, conversationMap, conversations, dropBefore, dropMessage, forgetSignInFailure, fromEvent, loadAll, models,
+  signInFailures, putMessage, receiveSettings, removeById, removeChat, roomOf, route, shownConversationId, systemInfo, todoClock, todos, updateState, upsertById, upsertChat, usage,
 } from './store.ts';
 import { dropTask, putTask, taskViews } from './task-map.ts';
 import { openWork } from './working.ts';
@@ -33,6 +33,7 @@ import { wirePeople } from './people.ts';
 import { dayClock, wireDay } from './day-store.ts';
 import { wireSplits } from '../splits/split-model.ts';
 import { readsLocal } from './local-store.ts';
+import { canReadLines } from './chat-lines.ts';
 
 /** The most chat topics this page holds for the chat list (the PC refuses more than 256 topics per connection). */
 const CHAT_TOPICS = 200;
@@ -112,18 +113,29 @@ export function hearNotice(note: EventMap['notify']): void {
   toastNotification(note);
 }
 
+const stored = (): boolean => !readsLocal();
+
+/** Chats and messages – a phone app's are its local store's (pwa/local-page.ts). */
+export function wireChatEvents(): void {
+  // Only the event envelope names this line's current parent. meta.chatRef is a receipt from send time.
+  const belongs = (id: string, chatRef?: string): boolean => {
+    const chat = conversationMap.peek().get(id);
+    if (!stored() || !chat || chat.chatRef !== chatRef || !canReadLines(id)) return false;
+    chatChanged(id, chatRef);
+    return true;
+  };
+  rpc.on('conversation.upserted', (chat) => { if (stored()) upsertChat(chat, true, 'live'); });
+  rpc.on('conversation.removed', ({ id, chatRef }) => { if (stored()) removeChat(id, chatRef); });
+  rpc.on('message.created', ({ chatRef, ...message }) => { if (belongs(message.conversationId, chatRef)) putMessage(message, true); });
+  rpc.on('message.updated', ({ chatRef, ...message }) => { if (belongs(message.conversationId, chatRef)) putMessage(message); });
+  rpc.on('message.removed', ({ id, conversationId, chatRef }) => { if (belongs(conversationId, chatRef)) dropMessage(conversationId, id); });
+  rpc.on('messages.oldRemoved', ({ conversationId, chatRef, before }) => { if (belongs(conversationId, chatRef)) dropBefore(conversationId, before); });
+}
+
 export function wireEvents(): void {
   rpc.subscribe(['chats', 'tasks', 'org', 'providers', 'system']);
   rpc.onOpen(() => { openWork.value = []; void loadAll(); }); // who has work open is heard again after each connect (runtime/rpc/server.ts)
-
-  // chats / messages – a phone app's are its local store's (pwa/local-page.ts)
-  const stored = (): boolean => !readsLocal();
-  rpc.on('conversation.upserted', (chat) => { if (stored()) upsertChat(chat); }); // its `last` goes into the chat's list (store.ts)
-  rpc.on('conversation.removed', ({ id }) => { if (stored()) { fromEvent(() => removeById(conversations, id)); forgetChat(id); } });
-  rpc.on('message.created', (message) => { if (stored()) putMessage(message, true); });
-  rpc.on('message.updated', (message) => { if (stored()) putMessage(message); });
-  rpc.on('message.removed', ({ id, conversationId }) => { if (stored()) dropMessage(conversationId, id); });
-  rpc.on('messages.oldRemoved', ({ conversationId, before }) => { if (stored()) dropBefore(conversationId, before); });
+  wireChatEvents();
 
   // tasks
   rpc.on('task.upserted', (task) => {

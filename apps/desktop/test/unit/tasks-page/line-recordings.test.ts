@@ -16,7 +16,7 @@ import { rpc } from '../../../src/ui/lib/rpc.ts';
 
 Object.defineProperty(globalThis, 'navigator', { value: { mediaDevices: { getUserMedia: () => undefined } }, configurable: true });
 (globalThis as { AudioContext?: unknown }).AudioContext ??= class {};
-const may = (...allowedMethods: string[]) => { session.value = { kind: 'person', allowedMethods, capabilities: [] } as unknown as SessionInfo; }; // a line of this page only: no tasks.saveDraft
+const may = (...allowedMethods: string[]) => { session.value = { kind: 'person', person: { id: 'per_tasks' }, allowedMethods, capabilities: [] } as unknown as SessionInfo; }; // a line of this page only: no tasks.saveDraft
 may('files.upload', 'voice.transcribe');
 (rpc as unknown as { call: unknown }).call = async () => ({ ok: true });
 
@@ -35,6 +35,7 @@ fake.keep = async () => ({ kept: [{ ref: ref('whole') }], lost: 0 });
 const { takeStore } = await import('../../../src/ui/lib/take-store.ts');
 const { toasts } = await import('../../../src/ui/lib/toasts.ts');
 const voice = await import('../../../src/ui/chat/composer/voice.ts');
+const { flushHeld } = await import('../../../src/ui/chat/composer/held-takes.ts');
 const { draftFor } = await import('../../../src/ui/chat/composer/draft.ts');
 const { stopFieldTake } = await import('../../../src/ui/tasks/use-dictation.ts');
 const { clearLine, lineOf } = await import('../../../src/ui/tasks/page-state.ts');
@@ -98,7 +99,7 @@ test('a piece whose upload waits for the link belongs to the line: it joins it o
   const flush = takeStore.flush;
   (takeStore as { flush: unknown }).flush = async (_upload: unknown, onUploaded: typeof report) => { report = onUploaded; };
   try {
-    await voice.retryTake('x', { fileId: `held/${piece.key}`, name: 'take.wav', mime: 'audio/wav', size: 5 }); // the way to a flush
+    flushHeld(); // a field's recording has no chat or draft chip to retry
     report(piece, ref('two'));
     report({ ...piece, key: 'of-an-earlier-page' }, ref('three'));
     assert.deepEqual(names(), ['two', 'three']);
@@ -110,12 +111,37 @@ test('a piece whose upload waits for the link belongs to the line: it joins it o
     await start(); // uploaded while the take still runs: one chip, one offer
     toasts.value = [];
     report({ ...piece, key: 'running' }, ref('four'));
+    assert.deepEqual(names(), ['two'], 'the new chip waits for Stop');
     assert.equal(toasts.peek().length, 0);
     finish = async () => ({ text: '', kept: [{ held: { ...piece, key: 'running' } }] });
     await stopFieldTake(KEY, say);
     assert.deepEqual(names(), ['two', 'four']);
     assert.equal(toasts.peek().at(-1)?.action?.label, 'Transcribe again');
+
+    await start();
+    toasts.value = [];
+    report({ ...piece, key: 'cancelled' }, ref('five'));
+    const cancel = voice.takeCancel(KEY);
+    assert.ok(cancel);
+    cancel.run();
+    assert.equal(cancels, 1);
+    assert.deepEqual(names(), ['two', 'four'], 'Cancel discards only the new recording, even after its upload');
+    assert.equal(toasts.peek().length, 0);
   } finally { (takeStore as { flush: unknown }).flush = flush; await takeStore.drop(piece.key); }
+});
+
+test('a cancel captured before the Tasks field stopped cannot discard another field’s take', async () => {
+  await start();
+  const cancel = voice.takeCancel(KEY);
+  assert.ok(cancel);
+  finish = async () => ({ text: 'Done' });
+  assert.equal(await stopFieldTake(KEY, say), 'Done');
+  await start('feedback');
+  try {
+    cancel.run();
+    assert.equal(voice.dictating.peek(), 'feedback');
+    assert.equal(cancels, 0);
+  } finally { await voice.cancelDictation(); }
 });
 
 test('the app\'s "End" while the Tasks field dictates: the words go into the line', async () => {

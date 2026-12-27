@@ -245,7 +245,7 @@ test('a recording is live while it records; the app\'s End stops it like Stop (i
   };
   const kept: number[] = [];
   const one = fake();
-  void recordTake(one, { type: 'audio/webm', onEnd: (_blob, _mime, seconds) => { kept.push(seconds); } });
+  void recordTake(one, { type: 'audio/webm', onEnd: ({ seconds }) => { kept.push(seconds); } });
   assert.equal(recordingLive.value, true);
   stopRecordings();
   assert.equal(one.stops, 1);

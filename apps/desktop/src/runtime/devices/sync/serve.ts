@@ -10,6 +10,7 @@ import { KvRepo } from '../../store/kv.ts';
 import { endedByOther } from '../../company/heard.ts';
 import { errorText } from '../basics.ts';
 import { mayHave, outgoing, reached, shapeOut, type Self } from './access.ts';
+import { goesAgain } from './chat-ref.ts';
 import { withdrawnAt } from './employee.ts';
 import { hashState } from './apply.ts';
 import { hashOf, type Entry } from './feed.ts';
@@ -52,7 +53,8 @@ export async function servePage(sync: DeviceSync, params: unknown, id: string): 
   if (!self) throw new WorkforceError('unavailable', 'This device has no number yet.');
   const ask = (params ?? {}) as Ask;
   const phone = phoneChats(sync.s, peer); // two CEOs: a phone gets its own person's chats only
-  const epoch = epochFor(sync, self, peer) + (phone ? `.${phone.mark}` : '');
+  // Replay once to phones with the chat reference, including unchanged pre-upgrade lines.
+  const epoch = epochFor(sync, self, peer) + (phone ? `.${phone.mark}` : '') + (peer.device.kind === 'pc' ? '' : '.refs');
   /** A PC that sees one of us as someone else's, or in another role, gets no row: it hears how it is here and asks again (pull.ts). */
   const differs = (): Page | undefined => {
     if (peer.device.kind !== 'pc') return undefined;
@@ -109,7 +111,7 @@ export async function servePage(sync: DeviceSync, params: unknown, id: string): 
   let cut = lines.length === sync.pageSize;
   for (const line of lines) {
     next = line.seq;
-    if (after > 0 && line.by === id && line.seq > replay) continue; // the asker made this change itself
+    if (after > 0 && line.by === id && line.seq > replay && !goesAgain(sync.s.db, line)) continue; // it wrote that itself
     await add(line.kind, line.id, line);
     if (chars > PAGE_CHARS) { cut = true; break; }
   }

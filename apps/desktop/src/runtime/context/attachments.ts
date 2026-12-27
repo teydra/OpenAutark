@@ -5,7 +5,8 @@
 // A failure never loops: a document with bytes here is "nothing readable"; a recording retries after a growing wait
 // (againIn, PACE.work). Recordings are heard only while speech to text is on and hear-any.ts hearable() says so (or a
 // service takes the file as it is, ≤ 25 MB), by RuntimeServices.stt.hearFile – no transcript cache here. A recording
-// dictated into the message body (meta.dictation) is read as that text. For a turn on a model that cannot hear audio,
+// dictated into the message body (meta.dictation) is read as that text; a speaker's own track of a meeting's recording is
+// never heard here (its words are in the transcript). For a turn on a model that cannot hear audio,
 // prepare() also waits (≤ FILE_RETAKE_WAIT_MS) for a recording's hearing-again with the uncertainty tags (voice/retake.ts
 // file(), owner 20.12.2026); the stored text is read with its marks (storedMarked). A model that hears gets the sound itself.
 // Owns: the in-memory cache, delta()'s synchronous lookup and the async prepare().
@@ -25,6 +26,7 @@ import { awaitRetakes, retakeFor } from '../voice/retake.ts';
 import { hearable, hostDecodes } from '../media/hear-any.ts';
 import { MediaRepo } from '../media/repo.ts';
 import { dictated } from '../media/dictation.ts';
+import { speakerTrack } from '../calls/recording-media.ts';
 import type { ModelInfo } from '../../shared/model/providers.ts';
 
 /** Who reads the attachments: the turn's chat and model (one that cannot hear waits for a recording's tagged hearing). */
@@ -32,6 +34,8 @@ export interface Reader { conversationId?: string; model?: Pick<ModelInfo, 'engi
 
 /** B-078: a dictation's recording – its transcript is the message's own text. */
 export const DICTATED = 'dictation – its words are the message text';
+/** One person's file beside a meeting's mix. */
+export const OWN_TRACK = 'one speaker\'s own track, for editing – the words are in the transcript';
 
 export const FILE_TEXT_CHARS = 8000;
 const SYNC_READ_BYTES = 64 * 1024;
@@ -117,7 +121,8 @@ export class AttachmentTexts {
    */
   async prepare(files: Attachment[], reader?: Reader): Promise<void> {
     const s = this.services();
-    const wanted = files.filter((file) => !(isRecording(file.mime) && dictated(s.db, file.fileId))); // a dictation's words are the message's body (synced with the row): no bytes needed
+    // A dictation's words are the message's body (synced with the row), a speaker's track's are in the transcript: no bytes needed.
+    const wanted = files.filter((file) => !(isRecording(file.mime) && (dictated(s.db, file.fileId) || speakerTrack(s.db, file.fileId))));
     await Promise.all(wanted.map(async (file) => {
       try { if (!existsSync(s.files.path(file.fileId))) await needBlob(s, file.fileId); } catch { /* the read below finds what is missing */ }
     }));
@@ -145,6 +150,7 @@ export class AttachmentTexts {
     // (voice/hear-file.ts, voice/retake.ts): its marks inline, MARKS_LEGEND explains them (context/render.ts).
     const stored = storedMarked(s.db, file.fileId);
     if (stored) return { text: clip(stored, TRANSCRIPT_MORE), pending: false };
+    if (speakerTrack(s.db, file.fileId)) return { pending: false, note: OWN_TRACK };
     if (this.hearing.has(file.fileId)) return { pending: true };
     const failed = this.failed.get(file.fileId);
     if (failed && now(s) < failed.until) return { pending: false, note: failed.note }; // else its wait is over: once more

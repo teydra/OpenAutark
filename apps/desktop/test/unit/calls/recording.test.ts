@@ -14,6 +14,8 @@ import { OUTSIDE_LEG, type CallJoin } from '../../../src/shared/model/call.ts';
 import type { Message } from '../../../src/shared/model/chat.ts';
 import type { RuntimeServices } from '../../../src/runtime/contracts.ts';
 import { CallLog, writeCallRow } from '../../../src/runtime/calls/call-log.ts';
+import { AttachmentTexts, OWN_TRACK } from '../../../src/runtime/context/attachments.ts';
+import { voiceRecordings } from '../../../src/runtime/context/voice-input.ts';
 import { QUIET_END_MS, Recordings, ROOM_MIN } from '../../../src/runtime/calls/recording.ts';
 import { headWithDuration } from '../../../src/runtime/calls/recording-duration.ts';
 import { DevicesRepo, type DeviceRecord } from '../../../src/runtime/devices/repo.ts';
@@ -264,6 +266,149 @@ test('a stopped recording comes into the chat once: sound with its length, trans
   assert.deepEqual(h.left(), [], 'its folder is gone');
   await h.settleFiles();
   assert.equal(h.files(), 2, 'the single turns are not kept');
+}));
+
+test('14.1.39: each speaker\'s own file comes beside the mix, named with its place on the timeline, also after a restart', () => within(async (h) => {
+  const { id } = await recorded(h);
+  await h.recordings.audio(id, 'pc', webm(), undefined, { n: 1, name: 'Anna', at: 0 });
+  // Each file has bytes of its own, as real sound has: equal bytes are one file in the store.
+  await h.recordings.audio(id, 'pc', Uint8Array.from([9]), undefined, { n: 1, name: 'Anna', at: 0 });
+  await h.recordings.audio(id, 'pc', webm(), undefined, { n: 2, name: 'Ben / @Jonas', at: 62_000 });
+  await h.recordings.audio(id, 'pc', Uint8Array.from([1, 2, 3]), undefined, { n: 2, name: 'Ben / @Jonas', at: 62_000 });
+  h.recordings.close(); // the runtime stops; the next one finishes it from the disk
+  const next = h.make();
+  assert.equal(await next.finishLeftOver(), 1);
+  await next.settled();
+  const [message] = h.posted();
+  const names = message!.attachments.map((file) => file.name.replace(/^.* \d\d\.\d\d/, ''));
+  assert.deepEqual(names, ['.webm', ' transcript.md', ' - track 1 Anna from 00m00s.webm', ' - track 2 Ben Jonas from 01m02s.webm']);
+  const [mix, , anna, ben] = message!.attachments;
+  assert.equal(anna!.mime, 'audio/webm');
+  assert.equal(anna!.durationMs, mix!.durationMs);
+  assert.equal(ben!.durationMs, mix!.durationMs! - 62_000);
+  assert.deepEqual([...h.read(message!, /track 1 /).subarray(-1)], [9], 'its own bytes');
+  assert.deepEqual([...h.read(message!, /track 2 /).subarray(-3)], [1, 2, 3], 'its own bytes, in order');
+  assert.deepEqual(message!.meta?.recording?.tracks, [anna!.fileId, ben!.fileId]);
+  assert.equal(storedForAgent(h.db, anna!.fileId), undefined);
+  assert.deepEqual(h.left(), []);
+}));
+
+/** Bytes of one speaker's own file, under its number; unlike the mix and the others, as real sound is. */
+const own = (h: Setup, id: string, n: number, bytes: Uint8Array = Uint8Array.from([...webm(), n]), piece?: number) =>
+  h.recordings.audio(id, 'pc', bytes, piece, { n, name: n === 1 ? 'Anna' : 'Ben', at: 0 });
+const ends = async (h: Setup, id: string, short?: number[]) => {
+  await h.recordings.stop(id, 'pc', undefined, short);
+  await h.recordings.settled();
+  return h.posted()[0]!;
+};
+
+test('14.1.39: a speaker who left early has a file as long as their sound came', () => within(async (h) => {
+  const { id } = await recorded(h);
+  await own(h, id, 1);
+  await own(h, id, 2);
+  h.clock.advance(60_000);
+  await own(h, id, 1);
+  const [mix, , anna, ben] = (await ends(h, id)).attachments;
+  assert.equal(anna!.durationMs, mix!.durationMs);
+  assert.equal(ben!.durationMs, mix!.durationMs! - 60_000);
+}));
+
+test('14.1.39: a speaker\'s file that cannot be stored is named; sound, transcript and the other file still come', () => within(async (h) => {
+  const put = h.s.files.putPath.bind(h.s.files);
+  h.s.files.putPath = async (file, mime) => { if (/ - track 1 /.test(file)) throw new Error('no'); return put(file, mime); };
+  const { id } = await recorded(h);
+  await own(h, id, 1);
+  await own(h, id, 2);
+  const message = await ends(h, id);
+  assert.match(message.body, /Anna's own track could not be stored\./);
+  assert.deepEqual(message.attachments.map((file) => file.name.replace(/^.* \d\d\.\d\d/, '')), ['.webm', ' transcript.md', ' - track 2 Ben from 00m00s.webm']);
+}));
+
+test('14.1.39: on a filling disk a speaker\'s file gives way first: it ends early and says so, the meeting goes on', () => within(async (h) => {
+  const { id } = await recorded(h);
+  h.state.free = ROOM_MIN + 5000;
+  await own(h, id, 1, new Uint8Array(1000));
+  await own(h, id, 1, new Uint8Array(1000));
+  await h.recordings.audio(id, 'pc', webm()); // the mix still takes sound
+  const message = await ends(h, id);
+  assert.match(message.body, /Anna's own track ends early: the disk was almost full\./);
+  assert.doesNotMatch(message.body, /recording ended early/);
+  assert.equal(h.read(message, /track 1 /).length, 1000);
+}));
+
+test('14.1.39: each speaker\'s file counts its own pieces, so it may arrive beside the mix\'s, and twice', () => within(async (h) => {
+  const callId = h.log.start(h.chat.id, PC);
+  const { id } = await h.recordings.start(h.chat.id, callId, PC);
+  await h.recordings.audio(id, 'pc', webm(), 1);
+  await h.recordings.audio(id, 'pc', webm(), 2);
+  await own(h, id, 1, webm(), 1); // behind the mix
+  await own(h, id, 1, Uint8Array.from([1, 2, 3]), 2);
+  await own(h, id, 1, Uint8Array.from([1, 2, 3]), 2); // a repeat
+  await h.recordings.audio(id, 'pc', Uint8Array.from([4]), 3);
+  // No time passed, so the head says a length of zero.
+  assert.deepEqual(h.read(await ends(h, id), /track 1 /), Buffer.concat([headWithDuration(webm(), 0)!, Buffer.from([1, 2, 3])]));
+}));
+
+test('14.1.39: a disk that filled up before the message: the speakers\' files are left out, sound and transcript still come', () => within(async (h) => {
+  const { id } = await recorded(h);
+  await own(h, id, 1);
+  h.state.free = 50 * 1024 * 1024;
+  const message = await ends(h, id);
+  assert.match(message.body, /Anna's own track could not be stored: the disk is almost full\./);
+  assert.deepEqual(message.attachments.map((file) => file.name.replace(/^.* \d\d\.\d\d/, '')), ['.webm', ' transcript.md']);
+}));
+
+test('14.1.39: a cut file is still named after a restart', () => within(async (h) => {
+  const { id } = await recorded(h);
+  await own(h, id, 1);
+  h.state.free = ROOM_MIN + 3 * webm().length; // room for the mix, not for more of a speaker file
+  await own(h, id, 1);
+  h.recordings.close();
+  h.state.free = ROOM_MIN * 4;
+  const next = h.make();
+  assert.equal(await next.finishLeftOver(), 1);
+  await next.settled();
+  const { body } = h.posted()[0]!;
+  assert.match(body, /Anna's own track ends early: the disk was almost full\./);
+  assert.match(body, /The speakers' own tracks may end earlier than the recording\./);
+  next.close();
+}));
+
+test('14.1.39: a file whose first line could not be logged takes no later piece and says so', () => within(async (h) => {
+  const { id } = await recorded(h);
+  const file = path.join(h.folder, id, 'log.jsonl'), kept = readFileSync(file);
+  rmSync(file);
+  mkdirSync(file);
+  await own(h, id, 1);
+  rmSync(file, { recursive: true });
+  writeFileSync(file, kept);
+  await own(h, id, 1);
+  assert.equal(existsSync(path.join(h.folder, id, 'track-1.webm')), false);
+  assert.match((await ends(h, id)).body, /Anna's own track ends early: the disk was almost full\./);
+}));
+
+test('14.1.39: the message says which speakers\' files the window could not send whole', () => within(async (h) => {
+  const { id } = await recorded(h);
+  await own(h, id, 1);
+  const { body } = await ends(h, id, [1, 5]);
+  assert.match(body, /Anna's own track ends early: not all of it arrived here\./);
+  assert.match(body, /At least one speaker's own track never arrived\./);
+  assert.doesNotMatch(body, /may end earlier/);
+}));
+
+test('14.1.39: an agent reading the meeting hears the mix only: the speakers\' files are never transcribed again', () => within(async (h) => {
+  Object.assign(h.s.stt, { state: () => 'ready' });
+  const { id } = await recorded(h);
+  await own(h, id, 1);
+  await own(h, id, 2);
+  const message = await ends(h, id);
+  const [mix, , anna, ben] = message.attachments;
+  const texts = new AttachmentTexts(() => h.s);
+  const before = h.heard.length;
+  await texts.prepare(message.attachments);
+  for (const file of [anna!, ben!]) assert.deepEqual(texts.text(file), { pending: false, note: OWN_TRACK });
+  assert.equal(h.heard.length, before);
+  assert.deepEqual(voiceRecordings([message]).map((one) => one.fileId), [mix!.fileId]);
 }));
 
 /** A line the live voice heard in the call, with the speaker it named (Owner 20.12.2026, meta.call.speaker). */

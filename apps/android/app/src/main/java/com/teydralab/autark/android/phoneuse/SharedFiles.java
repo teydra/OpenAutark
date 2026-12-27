@@ -9,6 +9,7 @@ import android.content.pm.PackageManager;
 import android.os.*;
 import com.teydralab.autark.android.AgentsHere;
 import com.teydralab.autark.android.MainActivity;
+import com.teydralab.autark.android.OldFiles;
 import com.teydralab.autark.android.PhoneUseAsk;
 import com.teydralab.autark.android.relay.Json;
 import com.teydralab.autark.android.relay.PageLink;
@@ -41,8 +42,9 @@ public final class SharedFiles {
         }
     };
     private static final long SWEEP_MS = 15_000;
+    /** Parts an ended process left (<device>/<approval>/<name>.part): a day later they go, after the app's start or before the first request. */
+    private static final OldFiles OLD = new OldFiles(24 * 60 * 60_000L, ".part", 3);
     private final boolean site;
-    private boolean swept;
     private long observedGrant;
 
     SharedFiles(Context app, String device) {
@@ -148,11 +150,11 @@ public final class SharedFiles {
                     prompt("Let the AI access shared files", "Review what Autark can read and add before you allow it.");
                 throw new FileTransfer.Refused("off", "Files are off. Ask the person to tap the phone notification or open Autark → Settings → Devices → Shared files, then approve. Do not turn it on for them.");
             }
-            File cache = app.getExternalCacheDir();
-            Path base = cache == null ? null : cache.toPath().resolve("autark-shared-files");
+            File parts = parts(app);
+            Path base = parts == null ? null : parts.toPath();
             Path staging = base == null ? null : base.resolve(java.util.UUID.nameUUIDFromBytes(device.getBytes(java.nio.charset.StandardCharsets.UTF_8)).toString())
                 .resolve(Long.toString(token));
-            if (!swept && base != null) { swept = true; sweepOld(base); }
+            sweep(app); // before a copy may take a part up again
             reply.result(files.call(reply.peer(), args, Environment.getExternalStorageDirectory().toPath(), staging,
                 () -> !stopped.get() && reply.connected() && grant(app, FILES, device) == token && permission(app), reply::connected));
         } catch (FileTransfer.Refused refused) {
@@ -193,13 +195,14 @@ public final class SharedFiles {
         }
     }
 
-    private static void sweepOld(Path staging) {
-        long cutoff = System.currentTimeMillis() - 24 * 60 * 60 * 1000;
-        try (java.util.stream.Stream<Path> old = Files.walk(staging, 3)) {
-            for (Path part : old.filter(p -> p.getFileName().toString().endsWith(".part")).toArray(Path[]::new))
-                if (Files.getLastModifiedTime(part).toMillis() < cutoff) Files.deleteIfExists(part);
-        } catch (IOException ignored) { /* missing cache or cleaned by Android */ }
+    /** Where unfinished copies lie; null while the storage is not mounted. */
+    private static File parts(Context app) {
+        File cache = app.getExternalCacheDir();
+        return cache == null ? null : new File(cache, "autark-shared-files");
     }
+
+    /** Old parts of an ended process go (MainActivity.tidy, and the first request of a process). */
+    public static void sweep(Context app) { OLD.once(parts(app), System.currentTimeMillis()); }
 
     void stop() {
         stopped.set(true);
