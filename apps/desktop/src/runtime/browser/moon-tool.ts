@@ -79,7 +79,7 @@ function preview(ctx: ToolContext, run: MoonRun): MoonRun {
 export function moonTool(browser: BrowserService, places: Places, options: MoonLineOptions = {}): ToolDef {
   return defineTool<Job>({
     name: 'browser.moonwalk',
-    description: 'Runs a job in one open browser tab on this PC (Moonwalk preview). I say what to do, what to bring back and where to stop. With url it opens that address in the tab first. No tab yet: I use browser.open first. No uploads or automatic sign-in. Needs Sonnet and Haiku for checks; model calls can cost money. Returns the answer, evidence and actions or where it stopped. It leaves every press that can\'t be taken back to me, such as send, delete, publish or pay: it prepares it, and I check and press.',
+    description: 'Runs a job in one open browser tab on this PC (Moonwalk preview). I say what to do, what to bring back and where to stop. With url it opens that address in the tab first. No tab yet: I use browser.open first. No uploads or automatic sign-in. Needs Sonnet and Haiku for checks; model calls can cost money. Returns the answer, evidence and actions or where it stopped. It is built to leave what can\'t be taken back to me, such as send, delete, publish or pay: it prepares it, and I check and press. The models can make mistakes. I keep high-risk steps out of the job.',
     category: 'device', localAgentOnly: true, hideArgs: ['job', 'url'],
     needs: { gate: 'web', web: 'show' },
     inputSchema: {
