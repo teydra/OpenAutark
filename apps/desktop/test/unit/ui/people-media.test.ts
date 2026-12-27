@@ -282,6 +282,22 @@ test('the camera follows its line: small on a thin one, large once it carries th
   await t.close();
 });
 
+test('a camera that goes back to small loses what the browser had cut from the large one', async () => {
+  const t = pair({ sam: true });
+  await t.connect();
+  await settle();
+  // Chromium drops its cuts (a smaller size, fewer pictures) only when the preference changes to or from 'balanced'
+  const preference = () => t.a.peers.at(-1)!.getTransceivers()[2].parameters.degradationPreference;
+  t.a.peers.at(-1)!.line = 3_000_000;
+  t.alex.setAlone(true);
+  t.alex.setVideo({ kind: 'camera', track: camera() });
+  await settle();
+  assert.deepEqual([cameraOf(t.a), preference()], [LARGE, 'maintain-framerate']);
+  for (let i = 0; i < 3; i++) await look(t.a, 300_000);
+  assert.deepEqual([cameraOf(t.a), preference()], [SMALL, 'balanced']);
+  await t.close();
+});
+
 test('a browser that does not estimate its line sends the small camera', async () => {
   const t = pair({ sam: true });
   await t.connect();
