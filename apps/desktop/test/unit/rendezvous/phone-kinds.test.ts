@@ -126,8 +126,11 @@ test('over a real channel every byte after the handshake has its kind, and nothi
   const all = bridge.counts()[0].relay;
   bridge.closeAll();
   const { kinds = [] } = days[0][0];
-  assert.deepEqual(kinds.map((count) => count.kind).sort(), ['phoneUse.request:shell', 'test.who']);
-  for (const count of kinds) assert.ok(count.out > 24 && count.in > 24, `${count.kind} went both ways`);
+  assert.deepEqual(kinds.map((count) => count.kind).sort(), ['link.way', 'phoneUse.request:shell', 'test.who']);
+  for (const count of kinds) {
+    if (count.kind === 'link.way') assert.ok(count.out > 24 && count.in === 0, 'the PC says it, the phone answers nothing');
+    else assert.ok(count.out > 24 && count.in > 24, `${count.kind} went both ways`);
+  }
   assert.equal(kinds.reduce((sum, count) => sum + count.out + count.in, 0), all - handshake);
   assert.doesNotMatch(JSON.stringify(days), /private/);
 });
