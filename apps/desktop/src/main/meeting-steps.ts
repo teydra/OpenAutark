@@ -1,4 +1,4 @@
-// How a guest joins in the browser pages of Google Meet, Microsoft Teams and Zoom: each service's words and fields
+// How a guest joins in the browser pages of Google Meet, Microsoft Teams, Zoom and other meeting pages: the words and fields
 // (the window asks for English pages), and the two functions that read and press them.
 // Owns: those words, and what a page's state is read from. A test for humans (a captcha) is only ever recognized, never
 // answered. Never: keeps state – meeting-window.ts calls these once per look; both functions go into the page as text, so
@@ -10,6 +10,8 @@ import type { MeetingPhase, MeetingService } from '../shared/model/outside-meeti
 export interface MeetingWords {
   name: string; enter: string; leave: string; confirm: string; present: string[]; camera: string;
   waiting: string; refused: string; ended: string; signin: string; passcode: string; noShare: string;
+  /** A way out can already show in front of the door: with a name field or a join button still there, the seat is not in. */
+  door?: true;
 }
 
 export const ROBOT = "not a robot|verify (that )?you('re| are) (a )?human|characters you see";
@@ -29,7 +31,7 @@ export const MEETING_WORDS: Record<MeetingService, MeetingWords> = {
   },
   teams: {
     name: 'input[data-tid="prejoin-display-name-input"], input[placeholder*="name" i]',
-    enter: '^(continue on this browser|join now)$',
+    enter: '^(continue on this browser|join( the)? meeting from this browser|join now)$', // work and personal launcher pages
     leave: '^leave( |\\(|$)', confirm: '^leave$',
     present: ['^share( |\\(|$)', '^(screen, window,? or tab|screen|window)'],
     camera: '^turn (on (camera|video)|(camera|video) on)',
@@ -51,7 +53,85 @@ export const MEETING_WORDS: Record<MeetingService, MeetingWords> = {
     signin: 'sign in to join|authorized attendees|requires? authentication', passcode: '(incorrect|wrong|enter (the )?(meeting )?)passcode|passcode (wrong|incorrect)',
     noShare: 'host disabled[^.]{0,60}|only (the )?host[^.]{0,60}share|while (other|another) participant[^.]{0,40}',
   },
+  web: {
+    door: true, // Jitsi's pre-join page has "Leave the meeting"
+    name: 'input:is(:not([type]), [type=text]):is([aria-label*="name" i], [placeholder*="name" i], [autocomplete=name i], [autocomplete=nickname i], [name*="displayname" i], [id*="displayname" i])'
+      + ':not([aria-label*="room" i], [placeholder*="room" i], [aria-label*="meeting" i], [placeholder*="meeting" i], [aria-label*="mail" i], [placeholder*="mail" i])',
+    enter: '^(join( (now|meeting|the meeting|call|the call|room|conference|as (a )?guest|anyway|from (your )?browser|in (the )?browser))?|ask to join|enter (room|meeting)|continue (in|on) (this |the )?browser)$',
+    leave: '^(leave( (the )?(meeting|call|room|conference))?|hang ?up|end call|disconnect)$', confirm: '^(leave( (the )?(meeting|call|room|conference))?|yes, leave)$',
+    present: ['^(present( now)?|share( (your )?screen)?|start (screen ?shar(e|ing)|sharing (your )?screen)|screen ?shar(e|ing))$', '^(your entire screen|entire screen|screen|a window|window)$'],
+    camera: '^(start|turn on) (my )?(camera|video)',
+    waiting: 'waiting for (the |a |an )?(host|moderator)|(host|moderator) (will|has to|needs to) (let you in|admit)|asking to (join|be let in)|waiting to be (let in|admitted)|(you are|wait) in the lobby|knocking',
+    refused: "(request to join (was )?(denied|declined|rejected))|you (can't|cannot) join|(meeting|room|conference) (is full|not found|does not exist)|invalid (meeting|room) (link|id|code)|maximum number of (participants|users)|you have been (banned|blocked)",
+    ended: "you('ve)? (have )?left the (meeting|call|room|conference)|you (have been|were) (removed|kicked)|(meeting|call|conference) (has )?(been )?ended|you have been disconnected",
+    signin: 'sign[ -]?in to join|log[ -]?in to join|(need|must|have) to (sign|log) ?in|must be (signed|logged)[ -]in|authentication required',
+    passcode: '(enter|incorrect|wrong|invalid) (the )?(meeting |room )?(passcode|password)|(meeting|room|passcode|password) (is )?required',
+    noShare: "(screen ?)?sharing (is )?(disabled|not allowed)[^.]{0,60}|(can't|cannot|not allowed to) (present|share)[^.]{0,60}",
+  },
 };
+
+/** What assisted setup never presses, whatever a model says: accounts, consent, letting others in, recording, sending, getting apps, money, hosting. */
+export const FORBIDDEN = "\\b(sign(ing)?[ -]?(in|up|on)|log[ -]?(in|on)|register|registration|(create|my) (an )?account|(continue|join) with (google|apple|microsoft|facebook|github|sso|e-?mail)|single sign|accept\\w*|agree\\w*|consent\\w*|allow all|terms|privacy|polic(y|ies)|conditions|admit\\w*|approve\\w*|^let (them |all |everyone )?in|record\\w*|send|invite\\w*|download\\w*|install\\w*|open (in |the )*(app|desktop)|get (the |our )?app|use (the )?(desktop |mobile )?app|launch|pay(ment)?|buy|purchase|subscri\\w+|upgrade|(free )?trial|delete|remove|end (the )?(meeting|call) for|(start|create|host|schedule) (a |an |new |instant |my )*(meeting|call|room)|new meeting|robot|human|captcha)\\b";
+
+/** The fields assisted setup never types into, by what they are or call themselves. */
+export const PRIVATE_FIELD = 'password|passcode|e-?mail|phone|mobile|code|\\bpin\\b|card|search|message|chat';
+
+/** Any way out of a meeting, for a page whose button the common words miss: a model says we are in, this must be there. */
+export const LEAVE_ANY = '\\b(leave|hang ?up|end call|disconnect|exit (the )?(call|meeting|room))\\b';
+
+export interface ControlRules { forbidden: string; private: string; leave: string }
+export const CONTROL_RULES: ControlRules = { forbidden: FORBIDDEN, private: PRIVATE_FIELD, leave: LEAVE_ANY };
+
+/**
+ * The page's visible controls, numbered, with some of its text – and, given `act`, one of them used: the name typed or a
+ * control pressed, within `rules`. A control is used only while it still is the one the model saw (number and label).
+ * `leave`: the label of a way out, if there is one.
+ */
+export function pageControls(rules: ControlRules, name: string, act: { action: 'name' | 'press'; control: number; label: string } | null): { view: { controls: Array<{ n: number; kind: 'button' | 'field' | 'checkbox'; label: string; set?: true; off?: true }>; text: string }; leave?: string; done?: true; needs?: string } {
+  const short = (text: string | null | undefined): string => (text ?? '').replace(/[‘’]/g, "'").replace(/\s+/g, ' ').trim().slice(0, 80);
+  const matches = (pattern: string, text: string): boolean => new RegExp(pattern, 'i').test(text);
+  const found = [...document.querySelectorAll<HTMLElement>('button, a[href], [role=button], [role=checkbox], [role=switch], [role=radio], input, textarea')]
+    .filter((element) => element.checkVisibility({ visibilityProperty: true }))
+    .flatMap((element) => {
+      const input = element as HTMLInputElement;
+      const type = element.tagName === 'INPUT' ? input.type : '';
+      const kind = type === 'checkbox' || type === 'radio' || /^(checkbox|switch|radio)$/.test(element.getAttribute('role') ?? '') ? 'checkbox' as const
+        : element.tagName === 'TEXTAREA' || /^(text|search|email|tel|password|number|url)$/.test(type) ? 'field' as const
+          : element.tagName !== 'INPUT' || /^(button|submit)$/.test(type) ? 'button' as const : null;
+      if (!kind) return [];
+      const named = (element.getAttribute('aria-labelledby') ?? '').split(' ').map((id) => (id ? document.getElementById(id)?.innerText : '')).join(' ');
+      const label = short(element.getAttribute('aria-label')) || short(named) || short([...input.labels ?? []].map((one) => one.innerText).join(' '))
+        || (kind === 'button' ? short(element.innerText) || short(type ? input.value : '') : short(input.placeholder) || short(element.innerText)) || short(element.getAttribute('title'));
+      return label ? [{ element, kind, label }] : [];
+    })
+    .slice(0, 60);
+  const controls = found.map(({ element, kind, label }, n) => ({
+    n, kind, label,
+    ...(kind === 'field' ? (element as HTMLInputElement).value ? { set: true as const } : {} : kind === 'checkbox' && ((element as HTMLInputElement).checked || element.getAttribute('aria-checked') === 'true') ? { set: true as const } : {}),
+    ...(element.matches(':disabled, [aria-disabled=true]') ? { off: true as const } : {}),
+  }));
+  const view = { controls, text: (document.body.innerText ?? '').replace(/\s+/g, ' ').trim().slice(0, 1500) };
+  const leave = found.find((one) => one.kind === 'button' && matches(rules.leave, one.label))?.label;
+  const out = { view, ...(leave ? { leave } : {}) };
+  if (!act) return out;
+  const chosen = found[act.control];
+  if (!chosen || chosen.label !== act.label) return out; // the page changed meanwhile: it is looked at again
+  const { element, kind, label } = chosen;
+  const input = element as HTMLInputElement;
+  if (act.action === 'name') {
+    const about = `${label} ${input.name ?? ''} ${input.id} ${input.autocomplete ?? ''} ${input.placeholder ?? ''}`;
+    if (kind !== 'field' || !/^(text|)$/.test(element.getAttribute('type') ?? '') || element.tagName !== 'INPUT' || matches(rules.private, about)) return { ...out, needs: label };
+    Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')!.set!.call(input, name); // React sees only the native setter
+    input.dispatchEvent(new Event('input', { bubbles: true }));
+    return { ...out, done: true };
+  }
+  // A link away from this site (or into an app) is never followed, and no file is taken.
+  const link = element.closest('a[href]') as HTMLAnchorElement | null;
+  const away = link && (link.hasAttribute('download') || !/^https?:$/.test(link.protocol) ? link.protocol !== 'javascript:' : link.hostname !== location.hostname && !link.hostname.endsWith(`.${location.hostname}`));
+  if (kind === 'field' || away || matches(rules.forbidden, `${label} ${short(element.getAttribute('title'))} ${kind === 'button' ? short(element.innerText) : ''}`)) return { ...out, needs: label };
+  element.click();
+  return { ...out, done: true };
+}
 
 /**
  * One look at the page, with the next step of joining done on the way: the name, then the button. Once `entered`, what people
@@ -82,15 +162,15 @@ export function lookAtMeeting(words: MeetingWords, robot: string, name: string, 
   }
   const waits = says(words.waiting, text);
   if (waits) return { phase: 'waiting', words: waits };
-  if (leave) return { phase: 'in' };
   const field = [...document.querySelectorAll<HTMLInputElement>(words.name)].find((input) => input.checkVisibility());
+  const joins = buttons.filter((button) => new RegExp(words.enter, 'i').test(label(button)) && button.checkVisibility()) as HTMLElement[];
+  if (leave && !(words.door && (field || joins.length))) return { phase: 'in' };
   if (field && field.value !== name) {
     Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')!.set!.call(field, name); // React sees only the native setter
     field.dispatchEvent(new Event('input', { bubbles: true }));
     return { phase: 'joining' }; // the button wakes up after the name
   }
-  const enter = buttons.find((button) => new RegExp(words.enter, 'i').test(label(button)) && button.checkVisibility() && !button.matches(':disabled, [aria-disabled=true]')) as HTMLElement | undefined;
-  enter?.click();
+  joins.find((button) => !button.matches(':disabled, [aria-disabled=true]'))?.click();
   return { phase: 'joining' };
 }
 
