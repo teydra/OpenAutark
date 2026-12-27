@@ -8,6 +8,7 @@ import { signal } from '@preact/signals';
 import type { CallMember } from '../../shared/model/call.ts';
 import type { ConversationSummary } from '../../shared/model/chat.ts';
 import { DEFAULT_RELAY } from '../../shared/model/relay.ts';
+import { isMeeting } from '../../shared/model/meeting.ts';
 import { chatTitle } from '../lib/chat-face.tsx';
 import { navigate } from '../lib/router.ts';
 import { selfIdentity } from '../lib/self-identity.ts';
@@ -19,14 +20,15 @@ import { startOnce } from '../chat/call/start-turn.ts';
 import { demo, demoSeat, liveInChat, startScoped } from '../calls/call-live-store.ts';
 import { fakeMembers } from '../calls/fake-live.ts';
 
-/** Whether the chat is a room: its meetings have their own screen (a group's or a 1:1's call stays in its chat). */
+/** Whether the chat is a meeting: its meetings have their own screen (a group's or a 1:1's call stays in its chat). */
 export function isRoom(conversationId: string): boolean {
-  return conversationMap.value.get(conversationId)?.settings.room === true;
+  const chat = conversationMap.value.get(conversationId);
+  return !!chat && isMeeting(chat.settings);
 }
 
 /** A meeting's name: the room's own title (a chat's title would put a lone agent's name before it: "Ben · Standup"). */
 export function meetingName(chat: ConversationSummary): string {
-  return (chat.settings.room && chat.title?.trim()) || chatTitle(chat);
+  return (isMeeting(chat.settings) && chat.title?.trim()) || chatTitle(chat);
 }
 
 // The screen, room list and Join all read the same running call, including on a PC without its live state.

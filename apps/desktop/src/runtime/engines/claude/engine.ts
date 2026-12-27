@@ -30,13 +30,9 @@
 // A turn without the hub and without tools (the runtime's helper turns) passes `--no-session-persistence` like the status
 // probe (no transcript on disk); promptArgs gives it no built-in tool (`--tools ''`), so Claude Code's own tools – also those that never prompt – are off.
 //
-// Agent turns ask for summarized thinking (`--thinking-display summarized`, 2.1.303 on) so reasoning can be shown.
-// B-049 F2 (lean.ts): every turn runs with our stable system prompt only (`--system-prompt-file`), no skills/slash commands,
-// no hooks, no CLAUDE.md/auto memory/git workflow text; an agent turn keeps the built-in execution core and the hub's tools
-// upfront, a helper turn no built-in tool (`--json-schema` keeps its answer tool). The live context is the first block of
-// every turn's user message (shared.ts contextText), on a new session as on a resumed one.
-// B-057: fork() reserves a split's forked session; its first turn adds `--resume <parent> --fork-session
-// --session-id <new>` (a pending fork is the one piece of session state a restart loses: that turn then renews).
+// Lean turns (lean.ts): our stable prompt, no project settings, skills, commands or local hooks. Agents have core and hub tools and ask for summarized thinking; helpers have no built-ins.
+// Autark's own live text goes through a host hook (live-hook.ts), quotes in the user message. Without the hook both go there until the CLI reports hook support.
+// B-057: fork() reserves a split's forked session; its first turn adds `--resume <parent> --fork-session --session-id <new>` (a pending fork is the one piece of session state a restart loses: that turn then renews).
 // KI-Runde 17.11.2026 (kept.ts): a helper turn with `keep` – a call's voice – runs in one process kept for the call: the
 // call's start (keepOpen) or its first line starts it (no transcript on disk), each later line with its ref is one more
 // user message there, a ref whose process is gone answers 'conflict', and unload() at the call's end lets it end by itself.
@@ -66,7 +62,8 @@ import { claudeModels, cliModel, rememberWindows } from './models.ts';
 import { ClaudeTries, type TriesHost } from './tries.ts';
 import { ERR, HUB_SERVER, earlierText, sameFolder, declinedError } from '../shared.ts';
 import { ClaudeForks } from './forks.ts';
-import { userContent } from './content.ts';
+import { ownPieces, userContent } from './content.ts';
+import { LiveHook } from './live-hook.ts';
 import { claudeHistory } from './history.ts';
 import { purgeHistories } from './purge.ts';
 import { claudeDown, providerDownMessage } from '../provider-outage.ts';
@@ -121,6 +118,7 @@ const failure = (s: ClaudeStreamParser['state']) => claudeDown(s.assistantError,
 
 export class ClaudeEngine implements Engine {
   readonly id: EngineId = 'claude';
+  canPromoteLive(): boolean { return this.cli?.live() ?? false; }
   readonly caps: EngineCaps = { sessions: true, dynamicTools: false, mcp: true, images: true, rebase: true, structured: true, ownTools: true, fork: true, history: true };
   private readonly deps: ClaudeEngineDeps;
   private readonly files: FileOps;
@@ -223,6 +221,8 @@ export class ClaudeEngine implements Engine {
     // Sicher-Runde 19.11.2026: an agent turn in Secure mode asks the gate (permissions.ts); Trust mode keeps bypassPermissions.
     const security = input.mcp ? secureService(this.deps.security) : undefined;
     const secure = security ? secureTurn(security, { agentId: input.agentId, runId: input.runId }, undefined, (note, summary) => { addAppNote(input.runId, gateNote(note, summary)); }) : input.mcp && this.deps.onPhone ? openTurn() : undefined; // 11.12.2026: a step that waited too, told as an app note (CEO 19.12.2026)
+    const own = agentTurn ? ownPieces(input.system) : [];
+    const live = own.length && cli.live() ? new LiveHook(own) : undefined; // a new one per process: each asks for the text itself
     let ran: Attempt;
     try {
       // The stable prompt only: Claude Code replays a session's first system prompt on resume, and all sessions of an agent share it in the cache.
@@ -241,7 +241,7 @@ export class ClaudeEngine implements Engine {
       if (historyFile) await this.files.writeFile(historyFile, transcript!);
       args.push(...(target ? ['--resume', target.resume, ...(target.fork ? ['--fork-session', '--session-id', target.fork] : [])]
         : [...(historyFile ? ['--resume', historyFile, '--fork-session'] : []), '--session-id', sessionId]));
-      const content = [...rest.map(({ text }) => ({ type: 'text', text })), ...await userContent(this.files, input)];
+      const content = [...rest.map(({ text }) => ({ type: 'text', text })), ...await userContent(this.files, input, live !== undefined)];
       if (bodies) await this.files.mkdir(bodies.dir).catch(() => {});
       const plain = asAgent({ ...this.status.envFor(input.account), ...LEAN_ENV, ...(agentTurn ? AGENT_ENV : {}), ...(bodies ? bodiesEnv(bodies.dir) : {}) }, agentTurn ? input.agentId : undefined); // B-085: its wf writes as the agent; AGENT_ENV: a one-hour cache for an agent's session
       const env = security ? withOwnTemp(plain, this.deps.tempDir) : plain; // 25.11.2026: Secure mode's own temp folder (temp-env.ts)
@@ -250,7 +250,7 @@ export class ClaudeEngine implements Engine {
       const before = input.earlier?.slice(0, input.earlier.length - rest.length); // the rest stands in the first message: the record has it there only
       // The CLI has read the transcript once it names its session (without a readable file it sends no init): it goes then, so a crash leaves none.
       const onEvent = historyFile ? (event: EngineEvent) => { if (event.type === 'session') void this.files.rm(historyFile).catch(() => {}); input.onEvent(event); } : input.onEvent;
-      ran = await this.turns.attempt(exe.command, args, env, { ...input, earlier: before, onEvent }, content, fresh, secure, bodies);
+      ran = await this.turns.attempt(exe.command, args, env, { ...input, earlier: before, onEvent }, content, fresh, secure, bodies, live);
     } finally {
       await bodies?.remove();
       for (const file of temp) await this.files.rm(file).catch(() => {});
@@ -273,6 +273,11 @@ export class ClaudeEngine implements Engine {
     if (ran.started && (agentTurn || resume) && result.session) void this.trust.sealed(input.account, result.session.ref, s.version);
     if (input.outputSchema && s.structured !== undefined) result.structured = s.structured;
     if (s.compacted) result.compacted = true; // B-049 F6: the next turn sends every volatile section again
+    if (live && !live.whole && (s.modelCalls > 0 || (s.done && !s.isError))) { // a wrapper may give only the successful result
+      cli.missedLive(s.version);
+      result.liveMissed = true;
+      this.deps.lifecycle?.('claude missed part or all of the live text', { version: s.version ?? '' });
+    }
     if (input.mcp || input.tools.length || resume) this.ranIn(result.session!.ref, input.cwd); // helper turns keep no session
     if (interrupted || input.signal.aborted) return { ...result, stop: 'interrupted', error: ERR.cancelled() };
     const refused = this.refused(parser);
@@ -289,6 +294,7 @@ export class ClaudeEngine implements Engine {
       if (parser.declined()) return { ...result, session: undefined, stop: 'error', error: declinedError(parser.declinedCategory()) };
       return { ...result, stop: 'error', error: failure(s) };
     }
+    if (own.length && !live) result.liveFallback = true; // this turn may itself have named a capable version
     return result;
   }
 

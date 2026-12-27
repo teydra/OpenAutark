@@ -10,6 +10,7 @@
 import { useState } from 'preact/hooks';
 import { callRecord, callState } from '../../../shared/model/call.ts';
 import type { Message } from '../../../shared/model/chat.ts';
+import { isMeeting } from '../../../shared/model/meeting.ts';
 import { Dialog } from '../../lib/dialog.tsx';
 import { Icon } from '../../lib/ui.tsx';
 import { time } from '../../lib/format.ts';
@@ -43,7 +44,7 @@ export function CallTranscript(props: { messages: Message[] }) {
   const running = state === 'running' && !lost;
   const tap = () => {
     if (!running) setOpen(true);
-    else if (chat?.settings.room) openMeeting(chat.id);
+    else if (chat && isMeeting(chat.settings)) openMeeting(chat.id);
     else inCallOpen.value = call.id;
   };
   return (

@@ -119,6 +119,10 @@ test('Meetings: the rooms the person may come into – not groups, not agents-on
   ];
   assert.deepEqual(roomList(list, { query: '', title: (one) => one.id }).map((one) => one.id), ['ch_mine', 'ch_room', 'ch_company']);
   assert.deepEqual(roomList(list, { query: 'MINE', title: (one) => one.id }).map((one) => one.id), ['ch_mine']);
+  const invited = chat('ch_invited', ['ag_alex'], { settings: { meeting: 'restricted' } });
+  const uninvited = without('ch_uninvited', ['ag_alex'], { settings: { meeting: 'restricted' } });
+  assert.deepEqual(roomList([invited, uninvited], { query: '', title: (one) => one.id }).map((one) => one.id), ['ch_invited'], 'an invite-only meeting is offered to the invited only');
+  assert.deepEqual(notCalledYet([invited], [], { title: (one) => one.id }), [], 'and it is a meeting, not a group to call from');
 });
 
 test('one Join for a running meeting; its history returns after it ends', () => {

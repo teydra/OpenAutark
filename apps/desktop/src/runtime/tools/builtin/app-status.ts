@@ -1,5 +1,5 @@
 // app.status: the live state of this app (first run, spaces, agents per space, accounts, usable strong models, the
-// models that answer decisions now, cost mode, linked PCs, phones) as the
+// models that answer decisions now, cost mode, linked PCs, phones, whether a live call can start) as the
 // '## App status (live)' text, so an agent can check what is connected
 // on demand. G1 (01.11.2026): named setup.status before – the name matched "einrichten" and a Codex Manager called it
 // first and took the request as configuring the app. No turn carries these facts (E1); this tool is where they are.
@@ -14,7 +14,7 @@ import { defineTool, internal } from './util.ts';
 
 const appStatus = defineTool<Record<string, never>>({
   name: 'app.status',
-  description: "Shows this app's state in one call: agents, accounts, models, linked PCs and phones. devices.list, models.list and spaces.list hold the detail.",
+  description: "Shows this app's state in one call: agents, accounts, models, linked PCs, phones, and whether a live call can start. devices.list, models.list and spaces.list hold the detail.",
   inputSchema: { type: 'object', properties: {}, additionalProperties: false },
   category: 'read',
   needs: {},

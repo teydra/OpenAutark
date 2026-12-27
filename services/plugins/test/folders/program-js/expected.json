@@ -1,0 +1,13 @@
+{
+  "shows": "plugin.js is a program as plugin.ts is, beside a page.",
+  "name": "garden",
+  "read": {
+    "title": "Garden",
+    "dashboard": true,
+    "program": true,
+    "internet": true
+  },
+  "files": 3,
+  "bytes": 100,
+  "hash": "b494f1bfb23b27b583cef69026042c09aa79ebec88c73e2670400a9a1545f5ff"
+}

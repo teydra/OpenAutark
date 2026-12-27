@@ -319,7 +319,7 @@ test('My ID in the profile menu', { timeout: 600_000 }, async (t) => {
     assert.equal(await page.evaluate(() => navigator.clipboard.readText()), grouped(MINE));
 
     // Every way out: the code itself, Back, Escape.
-    const closed = async () => { await item(/^Settings/).waitFor({ timeout: 5000 }); await page.getByRole('img', { name: 'QR code of My ID' }).waitFor({ state: 'detached', timeout: 5000 }); };
+    const closed = async () => { await button('Add a company').waitFor({ timeout: 5000 }); await page.getByRole('img', { name: 'QR code of My ID' }).waitFor({ state: 'detached', timeout: 5000 }); };
     await button('Close the QR code').click();
     await closed();
     await small.click();
@@ -431,7 +431,7 @@ test('My ID in the profile menu', { timeout: 600_000 }, async (t) => {
     await button('Back').click();
     await page.getByRole('group', { name: 'My devices' }).waitFor({ timeout: 5000 });
     await button('Back').click();
-    await item(/^Settings/).waitFor({ timeout: 5000 });
+    await button('Add a company').waitFor({ timeout: 5000 });
     assert.deepEqual(errors, []);
   });
 
@@ -732,7 +732,7 @@ test('My ID in the profile menu', { timeout: 600_000 }, async (t) => {
     await put({ ...inOne(), joining: undefined });
     await page.getByRole('group', { name: 'My devices' }).waitFor({ timeout: 5000 });
     await page.keyboard.press('Escape');
-    await item(/^Settings/).waitFor({ timeout: 5000 });
+    await button('Add a company').waitFor({ timeout: 5000 });
     assert.equal((await calls('cancel')).length, 1, 'nothing was ended on the way');
     assert.deepEqual(errors, []);
   });
@@ -862,7 +862,7 @@ test('My ID in the profile menu', { timeout: 600_000 }, async (t) => {
     await put({ asking: asks({ until: AT + 340_000 }) });
     await item(/A new PC wants to join/).click();
     await page.evaluate(() => { const no = [...document.querySelectorAll('.popover button')].find((one) => one.textContent === 'Decline'); no.click(); no.click(); });
-    await item(/^Settings/).waitFor({ timeout: 5000 });
+    await button('Add a company').waitFor({ timeout: 5000 });
     assert.equal((await calls('decline')).length, 1);
     assert.equal(await item(/wants to join/).count(), 0, 'gone');
     assert.deepEqual(errors, []);

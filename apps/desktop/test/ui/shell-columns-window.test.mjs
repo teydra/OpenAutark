@@ -249,6 +249,8 @@ test('persistent desktop columns and real browser pane tabs', { timeout: 180_000
   await palette.waitFor();
   // the page tells the main process, which hides the view: wait for it
   await wait(async () => (await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].contentView.children.filter((view) => view.constructor.name === 'WebContentsView' && view.getVisible()).length)) === 0, 'the browser hides behind the palette');
+  // Escape closes a panel only while the keyboard is in it (lib/panel.tsx), so search has it first.
+  await wait(() => page.evaluate(() => Boolean(document.activeElement?.closest('.palette'))), 'search has the keyboard');
   await page.keyboard.press('Escape');
   await palette.waitFor({ state: 'detached' });
   await page.emulateMedia({ colorScheme: 'dark' });

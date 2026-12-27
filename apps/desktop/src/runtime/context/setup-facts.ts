@@ -23,11 +23,12 @@ import { factsTable, specialistKinds } from '../routing/model-facts.ts';
 import { availableEntries, modelAccess } from '../routing/pool.ts';
 import { RunRepo } from '../store/runs.ts';
 import { cleanLabel, holdState } from '../accounts/plan-hold.ts'; // B-080
+import { liveCallNow } from '../calls/voice/wiring.ts';
 import { profileZone } from './time.ts';
 
 export const APP_STATUS_HEADER = '## App status (live)';
 /** Hard cap of the rendered section (header included). */
-export const SETUP_CAP = 1650;
+export const SETUP_CAP = 1800;
 
 export interface SetupFacts {
   onboarding?: { completed: boolean };
@@ -42,6 +43,8 @@ export interface SetupFacts {
   linkedPcs?: Array<{ name: string; online: boolean }>;
   /** B-078 (D5): access is the accepted rows – `bind` only when browsers reach this PC beyond itself (lan, tailscale). */
   phones?: { bind?: string; paired: number };
+  /** Whether a live call can start now, and why not (calls/voice/wiring.ts). */
+  live?: { ready: boolean; why?: string };
 }
 
 /** An account label without e-mail addresses (accounts/plan-hold.ts); also context/environment.ts, accounts/relogin.ts, the accounts tools. */
@@ -111,13 +114,13 @@ const RECENT_MODEL_RUNS = 512;
  * cost per task and per solved task per test, how a turn on each is paid, our note and the sources' credits (routing/model-facts.ts factsTable); ''
  * when the catalog cannot be read or nothing is connected. Recent use decides which of them stand in it (RECENT_MODEL_RUNS).
  */
-export function modelsTable(services: RuntimeServices): string {
+export function modelsTable(services: RuntimeServices, details?: string[]): string {
   return quiet(() => {
     const { autoFor } = modelAccess(services); // what Auto may pick: a key kept to images is no work model here (pool.ts)
     const out = quiet(() => defaultPolicy(services)?.avoid, undefined) ?? []; // what the company excludes is no choice for a part either
     const entries = availableEntries(services.catalog.list().filter((model) => !specialistKinds(model) && !excludes(out, model)), autoFor);
     const recent = quiet(() => new RunRepo(services.db).recentModelCounts(RECENT_MODEL_RUNS), []);
-    return factsTable(entries, recent, quiet(() => services.settings.get().routing.notes, undefined));
+    return factsTable(entries, recent, quiet(() => services.settings.get().routing.notes, undefined), details);
   }, '');
 }
 
@@ -171,6 +174,7 @@ export function collectSetupFacts(services: RuntimeServices): SetupFacts {
     if (settings.pwa?.bind && settings.pwa.bind !== 'localhost') phones.bind = settings.pwa.bind;
     return phones;
   });
+  read('live', () => liveCallNow(services));
   return facts;
 }
 
@@ -232,6 +236,7 @@ function lines(facts: SetupFacts): string[] {
     const phones = facts.phones;
     add(100, `Paired phones/browsers: ${phones.paired}${phones.bind ? ` · browsers reach this PC over ${phones.bind}` : ''}`);
   }
+  if (facts.live) add(150, `Live call: ${facts.live.ready ? 'can start now' : `cannot start now${facts.live.why ? ` – ${facts.live.why}` : ''}`}`);
   return out;
 }
 

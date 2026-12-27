@@ -16,7 +16,7 @@ import { HUMAN_ID } from '../../../shared/ids.ts';
 import type { CallRecord } from '../../../shared/model/call.ts';
 import type { CallLiveHub, CallLiveState, CallRole, CallScope } from '../../../shared/model/call-live.ts';
 import type { RuntimeServices } from '../../contracts.ts';
-import { activeAgents, callsChat, isRoomChat, systemLead, voiceLead } from './calls-chat.ts';
+import { activeAgents, callsChat, isMeetingChat, systemLead, voiceLead } from './calls-chat.ts';
 
 type Services = Pick<RuntimeServices, 'db' | 'chats' | 'org' | 'clock'>;
 
@@ -61,7 +61,7 @@ export function startPlace(services: Services, requested: string, scope: CallSco
  * agent that rang, everyone else listens. `lead` is whose voice the call speaks with.
  */
 export function openingSeats(services: Pick<RuntimeServices, 'chats' | 'org'>, conversationId: string, record: Pick<CallRecord, 'ring' | 'agents' | 'present'> | undefined, ids: readonly string[]): { lead: string; ins: string[] } {
-  const room = isRoomChat(services, conversationId);
+  const room = isMeetingChat(services, conversationId);
   const kept = record?.present?.filter((id) => ids.includes(id));
   const caller = record?.ring?.by;
   const lead = kept?.[0] ?? (kept && !room ? '' : voiceLead(services, conversationId, ids, caller) ?? '');
@@ -77,7 +77,7 @@ export function openingSeats(services: Pick<RuntimeServices, 'chats' | 'org'>, c
  */
 export function lateSeat(services: Pick<RuntimeServices, 'chats'>, state: Pick<CallLiveState, 'conversationId' | 'scope' | 'lead'>): { role: CallRole; lead: boolean } {
   if (state.scope === 'pick') return { role: 'out', lead: false };
-  if (isRoomChat(services, state.conversationId)) return { role: 'listening', lead: !state.lead };
+  if (isMeetingChat(services, state.conversationId)) return { role: 'listening', lead: !state.lead };
   return state.lead ? { role: 'listening', lead: false } : { role: 'in', lead: true };
 }
 
@@ -90,7 +90,7 @@ export function leadAfter(services: Pick<RuntimeServices, 'chats'>, state: Pick<
   if (next) return { lead: next, comesIn: false };
   const listening = ids.filter((id) => state.agents.some((agent) => agent.agentId === id && agent.role === 'listening'));
   const lead = voiceLead(services, state.conversationId, listening) ?? '';
-  return { lead, comesIn: lead !== '' && !isRoomChat(services, state.conversationId) };
+  return { lead, comesIn: lead !== '' && !isMeetingChat(services, state.conversationId) };
 }
 
 /** After an answered ring: the ringing agent leads, it and the agents of its ring are in. */
