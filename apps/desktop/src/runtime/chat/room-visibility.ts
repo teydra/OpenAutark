@@ -72,7 +72,7 @@ export function roomVisibility(s: RuntimeServices, chat: Conversation, actor: st
     kind: 'text', body: 'This meeting is now visible to the whole company. ' + (entry === 'ask' ? 'Joining still requires approval.' : 'People can join directly.'),
     attachments: [], mentions: [], priority: 'normal', state: 'final', silent: false, meta: { chatRef: chat.chatRef }, createdAt: now,
   };
-  new MessageRepo(db).insert(notice);
+  if (!new MessageRepo(db).insert(notice)) throw new WorkforceError('conflict', 'Could not notify this meeting.');
   db.afterCommit(() => s.bus.emit('conversation.upserted', s.chats.summary(id)));
   db.afterCommit(() => s.bus.emit('message.created', notice));
   return { state: 'company' };

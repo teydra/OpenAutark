@@ -87,6 +87,23 @@ test('a person can share their own empty meeting without losing approval', async
   assert.equal((r.services as RuntimeServices).chats.get(room.id)?.settings.roomEntry, 'ask');
 });
 
+test('a failed notice rolls the audience change back before any member sees it', async t => {
+  const r = setup();
+  t.after(() => r.cleanup());
+  const s = r.services as RuntimeServices;
+  const stop = keepEveryoneIn(s);
+  t.after(stop);
+  const jo = await r.join('Jo');
+  const c = await create(r.owner);
+  const { revision } = await c.check();
+  s.db.run('CREATE TEMP TRIGGER no_notice BEFORE INSERT ON messages BEGIN SELECT RAISE(IGNORE); END');
+  await assert.rejects(c.publish(revision));
+  assert.equal(s.chats.get(c.id)?.settings.meeting, 'restricted');
+  assert.equal(s.chats.get(c.id)?.lastSeq, 0);
+  assert.equal(s.chats.messages(c.id).length, 0);
+  await assert.rejects(jo.client.call('chats.get', { id: c.id }));
+});
+
 test('a call during review blocks publication both while running and after hang-up', async t => {
   const r = setup();
   t.after(() => r.cleanup());

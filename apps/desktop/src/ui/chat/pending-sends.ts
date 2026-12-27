@@ -386,8 +386,7 @@ const preparing = new Map<string, Promise<void>>();
 /** Shows the line at once, keeps it and gives it to the PC; true once a PC has confirmed it. */
 export async function queueLine(entry: OutboxLine, kept?: () => void): Promise<boolean> {
   if (!valid(entry) || !here(entry)) return false;
-  const roomPublished = audienceOf(entry, conversations.peek());
-  const line = roomPublished ? { ...entry, roomPublished } : entry, scope = draftScope(), key = lineKey(line);
+  const line = entry, scope = draftScope(), key = lineKey(line);
   if (waiting.has(key)) return false;
   const taken: string[] = [];
   outcomes.set(key, 'waiting');

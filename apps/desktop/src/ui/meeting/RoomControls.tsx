@@ -1,5 +1,5 @@
 // Joining and finding colleagues are separate decisions from who can see this meeting.
-// Owns: the owner's room settings. Never: grants entry, changes guest access or consents to speech processing.
+// Owns: the owner's room settings and the meeting creator's visibility row. Never: grants entry, changes guest access or consents to speech processing.
 
 import { useState } from 'preact/hooks';
 import type { ConversationSummary } from '../../shared/model/chat.ts';
@@ -24,7 +24,7 @@ function editable(chat: ConversationSummary): boolean {
 
 export function RoomControls({ chat }: { chat: ConversationSummary }) {
   const [saving, setSaving] = useState(false);
-  if (!editable(chat)) return null;
+  if (!editable(chat)) return <RoomVisibility conversationId={chat.id} />;
   const save = async (settings: { roomEntry: RoomEntry } | { roomMatching: boolean }) => {
     if (saving || !editable(chat)) return;
     setSaving(true);

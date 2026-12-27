@@ -29,6 +29,8 @@ Object.assign(rpc, {
   },
 });
 const { conversations } = await import('../../../src/ui/lib/store.ts');
+const { sendDraft } = await import('../../../src/ui/chat/composer/send.ts');
+const { updateDraft } = await import('../../../src/ui/chat/composer/draft.ts');
 const { queueLine, startChatOutbox } = await import('../../../src/ui/chat/pending-sends.ts');
 const { loadSession, resetSessionLink } = await import('../../../src/ui/lib/session.ts');
 const owner = () => loadSession(async () => ({ kind: 'owner', chatRefs: true, capabilities: [], secure: true, allowedMethods: [] }));
@@ -41,17 +43,22 @@ test('same id and reference, different audience: preserve offline drafts for exp
   const held = make('msg_0000000000queued1', 'offline');
   const slot = (line: OutboxLine) => lineSlot(line.conversationId, line.id);
   disk.set(slot(reloaded), reloaded);
-  await showChats('reload', 'offline');
+  await showChats('reload', 'offline', 'slow');
+  const delayed = make('msg_0000000000taking1', 'slow');
+  // A Send tapped before dictation finished: dispatch will happen AFTER the audience changed.
+  const tap = { conversationId: 'slow', ...binding('slow'), id: delayed.id, body: delayed.body, level: 'normal' as const, mentions: () => [] };
   await owner();
   startChatOutbox();
   assert.equal(await queueLine(held), false);
   assert.ok(disk.has(slot(held)));
   resetSessionLink();
-  conversations.value = conversations.peek().map(chat => ({ ...chat, settings: { room: true, roomPublished: 'company-token' } }));
+  conversations.value = conversations.peek().map(chat => ({ ...chat, settings: { room: true as const, roomPublished: 'company-token' } }));
   rpc.status.value = 'open';
   for (const open of openers) open();
   await owner();
-  for (const line of [held, reloaded]) {
+  updateDraft('slow', { text: delayed.body });
+  assert.equal(await sendDraft(tap), false);
+  for (const line of [held, reloaded, delayed]) {
     const saved = () => disk.get(slot(line)) as OutboxLine | undefined;
     for (let n = 0; n < 200 && !saved()?.review; n++) await new Promise(resolve => setTimeout(resolve, 5));
     assert.equal(saved()?.refused, AUDIENCE_CHANGED);
@@ -61,6 +68,10 @@ test('same id and reference, different audience: preserve offline drafts for exp
   }
   assert.deepEqual(sent, []);
   const fresh = make('msg_0000000000public1', 'offline');
-  assert.equal(await queueLine(fresh), true);
+  updateDraft('offline', { text: fresh.body });
+  assert.equal(await sendDraft({
+    conversationId: 'offline', ...binding('offline'), id: fresh.id, body: fresh.body, level: 'normal', mentions: () => [],
+    roomPublished: 'company-token',
+  }), true);
   assert.deepEqual(sent.map(p => [p.clientId, p.roomPublished]), [[fresh.id, 'company-token']]);
 });

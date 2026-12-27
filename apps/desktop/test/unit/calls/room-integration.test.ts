@@ -107,6 +107,14 @@ test('a Company Room offer is private, not membership or a call; declining it st
   assert.ok(!JSON.stringify(h.f.chats.messages(target.conversationId)).includes(WORDS));
 
   await h.reply(ben, 'decline');
+  h.f.clock.advance(61_000);
+  roomSpeech(s, speech, async (_s, _text, candidates) => {
+    choices.push(candidates.map(c => c.id));
+    return ['user:' + ben.user]; // stale or invalid answer
+  });
+  await flushRoomSpeech(s, target.callId);
+  assert.equal(choices.length, 2);
+  assert.ok(!choices[1].includes('user:' + ben.user), 'do not ask the same recipient twice');
   assert.equal((await h.view(ben)).offer, undefined);
   assert.deepEqual(h.inCall(), [speech.personId]);
   assert.equal((await h.start(ben)).callId, target.callId);

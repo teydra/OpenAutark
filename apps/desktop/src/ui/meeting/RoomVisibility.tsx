@@ -6,16 +6,19 @@ import { HUMAN_ID } from '../../shared/ids.ts';
 import { isRestricted } from '../../shared/model/meeting.ts';
 import type { RoomVisibilityPreview } from '../../shared/model/room-visibility.ts';
 import { rpc } from '../lib/rpc.ts';
-import { can } from '../lib/session.ts';
+import { can, session } from '../lib/session.ts';
 import { conversationMap } from '../lib/store.ts';
-import { ActionButton, Row } from '../settings/controls.tsx';
+import { ActionButton, Group, Row } from '../settings/controls.tsx';
 
 export function RoomVisibility({ conversationId }: { conversationId: string }) {
   const chat = conversationMap.value.get(conversationId);
-  if (!chat?.chatRef || !isRestricted(chat.settings) || chat.createdBy !== HUMAN_ID || !can('chats.roomVisibility')
+  if (!session.value?.secure || !chat?.chatRef || chat.readOnly || chat.archivedAt !== undefined || chat.settings.temporary
+    || chat.settings.source || chat.settings.direct || !isRestricted(chat.settings) || chat.createdBy !== HUMAN_ID || !can('chats.roomVisibility')
     || !chat.members.some(m => m.memberId === HUMAN_ID && m.role === 'owner' && m.leftAt === undefined)) return null;
-  if (chat.lastSeq > 0) return <Row label="Visible to" hint="Invited members only. This meeting has history, so it stays private." />;
-  return <Review key={chat.chatRef} id={chat.id} chatRef={chat.chatRef} />;
+  const row = chat.lastSeq > 0
+    ? <Row label="Visible to" hint="Invited members only. This meeting has history, so it stays private." />
+    : <Review key={chat.chatRef} id={chat.id} chatRef={chat.chatRef} />;
+  return session.value.kind === 'person' ? <Group title="Meeting access">{row}</Group> : row;
 }
 
 function Review({ id, chatRef }: { id: string; chatRef: string }) {

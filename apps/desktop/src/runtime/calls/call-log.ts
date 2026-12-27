@@ -99,9 +99,9 @@ export class CallLog {
     if (callId && this.gone.has(callId, device.key)) return callId; // it went out of the call (taken over, left); this late line joins it
     const s = this.s;
     if (!s.chats.get(conversationId)) throw new WorkforceError('not_found', 'Chat not found.', { details: { conversationId } });
-    admit(s, conversationId);
     const running = (callId && isRunning(s, conversationId, callId) ? callId : runningCall(s, conversationId, this.listed, this.calls.values()));
     if (running) return this.attach(conversationId, running, device, { signal, ...(how.handoff !== undefined ? { handoff: how.handoff } : {}) }).callId;
+    admit(s, conversationId);
     const now = s.clock.now(), id = syncedId(s.db, 'call', now), text = `Call from ${device.name}`;
     const pc = thisPc(s);
     const record: CallRecord = { id, participant: `device:${device.key}`, name: device.name, ...(pc ? { pc } : {}), ...(device.signs ? { signs: this.who(device.key) } : {}), ...(device.stay ? { stays: { [this.who(device.key)]: device.stay } } : {}), ...personHere(s), ...(device.personId ? { personId: device.personId } : {}), startedAt: now, lines: [] };
@@ -113,10 +113,10 @@ export class CallLog {
 
   /** This device comes into the call as call-attach.ts decides (answer, take or join); `there`: a ring is answered only on the PC that rang. */
   attach(conversationId: string, callId: string, device: CallDevice, options: { signal?: AbortSignal; handoff?: boolean; there?: boolean } = {}): Attached {
-    admit(this.s, conversationId);
     const { record, state } = this.row(conversationId, callId);
     if (this.ended(callId, record, device.stay)) throw new WorkforceError('conflict', 'This device hung up already.', { details: { callId } }); // a Join that comes late
     if (state === 'running') requireRoom(this.s, conversationId, callId, record, device.personId);
+    admit(this.s, conversationId);
     if (options.there) refuseElsewhere(this.s, record, state, callId, device);
     const kind = askedKind(attachOrRefuse(record, state, device, callId), options.handoff), past = earlierStay(this.s, record, device);
     const joined = kind === 'join' ? this.joinDevice(conversationId, callId, device, options.signal, options.handoff === true) : undefined;
@@ -190,7 +190,6 @@ export class CallLog {
     const call = this.calls.get(callId);
     return call ? this.who(call.holder.device.key) : undefined;
   }
-
   /** The call's record (open here or in the chat), else undefined. */
   record(conversationId: string, callId: string): CallRecord | undefined { const row = this.message(conversationId, callId); return row ? callRecord(row) : undefined; }
   /** 7.1.16: the sound of the device's person is on another device of theirs (soundOnOther), so this one opens no microphone. */
@@ -318,7 +317,6 @@ export class CallLog {
     if (!row || !record || row.conversationId !== conversationId) throw new WorkforceError('not_found', 'Call not found.', { details: { callId } });
     return { row, record, state: pcLeft(this.s, record.pc) ? 'ended' : callState(record, this.s.clock.now()) }; // also a late tap on the old ring
   }
-
   /** A device of this PC in a call, so not lost (any more): its connection closing makes it leave – after the grace of call-members.ts. */
   private member = (callId: string, device: CallDevice, signal?: AbortSignal): Member =>
     (this.lost.drop(callId, device.key), legOf(device, signal, () => { try { this.end(callId, device.key, true); } catch { /* it is out already */ } }, this.timers));
