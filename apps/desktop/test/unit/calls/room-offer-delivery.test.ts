@@ -10,7 +10,7 @@ import { flushRoomSpeech, roomSpeech } from '../../../src/runtime/calls/topics/o
 import { hasAgentOffer, replyRoomAgent } from '../../../src/runtime/calls/topics/room.ts';
 import { createCalls, stopCalls } from '../../../src/runtime/calls/wiring.ts';
 import { DevicesRepo } from '../../../src/runtime/devices/repo.ts';
-import { createNumbers } from '../../../src/runtime/numbers/index.ts';
+import { createNumbers, giveUser } from '../../../src/runtime/numbers/index.ts';
 import { register as calls } from '../../../src/runtime/rpc/handlers/calls.ts';
 import { AgentRepo } from '../../../src/runtime/store/agents.ts';
 import { agent } from '../chat/harness.ts';
@@ -50,6 +50,7 @@ async function meeting(t: TestContext, count = 3) {
       return selected;
     });
     await flushRoomSpeech(s, callId);
+    assert.equal(rounds.length, 1, 'one match per speech window');
     const [offered] = rounds;
     assert.ok(offered, 'matching should still run');
     for (const id of selected) assert.ok(offered.includes(id), 'eligible: ' + id);
@@ -122,4 +123,22 @@ test('24 idle agents cannot exhaust an all-day meeting; timeout backs off withou
   assert.ok(choices.includes(h.ids[0]));
   assert.ok(!choices.includes(h.ids[23]));
   assert.equal(h.read().length, 1);
+});
+
+test('one bounded match includes a person from the first window and rotates through all eligible agents', async t => {
+  const h = await meeting(t, 130);
+  const { db } = h.s;
+  db.run(`INSERT INTO people (id, name, title, status, scopes, created_at, updated_at)
+          VALUES ('per_ben000001', 'Ben', 'Engineer', 'active', '{"spaces":"all","role":"ceo"}', 0, 0)`);
+  const ben = 'user:' + giveUser(db, 'per_ben000001', 'human', h.clock.now());
+  const considered = new Set<string>();
+  for (let i = 0; i < 3; i++) {
+    const choices = await h.discuss();
+    assert.equal(choices.length, 64);
+    assert.equal(new Set(choices).size, 64);
+    assert.ok(choices.includes(ben));
+    for (const id of choices) considered.add(id);
+    h.clock.advance(61_000);
+  }
+  for (const id of h.ids) assert.ok(considered.has(id), 'never considered: ' + id);
 });

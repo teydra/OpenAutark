@@ -12,6 +12,7 @@ import { matchRoom } from './match.ts';
 const WINDOW = 12_000;
 const INTERVAL = 60_000;
 const LIMIT = 24;
+const SHORTLIST = 64;
 const RETRY = 5 * INTERVAL;
 const REASON = 'The discussion matches your area of work. Would you like to join?';
 interface Batch {
@@ -21,6 +22,7 @@ interface Batch {
   retry: Map<string, number>;
   until: Map<string, number>;
   next: number;
+  cursor: { agent: number; person: number };
   match: typeof matchRoom;
   timer?: ReturnType<typeof setTimeout>;
   active?: AbortController;
@@ -34,7 +36,8 @@ export function stopOffers(s: object, call: string, ended = true): void {
   // A paused room discards every word and outstanding offer, but not who already got one.
   if (ended) batches.get(s)?.delete(call);
   else batches.get(s)?.set(call, {
-    seen: batch.seen, retry: batch.retry, next: batch.next, lines: [], pending: new Map(), until: new Map(), match: matchRoom,
+    seen: batch.seen, retry: batch.retry, next: batch.next, cursor: batch.cursor,
+    lines: [], pending: new Map(), until: new Map(), match: matchRoom,
   });
   for (const { cancel } of batch.pending.values()) cancel.abort();
   clearTimeout(batch.timer);
@@ -79,6 +82,7 @@ export function roomSpeech(s: RuntimeServices, line: RoomSpeech, match = matchRo
   batches.set(s, rooms);
   const batch: Batch = rooms.get(room.call) ?? {
     lines: [], seen: new Set(), until: new Map(), pending: new Map(), retry: new Map(), next: 0, match,
+    cursor: { agent: 0, person: 0 },
   };
   const now = s.clock.now();
   if (batch.active || batch.next > now) return;
@@ -91,6 +95,25 @@ export function roomSpeech(s: RuntimeServices, line: RoomSpeech, match = matchRo
   batch.lines.push({ ...line, text });
   if (batch.lines.length > 12) batch.lines.shift();
   batch.timer ??= setTimeout(() => { void flushRoomSpeech(s, room.call); }, WINDOW);
+}
+
+// The roster lists agents first. Rotate each kind independently, giving any
+// unused half of the single prompt to the other kind. Keep no roster between turns.
+function shortlist(batch: Batch, eligible: Current['roster']): Current['roster'] {
+  if (eligible.length <= SHORTLIST) return eligible;
+  const agents = eligible.filter(c => c.kind === 'agent');
+  const people = eligible.filter(c => c.kind === 'person');
+  const choices: Current['roster'] = [];
+  function take(kind: 'agent' | 'person', pool: Current['roster'], slots: number) {
+    if (!pool.length) return;
+    const start = batch.cursor[kind];
+    for (let i = 0; i < slots; i++) choices.push(pool[(start + i) % pool.length]);
+    batch.cursor[kind] = (start + slots) % pool.length;
+  }
+  const humanSlots = Math.min(people.length, Math.max(SHORTLIST / 2, SHORTLIST - agents.length));
+  take('person', people, humanSlots);
+  take('agent', agents, SHORTLIST - humanSlots);
+  return choices;
 }
 
 export async function flushRoomSpeech(s: RuntimeServices, call: string): Promise<void> {
@@ -106,11 +129,12 @@ export async function flushRoomSpeech(s: RuntimeServices, call: string): Promise
     const valid = lines.filter(line => speaking(room, line));
     const words = valid.map(line => line.text).join('\n').slice(-1800);
     if (words.length < 20) return;
-    const choices = room.roster.filter(c => {
+    const eligible = room.roster.filter(c => {
       const k = key(c.kind, c.id);
       return !room.inside(c.kind, c.id) && !batch.seen.has(k) && !batch.pending.has(k) && !batch.retry.has(k);
     });
-    if (!choices.length) return;
+    if (!eligible.length) return;
+    const choices = shortlist(batch, eligible);
     const signal = AbortSignal.any([active.signal, ...valid.flatMap(line => line.signal ? [line.signal] : [])]);
     batch.next = s.clock.now() + INTERVAL;
     const ids = await batch.match(s, words, choices, signal);

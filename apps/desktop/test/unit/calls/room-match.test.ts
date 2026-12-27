@@ -62,6 +62,35 @@ test('one tool-free, low effort helper sees bounded data, no IDs, private contex
   assert.ok(!JSON.stringify({ infos, warnings }).includes(hostile));
 });
 
+test('a reserved plan resets first but only the routed second Luna plan can dispatch', async (t) => {
+  const { ask, fake, runs, accounts, catalog } = await fixture(t);
+  const plan = accounts.get('acc_codex')!;
+  const weekly = (usedPercent: number, days: number) => ({
+    readAt: T0, windows: [{ name: 'weekly', windowMinutes: 10080, usedPercent, resetsAt: T0 + days * 86_400_000 }],
+  });
+  const second = { ...plan, id: 'acc_second', limits: weekly(20, 4) };
+  accounts.upsert({ ...plan, limits: weekly(90, 1) }, false);
+  accounts.upsert(second, false);
+  await catalog.refresh({ force: true });
+  assert.deepEqual(accounts.candidates('codex').map(({ id }) => id), [plan.id, second.id]);
+  fake.reply = (input) => {
+    input.beforeDispatch?.();
+    return done([2]);
+  };
+  assert.deepEqual(await ask(), ['hidden-b']);
+  // During setup the first plan recovers but the routed one loses its reserve. No substitution.
+  fake.reply = (input) => {
+    accounts.upsert({ ...plan, limits: weekly(20, 1) }, false);
+    accounts.upsert({ ...second, limits: weekly(90, 4) }, false);
+    input.beforeDispatch?.();
+    return done([2]);
+  };
+  assert.deepEqual(await ask(), []);
+  assert.deepEqual(runs.map(({ model, account }) => [model, account.id]), [
+    ['gpt-6-luna', second.id], ['gpt-6-luna', second.id],
+  ]);
+});
+
 test('auto selects Haiku on the Claude plan alone; no silent substitution for a missing Decisions pin', async (t) => {
   const { ask, runs, accounts, settings } = await fixture(t);
   accounts.remove('acc_codex');

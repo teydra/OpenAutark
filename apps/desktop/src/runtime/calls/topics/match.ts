@@ -11,6 +11,7 @@ import { isStale, QUIET_MS, STALE_MS } from '../../accounts/monitor.ts';
 import type { RuntimeServices } from '../../contracts.ts';
 import { createEngineRunner } from '../../decision/engine-runner.ts';
 import { HELPER_MIN_HEADROOM } from '../../routing/helper-default.ts';
+import { runnableAccounts } from '../../routing/pool.ts';
 
 const SYSTEM = `Classify a meeting topic. Return only {"matches":[]} or put one or two distinct colleague numbers in that array, best match first.
 Prefer none. Choose only colleagues whose specific expertise is directly needed for the concrete work under discussion now. A second must add different, necessary expertise.
@@ -39,6 +40,7 @@ function roomHelper(model: ModelInfo): boolean {
 function oneTurn(s: RuntimeServices, signal: AbortSignal) {
   const { accounts, clock, catalog, paths, engines } = s;
   let chosen: ModelInfo | undefined;
+  let routedId: string | undefined;
   return createEngineRunner({
     clock, paths, engines,
     // The runner looks up the model again after awaiting the route. Use only the validated entry.
@@ -52,6 +54,7 @@ function oneTurn(s: RuntimeServices, signal: AbortSignal) {
         const by = chosenFor(s.settings.get().routing, 'decision') ? 'pin' : 'rules';
         if (!chosen || chosen.engine !== route.engine || !roomHelper(chosen)
           || route.by !== by || (route.effort !== 'low' && route.effort !== 'none')) throw new Error('Not a room helper');
+        routedId = route.accountId;
         return route;
       },
     },
@@ -59,8 +62,11 @@ function oneTurn(s: RuntimeServices, signal: AbortSignal) {
       list: () => accounts.list(),
       get(id) {
         const account = accounts.get(id);
-        if (!chosen || signal.aborted || !account || account.provider !== chosen.provider || !plan(account, clock.now(), chosen.model)
-          || accounts.candidates(chosen.engine)[0]?.id !== id) throw new Error('No active plan for room topics');
+        // A plan below the helper reserve can rank first by reset time. Recheck membership, not rank.
+        if (!chosen || signal.aborted || id !== routedId || !account || account.id !== id || account.provider !== chosen.provider
+          || !plan(account, clock.now(), chosen.model) || !runnableAccounts(s, chosen).some((candidate) => candidate.id === id)) {
+          throw new Error('No active plan for room topics');
+        }
         return account;
       },
       markLimited: (...args) => accounts.markLimited(...args),
