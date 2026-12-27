@@ -23,11 +23,13 @@ function hidden(t: { after(fn: () => void): void }) {
       const ran: string[] = [];
       made.push({ extra: options.webPreferences.additionalArguments, on, ran, check: () => false });
       this.webContents = {
-        on: (name: string, handler: Handler) => { on[name] = handler; }, setAudioMuted: () => undefined, setWindowOpenHandler: () => undefined,
+        on: (name: string, handler: Handler) => { on[name] = handler; }, once: (name: string, handler: Handler) => { on[name] = handler; },
+        setAudioMuted: () => undefined, setWindowOpenHandler: () => undefined,
         mainFrame: { executeJavaScript: async (code: string) => { ran.push(code); return code.includes('function lookAtMeeting') ? { phase: 'in' } : { value: { sharing: false } }; } },
       };
+      this.loadURL = async () => { on['dom-ready']?.(); }; // as in Electron: the seat's scripts wait for the first page
     }
-    loadURL = async () => undefined;
+    loadURL: () => Promise<void>;
     isDestroyed = () => false;
     destroy = () => undefined;
   }
