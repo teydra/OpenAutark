@@ -313,9 +313,11 @@ test('meetings: the page, the meeting screen on a PC and a phone, the chat besid
   const linkRow = planning.locator('.meeting-link');
   assert.equal(await linkRow.locator('.meeting-link-url').textContent(), meetLink);
   assert.equal(await planning.evaluate((card) => card.querySelector('.meeting-link').getBoundingClientRect().top >= card.querySelector('.meeting-card-actions').getBoundingClientRect().bottom - 1), true, 'the link stands below the buttons');
+  // a stand-in, so that the test never writes over what a person had copied
+  await page.evaluate(() => { window.copied = []; Object.defineProperty(navigator.clipboard, 'writeText', { configurable: true, value: async (text) => { window.copied.push(text); } }); });
   await linkRow.getByRole('button', { name: 'Copy the link to Planning' }).click();
   await page.getByText('Link copied').waitFor({ timeout: 10_000 });
-  assert.equal(await app.evaluate(({ clipboard }) => clipboard.readText()), meetLink);
+  assert.deepEqual(await page.evaluate(() => window.copied), [meetLink]);
   await planning.locator('.meeting-card-settings').click();
   assert.equal(await page.locator('.panel-view.meeting-settings').getByRole('textbox', { name: 'Meeting link' }).inputValue(), meetLink);
   await shot('pc-settings-link');

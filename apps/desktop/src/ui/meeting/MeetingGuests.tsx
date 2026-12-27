@@ -20,7 +20,7 @@ import { canInvite, joinMeeting, meetingName } from './open-meeting.ts';
 import { LiveChat } from './stage.ts';
 
 async function copyLink(link: string): Promise<void> {
-  try { await navigator.clipboard.writeText(link); pushToast({ title: 'Link copied' }, 3000); } catch { pushToast({ title: 'Select and copy the link' }); }
+  try { await navigator.clipboard.writeText(link); pushToast({ title: 'Link copied' }, 3000); } catch { pushToast({ title: 'Not copied. Press Copy link again.' }); }
 }
 
 /** A meeting's link on its card, copied with one press. Its own link (Google Meet, Teams, Zoom) is always there; Autark's
@@ -36,7 +36,7 @@ export function MeetingLink(props: { chat: ConversationSummary }) {
     const made = guestRoom(chat.id).link;
     if (made) await copyLink(made);
   };
-  const note = own ? '' : room.link ? 'Works while Autark is open here. Ends with the call.' : room.status;
+  const note = own ? '' : room.link ? 'Works while Autark is open here, until you leave the meeting.' : room.status;
   return (
     <span class="meeting-link">
       <span class="meeting-link-words">

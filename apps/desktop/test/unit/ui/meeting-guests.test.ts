@@ -181,7 +181,7 @@ test('a meeting card’s "Copy link" makes the guest link at the first press, no
   card.all('button')[0]!.fire('Click');
   await until('copied', () => lab.copied.length === 1);
   assert.deepEqual([...lab.copied], ['https://openautark.com/meet/#1']);
-  await until('shown', () => card.textContent.includes('https://openautark.com/meet/#1') && card.textContent.includes('Ends with the call'));
+  await until('shown', () => card.textContent.includes('https://openautark.com/meet/#1') && card.textContent.includes('until you leave the meeting'));
 
   const own = 'https://meet.google.com/abc-defg-hij';
   const other = draw('MeetingLink', { chat: { id: 'c2', title: 'Sales', settings: { room: true, outsideLink: own } } });
