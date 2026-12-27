@@ -112,6 +112,69 @@ test('a PC sign-in takes no pasted code; no sign-in at all → "start it again"'
   await h.service.dispose();
 });
 
+/** A Claude sign-in as above, with what the app hears of its end. */
+function cancelRig() {
+  const h = rig((call) => { later(call.child.stdout, `If the browser didn't open, visit: ${CLAUDE_URL}\n`, 'Paste code here if prompted > '); });
+  const ends: string[] = [];
+  const deps = (h.service as unknown as { deps: { exited?(): void; signed?(account: Account, done: boolean): void } }).deps;
+  deps.exited = () => { ends.push('exited'); };
+  deps.signed = (_account, done) => { ends.push(`signed ${done}`); };
+  return { h, ends, claude: account({ id: 'acc_claude', provider: 'claude' }) };
+}
+
+test('3.1.93: the X cancels – the program ends, the account keeps its end handling, a new tap gets a new page', async () => {
+  const { h, ends, claude } = cancelRig();
+  await h.service.login(claude, true, true, false, { device: 'phone' });
+  assert.equal(h.service.pending('phone')?.id, 'acc_claude');
+  const gone = h.service.leave('acc_claude', 'phone');
+  assert.equal(h.service.pending('phone'), undefined, 'no sheet after a reload, also while the program still ends');
+  const again = h.service.login(claude, true, true, false, { device: 'phone' }); // right behind the X
+  assert.deepEqual(await gone, { ended: true });
+  assert.deepEqual(await again, { started: true, url: CLAUDE_URL, paste: true });
+  assert.equal(h.calls.length, 2, 'not the dying one');
+  assert.equal(h.calls[0].child.killed, true);
+  assert.equal(h.calls[1].child.killed, false);
+  await tick();
+  assert.deepEqual(ends, ['exited'], 'the new one took its place: who signed in is its business now (signer.ts takes over what was before)');
+  assert.deepEqual(await h.service.leave('acc_claude', 'phone'), { ended: true });
+  await tick();
+  assert.deepEqual(ends, ['exited', 'exited', 'signed false']);
+  assert.deepEqual(await h.service.leave('acc_claude', 'phone'), { ended: false }, 'nothing runs: a normal answer');
+  assert.deepEqual(await h.service.leave('acc_none', 'phone'), { ended: false });
+  await h.service.dispose();
+});
+
+test('3.1.93: a tap right after an X whose sign-in had no page yet starts its own, not that one', async () => {
+  let asked = 0;
+  const h = rig((call) => { if ((asked += 1) > 1) later(call.child.stdout, `If the browser didn't open, visit: ${CLAUDE_URL}\n`, 'Paste code here if prompted > '); }, 500);
+  const claude = account({ id: 'acc_claude', provider: 'claude' });
+  const first = h.service.login(claude, true, true, false, { device: 'phone' });
+  void first.catch(() => undefined);
+  while (!h.calls.length) await tick();
+  assert.deepEqual(await h.service.leave('acc_claude', 'phone'), { ended: true });
+  assert.deepEqual(await h.service.login(claude, true, true, false, { device: 'phone' }), { started: true, url: CLAUDE_URL, paste: true });
+  assert.equal(h.calls.length, 2);
+  await h.service.dispose();
+});
+
+test('3.1.93: the X ends nothing once the answer or a code went to the program, or somebody else takes part', async () => {
+  for (const [what, before] of [
+    ['a pasted code', (h: ReturnType<typeof rig>) => { void h.service.code('acc_claude', 'abc', 'phone'); }],
+    ['another phone', async (h: ReturnType<typeof rig>, claude: Account) => { await h.service.login(claude, true, true, false, { device: 'other' }); }],
+    ['this PC', async (h: ReturnType<typeof rig>, claude: Account) => { await h.service.login(claude, true, true); }],
+    ['the program says it is signed in', (h: ReturnType<typeof rig>) => { (h.service as unknown as { running: Map<string, { taken?: boolean }> }).running.get('acc_claude')!.taken = true; }],
+    ['the page\'s answer', (h: ReturnType<typeof rig>) => { (h.service as unknown as { running: Map<string, { handed?: Promise<void> }> }).running.get('acc_claude')!.handed = Promise.resolve(); }],
+  ] as const) {
+    const { h, claude } = cancelRig();
+    await h.service.login(claude, true, true, false, { device: 'phone' });
+    await before(h, claude);
+    assert.deepEqual(await h.service.leave('acc_claude', 'phone'), { ended: false }, what);
+    assert.equal(h.calls[0].child.killed, false, what);
+    assert.equal(h.service.pending('phone'), undefined, `${what}: its sheet stays away`);
+    await h.service.dispose();
+  }
+});
+
 test('the account service: add/login away hand code/paste beside the page (never stored); loginCode finishes the Claude sign-in', async () => {
   const h = harness({ signInUrlMs: 2_000 });
   const pending = h.service.add({ provider: 'codex' }, { away: true });

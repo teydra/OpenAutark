@@ -127,6 +127,7 @@ test('all S2 methods are registered once with the specified scopes', () => {
     'accounts.list', 'accounts.detect', 'accounts.add', 'accounts.update', 'accounts.login', 'accounts.logout', 'accounts.remove', 'accounts.install',
     'accounts.loginCode', // B-091: the Claude page's code from the phone (handler: rpc/phone-access.test.ts)
     'accounts.loginReturn', 'accounts.pendingLogin', // 2.1.110: the page's own answer from the phone app (same test)
+    'accounts.cancelLogin', // 3.1.93: the X on the sheet (same test)
     'accounts.useFound', 'accounts.declineFound', // 17.11.2026: the person's "Use" / "Not here" for a found plan login (accounts/consent.test.ts)
     'accounts.planPc', // 2.1.164: the person's word whether a PC is theirs (accounts/plan-offers.test.ts)
     'usage.list', 'models.list', 'models.setPolicy', 'routing.preview',
