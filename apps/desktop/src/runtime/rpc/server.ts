@@ -104,7 +104,7 @@ export class RpcServer {
   private readonly kept: KeptEvents;
   private offBus: (() => void) | undefined;
   private readonly ownDevices = new OwnDevices(this.clients, () => this.deps.services(), (client) => this.drop(client), () => this.log());
-  private readonly ownEvents = new OwnEvents(() => this.deps.services());
+  private readonly ownEvents = new OwnEvents(() => this.deps.services(), (runId) => this.runAgents.home(runId));
   private readonly ownSettings = new OwnSettings<Client>(() => this.deps.services(), (client, news) => this.send(client, news));
   private readonly work = new RunningWork<Client>({
     clients: this.clients,

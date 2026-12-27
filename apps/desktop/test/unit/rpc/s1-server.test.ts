@@ -35,6 +35,8 @@ function setup(options: { runs?: Map<string, Run> } = {}) {
   const services = {
     bus, log: nullLogger, clock: { now: () => 1000 }, db: { get: () => undefined },
     runs: { get: (id: string) => { runLookups++; return runs.get(id); } },
+    // Ordinary chats: who hears of a meeting only the invited may read is event-subscribers.test.ts, with real chats.
+    chats: { get: (id: string) => ({ id, settings: {} }), members: () => [] },
   } as unknown as RuntimeServices;
   const table = new HandlerTable();
   system(table);
