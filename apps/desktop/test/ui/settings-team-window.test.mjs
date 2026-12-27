@@ -54,8 +54,13 @@ test('Settings Team: directory, Add, management and Back at desktop and phone wi
     const primary = page.locator(mobile ? '.tab-bar' : '.rail');
     await primary.waitFor();
     assert.equal(await primary.getByRole('button', { name: 'Team', exact: true }).count(), 0, 'Team is not duplicated in primary navigation');
-    if (mobile) await page.locator('.mobile-top').getByRole('button', { name: 'Settings', exact: true }).click(); // the gear in the phone's top row
-    else {
+    if (mobile) {
+      // At the same width a PC keeps Settings in the profile menu to make room for its window buttons.
+      const gear = page.locator('.mobile-top').getByRole('button', { name: 'Settings', exact: true });
+      assert.equal(await gear.count(), 0, 'no gear in a 412px desktop window');
+      await page.evaluate(() => { document.documentElement.dataset.platform = 'pwa'; });
+      await gear.click();
+    } else {
       await button('Profile menu').click();
       await page.getByRole('menuitem', { name: /^Settings/ }).click();
     }
