@@ -27,6 +27,8 @@ export class Looks {
   /** The late part that has not begun; a newer look puts its own in its place. */
   private next?: { part: LatePart };
   private running = 0;
+  private startup?: Promise<void>;
+  private readonly scans = new Map<string, Promise<void>>();
   private readonly timers = new Map<boolean, ReturnType<typeof setTimeout>>();
   private readonly look: Look;
   private readonly long: (kind: string, seconds: number, late: boolean) => void;
@@ -45,15 +47,26 @@ export class Looks {
   get busy(): boolean { return this.running > 0; }
 
   /** The first look: what it notes at once is noted when this returns. */
-  start(): void { this.queued = false; this.next = undefined; this.late = Promise.resolve(); this.ready = this.run(true); }
-
-  /** One more look after the running one; whoever asks while one waits already shares that one. */
-  again(): void {
-    if (this.queued) return;
-    this.queued = true;
-    this.ready = this.ready.then(() => { this.queued = false; return this.run(false); });
+  start(): void {
+    this.queued = false; this.next = undefined; this.late = Promise.resolve(); this.ready = this.run(true);
+    this.scans.clear();
+    const startup = this.startup = this.whole;
+    void startup.then(() => { if (this.startup === startup) this.startup = undefined; });
   }
 
+  /** A link waits for its own scan, never for a later one another PC asked for. */
+  pending(id: string): Promise<void> | undefined { return this.scans.get(id) ?? this.startup; }
+
+  /** One more look after the running one; whoever asks while one waits already shares that one. */
+  again(id: string): void {
+    if (!this.queued) {
+      this.queued = true;
+      this.ready = this.ready.then(() => { this.queued = false; return this.run(false); });
+    }
+    const scan = this.whole;
+    this.scans.set(id, scan);
+    void scan.then(() => { if (this.scans.get(id) === scan) this.scans.delete(id); });
+  }
   /** The running short or late part is at `kind` now. */
   at(kind: string, late: boolean): void {
     clearTimeout(this.timers.get(late));
