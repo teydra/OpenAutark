@@ -33,15 +33,16 @@ function rig() {
       if (full) return { reason: 'accept', code: 'test' };
       assert.equal(state.room, 0, 'the room is kept while the company writes');
       events.push('link');
-      return { holder: { id: '', name: '', addresses: [], pub: '', kind: 'pc' }, grant: {}, undo: 'one' };
+      return { holder: { id: '', name: '', addresses: [], pub: '', kind: 'pc' }, grant: {}, label: 'Shop', undo: async () => { events.push('undo'); } };
     },
     remember: () => { events.push('tie'); return true; },
-    undo: async () => { events.push('undo'); },
     send: (_, kind, body) => { events.push(kind === 'no' ? (body as { reason: string }).reason : kind); return true; },
-    notice: ({ id }, silent, unconfirmed) => {
-      if (unconfirmed) { events.push('given to know, without ' + silent.join()); return; }
+    notice: ({ id }, label, silent, unconfirmed) => {
+      assert.equal(label, 'Shop');
+      if (unconfirmed) { events.push('given to know, without ' + silent.join()); return true; }
       told.push(id);
       events.push('silent ' + silent.join());
+      return true;
     },
     hold: () => { events.push('hold'); return () => events.push('end'); },
   };
@@ -140,7 +141,7 @@ test('without room to remember a device no place is written, the asker hears the
   assert.equal(state.room, 1);
 });
 
-test('a pass is noted once, however often its line refuses it; without the note it does not go out', async () => {
+test('a pass is noted once, however often its line refuses it; without the note nothing goes out, no refusal either', async () => {
   const { deps, events, hear } = rig();
   deps.timers = { ...realTimers, set: (fn, ms) => ms === 300 ? setTimeout(fn, 0) : realTimers.set(fn, ms) };
   const { send, notice } = deps;
@@ -151,9 +152,13 @@ test('a pass is noted once, however often its line refuses it; without the note 
   deps.notice = () => { throw new Error('disk full'); };
   await assert.rejects(hear(), /disk full/);
   assert.deepEqual(events.slice(-2), ['tie', 'end']);
-  deps.notice = notice;
+  let tries = 0;
+  deps.notice = () => { tries++; return false; };
   await hear();
-  assert.deepEqual(events.slice(-3), [NOTED, 'loaded', 'end']);
+  assert.deepEqual([tries, events.slice(-2)], [4, ['tie', 'end']], 'the place stands: after a refusal the asker would go to another device');
+  deps.notice = (...all) => ++tries > 5 && notice(...all);
+  await hear();
+  assert.deepEqual(events.slice(-4), ['tie', NOTED, 'loaded', 'end'], 'a file that is busy for a moment costs one more try');
 });
 
 test('a refusal after wait retries on the same line, but an intervening warning withholds even the company code', async () => {

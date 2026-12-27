@@ -1,11 +1,13 @@
 // Real lists of test PCs. Nothing received from the old PC changes a list.
 import assert from 'node:assert/strict';
 import { generateKeyPairSync, sign } from 'node:crypto';
+import fs, { writeFileSync } from 'node:fs';
+import { syncBuiltinESMExports } from 'node:module';
 import test from 'node:test';
 import { removeText, type Entry } from '../../../src/shared/person/index.ts';
 import { Claims } from '../../../src/runtime/person/companies/claims.ts';
 import { Loads } from '../../../src/runtime/person/companies/loads.ts';
-import { joins, meet, pc, removes } from './pcs.ts';
+import { DAY, joins, meet, pc, removes, type Pc } from './pcs.ts';
 
 test('crossed removals: the old PC warns, including a later child, until this holder answers for exactly one key', async (t) => {
   const desk = await pc(t, 'desk'), old = await pc(t, 'old'), other = await pc(t, 'other');
@@ -73,23 +75,72 @@ test('the holder tells a device that was off; no borrowed authors, duplicates, g
   const one = { id: 'm'.repeat(22), holder: desk.me, person: other.me, at: desk.now(), name: 'Laptop',
     company: 'Test', on: 'Desk', silent: ['Kitchen'], agent: 'Helper' };
   book.hear(other.me, [one]);
-  assert.deepEqual(book.all(), []);
-  const open = { ...one, unconfirmed: true };
+  book.hear(desk.me, [one]);
+  assert.equal(book.note({ ...one, holder: other.me, person: desk.me }), false, 'only what this device gave');
+  assert.equal(book.note({ ...one, company: ' ' }), false, 'what the list would drop is not noted');
+  assert.deepEqual([changes, book.all()], [0, []]);
+  const open = { ...one, unconfirmed: true as const };
   const there = new Loads(other.store, other.now, () => {});
-  book.hear(desk.me, [open]);
-  book.hear(desk.me, [{ ...open, at: one.at + 1 }]);
+  assert.ok(book.note(open));
+  assert.ok(book.note({ ...open, at: one.at + 1 }));
   assert.equal(changes, 1);
   assert.deepEqual(new Loads(desk.store, desk.now, () => {}).all(), [open], 'a restart keeps it');
   there.hear(desk.me, book.mine());
   assert.deepEqual(there.all(), [open]);
-  book.hear(desk.me, [{ ...one, grant: 'discarded' }]);
-  book.hear(desk.me, [one]);
+  assert.ok(book.note(Object.assign({ grant: 'discarded' }, one)));
+  assert.ok(book.note(one));
   assert.equal(changes, 2, 'the receipt settles it');
-  book.hear(desk.me, [open]);
+  assert.ok(book.note(open), 'it stands there, settled');
   assert.deepEqual([changes, book.all()], [2, [one]], 'and nothing opens it again');
   there.hear(desk.me, book.mine());
   assert.deepEqual(there.mine(), []);
   assert.deepEqual(there.all(), [one]);
   other.day = 91;
   assert.deepEqual(there.all(), []);
+});
+
+const given = (holder: Pc, person: Pc, n: number, at = holder.now()) => ({
+  id: String(n).padStart(22, '0'), holder: holder.me, person: person.me, at, name: 'Laptop', company: 'Test', on: 'Desk', silent: [],
+});
+
+test('fifty for each device: whatever another one says, also with its clock ahead, no add from here and none of a third one is lost', async (t) => {
+  const desk = await pc(t, 'desk'), other = await pc(t, 'other'), third = await pc(t, 'third');
+  await desk.speaker.begin();
+  await joins(other, desk);
+  await joins(third, desk);
+  const book = new Loads(desk.store, desk.now, () => {});
+  const count = (holder: Pc) => book.all().filter((one) => one.holder === holder.me).length;
+  book.hear(third.me, [given(third, desk, 1)]);
+  assert.ok(book.note(given(desk, other, 1)));
+  for (const first of [100, 200]) book.hear(other.me, Array.from({ length: 50 }, (_, i) => given(other, desk, first + i, desk.now() + 2 * DAY)));
+  assert.deepEqual([desk, other, third].map(count), [1, 50, 1]);
+  assert.ok(book.all().every(({ at }) => at === desk.now()), 'nothing is newer than now');
+  for (let n = 2; n <= 50; n++) assert.ok(book.note(given(desk, other, n)));
+  desk.day = -1;
+  assert.ok(book.note(given(desk, other, 51)), 'the clock here was set back');
+  assert.deepEqual([book.mine()[0]?.id, ...[desk, other, third].map(count)], ['51'.padStart(22, '0'), 50, 50, 1]);
+});
+
+test('a history that cannot be read right now is not empty: nothing is noted, and nothing in it is lost; a damaged one starts anew', async (t) => {
+  const desk = await pc(t, 'desk'), other = await pc(t, 'other');
+  await desk.speaker.begin();
+  await joins(other, desk);
+  const book = new Loads(desk.store, desk.now, () => {});
+  const first = given(desk, other, 1), second = given(desk, other, 2);
+  assert.ok(book.note(first));
+  const file = desk.store.companies + '.loads', read = fs.readFileSync;
+  t.mock.method(fs, 'readFileSync', ((...args: Parameters<typeof read>) => {
+    if (args[0] === file) throw Object.assign(new Error('busy'), { code: 'EBUSY' });
+    return read(...args);
+  }) as typeof read);
+  syncBuiltinESMExports();
+  try {
+    assert.equal(book.note(second), false);
+    book.hear(other.me, [given(other, desk, 3)]);
+    assert.deepEqual(book.all(), []);
+  } finally { t.mock.restoreAll(); syncBuiltinESMExports(); }
+  assert.deepEqual(book.all(), [first]);
+  writeFileSync(file, '{');
+  assert.ok(book.note(second));
+  assert.deepEqual(book.all(), [second]);
 });

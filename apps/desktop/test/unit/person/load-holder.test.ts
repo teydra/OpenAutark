@@ -4,7 +4,7 @@
 
 import assert from 'node:assert/strict';
 import { createPrivateKey, randomBytes, sign } from 'node:crypto';
-import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs';
 import { createServer, type Server } from 'node:http';
 import type { AddressInfo } from 'node:net';
 import path from 'node:path';
@@ -46,7 +46,7 @@ async function pc(t: TestContext) {
   const world = new World({ realNumbers: true });
   const companies = path.join(at.dir, '.profiles', ANNA + '.companies');
   mkdirSync(path.dirname(companies));
-  const line = { n: nonce(), list: BOTH, speaker: '', full: false };
+  const line = { n: nonce(), list: BOTH, speaker: '', full: false, called: 'Tower' };
   const opened: string[] = [];
   const calls: string[] = [];
   const answers: { method: string; result: { undo?: string } }[] = [];
@@ -80,7 +80,7 @@ async function pc(t: TestContext) {
       const speaks = () => line.speaker === name && hears === mine;
       const book = new Book(companies);
       const loadHolder = holder = new LoadHolder({
-        app, person: ANNA, store, timers, now: Date.now, changed() {}, name: () => 'Tower',
+        app, person: ANNA, store, timers, now: Date.now, changed() {}, name: () => line.called,
         own: {
           on: (kind: string, hear: Handler) => { mine.set(kind, hear); return () => mine.delete(kind); },
           trusts: (key: string) => standingOf(line.list).in.has(key),
@@ -138,9 +138,9 @@ async function pc(t: TestContext) {
 
   /** From now on this company speaks for the PC, on a new line to the asker. */
   const speak = ({ name }: { name: string }) => { line.speaker = name; line.n = nonce(); };
-  const tap = (body: Load, company: string) => {
+  const tap = (body: Load, company: string, id = nonce()) => {
     const half = halfTie({ publicKey: Buffer.from(device, 'base64url'), sign: signer('device') }, company, person, ref);
-    return signLoad({ ...body, company, n: line.n, id: nonce(), tie: finishTie(half, asPerson)! }, asPerson);
+    return signLoad({ ...body, company, n: line.n, id, tie: finishTie(half, asPerson)! }, asPerson);
   };
   const given = () => answers.filter(({ method }) => method === 'profiles.handOver').map(({ result }) => result);
   return { add, speak, tap, line, opened, calls, hooks, given };
@@ -235,6 +235,43 @@ test('the asker is removed once the place is written: the place goes too, and th
   assert.deepEqual([one.kinds(), calls.at(-1)], [['wait'], 'Two profiles.undoLoad']);
   assert.ok(two.places()[0]?.removedAt !== undefined);
   await assert.rejects(callCompany(two.dir, 'profiles.undoLoad', { ticket: given()[0]!.undo, folder: 'first' }), forbidden);
+});
+
+for (const removed of [false, true]) test('the company cannot be read once it has answered: ' + (removed ? 'a removal still takes the place back' : 'the add is known all the same'), async (t) => {
+  const { add, speak, tap, line, hooks } = await pc(t);
+  const [one, two] = [await add(null, 'One'), await add('company-2', 'Two')];
+  await one.start();
+  await two.start();
+  speak(one);
+  line.called = ' ';
+  const file = path.join(two.dir, DB_FILE);
+  hooks.set('Two profiles.handOver done', () => {
+    renameSync(file, file + '.away');
+    if (removed) line.list = ALONE;
+  });
+  hooks.set('Two profiles.undoLoad', () => renameSync(file + '.away', file));
+  await one.hear('load', tap(pcLoad, two.company));
+  assert.deepEqual(one.kinds(), removed ? ['wait'] : ['wait', 'loaded']);
+  assert.deepEqual(one.notices().map(({ company, on, unconfirmed }) => [company, on, unconfirmed]), removed ? [] : [['Two', 'Another device', true]]);
+  assert.equal(two.places()[0]?.removedAt !== undefined, removed);
+});
+
+test('a request id used again on a new line for another company hides nothing: two notices, and the receipt settles only its own', async (t) => {
+  const { add, speak, tap } = await pc(t);
+  const [one, two] = [await add(null, 'One'), await add('company-2', 'Two')];
+  await one.start();
+  await two.start();
+  const id = nonce();
+  const noted = () => Object.fromEntries(one.notices().map(({ company, unconfirmed }) => [company, !!unconfirmed]));
+  speak(one);
+  await one.hear('load', tap(pcLoad, two.company, id));
+  await one.hear('load.taken', { id });
+  assert.deepEqual(noted(), { Two: false });
+  speak(one);
+  await one.hear('load', tap(pcLoad, one.company, id));
+  assert.deepEqual(noted(), { One: true, Two: false });
+  await one.hear('load.taken', { id });
+  assert.deepEqual(noted(), { One: false, Two: false });
 });
 
 test('no room here for one more device: the company that runs writes no place and says how to join instead', async (t) => {

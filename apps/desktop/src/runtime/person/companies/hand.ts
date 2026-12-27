@@ -7,7 +7,11 @@ import type { PcGrant } from '../../remote/profile-pc.ts';
 import type { News, Told } from '../talk.ts';
 import { askOk, type Load } from './ask.ts';
 
+/** The answer of the company itself. `undo` is its ticket. */
 export interface Given extends PcGrant { undo?: string }
+/** `label` and `undo` were settled before the place was written: afterwards the company may not be readable for a moment. */
+export interface Handed extends PcGrant { label: string; undo?(): Promise<unknown> }
+interface Out { load: Load; label: string; silent: string[] }
 export interface HandDeps {
   timers: Timers;
   me(): string | undefined;
@@ -16,13 +20,12 @@ export interface HandDeps {
   claim(peer: string): boolean;
   fresh(peer: string): Promise<News>;
   /** `full`: this device cannot remember one more tie, so the company writes no place and says how else to get in. */
-  give(load: Load, current: () => boolean, full: boolean): Promise<No | Given>;
-  undo(load: Load, ticket: string): Promise<void>;
+  give(load: Load, current: () => boolean, full: boolean): Promise<No | Handed>;
   /** Undefined: no room. Otherwise it is kept until released. */
   reserve(load: Load): (() => void) | undefined;
   remember(load: Load): boolean;
-  /** `unconfirmed`: written before the pass goes out. The receipt only settles it. */
-  notice(load: Load, silent: string[], unconfirmed?: true): void;
+  /** `unconfirmed`: written before the pass goes out. The receipt only settles it. False: it does not stand on the disk. */
+  notice(load: Load, label: string, silent: string[], unconfirmed?: true): boolean;
   send(peer: string, kind: string, body: object): boolean;
   hold(): () => void;
 }
@@ -34,7 +37,7 @@ export class Hand {
   readonly #deps: HandDeps;
   readonly #busy = new Map<string, Load>();
   /** What each device asked for on its line now, and by request what went out there and waits for its receipt. */
-  readonly #seen = new Map<string, { n: string; wishes: Map<string, string>; sent: Map<string, { load: Load; silent: string[] }> }>();
+  readonly #seen = new Map<string, { n: string; wishes: Map<string, string>; sent: Map<string, Out> }>();
   #closed = false;
   constructor(deps: HandDeps) { this.#deps = deps; }
   stop(): void { this.#closed = true; this.#seen.clear(); }
@@ -48,7 +51,7 @@ export class Hand {
     sent!.delete(held.load.id);
     const d = this.#deps;
     if (d.trusts(from) && d.me() === held.load.holder && d.nonce(from) === held.load.n && !d.claim(from)) {
-      d.notice(held.load, held.silent);
+      d.notice(held.load, held.label, held.silent);
     }
   }
 
@@ -81,7 +84,7 @@ export class Hand {
       return;
     }
     const before = this.#seen.get(from);
-    const seen = before?.n === n ? before : { n, wishes: new Map<string, string>(), sent: new Map<string, { load: Load; silent: string[] }>() };
+    const seen = before?.n === n ? before : { n, wishes: new Map<string, string>(), sent: new Map<string, Out>() };
     const { wishes } = seen;
     const prior = wishes.get(id);
     const wish = load.sig + ':' + load.ref; // the ref is covered by the tie, not by sig
@@ -109,24 +112,25 @@ export class Hand {
       // The ticket is taken only after the company starts, while the very same line is still wanted.
       const answer = await d.give(load, wanted, !release);
       if ('reason' in answer) { await reply(answer); return; }
-      let sent = false;
+      let noted = false, sent = false;
       try {
         if (!wanted() || !d.remember(load)) return;
         // A load immediately after the first snapshot and wait can meet the line's plain-message pace.
         for (let attempt = 0; attempt < 4; attempt++) {
           if (!wanted()) return;
-          // On disk first: a lost line, a restart or a silent asker must not hide who got the company.
-          if (!attempt) d.notice(load, silent, true);
-          if (d.send(from, 'loaded', { id, grant: answer.grant, holder: answer.holder })) {
+          // On disk first: a lost line, a restart or a silent asker must not hide who got the company. Never a "no" for a
+          // busy file: the place is written, and the asker must not take its key to another holder.
+          noted ||= d.notice(load, answer.label, silent, true);
+          if (noted && d.send(from, 'loaded', { id, grant: answer.grant, holder: answer.holder })) {
             sent = true;
-            seen.sent.set(id, { load, silent });
+            seen.sent.set(id, { load, label: answer.label, silent });
             return;
           }
           await pause();
         }
       } finally {
         // Never undo an existing link, or a retry on another live line. A broken connection alone is not a removal.
-        if (!sent && answer.undo && (!d.trusts(from) || d.claim(from))) await d.undo(load, answer.undo);
+        if (!sent && answer.undo && (!d.trusts(from) || d.claim(from))) await answer.undo();
       }
     } finally {
       if (timer !== undefined) d.timers.clear(timer);

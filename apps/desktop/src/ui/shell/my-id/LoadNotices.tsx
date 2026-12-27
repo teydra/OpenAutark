@@ -23,7 +23,7 @@ export function LoadNotices({ state, remove, show }: { state: MyId; remove(devic
         {review(row)}
       </div>;
     })}
-    {loads.filter((one) => !device(one.person)?.here).map((one) => <div key={one.id} class="company-strip">
+    {loads.filter((one) => !device(one.person)?.here).map((one) => <div key={one.holder + one.id} class="company-strip">
       <span>{loadedText(one)}{missedText(one).map((text) => <span> {text}</span>)}</span>
       {review(device(one.person))}
     </div>)}

@@ -1,6 +1,8 @@
 // A tap on an own line can be for this company or a resting one. Each decides with its own local lists.
 // Owns: the holder's two ends of the ticket, reminders and the lifetime of a load. Never: joins by code.
 
+import { createHash } from 'node:crypto';
+import { UNNAMED_COMPANY } from '../../../shared/model/companies.ts';
 import type { MyLoads } from '../../../shared/model/my-id.ts';
 import { standingOf } from '../../../shared/person/index.ts';
 import type { Timers } from '../../flow/timers.ts';
@@ -14,9 +16,9 @@ import { FRESH_MS, type OwnDevices } from '../own-devices.ts';
 import { onlyAPress, type Press } from '../own-screen.ts';
 import type { MyIdService } from '../service.ts';
 import type { PersonStore } from '../store.ts';
-import type { Load } from './ask.ts';
+import { loadText, type Load } from './ask.ts';
 import type { Claims } from './claims.ts';
-import { Hand, type Given } from './hand.ts';
+import { Hand, type Given, type Handed } from './hand.ts';
 import type { Loads } from './loads.ts';
 import { belongs, currentHere, loadingHere, type App } from './rows.ts';
 import type { PersonCompanies } from './start.ts';
@@ -35,6 +37,7 @@ interface Home {
 }
 
 const UNDO_MS = 90_000;
+const shown = (text: string | undefined, none: string): string => text?.trim().slice(0, 80) || none;
 
 export class LoadHolder {
   readonly #home: Home;
@@ -59,11 +62,7 @@ export class LoadHolder {
       reserve: (load) => companies.reserve(load.tie),
       remember: (load) => companies.remember(load.tie),
       send: (peer, kind, body) => myId.links?.send(peer, kind, body) ?? false,
-      notice: (load, silent, unconfirmed) => this.#notice(load, silent, unconfirmed),
-      undo: async (load, ticket) => {
-        const { here, target } = this.#find(load.company);
-        if (here && target) await (home.call ?? callCompany)(target.dir, 'profiles.undoLoad', { ticket, folder: here.folder });
-      },
+      notice: (load, label, silent, unconfirmed) => this.#notice(load, label, silent, unconfirmed),
     });
     const load = own.on('load', (message) => this.#hand.hear(message));
     const taken = own.on('load.taken', (message) => this.#hand.taken(message));
@@ -86,11 +85,11 @@ export class LoadHolder {
     return { here, target };
   }
 
-  async #give(ask: Load, current: () => boolean, full: boolean): Promise<No | Given> {
+  async #give(ask: Load, current: () => boolean, full: boolean): Promise<No | Handed> {
     const { app, person, open, call = callCompany } = this.#home;
     const { here, target } = this.#find(ask.company);
     if (!here || !target || !belongs(app, person)) return { reason: 'gone' };
-    const { dir, folder, id } = target;
+    const { dir, folder, id, label } = target;
     await startCompany(dir, { runs: companyAnswers, open: () => open(id), stopping: () => !current() });
     const wanted = () => current() && belongs(app, person) && currentHere({ ...app, dataDir: dir }, person) === ask.company;
     if (!wanted()) return { reason: 'late' };
@@ -100,7 +99,8 @@ export class LoadHolder {
       if (!answer || typeof answer !== 'object') return denied();
       if ('reason' in answer) return answer;
       if (!taken() || !answer.holder || !answer.grant || typeof answer.grant !== 'object') return denied();
-      return answer;
+      const { holder, grant, undo } = answer;
+      return { holder, grant, label, ...(undo ? { undo: () => call(dir, 'profiles.undoLoad', { ticket: undo, folder: here.folder }) } : {}) };
     } finally { this.#tickets.forget(ticket); }
   }
 
@@ -142,18 +142,18 @@ export class LoadHolder {
     });
   }
 
-  #notice(load: Load, silent: string[], unconfirmed?: true): void {
+  #notice(load: Load, label: string, silent: string[], unconfirmed?: true): boolean {
     const { myId, name, loads, now } = this.#home;
-    const { target } = this.#find(load.company);
-    if (!target) return;
     const { cards } = myId.kept();
-    loads.hear(load.holder, [{
-      holder: load.holder, person: load.person, id: load.id, at: now(), name: load.name,
-      company: target.label.slice(0, 80), on: name().slice(0, 80),
-      silent: silent.map((key) => (cards[key]?.name || 'Another device').slice(0, 80)),
+    return loads.note({
+      // The asker picks its request id, so the notice takes its own from all that was signed: an id used again hides no add.
+      id: createHash('sha256').update(loadText(load)).digest('base64url').slice(0, 22),
+      holder: load.holder, person: load.person, at: now(), name: load.name,
+      company: shown(label, UNNAMED_COMPANY), on: shown(name(), 'Another device'),
+      silent: silent.map((key) => shown(cards[key]?.name, 'Another device')),
       ...(load.agent ? { agent: load.agent } : {}),
       ...(unconfirmed ? { unconfirmed } : {}),
-    }]);
+    });
   }
 
   view(): MyLoads {
