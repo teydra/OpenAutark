@@ -4268,7 +4268,7 @@ final class TodoButton {
         boolean gap = opening || state == WakeWhen.BUSY || wake == null && wakePace.soon(now); // from a take's microphone to the listener's no other one is open, nor from a lost one to its next try
         boolean hold = wakePace.holds(now, reached, gap) && would;
         wakeAlarm.at(wakePace.rings(now, would && !gives)); // the listener's own microphone keeps the processor on, and the link tries by itself; without it the alarm is the way back, also during a take
-        long next = wakeLook.next(now, on || summoned && root != null, inUse() || news || calling || opening || wakeTake || micBusy(), Math.min(wakePace.due(now), left ? wakeRest.due(now) : Long.MAX_VALUE));
+        long next = wakeLook.next(now, on || summoned && root != null, inUse() || news || calling || opening || proving || wakeTake || micBusy(), Math.min(wakePace.due(now), left ? wakeRest.due(now) : Long.MAX_VALUE));
         main.removeCallbacks(wakeCheck); // a listener that ended above asked for a look of its own
         if (next != WakeLook.NONE) main.postDelayed(wakeCheck, next);
         if (hold) stayAwake(next + 2 * WakeLook.CHECK_MS); else letSleep();
@@ -4423,7 +4423,7 @@ final class TodoButton {
         if (root != null && !service.dark()) wakeLight(); // under the cover the phone lies there dark
         wakeTake = true;
         wakePace.heard();
-        wakeRest.activity(SystemClock.elapsedRealtime());
+        wakeRest.there(SystemClock.elapsedRealtime(), SystemClock.uptimeMillis(), "the words were heard"); // not activity(): the look at them may have outlasted the time
         if (dark) { wakeDictate(); return; } // by voice alone: no panel on a locked phone
         if (look != Look.PANEL || !wakePanel || writes()) wakeFrom = dodging && !place.getBoolean("tab", false) ? Look.DOT : look;
         main.postDelayed(wakeLate, WAKE_MS);

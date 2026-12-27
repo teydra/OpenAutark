@@ -76,7 +76,7 @@ public final class WakeWordTest {
         check(button.contains("wakeCheck = () -> { wakeLook.byTime(); followWake(); };") && follow.contains("if (next != WakeLook.NONE) main.postDelayed(wakeCheck, next);")
                 && follow.lastIndexOf("main.removeCallbacks(wakeCheck);", follow.indexOf("main.postDelayed(wakeCheck, next)")) > follow.indexOf("wakeLook.next(")
                 && !hotword.contains("CHECK_MS"), "one next look at a time, and WakeLook says when");
-        check(follow.contains("wakeLook.next(now, on || summoned && root != null, inUse() || news || calling || opening || wakeTake || micBusy(), Math.min(wakePace.due(now), left ? wakeRest.due(now) : Long.MAX_VALUE));")
+        check(follow.contains("wakeLook.next(now, on || summoned && root != null, inUse() || news || calling || opening || proving || wakeTake || micBusy(), Math.min(wakePace.due(now), left ? wakeRest.due(now) : Long.MAX_VALUE));")
                 && follow.contains("return !watchingLock || power == null || power.isInteractive();"), "rare only while nobody is at the phone and nothing is under way");
         // the screen and the lock, the switches, other recordings and the app's own hushed one
         String screen = part(button, "    private final BroadcastReceiver lockChanged", "    private final SharedPreferences.OnSharedPreferenceChangeListener lockChoice");
@@ -364,8 +364,8 @@ public final class WakeWordTest {
                 && sense.contains("sensors.unregisterListener(movement)") && sense.contains("sensors.cancelTriggerSensor")
                 && sense.contains("shake.sample(") && !sense.contains("ACTION_POWER") && !follow.contains("charging("),
                 "motion only extends a running countdown; no movement sensors at rest, no charger override");
-        check(part(button, "    private void woke() {", "\n    }").contains("wakeRest.activity(SystemClock.elapsedRealtime());"),
-                "a wake word restarts the countdown");
+        check(part(button, "    private void woke() {", "\n    }").contains("wakeRest.there(SystemClock.elapsedRealtime(), SystemClock.uptimeMillis(), \"the words were heard\");"),
+                "a wake word restarts the countdown, also one that was looked at past its end");
         quietDark(button, follow, hotword);
         withoutPc(button, follow, begins);
         // A panel mic order needs both taps and the same visible draft, not an interrupted/automatic finish.
