@@ -46,9 +46,10 @@ function linesOf(look: StoreLook, choice: Choice, paused: boolean): string[] {
   ] : asksOf(look);
   const theirs = !others ? [] : look.program ? [OTHERS_PROGRAM] : look.dashboard ? [OTHERS_DASHBOARD] : [];
   if (!update) {
-    const whenReady = fields?.some((field) => !field.optional)
-      ? 'Its program waits until the required fields are filled in.' : 'Its program starts as soon as it is installed.';
-    const starts = [paused ? PAUSED : whenReady, ...secure].join(' ');
+    const needsForm = fields?.some((field) => !field.optional);
+    const whenReady = needsForm ? 'Its program waits until the required fields are filled in.' : 'Its program starts as soon as it is installed.';
+    const whenPaused = needsForm ? 'It is installed paused. Its program starts once you switch it on and fill in the required fields.' : PAUSED;
+    const starts = [paused ? whenPaused : whenReady, ...secure].join(' ');
     return [...(access.length ? access : ['It has no program and no dashboard.']), ...showsWhere(look), ...asks, ...theirs, ...(look.program ? [starts] : [])];
   }
   const isNew = (part: 'program' | 'dashboard' | 'internet') => update.grew.includes(part);

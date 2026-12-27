@@ -199,6 +199,9 @@ test('a pause that installs asks what an install asks; one I ordered myself else
   const secure = await at_({ devices: having([desk], { asks: [waiting({ want: 'pause', ask: true })] }), install: [look(code)], secure: true });
   await secure.click('Look at Tides by maria-k');
   assert.match(secure.group(ASKS), /It is installed paused\. Its program starts when you switch it on\. Your tick is also the yes Secure mode asks for\./);
+  const form = await at_({ devices: having([desk], { asks: [waiting({ want: 'pause', ask: true })] }), install: [look({ ...code, asks: [{ words: 'your port' }] })] });
+  await form.click('Look at Tides by maria-k');
+  assert.match(form.group(ASKS), /"your port".*It is installed paused\. Its program starts once you switch it on and fill in the required fields\./);
   const bare = await at_({ devices: having([desk], { asks: [waiting({ want: 'pause', shown: undefined })] }) });
   await bare.click('Look at Tides by maria-k');
   await bare.click('Pause');
