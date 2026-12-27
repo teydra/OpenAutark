@@ -62,8 +62,8 @@ export const MEETING_WORDS: Record<MeetingService, MeetingWords> = {
     present: ['^(present( now)?|share( (your )?screen)?|start (screen ?shar(e|ing)|sharing (your )?screen)|screen ?shar(e|ing))$', '^(your entire screen|entire screen|screen|a window|window)$'],
     camera: '^(start|turn on) (my )?(camera|video)',
     waiting: 'waiting for (the |a |an )?(host|moderator)|(host|moderator) (will|has to|needs to) (let you in|admit)|asking to (join|be let in)|waiting to be (let in|admitted)|(you are|wait) in the lobby|knocking',
-    refused: "(request to join (was )?(denied|declined|rejected))|you (can't|cannot) join|(meeting|room|conference) (is full|not found|does not exist)|invalid (meeting|room) (link|id|code)|maximum number of (participants|users)|you have been (banned|blocked)",
-    ended: "you('ve)? (have )?left the (meeting|call|room|conference)|you (have been|were) (removed|kicked)|(meeting|call|conference) (has )?(been )?ended|you have been disconnected",
+    refused: "(request to join (was )?(denied|declined|rejected))|join request was (denied|declined|rejected)|you(can't|cannot) join|(meeting|room|conference) (is full|not found|does not exist)|invalid (meeting|room) (link|id|code)|maximum number of (participants|users)|you have been (banned|blocked)",
+    ended: "you('ve)? (have )?left the (meeting|call|room|conference)|you (have been|were) (removed|kicked)|kicked you out of the (meeting|call|room|conference)|(meeting|call|conference)(has )?(been )?ended|you have been disconnected",
     signin: 'sign[ -]?in to join|log[ -]?in to join|(need|must|have) to (sign|log) ?in|must be (signed|logged)[ -]in|authentication required',
     passcode: '(enter|incorrect|wrong|invalid) (the )?(meeting |room )?(passcode|password)|(meeting|room|passcode|password) (is )?required',
     noShare: "(screen ?)?sharing (is )?(disabled|not allowed)[^.]{0,60}|(can't|cannot|not allowed to) (present|share)[^.]{0,60}",
@@ -207,6 +207,7 @@ export function lookAtMeeting(words: MeetingWords, robot: string, name: string, 
   if (test) return { phase: 'robot', words: test };
   if (/^(accounts|login)\./.test(location.hostname)) return { phase: 'signin', words: location.hostname };
   for (const phase of ['refused', 'ended', 'signin', 'passcode'] as const) {
+    if (phase === 'passcode' && says(words.waiting, text)) break; // a lobby may offer the password as a button (Jitsi)
     const found = says(words[phase], text);
     if (found) return { phase, words: found };
   }

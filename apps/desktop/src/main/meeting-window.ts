@@ -119,7 +119,7 @@ export class MeetingWindows {
     const window = new this.deps.BrowserWindow({
       width: 1280, height: 800, show: false, skipTaskbar: true, focusable: false,
       webPreferences: {
-        session, preload: this.deps.preload, additionalArguments: lens ? ['--autark-camera'] : [], sandbox: true, contextIsolation: true,nodeIntegration: false, nodeIntegrationInSubFrames: true, // Zoom joins in a frame
+        session, preload: this.deps.preload, additionalArguments: lens ? ['--autark-camera'] : [], sandbox: true, contextIsolation: true, nodeIntegration: false, nodeIntegrationInSubFrames: true, // Zoom joins in a frame
         webSecurity: true, webviewTag: false, backgroundThrottling: false, spellcheck: false, safeDialogs: true, navigateOnDragDrop: false, autoplayPolicy: 'no-user-gesture-required',
       },
     });

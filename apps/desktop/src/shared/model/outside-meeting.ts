@@ -60,7 +60,8 @@ export function seatLink(text: string): MeetingLink | null {
   const host = url.hostname;
   // A bare address is no meeting service; a page of the three services that is no meeting link stays one they refuse.
   // A host with a trailing dot is the same place under another spelling, which the rules for who may join would not know.
-  if (host.endsWith('.') || privateHost(host) || host.startsWith('[') || /^\d+(\.\d+){3}$/.test(host) || Object.values(MEETING_SITES).some((sites) => sites.some((site) => on(host, site)))) return null;
+  // Zoom's other domains neither: it takes no bots, under whatever name.
+  if (host.endsWith('.') || privateHost(host) || host.startsWith('[') || /^\d+(\.\d+){3}$/.test(host) || [...Object.values(MEETING_SITES).flat(), 'zoom.com', 'zoomgov.com'].some((site) => on(host, site))) return null;
   return { service: 'web', url: url.href };
 }
 

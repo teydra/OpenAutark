@@ -18,7 +18,9 @@ test('a handed link: the three services as before, else a public https page by n
     'https://box.lan/r', 'https://nas.home.arpa/r', 'https://printer.internal./r', 'https://127.0.0.1/r', 'https://2130706433/r', 'https://0x7f.1/r', 'https://10.1.2.3/r', 'https://93.184.216.34/r',
     'https://[::1]/r', 'https://[fd00::1]/r', 'https://user:pw@talk.example.org/r', 'https://talk.example.org:8443/r', 'https://zoom.us/my/anton', 'https://teams.microsoft.com/', 'file:///C:/x',
     // A trailing dot would make a known service an "other page" and get round who may join it.
-    'https://meet.google.com./abc-defg-hij', 'https://teams.microsoft.com./meet/123', 'https://talk.example.org./room']) assert.equal(seatLink(no), null, no);
+    'https://meet.google.com./abc-defg-hij', 'https://teams.microsoft.com./meet/123', 'https://talk.example.org./room',
+    // Zoom's other domains: Zoom takes no bots, so the generic seat does not visit them either.
+    'https://zoom.com/j/81234567890', 'https://us02web.zoom.com/j/81234567890', 'https://www.zoomgov.com/j/81234567890']) assert.equal(seatLink(no), null, no);
   for (const ip of ['0.0.0.0', '10.0.0.1', '100.64.0.1', '127.1.2.3', '169.254.0.1', '172.16.0.1', '172.31.255.1', '192.168.1.1', '224.0.0.1', '::', '::1', 'fe80::1', 'fc00::1', '::ffff:192.168.1.1']) assert.ok(privateAddress(ip), ip);
   for (const ip of ['8.8.8.8', '100.128.0.1', '172.32.0.1', '192.169.0.1', '2001:4860:4860::8888']) assert.ok(!privateAddress(ip), ip);
   assert.ok(privateHost('router') && !privateHost('talk.example.org'));
@@ -70,6 +72,20 @@ test('a way out already in front of the door is not "in": first the name, then t
   assert.deepEqual(pressed, ['Join meeting']);
   door = false;
   assert.equal(look(), 'in');
+});
+
+test("Jitsi's own words: a lobby that offers the password is a lobby; a denial and a kick are heard", (t) => {
+  const body = { innerText: '' };
+  const leave = { innerText: 'Leave the meeting', getAttribute: () => null };
+  let shown: Array<{ innerText: string }> = []; // dialogs: with the leave button there, only they are read once inside
+  stand(t, { HTMLInputElement: class {}, location: { hostname: 'talk.example.org' }, document: { body,
+    querySelectorAll: (selector: string) => (selector.startsWith('[role=dialog]') ? shown : selector.startsWith('button') && shown.length ? [leave] : []) } });
+  const look = (text: string) => { body.innerText = text; return lookAtMeeting(MEETING_WORDS.web, ROBOT, 'Ava (AI)', false).phase; };
+  assert.equal(look("Asking to join meeting… You'll join the meeting as soon as someone accepts your request Enter meeting password"), 'waiting');
+  assert.equal(look('Enter meeting password'), 'passcode');
+  assert.equal(look('Join request rejected. Your join request was rejected by a moderator.'), 'refused');
+  shown = [{ innerText: 'Ouch! Observer kicked you out of the meeting' }];
+  assert.equal(lookAtMeeting(MEETING_WORDS.web, ROBOT, 'Ava (AI)', true).phase, 'ended');
 });
 
 /** Just enough of a page for pageControls; `clicked` and `typed` say what it did there. */
