@@ -1,8 +1,9 @@
-// Guests on the meeting screen: the invite sheet (who may come in, the link), who asks to come in, and the live chat with
-// them beside the team's. The status line asks too while another page is open.
+// Guests of a meeting: its link on the meeting's card, the invite sheet (who may come in, the link), who asks to come in, and
+// the live chat with them beside the team's. The status line asks too while another page is open.
 // Owns: that markup. Never: the link or who is in (guest-host.ts), the team's chat (ChatView.tsx).
 
 import { useEffect, useRef } from 'preact/hooks';
+import type { ConversationSummary } from '../../shared/model/chat.ts';
 import { SheetFrame } from '../calls/CallSheet.tsx';
 import { inCallHere } from '../chat/call/CallHeader.tsx';
 import { Avatar } from '../lib/avatar.tsx';
@@ -15,11 +16,36 @@ import { NOTICE_PRIORITY, type Notice } from '../shell/notices.ts';
 import { admitGuest, chooseGuests, declineGuest, endGuests, guestAccess, guestKey, guestRoom, guestsAsking, sawGuestLines, sayToGuests, startGuests } from './guest-host.ts';
 import { MAX_GUEST_TEXT } from './guest-link.ts';
 import { GUEST_HINT, guestChoices } from './MeetingSettings.tsx';
-import { joinMeeting, meetingName } from './open-meeting.ts';
+import { canInvite, joinMeeting, meetingName } from './open-meeting.ts';
 import { LiveChat } from './stage.ts';
 
 async function copyLink(link: string): Promise<void> {
   try { await navigator.clipboard.writeText(link); pushToast({ title: 'Link copied' }, 3000); } catch { pushToast({ title: 'Select and copy the link' }); }
+}
+
+/** A meeting's link on its card, copied with one press. Its own link (Google Meet, Teams, Zoom) is always there; Autark's
+ *  guest link is made by the first press, not by looking at the page: it makes this window findable at the meeting server. */
+export function MeetingLink(props: { chat: ConversationSummary }) {
+  const { chat } = props;
+  const own = chat.settings.outsideLink;
+  if (!own && (!canInvite() || guestAccess(chat.id) === 'off')) return null;
+  const room = guestRoom(chat.id);
+  const copy = async (): Promise<void> => {
+    if (own) return copyLink(own);
+    await startGuests(chat.id);
+    const made = guestRoom(chat.id).link;
+    if (made) await copyLink(made);
+  };
+  const note = own ? '' : room.link ? 'Works while Autark is open here. Ends with the call.' : room.status;
+  return (
+    <span class="meeting-link">
+      <span class="meeting-link-words">
+        <span class="meeting-link-url">{own ?? (room.link || (room.busy ? 'Making the link…' : 'Link for guests'))}</span>
+        {note && <small role="status">{note}</small>}
+      </span>
+      <button type="button" class="meeting-invite" aria-label={`Copy the link to ${meetingName(chat)}`} disabled={!own && room.busy} onClick={() => void copy()}>Copy link</button>
+    </span>
+  );
 }
 
 /** Lets a guest in, and joins the meeting first when this device is not in it: guests are never in there alone. */
