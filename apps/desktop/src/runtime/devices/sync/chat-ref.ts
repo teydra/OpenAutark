@@ -64,14 +64,23 @@ export function noteRoom(db: Db, wire: Wire): void {
   }
 }
 
-/** A removal made by an app before 0.3.76, or before its PC updated, names no task. One made before the task
- * here began cannot mean it, nor its room: the number was given out again after a restore. A task that is
- * older than the removal goes as ever, or no deletion on such a PC would count. */
+/** A removal made by an app before 0.3.76, or before its PC updated, names nothing. One made before the task or
+ * chat here began cannot mean it: the number was given out again after a restore. A room is as old as its task.
+ * What is older than the removal goes as ever, or no deletion on such a PC would count. */
 function madeBefore(db: Db, { k, id, at, s, chatRef, roomTaskAt }: Wire): boolean {
   if (s || chatRef || Number.isSafeInteger(roomTaskAt) || (k !== 'tasks' && !chatLine(k))) return false;
   const room = k === 'messages' ? db.get<{ conversation_id: string }>('SELECT conversation_id FROM messages WHERE id = ?', [id])?.conversation_id : id;
-  const began = room !== undefined && isStamp(room) ? taskAt(db, room) : undefined;
+  const began = room !== undefined && isStamp(room) ? taskAt(db, room) ?? (k === 'tasks' ? undefined : localChat(db, room)?.created_at) : undefined;
   return began !== undefined && began > at + SKEW_MS;
+}
+
+/** The other way round: a task or chat that comes and began after the one removed here is another one under its number.
+ * That removal says nothing about it, whatever the versions say, and must not go out again above it. */
+export function laterOne({ k, id, s: row, roomTaskAt }: Wire, line: Entry): boolean {
+  if ((k !== 'tasks' && k !== 'conversations') || !row || !line.gone || !isStamp(id)) return false;
+  const ref = removedChat(line)?.chatRef;
+  if (ref && ref === row.chat_ref) return false;
+  return Number((k === 'tasks' ? undefined : roomTaskAt) ?? row.created_at) > line.at + SKEW_MS;
 }
 
 const localChat = (db: Db, id: string) => db.get<{ chat_ref: string; created_at: number }>('SELECT chat_ref, created_at FROM conversations WHERE id = ?', [id]);

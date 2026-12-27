@@ -216,7 +216,7 @@ export function shapeOut(s: RuntimeServices, line: Wire, self: Self, to: Peer): 
  * any change made here. On a member's device 'company': a plan of the company's, where only the company's own earlier word is
  * weighed against it (employee.ts companyCounts).
  */
-export interface Taken { wire: Wire; moves: StatusMove[]; scoped: boolean; agentOrigin?: string; person?: string; back?: 'gone' | 'theirs' | 'stays' | 'mine' | 'rests' | 'choice' | 'company' }
+export interface Taken { wire: Wire; moves: StatusMove[]; scoped: boolean; origin?: string; person?: string; back?: 'gone' | 'theirs' | 'stays' | 'mine' | 'rests' | 'choice' | 'company' }
 
 /** The device that made the version this device holds of the unit under its key (apply.ts asks the sync's list), if any. */
 export type HeldBy = () => string | undefined;
@@ -247,7 +247,7 @@ export function taken(s: RuntimeServices, wire: Wire, self: Self, from: Peer, he
   if (same(self, from)) {
     if (!ceo(self.user) && otherRoom(s.db, wire, self.id)) return undefined; // my other device holds the other first meeting
     if (wire.o && wire.o !== self.id && ORIGIN_KINDS.has(wire.k)) {
-      if (wire.k === 'agents') return { wire, moves, scoped: false, agentOrigin: wire.o };
+      if (wire.k === 'agents') return { wire, moves, scoped: false, origin: wire.o };
       markOrigin(s.db, unit(wire), wire.o, s.clock.now()); // from my other device, with the company it came from
     }
     if (!ceo(self.user)) return { wire, moves, scoped: false, ...back };
@@ -264,11 +264,13 @@ export function taken(s: RuntimeServices, wire: Wire, self: Self, from: Peer, he
     // What they took back stays as they have it: no change made there meanwhile brings it back or opens it, and its removal,
     // back from there, takes a private one from none of their PCs (those tell each other).
     if (wire.k === 'tasks' && ((!wire.s && maker?.n === self.user.n) || (heldBack(s, wire.id) && wentThere(s, wire, self, companyPeer(s, wire, from))))) return undefined;
-    // For agents remember the source only when the version wins (apply.ts).
-    if (wire.k === 'agents') return { wire, moves, scoped: true, agentOrigin: from.id };
+    // For agents remember the source only when the version wins (apply.ts), and for what is here forget it only when its
+    // removal does: what stays must still find its way back to the company.
+    if (wire.k === 'agents') return { wire, moves, scoped: true, origin: from.id };
     const shared = wire.k === 'accounts';
-    if (!shared || wire.s) markOrigin(s.db, unit(wire), from.id, s.clock.now()); // a plan taken back stays the company's until it is gone here (employee.ts followed)
-    return { ...(shared ? { back: 'company' as const } : {}), wire: stillOn(s, wire, (id) => madeOnPcOf(s, id, self.user) || !new KvRepo(s.db).has('sync.origin', `tasks/${id}`)), moves, scoped: true };
+    const here = !shared && !wire.s && Boolean(s.db.get(`SELECT 1 FROM ${table.name} WHERE ${table.key ?? 'id'} = ?`, [wire.id]));
+    if (wire.s || !(shared || here)) markOrigin(s.db, unit(wire), from.id, s.clock.now()); // a plan taken back stays the company's until it is gone here (employee.ts followed)
+    return { ...(shared ? { back: 'company' as const } : {}), ...(here ? { origin: from.id } : {}), wire: stillOn(s, wire, (id) => madeOnPcOf(s, id, self.user) || !new KvRepo(s.db).has('sync.origin', `tasks/${id}`)), moves, scoped: true };
   }
   if (!ceo(self.user)) return undefined; // two members' devices share nothing directly
   const person = from.user.ref;

@@ -7,6 +7,10 @@ import assert from 'node:assert/strict';
 import { TaskRepo } from '../../../src/runtime/tasks/repo.ts';
 import { threadOf } from '../../../src/runtime/tasks/thread.ts';
 import type { Wire } from '../../../src/runtime/devices/sync/kinds/kind.ts';
+import { KvRepo } from '../../../src/runtime/store/kv.ts';
+import { AGENT, BEN, company, employee, lines, say, settled } from './ceo-net.ts';
+import { AgentRepo } from '../../../src/runtime/store/agents.ts';
+import { agent } from '../chat/harness.ts';
 import { joinToday, link, makePc, Net, settle, type Pc } from './sync-net.ts';
 
 async function removal(from: Pc, to: Pc, id: string) {
@@ -152,5 +156,117 @@ for (const behind of [0, 4]) for (const relay of [false, true]) {
     await a.sync.receive(drops, relay ? c.id : b.id);
     assert.equal(a.h.tasks.get(id), undefined);
     assert.ok(a.sync.core.feed.get('tasks', id)?.gone);
+  });
+}
+
+const CHAT = '1.1.7';
+
+/** Otto is on both PCs, so a chat with him can begin on either. */
+function staffed(...pcs: Pc[]): void {
+  for (const { h } of pcs) {
+    const row = agent(AGENT, 'Otto', { createdAt: h.clock.now() - 20_000 });
+    new AgentRepo(h.db).save(row);
+    h.org.add(row);
+  }
+}
+
+test("an older app's removal leaves a plain chat that began after it", async () => {
+  const { net, a, b } = three();
+  for (let i = 0; i < 4; i++) await settle();
+  net.up = false;
+  staffed(a, b);
+  b.h.chats.create({ id: CHAT, agentIds: [AGENT], createdBy: 'human', title: 'Paint' });
+  b.h.chats.remove(CHAT);
+  const drops = (await removals(b, a)).filter(row => row.id === CHAT).map(unnamed);
+  assert.deepEqual(drops.map(row => row.k), ['conversations']);
+  a.h.clock.advance(10 * MINUTE);
+  a.h.chats.create({ id: CHAT, agentIds: [AGENT], createdBy: 'human', title: 'Garden' });
+  await a.sync.receive(drops.map(row => ({ ...row, l: a.sync.core.feed.get('conversations', CHAT)!.l + 100 })), b.id);
+  a.restart();
+  assert.equal(a.h.chats.get(CHAT)?.title, 'Garden');
+});
+
+// 'room': a task's removal is pruned after a month, its room's stays. 'both': neither is pruned yet.
+for (const what of ['chat', 'room', 'both']) for (const ahead of [100, -100]) {
+  test(`what began after the one removed here under its number arrives and stays (${what}, version ${ahead})`, async () => {
+    const { net, a, b } = three();
+    for (let i = 0; i < 4; i++) await settle();
+    net.up = false;
+    staffed(a, b);
+    b.h.clock.advance(1000);
+    const task = what === 'chat' ? undefined : b.h.tasks.create({ title: 'Paint', assigneeKind: 'human', createdBy: 'human' });
+    const id = task?.id ?? CHAT;
+    if (task) {
+      threadOf(b.h.services, id);
+      b.h.tasks.remove(id, 'human');
+      if (b.h.chats.get(id)) b.h.chats.remove(id);
+    } else {
+      b.h.chats.create({ id, agentIds: [AGENT], createdBy: 'human', title: 'Paint' });
+      b.h.chats.remove(id);
+    }
+    if (what === 'room') b.h.db.run("DELETE FROM feed WHERE kind = 'tasks' AND id = ?", [id]);
+    b.h.db.run("UPDATE feed SET h = '' WHERE id = ? AND gone = 1", [id]); // an app before 0.3.76 noted nothing
+    const gone = b.sync.core.feed.get('conversations', id);
+    assert.ok(gone?.gone, 'the rig: the chat is removed here');
+
+    // A came back from a backup and gives the number out once more.
+    a.h.clock.advance(10 * MINUTE);
+    const now = a.h.clock.now();
+    if (task) {
+      new TaskRepo(a.h.db).insert({ ...task, title: 'Garden', createdAt: now, updatedAt: now });
+      threadOf(a.h.services, id);
+    } else a.h.chats.create({ id, agentIds: [AGENT], createdBy: 'human', title: 'Garden' });
+    const line = a.h.chats.send({ conversationId: id, authorId: 'human', authorKind: 'human', body: 'Roses' });
+    const { rows } = await a.sync.core.serve({ who: ['human:ceo', 'human:ceo'] }, b.id);
+    const wires = rows.filter(row => row.s && ((['tasks', 'conversations'].includes(row.k) && row.id === id) || (row.k === 'messages' && row.id === line.id)));
+    assert.deepEqual(wires.map(row => row.k).sort(), task ? ['conversations', 'messages', 'tasks'] : ['conversations', 'messages']);
+    await b.sync.receive(wires.map(row => ({ ...row, l: Math.max(1, gone.l + ahead) })), a.id);
+    b.restart();
+    assert.equal(b.sync.core.feed.get('conversations', id)?.gone, false);
+    assert.ok(b.h.db.get('SELECT 1 FROM messages WHERE id = ? AND conversation_id = ?', [line.id, id]));
+    if (task) assert.equal(b.h.tasks.get(id)?.title, 'Garden');
+    else assert.equal(b.h.chats.get(id)?.title, 'Garden');
+    assert.deepEqual((await removals(b, a)).filter(row => row.id === id), []); // nothing that would take it from A
+  });
+}
+
+for (const how of ['older', 'lower', 'wins'] as const) {
+  test(`a removal by the company's other PC and the way back of what a member holds (${how})`, async (t) => {
+    const { net, make } = company(t, false);
+    const host = make('dev_host', 1), other = make('dev_other', 1);
+    const seat = make('dev_ben', employee(net, host));
+    link(host, seat, BEN);
+    await settled();
+    const task = host.h.tasks.create({ title: 'Garden', assigneeKind: 'human', assigneeId: BEN, createdBy: 'human' });
+    const id = '1.1.70', { createdAt } = task; // a number, as a real company gives it out: only those can come twice
+    new TaskRepo(host.h.db).insert({ ...task, id });
+    threadOf(host.h.services, id);
+    say(host, id, 'Roses');
+    await settled();
+    const roses = seat.h.chats.messages(id).find(line => line.body === 'Roses')!;
+    assert.ok(roses, 'the rig: the task and its room are at Ben');
+    const from = () => ['tasks', 'conversations'].map(kind => new KvRepo(seat.h.db).get<string>('sync.origin', `${kind}/${id}`));
+    assert.deepEqual(from(), [host.id, host.id]);
+
+    net.up = false;
+    link(other, seat, BEN);
+    // To a member's PC no app says which task or chat a removal was about.
+    const drop = (k: string, key: string): Wire => ({ k, id: key, l: how === 'lower' ? 1 : 1e6, at: createdAt + (how === 'older' ? -10 : 10) * MINUTE, by: other.id, s: null });
+    await seat.sync.receive([drop('tasks', id), drop('conversations', id), drop('messages', roses.id)], other.id);
+    if (how === 'wins') {
+      assert.equal(seat.h.tasks.get(id), undefined);
+      assert.deepEqual(from(), [undefined, undefined]);
+      return;
+    }
+    assert.equal(seat.h.tasks.get(id)?.title, 'Garden');
+    assert.deepEqual(from(), [host.id, host.id]);
+
+    net.up = true;
+    say(seat, id, 'Planted');
+    seat.h.tasks.finish(id, { status: 'done', summary: 'Planted', evidence: [], verification: 'reported_by_human' }, 'human');
+    await host.sync.catchUp(seat.id);
+    await settled();
+    assert.deepEqual(lines(host, id), [['human', 'Roses'], [BEN, 'Planted']]);
+    assert.equal(host.h.tasks.get(id)?.status, 'done');
   });
 }
