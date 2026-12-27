@@ -220,10 +220,10 @@ Starts of today's ear on the same recordings, before → those the phone still a
 | talk, 1.7 hours | 18 → **4** | 14 → **4** |
 | music, 4.2 hours | 19 → **1** | 14 → **1** |
 | breaths and coughs, the 334 pieces of the 32 hours above, each counted by itself | 24 → **4** | 21 → **4** |
-| "Autark" alone, 45 voices | 14 → **1** | 11 → **1** |
-| "Hey Alter", 45 voices | 29 → **4** | 29 → **4** |
+| "Autark" alone, 15 voices at three loudnesses | 14 → **2** | 11 → **2** |
+| "Hey Alter", the same way | 29 → **4** | 29 → **4** |
 | 400 names and words that sound like it | 34 → **7** | 23 → **7** |
-| "Hey Autark", 45 voices | 45 → 45 | 45 → 45 |
+| "Hey Autark", the same way | 45 → 45 | 45 → 45 |
 | 237 calls in a quiet room | 211 → 202 | 206 → 202 |
 | the same calls in a room that echoes | 86 → 10 | 70 → 10 |
 | 37 soft calls at three rooms and four loudnesses, 444 tries | 309 → 238 | 304 → 238 |
@@ -265,11 +265,11 @@ letters. Taking such a text as not heard would keep those 4, and would start the
 score nor the voice in the sound tells the two apart. So it stays as it is: a very soft call can be said again, a breath must not start the phone.
 
 0.93 was chosen on these recordings, so they are no test of it; each half of them taken by itself gives the same value (at 0.90, 5 of the 45 "Autark" alone would be answered
-at once instead of 1; at 0.95, 18 more soft calls would have to be looked at first). It belongs to this net, like the numbers above.
+at once instead of 2, one of which stands right at the limit: 0.929 in one run, just over it in another; at 0.95, 18 more soft calls would have to be looked at first). It belongs to this net, like the numbers above.
 
 What it costs: a hit at 0.93 or more waits for the look for a voice too, 60 to 140 ms on two PCs; before, 0.9 was enough without one. And the sound of a hit that is
-no call goes to the recognizer while the phone shows nothing; before, it went there as well, and the phone had vibrated. Not measured: how long a look takes on a phone, and a real
-person's day with it.
+no call goes to the recognizer while the phone shows nothing; before, it went there as well, and the phone had vibrated. Not measured: how long a look takes on a phone, a real
+person's whisper, and a real day with it.
 
 ## Soft calls
 
