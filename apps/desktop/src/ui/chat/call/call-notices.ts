@@ -19,6 +19,7 @@ import { isMeeting } from '../../../shared/model/meeting.ts';
 import { navigate, route } from '../../lib/router.ts';
 import { rpc } from '../../lib/rpc.ts';
 import { liveList } from '../../lib/use-load.ts';
+import { onChatRemoved } from '../../lib/chat-map.ts';
 import { conversationMap, settings, shownConversationId } from '../../lib/store.ts';
 import { toastError } from '../../lib/toasts.ts';
 import { isTaken, takeRing } from '../../calls/accepted-call.ts';
@@ -123,19 +124,22 @@ function watchCalls(talking: CallNoticeContext['talking']): void {
   });
 }
 
-/** Registers the provider (once per app start); `answer` and `talking` come from the chat header (CallHeader.tsx). */
-export function registerCallNotices(header: { answer: CallNoticeActions['answer']; talking: CallNoticeContext['talking'] }): () => void {
+/** Registers the provider (once per app start); `answer`, `talking` and `leave` come from the chat header (CallHeader.tsx). */
+export function registerCallNotices(header: { answer: CallNoticeActions['answer']; talking: CallNoticeContext['talking']; leave: (conversationId: string) => void }): () => void {
   if (iosStoreTextOnly()) return () => {};
   watchCalls(header.talking);
   watchPeopleAudio(liveCalls, header.talking); // People in a call hear each other in every view
+  // Removed from the chat: this device's microphone, camera and shared screen end now, not after the call's drop grace.
+  const offRemoved = onChatRemoved(header.leave);
   const actions: CallNoticeActions = {
     answer: header.answer,
     decline: declineRing,
     open: openCall,
   };
-  return registerNotice(() => {
+  const offNotice = registerNotice(() => {
     void ringClock.value;
     const at = route.value;
     return callNotices(offeredCalls.value, { now: Date.now(), open: shownConversationId.value, talking: header.talking, ...(at.view === 'meeting' && !at.messages ? { meeting: at.chat } : {}) }, actions);
   });
+  return () => { offRemoved(); offNotice(); };
 }

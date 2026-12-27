@@ -22,7 +22,7 @@ import { callHolder, callMember, callRecord, callState, type CallDevice, type Ca
 import { audioEpoch } from '../../shared/model/call-audio.ts';
 import { askedKind, attachOrRefuse, quietHolder, soundOnOther, type Attached, type AttachKind, type Taken } from './call-attach.ts';
 import { admit, isRunning, refuseElsewhere, runningCall, type ListedCall } from './call-door.ts';
-import { dropLeg, handOn, hushOut, lateRow, leaveBeside, leaveGuest, lose, uncounted, writeNoted, type LeaveWays } from './call-leave.ts';
+import { dropLeg, handOn, hushOut, lateRow, leaveBeside, leaveGuest, lose, uncounted, writeNoted, putOut, type LeaveWays } from './call-leave.ts';
 import { holderLeave, leaveChat, leaveEnds, notedLeave } from './leave-rule.ts';
 import { Gone, Lost, OverStays, legOf, legsOfKey, Listeners, liveLeg, relinkLegs, release, replaced, setShare, sharesOf, without, type Guest, type Member, type OpenCall, type RunningCall } from './call-members.ts';
 import { realTimers, type Timers } from '../flow/timers.ts';
@@ -77,7 +77,7 @@ export class CallLog {
         this.late(message);
         if (message.editedAt !== undefined && message.state === 'final' && !callRecord(message)) this.follow(message.conversationId, message.id, message);
       }),
-      bus.on('message.removed', ({ id, conversationId }) => this.follow(conversationId, id)), onAgain(bus, (message) => this.noted(message, true)),
+      bus.on('message.removed', ({ id, conversationId }) => this.follow(conversationId, id)), onAgain(bus, (message) => this.noted(message, true)), bus.on('conversation.upserted', ({ id }) => putOut(this.leave, this.calls.values(), id)),
     ];
   }
 
