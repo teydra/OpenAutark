@@ -5,8 +5,9 @@
 
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { blockedUntil, isHealthy, selectCandidates } from '../../../src/runtime/accounts/candidates.ts';
+import { blockedUntil, isHealthy, modelOnlyLimit, selectCandidates } from '../../../src/runtime/accounts/candidates.ts';
 import { recordAccountFailure, turnAccountFreeAt, turnAccountUsable } from '../../../src/runtime/accounts/failure.ts';
+import { CheckReadings } from '../../../src/runtime/accounts/check-result.ts';
 import { normalizeAntigravityUsage } from '../../../src/runtime/accounts/limits.ts';
 import { includedAgainAt, withinPlan } from '../../../src/runtime/accounts/paid-lock.ts';
 import { AccountRepo } from '../../../src/runtime/accounts/repo.ts';
@@ -54,7 +55,12 @@ function store() {
   const stored = () => new AccountRepo(db).get('acc_agy')!;
   const save = (patch: Partial<Account> = {}) => new AccountRepo(db).save(plan(patch));
   const fail = (model: string, result: object) => recordAccountFailure({ accounts: service, clock }, stored(), model, result as EngineTurnResult);
-  return { stored, save, fail };
+  // Seed the previous version's row directly: a new save already knows cooling is account-wide.
+  const legacy = (patch: Partial<Account>) => {
+    save({ state: 'cooling', ...patch });
+    db.run('UPDATE accounts SET limits = ? WHERE id = ?', [patch.limits ? JSON.stringify(patch.limits) : null, 'acc_agy']);
+  };
+  return { stored, save, fail, legacy };
 }
 
 /** What a turn says at a used-up pool ("Resets in 139h14m29s."). */
@@ -112,11 +118,65 @@ test('a limit the stored reading does not show yet holds the pool of the model t
   short.fail(CLAUDE, limitFor(2 * HOUR));
   assert.equal(short.stored().limits!.windows.find((window) => window.name === '5h-claude-and-gpt')?.resetsAt, T0 + 2 * HOUR);
   assert.deepEqual(runs(short.stored()), [GEMINI]);
+});
 
-  const daily = store();
-  daily.save({ limits: reading(23, 23) });
-  daily.fail(CLAUDE, { stop: 'limit', error: { code: 'rate_limited', message: 'Daily quota.', retryAfterMs: 8 * HOUR, details: { quota: { daily: true, perModel: false, resetsAt: T0 + 8 * HOUR } } } });
-  assert.deepEqual(runs(daily.stored()), [GEMINI], 'a daily limit is the pool\'s too');
+const daily = (perModel: boolean) => ({ stop: 'limit', error: { code: 'rate_limited', message: 'Daily quota.', retryAfterMs: 8 * HOUR, details: { quota: { daily: true, perModel, resetsAt: T0 + 8 * HOUR } } } });
+
+test('an explicit account daily quota overrides the pool inference without replacing either week', () => {
+  for (const others of [23, 100]) {
+    const s = store();
+    const limits = reading(23, others);
+    s.save({ limits });
+    s.fail(CLAUDE, daily(false));
+    const account = s.stored();
+    assert.deepEqual(runs(account), []);
+    assert.deepEqual(account.limits!.windows, [...limits.windows, { name: '1d', windowMinutes: 1440, usedPercent: 100, resetsAt: T0 + 8 * HOUR }]);
+    assert.deepEqual(runs(account, T0 + 8 * HOUR), others === 100 ? [GEMINI] : [GEMINI, CLAUDE, GPT]);
+  }
+  const s = store();
+  s.save({ limits: reading(23, 23) });
+  s.fail(CLAUDE, daily(true));
+  assert.deepEqual(runs(s.stored()), [GEMINI, GPT]);
+});
+
+test('a stored plain 1d window alone applies to every pool, including in the paid lock', () => {
+  const limits = reading(23, 23);
+  limits.windows.push({ name: '1d', windowMinutes: 1440, usedPercent: 100, resetsAt: T0 + HOUR });
+  const account = plan({ limits });
+  assert.deepEqual(runs(account), []);
+  assert.equal(modelOnlyLimit(account, T0, GEMINI), false);
+  assert.equal(blockedUntil(account, T0), T0 + HOUR);
+  assert.equal(withinPlan(undefined, [account], T0, GPT).length, 0);
+  assert.deepEqual(runs(account, T0 + HOUR), [GEMINI, CLAUDE, GPT]);
+});
+
+test('a new overload remains global across restart even beside an exhausted pool resetting in 3–7 minutes', () => {
+  for (const minutes of [3, 5, 7]) {
+    const s = store();
+    s.save({ limits: reading(23, 100, T0 + DAY, T0 + minutes * 60_000) });
+    s.fail(GEMINI, { stop: 'error', error: { code: 'unavailable', message: 'The model is overloaded.' } });
+    const account = s.stored();
+    assert.equal(account.coolingUntil, T0 + 5 * 60_000);
+    assert.deepEqual(runs(account), []);
+    assert.deepEqual(runs(account, T0 + 5 * 60_000), minutes > 5 ? [GEMINI] : [GEMINI, CLAUDE, GPT]);
+  }
+});
+
+test('a fresh All models reading replaces the previous two pools, even after the scoped window expires', () => {
+  const all = normalizeAntigravityUsage({ command: { name: 'usage', data: { groups: [
+    { name: 'All models', buckets: [{ window: 'weekly', remaining_fraction: 0, reset_time: new Date(T0 + DAY).toISOString() }] },
+  ] } } }, T0 + 1)!;
+  const checks = new CheckReadings();
+  for (const reset of [T0, T0 + DAY]) {
+    const previous = plan({ limits: reading(23, 23, T0 + DAY, reset) });
+    const account = checks.after(previous, { state: 'ok', limits: all }, true, T0 + 1)!;
+    assert.deepEqual(runs(account, T0 + 1), []);
+    assert.equal(withinPlan(undefined, [account], T0 + 1, CLAUDE).length, 0);
+    assert.deepEqual(account.limits!.windows, all.windows);
+    const cached = checks.after(account, { state: 'ok', limits: previous.limits }, true, T0 + 2)!;
+    assert.deepEqual(runs(cached, T0 + 2), [], 'an older reading cannot put the pool marker back');
+    assert.deepEqual(runs(account, T0 + DAY), [GEMINI, CLAUDE, GPT]);
+  }
 });
 
 test('a limit the reading already shows cools nothing', () => {
@@ -130,7 +190,7 @@ test('a limit the reading already shows cools nothing', () => {
 test('a hold an older version stored for the whole account because of one pool is narrowed to that pool', () => {
   for (const [limits, until, left] of [[reading(23, 100), T0 + 5 * DAY, [GEMINI]], [reading(100, 23), T0 + 2 * DAY, [CLAUDE, GPT]], [reading(100, 100), T0 + 5 * DAY, []]] as const) {
     const s = store();
-    s.save({ state: 'cooling', coolingUntil: until + 20_000, limits }); // "resets in …" never lands on the reading's second
+    s.legacy({ coolingUntil: until + 20_000, limits }); // "resets in …" never lands on the reading's second
     assert.deepEqual([s.stored().state, s.stored().coolingUntil], ['ok', undefined]);
     assert.deepEqual(runs(s.stored()), left);
   }
@@ -147,7 +207,7 @@ test('a hold that cannot be traced to one pool stays', () => {
   ];
   for (const [why, patch] of kept) {
     const s = store();
-    s.save({ state: 'cooling', ...patch });
+    s.legacy(patch);
     assert.equal(s.stored().coolingUntil, patch.coolingUntil, why);
     assert.deepEqual(runs(s.stored()), [], why);
   }

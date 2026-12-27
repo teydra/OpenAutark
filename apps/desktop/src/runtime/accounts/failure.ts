@@ -161,7 +161,9 @@ export function recordAccountFailure(deps: FailureDeps, account: Account, model:
     if (inRow < NO_ANSWERS_TO_COOL) return failure; // still an overload for the caller: one failover; the account stays 'ok', its wake backs off (againAt)
   }
   const now = deps.clock.now();
-  if (failure === 'limit') {
+  // A daily quota names its own scope; a pool that is also empty cannot explain it away.
+  const isDaily = failure === 'limit' && quotaOf(result.error?.details)?.daily;
+  if (failure === 'limit' && !isDaily) {
     const fresh = deps.accounts.get(account.id);
     if (fresh && modelOnlyLimit(fresh, now, model)) return failure;
   }
@@ -170,13 +172,13 @@ export function recordAccountFailure(deps: FailureDeps, account: Account, model:
   const cooledUntil = failure === 'overload' ? overloadsOf(deps.accounts).get(account.id) : undefined;
   const hint = result.error?.retryAfterMs ?? (failure === 'limit' ? LIMIT_COOLDOWN_MS : OVERLOAD_COOLDOWN_MS);
   const wait = Math.max(MIN_COOLDOWN_MS, hint, cooledUntil === undefined ? 0 : cooledUntil < now ? LIMIT_COOLDOWN_MS : cooledUntil - now);
-  const daily = failure === 'limit' ? dailyWindow(result, model, now) : undefined;
+  const daily = isDaily ? dailyWindow(result, model, now) : undefined;
   if (daily && daily.windows[0].name !== '1d' && deps.accounts.updateLimits) { // the model's own: the account serves the others
     deps.accounts.updateLimits(account.id, daily);
     return failure;
   }
   // 1.9.5: the stored reading does not show the pool as used up yet – record it instead of holding the whole account
-  const pool = failure === 'limit' ? poolWindow(deps.accounts.get(account.id)?.limits, model, now, wait) : undefined;
+  const pool = failure === 'limit' && !isDaily ? poolWindow(deps.accounts.get(account.id)?.limits, model, now, wait) : undefined;
   if (pool && deps.accounts.updateLimits) {
     deps.accounts.updateLimits(account.id, pool);
     return failure;

@@ -14,7 +14,7 @@ export function modelScope(model: string): string {
 }
 
 /** A plan that counts two pools apart (Google Antigravity, accounts/limits.ts normalizeAntigravityUsage): Claude and GPT
- *  models in the "…-claude-and-gpt" windows, Gemini models in the unnamed ones. Neither is a window of the whole account. */
+ *  models in the "…-claude-and-gpt" windows, Gemini models in the unnamed weekly and 5h ones. Neither is a window of the whole account. */
 const OTHERS = 'claude-and-gpt';
 export type Pool = 'gemini' | typeof OTHERS;
 /** The pools by the name a reader is shown, each with a model that counts against it. */
@@ -28,10 +28,10 @@ export function modelPool(model: string): Pool {
   return /(^|-)(claude|gpt)(-|$)/.test(modelScope(model)) ? OTHERS : 'gemini';
 }
 
-/** The pool a window counts; undefined for any other model window. */
+/** The pool a window counts; an account daily quota (plain 1d) and individual model windows are not pools. */
 export function windowPool(name: string): Pool | undefined {
-  const scope = windowScope(name);
-  return !scope ? 'gemini' : scope === OTHERS ? OTHERS : undefined;
+  if (name === 'weekly' || name === '5h') return 'gemini';
+  return windowScope(name) === OTHERS ? OTHERS : undefined;
 }
 
 /**
