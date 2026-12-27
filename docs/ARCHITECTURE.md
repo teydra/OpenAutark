@@ -1056,7 +1056,7 @@ rewords every scheduled message – an agent's too, still posted under its name 
 * **The standing text holds thoughts, not rules** (owner 19.12.2026: far shorter, on the level above the single case, each
   thought with its reason, nothing twice). It names no language, no model and no device; a lesson that holds for one tool goes
   to that tool's text, one for a kind of work into a skill. `onboarding.md` (fallback `onboarding/brief.ts`) holds the first
-  chat's two lines – the person's short start line and the Manager's greeting (§11, First run) – and names no recipe;
+  chat's two lines – the person's short start line and the Manager's greeting (§11, First run) – and names no recipe, only the skill `tour`;
   `org-setup-onboarding` carries only tool facts and `app-guide` is a reference about the app.
 * **Prompt updates**: an agent reads the standard's `# How I work` fresh at every prompt build (`org/standard.ts`, §5);
   there is no one-time upgrader of older heads any more (Quests-Runde 20.11.2026) – data from before 0.3.9 updates
@@ -3567,9 +3567,11 @@ area). On the phone, files open with the system app.
   lines into the Manager's first chat in one transaction (`prompts/onboarding.md`, fallback `onboarding/brief.ts`
   `setupLines`): the start line as the person's own ("Sent by Autark when I clicked Start: I've just set up my company
   here – let's begin.", F07, owner 15.11.; stored with `ChatService.send` `deliver: false` – no delivery, notification or
-  title) and the Manager's greeting right below. No model runs and nobody wakes at Start (B-090). The Trust AI
-  greeting offers setup and asks about shared devices, interruptions and privacy. Its `setupGreeting` mark brings
-  that question and the private `{{#brief}}` section to the Manager with the first real reply (`context/delta.ts`),
+  title) and the Manager's greeting right below. No model runs and nobody wakes at Start (B-090). The greeting first
+  offers a tour of everything Autark can do: the skill `tour` (`resources/skills/tour`) lists the functions and how to
+  show each. It offers a call for it only when one can start now (`calls/voice/wiring.ts` `liveCallNow`). The Trust AI
+  greeting also offers setup and asks about shared devices, interruptions and privacy. The `setupGreeting` mark brings
+  the greeting and the private `{{#brief}}` section to the Manager with the first real reply (`context/delta.ts`),
   never as a message from the person. Neither text grants permission. The optional company marker
   `onboarding.deviceSetup` gives new setups a pending question without syncing it as an answer. One free text,
   `profile.deviceUse`, follows the person across their devices and companies. The person edits it in Security;
@@ -3579,7 +3581,7 @@ area). On the phone, files open with the system app.
   read-only (`Device.seat`, `security/pc-security.ts` `refuseOnMemberPc`). It travels with the version of its line in
   the change list, so a CEO's PC that was off does not bring an older one back while the PC that gave the newer one is
   still in the company. An older installation
-  with no text keeps its local `pcUse` until a guided Start; Secure keeps the PC choice and its own greeting. A new profile's language is the PC's display language (main
+  with no text keeps its local `pcUse` until a guided Start; Secure keeps the PC choice and its own greeting; its private section holds the tour alone. A new profile's language is the PC's display language (main
   passes `app.getPreferredSystemLanguages()[0]` as `AUTARK_SYSTEM_LANGUAGE`, `settings/defaults.ts`).
 * **Rich answers** (`shared/blocks`, `ui/blocks`): agents write Markdown with ```mermaid, ```ui blocks from one catalog
   (`shared/blocks/catalog.ts`; validated forgivingly) and ```app mini-tools that run in sandboxed frames
