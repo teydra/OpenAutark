@@ -17,6 +17,7 @@ import { Registry } from '../../../src/runtime/tools/registry.ts';
 import type { ToolContext } from '../../../src/runtime/tools/types.ts';
 import type { MediaInfo } from '../../../src/shared/model/media.ts';
 import { FIRST, MARA, OTTO, pc, SECOND } from './ceo-pc.ts';
+import { mp4, wav } from '../media/fixtures.ts';
 import { halves, SVG } from '../media/vision-image-fixture.ts';
 import { settle } from './s1-helpers.ts';
 
@@ -80,9 +81,10 @@ for (const user of [1, 2] as const) {
     const { ctx, paths, check } = await setup(t, user);
     for (const [name, mime, verb] of [['mix.wav', 'audio/wav', 'listen to'], ['clip.mp4', 'video/mp4', 'view']] as const) {
       const file = path.join(paths.workspace, name);
-      writeFileSync(file, name);
+      writeFileSync(file, mime === 'audio/wav' ? wav(250) : mp4({ durationMs: 250, video: { width: 32, height: 24 } }));
       const copy = await mediaCopy(ctx, file, mime, verb);
       assert.ok('info' in copy);
+      assert.equal(copy.info.kind, mime === 'audio/wav' ? 'audio' : 'video');
     }
     await check(2);
   });
