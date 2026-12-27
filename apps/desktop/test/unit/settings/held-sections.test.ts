@@ -5,7 +5,7 @@
 
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdirSync, readFileSync, rmdirSync, writeFileSync } from 'node:fs';
+import { mkdirSync, readFileSync, rmdirSync, rmSync, utimesSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { SettingsStore } from '../../../src/runtime/settings/service.ts';
 import { parseText } from '../../../src/runtime/settings/schema.ts';
@@ -233,4 +233,26 @@ test('the days for old work: a choice is recorded before settings.json says it, 
   h.db.tx = plain;
   h.older();
   assert.deepEqual([days(h.restart()), h.store().applies('lifecycle')], [0, true]);
+});
+
+test('an edit with the same size and timestamp stops cleanup until applied; a missing file cannot authorize it', (t) => {
+  const h = setup();
+  t.after(h.done);
+  const old = readFileSync(h.file, 'utf8');
+  const same = new Date('2026-01-02T03:04:05Z');
+  utimesSync(h.file, same, same);
+  h.store().fromDisk();
+  assert.ok(h.store().applies('lifecycle'));
+  writeFileSync(h.file, old.replace('"traceDays": 30', '"traceDays":  0'));
+  utimesSync(h.file, same, same);
+  assert.equal(days(h.store()), 30, 'the watcher has not yet applied the edit');
+  assert.equal(h.store().applies('lifecycle'), false);
+  assert.equal(days(h.store()), 30, 'checking did not take over settings inside a cleanup');
+  h.store().fromDisk();
+  assert.equal(days(h.store()), 0);
+  assert.ok(h.store().applies('lifecycle'));
+  h.store().update({ lifecycle: { retention: { traceDays: 30 } } });
+  assert.ok(h.store().applies('lifecycle'));
+  rmSync(h.file);
+  assert.equal(h.store().applies('lifecycle'), false);
 });

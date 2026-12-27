@@ -147,7 +147,12 @@ export class SettingsStore implements SettingsService {
   applies(section: keyof Settings): boolean {
     this.cache ??= this.load();
     if (section === 'lifecycle' && this.guessedDays) return false; // the number there may be the person's own
-    return !this.unusable && !Object.hasOwn(this.rejected, section) && !this.problems.some((problem) => problem.section === 'settings');
+    if (this.unusable || Object.hasOwn(this.rejected, section) || this.problems.some((problem) => problem.section === 'settings')) return false;
+    // A save can precede its watcher by a whole cleanup round. Before deleting, compare the actual
+    // text, even when size and time did not change. Never apply or write it from a delete transaction.
+    if (!this.doc) return true;
+    const read = readText(this.doc.file, { maxBytes: SETTINGS_FILE_MAX_BYTES });
+    return read.kind === 'ok' && readKey(read) === this.seen;
   }
 
   /** Stops hearing about edits of settings.json (the runtime's stop). */

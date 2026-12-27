@@ -5,7 +5,7 @@
 // Owns: these amounts and that everything else is unchanged. Never: a real company folder.
 
 import assert from 'node:assert/strict';
-import { existsSync, readFileSync, readdirSync, statSync } from 'node:fs';
+import { existsSync, readFileSync, readdirSync, statSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { test } from 'node:test';
 import { createDataLifecycle } from '../../../src/runtime/compose/data-lifecycle.ts';
@@ -14,6 +14,8 @@ import { Db } from '../../../src/runtime/db/database.ts';
 import { migrate } from '../../../src/runtime/db/migrate.ts';
 import { Blobs } from '../../../src/runtime/files/store.ts';
 import { outputName } from '../../../src/runtime/files/tool-outputs.ts';
+import { ROOT_SETTINGS } from '../../../src/runtime/root/layout.ts';
+import { SettingsStore } from '../../../src/runtime/settings/service.ts';
 import { ManualClock, MemoryLogger } from '../fakes.ts';
 import { recordingBus, tempDir } from '../store/helpers.ts';
 
@@ -144,4 +146,56 @@ test('a little each hour: disk files, journal payload and surviving content', as
     verify(round);
     completed = round;
   }
+});
+
+test('a disk edit to keep everything while removing an output stops both the file and trace before the watcher runs', async (t) => {
+  const temp = tempDir('wf-keep-work-');
+  const db = new Db(':memory:');
+  migrate(db);
+  const clock = new ManualClock(start - 40 * day);
+  const log = new MemoryLogger();
+  const { bus } = recordingBus();
+  const settings = new SettingsStore({ db, clock, bus, dataDir: temp.dir, env: { locale: 'en-US', timezone: 'UTC' } });
+  let life: ReturnType<typeof createDataLifecycle> | undefined;
+  t.after(async () => {
+    try { await life?.stop(); } finally { settings.close(); db.close(); temp.cleanup(); }
+  });
+  const blobs = new Blobs({ db, clock, log, blobs: path.join(temp.dir, 'blobs') });
+  const { id } = await blobs.putOutput(Buffer.from('text'.repeat(4096)), outputName('files.read'), 'step');
+  for (let i = 0; i <= 60; i++) db.run(
+    "INSERT INTO runs (id,agent_id,trigger,status,started_at,ended_at) VALUES (?,'ag_a','message','done',?,?)",
+    ['run_' + i, clock.now() + i, clock.now() + i]);
+  db.run("INSERT INTO run_items (id,run_id,seq,kind,name,data,created_at) VALUES ('step','run_0',1,'tool_result','files.read',?,?)",
+    [JSON.stringify({ callId: 'old', output: 'text', outputBlob: id }), clock.now()]);
+  clock.set(start);
+  settings.get(); // no watcher in this test
+  const file = path.join(temp.dir, ROOT_SETTINGS);
+  const initial = readFileSync(file, 'utf8');
+  const keep = initial.replace('"traceDays": 30', '"traceDays":  0');
+  assert.notEqual(keep, initial);
+  let edited = false;
+  const handle = createDataLifecycle({
+    db, clock, log, bus, paths: { data: temp.dir, workspace: path.join(temp.dir, 'workspace'), accounts: path.join(temp.dir, 'accounts') }, settings,
+  } as unknown as RuntimeServices, {
+    notesKnown: () => true,
+    files: { remove: async (key, output) => {
+      if (!edited) { writeFileSync(file, keep); edited = true; }
+      return blobs.remove(key, output);
+    } },
+  });
+  life = handle;
+  async function round() {
+    clock.advance(hour);
+    bus.emit('run.upserted', { id: 'run_trigger', agentId: 'ag_a', trigger: 'message', status: 'done', startedAt: 1, endedAt: clock.now() });
+    await handle.settled();
+    return [!!blobs.get(id), existsSync(blobs.path(id)), !!db.get("SELECT 1 FROM run_items WHERE id='step'")];
+  }
+  const first = await round();
+  assert.ok(edited, 'the output reached the final check');
+  assert.deepEqual(first, [true, true, true]);
+  assert.equal(readFileSync(file, 'utf8'), keep, 'checking must not rewrite an outside edit');
+  settings.fromDisk();
+  assert.deepEqual(await round(), [true, true, true]);
+  settings.update({ lifecycle: { retention: { traceDays: 30 } } });
+  assert.deepEqual(await round(), [false, false, false], 'both were due and go when allowed again');
 });
