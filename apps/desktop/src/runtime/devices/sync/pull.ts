@@ -30,7 +30,7 @@ import { ASSIGNED, leftOut } from './kinds/assigned.ts';
 import { LackingCards } from './lacking-cards.ts';
 import { Unreadable, type Changed, type Kind, type Peer, type State, type Wire } from './kinds/kind.ts';
 import { followMoves, switchTo, takeLists } from './lists.ts';
-import { Looks } from './looks.ts';
+import { Looks, type LatePart } from './looks.ts';
 import { asksWithPlan } from './plan-owner.ts';
 import { othersNext, positionOf, savePage, type Position } from './position.ts';
 import { sameWho, servePage, whoOf, wireOf, type Ask, type Page, type Who } from './serve.ts';
@@ -73,9 +73,12 @@ export class DeviceSync {
   private readonly listeners = new Set<(peer: string) => void>();
   /** Called after the numbers lists changed by an exchange or a join (lists.ts): each device row's relation follows them. */
   onLists?: () => void;
-  private readonly looks = new Looks(() => this.look(), (kind, seconds) => this.s.log.warn('sync: a look takes long, other PCs wait for it', { kind, seconds }),
+  private readonly looks = new Looks((first) => this.look(first), (kind, seconds, late) => this.s.log.warn(`sync: a look takes long, ${late ? 'its files reach other PCs later' : 'other PCs wait for it'}`, { kind, seconds }),
     (error) => this.s.log.warn('sync: the look did not end', { error: errorText(error) }));
+  /** What other PCs wait for was looked through. */
   get ready(): Promise<void> { return this.looks.ready; }
+  /** All was looked through, the files too. */
+  get looked(): Promise<void> { return this.looks.whole; }
   private warned = false;
   /** Switched off (the app quits): the database closes next, so what still waits for a read ends without it. */
   private stopped = false;
@@ -179,55 +182,67 @@ export class DeviceSync {
 
   /**
    * The kinds that are no tables: looked through again, what has no line yet noted at 0 (any real change wins). Those that
-   * read at once are noted before this returns, so no change that follows gets a first line of its own.
+   * read at once are noted before this returns, so no change that follows gets a first line of its own. Ends with what the
+   * other PCs wait for and gives what goes through the files (looks.ts).
    */
-  private look(): Promise<void> {
-    if (this.stopped) return Promise.resolve();
-    const failed = (kind: Kind) => (error: unknown) => this.s.log.warn('sync: not noted', { kind: kind.name, error: errorText(error) });
-    const first = (kind: Kind, key: string, state: State | undefined) => {
-      if (state && !this.feed.get(kind.name, key)) this.feed.put(kind.name, key, { ...this.firstOf(kind, key, false), h: hashState(kind, state) });
-    };
+  private async look(first: boolean): Promise<LatePart | undefined> {
+    if (this.stopped) return undefined;
     // What a kind that was looked at before finds new is a change of its own; at its very first look everything is at 0.
     const known = new Set(this.feed.names());
-    const changed = (name: string, key: string, gone?: boolean) => { if (known.has(name) || this.feed.get(name, key)) void this.touch(name, key, gone); };
-    const later: Kind[] = [];
+    const slow: Kind[] = [];
     for (const kind of this.kinds.values()) {
       if (TABLE.has(kind.name)) continue;
-      if (kind.async || kind.refresh) { later.push(kind); continue; }
+      if (kind.async || kind.refresh) { slow.push(kind); continue; }
       try {
-        for (const key of this.feed.unlisted(kind)) first(kind, key, kind.read(key) as State | undefined);
+        for (const key of this.feed.unlisted(kind)) this.noteFirst(kind, key, kind.read(key) as State | undefined);
       } catch (error) {
-        failed(kind)(error);
+        this.notNoted(kind, error);
       }
     }
-    return (async () => {
-      for (const kind of later) {
-        this.looks.at(kind.name);
-        try { await kind.refresh?.(changed); } catch (error) { if (!this.stopped) failed(kind)(error); }
-        if (this.stopped) return;
-        try {
-          for (const key of this.feed.unlisted(kind)) {
-            if (this.feed.get(kind.name, key)) continue; // it got one meanwhile
-            try { // each on its own: one that cannot be read keeps no other from its line
-              const state = await kind.read(key);
-              if (this.stopped) return;
-              first(kind, key, state);
-              this.stuck.clear('unreadable', kind.name, key);
-            } catch (error) {
-              if (this.stopped) return;
-              if (!this.unreadable(kind.name, key, error)) failed(kind)(error);
-            }
-          }
-        } catch (error) { // a kind that cannot list its things keeps no other kind from its lines
-          failed(kind)(error);
-        }
-      }
-      for (const [name, key] of this.stuck.list('unreadable')) { // it may read again
-        if (this.feed.get(name, key)) { this.looks.at(name); await this.touch(name, key); }
-        if (this.stopped) return;
-      }
-    })();
+    await this.through(slow.filter((kind) => !kind.late), known, false);
+    return async () => {
+      if (this.stopped) return;
+      await this.through(slow.filter((kind) => kind.late), first ? known : new Set(this.feed.names()), true); // the files' part before this one may have ended since
+      if (!this.stopped) this.poke(); // nobody waited for it, and a first line tells nobody by itself
+    };
   }
+
+  /** Goes through kinds that take their time, and through what of them (`late` or not) could not be read before. */
+  private async through(kinds: Kind[], known: ReadonlySet<string>, late: boolean): Promise<void> {
+    const changed = (name: string, key: string, gone?: boolean) => { if (known.has(name) || this.feed.get(name, key)) void this.touch(name, key, gone); };
+    for (const kind of kinds) {
+      this.looks.at(kind.name, late);
+      try { await kind.refresh?.(changed); } catch (error) { if (!this.stopped) this.notNoted(kind, error); }
+      if (this.stopped) return;
+      try {
+        for (const key of this.feed.unlisted(kind)) {
+          if (this.feed.get(kind.name, key)) continue; // it got one meanwhile
+          try { // each on its own: one that cannot be read keeps no other from its line
+            const state = await kind.read(key);
+            if (this.stopped) return;
+            this.noteFirst(kind, key, state);
+            this.stuck.clear('unreadable', kind.name, key);
+          } catch (error) {
+            if (this.stopped) return;
+            if (!this.unreadable(kind.name, key, error)) this.notNoted(kind, error);
+          }
+        }
+      } catch (error) { // a kind that cannot list its things keeps no other kind from its lines
+        this.notNoted(kind, error);
+      }
+    }
+    for (const [name, key] of this.stuck.list('unreadable')) { // it may read again
+      if (Boolean(this.kinds.get(name)?.late) !== late) continue;
+      if (this.feed.get(name, key)) { this.looks.at(name, late); await this.touch(name, key); }
+      if (this.stopped) return;
+    }
+  }
+
+  private noteFirst(kind: Kind, key: string, state: State | undefined): void {
+    if (state && !this.feed.get(kind.name, key)) this.feed.put(kind.name, key, { ...this.firstOf(kind, key, false), h: hashState(kind, state) });
+  }
+
+  private notNoted(kind: Kind, error: unknown): void { this.s.log.warn('sync: not noted', { kind: kind.name, error: errorText(error) }); }
 
   /** Whether `error` says this can never be read as it is; then it waits (stuck.ts), said once in the log. */
   unreadable(kind: string, key: string, error: unknown): boolean {
@@ -333,8 +348,8 @@ export class DeviceSync {
   /** Another link to `id` took over: a run that may still wait for an answer over the one before is left behind, the next one starts anew. */
   relinked(id: string): void { const run = this.pulls.get(id); if (run) { run.over = true; run.chats.wrote(true); } }
 
-  /** A pull, a change being noted or a notice is under way. */
-  get busy(): boolean { return [...this.pulls.values()].some((run) => !run.over) || this.looking.size > 0 || this.notices.busy; }
+  /** A pull, a look through the files, a change being noted or a notice is under way. */
+  get busy(): boolean { return [...this.pulls.values()].some((run) => !run.over) || this.looks.busy || this.looking.size > 0 || this.notices.busy; }
 
   /** Takes what `id` has new, to the end; one run per device, and once more when asked meanwhile. A broken run goes again (false). */
   pull(id: string): Promise<boolean> {

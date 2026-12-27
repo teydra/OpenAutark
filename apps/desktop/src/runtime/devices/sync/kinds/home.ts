@@ -295,6 +295,7 @@ export function homeKind(s: RuntimeServices, numbers: Numbers, options: HomeOpti
   return {
     name: 'home',
     async: true,
+    late: true,
     read: (key) => {
       const unit = parse(key);
       if (unit?.n !== undefined) return folders.wordOf(key);
