@@ -6,53 +6,22 @@ import { SIDE_STEPS_MAX, SIDE_WAIT_MAX_MS, SIDE_WEB_SITES_MAX, type SideActStep,
 import { isMotionStyle, type MotionStyle } from '../../shared/model/pointer-motion.ts';
 import { SIDE_TAB_ID } from '../../shared/model/side-view.ts';
 import { isSpace } from '../../shared/api/workspace-browser.ts';
+import { Invalid, bool, expected, fail, given, isObject, num, text, type Fields } from './check-fields.ts';
+import { checkMoon } from './moon-check.ts';
 
 const REF = /^s\d{1,12}$/;
-const ACTIONS = ['tabs', 'open', 'close', 'snapshot', 'find', 'act', 'describe', 'screenshot', 'text', 'console', 'network', 'eval', 'wait'];
+const ACTIONS = ['tabs', 'open', 'close', 'snapshot', 'find', 'act', 'describe', 'screenshot', 'text', 'console', 'network', 'eval', 'wait', 'moon'];
 const STEPS: readonly SideStepAction[] = ['click', 'double_click', 'right_click', 'hover', 'fill', 'type', 'press', 'select', 'check', 'uncheck',
   'scroll', 'scroll_into_view', 'back', 'forward', 'reload', 'drag'];
 const POINT = ['click', 'double_click', 'right_click', 'hover', 'drag'];
 const NEEDS_REF = ['fill', 'select', 'check', 'uncheck', 'scroll_into_view'];
 const COORD_MAX = 100_000;
 
-type Fields = Record<string, unknown>;
-
-class Invalid extends Error {}
-const fail = (message: string): never => { throw new Invalid(message); };
-
-const isObject = (value: unknown): value is Fields => typeof value === 'object' && value !== null && !Array.isArray(value);
-
-function text(value: unknown, name: string, max: number, options: { min?: number } = {}): string | undefined {
-  if (value === undefined) return undefined;
-  if (typeof value !== 'string') fail(`${name} must be text.`);
-  const str = value as string;
-  if (str.length < (options.min ?? 0)) fail(`${name} is empty.`);
-  if (str.length > max) fail(`${name} is longer than ${max} characters.`);
-  return str;
-}
-
-function num(value: unknown, name: string, min: number, max: number, int = false): number | undefined {
-  if (value === undefined) return undefined;
-  if (typeof value !== 'number' || !Number.isFinite(value) || (int && !Number.isInteger(value))) fail(`${name} must be ${int ? 'a whole number' : 'a number'}.`);
-  const n = value as number;
-  if (n < min || n > max) fail(`${name} must be between ${min} and ${max}.`);
-  return n;
-}
-
-function bool(value: unknown, name: string): boolean | undefined {
-  if (value === undefined) return undefined;
-  if (typeof value !== 'boolean') fail(`${name} must be true or false.`);
-  return value as boolean;
-}
-
 function refOf(value: unknown, at: string, name: string): string | undefined {
   const ref = text(value, `${at} ${name}`, 14);
   if (ref !== undefined && !REF.test(ref)) fail(`${at}: ${name} ${JSON.stringify(ref)} is not a side-browser ref (they look like s123 – take a snapshot or use find).`);
   return ref;
 }
-
-/** `fields` without the ones the call does not name. */
-const given = <T extends object>(fields: T): T => Object.fromEntries(Object.entries(fields).filter(([, value]) => value !== undefined)) as T;
 
 function step(value: unknown, index: number): SideActStep {
   const at = `Step ${index + 1}`;
@@ -76,9 +45,7 @@ function step(value: unknown, index: number): SideActStep {
   const key = text(value.key, `${at} key`, 40, { min: 1 });
   const dx = num(value.dx, `${at} dx`, -COORD_MAX, COORD_MAX);
   const dy = num(value.dy, `${at} dy`, -COORD_MAX, COORD_MAX);
-  if (value.expect !== undefined && !isObject(value.expect)) fail(`${at} expect must be { role, name }.`);
-  const want = value.expect as Fields | undefined;
-  const expect = want && { role: text(want.role, `${at} expect.role`, 40) ?? '', name: text(want.name, `${at} expect.name`, 300) ?? '' };
+  const expect = expected(value.expect, at);
   if (POINT.includes(action) && !ref && x === undefined) fail(`${at}: ${action} needs a ref or x and y.`);
   if (NEEDS_REF.includes(action) && !ref) fail(`${at}: ${action} needs a ref.`);
   if (action === 'fill' && val === undefined) fail(`${at}: fill needs a value ('' empties the field).`);
@@ -156,6 +123,7 @@ export function checkCall(raw: unknown): { call: SideBrowserCall } | { error: st
       if (steps.length > SIDE_STEPS_MAX) fail(`At most ${SIDE_STEPS_MAX} steps per call.`);
       call.steps = steps.map(step);
     }
+    if (action === 'moon') call.moon = checkMoon(value.moon);
     // What each action needs.
     if (action === 'open' && !call.url) fail('open needs a url.');
     if (action === 'close' && !call.tab) fail('close needs the tab to close.');

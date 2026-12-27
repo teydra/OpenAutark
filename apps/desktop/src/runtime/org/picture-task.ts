@@ -4,7 +4,7 @@
 // the named company no logo (profile.logoFileId), the Manager gets ONE task naming exactly what is missing – both
 // stacked, or the one still free. Once per company (a stable key): a task the person dropped or the Manager finished
 // without a fitting picture is not made again. Same moments and short wait as the face tasks (org/own-face.ts): at the
-// company open and at the first answer, never before a new company's first reply.
+// company open and at the first answer, never before a new company's first reply. A seat takes its logo from the company.
 // Owns: when the task is made, its words and its key. Never: searches, crops or sets a picture itself.
 
 import { SYSTEM_ID } from '../../shared/ids.ts';
@@ -12,6 +12,7 @@ import { ORIGINS } from '../../shared/model/origin.ts';
 import type { Settings } from '../../shared/model/system.ts';
 import { managerAgent } from '../../shared/text/manager-chat.ts';
 import type { RuntimeServices } from '../contracts.ts';
+import { takesCompanyCard } from '../devices/company-card.ts';
 import { homeElsewhere } from '../devices/sync/home.ts';
 import { firstAnswered } from '../onboarding/first-answer.ts';
 import { TaskRepo } from '../tasks/repo.ts';
@@ -48,6 +49,7 @@ export function pictureTaskNotes(missing: { photo?: string; logo?: string }): st
 export function givePictureTask(s: PictureServices): string | undefined {
   try {
     const missing = missingPictures(s.settings.get().profile);
+    if (missing.logo && takesCompanyCard(s.db)) delete missing.logo;
     if (!missing.photo && !missing.logo) return undefined;
     const manager = managerAgent(s.org.list());
     if (!manager || !firstAnswered(s) || homeElsewhere(s, manager.id)) return undefined;

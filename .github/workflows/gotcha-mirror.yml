@@ -1,0 +1,81 @@
+# Two jobs, on purpose apart: `ask` holds the keys and runs nothing that comes back; `run` runs foreign code and holds nothing.
+name: GOTCHA mirror
+
+# By hand only, until jobs/mirror-models.json and the keys of its models exist. Then it gets its weekly time back.
+on:
+  workflow_dispatch:
+
+permissions: {}
+
+concurrency:
+  group: gotcha-mirror
+  cancel-in-progress: false
+
+jobs:
+  ask:
+    if: github.repository == 'teydra/OpenAutark'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 120
+    environment: gotcha-mirror # keeps the keys, open to the branch main only
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
+        with:
+          node-version: '24.22.2'
+      - name: Ask the models
+        # The names on the left are the ones the list of models uses under "key". Each key has a spending limit at its maker.
+        env:
+          ANTHROPIC_API_KEY: ${{ secrets.MIRROR_ANTHROPIC_KEY }}
+          GEMINI_API_KEY: ${{ secrets.MIRROR_GEMINI_KEY }}
+          OPENAI_API_KEY: ${{ secrets.MIRROR_OPENAI_KEY }}
+          CLOUDFLARE_AI_TOKEN: ${{ secrets.MIRROR_CLOUDFLARE_AI_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.MIRROR_CLOUDFLARE_ACCOUNT_ID }}
+        run: node services/gotcha/jobs/mirror-ask.mjs --models services/gotcha/jobs/mirror-models.json --out "$RUNNER_TEMP/answers.json" --tries 5
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: answers
+          path: ${{ runner.temp }}/answers.json
+          if-no-files-found: error
+          retention-days: 30
+
+  run:
+    needs: ask
+    runs-on: ubuntu-24.04
+    timeout-minutes: 120
+    permissions: {} # foreign code: no rights, no secret, no cache that another run would read
+    steps:
+      # The repository is public, so it is fetched without any token. Into the job's empty folder itself: the paths below stay the ones of the repository.
+      - run: git clone -q --depth 1 "https://github.com/teydra/OpenAutark.git" .
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
+        with:
+          node-version: '26'
+          token: ''
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
+        with:
+          name: answers
+          path: answers
+      - name: PostgreSQL 19 and uv
+        run: |
+          set -euo pipefail
+          sudo /usr/share/postgresql-common/pgdg/apt.postgresql.org.sh -y
+          sudo apt-get install -yq postgresql-19
+          pipx install uv
+      - name: Do the traps still exist?
+        run: node services/gotcha/jobs/mirror-run.mjs --home "$RUNNER_TEMP/mirror" --controls
+        env:
+          PG_BIN: /usr/lib/postgresql/19/bin
+      - name: Run the answers
+        run: node services/gotcha/jobs/mirror-run.mjs --home "$RUNNER_TEMP/mirror" --answers answers/answers.json --out "$RUNNER_TEMP/runs.json"
+        env:
+          PG_BIN: /usr/lib/postgresql/19/bin
+      # What comes out was touched by foreign code. It is data to read and check, never a program and never published by itself.
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: runs
+          path: ${{ runner.temp }}/runs.json
+          if-no-files-found: error
+          retention-days: 90

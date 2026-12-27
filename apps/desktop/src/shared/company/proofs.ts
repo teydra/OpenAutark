@@ -16,6 +16,7 @@
 import { stable } from '../text/stable-json.ts';
 import { b64url, fromB64url, fromUtf8, utf8 } from '../bytes.ts';
 import { aesKey, hkdf, open, seal, verify } from '../link/crypto.ts';
+import { countsBeside, isKey as isOneKey, isSig as isOneSig } from '../person/keys.ts';
 
 const KEY = /^[A-Za-z0-9_-]{43}$/;
 const SIG = /^[A-Za-z0-9_-]{86}$/;
@@ -26,8 +27,16 @@ const isN = (value: unknown, min = 1): value is number => Number.isSafeInteger(v
 const isTime = (value: unknown): value is number => Number.isSafeInteger(value) && (value as number) >= 0;
 const plain = (value: unknown, max: number): value is string => typeof value === 'string' && value.length > 0 && value.length <= max;
 
+/**
+ * Whether `key` signed exactly `text`, answered alike by every app: the one spelling of both, and beside the library's yes the
+ * same rule as for My ID (person/keys.ts says why). So one company list reads the same on every device.
+ */
 async function signedBy(key: string, text: string, sig: string): Promise<boolean> {
-  try { return await verify(fromB64url(key), utf8(text), fromB64url(sig)); } catch { return false; }
+  if (!isOneKey(key) || !isOneSig(sig)) return false;
+  try {
+    const [pub, raw] = [fromB64url(key), fromB64url(sig)];
+    return (await verify(pub, utf8(text), raw)) && countsBeside(pub, raw);
+  } catch { return false; }
 }
 
 // ------------------------------------------------------------------ the certificate

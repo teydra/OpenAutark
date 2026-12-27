@@ -447,6 +447,8 @@ namespace WorkforceHelper
         [DllImport("user32.dll")] public static extern bool SetProcessDpiAwarenessContext(IntPtr context);
         [DllImport("user32.dll")] public static extern IntPtr SetThreadDpiAwarenessContext(IntPtr context);
         [DllImport("user32.dll")] public static extern bool SetProcessDPIAware();
+        [DllImport("user32.dll")] public static extern IntPtr MonitorFromWindow(IntPtr hwnd, uint flags);
+        [DllImport("shcore.dll")] public static extern int GetDpiForMonitor(IntPtr monitor, int type, out uint dpiX, out uint dpiY);
         [DllImport("winmm.dll")] public static extern uint timeBeginPeriod(uint period);
         [DllImport("winmm.dll")] public static extern uint timeEndPeriod(uint period);
         [DllImport("user32.dll")] public static extern bool PrintWindow(IntPtr hwnd, IntPtr hdc, uint flags);
@@ -1507,21 +1509,59 @@ namespace WorkforceHelper
             return d;
         }
 
-        public static List<object> List()
+        private static bool Shown(IntPtr hwnd)
+        {
+            if (!Native.IsWindowVisible(hwnd) || Native.GetWindowTextLength(hwnd) == 0) return false;
+            int cloaked;
+            return !(Native.DwmGetWindowAttribute(hwnd, 14, out cloaked, 4) == 0 && cloaked != 0);
+        }
+
+        // all: every other top-level window too, as {hwnd, hidden} - one only shown later (tray, another virtual desktop) is not a new one
+        public static List<object> List(bool all)
         {
             List<object> result = new List<object>();
             IntPtr foreground = Native.GetForegroundWindow();
             Dictionary<uint, string> names = new Dictionary<uint, string>();
+            int shown = 0;
             Native.EnumWindows(delegate (IntPtr hwnd, IntPtr lParam)
             {
-                if (!Native.IsWindowVisible(hwnd)) return true;
-                if (Native.GetWindowTextLength(hwnd) == 0) return true;
-                int cloaked;
-                if (Native.DwmGetWindowAttribute(hwnd, 14, out cloaked, 4) == 0 && cloaked != 0) return true;
-                result.Add(Describe(hwnd, foreground, names));
-                return result.Count < 200;
+                if (shown < 200 && Shown(hwnd))
+                {
+                    shown++;
+                    Dictionary<string, object> one = Describe(hwnd, foreground, names);
+                    double scale = all ? Scale(hwnd) : 0;
+                    if (scale > 0) one["scale"] = scale;
+                    result.Add(one);
+                }
+                else if (all)
+                {
+                    Dictionary<string, object> other = new Dictionary<string, object> { { "hwnd", hwnd.ToInt64() }, { "hidden", true } };
+                    // a titled window on another virtual desktop: whose program it is (Ctrl+Q closes it too)
+                    if (Native.IsWindowVisible(hwnd) && Native.GetWindowTextLength(hwnd) > 0)
+                    {
+                        uint pid;
+                        Native.GetWindowThreadProcessId(hwnd, out pid);
+                        other["pid"] = (int)pid;
+                    }
+                    result.Add(other);
+                }
+                return all ? result.Count < 5000 : shown < 200;
             }, IntPtr.Zero);
+            // says that hidden windows are in the list: an older helper ignores all
+            if (all && result.Count < 5000) result.Add(new Dictionary<string, object> { { "all", true } });
             return result;
+        }
+
+        // the monitor's scale (1.5 = 150 %): title bar buttons grow with it
+        static double Scale(IntPtr hwnd)
+        {
+            try
+            {
+                uint x, y;
+                if (Native.GetDpiForMonitor(Native.MonitorFromWindow(hwnd, 2), 0, out x, out y) == 0 && x > 0) return x / 96.0;
+            }
+            catch (Exception) { }
+            return 0;
         }
 
         public static Dictionary<string, object> Focus(IntPtr hwnd)
@@ -2217,7 +2257,7 @@ namespace WorkforceHelper
                 case "screenshot":
                     return Screens.Shot(a);
                 case "windows":
-                    return Windows.List();
+                    return Windows.List(Args.Get(a, "all") is bool && (bool)Args.Get(a, "all"));
                 case "focus_window":
                     return Windows.Focus(Uia.Hwnd(a, false));
                 case "tree":

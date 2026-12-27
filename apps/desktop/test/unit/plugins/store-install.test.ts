@@ -196,6 +196,10 @@ test('without the word on what was taken out there is no second step', async (t)
   const { shown } = await look(w, 'ada.hi');
   s.served.set(OUT, 500);
   await assert.rejects(w.store.install('ada.hi', CLICK, { shown }), refused('unavailable'));
+  for (const body of ['', 'not a list', '{"v":1}']) {
+    s.served.set(OUT, body);
+    await assert.rejects(w.store.install('ada.hi', CLICK, { shown }), refused('unavailable', /taken out of the plugin store cannot be read/), body);
+  }
   s.out([{ id: 'ada.hi', why: 'harmful', since: '2026-12-25' }]);
   await assert.rejects(w.store.install('ada.hi', CLICK, { shown }), refused('forbidden', /because it does harm/));
   assert.deepEqual(await w.plugins.list(), []);

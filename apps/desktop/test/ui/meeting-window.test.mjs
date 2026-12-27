@@ -309,6 +309,15 @@ test('meetings: the page, the meeting screen on a PC and a phone, the chat besid
   assert.equal(await page.locator('.meeting-card .meeting-outside').count(), 1, 'only a meeting with a link has the button');
   assert.equal(await planning.evaluate((card) => card.querySelector('.meeting-outside').getBoundingClientRect().left >= card.getBoundingClientRect().left), true, 'the button stays inside its card');
   await shot('pc-page-link');
+  // the link's own row, under Invite and Join; one press copies it
+  const linkRow = planning.locator('.meeting-link');
+  assert.equal(await linkRow.locator('.meeting-link-url').textContent(), meetLink);
+  assert.equal(await planning.evaluate((card) => card.querySelector('.meeting-link').getBoundingClientRect().top >= card.querySelector('.meeting-card-actions').getBoundingClientRect().bottom - 1), true, 'the link stands below the buttons');
+  // a stand-in, so that the test never writes over what a person had copied
+  await page.evaluate(() => { window.copied = []; Object.defineProperty(navigator.clipboard, 'writeText', { configurable: true, value: async (text) => { window.copied.push(text); } }); });
+  await linkRow.getByRole('button', { name: 'Copy the link to Planning' }).click();
+  await page.getByText('Link copied').waitFor({ timeout: 10_000 });
+  assert.deepEqual(await page.evaluate(() => window.copied), [meetLink]);
   await planning.locator('.meeting-card-settings').click();
   assert.equal(await page.locator('.panel-view.meeting-settings').getByRole('textbox', { name: 'Meeting link' }).inputValue(), meetLink);
   await shot('pc-settings-link');
@@ -380,6 +389,7 @@ test('meetings: the page, the meeting screen on a PC and a phone, the chat besid
     const [invite, join] = ['.meeting-invite', '.calls-pill'].map((part) => node.querySelector(part).getBoundingClientRect());
     return Math.abs(invite.top + invite.height / 2 - join.top - join.height / 2) > 1 || node.scrollWidth > node.clientWidth;
   }).length), 0, 'Invite and Join stand in one row on every card');
+  assert.deepEqual(await page.locator('.meeting-link').evaluateAll((rows) => [rows.length > 0, rows.every((row) => { const card = row.closest('.meeting-card').getBoundingClientRect(); const box = row.querySelector('button').getBoundingClientRect(); return box.left >= card.left && box.right <= card.right && box.right <= window.innerWidth; })]), [true, true], 'Copy link stays on a phone card');
   await shot('phone-page');
 
   // ---------------------------------------------------------------- a meeting's own settings, on phone
