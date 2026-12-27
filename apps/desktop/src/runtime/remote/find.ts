@@ -86,12 +86,12 @@ export const OWN_COMPANY = 'You already have this company on this PC.';
 export interface HeldLook { own?: string; by?(company?: string): string | null | undefined }
 
 /**
- * CEO 21.12.2026, a company once per PC: the devices found prove their company key, and one another company folder here
- * holds already (`held`, remote/already-here.ts) is refused with its line – each key looked at once. `own`: so is the company
- * of this very folder. `by`: the refusal says which folder it is, as an id in its details and never in its line.
+ * CEO 21.12.2026, a company once per PC: a pair link names its company's key and the devices found prove theirs (companiesOf);
+ * one that another company folder here holds already (`held`, remote/already-here.ts) is refused with its line – each key
+ * looked at once. `own`: so is the company of this very folder. `by`: the refusal says which folder it is, as an id in its details and never in its line.
  */
-export function refuseHeld(found: readonly Proven[], held: ((company: string) => string | undefined) | undefined, { own, by }: HeldLook = {}): void {
-  for (const company of new Set(found.map((candidate) => candidate.proof.company))) {
+export function refuseHeld(companies: readonly string[], held: ((company: string) => string | undefined) | undefined, { own, by }: HeldLook = {}): void {
+  for (const company of new Set(companies)) {
     const mine = company === own;
     const there = mine ? OWN_COMPANY : held?.(company);
     if (!there) continue;
@@ -99,6 +99,9 @@ export function refuseHeld(found: readonly Proven[], held: ((company: string) =>
     throw new WorkforceError('conflict', there, heldBy === undefined ? {} : { details: { heldBy } satisfies HeldHere });
   }
 }
+
+/** The company keys the devices found proved. */
+export const companiesOf = (found: readonly Proven[]): string[] => found.map((candidate) => candidate.proof.company);
 
 /** The devices of the company `code` (and `by`) names: on this network, else at the meeting server; none: not_found. */
 export async function findCode(deps: FindDeps, code: string, by: FindBy = {}): Promise<Proven[]> {

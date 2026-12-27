@@ -269,6 +269,7 @@ export class DeviceMesh implements DeviceService {
   /** Server side of `/peer` (the HTTP server, the peer listener or a meeting-server tunnel); undefined: the other link stays (race). */
   async accept(socket: SocketLike, expect?: string, via: Via = 'direct'): Promise<string | undefined> { // expect: only this PC (pc-rtc.ts); via: the route it came over (7-2.4)
     const channel = await acceptSecure(socket, this.signer(), async (peerPub, claimedId, rows) => {
+      if (this.company?.awaitingRow?.()) return undefined;
       const known = () => { const record = this.repo.byFingerprint(fingerprintOf(peerPub)); return record && this.linkable(record) && record.publicKey === b64url(peerPub) && (!expect || record.fingerprint === expect) ? record.id : undefined; };
       return known() ?? (!expect && rows.length && await this.company?.admit(rows, b64url(peerPub), claimedId) ? known() : undefined); // P5: a PC unknown here, by its signed row
     }, undefined, (peerPub, version) => this.company?.refusal?.(b64url(peerPub), version.app)); (socket as { trusted?: () => void }).trusted?.(); // a data channel (rtc-socket.ts) lifts its pre-handshake caps
@@ -404,7 +405,7 @@ export class DeviceMesh implements DeviceService {
 
   /** A linked PC this mesh connects to: not revoked, not this PC, not a colleague's (P5: unlinked until P6); none once this PC was removed. */
   private linkable(record: DeviceRecord): boolean {
-    return record.kind === 'pc' && !record.self && !record.revokedAt && record.status !== 'revoked' && record.status !== 'pairing' && record.joinedAs !== 'colleague' && !this.company?.removed?.();
+    return record.kind === 'pc' && !record.self && !record.revokedAt && record.status !== 'revoked' && record.status !== 'pairing' && record.joinedAs !== 'colleague' && !this.company?.removed?.() && !this.company?.awaitingRow?.();
   }
 
   /** The row of a PC this mesh links with, now. */

@@ -9,6 +9,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { existsSync, mkdirSync, readFileSync, readdirSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
+import { openStop, STOPPING } from '../../../src/host/stop-mark.ts';
 import { copyEntry, isTempFile } from '../../../src/runtime/portability/backup.ts';
 import { checkSnapshot } from '../../../src/runtime/portability/new-company.ts';
 import { applyPendingRestore, restorePending, stagedRestore, stageRestore } from '../../../src/runtime/portability/restore.ts';
@@ -63,7 +64,9 @@ test('temp files at any depth stay out: device sync\'s <file>.<uuid>.tmp, upload
     writeFileSync(path.join(f.paths.workspace, 'skills', 's', 'SKILL.md.9f.tmp'), 'half');
     mkdirSync(path.join(f.paths.workspace, 'agents', 'ag_x', 'skills', 'own'), { recursive: true });
     writeFileSync(path.join(f.paths.workspace, 'agents', 'ag_x', 'skills', 'own', 'notes.md.1.tmp'), 'half');
+    openStop(f.paths.data, 'a'.repeat(64), true);
     const result = await f.portability.backup();
+    assert.ok(!readdirSync(result.path).some((name) => name.startsWith(STOPPING)), 'an add being stopped: its goodbye and the key for it stay here');
     assert.equal(readFileSync(path.join(result.path, 'memory', 'agent', 'x.md'), 'utf8'), 'kept\n');
     assert.ok(!existsSync(path.join(result.path, 'memory', 'agent', 'x.md.0b1c.tmp')), 'a nested .tmp is not copied');
     const blobsIn = path.join(result.path, path.relative(f.paths.data, f.paths.blobs));

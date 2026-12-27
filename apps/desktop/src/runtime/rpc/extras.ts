@@ -60,8 +60,8 @@ export interface CompanyApi {
   given(deviceId: string): DeviceGift;
   /** 22.12.2026: a sibling company of the account here names a phone's device mark and the keys it had there before (devices/marks.ts sibling). */
   marked(key: string, mark: string, was: readonly string[]): void;
-  /** 23.12.2026: this device leaves alone: the others hear its goodbye (company/leaving.ts alone()); the answer takes it back. */
-  leaveAlone(): Promise<() => void>;
+  /** 23.12.2026: this device leaves alone: the others hear its goodbye (company/leaving.ts alone()); the answer takes it back. `stop`: the claim of an add that is stopped. */
+  leaveAlone(stop?: string): Promise<() => void>;
   /** A phone's own signed goodbye (phone.forget): whether that phone is off the list now, or as soon as the answer to it is out. */
   phoneGone(key: string, gone: unknown): Promise<boolean>;
   /** 21.12.2026: this company off all my devices (company/leaving.ts). */
@@ -149,8 +149,8 @@ export interface RemoteApi {
   linkPc(approval: import('../remote/profile-pc.ts').PcApproval): Promise<import('../remote/profile-pc.ts').PcGrant>;
   /** How a device of this company's own person stands with it (remote/standing.ts); undefined: it is offered nothing. */
   standing(person: string, device: import('../remote/company-offers.ts').Asking, speaks?: import('../remote/standing.ts').Speaks): import('../remote/company-offers.ts').Standing | undefined;
-  /** This new folder's company followed from the person's other PC: `take` gets its grant for this device. */
-  followed(take: (self: JoinerInfo) => Promise<import('../remote/profile-pc.ts').PcGrant>): Promise<{ ok: true }>;
+  /** This new folder's company followed from the person's other PC: `take` gets its grant for this device; `dir`: the folder whose add must still stand (remote/followed.ts). */
+  followed(take: (self: JoinerInfo) => Promise<import('../remote/profile-pc.ts').PcGrant>, dir?: string): Promise<{ ok: true }>;
   /** A request waiting on another device is decided there (the promise); one waiting here at once. */
   decide(id: string, accept: boolean, naming: Naming): void | Promise<void>;
   /** A new Company ID (a CEO's device): every device takes the new key. */

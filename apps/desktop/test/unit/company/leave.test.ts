@@ -30,6 +30,7 @@ function leavingOn(dev: Dev, how: 'app' | 'headless' | 'phone' | 'fails' = 'app'
     parcels: {
       write: (_leave, to) => { run.later = to.map((target) => [...(world?.devs.values() ?? [])].find((other) => other.company.selfKey === target.key)!); },
       withdraw: () => { run.withdrawn++; },
+      decide: () => assert.fail('no add is stopped here'), heard: () => assert.fail('no add is stopped here'), // stop-kept.test.ts
     },
     mesh: { online: (id) => dev.mesh.online(id), bye: (reason) => dev.mesh.bye(reason) },
     lists: async (id) => {

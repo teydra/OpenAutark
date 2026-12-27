@@ -6,7 +6,7 @@
 import { afterEach, test } from 'node:test';
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
-import { mkdirSync, writeFileSync } from 'node:fs';
+import { mkdirSync, readFileSync, utimesSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { Db } from '../../../src/runtime/db/database.ts';
 import { migrate } from '../../../src/runtime/db/migrate.ts';
@@ -14,10 +14,12 @@ import { profileLogins } from '../../../src/runtime/root/profiles.ts';
 import { storedPerson } from '../../../src/runtime/remote/company-keys.ts';
 import { outdatedError, tooOldHere } from '../../../src/runtime/devices/floor.ts';
 import { merged, type OffersDeps } from '../../../src/runtime/remote/company-offers.ts';
+import { loadRows, stopLoad } from '../../../src/runtime/remote/load-rows.ts';
+import { claimByHand, FOLLOW_FILE } from '../../../src/runtime/remote/profile-pc.ts';
 import { KvRepo } from '../../../src/runtime/store/kv.ts';
 import { codeLink } from '../../../src/shared/company/index.ts';
 import { WorkforceError, type ErrorCode } from '../../../src/shared/errors.ts';
-import { OWNER, Pc, Phone, SHOP, WINERY, accept, listed, loopback, share, tmp, twoPcs, withBea } from './account-rig.ts';
+import { FIRST, OWNER, Pc, Phone, SHOP, WINERY, accept, call, listed, loopback, share, tmp, twoPcs, withBea } from './account-rig.ts';
 import { World, settle, type Dev } from './rig.ts';
 
 const NOT_NOW = { error: 'This company could not be added now. Try again in a moment.' };
@@ -40,6 +42,7 @@ function mute(at: Dev, dev?: Dev, code: ErrorCode = 'timeout'): string[] {
   }) as typeof at.mesh.call;
   return calls;
 }
+const decline = (): never => { throw new WorkforceError('forbidden', 'Declined.'); };
 const silence = (): never => { throw new WorkforceError('timeout', 'No answer.'); };
 /** The same calls as "PC method", in their order. What `say` throws or gives back for one is that PC's answer; it sees the time the PC is given, and what it is sent. */
 function asks(at: Dev, say: (one: string, ms: number, params: Record<string, unknown>) => unknown = () => undefined): string[] {
@@ -291,9 +294,185 @@ test('what a PC says now counts more than what another one said before it hung',
   assert.deepEqual(await one.offers(a1Dir).addHere(g), { ask: true, code: codeLink('123456789', g) });
 });
 
+test('a lost reply in Workshop directs the other company to Workshop, never to its own link to the same PC', async () => {
+  const { one, two, a1, a2, a2Dir, b1, b2, c, c1Dir } = await shopOnBoth('retry-from');
+  const b2Dir = two.dir('company-2');
+  writeFileSync(path.join(a2Dir, 'settings.json'), JSON.stringify({ profile: { name: OWNER, company: 'Workshop' } }));
+  await one.run(c1Dir);
+  assert.notEqual(a1.identity.deviceId, b1.identity.deviceId);
+  assert.equal((await two.list(b2Dir))[WINERY]?.on, 'Desk');
+  const real = a2.mesh.call.bind(a2.mesh);
+  let lost = false;
+  asks(a2, async (method, ms, params) => {
+    if (method !== 'Desk account.grant' || lost) return;
+    lost = true;
+    await real(a1.identity.deviceId, 'account.grant', params, undefined, ms);
+    silence();
+  });
+  const calls = asks(b2);
+  await assert.rejects(two.offers(a2Dir).addHere(c), { message: NOT_NOW.error });
+  const fromShop = async () => (await two.offers(b2Dir).forThisPc(true)).find((item) => item.key === c)!;
+  const row = await fromShop();
+  assert.ok(row.load?.operation);
+  assert.match(row.load.retryHint!, /Open Workshop/);
+  assert.equal(row.off, true);
+  await assert.rejects(two.offers(b2Dir).addHere(c), /Open Workshop/);
+  const file = path.join(two.dir(row.load.id), FOLLOW_FILE);
+  const saved = readFileSync(file, 'utf8');
+  const orphan = JSON.parse(saved);
+  delete orphan.from;
+  writeFileSync(file, JSON.stringify(orphan));
+  assert.match((await fromShop()).load?.retryHint!, /unavailable/);
+  await assert.rejects(two.offers(b2Dir).addHere(c), /unavailable/);
+  assert.ok(calls.every((method) => method.endsWith(' account.offers')));
+  writeFileSync(file, saved);
+  assert.deepEqual(await two.offers(a2Dir).addHere(c), { ok: true, id: row.load.id });
+});
+
+test('a lost reply keeps the original offline PC on the tile even while another offers the company', async () => {
+  const { one, a1, a2, a1Dir, g } = await gardenElsewhere('retry-offline');
+  const calls = asks(a1, (method) => { if (method === 'Laptop account.grant') silence(); });
+  const offers = one.offers(a1Dir);
+  await assert.rejects(offers.addHere(g), { message: NOT_NOW.error });
+  off(a1, a2);
+  const row = (await offers.forThisPc(true)).find((item) => item.key === g)!;
+  assert.equal(row.load?.stage, 'asking');
+  assert.equal(row.off, true);
+  assert.equal(row.on, 'Laptop');
+  assert.equal((await one.list(a1Dir)).Garden?.on, 'Tower');
+  await assert.rejects(offers.addHere(g), /Turn on Laptop/);
+  assert.deepEqual(calls.filter((method) => method.endsWith(' account.grant')), ['Laptop account.grant']);
+});
+
+for (const cut of ['reply', 'holder']) {
+  test(`two holders, interrupted at ${cut}: a later refusal does not discard the outstanding place`, async () => {
+    const { one, a1, a2, a1Dir, g, gardens } = await gardenElsewhere('registered-' + cut);
+    const real = a1.mesh.call.bind(a1.mesh);
+    let attempt = 0, refreshed = false;
+    const calls = asks(a1, async (call, ms, params) => {
+      // A fresh offer is not an answer to a grant request whose reply was lost.
+      if (attempt === 1 && !refreshed && cut === 'reply' && call === 'Laptop account.offers') {
+        refreshed = true;
+        return { offers: [{ key: g, name: 'Garden', ask: true, code: gardens.Laptop.company.ids().myId! }] };
+      }
+      // After losing the reply, the other holder ranks first. Retry must still go to the original PC.
+      if (attempt > 0 && cut === 'holder' && call === 'Laptop account.offers') silence();
+      if (call !== 'Laptop account.grant') return;
+      attempt++;
+      if (attempt === 2) decline();
+      if (attempt !== 1 || cut !== 'reply') return;
+      await real(a2.identity.deviceId, 'account.grant', params, undefined, ms);
+      silence();
+    });
+    if (cut === 'holder') loopback.before = (method, dir) => {
+      if (method !== 'profiles.followPc') return;
+      const remote = one.devs.get(dir)!.remote;
+      const followed = remote.followed.bind(remote);
+      remote.followed = async (take) => {
+        remote.followed = followed;
+        return followed(async (self) => { await take(self); return silence(); });
+      };
+    };
+    const add = () => one.offers(a1Dir).addHere(g);
+    await assert.rejects(add(), { message: NOT_NOW.error });
+    loopback.before = undefined;
+    const id = one.ids().find((item) => item && one.dev(item) && !one.dev(item).company.keys.pub())!;
+    const original = one.dev(id).company.selfKey;
+    const places = (dev: Dev) => dev.repo.list().filter((row) => row.name === 'Desk' && !row.self).map((row) => row.publicKey);
+    assert.ok(places(gardens.Laptop).length === 1 && places(gardens.Laptop)[0] === original);
+    assert.equal(places(gardens.Tower).length, 0);
+    await assert.rejects(add(), { message: NOT_NOW.error });
+    assert.ok(one.ids().includes(id));
+    assert.deepEqual(await add(), { ok: true, id });
+    assert.ok(one.dev(id).company.selfKey === original);
+    assert.equal(places(gardens.Laptop).length, 1);
+    assert.ok(places(gardens.Tower).every((key) => key === original));
+    assert.deepEqual(calls.filter((call) => call.endsWith(' account.grant')), Array(3).fill('Laptop account.grant'));
+  });
+}
+
+for (const cut of ['lost', 'stopping', 'legacy', 'late']) {
+  test(`Stop in a second window keeps one place through re-add (reply: ${cut})`, async () => {
+    const { one, a1, a2, a1Dir, b1Dir, g, gardens } = await gardenElsewhere('stop-' + cut);
+    const app = one.app(b1Dir), real = a1.mesh.call.bind(a1.mesh);
+    const shown = () => loadRows(app, []).find((row) => row.key === g)?.load;
+    const add = () => one.offers(a1Dir).addHere(g);
+    let removals = 0;
+    starts(one, a1Dir, { remove: async () => { removals++; } });
+    const no = async () => assert.fail('an unanswered request must neither wake nor remove');
+    let first = true, stopping: Promise<void> | undefined, late: Promise<unknown> | undefined;
+    const registered = Promise.withResolvers<void>(), release = Promise.withResolvers<void>();
+    let id = '', token = '';
+    const stop = () => stopLoad(app, id, g, token, no, no);
+    const calls = asks(a1, async (method, ms, params) => {
+      if (!first && cut !== 'legacy' && method === 'Laptop account.offers') silence(); // Tower ranks first on retry
+      if (!first || method !== 'Laptop account.grant') return;
+      first = false;
+      const reply = await real(a2.identity.deviceId, 'account.grant', params, undefined, ms);
+      id = shown()!.id;
+      token = shown()!.operation!;
+      // The rig runs in memory. Give the second window the actual unjoined state to check under its SQL writer.
+      const file = path.join(one.dir(id), 'workforce.db');
+      one.dev(id).db.raw.exec(`VACUUM INTO '${file.replaceAll("'", "''")}'`);
+      if (cut === 'stopping') { stopping = stop(); return reply; }
+      if (cut === 'late') { registered.resolve(); await release.promise; return reply; }
+      return silence();
+    });
+    if (cut === 'late') starts(one, a1Dir, { call: (async (...args: Parameters<typeof call>) => {
+      if (args[1] !== 'profiles.followPc' || !first) return call(...args);
+      late = call(...args);
+      await Promise.race([registered.promise, late]);
+      return silence(); // the issuing window timed out before the original answer came back
+    }) as never });
+    await assert.rejects(add(), cut === 'stopping' ? /stopped/ : { message: NOT_NOW.error });
+    assert.ok(id && token);
+    const dir = one.dir(id), original = one.dev(id).company.selfKey;
+    const places = (dev: Dev) => dev.repo.list().filter((row) => row.name === 'Desk' && !row.self && row.status !== 'revoked' && row.revokedAt === undefined);
+    const place = gardens.Laptop.numbers.deviceByKey(original)?.n;
+    assert.ok(place && places(gardens.Laptop).length === 1 && places(gardens.Laptop)[0]?.publicKey === original);
+    const manual = () => claimByHand(one.app(dir));
+    if (cut === 'legacy') {
+      const mark = path.join(dir, FOLLOW_FILE);
+      writeFileSync(mark, JSON.stringify({ key: g, from: FIRST }));
+      const old = new Date(Date.now() - 8 * 86_400_000);
+      utimesSync(mark, old, old);
+      await one.offers(a1Dir).tidyNow();
+      assert.equal(removals, 0);
+      assert.equal(shown()?.stage, 'asking');
+      assert.throws(manual, /waiting for your other PC/);
+      // Even if this retry ends before asking, the older registration is unresolved.
+      starts(one, a1Dir, { call: (async () => ({ ok: true })) as never });
+      await assert.rejects(add(), { message: NOT_NOW.error });
+      starts(one, a1Dir, { call: call as never });
+      token = shown()!.operation!;
+    }
+    if (cut !== 'stopping') assert.throws(manual, /waiting for your other PC/);
+    await (stopping ?? stop());
+    if (cut === 'late') {
+      release.resolve();
+      await assert.rejects(late!);
+    }
+    assert.equal(shown()?.stage, 'asking');
+    assert.ok(!shown()?.operation);
+    await assert.rejects(stop(), /no longer/);
+    assert.throws(manual, /waiting for your other PC/);
+    assert.ok(!one.key(id));
+    assert.equal(removals, 0);
+    const grants = () => calls.filter((method) => method.endsWith(' account.grant'));
+    assert.deepEqual(grants(), ['Laptop account.grant']);
+    const added = await add();
+    assert.ok('ok' in added && added.ok && added.id === id && one.key(id) === g && one.dev(id).company.selfKey === original);
+    assert.deepEqual(grants(), ['Laptop account.grant', 'Laptop account.grant']);
+    assert.equal(places(gardens.Laptop).length, 1);
+    assert.equal(listed(gardens.Laptop, 'pc').filter((name) => name === 'Desk').length, 1);
+    assert.ok(places(gardens.Laptop)[0]?.publicKey === original && gardens.Laptop.numbers.deviceByKey(original)?.n === place);
+    assert.ok(places(gardens.Tower).every((row) => row.publicKey === original));
+  });
+}
+
 test('this PC takes a company from the next PC when one does not give it, and asks no other one when it fails here', async () => {
   const { one, a1, a1Dir, g } = await gardenElsewhere('here-next');
-  const calls = asks(a1, (call) => { if (call === 'Laptop account.grant') silence(); });
+  const calls = asks(a1, (call) => { if (call === 'Laptop account.grant') decline(); });
   loopback.before = (method) => { if (method === 'profiles.followPc') throw new Error('The new folder cannot join.'); };
   const before = loopback.calls.length;
   await assert.rejects(one.offers(a1Dir).addHere(g), { message: NOT_NOW.error });
@@ -315,7 +494,7 @@ test('"Add to this device" on a PC has one end for all PCs: the next one is aske
       grants.push([call.split(' ')[0]!, ms]);
       if (!call.startsWith('Laptop ')) return undefined;
       a1.clock.advance(passes);
-      return silence();
+      return decline();
     });
     loopback.before = (method, _, ms) => { if (method === 'profiles.followPc') waits.push(ms); };
     const adding = one.offers(a1Dir).addHere(g);
@@ -414,7 +593,7 @@ test('a company folder that does not start here for the next PC is waited for on
     if (!call.endsWith(' account.grant')) return undefined;
     grants.push(call);
     a1.clock.advance(580_000);
-    return silence();
+    return decline();
   });
   const { open } = (one.offers(a1Dir) as unknown as { deps: OffersDeps }).deps;
   let opened = 0;
