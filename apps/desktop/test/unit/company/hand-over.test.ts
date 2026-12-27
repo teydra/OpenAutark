@@ -18,7 +18,7 @@ const row: DeviceEntry = { n: 1, user: 2, key: 'holder', kind: 'pc', name: 'Desk
 const removed = { ...row, key: 'old', ref: 'old', removedAt: 2 };
 const tie = { ...ask.tie, device: removed.key, ref: removed.ref };
 const check: Check = {
-  ask, peer: person, me: holder, company, n, list, allowed: true, connected: true, setup: true, gone: false, loading: false, claim: false,
+  ask, peer: person, me: holder, company, n, list, allowed: true, connected: true, setup: true, gone: false, loading: false, claim: false, full: false,
   rows: [row], ties: [], self: row.key, user: row.user, own: () => false, left: () => false,
 };
 for (const [name, change, reason] of [
@@ -29,6 +29,10 @@ for (const [name, change, reason] of [
   ['company not set up', { setup: false }, 'rights'],
   ['no right to accept', { allowed: false }, 'rights'],
   ['a waiting claim', { claim: true }, 'claim'],
+  ['no room to remember one more device', { full: true }, 'accept'],
+  ['no room, and this PC was removed here', { full: true, gone: true }, 'gone'],
+  ['no room, and no right to accept', { full: true, allowed: false }, 'rights'],
+  ['no room, and removed in the company', { full: true, rows: [row, removed], ties: [tie] }, 'removed'],
   ['a different peer', { peer: above }, 'late'],
   ['an old line', { n: ask.id }, 'late'],
   ['another company', { company: holder }, 'late'],

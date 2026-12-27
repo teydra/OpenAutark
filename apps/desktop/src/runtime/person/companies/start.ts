@@ -136,6 +136,12 @@ export class PersonCompanies {
     return [...this.#book.ties.values()].filter((tie) => tie.company === company);
   }
 
+  /** Before the company writes a place: later there must be room to remember whose it is. */
+  reserve(tie: Tie): (() => void) | undefined {
+    this.#book.open();
+    return this.#book.reserve(tie);
+  }
+
   remember(value: Tie): boolean {
     const { myId, own, app, person } = this.#deps;
     const tie = tieOf(value);

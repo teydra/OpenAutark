@@ -7,7 +7,7 @@ import path from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 import { test, type TestContext } from 'node:test';
 import { b64url, generateEd25519, rawPublic, signEd25519 } from '../../../src/runtime/devices/keys.ts';
-import { Book } from '../../../src/runtime/person/companies/book.ts';
+import { Book, MAX_TIES } from '../../../src/runtime/person/companies/book.ts';
 import { companiesHere, digestOf, rowsOf, said, type Row } from '../../../src/runtime/person/companies/rows.ts';
 import { companyBegins, PersonCompanies, ROUND_MS } from '../../../src/runtime/person/companies/start.ts';
 import { finishTie, halfTie, tieOf } from '../../../src/runtime/person/companies/ties.ts';
@@ -113,6 +113,29 @@ test('both signatures cover the device, company, person and ref; a tie survives 
   book.open();
   assert.deepEqual([book.rows.size, book.picture(row.digest!)], [0, undefined]);
   assert.deepEqual([...book.ties.values()], [tie]);
+});
+
+test('the last room in the book belongs to whoever reserved it, and a full book still knows its own ties', (t) => {
+  const { dir } = root(t);
+  const me = identity();
+  const device = identity();
+  const tie = finishTie(halfTie(device, row.key, me.key, device.deviceId), me.signed)!;
+  const other = (id: string) => ({ ...tie, byPerson: id });
+  const book = new Book(path.join(dir, 'rows'));
+  for (let i = 1; i < MAX_TIES; i++) assert.ok(book.add(other(String(i))));
+  const release = book.reserve(tie);
+  assert.ok(release);
+  assert.equal(book.reserve(other('late')), undefined, 'two taps cannot share the last room');
+  assert.equal(book.add(other('late')), false, 'nor does a tie from another device take it');
+  assert.ok(book.add(tie));
+  release();
+  assert.equal(book.ties.size, MAX_TIES);
+  assert.equal(book.reserve(other('late')), undefined);
+  assert.ok(book.reserve(tie), 'the same device again needs no more room');
+  const spare = new Book(path.join(dir, 'spare'));
+  for (let i = 1; i < MAX_TIES; i++) spare.add(other(String(i)));
+  spare.reserve(tie)!();
+  assert.ok(spare.add(other('late')), 'a load that came to nothing gives its room back');
 });
 
 /** A speaker and the wire as far as the company exchange sees it. Only the laptop has a line. */

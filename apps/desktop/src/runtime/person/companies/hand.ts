@@ -15,8 +15,11 @@ export interface HandDeps {
   trusts(peer: string): boolean;
   claim(peer: string): boolean;
   fresh(peer: string): Promise<News>;
-  give(load: Load, current: () => boolean): Promise<No | Given>;
+  /** `full`: this device cannot remember one more tie, so the company writes no place and says how else to get in. */
+  give(load: Load, current: () => boolean, full: boolean): Promise<No | Given>;
   undo(load: Load, ticket: string): Promise<void>;
+  /** Undefined: no room. Otherwise it is kept until released. */
+  reserve(load: Load): (() => void) | undefined;
   remember(load: Load): boolean;
   notice(load: Load, silent: string[]): void;
   send(peer: string, kind: string, body: object): boolean;
@@ -87,6 +90,7 @@ export class Hand {
     this.#busy.set(from, load);
     const done = d.hold();
     let timer: ReturnType<Timers['set']> | undefined;
+    let release: (() => void) | undefined;
     const wait = () => {
       if (!current()) return;
       d.send(from, 'wait', { id });
@@ -97,8 +101,9 @@ export class Hand {
       const { silent } = await d.fresh(from);
       if (!current()) return;
       if (d.claim(from)) { await reply({ reason: 'claim' }); return; }
+      release = d.reserve(load);
       // The ticket is taken only after the company starts, while the very same line is still wanted.
-      const answer = await d.give(load, wanted);
+      const answer = await d.give(load, wanted, !release);
       if ('reason' in answer) { await reply(answer); return; }
       let sent = false;
       try {
@@ -119,6 +124,7 @@ export class Hand {
       }
     } finally {
       if (timer !== undefined) d.timers.clear(timer);
+      release?.();
       this.#busy.delete(from);
       done();
     }

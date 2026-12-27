@@ -8,7 +8,7 @@ import type { Tie } from '../person/companies/ties.ts';
 
 export interface Check {
   ask: Load; peer: string; me: string; company: string; n: string; list: Entries;
-  allowed: boolean; connected: boolean; setup: boolean; gone: boolean; loading: boolean; claim: boolean;
+  allowed: boolean; connected: boolean; setup: boolean; gone: boolean; loading: boolean; claim: boolean; full: boolean;
   rows: DeviceEntry[]; ties: Tie[]; self: string; user: number;
   own(row: DeviceEntry): boolean;
   left(row: DeviceEntry): boolean;
@@ -56,5 +56,6 @@ export function mayLoad(c: Check): No | { reason: 'yes' } {
       if (above.has(person) && !kept(person)) no = { reason: 'below', above: row.name, at: row.removedAt };
     }
   }
-  return no ?? { reason: 'yes' };
+  // A place without its tie would later count as this device's own goodbye. The ordinary join needs no tie.
+  return no ?? { reason: c.full ? 'accept' : 'yes' };
 }

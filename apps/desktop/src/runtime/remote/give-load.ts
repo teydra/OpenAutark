@@ -13,7 +13,8 @@ import { mayLoad, type No } from './load-check.ts';
 import type { Accepted } from './request-types.ts';
 import type { RemoteDeps } from './service-deps.ts';
 
-export interface Request { ask: Load; peer: string; n: string }
+/** `full`: the speaker has no room to remember this device, so it gets no silent place. */
+export interface Request { ask: Load; peer: string; n: string; full?: boolean }
 export interface AtHome {
   request: Request;
   /** Reads the binding, the person's list and the company's own history here, not from the ticket. */
@@ -24,7 +25,7 @@ export interface AtHome {
 export async function giveLoad(deps: RemoteDeps, home: AtHome, holder: JoinerInfo,
   link: (accepted: Accepted) => Promise<Record<string, unknown>>): Promise<No | Given> {
   const { company } = deps;
-  const { ask, n, peer } = home.request;
+  const { ask, n, peer, full } = home.request;
   const user = deps.numbers()?.self()?.user;
   if (!user || !ask) return { reason: 'gone' };
   const check = (): No | undefined => {
@@ -35,7 +36,7 @@ export async function giveLoad(deps: RemoteDeps, home: AtHome, holder: JoinerInf
     const rows = numbers.devices({ withRemoved: true });
     const alone = !numbers.users().some((u) => u.n !== user && u.kind === 'human' && u.status !== 'removed');
     const result = mayLoad({
-      ...here, ask, peer, n, user, rows, self: company.selfKey, ...flags,
+      ...here, ask, peer, n, full: !!full, user, rows, self: company.selfKey, ...flags,
       loading: !!deps.adding?.(),
       allowed: numbers.user(user)?.status === 'active' && !mayAccept(numbers, company.selfKey, user, true),
       left: (row) => company.wentItself(row),

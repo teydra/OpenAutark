@@ -25,6 +25,7 @@ export class Book {
   readonly rows = new Map<string, Row[]>();
   readonly ties = new Map<string, Tie>();
   readonly online = new Set<string>();
+  readonly #reserved = new Set<string>();
   #me = '';
   #dirty = false;
   #seen: string | undefined;
@@ -102,10 +103,24 @@ export class Book {
   /** Called only with a checked tie. No received signature can displace an earlier one. */
   add(tie: Tie): boolean {
     if (this.ties.has(tie.byPerson)) return true;
-    if (this.ties.size >= MAX_TIES) return false;
+    if (!this.#room(tie)) return false;
     this.ties.set(tie.byPerson, tie);
     this.#dirty = true;
     return true;
+  }
+
+  /** Room for a tie whose place in the company is not written yet, also against ties that arrive meanwhile. The tie
+   * itself comes later: without a place it would speak of a device that never got in. Undefined: the book is full. */
+  reserve(tie: Tie): (() => void) | undefined {
+    if (!this.#room(tie)) return undefined;
+    this.#reserved.add(tie.byPerson);
+    return () => { this.#reserved.delete(tie.byPerson); };
+  }
+
+  #room({ byPerson }: Tie): boolean {
+    if (this.ties.has(byPerson)) return true;
+    const others = [...this.#reserved].filter((one) => one !== byPerson && !this.ties.has(one));
+    return this.ties.size + others.length < MAX_TIES;
   }
 
   /** One short signed note from each company's process to the speaker, beside the book, never in the company. */

@@ -55,7 +55,8 @@ export class LoadHolder {
         if (!links) return denied();
         return links.refresh(FRESH_MS, peer, true); // only this speaker; never reuse an earlier round
       },
-      give: (load, current) => this.#give(load, current),
+      give: (load, current, full) => this.#give(load, current, full),
+      reserve: (load) => companies.reserve(load.tie),
       remember: (load) => companies.remember(load.tie),
       send: (peer, kind, body) => myId.links?.send(peer, kind, body) ?? false,
       notice: (load, silent) => this.#notice(load, silent),
@@ -85,7 +86,7 @@ export class LoadHolder {
     return { here, target };
   }
 
-  async #give(ask: Load, current: () => boolean): Promise<No | Given> {
+  async #give(ask: Load, current: () => boolean, full: boolean): Promise<No | Given> {
     const { app, person, open, call = callCompany } = this.#home;
     const { here, target } = this.#find(ask.company);
     if (!here || !target || !belongs(app, person)) return { reason: 'gone' };
@@ -93,7 +94,7 @@ export class LoadHolder {
     await startCompany(dir, { runs: companyAnswers, open: () => open(id), stopping: () => !current() });
     const wanted = () => current() && belongs(app, person) && currentHere({ ...app, dataDir: dir }, person) === ask.company;
     if (!wanted()) return { reason: 'late' };
-    const { ticket, taken } = this.#tickets.offer(folder, { ask, n: ask.n, peer: ask.person }, wanted);
+    const { ticket, taken } = this.#tickets.offer(folder, { ask, n: ask.n, peer: ask.person, ...(full ? { full } : {}) }, wanted);
     try {
       const answer = await call(dir, 'profiles.handOver', { ticket, folder: here.folder }, { timeoutMs: 60_000 }) as No | Given;
       if (!answer || typeof answer !== 'object') return denied();

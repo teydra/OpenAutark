@@ -17,13 +17,20 @@ const other = (change: Partial<Load>) => signLoad({ ...ask, ...change }, (data) 
 
 function rig() {
   const events: string[] = [];
-  const state = { trusted: true, claim: false, nonce: ask.n };
+  const state = { trusted: true, claim: false, nonce: ask.n, room: 1 };
   const deps: HandDeps = {
     timers: realTimers, me: () => ask.holder, nonce: () => state.nonce, trusts: () => state.trusted, claim: () => state.claim,
     fresh: async () => { events.push('fresh'); return { heard: [], silent: ['Desk'] }; },
-    give: async (_, current) => {
+    reserve: () => {
+      if (!state.room) return undefined;
+      state.room--;
+      return () => { state.room++; };
+    },
+    give: async (_, current, full) => {
       events.push('start');
       if (!current()) return { reason: 'late' };
+      if (full) return { reason: 'accept', code: 'test' };
+      assert.equal(state.room, 0, 'the room is kept while the company writes');
       events.push('link');
       return { holder: { id: '', name: '', addresses: [], pub: '', kind: 'pc' }, grant: {}, undo: 'one' };
     },
@@ -67,7 +74,7 @@ for (const when of ['out', 'old', 'signature', 'claim', 'refresh', 'starting', '
     };
     deps.give = async (load, current) => {
       if (when === 'starting') state.trusted = false;
-      const got = await give(load, current);
+      const got = await give(load, current, false);
       if (when === 'linked' || when === 'existing') state.trusted = false;
       if (when === 'existing' && 'undo' in got) delete got.undo;
       return got;
@@ -88,6 +95,20 @@ for (const when of ['out', 'old', 'signature', 'claim', 'refresh', 'starting', '
     if (when === 'linked') assert.ok(!events.includes('tie'));
   });
 }
+
+test('without room to remember a device no place is written, the asker hears the way in, and room comes back after every end', async () => {
+  const { state, deps, events, hear } = rig();
+  state.room = 0;
+  await hear();
+  assert.deepEqual(events, ['hold', 'wait', 'fresh', 'start', 'accept', 'end']);
+  state.room = 1;
+  await hear(other({ id: ask.n }));
+  assert.equal(events.at(-2), 'loaded');
+  assert.equal(state.room, 1);
+  deps.give = async () => { throw new Error('test'); };
+  await assert.rejects(hear(other({ id: ask.holder.slice(0, ask.id.length) })));
+  assert.equal(state.room, 1);
+});
 
 test('a refusal after wait retries on the same line, but an intervening warning withholds even the company code', async () => {
   const { state, deps, hear } = rig();

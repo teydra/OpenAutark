@@ -48,6 +48,9 @@ for (const { body } of examples.loads as { body: Load }[]) {
     const notNow = await desk.remote.handOver(here);
     assert.ok('reason' in notNow && notNow.reason === 'rights');
     desk.off = false;
+    const noRoom = await desk.remote.handOver({ ...here, request: { ...here.request, full: true } });
+    assert.ok('reason' in noRoom && noRoom.reason === 'accept' && noRoom.code, 'the ordinary join stays open');
+    assert.ok(!desk.numbers.deviceByKey(device), 'no place that nobody could remember');
     const stopped = desk.remote.handOver(here);
     claim = true; // acceptDevice awaits the open key
     await assert.rejects(stopped);

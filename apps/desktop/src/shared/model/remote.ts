@@ -220,7 +220,7 @@ declare module '../api/methods.ts' {
     'profiles.followPc': { params: { ticket: string; folder: string }; result: { ok: true } };
     /** The lines to the person's own devices, for a company of this PC that does not hold them (runtime/person/line-ticket.ts). */
     'profiles.handOver': { params: { ticket: string; folder: string }; result: { grant: object; holder: object; undo?: string } | import('./my-id.ts').MyLoadNo };
-    'profiles.takeLoad': { params: { ticket: string; folder: string }; result: { ask: object; peer: string; n: string } };
+    'profiles.takeLoad': { params: { ticket: string; folder: string }; result: { ask: object; peer: string; n: string; full?: boolean } };
     'profiles.undoLoad': { params: { ticket: string; folder: string }; result: { ok: true } };
     'profiles.useLine': { params: { ticket: string; folder: string }; result: LineGiven };
     'profiles.takeLine': { params: { ticket: string; folder: string }; result: LineWish };
