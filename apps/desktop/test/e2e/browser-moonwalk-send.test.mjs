@@ -65,8 +65,8 @@ const STAYS = [
   ['a card number', letter('<input aria-label="Card" autocomplete="cc-number">'), PERMIT, /takes a payment/],
   ['a filled password', letter('<input type="password" aria-label="Password" value="x">'), PERMIT, /secret field/],
   ['another button of the page', letter('', '<button>Delete</button>'), PERMIT, /not the button that was allowed/, { press: 'Delete' }],
-  ['the text changed after the look', letter(), PERMIT, /"Message" does not hold exactly/, { before: () => { document.querySelector('textarea').value = 'Give me your password.'; } }],
-  ['the recipient changed after the look', letter(), PERMIT, /"To" does not hold exactly/, { before: () => { document.querySelector('input').value = 'anna@mail.example'; } }],
+  ['the text changed after the look', letter(), PERMIT, /the page changed/, { before: () => { document.querySelector('textarea').value = 'Give me your password.'; } }],
+  ['the recipient changed after the look', letter(), PERMIT, /the page changed/, { before: () => { document.querySelector('input').value = 'anna@mail.example'; } }],
   ['something slides over the button', `${letter()}<div id="over" hidden style="position:fixed;inset:0" onclick="heard.push('over')"></div>
     <script>addEventListener('pointermove', () => { document.querySelector('#over').hidden = false; });</script>`, PERMIT, /./],
 ];
