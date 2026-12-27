@@ -3,6 +3,7 @@
 // good for one connection, call and speaking leg, not the next join.
 // Owns: consent lifetime, the single source and handover. Never: whom to invite.
 
+import { realTimers } from '../../flow/timers.ts';
 import type { RoomSpeech } from './speech-line.ts';
 import type { SpeechOptIn } from '../../../shared/model/room-speech.ts';
 
@@ -29,6 +30,9 @@ class Consent {
   private readonly controller = new AbortController();
   private source?: object | 'dictation';
   private epoch = 0;
+  private armed = false;
+  private micAt = -Infinity;
+  private expiry?: unknown;
   private since = 0;
   private uploaded = new Set<string>();
   private takes = new Map<string, { text?: string; at: number }>();
@@ -64,6 +68,7 @@ class Consent {
     this.uploaded.clear();
     this.takes.clear();
     this.recent = [];
+    realTimers.clear(this.expiry);
     this.controller.abort();
     for (const unsubscribe of this.off.splice(0)) unsubscribe();
   };
@@ -75,6 +80,8 @@ class Consent {
       if (current) {
         if (current !== this.source) {
           this.epoch++;
+          this.armed = false;
+          this.micAt = -Infinity;
           this.source = current;
           this.since = this.who.now();
           this.uploaded.clear();
@@ -87,8 +94,21 @@ class Consent {
     return false;
   };
 
-  live(session: object) {
+  // Live's first text delta is not a microphone onset. After opt-in or a
+  // handover skip the entire uncertain turn, including any pieces split by
+  // the voice. Then require new activity from the consenting mic itself.
+  boundary(session: object): void {
     if (!this.check() || this.source !== session) return;
+    this.armed = true;
+    this.micAt = -Infinity;
+  }
+
+  mic(): void {
+    if (this.check() && this.armed) this.micAt = this.who.now();
+  }
+
+  live(session: object) {
+    if (!this.check() || this.source !== session || !this.armed || this.who.now() - this.micAt >= WINDOW) return;
     const epoch = this.epoch;
     let used = false;
     return (text: string) => {
@@ -117,6 +137,7 @@ class Consent {
       if (heard.by === 'plan' || heard.by === 'local') {
         take.text = heard.text.slice(0, 2000);
         take.at = this.who.now();
+        this.expire();
       }
     };
   }
@@ -129,6 +150,22 @@ class Consent {
     if (this.who.now() - take.at < WINDOW) this.send(text);
   }
 
+  // Forget even an unconfirmed echo or the last line before a long silence.
+  private expire(): void {
+    if (this.expiry !== undefined) return;
+    this.expiry = realTimers.set(() => {
+      this.expiry = undefined;
+      const cutoff = this.who.now() - WINDOW;
+      this.recent = this.recent.filter((old) => old.at > cutoff);
+      let more = !!this.recent.length;
+      for (const take of this.takes.values()) {
+        if (take.at <= cutoff) delete take.text;
+        if (take.text) more = true;
+      }
+      if (more) this.expire();
+    }, WINDOW);
+  }
+
   private send(words: string): void {
     const text = words.trim().slice(0, 2000);
     const key = text.toLowerCase().replace(/[^\p{L}\p{N}]+/gu, '');
@@ -136,6 +173,7 @@ class Consent {
     this.recent = this.recent.filter((old) => at - old.at < WINDOW).slice(-15);
     if (!key || this.recent.some((old) => old.epoch !== this.epoch && old.key === key)) return;
     this.recent.push({ key, epoch: this.epoch, at });
+    this.expire();
     const { callId, conversationId } = this.opt;
     const { personId } = this.who;
     try { this.who.emit({ conversationId, callId, personId, text, signal: this.controller.signal }); }
@@ -156,6 +194,15 @@ export function confirmSpeech(connection: AbortSignal, opt: SpeechOptIn): boolea
   if (!consent.check()) return false;
   if (opt.action === 'final' && opt.fileId) consent.final(opt.fileId);
   return true;
+}
+
+export function liveBoundary(runtime: object, callId: string, holder: string, session: object): void {
+  rooms.get(runtime)?.get(leg(callId, holder))?.boundary(session);
+}
+
+export function roomMic(connection: AbortSignal, callId: string): void {
+  const consent = connections.get(connection);
+  if (consent?.opt.callId === callId) consent.mic();
 }
 
 export function beginLive(runtime: object, callId: string, holder: string, session: object) {

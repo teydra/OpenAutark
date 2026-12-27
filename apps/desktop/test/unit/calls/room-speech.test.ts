@@ -17,12 +17,18 @@ import { register as app } from '../../../src/runtime/rpc/handlers/app.ts';
 import { register as files } from '../../../src/runtime/rpc/handlers/files.ts';
 import { HandlerTable } from '../../../src/runtime/rpc/table.ts';
 import { OWNER, TestClient, rpcFixture } from '../rpc/s1-helpers.ts';
+import { MIC_LOUD } from '../../../src/shared/model/call-voice-keys.ts';
+import { register as voiceMethods } from '../../../src/runtime/rpc/handlers/calls-voice.ts';
+import { voiceCallsOf } from '../../../src/runtime/calls/voice/wiring.ts';
+import { LiveSideband, CODEX_LIVE_MODEL } from '../../../src/runtime/calls/voice/live-webrtc.ts';
+import { fakeConnect } from './fake-socket.ts';
 import { fakeSession, VOICE } from './live-fixture.ts';
 
 function setup(t: TestContext) {
   const lines: RoomSpeech[] = [];
   const table = new HandlerTable();
   registerRoomSpeech(table, (_, line) => lines.push(line), callDevice);
+  voiceMethods(table);
   app(table);
   files(table);
   const f = rpcFixture({ table });
@@ -45,7 +51,10 @@ function setup(t: TestContext) {
   const allow = { ...base, action: 'allow', chatRef };
   const join = () => owner.call(method, allow);
   const stop = () => owner.call(method, { ...base, action: 'stop' });
-  const voice = () => liveOf(s)!.hub.attachVoice(callId, fakeSession(), VOICE);
+  const voice = (socket = false) => liveOf(s)!.hub.attachVoice(callId, socket ? { ...fakeSession(), transport: 'socket' } : fakeSession(),
+    socket ? { ...VOICE, transport: 'socket' } : { ...VOICE, engine: 'codex-live', model: CODEX_LIVE_MODEL });
+  Object.assign(voiceCallsOf(s)!, { relayed: () => undefined });
+  const mic = (client = owner) => client.call('calls.voiceEvents', { callId, events: [{ type: MIC_LOUD }] });
   const upload = async (client = owner) => {
     const { file } = await client.call<{ file: { id: string } }>('files.uploadChunk', {
       conversationId, chatRef, uploadId: newId('up'), index: 0, final: true,
@@ -60,7 +69,7 @@ function setup(t: TestContext) {
     await hear(id);
     return final(id);
   };
-  return { f, log, lines, answer, jobs: () => jobs, personId, owner, base, method, allow, join, stop, voice, upload, hear, final, dictate };
+  return { f, log, lines, answer, jobs: () => jobs, personId, owner, base, method, allow, join, stop, voice, mic, upload, hear, final, dictate };
 }
 
 test('no AI: opt in, use only the ordinary included dictation after echo acceptance, once', async (t) => {
@@ -123,6 +132,8 @@ test('Live takes over: discard the pending dictation, skip repeats, mixed audio 
   await c.hear(late);
   const sink = c.voice();
   await c.final(late);
+  sink.inputTurnDone?.();
+  await c.mic();
   sink.speechStarted();
   sink.heard('A NEW topic!', 'person-mic');
   sink.speechStarted();
@@ -146,10 +157,20 @@ test('a Live turn must start and finish inside one consent', async (t) => {
   sink.speechStarted();
   await c.join();
   sink.heard('not yet', 'person-mic');
+  sink.inputTurnDone?.();
+  await c.mic();
   sink.speechStarted();
   await c.stop();
   await c.join();
   sink.heard('too late', 'person-mic');
+  await c.mic();
+  sink.speechStarted();
+  sink.heard('delta delayed until after re-grant', 'person-mic');
+  sink.inputTurnDone?.();
+  await c.mic(new TestClient(c.f.server, OWNER));
+  sink.speechStarted();
+  sink.heard('no local mic', 'person-mic');
+  await c.mic();
   sink.speechStarted();
   sink.heard('fresh turn', 'person-mic');
   sink.heard('replay', 'person-mic');
@@ -161,6 +182,8 @@ test('Live to dictation: no duplicate when the same words arrive across the hand
   const c = setup(t);
   const sink = c.voice();
   await c.join();
+  sink.inputTurnDone?.();
+  await c.mic();
   sink.speechStarted();
   sink.heard('A new topic.', 'person-mic');
   sink.closed();
@@ -187,5 +210,47 @@ test('withdrawing consent while dictation runs discards its result even after op
   result.resolve({ text: 'Not for matching', by: 'plan' });
   await hearing;
   await c.final(id);
+  assert.equal(c.lines.length, 0);
+});
+
+test('Live 1.2: opt in before a delayed transcript arrives; skip its entire split turn, then require a fresh mic', async (t) => {
+  const c = setup(t);
+  const { connect, last } = fakeConnect();
+  const events = c.voice();
+  const session = new LiveSideband({
+    route: { engine: 'codex-live', dialect: 'codex', model: CODEX_LIVE_MODEL, headers: {}, secrets: [] },
+    callId: 'rtc_1', events, connect, instructions: 'Test',
+  });
+  const socket = last();
+  socket.emit('open');
+  t.after(() => session.close());
+  const input = (delta: string) => socket.message({ type: 'session.input_transcript.delta', delta });
+  const done = (transcript: string) => socket.message({ type: 'session.turn.done', turn: { role: 'user', transcript } });
+  await c.join();
+  await c.mic();
+  input('first half');
+  socket.message({ type: 'session.turn.created', turn: { role: 'assistant' } });
+  await c.mic();
+  input('second half');
+  done('first half second half');
+  input('no new microphone activity');
+  done('no new microphone activity');
+  assert.equal(c.lines.length, 0);
+  await c.mic();
+  input('inside');
+  done('inside the new turn');
+  assert.deepEqual(c.lines.map((l) => l.text), ['inside the new turn']);
+  assert.equal(c.jobs(), 0);
+});
+
+test('unordered socket transcripts never arm matching or open the dictation fallback', async (t) => {
+  const c = setup(t);
+  const sink = c.voice(true);
+  assert.deepEqual(await c.join(), { active: false });
+  sink.inputTurnDone?.();
+  await c.mic();
+  sink.speechStarted();
+  sink.heard('not allowed', 'person-mic');
+  await c.dictate();
   assert.equal(c.lines.length, 0);
 });

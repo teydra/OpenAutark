@@ -1,20 +1,11 @@
-// Voice conversation ("wie ChatGPT Voice / Siri – wenn man spricht, spricht die KI zurück"), one loop for the
-// desktop window and the phone page (ui/chat/composer/pwa-conversation.ts owns the microphone and the speech
-// output): an utterance the page cut and uploaded → voice.transcribe → messages.send (marked spoken live, with the
-// call's id) → the agent's reply is read aloud → listen again. Each talking chat is a call on this device (calls.start
-// when it starts – the call's row in the chat, written by this device's PC – and calls.end when it ends; a page that
-// cannot start calls, a person's, talks without one). The agent's answer is read when its row is final. The wait for a
-// reply goes on while an agent of the chat works (a row that streams, also one synced from another PC) and ends
-// REPLY_TIMEOUT_MS after the line otherwise; an agent that starts working later opens it again. A call is this same
-// mode started from the chat header (realtime voice is the other way, ui/chat/call/realtime-call.ts).
-// Parallel voice (SM11, simplest form): up to MAX_VOICE_SESSIONS chats talk at once over the one microphone. The
-// chat started or focused last hears the next utterance; replies are read one at a time, the listening chat's
-// first, another chat's with its title in front. Speech while a reply is awaited goes out at once (that reply is
-// then not read; it stays in the chat – but one already being read is read to its end, 08.12.2026); speech while the last line is still heard or a reply is read waits and goes out
-// as the next line, in the order it was said. The page discards what its microphone picks up while a reading is heard (the
-// echo guard) and a person talking stops the reading, so a take that arrives here during one is the person's own words. Talking
-// never stops agent work. Besides the agents' lines, a system line of the chat's own call is read (runtime/calls/no-lane.ts).
-// A system line of the call itself is read before the person's first line too (23.1.102).
+// Desktop and phone dictation: ui/chat/composer/pwa-conversation.ts owns mic and output. A take is uploaded,
+// transcribed, then sent as a spoken line. Only after echo rejection may a consenting room use that same final.
+// Each talking chat is a call on this PC (calls.start/end) unless the page cannot start calls. Unlike realtime
+// voice, the final reply is read here. Wait while an agent works (including synced streams); otherwise give it
+// REPLY_TIMEOUT_MS. A later start resumes the wait. Read call system lines, even before the person speaks.
+// Up to MAX_VOICE_SESSIONS chats share a mic. The last focused gets the next take and reads first, others with
+// their title. Speech while waiting replaces the expected reply, never stops agent work. Queue in order behind
+// transcription or a reading. The page guards against echo and can stop a reading when someone speaks.
 // B-081: start with a callId takes that call (an agent's ring, or a call on another device): from then on every new
 // agent line of the chat is read – the agent's opening line first. When the speaker changes, its name goes in front
 // (one reading voice for every agent). A chat whose call row shows another holder (another device took it over) ends

@@ -19,7 +19,7 @@ import { heardWords, legDevice, quiet } from '../call-row.ts';
 import { spokenPost } from '../voice-text.ts';
 import { agentNote } from '../realtime/setup.ts';
 import { voiceFor, type CallLive, type LiveEntry } from './hub.ts';
-import { beginLive } from '../topics/speech.ts';
+import { beginLive, liveBoundary } from '../topics/speech.ts';
 import { micTurns } from './mic-turns.ts';
 import type { HeardLine } from './turn-speakers.ts';
 import { writeHeard } from './utterance.ts';
@@ -88,6 +88,7 @@ export function voiceSink(hub: CallLive, entry: LiveEntry, key: string = SHARED_
     if (entry.state.floor) hub.floor?.input(entry, { t: 'answer', agentId, phase, at: hub.nowMs() });
   };
   const turns = (source: AudioSource) => (source === 'person-mic' ? micTurns(hub, entry, (text, line) => storeHeard(hub, entry, text, source, line)) : undefined);
+  const holder = entry.state.media.holder;
   let finishSpeech: ReturnType<typeof beginLive>;
   const by = session ?? key;
   if (hears()) turns('person-mic'); // from the start: the first turn may be here before its words are
@@ -126,8 +127,12 @@ export function voiceSink(hub: CallLive, entry: LiveEntry, key: string = SHARED_
     // barge-in: the engine cuts its own audio; the person's words follow as transcripts – and they hold the floor (rule 0)
     speechStarted: () => {
       finishSpeech = session && hears() && entry.session === session
-        ? beginLive(hub.services(), entry.state.callId, entry.state.media.holder, session) : undefined;
+        ? beginLive(hub.services(), entry.state.callId, holder, session) : undefined;
       if (entry.state.floor && hears()) hub.floor?.input(entry, { t: 'person', phase: 'start', at: hub.nowMs() });
+    },
+    inputTurnDone: () => {
+      finishSpeech = undefined;
+      if (session && hears() && entry.session === session) liveBoundary(hub.services(), entry.state.callId, holder, session);
     },
     answerStarted: () => {
       if (!live()) return;

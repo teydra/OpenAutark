@@ -17,7 +17,8 @@ import { lastFailure, shownWhy, voiceFailed } from '../../calls/voice/voice-fail
 import { voiceCallsOf } from '../../calls/voice/wiring.ts';
 import { liveOf } from '../../calls/live/live-wiring.ts';
 import { takeMicTurn } from '../../calls/live/mic-turns.ts';
-import type { VoiceEngineId } from '../../../shared/model/call-live.ts';
+import { roomMic } from '../../calls/topics/speech.ts';
+import { MIC_LOUD, type VoiceEngineId } from '../../../shared/model/call-live.ts';
 import { MIC_TURN_MAX } from '../../../shared/model/mic-turn.ts';
 import { VOICE_SOUNDS } from '../../../shared/model/voice-sound.ts';
 import { id, input, num, oneOf, optBool, optText, text } from '../params.ts';
@@ -68,6 +69,7 @@ export function register(table: HandlerTable): void {
     const events = Array.isArray(o.events) ? o.events : [];
     const callId = text(o, 'callId', { max: 64 });
     voice(ctx).relayed(callId, callDevice(ctx).key, events, optText(o, 'agentId', { max: 128 }));
+    if (!o.agentId && events.some((event) => event?.type === MIC_LOUD)) roomMic(ctx.signal, callId);
     return { ok: true as const };
   });
   // 3.1.100 (07.12.2026: the ChatGPT voice was switched on, the call stayed silent and nothing said why): the device
