@@ -117,7 +117,7 @@ test('a window my own step opened is mine, also to close; a closed one is forgot
 });
 
 test("another agent's window stays; once a second agent works in it, it is shared", async () => {
-  const { computer, opens, close, mine } = rig();
+  const { desk, computer, opens, close, mine } = rig();
   await opens(ada, 5);
   await assert.rejects(computer.key({ combo: 'alt+f4', caller: ben }), /You did not open this window: Ada did\./);
   await assert.rejects(close(ben, 5), /Ada did\./);
