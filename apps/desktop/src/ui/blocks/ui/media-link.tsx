@@ -92,7 +92,8 @@ export function useLinkFile(fileId: string | null, kind: LinkKind): { url: strin
   const most = mostHere();
   // Join a running load immediately, not as a fresh tap when its size arrives: it may have been stopped by then.
   const joining = phone && !!fileId && loadRuns(fileId);
-  const wanted = joining || (size !== undefined && size <= most && (size <= PREVIEW_MAX || own?.asked === true));
+  // A late size after a failed load is not a retry. A tap or a reconnect clears the error.
+  const wanted = joining || (!own?.error && size !== undefined && size <= most && (size <= PREVIEW_MAX || own?.asked === true));
   // Register before the first visible Stop, just as in PhoneFiles.
   useLayoutEffect(() => {
     if (!fileId || !wanted) return undefined;
