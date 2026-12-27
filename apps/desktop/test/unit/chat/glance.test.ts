@@ -11,7 +11,9 @@ import type { StructuredRunner } from '../../../src/runtime/decision/types.ts';
 import { chatOrigin } from '../../../src/shared/model/origin.ts';
 import { accepted, FAIL_MS, FIRST_MS, lookAt, type GlanceServices } from '../../../src/runtime/chat/glance.ts';
 import { allActivity, chatLiveOf } from '../../../src/runtime/chat/live.ts';
+import { keepHeard } from '../../../src/runtime/knowledge/acl.ts';
 import { personActivity } from '../../../src/runtime/people/events.ts';
+import { PeopleRepo } from '../../../src/runtime/people/repo.ts';
 import { agent, harness } from './harness.ts';
 
 const MIN = 60_000;
@@ -249,6 +251,17 @@ test('a line goes to windows with its run, to no other PC, and to a colleague on
   f.h.db.run(`INSERT INTO people (id, name, status, created_at, updated_at) VALUES ('per_anna0001', 'Anna', 'active', 0, 0)`);
   const mine = f.h.chats.create({ agentIds: ['ag_mia'], people: ['per_anna0001'], createdBy: 'human', title: 'With Anna' });
   const run = { agentId: 'ag_mia', runId: 'run_a', note: '', startedAt: 1, chats: [f.chat.id, mine.id], glances: [{ chatId: f.chat.id, stage: 'SECRET' }, { chatId: mine.id, stage: 'Testing' }] };
-  const seen = personActivity(f.h.services as never, 'per_anna0001', [run]);
-  assert.doesNotMatch(JSON.stringify(seen), /SECRET/);
+  const seen = personActivity({ ...f.h.services, people: { repo: new PeopleRepo(f.h.db) } } as never, 'per_anna0001', [run]);
+  assert.deepEqual(seen.map((entry) => [entry.chats, entry.glances]), [[[mine.id], [{ chatId: mine.id, stage: 'Testing' }]]]);
+});
+
+test('an agent that was in a private call shows a colleague that it works, never its step or a progress line', () => {
+  const f = setup();
+  f.h.db.run(`INSERT INTO people (id, name, status, created_at, updated_at) VALUES ('per_anna0001', 'Anna', 'active', 0, 0)`);
+  const mine = f.h.chats.create({ agentIds: ['ag_mia'], people: ['per_anna0001'], createdBy: 'human', title: 'With Anna' });
+  const run = { agentId: 'ag_mia', runId: 'run_a', note: 'Working', step: 'Calling the doctor', startedAt: 1, chats: [mine.id], glances: [{ chatId: mine.id, stage: 'Asking the doctor' }] };
+  const seen = () => personActivity({ ...f.h.services, people: { repo: new PeopleRepo(f.h.db) } } as never, 'per_anna0001', [run]);
+  assert.match(JSON.stringify(seen()), /Asking the doctor/, 'without such a call the line of a shared chat is shown');
+  keepHeard(f.h.db, JSON.stringify({ meeting: 'restricted', source: 'phone' }), [{ kind: 'agent', member_id: 'ag_mia' }], 1);
+  assert.deepEqual(seen(), [{ agentId: 'ag_mia', runId: 'run_a', note: '', startedAt: 1, chats: [mine.id] }]);
 });
