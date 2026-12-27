@@ -263,7 +263,7 @@ for (const how of ['older', 'lower', 'wins'] as const) {
 
     net.up = true;
     say(seat, id, 'Planted');
-    seat.h.tasks.finish(id, { status: 'done', summary: 'Planted', evidence: [], verification: 'reported_by_human' }, 'human');
+    seat.h.tasks.finish(id, { status: 'done', summary: 'Planted' }, 'human');
     await host.sync.catchUp(seat.id);
     await settled();
     assert.deepEqual(lines(host, id), [['human', 'Roses'], [BEN, 'Planted']]);
