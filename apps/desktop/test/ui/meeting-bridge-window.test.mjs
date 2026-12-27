@@ -175,6 +175,10 @@ test('a call with a Google Meet link: both sides hear each other, the names are 
   }
   assert.equal((await openIt.textContent()).trim(), 'Open in Google Meet', 'turned away: the person opens the same link themselves');
   await page.screenshot({ path: path.join(shots, 'bridge-refused.png') });
+  await rpc.call('chats.update', { id: chat.id, settings: { outsideLink: 'https://zoom.us/j/81234567890' } });
+  await until('Zoom is for people only', () => stage.allInnerTexts(), (all) => all.length === 1 && all[0].includes('Zoom blocks automated guests'));
+  assert.equal((await openIt.textContent()).trim(), 'Open in Zoom');
+  await page.screenshot({ path: path.join(shots, 'bridge-zoom.png') });
   await link('end-defg-hij');
   await entered('end-defg-hij');
   await until('the stage is free again', () => stage.count(), (count) => count === 0);

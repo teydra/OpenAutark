@@ -347,7 +347,7 @@ function AuthorComposer(props: { chat: ConversationSummary }) {
         onDragOver={(event) => { if (event.dataTransfer?.types.includes('Files')) { event.preventDefault(); setDragOver(true); } }}
         onDragLeave={() => setDragOver(false)} onDrop={onDrop}>
         <SuggestionList items={visibleItems} active={suggest.active} onPick={accept} onHover={suggest.setActive} />
-        {secretOpen && <ChatSecretBar key={chat.id} conversationId={chat.id} room={20 - secrets.length} onLeave={() => { setSecretOpen(false); fieldRef.current?.focus(); }}
+        {secretOpen && target && <ChatSecretBar key={chat.id} target={target} current={sameAuthor} room={20 - secrets.length} onLeave={() => { setSecretOpen(false); fieldRef.current?.focus(); }}
           onAttach={(id) => { if (sameAuthor()) updateDraft(chat.id, { secrets: [...(draft.peek().secrets ?? []), id] }); }} />}
         {record.bar}
         {replyTo && <ReplyQuote conversationId={chat.id} messageId={replyTo} onCancel={() => { if (sameAuthor()) setReply(chat.id, null); fieldRef.current?.focus(); }} />}

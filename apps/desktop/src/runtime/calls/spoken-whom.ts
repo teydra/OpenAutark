@@ -8,10 +8,8 @@ import { heardNames } from './spoken-names.ts';
 export { heardNames } from './spoken-names.ts';
 import type { CallTarget } from './auto-target.ts';
 import type { SpokenPlace, SpokenReading } from './spoken-reading.ts';
-import { AH, asksToRing, calling, FILLER, givenUp, lastSentence, later, MEETING, NO_ABROAD, nothing, notRung, pieces, plain, RANG, RINGS, ringsMe, rung, saidFirst, saysSo, soundOf, tellsAt, tellsBehind, theyRing, timePieces, verb } from './spoken-words.ts';
+import { AH, asksToRing, calling, FILLER, givenUp, lastSentence, later, MEETING, NAME_WORDS, NO_ABROAD, nothing, notRung, pieces, plain, RANG, RINGS, ringsMe, rung, saidFirst, saysSo, soundOf, tellsAt, tellsBehind, theyRing, timePieces, verb } from './spoken-words.ts';
 
-/** The bent name is so many words at most; more is no name. */
-export const NAME_WORDS = 5;
 /** Taking something back, a call out of a longer dictation, and making work out of a sentence said near the phone need more. */
 export const VERY_SURE = 0.8;
 export const NO = /^(nein|nee?|no|nope)$/;

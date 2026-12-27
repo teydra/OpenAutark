@@ -15,6 +15,7 @@ import { chatTitleFor, memberName } from '../chat/titles.ts';
 import { stayingParts, staysHere } from './stay-words.ts';
 import { wordsOf } from '../../shared/text/plugin-label.ts';
 import { dueText, profileZone } from './time.ts';
+import { meetingLink } from '../../shared/model/outside-meeting.ts';
 import { isMeeting, isRestricted } from '../../shared/model/meeting.ts';
 
 const MAX_CHATS = 40;
@@ -71,6 +72,7 @@ function whatChat(services: Services, chat: ConversationSummary, agentId: string
 /** Where a meeting also takes place: its own link on Google Meet, Teams, Zoom … (settings.outsideLink). */
 const outside = (chat: ConversationSummary, agentId: string): string => {
   if (!isMeeting(chat.settings) || !chat.settings.outsideLink) return '';
+  if (meetingLink(chat.settings.outsideLink)?.service === 'zoom') return ' · Zoom link for people only: calls and agents cannot join';
   if (chat.settings.outsideAgents && !chat.settings.outsideAgents.includes(agentId)) return ' · has an outside link that only other agents may join'; // b2 G6
   return ` · this meeting's outside link (call.outside joins it): ${chat.settings.outsideLink}`;
 };

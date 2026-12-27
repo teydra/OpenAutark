@@ -1,4 +1,4 @@
-// What the app shows about a meeting's guests (ui/meeting/guest-host.ts with MeetingGuests.tsx and MeetingSettings.tsx):
+// What the app shows about a meeting's time controls and guests (ui/meeting/guest-host.ts with MeetingGuests.tsx and MeetingSettings.tsx):
 // the way guests come in is the one really in force – after a removal they ask, whatever the setting says, until the person
 // chooses again –, and the guests' chat counts as read while it is open, also once its log is full.
 // The real components and the real host side run here (bundled with esbuild, in node:vm over a small DOM stand-in); the
@@ -18,19 +18,23 @@ const UI = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../../../
 const STUBS: Record<string, string> = {
   'lib/store.ts': `import { computed, signal } from '@preact/signals';
     lab.chat = signal({ id: 'c1', title: 'Standup', settings: { room: true, guests: 'direct' } });
-    export const conversationMap = computed(() => new Map([['c1', lab.chat.value]]));
+    lab.present = signal(true);
+    export const conversationMap = computed(() => new Map(lab.present.value ? [['c1', lab.chat.value]] : []));
     export const settings = signal({ profile: {} }); export const ensureConversation = async () => undefined; export const agentName = (id) => id;`,
   'lib/self-identity.ts': `export const selfIdentity = () => ({ name: 'Ada' });`,
   'lib/avatar.tsx': 'export const Avatar = () => null;',
   'lib/panel.tsx': 'export const Panel = (props) => props.children;',
-  'lib/router.ts': `import { signal } from '@preact/signals'; export const route = signal({ view: 'meeting', chat: 'c1' }); export const navigate = () => {}; export const closeMeetingSettings = () => {};`,
-  'lib/session.ts': 'export const can = () => true;',
-  'lib/rpc.ts': 'export const rpc = { call: async () => ({}) };',
+  'lib/router.ts': `import { signal } from '@preact/signals'; export const route = signal({ view: 'meeting', chat: 'c1' }); export const navigate = () => {}; export const closeMeetingSettings = () => {}; export const back = () => {};
+    export const leaveGone = () => {}; export const showsChat = (id) => (at) => at.chat === id;`,
+  'lib/session.ts': `import { signal } from '@preact/signals';
+    export const session = lab.session = signal({ kind: 'owner' });
+    export const can = (method) => !lab.allowed || lab.allowed.includes(method);`,
+  'lib/rpc.ts': 'export const rpc = { call: async (method, params) => { lab.requests.push([method, params]); return {}; } };',
   'lib/toasts.ts': 'export const pushToast = () => {}; export const toastError = () => {};',
   'lib/ui.tsx': 'export const Icon = () => null;',
   'settings/controls.tsx': `import { h } from 'preact';
     export const Segmented = (props) => h('segmented', { 'aria-label': props.label, onChoose: (event) => { if (event.value !== props.value) props.onChange(event.value); } }, props.value);
-    export const Group = (props) => props.children; export const ActionButton = () => null; export const Toggle = () => null; export const TextField = () => null;
+    export const Group = (props) => props.children; export const ActionButton = (props) => h('action', { onChoose: props.onClick }, props.label); export const Toggle = () => null; export const TextField = () => null;
     export const Row = (props) => h('row', { 'aria-label': props.label }, props.hint && h('small', null, props.hint), props.children);`,
   'shell/notices.ts': 'export const NOTICE_PRIORITY = {};',
   'calls/CallSheet.tsx': 'export const SheetFrame = (props) => props.children;',
@@ -50,7 +54,7 @@ const STUBS: Record<string, string> = {
       const link = { events, direct: [], removed: [], recorded: [] };
       lab.links.push(link);
       queueMicrotask(() => events.ready('https://openautark.com/meet/#' + lab.links.length));
-      return { direct: (on) => link.direct.push(on), admit() {}, decline() {}, remove: (id) => link.removed.push(id), people() {}, recording: (name) => link.recorded.push(name), signal: () => true, say: () => true, close: () => events.ended() };
+      return { direct: (on) => link.direct.push(on), admit() {}, decline() {}, remove: (id) => link.removed.push(id), people() {}, recording: (name) => link.recorded.push(name), signal: () => true, say: () => true, close: () => { link.closed = true; events.ended(); } };
     };`,
 };
 
@@ -80,11 +84,13 @@ async function until(what: string, holds: () => boolean): Promise<void> {
   }
 }
 
-interface Link { events: { line(line: object): void }; direct: boolean[]; removed: string[]; recorded: string[] }
+interface Link { closed?: boolean; events: { line(line: object): void }; direct: boolean[]; removed: string[]; recorded: string[] }
 /** A window in the call of the meeting "Standup", whose setting lets guests join directly. */
-function app() {
-  const lab = { saved: [] as string[], copied: [] as string[], links: [] as Link[], chat: undefined as unknown as { value: { settings: object } } };
-  const context = vm.createContext({ lab, document: tinyDocument, RTCPeerConnection: class {}, setTimeout, clearTimeout, queueMicrotask, console, navigator: { clipboard: { writeText: async (text: string) => { lab.copied.push(text); } } } });
+function app(rtc = true) {
+  const lab = { allowed: undefined as string[] | undefined, requests: [] as unknown[], saved: [] as string[], copied: [] as string[], links: [] as Link[],
+    present: undefined as unknown as { value: boolean }, session: undefined as unknown as { value: { kind: string } | null },
+    chat: undefined as unknown as { value: { settings: object; createdBy?: string; members?: object[]; archivedAt?: number } } };
+  const context = vm.createContext({ lab, document: tinyDocument, RTCPeerConnection: rtc ? class {} : undefined, setTimeout, clearTimeout, queueMicrotask, console, navigator: { clipboard: { writeText: async (text: string) => { lab.copied.push(text); } } } });
   vm.runInContext(`${bundle.outputFiles[0]!.text}\nglobalThis.page = page;`, context);
   const { page } = context as unknown as { page: Record<string, any> }; // eslint-disable-line @typescript-eslint/no-explicit-any
   const calls = page.signal([{ conversationId: 'c1', callId: 'k1', members: [] }]);
@@ -92,6 +98,29 @@ function app() {
   const draw = (component: string, props: object) => { const root = new Node('main'); page.render(page.h(page[component], props), root); return root; };
   return { lab, page, draw, calls };
 }
+
+test('a window without a guest watcher cannot open a link that would outlive withdrawal', async () => {
+  const { lab, page } = app(false);
+  await page.startGuests('c1');
+  lab.present.value = false;
+  assert.equal(lab.links.length, 0);
+});
+
+test('only the active employee creator gets time controls, not the other settings', () => {
+  const { lab, draw } = app();
+  lab.allowed = ['meetings.reschedule'];
+  const actions = (createdBy: string, leftAt?: number) => {
+    lab.chat.value = { ...lab.chat.value, createdBy, members: [{ memberId: 'human', leftAt }],
+      settings: { meeting: 'restricted', guests: 'off', when: { start: Date.now() + 60_000, end: Date.now() + 120_000 } } };
+    return draw('MeetingSettings', { conversationId: 'c1' }).all('action');
+  };
+  assert.deepEqual(actions('owner'), []);
+  assert.deepEqual(actions('human', 100), []);
+  const mine = actions('human');
+  assert.deepEqual(mine.map((action) => action.textContent), ['Change', 'Remove']);
+  mine[1]!.fire('Choose');
+  assert.deepEqual(JSON.parse(JSON.stringify(lab.requests)), [['meetings.reschedule', { id: 'c1', when: null }]]);
+});
 
 test('after a removal guests ask, and both settings say so; choosing "Join directly" again opens the link again', async () => {
   const { lab, page, draw } = app();
@@ -144,6 +173,57 @@ test('an invite-only meeting asks every guest, also where "Join directly" is sto
   assert.equal(lab.links[0]!.direct.at(-1), false);
   assert.equal(sheet.all('segmented')[0]!.textContent, 'ask');
   assert.ok(sheet.textContent.includes(page.GUEST_HINT.ask));
+});
+
+test('a live call cannot keep a link open or reopen it after its meeting disappears, is archived or stops being a meeting', async () => {
+  for (const change of ['removed', 'archived', 'ordinary chat']) {
+    const { lab, page, calls } = app();
+    await page.startGuests('c1');
+    assert.ok(page.guestRoom('c1').link);
+    if (change === 'removed') lab.present.value = false;
+    else if (change === 'archived') lab.chat.value = { ...lab.chat.value, archivedAt: 123 };
+    else lab.chat.value = { ...lab.chat.value, settings: { guests: 'direct' } };
+    assert.equal(calls.value.length, 1);
+    assert.equal(lab.links[0]!.closed, true, change);
+    assert.equal(page.guestRoom('c1').link, '');
+    await page.startGuests('c1');
+    assert.equal(lab.links.length, 1, change);
+  }
+});
+
+test('a restricted meeting waits for identity, respects a runtime-visible CEO and closes when the projected person leaves', async () => {
+  const { lab, page } = app();
+  lab.session.value = null;
+  lab.chat.value = { ...lab.chat.value, settings: { meeting: 'restricted' }, members: [{ memberId: 'per_second' }] };
+  await page.startGuests('c1');
+  assert.equal(lab.links.length, 0);
+  lab.session.value = { kind: 'owner' };
+  await page.startGuests('c1');
+  assert.ok(page.guestRoom('c1').link, 'an invited CEO need not be the human row');
+  page.endGuests('c1');
+  lab.session.value = { kind: 'person' };
+  const others = [{ memberId: 'owner' }, { memberId: 'per_second' }];
+  lab.chat.value = { ...lab.chat.value, members: [...others, { memberId: 'human' }] };
+  await page.startGuests('c1');
+  assert.ok(page.guestRoom('c1').link);
+  lab.chat.value = { ...lab.chat.value, members: [...others, { memberId: 'human', leftAt: 123 }] };
+  assert.equal(lab.links[1]!.closed, true);
+  assert.equal(page.guestRoom('c1').hosting, false);
+  await page.startGuests('c1');
+  assert.equal(lab.links.length, 2);
+});
+
+test('withdrawal while opening cancels the link even if the chat returns before the relay answers', async () => {
+  const { lab, page } = app();
+  const opening = page.startGuests('c1');
+  lab.present.value = false;
+  lab.present.value = true;
+  await opening;
+  assert.equal(lab.links[0]!.closed, true);
+  assert.equal(page.guestRoom('c1').link, '');
+  assert.equal(page.guestRoom('c1').busy, false);
+  await page.startGuests('c1');
+  assert.ok(page.guestRoom('c1').link);
 });
 
 test('the guests are told who records the meeting, and when it ended', async () => {

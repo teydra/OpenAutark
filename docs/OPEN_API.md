@@ -93,6 +93,7 @@ and in the browser. There is nothing to register; a saved change shows at once. 
 | `icon` | the name of one of the app's icons, or an SVG or PNG file in the folder |
 | `dashboard` | the HTML file, when it is another one, such as `dist/index.html` |
 | `internet` | `true`: the page may load from the web (not in Secure mode) |
+| `devices` | `"pc"`: the dashboard is not for phones; `"phone"`: not for PCs. Without it, it shows on both |
 
 In the page, `wf.rpc(method, params)` makes the calls marked `page: true` and `wf.listen(event, fn)` hears their changes. A
 dashboard can read what is in Autark: every chat with its messages and files, tasks, calendar, team and notes. It changes none of

@@ -17,6 +17,7 @@ import { giverOf, isFinished, isPaused, type Task, type TaskView, ownerOf } from
 import { stuckOf, type Stuck } from '../../shared/model/task-stuck.ts';
 import { excerpt } from '../../shared/text/chat-names.ts';
 import { repeatText } from '../../shared/model/repeat.ts';
+import { moonwalk } from '../calls/spoken-words.ts';
 import { namesFor, waitWords, type NoteNames } from '../tasks/names.ts';
 import { relatedWork } from '../tasks/related.ts';
 import { partIn, staysHere } from './stay-words.ts';
@@ -263,7 +264,11 @@ export function currentWorkSection(s: RuntimeServices, taskId: string, readerId:
   const task = s.tasks.get(taskId);
   if (!task) return '';
   const whole = renderTask(s, task, zone, isQuest(task) ? '## Current quest' : '## Current to-do');
-  return [whole, nowLabel(task), ...questSnapshot(s, task, readerId, zone)].join('\n');
+  // Only for the active bubble request. A long first line is kept whole in notes (tasks/line-words.ts).
+  const bubble = task.origin?.source === 'phone' || task.origin?.source === 'float';
+  const hint = bubble && (task.createdBy === HUMAN_ID || isPersonId(task.createdBy)) && moonwalk(task.title.endsWith('…') && task.notes ? task.notes : task.title)
+    ? ['When asked to use Moonwalk (also heard as Moonwork), I use browser.moonwalk in my PC tab, opening one with browser.open if needed. If the request is about Moonwalk itself, I treat it as the subject instead.'] : [];
+  return [whole, ...hint, nowLabel(task), ...questSnapshot(s, task, readerId, zone)].join('\n');
 }
 
 /**

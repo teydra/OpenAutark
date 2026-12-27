@@ -14,9 +14,9 @@ import { RUN_STATUS_LABELS, durationText, tokenLine, triggerLabel } from '../../
 import { Button, EmptyState, Icon, Spinner } from '../lib/ui.tsx';
 import { Header, backCell } from '../lib/header.tsx';
 import { rpc, errorText } from '../lib/rpc.ts';
-import { back, go, navigate } from '../lib/router.ts';
+import { back, navigate } from '../lib/router.ts';
 import { can } from '../lib/session.ts';
-import { conversationMap, isMobile } from '../lib/store.ts';
+import { conversationMap } from '../lib/store.ts';
 import { ownRun } from '../lib/working.ts';
 import { chatTitle } from '../lib/chat-naming.ts';
 import { modelShortName, modelSource } from '../lib/model-name.ts';
@@ -150,10 +150,9 @@ export function AgentActivity(props: { agentId: string; context: boolean }) {
   const showContext = can('agents.context');
   const tab = props.context && showContext ? 'context' : 'steps';
   const setTab = (next: 'steps' | 'context') => navigate({ view: 'team', agentId: props.agentId, activity: next === 'context' ? next : true }, { replace: true });
-  const lead = isMobile.value ? backCell(back) : backCell(() => go.agent(props.agentId));
   return (
     <div class="agent-view agent-activity">
-      <Header zone="main" class="agent-header" lead={lead} title={agent ? `${agent.name} · Activity` : ''} cells={phoneFeedbackCells()} />
+      <Header zone="main" class="agent-header" lead={backCell(back)} title={agent ? `${agent.name} · Activity` : ''} cells={phoneFeedbackCells()} />
       <div class="agent-scroll" {...keptPage}>
         <div class="agent-column">
           {!agent ? (missing ? <EmptyState>This agent no longer exists.</EmptyState> : <Spinner />) : <>

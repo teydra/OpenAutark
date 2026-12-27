@@ -76,8 +76,7 @@ function rig() {
   const computer = service(desk);
   /** A step of `caller` that opens a window; then long enough for the mouse and keyboard to be free. */
   const opens = async (caller: ComputerCaller, hwnd: number) => {
-    desk.next = () => desk.open(hwnd);
-    await computer.click({ x: 5, y: 500, caller, ...quick });
+    await computer.inFront(caller, async () => desk.open(hwnd), () => ({ hwnd, pid: hwnd }));
     desk.now += 9_000;
   };
   const close = (caller: ComputerCaller, hwnd: number, asked?: boolean) => computer.act({ window: hwnd, action: 'window_close', settleMs: 0, caller, asked });
@@ -162,13 +161,13 @@ test('a window the person opens while an agent works is not the agent\'s', async
   assert.equal(await mine(ada, 8), false);
 });
 
-test('a window that comes late is the step\'s for 15 s; two agents\' steps make it nobody\'s; a hidden one shown is not new', async () => {
+test('a late window is never the step\'s; two agents\' steps make it nobody\'s; a hidden one shown is not new', async () => {
   const { desk, computer, mine } = rig();
   const step = (caller: ComputerCaller) => computer.click({ x: 5, y: 500, caller, ...quick });
   await step(ada);
   desk.now += 14_000;
   desk.open(9);
-  assert.equal(await mine(ada, 9), true);
+  assert.equal(await mine(ada, 9), false);
   desk.front(1);
   desk.now += 20_000;
   await step(ada);
@@ -271,7 +270,7 @@ test("the lock screen or a UAC prompt never makes the person's windows an agent'
     desk.windows = own;
     desk.now += 500;
     assert.equal(await mine(ada, 1), false);
-    assert.equal(await mine(ada, 5), true, 'and hers is still hers');
+    assert.equal(await mine(ada, 5), false, 'a break in visibility drops the claim');
   } finally { Object.assign(brokerState, { via: 'powershell', desktop: undefined }); }
 });
 
@@ -288,8 +287,7 @@ test("a scroll does not hide the person's input before it", async () => {
 test("ctrl+q needs every window of the program to be the caller's", async () => {
   const { desk, computer, opens } = rig();
   await opens(ada, 5);
-  desk.windows.find((window) => window.hwnd === 5)!.pid = 1;
-  desk.windows.find((window) => window.hwnd === 1)!.pid = 1;
+  desk.windows.find((window) => window.hwnd === 1)!.pid = 5;
   await assert.rejects(computer.key({ combo: 'ctrl+q', caller: ada }), PERSONS);
 });
 
@@ -347,4 +345,59 @@ test("a Mac's close button is top left", async () => {
   const computer = service(desk, 'darwin');
   await assert.rejects(computer.click({ x: 10, y: 10, caller: ada, ...quick }), PERSONS);
   await computer.click({ ...X, caller: ada, ...quick });
+});
+
+test('timing is no proof: a coincident draft, a mismatched process, and a reused browser remain protected', async () => {
+  const { desk, computer, mine, close } = rig();
+  desk.next = () => desk.open(20, 'Unsaved');
+  await computer.click({ x: 5, y: 500, caller: ada, ...quick });
+  await assert.rejects(close(ada, 20), PERSONS);
+  await computer.inFront(ada, async () => desk.open(21), () => ({ hwnd: 21, pid: 72 }));
+  await assert.rejects(close(ada, 21), PERSONS);
+  await computer.inFront(ada, async () => {
+    desk.open(22);
+    desk.windows[0]!.pid = 1;
+  }, () => ({ hwnd: 22, pid: 1 }));
+  assert.equal(await mine(ada, 22), false);
+  assert.deepEqual(desk.done, ['click']);
+});
+
+test('ambiguous launch, interrupted launch and missing launch proof leave no authority to close', async () => {
+  const { desk, computer, mine } = rig();
+  await computer.inFront(ada, async () => {
+    desk.open(30);
+    desk.open(31);
+    desk.windows[0]!.pid = 30;
+  }, () => ({ hwnd: 31, pid: 30 }));
+  assert.equal(await mine(ada, 31), false);
+  await assert.rejects(computer.inFront(ada, async () => { desk.open(32); throw Error('stop'); }, () => ({ hwnd: 32, pid: 32 })), /stop/);
+  assert.equal(await mine(ada, 32), false);
+  await computer.inFront(ada, async () => desk.open(33));
+  assert.equal(await mine(ada, 33), false);
+});
+
+test('a failed window read while focusing breaks launch proof even if focus succeeds', async () => {
+  const { desk, computer, close } = rig();
+  const call = desk.call.bind(desk);
+  let miss = true;
+  await computer.inFront(ada, async () => {
+    desk.open(40);
+    desk.call = (async (op: HelperOp, args?: Record<string, unknown>) => {
+      if (op === 'windows' && miss) { miss = false; throw Error('desktop unavailable'); }
+      return call(op, args);
+    }) as Desktop['call'];
+    assert.equal((await computer.focusWindow(40, undefined, ada)).focused, true);
+    assert.equal(miss, false);
+  }, () => ({ hwnd: 40, pid: 40 }));
+  await assert.rejects(close(ada, 40), PERSONS);
+});
+
+test('person input during a proved launch keeps the new window protected', async () => {
+  const { desk, computer, close } = rig();
+  await computer.inFront(ada, async () => {
+    desk.open(41);
+    desk.person();
+  }, () => ({ hwnd: 41, pid: 41 }));
+  desk.now += 20_000;
+  await assert.rejects(close(ada, 41), PERSONS);
 });

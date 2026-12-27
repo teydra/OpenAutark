@@ -57,7 +57,7 @@ export function world(options: { db?: Db; offers?: PluginOffers[]; answer?: Answ
   });
   const plug = {
     offers: options.offers ?? [plugin()], answer: options.answer ?? FIRST as Answer, asks: [] as string[], listeners: new Set<() => void>(),
-    folders: options.folders ?? ['corp'], unreadable: false,
+    folders: options.folders ?? ['corp'], waiting: [] as string[], unreadable: false,
   };
   const code: PluginCode = {
     offers: () => plug.offers,
@@ -72,6 +72,7 @@ export function world(options: { db?: Db; offers?: PluginOffers[]; answer?: Answ
   const services = {
     db: h.db, bus, clock: h.clock, log, settings, secrets: vault, accounts: h.service,
     plugins: { list: async () => { if (plug.unreadable) throw new Error('EBUSY'); return plug.folders.map((id) => ({ id })); } },
+    pluginStore: { waiting: () => plug.waiting },
   } as unknown as RuntimeServices;
   let timer: { ms: number; run: () => void } | undefined;
   const waits: number[] = [];

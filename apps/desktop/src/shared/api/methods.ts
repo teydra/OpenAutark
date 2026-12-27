@@ -110,9 +110,10 @@ export interface Methods {
   'runs.cancel': { params: { runId: string; agentId?: string; chatId?: string }; result: { ok: true } };
 
   // ----------------------------------------------------------------- chats
-  'chats.list': { params: { includeHidden?: boolean; search?: string } | void; result: ConversationSummary[] };
+  'chats.list': { params: { includeHidden?: boolean; search?: string; rooms?: boolean; chatRef?: string } | void; result: ConversationSummary[] }; // rooms: also the newest tasks' rooms agents share (ConversationSummary.shared)
   'chats.get': { params: { id: string }; result: ConversationSummary };
   'chats.create': { params: { title?: string; agentIds: string[]; spaceId?: string; firstMessage?: string; people?: string[]; room?: true; access?: 'company' | 'restricted'; outsideLink?: string; when?: { start: number; end: number } }; result: Conversation }; // people (F-52): person ids; room: a meeting, outsideLink: its own Meet, Teams or Zoom link; when: a meeting's time
+  'meetings.reschedule': { params: { id: string; chatRef?: string; when: { start: number; end: number } | null }; result: { ok: true } }; // a member's own meeting; null clears its time
   'meetings.upcoming': { params: { limit?: number; until?: number } | undefined; result: { meetings: UpcomingMeeting[] } }; // meetings with a time that has not ended, soonest first, only what the caller may see
   'chats.update': { params: { id: string; chatRef?: string; title?: string; pinned?: boolean; settings?: Partial<ConversationSettings>; when?: { start: number; end: number } | null }; result: Conversation }; // when: a meeting's time, null takes it off
   'chats.members': { params: { id: string; add?: string[]; remove?: string[]; lead?: string }; result: Member[] };
@@ -120,7 +121,7 @@ export interface Methods {
   'chats.delete': { params: { id: string }; result: { ok: true } };
   /** Up to `seq` – or, from a phone that reads its local store (its seqs are its own), up to the line `messageId` (phone-local 02.12.2026). */
   'chats.markRead': { params: { id: string; chatRef?: string; seq?: number; messageId?: string }; result: { ok: true } };
-  'chats.search': { params: { text: string; conversationId?: string; limit?: number }; result: Array<{ message: Message; conversationTitle: string; snippet: string }> };
+  'chats.search': { params: { text: string; conversationId?: string; limit?: number; sidebar?: boolean }; result: Array<{ message: Message; conversationTitle: string; snippet: string }> };
   'chats.direct': { params: { memberId: string }; result: ConversationSummary }; // B-050 K1: the caller's default 1:1 with memberId (agent, person or the owner), created on first open
   'chats.export': { params: { conversationIds: string[]; dir?: string }; result: { dir: string; chats: number; messages: number; files: number } }; // B-050 K8 (b): chat folders and their files
   /** The newest page, or the one before `beforeSeq` – or, from a phone that reads its local store, before the line `before` (its id). */
@@ -194,8 +195,9 @@ export interface Methods {
    * Added by package C2: chunked upload for recordings/large files (chunks ≤ 4 MB, base64).
    * Chunks of one `uploadId` (prefix 'up') arrive in `index` order; the call with `final: true`
    * stores the joined bytes and returns the FileRef. Intermediate calls return `{ received }`.
+   * `size`: the whole file's bytes, so that a PC without the room for it says so at the first chunk, which may be empty (SessionInfo.anySizeUpload).
    */
-  'files.uploadChunk': { params: { uploadId: string; index: number; dataBase64: string; final?: boolean; name: string; mime?: string; conversationId?: string; chatRef?: string }; result: { received: number; file?: FileRef } }; // conversationId: a person's upload into their chat (F-52)
+  'files.uploadChunk': { params: { uploadId: string; index: number; dataBase64: string; final?: boolean; name: string; mime?: string; size?: number; conversationId?: string; chatRef?: string }; result: { received: number; file?: FileRef } }; // conversationId: a person's upload into their chat (F-52)
   'files.uploadPath': { params: { path: string; device?: string; conversationId?: string; chatRef?: string }; result: FileRef }; // the owner and the phone ('manage'); B-076 `device`: a linked PC's file
   'files.get': { params: { id: string }; result: FileRef };
   'files.read': { params: { id: string; maxBytes?: number }; result: { dataBase64: string; mime: string } };

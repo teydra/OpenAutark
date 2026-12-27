@@ -23,7 +23,7 @@ import { sendChunks, toBase64, UploadRefused, type UploadRpc } from './chunk-upl
 import { isLocalFile, localFileBlob, pickedScope } from './local-file-store.ts';
 import type { ChatTarget } from './chat-target.ts';
 import { checkAuthor, localAuthor } from './draft-author.ts';
-import { sessionConnection } from './session.ts';
+import { sessionConnection, takesAnySize } from './session.ts';
 import { FileTooLarge, GIVE_UP_MS, overLimit, PIECES, piecesOverLink, readOverLink, settled } from './file-link.ts';
 import { rpc, RpcError } from './rpc.ts';
 import { onPhoneLink } from '../pwa/phone-link.ts';
@@ -34,9 +34,11 @@ import { dropFiles, filesReady, holdsLate, keepFile, KEPT_FILE_MAX, keptFile, ke
 export { toBase64, UploadRefused, type UploadRpc } from './chunk-upload.ts';
 export { FileTooLarge, GIVE_UP_MS, megabytes, overLimit, readOverLink, settled, type PieceDeps } from './file-link.ts';
 
-/** The most one file sent from a page may have: what a chunked upload carries (runtime/rpc/uploads.ts UPLOAD_MAX_BYTES). A larger one is refused before it goes. */
+/** An older PC without anySizeUpload ends an upload at this size. */
 export const MAX_FILE_BYTES = 300 * 1024 * 1024;
-/** What the person reads of a file over MAX_FILE_BYTES. */
+/** The most one file sent from here may have; a larger one is refused before it goes. No limit where the PC looks at its free disk space instead (runtime/files/room.ts): it says at the first chunk when the file has no room. */
+export const maxFileBytes = (): number => (takesAnySize() ? Number.POSITIVE_INFINITY : MAX_FILE_BYTES);
+/** What the person reads of a file over MAX_FILE_BYTES, with an older PC. */
 export const tooLargeToSend = (name: string): string => `${name} is larger than ${MAX_FILE_BYTES / (1024 * 1024)} MB.`;
 /** Chunk size of files.uploadChunk (4 MB raw ≈ 5.6 MB base64, below the 6 MB frame limit). */
 export const CHUNK_BYTES = 4 * 1024 * 1024;
@@ -54,6 +56,7 @@ const chunkHere = (): number => (onPhoneLink() ? LINK_CHUNK_BYTES : CHUNK_BYTES)
  * `onProgress` gets 0..1; `resume` as in UploadTarget.
  */
 export async function uploadBlob(blob: Blob, name: string, onProgress?: (ratio: number) => void, via: UploadRpc = rpc, chunk = chunkHere(), target?: ChatTarget, beforeCall?: () => void, resume?: string): Promise<FileRef> {
+  if (blob.size > maxFileBytes()) throw new UploadRefused(tooLargeToSend(name));
   if (iosStoreTextOnly() && isAudioUpload(blob.type, name)) throw new UploadRefused('Audio uploads are unavailable in this app.');
   // Capture before the first read. Keep non-chat callers independent of store.ts (which loads drafts and their file helpers).
   if (target !== undefined && (!target?.conversationId || !target.chatRef)) throw new Error('Waiting for this chat to reconnect.');
@@ -77,7 +80,7 @@ export async function uploadBlob(blob: Blob, name: string, onProgress?: (ratio: 
 
 /** One recording or video into the store for this chat, chunked (≤ 4 MB at a time in memory); `onProgress` gets 0..1, `beforeCall` and `resume` as in UploadTarget. */
 export async function uploadMedia(blob: Blob, name: string, target: ChatTarget, onProgress?: (ratio: number) => void, via: UploadRpc = rpc, beforeCall?: () => void, resume?: string): Promise<Attachment> {
-  if (blob.size > MAX_FILE_BYTES) throw new UploadRefused(tooLargeToSend(name));
+  if (blob.size > maxFileBytes()) throw new UploadRefused(tooLargeToSend(name));
   if (!target?.chatRef || !target.conversationId) throw new Error('Waiting for this chat to reconnect.');
   return toAttachment(await uploadBlob(blob, name, onProgress, via, undefined, target, beforeCall, resume));
 }
@@ -92,9 +95,9 @@ export interface UploadTarget {
   resume?: string;
 }
 
-/** Uploads one file (≤ MAX_FILE_BYTES): one frame up to `chunk` bytes (4 MB, on a phone's link LINK_CHUNK_BYTES), chunked above; a chat file always chunked with its reference. */
+/** Uploads one file (≤ maxFileBytes()): one frame up to `chunk` bytes (4 MB, on a phone's link LINK_CHUNK_BYTES), chunked above; a chat file always chunked with its reference. */
 export async function uploadRef(file: File | Blob, name?: string, via: UploadRpc = rpc, chunk = chunkHere(), target?: UploadTarget): Promise<FileRef> {
-  if (file.size > MAX_FILE_BYTES) throw new UploadRefused(tooLargeToSend(name ?? (file as File).name ?? 'File'));
+  if (file.size > maxFileBytes()) throw new UploadRefused(tooLargeToSend(name ?? (file as File).name ?? 'File'));
   const fileName = name ?? (file as File).name ?? 'file';
   if (iosStoreTextOnly() && isAudioUpload(file.type, fileName)) throw new UploadRefused('Audio uploads are unavailable in this app.');
   if (target && ('conversationId' in target || 'chatRef' in target)) {

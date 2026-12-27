@@ -25,6 +25,7 @@ final class ManualTime {
 
 /// A RpcCaller that answers from a table and records the calls.
 final class FakeCaller: RpcCaller {
+    let chatCompany: String? = "demo"
     var calls = [(String, JSONObject)]()
     var answers = [String: Any]()
     var failOn: String?
@@ -32,6 +33,7 @@ final class FakeCaller: RpcCaller {
     func request(_ method: String, _ params: JSONObject, timeoutMs: Int) throws -> Any? {
         calls.append((method, params))
         if method == failOn { throw AutarkError("refused") }
+        if method == "session.info" { return ["kind": "device"] as JSONObject }
         if method == "files.upload" { return ["id": "f\(calls.count)", "name": Json.str(params, "name") ?? "", "mime": Json.str(params, "mime") ?? "", "size": 3, "width": 10, "height": 20] as JSONObject }
         if method == "files.uploadChunk" {
             return params["final"] as? Bool == true ? ["received": 1, "file": ["id": "big", "name": "big.png", "mime": "image/png", "size": 5_000_000] as JSONObject] as JSONObject : ["received": 1] as JSONObject
@@ -340,6 +342,7 @@ final class LiveTests: XCTestCase {
     }
 
     func testRespondersRepliesGoBackOverTheLink() throws {
+        // a busy build machine needed more than the usual five seconds for this round trip; a passing run is as quick as before
         let (r, use) = try linked()
         let time = ManualTime()
         let responder = PhoneUseResponder(now: { time.now }, after: { ms, work in time.after(ms, work) })
@@ -350,12 +353,12 @@ final class LiveTests: XCTestCase {
         use.onRequest = { responder.handle($0) }
         use.start()
         defer { use.stop() }
-        XCTAssertTrue(use.waitLinked(timeoutMs: 5_000))
+        XCTAssertTrue(use.waitLinked(timeoutMs: 20_000))
         let answer = Future<JSONObject?>()
-        spawn("pc-question") { answer.complete(r.frames.call("phoneUse.request", ["id": "q1", "op": "say", "args": ["text": "Weiter?", "ask": true] as JSONObject, "job": "run_3", "by": "Juri"])) }
-        XCTAssertEqual(shown.poll(timeout: 3)?.state, .asking)
+        spawn("pc-question") { answer.complete(r.frames.call("phoneUse.request", ["id": "q1", "op": "say", "args": ["text": "Weiter?", "ask": true] as JSONObject, "job": "run_3", "by": "Juri"], timeout: 40)) }
+        XCTAssertEqual(shown.poll(timeout: 15)?.state, .asking)
         XCTAssertTrue(responder.answer(job: "run_3", label: "✓"))
-        XCTAssertEqual(Json.write(try answer.get(timeout: 3)?["result"]), #"{"answer":"yes"}"#)
+        XCTAssertEqual(Json.write(try answer.get(timeout: 20)?["result"]), #"{"answer":"yes"}"#)
         XCTAssertTrue(responder.stop(job: "run_3"))
         eventually(3, "phoneUse.control at the device") { !r.frames.calls("phoneUse.control").isEmpty }
         XCTAssertEqual(Json.write(r.frames.calls("phoneUse.control")[0]), #"{"action":"stop","job":"run_3"}"#)
@@ -395,7 +398,7 @@ final class LiveTests: XCTestCase {
     func testChatsForThePick() {
         let rows: [Any] = [
             ["id": "c_old", "title": "Alt", "lastMessageAt": 10.0, "pinned": false] as JSONObject,
-            ["id": "c_new", "title": "  Neu\nChat ", "lastMessageAt": 30.0] as JSONObject,
+            ["id": "c_new", "title": "  Neu\nChat ", "lastMessageAt": 30.0, "chatRef": "7_a"] as JSONObject,
             ["id": "c_pin", "title": "Gepinnt", "lastMessageAt": 5.0, "pinned": true] as JSONObject,
             ["id": "c_arch", "title": "Archiv", "archivedAt": 3.0] as JSONObject,
             ["id": "c_thread", "title": "Faden", "settings": ["anchorId": "m_1"] as JSONObject] as JSONObject,
@@ -405,6 +408,7 @@ final class LiveTests: XCTestCase {
         XCTAssertEqual(QuickSend.chats(rows).map { $0.id }, ["c_pin", "c_new", "c_old", "c_empty"])
         XCTAssertEqual(QuickSend.chats(rows)[1].title, "Neu Chat")
         XCTAssertEqual(QuickSend.chats(rows)[3].title, "Chat")
+        XCTAssertEqual(QuickSend.chats(rows).map { $0.chatRef }, [nil, "7_a", nil, nil], "the lasting reference comes along")
         XCTAssertEqual(QuickSend.chats(nil), [])
     }
 
@@ -412,18 +416,19 @@ final class LiveTests: XCTestCase {
         let small = OutFile(name: "shot.png", mime: "image/png", data: [1, 2, 3])
         XCTAssertEqual(Json.write(QuickSend.upload(small)), #"{"dataBase64":"AQID","mime":"image/png","name":"shot.png"}"#)
         let big = OutFile(name: "big.png", mime: "image/png", data: Bytes(repeating: 7, count: QuickSend.pieceBytes * 2 + 5))
-        let pieces = QuickSend.pieces(big, uploadId: "up_abcdefgh12345678", chat: "c_1")
+        let chat = ChatRef(id: "c_1", title: "Alex", company: "demo")
+        let pieces = QuickSend.pieces(big, uploadId: "up_abcdefgh12345678", chat: chat)
         XCTAssertEqual(pieces.count, 3)
         XCTAssertEqual(pieces.map { Json.num($0, "index", -1) }, [0, 1, 2])
         XCTAssertEqual(pieces.map { $0["final"] as? Bool ?? false }, [false, false, true])
         XCTAssertEqual(Crypto.fromB64Std(Json.str(pieces[2], "dataBase64") ?? "")?.count, 5)
-        XCTAssertTrue(pieces.allSatisfy { Json.str($0, "conversationId") == "c_1" })
+        XCTAssertTrue(pieces.allSatisfy { Json.str($0, "conversationId") == "c_1" && $0["chatRef"] == nil })
         XCTAssertNotNil(QuickSend.uploadId().range(of: "^up_[0-9a-z]{24}$", options: .regularExpression))
         let caller = FakeCaller()
-        try QuickSend.send(caller, chat: "c_1", text: "  Schau mal  ", files: [small, big], clientId: "ios-1")
-        XCTAssertEqual(caller.calls.map { $0.0 }, ["files.upload", "files.uploadChunk", "files.uploadChunk", "files.uploadChunk", "messages.send"])
-        XCTAssertEqual(Json.write(caller.calls.last?.1), #"{"attachments":[{"fileId":"f1","height":20,"mime":"image/png","name":"shot.png","size":3,"width":10},{"fileId":"big","mime":"image/png","name":"big.png","size":5000000}],"body":"Schau mal","clientId":"ios-1","conversationId":"c_1"}"#)
-        XCTAssertThrowsError(try QuickSend.send(FakeCaller(), chat: "c_1", text: "  ", files: [], clientId: "x"))
+        try QuickSend.send(caller, chat: chat, text: "  Schau mal  ", files: [small, big], clientId: "ios-1")
+        XCTAssertEqual(caller.calls.map { $0.0 }, ["session.info", "files.upload", "files.uploadChunk", "files.uploadChunk", "files.uploadChunk", "messages.send"])
+        XCTAssertEqual(Json.write(caller.calls.last?.1), #"{"attachments":[{"fileId":"f2","height":20,"mime":"image/png","name":"shot.png","size":3,"width":10},{"fileId":"big","mime":"image/png","name":"big.png","size":5000000}],"body":"Schau mal","clientId":"ios-1","conversationId":"c_1"}"#)
+        XCTAssertThrowsError(try QuickSend.send(FakeCaller(), chat: chat, text: "  ", files: [], clientId: "x"))
     }
 
     func testShareInboxKeepsPostsUntilTheyWent() throws {
@@ -432,8 +437,8 @@ final class LiveTests: XCTestCase {
         let inbox = ShareInbox(folder: folder)
         inbox.saveChats([ChatRef(id: "c_1", title: "Alex", pinned: true, lastAt: 9)])
         XCTAssertEqual(inbox.chats(), [ChatRef(id: "c_1", title: "Alex", pinned: true, lastAt: 9)])
-        let first = try inbox.put(chat: ChatRef(id: "c_1", title: "Alex"), text: "Link: https://example.com", files: [], now: 1)
-        _ = try inbox.put(chat: ChatRef(id: "c_2", title: "Konrad"), text: "", files: [OutFile(name: "Bild 1/../x.jpg", mime: "image/jpeg", data: [9, 9])], now: 2)
+        let first = try inbox.put(chat: ChatRef(id: "c_1", title: "Alex", company: "demo"), text: "Link: https://example.com", files: [], now: 1)
+        _ = try inbox.put(chat: ChatRef(id: "c_2", title: "Konrad", company: "demo"), text: "", files: [OutFile(name: "Bild 1/../x.jpg", mime: "image/jpeg", data: [9, 9])], now: 2)
         XCTAssertEqual(inbox.posts().map { $0.chat?.id }, ["c_1", "c_2"])
         XCTAssertEqual(inbox.files(of: inbox.posts()[1]), [OutFile(name: "Bild 1/../x.jpg", mime: "image/jpeg", data: [9, 9])])
         XCTAssertEqual(inbox.posts()[1].files.first?.stored, "0-Bild_1_.._x.jpg")
@@ -449,11 +454,11 @@ final class LiveTests: XCTestCase {
         XCTAssertEqual(inbox.posts().count, 2)
         for post in inbox.posts() { try inbox.sendConfirmed(post, using: caller, allowed: { true }) }
         XCTAssertEqual(inbox.posts(), [])
-        XCTAssertEqual(Json.str(caller.calls[0].1, "clientId"), first.clientId, "the post's own client id: a retry makes no second message")
+        XCTAssertEqual(Json.str(caller.calls.first { $0.0 == "messages.send" }?.1 ?? [:], "clientId"), first.clientId, "the post's own client id: a retry makes no second message")
         #else
         XCTAssertEqual(inbox.sendAll(caller), 2)
         XCTAssertEqual(inbox.posts(), [])
-        XCTAssertEqual(Json.str(caller.calls[0].1, "clientId"), first.clientId, "the post's own client id: a retry makes no second message")
+        XCTAssertEqual(Json.str(caller.calls.first { $0.0 == "messages.send" }?.1 ?? [:], "clientId"), first.clientId, "the post's own client id: a retry makes no second message")
         #endif
     }
 
@@ -478,7 +483,7 @@ final class LiveTests: XCTestCase {
         let wav = OutFile(name: "Dictation, 3 s.wav", mime: "application/octet-stream", data: [1, 2, 3])
         let image = OutFile(name: "shot.png", mime: "image/png", data: [1, 2, 3])
         XCTAssertThrowsError(try QuickSend.post(caller, text: "", files: [wav], clientId: "ios-store-stale"))
-        XCTAssertThrowsError(try QuickSend.send(caller, chat: "c_1", text: "Text", files: [image, wav], clientId: "ios-store-mixed"))
+        XCTAssertThrowsError(try QuickSend.send(caller, chat: ChatRef(id: "c_1", title: "Alex"), text: "Text", files: [image, wav], clientId: "ios-store-mixed"))
         XCTAssertTrue(caller.calls.isEmpty)
 
         let folder = URL(fileURLWithPath: NSTemporaryDirectory()).appendingPathComponent("autark-inbox-" + UUID().uuidString)

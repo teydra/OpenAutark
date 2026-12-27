@@ -39,7 +39,7 @@ export interface FloatDeps {
   /** Shows the app window at a chat or task (desktop.ts: the window's navigate). */
   open(request: NavigateRequest): void;
   /** Starts the chat's call in the app's page; the window stays as it is (hidden, minimized or behind). */
-  call(conversationId: string): void;
+  call(conversationId: string, chatRef?: string): void;
   /** Ends the page's call in that chat. */
   endCall(conversationId: string): void;
   /** The bubble shows (true) or was hidden (false): the tray's Show/Hide entry. */

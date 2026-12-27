@@ -148,14 +148,29 @@ final class BubbleChat {
 
     /** `spoken` (2.1.114, spokenAt): which of the words were spoken with which attached recording – the PC's hearing model writes them anew. */
     static Map<String, Object> chatLine(String chat, String text, String clientId, List<String[]> attachments, Object spoken) {
+        return chatLine(chat, text, clientId, attachments, spoken, null);
+    }
+
+    static Map<String, Object> chatLine(String chat, String text, String clientId, List<String[]> attachments, Object spoken, String chatRef) {
         Map<String, Object> params = new LinkedHashMap<>();
         params.put("conversationId", chat);
+        if (chatRef != null) params.put("chatRef", chatRef);
         params.put("body", text == null ? "" : text);
         params.put("clientId", clientId.length() > CLIENT_ID_MAX ? clientId.substring(0, CLIENT_ID_MAX) : clientId);
         putFiles(params, attachments);
         putSpoken(params, attachments, spoken);
         params.put("via", FROM);
         return params;
+    }
+
+    /** As shared/ids.ts newId('msg'): nine time digits and eight random ones. */
+    static String messageId(long now) {
+        String alphabet = "0123456789abcdefghjkmnpqrstvwxyz";
+        StringBuilder id = new StringBuilder("msg_");
+        for (int shift = 40; shift >= 0; shift -= 5) id.append(alphabet.charAt((int) (now >>> shift) & 31));
+        long random = java.util.UUID.randomUUID().getLeastSignificantBits();
+        for (int shift = 35; shift >= 0; shift -= 5) id.append(alphabet.charAt((int) (random >>> shift) & 31));
+        return id.toString();
     }
 
     /** The spoken words with the ids their recordings got. */

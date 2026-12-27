@@ -21,10 +21,10 @@
 @container chat-column (max-width: 640px) {
   .call-card { top: auto; bottom: calc(anchor(--status-top bottom, 120px) + 12px); }
 }
-/* when the chat's area takes the column (full view; on the phone whenever it is open) the messages are hidden: the
-   card lies over the foot of the area's page, never over its tabs */
+/* when the chat's area takes the column (full view) the messages are hidden: the card lies over the foot of the
+   area's page, never over its tabs */
 .chat-column > .chat-area { anchor-name: --call-area; }
-.chat-column.area-full > .call-card, .mobile-shell .chat-area ~ .call-card { top: auto; bottom: calc(anchor(--call-area bottom, 120px) + 12px); }
+.chat-column.area-full > .call-card { top: auto; bottom: calc(anchor(--call-area bottom, 120px) + 12px); }
 
 .call-face { --call-ring: 1; position: relative; display: grid; place-items: center; width: 44px; height: 44px; } /* levels.ts sets --call-ring live */
 .call-face::before { /* the speaking ring: its scale follows the level (--call-ring), its colour the side heard */

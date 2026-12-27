@@ -3,7 +3,7 @@
 // for in between: the bubble waited 20 s and said that the call could not start. The page keeps the call until it can start it,
 // as long as the bubble waits for it, and not a moment longer: no microphone opens after the bubble gave up.
 // The real call layer, call cell, router, session rights and native port run here (bundled with esbuild, in node:vm over a small
-// DOM stand-in). The stores, the drawing, the start itself (calls/join-room.ts callTap) and the Android app are stand-ins.
+// DOM stand-in). The stores, the drawing, the audio legs and the Android app are stand-ins.
 // Owns: these assertions. Never: the app's side (DotCallTest, PhoneRoutesTest) or real audio.
 
 import type { TestContext } from 'node:test';
@@ -28,7 +28,7 @@ const STUBS: Record<string, string> = {
   'lib/back-layers.ts': nothing('addBackLayer'),
   'lib/ui.tsx': nothing('Icon'),
   'lib/store-text-only.ts': 'export const iosStoreTextOnly = () => false;',
-  'lib/toasts.ts': 'export const toastError = (error) => { throw error; };',
+  'lib/toasts.ts': 'export const toastError = (error) => globalThis.errors.push(error.message);',
   'meeting/open-meeting.ts': nothing('isRoom', 'openMeeting'),
   'pwa/native.ts': 'export const isAndroidApp = () => true;',
   'chat/composer/voice.ts': `import { can } from '../../lib/session.ts'; export const conversationAvailable = () => can('voice.transcribe') && can('messages.send') && can('files.upload') && can('chats.get'); export const stopVoice = async () => {};`,
@@ -37,14 +37,16 @@ const STUBS: Record<string, string> = {
   'chat/call/call-view.ts': `${signals({ callShare: 'null' })} export const stopShare = () => {};`,
   'chat/call/share-link.ts': 'export const watchShare = () => () => {};',
   'chat/call/CallCard.tsx': nothing('CallCard'),
-  'chat/call/call-start.ts': nothing('answerRing', 'joinCall'),
+  'chat/call/call-start.ts': `
+    export const boundTalk = (id, chatRef) => ({ chatRef });
+    const leg = kind => async (id, call, deps) => { globalThis.started.push(id); globalThis.legs.push([kind, deps?.chatRef].join(':')); };
+    export const startCall = leg('start'), answerRing = leg('answer'), joinCall = leg('join');`,
   'chat/call/call-notices.ts': signals({ offeredCalls: '[]' }),
-  'calls/call-live-store.ts': `${signals({ inCallOpen: 'null', liveStates: '[]', rings: '[]' })} export const demo = false; export const watchLive = () => () => {}; ${nothing('demoHere', 'demoSeat', 'dropLive', 'liveInChat', 'startScoped')}`,
+  'calls/call-live-store.ts': `${signals({ inCallOpen: 'null', liveStates: '[]', rings: '[]' })} export const demo = false; export const watchLive = () => () => {}; ${nothing('demoHere', 'demoSeat', 'dropLive', 'liveInChat')} export const startScoped = async ({ conversationId }) => { globalThis.started.push(conversationId); };`,
   'calls/InCall.tsx': nothing('InCall', 'useNow'),
   'calls/in-call-model.ts': nothing('pillLine'),
   'calls/calls-list-model.ts': 'export const joinsDirectly = () => false;',
   'calls/CallSheet.tsx': nothing('CallSheet'),
-  'calls/join-room.ts': 'export const callTap = async (chat) => { globalThis.started.push(chat.id); }; export const joinRoomPath = async () => {};',
 };
 
 const bundle = await build({
@@ -59,7 +61,8 @@ const bundle = await build({
       export { callLink, callRequest, navigate } from './lib/router.ts';
       export { session } from './lib/session.ts';
       export { adoptPort } from './pwa/native-port.ts';
-      export { conversationMap };
+      export { conversationMap, route };
+      export { offeredCalls } from './chat/call/call-notices.ts';
       const Head = ({ chat }) => { useCallCell(chat); return null; };
       const App = () => {
         const chat = route.value.view === 'chat' ? conversationMap.value.get(route.value.id) : undefined;
@@ -88,16 +91,16 @@ async function settle(): Promise<void> { for (let i = 0; i < 12; i++) await new 
  * The page the bubble's Call opened. The app says once that it opened this chat's call and how long its bubble still waits
  * (`left`; undefined: an app that does not say it). `rights` and `chat`: they are there from the start.
  */
-async function page(t: TestContext, { left, rights = false, chat = true }: { left?: number; rights?: boolean; chat?: boolean } = {}) {
+async function page(t: TestContext, { left, rights = false, chat = true, spoken, proof }: { left?: number; rights?: boolean; chat?: boolean; spoken?: string; proof?: string } = {}) {
   t.mock.timers.enable({ apis: ['setTimeout', 'Date'] });
-  const started: string[] = [];
+  const started: string[] = [], legs: string[] = [], errors: string[] = [];
   const heard: Record<string, () => void> = {};
-  const location = { hash: `#/chat/${CHAT}?call=1` };
+  const location = { hash: `#/chat/${CHAT}?${spoken ? `spoken=${spoken}` : 'call=1'}` };
   const go = (_state: unknown, _title: string, url: string) => { location.hash = url; };
   const context: Record<string, any> = {
     document: { ...tinyDocument, createElement: (name: string) => new Node(name), body: new Node('body') },
     location, history: { state: null, replaceState: go, pushState: go }, addEventListener: (type: string, run: () => void) => { heard[type] = run; }, removeEventListener() {},
-    started, console, performance, URLSearchParams, queueMicrotask, Date, clearTimeout,
+    started, legs, errors, console, performance, URLSearchParams, queueMicrotask, Date, clearTimeout,
     // Preact runs its effects in a setTimeout without a delay: that is the next moment, not a wait. Held by the test's clock, the call
     // cell would look only after the rights came, and the fault would not show.
     setTimeout: (run: () => void, ms?: number) => (ms ? setTimeout(run, ms) : setImmediate(run)),
@@ -107,13 +110,13 @@ async function page(t: TestContext, { left, rights = false, chat = true }: { lef
   vm.runInNewContext(`${bundle.outputFiles[0]!.text}\nglobalThis.page = page;`, context);
   const ui = context.page;
   const giveRights = () => { ui.session.value = RIGHTS; };
-  const giveChat = () => { ui.conversationMap.value = new Map([[CHAT, { id: CHAT, title: 'Manager', settings: {} }]]); };
+  const giveChat = (chatRef = 'ref_1') => { ui.conversationMap.value = new Map([[CHAT, { id: CHAT, chatRef, title: 'Manager', settings: {} }]]); };
   let opened: string = CHAT;
   const port = {
     onmessage: null as null | ((event: { data: string }) => void), close() {},
     postMessage(data: string) {
       if (JSON.parse(data).t !== 'call.opened') return;
-      const answer = { t: 'call.opened', chat: opened, ...(opened && left !== undefined ? { left } : {}) };
+      const answer = { t: 'call.opened', chat: opened, chatRef: proof, ...(opened && left !== undefined ? { left } : {}) };
       opened = '';
       setImmediate(() => port.onmessage?.({ data: JSON.stringify(answer) }));
     },
@@ -125,7 +128,7 @@ async function page(t: TestContext, { left, rights = false, chat = true }: { lef
   ui.open(new Node('div'));
   await settle();
   return {
-    started, ui, giveRights, giveChat,
+    started, legs, errors, ui, giveRights, giveChat,
     /** Time passes, and what waited for it runs. */
     async pass(ms: number) { t.mock.timers.tick(ms); await settle(); },
     /** The app opens the call's address once more: the bubble asks again when the page behind it did not take the call in 5 s. */
@@ -134,6 +137,59 @@ async function page(t: TestContext, { left, rights = false, chat = true }: { lef
     forgotten: () => ui.callLink.value === null && ui.callRequest.value === null,
   };
 }
+
+test('a spoken call needs the same reference on the address, the native reply and the chat at start', async (t) => {
+  const { started, legs, giveRights, forgotten } = await page(t, { left: 17_000, spoken: 'ref_1', proof: 'ref_1' });
+  assert.deepEqual(started, []);
+  giveRights();
+  await settle();
+  assert.deepEqual(started, [CHAT]);
+  assert.deepEqual(legs, ['start:ref_1']);
+  assert.ok(forgotten());
+});
+
+for (const state of ['running', 'ringing']) {
+  test(`a spoken call keeps the reference when the call is ${state}`, async (t) => {
+    const { ui, started, legs, giveRights } = await page(t, { left: 17_000, spoken: 'ref_1', proof: 'ref_1' });
+    ui.offeredCalls.value = [{ conversationId: CHAT, state, callId: 'live', until: Date.now() + 10_000 }];
+    ui.conversationMap.value = new Map([[CHAT, { id: CHAT, chatRef: 'ref_1', settings: { room: true } }]]);
+    giveRights();
+    await settle();
+    assert.deepEqual(started, [CHAT]);
+    assert.deepEqual(legs, [state === 'running' ? 'join:ref_1' : 'answer:ref_1']);
+    assert.equal(ui.route.value.view, state === 'running' ? 'meeting' : 'chat');
+  });
+}
+
+for (const [spoken, proof] of [['ref_1', 'ref_2'], ['ref_1', undefined], [undefined, 'ref_1']] as const) {
+  test(`an opening for ${proof} cannot confirm an address for ${spoken}`, async (t) => {
+    const { started, forgotten } = await page(t, { left: 17_000, rights: true, spoken, proof });
+    assert.deepEqual(started, []);
+    assert.ok(forgotten());
+  });
+}
+
+test('the chat number was reassigned before unlock: never call its replacement', async (t) => {
+  const { started, giveRights, giveChat, forgotten } = await page(t, { left: 17_000, spoken: 'ref_1', proof: 'ref_1' });
+  giveChat('replacement');
+  giveRights();
+  await settle();
+  assert.deepEqual(started, []);
+  assert.ok(forgotten());
+});
+
+test('the PC window also checks the captured chat before starting', async (t) => {
+  const { started, ui, errors, forgotten } = await page(t, { left: 0, rights: true });
+  ui.callRequest.value = { conversationId: CHAT, chatRef: 'replacement' };
+  await settle();
+  assert.deepEqual(started, []);
+  assert.ok(forgotten());
+  assert.match(errors[0]!, /chosen chat changed/);
+  ui.callRequest.value = { conversationId: CHAT, chatRef: 'ref_1' };
+  await settle();
+  assert.deepEqual(started, [CHAT]);
+  assert.ok(forgotten());
+});
 
 test('what the phone may do is known already: the call starts at once, once', async (t) => {
   const { started, giveRights, pass, forgotten } = await page(t, { left: 17_000, rights: true });

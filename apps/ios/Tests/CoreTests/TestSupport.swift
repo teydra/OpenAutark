@@ -428,6 +428,10 @@ final class FakePcRemote {
     private(set) var backs = [Bool]()
     /// Who joins, as remote2 said it: "Ana Berg" for someone in the company already, "new Ana Berg" for a new person; nil: it named nobody.
     private(set) var joins: String?
+    /// A name already held by one person; only a new account with it is refused.
+    var takenName: String?
+    /// Older PCs have no way to confirm that they took a name.
+    var acknowledgesNames = true
     /// What the first wait that told something said about the phone, opened as the PC opens it; nil when it does not open.
     var about: JSONObject? {
         guard let text = abouts.first(where: { !$0.isEmpty }), let sealed = Crypto.fromB64url(text) else { return nil }
@@ -503,8 +507,13 @@ final class FakePcRemote {
                 let new = body["new"] as? Bool == true
                 guard Json.str(body, "mac") == RemotePair.mac(key: key, label: "remote-name", parts: [session, named, new]) else { return fail("bad name") }
                 joins = (new ? "new " : "") + named
+                if new, named == takenName {
+                    return fail("Someone called \(named) is already in this company. Use another name – or My ID, if that is you.", code: "conflict")
+                }
             }
-            return ["ok": true, "na": Crypto.b64url(na), "sig": Crypto.b64url(Crypto.sign(seed: seed, message: RemotePair.signed("A", transcript)))]
+            var answer: JSONObject = ["ok": true, "na": Crypto.b64url(na), "sig": Crypto.b64url(Crypto.sign(seed: seed, message: RemotePair.signed("A", transcript)))]
+            if joins != nil, acknowledgesNames { answer["named"] = true }
+            return answer
         case "remote3":
             if body["part"] != nil {
                 let part = Json.num(body, "part", -1)

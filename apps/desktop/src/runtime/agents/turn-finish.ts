@@ -55,7 +55,7 @@ import { journalAnswer } from './publishing.ts';
 import { awaitedLine } from './awaited-line.ts';
 import { chatBlocks, type ChatOutbox } from './chat-out.ts';
 import { chatRunOf, plainText } from './chat-tool.ts';
-import { todos } from './chat-line.ts';
+import { todos, withoutWord } from './chat-line.ts';
 import { stripIdle } from './idle-mark.ts';
 import { answeredAlready, MIMICKED_NOTE, WRITTEN_CALL_LINE } from './net-repeat.ts';
 import { writtenCall } from '../engines/call-rules.ts';
@@ -83,7 +83,7 @@ import { threadEvent } from '../tasks/thread.ts';
 import { madeAny } from '../tasks/made-in-run.ts';
 import { writeLastRun } from '../context/last-run.ts'; // B-076
 import { appendContext } from '../context/context-file.ts'; // CEO 15.12.2026
-import { sendsTemperature, turnTemperature } from './turn-attempt.ts'; // B-083
+import { sendsTemperature, turnTemperature } from './live-route.ts'; // B-083
 import { KvRepo } from '../store/kv.ts';
 
 const REPAIR_NS = 'repair_notes';
@@ -204,7 +204,7 @@ export function finishTurn(services: RuntimeServices, plan: TurnPlan, turn: Rout
       // blocks – unless the call's voice answered the person already (net-repeat.ts): then it stays in the run log and is not sent to the voice.
       // KI-Runde 17.11.2026 (decision 8.3): only while that call still runs – a call that ended during the turn hears nothing more.
       const call = plan.callId && member && conversationId && callRunning(services, conversationId, plan.callId) ? conversationId : undefined;
-      const closing = (chatId: string) => (answeredAlready(services, { runId: request.runId, agentId, chatId, call: { id: plan.callId!, upTo: turn.lastSeq } }) ? '' : rest);
+      const closing = (chatId: string) => (answeredAlready(services, { runId: request.runId, agentId, chatId, call: { id: plan.callId!, upTo: turn.lastSeq } }) ? '' : withoutWord(rest));
       // A call turn whose call ended meanwhile: what it addressed to the call's chat (its outbox left that out), else the text
       // it wrote to be spoken (a call turn's answer by design, unless the voice answered already), is a normal line there.
       const late = plan.callId && !call && member && conversationId ? toCallChat(blocks, conversationId, out) || closing(conversationId) : '';
@@ -441,6 +441,6 @@ function summaryOf(text: string | undefined): string | undefined {
 
 /** The blocks a turn addressed to `chat` – those its outbox held (mid-turn ones too) and those of `blocks` –, each once, as one line ('' when none); `only` takes the said or the quiet ones. */
 function toCallChat(blocks: Array<{ to: string[]; body: string; level?: string }>, chat: string, out?: ChatOutbox, only?: 'aloud' | 'quiet'): string {
-  const bodies = [...(out?.held ?? []), ...blocks].filter((block) => block.to.includes(chat) && (!only || (block.level === 'quiet') === (only === 'quiet'))).map((block) => block.body).filter(Boolean);
+  const bodies = [...(out?.held ?? []), ...blocks].filter((block) => block.to.includes(chat) && (!only || (block.level === 'quiet') === (only === 'quiet'))).map((block) => withoutWord(block.body)).filter(Boolean);
   return [...new Set(bodies)].join('\n\n');
 }

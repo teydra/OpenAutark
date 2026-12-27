@@ -185,6 +185,6 @@ with TemporaryDirectory() as out:
     run([args.javac, "-encoding", "UTF-8", "-cp", out, "-d", out, *sources], check=True)
     fixture = run([args.java, "-cp", out, package + ".phoneuse.ConsentReattachTest"],
                   check=True, timeout=15, stdout=PIPE, text=True)
-    if fixture.stdout != "ConsentReattachTest PASS (1 test, 21 checks)\n":
+    if fixture.stdout != "ConsentReattachTest PASS (1 test, 25 checks)\n":
         raise SystemExit(f"Unexpected ConsentReattachTest output: {fixture.stdout!r}")
     print(fixture.stdout, end="")

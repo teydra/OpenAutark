@@ -9,8 +9,8 @@
 // nothing twice – and `from: "phone"` (BubbleChat.addLine; rebuild tasks P7: the task's origin). A line
 // written into the use bubble (putLine) goes the same way but as one phoneUse.line for the exact run that held the phone when it
 // was written (fields {job}; BubbleChat.holdLine). What the person wrote into an opened row of the quick area (kind "chat", fields
-// {chat, name, task?}; BubbleNow.to) goes as one messages.send into that chat – a to-do's room is asked for first (chats.thread
-// makes it) –, with files, the same client id and the same retries as a task. round()
+// {chat, chatRef, name, task?}; BubbleNow.to) goes as one messages.send into that chat with files and a stable message id.
+// Without its reference the message stays on the phone for review. round()
 // is the one send loop's round: oldest first, one at a time, the first that waits ends it; the bubble runs it again
 // after Again.againIn(tries, Again.SEND) and whenever a link stands (TodoButton.sendOutbox).
 // The draft – written, not sent yet – lives here too (12.12.2026: a 16-minute dictation lived only in memory and died with the
@@ -77,7 +77,8 @@ final class Outbox {
     static boolean forGood(String method, String code) {
         boolean known = BubbleChat.HOLD_LINE.equals(method) || "tasks.draft".equals(method) || "tasks.saveDraft".equals(method)
                 || "messages.send".equals(method) || "chats.thread".equals(method) || SAID.equals(method);
-        return forGood(code) || (known && "not_found".equals(code));
+        return forGood(code) || (known && "not_found".equals(code))
+                || ("messages.send".equals(method) && "conflict".equals(code)); // e.g. archived: show it, let the next chat go
     }
 
     /** What goes into an entry: a file's name for the agent, its type, and its bytes, a file of the app's to move in, or (also)
@@ -223,7 +224,7 @@ final class Outbox {
             files.add(new Item(there ? null : files.size() + ".bin", part.name, part.mime, part.fileId, part.file == null ? null : part.file.getPath()));
         }
         boolean task = !forChat(chat);
-        Entry entry = new Entry(id, place == null ? "" : place, task && line != null && exact ? lineId(line) : UUID.randomUUID().toString(),
+        Entry entry = new Entry(id, place == null ? "" : place, !task ? BubbleChat.messageId(now) : line != null && exact ? lineId(line) : UUID.randomUUID().toString(),
                 text == null ? "" : text, now, files, task ? "task" : "chat", null, chat == null ? null : new java.util.LinkedHashMap<>(chat)); // its marks are its own
         if (task) entry.line = line;
         try {
@@ -459,7 +460,7 @@ final class Outbox {
             Object spoken = moved(fields.get("spoken"), entry.text, text);
             if (spoken == null) fields.remove("spoken"); else fields.put("spoken", spoken);
         }
-        return new Entry(entry.id, entry.place, UUID.randomUUID().toString(), text, entry.at, entry.files, entry.kind, entry.event, fields);
+        return new Entry(entry.id, entry.place, "chat".equals(entry.kind) ? BubbleChat.messageId(System.currentTimeMillis()) : UUID.randomUUID().toString(), text, entry.at, entry.files, entry.kind, entry.event, fields);
     }
 
     /** `entry` held for the owner, with why. */
@@ -514,6 +515,7 @@ final class Outbox {
             }
             changed.run();
             try {
+                if ("chat".equals(entry.kind)) checkChat(entry, wire);
                 if (holds(entry, wire)) { round.held.add(entry); continue; }
                 Object result = deliver(entry, wire);
                 taken(entry, result, round);
@@ -660,15 +662,56 @@ final class Outbox {
         return result;
     }
 
-    /** The person's line into the chat of an opened row, or into a to-do's room (made here when the to-do has none yet). */
+    /** A number alone is not a destination. Do not retry on a PC that cannot check the reference. */
+    private static void checkChat(Entry entry, Wire wire) throws Waiting, Refused, InterruptedException {
+        String ref = Json.str(entry.fields, "chatRef");
+        if (entry.place.isEmpty() || ref == null || ref.trim().isEmpty())
+            throw new Refused("Copy your words into the chat you want.");
+        checkLink(wire);
+    }
+
+    static void checkLink(Wire wire) throws Waiting, Refused, InterruptedException {
+        Object session = wire.call("session.info", Json.map());
+        if (!(session instanceof Map)) throw new Waiting();
+        if (!Boolean.TRUE.equals(((Map<?, ?>) session).get("chatRefs")))
+            throw new Refused("Check the chat on the connected PC before sending.");
+    }
+
+    /** Chat and task-room lines both carry the reference from the open row. */
     private Object toChat(Entry entry, Wire wire) throws Waiting, Refused, IOException, InterruptedException {
+        try { return sendChat(entry, wire); }
+        catch (Refused refused) {
+            if (!"unavailable".equals(refused.code)) throw refused;
+            // A move can interrupt either a chunk or the send. Look once on this same link;
+            // never guess from the title, or chase another move during the retry.
+            Object rows = wire.call("chats.list", Json.map("chatRef", Json.str(entry.fields, "chatRef")));
+            String chat = uniqueChat(rows, Json.str(entry.fields, "chatRef"));
+            if (chat == null || chat.equals(entry.fields.get("chat"))) throw refused;
+            entry.fields.put("chat", chat); // chunks and send read the same address; keep the ref and client id
+            return sendChat(entry, wire);
+        }
+    }
+
+    private static String uniqueChat(Object rows, String ref) {
+        if (!(rows instanceof List) || ref == null || ref.trim().isEmpty()) return null;
+        String found = null;
+        for (Object row : (List<?>) rows) {
+            if (!(row instanceof Map) || !ref.equals(((Map<?, ?>) row).get("chatRef"))) continue;
+            Object id = ((Map<?, ?>) row).get("id");
+            if (found != null || !(id instanceof String) || ((String) id).trim().isEmpty()) return null;
+            found = (String) id;
+        }
+        return found;
+    }
+
+    private Object sendChat(Entry entry, Wire wire) throws Waiting, Refused, IOException, InterruptedException {
         String chat = Json.str(entry.fields, "chat"), text = words(entry);
         Object spoken = moved(entry.fields.get("spoken"), entry.text, text);
-        if (Boolean.TRUE.equals(entry.fields.get("task"))) wire.call("chats.thread", Json.map("taskId", chat));
-        try { return wire.call("messages.send", BubbleChat.chatLine(chat, text, entry.clientId, attachments(entry, wire), spoken)); }
+        String ref = Json.str(entry.fields, "chatRef");
+        try { return wire.call("messages.send", BubbleChat.chatLine(chat, text, entry.clientId, attachments(entry, wire), spoken, ref)); }
         catch (Refused refused) {
             if (!staleFiles(refused, entry)) throw refused;
-            return wire.call("messages.send", BubbleChat.chatLine(chat, text, entry.clientId, attachments(entry, wire), spoken));
+            return wire.call("messages.send", BubbleChat.chatLine(chat, text, entry.clientId, attachments(entry, wire), spoken, ref));
         }
     }
 
@@ -697,7 +740,10 @@ final class Outbox {
                 String fileId;
                 try (InputStream in = new FileInputStream(file)) {
                     fileId = store((method, piece) -> {
-                        if ("chat".equals(entry.kind)) piece.put("conversationId", Json.str(entry.fields, "chat"));
+                        if ("chat".equals(entry.kind)) {
+                            piece.put("conversationId", Json.str(entry.fields, "chat"));
+                            BubbleNow.target(piece, Json.str(entry.fields, "chatRef"));
+                        }
                         return wire.call(method, piece);
                     }, in, file.length(), item.name, item.mime);
                 }
@@ -944,6 +990,12 @@ final class Outbox {
             @SuppressWarnings("unchecked") Map<String, Object> fields = json.get("fields") instanceof Map ? (Map<String, Object>) json.get("fields") : null;
             if ("log".equals(kind) && (Json.str(json, "event") == null || fields == null)) return null;
             if ("line".equals(kind) && (fields == null || (Json.str(fields, "chat") == null && Json.str(fields, "job") == null))) return null;
+            // Before 0.3.49 a line could be a chat message rather than a reply to a job.
+            // Keep the words and files for review just like any other chat entry without a reference.
+            if ("line".equals(kind) && Json.str(fields, "job") == null) {
+                kind = "chat";
+                fields.remove("chatRef");
+            }
             if ("chat".equals(kind) && (fields == null || Json.str(fields, "chat") == null)) return null;
             Entry entry = new Entry(dir.getName(), place == null ? "" : place, clientId, text == null ? "" : text, Json.num(json, "at", 0), files,
                     kind == null ? "task" : kind, Json.str(json, "event"), fields);

@@ -18,6 +18,7 @@
 // runtime those of this company's user (seen, root/local-users.ts) – any other company is not there for them.
 // Owns: these registrations and their params. Never: the folder rule, starting or removing a company or running a tool itself.
 
+import os from 'node:os';
 import path from 'node:path';
 import { profileEntries, createForProfile, createForLocalUser, joinForLocalUser, joinProfile, localProfile, newForOwnUser, saveProfile } from '../../root/profiles.ts';
 import { companiesOfUser, createLocalUser, listLocalUsers, oneLocalUser, openLocalUser, severalUsers } from '../../root/local-users.ts';
@@ -201,12 +202,12 @@ export function register(table: HandlerTable): void {
   });
   table.add('companies.export', { agent: 'person-secure', secure: true, params: {
     type: 'object',
-    description: 'exports a company (none = this one; another one exports itself while it runs or rests) into a new folder inside `dir`: a backup (system.backup) plus secrets.csv with the secrets\' values readable (secrets.export), so another Autark opens it with com…',
+    description: 'exports a company (none = this one; another one exports itself while it runs or rests) into a new folder inside `dir` (none = the Downloads folder of this PC, as a phone asks): a backup (system.backup) plus secrets.csv with the secrets\' values readable (secrets.export), so another Autark opens it with com…',
     properties: { id: { type: ['string', 'null'] }, dir: { type: ['string', 'null'] } },
     additionalProperties: false,
   } }, async (params, ctx) => {
     const o = input(params);
-    const dir = absolute(o, 'dir');
+    const dir = o.dir === undefined || o.dir === null ? path.join(os.homedir(), 'Downloads') : absolute(o, 'dir');
     const entries = seen(ctx);
     const id = o.id === undefined ? undefined : companyId(o.id);
     const entry = id === undefined ? entries.find((item) => item.current) : entries.find((item) => item.id === id);

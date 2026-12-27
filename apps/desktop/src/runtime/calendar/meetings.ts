@@ -7,8 +7,9 @@ import { HUMAN_ID } from '../../shared/ids.ts';
 import { COMPANY_CALENDAR, LOCAL_SOURCE_ID, type CalendarEvent } from '../../shared/model/calendar.ts';
 import type { ConversationSettings } from '../../shared/model/chat.ts';
 import { accessOf, whenOf, type MeetingAccess, type MeetingWhen } from '../../shared/model/meeting.ts';
-import { isHumanActor } from '../../shared/model/people.ts';
+import { isHumanActor, OWNER_ALIAS } from '../../shared/model/people.ts';
 import type { Db } from '../db/database.ts';
+import { fromCompany } from '../devices/sync/own-room.ts';
 
 export interface TimedMeeting extends MeetingWhen {
   id: string;
@@ -35,7 +36,12 @@ function meetingOf(db: Db, row: Row): TimedMeeting | undefined {
   const when = whenOf(settings.when);
   if (!access || !when) return undefined;
   const members = db.all<{ member_id: string }>('SELECT member_id FROM members WHERE conversation_id = ? AND left_at IS NULL', [row.id]);
-  const persons = [...new Set(members.filter((m) => isHumanActor(m.member_id)).map((m) => (m.member_id === HUMAN_ID ? settings.ownOf ?? HUMAN_ID : m.member_id)))];
+  // A chat sent to a member's PC has already been translated (sync/employee.ts): the CEO's row
+  // is 'owner' there, even after leaving. 'human' now means the employee, never that CEO.
+  const translated = settings.ownOf && fromCompany(db, row.id)
+    && db.get('SELECT 1 FROM members WHERE conversation_id = ? AND member_id = ?', [row.id, OWNER_ALIAS]);
+  const human = translated ? HUMAN_ID : settings.ownOf ?? HUMAN_ID;
+  const persons = [...new Set(members.filter((m) => isHumanActor(m.member_id)).map((m) => (m.member_id === HUMAN_ID ? human : m.member_id)))];
   return { id: row.id, title: row.title?.trim() || 'Meeting', access, everyone: settings.everyone === true, ...when, persons, createdBy: row.created_by, createdAt: row.created_at, updatedAt: row.updated_at };
 }
 

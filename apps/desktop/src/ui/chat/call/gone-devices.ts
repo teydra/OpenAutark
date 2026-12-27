@@ -1,12 +1,36 @@
 // During a call, a chosen microphone or speaker that was unplugged gives way to the default, for the agents and the people
 // alike: left alone, it would stay silent. Only what is missing twice, GONE_FOR_MS apart, is unplugged.
-// Owns: that decision, once per change of the devices. Never: the list or the choice (audio-devices.ts), or the switch itself
+// Owns: that decision, once per change of the devices, and hearing that an open microphone ended. Never: the list or the choice (audio-devices.ts), or the switch itself
 // (media-leg.ts setInput / setOutput).
 
 import type { AudioChoice } from './audio-devices.ts';
 
 /** A device that is missing this long is unplugged: a headset leaves the list for a moment when it changes its mode. */
 export const GONE_FOR_MS = 1_000;
+
+/** A microphone that ends by itself (unplugged, or the system's default changed under it) stays silent: `again` runs after a
+ *  moment, longer than leaveGoneDevices takes to go back to the default for a chosen one that stays gone, and again after
+ *  every later change of the devices (the only microphone, plugged in again). The returned function ends the watching. */
+export function whenEnded(stream: MediaStream, again: () => void, backMs = 2 * GONE_FOR_MS): () => void {
+  const track = stream.getAudioTracks?.()[0];
+  const devices = typeof navigator === 'undefined' ? undefined : navigator.mediaDevices;
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  let over = false;
+  const later = () => { clearTimeout(timer); timer = setTimeout(again, backMs); };
+  const ended = () => {
+    if (over) return;
+    devices?.addEventListener?.('devicechange', later);
+    later();
+  };
+  if (track?.readyState === 'ended') ended(); // gone before anybody listened
+  else track?.addEventListener?.('ended', ended, { once: true });
+  return () => {
+    over = true;
+    clearTimeout(timer);
+    track?.removeEventListener?.('ended', ended);
+    devices?.removeEventListener?.('devicechange', later);
+  };
+}
 
 export interface GoneDeps {
   /** This window talks in a call. */

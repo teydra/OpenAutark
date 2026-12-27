@@ -86,6 +86,7 @@ test('chats with unread lines are in it with the newest words; important ones pr
   f.todo('Today', { at: f.now + HOUR });
   const found = await list(f.phone);
   assert.deepEqual(titles(found).map((title) => title.replace(/^.* · /, '')), ['Server', 'News', 'Today']);
+  assert.deepEqual(found.rows.slice(0, 2).map((row) => row.chatRef), [urgent, news].map((id) => f.chats.get(id)!.chatRef));
   assert.deepEqual(found.rows.slice(0, 2).map((row) => [row.kind, row.id, row.words, row.unread, row.important]), [
     ['chat', urgent, 'Server is down', 1, true], ['chat', news, 'The offer is here', 1, undefined],
   ]);
@@ -190,4 +191,16 @@ test('a person of the organisation does not get the owner\'s list', async (t) =>
   t.after(r.cleanup);
   const anna = await r.join('Anna');
   assert.equal((await anna.client.request('tasks.now')).error?.code, 'forbidden');
+});
+
+test('a phone opens the original task and keeps its room reference even without news', async (t) => {
+  const f = setup();
+  t.after(f.cleanup);
+  const taskId = f.todo('Keep this room');
+  const taskCreatedAt = f.tasks.get(taskId)!.createdAt;
+  assert.equal((await list(f.phone)).rows[0]?.taskCreatedAt, taskCreatedAt);
+  assert.equal((await f.pc.request('chats.thread', { taskId, taskCreatedAt: taskCreatedAt + 1 })).error?.code, 'unavailable');
+  const room = await f.pc.call<{ chatRef: string }>('chats.thread', { taskId, taskCreatedAt });
+  assert.ok(room.chatRef);
+  assert.equal((await list(f.phone)).rows[0]?.chatRef, room.chatRef);
 });

@@ -71,11 +71,17 @@ final class TodoPost {
         final long durationMs;
         /** A local pick is for this chat only (empty: a new task; null: not a pick). */
         final String pickChat;
+        final String pickRef;
         final boolean pickTask;
         final String pickTitle;
         // Only a camera opened during this lock session can contribute a shot on the lock screen.
         // Never serialized: even that shot becomes private on restart.
         final Object lockSession;
+
+        boolean fits(BubbleNow.Row row, boolean locked, Object session) {
+            return pickChat == null || fits(row == null ? "" : row.id, row != null && row.task, locked, session)
+                    && java.util.Objects.equals(pickRef, row == null ? null : row.chatRef);
+        }
 
         boolean fits(String chat, boolean task, boolean locked, Object session) {
             return pickChat == null || pickChat.equals(chat) && pickTask == task
@@ -90,6 +96,11 @@ final class TodoPost {
         }
         Item(String kind, String path, String name, String mime, long bytes, long durationMs,
              String pickChat, boolean pickTask, String pickTitle, Object lockSession) {
+            this(kind, path, name, mime, bytes, durationMs, pickChat, pickTask, pickTitle, lockSession, null);
+        }
+        Item(String kind, String path, String name, String mime, long bytes, long durationMs,
+             String pickChat, boolean pickTask, String pickTitle, Object lockSession, String pickRef) {
+            this.pickRef = pickRef;
             this.pickChat = pickChat;
             this.pickTask = pickTask;
             this.pickTitle = pickTitle;

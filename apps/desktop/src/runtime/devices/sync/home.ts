@@ -170,6 +170,9 @@ export const TURN_MS = 2 * 60_000;
 /** Whether another of the person's own PCs is linked here. */
 export const hasOwnPcs = (db: RuntimeServices['db']): boolean => links(db).some(({ link }) => link.kind === 'ceo');
 
+type TurnServices = Pick<RuntimeServices, 'db' | 'clock'> & Partial<Pick<RuntimeServices, 'devices'>>;
+type Turn = { ahead: number; others: boolean };
+
 /**
  * 18.12.2026 (CEO: no one PC does it, both do – the normal protocol). What the company needs done once – the person's rings
  * and appointments, a 'team' row nobody placed, the digest – any of the person's own PCs does; none is named or preferred.
@@ -185,13 +188,23 @@ export const hasOwnPcs = (db: RuntimeServices['db']): boolean => links(db).some(
  *  - the digest: a cheap model is paid twice; the newer file wins.
  * undefined: an employee's seat, which never does the company's work. The devices cannot be read: done here.
  */
-export function turnOf(services: Pick<RuntimeServices, 'db' | 'clock'> & Partial<Pick<RuntimeServices, 'devices'>>, key: string): { ahead: number; others: boolean } | undefined {
+export function turnOf(services: TurnServices, key: string): Turn | undefined {
+  return orderedTurn(services, key, 'company');
+}
+
+/** A meeting sent to an employee: only their own desktops share its local notice mark, never the company. */
+export function employeeMeetingTurn(services: TurnServices, key: string): Turn | undefined {
+  return orderedTurn(services, key, 'employeeMeeting');
+}
+
+function orderedTurn(services: TurnServices, key: string, scope: 'company' | 'employeeMeeting'): Turn | undefined {
   try {
-    if (isSeat(services.db)) return undefined;
+    if (scope === 'company' && isSeat(services.db)) return undefined;
     const self = new DevicesRepo(services.db).self();
     if (!self) return { ahead: 0, others: false };
     const now = services.clock.now();
     const on = links(services.db).filter(({ record, link }) => link.kind === 'ceo'
+      && (scope === 'company' || ownPc(services.db, record))
       && (services.devices?.online(record.id) || now - (record.lastSeenAt ?? -Infinity) < TURN_MS)).map(({ record }) => record);
     const place = (record: DeviceRecord) => `${commOnlyDevice(services.db, record.id) ? 1 : 0}${createHash('sha256').update(`${key}\n${record.id}`).digest('hex')}`;
     const mine = place(self);

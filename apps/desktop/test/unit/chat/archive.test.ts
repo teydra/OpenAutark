@@ -73,6 +73,18 @@ test('unarchive brings the chat back without a line; a listed chat stays as it i
   assert.ok(h.chats.list().some((chat) => chat.id === h.chat.id));
 });
 
+test('unarchive shows a chat with the person in it that was hidden from the list, archived or not; a hidden room of agents stays hidden', () => {
+  const h = setup();
+  h.org.add(agent('ag_ben', 'Ben'));
+  const make = (humans: boolean) => h.chats.create({ title: 'Notes', agentIds: ['ag_ava', 'ag_ben'], humans, createdBy: 'ag_ava', lead: 'ag_ava', settings: { hiddenFromList: true } }).id;
+  const [hidden, both, agents] = [make(true), make(true), make(false)];
+  for (const id of [both, agents]) h.chats.archive(id);
+  for (const id of [hidden, both, agents]) h.chats.unarchive(id);
+  const state = (id: string) => { const chat = h.chats.get(id)!; return [chat.archivedAt, chat.settings.hiddenFromList]; };
+  assert.deepEqual([state(hidden), state(both), state(agents)], [[undefined, undefined], [undefined, undefined], [undefined, true]]);
+  assert.deepEqual([hidden, both, agents].map((id) => h.chats.list().some((chat) => chat.id === id)), [true, true, false]);
+});
+
 test('an agent\'s important message or @mention of the person brings it back with one line', () => {
   const h = setup();
   h.archive();

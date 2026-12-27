@@ -17,13 +17,13 @@ import { errorText, givingWay, unref } from '../basics.ts';
 import type { Piece } from '../files/index.ts';
 import { decided, found, lost, secondName, step, token, type Count, type Head, type Row } from './core.ts';
 import { Bringer, RETRY_MS, type BringOptions } from './bring.ts';
+import { Looks, remains } from './looks.ts';
 import { foreign, shut } from './mark.ts';
 import { SAID } from './said.ts';
 import { hidden, type Listing } from './source.ts';
 import type { Note } from './store.ts';
 import { Troubles } from './troubles.ts';
 
-const SETTLE_MS = 2000;
 /** One pass hashes or brings for this long, then looks and the other files have their turn. */
 const SLICE_MS = 30_000;
 /** How often what is left over goes although nothing moved. */
@@ -48,7 +48,7 @@ export class Engine {
   hold: string | undefined;
   private away = false;
   private readonly o: EngineOptions;
-  private readonly settleMs: number;
+  private readonly looks: Looks;
   private readonly bringer: Bringer;
   private queue: Promise<unknown> = Promise.resolve();
   private timer: NodeJS.Timeout | undefined;
@@ -63,16 +63,13 @@ export class Engine {
   private listing: Listing | undefined;
   /** The source changed, and its list had no room on the way here. */
   private behind = false;
-  /** What differs from the rows and since when it looks the same. */
-  private pending = new Map<string, { stamp: string; since: number }>();
   /** Why a version could not be brought or placed, and how long one that failed rests. */
   private readonly troubles = new Troubles();
   private wrote = false;
   private broke = 0; // passes in a row that broke off and left a look due
   /** Linked anew, and not every file has been read since. */
   private fresh = false;
-  /** How long the last look took. */
-  private took = 0;
+  private took = 0; // duration of the last whole look
   /** How long finding out what has to come took last, and until when it rests: with thousands of files that wait it takes seconds. */
   private walk = 0;
   private walkAt = 0;
@@ -89,7 +86,7 @@ export class Engine {
     this.o = options;
     this.bringer = new Bringer(options, (atOnce) => this.stopped || (!atOnce && now() - this.began > SLICE_MS), (ms) => this.poke(ms));
     this.counted = this.newCount();
-    this.settleMs = options.settleMs ?? SETTLE_MS;
+    this.looks = new Looks(options.settleMs ?? 2000);
     this.arm();
   }
 
@@ -183,28 +180,28 @@ export class Engine {
   private arm(): void {
     if (this.timer) clearTimeout(this.timer);
     if (this.stopped) return;
-    const at = Math.min(this.actAt, Math.max(this.wishAt, this.walkAt), Math.max(this.lookAt, this.rested));
+    const at = Math.min(this.actAt, Math.max(this.wishAt, this.walkAt), Math.max(this.lookAt, this.rested), Math.max(this.looks.at, this.looks.rested));
     this.timer = unref(setTimeout(() => { void this.run(() => this.pass(at)); }, Math.max(0, at - now())));
   }
 
-  /** Finds out what has to come when, at `at` or by now, that is due or no longer rests, and without `at` or a list in any case; looks when a look is due by now, or there is no list. Judged as it starts: many may have lined up while one found that out, and its rest holds for them too. */
+  /** Judge as the pass starts: many may have lined up while one worked. A hint alone never asks to walk all rows. */
   private async pass(at = Infinity): Promise<void> {
     if (this.stopped) return;
-    const acts = Math.max(at, now()) >= Math.min(this.actAt, this.walkAt);
+    const acts = Math.max(at, now()) >= Math.min(this.actAt, Math.max(this.wishAt, this.walkAt));
     if (acts) this.actAt = this.wishAt = Infinity;
     try {
       if (await this.enter()) {
-        const first = !this.listing, looks = first || now() >= Math.max(this.lookAt, this.rested);
-        if (looks && !acts) this.wishAt = Math.min(this.wishAt, now()); // what the look changes for that comes after the rest
-        if (looks) await this.lookNow();
-        if (acts || first) await this.act();
+        const first = !this.listing, whole = first || now() >= Math.max(this.lookAt, this.rested);
+        if (whole || now() >= Math.max(this.looks.at, this.looks.rested)) await this.lookNow(!whole);
+        if (acts || first || now() >= Math.max(this.wishAt, this.walkAt)) { this.wishAt = Infinity; await this.act(); }
         await this.remark();
-        this.lookAt = Math.min(this.lookAt, now() + (this.pending.size ? this.settleMs : Math.max(this.o.everyMs, 60 * this.took)));
+        this.lookAt = Math.min(this.lookAt, now() + Math.max(this.o.everyMs, 60 * this.took));
         if (this.troubles.size) this.actAt = Math.min(this.actAt, now() + Math.max(RETRY_MS, 60 * this.walk));
       } else this.lookAt = now() + RETRY_MS;
       this.broke = 0;
     } catch (error) { // a source that broke off: what it left is put right by the next look
       this.o.log('folder sync: a pass broke off', { error: errorText(error) });
+      this.looks.rested = now() + RETRY_MS;
       this.broke = this.lookAt <= now() ? this.broke + 1 : 0;
       this.lookAt = Math.min(this.broke > 1 ? Infinity : this.lookAt, now() + RETRY_MS); // one still due, perhaps asked for meanwhile, is tried at once, but not again and again
     }
@@ -215,9 +212,10 @@ export class Engine {
 
   /** Tells every device how this member stands. */
   private say(): void {
-    const bytes = [...this.pending.keys()].reduce((sum, rel) => sum + (this.listing?.files.get(rel)?.size ?? 0), 0);
+    const pending = this.looks.pending;
+    const bytes = this.fresh || pending.size > MUCH.files ? 0 : [...pending.keys()].reduce((sum, rel) => sum + (this.listing?.files.get(rel)?.size ?? 0), 0);
     const hold = this.hold ?? (this.behind ? SAID.lists : undefined);
-    const reading = !hold && (this.fresh || this.pending.size > MUCH.files || bytes > MUCH.bytes) ? this.pending.size : 0;
+    const reading = !hold && (this.fresh || pending.size > MUCH.files || bytes > MUCH.bytes) ? pending.size : 0;
     try {
       this.o.store.say({ ...(hold ? { hold } : {}), ...(this.away ? { away: true } : {}), ...(reading ? { reading } : {}), problems: this.problems().size - this.troubles.size, ...this.troubles.said() });
     } catch (error) { this.o.log('folder sync: its state was not written', { error: errorText(error) }); } // a full disk: said with the next pass
@@ -233,11 +231,16 @@ export class Engine {
     if (why || 'missing' in root) {
       this.unwatch?.();
       this.unwatch = this.listing = undefined;
+      this.looks.reset();
       this.troubles.again();
       return false;
     }
     if (!link || !link.marks.includes(root.text!)) await this.linkAnew();
-    this.unwatch ??= this.o.source.watch(() => this.look(500));
+    this.unwatch ??= this.o.source.watch((rel, named) => {
+      const was = this.looks.at;
+      if (!this.looks.touch(rel, named)) { if (this.lookAt > now() + 500) this.look(500); }
+      else if (was !== this.looks.at) this.arm();
+    });
     return true;
   }
 
@@ -251,7 +254,7 @@ export class Engine {
     await this.o.source.setMark(mark);
     this.counted = this.newCount(); // the rows go, so every file is born once more
     this.o.store.relink({ marks: [mark] });
-    this.pending.clear();
+    this.looks.reset();
     this.fresh = true;
     this.listing = undefined;
     this.look();
@@ -268,51 +271,48 @@ export class Engine {
     this.wrote = false;
   }
 
-  private async lookNow(): Promise<void> {
+  private async lookNow(part: boolean): Promise<void> {
     const { store, source } = this.o;
-    const began = now();
+    const began = now(), due = this.lookAt;
     this.lookAt = Infinity;
-    const listing = await source.list();
-    this.behind = !listing;
-    if (!listing) { this.rested = now() + this.o.everyMs; return; } // never judged by an old list: what was placed since is not in it
-    this.listing = listing;
-    this.took = Math.min(now() - began, 2 * this.took + 100); // one slow answer is no large folder: it counts whole only when it stays slow
-    this.rested = now() + 5 * this.took;
-    await this.finishNotes(listing);
-    this.began = now(); // the list is no part of the time to hash: one that takes longer than that would leave none, look after look
-
-    const mine = store.mine();
-    this.bringer.own(mine);
-    const notes = store.notes(); // read before the files are judged: one that could not go back yet was not deleted
-    const next: typeof this.pending = new Map();
-    const ready: string[] = [];
-    const differs = (rel: string, stamp: string) => {
-      const before = this.pending.get(rel);
-      const same = stamp && before?.stamp === stamp ? before : undefined;
-      next.set(rel, same ?? { stamp, since: now() });
-      if (same && now() - same.since >= this.settleMs) ready.push(rel);
-    };
-    for (const [rel, entry] of listing.files) {
-      const own = mine.get(rel);
-      if (!own?.sha || !entry.stamp || own.seen !== entry.stamp) differs(rel, entry.stamp);
+    const list = await source.list(this.looks.take(part ? this.listing : undefined));
+    this.behind = !list;
+    if (!list) { this.rested = this.looks.rested = now() + this.o.everyMs; return; }
+    if (list.at) {
+      this.lookAt = Math.min(due, this.lookAt);
+      this.looks.rested = now() + 5 * (now() - began);
+    } else {
+      this.listing = list;
+      this.took = Math.min(now() - began, 2 * this.took + 100); // one slow answer is no large folder
+      this.rested = this.looks.rested = now() + 5 * this.took;
+      await this.finishNotes(list);
     }
-    for (const [rel, own] of mine) if (own.sha && !listing.files.has(rel) && !hidden(listing, rel) && !notes.has(rel)) differs(rel, 'gone');
-    this.pending = next;
-    if (ready.length && !listing.files.size) return this.linkAnew(); // all of it is gone: never a deletion
+    const mine = store.mine(list.at), notes = store.notes();
+    if (!list.at) this.bringer.own(mine);
+    const { old, ready, changed } = this.looks.compare(this.listing, list, mine, notes);
+    const pending = this.looks.pending;
+    if (!list.at && ready.length && !list.files.size) return this.linkAnew(); // only a whole look proves all of it is gone
     if (ready.length) this.say();
+    this.began = now(); // the list is no part of the time to hash
+    let checked = !list.at;
     for (const rel of ready) {
-      if (this.stopped || now() - this.began > SLICE_MS) return;
-      if (notes.has(rel)) continue;
-      if (next.get(rel)!.stamp === 'gone') this.record(rel, { sha: '', size: 0, at: Date.now() }, '');
-      else {
+      if (this.stopped || now() - this.began > SLICE_MS) break;
+      if (notes.has(rel)) { this.looks.later(rel); continue; }
+      if (pending.get(rel)!.stamp === 'gone') {
+        if (!checked && !await remains(source, this.listing!)) { this.looks.rested = this.rested; this.look(); break; }
+        checked = true;
+        this.record(rel, { sha: '', size: 0, at: Date.now() }, '');
+      } else {
         const read = await source.hash(rel);
-        if (!read?.entry.stamp) continue; // in use, changing or written a moment ago: the next look
+        if (!read?.entry.stamp) { this.looks.later(rel); continue; }
         if (read.sha === mine.get(rel)?.sha) store.seen(rel, read.entry.stamp);
         else this.record(rel, { sha: read.sha, size: read.entry.size, at: read.entry.at }, read.entry.stamp);
       }
-      next.delete(rel);
+      pending.delete(rel);
     }
-    if (!next.size) this.fresh = false;
+    if (!pending.size) this.fresh = false;
+    this.looks.schedule();
+    if (!list.at || changed || this.looks.released(old, store, this.wants)) this.wishAt = Math.min(this.wishAt, now());
   }
 
   /** What was found at a path is this member's version now. */
@@ -365,7 +365,7 @@ export class Engine {
         if (next.do !== 'take' && next.do !== 'remove') continue;
         const { sha, size } = next.head;
         wanted.set(rel, sha);
-        if (this.pending.has(rel) || notes.has(rel) || hidden(this.listing!, rel)) continue;
+        if (this.looks.pending.has(rel) || notes.has(rel) || hidden(this.listing!, rel)) continue;
         todo.push(next.do === 'take' ? { rel, size, sha, holders: this.bringer.holders(rows, sha) } : { rel, size: -1, sha, holders: [] });
       }
     }

@@ -54,7 +54,7 @@ const bundle = await build({
   stdin: { resolveDir: UI, loader: 'ts', contents: `import { h } from 'preact'; import { useLinkFile } from './blocks/ui/media-link.tsx';
     export function BlockPicture({ fileId }) { const { url, note } = useLinkFile(fileId, 'image'); return url ? h('img', { src: url }) : note; }
     export { h, render } from 'preact'; export { PhonePicture, PhoneRecording, pictureBox } from './chat/PhoneFiles.tsx';
-    export { fileFacts, readStored, uploadFile } from './lib/files.ts'; export { FileStage } from './workspace/file-view/FileStage.tsx'; export { stageFile, uploadLocalFile } from './lib/local-files.ts'; export { loadSession } from './lib/session.ts'; export { recordingLengths } from './lib/media-kinds.ts';` },
+    export { fileFacts, loadRuns, readStored, uploadFile } from './lib/files.ts'; export { FileStage } from './workspace/file-view/FileStage.tsx'; export { stageFile, uploadLocalFile } from './lib/local-files.ts'; export { loadSession } from './lib/session.ts'; export { recordingLengths } from './lib/media-kinds.ts';` },
   bundle: true, write: false, format: 'iife', globalName: 'page', jsx: 'automatic', jsxImportSource: 'preact', logLevel: 'silent',
   plugins: [{
     name: 'stubs',
@@ -111,6 +111,7 @@ function start(t: { after(fn: () => void): void }, { online = true, offlineKnown
     asked: [] as string[],
     /** The files it asked its PC about: name, kind and size, no bytes. */
     facts: [] as string[],
+    holdFacts: undefined as Promise<void> | undefined,
     gone: new Set<string>(),
     /** What a file really weighs, where it is not SIZE. */
     sizes: new Map<string, number>(),
@@ -126,7 +127,7 @@ function start(t: { after(fn: () => void): void }, { online = true, offlineKnown
         return { received: file.size, file };
       }
       const online = () => (lab.online ? undefined : new Promise<void>((go) => { queue.push(go); }));
-      if (method === 'files.get') { lab.facts.push(params.id); if (lab.givesUp) { await lab.givesUp; throw Object.assign(new Error('no connection'), { code: 'unavailable' }); } await online(); return { id: params.id, name: params.id, mime: 'image/png', size: lab.sizes.get(params.id) ?? SIZE, createdAt: 1 }; }
+      if (method === 'files.get') { lab.facts.push(params.id); if (lab.holdFacts) await lab.holdFacts; if (lab.givesUp) { await lab.givesUp; throw Object.assign(new Error('no connection'), { code: 'unavailable' }); } await online(); return { id: params.id, name: params.id, mime: 'image/png', size: lab.sizes.get(params.id) ?? SIZE, createdAt: 1 }; }
       assert.equal(method, 'files.piece');
       lab.asked.push(params.id);
       await online();
@@ -561,6 +562,78 @@ test('stopping a view leaves a save of the same file alone; what that brought is
   await until('the picture', () => !!view.image());
   assert.equal(app.lab.asked.length, 9);
 });
+
+for (const kind of ['voice', 'recording', 'picture', 'block'] as const) {
+  test('Stop works on the very first draw: ' + kind, async (t) => {
+    memoryIdb();
+    const app = start(t);
+    const fileId = 'quick-' + kind;
+    app.lab.sizes.set(fileId, LARGE);
+    const view = kind === 'block' ? app.block(fileId) : app[kind]({ ...(kind === 'picture' ? picture : voice), fileId, size: LARGE });
+    if (kind === 'block') await until('the load button', () => view.text() === 'Load picture · 9.0 MB');
+    const answer = hold(app);
+    view.tap();
+    await Promise.resolve(); // Preact has drawn the button, but has not run after-paint effects
+    assert.ok(view.stop(), 'Stop is visible');
+    view.stop()!.fire('Click');
+    await Promise.resolve();
+    answer();
+    assert.equal(app.page.loadRuns(fileId), false, 'no late start on the redraw after Stop');
+    await until('offered again', () => !view.stop() && !view.root.all('spinner').length);
+    assert.equal(view.src(), undefined);
+  });
+}
+
+test('a second view still asking for the size does not restart a stopped load', async (t) => {
+  memoryIdb();
+  const app = start(t);
+  app.lab.sizes.set('picture-1', LARGE);
+  const view = app.picture({ ...picture, size: LARGE });
+  const answer = hold(app);
+  view.tap();
+  await until('first piece', () => app.lab.asked.length === 1 && !!view.stop());
+  let facts = () => undefined as void;
+  app.lab.holdFacts = new Promise((done) => { facts = done; });
+  const block = app.block('picture-1');
+  await until('the block asks', () => app.lab.facts.includes('picture-1'));
+  view.stop()!.fire('Click');
+  await until('stopped', () => view.text() === 'Tap to load');
+  facts();
+  answer();
+  await until('the block also offers it again', () => block.text() === 'Load picture · 9.0 MB' || !!block.image() || !!block.stop());
+  assert.equal(block.text(), 'Load picture · 9.0 MB');
+  assert.deepEqual(app.lab.asked, ['picture-1']);
+});
+
+for (const lateFacts of [false, true]) {
+  test('a block that joined a large load retries it on one tap after a failure' + (lateFacts ? ' before the size arrived' : ''), async (t) => {
+    memoryIdb();
+    const app = start(t);
+    app.lab.sizes.set('picture-1', LARGE);
+    const view = app.picture({ ...picture, size: LARGE });
+    const answer = hold(app);
+    view.tap();
+    await until('first piece', () => app.lab.asked.length === 1);
+    let facts = () => undefined as void;
+    if (lateFacts) app.lab.holdFacts = new Promise((done) => { facts = done; });
+    const block = app.block('picture-1');
+    await until('it joined', () => lateFacts ? app.lab.facts.includes('picture-1') : !!block.stop());
+    app.page.render(null, view.root);
+    app.lab.gone.add('picture-1');
+    answer();
+    await until('retry offered', () => block.text().includes('Try again'));
+    app.lab.gone.clear();
+    if (lateFacts) {
+      facts();
+      await wait(0); // let the facts promise and the redraw's layout effect finish before tapping
+      assert.deepEqual(app.lab.asked, ['picture-1'], 'the size is not a tap on Try again');
+      assert.equal(app.page.loadRuns('picture-1'), false, 'no hidden load behind Try again');
+    }
+    block.tap();
+    await until('one tap gets the picture', () => !!block.image() || block.text() === 'Load picture · 9.0 MB');
+    assert.ok(block.image(), 'no second tap');
+  });
+}
 
 test('a large recording on its way can be stopped, in the voice player and on a chip, and does not start to sound later by itself', async (t) => {
   memoryIdb();

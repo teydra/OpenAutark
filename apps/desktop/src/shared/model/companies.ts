@@ -53,6 +53,9 @@ export function isCompanyId(value: unknown): value is string {
 /** The first company's folder as lists and agents name it (its data folder is the app's own and has no company id). */
 export const FIRST_FOLDER = 'first';
 
+/** What a caller hears about a company that is not theirs to reach: the same as for one that does not exist. */
+export const NO_COMPANY = 'There is no such company on this PC (companies.list).';
+
 /** A company's folder as lists and agents name it: its id, or 'first' for the first one. */
 export const folderOf = (entry: { id: string | null }): string => entry.id ?? FIRST_FOLDER;
 
@@ -335,7 +338,7 @@ declare module '../api/methods.ts' {
      * `dir`: a backup (system.backup) plus secrets.csv with the secrets' values readable (secrets.export), so another
      * Autark opens it with companies.import. `dir` is absolute and outside the company's data folder.
      */
-    'companies.export': { params: { id?: string | null; dir: string }; result: { path: string; bytes: number; secrets: number } };
+    'companies.export': { params: { id?: string | null; dir?: string }; result: { path: string; bytes: number; secrets: number } };
     /** 16.11.2026: makes an export (or any backup folder) a new company on this PC; its window opens and its first start puts the data in. */
     'companies.import': { params: { path: string }; result: { ok: true; id: string } };
     /**

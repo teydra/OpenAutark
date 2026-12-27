@@ -59,7 +59,9 @@ test('lines the app and other tests rely on stay in the skills', () => {
   assert.match(page('team/import').body, /from "# Me" on \(older files: "## My role" or "## Your role"\) is its own/);
   assert.match(body('money'), /`spend\.note` books what was bought/);
   // identity-sync P5: every phone joins with a code (Company ID or My ID) and Accept; the browser way over a tailnet went
-  assert.match(page('devices/phone-app').body, /\*\*Enter a\s+code\*\*/);
+  // the button's name in each app: Android pair/PairScreens.java, iPhone App/Views.swift
+  assert.match(page('devices/phone-app').body, /\*\*Enter\s+ID\*\*/);
+  assert.match(page('devices/phone-app').body, /\*\*Enter\s+a\s+code\s+instead\*\*/);
   assert.match(page('devices/phone-app').body, /Settings › Devices › \*\*Add a device\*\*/);
   assert.doesNotMatch(whole('devices'), /Remote ID|roster|tailscale serve/);
   // Owner 04.11. (Nachricht 3): no "ask back only when two candidates remain" rule. Like rules.md, I list, then I do it,

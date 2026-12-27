@@ -14,9 +14,13 @@ import { DEFAULT_RELAY } from '../../src/shared/model/relay.ts';
 import { startRelay } from '../unit/rendezvous/rig.ts';
 import { bridge, channel, guestBrowser, hearsAndSees, openGuest, until, watchPeers } from './lib/guest-rig.mjs';
 
-const shots = process.env.WORKFORCE_SHOTS;
+const shots = process.env.WORKFORCE_SHOTS || process.env.SCREENSHOTS;
 
-test('a guest and a second member hear, see and read each other', { timeout: 300_000, skip: !channel }, async (t) => {
+for (const access of ['company', 'restricted', 'legacy']) {
+  test(access + ': a guest and a second member hear, see and read each other', { timeout: 300_000, skip: !channel }, (t) => meetingWithGuest(t, access));
+}
+
+async function meetingWithGuest(t, access) {
   const kim = await startRuntime({ env: { WORKFORCE_DISCOVERY_TARGETS: '127.0.0.2,127.0.0.3' } });
   t.after(() => kim.stop());
   const momo = await startRuntime({ env: { WORKFORCE_DISCOVERY_TARGETS: '127.0.0.3,127.0.0.2' }, firstRun: true });
@@ -33,13 +37,14 @@ test('a guest and a second member hear, see and read each other', { timeout: 300
   await until('Momo has the company', () => momo.client.call('settings.get').then((settings) => settings.profile.company), (name) => name === 'Dojo', 45_000);
   // a room's people see its call: Kim makes a meeting with Momo in it
   const person = (await kim.client.call('people.list')).find((one) => one.name === 'Momo');
-  const meeting = await kim.client.call('chats.create', { title: 'Company room', agentIds: [], room: true, people: [person.id] });
+  const title = access === 'company' ? 'Company room' : 'Review room';
+  const meeting = await kim.client.call('chats.create', { title, agentIds: [], ...(access === 'legacy' ? { room: true } : { access }), people: [person.id] });
 
   const relay = await startRelay();
   const browser = await guestBrowser();
   t.after(async () => { await browser.close(); await relay.close(); });
   const pages = [];
-  const shot = async (page, name) => { if (shots) await page.screenshot({ path: path.join(shots, name + '.png') }); };
+  const shot = async (page, name) => { if (shots) await page.screenshot({ mask: [page.getByLabel('Guest link', { exact: true })], path: path.join(shots, access + '-' + name + '.png') }); };
   const seats = new Map([[kim, { name: 'Kim' }], [momo, { name: 'Momo' }]]);
   for (const [runtime, seat] of seats) seat.id = (await runtime.client.call('remote.state')).self.deviceId + '/device:pc';
   /** The page's socket to its runtime, with the two calls only a desktop window may make answered here. */
@@ -79,7 +84,7 @@ test('a guest and a second member hear, see and read each other', { timeout: 300
     const host = await member(kim);
     await host.locator('.app-frame').waitFor();
     await host.evaluate(() => { location.hash = '#/calls'; });
-    await host.locator('.meeting-invite').first().click();
+    await host.getByRole('button', { name: 'Invite guests to ' + title, exact: true }).click();
     const field = host.getByLabel('Guest link', { exact: true });
     await until('the link', () => field.inputValue(), (value) => value.startsWith('https://'));
     const link = await field.inputValue();
@@ -89,7 +94,12 @@ test('a guest and a second member hear, see and read each other', { timeout: 300
     const jo = await openGuest(browser, relay, link, { viewport: { width: 1280, height: 800 } }, seen);
     await jo.getByLabel('Your name').fill('Jo');
     await jo.getByRole('button', { name: 'Turn camera on' }).click();
+    await jo.locator('.guest-preview video').waitFor();
     await jo.getByRole('button', { name: 'Join', exact: true }).click();
+    await jo.getByText('Waiting to be let in').waitFor();
+    assert.equal(await jo.evaluate(() => window.testPeers.length), 0);
+    assert.equal(await jo.locator('.meeting-grid').count(), 0);
+    await shot(jo, 'guest-waiting');
     await host.getByRole('group', { name: 'Jo (guest) wants to join' }).getByRole('button', { name: 'Let in' }).click();
     await host.getByRole('button', { name: 'Turn camera on' }).click();
     await until('the guest is in', () => jo.locator('.meeting-tile').count(), (count) => count >= 2);
@@ -98,10 +108,11 @@ test('a guest and a second member hear, see and read each other', { timeout: 300
     const other = await member(momo);
     await other.locator('.app-frame').waitFor();
     await other.evaluate(() => { location.hash = '#/calls'; });
-    await other.locator('.calls-pill.join').first().click();
-    await other.getByRole('button', { name: 'Turn camera on' }).click();
+    await other.getByRole('button', { name: 'Join ' + title, exact: true }).click();
     for (const page of [host, other, jo]) await until('three people', () => page.locator('.meeting-tile').count(), (count) => count >= 3);
 
+    await other.getByRole('button', { name: 'Turn camera on' }).click();
+    for (const page of [host, other, jo]) await page.getByRole('button', { name: 'Turn camera off' }).waitFor();
     const stats = { host: await hearsAndSees('Kim', host, 2), momo: await hearsAndSees('Momo', other, 2), jo: await hearsAndSees('Jo', jo, 2) };
     assert.match(await other.locator('.meeting-tile[aria-label^="Jo"]').innerText(), /Guest/);
     assert.ok(!/Guest/.test(await jo.locator('.meeting-tile[aria-label^="Momo"]').innerText()), 'Momo is a member');
@@ -132,4 +143,4 @@ test('a guest and a second member hear, see and read each other', { timeout: 300
     for (const [at, page] of pages.entries()) await shot(page, 'failed-' + at).catch(() => undefined);
     throw error;
   }
-});
+}

@@ -2,6 +2,8 @@
 // Owns: one reference for the same chat on every PC, its draft kept with it, and re-offering history with its parent.
 // Never: hands a draft, pending send, recording or receipt to another chat.
 
+import { isStamp } from '../../../shared/stamp.ts';
+import { taskRoom } from './deleted-chats.ts';
 import type { ConversationSettings } from '../../../shared/model/chat.ts';
 import { ConversationRepo } from '../../chat/conversation-repo.ts';
 import { laterKeep } from '../../chat/keep.ts';
@@ -13,8 +15,107 @@ import type { State, Wire } from './kinds/kind.ts';
 /** kv: the lines of the change list, from (key) to (value), that carry a chat's reference out under the version it had. */
 const AGAIN_NS = 'sync.again';
 
-/** Every PC derives the same reference (ConversationRepo.refFor), unless the chat's number moved between their
- * updates. The same version and the same beginning are the same chat: a member takes the company's reference, of two
+const chatLine = (kind: string) => kind === 'conversations' || kind === 'messages' || kind === 'chat_notes';
+const markOf = /^chat:(\d{1,16}):([\w-]{1,512})(?::(\d{1,16}))?$/;
+
+/** Between a person's own PCs only. An earlier app's removal has no identity. */
+export function removedChat(line: Entry): Pick<Wire, 'chatRef' | 'chatCreatedAt' | 'roomTaskAt'> | undefined {
+  const match = line.gone && chatLine(line.kind) && markOf.exec(line.h);
+  if (match) return { chatRef: match[2], chatCreatedAt: Number(match[1]), roomTaskAt: match[3] ? Number(match[3]) : null };
+}
+
+/** A removal passed on to a third PC keeps its identity. If the sender knew none,
+ * keep what the delete trigger noted here or what a previous removal already said. */
+export function removedChatMark(wire: Wire, feed: Feed): string {
+  if (!chatLine(wire.k)) return '';
+  if (typeof wire.chatRef === 'string' && Number.isSafeInteger(wire.chatCreatedAt)) {
+    const task = Number.isSafeInteger(wire.roomTaskAt) ? ':' + wire.roomTaskAt : '';
+    const mark = `chat:${wire.chatCreatedAt}:${wire.chatRef}${task}`;
+    if (markOf.test(mark)) return mark;
+  }
+  const line = feed.get(wire.k, wire.id);
+  return line && removedChat(line) ? line.h : '';
+}
+
+/** kv sync.room: only while the room is here without its task. Its immutable reference, not the
+ * number, carries the task's beginning across pages and restarts. Feed.watch also keeps it on
+ * deleting a task first and transfers it to the removal mark when the room goes. */
+const taskAt = (db: Db, id: string) => db.get<{ created_at: number }>(
+  `SELECT created_at FROM tasks WHERE id = ?
+   UNION ALL SELECT CAST(value AS INTEGER) FROM kv WHERE ns = 'sync.room'
+     AND key = (SELECT chat_ref FROM conversations WHERE id = ?)`, [id, id])?.created_at;
+
+/** Called inside the write transaction, after the room itself. */
+export function noteRoom(db: Db, wire: Wire): void {
+  if (Number.isSafeInteger(wire.roomTaskAt) && typeof wire.s?.chat_ref === 'string') {
+    db.run(`INSERT OR REPLACE INTO kv (ns, key, value, updated_at)
+      SELECT 'sync.room', chat_ref, ?, ? FROM conversations WHERE id = ? AND chat_ref = ?
+      AND NOT EXISTS (SELECT 1 FROM tasks WHERE id = ?)`,
+      [String(wire.roomTaskAt), wire.at, wire.id, wire.s.chat_ref, wire.id]);
+  }
+}
+
+const localChat = (db: Db, id: string) => db.get<{ chat_ref: string; created_at: number }>('SELECT chat_ref, created_at FROM conversations WHERE id = ?', [id]);
+
+/** Chats go first. A room can arrive before its task, and a task can arrive before either PC opens it.
+ * A task alone must not make an unrelated chat here its room. Only sent between the same person's PCs. */
+export function roomOfLine(db: Db, line: Entry): Pick<Wire, 'roomTaskAt' | 'roomRef'> | undefined {
+  const { kind, id } = line;
+  if (kind === 'tasks' && isStamp(id)) return { roomRef: line.gone ? null : localChat(db, id)?.chat_ref ?? null };
+  if (!line.gone && (kind === 'conversations' || kind === 'reads' || kind === 'chat_notes') && isStamp(id)) {
+    return { roomTaskAt: taskAt(db, id) ?? null };
+  }
+}
+
+/** A PC restored from a copy can start a different chat under a number another PC still uses.
+ * Neither version may replace the other. Keep each one where it is, including the draft and the members.
+ * A task room, by contrast, can be opened independently on both PCs. A reference derived at upgrade
+ * can differ from the original, but two references minted at creation never name the same chat.
+ * Check after access and before even joining read marks. Parents precede their lines in one answer. */
+export function otherChat(db: Db): (wire: Wire) => boolean {
+  const apart = new Set<string>();
+  return ({ k, id, s: row, chatRef, chatCreatedAt, roomTaskAt, roomRef }) => {
+    if (k === 'tasks' || (k === 'messages' && row)) {
+      if (typeof row?.conversation_id === 'string' && apart.has(row.conversation_id)) return true;
+      if (k !== 'tasks' || roomRef === undefined || !isStamp(id)) return false;
+      const task = taskAt(db, id);
+      if (task !== undefined) return !!row && task !== row.created_at;
+      // Even a task removal in the feed would make this chat a room (deleted-chats.ts).
+      const here = localChat(db, id);
+      return !!here && here.chat_ref !== roomRef;
+    }
+    if (!chatLine(k) && k !== 'reads') return false;
+    if (k === 'messages') {
+      if (!chatRef) return false;
+      const message = db.get<{ conversation_id: string }>('SELECT conversation_id FROM messages WHERE id = ?', [id]);
+      if (!message) return false;
+      id = message.conversation_id;
+    }
+    const parent = k === 'conversations' && row;
+    if (apart.has(id)) return true;
+    if (!isStamp(id) || (!parent && !chatRef)) return false;
+    const here = localChat(db, id);
+    const ref = parent ? parent.chat_ref : chatRef;
+    if (here && here.chat_ref === ref) return false;
+    // The room exception is for two openings of one task, not a chat that took its number.
+    if (roomTaskAt !== undefined) {
+      const task = taskAt(db, id);
+      if (task !== undefined && task === roomTaskAt) return false;
+      if (task !== undefined || (here && roomTaskAt !== null)) {
+        if (parent) apart.add(id);
+        return true;
+      }
+    } else if (k !== 'messages' && taskRoom(db, id)) return false;
+    if (!here) return false;
+    const began = parent ? parent.created_at : chatCreatedAt;
+    if (here.created_at === began && !(here.chat_ref.startsWith('c_') && typeof ref === 'string' && ref.startsWith('c_'))) return false;
+    if (parent) apart.add(id);
+    return true;
+  };
+}
+
+/** New chats carry a reference. A PC updating later may derive a different one (ConversationRepo.refFor),
+ * especially if the number moved. The same version and the same beginning are the same chat: a member takes the company's reference, of two
  * company PCs the higher one stands. 'ours': the other PC has to hear this one's again. Called after the access check. */
 export function settledChat(wire: Wire, line: Entry, company: { from: boolean; self: boolean }, read: () => State | undefined): State | 'ours' | undefined {
   if (wire.k !== 'conversations' || line.gone || wire.l <= 0 || wire.l !== line.l || wire.at !== line.at || wire.by !== line.by) return;
@@ -39,10 +140,10 @@ export const goesAgain = (db: Db, line: Entry): boolean =>
 
 /** A winning row replaces the previous identity (migration 159 retires its draft), except where it is the same chat.
  * Return true when this PC kept a later history setting. */
-export function writeChat(db: Db, row: State, existed: boolean, put: (chat: State) => void): boolean {
+export function writeChat(db: Db, row: State, existed: boolean, put: (chat: State) => void, keeps = true): boolean {
   const id = String(row.id);
   const here = existed ? db.get<{ settings: string; chat_ref: string; created_at: number }>('SELECT settings, chat_ref, created_at FROM conversations WHERE id = ?', [id]) : undefined;
-  const later = here && laterKeep(json<ConversationSettings>(here.settings, {}), json<ConversationSettings>(String(row.settings), {}));
+  const later = here && keeps && laterKeep(json<ConversationSettings>(here.settings, {}), json<ConversationSettings>(String(row.settings), {}));
   const same = here !== undefined && here.created_at === row.created_at;
   // An older PC sends no reference: the same number and beginning are this chat, anything else is another one.
   const ref = typeof row.chat_ref === 'string' && row.chat_ref ? row.chat_ref

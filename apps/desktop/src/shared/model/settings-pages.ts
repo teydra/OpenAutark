@@ -10,7 +10,7 @@ import type { MethodName } from '../api/methods.ts';
 /** The pages, in the order the list shows them (ui/lib/router.ts opens #/settings/<id>). */
 export const SETTINGS_PAGES = [
   'general', 'pc', 'security', 'devices', // this device; on a phone 'pc' and 'security' are the PC's
-  'profile', 'calendar', 'meetings', // this user
+  'calendar', 'meetings', // this user
   'team', 'models', 'skills', 'secrets', 'apps', 'plugins', // this company
   'about', // the app itself
 ] as const;
@@ -42,8 +42,9 @@ const SETTINGS_FILE = { path: 'settings.json', label: 'Open settings.json' } as 
 
 export const PAGE_INFO: Readonly<Record<SettingsPage, SettingsPageInfo>> = {
   general: {
-    title: 'General', scope: 'device', about: 'text sizes and phone audio of one screen: a PC\'s window, a phone or a browser; "Hey Autark" is set in the bubble on the phone',
-    file: SETTINGS_FILE, keys: [], screen: true, methods: ['screen.settings'],
+    title: 'General', scope: 'device', about: 'text sizes and phone audio of one screen: a PC\'s window, a phone or a browser; "Hey Autark" is set in the bubble on the phone; your own theme, Enter key, notification sound and ringtone (your name and picture are changed in the profile menu)',
+    file: SETTINGS_FILE, keys: ['profile', 'preferences.theme', 'preferences.enterSends', 'preferences.navOrder', 'notifications'],
+    screen: true, methods: ['screen.settings', 'profiles.save'],
   },
   pc: {
     title: 'PC settings', scope: 'pc', about: 'start with the PC, keep awake, wake for work, closing programs nobody uses, speech models on the PC, Audio Port (the key calls.audioPort turns it on or off; the command of the same name gives its address and token and stays the person\'s), window layout (the desktop broker: its Set up button in that PC\'s window, with computer.*)',
@@ -74,11 +75,6 @@ export const PAGE_INFO: Readonly<Record<SettingsPage, SettingsPageInfo>> = {
       'companies.offers', 'companies.addHere', 'companies.open', 'profiles.createCompany', // 23.12.2026: the profile menu's tiles (company-offers.ts), on no page
       'cloud.list', 'cloud.start', 'cloud.check', 'cloud.rename', 'cloud.remove', // 2.1.107: the Claude cloud machines, no devices
     ],
-  },
-  profile: {
-    title: 'Profile', scope: 'user', about: 'your name and picture, theme, Enter key, notifications, usage count',
-    file: SETTINGS_FILE, keys: ['profile', 'preferences.theme', 'preferences.enterSends', 'preferences.navOrder', 'notifications'],
-    methods: ['profiles.save'],
   },
   calendar: {
     title: 'Calendar', scope: 'user', about: 'connected calendars and working hours',
@@ -126,9 +122,10 @@ export const PAGE_INFO: Readonly<Record<SettingsPage, SettingsPageInfo>> = {
     ],
   },
   plugins: {
-    title: 'Plugins', scope: 'company', about: 'what anyone adds to Autark, one folder each: which dashboards stand in the bar, pause, remove, and the store of plugins other people made: search, install, new versions, stars',
+    title: 'Plugins', scope: 'company', about: 'what anyone adds to Autark, one folder each: which dashboards stand in the bar, what each asks for (a town, a key), pause, remove, and the store of plugins other people made: search, install, new versions, stars',
     file: { path: 'plugins', label: 'Open the plugins folder' }, keys: ['plugins', 'preferences.pluginsIntroSeen'],
-    methods: ['plugins.list', 'plugins.add', 'plugins.allow', 'plugins.remove', 'plugins.find', 'plugins.install', 'plugins.rate', 'plugins.again'],
+    methods: ['plugins.list', 'plugins.add', 'plugins.allow', 'plugins.settings', 'plugins.set', 'plugins.remove', 'plugins.find', 'plugins.install', 'plugins.rate', 'plugins.again',
+      'plugins.devices', 'plugins.order', 'plugins.cancel', 'plugins.bar', 'plugins.answer'],
   },
   about: {
     title: 'About', about: 'update, beta versions, restart, backup and restore, chat export, data retention',

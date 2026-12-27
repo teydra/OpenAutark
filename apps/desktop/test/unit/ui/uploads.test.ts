@@ -1,11 +1,12 @@
 // UI uploads outside a chat: files up to 4 MB go in one files.upload frame, larger ones in ≤ 4 MB
-// files.uploadChunk frames (the PWA /ws frame limit is 6 MB), 300 MB per file at most.
+// files.uploadChunk frames (the PWA /ws frame limit is 6 MB); 300 MB per file at most only where the PC is older than that.
 
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import type { FileRef } from '../../../src/shared/model/system.ts';
-import { CHUNK_BYTES, MAX_FILE_BYTES, toAttachment, uploadBlob, uploadRef } from '../../../src/ui/lib/files.ts';
+import { CHUNK_BYTES, MAX_FILE_BYTES, maxFileBytes, toAttachment, UploadRefused, uploadBlob, uploadMedia, uploadRef } from '../../../src/ui/lib/files.ts';
 import type { UploadRpc } from '../../../src/ui/lib/files.ts';
+import { loadSession, session, sessionDisconnected } from '../../../src/ui/lib/session.ts';
 
 const MB = 1024 * 1024;
 const WS_FRAME_LIMIT = 6 * MB;
@@ -68,7 +69,7 @@ test('uploadRef: above 4 MB the file is chunked, every frame below the /ws limit
   assert.equal(file.size, size);
 });
 
-test('uploadRef: exactly 4 MB still goes inline; more than 300 MB is refused before a byte is read or sent', async () => {
+test('uploadRef: exactly 4 MB still goes inline; to a PC from before, more than 300 MB is refused before a byte is read or sent', async () => {
   const inline = fakeRpc();
   await uploadRef(new Blob([new Uint8Array(CHUNK_BYTES)]), 'edge.bin', inline.via);
   assert.deepEqual(inline.calls.map((call) => call.method), ['files.upload']);
@@ -79,6 +80,37 @@ test('uploadRef: exactly 4 MB still goes inline; more than 300 MB is refused bef
   const huge = { size: MAX_FILE_BYTES + 1, type: '', slice: () => { throw new Error('read'); }, arrayBuffer: () => { throw new Error('read'); } } as unknown as Blob;
   await assert.rejects(uploadRef(huge, 'huge.bin', big.via), /huge\.bin is larger than 300 MB\.$/);
   assert.equal(big.calls.length, 0);
+});
+
+test('a PC that takes any size: nothing is refused here, and it hears the whole size with the first of several chunks', async (t) => {
+  t.after(() => { session.value = null; sessionDisconnected(); });
+  const sizes = async (bytes: number) => {
+    const { via, calls } = fakeRpc();
+    await uploadRef(new Blob([new Uint8Array(bytes)]), 'film.mp4', via, 4);
+    return calls.map((call) => ('size' in call.params ? call.params.size : 'none'));
+  };
+  assert.deepEqual(await sizes(9), ['none', 'none', 'none'], 'a PC from before would refuse the unknown parameter');
+  await loadSession(async () => ({ kind: 'owner', secure: true, allowedMethods: ['files.upload', 'files.uploadChunk'], anySizeUpload: true }));
+  assert.equal(maxFileBytes(), Infinity);
+  assert.deepEqual(await sizes(9), [9, 'none', 'none']);
+  assert.deepEqual(await sizes(3), ['none'], 'a file in one frame says its size itself');
+
+  // Over the 300 MB of before it is read and sent: here the first read of it fails.
+  const huge = { size: MAX_FILE_BYTES + 1, type: '', slice: () => { throw new Error('read'); } } as unknown as Blob;
+  const newPC = fakeRpc();
+  await assert.rejects(uploadRef(huge, 'huge.bin', newPC.via), /^Error: read$/);
+  assert.deepEqual(newPC.calls.map(({ params }) => [params.index, params.dataBase64, params.size, params.final]),
+    [[0, '', huge.size, false]], 'the PC learns the size before any file bytes are read or sent');
+
+  sessionDisconnected();
+  assert.equal(maxFileBytes(), Infinity, 'offline picks keep the last PC’s answer');
+  assert.deepEqual(await sizes(9), ['none', 'none', 'none'], 'a cached answer cannot add keys on a fresh link');
+  await loadSession(async () => ({ kind: 'owner', secure: true, allowedMethods: ['files.uploadChunk'] }));
+  assert.equal(maxFileBytes(), MAX_FILE_BYTES);
+  const old = fakeRpc();
+  await assert.rejects(uploadMedia(huge, 'film.mp4', { conversationId: 'chat', chatRef: 'ref:chat' }, undefined, old.via), UploadRefused);
+  await assert.rejects(uploadBlob(huge, 'film.mp4', undefined, old.via), UploadRefused);
+  assert.equal(old.calls.length, 0, 'a pending recording or task file does not retry forever on an older PC');
 });
 
 test('beforeCall: asked after each read and right before the call, inline and chunked; when it throws, nothing more goes out', async () => {

@@ -21,11 +21,13 @@
 // Owns: these checks (SQL reads, the org's spaces). Never: writes, events or a check based on what a client claims.
 
 import { HUMAN_ID } from '../../shared/ids.ts';
-import type { Conversation, Message } from '../../shared/model/chat.ts';
+import type { Conversation, ConversationSummary, Message } from '../../shared/model/chat.ts';
 import type { Agent } from '../../shared/model/org.ts';
 import type { Person } from '../../shared/model/people.ts';
 import type { Task } from '../../shared/model/tasks.ts';
 import { originChat } from '../../shared/model/origin.ts';
+import { toMessage } from '../../shared/model/from-row.ts';
+import { FINISHED_SQL, onlyFinished } from '../../shared/text/chat-marks.ts';
 import type { OrgService, RuntimeServices } from '../contracts.ts';
 import { READS_WHOLE_PAST_SQL, readsWholePast, readsWholePastJson } from './history-seam.ts';
 import type { Db } from '../db/database.ts';
@@ -57,6 +59,16 @@ export function isCeo(db: Db, personId: string): boolean {
   }
 }
 
+/** F13: every other CEO who reads the chat without having to be in it (chatAccess): whoever writes there writes for them too. */
+export function ceosReading(db: Db, conversationId: string): string[] {
+  try {
+    const ids = db.all<{ id: string }>(`SELECT id FROM people WHERE id <> ? AND status <> 'revoked' AND json_extract(scopes, '$.role') = 'ceo'`, [HUMAN_ID]).map((row) => String(row.id));
+    return ids.length && companyChat(db, conversationId) ? ids : [];
+  } catch {
+    return []; // a database without the table
+  }
+}
+
 /** The owner is an active member of the chat (alias c). */
 const OWNER_IN = `EXISTS (SELECT 1 FROM members o WHERE o.conversation_id = c.id AND o.member_id = '${HUMAN_ID}' AND o.left_at IS NULL)`;
 
@@ -65,7 +77,7 @@ const OWNER_IN = `EXISTS (SELECT 1 FROM members o WHERE o.conversation_id = c.id
  * no CEO); no restricted meeting (only its members read it); not the owner's own (his marked default 1:1, or one he is in with
  * at most one other). A bridged outside contact ('ext:…') is the chat's channel, not a partner (chat/members-change.ts).
  */
-const COMPANY_CHAT = `json_extract(c.settings, '$.system') IS NULL AND COALESCE(json_extract(c.settings, '$.peopleChat'), 0) = 0 AND json_extract(c.settings, '$.meeting') IS NULL
+export const COMPANY_CHAT = `json_extract(c.settings, '$.system') IS NULL AND COALESCE(json_extract(c.settings, '$.peopleChat'), 0) = 0 AND json_extract(c.settings, '$.meeting') IS NULL
   AND NOT (${OWNER_IN} AND (COALESCE(json_extract(c.settings, '$.direct'), 0) = 1
     OR (SELECT COUNT(*) FROM members n WHERE n.conversation_id = c.id AND n.left_at IS NULL AND n.member_id NOT LIKE 'ext:%') <= 2))
   AND (${OWNER_IN} OR NOT EXISTS (SELECT 1 FROM members p WHERE p.conversation_id = c.id AND p.left_at IS NULL AND substr(p.member_id, 1, 4) = 'per_'
@@ -159,6 +171,15 @@ export function readableTasksSql(personId: string): { sql: string; params: strin
           ELSE NOT (t.assignee_kind = 'human' AND COALESCE(t.assignee_id, '${HUMAN_ID}') = '${HUMAN_ID}') END))`,
     params: [personId, personId, personId, personId, personId],
   };
+}
+
+/** A company chat may be readable even though its task is not. Never advertise that task or its title in a chat event. */
+export function roomForPerson(db: Db, personId: string, chat: ConversationSummary): ConversationSummary {
+  if (!chat.shared) return chat;
+  const { sql, params } = readableTasksSql(personId);
+  if (db.get(`SELECT 1 FROM tasks t WHERE t.id = ? AND ${sql}`, [chat.id, ...params])) return chat;
+  const { shared: _shared, displayTitle: _title, ...plain } = chat;
+  return plain;
 }
 
 /** The video a stored blob is the light copy of (media.preview_file_id), if it is one. */
@@ -273,11 +294,12 @@ export function maySeeSpace(person: Pick<Person, 'scopes'>, spaceId: string): bo
  * Unread for a person: visible, non-silent, finished messages after their cursor they did not write – and
  * how many of them are important (B-050 K4: the person's red badge), one query as MessageRepo.unreadCounts.
  */
-export function personUnreadCounts(db: Db, personId: string, conversationId: string, readSeq: number, from: number): { unread: number; important: number } {
-  const row = db.get<{ n: number; important: number | null }>(
-    `SELECT COUNT(*) AS n, SUM(CASE WHEN priority = 'important' THEN 1 ELSE 0 END) AS important FROM messages
-     WHERE conversation_id = ? AND seq > ? AND created_at >= ? AND silent = 0 AND state != 'streaming' AND author_id != ?`,
-    [conversationId, readSeq, from, personId],
+export function personUnreadCounts(db: Db, personId: string, conversationId: string, readSeq: number, from: number): { unread: number; important: number; finished?: true } {
+  const unread = `FROM messages WHERE conversation_id = ? AND seq > ? AND created_at >= ? AND silent = 0 AND state != 'streaming' AND author_id != ?`;
+  const params = [conversationId, readSeq, from, personId];
+  const row = db.get<{ n: number; important: number | null; marked: number | null }>(
+    `SELECT COUNT(*) AS n, SUM(CASE WHEN priority = 'important' AND NOT ${FINISHED_SQL} THEN 1 ELSE 0 END) AS important, MAX(${FINISHED_SQL}) AS marked ${unread}`, params,
   );
-  return { unread: Number(row?.n ?? 0), important: Number(row?.important ?? 0) };
+  const finished = Number(row?.marked ?? 0) === 1 && onlyFinished(db.all<Record<string, unknown>>(`SELECT * ${unread}`, params).map(toMessage));
+  return { unread: Number(row?.n ?? 0), important: Number(row?.important ?? 0), ...(finished ? { finished } : {}) };
 }

@@ -73,7 +73,8 @@ const write = async (env, more = {}, json = {}) => (await call(env, '/api/v1/wri
 const everything = (db) => db.raw.prepare("SELECT name FROM sqlite_master WHERE type = 'table'").all().map(({ name }) => JSON.stringify(db.raw.prepare(`SELECT * FROM "${name}"`).all())).join('\n');
 const count = (env, table) => env.SECRET.raw.prepare(`SELECT count(*) AS c FROM ${table}`).get().c;
 const ms = async (run) => { let best = Infinity; for (let i = 0; i < 8; i++) { const from = performance.now(); await run(); best = Math.min(best, performance.now() - from); } return best; };
-const CRAWLERS = [['HEAD', { method: 'HEAD' }], ['prefetch', { headers: { 'sec-purpose': 'prefetch' } }], ['Googlebot', { headers: { 'user-agent': 'Mozilla/5.0 (compatible; Googlebot/2.1; +http://www.google.com/bot.html)' } }]];
+const INDEXER = { headers: { 'user-agent': 'ExampleIndexer/2.0' } };
+const CRAWLERS = [['HEAD', { method: 'HEAD' }], ['prefetch', { headers: { 'sec-purpose': 'prefetch' } }], ['Googlebot', { headers: { 'user-agent': 'Mozilla/5.0 (compatible; Googlebot/2.1; +http://www.google.com/bot.html)' } }], ['indexer', INDEXER]];
 
 // 3
 test('the words of a search are kept nowhere', async () => {
@@ -201,3 +202,18 @@ test('an address with a login before a foreign place is left out in one piece', 
   assert.equal(out('see https://a:b@evil.example/x now'), 'see [an address, left out by GOTCHA] now');
 });
 
+
+test('indexers may read but do not act for a reader', async () => {
+  const env = await fakeEnv(), { number } = await write(env), path = '/do/' + number + '/like';
+  const reader = { ...net(2), headers: { 'user-agent': 'ChatGPT-User/1.0' } };
+  const confirmation = addressOf((await call(env, path, reader)).text, path + '/');
+  assert.ok(confirmation);
+  for (const ua of ['ExampleINDEXER/2.0', 'ExampleCrawler', 'ExampleSpider']) {
+    const scan = { ...net(2), headers: { 'user-agent': ua } };
+    assert.equal((await call(env, '/find/esbuild', scan)).status, 200);
+    assert.equal((await call(env, confirmation, scan)).status, 403);
+    assert.equal((await getText(env, number)).likes, 0);
+  }
+  assert.equal((await call(env, confirmation, reader)).status, 200);
+  assert.equal((await getText(env, number)).likes, 1);
+});

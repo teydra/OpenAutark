@@ -12,12 +12,12 @@
 
 import { realpath as realpathCb, watch as fsWatch } from 'node:fs';
 import { appendFile, chmod, copyFile, link, lstat, mkdir, open, opendir, readFile, readdir, rename, rm, rmdir, stat, statfs, unlink, utimes } from 'node:fs/promises';
-import type { Stats } from 'node:fs';
+import type { Dirent, Stats } from 'node:fs';
 import path from 'node:path';
 import { setTimeout as delay } from 'node:timers/promises';
 import { promisify } from 'node:util';
 import { MAX_FILES, hashFile, readPiece, writeWhole } from '../files/index.ts';
-import { MAX_REL, OWN, WHY, asidePath, overdue, sift, staysHere, travels, type Change, type Entry, type Kind, type Listing, type Put, type Root, type Source } from './source.ts';
+import { MAX_REL, OWN, WHY, asidePath, hidden, overdue, sift, staysHere, travels, under, type Change, type Entry, type Kind, type Listing, type Put, type Root, type Source, type Touched } from './source.ts';
 
 /** Room that stays free on the disk. */
 const SPARE = 256 * 1024 * 1024;
@@ -54,7 +54,9 @@ async function moveNew(from: string, to: string): Promise<void> {
 }
 
 /** Its list is always to be had: it travels nowhere. */
-interface DiskSource extends Source { list(): Promise<Listing> }
+interface DiskSource extends Source { list(only?: Touched): Promise<Listing> }
+
+interface Place { rel: string; dir: string; entries?: Dirent[] }
 
 export function diskSource(root: string, free = async (): Promise<number> => { const disk = await statfs(root); return disk.bavail * disk.bsize; }): DiskSource {
   const own = (...parts: string[]): string => path.join(root, OWN, ...parts);
@@ -62,8 +64,9 @@ export function diskSource(root: string, free = async (): Promise<number> => { c
 
   /** The name an entry of `dir` really has (an old Mac drive stores é as two characters). */
   async function named(dir: string, name: string): Promise<string> {
-    if (/^[\x20-\x7e]*$/.test(name) || await at(path.join(dir, name))) return name;
-    return (await readdir(dir).catch(() => [])).find((other) => nfc(other) === name) ?? name;
+    // Even ASCII K, ; and the grave accent have non-ASCII equivalents under NFC.
+    if ((/^[\x20-\x7e]*$/.test(name) && !/[K;\x60]/.test(name)) || await at(path.join(dir, name))) return name;
+    return (await readdir(dir)).find((other) => nfc(other) === name) ?? name;
   }
 
   /** Whether nothing in the root could travel; one that cannot be read is not called empty. */
@@ -74,14 +77,29 @@ export function diskSource(root: string, free = async (): Promise<number> => { c
     } catch { return false; }
   }
 
-  /** Where `rel` lies; undefined: a folder on the way is not there (`make`: it is made). */
-  async function spot(rel: string, make = false): Promise<string | undefined | { problem: string }> {
-    const parts = rel.split('/');
-    if (rel.length > MAX_REL) return { problem: WHY.long };
-    if (!travels(rel)) return { problem: WHY.name };
+  /** A missing watch event for an ancestor must never turn a clash into a deletion under its other spelling. */
+  async function clashes(dir: string, name: string, cache: Map<string, Set<string>>): Promise<boolean> {
+    let duplicates = cache.get(dir);
+    if (!duplicates) {
+      duplicates = new Set();
+      const names = new Set<string>();
+      for (const entry of await readdir(dir)) {
+        const key = nfc(entry).toLowerCase();
+        if (names.has(key)) duplicates.add(key);
+        names.add(key);
+      }
+      cache.set(dir, duplicates);
+    }
+    return duplicates.has(name.toLowerCase());
+  }
+
+  /** The real folder at `above` or undefined if missing. The caller has checked that its name may travel. */
+  async function folder(above: string, make: boolean, check?: Map<string, Set<string>>): Promise<string | undefined | { problem: string }> {
+    if (!above) return root;
     const top = await stat(root);
     let dir = root;
-    for (const name of parts.slice(0, -1)) {
+    for (const name of above.split('/')) {
+      if (check && await clashes(dir, name, check)) return { problem: WHY.clash };
       dir = path.join(dir, await named(dir, name));
       let info = await at(dir);
       if (!info && !make) return undefined;
@@ -90,8 +108,16 @@ export function diskSource(root: string, free = async (): Promise<number> => { c
       if (info.dev !== top.dev) return { problem: WHY.volume };
     }
     const real = nfc(path.relative(await realpath(root), await realpath(dir)).split(path.sep).join('/'));
-    if (real !== parts.slice(0, -1).join('/')) return { problem: WHY.clash };
-    return path.join(dir, await named(dir, parts.at(-1)!));
+    return real === above ? dir : { problem: WHY.clash };
+  }
+
+  /** Where `rel` lies; undefined: a folder on the way is not there (`make`: it is made). */
+  async function spot(rel: string, make = false): Promise<string | undefined | { problem: string }> {
+    if (rel.length > MAX_REL) return { problem: WHY.long };
+    if (!travels(rel)) return { problem: WHY.name };
+    const slash = rel.lastIndexOf('/');
+    const dir = await folder(rel.slice(0, Math.max(0, slash)), make);
+    return typeof dir === 'string' ? path.join(dir, await named(dir, rel.slice(slash + 1))) : dir;
   }
 
   /** How much of `sha` is here; a part that is also a placed file's second name is dropped, never written into. */
@@ -152,6 +178,96 @@ export function diskSource(root: string, free = async (): Promise<number> => { c
     }
   }
 
+  /** Read just the named groups first, then whole folders below them. The same rules apply to both kinds of look. */
+  async function gather(queue: Place[], out: Listing): Promise<Listing> {
+    const { dev } = await stat(root);
+    for (const { rel: above, dir, entries: some } of queue) {
+      // A partial look can have queued these names long before their turn.
+      if (out.at && above) {
+        const current = await folder(above, false);
+        if (typeof current !== 'string' || nfc(current) !== nfc(dir)) throw new Error('The folder changed while listing it.');
+      }
+      let entries = some;
+      if (!entries) {
+        try { entries = await readdir(dir, { withFileTypes: true }); } catch { out.unread.push(above); continue; }
+      }
+      await Promise.all(sift(above, entries.map((entry) => ({ name: entry.name, kind: kindOf(entry) })), out).map(async ({ rel, name }) => {
+        const file = path.join(dir, name);
+        try {
+          const info = await at(file);
+          if (!info) return; // gone since
+          if (info.isFile()) { out.files.set(rel, entryOf(info)); return; }
+          if (info.isDirectory() && info.dev === dev) { queue.push({ rel, dir: file }); return; }
+          if (info.isDirectory()) out.problems.set(rel, WHY.volume);
+        } catch { /* unread, like anything else here now */ }
+        out.unread.push(rel);
+      }));
+      if (out.files.size > MAX_FILES) throw new Error(`The folder holds more than ${MAX_FILES.toLocaleString('en')} files.`);
+    }
+    return out;
+  }
+
+  /** A name change can start or end a clash. Give sift the entire group, even on a case-sensitive disk. */
+  async function touched({ paths, before }: Touched): Promise<Listing | undefined> {
+    const out: Listing = { files: new Map(), unread: [], problems: new Map() };
+    const covered = new Set<string>();
+    const checked = new Map<string, Set<string>>();
+    const queue: Place[] = [];
+    const parents = new Map<string, { groups: Map<string, Dirent[]>; selected: Dirent[] }>();
+    const events = [...paths].map(([rel, named]) => ({ rel: nfc(rel), named, depth: rel.split('/').length }));
+    // Parent before child, then renames before changes so that a fast file check never hides a clash.
+    events.sort((a, b) => a.depth - b.depth || Number(b.named) - Number(a.named));
+    for (const { rel, named: renamed } of events) {
+      if (under(covered, rel) || (!renamed && before.problems.has(rel))) continue;
+      const slash = rel.lastIndexOf('/');
+      const above = rel.slice(0, Math.max(0, slash));
+      const name = rel.slice(slash + 1);
+      if (hidden(before, above) || rel.split('/').some(staysHere)) continue;
+      if (rel.startsWith('/') || under(before.files, above)) return undefined;
+      if (!name || name === '.' || name === '..' || (above && (!travels(above) || above.length > MAX_REL))) return undefined;
+      if (!renamed && rel.length <= MAX_REL && travels(name)) {
+        const dir = await folder(above, false);
+        if (typeof dir !== 'string') return undefined;
+        const info = await at(path.join(dir, await named(dir, name)));
+        const known = before.files.has(rel);
+        if (known && info?.isFile() && before.files.get(rel)!.stamp === entryOf(info).stamp) {
+          covered.add(rel);
+          out.files.set(rel, entryOf(info));
+          continue;
+        }
+        // Windows reports reading a folder as a change to it. Never walk that folder on a read.
+        if (!known && (!info || info.isDirectory())) continue;
+      }
+
+      const dir = await folder(above, false, checked);
+      if (dir === undefined) { covered.add(rel); continue; }
+      if (typeof dir !== 'string') return undefined;
+      let parent = parents.get(dir);
+      if (!parent) {
+        const groups = new Map<string, Dirent[]>();
+        for (const entry of await readdir(dir, { withFileTypes: true })) {
+          const key = nfc(entry.name).toLowerCase();
+          const group = groups.get(key);
+          if (group) group.push(entry); else groups.set(key, [entry]);
+        }
+        parent = { groups, selected: [] };
+        parents.set(dir, parent);
+        queue.push({ rel: above, dir, entries: parent.selected });
+      }
+      const entries = parent.groups.get(name.toLowerCase()) ?? [];
+      covered.add(rel);
+      if (entries.length) {
+        for (const entry of entries) {
+          covered.add(rel.slice(0, slash + 1) + nfc(entry.name));
+          parent.selected.push(entry);
+        }
+        parent.groups.delete(name.toLowerCase()); // one sift per group, even if both spellings were reported
+      }
+    }
+    out.at = [...covered];
+    return gather(queue, out);
+  }
+
   return {
     async mark() {
       const look = async (): Promise<Root | undefined> => {
@@ -170,27 +286,8 @@ export function diskSource(root: string, free = async (): Promise<number> => { c
       await mkdir(own('parts'), { recursive: true });
       await writeWhole(own('mark'), text);
     },
-    async list(): Promise<Listing> {
-      const out: Listing = { files: new Map(), unread: [], problems: new Map() };
-      const { dev } = await stat(root);
-      const queue = [{ rel: '', dir: root }];
-      for (const { rel: above, dir } of queue) {
-        let entries;
-        try { entries = await readdir(dir, { withFileTypes: true }); } catch { out.unread.push(above); continue; }
-        await Promise.all(sift(above, entries.map((entry) => ({ name: entry.name, kind: kindOf(entry) })), out).map(async ({ rel, name }) => {
-          const file = path.join(dir, name);
-          try {
-            const info = await at(file);
-            if (!info) return; // gone since
-            if (info.isFile()) { out.files.set(rel, entryOf(info)); return; }
-            if (info.isDirectory() && info.dev === dev) { queue.push({ rel, dir: file }); return; }
-            if (info.isDirectory()) out.problems.set(rel, WHY.volume);
-          } catch { /* unread, like anything else here now */ }
-          out.unread.push(rel);
-        }));
-        if (out.files.size > MAX_FILES) throw new Error(`The folder holds more than ${MAX_FILES.toLocaleString('en')} files.`);
-      }
-      return out;
+    async list(only) {
+      return (only && await touched(only)) ?? gather([{ rel: '', dir: root }], { files: new Map(), unread: [], problems: new Map() });
     },
     async hash(rel) {
       try {
@@ -252,7 +349,11 @@ export function diskSource(root: string, free = async (): Promise<number> => { c
     },
     watch(changed) {
       try {
-        const watcher = fsWatch(root, { recursive: true }, (_event, name) => { if (!name || String(name).split(path.sep)[0] !== OWN) changed(); });
+        const watcher = fsWatch(root, { recursive: true }, (event, name) => {
+          if (!name) { changed(); return; }
+          const names = nfc(String(name)).split(path.sep);
+          if (!names.some(staysHere)) changed(names.join('/'), event === 'rename');
+        });
         watcher.on('error', () => { watcher.close(); changed(); }); // the folder may have gone: the next look finds out
         return () => watcher.close();
       } catch { return () => {}; } // no watch on this system: the regular looks still find every change

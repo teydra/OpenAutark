@@ -14,8 +14,8 @@ import type { RuntimeServices } from '../contracts.ts';
 type S = Pick<RuntimeServices, 'chats' | 'decisions'> & NameDeps & Partial<Pick<RuntimeServices, 'log'>>;
 
 /** `people`: somebody else than the person and their agents is in it. */
-export interface CallTarget { id: string; name: string; label: string; room?: boolean; people?: true }
-export interface AutoPick { conversationId: string; name: string; why: string }
+export interface CallTarget { id: string; chatRef?: string; name: string; label: string; room?: boolean; people?: true }
+export interface AutoPick { conversationId: string; chatRef?: string; name: string; why: string }
 
 const PICK_TIMEOUT_MS = 8_000;
 const QUESTION = 'Which chat should this voice call go to?';
@@ -34,7 +34,7 @@ export function callTargets(s: S, chats: readonly ConversationSummary[], running
     const name = chat.displayTitle || displayTitle(chat, active, HUMAN_ID, nameOf) || chat.title || chat.id;
     const kind = running.has(chat.id) ? 'meeting running now' : room ? 'meeting room' : agents.length === 1 && active.length <= 2 ? '1:1' : 'group';
     const who = active.filter((member) => member.memberId !== HUMAN_ID).map((member) => nameOf(member.memberId) ?? member.memberId).join(', ');
-    out.push({ id: chat.id, name, label: `${out.length + 1}. ${name} (${kind}${who ? `: ${who}` : ''})`, ...(room ? { room } : {}), ...(active.some((member) => member.kind !== 'agent' && member.memberId !== HUMAN_ID) ? { people: true as const } : {}) });
+    out.push({ id: chat.id, ...(chat.chatRef !== undefined ? { chatRef: chat.chatRef } : {}), name, label: `${out.length + 1}. ${name} (${kind}${who ? `: ${who}` : ''})`, ...(room ? { room } : {}), ...(active.some((member) => member.kind !== 'agent' && member.memberId !== HUMAN_ID) ? { people: true as const } : {}) });
   }
   return out;
 }
@@ -77,6 +77,6 @@ export async function autoCall(s: S, words: string, chats: readonly Conversation
     }
   }
   if (!pick || here?.aborted) return undefined;
-  if (!pick.room) s.chats.send({ conversationId: pick.id, body: words, authorId: HUMAN_ID, authorKind: 'human', silent: true, meta: { via: 'phone' }, ...(readOn ? { readOn } : {}) });
-  return { conversationId: pick.id, name: pick.name, why };
+  if (!pick.room) s.chats.send({ conversationId: pick.id, ...(pick.chatRef ? { chatRef: pick.chatRef } : {}), body: words, authorId: HUMAN_ID, authorKind: 'human', silent: true, meta: { via: 'phone' }, ...(readOn ? { readOn } : {}) });
+  return { conversationId: pick.id, ...(pick.chatRef !== undefined ? { chatRef: pick.chatRef } : {}), name: pick.name, why };
 }

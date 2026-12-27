@@ -11,6 +11,7 @@ import { COMMANDS, type Command, type Ctx, type Out } from './commands.ts';
 import { PRODUCT_NAME, discover, type DiscoverEnv } from './discover.ts';
 import { CliError, EXIT, asCliError, exitCodeOf } from './errors.ts';
 import { terminalJson, terminalText } from './format.ts';
+import { refuseOtherCompany } from './other-company.ts';
 
 export interface CliIo {
   stdout(text: string): void;
@@ -114,6 +115,11 @@ export async function runCli(argv: readonly string[], io: CliIo): Promise<number
   }
   if (typeof prepared === 'number') return prepared;
   const { parsed, command, limitMs } = prepared;
+  try {
+    await refuseOtherCompany(text(parsed, 'data'), io, limitMs); // before anything in that folder is read
+  } catch (error) {
+    return fail(asCliError(error));
+  }
   const found = discover({ data: text(parsed, 'data') }, io.env);
   if (!found.ok) return fail(new CliError('unreachable', found.message));
   const { endpoint } = found;

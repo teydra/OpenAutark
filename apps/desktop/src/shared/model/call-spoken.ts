@@ -8,10 +8,10 @@ export const END_WORD = 'mission complete';
 
 /** Where words go that are no call: a chat (an agent, a group) or an open task. `people`: somebody else than the person and
  * their agents is in it, so a locked phone, which anyone may be talking to, does not send there (another CEO: tasks/thread.ts othersRead). */
-export interface SpokenTo { kind: 'chat' | 'task'; id: string; name: string; people?: true }
+export interface SpokenTo { kind: 'chat' | 'task'; id: string; name: string; chatRef?: string; taskCreatedAt?: number; people?: true }
 /** A question back: which of these to call, join or tell (none: nobody was named). `text`: the words it is about, which the
- * phone gives back with the answer. */
-export interface SpokenAsk { action: 'call' | 'join' | 'tell'; among: string[]; text?: string }
+ * phone gives back with the answer. `chatRefs` and `names`: identities and exact labels offered, one per entry of `among`, in the same order. */
+export interface SpokenAsk { action: 'call' | 'join' | 'tell'; among: string[]; chatRefs?: string[]; names?: string[]; text?: string }
 /** `more`: nothing sure yet, go on listening; `request`: the person is quiet and it is no call – for the agents, once the
  * person says so; `send`: the end word was said; `note`: something to note, to do or to pass on that needs no end word, sent like
  * `send` once the person stays quiet. `to` and `at` (epoch ms, a reminder's moment) come only to a phone that said `places`;
@@ -23,8 +23,8 @@ export interface SpokenAsk { action: 'call' | 'join' | 'tell'; among: string[]; 
  * not go by themselves, they wait for the person.
  * `byModel`: the answer to a question back may say more than whom, so the waiting draft keeps its words. */
 export type SpokenCommand =
-  | { kind: 'call' | 'join'; conversationId: string; name: string; text?: string; byModel?: true }
-  | { kind: 'ask'; action: SpokenAsk['action']; among: { conversationId: string; name: string }[]; text?: string; byModel?: true }
+  | { kind: 'call' | 'join'; conversationId: string; chatRef?: string; name: string; text?: string; byModel?: true }
+  | { kind: 'ask'; action: SpokenAsk['action']; among: { conversationId: string; name: string; chatRef?: string }[]; text?: string; byModel?: true }
   | { kind: 'send' | 'note' | 'request'; text: string; tasks?: true; to?: SpokenTo; at?: number; done?: boolean; hold?: true; byModel?: true }
   | { kind: 'stop'; text?: string }
   | { kind: 'more'; done?: false }

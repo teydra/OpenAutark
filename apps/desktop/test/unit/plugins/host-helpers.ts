@@ -5,7 +5,7 @@
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import type { TestContext } from 'node:test';
-import { PluginProcess, type PluginRunState, type PluginTimes } from '../../../src/runtime/plugins/host/process.ts';
+import { PluginProcess, type PluginProcessDeps, type PluginRunState, type PluginTimes } from '../../../src/runtime/plugins/host/process.ts';
 import { register as pluginCalls } from '../../../src/runtime/rpc/handlers/plugins.ts';
 import { OwnEvents } from '../../../src/runtime/rpc/own-events.ts';
 import type { ClientScope } from '../../../src/shared/api/protocol.ts';
@@ -25,7 +25,7 @@ export interface Running {
 }
 
 /** One plugin with these files; nothing runs before start() or ask(). */
-export function plugin(t: TestContext, files: Record<string, string>, times: Partial<PluginTimes> = {}, id = 'my dice'): Running {
+export function plugin(t: TestContext, files: Record<string, string>, times: Partial<PluginTimes> = {}, id = 'my dice', more: Partial<PluginProcessDeps> = {}): Running {
   const table = s1Table();
   pluginCalls(table);
   const fixture = rpcFixture({ table });
@@ -38,7 +38,7 @@ export function plugin(t: TestContext, files: Record<string, string>, times: Par
   const states: PluginRunState[] = [];
   const scopes: ClientScope[] = [];
   const made: PluginProcess[] = [];
-  const make = (): PluginProcess => made[made.push(new PluginProcess({ id, dir, file: 'plugin.js' in files ? 'plugin.js' : 'plugin.ts' }, {
+  const make = (): PluginProcess => made[made.push(new PluginProcess({ id, dir, data: path.join(fixture.paths.data, 'plugin-data', id), file: 'plugin.js' in files ? 'plugin.js' : 'plugin.ts' }, {
     supervisor: new Supervisor(),
     attach: (connection, scope) => { scopes.push(scope); return fixture.server.attach(connection, scope); },
     bus: fixture.bus,
@@ -46,6 +46,7 @@ export function plugin(t: TestContext, files: Record<string, string>, times: Par
     logDir: path.join(fixture.paths.logs, 'plugins'),
     onChange: (state) => states.push(state),
     times,
+    ...more,
     ...(process.env.PLUGIN_HOST_FILE ? { program: process.env.PLUGIN_HOST_FILE } : {}), // to try the built app/plugin-host.mjs
   })) - 1];
   const one = make();

@@ -6,7 +6,7 @@ import type { Attachment } from '../../shared/model/chat.ts';
 import type { ChatTarget } from './chat-target.ts';
 import { forgetUpload } from './chunk-upload.ts';
 import { localAuthor } from './draft-author.ts';
-import { MAX_FILE_BYTES, tooLargeToSend, UploadRefused, toAttachment, uploadBlob, uploadMedia, uploadRef } from './files.ts';
+import { maxFileBytes, tooLargeToSend, UploadRefused, toAttachment, uploadBlob, uploadMedia, uploadRef } from './files.ts';
 import { forgetPicked, isLocalFile, keepPicked, ownPick, pickedScope, readPicked, savedPicked, unreadPicked } from './local-file-store.ts';
 import { isPersonSession } from './people.ts';
 import { rpc, RpcError } from './rpc.ts';
@@ -19,7 +19,7 @@ export { isLocalFile, localFileBlob } from './local-file-store.ts';
 export function stageFile(file: File, options: { conversationId?: string; chatRef?: string; media?: boolean } = {}): Attachment {
   const { conversationId, chatRef } = options;
   const media = !!(conversationId && options.media && /^(audio|video)\//.test(file.type));
-  if (file.size > MAX_FILE_BYTES) throw new UploadRefused(tooLargeToSend(file.name));
+  if (file.size > maxFileBytes()) throw new UploadRefused(tooLargeToSend(file.name));
   if (iosStoreTextOnly() && isAudioUpload(file.type, file.name)) throw new UploadRefused('Audio uploads are unavailable in this app.');
   const fileId = keepPicked({ blob: file, name: file.name, conversationId, chatRef, media });
   return { fileId, name: file.name, mime: file.type || 'application/octet-stream', size: file.size };

@@ -8,17 +8,23 @@
 // Owns: the table and its triggers. Never: sends, applies or decides access.
 
 import { createHash, randomUUID } from 'node:crypto';
+import { movedSources, stampMover } from '../../../shared/stamp.ts';
 import type { Db } from '../../db/database.ts';
 import { KvRepo } from '../../store/kv.ts';
 import type { Kind } from './kinds/kind.ts';
+import { waitsRenamed } from './read-marks.ts';
 import { markEarlier } from './agent-setup.ts';
 import { TABLES } from './tables.ts';
+
+/** Only PCs that exchange lists again before taking renamed rows get this suffix (serve.ts). */
+export const moveOf = (epoch: string): string | undefined => epoch.split('.moved.')[1];
 
 export interface Entry { kind: string; id: string; seq: number; l: number; at: number; by: string; gone: boolean; h: string }
 export interface Version { l: number; at: number; by: string; gone?: boolean; h?: string }
 
-interface Row { kind: string; id: string; seq: number; l: number; at: number; by: string; gone: number; h: string }
-const entry = (row: Row): Entry => ({ kind: row.kind, id: row.id, seq: Number(row.seq), l: Number(row.l), at: Number(row.at), by: row.by, gone: Boolean(row.gone), h: row.h });
+export interface FeedRow { kind: string; id: string; seq: number; l: number; at: number; by: string; gone: number; h: string }
+type Row = FeedRow;
+export const entry = (row: Row): Entry => ({ kind: row.kind, id: row.id, seq: Number(row.seq), l: Number(row.l), at: Number(row.at), by: row.by, gone: Boolean(row.gone), h: row.h });
 
 /** A stable hash of a JSON value (object keys sorted) – what tells a real change from an event that changed nothing. */
 export function hashOf(value: unknown): string {
@@ -52,6 +58,8 @@ const hereOnly = (kind: string, key: string) => `UPDATE feed SET gone = 0, l = 0
 export class Feed {
   private readonly db: Db;
   private readonly now: () => number;
+  /** How often ids moved: an answer asked for before that names what has another id here by now (pull.ts). */
+  moves = 0;
 
   constructor(db: Db, now: () => number) {
     this.db = db;
@@ -116,6 +124,11 @@ export class Feed {
     return Number(this.db.get<{ n: number }>(`SELECT COUNT(*) AS n FROM feed WHERE seq > ? ${skipFolders ? OUTSIDE_FOLDERS : ''}`, [seq])?.n ?? 0);
   }
 
+  /** Whether more than `n` lines follow position `seq`. */
+  more(seq: number, n: number): boolean {
+    return this.db.get('SELECT 1 FROM feed WHERE seq > ? LIMIT 1 OFFSET ?', [seq, n]) !== undefined;
+  }
+
   /** Writes the line of (kind, id) as given, at the end of the list. */
   put(kind: string, id: string, version: Version): void {
     this.db.run(
@@ -165,7 +178,7 @@ export class Feed {
   }
 
   /**
-   * Another PC's version `l` of the plan `id`, which stays as it is here: nothing is sent, but the next change made here goes above it.
+   * Another PC's version `l` of the plan `id` (or of a chat's read marks), which stays as it is here: nothing is sent, but the next change made here goes above it.
    * Kept as a line of its own below place 0, before every position, so no other device is ever told of it. Also when this list is
    * further already: a change of that plan from another PC of this person may still be behind `l` (apply.ts).
    */
@@ -179,6 +192,21 @@ export class Feed {
     return this.get('clock', id)?.l ?? 0;
   }
 
+  /**
+   * Sends the lines of a chat's messages again (same version), in their order. Also for a chat that gets a later time (tables.ts):
+   * it stands where a round through the chats (chats-first.ts) may have passed already, and the ordinary run leaves its lines
+   * to that round; at the end of the list they are sent whatever the round has seen.
+   */
+  bumpChat(chat: string): void {
+    this.db.run(
+      `UPDATE feed SET seq = n.s FROM (
+         SELECT f.id, (SELECT MAX(seq) FROM feed) + ROW_NUMBER() OVER (ORDER BY f.seq) AS s
+           FROM messages m JOIN feed f ON f.kind = 'messages' AND f.id = m.id WHERE m.conversation_id = ?
+       ) n WHERE feed.kind = 'messages' AND feed.id = n.id`,
+      [chat],
+    );
+  }
+
   /** The id of this list: a device that holds a position in another one starts from zero. */
   epoch(): string {
     const kv = new KvRepo(this.db);
@@ -187,9 +215,30 @@ export class Feed {
     return epoch;
   }
 
-  /** Ids that moved to new numbers (runtime/numbers): their lines keep their place under the new id. */
+  /**
+   * What a PC's list id ends in once lines took new ids here (serve.ts). A line that PC waits to ask for again is named by
+   * its old id (position.ts), and a renamed line keeps its place: only a read from the start still brings it. Not for a
+   * phone, which keeps its rows by id and would show a renamed one twice.
+   */
+  movedMark(): string {
+    const mark = new KvRepo(this.db).get<string>('sync.feed', 'moved');
+    return mark ? `.moved.${mark}` : '';
+  }
+
+  /**
+   * Ids that moved to new numbers (runtime/numbers onMoved). Their lines have the new id already, at their place: the rewrite
+   * goes through this table too (restamp.ts). A read mark that waits for its message waits on (read-marks.ts). A chat made at
+   * the very time of another one can stand on the other side of it by now, where a round through the chats (chats-first.ts)
+   * has passed already: its lines go out at the end of the list (bumpChat).
+   */
   renamed(ids: ReadonlyArray<readonly [string, string]>): void {
-    for (const [from, to] of ids) this.db.run("UPDATE OR REPLACE feed SET id = ? WHERE id = ? AND kind NOT IN ('users', 'devices')", [to, from]);
+    this.moves++; // also when nothing here stands under an old id yet: an answer on its way can still name one
+    if (!ids.length) return;
+    new KvRepo(this.db).set('sync.feed', 'moved', randomUUID(), this.now()); // also distinct after restoring a backup
+    waitsRenamed(this.db, stampMover(movedSources(ids))); // by the numbers: the line a mark waits for is no row here, so `ids` does not name it
+    const arrived = new Set(ids.map(([, to]) => to));
+    const twins = this.db.all<{ id: string }>('SELECT id FROM conversations WHERE created_at IN (SELECT created_at FROM conversations GROUP BY created_at HAVING COUNT(*) > 1)');
+    for (const { id } of twins) if (arrived.has(id)) this.bumpChat(id);
   }
 
   /**
@@ -204,6 +253,24 @@ export class Feed {
       names.push(name);
     };
     const changed = (columns: readonly string[]) => columns.map((column) => `OLD."${column}" IS NOT NEW."${column}"`).join(' OR ');
+    // A removal carries no row. Keep the identity in its feed line (note preserves h), also for
+    // cascades: by the time a child goes, the parent row has already gone but its line is still here.
+    // A task and its room can arrive or leave in either order. Only the gap needs a separate mark.
+    trigger('feed_room_waits', 'BEFORE DELETE ON main.tasks',
+      `INSERT OR REPLACE INTO kv (ns, key, value, updated_at)
+       SELECT 'sync.room', chat_ref, OLD.created_at, feed_now() FROM conversations WHERE id = OLD.id;`);
+    trigger('feed_task_here', 'AFTER INSERT ON main.tasks',
+      "DELETE FROM kv WHERE ns = 'sync.room' AND key = (SELECT chat_ref FROM conversations WHERE id = NEW.id);");
+    trigger('feed_room_changed', 'AFTER UPDATE OF chat_ref ON main.conversations WHEN OLD.chat_ref <> NEW.chat_ref',
+      "DELETE FROM kv WHERE ns = 'sync.room' AND key = OLD.chat_ref;");
+    // A standalone child removal needs the same proof as a cascade, even if the other PC
+    // has since adopted a different opening of this task.
+    const identity = (row: 'OLD' | 'c') => `'chat:' || ${row}.created_at || ':' || ${row}.chat_ref || COALESCE(
+      (SELECT ':' || created_at FROM tasks WHERE id = ${row}.id),
+      (SELECT ':' || value FROM kv WHERE ns = 'sync.room' AND key = ${row}.chat_ref), '')`;
+    trigger('feed_chat_removal', 'BEFORE DELETE ON main.conversations',
+      `UPDATE feed SET h = ${identity('OLD')} WHERE kind = 'conversations' AND id = OLD.id;
+       DELETE FROM kv WHERE ns = 'sync.room' AND key = OLD.chat_ref;`);
     for (const table of TABLES) {
       const key = table.key ?? 'id';
       const all = this.db.all<{ name: string }>(`PRAGMA table_info(${table.name})`).map((column) => column.name);
@@ -211,7 +278,13 @@ export class Feed {
       const columns = all.filter((column) => !skipped.has(column));
       trigger(`feed_ins_${table.name}`, `AFTER INSERT ON main.${table.name}`, note(table.name, `NEW.${key}`, 0));
       if (columns.length) trigger(`feed_upd_${table.name}`, `AFTER UPDATE OF ${columns.map((column) => `"${column}"`).join(', ')} ON main.${table.name} WHEN ${changed(columns)}`, note(table.name, `NEW.${key}`, 0));
-      trigger(`feed_del_${table.name}`, `AFTER DELETE ON main.${table.name}`, table.dropsHere ? hereOnly(`'${table.name}'`, `OLD.${key}`) : note(table.name, `OLD.${key}`, 1));
+      const removed = table.dropsHere ? hereOnly(`'${table.name}'`, `OLD.${key}`) : note(table.name, `OLD.${key}`, 1);
+      const chatMark = table.name === 'messages' || table.name === 'chat_notes'
+        ? `UPDATE feed SET h = COALESCE(
+             (SELECT ${identity('c')} FROM conversations c WHERE c.id = OLD.conversation_id),
+             (SELECT h FROM feed WHERE kind = 'conversations' AND id = OLD.conversation_id AND h GLOB 'chat:*'), '')
+           WHERE kind = '${table.name}' AND id = OLD.${key};` : '';
+      trigger(`feed_del_${table.name}`, `AFTER DELETE ON main.${table.name}`, removed + chatMark);
       // Rows written before (the first start, a repair by hand): the time the row itself says, so the newer side wins.
       const at = all.includes('updated_at') ? 'COALESCE(t.updated_at, 0)' : all.includes('created_at') ? 'COALESCE(t.created_at, 0)' : '0';
       this.db.run(

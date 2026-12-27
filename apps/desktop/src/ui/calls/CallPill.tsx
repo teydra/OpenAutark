@@ -12,7 +12,7 @@ import { isRoom, openMeeting } from '../meeting/open-meeting.ts';
 import { callMuted, setCallMuted } from '../chat/call/mute.ts';
 import { Icon } from '../lib/ui.tsx';
 import { answerIncoming, callable, hangUp, inCallHere } from '../chat/call/CallHeader.tsx';
-import { answerRequest, callLink, callRequest, navigate, route, type AnswerRequest } from '../lib/router.ts';
+import { answerRequest, callLink, callRequest, navigate, route, type AnswerRequest, type CallRequest } from '../lib/router.ts';
 import { voiceSessions } from '../lib/shell-state.ts';
 import { realtimeChat } from '../chat/call/realtime-call.ts';
 import { callShare } from '../chat/call/call-view.ts';
@@ -84,22 +84,23 @@ export function takeAnswer(ask: AnswerRequest): void {
 }
 
 /**
- * The address ?call=1 (lib/router.ts) opened this chat. Its call starts when the Android app opened it itself, and only while the
+ * The address ?call=1 or ?spoken=<chatRef> (lib/router.ts) opened this chat. Its call starts when the Android app opened it itself, and only while the
  * chat is still the one shown and nothing ended it (callLink is cleared then). A page that has only just started waits for the chat
  * and for what this phone may do: the chat's call cell drops a call that may not start (7.1.28). Nothing starts once the bubble gave up.
  */
-export async function takeCallLink(chatId: string): Promise<void> {
-  const left = await openedCallLeft(chatId);
+export async function takeCallLink(link: CallRequest): Promise<void> {
+  const { conversationId: chatId, chatRef } = link;
+  const left = await openedCallLeft(chatId, undefined, undefined, chatRef);
   const ready = () => {
     const at = route.value;
-    if (callLink.value !== chatId || at.view !== 'chat' || at.id !== chatId) return false;
+    if (callLink.value !== link || at.view !== 'chat' || at.id !== chatId) return false;
     const chat = conversationMap.value.get(chatId);
     return (!!chat && callable(chat)) || undefined;
   };
   const start = left > 0 && await settled(ready, left);
-  if (callLink.peek() !== chatId) return;
+  if (callLink.peek() !== link) return;
   callLink.value = null;
-  if (start) callRequest.value = chatId;
+  if (start) callRequest.value = link;
 }
 
 /** The pill's row under the phone's top row while the call screen is shrunk (MobileShell.tsx places it). */

@@ -10,6 +10,7 @@ import { compact, nul } from '../store/rows.ts';
 import type { Conversation, Member } from '../../shared/model/chat.ts';
 import { chatRefOf } from '../../shared/model/chat-ref.ts';
 import { toConversation, toMember } from '../../shared/model/from-row.ts';
+import { sharedSql } from './shared-rooms.ts';
 
 type Row = Record<string, unknown>;
 
@@ -29,8 +30,8 @@ export class ConversationRepo {
   }
 
   /**
-   * The reference of the chat that began at `createdAt` under number `id`: every PC derives the same one, also when it
-   * updates later (shared/model/chat-ref.ts).
+   * A chat from before references: derive the same one as migration 159 on the other PCs.
+   * New chats carry their own reference from creation (create.ts).
    */
   refFor(id: string, createdAt: number): string {
     const ref = chatRefOf(id, createdAt);
@@ -207,15 +208,17 @@ export class ConversationRepo {
   }
 
   /**
-   * B-078: a read cursor from another PC – onto that message's seq here, never back; 'missing' when the message is not here.
-   * `on`: where the person read, as that PC says it (`readOn`, the device already this PC's row id).
+   * B-078: a read cursor from another PC – onto that message's seq here, never back; 'missing' when the message is not here,
+   * 'ahead' when a later line is read here. `on`: where the person read, as that PC says it (`readOn`, the device already this PC's row id).
+   * `before`: a line here that PC did not know; the cursor stops before it.
    */
-  takeRead(conversationId: string, memberId: string, messageId: string, on?: readonly unknown[]): 'moved' | 'kept' | 'missing' {
+  takeRead(conversationId: string, memberId: string, messageId: string, on?: readonly unknown[], before?: number): 'moved' | 'kept' | 'ahead' | 'missing' {
     const seq = this.seqOf(conversationId, messageId);
     if (seq === undefined) return 'missing';
-    const moved = this.advanceRead(conversationId, memberId, seq);
+    const moved = this.advanceRead(conversationId, memberId, before === undefined ? seq : Math.min(seq, before - 1));
     this.takeOn(conversationId, memberId, on);
-    return moved ? 'moved' : 'kept';
+    if (moved) return 'moved';
+    return this.db.get('SELECT 1 FROM members m JOIN messages x ON x.conversation_id = m.conversation_id AND x.seq > ? AND x.seq <= m.read_seq WHERE m.conversation_id = ? AND m.member_id = ?', [seq, conversationId, memberId]) ? 'ahead' : 'kept';
   }
 
   /** Moves the cursor onto `seq` only when the member had seen everything before it. */
@@ -261,12 +264,13 @@ export class ConversationRepo {
     );
   }
 
-  /** Which of `ids` are tasks' rooms: a task has that id (rebuild tasks P1 – never the id's form). */
-  taskRooms(ids: string[]): Set<string> {
-    const out = new Set<string>();
+  /** Which of `ids` are tasks' rooms, as their summary says it: a task has that id (rebuild tasks P1 – never the id's form); `shared`: two or more agents write in it (chat/shared-rooms.ts) – then with the task's title, as a window lists it and may hold no copy of an older task. */
+  taskRooms(ids: string[]): Map<string, { task: true; shared?: true; displayTitle?: string }> {
+    const out = new Map<string, { task: true; shared?: true; displayTitle?: string }>();
     for (let i = 0; i < ids.length; i += 500) {
       const chunk = ids.slice(i, i + 500);
-      for (const row of this.db.all<Row>(`SELECT id FROM tasks WHERE id IN (${chunk.map(() => '?').join(',')})`, chunk)) out.add(String(row.id));
+      const rows = this.db.all<Row>(`SELECT t.id, t.title, ${sharedSql('t.id')} AS shared FROM tasks t WHERE t.id IN (${chunk.map(() => '?').join(',')})`, chunk);
+      for (const row of rows) out.set(String(row.id), row.shared ? { task: true, shared: true, displayTitle: String(row.title) } : { task: true });
     }
     return out;
   }
