@@ -318,8 +318,7 @@ export async function doSpoken(words: string, deps: { rpc: FloatDeps['rpc']; bar
     await deps.bar.act({ act: 'close' });
   } else if (command?.kind === 'ask') {
     // While a question is open, words that are not just a name may be a new message, which must not get lost.
-    const longest = command.among.reduce((a, one) => (one.name.length > a.length ? one.name : a), '');
-    const other = about && (!command.among.some((one) => deps.asked!.among.includes(one.conversationId)) || beyond(words, longest));
+    const other = about && (!command.among.some((one) => deps.asked!.among.includes(one.conversationId)) || command.byModel);
     const message = other ? words : fresh(command.text);
     if (message) await draft(message); // the message waits while he says whom
     await deps.bar.act({ act: 'open' });
@@ -327,7 +326,7 @@ export async function doSpoken(words: string, deps: { rpc: FloatDeps['rpc']; bar
     return { action: command.action, among: command.among.map((one) => one.conversationId), ...(command.text ? { text: command.text } : {}) };
   } else if (command?.kind === 'send' && command.to && about && command.text === about && answers(words, command.to, deps.asked!)) {
     // The answer to "Which one?": the waiting words are for this one. What was said beside the name stays too.
-    await draft(beyond(words, command.to.name) ? `@${command.to.name} ${words}` : `@${command.to.name}`);
+    await draft(command.byModel ? `@${command.to.name} ${words}` : `@${command.to.name}`);
   } else if (toTasks(command)) {
     const said = toTasks(command)!.text;
     const whole = [deps.bar.view().text.trim(), said].filter(Boolean).join(' ');

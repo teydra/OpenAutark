@@ -20,11 +20,12 @@ export interface SpokenAsk { action: 'call' | 'join' | 'tell'; among: string[]; 
  * `done` on a `note` or `more`: whether the person has said all of it; absent when nobody could say. A longer request stays `more` until the
  * end word, and with `done: true` it brings what a `send` would, so the phone can let it go after a short quiet.
  * `hold` comes on what could go out (`send`, `note`, a `more` that is done), and only to a phone that said `locked`: these words do
- * not go by themselves, they wait for the person. */
+ * not go by themselves, they wait for the person.
+ * `byModel`: the answer to a question back was picked by the model, so the words may say more than whom. */
 export type SpokenCommand =
   | { kind: 'call' | 'join'; conversationId: string; name: string; text?: string }
-  | { kind: 'ask'; action: SpokenAsk['action']; among: { conversationId: string; name: string }[]; text?: string }
-  | { kind: 'send' | 'note' | 'request'; text: string; tasks?: true; to?: SpokenTo; at?: number; done?: boolean; hold?: true }
+  | { kind: 'ask'; action: SpokenAsk['action']; among: { conversationId: string; name: string }[]; text?: string; byModel?: true }
+  | { kind: 'send' | 'note' | 'request'; text: string; tasks?: true; to?: SpokenTo; at?: number; done?: boolean; hold?: true; byModel?: true }
   | { kind: 'stop'; text?: string }
   | { kind: 'more'; done?: false }
   | { kind: 'more'; done: true; text: string; to?: SpokenTo; at?: number; hold?: true };

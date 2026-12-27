@@ -147,7 +147,8 @@ test('an answer that wants somebody else is a call to them, or a meeting when it
   assert.deepEqual(await read({ words: 'Nein, Blue Room', asked: { action: 'call', among: ['c-thomas'] } }), { kind: 'join', conversationId: 'c-blue', name: 'Blue room' });
   const tell = { action: 'tell' as const, among: ['c-meyer', 'c-maier'], text: 'Tell Anna the train is late' };
   assert.deepEqual(await read({ words: 'No, call Thomas instead', final: true, asked: tell }, says('call', 'Thomas')), { kind: 'call', ...thomas, text: tell.text }, 'the phone keeps the message as a draft');
-  assert.deepEqual(await read({ words: 'the one who does the taxes', final: true, asked: tell }, says('tell', 'Anna Meyer')), { kind: 'send', text: tell.text, to: { kind: 'chat', id: 'c-meyer', name: 'Anna Meyer' } });
+  assert.deepEqual(await read({ words: 'the one who does the taxes', final: true, asked: tell }, says('tell', 'Anna Meyer')), { kind: 'send', text: tell.text, to: { kind: 'chat', id: 'c-meyer', name: 'Anna Meyer' }, byModel: true }, 'the model picked: more may have been said');
+  assert.deepEqual(await read({ words: 'the second one', final: true, asked: tell }), { kind: 'send', text: tell.text, to: { kind: 'chat', id: 'c-maier', name: 'Anna Maier' } }, 'only whom was said');
 });
 
 test('"Send it to Thomas or Hanna?" – "call him" posts nothing, and a name two of them have rings nobody', async () => {

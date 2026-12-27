@@ -212,12 +212,14 @@ test('a new message while a question is open is not the answer: its words are ke
 });
 
 test('words said beside a name while a question is open stay in the draft', async () => {
-  const again = await spoken('tell Sam I am late', { kind: 'ask', action: 'tell', text: 'the offer is ready', among: AMONG }, { draft: ASKED.text, asked: ASKED });
+  const again = await spoken('tell Sam I am late', { kind: 'ask', action: 'tell', text: 'the offer is ready', among: AMONG, byModel: true }, { draft: ASKED.text, asked: ASKED });
   assert.equal(again.text, 'the offer is ready tell Sam I am late');
   const short = await spoken('Sam', { kind: 'ask', action: 'tell', text: 'the offer is ready', among: AMONG }, { draft: ASKED.text, asked: ASKED });
   assert.equal(short.text, 'the offer is ready');
-  const beside = await spoken('Sam B I am late', { kind: 'send', text: 'the offer is ready', to: chat('b', 'Sam B') }, { draft: ASKED.text, asked: ASKED });
-  assert.equal(beside.text, 'the offer is ready @Sam B Sam B I am late');
+  const beside = await spoken('Sam B tomorrow', { kind: 'send', text: 'the offer is ready', to: chat('b', 'Sam B'), byModel: true }, { draft: ASKED.text, asked: ASKED });
+  assert.equal(beside.text, 'the offer is ready @Sam B Sam B tomorrow');
+  const place = await spoken('the second one', { kind: 'send', text: 'the offer is ready', to: chat('c', 'Clara') }, { draft: ASKED.text, asked: { ...ASKED, among: ['a', 'c'] } });
+  assert.equal(place.text, 'the offer is ready @Clara'); // an answer picked without the model holds no message
 });
 
 test('a voice send with the details open takes no screenshot along', async () => {

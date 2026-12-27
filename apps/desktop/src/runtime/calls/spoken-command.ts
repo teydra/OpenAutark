@@ -102,8 +102,7 @@ const ask = (action: SpokenAsk['action'], targets: readonly Pick<CallTarget, 'id
 const toOf = ({ kind, id, name, people }: Pick<SpokenPlace, 'kind' | 'id' | 'name' | 'people'>): SpokenTo => ({ kind, id, name, ...(people ? { people } : {}) });
 /** An answer to a question back: which one, yes, no, and the words around them that say nothing of their own. */
 const YES = /^(ja|jo|jep|jup|jawohl|gerne?|naturlich|yes|yeah|yep|yup|genau|richtig|right|correct|sure|absolutely|definitely|ok|okay|oui|si|certo|sim|tak|evet)$/; // no "klar" and no "claro": Clara is heard so
-/** After "Call whom?" these are a wish of their own. */
-const OWN: ReadonlySet<SpokenReading['want']> = new Set(['tell', 'add', 'task', 'note', 'end']);
+const OWN: ReadonlySet<SpokenReading['want']> = new Set(['tell', 'add', 'task', 'note', 'end']); // after "Call whom?" these are a wish of their own
 const clipped = (words: string, most = START_CHARS + END_CHARS): string => (words.length <= most ? words : `${words.slice(0, START_CHARS)} … ${words.slice(-END_CHARS)}`);
 
 /** A task with everybody who reads its room: not only who it is for. What cannot be looked up counts as read by others, so a locked phone does not write there. Undefined: the task went while the model read, so its words go without a place, to the team's router. */
@@ -411,6 +410,7 @@ async function answered(input: SpokenInput, asked: SpokenAsk, all: readonly Call
   const among = asked.among.map((id) => all.find((target) => target.id === id)).filter((target) => target !== undefined);
   const kindOf = (target: CallTarget) => (action !== 'tell' && among.includes(target) ? action : target.room || running.has(target.id) ? 'join' : 'call');
   const done = (target: CallTarget): SpokenCommand => (action === 'tell' ? { kind: 'send', text: about, to: toOf({ ...target, kind: 'chat' }) } : act(kindOf(target), target, about));
+  const byModel = (command: SpokenCommand): SpokenCommand => (about && (command.kind === 'send' || command.kind === 'ask') ? { ...command, byModel: true } : command); // the words may say more than whom: waiting words keep them
   const said = plain(input.words);
   const wordsOf = (hits: ReturnType<typeof heardNames>) => hits.flatMap((hit) => said.slice(hit.from, hit.from + hit.count));
   /** Nothing was said but `these` and the words around an answer. A no turns down what was asked, so with one of those it is the model's to read – and so is "call Thomas" where a message was asked about: it would be posted. */
@@ -440,9 +440,9 @@ async function answered(input: SpokenInput, asked: SpokenAsk, all: readonly Call
     const others = !target ? [] : !among.includes(target) ? alike(target, all, said) : still.length > 1 || (still.length && !said.some((word) => word === 'not' || word === 'nicht')) ? still.filter((one) => one !== target) : [];
     // one of those it was asked about need not be named ("the second one"); anybody else, a name with a "no" behind it, and what is no yes to them, is asked about once more
     const whom = target && (unheard(target, all, input.words, { sure: among.includes(target) ? 1 : reading.sure, back: [] }) ?? refused(target, among, all, input.words, { yes: YES.test(said[0] ?? ''), instead }));
-    if (target && whom) return ask(instead ? kindOf(target) : action, beside(whom, target), about);
-    if (target && !others.length) return instead ? act(kindOf(target), target, about) : done(target);
-    if (target && (instead || !among.length || input.final)) return ask(instead ? kindOf(target) : action, [target, ...others], about);
+    if (target && whom) return byModel(ask(instead ? kindOf(target) : action, beside(whom, target), about));
+    if (target && !others.length) return instead ? act(kindOf(target), target, about) : byModel(done(target));
+    if (target && (instead || !among.length || input.final)) return byModel(ask(instead ? kindOf(target) : action, [target, ...others], about));
     if (reading.want === 'stop') return { kind: 'stop' };
   }
   return input.final ? { kind: 'request', text: [about, input.words.trim()].filter(Boolean).join(' ') } : { kind: 'more' };
