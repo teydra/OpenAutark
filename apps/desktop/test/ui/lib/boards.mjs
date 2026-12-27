@@ -38,6 +38,10 @@ export async function openBoards(t, executablePath, dir) {
   }
   return {
     ...opened, named,
+    /** Something in a board moves (a square, 20 times a second) until called with false. */
+    move: (title, on) => app.evaluate(({ BrowserWindow }, [name, yes]) => BrowserWindow.getAllWindows().find((one) => one.getTitle() === name).webContents.executeJavaScript(yes
+      ? `{ const dot = document.body.appendChild(Object.assign(document.createElement('i'), { id: 'move' })); dot.style.cssText = 'position:fixed;left:100px;top:60px;width:40px;height:40px;display:block'; let n = 0; window.moving = setInterval(() => { dot.style.background = ++n % 2 ? '#fff' : '#000'; }, 50); }`
+      : `clearInterval(window.moving); document.getElementById('move')?.remove();`), [title, on]),
     /** Paints the covered board anew. */
     paintCovered: (colour) => app.evaluate(({ BrowserWindow }, page) => BrowserWindow.getAllWindows().find((one) => one.getTitle() === 'Green board').webContents.executeJavaScript(`document.body.style.background = ${JSON.stringify(page)}`), css(colour)),
   };

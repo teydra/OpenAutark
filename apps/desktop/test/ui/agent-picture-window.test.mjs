@@ -120,6 +120,16 @@ const record = (window) => window.evaluate(async ([colour, tone]) => {
   return btoa(text);
 }, [PURPLE, TONE]);
 
+/** How large and how often a picture arrives at a window over five seconds. */
+const rate = (window, selector) => window.evaluate(async (css) => {
+  const video = document.querySelector(css);
+  let frames = 0;
+  const mark = () => { frames += 1; video.requestVideoFrameCallback(mark); };
+  video.requestVideoFrameCallback(mark);
+  await new Promise((done) => { setTimeout(done, 5_000); });
+  return { fps: frames / 5, width: video.videoWidth, height: video.videoHeight };
+}, selector);
+
 test('an agent fills its picture in a meeting and in a call: everyone receives what it shows, a web guest too', { timeout: 420_000 }, async (t) => {
   const speech = await fakeSpeechServer();
   t.after(() => speech.close());
@@ -253,6 +263,20 @@ test('an agent fills its picture in a meeting and in a call: everyone receives w
   await over('at first', eyes);
   for (const [who, window] of eyes) await window.screenshot({ path: path.join(shots, `meeting-${who}-look.png`) });
   await everySource(meeting, 'meeting', eyes);
+  // MEETING_PROOF=1: the numbers, with the source standing still and with something moving in it
+  if (process.env.MEETING_PROOF && boards.named) {
+    for (const [source, args, board] of [['screen', { screen: 0 }, 'Blue board'], ['window', { window: 'Green board' }, 'Green board'], ['area', { area: boards.blue }, 'Blue board']]) {
+      await show(meeting, args);
+      await until(`${source} is there`, () => seen(page, eyes[0][2], MIDDLE), (value) => value !== null);
+      for (const moving of [false, true]) {
+        if (moving) await boards.move(board, true);
+        await page.waitForTimeout(3_000);
+        const got = await Promise.all(eyes.map(([, window, selector]) => rate(window, selector)));
+        got.forEach((one, at) => console.log(`PROOF c ${JSON.stringify({ source, moving, at: eyes[at][0], screen: boards.screen, ...one })}`));
+      }
+      await boards.move(board, false);
+    }
+  }
   const stop = page.getByRole('button', { name: `Stop what ${manager.name} shows` });
   if (guest) {
     assert.equal(await guest.getByRole('button', { name: /^Stop what/ }).count(), 0, 'a guest sees it, and does not end it');
