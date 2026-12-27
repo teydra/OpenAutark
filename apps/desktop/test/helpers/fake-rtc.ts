@@ -61,6 +61,8 @@ export class FakePeer implements PeerLike {
   channel?: FakeChannel;
   readonly channels: FakeChannel[] = [];
   createDataChannel(label: string) { const made = new FakeChannel(label); this.channels.push(made); this.channel ??= made; return made; }
+  /** What the browser estimates that the line carries, in bits per second (undefined: it does not say). */
+  line?: number;
   private readonly auto: boolean;
   readonly remoteTracks: Array<EventTarget & { id: string; kind: string; muted: boolean; readyState: string }> = [];
 
@@ -84,6 +86,8 @@ export class FakePeer implements PeerLike {
   }
 
   getTransceivers() { return this.slots; }
+
+  async getStats() { return [{ type: 'candidate-pair', nominated: true, state: 'succeeded', ...(this.line === undefined ? {} : { availableOutgoingBitrate: this.line }) }]; }
 
   private described(): string {
     return `${SDP}\r\nx-slots:${this.slots.filter((slot) => slot.mid !== null).map((slot) => slot.kind).join(',')}`;
