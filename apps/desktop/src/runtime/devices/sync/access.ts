@@ -39,6 +39,7 @@ import { ASSIGNED, deviceOf, isRights, missesDevice } from './kinds/assigned.ts'
 import { CALLS_CLEARED } from './kinds/calls-cleared.ts';
 import { stillOn, stillWaits } from './hangs.ts';
 import { aboutOwnRoom, fromBefore, otherRoom, withRoom } from './own-room.ts';
+import { directIn, directOut } from './member-direct.ts';
 import { TABLE } from './tables.ts';
 import { rowKeptTo } from '../../accounts/only-me.ts';
 import { rowPasses } from '../../plugins/orders/rules.ts';
@@ -193,7 +194,7 @@ export function shapeOut(s: RuntimeServices, line: Wire, self: Self, to: Peer): 
     // Older apps also relay a member's SQLite defaults after promotion. Only vouch for a relay
     // after the upgrade scan: serve.ts then withholds every agent still waiting for its setup.
     if (wire.k === 'agents' && wire.by !== self.id && new KvRepo(s.db).has('sync.feed', 'agentSetup')) return { ...wire, agentSetup: true };
-    return stillWaits(s, wire);
+    return stillWaits(s, directOut(s.db, wire, self.user.ref, self.device));
   }
   if (!ceo(to.user) && !same(self, to)) {
     const shaped = asPerson(unit(wire), to.user.ref, true, to.id, (id) => s.org.instructions(id));
@@ -253,6 +254,7 @@ export function taken(s: RuntimeServices, wire: Wire, self: Self, from: Peer, he
   } else if (ceo(from.user) && wire.s) wire = { ...wire, s: theirPlugins(unit(wire), from.user.ref, self.user.ref).row! };
   const maker = wire.k === 'tasks' ? userOf(s, wire.by) : undefined;
   if (ceo(self.user) && ceo(from.user)) { // two PCs of the company, of one CEO or of two
+    if (companyPcs(self, from)) wire = directIn(s.db, wire, self.user.ref, self.device);
     if (wire.k !== 'tasks') return { wire, moves, scoped: false, ...back };
     const todo = !wire.s ? ownerOf(s, wire.id, maker) && 'gone' : tookBackHere(s, wire, userOf(s, heldBy()), maker) && 'stays';
     return { wire, moves, scoped: false, ...(todo ? { back: todo } : {}) };
