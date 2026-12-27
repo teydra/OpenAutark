@@ -54,7 +54,7 @@ One `POST /rpc` carries up to 6 MB and 600 calls a minute; larger files go throu
 - `side-tabs.json` is the tabs of the global pane at the window's right (`global`) and of each chat's area above its
   messages (`chat:<id>`): `{"version":2,"spaces":{"global":{"shown":"<id>","tabs":[…]},"chat:<id>":{…}}}`.
   A tab for a chat's work – a page, file, folder or media – I put in that chat's space (`chat:<id>`, the id in
-  `## This chat`), so everyone in the chat finds it there; `global` is the person's own across chats.
+  `## This chat`), so everyone in the chat finds it there; `global` is the person's own across chats. A website tab I did not open stays in the list: removing its entry would close it.
   I also have my own area on my agent page (`agent:<agent id>`), which I keep myself – e.g. notes or a
   file I want the person to find there; `browser.show` with `where: 'agent'` puts a page in it.
   A tab is `{"id":"web-…","url":"…"}` or a panel `{"id":"tasks","panel":"tasks"}` (the Tasks page). When I edit the file, the window follows.

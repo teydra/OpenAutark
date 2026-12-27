@@ -58,6 +58,10 @@ test('a part drawn in pieces, cut where the rail jumps to and around the models 
   assert.deepEqual(parts[0]!.rows, { '--wide': 2, '--narrow': 2 });
   assert.deepEqual(parts[1]!.table!.columns, ['model', 'overall', 'note']);
   assert.deepEqual(parts[1]!.table!.rows[0], ['Opus', '9', 'slow \\| dear']);
+  // The text behind the cards begins with its words: a line break first would draw an empty line under the last card. A blank line stays one.
+  assert.equal(parts[2]!.text, 'Figures: a source (CC BY).');
+  const table = 'model | overall\nOpus | 9';
+  assert.deepEqual([`${table}\n\n# Now`, `${table}\n`, table].map((one) => textParts(one).map((part) => part.text)), [[`${table}\n`, '\n# Now'], [`${table}\n`], [table]]);
   assert.deepEqual(textParts('model | overall\nno table, its rows do not fit | a | b').map((part) => part.table), [undefined]);
   // Every piece says which part it stands in, a long one's later pieces too, and the text around it none.
   const list = `# My skills\n${'- one – what it is for\n'.repeat(600)}\n`, around = `Before.\n\n${list}# Now\nMonday.`, at = around.indexOf('# My');

@@ -197,12 +197,17 @@ export const maker = {
   founderProfiles: ['https://news.ycombinator.com/user?id=stanislaushees', 'https://teydralab.com/stanislaus-hees'],
 };
 
+// The plugin store's switch. false: its list is not public yet, so the site says nothing of plugins: no page, no link, no sitemap
+// entry. true in the change that opens the store.
+export const PLUGINS_OPEN = false;
+
 // Pages, in navigation order. `nav` = shown in the header.
 export const pages = [
   { slug: '', title: 'Home' },
   { slug: 'product', title: 'Product', nav: true },
   { slug: 'how-it-works', title: 'How it works', nav: true },
   { slug: 'access', title: 'Access and data', nav: true },
+  ...(PLUGINS_OPEN ? [{ slug: 'plugins', title: 'Plugins' }] : []),
   { slug: 'compare', title: 'Compare' },
   { slug: 'faq', title: 'FAQ', nav: true },
   { slug: 'download', title: 'Download' },

@@ -61,6 +61,7 @@ interface Row { account_id: string; session_ref: string; transcript_bytes: numbe
 export class SessionSweep {
   private readonly d: SessionSweepDeps;
   private readonly last = new Map<string, number>(); // 'claude' or 'codex:<account>' → when it was swept
+  private readonly unanswered = new Map<string, string>(); // Codex account → last thread whose request got no answer
   private off: (() => void) | undefined;
   private stopped = false;
   private told: string | undefined; // the copy the log named last
@@ -109,13 +110,15 @@ export class SessionSweep {
     if (held !== undefined && held !== this.heldSince) this.d.log?.warn('running turn holds old engine sessions', { since: held });
     this.heldSince = held;
     const rows = this.d.db.all<Row>(
-      'SELECT account_id, session_ref, transcript_bytes FROM managed_paths WHERE engine = ? AND device_id = ? AND updated_at < ? ORDER BY updated_at', [engine, this.d.device(), before]);
+      'SELECT account_id, session_ref, transcript_bytes FROM managed_paths WHERE engine = ? AND device_id = ? AND updated_at < ?'
+        + (account ? ' AND account_id = ?' : '') + ' ORDER BY updated_at',
+      [engine, this.d.device(), before, ...(account ? [account] : [])]);
     if (!rows.length) return { before, rows };
     // Read the two lists once for the pick. The engine asks again at the file: both can change during the sweep.
     const bound = new Set(this.d.db.all<{ session_ref: string }>('SELECT session_ref FROM engine_sessions').map((r) => r.session_ref));
     const parents = this.d.db.all<{ parent_session: string }>('SELECT parent_session FROM split_groups WHERE ended_at IS NULL AND parent_session IS NOT NULL');
     const own = new Set(this.d.accounts().filter((entry) => entry.provider === engine).map((entry) => entry.id));
-    return { before, rows: rows.filter((row) => own.has(row.account_id) && (!account || row.account_id === account)
+    return { before, rows: rows.filter((row) => own.has(row.account_id)
       && !bound.has(row.session_ref) && !parents.some((p) => p.parent_session.includes(row.session_ref))) };
   }
 
@@ -147,12 +150,20 @@ export class SessionSweep {
     const began = this.d.clock.now();
     const isClaude = engineId === 'claude';
     const random = this.d.random ?? Math.random;
-    const queue = isClaude ? rows : rows.map((row) => ({ row, place: random() })).sort((a, b) => a.place - b.place).map(({ row }) => row);
+    const previous = engineId === 'codex' && only ? this.unanswered.get(only) : undefined;
+    if (previous && only) this.unanswered.delete(only);
     let next = 0;
     const worker = async () => {
       while (!this.stopped && (isClaude || this.d.clock.now() - began < SWEEP_MS)) {
-        const row = queue[next++];
-        if (!row) break;
+        if (next >= rows.length) break;
+        // Deal just the prefix we reach, in place. A single slow reply can use the whole sweep.
+        if (!isClaude && next + 1 < rows.length) {
+          let pick = next + Math.floor(random() * (rows.length - next));
+          // Give another thread first chance after a timeout, without excluding the slow one.
+          if (next === 0 && rows[pick]!.session_ref === previous) pick = (pick + 1) % rows.length;
+          [rows[next], rows[pick]] = [rows[pick]!, rows[next]!];
+        }
+        const row = rows[next++]!;
         const account = accounts.get(row.account_id);
         if (!account) continue;
         const stale: StaleSession = { before, folders, worktrees, free: () => !this.stopped && this.free(engineId, row, before) };
@@ -163,7 +174,10 @@ export class SessionSweep {
         } catch (error) {
           done.failed++;
           why ??= error;
-          if (engineId === 'codex' && !(error as { answered?: boolean }).answered) break; // its server does not answer: the next sweep tries again
+          if (engineId === 'codex' && !(error as { answered?: boolean }).answered) {
+            if (only) this.unanswered.set(only, row.session_ref);
+            break; // no more requests to an unresponsive server this sweep
+          }
         }
       }
     };

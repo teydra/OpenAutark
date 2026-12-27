@@ -11,8 +11,8 @@ import { after, test, type TestContext } from 'node:test';
 import { LOCAL_USERS_ON } from '../../../src/shared/model/local-user-picker.ts';
 import { forgetPersonNote, keepPersonNote, pcMemoryDir, syncPersonMemory } from '../../../src/runtime/knowledge/pc-memory.ts';
 import { listCompanies } from '../../../src/runtime/root/companies.ts';
-import { companiesOfUser, createLocalUser, openLocalUser, usersApart } from '../../../src/runtime/root/local-users.ts';
-import { bind, bindingFile, LEGACY, type App } from '../../../src/runtime/root/person.ts';
+import { companiesOfUser, createLocalUser, usersApart } from '../../../src/runtime/root/local-users.ts';
+import { bind, bindingFile, bound, LEGACY, type App } from '../../../src/runtime/root/person.ts';
 import { createForLocalUser, createForProfile, profileEntries, saveProfile } from '../../../src/runtime/root/profiles.ts';
 import { stoppedEverywhere } from './stopped.ts';
 
@@ -140,7 +140,7 @@ test('one person whose companies carry two different profile ids keeps one set o
   mkdirSync(p.at(old).dataDir);
   bind(p.at(old).dataDir, { id: randomUUID(), storeId: LEGACY });
   const kims = p.added(p.kim());
-  assert.equal(openLocalUser(p.at(null), p.lou).companies.length, 1, 'by the id alone they would be two people');
+  assert.notEqual(bound(p.at(old))!.id, p.lou, 'by the id alone they would be two people');
   for (const id of [null, old]) {
     assert.equal(pcMemoryDir(p.at(id)), p.shared);
     assert.deepEqual(companiesOfUser(p.at(id)).map((entry) => entry.id), [null, old]);

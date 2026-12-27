@@ -37,6 +37,7 @@ import { HUMAN_ID, TASK_REF } from '../../../shared/ids.ts';
 import { askProblem, type UiBlock } from '../../../shared/blocks/catalog.ts';
 import { isFinished, type Evidence, type Task, type TaskResult, type TaskWait, ownerOf } from '../../../shared/model/tasks.ts';
 import { askBackLine, droppedAsk } from '../../tasks/ask-back.ts';
+import { shutMeeting } from '../../knowledge/acl.ts';
 import { externalMemberLabel, isPluginAuthor } from '../../../shared/model/external-contacts.ts';
 import { lineOf, said } from '../../../shared/text/plugin-label.ts';
 import type { Effort } from '../../../shared/model/providers.ts';
@@ -258,8 +259,11 @@ async function add(args: AddArgs, ctx: ToolContext) {
   if (time.day && args.minutes !== undefined) return failure(DAY_LENGTH);
   if (givesToColleague(ctx, to) && !args.doneWhen?.trim()) return failure(GIVE_NEEDS_DONE_WHEN); // A4: the outcome travels with the work
   for (const after of args.after ?? []) requireTask(ctx, after);
+  // A split's part has no chat of its own: what it makes for an invite-only meeting stays part of that meeting.
+  const parent = ctx.split?.parentConversationId;
+  const madeIn = conversationId ?? (parent && shutMeeting(ctx.services.db, parent) ? parent : undefined);
   const task = await ctx.services.tasks.createTo({
-    ...(conversationId ? { conversationId } : {}), ...(ctx.origin ? { origin: ctx.origin } : {}), ...fields, parentId, widget, waitingOn: wait,
+    ...(madeIn ? { conversationId: madeIn } : {}), ...(ctx.origin ? { origin: ctx.origin } : {}), ...fields, parentId, widget, waitingOn: wait,
     ...(later.repeat ? { repeat: later.repeat } : {}), ...(later.watch ? { watch: later.watch } : {}), createdBy: ctx.agent.id, ...(startedBy(ctx) ? { assignedBy: startedBy(ctx) } : {}),
   }, to, to !== ctx.agent.id && !isPerson(to) && args.effort ? { route: { effort: args.effort } } : {});
   if (to === 'team') await ctx.services.tasks.placed(task.id, args.effort ? { effort: args.effort } : undefined, ctx.agent.id); // row first, owner after: my answer names the router's owner and why

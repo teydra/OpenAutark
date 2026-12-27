@@ -171,18 +171,20 @@ export class WorkspaceBrowser {
       const tab = this.tabs.get(id);
       if (!tab) {
         const url = this.saved.restoredUrl(id);
-        if (url) pages.push({ id, space, url, title: this.parked.get(id) ?? '', loading: false, back: false, forward: false, restored: true, ...this.marks.page(id), ...(opener ? { opener } : {}) });
+        if (url) pages.push({ id, space, url, title: this.parked.get(id) ?? '', loading: false, back: false, forward: false, restored: true, ...this.marks.page(id), ...(opener ? { opener } : {}), ...this.taken(id) });
         continue;
       }
       const contents = livePage(tab); if (!contents) continue; // a page that closed itself leaves no entry
       pages.push({
         id, space, url: contents.getURL(), title: contents.getTitle(), loading: contents.isLoading(), back: contents.navigationHistory.canGoBack(), forward: contents.navigationHistory.canGoForward(),
         ...(tab.error ? { error: tab.error } : {}), ...(tab.favicon ? { favicon: tab.favicon } : {}), ...this.rules.extras(id), ...this.chrome.extras(id, contents),
-        ...this.marks.page(id), ...(opener ? { opener } : {}),
+        ...this.marks.page(id), ...(opener ? { opener } : {}), ...this.taken(id),
       });
     }
     return pages;
   }
+
+  private taken(id: string): { used?: true } { return this.saved.usedOf(id) ? { used: true } : {}; }
 
   /** Who opened a tab: known while the app runs; after a restart the file's `by` and its space say it. */
   private openerOf(id: string, space: string): PageOpener | undefined {
@@ -253,7 +255,8 @@ export class WorkspaceBrowser {
     contents.on('will-redirect', (event, url) => { if (!allow(url)) event.preventDefault(); });
     contents.setWindowOpenHandler(({ url, disposition }) => {
       // in the background on a Ctrl / middle click or from a page the person does not look at; an agent's page passes its opener (and its Secure-mode guard) on
-      if (allow(url)) this.guard.opening(id, url, () => this.openTab(url, this.saved.spaceOf(id), disposition !== 'background-tab' && this.slots.isShown(id), this.marks.opener(id)));
+      const theirs = this.saved.usedOf(id) || (disposition === 'background-tab' && this.slots.isShown(id)); // the person's own Ctrl / middle click
+      if (allow(url)) this.guard.opening(id, url, () => { const child = this.openTab(url, this.saved.spaceOf(id), disposition !== 'background-tab' && this.slots.isShown(id), this.marks.opener(id)); if (theirs && this.saved.use(child)) this.publish(); });
       return { action: 'deny' };
     });
     attachPageMenu(contents, { window: () => this.getWindow(), openLink: (url) => this.openLink(url, this.saved.spaceOf(id)), electron: { Menu, clipboard } });
@@ -329,11 +332,11 @@ export class WorkspaceBrowser {
     if (command.action === 'layout') { this.saved.setLayout(command.spaces); this.saved.save(this.addresses()); return this.list(); }
     if (command.action === 'show') { if (this.wake(command.id)) this.place(command.id, command.bounds); return this.list(); }
     if (command.action === 'hide') { this.hide(command.id); return this.list(); }
-    if (command.action === 'keep') { if (this.marks.keep(command.id)) this.publish(); return this.list(); }
+    if (command.action === 'keep') { this.sideKeep(command.id); return this.list(); }
     if (command.action === 'reveal') { this.rules.reveal(command.id); return this.list(); }
     if (command.action === 'open') {
       const url = new URL(browserUrl(command.url)).href;
-      if (this.saved.ids().includes(command.id)) this.marks.keep(command.id); // the person's own address in a preview tab: it stays
+      if (this.saved.ids().includes(command.id)) { this.marks.keep(command.id); this.saved.use(command.id); } // the person's own address in a preview tab: it stays
       this.load(command.id, url, command.space ?? this.saved.spaceOf(command.id));
       return this.list();
     }
@@ -359,6 +362,7 @@ export class WorkspaceBrowser {
     const tab = this.wake(command.id);
     const contents = livePage(tab);
     if (!tab || !contents) return this.list();
+    if (command.action === 'back' || command.action === 'forward' || command.action === 'reload') this.sideKeep(command.id); // the person's own step in it: theirs now
     if (command.action === 'back' && contents.navigationHistory.canGoBack()) contents.navigationHistory.goBack();
     else if (command.action === 'forward' && contents.navigationHistory.canGoForward()) contents.navigationHistory.goForward();
     else if (command.action === 'reload') {
@@ -392,11 +396,11 @@ export class WorkspaceBrowser {
     const preview = newTab ? undefined : this.marks.previewOf(opener.agentId, (id) => this.saved.spaceOf(id) === space);
     if (preview && (!show || this.slots.shownIn(space) === preview)) { this.load(preview, new URL(browserUrl(url)).href, space); return preview; }
     const id = this.openTab(url, space, show, opener, !newTab);
-    if (preview) this.command({ action: 'close', id: preview }); // shown at once: the new tab replaces the preview
+    if (preview) { if (this.watched?.(preview)) this.marks.keep(preview); else this.command({ action: 'close', id: preview }); } // shown at once: the new tab replaces the preview, unless someone watches that one
     return id;
   }
-  sideShown(id: string): boolean { return this.slots.painted(id, this.owner); }
-  sideKeep(id: string): void { if (this.marks.keep(id)) this.publish(); }
+  sideShown(id: string, orWatched?: boolean): boolean { return this.slots.painted(id, this.owner) || Boolean(orWatched && this.watched?.(id)); }
+  sideKeep(id: string, theirs?: false): void { const kept = this.marks.keep(id), used = theirs !== false && this.saved.use(id); if (kept || used) this.publish(); }
   sideClose(id: string): void { this.command({ action: 'close', id }); }
   sidePicked(id: string, pick: Parameters<TabChrome['picked']>[2]): void { this.chrome.picked(id, livePage(this.tabs.get(id)), pick); } // B-081: a pin, or the picker ended
 

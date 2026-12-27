@@ -1,8 +1,8 @@
 // Small helpers shared by all engines.
 // Owns: bounded newline-delimited JSON reading, provider-safe tool names, ToolOutput → text,
 // effort normalization, the folder comparison of sessions, the fixed, user-safe error data
-// engines return, the sums of the cached tokens a usage reports (CacheTokens), the one
-// <live> block every engine puts in front of a turn's input (contextText), a process's idle shutdown (idleShutdown)
+// engines return, the sums of the cached tokens a usage reports (CacheTokens), the
+// <live> block of a turn's live context (contextText), a process's idle shutdown (idleShutdown)
 // and the most models an account lists (MAX_LISTED_MODELS).
 // Never: talks to a provider or knows a provider's wire format beyond names.
 
@@ -136,8 +136,10 @@ export function sameFolder(a: string, b: string): boolean {
 }
 
 /**
- * The live context (EngineTurnInput.system.volatile) as the block every engine sends first in a turn's input – never in the
- * system prompt, so the system prompt stays the same cached text for every session of an agent. '' when there is none.
+ * The live context (EngineTurnInput.system.volatile), or one of its two parts (system.live), as the block an engine sends with a
+ * turn: the whole of it first in the turn's input, or, where the engine takes one there, Autark's own part as a system or
+ * developer message (claude/live-hook.ts, codex/engine.ts withDeveloper) and the quoted part first in the input. Never in the
+ * system prompt, so that stays the same cached text for every session of an agent. '' when there is none.
  */
 export function contextText(volatile: string | undefined): string {
   return volatile?.trim() ? `<live>\n${volatile}\n</live>` : '';
@@ -151,8 +153,8 @@ export const SYSTEM_TAG = 'system-reminder';
 
 /**
  * What changed of the agent's standing text (EngineTurnInput.system.standing) as the block in front of the live block, for an
- * engine that takes no system or developer message in a running session (Claude Code's stream-json input, ACP). An engine that
- * does (Codex: a developer message, codex/engine.ts) sends it that way instead. '' when there is none.
+ * engine that takes no system or developer message in a running session (ACP, an older Claude Code). An engine that does
+ * (claude/live-hook.ts, codex/engine.ts withDeveloper) sends it that way instead. '' when there is none.
  */
 export function standingText(standing: string | undefined): string {
   return standing?.trim() ? `<${SYSTEM_TAG}>\n${standing}\n</${SYSTEM_TAG}>` : '';

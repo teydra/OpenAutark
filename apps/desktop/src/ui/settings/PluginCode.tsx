@@ -46,7 +46,7 @@ function pausedLine(): string {
   return `Its program is stopped, and what it saved stays. What it started separately may go on.${again}`;
 }
 
-export function PluginCode(props: { plugin: PluginInfo; code: PluginCodeInfo }) {
+export function PluginCode(props: { plugin: PluginInfo; code: PluginCodeInfo; offline?: boolean }) {
   const { plugin, code } = props;
   const yes = useInline();
   const [changed, setChanged] = useState(false);
@@ -70,7 +70,7 @@ export function PluginCode(props: { plugin: PluginInfo; code: PluginCodeInfo }) 
           <div>{changed ? CHANGED : YES_COUNTS}</div>
           {yes.error && <Note tone="error">{yes.error}</Note>}
           {can('plugins.allow')
-            ? <button type="button" class="button primary small" aria-label={`Let ${plugin.title} run`} disabled={yes.busy} onClick={allow}>Let it run</button>
+            ? <button type="button" class="button primary small" aria-label={`Let ${plugin.title} run`} disabled={yes.busy || props.offline} onClick={allow}>Let it run</button>
             : <Note>The yes can't be given on this device, but in Autark's window on the PC it can.</Note>}
         </div>
       )}

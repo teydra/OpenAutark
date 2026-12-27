@@ -3,8 +3,9 @@
 // goes as real turns ahead of the input (EngineTurnInput.earlier), to an engine without them as text at the input's start. 13.11.2026: never a chat's history – there is none in an agent.
 // 11.12.2026 (3.4.46): the record ends with my own last message, so the header after it names the record's end. A bare
 // "What is new:" read as the last line of that message: Haiku twice "corrected" it in the person's chat, a line they never saw.
-// Which header it is says why the session is fresh: after a compaction the shipped text resources/prompts/after-compaction.md,
-// whose first words are PROJECTION.compacted; in every other case (a first turn, a restart, another engine) the history one.
+// Which header it is says why the session is fresh: after a compaction with a handover the shipped text
+// resources/prompts/after-compaction.md, whose first words are PROJECTION.compacted; in every other case (a first turn, a restart,
+// another engine, a compaction that only put items away) the history one.
 // Only turn-prepare.ts writes a header line: a body line equal to one is escaped (quoteHeaders, in
 // render.ts neutralize() and for notes). Also the marks of chat lines render.ts writes and
 // the fake engine (engines/fake.ts) reads: the agent's own author label and the notes of a
