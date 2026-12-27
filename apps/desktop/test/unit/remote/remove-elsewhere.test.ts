@@ -4,6 +4,9 @@
 // give no answer; a phone and a PC; who is asked nothing; what a ticket is good for.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
+import { writeFileSync } from 'node:fs';
+import path from 'node:path';
+import { listCompanies } from '../../../src/runtime/root/companies.ts';
 import { folderOf } from '../../../src/shared/model/companies.ts';
 import { phoneScope } from '../../../src/runtime/devices/phones/scope.ts';
 import { comesBack, stillIn } from '../../../src/ui/settings/connect-text.ts';
@@ -58,7 +61,9 @@ test("another user's company of the same name does not change what the person's 
   t.after(() => { usersApart.on = LOCAL_USERS_ON; });
   const { one, a1Dir, id } = await inBoth('else-namesake');
   const app = one.app(a1Dir);
-  createForLocalUser(app, { profileId: createLocalUser(app, 'Kim').id, company: SHOP });
+  const other = createForLocalUser(app, { profileId: createLocalUser(app, 'Kim').id, company: SHOP });
+  writeFileSync(path.join(one.dir(other), 'settings.json'), JSON.stringify({ profile: { name: 'Kim', company: SHOP } }));
+  assert.equal(listCompanies(app).filter(({ label }) => label === SHOP).length, 2, 'both shops have their names on disk');
   assert.deepEqual((await askElsewhere(one, a1Dir, id))!.companies, [{ folder: SHOP_FOLDER, name: SHOP }]);
 });
 
