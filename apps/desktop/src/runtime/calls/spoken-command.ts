@@ -39,9 +39,9 @@ import { callTargets, type CallTarget } from './auto-target.ts';
 import { bareOrder, beforeOrders, onlyReply, orderAlone, closes, tasksAtEnd, reportedEnding, type AskClosing, type Closing } from './spoken-closing.ts';
 import { readOnce, spokenPlaces, TOTAL_MS, type ReadSpoken } from './spoken-model.ts';
 import type { ReadingAsk, SpokenPlace, SpokenReading } from './spoken-reading.ts';
-import { alike, AROUND, ENDS, fromOrder, heardNames, NAME_WORDS, NO, orderIn, refused, saysMore, tellsOn, uncalled, unheard, untaken, unwritten, VERY_SURE } from './spoken-whom.ts';
+import { alike, AROUND, ENDS, fromOrder, heardNames, NO, orderIn, refused, saysMore, tellsOn, uncalled, unheard, untaken, unwritten, VERY_SURE } from './spoken-whom.ts';
 import { byPlaceOrNumber } from './spoken-names.ts';
-import { asksToRing, COMMAND_WORDS, ended, FILLER, lastSentence, nearlyEnded, notes, opened, orderForDraft, pieces, plain, RINGS, ringsMe, saidFirst, saysSo, STOP_WORDS, stops, theyRing, verb } from './spoken-words.ts';
+import { asksToRing, COMMAND_WORDS, ended, FILLER, lastSentence, mentionsMoonwalk, moonwalk, nearlyEnded, notes, opened, orderForDraft, pieces, plain, RINGS, ringsMe, saidFirst, saysSo, STOP_WORDS, stops, theyRing, verb, withoutWakeName } from './spoken-words.ts';
 
 type S = Pick<RuntimeServices, 'chats' | 'decisions'> & NameDeps & Partial<Pick<RuntimeServices, 'log' | 'tasks' | 'db' | 'clock' | 'settings'>>;
 
@@ -65,7 +65,7 @@ export interface SpokenInput {
   amid?: boolean;
   /** The person ended a take by tapping the mic, not by calling the phone. */
   closingOnly?: boolean;
-  /** An unlocked, visible draft ready for a send order by itself. Only for closingOnly. */
+  /** A draft a send order can take along. A Moonwalk order alone must not send it. */
   draft?: boolean;
 }
 
@@ -74,8 +74,6 @@ const START_CHARS = 300;
 const END_CHARS = 1_200;
 /** From a locked phone it reads all of them, because the harm can stand in the middle; still longer ones are held. */
 const LOCKED_CHARS = 6_000;
-/** Fewer letters than this, with a request behind them, are only what became of the "hey". */
-const NAME_LETTERS = 3;
 /** How many names a question back says aloud. */
 const ASK_NAMES = 3;
 /** Below this the model stood between two: asked back (as decision/service.ts SURE_CONFIDENCE). */
@@ -130,13 +128,6 @@ export async function spokenCommand(s: S, input: SpokenInput, chats: readonly Co
   return harmless ? command : { ...command, hold: true };
 }
 
-/** The words without the bent name the model found at their start. A lone "He" or "Er" is none: the name has more to it, and the next word would lose its own. */
-function bare(words: string, called = ''): string {
-  if (!called || plain(called).length > NAME_WORDS || !words.startsWith(called)) return words;
-  const rest = opened(words.slice(called.length));
-  return plain(rest).length && plain(called).join('').length < NAME_LETTERS ? words : rest;
-}
-
 async function commandOf(s: S, input: SpokenInput, chats: readonly ConversationSummary[], running: ReadonlySet<string>, model?: ReadSpoken, closing?: AskClosing, deadline?: number): Promise<SpokenJudged> {
   const words = input.closingOnly ? input.words.trimEnd() : opened(input.words);
   const all = callTargets(s, chats, running);
@@ -171,12 +162,12 @@ async function commandOf(s: S, input: SpokenInput, chats: readonly ConversationS
   };
   /** The words without a name that was only heard. A single word left over says that the other one belonged to it ("Auto waschen"): both stay, unless it is a stop. */
   const unnamed = (reading?: SpokenReading): string => {
-    const own = bare(words, reading?.called);
+    const own = withoutWakeName(words, reading?.called);
     return plain(own).length === 1 && !stops(own, all.map((target) => target.name)) ? words : own;
   };
   if (input.doubt) {
     const reading = plain(words).length ? await read(sent ?? words, !!input.final || sent !== undefined) : undefined;
-    const own = bare(words, reading?.called);
+    const own = withoutWakeName(words, reading?.called);
     // nobody but who means the phone says the end word; and talk that is meant for it is no answer that fits together
     const meant: SpokenMeant = !reading ? 'unsure' : sent !== undefined ? 'yes' : reading.meant === 'yes' && reading.want === 'talk' && plain(own).length ? 'unsure' : reading.meant ?? 'unsure';
     if (meant !== 'yes') return input.final ? { kind: 'request', text: plain(own).length ? words : '', meant } : { kind: 'more', meant }; // the bent name alone is nothing to keep: "Hier o." waited in the bubble like a request (23.12.2026)
@@ -357,7 +348,11 @@ async function commandOf(s: S, input: SpokenInput, chats: readonly ConversationS
     const target = all.find((one) => one.id === reading.place?.id);
     if (reportedEnding(words) || (target && orderIn(words, target).before)) return rest;
   }
+  // On Android a plain note can post the whole visible draft to the open chat. A mention alone,
+  // even one we cannot place, must not do that. Explicit destinations and end orders stand on their own.
+  const mentions = input.tasksDestination && mentionsMoonwalk(whole);
   if (!reading) { // no model: what the lists know, and nothing guessed
+    if (mentions) return rest;
     if (notes(words)) return { kind: 'note', text: words };
     const among = hits.map((hit) => hit.target);
     return wants && input.final ? ask(wants.kind, among, input.places && saysMore(whole, among) ? words : '') : rest;
@@ -365,6 +360,11 @@ async function commandOf(s: S, input: SpokenInput, chats: readonly ConversationS
   const sure = reading.sure >= SURE;
   const held = heldOf(reading, words);
   if (held) return held.asks ?? rest;
+  const timed = input.places && sure && reading.at !== undefined;
+  if (mentions && !timed && (reading.want === 'task' || reading.want === 'note')) {
+    if (input.draft || input.amid || reading.at !== undefined || reading.want !== 'task' || !moonwalk(words)) return rest;
+    return sure && (input.final || reading.done) ? { ...placed('note', words, reading), tasks: true } : goesOn(reading);
+  }
   switch (reading.want) {
     case 'call':
     case 'join': {
