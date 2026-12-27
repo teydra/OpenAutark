@@ -146,6 +146,28 @@ test('a number that went to a later chat gives it nothing', async () => {
   assert.deepEqual([...old.map(([key]) => key), photo.fileId].filter((key) => !has(key)), []);
 });
 
+// The older chat got the number after the younger one had got its reference from it: both fit, and only one of them was here then.
+test('of two chats that both fit neither gets it, until only one is left', async () => {
+  const photo = pick('1.1.11');
+  const old: Array<[string, unknown]> = [
+    [slot('1.1.11'), draft('1.1.11', 'For one of the two', { attachments: [photo] })],
+    ['chat:msg_11', line('msg_11', '1.1.11', 'Also for one of them')],
+    ['take:compose:1.1.11', { blob: new Blob(['spoken']), mime: 'audio/webm', seconds: 3, at: WROTE }],
+  ];
+  for (const [key, value] of old) db.data.set(key, value);
+  const younger = { id: '1.4.11', chatRef: ref('1.1.11', BEGAN + 500) }, before = conversations.peek();
+  conversations.value = [...before, { id: '1.1.11', chatRef: ref('1.1.11') }, younger] as never;
+  await open();
+  assert.deepEqual([words('1.1.11'), words('1.4.11'), lineRow('msg_11')], ['', '', undefined]);
+  assert.deepEqual([...old.map(([key]) => key), photo.fileId].filter((key) => !has(key)), []);
+
+  conversations.value = [...before, younger] as never;
+  for (let i = 0; i < 4; i++) { await new Promise((resolve) => setTimeout(resolve, 20)); await db.idle(); }
+  assert.equal(words('1.4.11'), 'For one of the two');
+  assert.equal(lineRow('msg_11')?.chatRef, younger.chatRef);
+  assert.deepEqual([...old.map(([key]) => key), photo.fileId].filter(has), []);
+});
+
 test("another pairing's draft and its photo stay untouched", async () => {
   const photo = pick('1.1.7', 'device:dev_2'), key = slot('1.1.7', 'device:dev_2');
   db.data.set(key, draft('1.1.7', 'Not mine', { scope: 'device:dev_2', attachments: [photo] }));
