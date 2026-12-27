@@ -134,6 +134,7 @@ import android.widget.Toast;
 import com.teydralab.autark.android.AutarkLoader;
 import com.teydralab.autark.android.KeepAlive;
 import com.teydralab.autark.android.MainActivity;
+import com.teydralab.autark.android.OutsideLink;
 import com.teydralab.autark.android.OwnIntent;
 import com.teydralab.autark.android.PhoneRoutes;
 import com.teydralab.autark.android.R;
@@ -2308,7 +2309,7 @@ final class TodoButton {
     private void joinMeeting(SoonMeetings.Meeting meeting) {
         if (aiTap()) return;
         if (meeting.room != null) { joinRoom(meeting); return; }
-        if (!UnlockThen.open(service, new Intent(Intent.ACTION_VIEW, android.net.Uri.parse(meeting.url)))) { say("No app on this phone opens that link."); return; }
+        if (!UnlockThen.open(service, OutsideLink.view(service, android.net.Uri.parse(meeting.url)))) { say("No app on this phone opens that link."); return; }
         collapse();
     }
 
