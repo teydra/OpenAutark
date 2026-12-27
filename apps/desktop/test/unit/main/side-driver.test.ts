@@ -238,7 +238,7 @@ test('spaces: a call without a tab means its space and the tab it shows, a tab l
   browser.pages.push({ id: 'web-c', url: 'https://chat.example/', title: 'Chat tab', space: 'chat:ch_1', opener: { agentId: 'ag_ada', agentName: 'Ada', chatId: 'ch_1' } } as never);
   browser.contents.set('web-c', contents);
   assert.deepEqual((await driver.call({ action: 'tabs', agent })).tabs!.map((tab) => tab.id), ['web-1'], 'global');
-  assert.deepEqual((await driver.call({ action: 'tabs', agent, space: 'chat:ch_1' })).tabs, [{ id: 'web-c', url: 'https://chat.example/', title: 'Chat tab', active: false, by: 'Ada' }]);
+  assert.deepEqual((await driver.call({ action: 'tabs', agent, space: 'chat:ch_1' })).tabs, [{ id: 'web-c', url: 'https://chat.example/', title: 'Chat tab', active: false, by: 'Ada', mine: true }]);
   assert.match((await driver.call({ action: 'snapshot', agent, space: 'chat:other' })).error!, /no open tab/);
   assert.equal((await driver.call({ action: 'text', agent, space: 'chat:ch_1' })).tab, 'web-c');
   assert.equal((await driver.call({ action: 'text', agent, tab: 'web-c' })).tab, 'web-c', 'works from anywhere');
