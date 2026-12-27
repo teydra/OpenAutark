@@ -396,10 +396,10 @@ export class WorkspaceBrowser {
     const preview = newTab ? undefined : this.marks.previewOf(opener.agentId, (id) => this.saved.spaceOf(id) === space);
     if (preview && (!show || this.slots.shownIn(space) === preview)) { this.load(preview, new URL(browserUrl(url)).href, space); return preview; }
     const id = this.openTab(url, space, show, opener, !newTab);
-    if (preview) this.command({ action: 'close', id: preview }); // shown at once: the new tab replaces the preview
+    if (preview) { if (this.watched?.(preview)) this.marks.keep(preview); else this.command({ action: 'close', id: preview }); } // shown at once: the new tab replaces the preview, unless someone watches that one
     return id;
   }
-  sideShown(id: string): boolean { return this.slots.painted(id, this.owner); }
+  sideShown(id: string, orWatched?: boolean): boolean { return this.slots.painted(id, this.owner) || Boolean(orWatched && this.watched?.(id)); }
   sideKeep(id: string, theirs?: false): void { const kept = this.marks.keep(id), used = theirs !== false && this.saved.use(id); if (kept || used) this.publish(); }
   sideClose(id: string): void { this.command({ action: 'close', id }); }
   sidePicked(id: string, pick: Parameters<TabChrome['picked']>[2]): void { this.chrome.picked(id, livePage(this.tabs.get(id)), pick); } // B-081: a pin, or the picker ended

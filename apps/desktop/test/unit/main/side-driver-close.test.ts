@@ -66,6 +66,13 @@ test('the tab the person has in front of them stays unless they ask', async () =
   assert.deepEqual(open(browser), []);
 });
 
+test('a tab the person watches from their phone or another PC counts as in front of them when it is to close', async () => {
+  const { driver, browser } = setup({ 'web-mine': by(ada) });
+  Object.assign(browser, { sideShown: (_id: string, orWatched?: boolean) => Boolean(orWatched) }); // not painted here, only watched
+  assert.match((await driver.call({ action: 'close', agent: ada, tab: 'web-mine' })).error!, /in front of them/);
+  assert.equal((await driver.call({ action: 'close', agent: ada, tab: 'web-mine', asked: true })).ok, true);
+});
+
 test('a second agent in a tab ends its preview without marking it as the person\'s', async () => {
   const { driver, browser } = setup({ 'web-shared': by(ada) });
   const kept: unknown[] = [];

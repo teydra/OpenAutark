@@ -276,7 +276,7 @@ export class SideDriver {
     const page = browser.sideTabs(call.space).pages.find((one) => one.id === call.tab);
     if (!page) throw new SideError(`There is no side-browser tab ${JSON.stringify(call.tab)} – list the tabs (action tabs).`);
     if (this.tabs.get(page.id)?.personActive(PERSON_PRIORITY_MS)) throw new SideError(BUSY, { personActive: true });
-    const why = call.asked ? undefined : this.own.refusal(page, call.agent.id) ?? (browser.sideShown?.(page.id) ? 'The person has this tab in front of them.' : undefined);
+    const why = call.asked ? undefined : this.own.refusal(page, call.agent.id) ?? (browser.sideShown?.(page.id, true) ? 'The person has this tab in front of them.' : undefined);
     if (why) throw new SideError(`${why} It stays open. If the person asked you to close it, close it with asked: true.`);
     try { browser.sideClose(page.id); } catch (error) { throw new SideError(error instanceof Error ? error.message : 'This tab could not be closed.'); }
     this.own.closed(page.id);

@@ -56,7 +56,7 @@ export function isPersonScope(scope: ClientScope): boolean {
 export const isPersonClick = (scope: ClientScope): boolean => isPersonScope(scope) && !asideScope(scope);
 
 /** An owner session that is not the person (an agent's wf, a runtime.json token) – the only sessions this guard looks at. */
-const notPerson = (scope: ClientScope): boolean => scope.kind === 'owner' && !isPersonScope(scope);
+export const notPerson = (scope: ClientScope): boolean => scope.kind === 'owner' && !isPersonScope(scope);
 
 /** A Trust agreement's actor must come from the bound local owner session, never the request body. */
 export function requireTrustAgreementActor(ctx: Pick<HandlerContext, 'scope' | 'services'>): SecurityActor {
