@@ -107,7 +107,7 @@ test('an older PC renames the chat without a reference: the chat keeps its own, 
   const { a, b, id } = await twoWithAChat();
   const ref = refOn(b, id);
   write(b, id, 'Half a line');
-  const item = structuredClone(a.sync.core.itemOf('conversations', id)) as unknown as { l: number; s: Record<string, unknown> };
+  const item = structuredClone(await a.sync.core.itemOf('conversations', id)) as unknown as { l: number; s: Record<string, unknown> };
   delete item.s.chat_ref;
   await b.sync.receive([{ ...item, l: item.l + 1, s: { ...item.s, title: 'Plan, new' } }], 'dev_a');
   assert.deepEqual([b.h.chats.get(id)!.title, refOn(b, id), draftOn(b, id)?.text], ['Plan, new', ref, 'Half a line']);
