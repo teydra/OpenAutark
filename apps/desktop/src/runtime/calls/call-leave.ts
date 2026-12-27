@@ -142,9 +142,12 @@ export function handOn(ways: LeaveWays, call: OpenCall, stay?: string): boolean 
   const pc = thisPc(s);
   const reachable = (device: CallJoin) => !isNobodysLeg(device) && Boolean(device.pc && device.pc !== pc && quiet(() => s.devices.online(device.pc!), false));
   const joined = (ways.record(call.conversationId, call.id)?.joined ?? []).filter(reachable);
-  const away = joined.find((device) => !otherPerson(s, device.pc!) && takesPart(s, call.conversationId, device.pc));
+  // Only this PC knows how long the moving phone has left. A new holder elsewhere would lose that wait.
+  const waiting = (call.notes?.waitingUntil() ?? 0) > s.clock.now();
+  const away = waiting ? undefined : joined.find((device) => !otherPerson(s, device.pc!) && takesPart(s, call.conversationId, device.pc));
   if (!away) { // other people are still in – the call stays with this PC, its row says the holder is out
-    if (!joined.length) return false;
+    // Even with nobody else in the row, the holder can leave its place for a phone moving between PCs.
+    if (!joined.length && !waiting) return false;
     call.holder.off();
     delete call.holder.shows; // the leg stays as the call's place, its device is gone
     return ways.write(call.rowId, (record) => ({ ...left(record, stay), holderOut: true }));

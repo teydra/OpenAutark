@@ -1,10 +1,10 @@
 // Takes a guest into a Google Meet with the app's own steps (src/main/meeting-steps.ts), so the rig knows the page's words
 // from the same place as the app and ends at once, with Meet's words, when Meet turns the guest away. And out again.
-import { MEETING_WORDS, ROBOT, lookAtMeeting, pressInMeeting } from '../../../src/main/meeting-steps.ts';
+import { CONTROL_RULES, MEETING_WORDS, ROBOT, inPage, lookAtMeeting, pressInMeeting } from '../../../src/main/meeting-steps.ts';
 
 /** Ends when `name` is in the meeting; somebody there has `patience` ms to let them in. */
 export async function joinMeet(page, link, name, { patience = 240_000, say = () => undefined } = {}) {
-  const look = `(${lookAtMeeting})(${[MEETING_WORDS.meet, ROBOT, name, false].map((one) => JSON.stringify(one)).join(',')})`;
+  const look = inPage(lookAtMeeting, MEETING_WORDS.meet, ROBOT, name, false, CONTROL_RULES);
   await page.goto(link);
   const until = Date.now() + patience;
   for (let last; Date.now() < until; await page.waitForTimeout(1_000)) {
@@ -21,9 +21,9 @@ export async function joinMeet(page, link, name, { patience = 240_000, say = () 
 /** Out by Meet's own button: a guest whose browser only closes stays in the picture for a while, and the next pair would meet them. */
 export async function leaveMeet(page) {
   const { leave, confirm } = MEETING_WORDS.meet;
-  const pressed = await page.evaluate(`(${pressInMeeting})(${JSON.stringify(leave)})`).catch(() => false);
+  const pressed = await page.evaluate(inPage(pressInMeeting, leave, CONTROL_RULES)).catch(() => false);
   await page.waitForTimeout(1_000);
-  await page.evaluate(`(${pressInMeeting})(${JSON.stringify(confirm)})`).catch(() => false);
+  await page.evaluate(inPage(pressInMeeting, confirm, CONTROL_RULES)).catch(() => false);
   await page.waitForTimeout(1_000);
   return pressed;
 }

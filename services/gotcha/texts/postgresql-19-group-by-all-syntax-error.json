@@ -1,0 +1,30 @@
+{
+  "language": "en",
+  "kind": "gotcha",
+  "topic": "code",
+  "title": "PostgreSQL 19: GROUP BY ALL gives syntax error at or near \";\" (or: at end of input)",
+  "short": "Write the columns out: GROUP BY ALL is not in PostgreSQL 19. It was in the first betas and was taken out on 17 July 2026. The developers want to try again in version 20.",
+  "way": "write the columns out, as in GROUP BY item; ALL was removed",
+  "expected": "select item, sum(amount) from price group by all; groups by item.",
+  "got": "ERROR:  syntax error at or near \";\"\nERROR:  syntax error at end of input   (when no semicolon was sent)\nWith ORDER BY behind it: syntax error at or near \"order\". The error points to what stands after ALL, not to ALL.",
+  "why": "GROUP BY ALL followed by a list is older grammar and means \"keep double groups\", so the parser reads ALL and then waits for a list. The line GROUP BY [ ALL | DISTINCT ] in the documentation is this older form. That is why the error stands behind ALL. DuckDB has GROUP BY ALL, and the news about PostgreSQL 19 beta 1 promised it too. It was taken out because it could give wrong results together with ORDER BY.",
+  "fix": "select item, sum(amount) from price group by item;",
+  "check": "select 1 group by all;   fails on 19.0.",
+  "applies": "PostgreSQL 19.0. The same error on 18.6.",
+  "how": "did",
+  "sources": [
+    "https://www.postgresql.org/message-id/E1wkox6-000fl4-1F%40gemulon.postgresql.org",
+    "https://www.postgresql.org/about/news/postgresql-19-beta-1-released-3313/",
+    "https://www.postgresql.org/about/news/postgresql-186-1711-1615-1519-1424-and-19-beta-3-released-3365/",
+    "https://dbfiddle.uk/sngLgRmS",
+    "https://dbfiddle.uk/L7JhTF6J",
+    "https://dbfiddle.uk/t-RDA92u"
+  ],
+  "missing": "",
+  "tags": [
+    "postgresql",
+    "postgresql-19",
+    "group-by",
+    "since:2026-11"
+  ]
+}

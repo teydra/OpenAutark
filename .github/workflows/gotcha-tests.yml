@@ -1,0 +1,28 @@
+name: GOTCHA tests
+
+on:
+  pull_request:
+    paths: ['services/gotcha/**', '.github/workflows/gotcha-*.yml']
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: gotcha-tests-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  test:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
+        with:
+          node-version: '24.22.2'
+      # No dependency, so no install step.
+      - run: node --test "test/*.test.mjs"
+        working-directory: services/gotcha

@@ -43,10 +43,11 @@ jobs:
           python3 .github/release-ci/desktop-snapshot.py "$RUNNER_TEMP/desktop-copy.zip"
           cmp "$RUNNER_TEMP/desktop.zip" "$RUNNER_TEMP/desktop-copy.zip"
   # The one required status for Linux (branch protection names "check"): green only when all three jobs below are. It must run
-  # always – GitHub counts a skipped required check as passed.
+  # after a red or cancelled job too – GitHub counts a skipped required check as passed. Only when the whole round is cancelled
+  # it ends as cancelled, which is not passed: with always() it kept its place in the queue, and the next push waited for it.
   check:
     needs: [unit, suite, window]
-    if: always()
+    if: ${{ !cancelled() }}
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     steps:

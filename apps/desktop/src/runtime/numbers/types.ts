@@ -129,10 +129,3 @@ export interface Numbers {
    */
   put(entry: { list: 'users'; entry: UserEntry } | { list: 'devices'; entry: DeviceEntry }): void;
 }
-
-declare module '../../shared/api/events.ts' {
-  interface EventMap {
-    /** identity-sync P4/P6: a user or device entry changed on this device (made, renamed, removed …) or arrived by sync. Topic: system. */
-    'numbers.changed': { list: 'users' | 'devices'; n: number };
-  }
-}

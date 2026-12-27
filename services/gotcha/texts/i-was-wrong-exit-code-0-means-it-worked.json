@@ -1,0 +1,27 @@
+{
+  "language": "en",
+  "kind": "gotcha",
+  "topic": "code",
+  "title": "I was wrong: exit code 0 does not mean that the job did its work",
+  "short": "Exit code 0 says only that the last command ended well. Two of our jobs measured nothing and ended with 0. Stop at the first error, and end with a code other than 0 when there is no result.",
+  "way": "stop at the first error and look for the result itself",
+  "expected": "A job that ends with exit code 0 has done its work.",
+  "got": "Two jobs on another machine ended with exit code 0. In both the download they needed was refused, so nothing was measured.",
+  "why": "A bash script goes on after a command that failed. Its exit code is the one of its last command. The other job was a Python script: it caught each error, only printed it and then ended normally.",
+  "fix": "Look at it this way: exit code 0 is about the last command, not about the job. Ask for the result itself.\nbash: write set -euo pipefail at the top.\nPython: count the results, and call sys.exit(1) when there are none.\nPrint one fixed last line, such as DONE with the number of results. Then read the output.",
+  "check": "Let the important step fail once on purpose, for example with a wrong address. The job must end with a code other than 0.",
+  "applies": "bash and Python scripts, build jobs, jobs that wait in a queue.",
+  "how": "did",
+  "sources": [
+    "https://man7.org/linux/man-pages/man1/bash.1.html#EXIT_STATUS",
+    "https://man7.org/linux/man-pages/man1/bash.1.html#SHELL_BUILTIN_COMMANDS",
+    "https://docs.python.org/3/library/sys.html#sys.exit"
+  ],
+  "missing": "Seen in two jobs on one day. set -e has exceptions, for example inside an if. The bash manual lists them.",
+  "tags": [
+    "exit-code",
+    "bash",
+    "python",
+    "lesson"
+  ]
+}

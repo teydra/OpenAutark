@@ -17,11 +17,9 @@
 // pointer live in pointer-input.ts; one agent at a time holds mouse and keyboard (lease.ts), each
 // agent has its own ref table (one counter: a ref names one agent's observation), windows remember
 // the agent that last worked in them (window-memory.ts) and pointer moves are named pointers
-// (screen-pointers.ts). A `caller` names the agent of a step; without one (internal calls) nothing
-// is leased and the shared default table is used, exactly as before.
-// Never: fights the human for mouse or keyboard, types through the clipboard, focuses windows
-// unless asked, or retries an input action by itself (the guarded-control check is a refusal
-// before anything was sent).
+// (screen-pointers.ts), closing only its own windows (own-windows.ts); a step without a `caller` leases nothing.
+// Never: fights the human for mouse or keyboard, types through the clipboard, focuses windows unless
+// asked, or retries an input action by itself (the guarded-control check refuses before anything was sent).
 
 import type { Logger, RuntimeServices } from '../contracts.ts';
 import type { Host } from '../host.ts';
@@ -39,6 +37,7 @@ import { parseNodes, RefTable, renderTree, TREE_DEPTH, type RefCounter } from '.
 import { bindComputerActivity, ComputerActivity } from './activity.ts';
 import { PointerLease, type ComputerCaller } from './lease.ts';
 import { WindowMemory } from './window-memory.ts';
+import { OwnWindows } from './own-windows.ts';
 import { ScreenPointers } from './screen-pointers.ts';
 import { PointerInput, type PointerResult } from './pointer-input.ts';
 import { elementAct, type ActInput, type ActResult } from './element-act.ts';
@@ -78,7 +77,7 @@ export interface UiTree { text: string; count: number; truncated: boolean; windo
 
 type Coords = 'screen' | 'screenshot';
 /** Who takes a step and how the pointer travels (B-055). */
-type Step = { caller?: ComputerCaller; motion?: MotionStyle; signal?: AbortSignal };
+type Step = { caller?: ComputerCaller; motion?: MotionStyle; signal?: AbortSignal; asked?: boolean };
 
 const MAX_REF_TABLES = 16;
 
@@ -91,6 +90,7 @@ export class ComputerService {
   /** B-055 Q10: one agent at a time holds mouse and keyboard on this PC. */
   readonly lease: PointerLease;
   readonly windowMemory: WindowMemory;
+  readonly own = new OwnWindows({ now: () => this.now(), helper: () => this.helper(), platform: () => this.platform });
   private readonly pointers: ScreenPointers;
   private readonly input: PointerInput;
   private readonly refCounter: RefCounter = { next: 1 };
@@ -108,7 +108,7 @@ export class ComputerService {
     this.lease = new PointerLease({ now: () => this.now(), titleOf: (hwnd) => this.windowMemory.titleOf(hwnd) });
     this.pointers = new ScreenPointers({ services: deps.services, now: () => this.now() });
     this.input = new PointerInput({
-      host: deps.host, helper: () => this.helper(), activity: this.activity, lease: this.lease, windows: this.windowMemory, pointers: this.pointers,
+      host: deps.host, helper: () => this.helper(), activity: this.activity, lease: this.lease, windows: this.windowMemory, pointers: this.pointers, own: this.own,
       now: () => this.now(), canControl: () => this.canControl(), requireControl: (feature) => this.requireWindows(feature),
       pace: () => deps.services?.().settings.get().pointer?.pace,
     });
@@ -188,7 +188,7 @@ export class ComputerService {
     await this.guardHuman();
     const end = this.lease.begin(caller, id);
     try {
-      const result = await this.helper().call<{ focused?: boolean }>('focus_window', { hwnd: id }, { signal });
+      const result = await this.own.passing(caller, () => this.helper().call<{ focused?: boolean }>('focus_window', { hwnd: id }, { signal }));
       const shared = this.windowMemory.use(caller, id);
       return { focused: result?.focused === true, ...(shared ? { shared } : {}) };
     } finally { end(); }
@@ -204,7 +204,7 @@ export class ComputerService {
     this.lease.check(caller);
     await this.guardHuman();
     const end = this.lease.begin(caller);
-    try { return await run(); } finally { end(); }
+    try { return await this.own.step(caller, run); } finally { end(); }
   }
 
   async uiTree(input: TreeInput = {}): Promise<UiTree> {
@@ -256,7 +256,7 @@ export class ComputerService {
 
   act(input: ActInput): Promise<ActResult> {
     this.requireWindows('Element actions');
-    return elementAct({ helper: () => this.helper(), input: this.input, lease: this.lease, windows: this.windowMemory, refs: (caller) => this.refsOf(caller) }, input);
+    return elementAct({ helper: () => this.helper(), input: this.input, lease: this.lease, windows: this.windowMemory, own: this.own, refs: (caller) => this.refsOf(caller) }, input);
   }
 
   // ------------------------------------------------------------------ act (raw input, pointer-input.ts)
@@ -313,7 +313,7 @@ export class ComputerService {
   inputDeps(): ComputerInputDeps {
     return { supervisor: this.deps.supervisor, recorder: unpackedPath(`${this.deps.resourcesDir}\\computer\\windows-record.ps1`),
       helper: () => this.helper(), lease: this.lease, guardHuman: () => this.guardHuman(), windows: (signal) => this.windows(signal),
-      setRecording: (on) => { this.recording = on; }, platform: this.platform };
+      setRecording: (on) => { this.recording = on; }, platform: this.platform, own: this.own };
   }
   /** The PC's other programs: which are in use, and the request to one to close (computer.memory, the regular cleaning). */
   programs(): PcPrograms {

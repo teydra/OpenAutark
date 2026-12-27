@@ -25,7 +25,7 @@
 // Never: spawns processes or writes to stdin.
 
 import type { AccountLimits } from '../../../shared/model/providers.ts';
-import type { CacheTokens, EngineEvent } from '../types.ts';
+import type { CacheTokens, EngineEvent, EngineTurnInput, EngineTurnResult } from '../types.ts';
 import { HUB_SERVER, addCache, fromWireName, isRecord, num, str } from '../shared.ts';
 import { parseClaudeRateLimitEvent } from '../../accounts/limits.ts';
 import { boundOutput } from '../output.ts';
@@ -87,6 +87,11 @@ function compactionOf(message: Record<string, unknown>): { before?: number; afte
   return { ...(before !== undefined ? { before } : {}), ...(after !== undefined ? { after } : {}), ...(ms !== undefined ? { ms } : {}) };
 }
 
+/** Claude checkers run under their exact id, with or without the provider's eight-digit release day. */
+export function sameClaudeModel(expected: string, reported: string): boolean {
+  return expected.replace(/-\d{8}$/, '') === reported.replace(/-\d{8}$/, '');
+}
+
 export class ClaudeStreamParser {
   readonly state = newClaudeState();
   private readonly emit: (event: EngineEvent) => void;
@@ -101,6 +106,10 @@ export class ClaudeStreamParser {
   private readonly answered = new Set<string>(); // message id + text: a block repeated by the CLI counts once
   private readonly narrated = new Set<string>(); // message id + signature: a repeated narration block counts once
   private hadCommentary = false;
+  private resultText?: string; // only the last result, even if it had no text
+  private incomplete = false;
+  private readonly answerModels = new Set<string>();
+  private billedModels: string[] = [];
   private retrying = false; // an API retry's note is showing
   private readonly quietTasks = new Set<string>(); // B-080: ambient or awaited task ids – never background work of the turn
 
@@ -113,6 +122,27 @@ export class ClaudeStreamParser {
   answer(): string {
     const s = this.state;
     return s.answer.join('\n\n').trim() || (s.isError ? '' : (s.finalText ?? '').trim()) || (this.hadCommentary ? '' : s.text.trim());
+  }
+
+  /** A tool-less command can only come from the CLI's actual result. A retry can leave both partial
+   * deltas and full assistant blocks behind. Ordinary turns still combine blocks as before. */
+  completion(input: EngineTurnInput): Pick<EngineTurnResult, 'text' | 'stop' | 'error'> {
+    if (!input.finalResultOnly) return { text: this.answer(), stop: 'done' };
+    // Usage can include helper calls as well. Prefer the main thread's own model reports.
+    const models = this.answerModels.size ? [...this.answerModels] : this.billedModels;
+    if (input.exactModel && models.some((model) => !sameClaudeModel(input.model, model))) {
+      return { text: '', stop: 'error', error: { code: 'unavailable', message: 'Claude Code answered on a different model.', details: { local: true, wrongModel: true } } };
+    }
+    const text = this.resultText?.trim();
+    if (!text || this.incomplete || this.state.isError) {
+      return { text: '', stop: 'error', error: { code: 'unavailable', message: 'Claude Code gave no complete final answer.', details: { local: true } } };
+    }
+    return { text, stop: 'done' };
+  }
+
+  private observe(message: Record<string, unknown>): void {
+    if (typeof message.model === 'string') this.answerModels.add(message.model);
+    if (message.stop_reason != null && message.stop_reason !== 'end_turn') this.incomplete = true;
   }
 
   /** B-080: a system task line – background work of this turn starts, moves to or from the background, or ends. */
@@ -154,6 +184,7 @@ export class ClaudeStreamParser {
         if (sub) break;
         const event = isRecord(message.event) ? message.event : {};
         const delta = isRecord(event.delta) ? event.delta : {};
+        if (event.type === 'message_delta') this.observe(delta);
         if (event.type === 'content_block_delta' && delta.type === 'text_delta' && typeof delta.text === 'string') {
           this.streamedText = true;
           s.text += delta.text;
@@ -176,6 +207,7 @@ export class ClaudeStreamParser {
           this.thinking.delete(index);
           this.signatures.delete(index);
         } else if (event.type === 'message_start' && isRecord(event.message)) {
+          this.observe(event.message);
           this.messageId = str(event.message.id) ?? '';
           s.modelCalls++; // package C: one main-thread model call
           if (this.retrying) this.emit({ type: 'status', note: 'Working' }); // the answer began: the retry note goes
@@ -191,6 +223,7 @@ export class ClaudeStreamParser {
       }
       case 'assistant': {
         const msg = isRecord(message.message) ? message.message : {};
+        if (!sub) this.observe(msg);
         const content = Array.isArray(msg.content) ? msg.content : [];
         if (!sub && typeof message.error === 'string' && message.error) s.assistantError = message.error.slice(0, 80);
         const narration: unknown[] = Array.isArray(message.narration_block_indexes) ? message.narration_block_indexes : [];
@@ -253,6 +286,9 @@ export class ClaudeStreamParser {
         break;
       }
       case 'result': {
+        this.resultText = !sub && typeof message.result === 'string' ? message.result : undefined;
+        if (!sub) this.observe(message);
+        this.billedModels = isRecord(message.modelUsage) ? Object.keys(message.modelUsage) : [];
         s.done = true;
         s.subtype = str(message.subtype);
         s.isError = message.is_error === true || (s.subtype !== undefined && s.subtype !== 'success');

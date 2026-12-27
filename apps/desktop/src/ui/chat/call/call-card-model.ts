@@ -13,10 +13,11 @@ import type { Message } from '../../../shared/model/chat.ts';
 import { andList, CONNECTING, engineBadge } from '../../calls/in-call-model.ts';
 import { listTime, plainPreview, time } from '../../lib/format.ts';
 
-export type CallPhase = 'connecting' | 'listening' | 'speaking' | 'working' | 'held' | 'waiting' | 'lost';
+export type CallPhase = 'connecting' | 'listening' | 'speaking' | 'working' | 'held' | 'waiting' | 'lost' | 'deaf';
 
 const PHASE_TEXT: Record<CallPhase, string> = {
   connecting: CONNECTING, listening: 'Listening', speaking: 'Speaking', working: 'Working…', held: 'On hold', waiting: 'Reply waiting', lost: 'Connection lost',
+  deaf: 'No sound from your microphone',
 };
 const CAPTION_MAX = 160;
 
@@ -33,9 +34,9 @@ export function phaseOf(realtime: 'connecting' | 'listening' | 'speaking' | unde
   return voice === 'transcribing' || voice === 'responding' ? 'working' : 'connecting';
 }
 
-/** "Listening · 1:23"; "Connecting…" and "Connection lost" alone (no clock: a lost link must not look like a running call), and a phase alone while the call's start is not known yet. */
+/** "Listening · 1:23"; "Connecting…", "Connection lost" and "No sound from your microphone" alone (no clock: they must not look like a running call), and a phase alone while the call's start is not known yet. */
 export function statusLine(phase: CallPhase, since: number | undefined, now: number): string {
-  if (phase === 'connecting' || phase === 'lost' || since === undefined) return PHASE_TEXT[phase];
+  if (phase === 'connecting' || phase === 'lost' || phase === 'deaf' || since === undefined) return PHASE_TEXT[phase];
   return `${PHASE_TEXT[phase]} · ${callLength(now - since)}`;
 }
 

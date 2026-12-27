@@ -5,9 +5,14 @@
 package com.teydralab.autark.android.relay;
 
 public interface Pipe {
+    /** What a message may measure while the other end has not proved its key: more than any word of the handshake. */
+    int UNPROVED = 4096;
+
     interface Listener {
         void message(byte[] data, boolean text);
         void closed();
+        /** Only a pipe between a person's own devices asks, for a message longer than UNPROVED and before it takes memory for it: true once the other end has proved its key. */
+        default boolean takes(long bytes) { return false; }
     }
 
     void listen(Listener listener);
@@ -19,6 +24,12 @@ public interface Pipe {
     void sendBinary(byte[] data);
 
     void close();
+
+    /** Closes and names why (4003: this device is not known here), where the way can carry a number; a tunnel's end says none. */
+    default void close(int code) { close(); }
+
+    /** More waits to go out than the other end takes: whoever has much to say through it stops. */
+    default boolean full() { return false; }
 
     /** True for a socket straight to the PC, false for a tunnel through the meeting server. */
     default boolean direct() { return false; }

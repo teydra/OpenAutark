@@ -27,6 +27,8 @@
 // identity-sync P8: page → app {t:'link', f: frame} (the page's RPC frames over the app's channel) and {t:'frame', key, html,
 // policy} (an ```app frame for the local entrance); app → page {t:'link', f}, {t:'link.state', up, pc?} (replayed) and
 // {t:'frame', key, ok} (pwa/phone-link.ts).
+// CALL WATCH (app calls in Meetings): page → app {t:'callWatch', open?}, app → page {t:'callWatch', access, available}
+// (replayed; lib/call-watch.ts).
 // PHONE AUDIO 28.11.2026: page → app {t:'phoneAudio', on?}, app → page {t:'phoneAudio', on, available, title, text}
 // (replayed); a dictation take's mixed source: page → app mix.start {id}, mix.stop {id}; app → page mix.started, mix.pcm,
 // mix.failed, mix.alone, mix.lost, each with the take's id (lib/phone-audio.ts).
@@ -95,7 +97,7 @@ let port: MessagePort | null = null;
 let started = false;
 const handlers = new Map<string, Set<Handler>>();
 const last = new Map<string, NativeMessage>();
-const REPLAYED = new Set(['companies', 'status', 'crash', 'feedback.open', 'usage', 'link.state', 'phoneAudio', 'hotword', 'agentsHere', 'phonePc', 'call.native', 'bubble.state', 'signin.back', 'offers', 'myId.show', 'bubble.tasks']);
+const REPLAYED = new Set(['companies', 'status', 'crash', 'feedback.open', 'usage', 'link.state', 'phoneAudio', 'callWatch', 'hotword', 'agentsHere', 'phonePc', 'call.native', 'bubble.state', 'signin.back', 'offers', 'myId.show', 'bubble.tasks']);
 
 /** True once the app handed the page its port. */
 export function hasNativePort(): boolean {

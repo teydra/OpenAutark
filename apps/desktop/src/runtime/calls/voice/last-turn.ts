@@ -42,7 +42,7 @@ export type LastAsk = () => string | undefined;
 /** What the voice does in its last turn: a new turn of it begins, it speaks on, it hands something over, its turn is over. */
 export type LastTurnSign = 'begins' | 'speaks' | 'handed' | 'over';
 
-/** One session's last turn: it runs once, after the last words, and ends by the voice's silence, a close or LAST_TURN_MAX_MS. */
+/** One session's last turn: it runs once, after the last words, and ends by the voice's silence, a close, a later drain(0) or LAST_TURN_MAX_MS. */
 export class LastTurn {
   private ask: LastAsk | undefined;
   private whole: Promise<void> | null = null;
