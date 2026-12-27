@@ -10,6 +10,12 @@ export const NOT_ADDED = 'This company could not be added now. Try again in a mo
 export const OTHER_USER = 'This company is already on this PC, with another user. One PC holds each company once for now. You can use it on another device.';
 export const loadNews = signal<MyLoads>({ loads: [], waiting: [] });
 
+/** "Office PC", "Office PC and Kitchen PC", "Office PC, Kitchen PC and S23"; 'or' where one of them is enough. */
+export function holders({ on, also = [] }: Pick<OfferRow, 'on' | 'also'>, word: 'and' | 'or' = 'and'): string {
+  const names = [on, ...also];
+  return names.length < 2 ? on ?? '' : names.slice(0, -1).join(', ') + ' ' + word + ' ' + names.at(-1);
+}
+
 export const loadedText = (one: MyLoad): string => {
   const who = one.agent ? '. ' + one.agent + ' pressed it.' : '';
   return one.name + ' loaded ' + one.company + who;
@@ -61,7 +67,8 @@ export function ownLine(row: OfferRow, now: OfferStep | undefined, slow: boolean
     if (!slow || !on) return 'Adding it to this device…';
     return 'Still adding it. ' + on + ' is opening ' + name + '. This can take a few minutes.';
   }
-  if (off && on) return on + ' is offline. Turn it on to add ' + name + '.';
+  if (off && on) return row.also?.length ? holders(row) + ' are offline. Turn on one of them to add ' + name + '.'
+    : on + ' is offline. Turn it on to add ' + name + '.';
   if (row.again) return 'You deleted it from this device.';
   return;
 }

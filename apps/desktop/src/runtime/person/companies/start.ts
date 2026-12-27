@@ -195,7 +195,7 @@ export class PersonCompanies {
         if (state !== 'here' || held.has(key)) continue;
         const old = companies.get(key);
         const on = device.name || 'Another device';
-        if (old) { old.on += ' and ' + on; continue; }
+        if (old) { (old.also ??= []).push(on); continue; }
         const icon = digest && this.#book.picture(digest);
         companies.set(key, { key, name, on, ...(icon ? { icon } : {}), ...(online(device) ? { off: true } : {}) });
       }

@@ -152,8 +152,8 @@ export type MyIdEntered =
   | { ok: true; device: string }
   | { no: 'no-match' | 'two' | 'full' | 'none' | 'scan' }; // 'scan': the third wrong entry in a row, or a scan was here less than 5 minutes ago: then nothing was tried
 
-/** A company on another own device, as the menu shows it. No device key, folder or company code. */
-export interface MyCompany { load?: import('./remote.ts').Offer['load']; adding?: number; key: string; name: string; icon?: string; on: string; off?: true }
+/** A company on another own device, as the menu shows it. No device key, folder or company code. `on`: the device asked first, `also`: the others that have it. */
+export interface MyCompany { load?: import('./remote.ts').Offer['load']; adding?: number; key: string; name: string; icon?: string; on: string; also?: string[]; off?: true }
 
 export interface MyLoad {
   id: string; holder: string; person: string; at: number;

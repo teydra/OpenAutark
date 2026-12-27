@@ -11,6 +11,8 @@ import { Book, MAX_TIES } from '../../../src/runtime/person/companies/book.ts';
 import { companiesHere, digestOf, rowsOf, said, type Row } from '../../../src/runtime/person/companies/rows.ts';
 import { companyBegins, PersonCompanies, ROUND_MS } from '../../../src/runtime/person/companies/start.ts';
 import { finishTie, halfTie, tieOf } from '../../../src/runtime/person/companies/ties.ts';
+import { writeFollowMark } from '../../../src/runtime/remote/follow-folders.ts';
+import { loadRows } from '../../../src/runtime/remote/load-rows.ts';
 import type { Links } from '../../../src/runtime/person/links.ts';
 import { OwnDevices } from '../../../src/runtime/person/own-devices.ts';
 import { DB_FILE } from '../../../src/runtime/portability/backup.ts';
@@ -146,21 +148,23 @@ async function desk(t: TestContext, junior = false) {
   const { time, pass } = net();
   const calls: Array<{ key: string; kind: string; body: unknown }> = [];
   let line: string | undefined = 'a'.repeat(22);
+  const away = new Set<string>();
+  const cards: Record<string, { name: string; kind: 'pc' }> = { [laptop.me]: { name: 'Laptop', kind: 'pc' } };
   const links = {
-    online: () => !!line,
+    online: (key: string) => !!line && !away.has(key),
     companyNonce: () => line, // even an unknown device would get through if the membership check went
     send: (key: string, kind: string, body: unknown) => { calls.push({ key, kind, body }); return true; },
     ask: async () => ({ body: { [row.digest!]: picture } }),
   } as unknown as Links;
   const store = office.store;
   const myId = { links, sign: (data: Uint8Array) => office.speaker.sign(data) };
-  own.attach({ app, timers: time.timers, look: () => store.look(), kept: () => ({ cards: { [laptop.me]: { name: 'Laptop', kind: 'pc' } } }), links: () => links });
+  own.attach({ app, timers: time.timers, look: () => store.look(), kept: () => ({ cards }), links: () => links });
   const rows = new PersonCompanies({ own, timers: time.timers, person: ANNA, app, store, myId, identity: identity() });
   t.after(() => { rows.stop(); own.close(); });
   const tell = (body: unknown, from = laptop.me) => own.kinds.of('companies')!({ from, body, ask: false });
   const words = () => calls.filter(({ kind }) => kind === 'companies').map(({ body }) => said(body)!.rows.map(({ key }) => key));
   const change = (next?: string) => { line = next; own.noted(); };
-  return { rows, tell, words, calls, office, own, laptop, pass, change, dataDir, app, time };
+  return { rows, tell, words, calls, office, own, laptop, pass, change, dataDir, app, time, away, cards };
 }
 
 test('a company that just began goes once, only after both listed; ties only when both hold it on this very line', async (t) => {
@@ -209,6 +213,45 @@ test('another window reads availability from the speaker, and a new snapshot rep
   change();
   await pass(ROUND_MS);
   assert.equal(reader.menu()[0]?.off, true);
+});
+
+test('an add from before My ID keeps its row and its Stop; one by My ID keeps the devices it comes from, also when they are off', async (t) => {
+  const { rows, tell, app, change, pass } = await desk(t);
+  tell({ n, rows: [row] });
+  const id = 'company-2';
+  const dir = folder({ ...app.companies, close: [] }, id, ANNA);
+  const file = path.join(dir, '.local-profile.json');
+  fs.writeFileSync(file, JSON.stringify({ ...JSON.parse(fs.readFileSync(file, 'utf8')), start: 'join' }));
+  const mark = { key: row.key, from: 'first', operation: 'a'.repeat(32) };
+  writeFollowMark(dir, mark);
+  assert.ok(loadRows(app, [])[0]?.load?.operation, 'the older tile can stop it');
+  assert.deepEqual(rows.menu(), []);
+  writeFollowMark(dir, { ...mark, person: identity().key });
+  const shown = () => rows.menu().map(({ on, off, load }) => ({ on, off, id: load?.id, person: load?.person, stop: !!load?.operation }));
+  assert.deepEqual(shown(), [{ on: 'Laptop', off: undefined, id, person: true, stop: true }]);
+  change();
+  await pass(ROUND_MS);
+  assert.deepEqual(shown(), [{ on: 'Laptop', off: true, id, person: true, stop: true }]);
+  change('b'.repeat(22));
+  tell({ n, rows: [] });
+  assert.deepEqual(shown(), [{ on: '', off: true, id, person: true, stop: true }], 'nobody has it any more: Stop stays');
+});
+
+test('two devices have it: one row, an online one is named first; offline only when both are', async (t) => {
+  const { rows, tell, office, laptop, own, pass, away, cards } = await desk(t);
+  const tablet = await pc(t, 'tablet');
+  cards[tablet.me] = { name: 'Tablet', kind: 'pc' };
+  assert.equal(await joins(tablet, office), 'in');
+  own.noted();
+  for (const from of [laptop.me, tablet.me]) tell({ n, rows: [{ ...row, digest: undefined }] }, from);
+  const shown = () => rows.menu().map(({ on, also, off }) => [on, ...also ?? [], off ? 'off' : 'on']);
+  const look = async (...gone: string[]) => { away.clear(); for (const key of gone) away.add(key); own.noted(); await pass(ROUND_MS); };
+  await look(laptop.me);
+  assert.deepEqual(shown(), [['Tablet', 'Laptop', 'on']]);
+  await look(tablet.me);
+  assert.deepEqual(shown(), [['Laptop', 'Tablet', 'on']]);
+  await look(laptop.me, tablet.me);
+  assert.deepEqual(shown().map((names) => names.toSorted()), [['Laptop', 'Tablet', 'off']]);
 });
 
 test('a stranger has no line here; replacement and removal take away a peer’s rows, also from disk', async (t) => {

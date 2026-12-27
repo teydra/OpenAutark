@@ -23,7 +23,7 @@ export function loadMine(): ToolDef {
       if (!loadTap || !personCompanies || !agentId) return failure('My ID is not available here.');
       const press = requireOwnScreen({ kind: 'agent', agentId, runId: ctx.runId ?? '' }, agentRule(ctx.services));
       const rows = personCompanies.menu().filter((row) => !row.load || (row.load.stage === 'asking' && row.adding === undefined));
-      const names = rows.map(({ key, name, on, off }) => ({ id: shortId(key), name, on, off }));
+      const names = rows.map(({ key, name, on, also, off }) => ({ id: shortId(key), name, on, also, off }));
       if (!company) return json({ companies: names });
       const wanted = company.trim().toLowerCase();
       const match = rows.filter(({ name, key }) => name.toLowerCase() === wanted || shortId(key) === wanted);

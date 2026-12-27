@@ -232,7 +232,14 @@ test('with My ID, the button uses the person line only, even after an error', as
 test('one tile: online, offline, deleted, asking, still asking, loading and out of space', (t) => {
   withId(t);
   const load = { id: 'company-test', stage: 'filling' as const, person: true as const };
-  assert.equal(offerLine({ ...own, on: 'Office PC and Kitchen PC' }, undefined), 'On Office PC and Kitchen PC');
+  const both = { ...own, also: ['Kitchen PC'] };
+  assert.equal(offerLine(both, undefined), 'On Office PC and Kitchen PC');
+  assert.equal(offerLine({ ...both, also: ['Kitchen PC', 'S23'] }, undefined), 'On Office PC, Kitchen PC and S23');
+  assert.equal(offerLine({ ...both, off: true }, undefined), 'Office PC and Kitchen PC are offline. Turn on one of them to add North Star.');
+  assert.equal(offerLine({ ...both, adding: 20_000 }, undefined), 'Still adding it. Office PC is opening North Star. This can take a few minutes.');
+  assert.equal(offerLine({ ...both, load }, undefined), 'North Star is coming from Office PC. You can go on working.');
+  assert.equal(offerLine({ ...both, load, off: true }, undefined), 'Loading waits. Turn on Office PC or Kitchen PC and it goes on by itself.');
+  assert.equal(offerLine({ ...both, load: { ...load, stage: 'asking' }, off: true }, undefined), 'Turn on Office PC or Kitchen PC and try again.');
   assert.equal(canAdd({ ...own, off: true }, undefined), false);
   assert.equal(offerLine({ ...own, off: true }, undefined), 'Office PC is offline. Turn it on to add North Star.');
   assert.equal(offerLine({ ...own, again: true }, undefined), 'You deleted it from this device.');
@@ -242,6 +249,24 @@ test('one tile: online, offline, deleted, asking, still asking, loading and out 
   assert.equal(offerLine({ ...own, load, off: true }, undefined), 'Loading waits. Turn on Office PC and it goes on by itself.');
   assert.equal(offerLine({ ...own, load: { ...load, full: true } }, undefined), 'There is not enough room on this device. Free 2 GB and it goes on by itself.');
   assert.equal(canAdd({ ...own, load }, undefined), false);
+});
+
+test('Stop stays with the load it belongs to: one from before My ID keeps its own row, one by My ID stops over it', async (t) => {
+  withId(t);
+  const operation = 'a'.repeat(64);
+  const older = { ...LAB, load: { id: 'company-9', stage: 'filling' as const, operation } };
+  const other = { ...LAB, key: 'b', name: 'South Star' };
+  const rows = menuRows([older], [{ ...LAB, on: 'Office PC' }, other], true)!;
+  assert.deepEqual(rows, [{ ...other, own: true }, older], 'the same company once, with the row that can stop it');
+  const calls = answer({ 'myId.stopLoad': {}, 'companies.offers': { offers: [] } });
+  await stopOffer(older);
+  const mine = { ...own, load: { ...older.load, person: true as const } };
+  offerSteps.value = new Map([['a', { at: 'failed', text: 'earlier' }]]);
+  await stopOffer(mine);
+  assert.equal(offerSteps.peek().has('a'), false);
+  const stop = { method: 'myId.stopLoad', params: { id: 'company-9', key: 'a', operation } };
+  assert.deepEqual(tapped(calls), [stop, stop]);
+  assert.deepEqual(menuRows([mine], [], true), [], 'a load by My ID is never shown by the older list');
 });
 
 test('a refusal says why; joining is a second press except for Accept', async (t) => {
