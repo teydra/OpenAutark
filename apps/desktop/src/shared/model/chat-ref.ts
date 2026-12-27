@@ -1,8 +1,8 @@
-// A chat's number (user.device.count) can be given to another chat; its reference cannot. Every device works the
-// reference out alone, from the number and the moment the chat began. So devices that update at different times
-// agree, and a phone knows it for the chats it stored before there were references.
+// A chat's number (user.device.count) can be given to another chat; its reference cannot. New chats get one at creation.
+// For older chats every device derives it from the number and the moment the chat began. So devices that update
+// at different times agree, and a phone knows it for the chats it stored before there were references.
 // Hex, because a moved number is rewritten in every text that holds it (runtime/numbers/restamp.ts).
-// Owns: how a reference is made and which old line it covers. Never: which chat keeps it (runtime/chat/conversation-repo.ts).
+// Owns: how a legacy reference is made and which old line it covers. Never: which chat keeps it (runtime/chat/conversation-repo.ts).
 
 import { hex, utf8 } from '../bytes.ts';
 
