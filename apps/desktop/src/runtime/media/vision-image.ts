@@ -106,6 +106,11 @@ async function headOf(file: string): Promise<Uint8Array> {
   } catch { return new Uint8Array(0); } finally { await handle.close().catch(() => undefined); }
 }
 
+/** What a file on this PC is, by its first bytes (its name only refines them); lower case, without parameters. */
+export async function fileMime(file: string): Promise<string> {
+  return visionMime(detectMime((await headOf(file)).subarray(0, 64 * 1024), path.basename(file)));
+}
+
 const headFacts = (head: Uint8Array, mime: string) => ({ ...imageSize(head, mime), ...(animatedGif(head, mime) ? { animated: true } : {}) });
 
 /** Size and dimensions of an image file (the files row first, else its header); undefined when it is missing. */

@@ -60,14 +60,17 @@ export function mediaFileId(value: string): string | undefined {
   return /([a-f0-9]{64})\s*$/i.exec(value.trim())?.[1].toLowerCase();
 }
 
+/** The run's own model as the catalog knows it now, or undefined. */
+export function ownModel(ctx: Pick<ToolContext, 'modelId' | 'services'>): ModelInfo | undefined {
+  try { return ctx.modelId ? ctx.services.catalog.get(ctx.modelId) : undefined; } catch { return undefined; }
+}
+
 /**
  * Why the run's model may not get pictures (media.view, call.look): it is known not to see images.
  * `what` says what the tool gives ("call.look returns pictures"), `instead` what I can do without seeing.
  */
 export function sightless(ctx: Pick<ToolContext, 'modelId' | 'services'>, what: string, instead: string): string | undefined {
-  if (!ctx.modelId) return undefined;
-  let model: ModelInfo | undefined;
-  try { model = ctx.services.catalog.get(ctx.modelId); } catch { return undefined; }
+  const model = ownModel(ctx);
   if (!model || model.caps.vision !== false) return undefined;
   return `${what}, and my model (${model.name}) cannot see images. ${instead}, or switch to a model that can see (models.list, models.set).`;
 }

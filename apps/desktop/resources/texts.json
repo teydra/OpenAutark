@@ -357,14 +357,12 @@
    ]
   },
   "skills/autark/models-and-providers.md": {
-   "v": 7,
-   "sha256": "c639428a90a4ae87457a77bf29e12a30fcc9bfe194cfc056692f492888e8d84d",
+   "v": 10,
+   "sha256": "9132e80152fac72118fc55219391f13ee17a8a45a2bb6e4c1332e0ea286b837a",
    "minApp": "0.3.76",
    "uses": [
     "accounts.update",
     "app.status",
-    "chat.read",
-    "chat.send",
     "knowledge.find",
     "media.listen",
     "media.speak",

@@ -5,7 +5,7 @@
 // hearing report when no listening model is connected: which sounds occur when and the transcript,
 // clearly labelled as tags, not a description. taggedTranscript: media.transcribe's hearing-again with the uncertainty
 // tags for a caller whose model cannot hear (voice/retake.ts, the one shared path).
-// Owns: these helpers, their waits and the report's wording. Never: sends audio anywhere, presents tags
+// Owns: these helpers, their waits and the report's wording. Never: starts speech to text for a video or path fallback, presents tags
 // or words as instructions (they are data from the file), or loads more than the one tagger.
 
 import { hearable, hostDecodes, pcmOf, type HeardPcm } from '../../media/hear-any.ts';
@@ -20,7 +20,7 @@ import type { MediaInfo } from '../../../shared/model/media.ts';
 import { WorkforceError } from '../../../shared/errors.ts';
 import type { ToolContext, ToolOutput } from '../types.ts';
 import { failure, json } from '../types.ts';
-import { untilStopped, view } from './media-common.ts';
+import { ownModel, untilStopped, view } from './media-common.ts';
 import { LISTEN_SPAN_MS, moreAfter, type ListenPlan } from './media-listen-plan.ts';
 import { clip } from './util.ts';
 
@@ -106,8 +106,14 @@ export function soundsView(report: SoundReport): Record<string, unknown> {
 
 export interface Transcript { text?: string; job?: Promise<string>; note?: string }
 
+/** Transcription can send the whole file to a service. A preview or path fallback only reads saved words. */
+export function savedTranscript(ctx: ToolContext, info: MediaInfo): Transcript {
+  const text = storedForAgent(ctx.services.db, info.fileId);
+  return text ? { text } : { note: 'No saved transcript. Use media.transcribe with media.fileId for the words.' };
+}
+
 /** The saved transcript, or a transcription started now when speech to text can run, or why there is none. */
-export function startTranscript(ctx: ToolContext, info: MediaInfo): Transcript {
+function startTranscript(ctx: ToolContext, info: MediaInfo): Transcript {
   const saved = storedForAgent(ctx.services.db, info.fileId);
   if (saved) return { text: saved };
   const stt = ctx.services.stt;
@@ -125,8 +131,7 @@ export function startTranscript(ctx: ToolContext, info: MediaInfo): Transcript {
  * its marks inline when it has any (MARKS_LEGEND explains them), else undefined: the plain transcript stands.
  */
 export async function taggedTranscript(ctx: ToolContext, info: Pick<MediaInfo, 'fileId' | 'conversationId'>): Promise<string | undefined> {
-  let model: ReturnType<ToolContext['services']['catalog']['get']>;
-  try { model = ctx.modelId ? ctx.services.catalog.get(ctx.modelId) : undefined; } catch { model = undefined; }
+  const model = ownModel(ctx);
   const retake = model ? retakeFor(ctx.services, model) : undefined;
   if (retake?.wantsFile(info.fileId) && !ctx.signal.aborted) {
     ctx.status('hearing the recording again for its unsure places');
@@ -148,7 +153,7 @@ export async function waitTranscript(heard: Transcript, signal: AbortSignal, wai
 }
 
 /** media.listen without a listening model it may use: the local hearing report of the planned span (G9). `why`: instead of "none is connected" (30.11.2026: the cost lock). */
-export async function localHearing(ctx: ToolContext, info: MediaInfo, plan: ListenPlan, question: string, why?: string): Promise<ToolOutput> {
+export async function localHearing(ctx: ToolContext, info: MediaInfo, plan: ListenPlan, question: string, source: 'path' | 'file', why?: string): Promise<ToolOutput> {
   ctx.status('hearing the recording on this PC');
   const out: Record<string, unknown> = { note: LOCAL_NOTE, heardBy: why ? 'this PC (no listening model it may use)' : 'this PC (no listening model connected)', media: view(info), question };
   let pcm: HeardPcm | undefined;
@@ -175,8 +180,9 @@ export async function localHearing(ctx: ToolContext, info: MediaInfo, plan: List
     } else if (sounds.note) out.soundsNote = sounds.note;
   }
   if (ctx.signal.aborted) return failure(LOCAL_STOPPED); // a stop never starts a transcription (it would run on unseen)
-  const saved = speechy ? undefined : storedForAgent(ctx.services.db, info.fileId);
-  const transcript = await waitTranscript(speechy ? startTranscript(ctx, info) : saved ? { text: saved } : { note: NO_SPEECH }, ctx.signal, LOCAL_TRANSCRIPT_WAIT_MS);
+  const cachedOnly = source === 'path' || info.kind === 'video' || !speechy;
+  const transcript = cachedOnly ? savedTranscript(ctx, info) : await waitTranscript(startTranscript(ctx, info), ctx.signal, LOCAL_TRANSCRIPT_WAIT_MS);
+  if (!speechy && !transcript.text) transcript.note = NO_SPEECH;
   if (transcript.text) {
     out.transcript = clip(transcript.text, LOCAL_TRANSCRIPT_CHARS);
     const whole = !pcm || pcm.startMs > 0 || pcm.partial ? ' It is the whole recording\'s, without times.' : '';
