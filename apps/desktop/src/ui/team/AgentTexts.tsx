@@ -58,7 +58,7 @@ export function SystemPrompt(props: { agent: Agent; editable: boolean }) {
   return (
     <Fold title="System prompt" closed={<p class="profile-preview">{preview(instructions.text)}</p>}>
       {() => can('agents.prompt')
-        ? <Texts agentId={agent.id} editable={editable} />
+        ? <Texts key={agent.id} agentId={agent.id} editable={editable} />
         : <Inline label="Instructions" rows={12} maxLength={MAX_SYSTEM_MD} readOnly={!editable} value={instructions.text!} save={saveInstructions} />}
     </Fold>
   );
@@ -82,7 +82,7 @@ function Texts({ agentId, editable }: { agentId: string; editable: boolean }) {
   };
   return (
     <>
-      <Instructions key={agentId} view={view} editable={editable && can('texts.setCompany')} reload={load} />
+      <Instructions agentId={agentId} view={view} editAgent={editable && can('agents.setText')} editCompany={editable && can('texts.setCompany')} reload={load} />
       {view.blocks.map((block) => (
         <div key={block.id} class="profile-text">
           <h3>

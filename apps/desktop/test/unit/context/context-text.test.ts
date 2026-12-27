@@ -190,6 +190,58 @@ test('Skills and Models are found in the newest live block that has each, also i
   assert.deepEqual(found(read({ messages: [{ role: 'user', content: live('# Now\nMonday.') }, { role: 'user', content: 'About # My skills and\n# Models' }] })), [], 'no heading in a live block, no stop');
 });
 
+test('Skills and Models are found where Autark\'s own live text is the system\'s: behind Claude Code\'s label, and in the app record', () => {
+  // As Claude Code 2.1.358 sends it: one system message right after the person's, every piece behind its label, the program's own lines around them.
+  const label = 'UserPromptSubmit hook additional context: ', where = '# Where I am\nOn a PC.';
+  const own = `# Environment\nWindows.\n\n${label}${live(where)}\n\n${label}${live(MODELS)}\n\nToday's date is 2026-12-25.`;
+  const sent = read({ system: 'I am Anton.', messages: [{ role: 'user', content: [{ type: 'text', text: live(SKILLS) }, { type: 'text', text: 'Go' }] }, { role: 'system', content: [{ type: 'text', text: own }] }] });
+  assert.deepEqual(found(sent), [['skills', 3, 'user', '# My skills'], ['models', 2, 'system', '# Models']]);
+  const [, models] = liveSections(sent);
+  assert.equal(sent[models!.block]!.body.slice(models!.at, models!.to), `${MODELS}\n`);
+  // A later turn's message begins with the label itself.
+  assert.deepEqual(found(read({ messages: [{ role: 'user', content: 'Go' }, { role: 'system', content: `${label}${live(MODELS)}` }] })), [['models', 2, 'system', '# Models']]);
+  // Codex exposes the role, Claude's hook only the callback text. Neither is the user's. A typed label is not a role.
+  const given = [{ type: 'text', text: live(SKILLS) }, { type: 'text', text: 'Go' }], block = live(`${where}\n\n${MODELS}`);
+  const record = (body: unknown) => read({ ...ENGINE, earlier: [], input: engineInput(body)!.input, work: [] });
+  const codex = record({ developer: { role: 'developer', content: [{ type: 'input_text', text: block }] }, params: { input: given } });
+  assert.deepEqual(drawn(codex).filter((line) => line.includes(' input ')), ['chat/system: input 1 · role: developer · text:', 'chat/user: input 2:', 'chat/user: input 3:']);
+  assert.deepEqual(found(codex), [['models', 2, 'system', '# Models'], ['skills', 3, 'user', '# My skills']]);
+  const claude = record({ hook: [block], stdin: { type: 'user', message: { role: 'user', content: given } } });
+  assert.deepEqual(drawn(claude).filter((line) => line.includes(' input ')), ['chat/user: input 1:', 'chat/user: input 2:', 'chat/plain: input 3 · type: UserPromptSubmit · text:']);
+  assert.deepEqual(found(claude), [['skills', 3, 'user', '# My skills'], ['models', 2, 'plain', '# Models']]);
+  assert.deepEqual(found(record({ stdin: [{ type: 'text', text: '--- developer ---\n\n' + block }] })), [['models', 2, 'user', '# Models']]);
+  // The label in the middle of a sentence opens nothing.
+  assert.deepEqual(found(read({ messages: [{ role: 'user', content: `I saw ${label}${live(MODELS)}` }] })), []);
+});
+
+test('one Skills stop for a catalogue split across Claude Code callbacks, until replaced', () => {
+  const first = live(SKILLS), rows = '- four – "four"\n- five – "five"', last = '- six – "six"';
+  const hooks = [first, live(rows), live(last + '\n\n' + MODELS)];
+  const label = 'UserPromptSubmit hook additional context: ';
+  const wire = (values: string[], gap = '\n\n') => read({ messages: [{ role: 'system', content: values.map((value) => label + value).join(gap) }] });
+  const app = read({ ...ENGINE, earlier: [], input: engineInput({ hook: hooks, stdin: ['Go'] })!.input, work: [] });
+  const typed = (text: string) => ({ type: 'UserPromptSubmit', text });
+  const earlier = read({ ...ENGINE, earlier: [{ input: hooks.map(typed), work: [] }], input: [], work: [] });
+  for (const blocks of [wire(hooks), wire(hooks, '\n\n\n'), app, earlier]) {
+    const [skills, models] = liveSections(blocks);
+    assert.deepEqual([skills!.count, models!.count], [6, 2]);
+    assert.deepEqual(skills!.more!.map(({ block, at, to }) => blocks[block]!.body.slice(at, to)), [rows + '\n', last + '\n\n']);
+  }
+  assert.equal(liveSections(wire([...hooks, live('# My skills\nNo skills are available.')]))[0]!.count, 2);
+  assert.equal(liveSections(wire([...hooks, live('# My skills\nNo skills are available.')]))[1]!.count, 0);
+  assert.equal(liveSections(wire([first, live(rows)], '\n\nA different note.\n\n'))[0]!.count, 3);
+  assert.equal(liveSections(read({ messages: [{ role: 'system', content: label + first }, { role: 'system', content: label + live(rows) }] }))[0]!.count, 3);
+  // An empty work list leaves the last callback immediately next to the first one of another turn.
+  const start = { input: [typed(first)], work: [] }, next = { input: [typed(live(rows))], work: [] };
+  for (const record of [{ earlier: [start], ...next }, { earlier: [start, next], input: [], work: [] }]) {
+    const [skills] = liveSections(read({ ...ENGINE, ...record }));
+    assert.equal(skills!.count, 3);
+    assert.equal(skills!.more, undefined);
+  }
+  assert.equal(liveSections(wire([first, live('# Now\nMonday.'), live(rows)]))[0]!.count, 3);
+  assert.equal(liveSections(read({ messages: [{ role: 'system', content: label + first }, { role: 'user', content: label + live(rows) }] }))[0]!.count, 3);
+});
+
 test('a tool, a call, a result and thinking carry one line to stand folded: the name, then what it does or holds', () => {
   const long = `start ${'x'.repeat(400)}`;
   const blocks = read({

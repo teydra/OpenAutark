@@ -226,6 +226,7 @@ test('building has an end: a page that takes too long, and one that breaks, are 
   const dir = folder(t, { 'index.html': `<title>a</title>${'<p title="b">c</p>'.repeat(200_000)}` });
   const late = buildDocument(new PluginFiles(dir), 'index.html', { internet: false, limitMs: 1 });
   assert.equal(late?.html, '');
+  assert.equal(late!.late, true);
   assert.match(late!.notes[0], /^index\.html takes too long to put together/);
   const files = new PluginFiles(dir);
   const take = files.take.bind(files);

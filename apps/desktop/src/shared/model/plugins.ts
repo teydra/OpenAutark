@@ -1,6 +1,6 @@
 // Which dashboards stand in a bar: the one rule the bars, the dashboards, Settings and the runtime read.
 // Every dashboard shows by itself, beside the others. Each device has its own bar; it keeps what the person unticked there
-// and their order, by the plugins' names, so a dashboard that was paused or away comes back to its place.
+// and their order, by the plugins' names, so a dashboard that was paused, away or taken out of the store comes back to its place.
 // Owns: this rule and what a removed plugin takes with it. Never: storage (runtime/settings), the folders (runtime/plugins) or views.
 
 import type { PluginInfo } from '../api/methods-plugins.ts';
@@ -11,10 +11,10 @@ export type PluginChoice = NonNullable<Settings['plugins']>;
 /** The bar of this PC's own window. A phone or a browser has its row in devices.list instead (session.info `device`). */
 export const OWN_BAR = 'self';
 
-/** The dashboards that can show now, oldest first. */
+/** The dashboards that can show now, oldest first: not paused, and not taken out of the store. */
 export function dashboardsOf(plugins: readonly PluginInfo[]): PluginInfo[] {
   return plugins
-    .filter((plugin) => plugin.dashboard !== undefined && !plugin.paused)
+    .filter((plugin) => plugin.dashboard !== undefined && !plugin.paused && !plugin.store?.out)
     .sort((a, b) => a.createdAt - b.createdAt || (a.id < b.id ? -1 : 1));
 }
 
@@ -49,3 +49,5 @@ export function withoutPlugin(choice: PluginChoice | undefined, id: string): Par
   if (!paused && !Object.keys(bars).length) return undefined;
   return { ...(paused ? { paused: rest(choice!.paused) } : {}), ...(Object.keys(bars).length ? { bars } : {}) };
 }
+/** A slash cannot occur in a folder name. Escape the one name also used by a Settings page. */
+export const pluginLink = (id: string): string => '#/settings/plugins/' + encodeURIComponent(id === 'discover' ? '/' + id : id);

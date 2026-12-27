@@ -16,6 +16,7 @@ import { WorkforceError } from '../../shared/errors.ts';
 import type { Message } from '../../shared/model/chat.ts';
 import { isFinished, type CreateTaskInput, type Task, type TaskView } from '../../shared/model/tasks.ts';
 import { ORIGINS, chatOrigin, cleanOrigin, type Origin } from '../../shared/model/origin.ts';
+import { shutMeeting } from '../knowledge/acl.ts';
 import type { TaskServiceImpl } from './service.ts';
 import { prepareWidget, settleRing } from './timers.ts';
 import { dayZone } from '../day/clock.ts';
@@ -52,9 +53,20 @@ function fromChat(t: TaskServiceImpl, id: string | undefined): Origin | undefine
   return chatOrigin(id, chatTitleFor(t.s, id, HUMAN_ID));
 }
 
+/**
+ * Made in an invite-only meeting or a room that comes from one, a to-do keeps a chat of that meeting whatever woke its
+ * maker or wherever the room's own to-do came from: knowledge/acl.ts knows it by it. Elsewhere: undefined.
+ */
+function meetingOrigin(t: TaskServiceImpl, id: string | undefined): Origin | undefined {
+  if (!id || !shutMeeting(t.s.db, id)) return undefined;
+  const from = fromChat(t, id);
+  if (from?.source.startsWith('chat:') && shutMeeting(t.s.db, from.source.slice(5))) return from;
+  return chatOrigin(id, chatTitleFor(t.s, id, HUMAN_ID));
+}
+
 /** Its origin (see the header). */
 function originFor(t: TaskServiceImpl, input: CreateTaskInput & { createdBy: string }, parent: Task | undefined): Origin {
-  const known = cleanOrigin(input.origin) ?? fromChat(t, input.conversationId) ?? handedOn(parent?.origin);
+  const known = meetingOrigin(t, input.conversationId) ?? cleanOrigin(input.origin) ?? fromChat(t, input.conversationId) ?? handedOn(parent?.origin);
   if (known) return known;
   for (const run of runsOf(t, input.createdBy)) {
     const from = cleanOrigin(run.origin) ?? (run.taskId ? cleanOrigin(t.repo.get(run.taskId)?.origin) : undefined);

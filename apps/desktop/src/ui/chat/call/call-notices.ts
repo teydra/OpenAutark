@@ -15,6 +15,7 @@
 import { iosStoreTextOnly } from '../../lib/store-text-only.ts';
 import { computed, effect, signal } from '@preact/signals';
 import { AI_VOICE_NOTICE, type LiveCall } from '../../../shared/model/call.ts';
+import { isMeeting } from '../../../shared/model/meeting.ts';
 import { navigate, route } from '../../lib/router.ts';
 import { rpc } from '../../lib/rpc.ts';
 import { liveList } from '../../lib/use-load.ts';
@@ -55,9 +56,10 @@ export function ringingHere(calls: readonly LiveCall[], context: Pick<CallNotice
     !context.talking(call.conversationId) && !nativeRings.value.has(call.callId) && !isTaken(call.callId, context.now));
 }
 
-/** Both the card and the line open a room's meeting, a direct call's chat. */
+/** Both the card and the line open a meeting's screen, a direct call's chat. */
 export function openCall(conversationId: string): void {
-  navigate(conversationMap.value.get(conversationId)?.settings.room ? { view: 'meeting', chat: conversationId } : { view: 'chat', id: conversationId });
+  const chat = conversationMap.value.get(conversationId);
+  navigate(chat && isMeeting(chat.settings) ? { view: 'meeting', chat: conversationId } : { view: 'chat', id: conversationId });
 }
 
 export function declineRing(callId: string, demo = false): Promise<void> {

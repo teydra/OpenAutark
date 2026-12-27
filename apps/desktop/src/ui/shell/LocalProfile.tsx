@@ -86,10 +86,13 @@ export function Photo({ name, photo, change }: { name: string; photo?: string; c
 }
 
 
-/** The profiles here this company could join: every named one but its own; none while its own is unknown. */
+/** The profiles here this company could join: every named one but its own; none while its own is unknown. A user added on this
+ * PC is another person: not offered, and their own company is offered nobody. */
 export function otherProfiles(entries: CompanyEntry[]): LocalProfile[] {
-  const own = entries.find((entry) => entry.current)?.profile;
-  return own ? Array.from(namedProfiles(entries).values()).filter((profile) => profile.id !== own.id) : [];
+  const here = entries.find((entry) => entry.current);
+  if (!here?.profile || here.userAdded) return [];
+  const others = new Set([here.profile.id, ...entries.flatMap(({ profile, userAdded }) => (profile && userAdded ? [profile.id] : []))]);
+  return Array.from(namedProfiles(entries).values()).filter((profile) => !others.has(profile.id));
 }
 
 
@@ -154,6 +157,8 @@ export function ProfileForm({ entries, mode, close }: { entries: CompanyEntry[];
   // CEO 20.12.2026: "New company" by a known user asks only the company's name – it is theirs, no user to pick or type again
   const known = join ? undefined : knownUser(entries);
   const existing = known ?? profiles.get(selected);
+  // this company knows no name and no user was offered to pick: it is for the person who is here, not one more user (profiles.ts own)
+  const here = !own?.name && (!!known || !profiles.size);
   const code = readCode(typed);
   const ready = (join ? code.digits : company.trim()) && (existing || name.trim());
   const save = async () => {
@@ -161,7 +166,7 @@ export function ProfileForm({ entries, mode, close }: { entries: CompanyEntry[];
     setFailure('');
     setBusy(true);
     try {
-      const identity = existing ? { profileId: existing.id } : { name, photo };
+      const identity = { ...(existing ? { profileId: existing.id } : { name, photo }), ...(here ? { own: true } : {}) };
       if (join) {
         await rpc.call('remote.find', { code: code.digits! });
         if (gone.current) return; // cancelled while looking

@@ -31,7 +31,14 @@ export class AddressHits {
     return entry.count <= PER_ADDRESS;
   }
 }
-export const WAIT_MAX_MS = 55_000;
+/**
+ * How long one wait for the Accept is held before it answers 'pending'. An Accept at its very end still has to start and link
+ * the chosen companies (profile-phone.ts, up to about 38 s) while the asker listens. Both together stay under ASK_WAIT_MS, with
+ * a few seconds left for what this PC stores first and for the way there and back.
+ */
+export const WAIT_MAX_MS = 25_000;
+/** How long the asker listens to one wait; the phone apps have the same 70 s built in (RemotePair). */
+export const ASK_WAIT_MS = 70_000;
 /**
  * Characters of the sealed grant in one answer: with the device and the MAC, sealed and base64url again, it stays under the
  * meeting server's 16 KB control frame (services/remote-relay/src/protocol.ts MAX_CONTROL_BYTES).
