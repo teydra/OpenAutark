@@ -44,6 +44,9 @@ function deviceOf(key: string, state: State): DeviceEntry {
 const plain = <T extends object>(entry: T | undefined): State | undefined => (entry ? (JSON.parse(JSON.stringify(entry)) as State) : undefined);
 
 export function numberKinds(s: RuntimeServices, numbers: Numbers): Kind[] {
+  // Two PCs gave one number at once, and an entry here moved on to another: the line it leaves speaks for nothing any more (lists.ts
+  // renumber takes it out too). It would beat the entry the other PC has under that number, which then never came (27.12.2026).
+  const left = (kind: Kind, from: number | undefined): void => { if (from !== undefined && !kind.has(String(from))) s.db.run('DELETE FROM feed WHERE kind = ? AND id = ?', [kind.name, String(from)]); };
   const listen = (list: 'users' | 'devices') => (changed: Changed) => s.bus.on('numbers.changed', (event) => { if (event.list === list) changed(list, String(event.n)); });
   const users: Kind = {
     name: 'users',
@@ -55,6 +58,7 @@ export function numberKinds(s: RuntimeServices, numbers: Numbers): Kind[] {
       const entry = userOf(key, state);
       const here = numbers.userOf(entry.ref);
       numbers.put({ list: 'users', entry: here ? { ...entry, role: here.role } : entry });
+      left(users, here?.n);
     },
     drop: () => {}, // a user is never deleted: its status says removed
     emit: () => {}, // the island announces its own change (numbers.changed)
@@ -97,7 +101,9 @@ export function numberKinds(s: RuntimeServices, numbers: Numbers): Kind[] {
       const kept = held !== undefined && (entry.security === undefined ? own : (!fromCeo || at < heldAt) && !sameSecurity(entry.security, held));
       const securityAt = ceoHere ? Math.max(at, heldAt) : 0;
       const before = Boolean(entry.key && liveDevice(numbers, entry.key));
+      const was = numbers.deviceByKey(entry.key)?.n;
       numbers.put({ list: 'devices', entry: { ...entry, ...(here ? { user: here.user } : {}), ...(kept ? { security: held } : {}), ...(securityAt ? { securityAt } : {}) } });
+      left(devices, was);
       const after = Boolean(entry.key && liveDevice(numbers, entry.key));
       if (after && !before) noteBrought(s.db, numbers, entry.key, [ctx.from.device.key], now); // who brought it, and when (company/heard.ts)
       if (before && !after) noteEnded(s.db, entry.key, ctx.from.device.key, now);
