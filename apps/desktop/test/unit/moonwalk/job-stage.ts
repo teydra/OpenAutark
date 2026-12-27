@@ -339,6 +339,8 @@ export interface Play {
   human?: boolean;
   signal?: AbortSignal;
   log?: MoonJob['log'];
+  /** The cases let Moonwalk make a press that can't be taken back, unless one turns it off like the preview does. */
+  pressFinal?: boolean;
   /**
    * What the second look says to a press or an address. Left out, it calls every press harmless, so that a case shows what the
    * lists hold alone, and no address right.
@@ -441,8 +443,8 @@ export interface Played extends MoonResult {
 export async function play(site: Site, answers: readonly Answer[], o: Play = {}): Promise<Played> {
   const { ask, asked, looked, worker } = models(answers, o);
   const page = new StagePage(site, o.human);
-  const { job = 'look at the page', url = site.cur.url, files, limits, guesses = 0, signal, log } = o;
-  const r = await moonwalk({ job, url, page, ask, logins: o.logins ?? null, files, limits, guesses, signal, log });
+  const { job = 'look at the page', url = site.cur.url, files, limits, guesses = 0, signal, log, pressFinal = true } = o;
+  const r = await moonwalk({ job, url, page, ask, logins: o.logins ?? null, files, limits, guesses, signal, log, pressFinal });
   return { ...r, asked, looked, worker: worker(), done: site.done };
 }
 

@@ -4,8 +4,8 @@
 import type { MoonBill } from './types.ts';
 
 /**
- * done = the job is finished; ready = everything is prepared and one press that costs money is left to the agent;
- * stopped = handed back with the reason; limit = the steps, the money or the time ran out; broke = an error ended it.
+ * done = the job is finished; ready = everything is prepared and one press that costs money or can't be taken back is left
+ * to the agent; stopped = handed back with the reason; limit = the steps, the money or the time ran out; broke = an error ended it.
  */
 export type MoonEndKind = 'done' | 'ready' | 'stopped' | 'limit' | 'broke';
 
@@ -21,7 +21,7 @@ export interface MoonEnd {
   said?: string[];
   /** For the job log only. A new snapshot uses its own numbers. */
   ref?: number;
-  /** ready: the remaining button and what it costs. */
+  /** ready: the remaining button, and what it costs when it costs money. */
   button?: string;
   cost?: string;
 }

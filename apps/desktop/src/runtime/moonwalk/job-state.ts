@@ -1,7 +1,7 @@
 // The lifetime of one Moonwalk job and what the worker and the hands share.
 // Owns: the current page view, history, sign-in and handover. Never: calling the worker or parsing commands.
 
-import { costOf, ruling } from './guard.ts';
+import { costOf, isFinal, ruling } from './guard.ts';
 import { watch } from './job-again.ts';
 import type { Pressed } from './job-again.ts';
 import { loginView, rememberLinks } from './job-fresh.ts';
@@ -31,6 +31,11 @@ export interface MoonJob {
   limits?: { calls?: number; dollars?: number; seconds?: number };
   /** So many presses of a page are looked at while the model still thinks. */
   guesses?: number;
+  /**
+   * Moonwalk itself presses what can't be taken back, when the job orders it. Without this it prepares everything and leaves
+   * that press to the agent. Money is never pressed either way.
+   */
+  pressFinal?: boolean;
   /** The agent's stop: nothing is pressed after it, and the result comes at once. */
   signal?: AbortSignal;
   /** What happens, line by line, for a log: names and numbers, never a stored value. */
@@ -45,6 +50,7 @@ export class JobState {
   readonly page: MoonPage;
   readonly ask: MoonAsk;
   readonly logins: MoonLogins | null;
+  readonly pressFinal: boolean;
   protected readonly start: string | null;
   protected readonly words: string[];
   protected readonly limits: { calls: number; dollars: number; seconds: number };
@@ -92,10 +98,11 @@ export class JobState {
   lastOne: MoonLine | null = null;
   protected told = false;
 
-  constructor({ job, url = null, page, ask, logins = null, files = {}, limits = {}, guesses = 2, signal, log }: MoonJob) {
+  constructor({ job, url = null, page, ask, logins = null, files = {}, limits = {}, guesses = 2, pressFinal = false, signal, log }: MoonJob) {
     this.job = job;
     this.page = page;
     this.logins = logins;
+    this.pressFinal = pressFinal;
     this.log = log;
     this.start = url ? web(url) : null;
     this.words = wordsOf(job);
@@ -214,7 +221,10 @@ export class JobState {
     };
     if (!await unchanged()) return;
     const press = weigh(at, { do: 'press', n: form.go });
-    if (press && ruling(press.floor, await this.wait(this.looks.at(press))) !== 'press') return; // then the model decides on the page itself
+    if (press) {
+      const said = await this.wait(this.looks.at(press));
+      if (ruling(press.floor, said) !== 'press' || (!this.pressFinal && isFinal(press.floor, said))) return; // then the model decides on the page itself
+    }
     const before = at.last;
     const steps: MoonCommand[] = [
       { do: 'type', n: form.user, text: user.value },
@@ -255,6 +265,19 @@ export class JobState {
     const cost = costOf(button, at.last.lines.map(readable));
     const says = `I left "${nameOf(page, n)}" unpressed. ${cost || 'The page does not say clearly what it costs'}. Take a fresh snapshot before acting.`;
     this.end = { end: 'ready', fixed: true, ref: n, button, cost, answer: `${says}${text ? ` ${text}` : ''}` };
+  }
+
+  /** What can't be taken back stays with the agent too, unless whoever runs the job allowed it. */
+  async leave(c: MoonLine, press: Press): Promise<void> {
+    const n = /^(?:press|double)$/.test(c.do) ? c.n : undefined;
+    const button = String(press.press.button);
+    const question = this.page.ask ? ` of the question "${this.page.dialog?.text ?? ''}"` : '';
+    const label = n === undefined ? `"${button}" (${String(press.press.kind)})` : `"${nameOf(this.page, n)}"${question}`;
+    await this.fresh();
+    this.end = {
+      end: 'ready', fixed: true, ...(n === undefined ? {} : { ref: n }), button,
+      answer: `I left ${label} undone: it can't be taken back, so this step is yours. Take a fresh snapshot and check what is filled in before acting.`,
+    };
   }
 
   async giveBack(c: MoonLine, press: Press, why: string): Promise<void> {

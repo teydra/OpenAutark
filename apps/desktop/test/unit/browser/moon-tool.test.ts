@@ -77,13 +77,13 @@ test('one job in this chat on the chosen tab; the model and the report get no pr
   assert.equal(info.dollars, spend[0] ?? 0);
 });
 
-// A field outside a form with no messaging words: Ask needs the submit marker from s or a checked final key.
-async function composer(first: string, refusal?: string, stop?: AbortController, to = '') {
+// A field outside a form with no messaging words: Ask needs the submit marker from s. The checks call every press `verdict`.
+async function composer(first: string, refusal?: string, stop?: AbortController, to = '', verdict = 'harmless') {
   const events: string[] = [];
   const draft = { n: 101, i: 1, kind: 'field', state: 'empty', name: 'Draft', what: 'Draft', how: '', to: '', enter: null };
   const view: MoonView = {
-    ...page, head: 'Notes', lines: ['[100 Send] [field 101 Draft]'], focus: draft.n,
-    things: [{ ...draft, n: 100, i: 0, name: 'Send', what: 'Send', state: '', kind: '', to }, draft],
+    ...page, head: 'Notes', lines: ['[100 Next] [field 101 Draft]'], focus: draft.n,
+    things: [{ ...draft, n: 100, i: 0, name: 'Next', what: 'Next', state: '', kind: '', to }, draft],
   };
   const t = toolCtx({ side: async ({ moon }) => {
     const { call } = moon!;
@@ -122,7 +122,7 @@ async function composer(first: string, refusal?: string, stop?: AbortController,
   const workers: string[] = [];
   const mock = provider(({ body }) => {
     const input = JSON.stringify(body.messages);
-    if (!input.includes('TODAY:')) return answered('final yes'); // both independent checks agree
+    if (!input.includes('TODAY:')) return answered(verdict); // both independent checks agree
     workers.push(input);
     return answered(workers.length === 1 ? first : refusal ? '= "Sent."' : 'x "Stopped."');
   });
@@ -157,15 +157,19 @@ test('s submits even in a custom single-line field: Ask sees the split Enter, th
   assert.match(textOf(out), /What was done: wrote "Hello" into Draft/);
 });
 
-test('typing then pressing a checked final Enter also asks before sending the draft', async () => {
-  for (const keys of ['Enter', 'Shift+Return']) {
-    const { asked, workers, inputs, out } = await composer('t 101 "Hello"\nk ' + keys + '\n= "Sent."', 'Declined the key.');
-    assert.equal(asked.length, 1);
-    assert.match(asked[0]!, /^message: .*press Enter "Draft".*marks it as submit/);
-    assert.deepEqual(inputs, ['type']);
-    assert.equal(workers.length, 1);
-    assert.match(textOf(out), /STOPPED: Declined the key/);
-    assert.doesNotMatch(textOf(out), /Sent\./);
+test('a press that can not be taken back never leaves the preview: the draft stands there and the agent makes it', async () => {
+  for (const [last, left] of [
+    ['k Enter', /READY: I left "Enter" \(key, pressed in the field "Draft"\) undone/],
+    ['k Shift+Return', /READY: I left "[^"]+" \([^)]*\) undone/],
+    ['100', /READY: I left "Next" undone/],
+  ] as const) {
+    const { asked, workers, inputs, out } = await composer('t 101 "Hello"\n' + last + '\n= "Sent."', undefined, undefined, '', 'final yes');
+    assert.equal(asked.length, 0, last);
+    assert.deepEqual(inputs, ['type'], last);
+    assert.equal(workers.length, 1, last);
+    assert.equal((out.structured as { end: string }).end, 'ready', last);
+    assert.match(textOf(out), left, last);
+    assert.doesNotMatch(textOf(out), /Sent\./, last);
   }
 });
 

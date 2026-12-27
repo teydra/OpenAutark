@@ -2,8 +2,8 @@
 // Owns: address approval, final and paid actions, checking again and dispatch. Never: moving on to another command.
 
 import { checkAddress } from './check.ts';
-import { mayOpen, ruling } from './guard.ts';
-import { RETRY, isOpen, record, sameValues, twice } from './job-again.ts';
+import { isFinal, mayOpen, ruling } from './guard.ts';
+import { RETRY, isOpen, record, sameValues, searches, twice } from './job-again.ts';
 import type { Pressed } from './job-again.ts';
 import { samePress, target } from './job-fresh.ts';
 import { nameOf, pathOf, stateOf, weigh } from './job-press.ts';
@@ -47,6 +47,18 @@ async function mayGo(walk: JobState, c: MoonLine, line: string): Promise<boolean
 
 // ---- the gate: what is not known as harmless is looked at before it is pressed ----
 
+/** The same final press once more: refused once when the page moved on, else handed back. */
+async function hold(walk: JobState, c: MoonLine, line: string, press: Press, same: Pressed): Promise<null> {
+  if (isOpen(same) || same.repeated) {
+    walk.held += 1;
+    await walk.giveBack(c, press, `"${same.name}" was pressed once already and the page does not show clearly whether it worked`);
+  } else {
+    same.repeated = true;
+    walk.refuse(line, `"${same.name}" was already pressed and the page changed after it. Look whether it is done; if you can't tell, stop with x`);
+  }
+  return null;
+}
+
 /** Whether this press may go now. If not, the model or the agent has heard why. */
 async function pass(walk: JobState, c: MoonLine, line: string, press: Press): Promise<{ once: Pressed | null } | null> {
   const { page, at } = walk;
@@ -54,17 +66,9 @@ async function pass(walk: JobState, c: MoonLine, line: string, press: Press): Pr
   // "Try again" names nothing. It means a press nobody knows the end of, or the last one.
   const same = walk.pressed.find((p) => twice(p, now))
     ?? (RETRY.test(press.name) ? walk.pressed.find((p) => isOpen(p) || (!p.refused && !p.acted)) : undefined);
-  if (same) {
-    if (isOpen(same) || same.repeated) {
-      walk.held += 1;
-      await walk.giveBack(c, press, `"${same.name}" was pressed once already and the page does not show clearly whether it worked`);
-    } else {
-      same.repeated = true;
-      walk.refuse(line, `"${same.name}" was already pressed and the page changed after it. Look whether it is done; if you can't tell, stop with x`);
-    }
-    return null;
-  }
+  if (same && !searches(at, now, press)) return hold(walk, c, line, press, same);
   const said = await walk.wait(walk.looks.at(press));
+  if (same && said.does !== 'harmless') return hold(walk, c, line, press, same);
   const does = ruling(press.floor, said);
   if (does === 'hand back') {
     await costs(walk, c, press);
@@ -97,7 +101,11 @@ async function pass(walk: JobState, c: MoonLine, line: string, press: Press): Pr
     walk.refuse(line, `"${String(press.press.button)}" ${money ? 'costs money' : 'can\'t be taken back'} and the JOB does not order it. Take another way${c.enter ? ' (t writes without Enter)' : ''}, or answer what you know, or stop with x`);
     return null;
   }
-  return { once: press.floor || said.does === 'final' ? now : null };
+  if (!isFinal(press.floor, said)) return { once: null };
+  if (walk.pressFinal) return { once: now };
+  walk.held += 1;
+  await walk.leave(c, press);
+  return null;
 }
 
 /** This press costs money: it is prepared and left to the agent, with its button when there is one. */

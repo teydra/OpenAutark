@@ -147,6 +147,10 @@ function buttonsOf({ page }: Stand, c: MoonLine, press: Press): string[] | null 
   return /^(?:press|double|right)$/.test(c.do) ? [press.name] : null;
 }
 
+/** Enter in a search that names no button may be any of them. Only the second look can tell whether it sends something. */
+export const searches = ({ page }: Stand, now: Pressed, press: Press): boolean =>
+  !press.floor && now.buttons?.length === 0 && press.at !== undefined && page.kinds[press.at] === 'field' && SEARCH.test(nameOnly(page, press.at));
+
 /** The address a command opens by itself: a typed one, the page once more, or a link that does something. */
 function opensOf({ page }: Stand, c: MoonLine, press: Press, drops: boolean): string {
   if (c.do === 'address') return flat(c.whole ?? '');

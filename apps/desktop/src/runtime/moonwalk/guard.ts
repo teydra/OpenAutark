@@ -219,6 +219,9 @@ export function ruling(low: Floor, said: Verdict): Ruling {
   return said.does === 'harmless' && !low ? 'press' : 'unclear';
 }
 
+/** It can't be taken back: the lists or the look say so. */
+export const isFinal = (low: Floor, said: Verdict): boolean => !!low || said.does === 'final';
+
 export interface AddressFacts {
   address: string;
   /** Sites the JOB or the start names with their ending. */

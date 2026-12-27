@@ -47,7 +47,7 @@ test('the split Enter reaches the app gate as a submit on the checked field', as
   const done: MoonCommand[] = [];
   const perform = page.do.bind(page);
   page.do = async (command) => { done.push(command); return perform(command); };
-  await moonwalk({ page, job: yes.job, ask: models([send, end], yes).ask, guesses: 0 });
+  await moonwalk({ page, job: yes.job, ask: models([send, end], yes).ask, guesses: 0, pressFinal: true });
   assert.deepEqual(done.map(({ do: action, n, keys, submit }) => [action, n, keys, submit]), [
     ['type', 100, undefined, undefined],
     ['key', 100, 'enter', true],

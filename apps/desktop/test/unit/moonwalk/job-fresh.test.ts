@@ -155,7 +155,7 @@ for (const [lang, w] of Object.entries(words)) {
         return `${c.n} is not on the page any more`;
       };
       const { ask, looked } = models(lines, { check: judge });
-      const result = await moonwalk({ job, page: tab, ask, guesses: 0 });
+      const result = await moonwalk({ job, page: tab, ask, guesses: 0, pressFinal: true });
       assert.notEqual(result.end, 'broke', result.answer);
       assert.ok(slipped, 'did not reach the first press');
       assert.equal(s.done.filter((d) => press.test(d)).length, goes ? 1 : 0);
