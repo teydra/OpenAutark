@@ -5,6 +5,7 @@
 
 import type { SpokenAsk, SpokenJudged } from '../../shared/model/call-spoken.ts';
 import type { CallTarget } from './auto-target.ts';
+import { ask as askChoices } from './spoken-choices.ts';
 import { heardNames } from './spoken-names.ts';
 import { calling, givenUp, pieces, plain, stops, tellsBehind } from './spoken-words.ts';
 
@@ -147,5 +148,5 @@ export function inContext(input: Turn, all: readonly CallTarget[], command: Spok
   }
   if (command.kind === 'ask' && command.action === 'call' && command.text) return command;
   if (!ask) return rest;
-  return { kind: 'ask', action: 'call', among: hits.slice(0, 3).map(({ target }) => ({ conversationId: target.id, name: target.name })), text };
+  return askChoices('call', hits.map(({ target }) => target), text);
 }

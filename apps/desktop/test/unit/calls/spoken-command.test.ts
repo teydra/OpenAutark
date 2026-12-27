@@ -83,6 +83,25 @@ test('a meeting is joined by its name, or by "the meeting" when one runs', async
   assert.deepEqual(await read('Join the meeting'), { kind: 'more' }, 'the name may still come');
 });
 
+test('the question about a call with a topic follows the chat, not its old number', async () => {
+  const first = chat('1.1.1', 'Thomas', ['thomas'], { chatRef: 'original' });
+  const moved = { ...first, id: '1.1.3' }, replacement = { ...first, chatRef: 'other' };
+  for (const words of ['Ruf Thomas an und sag ihm, die Fliesen kommen am Montag.', 'Call Thomas and tell him the tiles come on Monday.']) {
+    const question = await read({ words, places: true, final: true }, says('tell', 'Thomas'), [], [first]);
+    assert.ok(question.kind === 'ask' && question.action === 'call');
+    assert.deepEqual(question.among, [{ conversationId: first.id, name: first.title, chatRef: first.chatRef }]);
+    assert.equal(question.text, words);
+    const asked = {
+      action: question.action, text: question.text, among: question.among.map((one) => one.conversationId),
+      chatRefs: question.among.map((one) => one.chatRef!), names: question.among.map((one) => one.name),
+    };
+    const reply = { words: 'Yes', asked, places: true, final: true };
+    assert.deepEqual(await read(reply, nobody, [], [replacement, moved]),
+      { kind: 'call', conversationId: moved.id, name: moved.title, chatRef: first.chatRef, text: words });
+    assert.equal((await read(reply, nobody, [], [replacement])).kind, 'request');
+  }
+});
+
 test('names that sound alike are asked back, never guessed; one that only looks close is not', async () => {
   assert.equal(soundOf('Maier'), soundOf('Meyer'));
   assert.equal(soundOf('Thomas'), soundOf('Tomas'));
