@@ -37,12 +37,15 @@ const { GONE_FOR_MS, leaveGoneDevices } = await import('../../../src/ui/chat/cal
 const { Players } = await import('../../../src/ui/chat/call/players.ts');
 
 const settle = async () => { for (let round = 0; round < 6; round++) await new Promise<void>((resolve) => setTimeout(resolve, 0)); };
-const stream = (name: string) => ({ name }) as unknown as MediaStream;
+const stream = (name: string, track = new EventTarget()) => ({ name, getAudioTracks: () => [track] }) as unknown as MediaStream;
 
 /** Microphones that open by name ('' the default) unless `refused` holds it, and a log of what happened in which order. */
 function rig(refused: string[] = []) {
   const log: string[] = [];
   const no = new Set(refused);
+  const tracks: EventTarget[] = [];
+  /** The sound of the one opened last ends by itself, as when its device is unplugged. */
+  const unplug = () => { tracks.at(-1)!.dispatchEvent(new Event('ended')); };
   const name = (constraints: MediaTrackConstraints) => (constraints.deviceId as { exact: string } | undefined)?.exact ?? '';
   const mic = new ChosenMicrophone(
     async (next) => { log.push(`swap ${(next as unknown as { name: string }).name}`); },
@@ -51,10 +54,13 @@ function rig(refused: string[] = []) {
       log.push(`open ${id}`);
       await Promise.resolve();
       if (no.has(id)) throw new Error('NotFoundError');
-      return { stream: stream(id), close: () => { log.push(`close ${id}`); } };
+      const track = new EventTarget();
+      tracks.push(track);
+      return { stream: stream(id, track), close: () => { log.push(`close ${id}`); } };
     },
+    0,
   );
-  return { mic, log, no };
+  return { mic, log, no, unplug };
 }
 
 beforeEach(() => { rememberAudio({ input: undefined, output: undefined }); FakeAudio.made.length = 0; FakeAudio.gone.clear(); FakeAudio.moves = undefined; });
@@ -162,6 +168,59 @@ test('refused, then picked again although the choice did not change: it is tried
   await settle();
   assert.deepEqual(log.slice(6), ['open headset', 'swap headset', 'close ']);
   mic.close();
+});
+
+// 27.12.2026 (found by reading, measured with two browsers): an unplugged default microphone was never opened again, and
+// picking "Default" did nothing because the choice had not changed: the others heard silence for the rest of the meeting.
+test('the open microphone ends by itself: the choice is opened again, the default when it is gone, once when there is none', async () => {
+  const { mic, log, no, unplug } = rig();
+  await mic.open();
+  await settle();
+  unplug();
+  await settle();
+  assert.deepEqual(log, ['open ', 'open ', 'swap ', 'close '], 'the default is another device now');
+  rememberAudio({ input: 'headset' });
+  await settle();
+  no.add('headset');
+  unplug();
+  await settle();
+  assert.deepEqual(log.slice(7), ['open headset', 'open ', 'swap ', 'close headset']);
+  assert.deepEqual(audioChoice(), {});
+  no.add('');
+  unplug();
+  await settle();
+  assert.deepEqual(log.slice(11), ['open '], 'none left: one try, the next pick tries again');
+  mic.close();
+  unplug();
+  await settle();
+  assert.equal(log.length, 13);
+});
+
+test('none left, then one plugged in again: the change of the devices opens it, and nothing listens after leaving', async (t) => {
+  const devices = new EventTarget();
+  Object.defineProperty(navigator, 'mediaDevices', { configurable: true, value: devices });
+  t.after(() => { Reflect.deleteProperty(navigator, 'mediaDevices'); });
+  const { mic, log, no, unplug } = rig();
+  await mic.open();
+  await settle();
+  no.add('');
+  unplug();
+  await settle();
+  assert.deepEqual(log, ['open ', 'open ']);
+  no.delete('');
+  devices.dispatchEvent(new Event('devicechange'));
+  await settle();
+  assert.deepEqual(log.slice(2), ['open ', 'swap ', 'close ']);
+  devices.dispatchEvent(new Event('devicechange'));
+  await settle();
+  assert.equal(log.length, 5, 'the one that is open is left alone');
+  unplug();
+  await settle();
+  mic.close();
+  const before = log.length;
+  devices.dispatchEvent(new Event('devicechange'));
+  await settle();
+  assert.equal(log.length, before);
 });
 
 test('left while the microphone still opens: it closes again and nothing follows', async () => {
