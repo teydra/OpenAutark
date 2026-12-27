@@ -155,6 +155,13 @@ async function writeLines(sync: DeviceSync, incoming: readonly unknown[], from: 
         // the later choice of whose alone a plan is, and on a member's PC for the company's word on a plan of the company's.
         const counts = took.back === 'choice' || (took.back === 'company' && companyCounts(s.db, wire, line)) || (took.back === 'gone' ? !line.gone : took.back === 'theirs' && wire.at > line.at && (line.gone || wire.by === line.by));
         if (!counts && (stands !== 'came' || from.user.role !== 'ceo')) {
+          // Two PCs gave out one number. The entry that lost on version is a different device, not an old copy.
+          // Ask again: the holder here may move on the very next line. If not, compare lists on the next pull.
+          if (wire.k === 'devices' && !line.gone && typeof wire.s?.key === 'string' && wire.s.key && !sync.numbers.deviceByKey(wire.s.key) && sync.numbers.device(Number(wire.id))) {
+            sync.greeted.delete(from.id);
+            failed.push([wire.k, wire.id]);
+            continue;
+          }
           if (joined(sync, took.wire, ctx, line)) {
             applied.push({ took, existed: true, ctx });
             news.push(() => announce(sync, took, true, ctx, self.id));

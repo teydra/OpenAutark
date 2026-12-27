@@ -233,6 +233,22 @@ for (const list of ['devices', 'users'] as const) {
   });
 }
 
+for (const pageSize of [1, 100]) {
+  test(`a new phone comes before the line that frees its number (page size ${pageSize})`, async () => {
+    const net: Net = new Map();
+    const here = pc(net, STANS);
+    const there = pc(net, LENAS, { pageSize });
+    await here.pull(LENAS, true);
+    const mine = entry(9, STAN, 'mine');
+    await here.say({ device: mine }, { device: { ...mine, name: 'Renamed' } }, { device: { ...mine, name: 'Renamed twice' } });
+    await there.say({ device: entry(9, LENA, 'theirs', { kind: 'phone' }) }, { device: { ...mine, n: 10 } });
+    assert.ok(here.core.feed.get('devices', '9')!.l > there.core.feed.get('devices', '9')!.l);
+    assert.deepEqual(await here.pull(LENAS), []);
+    assert.deepEqual([9, 10].map((n) => here.numbers.device(n)?.key), ['key_theirs', 'key_mine']);
+    assert.deepEqual([await here.pull(LENAS), here.warned], [[], []]);
+  });
+}
+
 test('a device whose person the other PC does not know either stays there until it does', async () => {
   const net: Net = new Map();
   const here = pc(net, STANS);
