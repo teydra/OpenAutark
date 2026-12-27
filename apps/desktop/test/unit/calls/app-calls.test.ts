@@ -370,3 +370,60 @@ test('the switches: an empty name removes the custom one, an absent one keeps it
   await r.on(r.owner, 'company', '');
   assert.deepEqual(await whatsapp(), { app: WHATSAPP, label: 'WhatsApp', mode: 'company' });
 });
+
+/** The phone's side of 'call' steps: what it was asked, and what it says it can do. */
+function phoneActs(r: ReturnType<typeof rig>, can: () => string[] | Error) {
+  const asked: Array<{ device: string; action: string; key: string; call: string }> = [];
+  (r.services as { devices: unknown }).devices = {
+    ...r.services.devices,
+    call: async (device: string, _method: string, params: { op: string; args: { action: string; key: string; call: string } }) => {
+      assert.equal(params.op, 'call');
+      asked.push({ device, ...params.args });
+      if (params.args.action !== 'can') return {};
+      const answer = can();
+      if (answer instanceof Error) throw answer;
+      return { can: answer };
+    },
+  };
+  return asked;
+}
+
+test('a call offers what its phone can do, and only its own person’s tap reaches that phone', async (t) => {
+  const r = rig(t);
+  let offers = ['decline', 'answer', 'record'];
+  const asked = phoneActs(r, () => offers);
+  const phone = r.ownPhone();
+  const anna = await r.other('Anna');
+  await r.on(phone);
+  const id = (await r.report(phone)).meetingId!;
+  await settle();
+  assert.deepEqual(r.chats.get(id)!.settings.source?.can, ['answer', 'decline'], 'only what there is a button for');
+  const act = (client: TestClient, action: string) => client.call('appCalls.act', { meetingId: id, action });
+  await act(phone, 'answer');
+  assert.deepEqual(asked.at(-1), { device: 'dev_own', action: 'answer', key: 'call-1', call: 'c1' });
+  const sent = asked.length;
+  await assert.rejects(act(phone, 'hangup'), /on the phone itself/);
+  await assert.rejects(act(anna.client, 'answer'), /is over/, 'another person has no such call');
+  await assert.rejects(act(new TestClient(r.server, { kind: 'owner', agentId: 'ag_research' }), 'answer'));
+  assert.equal(asked.length, sent, 'nothing refused reaches the phone');
+
+  offers = ['hangup'];
+  await r.report(phone, { state: 'active' });
+  await settle();
+  assert.deepEqual(r.chats.get(id)!.settings.source?.can, ['hangup']);
+  await act(phone, 'hangup');
+  assert.equal(asked.at(-1)!.action, 'hangup');
+  await r.report(phone, { state: 'ended' });
+  await assert.rejects(act(phone, 'hangup'), /is over/);
+});
+
+test('a phone that cannot say what it can do leaves the meeting without buttons', async (t) => {
+  const r = rig(t);
+  phoneActs(r, () => new Error('No such step.'));
+  const phone = r.ownPhone();
+  await r.on(phone);
+  const id = (await r.report(phone)).meetingId!;
+  await settle();
+  assert.deepEqual(r.chats.get(id)!.settings.source?.can, undefined);
+  await assert.rejects(phone.call('appCalls.act', { meetingId: id, action: 'answer' }), /on the phone itself/);
+});

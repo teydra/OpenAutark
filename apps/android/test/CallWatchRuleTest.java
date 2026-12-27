@@ -32,9 +32,11 @@ public final class CallWatchRuleTest {
         check("active".equals(on.state) && "Ava".equals(on.caller), "answered, and the ring's name stays");
         check(on.call.equals(ring.call) && on.incoming && rule.current(on) && !rule.current(ring), "the same call, incoming, the last word");
         check(rule.keys().equals(java.util.Collections.singletonList("k")), "the calls on");
+        check("k".equals(rule.find("k", on.call)) && rule.find("k", "another") == null && rule.find("x", on.call) == null, "a button only for exactly this call");
         CallWatchRule.Report end = rule.removed("k");
         check("ended".equals(end.state) && "Ava".equals(end.caller), "the notice goes: ended");
         check(rule.removed("k") == null && rule.removed("never") == null, "nothing reported, nothing ended");
+        check(rule.find("k", on.call) == null, "no button once it is over");
         check("ringing".equals(state(rule.posted(seen("s", CallWatchRule.SCREENING, true, false), "Phone", null))), "screening rings");
         check("".equals(rule.posted(seen("n", CallWatchRule.INCOMING, true, true), "Phone", " ").named().get("caller")), "no name: an empty caller");
         CallWatchRule.Seen noCategory = new CallWatchRule.Seen("c", APP, null, CallWatchRule.ONGOING, true, false, false, false);

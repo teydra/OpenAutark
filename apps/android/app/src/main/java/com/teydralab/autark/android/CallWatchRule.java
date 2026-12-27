@@ -84,6 +84,14 @@ final class CallWatchRule {
     /** The phone's own dialer or call screen, by its package name. Another app's untyped notice under the key ends its call. */
     private static boolean dialer(String app) { return app.contains("dialer") || app.contains("incallui"); }
 
+    /** The notification key of the call the PC knows by this short key and call id, or null once it is over. */
+    String find(String key, String call) {
+        for (Map.Entry<String, Report> one : calls.entrySet()) {
+            if (one.getValue().key.equals(key) && one.getValue().call.equals(call)) return one.getKey();
+        }
+        return null;
+    }
+
     /** Whether a call is on under this notification key. */
     boolean on(String key) { return calls.containsKey(key); }
 

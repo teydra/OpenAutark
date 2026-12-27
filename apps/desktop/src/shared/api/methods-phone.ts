@@ -77,7 +77,7 @@ export const PHONE_PAIR_LINK = 'https://openautark.com/pair/#';
  * behind what opened. `unsure: true` beside it: Autark went behind, but iOS has not said that this opened. While Autark is not in front it
  * answers unavailable, because iOS opens nothing for an app behind.
  */
-export type PhoneUseOp = 'state' | 'ui_tree' | 'screenshot' | 'tap' | 'bubble_tap' | 'swipe' | 'type' | 'key' | 'open' | 'say' | 'done' | 'alive' | 'files' | 'record' | 'gesture' | 'let_through' | 'status' | 'logcat' | 'notifications' | 'notification_action' | 'shell' | 'shortcuts' | 'code';
+export type PhoneUseOp = 'state' | 'ui_tree' | 'screenshot' | 'tap' | 'bubble_tap' | 'swipe' | 'type' | 'key' | 'open' | 'say' | 'done' | 'alive' | 'files' | 'record' | 'gesture' | 'let_through' | 'status' | 'logcat' | 'notifications' | 'notification_action' | 'shell' | 'shortcuts' | 'code' | 'call';
 
 /** The longest line the bubble shows. */
 export const PHONE_SAY_MAX = 120;
