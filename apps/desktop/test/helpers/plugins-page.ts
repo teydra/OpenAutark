@@ -285,7 +285,7 @@ export async function page(setup: Setup = {}) {
       await settle();
     },
     /** An order or a report changed: the page reads the devices again. */
-    async hearDevices(list: PluginDeviceList) { setup.devices = list; (context.heard as Record<string, (event: object) => void>)['plugins.devices']!({}); await settle(); },
+    async hearDevices(list: PluginDeviceList) { setup.devices = list; for (const run of [...(context.heard as Record<string, Set<(event: object) => void>>)['plugins.devices']!]) run({}); await settle(); },
     /** The choice between the two pages, as a person clicks it. */
     async tab(label: 'Installed' | 'Discover') {
       const button = root.all('button').find((one) => one.attributes.role === 'radio' && one.textContent.trim() === label);
