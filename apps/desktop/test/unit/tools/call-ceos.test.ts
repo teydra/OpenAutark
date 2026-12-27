@@ -331,6 +331,26 @@ test('either PC rings the other CEO by name in a group that explicitly includes 
   }
 });
 
+test('a restricted meeting can ring the other CEO in their own seat beside the human seat', async (t) => {
+  const h = setup(t, 1);
+  const meeting = h.chats.create({ agentIds: [AVA], humans: true, people: [LENA], createdBy: AVA, settings: { meeting: 'restricted' } }).id;
+  h.hub.open({ callId: 'call_m', conversationId: meeting, lead: AVA, agents: [{ id: AVA, name: 'Ava' }] });
+  const { result } = await h.invite({ call: 'call_m', people: ['Lena'] }, h.own[1]);
+  assert.deepEqual(result?.refused, []);
+  assert.deepEqual([h.rung()?.chat, h.rung()?.user], [meeting, 2]);
+  h.rungOnly(2);
+});
+
+test('a restricted meeting without a human seat cannot ring the uninvited local CEO, even as "the person"', async (t) => {
+  for (const users of [[FIRST, STAFF], [FIRST, SECOND, STAFF]]) {
+    const h = setup(t, 1, users);
+    const meeting = h.chats.create({ agentIds: [AVA], humans: false, people: [BEN], createdBy: AVA, settings: { meeting: 'restricted' } }).id;
+    h.hub.open({ callId: 'call_m', conversationId: meeting, lead: AVA, agents: [{ id: AVA, name: 'Ava' }] });
+    const { result } = await h.invite({ call: 'call_m', people: ['the person'] }, h.group);
+    assert.deepEqual([result?.ringing, result?.refused.length, h.asked.length], [[], 1, 0]);
+  }
+});
+
 test('a group without the first CEO or with only a shared human row does not identify him', async (t) => {
   const h = setup(t, 2);
   const without = h.chats.create({ agentIds: [AVA, CLEO], humans: false, people: [LENA], createdBy: AVA }).id;

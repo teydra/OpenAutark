@@ -10,6 +10,7 @@
 // Owns: the arguments and whom they name. Never: the roles' state (the hub) or how a ring is delivered.
 
 import { HUMAN_ID } from '../../../shared/ids.ts';
+import { inMeeting, isRestricted } from '../../../shared/model/meeting.ts';
 import { isHumanActor, isPersonId } from '../../../shared/model/people.ts';
 import type { CallInviteResult, CallLiveHub, CallLiveState } from '../../../shared/model/call-live.ts';
 import { activeAgents, mayJoin } from '../../calls/live/calls-chat.ts';
@@ -38,16 +39,23 @@ export function myCall(hub: CallLiveHub, ctx: Pick<ToolContext, 'conversationId'
 
 /** Why a CEO is not rung into the chat the call runs in. */
 const NO_SEAT = {
+  restricted: 'not invited to this meeting – invite them to the meeting first',
   none: "not a person in this call's chat – add them to the chat first",
   others: "this call runs in someone else's own chat, which stays between those two – for a call together, start one in a group they are in",
   shared: 'this chat has one seat for every CEO and does not say that they are in it – add the other CEO by name first, or from a 1:1 start a call in a group with them',
 } as const;
 
 /** Whether the CEO `ref` has a seat in the call's chat: their own chat, a seat by their record, or for this PC's CEO the shared `human` one. */
-function ceoSeat(ctx: ToolContext, chatId: string, own: OwnChats, ref: string): 'here' | keyof typeof NO_SEAT {
+function ceoSeat(ctx: ToolContext, chatId: string, own: OwnChats | undefined, ref: string | undefined): 'here' | keyof typeof NO_SEAT | undefined {
+  const chat = ctx.services.chats.get(chatId);
+  // In a restricted meeting own.inChat names the human seat, not the only CEO allowed in.
+  // Even an unnamed local person needs an invitation here.
+  if (chat && isRestricted(chat.settings)) {
+    return inMeeting(ref ?? own?.me ?? HUMAN_ID, chat.settings, ctx.services.chats.members(chatId)) ? 'here' : 'restricted';
+  }
+  if (!own || ref === undefined) return undefined;
   const whose = own.inChat(chatId);
   if (whose !== undefined) return whose === ref ? 'here' : 'others';
-  const chat = ctx.services.chats.get(chatId);
   if (!chat || !own.isCeo(ref)) return 'none';
   const members = ctx.services.chats.members(chatId).filter((member) => member.leftAt === undefined && member.kind !== 'external');
   const present = (id: string) => members.some((member) => member.kind === 'human' && member.memberId === id);
@@ -122,9 +130,9 @@ const invite = defineTool<{ call?: string; agents?: string[]; people?: string[];
       // With several CEOs `human` is the one whose own chat I am in, else the one whose own chat the call runs in, else this PC's.
       const ceo = ceoMeant(ctx, id, said) ?? (id === HUMAN_ID ? own?.inChat(call.conversationId) : undefined);
       const away = ceo !== undefined && ceo !== own?.me ? ceo : undefined;
-      const seat = ceo !== undefined && own ? ceoSeat(ctx, call.conversationId, own, ceo) : undefined;
-      // "human" for this PC's CEO rings them without a seat too, as ever – but nobody is rung into another CEO's own chat.
-      if (seat === 'others' || seat === 'shared' || (seat === 'none' && away === undefined && !ceoAlias(said))) {
+      const seat = ceo !== undefined || id === HUMAN_ID ? ceoSeat(ctx, call.conversationId, own, ceo) : undefined;
+      // Outside restricted meetings and private pairs, "human" for this PC's CEO still rings them without a seat.
+      if (seat === 'restricted' || seat === 'others' || seat === 'shared' || (seat === 'none' && away === undefined && !ceoAlias(said))) {
         result.refused.push({ name: wanted, why: NO_SEAT[seat] });
         continue;
       }
