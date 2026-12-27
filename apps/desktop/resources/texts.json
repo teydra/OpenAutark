@@ -69,8 +69,8 @@
    ]
   },
   "prompts/work-done.md": {
-   "v": 8,
-   "sha256": "85397b7635b1e76fae3b79910cdfa02f19a22a910dea19c9ec9db60811e1d892",
+   "v": 9,
+   "sha256": "430deae4b43ea8a5f1d1ffed3432c71dc99e7d03d02a9356c6372d33b1cecf1d",
    "minApp": "0.3.75"
   },
   "prompts/work-handing-over.md": {
@@ -84,8 +84,8 @@
    "minApp": "0.3.69"
   },
   "prompts/work-leading.md": {
-   "v": 5,
-   "sha256": "16aa8ebad41490f967e80a1cbda309118c4eb8320676fecca49cb319702afa95",
+   "v": 6,
+   "sha256": "258db80d749b29a1f5c71d3fe9fd255ac4bb63f51d1f69e88da6feb9c9bfcc1e",
    "minApp": "0.3.71"
   },
   "prompts/work-talking.md": {
@@ -97,8 +97,8 @@
    ]
   },
   "prompts/work-thinking.md": {
-   "v": 6,
-   "sha256": "b2291d6508290722115deb1b76474f2326ea470f63c9bf1641e738d4dab864da",
+   "v": 7,
+   "sha256": "b30d11f9126c8049326dd20dccc4a3cfafddd3fe302415ec4f02701c1e4f73a2",
    "minApp": "0.3.69"
   },
   "prompts/work-undo.md": {

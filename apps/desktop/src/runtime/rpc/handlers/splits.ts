@@ -3,12 +3,15 @@
 // work: agents.split_merge). Without a split service (fakes) the list is empty, a split is not found and nothing is
 // stopped. The parts of another CEO's own chat (rpc/actor.ts) are not in the list of an agent, and to a later CEO not there at
 // all; only that CEO stops them (own-events.ts mayStop). Every other group the owner and their phones read and stop.
+// splits.note takes the same permission to send the person’s words to one part (agents/note-part.ts).
 // Owns: these handlers and their parameter checks. Never: the split lifecycle (services.splits).
 
 import { HUMAN_ID } from '../../../shared/ids.ts';
 import '../../../shared/api/methods-splits.ts'; // the method shapes (module augmentation)
 import '../../contracts/splits.ts'; // RuntimeServices.splits
-import { bad, id, input, notFound, optBool, optId, optNum } from '../params.ts';
+import { WorkforceError } from '../../../shared/errors.ts';
+import { notePart } from '../../agents/note-part.ts';
+import { bad, id, input, notFound, optBool, optId, optNum, text } from '../params.ts';
 import { actorOf, keptCallWork } from '../actor.ts';
 import { mayStop } from '../own-events.ts';
 import { showsPerson } from '../page-client.ts';
@@ -17,6 +20,7 @@ import type { SplitGroupView } from '../../../shared/model/splits.ts';
 import { viewForReader } from '../../splits/views.ts';
 
 const LIST_MAX = 200;
+const NOTE_MAX = 4000;
 
 /** Calls and pushed events both need a known reader; a chat readable only by its explicit ID is not named here. */
 export function splitForReader(ctx: Pick<HandlerContext, 'scope' | 'services'>, group: SplitGroupView, actor?: ReturnType<typeof actorOf>): SplitGroupView {
@@ -100,4 +104,24 @@ export function register(table: HandlerTable): void {
     return { stopped: splits.stop(splitId ? { splitId } : { groupId: group.id }, HUMAN_ID) };
   });
 
+  table.add('splits.note', { agent: 'person', params: {
+    type: 'object',
+    description: 'The person writes to one part: a working one reads it at its next step, a waiting one when it starts.',
+    properties: { id: { type: ['string', 'null'], maxLength: 128 }, text: { type: ['string', 'null'], maxLength: NOTE_MAX } },
+    additionalProperties: false,
+  } }, async (params, ctx) => {
+    const o = input(params);
+    const splitId = id(o);
+    const note = text(o, 'text', { max: NOTE_MAX, multiline: true }).trim();
+    const found = ctx.services.splits?.get(splitId) ?? notFound('Split', { id: splitId });
+    const chat = found.group.conversationId;
+    mayStop(actorOf(ctx), chat ? [chat] : [], () => notFound('Split', { id: splitId }));
+    const when = await notePart(ctx.services, found.split.agentId, splitId, personNote(ctx.services.settings.get().profile?.name, note));
+    if (!when) throw new WorkforceError('conflict', 'This part takes no note now. Write to its agent instead.');
+    return { when };
+  });
 }
+
+/** What the part reads: whose words these are, and that its origin hears of them with the result. */
+export const personNote = (name: string | undefined, note: string): string =>
+  `${name?.trim() || 'The person'} writes to me, this part, directly. It goes before my brief where the two differ, and my result names it:\n${note}`;

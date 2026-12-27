@@ -210,7 +210,7 @@ test('splits, part 2: the live bar\'s part line, Runs › parts, merge conflict 
   await go(`#/chat/${launch.id}`, '.message-scroller');
   await expectStable(page, chatFixed, openPart);
   assert.match((await partLine.locator('.live-bar-name').textContent())?.trim() ?? '', new RegExp(manager.name));
-  assert.equal(await partLine.locator('.live-bar-stop .stop-run').count(), 0, 'a part has no Stop of its own');
+  assert.equal(await partLine.locator('.live-bar-stop .stop-run').count(), 1, 'a part has a Stop of its own: it ends this part alone');
   assert.deepEqual((await barParts.locator('.split-row-title').allTextContents()).map((t) => t.trim()), ['#1 Draft the landing copy', '#2 Collect the screenshots', '#3 Review the draft']);
   assert.deepEqual(await barParts.locator('.split-icon').evaluateAll((icons) => icons.map((i) => i.className.replace('split-icon ', ''))), ['running', 'done', 'waiting']);
   assert.ok((await barParts.locator('.split-row-head').evaluateAll((l) => l.map((h) => Math.round(h.getBoundingClientRect().height)))).every((h) => h === 24), 'fixed 24 px rows');

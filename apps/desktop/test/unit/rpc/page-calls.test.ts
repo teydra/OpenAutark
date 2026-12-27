@@ -187,6 +187,7 @@ const THE_PERSONS: Array<[method: string, params: (f: Filled) => unknown]> = [
   ['tasks.create', () => ({ title: 'Order the seeds', to: 'ag_ava' })],
   ['tasks.addLine', () => ({ text: 'Order the seeds', clientId: 'line-1' })],
   ['tasks.update', (f) => ({ id: f.work.id, patch: { title: 'Draw another plan' } })],
+  ['tasks.pause', (f) => ({ id: f.work.id })],
   ['tasks.give', (f) => ({ id: f.todo.id, to: 'ag_ava' })],
   ['tasks.finish', (f) => ({ id: f.todo.id, status: 'done' })],
   ['tasks.delete', (f) => ({ id: f.work.id })],

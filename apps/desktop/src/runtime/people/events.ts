@@ -204,7 +204,8 @@ export function personActivity(s: Services, self: string, active: readonly Agent
     const bare = { agentId: entry.agentId, runId: entry.runId, note: '', startedAt: entry.startedAt };
     // An agent that heard a private call may name it in any step: it only works, also in their chats.
     if (heardPrivateCall(s.db, entry.agentId)) return entry.split ? [] : [{ ...bare, ...(visible.length ? { chats: visible } : {}), ...(entry.conversationId && visible.includes(entry.conversationId) ? { conversationId: entry.conversationId } : {}) }];
-    if (visible.length) return [{ ...entry, chats: visible, ...(entry.conversationId && !visible.includes(entry.conversationId) ? { conversationId: undefined } : {}) }];
+    const glances = entry.glances?.filter((glance) => visible.includes(glance.chatId)); // a progress line was written from the lines of its own chat
+    if (visible.length) return [{ ...entry, chats: visible, ...(entry.glances ? { glances } : {}), ...(entry.conversationId && !visible.includes(entry.conversationId) ? { conversationId: undefined } : {}) }];
     return entry.split ? [] : [bare];
   });
 }

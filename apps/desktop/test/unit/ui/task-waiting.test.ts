@@ -4,7 +4,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import type { TaskView } from '../../../src/shared/model/tasks.ts';
-import { roomLine, sinceText, stateLine, waitingLine } from '../../../src/ui/tasks/waiting.ts';
+import { canPause, roomLine, sinceText, stateLine, waitingLine } from '../../../src/ui/tasks/waiting.ts';
 import { time } from '../../../src/ui/lib/format.ts';
 import { heldTask, openWork } from '../../../src/ui/lib/working.ts';
 
@@ -51,4 +51,12 @@ test('08.12.2026: one blocked wake marks its own task, not every open task of th
   assert.equal(heldTask({ id: 't_other', assigneeId: 'ag_ida' }), false);
   assert.equal(heldTask({ id: 't_due', assigneeId: 'ag_tom' }), false, 'another owner');
   openWork.value = [];
+});
+
+test('Pause is offered where Resume can give everything back – not over a wait on somebody or something outside', () => {
+  const pause = (status: TaskView['status'], on?: 'who' | 'task' | 'outside' | 'paused', assigneeKind: TaskView['assigneeKind'] = 'agent') =>
+    canPause({ status, assigneeKind, ...(on ? { waitingOn: { on, why: '', since: 1 } } : {}) });
+  assert.deepEqual([pause('open'), pause('waiting', 'task'), pause('open', undefined, 'team')], [true, true, true]);
+  assert.deepEqual([pause('waiting', 'who'), pause('waiting', 'outside'), pause('waiting', 'paused')], [false, false, false]);
+  assert.deepEqual([pause('done'), pause('dropped'), pause('open', undefined, 'human')], [false, false, false]);
 });

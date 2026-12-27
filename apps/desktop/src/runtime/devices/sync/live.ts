@@ -14,7 +14,7 @@ import type { RuntimeServices } from '../../contracts.ts';
 import type { StopHere } from '../../rpc/handlers/org.ts';
 import { withoutCallWords } from '../../rpc/own-events.ts';
 import { isOwnPc, pcPerson } from './home.ts';
-import { ceoReads, chatOfRun } from './co-ceo.ts';
+import { ceoReads, chatOfRun, taskOfRun } from './co-ceo.ts';
 import { FOLLOW_METHOD, LiveOut, type LiveAnswer, type LiveNotice } from './live-wire.ts';
 import { errorText, plain, unref } from '../basics.ts';
 
@@ -255,8 +255,9 @@ export class LiveSync {
 
   /**
    * 'sync.live.cancel' from a PC of a CEO: the Stop of one of this PC's runs – that run, else (it is over here, the asking
-   * PC's bar a moment behind) the run of the bar's agent that its chat shows here now. ok: something stopped, or the run
-   * is over here and nothing of that agent runs for that chat. Another CEO's PC stops only what belongs to a chat its person reads.
+   * PC's bar a moment behind) the run that goes on with the same job for the bar's agent in its chat now – the same task,
+   * or the only one there is when this PC does not know the run – never another job of that agent (org.ts stopShown).
+   * ok: something stopped, or the run is over here and nothing of that job runs for that chat. Another CEO's PC stops only what belongs to a chat its person reads.
    */
   async cancel(params: unknown, from: string): Promise<{ ok: boolean }> {
     const mine = isOwnPc(this.s.db, from);
@@ -270,9 +271,11 @@ export class LiveSync {
     if (here === 'stopped') return { ok: true };
     const agentId = str(body.agentId);
     const chatId = str(body.chatId);
-    const now = agentId && chatId ? this.live.of(chatId).filter((run) => !run.deviceId && run.agentId === agentId && !run.split && run.runId !== runId && may(run.runId)) : [];
+    const others = agentId && chatId ? this.live.of(chatId).filter((run) => !run.deviceId && run.agentId === agentId && !run.split && run.runId !== runId && may(run.runId)) : [];
+    const job = taskOfRun(this.s.db, runId);
+    const now = job === undefined ? (others.length === 1 && !others[0]?.taskId ? others : []) : others.filter((run) => (run.taskId ?? null) === job);
     for (const run of now) if (await this.cancelHere(run.runId) === 'stopped') return { ok: true };
-    return { ok: here === 'ended' && !now.length };
+    return { ok: here === 'ended' && !now.length && (job !== undefined || !others.length) };
   }
 
   /** Whether the CEO whose PC `peer` is reads the chat this PC's run belongs to; false for work outside a chat. */

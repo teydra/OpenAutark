@@ -91,6 +91,7 @@ export interface TaskLedger {
   askDetail?: string; // a permission ask: the exact step behind "Details" – its title is the plain sentence (shared/text/permission-words.ts)
   askedIn?: string; // a permission ask: the chat or task room it was asked from – the answer arrives there, so answering opens it (ui/tasks/jump.ts)
   askedFor?: string; // a permission ask: the agent's work task that waits for the answer – while this to-do is open, that task says "Waits for you: allow a step" (ui/tasks/asks.ts)
+  askedRun?: string; // a permission ask: the run whose step is held – a split part or another turn beside it is not (ui/tasks/waiting.ts holdsRun)
   ringedAt?: number; // handled up to this moment, synced with the row (tasks/due.ts): a person's ring and an agent's wake are due when the task's time is reached and lies after it
   repeat?: string; // the task repeats by this word (shared/model/repeat.ts): an agent's `at` moves on at each wake, a person's at Done
   repeatFrom?: number; // the time a repeating task's next round counts from, when not its `at`: after "Later", and a monthly one's first day
