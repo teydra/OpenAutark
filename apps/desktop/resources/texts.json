@@ -65,47 +65,47 @@
    ]
   },
   "prompts/work-done.md": {
-   "v": 7,
-   "sha256": "bf40bbc563d13a270b700d73b1262ce753c2416ec814b640052d5ec2651dd3b2",
+   "v": 8,
+   "sha256": "85397b7635b1e76fae3b79910cdfa02f19a22a910dea19c9ec9db60811e1d892",
    "minApp": "0.3.75"
   },
   "prompts/work-handing-over.md": {
-   "v": 1,
-   "sha256": "52448651c1b03c1d15dd31dea7b1ba6327439b6ed51daac9c366ca3c5107e62d",
-   "minApp": "0.3.69"
+   "v": 2,
+   "sha256": "4f84a976ca81d8211353c59877eadf94a3cc3c1f6cef4e12e514fd5f540a2871",
+   "minApp": "0.3.76-beta.11"
   },
   "prompts/work-keeping.md": {
-   "v": 2,
-   "sha256": "b3610368122cc26dd4af3625ba5f452eeb8a4056c95257dea2c1e9bc06a2a27f",
-   "minApp": "0.3.69"
+   "v": 3,
+   "sha256": "501c1914153088934ddfa0f2185fb24d58b7b72da68bb0e76d5262dffe83c1cd",
+   "minApp": "0.3.76-beta.11"
   },
   "prompts/work-leading.md": {
-   "v": 3,
-   "sha256": "f776d764ca0d80f7e1809f396947455b087cf12e9af032be3723879e433efdf6",
+   "v": 4,
+   "sha256": "878cf96719f5a781054c833b26c530020109a732b599848fe47e9101dc940b08",
    "minApp": "0.3.71"
   },
   "prompts/work-talking.md": {
-   "v": 7,
-   "sha256": "eda28c5da95b0084e8cf030a798c77eccfc945d1999fd5dcec217403722f91de",
-   "minApp": "0.3.70",
+   "v": 8,
+   "sha256": "d59b9230764cb6fb7ea5c66b0b6316be63f37daa8df4a0a8fc536340e1e4de9d",
+   "minApp": "0.3.76-beta.11",
    "uses": [
     "ui.help"
    ]
   },
   "prompts/work-thinking.md": {
-   "v": 5,
-   "sha256": "f9e548eebfdd59ee885d6040ea192dea9f21169f4eab22321caaabda0ae10ca6",
+   "v": 6,
+   "sha256": "b2291d6508290722115deb1b76474f2326ea470f63c9bf1641e738d4dab864da",
    "minApp": "0.3.69"
   },
   "prompts/work-undo.md": {
-   "v": 9,
-   "sha256": "f32f58329aba97120bf2de0c6a51082664b82ed8ddfee1246b2f4bfaa4f797f3",
+   "v": 10,
+   "sha256": "b71732d5f386c4015b76c4a7819009e1c103e7845d1d5ce0804cd60b0a3e4e8a",
    "minApp": "0.3.76"
   },
   "prompts/work.md": {
-   "v": 1,
-   "sha256": "f5e7fe1279ffdf3264cf8056da3d0517889b4b229af9e0583bd31455e36e0ab7",
-   "minApp": "0.3.69"
+   "v": 2,
+   "sha256": "c73b47aaf455fc3c98d188d3e538c6e3cdb25e5f2d2bd66cf7548a740220f208",
+   "minApp": "0.3.76-beta.11"
   },
   "security/secure/accounts.md": {
    "v": 1,
