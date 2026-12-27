@@ -14,7 +14,7 @@ import { usage } from '../lib/store.ts';
 import { limitSlots, quotaLabel, resetClock } from '../lib/limits.ts';
 import { refreshUsage } from '../lib/usage-refresh.ts';
 import { planInk } from '../lib/plan-ink.ts';
-import { Details, planName } from './QuotaRail.tsx';
+import { Details, numbersFor, titled } from './QuotaRail.tsx';
 import { RINGS, planArcs, planTurns } from './plan-rings.ts';
 import type { PlanTurn } from './plan-rings.ts';
 
@@ -27,7 +27,8 @@ export function planCells(): HeaderCell[] {
 }
 
 /** "work, in use, 62% left". */
-const said = ({ entry, left }: PlanTurn): string => `${planName(entry)}${entry.active ? ', in use' : ''}, ${left === undefined ? 'share unknown' : `${left}% left`}`;
+const said = ({ entry, left }: PlanTurn, numbers: ReadonlyMap<string, number>): string =>
+  `${titled(entry, numbers)}${entry.active ? ', in use' : ''}, ${left === undefined ? 'share unknown' : `${left}% left`}`;
 
 function Rings(props: { plans: PlanTurn[] }) {
   const rings = planArcs(props.plans);
@@ -52,13 +53,13 @@ function Rings(props: { plans: PlanTurn[] }) {
   );
 }
 
-function Row(props: { plan: PlanTurn; open: boolean; onToggle: () => void; next?: UsageSummary; now: number }) {
+function Row(props: { plan: PlanTurn; open: boolean; onToggle: () => void; next?: UsageSummary; numbers: ReadonlyMap<string, number>; now: number }) {
   const { entry } = props.plan;
   const usedUp = quotaLabel(entry.limits, props.now);
   return (
     <li class={`plan-row ${planInk(entry.provider)}${entry.limits?.stale ? ' stale' : ''}`}>
       <button type="button" aria-expanded={props.open} onClick={props.onToggle}>
-        <span class="plan-row-name">{planName(entry)}</span>
+        <span class="plan-row-name">{titled(entry, props.numbers)}</span>
         {entry.active && <span class="plan-row-used">in use</span>}
         {limitSlots(entry.limits, props.now).map((slot) => (
           <span class="plan-row-limit tabular" key={slot.name}>
@@ -68,7 +69,7 @@ function Row(props: { plan: PlanTurn; open: boolean; onToggle: () => void; next?
         ))}
         {usedUp && <span class="plan-row-limit">{usedUp}</span>}
       </button>
-      {props.open && <Details entry={entry} next={props.next} />}
+      {props.open && <Details entry={entry} next={props.next} numbers={props.numbers} />}
     </li>
   );
 }
@@ -80,6 +81,7 @@ export function PlanRings() {
   const now = Date.now();
   const plans = planTurns(usage.value, now);
   const next = plans.find((plan) => !plan.entry.active)?.entry;
+  const numbers = numbersFor(usage.value);
   const close = () => { setOpen(false); setDetail(undefined); };
   const groups = HEADINGS.map((heading, group) => ({
     heading, plans: plans.filter((plan) => Math.min(plan.turn, HEADINGS.length - 1) === group),
@@ -88,7 +90,7 @@ export function PlanRings() {
     <>
       <button
         ref={button} type="button" class="plan-rings" aria-expanded={open} aria-haspopup="dialog"
-        aria-label={`Plans: ${plans.map(said).join('; ')}`}
+        aria-label={`Plans: ${plans.map((plan) => said(plan, numbers)).join('; ')}`}
         onClick={() => { if (open) { close(); return; } refreshUsage(); setOpen(true); }}
       >
         <Rings plans={plans} />
@@ -100,7 +102,7 @@ export function PlanRings() {
             <ul>
               {group.plans.map((plan) => (
                 <Row
-                  key={plan.entry.accountId} plan={plan} next={next} now={now} open={detail === plan.entry.accountId}
+                  key={plan.entry.accountId} plan={plan} next={next} numbers={numbers} now={now} open={detail === plan.entry.accountId}
                   onToggle={() => setDetail(detail === plan.entry.accountId ? undefined : plan.entry.accountId)}
                 />
               ))}

@@ -31,6 +31,8 @@ export interface PhoneEntries {
   shortcuts: Array<{ package: string; id: string; label: string; intent?: string; opens?: string; way?: 'adb' }>;
   cut?: true;
   cached?: true;
+  /** A search that asks again must ask the same phone, also when the first question named none. */
+  serial?: string;
   /** An iPhone's whole list; the three above are empty then. */
   iphone?: IphoneEntry[];
 }
