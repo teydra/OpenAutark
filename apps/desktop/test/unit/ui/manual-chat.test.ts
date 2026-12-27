@@ -23,7 +23,7 @@ test('direct chats, setup and meeting creation remain separate from manual comma
   }
   assert.match(source('ui/onboarding/first-run.ts'), /rpc\.call\('onboarding\.start'/);
   const meetings = source('ui/calls/CallsPage.tsx');
-  assert.match(meetings, /New meeting/);
+  assert.match(meetings, /Create meeting/);
   assert.match(meetings, /<NewMeeting \/>/);
   const form = source('ui/meeting/NewMeeting.tsx');
   assert.match(form, /room: true/);
