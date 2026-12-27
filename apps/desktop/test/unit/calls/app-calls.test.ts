@@ -8,6 +8,7 @@ import { OWNER, TestClient } from '../rpc/s1-helpers.ts';
 import { register as appCalls } from '../../../src/runtime/rpc/handlers/app-calls.ts';
 import { APP_CALL_OPEN_MS, appCallsOf, stopAppCalls } from '../../../src/runtime/calls/app/meetings.ts';
 import { DevicesRepo } from '../../../src/runtime/devices/repo.ts';
+import { keepEveryoneIn } from '../../../src/runtime/chat/everyone.ts';
 import { companyChat } from '../../../src/runtime/people/access.ts';
 import { KvRepo } from '../../../src/runtime/store/kv.ts';
 import type { AppCallResult, AppCallRule } from '../../../src/shared/model/app-calls.ts';
@@ -165,6 +166,7 @@ test('a private call is the person’s own: nobody else sees it, and their switc
 
 test('a company call is a company meeting that others see', async (t) => {
   const r = rig(t);
+  t.after(keepEveryoneIn(r.services));
   const anna = await r.other('Anna');
   const ben = await r.other('Ben');
   await r.on(anna.client, 'company');
