@@ -7,6 +7,7 @@ here before it ships (the release check looks for it). A beta version (X.Y.Z-bet
 one after it names what came since its last beta, for who skips the betas reads their sections too.
 
 ## 0.3.76-beta.11
+- When a team member becomes a CEO, their earlier one-to-one chat with an agent keeps its messages and read position on both PCs, even after a rename. Update both PCs before the change. If an older version already shows the same person twice in a chat, leave the chat intact. This update does not merge those entries.
 - Installer downloads (16.1.16): when no update is available, the Windows updater can remove a second copy of the installer after a day. It checks both copies against the download record and keeps the one used for future updates. Nothing to repair.
 - Keep messages: in beta.10 an expiring message could take its file with it before another PC had fetched it. Expiry now removes the message, not the stored file. Update each PC that holds a copy.
 - A message could stay missing on a second PC if a PC or person got a new number while that message was waiting to be sent again. With both PCs updated, the second PC reads the list again after such a change. This does not recover messages already missed. Check the original PC for those.

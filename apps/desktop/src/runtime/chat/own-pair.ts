@@ -14,6 +14,7 @@ import type { UserEntry } from '../numbers/types.ts';
 import type { RuntimeServices } from '../contracts.ts';
 import { json } from '../db/database.ts';
 import { deviceKey, giftOf, givenAt } from '../devices/sync/kinds/assigned.ts';
+import { memberDirect } from '../devices/sync/member-direct.ts';
 import '../contracts/numbers.ts';
 
 export type OwnDeps = Pick<RuntimeServices, 'db'> & Partial<Pick<RuntimeServices, 'numbers'>>;
@@ -106,6 +107,8 @@ export function ownChats(s: OwnDeps): OwnChats | undefined {
     if (!person || active.length > 2 || active.some((member) => member !== person && member.kind === 'human')) return undefined;
     if (person.memberId !== HUMAN_ID) return people.find((user) => user.ref === person.memberId)?.role === 'ceo' ? person.memberId : undefined;
     if (chat.settings.ownOf !== undefined || !several) return chat.settings.ownOf;
+    // Before promotion this member's PC called them human, even when the agent opened it elsewhere.
+    if (me !== HUMAN_ID && chat.settings.direct && memberDirect(s.db, chat.id, numbers.device(self.device))) return me;
     const maker = byId(chat);
     return maker !== undefined && wasGroup(chat.id) ? undefined : maker;
   };
