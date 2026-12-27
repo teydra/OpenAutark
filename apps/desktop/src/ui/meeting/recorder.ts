@@ -8,7 +8,7 @@
 
 import { effect, signal } from '@preact/signals';
 import { HUMAN_ID } from '../../shared/ids.ts';
-import { LEG_PERSON } from '../../shared/model/call.ts';
+import { LEG_PERSON, TRACKS_MAX } from '../../shared/model/call.ts';
 import { inCallHere } from '../chat/call/CallHeader.tsx';
 import { liveCalls } from '../chat/call/call-notices.ts';
 import { callSounds } from '../chat/call/call-sound.ts';
@@ -23,20 +23,21 @@ import { settings } from '../lib/store.ts';
 import { pushToast } from '../lib/toasts.ts';
 import { guestRoom } from './guest-host.ts';
 import { openOwnMicrophone } from './own-microphone.ts';
-import { RecordingFeed } from './recording-feed.ts';
+import { recordingEnd } from './recording-end.ts';
+import type { RecordingFeed } from './recording-feed.ts';
 import { SpeakerTrack } from './speaker-track.ts';
 
 const SOUND_TYPE = 'audio/webm;codecs=opus';
 /** Speech in mono: about 11 MB an hour. */
 const SOUND_BITS = 24_000;
 const SLICE_MS = 1_000;
+/** A speaker's own file travels in bigger pieces: it is not listened to meanwhile, and each piece is one more call. */
+const TRACK_SLICE_MS = 5_000;
 const BLOCK_MS = 100;
 /** Nothing of a recording is played, so nothing of it waits for the loudspeaker: on a phone that one restarts with the call's route. */
 const SINKLESS = { sinkId: { type: 'none' } } as AudioContextOptions;
 const OWN = 'own microphone';
 const AGENTS = 'own agents';
-/** As many tracks as the message takes beside the mix and the transcript. */
-const TRACKS_MAX = 18;
 
 /** What this window records now. */
 export const ownRecording = signal<{ conversationId: string; callId: string; id: string } | null>(null);
@@ -116,14 +117,18 @@ class CallMix {
     for (const source of this.sources.values()) this.startTrack(source);
   }
 
-  /** Lets the browser hand over its last piece, then closes every source. */
-  async end(): Promise<void> {
+  /** Stop all sources at the tap. The last WebM piece still comes before the browser's stop event. */
+  async end(): Promise<number> {
+    const durationMs = Math.max(0, Math.round(performance.now() - this.startedAt));
     const { recorder } = this;
-    const tracks = Promise.all([...this.sources.values()].map((source) => source.track.end())); // before close() takes the context
-    if (recorder && recorder.state !== 'inactive') await new Promise<void>((done) => { recorder.onstop = () => done(); recorder.onerror = () => done(); recorder.stop(); });
-    await tracks;
+    const last = recorder && recorder.state !== 'inactive' ? new Promise<void>((done) => {
+      recorder.onstop = () => done();
+      recorder.onerror = () => done();
+    }) : undefined;
     this.close();
-    await Promise.all(this.trackEnds);
+    if (last) await last;
+    await Promise.all(this.trackEnds); // close() dropped every source, so each speaker's own file has its last piece
+    return durationMs;
   }
 
   close(): void {
@@ -160,7 +165,9 @@ class CallMix {
     const { feed } = this;
     if (!feed || !this.tracks || this.numbered >= TRACKS_MAX) return;
     const about = { n: ++this.numbered, name, at: Math.max(0, Math.round(performance.now() - this.startedAt)) };
-    track.start(SOUND_TYPE, SLICE_MS, (data) => feed.sound(async () => new Uint8Array(await data.arrayBuffer()), about));
+    try {
+      track.start(SOUND_TYPE, TRACK_SLICE_MS, (data) => feed.track(data.size, async () => new Uint8Array(await data.arrayBuffer()), about));
+    } catch { /* no file of their own; the mix has this sound */ }
   }
 
   private drop(key: string): void {
@@ -196,41 +203,50 @@ function tellEnd(error: unknown): void {
 /** Records the call this window is in until stopRecording(), the call's end or this window leaving it. Call from the click. */
 export async function startRecording(conversationId: string, callId: string, wish: string): Promise<void> {
   if (starting || ownRecording.peek()) return;
+  const mix = new CallMix(conversationId, callId);
   starting = true;
   startingIn.value = callId;
-  const mix = new CallMix(conversationId, callId);
+  // Neither opening the microphone nor asking for the sign is sure to answer. Watch this stay from
+  // the start. Once the recorder runs, the same watcher ends it with its last WebM piece instead.
+  let leave: (() => void) | undefined;
+  let gone = false;
+  let cancel!: () => void;
+  const left = new Promise<void>((resolve) => { cancel = resolve; });
+  const off = effect(() => {
+    if (inCallHere(conversationId) && liveCalls.value.some((one) => one.callId === callId && one.state === 'running')) return;
+    gone = true;
+    if (leave) leave();
+    else { mix.close(); cancel(); }
+  });
+  const stopLate = (id: string) => rpc.call('calls.recordStop', { id }).catch(() => undefined);
   try {
-    const noMic = await mix.openOwn().then(() => false, () => true);
-    const { id, tracks } = await rpc.call('calls.recordStart', { conversationId, callId, ...(wish.trim() ? { wish: wish.trim() } : {}) });
-    let over = false;
-    let off = () => undefined as void;
-    const ended = () => { over = true; off(); stop = undefined; if (ownRecording.peek()?.id === id) ownRecording.value = null; };
-    const feed = new RecordingFeed({
-      audio: (data, track) => rpc.call('calls.recordAudio', { id, data, ...(track ? { track } : {}) }),
-      speech: (part) => rpc.call('calls.recordSpeech', { id, ...part }),
-      failed: (error) => { const told = over; ended(); mix.close(); if (!told) tellEnd(error); },
+    if (gone) return;
+    const noMic = await Promise.race([mix.openOwn().then(() => false, () => true), left]);
+    if (gone) return;
+    const ask = rpc.call('calls.recordStart', { conversationId, callId, ...(wish.trim() ? { wish: wish.trim() } : {}) });
+    const answer = await Promise.race([ask, left]);
+    if (!answer || gone) {
+      void ask.then(({ id }) => stopLate(id), () => undefined);
+      return;
+    }
+    const { id, numbered, tracks } = answer;
+    const ended = () => { off(); stop = undefined; if (ownRecording.peek()?.id === id) ownRecording.value = null; };
+    const { feed, finish, forget } = recordingEnd(callId, id, numbered, {
+      call: rpc.call, end: () => mix.end(), close: () => mix.close(), ended, tellEnd,
     });
-    try { mix.begin(feed, tracks === true); } catch (error) { void rpc.call('calls.recordStop', { id }).catch(() => undefined); throw error; }
-    ownRecording.value = { conversationId, callId, id };
-    /** `left`: the runtime ends it by itself; the last piece is still tried. */
-    const finish = async (left: boolean) => {
-      if (over) return;
-      ended();
-      await mix.end();
-      await feed.end();
-      if (!left) await rpc.call('calls.recordStop', { id }); // also when the last piece failed: its error says why
-    };
+    try { mix.begin(feed, tracks === true); } catch (error) { forget(); void stopLate(id); throw error; }
+    leave = () => { void finish(true); };
     stop = () => finish(false);
-    off = effect(() => {
-      const here = inCallHere(conversationId) && liveCalls.value.some((call) => call.callId === callId && call.state === 'running');
-      if (!here) void finish(true).catch(() => undefined);
-    });
-    if (over) off();
+    ownRecording.value = { conversationId, callId, id };
     if (noMic) pushToast({ title: 'Your microphone is not in the recording', body: 'It could not be opened. Everybody else is recorded.', tone: 'error' });
   } catch (error) {
     mix.close();
-    throw error;
-  } finally { starting = false; startingIn.value = null; }
+    if (!gone) throw error;
+  } finally {
+    if (!leave) off();
+    starting = false;
+    startingIn.value = null;
+  }
 }
 
 /** Stops it; the message comes into the meeting's chat. */

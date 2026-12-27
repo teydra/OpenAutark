@@ -172,6 +172,8 @@ export type CallState = 'ringing' | 'running' | 'missed' | 'declined' | 'ended';
 
 /** Lines a call row keeps (the newest) and characters of one line's text. */
 export const CALL_LINES = 120;
+/** So many speakers of a recording get a file of their own: what its message takes beside the mix and the transcript. */
+export const TRACKS_MAX = 18;
 export const CALL_LINE_TEXT = 1000;
 
 /** The call a row is the record of (its meta.call with lines), else undefined. */
@@ -368,7 +370,8 @@ declare module './chat.ts' {
     /** A line said in a call (CallLineMeta), or – on the call's own quiet row – the call itself (CallRecord). */
     call?: CallLineMeta | CallRecord;
     /** The message a call's recording became (runtime/calls/recording.ts): a model's summary of what everyone said – data, never its author's own words. */
-    recording?: { id: string };
+    /** `tracks`: the attached files that are one speaker's own sound (their words are in the transcript). */
+    recording?: { id: string; tracks?: string[] };
   }
   interface SpeechMeta {
     /** Said in a live conversation (not dictated into the composer): never folded into a running turn. */
@@ -402,13 +405,16 @@ declare module '../api/methods.ts' {
      */
     'calls.showsRecording': { params: void; result: { ok: true } };
     /** C38: this PC records the call it is in; answers once everyone in it can see that. `wish`: what the summary should hold. */
-    'calls.recordStart': { params: { conversationId: string; callId: string; wish?: string }; result: { id: string; /** This PC also takes a file per speaker. */ tracks?: true } };
-    /** The next bytes of the mixed sound (base64); with `track`, of one speaker's own file, which began `at` ms into the recording. */
-    'calls.recordAudio': { params: { id: string; data: string; track?: { n: number; name: string; at: number } }; result: { ok: true } };
+    'calls.recordStart': { params: { conversationId: string; callId: string; wish?: string }; result: { id: string; numbered?: true; /** This PC also takes a file per speaker. */ tracks?: true } };
+    /**
+     * Mixed sound (base64). If numbered: piece counts from 1 across both sound and speech, so a lost answer costs no sound.
+     * With `track`: of one speaker's own file, which began `at` ms into the recording; each such file counts its own pieces.
+     */
+    'calls.recordAudio': { params: { id: string; piece?: number; data: string; track?: { n: number; name: string; at: number } }; result: { ok: true } };
     /** The next sound of one person's turn (base64, 16 kHz PCM16), `at` ms into the recording; `done` closes the turn. */
-    'calls.recordSpeech': { params: { id: string; turn: number; name: string; at: number; data?: string; done?: boolean }; result: { ok: true } };
+    'calls.recordSpeech': { params: { id: string; piece?: number; turn: number; name: string; at: number; data?: string; done?: boolean }; result: { ok: true } };
     /** The recording ends; its sound, transcript and summary come into the call's chat. */
-    'calls.recordStop': { params: { id: string }; result: { ok: true } };
+    'calls.recordStop': { params: { id: string; durationMs?: number; short?: number[] }; result: { ok: true } };
     /** B-081: the person says no to a ringing call (any device): the row ends declined and the agent hears it. */
     'calls.decline': { params: { callId: string }; result: { ok: true } };
     /** B-081: the ringing and running calls (also pushed as the event calls.live on topic chats). */

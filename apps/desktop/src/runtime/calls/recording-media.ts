@@ -7,7 +7,7 @@
 // rows in the media library, so media.search finds it. The tags are facts about where the file came from, not words about
 // what it holds: descriptions stay the ones people and agents write (media/library.ts).
 // Neither step may cost the message: a copy or a tag that fails is logged and the recording still comes into its chat.
-// Owns: the folder's name, the names in it and the tags. Never: who may read the chat's attachments, the recording itself.
+// Owns: the folder's name, the names in it, the tags and which files are a speaker's own track. Never: who may read the chat's attachments, the recording itself.
 
 import { createHash } from 'node:crypto';
 import { constants, createReadStream } from 'node:fs';
@@ -106,6 +106,17 @@ export async function keepRecording(s: RuntimeServices, recording: string, made:
     for (const file of all) kept.push(await keepCopy(folder, file.name, await s.files.local(file.fileId)));
     s.log.info('call recording kept in the media folder', { recording, files: kept.map((file) => path.basename(file)) });
   } catch (error) { s.log.warn('call recording not copied into the media folder', { recording, folder, error: String(error) }); }
+}
+
+/**
+ * Whether `fileId` is one speaker's own file of a posted recording (14.1.39). Its words are in the recording's transcript
+ * already, so it is never heard by itself when an agent reads the chat – read from the synced row's meta.
+ */
+export function speakerTrack(db: RuntimeServices['db'], fileId: string): boolean {
+  try {
+    return db.get(`SELECT 1 AS hit FROM messages WHERE instr(attachments, ?) > 0
+      AND EXISTS (SELECT 1 FROM json_each(meta, '$.recording.tracks') WHERE value = ?) LIMIT 1`, [fileId, fileId]) !== undefined;
+  } catch { return false; }
 }
 
 /** The tags on a stored file's row in the media library, the person's own as the recording is; a row that is not there is no error. */

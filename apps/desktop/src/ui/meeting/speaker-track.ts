@@ -23,8 +23,9 @@ export class SpeakerTrack {
   start(type: string, slice: number, piece: (data: Blob) => void): void {
     const recorder = new MediaRecorder(this.out.stream, { mimeType: type, audioBitsPerSecond: TRACK_BITS });
     recorder.ondataavailable = ({ data }) => { if (data.size) piece(data); };
-    this.done = new Promise((done) => { recorder.onstop = () => done(); recorder.onerror = () => done(); });
-    recorder.start(slice);
+    const done = new Promise<void>((resolve) => { recorder.onstop = () => resolve(); recorder.onerror = () => resolve(); });
+    recorder.start(slice); // may throw: then there is nothing to wait for
+    this.done = done;
     this.recorder = recorder;
   }
 

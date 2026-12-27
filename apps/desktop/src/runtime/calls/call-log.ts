@@ -31,11 +31,10 @@ import type { CallShare, CallShareKind } from '../../shared/model/call-share.ts'
 import type { Message } from '../../shared/model/chat.ts';
 import type { RuntimeServices } from '../contracts.ts';
 import { callRowId, withLine, deviceNote, followLines, handoffOf, joinOf, lineOf, personHere, quiet, signsAs, soundToHolder, takenRow, thisPc, unsigned, writeCallRow, type AudioHandoff, type RecordingNote } from './call-row.ts';
-import { noteByPeer, notedHere, recordingToHolder } from './call-peer.ts';
+import { noteByPeer, notedHere, pcLeft, recordingToHolder } from './call-peer.ts';
 import { HeardNotes, onAgain } from './heard-notes.ts';
 import { earlierStay, phoneElsewhere, phoneKey } from './phone-legs.ts';
 import { isOver, legStay, movedOn, othersStay, over, sameStay, stayed } from './stay.ts';
-
 export { callRowId, callRunning, callStartedAt, thisPc, writeCallRow } from './call-row.ts';
 export { attachKind, type Attached, type AttachKind, type Taken } from './call-attach.ts';
 export type { RunningCall } from './call-members.ts';
@@ -83,7 +82,6 @@ export class CallLog {
   }
 
   private get s(): RuntimeServices { return this.services(); }
-
   /**
    * This device's call in the chat: the one open there (also one it joined), else the one running there – `callId` or
    * another device's, come into as attach() says (call-attach.ts) –, else a new row (`opened` runs then). `signal`:
@@ -269,7 +267,7 @@ export class CallLog {
     if (deviceKey !== undefined) { if (dropped) lose(this.leave, call, deviceKey); else this.out(callId, deviceKey, call.holder.device.stay); }
     const chat = deviceKey !== undefined ? leaveChat(this.s, call.conversationId) : undefined;
     if (chat && !dropped && !alone && !chat.room) hushOut(this.leave, call); // calls end quiet legs; room devices leave independently
-    if (chat && !leaveEnds(holderLeave(call, this.record(call.conversationId, call.id), dropped), chat) && handOn(this.leave, call, dropped ? undefined : call.holder.device.stay)) return;
+    if (chat && !leaveEnds(call.notes!.withComing(holderLeave(call, this.record(call.conversationId, call.id), dropped), this.s.clock.now()), chat) && handOn(this.leave, call, dropped ? undefined : call.holder.device.stay)) return;
     this.calls.delete(callId);
     release([call.holder, ...call.joined]);
     this.write(call.rowId, (record) => ({ ...record, endedAt: this.s.clock.now(), ...(dropped ? { lost: true as const } : {}) }));
@@ -290,6 +288,8 @@ export class CallLog {
 
   /** The calls running on this PC right now (the fold asks whether its agent is in one). */
   running(): RunningCall[] { return [...this.calls.values()].map((call) => ({ callId: call.id, conversationId: call.conversationId })); }
+  /** How long an empty call still waits for a phone moving to another PC (empty-call.ts). */
+  waitingUntil(callId: string): number { return this.calls.get(callId)?.notes?.waitingUntil() ?? 0; }
   /** Every call a device of this PC is in: the ones held here and the ones another PC holds (end-here.ts). */
   here(): string[] { return [...this.calls.keys(), ...this.guests.keys()]; }
   /** A device of this PC is in the call now by its own connection (call-members.ts liveLeg) – call-peer.ts asks before it routes a signal. */
@@ -314,7 +314,7 @@ export class CallLog {
     const row = this.message(conversationId, callId);
     const record = row ? callRecord(row) : undefined;
     if (!row || !record || row.conversationId !== conversationId) throw new WorkforceError('not_found', 'Call not found.', { details: { callId } });
-    return { row, record, state: callState(record, this.s.clock.now()) };
+    return { row, record, state: pcLeft(this.s, record.pc) ? 'ended' : callState(record, this.s.clock.now()) }; // also a late tap on the old ring
   }
 
   /** A device of this PC in a call, so not lost (any more): its connection closing makes it leave – after the grace of call-members.ts. */
@@ -355,7 +355,7 @@ export class CallLog {
     if (!call || this.calls.get(noted.callId) !== call) return;
     if (along) return this.end(call.id, call.holder.device.key, false, true);
     const now = noted.left ? this.record(call.conversationId, call.id) : undefined, { next } = noted.device, moved = now !== undefined && movedOn(now, noted.device);
-    if (now && !(moved && call.notes!.awaits(noted.device, next)) && leaveEnds(notedLeave(now, { ...noted, hungUp: !moved && (hungUp || next !== undefined) }), leaveChat(this.s, call.conversationId))) this.end(call.id);
+    if (now && !(moved && call.notes!.awaits(noted.device, next)) && leaveEnds(call.notes!.withComing(notedLeave(now, { ...noted, hungUp: !moved && (hungUp || next !== undefined) }), this.s.clock.now()), leaveChat(this.s, call.conversationId))) this.end(call.id);
   }
 
   /** `deviceKey` of this PC has a new connection (rpc/server.ts attach): only the same app process keeps a silent call. */

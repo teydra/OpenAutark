@@ -26,6 +26,10 @@ import { MediaService } from '../../../src/runtime/media/service.ts';
 import { mayReadFile } from '../../../src/runtime/people/access.ts';
 import { storedForAgent } from '../../../src/runtime/voice/hear-file.ts';
 import { VoiceRetake } from '../../../src/runtime/voice/retake.ts';
+import { LOST_TEXT } from '../../../src/ui/lib/rpc-error.ts';
+import { leaveCall } from '../../../src/ui/chat/call/lost-pc.ts';
+import { recordingEnd } from '../../../src/ui/meeting/recording-end.ts';
+import { recordingPieces } from '../../../src/ui/meeting/recording-pieces.ts';
 import { agent, harness } from '../chat/harness.ts';
 import { MemoryLogger } from '../fakes.ts';
 import { tempDir } from '../store/helpers.ts';
@@ -120,6 +124,112 @@ async function recorded(h: Setup, wish?: string) {
   await h.recordings.speech(id, 'pc', part(1, 'Anna', 2000));
   return { callId, id };
 }
+
+test('7.1.36: the phone loses one request and one answer on its way to the same PC: the whole sound and the whole turn arrive once', () => within(async (h) => {
+  const callId = h.log.start(h.chat.id, PC);
+  const { id } = await h.recordings.start(h.chat.id, callId, PC);
+  const sent: number[] = [];
+  const call = async (method: string, input: { id: string; piece: number; data?: string; done?: boolean }) => {
+    assert.equal(input.id, id);
+    const repeat = sent.includes(input.piece);
+    sent.push(input.piece);
+    if (input.piece === 1 && !repeat) throw new Error(LOST_TEXT); // not written
+    const data = new Uint8Array(Buffer.from(input.data ?? '', 'base64'));
+    if (method === 'calls.recordAudio') await h.recordings.audio(id, 'pc', data, input.piece);
+    else {
+      assert.equal(method, 'calls.recordSpeech');
+      await h.recordings.speech(id, 'pc', part(1, 'Anna', 2000, !!input.done, data), input.piece);
+    }
+    if (input.piece === 2 && !repeat) throw new Error(LOST_TEXT); // written, but no answer
+    return { ok: true };
+  };
+  const page = recordingPieces(call as unknown as Parameters<typeof recordingPieces>[0], id, true);
+  const sound = Buffer.from(webm());
+  await page.audio(sound.subarray(0, 40).toString('base64'));
+  await page.speech({ turn: 1, name: 'Anna', at: 2000, data: Buffer.from(SPEECH).toString('base64') });
+  await page.audio(sound.subarray(40).toString('base64'));
+  assert.deepEqual(readFileSync(path.join(h.folder, id, 'sound.webm')), sound);
+  assert.deepEqual(readFileSync(path.join(h.folder, id, '1.pcm')), Buffer.from(SPEECH));
+  h.clock.advance(5000);
+  await page.speech({ turn: 1, name: 'Anna', at: 2000, done: true });
+  assert.deepEqual(sent, [1, 1, 2, 2, 3, 4]);
+  await h.recordings.stop(id, 'pc');
+  await h.recordings.settled();
+  assert.equal(h.heard.length, 1);
+  assert.equal(h.posted().length, 1);
+  assert.match(h.read(h.posted()[0]!, /transcript\.md$/).toString('utf8'), /Anna: words 1/);
+}));
+
+test('7.1.36: hang up at 4 s with a lost answer: stop capture now, send the tail before leaving, put only 4 s in the WebM', (t) => within(async (h) => {
+  const callId = h.log.start(h.chat.id, PC);
+  const { id } = await h.recordings.start(h.chat.id, callId, PC);
+  const sound = webm();
+  const order: Array<number | string> = [];
+  const errors: unknown[] = [];
+  let written = () => {};
+  const first = new Promise<void>((resolve) => { written = resolve; });
+  const call = async (method: string, input: { id: string; callId: string; piece: number; data: string; durationMs?: number }) => {
+    if (method === 'calls.end') {
+      order.push('leave');
+      h.log.end(input.callId, 'pc');
+    } else if (method === 'calls.recordStop') {
+      order.push('stop');
+      await h.recordings.stop(input.id, 'pc', input.durationMs);
+    } else {
+      assert.equal(method, 'calls.recordAudio');
+      order.push(input.piece);
+      await h.recordings.audio(input.id, 'pc', Buffer.from(input.data, 'base64'), input.piece);
+      if (order.length === 1) { written(); return new Promise<void>(() => {}); } // written, answer lost
+    }
+    return { ok: true };
+  };
+  const ask = call as unknown as Parameters<typeof leaveCall>[0];
+  const { feed } = recordingEnd(callId, id, true, {
+    call: ask, ended: () => { order.push('ended'); }, close: () => assert.fail('unexpected close'),
+    tellEnd: (error) => { errors.push(error); },
+    end: async () => {
+      order.push('capture stopped');
+      await Promise.resolve(); // like the last dataavailable before onstop
+      feed.sound(async () => sound.subarray(40));
+      return 4000;
+    },
+  });
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  feed.sound(async () => sound.subarray(0, 40));
+  await first;
+  h.clock.advance(4000);
+  t.mock.timers.tick(4000);
+  const left = leaveCall(ask, callId);
+  assert.deepEqual(order, [1, 'ended', 'capture stopped']);
+  h.clock.advance(1000);
+  t.mock.timers.tick(1000);
+  await left;
+  t.mock.timers.reset();
+  await h.recordings.settled();
+  assert.deepEqual(errors, []);
+  assert.deepEqual(order, [1, 'ended', 'capture stopped', 1, 2, 'stop', 'leave']);
+  assert.equal(h.posted().length, 1);
+  const message = h.posted()[0]!;
+  assert.equal(message.attachments[0]!.durationMs, 4000);
+  assert.deepEqual(h.read(message, /\.webm$/), Buffer.from(headWithDuration(sound, 4000)!));
+}));
+
+test('7.1.36: two copies in flight, a gap and a much later copy: only consecutive pieces count, only once', () => within(async (h) => {
+  const callId = h.log.start(h.chat.id, PC);
+  const { id } = await h.recordings.start(h.chat.id, callId, PC);
+  const send = () => h.recordings.audio(id, 'pc', webm(), 1);
+  await Promise.all([send(), send()]);
+  await assert.rejects(h.recordings.speech(id, 'pc', part(1, 'Anna', 100), 3), /out of order/);
+  await assert.rejects(h.recordings.audio(id, 'pc', webm()), /out of order/);
+  await h.recordings.speech(id, 'pc', part(1, 'Anna', 100), 2);
+  await send();
+  assert.deepEqual(readFileSync(path.join(h.folder, id, 'sound.webm')), Buffer.from(webm()));
+  h.clock.advance(5000);
+  await h.recordings.stop(id, 'pc', 60_000);
+  await h.recordings.settled();
+  assert.equal(h.posted()[0]!.attachments[0]!.durationMs, 5000, 'capture cannot exceed the time since Start');
+  assert.equal(h.heard.length, 1);
+}));
 
 test('a stopped recording comes into the chat once: sound with its length, transcript with who said what and when, and the summary', () => within(async (h) => {
   const wakes = h.dueRows().length;
