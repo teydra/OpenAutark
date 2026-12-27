@@ -9,12 +9,9 @@
 // --session-id is announced at its system/init ('session'). A session Claude Code cannot find any more is reported as ended
 // (details.rebase): the executor renews it (compaction + new session with the full projection).
 // Claude Code keeps a session per working folder: one this process ran in another folder (e.g. before a task worktree) is renewed before the CLI starts, quietly (details.folder, like Codex).
-// Models: the CLI's own list from the status probe (`initialize`, cached 5 min per account, see
-// models.ts) with the context windows `result.modelUsage` reported in this account's turns; the
-// last good list when a probe does not answer (and an error, so the catalog keeps its listing,
-// when there is none yet); CLAUDE_MODELS when the CLI is missing or cannot list models. A newer model Autark knows and the CLI
-// does not name is listed once the account answered on it (tries.ts, 24.12.2026). A 1M
-// variant's catalog id `<id>-1m` runs as `--model <id>[1m]` (cliModel).
+// Models (models.ts): initialize per account (5 min cache), plus context windows from result.modelUsage. On failure keep
+// the last good list or report an error to preserve the catalog; use CLAUDE_MODELS for a missing CLI or one without listing.
+// A successful turn adds a known but unlisted model (tries.ts). cliModel maps <id>-1m to --model <id>[1m].
 //
 // Agent turns run with `--permission-mode bypassPermissions`: Claude Code never asks before its own tools. B-085: an agent turn's env names its agent (AUTARK_AGENT, wf-shim.ts asAgent).
 // Sicher-Runde 19.11.2026: in Secure mode (services.security) an agent turn runs `default` with its prompts sent to us and answered by the gate (permissions.ts).
