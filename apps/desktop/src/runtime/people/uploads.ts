@@ -7,27 +7,39 @@
 
 import path from 'node:path';
 import { WorkforceError } from '../../shared/errors.ts';
-import type { Person } from '../../shared/model/people.ts';
+import type { ClientScope } from '../../shared/api/protocol.ts';
 import type { FileRef } from '../../shared/model/system.ts';
 import type { RuntimeServices } from '../contracts.ts';
 import type { Db } from '../db/database.ts';
+import { stillHere } from '../rpc/actor.ts';
+import { checkChatTarget } from '../rpc/chat-target.ts';
 import { ChunkUploads, safeFileName } from '../rpc/uploads.ts';
 import { chatAccess } from './access.ts';
 
-export interface PersonChunk { uploadId: string; index: number; dataBase64: string; final: boolean; name: string; conversationId: string }
+export interface PersonChunk { uploadId: string; index: number; dataBase64: string; final: boolean; name: string; size?: number; conversationId: string; chatRef?: string }
 
 const sessions = new WeakMap<object, ChunkUploads>();
 
 /** One chunk of a person's upload into their chat; the final chunk answers the stored file (with their name). */
-export async function personUpload(s: RuntimeServices, person: Person, deviceId: string, input: PersonChunk): Promise<{ received: number; file?: FileRef }> {
-  const chat = input.conversationId ? s.chats.get(input.conversationId) : undefined;
-  if (input.conversationId && (!chat || !chatAccess(s.db, person.id, chat))) throw new WorkforceError('not_found', 'Chat not found.', { details: { conversationId: input.conversationId } });
+export async function personUpload(s: RuntimeServices, scope: Extract<ClientScope, { kind: 'person' }>, input: PersonChunk): Promise<{ received: number; file?: FileRef }> {
+  const { personId, deviceId } = scope;
+  const { conversationId, chatRef } = input;
+  function checkAccess(): void {
+    stillHere({ services: s, scope });
+    checkChatTarget(s, conversationId, chatRef);
+    if (!conversationId) return;
+    const chat = s.chats.get(conversationId);
+    if (!chat || !chatAccess(s.db, personId, chat)) throw new WorkforceError('not_found', 'Chat not found.', { details: { conversationId } });
+  }
+  checkAccess();
   let chunks = sessions.get(s);
   if (!chunks) sessions.set(s, (chunks = new ChunkUploads({ temp: path.join(s.paths.temp, 'people'), files: s.files, clock: s.clock, log: s.log })));
   const name = safeFileName(input.name);
-  const result = await chunks.chunk({ ...input, name, mime: undefined, owner: `person:${person.id}:${deviceId}` });
+  const result = await chunks.chunk({ ...input, name, mime: undefined, owner: `person:${personId}:${deviceId}` });
+  // The number or access may have changed while storing the bytes. No await before recording the association.
+  checkAccess();
   if (!result.file) return result;
-  return { received: result.received, file: recordUpload(s, person.id, result.file, name, input.conversationId) };
+  return { received: result.received, file: recordUpload(s, personId, result.file, name, conversationId) };
 }
 
 /** Records a stored file as the person's own upload ('' = in no chat) and answers it as they know it. */

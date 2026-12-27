@@ -20,7 +20,7 @@ import type { Db } from '../db/database.ts';
 import { isHumanActor } from '../../shared/model/people.ts';
 import { ownChats, type OwnChats } from '../chat/own-pair.ts';
 import type { RuntimeServices } from '../contracts.ts';
-import { chatAccess, personUnreadCounts } from '../people/access.ts';
+import { roomForPerson, chatAccess, personUnreadCounts } from '../people/access.ts';
 import { personMaySubscribe } from '../people/events.ts';
 import { realId, viewId, viewMember, viewMessage, viewSummary } from '../people/perspective.ts';
 import { isOwnCode, showsPerson } from './page-client.ts';
@@ -186,7 +186,7 @@ function personActor(s: RuntimeServices, person: Person): Actor {
     summary: (summary) => {
       const reads = chatAccess(s.db, self, summary);
       const from = reads?.from ?? 0;
-      return viewSummary(self, summary, { ...(reads?.member ? personUnreadCounts(s.db, self, summary.id, reads.member.readSeq, from) : { unread: 0 }), from }, names);
+      return viewSummary(self, roomForPerson(s.db, self, summary), { ...(reads?.member ? personUnreadCounts(s.db, self, summary.id, reads.member.readSeq, from) : { unread: 0 }), from }, names);
     },
   };
 }

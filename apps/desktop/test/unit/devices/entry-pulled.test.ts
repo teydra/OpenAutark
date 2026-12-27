@@ -212,6 +212,43 @@ for (const [asker, sender, between] of [[STANS, SECOND, 'two PCs of a CEO'], [ST
     });
   }
 }
+
+for (const list of ['devices', 'users'] as const) {
+  test(`a number an entry of this PC left is free for the one another PC gave it to (${list})`, async () => {
+    const net: Net = new Map();
+    const here = pc(net, STANS);
+    const second = pc(net, SECOND);
+    const lena = pc(net, LENAS);
+    for (const from of [SECOND, LENAS]) await here.pull(from, true);
+    // This PC and Lena's give the number 9 at once. The second PC heard of both and moved this one's on, and its word comes first.
+    const mine = (n: number, name = 'Mine') => (list === 'devices' ? { device: entry(n, STAN, 'mine', { name }) } : { user: person(n, 'per_mine', { name }) });
+    await here.say(mine(9), mine(9, 'Renamed'), mine(9, 'Renamed again'));
+    await second.say(mine(10), ...['a', 'b', 'c', 'd'].map((name) => mine(10, name)));
+    await lena.say(list === 'devices' ? { device: entry(9, LENA, 'theirs', { kind: 'phone' }) } : { user: person(9, 'per_theirs') });
+    assert.ok(here.core.feed.get(list, '9')!.l > lena.core.feed.get(list, '9')!.l, 'the line this PC made for its own is the newer one');
+    const at = (key: string) => (list === 'devices' ? here.numbers.deviceByKey(`key_${key}`) : here.numbers.userOf(`per_${key}`))?.n;
+    assert.deepEqual([await here.pull(SECOND), at('mine'), here.core.feed.get(list, '9')], [[], 10, undefined], 'no line of its own is left under 9');
+    assert.deepEqual([await here.pull(LENAS), at('mine'), at('theirs')], [[], 10, 9]);
+    assert.deepEqual([await here.pull(SECOND), await here.pull(LENAS), here.warned], [[], [], []], 'and it stays so');
+  });
+}
+
+for (const pageSize of [1, 100]) {
+  test(`a new phone comes before the line that frees its number (page size ${pageSize})`, async () => {
+    const net: Net = new Map();
+    const here = pc(net, STANS);
+    const there = pc(net, LENAS, { pageSize });
+    await here.pull(LENAS, true);
+    const mine = entry(9, STAN, 'mine');
+    await here.say({ device: mine }, { device: { ...mine, name: 'Renamed' } }, { device: { ...mine, name: 'Renamed twice' } });
+    await there.say({ device: entry(9, LENA, 'theirs', { kind: 'phone' }) }, { device: { ...mine, n: 10 } });
+    assert.ok(here.core.feed.get('devices', '9')!.l > there.core.feed.get('devices', '9')!.l);
+    assert.deepEqual(await here.pull(LENAS), []);
+    assert.deepEqual([9, 10].map((n) => here.numbers.device(n)?.key), ['key_theirs', 'key_mine']);
+    assert.deepEqual([await here.pull(LENAS), here.warned], [[], []]);
+  });
+}
+
 test('a device whose person the other PC does not know either stays there until it does', async () => {
   const net: Net = new Map();
   const here = pc(net, STANS);

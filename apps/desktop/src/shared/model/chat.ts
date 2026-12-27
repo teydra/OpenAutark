@@ -32,6 +32,7 @@ export const GUEST_ACCESS: readonly GuestAccess[] = ['ask', 'direct', 'off'];
 export interface ConversationSettings {
   room?: true;
   meeting?: 'restricted'; // a meeting for invited people and agents only: it has no room, membership is the lock (shared/model/meeting.ts)
+  when?: { start: number; end: number }; // a meeting's start and end (epoch ms); set through chats.create / chats.update, never as a plain setting
   guests?: GuestAccess; // a meeting's guests (absent = 'ask'; ui/meeting/guest-host.ts)
   everyone?: boolean; // everyone in the company is a member, people who join later too (runtime/chat/everyone.ts); agents are not
   outsideLink?: string; // this meeting's own https link on Google Meet, Teams or Zoom (shared/model/meeting-addresses.ts outsideLinkOf)
@@ -53,6 +54,8 @@ export type SystemChat = 'todo' | 'customize' | 'inbox'; // all inert: the old a
 
 export interface Conversation {
   id: string;
+  /** Opaque identity for work kept across a change of chat number. Absent on older copies. */
+  chatRef?: string;
   title: string;
   titleNamed: boolean; // true once a human/agent explicitly named it
   spaceId?: string;
@@ -68,20 +71,28 @@ export interface Conversation {
 
 /** List row projection: what the chat list needs without loading messages. */
 export interface ConversationSummary extends Conversation {
+  /** This viewer may read another CEO's chat by id but it never becomes one of their own. */
+  readOnly?: boolean;
   members: Member[];
   unread: number;
   /** B-041: how many of the unread messages are marked important (priority 'important'); left out when none. */
   importantUnread?: number;
+  /** The unread messages say "finished, nothing to do" (shared/text/chat-marks.ts onlyFinished): the list shows the green mark instead of the number. */
+  finished?: true;
   /**
    * Einfach-Runde 29.11.2026: the newest non-silent row of the chat, whole – the row `messages.list` returns. A client puts it
    * into the chat's line list and reads every preview from that list; it keeps no second copy of the line (ui/lib/store.ts).
    */
   last?: Message;
-  /** A task's room: a task with this id exists (computed by the runtime, chat/service.ts – never read from the id's form). */
+  /** The newest silent message of an agent (chat-marks.ts isNote) when it is newer than `last`: its first sentence is the preview; the row's time and place stay. */
+  note?: Message;
+  /** A task's room: a task with this id exists (computed by the runtime, chat/summaries.ts – never read from the id's form). */
   task?: true;
+  /** An agent-only task room two or more agents write in (runtime/chat/shared-rooms.ts): the window lists it under "Team activity". */
+  shared?: true;
   openTasks: number;
   draft?: string;
-  /** chats.list and chats.get only: the chat's name as this caller sees it (shared/text/chat-names.ts displayTitle). */
+  /** chats.list and chats.get: the chat's name as this caller sees it (shared/text/chat-names.ts displayTitle; a task's room: the task's title). A `shared` room always carries it. */
   displayTitle?: string;
 }
 
@@ -129,6 +140,8 @@ export interface Message {
 }
 
 export interface MessageMeta {
+  /** The chat checked at send time. A matching number alone cannot confirm a queued line. */
+  chatRef?: string;
   /** References only; values are stored by the vault before attachment. */
   secrets?: string[];
   model?: string; // which model produced an agent message (shown small, never as identity)
@@ -142,6 +155,7 @@ export interface MessageMeta {
   status?: StatusLine; // for kind 'status'
   answer?: { blockKey: string; taskId?: string; summary: string; question?: string }; // for kind 'answer'; question: what the block asked (B-076)
   level?: 'normal' | 'push' | 'quiet'; // an agent's line: the level it asked for (agents/chat-line.ts) – `silent` alone also marks a task room's normal line
+  finished?: boolean; // an agent's line that says its work is finished and nothing is left for the person (shared/text/chat-marks.ts)
   [key: string]: unknown;
 }
 
@@ -159,6 +173,8 @@ export interface StatusLine {
 /** Input to send a message (human or agent). */
 export interface SendMessageInput {
   conversationId: string;
+  /** For a queued line: the same chat must still have this number. */
+  chatRef?: string;
   secrets?: string[];
   body: string;
   attachments?: Attachment[];
@@ -232,7 +248,7 @@ declare module '../api/methods.ts' {
     /** What `settings.keep` with this time would take from the chat today: `count` messages. `offer`: the chat has no time yet and is worth asking about. */
     'chats.oldLines': { params: { id: string; keep: KeepTime }; result: { count: number; offer: boolean } };
     /** Messages that went from this PC as old, per chat: everything from before `before`. A phone that was away lets its copies go too (ui/pwa/install.ts). */
-    'chats.oldRemoved': { params: void; result: Array<{ conversationId: string; before: number }> };
+    'chats.oldRemoved': { params: void; result: Array<{ conversationId: string; chatRef?: string; before: number }> };
   }
 }
 

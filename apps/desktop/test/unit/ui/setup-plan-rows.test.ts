@@ -18,11 +18,16 @@ const empty = (...names: string[]) => names.map((name) => `export const ${name} 
 
 /** The modules replaced, by their path under src/ui. */
 const STUBS: Record<string, string> = {
+  'shell/my-id/door.ts': `let devices = [];
+    export const myIdHere = () => true;
+    export const askMyId = async () => ({ is: 'in', devices });
+    export const onMyIdChange = (heard) => { listeners['myId.updated'] = (next) => { devices = next; heard(false); }; };
+    export const onShowRequest = () => {}; export const scanMyId = () => {};`,
   'lib/store.ts': `import { signal } from '@preact/signals';
     export const accounts = signal([]); export const settings = signal({ preferences: {} }); export const signInFailures = signal({});
     export const forgetSignInFailure = () => {}; export const loadModels = async () => {};`,
   'lib/rpc.ts': `export const rpc = { on: (event, heard) => { listeners[event] = heard; return () => {}; }, call: (method, params) => {
-      calls.push([method, params?.provider ?? params?.key, ...(params?.detected ? ['detected'] : []), ...(params?.force ? ['force'] : [])]);
+      calls.push([method, params?.provider ?? params?.key, ...(params?.detected ? ['detected'] : []), ...(params?.force ? ['force'] : []), ...(params?.everyone ? ['everyone'] : [])]);
       if (method === 'accounts.declineFound' || method === 'accounts.useFound') {
         const found = report.found.flatMap((f) => f.key !== params.key ? [f] : method === 'accounts.declineFound' ? [{ ...f, declined: true }] : []);
         Object.assign(report, { found });
@@ -53,7 +58,7 @@ const STUBS: Record<string, string> = {
   'settings/account-forms.tsx': `import { h } from 'preact';
     export const ConnectionForm = (p) => h('div', { class: 'connection-form', 'data-form': [p.kind, p.plan?.accountId, p.again ? 'again' : undefined].filter(Boolean).join(' ') });`,
   'settings/AccountRow.tsx': `import { h } from 'preact';
-    export const canShare = () => false;
+    export const canShare = () => answer.canShare;
     export const AccountRow = (p) => h('div', { class: 'account-row' }, p.account.label, p.download && h('i', { class: 'row-download' }, String(p.download.fetchMb)), p.onAddKey && h('button', { class: 'add-key', onClick: p.onAddKey }, '+ API key'));`,
   'settings/ConnectionRow.tsx': `import { h } from 'preact';
     export const ConnectionRow = (p) => h('div', { class: 'connection-row' }, p.account.label, h('button', { class: 'enter-again', onClick: () => p.onAgain({ kind: 'api', service: 'openai' }) }, 'Enter again'));`,
@@ -116,7 +121,7 @@ async function until(check: () => boolean, label: string): Promise<void> {
 }
 
 /** By default the three plan programs missing from the PC; `found`: logins to offer, `clis`: the scan's programs, `list`: the accounts. */
-async function setup(props: object, more: { found?: object[]; clis?: object[]; list?: object[]; phone?: true; yes?: boolean } = {}) {
+async function setup(props: object, more: { found?: object[]; clis?: object[]; list?: object[]; phone?: true; yes?: boolean; canShare?: boolean } = {}) {
   const body = new Node('body');
   const document = Object.assign(new Node('#document'), { body, createElement: (name: string) => new Node(name), createElementNS: (_: string, name: string) => new Node(name), createTextNode: (data: string) => new Node('#text', data) });
   const calls: unknown[] = [];
@@ -124,7 +129,7 @@ async function setup(props: object, more: { found?: object[]; clis?: object[]; l
   const listeners: Record<string, (event?: unknown) => void> = {};
   /** The flow's six-minute install deadline must not keep the test process alive. */
   const timer = (run: () => void, ms?: number) => { const id = setTimeout(run, ms); (id as unknown as { unref?: () => void }).unref?.(); return id; };
-  const context: Record<string, any> = { document, console, calls, report, listeners, answer: { yes: more.yes ?? true }, list: more.list ?? [], setTimeout: timer, clearTimeout, queueMicrotask, requestAnimationFrame: (run: () => void) => timer(run, 0), cancelAnimationFrame: clearTimeout };
+  const context: Record<string, any> = { document, console, calls, report, listeners, answer: { yes: more.yes ?? true, canShare: more.canShare ?? false }, list: more.list ?? [], setTimeout: timer, clearTimeout, queueMicrotask, requestAnimationFrame: (run: () => void) => timer(run, 0), cancelAnimationFrame: clearTimeout };
   context.window = context.self = context;
   vm.runInNewContext(`${bundle.outputFiles[0]!.text}\nglobalThis.page = page;`, context);
   const root = body.appendChild(new Node('div'));
@@ -145,7 +150,7 @@ async function setup(props: object, more: { found?: object[]; clis?: object[]; l
   const button = (text: string) => buttonsIn(root).find((one) => one.textContent === text)!;
   await until(() => calls.some((call) => (call as string[])[0] === 'accounts.list'), 'the scan is in');
   await tick();
-  return { rows, tiles, names, tile, status, part, calls, forms, button, buttonsIn, withClass, root, listeners };
+  return { rows, tiles, names, tile, status, part, calls, forms, button, buttonsIn, withClass, root, listeners, report };
 }
 
 const shown = (rows: Array<{ label: string; hint: string; buttons: Node[] }>) => rows.map((row) => [row.label, row.hint, row.buttons.map((button) => button.textContent).join(', ')]);
@@ -221,6 +226,61 @@ test('fresh offers above the tiles move under My plans after Not here, where Use
   codex.buttons[0]!.click();
   await until(() => later().length === 1, 'Use removes that offer');
   assert.deepEqual(choices(), [['accounts.declineFound', 'k1'], ['accounts.useFound', 'k1']]);
+});
+
+const writes = (card: Awaited<ReturnType<typeof setup>>) => JSON.parse(JSON.stringify(card.calls))
+  .filter(([method]: string[]) => method !== 'accounts.detect' && method !== 'accounts.list');
+
+test('My ID: an open Models page follows peer reachability and departure, not every last-seen update', async () => {
+  const card = await setup({});
+  const scans = () => card.calls.filter((call) => (call as string[])[0] === 'accounts.detect');
+  const update = card.listeners['myId.updated']!;
+  const laptop = { key: 'other', name: 'Laptop' };
+  card.tile('API key').click();
+  await until(() => card.forms().length === 1, 'a form is open');
+  update([laptop]);
+  await until(() => scans().length === 2, 'the offline peer joined');
+  card.report.found = [{ key: 'id-plan', provider: 'claude', where: 'other-device', device: 'Laptop', email: 'me@example.com', providerSignIn: true }];
+  update([{ ...laptop, online: true }]);
+  await until(() => card.rows().some(({ hint }) => hint.includes('My ID · Laptop')), 'the new offer appears');
+  update([{ ...laptop, online: true, lastSeen: 42 }]);
+  await tick();
+  await tick();
+  assert.equal(scans().length, 3, 'a timestamp alone does not ask again');
+  card.report.found = [];
+  update([{ ...laptop, left: 43 }]);
+  await until(() => card.rows().length === 0, 'a departed peer no longer offers a plan');
+  assert.equal(scans().length, 4);
+  assert.ok(scans().every((call) => !(call as string[]).includes('force')));
+  assert.equal(card.forms().length, 1, 'the open form stays open');
+});
+
+test('My ID: sign in privately, even with colleagues; only a ready login offers immediate sharing', async () => {
+  const card = await setup({}, { canShare: true, found: [
+    { key: 'id-plan', provider: 'claude', where: 'other-device', device: 'Laptop', email: 'me@example.com', providerSignIn: true },
+    { key: 'ready', provider: 'codex', where: 'this-pc' },
+  ] });
+  assert.deepEqual(shown(card.rows()), [
+    ['Claude Code · me@example.com', 'My ID · Laptop · Sign in here with the same account. To share it, choose “Everyone” under My plans.', 'Sign in for me, Not here'],
+    ['Codex', 'CLI on this PC', 'Use for me, Use for everyone, Not here'],
+  ]);
+  card.button('Sign in for me').click();
+  await until(() => card.tile('Claude Code').attributes['aria-busy'] === 'true', 'the Claude tile flow starts');
+  assert.deepEqual(writes(card), [['accounts.add', 'claude']]);
+});
+
+test('first run: a My ID offer still starts ChatGPT sign-in under My plans after Not here', async () => {
+  const card = await setup({ connections: true }, { found: [
+    { key: 'other', provider: 'codex', where: 'other-device', device: 'Desktop', off: true, providerSignIn: true },
+  ] });
+  card.button('Not here').click();
+  await until(() => Boolean(card.part('model-setup-plans')), 'the offer moves');
+  assert.deepEqual(shown(card.rows(card.part('model-setup-plans')!)), [
+    ['Codex', 'My ID · Desktop · Sign in here with the same account. · Not used here', 'Sign in'],
+  ]);
+  card.button('Sign in').click();
+  await until(() => card.tile('ChatGPT plan').attributes['aria-busy'] === 'true', 'the ChatGPT tile flow starts');
+  assert.deepEqual(writes(card), [['accounts.declineFound', 'other'], ['accounts.add', 'codex']]);
 });
 
 // Seam 1 (16.12.2026): the first run's card and Settings › Models are one ModelSetup – the same action matrix holds in both.

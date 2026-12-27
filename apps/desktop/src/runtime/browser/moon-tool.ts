@@ -8,6 +8,7 @@ import { bookTurnCost, priceAttempt } from '../agents/turn-cost.ts';
 import { combineCosts, type AttemptCost } from '../models/pricing.ts';
 import { openMoonLine, type MoonLineOptions } from '../moonwalk/ask.ts';
 import { pickSeat } from '../moonwalk/ask-seats.ts';
+import { MoonRefused } from '../moonwalk/job-refused.ts';
 import { moonwalk } from '../moonwalk/job.ts';
 import { report } from '../moonwalk/job-result.ts';
 import { gotchaAction } from '../tools/builtin/gotcha.ts';
@@ -79,7 +80,7 @@ function preview(ctx: ToolContext, run: MoonRun): MoonRun {
 export function moonTool(browser: BrowserService, places: Places, options: MoonLineOptions = {}): ToolDef {
   return defineTool<Job>({
     name: 'browser.moonwalk',
-    description: 'Runs a job in one open browser tab on this PC (Moonwalk preview). I say what to do, what to bring back and where to stop. With url it opens that address in the tab first. No tab yet: I use browser.open first. No uploads or automatic sign-in. Needs Sonnet and Haiku for checks; model calls can cost money. Returns the answer, evidence and actions or where it stopped. It leaves every press that can\'t be taken back to me, such as send, delete, publish or pay: it prepares it, and I check and press.',
+    description: 'Runs a job in one open browser tab on this PC (Moonwalk preview). I say what to do, what to bring back and where to stop. With url it opens that address in the tab first. No tab yet: I use browser.open first. No uploads or automatic sign-in. Needs Sonnet and Haiku for checks; model calls can cost money. Returns the answer, evidence and actions or where it stopped. It is built to leave what can\'t be taken back to me, such as send, delete, publish or pay: it prepares it, and I check and press. The models can make mistakes. I keep high-risk steps out of the job.',
     category: 'device', localAgentOnly: true, hideArgs: ['job', 'url'],
     needs: { gate: 'web', web: 'show' },
     inputSchema: {
@@ -142,6 +143,8 @@ export function moonTool(browser: BrowserService, places: Places, options: MoonL
         };
       } catch (error) {
         active(ctx); // a stop during begin or the first look, before the loop can report it
+        // A question can arrive between starting the job and its first look, before the loop can report the stop.
+        if (error instanceof MoonRefused) throw new WorkforceError('conflict', error.message);
         throw error;
       } finally {
         line.close();

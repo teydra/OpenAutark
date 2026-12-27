@@ -9,15 +9,16 @@
 // them in the same order, goes on where it gets no company, and a phone has its one answer within TAP_MS.
 // The tap brings the device in as that person's, by the company's own rules (standing.ts): one that was never there, left by
 // itself or was taken out by its own person comes in at once; one that another person took out needs one Accept there, and
-// the offer carries the Company ID for that request. A phone linked to one PC gets a company of another one through the first
-// (account.phone) – with its own signature, so no PC adds a device in a phone's name.
+// the offer carries the code for that request – on this PC as the pair link with the company's key, so that it asks this
+// company. A phone linked to one PC gets a company of another one through the first (account.phone) – with its own
+// signature, so no PC adds a device in a phone's name.
 // Owns: what is offered to whom, the kept answers, and the way of one tap. Never: brings a company to a device by itself,
 // offers one to someone else's device, or decides who may come in (service.ts).
 import type { CompanyEntry } from '../../shared/model/companies.ts';
 import type { Device } from '../../shared/model/devices.ts';
 import type { Added, Offer } from '../../shared/model/remote.ts';
 import { WorkforceError } from '../../shared/errors.ts';
-import { addOk, isMark } from '../../shared/company/index.ts';
+import { addOk, codeLink, isMark } from '../../shared/company/index.ts';
 import type { Bus } from '../bus.ts';
 import type { Logger } from '../contracts.ts';
 import type { DeviceRecord } from '../devices/repo.ts';
@@ -182,7 +183,7 @@ export class AccountOffers {
     return off !== undefined && !on ? { off: true, on: off } : { error: NOT_ADDED };
   }
 
-  /** "Add to this device" on this PC: the company is here afterwards, or `ask`: the request it takes. A second tap waits with the first. */
+  /** "Add to this device" on this PC: the company is here afterwards, or `ask`: the request it takes, `code` as the pair link of exactly this company. A second tap waits with the first. */
   async addHere(key: string): Promise<{ ok: true; id: string } | { ask: true; code: string }> {
     const end = this.deps.now() + ADD_MS, left = () => end - this.deps.now();
     const { app } = this.deps.here();
@@ -192,7 +193,7 @@ export class AccountOffers {
     if (!offer) throw new WorkforceError('not_found', 'None of your devices offers this company now.');
     if (offer.off) throw new WorkforceError('unavailable', `Offline now. Turn on ${offer.on} to add ${offer.name}.`);
     if (offer.ask) {
-      if (offer.code) return { ask: true, code: offer.code };
+      if (offer.code) return { ask: true, code: codeLink(offer.code, key) };
       throw new WorkforceError('unavailable', NOT_ADDED);
     }
     const { deps } = this;
@@ -206,7 +207,7 @@ export class AccountOffers {
         return { ok: true, id: await followCompany({ ...deps, ...deps.here(), mesh, left }, peer.id, key) };
       } catch (error) { // it did not run there until this tap, so only now it could say that somebody took this PC out
         const now = (await this.fromPc(peer.id).catch(() => [])).find((one) => one.key === key);
-        if (now?.ask && now.code) return { ask: true, code: now.code };
+        if (now?.ask && now.code) return { ask: true, code: codeLink(now.code, key) };
         if (gave) throw error; // what failed is on this PC: no other one can help
         failed = error;
       }

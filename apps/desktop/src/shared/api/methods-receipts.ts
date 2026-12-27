@@ -11,10 +11,10 @@ declare module '../api/methods.ts' {
   interface Methods {
     /**
      * Per line of `ids` (at most 200, lines of that chat): the other devices that hold it (their names) and the chat's
-     * members whose device holds it (an agent where it runs, a person on any of their devices), and `seen`: of the agents
-     * that run on this device, those that had the line in a model call (their cursor is at or past it – moved only when a
-     * turn ended done). `seen` is absent from a device older than this field. A line this device does not know as synced
-     * is left out.
+     * members whose device holds it (an agent where it runs, a person on any of their devices), and `seen`: the
+     * agents that had the line in a model call – from the moment the call went out for one that runs on this device, and as
+     * far as its PC has answered for one that runs elsewhere (asking for this starts that question; `sync.seen` follows).
+     * `seen` is absent from a device older than this field. A line this device does not know as synced is left out.
      */
     'sync.receipts': { params: { conversationId: string; ids: string[] }; result: Record<string, { on: string[]; members: string[]; seen?: string[] }> };
     /** The changes after `after` of the list `epoch` (another list: from the start); `retry`: rows to send again. */
@@ -24,7 +24,7 @@ declare module '../api/methods.ts' {
 
 declare module './events.ts' {
   interface EventMap {
-    /** A device has taken more of this device's changes, or an agent here has had more of a chat in a model call – the chat's ticks read their receipts again. Topic: system. */
+    /** A device has taken more of this device's changes, or an agent (here or on a linked PC) has had more of a chat in a model call – the chat's ticks read their receipts again. Topic: system. */
     'sync.seen': Record<string, never>;
   }
 }

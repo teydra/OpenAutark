@@ -117,7 +117,7 @@ export function AboutCard() {
     setError(undefined);
     try {
       const patch = profilePatch(settings.value?.profile, name, company);
-      // 21.12.2026: the photo picked here is also the picture of Settings › Profile – one for all the person's companies –
+      // 21.12.2026: the photo picked here is also the person's own picture – one for all the person's companies –
       // and a removed one is removed there too, so the profile's thumbnail (shell/LocalProfile.tsx) never shows another
       const picked = photo && original ? await uploadFile(original).then((file) => file.fileId, () => undefined) : undefined;
       if (picked || photo === undefined) await updateSettings({ profile: { avatarFileId: picked ?? CLEAR } });

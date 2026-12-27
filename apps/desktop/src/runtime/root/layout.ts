@@ -38,6 +38,8 @@ export const ROOT_THEME = 'theme.css';
 export const ROOT_PAGES = 'pages';
 /** <name>/: what anyone adds to the app, one folder each: a dashboard, code, or both (runtime/plugins). */
 export const ROOT_PLUGINS = 'plugins';
+/** <name>/: the files a plugin's code keeps, outside its own folder (plugins/data-folder.ts); nobody has to hear of them. */
+export const ROOT_PLUGIN_DATA = 'plugin-data';
 
 /** The connectors (apps/connectors.ts): mcp.json, mail.json and the app's status.json. */
 export const ROOT_CONNECTORS = 'connectors';
@@ -48,7 +50,7 @@ export const ROOT_ENTRIES: readonly string[] = [ROOT_README, ROOT_STATUS, ROOT_P
 /** App-managed entries: never reported, never registered ('db' = workforce.db and its journal files). */
 export const EXCLUDED: ReadonlySet<string> = new Set([
   'workforce.db', 'workforce.db-wal', 'workforce.db-shm', 'workforce.db-journal',
-  'blobs', 'logs', 'tmp', 'accounts', 'browser-profiles', 'backups', 'exports', 'engine-cwd', 'engine-transcripts', 'feedback-outbox', 'recordings',
+  'blobs', 'logs', 'tmp', 'accounts', 'browser-profiles', 'backups', 'exports', 'engine-cwd', 'engine-transcripts', 'feedback-outbox', 'recordings', ROOT_PLUGIN_DATA,
 ]);
 
 /** The path a watcher event names, split at either separator (empty parts dropped). */

@@ -12,7 +12,7 @@
 // the owner token. Never: prints, logs or serialises the token (it is a private field that only
 // Endpoint.hello() and Endpoint.redact() use); never connects anywhere or writes files.
 
-import { readFileSync } from 'node:fs';
+import { readFileSync, realpathSync } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { AGENT_ENV, AGENT_PROOF_ENV, PROTOCOL_VERSION } from '../../shared/api/protocol.ts';
@@ -33,6 +33,8 @@ export interface DiscoverEnv {
   readFile(file: string): string;
   /** True while a process with this pid exists. */
   alive(pid: number): boolean;
+  /** The folder a path leads to, links followed; throws when it does not exist. */
+  realpath?(dir: string): string;
 }
 
 /** Where the desktop app keeps its data for this OS user: AUTARK_DATA when absolute, else Electron's `app.getPath('userData')`. */
@@ -163,5 +165,6 @@ export function nodeDiscoverEnv(): DiscoverEnv {
     cwd: process.cwd(),
     readFile: (file) => readFileSync(file, 'utf8'),
     alive: processAlive,
+    realpath: (dir) => realpathSync.native(dir),
   };
 }

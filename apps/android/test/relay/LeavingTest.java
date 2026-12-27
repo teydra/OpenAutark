@@ -3,7 +3,8 @@
 // serves and one it made, on both ways to a direct channel (an address, a port asked for): each is answered after the move, and the
 // page hears nothing; the tunnel closes after the last answer, at the limit, or right after the grace when nothing runs; what comes
 // on the tunnel within the grace still counts; the direct channel ends meanwhile, a second move, the device ends the old tunnel
-// itself, the device is let go, the connection stops. The two numbers are the runtime's. The log says why a channel ended (Ended).
+// itself, the device is let go, the connection stops. The two numbers are the runtime's. The log says why a channel, and the link to
+// the meeting server, ended (Ended).
 // Never: a real phone or the runtime's end of the move (two emulators do that).
 package com.teydralab.autark.android.relay;
 
@@ -243,6 +244,7 @@ public final class LeavingTest {
             check(reply.connected(), "held");
             t.connection.stop();
             check(until(() -> !reply.connected()), "and gone with the connection");
+            check(until(() -> t.linkEnded("closed here")), "the log says in its own words why the link to the meeting server ended: " + t.said);
         }
     }
 
@@ -326,6 +328,11 @@ public final class LeavingTest {
         /** The log holds the end of a channel, with its way and why. */
         boolean ended(String how) {
             synchronized (said) { return said.stream().anyMatch(line -> line.matches("channel to .+ ended \\d+ ms after its handshake, " + how)); }
+        }
+
+        /** The log holds the end of the link to the meeting server, and why. */
+        boolean linkEnded(String how) {
+            synchronized (said) { return said.stream().anyMatch(line -> line.matches("meeting-server link ended \\d+ ms after it registered: " + how)); }
         }
 
         /** The app said, after its first `from` lines, that it is connected directly. */

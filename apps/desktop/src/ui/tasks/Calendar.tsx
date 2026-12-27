@@ -9,6 +9,7 @@ import type { CalendarEvent } from '../../shared/model/calendar.ts';
 import type { Task } from '../../shared/model/tasks.ts';
 import { wallOf } from '../../shared/text/when.ts';
 import { Icon, IconButton } from '../lib/ui.tsx';
+import { openMeeting } from '../meeting/open-meeting.ts';
 import {
   CALENDAR_MODES, chipOf, DAY_MINUTES, dayEntries, headingOf, hhmm, MIN_ENTRY_MINUTES, movable, movedTo, snapped, stepped, weekdayOf, type CalendarMode, type Placed,
 } from './calendar-model.ts';
@@ -32,6 +33,7 @@ interface View {
 
 function open(view: View, row: CalendarEvent): void {
   if (row.kind === 'todo') return openTask(row.id);
+  if (row.meetingId) return openMeeting(row.meetingId); // its time is the meeting's own: changed there
   const { id, ownerId, sourceId, externalId, createdAt } = row;
   view.edit({ entry: { id, ownerId, sourceId, externalId, createdAt } });
 }

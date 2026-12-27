@@ -63,6 +63,10 @@ export function tell(s: Tellers & Partial<Counting>, who: string, message: TellW
   const last = about === undefined || about === 'always' ? '' : ringsStill(s as Counting, about);
   if (last === undefined) return;
   const notice = last ? { ...message, body: [message.body, last].filter(Boolean).join(' · ') } : message;
-  if (who === HUMAN_ID) s.notifications?.notify(notice);
+  if (who === HUMAN_ID) {
+    // A held phone copy must not arrive after the reminder that replaces it.
+    if (notice.tag?.startsWith('soon:meeting/')) s.notifications?.notify(notice, { now: true });
+    else s.notifications?.notify(notice);
+  }
   else if (isPersonId(who)) s.bus.emit('person.notice', { personId: who, ...notice });
 }

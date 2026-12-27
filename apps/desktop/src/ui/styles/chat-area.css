@@ -1,8 +1,8 @@
 /* A chat's area (chat/ChatArea.tsx): the first part of the chat column, right under the chat header row – one workspace
    surface on the chat's space. Open it has one height, a share of the column (never of its content), so the header
-   cells and the composer never move and the message list keeps its newest line in view; in full view
-   (workspace/full-view.ts) – and on the phone (mobile.css) – it takes the column above the composer, the message list
-   stays mounted under it. Its look belongs to the chat, not to the frame: the chat's surface colour, no divider at its side, rounded
+   cells and the composer never move and the message list keeps its newest line in view (the phone's share: mobile.css);
+   in full view (workspace/full-view.ts) it takes the column above the composer, the message list stays mounted under
+   it. Its look belongs to the chat, not to the frame: the chat's surface colour, no divider at its side, rounded
    tabs, one 1 px line to the messages – the person's own pane at the frame's right keeps its Chrome look
    (workspace-browser.css). Hover and the shown tab change colour only.
    Owns: `chat-area`, `area-full`. Never: the strip's measuring (strip-slots.ts) or native geometry (native-surface.ts). */

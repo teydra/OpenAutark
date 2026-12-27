@@ -95,7 +95,7 @@ public final class LeaveWishesTest {
     private static void joinedAgain() {
         for (boolean known : new boolean[] { true, false }) {
             Phone phone = new Phone();
-            PhoneConnection.Paired first = known ? phone.a : bare(phone.a), again = new PhoneConnection.Paired(phone.a.relay, Crypto.b64url(Crypto.newSeed()), "dev_new", phone.a.pcs, known ? phone.a.company : null);
+            PhoneConnection.Paired first = known ? phone.a : bare(phone.a), again = new PhoneConnection.Paired(phone.a.relay, Crypto.b64url(Crypto.newSeed()), "dev_new", phone.a.pcs, known ? phone.a.company : null, known ? null : phone.a.pcs.get(0).fingerprint);
             String a = phone.rows().add(first), b = phone.rows().add(phone.b);
             wishes(phone).keep(a, first, THEN);
             wishes(phone).keep(b, phone.b, THEN);
@@ -105,8 +105,17 @@ public final class LeaveWishesTest {
             String back = phone.rows().add(again);
             check(!back.equals(a), "the company comes back under a new id");
             List<LeaveWishes.Wish> due = wishes(phone).due();
-            check(due.size() == 1 && due.get(0).id.equals(b) && wishes(phone).unfinished().isEmpty(), "its wish is withdrawn and its old key gone; the other company's stays (" + (known ? "by the company's key" : "by a shared PC") + ")");
+            check(due.size() == 1 && due.get(0).id.equals(b) && wishes(phone).unfinished().isEmpty(), "its wish is withdrawn and its old key gone; the other company's stays (" + (known ? "by the company's key" : "by the PC that answered") + ")");
             check(phone.rows().size() == 1 && phone.rows().current().seed.equals(again.seed), "it stays, with its new key");
+
+            // a pairing with the other company that only names this one's PC: the wish stays
+            Phone two = new Phone();
+            PhoneConnection.Paired gone = known ? two.a : bare(two.a);
+            String left = two.rows().add(gone);
+            wishes(two).keep(left, gone, THEN);
+            two.rows().removeNow(left);
+            two.rows().add(new PhoneConnection.Paired(two.b.relay, two.b.seed, "dev_b", Arrays.asList(two.b.pcs.get(0), two.a.pcs.get(0)), two.b.company, two.b.pcs.get(0).fingerprint));
+            check(wishes(two).due().size() == 1 && two.rows().size() == 1, "a PC that is only named withdraws no wish");
         }
     }
 

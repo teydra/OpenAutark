@@ -4,6 +4,7 @@
 // Runs in the plugin's process. Owns: the object, what the plugin registered with it, and the checks of that. Never: the
 // pipe and the life of the process (host-main.ts).
 
+import { mkdirSync } from 'node:fs';
 import { format } from 'node:util';
 import { inputSchema } from './input.ts';
 import { Slip } from './problem.ts';
@@ -42,6 +43,10 @@ export interface Autark {
   readonly id: string;
   /** Its folder on this PC. */
   readonly dir: string;
+  /** The path of a folder for the files it writes, outside its own one: a change there asks for no new yes. It is there once it is asked for; an update keeps it, Remove deletes it. */
+  readonly data: string;
+  /** What the person entered for the `settings` in plugin.json, for example `const { town, token } = autark.settings`. Without a value a name is missing; a change starts the plugin again. */
+  readonly settings: Readonly<Record<string, any>>;
   /** A call of the fixed list a plugin has (security/plugin-calls.ts), for example rpc('messages.send', { … }). */
   rpc(method: string, params?: unknown): Promise<any>;
   /** Hears an event of Autark, for example on('message.created', (data) => …). The answer takes it off again. on('stop', …) runs before the plugin ends. */
@@ -58,6 +63,8 @@ export interface Autark {
   provider(spec: ProviderSpec): void;
   /** What the plugin remembers: one value, up to 256 KB. */
   state: { get(): Promise<any>; set(value: unknown): Promise<void> };
+  /** Keys the plugin gets by itself, for example at a login: kept encrypted, one text for each name. `undefined`: there is none; null takes one out. */
+  secret: { get(name: string): Promise<string | undefined>; set(name: string, value: string | null): Promise<void> };
   /** A line in the plugin's log; console.log does the same. */
   log(...values: unknown[]): void;
 }
@@ -96,6 +103,8 @@ export class Registered {
 export interface ApiDeps {
   id: string;
   dir: string;
+  data: string;
+  settings: Record<string, unknown>;
   call(method: string, params: unknown): Promise<unknown>;
   log(text: string): void;
   /** Something was registered or taken off. */
@@ -118,6 +127,8 @@ export function createAutark(deps: ApiDeps, own: Registered): Autark {
   return {
     id: deps.id,
     dir: deps.dir,
+    get data() { mkdirSync(deps.data, { recursive: true }); return deps.data; },
+    settings: Object.freeze({ ...deps.settings }),
     rpc: (method, params) => deps.call(method, params),
     on(event, listener) {
       if (typeof event !== 'string' || !event) throw new Slip('on(…) starts with the name of the event: autark.on(\'message.created\', (data) => …)');
@@ -157,6 +168,16 @@ export function createAutark(deps: ApiDeps, own: Registered): Autark {
         return isRecord(answer) ? answer.state : undefined;
       },
       async set(value) { await deps.call('plugins.keep', { id: deps.id, state: value ?? null }); },
+    },
+    secret: {
+      async get(name) {
+        const answer = await deps.call('plugins.secret', { id: deps.id, name });
+        return isRecord(answer) && typeof answer.value === 'string' ? answer.value : undefined;
+      },
+      async set(name, value) {
+        if (value === undefined) throw new Slip(`secret.set('${String(name)}') has no value. To take a key out: autark.secret.set('${String(name)}', null)`);
+        await deps.call('plugins.secret', { id: deps.id, name, value });
+      },
     },
     log: (...values) => deps.log(format(...values)),
   };

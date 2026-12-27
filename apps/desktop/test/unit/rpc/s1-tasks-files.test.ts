@@ -4,7 +4,7 @@
 
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { readFileSync, writeFileSync, mkdirSync, rmSync } from 'node:fs';
+import { existsSync, readdirSync, readFileSync, writeFileSync, mkdirSync, rmSync, utimesSync } from 'node:fs';
 import path from 'node:path';
 import { agent } from '../chat/harness.ts';
 import { newId } from '../../../src/shared/ids.ts';
@@ -180,9 +180,12 @@ test('files.uploadChunk assembles chunks in order, per owner, and cleans up', as
   assert.equal(file.name, 'take 1.txt');
   assert.equal(file.size, 18);
   assert.equal(Buffer.from(await f.services.files.read(file.id)).toString(), 'first-second-third');
-  const leftovers = path.join(f.paths.temp, 'uploads', uploadId);
-  assert.throws(() => readFileSync(path.join(leftovers, 'take 1.txt')), 'temp data removed');
+  assert.deepEqual(readdirSync(path.join(f.paths.temp, 'uploads')), [], 'temp data removed');
   assert.equal((await chunk(f.phone, 1)).error?.code, 'not_found', 'finished uploads cannot continue');
+  assert.deepEqual((await chunk(f.phone, 2, true)).result, last.result, 'the last chunk again (its answer was lost) names the same file');
+  assert.equal((await chunk(f.owner, 2, true)).error?.code, 'forbidden', 'nobody else learns of it');
+  f.clock.advance(31 * 60_000);
+  assert.equal((await chunk(f.phone, 2, true)).error?.code, 'not_found', 'as long as an unfinished upload, no longer');
   assert.equal((await f.phone.request('files.uploadChunk', { uploadId: 'bad', index: 0, dataBase64: '', name: 'x' })).error?.code, 'bad_request');
 });
 
@@ -193,6 +196,204 @@ test('files.uploadChunk sessions expire after 30 minutes without chunks', async 
   await f.phone.call('files.uploadChunk', { uploadId, index: 0, dataBase64: b64('abc'), name: 'a.txt' });
   f.clock.advance(31 * 60_000);
   assert.equal((await f.phone.request('files.uploadChunk', { uploadId, index: 1, dataBase64: b64('def'), name: 'a.txt', final: true })).error?.code, 'not_found');
+});
+
+/** The PC's upload code over the fixture's store and clock; `boot` again is the app started anew on the same disk. */
+function uploadsOf(f: ReturnType<typeof setup>) {
+  const root = path.join(f.paths.temp, 'uploads');
+  const boot = () => new ChunkUploads({ temp: f.paths.temp, files: f.services.files, clock: f.clock });
+  const uploadId = newId('up');
+  const send = async (to: ChunkUploads, index: number, text: string, final = false) =>
+    to.chunk({ uploadId, index, dataBase64: b64(text), final, name: 'a.txt', mime: 'text/plain', owner: 'owner' });
+  const text = async (file?: FileRef) => Buffer.from(await f.services.files.read(file!.id)).toString();
+  return { root, boot, send, text };
+}
+
+test('a first chunk that comes again under the same id stands in the file once: after a restart, and as its session expires', async (t) => {
+  const f = setup();
+  t.after(f.cleanup);
+  const { boot, send, text } = uploadsOf(f);
+  await send(boot(), 0, 'abc');
+  const uploads = boot();
+  await send(uploads, 0, 'abc');
+  assert.equal(await text((await send(uploads, 1, 'def', true)).file), 'abcdef');
+
+  await send(uploads, 0, 'ghi');
+  f.clock.advance(31 * 60_000);
+  await send(uploads, 0, 'ghi'); // the folder of the expired one is being removed right now
+  assert.equal(await text((await send(uploads, 1, 'jkl', true)).file), 'ghijkl');
+});
+
+test('a chunk that could not be written ends the upload: nothing goes behind half a chunk', async (t) => {
+  const f = setup();
+  t.after(f.cleanup);
+  const { root, boot, send, text } = uploadsOf(f);
+  const uploads = boot();
+  await send(uploads, 0, 'abc');
+  const file = path.join(root, readdirSync(root)[0]!, 'a.txt');
+  rmSync(file);
+  mkdirSync(file); // stands for a disk that takes no more
+  await assert.rejects(send(uploads, 1, 'def'));
+  assert.equal(uploads.open, 0);
+  assert.deepEqual(readdirSync(root), []);
+  await assert.rejects(send(uploads, 1, 'def'), { code: 'not_found' });
+  await send(uploads, 0, 'abc');
+  assert.equal(await text((await send(uploads, 1, 'def', true)).file), 'abcdef');
+});
+
+test('the sweep removes what an earlier run left, never the folder of a long upload that still goes on', async (t) => {
+  const f = setup();
+  t.after(f.cleanup);
+  const { root, boot, send, text } = uploadsOf(f);
+  const uploads = boot();
+  await send(uploads, 0, 'abc');
+  const running = path.join(root, readdirSync(root)[0]!);
+  const left = path.join(root, newId('up'));
+  mkdirSync(left);
+  const old = new Date(f.clock.now() - 40 * 60_000);
+  for (const dir of [left, running]) utimesSync(dir, old, old);
+  f.clock.advance(11 * 60_000);
+  await send(uploads, 1, 'def');
+  for (let i = 0; i < 100 && existsSync(left); i++) await new Promise((done) => setTimeout(done, 20));
+  assert.ok(!existsSync(left), 'the leftover is gone');
+  assert.ok(existsSync(running), 'the running one stays');
+  assert.equal(await text((await send(uploads, 2, 'ghi', true)).file), 'abcdefghi');
+});
+
+const GB = 1024 ** 3;
+/** The upload code with a disk of its own; `upload` is one file on its way, each with its own id. */
+function onDisk(f: ReturnType<typeof setup>, free: () => number, more: Partial<ConstructorParameters<typeof ChunkUploads>[0]> = {}) {
+  const root = path.join(f.paths.temp, 'uploads');
+  const uploads = new ChunkUploads({ temp: f.paths.temp, files: f.services.files, clock: f.clock, free: async () => free(), ...more });
+  const upload = (name: string, size?: number, owner = 'owner') => {
+    const uploadId = newId('up');
+    return async (index: number, text: string, final = false) => uploads.chunk({ uploadId, index, dataBase64: b64(text), final, name, size, owner });
+  };
+  const text = async (file?: FileRef) => Buffer.from(await f.services.files.read(file!.id)).toString();
+  return { root, uploads, upload, text, folders: () => existsSync(root) ? readdirSync(root).length : 0 };
+}
+const until = async (done: () => boolean) => { for (let i = 0; i < 100 && !done(); i++) await new Promise((next) => setTimeout(next, 20)); };
+
+test('no upload is too large by itself: the room on the disk decides, and a file that names its size hears it with the first chunk', async (t) => {
+  const f = setup();
+  t.after(f.cleanup);
+  let free = 10 * GB;
+  const { uploads, upload, text, folders } = onDisk(f, () => free);
+  const film = upload('film.mp4', 5 * GB);
+  assert.equal((await film(0, 'abc')).received, 3, 'far over the 300 MB of before');
+  await assert.rejects(upload('series.mkv', 20 * GB)(0, 'abc'), { code: 'bad_request', message: 'The PC has room for 9.7 GB, and series.mkv has 20.0 GB.' });
+  assert.equal(uploads.open, 1, 'the refused one is forgotten');
+  assert.equal(folders(), 1);
+
+  free = 0; // something else filled the disk meanwhile
+  const note = upload('note.txt'); // an app from before names no size
+  await note(0, 'abc');
+  assert.equal(await text((await note(1, 'def', true)).file), 'abcdef', 'a small file always goes in');
+  await assert.rejects(film(1, 'def'), { code: 'bad_request', message: 'The PC has no more room for film.mp4.' });
+  assert.equal(uploads.open, 0);
+  assert.equal(folders(), 0, 'and what lay here of it gave its room back');
+});
+
+test('on a short disk an upload nobody goes on with gives its room to the next one of the same device, never one of another device', async (t) => {
+  const f = setup();
+  t.after(f.cleanup);
+  const disk = { folders: () => 0 };
+  const { uploads, upload, folders } = onDisk(f, () => 10 * GB - 4 * GB * disk.folders()); // every started upload holds 4 GB
+  disk.folders = folders;
+  const left = upload('left.mp4', 4 * GB, 'device:a');
+  const other = upload('other.mp4', GB, 'device:b');
+  await left(0, 'abc');
+  await other(0, 'abc');
+  const next = upload('next.mp4', 5 * GB, 'device:a');
+  await assert.rejects(next(0, 'abc'), { code: 'bad_request', message: 'The PC has room for 1.7 GB, and next.mp4 has 5.0 GB.' });
+  assert.equal(uploads.open, 2, 'the other one may still be on its way');
+  f.clock.advance(3 * 60_000);
+  assert.equal((await next(0, 'abc')).received, 3);
+  await assert.rejects(left(1, 'def'), { code: 'not_found' });
+  assert.equal((await other(1, 'def')).received, 6);
+  assert.equal(folders(), 2);
+});
+
+test('an upload nobody goes on with leaves the disk after 30 minutes, also when no other upload ever comes', async (t) => {
+  const f = setup();
+  t.after(f.cleanup);
+  const armed: { fire: () => void; ms: number }[] = [];
+  const timers = { set: (fire: () => void, ms: number) => armed.push({ fire, ms }), clear: () => undefined };
+  const { uploads, upload, folders } = onDisk(f, () => 10 * GB, { timers });
+  const film = upload('film.mp4', GB);
+  await film(0, 'abc');
+  f.clock.advance(10 * 60_000);
+  await film(1, 'def');
+  assert.deepEqual(armed.map((timer) => timer.ms), [30 * 60_000 + 1000]);
+  f.clock.advance(20 * 60_000 + 1000);
+  armed[0]!.fire();
+  assert.equal(uploads.open, 1, 'its last chunk is only 20 minutes old');
+  assert.equal(armed[1]?.ms, 10 * 60_000);
+  f.clock.advance(10 * 60_000);
+  armed[1]!.fire();
+  assert.equal(uploads.open, 0);
+  await until(() => folders() === 0);
+  assert.equal(folders(), 0);
+  assert.equal(armed.length, 2, 'no open upload, no timer');
+});
+
+test('a busy final chunk survives expiry and a lost answer, without a second write', async (t) => {
+  const f = setup();
+  t.after(f.cleanup);
+  const armed: (() => void)[] = [];
+  const timers = { set: (fire: () => void) => armed.push(fire), clear: () => undefined };
+  let resume!: () => void;
+  const gate = new Promise<void>((resolve) => { resume = resolve; });
+  let writes = 0;
+  const store = f.services.files;
+  const files = Object.assign(Object.create(store) as typeof store, {
+    putPath: async (...args: Parameters<typeof store.putPath>) => {
+      writes++;
+      await gate;
+      return store.putPath(...args);
+    },
+  });
+  const { upload, uploads, folders, text } = onDisk(f, () => 10 * GB, { files, inMemoryMax: 4, timers });
+  const send = upload('film.txt', 6);
+  assert.equal((await send(0, '')).received, 0);
+  const last = send(1, 'abcdef', true);
+  await until(() => writes === 1);
+  assert.equal(writes, 1);
+  f.clock.advance(31 * 60_000);
+  armed[0]!();
+  assert.equal(uploads.open, 1, 'still visible to the sweep and to retries');
+  assert.equal(armed.length, 1, 'no busy loop while hashing');
+  const retry = send(1, 'abcdef', true);
+  resume();
+  assert.deepEqual(await last, await retry);
+  assert.equal(await text((await retry).file), 'abcdef');
+  assert.equal(writes, 1);
+  assert.equal(folders(), 0);
+});
+
+test('the last chunk makes a large upload the stored file itself; a disk that is full then is said in words', async (t) => {
+  const f = setup();
+  t.after(f.cleanup);
+  let full = false;
+  const taken: unknown[] = [];
+  const store = f.services.files;
+  const files = Object.assign(Object.create(store) as typeof store, {
+    putPath: async (...args: Parameters<typeof store.putPath>) => {
+      if (full) throw Object.assign(new Error('ENOSPC: no space left on device'), { code: 'ENOSPC' });
+      taken.push(args.slice(2));
+      return store.putPath(...args);
+    },
+  });
+  const { uploads, upload, text, folders } = onDisk(f, () => 10 * GB, { files, inMemoryMax: 4 });
+  const film = upload('film.txt');
+  await film(0, 'abc');
+  assert.equal(await text((await film(1, 'def', true)).file), 'abcdef');
+  assert.deepEqual(taken, [[undefined, { take: true }]]);
+  assert.equal(folders(), 0);
+  full = true;
+  await assert.rejects(upload('next.txt')(0, 'abcdefg', true), { code: 'bad_request', message: 'The PC has no more room for next.txt.' });
+  assert.equal(uploads.open, 0);
+  assert.equal(folders(), 0);
 });
 
 test('files.openPath only opens files in the workspace or data folder, never executables or account homes', async (t) => {

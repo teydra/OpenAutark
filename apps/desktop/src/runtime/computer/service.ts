@@ -37,7 +37,7 @@ import { parseNodes, RefTable, renderTree, TREE_DEPTH, type RefCounter } from '.
 import { bindComputerActivity, ComputerActivity } from './activity.ts';
 import { PointerLease, type ComputerCaller } from './lease.ts';
 import { WindowMemory } from './window-memory.ts';
-import { OwnWindows } from './own-windows.ts';
+import { OwnWindows, type LaunchProof } from './own-windows.ts';
 import { ScreenPointers } from './screen-pointers.ts';
 import { PointerInput, type PointerResult } from './pointer-input.ts';
 import { elementAct, type ActInput, type ActResult } from './element-act.ts';
@@ -199,12 +199,12 @@ export class ComputerService {
    * the keyboard focus like focusWindow, so it runs under the caller's pointer lease and the person's priority: `run`
    * starts the window and finds it while the lease is held.
    */
-  async inFront<T>(caller: ComputerCaller | undefined, run: () => Promise<T>): Promise<T> {
+  async inFront<T>(caller: ComputerCaller | undefined, run: () => Promise<T>, proof?: LaunchProof): Promise<T> {
     this.requireWindows('Opening a window in front');
     this.lease.check(caller);
     await this.guardHuman();
     const end = this.lease.begin(caller);
-    try { return await this.own.step(caller, run); } finally { end(); }
+    try { return await this.own.step(caller, run, undefined, proof); } finally { end(); }
   }
 
   async uiTree(input: TreeInput = {}): Promise<UiTree> {

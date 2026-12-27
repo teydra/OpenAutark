@@ -53,6 +53,7 @@
 // SCREEN 19.12.2026: page → app screen.start, screen.next, screen.stop; app → page screen.started, screen.frame, screen.failed,
 // screen.stopped, each with the share's id; 'status' says screenShare:true (chat/call/phone-screen.ts).
 // AI DATA 18.12.2026: page → app ai.consent (the iPhone app shows its AI data question again); its 'status' says aiConsent:true.
+// HEY AUTARK 25.12.2026: page → app hey.setup (the iPhone app shows how to set up "Hey Autark"); its 'status' says heyAutark:true (iOS 18+).
 // LEAVE 21.12.2026: page → app leave {id, all} – the person asked in the profile sheet's ⋯ (shell/ProfileMenu.tsx): all false
 // is "Delete from this phone" (23.12.2026: gone at once, and the app keeps this phone's signed goodbye until a PC of the company
 // has it, so that the phone leaves its device list), all true first asks a PC of it to carry the leave (phone.leave); when none
@@ -63,7 +64,7 @@
 // OFFERS 23.12.2026: the companies the person has on their other devices and not on this phone (settings/company-offers.ts).
 // 'status' says offers:true; page → app offers {} (look now), app → page offers {list: [{key, name, icon?, on?, off?, ask?, again?}]}
 // (replayed, also by itself when it changes); page → app offerAdd {key} – the tap –, app → page offerAdded {key, ok: true, id} |
-// {key, asking: true, digits?} (waits for an Accept beside these 4 digits, a last word follows) | {key, off: true, on} | {key, error}. The app does not switch.
+// {key, asking: true, digits?} (waits until the code is typed on the other device, a last word follows; the app shows the code itself, `digits` came only from 0.3.76-beta.8) | {key, off: true, on} | {key, error}. The app does not switch.
 // SIGN-IN 22.12.2026 (2.1.110): page → app signin {id, url, port, path, state, open} – the app listens on the phone's own loopback
 // port for the answer of a plan's sign-in page and opens that page in the browser (open:false: it only listens again, a page that
 // reloaded); app → page signin.back {id, query, pc?} (replayed until the page says signin.done; pc: the PC the page rode when the

@@ -15,6 +15,8 @@ const stubs: Record<string, string> = {
   'lib/panel.tsx': 'export const Panel = ({ open, children }) => open ? children : null;',
   'lib/ui.tsx': `import { h } from 'preact'; export const Button = () => null;
     export const IconButton = ({ label, onClick }) => h('button', { 'aria-label': label, onClick });`,
+  'pwa/native.ts': 'export const inNativeApp = () => false;',
+  'pwa/phone-companies.ts': 'export const phoneCompanies = { value: [] };',
   'lib/platform.ts': 'export const platform = "pwa", bridge = undefined;',
   'lib/store.ts': `import { signal } from '@preact/signals';
     export const settings = signal({ profile: { company: 'Northlight', logoFileId: 'old' } });
@@ -30,7 +32,7 @@ const stubs: Record<string, string> = {
   'lib/select.tsx': 'export const Select = () => null;',
   'lib/toasts.ts': 'export const pushToast = () => {}; export const toastError = (error) => { throw error; };',
   'shell/LocalProfile.tsx': 'export const JoinProfileForm = () => null, OwnFace = () => null, otherProfiles = () => [];',
-  'settings/settings-lists.ts': 'export const companyList = {};',
+  'settings/settings-lists.ts': 'export const companyList = { use() {}, items: { value: [] } };',
   'chat/call/ring-tone.ts': 'export const tryTone = () => {};',
 };
 

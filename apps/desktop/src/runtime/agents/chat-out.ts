@@ -3,9 +3,9 @@
 // texts – mid-turn (a text stream or a commentary segment) or the final text – is posted into each chat it names, the moment
 // its closing tag arrives. Level: none = a normal message (unread, in-app), `push` = priority 'important' (a notification
 // on phone and PC; in a chat with other agents it reaches every agent's running turn – chat/delivery-route.ts), `quiet` =
-// silent (history only, no unread, wakes nobody) – one that @mentions a person is a normal line (chat/service.ts
-// quietUnlessPerson). @Name in the text reaches exactly that member (chat/mentions.ts,
-// chat/delivery.ts). Ask blocks and ```app todo blocks in a posted text become to-dos as before (tasks.ingestBlocks).
+// silent (no unread, wakes nobody; the chat list shows its first sentence, the chat folds the rest) – one that @mentions a
+// person is a normal line (chat/service.ts quietUnlessPerson). One that starts with `:finished:` gets the finished mark
+// (chat-line.ts postLine). @Name reaches exactly that member (chat/mentions.ts). Ask and ```app todo blocks become to-dos (tasks.ingestBlocks).
 // A block to a chat the agent is no member of is not posted; the run log notes it in one line and the agent's next turn
 // reads it (its repair notes). A block posts once per run into each chat (by its addresses and text), however often it is
 // seen again; one that did not arrive gets another chance when it is written again after the text it came in (30.11.2026).

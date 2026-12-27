@@ -33,7 +33,7 @@ import { codexIn } from './live-runtime.mjs';
 import { inventedLogin, liveStandIn } from './live-stand-in.mjs';
 import { sleep, standIn } from './stand-in.mjs';
 import { Office, OnProcess, OnProcessJoined } from './voice-runtime.mjs';
-import { alike, bare, heardIn, HEARING_MODEL, joined, JUDGING_MODEL, judgeStandIn, LIVE_MODEL, LOUD, RATE, room, voiceStandIn, wavOf, wavSamples } from './voice-stand-in.mjs';
+import { alike, bare, heardIn, HEARING_MODEL, joined, JUDGING_MODEL, judgeStandIn, keeper, LIVE_MODEL, LOUD, RATE, room, voiceStandIn, wavOf, wavSamples } from './voice-stand-in.mjs';
 
 const [out, appRoot, apk, relay] = ['out', 'runtime', 'apk', 'relay'].map((name) => arg(name) && path.resolve(arg(name)));
 const kit = path.resolve(arg('kit') ?? process.env.VOICE_KIT ?? ''), inKit = (...names) => path.join(kit, ...names);
@@ -81,8 +81,8 @@ async function main() {
     ...talks.map(([asked, answer]) => ({ text: TEXTS[asked], samples: sound[asked], answer: { text: TEXTS[answer], samples: sound[answer] } })),
     { text: NAME.text, samples: sound.name }, { text: TEXTS.request, samples: sound.request }, { text: TEXTS.end, samples: sound.end },
   ];
-  const login = isLive ? inventedLogin() : undefined;
-  const service = isLive ? await liveStandIn({ WebSocketServer, login, profile: mkdtempSync(path.join(tmpdir(), 'peer-')), log, sentences }) : await voiceStandIn({ WebSocketServer, key, log, sentences });
+  const login = isLive ? inventedLogin() : undefined, keep = keeper(path.join(out, 'sound')); // in these calls only the test voice speaks
+  const service = isLive ? await liveStandIn({ WebSocketServer, login, profile: mkdtempSync(path.join(tmpdir(), 'peer-')), log, keep, sentences }) : await voiceStandIn({ WebSocketServer, key, log, keep, sentences });
   const judge = await judgeStandIn({ request: TEXTS.request, log });
   cleanup.push(() => { service.close(); judge.close(); });
   const model = await standIn({ plan: () => [], log });

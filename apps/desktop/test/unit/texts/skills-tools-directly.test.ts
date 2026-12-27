@@ -14,6 +14,7 @@ const NO_TOOL = new Set([
   'todos.list', // the rows as a plugin's dashboard gets them (autark/plugins); tasks.list writes them out for an agent
   'plugins.list', // a plugin is a folder, so it has no tool of its own; this says what the app makes of it
   'plugins.look', // pictures of a dashboard for whoever builds it (autark/plugins); a plugin's calls have no tool
+  'plugins.set', // what a plugin asks for (autark/plugins); in Secure mode only the person fills it in
   'agents.voices', // a tool now; stays only while team/portrait (was agent-portrait) still says `wf call` (#527 / #541 change that line)
 ]);
 

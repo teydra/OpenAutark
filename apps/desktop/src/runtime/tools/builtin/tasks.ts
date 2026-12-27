@@ -128,7 +128,7 @@ export function waitOf(ctx: ToolContext, line: string): Omit<TaskWait, 'since'> 
   return { on: 'outside', why };
 }
 
-const AT_PROPERTY = { ...WHEN_PROPERTY, description: `When it happens: a person gets one notice then and does it, an agent is woken for it then; work that starts now has none, and "" clears it. A time I set on my own to-do comes back to me then as a note I wrote myself. ${String(WHEN_PROPERTY.description)}` };
+const AT_PROPERTY = { ...WHEN_PROPERTY, description: `When it happens: a person gets one notice then and does it, an agent is woken for it then; work that starts now has none, "" clears it. A time I set on my own to-do comes back to me then as a note I wrote myself. ${String(WHEN_PROPERTY.description)}` };
 const REPEAT_PROPERTY = { type: 'string', maxLength: 20, description: `It comes again after at: ${REPEAT_HINT}. Done closes one round; "" ends the repeating.` };
 const ASK_TYPES_TEXT = '"choice" | "confirm" | "form" | "checklist" | "review" | "upload" | "record" | "app"';
 
@@ -378,31 +378,31 @@ const asNew = ({ id: _id, ...args }: Record<string, unknown>): Record<string, un
 
 const saveTool = defineTool<SaveArgs>({
   name: 'tasks.save',
-  description: 'Adds a to-do or changes one: without id it is new, with id only what I name changes. A task is how work outlives my context and reaches someone else. What someone asks for becomes one in their words, with a time (at) or an event (when) when it should wake me or remind them later. Work for a colleague names its outcome (doneWhen); they own it from then on and I hear how it ends. What only the person can answer I put to them here too (ask), so the question and its answer stay with the work. A goal with several steps gets its own quest (quest: "new"). People act on what a task says, so I change it the moment it stops being true and close it when it is done or no longer needed.',
+  description: 'Adds a to-do or changes one: without id it is new, with id only what I name changes. A task outlives my context and reaches someone else: an ask in the asker\'s words, with at (a time) or when (an event) to wake me or remind them. For a colleague, doneWhen names the outcome: they own it, I hear how it ends. What only the person can answer I put to them here too (ask), so the question and its answer stay with the work. A goal with several steps: its own quest (quest: "new"). People act on what a task says, so I change it the moment it stops being true and close it once done or no longer needed.',
   inputSchema: {
     type: 'object',
     properties: {
-      id: { type: 'string', description: 'The to-do or quest to change. Without it a title makes a new one; with neither, the change goes to the task this turn began in.' },
-      title: { ...FIELD_SCHEMA.title, description: 'What is to be done, in the words of whoever asked; for a quest, the goal. With ask: the question, one sentence that stands alone.' },
-      notes: { ...FIELD_SCHEMA.notes, description: "What is to be done now and what its owner cannot find without me: the person's words, the facts, what good looks like. It replaces the notes, and I rewrite it after each finished step, so a cut context loses nothing. For a person they are my message in the task's chat, and the first paragraph is the overview their list shows." },
-      for: { type: 'string', description: '"me" (default; with ask, the person of this chat), "person", a colleague or a person by name or id, or "team": the router picks whoever gets it done best now and says why.' },
-      doneWhen: { ...FIELD_SCHEMA.doneWhen, description: 'The outcome in one line: what exists or has changed when it is done. Work for someone else carries it, because they can only own a result that is named.' },
+      id: { type: 'string', description: 'The to-do or quest to change. Without id and title, the change goes to the task this turn began in.' },
+      title: { ...FIELD_SCHEMA.title, description: 'What is to be done, in the asker\'s words; for a quest, the goal. With ask: the question, one sentence that stands alone.' },
+      notes: { ...FIELD_SCHEMA.notes, description: "What is to be done now, and what its owner cannot find without me: the person's words, the facts, what good looks like. Replaces the old notes; rewritten after each finished step, so a cut context loses nothing. For a person: my message in the task's chat, its first paragraph the overview in their list." },
+      for: { type: 'string', description: '"me" (default; with ask, the person of this chat), "person", a colleague or a person by name or id, or "team": the router picks who does it best now and says why.' },
+      doneWhen: { ...FIELD_SCHEMA.doneWhen, description: 'The outcome in one line: what exists or has changed at the end. Work for someone else carries it: only a named result can be owned.' },
       at: AT_PROPERTY,
       repeat: REPEAT_PROPERTY,
-      when: { type: 'object', description: 'Wakes its agent each time this changes, until the task ends; {} takes it off. One of: {page: url, part: "the words just before the value"}, {folder: path}, {mail: {from, subject}} in any connected mailbox, {notification: {app, from, text, phone}} on the person\'s phone, or {hook: true}, which returns a URL other programs call.' },
-      after: { ...FIELD_SCHEMA.dependsOn, description: 'The to-dos it waits for; it starts when the last of them ends. A new list replaces the old one.' },
-      waiting: { type: 'string', description: 'What it waits on, in one line, a name or task id first when it waits on them. This alone marks it waiting; "" ends the wait.' },
-      quest: { type: 'string', description: 'The quest it belongs to (a to-do\'s id means its quest), "none", or "new": this item is itself the quest, its title the goal, and its to-dos follow with quest: <its id>. Default the quest this turn began in.' },
+      when: { type: 'object', description: 'Wakes its agent at each change, until the task ends; {} takes it off. One of: {page: url, part: "the words just before the value"}, {folder: path}, {mail: {from, subject}} in any connected mailbox, {notification: {app, from, text, phone}} on the person\'s phone, or {hook: true}, which returns a URL other programs call.' },
+      after: { ...FIELD_SCHEMA.dependsOn, description: 'The to-dos it waits for; it starts when the last one ends. A new list replaces the old one.' },
+      waiting: { type: 'string', description: 'What it waits on, one line, beginning with the name or task id where there is one. This alone marks it waiting; "" ends the wait.' },
+      quest: { type: 'string', description: 'The quest it belongs to (a to-do\'s id means its quest), "none", or "new": this item is itself the quest, its title the goal, and its to-dos follow with quest: <its id>. Default: the quest this turn began in.' },
       priority: { type: 'string', enum: [...PRIORITIES] },
-      minutes: { ...FIELD_SCHEMA.minutes, description: 'How long a person needs for it; their calendar shows it.' },
-      effort: { ...EFFORT_PROPERTY, description: 'With for a colleague: the effort their work runs at from its first turn.' },
-      ask: { type: 'object', description: `How the person answers: {type: ${ASK_TYPES_TEXT}, …} with that type's fields (ui.help shows them). It stands under the notes in the task's chat, and their answer comes back there as their message. With a deadline and one option marked recommended, that option is taken when no answer came by then; that suits a pick I can undo.` },
-      status: { type: 'string', enum: ['open', 'waiting', 'done', 'dropped'], description: 'done or dropped closes it, a quest with everything in it; open ends a wait, and what is closed only a person opens again. waiting needs its line (waiting), which alone marks it.' },
-      result: { type: 'string', maxLength: 4000, description: 'Done: what came out, in a few lines the person reads. Dropped: why. On one I closed before, it replaces that result.' },
-      evidence: { type: 'array', items: { type: 'object' }, maxItems: 30, description: "What shows the result, each {label, ref, passed}: ref is a path, a link or a check's output. passed says whether a check passed on exactly this build or target; only a passed check shows as Verified." },
-      alsoHandled: { type: 'array', items: { type: 'string', maxLength: 300 }, maxItems: 20, description: 'Side work and fixes done on the way that the team should know, one line each.' },
-      fact: { type: 'string', maxLength: 500, description: "One decision or finding that later turns build on instead of reopening, in one sentence of up to 500 characters. It joins the task's facts (the newest 20 stay); on a quest its to-dos see it too." },
-      quiet: { type: 'boolean', description: 'true: it closes without a notice, when nobody waits to hear of it.' },
+      minutes: { ...FIELD_SCHEMA.minutes, description: 'How long a person needs; their calendar shows it.' },
+      effort: { ...EFFORT_PROPERTY, description: 'For a colleague: the effort of their work from its first turn.' },
+      ask: { type: 'object', description: `How the person answers: {type: ${ASK_TYPES_TEXT}, …}, the fields of each type in ui.help. Stands under the notes in the task's chat; their answer comes back there as their message. With a deadline and one option marked recommended, no answer by then takes that option: good for a pick I can undo.` },
+      status: { type: 'string', enum: ['open', 'waiting', 'done', 'dropped'], description: 'done or dropped closes it, a quest with everything in it; only a person opens it again. open ends a wait; waiting needs its line (waiting).' },
+      result: { type: 'string', maxLength: 4000, description: 'Done: what came out, a few lines the person reads. Dropped: why. On one I closed before: replaces that result.' },
+      evidence: { type: 'array', items: { type: 'object' }, maxItems: 30, description: "What shows the result, each {label, ref, passed}: ref a path, a link or a check's output; passed whether a check passed on exactly this build or target. Only a passed check shows as Verified." },
+      alsoHandled: { type: 'array', items: { type: 'string', maxLength: 300 }, maxItems: 20, description: 'Side work and fixes on the way that the team should know, one line each.' },
+      fact: { type: 'string', maxLength: 500, description: "One decision or finding later turns build on instead of reopening, one sentence of up to 500 characters. Joins the task's facts (the newest 20 stay); on a quest its to-dos see it too." },
+      quiet: { type: 'boolean', description: 'true: closes without a notice, when nobody waits to hear of it.' },
     },
     additionalProperties: false,
   },

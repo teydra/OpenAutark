@@ -8,17 +8,17 @@
 import type { FileRef } from '../../shared/model/system.ts';
 import type { FileStore, Logger } from '../contracts.ts';
 
-export type FileStoredListener = (file: FileRef) => void;
+export type FileStoredListener = (file: FileRef, ctx?: { conversationId: string }) => void;
 
 /** The same store (same object, same behaviour) whose put/putPath also notify `onStored`. */
 export function withMediaHook(files: FileStore, onStored: FileStoredListener, log: Logger): FileStore {
-  const notify = (file: FileRef): FileRef => {
-    try { onStored(file); } catch (error) { log.warn('media hook failed', { id: file.id, error: String(error) }); }
+  const notify = (file: FileRef, conversationId?: string): FileRef => {
+    try { onStored(file, conversationId ? { conversationId } : undefined); } catch (error) { log.warn('media hook failed', { id: file.id, error: String(error) }); }
     return file;
   };
   const put = files.put.bind(files);
   const putPath = files.putPath.bind(files);
-  files.put = async (data, name, mime) => notify(await put(data, name, mime));
-  files.putPath = async (source, mime) => notify(await putPath(source, mime));
+  files.put = async (data, name, mime, chat) => notify(await put(data, name, mime), chat);
+  files.putPath = async (source, mime, chat, options) => notify(await putPath(source, mime, undefined, options), chat);
   return files;
 }

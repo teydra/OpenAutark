@@ -280,13 +280,13 @@ export class LiveSync {
     const person = pcPerson(this.s.db, peer);
     if (!person) return false;
     const chat = chatOfRun(this.s.db, runId) ?? this.live.all().find((run) => run.runId === runId && !run.deviceId)?.conversationId;
-    return ceoReads(this.s.db, person, chat);
+    return ceoReads(this.s, person, chat);
   }
 
   /** `runs` as the CEO whose PC `peer` is hears of them: the work of the chats they read, naming no other chat it works for. */
   shown(runs: readonly AgentActivity[], peer: string): AgentActivity[] {
     const person = pcPerson(this.s.db, peer);
-    return person ? runs.filter((run) => this.shows(run.runId, peer)).map((run) => ({ ...run, chats: run.chats?.filter((chat) => ceoReads(this.s.db, person, chat)) })) : [];
+    return person ? runs.filter((run) => this.shows(run.runId, peer)).map((run) => ({ ...run, chats: run.chats?.filter((chat) => ceoReads(this.s, person, chat)) })) : [];
   }
 
   /** F21: the PC whose live state names this run (never this PC's own). */

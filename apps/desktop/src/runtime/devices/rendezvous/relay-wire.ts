@@ -1,5 +1,5 @@
-// What the meeting server's frames may hold, as relay-client.ts reads them: a PC's fingerprint, a direct address, a pairing
-// source tag, the devices found by a code, the answer about a person's number (My ID), the port told with this PC's address, the server's day for its budgets, the
+// What the meeting server's frames may hold, as relay-client.ts reads them: a PC's fingerprint, a pairing source tag, a
+// device of my company with its certificate, the devices found by a code, the answer about a person's number (My ID), the port told with this PC's address, the server's day for its budgets, the
 // plain line for a socket that did not connect, and the limits it keeps.
 // Split out of relay-client.ts (0.3.25, its hard line limit) without a change in behaviour.
 // Owns: these shapes and lines. Never: opens a connection, logs, or trusts a value it did not check.
@@ -8,15 +8,23 @@ import { boxSigned } from '../../../shared/link/index.ts';
 import { fingerprintOf, fromB64url, verifyEd25519 } from '../keys.ts';
 import { overIpv6 } from '../net-change.ts';
 import { isKey, longOf, personNumberOf, proofOk, type Verify } from '../../../shared/person/index.ts';
-import type { NumberReply, RelayEntry, RelayPerson } from './relay-shapes.ts';
+import { certOk } from '../../../shared/company/index.ts';
+import type { NumberReply, RelayCompany, RelayEntry, RelayPerson } from './relay-shapes.ts';
 
 export const FINGERPRINT = /^[0-9a-f]{64}$/;
-const DIRECT = /^https?:\/\/[^/?#@\s]{1,120}$/;
 export const SOURCE_TAG = /^[0-9a-f]{16}$/;
 
-/** At most 4 http(s) addresses from a presence entry. */
-export function addressesOf(value: unknown): string[] {
-  return Array.isArray(value) ? value.filter((item): item is string => typeof item === 'string' && DIRECT.test(item)).slice(0, 4) : [];
+/** `of`, the company a device's certificate names, is this PC's own `company`, and nobody removed that device from it. */
+export const isMate = (company: RelayCompany | undefined, of: string | undefined, fp: string): boolean =>
+  of !== undefined && company?.cert?.company === of && !company.removed.includes(fp);
+
+/** The company of a device the server shows as one of mine: its certificate is genuine, for the key of this very fingerprint, and names
+ * my own company; else undefined. */
+export async function mateIn(entry: Record<string, unknown>, fp: string, company: RelayCompany | undefined): Promise<string | undefined> {
+  const { pub } = entry;
+  if (!company?.cert || !isKey(pub) || fingerprintOf(fromB64url(pub)) !== fp) return undefined;
+  const of = (await certOk(entry.cert, pub))?.company;
+  return isMate(company, of, fp) ? of : undefined;
 }
 
 /** The port told with the address the server sees `ws` come from: the router's opening over IPv4, over IPv6 this PC's own. */
@@ -86,5 +94,20 @@ export const MAX_INCOMING = 32;
 /** A relay that does not take tunnel data this fast loses the tunnel (memory stays bounded). */
 export const MAX_SEND_BUFFER = 16 * 1024 * 1024;
 /** The server drops a longer control frame without naming its ref (services/remote-relay/src/protocol.ts MAX_CONTROL_BYTES). */
-export const MAX_CONTROL_BYTES = 16 * 1024;
-export const TOO_LONG = { ok: false, error: { code: 'unavailable', message: 'The answer is too long for the meeting server. Update Autark on both devices, then try again.' } };
+const MAX_CONTROL_BYTES = 16 * 1024;
+const TOO_LONG = { ok: false, error: { code: 'unavailable', message: 'The answer is too long for the meeting server. Update Autark on both devices, then try again.' } };
+
+/** `reply`, or a short refusal when its frame would be too long for the server: the asking device hears it at once. */
+export function fitting(ref: unknown, reply: unknown, tooLong: (bytes: number) => void): unknown {
+  const bytes = JSON.stringify({ t: 'pairReply', ref, c: '' }).length + Math.ceil((Buffer.byteLength(JSON.stringify(reply)) + 16) * 4 / 3);
+  if (bytes <= MAX_CONTROL_BYTES) return reply;
+  tooLong(bytes);
+  return TOO_LONG;
+}
+
+/** True when `pub` (base64url Ed25519) is the key with fingerprint `fp`. */
+export function keyOf(pub: unknown, fp: string): boolean {
+  if (typeof pub !== 'string' || pub.length > 64) return false;
+  const raw = fromB64url(pub);
+  return raw.length === 32 && fingerprintOf(raw) === fp;
+}

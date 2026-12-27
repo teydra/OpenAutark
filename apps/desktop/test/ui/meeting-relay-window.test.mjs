@@ -20,7 +20,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { _electron as electron, chromium } from 'playwright-core';
 import { DEFAULT_RELAY } from '../../src/shared/model/relay.ts';
-import { connect, connectYes, startRuntime } from '../e2e/lib/runtime-client.mjs';
+import { connect, connectYes, shownCode, startRuntime } from '../e2e/lib/runtime-client.mjs';
 import { bridge, channel, guestBrowser, hearsAndSees, openGuest, received, until } from '../e2e/lib/guest-rig.mjs';
 import { startRelay } from '../unit/rendezvous/rig.ts';
 import { runtimeInfo } from './lib/runtime-info.mjs';
@@ -158,14 +158,14 @@ test('nobody has a direct way: the app\'s own relay carries the meeting, comes b
   // a second PC of the company takes over, and the first again when that one is switched off
   office = await startRuntime({ env: { ...env, WORKFORCE_DISCOVERY_TARGETS: '127.0.0.3,127.0.0.2' }, firstRun: true, startTimeoutMs: 180_000 });
   await until('the app accepts requests', () => rpc.call('remote.state').then(() => rpc.call('system.info')).then((one) => one.peer), (state) => state?.status === 'open', 45_000);
-  const { myId } = (await rpc.call('remote.state')).self;
   const { deviceId } = (await office.client.call('remote.state')).self;
-  await connectYes(office.client, myId);
+  await connectYes(office.client, (await rpc.call('remote.qr')).myId.url);
   await until('the second PC asks', () => rpc.call('remote.state').then((state) => state.incoming), (list) => list.length === 1, 45_000);
   const meeting = await host.evaluate(() => location.hash);
   await host.evaluate(() => { location.hash = '#/settings/devices'; }); // only the person's own screen may say yes
-  await host.getByRole('button', { name: 'Accept…' }).click({ timeout: 60_000 });
-  await host.locator('.remote-accept').getByRole('button', { name: 'Accept', exact: true }).click();
+  const request = host.locator('.remote-request');
+  await request.getByRole('textbox').fill(await shownCode(office.client), { timeout: 60_000 });
+  await request.getByRole('button', { name: 'Accept', exact: true }).click();
   await until('it is online', () => rpc.call('devices.list').then((list) => list.find((device) => device.id === deviceId)?.status), (status) => status === 'online', 90_000);
   await host.evaluate((hash) => { location.hash = hash; }, meeting);
   await host.locator('.meeting-tile[aria-label^="Mia"]').waitFor();

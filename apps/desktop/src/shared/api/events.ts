@@ -36,12 +36,16 @@ export interface OpenWork { agentId: string; open: number; held?: HeldWork }
 export interface EventMap {
   // chats / messages
   'conversation.upserted': ConversationSummary;
-  'conversation.removed': { id: string };
-  'message.created': Message;
-  'message.updated': Message;
-  'message.removed': { id: string; conversationId: string };
+  /** Chats that changed together by the sync with another device, in one go; each follows as conversation.upserted too (runtime/devices/sync/chat-hold.ts). */
+  'chats.loaded': { chats: ConversationSummary[] };
+  /** This device is catching up on its chats: the list changes when they are here (topic: chats; the last one goes to every new subscriber). */
+  'chats.loading': { loading: boolean };
+  'conversation.removed': { id: string; chatRef?: string };
+  'message.created': Message & { chatRef?: string };
+  'message.updated': Message & { chatRef?: string };
+  'message.removed': { id: string; conversationId: string; chatRef?: string };
   /** The chat's messages from before this time went at the daily clean-up (runtime/chat/old-lines.ts). */
-  'messages.oldRemoved': { conversationId: string; before: number };
+  'messages.oldRemoved': { conversationId: string; chatRef?: string; before: number };
   /** B-081: the ringing and running calls changed (shared/model/call.ts LiveCall; topic 'chats': every device of the person). */
   'calls.live': { calls: LiveCall[] };
   /** 1.1.33: the person took calls out of the Calls page's list, here or on another PC of theirs: read calls.recent again (topic 'chats'). */
@@ -98,6 +102,8 @@ export interface EventMap {
   'numbers.changed': { list: 'users' | 'devices'; n: number };
   /** Runtime only (rpc/scopes.ts): a new link to a PC is in use, also one that took over without an offline between (devices/mesh.ts attach). */
   'link.up': { deviceId: string };
+  /** Runtime only (rpc/scopes.ts): a model call of the agent has had more of the chat – the PCs linked to the one that runs it hear of it (devices/sync/notices.ts). */
+  'chat.had': { conversationId: string; agentId: string };
   /** To a phone itself (devices/phones/link.ts), never on the bus: it has another way to this PC; what went over the way before may be lost. */
   'link.way': Record<string, never>;
   'pwa.updated': PwaState;
@@ -163,6 +169,8 @@ export function topicOf(event: EventName, data: unknown): Topic {
     case 'calls.state': // calls rebuilt (P2): a call's live state goes to its chat's readers (shared/model/call-live.ts)
       return `chat:${value.conversationId ?? ''}`;
     case 'conversation.upserted':
+    case 'chats.loaded':
+    case 'chats.loading':
     case 'conversation.removed':
     case 'calls.live': // B-081: rings and running calls reach every chat-capable device
     case 'calls.cleared':

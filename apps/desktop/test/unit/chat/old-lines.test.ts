@@ -6,9 +6,10 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { oldRemoved, removeOldLines, startOldLines } from '../../../src/runtime/chat/old-lines.ts';
 import { Feed } from '../../../src/runtime/devices/sync/feed.ts';
+import { KvRepo } from '../../../src/runtime/store/kv.ts';
 import { RECLAIM_NS } from '../../../src/runtime/files/references.ts';
 import { askTarget } from '../../../src/runtime/people/ask-target.ts';
-import { OLD_READ } from '../../../src/runtime/chat/conversation-repo.ts';
+import { ConversationRepo, OLD_READ } from '../../../src/runtime/chat/conversation-repo.ts';
 import { OLD_GONE } from '../../../src/runtime/chat/lifecycle.ts';
 import { PersonTokens } from '../../../src/runtime/people/tokens.ts';
 import { threadOf } from '../../../src/runtime/tasks/thread.ts';
@@ -50,7 +51,7 @@ test('a new chat keeps a month: what is older goes, one event tells of it', asyn
   daily(h, chat.id, 45);
   await removeOldLines(h.services);
   assert.deepEqual(bodies(h, chat.id), numbers(15, 45), 'line 15 is exactly 30 days old and stays');
-  assert.deepEqual(h.of('messages.oldRemoved'), [{ conversationId: chat.id, before: h.clock.now() - 30 * DAY }]);
+  assert.deepEqual(h.of('messages.oldRemoved'), [{ conversationId: chat.id, chatRef: chat.chatRef, before: h.clock.now() - 30 * DAY }]);
   await removeOldLines(h.services);
   assert.equal(h.of('messages.oldRemoved').length, 1, 'nothing went, so nothing is told');
 });
@@ -197,17 +198,41 @@ test('an old line that arrives between two portions and is not read yet stays, a
   assert.ok(h.of('messages.oldRemoved').every((event) => event.before <= lines[600]!.createdAt), 'no page drops it either');
 });
 
+test('a late catch-up cannot clear the new occupant of a chat number', async () => {
+  const h = setup();
+  const { chat } = many(h, 30);
+  await removeOldLines(h.services);
+  assert.ok(chat.chatRef);
+  assert.equal(oldRemoved(h.db)[0]!.chatRef, chat.chatRef);
+  h.db.run('UPDATE conversations SET chat_ref = ? WHERE id = ?', ['another', chat.id]);
+  assert.deepEqual(oldRemoved(h.db), []);
+});
+
+test('the line a read mark stood on is noted for its chat, not for the new occupant of the number', async () => {
+  const h = setup();
+  const chat = chatWithAva(h);
+  const lines = Array.from({ length: 30 }, (_, i) => { h.clock.advance(1); return answer(h, chat.id, `line ${i}`); });
+  h.chats.markRead(chat.id, HUMAN_ID, lines[14]!.seq);
+  h.clock.advance(60 * DAY);
+  await removeOldLines(h.services);
+  assert.equal(bodies(h, chat.id)[0], 'line 15', 'every line read went');
+  const mark = () => new ConversationRepo(h.db).syncMembers(chat.id).find((member) => member.member_id === HUMAN_ID)?.read_id;
+  assert.equal(mark(), lines[14]!.id);
+  h.db.run('UPDATE conversations SET chat_ref = ? WHERE id = ?', ['another', chat.id]);
+  assert.equal(mark(), undefined);
+});
+
 test('what went is noted for a phone that was away: up to a line that came late, never less than before, and not for a deleted chat', async () => {
   const h = setup();
   const { chat, lines } = many(h, 30);
   assert.deepEqual(oldRemoved(h.db), []);
   await removeOldLines(h.services);
-  const gone = [{ conversationId: chat.id, before: lines[20]!.createdAt }];
+  const gone = [{ conversationId: chat.id, chatRef: chat.chatRef, before: lines[20]!.createdAt }];
   assert.deepEqual(oldRemoved(h.db), gone);
   const late = answer(h, chat.id, 'written offline two months ago');
   h.db.run('UPDATE messages SET created_at = ? WHERE id = ?', [lines[5]!.createdAt, late.id]);
   await removeOldLines(h.services);
-  assert.deepEqual(oldRemoved(h.db), [{ conversationId: chat.id, before: lines[5]!.createdAt }], 'it stands here, unread');
+  assert.deepEqual(oldRemoved(h.db), [{ conversationId: chat.id, chatRef: chat.chatRef, before: lines[5]!.createdAt }], 'it stands here, unread');
   readAll(h, chat.id);
   await removeOldLines(h.services);
   assert.equal(oldRemoved(h.db)[0]!.before >= gone[0]!.before, true);
@@ -244,7 +269,7 @@ test('a chat set to keep everything between two portions keeps all that is left'
   assert.equal(left().length, 300);
 });
 
-test('what hung on a line goes with it: its file, the state of its blocks, its place in the search', async (t) => {
+test('expiry clears blocks and search, not a file a kept step of a finished run can still name', async (t) => {
   const f = rpcFixture();
   t.after(f.cleanup);
   f.org.add(agent(AVA, 'Ava'));
@@ -253,12 +278,18 @@ test('what hung on a line goes with it: its file, the state of its blocks, its p
   const file = await f.services.files.put(new TextEncoder().encode('the plan'), 'plan.txt');
   const first = f.chats.send({ conversationId: chat.id, authorId: HUMAN_ID, body: 'orchid', attachments: [{ fileId: file.id, name: 'plan.txt', mime: file.mime, size: file.size }] });
   f.db.run(`INSERT INTO kv (ns, key, value, updated_at) VALUES ('block_state', ?, '{}', 0), ('block_state', 'msg_other:0', '{}', 0)`, [`${first.id}:0`]);
+  f.db.run("INSERT INTO runs (id, agent_id, trigger, status, ended_at) VALUES ('run_plan', ?, 'message', 'done', ?)", [AVA, f.clock.now()]);
+  f.db.run("INSERT INTO run_items (id, run_id, seq, kind, name, data, created_at) VALUES ('ri_plan', 'run_plan', 1, 'tool_call', 'files.read', ?, ?)",
+    [JSON.stringify({ callId: 'plan', args: { file: file.id } }), f.clock.now()]);
+  new KvRepo(f.db).set('fold', AVA + '|main', { at: f.clock.now(), keep: ['ri_plan'], hidden: [], rewritten: {} }, f.clock.now());
   daily(f, chat.id, 12);
   f.clock.advance(60 * DAY);
   const queued = () => f.db.all<{ key: string }>('SELECT key FROM kv WHERE ns = ?', [RECLAIM_NS]).map((row) => row.key);
   assert.deepEqual(queued(), []);
   await removeOldLines(f.services);
-  assert.deepEqual(queued(), [file.id]);
+  assert.deepEqual(queued(), [], 'expiry never queues a stored file');
+  const kept = f.db.get<{ id: string }>("SELECT json_extract(data, '$.args.file') AS id FROM run_items WHERE id = 'ri_plan'")!;
+  assert.equal(new TextDecoder().decode(await f.services.files.read(kept.id)), 'the plan');
   assert.deepEqual(f.db.all<{ key: string }>(`SELECT key FROM kv WHERE ns = 'block_state'`).map((row) => row.key), ['msg_other:0']);
   assert.deepEqual(f.chats.search('orchid'), []);
   assert.equal(Number(f.db.get<{ n: number }>('SELECT COUNT(*) AS n FROM messages_fts')!.n), 10);

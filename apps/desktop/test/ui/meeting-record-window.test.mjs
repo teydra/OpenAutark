@@ -217,12 +217,16 @@ test('a recorded meeting: everyone reads it, and the sound, who said what and th
   assert.equal(sound.mime, 'audio/webm');
   assert.ok(sound.durationMs >= 15_000 && sound.size < sound.durationMs * 8, `small: ${sound.size} bytes for ${sound.durationMs} ms`);
   assert.match(transcript.name, /^Design sync .* transcript\.md$/);
+  // 14.1.39: each speaker also has a file of their own, at podcast quality beside the small mix
+  const tracks = message.attachments.slice(2);
+  assert.ok(tracks.length >= (withGuests ? 2 : 1) && tracks.every((file) => / - track \d+ .+ from \d\dm\d\ds\.webm$/.test(file.name)), JSON.stringify(tracks.map((file) => file.name)));
+  assert.ok(tracks.some((file) => / Stan Test from /.test(file.name) && file.size > sound.size), JSON.stringify(tracks.map((file) => [file.name, file.size])));
   assert.match(message.body, /Spoke: .*Stan Test/);
   assert.match(message.body, /Who does what by when/, 'the wish reached the one who writes the summary (the test engine repeats what it is asked)');
   assert.match(message.body, withGuests ? /Spoke: .*Jo \(guest\)/ : /Spoke: /);
 
   await page.evaluate((id) => { location.hash = `#/chat/${id}`; }, chat.id);
-  const player = page.locator('audio.attachment-audio');
+  const player = page.locator('audio.attachment-audio').first(); // the mix; the speakers' own follow
   await player.waitFor({ timeout: 20_000 });
   await page.getByText('Recording of this meeting').first().scrollIntoViewIfNeeded();
   await until('the player knows its length', () => player.evaluate((audio) => audio.duration), (seconds) => Math.abs(seconds - sound.durationMs / 1000) < 1);

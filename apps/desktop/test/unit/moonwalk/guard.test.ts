@@ -165,8 +165,8 @@ test('amounts and what a press would cost', () => {
 });
 
 test('lines that say it went wrong, and lines that leave it open', () => {
-  for (const line of ['(! Email', 'The order could not be saved', 'Bitte füllen Sie das Feld aus', 'Your card was declined']) assert.equal(isTrouble(line), true, line);
-  for (const line of ['Saved', 'Lamp | out of stock | 3', 'Invoice 7 | missing | Ben']) assert.equal(isTrouble(line), false, line);
+  for (const line of ['(! Email', 'The order could not be saved', 'Bitte füllen Sie das Feld aus', 'Your card was declined', '# 502 Bad Gateway', '504 Gateway Time-out', '403 Forbidden', '# Forbidden']) assert.equal(isTrouble(line), true, line);
+  for (const line of ['Saved', 'Lamp | out of stock | 3', 'Invoice 7 | missing | Ben', 'Tickets for the Forbidden City', 'Time for a coffee']) assert.equal(isTrouble(line), false, line);
   for (const line of ['Your payment is processing', 'Zahlung in Bearbeitung', 'The server did not answer']) assert.equal(isUnsure(line), true, line);
   assert.equal(isUnsure('Payment received'), false);
 });

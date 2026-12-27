@@ -20,13 +20,15 @@ import { WorkforceError } from '../../../src/shared/errors.ts';
 
 const stubs = { computer: { activity: {} } as unknown as ComputerService, browser: {} as BrowserService, phone: {} as AdbPhone };
 
+const LINK = `https://openautark.com/pair/#${'A'.repeat(43)}#482913076`;
+
 function rig(relay: RelayState = { status: 'connected', peersOnline: 0, relayed: [] }) {
   const asked: Array<Record<string, unknown>> = [];
   let refuse: Error | undefined;
-  let answer: RemoteOutgoing = { id: 'ro_1', typed: '482913071', kind: 'company', company: 'Dojo', deviceId: 'dev_tower0000001', name: 'Tower', fingerprint: 'f'.repeat(64), code: '4821', status: 'waiting', expiresAt: 1 };
+  let answer: RemoteOutgoing = { id: 'ro_1', typed: '482913076', kind: 'company', company: 'Dojo', deviceId: 'dev_tower0000001', name: 'Tower', fingerprint: 'f'.repeat(64), code: '4821', types: true, status: 'waiting', expiresAt: 1 };
   const link: DeviceLink = {
     remote: {
-      ids: () => ({ companyId: '482913071', myId: '123456782' }),
+      ids: () => ({ companyId: '482913076', myId: '123456782' }),
       connect: async (input) => {
         asked.push({ ...input });
         if (refuse) throw refuse;
@@ -60,19 +62,33 @@ test('devices.connect only where pairing is wired; one code; it says what happen
   assert.deepEqual(Object.keys(schema.properties), ['code', 'name']);
   assert.ok(tool.description.length < 650);
   assert.match(tool.description, /^Asks to add this device to a company, by its 9-digit Company ID or a person's My ID\./);
-  assert.match(tool.description, /Both devices then show the same 4-digit code, and a person there – or their agent in Trust AI mode, with devices\.decide – accepts with it\.$/);
+  assert.match(tool.description, /This device then shows a code – 4 digits with the link of the QR code, 8 after the plain digits – and a person there, or their agent in Trust AI mode with devices\.decide, accepts by typing it\./);
+  assert.match(tool.description, /Nobody is needed here, unless I gave plain digits and the other device runs an older Autark: then the person here types the code that one shows\. A join code needs no such code\.$/);
   assert.doesNotMatch(tool.description, /\byou may\b|\ballowed\b|\bonly if\b|\bask before\b/i);
-  const out = await tool.run({ code: '482 913 071' }, ctx);
-  assert.deepEqual(asked, [{ code: '482 913 071', agent: true }], 'the same remote.connect as the page, flagged as an agent\'s: no verified turn here');
+  const out = await tool.run({ code: '482 913 076' }, ctx);
+  assert.deepEqual(asked, [{ code: '482 913 076', agent: true }], 'the same remote.connect as the page, flagged as an agent\'s: no verified turn here');
   const result = out.structured as Record<string, string>;
   assert.deepEqual([result.status, result.kind, result.company, result.device, result.code], ['waiting', 'company', 'Dojo', 'Tower', '4821']);
-  assert.match(result.next, /^This device asks to join Dojo as a device of a person of that company\. Whoever accepts there needs the code 4821: a person of Dojo in Settings › Devices, or their agent in Trust AI mode with devices\.decide\./);
+  assert.match(result.next, /^This device asks to join Dojo as a device of a person of that company\. Whoever accepts there types the code 4821: a person of Dojo in Settings › Devices, or their agent in Trust AI mode with devices\.decide\./);
   const held = rig();
-  held.answer({ id: 'ro_1', typed: '482913071', kind: 'company', company: 'Dojo', deviceId: 'dev_tower0000001', name: 'Tower', fingerprint: 'f'.repeat(64), code: '', status: 'confirm', expiresAt: 1 });
-  const confirm = (await held.tools.get('devices.connect')!.run({ code: '482913071' }, held.ctx)).structured as Record<string, string>;
-  assert.match(confirm.next, /^This device would join Dojo as a device of a person of that company\. The person here says yes in Settings › Devices \(or cancels\); then Tower and this device show the same code, and a person there – or their agent in Trust AI mode, with devices\.decide – accepts with it\.$/);
+  held.answer({ id: 'ro_1', typed: '482913076', kind: 'company', company: 'Dojo', deviceId: 'dev_tower0000001', name: 'Tower', fingerprint: 'f'.repeat(64), code: '', status: 'confirm', expiresAt: 1 });
+  const confirm = (await held.tools.get('devices.connect')!.run({ code: '482913076' }, held.ctx)).structured as Record<string, string>;
+  assert.match(confirm.next, /^This device would join Dojo as a device of a person of that company\. The person here says yes in Settings › Devices \(or cancels\); then this device shows a code, and a person there – or their agent in Trust AI mode, with devices\.decide – accepts by typing it\.$/);
   assert.equal('code' in confirm, false, 'no code before the yes');
-  assert.deepEqual(tool.describe?.({ code: '482 913 071' }, ctx), { summary: 'Ask to join the company of code 482 913 071', resource: '482 913 071', reversible: true, external: true });
+  const link = (await held.tools.get('devices.connect')!.run({ code: LINK }, held.ctx)).structured as Record<string, string>;
+  assert.match(link.next, /\(or cancels\); then this device shows a code, and a person there/, 'nothing to type here');
+  assert.deepEqual(tool.describe?.({ code: '482 913 076' }, ctx), { summary: 'Ask to join the company of code 482 913 076', resource: '482 913 076', reversible: true, external: true });
+});
+
+test('an older device there shows its own code after the plain digits, and the person types it here: the answer says so and names neither a code nor who answered', async () => {
+  const { tools, ctx, answer } = rig();
+  answer({ id: 'ro_1', typed: '482913076', kind: 'company', deviceId: 'dev_tower0000001', name: '', fingerprint: 'f'.repeat(64), code: '', status: 'waiting', check: { left: 3 }, expiresAt: 1 });
+  const result = (await tools.get('devices.connect')!.run({ code: '482913076' }, ctx)).structured as Record<string, string>;
+  assert.equal(result.status, 'waiting');
+  assert.equal('code' in result, false);
+  assert.equal('company' in result, false);
+  assert.match(result.next, /^The other device runs an older Autark and shows a 4-digit code\. The person here reads it there and types it in this device's own window/);
+  assert.match(result.next, /the link of the QR code or a join code/, 'the way on without a person here');
 });
 
 test('review H1: a My ID request says whose device this becomes, and the tool never says yes', async () => {
@@ -86,16 +102,16 @@ test('review H1: a My ID request says whose device this becomes, and the tool ne
 
 test('2.1.87: a join code given to devices.connect shows in no summary', () => {
   const { tools, ctx } = rig();
-  const code = 'AJ1-482913071-' + 'A'.repeat(43);
+  const code = 'AJ1-482913076-' + 'A'.repeat(43);
   const said = tools.get('devices.connect')!.describe?.({ code }, ctx);
-  assert.equal(said?.summary, 'Ask to join the company of code AJ1-482913071-…');
+  assert.equal(said?.summary, 'Ask to join the company of code AJ1-482913076-…');
   assert.doesNotMatch(JSON.stringify(said), /A{20}/);
 });
 
 test('devices.connect passes the refusal through: the agent reads why', async () => {
   const { tools, ctx, refuse } = rig();
   refuse(new WorkforceError('not_found', 'No device of that company is online. Open Autark on one – Settings › Devices shows its Company ID.'));
-  await assert.rejects(tools.get('devices.connect')!.run({ code: '482913071' }, ctx), (error: unknown) => error instanceof WorkforceError && /Settings › Devices shows its Company ID/.test(error.message));
+  await assert.rejects(tools.get('devices.connect')!.run({ code: '482913076' }, ctx), (error: unknown) => error instanceof WorkforceError && /Settings › Devices shows its Company ID/.test(error.message));
 });
 
 test('devices.list: the company ID, my own ID and the meeting server in one word, and its description says so', async () => {
@@ -104,7 +120,7 @@ test('devices.list: the company ID, my own ID and the meeting server in one word
     return (await tools.get('devices.list')!.run({}, ctx)).structured as Record<string, unknown>;
   };
   const connected = await read({ status: 'connected', peersOnline: 1, relayed: [] });
-  assert.equal(connected.companyId, '482913071');
+  assert.equal(connected.companyId, '482913076');
   assert.equal(connected.myId, '123456782', 'the company ID and my own ID, not the device ID');
   assert.equal(connected.meetingServer, 'connected');
   assert.equal('meetingServerError' in connected, false);

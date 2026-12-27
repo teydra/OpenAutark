@@ -7,6 +7,7 @@
 // Owns: these assertions. Never: talks to a runtime.
 
 import assert from 'node:assert/strict';
+import type { PluginField } from '../../../src/shared/api/methods-plugin-settings.ts';
 import type { PluginCodeInfo, PluginInfo } from '../../../src/shared/api/methods-plugins.ts';
 import { PAGES_MAY } from '../../../src/runtime/security/page-calls.ts';
 import { test } from '../../helpers/esbuild-gate.ts';
@@ -66,6 +67,15 @@ test('Secure mode and the web: the whole limit is said only in the window that h
   assert.doesNotMatch(phone, /loads nothing/);
 });
 
+test('a dashboard installed only elsewhere can be added to this bar even when there are no others', async () => {
+  const at = await page({ list: [plugin('garden')], saved: { only: { garden: ['laptop'] } } });
+  assert.deepEqual(at.switches(), ['Garden in the bar']);
+  assert.deepEqual(at.switchedOn(), []);
+  await at.flip('Garden in the bar', true);
+  assert.deepEqual(at.switchedOn(), ['Garden in the bar']);
+  assert.deepEqual(at.sent('settings.update'), [{ plugins: { bars: { self: { off: [] } }, only: { garden: ['laptop', 'self'] } } }]);
+});
+
 test('a switch for each dashboard: off takes it out of this device\'s bar and nothing else, on brings it back', async () => {
   const at = await page({ list: [plugin('garden'), plugin('weather', { createdAt: 2 })] });
   assert.deepEqual(at.switches(), ['Garden in the bar', 'Weather in the bar']);
@@ -112,6 +122,43 @@ test('Remove asks in the row and says what goes and what stays; a refusal stands
   const mac = await page({ list: [plugin('garden')], os: 'mac' });
   await mac.click('Remove Garden');
   assert.match(mac.text(), /Its folder goes to the Trash, and/);
+});
+
+test('Remove of a plugin that asks for something says that it goes too; a key that stays is named once it is gone', async () => {
+  const code = { file: 'plugin.ts', status: 'running', mark: 'one' } as const;
+  const at = await page({ list: [plugin('weather', { code, needs: [] })], kept: ['Weather token'], fields: { fields: [], needs: [] } });
+  await at.click('Remove Weather');
+  assert.match(at.text(), /and what it saved is deleted, with what you filled in for it\. A key stays in Settings › Secrets when you chose it there or something else may still use it\. What it wrote/);
+  await at.click('Remove');
+  assert.deepEqual(at.sent('toast'), [{ title: 'Weather is removed', body: 'Weather token stays in Settings › Secrets: something else may still use it.', route: '#/settings/secrets' }]);
+  const two = await page({ list: [plugin('dice', { code })], kept: ['One', 'Two'] });
+  await two.click('Remove Dice');
+  assert.match(two.text(), /what it saved is deleted\. A key stays in/, 'its code can have saved one by itself');
+  await two.click('Remove');
+  assert.match(JSON.stringify(two.sent('toast')), /One, Two stay in Settings › Secrets: something else may still use them\./);
+  const none = await page({ list: [plugin('dice', { code })] });
+  await none.click('Remove Dice');
+  await none.click('Remove');
+  assert.deepEqual(none.sent('toast'), []);
+});
+
+test('what a plugin asks for: the row names what is missing with the form open under it; with nothing missing the form is one press away', async () => {
+  const town: PluginField = { name: 'town', type: 'string', label: 'your town', optional: false, set: false };
+  const asking = await page({ list: [plugin('weather', { needs: ['your town'] })], fields: { fields: [town], needs: ['your town'] } });
+  assert.match(asking.text(), /Needs: your town/);
+  assert.ok(asking.buttons().includes('Save'), 'the form is open by itself');
+  assert.deepEqual(asking.sent('plugins.settings'), [{ id: 'weather' }]);
+  await asking.hear([plugin('weather', { needs: [] })]);
+  assert.doesNotMatch(asking.text(), /Needs:/);
+  assert.ok(asking.buttons().includes('Save'), 'and does not vanish under the hand that filled it in');
+
+  const filled = await page({ list: [plugin('weather', { needs: [] }), plugin('clock')], fields: { fields: [{ ...town, set: true, value: 'Vienna' }], needs: [] } });
+  assert.equal(filled.buttons().includes('Save'), false);
+  assert.equal(filled.buttons().includes('Settings Clock'), false, 'a plugin that asks for nothing has no such button');
+  await filled.click('Settings Weather');
+  assert.ok(filled.buttons().includes('Save'));
+  await filled.click('Settings Weather');
+  assert.equal(filled.buttons().includes('Save'), false);
 });
 
 test('Add a folder: the window\'s own dialog, then one call, then the list it now stands in; a closed dialog adds nothing', async () => {
@@ -189,6 +236,25 @@ test('without the connection the list read last stays, says so, and nothing in i
     const button = discover.root.all('button').find((one) => one.textContent.trim() === label);
     assert.ok(button && ('disabled' in button.attributes || (button as unknown as { disabled?: boolean }).disabled), `${label} is off`);
   }
+});
+
+test('a connection that drops closes an open question, and leaves what was typed into a plugin\'s settings', async () => {
+  const town = { name: 'town', type: 'string', label: 'your town', optional: false, set: false } as const;
+  const at = await page({ list: [plugin('weather', { needs: ['your town'] })], fields: { fields: [town], needs: ['your town'] } });
+  const field = at.setting();
+  field.fire('Input', { currentTarget: { value: 'Graz' }, target: { value: 'Graz' } });
+  field.fire('input', { currentTarget: { value: 'Graz' }, target: { value: 'Graz' } });
+  await at.click('Remove Weather');
+  assert.match(at.text(), /Remove Weather\?/);
+  await at.connected(false);
+  assert.doesNotMatch(at.text(), /Remove Weather\?/);
+  assert.equal(at.setting(), field, 'the same field, not a new one');
+  assert.equal(field.attributes.value ?? field.value, 'Graz');
+  assert.equal(at.off('Save'), true);
+  await at.connected(true);
+  assert.equal(at.off('Save'), false);
+  assert.deepEqual(at.sent('plugins.set'), []);
+  assert.deepEqual(at.sent('plugins.remove'), []);
 });
 
 test('the bar counts for one device and the pause for one PC, and the page says so from where one stands', async () => {

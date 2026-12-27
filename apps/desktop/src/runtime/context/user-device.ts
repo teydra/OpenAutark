@@ -28,8 +28,8 @@ function userNumber(services: Services, person: string, seen: Numbered): number 
  * "1.6" (user 1 on device 6), "1" when the device is not known here, undefined for a person without a user number.
  * `device`: by its public key (as a message holds it) or its devices row id (as a read cursor does); a removed one keeps its number.
  */
-export function userDevice(services: Services, person: string, device: { key: string } | { ref: string } | undefined, seen: Numbered): string | undefined {
-  const user = userNumber(services, person, seen);
+export function userDevice(services: Services, person: string, device: { key: string } | { ref: string } | undefined, seen: Numbered, knownUser?: number): string | undefined {
+  const user = knownUser ?? userNumber(services, person, seen);
   if (user === undefined || !device) return user === undefined ? undefined : String(user);
   const find = (): DeviceEntry | undefined => ('key' in device ? services.numbers?.deviceByKey(device.key) : services.numbers?.deviceByRef(device.ref));
   const n = once(seen, 'key' in device ? `key ${device.key}` : `ref ${device.ref}`, () => find()?.n);
@@ -40,12 +40,21 @@ export function userDevice(services: Services, person: string, device: { key: st
  * What stands behind a person's name in a line's label: " 1.6" for a line whose device is stored (meta.device), '' for every
  * other one, as before 2.1.173. `ctx`: the render context of one prompt or tool answer – its numbers are looked up once.
  */
-export function sentOn(ctx: { services: Services }, message: Pick<Message, 'authorId' | 'authorKind'> & { meta?: Message['meta'] }): string {
+export function sentOn(ctx: { services: Services }, message: Pick<Message, 'authorId' | 'authorKind'> & { meta?: Message['meta'] }, knownUser?: number): string {
   const key = message.meta?.device;
   if (message.authorKind !== 'human' || typeof key !== 'string' || !key) return '';
-  let seen = BY_CONTEXT.get(ctx);
-  if (!seen) BY_CONTEXT.set(ctx, seen = new Map());
-  const on = userDevice(ctx.services, message.authorId, { key }, seen);
+  const on = userDevice(ctx.services, message.authorId, { key }, seenFor(ctx), knownUser);
   return on ? ` ${on}` : '';
 }
+
 const BY_CONTEXT = new WeakMap<object, Numbered>();
+function seenFor(ctx: object): Numbered {
+  let seen = BY_CONTEXT.get(ctx);
+  if (!seen) BY_CONTEXT.set(ctx, seen = new Map());
+  return seen;
+}
+
+/** The same device number as in sentOn, when it also tells which CEO wrote in a group. */
+export function writingDevice(ctx: { services: Services }, key: string): number | undefined {
+  return once(seenFor(ctx), `key ${key}`, () => ctx.services.numbers?.deviceByKey(key)?.n);
+}

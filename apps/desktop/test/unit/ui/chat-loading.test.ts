@@ -48,6 +48,17 @@ test('ensureConversation: a deleted chat resolves undefined, a lost connection r
   assert.equal(conversations.value.length, 1);
 });
 
+test('ensureConversation: a live chat is not gone for Back when an older lookup says not_found', async () => {
+  const id = 'ch_rejoined';
+  conversations.value = [];
+  stubCalls(async () => { throw new RpcError({ code: 'not_found', message: 'gone' }); });
+  const earlier = ensureConversation(id);
+  const live = summary(id);
+  conversations.value = [live];
+  assert.equal(await earlier, live);
+  assert.equal(conversationMap.peek().get(id), live);
+});
+
 function stubMethods(answers: Record<string, (params: { id?: string }) => unknown>): string[] {
   const calls: string[] = [];
   (rpc as unknown as { call: unknown }).call = async (method: string, params: { id?: string }) => {

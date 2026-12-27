@@ -15,6 +15,7 @@ import { storedPerson } from '../../../src/runtime/remote/company-keys.ts';
 import { outdatedError, tooOldHere } from '../../../src/runtime/devices/floor.ts';
 import { merged, type OffersDeps } from '../../../src/runtime/remote/company-offers.ts';
 import { KvRepo } from '../../../src/runtime/store/kv.ts';
+import { codeLink } from '../../../src/shared/company/index.ts';
 import { WorkforceError, type ErrorCode } from '../../../src/shared/errors.ts';
 import { OWNER, Pc, Phone, SHOP, WINERY, accept, listed, loopback, share, tmp, twoPcs, withBea } from './account-rig.ts';
 import { World, settle, type Dev } from './rig.ts';
@@ -175,7 +176,7 @@ test('what a PC that gives no answer said about this PC still holds for this PC,
   assert.deepEqual((await two.list(a2Dir))[SHOP], asks);
   mute(a2, a1);
   assert.deepEqual((await two.list(a2Dir))[SHOP], asks);
-  assert.deepEqual(await two.offers(a2Dir).addHere(b), { ask: true, code: asks.code });
+  assert.deepEqual(await two.offers(a2Dir).addHere(b), { ask: true, code: codeLink(asks.code, b) }, 'the link that names this company');
   assert.deepEqual((await phone.list(two, a2Dir))[SHOP], { key: b, name: SHOP, on: 'Desk' });
 });
 
@@ -287,7 +288,7 @@ test('what a PC says now counts more than what another one said before it hung',
     return call === 'Tower account.offers' ? { offers: [{ key: g, name: 'Garden', ask: true, code: '123456789' }] } : undefined;
   });
   assert.deepEqual(await one.list(a1Dir), { Garden: { key: g, name: 'Garden', on: 'Tower', ask: true, code: '123456789' } });
-  assert.deepEqual(await one.offers(a1Dir).addHere(g), { ask: true, code: '123456789' });
+  assert.deepEqual(await one.offers(a1Dir).addHere(g), { ask: true, code: codeLink('123456789', g) });
 });
 
 test('this PC takes a company from the next PC when one does not give it, and asks no other one when it fails here', async () => {

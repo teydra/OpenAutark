@@ -7,6 +7,7 @@
 // restricted meeting with them in it.
 // Owns: those writes. Never: emits events (the chat service announces the new chat).
 
+import { randomUUID } from 'node:crypto';
 import { HUMAN_ID } from '../../shared/ids.ts';
 import { syncedId } from '../numbers/index.ts';
 import { WorkforceError } from '../../shared/errors.ts';
@@ -48,8 +49,12 @@ export function createConversation(deps: CreateDeps, input: Parameters<ChatServi
   // `human` row always says which CEO that is (shared/model/meeting.ts inMeeting).
   const own = withHuman && (isRestricted(input.settings ?? {}) || (agentIds.length === 1 && !people.length && input.createdBy === HUMAN_ID && input.id === undefined && !input.settings?.system && !isMeeting(input.settings ?? {})))
     ? ownChats(deps) : undefined;
+  const id = input.id ?? syncedId(deps.db, 'ch', now, input.createdBy); // identity-sync P4: a new chat's id is a stamp
   const conversation: Conversation = {
-    id: input.id ?? syncedId(deps.db, 'ch', now, input.createdBy), // identity-sync P4: a new chat's id is a stamp
+    // Before joining, two PCs can start the very same number in the same millisecond.
+    // Mint once and sync it. Sort above numeric references derived by a PC that updates later.
+    chatRef: `c_${randomUUID()}`,
+    id,
     // B-050 K2: without a given title a chat stays untitled – each viewer sees the other members' names
     // (shared/text/chat-names.ts displayTitle) until a first human message names it (chat/service.ts deriveTitle; a line said in a call never does).
     // A given id is a task's thread (tasks/thread.ts): named by its task (chat/titles.ts), never by a first line.

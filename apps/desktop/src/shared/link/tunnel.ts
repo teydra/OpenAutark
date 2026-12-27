@@ -4,9 +4,10 @@
 // split (flag MORE) and joined again here, up to the channel's 8 MiB frame. Text frames (the handshake) are sealed to the
 // other device with the tunnel's counter cipher (seal.ts) – the relay sees ciphertext only. Sealing and opening are
 // asynchronous: sends leave and messages are delivered strictly in order (a channel frame never overtakes the sealed
-// text before it). What a relay can make a device hold stays small: until a sealed text frame of the other end opened
-// (only it holds the keys) every message stays ≤ 16 KiB and a binary one ends the tunnel (a handshake starts with text);
-// text messages stay ≤ 16 KiB after that too. The bytes: test/link-vectors/link-v1.json. A message of many chunks is on its
+// text before it). What a relay or an undecided device can make this one hold stays small: until a sealed text frame of
+// the other end opened (only it holds the keys) and this end sent something of its own (its hello, or its welcome to the
+// other's), every message stays ≤ 16 KiB and a binary one ends the tunnel (a handshake starts with text); text messages
+// stay ≤ 16 KiB after that too. The bytes: test/link-vectors/link-v1.json. A message of many chunks is on its
 // way for minutes when the server lets bytes through slowly: `movedAt` says when its last chunk came (devices/rpc-peer.ts).
 // Owns: framing, joining, the text seal, those caps and the close of one tunnel. Never: the relay connection itself or
 // trust decisions (the handshake makes them).
@@ -51,6 +52,8 @@ export class Tunnel implements Wire {
   private moved: number | undefined;
   /** A sealed text frame of the other end opened: it holds the tunnel keys. */
   private proven = false;
+  /** This end sent something itself: it dialed, or it took up what the other end asked. */
+  private said = false;
 
   constructor(tid: number, peer: string, link: TunnelLink, cipher: CounterCipher) {
     this.tid = tid;
@@ -61,6 +64,7 @@ export class Tunnel implements Wire {
 
   send(data: Uint8Array | string): void {
     if (this.closed) return;
+    this.said = true;
     if (typeof data !== 'string' && !this.sealing) { this.frames(data, false); return; }
     const body = typeof data === 'string' ? this.cipher.seal(utf8(data)) : Promise.resolve(data);
     body.catch(() => undefined);
@@ -89,9 +93,10 @@ export class Tunnel implements Wire {
     if (this.closed || frame.length < HEADER) return;
     const flags = frame[4];
     const chunk = frame.subarray(HEADER);
+    const open = this.proven && this.said;
     this.size += chunk.length;
-    if (this.size > (!this.proven || flags & TEXT ? MAX_TEXT : MAX_MESSAGE)) { this.close(); return; }
-    if (!this.proven && !(flags & TEXT) && !this.opening) { this.close(); return; }
+    if (this.size > (!open || flags & TEXT ? MAX_TEXT : MAX_MESSAGE)) { this.close(); return; }
+    if (!open && !(flags & TEXT) && !this.opening) { this.close(); return; }
     this.parts.push(chunk.slice());
     if (flags & MORE) { this.moved = Date.now(); return; }
     const whole: Bytes = this.parts.length === 1 ? new Uint8Array(this.parts[0]) : concat(...this.parts);
@@ -103,7 +108,7 @@ export class Tunnel implements Wire {
     this.delivering = this.delivering.then(async () => {
       const plain = await data;
       if (this.closed) return;
-      if (!plain || (!(flags & TEXT) && !this.proven)) { this.close(); return; }
+      if (!plain || (!(flags & TEXT) && !(this.proven && this.said))) { this.close(); return; }
       if (flags & TEXT) this.proven = true;
       try { this.emit(plain, (flags & TEXT) !== 0); } catch (error) { void Promise.reject(error); } // surfaces; the next still come
     }).finally(() => { this.opening--; });

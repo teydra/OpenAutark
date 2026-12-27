@@ -22,6 +22,8 @@ export interface Wire {
   s: State | null;
   /** The company device it came from, passed between a member's own devices (access.ts: the origin marks of the member rules). */
   o?: string;
+  /** A company PC relaying an agent tracks and withholds copies missing their setup. */
+  agentSetup?: true;
   /** Between a member's own devices, about a company's first meeting: true – the person's own company's, false – the employer's (own-room.ts). */
   own?: boolean;
   /** Of a plan's removal: who made it, by their users ref (accounts/only-me.ts removalMark); a withdrawal names nobody. */
@@ -34,9 +36,11 @@ export interface Peer { id: string; device: DeviceEntry; user: UserEntry }
 /**
  * How a newer change is written: `first` – part of the first catch-up's history; `from` – the device it came from; `at` –
  * the arriving change's time; `by` – the device that made it; `local` – the version here it replaces (none: it is new here);
+ * `marks` – it is a PC of the same person: their read marks come with that history, so their chats are not counted as read;
+ * `older` – it is older than the one here and only joins it (Kind.joins);
  * `overtaken` – whether a newer one was noted here since this one was looked at (an async kind asks right before it writes).
  */
-export interface Ctx { s: RuntimeServices; first: boolean; from: Peer; at: number; by?: string; local?: { at: number }; overtaken?: () => boolean }
+export interface Ctx { s: RuntimeServices; first: boolean; marks?: boolean; from: Peer; at: number; by?: string; local?: { at: number }; older?: boolean; overtaken?: () => boolean }
 
 export interface Kind {
   name: string;
@@ -68,6 +72,11 @@ export interface Kind {
   write(key: string, state: State, ctx: Ctx, existed: boolean): Written | Promise<Written>;
   /** Whether a change from that device holds nothing for this one (another person's own settings, a deleted chat's message): the line here stays as it is. */
   skips?(key: string, ctx: Ctx, state: State | null): boolean;
+  /**
+   * What it says only ever goes on (how far a chat is read): a state that comes joins what is here also under an older version (Ctx.older). Where this device
+   * is further `write` says 'kept', and its line stays as it is: the others have it or still get it, and join it the same way.
+   */
+  joins?: true;
   /**
    * What stands whatever the versions say (a deleted chat stays deleted, a plan removed here stays removed): 'here' – what this device has, and it goes out
    * again; 'came' – what arrives; undefined: the newer one. `gone`: it was removed here; `me`: this PC's person, by their users ref.

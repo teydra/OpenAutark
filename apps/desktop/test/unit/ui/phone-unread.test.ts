@@ -1,5 +1,6 @@
 // The phone counts unread as the PC does (round 34 D+E): a task's completion news counts for its human giver although the
-// line is silent (runtime/chat/task-done-news.ts), and reading one of two lines of the same tick leaves the other unread.
+// line is silent (runtime/chat/task-done-news.ts), reading one of two lines of the same tick leaves the other unread, and a
+// deleted line that was the last one read makes nothing unread again.
 // Owns: these assertions. Never: a real channel or IndexedDB (the real services, an ordered row list and a map).
 
 import { test, type TestContext } from 'node:test';
@@ -92,6 +93,20 @@ test('reading the first of two lines of one tick leaves the second unread', asyn
   assert.equal(first.createdAt, second.createdAt);
   h.chats.markRead(h.chat.id, 'human', first.seq);
   await pull(['conversations', h.chat.id], ['messages', first.id], ['messages', second.id]);
+  assert.deepEqual(unread(h.chat.id), [1, 1], 'PC, phone');
+});
+
+test('the last line read is deleted: what came after it stays unread, what stood before it stays read', async (t) => {
+  const { h, pull, unread } = await rig(t);
+  const [first, read, next] = ['first', 'read', 'next'].map((body) => {
+    h.clock.advance(1000);
+    return h.chats.send({ conversationId: h.chat.id, authorId: 'ag_tom', authorKind: 'agent', body });
+  });
+  h.chats.markRead(h.chat.id, 'human', read.seq);
+  await pull(['conversations', h.chat.id], ['messages', first.id], ['messages', read.id], ['messages', next.id], ['reads', h.chat.id]);
+  assert.deepEqual(unread(h.chat.id), [1, 1], 'PC, phone');
+  h.chats.removeMessage(read.id, 'human');
+  await pull(['messages', read.id]); // no new mark comes with it: the phone's still names the line that is gone
   assert.deepEqual(unread(h.chat.id), [1, 1], 'PC, phone');
 });
 

@@ -19,6 +19,8 @@ import android.os.Build;
 import android.os.Environment;
 import android.os.ParcelFileDescriptor;
 import android.provider.MediaStore;
+import android.system.ErrnoException;
+import android.system.OsConstants;
 import android.util.Base64;
 import android.util.Log;
 import android.webkit.MimeTypeMap;
@@ -29,6 +31,7 @@ import java.io.FileOutputStream;
 import java.io.IOException;
 import java.io.InputStream;
 import java.io.OutputStream;
+import java.util.Collections;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
@@ -48,23 +51,28 @@ final class PhoneDownloads {
         Kept(Uri uri, List<String> types) { this.uri = uri; this.types = types; }
     }
 
-    /** The newest saved files by the page's id, for this process (disk thread only). */
+    /** The newest saved files by the page's id, for this process (either thread). */
     private static final int KEEP = 100;
-    private static final Map<String, Kept> KEPT = new LinkedHashMap<String, Kept>() {
+    private static final Map<String, Kept> KEPT = Collections.synchronizedMap(new LinkedHashMap<String, Kept>() {
         private static final long serialVersionUID = 1L;
         @Override protected boolean removeEldestEntry(Map.Entry<String, Kept> eldest) { return size() > KEEP; }
-    };
+    });
 
-    /** The page sends the chunks as they arrive over the link, so a file's size costs disk here, not memory. */
-    static final long LIMIT = 100L * 1024 * 1024;
+    /** The page sends the chunks as they arrive over the link, so a file's size costs disk here, not memory: as large as a file a PC stores. */
+    static final long LIMIT = 4L * 1024 * 1024 * 1024;
+    private static final String TOO_LARGE = "The file is larger than 4 GB.";
     private static final String TAG = "AutarkDownloads";
     private static final ExecutorService DISK = Executors.newSingleThreadExecutor();
+    /** Moves finished files into Downloads: gigabytes take minutes, and the next file's chunks go on to its cache part meanwhile instead of waiting in memory. */
+    private static final ExecutorService MOVE = Executors.newSingleThreadExecutor();
     private final Activity activity;
     private final Saved saved;
     private File part;
     private OutputStream out;
     private long size;
     private int seq;
+    /** The running file failed and that was said: the rest of its chunks says nothing more (disk thread). */
+    private boolean broken;
 
     PhoneDownloads(Activity activity, Saved saved) {
         this.activity = activity;
@@ -93,18 +101,23 @@ final class PhoneDownloads {
                     part = File.createTempFile("download", ".part", activity.getCacheDir());
                     PartFiles.begin(part);
                     out = new FileOutputStream(part);
-                    size = 0; seq = 0;
+                    size = 0; seq = 0; broken = false;
                 }
+                if (broken) return;
                 if (out == null || at != seq || chunk == null) throw new IOException("A part of the file was missing.");
                 size += chunk.length;
-                if (size > LIMIT) throw new IOException("The file is larger than 100 MB.");
+                if (size > LIMIT) throw new IOException(TOO_LARGE);
                 out.write(chunk);
                 seq++;
                 if (!last) return;
                 out.close(); out = null;
                 File done = part; part = null;
-                finish(activity, done, name, mime, file, saved);
+                MOVE.execute(() -> {
+                    try { finish(activity, done, name, mime, file, saved); }
+                    catch (IOException | RuntimeException error) { failed(activity, error); }
+                });
             } catch (IOException error) {
+                broken = true;
                 drop();
                 failed(activity, error);
             }
@@ -120,7 +133,7 @@ final class PhoneDownloads {
                 try (ParcelFileDescriptor read = activity.getContentResolver().openFileDescriptor(kept.uri, "r")) { there = read != null; }
                 catch (IOException | RuntimeException error) { Log.w(TAG, "a saved file is gone"); }
             }
-            if (!there) KEPT.remove(file);
+            if (kept != null && !there) KEPT.remove(file, kept); // not a copy saved meanwhile
             boolean found = there;
             activity.runOnUiThread(() -> {
                 if (found) answer.opened(show(kept), false);
@@ -162,7 +175,7 @@ final class PhoneDownloads {
         part = null;
     }
 
-    /** Disk thread: moves the cache file into Downloads, then the toast and the page's answer. */
+    /** Move thread: moves the cache file into Downloads, then the toast and the page's answer. */
     private static void finish(Activity activity, File done, String name, String mime, String file, Saved saved) throws IOException {
         String clean = clean(name);
         String type = mime == null || mime.isEmpty() ? "application/octet-stream" : mime;
@@ -178,7 +191,7 @@ final class PhoneDownloads {
                 try (OutputStream to = activity.getContentResolver().openOutputStream(target)) {
                     if (to == null) throw new IOException("Downloads is not available.");
                     copy(in, to, LIMIT);
-                } catch (IOException error) { activity.getContentResolver().delete(target, null, null); throw error; }
+                } catch (IOException | RuntimeException error) { activity.getContentResolver().delete(target, null, null); throw error; }
                 values.clear();
                 values.put(MediaStore.Downloads.IS_PENDING, 0);
                 activity.getContentResolver().update(target, values, null, null);
@@ -207,7 +220,8 @@ final class PhoneDownloads {
 
     private static void failed(Activity activity, Exception error) {
         Log.w(TAG, "download failed", error);
-        String reason = error.getMessage() == null ? "" : " " + error.getMessage();
+        boolean full = error.getCause() instanceof ErrnoException && ((ErrnoException) error.getCause()).errno == OsConstants.ENOSPC;
+        String reason = full ? " The phone's storage is full." : error.getMessage() == null ? "" : " " + error.getMessage();
         toast(activity, "The file was not saved." + reason, Toast.LENGTH_SHORT);
     }
 
@@ -220,7 +234,7 @@ final class PhoneDownloads {
         long total = 0;
         for (int read; (read = in.read(buffer)) > 0; ) {
             total += read;
-            if (total > limit) throw new IOException("The file is larger than 100 MB.");
+            if (total > limit) throw new IOException(TOO_LARGE);
             out.write(buffer, 0, read);
         }
     }

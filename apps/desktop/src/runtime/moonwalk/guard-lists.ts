@@ -98,7 +98,8 @@ export const TROUBLE = word(
   'fehler|fehlerhaft|fehlgeschlagen|fehlt|fehlen|ungültige?[rsnm]?|pflichtfeld|erforderlich|darf nicht',
   '(?:muss|müssen) (?:[^ ]+ ){0,8}(?:sein|enthalten|haben|betragen|liegen|werden)',
   'nicht (?:gefunden|möglich|erlaubt|gespeichert|gesendet|übernommen|geändert|gelöscht|genug|genügend|ausreichend)|konnten? nicht|wurden? nicht',
-  'bitte (?:geben|wählen|prüfen|füllen|ausfüllen|korrigieren|überprüfen)|timed? ?out|zeitüberschreitung|keine antwort',
+  'bitte (?:geben|wählen|prüfen|füllen|ausfüllen|korrigieren|überprüfen)|time(?:d ?| |-)?out|zeitüberschreitung|keine antwort',
+  'bad gateway|403 forbidden|^#* ?forbidden$',
 );
 /** The same outside a table: in a row "out of stock" is content. */
 export const SAID = word(

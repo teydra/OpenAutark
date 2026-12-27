@@ -2,6 +2,8 @@
 //   {"t":"list","v":1,"list":[...],"card":{"name","kind"},"cards":{key:{"name","kind"}},"agents":{entry:name}}   to one that is in here
 //   {"t":"have","v":1,"h":digest}                     the answer to a list, after what was new in it was taken; with "left":true the last
 //                                                     word to one that left by itself: this is known here, whatever else the two hold
+//   {"t":"ping","v":1,"n":word,"h":digest}           from another device that is in: the list first if the digests differ
+//   {"t":"pong","v":1,"n":word,"h":digest}           the answer, with the same word and this phone's digest
 //   {"t":"notice","v":1,"notice":{"chain","removal"}} to one that is out here: its own removal and nothing else
 //   {"t":"heard","v":1}                               its answer: now it knows
 // What the other side sends is as strange as its key allows: who may say what is decided by Speaker, and what stands beside the list is
@@ -28,6 +30,7 @@ import java.util.function.LongSupplier;
 import java.util.function.Predicate;
 
 public final class Line {
+    private static final int MAX_ID = 64;
     private static final int MAX_TOLD = 256;
     private static final int MAX_AGAIN = 3;
     /**
@@ -213,7 +216,24 @@ public final class Line {
         }
         if ("have".equals(t) && said.get("h") instanceof String) have((String) said.get("h"), Boolean.TRUE.equals(said.get("left")));
         else if ("heard".equals(t)) heard();
+        else if ("ping".equals(t)) return ping(said);
         return Patience.Cost.NOTHING;
+    }
+
+    /** A ping asks for news, not an acknowledgement of a removal. The pong comes after any list it brought. */
+    private Patience.Cost ping(Map<?, ?> message) {
+        DeviceList list = deps.speaker.trustedList(peer);
+        if (list == null) return Patience.Cost.NOTHING;
+        String digest = digestOf(list.entries);
+        boolean differs = !digest.equals(message.get("h"));
+        if (differs) tell();
+        Object word = message.get("n");
+        if (word instanceof String && ((String) word).length() <= MAX_ID && !over && !last && removal == null) {
+            DeviceList now = differs ? deps.speaker.trustedList(peer) : list;
+            if (now != null) say(Json.map("t", "pong", "v", 1, "n", word, "h", now == list ? digest : digestOf(now.entries)));
+        }
+        // Sending the list costs as much as opening a line; gets already charged for the message.
+        return differs ? new Patience.Cost(Patience.OPENING.messages - 1, 0, null) : Patience.Cost.NOTHING;
     }
 
     private Patience.Cost list(Map<?, ?> message) {

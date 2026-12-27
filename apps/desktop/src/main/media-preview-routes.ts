@@ -9,7 +9,7 @@
 
 import type { FileHandle } from 'node:fs/promises';
 import { WorkforceError } from '../shared/errors.ts';
-import { PREVIEW_LIMITS, previewSpec, type VideoPreview } from '../shared/model/video-preview.ts';
+import { CLIP_LIMITS, type ClipRange, PREVIEW_LIMITS, previewSpec, type VideoPreview } from '../shared/model/video-preview.ts';
 import { body, hiddenJob, jobRoute, parseJson, readBody, status, streamBlob, type HiddenJob } from './hidden-jobs.ts';
 
 // The page script (src/ui/preview/page.ts, built with mediabunny into app/media-preview-page.js by scripts/build.mjs)
@@ -38,6 +38,7 @@ const FAILURES: Record<string, { code: 'bad_request' | 'unavailable'; text: stri
 
 /** One preview job: its blob, its temp file (`out`, open as `handle`) and what the page sent so far. */
 export type PreviewJob = HiddenJob<VideoPreview> & {
+  clip?: ClipRange;
   out: string;
   handle: FileHandle;
   /** Bytes of the copy accepted so far = the offset the next piece must name. */
@@ -48,8 +49,8 @@ export type PreviewJob = HiddenJob<VideoPreview> & {
   touch(): void;
 };
 
-export function newPreviewJob(id: number, file: string, size: number, mime: string, out: string, handle: FileHandle, touch: () => void): PreviewJob {
-  return hiddenJob<VideoPreview, Omit<PreviewJob, keyof HiddenJob<VideoPreview>>>({ id, file, size, mime }, { out, handle, written: 0, busy: false, touch });
+export function newPreviewJob(id: number, file: string, size: number, mime: string, out: string, handle: FileHandle, touch: () => void, clip?: ClipRange): PreviewJob {
+  return hiddenJob<VideoPreview, Omit<PreviewJob, keyof HiddenJob<VideoPreview>>>({ id, file, size, mime }, { out, handle, clip, written: 0, busy: false, touch });
 }
 
 const failure = (stage: string) => {
@@ -65,7 +66,7 @@ export async function servePreview(request: Request, running: PreviewJob | null,
   job.touch();
   switch (part) {
     case '': return body(PREVIEW_HTML, 'text/html; charset=utf-8', { 'Content-Security-Policy': PREVIEW_CSP });
-    case 'spec': return body(JSON.stringify(previewSpec(job.size, job.mime)), 'application/json');
+    case 'spec': return body(JSON.stringify(previewSpec(job.size, job.mime, job.clip)), 'application/json');
     case 'video': return streamBlob(job, request);
     case 'out': return out(job, request, url.searchParams.get('at') ?? '');
     case 'progress': return status(204);
@@ -82,7 +83,7 @@ async function out(job: PreviewJob, request: Request, at: string): Promise<Respo
   try {
     const bytes = await readBody(request, PREVIEW_LIMITS.chunkBytes);
     if (job.settled) return status(410); // timed out or stopped while the body was read
-    if (!bytes || !bytes.byteLength || job.written + bytes.byteLength > PREVIEW_LIMITS.maxOutputBytes) {
+    if (!bytes || !bytes.byteLength || job.written + bytes.byteLength > (job.clip ? CLIP_LIMITS.bytes : PREVIEW_LIMITS.maxOutputBytes)) {
       job.finish(failure('encode'));
       return status(400);
     }
@@ -99,14 +100,16 @@ async function out(job: PreviewJob, request: Request, at: string): Promise<Respo
 
 /** The page's report: what the copy is. Checked against what arrived: its size, a picture within the edge, its container's first bytes. */
 async function done(job: PreviewJob, request: Request): Promise<Response> {
-  const report = parseJson(await readBody(request, MAX_JSON_BYTES)) as { width?: unknown; height?: unknown; durationMs?: unknown; mime?: unknown; size?: unknown } | null;
+  const report = parseJson(await readBody(request, MAX_JSON_BYTES)) as { width?: unknown; height?: unknown; durationMs?: unknown; mime?: unknown; size?: unknown; clip?: Partial<ClipRange> } | null;
   if (job.settled) return status(410);
   const mime = report?.mime === 'video/mp4' || report?.mime === 'video/webm' ? report.mime : undefined;
   const whole = (value: unknown, max: number) => (typeof value === 'number' && Number.isInteger(value) && value > 0 && value <= max ? value : undefined);
   const width = whole(report?.width, 8192);
   const height = whole(report?.height, 8192);
   const durationMs = whole(report?.durationMs, PREVIEW_LIMITS.maxDurationMs + 60_000);
-  if (!mime || !width || !height || !durationMs || report?.size !== job.written || job.written < SMALLEST_COPY || Math.min(width, height) > PREVIEW_LIMITS.shortEdge) {
+  const wrongClip = job.clip && (report?.clip?.startMs !== job.clip.startMs || report.clip.endMs !== job.clip.endMs ||
+    !durationMs || durationMs > job.clip.endMs - job.clip.startMs);
+  if (wrongClip || !mime || !width || !height || !durationMs || report?.size !== job.written || job.written < SMALLEST_COPY || Math.min(width, height) > PREVIEW_LIMITS.shortEdge) {
     job.finish(failure('encode'));
     return status(400);
   }
@@ -114,7 +117,7 @@ async function done(job: PreviewJob, request: Request): Promise<Response> {
   await job.handle.read(head, 0, 8, 0);
   const ok = mime === 'video/mp4' ? head.subarray(4, 8).toString('latin1') === 'ftyp' : head[0] === 0x1a && head[1] === 0x45 && head[2] === 0xdf && head[3] === 0xa3;
   if (job.settled) return status(410);
-  job.finish(ok ? { file: job.out, size: job.written, width, height, durationMs, mime } : failure('encode'));
+  job.finish(ok ? { file: job.out, size: job.written, width, height, durationMs, mime, ...(job.clip ? { clip: job.clip } : {}) } : failure('encode'));
   return status(ok ? 204 : 400);
 }
 

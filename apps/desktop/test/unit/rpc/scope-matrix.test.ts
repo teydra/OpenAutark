@@ -95,6 +95,7 @@ test('apps methods and apps.changed: a phone over a secure transport, never plai
   assert.equal(mayReceive(device(false), 'system', 'apps.changed'), false);
   assert.equal(mayReceive(PERSON, 'system', 'apps.changed'), false);
   for (const scope of [OWNER, device(true), ...OTHERS]) assert.equal(mayReceive(scope, 'system', 'link.up'), false, `${scope.kind}: a new link under a PC is the runtime's own news`);
+  for (const scope of [OWNER, device(true), ...OTHERS]) assert.equal(mayReceive(scope, 'chats', 'chat.had'), false, `${scope.kind}: windows hear 'sync.seen' instead`);
 
   const f = rpcFixture({ table });
   t.after(f.cleanup);

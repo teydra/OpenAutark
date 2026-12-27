@@ -41,6 +41,7 @@ import { DeliveryServiceImpl } from '../chat/delivery.ts';
 import { TaskServiceImpl } from '../tasks/service.ts';
 import { TaskOwnership } from '../tasks/ownership.ts';
 import { TaskTimes } from '../tasks/due.ts';
+import { MeetingCleanup } from '../calendar/meeting-cleanup.ts';
 import { WakeQueueImpl } from '../wakes/queue.ts';
 import { RuntimeClock } from '../wakes/clock.ts';
 import { NextDueFile } from '../wakes/next-due.ts'; // B-044: the launcher's next-due.json
@@ -225,7 +226,7 @@ export async function createCore(options: CoreOptions): Promise<Core> {
   // A file row that came from another of the person's PCs gets its bytes from there when it is first read (devices/sync/blobs.ts).
   const blobs = new Blobs({ db, blobs: paths.blobs, clock, log, pdfText: extractPdfText, missing: (id) => needBlob(s, id) });
   const keepBlob = blobs.put.bind(blobs); // long tool outputs stay out of the media library
-  s.files = withMediaHook(blobs, (file) => media.onFileStored(file), log);
+  s.files = withMediaHook(blobs, (file, ctx) => media.onFileStored(file, ctx), log);
   onArrival(s.files, (id) => media.arrived(id)); // B-080 F4: bytes a pull brought later are probed then
 
   if (host.noScreen) s.phonePrograms = new PhonePrograms();
@@ -423,6 +424,7 @@ export async function createCore(options: CoreOptions): Promise<Core> {
   // back (accounts and catalog exist now).
   if (s.ownership instanceof TaskOwnership) s.ownership.start();
   new TaskTimes(s).join(scheduler);
+  new MeetingCleanup(s).join(scheduler); // a day after a meeting ends
   // B-047 D10: a plan found signed out becomes a sign-in task (or the person's to-do), closed when the account works again.
   const relogin = new Relogin({ services });
   s.relogin = relogin;

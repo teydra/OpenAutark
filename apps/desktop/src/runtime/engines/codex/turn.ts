@@ -9,6 +9,7 @@
 // this turn's raw Responses items give its code-mode exec/wait calls as native tool events, and a call made inside a
 // script ("exec-" id) is marked nested on its tool_start (code-mode.ts). B-058: recordings as `localAudio` for a model
 // that hears audio (G7, reads.ts; 2.1.84: at a copy named with its format's extension, audio-path.ts); a nested call's images steered into the running turn (G10, nestedImageSteer).
+// 27.12.2026: a tool's own sound (media.view's part of a video) as `inputAudio` beside its images, a nested call's as an `audio` steer, both only for a model that hears; any other gets a line that says so.
 // R63: a script that finds Codex's code-mode host full ends the turn as 'unavailable' (it runs again) and recycles the process.
 // A turn stopped before turn/start makes no model call. A helper turn (engine.ts) whose model sends nothing for HELPER_SILENT_MS after turn/start answered is cut: a timeout, the call's own failure.
 // B-080: setTurnModel switches a started turn's model and effort (turn/settings/update, experimental: only 'applied' counts). The final text holds the agent messages Codex completed – text of a sampling Codex dropped for a steered line or a
@@ -21,18 +22,20 @@ import type { EngineEvent, EngineFile, EngineTurnInput, EngineTurnResult } from 
 import { RpcError, type RpcClient } from './rpc.ts';
 import { codexAnswer } from './answer.ts';
 import { followTurn } from './interrupt.ts';
+import { INPUT_ITEMS, tellSteered, type Steered } from './steered.ts'; // 26.1.15
 import type { RpcNote } from '../line-rpc.ts';
 import type { CodexServer } from './server.ts';
 import { APPROVAL_METHODS, approvalResponse, declineUserInput, type CodexSecure } from './approvals.ts';
 import { gateNote } from './native-gate.ts'; // the note a refusal or a wait comes as
 import { addAppNote } from '../../agents/app-notes.ts';
 import { turnPermissions, type TurnAccess } from './isolation.ts';
-import { ERR, ToolNames, contextText, fileLine, isRecord, nearestEffort, num, outputImages, outputText, safeCall, standingText, str, tryJson, declinedError, unheardLine } from '../shared.ts';
+import { ERR, ToolNames, contextText, fileLine, isRecord, nearestEffort, num, safeCall, standingText, str, tryJson, declinedError, unheardLine } from '../shared.ts';
 import type { Effort } from '../../../shared/model/providers.ts';
 import { normalizeCodexLimits } from '../../accounts/limits.ts';
 import { boundOutput } from '../output.ts';
-import { CodeCalls, hostFullText, hostMissingText, nestedImageSteer } from '../code-mode.ts'; // B-049 F9; B-058 G10 nested images; R63
+import { CodeCalls, hostFullText, hostMissingText } from '../code-mode.ts'; // B-049 F9; B-058 G10 nested images; R63
 import { codexHearsAudioNow } from './reads.ts'; // B-058 G7: recordings as localAudio for a model that hears them
+import { toolReply } from './tool-reply.ts';
 import { CodexAudio } from './audio-path.ts'; // 2.1.84: … at a path whose extension names their format
 import { codexDown, providerDownMessage } from '../provider-outage.ts'; // B-059 #184
 import { billingError, billingText } from '../billing.ts'; // 06.12.2026
@@ -84,8 +87,8 @@ export const codexInput = (input: EngineTurnInput['input'], hears = false): Arra
   return [{ type: 'text', text: item.type === 'audio' ? unheardLine(item) : fileLine(item), text_elements: [] }]; // 2.1.84: an unheard recording with its words
 });
 
-/** A running turn's handles for steer and (B-080) setTurnModel: its thread, its turn once started, its events; B-080: its signal (engine.ts tell). */
-export interface TurnControl { threadId: string; turnId?: string; rpc: RpcClient; emit?: (event: EngineEvent) => void; signal?: AbortSignal }
+/** A running turn's handles for steer (steered.ts) and (B-080) setTurnModel: its thread, its turn once started, its events; B-080: its signal (engine.ts tell). */
+export interface TurnControl { threadId: string; turnId?: string; rpc: RpcClient; emit?: (event: EngineEvent) => void; signal?: AbortSignal; steered?: Steered; /** The model a switch put in place of the turn's own. */ model?: string }
 
 /**
  * B-080 (model.set now): Codex's experimental turn/settings/update – the running turn goes on with `model` and `effort`
@@ -101,6 +104,7 @@ export async function setTurnModel(control: TurnControl | undefined, model: stri
     status = str(answer?.status);
   } catch { return false; } // an older Codex without the method, or a refused field
   if (status !== 'applied') return false;
+  control.model = model;
   control.emit?.({ type: 'model', model, effort });
   return true;
 }
@@ -113,9 +117,6 @@ export const HELPER_REQUESTS = 8;
 
 /** Live n2/qf: the first model item came after a median 1.7 s, 3 of 1,324 after 58–62 s and then answered, 2 hangs sent nothing for 179 s – 60 s would have cut answers 2 s early. */
 export const HELPER_SILENT_MS = 90_000;
-
-/** Items the turn's own input makes (the app-server's echo of it), not the model. */
-const INPUT_ITEMS: ReadonlySet<string> = new Set(['userMessage', 'hookPrompt']);
 
 /** A sign that the model answers: one of its items or a delta of one, or a request's token usage. */
 const modelSign = (note: RpcNote): boolean => note.method === 'thread/tokenUsage/updated'
@@ -221,6 +222,7 @@ export async function runCodexTurn(args: {
     if (!turnId) { early.push(note); return; }
     if (str(p.turnId) && p.turnId !== turnId && note.method !== 'turn/completed') return;
     if (quiet && modelSign(note)) { clearTimeout(quiet); quiet = undefined; }
+    tellSteered(control.steered, note);
     retry(note.method, p);
     switch (note.method) {
       case 'item/agentMessage/delta': {
@@ -329,16 +331,9 @@ export async function runCodexTurn(args: {
       if (!name) return { success: false, contentItems: [{ type: 'inputText', text: `Unknown tool: ${wire}` }] };
       emit({ type: 'tool_start', callId, name, args: params.arguments, own: false, ...code.nested(callId) });
       const output = await safeCall(input.callTool, name, params.arguments ?? {}, callId);
-      const shown = nestedImageSteer(name, callId, output); // B-058 G10: a nested call's images reach the model
-      if (shown && turnId) await rpc.request('turn/steer', { threadId, expectedTurnId: turnId, input: shown }, 10_000).catch(() => undefined);
-      emit({ type: 'tool_end', callId, ok: !output.isError, summary: outputText(output, 120) });
-      return {
-        success: !output.isError,
-        contentItems: [
-          { type: 'inputText', text: outputText(output) || (output.isError ? 'failed' : 'ok') },
-          ...outputImages(output).map((img) => ({ type: 'inputImage', imageUrl: `data:${img.mime};base64,${img.dataBase64}` })),
-        ],
-      };
+      const { contentItems, summary } = await toolReply(rpc, threadId, turnId, control.model ?? input.model, name, callId, output);
+      emit({ type: 'tool_end', callId, ok: !output.isError, summary });
+      return { success: !output.isError, contentItems };
     }
     if (APPROVAL_METHODS.has(method)) {
       // Fallback for an unexpected native tool, not a pre-exec hook: Codex may run without asking.

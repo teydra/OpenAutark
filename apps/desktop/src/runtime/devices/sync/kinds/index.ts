@@ -1,7 +1,8 @@
 // Every kind of the sync in its fixed order – what a line names is applied before it: users and devices, the
 // tables in reference order and the read marks, then the secrets, settings and side pane, the plans' readings and logins
 // (after their account rows), the data files' manifest, an agent's home project and browser sign-ins (after the agents'
-// rows and agent.json, which name its homes and its project's path), the synced folders (a member before its files), the push keys and subscriptions. A kind whose service
+// rows and agent.json, which name its homes and its project's path), the synced folders (a member before its files), the orders for
+// plugins and what each PC says about its own, the push keys and subscriptions. A kind whose service
 // this runtime lacks (a test's, a slim start) is left out. One list for the app (service.ts) and the tests.
 // Owns: that order. Never: what a kind does (its own file).
 
@@ -20,6 +21,7 @@ import { homeKind, type HomeOptions } from './home.ts';
 import type { Kind } from './kind.ts';
 import { loginsKind, type LoginDeps } from './logins.ts';
 import { numberKinds } from './numbers.ts';
+import { pluginOrderKinds } from './plugin-orders.ts';
 import { pushKinds } from './push.ts';
 import { readingsKind } from './readings.ts';
 import { rowKinds } from './rows.ts';
@@ -45,6 +47,7 @@ export function syncKinds(s: RuntimeServices, numbers: Numbers, options: KindOpt
     ...(has('paths') ? [filesKind(s, options.files), homeKind(s, numbers, options.home)] : []),
     ...(has('paths') && sealing ? [browserKind(s)] : []),
     ...(has('paths') ? folderKinds(s, options.folders) : []),
+    ...pluginOrderKinds(s, numbers),
     ...(sealing ? pushKinds(s) : []),
   ];
 }

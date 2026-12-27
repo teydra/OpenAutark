@@ -9,10 +9,10 @@
 //   The person's yes to the key (paid use off) goes on over a renewal, never to a first key, another address, another provider.
 //   When it goes: a paused plugin's at once; a removed folder's after a minute, because a folder being replaced is gone for a
 // moment; one that offers nothing for another reason (the start of the app, a mistake just saved, changed code waiting for its
-// yes) after an hour, because agents may have chosen its models. Both only on a list of plugins read at that moment: one that
-// could not be read says nothing, so nothing goes, and the wait begins anew with the first that can. One the person removed in
-// Settings stays removed until its plugin is paused and resumed or added again, and one they gave a key of their own is theirs
-// from then on.
+// yes, a folder the store could not put back yet) after an hour, because agents may have chosen its models. Both only on a list
+// of plugins read at that moment: one that could not be read says nothing, so nothing goes, and the wait begins anew with the
+// first that can. One the person removed in Settings stays removed until its plugin is paused and resumed or added again, and
+// one they gave a key of their own is theirs from then on.
 // Owns: these connections, their keys and records. Never: a key's value, or the plugin's own error text (it may hold the key),
 // in a log, an event or an error; an entry somebody else made.
 
@@ -28,7 +28,7 @@ import { enteredKey } from '../../shared/model/charge.ts';
 import type { ProviderEntries, ProviderEntry } from '../../shared/model/provider-entries.ts';
 import type { SettingsPatch } from '../../shared/model/system.ts';
 
-type Services = Pick<RuntimeServices, 'settings' | 'secrets' | 'accounts' | 'db' | 'bus' | 'plugins'> & { clock: Clock; log: Logger };
+type Services = Pick<RuntimeServices, 'settings' | 'secrets' | 'accounts' | 'db' | 'bus' | 'plugins' | 'pluginStore'> & { clock: Clock; log: Logger };
 
 export interface FollowOptions {
   /** Tests: calls `run` once after `ms`; returns how to stop it. */
@@ -176,7 +176,7 @@ class ProviderLogins {
       }
       const since = this.absent.get(key) ?? now;
       this.absent.set(key, since);
-      const gone = this.folders !== undefined && !this.folders.has(made.plugin);
+      const gone = this.folders !== undefined && !this.folders.has(made.plugin) && !this.services.pluginStore?.waiting().includes(made.plugin);
       if (now - since < (gone ? FOLDER_GONE : OFFERS_NOTHING)) continue;
       if (!this.sure) { unsure = true; continue; }
       this.takeOut(key, made);

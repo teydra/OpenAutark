@@ -13,12 +13,14 @@ import type { ToolContext, ToolDef } from '../types.ts';
 import { WorkforceError } from '../../../shared/errors.ts';
 import { HUMAN_ID } from '../../../shared/ids.ts';
 import type { Conversation, Member, Message } from '../../../shared/model/chat.ts';
+import { titleCeo } from '../../context/ceo-lines.ts';
 import { findMessage, parseMessageRef } from '../../context/message-ref.ts';
 import { displayTitle } from '../../../shared/text/chat-names.ts';
 import { findTimes, isRealIso, stripTime, wallTime, withinCalendar } from '../../../shared/text/when.ts';
 import { externalMemberLabel } from '../../../shared/model/external-contacts.ts';
 import { isPersonId } from '../../../shared/model/people.ts';
 import { activePerson } from '../../people/repo.ts';
+import { ownChats } from '../../chat/own-pair.ts';
 import { memberName } from '../../chat/titles.ts';
 import '../../contracts/people.ts';
 
@@ -28,6 +30,14 @@ import '../../contracts/people.ts';
  * Posting and placing work keep ctx.conversationId (a split has none).
  */
 export const readChat = (ctx: Pick<ToolContext, 'conversationId' | 'split'>): string | undefined => ctx.conversationId ?? ctx.split?.parentConversationId;
+
+/** Files a tool stores belong to the chat the turn is working in. A split can already name
+ * its own chat before it stays there; the name alone does not make the agent a member. */
+export function workChat(ctx: ToolContext): string | undefined {
+  if (ctx.conversationId) return ctx.conversationId;
+  const chat = ctx.split?.chat;
+  return chat && ownChats(ctx.services)?.several && isMember(ctx, chat) ? chat : readChat(ctx);
+}
 
 /** Typed tool definition (args typed per tool, stored as the generic ToolDef). */
 export function defineTool<A>(def: ToolDef<A>): ToolDef {
@@ -160,8 +170,9 @@ export function authorName(ctx: ToolContext, id: string): string {
 }
 
 /** The chat's title as this agent sees it (shared/text/chat-names.ts displayTitle with the runtime's member names, chat/titles.ts: a two-member room is named after the other member). */
-export function viewTitle(ctx: ToolContext, chat: Pick<Conversation, 'title' | 'titleNamed' | 'settings'>, members: readonly Member[]): string {
-  return displayTitle(chat, members.filter((member) => !member.leftAt), ctx.agent.id, (id) => memberName(ctx.services, id));
+export function viewTitle(ctx: ToolContext, chat: Conversation, members: readonly Member[]): string {
+  const ceo = titleCeo(ctx, chat, members);
+  return displayTitle(chat, members.filter((member) => !member.leftAt), ctx.agent.id, (id) => id === HUMAN_ID && ceo ? ceo.name : memberName(ctx.services, id));
 }
 
 /** The member ids a chat tool names in `members`, trimmed, once each. */

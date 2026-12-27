@@ -224,6 +224,47 @@ for (const [at, left] of [['away', ONE], ['move', ONE], ['record', TWO], ['bin',
   });
 }
 
+test('installed again after an update broke off, and then removed: the folder of before does not come back', async (t) => {
+  let crash = false;
+  const { s, w } = await market(t, { store: { step: (name) => { if (crash && name === 'move') throw new Crash(); } } });
+  s.put('ada.hi', ONE);
+  await install(w, 'ada.hi');
+  await next(s, w);
+  crash = true;
+  await assert.rejects(install(w, 'ada.hi'), Crash);
+  crash = false;
+  assert.equal(w.store.aside('ada.hi'), true);
+  assert.ok((await look(w, 'ada.hi')).update, 'the earlier folder is put back before the new install');
+  assert.deepEqual(whole(w, 'hi'), ONE);
+  assert.equal(await install(w, 'ada.hi'), 'hi');
+  assert.deepEqual(whole(w, 'hi'), TWO);
+  assert.equal(bins(w).length, 1, 'only the old version went to the Recycle Bin');
+  assert.equal(w.store.aside('ada.hi'), false);
+  await w.plugins.remove('hi');
+  await w.store.tick();
+  assert.deepEqual(inPlugins(w).filter((name) => name !== '.removed'), []);
+  assert.deepEqual([bins(w).length, w.kv.list('plugin-store', 'swap:'), w.kv.list('plugin-store', 'old:')], [2, [], []]);
+});
+
+test('an install only on other PCs neither needs nor moves a local folder waiting to be restored', async (t) => {
+  let held = false;
+  const { s, w } = await market(t, { store: { step: (name) => { if (held && (name === 'move' || name === 'back')) throw new Error('in use'); } } });
+  s.put('ada.hi', ONE);
+  await install(w, 'ada.hi');
+  await next(s, w);
+  held = true;
+  await assert.rejects(install(w, 'ada.hi'), /in use/);
+  const look = await w.store.forOthers('ada.hi', CLICK, {}, false);
+  assert.equal(look.step, 'look');
+  held = false;
+  const answer = await w.store.forOthers('ada.hi', CLICK, { shown: look.shown, agreed: true }, false);
+  assert.equal(answer.step, 'order');
+  assert.equal(w.store.aside('ada.hi'), true);
+  assert.equal(existsSync(w.dir('hi')), false);
+  await w.store.tick();
+  assert.deepEqual(whole(w, 'hi'), ONE);
+});
+
 test('an update that cannot take its place puts the old version back', async (t) => {
   let fail = false;
   const { s, w } = await market(t, { store: { step: (name) => { if (fail && name === 'move') throw new Error('the disk said no'); } } });
@@ -251,9 +292,11 @@ test('installed again while the folder of before could not get back into its pla
   await assert.rejects(install(w, 'ada.hi'), /the disk said no/);
   assert.ok(!existsSync(w.dir('hi')), 'its place is empty');
   await assert.rejects(look(w, 'ada.hi'), refused('conflict', /still holds its folder from before/));
+  assert.deepEqual([w.store.waiting(), w.plugins.here()?.has('hi'), w.plugins.notGone()?.has('hi')], [['hi'], false, true], 'not there, and not removed either');
   held = false;
   assert.equal((await look(w, 'ada.hi')).update?.changedHere, 0, 'it is an update again, not a new plugin');
   assert.deepEqual(whole(w, 'hi'), { ...ONE, 'mine.txt': 'my own' });
+  assert.deepEqual(w.store.waiting(), []);
   await install(w, 'ada.hi');
   assert.deepEqual(whole(w, 'hi'), { ...TWO, 'mine.txt': 'my own' });
   assert.equal(bins(w).length, 1);

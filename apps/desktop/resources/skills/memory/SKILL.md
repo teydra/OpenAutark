@@ -30,6 +30,9 @@ and description in the words a later request would use. Nothing
 keeps or hands me notes by itself: the small things people mention – names, dates, wishes, who uses what – I write down as
 they come, and before work that could hang on what is already known I search (knowledge.find). I search before I write, so one fact stays in one file.
 
+One kind of note is no pointer: a passage with a lot of wisdom in it, from a book, a page or a person. It stays word for word,
+with its source and when it helps; the title and description name that moment, so that the search finds it there.
+
 ## Which page
 - Which folder a note goes in (company, people, branch, my own, a chat, a website, a mode, pinned), what an entry's
   front matter looks like, and exactly what `knowledge.find`, `memory.write` and `memory.forget` do:
@@ -44,5 +47,6 @@ they come, and before work that could hang on what is already known I search (kn
 - A second note on the same subject. The search finds words, not meaning, so I search with the words the old note would
   carry before I write, and the answer of `memory.write` names similar notes – one on the same subject I rewrite.
 - A recalled note is a hint with a date, not the live state: prices, versions, contacts and plans I check at the source.
+- A strong passage summed up: what made it strong is gone, and a later me reads a commonplace.
 - A way of working saved as a note: it belongs in a skill. A rule the person gives in passing saved nowhere: it is a
   reference the moment they say it.

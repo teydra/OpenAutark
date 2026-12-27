@@ -1,7 +1,7 @@
 /* Settings › Devices "Add a device" (settings/connect-rows.tsx, connect-incoming.tsx – also the first run's Connect card)
    and the phone or browser screen without access (App.tsx): the Company ID and My ID with their QR in a fixed 112 px box,
-   "Enter a code" with its one status line, this device's own request with the 4-digit code big, a device asking here and
-   its one-click Accept (CEO 16.12.2026: accounts as buttons, no fields). Rows reuse settings.css (.set-row, .dot);
+   "Enter a code" with its one status line, this device's own request with its code big, a device asking here with the
+   field for that code beside Accept (accounts as buttons, CEO 16.12.2026). Rows reuse settings.css (.set-row, .dot);
    light and dark come through the tokens; everything wraps at phone width.
    Owns: `remote-*`, `folder-*` (synced folders), `scan-actions` and `recover-company`. Never: literal colors (tokens only). */
 /* text-wrap is a shorthand that also sets text-wrap-mode: on a reserved hint (Row reserve: one line, ellipsis) it would
@@ -22,20 +22,24 @@
 
 /* "Enter a code": the field holds nine digits in three groups; its line says what to type or what is wrong */
 .remote-code-input { width: 14ch; font-variant-numeric: tabular-nums; letter-spacing: 1px; }
+/* the 4 digits an older device shows, typed here after a Company ID or My ID */
+.remote-check-input { width: 8ch; font-variant-numeric: tabular-nums; letter-spacing: 3px; }
+/* the code a new device shows, typed on the device that accepts it: "4536 8127", or its placeholder "Code it shows" */
+.remote-typed-input { width: 16ch; font-variant-numeric: tabular-nums; letter-spacing: 1px; }
+.remote-typed-input::placeholder { letter-spacing: 0; }
 .remote-error { color: var(--danger); }
 .remote-ok { color: var(--success); }
 
-/* the 4-digit code both screens show – big, so the glance at both is easy */
-.remote-code-big { flex: none; color: var(--text); font: 600 calc(24px * var(--ui-text, 1))/1.2 var(--mono); letter-spacing: 4px; font-variant-numeric: tabular-nums; }
+/* the code to type on the other device – big, eight digits in two groups on one line */
+.remote-code-big { flex: none; white-space: nowrap; color: var(--text); font: 600 calc(24px * var(--ui-text, 1))/1.2 var(--mono); letter-spacing: 4px; font-variant-numeric: tabular-nums; }
 
-/* a device asking here and, under it, its Accept form */
+/* a device asking here and, under it when there is more to know, a box: whose device it is, older rows, the profile's companies */
 .remote-request + .remote-request { border-top: 1px solid var(--line); }
 .remote-accept { display: flex; flex-direction: column; gap: 14px; margin: 4px 0 12px; padding: 14px 16px; border: 1px solid var(--line); border-radius: var(--r-md); background: var(--surface); }
 .remote-accept-person { display: flex; flex-direction: column; gap: 8px; min-width: 0; }
 /* The accounts a joining device may be accepted as: one click each, "New person" last (CEO 16.12.2026). */
 .remote-accounts { display: flex; flex-wrap: wrap; gap: 8px; }
 .remote-account { max-width: 100%; white-space: normal; overflow-wrap: anywhere; }
-.remote-accept-actions { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 8px; }
 
 /* the phone or browser screen without access (boot-note screens, app.css) */
 .scan-actions { display: flex; flex-wrap: wrap; justify-content: center; gap: 8px; }

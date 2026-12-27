@@ -6,13 +6,15 @@
 
 import { COMPANY_CALENDAR, type CalendarEvent, type CalendarList } from '../../shared/model/calendar.ts';
 import { HUMAN_ID } from '../../shared/ids.ts';
+import { session } from './session.ts';
 
 export interface DayRange { from: number; to: number }
 export interface CalendarWindow extends DayRange { list: CalendarList }
 
-/** The person's own rows and the company calendar's – nobody else's. */
+/** The person's own rows and the company calendar's – nobody else's. A colleague's own rows carry their person id. */
 export function inDayScope(event: CalendarEvent): boolean {
-  return event?.ownerId === HUMAN_ID || event?.ownerId === COMPANY_CALENDAR;
+  const self = session.peek()?.person?.id;
+  return event?.ownerId === HUMAN_ID || event?.ownerId === COMPANY_CALENDAR || (!!self && event?.ownerId === self);
 }
 
 const belongs = (event: CalendarEvent, range: DayRange): boolean =>

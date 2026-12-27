@@ -1,404 +1,419 @@
-// Per-chat composer drafts: text, attachments, the message level and the reply (both in memory only), kept across
-// navigation and saved through ui.saveDraft (debounced 600 ms; flushed on chat switch/unload). A save the PC has not
-// answered is the chat's entry in the page's outbox ('draft:<chat>', lib/outbox.ts): it goes again after every (re)connect,
-// and after a reload it is the field again (startDraftSaves), so an emptied field never comes back from an older save.
-// A Send hands this very Draft to the chat outbox (composer/send.ts, chat/pending-sends.ts). A 'local:' key (the quick
-// composer) is kept in memory only. Dictated text keeps its hidden marks in memory (draft-marks.ts); a text change moves them, and a
-// recording of the old words is no longer theirs (draft-speech.ts).
-// The Signal<Draft> here is the only place a draft lives on the page: saved drafts seed it (seedDrafts – a field changed
-// here wins), the chat list's preview reads it (draftText) and the device copy keeps it (heldDrafts).
-// Owns: the draft map and persistence. Never: sends messages, or repeats a save the runtime refused.
+// The page's drafts: fields in draft-fields.ts, plain rows in draft-rows.ts, picked slots in draft-store.ts.
+// The field's original reference and pairing travel with each timer, retry and Send receipt. A number is only
+// an address for a synchronous UI action or one checked call. Local utilities never get a durable chat row.
+// Owns: persistence across a lost connection, restart or change of address. Never: sends messages.
 
-import { signal } from '@preact/signals';
-import type { Signal } from '@preact/signals';
-import { newId } from '../../../shared/ids.ts';
-import type { Attachment, MessageLevel } from '../../../shared/model/chat.ts';
-import type { TextMarks } from '../../../shared/voice/marks.ts';
+import type { Attachment } from '../../../shared/model/chat.ts';
+import { checkChatTarget, resolveChat } from '../../lib/chat-target.ts';
+import { authorConnected, localAuthor } from '../../lib/draft-author.ts';
 import { UploadRefused } from '../../lib/files.ts';
-import { dropSave, emptySave, finishSave, hasPicks, keyOf, ownSave, remember, seenRevision, sentRevisions, valid, writeSave, type DraftSave } from './draft-store.ts';
-import { dropLocalFile, isLocalFile, saveLocalFile, uploadLocalFile } from '../../lib/local-files.ts';
-import { ownFiles, pickedScope, pinPicked, withPickedLock } from '../../lib/local-file-store.ts';
-import { session, sessionConfirmed } from '../../lib/session.ts';
-import { toastError } from '../../lib/toasts.ts';
+import { isLocalFile, pickedScope, pinPicked, withPickedLock } from '../../lib/local-file-store.ts';
+import { saveLocalFile, uploadLocalFile } from '../../lib/local-files.ts';
+import { can, negotiated, session, sessionConnection } from '../../lib/session.ts';
 import { Outbox, pageStorage, type Delivered } from '../../lib/outbox.ts';
 import { RpcError, rpc } from '../../lib/rpc.ts';
+import { toastError } from '../../lib/toasts.ts';
+import { draftFields, draftTarget, LOCAL_PREFIX, ownAttachments, type Draft, type Fields } from './draft-fields.ts';
 import { unanswered } from '../../lib/rpc-error.ts';
 import { shiftMarks } from './draft-marks.ts';
+import { draftRows, isBlank, savedPart, wasBefore } from './draft-rows.ts';
 import { forgetRecording } from './draft-speech.ts';
+import { dropSave, PICKED_DRAFT, releaseUnused, emptySave, finishSave, hasPicks, pickedOvertaken, remember, retireSave, seenRevision, sentRevisions, valid, writeSave } from './draft-store.ts';
+import type { DraftSave } from './draft-store.ts';
+import { draftWake } from './draft-wake.ts';
 
-/** Saved drafts per chat, as ui.state and this device's copy give them. */
-export interface SavedDrafts {
-  drafts?: Record<string, string>;
-  secretDrafts?: Record<string, string[]>;
-  draftFiles?: Record<string, Attachment[]>;
+export { draftTarget };
+export { isBlank } from './draft-rows.ts';
+export type { Draft, SavedDrafts, SendLevel } from './draft-fields.ts';
+
+const page = draftFields();
+const { active, touch } = page;
+export const { draftFor, draftText, draftsSeeded, draftKnown, seedDrafts, heldDrafts, setReply, hasRestartDraft } = page;
+
+/** Each company has its own IndexedDB (desktop userData or the pairing's origin).
+ * Inside it an unknown PWA identity has no persistent keys, even before the first session answer. */
+export function draftScope(): string {
+  return localAuthor();
 }
 
-/** The levels a person can send at; silent is the agents' and the system's only. */
-export type SendLevel = Exclude<MessageLevel, 'silent'>;
-
-export interface Draft {
-  /** Vault references only, persisted with the draft and kept across chat navigation. */
-  secrets?: string[];
-  text: string;
-  attachments: Attachment[];
-  /** How loud the next message is (/important). */
-  level: SendLevel;
-  /** C6: the id of the message this draft answers (sent as `replyTo`). */
-  replyTo?: string;
-  /** B-082: unsure places and dictated parts of `text` as spans – in memory only, never saved. */
-  marks?: TextMarks;
-  /** 3.1.185: why the last Send was refused, or which file a restart cost, in plain words – shown above the field until the next Send or a dismiss; in memory only, like `replyTo`. */
-  notSent?: string;
-  /** The refused lines whose content already stands in this draft (chat/pending-sends.ts): kept on this device only, never sent. */
-  returnedIds?: string[];
+/** The last session may still show its fields offline. Don't queue their bytes onto an unknown next connection, on the desktop either. */
+export function draftConnected(): boolean {
+  return authorConnected();
 }
 
-const map = new Map<string, Signal<Draft>>();
-/** Chats whose draft nobody changed on this page (the empty start, or what a save gave): a newer save replaces it (seedDrafts). */
-const untouched = new Set<string>();
-/** Bumped when a chat's draft appears, so a reader of a chat that had none (draftText, heldDrafts) hears of it. */
-const entries = signal(0);
-const timers = new Map<string, ReturnType<typeof setTimeout>>();
 const SAVE_DELAY = 600;
-const LOCAL_PREFIX = 'local:';
+const nothing = () => undefined;
 
-function addDraft(conversationId: string, draft: Draft): Signal<Draft> {
-  const entry = signal(draft);
-  map.set(conversationId, entry);
-  entries.value = entries.peek() + 1;
-  return entry;
+const rows = draftRows();
+
+/** The PC keeps the drafts of the owner and of the owner's devices, never a member's. */
+const delivers = (scope: Fields) => scope.person === undefined;
+const canDeliver = (scope: Fields) => active.peek() === scope && delivers(scope) && draftConnected() && !!session.peek()?.chatRefs && can('ui.saveDraft');
+
+/** Another window's draft is newer: this save goes nowhere. */
+function forget({ latest }: Fields, save: DraftSave): false {
+  if (latest.get(save.chatRef) === save) latest.delete(save.chatRef);
+  return false;
 }
 
-/** The chat's draft; a chat without one starts empty (a saved one arrives through seedDrafts, also after this call). */
-export function draftFor(conversationId: string): Signal<Draft> {
-  const entry = map.get(conversationId);
-  if (entry) return entry;
-  untouched.add(conversationId);
-  return addDraft(conversationId, { text: '', attachments: [], level: 'normal', secrets: [] });
-}
+const wake = draftWake(active, (scope) => { restoring = restore(scope); }, () => sendSaves());
+const { resolved } = wake;
+const inFlight = new WeakSet<DraftSave>();
 
-/** The chat's draft text as its field holds it now (the chat list's "Draft: …"): reactive, also before the chat has a draft. */
-export function draftText(conversationId: string): string {
-  const entry = map.get(conversationId);
-  if (entry) return entry.value.text;
-  void entries.value;
-  return '';
-}
-
-/** The same file as shown: id and the metadata a refresh can change (the displayed name above all). */
-const sameFile = (a: Attachment, b: Attachment) => a.fileId === b.fileId && a.name === b.name && a.mime === b.mime && a.size === b.size
-  && a.width === b.width && a.height === b.height && a.durationMs === b.durationMs;
-
-/**
- * Saved drafts – the PC's (ui.state, at every load: store.loadAll) or this device's copy (at start: pwa/device-copy.ts) – become
- * the draft of every chat nobody changed on this page: a newer save replaces an older one, a chat the save leaves out is empty
- * again. A draft changed here, or the save a reload left in the outbox (startDraftSaves), is never overwritten.
- */
-export function seedDrafts(saved: SavedDrafts): void {
-  const texts = saved.drafts ?? {}, secrets = saved.secretDrafts ?? {}, files = saved.draftFiles ?? {};
-  for (const id of new Set([...Object.keys(texts), ...Object.keys(secrets), ...Object.keys(files), ...untouched])) {
-    const entry = map.get(id);
-    if (entry && !untouched.has(id)) continue;
-    const next = { text: texts[id] ?? '', attachments: files[id] ?? [], secrets: secrets[id] ?? [] };
-    if (!ownFiles(next.attachments)) continue;
-    if (!entry) {
-      if (next.text || next.attachments.length || next.secrets.length) { untouched.add(id); addDraft(id, { ...next, level: 'normal' }); }
-      continue;
-    }
-    const { marks: _stale, ...current } = entry.peek(); // a saved text replaces it: its spans would not fit
-    const same = current.text === next.text && current.attachments.length === next.attachments.length && (current.secrets ?? []).length === next.secrets.length
-      && current.attachments.every((file, i) => sameFile(file, next.attachments[i])) && (current.secrets ?? []).every((ref, i) => ref === next.secrets[i]);
-    if (!same) entry.value = { ...current, ...next };
-  }
-}
-
-/** Every chat's draft that holds something, in ui.state's shape (pwa/device-copy.ts keeps it): reactive. */
-export function heldDrafts(): Required<SavedDrafts> {
-  void entries.value;
-  const held: Required<SavedDrafts> = { drafts: {}, secretDrafts: {}, draftFiles: {} };
-  for (const [id, entry] of map) {
-    if (id.startsWith(LOCAL_PREFIX)) continue; // no chat
-    const { text, secrets, attachments } = entry.value;
-    // A snapshot can outlive a Send. The picked draft has one authoritative, scoped record instead.
-    if (attachments.some((file) => isLocalFile(file.fileId))) continue;
-    if (text) held.drafts[id] = text;
-    if (secrets?.length) held.secretDrafts[id] = secrets;
-    if (attachments.length) held.draftFiles[id] = attachments;
-  }
-  return held;
-}
-
-// The shared delivery loop handles retries. Storage reads must be fresh across tabs.
-const saves = new Outbox<DraftSave>({ prefix: 'draft:', key: keyOf, at: (save) => save.at, valid }, null);
-
-/** What of a draft is saved. */
-const savedPart = (draft: Pick<Draft, 'text' | 'attachments' | 'secrets'>) => ({ text: draft.text, attachments: draft.attachments, ...(draft.secrets?.length ? { secrets: draft.secrets } : {}) });
-
-/** The newest save of each chat that no PC has answered (the entry the outbox holds): a try for an older one never removes it. */
-const latest = new Map<string, DraftSave>();
-// Keep the bytes of a refused file without holding up saves in unrelated chats. A new edit tries again.
-const refused = new WeakSet<DraftSave>();
-
-/**
- * One try, at once from persist and again by the outbox's loop: the draft as it is now (a change since the entry was written is
- * the newer save). A refusal or an answered failure is not repeated; only a lost link waits – and so does a try whose save a
- * newer one replaced meanwhile (the outbox would drop the newer entry with it).
- */
-async function trySave(save: DraftSave): Promise<Delivered> {
-  if (!ownSave(save) || latest.get(save.conversationId) !== save || timers.has(save.conversationId)) return 'waiting';
-  const draft = map.get(save.conversationId)?.peek() ?? save;
-  let outcome: Delivered = 'sent';
-  const local = draft.attachments.some((file) => isLocalFile(file.fileId));
-  // Send empties the field before its queue write has a receipt. A reconnect in between
-  // must not turn the previous picked save into an acknowledged clear.
-  if ((local || hasPicks(save)) && draft.attachments !== save.attachments) return 'waiting';
+async function trySave(scope: Fields, save: DraftSave, confirm?: () => void): Promise<Delivered> {
+  const ref = save.chatRef, { latest, map } = scope;
+  if (latest.get(ref) !== save || !canDeliver(scope) || !resolved(scope, ref) || inFlight.has(save)) return 'waiting';
+  const target = resolveChat(ref), draft = map.get(ref)?.peek(), connection = sessionConnection();
+  if (!target || !draft || !ownAttachments(draft.attachments, ref)) return 'refused';
+  // Send empties the field before the outbox holds the line. Never send that empty field until its own save.
+  if (isBlank(draft) !== isBlank(save) || ((hasPicks(draft) || hasPicks(save)) && draft.attachments !== save.attachments)) return 'refused';
+  const same = () => {
+    const now = map.get(ref)?.peek();
+    return latest.get(ref) === save && !!now && now.text === draft.text && now.attachments === draft.attachments && now.secrets === draft.secrets
+      && !scope.timers.has(ref) && canDeliver(scope) && sessionConnection() === connection && resolved(scope, ref)
+      && resolveChat(ref)?.conversationId === target.conversationId;
+  };
+  inFlight.add(save);
   try {
     let attachments = draft.attachments;
-    if (local) {
-      const connection = session.peek();
-      if (rpc.status.peek() !== 'open' || !sessionConfirmed() || !ownFiles(draft.attachments)) return 'waiting';
+    if (hasPicks(draft)) {
       attachments = [];
       for (const file of draft.attachments) {
-        if (map.get(save.conversationId)?.peek() !== draft || latest.get(save.conversationId) !== save) return 'waiting';
-        attachments.push(await uploadLocalFile(file, save.conversationId));
+        if (await pickedOvertaken(save)) { forget(scope, save); return 'refused'; }
+        if (!same()) return 'waiting';
+        attachments.push(await uploadLocalFile(file, target));
       }
-      // Never restore a file that was removed or that Send took while the upload was running.
-      if (map.get(save.conversationId)?.peek() !== draft || latest.get(save.conversationId) !== save) return 'waiting';
-      if (session.peek() !== connection || rpc.status.peek() !== 'open' || !sessionConfirmed() || !ownFiles(draft.attachments)) return 'waiting';
     }
-    await rpc.call('ui.saveDraft', { conversationId: save.conversationId, ...savedPart(draft), attachments });
-    if (local) {
-      if (map.get(save.conversationId)?.peek() !== draft || latest.get(save.conversationId) !== save) return 'waiting';
-      // A PC draft is a copy, not a Send acknowledgement. Even a PC that saves fewer files
-      // or is unavailable on the next launch must not cost us a chip or its offline preview.
-      save.synced = true;
-      await withPickedLock(() => finishSave(save)).catch(() => undefined);
-      return 'sent';
-    }
+    // A replacement may have arrived in the same slot during the upload. A sent slot's clear needs the same check.
+    if (save.scope && await pickedOvertaken(save)) { forget(scope, save); return 'refused'; }
+    if (!same()) return 'waiting';
+    checkChatTarget(target);
+    const answer = await rpc.call('ui.saveDraft', { ...target, ...savedPart(draft), attachments });
+    // Attach needs the answer to this call even if typing continued. Only the unchanged save may settle.
+    if (answer?.ok && canDeliver(scope) && sessionConnection() === connection && resolveChat(ref)?.conversationId === target.conversationId) confirm?.();
+    if (!same() || !answer?.ok) return 'waiting';
+    if (hasPicks(draft)) save.synced = true; // the PC keeps a copy; this device still needs the file
+    else latest.delete(ref);
+    return 'sent';
   } catch (error) {
-    if (local) {
-      if (error instanceof UploadRefused || (error instanceof RpcError && error.code !== 'unavailable')) refused.add(save);
-      return 'waiting'; // only a confirmed save may forget this device's file
+    if (!same() || unanswered(error, rpc.status.peek() === 'open')) return 'waiting';
+    if (error instanceof UploadRefused || error instanceof RpcError || !save.scope) {
+      wake.refuse(scope, save, target.conversationId, error instanceof RpcError && error.code === 'unavailable');
+      return 'refused';
     }
-    outcome = unanswered(error, rpc.status.peek() === 'open') ? 'waiting' : 'refused';
+    return 'waiting';
+  } finally {
+    inFlight.delete(save);
+    if (latest.get(ref) === save && canDeliver(scope) && resolved(scope, ref)
+      && (sessionConnection() !== connection || resolveChat(ref)?.conversationId !== target.conversationId)) sendSaves();
   }
-  if (latest.get(save.conversationId) !== save) return 'waiting';
-  if (outcome !== 'waiting') {
-    latest.delete(save.conversationId);
-    await withPickedLock(() => finishSave(save)).catch(() => undefined);
+}
+
+/** The PC answered: the row goes, unless a newer one was written meanwhile; one with picked files stays, marked as saved. */
+async function settle(scope: Fields, save: DraftSave): Promise<void> {
+  const pending = () => scope.latest.has(save.chatRef) && scope.latest.get(save.chatRef) !== save;
+  if (save.scope) await withPickedLock(() => finishSave(save)).catch(nothing);
+  await rows.settle(scope, save, true, pending);
+}
+
+/** Tries a save now; true once the PC has it. */
+function deliver(scope: Fields, save: DraftSave): Promise<boolean> {
+  let confirmed = false;
+  return trySave(scope, save, () => { confirmed = true; }).then((outcome) => {
+    if (outcome === 'sent') void settle(scope, save);
+    return confirmed;
+  }, () => false);
+}
+
+// Only drafts a PC keeps have a delivery loop. It keeps nothing itself: the rows change in draft-rows.ts and draft-store.ts alone.
+// Replay only after restore has identified this page's pending entries. A chat with a pending change saves it anyway.
+const sender = new Outbox<DraftSave>({ prefix: 'draft-saves:', key: (save) => save.chatRef, at: (save) => save.at, valid }, null).delivery(async (save) => {
+  const scope = active.peek();
+  if (scope.latest.get(save.chatRef) !== save) return 'waiting';
+  if (!save.scope && await rows.overtaken(scope, save)) {
+    forget(scope, save);
+    return 'refused';
+  }
+  const outcome = await trySave(scope, save);
+  if (outcome === 'sent') await settle(scope, save);
+  return outcome;
+}, {
+  list: async () => {
+    const scope = active.peek();
+    return !canDeliver(scope) ? []
+      : [...scope.latest.values()].filter((save) => !save.synced && !wake.paused(scope, save) && !inFlight.has(save)
+        && !scope.timers.has(save.chatRef) && resolved(scope, save.chatRef)).sort((a, b) => a.at - b.at);
+  },
+});
+sender.start();
+const sendSaves = () => { void sender.run().catch(nothing); };
+negotiated.subscribe((info) => {
+  if (!info) return;
+  const scope = active.peek();
+  if (!delivers(scope) || !scope.latest.size) return;
+  wake.negotiated(scope);
+  sendSaves();
+});
+
+/** What a Send takes over: the chat's newest save and the one storage holds. After a reload they are that line, no draft (startDraftSaves). */
+export function savedRevisions(conversationId: string): string[] {
+  const ref = draftTarget(conversationId)?.chatRef;
+  if (!ref) return [];
+  const { latest, seen } = active.peek(), save = latest.get(ref);
+  return [...new Set([save?.revision ?? save?.rev, seen.get(ref)?.rev, seenRevision(ref)])].filter((revision) => revision !== undefined);
+}
+
+/** Keeps a draft without picked files on this device; the row that held it with its files goes. */
+async function store(scope: Fields, save: DraftSave) {
+  const id = save.chatRef;
+  const outcome = await rows.store(scope, save);
+  if (seenRevision(id, scope.picked) !== undefined && (outcome !== 'failed' || isBlank(save))) {
+    await withPickedLock(async () => {
+      const now = scope.latest.get(id);
+      if (!now || !hasPicks(now)) await retireSave(scope.picked, id);
+    }).catch(nothing);
   }
   return outcome;
 }
 
-// A call made while offline waits in rpc's queue; one already sent is rejected when the connection drops. A chat with a change pending saves it anyway.
-const sender = saves.delivery(trySave, {
-  list: async () => [...latest.values()].filter((save) => ownSave(save) && !save.synced && !refused.has(save)
-    && !timers.has(save.conversationId) && latest.get(save.conversationId) === save),
-  retain: () => true, // finishSave compares the on-disk revision before retiring an entry
-});
-sender.start();
-
-const saveOf = (conversationId: string, draft: Draft, scope: string): DraftSave => ({
-  conversationId, scope, revision: newId('up'), at: Date.now(), ...savedPart(draft), ...(draft.returnedIds?.length ? { returnedIds: draft.returnedIds } : {}),
-});
-
-/** What a Send takes over: the chat's newest save and the one storage holds. After a reload they are that line, no draft (restoreSaves). */
-export const savedRevisions = (conversationId: string): string[] =>
-  [...new Set([latest.get(conversationId)?.revision, seenRevision(conversationId)])].filter((revision) => revision !== undefined);
-
 /** Chats whose picked files this device could not keep: told once, until a save works, not after every pause in typing. */
 const unkept = new Set<string>();
-function persist(conversationId: string): Promise<boolean> {
-  timers.delete(conversationId);
-  const draft = draftFor(conversationId).value;
-  if (conversationId.startsWith(LOCAL_PREFIX)) return Promise.resolve(false);
-  const save = saveOf(conversationId, draft, pickedScope());
-  latest.set(conversationId, save);
-  if (hasPicks(save)) {
-    // Don't publish a dangling chip or overwrite a newer draft if copying a large file took time.
-    const kept = withPickedLock(async () => {
-      const lost: Attachment[] = [];
-      for (const file of save.attachments) await saveLocalFile(file.fileId).catch(() => lost.push(file));
-      if (latest.get(conversationId) !== save || !ownSave(save)) return false;
-      return writeSave(save, lost);
-    }).catch(() => false);
-    void kept.then((ok) => {
-      if (latest.get(conversationId) !== save || !ownSave(save)) return;
-      if (ok) unkept.delete(conversationId);
-      else if (!unkept.has(conversationId) && draftFor(conversationId).peek().attachments === save.attachments) { // not once Send took them: the line says it
-        unkept.add(conversationId);
-        toastError(new Error('Keep this page open until you send the file.'), 'The draft could not be saved on this device');
-      }
-      if (rpc.status.peek() === 'open') void sender.run().catch(() => undefined);
-    });
-    return kept;
-  }
-  const kept = withPickedLock(() => writeSave(save)).catch(() => false);
-  void trySave(save).catch(() => undefined);
+
+/** Keeps a draft with picked files on this device: true once storage holds its words and every file. */
+function keepPicks(scope: Fields, save: DraftSave): Promise<boolean> {
+  const id = save.chatRef;
+  const newest = () => scope.latest.get(id) === save;
+  const here = () => scope.picked === pickedScope();
+  // Don't publish a dangling chip or overwrite a newer draft if copying a large file took time.
+  const kept = withPickedLock(async () => {
+    const lost: Attachment[] = [];
+    if (here()) for (const file of save.attachments) await saveLocalFile(file.fileId).catch(() => lost.push(file));
+    if (!newest()) return false;
+    const whole = await writeSave(save, here() ? lost : []); // the last words before another session came are kept for their own
+    await rows.settle(scope, save, false, () => !newest());
+    return whole;
+  }).catch(() => false);
+  void kept.then((ok) => {
+    if (!newest() || !here()) return;
+    if (ok) unkept.delete(id);
+    else if (!unkept.has(id) && scope.map.get(id)?.peek().attachments === save.attachments) { // not once Send took them: the line says it
+      unkept.add(id);
+      toastError(new Error('Keep this page open until you send the file.'), 'The draft could not be saved on this device');
+    }
+    if (delivers(scope) && rpc.status.peek() === 'open') sendSaves();
+  });
   return kept;
 }
 
-/** Returning a refused line is a handoff: the outbox needs a storage receipt before letting go. */
-export function persistRestoredDraft(conversationId: string): Promise<boolean> {
-  clearTimeout(timers.get(conversationId));
-  return persist(conversationId);
+/** The chat's save as its field is now, and its place as the newest; nothing for a field that keeps no draft. */
+function newSave(ref: string, scope: Fields): DraftSave | undefined {
+  clearTimeout(scope.timers.get(ref));
+  scope.timers.delete(ref);
+  const draft = scope.map.get(ref)?.peek(), id = scope.numbers.get(ref);
+  if (!draft || !scope.prefix || !id) return;
+  const save: DraftSave = rows.saveOf(id, ref, draft);
+  if (hasPicks(save)) Object.assign(save, { scope: scope.picked, revision: save.rev });
+  wake.edited(scope, ref);
+  scope.latest.set(ref, save);
+  return save;
 }
 
-/** Release only the last reference, including other tabs' queued messages and newer drafts. */
-export async function releaseChatFiles(files: readonly Attachment[], exceptLineId?: string): Promise<void> {
-  const local = files.filter(({ fileId }) => isLocalFile(fileId));
-  if (!local.length) return;
-  await withPickedLock(async () => {
-    const used = new Set<string>();
-    for (const value of await pageStorage?.values('chat:') ?? []) {
-      const line = value as { id?: string; attachments?: Attachment[] } | null;
-      if (exceptLineId && line?.id === exceptLineId) continue;
-      if (Array.isArray(line?.attachments)) for (const file of line.attachments) if (file?.fileId) used.add(file.fileId);
-    }
-    for (const value of await pageStorage?.values('draft:') ?? []) {
-      const kept = (value as Partial<DraftSave> | null)?.attachments;
-      if (Array.isArray(kept)) for (const file of kept) used.add(file.fileId);
-    }
-    for (const entry of map.values()) for (const file of entry.peek().attachments) used.add(file.fileId);
-    for (const file of local) if (!used.has(file.fileId)) await dropLocalFile(file.fileId);
-  });
+/** True only once the PC (or this device, for a member or a draft with picked files) has the draft. */
+function persist(ref: string, scope = active.peek()): Promise<boolean> {
+  const save = newSave(ref, scope);
+  if (!save) return Promise.resolve(false);
+  if (save.scope) return keepPicks(scope, save);
+  const kept = store(scope, save); // before anything goes out: a reload or a lost link must not lose it
+  // The local entry, including an emptied field, wins over a stale device snapshot at the next start.
+  if (!delivers(scope)) return kept.then((outcome) => !!pageStorage && outcome === 'kept');
+  if (!pageStorage || !isBlank(save)) return deliver(scope, save);
+  return kept.then((outcome) => outcome === 'newer' ? forget(scope, save) : deliver(scope, save));
+}
+
+/** Attach needs a confirmed save, even on a retry when the chip is already in the field. */
+export function saveDraftNow(conversationId: string): Promise<boolean> {
+  const ref = draftTarget(conversationId)?.chatRef;
+  return ref ? persist(ref) : Promise.resolve(false);
+}
+
+/**
+ * Writes the field as it is now to this device alone, without waiting for a PC: true once its storage holds all of it (or there is none).
+ * What a PC keeps goes there afterwards. Whoever deletes another copy of the words or files waits for this.
+ */
+export async function saveDraftLocally(conversationId: string): Promise<boolean> {
+  const ref = draftTarget(conversationId)?.chatRef;
+  return ref ? keepLocal(active.peek(), ref) : false;
+}
+
+async function keepLocal(scope: Fields, ref: string): Promise<boolean> {
+  const save = newSave(ref, scope);
+  if (!save) return false;
+  if (save.scope) return await keepPicks(scope, save) || !pageStorage;
+  const outcome = await store(scope, save);
+  if (outcome === 'newer') forget(scope, save); // an empty field: nothing of it is lost
+  if (delivers(scope)) sendSaves();
+  return outcome !== 'failed';
+}
+
+export async function releaseChatFiles(files: readonly Attachment[], exceptLineId?: string, ref?: string): Promise<void> {
+  if (ref) await releaseUnused(page.all, files, exceptLineId, ref);
 }
 
 let savesStarted = false;
+let restoring = Promise.resolve();
 
-/**
- * At page start (chat/pending-sends.ts startChatOutbox): the saves a reload left are the field again – they are newer than
- * anything a PC or this device's copy holds – and go to the PC with the next connect.
- */
+/** Wait for this identity's local draft before deciding a missing chip needs recovery. */
+export function draftsReady(): Promise<void> {
+  return restoring;
+}
+
+/** The saves a reload left win over the PC or a snapshot and go to the PC with the next connect. */
 export function startDraftSaves(): void {
   if (savesStarted) return;
   savesStarted = true;
-  let last: string | undefined;
-  session.subscribe((who) => {
-    const current = pickedScope();
-    if (last === current) return;
-    const before = last; // whose drafts these are; undefined until a PC said who this is
-    last = who ? current : undefined;
-    for (const [id, entry] of map) {
-      const save = latest.get(id);
-      if (before === undefined) {
-        if ((!save || ownSave(save)) && ownFiles(entry.peek().attachments)) continue;
-      } else if (timers.has(id) && !id.startsWith(LOCAL_PREFIX)) { // the last words before the change are kept for their own person
-        const own = saveOf(id, entry.peek(), before);
-        void withPickedLock(() => writeSave(own)).catch(() => undefined);
-      }
-      clearTimeout(timers.get(id));
-      timers.delete(id);
-      latest.delete(id);
-      untouched.add(id);
-      entry.value = { text: '', attachments: [], level: 'normal' };
-    }
-    void withPickedLock(restoreSaves).catch(() => undefined);
+  // A phone can start with a cached member and only later become an owner's device (or the other way round).
+  active.subscribe((scope) => {
+    restoring = scope.prefix ? restore(scope) : Promise.resolve();
   });
 }
 
-async function restoreSaves(): Promise<void> {
-  const kept = (await pageStorage?.values('draft:') ?? []).filter(valid);
-  // A page that ended between a Send and the clearing of its draft left both. Sharing a file or the words proves nothing:
-  // another page can hold an independent draft with the same file. So a line names the saves it took over.
-  const sent = kept.length ? await sentRevisions() : new Set<string>();
-  const wasSent = (save: DraftSave) => save.revision !== undefined && sent.has(save.revision);
+/** Changed here since the start (a save of it may be answered already): it wins over what storage held. */
+const changed = ({ map, untouched }: Fields, id: string) => map.has(id) && !untouched.has(id);
+
+async function restore(scope: Fields): Promise<void> {
+  // Replay can remove a line while this page waits for the file lock. Start reading its proof now,
+  // then merge any revisions that arrived while the reads were in flight, even across a gap in the chat list.
+  const author = localAuthor(), first = sentRevisions(author, scope.sent).catch(nothing), left = rows.left(scope);
+  await withPickedLock(async () => {
+    await first;
+    await restorePicks(scope, await left, author); // first: a chat with both shows the one with the files
+  }).catch(nothing);
+  await first;
+  await restoreRows(scope, await left, author);
+  if (active.peek() === scope && delivers(scope) && scope.latest.size && rpc.status.peek() === 'open') sendSaves();
+}
+
+function show(scope: Fields, save: DraftSave, seen = save): void {
+  scope.numbers.set(save.chatRef, save.conversationId);
+  rows.restored(scope, seen);
+  scope.latest.set(save.chatRef, save);
+  page.show(save.chatRef, { text: save.text, attachments: save.attachments, level: 'normal', secrets: save.secrets ?? [], ...(save.returnedIds?.length ? { returnedIds: save.returnedIds } : {}),
+    ...(save.lost?.length ? { notSent: `Not kept on this device: ${save.lost.join(', ')}. Please add it again.` } : {}) });
+}
+
+// A page that ended between a Send and the clearing of its draft left both. Sharing a file or the words proves nothing:
+// another page can hold an independent draft with the same file. So a line names the saves it took over (savedRevisions).
+async function restorePicks(scope: Fields, plain: readonly DraftSave[], author: string): Promise<void> {
+  const kept = (await pageStorage?.values(PICKED_DRAFT + encodeURIComponent(scope.picked) + '/') ?? []).filter((row): row is DraftSave =>
+    valid(row) && !!row.revision && row.scope === scope.picked && ownAttachments(row.attachments, row.chatRef));
+  const wasSent = kept.length ? await sentRevisions(author, scope.sent) : () => false;
   kept.sort((a, b) => Number(wasSent(a)) - Number(wasSent(b)) || Number(hasPicks(b)) - Number(hasPicks(a)) || b.at - a.at);
   for (const row of kept) {
-    if (!ownSave(row)) continue;
-    const id = row.conversationId;
-    const changed = () => map.has(id) && !untouched.has(id); // here since start (a save of it may be answered already): it wins
-    if (wasSent(row) ? changed() : !row.scope && !hasPicks(row) && (latest.get(id)?.scope || changed())) {
+    const id = row.chatRef;
+    if (!resolved(scope, id, true)) continue;
+    // Its files left the draft, and the page ended before this row did; or it is words alone, as an older version kept them here: the later words win.
+    if (plain.some((next) => next.chatRef === id && (wasBefore(row.rev, next.rev) || !hasPicks(row) && row.at < next.at))) {
       await dropSave(row);
+      void releaseChatFiles(row.attachments, undefined, id).catch(nothing);
       continue;
     }
-    if (changed()) continue;
+    if (changed(scope, id)) {
+      if (wasSent(row)) await dropSave(row);
+      else if (!hasPicks(row) && seenRevision(id, scope.picked) === undefined) { // written over while they were read: they go with the field's save
+        remember(row);
+        const now = scope.map.get(id);
+        if (now && !isBlank(now.peek()) && !scope.timers.has(id)) void persist(id, scope); // that save is through; an emptied field's comes with its Send
+      }
+      continue;
+    }
     const save = wasSent(row) ? await emptySave(row) : row;
-    for (const file of save.attachments) await pinPicked(file.fileId);
-    if (!ownSave(save) || changed()) continue;
-    latest.set(id, save);
+    for (const file of save.attachments) {
+      if (!resolved(scope, id, true)) break;
+      await pinPicked(file.fileId, id);
+    }
+    if (!resolved(scope, id, true) || changed(scope, id)) continue;
     remember(save);
-    const draft: Draft = { text: save.text, attachments: save.attachments, level: 'normal', secrets: save.secrets ?? [], ...(save.returnedIds?.length ? { returnedIds: save.returnedIds } : {}),
-      ...(save.lost?.length ? { notSent: `Not kept on this device: ${save.lost.join(', ')}. Please add it again.` } : {}) };
-    const entry = map.get(id);
-    untouched.delete(id);
-    if (entry) entry.value = { ...draft, ...(entry.peek().replyTo ? { replyTo: entry.peek().replyTo } : {}) };
-    else addDraft(id, draft);
+    show(scope, save);
   }
-  if (kept.length && rpc.status.peek() === 'open') void sender.run().catch(() => undefined);
+}
+
+async function restoreRows(scope: Fields, kept: readonly DraftSave[], author: string): Promise<void> {
+  const sent = kept.length ? await sentRevisions(author, scope.sent) : () => false;
+  if (active.peek() !== scope) return;
+  for (const row of kept) {
+    const ref = row.chatRef;
+    if (!resolved(scope, ref, true) || !ownAttachments(row.attachments, ref)) continue;
+    if (changed(scope, ref)) {
+      const now = scope.latest.get(ref);
+      if (now?.scope && wasBefore(row.rev, now.rev)) void rows.settle(scope, now, false, () => scope.latest.get(ref) !== now);
+      continue;
+    }
+    if (!sent(row)) { show(scope, row); continue; }
+    const empty = rows.saveOf(row.conversationId, ref, { text: '', attachments: [] }); // clear the PC copy too
+    inFlight.add(empty); // a reconnect must not replay a clear before storage checks for a newer row
+    show(scope, empty, row);
+    if (await rows.store(scope, empty) === 'newer') forget(scope, empty);
+    inFlight.delete(empty);
+  }
 }
 
 export function updateDraft(conversationId: string, patch: Partial<Draft>): void {
-  const entry = draftFor(conversationId);
-  untouched.delete(conversationId);
+  const scope = active.peek(), { timers } = scope;
+  const entry = draftFor(conversationId), ref = draftTarget(conversationId)?.chatRef;
+  if (ref) touch(scope, ref);
+  else if (!conversationId.startsWith(LOCAL_PREFIX)) scope.detached.add(entry);
   const current = entry.value;
   const removed = patch.attachments ? current.attachments.filter((file) =>
     isLocalFile(file.fileId) && !patch.attachments!.some((next) => next.fileId === file.fileId)) : [];
   const moved = patch.text !== undefined && !('marks' in patch) && current.marks ? { marks: shiftMarks(current.text, patch.text, current.marks) } : {};
   if (patch.text !== undefined && patch.text !== current.text) forgetRecording(conversationId);
   entry.value = { ...current, ...patch, ...moved };
-  clearTimeout(timers.get(conversationId));
-  timers.set(conversationId, setTimeout(() => persist(conversationId), SAVE_DELAY));
-  if (removed.length) {
-    void persistRestoredDraft(conversationId).then((saved) => saved ? releaseChatFiles(removed) : undefined).catch(() => undefined);
-  }
-}
-
-/** C6: the next message of this chat answers `messageId` (null: no reply). Nothing to save – it is not persisted. */
-export function setReply(conversationId: string, messageId: string | null): void {
-  const entry = draftFor(conversationId);
-  const next = { ...entry.value };
-  if (messageId) next.replyTo = messageId;
-  else delete next.replyTo;
-  entry.value = next;
+  if (!ref) return;
+  clearTimeout(timers.get(ref));
+  timers.set(ref, setTimeout(() => persist(ref, scope), SAVE_DELAY));
+  if (removed.length) void keepLocal(scope, ref).then((saved) => saved ? releaseChatFiles(removed, undefined, ref) : undefined).catch(nothing);
 }
 
 /** Writes a pending draft immediately (chat switch, window unload, before restart). */
 export function flushDraft(conversationId: string): void {
-  if (!timers.has(conversationId)) return;
-  clearTimeout(timers.get(conversationId));
-  persist(conversationId);
+  const scope = active.peek(), ref = draftTarget(conversationId)?.chatRef;
+  if (ref && scope.timers.has(ref)) void persist(ref, scope);
 }
 
-/** Android's silent restart must also preserve drafts in chats that are not on screen (including local ones). */
-export function hasRestartDraft(): boolean {
-  for (const entry of map.values()) {
-    const draft = entry.peek();
-    if (draft.text || draft.attachments.length || draft.secrets?.length || draft.replyTo || draft.level !== 'normal') return true;
-  }
-  return false;
-}
-
-/** Flushes queued saves across chats, including chats no longer open. */
+/** The page closes or restarts: flushes queued saves across chats, including chats no longer open. */
 export function flushAllDrafts(): void {
-  for (const id of [...timers.keys()]) flushDraft(id);
+  for (const scope of page.all()) for (const ref of [...scope.timers.keys()]) void persist(ref, scope);
 }
 
 export function clearDraft(conversationId: string): void {
+  const scope = active.peek(), ref = draftTarget(conversationId)?.chatRef;
   emptyDraft(conversationId);
-  persist(conversationId);
+  if (ref) void persist(ref, scope);
 }
 
-/**
- * The chat outbox holds the sent line: the saved draft is emptied – unless the field holds newer text (its own save is pending). A reply
- * picked or cancelled meanwhile replaced the empty draft but is no change of what was saved: the field's reply stays, the sent text goes.
- */
-export function clearSent(conversationId: string, empty: Draft): void {
-  const now = draftFor(conversationId).peek();
-  if (now === empty) clearDraft(conversationId);
-  else if (!timers.has(conversationId) && !now.text && !now.attachments.length && !now.secrets?.length) persist(conversationId);
+/** A delayed receipt may clear only the field that Send emptied, not another Send or another chat.
+ * Picking a reply in that field doesn't change the saved part. */
+export function emptyForSend(conversationId: string): () => void {
+  const scope = active.peek(), ref = draftTarget(conversationId)?.chatRef;
+  const field = draftFor(conversationId);
+  emptyDraft(conversationId);
+  if (!ref) return nothing;
+  const revision = scope.revisions.get(ref);
+  return () => {
+    if (scope.revisions.get(ref) === revision && isBlank(field.peek())) void persist(ref, scope);
+  };
 }
-
-/** Nothing in it to send: no words, files or secrets (a picked reply or level alone is nothing). */
-export const isBlank = (draft: Draft): boolean => !draft.text.trim() && !draft.attachments.length && !draft.secrets?.length;
 
 /** Empties the field now (a Send: the chat outbox holds the line); the saved draft stays until clearDraft. */
 export function emptyDraft(conversationId: string): Draft {
-  untouched.delete(conversationId);
+  const scope = active.peek(), ref = draftTarget(conversationId)?.chatRef;
   const empty: Draft = { text: '', attachments: [], level: 'normal' };
+  if (ref) {
+    touch(scope, ref);
+    clearTimeout(scope.timers.get(ref));
+    scope.timers.delete(ref);
+  }
   draftFor(conversationId).value = empty;
-  clearTimeout(timers.get(conversationId));
-  timers.delete(conversationId);
   return empty;
 }
 

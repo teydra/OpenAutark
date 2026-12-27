@@ -705,6 +705,7 @@ final class TodoButton {
             if (audio != null) audio.unregisterAudioRecordingCallback(recordings);
             if (modeOver != null) modeOver.run();
             main.removeCallbacks(wakeCheck); stopWake(); letSleep(); wakeAlarm.close(); wakeSense.on(false);
+            wakeRest.ends(SystemClock.elapsedRealtime(), SystemClock.uptimeMillis(), "the service went off"); // else the log keeps a rest without an end
             stopAudio(true); main.removeCallbacks(recover); main.removeCallbacks(later); main.removeCallbacks(outboxRound); main.removeCallbacks(draftRound); main.removeCallbacks(rested); main.removeCallbacks(awakeCheck); dropDictation(); endStopWord(); dropHold(); remove();
         });
     }
@@ -4267,6 +4268,7 @@ final class TodoButton {
         else if (calling || wakeTake || micBusy()) wakeRest.activity(seen);
         boolean left = state.may() && !interactive;
         if (left && !proving && wakeRest.rests(seen, SystemClock.uptimeMillis())) state = WakeWhen.RESTS;
+        if (!left) wakeRest.ends(seen, SystemClock.uptimeMillis(), "no rest is due any more");
         wakeSense.on(left && state != WakeWhen.RESTS);
         // the switch off, a new screen-on or Autark coming to the front start the pause anew: it tries at once
         if (wakeSeenDark && !dark) wakePace.free();

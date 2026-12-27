@@ -27,7 +27,7 @@ const STAFF: UserEntry = { n: 3, kind: 'human', name: 'Ben', role: 'member', ref
 const DEVICES = { 1: ['dev_pc1', 'dev_phone1'], 2: ['dev_pc2', 'dev_phone2'] };
 
 /** The PC of user `user`, with each CEO's own 1:1 with Ava. */
-function setup(t: TestContext, user: 1 | 2 | 3, users: UserEntry[] = [FIRST, SECOND, STAFF]) {
+function setup(t: TestContext, user: 1 | 2 | 3, users: UserEntry[] = [{ ...FIRST, name: 'Sam' }, SECOND, STAFF]) {
   const h = harness();
   const names: Record<string, string> = { human: 'Sam', [LENA]: 'Lena', [BEN]: 'Ben' };
   for (const [id, scopes] of [[LENA, '{"spaces":"all","role":"ceo"}'], [BEN, '{"spaces":"all"}']] as const) {
@@ -122,6 +122,35 @@ for (const user of [1, 2] as const) {
     }
   });
 
+  test(`on PC ${user}, a local CEO named in a group invitation needs a seat, including a shared one`, async (t) => {
+    const name = user === 1 ? 'Sam' : 'Lena';
+    const h = setup(t, user);
+    const without = h.chats.create({ agentIds: [AVA, CLEO], humans: false, people: [BEN], createdBy: AVA }).id;
+    const invite = async (callId: string, conversationId: string) => {
+      h.hub.open({ callId, conversationId, lead: AVA, agents: [{ id: AVA, name: 'Ava' }] });
+      return (await h.invite({ call: callId, people: [name] })).result;
+    };
+    const absent = await invite('call_w', without);
+    assert.deepEqual([absent?.ringing, absent?.refused.length, h.asked.length], [[], 1, 0]);
+    const topic = h.chats.create({ agentIds: [AVA], createdBy: AVA, title: 'Plans', settings: { ownOf: user === 1 ? LENA : 'human' } }).id;
+    h.chats.setMembers(topic, { add: [CLEO] }, AVA);
+    const marked = await invite('call_t', topic);
+    assert.deepEqual([marked?.ringing, marked?.refused.length, h.asked.length], [[], 1, 0]);
+    assert.deepEqual((await invite('call_g', h.group))?.refused, []);
+    h.rungOnly(user, name);
+  });
+
+  test(`on PC ${user}, a call rings the other CEO after a topic grows into a group with both`, async (t) => {
+    const h = setup(t, user);
+    const topic = h.chats.create({ agentIds: [AVA], createdBy: AVA, title: 'Plans', settings: { ownOf: 'human' } }).id;
+    h.chats.setMembers(topic, { add: [CLEO, LENA] }, AVA);
+    h.hub.open({ callId: 'call_t', conversationId: topic, lead: AVA, agents: [{ id: AVA, name: 'Ava' }] });
+    const { result } = await h.invite({ call: 'call_t', people: [other === 1 ? 'Sam' : 'Lena'] });
+    assert.deepEqual(result?.refused, []);
+    assert.deepEqual([h.rung()?.chat, h.rung()?.user], [topic, other]);
+    h.rungOnly(other);
+  });
+
   test(`on the PC of CEO ${user}, call.invite rings "human" by the chat the call runs in`, async (t) => {
     const h = setup(t, user);
     const call = (callId: string, conversationId: string) => h.hub.open({ callId, conversationId, lead: AVA, agents: [{ id: AVA, name: 'Ava' }] });
@@ -187,6 +216,40 @@ test('the second CEO named by record or name is rung in her own chat, not in a s
     assert.deepEqual((await h.invite({ call: 'call_t', people: [to] })).result?.refused, [], to);
     assert.deepEqual([h.rung()?.chat, h.rung()?.user], [h.own[2], 2]);
     h.rungOnly(2, to);
+  }
+});
+
+test('on the second PC either CEO can be rung and invited by name from the other chat', async (t) => {
+  for (const [to, user, other] of [['Sam', 1, 2], ['Lena', 2, 1]] as const) {
+    const h = setup(t, 2);
+    assert.equal((await h.call({ to }, h.own[other])).result?.chatId, h.own[user]);
+    assert.deepEqual(h.rung()?.devices, DEVICES[user]);
+    h.clock.advance(60_000);
+    h.hub.open({ callId: 'call_t', conversationId: h.own[user], lead: AVA, agents: [{ id: AVA, name: 'Ava' }] });
+    assert.deepEqual((await h.invite({ call: 'call_t', people: [to] }, h.own[other])).result?.refused, []);
+    h.rungOnly(user, to);
+  }
+});
+
+test('either PC rings the other CEO by name in a group that explicitly includes both', async (t) => {
+  for (const [user, other, name] of [[2, 1, 'Sam'], [1, 2, 'Lena']] as const) {
+    const h = setup(t, user);
+    const group = h.chats.create({ agentIds: [AVA], humans: true, people: [LENA], createdBy: AVA }).id;
+    h.hub.open({ callId: 'call_g', conversationId: group, lead: AVA, agents: [{ id: AVA, name: 'Ava' }] });
+    const { result } = await h.invite({ call: 'call_g', people: [name] }, h.own[user]);
+    assert.deepEqual(result?.refused, []);
+    assert.deepEqual([h.rung()?.chat, h.rung()?.user], [group, other]);
+    h.rungOnly(other, name);
+  }
+});
+
+test('a group without the first CEO or with only a shared human row does not identify him', async (t) => {
+  const h = setup(t, 2);
+  const without = h.chats.create({ agentIds: [AVA, CLEO], humans: false, people: [LENA], createdBy: AVA }).id;
+  for (const [callId, conversationId] of [['call_g', h.group], ['call_w', without]] as const) {
+    h.hub.open({ callId, conversationId, lead: AVA, agents: [{ id: AVA, name: 'Ava' }] });
+    const { result } = await h.invite({ call: callId, people: ['Sam'] });
+    assert.deepEqual([result?.ringing, result?.refused.length, h.asked.length], [[], 1, 0]);
   }
 });
 

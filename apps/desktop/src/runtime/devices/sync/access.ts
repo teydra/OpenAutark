@@ -17,6 +17,7 @@
 // the device that holds it. The users and devices lists are the one place in company terms on every device.
 // A plugin runs on one person's PCs: what comes from another person's device names whose plugin an author is (employee.ts
 // theirPlugins), so the same name here is no claim to it; between a person's own devices the id goes as it is.
+// An order for a plugin and a PC's report about its plugins go by their own rules, the same on both sides (plugins/orders/rules.ts).
 // On a member's PC the first meeting of the person's own company stays apart from the company's, both ways (own-room.ts).
 // Owns: these rules. Never: versions, sending, or writing a row (pull.ts and the kinds).
 
@@ -40,6 +41,7 @@ import { stillOn, stillWaits } from './hangs.ts';
 import { aboutOwnRoom, fromBefore, otherRoom, withRoom } from './own-room.ts';
 import { TABLE } from './tables.ts';
 import { rowKeptTo } from '../../accounts/only-me.ts';
+import { rowPasses } from '../../plugins/orders/rules.ts';
 import { changingHands, stillAway } from './plan-person.ts';
 import { planBack } from './plan-owner.ts';
 import { planShared } from './plan-peers.ts';
@@ -151,6 +153,8 @@ function ownerOf(s: RuntimeServices, id: string, user: UserEntry | undefined): b
 export function mayHave(s: RuntimeServices, wire: Pick<Wire, 'k' | 'id' | 's'> & Partial<Pick<Wire, 'by' | 'at'>>, self: Self, to: Peer): boolean {
   if (wire.k === 'users' || wire.k === 'devices') return true;
   if (wire.k === ASSIGNED) return ceo(self.user) && (ceo(to.user) || !isRights(wire.id)); // nobody takes it from a member (taken); rights stay with CEO users
+  const plugins = rowPasses(wire.k, wire.id, self, to, s.numbers);
+  if (plugins !== undefined) return plugins === 'yes';
   if (wire.k === 'area') return Boolean(areaKey(wire.id, self, to));
   const other = beside(s, wire, self, to);
   if (other !== undefined) return other;
@@ -185,7 +189,12 @@ function companyPeer(s: RuntimeServices, wire: Pick<Wire, 'k' | 'id' | 's'>, to:
 export function shapeOut(s: RuntimeServices, line: Wire, self: Self, to: Peer): Wire {
   const wire = same(self, to) && !ceo(self.user) ? withRoom(s.db, line) : line;
   if (!wire.s || !TABLE.has(wire.k)) return wire;
-  if (companyPcs(self, to)) return stillWaits(s, wire);
+  if (companyPcs(self, to)) {
+    // Older apps also relay a member's SQLite defaults after promotion. Only vouch for a relay
+    // after the upgrade scan: serve.ts then withholds every agent still waiting for its setup.
+    if (wire.k === 'agents' && wire.by !== self.id && new KvRepo(s.db).has('sync.feed', 'agentSetup')) return { ...wire, agentSetup: true };
+    return stillWaits(s, wire);
+  }
   if (!ceo(to.user) && !same(self, to)) {
     const shaped = asPerson(unit(wire), to.user.ref, true, to.id, (id) => s.org.instructions(id));
     return { ...wire, s: shaped.row ?? wire.s };
@@ -206,7 +215,7 @@ export function shapeOut(s: RuntimeServices, line: Wire, self: Self, to: Peer): 
  * any change made here. On a member's device 'company': a plan of the company's, where only the company's own earlier word is
  * weighed against it (employee.ts companyCounts).
  */
-export interface Taken { wire: Wire; moves: StatusMove[]; scoped: boolean; person?: string; back?: 'gone' | 'theirs' | 'stays' | 'mine' | 'rests' | 'choice' | 'company' }
+export interface Taken { wire: Wire; moves: StatusMove[]; scoped: boolean; agentOrigin?: string; person?: string; back?: 'gone' | 'theirs' | 'stays' | 'mine' | 'rests' | 'choice' | 'company' }
 
 /** The device that made the version this device holds of the unit under its key (apply.ts asks the sync's list), if any. */
 export type HeldBy = () => string | undefined;
@@ -219,6 +228,9 @@ export function taken(s: RuntimeServices, wire: Wire, self: Self, from: Peer, he
   const moves: StatusMove[] = [];
   if (wire.k === 'users' || wire.k === 'devices') return entryTaken(s, wire, self, from, heldBy, own) ? { wire, moves, scoped: false } : undefined;
   if (wire.k === ASSIGNED) return ceo(from.user) && !ofAbsent(s, wire, from) && !notTheirs(s, wire, from, own) ? { wire, moves, scoped: false } : undefined; // whose a device is and who is a CEO: a CEO user's word only
+  const plugins = rowPasses(wire.k, wire.id, from, self, s.numbers);
+  if (plugins === 'later') throw new Error('whom or which PC that plugin row names is not here yet');
+  if (plugins !== undefined) return plugins === 'yes' ? { wire, moves, scoped: false } : undefined;
   if (wire.k === 'area') {
     const row = areaIn(s, wire, self, from);
     return row && { wire: row, moves, scoped: false };
@@ -233,7 +245,10 @@ export function taken(s: RuntimeServices, wire: Wire, self: Self, from: Peer, he
   const back = plan && { back: plan };
   if (same(self, from)) {
     if (!ceo(self.user) && otherRoom(s.db, wire, self.id)) return undefined; // my other device holds the other first meeting
-    if (wire.o && wire.o !== self.id && ORIGIN_KINDS.has(wire.k)) markOrigin(s.db, unit(wire), wire.o, s.clock.now()); // from my other device, with the company it came from
+    if (wire.o && wire.o !== self.id && ORIGIN_KINDS.has(wire.k)) {
+      if (wire.k === 'agents') return { wire, moves, scoped: false, agentOrigin: wire.o };
+      markOrigin(s.db, unit(wire), wire.o, s.clock.now()); // from my other device, with the company it came from
+    }
     if (!ceo(self.user)) return { wire, moves, scoped: false, ...back };
   } else if (ceo(from.user) && wire.s) wire = { ...wire, s: theirPlugins(unit(wire), from.user.ref, self.user.ref).row! };
   const maker = wire.k === 'tasks' ? userOf(s, wire.by) : undefined;
@@ -247,6 +262,8 @@ export function taken(s: RuntimeServices, wire: Wire, self: Self, from: Peer, he
     // What they took back stays as they have it: no change made there meanwhile brings it back or opens it, and its removal,
     // back from there, takes a private one from none of their PCs (those tell each other).
     if (wire.k === 'tasks' && ((!wire.s && maker?.n === self.user.n) || (heldBack(s, wire.id) && wentThere(s, wire, self, companyPeer(s, wire, from))))) return undefined;
+    // For agents remember the source only when the version wins (apply.ts).
+    if (wire.k === 'agents') return { wire, moves, scoped: true, agentOrigin: from.id };
     const shared = wire.k === 'accounts';
     if (!shared || wire.s) markOrigin(s.db, unit(wire), from.id, s.clock.now()); // a plan taken back stays the company's until it is gone here (employee.ts followed)
     return { ...(shared ? { back: 'company' as const } : {}), wire: stillOn(s, wire, (id) => madeOnPcOf(s, id, self.user) || !new KvRepo(s.db).has('sync.origin', `tasks/${id}`)), moves, scoped: true };

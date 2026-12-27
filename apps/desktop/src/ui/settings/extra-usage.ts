@@ -42,13 +42,16 @@ export function extraUsageView(account: Pick<Account, 'auth' | 'provider' | 'pla
 type Cli = DetectionReport['clis'][number];
 
 /** One offered plan login: the row's name and its one quiet line. */
-export function foundText(found: FoundLogin, cli?: Pick<Cli, 'method'>): { label: string; hint: string } {
+export function foundText(found: FoundLogin, cli?: Pick<Cli, 'method'>, canShare = false): { label: string; hint: string } {
   const name = PROVIDER_NAMES[found.provider] ?? found.provider;
   const account = found.email ?? (found.where === 'this-pc' ? cli?.method : undefined);
   const device = found.device ?? 'another PC';
   const source = found.where === 'other-device' ? `${found.cli ? 'CLI' : found.company ?? 'Autark'} on ${device}`
     : found.where === 'this-pc' ? 'CLI on this PC' : found.company ?? 'Autark on this PC';
-  const now = [source, ...(found.off ? [`Off: turn ${device} on to use it`] : []), ...(found.declined ? ['Not used here'] : [])];
+  const now = found.providerSignIn
+    ? ['My ID', device, 'Sign in here with the same account.' + (canShare ? ' To share it, choose “Everyone” under My plans.' : '')]
+    : [source, ...(found.off ? [`Off: turn ${device} on to use it`] : [])];
+  if (found.declined) now.push('Not used here');
   return {
     label: account ? name + ' · ' + account : name,
     hint: now.join(' · '),
