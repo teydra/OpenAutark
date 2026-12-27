@@ -729,6 +729,9 @@ final class NativePort {
                     posted.accept(syncGeneration, listener.inFront());
                 });
             }
+            @Override public void pcRemoved(String deviceId) {
+                sendText(mine, Json.write(Json.map("t", "pc.removed", "deviceId", deviceId)));
+            }
             @Override public void state(boolean up, String pc) {
                 main.post(() -> { if (port == mine) { ridden = up ? pc : null; shareWait.link(up); } }); // before the page hears it, and so before its voice ends over it
                 sendText(mine, Json.write(pc == null ? Json.map("t", "link.state", "up", up, "syncReady", true) : Json.map("t", "link.state", "up", up, "syncReady", true, "pc", pc)));

@@ -399,6 +399,13 @@ public final class PhoneConnection {
             if (next == null || (next.company == before.company && before.pcsJson().equals(next.pcsJson()))) return null;
             paired = next;
         }
+        // A live voice does not use the channel. A PC taken off the list ends it too, even with another PC still up.
+        if (!stopped && before.company == next.company) {
+            for (Pc old : before.pcs) {
+                if (!old.deviceId.isEmpty() && next.pcs.stream().noneMatch(pc -> old.fingerprint.equals(pc.fingerprint)))
+                    pageLink.pcRemoved(old.deviceId);
+            }
+        }
         if (!PhonePairing.samePins(before.pcs, next.pcs) || next.company != before.company) endLink(); // new pins, or a new certificate (it registers with protocol 2 then): register again
         nudge();
         return next;
