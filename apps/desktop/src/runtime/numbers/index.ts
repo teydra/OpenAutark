@@ -187,7 +187,7 @@ export function createNumbers(deps: NumbersDeps): Numbers {
     setCommOnly(n, on) { if (writeCommOnly(db, n, on)) announce('devices', n); },
     setSecurity(n, security, at) { if (writeSecurity(db, n, security, at)) announce('devices', n); },
     put(input) {
-      put(db, input, announce, (ids) => {
+      return put(db, input, announce, (ids) => {
         if (ids.length) moveFolders(roots, ids, deps.log);
         tellMoved(db, ids);
       });

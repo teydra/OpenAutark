@@ -233,6 +233,48 @@ for (const list of ['devices', 'users'] as const) {
   });
 }
 
+for (const earlier of [true, false]) {
+  test(`a number left by ${earlier ? 'an earlier pairing' : 'a browser known by its row id'} takes another PC's device`, async () => {
+    const net: Net = new Map();
+    const here = pc(net, STANS);
+    const second = pc(net, SECOND);
+    const lena = pc(net, LENAS);
+    for (const from of [SECOND, LENAS]) await here.pull(from, true);
+    const mine = earlier ? entry(9, STAN, 'first', { kind: 'phone', removedAt: 110 }) : entry(9, STAN, 'browser', { kind: 'web', key: '' });
+    await here.say({ device: mine }, { device: { ...mine, name: 'Renamed' } });
+    if (earlier) await here.say({ device: entry(11, STAN, 'again', { kind: 'phone', key: mine.key }) });
+    const current = here.core.feed.get('devices', '11');
+    await second.say({ device: { ...mine, n: 10 } });
+    await lena.say({ device: entry(9, LENA, 'theirs', { kind: 'phone' }) });
+    assert.ok(here.core.feed.get('devices', '9')!.l > lena.core.feed.get('devices', '9')!.l);
+    assert.deepEqual(await here.pull(SECOND), []);
+    assert.deepEqual([9, 10].map((n) => here.numbers.device(n)?.ref), [undefined, mine.ref]);
+    if (earlier) {
+      assert.equal(here.numbers.deviceByKey(mine.key)?.n, 11);
+      assert.deepEqual(here.core.feed.get('devices', '11'), current);
+    }
+    assert.equal(here.core.feed.get('devices', '9'), undefined, 'the former entry no longer speaks for 9');
+    assert.deepEqual([await here.pull(LENAS), here.numbers.device(9)?.ref], [[], 'theirs']);
+  });
+}
+
+test('reconnecting to the PC that lists a missing device restores it after an older version left a line at an empty number', async () => {
+  const net: Net = new Map();
+  const here = pc(net, STANS);
+  const lena = pc(net, LENAS);
+  await here.pull(LENAS, true);
+  const browser = entry(9, STAN, 'browser', { kind: 'web', key: '' });
+  await here.say({ device: browser }, { device: { ...browser, name: 'Renamed' } });
+  const stale = here.core.feed.get('devices', '9')!;
+  await here.say({ device: { ...browser, n: 10 } });
+  here.core.feed.put('devices', '9', stale); // as left by 0.3.76
+  await lena.say({ device: entry(9, LENA, 'theirs', { kind: 'phone' }) });
+  await here.pull(LENAS);
+  assert.equal(here.numbers.device(9), undefined, 'the old line beat the new device on the open link');
+  await here.pull(LENAS, true);
+  assert.deepEqual([9, 10].map((n) => here.numbers.device(n)?.ref), ['theirs', 'browser']);
+});
+
 for (const pageSize of [1, 100]) {
   test(`a new phone comes before the line that frees its number (page size ${pageSize})`, async () => {
     const net: Net = new Map();

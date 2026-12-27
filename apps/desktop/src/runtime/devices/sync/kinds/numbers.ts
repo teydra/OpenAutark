@@ -57,8 +57,8 @@ export function numberKinds(s: RuntimeServices, numbers: Numbers): Kind[] {
     write: (key, state) => {
       const entry = userOf(key, state);
       const here = numbers.userOf(entry.ref);
-      numbers.put({ list: 'users', entry: here ? { ...entry, role: here.role } : entry });
-      left(users, here?.n);
+      const was = numbers.put({ list: 'users', entry: here ? { ...entry, role: here.role } : entry });
+      left(users, was);
     },
     drop: () => {}, // a user is never deleted: its status says removed
     emit: () => {}, // the island announces its own change (numbers.changed)
@@ -100,9 +100,8 @@ export function numberKinds(s: RuntimeServices, numbers: Numbers): Kind[] {
       const own = here !== undefined && here.n === numbers.self()?.device;
       const kept = held !== undefined && (entry.security === undefined ? own : (!fromCeo || at < heldAt) && !sameSecurity(entry.security, held));
       const securityAt = ceoHere ? Math.max(at, heldAt) : 0;
-      const was = numbers.deviceByKey(entry.key)?.n;
       const before = listedDevice(numbers, entry.key);
-      numbers.put({ list: 'devices', entry: { ...entry, ...(here ? { user: here.user } : {}), ...(kept ? { security: held } : {}), ...(securityAt ? { securityAt } : {}) } });
+      const was = numbers.put({ list: 'devices', entry: { ...entry, ...(here ? { user: here.user } : {}), ...(kept ? { security: held } : {}), ...(securityAt ? { securityAt } : {}) } });
       left(devices, was);
       const after = listedDevice(numbers, entry.key); // held or not (company/rules.ts): the announcement above can hold it before it is noted
       if (cameNow(after, before)) noteBrought(s.db, numbers, entry.key, [ctx.from.device.key], now); // who brought it, and when (company/heard.ts)

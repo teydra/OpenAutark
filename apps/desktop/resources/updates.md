@@ -9,6 +9,7 @@ one after it names what came since its last beta, for who skips the betas reads 
 ## 0.3.77-beta.1
 
 - A device may be on hold right after the update. Update the other PCs first. If it stays on hold, open Settings › Devices and choose Keep if you recognise it, or Remove if you don’t.
+- When two PCs gave different devices the same number, one device could be missing on one PC. Update both PCs and compare Settings › Devices. If a device is missing, keep the PC that lists it online and restart Autark on the other PC. Check the list again after the PCs reconnect.
 
 ## 0.3.76
 - If a confirmation on your phone needs another tap, the request stays open. You can also confirm on your PC. Update both the phone and the PC. Nothing to repair.

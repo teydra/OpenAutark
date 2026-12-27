@@ -126,9 +126,10 @@ export interface Numbers {
    * (the sync keeps its version in its own unit index) – the island keeps its next free number above it and announces it
    * like its own change. A local change of either list is announced on the bus as 'numbers.changed' (the sync stamps it).
    * P4 (lists.ts): a local entry that held the number moves to the next free one, an entry known here under another number
-   * takes the arriving one, and the stamps of a moved user or PC are rewritten – one transaction.
+   * takes the arriving one, and the stamps of a moved user or PC are rewritten – one transaction. Returns the number the
+   * arriving entry left, if any. For a phone this belongs to the pairing that moved, not necessarily the latest one.
    */
-  put(entry: { list: 'users'; entry: UserEntry } | { list: 'devices'; entry: DeviceEntry }): void;
+  put(entry: { list: 'users'; entry: UserEntry } | { list: 'devices'; entry: DeviceEntry }): number | undefined;
   /**
    * The devices this PC holds for now, by key (company/heard.ts restoreHolds), all of them each time: they keep their row and
    * number and are not removed, but have no say, no link and no place in `devices()` until they are let go. Each one whose
