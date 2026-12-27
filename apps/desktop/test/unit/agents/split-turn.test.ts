@@ -332,6 +332,31 @@ test('a fork part that hid an item, worked on another engine and comes back has 
   assert.match(JSON.stringify(back.input), /The middle section runs 38 seconds now\./, 'with what it did on the other engine');
 });
 
+for (const failedFirst of [false, true]) {
+  test(`a native fork replaces an inherited catalogue even when empty (failed first read: ${failedFirst})`, async () => {
+    const h = setup({ sessions: true, fork: true });
+    h.state.sameRef = true;
+    const parent = { agentId: h.agentId, conversationId: h.chat.id, engine: 'claude' as const };
+    new SessionStore(h.s.db).save({ ...parent, accountId: 'acc_api', ref: 'parent_sess', generation: 1, cursorSeq: 0, contextTokens: 1000, updatedAt: 0 });
+    let failed = failedFirst;
+    const { context } = h.s;
+    const prompt: typeof context.prompt = (input) => ({
+      ...context.prompt(input), sections: failed ? [{ name: 'skills', text: '', failed: true }] : [],
+    });
+    Object.assign(h.s, { context: Object.create(context, { prompt: { value: prompt } }) });
+    const once = async () => {
+      await h.runSplit('run_fork_' + h.inputs.length, h.splitTurn({ context: 'fork' }));
+      const turn = h.inputs.at(-1)!;
+      assert.equal(turn.session?.ref, 'fork_1');
+      return turn.system.live!.own;
+    };
+    if (failed) assert.doesNotMatch(await once(), /No skills are available/);
+    failed = false;
+    assert.match(await once(), /No skills are available/);
+    assert.doesNotMatch(await once(), /No skills are available/);
+  });
+}
+
 test('a native fork hears what changed in the standing text since its parent\'s session began: it replays that prompt', async () => {
   const h = setup({ sessions: true, fork: true });
   const parent = { agentId: h.agentId, conversationId: h.chat.id, engine: 'claude' as const };

@@ -17,7 +17,7 @@ import type { ModeInfo } from '../../shared/model/knowledge.ts';
 import type { RouteDecision } from '../../shared/model/providers.ts';
 import '../contracts/people.ts';
 import type { PromptTemplates } from './templates.ts';
-import { coreInstructions, mainSkillsLine } from '../agent-core/prompt.ts';
+import { coreInstructions } from '../agent-core/prompt.ts';
 import { kindOf } from '../../shared/model/agent-kind.ts';
 import { withMe } from '../org/me.ts';
 import { STANDARD, standardHow, withChatTool } from '../org/standard.ts';
@@ -64,13 +64,10 @@ export function identityValues(services: RuntimeServices, agent: Agent): Record<
   };
 }
 
-const MAIN_SKILLS = /^My main skills:/m;
-
-/** "# Me": the agent's own part of its SYSTEM.md, the comments gone, and its main skills by name unless the file names them. */
+/** "# Me": the agent's own part of SYSTEM.md. The catalogue, including main skills, changes without changing this key. */
 function meSection(services: RuntimeServices, templates: PromptTemplates, agent: Agent, own: string): string {
   const leads = kindOf(agent, safe(() => services.org.list(), [] as Agent[])) === 'manager';
-  const text = withMe(templates, own, { name: agent.name, role: agent.role ?? '', leads });
-  return [text, MAIN_SKILLS.test(text) ? '' : mainSkillsLine(services, agent)].filter(Boolean).join('\n');
+  return withMe(templates, own, { name: agent.name, role: agent.role ?? '', leads });
 }
 
 /**

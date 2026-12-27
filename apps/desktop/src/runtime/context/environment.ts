@@ -1,9 +1,13 @@
 // "# Where I am" (live, prompt-volatile.ts): this device, this company and the others here, the devices by kind, the people
 // and agents, the folders, what a person sets in the app, what needs a look, and the security mode's line
 // (security/agreements.ts). Facts only, each once, in the first person: how a tool is used stands at the tool.
-// Two sections, so that a change of free memory or disk brings back its own paragraph and not the whole area:
+// Three sections. A change of free memory or disk brings back its own paragraph and not the whole area, and what can hold
+// words others wrote stands apart from what is Autark's own (agents/volatile-delta.ts OWN_SECTIONS: that part goes to the
+// model as a system message, so a line in it speaks with the app's voice):
 // - whereSection: the device with its state, the company, the other companies on this PC;
-// - aroundSection: everything else.
+// - aroundSection: how ids work, settings and the security mode – no labels or other free text;
+// - companySection ("# Who and what is here"): people and agents with the roles written for them, the first problem with the
+//   reason a provider gave, devices, folders, sign-ins and the connected apps by the names they came with.
 // A source that fails or is not wired leaves its line out.
 // Owns: these lines, their wording and caps. Never: e-mails, CLI homes, tokens or secret ids, or how to use a tool.
 
@@ -117,23 +121,30 @@ export interface AroundInput {
   split?: boolean;
 }
 
-/** The rest of "# Where I am", one line per subject. */
-export function aroundSection(services: RuntimeServices, input: AroundInput): string {
-  const { agent, mode } = input;
-  const offered = mode ? offeredTools(services, agent, mode) : new Set<string>();
+/** The rest of "# Where I am", one line per subject: nothing here quotes a text somebody else wrote. */
+export function aroundSection(services: RuntimeServices, input: AroundInput, selected: string[] = []): string {
+  const { agent } = input;
   const security = safe(() => securityOf(services.settings.get()), securityOf(undefined));
   const full = !input.split && safe(() => inFullAutark(services, agent.id), false);
   return [
-    safe(() => devicesLine(services), ''),
-    safe(() => peopleLine(services, agent), ''),
     safe(() => numbersLine(services, agent), ''),
-    safe(() => foldersLine(services, agent), ''),
     `Whatever a person sets in the app is a file in the data folder, which I can read ${security.mode === 'trust' ? 'and change there as well' : 'there as well'}.`,
-    safe(() => problemLine(services), ''),
-    signInLine(services, offered),
-    appsLine(services, agent, offered),
-    securityLine({ security, full }),
+    securityLine({ security, full }, selected),
   ].filter(Boolean).join('\n');
+}
+
+/** "# Who and what is here": people and agents, what needs a look, the connected apps; '' when there is none of it. */
+export function companySection(services: RuntimeServices, { agent, mode }: Omit<AroundInput, 'split'>): string {
+  const offered = mode ? offeredTools(services, agent, mode) : new Set<string>();
+  const lines = [
+    safe(() => peopleLine(services, agent), ''),
+    safe(() => devicesLine(services), ''),
+    safe(() => foldersLine(services, agent), ''),
+    signInLine(services, offered),
+    safe(() => problemLine(services), ''),
+    appsLine(services, agent, offered),
+  ].filter(Boolean);
+  return lines.length ? ['# Who and what is here', ...lines].join('\n') : '';
 }
 
 const PHONE_USE: Readonly<Record<NonNullable<LinkedPhone['use']>, string>> = { on: 'phone use on', off: 'phone use off', away: 'not connected' };

@@ -1041,10 +1041,11 @@ rewords every scheduled message – an agent's too, still posted under its name 
 ### 5.1 The prompt and the context
 
 * **Order of the system prompt** (owner 19.12.2026, `context/prompt-stable.ts`): what Autark is (`identity.md`, no name in it),
-  the agent's SYSTEM.md ("# Me", its main skills below it), "# How I work" (six shipped areas), "# What we settled here" (the
+  the agent's SYSTEM.md ("# Me"), "# How I work" (six shipped areas), "# What we settled here" (the
   company page with `profile.notes` and whatever was written in the older places, only when something stands there). Then the
-  live part (`context/prompt-volatile.ts`): "# My notes" (pinned), "# Where I am" (PC, company, devices, people, folders, the
-  security mode's line), "# Models", "Now: …", the app's lists (chats, team, quests, calendar, the turn's own work) and the
+  live part (`context/prompt-volatile.ts`): "# My notes" (pinned), "# My skills" (including main skills), "# Where I am"
+  (PC, company, identifiers, security mode), "# Who and what is here" (people, devices, folders, sign-ins, connected apps),
+  "# Models", "Now: …", the app's lists (chats, team, quests, calendar, the turn's own work) and the
   publishing line. Each fact stands once; how a tool works stands at the tool.
 * **Prompts** (`resources/prompts`): `identity` (the opening), `work` and `work-*` (the areas of "# How I work"), `models` (the
   thought above the model table), `after-compaction`, `system` (a hire's SYSTEM.md, §5), `company-how` (empty: the company's
@@ -1092,9 +1093,12 @@ rewords every scheduled message – an agent's too, still posted under its name 
   the named sections identity, me, how and company-page; the tools beyond a turn's offer are named by tools.find's
   description. Model, device, time and language are live or not said at all.
   A Codex helper thread's note (`engines/codex/helper-thread.ts` `HELPER_NOTE`) says the same without naming a file or a tool.
-* **Volatile section** (`context/prompt-volatile.ts`): "# My notes" (pinned), "# Where I am" in two sections so that a changed
-  memory or disk figure resends only the first (`environment.ts` `whereSection`: the PC worked on and the companies on it;
-  `aroundSection`: devices by kind, people and agents, folders, sign-ins, the security mode's line), "# Models"
+* **Volatile section** (`context/prompt-volatile.ts`): "# My notes" (pinned), "# My skills" (the catalogue, not the
+  instructions). Moving the generated main skill names out of "# Me" can renew an old session once on upgrade; subsequent
+  edits replace the catalogue without renewing it. Legacy skills templates point here rather than copying the list.
+  "# Where I am" splits into `whereSection` (the PC and companies) and `aroundSection` (identifiers and security rules).
+  Selected folders, domains and apps stay apart as quoted data. "# Who and what is here" (`companySection`: people and agents,
+  devices, folders, sign-ins, what needs a look, connected apps), "# Models"
   (`setup-facts.ts modelsTable`; "–" where nothing is measured; 2.1.100: behind a name what the model takes on the route its turn runs, where
   that is not the usual text and images – "hears audio", "text only", `models/hears.ts inputsTag`; `models.list` says the same), "Now: …",
   working nearby (`work-presence/*`: who else touches the same files), "## My chats", splits, and
@@ -1132,13 +1136,32 @@ rewords every scheduled message – an agent's too, still posted under its name 
   **Delivery: one path, the system's voice per engine** (owner 20.12.2026: the system prompt is never swapped mid-session, the
   update is a new system part at the bottom, never as if a person said it). `turn-prepare.ts` hands the news apart from the
   live block (`PromptParts.standing` → `EngineTurnInput.system.standing`); each engine sends it as far as its protocol lets it:
-  Codex as a developer message appended to the thread before the turn (`codex/engine.ts withStanding`, `thread/inject_items`,
-  app-server `ThreadInjectItemsParams`, codex-cli 0.177.4 – the cached prefix stays); Claude Code's stream-json input takes only
-  role `user` (2.1.352: "Expected message role 'user', got 'system'"; its hooks are off, `claude/lean.ts`) and ACP takes a
-  system prompt only at session/new · load · resume, prompt blocks have no role – there it is its own block
+  Codex as a developer message appended to the thread before the turn (`codex/engine.ts withDeveloper`, `thread/inject_items`,
+  app-server `ThreadInjectItemsParams`, codex-cli 0.177.4 – the cached prefix stays); Claude Code from 2.1.358 on as the system
+  message its own `UserPromptSubmit` hook makes (next point); ACP takes a system prompt only at session/new · load · resume,
+  prompt blocks have no role – there, and with an older Claude Code, it is its own block
   `<system-reminder>…</system-reminder>` (`engines/shared.ts standingText`, the tag Claude Code uses for its own notes) before
   the live block; the ACP system prompt says whose block that is. Codex falls back to that block when the server refuses the item.
   The HTTP engines keep no session and never get one.
+* **Autark's own live text speaks as the system, what quotes others stays the user's** (owner 25.12.2026: "Why the user? That makes
+  no sense"). `volatileDelta` gives the live text whole and in two parts (`LiveParts`, `engines/types.ts`): `own`, the sections
+  with app instructions and structured values (`OWN_SECTIONS`: skills, around, models, now), and `quoted` for chat, work,
+  device and company labels, arbitrary model names and notes, errors, pinned text and skill bodies. The live catalogue includes
+  main and always skills. Its names and page ids use a restricted alphabet; imported descriptions are capped, escaped, quoted
+  data to help choose a skill, not commands. This formatting is not a guarantee of how a model interprets them. The updated
+  list replaces the old one (explicitly empty on last removal), outside the stable key. The full text loads on demand; short
+  always-skill bodies still appear with notes. Claude Code (`claude/live-hook.ts`): its stdin takes only role `user`, but the text a
+  `UserPromptSubmit` hook of the host gives becomes a `system` message right behind the user message – at most 10,000 characters
+  per callback, so a long text goes in pieces of whole sections, each a `<live>` block of its own (the program writes its own words
+  before each, which would else stand in the middle of the models' table). The first turn after an app start does not know the
+  version yet and sends the one block in the input; a version that never asks for the text (`liveMissed`) gets it there from then on, and the next turn sends
+  every section again. A missed hook or interrupted delivery keeps removal titles and reasserts the standing text if needed.
+  Claude Code itself puts it into the user message for models without the role (Sonnet 4.6, Haiku 4.5). Without the actual
+  provider request, Context shows only the hook replies Autark wrote, after the input; it cannot tell the provider role.
+  Codex: one developer message in the thread. A lost acknowledgement or unconfirmed turn after injection leaves the
+  transcript intact but the thread ineligible for resume. The OpenAI API: a developer item before the input. ACP, the Anthropic API and the
+  compatible ones get the one `<live>` block in the user message. An own system prompt block edited every turn was measured and
+  left: it stands before the chat, so the whole chat is written to the cache again (about 14 times the cost per turn).
 * **The AI texts come from GitHub, signed** (`runtime/texts/*`, `docs/TEXT-FEED.md`; owner 19.12.2026): the branch
   `texts-feed` holds `feed.json` – the manifest of `resources/texts.json` with an Ed25519 signature over it – and one file per
   text. An app takes it only when a key built into it (`texts/feed-keys.ts`) signed it and its serial is not lower than the one

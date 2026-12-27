@@ -111,13 +111,13 @@ const RECENT_MODEL_RUNS = 512;
  * cost per task and per solved task per test, how a turn on each is paid, our note and the sources' credits (routing/model-facts.ts factsTable); ''
  * when the catalog cannot be read or nothing is connected. Recent use decides which of them stand in it (RECENT_MODEL_RUNS).
  */
-export function modelsTable(services: RuntimeServices): string {
+export function modelsTable(services: RuntimeServices, details?: string[]): string {
   return quiet(() => {
     const { autoFor } = modelAccess(services); // what Auto may pick: a key kept to images is no work model here (pool.ts)
     const out = quiet(() => defaultPolicy(services)?.avoid, undefined) ?? []; // what the company excludes is no choice for a part either
     const entries = availableEntries(services.catalog.list().filter((model) => !specialistKinds(model) && !excludes(out, model)), autoFor);
     const recent = quiet(() => new RunRepo(services.db).recentModelCounts(RECENT_MODEL_RUNS), []);
-    return factsTable(entries, recent, quiet(() => services.settings.get().routing.notes, undefined));
+    return factsTable(entries, recent, quiet(() => services.settings.get().routing.notes, undefined), details);
   }, '');
 }
 
