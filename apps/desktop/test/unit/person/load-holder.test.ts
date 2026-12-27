@@ -46,7 +46,7 @@ async function pc(t: TestContext) {
   const world = new World({ realNumbers: true });
   const companies = path.join(at.dir, '.profiles', ANNA + '.companies');
   mkdirSync(path.dirname(companies));
-  const line = { n: nonce(), list: BOTH, speaker: '' };
+  const line = { n: nonce(), list: BOTH, speaker: '', full: false };
   const opened: string[] = [];
   const calls: string[] = [];
   const answers: { method: string; result: { undo?: string } }[] = [];
@@ -93,7 +93,7 @@ async function pc(t: TestContext) {
         },
         companies: {
           nonce: () => speaks() ? line.n : undefined, older: () => [],
-          reserve: (tie: Tie) => { book.open(); return book.reserve(tie); },
+          reserve: (tie: Tie) => { book.open(); return line.full ? undefined : book.reserve(tie); },
           remember: (tie: Tie) => { book.open(); const kept = book.add(tie); book.keep(speakerKey, new Set([person])); return kept; },
           ties: (key: string) => { book.open(); return [...book.ties.values()].filter((tie) => tie.company === key); },
         },
@@ -234,6 +234,22 @@ test('the asker is removed once the place is written: the place goes too, and th
   assert.deepEqual([one.kinds(), calls.at(-1)], [['wait'], 'Two profiles.undoLoad']);
   assert.ok(two.places()[0]?.removedAt !== undefined);
   await assert.rejects(callCompany(two.dir, 'profiles.undoLoad', { ticket: given()[0]!.undo, folder: 'first' }), forbidden);
+});
+
+test('no room here for one more device: the company that runs writes no place and says how to join instead', async (t) => {
+  const { add, speak, tap, line, given } = await pc(t);
+  const [one, two] = [await add(null, 'One'), await add('company-2', 'Two')];
+  await one.start();
+  await two.start();
+  speak(one);
+  line.full = true;
+  await one.hear('load', tap(pcLoad, two.company));
+  assert.deepEqual([one.kinds(), two.places(), given()[0]!.undo], [['wait', 'no'], [], undefined]);
+  assert.equal(one.sent[1]!.body.reason, 'accept');
+  assert.ok(one.sent[1]!.body.code, 'the ordinary join stays open');
+  line.full = false;
+  await one.hear('load', tap(pcLoad, two.company));
+  assert.deepEqual([one.kinds().at(-1), two.places().length], ['loaded', 1]);
 });
 
 test('a restart of the speaking company ends its tickets; one of the company itself keeps the place', async (t) => {

@@ -34,7 +34,7 @@ function rig(t: TestContext, replies: Reply[], named = true) {
   if (named) fs.writeFileSync(profileFile(at.dir, ANNA), JSON.stringify({ id: ANNA, name: 'Anna' }));
   const app = { dataDir: dir, companies: { dir: at.dir, first: at.first } };
   const key = identity().key, me = identity();
-  const peers = ['Office PC', 'Kitchen PC'].map((name) => ({ name, key: identity().key, online: true }));
+  const peers = ['Office PC', 'Kitchen PC'].map((name) => ({ name, key: identity().key, online: true as boolean | undefined }));
   const handlers = new Map<string, Handler>();
   const on = (kind: string, handler: Handler) => { handlers.set(kind, handler); return () => { handlers.delete(kind); }; };
   const events: string[] = [], asks: Load[] = [];
@@ -165,6 +165,20 @@ test('retry an unanswered tap at the same holder first, never offer its key afte
   assert.deepEqual(events, ['first', 'second', 'closed second', 'recycled', 'first']);
   assert.ok(asks[0].device === asks[1].device && asks[1].device !== asks[2].device, 'the first ask may still have a place');
   assert.ok(asks[0].id !== asks[1].id, 'a new request even at the same holder');
+});
+
+test('a device that is off is not waited for while another has the company; alone it is asked all the same', async (t) => {
+  for (const [online, order] of [[false, ['second']], [undefined, ['second', 'first']]] as const) {
+    const { load, events, peers } = rig(t, ['busy', 'busy']);
+    peers[0].online = online;
+    assert.equal((await load() as { reason?: string }).reason, 'busy');
+    assert.deepEqual(events, order, 'an older app does not say whether it is on: it comes last');
+  }
+  const { load, events, peers, state } = rig(t, ['yes']);
+  peers[0].online = false;
+  state.offered = 1;
+  await load();
+  assert.deepEqual(events, ['first']);
 });
 
 test('if the old folder cannot be retired nothing reaches another holder', async (t) => {
