@@ -29,8 +29,8 @@ export class ConversationRepo {
   }
 
   /**
-   * The reference of the chat that began at `createdAt` under number `id`: every PC derives the same one, also when it
-   * updates later (shared/model/chat-ref.ts).
+   * A chat from before references: derive the same one as migration 159 on the other PCs.
+   * New chats carry their own reference from creation (create.ts).
    */
   refFor(id: string, createdAt: number): string {
     const ref = chatRefOf(id, createdAt);
