@@ -90,5 +90,5 @@ export function moved(position: Position, page: Page, failed: Position['retry'],
   const skipped = (Array.isArray(page.skipped) ? page.skipped : []).filter(Array.isArray).map(([kind, key]) => [String(kind), String(key)] as [string, string]);
   const retry = (asked: Position['retry']) => [...asked, ...failed, ...skipped].slice(0, 20 * pageSize);
   if (page.chats) return { ...position, chats: page.chats, others: page.chats.next ? undefined : true, retry: retry(position.retry) }; // what was asked for by key comes with the ordinary lines
-  return { ...position, others: undefined, after: page.next, epoch: page.epoch, retry: retry(position.retry.slice(pageSize)), first: position.first && page.more };
+  return { ...position, chats: position.chats?.epoch === page.epoch ? position.chats : undefined, others: undefined, after: page.next, epoch: page.epoch, retry: retry(position.retry.slice(pageSize)), first: position.first && page.more };
 }

@@ -19,7 +19,7 @@ import type { EventMap, EventName } from '../../shared/api/events.ts';
 import type { ClientScope, Topic } from '../../shared/api/protocol.ts';
 import { HUMAN_ID } from '../../shared/ids.ts';
 import type { AgentActivity, Run } from '../../shared/model/runs.ts';
-import { isRestricted } from '../../shared/model/meeting.ts';
+import { inMeeting, isRestricted } from '../../shared/model/meeting.ts';
 import { isHumanActor } from '../../shared/model/people.ts';
 import { ownChats, type OwnChats } from '../chat/own-pair.ts';
 import type { RuntimeServices } from '../contracts.ts';
@@ -98,16 +98,29 @@ export class OwnEvents {
     if (!inChat && !TELLS.has(event)) return false;
     const agentId = scope.kind === 'owner' && !showsPerson(scope) && !scope.main && !scope.desktop && scope.agentId && !isHumanActor(scope.agentId) ? scope.agentId : undefined;
     if (!agentId && !showsPerson(scope)) return false;
+    const chats = (inChat ? [topic.slice(CHAT.length)] : this.chatsOf(event, data)).filter(Boolean);
+    if (!chats.length) return false; // e.g. a calendar row of no meeting: nobody's chat to ask about
     const own = agentId ? null : this.own();
-    if (!agentId && !own) return false;
-    const chats = inChat ? [topic.slice(CHAT.length)] : this.chatsOf(event, data);
-    if (!own) return chats.some((chat) => !!chat && this.shut(agentId!, chat));
+    if (!own) return chats.some((chat) => this.shut(agentId ?? HUMAN_ID, chat));
     // The first CEO reads another's own chat by its id, and hears its ordinary notices; never a restricted meeting they are not in.
     const ordinary = event === 'notify' && !(data as EventMap['notify']).call;
     const mayRead = (inChat || ordinary) && own.me === HUMAN_ID;
     if (!chats.some((chat) => !!chat && this.other(own, chat) && (!mayRead || this.restricted(chat)))) return false;
     const call = event === 'notify' ? (data as EventMap['notify']).call : undefined;
     return !call?.devices || !ringForDevice(this.services(), scope, call);
+  }
+
+  /** A hidden meeting can still be open in a former invitee's window. Clear it by id only. */
+  withdrawn(scope: ClientScope, data: unknown): string | undefined {
+    if (!showsPerson(scope)) return undefined;
+    const own = this.own();
+    const { id } = data as { id: string };
+    const s = this.services();
+    const settings = s.chats.get(id)?.settings;
+    if (!settings || !isRestricted(settings)) return undefined;
+    const former = s.db.all<{ memberId: string }>('SELECT member_id AS memberId FROM members WHERE conversation_id = ? AND left_at IS NOT NULL', [id]);
+    const left = own ? inMeeting(own.me, settings, former) : former.some((row) => row.memberId === HUMAN_ID);
+    return left ? id : undefined;
   }
 
   private restricted(id: string): boolean {

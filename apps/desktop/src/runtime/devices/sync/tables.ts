@@ -18,7 +18,8 @@ import type { RuntimeServices } from '../../contracts.ts';
 import type { ConversationSettings } from '../../../shared/model/chat.ts';
 import type { NotesUpdated } from '../../../shared/model/notes.ts';
 import { json, type Db, type Row } from '../../db/database.ts';
-import { mayReadMessage, mayReadTask } from '../../people/access.ts';
+import { linkQuote, settleAllQuotes, settleQuotes } from '../../chat/kept-quotes.ts';
+import { isCeo, mayReadMessage, mayReadTask } from '../../people/access.ts';
 import { ConversationRepo } from '../../chat/conversation-repo.ts';
 import { writeChat } from './chat-ref.ts';
 import { MessageRepo, toMessage } from '../../chat/message-repo.ts';
@@ -157,7 +158,9 @@ const people: Table = {
   write: ({ scopes, manager_id, ...row }, { s }, existed) => {
     const known = existed ? undefined : s.numbers?.userOf(String(row.id));
     if (known && (known.role === 'ceo') !== (json<{ role?: unknown }>(String(scopes), {}).role === 'ceo') && known.ref !== HUMAN_ID) throw new Error('their role was decided anew: the row comes again with it');
+    const wasCeo = existed && isCeo(s.db, String(row.id));
     upsert(s.db, 'people', existed ? row : { ...row, scopes, manager_id });
+    if (!wasCeo && isCeo(s.db, String(row.id))) settleAllQuotes(s);
   },
   // People are revoked; F14: one who never joined is removed – here as on my other PC (row, tokens, open code; person.removed).
   // Removed there while a device was given to them apart (company/give.ts): they are in, so the row stays and goes back.
@@ -201,6 +204,7 @@ const conversations: Table = {
         [sqlValue(row.id), sqlValue(member.member_id), sqlValue(member.kind), sqlValue(member.role), sqlValue(row.id), sqlValue(member.joined_at), sqlValue(member.left_at)],
       );
     }
+    settleQuotes(s, String(row.id));
     return stays || later ? 'kept' : undefined;
   },
   drop: (id, { s }) => s.chats.remove(id),
@@ -355,15 +359,18 @@ const messages: Table = {
         msgs.moveToSeq(message.id, message.seq);
         convs.advanceReadIfCaughtUp(here.conversationId, message.authorId, message.seq);
       }
+      const linked = linkQuote(s, message, here);
       msgs.update(message);
-      return;
+      return linked ? 'kept' : undefined;
     }
     message.seq = convs.nextSeq(chat.id, Math.max(message.createdAt, chat.lastMessageAt ?? 0), { quiet: message.silent }); // a fresh seq of this PC; a silent line moves no row here either
+    const linked = linkQuote(s, message);
     msgs.insert(message);
     readWaits(s, chat.id, message.id);
     if (ctx.first) s.db.run('UPDATE members SET read_seq = ? WHERE conversation_id = ? AND read_seq = ? AND member_id <> ?', [message.seq, chat.id, message.seq - 1, ctx.marks ? HUMAN_ID : '']); // with `marks` the owner's own say what was read
     else if (message.authorKind === 'human') convs.advanceRead(chat.id, message.authorId, message.seq);
     else convs.advanceReadIfCaughtUp(chat.id, message.authorId, message.seq);
+    return linked ? 'kept' : undefined;
   },
   drop: (id, { s }) => {
     const msgs = new MessageRepo(s.db);

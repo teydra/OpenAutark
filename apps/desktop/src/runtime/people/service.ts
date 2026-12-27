@@ -35,6 +35,7 @@ import { checkPersonManager } from './manager.ts';
 import { offboard } from './offboard.ts';
 import { PeopleRepo, activePerson, cleanScopes } from './repo.ts';
 import { PersonTokens } from './tokens.ts';
+import { settleAllQuotes } from '../chat/kept-quotes.ts';
 import { giveUser } from '../numbers/index.ts';
 
 export interface PeopleDeps {
@@ -142,6 +143,7 @@ export class PeopleService {
     this.deps.db.tx(() => {
       if (next.role === 'ceo' && id !== HUMAN_ID) keepRights(this.deps.db, id, now);
       this.repo.save(next);
+      if (next.role === 'ceo' && current?.role !== 'ceo' && id !== HUMAN_ID) settleAllQuotes(this.deps);
       if (!current) giveUser(this.deps.db, id, 'human', now); // identity-sync P4: a person added is a user with the next free number
       const changed = Object.keys(input).filter((key) => key !== 'id');
       if (!current || options.audit !== false) this.repo.audit(id, now, by, current ? 'updated' : 'created', { fields: changed });

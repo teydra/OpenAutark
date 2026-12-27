@@ -29,6 +29,7 @@ import { parseArgs } from '../../../src/runtime/wf-cli/args.ts';
 import { callPipe, loud, pipeOptions } from '../../../src/runtime/wf-cli/call-pipe.ts';
 import type { Ctx } from '../../../src/runtime/wf-cli/commands.ts';
 import { agent, harness } from '../chat/harness.ts';
+import { FakeNumbers, OWNER as FIRST } from '../devices/sync-net.ts';
 import { fakeConnect, pcm } from './fake-socket.ts';
 import { VOICE, fakeSession, liveSetup } from './live-fixture.ts';
 
@@ -385,6 +386,37 @@ test('an agent that attaches is never the person, whatever it writes; its line i
     assert.equal(await heardAs(ava, 'caller:Line 1'), 'caller:Line 1', 'what is not the person may be named');
     assert.equal(await heardAs('', 'person'), 'person', 'the person\'s own client is unchanged');
     assert.equal(await status(`${server.url}?agent=ag_ava&proof=${agentProof('ag_ben')}`, { Authorization: `Bearer ${TOKEN}` }), 403);
+  } finally { server.close(); voice.stop(); }
+});
+
+test('with two CEOs the port starts no call in the other CEO\'s own chat; a call id and an agent of their own go on', async () => {
+  const { h, log, voice, server } = port();
+  const LENA = 'per_lena000001';
+  const own = (ownOf: string) => h.chats.create({ agentIds: ['ag_ava'], createdBy: HUMAN_ID, settings: { direct: true, directPair: ['ag_ava', HUMAN_ID], ownOf } }).id;
+  const [mine, theirs] = [own(HUMAN_ID), own(LENA)];
+  const numbers = new FakeNumbers(h.bus, { user: 1, device: 1 });
+  for (const entry of [FIRST, { n: 2, kind: 'human' as const, name: 'Lena', role: 'ceo' as const, ref: LENA, status: 'active' as const }]) numbers.know({ list: 'users', entry });
+  for (const n of [1, 2]) numbers.know({ list: 'devices', entry: { n, user: n, kind: 'pc', name: `PC ${n}`, key: `key_${n}`, commOnly: false, addedAt: 0 } });
+  Object.assign(h.services, { numbers });
+  await server.listen(0);
+  /** Attaches so, and hands back the chat it is in, or why not. */
+  const attach = async (to: Record<string, string>, query = '') => {
+    const c = client(`${server.url}${query}`);
+    await new Promise((resolve) => c.ws.once('open', resolve));
+    c.ws.send(JSON.stringify({ t: 'attach', ...to }));
+    await c.until(() => c.frames.some((frame) => frame.t === 'attached' || frame.t === 'error'), 'an answer');
+    const answer = c.frames.find((frame) => frame.t === 'attached' || frame.t === 'error')!;
+    c.ws.send(JSON.stringify({ t: 'end' }));
+    await c.until(() => c.frames.some((frame) => frame.t === 'ended'), 'ended');
+    return (answer.conversationId ?? answer.message) as string;
+  };
+  try {
+    assert.equal(await attach({ chatId: theirs }), 'Chat not found.');
+    assert.equal(log.running().length, 0, 'no call was started');
+    assert.equal(await attach({ chatId: mine }), mine);
+    assert.equal(await attach({ chatId: theirs }, `?agent=ag_ava&proof=${agentProof('ag_ava')}`), theirs);
+    const callId = log.start(theirs, { key: 'dev_far', name: 'A phone' });
+    assert.equal(await attach({ callId }), 'Another device holds this call\'s audio.', 'a running call by its id: the chat is no reason, only its holder, as in every chat');
   } finally { server.close(); voice.stop(); }
 });
 

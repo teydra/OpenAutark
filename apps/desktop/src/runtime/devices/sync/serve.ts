@@ -37,7 +37,7 @@ export const whoOf = (asker: Side, answerer: Side): Who => [asker, answerer].map
 export const sameWho = (said: unknown, here: Who): boolean => Array.isArray(said) && said[0] === here[0] && said[1] === here[1];
 
 /** A request for lines, and its answer. `chats`: how far the asker's chats are; an answer with it brings only chats, and `next` stays; null: no chat is missing. `chatsFirst`: they go ahead of the other lines (chats-first.ts). */
-export interface Ask { after?: number; epoch?: string; retry?: Array<[string, string]>; who?: Who; deviceUse?: boolean; chats?: ChatsPlace; chatsFirst?: boolean }
+export interface Ask { after?: number; epoch?: string; retry?: Array<[string, string]>; who?: Who; deviceUse?: boolean; relist?: boolean; chats?: ChatsPlace; chatsFirst?: boolean }
 /** `skipped`: lines this device could not read for this answer – the asker asks for them again (`retry`). */
 export interface Page { rows: Wire[]; next: number; more: boolean; epoch: string; who: Who; skipped?: Array<[string, string]>; chats?: ChatsPlace | null }
 /**
@@ -57,10 +57,14 @@ export async function servePage(sync: DeviceSync, params: unknown, id: string): 
   if (!self) throw new WorkforceError('unavailable', 'This device has no number yet.');
   const phone = phoneChats(sync.s, peer); // two CEOs: a phone gets its own person's chats only
   // Replay once to phones with the chat reference, including unchanged pre-upgrade lines.
-  const epoch = epochFor(sync, self, peer) + (phone ? `.${phone.mark}` : '') + (peer.device.kind === 'pc' ? '' : '.refs');
+  // An older PC cannot exchange the number lists before a replay of renamed rows. Keep its old list id too.
+  const relist = peer.device.kind === 'pc' && ask.relist === true;
+  const moves = sync.feed.moves;
+  const epoch = epochFor(sync, self, peer) + (phone ? `.${phone.mark}` : '') + (relist ? sync.feed.movedMark() : peer.device.kind === 'pc' ? '' : '.refs');
   /** A PC that sees one of us as someone else's, or in another role, gets no row: it hears how it is here and asks again (pull.ts). */
   const differs = (): Page | undefined => {
     if (peer.device.kind !== 'pc') return undefined;
+    if (relist && moves !== sync.feed.moves) throw new WorkforceError('unavailable', 'Numbers moved while reading the list.'); // never mix two sets of ids
     const now = sync.peer(id);
     const me = sync.self();
     if (now && me && sameWho(ask.who, whoOf(now, me))) { sync.agreed(id); return undefined; }

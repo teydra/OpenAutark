@@ -25,7 +25,7 @@ import { applyLines, hashState, type Answered } from './apply.ts';
 import { errorText, unref } from '../basics.ts';
 import { ChatsRun } from './chats-run.ts';
 import { dropDeletedChats } from './deleted-chats.ts';
-import { Feed, type Entry } from './feed.ts';
+import { Feed, moveOf, type Entry } from './feed.ts';
 import { selfId } from './home.ts';
 import { FeedNotices } from './notices.ts';
 import { keepOne } from './keep-one.ts';
@@ -287,8 +287,6 @@ export class DeviceSync {
     return since ? { l: 1, ...since } : { l: 0, at: 0, by: selfId(this.s.db) };
   }
 
-  // ---------------------------------------------------------------- serving
-
   /** 'feed.pull': the lines after the asker's position that its user may have (serve.ts). */
   serve(params: unknown, id: string): Promise<Page> { return servePage(this, params, id); }
 
@@ -299,14 +297,10 @@ export class DeviceSync {
     return line && !line.gone ? wireOf(this, line) : undefined;
   }
 
-  // ---------------------------------------------------------------- applying
-
   /** Writes the lines of an answer that are newer than what is here; returns those that did not work (apply.ts). */
   apply(incoming: readonly unknown[], from: Peer, first: boolean, answered?: Answered): Promise<Array<[string, string]>> {
     return applyLines(this, incoming, from, first, answered);
   }
-
-  // ---------------------------------------------------------------- links
 
   /** A device's link came up: a PC is asked for what it has new, and told to ask; a phone or browser is only told. */
   online(id: string): void {
@@ -379,11 +373,13 @@ export class DeviceSync {
     const kv = new KvRepo(this.s.db);
     let position = positionOf(kv, peer, this.numbers.users().filter((user) => user.kind === 'human').map((user) => user.ref), this.self()?.user, this.s.db);
     if (position.others) othersNext(kv, id, this.s.clock.now());
+    // A first round can run through many chat pages before the ordinary position has an epoch at all.
+    let checked = moveOf(position.chats?.epoch ?? position.epoch);
     for (let asked = false, followed = false; ;) {
       const who = current() ? this.who(id) : undefined, moves = this.feed.moves;
       if (!who) return [];
-      const page = (await this.s.devices.call(id, PULL_METHOD, { after: position.after, epoch: position.epoch, retry: position.retry, who, deviceUse: true, ...chats.ask(position) } satisfies Ask)) as Page;
-      if (!Array.isArray(page?.rows) || !Number.isSafeInteger(page.next)) throw new Error('no list from that device');
+      const page = (await this.s.devices.call(id, PULL_METHOD, { after: position.after, epoch: position.epoch, retry: position.retry, who, deviceUse: true, relist: true, ...chats.ask(position) } satisfies Ask)) as Page;
+      if (!Array.isArray(page?.rows) || !Number.isSafeInteger(page.next) || typeof page.epoch !== 'string') throw new Error('no list from that device');
       const now = this.who(id);
       if (!now || !sameWho(page.who, now)) { // one of us decided what the other has not heard: the lists once more, and no row until both say the same
         this.agreements.delete(id);
@@ -394,6 +390,16 @@ export class DeviceSync {
       }
       asked = false;
       this.agreed(id);
+      // Every move there, even one between greeting and first answer: the lists first, or a renamed line stands here twice.
+      const mark = moveOf(page.epoch);
+      if (mark !== checked) {
+        checked = mark;
+        await takeLists(this, id);
+        // Replay the chats in their own order, even between ordinary pages: an edit can put an earlier message last in the feed.
+        chats.news = true;
+        position.others = undefined;
+        continue;
+      }
       const answered = await chats.took(page, this.ready);
       if (moves !== this.feed.moves) { chats.news = true; continue; } // ids moved meanwhile, and this answer names the old ones: once more from the same place, the chats first again
       const failed = await this.apply(page.rows, this.peer(id) ?? peer, position.first, answered);

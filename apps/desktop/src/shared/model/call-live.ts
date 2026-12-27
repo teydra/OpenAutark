@@ -46,6 +46,8 @@ export interface CallPersonState {
   state: 'in' | 'ringing' | 'declined' | 'missed' | 'left';
   /** Device names in the call or ringing. */
   devices: string[];
+  /** The user numbers this entry's legs proved; two when two people of one name share it. Absent for this PC's owner and where no leg proved one. */
+  users?: number[];
 }
 
 // ------------------------------------------------------------------ the voice

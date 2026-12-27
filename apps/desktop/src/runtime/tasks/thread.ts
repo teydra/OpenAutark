@@ -12,7 +12,7 @@
 // and removing a thread. Never: changes the task or takes anyone out of its thread.
 
 import { taskDoneNewsSql } from '../chat/task-done-news.ts';
-import { keepQuotesFor, readQuote, type KeptQuote } from '../chat/kept-quotes.ts';
+import { readQuote, readersOf, settleQuotes, type KeptQuote } from '../chat/kept-quotes.ts';
 import { WorkforceError } from '../../shared/errors.ts';
 import { HUMAN_ID, SYSTEM_ID } from '../../shared/ids.ts';
 import { excerpt } from '../../shared/text/chat-names.ts';
@@ -22,7 +22,7 @@ import { isPersonId } from '../../shared/model/people.ts';
 import { isPluginAuthor } from '../../shared/model/external-contacts.ts';
 import { isFinished, type Task, type TaskView, ownerOf } from '../../shared/model/tasks.ts';
 import type { RuntimeServices } from '../contracts.ts';
-import { ceosReading, chatAccess, readsTask } from '../people/access.ts';
+import { chatAccess, readsTask } from '../people/access.ts';
 import { activePerson } from '../people/repo.ts';
 import { personalAssistant } from '../day/assistant.ts';
 import { taskSpace } from './space.ts';
@@ -100,7 +100,7 @@ export function threadOf(s: ThreadDeps, taskId: string, by: string = SYSTEM_ID):
   const { agents, lead } = agentsOf(s, top, agentBy);
   if (part) agents.push(...[part.assigneeKind === 'agent' ? part.assigneeId : undefined, part.assignedBy, part.createdBy].filter((id): id is string => isAgent(s, id) && !agents.includes(id)));
   if (found) {
-    if (looks) keepQuotesFor(s, roomId, [by]);
+    if (looks) settleQuotes(s, roomId);
     settle(s, found, [...people, ...agents], lead, by);
     return s.chats.get(roomId) ?? found;
   }
@@ -172,7 +172,7 @@ function settle(s: ThreadDeps, chat: Conversation, wanted: string[], lead: strin
 /**
  * Chat line `line` kept as a quoted entry in task `taskId`'s room (a quiet system line linked to the original, its writer
  * named in the quote – never the writer's own line there: that would count as read by an agent that owns the task):
- * whole when everybody who reads that room (its people, and a CEO it is open to: ceosReading) reads the chat it was
+ * whole when everybody who reads that room (chat/kept-quotes.ts readersOf) reads the chat it was
  * written in, else only its link – its words stay where they were written. Used for the person's line an agent's turn
  * started from (tools/builtin/tasks-util.ts keepPersonLine).
  * Answers whether the words stand there. Never throws (threadEvent logs a failure).
@@ -182,9 +182,8 @@ export function keepLine(s: ThreadDeps, taskId: string, line: Pick<Message, 'id'
   let whole = false;
   try {
     const room = threadOf(s, taskId).id;
-    const people = s.chats.members(room).filter((member) => member.kind === 'human' && !member.leftAt).map((member) => member.memberId);
     // What was said in a restricted meeting stays there: the task is the company's, the words are the meeting's.
-    whole = !shutMeeting(s.db, line.conversationId) && readQuote(s, [...people, ...ceosReading(s.db, room)], quote);
+    whole = !shutMeeting(s.db, line.conversationId) && readQuote(s, readersOf(s, room), quote);
   } catch { whole = false; }
   return Boolean(threadEvent(s, taskId, { type: 'note', text: whole ? line.body : LINE_ELSEWHERE, details: { taskId, quote } })) && whole;
 }
