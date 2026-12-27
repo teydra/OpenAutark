@@ -6,6 +6,8 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import path from 'node:path';
 import { harness } from '../chat/harness.ts';
+import { DevicesRepo } from '../../../src/runtime/devices/repo.ts';
+import { record } from '../devices/sync-net.ts';
 import { Org } from '../../../src/runtime/org/service.ts';
 import { FACE_START_MS } from '../../../src/runtime/org/own-face.ts';
 import { givePictureTask, missingPictures, PICTURE_TASK_KEY } from '../../../src/runtime/org/picture-task.ts';
@@ -41,6 +43,25 @@ test('picture task: both missing – one task for the Manager names the photo an
   assert.equal(view.at, h.clock.now() + FACE_START_MS);
   assert.deepEqual(h.notified, [], 'the person hears nothing');
   assert.equal(rows().length, 1);
+});
+
+test('picture task: a seat asks only for the personal photo, never for a company logo', () => {
+  for (const avatarFileId of [undefined, FILE]) {
+    const { h, rows } = rig({ avatarFileId });
+    const repo = new DevicesRepo(h.db);
+    repo.upsert(record('dev_here', { self: true }));
+    repo.upsert(record('dev_company', { joinedAs: 'employee', pairedAt: h.clock.now() }));
+    const id = givePictureTask(h.services);
+    if (avatarFileId) {
+      assert.equal(id, undefined);
+      assert.equal(rows().length, 0);
+    } else {
+      const view = h.tasks.get(id!)!;
+      assert.equal(view.title, 'Find a photo of Alex');
+      assert.doesNotMatch(view.notes, /logo/i);
+      assert.doesNotMatch(view.doneWhen ?? '', /logo/i);
+    }
+  }
 });
 
 test('picture task: only what is missing is named', () => {

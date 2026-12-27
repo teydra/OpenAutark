@@ -12,6 +12,7 @@ import type { Box, PlannedStroke, RawRecording, ScreenNow } from '../secrets/inp
 import { RECORD_SECONDS } from '../secrets/input-sequence.ts';
 import type { HelperClient } from './helper.ts';
 import type { ComputerCaller, PointerLease } from './lease.ts';
+import type { OwnWindows } from './own-windows.ts';
 import { parseNodes, type UiNode } from './tree.ts';
 import type { WindowInfo } from './service.ts';
 
@@ -27,6 +28,8 @@ export interface ComputerInputDeps {
   /** While true, agents' screenshots of this PC are refused (the person's private input is on the screen). */
   setRecording(on: boolean): void;
   platform: NodeJS.Platform;
+  /** Whose window is which (own-windows.ts): the look before the focus. */
+  own: Pick<OwnWindows, 'passing'>;
 }
 
 const CLICK_ROLES = new Set(['button', 'checkbox', 'radiobutton', 'menuitem', 'listitem', 'hyperlink', 'tabitem', 'treeitem', 'splitbutton', 'dataitem']);
@@ -197,7 +200,8 @@ export async function enterStrokes(deps: ComputerInputDeps, input: { window: Win
   await before(() => deps.guardHuman());
   const end = deps.lease.begin(input.caller, hwnd);
   try {
-    const focused = await before(() => helper.call<{ focused?: boolean }>('focus_window', { hwnd }, { signal: input.signal }));
+    // read first: the focus and the strokes would else hide what the person did before
+    const focused = await before(() => deps.own.passing(input.caller, () => helper.call<{ focused?: boolean }>('focus_window', { hwnd }, { signal: input.signal })));
     if (focused?.focused !== true) throw new WorkforceError('conflict', 'The window could not be brought to the front. Nothing was touched.');
     const now = (await before(() => deps.windows(input.signal))).find((window) => window.hwnd === hwnd);
     const [x0, y0, w0, h0] = input.window.rect ?? [0, 0, 0, 0];

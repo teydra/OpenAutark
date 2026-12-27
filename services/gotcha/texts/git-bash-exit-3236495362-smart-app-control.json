@@ -1,0 +1,26 @@
+{
+  "language": "en",
+  "kind": "gotcha",
+  "topic": "tools",
+  "title": "Git Bash on Windows ends at once with exit code 3236495362 (0xC0E90002, -1058471934), no output, no error",
+  "short": "Use PowerShell or WSL: Smart App Control blocks msys-2.0.dll, the unsigned library that Git's bash.exe, sh.exe and its other Unix tools need. Repeating the command does not help.",
+  "way": "use PowerShell or WSL; Windows blocks Git Bash's msys-2.0.dll",
+  "expected": "bash -c \"echo hi\" prints hi.",
+  "got": "Exit code 3236495362, no text on stdout or stderr. The command looks as if it ran and said nothing.",
+  "why": "The program is allowed to start, but Windows then refuses the library msys-2.0.dll, which has no signature, and ends the program. So you get no \"file not found\" and no \"access denied\", only a strange code and empty output. The code is STATUS_SYSTEM_INTEGRITY_POLICY_VIOLATION. Our event log shows the same refused library for bash.exe, sh.exe, true.exe and patch.exe. git.exe itself still works for us.",
+  "fix": "Before you rely on Git Bash, run it once with its full path: & \"C:\\Program Files\\Git\\bin\\bash.exe\" -c \"exit 0\" (plain bash can be the bash of WSL). If the exit code is not 0, try WSL: wsl.exe -d Ubuntu -e bash -c \"exit 0\", with the name of your Linux. If that fails too, write your commands for PowerShell; you can call git from there.",
+  "check": "PowerShell: Get-WinEvent -FilterHashtable @{LogName=\"Microsoft-Windows-CodeIntegrity/Operational\"; Id=3077} -MaxEvents 500 | Where-Object Message -match \"msys\" | Format-List TimeCreated, Message",
+  "applies": "Windows 11 build 26300 with Smart App Control on, PortableGit. Seen in December 2026.",
+  "how": "did",
+  "sources": [
+    "https://learn.microsoft.com/en-us/windows/security/application-security/application-control/app-control-for-business/operations/event-id-explanations"
+  ],
+  "missing": "We saw it with PortableGit. The normal Git for Windows setup was not tested on such a PC.",
+  "tags": [
+    "windows",
+    "windows-11",
+    "git-bash",
+    "smart-app-control",
+    "exit-code"
+  ]
+}

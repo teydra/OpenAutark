@@ -14,8 +14,8 @@ async function until(done: () => boolean): Promise<void> {
   for (let i = 0; i < 100 && !done(); i++) await tick();
 }
 
-/** A scripted app-server whose turns answer "ok" and complete. */
-function appServer() {
+/** A scripted app-server whose turns normally answer "ok" and complete. */
+function appServer(retry?: 'commentary' | 'delta' | 'empty') {
   const requests: any[] = [];
   let threads = 0;
   const { spawn } = fakeSpawn(({ child }) => {
@@ -29,7 +29,11 @@ function appServer() {
         case 'turn/start': {
           const threadId = msg.params.threadId;
           child.send({ id: msg.id, result: { turn: { id: 'turn_1', status: 'inProgress' } } });
-          child.send({ method: 'item/completed', params: { threadId, turnId: 'turn_1', item: { id: 'm1', type: 'agentMessage', text: '{"ok":true}' } } });
+          if (retry) {
+            child.send({ method: 'item/agentMessage/delta', params: { threadId, turnId: 'turn_1', itemId: 'discarded', delta: '123' } });
+            if (retry !== 'delta') child.send({ method: 'item/completed', params: { threadId, turnId: 'turn_1',
+              item: { id: 'm2', type: 'agentMessage', phase: 'commentary', text: retry === 'empty' ? ' ' : '124' } } });
+          } else child.send({ method: 'item/completed', params: { threadId, turnId: 'turn_1', item: { id: 'm1', type: 'agentMessage', text: '{"ok":true}' } } });
           child.send({ method: 'turn/completed', params: { threadId, turn: { id: 'turn_1', status: 'completed' } } });
           break;
         }
@@ -39,6 +43,22 @@ function appServer() {
   });
   return { spawn, requests };
 }
+
+test('a command needs a completed Codex item, even when a retry answers only in commentary', async () => {
+  for (const mode of ['commentary', 'delta', 'empty'] as const) {
+    const fake = appServer(mode);
+    const engine = new CodexEngine({ supervisor: testSupervisor(fake.spawn), finder: fakeFinder({ codex: '/bin/codex' }), cwd: '/tmp', version: '0.2.0' });
+    try {
+      const strict = await engine.run(turnInput({ runId: 'run_strict', agentId: 'system', tools: [], keep: true, finalResultOnly: true }).input);
+      assert.equal(strict.stop, mode === 'commentary' ? 'done' : 'error');
+      assert.equal(strict.text.trim(), mode === 'commentary' ? '124' : '');
+      if (mode === 'delta') {
+        const ordinary = await engine.run(turnInput({ runId: 'run_plain', agentId: 'system', tools: [] }).input);
+        assert.equal(ordinary.text, '123', 'ordinary callers keep the existing fallback');
+      }
+    } finally { await engine.dispose(); }
+  }
+});
 
 test('codex helper turn: ephemeral thread, no session, unloaded afterwards; an agent turn keeps its thread', async () => {
   const fake = appServer();

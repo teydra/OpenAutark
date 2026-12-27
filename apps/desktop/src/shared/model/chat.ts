@@ -6,6 +6,7 @@
 // Never: duplicates message text anywhere else (tasks reference messages by id) – except a call row's transcript lines
 // (shared/model/call.ts), kept in step by runtime/calls/call-log.ts.
 
+import type { AppCallSource } from './app-calls.ts';
 import type { StepKind } from '../text/step-label.ts';
 import type { TextMarks } from '../voice/marks.ts';
 import type { SpokenFrom } from '../voice/spoken-from.ts';
@@ -311,6 +312,10 @@ export interface ConversationSettings {
   keep?: KeepTime;
   /** When `keep` was last changed – runtime only, never from a client. The first removal comes a day later. */
   keepSince?: number;
+  /** A meeting made for one call, archived when it ends – runtime only. */
+  temporary?: boolean;
+  /** Where that call comes from – runtime only. */
+  source?: AppCallSource;
 }
 
 /** Older messages go once a day, the last ten always stay. */

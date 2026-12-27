@@ -73,7 +73,9 @@ export class Placer {
     } catch (error) {
       if (!(error instanceof Crash)) {
         const old = path.join(plugins, away, name);
-        if (markOfFolder(old) && !markOfFolder(place)) await moveFolder(old, place).catch(() => undefined); // it waits, repair() does not
+        try {
+          if (markOfFolder(old) && !markOfFolder(place)) { this.deps.step?.('back'); await moveFolder(old, place); } // it waits, repair() does not
+        } catch { /* repair() tries once more, and else its note stays */ }
         this.repair(note);
       }
       throw error;
@@ -95,6 +97,18 @@ export class Placer {
     }
   }
 
+  /** The folder of this plugin still waits to get back into its place. */
+  aside(id: string): boolean {
+    return this.deps.kv.list<Note>(STORE_NS, NOTE).some(({ value: { record, name, away } }) => record.id === id
+      && name !== undefined && away !== undefined && markOfFolder(path.join(this.deps.plugins, away, name)) !== undefined);
+  }
+
+  /** Puts it back now, unless something still holds it: then true, and nothing may take its place. Only this plugin's notes: others may be on the move. */
+  held(id: string): boolean {
+    if (this.aside(id)) for (const { key, value } of this.deps.kv.list<Note>(STORE_NS, NOTE)) if (value.record.id === id) this.repair(key);
+    return this.aside(id);
+  }
+
   private repaired(note: Note): boolean {
     const { plugins } = this.deps;
     const got = folderNames(plugins).find((name) => !name.startsWith('.') && markOfFolder(path.join(plugins, name))?.ino === note.ino);
@@ -102,7 +116,7 @@ export class Placer {
     if (note.name === undefined || note.away === undefined) return true;
     const old = path.join(plugins, note.away, note.name);
     if (!markOfFolder(old)) { this.empty(note.away); return true; }
-    if (!markOfFolder(path.join(plugins, note.name))) { renameSync(old, path.join(plugins, note.name)); this.empty(note.away); }
+    if (!markOfFolder(path.join(plugins, note.name))) { this.deps.step?.('back'); renameSync(old, path.join(plugins, note.name)); this.empty(note.away); }
     return true; // a folder somebody put into the place stays there, and the old one goes to the Recycle Bin
   }
 

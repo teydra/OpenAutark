@@ -22,7 +22,8 @@
 // the same listener, so the bubble's outbox goes out once the link stands again. The bubble's call (BubbleCall) listens to
 // the live frames of the chat topic it subscribed (listen(): every live frame besides the two above, and the link's end).
 // `task.draft` (the PC's unsent line changed) goes to the bubble's draft alone (onDraft, DraftSync).
-// The app's incoming calls use it too (CallNotice: calls.live after each attach answer, calls.decline at a tap).
+// The app's incoming calls use it too (CallNotice: calls.live after each attach answer, calls.decline at a tap), and so do
+// other apps' calls noticed for Meetings (CallWatch: appCalls.report).
 // An adb stream with the phone's debugging rights (op `shell`, 2.1.145) goes to shell/FullAccess, which asks its own switch.
 // A program an agent wrote for the app (op `code`) goes to code/AgentCode, which has a switch of its own too; every 'done' of its job ends it.
 // Each attach answer also keeps the plan login the phone hears with by itself young, for a time without the PC (T62).
@@ -35,6 +36,7 @@ import android.util.DisplayMetrics;
 import com.teydralab.autark.android.AgentsHere;
 import com.teydralab.autark.android.AppNotices;
 import com.teydralab.autark.android.CallNotice;
+import com.teydralab.autark.android.CallWatch;
 import com.teydralab.autark.android.PhoneUseUpgrade;
 import com.teydralab.autark.android.UpdatePhoneGate;
 import com.teydralab.autark.android.code.AgentCode;
@@ -291,6 +293,7 @@ public final class UseLink {
                 tellAgents();
                 tellLinked(); // the link stands (again): the bubble's outbox goes out now (TodoButton.sync)
                 CallNotice.restore(context, UseLink.this); // rings missed or ended while it was away
+                CallWatch.linked(UseLink.this); // and what other apps' calls did meanwhile
                 readyWithoutPc();
             }
             @Override public void error(String message) { /* the next link attaches again */ }
