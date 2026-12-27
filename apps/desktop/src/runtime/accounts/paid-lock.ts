@@ -24,7 +24,7 @@
 
 import type { Account, AccountLimits } from '../../shared/model/providers.ts';
 import { accountCharge, enteredKey, extraUsageOf, PROVIDER_EXTRA_USAGE_GUIDE } from '../../shared/model/charge.ts';
-import { hasPools, POOLS, windowApplies } from '../../shared/model/plan-quota.ts';
+import { hasPools, POOLS, quotaResetAt, windowApplies } from '../../shared/model/plan-quota.ts';
 import { WorkforceError, type WorkforceErrorData } from '../../shared/errors.ts';
 import { cleanLabel } from './plan-hold.ts';
 import { mergeLimits } from './limits.ts';
@@ -97,12 +97,8 @@ export function withinPlan<T extends Account>(settings: PaidSettings | undefined
 
 /** When a plan whose included quota is gone has it again; undefined when no reset is known (or nothing holds it). */
 export function includedAgainAt(account: Pick<Account, 'limits'>, now: number, model?: string): number | undefined {
-  const resets = (account.limits?.windows ?? [])
-    .filter((window) => window.usedPercent >= 100 && window.resetsAt !== undefined && window.resetsAt > now && windowApplies(window.name, model, account.limits))
-    .map((window) => window.resetsAt!);
-  const overage = account.limits?.overageUntil;
-  if (overage !== undefined && overage > now) resets.push(overage);
-  return resets.length ? Math.max(...resets) : undefined;
+  const back = Math.max(quotaResetAt(account.limits, now, model) ?? 0, account.limits?.overageUntil ?? 0);
+  return back > now ? back : undefined;
 }
 
 /** The words every refusal of the lock starts with (the error id stands in them for logs, runs and split results). */
