@@ -24,6 +24,7 @@ const TICK = 12; // px between two ticks while there is room …
 const TIGHT = 8; // … and at the least
 const SETTLE = 8; // frames a block stands still before a jump lets go of it …
 const LONGEST = 45; // … and the most it holds on, also while a fold draws its text
+const SCROLLS = new Set(['PageDown', 'PageUp', 'Home', 'End', 'ArrowDown', 'ArrowUp', ' ']);
 
 function scrollerOf(node: HTMLElement): HTMLElement {
   for (let up = node.parentElement; up; up = up.parentElement) if (/auto|scroll/.test(getComputedStyle(up).overflowY)) return up;
@@ -92,16 +93,27 @@ export function ContextRail({ root, areas, sections, tools, stops }: RailProps) 
     // A frame later: what it measures moves the strip, which a resize observer may not do to what it watches.
     const sized = new ResizeObserver(() => { cancelAnimationFrame(sizing); sizing = requestAnimationFrame(measure); });
     for (const node of [box, named.current!, track.current!]) sized.observe(node);
-    // Whoever scrolls by hand while a jump still holds its block has the say.
-    const onHand = (event: Event) => { if (!(event.target as Element).closest('.ctx-rail')) { cancelAnimationFrame(jumping.current); jumping.current = 0; } };
+    // Whoever scrolls by hand while a jump still holds its block has the say: a wheel, a press on the text or the scrollbar,
+    // a key that scrolls. Only ticks jump on pointerdown; a swipe may start over a button without ever clicking it.
+    const letGo = () => {
+      if (!jumping.current) return;
+      cancelAnimationFrame(jumping.current);
+      jumping.current = 0;
+      pressed.current = undefined; // a scroll straight to the bottom must not keep the interrupted stop marked
+      onScroll();
+    };
+    const onPress = (event: Event) => { if (!(event.target as Element).closest('.ctx-ticks')) letGo(); };
+    const onKey = (event: KeyboardEvent) => { if (SCROLLS.has(event.key) && !event.defaultPrevented) letGo(); };
     box.addEventListener('scroll', onScroll, { passive: true });
-    for (const by of ['wheel', 'touchstart']) box.addEventListener(by, onHand, { passive: true });
+    box.addEventListener('wheel', letGo, { passive: true });
+    box.addEventListener('pointerdown', onPress);
+    document.addEventListener('keydown', onKey); // with nothing focused in it, a key that scrolls the text never passes through it
     view.addEventListener('toggle', onScroll, true); // a fold opened or closed by hand moves the text without a scroll
     measure();
     return () => {
       sized.disconnect(); cancelAnimationFrame(frame); cancelAnimationFrame(sizing);
       box.removeEventListener('scroll', onScroll); view.removeEventListener('toggle', onScroll, true);
-      for (const by of ['wheel', 'touchstart']) box.removeEventListener(by, onHand);
+      box.removeEventListener('wheel', letGo); box.removeEventListener('pointerdown', onPress); document.removeEventListener('keydown', onKey);
     };
   }, [stops]);
 

@@ -14,7 +14,7 @@ import { Segmented } from '../settings/controls.tsx';
 import { NOTICE_PRIORITY, type Notice } from '../shell/notices.ts';
 import { admitGuest, chooseGuests, declineGuest, endGuests, guestAccess, guestKey, guestRoom, guestsAsking, sawGuestLines, sayToGuests, startGuests } from './guest-host.ts';
 import { MAX_GUEST_TEXT } from './guest-link.ts';
-import { GUEST_CHOICES, GUEST_HINT } from './MeetingSettings.tsx';
+import { GUEST_HINT, guestChoices } from './MeetingSettings.tsx';
 import { joinMeeting, meetingName } from './open-meeting.ts';
 import { LiveChat } from './stage.ts';
 
@@ -44,7 +44,7 @@ export function GuestSheet(props: { conversationId: string; open: boolean; onClo
         <button type="button" class="icon-button small" aria-label="Close" onClick={props.onClose}><Icon name="x" size={16} /></button>
       </header>
       <div class="guest-sheet">
-        {chat && <Segmented label="Guests" value={access} options={GUEST_CHOICES} onChange={(value) => chooseGuests(chat, value)} />}
+        {chat && <Segmented label="Guests" value={access} options={guestChoices(chat.settings)} onChange={(value) => chooseGuests(chat, value)} />}
         <p class="call-sheet-note">{GUEST_HINT[access]}</p>
         {allowed && (room.hosting ? (
           <>

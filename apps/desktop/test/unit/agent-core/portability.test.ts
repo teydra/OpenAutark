@@ -13,6 +13,8 @@ import { existsSync, mkdirSync, readFileSync, readdirSync, rmSync, writeFileSync
 import path from 'node:path';
 import { AgentCore } from '../../../src/runtime/agent-core/service.ts';
 import { mainSkillRoots, mainSkillsDir } from '../../../src/runtime/agent-core/layout.ts';
+import { instructions, saveInstructions } from '../../../src/runtime/context/instructions.ts';
+import { PromptTemplates } from '../../../src/runtime/context/templates.ts';
 import { Db } from '../../../src/runtime/db/database.ts';
 import { migrate } from '../../../src/runtime/db/migrate.ts';
 import { Org } from '../../../src/runtime/org/service.ts';
@@ -42,6 +44,12 @@ test('backup carries the agent folders; restore brings them back with the databa
   try {
     const { library, core } = withCore(f);
     const agent = f.org.create({ name: 'Writer', instructions: 'Backed up.', createdBy: 'human' });
+    const templates = () => new PromptTemplates(() => undefined, undefined, { data: () => f.paths.data });
+    const layout = '# Writer\n{{me}}';
+    saveInstructions(templates(), layout, agent.id);
+    f.org.archive(agent.id);
+    f.org.restore(agent.id);
+    assert.equal(instructions(templates(), agent.id).layout?.source, layout, 'restoring an archived agent keeps its own layout');
     library.save({ name: 'house-style', description: 'Our house style.', body: 'Short.', ownerAgentId: agent.id, main: true });
     const skillDir = path.join(f.paths.data, 'agents', agent.id, 'skills', 'house-style');
     writeFileSync(path.join(skillDir, 'logo.png'), Buffer.from([0x89, 0x50, 0x00, 0x01]));
@@ -50,6 +58,8 @@ test('backup carries the agent folders; restore brings them back with the databa
 
     const backup = await f.portability.backup();
     assert.equal(text(backup.path, 'agents', agent.id, 'SYSTEM.md'), 'Backed up.\n');
+    assert.equal(text(backup.path, 'agents', agent.id, 'prompts', 'instructions.md'), layout + '\n');
+    saveInstructions(templates(), null, agent.id);
     assert.ok(existsSync(path.join(backup.path, 'agents', agent.id, 'agent.json')));
     assert.equal(text(backup.path, 'agents', agent.id, 'skills', 'house-style', 'references', 'tone.md'), '# Tone');
     assert.ok(existsSync(path.join(backup.path, 'agents', agent.id, 'skills', 'house-style', 'logo.png')), 'the whole folder travels');
@@ -68,6 +78,7 @@ test('backup carries the agent folders; restore brings them back with the databa
     f.db.close();
     assert.equal(applyPendingRestore(f.paths.data, new MemoryLogger(), { now: f.time.now(), workspace: f.paths.workspace }), true);
     assert.equal(text(f.paths.data, 'agents', agent.id, 'SYSTEM.md'), 'Backed up.\n');
+    assert.equal(instructions(templates(), agent.id).layout?.source, layout, 'the backup restores the removed layout');
     assert.ok(existsSync(path.join(skillDir, 'SKILL.md')), 'the Main Skill is back');
     const fallback = readdirSync(f.paths.data).find((name) => name.startsWith('before-restore-'))!;
     assert.equal(text(f.paths.data, fallback, 'agents', agent.id, 'SYSTEM.md'), 'Changed later.\n', 'the replaced folder is kept');

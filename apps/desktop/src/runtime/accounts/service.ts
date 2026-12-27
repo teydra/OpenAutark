@@ -3,8 +3,7 @@
 // environment (connect.ts, env-keys.ts – read in-process when needed, never stored); detection and
 // adoption (adoption.ts; removed detected logins stay dismissed until "Add again", dismissed.ts),
 // official-CLI login/logout (sign-in.ts – Copilot CLI and Kimi Code in a terminal window), limits, candidates per
-// engine and model, usage and turn-reported states.
-// CLI launch/detection share ACP probes (acp-plans.ts); banked resets and endpoint tests are separate services.
+// engine and model, usage and turn-reported states. CLI launch/detection share ACP probes (acp-plans.ts); banked resets and endpoint tests are separate services.
 // Every CLI the service starts (scan, sign-ins) runs in the empty engine folder, never the process cwd;
 // Copilot CLI's sign-in window, an agent itself, in a new folder below temp each time (sign-in.ts).
 // Plan readings stay current through its AccountMonitor (monitor.ts), whose serial queue runs every check.
@@ -20,7 +19,7 @@
 // 07.12.2026: what a check leaves on the account, its reason too, is check-result.ts; a Codex/Claude Code plan whose program
 // is not here (it came by device sync) gets it installed in the background (cli-installs.ts).
 // B-091: a check that finds a working Codex/Claude Code plan signed out reports it like a turn would (failure.ts
-// reportSignedOut → the sign-in work, relogin.ts); login/add `away` and loginCode let the person finish it on the phone.
+// reportSignedOut → the sign-in work, relogin.ts); login/add `away` and loginCode let the person finish it on the phone, cancelLogin ends it.
 // CLI homes and sign-out are shared locally (twins.ts); Remove reaches all of the person's companies and PCs (removed-logins.ts).
 // Owns: the accounts table (via AccountRepo) and account.upserted / account.removed / usage.updated.
 // Never: reads provider tokens itself (cli-homes.ts, logins.ts copy login files), stores key values, deletes a plan's home, or rotates mid-turn.
@@ -310,6 +309,7 @@ export class AccountServiceImpl implements AccountServiceContract {
   async loginCode(id: string, code: string, device?: string): Promise<{ ok: boolean }> { this.require(id); return this.signIns.code(id, code, device); }
   async loginReturn(id: string, query: string, device?: string): Promise<{ ok: boolean }> { this.require(id); return this.signIns.returned(id, query, device); }
   pendingLogin(device: string): ({ id: string; url: string } & AwaySignIn) | undefined { return this.signIns.pending(device); }
+  async cancelLogin(id: string, device?: string): Promise<{ ended: boolean }> { this.require(id); return this.signIns.leave(id, device); } // 3.1.93: that sheet was closed; the account stays
 
   /**
    * Signs out through the CLI (Codex, Claude Code), or without it here (sign-in.ts); ACP plans have none Workforce could start. A home of its own is the

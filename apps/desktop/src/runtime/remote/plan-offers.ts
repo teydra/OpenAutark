@@ -137,7 +137,7 @@ export class PlanOffers implements OtherPcs {
     return !!pc && proven(here, 'pc', pc.pub);
   }
 
-  /** What such a PC is offered, each named by a company here that runs it. */
+  /** What such a PC is offered, each named by a company of this user here that runs it. */
   private offersFor(plans: HomeOffer[]): OwnOffer[] {
     if (!plans.length) return [];
     const list = planCompanies(this.deps.here().app);

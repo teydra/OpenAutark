@@ -51,7 +51,7 @@ export const PAGE_INFO: Readonly<Record<SettingsPage, SettingsPageInfo>> = {
     keys: [
       'preferences.openAtLogin', 'preferences.keepPcAwake', 'preferences.wakeForWork', 'preferences.closeUnused', 'preferences.relistCodexOnQuickRestart',
       'preferences.sidebarOpen', 'preferences.sidebarWidth', 'preferences.workspaceOpen', 'preferences.workspaceWidth',
-      'notifications.computerUse', 'voice.localStt', 'calls.audioPort', 'calls.audioPortNumber', 'calls.phone', 'pointer',
+      'notifications.computerUse', 'voice.localStt', 'voice.hey', 'calls.audioPort', 'calls.audioPortNumber', 'calls.phone', 'pointer',
     ],
     methods: ['calls.audioPort', 'voice.localModels', 'voice.pullLocal', 'voice.removeLocal'],
   },
@@ -99,7 +99,7 @@ export const PAGE_INFO: Readonly<Record<SettingsPage, SettingsPageInfo>> = {
     title: 'Models', scope: 'company', about: 'plans, API keys and local servers, which model does what, voice and calls, how the AI works',
     file: SETTINGS_FILE, keys: ['routing', 'providers', 'voice', 'calls', 'ai', 'preferences.declinedLogins'],
     methods: [
-      'accounts.list', 'accounts.detect', 'accounts.useFound', 'accounts.declineFound', 'accounts.planPc', 'accounts.login', 'accounts.loginCode', 'accounts.loginReturn', 'accounts.pendingLogin', 'accounts.add', 'accounts.test',
+      'accounts.list', 'accounts.detect', 'accounts.useFound', 'accounts.declineFound', 'accounts.planPc', 'accounts.login', 'accounts.loginCode', 'accounts.loginReturn', 'accounts.pendingLogin', 'accounts.cancelLogin', 'accounts.add', 'accounts.test',
       'accounts.update', 'accounts.useReset', 'accounts.logout', 'accounts.remove', 'accounts.running', 'accounts.install', 'privacy.purgeProviderHistory',
       'models.uses', 'models.setUse', 'abilities.status',
     ],
@@ -126,9 +126,9 @@ export const PAGE_INFO: Readonly<Record<SettingsPage, SettingsPageInfo>> = {
     ],
   },
   plugins: {
-    title: 'Plugins', scope: 'company', about: 'what anyone adds to Autark, one folder each: which dashboards stand in the bar, pause, remove',
+    title: 'Plugins', scope: 'company', about: 'what anyone adds to Autark, one folder each: which dashboards stand in the bar, pause, remove, and the store of plugins other people made: search, install, new versions, stars',
     file: { path: 'plugins', label: 'Open the plugins folder' }, keys: ['plugins', 'preferences.pluginsIntroSeen'],
-    methods: ['plugins.list', 'plugins.add', 'plugins.allow', 'plugins.remove'],
+    methods: ['plugins.list', 'plugins.add', 'plugins.allow', 'plugins.remove', 'plugins.find', 'plugins.install', 'plugins.rate', 'plugins.again'],
   },
   about: {
     title: 'About', about: 'update, beta versions, restart, backup and restore, chat export, data retention',

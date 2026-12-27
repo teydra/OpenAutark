@@ -35,8 +35,8 @@ const GOTCHA = {
 const GOTCHA_NEVER = 'Private data, names of people or customers, secrets and company internals never go there, not even in a search.';
 
 /** The line of the mode the company runs in. */
-export function securityLine({ security, full }: SecurityLineInput): string {
-  if (security.mode !== 'trust') return `${secureLine(security)}\n${GOTCHA.secure} ${GOTCHA_NEVER}`;
+export function securityLine({ security, full }: SecurityLineInput, selected?: string[]): string {
+  if (security.mode !== 'trust') return `${secureLine(security, selected)}\n${GOTCHA.secure} ${GOTCHA_NEVER}`;
   return `${trustLine(security)}\n${full ? `${FULL}\n` : ''}${GOTCHA.trust} ${GOTCHA_NEVER}`;
 }
 
@@ -81,23 +81,29 @@ const PLAIN: Partial<Record<SecuritySwitch, [open: string, asks: string]>> = {
   team: ['hiring, changing and archiving agents', 'each hire, change or archive of an agent'],
 };
 
-function secureLine(security: SecuritySettings): string {
+function secureLine(security: SecuritySettings, selected?: string[]): string {
   const open: string[] = [];
   const asks: string[] = [];
-  const also = (places: readonly string[]): string => (places.length ? ` and in ${places.join(', ')}` : '');
+  // In a split prompt only the switches go into Autark's own part. A folder or app name can itself be a sentence.
+  const names = (kind: string, values: readonly string[]): string => {
+    if (!selected) return values.join(', ');
+    selected.push(`${kind}: ${JSON.stringify(values)}`);
+    return `the selected ${kind}`;
+  };
+  const also = (kind: string, places: readonly string[]): string => places.length ? ` and in ${names(kind, places)}` : '';
   if (security.read === 'all') open.push('reading anywhere on this PC');
-  else { open.push(`${OWN.read}${also(security.readFolders)}`); asks.push('reading elsewhere'); }
+  else { open.push(`${OWN.read}${also('folders for reading', security.readFolders)}`); asks.push('reading elsewhere'); }
   if (security.write === 'all') open.push('changing files anywhere on this PC');
-  else { open.push(`${OWN.write}${also(security.writeFolders)}`); asks.push('changing files elsewhere'); }
+  else { open.push(`${OWN.write}${also('folders for writing', security.writeFolders)}`); asks.push('changing files elsewhere'); }
   if (security.web === 'yes') open.push('the web');
   else if (security.web === 'chosen') {
     const sites = security.webDomains ?? [];
-    open.push(`searching the web${sites.length ? ` and visiting ${sites.join(', ')} with their subdomains` : ''}`);
+    open.push(`searching the web${sites.length ? ` and visiting ${names('sites', sites)} with their subdomains` : ''}`);
     asks.push('the first visit to any other site');
   } else asks.push('each search, page or download');
   if (security.computer === 'yes') open.push('operating apps on this PC');
   else if (security.computer === 'chosen' && security.computerApps.length) {
-    open.push(`operating ${security.computerApps.join(', ')}`);
+    open.push(`operating ${names('apps', security.computerApps)}`);
     asks.push('any other app I operate');
   } else asks.push('each app I operate');
   for (const [key, [yes, each]] of Object.entries(PLAIN) as Array<[SecuritySwitch, [string, string]]>) {

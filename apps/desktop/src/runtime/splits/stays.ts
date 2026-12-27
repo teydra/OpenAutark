@@ -176,12 +176,16 @@ export function stopStay(s: Store, splitId: string, why: string): void {
   });
 }
 
-/** A turn of the part starts: the notes it is given. After a turn that failed they are the same ones again. */
+/**
+ * A turn of the part starts: the notes it is given. After a turn that failed they are the same ones again. A Stop still
+ * standing here was about an earlier turn (a release that does not know it leaves it in its place) and says nothing about this one.
+ */
 export function startStay(s: Store, splitId: string): StayNote[] {
   return s.db.tx(() => {
     const stay = stayOf(s.db, splitId);
     if (!stay) return [];
-    save(s, { ...stay, rests: false, given: stay.notes.length, had: stay.rung });
+    const { stopped: _stopped, ...rest } = stay;
+    save(s, { ...rest, rests: false, given: stay.notes.length, had: stay.rung });
     return stay.notes;
   });
 }

@@ -351,6 +351,14 @@ test('claude lean: an agent turn without the hub is lean too (nothing that would
   assert.equal(call.args.includes('--no-session-persistence'), false);
 });
 
+test('claude lean: an agent with empty standing instructions still supplies its own prompt file', async () => {
+  const h = claudeSetup();
+  await h.engine.run(input({ mcp: HUB, system: { stable: '', volatile: 'LIVE' } }).input);
+  const [call] = h.cli.of('turn');
+  assertLean(call.args, 'empty standing instructions');
+  assert.equal(h.written.get(flag(call.args, '--system-prompt-file')!), '');
+});
+
 test('claude lean: helper turns run on our system prompt only, with no built-in tool, without CLAUDE.md and memory', async () => {
   const h = claudeSetup();
   await h.engine.run(input({ tools: [] }).input);

@@ -10,6 +10,8 @@ import { stillOffered } from '../../../src/runtime/remote/offer-life.ts';
 import { otherPcs } from '../../../src/runtime/remote/other-pcs.ts';
 import { AGAIN_MS, personOffers, type OwnPlansDeps } from '../../../src/runtime/remote/own-plans.ts';
 import type { Handler } from '../../../src/runtime/person/own-devices.ts';
+import { createLocalUser, usersApart } from '../../../src/runtime/root/local-users.ts';
+import { bind, LEGACY } from '../../../src/runtime/root/person.ts';
 import { syncedSettings } from '../../../src/runtime/devices/sync/settings.ts';
 import { whoseKey } from '../../../src/runtime/accounts/dismissed.ts';
 import { link, Net } from '../devices/sync-net.ts';
@@ -129,6 +131,21 @@ test('only her own plans appear, with provider sign-in and no device claim or ad
   assert.deepEqual(laptop.accounts.repo.list(), []);
   assert.ok(line.replies.some((text) => text.includes(EMAIL)));
   for (const text of line.replies) assert.doesNotMatch(text, /someone@example|unknown@example/);
+  line.checkMetadata();
+});
+
+test('a plan that only another user\'s company on that PC runs never carries the company\'s name to her other PC', fileLogin, async (t) => {
+  const { line, office, laptop } = pair(t, true);
+  office.studioPlan('plan-1', 'fixture-session-office');
+  const { companies } = office.app;
+  bind(path.join(companies.dir, 'company-2'), { id: createLocalUser(office.app, 'Kim Reed').id, storeId: LEGACY }); // moved there, its old homes with it
+  const switched = usersApart.on;
+  t.after(() => { usersApart.on = switched; });
+  usersApart.on = false;
+  assert.deepEqual((await laptop.others()).map(({ company }) => company), ['Studio'], 'as before while the switch is off');
+  usersApart.on = true;
+  assert.deepEqual((await laptop.others()).map(({ company }) => company), [undefined]);
+  assert.doesNotMatch(line.replies.at(-1)!, /Studio|Kim/);
   line.checkMetadata();
 });
 
