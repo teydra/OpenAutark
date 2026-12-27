@@ -7,6 +7,8 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { createHandlerTable } from '../../../src/runtime/rpc/handlers/index.ts';
+import { DevicesRepo } from '../../../src/runtime/devices/repo.ts';
+import { record } from '../devices/sync-net.ts';
 import type { ClientScope } from '../../../src/shared/api/protocol.ts';
 import type { Settings } from '../../../src/shared/model/system.ts';
 import { OWNER, TestClient, rpcFixture } from './s1-helpers.ts';
@@ -101,6 +103,35 @@ test('mobile owner settings: secure settings device edits profile/day, other cal
   assert.equal((await lan.request('settings.update', { preferences: { theme: 'dark', openAtLogin: !before.preferences.openAtLogin } })).error?.code, 'forbidden');
   assert.equal((await lan.request('settings.update', { preferences: { keepPcAwake: true } })).error?.code, 'forbidden');
   assert.deepEqual(f.services.settings.get(), before, 'a plain-LAN PC preference refuses the whole patch');
+});
+
+test('a paired phone can still edit my profile, but not the company card after this PC joins as a seat', async (t) => {
+  const f = rpcFixture({ table: createHandlerTable() });
+  t.after(f.cleanup);
+  const phone = new TestClient(f.server, phoneScope);
+  const card = { company: 'Northlight', logoFileId: 'a'.repeat(64) };
+  await phone.call('settings.update', { profile: { ...card, name: 'Alex' } });
+  const before = f.services.settings.get().profile;
+  const repo = new DevicesRepo(f.db);
+  repo.upsert(record('dev_here', { self: true }));
+  repo.upsert(record('dev_company', { joinedAs: 'employee', pairedAt: f.clock.now(), status: 'offline' }));
+
+  for (const profile of [{ company: 'Old name', name: 'Sam' }, { company: null }, { logoFileId: 'b'.repeat(64) }, { logoFileId: null }, null]) {
+    const reply = await phone.request('settings.update', { profile });
+    assert.equal(reply.error?.code, 'forbidden', JSON.stringify(profile));
+    assert.deepEqual(f.services.settings.get().profile, before, 'a refused patch changes nothing');
+  }
+  await phone.call('settings.update', { profile: { ...card, name: 'Sam' } });
+  assert.deepEqual(f.services.settings.get().profile, { ...before, name: 'Sam' }, 'the phone may send the unchanged card back');
+  const photo = 'c'.repeat(64);
+  await phone.call('settings.update', { profile: { avatarFileId: photo } });
+  assert.equal(f.services.settings.get().profile.avatarFileId, photo);
+
+  // The card itself writes through the store. A phone can echo an absent logo as null.
+  f.services.settings.update({ profile: { logoFileId: null as unknown as undefined } });
+  const saved = await phone.call<Settings>('settings.update', { profile: { logoFileId: null, name: 'Sam Lee' } });
+  assert.equal(saved.profile.name, 'Sam Lee');
+  assert.equal(saved.profile.logoFileId, undefined);
 });
 
 test("the global cost mode is the owner's and his secure phone's (like settings.update's routing, B-084); a plain LAN browser keeps agent costs and the other global fields", async (t) => {

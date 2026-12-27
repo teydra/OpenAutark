@@ -28,7 +28,8 @@ final class WakeRest {
         if (since == NONE && now - seen < IDLE_MS) seen = now;
     }
 
-    /** The screen is on: any rest ends, and the time starts anew. `up`: SystemClock.uptimeMillis. */
+    /** The screen is on, or a call was answered – which no resting phone does, but the look at it may have gone on past the end of the time
+     *  (activity() would come too late then): any rest ends, and the time starts anew. `up`: SystemClock.uptimeMillis. */
     void there(long now, long up, String why) {
         seen = now;
         if (since == NONE) return;

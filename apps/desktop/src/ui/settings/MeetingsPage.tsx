@@ -10,6 +10,7 @@ import { navigate } from '../lib/router.ts';
 import { canEditOwnerSettings, settingsLockNote } from '../lib/session.ts';
 import { settings, updateSettings } from '../lib/store.ts';
 import { act, CLEAR, Group, Row, TextField } from './controls.tsx';
+import { PhoneCalls } from './PhoneCalls.tsx';
 
 const isFixed = (name: string) => MEETING_PLATFORMS.some((platform) => platform.toLowerCase() === name.toLowerCase());
 
@@ -41,6 +42,7 @@ export function MeetingsPage() {
         ))}
         {!locked && list.length < MEETING_ADDRESS_LIMITS.entries && <AddAddress taken={list.map((entry) => entry.name)} onAdd={save} />}
       </Group>
+      <PhoneCalls />
       <Group title="People without the app">
         <Row label="Guest link" hint="Tap Invite on a meeting and send the link. Guests join in their browser, without an app or account, and see only that guest chat.">
           <button type="button" class="button secondary small" onClick={() => navigate({ view: 'calls' })}>Open Meetings</button>

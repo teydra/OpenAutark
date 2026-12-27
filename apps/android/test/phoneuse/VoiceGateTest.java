@@ -154,6 +154,8 @@ public final class VoiceGateTest {
         check(told[1] == 1, "and one look for the log: " + told[1]);
         check(heard(new VoiceGate(cue(40, 43, VoiceGate.SURE), load, log(told)), still).size() == 3 && told[0] == 1 && told[1] == 1,
             "an ear that is as sure as this is believed without a voice (a whisper), and without a look");
+        VoiceGate whisper = new VoiceGate(cue(40, 41, 0.95f), load, log(new int[] { 0, 0 }));
+        check(heard(whisper, still).size() == 1 && whisper.unsure(), "but never certain: without a voice it is looked at first (WakeProof)");
         VoiceGate stopped = new VoiceGate(cue(40, 60), load, log(told));
         heard(stopped, java.util.Arrays.copyOf(still, 50 * LiveMic.BLOCK));
         check(told[0] == 1 && stopped.tally().equals("on cue, 1 hits let go for want of a voice"), "a listener that is stopped meanwhile has counted it: " + stopped.tally());
@@ -214,6 +216,10 @@ public final class VoiceGateTest {
             short[] words = java.util.Arrays.copyOf(sound(name), 20_800), call = in(5, 11, words, 1, 3 * RATE);
             int end = (3 * RATE + words.length) / LiveMic.BLOCK, late = end + 1_200 * RATE / 1_000 / LiveMic.BLOCK;
             check(heard(new VoiceGate(cue(end, end + 1, 0.6f), () -> new VoiceEar(voice), (line) -> {}), call).size() == 1, name + ": the voice is where the words were");
+            for (float sure : new float[] { 0.6f, 0.9f, 0.95f }) {
+                VoiceGate gate = new VoiceGate(cue(end, end + 1, sure), () -> new VoiceEar(voice), (line) -> {});
+                check(heard(gate, call).size() == 1 && gate.unsure() == (sure < VoiceGate.CERTAIN), name + ": certain is a voice with an ear that is as sure as this: " + sure);
+            }
             check(heard(new VoiceGate(cue(late, late + 1, 0.89f), () -> new VoiceEar(voice), (line) -> {}), call).isEmpty(), name + ": a voice before is no call");
         }
     }

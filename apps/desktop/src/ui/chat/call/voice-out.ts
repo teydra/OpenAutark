@@ -10,7 +10,15 @@
 // microphone.
 
 import { signal } from '@preact/signals';
+import type { rpc } from '../../lib/rpc.ts';
 import type { VoiceSound } from '../../../shared/model/voice-sound.ts';
+
+/** Writes how this device's audio for the other people stands into the PC's log. */
+export function soundLog(call: typeof rpc.call, conversationId: string, callId?: string): (state: VoiceSound) => void {
+  return (state) => {
+    void (async () => call('calls.voiceSound', { conversationId, state, ...(callId ? { callId } : {}) }))().catch(() => undefined); // an older PC has no such line
+  };
+}
 
 /** The agents' voice this device plays now, as one track, and the chat whose call it is. */
 export const voiceOut = signal<{ conversationId: string; track: MediaStreamTrack } | null>(null);

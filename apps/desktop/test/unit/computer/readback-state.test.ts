@@ -6,10 +6,11 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { elementAct, type ElementActDeps } from '../../../src/runtime/computer/element-act.ts';
 import { RefTable } from '../../../src/runtime/computer/tree.ts';
+import { OwnWindows } from '../../../src/runtime/computer/own-windows.ts';
 
 /** The step as the helper answers it: `element` is the read-back node, absent when the item is gone. */
 async function check(expect: Record<string, boolean>, element: object | undefined): Promise<boolean | undefined> {
-  const deps = { refs: () => new RefTable(), windows: { use: () => '' }, helper: () => ({ call: async () => ({ exists: !!element, element }) }) } as unknown as ElementActDeps;
+  const deps = { refs: () => new RefTable(), own: new OwnWindows({ now: () => 0 } as never), windows: { use: () => '' }, helper: () => ({ call: async () => ({ exists: !!element, element }) }) } as unknown as ElementActDeps;
   return (await elementAct(deps, { window: 42, name: 'June', action: 'invoke', expect } as never)).verified;
 }
 const folder = (expand: string) => ({ rid: '1.2', role: 'treeitem', name: 'June', patterns: ['expand'], expand });

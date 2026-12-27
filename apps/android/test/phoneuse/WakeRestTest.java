@@ -46,6 +46,15 @@ public final class WakeRestTest {
         check(rest.rests(afterWords, 0) && log.size() == 1, "it rests exactly at the new timeout");
     }
 
+    /** Said before the end of the time, looked at beyond it and answered then: nobody asked rests() meanwhile, and no rest begins in the take. */
+    private static void answeredLate() {
+        List<String> log = new ArrayList<>();
+        WakeRest rest = new WakeRest(0, log::add);
+        long answered = 30 * MIN + 4_000;
+        rest.there(answered, 1_000, "the words were heard");
+        check(!rest.rests(answered + 2_000, 3_000) && rest.due(answered + 2_000) == answered + 30 * MIN && log.isEmpty(), "a call answered past the end of the time restarts the full countdown");
+    }
+
     /** The processor slept through the end of the time: the first look after it finds it over. */
     private static void asleep() {
         List<String> log = new ArrayList<>();
@@ -65,6 +74,7 @@ public final class WakeRestTest {
                 && !shake.sample(500_000_000, 0, 0, 10) && !shake.sample(2_000_000_000, 0, 0, 20), "isolated bumps do not add up");
         course();
         anew();
+        answeredLate();
         asleep();
         System.out.println("WakeRestTest: " + assertions + " assertions passed");
     }

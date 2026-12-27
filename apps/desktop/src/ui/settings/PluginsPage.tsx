@@ -18,7 +18,7 @@ import { Spinner } from '../lib/ui.tsx';
 import { PluginIcon } from '../plugins/PluginIcon.tsx';
 import { bar, choicesOf, listError, mayChange, pausePlugin, plugins, pluginsLoad, readPlugins } from '../plugins/plugins.ts';
 import { DASHBOARD_READS, DASHBOARD_WEB, saysOfItself } from '../plugins/words.ts';
-import { act, ActionButton, Group, Note, Row, Segmented, useInline } from './controls.tsx';
+import { ActionButton, Group, Note, Row, Segmented, useInline } from './controls.tsx';
 import { openPathHere } from './open-file.ts';
 import { DISCOVER, isEntry, usePluginEntry, type PluginEntry } from './plugin-entry.ts';
 import { PluginBar } from './PluginBar.tsx';

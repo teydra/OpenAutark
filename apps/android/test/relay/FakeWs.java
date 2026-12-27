@@ -101,7 +101,7 @@ final class FakeWs implements AutoCloseable {
     private void pair(Socket socket, java.util.Map<String, Object> frame) throws IOException {
         byte[] eph = Crypto.fromB64url(Json.str(frame, "e")), sealed = Crypto.fromB64url(Json.str(frame, "c"));
         byte[] okm = Crypto.hkdf(Crypto.x25519(box[0], eph), Crypto.concat(eph, box[1]), RelayLink.PAIR_INFO, 64);
-        byte[] plain = Crypto.open(java.util.Arrays.copyOfRange(okm, 0, 32), 0, sealed, 0, sealed.length);
+        byte[] plain = CompanyHeard.took(Crypto.open(java.util.Arrays.copyOfRange(okm, 0, 32), 0, sealed, 0, sealed.length));
         @SuppressWarnings("unchecked") java.util.Map<String, Object> body = (java.util.Map<String, Object>) Json.object(new String(plain, StandardCharsets.UTF_8)).get("body");
         java.util.Map<String, Object> reply = device.apply(body);
         if (reply == null) return;
@@ -135,7 +135,7 @@ final class FakeWs implements AutoCloseable {
         byte[] payload = new byte[(int) length];
         in.readFully(payload);
         for (int i = 0; i < payload.length; i++) payload[i] ^= mask[i & 3];
-        return payload;
+        return CompanyHeard.took(payload);
     }
 
     @Override public void close() throws IOException {
