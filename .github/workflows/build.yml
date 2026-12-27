@@ -42,22 +42,24 @@ jobs:
           python3 .github/release-ci/desktop-snapshot.py "$RUNNER_TEMP/desktop.zip"
           python3 .github/release-ci/desktop-snapshot.py "$RUNNER_TEMP/desktop-copy.zip"
           cmp "$RUNNER_TEMP/desktop.zip" "$RUNNER_TEMP/desktop-copy.zip"
-  # The one required status for Linux (branch protection names "check"): green only when both jobs below are. It must run
+  # The one required status for Linux (branch protection names "check"): green only when all three jobs below are. It must run
   # always – GitHub counts a skipped required check as passed.
   check:
-    needs: [unit, window]
+    needs: [unit, suite, window]
     if: always()
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     steps:
-      - name: Unit and window jobs succeeded
+      - name: Shared checks and every unit and window shard succeeded
         env:
           UNIT: ${{ needs.unit.result }}
+          SUITE: ${{ needs.suite.result }}
           WINDOW: ${{ needs.window.result }}
         run: |
-          echo "unit=$UNIT window=$WINDOW"
-          test "$UNIT" = success && test "$WINDOW" = success
+          echo "unit=$UNIT suite=$SUITE window=$WINDOW"
+          test "$UNIT" = success && test "$SUITE" = success && test "$WINDOW" = success
 
+  # Keep the single unit status that merge watchers look for. Run the shared work just once.
   unit:
     runs-on: ubuntu-24.04
     # 30 was enough until the runners' Ubuntu mirror slowed down (24.11.2026: playwright's --with-deps took 22 min for its
@@ -83,11 +85,41 @@ jobs:
           npm ci --ignore-scripts --no-fund --no-audit
           npm run check
           npm test
-      - run: npm run check # typecheck, boundaries and the unit tests
+      - run: npm run typecheck
+      - run: npm run boundaries
       - name: 'Real RTC (Node: PC to PC and the guards; no WebRTC on phones since 02.12.2026)'
         run: npm run test:real-rtc
 
-  # Every window test in test/ui, in real Electron windows, split by file over four runners. A new *.test.mjs file is
+  # The test part of apps/desktop's npm run check. Same glob and concurrency as npm test; Node
+  # distributes files round-robin. One failed shard can be rerun without repeating the others.
+  suite:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [1, 2, 3, 4, 5, 6, 7, 8]
+    defaults:
+      run:
+        working-directory: apps/desktop
+        shell: bash
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
+        with:
+          node-version: '24.22.2'
+          cache: npm
+          cache-dependency-path: apps/desktop/package-lock.json
+      - run: npm ci --no-fund --no-audit
+      - name: Unit tests
+        env:
+          SHARD: ${{ matrix.shard }}
+          TOTAL: ${{ strategy.job-total }}
+        run: node --test --test-concurrency=2 --test-shard="$SHARD/$TOTAL" "test/unit/**/*.test.ts"
+
+  # Every window test in test/ui, in real Electron windows, split by file. A new *.test.mjs file is
   # picked up by itself. Skipped here (they say so in the log): b058-dictation (real recordings and models),
   # video-preview (a private video) and linux-keyring-appimage (a built AppImage).
   window:
@@ -96,7 +128,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        shard: [1, 2, 3, 4]
+        shard: [1, 2, 3, 4, 5, 6]
     defaults:
       run:
         working-directory: apps/desktop
@@ -121,9 +153,10 @@ jobs:
         run: |
           node node_modules/electron/install.js # Electron 45 no longer downloads its binary in npm ci
           node scripts/build.mjs # every target: some window tests start the headless runtime or the phone page
-      - name: Window tests (shard ${{ matrix.shard }} of 4)
+      - name: Window tests (shard ${{ matrix.shard }} of ${{ strategy.job-total }})
         env:
           SHARD: ${{ matrix.shard }}
+          TOTAL: ${{ strategy.job-total }}
         run: |
           # Without an unlocked Secret Service, Autark opens the repair screen instead of the app.
           export XDG_DATA_HOME="$(mktemp -d "$RUNNER_TEMP/window-keyring.XXXXXXXX")"
@@ -132,8 +165,20 @@ jobs:
           printf login > "$XDG_DATA_HOME/keyrings/default"
           xvfb-run -a -s '-screen 0 1600x1000x24' dbus-run-session -- bash -euo pipefail -c '
             openssl rand -hex 32 | tr -d "\n" | gnome-keyring-daemon --daemonize --unlock --components=secrets
+            bash ../../.github/release-ci/secret-service-ready.sh
             printf window-fixture | timeout 20 secret-tool store --label=Autark-CI-Window app autark-ci-window
-            node --test --test-concurrency=1 --import ./test/ui/lib/env.mjs --test-shard="$SHARD/4" --test-reporter=spec "test/ui/**/*.test.mjs"
+            # The real waits alone take over six minutes. Give that file the last runner;
+            # spread every other file over the rest, one window at a time per display.
+            shopt -s globstar nullglob
+            all=(test/ui/**/*.test.mjs)
+            files=()
+            for i in "${!all[@]}"; do
+              part=$((i % (TOTAL - 1) + 1))
+              if [[ ${all[i]} == test/ui/wait-line-window.test.mjs ]]; then part=$TOTAL; fi
+              if (( part == SHARD )); then files+=("${all[i]}"); fi
+            done
+            (( ${#files[@]} > 0 ))
+            node --test --test-concurrency=1 --import ./test/ui/lib/env.mjs --test-reporter=spec "${files[@]}"
           '
 
   native-tcp-windows:
@@ -151,8 +196,8 @@ jobs:
           node-version: '24.22.2'
           package-manager-cache: false
       - run: npm ci --no-fund --no-audit
-      - name: A backup opens as a new company (real files, folders and locks on Windows)
-        run: node --test test/unit/portability/new-company.test.ts test/unit/db/replacement-durability.test.ts
+      - name: A backup opens as a new company, and the copy before an update (real files, folders and locks on Windows)
+        run: node --test test/unit/portability/new-company.test.ts test/unit/db/replacement-durability.test.ts test/unit/db/held-copy.test.ts
       - name: Restart sign-in unit tests (no real login)
         run: node --test test/unit/computer/signin.test.ts
       - name: Ending a sign-in spares the browser (real processes under the name chrome.exe)

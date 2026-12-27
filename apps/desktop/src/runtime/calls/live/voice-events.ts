@@ -15,7 +15,7 @@ import type { Message } from '../../../shared/model/chat.ts';
 import { SHARED_VOICE, personSource, type AudioSource, type LiveVoiceEvents, type LiveVoiceSession } from '../../../shared/model/call-live.ts';
 import { spokenMeta } from '../../../shared/voice/conversation-parts.ts';
 import type { RuntimeServices } from '../../contracts.ts';
-import { legDevice, onlyAccountName, quiet } from '../call-row.ts';
+import { heardWords, legDevice, quiet } from '../call-row.ts';
 import { spokenPost } from '../voice-text.ts';
 import { agentNote } from '../realtime/setup.ts';
 import { voiceFor, type CallLive, type LiveEntry } from './hub.ts';
@@ -90,16 +90,20 @@ export function voiceSink(hub: CallLive, entry: LiveEntry, key: string = SHARED_
   const by = session ?? key;
   if (hears()) turns('person-mic'); // from the start: the first turn may be here before its words are
   return {
-    heardPartial: (text, source) => { if (hears() && text.trim()) hub.heardPartial(entry, text.trim(), source, turns(source)?.partial(text.trim(), by)); },
+    heardPartial: (text, source) => {
+      const words = hears() && text.trim() ? heardWords(hub.services(), text.trim()) : undefined; // as the final line will be
+      if (words) hub.heardPartial(entry, words, source, turns(source)?.partial(words, by));
+    },
     heard: (text, source) => {
       if (!hears() || !text.trim()) return;
       const mic = turns(source);
-      if (onlyAccountName(hub.services(), text)) { mic?.drop(text.trim(), by); return; }
+      const words = heardWords(hub.services(), text.trim());
+      if (!words) { mic?.drop(text.trim(), by); return; }
       sightHeard(entry);
       // before the hub acts on it: the chat shows the line, then what followed
-      const shown = mic?.final(text.trim(), by);
-      if (!mic) storeHeard(hub, entry, text.trim(), source);
-      hub.heard(entry, text.trim(), source, undefined, shown);
+      const shown = mic?.final(words, by);
+      if (!mic) storeHeard(hub, entry, words, source);
+      hub.heard(entry, words, source, undefined, shown);
     },
     said: (text, heard) => {
       if (!live() || refused || !text.trim()) return;
