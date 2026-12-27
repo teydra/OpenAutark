@@ -7,6 +7,7 @@ import { taskRoom } from './deleted-chats.ts';
 import type { ConversationSettings } from '../../../shared/model/chat.ts';
 import { ConversationRepo } from '../../chat/conversation-repo.ts';
 import { laterKeep } from '../../chat/keep.ts';
+import { SKEW_MS } from '../../company/heard.ts';
 import { json, type Db } from '../../db/database.ts';
 import { KvRepo } from '../../store/kv.ts';
 import type { Entry, Feed } from './feed.ts';
@@ -63,6 +64,16 @@ export function noteRoom(db: Db, wire: Wire): void {
   }
 }
 
+/** A removal made by an app before 0.3.76, or before its PC updated, names no task. One made before the task
+ * here began cannot mean it, nor its room: the number was given out again after a restore. A task that is
+ * older than the removal goes as ever, or no deletion on such a PC would count. */
+function madeBefore(db: Db, { k, id, at, s, chatRef, roomTaskAt }: Wire): boolean {
+  if (s || chatRef || Number.isSafeInteger(roomTaskAt) || (k !== 'tasks' && !chatLine(k))) return false;
+  const room = k === 'messages' ? db.get<{ conversation_id: string }>('SELECT conversation_id FROM messages WHERE id = ?', [id])?.conversation_id : id;
+  const began = room !== undefined && isStamp(room) ? taskAt(db, room) : undefined;
+  return began !== undefined && began > at + SKEW_MS;
+}
+
 const localChat = (db: Db, id: string) => db.get<{ chat_ref: string; created_at: number }>('SELECT chat_ref, created_at FROM conversations WHERE id = ?', [id]);
 
 /** Chats go first. A room can arrive before its task, and a task can arrive before either PC opens it.
@@ -82,7 +93,10 @@ export function roomOfLine(db: Db, line: Entry): Pick<Wire, 'roomTaskAt' | 'room
  * Check after access and before even joining read marks. Parents precede their lines in one answer. */
 export function otherChat(db: Db): (wire: Wire) => boolean {
   const apart = new Set<string>();
-  return ({ k, id, s: row, chatRef, chatCreatedAt, roomTaskAt, roomRef }) => {
+  return (wire) => {
+    if (madeBefore(db, wire)) return true;
+    const { k, s: row, chatRef, chatCreatedAt, roomTaskAt, roomRef } = wire;
+    let { id } = wire;
     if (k === 'tasks' || (k === 'messages' && row)) {
       if (typeof row?.conversation_id === 'string' && apart.has(row.conversation_id)) return true;
       if (k !== 'tasks' || roomRef === undefined || !isStamp(id)) return false;
