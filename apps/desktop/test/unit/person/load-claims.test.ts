@@ -190,6 +190,26 @@ test('those on their way push out nothing that was given', async (t) => {
   for (let n = 51; n <= 53; n++) assert.ok(book.note({ ...given(desk, other, n), key: String(n).padStart(22, 'k'), way: true }));
   for (let n = 51; n <= 53; n++) assert.ok(book.end(String(n).padStart(22, '0'), false));
   assert.equal(book.mine().length, 50);
+  assert.equal(book.note({ ...given(desk, other, 60, desk.now() - 200), key: 'old'.padStart(22, 'k') }), false, 'one too old to stay does not stand');
+});
+
+test('written, but the history cannot be read right after: it stands, and a clear no still takes it away', async (t) => {
+  const desk = await pc(t, 'desk'), other = await pc(t, 'other');
+  await desk.speaker.begin();
+  await joins(other, desk);
+  const book = new Loads(desk.store, desk.now, () => {});
+  const file = desk.store.companies + '.loads', { renameSync: rename, readFileSync: read } = fs, one = given(desk, other, 1);
+  let held = false;
+  t.mock.method(fs, 'renameSync', ((from, to) => { rename(from, to); if (to === file) held = true; }) as typeof rename);
+  t.mock.method(fs, 'readFileSync', ((...args: Parameters<typeof read>) => {
+    if (held && args[0] === file) throw Object.assign(new Error('busy'), { code: 'EBUSY' });
+    return read(...args);
+  }) as typeof read);
+  syncBuiltinESMExports();
+  try { assert.ok(book.note({ ...one, unconfirmed: true, way: true })); } finally { t.mock.restoreAll(); syncBuiltinESMExports(); }
+  assert.ok(held);
+  assert.ok(book.end(one.id, false));
+  assert.deepEqual([book.all(), JSON.parse(read(file, 'utf8')).loads], [[], []]);
 });
 
 test('two companies of this PC at one history: nobody writes beside the other, and what it wrote meanwhile stays', async (t) => {

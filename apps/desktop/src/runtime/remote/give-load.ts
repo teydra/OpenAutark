@@ -61,6 +61,7 @@ export async function giveLoad(deps: RemoteDeps, home: AtHome, holder: JoinerInf
   if (no) return refuse(no);
 
   const { device, kind, ref, name } = ask;
+  const whose = deps.numbers()!.user(user)!.ref; // check() found this user, and a number can go to another one later
   const listed = deps.numbers()!.deviceByKey(device);
   if (listed) {
     if (listed.ref !== ref || listed.user !== user || listed.kind !== kind || listed.removedAt !== undefined) return { reason: 'rights' };
@@ -93,11 +94,11 @@ export async function giveLoad(deps: RemoteDeps, home: AtHome, holder: JoinerInf
     return now?.removedAt === undefined ? now : undefined;
   };
   // The row itself says that it is this one: the company's own key may have changed since (Settings › Devices, a new Company ID),
-  // and so may its number, when another PC gave that one away at the same time. While the device is in, this never ends well.
+  // and so may its number and its user's, when another PC gave one away at the same time. While the device is in, this never ends well.
   const undo = () => {
     const now = standing();
     if (!now) return;
-    if (now.user !== user || now.ref !== ref || now.addedAt !== addedAt) throw new Error('The place changed.');
+    if (deps.numbers()!.user(now.user)?.ref !== whose || now.ref !== ref || now.addedAt !== addedAt) throw new Error('The place changed.');
     company.remove(device);
     if (standing()) throw new Error('The place still stands.');
   };

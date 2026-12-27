@@ -108,6 +108,23 @@ for (const { body } of examples.loads as { body: Load }[]) {
     assert.equal(desk.numbers.device(n)?.removedAt, undefined, 'the other device stays');
   });
 
+  test(body.kind + ': another PC gives the number of its user away meanwhile, and only the place of the same user is taken back', async () => {
+    const { desk, here, state, place } = await asks(body);
+    await desk.remote.handOver(here);
+    const { user, ref } = place()!;
+    desk.numbers.put({ list: 'users', entry: { ...desk.numbers.user(user)!, ref: 'per_other00000', name: 'Other', role: 'member' } });
+    const moved = place()!.user;
+    assert.deepEqual([desk.numbers.user(user)?.ref, moved === user], ['per_other00000', false]);
+    desk.db.run('UPDATE devices SET user_n = ? WHERE id = ?', [user, ref]);
+    assert.throws(state.undo!, /place changed/, 'it belongs to somebody else now');
+    desk.db.run('UPDATE devices SET user_n = ? WHERE id = ?', [99, ref]);
+    assert.throws(state.undo!, /place changed/, 'nobody knows whose it is');
+    assert.equal(place()!.removedAt, undefined);
+    desk.db.run('UPDATE devices SET user_n = ? WHERE id = ?', [moved, ref]);
+    state.undo!();
+    assert.ok(place()!.removedAt !== undefined);
+  });
+
   test(body.kind + ': taking it back never says that it is done while the device is in', async () => {
     const { desk, here, state, place } = await asks(body);
     await desk.remote.handOver(here);

@@ -133,12 +133,16 @@ export class Loads {
     return this.all().filter((one) => one.holder === me);
   }
 
-  /** What this device gives. True only once exactly this one stands on the disk. */
+  /** What this device gives. True only once exactly this one stands on the disk. No second look: if that failed, the next try would end its way. */
   note(value: Row): boolean {
     const one = load(value, this.#now());
-    if (!one || !this.#edit((kept) => { if (one.holder === kept.me) put(kept.loads, one); })) return false;
-    const kept = this.#read();
-    return one.holder === kept?.me && kept.loads.some(({ holder, id }) => holder === one.holder && id === one.id);
+    let stands = false;
+    return !!one && this.#edit((kept) => {
+      stands = false;
+      if (one.holder !== kept.me) return;
+      put(kept.loads, one);
+      stands = last(kept.loads).some(({ holder, id }) => holder === one.holder && id === one.id);
+    }) && stands;
   }
   /** The company answered. It `stands`: from now on it is said. Otherwise it goes, but only while it was on its way. False: not now. */
   end(id: string, stands: boolean): boolean {
