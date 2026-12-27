@@ -255,6 +255,28 @@ for (const pageSize of [1, 100]) {
   });
 }
 
+for (const sender of [MAXS, LENAS]) {
+  test(`an unknown phone waits for its number, even without an assignment line (from ${sender.name})`, async () => {
+    const net: Net = new Map();
+    const here = pc(net, STANS);
+    pc(net, sender);
+    await here.pull(sender, true);
+    const mine = entry(9, STAN, 'mine');
+    await here.say({ device: mine });
+    const peer = here.core.peer(sender.ref!)!;
+    // A member's phone has the newer version, but cannot move the holder. A CEO's phone has the older one.
+    const phone = entry(9, sender.user, 'phone', { kind: 'phone' });
+    const wire = { k: 'devices', id: '9', s: phone, l: sender === MAXS ? 100 : 0, at: 1, by: sender.ref! };
+    assert.deepEqual(await here.core.apply([wire], peer, false), [['devices', '9']]);
+    assert.equal(here.core.greeted.has(sender.ref!), false);
+    assert.deepEqual([here.numbers.device(9)?.key, here.ownerOf(phone.key!)], [mine.key, undefined]);
+    const move = { k: 'devices', id: '10', s: { ...mine, n: 10 }, l: 101, at: 2, by: SECOND.ref! };
+    assert.deepEqual(await here.core.apply([move], here.core.peer(SECOND.ref!)!, false), []);
+    assert.deepEqual(await here.core.apply([wire], peer, false), []);
+    assert.deepEqual([here.numbers.device(10)?.key, here.numbers.device(9)?.key], [mine.key, phone.key]);
+  });
+}
+
 test('a device whose person the other PC does not know either stays there until it does', async () => {
   const net: Net = new Map();
   const here = pc(net, STANS);

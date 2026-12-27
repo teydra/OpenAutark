@@ -290,6 +290,9 @@ const heldBack = (s: RuntimeServices, id: string): boolean => {
   return here ? Boolean(here.private) : Boolean(s.db.get("SELECT 1 FROM feed WHERE kind = 'tasks' AND id = ? AND gone = 1", [id]));
 };
 
+/** A member may add this device but cannot move the one whose number it has. Compare lists before trying again. */
+export class DeviceNumberBusy extends Error {}
+
 /**
  * §3.2 Authority for a user or device entry. One of a device that was taken out: from nobody (company/state.ts takenOut). A
  * device not held here (its key says which it is, without one its row id): only from who may bring it, and over the row of
@@ -319,6 +322,7 @@ function entryTaken(s: RuntimeServices, wire: Wire, self: Self, from: Peer, held
   const n = Number(wire.id);
   const before = wire.k === 'users' ? numbers.user(n) : numbers.device(n);
   if (!before) return Boolean(wire.s) && (wire.k !== 'users' || wire.s!.role === 'member') && (!known || onlyMoved(wire.s!, known) || (wire.k === 'devices' && phoneAgain(known as DeviceEntry, wire.s as unknown as DeviceEntry, from)));
+  if (entry && entry.user === from.user.n && key && !known && !numbers.deviceByKey(key) && entry.removedAt === undefined) throw new DeviceNumberBusy();
   if (wire.k === 'devices' && wire.s && phoneLeft(before as DeviceEntry, wire.s, from)) return true;
   if (wire.k !== 'devices' || n !== from.device.n || !wire.s) return false;
   // Whose it is travels on its own (kinds/assigned.ts) and stays as it is here. Agents off (commOnly) is the switch of the
