@@ -16,6 +16,7 @@ import { CallLog } from './call-log.ts';
 import { watchEmpty } from './empty-call.ts';
 import { bindCallsEnd } from './end-here.ts';
 import { registerCallPeer } from './call-peer.ts';
+import { registerPresencePeer } from './topics/presence-peer.ts';
 import type { EngineSocket, SocketFactory } from './realtime/engine.ts';
 import { realTimers, type Timers } from '../flow/timers.ts';
 import { RealtimeCalls } from './realtime/session.ts';
@@ -49,6 +50,7 @@ export function createCalls(services: RuntimeServices, options: { connect?: Sock
   watches.set(services, watchEmpty(services, log, options.timers ?? realTimers)); // 5.1.33: a call whose last device is on a PC that is gone
   const realtime = new RealtimeCalls({ services: () => services, log, timers: options.timers ?? realTimers, voices: () => voiceCallsOf(services) });
   registerCallPeer(services, log); // Team-Call: join notes and WebRTC signals between people's PCs
+  registerPresencePeer(services, log);
   const ring = new Rings({ services: () => services, log, timers: options.timers ?? realTimers, fetch: options.fetch });
   log.listed = (conversationId) => ring.current(conversationId); // call-door.ts: one running call per chat
   log.chatOf = (callId) => ring.chatOf(callId); // a phone hangs up a call another PC holds (CallLog.hangUp)
