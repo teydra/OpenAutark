@@ -116,9 +116,9 @@ function bar(draft = '', sends = true, shows: Partial<FloatView> = {}, shown = t
   return { value, acts, sent, bare, view };
 }
 
-async function spoken(words: string, command: SpokenCommand, { allowed = true, draft = '', sends = true, asked, shows, open, shown, ...more }: { allowed?: boolean; draft?: string; sends?: boolean; asked?: SpokenAsk; shows?: Partial<FloatView>; open?: SpokenCommand; shown?: boolean; off?: () => boolean; free?: () => Promise<void>; seen?: boolean; overtaken?: () => boolean } = {}) {
+async function spoken(words: string, command: SpokenCommand, { allowed = true, draft = '', sends = true, asked, shows, shown, ...more }: { allowed?: boolean; draft?: string; sends?: boolean; asked?: SpokenAsk; shows?: Partial<FloatView>; shown?: boolean; off?: () => boolean; free?: () => Promise<void>; seen?: boolean; overtaken?: () => boolean } = {}) {
   const rig = bar(draft, sends, shows, shown), called: string[] = [], notes: string[] = [], methods: string[] = [], added: string[] = [], params: Record<string, unknown>[] = [];
-  const rpc = { call: async (method: string, input: Record<string, unknown>) => { methods.push(method); params.push(input); return open && !input.asked ? open : command; } } as unknown as FloatDeps['rpc'];
+  const rpc = { call: async (method: string, input: Record<string, unknown>) => { methods.push(method); params.push(input); return command; } } as unknown as FloatDeps['rpc'];
   const question = await doSpoken(words, { rpc, bar: rig.value, call: (id) => called.push(id), allowed: () => allowed, say: (note) => notes.push(note), log: () => {}, redraw: () => {}, add: (text) => added.push(text), ...more, ...(asked ? { asked } : {}) });
   return { called, notes, methods, added, params: params[0]!, question, acts: rig.acts, sent: rig.sent, bare: rig.bare, text: rig.view.text };
 }
@@ -233,10 +233,11 @@ test('a voice send with the details open takes no screenshot along', async () =>
 });
 
 test('the order to send to Tasks is obeyed while a question is open', async () => {
-  const rig = await spoken('send to task', { kind: 'request', text: 'the offer is ready send to task' }, { draft: ASKED.text, asked: ASKED, shows: PANEL, open: { kind: 'note', text: '', tasks: true, done: true } });
-  assert.deepEqual([rig.sent, rig.text, rig.methods], [['the offer is ready'], '', ['calls.said', 'calls.said']]);
-  const call = await spoken('not Sam A', { kind: 'request', text: 'the offer is ready not Sam A' }, { draft: ASKED.text, asked: ASKED, open: { kind: 'call', conversationId: 'a', name: 'Sam A' } });
-  assert.deepEqual([call.called, call.sent], [[], []]);
+  const rig = await spoken('send to task', { kind: 'note', text: ASKED.text!, tasks: true, done: true }, { draft: ASKED.text, asked: ASKED, shows: PANEL });
+  assert.deepEqual([rig.sent, rig.text, rig.methods], [['the offer is ready'], '', ['calls.said']]);
+  // words the reader keeps are not read a second time without the question: its names would be gone, and "Tasken" would be the tasks
+  const kept = await spoken('Send it to Tasken', { kind: 'request', text: 'the offer is ready Send it to Tasken' }, { draft: ASKED.text, asked: ASKED, shows: PANEL });
+  assert.deepEqual([kept.sent, kept.methods], [[], ['calls.said']]);
 });
 
 test('an old draft nobody has in sight is not sent by voice', async () => {
@@ -293,7 +294,7 @@ test('words already said are read although the bubble is in use meanwhile; locke
   }
 });
 
-test('"Send to Task" said over again while "Which one?" is open reaches the tasks exactly once, read by the real reader (14.1.2 #194)', async () => {
+test('"Send to Task" said over again while "Which one?" is open reaches the tasks exactly once, read by the real reader', async () => {
   const words = 'The offer is for Sam. Send to Task. Send to Task. Schick das in die Task.';
   const quiet = { chats: {}, tasks: { list: () => [], todos: () => [] }, clock: { now: () => 0 }, log: { warn: () => {} } } as never;
   const rig = bar('', true, PANEL), methods: string[] = [];
@@ -303,4 +304,16 @@ test('"Send to Task" said over again while "Which one?" is open reaches the task
   } } as unknown as FloatDeps['rpc'];
   await doSpoken(words, { rpc, bar: rig.value, asked: ASKED, call: () => assert.fail('nobody is rung'), allowed: () => true, say: () => {}, log: (line) => assert.fail(line), redraw: () => {} });
   assert.deepEqual([rig.sent, methods, rig.view.text], [['The offer is for Sam.'], ['calls.said'], '']);
+});
+
+test('"Send it to Tasken." with "Which one?" about Taskin open posts nothing, read by the real reader', async () => {
+  const chat = (id: string, title: string) => ({ id, title, displayTitle: title, unread: 0, openTasks: 0, members: [{ memberId: 'human', kind: 'human' }, { memberId: id, kind: 'agent' }] });
+  const chats = [chat('a', 'Taskin'), chat('b', 'Lister')] as never;
+  const quiet = { chats: {}, tasks: { list: () => [], todos: () => [] }, clock: { now: () => 0 }, log: { warn: () => {} } } as never;
+  const rig = bar('the offer is ready', true, PANEL);
+  const rpc = { call: async (_: string, input: Parameters<typeof spokenCommand>[1]) =>
+    spokenCommand(quiet, input, chats, new Set<string>(), async () => undefined, async () => ({ order: 'task' as const, words: 'Send it to Tasken.', sure: 1 })) } as unknown as FloatDeps['rpc'];
+  await doSpoken('Send it to Tasken.', { rpc, bar: rig.value, asked: ASKED, call: () => assert.fail('nobody is rung'), allowed: () => true, say: () => {}, log: (line) => assert.fail(line), redraw: () => {} });
+  assert.deepEqual(rig.sent, []);
+  assert.match(rig.view.text, /^the offer is ready/);
 });

@@ -325,19 +325,14 @@ export interface SpokenDeps {
 /** The words after "Hey Autark", as calls.said reads them for this person. `asked`: the question back they may answer; the result is the one that is open now. */
 export async function doSpoken(words: string, deps: SpokenDeps): Promise<SpokenAsk | undefined> {
   let command: SpokenCommand | undefined;
-  const read = async (asked?: SpokenAsk): Promise<SpokenCommand | undefined> => {
-    const answer = await deps.rpc.call('calls.said', { words, final: true, places: true, tasksDestination: true, draft: !!deps.bar.view().text.trim(), ...(asked ? { asked } : {}) }, 30_000);
-    return answer.kind !== 'named' && answer.kind !== 'other' ? answer : undefined;
-  };
   try {
-    command = await read(deps.asked);
-    if (deps.asked && command?.kind === 'request') { // an order for the Tasks is no answer to "Which one?"
-      const again = await read();
-      if (toTasks(again)) command = again;
-    }
+    const answer = await deps.rpc.call('calls.said', { words, final: true, places: true, tasksDestination: true, draft: !!deps.bar.view().text.trim(), ...(deps.asked ? { asked: deps.asked } : {}) }, 30_000);
+    if (answer.kind !== 'named' && answer.kind !== 'other') command = answer;
   } catch (error) {
     deps.log(`"Hey Autark": the words were not read: ${error instanceof Error ? error.message : 'error'}`); // they become the draft
   }
+  const order = toTasks(command), gone = deps.asked?.text; // what a question was about stands in the field already, or he took it from there
+  if (order && gone) command = { ...order, text: order.text.replace(gone, '').trim() };
   const off = () => deps.off?.() ?? !deps.allowed();
   const taken = !deps.allowed(); // the bubble is in use or away since they were said
   if (taken) {

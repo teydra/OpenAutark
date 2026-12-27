@@ -7,7 +7,7 @@ import assert from 'node:assert/strict';
 import type { ConversationSummary } from '../../../src/shared/model/chat.ts';
 import { spokenCommand, type SpokenInput } from '../../../src/runtime/calls/spoken-command.ts';
 import type { ReadingAsk, SpokenReading, Want } from '../../../src/runtime/calls/spoken-reading.ts';
-import { bareOrder } from '../../../src/runtime/calls/spoken-closing.ts';
+import { bareOrder, tailOf } from '../../../src/runtime/calls/spoken-closing.ts';
 import { ended, nearlyEnded, soundOf } from '../../../src/runtime/calls/spoken-words.ts';
 import { END_WORD } from '../../../src/shared/model/call-spoken.ts';
 
@@ -1001,20 +1001,98 @@ test('a short order with no word of direction is still empty, and an unclear cor
   }
 });
 
-test('"Send to Task" said over again, German and English, goes to the tasks once, also with a question open (14.1.2 #194)', async () => {
+test('"Send to Task" said over again, German and English, goes to the tasks once, also with a question open', async () => {
   const ending = 'Send to Task. Send to Task. Schick das in die Task.', text = 'Anna Meyer needs the offer. Ask Thomas about the tiles.';
   assert.equal(bareOrder(ending), true);
   assert.equal(bareOrder('Send to Task. Send the list to Thomas.'), false);
   const questions = [undefined, { action: 'call' as const, among: ['c-meyer', 'c-maier'] }, { action: 'tell' as const, among: ['c-meyer', 'c-maier'], text: 'Tell Anna the train is late' }];
   for (const asked of questions) {
-    for (const final of [false, true]) assert.deepEqual(await read({ words: ending, final, tasksDestination: true, draft: true, asked }), { kind: 'note', text: '', tasks: true, done: true }, 'over the draft, without a model');
+    // what a question was about goes along: the phone's draft does not hold it
+    for (const final of [false, true]) assert.deepEqual(await read({ words: ending, final, tasksDestination: true, draft: true, asked }), { kind: 'note', text: asked?.text ?? '', tasks: true, done: true }, 'over the draft, without a model');
     if (!asked) assert.deepEqual(await spokenCommand(s, { words: ending, final: true, closingOnly: true, draft: true }, chats, new Set<string>(), nobody, async () => ({ order: 'task' as const, words: 'Schick das in die Task.', sure: 1 })), { kind: 'send', text: '', tasks: true, closing: true }, 'the panel mic over a draft');
     // the closing model may give back the whole ending or only its last sentence
     for (const words of [ending, 'Schick das in die Task.']) {
       let asks = 0;
       const closing = async () => { asks++; return { order: 'task' as const, words, sure: 1 }; };
       const found = await spokenCommand(s, { words: `${text} ${ending}`, final: true, tasksDestination: true, asked }, chats, new Set<string>(), async () => undefined, closing);
-      assert.deepEqual([found, asks], [{ kind: 'note', text, tasks: true, done: true }, 1], `${asked?.action ?? 'no question'}: ${words}`);
+      assert.deepEqual([found, asks], [{ kind: 'note', text: [asked?.text, text].filter(Boolean).join(' '), tasks: true, done: true }, 1], `${asked?.action ?? 'no question'}: ${words}`);
     }
   }
+});
+test('what only names the tasks in the dictation stays in the task, and a name asked about is picked, not taken for the tasks', async () => {
+  const closing = (words: string) => async () => ({ order: 'task' as const, words, sure: 1 });
+  for (const [text, order] of [['Reminder for Thomas: submit the tasks.', 'Send to task.'], ['Monday morning.', 'Aufgaben abschicken.'], ['Rename the button to: send to task.', 'Send to task.']] as const) {
+    const found = await spokenCommand(s, { words: `${text} ${order}`, final: true, tasksDestination: true }, chats, new Set<string>(), none, closing(order));
+    assert.deepEqual(found, { kind: 'note', text, tasks: true, done: true }, text);
+  }
+  const family = [chat('c-taskin', 'Taskin', ['t']), chat('c-lister', 'Lister', ['l'])];
+  const asked = { action: 'tell' as const, among: ['c-taskin', 'c-lister'], text: 'The train is late' };
+  for (const [words, id, name] of [['Send it to Taskin.', 'c-taskin', 'Taskin'], ['Schick es an Lister', 'c-lister', 'Lister']] as const) {
+    // without a model the answer stays words and is not taken for the tasks; the model picks the name
+    assert.deepEqual(await read({ words, final: true, tasksDestination: true, asked }, none, [], family), { kind: 'request', text: `${asked.text} ${words}` }, words);
+    const got = await read({ words, final: true, tasksDestination: true, asked }, says('tell', name), [], family);
+    assert.ok(got.kind === 'send' && got.text === asked.text && !('tasks' in got), `${words} -> ${JSON.stringify(got)}`);
+    assert.deepEqual(got.to, { kind: 'chat', id, name }, words);
+  }
+  // "No," answers the question and is no task; what the question was about goes along when no field holds it
+  const open = { action: 'call' as const, among: ['c-meyer', 'c-maier'], text: 'The offer is ready' };
+  const order = { words: 'No, send to task.', final: true, tasksDestination: true, asked: open };
+  for (const draft of [true, false]) assert.deepEqual(await read({ ...order, draft }, none), { kind: 'note', text: open.text, tasks: true, done: true }, String(draft));
+  // the end word behind the order does not make a message of it
+  const found = await spokenCommand(s, { words: `The offer is ready. Send to task. ${END_WORD}.`, final: true, tasksDestination: true }, chats, new Set<string>(), none,
+    async (ask) => ({ order: 'task' as const, words: tailOf(ask.words, 'Send to task')!, sure: 1 }));
+  assert.deepEqual(found, { kind: 'note', text: 'The offer is ready.', tasks: true, done: true });
+});
+test('the tasks order beside the words of the examples: repeats, several "No", a name as it was heard, one reading', async () => {
+  const closing = (words: string) => async () => ({ order: 'task' as const, words, sure: 1 });
+  const wake = (words: string, order: string, more: Partial<SpokenInput> = {}, model: Model = none) =>
+    spokenCommand(s, { words, final: true, tasksDestination: true, ...more }, chats, new Set<string>(), model, closing(order));
+  const note = (text: string) => ({ kind: 'note', text, tasks: true, done: true });
+  // a repeat after a comma is no part of the task
+  for (const words of ['The offer is ready, send to task, send to task.', 'The offer is ready, send to task. Send to task.']) {
+    assert.deepEqual(await wake(words, words.endsWith('task, send to task.') ? 'send to task.' : 'Send to task.'), note('The offer is ready,'), words);
+  }
+  const asked = { action: 'call' as const, among: ['c-meyer', 'c-maier'], text: 'The offer is ready' };
+  // a visible draft does not lose what the question was about
+  assert.deepEqual(await read({ words: 'Send to task.', final: true, tasksDestination: true, draft: true, asked }, none), note(asked.text));
+  for (const words of ['No, no, send to task.', 'Nein, nein, an die Tasks schicken.', 'No, please just send it to my tasks.']) {
+    assert.deepEqual(await read({ words, final: true, tasksDestination: true, asked }, none), note(asked.text), words);
+  }
+  assert.deepEqual(await wake('No, send it just to my tasks.', 'send it just to my tasks.', { asked }), note(asked.text));
+  // a name asked about, as a recognizer may write it, is the answer and not the tasks
+  const family = [chat('c-taskin', 'Taskin', ['t']), chat('c-lister', 'Lister', ['l'])];
+  for (const words of ['Send it to Tasken.', 'Send it to Tasking.']) {
+    const found = await read({ words, final: true, tasksDestination: true, asked: { action: 'tell', among: ['c-taskin', 'c-lister'], text: 'The train is late' } }, none, [], family);
+    assert.ok(!('tasks' in found), `${words} -> ${JSON.stringify(found)}`);
+  }
+  // an order said twice makes no task of its first saying
+  const twice = await spokenCommand(s, { words: 'Aufgabe abschicken. Schick das in die Tasks.', final: true, closingOnly: true, draft: true }, chats, new Set<string>(), none, closing('Schick das in die Tasks.'));
+  assert.deepEqual(twice, { kind: 'send', text: '', tasks: true, closing: true });
+  // on a locked phone the question's words are checked like new ones
+  const risky: Model = async (ask) => ({ want: 'talk', sure: 0.9, risk: ask.words.includes('offer') ? 'secret' : 'none' } as SpokenReading);
+  const held = await wake('And buy milk. Send to task.', 'Send to task.', { asked, locked: true }, risky);
+  assert.ok('hold' in held && held.hold, JSON.stringify(held));
+  // with the end word behind an order that is none, the words are read once
+  let reads = 0;
+  const found = await wake(`Tell Thomas to send me the task list. ${END_WORD}.`, 'none here', {}, async (ask) => { reads++; return says('tell', 'Thomas')(ask); });
+  assert.equal(reads, 1);
+  assert.equal(found.kind, 'send');
+});
+test('words of a reply that say something stay, a call waits for no reading, and one reading serves every path', async () => {
+  const closing = (words: string) => async () => ({ order: 'task' as const, words, sure: 1 });
+  const asked = { action: 'call' as const, among: ['c-meyer', 'c-maier'], text: 'The offer is ready' };
+  const wake = (words: string, order: string, more: Partial<SpokenInput> = {}, model: Model = none) =>
+    spokenCommand(s, { words, final: true, tasksDestination: true, ...more }, chats, new Set<string>(), model, closing(order));
+  // "call me" is no mere "No,": it goes to the task with the question's words
+  assert.deepEqual(await wake('No, call me. Send to task.', 'Send to task.', { asked }), { kind: 'note', text: `${asked.text} No, call me.`, tasks: true, done: true });
+  const joined = await wake('Join the meeting. Send to task.', 'Send to task.', { asked });
+  assert.ok(!('tasks' in joined) && JSON.stringify(joined).includes('Join the meeting.'), JSON.stringify(joined));
+  // the call is there although the reading of the question's words never comes back
+  const slow: Model = (ask) => (ask.words.includes('offer') ? new Promise(() => {}) : Promise.resolve(undefined));
+  const called = await wake('The first one.', 'none here', { asked, locked: true }, slow);
+  assert.equal(called.kind, 'call');
+  // the name may have been only heard: still one reading of the words behind the end word
+  let reads = 0;
+  await wake(`Tell Thomas to send me the task list. ${END_WORD}.`, 'none here', { doubt: true }, async (ask) => { reads++; return says('tell', 'Thomas')(ask); });
+  assert.equal(reads, 1);
 });
