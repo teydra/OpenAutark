@@ -137,7 +137,7 @@ for (const [what, answer, told] of [
     call: (async (method: string, params: { id?: string }) => {
       if (method === 'calls.realtimeOpen') return { sessionId: 'old' };
       if (method === 'calls.realtimePull') return new Promise<RealtimePull>((done) => { poll = done; });
-      sent.push([method, params.id].filter(Boolean).join(' '));
+      if (method !== 'calls.voiceSound') sent.push([method, params.id].filter(Boolean).join(' ')); // how the sound output stands (voice-out.ts) is a line for the log, no goodbye
       return { ok: true };
     }) as RealtimeDeps['call'],
     openMicrophone: async () => ({ stream: {} as MediaStream, close: () => { micClosed = true; } }),
