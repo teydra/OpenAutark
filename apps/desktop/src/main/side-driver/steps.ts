@@ -16,7 +16,7 @@ import { resolvePace } from '../../shared/model/pointer-pace.ts';
 import { planDrag } from '../../shared/model/hold-human.ts';
 import type { PointerAction } from '../../shared/model/pointers.ts';
 import { SideError } from './cdp.ts';
-import { dialogAnswer, keyEvents, parseKey } from './keys.ts';
+import { appShortcut, dialogAnswer, keyEvents, parseKey } from './keys.ts';
 import type { SideTab } from './tab.ts';
 
 export interface StepContext {
@@ -289,6 +289,8 @@ async function press(ctx: StepContext, key: string): Promise<void> {
     tab.dialog = undefined;
     return;
   }
+  // 27.12.2026: the window acts on these itself, on the tab shown in front – whoever owns it (Control+W would close the person's).
+  if (appShortcut(plan, tab.contents.isLoading())) throw new SideError(`${key} is a shortcut of the browser, not a key of the page: it could close or change a tab of the person's. Use the actions open, close, back, forward or reload.`);
   for (const event of keyEvents(plan)) { tab.agentKey(); await tab.cdp.send('Input.dispatchKeyEvent', event); }
 }
 

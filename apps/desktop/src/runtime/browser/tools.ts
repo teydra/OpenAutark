@@ -230,7 +230,7 @@ export function browserTools(browser: BrowserService, computer?: ComputerService
       type: 'object',
       properties: {
         url: { type: 'string', minLength: 1, maxLength: 4000, description: 'A stored link with a token works as secret://<id>.' },
-        newTab: { type: 'boolean', description: 'Else the current tab (in chat or global: my preview tab).' },
+        newTab: { type: 'boolean', description: 'Else my own current tab (in chat or global: my preview tab).' },
         tab: TAB_PROP,
         where: { ...WHERE_PROP, enum: [...WHERE_PROP.enum, 'chrome'], description: 'Default where I last worked here.' },
       },

@@ -321,8 +321,8 @@ export class SideDriver {
     // 25.11.2026: Secure mode – this open's site passes the tab's guard for this call alone (beforeLoad, guard.ts)
     const release: Array<() => void> = [];
     try {
-      const named = this.agentTabs.get(`${call.agent.id}|${call.space ?? GLOBAL_SPACE}`); // newTab: false means a tab of the agent's, never whichever the person looks at
-      const kept = call.tab ?? this.deps.browser()?.sideTabs(call.space).pages.find((page) => page.id === named)?.id;
+      const named = this.agentTabs.get(`${call.agent.id}|${call.space ?? GLOBAL_SPACE}`); // newTab: false means a tab of the agent's own, never the person's
+      const kept = call.tab ?? this.deps.browser()?.sideTabs(call.space).pages.find((page) => page.id === named && !this.own.refusal(page, call.agent.id))?.id;
       if (call.newTab !== false || !kept) {
         const browser = this.deps.browser();
         if (!browser) throw new SideError(NO_BROWSER);

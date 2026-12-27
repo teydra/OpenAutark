@@ -21,7 +21,7 @@ function setup(pages: Record<string, object>) {
   browser.pages = browser.pages.map((page) => ({ ...page, ...pages[page.id] }));
   const driver = new SideDriver({ browser: () => browser, now: () => clock.now, sleep: async (ms) => { clock.now += ms; } });
   for (const [id, page] of contents) driver.tab(id, page as never);
-  return { driver, browser };
+  return { driver, browser, contents };
 }
 const open = (browser: { pages: Array<{ id: string }> }) => browser.pages.map((page) => page.id);
 
@@ -82,4 +82,28 @@ test('open with newTab: false and no tab of its own leaves the tab the person lo
   const out = await driver.call({ action: 'open', agent: ada, url: 'https://shop.example/terms', newTab: false });
   assert.equal(out.ok, false); // the fake refuses a new tab: what counts is that one was asked for
   assert.deepEqual(browser.opened, ['https://shop.example/terms']);
+});
+
+test('an agent presses no shortcut of the browser itself; the keys of the page still go through', async () => {
+  const { driver, contents } = setup({ 'web-mine': by(ada) });
+  const press = (key: string) => driver.call({ action: 'act', agent: ada, tab: 'web-mine', steps: [{ action: 'press', key }] });
+  const sent = () => contents.get('web-mine')!.debugger.named('Input.dispatchKeyEvent').length;
+  const mod = process.platform === 'darwin' ? 'Meta' : 'Control';
+  for (const key of [`${mod}+W`, `${mod}+T`, `${mod}+R`, `${mod}+1`, 'Control+Tab', 'F5']) {
+    assert.match((await press(key)).error!, /shortcut of the browser/, key);
+  }
+  assert.equal(sent(), 0);
+  for (const key of [`${mod}+A`, `${mod}+C`, 'Enter', 'Escape', 'ArrowLeft']) assert.equal((await press(key)).ok, true, key);
+  assert.ok(sent() > 0);
+});
+
+test('open with newTab: false navigates the agent\'s own tab, not one the person took over or one it only read', async () => {
+  for (const [page, stays] of [[by(ada), false], [{ ...by(ada), used: true }, true], [{}, true], [by(bo), true]] as const) {
+    const { driver, browser, contents } = setup({ 'web-a': page });
+    await driver.call({ action: 'snapshot', agent: ada, tab: 'web-a' });
+    await driver.call({ action: 'open', agent: ada, url: 'https://shop.example/terms', newTab: false });
+    const navigated = contents.get('web-a')!.debugger.named('Page.navigate').length > 0;
+    assert.equal(navigated, !stays);
+    assert.equal(browser.opened.length, stays ? 1 : 0);
+  }
 });
