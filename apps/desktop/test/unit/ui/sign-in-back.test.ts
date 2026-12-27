@@ -343,7 +343,7 @@ test('3.1.93: the X without a connection is told on the next one, once, before t
   openAwaySignIn('acc_k', { url: CLAUDE, returns: true });
   closeAwaySignIn();
   await wait();
-  assert.deepEqual(calls, [], 'nothing waits in the queue: it would go out a second time');
+  assert.equal(calls.length, 0, 'nothing waits in the queue: it would go out a second time');
   open();
   await wait();
   assert.deepEqual(calls.map(([method]) => method), ['accounts.cancelLogin', 'accounts.pendingLogin']);
