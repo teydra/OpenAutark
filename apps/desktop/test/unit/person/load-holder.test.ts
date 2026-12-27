@@ -372,13 +372,16 @@ for (const again of ['another', 'the same']) test(`a request id used again on a 
 });
 
 test('no room here for one more device: the company that runs writes no place and says how to join instead', async (t) => {
-  const { add, speak, tap, line, given, onDisk } = await pc(t);
+  const { add, speak, tap, line, given, hooks, onDisk } = await pc(t);
   const [one, two] = [await add(null, 'One'), await add('company-2', 'Two')];
   await one.start();
   await two.start();
   speak(one);
   line.full = true;
+  let meanwhile: unknown; // the clear "no" would take a notice away again, but a crash before it would leave one
+  hooks.set('Two profiles.handOver', () => { meanwhile = onDisk(); });
   await one.hear('load', tap(pcLoad, two.company));
+  assert.deepEqual(meanwhile, []);
   assert.deepEqual([one.kinds(), two.places(), given()[0]!.undo], [['wait', 'no'], [], undefined]);
   assert.equal(one.sent[1]!.body.reason, 'accept');
   assert.ok(one.sent[1]!.body.code, 'the ordinary join stays open');
