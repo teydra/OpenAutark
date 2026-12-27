@@ -6,22 +6,26 @@
 // Owns: that in-memory record (opener, taken over by the person, other agents who worked there), the close routes it
 // knows (window_close, the close shortcuts, the title bar's close box) and the refusal. Never: closes, stores, or guesses
 // when two agents' steps could have opened a window. Not seen: shell commands, menu entries (also the system and taskbar
-// menus), a double click on the title bar's icon, and input of the person while the step itself runs.
+// menus), a double click on the title bar's icon, and input of the person while the step itself runs. Not covered:
+// computer.memory, which closes unused programs under the person's own switch.
+// Windows lock screen and UAC (another input desktop): nothing is judged new or gone there. A helper that does not say it
+// listed hidden windows too (an older desktop broker) makes no window anyone's.
 
 import { WorkforceError } from '../../shared/errors.ts';
+import { brokerState } from './broker.ts';
 import type { HelperClient } from './helper.ts';
 import type { ComputerCaller } from './lease.ts';
 import type { Presence } from './presence.ts';
 
 export const LATE_WINDOW_MS = 15_000;
 /** A program the person started can take this long to show its window: after their input, none counts as an agent's. */
-export const PERSON_GRACE_MS = 5_000;
-/** The title bar's close box in screen pixels from the window's top-right corner (Windows: 46×32 at 100 %). */
-const CLOSE_BOX = { width: 48, height: 32 };
+export const PERSON_GRACE_MS = LATE_WINDOW_MS;
+/** The title bar's close box in screen pixels at 100 % (Windows: 46×32, top right; a Mac's red button: top left). */
+const CLOSE_BOX = { width: 48, macWidth: 24, height: 32 };
 
-interface Visible { hwnd: number; pid?: number; rect?: number[]; minimized?: boolean; foreground?: boolean }
-/** One read of the windows: those shown, front to back, and every window that exists (also hidden ones). */
-export interface Seen { visible: Visible[]; all: Set<number> }
+interface Visible { hwnd: number; pid?: number; rect?: number[]; scale?: number; minimized?: boolean; foreground?: boolean }
+/** One read of the windows: those shown, front to back, every window that exists, and whether that includes hidden ones. */
+export interface Seen { visible: Visible[]; all: Set<number>; whole: boolean }
 /** Runs before a step, on the windows as they are: refuses, or notes where the agent works. */
 export type StepCheck = (seen: Seen | undefined) => void;
 
@@ -42,7 +46,7 @@ export class OwnWindows {
 
   /** One step of `caller` that may open a window; steps without a caller are not the agents' and pass as they are. */
   async step<T>(caller: ComputerCaller | undefined, run: () => Promise<T>, check?: StepCheck): Promise<T> {
-    if (!caller) return run();
+    if (!caller) return this.personStep(run);
     const seen = await this.look();
     check?.(seen);
     const mine: Pending | undefined = seen && { caller, at: this.deps.now(), known: new Set(seen.all) };
@@ -51,6 +55,18 @@ export class OwnWindows {
       if (mine) mine.until = this.deps.now() + LATE_WINDOW_MS;
       await this.look();
     }
+  }
+
+  /** Input that opens nothing (move, scroll): read first, or it hides the person's input before it. */
+  async passing<T>(caller: ComputerCaller | undefined, run: () => Promise<T>): Promise<T> {
+    if (!caller) return this.personStep(run);
+    await this.look();
+    return run();
+  }
+
+  /** A step without an agent behind it is the person's. */
+  private async personStep<T>(run: () => Promise<T>): Promise<T> {
+    try { return await run(); } finally { this.personAt = this.deps.now(); }
   }
 
   /** Before a list: what appeared or went since the last step. Nothing is read while there is nothing to settle. */
@@ -68,17 +84,21 @@ export class OwnWindows {
     return (seen) => {
       if (closesByKeys(vks, this.deps.platform())) {
         if (repeat > 1) throw new WorkforceError('bad_request', 'A close shortcut goes once per step, without repeat: the next window may not be yours.');
-        this.requireOwn(caller, front(seen), asked);
+        const ahead = seen?.visible.find((window) => window.foreground);
+        // Ctrl+Q / Cmd+Q quits the program: every window of it closes, not only the one in front.
+        const quits = vks[vks.length - 1] === 0x51 && ahead?.pid !== undefined;
+        for (const hwnd of quits ? seen!.visible.filter((window) => window.pid === ahead!.pid).map((window) => window.hwnd) : [ahead?.hwnd]) this.requireOwn(caller, hwnd, asked);
       }
       this.worked(caller, front(seen));
     };
   }
 
-  /** A click: a left one on the close box of the window under it closes that window. */
+  /** A click: a left one on a window's close box closes it. Windows lists front to back, the others do not: there every window under the point counts. */
   clicking(caller: ComputerCaller | undefined, point: { x: number; y: number }, button: string, asked: boolean | undefined): StepCheck {
     return (seen) => {
-      const under = button === 'left' ? seen?.visible.find((window) => !window.minimized && inside(point, window.rect)) : undefined;
-      if (under && inCloseBox(point, under.rect!)) this.requireOwn(caller, under.hwnd, asked);
+      const under = button === 'left' ? seen?.visible.filter((window) => !window.minimized && inside(point, window.rect)) ?? [] : [];
+      const platform = this.deps.platform();
+      for (const window of platform === 'win32' ? under.slice(0, 1) : under) if (inCloseBox(point, window, platform)) this.requireOwn(caller, window.hwnd, asked);
     };
   }
 
@@ -88,7 +108,7 @@ export class OwnWindows {
       const hwnd = step.hwnd || front(seen);
       const window = seen?.visible.find((one) => one.hwnd === hwnd);
       const centre = step.rect && { x: step.rect[0]! + step.rect[2]! / 2, y: step.rect[1]! + step.rect[3]! / 2 };
-      const box = /^(invoke|click|double_click)$/.test(step.action) && centre && window?.rect && inCloseBox(centre, window.rect);
+      const box = /^(invoke|click|double_click)$/.test(step.action) && centre && window && inCloseBox(centre, window, this.deps.platform());
       if (step.action === 'window_close' || box) this.requireOwn(caller, hwnd, step.asked);
       else this.worked(caller, hwnd);
     };
@@ -114,6 +134,8 @@ export class OwnWindows {
     const idle = typeof presence?.idleMs === 'number' && !presence.idleUnknown ? presence.idleMs : undefined;
     // The newest input is the person's unless it is the helper's own (the same 150 ms slack as presence.ts).
     if (idle !== undefined && !(typeof presence!.injectedAgoMs === 'number' && idle + 150 >= presence!.injectedAgoMs)) this.personAt = Math.max(this.personAt, now - idle);
+    // The lock screen or a UAC prompt lists only its own windows.
+    if (brokerState.via === 'broker' && (brokerState.desktop ?? 'default').toLowerCase() !== 'default') return undefined;
     const pids = new Map(seen.visible.map((window) => [window.hwnd, window.pid]));
     // Gone, or its number now stands for another program's window.
     for (const [hwnd, owned] of this.owned) if (!seen.all.has(hwnd) || (pids.has(hwnd) && pids.get(hwnd) !== owned.pid)) this.owned.delete(hwnd);
@@ -123,7 +145,7 @@ export class OwnWindows {
     for (const window of seen.visible) {
       const by = this.pending.filter((step) => !step.known.has(window.hwnd));
       const one = new Set(by.map((step) => step.caller.key)).size === 1; // two agents' steps: nobody's
-      if (one && !this.owned.has(window.hwnd) && idle !== undefined && this.personAt < by[0]!.at - PERSON_GRACE_MS) this.owned.set(window.hwnd, { opener: by[0]!.caller, pid: window.pid, taken: false, others: new Map() });
+      if (one && seen.whole && !this.owned.has(window.hwnd) && idle !== undefined && this.personAt < by[0]!.at - PERSON_GRACE_MS) this.owned.set(window.hwnd, { opener: by[0]!.caller, pid: window.pid, taken: false, others: new Map() });
       for (const step of by) step.known.add(window.hwnd); // judged once
     }
     this.lookedAt = now;
@@ -149,7 +171,8 @@ export class OwnWindows {
     const list = await this.deps.helper().call<unknown>('windows', { all: true }).catch(() => undefined);
     if (!Array.isArray(list)) return undefined;
     const windows = list.filter((item): item is Visible & { hidden?: boolean } => typeof item?.hwnd === 'number');
-    return { visible: windows.filter((window) => !window.hidden), all: new Set(windows.map((window) => window.hwnd)) };
+    const whole = this.deps.platform() !== 'win32' || list.some((item) => item?.all === true);
+    return { visible: windows.filter((window) => !window.hidden), all: new Set(windows.map((window) => window.hwnd)), whole };
   }
 }
 
@@ -159,8 +182,11 @@ function inside(point: { x: number; y: number }, rect: number[] | undefined): bo
   return Boolean(rect) && point.x >= rect![0]! && point.y >= rect![1]! && point.x < rect![0]! + rect![2]! && point.y < rect![1]! + rect![3]!;
 }
 
-function inCloseBox(point: { x: number; y: number }, rect: number[]): boolean {
-  return inside(point, rect) && point.x >= rect[0]! + rect[2]! - CLOSE_BOX.width && point.y < rect[1]! + CLOSE_BOX.height;
+/** Without a known scale the box is twice as high: it then still holds the middle of the button at 200 %. */
+function inCloseBox(point: { x: number; y: number }, window: Visible, platform: NodeJS.Platform): boolean {
+  const { rect, scale } = window;
+  if (!inside(point, rect) || point.y >= rect![1]! + CLOSE_BOX.height * (scale ?? 2)) return false;
+  return platform === 'darwin' ? point.x < rect![0]! + CLOSE_BOX.macWidth * (scale ?? 1) : point.x >= rect![0]! + rect![2]! - CLOSE_BOX.width * (scale ?? 1);
 }
 
 /** Alt+F4, Ctrl+F4, Ctrl+W (also with Shift), Ctrl+Q; on a Mac Cmd+W and Cmd+Q. */

@@ -258,7 +258,7 @@ export class PointerInput {
     const end = this.deps.lease.begin(options.caller);
     const call = () => this.deps.helper().call<T>(op, args, { signal: options.signal, inputMs });
     try {
-      return await (check ? this.deps.own.step(options.caller, call, check) : call());
+      return await (check ? this.deps.own.step(options.caller, call, check) : this.deps.own.passing(options.caller, call));
     } catch (error) {
       throw this.humanRefusal(error);
     } finally {

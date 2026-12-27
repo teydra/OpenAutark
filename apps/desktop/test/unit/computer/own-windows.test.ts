@@ -7,6 +7,7 @@ import assert from 'node:assert/strict';
 import { ComputerService } from '../../../src/runtime/computer/service.ts';
 import { computerTools } from '../../../src/runtime/computer/tools.ts';
 import { closesByKeys } from '../../../src/runtime/computer/own-windows.ts';
+import { brokerState } from '../../../src/runtime/computer/broker.ts';
 import type { ComputerCaller } from '../../../src/runtime/computer/lease.ts';
 import type { HelperClient } from '../../../src/runtime/computer/helper.ts';
 import type { HelperOp } from '../../../src/runtime/computer/protocol.ts';
@@ -21,7 +22,7 @@ const quick = { motion: 'instant' as const };
 /** In the close box of a window at [0, 0, 800, 600]. */
 const X = { x: 780, y: 10 };
 
-interface Win { hwnd: number; pid?: number; title: string; rect: number[]; foreground?: boolean; hidden?: boolean }
+interface Win { hwnd: number; pid?: number; title: string; rect: number[]; foreground?: boolean; hidden?: boolean; scale?: number }
 
 class Desktop implements HelperClient {
   now = 1_000_000;
@@ -32,8 +33,10 @@ class Desktop implements HelperClient {
   next: (() => void) | undefined;
   nodes: unknown[] = [];
   done: string[] = [];
+  /** An older helper: it does not say it listed hidden windows too. */
+  old = false;
   async call<T>(op: HelperOp, args: Record<string, unknown> = {}): Promise<T> {
-    if (op === 'windows') return this.windows.filter((window) => args.all || !window.hidden).map((window) => ({ process: 'app', pid: window.hwnd, ...window })) as T;
+    if (op === 'windows') return [...this.windows.filter((window) => args.all || !window.hidden).map((window) => ({ process: 'app', pid: window.hwnd, ...window })), ...(args.all && !this.old ? [{ all: true }] : [])] as T;
     if (op === 'presence') return { idleMs: this.now - Math.max(this.personAt, this.injectedAt), injectedAgoMs: Number.isFinite(this.injectedAt) ? this.now - this.injectedAt : null } as T;
     if (op === 'find') return { nodes: this.nodes } as T;
     if (['click', 'path', 'key', 'type', 'act'].includes(op)) {
@@ -253,4 +256,51 @@ test('which key combinations close a window', () => {
   for (const vks of [[f4], [w], [ctrl, s], [cmd, w], [alt, w]]) assert.equal(closesByKeys(vks, 'win32'), false, String(vks));
   assert.equal(closesByKeys([cmd, w], 'darwin'), true);
   assert.equal(closesByKeys([cmd, q], 'darwin'), true);
+});
+
+test("the lock screen or a UAC prompt never makes the person's windows an agent's", async () => {
+  const { desk, computer, opens, mine } = rig();
+  await opens(ada, 5);
+  const own = desk.windows;
+  Object.assign(brokerState, { via: 'broker', desktop: 'Winlogon' });
+  try {
+    desk.windows = [{ hwnd: 90, title: 'UAC', rect: [0, 0, 400, 300], foreground: true }];
+    await computer.key({ combo: 'enter', caller: ada });
+    brokerState.desktop = 'Default';
+    desk.windows = own;
+    desk.now += 500;
+    assert.equal(await mine(ada, 1), false);
+    assert.equal(await mine(ada, 5), true, 'and hers is still hers');
+  } finally { Object.assign(brokerState, { via: 'powershell', desktop: undefined }); }
+});
+
+test("a scroll does not hide the person's input before it", async () => {
+  const { desk, computer, opens, close } = rig();
+  await opens(ada, 5);
+  desk.person();
+  desk.now += 3_000;
+  await computer.scroll({ dy: 2, caller: ada });
+  desk.now += 9_000;
+  await assert.rejects(close(ada, 5), /The person has used this window/);
+});
+
+test("ctrl+q needs every window of the program to be the caller's", async () => {
+  const { desk, computer, opens } = rig();
+  await opens(ada, 5);
+  desk.windows.find((window) => window.hwnd === 5)!.pid = 1;
+  desk.windows.find((window) => window.hwnd === 1)!.pid = 1;
+  await assert.rejects(computer.key({ combo: 'ctrl+q', caller: ada }), PERSONS);
+});
+
+test('the close box grows with the display scaling', async () => {
+  const { desk, computer } = rig();
+  desk.windows[0]!.scale = 2;
+  await assert.rejects(computer.click({ x: 754, y: 32, caller: ada, ...quick }), PERSONS);
+});
+
+test('an older helper makes no window anyone\'s', async () => {
+  const { desk, opens, mine } = rig();
+  desk.old = true;
+  await opens(ada, 5);
+  assert.equal(await mine(ada, 5), false);
 });

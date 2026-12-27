@@ -447,6 +447,8 @@ namespace WorkforceHelper
         [DllImport("user32.dll")] public static extern bool SetProcessDpiAwarenessContext(IntPtr context);
         [DllImport("user32.dll")] public static extern IntPtr SetThreadDpiAwarenessContext(IntPtr context);
         [DllImport("user32.dll")] public static extern bool SetProcessDPIAware();
+        [DllImport("user32.dll")] public static extern IntPtr MonitorFromWindow(IntPtr hwnd, uint flags);
+        [DllImport("shcore.dll")] public static extern int GetDpiForMonitor(IntPtr monitor, int type, out uint dpiX, out uint dpiY);
         [DllImport("winmm.dll")] public static extern uint timeBeginPeriod(uint period);
         [DllImport("winmm.dll")] public static extern uint timeEndPeriod(uint period);
         [DllImport("user32.dll")] public static extern bool PrintWindow(IntPtr hwnd, IntPtr hdc, uint flags);
@@ -1523,11 +1525,31 @@ namespace WorkforceHelper
             int shown = 0;
             Native.EnumWindows(delegate (IntPtr hwnd, IntPtr lParam)
             {
-                if (shown < 200 && Shown(hwnd)) { shown++; result.Add(Describe(hwnd, foreground, names)); }
+                if (shown < 200 && Shown(hwnd))
+                {
+                    shown++;
+                    Dictionary<string, object> one = Describe(hwnd, foreground, names);
+                    if (all) one["scale"] = Scale(hwnd);
+                    result.Add(one);
+                }
                 else if (all) result.Add(new Dictionary<string, object> { { "hwnd", hwnd.ToInt64() }, { "hidden", true } });
                 return all ? result.Count < 5000 : shown < 200;
             }, IntPtr.Zero);
+            // says that hidden windows are in the list: an older helper ignores all
+            if (all) result.Add(new Dictionary<string, object> { { "all", true } });
             return result;
+        }
+
+        // the monitor's scale (1.5 = 150 %): title bar buttons grow with it
+        static double Scale(IntPtr hwnd)
+        {
+            try
+            {
+                uint x, y;
+                if (Native.GetDpiForMonitor(Native.MonitorFromWindow(hwnd, 2), 0, out x, out y) == 0 && x > 0) return x / 96.0;
+            }
+            catch (Exception) { }
+            return 1.0;
         }
 
         public static Dictionary<string, object> Focus(IntPtr hwnd)
