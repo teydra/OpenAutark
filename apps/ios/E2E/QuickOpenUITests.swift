@@ -79,18 +79,19 @@ final class QuickOpenUITests: XCTestCase {
 
     /// The words an app shows right now, each once, from one reading of the screen: a page that is still moving has no element to ask twice.
     @MainActor
-    private func words(_ shown: XCUIApplication) -> [String] {
+    private func words(_ shown: XCUIApplication, switchesOnly: Bool = false) -> [String] {
         guard let root = try? shown.snapshot() else { return [] }
         var out = [String]()
         var open: [any XCUIElementSnapshot] = [root]
         while !open.isEmpty {
             let node = open.removeFirst()
+            open.append(contentsOf: node.children)
+            if switchesOnly && node.elementType != .switch { continue }
             switch node.elementType {
             case .navigationBar: out += [node.identifier, node.label]
             case .staticText, .button, .switch, .cell: out.append(node.label)
             default: break
             }
-            open.append(contentsOf: node.children)
         }
         var seen = Set<String>()
         return out.filter { !$0.isEmpty && seen.insert($0).inserted }
@@ -108,32 +109,45 @@ final class QuickOpenUITests: XCTestCase {
         print("QUICK-OPEN \(name) in front: \(front) alerts: \(springboard.alerts.allElementsBoundByIndex.map(\.label))")
     }
 
+    // An unreadable page or a row we saw but could not tap is not evidence that this Simulator lacks a setting.
+    private enum WalkError: Error { case unreadable(String), unreachable(String) }
+
     /// The row with this name on the page of Settings in front, scrolled to; nil when the page has none.
     @MainActor
-    private func row(_ name: String) -> XCUIElement? {
+    private func row(_ name: String) throws -> XCUIElement? {
+        // The row changed its name in iOS 27. Look for both on each screen before scrolling past either.
+        let names = name == "Add Audio in Calls" ? [name, "Allow Apps to Add Audio to Calls"] : [name]
         var all = [String]()
+        var stalls = 0
         for _ in 0..<12 {
-            let button = settings.buttons[name].firstMatch
-            if button.exists, button.isHittable { return button }
-            let cell = settings.cells.containing(.staticText, identifier: name).firstMatch
-            if cell.exists, cell.isHittable { return cell }
-            let more = words(settings).filter { !all.contains($0) }
-            if more.isEmpty { break }
+            for title in names {
+                let button = settings.buttons[title].firstMatch
+                if button.exists, button.isHittable { return button }
+                let cell = settings.cells.containing(.staticText, identifier: title).firstMatch
+                if cell.exists, cell.isHittable { return cell }
+            }
+            let labels = words(settings)
+            guard !labels.isEmpty else { throw WalkError.unreadable(name) }
+            let more = labels.filter { !all.contains($0) }
+            // Off-screen rows can already be in the snapshot. Seeing the same labels does not mean we reached them.
+            stalls = more.isEmpty ? stalls + 1 : 0
+            if stalls >= 2 && !all.contains(where: names.contains) { break }
             all += more
             settings.swipeUp()
             RunLoop.current.run(until: Date().addingTimeInterval(0.7))
         }
+        if stalls < 2 || all.contains(where: names.contains) { throw WalkError.unreachable(name) }
         print("QUICK-OPEN no row \"\(name)\" among: \(all.joined(separator: " | "))")
         return nil
     }
 
     /// Walks there by hand. Gives the first name this Simulator's Settings do not have, nil when the whole way is there.
     @MainActor
-    private func missing(_ way: [String]) -> String? {
+    private func missing(_ way: [String]) throws -> String? {
         settings.terminate()
         settings.launch()
         for (at, name) in way.enumerated() {
-            guard let found = row(name) else { return at == 0 ? nil : name } // the first one every iPhone has: not finding it is this test's fault
+            guard let found = try row(name) else { return at == 0 ? nil : name } // the first one every iPhone has: not finding it is this test's fault
             if at < way.count - 1 { found.tap(); RunLoop.current.run(until: Date().addingTimeInterval(1.5)) }
         }
         return nil
@@ -162,7 +176,7 @@ final class QuickOpenUITests: XCTestCase {
     /// where the page is by hand, for a Simulator that has none. `underApps`: the page is one below Apps. Settings runs already, as it does on
     /// a phone in use.
     @MainActor
-    private func check(page id: String, shows expected: [String], way: [String] = [], underApps: Bool = false, line: UInt = #line) throws {
+    private func check(page id: String, shows expected: [String], switchesOnly: Bool = false, way: [String] = [], underApps: Bool = false, line: UInt = #line) throws {
         settings.terminate()
         settings.launch()
         RunLoop.current.run(until: Date().addingTimeInterval(4))
@@ -174,12 +188,12 @@ final class QuickOpenUITests: XCTestCase {
         let end = Date().addingTimeInterval(20)
         repeat {
             RunLoop.current.run(until: Date().addingTimeInterval(1))
-            seen = words(settings)
+            seen = words(settings, switchesOnly: switchesOnly)
         } while !seen.contains(where: expected.contains) && Date() < end
         print("QUICK-OPEN \(id) page=\(seen.prefix(24).joined(separator: " | "))")
         look(id)
         if seen.contains(where: expected.contains) { return }
-        if !way.isEmpty, let none = missing(way) { throw XCTSkip("\(id): Settings came up, but this Simulator has no \"\(none)\" (\(way.joined(separator: " > ")))") }
+        if !way.isEmpty, let none = try missing(way) { throw XCTSkip("\(id): Settings came up, but this Simulator has no \"\(none)\" (\(way.joined(separator: " > ")))") }
         if underApps, !reachesAnAppsPage() { throw XCTSkip("\(id): Settings came up, but this Simulator's Settings do not arrive at Calendar's page either") }
         XCTFail("\(id) shows \(seen.prefix(12))", line: line)
     }
@@ -233,7 +247,9 @@ final class QuickOpenUITests: XCTestCase {
     @MainActor
     func testCallAudio() throws {
         guard #available(iOS 18.2, *) else { throw XCTSkip("from iOS 18.2") }
-        try check(page: "settings:callAudio", shows: ["Allow Apps to Add Audio to Calls"], way: ["Accessibility", "Audio & Visual", "Allow Apps to Add Audio to Calls"])
+        // Only the switch on the destination page counts, not the row that opens it.
+        try check(page: "settings:callAudio", shows: ["Allow Apps to Add Audio to Calls", "Allow Apps to Add Audio in Calls"],
+                  switchesOnly: true, way: ["Accessibility", "Audio & Visual", "Add Audio in Calls"])
     }
 
     @MainActor
