@@ -3,7 +3,7 @@ description: "I open this when I show mail and connected apps, models and plans,
 ---
 
 <!--
-minApp: 0.3.76-beta.11
+minApp: 0.3.76
 -->
 
 # Apps, models and the look

@@ -147,7 +147,7 @@ export function readAppCopy(value: unknown): AppCopy | null {
     session: readSession(value.session), scope: typeof value.scope === 'string' ? value.scope : '',
     settings: isObject(value.settings) ? value.settings as unknown as Settings : null,
     systemInfo: isObject(value.systemInfo) ? value.systemInfo as unknown as SystemInfo : null,
-    conversations: list<ConversationSummary>(value.conversations).map((chat) => (chat?.chatRef ? chat : { ...chat, chatRef: chatRefOf(String(chat?.id), Number(chat?.createdAt)) })), // a copy from before 0.3.76-beta.11
+    conversations: list<ConversationSummary>(value.conversations).map((chat) => (chat?.chatRef ? chat : { ...chat, chatRef: chatRefOf(String(chat?.id), Number(chat?.createdAt)) })), // a copy from before 0.3.76
     agents: list(value.agents),
     tasks: list<TaskView>(value.tasks).filter((task) => isObject(task) && typeof task.id === 'string' && typeof task.rev === 'number'),
     accounts: list(value.accounts),

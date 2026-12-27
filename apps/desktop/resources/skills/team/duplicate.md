@@ -3,7 +3,7 @@ description: "I open this when the person or the team menu's \"Duplicate…\" as
 ---
 
 <!--
-minApp: 0.3.76-beta.11
+minApp: 0.3.76
 -->
 
 # Duplicate an agent

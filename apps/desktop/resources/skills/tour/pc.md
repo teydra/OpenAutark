@@ -3,7 +3,7 @@ description: "I open this when I show what I do on their computer – using apps
 ---
 
 <!--
-minApp: 0.3.76-beta.11
+minApp: 0.3.76
 -->
 
 # Their computer
