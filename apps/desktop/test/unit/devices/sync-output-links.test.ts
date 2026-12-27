@@ -296,6 +296,7 @@ test('a note that cannot be read just now stays behind without its row, then com
 test('a folder renamed while the app was closed: its notes keep their times and still bring their cards', async (t) => {
   const { a, b } = pair(t);
   const id = await a.output('answer'), root = path.join(a.data, 'memory');
+  await a.sync.core.ready; // A closed app has no startup scan holding the folder open on Windows.
   mkdirSync(path.join(root, 'before'), { recursive: true });
   writeFileSync(path.join(root, 'before', 'note.md'), 'See /files/' + id);
   await scanChanged(a.h.db, root, Date.now() + 60_000); // the pass has seen all there is
