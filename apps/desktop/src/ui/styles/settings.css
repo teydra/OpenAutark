@@ -73,6 +73,7 @@
 .install-devices { margin: 2px 0 0; padding: 0; list-style: none; }
 .install-on > .install-devices { padding-left: 24px; }
 .install-on > .install-devices > li { display: flex; align-items: center; min-height: 28px; }
+.mobile-shell .install-on .check-row, .mobile-shell .check-row.store-line { min-height: 40px; }
 .install-says { color: var(--muted); }
 .plugin-others { margin: 2px 0 0 -12px; }
 .plugin-stars { display: flex; align-items: center; }
