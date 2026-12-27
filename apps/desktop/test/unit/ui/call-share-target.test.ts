@@ -40,11 +40,13 @@ async function page(t: TestContext) {
   const navigator = Object.getOwnPropertyDescriptor(globalThis, 'navigator')!;
   const announcements: string[] = [];
   const answers: unknown[] = [];
-  const seats: ((joined: boolean) => void)[] = [];
+  const seats: ((joined: boolean | string) => void)[] = [];
+  let relay: Promise<unknown> | undefined;
   let look: (ask: unknown) => void = () => undefined;
   rpc.call = (async (method: string, params: { kind?: string; callId: string }) => {
+    if (method === 'calls.relay' && relay) return relay;
     if (method === 'calls.peers') return new Promise<unknown>((resolve) => seats.push((joined) => resolve({
-      me: 'momo/device:pc', audio: false, peers: joined ? [{ id: 'kim/device:pc', name: 'Kim' }] : [],
+      me: 'momo/device:pc', audio: false, peers: joined ? [{ id: typeof joined === 'string' ? joined : 'kim/device:pc', name: 'Kim' }] : [],
     })));
     if (method === 'calls.share' && params.kind) announcements.push(params.callId);
     if (method === 'calls.lookFrame') answers.push(params);
@@ -75,21 +77,24 @@ async function page(t: TestContext) {
     Object.defineProperty(globalThis, 'navigator', navigator);
   });
   return {
-    announcements, answers, seats, track, opened: () => opened,
+    announcements, answers, seats, track, waitForRelay: (p: Promise<unknown>) => { relay = p; }, opened: () => opened,
     start: () => toggleShare(CHAT, 'camera'),
     ask: async (frames = 1) => { look({ callId: CALL, requestId: 7, device: 'pc', by: 'Ava', frames }); await flush(); },
   };
 }
 
-async function member(t: TestContext) {
+async function member(t: TestContext, kind: SessionInfo['kind'] = 'person', company = false) {
   const p = await page(t);
+  if (kind !== 'person') await loadSession(async () => ({
+    kind, secure: true, device: 'device_a', chatRefs: true, allowedMethods: ['calls.peers'],
+  }) as SessionInfo);
   dropLive(CALL);
   const old = Object.getOwnPropertyDescriptor(globalThis, 'RTCPeerConnection');
   Object.defineProperty(globalThis, 'RTCPeerConnection', { configurable: true, value: class {} });
-  t.mock.method(PeopleAudio.prototype, 'update', () => undefined); // no sockets or real media
+  const updates = t.mock.method(PeopleAudio.prototype, 'update', () => undefined); // no sockets or real media
   const calls = liveCalls as unknown as { value: LiveCall[] };
   const row: LiveCall = { callId: CALL, conversationId: CHAT, state: 'running', rowId: 'm', others: true };
-  const meeting = { ...chat(), settings: { meeting: 'restricted' as const }, members: [{ memberId: 'human' }] } as typeof conversations.value[number];
+  const meeting = { ...chat(), settings: company ? { room: true } : { meeting: 'restricted' as const }, members: [{ memberId: 'human' }] } as typeof conversations.value[number];
   conversations.value = [meeting];
   calls.value = [row];
   const off = watchPeopleAudio(liveCalls, () => true);
@@ -98,8 +103,8 @@ async function member(t: TestContext) {
     if (old) Object.defineProperty(globalThis, 'RTCPeerConnection', old);
     else Reflect.deleteProperty(globalThis, 'RTCPeerConnection');
   });
-  const reply = async (joined: boolean) => { p.seats.shift()!(joined); await flush(); };
-  return { ...p, reply, calls, row, meeting };
+  const reply = async (joined: boolean | string) => { p.seats.shift()!(joined); await flush(); };
+  return { ...p, reply, calls, row, meeting, updates };
 }
 
 test('a linked meeting member sends camera to people without announcing or attaching it for agents', async (t) => {
@@ -168,6 +173,50 @@ test('a stale peer list and the old camera permission cannot cross losing and re
   await p.reply(true); // fresh list
   await p.start();
   assert.equal(p.opened(), 2);
+});
+
+for (const kind of ['owner', 'device'] as const) {
+  test(`a restricted ${kind} cannot carry camera consent through removal and immediate re-invitation`, async (t) => {
+    const p = await member(t, kind);
+    await p.reply(true);
+    const started = p.start();
+    conversations.value = [{ ...p.meeting, members: [] }];
+    conversations.value = [p.meeting];
+    await started;
+    assert.equal(p.track.stopped, true);
+    assert.equal(videoFor(CHAT, CALL), null);
+    await p.reply(false); // revocation
+    await p.reply(true); // the new invitation
+    await p.start();
+    assert.equal(p.opened(), 2);
+    assert.equal(videoFor(CHAT, CALL)?.kind, 'camera');
+    conversations.value = [{ ...p.meeting, settings: { ...p.meeting.settings, ownOf: 'per_b' } }];
+    assert.equal(videoFor(CHAT, CALL), null, 'the human row changed owners');
+  });
+}
+
+test('a company meeting drops the old camera recipient before waiting for a relay', async (t) => {
+  const p = await member(t, 'owner', true);
+  await p.reply(true);
+  assert.ok(p.updates.mock.calls.some((c) => c.arguments[1]!.some((peer) => peer.id === 'kim/device:pc')));
+  const relay = Promise.withResolvers<void>();
+  p.waitForRelay(relay.promise.then(() => ({})));
+  const before = p.updates.mock.callCount();
+  try {
+    p.calls.value = [{ ...p.row, device: 'old list' }];
+    await p.reply(true); // Kim's old list waits on the same relay
+    p.calls.value = [{ ...p.row, device: 'new list' }];
+    await p.reply('alex/device:pc');
+    await p.start();
+    assert.equal(videoFor(CHAT, CALL)?.kind, 'camera');
+    assert.ok(p.updates.mock.callCount() > before, 'drop Kim now, before Alex connects');
+    assert.deepEqual(p.updates.mock.calls[before]!.arguments[1], []);
+  } finally {
+    relay.resolve();
+    await flush();
+  }
+  const peers = p.updates.mock.calls.slice(before).flatMap((c) => c.arguments[1]!.map((peer) => peer.id));
+  assert.deepEqual(peers, ['alex/device:pc'], 'the late relay cannot bring Kim back');
 });
 
 test('two running calls at a linked address cannot inherit a camera, nor can a replacement', async (t) => {
