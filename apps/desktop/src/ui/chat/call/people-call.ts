@@ -26,7 +26,8 @@ import { soundArrived } from './call-sound.ts';
 import { ChosenMicrophone } from './chosen-microphone.ts';
 import { leaveGoneDevices } from './gone-devices.ts';
 import { setInput, setOutput } from './media-leg.ts';
-import { callShare, showing } from './call-view.ts';
+import { callShare, showingToPeople } from './call-view.ts';
+import { checkingSeat, leaveSeat } from './member-camera.ts';
 import { askMediaRelay, iceServers, mediaRelayServers, withMediaRelay } from './media-relay.ts';
 import { callMuted } from './mute.ts';
 import { PeopleAudio, type LinkState, type PeerLike, type PeopleAudioDeps } from './people-audio.ts';
@@ -193,7 +194,7 @@ function meterOf(stream: MediaStream): (() => number) | null {
 export function videoFor(conversationId: string, callId: string): Outgoing['video'] {
   const share = callShare.value;
   const chat = conversationMap.value.get(conversationId);
-  if (share?.conversationId !== conversationId || !chat || !joinsDirectly(chat) || !showing(share, callId)) return null;
+  if (share?.conversationId !== conversationId || !chat || !joinsDirectly(chat) || !showingToPeople(share, callId)) return null;
   const track = share.stream.getVideoTracks()[0];
   return track ? { kind: share.kind, track } : null;
 }
@@ -299,13 +300,15 @@ function startPeopleAudio(conversationId: string, callId: string, restricted: ()
     for (const id of known.keys()) if (!active.has(id)) known.delete(id);
   };
   const refresh = (relinked = false) => {
-    if (!can('calls.peers')) return;
     const round = ++asked;
+    if (!can('calls.peers')) { leaveSeat(callId); return; }
+    const answer = checkingSeat(conversationId, callId);
     // An invitation change invalidates even a reply already waiting for the relay.
     const stale = () => round < taken || (restricted() && round !== asked);
     again ||= relinked;
     rpc.call('calls.peers', { conversationId, callId }).then(({ me, peers }) => {
       if (stale()) return;
+      if (round === asked) answer(me, peers);
       if (restricted() && known.size) {
         const kept = peers.filter((peer) => known.has(peer.id));
         if (kept.length < known.size) apply(me, kept); // drop removed legs without waiting for a relay login
@@ -317,11 +320,15 @@ function startPeopleAudio(conversationId: string, callId: string, restricted: ()
         again = false;
       };
       if (peers.some((peer) => peer.id !== me)) void withMediaRelay(update); else update(false);
-    }, () => { if (!stale() && restricted()) apply('', []); });
+    }, () => {
+      if (stale()) return;
+      if (round === asked) leaveSeat(callId);
+      if (restricted()) apply('', []);
+    });
   };
   const reopened = rpc.onOpen(() => refresh(true));
   refresh();
-  return { refresh, stop: () => { taken = Infinity; off(); reopened(); people.stop(); pictures.stop(); } };
+  return { refresh, stop: () => { taken = Infinity; leaveSeat(callId); off(); reopened(); people.stop(); pictures.stop(); } };
 }
 
 /** Team-Call: the running calls this window talks in (voice conversation or realtime, in any chat – wherever the window shows), each with a key that changes when its devices change. */
