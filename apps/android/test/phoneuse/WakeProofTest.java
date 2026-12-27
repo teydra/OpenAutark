@@ -54,6 +54,8 @@ public final class WakeProofTest {
         int loudest, texts, names;
         /** So many cuts of the name are heard; the next ones get no answer in time. */
         int cuts = 3;
+        /** What each cut is heard as, where they differ. */
+        String[] each;
         /** Each hearing takes so long (ms) of this sound. */
         Said during;
         int takes;
@@ -67,7 +69,7 @@ public final class WakeProofTest {
         @Override public String hear(byte[] wav) throws HeldAudio.Unheard {
             for (int i = 44; i + 1 < wav.length; i += 2) loudest = Math.max(loudest, Math.abs((short) (wav[i] & 0xff | wav[i + 1] << 8)));
             boolean cut = wav.length < 2 * SpokenAudio.samples(2_000); // the longest cut of the name and its hush are 1.7 s
-            String said = cut ? names++ < cuts ? name : null : texts++ == 0 ? first : whole;
+            String said = cut ? names++ < cuts ? each == null ? name : each[names - 1] : null : texts++ == 0 ? first : whole;
             did.add(cut ? "name" : texts == 1 ? "first" : "whole");
             if (during != null) during.passed = during.since() + SpokenAudio.samples(takes);
             if (said == null) throw new HeldAudio.Unheard("nobody");
@@ -151,6 +153,25 @@ public final class WakeProofTest {
         Said breath = new Said(0, 0);
         Asked nobody = new Asked("Hey Autark.", "Hey Autark.", "Hey Autark.");
         check(!look(breath, nobody).call && nobody.did.isEmpty() && breath.waited() <= 150, "without a voice nothing goes out, and it is over at once: " + nobody.did);
+    }
+
+    /** Very soft calls, as a recognizer wrote them down (27.12.2026): what the check before this look did not end, it does not end either. */
+    private static void soft() throws Exception {
+        Asked lost = new Asked(null, "Ohrtag.", "Ohrtag.");
+        lost.each = new String[] { "Vertrag.", "Am Autark.", "Vortrag." };
+        check(doubt(look(new Said(1_600, 6_000), lost), "Ohrtag.", lost.each) && !lost.judged(), "the bare name, and something before it in the cuts: it wakes, in doubt: " + lost.did);
+        lost = new Asked(null, "Autark.", "Autark.");
+        lost.each = new String[] { "Autark.", "Am Autark.", "Autark." };
+        check(look(new Said(1_600, 6_000), lost) == WakeProof.NONE, "in one cut alone it is a slip: " + lost.did);
+        for (String meant : new String[] { "unsure", null, "no", "yes" }) {
+            Asked tune = new Asked("Nie oft.", "Nie auf.", "Die oben.");
+            tune.meant = meant;
+            WakeProof.Answer answer = look(new Said(1_600, 6_000), tune);
+            check(tune.judged() && ("no".equals(meant) ? answer == WakeProof.NONE : "yes".equals(meant) ? answer.call && answer.known : doubt(answer, "Nie auf.", "Nie oft.", "Nie oft.", "Nie oft.")), "the tune of the words and nothing else: " + meant + " " + tune.did);
+        }
+        Asked talk = new Asked("Nie oft.", "Nie auf dem", "Nie auf dem Berg war er allein");
+        talk.meant = "unsure";
+        check(look(new Said(3_500, 6_000), talk) == WakeProof.NONE, "with a sentence behind it it is talk: " + talk.did);
     }
 
     /** Offline, or a PC that does not answer: a call must not be lost, and talk need not wake the phone. */
@@ -246,6 +267,7 @@ public final class WakeProofTest {
     public static void main(String[] args) throws Exception {
         calls();
         noCalls();
+        soft();
         nobodyThere();
         late();
         question();

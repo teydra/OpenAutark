@@ -144,6 +144,16 @@ public interface WakeWord {
         return bare(text) && (letters(plain, 0, plain.length()).length() <= 8 || after(text).trim().isEmpty());
     }
 
+    /** Whether a text is only the tune of the words, their consonants gone: a short word on e and one that begins with o, nothing
+     *  behind them ("Nie auf.", "Die oben."). So a very soft call is written down, farther off than near goes. */
+    static boolean tune(String text) {
+        String plain = plain(text);
+        Matcher word = WORD.matcher(plain);
+        if (letters(plain, 0, plain.length()).length() > 8 || !word.find()) return false;
+        String greeting = sound(word.group());
+        return greeting.length() <= 2 && greeting.endsWith("e") && word.find() && word.group().length() >= 3 && sound(word.group()).startsWith("o") && !word.find();
+    }
+
     private static String letters(String plain, int start, int end) { return plain.substring(start, end).replaceAll("[^a-z]", ""); }
 
     /** Whether the first words of a text that does not hold the words still sound near them. Never for other letters than Latin ones. */

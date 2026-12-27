@@ -133,6 +133,8 @@ public final class WakeWordTest {
         for (String friend : new String[] { "Hey Alter.", "Hey, Alter, was geht?", "Hey Alda", "Ey Alter, ruf Thomas an.", "Hey Alte" })
             check(!WakeWord.called(friend) && WakeWord.bare(friend), "“" + friend + "” greets somebody else");
         for (String other : new String[] { "", "Wir ernähren uns hauptsächlich von Gemüse", "Hey Peter", "Hey doctor", "Hey, order the pizza" }) check(!WakeWord.called(other), "“" + other + "” is no call");
+        for (String soft : new String[] { "Nie oft.", "Nie auf.", "Die oben.", "Geh auf." }) check(WakeWord.tune(soft) && !WakeWord.called(soft), "“" + soft + "” has only the tune of the words");
+        for (String other : new String[] { "", "Wie", "Autark.", "Ohrtag.", "So aus.", "Wie alt.", "Nie auf dem", "Hey Peter", "Wie oftmals", "Drei Uhr", "Σήμερα βρέχει" }) check(!WakeWord.tune(other), "“" + other + "” has not");
         for (String near : new String[] { "Hey Ottawa, was hat Anna geschrieben?", "Aotar, tell the team that I am sick." }) check(!WakeWord.called(near) && !WakeWord.bare(near), "“" + near + "” the PC may know");
         String button = source("app/src/main/java/com/teydralab/autark/android/phoneuse/TodoButton.java"), follow = part(button, "    private void followWake() {", "\n    }\n");
         check(follow.contains("boolean proving = wake != null && !wakeTake && wake.proving();") && follow.contains("if (wake != null && !wakeTake && !proving && (wakeDark != dark"),

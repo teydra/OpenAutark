@@ -145,12 +145,13 @@ final class WakeProof {
                 all = first;
             }
             if (WakeWord.called(all)) return call(all, false);
-            if (all.trim().isEmpty() || WakeWord.bareAlone(all)) return none(first);
+            if (all.trim().isEmpty()) return none(first);
+            if (WakeWord.bareAlone(all)) return greeted() ? open(first) : none(first);
             String meant = meant(all);
             if ("yes".equals(meant)) return call(all, WakeWord.near(all));
             if ("no".equals(meant)) return NONE;
             // unsure, or no judgement; without one the bare name with a request behind it counts as before
-            return near(all) || near(first) || written.stream().anyMatch(Look::near) || meant == null && WakeWord.near(all) ? open(first) : none(first);
+            return near(all) || near(first) || written.stream().anyMatch(Look::near) || WakeWord.tune(all) || meant == null && WakeWord.near(all) ? open(first) : none(first);
         }
 
         private Answer call(String first, boolean bent) { return new Answer(true, true, alone, List.copyOf(written), first, bent); }
@@ -161,6 +162,10 @@ final class WakeProof {
         /** It was not the words, once every cut of the name was heard. One nobody could hear, or had the time for, may still have been:
          *  the first seconds alone kept 60 of 100 calls, with the cuts it were 79 (hotword/README.md). So it is as open as a hit nobody looked at. */
         private Answer none(String first) { return cut < WakeCheck.CUTS.length ? open(first) : NONE; }
+
+        /** Whether the name heard alone had something before it more than once ("Am Autark."), though all of it was written down as the bare name
+         *  ("Ohrtag."): a very soft call loses its Hey there. */
+        private boolean greeted() { return written.stream().filter(Look::near).count() > 1; }
 
         /** Waits for the sound up to there and makes it louder where the call was soft (Lift goes through it once, in order). */
         private void more(int after) throws InterruptedException {
