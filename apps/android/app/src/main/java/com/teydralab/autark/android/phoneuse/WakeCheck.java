@@ -27,6 +27,9 @@
 // A no is no end any more where a turn hears every pause (patient; the owner, 23.12.2026: it stopped while he was still speaking):
 // the take is in doubt then (Dictation.doubted), and the PC judges all that was said (SpokenTurn). The PC's model is asked about a near
 // text once: later that judgement asks more. A take without the words (always) still ends on a no: any voice starts one.
+// A hit the ear was not certain of went through all this before the take began (WakeProof, 26.12.2026): what that found comes along
+// (proved), and nothing is heard twice. Where it could not say it, the take starts in doubt, and the bare name does not end that
+// doubt here either (says): else "Autark" in a sentence about it would make such a take somebody's.
 // Never: Android, or a take dropped for want of a hearing – nobody could hear it now, so it goes on unchecked and ends on quiet.
 package com.teydralab.autark.android.phoneuse;
 
@@ -86,6 +89,8 @@ final class WakeCheck {
     /** The worker: the next cut nobody heard yet, and whether one held the words. */
     private int cut;
     private volatile boolean alone;
+    /** The ear was not certain of the hit, and a look at it left it open (WakeProof): the name counts only with its greeting. */
+    private boolean strict;
     /** What the cuts were written down as: nothing but the name, in the recognizer's words for it (after). */
     private final List<String> written = new CopyOnWriteArrayList<>();
 
@@ -119,11 +124,11 @@ final class WakeCheck {
     boolean alone(boolean early) throws InterruptedException {
         while (!alone && cuttable && cut < CUTS.length && !(early && handed)) {
             if (Thread.currentThread().isInterrupted()) return false; // the take was dropped: nothing more of it goes out
-            byte[] name = name(CUTS[cut][0], CUTS[cut][1]);
+            byte[] name = name(first, hit, CUTS[cut][0], CUTS[cut][1]);
             try {
                 String said = name == null ? "" : again.hear(name, "");
                 written.add(said);
-                alone = WakeWord.heard(said);
+                alone = says(said);
             }
             catch (HeldAudio.Unheard nobody) { // nor the next one now: the take's own hearing waits
                 if (!early) cut = CUTS.length;
@@ -134,21 +139,33 @@ final class WakeCheck {
         return alone;
     }
 
-    /** The recording of the name alone, from `before` ms before the moment the net heard it to `after` ms behind it; null when
-     *  nobody speaks in it. */
-    private byte[] name(int before, int after) {
+    /** Before the take starts: what a look at the words found already (WakeProof). No cut it heard is heard again. */
+    void proved(WakeProof.Answer answer) {
+        strict = !answer.known;
+        cut = strict ? answer.written.size() : CUTS.length;
+        written.addAll(answer.written);
+        alone = answer.alone;
+        bent = answer.bent;
+    }
+
+    /** Whether a text of this take holds the words. */
+    boolean says(String text) { return strict ? WakeWord.called(text) : WakeWord.heard(text); }
+
+    /** The recording of the name alone out of `sound`, from `before` ms before the moment the net heard it (`hit`) to `after` ms
+     *  behind it; null when nobody speaks in it. */
+    static byte[] name(short[] sound, int hit, int before, int after) {
         int from = Math.max(0, hit - SpokenAudio.samples(before)), length = hit + SpokenAudio.samples(after) - from;
-        if (SpokenAudio.voicedSpan(first, from, from + length) == null) return null;
+        if (SpokenAudio.voicedSpan(sound, from, from + length) == null) return null;
         short[] pcm = new short[length + SpokenAudio.samples(HUSH_MS)];
-        System.arraycopy(first, from, pcm, 0, length);
+        System.arraycopy(sound, from, pcm, 0, length);
         return SpokenAudio.wav(pcm, 0, pcm.length);
     }
 
     /** A worker thread: whether this text of the take holds the words. When it does not, the name alone is heard, and the PC is
      *  asked only when that did not hold them either and the text is near. null: near, and no PC is there to say it. */
     Boolean holds(String text) throws InterruptedException {
-        if (WakeWord.heard(text) || alone(false)) return true;
-        if (asked || !WakeWord.near(text)) return false;
+        if (says(text) || alone(false)) return true;
+        if (asked || !WakeWord.near(text) || strict && WakeWord.bare(text)) return false;
         asked = true;
         Boolean named;
         try { named = near.named(text); }

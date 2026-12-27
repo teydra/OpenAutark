@@ -71,6 +71,10 @@ final class Dictation {
     private volatile float level;
     /** The take began with "Hey Autark": the words are in its sound, not in its text. */
     private boolean called;
+    /** A take from the words: its sample behind which a voice is more than them, how many came, and whether one was there. */
+    private volatile long after;
+    private long counted;
+    private volatile boolean followed;
     /** A take from the words: its first seconds are heard once more on their own, and it ends on quiet (WakeCheck). */
     private final WakeCheck check = new WakeCheck();
     private Runnable sure, wrong;
@@ -79,6 +83,8 @@ final class Dictation {
     /** They did not, and nobody judged the take yet. */
     private volatile boolean doubted;
     private boolean hidden;
+    /** The words soFar gave last, with the name. */
+    private String given = "";
     /** The worker, in doubt: the take's text heard in one piece, and up to which text of its pieces that reaches. */
     private String wholeSaid, wholeOf;
     private volatile boolean patient, deaf, later;
@@ -124,14 +130,32 @@ final class Dictation {
         this.checkerWhole = first;
         this.checker = (wav, before) -> firstSaid = first.hear(wav, before);
         check.again(alone(link, language));
-        check.near(this::named);
+        check.near((text) -> named(link, text));
     }
 
     /** A worker thread: whether the PC takes a text near the name for it (WakeCheck.Near); null when no PC is in reach, or it went meanwhile. */
-    private Boolean named(String text) throws Exception {
+    static Boolean named(UseLink link, String text) throws Exception {
         if (link == null || !link.reachable()) return null;
         try { return WakeCheck.yes(link.request("calls.said", WakeCheck.question(text), WakeCheck.NAME_MS)); }
         catch (UseLink.Refused refused) { if (!link.reachable()) return null; throw refused; }
+    }
+
+    /** Who hears and judges a hit the ear was not certain of (WakeProof), as a take's first seconds (WakeCheck) and a take in doubt are; null: nobody. */
+    static WakeProof.Help looks(String language, boolean locked) {
+        UseLink link = UseLink.linked();
+        if (link == null) return null;
+        HeldAudio.Hearer alone = alone(link, language);
+        return new WakeProof.Help() {
+            @Override public String hear(byte[] wav) throws HeldAudio.Unheard, InterruptedException { return alone.hear(wav, ""); }
+
+            @Override public Boolean named(String text) throws Exception { return Dictation.named(link, text); }
+
+            @Override public String meant(String text) throws Exception {
+                return link.reachable() ? WakeProof.meant(link.request("calls.said", WakeProof.question(text, locked), WakeProof.JUDGE_MS)) : null;
+            }
+
+            @Override public boolean reachable() { return link.reachable(); }
+        };
     }
 
     /** What nobody could hear, as recordings of the draft (read in done). */
@@ -159,11 +183,18 @@ final class Dictation {
     /** When the person was last heard speaking (SystemClock.elapsedRealtime; 0: not yet). */
     long spokeAt() { return spokeAt; }
 
+    /** Whether somebody spoke behind the words before the take began. They were looked at first (WakeProof), so a short request may be over by
+     *  now, and all of it is heard in one go: spokeAt then says when it was heard, not when it was said. */
+    boolean ahead() { return ear != null && ear.ahead(); }
+
     /** Until when a softer voice may still be the person's (VoiceEar.softFor; the same clock). */
     long softTo() { return softTo; }
 
     /** How loud it is now, 0 to 1 (the recording's waves). */
     float level() { return level; }
+
+    /** Whether a take from the words heard more than them (main thread): what a fold ends no more. */
+    boolean wentOn() { return sure() && (followed || check.after(held.words(), firstSaid).codePoints().anyMatch(Character::isLetterOrDigit)); }
 
     /** The take begins with the words that started it (before start()). Once its first seconds were heard (WakeCheck, main
      *  thread, at most one of them): `sure` when they hold the words, `wrong` when they do not – a wrong reaction, the owner
@@ -177,12 +208,21 @@ final class Dictation {
         if (always) check.always();
         else { // the hit lies BACK_MS into the take, or sooner when the listener had only just opened
             int hit = mic.words() < 0 ? SpokenAudio.samples(Hotword.BACK_MS) : mic.words();
-            ear.humming(hit, hit + mic.late() + SpokenAudio.samples(VoiceEar.HUM_MS));
+            after = hit + mic.late() + SpokenAudio.samples(VoiceEar.HUM_MS);
+            ear.humming(hit, after);
+            if (mic.late() > SpokenAudio.RATE) ear.before(hit + SpokenAudio.samples((int) SpokenTurn.WORDS_MS), hit + mic.late()); // it was looked at: a clear call is answered sooner
         }
         called = true;
         check.words(mic.words());
         this.sure = sure;
         this.wrong = wrong;
+        WakeProof.Answer proved = mic.proved();
+        if (always || proved == null) return;
+        check.proved(proved); // it was looked at before the phone answered: the take is somebody's from the start, or in doubt
+        firstSaid = proved.first;
+        if (doubted = !proved.known) return;
+        confirmed = true;
+        main.post(() -> { if (!cancelled) sure.run(); });
     }
 
     /** The words of a take so far (main thread); null when something of it could not be heard now. */
@@ -204,19 +244,26 @@ final class Dictation {
                 if (!confirmed) {
                     if (!patient) return;
                     all = whole(all);
-                    if (WakeWord.heard(all)) checked(true); // in one piece the name came out right
+                    if (check.says(all)) checked(true); // in one piece the name came out right
                 }
             }
             String text = all;
             main.post(() -> {
                 if (cancelled || take.closed()) return;
-                String rest = called ? check.after(text, firstSaid) : text;
+                String rest = rest(text);
+                if (whole) given = text;
                 hidden = whole && called && confirmed && check.hidden(text, rest);
                 said.words(whole ? rest : null);
             });
         });
         return begun;
     }
+
+    /** The take's words for its turn: without the name – but in doubt with it, as that is what the PC judges. */
+    private String rest(String text) { return called && !doubted() ? check.after(text, firstSaid) : text; }
+
+    /** How long the words soFar gave last are by now (main thread): once a doubt is over, the name is gone from them. */
+    int given() { return rest(given).length(); }
 
     /** Whether the words soFar just gave may still begin with what was made of the name, though the take is sure of it (main thread). */
     boolean hidden() { return hidden; }
@@ -285,7 +332,7 @@ final class Dictation {
 
     /** Who hears the name of "Hey Autark" alone (WakeCheck.alone): the person's plan from this phone, else the PC, and only for a
      *  moment (NameHearer): the words after it wait on the same worker. */
-    private static HeldAudio.Hearer alone(UseLink link, String language) {
+    static HeldAudio.Hearer alone(UseLink link, String language) {
         if (link == null) return (wav, before) -> { throw new HeldAudio.Unheard("no link"); };
         return new NameHearer((wav, asked, ms) -> link.hearing().soon(wav, asked, ms), link::request, language, SystemClock::elapsedRealtime);
     }
@@ -346,7 +393,7 @@ final class Dictation {
             } else if (held.words().isEmpty() && take.silent()) {
                 line = "Android gives the bubble no microphone right now – open the app and dictate there.";
             }
-            String heard = called ? check.after(text(), firstSaid) : held.words();
+            String heard = called ? rest(text()) : held.words();
             if (line == null && kept.isEmpty()) closing = readClosing(heard);
             // An order's recording contains words that do not belong to the message.
             if (closing == null && !called && !heard.isEmpty() && !cancelled) spoken = sound.whole(held);
@@ -400,7 +447,11 @@ final class Dictation {
         double loud = count == 0 ? 0 : Math.sqrt((double) sum / count);
         level = (float) (loud / 32768);
         long now = SystemClock.elapsedRealtime();
-        if (ear == null ? loud >= SpokenAudio.THRESHOLD : ear.heard(block, count)) spokeAt = now;
+        counted += count;
+        if (ear == null ? loud >= SpokenAudio.THRESHOLD : ear.heard(block, count)) {
+            spokeAt = now;
+            if (counted > after) followed = true; // a voice behind the words and the phone's own hum
+        }
         if (ear != null) {
             softTo = now + ear.softFor();
             take.voice(ear.voiceFrom(), ear.voiceTo());

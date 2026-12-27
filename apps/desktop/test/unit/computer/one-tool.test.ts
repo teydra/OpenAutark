@@ -89,7 +89,7 @@ async function rig(options?: { mode: 'trust' | 'secure'; switches?: Args }) {
 const timeless = (text: string) => text.replace(/Waited [\d.]+ s/g, 'Waited N s');
 const plain = (text: string) => timeless(text).replace(/^computer\.\w+ is now [^\n]*\n/, '');
 /** What moved the pointer, pressed a key or touched an element. */
-const moved = (sent: Array<[string, Args]>) => sent.filter(([op]) => op !== 'find' && op !== 'windows' && op !== 'cursor');
+const moved = (sent: Array<[string, Args]>) => sent.filter(([op]) => op !== 'find' && op !== 'windows' && op !== 'cursor' && op !== 'presence');
 const AT = { x: 640, y: 360, motion: 'instant' };
 
 // [what, the old name and its arguments, today's arguments of computer.act]; REF stands for the ref of "File name"
@@ -181,7 +181,7 @@ test('one action or steps: a mix, a field of another action or a wrong step runs
   for (const [args, why] of [
     [{ action: 'click', ref: 'e1', steps: [{ action: 'click', ref: 'e1' }] }, /one action or steps: with steps, action, ref goes into a step/],
     [{ ref: 'e1' }, /"action" is missing – or steps/],
-    [{ action: 'press', key: 'a', window: 7 }, /press takes key, repeat, not window\. It goes to the window in front: a step with focus/],
+    [{ action: 'press', key: 'a', window: 7 }, /press takes key, repeat, asked, not window\. It goes to the window in front: a step with focus/],
     [{ action: 'type', value: 'x', window: 7 }, /type goes to the window in front/],
     [{ action: 'hover', ref: 'e1', x: 1, y: 1 }, /an element or a point \(x and y\), not both/],
     [{ action: 'click', x: 1 }, /needs both x and y/],

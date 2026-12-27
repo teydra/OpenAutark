@@ -93,15 +93,15 @@ test('Trust AI: the note for the whole company alone also says that the more car
   }
 });
 
-test('Secure: the first reply gets no Trust setup brief and an existing device note stays stored but out of context', (t) => {
+test('Secure: the first reply brings the tour alone, no Trust setup, and an existing device note stays stored but out of context', (t) => {
   const { settings, greeting, prompt, reply } = start(t, 'secure', note);
   settings.update({ profile: { companyNote: companyWords } });
   assert.doesNotMatch(greeting.body, /set everything up/i);
   assert.ok(!settings.get().onboarding.deviceSetup);
   const first = reply('Please check the studio schedule.');
   const { stable, volatile } = prompt();
-  assert.equal(first.setupBrief, undefined);
-  const seen = [greeting.body, first.text, stable, volatile].join('\n');
+  assert.match(first.setupBrief ?? '', /knowledge\.open tour/);
+  const seen = [greeting.body, first.text, first.setupBrief, stable, volatile].join('\n');
   assert.doesNotMatch(seen, /profile\.deviceUse|## Who uses which devices/);
   assert.ok(!seen.includes(note));
   assert.ok(!seen.includes(companyWords) && !seen.includes('What holds for the whole company'));

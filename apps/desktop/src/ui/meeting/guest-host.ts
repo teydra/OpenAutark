@@ -21,6 +21,7 @@
 import { computed, effect, signal, untracked, type ReadonlySignal } from '@preact/signals';
 import { callSignal, type CallMember, type CallSignal, type LiveCall } from '../../shared/model/call.ts';
 import type { ConversationSummary, GuestAccess } from '../../shared/model/chat.ts';
+import { isRestricted } from '../../shared/model/meeting.ts';
 import { liveInChat } from '../calls/call-live-store.ts';
 import { guestRelays, keepMediaRelay, mediaRelayServers } from '../chat/call/media-relay.ts';
 import { onMemberLines, peopleCalls, peopleCircle, type MemberLine } from '../chat/call/people-call.ts';
@@ -226,8 +227,12 @@ export function sawGuestLines(conversationId: string): void {
   if (room && room.seen !== room.lines.length) patch(conversationId, { seen: room.lines.length });
 }
 
-/** The meeting's setting, as it is stored. */
-const access = (conversationId: string): GuestAccess => conversationMap.value.get(conversationId)?.settings.guests ?? 'ask';
+/** The meeting's setting, as it is stored – a restricted meeting asks even where 'direct' stands: a link is no invitation. */
+const access = (conversationId: string): GuestAccess => {
+  const set = conversationMap.value.get(conversationId)?.settings;
+  if (set?.guests === 'direct' && isRestricted(set)) return 'ask';
+  return set?.guests ?? 'ask';
+};
 /** How guests come in now: the setting, or asking once somebody was removed from this window's link. */
 export function guestAccess(conversationId: string): GuestAccess {
   const set = access(conversationId);

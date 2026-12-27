@@ -101,13 +101,22 @@ export async function servePage(sync: DeviceSync, params: unknown, id: string): 
     }
   };
   for (const pair of Array.isArray(ask.retry) ? ask.retry.slice(0, sync.pageSize) : []) if (Array.isArray(pair)) await add(String(pair[0]), String(pair[1]));
+  // A phone or browser goes past the lines it takes nothing of in one step: where a company syncs many files they are nearly
+  // the whole list, and page by page its first load was hundreds of empty answers.
+  const lines = sync.feed.after(after, sync.pageSize, peer.device.kind === 'pc' ? undefined : PAGE_KINDS);
+  const end = sync.feed.latest(); // read with the lines: what is noted while they are sent comes with the next answer
   let next = after;
-  for (const line of sync.feed.after(after, sync.pageSize)) {
+  let cut = lines.length === sync.pageSize;
+  for (const line of lines) {
     next = line.seq;
     if (after > 0 && line.by === id && line.seq > replay) continue; // the asker made this change itself
     await add(line.kind, line.id, line);
-    if (chars > PAGE_CHARS) break;
+    if (chars > PAGE_CHARS) { cut = true; break; }
   }
+  // A phone knows it is done when its last ask gets the SAME position back. If another folder entry arrives
+  // between every ask, do not move that finish line. Keep the actual acknowledgement for receipts and pruning.
+  const folders = peer.device.kind !== 'pc' && after > 0 && !lines.length && after < end && sync.feed.onlyFolders(after, end);
+  if (!cut && !folders) next = end;
   const meanwhile = differs(); // decided while the rows were read
   if (meanwhile) return meanwhile;
   if (out.length) reached(sync.s, out, self, peer);
@@ -116,7 +125,7 @@ export async function servePage(sync: DeviceSync, params: unknown, id: string): 
     const now = kv.get<Has>(HAS_NS, String(peer.device.n));
     if (now) kv.set(HAS_NS, String(peer.device.n), { ...now, unread: skipped.length } satisfies Has, sync.s.clock.now());
   }
-  return { rows, next, more: next < sync.feed.latest(), epoch, who: whoOf(peer, self), ...(skipped.length ? { skipped: skipped.slice(0, sync.pageSize) } : {}) };
+  return { rows, next, more: (folders ? end : next) < sync.feed.latest(), epoch, who: whoOf(peer, self), ...(skipped.length ? { skipped: skipped.slice(0, sync.pageSize) } : {}) };
 }
 
 /**

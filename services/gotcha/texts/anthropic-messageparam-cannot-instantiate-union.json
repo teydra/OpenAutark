@@ -1,0 +1,27 @@
+{
+  "language": "en",
+  "kind": "gotcha",
+  "topic": "code",
+  "title": "anthropic 2 (Python): TypeError: Cannot instantiate typing.Union, raised by MessageParam(role=\"user\", content=\"...\")",
+  "short": "Write a plain dict: {\"role\": \"user\", \"content\": \"...\"}. Since anthropic 2.0 MessageParam is only a type for annotations and can no longer be called.",
+  "way": "write a plain dict {\"role\": ..., \"content\": ...} instead of the call",
+  "expected": "MessageParam(role=\"user\", content=\"hi\") builds a message, as it did in every version before.",
+  "got": "Python 3.10 to 3.13: TypeError: Cannot instantiate typing.Union\nPython 3.14 and 3.15: TypeError: 'typing.Union' object is not callable",
+  "why": "MessageParam was one TypedDict, and calling a TypedDict makes a dict. In 2.0 it became a Union of UserMessageParam, AssistantMessageParam and SystemMessageParam. The error names typing and not anthropic, so it looks like a fault of your Python version.",
+  "fix": "from anthropic.types import MessageParam, UserMessageParam\n\nmessages: list[MessageParam] = [{\"role\": \"user\", \"content\": \"hi\"}]\n\nAs an annotation the name still works. If you want a call, take the class of the role: UserMessageParam(role=\"user\", content=\"hi\"). A class of your own that inherits from MessageParam now stops with \"Cannot subclass typing.Union[...]\"; let it inherit from UserMessageParam, AssistantMessageParam or SystemMessageParam.",
+  "check": "python -c \"from anthropic.types import MessageParam; print(MessageParam)\"   prints three names joined to a union when you have this case, and one class when not.",
+  "applies": "anthropic 2.0.0 and later for Python (error seen with 2.25.0 on Python 3.10 to 3.15; read in the source: one class in 1.17.0, a union in 2.0.0).",
+  "how": "did",
+  "sources": [
+    "https://platform.claude.com/docs/en/api/migration-2026-10-21",
+    "https://github.com/anthropics/anthropic-sdk-python/blob/v2.25.0/src/anthropic/types/message_param.py"
+  ],
+  "missing": "",
+  "tags": [
+    "anthropic",
+    "claude-api",
+    "python",
+    "typing",
+    "since:2026-10"
+  ]
+}

@@ -12,7 +12,9 @@ import { allActivity } from '../chat/live.ts';
 import { HUMAN_ID } from '../../shared/ids.ts';
 import { excerpt } from '../../shared/text/chat-names.ts';
 import { chatTitleFor, memberName } from '../chat/titles.ts';
+import { roomTitle } from './plugin-lines.ts';
 import { clockText, profileZone } from './time.ts';
+import { shutMeeting } from '../knowledge/acl.ts';
 
 export const WRITING_HEADER = '## Working with a person now';
 /** Colleagues shown at most. */
@@ -26,7 +28,7 @@ export function where(services: Pick<RuntimeServices, 'db' | 'chats' | 'org' | '
   const person = active.find((member) => member.kind === 'human');
   if (active.length === 2 && person) return `a 1:1 with ${memberName(services, person.memberId) ?? (person.memberId === HUMAN_ID ? 'the person' : 'a person')}`;
   const title = excerpt(chatTitleFor(services, chatId, authorId), 60);
-  return title ? `${chatId} "${title}"` : chatId;
+  return title ? `${chatId} ${roomTitle(services, chatId, title)}` : chatId;
 }
 
 /** Whether a person is an active member of the chat. */
@@ -43,7 +45,7 @@ export function writingNowSection(services: Services, agentId: string, runs?: re
   const lines: string[] = [];
   for (const run of [...all].sort((a, b) => a.startedAt - b.startedAt)) {
     if (run.agentId === agentId || lines.length >= WRITING_MAX) continue;
-    const chat = (run.chats?.length ? run.chats : run.conversationId ? [run.conversationId] : []).find((id) => withPerson(services, id));
+    const chat = (run.chats?.length ? run.chats : run.conversationId ? [run.conversationId] : []).find((id) => withPerson(services, id) && !shutMeeting(services.db, id, agentId));
     if (!chat || seen.has(`${run.agentId}|${chat}`)) continue;
     seen.add(`${run.agentId}|${chat}`);
     const name = memberName(services, run.agentId) ?? 'A colleague';

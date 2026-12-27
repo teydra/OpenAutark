@@ -33,6 +33,7 @@ public final class PageLink {
         void frame(Map<String, Object> frame);
         default void syncLists(Map<String, Object> frame, BiConsumer<Integer, Boolean> posted) { frame(frame); }
         void state(boolean up, String pc);
+        default void pcRemoved(String deviceId) {}
     }
 
     /** The channel the page's frames take now (PhoneConnection: its PC's channel), or null. */
@@ -89,6 +90,12 @@ public final class PageLink {
     }
 
     // ------------------------------------------------------------------ the page
+
+    /** A live voice can still be connected directly. Tell only this company's current page, never a later one. */
+    void pcRemoved(String deviceId) {
+        Page now = page;
+        if (now != null) now.pcRemoved(deviceId);
+    }
 
     /** A page got its port: it hears the link's state at once. */
     public void attach(Page next) {

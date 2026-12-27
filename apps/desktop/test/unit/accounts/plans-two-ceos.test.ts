@@ -19,10 +19,12 @@ import { readNote, writeNote } from '../../../src/runtime/accounts/cli-homes.ts'
 import { whoseKey } from '../../../src/runtime/accounts/dismissed.ts';
 import { claimHome } from '../../../src/runtime/accounts/home-access.ts';
 import { keptTo } from '../../../src/runtime/accounts/only-me.ts';
+import { takingOut } from '../../../src/runtime/accounts/taking-out.ts';
 import { keepHand } from '../../../src/runtime/remote/profile-pc.ts';
 import { keepRemoved } from '../../../src/runtime/root/home-owners.ts';
 import { bound, owners } from '../../../src/runtime/root/person.ts';
-import { PULL_METHOD, type Page } from '../../../src/runtime/devices/sync/pull.ts';
+import { KvRepo } from '../../../src/runtime/store/kv.ts';
+import { POSITION_NS, PULL_METHOD, type Page } from '../../../src/runtime/devices/sync/pull.ts';
 import { link, Net, relink, settle } from '../devices/sync-net.ts';
 import { until } from '../devices/sync-kinds-rig.ts';
 import { calm, claudeLogin, EMAIL, HOUR, plansPc, soon, T1 } from './plans-rig.ts';
@@ -198,6 +200,33 @@ test('beside a second CEO a plan he made his own while his PC had not heard of h
   await atRest([laptop, desk, max]);
   assert.deepEqual([laptop, desk, max].map((pc) => pc.accounts.repo.get('plan-1')?.onlyFor?.was), [MAX, MAX, MAX]);
   assert.ok(lineOf(max)!.l <= highest + 1, 'her PCs take his word at once');
+});
+
+test('a plan that comes back by key after a removal asks for its login in that pull, not on another retry', async (t) => {
+  const { net, laptop, desk, max } = await world(t);
+  net.part(laptop, desk);
+  net.part(laptop, max);
+  older(desk);
+  max.teamPlan('plan-1', 'r1', { thisPcOnly: false, onlyFor: { was: MAX, at: 1 } });
+  await has(desk, 'plan-1');
+  await calm();
+  net.part(desk, max);
+  net.together(desk, max); // no link-up notices: the test drives each pull
+  const kv = new KvRepo(desk.h.db);
+  const retry = () => kv.get<{ retry: string[][] }>(POSITION_NS, max.id)!.retry;
+  await takingOut(desk.h.db, ['claude'], async () => {
+    await desk.service.remove('plan-1');
+    assert.ok(await max.sync.core.pull(desk.id)); // the plan is his: his row goes back above the removal
+    assert.ok(await desk.sync.core.pull(max.id)); // still taking out the old copy, even on the last page
+    assert.equal(desk.accounts.repo.get('plan-1'), undefined);
+    assert.deepEqual(retry(), [['accounts', 'plan-1']]);
+  });
+  const start = net.calls.length;
+  assert.ok(await desk.sync.core.pull(max.id));
+  assert.ok(desk.accounts.repo.get('plan-1'));
+  assert.deepEqual(retry(), [], 'the login and readings were asked for, not counted as another failed pull');
+  assert.ok(net.calls.slice(start).some(({ method, from, params }) => method === PULL_METHOD && from === desk.id
+    && (params as { retry: string[][] }).retry.some(([kind, id]) => kind === 'logins' && id === 'plan-1')));
 });
 
 for (const way of ['straight', 'through her desk'] as const) test(`beside a second CEO a plan he made his own comes to rest too when its row reaches her PC through an older app (${way})`, async (t) => {

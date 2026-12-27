@@ -68,7 +68,7 @@ test('a page is named in the catalogue and the skill\'s text, and its text loads
     const mode: ModeInfo = { ...GENERAL_MODE, key: 'video', skills: [] };
     const catalogue = catalogueSection(services, agent('low'), mode);
     assert.match(catalogue, /^# My skills\n/);
-    assert.match(catalogue, /^- app – I read this for any question about the app itself\. \(pages: look, settings\)$/m);
+    assert.match(catalogue, /^- app – "I read this for any question about the app itself\." \(pages: look, settings\)$/m);
     assert.doesNotMatch(catalogue, /MARKER|README|check\.ps1/, 'no page text, no README, no script in the catalogue');
 
     const ctx = toolContext(skills, 'low');
@@ -222,7 +222,9 @@ test('walkthrough on the shipped skills: catalogue → autark → its settings p
     assert.ok(line, `autark is in the catalogue:\n${catalogue}`);
     assert.match(line, /setting/);
     assert.match(line, /\(pages: [^)]*settings/);
-    assert.ok(!/^- (chats|skills|money|writing-style) – /m.test(catalogue), 'the always-skills stand in "# My notes", not twice');
+    for (const name of ['chats', 'skills', 'money', 'writing-style']) {
+      assert.equal(catalogue.split('\n').filter((row) => row.startsWith(`- ${name} – `)).length, 1, 'always-skill listed once: ' + name);
+    }
     for (const old of ['app-settings', 'app-guide', 'task-ownership', 'phone-access', 'writing-skills', 'team-coordination']) {
       assert.ok(!catalogue.includes(`- ${old} – `), `${old} is merged`);
     }

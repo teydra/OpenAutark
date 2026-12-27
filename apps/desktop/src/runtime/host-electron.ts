@@ -9,6 +9,7 @@
 
 import type { Host, HostCapture } from './host.ts';
 import { AUDIO_DECODE_LIMITS, IMAGE_LIMITS, KEYFRAME_LIMITS, PDF_LIMITS } from '../shared/api/host-bridge.ts';
+import { LOOK_LIMITS, LOOK_SHOTS } from '../shared/model/plugin-look.ts';
 import { PREVIEW_LIMITS } from '../shared/model/video-preview.ts';
 import type { AppInfo, HostOp, HostOps, HostResponse, PowerEvent } from '../shared/api/host-bridge.ts';
 import { WorkforceError } from '../shared/errors.ts';
@@ -36,6 +37,7 @@ const TIMEOUTS: Partial<Record<HostOp, number>> = {
   'pdf.print': (PDF_LIMITS.waiting + 1) * PDF_LIMITS.jobMs + 15_000, // 08.12.2026: its own queue (main/print-pdf.ts)
   meeting: 40_000, // 19.12.2026: the longest is a share – the page takes the screen, then the service its button
   picture: 40_000, // 22.12.2026: its news wait up to NEWS_MS for something to tell
+  'plugin.look': (LOOK_LIMITS.waiting + 1) * LOOK_SHOTS.length * LOOK_LIMITS.shotMs + 15_000, // 25.12.2026: its own queue (main/plugin-look.ts)
   trash: 10 * 60_000, // 10.12.2026: a big folder, or a Windows elevation question
   sideBrowser: SIDE_CALL_MAX_MS, // B-055: a wait for the page or 20 steps in the side browser (01.12.2026: an act stops itself after SIDE_ACT_BUDGET_MS)
 };
@@ -106,6 +108,7 @@ export function createElectronHost(bridge: HostBridgeClient, app: AppInfo): Host
     meeting: (ask) => bridge.call('meeting', ask), // 19.12.2026: main/meeting-window.ts
     picture: (ask) => bridge.call('picture', ask), // 22.12.2026: main/picture-window.ts
     macRights: (need) => bridge.call('mac.rights', { need }), // 22.12.2026: main/mac-rights/rights.ts
+    lookPlugin: (ask) => bridge.call('plugin.look', ask), // 25.12.2026: main/plugin-look.ts
     sideBrowser: (call) => bridge.call('sideBrowser', call), // B-055: main/side-driver (the person's side browser)
     sideView: { // B-076: main/side-driver/caster.ts (a side tab watched from another PC or a phone)
       cast: (args) => bridge.call('sideCast', args), input: (args) => bridge.call('sideInput', args), nav: (args) => bridge.call('sideNav', args),

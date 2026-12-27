@@ -19,6 +19,8 @@ import type { ConversationRepo } from './conversation-repo.ts';
 import { pickLead } from './lead.ts';
 import { isHumanActor, isPersonId } from '../../shared/model/people.ts';
 import { activePerson } from '../people/repo.ts';
+import { isRestricted } from '../../shared/model/meeting.ts';
+import { invited, type OwnDeps } from './own-pair.ts';
 
 export interface MemberChange { add?: string[]; remove?: string[]; lead?: string }
 
@@ -57,7 +59,17 @@ interface MemberDeps {
   db: Db;
   convs: ConversationRepo;
   org?: OrgService;
+  numbers?: OwnDeps['numbers'];
   nameOf(memberId: string): string;
+}
+
+/** A restricted meeting: a person inside it adds members, and the agent that made it while it is still in it. */
+export const INVITED_ADD = 'Only invited people are in this meeting. Ask a person in the meeting to add them.';
+
+function mayInvite(deps: MemberDeps, conversation: Conversation, by: string): boolean {
+  const members = deps.convs.members(conversation.id);
+  if (isHumanActor(by)) return invited(deps, conversation.settings, members, isPersonId(by) ? by : HUMAN_ID);
+  return by === conversation.createdBy && members.some((member) => member.memberId === by && member.leftAt === undefined);
 }
 
 /** Writes the change; returns the 'member_added' / 'member_removed' lines to post. */
@@ -71,6 +83,11 @@ export function changeMembers(deps: MemberDeps, conversation: Conversation, chan
     for (const memberId of change.add ?? []) {
       const existing = convs.member(id, memberId);
       if (existing && existing.leftAt === undefined) continue;
+      if (isRestricted(conversation.settings)) {
+        if (!mayInvite(deps, conversation, by)) throw new WorkforceError('forbidden', INVITED_ADD, { details: { conversationId: id, reason: 'restricted' } });
+        // The `human` row of a later CEO's meeting stands for that CEO, so the first CEO cannot take it.
+        if (memberId === HUMAN_ID && (conversation.settings.ownOf ?? HUMAN_ID) !== HUMAN_ID) throw new WorkforceError('conflict', 'The owner cannot be added to another CEO’s invite-only meeting yet.', { details: { conversationId: id } });
+      }
       // F-52: a person of the organisation joins as a human member (history from now, people/access.ts).
       const kind: Member['kind'] = isHumanActor(memberId) ? 'human' : memberId.startsWith('ext:') ? 'external' : 'agent';
       if (conversation.settings.direct && kind !== 'external') throw new WorkforceError('conflict', staysTwoFor(by), { details: { conversationId: id, reason: 'direct' } });

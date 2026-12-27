@@ -1,13 +1,14 @@
 // Names of chat members for readers outside the app (B-050 K8): the chat folders (chat-files/*) and
 // the external protocol's event payloads (http/message-view.ts). The owner appears under the profile
 // name, people of the organisation and agents under theirs, an 'ext:' member under its label (the last
-// segment of its id), the system as "System"; a chat's title is the one its viewer sees (displayTitle).
+// segment of its id; a plugin's says that it is one), the system as "System"; a chat's title is the one its viewer sees (displayTitle).
 // Owns: these lookups (one cache per call site, so a rename shows at the next write). Never: writes
 // anything or decides who may see a chat.
 
 import { HUMAN_ID, SYSTEM_ID } from '../../shared/ids.ts';
 import type { Conversation, Member } from '../../shared/model/chat.ts';
 import { isPersonId } from '../../shared/model/people.ts';
+import { externalMemberLabel, isPluginAuthor } from '../../shared/model/external-contacts.ts';
 import { displayTitle } from '../../shared/text/chat-names.ts';
 import type { RuntimeServices } from '../contracts.ts';
 import '../contracts/people.ts';
@@ -33,6 +34,7 @@ function lookup(s: NameSources, memberId: string): string {
     try { return s.settings?.get().profile.name?.trim() || 'Owner'; } catch { return 'Owner'; }
   }
   if (memberId === SYSTEM_ID) return 'System';
+  if (isPluginAuthor(memberId)) return externalMemberLabel(memberId)!;
   if (memberId.startsWith('ext:')) return memberId.split(':').pop()?.trim() || 'External';
   if (isPersonId(memberId)) {
     try { return s.people?.get(memberId)?.name ?? 'Former colleague'; } catch { return 'Former colleague'; }

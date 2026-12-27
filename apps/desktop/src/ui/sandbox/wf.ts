@@ -3,7 +3,9 @@
 // Owns: the app side of the MCP Apps bridge (src/shared/blocks/app-bridge.ts): initialize,
 // theme tokens on :root, events, to-do completion, file hand-back (wf.upload posts the Blob
 // itself – a structured-clone handle, no base64 over the bridge), prompts, persisted state,
-// charts, mermaid, fullscreen request and auto-height; in a view of <data>/pages also the app's RPC and events (wf.rpc, wf.listen).
+// charts, mermaid, fullscreen request and auto-height; in a view of <data>/pages and in a
+// plugin's dashboard also the app's RPC and events (wf.rpc, wf.listen), in a dashboard its plugin's own code (wf.call),
+// and the first script error of a load for a host that asks for it.
 // Never: touches the network, reads parent DOM, or claims to approve anything – every call is
 // an ordinary "via mini-app" event the host may rate-limit or refuse.
 
@@ -18,9 +20,12 @@ const listeners = new Map<string, Set<(data: unknown) => void>>();
 let nextId = 1;
 let context: AppHostContext = { theme: 'light' };
 
+// Opaque-origin frame: the host checks event.source, so '*' is the only usable target. The browser adds whether the person has
+// just clicked in here (workspace/frame-click.ts).
+const TO_HOST = { targetOrigin: '*', includeUserActivation: true };
+
 function post(message: Record<string, unknown>): void {
-  // Opaque-origin frame: the host checks event.source, so '*' is the only usable target.
-  window.parent.postMessage({ jsonrpc: '2.0', ...message }, '*');
+  window.parent.postMessage({ jsonrpc: '2.0', ...message }, TO_HOST);
 }
 
 function request(method: string, params?: unknown): Promise<unknown> {
@@ -69,11 +74,32 @@ window.addEventListener('message', (event: MessageEvent) => {
     else waiter.resolve(frame.result);
     return;
   }
-  // Heartbeat of the host's CPU watchdog: answering proves this frame's thread is not stuck.
-  if (frame.method === APP_METHODS.ping && frame.id !== undefined) { post({ id: frame.id, result: {} }); return; }
+  // Heartbeat of the host's CPU watchdog: answering proves this frame's thread is not stuck. A look at a dashboard
+  // (ui/plugins/look-page.tsx) asks for its size with it, which nobody outside this document can read.
+  if (frame.method === APP_METHODS.ping && frame.id !== undefined) { post({ id: frame.id, result: (frame.params as { size?: true } | undefined)?.size ? contentSize() : {} }); return; }
   if (frame.method === APP_METHODS.hostContextChanged) applyContext(frame.params as AppHostContext);
   else if (frame.method) emit(frame.method, frame.params);
 });
+
+// ------------------------------------------------------------------ script errors
+
+// A plugin's author hears of the first error of a load; a mini-tool's host does not ask for it. This helper runs before
+// the view's own scripts, so an error can come before the host answered: it waits for that answer.
+let wantsErrors = false;
+let firstError: string | undefined;
+function onScriptError(error: unknown): void {
+  if (firstError !== undefined) return;
+  const text = error instanceof Error ? `${error.name}: ${error.message}` : String(error);
+  firstError = text.slice(0, 500);
+  if (wantsErrors) notify(APP_METHODS.scriptError, { error: firstError });
+}
+window.addEventListener('error', (event) => {
+  if (event.message?.startsWith('ResizeObserver loop')) return; // the browser's note about layout, not a mistake of the view
+  // A file built into the document carries its name (sourceURL). The document's own lines have moved, so they are not named.
+  const file = event.filename && event.filename !== location.href ? event.filename.split(/[?#]/)[0].split('/').pop() : '';
+  onScriptError(`${event.message?.replace(/^Uncaught /, '') || 'Script error'}${file ? ` (${file}:${event.lineno})` : ''}`);
+});
+window.addEventListener('unhandledrejection', (event) => onScriptError(event.reason));
 
 // ------------------------------------------------------------------ auto-height
 
@@ -83,6 +109,13 @@ function reportSize(): void {
   if (height === lastHeight) return;
   lastHeight = height;
   notify(APP_METHODS.sizeChanged, { width: document.documentElement.clientWidth, height });
+}
+
+/** The document's size with all it holds; the width only counts where the page can be scrolled sideways. */
+function contentSize(): { width: number; height: number } {
+  const root = document.documentElement;
+  const shut = [root, document.body].some((element) => element && /hidden|clip/.test(getComputedStyle(element).overflowX));
+  return { width: shut ? root.clientWidth : root.scrollWidth, height: root.scrollHeight };
 }
 
 // ------------------------------------------------------------------ tiny SVG charts
@@ -112,7 +145,7 @@ function drawChart(target: Element, spec: ChartSpec): void {
     const total = values.reduce((sum, row) => sum + row[0], 0) || 1;
     let angle = -Math.PI / 2;
     values.forEach((row, i) => {
-      const slice = (row[0] / total) * Math.PI * 2;
+      const slice = Math.min(row[0] / total, 0.9999) * Math.PI * 2; // an arc that ends where it began draws nothing
       const r = 60, cx = W / 2, cy = H / 2;
       const x1 = cx + r * Math.cos(angle), y1 = cy + r * Math.sin(angle);
       angle += slice;
@@ -185,19 +218,23 @@ const wf = {
     const result = await callTool(APP_TOOLS.record, options);
     return { fileId: String(result.fileId ?? ''), name: String(result.name ?? ''), mime: String(result.mime ?? ''), size: Number(result.size ?? 0) };
   },
-  /** A view in <data>/pages: one of the app's calls a page has (`rpc.methods` marks them with `page`); rejects with the app's message. */
+  /** A view in <data>/pages or a dashboard: one of the app's calls a page has (`rpc.methods` marks them with `page`); rejects with the app's message. */
   async rpc<T = unknown>(method: string, params?: Json): Promise<T> {
     return (await callTool(APP_TOOLS.rpc, { method, params: params ?? null })).result as T;
   },
-  /** A view in <data>/pages: `fn` hears one of the app's events. */
+  /** A dashboard: runs a method of its plugin's own code (autark.method); rejects with the reason, and the file and line where there is one. */
+  async call<T = unknown>(name: string, input?: Json): Promise<T> {
+    return (await callTool(APP_TOOLS.call, { name, input: input ?? null })).result as T;
+  },
+  /** A view in <data>/pages or a dashboard: `fn` hears one of the app's events. */
   async listen(event: string, fn: (data: unknown) => void): Promise<() => void> {
     const off = wf.on(`event/${event}`, fn);
     await callTool(APP_TOOLS.listen, { event });
     return off;
   },
   /**
-   * Opens a link through the host: in a view of <data>/pages a tab of the pane, in a chat's mini-tool after the person said Open.
-   * A view also opens the app's own addresses ('#/chat/<id>', '#/tasks/<id>') in the main window. Rejects with the host's reason;
+   * Opens a link through the host: in a view of <data>/pages a tab of the pane, in a dashboard a website, in a chat's mini-tool after the person said Open.
+   * A view and a dashboard also open the app's own addresses ('#/chat/<id>', '#/tasks/<id>') in the main window. Rejects with the host's reason;
    * a person who said no in a chat gives none, and that resolves.
    */
   async open(url: string): Promise<unknown> {
@@ -206,11 +243,11 @@ const wf = {
     if (reason) throw new Error(reason);
     return result;
   },
-  /** A view in <data>/pages: shows this chat in the main window. */
+  /** A view in <data>/pages or a dashboard: shows this chat in the main window. */
   openChat(id: string): Promise<unknown> {
     return wf.open(`#/chat/${encodeURIComponent(id)}`);
   },
-  /** A view in <data>/pages: shows this task in the main window. */
+  /** A view in <data>/pages or a dashboard: shows this task in the main window. */
   openTask(id: string): Promise<unknown> {
     return wf.open(`#/tasks/${encodeURIComponent(id)}`);
   },
@@ -255,6 +292,8 @@ async function start(): Promise<void> {
       appCapabilities: {},
     })) as AppInitializeResult | undefined;
     if (result?.hostContext) applyContext(result.hostContext);
+    wantsErrors = result?.hostCapabilities?.errors !== undefined;
+    if (wantsErrors && firstError !== undefined) notify(APP_METHODS.scriptError, { error: firstError });
   } catch (error) {
     console.warn('wf: host did not initialize', error);
   }

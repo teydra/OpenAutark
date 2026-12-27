@@ -48,6 +48,11 @@ test('an entry the app works with starts unselected, says so, and only its own b
   const list = catalogEntries([...secrets, appKey], [login, card], missing);
   const app = list.find((entry) => entry.id === 'sec_app')!;
   assert.match(entryLine(app), /Used by the app/);
+  const [own] = catalogEntries([{ id: 'gotcha-ag_1', label: 'GOTCHA key of Mia', kind: 'app-key', route: 'keys', createdAt: 1, usedByApp: true }], [], []);
+  assert.match(entryLine(own!), /Key kept by the app.*Used by the app/, 'an agent\'s own key, made by the app (24.12.2026)');
+  const [lost] = catalogEntries([{ id: 'gotcha-ag_1', label: 'GOTCHA key of Mia', kind: 'app-key', route: 'keys', createdAt: 1, usedByApp: true, unreadable: true }], [], []);
+  assert.match(entryLine(lost!), /Not readable here/);
+  assert.doesNotMatch(entryLine(lost!), /Re-enter/, 'nobody knows a value to enter');
   assert.ok(!selectedEntries(list, new Set()).some((entry) => entry.id === 'sec_app'), 'All leaves it out');
   assert.ok(!noneSelected(list).has('sec_app'), 'None does not touch it');
   assert.ok(selectedEntries(list, toggled(new Set(), 'sec_app')).some((entry) => entry.id === 'sec_app'), 'its own box selects it');

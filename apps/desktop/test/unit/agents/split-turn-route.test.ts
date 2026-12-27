@@ -5,6 +5,7 @@
 
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
+import { switchedFrom } from '../../../src/runtime/agents/route-line.ts';
 import { planSplit } from '../../../src/runtime/agents/split-turn.ts';
 import { recentActions } from '../../../src/runtime/context/recent-actions.ts';
 import type { Run, RunItem } from '../../../src/shared/model/runs.ts';
@@ -32,6 +33,13 @@ test('B-083: a part\'s temperature goes on its plan like a model.set request\'s;
   assert.equal(planSplit(services, request(0), mode)?.temperature, 0, 'zero is a temperature too');
   assert.equal('temperature' in (planSplit(services, request(), mode) ?? {}), false);
   assert.deepEqual([planSplit(services, request(), mode)?.on, planSplit(services, request(), mode)?.effort], ['claude:opus', 'high'], 'the origin\'s model and effort');
+});
+
+test('the main part\'s last turn is its own, however many turns a part had since', () => {
+  const own = { id: 'run_own', model: 'claude:opus', effort: 'high', status: 'done', startedAt: 1 };
+  const crowd = Array.from({ length: 400 }, (_, i) => ({ id: `run_${i}`, splitId: 'sp_1', model: 'claude:haiku', effort: 'low', status: 'done', startedAt: 2 + i }));
+  const runs = { list: (_agentId: string, limit: number) => [...crowd, own].slice(0, limit), listTopLevel: (_agentId: string, limit: number) => [own].slice(0, limit) };
+  assert.deepEqual(switchedFrom({ runs, log } as never, { agent: { id: 'ag_tom' } } as never), { modelId: 'claude:opus', effort: 'high', at: 1 });
 });
 
 test('split runs never feed another scope\'s recap', () => {

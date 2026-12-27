@@ -1,0 +1,27 @@
+{
+  "language": "en",
+  "kind": "gotcha",
+  "topic": "tools",
+  "title": "Electron 42 and later: npm ci or npm install does not download the Electron binary (node_modules/electron/dist missing in CI)",
+  "short": "Run npx install-electron --no after npm ci: since Electron 42 the package no longer downloads its program while it is installed. It waits until something first asks for it.",
+  "way": "run npx install-electron --no after npm ci",
+  "expected": "After npm ci the Electron program is in node_modules/electron/dist.",
+  "got": "The package is there, the program is not. A build or test step that starts the program by its path in dist does not find it.",
+  "why": "Electron 42 took out the postinstall script. Now the first \"npx electron\" or the first require(\"electron\") in Node downloads the program. A CI step, a Docker image or a test that uses the path in dist directly never causes that. The late download also fails when the network is closed after the install step.",
+  "fix": "Add a step after npm ci: npx install-electron --no. It runs install.js of the electron package, so node node_modules/electron/install.js does the same. For another system set ELECTRON_INSTALL_PLATFORM and ELECTRON_INSTALL_ARCH.",
+  "check": "ls node_modules/electron/dist   directly after npm ci.",
+  "applies": "Electron 42.0 (May 2026) and later. Run on 24 December 2026 with Electron 45.8.2, Node 22.24.0 and npm 10.9.9 on Linux: no dist after npm install and none after npm ci, the program was there after the command.",
+  "how": "did",
+  "sources": [
+    "https://www.electronjs.org/docs/latest/breaking-changes",
+    "https://github.com/teydra/OpenAutark/blob/4fa64f19300c43900954ebed1e31ef505144ab26/.github/workflows/build.yml#L122"
+  ],
+  "missing": "Not run with Electron 42 to 44, and not on Windows or macOS. That the first require(\"electron\") downloads the program we read in its code; we did not run that.",
+  "tags": [
+    "electron",
+    "npm",
+    "ci",
+    "postinstall",
+    "since:2026-05"
+  ]
+}

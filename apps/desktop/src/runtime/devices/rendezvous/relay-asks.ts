@@ -1,8 +1,8 @@
 // The requests of new devices ("My ID", joining) on the connection to the meeting server: `ask` goes to one device that `find` named,
 // then `say` runs both ways until an `end`. The server knows two devices and an id, the words are sealed (person/join/sealed.ts).
 // The numbers of the server (services/remote-relay/src/asks.ts): 2 typed requests per device, 64 words a side, 5 minutes.
-// Owns: which exchange an id belongs to, and that all of them end with the connection. Never: opens a word, or counts what a
-// stranger may do (person/join/desk.ts does: a server that was broken into does not keep its own numbers).
+// Owns: which exchange an id belongs to, and that all of them end with the connection. Never: opens a word, or
+// decides how many requests are held (person/join/desk.ts does, with counts of its own).
 
 import { Talk } from './talk.ts';
 import type { Knock } from './relay-shapes.ts';
@@ -14,7 +14,7 @@ const CODE = /^[a-z_]{1,20}$/;
 const FINGERPRINT = /^[0-9a-f]{64}$/;
 const MAX_ID = 64;
 const MAX_WORD = 15_000;
-/** Far more than an honest server ever has open for one device (2 typed requests, some scanned ones, 8 of its own). */
+/** Far more than the server ever has open for one device (2 typed requests, some scanned ones, 8 of its own). */
 const MOST = 32;
 
 const idOf = (value: unknown): string | number | undefined =>

@@ -164,6 +164,11 @@ test('activity and turn ends share the provider cadence; Codex reads even withou
   h.db.close();
 });
 
+test('usage.list keeps its order, so a plan keeps its number; the router\'s order travels as rank', () => {
+  const list = [plan('acc_late', 'claude', { limits: reading(T0, 30, T0 + 5 * DAY) }), plan('acc_soon', 'claude', { limits: reading(T0, 30, T0 + DAY) })];
+  assert.deepEqual(usageSummaries(list, T0 + MIN).map((one) => [one.accountId, one.rank]), [['acc_late', 1], ['acc_soon', 0]]);
+});
+
 test('stale: old readings and passed resets are flagged; signed-out plans stay off the rail', async () => {
   const limits = reading(T0);
   assert.equal(isStale(limits, T0 + 2 * MIN), false);

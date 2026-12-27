@@ -42,15 +42,14 @@ public final class BubbleFoldTest {
         check(!TodoPlace.overBin(540, 2110, 540, 2110, null, 135), "no target, no drop");
     }
 
-    /** The panel's outer edge on the x's side is the dot's outer edge, wherever the dot is and the panel has room. */
+    /** The panel's mark lies over the dot's middle wherever the dot is: nothing jumps sideways when it opens. */
     private static void corner() {
-        int dot = 120, width = 700, screen = 1080;
-        for (int x = 0; x <= screen - dot; x += 10) {
-            boolean left = TodoPlace.left(x, dot, screen);
-            int at = TodoPlace.panel(x, 300, dot, width, 400, screen, 2400)[0];
-            boolean room = left ? x + width <= screen : x + dot - width >= 0;
-            if (room) check(left ? at == x : at + width == x + dot, "the x's corner is not the dot's at " + x);
-            else check(at == (left ? screen - width : 0), "without room the panel stays whole on the screen at " + x);
+        int dot = 120, width = 700, screen = 1080, inset = 72;
+        for (int x = inset - dot / 2; x <= screen - inset - dot / 2; x += 10) {
+            int[] at = TodoPlace.openSide(x, dot, width, 0, inset, screen);
+            int mark = at[2] == 1 ? at[0] + inset : at[0] + at[1] - inset;
+            check(mark == x + dot / 2, "the mark is not over the dot at " + x);
+            check(at[0] >= 0 && at[0] + at[1] <= screen, "the panel stays whole on the screen at " + x);
         }
     }
 
@@ -64,8 +63,9 @@ public final class BubbleFoldTest {
 
         // the x: the side is taken from the dot's place, before the panel moves there
         String show = part(button, "private void show(Look next) {", "private void closeAt(");
-        check(show.contains("if (opening) closeAt(TodoPlace.left(params.x, dp(DOT_DP), screen[0]));")
-                && show.indexOf("closeAt(") < show.indexOf("TodoPlace.panel(params.x"), "the x goes to the dot's side when the panel opens");
+        check(show.contains("closeAt(side[2] == 1);") && show.indexOf("TodoPlace.openSide(params.x - room[0]") < show.indexOf("closeAt(")
+                && show.indexOf("closeAt(") < show.indexOf("TodoPlace.openTop(params.y - room[1]") && show.contains("headAt(top[1] == 1, top[1] == 0 && top[0] - agentFloor() < dp(QUICK_ROOM_DP));"),
+                "the mark goes to the dot's side and height when the panel opens");
         String corner = part(button, "private void closeAt(boolean left) {", "private View surface()");
         check(corner.contains("head.removeView(closeIcon);\n        head.addView(closeIcon, left ? 0 : head.getChildCount());"), "first or last in the head");
         check(!button.contains("callLine"), "no line under Call (Stanislaus, 20.12.2026: no explaining texts)");
@@ -129,10 +129,43 @@ public final class BubbleFoldTest {
         check(part(typing, "private void release() {", "gone.ended();").contains("content.animate().cancel();\n        content.removeAllViews();"), "a window that goes ends its animation");
     }
 
+    /** A dictation records on behind the folded bubble (26.12.2026, Stanislaus). */
+    private static void dictationLivesOn() throws Exception {
+        String button = source("TodoButton");
+        String collapse = part(button, "private void collapse() {", "\n    }");
+        check(collapse.contains("if ((talk != null || dictation != null && dictation == wakeWords) && (guarded() || dictation == null || !dictation.wentOn())) finishDictation();") && collapse.split("finishDictation", -1).length == 2
+                && !collapse.contains("dropDictation"), "folding or a tap beside ends only a take \"Hey Autark\" began and that heard nothing more");
+        String dictation = source("Dictation");
+        check(dictation.contains("boolean wentOn() { return sure() && (followed || check.after(held.words(), firstSaid)")
+                && dictation.contains("if (counted > after) followed = true;") && dictation.contains("after = hit + mic.late() + SpokenAudio.samples(VoiceEar.HUM_MS);"),
+                "only a confirmed take with a voice or words behind \"Hey Autark\" goes on");
+        check(part(button, "private void renderTake() {", "\n    }").contains("root.post(this::dodgeAgent);"), "an idle dot steps out from under the AI's bubble again");
+        // the fresh review (32.1.3): what a take behind the fold may not do
+        check(button.contains("boolean mayUseField = words() != null && current && ("), "a spoken send never waits for a field the fold took away");
+        check(part(button, "private void pick(Picker picker) {", "private BubblePick.Done pickResult()").contains("if (talk != null || dictation != null && dictation == wakeWords) finishDictation();"), "a picker ends the words' take: nothing leaves without the file");
+        check(button.contains("if (request.hold && look != Look.PANEL && !dark) Toast.makeText(") && collapse.contains("ranOn = dictation; wakeFrom = Look.PANEL;")
+                && button.contains("boolean spokenTurn = take == wakeWords && take != ranOn;"), "behind the fold nothing waits or ends without a word");
+        check(part(button, "private void show(Look next) {", "\n    }").contains("renderTake();")
+                && part(button, "private void keepAwake() {", "\n    }").contains("renderTake();"), "the dot follows every look and every take");
+        String mark = part(button, "private void renderTake() {", "\n    }");
+        check(mark.contains("R.drawable.ic_todo_mic") && mark.contains("RED") && mark.contains("\"Autark to-do, recording\"")
+                && mark.contains("tabBar.getBackground()"), "a recording take shows on the dot and on the edge tab");
+        check(part(button, "private void dropHold() {", "\n    }").contains("takeShown == 0"), "a hold that is dropped leaves a take's ring");
+        check(part(button, "private final BroadcastReceiver lockChanged", "private final SharedPreferences.OnSharedPreferenceChangeListener lockChoice")
+                .contains("if (off && talk == null && (look != Look.PANEL || activity != null)) { if (sendAfter == null) leaveCallTake(); finishDictation(); }"), "the screen going off ends a folded take, its words kept");
+        check(part(button, "void microphone() {", "\n    }").contains("if (talk == null) { if (sendAfter == null) leaveCallTake(); finishDictation(); }")
+                && part(button, "private void collapse() {", "\n    }").contains("if (sendAfter == null) leaveCallTake();"), "Autark's page takes the microphone over, and no call is made from half a take");
+        check(part(button, "private void open() {", "\n    }").contains("if (busy && dictation != null && !transcribing) { finishDictation(); return; }"), "behind a file picker the dot still stops the take");
+        check(mark.contains("wakeHushed") && part(button, "public void onRecordingConfigChanged", "\n        }").contains("renderTake();"), "a take another app silences does not look like it hears");
+        check(part(button, "void dodgeAgent() {", "\n    }").contains("TodoPlace.HIDDEN && takeShown == 0"), "a recording dot never hides");
+        check(button.contains("\"Dictation ended \u2013 your words are kept in the bubble.\""), "a take that ends out of sight says so");
+    }
+
     public static void main(String[] args) throws Exception {
         home();
         corner();
         wiring();
+        dictationLivesOn();
         System.out.println(assertions + " bubble fold assertions passed.");
     }
 }

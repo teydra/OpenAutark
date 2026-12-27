@@ -27,6 +27,7 @@ import { noteInjectedInput } from './injected.ts';
 import { HUMAN_IDLE_SECONDS, humanActive, humanActiveAfterScroll, isPresenceRefusal, judgePresence, type Presence } from './presence.ts';
 import type { ComputerCaller, PointerLease } from './lease.ts';
 import type { WindowMemory } from './window-memory.ts';
+import type { OwnWindows, StepCheck } from './own-windows.ts';
 import type { ScreenPointers } from './screen-pointers.ts';
 import { clickPath, dragPath, movePath, wheelPath, type Button, type PlannedPath } from './motion.ts';
 
@@ -36,6 +37,7 @@ export interface PointerInputDeps {
   activity: ComputerActivity;
   lease: PointerLease;
   windows: WindowMemory;
+  own: OwnWindows;
   pointers: ScreenPointers;
   now: () => number;
   canControl: () => boolean;
@@ -44,7 +46,7 @@ export interface PointerInputDeps {
   pace?: () => number | undefined;
 }
 
-export interface StepOptions { caller?: ComputerCaller; motion?: MotionStyle; signal?: AbortSignal }
+export interface StepOptions { caller?: ComputerCaller; motion?: MotionStyle; signal?: AbortSignal; asked?: boolean }
 /** Where a pointer step ended, the window it hit (when the helper says) and the note about another agent there. */
 export interface PointerResult extends Point { window?: number; shared?: string }
 
@@ -90,8 +92,9 @@ export class PointerInput {
     const style = motionStyle(options.motion);
     const button = options.button ?? 'left';
     const count = Math.min(3, Math.max(1, Math.round(options.count ?? 1)));
-    if (style === 'instant') return this.oneShot('click', { ...point, button, count }, point, 'click', options);
-    return this.travel((from) => clickPath(from, point, style, { button, count, targetSize: options.targetSize, pace: this.pace() }), point, 'click', options);
+    const check = this.deps.own.clicking(options.caller, point, button, options.asked);
+    if (style === 'instant') return this.oneShot('click', { ...point, button, count }, point, 'click', options, check);
+    return this.travel((from) => clickPath(from, point, style, { button, count, targetSize: options.targetSize, pace: this.pace() }), point, 'click', options, check);
   }
 
   async move(point: Point, options: StepOptions): Promise<PointerResult> {
@@ -105,7 +108,7 @@ export class PointerInput {
     await this.gate(options);
     const pointer = style === 'instant' ? undefined : await this.cursor();
     const planned = dragPath(pointer, from, to, style, { button: options.button, durationMs: options.durationMs, pace: this.pace() });
-    return this.finish(planned, to, 'drag', options);
+    return this.finish(planned, to, 'drag', options, () => undefined); // a drop can open a window
   }
 
   async scroll(point: Point | undefined, dx: number, dy: number, options: StepOptions): Promise<PointerResult | undefined> {
@@ -120,12 +123,12 @@ export class PointerInput {
 
   async type(text: string, options: StepOptions): Promise<void> {
     await this.gate(options);
-    await this.send('type', { text }, options, text.length * TYPE_MS_PER_CHAR);
+    await this.send('type', { text }, options, text.length * TYPE_MS_PER_CHAR, this.deps.own.typing(options.caller));
   }
 
   async key(vks: number[], repeat: number, options: StepOptions): Promise<void> {
     await this.gate(options);
-    await this.send('key', { vks, repeat }, options);
+    await this.send('key', { vks, repeat }, options, undefined, this.deps.own.keys(options.caller, vks, repeat, options.asked));
   }
 
   /** The gate of a pointer element step (computer.act click/focus): the lease, then the person (quiet-actions.ts swaps on either refusal). */
@@ -232,29 +235,30 @@ export class PointerInput {
   }
 
   /** The old one-request ops for 'instant' (and the wheel where the pointer is). */
-  private async oneShot(op: HelperOp, args: Record<string, unknown>, at: Point | undefined, action: PointerAction, options: StepOptions): Promise<PointerResult> {
+  private async oneShot(op: HelperOp, args: Record<string, unknown>, at: Point | undefined, action: PointerAction, options: StepOptions, check?: StepCheck): Promise<PointerResult> {
     await this.gate(options);
-    const answer = await this.send<StepAnswer>(op, args, options);
+    const answer = await this.send<StepAnswer>(op, args, options, undefined, check);
     return this.after(at, action, options.caller, undefined, answer);
   }
 
   /** Reads the pointer, plans the path from there, replays it in one request. */
-  private async travel(plan: (from: Point | undefined) => PlannedPath, to: Point, action: PointerAction, options: StepOptions): Promise<PointerResult> {
+  private async travel(plan: (from: Point | undefined) => PlannedPath, to: Point, action: PointerAction, options: StepOptions, check?: StepCheck): Promise<PointerResult> {
     await this.gate(options);
-    return this.finish(plan(await this.cursor()), to, action, options);
+    return this.finish(plan(await this.cursor()), to, action, options, check);
   }
 
-  private async finish(planned: PlannedPath, to: Point, action: PointerAction, options: StepOptions): Promise<PointerResult> {
+  private async finish(planned: PlannedPath, to: Point, action: PointerAction, options: StepOptions, check?: StepCheck): Promise<PointerResult> {
     this.deps.pointers.agent(options.caller, to, action, planned.path); // before the move: the drawn AI cursor travels with the pointer
-    const answer = await this.send<StepAnswer>('path', { ...planned.args }, options, planned.ms);
+    const answer = await this.send<StepAnswer>('path', { ...planned.args }, options, planned.ms, check);
     return this.after(to, action, options.caller, planned.path, answer, true);
   }
 
-  /** One helper request under the lease (`inputMs`: the planned input's own length); the person moving the mouse mid-path is their priority. */
-  private async send<T>(op: HelperOp, args: Record<string, unknown>, options: StepOptions, inputMs?: number): Promise<T> {
+  /** One helper request under the lease (`inputMs`: the planned input's own length); the person moving the mouse mid-path is their priority. `check`: the step can open or close a window (own-windows.ts). */
+  private async send<T>(op: HelperOp, args: Record<string, unknown>, options: StepOptions, inputMs?: number, check?: StepCheck): Promise<T> {
     const end = this.deps.lease.begin(options.caller);
+    const call = () => this.deps.helper().call<T>(op, args, { signal: options.signal, inputMs });
     try {
-      return await this.deps.helper().call<T>(op, args, { signal: options.signal, inputMs });
+      return await (check ? this.deps.own.step(options.caller, call, check) : this.deps.own.passing(options.caller, call));
     } catch (error) {
       throw this.humanRefusal(error);
     } finally {
@@ -270,6 +274,7 @@ export class PointerInput {
     if (at && !reported) this.deps.pointers.agent(caller, at, action, path);
     this.deps.lease.noteWindow(caller, window);
     const shared = this.deps.windows.use(caller, window);
+    if (action !== 'move') this.deps.own.worked(caller, window);
     return { x: at?.x ?? 0, y: at?.y ?? 0, ...(window ? { window } : {}), ...(shared ? { shared } : {}) };
   }
 }

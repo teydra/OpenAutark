@@ -34,12 +34,16 @@
    "minApp": "0.3.76-beta.8"
   },
   "prompts/onboarding.md": {
-   "v": 18,
-   "sha256": "69435cb8ab3c70fdc6bbf76be0f245980cef232a423ef14bf9ba148b5ad9e32f",
-   "minApp": "0.3.76-beta.9",
+   "v": 22,
+   "sha256": "06bfd9f9964885d0d3e6f998843a6fa76c93d88ffb92b60491967ee624fb8fd5",
+   "minApp": "0.3.76-beta.11",
    "uses": [
+    "app.status",
+    "call.ring",
+    "knowledge.open",
     "settings.change",
     "{{brief}}",
+    "{{call}}",
     "{{cards}}",
     "{{company}}",
     "{{devices}}",
@@ -93,8 +97,8 @@
    ]
   },
   "prompts/work-thinking.md": {
-   "v": 1,
-   "sha256": "adea4897fccbfb35d220c491ff344e5e9a40ce93b3b68065471aca1e23b7cbd6",
+   "v": 5,
+   "sha256": "f9e548eebfdd59ee885d6040ea192dea9f21169f4eab22321caaabda0ae10ca6",
    "minApp": "0.3.69"
   },
   "prompts/work-undo.md": {
@@ -256,9 +260,9 @@
    ]
   },
   "skills/autark/SKILL.md": {
-   "v": 2,
-   "sha256": "1ee2ea28850c6561a32dadbb17af6c66058bb507ee9779041970b06cf9195f87",
-   "minApp": "0.3.75",
+   "v": 5,
+   "sha256": "73a0017430092f6a6d4c0a3440d8f315019c7cdbe0d4d7d4bf09d8299beeba3f",
+   "minApp": "0.3.76-beta.10",
    "uses": [
     "app.status",
     "devices.list",
@@ -268,9 +272,9 @@
    ]
   },
   "skills/autark/building-on-autark.md": {
-   "v": 3,
-   "sha256": "27adacc62d20478203278fdfdd4c9d0f26e8fdbfa9bd1bcd8d9d4df79b7f18a1",
-   "minApp": "0.3.76-beta.9",
+   "v": 5,
+   "sha256": "bad0e747b78d52f7f761644396e38606fac72d1b9c41a681a45f978543ef7723",
+   "minApp": "0.3.76-beta.10",
    "uses": [
     "agents.create",
     "agents.list",
@@ -308,8 +312,8 @@
    ]
   },
   "skills/autark/guide.md": {
-   "v": 10,
-   "sha256": "d0e1b0942364dc5b9b90563c7e727b76f1a56ff0a313d9bc42ae8a4240d8b90e",
+   "v": 12,
+   "sha256": "cd9ec71de5c342bb7557861508ee12bea3a0f00205a88552a7a93911da1c4ca6",
    "minApp": "0.3.76",
    "uses": [
     "agents.archive",
@@ -345,9 +349,9 @@
    ]
   },
   "skills/autark/look.md": {
-   "v": 2,
-   "sha256": "a91152df7747af8631024a4e8582614df768c70dcdf30e281dda078a39b09992",
-   "minApp": "0.3.75",
+   "v": 3,
+   "sha256": "c9486fca0b99be25725eba37d58352ce3cbdc094a970af6d2de7d72e9557b56c",
+   "minApp": "0.3.76-beta.10",
    "uses": [
     "ui.help"
    ]
@@ -370,6 +374,31 @@
     "settings.change"
    ]
   },
+  "skills/autark/plugins-store.md": {
+   "v": 6,
+   "sha256": "e30b74970f27a174eb4b9ca0fac0ae64fc70eedd5faa1b0913a8362a37477ac7",
+   "minApp": "0.3.76-beta.11",
+   "uses": [
+    "plugins.find",
+    "plugins.install"
+   ]
+  },
+  "skills/autark/plugins.md": {
+   "v": 14,
+   "sha256": "88977e8bb2eeab172fd17835940b628e6a6dd40d8d538b4dc3f104674532045f",
+   "minApp": "0.3.76-beta.10",
+   "uses": [
+    "agents.list",
+    "agents.update",
+    "calendar.list",
+    "files.read",
+    "models.list",
+    "people.list",
+    "spaces.list",
+    "tasks.list",
+    "tools.call"
+   ]
+  },
   "skills/autark/settings.md": {
    "v": 6,
    "sha256": "650e5fe29d6829b1ca45f3a8e2e66d7cccb48fd840f90377b1a239589906e3c2",
@@ -388,8 +417,8 @@
    "minApp": "0.3.75"
   },
   "skills/briefing/SKILL.md": {
-   "v": 4,
-   "sha256": "307e79960f719d527095f49dc1fdf73ab31b9f4b324d03512385bac0fa3d7ad3",
+   "v": 5,
+   "sha256": "3795fc0b3458a3df4001b806987ef5446454fd953eec30b7f4d455eabe2d7bb4",
    "minApp": "0.3.75",
    "uses": [
     "skills.save"
@@ -856,9 +885,9 @@
    ]
   },
   "skills/splitting/SKILL.md": {
-   "v": 9,
-   "sha256": "d87636c23577406f2e2a225b7bde20aaf31834eb349b762781c278845a65ae95",
-   "minApp": "0.3.75",
+   "v": 13,
+   "sha256": "73bd5349f7d0927814bcab941e6349722467a6bca8181e854a47eeea9383908b",
+   "minApp": "0.3.76",
    "uses": [
     "agents.split",
     "agents.split_merge",
@@ -885,6 +914,10 @@
     "agents.create",
     "chat.update"
    ]
+  },
+  "skills/splitting/many-alike.md": {
+   "v": 1,
+   "sha256": "7c2a394f648e1707f037e73c054e0160f0f48bf46f883d05225616b2d6f983a2"
   },
   "skills/tasks/SKILL.md": {
    "v": 3,
@@ -954,9 +987,9 @@
    ]
   },
   "skills/team/duplicate.md": {
-   "v": 1,
-   "sha256": "9161699bcdc5d75a1ae46f37606a5e48203cac2de5448999b47fb8540edcfe56",
-   "minApp": "0.3.75",
+   "v": 3,
+   "sha256": "b78c499fe9bf1259a88a43ef88f651606c18a4ef57122bf40726cf61d90f96c3",
+   "minApp": "0.3.76-beta.11",
    "uses": [
     "agents.create",
     "agents.list",
@@ -980,9 +1013,9 @@
    ]
   },
   "skills/team/import.md": {
-   "v": 1,
-   "sha256": "701ad168260f968e6fd3b305e7176498fe4ecfdfca6115c062a17a32479538bb",
-   "minApp": "0.3.75",
+   "v": 3,
+   "sha256": "75a9f0a7e56348b268a3b63422622e08932fb27c85f77b3971a340f6eed61535",
+   "minApp": "0.3.76-beta.11",
    "uses": [
     "agents.create",
     "files.read",
@@ -1053,6 +1086,185 @@
    "v": 4,
    "sha256": "ccbf30837856bda11b3deb762e89315536691a94103bf74cafd157d831bc5fb3",
    "minApp": "0.3.75"
+  },
+  "skills/tour/SKILL.md": {
+   "v": 2,
+   "sha256": "5c1632368eded4dd89d1a5949be38f40d1a6bad9745a180a2c2c6830ff399282",
+   "minApp": "0.3.76-beta.11",
+   "uses": [
+    "app.status",
+    "call.ring",
+    "call.show",
+    "knowledge.open",
+    "memory.write",
+    "tools.find"
+   ]
+  },
+  "skills/tour/apps.md": {
+   "v": 5,
+   "sha256": "08d384a6e852431386fa04809832764202d61f64870caa4b0c0bfd045b24b5b9",
+   "minApp": "0.3.76-beta.11",
+   "uses": [
+    "app.status",
+    "apps.catalog",
+    "apps.copy_from",
+    "apps.reconnect",
+    "models.ask",
+    "plugins.find",
+    "plugins.install",
+    "tools.find",
+    "web.fetch"
+   ]
+  },
+  "skills/tour/calls.md": {
+   "v": 3,
+   "sha256": "867a5ae20de6c870187377fc4152a975d3459751c475a115e6e85931c6fa7be0",
+   "minApp": "0.3.76-beta.11",
+   "uses": [
+    "agents.update",
+    "agents.voices",
+    "app.status",
+    "call.invite",
+    "call.leave",
+    "call.look",
+    "call.phone",
+    "call.ring",
+    "call.say",
+    "call.show",
+    "media.speak"
+   ]
+  },
+  "skills/tour/devices.md": {
+   "v": 2,
+   "sha256": "4f23c971444e9b89a5bbd58a30478b240967d12afc7ec1e6dceebd069eedc89e",
+   "minApp": "0.3.76-beta.11",
+   "uses": [
+    "cloud.job",
+    "cloud.run",
+    "companies.list",
+    "devices.connect",
+    "devices.invite",
+    "devices.list",
+    "devices.remove",
+    "files.send",
+    "folders.end",
+    "folders.list",
+    "folders.settle",
+    "folders.sync",
+    "people.list"
+   ]
+  },
+  "skills/tour/meetings.md": {
+   "v": 5,
+   "sha256": "e57aaecfaf4ed31ad77b423d67c0f3383c37a5708592b43226753b6a23850e08",
+   "minApp": "0.3.76-beta.11",
+   "uses": [
+    "call.invite",
+    "call.leave",
+    "call.look",
+    "call.outside",
+    "call.say",
+    "call.show",
+    "ui.help"
+   ]
+  },
+  "skills/tour/pc.md": {
+   "v": 4,
+   "sha256": "5c390a6050eee0bdfdc02d2923c6d98793b73b1ef8b249955f187ddace4c91a3",
+   "minApp": "0.3.76-beta.11",
+   "uses": [
+    "browser.act",
+    "browser.open",
+    "browser.save_secret",
+    "browser.save_totp",
+    "browser.show",
+    "computer.act",
+    "computer.record_input",
+    "computer.screenshot",
+    "computer.sign_in_after_restart",
+    "computer.windows",
+    "files.edit",
+    "files.read",
+    "files.search",
+    "files.undo",
+    "files.write",
+    "media.image",
+    "media.music",
+    "media.segments",
+    "media.sound",
+    "media.speak",
+    "media.video",
+    "media.view",
+    "memory.write",
+    "secrets.generate",
+    "secrets.import",
+    "shell.exec",
+    "tools.find"
+   ]
+  },
+  "skills/tour/phone.md": {
+   "v": 4,
+   "sha256": "59a21082c889708a8ed7a8f805da21662338db6bc4bfd0199d634de62afc638b",
+   "minApp": "0.3.76-beta.11",
+   "uses": [
+    "devices.list",
+    "devices.remove",
+    "phone.act",
+    "phone.code",
+    "phone.connect",
+    "phone.files",
+    "phone.notification_action",
+    "phone.notifications",
+    "phone.open",
+    "phone.pair",
+    "phone.push_media",
+    "phone.record_input",
+    "phone.script",
+    "phone.shortcuts",
+    "phone.status",
+    "phone.ui_tree"
+   ]
+  },
+  "skills/tour/safety.md": {
+   "v": 2,
+   "sha256": "087e17820eeaeb39540f71e8840da366416eb45faf9c729e193d121f03f3324f",
+   "minApp": "0.3.76-beta.11",
+   "uses": [
+    "feedback.report",
+    "files.edit",
+    "files.undo",
+    "files.write",
+    "phone.act",
+    "phone.record_input",
+    "secrets.list",
+    "spend.note"
+   ]
+  },
+  "skills/tour/work.md": {
+   "v": 2,
+   "sha256": "f01d0a31924acb6d09831183d7ca29e1b919e018e5e803de1b217261cd17895e",
+   "minApp": "0.3.76-beta.11",
+   "uses": [
+    "agents.archive",
+    "agents.create",
+    "agents.split",
+    "agents.templates",
+    "calendar.connect",
+    "calendar.list",
+    "calendar.save",
+    "chat.open",
+    "knowledge.find",
+    "library.publish",
+    "memory.forget",
+    "memory.write",
+    "skills.install",
+    "skills.save",
+    "spaces.list",
+    "spaces.save",
+    "tasks.list",
+    "tasks.save",
+    "ui.help"
+   ]
   },
   "skills/web-dev-workflow/SKILL.md": {
    "v": 5,

@@ -5,6 +5,7 @@ import { computed } from '@preact/signals';
 import { useEffect } from 'preact/hooks';
 import { createPortal } from 'preact/compat';
 import type { CallLiveState } from '../../shared/model/call-live.ts';
+import { isMeeting } from '../../shared/model/meeting.ts';
 import { addBackLayer } from '../lib/back-layers.ts';
 import { conversationMap, isMobile, shownConversationId } from '../lib/store.ts';
 import { isRoom, openMeeting } from '../meeting/open-meeting.ts';
@@ -112,7 +113,7 @@ function CallPill(props: { state: CallLiveState }) {
   const muted = callMuted.value;
   const chat = conversationMap.value.get(props.state.conversationId);
   const shown = callShare.value?.conversationId === props.state.conversationId ? callShare.value.kind : undefined;
-  const meeting = !!chat?.settings.room;
+  const meeting = !!chat && isMeeting(chat.settings);
   const open = () => {
     if (meeting) openMeeting(props.state.conversationId);
     else inCallOpen.value = props.state.callId;
@@ -122,7 +123,7 @@ function CallPill(props: { state: CallLiveState }) {
       <span class="call-pill-dot" aria-hidden="true" />
       <span class="tabular">{pillLine(props.state, now)}</span>
       {shown && <span class="call-pill-share" title={`Sharing your ${shown}`}><Icon name={shown === 'screen' ? 'monitor' : 'camera'} size={12} /></span>}
-      {chat?.settings.room && !!chat.unread && <span>{chat.unread} unread</span>}
+      {meeting && !!chat?.unread && <span>{chat.unread} unread</span>}
     </button>
     <button type="button" class="icon-button" aria-label={muted ? 'Unmute' : 'Mute'} aria-pressed={muted} onClick={() => setCallMuted(!muted)}><Icon name="microphone" size={18} /></button>
     <button type="button" class="icon-button" aria-label={meeting ? 'Leave meeting' : 'End call'} onClick={() => hangUp(props.state.conversationId, props.state.callId)}><Icon name="phone-disconnect" size={18} /></button></div>

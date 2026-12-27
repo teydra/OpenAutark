@@ -4,6 +4,9 @@
 
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
+import { mkdtempSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import path from 'node:path';
 import type { ConversationSummary } from '../../../src/shared/model/chat.ts';
 import type { LeanCall } from '../../../src/runtime/engines/lean-codex.ts';
 import { closes, CLOSING_SYSTEM, closingInput, closingModel, closingOf, tailOf, type AskClosing, type ClosingAsk, type ClosingOrder } from '../../../src/runtime/calls/spoken-closing.ts';
@@ -236,6 +239,34 @@ test('only an unchanged visible draft takes a send command on its own, without r
   }
   const input = { words: 'Use the flag -- Send it.', closingOnly: true, final: true };
   assert.deepEqual(await said(input, hears('send', 'Send it.')), { kind: 'send', closing: true, text: 'Use the flag --' });
+});
+
+test('an order to the tasks with nothing to send makes no task of its own words', async () => {
+  for (const words of ['Send to task.', 'Send it to my tasks', 'Schick das an die Tasks.']) {
+    for (const final of [true, false]) {
+      assert.deepEqual(await said({ words, final }, deaf, says('task')), final ? { kind: 'request', text: words } : { kind: 'more' }, words);
+      assert.equal(read.length, 0, words);
+    }
+  }
+});
+
+test('without a ChatGPT plan the order is read by a strong model, not by the cheapest, whose answer would be thrown away', async (t) => {
+  const temp = mkdtempSync(path.join(tmpdir(), 'closing-'));
+  t.after(() => rmSync(temp, { recursive: true, force: true }));
+  const models = [{ id: 'tiny', model: 'tiny', tier: 'small' }, { id: 'mid', model: 'mid', tier: 'mid' }, { id: 'best', model: 'best', tier: 'strong' }];
+  const account = { id: 'a', provider: 'anthropic', auth: 'cli', enabled: true, state: 'ok' };
+  const ran: string[] = [];
+  const s = {
+    clock: { now: () => NOW }, log: { warn: () => {} }, decisions: { available: () => true }, paths: { temp },
+    accounts: { candidates: () => [], get: () => account, list: () => [account], updateLimits: () => {} },
+    catalog: { get: (id: string) => models.find((each) => each.id === id), list: () => models },
+    settings: { get: () => ({ routing: { allowPaidFallback: false } }) },
+    // as routing/router.ts for this runtime's own questions: the cheapest model that may be asked
+    router: { route: async ({ exclude }: { exclude?: string[] }) => ({ accountId: 'a', modelId: models.find((each) => !exclude?.includes(each.id))!.id, engine: 'claude', effort: 'low' }) },
+    engines: { get: () => ({ run: async ({ model }: { model: string }) => { ran.push(model); return { stop: 'done', text: JSON.stringify({ words: 'Send it.', order: 'send', to: '', sure: 0.97 }) }; } }) },
+  } as never;
+  assert.deepEqual(await closingModel(s)({ words: `${TEXT} Send it.`, chats: [], by: NOW + 9_000 }), { order: 'send', words: 'Send it.', sure: 0.97 });
+  assert.deepEqual(ran, ['best']);
 });
 
 test('the smartest model of the plan is asked; a small model cannot confirm a closing order', async () => {

@@ -25,6 +25,8 @@ export interface Recording {
   failed: number;
   /** Bytes of sound, and when the last of it came. */
   bytes: number; lastAt: number;
+  /** Last piece written (0: older page, no numbers). In memory only: a restart finishes a recording, never resumes it. */
+  piece?: number;
   writes: Promise<void>; hearing: Promise<void>; idle?: unknown; lostInARow: number;
   /** The turns a model that hears is hearing once more just now, and how many in a row it could not (better). */
   again: Set<Promise<void>>; missedInARow: number;

@@ -93,6 +93,112 @@
       "sig": "Ezif594PiAdZOYs6VCYuz3sCuvcTPdnSjXiz87VZ8xZRK__tTOcyyI9sSTFqQvQdokHUFWIopjQsdZ3utPPVBA"
     }
   },
+  "leave": {
+    "text": "wf-left-v1|per_ana0000000|0EqyMnQrtKs6E2i9RhXk5tAiSrcaAWuvhSCjMsl3hzc|1790000000000|oJql9HpnWYAv-VX43C0qFKXJnSO-l_hkEn_5ODRVpPA",
+    "value": {
+      "user": "per_ana0000000",
+      "keys": [
+        "0EqyMnQrtKs6E2i9RhXk5tAiSrcaAWuvhSCjMsl3hzc"
+      ],
+      "at": 1790000000000,
+      "by": "oJql9HpnWYAv-VX43C0qFKXJnSO-l_hkEn_5ODRVpPA",
+      "sig": "jS-VkGlwEJUjaCaWIGCFweXqhJhzTNQjtjwoCDD_HgDrINTDS-UFSWKT-MGO8ox0rHqZ7GXTEf7CG4av80wgAQ"
+    }
+  },
+  "odd": {
+    "certs": [
+      {
+        "why": "a key with a small part that falls out: every library takes it",
+        "value": {
+          "company": "JSfI-5-7Wc0EqKbYJs0jqUBErm9NRAU4xEJUX_9FOPg",
+          "device": 3,
+          "user": 2,
+          "key": "0EqyMnQrtKs6E2i9RhXk5tAiSrcaAWuvhSCjMsl3hzc",
+          "sig": "LxEyymGrON_wDy_qMijyTGxx1YCFuA5H4ZUVyyfo0EfiaeMbDwU_FNYqcIchu9NXkmXqny0jbGmmtuO-SyXdDA"
+        }
+      },
+      {
+        "why": "a point with a small part added: a library that multiplies by 8 takes it",
+        "value": {
+          "company": "rNzISU1Fj0SnqqwdaoTsYk2u6IQ22yribme6ZFoQYig",
+          "device": 3,
+          "user": 2,
+          "key": "0EqyMnQrtKs6E2i9RhXk5tAiSrcaAWuvhSCjMsl3hzc",
+          "sig": "FrmB0LiM3zq5-ocZCCL-SQW0de_aOux8NKv6ksGTIPRTjjaXoZgYyvjphjC82zGpkmcC5PSZy50hg9JWmGcODA"
+        }
+      },
+      {
+        "why": "a signature that begins with a point of small order",
+        "value": {
+          "company": "rNzISU1Fj0SnqqwdaoTsYk2u6IQ22yribme6ZFoQYig",
+          "device": 3,
+          "user": 2,
+          "key": "0EqyMnQrtKs6E2i9RhXk5tAiSrcaAWuvhSCjMsl3hzc",
+          "sig": "AQAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAACzXDmTID9bMd0lI7Rc_ol81kWDC2-obXRYRBENxnW-CQ"
+        }
+      },
+      {
+        "why": "the group order added to the second half",
+        "value": {
+          "company": "rNzISU1Fj0SnqqwdaoTsYk2u6IQ22yribme6ZFoQYig",
+          "device": 3,
+          "user": 2,
+          "key": "0EqyMnQrtKs6E2i9RhXk5tAiSrcaAWuvhSCjMsl3hzc",
+          "sig": "QmI8BnHjI_eUKv2jQaeJxQFiyym8Ryz3Fyp0KfFFOqIwIUxbgGmKj-7wNH0-hsCaBvuFBHgS4oRIUg1w5IgKGQ"
+        }
+      }
+    ],
+    "leaves": [
+      {
+        "why": "a key with a small part that falls out: every library takes it",
+        "value": {
+          "user": "per_ana0000000",
+          "keys": [
+            "0EqyMnQrtKs6E2i9RhXk5tAiSrcaAWuvhSCjMsl3hzc"
+          ],
+          "at": 1790000000000,
+          "by": "ERl-ftSbkh8w1xFdgm8UtBRLT5fyAENituNA7yornSg",
+          "sig": "uVUdaQJh_oMwX0M_gjAYLvRc1t22W3wiR0Na2ZNaGD8PX8PsAmDhJm6G9u6KaFKGRR2CWYnzdht88gIJ5YcBCw"
+        }
+      },
+      {
+        "why": "a point with a small part added: a library that multiplies by 8 takes it",
+        "value": {
+          "user": "per_ana0000000",
+          "keys": [
+            "0EqyMnQrtKs6E2i9RhXk5tAiSrcaAWuvhSCjMsl3hzc"
+          ],
+          "at": 1790000000000,
+          "by": "oJql9HpnWYAv-VX43C0qFKXJnSO-l_hkEn_5ODRVpPA",
+          "sig": "FrmB0LiM3zq5-ocZCCL-SQW0de_aOux8NKv6ksGTIPQZ8b9a94yigYXHccF7H8jGRXtGCQ2UvLSsqX26NMLUAw"
+        }
+      },
+      {
+        "why": "a signature that begins with a point of small order",
+        "value": {
+          "user": "per_ana0000000",
+          "keys": [
+            "0EqyMnQrtKs6E2i9RhXk5tAiSrcaAWuvhSCjMsl3hzc"
+          ],
+          "at": 1790000000000,
+          "by": "oJql9HpnWYAv-VX43C0qFKXJnSO-l_hkEn_5ODRVpPA",
+          "sig": "AQAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAABqai61OplFU0AmED4OrW4vtEmBwRaKcw0AoAi2SklDCw"
+        }
+      },
+      {
+        "why": "the group order added to the second half",
+        "value": {
+          "user": "per_ana0000000",
+          "keys": [
+            "0EqyMnQrtKs6E2i9RhXk5tAiSrcaAWuvhSCjMsl3hzc"
+          ],
+          "at": 1790000000000,
+          "by": "oJql9HpnWYAv-VX43C0qFKXJnSO-l_hkEn_5ODRVpPA",
+          "sig": "jS-VkGlwEJUjaCaWIGCFweXqhJhzTNQjtjwoCDD_HgDY9MkgZkgYoTgw8GRt7GuJrHqZ7GXTEf7CG4av80wgEQ"
+        }
+      }
+    ]
+  },
   "grant": {
     "plain": "{\"v\":1,\"me\":{\"user\":2,\"device\":3},\"cert\":{\"company\":\"rNzISU1Fj0SnqqwdaoTsYk2u6IQ22yribme6ZFoQYig\",\"device\":3,\"user\":2,\"key\":\"0EqyMnQrtKs6E2i9RhXk5tAiSrcaAWuvhSCjMsl3hzc\",\"sig\":\"QmI8BnHjI_eUKv2jQaeJxQFiyym8Ryz3Fyp0KfFFOqJDTVb-ZQZ4NxhUPdpfjOGFBvuFBHgS4oRIUg1w5IgKCQ\"},\"row\":{\"device\":{\"n\":3,\"user\":2,\"kind\":\"phone\",\"name\":\"Pixel\",\"key\":\"0EqyMnQrtKs6E2i9RhXk5tAiSrcaAWuvhSCjMsl3hzc\",\"ref\":\"dev_0123456789abcdefghij\",\"addedAt\":1790000000000,\"addedBy\":1,\"token\":\"abababababababababababababababababababababababababababababababab\"},\"user\":{\"n\":2,\"kind\":\"human\",\"name\":\"Ana\",\"role\":\"member\",\"ref\":\"per_ana0000000\",\"manager\":1,\"addedAt\":1790000000000},\"by\":\"oJql9HpnWYAv-VX43C0qFKXJnSO-l_hkEn_5ODRVpPA\",\"sig\":\"U4VJQhK-KD4Zt6q9h-oWilt-p6Izrovwryt9rA-DaSjL7MrMBaLN4QubZOkUCg65_VdCGpVHRMicvc8yR5W5Bg\"}}",
     "sealed": "GbyTctwI1l0_KI9dzHytazHyIwJ52B3R870LPKhMgGPnrgkf1ozfUE_OYohTbX-iUgA-dc4pOwcRBjAFPgz7pJEYcPuATShH4E_mbRcLcwakR9DmlYhxA0elfD8FjCDOzh0uzvMMIizmZuaXsmOOKGIqeEnq2lWZmIQ2awYB85wJ2yqpGx8YiEd3q5pKa7mQb5IyCvfcAnNhGXqZ4c7aqeK8KHw-Wy26FwUP8rJxqcqNxmhR9VkwILi_kElGTikNkGqXasJApE4Do9X-N32s8mlAm8oNqep0DQcWIV_NQVKRWE7Gm5Vx4UMbCT_ftVzN_tX4ArDWn8WdaMswOOvydOlARki6kPBnTEMqRo1jykBB1hKHv1TRSWRsE9yKeNFIhnRDpMptDq8BsjTuU6gU7fVq-7SZB5V0k9uMs5aEgZcxBjA2V-qnwOsvT582vfu48bEAi2sSLE0AIdxjrK_jTA2bNUSAtLhCydCpa5RWs_qCQUooRQwUza5LxCXv7TaKsvOryG3u-grHVpD-QeYeG9dQbfYhww-gd8aB_ss4MW-tpo55QYI8VEK0xI_TzM3x4ErU7uWTVGwMHP1zeoSvnvfUc-k95-pYQTVILetNrjqNaFM7ibGAW3WkasLaOZV1rqGzrdop7dfA03zrKo2bP_TXa54Bm4QhoymzFQWWGOABdJKBfbpse7jYmMfrOG7hWvfshlWSzpTxjDUFskcZRwqOvb6ciqAHPwcFxLIvGs2BLmwrN9kNL4O_woEAfmd9B_l2GWZqEdRjT7iuVt_pk5Vtp_P67EwHaPclWxqHtaSiv6W3dGj0KpKd9aOnJqv2zNqD5Rt3OkHasVEZh4sbTeZ_Yi6CJZa0KjANZ7kTa24eHHK-90mVheq3wawTMFIeMCTeET2HptprJbhWsZ75OpDVh-CeBNAKEIV_NkVEHym5p5m3JT3_m7uEfF6CHMR5Rb-rhNz1arRGRBSZoBD6bCpTBTOUNyfKFtq8Alo9nR3V4u2ZRrsGUQAKfITFF1ZiZAKZByDn62RzR7ew1oxVLI1y00iPg3ntldkkIP5kJVBL67TDnXU"

@@ -13,10 +13,10 @@ import { agent, harness } from '../chat/harness.ts';
 const LIVE = { live: () => true };
 
 const pcRecord = (id: string, extra: Partial<DeviceRecord> = {}): DeviceRecord => ({ id, name: id, kind: 'pc', role: 'home', fingerprint: `fp_${id}`, addresses: [], caps: {}, status: 'online', self: false, ...extra });
-function setup(room = true) {
+function setup(room = true, restricted = false) {
   const h = harness();
   h.org.add(agent('ag_cleo', 'Cleo'));
-  const chat = h.chats.create({ agentIds: ['ag_cleo'], createdBy: HUMAN_ID, lead: 'ag_cleo', ...(room ? { settings: { room: true as const } } : {}) });
+  const chat = h.chats.create({ agentIds: ['ag_cleo'], createdBy: HUMAN_ID, lead: 'ag_cleo', ...(restricted ? { settings: { meeting: 'restricted' as const } } : room ? { settings: { room: true as const } } : {}) });
   h.db.run("INSERT INTO members (conversation_id, member_id, kind, joined_at) VALUES (?, 'per_ben', 'human', 1)", [chat.id]);
   const repo = new DevicesRepo(h.db);
   repo.upsert(pcRecord('dev_ava', { self: true }));
@@ -79,6 +79,12 @@ test('room incoming signal requires authenticated sender PC and two active legs 
   assert.throws(() => servePeer(h.s, signal, 'dev_ben', LIVE));
   assert.equal(await sendSignal(h.s, h.chat.id, h.id, 'pc', signal.from, hello, LIVE), false);
   assert.equal(h.events.length, 1, 'rejected signals are not emitted');
+});
+
+test('an invite-only meeting links every device of its members, like a company room', () => {
+  const h = setup(false, true);
+  assert.deepEqual(callPeers(h.s, h.chat.id, h.id, 'phone', LIVE).peers.map(p => p.id).sort(), ['dev_ava/device:pc', 'dev_ben/device:mobile', 'dev_ben/device:pc']);
+  assert.deepEqual(servePeer(h.s, { op: 'signal', conversationId: h.chat.id, callId: h.id, from: 'dev_ben/device:mobile', to: 'dev_ava/device:phone', data: hello }, 'dev_ben', LIVE), { ok: true });
 });
 
 test('non-room keeps its existing PC-only peer behavior', () => {

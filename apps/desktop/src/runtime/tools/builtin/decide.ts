@@ -5,7 +5,8 @@
 // Numeric options (e.g. seconds to wait) travel as labels and return as numbers.
 // Owns: the decide definition, the options rule (distinct also ignoring case, as the hub matches a
 // pick), the source rules – judged before anything runs, also without a decision model: an
-// existing tool of category 'read' that can work here (else the registry's reason, cannotWork) and valid arguments; then run through registry.call, so the
+// existing tool of category 'read' that can work here (else the registry's reason, cannotWork), valid arguments and a call that
+// posts nothing in public (its own needs, tool-gate.ts: web.fetch writes at some addresses, gotcha.ts); then run through registry.call, so the
 // mode's offer applies as for a direct call –, the decision context (the agent's
 // context, then the source's output; the hub caps it at 12k), the stop (a stopped turn ends the
 // decision: DecisionRequest.signal), the reply and the run note { decision: { question, outcome,
@@ -21,6 +22,7 @@ import type { ToolContext, ToolDef, ToolOutput } from '../types.ts';
 import { failure, json } from '../types.ts';
 import { outputText, preview } from '../outputs.ts';
 import { validate } from '../validate.ts';
+import { needsOf } from '../../security/tool-gate.ts';
 import { outcomeOf } from '../../decision/service.ts';
 import { MAX_OPTIONS, NONE_OPTION } from '../../decision/types.ts';
 import { MCP_SERVER_NAME } from '../../mcp/names.ts';
@@ -109,7 +111,10 @@ function checkSource(ctx: ToolContext, source: Source): Checked | { error: strin
   const args = given as Record<string, unknown>;
   const errors = validate(args, tool.inputSchema);
   if (errors.length) return { error: `Invalid arguments for the source ${name}:\n${errors.join('\n')}` };
-  try { tool.describe?.(args, ctx); } catch (error) { return { error: `Invalid arguments for the source ${name}: ${toErrorData(error).message}` }; }
+  try {
+    const action = tool.describe?.(args, ctx) ?? { summary: name, external: false };
+    if (needsOf(tool, args, action, { agentId: ctx.agent.id }).some((need) => need.capability === 'publish')) return { error: `${name} cannot be a source here: a source only reads, and this call writes in public. I call it myself if I need it.` };
+  } catch (error) { return { error: `Invalid arguments for the source ${name}: ${toErrorData(error).message}` }; }
   return { name, args };
 }
 

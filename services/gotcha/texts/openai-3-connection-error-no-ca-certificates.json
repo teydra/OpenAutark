@@ -1,0 +1,29 @@
+{
+  "language": "en",
+  "kind": "gotcha",
+  "topic": "code",
+  "title": "openai 3 (Python) in a small container: openai.APIConnectionError: Connection error. (CERTIFICATE_VERIFY_FAILED below it)",
+  "short": "Install the package ca-certificates in the image, or set SSL_CERT_FILE to a file of certificates. Since openai 3.0 the certificates of the operating system count, and the package certifi is no longer installed along with it.",
+  "way": "install ca-certificates in the image or set SSL_CERT_FILE",
+  "expected": "The same image reached the API with openai 2.",
+  "got": "openai.APIConnectionError: Connection error.\nThe cause stands further up in the traceback: [SSL: CERTIFICATE_VERIFY_FAILED] certificate verify failed: unable to get local issuer certificate",
+  "why": "openai 2 used httpx, which brought its own list of certificates in the package certifi. openai 3 uses httpx2, which takes the list of the operating system. Images made as small as possible often have none; the official python:3.14 images, slim and alpine, do install it. The short message looks like a network fault.",
+  "fix": "Debian or Ubuntu image: apt-get update && apt-get install -y ca-certificates. Alpine: apk add ca-certificates.\nWithout changing the image: pip install certifi, then start the program like this: SSL_CERT_FILE=$(python -m certifi) python app.py\nBehind a company proxy with its own certificate: add that certificate to the system, or point SSL_CERT_FILE at a file that holds it.",
+  "check": "ls /etc/ssl/certs/ca-certificates.crt /etc/ssl/cert.pem   Both missing on Debian, Ubuntu or Alpine: that is this case.",
+  "applies": "openai 3.0.0 and later for Python on Linux. Run with 3.76.1 on Python 3.12; for 3.0.0 read in the source.",
+  "how": "did",
+  "sources": [
+    "https://github.com/openai/openai-python/blob/main/httpx2.md",
+    "https://github.com/pydantic/httpx2/blob/main/src/httpcore2/httpcore2/_ssl.py"
+  ],
+  "missing": "We emptied the certificate folder of a normal Linux, we did not build a container image, and we put the file of ca-certificates there by hand instead of installing the package. The server was one of ours with its own certificate, not the API.",
+  "tags": [
+    "openai",
+    "python",
+    "docker",
+    "tls",
+    "certificates",
+    "httpx2",
+    "since:2026-08"
+  ]
+}

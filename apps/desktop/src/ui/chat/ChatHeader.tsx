@@ -26,7 +26,8 @@ import { ChatFace, chatPartner, chatSubtitle, chatTitle, partnerPage } from '../
 import { Header, backCell } from '../lib/header.tsx';
 import type { HeaderCell, HeaderProps } from '../lib/header.tsx';
 import { isMobile, knownAgentMap, route } from '../lib/store.ts';
-import { back, go } from '../lib/router.ts';
+import { openMemberPage } from '../lib/member-page.ts';
+import { back } from '../lib/router.ts';
 import { type ChatPanel, chatAreaOpen, chatPanel, setChatPanel, showsGroupInfo, toggleChatArea, toggleChatPanel } from '../lib/shell-state.ts';
 import { taskViews } from '../lib/task-map.ts';
 import { askFor } from '../tasks/asks.ts';
@@ -88,7 +89,7 @@ function ChatTitle(props: { chat: ConversationSummary }) {
   const runIds = runs.map((run) => run.runId); // F21: each agent's Stop sits at its line in the live bar – one Stop per run in view
   const page = partnerPage(partner);
   const toggle = () => toggleChatPanel(chat.id, 'details');
-  const onAvatar = page ? () => (page.kind === 'agent' ? go.agent(page.id) : go.person(page.id)) : toggle;
+  const onAvatar = page ? () => openMemberPage(page) : toggle;
   return (
     <div class={`chat-head${page ? ' has-page' : ''}`}>
       <span class="chat-head-avatar">

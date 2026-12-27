@@ -185,7 +185,8 @@ test('a browser per chat: shared tabs, global untouched, agents with the window 
   assert.match(listed, new RegExp(`browser\\.tabs → [^]*${sharedTab.id}[^]*opened by ${manager.name}`), 'she sees the tab the Manager opened');
   await waitShown(AREA, 'Used by Lena');
   const repeated = (await file()).spaces[space].tabs.filter((tab) => tab.id !== sharedTab.id);
-  for (const tab of repeated) await agentDoes(group, lena, `[[tool:browser.tabs {"close":"${tab.id}","where":"chat"}]]`);
+  // asked: the person has that second tab in front of them, and such a tab an agent closes only on their word (side-driver/driver.ts close).
+  for (const tab of repeated) await agentDoes(group, lena, `[[tool:browser.tabs {"close":"${tab.id}","asked":true,"where":"chat"}]]`);
   await until('one shared tab', async () => (await file()).spaces[space].tabs.length === 1);
 
   // ---- an agent really clicks in a tab nobody looks at, with the window open: the person stays on what they see

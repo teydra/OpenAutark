@@ -456,6 +456,26 @@ test('a page of an app that shows already is open only when another page of it s
   assert.deepEqual(await open({ kind: 'app', package: 'com.android.settings', activity: 'a.B' }, 'Bluetooth'), { answer: opened, looks: 2 }, 'the app itself is what was asked for');
 });
 
+test('a second screen with an unnamed window is not an empty screen when opening a page', async () => {
+  const pkg = 'com.android.settings';
+  const open = async (before: Told, after: Told, shortcut: PhoneEntry = BLUETOOTH) => {
+    let look = 0;
+    const h = rig({ start: { package: pkg }, answer: (op) => op === 'state' ? (look++ ? after : before) : undefined });
+    return h.phone.open(undefined, { shortcut }, CLARA);
+  };
+  const page = { package: pkg, activity: 'Bluetooth' };
+  const unnamed = { package: '', activity: '' };
+  const opened = { opened: pkg, screen: 'second' };
+  const unknown = { ...opened, stateUnknown: true };
+  assert.deepEqual(await open({}, page), opened, 'no window before the start');
+  assert.deepEqual(await open(unnamed, page), unknown);
+  assert.deepEqual(await open(page, unnamed), unknown, 'the window after the start has no name');
+  assert.deepEqual(await open({ package: pkg }, page), unknown);
+  assert.deepEqual(await open(page, { package: pkg }), unknown);
+  assert.deepEqual(await open(unnamed, page, { kind: 'shortcut', package: pkg, id: 'x' }), unknown);
+  assert.deepEqual(await open(unnamed, page, { kind: 'app', package: pkg, activity: 'a.B' }), opened);
+});
+
 test('a home screen that never shows on the second screen is refused: the person\'s own in front of them is not it gone astray', async () => {
   let started = false;
   const h = rig({ start: { package: 'com.launcher' }, state: () => ({ front: { pkg: 'com.launcher' } }), answer: (op) => op === 'state' ? { package: 'com.maps', activity: 'Main' } : undefined });

@@ -3,12 +3,14 @@
 //   at work        – it reads the end at its next step; what that turn does not take, its next one has in its input;
 //   turn over      – a part that ended its turn with plain last words while a command of it runs waits for that end
 //                    (COMMAND_WAIT, no attempt used, its session kept) and goes on with it (ended.ts waitsForCommand). A
-//                    note to it, or its origin calling it back, starts it at once;
+//                    note to it, or its origin calling it back, starts it at once. One that stays somewhere (stays.ts) rests
+//                    there meanwhile, and that end starts it like a line does;
 //   ended for good – nobody is woken. How the command stands is one line under the part's result, and an end that comes
 //                    after its origin read that result is one quiet line at the origin's next step or in its next turn.
 // Word of a command that runs on (2.1.204: it shows no sign of work, say) goes to the part the same way; once the part has
 // read it, it can wait for that command again. Of a part that ended for good nobody is woken: its line says it.
-// A stopped part's commands end with it. One kv row per command holds all of this from its start until its end was read,
+// A stopped part's commands end with it. A pause ends them too, but there the part goes on later: its next turn reads that they
+// did not run to their end (pause). One kv row per command holds all of this from its start until its end was read,
 // so a restart loses none: a command that Autark did not see end is told as "outcome unknown".
 // 6.1.6 (23.12.2026: of 20 parts that came back together, the ends of 8 were cut off and still taken as read): an end counts
 // as shown only when its own line (which command, how it ended) stands whole in the finished text its origin reads (seen).
@@ -28,6 +30,7 @@ import { jobNote } from '../../shared/text/cloud-text.ts';
 import { foldedSince } from '../agents/compact.ts';
 import { profileZone, stampText } from '../context/time.ts';
 import { KvRepo } from '../store/kv.ts';
+import { stayOf } from './stays.ts';
 import { afterRestart, cloudWaitWords, waitWords } from '../../shared/text/wait-words.ts';
 import '../contracts/cloud.ts';
 import type { SplitServiceDeps } from './core.ts';
@@ -45,8 +48,8 @@ const NS = 'split.command';
 /** `note`: the command ended, and this is what its part reads; none: it runs. `news`: word of one that runs, not read yet. `log`: the file with its whole output. `line`:
  *  the wait on it for the person, made of the whole command, masked (tools/builtin/command.ts commandWords) – `command` is
  *  cut and stays as it was written. `cloud`: a cloud job, `id` its job and `command` its name. `held`: only a person brings its
- *  end, and this is what its part reads; '' once it did. `heldAt`: when that was so. A command has news, a cloud job can be held. `waits`: the command waits for memory and has not started. */
-type Row = { splitId: string; id: string; command: string; log?: string; line?: string; cloud?: true; note?: string; held?: string; heldAt?: number; news?: string; waits?: true };
+ *  end, and this is what its part reads; '' once it did. `heldAt`: when that was so. A command has news, a cloud job can be held. `waits`: the command waits for memory and has not started. `dropped`: its part was stopped before the cloud jobs were there (settle). */
+type Row = { splitId: string; id: string; command: string; log?: string; line?: string; cloud?: true; note?: string; held?: string; heldAt?: number; news?: string; waits?: true; dropped?: true };
 type Live = { splitId: string; stop: (why: string) => void };
 /** What a part hands over as it starts a command (tools/builtin/background.ts) or a cloud job (cloud/tools.ts); `log` and `line` as in its row. */
 export type StartedCommand = { id: string; command: string; log?: string; line?: string } & ({ cloud: true } | { cloud?: undefined; stop: (why: string) => void });
@@ -86,6 +89,10 @@ export function waitOf(db: Db | undefined, split: Pick<Split, 'id' | 'status' | 
   return row && { line: row.value.line ?? waitWords(), since: row.updatedAt };
 }
 
+/** Has a command of this part a word it did not read yet? Read from the rows alone: the work state asks without the service. */
+export const commandWord = (db: Db, splitId: string): boolean =>
+  new KvRepo(db).list<Row>(NS, `${splitId} `).some((row) => wordOf(row.value) !== undefined);
+
 export class PartCommands {
   private readonly deps: CommandDeps;
   private readonly noteRead: (runId: string, splitIds: readonly string[]) => () => void;
@@ -93,8 +100,8 @@ export class PartCommands {
   private readonly live = new Map<string, Live>();
   /** The words (wordOf) the running attempt of a part has in its input, by their row: read once that attempt ran (ran). */
   private readonly given = new Map<string, string>();
-  /** Ends an origin's turn was shown: read once that turn ended done (gathered). */
-  private readonly shown = new Set<string>();
+  /** Ends an origin's turn was shown, each with the mark of its newest showing: read once that turn ended done (gathered). */
+  private readonly shown = new Map<string, object>();
   /** Parts that go on after they waited (goesOn): the input of that attempt says so. */
   private readonly waited = new Set<string>();
 
@@ -162,7 +169,7 @@ export class PartCommands {
     if (!split) { if (row) this.remove(row); return false; }
     if (!row) return this.stopped(split);
     if (note === undefined) { this.remove(row); return true; }
-    if (row.note !== undefined) return true;
+    if (row.note !== undefined || row.dropped) return true; // dropped: told before settle() took the row out
     const { held: _held, heldAt: _heldAt, news: _news, ...rest } = row;
     this.kv().set(NS, keyOf(row), { ...rest, note } satisfies Row, this.deps.clock.now());
     if (split.status === 'running') this.tellPart(split, id, note);
@@ -176,7 +183,7 @@ export class PartCommands {
     const split = this.deps.repo.getSplit(splitId);
     if (!split) return false;
     const row = this.row(splitId, id);
-    if (!row || row.note !== undefined) return true;
+    if (!row || row.note !== undefined || row.dropped) return true;
     this.kv().set(NS, keyOf(row), { ...row, held: over(split) ? '' : note, heldAt: this.deps.clock.now() } satisfies Row, this.deps.clock.now());
     this.given.delete(keyOf(row)); // a second sign-out in one attempt has the same words and is not read yet
     if (split.status === 'running') this.tellPart(split, id, note);
@@ -198,27 +205,43 @@ export class PartCommands {
     this.kv().set(NS, keyOf(row), { ...row, held: '' } satisfies Row, this.deps.clock.now());
   }
 
-  /** Nobody is left to read what these parts left running: their agent was archived, or their chat is gone. */
+  /** Nobody is left to read what these parts left running: their agent was archived, or their chat is gone. One that lives on in another chat (stays.ts) reads it itself. */
   dropAll(q: { agentId?: string; conversationId?: string }, why: string): void {
     for (const id of new Set(this.rows().map((row) => row.splitId))) {
       const split = this.deps.repo.getSplit(id);
-      if (split && (q.agentId ? split.agentId === q.agentId : this.deps.repo.getGroup(split.groupId)?.conversationId === q.conversationId)) this.drop(id, why);
+      if (split && (q.agentId ? split.agentId === q.agentId : this.deps.repo.getGroup(split.groupId)?.conversationId === q.conversationId && (over(split) || !stayOf(this.deps.db, id)))) this.drop(id, why);
     }
   }
 
-  /** The part is stopped: its commands end, and nobody hears of them. */
+  /** The part is stopped: its commands end, and nobody hears of them. Before the cloud jobs are there (a restart) the row says so to settle. */
   drop(splitId: string, why: string): void {
     this.waited.delete(splitId);
     for (const [id, live] of [...this.live]) if (live.splitId === splitId) { this.live.delete(id); live.stop(why); }
     for (const row of this.rows(splitId)) {
-      if (row.cloud && row.note === undefined) this.jobs()?.stop(row.id); // before its row goes: a crash in between leaves the row to tell it by
+      const jobs = this.jobs();
+      if (row.cloud && row.note === undefined && !jobs) { this.kv().set(NS, keyOf(row), { ...row, news: undefined, held: '', dropped: true } satisfies Row, this.deps.clock.now()); continue; }
+      if (row.cloud && row.note === undefined) jobs?.stop(row.id); // before its row goes: a crash in between leaves the row to tell it by
       this.remove(row);
+    }
+  }
+
+  /** A pause, or all work stopped, reached a part that goes on later: its commands end, and as nobody said no to that work, its
+   *  next turn hears what became of them. What it had not read before stays. Its row no longer says 'running' here. */
+  pause(splitId: string, why: string): void {
+    for (const [id, live] of [...this.live]) if (live.splitId === splitId) { this.live.delete(id); live.stop(why); }
+    for (const row of this.rows(splitId)) {
+      if (row.note !== undefined) continue;
+      if (row.cloud) this.jobs()?.stop(row.id); // before its row says so: after a crash in between its job tells it (settle)
+      this.ended(splitId, row.id, `My ${row.cloud ? 'cloud job' : 'background command'} "${row.command}" (${row.id}) did not run to its end. ${why}${row.log ? ` What it wrote until then: ${row.log}` : ''}`);
     }
   }
 
   // ---------------------------------------------------------------- the part
   /** A command of this part runs, or has a word for it that it has not read. */
   open(splitId: string): boolean { return this.rows(splitId).some((row) => { const word = wordOf(row); return runs(row) || (word !== undefined && this.given.get(keyOf(row)) !== word); }); }
+
+  /** One of this part's commands has word for it that it has not read. */
+  hasWord(splitId: string): boolean { return commandWord(this.deps.db, splitId); }
 
   /** A part that waits for its commands stays where it is: all of them still run, and none has a word for it. */
   holds(split: Pick<Split, 'id' | 'error'>): boolean {
@@ -304,7 +327,7 @@ export class PartCommands {
   seen(text: string, splitIds: readonly string[]): void {
     for (const id of splitIds) for (const row of this.rows(id)) {
       if (row.note === undefined) continue;
-      if (text.includes(inTwo(row.note)[0])) this.shown.add(keyOf(row)); else this.shown.delete(keyOf(row));
+      if (text.includes(inTwo(row.note)[0])) this.shown.set(keyOf(row), {}); else this.shown.delete(keyOf(row));
     }
   }
 
@@ -347,9 +370,11 @@ export class PartCommands {
       dispatcher.tell?.(split.agentId, runId, () => { const row = unread(); return row ? `${lateLead([row])}\n${lateLine(group, split, row)}` : ''; }, undefined, () => {
         const row = unread();
         if (!row) return undefined;
-        this.shown.add(keyOf(row));
+        const mark = {};
+        this.shown.set(keyOf(row), mark);
         const untell = this.noteRead(runId, [split.id]);
-        return () => { this.shown.delete(keyOf(row)); untell(); };
+        // 6.1.44: it runs once the new attempt's input is built (turn.ts bindTurn); an end that stands in there stays shown.
+        return () => { if (this.shown.get(keyOf(row)) === mark) this.shown.delete(keyOf(row)); untell(); };
       }).catch(lost);
     } catch (reason) { lost(reason); }
   }
@@ -374,6 +399,7 @@ export class PartCommands {
   settle(): void {
     const jobs = this.jobs();
     if (!jobs) return;
+    for (const row of this.rows()) if (row.dropped) { jobs.stop(row.id); this.remove(row); }
     for (const job of jobs.open()) {
       const split = job.splitId && !job.stopping ? this.deps.repo.getSplit(job.splitId) : undefined;
       if (!split) continue;

@@ -17,6 +17,8 @@ import { removedHere } from '../devices/removed-here.ts';
 import { homeElsewhere } from '../devices/sync/home.ts';
 import { realTimers, type Timers } from '../flow/timers.ts';
 import { cutAgents } from '../runs/journal.ts';
+import { commandWord } from '../splits/commands.ts';
+import { quietAt, stays } from '../splits/stays.ts';
 import { SplitRepo } from '../store/splits.ts';
 import { backgroundAgents } from '../tools/builtin/background.ts';
 
@@ -34,7 +36,8 @@ export function workOf(facts: { removed: boolean; agentsOff: boolean; busy: bool
  * What the next start would go on with at once (`busy`): a turn that runs or was cut off, a due wake or a queued part the
  * dispatcher would start here, a background command or cloud job whose end its agent waits for, a task gone silent whose owner
  * the quiet pass still has to remind (`silent`: it looks at every open task, so it is asked last and never in a burst). Due work
- * that waits for a usage limit is due when the limit ends (`until`); what only the person can free is not open.
+ * that waits for a usage limit is due when the limit ends (`until`); what only the person can free is not open. Nor is a part
+ * that stays in a chat or task and rests there (splits/stays.ts): it goes on with the next line, note or word of its command.
  */
 function openWork(s: RuntimeServices, heldWork: (agentId: string) => Held, silent: boolean): { busy: boolean; until?: number } {
   const now = s.clock.now();
@@ -59,8 +62,9 @@ function openWork(s: RuntimeServices, heldWork: (agentId: string) => Held, silen
     const task = group?.taskId ? s.tasks.get(group.taskId) : undefined;
     return group?.status === 'running' && !(task && isPaused(task));
   };
+  const rests = new Set(stays(s.db).filter((stay) => stay.called === undefined && quietAt(s.db, stay) && !commandWord(s.db, stay.splitId)).map((stay) => stay.splitId));
   busy = cutAgents(s.db).some(works) || backgroundAgents(s.db).some(works)
-    || splits.listSplits({ statuses: ['queued', 'running'] }).some((split) => works(split.agentId) && goesOn(split.groupId))
+    || splits.listSplits({ statuses: ['queued', 'running'] }).some((split) => !(split.status === 'queued' && rests.has(split.id)) && works(split.agentId) && goesOn(split.groupId))
     || !!s.cloud?.jobs.open().some((job) => !job.stopping && !s.cloud!.jobs.stands(job) && works(job.agentId)) // one that stands waits for the person
     || (silent && s.ownership?.quietAhead?.(works) === true);
   return { busy, until };

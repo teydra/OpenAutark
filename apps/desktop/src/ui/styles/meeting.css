@@ -74,6 +74,7 @@
 .meeting-empty > h3 { margin: 8px 0 0; font-size: calc(18px * var(--ui-text, 1)); font-weight: 600; }
 .meeting-empty > p { margin: 0 0 12px; color: var(--call-muted); }
 .meeting-not-in { flex: none; margin: 0; color: var(--call-muted); font-size: calc(13px * var(--ui-text, 1)); text-align: center; overflow-wrap: anywhere; }
+.meeting-invited { flex: none; max-width: min(100%, 520px); margin: 0 auto; padding: 0 12px; color: var(--call-muted); font-size: calc(13px * var(--ui-text, 1)); text-align: center; overflow-wrap: anywhere; }
 .meeting-join-row { display: flex; flex-wrap: wrap; align-items: flex-start; justify-content: center; flex: none; gap: 12px; max-width: 100%; padding: 4px 0; } /* on a phone the outside link stands under Join */
 .meeting-join {
   display: inline-flex; align-items: center; justify-content: center; gap: 8px; min-width: 160px; height: 48px; padding: 0 28px; border: 0; border-radius: 24px;
@@ -138,9 +139,17 @@
 .meeting-bar > strong { margin-left: 6px; font-weight: 700; }
 
 /* ---------------------------------------------------------------- the Meetings page */
-.calls-day > .meeting-new { float: right; margin-top: -3px; padding: 2px 8px; border: 0; border-radius: 8px; background: none; color: var(--text); font: inherit; font-weight: 600; cursor: pointer; }
-.calls-day > .meeting-new:hover { background: var(--hover); }
-.new-meeting-form > .input + .field-label { margin-top: 14px; }
+/* creating sits below the meetings, as wide as a card */
+.meeting-new { display: flex; width: calc(100% - 20px); min-height: 44px; margin: 8px 10px 4px; cursor: pointer; }
+.meeting-new:hover { background: var(--hover); }
+.new-meeting-form > * + .field-label { margin-top: 14px; }
+.new-meeting-form .dialog-choices { margin: 0; }
+.new-meeting-people { display: grid; gap: 6px; margin-top: 8px; }
+.new-meeting-list { max-height: min(240px, 32vh); margin: 0; padding: 4px; overflow-y: auto; border: 1px solid var(--line); border-radius: 10px; list-style: none; }
+.new-meeting-list .menu-item { min-height: 44px; cursor: pointer; }
+.new-meeting-list .menu-label { flex: 1; min-width: 0; }
+.new-meeting-list input { flex: none; width: 18px; height: 18px; margin: 0; }
+.new-meeting-invited { margin: 0; font-size: calc(13px * var(--ui-text, 1)); line-height: 1.4; }
 .new-meeting-problem { margin: 6px 0 0; color: var(--danger); font-size: calc(13px * var(--ui-text, 1)); line-height: 1.4; }
 .meeting-invite, .meeting-outside { flex: none; min-height: 36px; padding: 0 8px; border: 0; border-radius: 8px; background: none; color: var(--text); font: inherit; font-weight: 600; cursor: pointer; }
 .meeting-invite:hover, .meeting-outside:hover { background: var(--hover); }
@@ -164,6 +173,10 @@
 .meeting-card-actions { display: flex; flex-wrap: wrap; align-items: center; justify-content: flex-end; flex: 0 1 auto; gap: 8px; }
 .meeting-card-actions > .meeting-outside { max-width: 120px; margin-right: -8px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; } /* two words side by side: their own padding is the gap, so all three fit the narrow list */
 .meeting-card-settings { flex: none; color: var(--secondary); }
+/* the meeting's link, a row of its own at the card's end */
+.meeting-link { display: flex; flex: 1 0 100%; align-items: center; gap: 8px; min-width: 0; padding: 0 0 8px 10px; }
+.meeting-link-words { display: flex; flex: 1; flex-direction: column; min-width: 0; color: var(--secondary); font-size: calc(13px * var(--ui-text, 1)); }
+.meeting-link-url { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; user-select: all; }
 .meeting-settings .set-group { margin-bottom: 8px; }
 
 /* the calls below the meetings: one line per row where it fits */
