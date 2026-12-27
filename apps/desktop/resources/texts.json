@@ -974,9 +974,9 @@
    ]
   },
   "skills/team/duplicate.md": {
-   "v": 1,
-   "sha256": "9161699bcdc5d75a1ae46f37606a5e48203cac2de5448999b47fb8540edcfe56",
-   "minApp": "0.3.75",
+   "v": 3,
+   "sha256": "b78c499fe9bf1259a88a43ef88f651606c18a4ef57122bf40726cf61d90f96c3",
+   "minApp": "0.3.76-beta.11",
    "uses": [
     "agents.create",
     "agents.list",
@@ -1000,9 +1000,9 @@
    ]
   },
   "skills/team/import.md": {
-   "v": 1,
-   "sha256": "701ad168260f968e6fd3b305e7176498fe4ecfdfca6115c062a17a32479538bb",
-   "minApp": "0.3.75",
+   "v": 3,
+   "sha256": "75a9f0a7e56348b268a3b63422622e08932fb27c85f77b3971a340f6eed61535",
+   "minApp": "0.3.76-beta.11",
    "uses": [
     "agents.create",
     "files.read",
