@@ -7,7 +7,7 @@ import { test, type TestContext } from 'node:test';
 import assert from 'node:assert/strict';
 import { autarkBack, nextBack, startBack } from '../../../src/ui/pwa/back.ts';
 import { addBackLayer, backLayerOpen, closeFloating } from '../../../src/ui/lib/back-layers.ts';
-import { back as headerBack, closeSettings, formatRoute, go, navigate, parseRoute, personRemoved, startRouter, type Route } from '../../../src/ui/lib/router.ts';
+import { back as headerBack, closeSettings, formatRoute, go, navigate, parseRoute, personRemoved, startRouter, thingHere, type Route } from '../../../src/ui/lib/router.ts';
 import { conversations, isMobile, route } from '../../../src/ui/lib/store.ts';
 import { rpc } from '../../../src/ui/lib/rpc.ts';
 import { chatPanel, openMemberProfile, setChatPanel, showsGroupInfo } from '../../../src/ui/lib/shell-state.ts';
@@ -146,10 +146,7 @@ function phoneHistory(t: TestContext, initial: Route, { direct = false, android 
   startRouter(); // the router sees popstate before the layer listener
   stop = startBack();
   const back = (request = history.back) => { request(); flush(); assert.equal(queued, 0); };
-  const notify = () => { // pwa/install.ts wf.navigate pushes even an identical hash
-    history.pushState(null, '', formatRoute(group));
-    route.value = parseRoute(location.hash);
-  };
+  const notify = () => navigate(group); // pwa/install.ts wf.navigate: a tapped notice
   const restart = () => {
     stop();
     const saved = conversations.value;
@@ -162,7 +159,7 @@ function phoneHistory(t: TestContext, initial: Route, { direct = false, android 
 
 function openGroupMember(id: string) {
   const chat = conversations.value[0]!;
-  openMemberProfile(chat, chat.members.find(member => member.memberId === id)!);
+  openMemberProfile(chat.members.find(member => member.memberId === id)!);
 }
 
 for (const source of [group, calls, messages]) for (const id of ['ag_one', 'per_one']) {
@@ -186,14 +183,14 @@ for (const source of [group, calls, messages]) for (const id of ['ag_one', 'per_
   });
 }
 
-test('Android Back from the same person via Team still opens the directory', (t) => {
+test('Android Back from the same person reached via Team returns to the directory, the screen before', (t) => {
   const { back } = phoneHistory(t, group, { android: true });
   setChatPanel(groupId, 'details');
   openGroupMember('per_one');
   back(headerBack);
   go.settings('team');
   go.person('per_one');
-  assert.equal(autarkBack(), true);
+  back(() => assert.equal(autarkBack(), true));
   assert.deepEqual(route.value, { view: 'settings', section: 'team' });
 });
 
@@ -204,23 +201,19 @@ test('Android Back from a standalone agent link uses Team without traversing his
   assert.equal(history.queued, 0);
 });
 
-test('removing a person replaces the profile and keeps the workspace return', (t) => {
+test('removing a person goes back to the directory behind the profile, never twice, and keeps the workspace return', (t) => {
   const workspace = { view: 'tasks', date: '2026-12-01' } as const;
   const { back } = phoneHistory(t, workspace);
   go.settings('team');
   go.person('per_one');
-  personRemoved('per_one');
+  back(() => personRemoved('per_one'));
   assert.equal(location.hash, '#/settings/team');
-  closeSettings();
+  back(closeSettings);
   assert.deepEqual(route.value, workspace);
-  back();
-  assert.equal(location.hash, '#/settings/team');
-  back();
-  assert.equal(location.hash, '#/settings/team', 'the original directory entry is directly behind the replacement');
 });
-
 test('removal after native Back clears only the removed profile’s Settings return', (t) => {
   const { back } = phoneHistory(t, { view: 'calls' }, { android: true });
+  thingHere('person', 'per_one'); // a person again: the test above removed them
   go.person('per_one');
   go.settings();
   back(closeSettings);

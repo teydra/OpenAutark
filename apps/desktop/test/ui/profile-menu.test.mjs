@@ -42,6 +42,7 @@ test('the profile menu: one menu for the PC and the phone', { timeout: 420_000 }
       import { h, render } from 'preact';
       import { ProfileButton } from './src/ui/shell/ProfileMenu.tsx';
       import { ConfirmHost } from './src/ui/lib/dialog.tsx';
+      import { PanelHost } from './src/ui/lib/panel.tsx';
       import { deviceList } from './src/ui/lib/devices.ts';
       import { people } from './src/ui/lib/people.ts';
       import { isMobile } from './src/ui/lib/platform.ts';
@@ -58,11 +59,12 @@ test('the profile menu: one menu for the PC and the phone', { timeout: 420_000 }
       rpc.call = async (method, params) => {
         window.rpcCalls.push({ method, params });
         const { fixture } = window;
+        if (method === 'system.info') return { deviceId: 'desk', dataDir: 'Harbor', seat: !!fixture.seat };
         if (method === 'companies.list' && fixture.failing) throw new Error('not now');
         if (method === 'companies.list') return { companies: fixture.companies };
         if (method === 'devices.list') return fixture.devices;
         if (method === 'remote.state') return { self: { ceo: fixture.ceo }, hosts: [], incoming: [] };
-        if (method === 'companies.export') return { path: params.dir + '\\\\Export', secrets: 2 };
+        if (method === 'companies.export') return { path: (params.dir ?? 'Downloads') + '\\\\Export', secrets: 2 };
         if (method === 'settings.update') return { ...settings.value, profile: { ...settings.value.profile, ...params.profile } };
         if (method === 'profiles.save') {
           for (const entry of fixture.companies) if (entry.current) entry.profile = { ...entry.profile, ...params };
@@ -93,7 +95,7 @@ test('the profile menu: one menu for the PC and the phone', { timeout: 420_000 }
       if (window.phoneTest) { startNativePort(); startPhoneShell(); startBack(); isMobile.value = true; }
     window.narrowWindow = () => { isMobile.value = true; }; // a PC window narrow enough for the phone's frame
       rpc.status.value = 'open';
-      window.show = () => render(h('div', { class: window.phoneTest ? 'mobile-shell' : undefined, style: 'padding:24px' }, h(ProfileButton, { placement: 'bottom-end' }), h(ConfirmHost, {})), document.getElementById('root'));
+      window.show = () => render(h('div', { class: window.phoneTest ? 'mobile-shell' : undefined, style: 'padding:24px' }, h(ProfileButton, { placement: 'bottom-end' }), h(ConfirmHost, {}), h(PanelHost, {})), document.getElementById('root'));
     ` },
   });
   const { outputFiles: [style] } = await bundle({ entryPoints: [path.join(root, 'src/ui/styles/index.css')], outdir: 'out' });
@@ -640,6 +642,81 @@ test('the profile menu: one menu for the PC and the phone', { timeout: 420_000 }
     assert.equal(await button('Change your picture').count(), 0);
     assert.equal(await account.getByRole('button', { name: /^Remove / }).count(), 0);
     assert.deepEqual(await inside(page), [], 'a long name stays in the bar');
+    assert.deepEqual(errors, [], 'no page errors');
+  });
+
+  // The open company's ⋯ is where its name and logo are changed and where it is exported, on the phone as on the PC
+  // (Stanislaus 27.12.2026). The picture is taken before the rows are asked for.
+  await t.test('the phone: the open company’s ⋯ renames it and changes its logo, and exports it onto the PC', async () => {
+    const { page, errors, button, calls, open, shoot } = await start(true, phoneFixture, { devices: pcDevices(), methods: [...OWNER, 'companies.export', 'files.uploadChunk'], plans });
+    const row = (name) => page.getByRole('menuitem', { name });
+    await open();
+    await button('More for Harbor Lab').click();
+    await row(/Delete…/).waitFor({ timeout: 5000 });
+    await shoot('phone-company-menu');
+    await row(/Name and logo…/).click({ timeout: 5000 });
+    const panel = page.getByRole('dialog', { name: 'Company', exact: true });
+    await panel.waitFor({ timeout: 5000 });
+    await panel.getByRole('button', { name: 'Change', exact: true }).waitFor({ timeout: 5000 });
+    await shoot('phone-company-panel');
+    const field = panel.getByRole('textbox', { name: 'Company name' });
+    await field.fill('Harbor Works');
+    await field.press('Enter');
+    await page.waitForFunction(() => window.rpcCalls.some(({ method }) => method === 'settings.update'), undefined, { timeout: 5000 });
+    assert.deepEqual(await calls('settings.update'), [{ method: 'settings.update', params: { profile: { company: 'Harbor Works' } } }]);
+    await page.evaluate(() => window.autarkBack());
+    await panel.waitFor({ state: 'detached', timeout: 5000 });
+    await open();
+    await button('More for Harbor Lab').click();
+    await row(/Export…/).click();
+    const question = page.getByRole('dialog', { name: 'Export Harbor Lab?' });
+    await question.waitFor({ timeout: 5000 });
+    assert.match(await question.innerText(), /secrets\.csv/);
+    await shoot('phone-company-export');
+    assert.deepEqual(await calls('companies.export'), [], 'nothing before the yes');
+    await question.getByRole('button', { name: 'Export', exact: true }).click();
+    await page.waitForFunction(() => window.rpcCalls.some(({ method }) => method === 'companies.export'), undefined, { timeout: 5000 });
+    assert.deepEqual(await calls('companies.export'), [{ method: 'companies.export', params: {} }], 'the open company, into the PC’s own folder');
+    assert.deepEqual(errors, [], 'no page errors');
+  });
+
+  for (const phone of [false, true]) await t.test((phone ? 'phone' : 'PC') + ': a joined PC uses the company name and logo without an editor', async () => {
+    const { page, errors, button, open } = await start(phone, phone ? phoneFixture : pcFixture, { devices: pcDevices(), methods: [...OWNER, 'companies.export'], plans });
+    await page.evaluate(() => { window.fixture.seat = true; });
+    await open();
+    await button('More for Harbor Lab').click();
+    await page.getByRole('menuitem', { name: /Export…/ }).waitFor({ timeout: 5000 });
+    await page.waitForFunction(() => window.rpcCalls.some(({ method }) => method === 'system.info'), undefined, { timeout: 5000 });
+    assert.equal(await page.getByRole('menuitem', { name: /Name and logo…/ }).count(), 0);
+    assert.deepEqual(errors, []);
+  });
+
+  await t.test('the phone: without the rights the open company’s ⋯ has neither Name and logo… nor Export…', async () => {
+    const { page, errors, button, open } = await start(true, phoneFixture, { devices: pcDevices(), methods: ['devices.list', 'remote.state'], plans: [] });
+    await open();
+    await button('More for Harbor Lab').click();
+    await page.getByRole('menuitem', { name: /Delete…/ }).waitFor({ timeout: 5000 });
+    assert.equal(await page.getByRole('menuitem', { name: /Name and logo…|Export…/ }).count(), 0);
+    assert.deepEqual(errors, [], 'no page errors');
+  });
+
+  await t.test('the PC: the open company’s ⋯ has the same Name and logo…; the account view joins another profile', async () => {
+    const { page, errors, account, button, gear, open, shoot } = await start(false, pcFixture, { devices: pcDevices() });
+    await open();
+    await button('More for Harbor Lab').click();
+    await page.getByRole('menuitem', { name: /Delete…/ }).waitFor({ timeout: 5000 });
+    await shoot('pc-company-menu');
+    await page.getByRole('menuitem', { name: /Name and logo…/ }).click({ timeout: 5000 });
+    const panel = page.getByRole('dialog', { name: 'Company', exact: true });
+    await panel.getByRole('textbox', { name: 'Company name' }).waitFor({ timeout: 5000 });
+    await shoot('pc-company-panel');
+    await page.keyboard.press('Escape');
+    await panel.waitFor({ state: 'detached', timeout: 5000 });
+    await open();
+    await gear.click();
+    await account.waitFor({ timeout: 5000 });
+    await account.getByRole('button', { name: 'Join another profile…' }).click({ timeout: 5000 });
+    await page.getByRole('dialog', { name: /profile/i }).waitFor({ timeout: 5000 });
     assert.deepEqual(errors, [], 'no page errors');
   });
 

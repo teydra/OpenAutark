@@ -12,6 +12,7 @@ import { agent } from '../chat/harness.ts';
 import { makePc, Net, record, settle, type Pc } from '../devices/sync-net.ts';
 import { PhoneUnits, type Ask, type UnitBackend } from '../../../src/ui/pwa/units.ts';
 import type { FeedPage } from '../../../src/shared/api/methods-receipts.ts';
+import { isGoneScreen } from '../../../src/ui/lib/router.ts';
 import { LocalPage } from '../../../src/ui/pwa/local-page.ts';
 import { APP_KEY, COPY_VERSION, keepDeviceCopy, restoreDeviceCopy, type AppCopy, type CopyStore } from '../../../src/ui/pwa/device-copy.ts';
 import { keepPhoneStore } from '../../../src/ui/pwa/install.ts';
@@ -106,6 +107,10 @@ test('the page reads its store: the chat with its summary, its lines in order, t
   const page = new LocalPage(units);
   t.after(() => page.stop());
   assert.equal(await page.start(), 1, 'one chat with lines');
+
+  // A remote removal arrives as a unit, not a person.removed event on this device.
+  page.apply([{ k: 'people', id: 'per_invited', s: null }]);
+  assert.ok(isGoneScreen({ view: 'team', personId: 'per_invited' }), 'Back skips the removed invitation');
 
   const pc = a.h.chats.summary(chat.id);
   const shown = conversationMap.peek().get(chat.id)!;

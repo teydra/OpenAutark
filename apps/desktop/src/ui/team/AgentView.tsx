@@ -9,7 +9,7 @@ import type { HeaderCell } from '../lib/header.tsx';
 import { useContextMenu } from '../lib/context-menu.tsx';
 import { allAgents, isMobile, knownAgentMap, upsertById } from '../lib/store.ts';
 import { RpcError, rpc } from '../lib/rpc.ts';
-import { back } from '../lib/router.ts';
+import { back, foundGone } from '../lib/router.ts';
 
 import { Profile } from './Profile.tsx';
 import { AgentBrowser } from './AgentBrowser.tsx';
@@ -27,7 +27,11 @@ export function useAgent(agentId: string): { agent: Agent | undefined; missing: 
     let alive = true;
     rpc.call('agents.get', { id: agentId })
       .then((agent) => { if (alive) upsertById(allAgents, agent); })
-      .catch((error) => { if (alive && error instanceof RpcError && error.code === 'not_found') setNotFound(agentId); });
+      .catch((error) => {
+        if (!(error instanceof RpcError) || error.code !== 'not_found') return;
+        foundGone('agent', agentId);
+        if (alive) setNotFound(agentId);
+      });
     return () => { alive = false; };
   }, [agentId, !!fromStore]);
   return { agent: fromStore, missing: !fromStore && notFound === agentId };

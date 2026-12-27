@@ -23,7 +23,7 @@ const STUBS: Record<string, string> = {
   'lib/store.ts': `import { signal } from '@preact/signals';
     export const isMobile = signal(true); export const settings = signal({ profile: { name: 'Sam' } }); export const usage = signal([]);
     export const agents = signal([]); export const knownAgentMap = signal(new Map());`,
-  'lib/router.ts': `export const went = []; export const go = { settings: (section) => went.push(section ?? 'settings') };`,
+  'lib/router.ts': `export const went = []; export const thingGone = () => {}; export const go = { settings: (section) => went.push(section ?? 'settings') };`,
   'lib/hotkeys.ts': `export const comboLabel = () => ''; export const shortcutHint = () => undefined;`,
   'lib/platform.ts': `export const bridge = host.bridge; export const platform = bridge ? 'desktop' : 'pwa'; export const isMobile = { value: true };`,
   'lib/rpc.ts': `import { signal } from '@preact/signals';
@@ -40,7 +40,8 @@ const STUBS: Record<string, string> = {
   'settings/controls.tsx': `export const act = async () => undefined;
     export const TextField = () => null; export const useInline = () => ({});
     export const Row = () => null; export const useSubmit = () => ({ busy: false, error: '', submit: async () => {}, clear() {} });`,
-  'settings/ProfilePage.tsx': 'export const pictureSteps = () => ({}); export const renameOwn = () => {};',
+  'settings/own-profile.tsx': 'export const pictureSteps = () => ({}); export const renameOwn = () => {};',
+  'settings/CompanyFields.tsx': 'export const CompanyPanel = () => null, useCompanyEditor = () => null;', // the company's name and logo: company-actions.test.ts
   'settings/DevicesGroup.tsx': 'export const useDevices = () => ({}); export const canRemove = () => false; export const deviceIcon = () => ""; export const removeQuestion = () => ({});',
   'lib/devices.ts': 'export const deviceList = { use() {} };',
   'settings/company-offers.ts': `import { signal } from '@preact/signals'; export const offerRows = signal(undefined); export const offerSteps = signal(new Map());

@@ -1,6 +1,6 @@
 // Where a task opens, and the jump to one message. 04.12.2026 (owner: a task opens as the normal chat): `openTask(id)` is
 // the one door every surface uses – list rows, chips, status lines, the calendar, toasts, the side pane –
-// and shows #/tasks/<id>, the task's room as a chat (views.ts TaskChat; from anywhere a new history entry, from one task to
+// and shows #/tasks/<id>, the task's room as a chat (views.ts TaskChat; from anywhere a new history entry, only a wide layout's switch from one task to
 // another a replace). Back (closeTask) returns to where the person came from whenever an entry of ours stands behind it;
 // only a cold start straight into a task falls back to the Tasks page. A task – an ask asked in a chat too – always opens its own
 // room, never the chat it came from (17.12.2026: that showed the chat's whole history; "Open the chat it came from" goes there); an ask or a
@@ -13,6 +13,7 @@ import type { SystemChat } from '../../shared/model/chat.ts';
 import type { TaskView } from '../../shared/model/tasks.ts';
 import { isAskTask } from '../blocks/ask.ts';
 import { startIdOf, startOf } from '../chat/task-start.ts';
+import { isMobile } from '../lib/platform.ts';
 import { back, canGoBack, navigate, route } from '../lib/router.ts';
 import { focusMessage } from '../lib/shell-state.ts';
 import { conversationMap, messagesFor, roomOf, shownConversationId } from '../lib/store.ts';
@@ -62,11 +63,11 @@ export function openAskedIn(taskId: string): void {
   else if (canOpenChat(room)) navigate({ view: 'chat', id: room });
 }
 
-/** #/tasks/<id>: from anywhere else (a chat, the page, a link) a new entry, from one task to another a replace. */
+/** #/tasks/<id>: from anywhere else (a chat, the page, a link) a new entry, on a phone each task has its own screen too. */
 function showTask(id: string): void {
   const current = route.peek();
   if (current.view !== 'tasks') { navigate({ view: 'tasks', task: id }); return; }
-  navigate({ ...current, task: id }, { replace: !!current.task });
+  navigate({ ...current, task: id }, { replace: !!current.task && !isMobile.peek() });
 }
 
 /** The line a task opens at in its room: an ask's own line, else where a person's part is drawn (chat/task-start.ts), else a part's "Part: …" line once loaded; none for the rest. */

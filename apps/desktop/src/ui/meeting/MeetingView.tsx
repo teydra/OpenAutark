@@ -38,7 +38,7 @@ import { ChatFace } from '../lib/chat-face.tsx';
 import { messagesFor } from '../lib/chat-lines.ts';
 import { personLabel } from '../lib/chat-naming.ts';
 import { backCell, Header, type HeaderCell } from '../lib/header.tsx';
-import { navigate, route } from '../lib/router.ts';
+import { back, navigate, route } from '../lib/router.ts';
 import { selfIdentity } from '../lib/self-identity.ts';
 import { voiceSessions } from '../lib/shell-state.ts';
 import { conversationMap, ensureConversation, settings } from '../lib/store.ts';
@@ -134,7 +134,7 @@ export function MeetingView(props: { conversationId: string; phone: boolean }) {
   ];
   const lead: HeaderCell = phone && joined
     ? { id: 'shrink', icon: 'caret-down', label: 'Back to Meetings – you stay in', onClick: toList }
-    : { ...backCell(toList), label: 'Back to Meetings' };
+    : backCell(back);
 
   const miss = state && liveMiss.value?.conversationId === conversationId && state.voice?.transport !== 'webrtc' ? liveMiss.value.line : undefined;
   const agents = scene.tiles.some((tile) => tile.kind === 'agent');

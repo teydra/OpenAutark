@@ -32,6 +32,7 @@ import { activity, allAgents, conversationMap, conversations, removeById, shownC
 import { dropBefore, forgetChat, forgetLines, linesBefore, messages, onListChange, onOpen, onRead, setLocalLines } from '../lib/chat-lines.ts';
 import { storeFilled, storeRead, whenStoreRead } from '../lib/local-store.ts';
 import { dropTask, putTasks, runningIds, taskViews } from '../lib/task-map.ts';
+import { thingGone } from '../lib/router.ts';
 import { takePeople } from '../lib/people.ts';
 import { session } from '../lib/session.ts';
 import { FirstScreen, firstWindow, readFirstList } from './first-screen.ts';
@@ -345,7 +346,7 @@ export class LocalPage {
           } else if (k === 'agents') {
             if (s) upsertById(allAgents, toAgent(s)); else removeById(allAgents, id);
           } else if (k === 'people') {
-            if (s) this.people.set(id, toPerson(s)); else this.people.delete(id);
+            if (s) this.people.set(id, toPerson(s)); else { this.people.delete(id); thingGone('person', id); }
             people = true;
           }
         }

@@ -31,6 +31,7 @@ public final class PhoneRoutesTest {
         check("chat:abc".equals(PhoneRoutes.tag(null, "abc", null)));
         check("task:t1".equals(PhoneRoutes.tag(null, null, "t1")) && "task:t1".equals(PhoneRoutes.tag(null, "", "t1")) && "task:t1".equals(PhoneRoutes.tag("", null, "t1")));
         check("notice".equals(PhoneRoutes.tag(null, null, null)));
+        check("history.replaceState(history.state,'','#/chat/abc');dispatchEvent(new HashChangeEvent('hashchange'))".equals(PhoneRoutes.opening("#/chat/abc")));
         check("route".equals(PhoneRoutes.EXTRA));
         check("#/settings/devices".equals(PhoneRoutes.place("http://127.0.0.1:47921/#/settings/devices")));
         check("#/chat/abc".equals(PhoneRoutes.place("#/chat/abc")));
