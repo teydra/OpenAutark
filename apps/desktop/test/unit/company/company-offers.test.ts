@@ -559,7 +559,7 @@ test('a forged, reused or stale ticket is refused, and the methods answer local 
 
   const device = { kind: 'pc', name: 'Laptop' };
   const params: Record<string, object> = { 'profiles.standing': { folder: 'company-2', person: OWNER, device }, 'profiles.takeFollow': { ticket: 't', folder: 'company-2', device: newPc(9) }, 'profiles.holds': { folder: 'company-2', person: OWNER, device: { ...device, key: pub(9) } } };
-  for (const method of ['profiles.holds', 'profiles.removeDevice', 'profiles.takeRemoval', 'profiles.takePc', 'profiles.linkPc', 'profiles.takeFollow', 'profiles.followPc', 'profiles.standing', 'profiles.takePhone', 'profiles.linkLater']) {
+  for (const method of ['profiles.holds', 'profiles.removeDevice', 'profiles.takeRemoval', 'profiles.takePc', 'profiles.linkPc', 'profiles.takeFollow', 'profiles.followPc', 'profiles.standing', 'profiles.takePhone', 'profiles.linkLater', 'profiles.useLine', 'profiles.takeLine']) {
     await assert.rejects(async () => handlers.get(method)!.handler((params[method] ?? { ticket: 't', folder: 'company-2' }) as never, {
       scope: { kind: 'agent', agentId: 'agt_x' }, services: { host: { app: two.app(a2Dir) } }, extras: { remote: a2.remote },
     } as never), /Local runtimes only/, method);

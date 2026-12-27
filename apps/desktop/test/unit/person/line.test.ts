@@ -27,7 +27,7 @@ async function three(t: TestContext) {
     const channel = { peerPub: fromB64url(key), onMessage: (next: typeof hear) => { hear = next; }, onClose: () => undefined, send: (message: { t: string }) => { sent.push(message); }, close: () => { closed = true; } } as unknown as SecureChannel;
     new Line(channel, {
       store, notes, clock: { now: () => 1_000 } as LineDeps['clock'], card: () => ({ name: 'Tablet', kind: 'pc' }), changed: () => undefined, noted: () => undefined,
-      speaker: { give: () => given, take: () => ({ news: 0, refused, useless: 0 }), hear: () => undefined } as unknown as LineDeps['speaker'],
+      speaker: { give: () => given, take: () => ({ news: 0, refused, useless: 0 }), hear: () => undefined, trusts: () => true } as unknown as LineDeps['speaker'],
     }, { may: () => true, spend: () => true }, turn);
     return { says: (message: object) => hear(message), sent, closed: () => closed };
   };

@@ -18,6 +18,8 @@ export const CALM = 40;
 export const BACK_MS = 5_000;
 /** What a new line costs, whoever opened it. */
 export const OPENING = 3;
+/** A message costs one more for each of these. The longest list there can be still fits into what a device has at once. */
+export const HEAVY = 512 * 1024;
 /** What there must be for a new line, so that it does not end after the first words. */
 const ROOM = 10;
 export const FIRST_MS = 60_000;

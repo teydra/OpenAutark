@@ -122,5 +122,14 @@ test('an entry that never signed in takes the next sign-in here only where it ca
   const two = people('ceo', 'ceo');
   assert.equal(reusable(entry({ thisPcOnly: true, onlyFor: { ref: ME, at: 5 } }), two), true);
   for (const patch of [{}, { thisPcOnly: true }, { thisPcOnly: true, onlyFor: { was: ME, at: 5 } }, { onlyFor: { ref: ME, at: 5 } }]) assert.equal(reusable(entry(patch), two), false);
-  for (const numbers of [people('ceo'), people('ceo', 'member'), people('member', 'ceo', 'ceo'), undefined]) assert.equal(reusable(entry({}), numbers), true);
+  for (const numbers of [people('ceo'), people('ceo', 'member'), people('member', 'ceo', 'ceo'), undefined]) {
+    assert.equal(reusable(entry({ provider: 'gemini-cli' }), numbers), true);
+    for (const provider of ['claude', 'codex'] as const) {
+      assert.equal(reusable(entry({ provider, thisPcOnly: true, onlyFor: { ref: ME, at: 5 } }), numbers), numbers !== undefined);
+      assert.equal(reusable(entry({ provider }), numbers), false);
+      assert.equal(reusable(entry({ provider, thisPcOnly: true }), numbers), numbers === undefined);
+      assert.equal(reusable(entry({ provider, thisPcOnly: true, onlyFor: { was: ME, at: 5 } }), numbers), false);
+      assert.equal(reusable(entry({ provider, thisPcOnly: true, onlyFor: { ref: LENA, at: 5 } }), numbers), false);
+    }
+  }
 });

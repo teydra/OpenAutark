@@ -86,7 +86,7 @@ import { dropHandedCode, handedCode, madeToJoin } from '../root/profiles.ts';
 import { AccountOffers } from '../remote/company-offers.ts';
 import { RemoveElsewhere } from '../remote/remove-elsewhere.ts';
 import { addingHere, proven, useByHand } from '../remote/profile-pc.ts';
-import { PlanOffers } from '../remote/plan-offers.ts';
+import { joinOtherPcs } from '../remote/other-pcs.ts';
 
 import { deviceTools, localCaps, registerDeviceHandlers } from './tools.ts';
 
@@ -311,26 +311,16 @@ export function createDevices(input: DevicesInput): Devices {
   });
   offers.start();
   // 2.1.164: the plans the person signed in to on their other PCs are offered here, and this PC's there
-  let planOffers: PlanOffers | undefined;
-  if (s.accounts.setOtherPcs) {
-    planOffers = new PlanOffers({
-      here, device: (id) => devicesRepo.get(id), mesh, now: () => s.clock.now(), log: s.log,
-      own: () => s.accounts.ownOffers?.() ?? Promise.resolve([]),
-      use: (key, everyone) => s.accounts.useFound?.(key, everyone) ?? Promise.reject(new WorkforceError('unavailable', 'Plans cannot be used on that PC.')),
-      removed: () => s.accounts.removedPlans?.() ?? [], removedRows: () => s.accounts.removedRows?.() ?? [],
-      takeRemoved: (logins, rows) => s.accounts.takeRemoved?.(logins, rows) ?? Promise.resolve(false),
-    });
-    s.accounts.setOtherPcs(planOffers);
-  }
+  const plans = joinOtherPcs(s, { here, device: (id) => devicesRepo.get(id), mesh });
   // P8: a phone's channel serves the one frame set with the scope its row gives (devices/phones), and devices.call reaches it
   const whose = { db: s.db, numbers: () => s.numbers };
   const links = new PhoneLinks({ rpc: { attach: (connection, scope) => input.rpc().attach(connection, scope) }, scope: (deviceId) => phoneScope(whose, deviceId), gone: (deviceId) => phoneGone(whose, deviceId), out: () => removedHere(s.db) !== undefined, bus: s.bus, log: s.log });
   mesh.setPhones(links);
   // A phone given to another person, here or by the sync, keeps no link with the scope it had; after the step that changed the list
   let rescoping = false;
-  const offPlans = s.bus.on('device.upserted', (device) => planOffers?.came(device));
+  const offPlans = s.bus.on('device.upserted', (device) => plans?.offers.came(device));
   const offScopes = s.bus.on('numbers.changed', () => {
-    planOffers?.forgetRemoved();
+    plans?.offers.forgetRemoved();
     if (rescoping) return;
     rescoping = true;
     queueMicrotask(() => { rescoping = false; endRemoved(devicesRepo, endHere); links.rescope(); });
@@ -443,6 +433,6 @@ export function createDevices(input: DevicesInput): Devices {
   return {
     pwa, push, company, ownRemovals, leaving, marks: entries.marks, remote, offers, elsewhere, meeting: meet, peer: listener, door, http,
     announceCaps,
-    stop: () => { void door.stop(); offers.stop(); card.stop(); offSettings(); offWakeFile(); offPower(); offNet(); offPeoplePush(); offReadClear(); joinNotices.stop(); offPhones(); screens.stop(); void shell.stop(); appPhones.stop(); adbPhone.stop(); bridge.closeAll(); offPlans(); offScopes(); offLinks(); entries.stop(); links.closeAll(); mesh.setPhones(undefined); mesh.setWaker(undefined); meet.stop(); remote.stop(); leaving.stop(); courier.stop(); ownRemovals.stop(); company.stop(); mesh.setCompany(undefined); responder.close(); },
+    stop: () => { void door.stop(); offers.stop(); card.stop(); offSettings(); offWakeFile(); offPower(); offNet(); offPeoplePush(); offReadClear(); joinNotices.stop(); offPhones(); screens.stop(); void shell.stop(); appPhones.stop(); adbPhone.stop(); bridge.closeAll(); plans?.own.close(); offPlans(); offScopes(); offLinks(); entries.stop(); links.closeAll(); mesh.setPhones(undefined); mesh.setWaker(undefined); meet.stop(); remote.stop(); leaving.stop(); courier.stop(); ownRemovals.stop(); company.stop(); mesh.setCompany(undefined); responder.close(); },
   };
 }

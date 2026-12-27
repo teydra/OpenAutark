@@ -76,6 +76,8 @@ export class RemovedRows {
 
   /** The person removed this plan everywhere, and this PC takes it out of this company. */
   say(row: RemovedRow): void { this.later(SAID, [row]); }
+  /** The same for a click on Remove: always a new removal, also when this PC's clock was set back since the last one, so it stands `HOLDS` times again. */
+  clicked({ id, at }: RemovedRow): void { this.say({ id, at: Math.max(at, 1 + (this.read<SaidRow>(SAID).find((row) => row.id === id)?.at ?? 0)) }); }
   /** What their other PCs in this company are told. */
   said(): RemovedRow[] { return this.read<SaidRow>(SAID).map(({ id, at }) => ({ id, at })); }
 
