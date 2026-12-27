@@ -36,7 +36,13 @@ export function registerSaid(table: HandlerTable, callDevice: (ctx: HandlerConte
     properties: {
       words: { type: ['string', 'null'], maxLength: 20000 },
       final: { type: ['boolean', 'null'] },
-      asked: { type: ['object', 'null'], properties: { action: { type: 'string', enum: ['call', 'join', 'tell'] }, among: { type: 'array', maxItems: 5, items: { type: 'string', maxLength: 128 } }, chatRefs: { type: 'array', maxItems: 5, items: { type: 'string', maxLength: 128 } }, text: { type: ['string', 'null'], maxLength: 20000 } }, additionalProperties: false },
+      asked: { type: ['object', 'null'], properties: {
+        action: { type: 'string', enum: ['call', 'join', 'tell'] },
+        among: { type: 'array', maxItems: 5, items: { type: 'string', maxLength: 128 } },
+        chatRefs: { type: 'array', maxItems: 5, items: { type: 'string', maxLength: 128 } },
+        names: { type: 'array', maxItems: 5, items: { type: 'string', maxLength: 1000 } },
+        text: { type: ['string', 'null'], maxLength: 20000 },
+      }, additionalProperties: false },
       places: { type: ['boolean', 'null'] },
       unsure: { type: ['boolean', 'null'] },
       doubt: { type: ['boolean', 'null'] },
@@ -58,7 +64,13 @@ export function registerSaid(table: HandlerTable, callDevice: (ctx: HandlerConte
     const about = back?.text ? text(back, 'text', { max: 20_000, multiline: true }) : '';
     // Keep every slot in the question, even an empty one: the order was spoken aloud.
     const choices = (values: unknown): string[] => Array.isArray(values) ? values.map((entry) => typeof entry === 'string' ? entry : '') : [];
-    const asked = back ? { action: oneOf(back, 'action', ['call', 'join', 'tell'] as const), among: choices(back.among), chatRefs: choices(back.chatRefs), ...(about ? { text: about } : {}) } : undefined;
+    const asked = back ? {
+      action: oneOf(back, 'action', ['call', 'join', 'tell'] as const),
+      among: choices(back.among),
+      ...(back.names !== undefined ? { names: choices(back.names) } : {}),
+      ...(back.chatRefs !== undefined ? { chatRefs: choices(back.chatRefs) } : {}),
+      ...(about ? { text: about } : {}),
+    } : undefined;
     const running = new Set(callLogOf(ctx.services)?.running().map((call) => call.conversationId) ?? []);
     const after = optText(o, 'after', { max: 200 });
     const read = (model: ReadSpoken) => spokenCommand(ctx.services, { words, tasksDestination: optBool(o, 'tasksDestination') ?? false, closingOnly: optBool(o, 'closingOnly') ?? false, draft: optBool(o, 'draft') ?? false, final: optBool(o, 'final') ?? false, places: optBool(o, 'places') ?? false, doubt: optBool(o, 'doubt') ?? false, called: optBool(o, 'called') ?? false, locked: optBool(o, 'locked') ?? false, amid: optBool(o, 'amid') ?? false, ...(asked ? { asked } : {}) }, actorOf(ctx).listed(ctx.services.chats.list()), running, model, closingModel(ctx.services));

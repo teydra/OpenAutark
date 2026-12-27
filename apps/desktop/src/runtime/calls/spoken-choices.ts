@@ -20,16 +20,24 @@ export const toOf = ({ kind, id, name, people, chatRef, taskCreatedAt }: SpokenT
   kind, id, name, ...(people ? { people } : {}), ...(chatRef ? { chatRef } : {}), ...(taskCreatedAt !== undefined ? { taskCreatedAt } : {}),
 });
 
+/** Only old, opaque ids are never renumbered. A numbered chat needs proof even with an older client. */
+export function originalChoice(all: readonly CallTarget[], id: string, ref?: string, name?: string): CallTarget | undefined {
+  const matches = all.filter((target) => ref ? target.chatRef === ref : !isStamp(id) && !target.chatRef && target.id === id);
+  if (matches.length !== 1) return;
+  // A name can move to another chat, too. Compare the exact label, not how it sounds.
+  if ((ref || name !== undefined) && name !== matches[0].name) return;
+  return matches[0];
+}
+
 /** Never shorten the list: the second name must not become the first, nor the last one left a yes. */
-export function originalChoices({ among, chatRefs }: SpokenAsk, all: readonly CallTarget[]): CallTarget[] | undefined {
+export function originalChoices({ among, chatRefs, names }: SpokenAsk, all: readonly CallTarget[]): CallTarget[] | undefined {
   if (chatRefs && chatRefs.length !== among.length) return;
+  if (names && names.length !== among.length) return;
   const choices: CallTarget[] = [];
   for (const [index, id] of among.entries()) {
-    const ref = chatRefs?.[index];
-    // Only old, opaque ids are never renumbered. A numbered chat needs proof even with an older client.
-    const matches = all.filter((target) => ref ? target.chatRef === ref : !isStamp(id) && !target.chatRef && target.id === id);
-    if (matches.length !== 1 || choices.includes(matches[0])) return;
-    choices.push(matches[0]);
+    const target = originalChoice(all, id, chatRefs?.[index], names?.[index]);
+    if (!target || choices.includes(target)) return;
+    choices.push(target);
   }
   return choices;
 }

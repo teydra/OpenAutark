@@ -39,7 +39,7 @@ public final class SpokenTurnTest {
             turn.begin(now);
         }
 
-        @Override public void look(boolean last, String action, List<String> among, List<String> chatRefs, String about, String after) { amid = turn.amid(); if (begins) turn.begun(); did.add("look" + (last ? " last" : "") + (action == null ? "" : " " + action + among) + (chatRefs.isEmpty() ? "" : " refs:" + chatRefs) + (about.isEmpty() ? "" : " about:" + about) + (after == null ? "" : " after:" + after)); }
+        @Override public void look(boolean last, String action, List<String> among, List<String> chatRefs, List<String> names, String about, String after) { amid = turn.amid(); if (begins) turn.begun(); did.add("look" + (last ? " last" : "") + (action == null ? "" : " " + action + among) + (chatRefs.isEmpty() ? "" : " refs:" + chatRefs + " names:" + names) + (about.isEmpty() ? "" : " about:" + about) + (after == null ? "" : " after:" + after)); }
         @Override public void fresh() { fresh++; }
         @Override public void sure() { sure = true; did.add("sure"); }
         @Override public void ready() { did.add("ready"); }
@@ -701,7 +701,12 @@ public final class SpokenTurnTest {
                 said("", "conversationId", "1.1.1", "name", "Anna Maier", "chatRef", "two")), "text", "Tell Anna I am late");
         f = new Fake(false, false);
         f.speak(1_600).quiet(1_400).answer(choices).spoken().told();
-        check(f.speak(600).quiet(1_400).told().equals("look last tell[1.1.2, 1.1.1] refs:[one, two] about:Tell Anna I am late"), "the two identities go back in the order spoken");
+        check(f.speak(600).quiet(1_400).told().equals("look last tell[1.1.2, 1.1.1] refs:[one, two] names:[Anna Meyer, Anna Maier] about:Tell Anna I am late"), "the identities and names go back in the order spoken");
+        f = new Fake(false, false);
+        Object incomplete = said("ask", "action", "tell", "among", Arrays.asList(
+                said("", "conversationId", "1.1.2", "chatRef", "one"),
+                said("", "conversationId", "1.1.1", "name", "Anna Maier", "chatRef", "two")), "text", "Tell Anna I am late");
+        check(f.speak(1_600).quiet(1_400).answer(incomplete).spoken().told().endsWith("over kept:Tell Anna I am late"), "a missing name never shortens the list");
         f = new Fake(false, false);
         Object legacy = said("ask", "action", "tell", "among", Arrays.asList(who("1.1.1", "Anna Meyer")), "text", "Tell Anna I am late");
         check(f.speak(1_600).quiet(1_400).answer(legacy).spoken().told().endsWith("over kept:Tell Anna I am late"), "a number alone leaves the words in the bubble");

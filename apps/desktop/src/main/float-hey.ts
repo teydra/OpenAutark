@@ -382,9 +382,10 @@ export async function doSpoken(words: string, deps: SpokenDeps): Promise<SpokenA
     const message = other ? words : fresh(command.text);
     if (message) await draft(message); // the message waits while he says whom
     await deps.bar.act({ act: 'open' });
-    deps.say(`Which one: ${command.among.map((one) => one.name).join(', ')}? Say “Hey Autark” and the full name.`);
+    const names = command.among.map((one) => one.name);
+    deps.say(`Which one: ${names.join(', ')}? Say “Hey Autark” and the full name.`);
     const chatRefs = command.among.map((one) => one.chatRef ?? '');
-    return { action: command.action, among: command.among.map((one) => one.conversationId), ...(chatRefs.some(Boolean) ? { chatRefs } : {}), ...(command.text ? { text: command.text } : {}) };
+    return { action: command.action, among: command.among.map((one) => one.conversationId), names, ...(chatRefs.some(Boolean) ? { chatRefs } : {}), ...(command.text ? { text: command.text } : {}) };
   } else if (command?.kind === 'send' && command.to && about && command.text === about && answers(words, command.to, deps.asked!)) {
     // The answer to "Which one?": the waiting words are for this one. What was said beside the name stays too.
     await draft(command.byModel ? `@${command.to.name} ${words}` : `@${command.to.name}`);

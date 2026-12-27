@@ -31,7 +31,7 @@
 
 import type { SpokenAsk, SpokenCommand, SpokenJudged, SpokenMeant } from '../../shared/model/call-spoken.ts';
 import type { ConversationSummary } from '../../shared/model/chat.ts';
-import { ask, beside, originalChoices, toOf } from './spoken-choices.ts';
+import { ask, beside, originalChoice, originalChoices, toOf } from './spoken-choices.ts';
 import type { RuntimeServices } from '../contracts.ts';
 import type { NameDeps } from '../chat/titles.ts';
 import { dayZone } from '../day/clock.ts';
@@ -166,14 +166,16 @@ async function commandOf(s: S, input: SpokenInput, chats: readonly ConversationS
   }
   const among = input.asked && originalChoices(input.asked, all);
   const { bare: ordering, only: orderOnly } = orderAlone(sent ?? words, among), over = input.asked && !input.amid && !ordering && tasksAtEnd(words) ? await checkEnd() : undefined; // an order to the tasks is no answer to an open question
-  if (input.asked && !among) {
+  const answer = input.asked && among && !orderOnly && over?.order !== 'task' && await answered(told ? { ...input, words: sent!, final: true } : input, input.asked, among, all, running, read);
+  const to = answer && answer.kind === 'send' ? answer.to : undefined;
+  // A correction may also name a chat outside the list. It needs its own unambiguous identity.
+  if (input.asked && (!among || (to?.kind === 'chat' && !originalChoice(all, to.id, to.chatRef, to.name)))) {
     if (over?.order === 'task' && input.tasksDestination) {
       const tasks = await close(over);
       if (tasks) return tasks;
     }
     return input.final ? { kind: 'request', text: [unsent, words].filter(Boolean).join(' ') } : { kind: 'more' };
   }
-  const answer = input.asked && among && !orderOnly && over?.order !== 'task' && await answered(told ? { ...input, words: sent!, final: true } : input, input.asked, among, all, running, read);
   if (answer) return answer;
 
   const rest: SpokenCommand = input.final ? { kind: 'request', text: sent ?? words } : { kind: 'more' };
