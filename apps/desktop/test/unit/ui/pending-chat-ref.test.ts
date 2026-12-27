@@ -42,7 +42,7 @@ Object.assign(rpc, {
   on: () => () => undefined,
 });
 
-const { conversations, messagesFor, putMessage } = await import('../../../src/ui/lib/store.ts');
+const { conversations, forgetChat, messagesFor, putMessage } = await import('../../../src/ui/lib/store.ts');
 const { draftFor, updateDraft } = await import('../../../src/ui/chat/composer/draft.ts');
 const { sendDraft } = await import('../../../src/ui/chat/composer/send.ts');
 const { addPending, queueLine, sendingText, startChatOutbox } = await import('../../../src/ui/chat/pending-sends.ts');
@@ -321,6 +321,8 @@ async function movedWhileUploading(t: TestContext, name: string, refusal?: () =>
   const ids = ['msg_' + name + '_1', 'msg_' + name + '_2'] as const;
   const go = Promise.withResolvers<void>();
   t.after(() => { uploading = undefined; go.resolve(); rpc.status.value = 'closed'; });
+  // The fake summary list does not clear final messages when the next test reuses a number.
+  for (const id of ['21', '22', '23']) forgetChat(id);
   view(['21', refs[0]], ['22', refs[1]]);
   await connect();
   const lines: OutboxLine[] = [];

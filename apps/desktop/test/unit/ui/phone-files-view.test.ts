@@ -436,11 +436,11 @@ test('a picture over 8 MB is not loaded because it is drawn: a tap brings it in 
   let answer = () => undefined as void;
   app.lab.hold = new Promise((done) => { answer = done; });
   view.tap();
-  await until('how far it is', () => view.text() === 'Loading… 0 %');
+  await until('how far it is', () => view.text() === '0 %');
   answer();
   await until('the picture', () => !!view.image());
   assert.equal(app.urls.get(view.src()!)!.size, LARGE, 'whole');
-  assert.ok(app.said.some((text) => /^Loading… [1-9]\d? %$/.test(text)), 'the share grew');
+  assert.ok(app.said.some((text) => /^[1-9]\d? %$/.test(text)), 'the share grew');
 
   await kept(idb, 'picture-1');
   const after = start(t, { online: false, offlineKnown: true });
@@ -489,7 +489,7 @@ test('a recording of any size comes on a tap; a large one says how far it is', a
   let answer = () => undefined as void;
   app.lab.hold = new Promise((done) => { answer = done; });
   view.tap();
-  await until('how far it is', () => view.text() === 'Loading… 0 %');
+  await until('how far it is', () => view.text() === '0 %');
   answer();
   await until('the player', () => !!view.src());
   for (const draw of [app.recording, app.voice]) {
@@ -508,9 +508,9 @@ test('a large picture on its way can be stopped: nothing more is asked for, ever
   assert.equal(view.stop(), undefined, 'nothing to stop yet');
   const answer = hold(app);
   view.tap();
-  await until('it is on its way', () => view.text() === 'Loading… 0 %' && app.lab.asked.length === 1);
+  await until('it is on its way', () => view.text() === '0 %' && app.lab.asked.length === 1);
   const [later, block] = [app.picture(line), app.block('picture-1')];
-  await until('views opened meanwhile show the same load', () => later.text() === 'Loading… 0 %' && block.text() === 'Loading picture…Stop');
+  await until('views opened meanwhile show the same load', () => later.text() === '0 %' && block.text() === 'Loading picture…Stop');
 
   block.stop()!.fire('Click');
   await until('all offer it again', () => view.text() === 'Tap to load' && later.text() === 'Tap to load' && block.text() === 'Load picture · 9.0 MB');
@@ -537,7 +537,7 @@ test('a stopped load asked for again while its piece is still under way goes on 
   view.stop()!.fire('Click');
   await until('it is offered again', () => view.text() === 'Tap to load');
   view.tap();
-  await until('it is on its way again', () => view.text() === 'Loading… 0 %');
+  await until('it is on its way again', () => view.text() === '0 %');
   await wait(30);
   answer();
   await until('the picture', () => !!view.image());

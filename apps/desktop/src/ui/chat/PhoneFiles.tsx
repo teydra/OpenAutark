@@ -84,7 +84,7 @@ function LargePicture(props: PictureView) {
   const late = useLate(looking);
   if (undrawn) return props.chip({});
   if (url || looking) return <Picture {...props} url={url} spin={late} onUndrawn={() => setUndrawn(true)} />;
-  return props.chip({ why: why ?? (busy ? `Loading… ${share} %` : 'Tap to load'), busy, onOpen: ask, onStop: busy ? stop : undefined });
+  return props.chip({ why: why ?? (busy ? `${share} %` : 'Tap to load'), busy, onOpen: ask, onStop: busy ? stop : undefined });
 }
 
 /** A stored file of any size that comes when it is asked for, and at once when this phone holds it. */
@@ -147,5 +147,5 @@ export function PhoneRecording(props: { attachment: Attachment; voice?: boolean;
   if (url && url === unplayed) return isLocalFile(fileId) ? props.chip({ why: "Can't be played here", length }) : <CantShow kind="audio" fileId={fileId} />;
   if (props.voice) return <VoicePlayer attachment={attachment} length={length} url={url ?? undefined} bytes={url ? fileBlob(fileId) : undefined} ask={{ load: ask, busy, why, size: fileSize(size), share: large ? `${share} %` : undefined, stop: large ? stop : undefined }} onError={failed} />;
   if (url) return <audio class="attachment-audio" controls autoPlay={sound.current} src={url} preload="metadata" onError={failed} {...playerGuard(url)} />;
-  return props.chip({ why: why ?? (busy && large ? `Loading… ${share} %` : undefined), length, busy, onOpen: ask, onStop: busy && large ? stop : undefined });
+  return props.chip({ why: why ?? (busy && large ? `${share} %` : undefined), length, busy, onOpen: ask, onStop: busy && large ? stop : undefined });
 }

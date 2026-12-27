@@ -353,11 +353,13 @@ export async function adoptLine(line: OutboxLine): Promise<boolean> {
  */
 const delivery = box.delivery(tryLine, {
   async list() {
+    // A background read begun offline must not race the next connection’s own round.
+    const link = connected() ? sessionConnection() : undefined;
     let lines = await box.list();
     for (const line of lines) place(line);
     if (unsaved.size || lines.some(canReturn)) { await handbacks.run(); lines = await box.list(); }
     const stuck = lines.filter((line) => canReturn(line) || unsaved.has(lineKey(line)));
-    const ready = connected() ? lines.filter((line) => !line.refused && targetHere(line)) : [];
+    const ready = link === sessionConnection() && connected() ? lines.filter((line) => !line.refused && targetHere(line)) : [];
     return [...ready, ...stuck.slice(0, 1)];
   },
   queueKey: (line) => line.refused ? '' : line.recordKey, // a storage retry also runs behind a paused line
