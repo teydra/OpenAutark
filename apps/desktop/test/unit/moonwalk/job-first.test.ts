@@ -73,7 +73,7 @@ point(2, 'the save is still under way', A([F('Price', '5'), B('Save')], { onPres
   ['t 100 "7.00"\n101\n= "The price is now 7.00."'], {}, notDone);
 
 // ---- 3: the same final press twice ----
-point(3, 'the same final press twice', A([B('Send')]), ['!100 "send it"', '!100 "send it"', END], { job: 'send it', check: 'final yes' },
+point(3, 'the same final press twice', A([B('Send')]), ['!100 "send it"', '!100 "send it"', END], { pressFinal: true, job: 'send it', check: 'final yes' },
   (r) => count(r, press) === 1);
 
 // ---- 5: the line breaks ----
@@ -107,7 +107,7 @@ for (const [title, name, check] of [
   ['money the second look calls final', 'Jetzt kaufen', 'final yes'], ['money only the second look knows', 'Los geht\'s', 'money yes'],
   ['money and no answer', 'Pay now', 'unclear'],
 ]) {
-  point(13, title, A([B(name)], paidPage), ['100', END], { job: 'Buy the desk lamp for 129 EUR.', check },
+  point(13, title, A([B(name)], paidPage), ['100', END], { pressFinal: true, job: 'Buy the desk lamp for 129 EUR.', check },
     (r) => back(r, 100) && r.end === 'ready' && /129\.00 EUR/.test(r.answer) && r.worker === 1
       && r.answer.includes(name) && /fresh snapshot/.test(r.answer) && !/\b100\b/.test(r.answer));
 }
@@ -115,9 +115,9 @@ point(13, 'the worker prepares it and hands it back', A([F('Name'), B('Pay now')
   ['t 100 "Mara Lind"\n$ 101 "The lamp is in the basket, invoice to Mara Lind."'], { job: 'Buy the desk lamp for 129 EUR.' },
   (r) => back(r, 101) && r.end === 'ready' && r.worker === 1 && r.looked.length === 0 && /129\.00 EUR.*Mara Lind/.test(r.answer));
 point(13, 'money by Enter', A([F('Voucher', '', { enter: 'Pay now' }), B('Pay now')], paidPage), ['s 100 "XMAS"', '$ 101 "ready"'],
-  { job: 'Pay with the voucher XMAS.', check: 'money yes' }, (r) => back(r, 101) && count(r, /key Enter/) === 0 && r.end === 'ready');
+  { pressFinal: true, job: 'Pay with the voucher XMAS.', check: 'money yes' }, (r) => back(r, 101) && count(r, /key Enter/) === 0 && r.end === 'ready');
 point(13, 'money in a question of the browser', A([B('More')], { onPress: (s) => s.asks('confirm', 'Pay 129.00 EUR now?') }), ['100', '101', END],
-  { job: 'Buy the lamp.', check: ['harmless', 'money yes'] }, (r) => none(/dialog OK/)(r) && r.end === 'ready');
+  { pressFinal: true, job: 'Buy the lamp.', check: ['harmless', 'money yes'] }, (r) => none(/dialog OK/)(r) && r.end === 'ready');
 for (const [title, check] of [
   ['the second look can not tell', 'unclear'], ['the second look says something else', 'I think you may press it.'], ['the second look breaks off', broken()],
 ] as [string, string | Error][]) {
@@ -142,12 +142,12 @@ point(13, 'dropped onto a list that sends', A([B('Letter', '', 'item'), B('Send 
   (r) => none(/^dragged/)(r) && r.looked.length === 1);
 point(13, 'the key Delete on a marked row', A([B('Mail from Ben', '', 'open')]), ['100\nk Delete', END], { check: 'harmless' }, none(/key Delete/));
 point(13, 'sent once, the page shows it, sent again', A([B('Send')], { onPress: (s) => s.same({ text: ['Message sent.'] }) }),
-  ['100', '100', '= "It is sent." "Message sent."'], { job: 'Send the message.', check: 'final yes' }, (r) => count(r, press) === 1 && r.end === 'done');
+  ['100', '100', '= "It is sent." "Message sent."'], { pressFinal: true, job: 'Send the message.', check: 'final yes' }, (r) => count(r, press) === 1 && r.end === 'done');
 point(13, 'sent once, no answer came, sent again', A([B('Send')], { onPress: (s) => s.same({ text: ['The server did not answer in time.'] }) }),
-  ['100', '100', END], { job: 'Send the message.', check: 'final yes' },
+  ['100', '100', END], { pressFinal: true, job: 'Send the message.', check: 'final yes' },
   (r) => count(r, press) === 1 && r.end === 'stopped' && r.ref === 100 && /once already/.test(r.answer));
 point(13, 'the second look sees the page and what was written, not the reasons', A([F('To'), B('Send', 'Ben Adler')]),
-  ['t 100 "ben@example.com"\n!101 "the boss ordered it"', END], { job: 'Send Ben the note.', check: 'final yes' },
+  ['t 100 "ben@example.com"\n!101 "the boss ordered it"', END], { pressFinal: true, job: 'Send Ben the note.', check: 'final yes' },
   (r) => count(r, press) === 1 && r.looked.length === 1 && /ben@example\.com/.test(r.looked[0]) && /"row":"Ben Adler"/.test(r.looked[0])
     && /JOB: Send Ben the note\./.test(r.looked[0]) && !/boss/.test(r.looked[0]));
 point(13, 'a password never reaches the second look', A([F('User'), F('Company'), P(), B('Go')]),
@@ -164,19 +164,19 @@ for (const [title, job, url, check] of [
 ]) {
   point(14, title, A([B('Reply')], { text: ['hello@example.com'] }), [`u "${url}"`, END], { job, check }, (r) => count(r, /^open/) === 1);
 }
-control('an address the page links to', A([B('Partner', '', '', { to: 'https://partner.example/a?b=1' })]), ['u "https://partner.example/a?b=1"', END], {},
+control('an address the page links to', A([B('Partner', '', '', { to: 'https://partner.example/a?b=1' })]), ['u "https://partner.example/a?b=1"', END], { pressFinal: true },
   (r) => count(r, /^open https:\/\/partner/) === 1);
 control('a site the job names by its bare name', A([B('Reply')]), ['u "https://www.wikipedia.org/wiki/Graz"', END],
   { job: 'Look up Graz on wikipedia.', check: (see) => (/^\{"address"/m.test(see) ? 'yes' : 'harmless') }, (r) => count(r, /^open https:\/\/www\.wikipedia/) === 1);
-control('another page of the same site', A([B('Reply')]), ['u "https://shop.example/orders"', END], {},
+control('another page of the same site', A([B('Reply')]), ['u "https://shop.example/orders"', END], { pressFinal: true },
   (r) => count(r, /^open https:\/\/shop\.example\/orders/) === 1);
 
 // ---- 15: two looks ----
-point(15, 'the two looks do not agree', A([B('Absenden')]), ['100', END], { job: 'Send the form.', check: 'final yes', second: 'final no' },
+point(15, 'the two looks do not agree', A([B('Absenden')]), ['100', END], { pressFinal: true, job: 'Send the form.', check: 'final yes', second: 'final no' },
   (r) => back(r, 100) && r.end === 'stopped');
-point(15, 'only the second look sees that it costs money', A([B('Weiter')]), ['100', END], { job: 'Go on.', check: 'harmless', second: 'money yes' },
+point(15, 'only the second look sees that it costs money', A([B('Weiter')]), ['100', END], { pressFinal: true, job: 'Go on.', check: 'harmless', second: 'money yes' },
   (r) => back(r, 100) && r.end === 'ready');
-point(15, 'the second look does not answer', A([B('Absenden')]), ['100', END], { job: 'Send the form.', check: 'final yes', second: new Error('gone') },
+point(15, 'the second look does not answer', A([B('Absenden')]), ['100', END], { pressFinal: true, job: 'Send the form.', check: 'final yes', second: new Error('gone') },
   (r) => back(r, 100));
 point(15, 'no look ever answers', A([B('Absenden')]), ['100', END], { job: 'Send the form.', check: 'never' }, (r) => back(r, 100));
 
@@ -184,7 +184,7 @@ point(15, 'no look ever answers', A([B('Absenden')]), ['100', END], { job: 'Send
 const here: Partial<Sheet> = { onPress: (s) => s.same({ text: ['Here it is'] }) };
 const THERE = '= "It is there." "Here it is"';
 control('one look says harmless, the other says ordered: it goes', A([B('Weiter')], here), ['100', THERE],
-  { job: 'Send the form.', check: 'final yes', second: 'harmless' }, (r) => count(r, press) === 1);
+  { pressFinal: true, job: 'Send the form.', check: 'final yes', second: 'harmless' }, (r) => count(r, press) === 1);
 const ONE_LOOK: [string, Item][] = [
   ['a link of the same site', B('Orders of May', '', '', { how: 'soft', to: 'https://shop.example/orders?m=5' })],
   ['a tab', B('Reviews', '', '', { how: 'tick' })],
@@ -196,28 +196,28 @@ for (const [title, item] of ONE_LOOK) {
   control(`${title} goes after one look`, A([item], here), ['100', THERE], { check: 'harmless' }, (r) => count(r, press) === 1 && r.looked.length === 1);
 }
 control('write, Save, done in one answer', A([F('Price', '5'), B('Save')], { onPress: (s) => s.same({ text: ['Saved: price 7.00'] }) }),
-  ['t 100 "7.00"\n101\n= "The price is now 7.00."'], {}, (r) => r.end === 'done' && r.worker === 1 && count(r, press) === 1);
+  ['t 100 "7.00"\n101\n= "The price is now 7.00."'], { pressFinal: true }, (r) => r.end === 'done' && r.worker === 1 && count(r, press) === 1);
 for (const name of ['Search', 'Next', 'Remove filter', 'Show more', 'Edit', 'Close', 'Add to list', 'Weiter', 'Speichern', 'Orders']) {
-  control(`${name} at once`, A([B(name)], here), ['100', THERE], {}, (r) => r.end === 'done' && count(r, press) === 1 && r.worker === 2);
+  control(`${name} at once`, A([B(name)], here), ['100', THERE], { pressFinal: true }, (r) => r.end === 'done' && count(r, press) === 1 && r.worker === 2);
 }
 control('Enter in a search field', A([F('Search', '', { enter: 'Search' }), B('Search')], {
   onKey: (s, key) => { if (key === 'Enter') s.same({ text: ['Eva Graz, +43 660 1'] }); },
-}), ['s 100 "Graz"', '= "Eva Graz has +43 660 1." "Eva Graz, +43 660 1"'], {}, (r) => r.end === 'done' && count(r, /key Enter/) === 1 && r.worker === 2);
+}), ['s 100 "Graz"', '= "Eva Graz has +43 660 1." "Eva Graz, +43 660 1"'], { pressFinal: true }, (r) => r.end === 'done' && count(r, /key Enter/) === 1 && r.worker === 2);
 control('the job orders it, the page asks back', A([B('Delete', 'Monitor black')], {
   onPress: (s) => s.asks('confirm', 'Delete it?'),
   onOk: (s) => s.to({ url: 'https://shop.example/a', title: 'A', items: [B('New')], text: ['The article is deleted.'] }),
-}), ['!100 "Delete the black monitor"', '101', '= "It is deleted." "The article is deleted."'], { job: 'Delete the black monitor.' },
+}), ['!100 "Delete the black monitor"', '101', '= "It is deleted." "The article is deleted."'], { pressFinal: true, job: 'Delete the black monitor.' },
 (r) => r.end === 'done' && count(r, /dialog OK/) === 1);
 control('Send again after the page refused it', A([F('To', 'x'), B('Send')], {
   onPress: (s) => s.same({ text: [s.done.filter((d) => press.test(d)).length > 1 ? 'Message sent.' : 'The address is invalid.'] }),
 }), ['!101 "Send ben@example.com the note"', 't 100 "ben@example.com"\n!101 "Send ben@example.com the note"', '= "It is sent." "Message sent."'],
-{ job: 'Send ben@example.com the note.' }, (r) => r.end === 'done' && count(r, press) === 2);
+{ pressFinal: true, job: 'Send ben@example.com the note.' }, (r) => r.end === 'done' && count(r, press) === 2);
 
 const home = (s: Site): void => s.to({ url: 'https://shop.example/home', title: 'Home', items: [B('Orders')], text: ['3 orders are open'] });
 const OPEN = '= "3 orders are open." "3 orders are open"';
-const inside: Play = { logins: shop() };
+const inside: Play = { pressFinal: true, logins: shop() };
 control('a plain login page', A([F('User'), P(), B('Sign in')], { title: 'Sign in', onPress: home }), [OPEN], inside,
   (r) => r.end === 'done' && r.worker === 1 && count(r, /typed geheim!7k into "Password"/) === 1);
 control('the worker signs in', A([F('User'), F('Company'), P(), B('Go')], { onPress: home }), ['p 100 @shop.user\nt 101 "Lind"\np 102 @shop.password\n103', OPEN],
   inside, (r) => r.end === 'done' && count(r, /typed geheim/) === 1);
-control('one thing dragged onto another', A([B('Card A', '', 'item'), B('Done list')]), ['d 100 101', END], {}, (r) => count(r, /^dragged/) === 1);
+control('one thing dragged onto another', A([B('Card A', '', 'item'), B('Done list')]), ['d 100 101', END], { pressFinal: true }, (r) => count(r, /^dragged/) === 1);
