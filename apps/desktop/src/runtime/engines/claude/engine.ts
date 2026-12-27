@@ -212,7 +212,8 @@ export class ClaudeEngine implements Engine {
     if (agentTurn && (plain ? input.signal.aborted : !(await cli.first(() => this.help(exe, input.account, FIRST_HELP_MS), input.signal)))) return { text: '', stop: 'interrupted', error: ERR.cancelled() }; // nothing written, no session marked
     const flags = agentTurn && !plain ? cli.args() : []; // summarized thinking, and compaction near the run ceiling where the CLI can (lean.ts)
     const base = path.join(this.deps.tempDir, `claude-${input.runId}-${this.uuid().slice(0, 8)}`);
-    const promptFile = input.system.stable ? `${base}.prompt.md` : undefined; // none: a helper turn on Claude Code's own prompt
+    // An agent can have deliberately empty instructions. Only a helper may ask for the CLI's own prompt.
+    const promptFile = agentTurn || input.system.stable ? `${base}.prompt.md` : undefined;
     const mcpFile = `${base}.mcp.json`;
     const { transcript, rest } = claudeHistory(resume ? [] : input.earlier ?? [], { cwd: input.cwd, uuid: this.uuid, now: this.now });
     const historyFile = transcript ? `${base}.history.jsonl` : undefined;
