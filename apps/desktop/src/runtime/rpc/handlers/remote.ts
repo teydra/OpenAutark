@@ -13,6 +13,7 @@ import { WorkforceError } from '../../../shared/errors.ts';
 import { codeLink } from '../../../shared/company/index.ts';
 import { heldBy, WITH_ANOTHER_USER } from '../../remote/already-here.ts';
 import { approvedPhone, linkProfile, markedPhone, takePhone } from '../../remote/profile-phone.ts';
+import { takeWish } from '../../person/line-ticket.ts';
 import { approvedPc, dropFollowMark, followHere, isSibling, takeFollow, takePc } from '../../remote/profile-pc.ts';
 import { readDecide } from '../../remote/shown.ts';
 import { joinStateFor, refuseBlindAccept } from '../join-codes.ts';
@@ -171,6 +172,15 @@ export function register(table: HandlerTable): void {
     const done = await ctx.extras.remote.followed((device) => followHere(app, ticket, folder, device));
     dropFollowMark(app);
     return done;
+  });
+  // the lines between the person's own devices (person/line-ticket.ts): useLine lends them, takeLine says for what; My ID off: neither does anything
+  table.add('profiles.useLine', internal, async ({ ticket, folder }, ctx) => {
+    if (ctx.scope.kind !== 'owner') throw new WorkforceError('forbidden', 'Local runtimes only.');
+    return await ctx.services.ownDevices?.lend(ticket, folder) ?? { not: true as const };
+  });
+  table.add('profiles.takeLine', internal, ({ ticket, folder }, ctx) => {
+    if (ctx.scope.kind !== 'owner') throw new WorkforceError('forbidden', 'Local runtimes only.');
+    return takeWish(ticket, folder);
   });
   table.add('remote.decide', { agent: 'person-secure', secure: true, params: {
     type: 'object',

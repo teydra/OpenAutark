@@ -15,7 +15,8 @@ import type { PersonWire } from '../devices/person-setup.ts';
 import { b64url, fromB64url } from '../devices/keys.ts';
 import { Knocks, type From } from './knocks.ts';
 import { Line, type LineDeps } from './line.ts';
-import { Account, OPENING, Patience, type Purse } from './patience.ts';
+import { Kinds, Talk, type Answered, type News } from './talk.ts';
+import { Account, HEAVY, OPENING, Patience, type Purse } from './patience.ts';
 import { Turns } from './turns.ts';
 import { MOST, whomOf, type Pin, type Whom } from './whom.ts';
 
@@ -37,20 +38,21 @@ const SEEN_MS = 1_000;
 /** So long a line with the last word on it waits for the other side to close it. */
 export const LAST_MS = 10_000;
 export { KNOCKS, type From } from './knocks.ts';
+export { HEAVY } from './patience.ts';
 /** A new place wakes its own device, at most so often: this many at once, then one each PLACE_MS. Each device has its own account. */
 export const PLACES = 3;
 export const PLACE_MS = 60_000;
-/** A message costs one more for each of these. The longest list there can be still fits into what a device has at once. */
-export const HEAVY = 512 * 1024;
 /** The turn of this device itself, beside those of the others. */
 const OWN = '';
 
-export interface LinksDeps extends LineDeps {
+export interface LinksDeps extends Omit<LineDeps, 'further'> {
   ways: Way[];
   timers: Timers;
   sign(data: Uint8Array): Uint8Array;
   /** Others are its pins now though the list is the same (whom.ts): the meeting server has to hear it. */
   others(): void;
+  /** Who deals with the messages of further kinds; absent: nobody. */
+  kinds?: Kinds;
 }
 
 /** `ends`: the other device left by itself, and its line may stand no longer than this. */
@@ -70,6 +72,7 @@ export class Links {
   readonly #knocks: Knocks;
   readonly #places = new Map<string, Account>();
   readonly #turns: Turns;
+  readonly #talk: Talk;
   /** What waits for its turn already and need not wait twice. */
   readonly #due = new Set<Line | typeof OWN>();
   #seen: { whom: Whom; at: number } | undefined;
@@ -84,6 +87,11 @@ export class Links {
     this.#patience = new Patience(now);
     this.#knocks = new Knocks(now);
     this.#turns = new Turns(deps.timers, now);
+    this.#talk = new Talk({
+      kinds: deps.kinds ?? new Kinds(), clock: deps.clock, timers: deps.timers, line: (key) => this.#lines.get(key)?.line,
+      others: () => { const { there, me } = this.#look(); return there.has(me) ? [...there].filter((key) => key !== me) : []; },
+      dial: (keys) => this.#dial(keys),
+    });
   }
 
   /** Whom this device keeps in touch with, those that are in first; read anew. Last those that left by themselves and still have a
@@ -99,6 +107,13 @@ export class Links {
   known(): string[] { return this.#stopped ? [] : this.#whom().pins.map(({ fp }) => fp); }
 
   online(key: string): boolean { return this.#lines.has(key); }
+
+  /** To one device, when it is in and has a line: a message, or an ask that waits `ms` for its answer (talk.ts). */
+  send(key: string, kind: string, body: unknown): boolean { return this.#talk.send(key, kind, body); }
+  ask(key: string, kind: string, body: unknown, ms: number): Promise<Answered> { return this.#talk.ask(key, kind, body, ms); }
+
+  /** Hears from every other device that is in what it knows, and says which ones kept silent for `ms` (talk.ts). */
+  refresh(ms: number, but?: string): Promise<News> { return this.#talk.refresh(ms, but); }
 
   /** Opens what is missing and ends what has no reason any more. */
   reach(): void {
@@ -195,6 +210,7 @@ export class Links {
       this.#setup.clear();
     }
     this.#turns.stop();
+    this.#talk.stop();
     this.#rested();
     if (this.#next !== undefined) this.#deps.timers.clear(this.#next);
     this.#next = undefined;
@@ -278,6 +294,19 @@ export class Links {
     this.#needed(pins.length > 0);
   }
 
+  /** For these alone what `wake` does for all: this device opens the line itself, and their rest grows on if that fails. One that
+   *  has to wait for its account goes on waiting. */
+  #dial(keys: string[]): void {
+    for (const key of keys) {
+      if (this.#lines.has(key) || this.#trying.has(key) || this.#patience.left(key, this.#out(key)) > 0) continue;
+      const rest = this.#rests.get(key);
+      if (rest) this.#deps.timers.clear(rest.timer);
+      this.#rests.delete(key);
+      if (!this.#waited.has(key)) this.#waited.set(key, FIRST_MS / 2);
+    }
+    this.reach();
+  }
+
   #rested(): void {
     for (const { timer } of this.#rests.values()) this.#deps.timers.clear(timer);
     this.#rests.clear();
@@ -343,13 +372,15 @@ export class Links {
     const now = this.#deps.clock.now();
     const old = this.#lines.get(key);
     if (old && old.mine !== mine && Math.abs(now - old.at) < SAME_MOMENT_MS && old.mine === this.#first(pin.fp)) { channel.close(); return; } // both sides keep the same one of the two
-    const line = new Line(channel, { ...this.#deps, heard: () => this.#heard() }, purse, (work) => this.#turns.add(key, work));
+    const line = new Line(channel, { ...this.#deps, heard: () => this.#heard(), further: this.#talk }, purse, (work) => this.#turns.add(key, work));
     wire.onMessage(({ length }) => { if (length >= HEAVY && !purse.spend({ messages: Math.floor(length / HEAVY) })) line.close(); });
     const open: Open = { line, pin, mine, at: now };
     this.#lines.set(key, open);
     this.#waited.delete(key);
+    this.#talk.opened(line);
     old?.line.close();
     line.onClose(() => {
+      this.#talk.ended(line);
       if (open.ends !== undefined) this.#deps.timers.clear(open.ends);
       if (this.#lines.get(key) !== open) return;
       this.#lines.delete(key);

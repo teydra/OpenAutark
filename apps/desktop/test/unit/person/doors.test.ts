@@ -158,6 +158,7 @@ const KNOWN = [
   'rpc/handlers/chats.ts', // SAYS: the first line of a new chat
   'rpc/handlers/messages.ts', // SAYS: a line in a chat
   'rpc/handlers/my-id.ts', // the menu's calls: every signing one asks for the press
+  'rpc/handlers/remote.ts', // lends the line to another company of this PC, by a ticket that works once, for local runtimes only (scope owner): no key, no signing
 ];
 /** These only pass on what the person just said (said.ts decides whether it counts); neither the service nor the key is in reach. */
 const SAYS = ['calls/live/utterance.ts', 'rpc/handlers/chats.ts', 'rpc/handlers/messages.ts'];
@@ -165,7 +166,7 @@ const SAYS = ['calls/live/utterance.ts', 'rpc/handlers/chats.ts', 'rpc/handlers/
 test('no other part of the runtime reaches the person\'s service or key: a new one is a decision, made here', () => {
   const src = path.resolve(import.meta.dirname, '../../../src/runtime');
   // shared/person is the bare rule of the list: it holds no key and no service.
-  const reaches = /from '[^']*(?<!shared)\/person\/|import\('[^']*(?<!shared)\/person\/|\b(services|s|parts|ctx)\??\.myId\b/;
+  const reaches = /from '[^']*(?<!shared)\/person\/|import\('[^']*(?<!shared)\/person\/|\b(services|s|parts|ctx)\??\.(myId|ownDevices)\b/;
   const found = (readdirSync(src, { recursive: true }) as string[]).map((name) => name.replaceAll('\\', '/'))
     .filter((name) => name.endsWith('.ts') && !name.startsWith('person/') && reaches.test(readFileSync(path.join(src, name), 'utf8')));
   assert.deepEqual(found.sort(), KNOWN);

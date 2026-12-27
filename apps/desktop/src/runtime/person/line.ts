@@ -8,7 +8,11 @@
 // - {t:'notice', v:1, notice}  to a device that is out: its one removal and nothing else, then the line closes.
 // - {t:'heard', v:1}  the answer to it, so that nobody has to say it again. It is the last word of the device that is out: whoever
 //   gets it closes the line, and until then the line stands (`last`; links.ts, `end`). Closed at once it could be lost on the way.
-// Anything else is passed over, so that later versions can say more.
+// - {t:'ping', v:1, n, h}  asks for news: `h` is the digest of what the sender holds, `n` is new each time. The answer is
+//   {t:'pong', v:1, n, h} with the same `n`. When the two digests differ, both tell their list, the answering side before its pong.
+// - {t:'answer', v:1, id, b} or {t:'answer', v:1, id, no}  the answer to an ask of a further kind (talk.ts).
+// Every other kind is a further one: {t: kind, v:1, id?, b}. It goes only to a device that is in and counts only from one, and
+// talk.ts says who deals with it. A kind nobody here knows is passed over, so that later versions can say more.
 // Every message costs its sender something when it comes in, the unknown ones too (patience.ts), and is then dealt with when it is
 // that device's turn (turns.ts). No more than MAX_WAITING of them wait: the line ends with the next one, and what waited goes with
 // it. A list with too many wrong signatures ends the line: what was right in it is kept, everything beside it counts for nothing.
@@ -22,13 +26,24 @@ import type { SecureChannel } from '../../shared/link/index.ts';
 import type { Clock } from '../contracts.ts';
 import { b64url } from '../devices/keys.ts';
 import { cardOf, plain, type Card, type Notes } from './notes.ts';
-import type { Cost, Purse } from './patience.ts';
+import { OPENING, type Cost, type Purse } from './patience.ts';
 import type { Look } from './look.ts';
 import type { PersonStore, Speaker } from './index.ts';
 
+/** What goes over a line beside the list (talk.ts). */
+export interface Further {
+  /** A message came in. What this gives is called when the message is dealt with and has left nothing open between the two lists. */
+  came(line: Line): (() => void) | undefined;
+  /** The list of a device that is in was dealt with. `fine`: whatever was right in it is kept now. */
+  listed(line: Line, fine: boolean): void;
+  /** A pong, an answer or a message of a further kind, from a device that is in. */
+  take(line: Line, message: Record<string, unknown>): void;
+}
+
 export interface LineDeps {
   store: Pick<PersonStore, 'look'>;
-  speaker: Pick<Speaker, 'give' | 'take' | 'hear'>;
+  speaker: Pick<Speaker, 'give' | 'take' | 'hear' | 'trusts'>;
+  further?: Further;
   notes: Notes;
   clock: Clock;
   /** This device's own name and kind. */
@@ -55,6 +70,8 @@ export const digestOf = (list: Entries): string => hash(list.map(entryId).sort()
 
 const isRecord = (value: unknown): value is Record<string, unknown> => typeof value === 'object' && value !== null && !Array.isArray(value);
 const MAX_TOLD = 256;
+/** The longest `n` of a ping and `id` of an ask that is said back. */
+export const MAX_ID = 64;
 /** Messages of one line that wait for their turn. An honest device has one or two there, however long its list is: a list is one
  *  message, and it tells the next one only when it is its own turn. A new line begins with the whole list, so nothing gets lost. */
 export const MAX_WAITING = 8;
@@ -74,6 +91,8 @@ export class Line {
   #told = '';
   #again = 0;
   #noticed = false;
+  /** The `n` of the last ping, until its pong is here. */
+  #pinged: string | undefined;
 
   /** `turn` does a thing when it is this device's turn. */
   constructor(channel: SecureChannel, deps: LineDeps, purse: Purse, turn: (work: () => void) => void) {
@@ -84,10 +103,15 @@ export class Line {
     channel.onMessage((message) => {
       if (this.#over) return;
       if (!purse.spend({}) || this.#waits.push(message) > MAX_WAITING) { this.close(); return; }
+      const heard = deps.further?.came(this);
       turn(() => {
         if (this.#over) return;
         let cost: Cost;
-        try { cost = this.#hear(this.#waits.shift()); } catch { cost = { how: 'failed' }; } // the record cannot be read or written now: the next line tries again
+        try {
+          const { open, ...rest } = this.#hear(this.#waits.shift());
+          cost = rest;
+          if (!open && cost.how !== 'stopped' && cost.how !== 'failed') heard?.();
+        } catch { cost = { how: 'failed' }; } // the record cannot be read or written now: the next line tries again
         if (!purse.spend({ messages: 0, ...cost })) this.close();
       });
     });
@@ -118,6 +142,22 @@ export class Line {
     });
   }
 
+  /** Asks the other device for news. */
+  ping(n: string): boolean {
+    this.#pinged = n;
+    return this.say({ t: 'ping', v: 1, n, h: digestOf(this.#deps.store.look().list ?? []) });
+  }
+
+  /** Everything beside the list goes out here, and only to a device that is in at this moment. False: it did not go. */
+  say(message: object): boolean {
+    if (this.#over || this.last || !this.#deps.speaker.trusts(this.peer)) return false;
+    this.#say(message);
+    return !this.#over;
+  }
+
+  /** Whether this is the digest of what this device holds. */
+  same(h: unknown): boolean { return h === digestOf(this.#deps.store.look().list ?? []); }
+
   #say(message: object): void { try { this.#channel.send(message); } catch { this.close(); } }
 
   /** The other device left by itself, and this one is still in. */
@@ -130,16 +170,31 @@ export class Line {
     this.last = left;
   }
 
-  /** What it cost beside the message itself. After the last word nothing counts any more. */
-  #hear(message: unknown): Cost {
-    if (this.last || !isRecord(message)) return {};
+  /** What it cost beside the message itself. After the last word nothing counts any more. `open`: after this message nobody can
+   *  say that this device knows all that the other one does. */
+  #hear(message: unknown): Cost & { open?: boolean } {
+    if (this.last || !isRecord(message)) return { open: true };
     if (message.t === 'list' || message.t === 'notice') {
-      if (!this.#purse.may()) { this.close(); return {}; }
-      return message.t === 'list' ? this.#list(message) : this.#notice(message.notice);
+      if (!this.#purse.may()) { this.close(); return { open: true }; }
+      return message.t === 'list' ? this.#list(message) : { ...this.#notice(message.notice), open: true };
     }
-    if (message.t === 'have' && typeof message.h === 'string') this.#have(message.h, message.left === true);
-    else if (message.t === 'heard') this.#heard();
-    return {};
+    if (message.t === 'have' && typeof message.h === 'string') return { open: !this.#have(message.h, message.left === true) };
+    if (message.t === 'heard') { this.#heard(); return { open: true }; }
+    if (!this.#deps.speaker.trusts(this.peer)) return { open: true };
+    if (message.t === 'pong') {
+      if (this.#pinged === undefined || message.n !== this.#pinged) return { open: true };
+      this.#pinged = undefined;
+    }
+    const digest = message.t === 'ping' || message.t === 'pong'; // every other kind says nothing about the list
+    const differs = digest && !this.same(message.h);
+    if (message.t === 'ping') {
+      if (differs) this.tell(); // first, so that the pong is the last of what this device had to say
+      if (typeof message.n === 'string' && message.n.length <= MAX_ID) this.say({ t: 'pong', v: 1, n: message.n, h: digestOf(this.#deps.store.look().list ?? []) });
+    } else {
+      this.#deps.further?.take(this, message);
+      if (differs) this.tell();
+    }
+    return { open: !digest || differs, ...(differs ? { messages: OPENING - 1 } : {}) }; // it brings the whole list, as a new line does
   }
 
   #list(message: Record<string, unknown>): Cost {
@@ -149,6 +204,7 @@ export class Line {
     let how: Cost['how'] = stopped ? 'stopped' : useless > 0 ? undefined : 'fine'; // a newer version's entries are no fault
     let noted = false;
     if (!stopped) try { noted = this.#beside(message, refused); } catch { how = 'failed'; }
+    this.#deps.further?.listed(this, how === 'fine' || how === undefined);
     if (news > 0) this.#deps.changed(); else if (noted) this.#deps.noted();
     return { useless, ...(how ? { how } : {}) };
   }
@@ -184,8 +240,8 @@ export class Line {
 
   /** The other side holds exactly what this one does, so it knows every removal made here. Otherwise it hears the list once more.
    *  A device that left takes no list any more, so theirs may stay another one for good: `left` says that they know of its leaving.
-   *  Then it has nothing more to say and closes the line; the other side waits for it. */
-  #have(h: string, left: boolean): void {
+   *  Then it has nothing more to say and closes the line; the other side waits for it. True: both hold the same. */
+  #have(h: string, left: boolean): boolean {
     const { store, notes, clock } = this.#deps;
     const { is, me, list = [] } = store.look();
     const mine = digestOf(list);
@@ -197,6 +253,7 @@ export class Line {
       if (notes.change((kept) => { kept.heard[peer] = at; knows(kept.knows, peer, (own) => same || own === word); }, `${same ? 'have' : 'left'} ${peer}`)) this.#deps.noted();
       if (leaving) this.close();
     } else if (this.#told !== mine && this.#again++ < 3) this.tell();
+    return same;
   }
 
   #notice(notice: unknown): Cost {
