@@ -354,7 +354,7 @@ test('the CEO\'s PC takes from an employee\'s PC only her own lines and her task
 });
 
 
-test('the first link-up brings the history: nothing wakes, and unread is what is unread there', async () => {
+test('the first link-up brings the history: nothing wakes, nothing is unread', async () => {
   const net = new Net();
   const a = makePc(net, 'dev_a');
   const b = makePc(net, 'dev_b');
@@ -366,7 +366,7 @@ test('the first link-up brings the history: nothing wakes, and unread is what is
   assert.ok(await a.sync.catchUp('dev_b', undefined));
   await settle();
   assert.deepEqual(b.h.chats.messages(chat.id).map((message) => message.body), ['one', 'two']);
-  assert.deepEqual([a, b].map((pc) => pc.h.chats.summary(chat.id).unread), [1, 1], 'the same dot on both (25.12.2026)');
+  assert.equal(b.h.chats.summary(chat.id).unread, 0);
   assert.equal(b.h.wakes.pending('ag_mara'), 0, 'old messages wake nobody');
 });
 

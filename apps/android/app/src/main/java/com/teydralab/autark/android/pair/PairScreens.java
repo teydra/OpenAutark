@@ -62,6 +62,7 @@ public final class PairScreens {
     private static ScanView scan;
     private static ChooseImage gallery;
     private static TextView message, digits;
+    private static EditText entered; // the field of the code level
 
     private PairScreens() {}
 
@@ -126,9 +127,11 @@ public final class PairScreens {
         return false;
     }
 
-    /** The 9 digits of the link the person opened, or those they typed, while their code level or its wait is up; else null. */
+    /** The 9 digits of the link the person opened, or those that stand in the field now, while their code level or its wait is up; else null. */
     public static String held(Activity owner) {
-        return owner == activity && !typed.isEmpty() && (level == CODE || level >= WAIT && from == CODE) ? typed : null;
+        if (owner != activity || !(level == CODE || level >= WAIT && from == CODE)) return null;
+        if (level == CODE && entered != null) try { return ConnectionAddress.code(entered.getText().toString()); } catch (IllegalArgumentException half) { /* no whole code: what came with the link stays */ }
+        return typed.isEmpty() ? null : typed;
     }
 
     /** True while owner shows the levels (not parked). */
@@ -154,7 +157,7 @@ public final class PairScreens {
     public static void stop() {
         leaveCamera();
         accounts = null; onAccount = null;
-        activity = null; host = null; look = null; onCode = null; onCancel = null; message = null; digits = null; level = 0; parked = false;
+        activity = null; host = null; look = null; onCode = null; onCancel = null; message = null; digits = null; entered = null; level = 0; parked = false;
     }
 
     /** Request 44 (camera); true when it was that. */
@@ -288,6 +291,7 @@ public final class PairScreens {
         EditText[] field = new EditText[1];
         TextView connect = look.primary("Connect", () -> typedId(field[0]));
         field[0] = CodeField.create(look, typed, connect, () -> typedId(field[0]), () -> { if (message != null) message.setText(""); });
+        entered = field[0];
         page.addView(field[0], look.spaced(24, 72));
         TextView status = slot();
         status.setMinHeight(look.dp(64)); // grows with the text: a fixed 64 dp cut the refusal after "accepting" on the S9 at density 640 (29.11.2026)

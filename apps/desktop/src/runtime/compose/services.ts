@@ -21,7 +21,7 @@ import { systemClock } from '../system/clock.ts';
 import { databasePath, enginePromptDir } from '../system/paths.ts';
 import { Supervisor } from '../system/supervisor.ts';
 import { SettingsStore } from '../settings/service.ts';
-import { watchMovedChats, watchRemovedChats } from '../root/side-tabs.ts';
+import { watchRemovedChats } from '../root/side-tabs.ts';
 import { watchTheme } from '../root/theme.ts';
 import { watchPages } from '../root/pages.ts';
 import { createPlugins } from '../plugins/compose.ts';
@@ -170,7 +170,7 @@ export interface Core {
 export async function createCore(options: CoreOptions): Promise<Core> {
   const { host, paths, log } = options;
   const clock = systemClock;
-  // Upgrade safety: one pre-update copy (VACUUM INTO) before migrating older data; a failure is an UpgradeError (repair screen).
+  // Upgrade safety: one pre-update copy of older data (or the old file held for it) before migrating; a failure is an UpgradeError (repair screen).
   // A large database takes longer to copy than main waits for ready: ask for the long boot wait (as for a restore).
   if (upgradePending(databasePath(paths))) await host.extendBoot?.('restore').catch(() => undefined);
   const db = openDatabase({ file: databasePath(paths), dataDir: paths.data, version: options.version, now: () => clock.now(), log });
@@ -209,7 +209,6 @@ export async function createCore(options: CoreOptions): Promise<Core> {
   // <data>/plugins: one folder each, read where it lies (plugins/compose.ts). Stop step 'plugins'.
   s.plugins = createPlugins(s);
   watchRemovedChats({ dataDir: paths.data, bus, log }); // a deleted chat's space leaves <data>/side-tabs.json (root/side-tabs.ts)
-  watchMovedChats({ dataDir: paths.data, bus, log }); // and one whose id moved keeps its tabs
   const secrets = new SecretVault({
     db, host, clock, log, refuse: (entry, agentId) => vaultRefusal(s.security.current(), entry, agentId, settings.get().profile.name?.trim() || undefined), // Secure mode: no card data for agents
     // task_e0x770nd: Linux secrets stored with Chromium's fixed key (no keyring) are encrypted anew once the keyring gives a key

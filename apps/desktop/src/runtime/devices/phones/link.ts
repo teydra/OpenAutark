@@ -4,7 +4,8 @@
 // - one RPC connection of the runtime's RPC server, with the scope its row gives (scope.ts – the certificate's user, no
 //   token): the page's and the app's calls are served there, their answers and the live frames (the events of the topics
 //   the phone holds) go to the phone's newest open channel; the page listens on every channel of its link, so a call
-//   answered after a way changed still arrives, and an event goes once;
+//   answered after a way changed still arrives, and an event goes once. Each new channel says so first ('link.way'): what
+//   went into a way that was dead already is lost, and the page asks what the PC has of it (ui/lib/rpc-way.ts);
 // - calls from this PC to the phone (`call`): phoneUse.request – the phone-use driver's request on the bus becomes a call,
 //   its answer the bus's phoneUse.reply (phone/app-driver.ts stays as it is) – and the sync's calls (devices.call routes to
 //   a linked phone, mesh.ts setPhones);
@@ -234,6 +235,7 @@ export class PhoneLinks {
       this.armBeat();
       this.changed(deviceId, true);
     }
+    link.send({ event: 'link.way', data: {} });
     return true;
   }
 
