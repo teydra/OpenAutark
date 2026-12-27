@@ -6,6 +6,7 @@
 import { DESCRIBE_TARGET, sameTarget, type ExpectedTarget, type TargetRead } from './commit-target.ts';
 import { MoonBusy, type MoonStep, type MoonThing } from './moon-call.ts';
 import { deep, whyNot, type PageDialog, type Refusal } from './moon-look.ts';
+import type { MoonPermit } from './moon-permit.ts';
 import { Refused, type MoonPointer, type Place } from './moon-pointer.ts';
 import { Halted, type MoonTab } from './moon-tab.ts';
 
@@ -45,7 +46,7 @@ export class MoonHands {
     pointer.sent = false;
     try {
       if (seen !== tab.looks.id) throw new Refused('the page changed: look again before continuing');
-      if (tab.dialog || tab.looks.ask) return await this.answer(step);
+      if (tab.dialog || tab.looks.ask) return step.permit ? OPENED : await this.answer(step);
       this.reply = undefined;
       return await this.work(step, expect);
     } catch (error) {
@@ -134,6 +135,20 @@ export class MoonHands {
     }
   }
 
+  /** The one final press an agent allowed. The page proves it before the press and again while it arrives (moon-permit.ts); when nobody can tell whether it arrived, this throws. */
+  private async once(i: number, permit: MoonPermit): Promise<null> {
+    const { tab, pointer } = this;
+    const why = await tab.call<string | null>('permits', i, permit);
+    if (why) throw new Refused(why);
+    try { await pointer.press('left'); } catch (error) {
+      if (error instanceof Refused) await tab.call('landed').catch(() => {});
+      throw error;
+    }
+    const end = tab.dialog ? null : await tab.call<{ none: boolean; why: string } | null>('landed');
+    if (end) throw end.none ? new Refused(end.why) : new Error(end.why);
+    return null;
+  }
+
   // ---- the commands ----
 
   private async answer(step: MoonStep): Promise<string | null> {
@@ -168,6 +183,7 @@ export class MoonHands {
     switch (step.do) {
       case 'press': case 'double': case 'right': {
         const { x, y } = await this.reach(n, expect);
+        if (step.permit) return this.once(this.thing(n).i, step.permit);
         const again = async (): Promise<void> => {
           await this.agree(`__moon.el(${this.thing(n).i})`, expect);
           await this.at(n, { x, y });

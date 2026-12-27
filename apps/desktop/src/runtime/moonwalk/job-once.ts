@@ -1,0 +1,58 @@
+// The one final press an agent allowed in its call: the page proves in plain code that button, content and recipient are the
+// ordered ones, the press goes once, and the job ends with what the page shows then.
+// Owns: that press and its report. Never: a second press, the answer to a question of the page, or a claim that it worked.
+
+import { isTrouble } from './guard.ts';
+import { nameOnly } from './job-press.ts';
+import type { Press } from './job-press.ts';
+import { MoonRefused } from './job-refused.ts';
+import { Stopped } from './job-state.ts';
+import type { JobState } from './job-state.ts';
+import { readable } from './job-text.ts';
+import type { MoonLine } from './words.ts';
+
+const ends = (error: unknown): boolean => error instanceof MoonRefused || error instanceof Stopped;
+
+/** Presses the named button itself, also when the model chose Enter. Whatever does not fit is left to the agent with the reason. */
+export async function pressOnce(walk: JobState, c: MoonLine, press: Press): Promise<void> {
+  const { page } = walk;
+  const permit = walk.send;
+  if (!permit) return walk.leave(c, press);
+  walk.send = null; // spent before it goes: neither an error nor a later line can use it again
+  const no = (why: string): Promise<void> => {
+    walk.held += 1;
+    return walk.leave(c, press, why);
+  };
+  const same = page.order.filter((m) => page.kinds[m] !== 'field' && nameOnly(page, m) === permit.button);
+  const n = c.do === 'press' ? c.n : c.do === 'key' && same.length === 1 ? same[0] : undefined;
+  if (n === undefined) return no(c.do === 'key' ? `${same.length} buttons have this name` : 'it is only for a press on the button');
+
+  const before = new Set(walk.at.last.lines);
+  let lost = '';
+  walk.alive();
+  try {
+    const why = await page.do({ do: 'press', n, permit });
+    if (why) return no(why);
+  } catch (error) {
+    if (ends(error)) throw error;
+    lost = error instanceof Error ? error.message : String(error);
+  }
+  walk.acted += 1;
+  walk.did.push(`pressed "${permit.button}" once${lost ? ', though it is not certain that the page received it' : ''}`);
+
+  let said: string[] = [];
+  try {
+    await walk.settle();
+    const now = await walk.look(false);
+    const fresh = now.lines.filter((l) => !before.has(l)).map((l) => readable(l).slice(0, 200)).filter(Boolean);
+    said = page.ask ? [`(a question, not answered) ${page.dialog?.text ?? ''}`.slice(0, 200)]
+      : [...fresh.filter(isTrouble), ...fresh.filter((l) => !isTrouble(l))].slice(0, 6);
+  } catch (error) {
+    if (ends(error)) throw error; // the press stands in `did` all the same
+  }
+  walk.end = {
+    end: 'pressed', fixed: true, button: permit.button, said,
+    answer: `"${permit.button}" was pressed once${lost ? `, but it is not certain that the page received it (${lost.slice(0, 160)})` : ''}. `
+      + 'Nobody has checked whether it worked. Take a fresh snapshot, and do not press it again before you know.',
+  };
+}

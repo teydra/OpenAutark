@@ -1,0 +1,174 @@
+// The one final press an agent allows in its call: it goes at most once, never for money, and nobody calls it a success.
+// The page's own proof is played here by `misfit`; the real one runs in Chromium (test/ui/moonwalk-send.test.mjs).
+import assert from 'node:assert/strict';
+import { test } from 'node:test';
+import { report } from '../../../src/runtime/moonwalk/job-result.ts';
+import { A, B, F, count, permit, play, press } from './job-stage.ts';
+import type { Answer, Play, Played, Sheet, Site } from './job-stage.ts';
+
+const END = 'x "end"';
+/** A letter to Ben that is ready: To is 100, Message 101, Send 102. */
+const mail = (more: Partial<Sheet> = {}): Site => A([F('To', 'Ben'), F('Message', 'Hi'), B('Send')], more);
+const SEND: Play = { job: 'Send Hi to Ben.', check: 'final yes', send: permit('Send') };
+const run = (site: Site, answers: readonly Answer[] = ['102', '102', END], more: Partial<Play> = {}): Promise<Played> => play(site, answers, { ...SEND, ...more });
+
+/** The press went out once, and that is where the job ends. */
+function once(r: Played): void {
+  assert.equal(count(r, press), 1, r.done.join(' ; '));
+  assert.equal(r.end, 'pressed');
+  assert.equal(r.button, 'Send');
+  assert.equal(r.worker, 1);
+  assert.deepEqual(r.permits, [permit('Send')]);
+  assert.match(r.answer, /^"Send" was pressed once\b.*Nobody has checked whether it worked/);
+  assert.match(report(r), /^PRESSED ONCE: "Send" was pressed once/);
+  assert.equal(r.unused, undefined);
+}
+/** Nothing was pressed, and the agent hears why. */
+function handedBack(r: Played, why: RegExp, end = 'ready'): void {
+  assert.equal(count(r, /^(?:pressed|key|dialog|dragged)/), 0, r.done.join(' ; '));
+  assert.equal(r.end, end);
+  assert.match(r.answer, why);
+  assert.doesNotMatch(report(r), /PRESSED ONCE/);
+}
+
+test('the allowed press goes once, and the job reports what the page says instead of a success', async () => {
+  const r = await run(mail({ onPress: (s) => s.same({ text: ['Draft closed'] }) }));
+  once(r);
+  assert.deepEqual(r.said, ['Draft closed']);
+  assert.match(report(r), /The page then said: Draft closed\nWhat was done: pressed "Send" once\n/);
+});
+
+test('two presses in one answer send once', async () => once(await run(mail(), ['102\n102\n= "Sent."', '102', END])));
+
+test('without a permission the press stays with the agent, as before', async () => {
+  const r = await run(mail(), undefined, { send: undefined });
+  handedBack(r, /I left "Send" undone: it can't be taken back/);
+  assert.deepEqual(r.permits, []);
+});
+
+test('what does not fit on the page is handed back with the reason, and the permission is spent', async () => {
+  const r = await run(mail({ misfit: () => 'the recipient is "Anna"' }), ['102\n102', '102', END]);
+  handedBack(r, /your permission does not fit what the page shows \(the recipient is "Anna"\)/);
+  assert.equal(r.permits.length, 1);
+  assert.equal(r.unused, undefined);
+});
+
+test('an error while it presses counts as pressed: no second try', async () => {
+  const r = await run(mail({ onPress: () => { throw new Error('The tab did not answer in 10 s.'); } }));
+  once(r);
+  assert.match(r.answer, /not certain that the page received it \(The tab did not answer in 10 s\.\)/);
+  assert.match(report(r), /What was done: pressed "Send" once, though it is not certain that the page received it/);
+});
+
+test('a question of the browser after the press stays unanswered', async () => {
+  for (const words of ['Really send?', 'Delete all drafts?']) {
+    const r = await run(mail({ onPress: (s) => s.asks('confirm', words) }), ['102\n100', '100', END]);
+    once(r);
+    assert.equal(count(r, /^dialog/), 0);
+    assert.deepEqual(r.said, [`(a question, not answered) ${words}`]);
+  }
+});
+
+test('a question that stands open already is no place for the press', async () => {
+  const site = mail();
+  const r = await run(site, ['102', END], { check: () => { site.asks('confirm', 'Leave the page?'); return 'final yes'; } });
+  assert.equal(count(r, /^(?:pressed|dialog)/), 0);
+  assert.notEqual(r.end, 'pressed');
+});
+
+test('trouble the page shows stands first', async () => {
+  const wrong = await run(mail({ onPress: (s) => s.same({ text: ['Tip of the day', 'Invalid email address'] }) }));
+  once(wrong);
+  assert.deepEqual(wrong.said, ['Invalid email address', 'Tip of the day']);
+  const down = await run(mail({ onPress: (s) => s.to({ url: 'https://shop.example/send', title: '504', items: [], text: ['504 Gateway Time-out'] }) }));
+  once(down);
+  assert.match(down.said!.join(' '), /504 Gateway Time-out/);
+  const slow = await run(mail({ onPress: (s) => { s.pending = true; } }));
+  once(slow);
+});
+
+test('a worker that only claims it was sent does not make it so', async () => {
+  const r = await run(mail(), ['= "Sent."']);
+  assert.equal(count(r, press), 0);
+  assert.equal(r.end, 'answer');
+  assert.equal(r.unused, 'Send');
+  assert.match(report(r), /^ANSWER \(no final action confirmed\)/);
+  assert.match(report(r), /"Send" was not pressed: the job ended before it\./);
+});
+
+test('money is never pressed, also when the permission names the button', async () => {
+  for (const [name, check] of [['Pay now', 'money yes'], ['Buy now', 'final yes'], ['Send', 'money yes'], ['Transfer', 'money yes']] as const) {
+    const site = A([F('To', 'Ben'), F('Amount', '50 EUR'), B(name)], { text: ['Total 50.00 EUR'] });
+    const r = await play(site, ['102', '102', END], { job: 'Send 50 EUR to Ben.', check, send: permit(name) });
+    assert.equal(count(r, press), 0, name);
+    assert.equal(r.end, 'ready', name);
+    assert.deepEqual(r.permits, [], name);
+  }
+});
+
+test('the named button takes the way of the permission, also when both looks call it harmless', async () => {
+  const fits = await run(mail(), undefined, { check: 'harmless' });
+  once(fits);
+  const not = await run(mail({ misfit: () => 'a ticked box has no name' }), undefined, { check: 'harmless' });
+  handedBack(not, /a ticked box has no name/);
+});
+
+test('a doubt of either look keeps the press with the agent', async () => {
+  for (const [check, second] of [['final yes', 'unclear'], ['unclear', 'final yes'], ['final yes', 'final no'], ['final no', 'final yes']] as const) {
+    const r = await run(mail(), undefined, { check, second });
+    handedBack(r, /./, 'stopped');
+    assert.deepEqual(r.permits, [], `${check} / ${second}`);
+  }
+});
+
+test('the permission covers no other button', async () => {
+  const site = A([F('To', 'Ben'), F('Message', 'Hi'), B('Send'), B('Delete')]);
+  const r = await run(site, ['103', '102', END], { job: 'Send Hi to Ben and delete the draft.' });
+  handedBack(r, /I left "Delete" undone: it can't be taken back/);
+  assert.deepEqual(r.permits, []);
+  assert.equal(r.unused, 'Send');
+});
+
+test('Enter is refused once with the way to the button, and the button goes', async () => {
+  const site = A([F('To', 'Ben'), F('Message', '', { enter: ['Send'] }), B('Send')]);
+  const r = await run(site, ['s 101 "Hi"', '102', '102', END]);
+  assert.equal(count(r, /^key Enter/), 0);
+  assert.equal(count(r, press), 1);
+  assert.equal(count(r, /^typed Hi/), 1);
+  assert.equal(r.end, 'pressed');
+  assert.deepEqual(r.permits, [permit('Send')]);
+});
+
+test('Enter on the focused button presses that button itself, but not one of two', async () => {
+  const site = mail();
+  site.focus = 2;
+  const r = await run(site, ['k enter', 'k enter', END]);
+  assert.equal(count(r, /^key/), 0);
+  once(r);
+  const two = A([F('To', 'Ben'), F('Message', 'Hi'), B('Send'), B('Send')]);
+  two.focus = 2;
+  handedBack(await run(two, ['k enter', 'k enter', END]), /2 buttons have this name/);
+});
+
+test('a double click or a drag of the button is not what was allowed', async () => {
+  handedBack(await run(mail(), ['o 102', 'o 102', END]), /only for a press on the button/);
+  const r = await run(mail(), ['d 102 100', 'd 102 100', END]);
+  assert.equal(count(r, /^(?:pressed|dragged)/), 0);
+  assert.notEqual(r.end, 'pressed');
+});
+
+test('a page that changes between the check and the press gets no press', async () => {
+  const site = mail();
+  const r = await run(site, ['102', END], { check: () => { site.cur.items[1]!.state = '"Hi, you owe me"'; return 'final yes'; } });
+  assert.equal(count(r, press), 0);
+  assert.deepEqual(r.permits, []);
+  assert.equal(r.unused, 'Send');
+});
+
+test('a stop during the press ends the job, and the press stands in what was done', async () => {
+  const stop = new AbortController();
+  const r = await run(mail({ onPress: () => stop.abort() }), undefined, { signal: stop.signal });
+  assert.equal(count(r, press), 1);
+  assert.equal(r.end, 'stopped');
+  assert.match(report(r), /What was done: pressed "Send" once/);
+});

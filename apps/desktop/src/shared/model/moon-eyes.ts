@@ -10,6 +10,7 @@
 
 import { PAYMENT_FRAME, SECRET_FIELD } from '../secrets/hidden-fields.ts';
 import { MOON_CHECKED } from './moon-checked.ts';
+import { MOON_PERMIT } from './moon-permit.ts';
 
 /** The name of the isolated world. */
 export const MOON_WORLD = 'workforce-moon';
@@ -143,6 +144,7 @@ export const MOON_EYES = String.raw`(() => {
   const other = (it) => clip(it.say(), 140) !== it.name || (it.up && (!it.up.contains(it.box) || beside(it) !== it.about));
 
   ${MOON_CHECKED}
+  ${MOON_PERMIT}
   function scan() {
     items = []; codes = none(); learn(document); const lines = []; let line = null; let row = 0; const marked = new Map();
     const end = () => { if (line?.parts.length) lines.push(line); line = null; };
@@ -291,5 +293,5 @@ export const MOON_EYES = String.raw`(() => {
   function find(text) { const want = flat(text).toLowerCase(); let best = null; const go = (n) => { for (const c of n.children) { if (flat(c.innerText ?? '').toLowerCase().includes(want) && shown(c)) { best = c; go(c); return; } } }; go(document.body); if (!best) return null; const r0 = best.getBoundingClientRect(); if (r0.top < 0 || r0.bottom > innerHeight) best.scrollIntoView({ block: 'center', behavior: 'instant' }); const r = best.getBoundingClientRect(); return { x: Math.round(r.left), y: Math.round(r.top), w: Math.round(r.width), h: Math.round(r.height) }; }
   /** Resolves when the page has not changed for "quiet" ms, at the latest after "max". */
   const still = (quiet, max) => new Promise((done) => { const t0 = performance.now(); const look = () => { const t = performance.now(); if ((document.readyState !== 'loading' && t - last >= quiet) || t - t0 >= max) done({ rev, ready: document.readyState, never: t - last < quiet }); else setTimeout(look, 8); }; look(); });
-  globalThis.__moon = { el: (i) => items[i]?.el, hand, read, unchanged, spot, cursor, holds, end, mark, set, kind, scroll, find, still, rev: () => rev };
+  globalThis.__moon = { el: (i) => items[i]?.el, hand, read, unchanged, permits, landed, spot, cursor, holds, end, mark, set, kind, scroll, find, still, rev: () => rev };
 })();`;

@@ -2,8 +2,6 @@
 // Owns: the current page view, history, sign-in and handover. Never: calling the worker or parsing commands.
 
 import { costOf, isFinal, ruling } from './guard.ts';
-import { watch } from './job-again.ts';
-import type { Pressed } from './job-again.ts';
 import { loginView, rememberLinks } from './job-fresh.ts';
 import { Looks } from './job-looks.ts';
 import type { MoonNote } from './job-looks.ts';
@@ -17,6 +15,7 @@ import type { LoginsOf } from './logins.ts';
 import type { MoonAsk, MoonBill, MoonCommand, MoonLogins, MoonPage } from './types.ts';
 import { bare, web } from './words.ts';
 import type { MoonLine } from './words.ts';
+import type { MoonPermit } from '../../shared/model/moon-permit.ts';
 
 export interface MoonJob {
   /** What to do, in words: the way, what exactly is ordered, and what to bring back. */
@@ -32,10 +31,10 @@ export interface MoonJob {
   /** So many presses of a page are looked at while the model still thinks. */
   guesses?: number;
   /**
-   * Moonwalk itself presses what can't be taken back, when the job orders it. Without this it prepares everything and leaves
-   * that press to the agent. Money is never pressed either way.
+   * The one press that can't be taken back which the agent allows: this button, with this content, to this recipient. Every
+   * other one is prepared and left to the agent. Money is never pressed either way.
    */
-  pressFinal?: boolean;
+  send?: MoonPermit | null;
   /** The agent's stop: nothing is pressed after it, and the result comes at once. */
   signal?: AbortSignal;
   /** What happens, line by line, for a log: names and numbers, never a stored value. */
@@ -50,7 +49,8 @@ export class JobState {
   readonly page: MoonPage;
   readonly ask: MoonAsk;
   readonly logins: MoonLogins | null;
-  readonly pressFinal: boolean;
+  /** The allowed final press, until it is used: job-once.ts takes it before the press goes. */
+  send: MoonPermit | null;
   protected readonly start: string | null;
   protected readonly words: string[];
   protected readonly limits: { calls: number; dollars: number; seconds: number };
@@ -73,7 +73,6 @@ export class JobState {
   readonly looks: Looks;
   end: MoonEnd | null = null;
   held = 0;
-  readonly pressed: Pressed[] = [];
   /** What was held back once already. */
   readonly again = new Set<string>();
   /** Trouble the pages told and still show. */
@@ -98,11 +97,11 @@ export class JobState {
   lastOne: MoonLine | null = null;
   protected told = false;
 
-  constructor({ job, url = null, page, ask, logins = null, files = {}, limits = {}, guesses = 2, pressFinal = false, signal, log }: MoonJob) {
+  constructor({ job, url = null, page, ask, logins = null, files = {}, limits = {}, guesses = 2, send = null, signal, log }: MoonJob) {
     this.job = job;
     this.page = page;
     this.logins = logins;
-    this.pressFinal = pressFinal;
+    this.send = send;
     this.log = log;
     this.start = url ? web(url) : null;
     this.words = wordsOf(job);
@@ -167,7 +166,6 @@ export class JobState {
     at.fill.clear();
     rememberLinks(at);
     this.seen.push({ url: read.url, text: bare(`${read.head} ${read.lines.join(' ')}`), lines: read.lines });
-    for (const p of this.pressed) watch(at, p);
     at.typed.clear();
     if (early) this.looks.search(at);
     return at.last;
@@ -223,7 +221,7 @@ export class JobState {
     const press = weigh(at, { do: 'press', n: form.go });
     if (press) {
       const said = await this.wait(this.looks.at(press));
-      if (ruling(press.floor, said) !== 'press' || (!this.pressFinal && isFinal(press.floor, said))) return; // then the model decides on the page itself
+      if (ruling(press.floor, said) !== 'press' || isFinal(press.floor, said)) return; // then the model decides on the page itself
     }
     const before = at.last;
     const steps: MoonCommand[] = [
@@ -267,8 +265,8 @@ export class JobState {
     this.end = { end: 'ready', fixed: true, ref: n, button, cost, answer: `${says}${text ? ` ${text}` : ''}` };
   }
 
-  /** What can't be taken back stays with the agent too, unless whoever runs the job allowed it. */
-  async leave(c: MoonLine, press: Press): Promise<void> {
+  /** What can't be taken back stays with the agent too. `why`: the permission it gave for this press does not fit the page. */
+  async leave(c: MoonLine, press: Press, why = ''): Promise<void> {
     const n = /^(?:press|double)$/.test(c.do) ? c.n : undefined;
     const button = String(press.press.button);
     const question = this.page.ask ? ` of the question "${this.page.dialog?.text ?? ''}"` : '';
@@ -276,7 +274,7 @@ export class JobState {
     await this.fresh();
     this.end = {
       end: 'ready', fixed: true, ...(n === undefined ? {} : { ref: n }), button,
-      answer: `I left ${label} undone: it can't be taken back, so this step and any that follow are still yours. Take a fresh snapshot and check what is filled in before acting.${this.page.ask ? ' If the question is gone, check the outcome before considering another press.' : ''}`,
+      answer: `I left ${label} undone: ${why ? `your permission does not fit what the page shows (${why})` : 'it can\'t be taken back'}, so this step and any that follow are still yours. Take a fresh snapshot and check what is filled in before acting.${this.page.ask ? ' If the question is gone, check the outcome before considering another press.' : ''}`,
     };
   }
 

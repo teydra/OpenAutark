@@ -4,6 +4,7 @@
 import { WorkforceError } from '../../shared/errors.ts';
 import type { MoonRun } from '../../shared/model/moon-call.ts';
 import { readKey } from '../../shared/model/moon-keys.ts';
+import type { MoonPermit } from '../../shared/model/moon-permit.ts';
 import { bookTurnCost, priceAttempt } from '../agents/turn-cost.ts';
 import { combineCosts, type AttemptCost } from '../models/pricing.ts';
 import { openMoonLine, type MoonLineOptions } from '../moonwalk/ask.ts';
@@ -22,7 +23,7 @@ import { normaliseUrl } from './page.ts';
 import { maskSetupKeys, type On, PLACE_NAMES, type Places, sideOn, TAB_PROP, UNTRUSTED, WHERE_PROP } from './place.ts';
 import type { BrowserService } from './service.ts';
 
-type Job = On & { job: string; url?: string; human?: boolean };
+type Job = On & { job: string; url?: string; human?: boolean; send?: MoonPermit };
 
 function safe(ctx: ToolContext, value: string): string {
   return maskSetupKeys(safeRedact(ctx.services.secrets, value));
@@ -30,9 +31,11 @@ function safe(ctx: ToolContext, value: string): string {
 
 function start(args: Job, ctx: ToolContext): string | undefined {
   if (!args.job.trim()) throw new WorkforceError('bad_request', 'Give Moonwalk a job in words.');
-  for (const input of [args.job, args.url ?? '']) {
+  const { send } = args;
+  const sent = send ? [send.button, send.to, send.toField ?? '', ...send.fields.flatMap((f) => [f.name ?? '', f.text])] : [];
+  for (const input of [args.job, args.url ?? '', ...sent]) {
     if (/secret:\/\//i.test(input) || safe(ctx, input) !== input) {
-      throw new WorkforceError('bad_request', 'Give the job and web address without secrets or private links.');
+      throw new WorkforceError('bad_request', 'Give the job, the web address and what to send without secrets or private links.');
     }
   }
   if (args.url === undefined) return undefined;
@@ -79,8 +82,8 @@ function preview(ctx: ToolContext, run: MoonRun): MoonRun {
 export function moonTool(browser: BrowserService, places: Places, options: MoonLineOptions = {}): ToolDef {
   return defineTool<Job>({
     name: 'browser.moonwalk',
-    description: 'Runs a job in one open browser tab on this PC (Moonwalk preview). I say what to do, what to bring back and where to stop. With url it opens that address in the tab first. No tab yet: I use browser.open first. No uploads or automatic sign-in. Needs Sonnet and Haiku for checks; model calls can cost money. Returns a worker answer, page quotes and actions or where it stopped. Neither the answer nor a page quote confirms a final action. It is built to leave what can\'t be taken back to me, such as send, delete, publish or pay: it prepares it, and I check and press. The models can make mistakes. I keep high-risk steps out of the job.',
-    category: 'device', localAgentOnly: true, hideArgs: ['job', 'url'],
+    description: 'Runs a job in one open browser tab on this PC (Moonwalk preview). I say what to do, what to bring back and where to stop. With url it opens that address in the tab first. No tab yet: I use browser.open first. No uploads or automatic sign-in. Needs Sonnet and Haiku for checks; model calls can cost money. Returns a worker answer, page quotes and actions or where it stopped. Neither the answer nor a page quote confirms a final action. It is built to leave what can\'t be taken back to me, such as send, delete, publish or pay: it prepares it, and I check and press. With send I allow one such press; it never pays. The models can make mistakes. I keep high-risk steps out of the job.',
+    category: 'device', localAgentOnly: true, hideArgs: ['job', 'url', 'send'],
     needs: { gate: 'web', web: 'show' },
     inputSchema: {
       type: 'object',
@@ -89,13 +92,33 @@ export function moonTool(browser: BrowserService, places: Places, options: MoonL
         url: { type: 'string', minLength: 1, maxLength: 4000 },
         tab: TAB_PROP, where: WHERE_PROP,
         human: { type: 'boolean', description: 'Move the pointer and type at a human pace.' },
+        send: {
+          type: 'object',
+          description: 'One final press I allow, such as Send; the job orders it in words too. It goes at most once, and only when the page shows exactly this button, this recipient and these filled fields. Otherwise it is left to me with the reason. Afterwards I check myself whether it worked. Not for payments or attached files.',
+          properties: {
+            button: { type: 'string', minLength: 1, maxLength: 200, description: 'The button\'s name as the page shows it.' },
+            to: { type: 'string', minLength: 1, maxLength: 400, description: 'The recipient as the page shows it: the address in its field, or the name over the open chat.' },
+            toField: { type: 'string', minLength: 1, maxLength: 200, description: 'The name of the recipient field, e.g. To. Without it the heading over the message counts.' },
+            fields: {
+              type: 'array', minItems: 1, maxItems: 50,
+              description: 'Every other filled field with its whole text, ticked boxes with the text on, lists with their chosen entry.',
+              items: {
+                type: 'object',
+                properties: { name: { type: 'string', minLength: 1, maxLength: 200 }, text: { type: 'string', minLength: 1, maxLength: 4000 } },
+                required: ['text'], additionalProperties: false,
+              },
+            },
+          },
+          required: ['button', 'to', 'fields'], additionalProperties: false,
+        },
       },
       required: ['job'], additionalProperties: false,
     },
     describe(args, ctx) {
       const url = start(args, ctx);
       const resource = url && new URL(url).hostname;
-      return { summary: 'Run a browser job with Moonwalk' + (resource ? ' starting at ' + resource : ''), resource, reversible: false, external: true };
+      const press = args.send ? `. It may press "${args.send.button}" once` : '';
+      return { summary: 'Run a browser job with Moonwalk' + (resource ? ' starting at ' + resource : '') + press, resource, reversible: false, external: true };
     },
     async run(args, ctx) {
       active(ctx);
@@ -122,7 +145,7 @@ export function moonTool(browser: BrowserService, places: Places, options: MoonL
         active(ctx);
         places.use(ctx, { where: place });
         const result = await moonwalk({
-          job: args.job, url, page, signal: ctx.signal,
+          job: args.job, url, page, send: args.send, signal: ctx.signal,
           ask: (question, bill) => line.ask({
             ...question, messages: question.messages.map(({ role, content }) => ({ role, content: safe(ctx, content) })),
           }, bill),

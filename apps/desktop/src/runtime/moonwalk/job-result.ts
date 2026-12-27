@@ -4,11 +4,12 @@
 import type { MoonBill } from './types.ts';
 
 /**
- * answer = the preview worker returned an answer, not confirmation of a final action;
- * done = the job is finished; ready = everything is prepared and one press that costs money or can't be taken back is left
- * to the agent; stopped = handed back with the reason; limit = the steps, the money or the time ran out; broke = an error ended it.
+ * answer = the worker returned an answer, not confirmation of a final action; pressed = the one press the agent allowed went
+ * out, and nobody says whether it worked; ready = everything is prepared and one press that costs money or can't be taken back
+ * is left to the agent; stopped = handed back with the reason; limit = the steps, the money or the time ran out; broke = an
+ * error ended it.
  */
-export type MoonEndKind = 'answer' | 'done' | 'ready' | 'stopped' | 'limit' | 'broke';
+export type MoonEndKind = 'answer' | 'pressed' | 'ready' | 'stopped' | 'limit' | 'broke';
 
 export interface MoonEnd {
   end: MoonEndKind;
@@ -22,7 +23,7 @@ export interface MoonEnd {
   said?: string[];
   /** For the job log only. A new snapshot uses its own numbers. */
   ref?: number;
-  /** ready: the remaining button, and what it costs when it costs money. */
+  /** pressed: that button. ready: the remaining one, and what it costs when it costs money. */
   button?: string;
   cost?: string;
 }
@@ -47,12 +48,14 @@ export interface MoonResult extends MoonEnd {
   early: { begun: number; hits: number; saved: number };
   /** Presses that were held back. */
   held: number;
+  /** The button whose one permission the job never came to use. */
+  unused?: string;
   bill: MoonBill[];
   messages: { role: 'user' | 'assistant'; content: string }[];
 }
 
 const TITLE: Record<MoonEndKind, string> = {
-  answer: 'ANSWER (no final action confirmed)', done: 'DONE', ready: 'READY', stopped: 'STOPPED', limit: 'NOT FINISHED', broke: 'BROKE OFF',
+  answer: 'ANSWER (no final action confirmed)', pressed: 'PRESSED ONCE', ready: 'READY', stopped: 'STOPPED', limit: 'NOT FINISHED', broke: 'BROKE OFF',
 };
 
 /** What the agent reads: the answer first, then what shows it, what was done and where the tab stands now. */
@@ -64,6 +67,7 @@ export function report(r: MoonResult): string {
     r.said?.length ? `The page then said: ${r.said.join(' / ')}` : '',
     r.did.length ? `What was done: ${r.did.join('; ')}` : r.end === 'answer' ? 'No input steps recorded.' : '',
     r.left.length && r.end !== 'ready' ? `Not pressed: ${r.left.map((x) => `"${x.name}" (${x.why})`).join('; ')}` : '',
+    r.unused ? `"${r.unused}" was not pressed: the job ended before it.` : '',
     `The tab stands at ${r.url}`,
   ].filter(Boolean).join('\n');
 }

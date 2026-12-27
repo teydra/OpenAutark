@@ -3,6 +3,8 @@
 // panel's tab or the agent's own browser), and the model it asks (a MoonAsk: a plan's or a key's account).
 // Owns: the shapes only. Never: behaviour, or an import from a half – each half can be tested with a stand-in.
 
+import type { MoonPermit } from '../../shared/model/moon-permit.ts';
+
 /** One command for the hands. The loop reads it from a line of the model (words.ts parse). */
 export interface MoonCommand {
   do: 'press' | 'double' | 'right' | 'hover' | 'type' | 'add' | 'change' | 'secret' | 'write' | 'key' | 'scroll' | 'drag' | 'path' | 'upload' | 'back' | 'address';
@@ -13,8 +15,10 @@ export interface MoonCommand {
   old?: string;
   /** type: Enter afterwards. */
   enter?: boolean;
-  /** key: a checked final action or the separate Enter of a type-and-submit command. */
+  /** key: the separate Enter of a type-and-submit command. */
   submit?: boolean;
+  /** press: the one final press the agent allowed. It goes only when the page proves that button, content and recipient fit. */
+  permit?: MoonPermit;
   keys?: string;
   /** drag: the thing it is dropped on, and beside which edge. */
   to?: number;

@@ -4,6 +4,7 @@
 import { after, test } from 'node:test';
 import assert from 'node:assert/strict';
 import type { MoonView } from '../../../src/shared/model/moon-call.ts';
+import type { MoonPermit } from '../../../src/shared/model/moon-permit.ts';
 import { moonTool } from '../../../src/runtime/browser/moon-tool.ts';
 import { Places } from '../../../src/runtime/browser/place.ts';
 import { browserTools } from '../../../src/runtime/browser/tools.ts';
@@ -25,8 +26,8 @@ test('a browser tool for local agent turns, with the tab gate or the site of its
   const tool = browserTools(scriptBrowser().browser).find((t) => t.name === 'browser.moonwalk')!;
   assert.equal(tool.localAgentOnly, true);
   assert.equal(tool.remote, undefined);
-  assert.deepEqual(tool.hideArgs, ['job', 'url']);
-  assert.deepEqual(Object.keys(tool.inputSchema.properties as object).sort(), ['human', 'job', 'tab', 'url', 'where']);
+  assert.deepEqual(tool.hideArgs, ['job', 'url', 'send']);
+  assert.deepEqual(Object.keys(tool.inputSchema.properties as object).sort(), ['human', 'job', 'send', 'tab', 'url', 'where']);
   assert.equal(tool.inputSchema.additionalProperties, false);
   const { ctx } = toolCtx();
   const gate = (args: Record<string, unknown>) => {
@@ -80,7 +81,7 @@ test('one job in this chat on the chosen tab; the model and the report get no pr
 });
 
 // A field outside a form with no messaging words: Ask needs the submit marker from s. The checks call every press `verdict`.
-async function composer(first: string, refusal?: string, stop?: AbortController, to = '', verdict = 'harmless') {
+async function composer(first: string, refusal?: string, stop?: AbortController, to = '', verdict = 'harmless', send?: MoonPermit) {
   const events: string[] = [];
   const draft = { n: 101, i: 1, kind: 'field', state: 'empty', name: 'Draft', what: 'Draft', how: '', to: '', enter: null };
   const view: MoonView = {
@@ -129,12 +130,13 @@ async function composer(first: string, refusal?: string, stop?: AbortController,
     return answered(workers.length === 1 ? first : refusal ? '= "Sent."' : 'x "Stopped."');
   });
   const tool = moonTool(scriptBrowser().browser, new Places(), { fetch: mock.fetch, pause: noPause });
-  const out = await tool.run({ job: 'Send Hello.', where: 'chat', human: !!stop }, { ...t.ctx, signal: stop?.signal ?? t.ctx.signal, services: h.services });
+  const out = await tool.run({ job: 'Send Hello.', where: 'chat', human: !!stop, send }, { ...t.ctx, signal: stop?.signal ?? t.ctx.signal, services: h.services });
   events.push('tool returned');
   const calls = t.sideCalls.map((c) => c.moon!.call);
   assert.equal(calls.at(-1)?.op, 'end');
   const inputs = calls.flatMap((c) => c.op === 'do' ? [c.step.do] : []);
-  return { asked, workers, inputs, out, events };
+  const permits = calls.flatMap((c) => c.op === 'do' && c.step.permit ? [c.step.permit] : []);
+  return { asked, workers, inputs, permits, out, events };
 }
 
 test('a worker answer is never a delivery receipt, with or without a page quote', async () => {
@@ -188,6 +190,42 @@ test('a press that can not be taken back never leaves the preview: the draft sta
     assert.match(textOf(out), left, last);
     assert.doesNotMatch(textOf(out), /Sent\./, last);
   }
+});
+
+test('the one press the agent allows goes to the tab with its permission, and the result claims no delivery', async () => {
+  const send = { button: 'Next', to: 'Ben', fields: [{ text: 'Hello' }] };
+  const { inputs, permits, workers, out } = await composer('t 101 "Hello"\n100\n100\n= "Sent."', undefined, undefined, '', 'final yes', send);
+  assert.deepEqual(inputs, ['type', 'press']);
+  assert.deepEqual(permits, [send]);
+  assert.equal(workers.length, 1);
+  const info = out.structured as { end: string; finalAction: string };
+  assert.equal(info.end, 'pressed');
+  assert.equal(info.finalAction, 'unconfirmed');
+  assert.equal(out.effect?.status, 'unknown');
+  assert.match(textOf(out), /PRESSED ONCE: "Next" was pressed once\. Nobody has checked whether it worked/);
+  assert.doesNotMatch(textOf(out), /Sent\./);
+});
+
+test('a refused app gate also stops the allowed press', async () => {
+  const send = { button: 'Next', to: 'Ben', fields: [{ text: 'Hello' }] };
+  const { asked, inputs, out } = await composer('t 101 "Hello"\n100\n100', 'Declined.', undefined, '', 'final yes', send);
+  assert.equal(asked.length, 1);
+  assert.deepEqual(inputs, ['type']);
+  assert.equal((out.structured as { end: string }).end, 'stopped');
+  assert.match(textOf(out), /STOPPED: Declined\./);
+});
+
+test('the press an agent allows is named before it runs, and holds no secret', async () => {
+  const { ctx } = toolCtx();
+  const tool = moonTool(scriptBrowser().browser, new Places());
+  const send = { button: 'Send', to: 'ben@example.com', toField: 'To', fields: [{ name: 'Message', text: 'Hi' }] };
+  assert.match(tool.describe!({ job, send }, ctx).summary, /It may press "Send" once$/);
+  assert.doesNotMatch(tool.describe!({ job, send }, ctx).summary, /ben@example|Hi\b/);
+  const secret = 'secret://sec_test';
+  for (const wrong of [
+    { ...send, button: secret }, { ...send, to: secret }, { ...send, toField: secret },
+    { ...send, fields: [{ text: secret }] }, { ...send, fields: [{ name: secret, text: 'Hi' }] },
+  ]) await assert.rejects(tool.run({ job, send: wrong }, ctx), { code: 'bad_request' });
 });
 
 test('the preview leaves the clipboard alone, including copy and cut in the agent tab', async () => {

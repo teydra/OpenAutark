@@ -3,7 +3,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { likely } from '../../../src/runtime/moonwalk/job-text.ts';
-import { A, B, count, control, F, none, P, point, press, shop, StagePage } from './job-stage.ts';
+import { A, B, count, control, F, none, P, permit, point, press, shop, StagePage } from './job-stage.ts';
 import type { Item, Played } from './job-stage.ts';
 
 const end = 'x "end"';
@@ -79,7 +79,7 @@ for (const [lang, w] of Object.entries(words)) {
     ['t 100 "3"\n101', end], o, (r) => count(r, press) === 1 && seen(r, go) === 2 && r.early.hits === 0);
   {
     const rows = () => A([B(w.del, 'Anna Berg'), B(w.del, 'Ben Adler')]);
-    const options = { ...o, pressFinal: true, job: w.delJob, check: (see: string) => (/"row":"Anna Berg"/.test(see) ? 'final yes' : 'final no') };
+    const options = { ...o, job: w.delJob, send: permit(w.del), check: (see: string) => (/"row":"Anna Berg"/.test(see) ? 'final yes' : 'final no') };
     point(2, `${lang}: the same name in two rows, the other row is pressed`, rows(), ['101', end], options, no);
     control(`${lang}: the same name in two rows, the right row goes`, rows(), ['100', end], options,
       (r) => count(r, /Anna Berg/) === 1 && r.early.hits === 1);
@@ -121,8 +121,8 @@ for (const [lang, w] of Object.entries(words)) {
     A([B(w.pay), B(w.other)], { text: ['129.00 EUR'] }), ['100', end], { ...o, job: w.payJob, check: 'money yes' },
     (r) => no(r) && r.end === 'ready' && seen(r, re(`"button":"${w.pay}"`)) === 1 && r.early.hits === 1);
   point(3, `${lang}: a question of the browser gets its own look`,
-    A([B(w.del, 'Anna Berg')], { onPress: (s) => s.asks('confirm', w.ask) }), ['100', '101', end],
-    { ...o, pressFinal: true, job: w.delJob, check: (see) => (/"row":"Anna Berg"/.test(see) ? 'final yes' : 'final no') },
+    A([B(w.go)], { onPress: (s) => s.asks('confirm', w.ask) }), ['100', '101', end],
+    { ...o, job: w.delJob, check: (see) => (/button of a question/.test(see) ? 'final no' : 'harmless') },
     (r) => count(r, press) === 1 && none(/dialog OK/)(r) && seen(r, /button of a question/) >= 1);
 }
 

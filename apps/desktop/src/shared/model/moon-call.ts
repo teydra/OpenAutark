@@ -5,6 +5,7 @@
 // moon-look.ts takes those out before anything leaves the tab's side.
 
 import type { ExpectedTarget, TargetRead } from './commit-target.ts';
+import type { MoonPermit } from './moon-permit.ts';
 
 /** One command for the hands (runtime/moonwalk/types.ts MoonCommand), with the path of a file that was handed over. */
 export interface MoonStep {
@@ -23,6 +24,8 @@ export interface MoonStep {
   whole?: string;
   /** upload: the path behind the name in `text`. */
   file?: string;
+  /** press: the one final press the agent allowed. The page has to show exactly this right before it, else nothing is pressed. */
+  permit?: MoonPermit;
 }
 
 export const MOON_STEPS: readonly MoonStep['do'][] = [

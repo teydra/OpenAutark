@@ -3,6 +3,7 @@
 // Owns: what each call and each step may hold, and the limits. Never: talks to a page (pure).
 
 import { MOON_OPS, MOON_STEPS, type MoonCall, type MoonStep } from '../../shared/model/moon-call.ts';
+import type { MoonPermit } from '../../shared/model/moon-permit.ts';
 import { bool, expected, fail, given, isObject, num, text, type Fields } from './check-fields.ts';
 
 const NUMBER_MAX = 1_000_000_000;
@@ -18,6 +19,18 @@ function points(value: unknown): [number, number][] | undefined {
     const at = `moon step points[${i}]`;
     if (!Array.isArray(point) || point.length !== 2) return fail(`${at} must be [x, y].`);
     return [num(point[0], at, 0, 100) ?? fail(`${at} must be [x, y].`), num(point[1], at, 0, 100) ?? fail(`${at} must be [x, y].`)];
+  });
+}
+
+function permitOf(value: unknown): MoonPermit | undefined {
+  if (value === undefined) return undefined;
+  if (!isObject(value) || !Array.isArray(value.fields) || value.fields.length > 100) return fail('moon step permit must be an object with button, to and fields.');
+  const need = (it: unknown, name: string): string => text(it, `moon step permit ${name}`, TEXT_MAX, { min: 1 }) ?? fail(`moon step permit ${name} is missing.`);
+  return given({
+    button: need(value.button, 'button'),
+    to: need(value.to, 'to'),
+    toField: text(value.toField, 'moon step permit toField', TEXT_MAX, { min: 1 }),
+    fields: value.fields.map((field: unknown) => (isObject(field) ? given({ name: text(field.name, 'moon step permit name', TEXT_MAX), text: need(field.text, 'text') }) : fail('moon step permit fields must be objects.'))),
   });
 }
 
@@ -42,6 +55,7 @@ function stepOf(value: unknown): MoonStep {
     open: bool(value.open, 'moon step open'),
     whole: text(value.whole, 'moon step whole', 8192),
     file: text(value.file, 'moon step file', 4096, { min: 1 }),
+    permit: does === 'press' ? permitOf(value.permit) : undefined,
   });
 }
 
