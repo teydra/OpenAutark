@@ -66,7 +66,7 @@ test('open the store and close it again under a path prefix: no page or link lef
   // A sibling so the guest page can still read ../desktop. Never build over the site's own dist or edit its config.
   const copy = mkdtempSync(join(root, '..', '.site-store-'));
   t.after(() => rmSync(copy, { recursive: true, force: true, maxRetries: 3 }));
-  for (const name of ['build.mjs', 'src', 'public']) cpSync(join(root, name), join(copy, name), { recursive: true });
+  for (const name of ['build.mjs', 'src', 'public', 'worker/release-map.mjs']) cpSync(join(root, name), join(copy, name), { recursive: true });
   const file = join(copy, 'src/config.mjs');
   const original = readFileSync(file, 'utf8');
   const url = 'https://host.example/autark';
