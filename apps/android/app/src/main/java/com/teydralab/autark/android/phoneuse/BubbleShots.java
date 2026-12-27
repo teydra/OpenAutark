@@ -56,6 +56,9 @@ final class BubbleShots extends ContentObserver {
     private Object last;
     /** Seconds, as DATE_ADDED counts: when the panel opened and closed; closed is Long.MAX_VALUE while it is open. */
     private long opened, closed;
+    /** The opening before this one, read along until its late save would be over: a panel opened again soon keeps it. */
+    private long wasOpened, wasClosed, wasUntil, lateUntil;
+    private Object was;
 
     BubbleShots(Context context, Handler main, Host host) {
         super(main);
@@ -69,7 +72,13 @@ final class BubbleShots extends ContentObserver {
         main.removeCallbacks(end);
         if (watching && closed == Long.MAX_VALUE) return;
         if (BubbleGallery.permissions(context).length == 0 && !BubbleGallery.allFiles()) return; // this build may never read them
-        if (watching) read(false); // what the time before still has coming
+        if (watching) { // what the time before still has coming, now and when Android announces it
+            wasOpened = opened;
+            wasClosed = closed;
+            was = last;
+            wasUntil = lateUntil;
+            read(false);
+        }
         opened = System.currentTimeMillis() / 1000;
         closed = Long.MAX_VALUE;
         if (!watching) context.getContentResolver().registerContentObserver(MediaStore.Images.Media.EXTERNAL_CONTENT_URI, true, this);
@@ -81,6 +90,7 @@ final class BubbleShots extends ContentObserver {
         if (!watching || closed != Long.MAX_VALUE) return;
         closed = System.currentTimeMillis() / 1000;
         last = host.goes();
+        lateUntil = System.currentTimeMillis() + LATE_MS;
         read(false);
         main.postDelayed(end, LATE_MS);
     }
@@ -90,6 +100,7 @@ final class BubbleShots extends ContentObserver {
         main.removeCallbacks(end);
         if (!watching) return;
         watching = false;
+        wasUntil = 0;
         context.getContentResolver().unregisterContentObserver(this);
     }
 
@@ -105,8 +116,11 @@ final class BubbleShots extends ContentObserver {
 
     /** `announced`: Android named a change; only then a missing permission is worth saying. */
     private void read(boolean announced) {
-        long from = opened, to = closed;
-        Object goes = to == Long.MAX_VALUE ? host.goes() : last; // the recipient of now, not of when the picture is ready
+        if (System.currentTimeMillis() < wasUntil) read(wasOpened, wasClosed, was, false); // first: taken earlier, its recipient then
+        read(opened, closed, closed == Long.MAX_VALUE ? host.goes() : last, announced); // the recipient of now, not of when the picture is ready
+    }
+
+    private void read(long from, long to, Object goes, boolean announced) {
         try {
             worker.execute(() -> {
                 List<byte[]> found = new ArrayList<>();
