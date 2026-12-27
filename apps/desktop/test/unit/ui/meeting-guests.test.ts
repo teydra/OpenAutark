@@ -28,6 +28,7 @@ const STUBS: Record<string, string> = {
     export const leaveGone = () => {}; export const showsChat = (id) => (at) => at.chat === id;`,
   'lib/session.ts': `import { signal } from '@preact/signals';
     export const session = lab.session = signal({ kind: 'owner' });
+    export const negotiated = session, sessionConfirmed = () => true;
     export const can = (method) => !lab.allowed || lab.allowed.includes(method);`,
   'lib/rpc.ts': 'export const rpc = { call: async (method, params) => { lab.requests.push([method, params]); return {}; } };',
   'lib/toasts.ts': 'export const pushToast = () => {}; export const toastError = () => {};',
