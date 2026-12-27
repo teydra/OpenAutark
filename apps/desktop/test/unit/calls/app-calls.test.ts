@@ -183,14 +183,20 @@ test('an employee’s private call is kept from the first CEO: not listed, not b
   await r.owner.call('events.subscribe', { topics: ['chats', `chat:${id}`] }).catch(() => {}); // refused or silent, both keep it shut
   await anna.client.call('events.subscribe', { topics: ['chats', `chat:${id}`] });
   await r.report(anna.client, { state: 'active' });
+  // The call's own status lines are never searchable, so the search is for a note Anna writes into her meeting.
+  await anna.client.call('messages.send', { conversationId: id, body: 'pineapple follow-up' });
+  await assert.rejects(r.owner.call('messages.send', { conversationId: id, body: 'hi' }), /not found/i, 'no writing into it');
   await settle();
 
-  const hits = async (client: TestClient) => (await client.call<{ message: Message }[]>('chats.search', { text: 'answered' })).map((hit) => hit.message.conversationId);
+  const hits = async (client: TestClient) => (await client.call<{ message: Message }[]>('chats.search', { text: 'pineapple' })).map((hit) => hit.message.conversationId);
   const listed = async (client: TestClient) => (await client.call<ConversationSummary[]>('chats.list', { includeHidden: true })).map((chat) => chat.id);
   const rows = (client: TestClient) => client.events('conversation.upserted').map((event) => (event.data as ConversationSummary).id);
   const written = (client: TestClient) => client.events('message.created').map((event) => (event.data as Message).conversationId);
   // Anna gets all of it, so what the CEO lacks is kept from them and not merely absent.
-  for (const seen of [await listed(anna.client), await hits(anna.client), rows(anna.client), written(anna.client)]) assert.ok(seen.includes(id));
+  assert.ok((await listed(anna.client)).includes(id), 'listed for Anna');
+  assert.ok((await hits(anna.client)).includes(id), 'a search hit for Anna');
+  assert.ok(rows(anna.client).includes(id), 'a list row for Anna');
+  assert.ok(written(anna.client).includes(id), 'a line for Anna');
 
   assert.ok(!(await listed(r.owner)).includes(id), 'not listed');
   await assert.rejects(r.owner.call('chats.get', { id }), /not found/i, 'not by id');
