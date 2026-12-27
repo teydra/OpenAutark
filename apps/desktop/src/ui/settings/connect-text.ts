@@ -320,7 +320,6 @@ export function comesBack(device: Pick<Device, 'kind' | 'self'>, where: DeviceEl
 /** Companies that were to remove it too and did not. */
 export const stillIn = (device: string, companies: string[]) => ({ title: `${device} is still in ${listed(companies)}`, body: 'It could not be removed there. Open that company and remove it there.' });
 
-/** The word on a device row whose switch "Agents may work on this device" is off (devices.commOnly), and its menu items. */
 /** A device on hold (Device.held): whose word is still missing, else who may keep it where this PC may not. */
 export function heldHint(device: Pick<Device, 'held' | 'userName'>): string {
   if (!device.held) return '';
@@ -333,6 +332,7 @@ export function heldHint(device: Pick<Device, 'held' | 'userName'>): string {
 export const keepBody = (device: Pick<Device, 'held'>): string =>
   `It came into the company after ${device.held?.of ?? 'another device'} was removed, maybe through it. Keep it only if you know it: it then works like every other device of the company.`;
 
+/** The word on a device row whose switch "Agents may work on this device" is off (devices.commOnly), and its menu items. */
 export const COMM_ONLY = 'Agents off';
 export const COMM_ONLY_OFF = 'Let agents work here';
 

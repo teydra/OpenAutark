@@ -10,7 +10,7 @@
 import { WorkforceError } from '../../shared/errors.ts';
 import { creditsPossible, extraUsageOf } from '../../shared/model/charge.ts';
 import type { Account } from '../../shared/model/providers.ts';
-import { isCeo, severalCeos } from '../company/rules.ts';
+import { isCeo, listedDevices, severalCeos } from '../company/rules.ts';
 import { planFrom } from '../devices/sync/employee.ts';
 import { byAddress } from './address-home.ts';
 import { syncedHere } from './home-access.ts';
@@ -85,7 +85,7 @@ export function anothersPlan({ onlyFor }: Pick<Account, 'onlyFor'>, numbers: Her
   const owner = onlyFor?.ref ?? onlyFor?.was;
   if (owner === undefined || owner === ownRef(numbers) || !amongCeos(numbers)) return false;
   const theirs = numbers!.userOf(owner);
-  return isCeo(theirs) && numbers!.devices().some((device) => device.kind === 'pc' && device.user === theirs!.n);
+  return isCeo(theirs) && listedDevices(numbers!).some((device) => device.kind === 'pc' && device.user === theirs!.n);
 }
 
 /** Whether an entry here that never signed in may take this person's next sign-in: among several CEOs only one that is theirs alone, as any other may be waiting for whoever added it. */
