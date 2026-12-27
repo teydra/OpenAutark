@@ -6,6 +6,7 @@ import assert from 'node:assert/strict';
 import { existsSync, linkSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import test from 'node:test';
+import { notWritten } from '../../../src/runtime/plugins/store/side.ts';
 import { Crash } from '../../../src/runtime/plugins/store/swap.ts';
 import { until, version, type World } from './code-helpers.ts';
 import { agentOf, CLICK, inPlugins, install, look, market, read, type Files, type Shop } from './store-helpers.ts';
@@ -76,6 +77,37 @@ test('a file that is changed while the update is under way stops it', async (t) 
   await assert.rejects(w.store.install('ada.hi', CLICK, { shown }), refused('conflict', /changed just now/));
   assert.deepEqual(whole(w, 'hi'), { ...ONE, 'index.html': 'changed just now' });
   assert.deepEqual(bins(w), []);
+});
+
+test('a folder of which the new version changes only the capital letters keeps what is one\'s own in it', async (t) => {
+  const { s, w } = await market(t);
+  s.put('ada.hi', { 'index.html': 'one', 'Data/list.txt': 'one' });
+  await install(w, 'ada.hi');
+  w.write('hi/Data/mine.txt', 'my own');
+  w.write('hi/Data/Deep/more.txt', 'my own too');
+  mkdirSync(path.join(w.dir('hi'), 'Data', 'Empty'));
+  await next(s, w, { 'index.html': 'two', 'data/list.txt': 'two' });
+  assert.equal((await look(w, 'ada.hi')).update?.changedHere, 0);
+  await install(w, 'ada.hi');
+  assert.deepEqual(whole(w, 'hi'), { 'index.html': 'two', 'data/list.txt': 'two', 'data/mine.txt': 'my own', 'data/Deep/more.txt': 'my own too' });
+  assert.deepEqual(readdirSync(path.join(w.dir('hi'), 'data')).sort(), ['Deep', 'Empty', 'list.txt', 'mine.txt']);
+});
+
+test('when one\'s own files cannot be copied, that is said in plain words, and the next try works', async (t) => {
+  const { s, w } = await market(t);
+  s.put('ada.hi', ONE);
+  await install(w, 'ada.hi');
+  w.write('hi/mine.txt', 'my own');
+  await next(s, w);
+  const { shown } = await look(w, 'ada.hi');
+  const real = w.plugins.replace.bind(w.plugins);
+  w.plugins.replace = (name, run) => { w.write(`${inPlugins(w).find((one) => one.startsWith('.store-'))}/mine.txt`, 'in the way'); return real(name, run); };
+  await assert.rejects(w.store.install('ada.hi', CLICK, { shown }), refused('internal', /could not be written on this PC, so nothing was installed \(EEXIST\)/));
+  assert.deepEqual(whole(w, 'hi'), { ...ONE, 'mine.txt': 'my own' });
+  w.plugins.replace = real;
+  await install(w, 'ada.hi');
+  assert.deepEqual(whole(w, 'hi'), { ...TWO, 'mine.txt': 'my own' });
+  assert.equal(notWritten(Object.assign(new Error('ENOSPC: no space left on device'), { code: 'ENOSPC' })).message, 'There is no room left on this PC, so nothing was installed.');
 });
 
 test('one more file that would be lost, after the person read how many, asks again', async (t) => {
@@ -206,6 +238,26 @@ test('an update that cannot take its place puts the old version back', async (t)
   assert.equal((await w.plugins.list())[0].store?.since, '2026-12-21');
   await install(w, 'ada.hi');
   assert.deepEqual(whole(w, 'hi'), TWO);
+});
+
+test('installed again while the folder of before could not get back into its place: first it does, with one\'s own files', async (t) => {
+  let held = false;
+  const { s, w } = await market(t, { store: { step: (name) => { if (held && (name === 'move' || name === 'back')) throw new Error('the disk said no'); } } });
+  s.put('ada.hi', ONE);
+  await install(w, 'ada.hi');
+  w.write('hi/mine.txt', 'my own');
+  await next(s, w);
+  held = true;
+  await assert.rejects(install(w, 'ada.hi'), /the disk said no/);
+  assert.ok(!existsSync(w.dir('hi')), 'its place is empty');
+  await assert.rejects(look(w, 'ada.hi'), refused('conflict', /still holds its folder from before/));
+  held = false;
+  assert.equal((await look(w, 'ada.hi')).update?.changedHere, 0, 'it is an update again, not a new plugin');
+  assert.deepEqual(whole(w, 'hi'), { ...ONE, 'mine.txt': 'my own' });
+  await install(w, 'ada.hi');
+  assert.deepEqual(whole(w, 'hi'), { ...TWO, 'mine.txt': 'my own' });
+  assert.equal(bins(w).length, 1);
+  assert.deepEqual([w.kv.list('plugin-store', 'swap:'), w.kv.list('plugin-store', 'old:')], [[], []]);
 });
 
 test('the record holds only for the folder the store made', async (t) => {

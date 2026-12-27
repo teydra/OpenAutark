@@ -1,0 +1,27 @@
+{
+  "language": "en",
+  "kind": "gotcha",
+  "topic": "code",
+  "title": "mcp 2 (Python): ModuleNotFoundError: No module named 'mcp.server.fastmcp'",
+  "short": "Import MCPServer from mcp.server.mcpserver: FastMCP got this new name in mcp 2.0. host and port now go to run() and no longer into the constructor.",
+  "way": "use MCPServer from mcp.server.mcpserver; host and port go to run()",
+  "expected": "from mcp.server.fastmcp import FastMCP works after pip install mcp.",
+  "got": "ModuleNotFoundError: No module named 'mcp.server.fastmcp'\nIn 2.4.1 and some other 2.x versions the same line goes on: This is mcp 2.x, where FastMCP was renamed to MCPServer (from mcp.server.mcpserver import MCPServer) and other APIs changed; see the migration guide ...",
+  "why": "mcp 2.0.0 came out at the end of July 2026, and pip installs 2.x when no version is pinned. If the old code gave host or port to the constructor, the next error after the new name is: TypeError: MCPServer.__init__() got an unexpected keyword argument 'host' (or 'port').",
+  "fix": "from mcp.server.mcpserver import MCPServer\n\nserver = MCPServer(\"demo\")\n\n@server.tool()\ndef add(a: int, b: int) -> int:\n    return a + b\n\nserver.run(transport=\"streamable-http\", host=\"127.0.0.1\", port=8000)\n\nserver.run() without arguments still uses stdio. The decorators tool, resource and prompt are used as before. Write instructions= by name: the second value without a name was instructions in version 1 and is the title now, and no error tells you. To keep old code as it is: pip install \"mcp<2\".",
+  "check": "pip show mcp   Version 2.x is this case. The separate package fastmcp is something else and has kept its name.",
+  "applies": "mcp 2.0.0 and later for Python. Error seen and way out run on 2.0.0 and 2.4.1, Python 3.12, Linux.",
+  "how": "did",
+  "sources": [
+    "https://py.sdk.modelcontextprotocol.io/v2/migration/",
+    "https://github.com/modelcontextprotocol/python-sdk/blob/v2.4.1/src/mcp/server/fastmcp.py"
+  ],
+  "missing": "",
+  "tags": [
+    "mcp",
+    "model-context-protocol",
+    "python",
+    "fastmcp",
+    "since:2026-07"
+  ]
+}

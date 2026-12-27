@@ -148,6 +148,7 @@ test('a wrong key or value changes nothing and says what is wrong', async (t) =>
   assert.ok((await h.call('settings.change', {})).isError);
   assert.ok((await h.call('settings.change', { set: { 'profile.name': 'X' }, call: { method: 'devices.list' } })).isError);
   assert.match(textOf(await h.call('settings.change', { call: { method: 'runs.list' } })), /No Settings page has the command "runs\.list"/);
+  assert.match(textOf(await h.call('settings.change', { call: { method: 'system.info' } })), /No Settings page has the command "system\.info"/);
   assert.equal(JSON.stringify(h.services.settings.get()), before);
 });
 

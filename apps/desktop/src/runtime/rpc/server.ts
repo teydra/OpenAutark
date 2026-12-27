@@ -51,7 +51,8 @@ import { callSignalFor } from './call-signal.ts';
 import { callLegKey } from './handlers/calls.ts';
 import { splitForReader } from './handlers/splits.ts';
 import type { SplitGroupView } from '../../shared/model/splits.ts';
-import { parseFrame, type CallVia, type RpcConnection } from './connection.ts';
+import { parseFrame } from './connection.ts';
+import type { CallVia, RpcConnection } from './connection.ts';
 import type { RpcExtras } from './extras.ts';
 import { createHandlerTable } from './handlers/index.ts';
 import { hostsPages, NO_PAGES_HERE, PAGE_SCOPE, pageConnection } from './page-client.ts';
@@ -363,6 +364,7 @@ export class RpcServer {
       return;
     }
     if (event === 'notify' && !ringForDevice(this.deps.services(), client.scope, (data as { call?: PhoneRing }).call)) return;
+    if (event === 'notify' && client.scope.kind === 'device' && client.scope.deviceId === (data as { notDevice?: string }).notDevice) return;
     const to = event === 'notify' ? (data as { to?: 'pc' | 'phone' }).to : undefined; // a phone ('device') gets the phones' copy only
     if (to && (to === 'phone') !== (client.scope.kind === 'device')) return;
     const projected = event === 'split.upserted' ? splitForReader({ scope: client.scope, services: this.deps.services() }, data as SplitGroupView) : data;

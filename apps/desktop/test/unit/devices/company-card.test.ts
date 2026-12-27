@@ -8,7 +8,7 @@ import assert from 'node:assert/strict';
 import path from 'node:path';
 import { readFileSync } from 'node:fs';
 import { rm } from 'node:fs/promises';
-import { CompanyCard, type CardDeps } from '../../../src/runtime/devices/company-card.ts';
+import * as cardSource from '../../../src/runtime/devices/company-card.ts';
 import { DevicesRepo } from '../../../src/runtime/devices/repo.ts';
 import { setRemovedHere } from '../../../src/runtime/devices/removed-here.ts';
 import { blobPiece } from '../../../src/runtime/devices/sync/blobs.ts';
@@ -23,7 +23,7 @@ import { idOf, linkedPair, makeNode, settle, until, type Node } from './mesh-nod
 
 /** The cards' own calls that have no answer yet: `quiet` waits for them, however slow the machine is. */
 const calls = new Set<Promise<unknown>>();
-const counted = ({ mesh }: Node): CardDeps['mesh'] => ({
+const counted = ({ mesh }: Node): cardSource.CardDeps['mesh'] => ({
   register: (...args) => mesh.register(...args),
   online: (id) => mesh.online(id),
   call: (...args) => {
@@ -44,7 +44,7 @@ function withCard(node: Node, dir: string, company: string) {
   settings.update({ profile: { company, name: `${node.name}'s person` } });
   const waits: Array<{ fn: () => void; ms: number }> = [];
   const timers = { set: (fn: () => void, ms: number) => { const wait = { fn, ms }; waits.push(wait); return wait; }, clear: (handle: unknown) => { const at = waits.indexOf(handle as never); if (at >= 0) waits.splice(at, 1); } };
-  const card = new CompanyCard({ s: { db, bus, log: silentLog, settings, files } as unknown as Pick<RuntimeServices, 'db' | 'bus' | 'log' | 'settings' | 'files'>, mesh: counted(node), timers });
+  const card = new cardSource.CompanyCard({ s: { db, bus, log: silentLog, settings, files } as unknown as Pick<RuntimeServices, 'db' | 'bus' | 'log' | 'settings' | 'files'>, mesh: counted(node), timers });
   return { node, settings, files, card, waits, profile: () => settings.get().profile };
 }
 
@@ -256,6 +256,7 @@ test('a change while the PC was away is there with the next link', async (t) => 
   company.settings.update({ profile: { company: 'Northlight & Co' } });
   await quiet();
   assert.equal(member.profile().company, 'Northlight Studio', 'not linked: as it was');
+  assert.equal(cardSource.takesCompanyCard(b.db), true, 'waiting for the next link does not give the member a pencil');
   await rm(member.files.path(logo.id)); // and the picture was lost here meanwhile
   await relink();
   assert.equal(member.profile().company, 'Northlight & Co');
@@ -269,7 +270,10 @@ test('linked before the PC knows it joined: taken when the lists arrive', async 
   lists(b);
   await quiet();
   assert.equal(member.profile().company, 'Old name');
+  assert.equal(cardSource.takesCompanyCard(b.db), false, 'a second CEO PC until the join arrives');
   join(b, a);
+  assert.equal(cardSource.takesCompanyCard(b.db), true);
+  assert.equal(cardSource.takesCompanyCard(a.db), false, 'the company edits its own name');
   lists(b);
   await quiet();
   assert.equal(member.profile().company, 'Northlight Studio');
@@ -287,6 +291,7 @@ test('a company of their own keeps its own name, logo and note', async (t) => {
   await quiet();
   await relink();
   assert.deepEqual([member.profile().company, member.profile().logoFileId, member.profile().companyNote], ["Ben's Bikes", mine.id, 'The workshop PC is mine.']);
+  assert.equal(cardSource.takesCompanyCard(b.db), false, 'their own company keeps the pencil');
   assert.equal(member.files.get(logo.id), undefined);
 });
 
@@ -295,6 +300,7 @@ test('a PC that was removed from the company takes nothing any more', async (t) 
   company.card.start();
   member.card.start();
   setRemovedHere(b.db, { key: new DevicesRepo(b.db).self()!.publicKey!, at: 1, by: 'x' }, 1);
+  assert.equal(cardSource.takesCompanyCard(b.db), false);
   lists(b);
   company.settings.update({ profile: { company: 'Northlight & Co' } });
   await quiet();
@@ -438,5 +444,6 @@ test('stopped, it asks for nothing more', async (t) => {
 test('the devices module starts it on every PC and stops it with the rest', () => {
   const source = readFileSync(new URL('../../../src/runtime/devices/connect.ts', import.meta.url), 'utf8');
   assert.match(source, /const card = new CompanyCard\(\{ s, mesh \}\);.*\n {2}card\.start\(\);/);
+  assert.match(readFileSync(new URL('../../../src/runtime/compose/network.ts', import.meta.url), 'utf8'), /takesCompanyCard\(s\.db\) \? \{ seat: true/);
   assert.match(source, /stop: \(\) => \{.*\bcard\.stop\(\);/);
 });

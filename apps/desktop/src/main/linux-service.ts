@@ -4,7 +4,9 @@
 // person's own xvfb-run) may end with the app. The service it is in is no sure sign: Electron moves its own process into a scope at its
 // start, newer ones the processes below it as well. 25.12.2026: one of ours (host/linux-screen.ts) ends too, but each start gets a new one.
 // The unit file on the PC is an older version's until the new one has run once: its Xvfb has no mark yet (adoptScreen).
-// Owns: whether this process is in a service, the start outside it, whether its screen is ours or may go, and the move to a person's.
+// 27.12.2026: that scope is a unit of systemd's too. When the system killed one program in it for memory, systemd ended the whole scope, so
+// Autark with every agent's work, and the SIGTERM it sends reads like the person's quit. What systemd does with it: launcher-tasks.ts linuxScope.
+// Owns: whether this process is in a service, its scope's name, whether systemd ends it, the start outside a service, whether its screen is ours or may go, and the move to a person's.
 // Never: decides what is started.
 
 import { readdirSync, readFileSync } from 'node:fs';
@@ -26,6 +28,27 @@ export function serviceArgs(exe: string, args: readonly string[], env: NodeJS.Pr
 export const isServiceCgroup = (cgroup: string): boolean => /^0::.*\/(?!user@)[^/]+\.service$/m.test(cgroup);
 
 const readText = (file: string) => readFileSync(file, 'utf8');
+
+/** The unit of the user's own systemd this app is in (its scope or a service); undefined: none. */
+function ownUnit(read: (file: string) => string): string | undefined {
+  try { return /^0::\/(?:.*\/)?user@\d+\.service\/(?:.*\/)?([^/\n]+\.(?:scope|service))$/m.exec(read('/proc/self/cgroup'))?.[1]; } catch { return undefined; }
+}
+
+/** What the scopes this app gets at each start have in common: `app-<name>-` of `app-<name>-<pid>.scope`; undefined: it is in none of its own. */
+export function ownScope(read: (file: string) => string = readText, pid: number = process.pid): string | undefined {
+  const [, name, of] = /^(app-.+-)(\d+)\.scope$/.exec(ownUnit(read) ?? '') ?? [];
+  return Number(of) === pid ? name : undefined;
+}
+
+const showUnit = (unit: string): string => spawnSync('systemctl', ['--user', 'show', '--property=ActiveState', '--property=Result', '--', unit], { encoding: 'utf8', timeout: 3000 }).stdout ?? '';
+
+/** The unit this app is in and why, while systemd ends it (a sign-out, a stop, its answer to a memory kill); undefined: it does not. */
+export function systemdEnds(platform: string = process.platform, read: (file: string) => string = readText, show: (unit: string) => string = showUnit): string | undefined {
+  const unit = platform === 'linux' ? ownUnit(read) : undefined;
+  if (!unit) return undefined;
+  const state = show(unit);
+  return /^ActiveState=deactivating$/m.test(state) ? `${unit} (${/^Result=(\S+)$/m.exec(state)?.[1] ?? 'no result'})` : undefined;
+}
 
 export const inServiceOfItsOwn: ServiceRun = (exe, args, set) => {
   if (process.platform !== 'linux') return false;

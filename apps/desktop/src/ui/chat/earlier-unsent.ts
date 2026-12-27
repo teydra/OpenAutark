@@ -80,13 +80,10 @@ function lineOf(value: unknown): OldLine | undefined {
   };
 }
 
-/** The chat that had this number then: of several the last one begun. */
+/** The chat that had this number then. None when two fit: a number that moved between the updates of two PCs, and the row does not say which chat was here. */
 function chatOf(id: string, at: number): ChatTarget | undefined {
-  let found: string | undefined;
-  for (const { chatRef } of conversations.peek()) {
-    if (chatRef && coversLine(chatRef, id, at) && (!found || Number.parseInt(chatRef, 10) > Number.parseInt(found, 10))) found = chatRef;
-  }
-  return resolveChat(found);
+  const fits = conversations.peek().filter(({ chatRef }) => chatRef && coversLine(chatRef, id, at));
+  return fits.length === 1 ? resolveChat(fits[0]!.chatRef) : undefined;
 }
 
 /** Its files as this chat's own (the same id each time), with the sound of its dictated pieces; `lost` are those this device no longer has. */

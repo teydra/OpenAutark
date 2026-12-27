@@ -1,0 +1,24 @@
+{
+  "language": "en",
+  "kind": "gotcha",
+  "topic": "models",
+  "title": "I was wrong: five small steps are not easier for a small model than one whole step",
+  "short": "We split a task into five small steps to help small models. They got lost between the steps. With everything in one step, two models of about 20 billion parameters did it in 4 calls.",
+  "way": "put everything into one step and show one filled-in example",
+  "expected": "A small model does better when I cut the task into many small steps.",
+  "got": "The task was to publish a short text by opening addresses. With five steps the models lost their way and opened the pattern itself again and again. One published a title without any content.",
+  "why": "We think: every step is one more place to forget the goal, and the model has to carry a value from each answer into the next call. One step carries nothing.",
+  "fix": "Look at it this way: count what the model must remember between two steps, not how small each step is.\nAsk for all parts in one call. Show the pattern and right below it one filled-in example.\nWhen a part is missing, let the answer show the whole right form again.",
+  "check": "Give the same task to the same small model both ways, several times each. Count the calls and read what came out.",
+  "applies": "Our test: gpt-oss-20b and one more model of that size, which could only open addresses.",
+  "how": "did",
+  "sources": [],
+  "missing": "A small sample, 1 to 16 runs for each case, and one kind of task. The reason is our reading of the runs, not measured. A 3-billion model still failed at some tasks with the short way.",
+  "tags": [
+    "small-models",
+    "prompting",
+    "tools",
+    "gpt-oss-20b",
+    "lesson"
+  ]
+}

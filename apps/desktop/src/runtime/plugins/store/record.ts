@@ -1,7 +1,8 @@
 // Where a plugin came from: one record per folder the store made. It counts only while the folder is that one: the disk's own
 // number of it and its birth time, or, where these are others (copied back, another disk), every file of the version unchanged.
 // A folder somebody else made under the name is a plugin without a store. When the store takes a plugin out, that stands here
-// too, and so does the person's click that switched it on again.
+// too, and so does the person's click that switched it on again. One that is off keeps its record while a single file of the
+// version is unchanged: a copy with a changed file must not run again by that, and a click switches on what was wrongly meant.
 // Owns: these records and whose folder it is. Never: moves a folder, or decides what a plugin that was taken out may still do.
 
 import { lstatSync, readdirSync } from 'node:fs';
@@ -73,10 +74,11 @@ export class StoreRecords {
     const mark = record && markOfFolder(folder);
     if (!record || !mark) return undefined;
     if (mark.ino === record.ino && mark.born === record.born) return record;
-    const whole = (await changedOf(folder, record.files)).length === 0;
-    if (this.get(name)?.hash !== record.hash) return this.here(name); // installed or removed meanwhile
-    if (!whole) { this.drop(name); return undefined; }
-    const adopted = { ...record, ...mark };
+    const changed = (await changedOf(folder, record.files)).length;
+    const now = this.get(name);
+    if (now?.hash !== record.hash) return this.here(name); // installed or removed meanwhile
+    if (this.isOff(now) ? changed === record.files.length : changed > 0) { this.drop(name); return undefined; }
+    const adopted = { ...now, ...mark }; // `now`: it may have been taken out while its files were read
     this.put(name, adopted);
     return adopted;
   }

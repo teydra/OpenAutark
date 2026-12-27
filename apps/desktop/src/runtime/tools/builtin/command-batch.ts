@@ -35,20 +35,20 @@ export interface BatchItem { command: string; cwd: string; timeoutSeconds?: numb
 export interface BatchResult { index: number; exit: string; ms: number; ok: boolean; skipped?: string; held?: string }
 
 /** What shell.exec's description says of lists. */
-export const BATCH_HINT = `With commands, one call runs a list: mode "parallel" for steps that do not depend on each other – reads, searches, separate test files – at most ${MAX_PARALLEL} at once; "sequence" (the default) for steps that build on each other, stopping at the first failure unless keepGoing. Each command gets its own exit, output and duration; one that answers "Timeout reached" runs on, and no further command of the list starts – the rest I send once it ended, or at once when it does not need it.`;
+export const BATCH_HINT = `With commands, one call runs a list: mode "parallel" for independent steps (reads, searches, separate test files), at most ${MAX_PARALLEL} at once; "sequence" (default) for steps that build on each other, stopping at the first failure unless keepGoing. Each command gets its own exit, output and duration. One that answers "Timeout reached" runs on and the list stops there: the rest I send once it ended, or at once where it does not need it.`;
 
 /** shell.exec's schema properties for a list. */
 export const BATCH_PROPERTIES = {
   commands: {
     type: 'array', minItems: 1, maxItems: MAX_BATCH,
-    description: `Up to ${MAX_BATCH} commands in one call, instead of command; each runs in its own cwd, else the call's, with its own timeoutSeconds, else the call's.`,
+    description: `Up to ${MAX_BATCH} commands in one call, instead of command; each with its own cwd and timeoutSeconds, else the call's.`,
     items: {
       type: 'object',
       properties: { command: { type: 'string', minLength: 1, maxLength: 8000 }, cwd: { type: 'string' }, timeoutSeconds: { type: 'integer', minimum: 1, maximum: MAX_COMMAND_SECONDS } },
       required: ['command'], additionalProperties: false,
     },
   },
-  mode: { type: 'string', enum: ['parallel', 'sequence'], description: 'With commands: parallel runs them side by side, sequence (default) one after another.' },
+  mode: { type: 'string', enum: ['parallel', 'sequence'], description: 'With commands: side by side, or one after another (default).' },
   keepGoing: { type: 'boolean', description: 'With mode sequence: true runs the rest after a failure too.' },
 };
 

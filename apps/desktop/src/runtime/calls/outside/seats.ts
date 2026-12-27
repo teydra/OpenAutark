@@ -1,4 +1,4 @@
-// An agent's seat in a Google Meet, Teams or Zoom meeting (CEO 19.12.2026). Main's hidden window sits in the meeting as a
+// An agent's seat in a Google Meet, Teams, Zoom or other web meeting (CEO 19.12.2026). Main's hidden window sits in the meeting as a
 // guest (host op 'meeting'); once the meeting let it in, the agent gets an Autark call of its own in a chat of its own,
 // and the window is that call's media leg – a runtime leg like the Audio Port's, so it holds the call under the same key.
 // What it hears is `app:<service>`: data, never the person's word (shared/model/call-live.ts personSource). Every end it did not ask for
@@ -10,7 +10,7 @@ import { randomUUID } from 'node:crypto';
 import { WorkforceError } from '../../../shared/errors.ts';
 import { AUDIO_PORT_LEG, type CallDevice } from '../../../shared/model/call.ts';
 import { LAST_WORDS_MS, type AudioSource } from '../../../shared/model/call-live.ts';
-import { MEETING_NAMES, type MeetingLink, type MeetingPhase, type MeetingPicture, type MeetingSound } from '../../../shared/model/outside-meeting.ts';
+import { meetingName, type MeetingLink, type MeetingPhase, type MeetingPicture, type MeetingSound } from '../../../shared/model/outside-meeting.ts';
 import { NO_CALLS_HERE } from '../../devices/removed-here.ts';
 import type { CallLog } from '../call-log.ts';
 import { MEETING_IDLE_MS, PAID_MAX_MS, PAID_SOON_MS, type Limit, type MeetingSeat } from '../voice/call-limits.ts';
@@ -63,7 +63,7 @@ export function seatText(service: string, phase: MeetingPhase, words?: string): 
     case 'signin': return `${service} lets only signed-in accounts into this meeting; I join as a guest. The host can allow guests.${said}`;
     case 'passcode': return `${service} asks for this meeting's passcode: I need the full link with the passcode in it.${said}`;
     case 'robot': return `${service} checks whether a person is joining, and the meeting seat cannot pass such a check, so I cannot join this meeting.${said}`;
-    case 'refused': return `${service} did not let me in.${said}`;
+    case 'refused': return `${service} did not let me in.${said}${/can.t join this (video )?call/i.test(words ?? '') ? ' It says this to automated browsers too, so it may be my seat it turns away, not the host. A person can join with the same link in their own browser: I give them the link.' : ''}`;
     case 'ended': return `The ${service} meeting is over for me.${said}`;
   }
 }
@@ -97,7 +97,7 @@ export class OutsideSeats {
 
   /** Answers when the agent is in, cannot get in, or still waits after ANSWER_MS (the seat then stays at the door). */
   async join(ask: JoinAsk): Promise<SeatState> {
-    const service = MEETING_NAMES[ask.meeting.service];
+    const service = meetingName(ask.meeting);
     const stay = this.deps.stay();
     for (let old = this.seats.get(ask.agentId); old?.over; old = this.seats.get(ask.agentId)) { // it still says goodbye: its voice and its name there go first
       if (old.callId) this.deps.voice()?.parting.leaves(old.callId);
@@ -105,7 +105,7 @@ export class OutsideSeats {
     }
     if (stay.aborted) throw new WorkforceError('forbidden', NO_CALLS_HERE);
     const here = this.seats.get(ask.agentId);
-    if (here && here.meeting.url !== ask.meeting.url) throw new WorkforceError('bad_request', `I am already in another meeting (${MEETING_NAMES[here.meeting.service]}): leave it first.`);
+    if (here && here.meeting.url !== ask.meeting.url) throw new WorkforceError('bad_request', `I am already in another meeting (${meetingName(here.meeting)}): leave it first.`);
     if (here) return this.told(here);
     this.needVoice();
     const seat: Seat = { ...ask, id: randomUUID(), phase: 'joining', answered: false, ready: false, over: false, cut: false, renewing: false, abort: new AbortController(), off: [] };
@@ -118,7 +118,7 @@ export class OutsideSeats {
 
   async share(agentId: string, picture: MeetingPicture, sound: MeetingSound): Promise<SeatState> {
     const seat = this.mine(agentId);
-    if (seat.phase !== 'in') throw new WorkforceError('bad_request', seatText(MEETING_NAMES[seat.meeting.service], seat.phase, seat.words));
+    if (seat.phase !== 'in') throw new WorkforceError('bad_request', seatText(meetingName(seat.meeting), seat.phase, seat.words));
     seat.sharing = undefined;
     seat.sharing = (await this.deps.meeting({ seat: seat.id, do: 'share', picture, sound })).shown;
     return this.told(seat);
@@ -169,7 +169,7 @@ export class OutsideSeats {
   }
 
   private told(seat: Seat): SeatState {
-    const service = MEETING_NAMES[seat.meeting.service];
+    const service = meetingName(seat.meeting);
     return { service, phase: seat.phase, text: whyText(seat, service), ...(seat.callId ? { callId: seat.callId, chatId: seat.chatId } : {}), ...(seat.sharing ? { sharing: seat.sharing } : {}) };
   }
 
@@ -192,7 +192,7 @@ export class OutsideSeats {
     const { answered } = seat;
     const stay = this.deps.stay();
     await this.close(seat);
-    if (answered && !stay.aborted) this.tell(seat, whyText(seat, MEETING_NAMES[seat.meeting.service]));
+    if (answered && !stay.aborted) this.tell(seat, whyText(seat, meetingName(seat.meeting)));
   }
 
   /** The seat's life: the door, the voice, until it is over. */

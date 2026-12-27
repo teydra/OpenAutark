@@ -149,6 +149,8 @@ export interface DeviceService {
 }
 
 export interface NotificationInput {
+  /** This device gets no copy (the phone that itself has the call). */
+  notDevice?: string;
   kind: 'todo' | 'blocker' | 'important' | 'done' | 'reply' | 'info';
   title: string;
   body: string;

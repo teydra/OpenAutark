@@ -258,13 +258,16 @@ export function invitedLine(names: readonly string[]): string {
   return `Invited: ${names.slice(0, more > 1 ? 4 : 5).join(', ')}${more > 1 ? ` and ${more} more` : ''}`;
 }
 
-/** What the call's seat in an outside meeting said last (runtime calls/outside/bridge.ts): at its door, or why it is not there. Nothing once it came in or left. */
-export function outsideLine(lines: ReadonlyArray<Pick<Message, 'meta'>>, callId: string | undefined): string | undefined {
+/**
+ * What the call's seat in an outside meeting said last (runtime calls/outside/bridge.ts): at its door, or why it is not there.
+ * Nothing once it came in or left. `open`: it is not there and will not be by itself, so the person gets the link.
+ */
+export function outsideLine(lines: ReadonlyArray<Pick<Message, 'meta'>>, callId: string | undefined): { text: string; open: boolean } | undefined {
   for (let i = lines.length - 1; callId && i >= 0; i--) {
     const status = lines[i].meta?.status;
     const details = status?.details as { callId?: string; outside?: string; device?: CallJoin } | undefined;
     if (details?.callId !== callId) continue;
-    if (details.outside) return status?.text;
+    if (details.outside) return status?.text ? { text: status.text, open: details.outside !== 'waiting' } : undefined;
     if (details.device && isOutsideLeg(details.device)) return undefined;
   }
   return undefined;

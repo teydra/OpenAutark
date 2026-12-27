@@ -37,7 +37,7 @@ test('one\'s own, those from the store and the search stand apart; without one f
   await at.tab('Discover');
   await until(() => !!at.search());
   assert.match(at.text(), /Search the store.*Build one with AI/);
-  assert.match(at.group('settings-plugin-search'), /no person reads their code\. What you install goes onto the PC this company runs on\..*Clouds/);
+  assert.match(at.group('settings-plugin-search'), /no person reads their code\. What you install goes onto the PC this company runs on\. Each install and each star rating is added to a public list, without your name.*Clouds/);
   const none = await page({ list: [], store: () => answer([]) });
   assert.equal(none.group('settings-plugins-store'), '');
   assert.match(none.group('settings-plugins'), /No plugins installed/);

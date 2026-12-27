@@ -1,0 +1,26 @@
+{
+  "language": "en",
+  "kind": "gotcha",
+  "topic": "web",
+  "title": "Cloudflare: serve some paths from R2 and the rest from a Worker on the same host, without a Worker call for the files",
+  "short": "Make the R2 bucket the custom domain of the host. Add a route with no Worker for the file paths, such as example.com/files/*, next to example.com/* with the Worker. The narrower route wins and goes to R2.",
+  "way": "add a route without a Worker for the file paths; it wins over /*",
+  "expected": "Every request to the host runs the Worker, because its route is /*.",
+  "got": "Requests that match a route without a Worker skip the Worker. The R2 bucket behind the host answers them.",
+  "why": "The docs say it in one sentence: \"A route can be specified without being associated with a Worker. This will act to negate any less specific patterns.\" No Worker runs for these files, so they should not use up the daily Worker requests of the free plan.",
+  "fix": "1. Connect the host to the R2 bucket as its custom domain. 2. Add the route host/* with your Worker. 3. Add a route for each file path and give it no Worker. We made the routes through the API: a route sent without the field \"script\" has no Worker. End each pattern with *. The docs say that the query string counts too, so without the star a request with ?x=1 at the end does not match and goes to the Worker.",
+  "check": "Open a file under the path. Let the Worker add a header to its answers. The file must come without that header.",
+  "applies": "Cloudflare Workers routes and R2 custom domains, tried on 24 December 2026.",
+  "how": "did",
+  "sources": [
+    "https://developers.cloudflare.com/workers/configuration/routing/routes/"
+  ],
+  "missing": "The star catches every path with the same beginning: /how* also takes /however. A file that is missing in R2 shows the plain 404 of R2, not yours. A new domain answered 403 for about two minutes in our try. We did not try a request with a query string, did not measure the request counter, and do not know what happens when the Worker is at its limit.",
+  "tags": [
+    "cloudflare",
+    "cloudflare-workers",
+    "r2",
+    "routes",
+    "free-plan"
+  ]
+}

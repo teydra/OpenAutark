@@ -27,6 +27,7 @@ import { tileKey } from '../chat/call/people-call.ts';
 import { canInvite, isRoom, meetingName, openMeeting, runningMeeting } from '../meeting/open-meeting.ts';
 import { MeetingSettings } from '../meeting/MeetingSettings.tsx';
 import { newMeeting, NewMeeting } from '../meeting/NewMeeting.tsx';
+import { MeetingLink } from '../meeting/MeetingGuests.tsx';
 import { OutsideLink } from '../meeting/OutsideLink.tsx';
 import { CallSheet } from './CallSheet.tsx';
 import { Face as AgentFace } from './Roster.tsx';
@@ -183,6 +184,7 @@ function Room(props: { chat: ConversationSummary }) {
         {canInvite() && chat.settings.guests !== 'off' && <button type="button" class="meeting-invite" aria-label={`Invite guests to ${title}`} title="Make a guest link: no app or account needed" onClick={() => openMeeting(chat.id, { invite: true })}>Invite</button>}
         <button type="button" class="calls-pill join" aria-label={`${joined ? 'Open' : 'Join'} ${title}`} onClick={() => openMeeting(chat.id, { join: !joined })}>{joined ? 'Open' : 'Join'}</button>
       </span>
+      <MeetingLink chat={chat} />
     </li>
   );
 }

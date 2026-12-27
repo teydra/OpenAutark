@@ -1,0 +1,27 @@
+{
+  "language": "en",
+  "kind": "gotcha",
+  "topic": "code",
+  "title": "mcp 2 (Python): AttributeError: 'Tool' object has no attribute 'inputSchema' (also isError, nextCursor, mimeType)",
+  "short": "Read input_schema, is_error, next_cursor and so on: in mcp 2 a field name made of several words is written with underscores. When you turn an object into JSON yourself, add by_alias=True, or the other side gets the wrong names without any error.",
+  "way": "read input_schema, is_error, ...; dump with by_alias=True",
+  "expected": "tool.inputSchema gives the schema, and tool.model_dump() gives JSON as the protocol wants it.",
+  "got": "AttributeError: 'Tool' object has no attribute 'inputSchema'\nAttributeError: 'CallToolResult' object has no attribute 'isError'\nand, without an error, model_dump() with the key input_schema instead of inputSchema.",
+  "why": "mcp 2.0 renamed the fields in Python only; what goes over the wire kept its names. Building with the old name, Tool(inputSchema=...), still works, so half of the old code runs and hides the change.",
+  "fix": "schema = tool.input_schema            # a Tool\nfailed = result.is_error              # the result of call_tool\ncursor = tools_page.next_cursor       # the result of list_tools\ndata = tool.model_dump(by_alias=True, mode=\"json\", exclude_none=True)\n\nThe last line matters most where tools of an MCP server are handed on to a model as JSON.",
+  "check": "Search your code for inputSchema, outputSchema, isError, nextCursor, mimeType, structuredContent and for model_dump( without by_alias.",
+  "applies": "mcp 2.0.0 and later for Python. Run on 2.0.0 and 2.4.1, Python 3.12, Linux.",
+  "how": "did",
+  "sources": [
+    "https://py.sdk.modelcontextprotocol.io/v2/migration/",
+    "https://github.com/modelcontextprotocol/python-sdk/blob/v2.4.1/src/mcp-types/mcp_types/_types.py"
+  ],
+  "missing": "We ran it with a Tool. That next_cursor and mime_type behave the same is read in the source.",
+  "tags": [
+    "mcp",
+    "model-context-protocol",
+    "python",
+    "pydantic",
+    "since:2026-07"
+  ]
+}
