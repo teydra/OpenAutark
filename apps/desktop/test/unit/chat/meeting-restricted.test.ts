@@ -22,6 +22,10 @@ import type { AgentActivity } from '../../../src/shared/model/runs.ts';
 import { toldLatelySection } from '../../../src/runtime/context/prompt-volatile.ts';
 import { writingNowSection } from '../../../src/runtime/context/writing-now.ts';
 import { NOT_FROM_MEETING, runReach, shutMeeting } from '../../../src/runtime/knowledge/acl.ts';
+import { turnsBetween } from '../../../src/runtime/knowledge/tagger.ts';
+import { keepLine, threadOf } from '../../../src/runtime/tasks/thread.ts';
+import { collectDigestInput } from '../../../src/runtime/router/digest-input.ts';
+import { LINE_ELSEWHERE } from '../../../src/shared/model/kept-line.ts';
 
 const WORD = 'harbour';
 
@@ -212,4 +216,39 @@ test('what happens in an invite-only meeting stays out of other agents’ prompt
   [closed, open].forEach(({ id }, n) => services.db.run("INSERT INTO runs (id, agent_id, conversation_id, trigger, status, started_at, ended_at, model) VALUES (?, 'ag_research', ?, 'message', 'done', 1, 2, 'm')", [`run_${n}`, id]));
   assert.deepEqual(services.db.all<{ id: string }>(`SELECT id FROM runs WHERE ${NOT_FROM_MEETING}`).map((row) => row.id), ['run_1'], 'its turns are not summed up into notes');
   assert.deepEqual([shutMeeting(services.db, closed.id), shutMeeting(services.db, closed.id, 'ag_research'), shutMeeting(services.db, open.id)], [true, false, false]);
+});
+
+test('a to-do made in an invite-only meeting carries none of its words to others, nor does a to-do made in its room', async () => {
+  const f = await setup();
+  const { r, anna, services } = f;
+  const { id } = await r.owner.call<ConversationSummary>('chats.create', { title: 'Board', access: 'restricted', agentIds: ['ag_research'], people: [anna.person.id] });
+  const said = services.chats.send({ conversationId: id, authorId: anna.person.id, authorKind: 'human', body: `the ${WORD} plan` });
+  const todo = (title: string, conversationId: string) => services.tasks.create({ title, conversationId, assigneeKind: 'agent', assigneeId: 'ag_research', createdBy: 'ag_research' });
+
+  const task = todo(`${WORD} task`, id);
+  assert.equal(keepLine(services, task.id, said), false, 'the line is not copied out');
+  const room = threadOf(services, task.id).id;
+  const lines = services.chats.messages(room, { limit: 20 }).map((line) => (line.kind === 'status' ? line.meta.status?.text : line.body));
+  assert.ok(lines.includes(LINE_ELSEWHERE) && !lines.join(' ').includes(WORD), lines.join(' | '));
+  const inner = todo(`${WORD} inner`, room);
+  const innerRoom = threadOf(services, inner.id).id;
+
+  for (const chat of [id, room, innerRoom]) {
+    assert.equal(shutMeeting(services.db, chat, 'ag_manager'), true, chat);
+    assert.equal(shutMeeting(services.db, chat, 'ag_research'), false, chat);
+    services.chats.send({ conversationId: chat, authorId: 'ag_research', authorKind: 'agent', body: `${WORD} noted` });
+  }
+  const run = (runId: string, conversationId: string | null, taskId: string | null) =>
+    services.db.run("INSERT INTO runs (id, agent_id, conversation_id, task_id, trigger, status, started_at, ended_at, model) VALUES (?, 'ag_research', ?, ?, 'message', 'done', 1, 2, 'm')", [runId, conversationId, taskId]);
+  run('run_room', room, null);
+  run('run_inner', innerRoom, inner.id);
+  run('run_task', null, task.id);
+  run('run_open', null, null);
+  assert.deepEqual(turnsBetween(services.db, 'ag_research', 0, 10).map((turn) => turn.id), ['run_open']);
+  assert.equal(runReach(services.db, 'ag_manager')({ agent_id: 'ag_research', conversation_id: innerRoom, task_id: null, split_id: null }), undefined);
+
+  const told = toldLatelySection(services, 'ag_manager');
+  assert.ok(![id, room, innerRoom].some((chat) => told.includes(chat)), told);
+  const digest = collectDigestInput(services, 0, services.clock.now() + 1, '');
+  assert.ok(!JSON.stringify(digest ?? {}).includes(WORD), JSON.stringify(digest));
 });

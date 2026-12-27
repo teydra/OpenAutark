@@ -40,10 +40,10 @@ export function phoneChats(s: Pick<RuntimeServices, 'db' | 'numbers' | 'clock'>,
   const chats = new Map<string, { chat: { id: string; createdBy: string; createdAt: number; settings: ConversationSettings }; members: Array<Pick<Row, 'memberId' | 'kind'>> }>();
   for (const row of s.db.all<Row>(
     `SELECT c.id, c.created_by AS createdBy, c.created_at AS createdAt, c.settings, m.member_id AS memberId, m.kind
-     FROM conversations c JOIN members m ON m.conversation_id = c.id AND m.left_at IS NULL
+     FROM conversations c LEFT JOIN members m ON m.conversation_id = c.id AND m.left_at IS NULL
      WHERE ? OR c.settings LIKE '%"ownOf"%' OR c.settings LIKE '%"meeting":"restricted"%'`, [own.several ? 1 : 0])) {
     const held = chats.get(row.id) ?? { chat: { id: row.id, createdBy: row.createdBy, createdAt: Number(row.createdAt), settings: json<ConversationSettings>(row.settings, {}) }, members: [] };
-    held.members.push({ memberId: row.memberId, kind: row.kind });
+    if (row.memberId !== null) held.members.push({ memberId: row.memberId, kind: row.kind }); // nobody left: still a meeting to hide
     chats.set(row.id, held);
   }
   const hidden = new Set([...chats.values()].filter(({ chat, members }) => own.hiddenFrom(to.user.ref, chat, members)).map(({ chat }) => chat.id));
