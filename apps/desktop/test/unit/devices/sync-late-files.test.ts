@@ -8,6 +8,7 @@ import assert from 'node:assert/strict';
 import { existsSync, mkdirSync, readFileSync, rmSync, utimesSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { filesKind } from '../../../src/runtime/devices/sync/kinds/files.ts';
+import { PULL_METHOD } from '../../../src/runtime/devices/sync/pull.ts';
 import { gate, link, makePc, Net, type Pc } from './sync-net.ts';
 import { settled, until, withFolders, withSettings } from './sync-kinds-rig.ts';
 
@@ -74,7 +75,10 @@ test('the same file on both PCs before they met: the older device\'s copy stands
 
 test('a file saved here while Autark was closed stays against an older change that arrives before it was looked at', async (t) => {
   const { net, a, b } = await sharedOnce(t);
-  a.save('changed there', -30);
+  a.save('changed there', 0);
+  a.start();
+  await a.pc.sync.core.looked; // noted as it was saved, like on a PC that runs
+  for (const one of [a, b]) one.pc.h.clock.advance(3_600_000);
   b.save('saved here later', -10);
   const end = gate();
   b.start(end.passed);
@@ -106,20 +110,23 @@ test('a file deleted here while Autark was closed goes on the other PC too when 
   b.remove();
   const end = gate();
   b.start(end.passed);
+  net.calls.length = 0;
   meet(net, a.pc, b.pc);
-  await b.pc.sync.core.ready;
+  await until(() => net.calls.some((call) => call.from === b.pc.id && call.method === PULL_METHOD));
+  await new Promise((go) => { setTimeout(go, 50); });
+  assert.deepEqual([a.text(), b.text()], ['as it was', undefined], 'it does not come back while nobody looked');
   end.open();
   await until(() => a.text() === undefined);
   await settled();
   assert.deepEqual([a.text(), b.text()], [undefined, undefined]);
 });
 
-test('only what is read through many files is looked through late: logins and secrets are not', async (t) => {
+test('only what is read through many files is looked through late: logins, secrets and browser sign-ins are not', async (t) => {
   const pc = makePc(new Net(), 'dev_a');
   const folders = withFolders(pc);
   withSettings(pc, { profile: { name: 'Owner' } });
   t.after(() => { pc.detach(); folders.done(); });
   const { kinds } = pc.restart().core;
   assert.ok(kinds.has('file') && kinds.has('logins'), [...kinds.keys()].join(' '));
-  for (const kind of kinds.values()) assert.equal(kind.late === true, ['file', 'home', 'browser'].includes(kind.name), kind.name);
+  for (const kind of kinds.values()) assert.equal(kind.late === true, ['file', 'home'].includes(kind.name), kind.name);
 });

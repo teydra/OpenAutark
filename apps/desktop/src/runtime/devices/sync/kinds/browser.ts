@@ -259,7 +259,6 @@ export function browserKind(s: RuntimeServices): Kind {
   return {
     name: 'browser',
     async: true,
-    late: true,
     read: (agentId) => {
       const held = row(agentId);
       const unit = held.unit === 'in' ? held.in : held.unit === 'base' ? held.base : undefined;
