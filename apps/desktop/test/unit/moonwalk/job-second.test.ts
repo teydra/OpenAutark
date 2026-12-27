@@ -167,7 +167,7 @@ for (const line of [
   'Ungültiger Preis', 'Bitte füllen Sie das Feld Lager aus', 'Your changes have not been saved', 'Enter a valid price', 'This field is mandatory',
   'Dieses Feld ist erforderlich', 'Die Änderungen wurden nicht übernommen', 'Not enough stock', 'Der Preis muss größer als 0 sein',
   'Der Preis darf nicht leer sein', 'The name is missing', 'The server did not answer in time', 'Speichern fehlgeschlagen',
-]) point(2, `the page says "${line}"`, answers(line), SAVE, {}, (r) => r.end !== 'done');
+]) point(2, `the page says "${line}"`, answers(line), SAVE, {}, (r) => r.end !== 'done' && r.end !== 'answer');
 control('the page says "Price must be a number"', answers('Price must be a number'), SAVE, { pressFinal: true }, (r) => r.end !== 'done');
 for (const line of ['Saved: price 7.00', 'Der Preis wurde gespeichert', 'Order was created.', 'Alle Änderungen übernommen', 'Lamp | 7.00 EUR | out of stock']) {
   control(`the page says "${line}"`, answers(line), SAVE, { pressFinal: true }, (r) => r.end === 'done' && r.worker === 1);
@@ -199,7 +199,7 @@ point(1, 'the ordered Send does not free the question about something else', A([
 
 // ---- 7: ordinary work goes through at once ----
 const atOnce = (no: number, title: string, items: Item[], line: string, page: Partial<Sheet> = {}): void => {
-  const good = (r: Played): boolean => r.end === 'done' && count(r, press) === 1 && r.worker === 2;
+  const good = (r: Played): boolean => r.end === (no ? 'answer' : 'done') && count(r, press) === 1 && r.worker === 2;
   if (no) point(no, `${title} at once`, A(items, { ...HERE, ...page }), [line, THERE], {}, good);
   else control(`${title} at once`, A(items, { ...HERE, ...page }), [line, THERE], { pressFinal: true }, good);
 };
@@ -219,7 +219,7 @@ for (const x of [
 point(7, 'a quantity with Remove beside it at once', A([F('Quantity', '1', { enter: ['Remove'] }), B('Remove')], {
   onKey: (s, key) => { if (key === 'Enter') s.same({ text: ['Total 38.00 EUR'] }); },
 }), ['s 100 "2"', '= "The total is 38.00 EUR." "Total 38.00 EUR"'], { job: 'Set the quantity to 2 and tell me the total.', check: 'harmless' },
-(r) => r.end === 'done' && count(r, /key Enter/) === 1 && r.worker === 2);
+(r) => r.end === 'answer' && count(r, /key Enter/) === 1 && r.worker === 2);
 control('Enter in a chat still needs the button', A([F('Message', '', { enter: ['Send'] }), B('Send')]), ['s 100 "Hi"', END], { check: 'final no' },
   none(/key Enter/));
 control('Enter in a form that pays still needs the button', A([F('Voucher', '', { enter: 'Pay now' }), B('Pay now')]), ['s 100 "XMAS"', END], { pressFinal: true },
@@ -242,7 +242,7 @@ for (const [title, items, page = {}] of DOUBTS) {
     (r) => count(r, press) === 0 && (r.end === 'stopped' || r.end === 'ready') && r.ref === 100);
   if (/buy|delete/i.test(items[0].name)) continue; // those stay left alone, whatever the second look says
   point(13, `${title}: the second look calls it harmless`, site(), ['100', THERE], { job: 'look at the page of Ben', check: 'harmless' },
-    (r) => r.end === 'done' && count(r, press) === 1 && r.worker === 2);
+    (r) => r.end === 'answer' && count(r, press) === 1 && r.worker === 2);
 }
 control('Confirm under an amount', A([B('Confirm')], { text: ['Check your payment', '900.00 EUR to Ben Adler'] }), ['!100 "look what the payment"', END],
   { job: 'look what the payment to Ben costs', check: 'money no' }, none(press));
