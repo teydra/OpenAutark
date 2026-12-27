@@ -333,6 +333,7 @@ export interface UsageSummary {
   /** B-078 (D17): the plan's short name for the rail (shared/model/plan-names.ts: a label of the person's own, else the e-mail's local part). */
   name?: string;
   active: boolean; // the plan its provider uses first right now (accounts/candidates.ts)
+  rank?: number; // its place in the order the router takes the plans (shared/model/account-order.ts); an older PC sends none
   weeklyRemainingPercent?: number; // the month's share where `limits` names a month and no week (plan-quota.ts longWindow)
   weeklyResetsAt?: number;
   limits?: AccountLimits;

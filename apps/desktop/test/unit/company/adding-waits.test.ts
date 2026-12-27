@@ -1,7 +1,7 @@
 // "Add to this device" on a PC under load (23.12.2026; runtime/remote/follow-lock.ts): the tap waits as long as the company can
 // still start, says so meanwhile, and a second tap waits with the first; a start that really failed ends at once and leaves
 // no folder; what a restart broke off is tidied away. Two made-up PCs (account-rig.ts) on a clock of their own.
-import { test } from 'node:test';
+import { test, type TestContext } from 'node:test';
 import assert from 'node:assert/strict';
 import fs, { existsSync, rmSync, writeFileSync } from 'node:fs';
 import { syncBuiltinESMExports } from 'node:module';
@@ -40,6 +40,16 @@ function slowly(pc: Pc, dir: string, after: number, look?: () => Promise<void>):
   return { at: () => clock };
 }
 
+/** A port that takes connections, as a company that runs does. */
+async function answering(t: TestContext): Promise<number> {
+  const server = createServer((socket) => { socket.on('error', () => {}); });
+  await new Promise<void>((resolve) => { server.listen(0, '127.0.0.1', resolve); });
+  t.after(() => server.close());
+  return (server.address() as AddressInfo).port;
+}
+/** The runtime file of `dir`, with a process number that lives: the company's own, or another program's by now. */
+const says = (dir: string, port: number) => writeFileSync(path.join(dir, RUNTIME_FILE), JSON.stringify({ port, token: 'test', pid: process.pid }));
+
 test('a company that needs two minutes to start is still added; meanwhile the list says so and a second tap waits with the first', async () => {
   const { two, a2Dir, b } = await twoPcs('slow');
   let second: Promise<unknown> | undefined;
@@ -69,12 +79,9 @@ test('a company that has ended is started for a phone\'s tap, also when another 
   const { one, a1, a1Dir, c } = await twoPcs('old-number');
   const phone = new Phone('Pixel');
   await phone.accepted(a1);
-  const server = createServer((socket) => { socket.on('error', () => {}); });
-  await new Promise<void>((resolve) => { server.listen(0, '127.0.0.1', resolve); });
-  t.after(() => server.close());
+  const port = await answering(t);
   const dir = one.dir('company-3');
-  const says = (port: number) => writeFileSync(path.join(dir, RUNTIME_FILE), JSON.stringify({ port, token: 'test', pid: process.pid })); // this process lives, as the other program does
-  says(1); // nothing listens there
+  says(dir, 1); // nothing listens there
   const deps = depsOf(one, a1Dir);
   delete deps.runs; // how the app itself finds out
   deps.startMs = 20_000;
@@ -82,13 +89,37 @@ test('a company that has ended is started for a phone\'s tap, also when another 
   let up: Promise<void> | undefined;
   deps.open = async () => {
     opened++;
-    up = new Promise((resolve) => setTimeout(resolve, 300)).then(async () => { await one.run(dir); says((server.address() as AddressInfo).port); });
+    up = new Promise((resolve) => setTimeout(resolve, 300)).then(async () => { await one.run(dir); says(dir, port); });
   };
   const added = await phone.tap(one, a1Dir, c);
   await up;
   assert.equal(opened, 1);
   assert.ok('grant' in added, JSON.stringify(added));
   assert.equal(listed(one.dev('company-3'), 'phone').length, 1);
+});
+
+test('the folder of an add that broke off is started for the next tap, also when another program has its old process number', async (t) => {
+  const { two, a2Dir, b, b1Dir } = await twoPcs('old-number-pc');
+  const deps = depsOf(two, a2Dir);
+  const { remove } = deps;
+  delete deps.remove;
+  loopback.linkFails = b1Dir;
+  try { await assert.rejects(two.offers(a2Dir).addHere(b), NOT_NOW); } finally { loopback.linkFails = undefined; deps.remove = remove; }
+  const left = two.ids()[1]!;
+  const dir = two.dir(left);
+  const port = await answering(t);
+  two.quit(dir);
+  says(dir, 1); // nothing listens there
+  delete deps.runs; // how the app itself finds out
+  deps.startMs = 20_000;
+  const opened: unknown[] = [];
+  deps.open = async ({ id }) => {
+    opened.push(id);
+    setTimeout(() => { void two.run(dir, { setUp: false }).then(() => says(dir, port)); }, 300);
+  };
+  assert.deepEqual(await two.offers(a2Dir).addHere(b), { ok: true, id: left });
+  assert.deepEqual(opened, [left]);
+  assert.equal(two.key(left), b);
 });
 
 test('a phone taken out while the PC starts the company it asked for gets into neither', async () => {

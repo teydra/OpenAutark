@@ -26,6 +26,15 @@ test('an unticked dashboard leaves this bar alone, and all of them may be untick
   assert.deepEqual(shows(LIST, chosen, 'dev_other'), ['my-day', 'weather', 'sales'], 'a device nobody set up shows them all');
 });
 
+test('one the store took out neither shows nor can be ticked, until the person switches it on again', () => {
+  const store = { id: 'ada.weather', owner: 'ada', url: 'https://github.com/ada/weather', since: '2026-12-20' };
+  const list = (out?: 'harmful') => LIST.map((entry) => (entry.id === 'weather' ? { ...entry, store: { ...store, ...(out ? { out } : {}) } } : entry));
+  const chosen = choice({ [OWN_BAR]: { order: ['weather', 'sales', 'my-day'] } });
+  assert.deepEqual(shows(list('harmful'), chosen), ['sales', 'my-day'], 'its page would not open');
+  assert.deepEqual(ids(barChoices(list('harmful'), chosen, OWN_BAR)), ['sales', 'my-day']);
+  assert.deepEqual(shows(list(), chosen), ['weather', 'sales', 'my-day'], 'it is back at its place');
+});
+
 test('the person\'s order counts, and a new dashboard comes after the arranged ones', () => {
   const chosen = choice({ [OWN_BAR]: { order: ['sales', 'my-day'] } });
   assert.deepEqual(shows(LIST, chosen), ['sales', 'my-day', 'weather']);

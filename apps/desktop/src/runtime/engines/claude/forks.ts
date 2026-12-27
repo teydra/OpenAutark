@@ -5,7 +5,7 @@
 // already is refused ("Session ID … is already in use") – so the flags go only on the fork's first turn.
 // fork() only reserves the new id: the engine keeps the pending fork in this process and the first turn on its ref resumes
 // the parent with the fork flags (engine.ts run, target()). Claude Code replays the recorded system prompt on a resumed
-// session, so the split's identity travels in the user message (<live>, as on every turn).
+// session, so the split's identity travels in the turn's live context, as on every turn (engine.ts).
 // Where the parent resumes from: by its id when the split runs in the folder the parent's turns ran in (this process saw it),
 // else by the absolute path of the CLI's transcript of that id (Claude Code finds a session id only in the project folder of
 // the cwd, e.g. not from a split's worktree). The parent's transcript must exist before a fork is reserved (when the account

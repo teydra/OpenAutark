@@ -7,6 +7,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { HANDOVER, rig } from './once-fixture.ts';
 import { withAppNotes } from '../../../src/runtime/agents/app-notes.ts';
+import { STANDING_BACK } from '../../../src/runtime/agents/stable-delta.ts';
 import { LIVE_AGAIN } from '../../../src/runtime/agents/live-again.ts';
 import { CONTEXT_PREFIX } from '../../../src/runtime/agents/compact.ts';
 import type { EngineTurnInput } from '../../../src/runtime/engines/types.ts';
@@ -169,6 +170,44 @@ test('what changed in the standing text since the session began comes with it', 
   });
   assert.ok(h.services.db.all("SELECT 1 FROM kv WHERE ns = 'standing-start'").length, 'the session\'s start is known');
   assert.match(got, /<\/live>\n\n<system-reminder>[\s\S]*now: Long cuts are better\./);
+});
+
+test('the next turn retracts the last skill and standing change shown only in the post-compaction note', async () => {
+  const h = driven();
+  const { context } = h.services;
+  let changed = false;
+  const prompt: typeof context.prompt = (input) => {
+    const original = context.prompt(input);
+    const sections = original.sections?.filter((s) => s.name !== 'skills') ?? [];
+    if (changed) sections.push({ name: 'skills', text: '# My skills\n- teaser – "Cut a teaser"' });
+    return { ...original, sections, stableSections: [{ name: 'identity', text: changed ? 'Use B.' : 'Use A.' }] };
+  };
+  Object.assign(h.services, { context: Object.create(context, { prompt: { value: prompt } }) });
+  h.say(LOGO);
+  await h.drive(async () => {});
+  h.say(SHORT);
+  let note = '';
+  await h.drive(async (input) => {
+    compacted(input);
+    changed = true;
+    [note] = again(await h.call(input)) as [string];
+  });
+  assert.doesNotMatch(h.inputs[1]!.system.volatile, /Cut a teaser/);
+  assert.match(note, /Cut a teaser/);
+  assert.match(note, /now: Use B\./);
+  changed = false;
+  h.say(SOUND);
+  await h.drive(async () => {});
+  const resumed = h.inputs[2]!;
+  assert.equal(resumed.session?.ref, 'thr_driven');
+  assert.match(resumed.system.live!.own, /No skills are available\./);
+  assert.equal(resumed.system.standing, STANDING_BACK);
+  assert.match(resumed.system.live!.quoted, /Never show the old logo/);
+  assert.doesNotMatch(resumed.system.live!.own, /Never show the old logo/);
+  h.say('Thanks.');
+  await h.drive(async () => {});
+  assert.doesNotMatch(h.inputs[3]!.system.live!.own, /No skills are available/);
+  assert.equal(h.inputs[3]!.system.standing, undefined);
 });
 
 test('an error while it is written costs a log line, not the tool\'s output or the turn', async () => {

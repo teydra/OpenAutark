@@ -424,6 +424,17 @@ test('4F2 failed: the second try leaves out what failed the first, and its answe
   assert.match(h.lines(task.id)[0]!.text, /Konrad – GitHub is his\.$/);
 });
 
+test('6.1.40: on a slow PC, where every answer takes 40 s, eight tasks at once each get the router\'s pick', async () => {
+  const ANSWER_MS = 40_000;
+  const h = company((request) => (request.timeoutMs! < ANSWER_MS ? { by: 'timeout', failed: [request.avoid?.length ? 'model-b' : 'model-a'] }
+    : { choice: h.label('Konrad')(request), confidence: 0.8, by: 'llm:model-b', reason: 'Konrad – GitHub is his.' }));
+  const tasks = await Promise.all(Array.from({ length: 8 }, (_, i) => h.route({ title: `Look at GitHub issue ${i + 1}` })));
+  assert.deepEqual(tasks.map((task) => task.assigneeId), Array(8).fill('ag_konrad'));
+  for (const task of tasks) assert.equal(task.ledger.routed?.to, 'ag_konrad', 'a pick, not the rules');
+  assert.equal(h.asked.length, 16, 'one short try and one patient try each');
+  assert.deepEqual(h.asked.filter((request) => request.avoid).map((request) => request.avoid), Array(8).fill(['model-a']), 'the patient one asks another model');
+});
+
 test('4F2 failed: in a space with a lead the rules place it with that lead', async () => {
   const h = company(() => ({ by: 'timeout' }));
   h.org.add(agent('ag_mara', 'Mara', { role: 'Head of Shop', template: 'head', createdAt: 3, spaceId: 'sp_shop', instructions: SYSTEM_MD('Mara', 'I run the shop.') }));

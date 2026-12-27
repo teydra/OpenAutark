@@ -165,7 +165,8 @@ export function overlay(text: readonly ContextPiece[]): ContextBlock[] {
       if (key) marks.set(key, value!); else if (part.endsWith(':') && !/\s/.test(part)) below = part.slice(0, -1); else places.push(part.replace(/ \d+:?$/, ''));
     }
     // A message's later parts stand under its place only; its role and type are those its first part named.
-    const same = parts[0] === before;
+    // "earlier N" is a whole turn instead: each input and work item gets its own piece, not the previous item's role or type.
+    const same = places[0] !== 'earlier' && parts[0] === before;
     role = marks.get('role') ?? (same ? role : '');
     if (!same || first.length) outer = first;
     before = parts[0]!;
@@ -207,10 +208,11 @@ export function overlay(text: readonly ContextPiece[]): ContextBlock[] {
 // ---- 3. the live block's parts that have a stop of their own
 
 /** A part of a live block that the rail has a stop for: the block it stands in, where in that block's text it begins (its heading) and what comes after it begins, and how many it lists. */
-export interface LiveSection { name: 'skills' | 'models'; block: number; at: number; to: number; count: number }
+export interface LiveRange { name: 'skills' | 'models'; block: number; at: number; to: number }
+export interface LiveSection extends LiveRange { count: number; more?: LiveRange[] }
 
-/** A live block stands at a text's start or after a blank line, its tags on lines of their own. */
-const LIVE = /(?<=^|\n\n)<live>\n[\s\S]*?\n<\/live>(?=\n|$)/g;
+/** Claude Code can put its own label in front of each live block. */
+const LIVE = /(?<=(?:^|\n\n)(?:UserPromptSubmit hook additional context: )?)<live>\n[\s\S]*?\n<\/live>(?=\n|$)/g;
 /** A tool result holds one only where the app brought it again after a compaction (agents/live-again.ts): any other there is a file or a text the agent read. */
 const AGAIN = 'as things are now:\n\n';
 /** A models table in a text (its header line begins "model | "): where it stands, its columns and each model's cells. */
@@ -237,19 +239,49 @@ const SECTIONS: Array<[LiveSection['name'], RegExp, (section: string) => number]
   ['models', /^# Models$/gm, (section) => modelTables(section)[0]?.rows.length ?? 0],
 ];
 
+/** A recorded callback belongs to one turn. Its first input can also carry the turn's short fields (work: []). */
+function hookTurn({ kind, head }: ContextBlock) {
+  if (kind !== 'plain' || !/(?:^| · )input \d+ · type: UserPromptSubmit · text:$/.test(head)) return undefined;
+  return head.startsWith('input ') ? 'current' : /^earlier \d+\b/.exec(head)?.[0];
+}
+
 /** Each part as the newest live block that has it says it, in the text's order: later blocks leave out what did not change. */
 export function liveSections(blocks: readonly ContextBlock[]): LiveSection[] {
   const newest = new Map<LiveSection['name'], LiveSection>();
-  blocks.forEach(({ kind, body }, block) => {
+  // A large catalogue can take more than one hook callback. One system message on the wire, or consecutive
+  // UserPromptSubmit inputs in the app record. No continuation across messages or in a person's quoted text.
+  let tail: { section: LiveSection; block: number; end: number } | undefined;
+  blocks.forEach((piece, block) => {
+    const { kind, body } = piece;
     if (kind === 'agent' || kind === 'work' || kind === 'tool' || !body.includes('<live>')) return;
+    const turn = hookTurn(piece);
     for (const live of body.matchAll(LIVE)) {
       if ((kind === 'call' || kind === 'result') && !body.slice(0, live.index).endsWith(AGAIN)) continue;
       const close = live.index! + live[0].length - '\n</live>'.length;
+      const label = 'UserPromptSubmit hook additional context: ';
+      const hooked = kind === 'system' && body.slice(live.index! - label.length, live.index) === label;
+      const previous = tail;
+      tail = undefined;
+      const end = close + '\n</live>'.length;
+      if (previous && ((hooked && previous.block === block && /^\n{2,}$/.test(body.slice(previous.end, live.index! - label.length)))
+        || (turn && previous.block + 1 === block && live.index === 0 && previous.end === blocks[previous.block]!.body.length
+          && hookTurn(blocks[previous.block]!) === turn))) {
+        const at = live.index! + '<live>\n'.length, blank = body.indexOf('\n\n', at), last = blank < 0 || blank > close;
+        const rows = body.slice(at, last ? close : blank).split('\n');
+        if (rows.every((row) => /^- \S+ – "/.test(row))) {
+          const { section } = previous;
+          section.count += rows.length;
+          (section.more ??= []).push({ name: 'skills', block, at, to: last ? close + 1 : blank + 2 });
+          if (last) tail = { section, block, end };
+        }
+      }
       for (const [name, heading, count] of SECTIONS) {
         const found = [...live[0].matchAll(heading)].at(-1);
         if (!found) continue;
         const at = live.index! + found.index!, blank = body.indexOf('\n\n', at), last = blank < 0 || blank > close; // a section ends at the next blank line, the last one with the block
-        newest.set(name, { name, block, at, to: last ? close + 1 : blank + 2, count: count(body.slice(at, last ? close : blank)) });
+        const section = { name, block, at, to: last ? close + 1 : blank + 2, count: count(body.slice(at, last ? close : blank)) };
+        newest.set(name, section);
+        if (name === 'skills' && last && (hooked || turn)) tail = { section, block, end };
       }
     }
   });
@@ -278,7 +310,7 @@ export type ContextWork =
   /** `cut`: only a part of the arguments is kept; `script`: called from a script of the engine that is not recorded itself. */
   | { kind: 'call'; name: string; args?: string; cut?: true; script?: true; result?: string; ok?: boolean };
 /** One turn of an engine's session: what went in, then what the agent did. */
-export interface ContextTurn { input: string[]; work: ContextWork[] }
+export interface ContextTurn { input: Array<string | { type: 'UserPromptSubmit'; text: string } | { role: 'developer'; text: string }>; work: ContextWork[] }
 /** The app's record of what an engine with a session of its own has (its raw input alone holds neither tools nor earlier turns). */
 export interface EngineContext extends ContextTurn {
   context: 1;
@@ -326,7 +358,7 @@ function givenTurns(value: unknown): ContextTurn[] {
 /** What an engine with its own session was handed for one turn: Claude Code's stdin line, Codex's turn/start, an ACP prompt,
  *  the demo engine's input; `earlier`: the turns a fresh session was given before it. An ACP agent takes our system prompt
  *  inside the first prompt. Undefined: no engine input. */
-export function engineInput(body: unknown): { system?: string; earlier: ContextTurn[]; input: string[]; builtIn?: string[] } | undefined {
+export function engineInput(body: unknown): { system?: string; earlier: ContextTurn[]; input: ContextTurn['input']; builtIn?: string[] } | undefined {
   if (!isRec(body)) return undefined;
   const params = isRec(body.params) ? body.params : undefined;
   const line = isRec(body.stdin) && isRec(body.stdin.message) ? body.stdin.message.content : body.stdin;
@@ -334,14 +366,16 @@ export function engineInput(body: unknown): { system?: string; earlier: ContextT
   if (given === undefined) return undefined;
   const own = isRec(body.system) ? body.system : undefined;
   let prompt = str(body.system) ?? str(body.baseInstructions) ?? str(own?.stable);
-  // A standing update that joined Codex's thread as a developer message (engines/codex/engine.ts withStanding) stands first, under its role.
-  const developer = isRec(body.developer) ? texts(body.developer.content).map((text) => `--- developer ---\n${text}`) : [];
-  const input = [...developer, ...texts(own?.standing), ...texts(own?.volatile), ...texts(given)].map((text) => {
+  // Codex takes a developer message before the user input. Claude Code takes hook answers after it; only its own
+  // request body can show what role it gave them. Keep those replies distinct from the user's text.
+  const input: ContextTurn['input'] = [...texts(own?.standing), ...texts(own?.volatile), ...texts(given)].map((text) => {
     const inside = prompt === undefined ? INSTRUCTIONS.exec(text) : null;
     if (!inside) return text;
     prompt = inside[1];
     return text.slice(inside[0].length);
   }).filter((text) => text.trim());
+  if (isRec(body.developer)) input.unshift(...texts(body.developer.content).map((text) => ({ role: 'developer' as const, text })));
+  for (const text of texts(body.hook)) input.push({ type: 'UserPromptSubmit', text });
   const builtIn = list(body.builtIn).map(String);
   return { ...(prompt ? { system: prompt } : {}), earlier: givenTurns(body.earlier), input, ...(builtIn.length ? { builtIn } : {}) };
 }
